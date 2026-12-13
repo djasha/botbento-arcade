@@ -3,6 +3,11 @@ import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
 import { controls, makeAudio } from "./controls.js";
 import { createStage, loadGame } from "./scene.js";
+import { checkpoints } from "./checkpoint.js";
+import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
+import { createRival } from "./rival.js";
+import { arcadeService, connect, fromInvite } from "./online.js";
+import { leaderboard, lobby } from "./social.js";
 
 export async function run(edition){
   const {game:g,difficulty,accent,target}=edition;
@@ -22,6 +27,7 @@ export async function run(edition){
         <div class="tools">${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
       <div id="progress" hidden><i></i></div><div id="hint" hidden></div>
+      <div id="rivals" hidden></div>
       <div id="overlay"><div class="loading" role="status">Loading ${g.title}…</div></div>
       <div id="pad" hidden>
         <div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>
@@ -31,6 +37,12 @@ export async function run(edition){
 
   const root=$(".stage"),canvas=$("#world"),overlay=$("#overlay"),pad=$("#pad");
   const storage=store();
+  const saves=checkpoints(storage,edition);
+  const online=connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
+  const invite=fromInvite(location.hash);
+  let saved=saves.resume(), log, rival, race, restoring=false;
+  let lastBest=null;
+  const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
   const listener=new AbortController();
   const signal=listener.signal;
@@ -47,6 +59,12 @@ export async function run(edition){
     set(fields.hint,status.hint||"");
     fields.hint.hidden=mode!=="play"||!status.hint;
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
+    if(race)race.send(status);
+    rivals.hidden=!rival;
+    if(rival){
+      const r=rival.snapshot();
+      set(rivals,(race?race.line()+"    ·    ":"")+(rival.source==="best"?"Best replay":"Pace bot")+"  "+points(r.score)+(r.finished?" ✓":""));
+    }
   }
   function state(next){
     mode=next;
@@ -57,6 +75,7 @@ export async function run(edition){
     fields.pause.hidden=pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;
     fields.controls.hidden=playing||mode==="loading";
     fields.hint.hidden=true;
+    rivals.hidden=true;
     overlay.replaceChildren();
     last=0;
     acc=0;
@@ -67,16 +86,61 @@ export async function run(edition){
   }
   function showIntro(){
     state("ready");
+    const intro=saved?"Continue your "+points(saved.score)+"-point run on this device.":target?"Score more than "+points(target)+" to win this challenge.":g.objective;
     overlay.innerHTML=`<div class="launch">
       <div><div class="eyeline"><i style="background:${accent}"></i>${pretty(difficulty)} ${highScore?'<span>Best '+points(highScore)+'</span>':''}</div>
-      <h1>${g.title}</h1><p>${target?"Score more than "+points(target)+" to win this challenge.":g.objective}</p></div>
-      <div class="launch-actions"><button class="button bright" id="start">${action("play",target?"Take challenge":"Start game")}</button>${iconBtn("share","Share game","send-game")}</div></div>`;
+      <h1>${g.title}</h1><p>${intro}</p></div>
+      <div class="launch-menu">
+        <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Start game")}</button>${iconBtn("share","Share game","send-game")}</div>
+        <div class="race-links">
+          ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
+          <button id="bot">Race a bot</button>
+          ${online&&!invite?'<button id="friends">Multiplayer</button>':''}
+          ${online?'<button id="scores">Leaderboard</button>':''}
+        </div>
+      </div></div>`;
     $("#send-game").onclick=()=>shareRun();
     $("#start").onclick=begin;
+    $("#bot").onclick=()=>startRun({bot:true});
+    if($("#fresh"))$("#fresh").onclick=()=>startRun(invite&&saved?{resume:saved}:{});
+    if($("#friends"))$("#friends").onclick=()=>openRoom(null);
+    if($("#scores"))$("#scores").onclick=showScores;
+  }
+  function showScores(){
+    const bestRun=saves.top();
+    leaderboard(edition,online,lastBest&&(!bestRun||lastBest.score>bestRun.score)?lastBest:bestRun);
+  }
+  function openRoom(token){
+    audio.unlock();
+    lobby(edition,online,token,room=>startRun({room,bot:true}),audio.unlock);
+  }
+  function snapshot(){
+    if(!log||race||restoring||mode!=="play")return "empty";
+    return saves.save(log,!!rival);
   }
   function begin(){
     if(!game||sheet.open||disposed||mode==="play")return;
-    if(mode!=="paused")game.reset();
+    if(mode==="ready"&&invite&&online){openRoom(invite);return}
+    if(mode==="paused")activate();
+    else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race});
+  }
+  function startRun({resume,bot=false,room}){
+    if(!game||disposed||sheet.open)return;
+    race?.stop();
+    race=room;
+    log=resume?.log??createReplay(g.id,difficulty);
+    rival=(bot||resume?.bot)?createRival(g.id,difficulty,room?{}:{bestReplay:saves.top()?.log}):null;
+    if(resume){
+      restoring=true;
+      try{
+        playback(log,game);
+        if(rival)for(let i=0;i<log.ticks;i++)rival.step();
+      }finally{restoring=false}
+    }else game.reset();
+    if(!race)saved=null;
+    activate();
+  }
+  function activate(){
     audio.unlock();
     document.activeElement?.blur();
     state("play");
@@ -85,21 +149,33 @@ export async function run(edition){
   }
   function pause(){
     if(mode!=="play")return;
+    const save=snapshot();
     state("paused");
+    const note=race?"The room clock keeps running. Restart leaves the room.":save==="saved"?"Saved on this device.":save==="changed"?"Another tab has a newer save. This run stays in this tab.":save==="unavailable"?"Auto-save is unavailable in this browser.":"";
     overlay.innerHTML=`<div class="result">
-      <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p>
+      <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
       <div class="actions"><button id="challenge" class="button text">Share game</button><a href="./" class="button text">Exit to arcade</a></div></div>`;
     $("#resume").onclick=begin;
-    $("#again").onclick=()=>{game.reset();begin()};
+    $("#again").onclick=()=>startRun({bot:!!rival&&!race});
     $("#challenge").onclick=()=>shareRun();
   }
   function togglePause(){
     if(mode==="paused")begin();else pause();
   }
   function finish({score,title,detail}){
-    if(mode!=="play")return;
+    if(mode!=="play"||restoring)return;
+    if(race)race.finish(log);
+    else saves.clear();
+    saves.remember(log,score);
+    if(score>0&&(!lastBest||score>lastBest.score))lastBest={log,score};
+    let versus="";
+    if(rival){
+      for(let i=0;i<MAX_TICKS&&!rival.snapshot().finished;i++)rival.step();
+      const rivalScore=rival.snapshot().score;
+      versus=(rival.source==="best"?"Best replay":"Pace bot")+" · "+points(rivalScore)+" · "+(score>rivalScore?"You win":score===rivalScore?"Draw":"Try to beat it");
+    }
     const improved=score>highScore;
     highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
     state("ended");
@@ -107,9 +183,14 @@ export async function run(edition){
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
-      <div class="actions"><button id="again" class="button bright">${action("replay","Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
-      <div class="actions"><button id="edit" class="button text">Remix</button><a href="./" class="button text">More games</a></div>
+      ${versus?'<small class="save-note">'+versus+'</small>':''}
+      ${race?'<small id="race-summary" role="status"></small>':''}
+      <div class="actions"><button id="again" class="button bright">${action("replay",race?"Play solo":"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
+      <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button><button id="modes" class="button text">Menu</button></div>
     </div>`;
+    if(race)set($("#race-summary"),race.outcome());
+    if($("#scores"))$("#scores").onclick=showScores;
+    $("#modes").onclick=()=>{race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
     set($(".result h2"),title);set($(".result p"),detail);
     $("#again").onclick=begin;
     $("#challenge").onclick=()=>shareRun(score);
@@ -127,6 +208,8 @@ export async function run(edition){
   }
   function stop(){
     if(disposed)return;
+    snapshot();
+    race?.stop();
     disposed=true;
     listener.abort();
     cancelAnimationFrame(pendingFrame);
@@ -160,7 +243,9 @@ export async function run(edition){
       acc+=dt;
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
-        game.update(1/60,input.sample());
+        rival?.step();
+        game.update(1/60,record(log,input.sample()));
+        if(mode==="play"&&log.ticks%300===0)snapshot();
       }
       if(mode==="play")updateHud();
     }
@@ -200,7 +285,7 @@ export async function run(edition){
     const mod=await loadGame(g.id);
     if(disposed)return;
     stage=createStage(canvas,quality);
-    game=mod.createGame({...stage,seed,options:{difficulty,accent},reducedMotion:reduced,finish,sound:audio.sound});
+    game=mod.createGame({...stage,seed,options:{difficulty,accent},reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();
     schedule();

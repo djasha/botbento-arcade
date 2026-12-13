@@ -24,6 +24,9 @@ button,a,summary{transition:background .14s ease,color .14s ease,transform .14s 
 .glass,.hudtop .round,.launch .round{background:#15161aab;backdrop-filter:blur(17px);border:1px solid #ffffff32;color:white}
 .text{padding:0 6px;color:#dbdce0}
 .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.initial{padding-block:12vh;display:grid;gap:18px;max-width:770px}
+.initial a{color:var(--acid)}
+.initial ul{display:grid;gap:13px;padding:0;list-style:none}
 .kicker,.eyeline{font-size:11px;letter-spacing:.115em;font-weight:650;text-transform:uppercase;line-height:1.5;color:var(--dim)}
 .eyeline{color:#fff;display:flex;align-items:center;gap:9px;letter-spacing:.11em}
 .eyeline i{height:8px;width:8px;border-radius:10px;background:var(--acid)}

@@ -1,0 +1,61 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { collection } from "../src/catalog.js";
+
+const directory = new URL("../dist/", import.meta.url);
+const base = new URL(process.env.ARCADE_SITE_URL || "https://djasha.github.io/botbento-arcade/");
+if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || !base.pathname.endsWith("/"))
+  throw Error("ARCADE_SITE_URL must be a public HTTPS directory ending in /");
+const template = (await readFile(new URL("index.html",directory),"utf8"))
+  .replace(/<title>.*?<\/title>\s*/g, "")
+  .replace(/<meta (?:property="og:[^"]+"|name="description") [^>]*>\s*/g, "");
+const esc = value => value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const absolute = path => new URL(path,base).href;
+const links = collection.map(g=>'<li><a href="./'+g.id+'.html">'+esc(g.title)+'</a> · '+esc(g.intro)+'</li>').join("");
+const pages = [];
+
+for (const game of [null,...collection]) {
+  const file = game ? game.id+".html" : "index.html";
+  const url = absolute(game ? file : "./");
+  const title = game ? game.title+" · "+game.genre+" · BotBento Arcade" : "BotBento Arcade · Play and remix 3D games";
+  const description = game?.description || "Race a rain-soaked coast, fly through floating gardens, cross the rooftops or light a stormy bay. Play in your browser or remix the games in BotBento.";
+  const image = absolute((game||collection[0]).cover);
+  const details = game ? {
+    "@type":["VideoGame","WebApplication"], applicationCategory:"GameApplication",
+    name:game.title,genre:game.genre,gamePlatform:"Web browser",operatingSystem:"Any",
+    browserRequirements:"WebGL 2 and JavaScript",image,screenshot:image,
+    offers:{"@type":"Offer",price:"0",priceCurrency:"USD"},
+    author:{"@type":"Organization",name:"Arcade Studio",url:absolute("./")},
+    isPartOf:{"@type":"CollectionPage",name:"BotBento Arcade",url:absolute("./")},
+    playMode:["https://schema.org/SinglePlayer","https://schema.org/MultiPlayer"],
+    license:"https://github.com/djasha/botbento-arcade/blob/main/LICENSE",
+  } : {
+    "@type":"CollectionPage", name:"BotBento Arcade",image,
+    mainEntity:{"@type":"ItemList",itemListElement:collection.map((g,i)=>({
+      "@type":"ListItem",position:i+1,name:g.title,url:absolute(g.id+".html"),
+    }))},
+  };
+  const schema = JSON.stringify({"@context":"https://schema.org",...details,url,description}).replaceAll("<","\\u003c");
+  const tags = [
+    '<title>'+esc(title)+'</title>',
+    '<meta name="description" content="'+esc(description)+'">',
+    '<link rel="canonical" href="'+esc(url)+'">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:site_name" content="BotBento Arcade">',
+    '<meta property="og:url" content="'+esc(url)+'">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<script type="application/ld+json">'+schema+'</script>',
+  ];
+  for(const [key,value] of Object.entries({title,description,image,"image:alt":(game||collection[0]).tagline})){
+    tags.push('<meta property="og:'+key+'" content="'+esc(value)+'">');
+    tags.push('<meta name="twitter:'+key+'" content="'+esc(value)+'">');
+  }
+  const heading = game?.title || "BotBento Arcade";
+  const intro = '<section class="wrap initial"><h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p>'+
+    (game?'<p>'+esc(game.objective)+'</p><a href="./">Back to arcade</a>':'<ul>'+links+'</ul>')+'</section>';
+  const html = template.replace("</head>",()=>tags.join("\n")+"\n</head>")
+    .replace('<main id="app"></main>',()=>'<main id="app">'+intro+'</main>');
+  await writeFile(new URL(file,directory),html);
+  pages.push(url);
+}
+await writeFile(new URL("sitemap.xml",directory),'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
+  pages.map(url=>'<url><loc>'+esc(url)+'</loc></url>').join("\n")+'\n</urlset>\n');

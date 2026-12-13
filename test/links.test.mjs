@@ -7,6 +7,10 @@ test('each share link reopens the same game, palette, level and challenge',()=>{
     const path=playLink(g,selected);
     const link=readLink(new URL(path,'https://example.com/sub/').search);
     assert.deepEqual(link,{game:g,...selected});
+    const rich=new URL(playLink(g,selected,true),'https://example.com/sub/');
+    assert.equal(rich.pathname,'/sub/'+g.id+'.html');
+    assert.deepEqual(readLink(rich.search,rich.pathname),link);
+    assert.equal(readLink('?game=unknown',rich.pathname).game,g);
     assert.match(choicePrompt(g,selected,'https://example.com/sub/'),/sub\/sources\/arcade\.zip/);
   }
 });

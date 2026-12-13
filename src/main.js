@@ -1,6 +1,6 @@
 import { readLink } from "./catalog.js";
 import { app, brand } from "./ui.js";
-const edition=readLink(location.search);
+const edition=readLink(location.search,location.pathname);
 
 async function openArcade() {
   if(edition.game){

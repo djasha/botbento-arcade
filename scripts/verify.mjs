@@ -86,6 +86,18 @@ export function verifyApp(files) {
     }
   }
   visit("index.html");
+  const sitemap=files.get("sitemap.xml")?.toString("utf8");
+  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1);
+  for(const id of ids){
+    visit(id+".html");
+    const page=files.get(id+".html").toString("utf8");
+    const info=JSON.parse(page.match(/<script type="application\/ld\+json">(.+?)<\/script>/)?.[1]);
+    assert(info["@type"].includes("VideoGame") && info.url.endsWith("/"+id+".html"));
+    assert(sitemap.includes("<loc>"+info.url+"</loc>") && info.image.endsWith("/covers/"+id+".webp"));
+    assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>'+info.name+'</h1>'));
+    assert.equal(page.match(/property="og:title"/g)?.length,1);
+    assert(page.includes('property="og:image" content="'+info.image+'"'));
+  }
   assert(scripts.length, "No browser bundle reachable from index.html");
   for (const id of ids) assert(scripts.some(js => js.includes(id)), "Missing game in browser bundle: " + id);
   return visited.size;
@@ -136,6 +148,7 @@ async function verify() {
     const { id, asset } = game;
     const play = new URL(game.play, mount);
     assert(localPath(play) === "index.html" && play.searchParams.get("game") === id, "Invalid play link: " + id);
+    assert.equal(localPath(game.sharePath,mount),id+".html");
     assert.equal(game.project, projectURL(id), "Wrong public project: " + id);
     const cover = output(localPath(game.cover, mount));
     assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);

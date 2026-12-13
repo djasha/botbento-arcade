@@ -21,21 +21,23 @@ export const seed = 721;
 export const pretty = s=>s.charAt(0).toUpperCase()+s.slice(1);
 export const points = n=>Number(n).toLocaleString("en-US");
 export const colourOK = s => /^[a-f0-9]{6}$/i.test(s??"");
-export function readLink(query) {
+export function readLink(query,pathname="") {
   const p=new URLSearchParams(query);
-  const game=collection.find(g=>g.id===p.get("game"));
+  const game=collection.find(g=>pathname.endsWith("/"+g.id+".html"))??collection.find(g=>g.id===p.get("game"));
   const level=p.get("level"), paint=p.get("paint");
   const difficulty=levels.includes(level)?level:"standard";
   const accent=colourOK(paint)?"#"+paint.toLowerCase():game?.accent;
   const target=/^[1-9][0-9]{0,7}$/.test(p.get("beat")??"")?Number(p.get("beat")):0;
   return {game,accent,difficulty,target};
 }
-export function playLink(game,{difficulty="standard",accent=game.accent,target}={}) {
+export function playLink(game,{difficulty="standard",accent=game.accent,target}={},staticPage=import.meta.env?.PROD) {
   const p=new URLSearchParams({game:game.id});
   if(difficulty!=="standard" && levels.includes(difficulty))p.set("level",difficulty);
   if(accent!==game.accent && /^#[0-9a-f]{6}$/i.test(accent))p.set("paint",accent.slice(1));
   if(Number.isInteger(target)&&target>0&&target<1e8)p.set("beat",String(target));
-  return "./?"+p;
+  if(!staticPage)return "./?"+p;
+  p.delete("game");
+  return "./"+game.id+".html"+(p.size?"?"+p:"");
 }
 export function best(storage, game, difficulty, result) {
   const key="botbento.arcade.v1."+game.id+"."+difficulty;

@@ -67,8 +67,13 @@ export function showGallery() {
   $("#next").onclick=()=>turn(1);
   $("#share").onclick=()=>share("./","BotBento Arcade","Play four 3D games and remix the models.");
   $$("[data-model]").forEach(el=>el.onclick=()=>model(el.dataset.model));
-  const asset=location.hash.match(/^#asset-([a-z-]+)$/)?.[1];
-  if(asset&&(collection.some(g=>g.id===asset)||["iris","iris-six"].includes(asset)))model(asset);
+  function openHash(){
+    const asset=location.hash.match(/^#asset-([a-z-]+)$/)?.[1];
+    if(asset&&(collection.some(g=>g.id===asset)||["iris","iris-six"].includes(asset)))model(asset);
+    if(location.hash==="#models")requestAnimationFrame(()=>$("#models")?.scrollIntoView());
+  }
+  window.addEventListener("hashchange",openHash);
+  openHash();
 }
 
 function lens(n) {

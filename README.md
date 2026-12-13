@@ -11,7 +11,12 @@ Four original browser games. [Play the collection](https://djasha.github.io/botb
 
 ## Play
 
-Choose a thumbnail and press **Play now**. Use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause. Personal bests are saved in the current browser separately for each difficulty. A challenge is a friendly target in a link, not a verified ranking.
+Choose a thumbnail and press **Play now**. Use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+
+- **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
+- **Race a bot** compares you with a pilot that plays using the same controls. When your verified best beats the pilot, its replay becomes the new rival on this device. No model calls are needed.
+- **Multiplayer** starts a private score race. Send the room link to up to three other players. The host starts the countdown. Everyone plays the same route on their own screen alongside a pace bot. The meter reports live points. The service replays each finish before confirming it. A room closes after ten minutes.
+- **Leaderboard** shows the top 50 for this game and difficulty. Posting is optional. The service receives a random player key and the recorded controls to recompute your score. It keeps a scoped hash, best score and timestamp. The public rows show a random nickname, rank and score. **Remove my score** uses the same browser to delete it. Other players can still share a friendly target via a challenge link.
 
 ## Remix in BotBento
 
@@ -32,7 +37,13 @@ npm run build
 npm run dev
 ```
 
-The build exports and re-opens each model, prepares a portable source archive, bundles the games and verifies the output. Build once before development so the download buttons work. Use `npm run preview` to check the production build. A browser with WebGL 2 is required. Static hosting supports subfolders. Publish only the contents of `dist/` to a static host such as GitHub Pages or Cloudflare Pages. Put the public HTTPS link and the relevant cover in your BotBento project. No API key, database or game server is needed at runtime.
+The build reopens each exported model, creates a portable project ZIP, bundles the games and verifies the result. Build once before development so downloads work. Use `npm run preview` to check the production build. Play requires WebGL 2. For your own host, set `ARCADE_SITE_URL` to its full HTTPS address ending in a slash before the build. Publish just `dist/` to GitHub Pages or another static host. Share a game's HTML page and cover in BotBento. Each game has its own search description and link preview.
+
+### Optional score service
+
+Solo play, saves, bot rivals and target links work on a static host. New hosts default to local play. To run your own leaderboards and rooms, change the allowed site origins in `worker/arcade.js`, choose a unique Worker name and unused rate limit namespace numbers in a copy of `worker/wrangler.example.jsonc`, and run `npm run worker`. Deploy the resulting module with Cloudflare Workers and a SQLite Durable Object. Check account usage limits before publishing. Supply the service HTTPS origin as `VITE_ARCADE_SERVICE` when building the site. No credential belongs in the site or public project.
+
+The [game contract](GAME_API.md) includes a bot interface. Scores are recreational. Replaying inputs checks the result, but can’t distinguish a person from an automated pilot. The board has no cash rewards or identity verification.
 
 ## Reuse
 

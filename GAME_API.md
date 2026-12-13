@@ -1,5 +1,26 @@
 # BotBento Arcade game contract
 
+## Pilot and replay
+
+Run a bot without a display or paid model inference. For example, this JavaScript belongs in a module in the project root.
+
+```js
+import { createRival } from "./src/rival.js";
+import { checkReplay } from "./src/verify-run.js";
+const pilot = createRival("breakwater", "standard");
+while (!pilot.snapshot().finished) pilot.step();
+const log = pilot.exportReplay();
+console.log(checkReplay(log).score);
+```
+
+For a custom policy, use `createReplay`, `record` and `createSimulation` from the same modules as the browser. Each tick is 1/60 second. Check a candidate with `checkReplay` and compare on all three difficulties before replacing your last good policy. Give each game its own Git branch and run the full tests. Keep private saves and invite links out of commits. To compare a replay against live play, pass `{replay: log}` as the third argument of `createRival`. For automatic local improvement, supply `{bestReplay: log}`. A malformed, unfinished or wrong-course candidate never replaces the built-in pilot.
+
+## Room events
+
+The player explicitly joins a room on the approved site. The WebSocket route is `/v1/race/{game}/{difficulty}/{room}` with a random 128-bit invite in lowercase hex. The service returns `welcome` with a seat number, then `roster` with seats and host. The host sends `{"type":"start"}` after at least two players join. All drivers wait for the difference between `start` and `now` in milliseconds. Send at most one `tick` every 400 ms with integer `score` and nondecreasing `progress` from 0 to 1000. On the last tick send `{"type":"finish","run":...}` with the recorded input log, in real time. Room scores are independent of voluntary public leaderboard posts.
+
+## Rendering
+
 Each game owns only src/games/<slug>/ and exports two functions from index.js. The shared shell owns the renderer, DOM, inputs, audio, pauses, run storage and route. Write vanilla ES modules importing * as THREE from "three" (r187). Use relative imports within the folder and three/addons as needed. All original, editable geometry and materials. Ship offline, no CDN, no remote requests. No source outside this project. No branding from other games.
 
 - export function createGame({ scene, camera, renderer, seed, options, quality, reducedMotion, finish, sound }). Starts immediately in a beautiful ready view. scene is a new THREE.Scene, camera is a PerspectiveCamera (aspect maintained by shell), renderer a WebGLRenderer, sRGB output, NoToneMapping by default, shadows enabled on high only, pixel ratio capped. quality is "low" or "high". seed is an unsigned integer. options is { accent: "#rrggbb", difficulty: "relaxed"|"standard"|"expert" }. Use accent for vehicle/outfit. Defaults for each game in metadata. No listeners or RAF needed. Do not mutate renderer state that cannot be reset on game switch.

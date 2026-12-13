@@ -17,8 +17,9 @@ export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id
 
 const required = [
   "package.json", "package-lock.json", "index.html", "vite.config.js",
-  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html",
+  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/share-pages.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
+  "worker/wrangler.example.jsonc",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
   ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
@@ -198,7 +199,8 @@ export async function createManifest(files, archive, assets) {
     const { bytes, geometry } = assets[id];
     const folder = "src/games/" + id;
     games.push({
-      ...meta, id, play: "?game=" + id, cover: "covers/" + id + ".webp",
+      ...meta, id, play: "?game=" + id, sharePath: id + ".html", cover: "covers/" + id + ".webp",
+      features: { saves: "local", rivals: "adaptive", publicScores: "opt-in", room: "2–4 players" },
       project: projectURL(id), source: repository + "/tree/main/" + folder,
       stack, license: pkg.license,
       customize: "Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",

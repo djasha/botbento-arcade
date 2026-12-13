@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/pack.mjs && vite build && node scripts/verify.mjs",
+    "build": "node scripts/pack.mjs && vite build && node scripts/share-pages.mjs && node scripts/verify.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "worker": "node scripts/worker.mjs",
     "test": "node --test --test-concurrency=2 test/*.test.mjs src/games/*/*.test.mjs"
