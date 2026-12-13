@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "title": "BotBento Arcade",
+  "version": "1.0.0",
+  "base": "../",
+  "repository": "https://github.com/djasha/botbento-arcade",
+  "license": "MIT",
+  "stack": {
+    "language": "JavaScript ES modules",
+    "renderer": "WebGL 2",
+    "node": ">=22.14",
+    "three": "0.187.0",
+    "vite": "8.4.2"
+  },
+  "components": [
+    {
+      "name": "iris",
+      "game": "breakwater",
+      "engine": "Sculta 0.4.6",
+      "files": [
+        {
+          "url": "models/iris.glb",
+          "bytes": 39516,
+          "sha256": "97658a98d7357c2fc51fd66e9832b215fef3164b804258f0b4cea0696f8b3150"
+        },
+        {
+          "url": "models/iris.sculta",
+          "bytes": 197,
+          "sha256": "306c6f195c82d39d88502c68d8f0522e83504e25616bc8254b26daf09df536c2"
+        },
+        {
+          "url": "models/iris.stl",
+          "bytes": 65984,
+          "sha256": "872d4662174e7d9832e118bf69904af8028694e6c6228388cecbf87a7b9d2223"
+        }
+      ]
+    },
+    {
+      "name": "iris-six",
+      "game": "breakwater",
+      "engine": "Sculta 0.4.6",
+      "files": [
+        {
+          "url": "models/iris-six.glb",
+          "bytes": 31680,
+          "sha256": "df595e0829f7ef7e9f2510708f033d1e57cff07076827f1ca9e9a2c5da6fb5c8"
+        },
+        {
+          "url": "models/iris-six.sculta",
+          "bytes": 168,
+          "sha256": "95ab5c3f6cf910222431dd67b9cd5e733f5d0c90e61a58e465f476653bf8f96c"
+        },
+        {
+          "url": "models/iris-six.stl",
+          "bytes": 52484,
+          "sha256": "9b3127de69380dd34d55bb79ef1ae0628a287a46e5d945562bb5dcee6c231d06"
+        }
+      ]
+    }
+  ],
+  "source": {
+    "url": "sources/arcade.zip",
+    "mediaType": "application/zip",
+    "bytes": 1370002,
+    "sha256": "bc3242990a957d6b43e24c6d28ae2a296d7c530d1bd961412f4d0fc82fda17c1"
+  },
+  "games": [
+    {
+      "title": "Coastline",
+      "tagline": "Chase the last light.",
+      "description": "Take a rain-slick cliff road in the Mistral GT. Weave through traffic, charge the turbine and catch the lighthouse before the clock runs down.",
+      "accent": "#eb2538",
+      "assetName": "Mistral GT",
+      "assetDescription": "A two-seat grand tourer with flared shoulders, turbine wheels, smoked glass and a sweeping LED tail.",
+      "primaryLabel": "Speed",
+      "secondaryLabel": "Boost",
+      "action": "Boost",
+      "alt": "Brake",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer and release to settle into a lane"
+        },
+        {
+          "keys": "↑ / W",
+          "label": "Accelerate above cruising speed"
+        },
+        {
+          "keys": "Space",
+          "label": "Hold to boost"
+        },
+        {
+          "keys": "Shift / ↓",
+          "label": "Brake"
+        }
+      ],
+      "objective": "Beat the clock over 3.2 km. The car cruises on its own. Pass cleanly for time and boost.",
+      "scoring": "3 points per metre. Clean passes earn 500–900 points, plus 250 for a close pass. Finish for 1,000 and 70 per second left. Impacts break your streak.",
+      "id": "coastline",
+      "play": "?game=coastline",
+      "cover": "covers/coastline.webp",
+      "project": "https://app.botbento.com/projects/arcade-coastline",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/coastline",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/coastline/meta.js to change the default accent. Edit the game in src/games/coastline and run npm run dev.",
+      "asset": {
+        "name": "Mistral GT",
+        "description": "A two-seat grand tourer with flared shoulders, turbine wheels, smoked glass and a sweeping LED tail.",
+        "url": "artifacts/coastline.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 373892,
+        "sha256": "fc7ead3ce2fc8077467da6cb04b91c09d78aa2bdc0fd1f0c9df0e40363b69329",
+        "meshes": 9,
+        "triangles": 11640,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/coastline/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Skyloom",
+      "tagline": "Weave a trail of light through the floating gardens.",
+      "description": "Fly a hand-built sky ray from the sunlit aqueducts to the lantern court. Trace the ribbon through 32 arches, slow down to catch a tricky turn or rush the perfect line.",
+      "accent": "#19dee4",
+      "assetName": "The Glasswing",
+      "assetDescription": "An articulated sky ray with enamel wings, brass inlay, a scarf-wearing pilot and twin ribbon tails.",
+      "primaryLabel": "Arches",
+      "secondaryLabel": "Focus",
+      "action": "Focus",
+      "alt": "Rush",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer. The ray climbs on its own."
+        },
+        {
+          "keys": "Space",
+          "label": "Hold to slow down and draw toward the next arch."
+        },
+        {
+          "keys": "Shift",
+          "label": "Hold to fly faster for a bonus."
+        }
+      ],
+      "objective": "Follow the light through the gold arches. Keep your streak alive to earn a higher rank.",
+      "scoring": "100 points per arch, plus 50 for a bullseye, 30 at rush speed and up to 60 for a streak. Accurate passes recharge Focus.",
+      "id": "skyloom",
+      "play": "?game=skyloom",
+      "cover": "covers/skyloom.webp",
+      "project": "https://app.botbento.com/projects/arcade-skyloom",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/skyloom",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/skyloom/meta.js to change the default accent. Edit the game in src/games/skyloom and run npm run dev.",
+      "asset": {
+        "name": "The Glasswing",
+        "description": "An articulated sky ray with enamel wings, brass inlay, a scarf-wearing pilot and twin ribbon tails.",
+        "url": "artifacts/skyloom.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 718740,
+        "sha256": "dbbc3e58e0395c2bd87032867e56b29b7a823ef20a4f1f72b1ad02b8c8be4305",
+        "meshes": 14,
+        "triangles": 22574,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/skyloom/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Afterglow",
+      "tagline": "The last mail run before sunset.",
+      "description": "Carry the evening post across the copper rooftops of Bellora. Leap over canals, duck under awnings and follow the winged letters to the station clock.",
+      "accent": "#ff4329",
+      "assetName": "Pip, the sunset courier",
+      "assetDescription": "An articulated courier with a windblown scarf, flight goggles and a brass-clasped mail pack. Change the scarf color or pose the named joints.",
+      "primaryLabel": "Letters",
+      "secondaryLabel": "Chances",
+      "action": "Jump",
+      "alt": "Slide",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Change lanes"
+        },
+        {
+          "keys": "Space",
+          "label": "Jump gaps and chimneys"
+        },
+        {
+          "keys": "Shift",
+          "label": "Slide under awnings"
+        },
+        {
+          "keys": "↑ ↓ / W S",
+          "label": "Speed up or ease off"
+        }
+      ],
+      "objective": "Reach the station before you run out of chances. Follow the gold letters and jump at the painted arrows.",
+      "scoring": "Earn 5 points per metre, 100 for each clean obstacle and 50 per letter. Collect consecutive letters for up to 5× their value. Finish quickly with chances to spare for a bonus.",
+      "id": "afterglow",
+      "play": "?game=afterglow",
+      "cover": "covers/afterglow.webp",
+      "project": "https://app.botbento.com/projects/arcade-afterglow",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/afterglow",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/afterglow/meta.js to change the default accent. Edit the game in src/games/afterglow and run npm run dev.",
+      "asset": {
+        "name": "Pip, the sunset courier",
+        "description": "An articulated courier with a windblown scarf, flight goggles and a brass-clasped mail pack. Change the scarf color or pose the named joints.",
+        "url": "artifacts/afterglow.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 866996,
+        "sha256": "910de99119d063be5ad127acbfaa1c0ea7850ef98d46888dd73118a9af0ddf30",
+        "meshes": 14,
+        "triangles": 11932,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/afterglow/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Breakwater",
+      "tagline": "Bring the lights back.",
+      "description": "Take the helm of the Petrel on a stormy night off Lanternreach. Ride the swells between eight pairs of buoys to restore the coast’s guiding lights.",
+      "accent": "#ff5429",
+      "assetName": "Petrel rescue launch",
+      "assetDescription": "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
+      "primaryLabel": "Beacons",
+      "secondaryLabel": "Charge",
+      "action": "Boost",
+      "alt": "Slow",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer between each pair of amber buoys"
+        },
+        {
+          "keys": "↑ ↓ / W S",
+          "label": "Speed up or ease off"
+        },
+        {
+          "keys": "Space",
+          "label": "Boost for up to four seconds. Release to recharge."
+        },
+        {
+          "keys": "Shift",
+          "label": "Slow for precision turns"
+        }
+      ],
+      "objective": "Steer through eight pairs of buoys. Aim for the middle of each pair to keep your streak.",
+      "scoring": "Each beacon awards 100 points, up to 50 for precision and 25 for each preceding beacon in your streak. Miss one and the streak resets.",
+      "id": "breakwater",
+      "play": "?game=breakwater",
+      "cover": "covers/breakwater.webp",
+      "project": "https://app.botbento.com/projects/arcade-breakwater",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/breakwater",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/breakwater/meta.js to change the default accent. Edit the game in src/games/breakwater and run npm run dev.",
+      "asset": {
+        "name": "Petrel rescue launch",
+        "description": "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
+        "url": "artifacts/breakwater.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 541212,
+        "sha256": "d8446b598252e0a298cd9b4f3b3267cf011106f95f1786c248cb98404708374b",
+        "meshes": 11,
+        "triangles": 12168,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/breakwater/index.js for an editable model."
+      }
+    }
+  ]
+}
