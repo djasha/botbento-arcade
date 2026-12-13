@@ -1,0 +1,20 @@
+export const meta = {
+  title: "Coastline",
+  tagline: "Chase the last light.",
+  description: "Take a rain-slick cliff road in the Mistral GT. Weave through traffic, charge the turbine and catch the lighthouse before the clock runs down.",
+  accent: "#eb2538",
+  assetName: "Mistral GT",
+  assetDescription: "A two-seat grand tourer with flared shoulders, turbine wheels, smoked glass and a sweeping LED tail.",
+  primaryLabel: "Speed",
+  secondaryLabel: "Boost",
+  action: "Boost",
+  alt: "Brake",
+  controls: [
+    { keys: "← → / A D", label: "Steer and release to settle into a lane" },
+    { keys: "↑ / W", label: "Accelerate above cruising speed" },
+    { keys: "Space", label: "Hold to boost" },
+    { keys: "Shift / ↓", label: "Brake" },
+  ],
+  objective: "Beat the clock over 3.2 km. The car cruises on its own. Pass cleanly for time and boost.",
+  scoring: "3 points per metre. Clean passes earn 500–900 points, plus 250 for a close pass. Finish for 1,000 and 70 per second left. Impacts break your streak.",
+};

@@ -1,0 +1,23 @@
+{
+  "name": "botbento-arcade",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playable original 3D worlds, open project files and reusable models for BotBento.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "node scripts/pack.mjs && vite build && node scripts/verify.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test --test-concurrency=2 test/*.test.mjs src/games/*/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.2"
+  }
+}

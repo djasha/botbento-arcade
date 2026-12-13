@@ -1,0 +1,109 @@
+const keys = new Map([
+  ["ArrowLeft","left"],["KeyA","left"],["ArrowRight","right"],["KeyD","right"],
+  ["ArrowUp","up"],["KeyW","up"],["ArrowDown","down"],["KeyS","down"],
+  ["Space","action"],["ShiftLeft","alt"],["ShiftRight","alt"],
+]);
+
+export function controls({pad,playing,begin,pause,overlay,signal}) {
+  const held = new Map();
+  const pointerTargets = new Map();
+  const edges=new Set();
+  function has(action){return Array.from(held.values()).includes(action)}
+  function press(key,what) {
+    if(what && !has(what))edges.add(what);
+    held.set(key,what);
+  }
+  function release(id) {
+    held.delete(id);
+    const element=pointerTargets.get(id);
+    pointerTargets.delete(id);
+    if(element&&![...pointerTargets.values()].includes(element))delete element.dataset.held;
+  }
+  const clear=()=>{
+    for(const id of held.keys())release(id);
+    edges.clear();
+  };
+  window.addEventListener("keydown",event=>{
+    if(event.ctrlKey||event.metaKey||event.altKey||overlay()||event.isComposing)return;
+    const button=event.target.closest?.("button,a,input,textarea,summary");
+    if(["KeyP","Escape"].includes(event.code)&&!event.repeat){
+      event.preventDefault();pause();return;
+    }
+    if(!playing()){
+      if(!button&&!event.repeat&&["Enter","Space"].includes(event.code)){
+        event.preventDefault();begin();
+      }
+      return;
+    }
+    if(event.code==="Space"&&button&&button.matches(":focus-visible"))return;
+    const what=keys.get(event.code);
+    if(!what)return;
+    event.preventDefault();
+    if(!event.repeat)press(event.code,what);
+  },{signal});
+  window.addEventListener("keyup",e=>release(e.code),{signal});
+  pad.addEventListener("contextmenu",e=>e.preventDefault(),{signal});
+  pad.addEventListener("pointerdown",e=>{
+    const el=e.target.closest("[data-input]");
+    if(!el||!playing()||e.button!==0)return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    pointerTargets.set(e.pointerId,el);
+    el.dataset.held="";
+    press(e.pointerId,el.dataset.input);
+  },{signal});
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])
+    pad.addEventListener(type,e=>release(e.pointerId),{signal});
+  return {
+    clear,
+    sample(){
+      const read=new Set(held.values());
+      const down=k=>read.has(k)||edges.has(k);
+      const state={
+        x:Number(down("right"))-Number(down("left")),y:Number(down("up"))-Number(down("down")),
+        action:down("action"),alt:down("alt"),pressed:edges.has("action"),altPressed:edges.has("alt")
+      };
+      edges.clear();
+      return state;
+    }
+  };
+}
+
+const scores={jump:[370,510],land:[183],boost:[162,324,648],hit:[125,76],coin:[880,1320],win:[440,554,659,880],lose:[262,220,165],chime:[523,784]};
+export function makeAudio(storage) {
+  let ctx,on=true;
+  try { on = storage?.getItem("arcade.sound")!=="off"; } catch {}
+  function unlock(){
+    if(!on)return;
+    try {
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!ctx&&Audio)ctx=new Audio();
+      if(ctx?.state==="suspended")ctx.resume().catch(()=>{});
+    }catch{}
+  }
+  function sound(kind){
+    if(!ctx || !on || ctx.state!=="running")return;
+    const bad=kind==="hit"||kind==="lose";
+    (scores[kind]||scores.chime).forEach((frequency,i)=>{
+      const start=ctx.currentTime+.058*i;
+      const osc=ctx.createOscillator(),gain=ctx.createGain();
+      osc.type=bad?"triangle":"sine";
+      osc.frequency.setValueAtTime(frequency,start);
+      if(bad)osc.frequency.exponentialRampToValueAtTime(frequency*.56,start+.16);
+      gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(.044,start+.013);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+.21);
+      osc.connect(gain);gain.connect(ctx.destination);
+      osc.start(start);osc.stop(start+.215);
+    });
+  }
+  return {sound,unlock,enabled:()=>on,
+    toggle(){
+      on=!on;try{storage?.setItem("arcade.sound",on?"on":"off")}catch{}
+      if(on){unlock();sound("chime")}
+      else if(ctx)ctx.suspend().catch(()=>{});
+      return on;
+    },
+    dispose(){ctx?.close().catch(()=>{});}
+  };
+}

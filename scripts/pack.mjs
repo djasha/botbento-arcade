@@ -1,0 +1,249 @@
+// Generate public downloads before Vite copies public/ into the release.
+// All inputs are explicit. Never archive the entire checkout or node_modules.
+import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Box3, Vector3 } from "three";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { zipSync } from "three/addons/libs/fflate.module.js";
+
+export const root = fileURLToPath(new URL("../", import.meta.url));
+export const ids = ["coastline", "skyloom", "afterglow", "breakwater"];
+export const repository = "https://github.com/djasha/botbento-arcade";
+export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id;
+
+const required = [
+  "package.json", "package-lock.json", "index.html", "vite.config.js",
+  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html",
+  "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
+  ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
+  ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp"]),
+];
+
+export function digest(bytes) {
+  return { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+// Fail closed rather than accidentally baking a machine path or a credential
+// into a reusable project. The diagnostic deliberately omits the matched text.
+export function checkPublicText(name, text) {
+  const privateText = [
+    /\/(?:Users|home)\/[^/\s]+\/|[a-z]:[\\/]+Users[\\/]|file:\/\/\//i,
+    /-----BEGIN [A-Z ]*PRIVATE KEY-----|https?:\/\/[^\s/:]+:[^/\s@]+@/i,
+    /\b(?:password|api[_-]?key|client[_-]?secret|access[_-]?token|authorization)["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']/i,
+    /\b(?:sk-[A-Za-z0-9_-]{24,}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/,
+  ];
+  assert(!privateText.some(pattern => pattern.test(text)), "Private content detected in " + name);
+}
+
+export async function collectSources() {
+  const names = new Set(required);
+  const missing = [];
+  for (const name of required) {
+    const entry = await lstat(resolve(root, name)).catch(error => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!entry?.isFile()) missing.push(name);
+  }
+  assert(!missing.length, "Missing source files or unsupported links: " + missing.join(", "));
+
+  async function visit(dir) {
+    const entries = await readdir(resolve(root, dir), { withFileTypes: true });
+    for (const entry of entries) {
+      const name = dir + "/" + entry.name;
+      if (entry.name.startsWith(".") || ["node_modules", "dist", "coverage"].includes(entry.name)) continue;
+      if (entry.isSymbolicLink()) throw Error("Source links are not portable: " + name);
+      if (entry.isDirectory() && dir !== "test") await visit(name);
+      if (!entry.isFile()) continue;
+      const allowed = dir === "test" ? /\.test\.mjs$/ : /\.(?:js|mjs|css|json|md)$/i;
+      if (allowed.test(entry.name)) names.add(name);
+    }
+  }
+
+  for (const dir of ["public", "public/covers", "src", "scripts", "test"]) {
+    const entry = await lstat(resolve(root, dir)).catch(error => {
+      if (dir === "test" && error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!entry) continue;
+    assert(entry.isDirectory(), "Expected a source directory: " + dir);
+    if (dir === "src" || dir === "test") await visit(dir);
+  }
+  const inputs = {};
+  for (const name of [...names].sort()) {
+    assert(/^[\w./-]+$/.test(name) && !name.includes(".."), "Nonportable source path: " + name);
+    const bytes = await readFile(resolve(root, name));
+    assert(bytes.length > 0, "Empty source file: " + name);
+    if (name.endsWith(".webp")) {
+      assert(bytes.length > 30 && bytes.toString("ascii", 0, 4) === "RIFF" &&
+        bytes.toString("ascii", 8, 12) === "WEBP" && bytes.readUInt32LE(4) + 8 === bytes.length,
+      "Invalid WebP cover: " + name);
+    } else if (name.endsWith(".glb")) {
+      assert.equal(bytes.toString("ascii", 0, 4), "glTF");
+    } else if (name.endsWith(".stl")) {
+      assert.equal(bytes.length, 84 + bytes.readUInt32LE(80)*50);
+    } else {
+      checkPublicText(name, bytes.toString("utf8"));
+    }
+    inputs[name] = bytes;
+  }
+  return inputs;
+}
+
+export function zipSources(files) {
+  // Uniform ZIP timestamps keep downloads byte-identical between builds.
+  return Buffer.from(zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) }));
+}
+
+export async function inspectGlb(bytes, id, { requireColor = true } = {}) {
+  const check = (value, problem) => assert(value, id + ".glb: " + problem);
+  check(bytes.length > 28 && bytes.toString("ascii", 0, 4) === "glTF" &&
+    bytes.readUInt32LE(4) === 2 && bytes.readUInt32LE(8) === bytes.length, "invalid GLB v2 header");
+  const binary = 20 + bytes.readUInt32LE(12);
+  check(bytes.toString("ascii", 16, 20) === "JSON" && binary + 8 < bytes.length &&
+    bytes.toString("ascii", binary + 4, binary + 8) === "BIN\0" &&
+    binary + 8 + bytes.readUInt32LE(binary) === bytes.length, "missing JSON or binary data");
+  const json = bytes.toString("utf8", 20, binary);
+  checkPublicText(id + ".glb", json);
+  const gltf = JSON.parse(json);
+  check(gltf.asset.version === "2.0" && gltf.buffers?.length === 1 &&
+    !("uri" in gltf.buffers[0]) && !gltf.images?.length && !gltf.textures?.length,
+  "expected one embedded buffer and no external resources");
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const { scene } = await new GLTFLoader().parseAsync(buffer, "");
+  const extents = new Box3().setFromObject(scene).getSize(new Vector3());
+  check(extents.toArray().every(v => Number.isFinite(v) && v > 0.001), "empty or flat model");
+  let meshes = 0, triangles = 0, colored = false;
+  const v = new Vector3();
+  scene.traverse(node => {
+    if (!node.isMesh) return;
+    const g = node.geometry;
+    const { position, normal, color } = g.attributes;
+    const n = g.index?.count ?? position.count;
+    check(n >= 3 && n % 3 === 0 && position.array.every(Number.isFinite), "invalid triangles");
+    if (g.index) check(g.index.array.every(i => i < position.count), "index out of range");
+    check(normal?.count === position.count, "missing normals");
+    if (color) check(color.count === position.count && color.array.every(c => Number.isFinite(c) && c >= 0 && c <= 1),
+      "invalid vertex colors");
+    for (let i = 0; i < position.count; i++) {
+      check(Math.abs(v.fromBufferAttribute(normal, i).length() - 1) < 0.001, "non-unit normal");
+      if (color && !colored) colored = Math.abs(color.getX(i) - color.getZ(i)) > 0.002;
+    }
+    if (node.material.color) colored ||= Math.abs(node.material.color.r - node.material.color.b) > 0.002;
+    triangles += n / 3;
+    meshes++;
+    g.dispose();
+    node.material.dispose();
+  });
+  check(meshes && triangles, "missing geometry");
+  if (requireColor) check(colored, "missing colored geometry");
+  return { meshes, triangles };
+}
+
+export async function exportAsset(id) {
+  assert(ids.includes(id), "Unknown game");
+  const { createAsset } = await import("../src/games/" + id + "/index.js");
+  const { meta } = await import("../src/games/" + id + "/meta.js");
+  const model = createAsset(meta.accent);
+  // Vertex colors can exceed white in the live scene. GLB uses [0, 1].
+  model.traverse(node => {
+    const colors = node.geometry?.attributes.color;
+    if (!colors || colors.normalized) return;
+    for (let i = 0; i < colors.array.length; i++) {
+      const c = colors.array[i];
+      assert(Number.isFinite(c), id + " contains a non-finite color");
+      colors.array[i] = Math.min(1, Math.max(0, c));
+    }
+  });
+  // GLTFExporter reads binary Blob data through the browser FileReader API.
+  const existing = globalThis.FileReader;
+  if (!existing) globalThis.FileReader = class {
+    async readAsArrayBuffer(blob) {
+      this.result = await blob.arrayBuffer();
+      this.onloadend({ target: this });
+    }
+  };
+  try {
+    const binary = await new GLTFExporter().parseAsync(model, { binary: true });
+    const bytes = Buffer.from(binary);
+    return { bytes, geometry: await inspectGlb(bytes, id) };
+  } finally {
+    if (!existing) delete globalThis.FileReader;
+  }
+}
+
+export async function createManifest(files, archive, assets) {
+  const pkg = JSON.parse(files["package.json"]);
+  const lock = JSON.parse(files["package-lock.json"]);
+  const stack = {
+    language: "JavaScript ES modules", renderer: "WebGL 2", node: pkg.engines.node,
+    three: pkg.dependencies.three, vite: pkg.devDependencies.vite,
+  };
+  for (const name of ["three", "vite"]) {
+    assert.equal(stack[name], lock.packages["node_modules/" + name].version, name + " needs a pinned, current lockfile");
+  }
+  assert.equal(pkg.license, "MIT");
+  const games = [];
+  for (const id of ids) {
+    const { meta } = await import("../src/games/" + id + "/meta.js");
+    for (const key of ["title", "description", "tagline", "assetName", "assetDescription", "objective", "scoring"]) {
+      assert(meta[key]?.trim(), id + ": missing " + key);
+    }
+    assert(meta.controls?.length && /^#[\da-f]{6}$/i.test(meta.accent), id + ": incomplete controls or accent");
+    const { bytes, geometry } = assets[id];
+    const folder = "src/games/" + id;
+    games.push({
+      ...meta, id, play: "?game=" + id, cover: "covers/" + id + ".webp",
+      project: projectURL(id), source: repository + "/tree/main/" + folder,
+      stack, license: pkg.license,
+      customize: "Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
+      asset: {
+        name: meta.assetName, description: meta.assetDescription, url: "artifacts/" + id + ".glb",
+        format: "glTF 2.0", mediaType: "model/gltf-binary", license: pkg.license,
+        ...digest(bytes), ...geometry,
+        reuse: "Import the GLB into Blender or Three.js, or call createAsset(accent) from " + folder + "/index.js for an editable model.",
+      },
+    });
+  }
+  return {
+    schemaVersion: 1, title: "BotBento Arcade", version: pkg.version,
+    base: "../", repository, license: pkg.license, stack,
+    components: ["iris","iris-six"].map(name => ({
+      name, game: "breakwater", engine: "Sculta 0.4.6",
+      files: ["glb","sculta","stl"].map(ext => {
+        const url = "models/" + name + "." + ext;
+        return {url, ...digest(files["public/" + url])};
+      }),
+    })),
+    source: { url: "sources/arcade.zip", mediaType: "application/zip", ...digest(archive) },
+    games,
+  };
+}
+
+async function pack() {
+  const files = await collectSources();
+  const archive = zipSources(files);
+  const assets = {};
+  for (const id of ids) assets[id] = await exportAsset(id);
+  const manifest = await createManifest(files, archive, assets);
+  for (const name of ["artifacts", "sources"]) {
+    const dir = resolve(root, "public", name);
+    await mkdir(dir, { recursive: true });
+    assert((await lstat(dir)).isDirectory(), "Invalid output folder: " + name);
+  }
+  for (const game of manifest.games) {
+    await writeFile(resolve(root, "public", game.asset.url), assets[game.id].bytes);
+    console.log(game.title, game.asset.bytes, "bytes,", game.asset.triangles, "triangles");
+  }
+  await writeFile(resolve(root, "public", manifest.source.url), archive);
+  await writeFile(resolve(root, "public/artifacts/manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  console.log("Source ZIP:", Object.keys(files).length, "files,", archive.length, "bytes");
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  pack().catch(error => { console.error("Arcade pack:", error.message); process.exitCode = 1; });
+}

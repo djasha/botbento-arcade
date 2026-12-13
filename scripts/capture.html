@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><base href="../"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arcade · capture</title>
+<style>*{margin:0}body{background:#101018;color:#fff}canvas{display:block;width:100vw;height:100dvh}pre{white-space:pre-wrap}</style><canvas></canvas>
+<script type=module>
+import {createStage,loadGame} from '/src/scene.js';
+const params=new URL(location.href).searchParams;
+const id=params.get('game');
+const canvas=document.querySelector('canvas');
+const result={errors:[],ready:false};
+function failed(msg){result.errors.push(String(msg));document.querySelector('canvas').style.display='none';let pre=document.createElement('pre');pre.textContent=msg;document.body.append(pre)}
+window.addEventListener('error',e=>failed(e.message));window.addEventListener('unhandledrejection',e=>failed(e.reason?.stack||e.reason));
+window.capture=result;
+const mod=await loadGame(id);
+const stage=createStage(canvas,params.get('quality')==='low'?'low':'high');
+let ended=false;
+const meta=(await import('/src/games/'+id+'/meta.js')).meta;
+const game=mod.createGame({...stage,seed:721,options:{accent:meta.accent,difficulty:params.get('level')||'standard'},reducedMotion:false,sound:()=>{},finish:event=>{ended=event}});
+const info=()=>{stage.draw();result.draw={...stage.renderer.info.render};result.state=game.inspect?.();result.status=game.status();result.end=ended;};
+result.advance=(frames,input={})=>{for(let i=0;i<frames&&!ended;i++){game.update(1/60,{x:0,y:0,action:false,alt:false,pressed:false,altPressed:false,...input});game.render(1/60,'play')}info()};
+result.frame=(time=1)=>{game.reset();ended=false;for(let i=0;i<time*60;i++)game.render(1/60,'ready');game.render(0,'ready');info()};
+result.image=(format='image/webp',q=.93)=>{stage.draw();return canvas.toDataURL(format,q)};
+result.frame(Number(params.get('time')??1));
+if(params.has('frames'))result.advance(+params.get('frames'));
+new ResizeObserver(()=>{stage.resize();game.render(0,ended?'ended':'ready');info()}).observe(canvas);
+result.ready=true;
+</script>

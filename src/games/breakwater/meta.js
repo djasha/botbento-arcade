@@ -1,0 +1,20 @@
+export const meta = {
+  title: "Breakwater",
+  tagline: "Bring the lights back.",
+  description: "Take the helm of the Petrel on a stormy night off Lanternreach. Ride the swells between eight pairs of buoys to restore the coast’s guiding lights.",
+  accent: "#ff5429",
+  assetName: "Petrel rescue launch",
+  assetDescription: "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
+  primaryLabel: "Beacons",
+  secondaryLabel: "Charge",
+  action: "Boost",
+  alt: "Slow",
+  controls: [
+    { keys: "← → / A D", label: "Steer between each pair of amber buoys" },
+    { keys: "↑ ↓ / W S", label: "Speed up or ease off" },
+    { keys: "Space", label: "Boost for up to four seconds. Release to recharge." },
+    { keys: "Shift", label: "Slow for precision turns" },
+  ],
+  objective: "Steer through eight pairs of buoys. Aim for the middle of each pair to keep your streak.",
+  scoring: "Each beacon awards 100 points, up to 50 for precision and 25 for each preceding beacon in your streak. Miss one and the streak resets.",
+};

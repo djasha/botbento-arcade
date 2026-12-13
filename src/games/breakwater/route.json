@@ -1,0 +1,46 @@
+{
+  "title": "Breakwater Rescue Route",
+  "callsign": "BW-LIGHT-17",
+  "stations": [
+    {
+      "x": 0,
+      "distance": 100,
+      "name": "Gullhaven"
+    },
+    {
+      "x": 22,
+      "distance": 205,
+      "name": "Tidewick"
+    },
+    {
+      "x": -8,
+      "distance": 310,
+      "name": "Saltmarrow"
+    },
+    {
+      "x": -30,
+      "distance": 415,
+      "name": "Mistreach"
+    },
+    {
+      "x": -14,
+      "distance": 520,
+      "name": "Ironbell"
+    },
+    {
+      "x": 16,
+      "distance": 625,
+      "name": "Brinecroft"
+    },
+    {
+      "x": 38,
+      "distance": 730,
+      "name": "Kelpmere"
+    },
+    {
+      "x": 12,
+      "distance": 835,
+      "name": "Lanternreach"
+    }
+  ]
+}

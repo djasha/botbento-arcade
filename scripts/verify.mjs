@@ -1,0 +1,159 @@
+// Inspect the actual Vite output. No browser, remote service or API key needed.
+import { strict as assert } from "node:assert";
+import { readdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseSync } from "vite";
+import { unzipSync } from "three/addons/libs/fflate.module.js";
+import {
+  checkPublicText, collectSources, createManifest, digest, exportAsset,
+  ids, inspectGlb, projectURL, root, zipSources,
+} from "./pack.mjs";
+
+// Mount below a path, as on GitHub Pages. This catches a leading slash that
+// works at a host root but silently breaks a copy in another project.
+const base = new URL("https://arcade.invalid/portable/");
+
+function localPath(link, from = base) {
+  const url = new URL(link, from);
+  assert(url.origin === base.origin && url.pathname.startsWith(base.pathname),
+    "Resource is external or outside the project: " + link);
+  return decodeURIComponent(url.pathname.slice(base.pathname.length)) || "index.html";
+}
+
+async function loadRelease() {
+  const files = new Map();
+  async function visit(prefix) {
+    const entries = await readdir(resolve(root, "dist", prefix), { withFileTypes: true });
+    for (const entry of entries) {
+      const name = prefix + entry.name;
+      assert(!entry.isSymbolicLink(), "Unexpected release link: " + name);
+      if (entry.isDirectory()) {
+        await visit(name + "/");
+        continue;
+      }
+      assert(!/(?:^|\/)(?:\.env|\.git|node_modules|src\/|scripts\/|test\/)|\.map$/.test(name),
+        "Unexpected private or development file: " + name);
+      const bytes = await readFile(resolve(root, "dist", name));
+      if (/\.(?:html|m?js|json|css|svg|txt)$/i.test(name)) checkPublicText(name, bytes.toString("utf8"));
+      files.set(name, bytes);
+    }
+  }
+  await visit("").catch(error => {
+    if (error.code === "ENOENT") throw Error("Missing release output. Run npm run build to populate dist/.");
+    throw error;
+  });
+  return files;
+}
+
+export function verifyApp(files) {
+  const visited = new Set();
+  const scripts = [];
+  function visit(name) {
+    if (visited.has(name)) return;
+    const data = files.get(name);
+    assert(data?.length, "Missing release resource: " + name);
+    visited.add(name);
+    const src = new URL(name, base);
+    function follow(ref) {
+      if (!ref || ref.startsWith("#") || ref.startsWith("data:")) return;
+      visit(localPath(ref, src));
+    }
+    if (name.endsWith(".html")) {
+      const html = data.toString("utf8");
+      for (const [tag] of html.matchAll(/<(?:script|img|source|video|audio|link)\b[^>]*>/gi)) {
+        if (/^<link/i.test(tag) && !/\b(?:stylesheet|icon|preload|modulepreload)\b/i.test(tag)) continue;
+        for (const [, ref] of tag.matchAll(/\b(?:src|href|poster)\s*=\s*["']([^"']+)["']/gi)) follow(ref);
+      }
+    } else if (name.endsWith(".css")) {
+      const styles = data.toString("utf8");
+      for (const [, ref] of styles.matchAll(/\burl\(\s*['"]?([^)'"]+)['"]?\s*\)/gi)) follow(ref.trim());
+    } else if (/\.m?js$/.test(name)) {
+      const code = data.toString("utf8");
+      scripts.push(code);
+      const { module, errors } = parseSync(name, code);
+      assert(!errors.length, "Invalid built JavaScript: " + name);
+      for (const entry of module.staticImports) follow(entry.moduleRequest.value);
+      for (const item of module.staticExports) {
+        for (const entry of item.entries) follow(entry.moduleRequest?.value);
+      }
+      for (const { moduleRequest } of module.dynamicImports) {
+        const value = code.slice(moduleRequest.start, moduleRequest.end);
+        assert(/^(['"`])[^'"`]+\1$/.test(value) && !value.includes("${"),
+          "Unresolved game import in " + name + ": " + value);
+        follow(value.slice(1, -1));
+      }
+    }
+  }
+  visit("index.html");
+  assert(scripts.length, "No browser bundle reachable from index.html");
+  for (const id of ids) assert(scripts.some(js => js.includes(id)), "Missing game in browser bundle: " + id);
+  return visited.size;
+}
+
+export function verifyZip(bytes, inputs) {
+  const archive = unzipSync(bytes);
+  assert.deepEqual(Object.keys(archive).sort(), Object.keys(inputs).sort(), "Incorrect files in the source ZIP");
+  for (const [name, file] of Object.entries(inputs)) {
+    assert(file.equals(archive[name]), "Stale source in ZIP: " + name);
+  }
+  assert(zipSources(inputs).equals(bytes), "Archive contains extra entries or was modified");
+}
+
+async function verify() {
+  const files = await loadRelease();
+  const resources = verifyApp(files);
+  const inputs = await collectSources();
+  const products = new Set();
+  function output(path) {
+    const data = files.get(path);
+    assert(data?.length, "Missing release file: " + path);
+    products.add(path);
+    return data;
+  }
+
+  const manifestPath = "artifacts/manifest.json";
+  const manifest = JSON.parse(output(manifestPath));
+  const mount = new URL(manifest.base, new URL(manifestPath, base));
+  assert.equal(mount.href, base.href, "Manifest base does not point at the arcade");
+  assert.deepEqual(manifest.games.map(game => game.id), ids, "Unexpected game list");
+  const source = output(localPath(manifest.source.url, mount));
+  verifyZip(source, inputs);
+  assert.equal(digest(source).sha256, manifest.source.sha256, "Source integrity mismatch");
+  assert(output("favicon.svg").equals(inputs["public/favicon.svg"]), "Stale favicon");
+  for (const component of manifest.components) for (const file of component.files) {
+    const bytes = output(localPath(file.url, mount));
+    assert.equal(digest(bytes).sha256, file.sha256, "Stale model: " + file.url);
+    if (file.url.endsWith(".glb")) {
+      // These raw Sculta exports get their brass material in the scene.
+      const geometry = await inspectGlb(bytes, component.name, { requireColor: false });
+      const stl = output(localPath(file.url.replace(/\.glb$/, ".stl"), mount));
+      assert.equal(geometry.triangles, stl.readUInt32LE(80), "Mismatch between solid exports");
+    }
+  }
+  const assets = {};
+  for (const game of manifest.games) {
+    const { id, asset } = game;
+    const play = new URL(game.play, mount);
+    assert(localPath(play) === "index.html" && play.searchParams.get("game") === id, "Invalid play link: " + id);
+    assert.equal(game.project, projectURL(id), "Wrong public project: " + id);
+    const cover = output(localPath(game.cover, mount));
+    assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);
+    const bytes = output(localPath(asset.url, mount));
+    assert.equal(digest(bytes).sha256, asset.sha256, "GLB integrity mismatch: " + id);
+    const geometry = await inspectGlb(bytes, id);
+    assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
+    assets[id] = { bytes, geometry };
+  }
+  const expected = await createManifest(inputs, source, assets);
+  assert.deepEqual(manifest, expected, "Manifest has stale metadata, links, versions or asset counts");
+  for (const name of files.keys()) {
+    if (/^(?:artifacts|covers|sources|models)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
+  }
+  console.log("Verified", resources, "web resources,", ids.length, "play links and GLBs,",
+    Object.keys(inputs).length, "source files and their checksums.");
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  verify().catch(error => { console.error("Arcade verify:", error.message); process.exitCode = 1; });
+}
