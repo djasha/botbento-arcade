@@ -20,7 +20,7 @@ const required = [
   "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
-  ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp"]),
+  ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
 ];
 
 export function digest(bytes) {
@@ -202,6 +202,7 @@ export async function createManifest(files, archive, assets) {
       stack, license: pkg.license,
       customize: "Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
       asset: {
+        preview: "covers/" + id + "-model.webp",
         name: meta.assetName, description: meta.assetDescription, url: "artifacts/" + id + ".glb",
         format: "glTF 2.0", mediaType: "model/gltf-binary", license: pkg.license,
         ...digest(bytes), ...geometry,

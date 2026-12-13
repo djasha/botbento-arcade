@@ -29,7 +29,7 @@ export const iconBtn = (name,label,id) => '<button id="'+id+'" type="button" cla
 export const action=(name,label)=>icon(name)+'<span>'+label+'</span>';
 let timer;
 export function toast(message){
-  const t=$("#toast");
+  const t=sheet.open?$("#dialog-toast"):$("#toast");
   t.textContent=message;
   t.hidden=false;
   clearTimeout(timer);
@@ -63,6 +63,12 @@ let dispose;
 export function modal(title,body,eyebrow="BotBento Arcade",onClose) {
   dispose?.();
   sheet.innerHTML='<div class="sheetinner"><div class="sheethead"><div><div class="kicker">'+eyebrow+'</div><h2 id="sheet-title">'+title+'</h2></div>'+iconBtn("close","Close","close")+'</div>'+body+'</div>';
+  const notice=document.createElement("div");
+  notice.id="dialog-toast";
+  notice.setAttribute("role","status");
+  notice.hidden=true;
+  sheet.append(notice);
+  $("#toast").hidden=true;
   dispose=onClose;
   if(!sheet.open)sheet.showModal();
   sheet.scrollTop=0;

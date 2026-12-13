@@ -116,7 +116,7 @@ details[open] p{margin-bottom:10px}
 .edition{display:flex;align-items:center;gap:12px}
 .between{justify-content:space-between}
 .between #defaults{margin-left:auto}
-#toast{position:fixed;z-index:6;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:13px 18px;font-size:14px;font-weight:620;border-radius:30px;background:var(--paper);box-shadow:0 4px 30px #0005;color:var(--bg);width:max-content;max-width:90vw}
+#toast,#dialog-toast{position:fixed;z-index:6;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:13px 18px;font-size:14px;font-weight:620;border-radius:30px;background:var(--paper);box-shadow:0 4px 30px #0005;color:var(--bg);width:max-content;max-width:90vw;pointer-events:none}
 @media(hover:hover){
   .bright:hover{background:#efffb9}
   .soft:hover,.round:hover,.glass:hover,.pick:hover,.lens:hover{background:#393b40;color:white}

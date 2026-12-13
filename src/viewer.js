@@ -285,7 +285,14 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false } = 
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("resize", measure);
     measure();
-    return { reset, dispose, setSpin };
+    function snapshot(format = "image/png", quality = .92) {
+      if (!drawable() || renderer.getContext().isContextLost()) return;
+      // Read the current angle in the same frame, without keeping a second
+      // WebGL drawing buffer around for everyone who only views the model.
+      renderer.render(scene, camera);
+      return canvas.toDataURL(format, quality);
+    }
+    return { reset, dispose, setSpin, snapshot };
   } catch (error) {
     dispose();
     throw error;

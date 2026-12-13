@@ -139,6 +139,8 @@ async function verify() {
     assert.equal(game.project, projectURL(id), "Wrong public project: " + id);
     const cover = output(localPath(game.cover, mount));
     assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);
+    const preview = output(localPath(asset.preview, mount));
+    assert(preview.equals(inputs["public/covers/" + id + "-model.webp"]) && !preview.equals(cover), "Stale model image: " + id);
     const bytes = output(localPath(asset.url, mount));
     assert.equal(digest(bytes).sha256, asset.sha256, "GLB integrity mismatch: " + id);
     const geometry = await inspectGlb(bytes, id);

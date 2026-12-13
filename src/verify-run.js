@@ -1,0 +1,35 @@
+import { read, playback } from "./replay.js";
+import { Race } from "./games/coastline/race.js";
+import { flight } from "./games/skyloom/flight.js";
+import { createRun } from "./games/afterglow/course.js";
+import { createRescue } from "./games/breakwater/rescue.js";
+import route from "./games/breakwater/route.json" with { type: "json" };
+
+export function createSimulation({ game, seed, difficulty }, finish) {
+  const config = { seed, difficulty, finish, sound() {} };
+  switch (game) {
+    case "coastline": return new Race({ ...config, options: { difficulty } });
+    case "skyloom": return flight(config);
+    case "afterglow": return createRun(config);
+    case "breakwater": return createRescue({ ...config, stations: route.stations });
+  }
+}
+
+// A completed score must come from the exact final tick of the real simulation.
+// With finished:false accept only resumable progress. Never trust a saved score.
+export function checkReplay(raw, { game, difficulty, score, finished = true } = {}) {
+  const log = read(raw, game, difficulty);
+  if (!log?.ticks || typeof finished !== "boolean") return null;
+  let result = null;
+  const sim = createSimulation(log, end => { result = end; });
+  if (!sim) return null;
+  const status = playback(log, sim, () => result !== null);
+  if (!status || finished !== Boolean(result) ||
+      !Number.isSafeInteger(status.score) || status.score < 0 ||
+      (result && result.score !== status.score) ||
+      (score !== undefined && score !== status.score)) return null;
+  return {
+    game: log.game, difficulty: log.difficulty, seed: log.seed, ticks: log.ticks,
+    score: status.score, status, result,
+  };
+}

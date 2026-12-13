@@ -14,7 +14,7 @@ function assetCard(src, name, subtitle, href) {
 export function showGallery() {
   let focus=collection[0];
   document.body.className="gallery";
-  const parts=collection.map(g=>assetCard(g.cover,g.assetName,g.title+" · View in 3D",g.id)).join("");
+  const parts=collection.map(g=>assetCard("./covers/"+g.id+"-model.webp",g.assetName,g.title+" · View in 3D",g.id)).join("");
   app.innerHTML=`
   <div class="wrap">
     <header>${brand}<nav><a href="#games">Games</a><a href="#models">Models</a><a class="nav-source" href="${repo}">Source ${icon("external",15)}</a></nav>
@@ -93,7 +93,7 @@ async function model(id) {
       <span id="asset-status" role="status">Loading model…</span>
       <div class="viewbuttons">${iconBtn("replay","Reset camera","reset-view")}${iconBtn(spin?"pause":"play",spin?"Pause rotation":"Rotate model","spin")}</div>
     </div>
-    <p id="asset-instruction">Drag to turn. Pinch or scroll to zoom.</p>
+    <p id="asset-instruction">Drag to turn. Pinch or scroll to zoom. <button id="save-view" class="button text" hidden>Save view as PNG</button></p>
     <p>${g?.assetDescription??"A watertight, editable lens for the next beacon. Change the bore or hole pattern in the Sculta source."}</p>
     <div class="actions"><a href="${src}" class="button bright" download>${action("download","Save GLB")}</a>${g?'<button id="asset-remix" class="button soft">'+action("mix","Remix game")+'</button>':'<a class="button soft" download href="'+src.replace(".glb",".sculta")+'">Sculta source</a><a class="button soft" download href="'+src.replace(".glb",".stl")+'">STL</a>'}
     ${iconBtn("share","Share this model","share-model")}</div>
@@ -118,6 +118,15 @@ async function model(id) {
     viewer=await mountViewer(canvas,src,{reducedMotion:reduced});
     if(disposed){viewer.dispose();return}
     viewer.setSpin(spin);
+    $("#save-view").hidden=false;
+    $("#save-view").onclick=()=>{
+      const image=viewer.snapshot();
+      if(!image)return toast("Try again when the model is visible");
+      const save=document.createElement("a");
+      save.download=id+"-view.png";
+      save.href=image;
+      save.click();
+    };
     $("#asset-status").hidden=true;
   } catch {
     if(!disposed){
