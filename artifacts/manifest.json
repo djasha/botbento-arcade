@@ -61,8 +61,8 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 1370002,
-    "sha256": "bc3242990a957d6b43e24c6d28ae2a296d7c530d1bd961412f4d0fc82fda17c1"
+    "bytes": 1548741,
+    "sha256": "3faced403800c64eefe762c275f0bdfe9a4bffd301c4c7134e8f912d9083848b"
   },
   "games": [
     {
@@ -111,6 +111,7 @@
       "license": "MIT",
       "customize": "Open src/games/coastline/meta.js to change the default accent. Edit the game in src/games/coastline and run npm run dev.",
       "asset": {
+        "preview": "covers/coastline-model.webp",
         "name": "Mistral GT",
         "description": "A two-seat grand tourer with flared shoulders, turbine wheels, smoked glass and a sweeping LED tail.",
         "url": "artifacts/coastline.glb",
@@ -166,6 +167,7 @@
       "license": "MIT",
       "customize": "Open src/games/skyloom/meta.js to change the default accent. Edit the game in src/games/skyloom and run npm run dev.",
       "asset": {
+        "preview": "covers/skyloom-model.webp",
         "name": "The Glasswing",
         "description": "An articulated sky ray with enamel wings, brass inlay, a scarf-wearing pilot and twin ribbon tails.",
         "url": "artifacts/skyloom.glb",
@@ -225,6 +227,7 @@
       "license": "MIT",
       "customize": "Open src/games/afterglow/meta.js to change the default accent. Edit the game in src/games/afterglow and run npm run dev.",
       "asset": {
+        "preview": "covers/afterglow-model.webp",
         "name": "Pip, the sunset courier",
         "description": "An articulated courier with a windblown scarf, flight goggles and a brass-clasped mail pack. Change the scarf color or pose the named joints.",
         "url": "artifacts/afterglow.glb",
@@ -284,6 +287,7 @@
       "license": "MIT",
       "customize": "Open src/games/breakwater/meta.js to change the default accent. Edit the game in src/games/breakwater and run npm run dev.",
       "asset": {
+        "preview": "covers/breakwater-model.webp",
         "name": "Petrel rescue launch",
         "description": "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
         "url": "artifacts/breakwater.glb",
