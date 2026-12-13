@@ -7,4 +7,5 @@ test-results/
 .DS_Store
 *.log
 .wrangler/
+.worker-dist/
 *.local
