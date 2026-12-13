@@ -61,8 +61,8 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 1548741,
-    "sha256": "3faced403800c64eefe762c275f0bdfe9a4bffd301c4c7134e8f912d9083848b"
+    "bytes": 1570506,
+    "sha256": "d10efb1d8ad719ef8bb84970bb5551f7e4bd6cc9283a38ec97379e49f722336b"
   },
   "games": [
     {
@@ -98,7 +98,14 @@
       "scoring": "3 points per metre. Clean passes earn 500–900 points, plus 250 for a close pass. Finish for 1,000 and 70 per second left. Impacts break your streak.",
       "id": "coastline",
       "play": "?game=coastline",
+      "sharePath": "coastline.html",
       "cover": "covers/coastline.webp",
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "opt-in",
+        "room": "2–4 players"
+      },
       "project": "https://app.botbento.com/projects/arcade-coastline",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/coastline",
       "stack": {
@@ -154,7 +161,14 @@
       "scoring": "100 points per arch, plus 50 for a bullseye, 30 at rush speed and up to 60 for a streak. Accurate passes recharge Focus.",
       "id": "skyloom",
       "play": "?game=skyloom",
+      "sharePath": "skyloom.html",
       "cover": "covers/skyloom.webp",
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "opt-in",
+        "room": "2–4 players"
+      },
       "project": "https://app.botbento.com/projects/arcade-skyloom",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/skyloom",
       "stack": {
@@ -214,7 +228,14 @@
       "scoring": "Earn 5 points per metre, 100 for each clean obstacle and 50 per letter. Collect consecutive letters for up to 5× their value. Finish quickly with chances to spare for a bonus.",
       "id": "afterglow",
       "play": "?game=afterglow",
+      "sharePath": "afterglow.html",
       "cover": "covers/afterglow.webp",
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "opt-in",
+        "room": "2–4 players"
+      },
       "project": "https://app.botbento.com/projects/arcade-afterglow",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/afterglow",
       "stack": {
@@ -274,7 +295,14 @@
       "scoring": "Each beacon awards 100 points, up to 50 for precision and 25 for each preceding beacon in your streak. Miss one and the streak resets.",
       "id": "breakwater",
       "play": "?game=breakwater",
+      "sharePath": "breakwater.html",
       "cover": "covers/breakwater.webp",
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "opt-in",
+        "room": "2–4 players"
+      },
       "project": "https://app.botbento.com/projects/arcade-breakwater",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/breakwater",
       "stack": {
