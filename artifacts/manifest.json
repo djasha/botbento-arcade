@@ -61,8 +61,8 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 2569640,
-    "sha256": "df1096aae65f8ffab3d97a5d2505dd107062d9685ed675f325012e7575d6eab0"
+    "bytes": 2572463,
+    "sha256": "058f0c17af319e638afb61c7a7839ff001fe9e0cb79623998dca465074078956"
   },
   "games": [
     {
