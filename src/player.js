@@ -39,7 +39,7 @@ export async function run(edition){
   const storage=store();
   const saves=checkpoints(storage,edition);
   const online=connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
-  const invite=fromInvite(location.hash);
+  let invite=fromInvite(location.hash);
   let saved=saves.resume(), log, rival, race, restoring=false;
   let lastBest=null;
   const rivals=$("#rivals");
@@ -85,6 +85,8 @@ export async function run(edition){
     return share(path,g.title,score?"Can you beat "+points(score)+" in "+g.title+"?":g.objective);
   }
   function showIntro(){
+    invite=fromInvite(location.hash);
+    saved=saves.resume();
     state("ready");
     const intro=saved?"Continue your "+points(saved.score)+"-point run on this device.":target?"Score more than "+points(target)+" to win this challenge.":g.objective;
     overlay.innerHTML=`<div class="launch">
@@ -114,6 +116,11 @@ export async function run(edition){
     audio.unlock();
     lobby(edition,online,token,room=>startRun({room,bot:true}),audio.unlock);
   }
+  window.addEventListener("hashchange",()=>{
+    if(mode!=="ready"||fromInvite(location.hash)===invite)return;
+    if(sheet.open)sheet.close();
+    showIntro();
+  },{signal});
   function snapshot(){
     if(!log||race||restoring||mode!=="play")return "empty";
     return saves.save(log,!!rival);
@@ -179,6 +186,7 @@ export async function run(edition){
     const improved=score>highScore;
     highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
     state("ended");
+    set(fields.score,points(score));
     const caption=target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>

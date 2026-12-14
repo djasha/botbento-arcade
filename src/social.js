@@ -1,6 +1,6 @@
 import { points, playLink, pretty } from "./catalog.js";
 import { modal, $, sheet, copy, share, action, toast } from "./ui.js";
-import { randomId } from "./online.js";
+import { randomId, standings } from "./online.js";
 
 function label({ game, difficulty }) {
   return game.title + " · " + pretty(difficulty);
@@ -118,13 +118,7 @@ export function lobby(edition, online, invite, onStart, unlock) {
     },
     outcome() {
       if (inactive) return "Room closed";
-      if (results.get(number)?.invalid) return "This run could not be verified in the room.";
-      const done = [...results].filter(([,v])=>v.done).sort((a,b)=>b[1].score-a[1].score);
-      const remaining = joined.some(n=>!results.get(n)?.done);
-      const rank = done.findIndex(([n])=>n===number);
-      const place = rank<0 ? "Verifying your run…" : remaining ? "Waiting for the other finishers…" :
-        done.length===1 ? "Run verified" : "You placed #"+(1+done.filter(([,v])=>v.score>done[rank][1].score).length);
-      return place + (done.length ? " · "+done.map(([n,row])=>"P"+n+" "+points(row.score)).join(" / ") : "");
+      return standings(results,joined,number);
     }
   };
   const refresh = () => {

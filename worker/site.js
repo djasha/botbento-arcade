@@ -1,0 +1,73 @@
+// Serve the same reviewed, portable Pages build under the Arcade hostname.
+// Only the public release file set is readable. Never relay browser headers,
+// account state, invitation links or query strings to the static host.
+const upstream = "https://djasha.github.io/botbento-arcade/";
+export const siteOrigin = "https://arcade.botbento.com";
+const host = siteOrigin + "/";
+const files = new Map([
+  ["index.html", "text/html; charset=utf-8"], ["favicon.svg", "image/svg+xml"],
+  ["sitemap.xml", "application/xml; charset=utf-8"],
+  ["sources/arcade.zip", "application/zip"],
+  ["artifacts/manifest.json", "application/json; charset=utf-8"],
+]);
+for (const name of ["iris", "iris-six"]) {
+  files.set("models/" + name + ".glb", "model/gltf-binary");
+  files.set("models/" + name + ".stl", "model/stl");
+  files.set("models/" + name + ".sculta", "text/plain; charset=utf-8");
+}
+const mime = (name, games) => {
+  if (files.has(name)) return files.get(name);
+  for (const id of games) {
+    if (name === id + ".html") return files.get("index.html");
+    if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
+    if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp") return "image/webp";
+  }
+  const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
+  if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
+};
+const unavailable = (status, message, head) => new Response(head ? null : message, {
+  status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex",
+    "Content-Type": "text/plain; charset=utf-8", ...(status === 405 ? { Allow: "GET, HEAD" } : {}) },
+});
+
+export async function serveSite(request, games, load = fetch) {
+  const url = new URL(request.url);
+  const head = request.method === "HEAD";
+  if (request.method !== "GET" && !head) return unavailable(405, "Read only", head);
+  const name = url.pathname.slice(1) || "index.html";
+  if (name === "robots.txt") return new Response(head ? null :
+    "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n", {
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
+  });
+  const type = mime(name, games);
+  if (!type) return unavailable(404, "Page not found", head);
+  const html = name.endsWith(".html");
+  const hashed = name.startsWith("assets/");
+  const metadata = html || name === "sitemap.xml";
+  const ttl = hashed ? 31536000 : metadata ? 60 : 300;
+  try {
+    const result = await load(upstream + name, {
+      method: request.method, redirect: "manual", cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },
+    });
+    if (result.status !== 200 || (!html && result.headers.get("content-type")?.includes("text/html"))) {
+      return result.status === 404 ? unavailable(404, "File not found", head)
+        : unavailable(502, "Arcade unavailable. Please try again shortly.", head);
+    }
+    const output = head ? null : metadata ? (await result.text()).replaceAll(upstream, host) : result.body;
+    const headers = new Headers({
+      "Content-Type": type, "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "public, max-age=" + ttl + (hashed ? ", immutable" : ""),
+    });
+    if (html) {
+      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
+      if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
+    }
+    if (name === "sources/arcade.zip") headers.set("Content-Disposition", 'attachment; filename="botbento-arcade.zip"');
+    if (name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("sources/"))
+      headers.set("Access-Control-Allow-Origin", "*");
+    return new Response(output, { headers });
+  } catch {
+    return unavailable(503, "Arcade unavailable. Please try again shortly.", head);
+  }
+}

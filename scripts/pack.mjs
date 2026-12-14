@@ -19,7 +19,7 @@ const required = [
   "package.json", "package-lock.json", "index.html", "vite.config.js",
   "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/share-pages.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
-  "worker/wrangler.example.jsonc",
+  "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
   ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),

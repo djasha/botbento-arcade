@@ -5,7 +5,18 @@ import { collection, levels, readLink } from "../src/catalog.js";
 import { createRival } from "../src/rival.js";
 import { checkReplay, createSimulation } from "../src/verify-run.js";
 import { playback } from "../src/replay.js";
-import { arcadeService, connect, fromInvite, randomId } from "../src/online.js";
+import { arcadeService, connect, fromInvite, randomId, standings } from "../src/online.js";
+
+test("tied racers see a shared place with identical results in either arrival order",()=>{
+  const row={score:1274,done:true};
+  const results=new Map([[2,row],[1,row]]);
+  assert.equal(standings(results,[1,2],2),"Tied for #1 · P1 1,274 / P2 1,274");
+  assert.equal(standings(results,[1,2],1),standings(new Map([...results].reverse()),[1,2],2));
+  results.set(3,{score:1820,done:true});
+  assert.match(standings(results,[1,2,3],2),/^Tied for #2/);
+  assert.match(standings(results,[1,2,3],3),/^You placed #1/);
+  assert.match(standings(results,[1,2,3,4],1),/^Waiting/);
+});
 
 function memory() {
   const data=new Map();

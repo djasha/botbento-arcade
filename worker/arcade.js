@@ -2,9 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import { collection, levels } from "../src/catalog.js";
 import { body, table, playerId } from "./board.js";
 import { Match } from "./match.js";
+import { serveSite, siteOrigin } from "./site.js";
 
 const games=new Set(collection.map(g=>g.id));
-const trusted = new Set(["https://djasha.github.io","https://botbento.com","https://app.botbento.com"]);
+const trusted = new Set(["https://djasha.github.io","https://botbento.com","https://app.botbento.com",siteOrigin]);
 const matchPath=/^\/v1\/(board|race)\/([a-z]+)\/([a-z]+)(?:\/([0-9a-f]{32}))?$/;
 const response=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const error=(message,status=400)=>response({error:message},status);
@@ -24,6 +25,7 @@ export default {
     const url=new URL(request.url);
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
+    if(!url.pathname.startsWith("/v1/"))return serveSite(request,games);
     const path=matchPath.exec(url.pathname);
     if(!path || !games.has(path[2]) || !levels.includes(path[3]) || Boolean(path[4])!==(path[1]==="race"))
       return error("Unknown course",404);

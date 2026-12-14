@@ -1,10 +1,20 @@
 import { levels, collection } from "./catalog.js";
 import { pack } from "./replay.js";
 
-const hosted = new Set(["https://djasha.github.io", "https://botbento.com", "https://app.botbento.com"]);
+const hosted = new Set(["https://djasha.github.io", "https://botbento.com", "https://app.botbento.com", "https://arcade.botbento.com"]);
 const endpoint = "https://botbento-arcade.diaasha7.workers.dev";
 const room = /^[a-f0-9]{32}$/;
 export const fromInvite = hash => room.test(hash.slice(6)) && hash.startsWith("#race=") ? hash.slice(6) : null;
+export function standings(results,joined,number) {
+  if(results.get(number)?.invalid)return "This run could not be verified in the room.";
+  const done=[...results].filter(([,v])=>v.done).sort(([a,p],[b,q])=>q.score-p.score||a-b);
+  const own=results.get(number);
+  const remaining=joined.some(n=>!results.get(n)?.done);
+  const tie=done.filter(([,v])=>v.score===own?.score).length>1;
+  const place=!own?.done?"Verifying your run…":remaining?"Waiting for the other finishers…":
+    done.length===1?"Run verified":(tie?"Tied for #":"You placed #")+(1+done.filter(([,v])=>v.score>own.score).length);
+  return place+(done.length?" · "+done.map(([n,row])=>"P"+n+" "+row.score.toLocaleString("en-US")).join(" / "):"");
+}
 export function randomId(size = 16) {
   return Array.from(crypto.getRandomValues(new Uint8Array(size)), n => n.toString(16).padStart(2, "0")).join("");
 }
@@ -18,7 +28,7 @@ export function arcadeService(origin, configured = "") {
     } catch { /* An invalid optional service never stops local play. */ }
     return null;
   }
-  return hosted.has(origin) ? endpoint : null;
+  return origin === "https://arcade.botbento.com" ? origin : hosted.has(origin) ? endpoint : null;
 }
 
 export function connect(edition, storage, base) {
