@@ -61,8 +61,8 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 2579187,
-    "sha256": "f4d4e749170de02264b5daf1d17e880828239d9f1ca8c06961b874e0ae879e8e"
+    "bytes": 2589288,
+    "sha256": "4c7ebfbffaaf14eaaefdc72a2e50cacbc693310e7210a060050a4e6490b56a73"
   },
   "games": [
     {
@@ -110,10 +110,18 @@
       "play": "?game=coastline",
       "sharePath": "coastline.html",
       "cover": "covers/coastline.webp",
+      "offline": {
+        "url": "offline/coastline.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1696359,
+        "sha256": "2bb5bc9c000debc0feefdb403bf8ce21aebaf0d31b956d3f844bb0ccc04f1c9b"
+      },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
+        "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
       },
@@ -183,10 +191,18 @@
       "play": "?game=skyloom",
       "sharePath": "skyloom.html",
       "cover": "covers/skyloom.webp",
+      "offline": {
+        "url": "offline/skyloom.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1494715,
+        "sha256": "bdf59802008e953c47c24f6a1d28c22ca20ec0e11104948d5c7ee13b9872e5b4"
+      },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
+        "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
       },
@@ -261,10 +277,18 @@
       "play": "?game=afterglow",
       "sharePath": "afterglow.html",
       "cover": "covers/afterglow.webp",
+      "offline": {
+        "url": "offline/afterglow.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1660247,
+        "sha256": "1a650060cbbd2fff2f7e4ad669eb682a7dc245a50db3dfa4c91c1bfffff04c41"
+      },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
+        "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
       },
@@ -314,7 +338,7 @@
       "assetName": "Petrel rescue launch",
       "assetDescription": "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
       "primaryLabel": "Beacons",
-      "secondaryLabel": "Charge",
+      "secondaryLabel": "Boost",
       "action": "Boost",
       "alt": "Slow",
       "throttle": "both",
@@ -342,10 +366,18 @@
       "play": "?game=breakwater",
       "sharePath": "breakwater.html",
       "cover": "covers/breakwater.webp",
+      "offline": {
+        "url": "offline/breakwater.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1497745,
+        "sha256": "7072d0d77bd23a443143f3235dc33ca8510169f15dcb5a42b768c4d06e3a5b39"
+      },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
+        "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
       },
@@ -422,10 +454,18 @@
       "play": "?game=ionwake",
       "sharePath": "ionwake.html",
       "cover": "covers/ionwake.webp",
+      "offline": {
+        "url": "offline/ionwake.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1878231,
+        "sha256": "b118344622d78999fe74d104d0845b7178be9a552c73f3adad36572a86a16ceb"
+      },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
+        "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
       },
@@ -501,6 +541,13 @@
       "play": "?game=lantern",
       "sharePath": "lantern.html",
       "cover": "covers/lantern.webp",
+      "offline": {
+        "url": "offline/lantern.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 718098,
+        "sha256": "6a9830b8254082c843e70cd6cb89b0bfa36deb0f9833223a84327cee409c2709"
+      },
       "features": {
         "saves": "local",
         "publicScores": "opt-in opening garden",
