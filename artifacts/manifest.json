@@ -111,8 +111,8 @@
         "url": "offline/coastline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1688064,
-        "sha256": "e6c737dfb4a994f5d2310eb5866b45ce0c64cb5c30809dc52ffc658f52a8f809"
+        "bytes": 1711251,
+        "sha256": "ac9f0b84df6eefdb5ff59e530bb76dcce4e6d9d10860b2edcbceef30cb0514dd"
       },
       "features": {
         "saves": "local",
@@ -193,8 +193,8 @@
         "url": "offline/skyloom.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1486420,
-        "sha256": "c10e294739afd11182a916c4d0da4c3568fe9ff7ea5e6e63666dae6bc8be94b4"
+        "bytes": 1509607,
+        "sha256": "186842dddc077c4aabd2bdfbcff29818159e23b563547abf1be57572f7bebbaa"
       },
       "features": {
         "saves": "local",
@@ -280,8 +280,8 @@
         "url": "offline/afterglow.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1651952,
-        "sha256": "b82a9525116452af785ab987e802914e32727167d2b6d7ef2a83f0f126c0c290"
+        "bytes": 1675139,
+        "sha256": "a2280ccb0b426ca64d8e88d98f46e9cd308042164a9b9b17f9845b82c0fd711e"
       },
       "features": {
         "saves": "local",
@@ -370,8 +370,8 @@
         "url": "offline/breakwater.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1489450,
-        "sha256": "6e664175a683d38f22b223ab0db64ff95ac547fd586141c0f7af6ced53f28fdb"
+        "bytes": 1512637,
+        "sha256": "8621fec002cefb5929656de1565338f8cb17b0eceba0e3ef848abfa500903de5"
       },
       "features": {
         "saves": "local",
@@ -459,8 +459,8 @@
         "url": "offline/ionwake.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1869936,
-        "sha256": "d448b2e6adeb2f726425028496b0c0882acb6293f01f5f7d6affa73884c5a4a9"
+        "bytes": 1893123,
+        "sha256": "c98559b7dc45c19eb9c6b879c8a0c508c75e38023637f46f396ba7d40a5524c7"
       },
       "features": {
         "saves": "local",
@@ -495,6 +495,180 @@
         "meshes": 6,
         "triangles": 20064,
         "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/ionwake/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Frostline",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
+      "tagline": "Carve the glacier.",
+      "description": "Dive through blue ice arches in the Glacier Dart. Chain slalom gates, tuck into the fall line and launch off windblown snow above a sunlit valley.",
+      "accent": "#ff3816",
+      "assetName": "Glacier Dart",
+      "assetDescription": "Twin steel skis carry a swept racing shell with a midnight canopy, luminous visor and split tail. Repaint the fairings and ski tips together.",
+      "primaryLabel": "Speed",
+      "secondaryLabel": "Boost",
+      "action": "Tuck",
+      "alt": "Drift",
+      "throttle": "up",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Carve across the slope"
+        },
+        {
+          "keys": "↑ / W",
+          "label": "Accelerate"
+        },
+        {
+          "keys": "Space",
+          "label": "Tuck to spend boost"
+        },
+        {
+          "keys": "Shift / ↓",
+          "label": "Brake and drift into a sharper turn"
+        }
+      ],
+      "objective": "Descend 3 km in 100 seconds. Thread orange gates for boost and hit yellow ramps at speed.",
+      "scoring": "1 per metre, 200 per gate multiplied by your streak up to 5×, 5 per airborne tick and 50 per whole second left at the finish. Miss a gate to break the streak.",
+      "id": "frostline",
+      "play": "?game=frostline",
+      "sharePath": "frostline.html",
+      "cover": "covers/frostline.webp",
+      "offline": {
+        "url": "offline/frostline.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1548651,
+        "sha256": "0233745793fe9a7e30e4df196513968f8706044d893a313b56cf56064e22f8fe"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-frostline",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/frostline",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/frostline/meta.js to change the default accent. Edit the game in src/games/frostline and run npm run dev.",
+      "asset": {
+        "preview": "covers/frostline-model.webp",
+        "name": "Glacier Dart",
+        "description": "Twin steel skis carry a swept racing shell with a midnight canopy, luminous visor and split tail. Repaint the fairings and ski tips together.",
+        "url": "artifacts/frostline.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 81928,
+        "sha256": "c9b33d0f6daeaaa2fbf6d2dbc49de9377222bafb503c18ccbbfeb5821c514983",
+        "meshes": 7,
+        "triangles": 3296,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/frostline/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Starvault",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
+      "tagline": "Ride the orbital rails.",
+      "description": "Pilot the Valkyrie Pod above a ringed giant. Drift between three magnetic lanes, thread plasma hoops and spend their charge on a final sprint.",
+      "accent": "#bbff19",
+      "assetName": "Valkyrie Pod",
+      "assetDescription": "A ceramic orbital racer with a smoked obsidian canopy, twin stabilizer blades and cyan ion drives. Repaint the blade shells and engine collars together.",
+      "primaryLabel": "Speed",
+      "secondaryLabel": "Plasma",
+      "action": "Boost",
+      "alt": "Brake",
+      "throttle": "up",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Drift between magnetic lanes"
+        },
+        {
+          "keys": "↑ / W",
+          "label": "Accelerate"
+        },
+        {
+          "keys": "Space",
+          "label": "Burn plasma"
+        },
+        {
+          "keys": "Shift / ↓",
+          "label": "Airbrake to stop a slide"
+        }
+      ],
+      "objective": "Cross 4 km in 100 seconds. Release steering to lock onto a lane. Thread lime rings to recharge.",
+      "scoring": "1 per metre, 150 per ring times your streak up to 6× and 60 per whole second left at the finish. A miss clears the streak.",
+      "id": "starvault",
+      "play": "?game=starvault",
+      "sharePath": "starvault.html",
+      "cover": "covers/starvault.webp",
+      "offline": {
+        "url": "offline/starvault.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1658795,
+        "sha256": "48c661316afd75e52e060d4b90f38674df9a68743f8ab12782a155203ef2a6b4"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-starvault",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/starvault",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/starvault/meta.js to change the default accent. Edit the game in src/games/starvault and run npm run dev.",
+      "asset": {
+        "preview": "covers/starvault-model.webp",
+        "name": "Valkyrie Pod",
+        "description": "A ceramic orbital racer with a smoked obsidian canopy, twin stabilizer blades and cyan ion drives. Repaint the blade shells and engine collars together.",
+        "url": "artifacts/starvault.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 181384,
+        "sha256": "524aa6fb4d75ba17f91a0a1493ef8f3630b524bed505965801ea865398dc776c",
+        "meshes": 32,
+        "triangles": 6304,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/starvault/index.js for an editable model."
       }
     },
     {
@@ -547,8 +721,8 @@
         "url": "offline/lantern.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 709217,
-        "sha256": "da52ab6f4d0213f517c5b8cd2a6592831685f57f868330926454b8a77ca6006b"
+        "bytes": 711485,
+        "sha256": "cc66ff799843e98c0fcb9ebdd5b7d53919299aaf93fd04b7241a7ec646ffda1f"
       },
       "features": {
         "saves": "local",

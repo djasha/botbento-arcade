@@ -31,6 +31,14 @@
   - BotBento project & remix: https://app.botbento.com/projects/arcade-ionwake
   - Reusable 3D model (Saltskimmer 27, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/ionwake.glb
   - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/ionwake
+- [Frostline](https://djasha.github.io/botbento-arcade/frostline.html) (Alpine racing): Dive through blue ice arches in the Glacier Dart. Chain slalom gates, tuck into the fall line and launch off windblown snow above a sunlit valley.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-frostline
+  - Reusable 3D model (Glacier Dart, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/frostline.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/frostline
+- [Starvault](https://djasha.github.io/botbento-arcade/starvault.html) (Orbital racing): Pilot the Valkyrie Pod above a ringed giant. Drift between three magnetic lanes, thread plasma hoops and spend their charge on a final sprint.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-starvault
+  - Reusable 3D model (Valkyrie Pod, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/starvault.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/starvault
 - [Lantern Atlas](https://djasha.github.io/botbento-arcade/lantern.html) (Light puzzle): Follow a golden thread across a garden of flowering islets. Design a path of your own, hear it sing and send the puzzle to someone else.
   - BotBento project & remix: https://app.botbento.com/projects/arcade-lantern
   - Reusable 3D model (Spring lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/lantern.glb
