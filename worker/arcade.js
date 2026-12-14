@@ -1,12 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { collection, levels } from "../src/catalog.js";
-import { body, table, playerId } from "./board.js";
+import { body, table, playerId, matchCourse, objectName } from "./board.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
 
 const games=new Set(collection.map(g=>g.id));
 const trusted = new Set(["https://djasha.github.io","https://botbento.com","https://app.botbento.com",siteOrigin]);
-const matchPath=/^\/v1\/(board|race)\/([a-z]+)\/([a-z]+)(?:\/([0-9a-f]{32}))?$/;
 const response=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const error=(message,status=400)=>response({error:message},status);
 
@@ -26,10 +25,9 @@ export default {
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
     if(!url.pathname.startsWith("/v1/"))return serveSite(request,games);
-    const path=matchPath.exec(url.pathname);
-    if(!path || !games.has(path[2]) || !levels.includes(path[3]) || Boolean(path[4])!==(path[1]==="race"))
-      return error("Unknown course",404);
-    const room=path[1]==="race";
+    const course=matchCourse(url.pathname,games,levels);
+    if(!course)return error("Unknown course",404);
+    const room=course.room;
     if((origin || room || request.method!=="GET") && !trusted.has(origin))return error("Play from the arcade",403);
     if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
     if(room ? request.method!=="GET" || request.headers.get("Upgrade")?.toLowerCase()!=="websocket" :
@@ -39,8 +37,12 @@ export default {
       const source=request.headers.get("CF-Connecting-IP") || "unknown";
       const limit=room||request.method!=="GET"?env.WRITES:env.READS;
       if(!(await limit.limit({key:source})).success)return cors(error("Try again in a minute",429),origin);
-      const object=env.ARCADE.get(env.ARCADE.idFromName(url.pathname));
-      const result=await object.fetch(request);
+      const name=await objectName(url.pathname,course);
+      const object=env.ARCADE.get(env.ARCADE.idFromName(name));
+      const target=course.kind==="race"
+        ? new Request(new URL(`/v1/race/${course.game}/${course.difficulty}/${name.slice(name.lastIndexOf("/")+1)}`,url),request)
+        : request;
+      const result=await object.fetch(target);
       return room?result:cors(result,origin);
     }catch{
       return cors(error("The arcade service is taking a break",503),origin);
@@ -51,8 +53,11 @@ export default {
 export class Arena extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.match=new Match(ctx)}
   async fetch(request){
-    const [,kind,game,difficulty]=matchPath.exec(new URL(request.url).pathname);
+    const course=matchCourse(new URL(request.url).pathname,games,levels);
+    if(!course)return error("Unknown course",404);
+    const {kind,game,difficulty}=course;
     if(kind==="race")return this.match.join(game,difficulty);
+    if(kind==="watch")return this.match.watch(game,difficulty);
     this.board??=table(this.ctx.storage.sql);
     if(request.method==="GET")return response({rows:this.board.read()});
     const data=await body(request);

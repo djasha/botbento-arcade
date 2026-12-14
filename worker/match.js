@@ -1,67 +1,187 @@
 // Short races over hibernating sockets. The live meter is provisional.
 // A finish counts in the room only after the same headless replay check.
 import { maxBody } from "./board.js";
+import { read } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
 
-const maxPlayers=4, duration=10*60*1000;
+const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
+const isWatcher = a => a?.role === "watcher";
+const isPlayer = a => Boolean(a) && !isWatcher(a) && Number.isInteger(a.number) && a.number >= 1 && a.number <= maxPlayers;
+
 export class Match {
-  constructor(ctx){this.ctx=ctx}
-  sockets(){return this.ctx.getWebSockets().filter(s=>s.readyState===1)}
-  tell(socket,data){
-    try{socket.send(JSON.stringify(data))}catch{ /* A closing tab has left. */ }
+  constructor(ctx) { this.ctx = ctx; }
+  sockets() { return this.ctx.getWebSockets().filter(s => s.readyState === 1); }
+  players() { return this.sockets().filter(s => isPlayer(s.deserializeAttachment())); }
+  watchers() { return this.sockets().filter(s => isWatcher(s.deserializeAttachment())); }
+  closeWatchers(reason = "Race expired") {
+    for (const w of this.watchers()) { try { w.close(1000, reason); } catch {} }
   }
-  broadcast(data){for(const socket of this.sockets())this.tell(socket,data)}
-  roster(){
-    const players=this.sockets().map(s=>s.deserializeAttachment()).sort((a,b)=>a.number-b.number);
-    this.broadcast({type:"roster",players:players.map(p=>p.number),host:players[0]?.number});
+  tell(socket, data) {
+    try { socket.send(JSON.stringify(data)); } catch { /* A closing tab has left. */ }
   }
-  async join(game,difficulty){
-    const current=this.sockets().map(s=>s.deserializeAttachment());
-    if(current.length>=maxPlayers || current.some(c=>c.start))return new Response("Already racing",{status:409});
-    const now=Date.now();
-    const number=[1,2,3,4].find(n=>!current.some(c=>c.number===n));
-    const [client,server]=Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({number,game,difficulty,born:now,start:0,stamp:0,progress:0,finished:false});
-    if(!current.length)await this.ctx.storage.setAlarm(now+duration);
-    this.tell(server,{type:"welcome",number});
-    this.roster();
-    return new Response(null,{status:101,webSocket:client});
-  }
-  receive(socket,raw){
-    if(typeof raw!=="string" || raw.length>maxBody)return socket.close(1009,"Message too large");
-    const p=socket.deserializeAttachment();
-    const now=Date.now();
-    if(now-p.born>duration)return socket.close(1000,"Race expired");
-    let m;
-    try{m=JSON.parse(raw)}catch{return}
-    if(!m || typeof m!=="object")return;
-    if(!p.start){
-      if(m.type!=="start" || raw.length>100)return;
-      const active=this.sockets();
-      if(active.length<2 || active.some(s=>s.deserializeAttachment().number<p.number))return;
-      const start=now+3000;
-      for(const s of active)s.serializeAttachment({...s.deserializeAttachment(),start});
-      this.broadcast({type:"start",start,now});
+  broadcast(data) { for (const socket of this.sockets()) this.tell(socket, data); }
+  roster() {
+    const sockets = this.sockets();
+    const players = [];
+    const watchers = [];
+    let hasRole = false;
+    for (const s of sockets) {
+      const a = s.deserializeAttachment();
+      if (a && typeof a.role === "string") hasRole = true;
+      if (isPlayer(a)) players.push(a);
+      else if (isWatcher(a)) watchers.push(s);
+    }
+    if (!players.length) {
+      for (const w of watchers) { try { w.close(1000, "Race expired"); } catch {} }
       return;
     }
-    if(p.finished || now<p.start-150)return;
-    if(m.type==="tick"){
-      if(raw.length>128 || now-p.stamp<240 || !Number.isInteger(m.score) || m.score<0 || m.score>1e7 ||
-          !Number.isInteger(m.progress) || m.progress<p.progress || m.progress>1000)return;
-      socket.serializeAttachment({...p,stamp:now,progress:m.progress});
-      for(const s of this.sockets())if(s!==socket)this.tell(s,{type:"tick",number:p.number,score:m.score,progress:m.progress});
-    }else if(m.type==="finish"){
-      if(p.checked)return;
-      socket.serializeAttachment({...p,checked:true,finished:true});
-      const proof=checkReplay(m.run,{game:p.game,difficulty:p.difficulty});
-      if(!proof || proof.ticks*1000/60>now-p.start+1800){
-        this.tell(socket,{type:"invalid"});
-        for(const peer of this.sockets())if(peer!==socket)this.tell(peer,{type:"unranked",number:p.number});
+    players.sort((a, b) => a.number - b.number);
+    const message = { type: "roster", players: players.map(p => p.number), host: players[0]?.number };
+    if (watchers.length || hasRole) message.watchers = watchers.length;
+    this.broadcast(message);
+  }
+  async join(game, difficulty) {
+    const now = Date.now();
+    let current = this.players().map(s => s.deserializeAttachment());
+    if (current.some(c => now - c.born > duration)) {
+      this.expire();
+      current = [];
+    }
+    if (!current.length) this.closeWatchers();
+    if (current.length >= maxPlayers || current.some(c => c.start)) {
+      return new Response("Already racing", { status: 409 });
+    }
+    const number = [1, 2, 3, 4].find(n => !current.some(c => c.number === n));
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      role: "player", number, game, difficulty, born: now,
+      start: 0, stamp: 0, progress: 0, finished: false,
+      viewStamp: 0, viewTicks: 0, sync: false,
+    });
+    if (!current.length) await this.ctx.storage.setAlarm(now + duration);
+    this.tell(server, { type: "welcome", number });
+    this.roster();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async watch(game, difficulty) {
+    const now = Date.now();
+    const playerSockets = this.players();
+    const players = playerSockets.map(s => s.deserializeAttachment());
+    if (!players.length) {
+      this.closeWatchers();
+      return new Response("No active race", { status: 404 });
+    }
+    const born = Math.min(...players.map(p => p.born));
+    if (now - born > duration) {
+      this.expire();
+      return new Response("Race expired", { status: 410 });
+    }
+    if (players.some(p => p.game !== game || p.difficulty !== difficulty)) {
+      return new Response("Course mismatch", { status: 409 });
+    }
+    if (this.watchers().length >= maxWatchers) {
+      return new Response("Watch room full", { status: 409 });
+    }
+    const start = players.find(p => p.start)?.start || 0;
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ role: "watcher", game, difficulty, born, start });
+    this.tell(server, { type: "watching", started: Boolean(start) });
+    this.roster();
+    if (start) {
+      this.tell(server, { type: "start", start, now });
+      for (const p of [...players].sort((a, b) => a.number - b.number)) {
+        if (p.finished && p.invalid) this.tell(server, { type: "unranked", number: p.number });
+        else if (p.finished && Number.isSafeInteger(p.score)) this.tell(server, { type: "finish", number: p.number, score: p.score });
+      }
+    }
+    for (const s of playerSockets) {
+      const a = s.deserializeAttachment();
+      if (start) s.serializeAttachment({ ...a, sync: true });
+      this.tell(s, { type: "sync" });
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  receive(socket, raw) {
+    if (typeof raw !== "string" || raw.length > maxBody) return socket.close(1009, "Message too large");
+    const p = socket.deserializeAttachment();
+    if (!p) return;
+    const now = Date.now();
+    if (now - p.born > duration) {
+      socket.close(1000, "Race expired");
+      this.roster();
+      return;
+    }
+    if (!isPlayer(p)) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== "object") return;
+    if (!p.start) {
+      if (m.type !== "start" || raw.length > 100) return;
+      const players = this.players();
+      const watchers = this.watchers();
+      if (players.length < 2 && !(players.length === 1 && watchers.length >= 1)) return;
+      if (players.some(s => s.deserializeAttachment().number < p.number)) return;
+      const start = now + 3000;
+      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start });
+      this.broadcast({ type: "start", start, now });
+      return;
+    }
+    if (now < p.start - 150) return;
+    if (m.type === "view") {
+      const watchers = this.watchers();
+      if (!watchers.length) return;
+      const sync = Boolean(p.sync);
+      if (p.finished && (!sync || p.invalid)) return;
+      const viewStamp = p.viewStamp || 0;
+      if (!sync && now - viewStamp < 240) return;
+      const log = read(m.run, p.game, p.difficulty);
+      if (!log || !log.ticks) return;
+      const viewTicks = p.viewTicks || 0;
+      if (log.ticks < viewTicks) return;
+      if (p.finished) {
+        if (p.finishTicks && log.ticks !== p.finishTicks) return;
+        if (Number.isSafeInteger(p.score) && !checkReplay(log, { game: p.game, difficulty: p.difficulty, score: p.score })) return;
+      }
+      if (log.ticks * 1000 / 60 > now - p.start + 1800) return;
+      socket.serializeAttachment({ ...p, viewStamp: now, viewTicks: log.ticks, sync: false });
+      const view = { type: "view", number: p.number, run: log };
+      for (const w of watchers) this.tell(w, view);
+      return;
+    }
+    if (p.finished) return;
+    if (m.type === "tick") {
+      if (raw.length > 128 || now - p.stamp < 240 || !Number.isInteger(m.score) || m.score < 0 || m.score > 1e7 ||
+          !Number.isInteger(m.progress) || m.progress < p.progress || m.progress > 1000) return;
+      socket.serializeAttachment({ ...p, stamp: now, progress: m.progress });
+      for (const s of this.sockets()) if (s !== socket) this.tell(s, { type: "tick", number: p.number, score: m.score, progress: m.progress });
+    } else if (m.type === "finish") {
+      if (p.checked) return;
+      const log = read(m.run, p.game, p.difficulty);
+      const proof = log ? checkReplay(log, { game: p.game, difficulty: p.difficulty }) : null;
+      if (!proof || proof.ticks * 1000 / 60 > now - p.start + 1800) {
+        socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: true, sync: false });
+        this.tell(socket, { type: "invalid" });
+        for (const peer of this.sockets()) if (peer !== socket) this.tell(peer, { type: "unranked", number: p.number });
         return;
       }
-      this.broadcast({type:"finish",number:p.number,score:proof.score});
+      socket.serializeAttachment({
+        ...p, checked: true, finished: true, invalid: false,
+        score: proof.score, finishTicks: proof.ticks,
+        viewTicks: Math.max(p.viewTicks || 0, proof.ticks), sync: false,
+      });
+      const watchers = this.watchers();
+      if (watchers.length) {
+        const view = { type: "view", number: p.number, run: log };
+        for (const w of watchers) this.tell(w, view);
+      }
+      this.broadcast({ type: "finish", number: p.number, score: proof.score });
     }
   }
-  expire(){for(const s of this.sockets())s.close(1000,"Race expired")}
+  expire() {
+    for (const s of this.sockets()) {
+      try { s.close(1000, "Race expired"); } catch {}
+    }
+  }
 }

@@ -1,0 +1,257 @@
+import "./play.css";
+import "./spectate.css";
+import { points, pretty, seed } from "./catalog.js";
+import { app, icon, iconBtn, reduced, toast, $ } from "./ui.js";
+import { createStage, loadGame } from "./scene.js";
+import { arcadeService } from "./online.js";
+import { choose, createFeed, createPlayback, parse, status, watchUrl } from "./watch-playback.js";
+
+const RETRIES = 5;
+
+// Read-only: this view never sends, stores, plays sound or submits a score.
+export async function watch(edition, watchKey) {
+  const { game: g, difficulty, accent } = edition;
+  document.title = "Watching " + g.title + " · BotBento Arcade";
+  document.body.className = "game watch";
+  app.innerHTML = `
+    <div class="stage" data-mode="loading">
+      <img class="poster" src="${g.cover}" alt="">
+      <canvas id="world" aria-label="Live view of ${g.title}"></canvas>
+      <div class="watch-top">
+        <a class="round" href="./" aria-label="Back to arcade">${icon("back")}</a>
+        <div class="watch-name"><b>${g.title}</b><small><span id="watch-badge">Connecting</span> · ${pretty(difficulty)}<span id="watch-count"></span></small></div>
+        <div id="watch-stats" hidden>
+          <div><small>Score</small><b></b></div>
+          <div><small>${g.primaryLabel}</small><b></b></div>
+          <div><small>${g.secondaryLabel}</small><b></b></div>
+        </div>
+        ${iconBtn("wide", "Full screen", "watch-full")}
+      </div>
+      <div id="watch-card" role="status" aria-live="polite"><b></b><p></p><button type="button" class="button bright" hidden>Retry</button></div>
+      <div class="watch-bottom"><div id="watch-players" role="group" aria-label="Choose a player"></div><div id="watch-progress" hidden><i></i></div></div>
+    </div>`;
+
+  const root = $(".stage"), canvas = $("#world"), card = $("#watch-card"), stats = $("#watch-stats");
+  const badge = $("#watch-badge"), count = $("#watch-count"), players = $("#watch-players"), progress = $("#watch-progress");
+  const retryButton = card.querySelector("button"), values = stats.querySelectorAll("b");
+  const feed = createFeed(g.id, difficulty);
+  const service = arcadeService(location.origin, import.meta.env.VITE_ARCADE_SERVICE);
+  const url = watchUrl(service, g.id, difficulty, watchKey);
+  const listener = new AbortController();
+  const { signal } = listener;
+  let socket, timer, ticker, frameId = 0, last = 0, disposed = false;
+  let link = "connecting", attempts = 0, started = false, startedAt = null;
+  let roster = [], host = null, picked = null, current = null, since = performance.now();
+  let game, stage, playback, phase = "empty", phaseOf = null, shown = "";
+
+  const set = (element, value) => { if (element.textContent !== value) element.textContent = value; };
+
+  function disconnect() {
+    clearTimeout(timer);
+    if (!socket) return;
+    socket.onmessage = socket.onclose = null;
+    try { socket.close(1000); } catch {}
+    socket = null;
+  }
+  function interrupted(reason = "") {
+    disconnect();
+    if (/expired/i.test(reason)) link = "expired";
+    else if (++attempts > RETRIES) link = "failed";
+    else {
+      link = "retrying";
+      timer = setTimeout(connect, Math.min(8000, 500 * 2 ** attempts));
+    }
+    refresh();
+  }
+  function connect() {
+    if (disposed) return;
+    disconnect();
+    if (link !== "retrying") link = "connecting";
+    try { socket = new WebSocket(url); }
+    catch { link = "failed"; refresh(); return; }
+    socket.onmessage = event => receive(event.data);
+    socket.onclose = event => interrupted(event.reason);
+    refresh();
+  }
+  function restart() {
+    feed.clear();
+    picked = current = phaseOf = null;
+  }
+  function receive(raw) {
+    const m = parse(raw);
+    if (!m) return;
+    link = "open";
+    attempts = 0;
+    if (m.type === "watching") {
+      if (!m.started && started) { restart(); startedAt = null; }
+      started = m.started;
+    } else if (m.type === "roster") {
+      ({ players: roster, host } = m);
+      set(count, m.watchers ? " · " + m.watchers + " watching" : "");
+    } else if (m.type === "start") {
+      if (startedAt !== null && startedAt !== m.start) restart();
+      startedAt = m.start;
+      started = true;
+      since = performance.now();
+    } else if (m.type === "view") {
+      if (feed.view(m.number, m.run, performance.now()) !== "invalid") started = true;
+    } else if (m.type === "finish") feed.finish(m.number, m.score);
+    else feed.unranked(m.number);
+    refresh();
+  }
+
+  function seats() {
+    const all = [...new Set([...roster, ...feed.runs.keys()])].sort((a, b) => a - b);
+    const next = all.join() + "|" + host + "|" + current;
+    if (next === shown) return;
+    shown = next;
+    const focused = document.activeElement?.dataset?.player;
+    players.replaceChildren(...all.map(n => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.player = n;
+      b.textContent = "P" + n + (n === host ? " · Host" : "");
+      b.setAttribute("aria-pressed", n === current);
+      b.onclick = () => { picked = n; since = performance.now(); refresh(); };
+      return b;
+    }));
+    if (focused) players.querySelector('[data-player="' + focused + '"]')?.focus();
+  }
+  // Text and controls. The 3D world is driven by frame().
+  function refresh() {
+    if (disposed) return;
+    current = choose({ picked, current, roster, host, feed });
+    seats();
+    const entry = feed.runs.get(current), result = feed.results.get(current);
+    const view = status({
+      link, started, number: current, result,
+      phase: current === phaseOf ? phase : "buffering", // Not yet rendered.
+      quiet: performance.now() - Math.max(since, entry?.at ?? 0),
+    });
+    if (!game && !["expired", "failed", "retrying"].includes(view.id)) {
+      set(card.querySelector("b"), "Loading " + g.title + "…");
+      return;
+    }
+    root.dataset.watch = view.id;
+    set(badge, view.badge);
+    card.hidden = view.id === "live";
+    set(card.querySelector("b"), view.title);
+    set(card.querySelector("p"), view.detail);
+    retryButton.hidden = !view.retry;
+    const live = !!game && !!entry && playback.tick > 0;
+    stats.hidden = progress.hidden = !live;
+    if (live) {
+      const now = game.status();
+      set(values[0], points(view.id === "finished" ? result.score : now.score));
+      set(values[1], String(now.primary));
+      set(values[2], String(now.secondary));
+      progress.firstChild.style.transform = "scaleX(" + Math.max(0, Math.min(1, now.progress)) + ")";
+    }
+    schedule();
+  }
+
+  function schedule() {
+    if (!frameId && game && !disposed && !document.hidden) frameId = requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    frameId = 0;
+    if (disposed || document.hidden) return;
+    const active = phase === "playing" || phase === "catching";
+    if (!active && last && now - last < 1000 / 25) { schedule(); return; }
+    const dt = last ? Math.min(.1, (now - last) / 1000) : 0;
+    last = now;
+    const before = phase;
+    current = choose({ picked, current, roster, host, feed });
+    phaseOf = current;
+    phase = playback.advance(feed.runs.get(current), dt, feed.results.has(current));
+    const moving = phase === "playing" || phase === "catching";
+    const mode = moving ? "play" : phase === "ended" || phase === "drained" ? "ended" : playback.tick ? "paused" : "ready";
+    root.dataset.mode = mode;
+    game.render(Math.min(.067, dt), mode);
+    stage.draw();
+    if (moving || phase !== before) refresh();
+    // Still frames are enough once nothing can move. A message wakes the loop.
+    if (moving || !reduced && !feed.results.has(current) && link !== "expired" && link !== "failed") schedule();
+  }
+
+  function stop() {
+    if (disposed) return;
+    disposed = true;
+    disconnect();
+    listener.abort();
+    clearInterval(ticker);
+    cancelAnimationFrame(frameId);
+    observer.disconnect();
+    game?.dispose?.();
+    stage?.dispose();
+  }
+  function unavailable(title, detail) {
+    stop();
+    root.dataset.mode = root.dataset.watch = "unavailable";
+    stats.hidden = progress.hidden = true;
+    set(badge, "Unavailable");
+    set(card.querySelector("b"), title);
+    set(card.querySelector("p"), detail);
+    card.hidden = false;
+    retryButton.hidden = false;
+    retryButton.onclick = () => location.reload();
+  }
+  const observer = new ResizeObserver(() => {
+    if (!game || disposed) return;
+    stage.resize();
+    game.render(0, root.dataset.mode);
+    stage.draw();
+  });
+
+  const full = $("#watch-full");
+  if (!document.fullscreenEnabled) full.hidden = true;
+  else {
+    full.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch { toast("Fullscreen is unavailable in this view."); }
+    };
+    document.addEventListener("fullscreenchange", () => {
+      full.title = document.fullscreenElement ? "Exit full screen" : "Full screen";
+      full.setAttribute("aria-label", full.title);
+    }, { signal });
+  }
+  if (!url) { unavailable("Watching is unavailable", "This copy of the arcade has no live service for this link."); return stop; }
+
+  retryButton.onclick = () => { attempts = 0; since = performance.now(); link = "connecting"; connect(); };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { cancelAnimationFrame(frameId); frameId = 0; return; }
+    last = 0;
+    since = performance.now();
+    if (link === "retrying" || link === "failed") retryButton.onclick();
+    else refresh();
+  }, { signal });
+  window.addEventListener("pagehide", e => { if (!e.persisted) stop(); }, { signal });
+  window.addEventListener("hashchange", () => { stop(); location.reload(); }, { signal });
+  canvas.addEventListener("webglcontextlost", e => {
+    e.preventDefault();
+    unavailable("3D is unavailable", "Reload in a browser with WebGL 2 and hardware acceleration.");
+  }, { signal });
+  ticker = setInterval(refresh, 500); // Notices a silent feed while nothing renders.
+  connect();
+
+  try {
+    const quality = matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high";
+    const mod = await loadGame(g.id);
+    if (disposed) return stop;
+    stage = createStage(canvas, quality);
+    game = mod.createGame({ ...stage, seed, options: { difficulty, accent }, reducedMotion: reduced, finish: () => playback.end(), sound() {} });
+    playback = createPlayback(game, () => performance.now());
+    game.reset();
+    root.dataset.mode = "ready";
+    game.render(0, "ready");
+    stage.draw();
+    observer.observe(canvas);
+    refresh();
+  } catch (error) {
+    console.error(error);
+    unavailable("3D is unavailable", "Reload in a browser with WebGL 2 and hardware acceleration.");
+  }
+  return stop;
+}

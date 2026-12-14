@@ -2,6 +2,33 @@
 // Scores are calculated here. Neither a display name nor a claimed total is accepted.
 import { checkReplay } from "../src/verify-run.js";
 import { MAX_REPLAY_BYTES } from "../src/replay.js";
+import { checkLanternReplay } from "../src/lantern/replay.js";
+import { watchKey } from "../src/watch-key.js";
+
+const coursePath = /^\/v1\/(board|race|watch)\/([a-z]+)\/([a-z]+)(?:\/([0-9a-f]{32}))?$/;
+
+export function matchCourse(pathname, games, levels) {
+  const path = coursePath.exec(pathname);
+  if (!path) return null;
+  const [, kind, game, difficulty, room] = path;
+  if (game === "lantern") {
+    return kind === "board" && difficulty === "standard" && !room
+      ? { kind, game, difficulty, room: false }
+      : null;
+  }
+  const isRoom = kind === "race" || kind === "watch";
+  if (!games.has(game) || !levels.includes(difficulty) || Boolean(room) !== isRoom) {
+    return null;
+  }
+  return { kind, game, difficulty, room: isRoom };
+}
+
+export async function objectName(pathname, course) {
+  if (!course?.room) return pathname;
+  const token = pathname.slice(pathname.lastIndexOf("/") + 1);
+  const key = course.kind === "race" ? await watchKey(token) : token;
+  return `/v1/watch/${course.game}/${course.difficulty}/${key}`;
+}
 
 const colors = ["Amber","Jade","Blue","Gold","Rose","Pearl","Mint","Indigo","Silver","Iris","Jet","Scarlet","Lime","Azure","Coral","Copper"];
 const mascots = ["Swift","Puffin","Tern","Owl","Skate","Dolphin","Seal","Piper","Comet","Fox","Kite","Wren","Otter","Finch","Gecko","Ray"];
@@ -24,7 +51,9 @@ export function table(db){
     read:rows,
     remove(player){db.exec("DELETE FROM runs WHERE player=?",player)},
     submit(player, raw, game, difficulty){
-      const run=checkReplay(raw,{game,difficulty});
+      const run=game==="lantern"
+        ? (difficulty==="standard" ? checkLanternReplay(raw) : null)
+        : checkReplay(raw,{game,difficulty});
       if(!run || run.score<1)return null;
       db.exec("INSERT INTO runs(player,score,recorded) VALUES(?,?,?) ON CONFLICT(player) DO UPDATE SET score=excluded.score,recorded=excluded.recorded WHERE excluded.score>runs.score",player,run.score,Date.now());
       // Fixed storage budget. A lower score never displaces a better run.
