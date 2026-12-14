@@ -185,7 +185,7 @@ test("watchers join lobby or running race, stay read-only, never take a seat, an
     const p1 = await h.join("skyloom", "standard");
     assert.equal(p1.res.status, 101);
     assert.ok(h.alarm > Date.now());
-    assert.deepEqual(p1.server.out[0], { type: "welcome", number: 1 });
+    assert.deepEqual(p1.server.out[0], { type: "welcome", number: 1, practiceAvailable: true });
     assert.deepEqual(p1.server.out[1], { type: "roster", players: [1], host: 1, watchers: 0 });
 
     // 1 player cannot start alone.

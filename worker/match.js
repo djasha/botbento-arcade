@@ -7,6 +7,7 @@ import { checkReplay } from "../src/verify-run.js";
 const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
 const isWatcher = a => a?.role === "watcher";
 const isPlayer = a => Boolean(a) && !isWatcher(a) && Number.isInteger(a.number) && a.number >= 1 && a.number <= maxPlayers;
+const isPractice = list => list.some(a => a?.practice === true);
 
 export class Match {
   constructor(ctx) { this.ctx = ctx; }
@@ -38,6 +39,7 @@ export class Match {
     players.sort((a, b) => a.number - b.number);
     const message = { type: "roster", players: players.map(p => p.number), host: players[0]?.number };
     if (watchers.length || hasRole) message.watchers = watchers.length;
+    if (isPractice(players)) message.practice = true;
     this.broadcast(message);
   }
   async join(game, difficulty) {
@@ -52,15 +54,16 @@ export class Match {
       return new Response("Already racing", { status: 409 });
     }
     const number = [1, 2, 3, 4].find(n => !current.some(c => c.number === n));
+    const practice = isPractice(current);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
       role: "player", number, game, difficulty, born: now,
       start: 0, stamp: 0, progress: 0, finished: false,
-      viewStamp: 0, viewTicks: 0, sync: false,
+      viewStamp: 0, viewTicks: 0, sync: false, practice,
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
-    this.tell(server, { type: "welcome", number });
+    this.tell(server, { type: "welcome", number, practiceAvailable: true });
     this.roster();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -84,13 +87,14 @@ export class Match {
       return new Response("Watch room full", { status: 409 });
     }
     const start = players.find(p => p.start)?.start || 0;
+    const practice = isPractice(players);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ role: "watcher", game, difficulty, born, start });
+    server.serializeAttachment({ role: "watcher", game, difficulty, born, start, practice });
     this.tell(server, { type: "watching", started: Boolean(start) });
     this.roster();
     if (start) {
-      this.tell(server, { type: "start", start, now });
+      this.tell(server, practice ? { type: "start", start, now, practice: true } : { type: "start", start, now });
       for (const p of [...players].sort((a, b) => a.number - b.number)) {
         if (p.finished && p.invalid) this.tell(server, { type: "unranked", number: p.number });
         else if (p.finished && Number.isSafeInteger(p.score)) this.tell(server, { type: "finish", number: p.number, score: p.score });
@@ -116,16 +120,26 @@ export class Match {
     if (!isPlayer(p)) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    if (!m || typeof m !== "object") return;
+    if (!m || typeof m !== "object" || Array.isArray(m)) return;
     if (!p.start) {
-      if (m.type !== "start" || raw.length > 100) return;
+      if (raw.length > 100) return;
       const players = this.players();
+      const attachments = players.map(s => s.deserializeAttachment());
+      if (!players.includes(socket) || attachments.some(a => a.number < p.number || a.start)) return;
+      const practice = isPractice(attachments);
+      if (m.type === "practice") {
+        if (typeof m.enabled !== "boolean" || Object.keys(m).length !== 2) return;
+        if (practice === m.enabled) return;
+        for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), practice: m.enabled });
+        this.roster();
+        return;
+      }
+      if (m.type !== "start") return;
       const watchers = this.watchers();
-      if (players.length < 2 && !(players.length === 1 && watchers.length >= 1)) return;
-      if (players.some(s => s.deserializeAttachment().number < p.number)) return;
+      if (players.length < 2 && !(players.length === 1 && (watchers.length >= 1 || practice))) return;
       const start = now + 3000;
       for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start });
-      this.broadcast({ type: "start", start, now });
+      this.broadcast(practice ? { type: "start", start, now, practice: true } : { type: "start", start, now });
       return;
     }
     if (now < p.start - 150) return;

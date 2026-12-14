@@ -1,6 +1,7 @@
 import "./play.css";
 import "./spectate.css";
 import { chatShare } from "./invite.js";
+import { companion, practice } from "./practice.js";
 import { points, pretty, seed } from "./catalog.js";
 import { app, icon, iconBtn, reduced, toast, $ } from "./ui.js";
 import { createStage, loadGame } from "./scene.js";
@@ -45,6 +46,7 @@ export async function watch(edition, watchKey) {
   let socket, timer, ticker, frameId = 0, last = 0, disposed = false;
   let link = "connecting", attempts = 0, started = false, startedAt = null;
   let roster = [], host = null, picked = null, current = null, since = performance.now();
+  let bot;
   let game, stage, playback, phase = "empty", phaseOf = null, shown = "";
 
   const set = (element, value) => { if (element.textContent !== value) element.textContent = value; };
@@ -78,6 +80,7 @@ export async function watch(edition, watchKey) {
   }
   function restart() {
     feed.clear();
+    bot = undefined;
     picked = current = phaseOf = null;
   }
   function receive(raw) {
@@ -90,12 +93,16 @@ export async function watch(edition, watchKey) {
       started = m.started;
     } else if (m.type === "roster") {
       ({ players: roster, host } = m);
+      if (m.practice) roster.push(companion);
+      else if (picked === companion) picked = null;
       set(count, m.watchers ? " · " + m.watchers + " watching" : "");
     } else if (m.type === "start") {
       if (startedAt !== null && startedAt !== m.start) restart();
       startedAt = m.start;
       started = true;
       since = performance.now();
+      if (m.practice === true && Number.isFinite(m.now) && !bot)
+        bot = practice(g.id, difficulty, since + m.start - m.now);
     } else if (m.type === "view") {
       if (feed.view(m.number, m.run, performance.now()) !== "invalid") started = true;
     } else if (m.type === "finish") feed.finish(m.number, m.score);
@@ -104,7 +111,8 @@ export async function watch(edition, watchKey) {
   }
 
   function seats() {
-    const all = [...new Set([...roster, ...feed.runs.keys()])].sort((a, b) => a - b);
+    const all = [...new Set([...roster, ...feed.runs.keys()])].sort((a,b) =>
+      (a === companion ? 5 : a) - (b === companion ? 5 : b));
     const next = all.join() + "|" + host + "|" + current;
     if (next === shown) return;
     shown = next;
@@ -113,7 +121,7 @@ export async function watch(edition, watchKey) {
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.player = n;
-      b.textContent = "P" + n + (n === host ? " · Host" : "");
+      b.textContent = n === companion ? "Bento · Bot" : "P" + n + (n === host ? " · Host" : "");
       b.setAttribute("aria-pressed", n === current);
       b.onclick = () => { picked = n; since = performance.now(); refresh(); };
       return b;
@@ -127,7 +135,7 @@ export async function watch(edition, watchKey) {
     seats();
     const entry = feed.runs.get(current), result = feed.results.get(current);
     const view = status({
-      link, started, number: current, result,
+      link, started, number: current, result, practice: current === companion,
       phase: current === phaseOf ? phase : "buffering", // Not yet rendered.
       quiet: performance.now() - Math.max(since, entry?.at ?? 0),
     });
@@ -165,6 +173,7 @@ export async function watch(edition, watchKey) {
     last = now;
     const before = phase;
     current = choose({ picked, current, roster, host, feed });
+    if (current === companion && bot && link === "open") bot.follow(feed,now);
     phaseOf = current;
     phase = playback.advance(feed.runs.get(current), dt, feed.results.has(current));
     const moving = phase === "playing" || phase === "catching";
@@ -174,7 +183,8 @@ export async function watch(edition, watchKey) {
     stage.draw();
     if (moving || phase !== before) refresh();
     // Still frames are enough once nothing can move. A message wakes the loop.
-    if (moving || !reduced && !feed.results.has(current) && link !== "expired" && link !== "failed") schedule();
+    if (moving || (!reduced || current === companion && bot && link === "open") &&
+        !feed.results.has(current) && link !== "expired" && link !== "failed") schedule();
   }
 
   function stop() {

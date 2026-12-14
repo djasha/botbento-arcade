@@ -2,6 +2,7 @@ import { points, playLink, pretty } from "./catalog.js";
 import { modal, $, sheet, copy, share, action, toast } from "./ui.js";
 import { randomId, standings } from "./online.js";
 import { viewerLink, viewStream, entryMode } from "./invite.js";
+import { practice, practiceResult } from "./practice.js";
 
 function label({ game, difficulty }) {
   return game.title + " · " + pretty(difficulty);
@@ -71,17 +72,24 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
   url.hash = "race=" + token;
   let socket, timer, started = false, inactive = false, leave, watchUrl, inChat = false;
   let connected = false;
+  let canPractice = false, withBento = false, companion, scoreTimer;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
   const results = new Map();
   function stop() {
     inactive = true;
     clearTimeout(timer);
+    clearTimeout(scoreTimer);
     leave?.();
     try { socket?.close(1000); } catch {}
   }
   modal("Race together", `
-    <p>Invite up to three friends to race, or let them watch live. A watch link only shows the game.</p>
+    <p>Invite up to three friends to race. A watch link only shows the game.</p>
     <div class="race-seats" aria-label="Players"></div>
+    <div id="practice-row" hidden>
+      <img src="./favicon.svg" width="32" height="32" alt="">
+      <span><b>Bento</b><small>Practice bot · no public score</small></span>
+      <button id="practice" type="button" aria-label="Add Bento" aria-pressed="false">Add</button>
+    </div>
     <div id="room-status" role="status">Connecting…</div>
     <div class="actions" id="room-actions">
       <button class="button bright" id="start-race" hidden>Start race</button>
@@ -94,6 +102,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
   const send = $("#invite"), copyButton = $("#copy-invite"), actions = $("#room-actions");
   copyButton.onclick = () => copy(url.href,"Invite link copied");
   const watchButton = $("#watch-link");
+  const botButton = $("#practice"), botRow = $("#practice-row");
   const shareInvite = (mode, link) => {
     const token = entryMode(new URL(link).hash).key;
     if (inChat && chat?.draft(mode, token)) return;
@@ -116,6 +125,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     socket.send(JSON.stringify(message));
   };
   const stream = viewStream(emit);
+  botButton.onclick = () => {
+    if (!canPractice || number !== host || started || countdown || inactive) return;
+    emit({ type:"practice", enabled:!withBento });
+  };
   start.onclick = () => {
     unlock();
     start.disabled = true;
@@ -133,18 +146,37 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
       emit({type:"tick",score:Math.floor(state.score),progress});
       stream.update(log);
     },
-    finish(run) { stream.finish(run); },
+    finish(run) {
+      stream.finish(run);
+      if (companion) {
+        // Once the player stops rendering, keep the comparison up to date.
+        const check = () => {
+          if (inactive) return;
+          if (!document.hidden && !chat?.hidden) {
+            refresh();
+            if (companion.advance(performance.now()).finished) { refresh(); return; }
+          }
+          scoreTimer = setTimeout(check, 500);
+        };
+        scoreTimer = setTimeout(check, 500);
+      }
+    },
     line() {
       if (inactive) return "Room closed · Playing locally";
       const others = joined.filter(n=>n!==number).map(n=>{
         const r = results.get(n);
         return "P"+n+"  "+(r?.invalid ? "Unranked" : r ? points(r.score)+(r.done?" ✓":"") : "…");
       });
+      if (companion) {
+        const bot = companion.advance(performance.now());
+        others.push("Bento  " + points(bot.score) + (bot.finished ? " ✓" : ""));
+      }
       return "You · P"+number+"    "+(others.join("    ") || (stream.count ? "" : "Others left"))+(stream.count?"  ·  "+stream.count+" watching":"");
     },
     outcome() {
       if (inactive) return "Room closed";
-      return standings(results,joined,number);
+      const standingsText = standings(results,joined,number);
+      return companion ? standingsText+" · "+practiceResult(results.get(number),companion.advance(performance.now())) : standingsText;
     }
   };
   const refresh = () => {
@@ -160,7 +192,12 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
       if (inside) seat.className = "filled";
       seats.append(seat);
     }
-    const ready = joined.length > 1 || stream.count > 0;
+    botRow.hidden = !canPractice || (!withBento && host !== number);
+    botButton.disabled = host !== number;
+    botButton.textContent = host !== number ? "Racing" : withBento ? "Remove" : "Add";
+    botButton.setAttribute("aria-pressed", String(withBento));
+    botButton.setAttribute("aria-label", host !== number ? "Bento is racing" : withBento ? "Remove Bento" : "Add Bento");
+    const ready = joined.length > 1 || stream.count > 0 || withBento;
     start.hidden = host !== number || !ready;
     start.disabled = false;
     send.classList.toggle("bright", start.hidden);
@@ -204,11 +241,12 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     try { data = JSON.parse(event.data); } catch { return; }
     if (!data || typeof data !== "object") return;
     switch (data.type) {
-      case "welcome": clearTimeout(timer); number = data.number; connected = true; break;
+      case "welcome": clearTimeout(timer); number = data.number; connected = true; canPractice = data.practiceAvailable === true; break;
       case "sync": stream.sync(); break;
       case "roster":
         if(!Array.isArray(data.players)) return;
         joined = data.players;
+        withBento = data.practice === true;
         stream.roster(data.watchers);
         host = data.host;
         if (!countdown && !started) roster();
@@ -217,7 +255,9 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
       case "start":
         if (countdown || started) break;
         actions.hidden = true;
+        botButton.disabled = true;
         countdown = performance.now()+Math.max(0,data.start-data.now);
+        if (data.practice === true) companion = practice(edition.game.id,edition.difficulty,countdown);
         pulse();
         break;
       case "tick": case "finish":

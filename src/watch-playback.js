@@ -27,7 +27,8 @@ export function parse(raw) {
       if (!Array.isArray(m.players)) return null;
       const players = [...new Set(m.players.filter(seat))].sort((a, b) => a - b);
       const watchers = Number.isSafeInteger(m.watchers) && m.watchers >= 0 ? m.watchers : 0;
-      return { type: m.type, players, host: players.includes(m.host) ? m.host : players[0] ?? null, watchers };
+      return { type: m.type, players, host: players.includes(m.host) ? m.host : players[0] ?? null, watchers,
+        ...(m.practice === true ? {practice:true} : {}) };
     }
     case "start": return Number.isFinite(m.start) ? m : null;
     case "view": return seat(m.number) ? m : null;
@@ -147,14 +148,14 @@ export function createPlayback(game, clock = () => 0) {
 }
 
 // One truthful label for what the viewer is seeing.
-export function status({ link, started, phase, number, result, quiet = 0 }) {
-  const who = number ? "P" + number : "the player";
+export function status({ link, started, phase, number, result, quiet = 0, practice = false }) {
+  const who = practice ? "Bento" : number ? "P" + number : "the player";
   const card = (id, badge, title, detail = "", retry = false) => ({ id, badge, title, detail, retry });
   // No result spoiler while buffered moves are still being played.
   if (result && !["playing", "catching", "buffering"].includes(phase)) {
     return result.score === null
       ? card("unranked", "Finished", "Run not ranked", "The finish could not be verified.")
-      : card("finished", "Finished", "Verified finish", who + " · " + result.score.toLocaleString("en-US") + " points");
+      : card("finished", "Finished", practice ? "Practice finish" : "Verified finish", who + " · " + result.score.toLocaleString("en-US") + " points");
   }
   if (link === "expired") return card("expired", "Ended", "Watch link expired", "This race is no longer available to watch.");
   if (link === "failed") return card("failed", "Offline", "Can’t connect", "Check your connection. The link may have expired.", true);
