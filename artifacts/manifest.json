@@ -61,8 +61,8 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 2165314,
-    "sha256": "c760f2cb291abce92fc94d87e294e2344ff784bc10a266999d7bbd7f77c1c26b"
+    "bytes": 2568208,
+    "sha256": "7fdbae8cd8eac51477c152acda0963029eff0adc9363da8e5abe52b307a2f240"
   },
   "games": [
     {
@@ -114,7 +114,8 @@
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
-        "room": "2–4 players"
+        "room": "2–4 players",
+        "spectators": 8
       },
       "project": "https://app.botbento.com/projects/arcade-coastline",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/coastline",
@@ -186,7 +187,8 @@
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
-        "room": "2–4 players"
+        "room": "2–4 players",
+        "spectators": 8
       },
       "project": "https://app.botbento.com/projects/arcade-skyloom",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/skyloom",
@@ -263,7 +265,8 @@
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
-        "room": "2–4 players"
+        "room": "2–4 players",
+        "spectators": 8
       },
       "project": "https://app.botbento.com/projects/arcade-afterglow",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/afterglow",
@@ -343,7 +346,8 @@
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
-        "room": "2–4 players"
+        "room": "2–4 players",
+        "spectators": 8
       },
       "project": "https://app.botbento.com/projects/arcade-breakwater",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/breakwater",
@@ -422,7 +426,8 @@
         "saves": "local",
         "rivals": "adaptive",
         "publicScores": "opt-in",
-        "room": "2–4 players"
+        "room": "2–4 players",
+        "spectators": 8
       },
       "project": "https://app.botbento.com/projects/arcade-ionwake",
       "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/ionwake",
@@ -448,6 +453,85 @@
         "meshes": 6,
         "triangles": 20064,
         "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/ionwake/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Lantern Atlas",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra",
+        "Claude Fable 5.2",
+        "Gemini 4 Neon"
+      ],
+      "tools": [
+        "BotBento",
+        "Sculta",
+        "Codex",
+        "T3 Code",
+        "Claude Code",
+        "Three.js",
+        "Web Audio"
+      ],
+      "tagline": "Light a floating garden.",
+      "description": "Follow a golden thread across a garden of flowering islets. Design a path of your own, hear it sing and send the puzzle to someone else.",
+      "accent": "#ffe192",
+      "assetName": "Spring lantern",
+      "assetDescription": "A paper lantern on a lotus plinth, with sweeping copper roofs and a six-aperture Sculta lens. Tint the glowing panes independently of the dark wood.",
+      "controls": [
+        {
+          "keys": "Tap",
+          "label": "Rotate a tile clockwise"
+        },
+        {
+          "keys": "Arrows",
+          "label": "Move between tiles. Enter turns the selected tile"
+        },
+        {
+          "keys": "H / Z",
+          "label": "Use a hint or undo the last turn"
+        },
+        {
+          "keys": "Create",
+          "label": "Connect neighbouring tiles and choose a setting"
+        }
+      ],
+      "objective": "Connect every tile to the spring lantern. The spring stays still. Take all the time you need.",
+      "scoring": "Solve the opening garden for up to 2,800 points. Extra turns cost 35 points each and hints cost 150. Only the opening garden has a public leaderboard.",
+      "id": "lantern",
+      "play": "?game=lantern",
+      "sharePath": "lantern.html",
+      "cover": "covers/lantern.webp",
+      "features": {
+        "saves": "local",
+        "publicScores": "opt-in opening garden",
+        "editor": true,
+        "offlineExport": "html",
+        "room": "solo"
+      },
+      "project": "https://app.botbento.com/projects/arcade-lantern",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/lantern",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Use Create in the game to draw new paths. Pick a setting and island size and share the resulting link. Edit src/lantern/board.js for game rules.",
+      "asset": {
+        "preview": "covers/lantern-model.webp",
+        "name": "Spring lantern",
+        "description": "A paper lantern on a lotus plinth, with sweeping copper roofs and a six-aperture Sculta lens. Tint the glowing panes independently of the dark wood.",
+        "url": "artifacts/lantern.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 324328,
+        "sha256": "888dde17e56b609c664c248493a2402629db4a456bddeb693c08a79f6696f8c1",
+        "meshes": 3,
+        "triangles": 8404,
+        "reuse": "Import the GLB or call createAsset(accent, lensGeometry) in src/lantern/lamp.js using the geometry in public/models/iris-six.glb. The lamp can also be built without the lens."
       }
     }
   ]
