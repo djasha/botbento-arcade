@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import { build } from "vite";
+import { offlinePolicy as policy } from "../src/game-file.js";
 import { collection, editionCode } from "../src/catalog.js";
 import { opening } from "../src/lantern/board.js";
 import { documentFor } from "../src/lantern/portable.js";
@@ -29,7 +30,6 @@ export async function standalones(files) {
   const js = chunks[0].code;
   const css = String(styles[0].source);
   assert(!/<\/script[\s>]/i.test(js) && !/<\/style[\s>]/i.test(css));
-  const policy = `<meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"><link rel="icon" href="data:,">`;
   const license = "<template id=\"credits\">"+safe(files.LICENSE)+"\n"+safe(files["THIRD_PARTY.md"])+"</template>";
   const products = {};
   for (const game of collection) {
@@ -45,7 +45,7 @@ export async function standalones(files) {
     products[game.id] = Buffer.from(page);
   }
   const lantern = documentFor(opening, await readFile(".studio-dist/lantern.js","utf8"));
-  products.lantern = Buffer.from(lantern.replace('<meta charset="utf-8">', s => s+policy).replace("<body>", s => s+license));
+  products.lantern = Buffer.from(lantern);
   for(const [id,file] of Object.entries(products)) {
     assert(file.length < 2500000, id + " exceeds the single-file size budget");
     assert.equal(file.toString().match(/<\/script>/gi)?.length, 1);

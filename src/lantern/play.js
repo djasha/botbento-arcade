@@ -13,7 +13,7 @@ const script=document.currentScript;
 const store=safeStore();
 const audio=chimes();
 const records=script.dataset.puzzle ? recordBook(store,"","") : recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
-const requested=new URLSearchParams(location.search).get('lantern')||script.dataset.puzzle;
+const requested=script.dataset.puzzle||new URLSearchParams(location.search).get('lantern');
 const initial=decode(requested)||opening;
 const home='https://arcade.botbento.com/';
 const style=document.createElement('style');
@@ -277,7 +277,7 @@ function share(){
  const url=publicLink(layout);
  const keep=chat?.canEdit ? button('edition','save','Review in BotBento')
    : !chat && window.top===window ? '<a class="la-source" target="_blank" rel="noopener noreferrer" href="'+forkLink(layout)+'">Save in BotBento</a>' : '';
- ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+(window.top===window?button('download','save','Save offline game')+button('hosting','save','Hosting ZIP'):'')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
  if($('edition'))$('edition').onclick=()=>{
    if(chat?.edition(encode(layout)))dialog.close();
    else $('response').textContent='Return to the original chat or copy the play link.';
@@ -298,12 +298,19 @@ function share(){
    try{await navigator.share({title:'Lantern Atlas',text:'Can you light my garden?',url})}
    catch(e){if(e.name!=='AbortError')$('response').textContent='Use Copy play link to share this board.'}
  };
- $('download').onclick=async()=>{
-   const button=$('download'); button.disabled=true;
-   try{await download(layout,script);$('response').textContent='Open the downloaded HTML in a browser to play offline.'}
-   catch{$('response').textContent='Could not prepare the file. Reload the game and try again.'}
-   finally{button.disabled=false}
- };
+ for(const option of ['download','hosting']){
+   const control=$(option);
+   if(!control)continue;
+   const status=$('response'),zip=option==='hosting';
+   control.onclick=async()=>{
+     control.disabled=true;
+     try{
+       await download(layout,script,zip);
+       status.textContent=zip?'Upload the ZIP to a static host to share the puzzle.':'Open the HTML in a browser to play offline.';
+     }catch{status.textContent='Could not prepare the file. Reload the game and try again.'}
+     finally{control.disabled=false}
+   };
+ }
 }
 function boardButton(){
  return records.board && !editable && records.eligible ? button('board','star','Leaderboard') : '';

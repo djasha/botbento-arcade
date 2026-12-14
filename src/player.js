@@ -1,4 +1,5 @@
 import "./play.css";
+import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
 import { chatShare } from "./invite.js";
@@ -231,6 +232,7 @@ export async function run(edition, entry = {mode:"menu"}){
   function help(){
     modal("How to play",instructions(g)+'<button class="button bright" id="got-it">'+action("check","Got it")+'</button>',g.title);
     $("#got-it").onclick=()=>sheet.close();
+    if(!portable&&!chat)offerFiles(g,{difficulty,accent});
   }
   function stop(){
     if(disposed)return;
@@ -247,7 +249,7 @@ export async function run(edition, entry = {mode:"menu"}){
   function fail(){
     stop();
     state("unavailable");
-    overlay.innerHTML='<div class="result">'+brand+'<h2>3D is unavailable</h2><p>Try reloading in a browser with WebGL 2 and hardware acceleration enabled.</p><div class="actions"><button class="button bright" id="reload">Reload</button><a href="./" class="button glass">Back to arcade</a></div></div>';
+    overlay.innerHTML='<div class="result">'+brand+'<h2>3D is unavailable</h2><p>Try reloading in a browser with WebGL 2 and hardware acceleration enabled.</p><div class="actions"><button class="button bright" id="reload">Reload</button><a href="'+home+'" class="button glass">Back to arcade</a></div></div>';
     $("#reload").onclick=()=>location.reload();
   }
   const observer=new ResizeObserver(()=>{

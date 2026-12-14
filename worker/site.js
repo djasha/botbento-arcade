@@ -18,7 +18,7 @@ for (const name of ["iris", "iris-six"]) {
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   for (const id of games) {
-    if (name === id + ".html") return files.get("index.html");
+    if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
     if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp") return "image/webp";
   }
@@ -41,7 +41,8 @@ export async function serveSite(request, games, load = fetch) {
   });
   const type = mime(name, games);
   if (!type) return unavailable(404, "Page not found", head);
-  const html = name.endsWith(".html");
+  const offline = name.startsWith("offline/");
+  const html = !offline && name.endsWith(".html");
   const hashed = name.startsWith("assets/");
   const metadata = html || name === "sitemap.xml";
   const ttl = hashed ? 31536000 : metadata ? 60 : 300;
@@ -49,7 +50,8 @@ export async function serveSite(request, games, load = fetch) {
     const result = await load(upstream + name, {
       method: request.method, redirect: "manual", cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },
     });
-    if (result.status !== 200 || (!html && result.headers.get("content-type")?.includes("text/html"))) {
+    const page = result.headers.get("content-type")?.split(";")[0].trim() === "text/html";
+    if (result.status !== 200 || (offline ? !page : !html && page)) {
       return result.status === 404 ? unavailable(404, "File not found", head)
         : unavailable(502, "Arcade unavailable. Please try again shortly.", head);
     }
@@ -59,6 +61,12 @@ export async function serveSite(request, games, load = fetch) {
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "public, max-age=" + ttl + (hashed ? ", immutable" : ""),
     });
+    if (offline) {
+      headers.set("Content-Disposition", 'attachment; filename="' + name.slice("offline/".length) + '"');
+      headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox");
+      headers.set("X-Robots-Tag", "noindex");
+      headers.set("Access-Control-Allow-Origin", "*");
+    }
     if (html) {
       headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");

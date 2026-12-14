@@ -1,6 +1,8 @@
 import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo, editionCode, forkLink } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
+import { offerFiles } from "./exports.js";
+
 const assetURL = "./artifacts/manifest.json";
 const download = "./sources/arcade.zip";
 const choices = [
@@ -87,6 +89,7 @@ function lens(n) {
 export function showInstructions(g) {
   modal(g.title,instructions(g)+'<div class="actions">'+actionLink(playLink(g),"Play now","play","bright")+'<button class="button soft" id="share-game">'+action("share","Share game")+'</button></div>',"How to play");
   $("#share-game").onclick=()=>share(playLink(g),g.title,g.objective);
+  if(g.id!=="lantern")offerFiles(g,{accent:g.accent,difficulty:"standard"});
 }
 
 async function model(id) {
@@ -197,6 +200,7 @@ export function remix(g,initial={},chat=null) {
     };
     $("#copy-choices").onclick=()=>copy(choicePrompt(g,selected,document.baseURI),"Choices copied");
     $("#change-choices").onclick=()=>choose(0);
+    if(!chat)offerFiles(g,{...selected});
   }
   choose(0);
 }
