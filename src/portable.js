@@ -37,7 +37,7 @@ export async function loadRace(id,settings,load=fetch) {
   return raceDocument(new TextDecoder("utf-8",{fatal:true}).decode(body),game.id,settings);
 }
 
-export async function saveRace(id,settings,zip) {
+export async function saveRace(id,settings) {
   const html=await loadRace(id,settings);
-  saveGameFile(id+"-"+editionCode(settings),html,zip);
+  saveGameFile(id+"-"+editionCode(settings),html);
 }

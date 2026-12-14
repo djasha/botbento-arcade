@@ -26,7 +26,8 @@ test('each share link reopens the same game, palette, level and challenge',()=>{
     assert.equal(rich.pathname,'/sub/'+g.id+'.html');
     assert.deepEqual(readLink(rich.search,rich.pathname),link);
     assert.equal(readLink('?game=unknown',rich.pathname).game,g);
-    assert.match(choicePrompt(g,selected,'https://example.com/sub/'),/sub\/sources\/arcade\.zip/);
+    assert.match(choicePrompt(g,selected,'https://example.com/sub/'),/sub\/artifacts\/manifest\.json/);
+    assert.doesNotMatch(choicePrompt(g,selected,'https://example.com/sub/'),/arcade\.zip/);
   }
 });
 test('unknown worlds, levels, colours and scores stay out of the UI',()=>{

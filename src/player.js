@@ -8,7 +8,7 @@ import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
 import { createRival } from "./rival.js";
-import { arcadeService, connect, fromInvite } from "./online.js";
+import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
 import { leaderboard, lobby } from "./social.js";
 
 export async function run(edition, entry = {mode:"menu"}){
@@ -226,6 +226,7 @@ export async function run(edition, entry = {mode:"menu"}){
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
+      ${online&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
       ${race?'<section class="room-result"><b>Room standings</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
@@ -239,6 +240,18 @@ export async function run(edition, entry = {mode:"menu"}){
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
     $("#challenge").onclick=()=>shareRun(score);
     bindRemix();
+    const syncNote=$("#score-sync");
+    if(online&&score>0&&syncNote){
+      const runLog=log;
+      set(syncNote,"Saving score…");
+      submitAutomaticScore({online,storage,log:runLog,score,improved,race:Boolean(race)}).then(savedRank=>{
+        if(disposed||!syncNote.isConnected)return;
+        if(savedRank)set(syncNote,savedRank.text);
+        else set(syncNote,"Personal best "+points(highScore)+" saved");
+      }).catch(()=>{
+        if(!disposed&&syncNote.isConnected)set(syncNote,"Saved locally · Open Leaderboard to retry");
+      });
+    }
   }
   function soundLabel(){
     const b=$("#audio");

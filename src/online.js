@@ -31,6 +31,29 @@ export function arcadeService(origin, configured = "") {
   return origin === "https://arcade.botbento.com" ? origin : hosted.has(origin) ? endpoint : null;
 }
 
+export const AUTO_SCORE_KEY = "botbento.arcade.autoScore";
+export function autoScoreEnabled(storage) {
+  try { return storage?.getItem(AUTO_SCORE_KEY) !== "off"; } catch { return true; }
+}
+export function setAutoScore(storage, enabled) {
+  try { storage?.setItem(AUTO_SCORE_KEY, enabled ? "on" : "off"); } catch {}
+  return enabled;
+}
+export async function submitAutomaticScore({ online, storage, log, score, improved, race }) {
+  if (!online || !log || !(score > 0) || !autoScoreEnabled(storage)) return null;
+  if (!improved && online.canRemove() && !race) return null;
+  const result = await online.submit(log);
+  const name = online.name();
+  const own = result.rows.find(row => row.name === name);
+  return {
+    rank: own?.rank ?? null,
+    name: name ?? result.name ?? null,
+    text: own
+      ? "Leaderboard #" + own.rank + " · " + name
+      : "Score verified · Beat top 50 to rank",
+  };
+}
+
 export function connect(edition, storage, base) {
   const { game: { id }, difficulty } = edition;
   if (!base || !collection.some(g=>g.id===id) || !levels.includes(difficulty)) return null;

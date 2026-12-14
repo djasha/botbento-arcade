@@ -76,7 +76,7 @@ export function best(storage, game, difficulty, result) {
 export function choicePrompt(game,{accent,difficulty},base){
   return [
     "Make my own edition of "+game.title+" in BotBento.",
-    "Start from the editable source at "+new URL("./sources/arcade.zip",base)+". Read README.md and GAME_API.md, then work only in src/games/"+game.id+"/ unless I approve a shared change.",
+    "Start from the game source at "+game.source+" and manifest "+new URL("./artifacts/manifest.json",base)+". Read README.md and GAME_API.md, then work only in src/games/"+game.id+"/ unless I approve a shared change.",
     "Keep the controls and score rules. Use "+accent+" for the accent and "+difficulty+" difficulty.",
     "Show me one visual choice at a time with a recommendation. If I say you decide, use your defaults. Show the playable result, before and after images, and the reusable model. Keep code in the project files. Ask before publishing or spending credits."
   ].join("\n");

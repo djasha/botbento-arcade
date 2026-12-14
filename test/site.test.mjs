@@ -36,13 +36,17 @@ test("a public game edition keeps its settings in the browser and shares a clean
   assert.equal(root.status,200);
   assert.equal(root.headers.has("X-Robots-Tag"),false);
   assert.match(await (await get("/robots.txt")).text(),/Sitemap: https:\/\/arcade\.botbento\.com\/sitemap\.xml/);
+  assert.match(await (await get("/robots.txt")).text(),/https:\/\/arcade\.botbento\.com\/llms\.txt/);
   const xml=await get("/sitemap.xml",undefined,async()=>new Response(address+"skyloom.html"));
   assert.equal(await xml.text(),siteOrigin+"/skyloom.html");
+  const llms=await get("/llms.txt",undefined,async()=>new Response("Arcade: "+address+"ionwake.html"));
+  assert.equal(await llms.text(),"Arcade: "+siteOrigin+"/ionwake.html");
+  assert.equal(llms.headers.get("Access-Control-Allow-Origin"),"*");
 });
 
 test("the site publishes typed downloads and versioned game bundles",async()=>{
   for(const [path,expected] of [
-    ["/sources/arcade.zip","application/zip"],["/models/iris-six.sculta","text/plain"],
+    ["/llms.txt","text/plain"],["/models/iris-six.sculta","text/plain"],
     ["/models/iris.stl","model/stl"],["/artifacts/breakwater.glb","model/gltf-binary"],
     ["/artifacts/manifest.json","application/json"],["/covers/coastline-model.webp","image/webp"],
     ["/assets/three.module-sRd9P9T4.js","text/javascript"],["/assets/player-D9jW2CqQ.css","text/css"],
@@ -55,6 +59,7 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
     assert.equal(await result.text(),"body");
     assert.equal((await get(path,{method:"HEAD"})).body,null);
   }
+  assert.equal((await get("/sources/arcade.zip")).status,404);
 });
 
 test("only the published static file set is read and origin errors are explicit", async()=>{

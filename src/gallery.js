@@ -4,7 +4,7 @@ import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced,
 import { offerFiles } from "./exports.js";
 
 const assetURL = "./artifacts/manifest.json";
-const download = "./sources/arcade.zip";
+const llmsURL = "./llms.txt";
 const choices = [
   ["#ffc24b","Marigold"],["#49cdae","Sea glass"],["#7061ff","Iris"],["#f267aa","Rose"],
 ];
@@ -39,8 +39,8 @@ export function showGallery() {
       <div class="assetgrid">${parts}</div>
       <div class="native"><div><div class="kicker">From Breakwater</div><h3>Signal lenses</h3><p>Compare two cuts of the same Sculta model. Each fits the same light.</p></div><div class="lenses">${[8,6].map(n=>'<button class="lens" data-model="'+(n===8?"iris":"iris-six")+'">'+lens(n)+'<span>'+n+' openings</span></button>').join("")}</div></div>
     </section>
-    <section class="files"><div><h3>Build your own edition</h3><p>Get all ${collection.length} projects, models, tests and hosting instructions under the MIT license.</p></div>
-    <div class="actions">${actionLink(download,"Project ZIP","download","bright")}${actionLink(assetURL,"For bots","external")}</div></section>
+    <section class="files"><div><h3>Build and remix any game</h3><p>Explore all ${collection.length} open-source 3D worlds, inspect the agentic catalog, or remix any title directly in BotBento under the MIT license.</p></div>
+    <div class="actions">${actionLink(repo,"Browse source","external","bright")}${actionLink(assetURL,"For bots","external")}${actionLink(llmsURL,"LLMs guide","external")}</div></section>
     <footer>${brand}<div class="actions"><a href="https://app.botbento.com/projects">BotBento projects ${icon("external",16)}</a><a href="${repo}/blob/main/LICENSE">License</a></div></footer>
   </div>`;
   function select(g) {

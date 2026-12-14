@@ -189,6 +189,16 @@ function results(){
    open(grow((layout.world+1)%3,Math.min(6,layout.size+1),seed));
  };
  $('replay').onclick=restart;$('challenge').onclick=share;
+ const board=records.board;
+ if(board&&records.eligible&&records.best&&get(store,'lantern:autoScore')!=='off'){
+   const status=$('response');
+   if(status)status.textContent='Saving score…';
+   board.submit(records.best).then(data=>{
+     if(!status?.isConnected)return;
+     const name=board.name(),own=data.rows.find(row=>row.name===name);
+     status.textContent=own?'Leaderboard #'+own.rank+' · '+name:'Score verified · Beat top 50 to rank';
+   }).catch(()=>{if(status?.isConnected)status.textContent='Saved on this device.';});
+ }
 }
 function open(next){
  removeEventListener('beforeunload',warnBeforeLeaving);
@@ -277,7 +287,7 @@ function share(){
  const url=publicLink(layout);
  const keep=chat?.canEdit ? button('edition','save','Review in BotBento')
    : !chat && window.top===window ? '<a class="la-source" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/projects/arcade-lantern/fork">Clone the project in BotBento</a><small>Copy the play link into the new chat to keep this puzzle.</small>' : '';
- ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+(window.top===window?button('download','save','Save offline game')+button('hosting','save','Hosting ZIP'):'')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+(window.top===window?button('download','save','Save offline HTML'):'')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
  if($('edition'))$('edition').onclick=()=>{
    if(chat?.edition(encode(layout)))dialog.close();
    else $('response').textContent='Return to the original chat or copy the play link.';
@@ -298,15 +308,14 @@ function share(){
    try{await navigator.share({title:'Lantern Atlas',text:'Can you light my garden?',url})}
    catch(e){if(e.name!=='AbortError')$('response').textContent='Use Copy play link to share this board.'}
  };
- for(const option of ['download','hosting']){
-   const control=$(option);
-   if(!control)continue;
-   const status=$('response'),zip=option==='hosting';
+ const control=$('download');
+ if(control){
+   const status=$('response');
    control.onclick=async()=>{
      control.disabled=true;
      try{
-       await download(layout,script,zip);
-       status.textContent=zip?'Upload the ZIP to a static host to share the puzzle.':'Open the HTML in a browser to play offline.';
+       await download(layout,script);
+       status.textContent='Open the HTML in a browser to play offline.';
      }catch{status.textContent='Could not prepare the file. Reload the game and try again.'}
      finally{control.disabled=false}
    };
@@ -353,7 +362,7 @@ function leaderboard(){
 function instructions(){
  ask('Follow the light','Rotate tiles clockwise to join the golden paths. The tall spring lantern stays lit. Connect every tile to it. There is no timer.',
  '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+button('go','play','Back to the board','la-main')+boardButton()+button('import','link','Open a puzzle code')+
- '<a class="la-source" href="'+home+'sources/arcade.zip">Download source &amp; models</a>');
+ '<a class="la-source" href="https://github.com/djasha/botbento-arcade/tree/main/src/lantern" target="_blank" rel="noopener noreferrer">View source &amp; 3D models</a>');
  if($('board'))$('board').onclick=leaderboard;
  $('go').onclick=()=>dialog.close();
  $('import').onclick=()=>{

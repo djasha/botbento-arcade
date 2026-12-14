@@ -22,7 +22,7 @@ export function documentFor(layout,js){
  // Never include save data, names, prompts or remote scripts in the export.
  return '<!doctype html><html lang="en"><meta charset="utf-8">'+offlinePolicy+'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Lantern Atlas</title><body><template id="credits">'+credits+'</template><script data-puzzle="'+code+'">'+js+'<'+ '/script></body></html>';
 }
-export async function download(layout,script,zip=false) {
+export async function download(layout,script) {
  let source=script.textContent;
  if(script.src){
    const url=new URL(script.src);
@@ -31,7 +31,7 @@ export async function download(layout,script,zip=false) {
    if(!response.ok||!response.headers.get('content-type')?.includes('javascript'))throw Error('Game package unavailable');
    source=await response.text();
  }
- saveGameFile('Lantern-Atlas-'+encode(layout),documentFor(layout,source),zip);
+ saveGameFile('Lantern-Atlas-'+encode(layout),documentFor(layout,source));
 }
 export function safeStore(){
  try{

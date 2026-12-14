@@ -4,10 +4,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
-import { unzipSync } from "three/addons/libs/fflate.module.js";
 import {
   checkPublicText, collectSources, createManifest, digest, exportAsset,
-  ids, inspectGlb, projectURL, root, zipSources,
+  ids, inspectGlb, projectURL, root,
 } from "./pack.mjs";
 
 // Mount below a path, as on GitHub Pages. This catches a leading slash that
@@ -88,6 +87,12 @@ export function verifyApp(files) {
   visit("index.html");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
   assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1);
+  assert(sitemap?.includes("<lastmod>"), "Sitemap entries should include lastmod");
+  const llms=files.get("llms.txt")?.toString("utf8");
+  assert(llms?.includes("# BotBento Arcade") && llms.includes("artifacts/manifest.json"), "Missing or incomplete llms.txt");
+  const robots=files.get("robots.txt")?.toString("utf8");
+  assert(robots?.includes("Sitemap:") && robots.includes("llms.txt"), "Missing or incomplete robots.txt");
+  assert(!files.has("sources/arcade.zip"), "Bulk arcade.zip download must not be published");
   for(const id of ids){
     visit(id+".html");
     const page=files.get(id+".html").toString("utf8");
@@ -95,6 +100,7 @@ export function verifyApp(files) {
     assert(info["@type"].includes("VideoGame") && info.url.endsWith("/"+id+".html"));
     assert.equal(info.playMode.includes("https://schema.org/MultiPlayer"),id!=="lantern","Check multiplayer metadata for "+id);
     assert(sitemap.includes("<loc>"+info.url+"</loc>") && info.image.endsWith("/covers/"+id+".webp"));
+    assert(llms.includes(info.url), "Missing game in llms.txt: " + id);
     assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>'+info.name+'</h1>'));
     assert.equal(page.match(/property="og:title"/g)?.length,1);
     assert(page.includes('property="og:image" content="'+info.image+'"'));
@@ -102,15 +108,6 @@ export function verifyApp(files) {
   assert(scripts.length, "No browser bundle reachable from index.html");
   for (const id of ids) assert(scripts.some(js => js.includes(id)), "Missing game in browser bundle: " + id);
   return visited.size;
-}
-
-export function verifyZip(bytes, inputs) {
-  const archive = unzipSync(bytes);
-  assert.deepEqual(Object.keys(archive).sort(), Object.keys(inputs).sort(), "Incorrect files in the source ZIP");
-  for (const [name, file] of Object.entries(inputs)) {
-    assert(file.equals(archive[name]), "Stale source in ZIP: " + name);
-  }
-  assert(zipSources(inputs).equals(bytes), "Archive contains extra entries or was modified");
 }
 
 async function verify() {
@@ -130,9 +127,7 @@ async function verify() {
   const mount = new URL(manifest.base, new URL(manifestPath, base));
   assert.equal(mount.href, base.href, "Manifest base does not point at the arcade");
   assert.deepEqual(manifest.games.map(game => game.id), ids, "Unexpected game list");
-  const source = output(localPath(manifest.source.url, mount));
-  verifyZip(source, inputs);
-  assert.equal(digest(source).sha256, manifest.source.sha256, "Source integrity mismatch");
+  assert.equal(manifest.source, undefined, "Bulk source ZIP must not appear in manifest");
   assert(output("favicon.svg").equals(inputs["public/favicon.svg"]), "Stale favicon");
   for (const component of manifest.components) for (const file of component.files) {
     const bytes = output(localPath(file.url, mount));
@@ -168,7 +163,7 @@ async function verify() {
     assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
     assets[id] = { bytes, geometry };
   }
-  const expected = await createManifest(inputs, source, assets, playable);
+  const expected = await createManifest(inputs, assets, playable);
   assert.deepEqual(manifest, expected, "Manifest has stale metadata, links, versions or asset counts");
   for (const name of files.keys()) {
     if (/^(?:artifacts|covers|sources|models|offline)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);

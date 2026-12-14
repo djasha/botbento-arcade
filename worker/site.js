@@ -7,7 +7,7 @@ const host = siteOrigin + "/";
 const files = new Map([
   ["index.html", "text/html; charset=utf-8"], ["favicon.svg", "image/svg+xml"],
   ["sitemap.xml", "application/xml; charset=utf-8"],
-  ["sources/arcade.zip", "application/zip"],
+  ["llms.txt", "text/plain; charset=utf-8"],
   ["artifacts/manifest.json", "application/json; charset=utf-8"],
 ]);
 for (const name of ["iris", "iris-six"]) {
@@ -36,7 +36,7 @@ export async function serveSite(request, games, load = fetch) {
   if (request.method !== "GET" && !head) return unavailable(405, "Read only", head);
   const name = url.pathname.slice(1) || "index.html";
   if (name === "robots.txt") return new Response(head ? null :
-    "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n", {
+    "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n# Plain-text guide for AI agents: " + host + "llms.txt\n", {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
   });
   const type = mime(name, games);
@@ -44,7 +44,7 @@ export async function serveSite(request, games, load = fetch) {
   const offline = name.startsWith("offline/");
   const html = !offline && name.endsWith(".html");
   const hashed = name.startsWith("assets/");
-  const metadata = html || name === "sitemap.xml";
+  const metadata = html || name === "sitemap.xml" || name === "llms.txt";
   const ttl = hashed ? 31536000 : metadata ? 60 : 300;
   try {
     const result = await load(upstream + name, {
@@ -71,8 +71,7 @@ export async function serveSite(request, games, load = fetch) {
       headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
-    if (name === "sources/arcade.zip") headers.set("Content-Disposition", 'attachment; filename="botbento-arcade.zip"');
-    if (name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("sources/"))
+    if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/"))
       headers.set("Access-Control-Allow-Origin", "*");
     return new Response(output, { headers });
   } catch {

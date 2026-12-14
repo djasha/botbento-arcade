@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { collection, editionCode } from "../src/catalog.js";
 import { gameBlob } from "../src/game-file.js";
+import { autoScoreEnabled, setAutoScore, submitAutomaticScore } from "../src/online.js";
 import { loadRace, raceDocument } from "../src/portable.js";
 import { opening, encode } from "../src/lantern/board.js";
 import { documentFor } from "../src/lantern/portable.js";
@@ -26,7 +26,7 @@ test("the file can encode only an approved race, its colour and its difficulty",
   }
 });
 
-test("site and offline files have identical contents with a single top-level index", async()=>{
+test("offline files export standalone HTML without bulk ZIP archives", async()=>{
   const html=collection.map(game=>raceDocument(template(game),game.id,selection));
   const garden=documentFor({...opening,run:selection},'console.log("garden")'.repeat(6));
   assert.ok(garden.includes('data-puzzle="'+encode(opening)+'"'));
@@ -34,15 +34,39 @@ test("site and offline files have identical contents with a single top-level ind
   assert.ok(!garden.includes("PRIVATE"));
   for(const body of [...html,garden]){
     const file=gameBlob(body);
-    const site=gameBlob(body,true);
+    assert.equal(file.type,"text/html;charset=utf-8");
     assert.equal(await file.text(),body);
-    assert.equal(site.type,"application/zip");
-    const data=new Uint8Array(await site.arrayBuffer());
-    const files=unzipSync(data);
-    assert.deepEqual(Object.keys(files),["index.html"]);
-    assert.equal(new TextDecoder().decode(files["index.html"]),body);
-    assert.deepEqual(data,new Uint8Array(await gameBlob(body,true).arrayBuffer()));
   }
+});
+
+test("automatic score submission posts new personal bests and respects opt-out", async()=>{
+  const map=new Map();
+  const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+  assert.equal(autoScoreEnabled(storage),true);
+  let submits=0;
+  let posted=false;
+  const online={
+    canRemove:()=>posted,
+    name:()=>"SolarFox",
+    async submit(runLog){
+      submits++;
+      posted=true;
+      assert.equal(runLog.id,"run-1");
+      return { name:"SolarFox", rows:[{ rank:2, name:"SolarFox", score:2400 }] };
+    },
+  };
+  const first=await submitAutomaticScore({online,storage,log:{id:"run-1"},score:2400,improved:true,race:false});
+  assert.equal(submits,1);
+  assert.equal(first.rank,2);
+  assert.match(first.text,/Leaderboard #2 · SolarFox/);
+  const same=await submitAutomaticScore({online,storage,log:{id:"run-2"},score:1200,improved:false,race:false});
+  assert.equal(same,null);
+  assert.equal(submits,1);
+  setAutoScore(storage,false);
+  assert.equal(autoScoreEnabled(storage),false);
+  const disabled=await submitAutomaticScore({online,storage,log:{id:"run-3"},score:5000,improved:true,race:false});
+  assert.equal(disabled,null);
+  assert.equal(submits,1);
 });
 
 test("exports always load fixed same-site files without credentials and refuse mismatched releases",async()=>{

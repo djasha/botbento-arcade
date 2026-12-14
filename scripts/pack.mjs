@@ -2,13 +2,12 @@
 // All inputs are explicit. Never archive the entire checkout or node_modules.
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Box3, Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { zipSync } from "three/addons/libs/fflate.module.js";
 import { standalones } from "./standalone.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
@@ -100,11 +99,6 @@ export async function collectSources() {
   return inputs;
 }
 
-export function zipSources(files) {
-  // Uniform ZIP timestamps keep downloads byte-identical between builds.
-  return Buffer.from(zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) }));
-}
-
 export async function inspectGlb(bytes, id, { requireColor = true } = {}) {
   const check = (value, problem) => assert(value, id + ".glb: " + problem);
   check(bytes.length > 28 && bytes.toString("ascii", 0, 4) === "glTF" &&
@@ -190,7 +184,7 @@ export async function exportAsset(id) {
   }
 }
 
-export async function createManifest(files, archive, assets, playable) {
+export async function createManifest(files, assets, playable) {
   const pkg = JSON.parse(files["package.json"]);
   const lock = JSON.parse(files["package-lock.json"]);
   const stack = {
@@ -217,8 +211,8 @@ export async function createManifest(files, archive, assets, playable) {
       ...meta, id, play: "?game=" + id, sharePath: id + ".html", cover: "covers/" + id + ".webp",
       offline: { url: "offline/" + id + ".html", mediaType:"text/html", mode:"solo", ...digest(playable[id]) },
       features: id==="lantern"
-        ? {saves:"local",publicScores:"opt-in opening garden",editor:true,offlineExport:"html",room:"solo"}
-        : { saves:"local", rivals:"adaptive", publicScores:"opt-in", offlineExport:"html", room:"2–4 players", spectators:8 },
+        ? {saves:"local",publicScores:"automatic",touch:true,editor:true,offlineExport:"html",room:"solo"}
+        : { saves:"local", rivals:"adaptive", publicScores:"automatic", touch:true, offlineExport:"html", room:"2–4 players", spectators:8 },
       project: projectURL(id), source: repository + "/tree/main/" + folder,
       stack, license: pkg.license,
       customize: id==="lantern"?"Use Create in the game to draw new paths. Pick a setting and island size and share the resulting link. Edit src/lantern/board.js for game rules.":"Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
@@ -232,8 +226,10 @@ export async function createManifest(files, archive, assets, playable) {
     });
   }
   return {
-    schemaVersion: 1, title: "BotBento Arcade", version: pkg.version,
+    schemaVersion: 2, title: "BotBento Arcade", version: pkg.version,
     base: "../", repository, license: pkg.license, stack,
+    llms: "llms.txt", sitemap: "sitemap.xml",
+    gallery: "https://app.botbento.com/arcade",
     components: ["iris","iris-six"].map(name => ({
       name, game: "breakwater", engine: "Sculta 0.4.6",
       files: ["glb","sculta","stl"].map(ext => {
@@ -241,19 +237,18 @@ export async function createManifest(files, archive, assets, playable) {
         return {url, ...digest(files["public/" + url])};
       }),
     })),
-    source: { url: "sources/arcade.zip", mediaType: "application/zip", ...digest(archive) },
     games,
   };
 }
 
 async function pack() {
   const files = await collectSources();
-  const archive = zipSources(files);
   const assets = {};
   for (const id of ids) assets[id] = await exportAsset(id);
   const playable = await standalones(files);
-  const manifest = await createManifest(files, archive, assets, playable);
-  for (const name of ["artifacts", "sources", "offline"]) {
+  const manifest = await createManifest(files, assets, playable);
+  await rm(resolve(root, "public", "sources"), { recursive: true, force: true });
+  for (const name of ["artifacts", "offline"]) {
     const dir = resolve(root, "public", name);
     await mkdir(dir, { recursive: true });
     assert((await lstat(dir)).isDirectory(), "Invalid output folder: " + name);
@@ -263,9 +258,8 @@ async function pack() {
     await writeFile(resolve(root, "public", game.asset.url), assets[game.id].bytes);
     console.log(game.title, game.asset.bytes, "bytes,", game.asset.triangles, "triangles");
   }
-  await writeFile(resolve(root, "public", manifest.source.url), archive);
   await writeFile(resolve(root, "public/artifacts/manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  console.log("Source ZIP:", Object.keys(files).length, "files,", archive.length, "bytes");
+  console.log("Verified sources:", Object.keys(files).length, "files (bulk ZIP removed)");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
