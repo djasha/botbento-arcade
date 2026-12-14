@@ -1,4 +1,4 @@
-import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo } from "./catalog.js";
+import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo, editionCode, forkLink } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
 const assetURL = "./artifacts/manifest.json";
@@ -142,7 +142,7 @@ async function model(id) {
   }
 }
 
-export function remix(g,initial={}) {
+export function remix(g,initial={},chat=null) {
   if(g.id==="lantern"){
     location.assign(playLink(g)+"#create");
     return;
@@ -178,15 +178,23 @@ export function remix(g,initial={}) {
   function review(){
     const path=playLink(g,selected);
     const name=paints.find(([v])=>v===selected.accent)?.[1]??selected.accent;
+    const keep=chat?.canEdit
+      ? '<button id="keep-edition" class="button soft">'+action("external","Review in BotBento")+'</button>'
+      : !chat && window.top===window
+        ? '<a class="button soft" target="_blank" rel="noopener noreferrer" href="'+forkLink(g,selected)+'">'+action("external","Review in BotBento")+'</a>'
+        : "";
     modal("Your edition is ready",`
       <div class="edition"><span class="chip" style="background:${selected.accent}"></span>${name} · ${pretty(selected.difficulty)}</div>
       <div class="actions">${actionLink(path,"Play my edition","play","bright")}
         <button id="share-edition" class="button soft">${action("share","Share")}</button></div>
-      <h3>Keep editing in BotBento</h3><p>Copy your choices, clone the project brief in BotBento, then paste your choices in the new chat. Your bot can work from the included project files.</p>
-      <div class="actions"><button class="button soft" id="copy-choices">${action("copy","Copy choices")}</button>
-        ${actionLink(g.project+"/fork","Clone in BotBento","external","text")}</div>
+      <h3>Keep editing in BotBento</h3><p>${keep?"Take your finish and difficulty into a private project with a bot. Your saved run stays here.":"Copy your choices to use in a BotBento chat."}</p>
+      <div class="actions">${keep}<button class="button text" id="copy-choices">${action("copy","Copy choices")}</button></div>
       <button class="button text" id="edit">${action("back","Change choices")}</button>`,"Remix "+g.title);
     $("#share-edition").onclick=()=>share(path,g.title,"Play my edition of "+g.title);
+    if($("#keep-edition"))$("#keep-edition").onclick=()=>{
+      if(chat?.edition(editionCode(selected)))sheet.close();
+      else toast("Return to the original chat or copy your choices.");
+    };
     $("#copy-choices").onclick=()=>copy(choicePrompt(g,selected,document.baseURI),"Choices copied");
     $("#edit").onclick=()=>choose(0);
   }

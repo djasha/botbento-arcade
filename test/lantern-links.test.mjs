@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {titles,collection} from '../src/catalog.js';
 import {opening,grow,encode} from '../src/lantern/board.js';
-import {publicLink,readCode,documentFor} from '../src/lantern/portable.js';
+import {publicLink,readCode,documentFor,forkLink} from '../src/lantern/portable.js';
 import {serveSite} from '../worker/site.js';
 import {matchCourse} from '../worker/board.js';
 
@@ -23,6 +23,7 @@ test("published games include the puzzle without making it a race",async()=>{
 test("a shareable puzzle needs no progress, save data or outside scripts",()=>{
  for(const layout of [opening,grow(1,5,199),grow(0,6,16)]){
   const link=publicLink(layout),url=new URL(link);
+  assert.equal(forkLink({...layout,progress:12,score:80}),"https://app.botbento.com/projects/arcade-lantern/fork?edition="+encode(layout));
   assert.equal(url.pathname,"/lantern.html");
   assert.equal(encode(readCode(link)),encode(layout));
   assert.deepEqual([...url.searchParams.keys()],["lantern"]);

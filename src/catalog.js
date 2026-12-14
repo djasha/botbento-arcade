@@ -32,6 +32,16 @@ export const seed = 721;
 export const pretty = s=>s.charAt(0).toUpperCase()+s.slice(1);
 export const points = n=>Number(n).toLocaleString("en-US");
 export const colourOK = s => /^[a-f0-9]{6}$/i.test(s??"");
+export function editionCode({accent,difficulty}) {
+  if (!levels.includes(difficulty) || typeof accent!=="string" || !/^#[0-9a-f]{6}$/i.test(accent))
+    throw new TypeError("Choose a finish and difficulty");
+  return difficulty+"-"+accent.slice(1).toLowerCase();
+}
+export function forkLink(game,selection) {
+  const title=collection.find(g=>g.id===game.id);
+  if (!title) throw new TypeError("Choose an Arcade race");
+  return title.project+"/fork?edition="+editionCode(selection);
+}
 export function readLink(query,pathname="") {
   const p=new URLSearchParams(query);
   const game=collection.find(g=>pathname.endsWith("/"+g.id+".html"))??collection.find(g=>g.id===p.get("game"));

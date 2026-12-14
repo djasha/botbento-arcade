@@ -215,7 +215,7 @@ export async function run(edition, entry = {mode:"menu"}){
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
     $("#challenge").onclick=()=>shareRun(score);
-    $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition)};
+    $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition,chat)};
   }
   function soundLabel(){
     const b=$("#audio");

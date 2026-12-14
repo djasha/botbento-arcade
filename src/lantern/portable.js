@@ -2,6 +2,7 @@ import {encode,decode} from './board.js';
 
 const host='https://arcade.botbento.com/';
 export const publicLink=layout=>host+'lantern.html?lantern='+encode(layout);
+export const forkLink=layout=>'https://app.botbento.com/projects/arcade-lantern/fork?edition='+encode(layout);
 export function readCode(value){
  const text=value.trim();
  if(text.length>300)return null;

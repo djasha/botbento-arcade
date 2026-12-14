@@ -6,7 +6,7 @@ import {chimes} from './sound.js';
 import {chatShare} from '../invite.js';
 import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
-import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
+import {get,save,safeStore,readCode,publicLink,forkLink,download} from './portable.js';
 import {designSession,undoLimit} from './design.js';
 
 const script=document.currentScript;
@@ -275,7 +275,13 @@ function playDraft(){
 }
 function share(){
  const url=publicLink(layout);
- ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ const keep=chat?.canEdit ? button('edition','save','Review in BotBento')
+   : !chat && window.top===window ? '<a class="la-source" target="_blank" rel="noopener noreferrer" href="'+forkLink(layout)+'">Save in BotBento</a>' : '';
+ ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ if($('edition'))$('edition').onclick=()=>{
+   if(chat?.edition(encode(layout)))dialog.close();
+   else $('response').textContent='Return to the original chat or copy the play link.';
+ };
  if($('draft'))$('draft').onclick=()=>{
    if(chat?.garden(encode(layout)))dialog.close();
    else $('response').textContent='Return to the original chat or copy the play link.';

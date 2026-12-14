@@ -28,7 +28,7 @@ export function chatShare(win, signal) {
   const send = data => native
     ? win.ReactNativeWebView.postMessage(JSON.stringify(data))
     : win.parent.postMessage(data, appOrigin);
-  let active = false, visible = true;
+  let active = false, visible = true, editions = false;
   const visibility = new Set();
   const listeners = new Set();
   function receive(e) {
@@ -38,6 +38,7 @@ export function chatShare(win, signal) {
       try { data = JSON.parse(data); } catch { return; }
     } else if (e.source !== win.parent || e.origin !== appOrigin) return;
     if (data?.type !== "botbento.arcade.chat.v1") return;
+    editions = data.editions === true;
     if (typeof data.visible === "boolean" && visible !== data.visible) {
       visible = data.visible;
       for (const callback of visibility) callback(visible);
@@ -52,6 +53,14 @@ export function chatShare(win, signal) {
   send({type: "botbento.arcade.ready.v1"});
   return {
     get hidden() { return !visible; },
+    get canEdit() { return active && editions && !signal.aborted; },
+    edition(code) {
+      if (!active || !editions || signal.aborted || typeof code !== "string" ||
+          !/^(?:(?:standard|expert|relaxed)-[0-9a-f]{6}|v1-[012][456][0-9a-z]-[1-9a-f]{16,36})$/.test(code)) return false;
+      // The host verifies the layout, supplies its own game ID and requests confirmation.
+      send({ type: "botbento.arcade.edition.v1", code });
+      return true;
+    },
     onVisibility(callback) {
       visibility.add(callback);
       if (!visible) callback(false);

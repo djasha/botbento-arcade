@@ -64,6 +64,39 @@ test("no idle view traffic, late and paused sync, one finish and no spectator co
   assert.deepEqual(events.map(e=>[e.type,e.run.ticks]),[["view",25],["view",26],["view",26],["finish",27],["view",27]]);
   s.roster(9);s.sync();assert.equal(events.length,5);
 });
+test("editions need an active, visible and compatible BotBento host and carry no destination",()=>{
+  for(const native of [false,true]){
+    const messages=[],ctl=new AbortController();
+    const win=Object.assign(new EventTarget(),{
+      location:{origin:"https://arcade.botbento.com"},
+      navigator:{userAgent:"Browser BotBentoArcade/1"},document:new EventTarget(),
+      ReactNativeWebView:{postMessage:json=>messages.push(JSON.parse(json))}
+    });
+    win.parent=native?win:{postMessage:(data,to)=>{assert.equal(to,origin);messages.push(data)}};
+    const bridge=chatShare(win,ctl.signal),paint="expert-ea2043",garden="v1-148-2eac2d4543d53a91";
+    function availability(flags={},source=win.parent,from=origin){
+      const packet={type:"botbento.arcade.chat.v1",enabled:true,visible:true,editions:true,...flags};
+      const data=native?JSON.stringify(packet):packet;
+      (native?win.document:win).dispatchEvent(Object.assign(new Event("message"),{source,origin:from,data}));
+    }
+    availability({},{});
+    if(!native)availability({},win.parent,"https://example.org");
+    assert(!bridge.canEdit);assert(!bridge.edition(paint));
+    availability({editions:undefined});
+    assert(!bridge.canEdit);assert(!bridge.edition(garden));
+    availability();assert(bridge.canEdit);
+    for(const code of [null,{},paint.toUpperCase(),token,paint+"#race="+token,garden+"?a=b"])
+      assert(!bridge.edition(code));
+    assert(bridge.edition(paint));assert(bridge.edition(garden));
+    for(const flags of [{enabled:false},{visible:false},{editions:false}]){
+      availability(flags);assert(!bridge.canEdit);assert(!bridge.edition(paint));
+      availability();assert(bridge.canEdit);
+    }
+    ctl.abort();assert(!bridge.canEdit);assert(!bridge.edition(paint));
+    assert.deepEqual(messages,[{type:"botbento.arcade.ready.v1"},
+      {type:"botbento.arcade.edition.v1",code:paint},{type:"botbento.arcade.edition.v1",code:garden}]);
+  }
+});
 test("native WebView enables only in the Arcade shell and sends an unsent invitation",()=>{
   const messages=[];
   const win=Object.assign(new EventTarget(),{

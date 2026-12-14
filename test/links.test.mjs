@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collection,readLink,playLink,best,choicePrompt} from '../src/catalog.js';
+import {collection,readLink,playLink,best,choicePrompt,levels,editionCode,forkLink} from '../src/catalog.js';
+test('a private race edition carries design settings only and always uses the catalog destination',()=>{
+  for(const g of collection) for(const difficulty of levels){
+    for(const accent of [g.accent,'#A4E1FF']){
+      const selected={accent,difficulty,target:9999,token:'b'.repeat(32),score:78};
+      const code=difficulty+'-'+accent.slice(1).toLowerCase();
+      assert.equal(editionCode(selected),code);
+      assert.equal(forkLink({...g,project:'https://example.org/'},selected),
+        'https://app.botbento.com/projects/arcade-'+g.id+'/fork?edition='+code);
+    }
+  }
+  for(const accent of ['#eeaa','#112233#race=ee','112233',null,{}])
+    assert.throws(()=>editionCode({accent,difficulty:'standard'}));
+  assert.throws(()=>forkLink({id:'unknown'},{accent:'#112233',difficulty:'standard'}));
+  assert.throws(()=>editionCode({accent:'#112233',difficulty:'expert?beat=10'}));
+});
 test('each share link reopens the same game, palette, level and challenge',()=>{
   for(const g of collection){
     const selected={accent:'#1299ee',difficulty:'expert',target:1900};
