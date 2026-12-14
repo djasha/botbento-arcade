@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>https://djasha.github.io/botbento-arcade/</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/coastline.html</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/skyloom.html</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/afterglow.html</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/breakwater.html</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/ionwake.html</loc></url>
-<url><loc>https://djasha.github.io/botbento-arcade/lantern.html</loc></url>
+<url><loc>https://djasha.github.io/botbento-arcade/</loc><lastmod>2026-12-14</lastmod><priority>1.0</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/coastline.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/skyloom.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/afterglow.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/breakwater.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/ionwake.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
+<url><loc>https://djasha.github.io/botbento-arcade/lantern.html</loc><lastmod>2026-12-14</lastmod><priority>0.8</priority></url>
 </urlset>

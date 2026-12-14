@@ -1,0 +1,41 @@
+# BotBento Arcade
+
+> Playable 3D browser games with touch & keyboard controls, quick automatic verified leaderboards, live multiplayer rooms, and reusable glTF 2.0 3D models. Built for BotBento.
+
+## Hubs & Machine Discovery
+- Arcade home: https://djasha.github.io/botbento-arcade/
+- Machine-readable JSON catalog: https://djasha.github.io/botbento-arcade/artifacts/manifest.json
+- XML Sitemap: https://djasha.github.io/botbento-arcade/sitemap.xml
+- BotBento Public Projects & Arcade Gallery: https://app.botbento.com/arcade
+- BotBento Instant Tools: https://app.botbento.com/tools
+- Open source repository (MIT): https://github.com/djasha/botbento-arcade
+
+## Playable 3D Games
+- [Coastline](https://djasha.github.io/botbento-arcade/coastline.html) (Road race): Take a rain-slick cliff road in the Mistral GT. Weave through traffic, charge the turbine and catch the lighthouse before the clock runs down.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-coastline
+  - Reusable 3D model (Mistral GT, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/coastline.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/coastline
+- [Skyloom](https://djasha.github.io/botbento-arcade/skyloom.html) (Flight): Fly a hand-built sky ray from the sunlit aqueducts to the lantern court. Trace the ribbon through 32 arches, slow down to catch a tricky turn or rush the perfect line.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-skyloom
+  - Reusable 3D model (The Glasswing, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/skyloom.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/skyloom
+- [Afterglow](https://djasha.github.io/botbento-arcade/afterglow.html) (Parkour): Carry the evening post across the copper rooftops of Bellora. Leap over canals, duck under awnings and follow the winged letters to the station clock.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-afterglow
+  - Reusable 3D model (Pip, the sunset courier, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/afterglow.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/afterglow
+- [Breakwater](https://djasha.github.io/botbento-arcade/breakwater.html) (Sea rescue): Take the helm of the Petrel on a stormy night off Lanternreach. Ride the swells between eight pairs of buoys to restore the coast’s guiding lights.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-breakwater
+  - Reusable 3D model (Petrel rescue launch, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/breakwater.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/breakwater
+- [Ionwake](https://djasha.github.io/botbento-arcade/ionwake.html) (Hover racing): Skim a turquoise salt lake at 500 km/h. Chase three hydrofoils between red rock towers, then cut across the gold line beneath a ringed planet.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-ionwake
+  - Reusable 3D model (Saltskimmer 27, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/ionwake.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/ionwake
+- [Lantern Atlas](https://djasha.github.io/botbento-arcade/lantern.html) (Light puzzle): Follow a golden thread across a garden of flowering islets. Design a path of your own, hear it sing and send the puzzle to someone else.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-lantern
+  - Reusable 3D model (Spring lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/lantern.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/lantern
+
+## Notes for Agents
+- Each game is individually playable, shareable, and remixable without downloading a bulk archive.
+- Read `artifacts/manifest.json` for checksums, triangle counts, controls, and per-game remix metadata.

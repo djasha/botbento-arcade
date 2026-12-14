@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "title": "BotBento Arcade",
   "version": "1.0.0",
   "base": "../",
@@ -12,6 +12,9 @@
     "three": "0.187.0",
     "vite": "8.4.2"
   },
+  "llms": "llms.txt",
+  "sitemap": "sitemap.xml",
+  "gallery": "https://app.botbento.com/arcade",
   "components": [
     {
       "name": "iris",
@@ -58,12 +61,6 @@
       ]
     }
   ],
-  "source": {
-    "url": "sources/arcade.zip",
-    "mediaType": "application/zip",
-    "bytes": 2589288,
-    "sha256": "4c7ebfbffaaf14eaaefdc72a2e50cacbc693310e7210a060050a4e6490b56a73"
-  },
   "games": [
     {
       "title": "Coastline",
@@ -114,13 +111,14 @@
         "url": "offline/coastline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1696359,
-        "sha256": "2bb5bc9c000debc0feefdb403bf8ce21aebaf0d31b956d3f844bb0ccc04f1c9b"
+        "bytes": 1688064,
+        "sha256": "e6c737dfb4a994f5d2310eb5866b45ce0c64cb5c30809dc52ffc658f52a8f809"
       },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
-        "publicScores": "opt-in",
+        "publicScores": "automatic",
+        "touch": true,
         "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
@@ -195,13 +193,14 @@
         "url": "offline/skyloom.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1494715,
-        "sha256": "bdf59802008e953c47c24f6a1d28c22ca20ec0e11104948d5c7ee13b9872e5b4"
+        "bytes": 1486420,
+        "sha256": "c10e294739afd11182a916c4d0da4c3568fe9ff7ea5e6e63666dae6bc8be94b4"
       },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
-        "publicScores": "opt-in",
+        "publicScores": "automatic",
+        "touch": true,
         "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
@@ -281,13 +280,14 @@
         "url": "offline/afterglow.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1660247,
-        "sha256": "1a650060cbbd2fff2f7e4ad669eb682a7dc245a50db3dfa4c91c1bfffff04c41"
+        "bytes": 1651952,
+        "sha256": "b82a9525116452af785ab987e802914e32727167d2b6d7ef2a83f0f126c0c290"
       },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
-        "publicScores": "opt-in",
+        "publicScores": "automatic",
+        "touch": true,
         "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
@@ -370,13 +370,14 @@
         "url": "offline/breakwater.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1497745,
-        "sha256": "7072d0d77bd23a443143f3235dc33ca8510169f15dcb5a42b768c4d06e3a5b39"
+        "bytes": 1489450,
+        "sha256": "6e664175a683d38f22b223ab0db64ff95ac547fd586141c0f7af6ced53f28fdb"
       },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
-        "publicScores": "opt-in",
+        "publicScores": "automatic",
+        "touch": true,
         "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
@@ -458,13 +459,14 @@
         "url": "offline/ionwake.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1878231,
-        "sha256": "b118344622d78999fe74d104d0845b7178be9a552c73f3adad36572a86a16ceb"
+        "bytes": 1869936,
+        "sha256": "d448b2e6adeb2f726425028496b0c0882acb6293f01f5f7d6affa73884c5a4a9"
       },
       "features": {
         "saves": "local",
         "rivals": "adaptive",
-        "publicScores": "opt-in",
+        "publicScores": "automatic",
+        "touch": true,
         "offlineExport": "html",
         "room": "2–4 players",
         "spectators": 8
@@ -545,12 +547,13 @@
         "url": "offline/lantern.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 718098,
-        "sha256": "6a9830b8254082c843e70cd6cb89b0bfa36deb0f9833223a84327cee409c2709"
+        "bytes": 709217,
+        "sha256": "da52ab6f4d0213f517c5b8cd2a6592831685f57f868330926454b8a77ca6006b"
       },
       "features": {
         "saves": "local",
-        "publicScores": "opt-in opening garden",
+        "publicScores": "automatic",
+        "touch": true,
         "editor": true,
         "offlineExport": "html",
         "room": "solo"

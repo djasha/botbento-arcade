@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /v1/
+Sitemap: https://djasha.github.io/botbento-arcade/sitemap.xml
+# Plain-text guide for AI agents: https://djasha.github.io/botbento-arcade/llms.txt
