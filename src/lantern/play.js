@@ -6,7 +6,7 @@ import {chimes} from './sound.js';
 import {chatShare} from '../invite.js';
 import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
-import {get,save,safeStore,readCode,publicLink,forkLink,download} from './portable.js';
+import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
 import {designSession,undoLimit} from './design.js';
 
 const script=document.currentScript;
@@ -276,7 +276,7 @@ function playDraft(){
 function share(){
  const url=publicLink(layout);
  const keep=chat?.canEdit ? button('edition','save','Review in BotBento')
-   : !chat && window.top===window ? '<a class="la-source" target="_blank" rel="noopener noreferrer" href="'+forkLink(layout)+'">Save in BotBento</a>' : '';
+   : !chat && window.top===window ? '<a class="la-source" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/projects/arcade-lantern/fork">Clone the project in BotBento</a><small>Copy the play link into the new chat to keep this puzzle.</small>' : '';
  ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+keep+(window.top===window?button('download','save','Save offline game')+button('hosting','save','Hosting ZIP'):'')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
  if($('edition'))$('edition').onclick=()=>{
    if(chat?.edition(encode(layout)))dialog.close();

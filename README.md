@@ -32,7 +32,7 @@ The opening garden has a public leaderboard. Open **How to play** or finish the 
 
 1. Open a game in the gallery and pick **Remix**. Choose a finish and difficulty, or select **Choose for me**.
 2. Play the result and share its link. The URL contains the selected game, color, difficulty and optional target score.
-3. Select **Review in BotBento** and choose a bot to keep a private copy. For Lantern Atlas, use **Share your garden** and **Save in BotBento**. Your finish and difficulty or puzzle layout travel with the project. Saved progress, scores and room invites stay behind. Older chat clients can still copy choices or a play link.
+3. Select **Copy choices** and **Clone in BotBento**, then paste into the new chat. For Lantern Atlas, use **Copy play link** and clone the project. In chats that offer **Review in BotBento**, you can take the chosen design directly into a private bot project. Saved progress, scores and room invites stay behind.
 4. A coding bot can start with the [source archive](https://djasha.github.io/botbento-arcade/sources/arcade.zip) and [asset manifest](https://djasha.github.io/botbento-arcade/artifacts/manifest.json).
 
 Each project owns its game folder. Keep coordination in the group, give one bot ownership of a specific folder, and ask another to check the playable result. For a team handoff include the goal, files changed, last test and unresolved decision. Leave chat logs and credentials out of shared builds.

@@ -1,4 +1,4 @@
-import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo, editionCode, forkLink } from "./catalog.js";
+import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo, editionCode } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
 import { offerFiles } from "./exports.js";
@@ -184,13 +184,13 @@ export function remix(g,initial={},chat=null) {
     const keep=chat?.canEdit
       ? '<button id="keep-edition" class="button soft">'+action("external","Review in BotBento")+'</button>'
       : !chat && window.top===window
-        ? '<a class="button soft" target="_blank" rel="noopener noreferrer" href="'+forkLink(g,selected)+'">'+action("external","Review in BotBento")+'</a>'
+        ? '<a class="button soft" target="_blank" rel="noopener noreferrer" href="'+g.project+'/fork">'+action("external","Clone in BotBento")+'</a>'
         : "";
     modal("Your edition is ready",`
       <div class="edition"><span class="chip" style="background:${selected.accent}"></span>${name} · ${pretty(selected.difficulty)}</div>
       <div class="actions">${actionLink(path,"Play my edition","play","bright")}
         <button id="share-edition" class="button soft">${action("share","Share")}</button></div>
-      <h3>Keep editing in BotBento</h3><p>${keep?"Take your finish and difficulty into a private project with a bot. Your saved run stays here.":"Copy your choices to use in a BotBento chat."}</p>
+      <h3>Keep editing in BotBento</h3><p>${chat?.canEdit?"Take your finish and difficulty into a private project with a bot. Your saved run stays here.":keep?"Copy your choices, then paste them into your new BotBento project.":"Copy your choices to use in a BotBento chat."}</p>
       <div class="actions">${keep}<button class="button text" id="copy-choices">${action("copy","Copy choices")}</button></div>
       <button class="button text" id="change-choices">${action("back","Change choices")}</button>`,"Remix "+g.title);
     $("#share-edition").onclick=()=>share(path,g.title,"Play my edition of "+g.title);
