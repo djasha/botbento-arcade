@@ -163,3 +163,19 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   #hint,.stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 60px);max-width:66vw}
   .stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 98px)}
 }
+
+#pad #stick{width:96px;height:96px;pointer-events:auto;border-radius:50%;background:#17172880}
+#stick i{border-radius:50%;width:39px;height:39px;background:#fff9;box-shadow:0 3px 12px #0004;pointer-events:none}
+.stage:has(#stick) #hint{white-space:normal;width:max-content;bottom:calc(var(--bottom) + 102px);max-width:88vw;border-radius:16px}
+.arena{display:grid;gap:10px;min-width:0}
+.arena label:not(.button){display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:6px}
+.arena select,.arena article{font:inherit;padding:12px;border-radius:14px;color:inherit;background:var(--stone);border:1px solid var(--line);min-width:0}
+.arena select{max-width:65%;min-height:44px}
+.arena article{margin:8px 0;font-weight:650;overflow-wrap:anywhere}
+.arena article p,#timeline,#transcript{font-size:14px;line-height:1.5;margin-top:6px;color:#c5c8d1;white-space:pre-line;font-weight:400;overflow-wrap:anywhere}
+#arena-view{width:100%;height:clamp(140px,30svh,285px);border-radius:16px}
+.arena-scrub{display:flex;gap:12px}
+.arena-scrub input{flex:1;min-width:0;accent-color:var(--acid)}
+@media(max-height:500px) and (orientation:landscape){
+  .stage:has(#stick) #hint{bottom:var(--bottom);max-width:calc(100vw - 345px)}
+}

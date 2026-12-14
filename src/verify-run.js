@@ -8,9 +8,12 @@ import { createRace as createStarRace } from "./games/starvault/race.js";
 import { createIonRace } from "./games/ionwake/race.js";
 import route from "./games/breakwater/route.json" with { type: "json" };
 
+import { createStory } from "./games/sunspire/story.js";
+
 export function createSimulation({ game, seed, difficulty }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
   switch (game) {
+    case "sunspire": return createStory(config);
     case "coastline": return new Race({ ...config, options: { difficulty } });
     case "skyloom": return flight(config);
     case "afterglow": return createRun(config);

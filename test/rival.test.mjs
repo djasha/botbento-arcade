@@ -6,6 +6,8 @@ import { MAX_TICKS, createReplay, playback, record } from "../src/replay.js";
 import { checkReplay, createSimulation } from "../src/verify-run.js";
 import route from "../src/games/breakwater/route.json" with { type: "json" };
 
+import { storyInput } from "../src/games/sunspire/story.js";
+
 const initial = { score: 0, progress: 0, finished: false };
 
 function complete(rival) {
@@ -40,7 +42,10 @@ function challenger(id) {
   } else {
     while (!result && log.ticks < MAX_TICKS) {
       const s = sim.inspect();
-      if (id === "skyloom") {
+      if (id === "sunspire") {
+        const move=storyInput(s,s.need);
+        submit({...move,pressed:!!move.action,altPressed:!!move.alt});
+      } else if (id === "skyloom") {
         const offset = s.targetX - s.x - .087 * s.vx;
         submit({ x: Math.abs(offset) > .3 ? Math.sign(offset) : 0, alt: true, altPressed: !log.ticks });
       } else if (id === "frostline" || id === "starvault") {

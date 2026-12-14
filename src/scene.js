@@ -26,7 +26,7 @@ export function createStage(canvas, quality) {
     renderer.setSize(width, height, false);
   }
   function draw() { renderer.render(scene, camera); }
-  function dispose() {
+  function clear() {
     const seen = new Set();
     function release(o) {
       if (!o || seen.has(o)) return;
@@ -47,8 +47,12 @@ export function createStage(canvas, quality) {
     if (scene.background?.isTexture) release(scene.background);
     release(scene.environment);
     scene.clear();
-    renderer.dispose();
+    scene.fog=null;
+    scene.background=scene.environment=null;
+  }
+  function dispose(){
+    clear();renderer.dispose();
   }
   resize();
-  return { renderer, scene, camera, resize, draw, dispose, quality };
+  return { renderer, scene, camera, resize, draw, clear, dispose, quality };
 }

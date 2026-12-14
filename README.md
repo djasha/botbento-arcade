@@ -1,9 +1,10 @@
 # BotBento Arcade
 
-Eight original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Nine original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
+| [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Starvault](https://arcade.botbento.com/starvault.html) | Drift between magnetic lanes and chain plasma rings | Valkyrie Pod | [Orbit, race and pod](src/games/starvault) |
 | [Frostline](https://arcade.botbento.com/frostline.html) | Chain gates and jumps on a 3 km glacier | Glacier Dart | [Glacier, gates and carver](src/games/frostline/) |
@@ -15,10 +16,11 @@ Eight original browser games. [Play the collection](https://arcade.botbento.com/
 
 ## Play
 
-Choose a thumbnail and press **Play now**. For the seven action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+Choose a thumbnail and press **Play now**. For Sunspire and the seven action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
 - **Remix** is available when you pause an online solo run. Pick a finish and difficulty, then close the preview and press **Resume** to keep playing your original run. A live multiplayer room keeps its regular watch and invite controls.
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
+- **Bot Arena** opens from the gallery or the sliders beside Help. Play against up to three local pilots, watch a match or let bots share a Sunspire quest. Inspect and export the session from Replay. See the [Bot Arena API](BOT_ARENA_API.md) for controller and recording details.
 - **Race a bot** compares you with a pilot that plays using the same controls. When your verified best beats the pilot, its replay becomes the new rival on this device. No model calls are needed.
 - **Play together** opens a room. The room ranks the participating players by verified score. Your finish against the computer racers on the course is separate. Send **Invite players** for up to three other players, or **Share watch link** for up to eight read-only viewers. One player plus a viewer can start a live run. The host starts the countdown. Rooms close after ten minutes.
 - Hosts can choose **Add Bento → Start race** to race a practice bot, alone or with friends. It uses the same course clock and controls on each device. Viewers can follow **Bento · Bot**, even if they joined late. The result is a separate comparison. All four human seats stay open and the bot never posts a score or calls a model.
@@ -70,4 +72,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The eight GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The nine GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -11,7 +11,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { standalones } from "./standalone.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "lantern"];
+export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "lantern"];
 const gameFolder = id => id==="lantern" ? "src/lantern" : "src/games/"+id;
 const assetFile = id => gameFolder(id)+(id==="lantern"?"/lamp.js":"/index.js");
 const metadata = id => import("../"+gameFolder(id)+"/meta.js");
@@ -23,7 +23,7 @@ const required = [
   "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs", "scripts/lantern.mjs", "scripts/standalone.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
   "worker/wrangler.example.jsonc", "worker/site.js",
-  "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
+  "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "BOT_ARENA_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
   ...ids.flatMap(id => [assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
 ];

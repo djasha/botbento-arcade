@@ -21,7 +21,7 @@ const {createAsset}=await load();
 const paint=params.get("paint");
 const craft=createAsset(/^[a-f0-9]{6}$/i.test(paint)?"#"+paint:undefined);
 const box=new T.Box3().setFromObject(craft),size=box.getSize(new T.Vector3());
-const scale=6.4/Math.max(...size.toArray());
+const scale=(id==="sunspire"?5.15:6.4)/Math.max(...size.toArray());
 const group=new T.Group();
 group.add(craft);group.scale.setScalar(scale);craft.position.sub(box.getCenter(new T.Vector3()));
 scene.add(group);

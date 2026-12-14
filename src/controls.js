@@ -17,6 +17,10 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
     held.delete(id);
     const element=pointerTargets.get(id);
     pointerTargets.delete(id);
+    if(element?.id==="stick"){
+      element.firstElementChild.style.transform="";
+      held.delete(id+"x");held.delete(id+"y");
+    }
     if(element&&![...pointerTargets.values()].includes(element))delete element.dataset.held;
   }
   const clear=()=>{
@@ -50,8 +54,20 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
     el.setPointerCapture(e.pointerId);
     pointerTargets.set(e.pointerId,el);
     el.dataset.held="";
-    press(e.pointerId,el.dataset.input);
+    if(el.id==="stick")moveStick(e);
+    else press(e.pointerId,el.dataset.input);
   },{signal});
+  function moveStick(e){
+    const el=pointerTargets.get(e.pointerId);
+    if(el?.id!=="stick")return;
+    const r=el.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+    const scale=Math.min(1,28/(Math.hypot(x,y)||1));
+    el.firstElementChild.style.transform="translate("+x*scale+"px,"+y*scale+"px)";
+    held.set(e.pointerId,"stick");
+    held.set(e.pointerId+"x",Math.abs(x*scale)<9?null:x<0?"left":"right");
+    held.set(e.pointerId+"y",Math.abs(y*scale)<9?null:y<0?"up":"down");
+  }
+  pad.addEventListener("pointermove",moveStick,{signal});
   for(const type of ["pointerup","pointercancel","lostpointercapture"])
     pad.addEventListener(type,e=>release(e.pointerId),{signal});
   return {

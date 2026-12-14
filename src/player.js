@@ -1,4 +1,6 @@
 import "./play.css";
+import { arenaPanel, inspectSession } from "./arena-panel.js";
+import { createArena } from "./bot-arena.js";
 import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
@@ -28,13 +30,13 @@ export async function run(edition, entry = {mode:"menu"}){
           <div><small>${g.primaryLabel}</small><b id="primary"></b></div>
           <div><small>${g.secondaryLabel}</small><b id="secondary"></b></div>
         </div>
-        <div class="tools">${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
+        <div class="tools">${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
       <div id="progress" hidden><i></i></div><div id="hint" hidden></div>
       <div id="rivals" hidden></div>
       <div id="overlay"><div class="loading" role="status">Loading ${g.title}…</div></div>
       <div id="pad" hidden>
-        <div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>
+        ${g.id==="sunspire"?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
         <div class="pedals">
           ${g.throttle ? `<div class="throttle">
             <button data-input="up" aria-label="Accelerate">${icon("next",23)}</button>
@@ -51,7 +53,19 @@ export async function run(edition, entry = {mode:"menu"}){
   const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
-  let lastBest=null;
+  let lastBest=null,arena,arenaConfig,session,factory;
+  function buildGame(settings={}){
+    game?.dispose?.();
+    stage.clear();
+    game=factory.createGame({...stage,seed,options:{difficulty,accent,environment:settings.environment,character:settings.character},
+      reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
+  }
+  function openArena(){
+    arenaPanel(g,difficulty,config=>{
+      if(g.id==="sunspire")buildGame(config);
+      startRun({config});
+    });
+  }
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
   const listener=new AbortController();
@@ -72,7 +86,8 @@ export async function run(edition, entry = {mode:"menu"}){
     fields.hint.hidden=mode!=="play"||!status.hint;
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
     if(race)race.send(status, log);
-    rivals.hidden=!rival&&!race;
+    rivals.hidden=!rival&&!race&&!arena;
+    if(arena)set(rivals,arena.snapshot().slice(1).map(p=>p.name+' '+points(p.score)).join(' · '));
     if(race)set(rivals,race.line());
     else if(rival){
       const r=rival.snapshot();
@@ -86,6 +101,7 @@ export async function run(edition, entry = {mode:"menu"}){
     input.clear();
     overlay.hidden=playing;
     fields.pause.hidden=pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;
+    $("#arena").hidden=mode!=="ready";
     fields.controls.hidden=playing||mode==="loading";
     fields.hint.hidden=true;
     rivals.hidden=true;
@@ -161,12 +177,15 @@ export async function run(edition, entry = {mode:"menu"}){
     if(!game||sheet.open||disposed||mode==="play")return;
     if(mode==="ready"&&invite&&online){openRoom(invite);return}
     if(mode==="paused")activate();
-    else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race});
+    else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race,config:arenaConfig});
   }
-  function startRun({resume,bot=false,room}){
+  function startRun({resume,bot=false,room,config}){
     if(!game||disposed||sheet.open)return;
     race?.stop();
     race=room;
+    arenaConfig=config;
+    session=null;
+    arena=config?createArena({...config,mode:"human-vs-bots"}):null;
     log=resume?.log??createReplay(g.id,difficulty);
     rival=(bot||resume?.bot)?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
     if(resume){
@@ -199,7 +218,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
     bindRemix();
     $("#resume").onclick=begin;
-    $("#again").onclick=()=>startRun({bot:!!rival&&!race});
+    $("#again").onclick=()=>startRun({bot:!!rival&&!race,config:arenaConfig});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
   }
   function togglePause(){
@@ -230,11 +249,22 @@ export async function run(edition, entry = {mode:"menu"}){
       ${versus?'<small class="save-note">'+versus+'</small>':''}
       ${race?'<section class="room-result"><b>Room standings</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
-      <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button><button id="modes" class="button text">Menu</button></div>
+      <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button><button class="button text" id="recording">Replay</button><button id="modes" class="button text">Menu</button></div>
     </div>`;
     if(race)set($("#race-summary"),race.outcome());
     if($("#scores"))$("#scores").onclick=showScores;
-    $("#modes").onclick=()=>{race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
+    $("#recording").onclick=async()=>{
+      if(!session){
+        const match=arena??createArena({gameId:g.id,difficulty,bots:[],mode:"human-vs-bots"});
+        if(!arena)playback(log,{reset(){},update(_,move){match.step(move)},status(){}});
+        for(let i=0;i<MAX_TICKS&&!match.finished();i++)match.step();
+        session=match.finalize();
+      }
+      await inspectSession(session);
+    };
+    $("#modes").onclick=()=>{
+      if(arenaConfig&&g.id==="sunspire")buildGame();
+      arena=arenaConfig=null;race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
     set($(".result h2"),race?"Race complete":title);
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
@@ -294,6 +324,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
     const playing=mode==="play";
     if(!playing&&mode!=="ready")return;
+    if(!playing&&sheet.open){schedule();return}
     if(!playing&&last&&now-last<1000/25){schedule();return}
     const dt=last?Math.min(.1,(now-last)/1000):0;
     last=now;
@@ -302,7 +333,9 @@ export async function run(edition, entry = {mode:"menu"}){
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
         rival?.step();
-        game.update(1/60,record(log,input.sample()));
+        const move=record(log,input.sample());
+        arena?.step(move);
+        game.update(1/60,move);
         if(mode==="play"&&log.ticks%300===0)snapshot();
       }
       if(mode==="play")updateHud();
@@ -344,12 +377,14 @@ export async function run(edition, entry = {mode:"menu"}){
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
     const quality=matchMedia("(pointer: coarse), (max-width: 760px)").matches?"low":"high";
-    const mod=await loadGame(g.id);
+    factory=await loadGame(g.id);
     if(disposed)return;
     stage=createStage(canvas,quality);
-    game=mod.createGame({...stage,seed,options:{difficulty,accent},reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
+    buildGame();
+    $("#arena").onclick=openArena;
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();
+    if(entry.mode==="menu"&&new URLSearchParams(location.search).get("arena")==="1")openArena();
     if (entry.mode === "solo") begin();
     if (entry.mode === "host" || entry.mode === "join") {
       if (online) openRoom(entry.mode === "join" ? entry.key : null);

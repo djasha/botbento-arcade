@@ -60,6 +60,7 @@ export function showGallery() {
       <div class="synopsis"><div class="kicker">Inside ${g.title}</div><p>${g.description}</p>
       <small>By ${g.creator} · ${g.models.join(" + ")}</small></div>
       <div class="facts"><button class="button soft" id="how">${action("help","How to play")}</button>
+      ${g.id==="lantern"?"":'<a class="button soft" href="'+playLink(g)+(playLink(g).includes("?")?"&":"?")+'arena=1">Bot Arena</a>'}
       <a class="button text" href="${g.project}">Project in BotBento ${icon("external",17)}</a></div>`;
     $("#how").onclick=()=>showInstructions(g);
   }

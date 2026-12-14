@@ -11,14 +11,19 @@ const skills = {
   expert:   { reaction: 3, gate: .45, buoy: .3 },
 };
 
-function driver({ game, difficulty }, sim) {
-  const { reaction, gate, buoy } = skills[difficulty];
-  const easy = difficulty === "relaxed", fast = difficulty === "expert";
+import { storyInput } from "./games/sunspire/story.js";
+
+export function driver({ game, difficulty }, sim, persona) {
+  const { gate, buoy } = skills[difficulty];
+  const reaction=persona?.weights.reaction ?? skills[difficulty].reaction;
+  const easy = persona ? persona.traits.riskTolerance<.25 : difficulty === "relaxed";
+  const fast = persona ? persona.traits.riskTolerance>.75 : difficulty === "expert";
   let lane = 0, buttons = {};
 
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
       case "starvault":
       case "frostline": {
         const aim = s.target - s.x - .11*s.vx;
@@ -84,6 +89,7 @@ function driver({ game, difficulty }, sim) {
   return tick => {
     const before = buttons;
     if (tick % reaction === 0) buttons = choose();
+    if(game==="sunspire" && tick%reaction!==0 && (buttons.alt||buttons.action))buttons={};
     return { ...buttons, pressed: !!buttons.action && !before.action, altPressed: !!buttons.alt && !before.alt };
   };
 }

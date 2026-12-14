@@ -12,6 +12,8 @@ import { createRace as createStarRace } from "../src/games/starvault/race.js";
 import { createIonRace } from "../src/games/ionwake/race.js";
 import route from "../src/games/breakwater/route.json" with { type: "json" };
 
+import { createStory } from "../src/games/sunspire/story.js";
+
 const dt = 1 / 60;
 
 // Independent live run, with the same update and finish hooks as the player.
@@ -19,6 +21,7 @@ function trial(id, difficulty) {
   const results = [];
   const config = { seed, difficulty, sound() {}, finish: end => results.push(end) };
   const game = {
+    sunspire: () => createStory(config),
     coastline: () => new Race({ ...config, options: { difficulty } }),
     skyloom: () => flight(config),
     afterglow: () => createRun(config),
