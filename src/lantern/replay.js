@@ -25,7 +25,7 @@ export function recordLanternAction(run, action) {
   return run;
 }
 
-export function checkLanternReplay(raw) {
+export function replayOpening(raw) {
   if (
     !raw ||
     typeof raw !== "object" ||
@@ -72,6 +72,13 @@ export function checkLanternReplay(raw) {
     state = next;
   }
 
+  return { state, history };
+}
+
+export function checkLanternReplay(raw) {
+  const played = replayOpening(raw);
+  if (!played) return null;
+  const {state} = played;
   if (lit(opening, state.positions).size !== TARGET) return null;
   const points = score(opening, state);
   if (!Number.isSafeInteger(points) || points < 1) return null;

@@ -11,6 +11,7 @@ const views = {
   ionwake: [-.77,.66,-1.1],
   iris: [-.43, 1.55, .75],
   "iris-six": [.51, 1.35, .81],
+  lantern: [.49,.28,1.05],
 };
 
 function prepare(model, id) {
@@ -157,7 +158,7 @@ function release(scene) {
   scene.clear();
 }
 
-export async function mountViewer(canvas, assetURL, { reducedMotion = false } = {}) {
+export async function mountViewer(canvas, assetURL, { reducedMotion = false, viewId } = {}) {
   // Wait for a complete model before allocating any WebGL or input resources.
   const { scene: model } = await new GLTFLoader().loadAsync(String(assetURL));
   const scene = new T.Scene();
@@ -207,7 +208,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false } = 
     parts = controls = environment = renderer = resize = visibility = null;
   }
 
-  const name = String(assetURL).split(/[?#]/)[0].split("/").pop().replace(/\.glb$/i, "");
+  const name = viewId || String(assetURL).split(/[?#]/)[0].split("/").pop().replace(/\.glb$/i, "");
   const direction = new T.Vector3(...(Object.hasOwn(views, name) ? views[name] : views.coastline)).normalize();
   let parts;
   function measure() {

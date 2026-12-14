@@ -1,9 +1,10 @@
 # BotBento Arcade
 
-Five original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Six original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
+| [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Ionwake](https://arcade.botbento.com/ionwake.html) | Cross a mirror sea in a six-kilometre hover race | Saltskimmer 27 | [Course, ship and water](src/games/ionwake/) |
 | [Coastline](https://djasha.github.io/botbento-arcade/?game=coastline) | Reach the lighthouse before time runs out | Mistral GT | [Road and handling](src/games/coastline/) |
 | [Skyloom](https://djasha.github.io/botbento-arcade/?game=skyloom) | Fly through 32 arches | Glasswing | [Gardens and flight](src/games/skyloom/) |
@@ -12,12 +13,19 @@ Five original browser games. [Play the collection](https://arcade.botbento.com/)
 
 ## Play
 
-Choose a thumbnail and press **Play now**. Use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+Choose a thumbnail and press **Play now**. For the five action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
 - **Race a bot** compares you with a pilot that plays using the same controls. When your verified best beats the pilot, its replay becomes the new rival on this device. No model calls are needed.
-- **Multiplayer** starts a private score race. Send the room link to up to three other players. The host starts the countdown. Everyone plays the same route on their own screen alongside a pace bot. The meter reports live points. The service replays each finish before confirming it. A room closes after ten minutes.
+- **Play together** opens a room. Send **Invite players** for up to three other players, or **Share watch link** for up to eight read-only viewers. One player plus a viewer can start a live run. The host starts the countdown. Rooms close after ten minutes.
+- A viewer can switch players or go full screen. Your browser recreates the 3D action from game moves with a short buffer. It never captures a screen, microphone or chat. Treat both links as private. The service forwards moves only to active viewers and verifies final scores separately.
 - **Leaderboard** shows the top 50 for this game and difficulty. Posting is optional. The service receives a random player key and the recorded controls to recompute your score. It keeps a scoped hash, best score and timestamp. The public rows show a random nickname, rank and score. **Remove my score** uses the same browser to delete it. Other players can still share a friendly target via a challenge link.
+
+## Lantern Atlas
+
+Tap or click tiles to carry light from the spring across the island. Use **Create** to choose a setting, connect adjacent tiles and play a new puzzle. Share a link, send a puzzle code or download the complete game as a single offline HTML file. The link encodes the board. Progress and designs stay in your browser.
+
+The opening garden has a public leaderboard. Open **How to play** or finish the garden, then choose **Leaderboard**. Posting is optional. Custom gardens and offline copies keep scores locally. Use **Remove my score** on the same device to clear a submission. The [lamp](src/lantern/lamp.js) accepts a color and the geometry of the [six-hole lens](public/models/iris-six.glb).
 
 ## Remix in BotBento
 
@@ -48,4 +56,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The five GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The six GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

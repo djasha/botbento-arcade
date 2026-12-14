@@ -1,5 +1,6 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { createAsset } from "./lamp.js";
 import { steps, turnsTo } from "./board.js";
 
 // The same six-aperture Sculta casting as the Breakwater signal light.
@@ -29,7 +30,7 @@ export function island(root, layout, high) {
  const box=new T.BoxGeometry(), bevel=new RoundedBoxGeometry(1,1,1,high?2:1,.095),cap=new RoundedBoxGeometry(1,1,1,1,.068);
  const coin=new T.CylinderGeometry(1,1,1,24), jewel=new T.OctahedronGeometry(),pollen=new T.SphereGeometry(1,10,8),leaf=new T.SphereGeometry(1,8,5);
  const rim=new T.TorusGeometry(1,.055,6,40).rotateX(half);
- const roof=new T.CylinderGeometry(.22,1,1,8),iris=lens();
+ const iris=lens();
  const mats=[
  new T.MeshStandardMaterial({roughness:.4,metalness:.06}),
  new T.MeshStandardMaterial({roughness:.28,metalness:.32}),
@@ -99,17 +100,14 @@ export function island(root, layout, high) {
      const r=i===spring?.234:.187;
      pin(coin,1,bronze,.239,r,.067,gold);
      pin(coin,2,0x143c50,.276,r*.9,.021,honey);
-     pin(iris,1,0xb89764,.294,r,.125,gold);
-     pin(rim,1,gold,.306,r*.89,r*.89);
      if(i===spring){
-       pin(coin,1,gold,.34,.125,.082);
-       pin(roof,2,honey,.457,.15,.217,0xffffc0);
-       for(let n=0;n<4;n++)piece(coin,1,bronze,Math.sin(n*half)*.103,.46,Math.cos(n*half)*.103,.012,.23,.012,0,0,0,i);
-       pin(roof,1,gold,.574,.221,.102);
-       pin(roof,0,navy,.59,.218,.12);
-       pin(roof,1,bronze,.664,.138,.071);
-       pin(jewel,2,honey,.759,.044,.094,0xffffdd);
+       const lamp=createAsset(honey,iris);
+       lamp.position.set(x,.28,z);
+       lamp.traverse(part=>{ if(part.isMesh){ part.castShadow=part.name!=="lamp-glow";part.receiveShadow=part.castShadow; } });
+       root.add(lamp);
      }else{
+       pin(iris,1,0xb89764,.294,r,.125,gold);
+       pin(rim,1,gold,.306,r*.89,r*.89);
        for(let n=0;n<6;n++){
          const a=n*Math.PI/3;
          piece(leaf,0,0xb4dcd7,Math.sin(a)*.093,.346,Math.cos(a)*.093,.045,.037,.095,a,0,-.57,i,0xffa391);

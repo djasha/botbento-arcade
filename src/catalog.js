@@ -1,3 +1,4 @@
+import { meta as lantern } from "./lantern/meta.js";
 import { meta as coast } from "./games/coastline/meta.js";
 import { meta as sky } from "./games/skyloom/meta.js";
 import { meta as roofs } from "./games/afterglow/meta.js";
@@ -17,6 +18,13 @@ export const collection = [
   source:"https://github.com/djasha/botbento-arcade/tree/main/src/games/"+id,
 }));
 
+// Racing simulation IDs stay separate from the full, browsable catalogue.
+export const titles = [...collection, {
+  ...lantern, id:"lantern", genre:"Light puzzle", intro:lantern.tagline,
+  cover:"./covers/lantern.webp", model:"./artifacts/lantern.glb",
+  project:"https://app.botbento.com/projects/arcade-lantern",
+  source:"https://github.com/djasha/botbento-arcade/tree/main/src/lantern",
+}];
 export const featured=collection.find(game=>game.id==="ionwake") ?? collection[0];
 export const repo="https://github.com/djasha/botbento-arcade";
 export const levels = ["standard","relaxed","expert"];

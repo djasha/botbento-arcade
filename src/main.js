@@ -1,3 +1,4 @@
+import { entryMode } from "./invite.js";
 import { readLink } from "./catalog.js";
 import { app, brand } from "./ui.js";
 import lantern from "../.studio-dist/lantern.js?url&no-inline";
@@ -5,7 +6,7 @@ const edition=readLink(location.search,location.pathname);
 
 async function openArcade() {
   const puzzle = new URLSearchParams(location.search).get("lantern");
-  if(puzzle !== null || location.pathname.endsWith("/lantern.html")){
+  if(puzzle !== null || location.pathname.endsWith("/lantern.html") || new URLSearchParams(location.search).get("game")==="lantern"){
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = lantern;
@@ -14,8 +15,16 @@ async function openArcade() {
       document.body.append(script);
     });
   }else if(edition.game){
-    const { run }=await import("./player.js");
-    await run(edition);
+    const entry = entryMode(location.hash);
+    if (entry.mode === "invalid") {
+      app.innerHTML = '<div class="wrap error">'+brand+'<h1>Incomplete invite</h1><p>Ask the host for a new play or watch link.</p><a class="button bright" href="./">Back to Arcade</a></div>';
+    } else if (entry.mode === "watch") {
+      const { watch } = await import("./spectate.js");
+      await watch(edition, entry.key);
+    } else {
+      const { run }=await import("./player.js");
+      await run(edition,entry);
+    }
   }else{
     const {showGallery}=await import("./gallery.js");
     showGallery();

@@ -93,6 +93,7 @@ export function verifyApp(files) {
     const page=files.get(id+".html").toString("utf8");
     const info=JSON.parse(page.match(/<script type="application\/ld\+json">(.+?)<\/script>/)?.[1]);
     assert(info["@type"].includes("VideoGame") && info.url.endsWith("/"+id+".html"));
+    assert.equal(info.playMode.includes("https://schema.org/MultiPlayer"),id!=="lantern","Check multiplayer metadata for "+id);
     assert(sitemap.includes("<loc>"+info.url+"</loc>") && info.image.endsWith("/covers/"+id+".webp"));
     assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>'+info.name+'</h1>'));
     assert.equal(page.match(/property="og:title"/g)?.length,1);

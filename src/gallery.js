@@ -1,4 +1,4 @@
-import { collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo } from "./catalog.js";
+import { titles as collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
 const assetURL = "./artifacts/manifest.json";
@@ -143,6 +143,10 @@ async function model(id) {
 }
 
 export function remix(g,initial={}) {
+  if(g.id==="lantern"){
+    location.assign(playLink(g)+"#create");
+    return;
+  }
   const selected={accent:initial.accent||g.accent,difficulty:initial.difficulty||"standard"};
   const paints=[[g.accent,g.paint],...choices.slice(0,3)];
   const steps=[

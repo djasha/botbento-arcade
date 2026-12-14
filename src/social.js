@@ -1,6 +1,7 @@
 import { points, playLink, pretty } from "./catalog.js";
 import { modal, $, sheet, copy, share, action, toast } from "./ui.js";
 import { randomId, standings } from "./online.js";
+import { viewerLink, viewStream, entryMode } from "./invite.js";
 
 function label({ game, difficulty }) {
   return game.title + " · " + pretty(difficulty);
@@ -64,35 +65,57 @@ export function leaderboard(edition, online, best) {
   update("read");
 }
 
-export function lobby(edition, online, invite, onStart, unlock) {
+export function lobby(edition, online, invite, onStart, unlock, chat) {
   const token = invite || randomId();
   const url = new URL(playLink(edition.game, {...edition,target:0}), document.baseURI);
   url.hash = "race=" + token;
-  let socket, timer, started = false, inactive = false;
+  let socket, timer, started = false, inactive = false, leave, watchUrl, inChat = false;
+  let connected = false;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
   const results = new Map();
   function stop() {
     inactive = true;
     clearTimeout(timer);
+    leave?.();
     try { socket?.close(1000); } catch {}
   }
   modal("Race together", `
-    <p>Up to four players and a pace bot on the same course. Race for points on your own screens. Anyone with the link can join before the start.</p>
+    <p>Invite up to three friends to race, or let them watch live. A watch link only shows the game.</p>
     <div class="race-seats" aria-label="Players"></div>
     <div id="room-status" role="status">Connecting…</div>
     <div class="actions" id="room-actions">
-      <button class="button bright" id="invite" disabled>${action("share","Invite players")}</button>
-      <button class="button glass" id="copy-invite" disabled>Copy link</button>
       <button class="button bright" id="start-race" hidden>Start race</button>
+      <button class="button bright" id="invite" disabled>${action("share","Invite players")}</button>
+      <button class="button glass" id="watch-link" disabled>Share watch link</button>
+      <button class="button text" id="copy-invite" disabled>Copy race link</button>
     </div>
-    <p class="fine">Rooms close after 10 minutes. The room shares your live score and checks the final run. A public score is always optional.</p>`, label(edition), () => { if (!started) stop(); });
+    <p class="fine">Anyone with the race link can join before the start. Up to 8 viewers can follow your run. Rooms close after 10 minutes. Posting a score is optional.</p>`, label(edition), () => { leave?.(); if (!started) stop(); });
   const status = $("#room-status"), seats = $(".race-seats"), start = $("#start-race");
   const send = $("#invite"), copyButton = $("#copy-invite"), actions = $("#room-actions");
   copyButton.onclick = () => copy(url.href,"Invite link copied");
-  send.onclick = () => share(url.href,edition.game.title,"Join my score race!");
-  const emit = message => {
-    if (!inactive && socket.readyState === 1) socket.send(JSON.stringify(message));
+  const watchButton = $("#watch-link");
+  const shareInvite = (mode, link) => {
+    const token = entryMode(new URL(link).hash).key;
+    if (inChat && chat?.draft(mode, token)) return;
+    return share(link,edition.game.title, mode === "race" ? "Race with me!" : "Watch my race live");
   };
+  leave = chat?.listen(ready => {
+    inChat = ready;
+    send.innerHTML = action("share", ready ? "Invite in chat" : "Invite players");
+    watchButton.textContent = ready ? "Watch link in chat" : "Share watch link";
+  });
+  send.onclick = () => shareInvite("race", url.href);
+  watchButton.onclick = () => { if (watchUrl) shareInvite("watch", watchUrl); };
+  viewerLink(url.href).then(href => {
+    watchUrl = href;
+    if (connected && !inactive && !started) watchButton.disabled = stream.count >= 8;
+  }).catch(() => { watchButton.hidden = true; });
+  const emit = message => {
+    if (inactive || socket.readyState !== 1) return;
+    if (message.type === "view" && socket.bufferedAmount > 65536) return;
+    socket.send(JSON.stringify(message));
+  };
+  const stream = viewStream(emit);
   start.onclick = () => {
     unlock();
     start.disabled = true;
@@ -100,21 +123,24 @@ export function lobby(edition, online, invite, onStart, unlock) {
   };
   const race = {
     stop,
-    send(state) {
+    canWatch() { return Boolean(watchUrl && !inactive && stream.count < 8); },
+    inviteViewer() { if (this.canWatch()) return shareInvite("watch", watchUrl); },
+    send(state, log) {
       const now = performance.now();
       if (now - lastSent < 400 || inactive) return;
       lastSent = now;
       progress = Math.max(progress,Math.round(1000 * Math.max(0, Math.min(1, state.progress || 0))));
       emit({type:"tick",score:Math.floor(state.score),progress});
+      stream.update(log);
     },
-    finish(run) { emit({type:"finish",run}); },
+    finish(run) { stream.finish(run); },
     line() {
       if (inactive) return "Room closed · Playing locally";
       const others = joined.filter(n=>n!==number).map(n=>{
         const r = results.get(n);
         return "P"+n+"  "+(r?.invalid ? "Unranked" : r ? points(r.score)+(r.done?" ✓":"") : "…");
       });
-      return "You · P"+number+"    "+(others.join("    ") || "Others left");
+      return "You · P"+number+"    "+(others.join("    ") || (stream.count ? "" : "Others left"))+(stream.count?"  ·  "+stream.count+" watching":"");
     },
     outcome() {
       if (inactive) return "Room closed";
@@ -134,10 +160,15 @@ export function lobby(edition, online, invite, onStart, unlock) {
       if (inside) seat.className = "filled";
       seats.append(seat);
     }
-    start.hidden = host!==number || joined.length<2;
+    const ready = joined.length > 1 || stream.count > 0;
+    start.hidden = host !== number || !ready;
     start.disabled = false;
-    status.textContent = joined.length<2 ? "Waiting for someone to join…" : host===number ?
-      "Everyone here? Start when you’re ready." : "The host will start the race.";
+    send.classList.toggle("bright", start.hidden);
+    send.classList.toggle("glass", !start.hidden);
+    const note = !ready ? "Waiting for a player or viewer…" : host === number ?
+      "Start when you’re ready." : "Waiting for the host to start.";
+    status.textContent = stream.count ? stream.count + " watching · " + note : note;
+    watchButton.disabled = !watchUrl || stream.count >= 8;
     send.disabled = copyButton.disabled = joined.length===4;
   }
   function pulse() {
@@ -169,11 +200,16 @@ export function lobby(edition, online, invite, onStart, unlock) {
   socket.onclose = socket.onerror = disconnect;
   socket.onmessage = event => {
     if (inactive) return;
-    const data = JSON.parse(event.data);
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (!data || typeof data !== "object") return;
     switch (data.type) {
-      case "welcome": clearTimeout(timer); number = data.number; break;
+      case "welcome": clearTimeout(timer); number = data.number; connected = true; break;
+      case "sync": stream.sync(); break;
       case "roster":
+        if(!Array.isArray(data.players)) return;
         joined = data.players;
+        stream.roster(data.watchers);
         host = data.host;
         if (!countdown && !started) roster();
         refresh();

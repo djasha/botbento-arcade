@@ -1,0 +1,66 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chatShare, entryMode, viewerLink, viewStream } from "../src/invite.js";
+import { watchKey } from "../src/watch-key.js";
+
+const token="0123456789abcdef".repeat(2);
+const origin="https://app.botbento.com";
+test("one tap modes, invitation and spectator links are distinct", async () => {
+  for(const mode of ["host","solo"]) assert.deepEqual(entryMode("#"+mode),{mode});
+  for(const mode of ["watch","race","join"]) assert.deepEqual(entryMode("#"+mode+"="+token),{mode,key:token});
+  for(const hash of ["#race","#watch=expired","#join="+token+"0","#watch="+token+"&race="+token,"#WATCH="+token.toUpperCase()]){
+    assert.equal(entryMode(hash).mode,"invalid");
+  }
+  assert.equal(entryMode("#asset-skyloom").mode,"menu");
+  const race="https://arcade.botbento.com/skyloom.html?level=expert&paint=dd3344#race="+token;
+  const link=await viewerLink(race);
+  assert.equal(link,race.split("#")[0]+"#watch="+await watchKey(token));
+  assert(!link.includes(token));
+  await assert.rejects(viewerLink(link));
+});
+test("only the actual BotBento parent can enable draft actions, with no account or chat metadata",()=>{
+  const sends=[];
+  const window=Object.assign(new EventTarget(),{
+    parent:{postMessage:(...m)=>sends.push(m)},
+    location:{origin:"https://arcade.botbento.com"}
+  });
+  const ctl=new AbortController();
+  const bridge=chatShare(window,ctl.signal);
+  const enabled=[];
+  const remove=bridge.listen(value=>enabled.push(value));
+  assert.deepEqual(sends,[[{type:"botbento.arcade.ready.v1"},origin]]);
+  function incoming(source,from,enabled){
+    const event=Object.assign(new Event("message"),{source,origin:from,data:{type:"botbento.arcade.chat.v1",enabled}});
+    window.dispatchEvent(event);
+  }
+  incoming(window.parent,origin+".invalid",true);
+  incoming({},origin,true);
+  assert.equal(bridge.draft("race",token),false);
+  assert.deepEqual(enabled,[false]);
+  incoming(window.parent,origin,true);
+  assert.deepEqual(enabled,[false,true]);
+  assert.equal(bridge.draft("race",token+"extra"),false);
+  assert.equal(bridge.draft("other",token),false);
+  assert.equal(bridge.draft("watch",token),true);
+  assert.deepEqual(sends.at(-1),[{type:"botbento.arcade.draft.v1",mode:"watch",token},origin]);
+  assert.equal(sends.length,2);
+  remove();
+  ctl.abort();
+  assert.equal(bridge.draft("race",token),false);
+  assert.equal(chatShare({parent:null},ctl.signal),null);
+});
+test("no idle view traffic, late and paused sync, one finish and no spectator control",()=>{
+  const events=[],s=viewStream(m=>events.push(structuredClone(m)));
+  const run={ticks:25};
+  s.update(run);
+  s.sync();
+  assert.equal(events.length,0);
+  s.roster(1);s.sync();s.update(run);
+  assert.deepEqual(events,[{type:"view",run}]);
+  run.ticks++;s.update(run);s.sync();
+  s.roster(0);run.ticks++;s.update(run);
+  s.finish(run);s.finish(run);s.update({ticks:200});
+  s.roster(3);s.sync();
+  assert.deepEqual(events.map(e=>[e.type,e.run.ticks]),[["view",25],["view",26],["view",26],["finish",27],["view",27]]);
+  s.roster(9);s.sync();assert.equal(events.length,5);
+});

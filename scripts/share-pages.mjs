@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { collection, featured } from "../src/catalog.js";
+import { titles as collection, featured } from "../src/catalog.js";
 
 const directory = new URL("../dist/", import.meta.url);
 const base = new URL(process.env.ARCADE_SITE_URL || "https://djasha.github.io/botbento-arcade/");
@@ -17,17 +17,17 @@ for (const game of [null,...collection]) {
   const file = game ? game.id+".html" : "index.html";
   const url = absolute(game ? file : "./");
   const title = game ? game.title+" · "+game.genre+" · BotBento Arcade" : "BotBento Arcade · Play and remix 3D games";
-  const description = game?.description || "Pilot a glider on a mirror sea, race a rain-soaked coast, fly through gardens, run the rooftops or light a stormy bay. Play and remix in BotBento.";
+  const description = game?.description || "Light a floating garden, race a glider, run the rooftops or brave a storm at sea. Play six original 3D games, remix them in BotBento and reuse their models.";
   const art=game || featured;
   const image = absolute(art.cover);
   const details = game ? {
     "@type":["VideoGame","WebApplication"], applicationCategory:"GameApplication",
     name:game.title,genre:game.genre,gamePlatform:"Web browser",operatingSystem:"Any",
-    browserRequirements:"WebGL 2 and JavaScript",image,screenshot:image,
+    browserRequirements:game.id==="lantern"?"JavaScript, optional WebGL 2":"WebGL 2 and JavaScript",image,screenshot:image,
     offers:{"@type":"Offer",price:"0",priceCurrency:"USD"},
     author:{"@type":"Organization",name:game.creator,url:absolute("./")},
     isPartOf:{"@type":"CollectionPage",name:"BotBento Arcade",url:absolute("./")},
-    playMode:["https://schema.org/SinglePlayer","https://schema.org/MultiPlayer"],
+    playMode: game.id==="lantern"?["https://schema.org/SinglePlayer"]:["https://schema.org/SinglePlayer","https://schema.org/MultiPlayer"],
     license:"https://github.com/djasha/botbento-arcade/blob/main/LICENSE",
   } : {
     "@type":"CollectionPage", name:"BotBento Arcade",image,

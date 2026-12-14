@@ -3,11 +3,14 @@ import {opening,openingTip,worlds,encode,decode,lit,start,spin,readSave,hint,sco
 import {mount} from './scene.js';
 import {icon,tile} from './icons.js';
 import {chimes} from './sound.js';
+import {recordBook} from './records.js';
+import {HINT,UNDO} from './replay.js';
 import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
 
 const script=document.currentScript;
 const store=safeStore();
 const audio=chimes();
+const records=recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
 const requested=new URLSearchParams(location.search).get('lantern')||script.dataset.puzzle;
 const initial=decode(requested)||opening;
 const home='https://arcade.botbento.com/';
@@ -30,6 +33,7 @@ const savedKey=layout=>'save:'+encode(layout);
 const bestKey=layout=>'best:'+encode(layout);
 let layout=initial,state=readSave(initial,get(store,savedKey(initial)));
 let litNow,editable=false,selected=-1,edits=[],history=[],previous,scene,slot=0,timeout,wonTimeout;
+history=records.open(layout,state);
 let muted=true;
 let saveWarning=false;
 function notice(value){
@@ -130,7 +134,7 @@ function rotate(i,help=false){
  }
  const before=litNow.size;
  history.push(state);if(history.length>60)history.shift();
- state=next;paint(true);remember();
+ state=next;paint(true);records.add(help?HINT:i,win());remember();
  const b=grid.children[i];b.classList.remove('helped');void b.offsetWidth;b.classList.add('helped');
  audio.turn(litNow.size-before,layout.world);
  if(win()){
@@ -150,6 +154,7 @@ function undo(){
  // Undo moves the tile back. Keep the cost of any hints already used.
  const old=history.pop();
  state={positions:old.positions,moves:state.moves,hints:state.hints};
+ records.add(UNDO);
  paint(true);remember();audio.tap();
 }
 function ask(title,note,content){
@@ -165,12 +170,13 @@ function reset(){
  $('again').onclick=restart;$('stay').onclick=()=>dialog.close();
 }
 function restart(){
- dialog.close();history=[];state=start(layout);loadBoard();remember();
+ dialog.close();state=start(layout);history=records.open(layout,state);loadBoard();remember();
 }
 function results(){
  const points=score(layout,state);
  if(!points)return;
- ask('Garden aglow',state.moves+' moves · '+state.hints+' hints'+(best()?' · Best '+showCount(best()):''),'<div class="la-score">'+icon('star')+showCount(points)+'<small>points</small></div>'+button('another','play','Next garden','la-main')+button('replay','reset','Play again')+button('challenge','share','Share this puzzle'));
+ ask('Garden aglow',state.moves+' moves · '+state.hints+' hints'+(best()?' · Best '+showCount(best()):''),'<div class="la-score">'+icon('star')+showCount(points)+'<small>points</small></div>'+button('another','play','Next garden','la-main')+boardButton()+button('replay','reset','Play again')+button('challenge','share','Share this puzzle'));
+ if($('board'))$('board').onclick=leaderboard;
  $('another').onclick=()=>{
    dialog.close();
    const code=encode(layout);
@@ -182,6 +188,7 @@ function results(){
 function open(next){
  editable=false;previous=null;selected=-1;edits=[];history=[];
  layout=next;state=readSave(next,get(store,savedKey(next)));
+ history=records.open(layout,state);
  changeUrl();controls();loadBoard();remember();
 }
 function saveDesign(){
@@ -258,10 +265,49 @@ function share(){
    finally{button.disabled=false}
  };
 }
+function boardButton(){
+ return records.board && !editable && records.eligible ? button('board','star','Leaderboard') : '';
+}
+function leaderboard(){
+ const board=records.board;
+ if(!board || !records.eligible)return;
+ const score=records.score;
+ ask('Opening garden','Top 50 · Only this garden is ranked. Posting sends your moves for verification and shows your score under a random nickname.',
+   (score?button('postBest','star','Post '+showCount(score)+' points','la-main'):'')+
+   '<ol id="ranks" aria-label="Public scores"></ol>'+
+   button('removeBest','close','Remove my score')+button('refresh','reset','Refresh'));
+ const list=$('ranks'),status=$('response'),post=$('postBest'),remove=$('removeBest'),refresh=$('refresh');
+ const buttons=[post,remove,refresh].filter(Boolean);
+ remove.hidden=!board.canRemove();
+ async function update(method){
+  if(buttons.some(b=>b.disabled))return;
+  buttons.forEach(b=>b.disabled=true);
+  status.textContent=method==='submit'?'Checking moves…':method==='remove'?'Removing…':'Loading scores…';
+  try{
+   const data=await board[method](records.best);
+   const name=board.name(),own=data.rows.find(row=>row.name===name);
+   list.replaceChildren();
+   for(const row of data.rows){
+     const li=document.createElement('li');
+     for(const text of [row.rank,row.name+(row.name===name?' · You':''),showCount(row.score)]){
+       const column=document.createElement('span');column.textContent=text;li.append(column);
+     }
+     if(row.name===name)li.className='mine';
+     list.append(li);
+   }
+   if(post)post.hidden=own?.score>=score;
+   status.textContent=data.removed?'Removed. Your personal best stays on this device.':own?'You’re #'+own.rank+' as '+name+'.':!data.rows.length?'Be the first to light the garden.':!score?'Complete the opening garden to share your score.':method==='submit'?'Verified. Beat the 50th score to appear here.':'Your best is saved on this device.';
+  }catch(e){status.textContent=e.message}
+  finally{remove.hidden=!board.canRemove();buttons.forEach(b=>b.disabled=false)}
+ }
+ if(post)post.onclick=()=>update('submit');
+ remove.onclick=()=>update('remove');refresh.onclick=()=>update('read');update('read');
+}
 function instructions(){
  ask('Follow the light','Rotate tiles clockwise to join the golden paths. The tall spring lantern stays lit. Connect every tile to it. There is no timer.',
- '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+button('go','play','Back to the board','la-main')+button('import','link','Open a puzzle code')+
+ '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+button('go','play','Back to the board','la-main')+boardButton()+button('import','link','Open a puzzle code')+
  '<a class="la-source" href="'+home+'sources/arcade.zip">Download source &amp; models</a>');
+ if($('board'))$('board').onclick=leaderboard;
  $('go').onclick=()=>dialog.close();
  $('import').onclick=()=>{
    ask('Open a puzzle','Paste a Lantern Atlas code or play link.','<input id="custom" autocomplete="off" spellcheck="false" aria-label="Puzzle code or play link" placeholder="v1-…" maxlength="300">'+button('go','play','Open garden','la-main'));
@@ -295,5 +341,6 @@ document.addEventListener('keydown',e=>{
  if(e.key==='h'&&!editable&&!e.repeat)$('hint').click();
 });
 controls();loadBoard();
-if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');
+if(location.hash==='#create')begin();
+else if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');
 else if(state.moves)notice(win()?'You already lit this garden.':'Welcome back. Your progress is saved.');

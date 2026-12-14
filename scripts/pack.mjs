@@ -11,7 +11,10 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { zipSync } from "three/addons/libs/fflate.module.js";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake"];
+export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "lantern"];
+const gameFolder = id => id==="lantern" ? "src/lantern" : "src/games/"+id;
+const assetFile = id => gameFolder(id)+(id==="lantern"?"/lamp.js":"/index.js");
+const metadata = id => import("../"+gameFolder(id)+"/meta.js");
 export const repository = "https://github.com/djasha/botbento-arcade";
 export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id;
 
@@ -22,7 +25,7 @@ const required = [
   "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
-  ...ids.flatMap(id => ["src/games/" + id + "/index.js", "src/games/" + id + "/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
+  ...ids.flatMap(id => [assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
 ];
 
 export function digest(bytes) {
@@ -148,9 +151,17 @@ export async function inspectGlb(bytes, id, { requireColor = true } = {}) {
 
 export async function exportAsset(id) {
   assert(ids.includes(id), "Unknown game");
-  const { createAsset } = await import("../src/games/" + id + "/index.js");
-  const { meta } = await import("../src/games/" + id + "/meta.js");
-  const model = createAsset(meta.accent);
+  const { createAsset } = await import("../"+assetFile(id));
+  const { meta } = await metadata(id);
+  let lens;
+  if (id==="lantern") {
+    const bytes=await readFile(resolve(root,"public/models/iris-six.glb"));
+    const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,"");
+    scene.traverse(node=>{if(node.isMesh)lens=node.geometry});
+    assert(lens, "The spring lamp requires its Sculta lens.");
+  }
+  const model = createAsset(meta.accent,lens);
+  lens?.dispose();
   // Vertex colors can exceed white in the live scene. GLB uses [0, 1].
   model.traverse(node => {
     const colors = node.geometry?.attributes.color;
@@ -191,7 +202,7 @@ export async function createManifest(files, archive, assets) {
   assert.equal(pkg.license, "MIT");
   const games = [];
   for (const id of ids) {
-    const { meta } = await import("../src/games/" + id + "/meta.js");
+    const { meta } = await metadata(id);
     for (const key of ["title", "creator", "description", "tagline", "assetName", "assetDescription", "objective", "scoring"]) {
       assert(meta[key]?.trim(), id + ": missing " + key);
     }
@@ -200,19 +211,21 @@ export async function createManifest(files, archive, assets) {
     }
     assert(meta.controls?.length && /^#[\da-f]{6}$/i.test(meta.accent), id + ": incomplete controls or accent");
     const { bytes, geometry } = assets[id];
-    const folder = "src/games/" + id;
+    const folder = gameFolder(id);
     games.push({
       ...meta, id, play: "?game=" + id, sharePath: id + ".html", cover: "covers/" + id + ".webp",
-      features: { saves: "local", rivals: "adaptive", publicScores: "opt-in", room: "2–4 players" },
+      features: id==="lantern"
+        ? {saves:"local",publicScores:"opt-in opening garden",editor:true,offlineExport:"html",room:"solo"}
+        : { saves:"local", rivals:"adaptive", publicScores:"opt-in", room:"2–4 players", spectators:8 },
       project: projectURL(id), source: repository + "/tree/main/" + folder,
       stack, license: pkg.license,
-      customize: "Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
+      customize: id==="lantern"?"Use Create in the game to draw new paths. Pick a setting and island size and share the resulting link. Edit src/lantern/board.js for game rules.":"Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
       asset: {
         preview: "covers/" + id + "-model.webp",
         name: meta.assetName, description: meta.assetDescription, url: "artifacts/" + id + ".glb",
         format: "glTF 2.0", mediaType: "model/gltf-binary", license: pkg.license,
         ...digest(bytes), ...geometry,
-        reuse: "Import the GLB into Blender or Three.js, or call createAsset(accent) from " + folder + "/index.js for an editable model.",
+        reuse: id==="lantern"?"Import the GLB or call createAsset(accent, lensGeometry) in src/lantern/lamp.js using the geometry in public/models/iris-six.glb. The lamp can also be built without the lens.":"Import the GLB into Blender or Three.js, or call createAsset(accent) from " + folder + "/index.js for an editable model.",
       },
     });
   }

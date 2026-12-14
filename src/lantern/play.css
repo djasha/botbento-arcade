@@ -109,3 +109,10 @@ body.atlas{margin:0;background:#082736;color:#fff6de;overflow:hidden;-webkit-fon
  #atlas.la-flat #tiles{top:40%;width:min(100vw - 128px,100dvh - 86px)!important;height:min(100vw - 128px,100dvh - 86px)!important}
 }
 @media(prefers-reduced-motion:reduce){#atlas *{transition:none!important;animation:none!important}}
+#atlas [hidden]{display:none!important}
+#ranks{margin:0;padding:0;max-height:clamp(120px,32vh,335px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#ranks:empty{display:none}
+#ranks li{display:grid;grid-template-columns:2ch 1fr auto;align-items:center;gap:12px;min-height:42px;padding:4px 12px;border-top:1px solid #ffffff20;font-size:14px;font-variant-numeric:tabular-nums}
+#ranks span:first-child{color:#acc9c5}
+#ranks span:last-child{font-weight:700}
+#ranks .mine{background:#ffc58b19;color:var(--gold);border-radius:12px}

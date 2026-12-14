@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { collection, levels } from "../src/catalog.js";
+import { collection, titles, levels } from "../src/catalog.js";
 import { body, table, playerId, matchCourse, objectName } from "./board.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
 
+const siteGames=new Set(titles.map(g=>g.id));
 const games=new Set(collection.map(g=>g.id));
 const trusted = new Set(["https://djasha.github.io","https://botbento.com","https://app.botbento.com",siteOrigin]);
 const response=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -24,7 +25,7 @@ export default {
     const url=new URL(request.url);
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
-    if(!url.pathname.startsWith("/v1/"))return serveSite(request,games);
+    if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames);
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const room=course.room;

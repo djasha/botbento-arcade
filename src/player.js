@@ -1,6 +1,7 @@
 import "./play.css";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
+import { chatShare } from "./invite.js";
 import { controls, makeAudio } from "./controls.js";
 import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
@@ -9,7 +10,7 @@ import { createRival } from "./rival.js";
 import { arcadeService, connect, fromInvite } from "./online.js";
 import { leaderboard, lobby } from "./social.js";
 
-export async function run(edition){
+export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
   document.title=g.title+" · BotBento Arcade";
   document.body.className="game";
@@ -52,6 +53,7 @@ export async function run(edition){
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
   const listener=new AbortController();
   const signal=listener.signal;
+  const chat=chatShare(window, signal);
   const audio=makeAudio(storage);
   const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal});
   const fields=Object.fromEntries(["score","primary","secondary","hint","progress","stats","pause","controls"].map(k=>[k,$("#"+k)]));
@@ -65,7 +67,7 @@ export async function run(edition){
     set(fields.hint,status.hint||"");
     fields.hint.hidden=mode!=="play"||!status.hint;
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
-    if(race)race.send(status);
+    if(race)race.send(status, log);
     rivals.hidden=!rival;
     if(rival){
       const r=rival.snapshot();
@@ -99,11 +101,11 @@ export async function run(edition){
       <div><div class="eyeline"><i style="background:${accent}"></i>${pretty(difficulty)} ${highScore?'<span>Best '+points(highScore)+'</span>':''}</div>
       <h1>${g.title}</h1><p>${intro}</p></div>
       <div class="launch-menu">
-        <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Start game")}</button>${iconBtn("share","Share game","send-game")}</div>
+        <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
           ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
           <button id="bot">Race a bot</button>
-          ${online&&!invite?'<button id="friends">Multiplayer</button>':''}
+          ${online&&!invite?'<button id="friends">Play together</button>':''}
           ${online?'<button id="scores">Leaderboard</button>':''}
         </div>
       </div></div>`;
@@ -120,7 +122,7 @@ export async function run(edition){
   }
   function openRoom(token){
     audio.unlock();
-    lobby(edition,online,token,room=>startRun({room,bot:true}),audio.unlock);
+    lobby(edition,online,token,room=>startRun({room,bot:true}),audio.unlock,chat);
   }
   window.addEventListener("hashchange",()=>{
     if(mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -169,10 +171,10 @@ export async function run(edition){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
-      <div class="actions"><button id="challenge" class="button text">Share game</button><a href="./" class="button text">Exit to arcade</a></div></div>`;
+      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button><a href="./" class="button text">Exit to arcade</a></div></div>`;
     $("#resume").onclick=begin;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race});
-    $("#challenge").onclick=()=>shareRun();
+    $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
   }
   function togglePause(){
     if(mode==="paused")begin();else pause();
@@ -302,6 +304,11 @@ export async function run(edition){
     game=mod.createGame({...stage,seed,options:{difficulty,accent},reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();
+    if (entry.mode === "solo") begin();
+    if (entry.mode === "host" || entry.mode === "join") {
+      if (online) openRoom(entry.mode === "join" ? entry.key : null);
+      else toast("Multiplayer is unavailable here. You can play solo.");
+    }
     schedule();
   }catch(error){console.error(error);fail()}
 }

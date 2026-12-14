@@ -35,6 +35,21 @@ export function connect(edition, storage, base) {
   const { game: { id }, difficulty } = edition;
   if (!base || !collection.some(g=>g.id===id) || !levels.includes(difficulty)) return null;
   const path = id + "/" + difficulty;
+  const board = scoreBoard(path,storage,base,log => {
+    const run = pack(log);
+    if (!run.ticks || run.game !== id || run.difficulty !== difficulty) throw new Error("Use a run from this course.");
+    return run;
+  });
+  return {
+    ...board,
+    socket(token) {
+      if (!room.test(token)) throw new Error("Invalid invite");
+      return new WebSocket(base.replace(/^https:/, "wss:") + "/v1/race/" + path + "/" + token);
+    },
+  };
+}
+
+export function scoreBoard(path,storage,base,validate) {
   const scope = "botbento.arcade.board." + path;
   const code = () => {
     try {
@@ -74,8 +89,7 @@ export function connect(edition, storage, base) {
     read: () => request("GET"),
     canRemove: () => !!code(),
     async submit(log) {
-      const run = pack(log);
-      if (!run.ticks || run.game !== id || run.difficulty !== difficulty) throw new Error("Use a run from this course.");
+      const run = validate(log);
       const result = await request("POST", { key: register(), run });
       try { storage.setItem(scope+".name",result.name); } catch {}
       return result;
@@ -95,10 +109,6 @@ export function connect(edition, storage, base) {
         }
       } catch {}
       return result;
-    },
-    socket(token) {
-      if (!room.test(token)) throw new Error("Invalid invite");
-      return new WebSocket(base.replace(/^https:/, "wss:") + "/v1/race/" + path + "/" + token);
     },
   };
 }
