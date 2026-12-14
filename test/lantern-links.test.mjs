@@ -8,9 +8,9 @@ import {matchCourse} from '../worker/board.js';
 
 test("published games include the puzzle without making it a race",async()=>{
  const games=new Set(titles.map(g=>g.id));
- assert.equal(games.size,7);
+ assert.equal(games.size,8);
  assert(!collection.some(g=>g.id==="lantern"));
- for(const path of ["lantern.html","artifacts/lantern.glb","covers/lantern.webp","covers/lantern-model.webp"]){
+ for(const path of ["starvault.html","artifacts/starvault.glb","lantern.html","artifacts/lantern.glb","covers/lantern.webp","covers/lantern-model.webp"]){
   let fetched="";
   const res=await serveSite(new Request("https://arcade.botbento.com/"+path+"?lantern=code"),games,async url=>{
     fetched=String(url);return new Response("preview");

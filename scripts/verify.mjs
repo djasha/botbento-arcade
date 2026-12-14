@@ -94,6 +94,7 @@ export function verifyApp(files) {
   assert(robots?.includes("Sitemap:") && robots.includes("llms.txt"), "Missing or incomplete robots.txt");
   assert(!files.has("sources/arcade.zip"), "Bulk arcade.zip download must not be published");
   for(const id of ids){
+    assert(files.has("offline/"+id+".html"), "Missing offline game: "+id);
     visit(id+".html");
     const page=files.get(id+".html").toString("utf8");
     const info=JSON.parse(page.match(/<script type="application\/ld\+json">(.+?)<\/script>/)?.[1]);

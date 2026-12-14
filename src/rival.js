@@ -19,6 +19,7 @@ function driver({ game, difficulty }, sim) {
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "starvault":
       case "frostline": {
         const aim = s.target - s.x - .11*s.vx;
         return {

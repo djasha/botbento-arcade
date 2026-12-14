@@ -5,6 +5,7 @@ import { meta as roofs } from "./games/afterglow/meta.js";
 import { meta as water } from "./games/breakwater/meta.js";
 import { meta as ion } from "./games/ionwake/meta.js";
 import { meta as frost } from "./games/frostline/meta.js";
+import { meta as star } from "./games/starvault/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
@@ -13,6 +14,7 @@ export const collection = [
   [water, "breakwater", "Sea rescue", "Rescue orange", "Light the beacons before landfall."],
   [ion, "ionwake", "Hover racing", "Solar flare", "Skim the salt flats and chase the gold line."],
   [frost, "frostline", "Alpine racing", "Alpine fire", "Carve through the glacier at sunrise."],
+  [star, "starvault", "Orbital racing", "Ion lime", "Thread plasma rings above a gas giant."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

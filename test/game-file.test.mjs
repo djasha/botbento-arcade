@@ -14,6 +14,7 @@ const selection={accent:"#AB0088",difficulty:"expert",score:2741234,invite:"PRIV
 const getHash=s=>createHash("sha256").update(s).digest("hex");
 
 test("the file can encode only an approved race, its colour and its difficulty",()=>{
+  assert(collection.some(g=>g.id==="starvault"));
   for(const g of collection){
     const text=template(g);
     const document=raceDocument(text,g.id,selection);

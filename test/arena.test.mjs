@@ -70,24 +70,24 @@ test("JSON submission limits include bytes received even without a length header
   assert.equal(await body(request("[]")),undefined);
   assert.equal(await body(request(JSON.stringify({x:"🌊".repeat(maxBody/3)}))),undefined);
 });
-test("Frostline automatically ranks the verified personal best",async()=>{
+for(const game of ["frostline","starvault"]) test(game+" automatically ranks the verified personal best",async()=>{
   const {scores,db}=board();
   try {
-    const log=full("frostline");
-    const id=await playerId("ab".repeat(24),"frostline/standard");
+    const log=full(game);
+    const id=await playerId("ab".repeat(24),game+"/standard");
     let result;
     const online={
       name:()=>result.name,
-      submit:run=>result=scores.submit(id,run,"frostline","standard"),
+      submit:run=>result=scores.submit(id,run,game,"standard"),
     };
     const rank=await submitAutomaticScore({online,log,score:1,improved:true,race:false});
     assert.equal(rank.rank,1);
     assert.ok(result.score>3000);
-    assert.equal(scores.submit(id,{...log,score:999999},"frostline","standard"),null);
+    assert.equal(scores.submit(id,{...log,score:999999},game,"standard"),null);
   } finally { db.close(); }
 });
 
-for(const game of ["skyloom","frostline"]) test(game+" private race starts once with two people and only verified finishes count",()=>{
+for(const game of ["skyloom","frostline","starvault"]) test(game+" private race starts once with two people and only verified finishes count",()=>{
   const entrants=[1,2].map(number=>({
     state:{number,game,difficulty:"standard",born:Date.now(),start:0,stamp:0,progress:0,finished:false},
     readyState:1,out:[],send(s){this.out.push(JSON.parse(s))},close(){this.readyState=3},
