@@ -39,6 +39,10 @@
   - BotBento project & remix: https://app.botbento.com/projects/arcade-starvault
   - Reusable 3D model (Valkyrie Pod, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/starvault.glb
   - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/starvault
+- [Sunspire Courtyard](https://djasha.github.io/botbento-arcade/sunspire.html) (Story & roleplay): Follow the golden star through a lantern market. Recover a lost seal, bargain for water and kindle the Sunspire before dusk.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-sunspire
+  - Reusable 3D model (Sunspire Astrolabe Lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/sunspire.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/sunspire
 - [Lantern Atlas](https://djasha.github.io/botbento-arcade/lantern.html) (Light puzzle): Follow a golden thread across a garden of flowering islets. Design a path of your own, hear it sing and send the puzzle to someone else.
   - BotBento project & remix: https://app.botbento.com/projects/arcade-lantern
   - Reusable 3D model (Spring lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/lantern.glb

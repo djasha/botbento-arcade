@@ -111,8 +111,8 @@
         "url": "offline/coastline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1711251,
-        "sha256": "ac9f0b84df6eefdb5ff59e530bb76dcce4e6d9d10860b2edcbceef30cb0514dd"
+        "bytes": 1741131,
+        "sha256": "7c9d2383c595dff4b85a04a6366bc6929b6ebc1da6c6c039008aa5c3d058d1d6"
       },
       "features": {
         "saves": "local",
@@ -193,8 +193,8 @@
         "url": "offline/skyloom.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1509607,
-        "sha256": "186842dddc077c4aabd2bdfbcff29818159e23b563547abf1be57572f7bebbaa"
+        "bytes": 1539487,
+        "sha256": "322e3b610515518ecb187c4c82f3793068f159c2d71680dea27f7040f396c466"
       },
       "features": {
         "saves": "local",
@@ -280,8 +280,8 @@
         "url": "offline/afterglow.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1675139,
-        "sha256": "a2280ccb0b426ca64d8e88d98f46e9cd308042164a9b9b17f9845b82c0fd711e"
+        "bytes": 1705019,
+        "sha256": "710a92045b340f80b83aa535a9973f08aaf428e9705d56d104f69bde9b6d1061"
       },
       "features": {
         "saves": "local",
@@ -370,8 +370,8 @@
         "url": "offline/breakwater.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1512637,
-        "sha256": "8621fec002cefb5929656de1565338f8cb17b0eceba0e3ef848abfa500903de5"
+        "bytes": 1542517,
+        "sha256": "9977650f887407e48b649b474bb116e3498aa715ea937080ecce4e1acbef97d6"
       },
       "features": {
         "saves": "local",
@@ -459,8 +459,8 @@
         "url": "offline/ionwake.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1893123,
-        "sha256": "c98559b7dc45c19eb9c6b879c8a0c508c75e38023637f46f396ba7d40a5524c7"
+        "bytes": 1923003,
+        "sha256": "6d16bc886d0e0bec5369a67c26e5d8d73955eed2e1c8c164722126c014d75796"
       },
       "features": {
         "saves": "local",
@@ -546,8 +546,8 @@
         "url": "offline/frostline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1548651,
-        "sha256": "0233745793fe9a7e30e4df196513968f8706044d893a313b56cf56064e22f8fe"
+        "bytes": 1578531,
+        "sha256": "a3347c8e7dfe035329af1aee6b81e640b88a040421687953515b64cea7d92633"
       },
       "features": {
         "saves": "local",
@@ -633,8 +633,8 @@
         "url": "offline/starvault.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1658795,
-        "sha256": "48c661316afd75e52e060d4b90f38674df9a68743f8ab12782a155203ef2a6b4"
+        "bytes": 1688675,
+        "sha256": "7cc2545d5d159b38dd9a8dabba5c7bc7604ff549ff706c665463513f64dcff20"
       },
       "features": {
         "saves": "local",
@@ -669,6 +669,88 @@
         "meshes": 32,
         "triangles": 6304,
         "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/starvault/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Sunspire Courtyard",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
+      "tagline": "One seal. Three promises.",
+      "description": "Follow the golden star through a lantern market. Recover a lost seal, bargain for water and kindle the Sunspire before dusk.",
+      "accent": "#11caba",
+      "assetName": "Sunspire Astrolabe Lantern",
+      "assetDescription": "Nested brass orbits, a cut luminous crystal and a sandstone pedestal with enamel hour markers.",
+      "primaryLabel": "Act",
+      "secondaryLabel": "Trust",
+      "action": "Talk",
+      "alt": "Stance",
+      "controls": [
+        {
+          "keys": "WASD / arrows",
+          "label": "Walk to the golden star or use the touch stick"
+        },
+        {
+          "keys": "Shift / Stance",
+          "label": "Cycle kind, shrewd and bold replies"
+        },
+        {
+          "keys": "Space / Talk",
+          "label": "Commit your reply or light the beacon"
+        }
+      ],
+      "objective": "Follow the star. Find the seal, deliver water and ignite the beacon in 3½ minutes.",
+      "scoring": "100 per encounter, 20 per trust earned, 60 for matching a need and one point for every full second saved on ignition.",
+      "id": "sunspire",
+      "play": "?game=sunspire",
+      "sharePath": "sunspire.html",
+      "cover": "covers/sunspire.webp",
+      "offline": {
+        "url": "offline/sunspire.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1624195,
+        "sha256": "e8bf14a5e5c99cb930e4e44da756bcbb52e9baac73bd1607a3f0ee6335885a3a"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-sunspire",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/sunspire",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/sunspire/meta.js to change the default accent. Edit the game in src/games/sunspire and run npm run dev.",
+      "asset": {
+        "preview": "covers/sunspire-model.webp",
+        "name": "Sunspire Astrolabe Lantern",
+        "description": "Nested brass orbits, a cut luminous crystal and a sandstone pedestal with enamel hour markers.",
+        "url": "artifacts/sunspire.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 396596,
+        "sha256": "4d75baff5d330b7080d4c45bd03c87f3d01ff0097510a660f09d0eda7deb8b90",
+        "meshes": 83,
+        "triangles": 10256,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/sunspire/index.js for an editable model."
       }
     },
     {
@@ -721,8 +803,8 @@
         "url": "offline/lantern.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 711485,
-        "sha256": "cc66ff799843e98c0fcb9ebdd5b7d53919299aaf93fd04b7241a7ec646ffda1f"
+        "bytes": 712547,
+        "sha256": "150f4750ce82881b925154f56dd6c42bac2c8b935c8b2c56f5b6afcb9787bbca"
       },
       "features": {
         "saves": "local",
