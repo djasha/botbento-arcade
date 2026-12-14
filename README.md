@@ -1,9 +1,10 @@
 # BotBento Arcade
 
-Four original browser games. [Play the collection](https://djasha.github.io/botbento-arcade/) or [open BotBento projects](https://app.botbento.com/projects).
+Five original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
+| [Ionwake](https://arcade.botbento.com/ionwake.html) | Cross a mirror sea in a six-kilometre hover race | Saltskimmer 27 | [Course, ship and water](src/games/ionwake/) |
 | [Coastline](https://djasha.github.io/botbento-arcade/?game=coastline) | Reach the lighthouse before time runs out | Mistral GT | [Road and handling](src/games/coastline/) |
 | [Skyloom](https://djasha.github.io/botbento-arcade/?game=skyloom) | Fly through 32 arches | Glasswing | [Gardens and flight](src/games/skyloom/) |
 | [Afterglow](https://djasha.github.io/botbento-arcade/?game=afterglow) | Deliver mail across the roofs of Bellora | Pip | [Course and character](src/games/afterglow/) |
@@ -47,4 +48,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The four GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The five GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

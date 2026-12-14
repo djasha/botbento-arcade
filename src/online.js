@@ -9,7 +9,7 @@ export function standings(results,joined,number) {
   if(results.get(number)?.invalid)return "This run could not be verified in the room.";
   const done=[...results].filter(([,v])=>v.done).sort(([a,p],[b,q])=>q.score-p.score||a-b);
   const own=results.get(number);
-  const remaining=joined.some(n=>!results.get(n)?.done);
+  const remaining=joined.some(n=>!results.get(n)?.done && !results.get(n)?.invalid);
   const tie=done.filter(([,v])=>v.score===own?.score).length>1;
   const place=!own?.done?"Verifying your run…":remaining?"Waiting for the other finishers…":
     done.length===1?"Run verified":(tie?"Tied for #":"You placed #")+(1+done.filter(([,v])=>v.score>own.score).length);

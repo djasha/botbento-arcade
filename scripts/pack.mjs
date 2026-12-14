@@ -11,13 +11,13 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { zipSync } from "three/addons/libs/fflate.module.js";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const ids = ["coastline", "skyloom", "afterglow", "breakwater"];
+export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake"];
 export const repository = "https://github.com/djasha/botbento-arcade";
 export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id;
 
 const required = [
   "package.json", "package-lock.json", "index.html", "vite.config.js",
-  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/share-pages.mjs",
+  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
   "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
@@ -192,8 +192,11 @@ export async function createManifest(files, archive, assets) {
   const games = [];
   for (const id of ids) {
     const { meta } = await import("../src/games/" + id + "/meta.js");
-    for (const key of ["title", "description", "tagline", "assetName", "assetDescription", "objective", "scoring"]) {
+    for (const key of ["title", "creator", "description", "tagline", "assetName", "assetDescription", "objective", "scoring"]) {
       assert(meta[key]?.trim(), id + ": missing " + key);
+    }
+    for (const key of ["models", "tools"]) {
+      assert(meta[key]?.length && meta[key].every(value => value.trim()), id + ": missing " + key);
     }
     assert(meta.controls?.length && /^#[\da-f]{6}$/i.test(meta.accent), id + ": incomplete controls or accent");
     const { bytes, geometry } = assets[id];

@@ -87,10 +87,16 @@ test("a private race starts once with two people and only verified finishes coun
   a.state.start=b.state.start=Date.now()-180000;
   room.receive(a,'{"type":"tick","score":501,"progress":280}');
   assert.equal(b.out.at(-1).score,501);
+  assert.equal(b.out.at(-1).type,"tick");
   room.receive(a,'{"type":"finish","run":{}}');
   assert.equal(a.out.at(-1).type,"invalid");
-  assert.equal(b.out.at(-1).type,"tick");
+  assert.deepEqual(b.out.at(-1),{type:"unranked",number:1});
+  assert.equal(a.state.finished,true);
   const proof=full("skyloom");
+  a.state.stamp=0;
+  room.receive(a,'{"type":"tick","score":998,"progress":992}');
+  room.receive(a,JSON.stringify({type:"finish",run:proof}));
+  assert.deepEqual(b.out.at(-1),{type:"unranked",number:1});
   room.receive(b,JSON.stringify({type:"finish",run:proof,score:999999}));
   assert.equal(a.out.at(-1).type,"finish");
   assert.ok(a.out.at(-1).score<999999);

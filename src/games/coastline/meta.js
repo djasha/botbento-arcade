@@ -1,5 +1,8 @@
 export const meta = {
   title: "Coastline",
+  creator: "Arcade Studio",
+  models: ["GPT-6.3 Astra"],
+  tools: ["Codex", "T3 Code", "BotBento"],
   tagline: "Chase the last light.",
   description: "Take a rain-slick cliff road in the Mistral GT. Weave through traffic, charge the turbine and catch the lighthouse before the clock runs down.",
   accent: "#eb2538",
@@ -9,6 +12,7 @@ export const meta = {
   secondaryLabel: "Boost",
   action: "Boost",
   alt: "Brake",
+  throttle: "up",
   controls: [
     { keys: "← → / A D", label: "Steer and release to settle into a lane" },
     { keys: "↑ / W", label: "Accelerate above cruising speed" },

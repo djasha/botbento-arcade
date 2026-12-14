@@ -112,7 +112,7 @@ export function lobby(edition, online, invite, onStart, unlock) {
       if (inactive) return "Room closed · Playing locally";
       const others = joined.filter(n=>n!==number).map(n=>{
         const r = results.get(n);
-        return "P"+n+"  "+(r ? points(r.score)+(r.done?" ✓":"") : "…");
+        return "P"+n+"  "+(r?.invalid ? "Unranked" : r ? points(r.score)+(r.done?" ✓":"") : "…");
       });
       return "You · P"+number+"    "+(others.join("    ") || "Others left");
     },
@@ -185,9 +185,13 @@ export function lobby(edition, online, invite, onStart, unlock) {
         pulse();
         break;
       case "tick": case "finish":
-        if (!results.get(data.number)?.done)
+        if (!results.get(data.number)?.done && !results.get(data.number)?.invalid)
           results.set(data.number,{score:data.score,done:data.type==="finish"});
         if (data.type==="finish") refresh();
+        break;
+      case "unranked":
+        results.set(data.number,{invalid:true});
+        refresh();
         break;
       case "invalid":
         results.set(number,{invalid:true});

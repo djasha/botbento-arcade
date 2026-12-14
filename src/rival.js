@@ -19,6 +19,15 @@ function driver({ game, difficulty }, sim) {
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "ionwake": {
+        const target = fast || (!easy && (s.next % 8) < 4) ? s.goldX : s.blueX;
+        const error = target - s.x - .116 * s.vx;
+        return {
+          x: Math.abs(error) > (easy ? 4 : fast ? .38 : 1.6) ? Math.sign(error) : 0,
+          y: easy ? 0 : 1,
+          action: !easy && (s.charge > (fast ? 21 : 72) || (s.boosting && s.charge > 7)),
+        };
+      }
       case "coastline": {
         // Account for the time to move across a lane while passing.
         const clearance = .21 * Math.max(s.speed - 34, 0) - 4.6;

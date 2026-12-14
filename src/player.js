@@ -31,7 +31,13 @@ export async function run(edition){
       <div id="overlay"><div class="loading" role="status">Loading ${g.title}…</div></div>
       <div id="pad" hidden>
         <div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>
-        <div class="pedals"><button data-input="alt">${g.alt}</button><button class="main-pedal" data-input="action">${g.action}</button></div>
+        <div class="pedals">
+          ${g.throttle ? `<div class="throttle">
+            <button data-input="up" aria-label="Accelerate">${icon("next",23)}</button>
+            ${g.throttle==="both" ? '<button data-input="down" aria-label="Ease off">'+icon("next",23)+'</button>' : ""}
+          </div>` : ""}
+          <button data-input="alt">${g.alt}</button><button class="main-pedal" data-input="action">${g.action}</button>
+        </div>
       </div>
     </div>`;
 

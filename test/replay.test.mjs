@@ -7,6 +7,7 @@ import { Race } from "../src/games/coastline/race.js";
 import { flight } from "../src/games/skyloom/flight.js";
 import { createRun } from "../src/games/afterglow/course.js";
 import { createRescue } from "../src/games/breakwater/rescue.js";
+import { createIonRace } from "../src/games/ionwake/race.js";
 import route from "../src/games/breakwater/route.json" with { type: "json" };
 
 const dt = 1 / 60;
@@ -20,6 +21,7 @@ function trial(id, difficulty) {
     skyloom: () => flight(config),
     afterglow: () => createRun(config),
     breakwater: () => createRescue({ ...config, stations: route.stations }),
+    ionwake: () => createIonRace(config),
   }[id]();
   return { game, results };
 }

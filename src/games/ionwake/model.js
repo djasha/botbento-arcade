@@ -167,6 +167,14 @@ export function createAsset(accent = "#ff4827") {
 
   // Wings, canards, tip vanes
   b.add("ivory", plate([[0.3, -0.9], [1.65, 0.1], [1.65, 1.7], [0.3, 1.3]], 0.45, 0.07), { color: IVORY, mirror: true });
+  // Recessed wing roots, cooling slots and an articulated trailing edge.
+  b.add("dark", plate([[.35,-.84],[.54,-.66],[.54,1.24],[.35,1.22]], .455, .036, .004), {color:GUN,mirror:true});
+  b.add("dark", plate([[.35,1.27],[1.71,1.58],[1.65,1.73],[.35,1.42]], .461, .091, .006), {color:DARK,mirror:true});
+  b.add("accent",plate([[.52,1.32],[1.36,1.52],[1.31,1.56],[.53,1.38]], .466, .016,.003),{mirror:true});
+  for(let i=0;i<7;i++){
+    b.add("dark", new THREE.BoxGeometry(.065,.014,.022),{p:[.5,.46,.12+i*.13],color:DARK,mirror:true});
+    b.add("metal", new THREE.BoxGeometry(.028,.016,.022),{p:[1.51-i*.138,.46,1.46-i*.032],mirror:true});
+  }
   b.add("accent", plate([[0.36, -0.78], [1.6, 0.14], [1.6, 0.36], [0.36, -0.56]], 0.458, 0.012, 0.003), { mirror: true });
   b.add("ivory", plate([[0.15, -2.35], [0.95, -1.75], [0.95, -1.55], [0.2, -1.9]], 0.4, 0.04, 0.01), { color: IVORY_WARM, mirror: true });
   b.add("ivory", plate([[2.08, 0.5], [2.39, 1.3], [2.39, 1.72], [2.08, 1.6]], 0.42, 0.04, 0.01), { color: IVORY, mirror: true });
@@ -189,7 +197,15 @@ export function createAsset(accent = "#ff4827") {
     b.add("metal", bell(), at(0));
     for (const [dz, r] of [[0.2, 0.325], [0.34, 0.37], [0.48, 0.412]]) b.add("dark", new THREE.TorusGeometry(r, 0.022, 6, 28), at(dz, { color: GUN }));
     b.add("accent", new THREE.TorusGeometry(0.452, 0.016, 6, 28), at(0.74));
-    b.add("glow", new THREE.CircleGeometry(0.31, 24), at(0.42));
+    b.add("glow", new THREE.CircleGeometry(0.31, 24), at(0.46));
+    b.add("dark",new THREE.TorusGeometry(.37,.039,7,32),at(.904,{color:DARK}));
+    b.add("glow",new THREE.TorusGeometry(.35,.012,6,32),at(.925));
+    b.add("dark",new THREE.TorusGeometry(.26,.037,7,32),at(.713,{color:GUN}));
+    b.add("glow",new THREE.TorusGeometry(.235,.02,6,32),at(.729));
+    for(let i=0;i<12;i++){
+      const a=i*PI/6;
+      b.add("dark", new THREE.BoxGeometry(.048,.028,.205), {p:[x+.434*k*Math.cos(a),y+.434*k*Math.sin(a),z+.61*k],r:[0,0,a],s:[k,k,k],color:i%3?GUN:DARK});
+    }
     b.add("dark", new THREE.ConeGeometry(0.1, 0.42, 12).rotateX(PI / 2), at(0.5, { color: DARK }));
     for (let i = 0; i < 6; i++) b.add("dark", new THREE.BoxGeometry(0.012, 0.2, 0.2), { p: [x + Math.cos((i * PI) / 3) * 0.22 * k, y + Math.sin((i * PI) / 3) * 0.22 * k, z + 0.56 * k], r: [0, 0, (i * PI) / 3], s: [k, k, k], color: GUN });
     exhaust.push([x, y, z + 0.9 * k]);
@@ -208,9 +224,9 @@ export function createAsset(accent = "#ff4827") {
     ivory: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 }),
     accent: new THREE.MeshStandardMaterial({ color: new THREE.Color(accent), vertexColors: true, roughness: 0.38, metalness: 0.1 }),
     dark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.6 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0xc3c9cf, vertexColors: true, roughness: 0.26, metalness: 0.95, side: THREE.DoubleSide }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xa8b7c1, vertexColors: true, roughness: 0.29, metalness: 0.88, side: THREE.DoubleSide }),
     canopy: new THREE.MeshPhysicalMaterial({ color: 0x0a1c4d, vertexColors: true, roughness: 0.1, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 620 }),
-    glow: new THREE.MeshStandardMaterial({ color: 0x06222a, emissive: 0x5ff4ff, emissiveIntensity: 2.4, vertexColors: true, roughness: 0.4, toneMapped: false }),
+    glow: new THREE.MeshStandardMaterial({ color: 0x06222a, emissive: 0x23dbff, emissiveIntensity: 1.35, vertexColors: true, roughness: 0.4, toneMapped: false }),
   };
 
   // Centre the bounding box on the origin
@@ -235,7 +251,9 @@ export function createAsset(accent = "#ff4827") {
   }
   const r3 = (n) => Math.round(n * 1000) / 1000;
   group.userData.exhaust = exhaust.map(([x, y, z]) => [r3(x - c.x), r3(y - c.y), r3(z - c.z)]);
-  group.userData.materials = materials;
+  // Live handles already belong to the meshes. Serializing them into glTF
+  // extras would duplicate every material and also persist random UUIDs.
+  Object.defineProperty(group.userData, "materials", { value: materials });
   group.userData.size = box.getSize(new THREE.Vector3()).toArray().map(r3);
   return group;
 }

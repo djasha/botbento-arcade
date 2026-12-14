@@ -70,6 +70,11 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 #pad button{display:flex;align-items:center;justify-content:center;min-width:66px;height:62px;border-radius:23px;padding:0 13px;font-size:15px;font-weight:660;color:white;pointer-events:auto;touch-action:none;background:#10121692;backdrop-filter:blur(13px);border:1px solid #fff6;box-shadow:0 4px 16px #08080b17}
 #pad .main-pedal{background:var(--acid);color:var(--ink);border:0;min-width:83px}
 #pad [data-held]{transform:scale(.95);background:white;color:#1a1d21}
+#pad .throttle{display:grid;gap:5px}
+#pad .throttle button{min-width:46px;padding-inline:8px}
+#pad .throttle:has([data-input=down]) button{height:44px;border-radius:16px}
+#pad [data-input=up] svg{transform:rotate(-90deg)}
+#pad [data-input=down] svg{transform:rotate(90deg)}
 @media(pointer:fine) and (min-width:981px){
   #pad button{height:47px;min-width:50px;font-size:14px;border-radius:16px}
   #pad .pedals button:before{margin-right:5px;font:600 10px ui-monospace,monospace;text-transform:uppercase;opacity:.81}
@@ -80,7 +85,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   #stats{left:calc(50% - 45px)}
   #progress{left:calc(50% - 45px)}
   #stats>div{min-width:86px}
-  #hint{max-width:calc(100vw - 400px);white-space:normal}
+  #hint{max-width:calc(100vw - 480px);white-space:normal}
 }
 @media(max-width:710px){
   .stage[data-mode=play] #full{display:none}
@@ -93,6 +98,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   #stats b{font-size:15px;line-height:1.14}
   #progress{top:calc(var(--top) + 57px);left:50%}
   #hint{bottom:calc(var(--bottom) + 78px);max-width:87vw;font-size:13px;padding:8px 13px}
+  .stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 104px)}
   .launch{flex-direction:column;align-items:flex-start;gap:18px}
   .launch h1{font-size:clamp(41px,12vw,64px)}
   .launch p{font-size:15px;max-width:415px}
@@ -111,6 +117,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 }
 @media(max-width:365px){
   #pad button,#pad .main-pedal{height:52px;min-width:52px;font-size:13px}
+  #pad .pedals button{padding-inline:6px}
   #stats b{font-size:13px}
   .result{padding:20px 12px}
   .result .button{font-size:13px;padding-inline:12px}
@@ -129,7 +136,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .launch p{font-size:13px;max-width:405px}
   .launch .round{display:none}
   .launch-actions .bright{min-height:45px;min-width:132px;padding-inline:16px;font-size:15px}
-  #hint{bottom:var(--bottom);font-size:12px;line-height:1.2;max-width:calc(100vw - 334px);padding:8px 11px;white-space:normal}
+  #hint,.stage:has([data-input=down]) #hint{bottom:var(--bottom);font-size:12px;line-height:1.2;max-width:calc(100vw - 454px);padding:8px 11px;white-space:normal}
   #pad button{min-width:54px;height:48px;border-radius:16px;font-size:14px}
   #pad .main-pedal{min-width:69px}
   .result{padding:16px 20px}
@@ -139,4 +146,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .result .actions,.result .actions+.actions{margin:9px 0 0}
   .result .button{min-height:39px;font-size:14px}
   .stage[data-mode=ready] #overlay{background:linear-gradient(5deg,#070a10ed,transparent 57%)}
+}
+@media(max-height:510px) and (orientation:landscape) and (max-width:630px){
+  #hint,.stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 60px);max-width:66vw}
+  .stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 98px)}
 }

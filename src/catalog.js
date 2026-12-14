@@ -2,12 +2,14 @@ import { meta as coast } from "./games/coastline/meta.js";
 import { meta as sky } from "./games/skyloom/meta.js";
 import { meta as roofs } from "./games/afterglow/meta.js";
 import { meta as water } from "./games/breakwater/meta.js";
+import { meta as ion } from "./games/ionwake/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
   [sky, "skyloom", "Flight", "Lagoon", "Fly the gardens above the clouds."],
   [roofs, "afterglow", "Parkour", "Vermilion", "Take the last post over the rooftops."],
   [water, "breakwater", "Sea rescue", "Rescue orange", "Light the beacons before landfall."],
+  [ion, "ionwake", "Hover racing", "Solar flare", "Skim the salt flats and chase the gold line."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",
@@ -15,6 +17,7 @@ export const collection = [
   source:"https://github.com/djasha/botbento-arcade/tree/main/src/games/"+id,
 }));
 
+export const featured=collection.find(game=>game.id==="ionwake") ?? collection[0];
 export const repo="https://github.com/djasha/botbento-arcade";
 export const levels = ["standard","relaxed","expert"];
 export const seed = 721;

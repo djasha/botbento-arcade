@@ -45,6 +45,7 @@ assert.equal(a.userData.exhaust.length, 3);
 assert.ok(a.userData.exhaust.every((e) => e[2] > 0));
 assert.notEqual(a.children[0].geometry, b.children[0].geometry);
 assert.notEqual(a.userData.materials.accent, b.userData.materials.accent);
+assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(a.userData))).sort(), ["exhaust", "size"]);
 assert.equal(b.userData.materials.accent.color.getHexString(), "22cc88");
 assert.deepEqual(Array.from(a.children[0].geometry.getAttribute("position").array), Array.from(createAsset().children[0].geometry.getAttribute("position").array), "repeatable");
 for (const r of Object.values(report)) assert.equal(r.inwardNormals, 0, "normals agree with winding");

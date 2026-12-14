@@ -1,5 +1,8 @@
 export const meta = {
   title: "Breakwater",
+  creator: "Arcade Studio",
+  models: ["GPT-6.3 Astra", "Claude Sonnet"],
+  tools: ["BotBento", "Codex", "T3 Code", "Claude Code", "Sculta"],
   tagline: "Bring the lights back.",
   description: "Take the helm of the Petrel on a stormy night off Lanternreach. Ride the swells between eight pairs of buoys to restore the coast’s guiding lights.",
   accent: "#ff5429",
@@ -9,6 +12,7 @@ export const meta = {
   secondaryLabel: "Charge",
   action: "Boost",
   alt: "Slow",
+  throttle: "both",
   controls: [
     { keys: "← → / A D", label: "Steer between each pair of amber buoys" },
     { keys: "↑ ↓ / W S", label: "Speed up or ease off" },

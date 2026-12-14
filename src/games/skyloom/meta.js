@@ -1,5 +1,8 @@
 export const meta = {
   title: "Skyloom",
+  creator: "Arcade Studio",
+  models: ["GPT-6.3 Astra"],
+  tools: ["Codex", "T3 Code", "BotBento"],
   tagline: "Weave a trail of light through the floating gardens.",
   description: "Fly a hand-built sky ray from the sunlit aqueducts to the lantern court. Trace the ribbon through 32 arches, slow down to catch a tricky turn or rush the perfect line.",
   accent: "#19dee4",

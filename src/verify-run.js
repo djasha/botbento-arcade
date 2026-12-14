@@ -3,6 +3,7 @@ import { Race } from "./games/coastline/race.js";
 import { flight } from "./games/skyloom/flight.js";
 import { createRun } from "./games/afterglow/course.js";
 import { createRescue } from "./games/breakwater/rescue.js";
+import { createIonRace } from "./games/ionwake/race.js";
 import route from "./games/breakwater/route.json" with { type: "json" };
 
 export function createSimulation({ game, seed, difficulty }, finish) {
@@ -12,6 +13,7 @@ export function createSimulation({ game, seed, difficulty }, finish) {
     case "skyloom": return flight(config);
     case "afterglow": return createRun(config);
     case "breakwater": return createRescue({ ...config, stations: route.stations });
+    case "ionwake": return createIonRace(config);
   }
 }
 

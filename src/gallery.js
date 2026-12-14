@@ -1,4 +1,4 @@
-import { collection, levels, pretty, points, playLink, choicePrompt, best, repo } from "./catalog.js";
+import { collection, featured, levels, pretty, points, playLink, choicePrompt, best, repo } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
 const assetURL = "./artifacts/manifest.json";
@@ -12,7 +12,7 @@ function assetCard(src, name, subtitle, href) {
   return '<button class="assetcard" data-model="'+href+'"><div class="assetimg"><img loading="lazy" alt="" src="'+src+'">'+icon("box",22)+'</div><b>'+name+'</b><small>'+subtitle+'</small></button>';
 }
 export function showGallery() {
-  let focus=collection[0];
+  let focus=featured;
   document.body.className="gallery";
   const parts=collection.map(g=>assetCard("./covers/"+g.id+"-model.webp",g.assetName,g.title+" · View in 3D",g.id)).join("");
   app.innerHTML=`
@@ -37,7 +37,7 @@ export function showGallery() {
       <div class="assetgrid">${parts}</div>
       <div class="native"><div><div class="kicker">From Breakwater</div><h3>Signal lenses</h3><p>Compare two cuts of the same Sculta model. Each fits the same light.</p></div><div class="lenses">${[8,6].map(n=>'<button class="lens" data-model="'+(n===8?"iris":"iris-six")+'">'+lens(n)+'<span>'+n+' openings</span></button>').join("")}</div></div>
     </section>
-    <section class="files"><div><h3>Build your own edition</h3><p>Get all four projects, models, tests and hosting instructions under the MIT license.</p></div>
+    <section class="files"><div><h3>Build your own edition</h3><p>Get all ${collection.length} projects, models, tests and hosting instructions under the MIT license.</p></div>
     <div class="actions">${actionLink(download,"Project ZIP","download","bright")}${actionLink(assetURL,"For bots","external")}</div></section>
     <footer>${brand}<div class="actions"><a href="https://app.botbento.com/projects">BotBento projects ${icon("external",16)}</a><a href="${repo}/blob/main/LICENSE">License</a></div></footer>
   </div>`;
@@ -55,7 +55,8 @@ export function showGallery() {
     $("#remix").onclick=()=>remix(g);
     $$(".railitem").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.world===g.id)));
     $("#about").innerHTML=`
-      <div class="synopsis"><div class="kicker">Inside ${g.title}</div><p>${g.description}</p></div>
+      <div class="synopsis"><div class="kicker">Inside ${g.title}</div><p>${g.description}</p>
+      <small>By ${g.creator} · ${g.models.join(" + ")}</small></div>
       <div class="facts"><button class="button soft" id="how">${action("help","How to play")}</button>
       <a class="button text" href="${g.project}">Project in BotBento ${icon("external",17)}</a></div>`;
     $("#how").onclick=()=>showInstructions(g);
@@ -65,7 +66,7 @@ export function showGallery() {
   const turn=amount=>select(collection[(collection.indexOf(focus)+amount+collection.length)%collection.length]);
   $("#previous").onclick=()=>turn(-1);
   $("#next").onclick=()=>turn(1);
-  $("#share").onclick=()=>share("./","BotBento Arcade","Play four 3D games and remix the models.");
+  $("#share").onclick=()=>share("./","BotBento Arcade","Play "+collection.length+" 3D games and remix the models.");
   $$("[data-model]").forEach(el=>el.onclick=()=>model(el.dataset.model));
   function openHash(){
     const asset=location.hash.match(/^#asset-([a-z-]+)$/)?.[1];

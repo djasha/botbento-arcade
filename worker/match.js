@@ -53,10 +53,13 @@ export class Match {
       for(const s of this.sockets())if(s!==socket)this.tell(s,{type:"tick",number:p.number,score:m.score,progress:m.progress});
     }else if(m.type==="finish"){
       if(p.checked)return;
-      socket.serializeAttachment({...p,checked:true});
+      socket.serializeAttachment({...p,checked:true,finished:true});
       const proof=checkReplay(m.run,{game:p.game,difficulty:p.difficulty});
-      if(!proof || proof.ticks*1000/60>now-p.start+1800)return this.tell(socket,{type:"invalid"});
-      socket.serializeAttachment({...p,finished:true});
+      if(!proof || proof.ticks*1000/60>now-p.start+1800){
+        this.tell(socket,{type:"invalid"});
+        for(const peer of this.sockets())if(peer!==socket)this.tell(peer,{type:"unranked",number:p.number});
+        return;
+      }
       this.broadcast({type:"finish",number:p.number,score:proof.score});
     }
   }

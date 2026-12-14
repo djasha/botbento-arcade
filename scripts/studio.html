@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Arcade · Model studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>*{margin:0}body{background:#171925;color:#fff;font:16px system-ui}canvas{display:block;width:100vw;height:100dvh;background:radial-gradient(ellipse 66% 81% at 58% 30%,#46526c,#252c3d 56%,#11131c)}</style>
+<canvas aria-label="3D preview. Drag to rotate, scroll to zoom."></canvas>
+<script type=module>
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+const params=new URL(location.href).searchParams;
+const canvas=document.querySelector("canvas");
+const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=.84;
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(29,1,.06,200);
+const id=params.get("game")??"ionwake";
+const factory=import.meta.glob("../src/games/*/{model,index}.js");
+const load=factory["../src/games/"+id+"/index.js"] || factory["../src/games/"+id+"/model.js"];
+if(!load)throw new Error("Unknown model");
+const {createAsset}=await load();
+const paint=params.get("paint");
+const craft=createAsset(/^[a-f0-9]{6}$/i.test(paint)?"#"+paint:undefined);
+const box=new T.Box3().setFromObject(craft),size=box.getSize(new T.Vector3());
+const scale=6.4/Math.max(...size.toArray());
+const group=new T.Group();
+group.add(craft);group.scale.setScalar(scale);craft.position.sub(box.getCenter(new T.Vector3()));
+scene.add(group);
+const bake=new T.PMREMGenerator(renderer),room=new RoomEnvironment();
+const reflection=bake.fromScene(room,.04,.1,100,{size:128});
+scene.environment=reflection.texture;scene.environmentIntensity=.40;
+room.dispose();bake.dispose();
+scene.add(new T.HemisphereLight(0xfbf9ff,0xbba5a6,.46));
+for(const [color,power,x,y,z] of [[0xfff3de,2.35,-9,7,3],[0x9cdfff,2.48,4,3,-9],[0xff925d,1.8,6,-.5,3]]){
+ const key=new T.DirectionalLight(color,power);key.position.set(x,y,z);scene.add(key);
+}
+const base=new T.Mesh(new T.PlaneGeometry(9.6,11.5),new T.ShaderMaterial({
+  transparent:true,depthWrite:false,vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+  fragmentShader:"varying vec2 v;void main(){vec2 p=v-.5;gl_FragColor=vec4(.007,.012,.025,.65*exp(-22.*dot(p,p)));}"
+}));
+base.position.y=-size.y*scale*.5-.8;base.rotation.x=-Math.PI/2;scene.add(base);
+const controls=new OrbitControls(camera,canvas);
+controls.maxDistance=29;controls.minDistance=4;controls.enablePan=false;
+function frame(){renderer.render(scene,camera)}
+const dir=(params.get("side")==="front"?-1:1);
+function angle(x=7,y=6.8,z=dir*9.3){
+ camera.position.set(x,y,z).normalize().multiplyScalar(12.55*Math.max(1,1.21/camera.aspect));
+ camera.clearViewOffset();controls.update();
+ // Project the actual surface to center asymmetrical craft in the export.
+ camera.updateMatrixWorld();group.updateMatrixWorld(true);
+ const p=new T.Vector3(),box=new T.Box3();
+ group.traverse(m=>{if(m.isMesh){
+   const points=m.geometry.getAttribute("position");
+   for(let i=0;i<points.count;i++)box.expandByPoint(p.fromBufferAttribute(points,i).applyMatrix4(m.matrixWorld).project(camera));
+ }});
+ const w=canvas.clientWidth,h=canvas.clientHeight;
+ const c=box.getCenter(p);
+ camera.setViewOffset(w,h,.5*w*c.x,-.5*h*c.y,w,h);frame();
+}
+controls.addEventListener('start',()=>camera.clearViewOffset());
+function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();
+ renderer.setPixelRatio(Math.min(2,Math.sqrt(3e6/(w*h))));renderer.setSize(w,h,false);angle()}
+controls.addEventListener("change",frame);
+addEventListener("resize",resize);resize();
+window.assetView={angle,image:(format="image/webp")=>{frame();return renderer.domElement.toDataURL(format,.95)},size:size.toArray(),ready:true};
+</script></html>

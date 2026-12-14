@@ -56,7 +56,7 @@ footer .actions{gap:24px}
 .hero .button,.launch .bright{min-height:54px;padding-inline:25px;font-size:16px}
 .hero-nav{position:absolute;gap:8px;right:clamp(24px,3.2vw,52px);bottom:clamp(24px,3.2vw,52px)}
 .hero-nav .round{border:1px solid #ffffff40;background:#14161b63;backdrop-filter:blur(14px)}
-.rail,.assetgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.2vw,21px)}
+.rail,.assetgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(8px,1.15vw,21px)}
 .rail{margin:16px 0 0}
 .railitem{display:flex;align-items:center;gap:14px;padding:9px;border:1px solid transparent;border-radius:16px;min-width:0}
 .railitem img{width:38%;max-width:119px;aspect-ratio:1.48;object-fit:cover;border-radius:10px}
@@ -66,6 +66,7 @@ footer .actions{gap:24px}
 .railitem[aria-pressed="true"] small{color:var(--acid)}
 #about{padding:clamp(24px,3.8vw,60px) 0;border-bottom:1px solid var(--line)}
 .synopsis{max-width:650px;width:58%}
+.synopsis small{margin-top:14px}
 .synopsis p,.native p,.files p{margin-top:9px}
 .synopsis p{font-size:clamp(17px,1.63vw,25px);letter-spacing:-.03em;color:#e9e9e7;line-height:1.4}
 .facts{display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:6px 20px}
@@ -127,6 +128,11 @@ details[open] p{margin-bottom:10px}
   .railitem:hover{background:var(--panel)}
   .assetcard:hover .assetimg img{transform:scale(1.055)}
 }
+@media(min-width:741px) and (max-width:1120px){
+  .railitem{flex-direction:column;align-items:start;gap:8px;padding:7px}
+  .rail .railitem img{max-width:none;width:100%;aspect-ratio:1.82}
+  .railitem small,.assetcard small{font-size:12px}
+}
 @media(max-width:980px){
   .railitem{gap:10px}
   .railitem img{width:36%;aspect-ratio:1}
@@ -155,6 +161,9 @@ details[open] p{margin-bottom:10px}
   .railitem img{width:39%;height:48px}
   .railitem small{font-size:12px;margin-top:3px}
   .railitem b{font-size:15px}
+  .railitem:last-child:nth-child(odd),.assetcard:last-child:nth-child(odd){grid-column:1/-1}
+  .railitem:last-child:nth-child(odd) img{width:calc(19% - 5px)}
+  .assetcard:last-child:nth-child(odd) .assetimg{aspect-ratio:2.15}
   #about,.sectionhead,.native,footer{flex-direction:column;align-items:start}
   .synopsis,.sectionhead p{width:100%;max-width:none}
   .facts{flex-direction:row;gap:6px 15px;justify-content:start}

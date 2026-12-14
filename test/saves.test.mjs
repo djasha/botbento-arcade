@@ -16,6 +16,10 @@ test("tied racers see a shared place with identical results in either arrival or
   assert.match(standings(results,[1,2,3],2),/^Tied for #2/);
   assert.match(standings(results,[1,2,3],3),/^You placed #1/);
   assert.match(standings(results,[1,2,3,4],1),/^Waiting/);
+  results.set(4,{invalid:true});
+  assert.equal(standings(results,[1,2,3,4],2),"Tied for #2 · P3 1,820 / P1 1,274 / P2 1,274");
+  assert.equal(standings(results,[1,2,3,4],4),"This run could not be verified in the room.");
+  assert.equal(standings(results,[1,2,3,4,5],1).startsWith("Waiting"),true);
 });
 
 function memory() {
