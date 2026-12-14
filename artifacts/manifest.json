@@ -61,12 +61,21 @@
   "source": {
     "url": "sources/arcade.zip",
     "mediaType": "application/zip",
-    "bytes": 1574540,
-    "sha256": "0b2e0bcef776fc204f5f8f74593712f27a6256c9e6560dc0a07925d72d5d2f5e"
+    "bytes": 2165314,
+    "sha256": "c760f2cb291abce92fc94d87e294e2344ff784bc10a266999d7bbd7f77c1c26b"
   },
   "games": [
     {
       "title": "Coastline",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
       "tagline": "Chase the last light.",
       "description": "Take a rain-slick cliff road in the Mistral GT. Weave through traffic, charge the turbine and catch the lighthouse before the clock runs down.",
       "accent": "#eb2538",
@@ -76,6 +85,7 @@
       "secondaryLabel": "Boost",
       "action": "Boost",
       "alt": "Brake",
+      "throttle": "up",
       "controls": [
         {
           "keys": "← → / A D",
@@ -134,6 +144,15 @@
     },
     {
       "title": "Skyloom",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
       "tagline": "Weave a trail of light through the floating gardens.",
       "description": "Fly a hand-built sky ray from the sunlit aqueducts to the lantern court. Trace the ribbon through 32 arches, slow down to catch a tricky turn or rush the perfect line.",
       "accent": "#19dee4",
@@ -197,6 +216,15 @@
     },
     {
       "title": "Afterglow",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra"
+      ],
+      "tools": [
+        "Codex",
+        "T3 Code",
+        "BotBento"
+      ],
       "tagline": "The last mail run before sunset.",
       "description": "Carry the evening post across the copper rooftops of Bellora. Leap over canals, duck under awnings and follow the winged letters to the station clock.",
       "accent": "#ff4329",
@@ -206,6 +234,7 @@
       "secondaryLabel": "Chances",
       "action": "Jump",
       "alt": "Slide",
+      "throttle": "both",
       "controls": [
         {
           "keys": "← → / A D",
@@ -264,6 +293,18 @@
     },
     {
       "title": "Breakwater",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra",
+        "Claude Sonnet"
+      ],
+      "tools": [
+        "BotBento",
+        "Codex",
+        "T3 Code",
+        "Claude Code",
+        "Sculta"
+      ],
       "tagline": "Bring the lights back.",
       "description": "Take the helm of the Petrel on a stormy night off Lanternreach. Ride the swells between eight pairs of buoys to restore the coast’s guiding lights.",
       "accent": "#ff5429",
@@ -273,6 +314,7 @@
       "secondaryLabel": "Charge",
       "action": "Boost",
       "alt": "Slow",
+      "throttle": "both",
       "controls": [
         {
           "keys": "← → / A D",
@@ -327,6 +369,85 @@
         "meshes": 11,
         "triangles": 12168,
         "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/breakwater/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Ionwake",
+      "creator": "Arcade Studio",
+      "models": [
+        "GPT-6.3 Astra",
+        "Claude Fable 5.2"
+      ],
+      "tools": [
+        "BotBento",
+        "Codex",
+        "T3 Code",
+        "Claude Code"
+      ],
+      "tagline": "Ride the mirror sea.",
+      "description": "Skim a turquoise salt lake at 500 km/h. Chase three hydrofoils between red rock towers, then cut across the gold line beneath a ringed planet.",
+      "accent": "#ff4827",
+      "assetName": "Saltskimmer 27",
+      "assetDescription": "A ceramic racing glider with two swept outriggers, a smoked canopy and three turbine bells. Change the paint or reshape its hull one section at a time.",
+      "primaryLabel": "Speed",
+      "secondaryLabel": "Charge",
+      "action": "Boost",
+      "alt": "Brake",
+      "throttle": "up",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer. Release to hold your line"
+        },
+        {
+          "keys": "↑ / W",
+          "label": "Accelerate"
+        },
+        {
+          "keys": "Space",
+          "label": "Hold to spend charge on boost"
+        },
+        {
+          "keys": "Shift / ↓",
+          "label": "Brake for a tight gate"
+        }
+      ],
+      "objective": "Race 6 km. Take the wide blue gates to charge up or aim for gold to build a streak.",
+      "scoring": "Earn 1 point per metre. Blue adds 250 and resets your streak. Gold starts at 400 and stacks up to 5×. Switch sides between gold gates for double. Finish ahead of rivals for a bonus.",
+      "id": "ionwake",
+      "play": "?game=ionwake",
+      "sharePath": "ionwake.html",
+      "cover": "covers/ionwake.webp",
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "opt-in",
+        "room": "2–4 players"
+      },
+      "project": "https://app.botbento.com/projects/arcade-ionwake",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/ionwake",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/ionwake/meta.js to change the default accent. Edit the game in src/games/ionwake and run npm run dev.",
+      "asset": {
+        "preview": "covers/ionwake-model.webp",
+        "name": "Saltskimmer 27",
+        "description": "A ceramic racing glider with two swept outriggers, a smoked canopy and three turbine bells. Change the paint or reshape its hull one section at a time.",
+        "url": "artifacts/ionwake.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 2173472,
+        "sha256": "3a06e3066d7a039ff44dc0b70b880bff040ac3887f03f5cc840bf5291d09b05f",
+        "meshes": 6,
+        "triangles": 20064,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/ionwake/index.js for an editable model."
       }
     }
   ]
