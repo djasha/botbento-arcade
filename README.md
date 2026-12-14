@@ -15,6 +15,7 @@ Six original browser games. [Play the collection](https://arcade.botbento.com/) 
 
 Choose a thumbnail and press **Play now**. For the five action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
+- **Remix** is available when you pause an online solo run. Pick a finish and difficulty, then close the preview and press **Resume** to keep playing your original run. A live multiplayer room keeps its regular watch and invite controls.
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
 - **Race a bot** compares you with a pilot that plays using the same controls. When your verified best beats the pilot, its replay becomes the new rival on this device. No model calls are needed.
 - **Play together** opens a room. The room ranks the participating players by verified score. Your finish against the computer racers on the course is separate. Send **Invite players** for up to three other players, or **Share watch link** for up to eight read-only viewers. One player plus a viewer can start a live run. The host starts the countdown. Rooms close after ten minutes.

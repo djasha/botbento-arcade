@@ -97,6 +97,25 @@ export async function run(edition, entry = {mode:"menu"}){
     const path=playLink(g,{...edition,target:score||target});
     return share(portable?new URL(path,home).href:path,g.title,score?"Can you beat "+points(score)+" in "+g.title+"?":g.objective);
   }
+  function bindRemix(){
+    const button=$("#edit");
+    if(!button)return;
+    if(portable){
+      button.textContent="Play online";
+      button.onclick=()=>location.assign(new URL(playLink(g,edition,true),home));
+      return;
+    }
+    button.onclick=async()=>{
+      if(button.disabled)return;
+      button.disabled=true;
+      try{
+        const {remix}=await import("./gallery.js");
+        if(!disposed&&button.isConnected&&!sheet.open)remix(g,edition,chat);
+      }catch{
+        if(!disposed&&button.isConnected)toast("Remix couldn’t open. Try again.");
+      }finally{button.disabled=false}
+    };
+  }
   function showIntro(){
     invite=portable?null:fromInvite(location.hash);
     saved=saves.resume();
@@ -177,7 +196,8 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
-      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
+      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
+    bindRemix();
     $("#resume").onclick=begin;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
@@ -218,10 +238,7 @@ export async function run(edition, entry = {mode:"menu"}){
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
     $("#challenge").onclick=()=>shareRun(score);
-    if(portable){
-      $("#edit").textContent="Play online";
-      $("#edit").onclick=()=>location.assign(new URL(playLink(g,edition,true),home));
-    }else $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition,chat)};
+    bindRemix();
   }
   function soundLabel(){
     const b=$("#audio");
