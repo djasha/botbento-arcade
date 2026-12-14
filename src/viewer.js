@@ -8,6 +8,7 @@ const views = {
   skyloom: [.59, .93, -.9],
   afterglow: [-.44, .19, -1],
   breakwater: [-1.12, .54, -.72],
+  frostline: [1,.65,-1.1],
   ionwake: [-.77,.66,-1.1],
   iris: [-.43, 1.55, .75],
   "iris-six": [.51, 1.35, .81],

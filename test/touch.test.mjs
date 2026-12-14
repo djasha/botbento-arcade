@@ -1,3 +1,4 @@
+import { createRace } from "../src/games/frostline/race.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { controls } from "../src/controls.js";
@@ -43,6 +44,20 @@ test("touch acceleration equals holding W and releasing one thumb keeps steering
   for(let i=0;i<90;i++)keyRace.update(1/60,c.sample());
   assert.deepEqual(touchRace.inspect(),keyRace.inspect());
   assert.ok(touchRace.inspect().speed>105);
+  c.clear();
+  const frost=createRace();
+  touch("up",3);
+  touch("left",4);
+  touch("action",5);
+  frost.update(1/60,c.sample());
+  assert.ok(frost.inspect().boosting && frost.inspect().vx<0);
+  send(pad,"pointerup",{pointerId:5});
+  send(pad,"pointercancel",{pointerId:4});
+  touch("right",6);
+  touch("alt",7);
+  frost.update(1/60,c.sample());
+  assert.ok(frost.inspect().drifting && frost.inspect().vx>0);
+  assert.equal(frost.inspect().boosting,false);
   c.clear();
   assert.equal(c.sample().y,0);
 });

@@ -1,10 +1,11 @@
 # BotBento Arcade
 
-Six original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Seven original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
+| [Frostline](https://arcade.botbento.com/frostline.html) | Chain gates and jumps on a 3 km glacier | Glacier Dart | [Glacier, gates and carver](src/games/frostline/) |
 | [Ionwake](https://arcade.botbento.com/ionwake.html) | Cross a mirror sea in a six-kilometre hover race | Saltskimmer 27 | [Course, ship and water](src/games/ionwake/) |
 | [Coastline](https://arcade.botbento.com/coastline.html) | Reach the lighthouse before time runs out | Mistral GT | [Road and handling](src/games/coastline/) |
 | [Skyloom](https://arcade.botbento.com/skyloom.html) | Fly through 32 arches | Glasswing | [Gardens and flight](src/games/skyloom/) |
@@ -13,7 +14,7 @@ Six original browser games. [Play the collection](https://arcade.botbento.com/) 
 
 ## Play
 
-Choose a thumbnail and press **Play now**. For the five action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+Choose a thumbnail and press **Play now**. For the six action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
 - **Remix** is available when you pause an online solo run. Pick a finish and difficulty, then close the preview and press **Resume** to keep playing your original run. A live multiplayer room keeps its regular watch and invite controls.
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
@@ -68,4 +69,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The six GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The seven GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

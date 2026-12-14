@@ -95,7 +95,7 @@ test("exports always load fixed same-site files without credentials and refuse m
   await assert.rejects(loadRace(g.id,selection,async()=>new Response("missing",{status:404})));
 });
 
-test("Worker keeps release HTML byte-for-byte and only serves six download names",async()=>{
+test("Worker keeps release HTML byte-for-byte and only serves catalog download names",async()=>{
   const names=new Set([...collection.map(g=>g.id),"lantern"]);
   const upstream="https://djasha.github.io/botbento-arcade/";
   const html="<html>"+upstream+"index.html</html>";

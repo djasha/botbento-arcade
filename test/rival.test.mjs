@@ -43,6 +43,9 @@ function challenger(id) {
       if (id === "skyloom") {
         const offset = s.targetX - s.x - .087 * s.vx;
         submit({ x: Math.abs(offset) > .3 ? Math.sign(offset) : 0, alt: true, altPressed: !log.ticks });
+      } else if (id === "frostline") {
+        const aim = s.target - s.x - .11*s.vx;
+        submit({ x: Math.abs(aim)<.3 ? 0 : Math.sign(aim), y:1, action:true, pressed:!log.ticks });
       } else if (id === "ionwake") {
         const aim = s.goldX - s.x - s.vx * .116;
         submit({ x: Math.abs(aim)<.3 ? 0 : Math.sign(aim), y:1, action:true, pressed:!log.ticks });

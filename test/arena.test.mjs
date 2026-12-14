@@ -1,3 +1,4 @@
+import { submitAutomaticScore } from "../src/online.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -69,9 +70,26 @@ test("JSON submission limits include bytes received even without a length header
   assert.equal(await body(request("[]")),undefined);
   assert.equal(await body(request(JSON.stringify({x:"🌊".repeat(maxBody/3)}))),undefined);
 });
-test("a private race starts once with two people and only verified finishes count",()=>{
+test("Frostline automatically ranks the verified personal best",async()=>{
+  const {scores,db}=board();
+  try {
+    const log=full("frostline");
+    const id=await playerId("ab".repeat(24),"frostline/standard");
+    let result;
+    const online={
+      name:()=>result.name,
+      submit:run=>result=scores.submit(id,run,"frostline","standard"),
+    };
+    const rank=await submitAutomaticScore({online,log,score:1,improved:true,race:false});
+    assert.equal(rank.rank,1);
+    assert.ok(result.score>3000);
+    assert.equal(scores.submit(id,{...log,score:999999},"frostline","standard"),null);
+  } finally { db.close(); }
+});
+
+for(const game of ["skyloom","frostline"]) test(game+" private race starts once with two people and only verified finishes count",()=>{
   const entrants=[1,2].map(number=>({
-    state:{number,game:"skyloom",difficulty:"standard",born:Date.now(),start:0,stamp:0,progress:0,finished:false},
+    state:{number,game,difficulty:"standard",born:Date.now(),start:0,stamp:0,progress:0,finished:false},
     readyState:1,out:[],send(s){this.out.push(JSON.parse(s))},close(){this.readyState=3},
     serializeAttachment(s){this.state=s},deserializeAttachment(){return this.state}
   }));
@@ -92,7 +110,7 @@ test("a private race starts once with two people and only verified finishes coun
   assert.equal(a.out.at(-1).type,"invalid");
   assert.deepEqual(b.out.at(-1),{type:"unranked",number:1});
   assert.equal(a.state.finished,true);
-  const proof=full("skyloom");
+  const proof=full(game);
   a.state.stamp=0;
   room.receive(a,'{"type":"tick","score":998,"progress":992}');
   room.receive(a,JSON.stringify({type:"finish",run:proof}));

@@ -19,6 +19,13 @@ function driver({ game, difficulty }, sim) {
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "frostline": {
+        const aim = s.target - s.x - .11*s.vx;
+        return {
+          x: Math.abs(aim) > gate ? Math.sign(aim) : 0,
+          y: easy ? 0 : 1, action: fast || (!easy && s.next%3 === 2),
+        };
+      }
       case "ionwake": {
         const target = fast || (!easy && (s.next % 8) < 4) ? s.goldX : s.blueX;
         const error = target - s.x - .116 * s.vx;

@@ -9,7 +9,7 @@ import { matchCourse, objectName, maxBody } from "../worker/board.js";
 import { Match } from "../worker/match.js";
 
 const GAMES = new Set(collection.map(g => g.id));
-const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake"];
+const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline"];
 
 function fullRun(game, difficulty = "standard") {
   const bot = createRival(game, difficulty);
@@ -231,24 +231,24 @@ test("watchers join lobby or running race, stay read-only, never take a seat, an
   }
 });
 
-test("enforces max 4 players and max 8 watchers independently", async () => {
+for(const game of ["coastline","frostline"]) test(game+" enforces max 4 players and max 8 watchers independently", async () => {
   const h = createHarness();
   try {
     const players = [];
     for (let i = 0; i < 4; i++) {
-      const p = await h.join("coastline", "standard");
+      const p = await h.join(game, "standard");
       assert.equal(p.res.status, 101);
       players.push(p.server);
     }
-    assert.equal((await h.join("coastline", "standard")).res.status, 409);
+    assert.equal((await h.join(game, "standard")).res.status, 409);
 
     const watchers = [];
     for (let i = 0; i < 8; i++) {
-      const w = await h.watch("coastline", "standard");
+      const w = await h.watch(game, "standard");
       assert.equal(w.res.status, 101);
       watchers.push(w.server);
     }
-    assert.equal((await h.watch("coastline", "standard")).res.status, 409);
+    assert.equal((await h.watch(game, "standard")).res.status, 409);
 
     const lastRoster = players[0].out.filter(m => m.type === "roster").at(-1);
     assert.deepEqual(lastRoster, { type: "roster", players: [1, 2, 3, 4], host: 1, watchers: 8 });

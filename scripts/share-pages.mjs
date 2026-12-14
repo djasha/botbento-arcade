@@ -18,7 +18,7 @@ for (const game of [null,...collection]) {
   const file = game ? game.id+".html" : "index.html";
   const url = absolute(game ? file : "./");
   const title = game ? game.title+" · "+game.genre+" · BotBento Arcade" : "BotBento Arcade · Play and remix 3D games";
-  const description = game?.description || "Light a floating garden, race a glider, run the rooftops or brave a storm at sea. Play six original 3D games with touch controls, automatic leaderboards and reusable models in BotBento.";
+  const description = game?.description || `Carve a glacier, light a floating garden, race a glider, run the rooftops or brave a storm at sea. Play ${collection.length} original 3D games with touch controls, automatic leaderboards and reusable models in BotBento.`;
   const art=game || featured;
   const image = absolute(art.cover);
   const details = game ? {
