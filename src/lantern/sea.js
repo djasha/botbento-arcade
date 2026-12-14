@@ -22,7 +22,7 @@ const PALETTES = [
   {
     deep: 0x0b2a58,
     mid: 0x0f6e8e,
-    shallow: 0x39ccc6,
+    shallow: 0x16b6b8,
     caustic: 0xbafff6,
     streak: 0x8ce8ec,
     foam: 0xf6fbfd,
@@ -30,7 +30,7 @@ const PALETTES = [
     accent: 0xffb3cc,
     petal: 0xffb8d0,
     lightDir: [0.4, 0.78, -0.48],
-    petalWeight: 1.0,
+    petalWeight: 0.55,
     dawnWeight: 0.0,
     causticBoost: 1.15,
     lanternGlow: 0.65,
@@ -220,7 +220,7 @@ void main() {
   // Depth zones: luminous shallow shelf -> vibrant mid lagoon -> deep velvety sea
   float shallow = exp(-shoreDist * 0.50);
   float midLagoon = exp(-shoreDist * 0.135);
-  float farVignette = smoothstep(38.0, 11.0, radialDist);
+  float farVignette = 1.0 - smoothstep(11.0, 38.0, radialDist);
 
   // Subtle bathymetry ripple on the shallow shelf floor
   float shelfFloor = fbm2(p * 0.48 + vec2(0.4, -0.7));
@@ -292,12 +292,12 @@ void main() {
   // Handmade edge foam & concentric shoreline ripples around the central square island
   float foamNoise = fbm2(p * 2.5 + vec2(t * 0.16, -t * 0.12));
   float foamLace = vnoise(p * 6.4 - vec2(t * 0.24, t * 0.18) + N.xz * 1.5);
-  float collar = smoothstep(0.36, 0.02, shoreDist - (foamNoise - 0.42) * 0.24);
+  float collar = 1.0 - smoothstep(0.02, 0.36, shoreDist - (foamNoise - 0.42) * 0.24);
   collar *= smoothstep(0.22, 0.68, foamNoise * 0.65 + foamLace * 0.55);
 
   // Delicate expanding shore wavelets
   float wavePhase = fract(shoreDist * 0.72 - t * 0.24);
-  float waveRing = smoothstep(0.0, 0.14, wavePhase) * smoothstep(0.34, 0.14, wavePhase);
+  float waveRing = smoothstep(0.0, 0.14, wavePhase) * (1.0 - smoothstep(0.14, 0.34, wavePhase));
   float ringFade = exp(-shoreDist * 0.78) * smoothstep(0.08, 0.34, shoreDist);
   float ringBreak = smoothstep(0.30, 0.76, foamNoise);
   float shoreRipples = waveRing * ringFade * ringBreak * 0.58;
@@ -308,7 +308,7 @@ void main() {
   // Golden light reflections & crisp anti-aliased sparkles
   float ndoth = max(dot(N, H), 0.0001);
   float specBroad = pow(ndoth, 38.0);
-  waterCol += uSparkleColor * specBroad * (0.34 + 0.22 * uCompletion) * (0.45 + 0.55 * farVignette);
+  waterCol += uSparkleColor * specBroad * (0.065 + 0.095 * uCompletion) * (0.45 + 0.55 * farVignette);
 
   // Micro-facet sparkling glints on ripple crests (faded at far range for clean mobile AA)
   float specSharp = pow(ndoth, 110.0);
@@ -316,10 +316,11 @@ void main() {
   float g1 = vnoise(p * 5.2 + N.xz * 4.5 + vec2(t * 0.45 * twinkleRate, -t * 0.32 * twinkleRate));
   float g2 = vnoise(p * 8.4 - N.xz * 3.8 - vec2(t * 0.38 * twinkleRate, t * 0.51 * twinkleRate));
   float sparkleMask = smoothstep(0.76, 0.96, g1 * 0.55 + g2 * 0.55);
-  float sparkleRange = smoothstep(22.0, 5.5, radialDist) * smoothstep(0.12, 0.6, shoreDist);
+  float sparkleRange = (1.0 - smoothstep(5.5, 22.0, radialDist)) * smoothstep(0.12, 0.6, shoreDist);
   float sparkleBoost = mix(0.65, 1.0, uHigh) * (0.75 + 0.45 * uCompletion);
   float glint = (specSharp * 1.45 + sparkleMask * (0.28 + specBroad * 1.8)) * sparkleRange * sparkleBoost;
-  waterCol += uSparkleColor * glint * 0.95;
+  waterCol *= vec3(0.59,0.83,0.91);
+  waterCol += uSparkleColor * glint * 0.46;
 
   gl_FragColor = vec4(waterCol, 1.0);
   #include <tonemapping_fragment>
@@ -395,8 +396,8 @@ void main() {
   vec2 pp = p * vec2(1.05, 1.45);
   pp.y += 0.12 * pp.x * pp.x;
   float petalDist = length(pp);
-  float petal = smoothstep(0.82, 0.28, petalDist);
-  float petalCore = smoothstep(0.55, 0.0, petalDist);
+  float petal = 1.0 - smoothstep(0.28, 0.82, petalDist);
+  float petalCore = 1.0 - smoothstep(0.0, 0.55, petalDist);
 
   float shape = mix(star, petal, vKind);
   if (shape < 0.02) discard;

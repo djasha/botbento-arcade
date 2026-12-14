@@ -1,0 +1,299 @@
+import css from './play.css?inline';
+import {opening,openingTip,worlds,encode,decode,lit,start,spin,readSave,hint,score,grow,join,adjacent,steps} from './board.js';
+import {mount} from './scene.js';
+import {icon,tile} from './icons.js';
+import {chimes} from './sound.js';
+import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
+
+const script=document.currentScript;
+const store=safeStore();
+const audio=chimes();
+const requested=new URLSearchParams(location.search).get('lantern')||script.dataset.puzzle;
+const initial=decode(requested)||opening;
+const home='https://arcade.botbento.com/';
+const style=document.createElement('style');
+style.textContent=css;
+document.head.append(style);
+document.title='Lantern Atlas · BotBento Arcade';
+document.body.className='atlas';
+const small=(id,glyph,label)=>'<button type="button" id="'+id+'" class="la-round" aria-label="'+label+'" title="'+label+'">'+icon(glyph)+'</button>';
+const button=(id,glyph,label,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+icon(glyph)+'<span>'+label+'</span></button>';
+document.body.innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"></canvas><div class="la-shade"></div>'+
+'<div class="la-top"><a class="la-round" id="la-home" href="'+home+'" aria-label="Back to BotBento Arcade">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+button('share','share','Share','la-glass')+'</div></div>'+
+'<div class="la-frame" id="stage"></div><div id="tiles" role="group" aria-label="Light puzzle"></div>'+
+'<div class="la-meter"><div class="la-count">'+icon("lantern")+'<strong id="count"></strong><span id="all"></span></div><div id="track"></div><div class="la-moves"><strong id="moves"></strong> <span id="noun">moves</span></div></div>'+
+'<div id="base"><div id="line" role="status" aria-live="polite"></div><div class="la-bar" id="bar"></div></div>'+
+'<div id="notice" role="status" hidden></div><dialog aria-labelledby="question" id="ask"></dialog></main>';
+const $=name=>document.getElementById(name);
+const atlas=$('atlas'),grid=$('tiles'),dialog=$('ask'),bar=$('bar'),stage=$('stage');
+const savedKey=layout=>'save:'+encode(layout);
+const bestKey=layout=>'best:'+encode(layout);
+let layout=initial,state=readSave(initial,get(store,savedKey(initial)));
+let litNow,editable=false,selected=-1,edits=[],history=[],previous,scene,slot=0,timeout,wonTimeout;
+let muted=true;
+let saveWarning=false;
+function notice(value){
+ clearTimeout(timeout);$('notice').hidden=false;$('notice').textContent=value;
+ timeout=setTimeout(()=>$('notice').hidden=true,2600);
+}
+function useFlat(){
+ scene?.destroy();scene=undefined;
+ atlas.classList.add('la-flat');
+ $('view').hidden=true;
+}
+try{scene=mount($('view'),stage,grid)}catch(error){console.warn('Using the flat board',error);useFlat()}
+$('view').addEventListener('webglcontextlost',event=>{
+ event.preventDefault();useFlat();paint();notice('The puzzle is still playable in 2D.');
+});
+const count=()=>layout.size**2;
+const showCount=n=>n.toLocaleString('en-US');
+const win=()=>!editable&&litNow.size===count();
+const position=i=>String.fromCharCode(65+i%layout.size)+(1+Math.floor(i/layout.size));
+const best=()=>Math.min(5300,Math.max(0,parseInt(get(store,bestKey(layout)),10)||0));
+function remember(){
+ if(editable)return;
+ const saved=save(store,savedKey(layout),JSON.stringify(state));
+ if(!saved&&!saveWarning){saveWarning=true;notice('Private storage is unavailable. Keep this page open.')}
+}
+function changeUrl(){
+ if(location.protocol==='file:')return;
+ const url=new URL(location.href);
+ url.searchParams.set('lantern',encode(layout));
+ try{window.history.replaceState(null,'',url)}catch{}
+}
+function controls(){
+ atlas.classList.toggle('editing',editable);
+ if(editable){
+   bar.innerHTML=small('cancel','close','Return to game')+button('undo','undo','Undo')+button('style','star','Look')+button('random','switch','New')+button('try','play','Play','la-main');
+   $('cancel').onclick=cancel;
+   $('style').onclick=chooseWorld;
+   $('random').onclick=chooseSize;
+   $('try').onclick=playDraft;
+ }else{
+   bar.innerHTML=small('reset','reset','Start again')+button('undo','undo','Undo')+button('hint','hint','Hint')+button('edit','studio','Create','la-main');
+   $('reset').onclick=reset;
+   $('hint').onclick=()=>win()?results():rotate(hint(layout,state),true);
+   $('edit').onclick=begin;
+ }
+ $('undo').onclick=undo;
+}
+function loadBoard(){
+ clearTimeout(wonTimeout);
+
+ atlas.dataset.world=layout.world;
+ $('world').textContent=worlds[layout.world];
+ grid.style.setProperty('--size',layout.size);
+ if(scene){
+   try{scene.load(layout)}catch(error){console.warn('Using the flat board',error);useFlat()}
+ }
+ slot=0;grid.replaceChildren();
+ for(let i=0;i<count();++i){
+   const b=document.createElement('button');
+   b.type='button'; b.tabIndex=i===0?0:-1;
+   b.addEventListener('click',()=>editable?wire(i):rotate(i));
+   b.addEventListener('focus',()=>{grid.children[slot].tabIndex=-1;b.tabIndex=0;slot=i});
+   grid.append(b);
+ }
+ paint();
+}
+function paint(animate=false){
+ const masks=editable?layout.solved:state.positions;
+ litNow=lit(layout,masks);
+ if(scene)scene.update(masks,litNow,animate);
+ $('count').textContent=litNow.size;
+ $('all').textContent=' / '+count()+' lit';
+ $('moves').textContent=editable?layout.size+' × '+layout.size:state.moves;
+ $('noun').textContent=editable?'':state.moves===1?'move':'moves';
+ $('track').style.setProperty('--progress',100*litNow.size/count()+'%');
+ for(const [i,mask] of masks.entries()){
+   const b=grid.children[i],spring=i===layout.spring;
+   const directions=['north','east','south','west'].filter((_,n)=>mask&steps[n]);
+   b.dataset.on=litNow.has(i);
+   b.classList.toggle('selected',i===selected);
+   b.classList.toggle('near',editable&&selected>=0&&steps.some(d=>adjacent(selected,d,layout.size)===i&&!(layout.solved[selected]&d)));
+   b.setAttribute('aria-label',position(i)+(spring?', spring lantern':'')+(litNow.has(i)?', lit':', dark')+', '+directions.join(' and ')+(editable?i===selected?', selected':', select':spring||mask===15?'':', rotate clockwise'));
+   if(!scene)b.innerHTML=tile(mask,spring);
+ }
+ $('undo').disabled=!(editable?edits:history).length;
+ if(!editable){
+   $('hint').innerHTML=win()?icon('star')+'<span>Score</span>':icon('hint')+'<span>Hint</span>';
+   $('reset').disabled=!state.moves;
+ }
+ const label=win()?'Garden aglow · '+showCount(score(layout,state))+' points':state.moves?'Light all '+count()+' tiles · '+litNow.size+' glowing':openingTip;
+ $('line').textContent=editable?(selected<0?'Pick a tile to start a new path.':'Connect '+position(selected)+' to a highlighted neighbour.'):label;
+}
+function rotate(i,help=false){
+ const next=spin(layout,state,i,help);
+ if(next===state){
+   if(win())results();else notice(i===layout.spring?'The spring stays still. Turn a neighbour.':'All four sides are already open.');
+   return;
+ }
+ const before=litNow.size;
+ history.push(state);if(history.length>60)history.shift();
+ state=next;paint(true);remember();
+ const b=grid.children[i];b.classList.remove('helped');void b.offsetWidth;b.classList.add('helped');
+ audio.turn(litNow.size-before,layout.world);
+ if(win()){
+   const points=score(layout,state);
+   if(points>best())save(store,bestKey(layout),String(points));
+   audio.finish(layout.world);
+   clearTimeout(wonTimeout);wonTimeout=setTimeout(()=>{if(win()&&!dialog.open)results()},900);
+ }
+}
+function undo(){
+ if(editable){
+  if(!edits.length)return;
+  layout=edits.pop();selected=-1;loadBoard();saveDesign();return;
+ }
+ if(!history.length)return;
+ clearTimeout(wonTimeout);
+ // Undo moves the tile back. Keep the cost of any hints already used.
+ const old=history.pop();
+ state={positions:old.positions,moves:state.moves,hints:state.hints};
+ paint(true);remember();audio.tap();
+}
+function ask(title,note,content){
+ $('notice').hidden=true;
+ dialog.innerHTML='<div class="la-dialog">'+small('close','close','Close')+'<h2 id="question">'+title+'</h2><p>'+note+'</p>'+content+'<div id="response" role="status"></div></div>';
+ $('close').onclick=()=>dialog.close();
+ if(!dialog.open)dialog.showModal();
+ dialog.querySelector('button:not(#close):not([disabled])')?.focus({preventScroll:true});
+}
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+function reset(){
+ ask('Start again?','Your best score stays on this device. Your current moves will be cleared.',button('again','reset','Restart this puzzle','la-main')+button('stay','back','Keep playing'));
+ $('again').onclick=restart;$('stay').onclick=()=>dialog.close();
+}
+function restart(){
+ dialog.close();history=[];state=start(layout);loadBoard();remember();
+}
+function results(){
+ const points=score(layout,state);
+ if(!points)return;
+ ask('Garden aglow',state.moves+' moves · '+state.hints+' hints'+(best()?' · Best '+showCount(best()):''),'<div class="la-score">'+icon('star')+showCount(points)+'<small>points</small></div>'+button('another','play','Next garden','la-main')+button('replay','reset','Play again')+button('challenge','share','Share this puzzle'));
+ $('another').onclick=()=>{
+   dialog.close();
+   const code=encode(layout);
+   const seed=[...code].reduce((a,c)=>Math.imul(a^c.charCodeAt(0),16777619),1);
+   open(grow((layout.world+1)%3,Math.min(6,layout.size+1),seed));
+ };
+ $('replay').onclick=restart;$('challenge').onclick=share;
+}
+function open(next){
+ editable=false;previous=null;selected=-1;edits=[];history=[];
+ layout=next;state=readSave(next,get(store,savedKey(next)));
+ changeUrl();controls();loadBoard();remember();
+}
+function saveDesign(){
+ if(!save(store,'design',encode(layout)))notice('Save a copy with Share before leaving.');
+}
+function begin(){
+ const last=decode(get(store,'design'));
+ const launch=(next)=>{
+   dialog.close();previous={layout,state};editable=true;selected=-1;edits=[];layout=next;
+   controls();loadBoard();saveDesign();
+ };
+ if(last&&encode(layout)!==encode(last)){
+   ask('Which garden?','Your game progress will stay saved.',button('resume','studio','Resume saved design','la-main')+button('current','star','Edit this garden'));
+   $('resume').onclick=()=>launch(last);
+   $('current').onclick=()=>launch(layout);
+ }else{
+   launch(layout);chooseWorld();
+ }
+}
+function revise(next){
+ if(next===layout||encode(next)===encode(layout))return;
+ edits.push(layout);if(edits.length>48)edits.shift();
+ layout=next;selected=-1;loadBoard();saveDesign();audio.tap();
+}
+function wire(i){
+ if(selected===i){selected=-1;paint();return}
+ if(selected<0){selected=i;paint();audio.tap();return}
+ const next=join(layout,selected,i);
+ if(layout===next){selected=i;paint();notice('Pick a gold neighbour to connect.');return}
+ revise(next);audio.turn(1,layout.world);
+}
+function chooseWorld(){
+ ask('Choose a setting','Your paths stay in place.',[1,0,2].map(i=>
+   '<button class="la-swatch" id="world'+i+'"><i data-color="'+i+'"></i><span>'+worlds[i]+(i===1?'<small>Recommended</small>':'')+'</span>'+(layout.world===i?icon('check'):'')+'</button>').join(''));
+ worlds.forEach((_,world)=>$('world'+world).onclick=()=>{
+   dialog.close();revise({...layout,world});notice('Pick any tile to redirect a path.');
+ });
+}
+function chooseSize(){
+ ask('How big is the island?','Grow a fresh puzzle. Undo brings your old paths back.',[4,5,6].map((n,i)=>button('size'+n,'switch',n+' × '+n+' · '+['Gentle · Recommended','Winding','Intricate'][i],n===4?'la-main':'')).join(''));
+ for(const n of [4,5,6])$('size'+n).onclick=()=>{
+   dialog.close();revise(grow(layout.world,n,crypto.getRandomValues(new Uint32Array(1))[0]));
+ };
+}
+function cancel(){
+ layout=previous.layout;state=previous.state;
+ previous=null;selected=-1;editable=false;edits=[];
+ controls();loadBoard();notice(store?'Design saved separately on this device.':'Back to your game.');
+}
+function playDraft(){
+ const next=layout;
+ if(encode(next)===encode(previous.layout)){cancel();return}
+ open(next);
+}
+function share(){
+ const url=publicLink(layout);
+ ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',button('copy','link','Copy play link','la-main')+(navigator.share?button('post','share','Send to a friend'):'')+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ $('code').value=encode(layout);$('code').onclick=e=>e.currentTarget.select();
+ $('copy').onclick=async()=>{
+   try{await navigator.clipboard.writeText(url);$('response').textContent='Play link copied.'}
+   catch{
+     const input=document.createElement('input');
+     input.readOnly=true;input.value=url;input.setAttribute('aria-label','Play link');$('response').replaceChildren(input);input.select();
+   }
+ };
+ if($('post'))$('post').onclick=async()=>{
+   try{await navigator.share({title:'Lantern Atlas',text:'Can you light my garden?',url})}
+   catch(e){if(e.name!=='AbortError')$('response').textContent='Use Copy play link to share this board.'}
+ };
+ $('download').onclick=async()=>{
+   const button=$('download'); button.disabled=true;
+   try{await download(layout,script);$('response').textContent='Open the downloaded HTML in a browser to play offline.'}
+   catch{$('response').textContent='Could not prepare the file. Reload the game and try again.'}
+   finally{button.disabled=false}
+ };
+}
+function instructions(){
+ ask('Follow the light','Rotate tiles clockwise to join the golden paths. The tall spring lantern stays lit. Connect every tile to it. There is no timer.',
+ '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+button('go','play','Back to the board','la-main')+button('import','link','Open a puzzle code')+
+ '<a class="la-source" href="'+home+'sources/arcade.zip">Download source &amp; models</a>');
+ $('go').onclick=()=>dialog.close();
+ $('import').onclick=()=>{
+   ask('Open a puzzle','Paste a Lantern Atlas code or play link.','<input id="custom" autocomplete="off" spellcheck="false" aria-label="Puzzle code or play link" placeholder="v1-…" maxlength="300">'+button('go','play','Open garden','la-main'));
+   $('custom').focus();
+   $('custom').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
+   $('go').onclick=()=>{
+      const next=readCode($('custom').value);
+      if(!next){$('response').textContent='Check the code and try again.';return}
+      dialog.close();open(next);
+   };
+ };
+}
+$('sound').onclick=()=>{
+ muted=!muted;audio.enable(!muted);audio.tap();
+ const label=muted?'Turn sound on':'Mute sound';
+ $('sound').title=label;$('sound').setAttribute('aria-label',label);
+ $('sound').innerHTML=icon(muted?'quiet':'sound');
+};
+$('info').onclick=instructions;
+$('share').onclick=share;
+if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
+grid.onkeydown=e=>{
+ const bit={ArrowLeft:8,ArrowRight:2,ArrowUp:1,ArrowDown:4}[e.key];
+ if(!bit)return;
+ e.preventDefault();const to=adjacent(slot,bit,layout.size);if(to>=0)grid.children[to].focus({preventScroll:true});
+};
+document.addEventListener('keydown',e=>{
+ if(dialog.open||e.metaKey||e.altKey||e.ctrlKey)return;
+ if(e.key==='Escape'&&editable){if(selected!==-1){selected=-1;paint()}else cancel()}
+ if(e.key==='z')undo();
+ if(e.key==='h'&&!editable&&!e.repeat)$('hint').click();
+});
+controls();loadBoard();
+if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');
+else if(state.moves)notice(win()?'You already lit this garden.':'Welcome back. Your progress is saved.');

@@ -17,7 +17,7 @@ export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id
 
 const required = [
   "package.json", "package-lock.json", "index.html", "vite.config.js",
-  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs",
+  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs", "scripts/lantern.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
   "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
