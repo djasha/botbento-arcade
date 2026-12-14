@@ -83,7 +83,7 @@ export function createRescue({ stations, difficulty = "standard", finish, sound 
     return {
       score: boat.score,
       primary: `${boat.lit} / ${stations.length}`,
-      secondary: `Boost ${Math.round(boat.energy * 100)}%`,
+      secondary: `${Math.round(boat.energy * 100)}%`,
       progress: boat.distance / FINISH,
       hint: `${direction} · ${metres} m`,
     };

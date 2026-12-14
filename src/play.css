@@ -128,6 +128,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 @media(max-width:365px){
   #pad button,#pad .main-pedal{height:52px;min-width:52px;font-size:13px}
   #pad .pedals button{padding-inline:6px}
+  #stats>div{padding-inline:5px}
+  #stats>div:nth-child(2){flex:1.13}
   #stats b{font-size:13px}
   .result{padding:20px 12px}
   .result .button{font-size:13px;padding-inline:12px}

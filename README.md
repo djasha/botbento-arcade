@@ -50,6 +50,15 @@ npm run dev
 
 The build reopens each exported model, creates a portable project ZIP, bundles the games and verifies the result. Build once before development so downloads work. Use `npm run preview` to check the production build. Play requires WebGL 2. For your own host, set `ARCADE_SITE_URL` to its full HTTPS address ending in a slash before the build. Publish just `dist/` to GitHub Pages or another static host. Share a game's HTML page and cover in BotBento. Each game has its own search description and link preview.
 
+### Save one game or host a copy
+
+Choose **How to play** or finish **Remix**, then open **Download game**. In Lantern Atlas, use **Share** after choosing a garden. If you are playing inside a chat, open the game link in a browser for downloads.
+
+- **Save offline game** gives you a complete HTML file. Open it in a WebGL 2 browser. Progress stays in the browser when local storage is available. Some browsers restrict storage or file previews on phones.
+- **Hosting ZIP** includes one file named `index.html`. Upload the ZIP to a static host that accepts archives, or extract it and upload `index.html` to a site's web root. No build command, keys or backend needed. A host must permit inline scripts and styles.
+- The file contains the chosen difficulty and finish or the garden's puzzle layout. Private room invites, saved runs, chat messages, names and scores stay out of it. Downloads play solo and the action games also offer a local practice bot. Online rooms and public rankings stay on the full Arcade.
+- For automation, look up each game's `offline` entry in `artifacts/manifest.json`. Resolve the URL relative to the site root and verify the byte count and SHA-256 before using it. The source archive includes the packer and the tests.
+
 ### Optional score service
 
 Solo play, saves, bot rivals and target links work on a static host. New hosts default to local play. To run your own leaderboards and rooms, change the allowed site origins in `worker/arcade.js`, choose a unique Worker name and unused rate limit namespace numbers in a copy of `worker/wrangler.example.jsonc`, and run `npm run worker`. Deploy the resulting module with Cloudflare Workers and a SQLite Durable Object. Check account usage limits before publishing. Supply the service HTTPS origin as `VITE_ARCADE_SERVICE` when building the site. No credential belongs in the site or public project.

@@ -9,7 +9,7 @@ export const meta = {
   assetName: "Petrel rescue launch",
   assetDescription: "A ten-metre rescue boat with a flared hull, illuminated wheelhouse, deck equipment and navigation lights.",
   primaryLabel: "Beacons",
-  secondaryLabel: "Charge",
+  secondaryLabel: "Boost",
   action: "Boost",
   alt: "Slow",
   throttle: "both",

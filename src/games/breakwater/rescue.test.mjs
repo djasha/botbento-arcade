@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { meta } from "./meta.js";
 import { createRescue } from "./rescue.js";
 
 const { stations } = JSON.parse(readFileSync(new URL("./route.json", import.meta.url), "utf8"));
@@ -33,8 +34,9 @@ function run(game, steer) {
 
 test("neutral cruise, HUD and independent snapshots", () => {
   const { game } = setup();
+  assert.equal(meta.secondaryLabel,"Boost");
   assert.deepEqual(game.status(), {
-    score: 0, primary: "0 / 8", secondary: "Boost 100%", progress: 0, hint: "Ahead · 100 m",
+    score: 0, primary: "0 / 8", secondary: "100%", progress: 0, hint: "Ahead · 100 m",
   });
   const snapshot = game.inspect();
   snapshot.x = 42;
@@ -78,7 +80,7 @@ test("brake, throttle, boost depletion, release and precision brake", () => {
   assert.ok(fast > 13);
   tick(game, 120, { action: true, y: 1 });
   assert.ok(game.inspect().speed > fast);
-  assert.equal(game.status().secondary, "Boost 50%");
+  assert.equal(game.status().secondary, "50%");
   tick(game, 180, { action: true });
   assert.equal(game.inspect().energy, 0);
   tick(game, 500);
