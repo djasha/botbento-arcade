@@ -189,14 +189,14 @@ export function remix(g,initial={},chat=null) {
         <button id="share-edition" class="button soft">${action("share","Share")}</button></div>
       <h3>Keep editing in BotBento</h3><p>${keep?"Take your finish and difficulty into a private project with a bot. Your saved run stays here.":"Copy your choices to use in a BotBento chat."}</p>
       <div class="actions">${keep}<button class="button text" id="copy-choices">${action("copy","Copy choices")}</button></div>
-      <button class="button text" id="edit">${action("back","Change choices")}</button>`,"Remix "+g.title);
+      <button class="button text" id="change-choices">${action("back","Change choices")}</button>`,"Remix "+g.title);
     $("#share-edition").onclick=()=>share(path,g.title,"Play my edition of "+g.title);
     if($("#keep-edition"))$("#keep-edition").onclick=()=>{
       if(chat?.edition(editionCode(selected)))sheet.close();
       else toast("Return to the original chat or copy your choices.");
     };
     $("#copy-choices").onclick=()=>copy(choicePrompt(g,selected,document.baseURI),"Choices copied");
-    $("#edit").onclick=()=>choose(0);
+    $("#change-choices").onclick=()=>choose(0);
   }
   choose(0);
 }

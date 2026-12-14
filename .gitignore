@@ -2,6 +2,7 @@ node_modules/
 dist/
 public/sources/
 public/artifacts/
+public/offline/
 test-results/
 .env*
 .DS_Store

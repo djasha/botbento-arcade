@@ -12,7 +12,7 @@ import {designSession,undoLimit} from './design.js';
 const script=document.currentScript;
 const store=safeStore();
 const audio=chimes();
-const records=recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
+const records=script.dataset.puzzle ? recordBook(store,"","") : recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
 const requested=new URLSearchParams(location.search).get('lantern')||script.dataset.puzzle;
 const initial=decode(requested)||opening;
 const home='https://arcade.botbento.com/';

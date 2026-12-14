@@ -9,6 +9,7 @@ import { Box3, Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { zipSync } from "three/addons/libs/fflate.module.js";
+import { standalones } from "./standalone.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "lantern"];
@@ -20,7 +21,7 @@ export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id
 
 const required = [
   "package.json", "package-lock.json", "index.html", "vite.config.js",
-  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs", "scripts/lantern.mjs",
+  "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs", "scripts/lantern.mjs", "scripts/standalone.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
   "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "THIRD_PARTY.md",
@@ -189,7 +190,7 @@ export async function exportAsset(id) {
   }
 }
 
-export async function createManifest(files, archive, assets) {
+export async function createManifest(files, archive, assets, playable) {
   const pkg = JSON.parse(files["package.json"]);
   const lock = JSON.parse(files["package-lock.json"]);
   const stack = {
@@ -214,9 +215,10 @@ export async function createManifest(files, archive, assets) {
     const folder = gameFolder(id);
     games.push({
       ...meta, id, play: "?game=" + id, sharePath: id + ".html", cover: "covers/" + id + ".webp",
+      offline: { url: "offline/" + id + ".html", mediaType:"text/html", mode:"solo", ...digest(playable[id]) },
       features: id==="lantern"
         ? {saves:"local",publicScores:"opt-in opening garden",editor:true,offlineExport:"html",room:"solo"}
-        : { saves:"local", rivals:"adaptive", publicScores:"opt-in", room:"2–4 players", spectators:8 },
+        : { saves:"local", rivals:"adaptive", publicScores:"opt-in", offlineExport:"html", room:"2–4 players", spectators:8 },
       project: projectURL(id), source: repository + "/tree/main/" + folder,
       stack, license: pkg.license,
       customize: id==="lantern"?"Use Create in the game to draw new paths. Pick a setting and island size and share the resulting link. Edit src/lantern/board.js for game rules.":"Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
@@ -249,13 +251,15 @@ async function pack() {
   const archive = zipSources(files);
   const assets = {};
   for (const id of ids) assets[id] = await exportAsset(id);
-  const manifest = await createManifest(files, archive, assets);
-  for (const name of ["artifacts", "sources"]) {
+  const playable = await standalones(files);
+  const manifest = await createManifest(files, archive, assets, playable);
+  for (const name of ["artifacts", "sources", "offline"]) {
     const dir = resolve(root, "public", name);
     await mkdir(dir, { recursive: true });
     assert((await lstat(dir)).isDirectory(), "Invalid output folder: " + name);
   }
   for (const game of manifest.games) {
+    await writeFile(resolve(root,"public",game.offline.url),playable[game.id]);
     await writeFile(resolve(root, "public", game.asset.url), assets[game.id].bytes);
     console.log(game.title, game.asset.bytes, "bytes,", game.asset.triangles, "triangles");
   }

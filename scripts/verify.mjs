@@ -144,9 +144,16 @@ async function verify() {
       assert.equal(geometry.triangles, stl.readUInt32LE(80), "Mismatch between solid exports");
     }
   }
-  const assets = {};
+  const assets = {}, playable = {};
   for (const game of manifest.games) {
     const { id, asset } = game;
+    const portable = output(localPath(game.offline.url, mount));
+    assert.equal(game.offline.sha256, digest(portable).sha256, "Stale portable game: " + id);
+    const html = portable.toString("utf8");
+    assert(html.includes(id==="lantern" ? "<script data-puzzle=" : '<script data-race="'+id+'" data-finish="standard-'));
+    assert.equal(html.match(/<\/script>/gi)?.length,1);
+    assert(html.includes("connect-src 'none'") && !/<script[^>]*\ssrc=/i.test(html));
+    playable[id] = portable;
     const play = new URL(game.play, mount);
     assert(localPath(play) === "index.html" && play.searchParams.get("game") === id, "Invalid play link: " + id);
     assert.equal(localPath(game.sharePath,mount),id+".html");
@@ -161,10 +168,10 @@ async function verify() {
     assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
     assets[id] = { bytes, geometry };
   }
-  const expected = await createManifest(inputs, source, assets);
+  const expected = await createManifest(inputs, source, assets, playable);
   assert.deepEqual(manifest, expected, "Manifest has stale metadata, links, versions or asset counts");
   for (const name of files.keys()) {
-    if (/^(?:artifacts|covers|sources|models)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
+    if (/^(?:artifacts|covers|sources|models|offline)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
   }
   console.log("Verified", resources, "web resources,", ids.length, "play links and GLBs,",
     Object.keys(inputs).length, "source files and their checksums.");

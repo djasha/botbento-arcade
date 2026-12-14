@@ -14,7 +14,9 @@ let beaconModels;
 export async function prepare() {
   const loader = new GLTFLoader();
   beaconModels = await Promise.all(['iris', 'iris-six'].map(async name => {
-    const { scene } = await loader.loadAsync('./models/' + name + '.glb');
+    const { scene } = typeof __SOLO_OPTICS__ === "undefined"
+      ? await loader.loadAsync('./models/' + name + '.glb')
+      : await loader.parseAsync(Uint8Array.from(atob(__SOLO_OPTICS__[name]), ch => ch.charCodeAt(0)).buffer, '');
     const part = scene.getObjectByProperty('isMesh', true);
     part.updateWorldMatrix(true, false);
     const geometry = part.geometry.clone().applyMatrix4(part.matrixWorld);

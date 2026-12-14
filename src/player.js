@@ -12,6 +12,8 @@ import { leaderboard, lobby } from "./social.js";
 
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
+  const portable=entry.mode==="portable";
+  const home=portable?"https://arcade.botbento.com/":"./";
   document.title=g.title+" · BotBento Arcade";
   document.body.className="game";
   app.innerHTML=`
@@ -19,7 +21,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <img class="poster" src="${g.cover}" alt="">
       <canvas id="world" aria-label="${g.title}, a 3D ${g.genre.toLowerCase()} game"></canvas>
       <div class="hudtop">
-        <a class="round" href="./" aria-label="Back to arcade">${icon("back")}</a>
+        <a class="round" href="${home}" aria-label="Back to arcade">${icon("back")}</a>
         <div id="stats" hidden>
           <div><small>Score</small><b id="score">0</b></div>
           <div><small>${g.primaryLabel}</small><b id="primary"></b></div>
@@ -45,15 +47,15 @@ export async function run(edition, entry = {mode:"menu"}){
   const root=$(".stage"),canvas=$("#world"),overlay=$("#overlay"),pad=$("#pad");
   const storage=store();
   const saves=checkpoints(storage,edition);
-  const online=connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
-  let invite=fromInvite(location.hash);
+  const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
+  let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
   let lastBest=null;
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
   const listener=new AbortController();
   const signal=listener.signal;
-  const chat=chatShare(window, signal);
+  const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
   const audio=makeAudio(storage);
   const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal});
@@ -92,10 +94,10 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function shareRun(score){
     const path=playLink(g,{...edition,target:score||target});
-    return share(path,g.title,score?"Can you beat "+points(score)+" in "+g.title+"?":g.objective);
+    return share(portable?new URL(path,home).href:path,g.title,score?"Can you beat "+points(score)+" in "+g.title+"?":g.objective);
   }
   function showIntro(){
-    invite=fromInvite(location.hash);
+    invite=portable?null:fromInvite(location.hash);
     saved=saves.resume();
     state("ready");
     const intro=saved?"Continue your "+points(saved.score)+"-point run on this device.":target?"Score more than "+points(target)+" to win this challenge.":g.objective;
@@ -174,7 +176,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
-      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${chat?"":'<a href="./" class="button text">Exit to arcade</a>'}</div></div>`;
+      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
     $("#resume").onclick=begin;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
@@ -215,7 +217,10 @@ export async function run(edition, entry = {mode:"menu"}){
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
     $("#challenge").onclick=()=>shareRun(score);
-    $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition,chat)};
+    if(portable){
+      $("#edit").textContent="Play online";
+      $("#edit").onclick=()=>location.assign(new URL(playLink(g,edition,true),home));
+    }else $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition,chat)};
   }
   function soundLabel(){
     const b=$("#audio");
