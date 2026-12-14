@@ -7,6 +7,7 @@ import {chatShare} from '../invite.js';
 import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
 import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
+import {designSession,undoLimit} from './design.js';
 
 const script=document.currentScript;
 const store=safeStore();
@@ -29,6 +30,7 @@ document.body.innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"><
 '<div id="base"><div id="line" role="status" aria-live="polite"></div><div class="la-bar" id="bar"></div></div>'+
 '<div id="notice" role="status" hidden></div><dialog aria-labelledby="question" id="ask"></dialog></main>';
 const $=name=>document.getElementById(name);
+$('share').setAttribute('aria-label','Share');
 const atlas=$('atlas'),grid=$('tiles'),dialog=$('ask'),bar=$('bar'),stage=$('stage');
 const savedKey=layout=>'save:'+encode(layout);
 const bestKey=layout=>'best:'+encode(layout);
@@ -36,6 +38,7 @@ let layout=initial,state=readSave(initial,get(store,savedKey(initial)));
 let litNow,editable=false,selected=-1,edits=[],history=[],previous,scene,slot=0,timeout,wonTimeout;
 history=records.open(layout,state);
 let muted=true;
+let design, designState, inChat=false;
 let saveWarning=false;
 function notice(value){
  clearTimeout(timeout);$('notice').hidden=false;$('notice').textContent=value;
@@ -64,6 +67,7 @@ function changeUrl(){
  if(location.protocol==='file:')return;
  const url=new URL(location.href);
  url.searchParams.set('lantern',encode(layout));
+ if(url.hash==='#create')url.hash='';
  try{window.history.replaceState(null,'',url)}catch{}
 }
 function controls(){
@@ -187,31 +191,39 @@ function results(){
  $('replay').onclick=restart;$('challenge').onclick=share;
 }
 function open(next){
+ removeEventListener('beforeunload',warnBeforeLeaving);
+ design=designState=undefined;
  editable=false;previous=null;selected=-1;edits=[];history=[];
  layout=next;state=readSave(next,get(store,savedKey(next)));
  history=records.open(layout,state);
  changeUrl();controls();loadBoard();remember();
 }
 function saveDesign(){
- if(!save(store,'design',encode(layout)))notice('Save a copy with Share before leaving.');
+ designState=design.write(layout,edits);
+ if(pendingDesign())addEventListener('beforeunload',warnBeforeLeaving);
+ else removeEventListener('beforeunload',warnBeforeLeaving);
+ if(designState==='changed')notice('Another tab saved this garden. Share your version to keep a copy.');
+ if(designState==='unavailable')notice('Save a copy with Share before leaving.');
 }
 function begin(){
- const last=decode(get(store,'design'));
+ design=designSession(store,layout);designState=undefined;
+ const last=design.draft;
  const launch=(next)=>{
-   dialog.close();previous={layout,state};editable=true;selected=-1;edits=[];layout=next;
-   controls();loadBoard();saveDesign();
+   dialog.close();previous={layout,state};editable=true;selected=-1;
+   edits=next===last?design.undo.slice():last&&encode(last)!==encode(next)?[last]:[];
+   layout=next;controls();loadBoard();
  };
  if(last&&encode(layout)!==encode(last)){
    ask('Which garden?','Your game progress will stay saved.',button('resume','studio','Resume saved design','la-main')+button('current','star','Edit this garden'));
    $('resume').onclick=()=>launch(last);
    $('current').onclick=()=>launch(layout);
  }else{
-   launch(layout);chooseWorld();
+   launch(last||layout);chooseWorld();
  }
 }
 function revise(next){
  if(next===layout||encode(next)===encode(layout))return;
- edits.push(layout);if(edits.length>48)edits.shift();
+ edits.push(layout);if(edits.length>undoLimit)edits.shift();
  layout=next;selected=-1;loadBoard();saveDesign();audio.tap();
 }
 function wire(i){
@@ -234,19 +246,40 @@ function chooseSize(){
    dialog.close();revise(grow(layout.world,n,crypto.getRandomValues(new Uint32Array(1))[0]));
  };
 }
+function pendingDesign(){
+ return editable&&(designState==='changed'||designState==='unavailable');
+}
+function leaveDesign(next){
+ if(!pendingDesign()){next();return}
+ ask('Keep this design?','Your changes are only in this tab. Save a copy before leaving.',button('save-design','save','Keep a copy','la-main')+button('back-to-editor','studio','Keep editing')+button('discard','close','Leave without saving'));
+ $('save-design').onclick=share;
+ $('back-to-editor').onclick=()=>dialog.close();
+ $('discard').onclick=()=>{dialog.close();next()};
+}
 function cancel(){
+ leaveDesign(()=>{
+ removeEventListener('beforeunload',warnBeforeLeaving);
  layout=previous.layout;state=previous.state;
  previous=null;selected=-1;editable=false;edits=[];
- controls();loadBoard();notice(store?'Design saved separately on this device.':'Back to your game.');
+ if(location.hash==='#create')changeUrl();
+ controls();loadBoard();notice(designState==='saved'?'Design saved separately on this device.':'Back to your game.');
+ design=designState=undefined;
+ });
 }
 function playDraft(){
  const next=layout;
  if(encode(next)===encode(previous.layout)){cancel();return}
+ // The play URL contains the complete design. It can be copied even if
+ // this browser could not save the editor draft.
  open(next);
 }
 function share(){
  const url=publicLink(layout);
- ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',button('copy','link','Copy play link','la-main')+(navigator.share?button('post','share','Send to a friend'):'')+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ ask('Share your garden','Everyone starts with the same puzzle. Your progress stays private.',(inChat?button('draft','share','Share in this chat','la-main'):'')+button('copy','link','Copy play link',inChat?'':'la-main')+(navigator.share?button('post','share','Send to a friend'):'')+button('download','save','Save offline game')+'<details><summary>Puzzle code</summary><input id="code" aria-label="Puzzle code" readonly></details>');
+ if($('draft'))$('draft').onclick=()=>{
+   if(chat?.garden(encode(layout)))dialog.close();
+   else $('response').textContent='Return to the original chat or copy the play link.';
+ };
  $('code').value=encode(layout);$('code').onclick=e=>e.currentTarget.select();
  $('copy').onclick=async()=>{
    try{await navigator.clipboard.writeText(url);$('response').textContent='Play link copied.'}
@@ -317,7 +350,7 @@ function instructions(){
    $('go').onclick=()=>{
       const next=readCode($('custom').value);
       if(!next){$('response').textContent='Check the code and try again.';return}
-      dialog.close();open(next);
+      dialog.close();leaveDesign(()=>open(next));
    };
  };
 }
@@ -333,6 +366,7 @@ const frameEvents = new AbortController();
 const chat = chatShare(window,frameEvents.signal);
 if(chat){
  $('la-home').style.visibility='hidden';
+ chat.listen(active=>{inChat=active});
  chat.onVisibility(visible=>{
    scene?.visible(visible);
    audio.enable(visible&&!muted);
@@ -350,6 +384,9 @@ document.addEventListener('keydown',e=>{
  if(e.key==='z')undo();
  if(e.key==='h'&&!editable&&!e.repeat)$('hint').click();
 });
+function warnBeforeLeaving(event){
+ if(pendingDesign()){event.preventDefault();event.returnValue=true}
+}
 controls();loadBoard();
 if(location.hash==='#create')begin();
 else if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');

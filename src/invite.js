@@ -62,6 +62,12 @@ export function chatShare(win, signal) {
       callback(active);
       return () => listeners.delete(callback);
     },
+    garden(code) {
+      if (!active || signal.aborted || typeof code !== "string" ||
+          !/^v1-[012][456][0-9a-z]-[1-9a-f]{16,36}$/.test(code)) return false;
+      send({ type: "botbento.arcade.garden.v1", code });
+      return true;
+    },
     draft(mode, token) {
       if (!active || signal.aborted || !["race", "watch"].includes(mode) ||
           typeof token !== "string" || !key.test(token)) return false;

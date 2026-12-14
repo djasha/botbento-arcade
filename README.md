@@ -6,10 +6,10 @@ Six original browser games. [Play the collection](https://arcade.botbento.com/) 
 | --- | --- | --- | --- |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Ionwake](https://arcade.botbento.com/ionwake.html) | Cross a mirror sea in a six-kilometre hover race | Saltskimmer 27 | [Course, ship and water](src/games/ionwake/) |
-| [Coastline](https://djasha.github.io/botbento-arcade/?game=coastline) | Reach the lighthouse before time runs out | Mistral GT | [Road and handling](src/games/coastline/) |
-| [Skyloom](https://djasha.github.io/botbento-arcade/?game=skyloom) | Fly through 32 arches | Glasswing | [Gardens and flight](src/games/skyloom/) |
-| [Afterglow](https://djasha.github.io/botbento-arcade/?game=afterglow) | Deliver mail across the roofs of Bellora | Pip | [Course and character](src/games/afterglow/) |
-| [Breakwater](https://djasha.github.io/botbento-arcade/?game=breakwater) | Relight eight navigation beacons | Petrel | [Swell, rescue and route](src/games/breakwater/) |
+| [Coastline](https://arcade.botbento.com/coastline.html) | Reach the lighthouse before time runs out | Mistral GT | [Road and handling](src/games/coastline/) |
+| [Skyloom](https://arcade.botbento.com/skyloom.html) | Fly through 32 arches | Glasswing | [Gardens and flight](src/games/skyloom/) |
+| [Afterglow](https://arcade.botbento.com/afterglow.html) | Deliver mail across the roofs of Bellora | Pip | [Course and character](src/games/afterglow/) |
+| [Breakwater](https://arcade.botbento.com/breakwater.html) | Relight eight navigation beacons | Petrel | [Swell, rescue and route](src/games/breakwater/) |
 
 ## Play
 
@@ -23,7 +23,7 @@ Choose a thumbnail and press **Play now**. For the five action games, use the ar
 
 ## Lantern Atlas
 
-Tap or click tiles to carry light from the spring across the island. Use **Create** to choose a setting, connect adjacent tiles and play a new puzzle. Share a link, send a puzzle code or download the complete game as a single offline HTML file. The link encodes the board. Progress and designs stay in your browser.
+Tap or click tiles to carry light from the spring across the island. Use **Create** to choose a setting, connect adjacent tiles and play a new puzzle. Share a link, send a puzzle code or download the complete game as a single offline HTML file. The link encodes the board. Your progress stays private. Each original garden keeps a separate draft in this browser, with up to 48 edits to undo. Reopen the same link and choose **Create → Resume saved design** to pick up where you left off. If a different tab saved first or storage is unavailable, use **Share → Save offline game** to keep your copy.
 
 The opening garden has a public leaderboard. Open **How to play** or finish the garden, then choose **Leaderboard**. Posting is optional. Custom gardens and offline copies keep scores locally. Use **Remove my score** on the same device to clear a submission. The [lamp](src/lantern/lamp.js) accepts a color and the geometry of the [six-hole lens](public/models/iris-six.glb).
 
