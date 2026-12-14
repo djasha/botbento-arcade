@@ -54,6 +54,7 @@ export async function run(edition, entry = {mode:"menu"}){
   const listener=new AbortController();
   const signal=listener.signal;
   const chat=chatShare(window, signal);
+  if(chat)$(".hudtop a").style.visibility="hidden";
   const audio=makeAudio(storage);
   const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal});
   const fields=Object.fromEntries(["score","primary","secondary","hint","progress","stats","pause","controls"].map(k=>[k,$("#"+k)]));
@@ -68,10 +69,11 @@ export async function run(edition, entry = {mode:"menu"}){
     fields.hint.hidden=mode!=="play"||!status.hint;
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
     if(race)race.send(status, log);
-    rivals.hidden=!rival;
-    if(rival){
+    rivals.hidden=!rival&&!race;
+    if(race)set(rivals,race.line());
+    else if(rival){
       const r=rival.snapshot();
-      set(rivals,(race?race.line()+"    ·    ":"")+(rival.source==="best"?"Best replay":"Pace bot")+"  "+points(r.score)+(r.finished?" ✓":""));
+      set(rivals,(rival.source==="best"?"Best replay":"Pace bot")+"  "+points(r.score)+(r.finished?" ✓":""));
     }
   }
   function state(next){
@@ -122,7 +124,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function openRoom(token){
     audio.unlock();
-    lobby(edition,online,token,room=>startRun({room,bot:true}),audio.unlock,chat);
+    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat);
   }
   window.addEventListener("hashchange",()=>{
     if(mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -144,7 +146,7 @@ export async function run(edition, entry = {mode:"menu"}){
     race?.stop();
     race=room;
     log=resume?.log??createReplay(g.id,difficulty);
-    rival=(bot||resume?.bot)?createRival(g.id,difficulty,room?{}:{bestReplay:saves.top()?.log}):null;
+    rival=(bot||resume?.bot)?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
     if(resume){
       restoring=true;
       try{
@@ -159,6 +161,7 @@ export async function run(edition, entry = {mode:"menu"}){
     audio.unlock();
     document.activeElement?.blur();
     state("play");
+    if (chat?.hidden || document.hidden) { pause(); return; }
     updateHud();
     schedule();
   }
@@ -171,7 +174,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
-      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button><a href="./" class="button text">Exit to arcade</a></div></div>`;
+      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${chat?"":'<a href="./" class="button text">Exit to arcade</a>'}</div></div>`;
     $("#resume").onclick=begin;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
@@ -195,20 +198,22 @@ export async function run(edition, entry = {mode:"menu"}){
     highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
     state("ended");
     set(fields.score,points(score));
+    const checkpoint = race ? saves.resume() : null;
     const caption=target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
       ${versus?'<small class="save-note">'+versus+'</small>':''}
-      ${race?'<small id="race-summary" role="status"></small>':''}
-      <div class="actions"><button id="again" class="button bright">${action("replay",race?"Play solo":"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
+      ${race?'<section class="room-result"><b>Room standings</b><small id="race-summary" role="status"></small></section>':''}
+      <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
       <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button><button id="modes" class="button text">Menu</button></div>
     </div>`;
     if(race)set($("#race-summary"),race.outcome());
     if($("#scores"))$("#scores").onclick=showScores;
     $("#modes").onclick=()=>{race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
-    set($(".result h2"),title);set($(".result p"),detail);
-    $("#again").onclick=begin;
+    set($(".result h2"),race?"Race complete":title);
+    set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
+    $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
     $("#challenge").onclick=()=>shareRun(score);
     $("#edit").onclick=async()=>{const {remix}=await import("./gallery.js");remix(g,edition)};
   }
@@ -245,11 +250,11 @@ export async function run(edition, entry = {mode:"menu"}){
     stage.resize();game.render(0,mode);stage.draw();
   });
   function schedule(){
-    if(!pendingFrame&&!disposed&&!document.hidden)pendingFrame=requestAnimationFrame(frame);
+    if(!pendingFrame&&!disposed&&!document.hidden&&!chat?.hidden)pendingFrame=requestAnimationFrame(frame);
   }
   function frame(now){
     pendingFrame=0;
-    if(disposed||document.hidden||!game||mode==="paused")return;
+    if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
     const playing=mode==="play";
     if(!playing&&mode!=="ready")return;
     if(!playing&&last&&now-last<1000/25){schedule();return}
@@ -276,7 +281,7 @@ export async function run(edition, entry = {mode:"menu"}){
   $("#controls").onclick=help;
   $("#pause").onclick=pause;
   const full=$("#full");
-  if(!document.fullscreenEnabled)full.hidden=true;
+  if(chat||!document.fullscreenEnabled)full.hidden=true;
   else {
     full.onclick=async()=>{
       try{
@@ -289,6 +294,10 @@ export async function run(edition, entry = {mode:"menu"}){
       full.setAttribute("aria-label",full.title);
     },{signal});
   }
+  chat?.onVisibility(visible=>{
+    if(!visible){pause();cancelAnimationFrame(pendingFrame);pendingFrame=0}
+    else if(mode==="ready"){last=0;schedule()}
+  });
   window.addEventListener("blur",pause,{signal});
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden)pause();

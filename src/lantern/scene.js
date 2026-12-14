@@ -77,6 +77,10 @@ export function mount(canvas,frame,grid){
  canvas.addEventListener('webglcontextrestored',fit);
  renderId=requestAnimationFrame(draw);
  return {
+   visible(show){
+     if(!show){cancelAnimationFrame(renderId);renderId=0;}
+     else if(!renderId){fit();renderId=requestAnimationFrame(draw);}
+   },
    load(layout){
      n=layout.size;
      release(root);

@@ -21,16 +21,42 @@ export async function viewerLink(race) {
 // enters the game, and no links are sent until a player presses Share.
 const appOrigin = "https://app.botbento.com";
 export function chatShare(win, signal) {
-  if (!win.parent || win.parent === win || win.location.origin !== "https://arcade.botbento.com") return null;
-  let active = false;
+  if (!win.parent || win.location.origin !== "https://arcade.botbento.com") return null;
+  const native = win.parent === win && /\bBotBentoArcade\/1\b/.test(win.navigator?.userAgent || "") &&
+    typeof win.ReactNativeWebView?.postMessage === "function";
+  if (win.parent === win && !native) return null;
+  const send = data => native
+    ? win.ReactNativeWebView.postMessage(JSON.stringify(data))
+    : win.parent.postMessage(data, appOrigin);
+  let active = false, visible = true;
+  const visibility = new Set();
   const listeners = new Set();
-  win.addEventListener("message", e => {
-    if (e.source !== win.parent || e.origin !== appOrigin || e.data?.type !== "botbento.arcade.chat.v1") return;
-    active = e.data.enabled === true;
+  function receive(e) {
+    let data = e.data;
+    if (native) {
+      if (typeof data !== "string" || data.length > 128 || (e.source && e.source !== win)) return;
+      try { data = JSON.parse(data); } catch { return; }
+    } else if (e.source !== win.parent || e.origin !== appOrigin) return;
+    if (data?.type !== "botbento.arcade.chat.v1") return;
+    if (typeof data.visible === "boolean" && visible !== data.visible) {
+      visible = data.visible;
+      for (const callback of visibility) callback(visible);
+    }
+    const enabled = visible && data.enabled === true;
+    if (active === enabled) return;
+    active = enabled;
     for (const callback of listeners) callback(active);
-  }, {signal});
-  win.parent.postMessage({type: "botbento.arcade.ready.v1"}, appOrigin);
+  }
+  win.addEventListener("message", receive, {signal});
+  if (native) win.document.addEventListener("message", receive, {signal});
+  send({type: "botbento.arcade.ready.v1"});
   return {
+    get hidden() { return !visible; },
+    onVisibility(callback) {
+      visibility.add(callback);
+      if (!visible) callback(false);
+      return () => visibility.delete(callback);
+    },
     listen(callback) {
       listeners.add(callback);
       callback(active);
@@ -39,7 +65,7 @@ export function chatShare(win, signal) {
     draft(mode, token) {
       if (!active || signal.aborted || !["race", "watch"].includes(mode) ||
           typeof token !== "string" || !key.test(token)) return false;
-      win.parent.postMessage({ type: "botbento.arcade.draft.v1", mode, token }, appOrigin);
+      send({ type: "botbento.arcade.draft.v1", mode, token });
       return true;
     },
   };

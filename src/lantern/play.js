@@ -3,6 +3,7 @@ import {opening,openingTip,worlds,encode,decode,lit,start,spin,readSave,hint,sco
 import {mount} from './scene.js';
 import {icon,tile} from './icons.js';
 import {chimes} from './sound.js';
+import {chatShare} from '../invite.js';
 import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
 import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
@@ -328,7 +329,16 @@ $('sound').onclick=()=>{
 };
 $('info').onclick=instructions;
 $('share').onclick=share;
-if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
+const frameEvents = new AbortController();
+const chat = chatShare(window,frameEvents.signal);
+if(chat){
+ $('la-home').style.visibility='hidden';
+ chat.onVisibility(visible=>{
+   scene?.visible(visible);
+   audio.enable(visible&&!muted);
+ });
+ addEventListener('pagehide',e=>{if(!e.persisted)frameEvents.abort()});
+}else if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
 grid.onkeydown=e=>{
  const bit={ArrowLeft:8,ArrowRight:2,ArrowUp:1,ArrowDown:4}[e.key];
  if(!bit)return;

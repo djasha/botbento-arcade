@@ -64,3 +64,49 @@ test("no idle view traffic, late and paused sync, one finish and no spectator co
   assert.deepEqual(events.map(e=>[e.type,e.run.ticks]),[["view",25],["view",26],["view",26],["finish",27],["view",27]]);
   s.roster(9);s.sync();assert.equal(events.length,5);
 });
+test("native WebView enables only in the Arcade shell and sends an unsent invitation",()=>{
+  const messages=[];
+  const win=Object.assign(new EventTarget(),{
+    location:{origin:"https://arcade.botbento.com"},
+    navigator:{userAgent:"Browser"},
+    document:new EventTarget(),
+    ReactNativeWebView:{postMessage:json=>messages.push(JSON.parse(json))}
+  });
+  win.parent=win;
+  const ctl=new AbortController();
+  assert.equal(chatShare(win,ctl.signal),null);
+  win.navigator.userAgent+=" BotBentoArcade/1";
+  const bridge=chatShare(win,ctl.signal);
+  assert.equal(bridge.draft("watch",token),false);
+  const channel=(target,data,source)=>target.dispatchEvent(Object.assign(new Event("message"),{data,source}));
+  const availability=enabled=>JSON.stringify({type:"botbento.arcade.chat.v1",enabled});
+  channel(win.document,"{");
+  channel(win.document,availability(true),{});
+  assert.equal(bridge.draft("watch",token),false);
+  channel(win.document,availability(true));
+  assert.equal(bridge.draft("watch",token),true);
+  channel(win,availability(false));
+  assert.equal(bridge.draft("race",token),false);
+  channel(win,availability(true));
+  ctl.abort();
+  assert.equal(bridge.draft("race",token),false);
+  assert.deepEqual(messages,[{type:"botbento.arcade.ready.v1"},{type:"botbento.arcade.draft.v1",mode:"watch",token}]);
+});
+test("minimizing suspends the surface and its draft permission until reopened",()=>{
+ const win=Object.assign(new EventTarget(),{
+   parent:{postMessage(){}},location:{origin:"https://arcade.botbento.com"}
+ });
+ const ctl=new AbortController(),bridge=chatShare(win,ctl.signal);
+ const states=[];
+ const send=(visible,source=win.parent)=>win.dispatchEvent(Object.assign(new Event("message"),{
+   data:{type:"botbento.arcade.chat.v1",visible,enabled:true},source,origin
+ }));
+ bridge.onVisibility(v=>states.push(v));
+ send(true);send(false,{});assert.equal(bridge.hidden,false);
+ send(false);send(false);
+ assert.equal(bridge.hidden,true);
+ assert(!bridge.draft("race",token));
+ send(true);
+ assert.equal(bridge.hidden,false);assert(bridge.draft("race",token));
+ ctl.abort();send(false);assert.deepEqual(states,[false,true]);
+});

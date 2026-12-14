@@ -1,5 +1,6 @@
 import "./play.css";
 import "./spectate.css";
+import { chatShare } from "./invite.js";
 import { points, pretty, seed } from "./catalog.js";
 import { app, icon, iconBtn, reduced, toast, $ } from "./ui.js";
 import { createStage, loadGame } from "./scene.js";
@@ -39,6 +40,8 @@ export async function watch(edition, watchKey) {
   const url = watchUrl(service, g.id, difficulty, watchKey);
   const listener = new AbortController();
   const { signal } = listener;
+  const chat = chatShare(window, signal);
+  if (chat) $(".watch-top a").style.visibility="hidden";
   let socket, timer, ticker, frameId = 0, last = 0, disposed = false;
   let link = "connecting", attempts = 0, started = false, startedAt = null;
   let roster = [], host = null, picked = null, current = null, since = performance.now();
@@ -151,11 +154,11 @@ export async function watch(edition, watchKey) {
   }
 
   function schedule() {
-    if (!frameId && game && !disposed && !document.hidden) frameId = requestAnimationFrame(frame);
+    if (!frameId && game && !disposed && !document.hidden && !chat?.hidden) frameId = requestAnimationFrame(frame);
   }
   function frame(now) {
     frameId = 0;
-    if (disposed || document.hidden) return;
+    if (disposed || document.hidden || chat?.hidden) return;
     const active = phase === "playing" || phase === "catching";
     if (!active && last && now - last < 1000 / 25) { schedule(); return; }
     const dt = last ? Math.min(.1, (now - last) / 1000) : 0;
@@ -204,7 +207,7 @@ export async function watch(edition, watchKey) {
   });
 
   const full = $("#watch-full");
-  if (!document.fullscreenEnabled) full.hidden = true;
+  if (chat || !document.fullscreenEnabled) full.hidden = true;
   else {
     full.onclick = async () => {
       try {
@@ -220,13 +223,15 @@ export async function watch(edition, watchKey) {
   if (!url) { unavailable("Watching is unavailable", "This copy of the arcade has no live service for this link."); return stop; }
 
   retryButton.onclick = () => { attempts = 0; since = performance.now(); link = "connecting"; connect(); };
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { cancelAnimationFrame(frameId); frameId = 0; return; }
+  function visibility() {
+    if (document.hidden || chat?.hidden) { cancelAnimationFrame(frameId); frameId = 0; return; }
     last = 0;
     since = performance.now();
     if (link === "retrying" || link === "failed") retryButton.onclick();
     else refresh();
-  }, { signal });
+  }
+  chat?.onVisibility(visibility);
+  document.addEventListener("visibilitychange", visibility, {signal});
   window.addEventListener("pagehide", e => { if (!e.persisted) stop(); }, { signal });
   window.addEventListener("hashchange", () => { stop(); location.reload(); }, { signal });
   canvas.addEventListener("webglcontextlost", e => {
