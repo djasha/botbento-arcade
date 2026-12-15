@@ -18,6 +18,7 @@ for (const name of ["iris", "iris-six"]) {
 }
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
+  if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";

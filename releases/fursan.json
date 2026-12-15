@@ -3,30 +3,30 @@
   "id": "fursan",
   "title": "Fursan Al-Hasanat",
   "titleAr": "فُرسان الحسنات",
-  "version": "0.2.0-alpha",
-  "releasedAt": "2026-12-15",
+  "version": "0.3.0-alpha",
+  "releasedAt": "2026-12-16",
   "status": "In development",
   "genre": "Action adventure",
   "accent": "#c9973e",
   "creator": "BotBento Studios",
-  "tagline": "Three paths of honor across golden-hour Al-Mawrid.",
-  "description": "A story-driven 3D historical action-adventure inspired by timeless values of justice, responsibility, and protection. Built in Unity 6 URP with rigged hero knights, 2K PBR environments, mounted exploration, and a cohesive three-act Arabic campaign.",
-  "engine": "Unity 6 URP (V2) · Three.js (V1)",
+  "tagline": "Follow a lost brass seal from the rooftops to the water market.",
+  "description": "Choose one of three knights in Al-Mawrid at sunset. Ask Suha about a lost seal, identify its owner, divide six portions of water fairly and ride through the citadel gate to reach Rabab’s orchard. The first mission is in private testing.",
+  "engine": "Unity 6 · Universal Render Pipeline",
   "platforms": [
-    "Desktop",
-    "WebGL (planned)",
-    "Android / iOS (planned)"
+    "Linux build",
+    "WebGL in testing"
   ],
   "highlights": [
-    "Three playable Fursan paths: Justice, Responsibility, and Protection",
-    "Cohesive 3-act story with branching dialogue and 65s opening cinematic",
-    "Rigged 3D PBR knights, Arabian warhorse, citadel gatehouse, and golden-hour souk",
-    "Full bilingual UI and configurable audio modes (full, vocal, ambient)"
+    "Choose the knight of Justice, Responsibility or Protection",
+    "Explore the shaded market, water channel and gate on foot or horseback",
+    "Find the engraving and solve the three-jar puzzle",
+    "Hear an original score, courtyard ambience and hoofbeats",
+    "Arabic dialogue and a 12-second opening with English subtitles"
   ],
   "repository": "https://github.com/djasha/botbento-fursan",
   "repoVisibility": "private",
   "license": "UNLICENSED",
-  "project": "https://app.botbento.com/projects/fursan-al-hasanat",
+  "project": null,
   "playUrl": null,
   "cover": {
     "url": "releases/fursan-cover.webp",
@@ -36,13 +36,59 @@
   },
   "gallery": [
     {
-      "url": "releases/fursan-3d-cast.webp",
-      "caption": "V2 3D PBR heroes, Arabian warhorse, citadel gatehouse, courtyard house, NPCs, and straight saif (EEVEE turntables)",
-      "bytes": 92198,
-      "sha256": "a6446726d7337827f9c7ea82107f5943fc76ff4bf74c1695aa7eb653be616a67"
+      "url": "releases/fursan-unity-rooftop.webp",
+      "caption": "On the ramparts above Al-Mawrid",
+      "bytes": 221340,
+      "sha256": "231019e09d596d4d8092cc66e8ee86a01b6ad340ec16f453b8630a55a2da9180"
+    },
+    {
+      "url": "releases/fursan-unity-bazaar.webp",
+      "caption": "The canal and the water seller’s stall",
+      "bytes": 183838,
+      "sha256": "655edc914e4c5dd2eded8bb88b5ff1633b42321ab627422985b97bf0fc6bce83"
+    },
+    {
+      "url": "releases/fursan-unity-souk.webp",
+      "caption": "Under the woven awnings at the water market",
+      "bytes": 179050,
+      "sha256": "c4c9d7dc9fdac84d18aeae65fd47e906b303a43391ae56366d7d014afae0141e"
+    },
+    {
+      "url": "releases/fursan-unity-horse-gate.webp",
+      "caption": "The emerald knight and the mare at the gate",
+      "bytes": 92450,
+      "sha256": "63e561b71b9ef5755ccb0932a25982126bcb8948e595720e62ece2429a8eba1c"
+    },
+    {
+      "url": "releases/fursan-unity-skyline.webp",
+      "caption": "The skyline at sunset",
+      "bytes": 201426,
+      "sha256": "5c1c5ba594ed7dcb21df3a0f5d0da8b45aa82be765b271c6c86a48d6c54256a7"
+    },
+    {
+      "url": "releases/fursan-unity-portrait.webp",
+      "caption": "The ivory knight on the citadel rampart",
+      "bytes": 139030,
+      "sha256": "0e54e8b9fb83bf96d1d613a3c860ea5ec033d46b6c698d0d5157351a8f632598"
     }
   ],
   "changelog": [
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-16",
+      "sections": [
+        {
+          "title": "The water seller’s pledge",
+          "items": [
+            "One quest links the rampart, market and orchard. Choose a knight, return the seal, share the water and ride to Rabab.",
+            "The Unity scene now includes a carved well, animated cloth, shaded stalls, moving water and a rigged mare.",
+            "A street map follows the rider through the souk. Each knight has a separate mission checkpoint.",
+            "Switch between the original score, ambient sound and silence. Listen for hoofbeats and the canal as you approach the water.",
+            "Six in-engine views show the private test level. These are captures from Unity on Linux."
+          ]
+        }
+      ]
+    },
     {
       "version": "0.2.0-alpha",
       "date": "2026-12-15",
@@ -83,6 +129,16 @@
   ],
   "recentCommits": [
     {
+      "sha": "76b3377",
+      "date": "2026-12-16",
+      "summary": "Play the citadel mission in WebGL with original music, Arabic choices, a map and per-knight checkpoints"
+    },
+    {
+      "sha": "9134532",
+      "date": "2026-12-16",
+      "summary": "Preserve the Unity citadel, character rigs, mission script and original art before the web playtest"
+    },
+    {
       "sha": "6244640",
       "date": "2026-12-15",
       "summary": "feat(visuals): upgrade Fursan Al-Hasanat to V1.0 photogrammetry PBR, Blender hero GLBs & encrypted asset bundle"
@@ -111,17 +167,7 @@
       "sha": "f730eee",
       "date": "2026-12-14",
       "summary": "Animate the courier and horse and embed original Sculta assets"
-    },
-    {
-      "sha": "a0aa35e",
-      "date": "2026-12-14",
-      "summary": "Connect the seal, equal shares and horseback delivery to local progress"
-    },
-    {
-      "sha": "be0ed5d",
-      "date": "2026-12-14",
-      "summary": "Model the seal, well pulley and stone curb with BotBento Sculta"
     }
   ],
-  "syncedAt": "2026-12-15T14:16:32Z"
+  "syncedAt": "2026-12-15T22:05:10Z"
 }

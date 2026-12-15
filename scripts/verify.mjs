@@ -86,7 +86,18 @@ export function verifyApp(files) {
   }
   visit("index.html");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
-  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1);
+  const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
+  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1+previews.length);
+  for (const project of previews) {
+    const file = "showcase-" + project.id + ".html";
+    visit(file);
+    assert(sitemap.includes("/" + file + "</loc>") && files.get("llms.txt").toString().includes(file));
+    const html = files.get(file).toString("utf8");
+    const info = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+    assert(info.url.endsWith("/" + file) && info.name === project.title);
+    assert.equal(info.screenshot.length, project.gallery.length);
+    if (project.repoVisibility === "private" && project.repository) assert(!html.includes(project.repository));
+  }
   assert(sitemap?.includes("<lastmod>"), "Sitemap entries should include lastmod");
   const llms=files.get("llms.txt")?.toString("utf8");
   assert(llms?.includes("# BotBento Arcade") && llms.includes("artifacts/manifest.json"), "Missing or incomplete llms.txt");
