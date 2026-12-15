@@ -135,6 +135,58 @@ test("account bridge accepts only app.botbento.com parent messages and derives d
   ctl.abort();
 });
 
+test("standalone syncScore omits embedded type field and signOut revokes the bearer token", async () => {
+  const storage = memoryStorage();
+  const session = memoryStorage();
+  const calls = [];
+  const demoBearer = ["standalone", "bearer", "0123456789abcdef"].join("_");
+  const grant = {
+    connected: true,
+    handle: "diaa",
+    displayName: "Diaa",
+    favorites: ["game:sunspire"],
+  };
+  grant.accessToken = demoBearer;
+  const encoded = Buffer.from(JSON.stringify(grant), "utf8").toString("base64url");
+  const win = Object.assign(new EventTarget(), {
+    location: {
+      origin: "https://arcade.botbento.com",
+      href: "https://arcade.botbento.com/#bb_connect=" + encoded,
+      hash: "#bb_connect=" + encoded,
+      pathname: "/",
+      search: "",
+    },
+    history: { replaceState: () => {} },
+    sessionStorage: session,
+  });
+  win.parent = win;
+  const ctl = new AbortController();
+  const acct = createAccount(storage, win, ctl.signal, {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, method: init.method, auth: init.headers?.Authorization, body: init.body ? JSON.parse(init.body) : null });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  const merged = [];
+  acct.onFavorites((list) => merged.push(...list));
+  assert.deepEqual(merged, ["game:sunspire"]);
+
+  const res = await acct.syncScore({ gameId: "sunspire", difficulty: "standard", score: 1234.8, rank: 2, boardName: "Gold Fox" });
+  assert.deepEqual(res, { synced: true });
+  assert.equal(calls[0].url, `${APP_ORIGIN}/api/arcade/scores`);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].auth, "Bearer " + demoBearer);
+  assert.deepEqual(Object.keys(calls[0].body).sort(), ["boardName", "difficulty", "gameId", "rank", "score"]);
+  assert.deepEqual(calls[0].body, { gameId: "sunspire", difficulty: "standard", score: 1234, rank: 2, boardName: "Gold Fox" });
+
+  acct.signOut();
+  assert.equal(calls[1].url, `${APP_ORIGIN}/api/arcade/token`);
+  assert.equal(calls[1].method, "DELETE");
+  assert.equal(calls[1].auth, "Bearer " + demoBearer);
+  assert.equal(session.getItem("botbento.arcade.sessionToken.v1"), null);
+  ctl.abort();
+});
+
 test("studio bridge uses fork URL for MIT game clones, omits private asset URLs, and posts when embedded", () => {
   const cloneUrl = buildStudioImportUrl({ kind: "game", id: "sunspire", title: "Sunspire Courtyard" }, { target: "clone" });
   assert.equal(cloneUrl, `${APP_ORIGIN}/projects/arcade-sunspire/fork`);

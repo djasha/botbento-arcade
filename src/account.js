@@ -289,8 +289,18 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       return deriveScopedScoreKey(scoreSeed, coursePath);
     },
     signOut() {
+      const tokenToRevoke = accessToken;
       apply({ connected: false });
       postToHost({ type: "botbento.arcade.signout.v1" });
+      if (tokenToRevoke && typeof fetchImpl === "function") {
+        fetchImpl(APP_ORIGIN + "/api/arcade/token", {
+          method: "DELETE",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          keepalive: true,
+          headers: { Authorization: "Bearer " + tokenToRevoke },
+        }).catch(() => {});
+      }
     },
     async syncFavorite(key, saved) {
       if (!profile) return { synced: false };
@@ -315,16 +325,16 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       }
     },
     async syncScore({ gameId, difficulty, score, rank, boardName }) {
-      if (!profile || !Number.isFinite(score) || score <= 0) return { synced: false };
-      const payload = {
-        type: "botbento.arcade.score.v1",
+      const rounded = Math.floor(score);
+      if (!profile || !Number.isFinite(score) || rounded < 1 || rounded > 100_000_000) return { synced: false };
+      const scoreBody = {
         gameId: String(gameId),
         difficulty: String(difficulty),
-        score: Math.floor(score),
-        rank: Number.isInteger(rank) ? rank : null,
+        score: rounded,
+        rank: Number.isInteger(rank) && rank >= 1 && rank <= 50 ? rank : null,
         boardName: boardName ? String(boardName).slice(0, 60) : null,
       };
-      if (postToHost(payload)) return { synced: true };
+      if (postToHost({ type: "botbento.arcade.score.v1", ...scoreBody })) return { synced: true };
       if (!accessToken || typeof fetchImpl !== "function") return { synced: false };
       try {
         const res = await fetchImpl(APP_ORIGIN + "/api/arcade/scores", {
@@ -335,7 +345,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
             "Content-Type": "application/json",
             Authorization: "Bearer " + accessToken,
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(scoreBody),
         });
         return { synced: res.ok };
       } catch {
