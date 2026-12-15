@@ -39,22 +39,29 @@ export function setAutoScore(storage, enabled) {
   try { storage?.setItem(AUTO_SCORE_KEY, enabled ? "on" : "off"); } catch {}
   return enabled;
 }
-export async function submitAutomaticScore({ online, storage, log, score, improved, race }) {
+export async function submitAutomaticScore({ online, storage, log, score, improved, race, account }) {
   if (!online || !log || !(score > 0) || !autoScoreEnabled(storage)) return null;
-  if (!improved && online.canRemove() && !race) return null;
+  if (!improved && (online.hasSubmitted?.() ?? online.canRemove()) && !race) return null;
+  const version = account?.identityVersion?.();
   const result = await online.submit(log);
+  if (version !== account?.identityVersion?.()) return null;
   const name = online.name();
   const own = result.rows.find(row => row.name === name);
+  const who = account?.label?.();
+  if (account?.isSignedIn?.()) {
+    account.syncScore({ gameId: log.game, difficulty: log.difficulty, score, rank: own?.rank ?? null, boardName: name ?? result.name ?? null }).catch(() => {});
+  }
+  const suffix = who ? " · " + who : "";
   return {
     rank: own?.rank ?? null,
     name: name ?? result.name ?? null,
     text: own
-      ? "Leaderboard #" + own.rank + " · " + name
-      : "Score verified · Beat top 50 to rank",
+      ? "Leaderboard #" + own.rank + " · " + name + suffix
+      : "Score verified · Beat top 50 to rank" + suffix,
   };
 }
 
-export function connect(edition, storage, base) {
+export function connect(edition, storage, base, account = null) {
   const { game: { id }, difficulty } = edition;
   if (!base || !collection.some(g=>g.id===id) || !levels.includes(difficulty)) return null;
   const path = id + "/" + difficulty;
@@ -62,7 +69,7 @@ export function connect(edition, storage, base) {
     const run = pack(log);
     if (!run.ticks || run.game !== id || run.difficulty !== difficulty) throw new Error("Use a run from this course.");
     return run;
-  });
+  }, account);
   return {
     ...board,
     socket(token) {
@@ -72,7 +79,7 @@ export function connect(edition, storage, base) {
   };
 }
 
-export function scoreBoard(path,storage,base,validate) {
+export function scoreBoard(path,storage,base,validate,account=null) {
   const scope = "botbento.arcade.board." + path;
   const code = () => {
     try {
@@ -80,8 +87,22 @@ export function scoreBoard(path,storage,base,validate) {
       return /^[a-f0-9]{48}$/.test(key) ? key : null;
     } catch { return null; }
   };
-  function register() {
+  const version = () => account?.identityVersion?.();
+  const linked = () => Boolean(account?.current?.()?.hasScoreSeed);
+  const signedIn = () => linked() || Boolean(account?.isSignedIn?.());
+  let linkedName = null;
+  let linkedVersion;
+  function assertCurrent(id) {
+    if (version() !== id) throw new Error("Your account changed. Refresh the leaderboard.");
+  }
+  async function resolveKey({ create = false } = {}) {
+    if (signedIn()) {
+      const key = await account.scopedScoreKey(path);
+      if (!key || !/^[a-f0-9]{48}$/.test(key)) throw new Error("Reconnect BotBento to manage your scores.");
+      return key;
+    }
     if (code()) return code();
+    if (!create) return null;
     const key = randomId(24);
     try {
       storage?.setItem(scope, key);
@@ -110,21 +131,39 @@ export function scoreBoard(path,storage,base,validate) {
   }
   return {
     read: () => request("GET"),
-    canRemove: () => !!code(),
+    canRemove: () => signedIn() ? linked() : !!code(),
+    hasSubmitted: () => signedIn() ? linkedVersion === version() && !!linkedName : !!code(),
     async submit(log) {
       const run = validate(log);
-      const result = await request("POST", { key: register(), run });
-      try { storage.setItem(scope+".name",result.name); } catch {}
+      const id = version();
+      const key = await resolveKey({ create: true });
+      assertCurrent(id);
+      const result = await request("POST", { key, run });
+      assertCurrent(id);
+      if (linked()) {
+        linkedVersion = id;
+        linkedName = result.name;
+      } else {
+        try { if (code() === key) storage.setItem(scope+".name",result.name); } catch {}
+      }
       return result;
     },
     name() {
+      if (signedIn()) return linked() && linkedVersion === version() ? linkedName : null;
       try { return code() ? storage.getItem(scope+".name") : null; } catch { return null; }
     },
     async remove() {
-      const key = code();
+      const id = version();
+      const key = await resolveKey({ create: false });
+      assertCurrent(id);
       if (!key) throw new Error("No score is linked to this browser.");
       const result = await request("DELETE", { key });
+      assertCurrent(id);
       if (!result.removed) throw new Error("Unable to confirm removal.");
+      if (linked()) {
+        linkedName = null;
+        return result;
+      }
       try {
         if (code() === key) {
           storage.removeItem(scope);

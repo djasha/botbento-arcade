@@ -1,8 +1,9 @@
-import { $, sheet, modal, toast, copy, action } from "./ui.js";
+import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
+import { esc } from "./releases.js";
 
 const BOT_TASKS = [
   ["play-together", "Play together (co-op / rivals)"],
@@ -16,59 +17,122 @@ export function buildBotInvitePrompt(game, opts = {}) {
   const mode = opts.mode || "play-together";
   const bots = (opts.bots?.length ? opts.bots : ["tactician", "trailblazer"]).join(", ");
   const record = opts.record !== false ? "Enable Session Recording and summarize structured Bot Feedback afterward." : "Skip session recording.";
-  const gameUrl = new URL(playLink(game), "https://arcade.botbento.com/").href;
-  const modelUrl = game.model ? new URL(game.model, "https://arcade.botbento.com/").href : "";
+  const gameUrl = game.isShowcase
+    ? game.playUrl || "https://arcade.botbento.com/#featured"
+    : new URL(playLink(game), "https://arcade.botbento.com/").href;
+  const modelUrl = !game.isShowcase && game.model ? new URL(game.model, "https://arcade.botbento.com/").href : "";
   const extra = opts.environment ? ` Environment: ${opts.environment}.` : "";
+  const targetBot = opts.targetBot ? `@${opts.targetBot} ` : "";
+  const roomNote = opts.roomUrl ? ` Join live room: ${opts.roomUrl}.` : "";
+  if (game.isShowcase) {
+    const repoNote = game.repository
+      ? ` Repo: ${game.repository}${game.repoVisibility === "private" ? " (private)" : ""}.`
+      : "";
+    return `${targetBot}Collaborate on "${game.title}" (${gameUrl})${repoNote} Mode: "${mode}". Review the latest release changelog (v${game.version || "0.1.0"}), track progress, or help build and test the next milestone.`;
+  }
   const goal =
     mode === "recreate-edit"
-      ? `Recreate and customize "${game.title}" (${gameUrl})${modelUrl ? ` starting from its MIT 3D model ${modelUrl}` : ""}. Keep a Studio Canvas progress tracker and use search_asset_library for extra environments, characters, and personalities.`
-      : `Join "${game.title}" (${gameUrl}) with BotBento Multi-Bot Arena in "${mode}" mode using bot personalities [${bots}].${extra} ${record}`;
+      ? `${targetBot}Recreate and customize "${game.title}" (${gameUrl})${modelUrl ? ` starting from its MIT 3D model ${modelUrl}` : ""}. Keep a Studio Canvas progress tracker and use search_asset_library for extra environments, characters, and personalities.`
+      : `${targetBot}Join "${game.title}" (${gameUrl}) with BotBento Multi-Bot Arena in "${mode}" mode using bot personalities [${bots}].${extra}${roomNote} ${record}`;
   return goal;
 }
 
 export function inviteBotModal(game, defaults = {}) {
   const story = game.id === "sunspire";
+  const showcase = Boolean(game.isShowcase);
   const projectHref = game.project ? `${game.project}?intent=bot-play` : "https://app.botbento.com/projects";
-  const appHref = `https://app.botbento.com/?project=arcade-${encodeURIComponent(game.id)}&intent=bot-play`;
+  const account = defaults.account || null;
+  const myBots = account?.bots?.() || [];
+  let selectedBot = "";
+  const buildAppHref = (prompt) => {
+    const params = new URLSearchParams({
+      project: showcase ? game.id : `arcade-${game.id}`,
+      intent: "bot-play",
+      title: game.title,
+      prompt,
+    });
+    if (selectedBot) params.set("bot", selectedBot);
+    return `https://app.botbento.com/?${params.toString()}`;
+  };
+  const botRosterHtml = myBots.length
+    ? `<div class="bot-roster"><span class="kicker">Your BotBento bots</span><div class="chip-row" id="my-bots">
+        <button type="button" class="pill active" data-bot="">Any bot / group</button>
+        ${myBots.map((b) => `<button type="button" class="pill" data-bot="${esc(b.id)}">${esc(b.name)}${myBots.some(other => other.name === b.name && other.id !== b.id) ? " · " + esc(b.id) : ""}</button>`).join("")}
+      </div></div>`
+    : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento — choose a personal bot or group after clicking Send." : `<a class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to pick directly from your bots.`}</p>`;
   modal(
     "Invite BotBento bots",
     `<div class="arena">
-      <p>Send <b>${game.title}</b> straight to any personal bot or group chat so it joins, configures players/NPCs, records the run, or helps you remix it.</p>
+      <p>Send <b>${esc(game.title)}</b> straight to any personal bot or group chat so it joins, configures players/NPCs, records the run, or helps you remix it.</p>
+      ${botRosterHtml}
       <label>What should your bot do?<select id="bot-task">${BOT_TASKS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
-      <label>Bot personalities<select id="bot-pair">
+      ${
+        showcase
+          ? ""
+          : `<label>Bot personalities<select id="bot-pair">
         <option value="tactician,trailblazer">Tactician + Trailblazer (competitive)</option>
         <option value="chronicler,guardian,scholar">Chronicler + Guardian + Scholar (story / co-op)</option>
         <option value="trickster,tactician,trailblazer">Trickster + Tactician + Trailblazer (chaos test)</option>
-      </select></label>
+      </select></label>`
+      }
       ${story ? `<label>Environment<select id="bot-env">${choices(ENVIRONMENTS.slice(0, 3))}</select></label>` : ""}
-      <label><input type="checkbox" id="bot-record" checked> Auto-enable Session Recording &amp; Bot Feedback</label>
+      ${showcase ? "" : '<label><input type="checkbox" id="bot-record" checked> Auto-enable Session Recording &amp; Bot Feedback</label>'}
       <details open><summary>Ready-to-send bot message</summary><p id="bot-msg" class="bot-invite-msg"></p></details>
       <div class="actions">
-        <a class="button bright" id="send-bot-app" target="_blank" rel="noopener noreferrer" href="${appHref}">${action("external", "Send to BotBento")}</a>
+        <a class="button bright" id="send-bot-app" target="_blank" rel="noopener noreferrer" href="#">${action("external", "Send to BotBento")}</a>
         <button class="button soft" id="copy-bot-msg">${action("copy", "Copy bot invite")}</button>
       </div>
       <div class="actions">
-        <a class="button text" target="_blank" rel="noopener noreferrer" href="${projectHref}">Open project blueprint</a>
+        <a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(projectHref)}">Open project blueprint</a>
         <a class="button text" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/assets">Browse 3D assets</a>
       </div>
     </div>`,
-    game.title,
+    esc(game.title),
   );
+  if (defaults.mode && $("#bot-task")) $("#bot-task").value = defaults.mode;
   const refresh = () => {
     const prompt = buildBotInvitePrompt(game, {
       mode: $("#bot-task").value,
-      bots: $("#bot-pair").value.split(","),
+      bots: ($("#bot-pair")?.value || "tactician,trailblazer").split(","),
       environment: $("#bot-env")?.value ?? defaults.environment,
-      record: $("#bot-record").checked,
+      record: $("#bot-record") ? $("#bot-record").checked : true,
+      targetBot: selectedBot,
+      roomUrl: defaults.roomUrl,
     });
     $("#bot-msg").textContent = prompt;
+    const link = $("#send-bot-app");
+    if (link) link.href = buildAppHref(prompt);
     return prompt;
   };
+  for (const btn of $$("#my-bots .pill")) {
+    btn.onclick = () => {
+      selectedBot = btn.dataset.bot || "";
+      $$("#my-bots .pill").forEach((el) => el.classList.toggle("active", el === btn));
+      refresh();
+    };
+  }
   for (const id of ["#bot-task", "#bot-pair", "#bot-env", "#bot-record"]) {
     if ($(id)) $(id).onchange = refresh;
   }
   const initialPrompt = refresh();
   $("#copy-bot-msg").onclick = () => copy(refresh() || initialPrompt, "Bot invite message copied — paste it to any bot or group!");
+}
+
+export function quickMultiplayerModal(game, { account = null } = {}) {
+  const hostUrl = new URL(playLink(game), document.baseURI);
+  hostUrl.hash = "host";
+  modal(
+    "Play together",
+    `<div class="arena">
+      <p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators.</p>
+      <p>Once the lobby opens, send a player invite or a read-only watch link. You can also race against Bento in practice mode.</p>
+      <div class="actions">
+        <a class="button bright" id="enter-room" href="${esc(hostUrl.href)}">${action("play", "Host a room")}</a>
+        <button class="button text" id="quick-add-bot">${action("users", "Invite a BotBento bot")}</button>
+      </div>
+    </div>`,
+  );
+  $("#quick-add-bot").onclick = () => inviteBotModal(game, { account });
 }
 
 const choices = (rows, index = 0) =>
@@ -77,7 +141,7 @@ const choices = (rows, index = 0) =>
       ({ id, name }, i) => '<option value="' + id + '" ' + (index === i ? "selected" : "") + ">" + name + "</option>",
     )
     .join("");
-export function arenaPanel(game, difficulty, play) {
+export function arenaPanel(game, difficulty, play, account = null) {
   const story = game.id === "sunspire";
   modal(
     "Bot Arena",
@@ -133,7 +197,7 @@ export function arenaPanel(game, difficulty, play) {
   }
   $("#watch-bots").onclick = () => watch("bot-vs-bot");
   if ($("#relay")) $("#relay").onclick = () => watch("story-roleplay");
-  $("#invite-botbento").onclick = () => inviteBotModal(game, settings());
+  $("#invite-botbento").onclick = () => inviteBotModal(game, { ...settings(), account });
   $("#import-run").onchange = async (event) => {
     const file = event.target.files[0];
     if (!file) return;

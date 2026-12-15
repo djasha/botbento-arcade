@@ -86,7 +86,18 @@ export function verifyApp(files) {
   }
   visit("index.html");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
-  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1);
+  const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
+  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1+previews.length);
+  for (const project of previews) {
+    const file = "showcase-" + project.id + ".html";
+    visit(file);
+    assert(sitemap.includes("/" + file + "</loc>") && files.get("llms.txt").toString().includes(file));
+    const html = files.get(file).toString("utf8");
+    const info = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+    assert(info.url.endsWith("/" + file) && info.name === project.title);
+    assert.equal(info.screenshot.length, project.gallery.length);
+    if (project.repoVisibility === "private" && project.repository) assert(!html.includes(project.repository));
+  }
   assert(sitemap?.includes("<lastmod>"), "Sitemap entries should include lastmod");
   const llms=files.get("llms.txt")?.toString("utf8");
   assert(llms?.includes("# BotBento Arcade") && llms.includes("artifacts/manifest.json"), "Missing or incomplete llms.txt");
@@ -166,8 +177,21 @@ async function verify() {
   }
   const expected = await createManifest(inputs, assets, playable);
   assert.deepEqual(manifest, expected, "Manifest has stale metadata, links, versions or asset counts");
+  const releasesRaw = output("releases/catalog.json");
+  const releases = JSON.parse(releasesRaw.toString("utf8"));
+  assert.equal(releases.schemaVersion, 1, "Unsupported releases catalog version");
+  for (const ext of releases.external || []) {
+    for (const media of [ext.cover, ...(ext.gallery || [])].filter(Boolean)) {
+      assert(/^releases\/[a-z0-9-]{1,48}\.webp$/.test(media.url), "Invalid release media path: " + media.url);
+      const bytes = output(media.url);
+      assert(bytes.length > 30 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP",
+        "Invalid release WebP: " + media.url);
+      assert.equal(digest(bytes).sha256, media.sha256, "Stale release media checksum: " + media.url);
+      assert.equal(bytes.length, media.bytes, "Stale release media size: " + media.url);
+    }
+  }
   for (const name of files.keys()) {
-    if (/^(?:artifacts|covers|sources|models|offline)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
+    if (/^(?:artifacts|covers|sources|models|offline|releases)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
   }
   console.log("Verified", resources, "web resources,", ids.length, "play links and GLBs,",
     Object.keys(inputs).length, "source files and their checksums.");

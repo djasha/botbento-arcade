@@ -9,6 +9,7 @@ const files = new Map([
   ["sitemap.xml", "application/xml; charset=utf-8"],
   ["llms.txt", "text/plain; charset=utf-8"],
   ["artifacts/manifest.json", "application/json; charset=utf-8"],
+  ["releases/catalog.json", "application/json; charset=utf-8"],
 ]);
 for (const name of ["iris", "iris-six"]) {
   files.set("models/" + name + ".glb", "model/gltf-binary");
@@ -17,11 +18,13 @@ for (const name of ["iris", "iris-six"]) {
 }
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
+  if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
     if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp") return "image/webp";
   }
+  if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
   const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
   if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
 };
@@ -45,7 +48,7 @@ export async function serveSite(request, games, load = fetch) {
   const html = !offline && name.endsWith(".html");
   const hashed = name.startsWith("assets/");
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
-  const ttl = hashed ? 31536000 : metadata ? 60 : 300;
+  const ttl = hashed ? 31536000 : metadata || name === "releases/catalog.json" ? 60 : 300;
   try {
     const result = await load(upstream + name, {
       method: request.method, redirect: "manual", cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },
@@ -68,10 +71,10 @@ export async function serveSite(request, games, load = fetch) {
       headers.set("Access-Control-Allow-Origin", "*");
     }
     if (html) {
-      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
+      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
-    if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/"))
+    if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/"))
       headers.set("Access-Control-Allow-Origin", "*");
     return new Response(output, { headers });
   } catch {
