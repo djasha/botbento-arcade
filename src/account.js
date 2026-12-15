@@ -1,0 +1,349 @@
+// BotBento account sign-in and auto-connect bridge.
+// - Inside app.botbento.com (iframe or BotBentoArcade/1 native WebView), listens
+//   strictly for botbento.arcade.account.v1 from https://app.botbento.com.
+// - Standalone, redirects to https://app.botbento.com/arcade/connect?returnTo=...
+//   and strips any one-time #bb_connect=... fragment immediately on load.
+// - Access tokens stay strictly in memory/sessionStorage (never localStorage).
+// - When signed in with a server-issued scoreSeed (48-128 hex chars), derives a
+//   deterministic 48-hex per-course key so verified scores follow the account.
+
+export const APP_ORIGIN = "https://app.botbento.com";
+const PROFILE_KEY = "botbento.arcade.account.v1";
+const SEED_KEY = "botbento.arcade.scoreSeed.v1";
+const TOKEN_KEY = "botbento.arcade.sessionToken.v1";
+const MAX_MESSAGE_BYTES = 8192;
+const TRUSTED_RETURN_ORIGINS = new Set([
+  "https://arcade.botbento.com",
+  "https://djasha.github.io",
+  "https://botbento.com",
+  "https://app.botbento.com",
+]);
+
+function safeHttps(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "https:" && !parsed.username && !parsed.password) return parsed.href;
+  } catch {}
+  return null;
+}
+
+function sanitizeHandle(value) {
+  if (typeof value !== "string") return null;
+  const clean = value.trim().replace(/^@+/, "").slice(0, 48);
+  return /^[a-zA-Z0-9._-]{1,48}$/.test(clean) ? clean : null;
+}
+
+function sanitizeBots(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((b) => b && typeof b === "object" && /^[a-zA-Z0-9._-]{1,64}$/.test(String(b.id || "")))
+    .slice(0, 24)
+    .map((b) => ({
+      id: String(b.id),
+      name: String(b.name || b.id).trim().slice(0, 60),
+      role: b.role ? String(b.role).trim().slice(0, 80) : "",
+    }));
+}
+
+function sanitizeProfile(raw) {
+  if (!raw || typeof raw !== "object" || raw.connected === false) return null;
+  const handle = sanitizeHandle(raw.handle);
+  const displayName = String(raw.displayName || handle || "").trim().slice(0, 64);
+  if (!displayName) return null;
+  const avatarUrl = safeHttps(raw.avatarUrl);
+  return {
+    handle: handle || displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32) || "player",
+    displayName,
+    avatarUrl,
+    bots: sanitizeBots(raw.bots),
+    favorites: Array.isArray(raw.favorites) ? raw.favorites.filter((k) => typeof k === "string").slice(0, 200) : [],
+    scoreSeed: typeof raw.scoreSeed === "string" && /^[a-f0-9]{48,128}$/i.test(raw.scoreSeed) ? raw.scoreSeed.toLowerCase() : null,
+    accessToken:
+      typeof raw.accessToken === "string" && /^[A-Za-z0-9._~+/-]{20,2048}=*$/.test(raw.accessToken)
+        ? raw.accessToken
+        : null,
+  };
+}
+
+function decodeBase64Url(encoded) {
+  if (typeof encoded !== "string" || !encoded || encoded.length > MAX_MESSAGE_BYTES) return null;
+  const padded = encoded.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
+  try {
+    return atob(padded);
+  } catch {
+    return null;
+  }
+}
+
+export async function deriveScopedScoreKey(scoreSeed, coursePath) {
+  if (typeof scoreSeed !== "string" || !/^[a-f0-9]{48,128}$/i.test(scoreSeed)) return null;
+  if (typeof coursePath !== "string" || !/^[a-z0-9]+\/[a-z0-9]+$/.test(coursePath)) return null;
+  const payload = new TextEncoder().encode("botbento-account/" + scoreSeed.toLowerCase() + "/" + coursePath);
+  const digest = await crypto.subtle.digest("SHA-256", payload);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 48);
+}
+
+export function signInUrl(returnHref) {
+  let target = "https://arcade.botbento.com/";
+  if (typeof returnHref === "string" && returnHref) {
+    try {
+      const parsed = new URL(returnHref);
+      if (parsed.protocol === "https:" && TRUSTED_RETURN_ORIGINS.has(parsed.origin) && !parsed.username && !parsed.password) {
+        parsed.hash = "";
+        target = parsed.href;
+      }
+    } catch {}
+  }
+  return APP_ORIGIN + "/arcade/connect?returnTo=" + encodeURIComponent(target);
+}
+
+function safeSessionStore(win) {
+  try {
+    return win?.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function createAccount(storage, win, signal, { fetchImpl = globalThis.fetch } = {}) {
+  const session = safeSessionStore(win);
+  const listeners = new Set();
+  let profile = null;
+  let scoreSeed = null;
+  let accessToken = null;
+
+  const isNative = Boolean(
+    win &&
+      win.parent === win &&
+      /\bBotBentoArcade\/1\b/.test(win.navigator?.userAgent || "") &&
+      typeof win.ReactNativeWebView?.postMessage === "function",
+  );
+  const isIframe = Boolean(win && win.parent && win.parent !== win && TRUSTED_RETURN_ORIGINS.has(win.location?.origin || ""));
+  const embedded = isNative || isIframe;
+
+  function postToHost(payload) {
+    if (!embedded || signal?.aborted) return false;
+    try {
+      if (isNative) {
+        win.ReactNativeWebView.postMessage(JSON.stringify(payload));
+        return true;
+      }
+      win.parent.postMessage(payload, APP_ORIGIN);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function snapshot() {
+    if (!profile) return null;
+    return {
+      handle: profile.handle,
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+      bots: profile.bots.map((b) => ({ ...b })),
+      embedded,
+      canSync: Boolean(embedded || accessToken),
+      hasScoreSeed: Boolean(scoreSeed),
+    };
+  }
+
+  function notify() {
+    const current = snapshot();
+    for (const cb of listeners) {
+      try {
+        cb(current);
+      } catch {}
+    }
+  }
+
+  function apply(raw, { persist = true, onFavorites } = {}) {
+    if (!raw || raw.connected === false) {
+      profile = null;
+      scoreSeed = null;
+      accessToken = null;
+      if (persist) {
+        try {
+          storage?.removeItem(PROFILE_KEY);
+          storage?.removeItem(SEED_KEY);
+          session?.removeItem(TOKEN_KEY);
+        } catch {}
+      }
+      notify();
+      return false;
+    }
+    const clean = sanitizeProfile(raw);
+    if (!clean) return false;
+    profile = {
+      handle: clean.handle,
+      displayName: clean.displayName,
+      avatarUrl: clean.avatarUrl,
+      bots: clean.bots,
+    };
+    if (clean.scoreSeed) scoreSeed = clean.scoreSeed;
+    if (clean.accessToken) accessToken = clean.accessToken;
+    if (persist) {
+      try {
+        storage?.setItem(PROFILE_KEY, JSON.stringify(profile));
+        if (scoreSeed) storage?.setItem(SEED_KEY, scoreSeed);
+        if (accessToken) session?.setItem(TOKEN_KEY, accessToken);
+      } catch {}
+    }
+    if (clean.favorites.length && typeof onFavorites === "function") onFavorites(clean.favorites);
+    notify();
+    return true;
+  }
+
+  // Restore saved display profile & scoped score seed.
+  try {
+    const saved = storage?.getItem(PROFILE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const clean = sanitizeProfile({ ...parsed, connected: true });
+      if (clean) {
+        profile = {
+          handle: clean.handle,
+          displayName: clean.displayName,
+          avatarUrl: clean.avatarUrl,
+          bots: clean.bots,
+        };
+      }
+    }
+    const savedSeed = storage?.getItem(SEED_KEY);
+    if (savedSeed && /^[a-f0-9]{48,128}$/i.test(savedSeed)) scoreSeed = savedSeed.toLowerCase();
+    const savedToken = session?.getItem(TOKEN_KEY);
+    if (savedToken && /^[A-Za-z0-9._~+/-]{20,2048}=*$/.test(savedToken)) accessToken = savedToken;
+  } catch {}
+
+  let favoritesHook = null;
+  let pendingFavorites = [];
+
+  // Consume optional standalone #bb_connect=<base64url> handoff once and scrub URL immediately.
+  if (win?.location?.hash && win.location.hash.startsWith("#bb_connect=")) {
+    const encoded = win.location.hash.slice("#bb_connect=".length);
+    try {
+      const cleanUrl = win.location.pathname + win.location.search;
+      win.history?.replaceState?.(null, "", cleanUrl || "./");
+    } catch {}
+    const decoded = decodeBase64Url(encoded);
+    if (decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
+      try {
+        apply(JSON.parse(decoded), {
+          onFavorites: (favs) => {
+            if (favoritesHook) favoritesHook(favs);
+            else pendingFavorites = favs;
+          },
+        });
+      } catch {}
+    }
+  }
+
+  if (embedded && win?.addEventListener) {
+    const onMessage = (event) => {
+      let data = event.data;
+      if (isNative) {
+        if (typeof data !== "string" || data.length > MAX_MESSAGE_BYTES || (event.source && event.source !== win)) return;
+        try {
+          data = JSON.parse(data);
+        } catch {
+          return;
+        }
+      } else if (event.source !== win.parent || event.origin !== APP_ORIGIN) {
+        return;
+      }
+      if (data?.type !== "botbento.arcade.account.v1") return;
+      apply(data, { onFavorites: (favs) => favoritesHook?.(favs) });
+    };
+    win.addEventListener("message", onMessage, { signal });
+    if (isNative) win.document?.addEventListener?.("message", onMessage, { signal });
+    postToHost({ type: "botbento.arcade.ready.v1" });
+  }
+
+  return {
+    get embedded() {
+      return embedded;
+    },
+    isSignedIn: () => Boolean(profile),
+    current: snapshot,
+    label: () => (profile ? "@" + profile.handle : null),
+    bots: () => (profile ? profile.bots.map((b) => ({ ...b })) : []),
+    signInHref: () => signInUrl(win?.location?.href),
+    onFavorites(cb) {
+      favoritesHook = cb;
+      if (pendingFavorites.length && typeof cb === "function") {
+        const queued = pendingFavorites;
+        pendingFavorites = [];
+        cb(queued);
+      }
+    },
+    listen(cb) {
+      listeners.add(cb);
+      cb(snapshot());
+      return () => listeners.delete(cb);
+    },
+    async scopedScoreKey(coursePath) {
+      if (!profile || !scoreSeed) return null;
+      return deriveScopedScoreKey(scoreSeed, coursePath);
+    },
+    signOut() {
+      apply({ connected: false });
+      postToHost({ type: "botbento.arcade.signout.v1" });
+    },
+    async syncFavorite(key, saved) {
+      if (!profile) return { synced: false };
+      if (postToHost({ type: "botbento.arcade.favorite.v1", key, saved: Boolean(saved) })) {
+        return { synced: true };
+      }
+      if (!accessToken || typeof fetchImpl !== "function") return { synced: false };
+      try {
+        const res = await fetchImpl(APP_ORIGIN + "/api/arcade/favorites", {
+          method: "POST",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + accessToken,
+          },
+          body: JSON.stringify({ key, saved: Boolean(saved) }),
+        });
+        return { synced: res.ok };
+      } catch {
+        return { synced: false };
+      }
+    },
+    async syncScore({ gameId, difficulty, score, rank, boardName }) {
+      if (!profile || !Number.isFinite(score) || score <= 0) return { synced: false };
+      const payload = {
+        type: "botbento.arcade.score.v1",
+        gameId: String(gameId),
+        difficulty: String(difficulty),
+        score: Math.floor(score),
+        rank: Number.isInteger(rank) ? rank : null,
+        boardName: boardName ? String(boardName).slice(0, 60) : null,
+      };
+      if (postToHost(payload)) return { synced: true };
+      if (!accessToken || typeof fetchImpl !== "function") return { synced: false };
+      try {
+        const res = await fetchImpl(APP_ORIGIN + "/api/arcade/scores", {
+          method: "POST",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + accessToken,
+          },
+          body: JSON.stringify(payload),
+        });
+        return { synced: res.ok };
+      } catch {
+        return { synced: false };
+      }
+    },
+    sendHostMessage(payload) {
+      return postToHost(payload);
+    },
+  };
+}

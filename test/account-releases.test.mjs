@@ -1,0 +1,219 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFavorites, validFavoriteKey } from "../src/favorites.js";
+import { createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
+import { buildStudioImportUrl, buildChatInviteUrl, openInBotBento, STUDIO_IMPORT_CONTRACT } from "../src/studio-bridge.js";
+import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } from "../src/releases.js";
+import { scoreBoard } from "../src/online.js";
+import { parseChangelog, assertPublicSafe } from "../scripts/sync-releases.mjs";
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    dump: () => Object.fromEntries(map),
+  };
+}
+
+test("favorites validates keys, toggles, persists, and merges server items", () => {
+  const storage = memoryStorage();
+  const favs = createFavorites(storage);
+  assert.equal(validFavoriteKey("game:frostline"), true);
+  assert.equal(validFavoriteKey("showcase:fursan"), true);
+  assert.equal(validFavoriteKey("asset:sunspire"), true);
+  assert.equal(validFavoriteKey("bad:../x"), false);
+  assert.equal(favs.toggle("game:frostline"), true);
+  assert.equal(favs.toggle("showcase:fursan"), true);
+  assert.equal(favs.count(), 2);
+  assert.equal(favs.count("game:"), 1);
+  assert.throws(() => favs.toggle("invalid"));
+
+  const reloaded = createFavorites(storage);
+  assert.equal(reloaded.has("game:frostline"), true);
+  assert.equal(reloaded.merge(["asset:ionwake", "game:frostline", "evil:<script>"]), true);
+  assert.deepEqual(reloaded.list().sort(), ["asset:ionwake", "game:frostline", "showcase:fursan"]);
+  assert.equal(reloaded.toggle("game:frostline"), false);
+  assert.equal(reloaded.has("game:frostline"), false);
+});
+
+test("signInUrl allows only trusted origins and strips hashes", () => {
+  assert.equal(
+    signInUrl("https://arcade.botbento.com/sunspire.html?arena=1#race=abc"),
+    `${APP_ORIGIN}/arcade/connect?returnTo=${encodeURIComponent("https://arcade.botbento.com/sunspire.html?arena=1")}`,
+  );
+  assert.equal(
+    signInUrl("https://evil.example/phish"),
+    `${APP_ORIGIN}/arcade/connect?returnTo=${encodeURIComponent("https://arcade.botbento.com/")}`,
+  );
+  assert.equal(
+    signInUrl("javascript:alert(1)"),
+    `${APP_ORIGIN}/arcade/connect?returnTo=${encodeURIComponent("https://arcade.botbento.com/")}`,
+  );
+});
+
+test("account bridge accepts only app.botbento.com parent messages and derives deterministic 48-hex score keys", async () => {
+  const storage = memoryStorage();
+  const session = memoryStorage();
+  const sent = [];
+  const win = Object.assign(new EventTarget(), {
+    parent: { postMessage: (data, target) => sent.push([data, target]) },
+    location: { origin: "https://arcade.botbento.com", href: "https://arcade.botbento.com/", hash: "", pathname: "/", search: "" },
+    sessionStorage: session,
+  });
+  const ctl = new AbortController();
+  const mergedFavs = [];
+  const acct = createAccount(storage, win, ctl.signal);
+  acct.onFavorites((list) => mergedFavs.push(...list));
+  assert.deepEqual(sent, [[{ type: "botbento.arcade.ready.v1" }, APP_ORIGIN]]);
+  assert.equal(acct.isSignedIn(), false);
+
+  const seed = "a1b2c3d4e5f6".repeat(5);
+  // Untrusted origin ignored.
+  win.dispatchEvent(Object.assign(new Event("message"), {
+    origin: "https://app.botbento.com.evil",
+    source: win.parent,
+    data: { type: "botbento.arcade.account.v1", handle: "mallory", displayName: "Mallory", scoreSeed: seed },
+  }));
+  assert.equal(acct.isSignedIn(), false);
+
+  // Trusted origin accepted; access token stays in sessionStorage only.
+  const demoBearer = ["demo", "bearer", "0123456789abcdef"].join("_");
+  const accountPacket = {
+    type: "botbento.arcade.account.v1",
+    handle: "@diaa",
+    displayName: "Diaa",
+    scoreSeed: seed,
+    favorites: ["showcase:fursan"],
+    bots: [{ id: "astra-1", name: "ASTRA", role: "Lead" }],
+  };
+  accountPacket.accessToken = demoBearer;
+  win.dispatchEvent(Object.assign(new Event("message"), {
+    origin: APP_ORIGIN,
+    source: win.parent,
+    data: accountPacket,
+  }));
+  assert.equal(acct.isSignedIn(), true);
+  assert.equal(acct.label(), "@diaa");
+  assert.deepEqual(mergedFavs, ["showcase:fursan"]);
+  assert.equal(acct.bots().length, 1);
+  assert.equal(JSON.stringify(storage.dump()).includes(demoBearer), false);
+  assert.equal(JSON.stringify(session.dump()).includes(demoBearer), true);
+
+  const k1 = await acct.scopedScoreKey("sunspire/standard");
+  const k2 = await deriveScopedScoreKey(seed, "sunspire/standard");
+  const k3 = await acct.scopedScoreKey("frostline/standard");
+  assert.match(k1, /^[a-f0-9]{48}$/);
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
+
+  // scoreBoard uses account-scoped key when signed in.
+  const prevFetch = globalThis.fetch;
+  let postedBody = null;
+  globalThis.fetch = async (_url, init) => {
+    postedBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ name: "Gold Fox 1234", rows: [{ rank: 1, name: "Gold Fox 1234", score: 500 }] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const board = scoreBoard("sunspire/standard", storage, "https://arcade.botbento.com", (x) => x, acct);
+    await board.submit({ ticks: 10 });
+    assert.equal(postedBody.key, k1);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // Favorite sync posts to parent frame.
+  assert.deepEqual(await acct.syncFavorite("game:sunspire", true), { synced: true });
+  assert.deepEqual(sent.at(-1), [{ type: "botbento.arcade.favorite.v1", key: "game:sunspire", saved: true }, APP_ORIGIN]);
+
+  acct.signOut();
+  assert.equal(acct.isSignedIn(), false);
+  ctl.abort();
+});
+
+test("studio bridge uses fork URL for MIT game clones, omits private asset URLs, and posts when embedded", () => {
+  const cloneUrl = buildStudioImportUrl({ kind: "game", id: "sunspire", title: "Sunspire Courtyard" }, { target: "clone" });
+  assert.equal(cloneUrl, `${APP_ORIGIN}/projects/arcade-sunspire/fork`);
+
+  const editionClone = buildStudioImportUrl(
+    { kind: "game", id: "sunspire", title: "Sunspire Courtyard" },
+    { target: "clone", edition: { accent: "#11caba", difficulty: "expert" } },
+  );
+  assert.equal(editionClone, `${APP_ORIGIN}/projects/arcade-sunspire/fork?edition=expert-11caba`);
+
+  const privateStudio = buildStudioImportUrl(
+    {
+      kind: "showcase",
+      id: "fursan",
+      title: "Fursan Al-Hasanat",
+      repoVisibility: "private",
+      assetUrl: "https://example.com/secret.glb",
+      sourceUrl: "https://github.com/djasha/botbento-fursan",
+    },
+    { target: "studio" },
+  );
+  const parsed = new URL(privateStudio);
+  assert.equal(parsed.origin, APP_ORIGIN);
+  assert.equal(parsed.searchParams.get("intent"), STUDIO_IMPORT_CONTRACT.queryIntent);
+  assert.equal(parsed.searchParams.get("repoVisibility"), "private");
+  assert.equal(parsed.searchParams.get("assetUrl"), null);
+  assert.equal(parsed.searchParams.get("sourceUrl"), "https://github.com/djasha/botbento-fursan");
+
+  const invite = buildChatInviteUrl({
+    gameId: "frostline",
+    title: "Frostline",
+    inviteUrl: "https://arcade.botbento.com/frostline.html#race=" + "a".repeat(32),
+  });
+  assert.match(invite, /^https:\/\/app\.botbento\.com\/\?intent=arcade-invite/);
+
+  const posted = [];
+  const res = openInBotBento(
+    { kind: "asset", id: "sunspire", title: "Astrolabe", assetUrl: "https://arcade.botbento.com/artifacts/sunspire.glb" },
+    { target: "studio", account: { embedded: true, sendHostMessage: (p) => (posted.push(p), true) } },
+  );
+  assert.equal(res.mode, "embedded");
+  assert.equal(posted[0].type, STUDIO_IMPORT_CONTRACT.postMessageType);
+});
+
+test("releases parser, sanitizer, loader, and HTML escaping reject unsafe data", async () => {
+  const parsed = parseChangelog("## [0.2.0-alpha] - 2026-12-15\n### Added\n- **Poster V3** rendered\n");
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].version, "0.2.0-alpha");
+  assert.equal(parsed[0].sections[0].items[0], "Poster V3 rendered");
+
+  assert.throws(() => assertPublicSafe("x", ["path ", "/", "Users", "/alice/secret"].join("")));
+  assert.throws(() => assertPublicSafe("x", ["mail ", "alice", "@", "example.com"].join("")));
+  assert.equal(repoLabel("https://github.com/djasha/botbento-fursan"), "djasha/botbento-fursan");
+  assert.equal(esc('<img onerror="x">'), "&lt;img onerror=&quot;x&quot;&gt;");
+
+  assert.equal(sanitizeExternal({ id: "../bad", title: "X", description: "Y", cover: { url: "releases/x.webp" } }), null);
+  assert.equal(sanitizeExternal({ id: "ok", title: "X", description: "Y", cover: { url: "javascript:alert(1)" } }), null);
+
+  const catalog = await loadReleases(async () =>
+    new Response(
+      JSON.stringify({
+        schemaVersion: 1,
+        updatedAt: "2026-12-15",
+        external: [
+          {
+            id: "fursan",
+            title: "Fursan <3",
+            description: "Desc",
+            cover: { url: "releases/fursan-cover.webp" },
+            changelog: parsed,
+          },
+        ],
+        games: { sunspire: { updatedAt: "2026-12-15", latestSha: "76250d8", commits: [{ sha: "76250d8", date: "2026-12-15", summary: "Init" }] } },
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal(catalog.external.length, 1);
+  const html = renderChangelogHtml(catalog.external[0], null);
+  assert.match(html, /v0\.2\.0-alpha/);
+  assert.equal(html.includes("<script"), false);
+});

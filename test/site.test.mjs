@@ -49,6 +49,7 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
     ["/llms.txt","text/plain"],["/models/iris-six.sculta","text/plain"],
     ["/models/iris.stl","model/stl"],["/artifacts/breakwater.glb","model/gltf-binary"],
     ["/artifacts/manifest.json","application/json"],["/covers/coastline-model.webp","image/webp"],
+    ["/releases/catalog.json","application/json"],["/releases/fursan-cover.webp","image/webp"],
     ["/assets/three.module-sRd9P9T4.js","text/javascript"],["/assets/player-D9jW2CqQ.css","text/css"],
   ]){
     const result=await get(path);
@@ -64,7 +65,7 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
 
 test("only the published static file set is read and origin errors are explicit", async()=>{
   let calls=0;
-  for(const path of ["/_unlisted","/unknown.html","/covers/user.webp","//example.com","/assets/unhashed.js","/src/games/rest.js","/models/nope.glb"]){
+  for(const path of ["/_unlisted","/unknown.html","/covers/user.webp","//example.com","/assets/unhashed.js","/src/games/rest.js","/models/nope.glb","/releases/secret.json","/releases/evil.png"]){
     assert.equal((await get(path,{},()=>{calls++})).status,404,path);
   }
   assert.equal(calls,0);

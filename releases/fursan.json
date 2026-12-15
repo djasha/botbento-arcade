@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "fursan",
+  "title": "Fursan Al-Hasanat",
+  "titleAr": "فُرسان الحسنات",
+  "version": "0.2.0-alpha",
+  "releasedAt": "2026-12-15",
+  "status": "In development",
+  "genre": "Action adventure",
+  "accent": "#c9973e",
+  "creator": "BotBento Studios",
+  "tagline": "Three paths of honor across golden-hour Al-Mawrid.",
+  "description": "A story-driven 3D historical action-adventure inspired by timeless values of justice, responsibility, and protection. Built in Unity 6 URP with rigged hero knights, 2K PBR environments, mounted exploration, and a cohesive three-act Arabic campaign.",
+  "engine": "Unity 6 URP (V2) · Three.js (V1)",
+  "platforms": [
+    "Desktop",
+    "WebGL (planned)",
+    "Android / iOS (planned)"
+  ],
+  "highlights": [
+    "Three playable Fursan paths: Justice, Responsibility, and Protection",
+    "Cohesive 3-act story with branching dialogue and 65s opening cinematic",
+    "Rigged 3D PBR knights, Arabian warhorse, citadel gatehouse, and golden-hour souk",
+    "Full bilingual UI and configurable audio modes (full, vocal, ambient)"
+  ],
+  "repository": "https://github.com/djasha/botbento-fursan",
+  "repoVisibility": "private",
+  "license": "UNLICENSED",
+  "project": "https://app.botbento.com/projects/fursan-al-hasanat",
+  "playUrl": null,
+  "cover": {
+    "url": "releases/fursan-cover.webp",
+    "alt": "Fursan Al-Hasanat key art featuring the three hooded knights of Justice, Responsibility, and Protection above a golden-hour citadel",
+    "bytes": 236240,
+    "sha256": "08f36140d2868300c2628f3fce96cf341a2e9a00ac1ffb8171c058a42e17257c"
+  },
+  "gallery": [
+    {
+      "url": "releases/fursan-3d-cast.webp",
+      "caption": "V2 3D PBR heroes, Arabian warhorse, citadel gatehouse, courtyard house, NPCs, and straight saif (EEVEE turntables)",
+      "bytes": 92198,
+      "sha256": "a6446726d7337827f9c7ea82107f5943fc76ff4bf74c1695aa7eb653be616a67"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "0.2.0-alpha",
+      "date": "2026-12-15",
+      "sections": [
+        {
+          "title": "Added",
+          "items": [
+            "Art Direction Bible V2: Early Islamic golden-hour palette, historical period review, architectural silhouette targets, Unity 6 URP lighting/haze recipe, and quality tiers.",
+            "3-Act Story & Cutscene Script V2: Cohesive campaign set in Al-Mawrid (المَورِد) featuring three playable Fursan paths (Justice, Responsibility, Protection), supporting cast, branching dialogue JSON, and a 65-second opening cinematic script with configurable audio modes.",
+            "4K Key Art Poster V3: Values-focused triptych poster rendered at 3840×2160 and 1920×1080 with self-hosted Amiri, Noto Kufi Arabic, and Cinzel typography, uniform full-body hero plates, and caption-free gameplay vignettes.",
+            "Real 3D PBR Asset Pipeline: Nine textured 3D hero, mount, architecture, NPC, and prop models (including three rigged Fursan knights with 24-bone armatures and walk/run animation clips), eleven 2K Poly Haven CC0 PBR material sets, a 4K sunset EXR sky, an attributed CC BY 4.0 date ",
+            "Unity 6 URP Project Scaffold: Core C# runtime controllers, automatic locomotion avatar/animator binding, scene builder, and remote headless Linux build pipeline targeting Unity 6000.0.85f2."
+          ]
+        },
+        {
+          "title": "Verified",
+          "items": [
+            "Browser V1.0 test suite: 17/17 tests passing.",
+            "Poster V3 automated layout, typography, seam-clearance, and contrast checks passed.",
+            "All nine 3D PBR assets inspected via 4-angle EEVEE turntables; all three rigged knights inspected mid-stride.",
+            "Unity 6 runtime scene renders and playable player exports remain pending remote Unity Editor license activation."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-14",
+      "sections": [
+        {
+          "title": "Added",
+          "items": [
+            "Playable Three.js Prototype (V1.0): First-playable browser slice with Arabic quest flow, three selectable knights, callable Arabian horse with smooth transitions, terrain-aware footsteps, golden-hour valley atmosphere, animated water, Sculta props, and checkpoint saves."
+          ]
+        }
+      ]
+    }
+  ],
+  "recentCommits": [
+    {
+      "sha": "6244640",
+      "date": "2026-12-15",
+      "summary": "feat(visuals): upgrade Fursan Al-Hasanat to V1.0 photogrammetry PBR, Blender hero GLBs & encrypted asset bundle"
+    },
+    {
+      "sha": "3fdb172",
+      "date": "2026-12-15",
+      "summary": "feat(visuals): upgrade Fursan Al-Hasanat to V0.3 Mirage PBR & AC graphics"
+    },
+    {
+      "sha": "a3470ea",
+      "date": "2026-12-15",
+      "summary": "Upgrade Fursan Al-Hasanat V0.2 to golden-hour AC Mirage graphics, atmosphere, animated water and smooth motion"
+    },
+    {
+      "sha": "f5b59f8",
+      "date": "2026-12-14",
+      "summary": "Let the horse come when called, ease transitions and add terrain-aware footsteps"
+    },
+    {
+      "sha": "651d256",
+      "date": "2026-12-14",
+      "summary": "Connect the Arabic quests, Sculta models, ride controls, design and private review"
+    },
+    {
+      "sha": "f730eee",
+      "date": "2026-12-14",
+      "summary": "Animate the courier and horse and embed original Sculta assets"
+    },
+    {
+      "sha": "a0aa35e",
+      "date": "2026-12-14",
+      "summary": "Connect the seal, equal shares and horseback delivery to local progress"
+    },
+    {
+      "sha": "be0ed5d",
+      "date": "2026-12-14",
+      "summary": "Model the seal, well pulley and stone curb with BotBento Sculta"
+    }
+  ],
+  "syncedAt": "2026-12-15T14:16:32Z"
+}

@@ -12,6 +12,8 @@ import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
 import { createRival } from "./rival.js";
 import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
 import { leaderboard, lobby } from "./social.js";
+import { createAccount } from "./account.js";
+import { createFavorites } from "./favorites.js";
 
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
@@ -30,7 +32,7 @@ export async function run(edition, entry = {mode:"menu"}){
           <div><small>${g.primaryLabel}</small><b id="primary"></b></div>
           <div><small>${g.secondaryLabel}</small><b id="secondary"></b></div>
         </div>
-        <div class="tools">${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
+        <div class="tools">${portable?"":iconBtn("star","Favorite game","fav-game")}${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
       <div id="progress" hidden><i></i></div><div id="hint" hidden></div>
       <div id="rivals" hidden></div>
@@ -49,8 +51,13 @@ export async function run(edition, entry = {mode:"menu"}){
 
   const root=$(".stage"),canvas=$("#world"),overlay=$("#overlay"),pad=$("#pad");
   const storage=store();
+  const listener=new AbortController();
+  const signal=listener.signal;
+  const account=portable?null:createAccount(storage,window,signal);
+  const favorites=portable?null:createFavorites(storage);
+  account?.onFavorites(favs=>favorites?.merge(favs));
   const saves=checkpoints(storage,edition);
-  const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE));
+  const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
   let lastBest=null,arena,arenaConfig,session,factory;
@@ -68,8 +75,6 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
-  const listener=new AbortController();
-  const signal=listener.signal;
   const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
   const audio=makeAudio(storage);
@@ -126,7 +131,7 @@ export async function run(edition, entry = {mode:"menu"}){
       button.disabled=true;
       try{
         const {remix}=await import("./gallery.js");
-        if(!disposed&&button.isConnected&&!sheet.open)remix(g,edition,chat);
+        if(!disposed&&button.isConnected&&!sheet.open)remix(g,edition,chat,account);
       }catch{
         if(!disposed&&button.isConnected)toast("Remix couldn’t open. Try again.");
       }finally{button.disabled=false}
@@ -246,6 +251,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
       ${online&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
+      ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
       ${race?'<section class="room-result"><b>Room standings</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
@@ -274,7 +280,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(online&&score>0&&syncNote){
       const runLog=log;
       set(syncNote,"Saving score…");
-      submitAutomaticScore({online,storage,log:runLog,score,improved,race:Boolean(race)}).then(savedRank=>{
+      submitAutomaticScore({online,storage,log:runLog,score,improved,race:Boolean(race),account}).then(savedRank=>{
         if(disposed||!syncNote.isConnected)return;
         if(savedRank)set(syncNote,savedRank.text);
         else set(syncNote,"Personal best "+points(highScore)+" saved");
@@ -346,6 +352,25 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   state("loading");
   overlay.innerHTML='<div class="loading" role="status">Loading '+g.title+'…</div>';
+  const favBtn=$("#fav-game");
+  function favLabel(){
+    if(!favBtn||!favorites)return;
+    const saved=favorites.has("game:"+g.id);
+    favBtn.classList.toggle("saved",saved);
+    favBtn.title=saved?"Remove from favorites":"Add to favorites";
+    favBtn.setAttribute("aria-label",favBtn.title);
+    favBtn.setAttribute("aria-pressed",String(saved));
+    favBtn.innerHTML=icon(saved?"starFill":"star");
+  }
+  if(favBtn&&favorites){
+    favLabel();
+    favBtn.onclick=()=>{
+      const saved=favorites.toggle("game:"+g.id);
+      favLabel();
+      account?.syncFavorite("game:"+g.id,saved);
+      toast(saved?"Added to favorites":"Removed from favorites");
+    };
+  }
   soundLabel();
   $("#audio").onclick=()=>{audio.toggle();soundLabel()};
   $("#controls").onclick=help;

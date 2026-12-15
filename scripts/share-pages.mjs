@@ -74,6 +74,7 @@ const llmsLines = [
   "## Hubs & Machine Discovery",
   "- Arcade home: " + absolute("./"),
   "- Machine-readable JSON catalog: " + absolute("artifacts/manifest.json"),
+  "- Live releases & changelogs feed: " + absolute("releases/catalog.json"),
   "- XML Sitemap: " + absolute("sitemap.xml"),
   "- BotBento Public Projects & Arcade Gallery: https://app.botbento.com/arcade",
   "- BotBento Instant Tools: https://app.botbento.com/tools",
