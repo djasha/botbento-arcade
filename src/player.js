@@ -55,7 +55,6 @@ export async function run(edition, entry = {mode:"menu"}){
   const signal=listener.signal;
   const account=portable?null:createAccount(storage,window,signal);
   const favorites=portable?null:createFavorites(storage);
-  account?.onFavorites(favs=>favorites?.merge(favs));
   const saves=checkpoints(storage,edition);
   const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
   let invite;
@@ -71,7 +70,7 @@ export async function run(edition, entry = {mode:"menu"}){
     arenaPanel(g,difficulty,config=>{
       if(g.id==="sunspire")buildGame(config);
       startRun({config});
-    });
+    },account);
   }
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
@@ -362,6 +361,7 @@ export async function run(edition, entry = {mode:"menu"}){
     favBtn.setAttribute("aria-pressed",String(saved));
     favBtn.innerHTML=icon(saved?"starFill":"star");
   }
+  account?.onFavorites(favs=>{ if(favorites?.merge(favs)) favLabel(); });
   if(favBtn&&favorites){
     favLabel();
     favBtn.onclick=()=>{

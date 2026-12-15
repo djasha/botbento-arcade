@@ -11,6 +11,7 @@ export const APP_ORIGIN = "https://app.botbento.com";
 const PROFILE_KEY = "botbento.arcade.account.v1";
 const SEED_KEY = "botbento.arcade.scoreSeed.v1";
 const TOKEN_KEY = "botbento.arcade.sessionToken.v1";
+const SESSION_KEY = "botbento.arcade.identity.v2";
 const MAX_MESSAGE_BYTES = 8192;
 const TRUSTED_RETURN_ORIGINS = new Set([
   "https://arcade.botbento.com",
@@ -70,7 +71,8 @@ function decodeBase64Url(encoded) {
   if (typeof encoded !== "string" || !encoded || encoded.length > MAX_MESSAGE_BYTES) return null;
   const padded = encoded.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
   try {
-    return atob(padded);
+    const bytes = Uint8Array.from(atob(padded), ch => ch.charCodeAt(0));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
@@ -114,6 +116,9 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   let profile = null;
   let scoreSeed = null;
   let accessToken = null;
+  let generation = 0;
+  let favoritesHook = null;
+  let pendingFavorites = [];
 
   const isNative = Boolean(
     win &&
@@ -123,6 +128,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   );
   const isIframe = Boolean(win && win.parent && win.parent !== win && TRUSTED_RETURN_ORIGINS.has(win.location?.origin || ""));
   const embedded = isNative || isIframe;
+  const identityKey = embedded ? SESSION_KEY + ".host" : SESSION_KEY;
 
   function postToHost(payload) {
     if (!embedded || signal?.aborted) return false;
@@ -165,13 +171,9 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       profile = null;
       scoreSeed = null;
       accessToken = null;
-      if (persist) {
-        try {
-          storage?.removeItem(PROFILE_KEY);
-          storage?.removeItem(SEED_KEY);
-          session?.removeItem(TOKEN_KEY);
-        } catch {}
-      }
+      generation++;
+      pendingFavorites = [];
+      try { session?.removeItem(identityKey); } catch {}
       notify();
       return false;
     }
@@ -183,13 +185,15 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       avatarUrl: clean.avatarUrl,
       bots: clean.bots,
     };
-    if (clean.scoreSeed) scoreSeed = clean.scoreSeed;
-    if (clean.accessToken) accessToken = clean.accessToken;
+    // A host update is a complete identity. A missing field must clear its old value.
+    generation++;
+    pendingFavorites = [];
+    scoreSeed = clean.scoreSeed;
+    accessToken = clean.accessToken;
     if (persist) {
       try {
-        storage?.setItem(PROFILE_KEY, JSON.stringify(profile));
-        if (scoreSeed) storage?.setItem(SEED_KEY, scoreSeed);
-        if (accessToken) session?.setItem(TOKEN_KEY, accessToken);
+        session?.removeItem(identityKey);
+        session?.setItem(identityKey, JSON.stringify({ ...profile, scoreSeed, accessToken }));
       } catch {}
     }
     if (clean.favorites.length && typeof onFavorites === "function") onFavorites(clean.favorites);
@@ -197,29 +201,19 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     return true;
   }
 
-  // Restore saved display profile & scoped score seed.
-  try {
-    const saved = storage?.getItem(PROFILE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      const clean = sanitizeProfile({ ...parsed, connected: true });
-      if (clean) {
-        profile = {
-          handle: clean.handle,
-          displayName: clean.displayName,
-          avatarUrl: clean.avatarUrl,
-          bots: clean.bots,
-        };
-      }
-    }
-    const savedSeed = storage?.getItem(SEED_KEY);
-    if (savedSeed && /^[a-f0-9]{48,128}$/i.test(savedSeed)) scoreSeed = savedSeed.toLowerCase();
-    const savedToken = session?.getItem(TOKEN_KEY);
-    if (savedToken && /^[A-Za-z0-9._~+/-]{20,2048}=*$/.test(savedToken)) accessToken = savedToken;
-  } catch {}
-
-  let favoritesHook = null;
-  let pendingFavorites = [];
+  // Old independent keys can describe different people in different tabs.
+  for (const key of [PROFILE_KEY, SEED_KEY]) {
+    try { storage?.removeItem(key); } catch {}
+  }
+  try { session?.removeItem(TOKEN_KEY); } catch {}
+  if (embedded) {
+    try { session?.removeItem(identityKey); } catch {}
+  } else {
+    try {
+      const saved = session?.getItem(SESSION_KEY);
+      if (saved) apply(JSON.parse(saved), { persist: false });
+    } catch {}
+  }
 
   // Consume optional standalone #bb_connect=<base64url> handoff once and scrub URL immediately.
   if (win?.location?.hash && win.location.hash.startsWith("#bb_connect=")) {
@@ -229,7 +223,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       win.history?.replaceState?.(null, "", cleanUrl || "./");
     } catch {}
     const decoded = decodeBase64Url(encoded);
-    if (decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
+    if (!embedded && decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
       try {
         apply(JSON.parse(decoded), {
           onFavorites: (favs) => {
@@ -255,7 +249,10 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
         return;
       }
       if (data?.type !== "botbento.arcade.account.v1") return;
-      apply(data, { onFavorites: (favs) => favoritesHook?.(favs) });
+      apply(data, { onFavorites: (favs) => {
+        if (favoritesHook) favoritesHook(favs);
+        else pendingFavorites = favs;
+      } });
     };
     win.addEventListener("message", onMessage, { signal });
     if (isNative) win.document?.addEventListener?.("message", onMessage, { signal });
@@ -268,6 +265,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     },
     isSignedIn: () => Boolean(profile),
     current: snapshot,
+    identityVersion: () => generation,
     label: () => (profile ? "@" + profile.handle : null),
     bots: () => (profile ? profile.bots.map((b) => ({ ...b })) : []),
     signInHref: () => signInUrl(win?.location?.href),

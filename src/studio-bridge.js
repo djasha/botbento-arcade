@@ -3,7 +3,7 @@
 // into BotBento (app.botbento.com). Never forwards private source code or secrets.
 
 import { APP_ORIGIN } from "./account.js";
-import { collection, forkLink } from "./catalog.js";
+import { collection, editionCode, forkLink, playLink } from "./catalog.js";
 
 const VALID_TARGETS = new Set(["studio", "project", "clone"]);
 const VALID_KINDS = new Set(["game", "showcase", "asset", "component", "project"]);
@@ -69,6 +69,13 @@ export function buildStudioImportUrl(rawItem, { target = "studio", edition = nul
   if (item.sourceUrl) params.set("sourceUrl", item.sourceUrl);
   if (item.coverUrl) params.set("coverUrl", item.coverUrl);
   if (item.pageUrl) params.set("pageUrl", item.pageUrl);
+  if (edition && item.kind === "game") {
+    const game = collection.find(g => g.id === item.id);
+    if (!game) throw new TypeError("Unknown game edition");
+    const { accent, difficulty } = edition;
+    params.set("edition", editionCode({ accent, difficulty }));
+    params.set("pageUrl", new URL(playLink(game, { accent, difficulty }, true), ARCADE_BASE).href);
+  }
   return APP_ORIGIN + "/?" + params.toString();
 }
 

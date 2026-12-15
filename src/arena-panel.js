@@ -3,9 +3,6 @@ import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
-import { randomId } from "./online.js";
-import { viewerLink } from "./invite.js";
-import { buildChatInviteUrl } from "./studio-bridge.js";
 import { esc } from "./releases.js";
 
 const BOT_TASKS = [
@@ -60,7 +57,7 @@ export function inviteBotModal(game, defaults = {}) {
   const botRosterHtml = myBots.length
     ? `<div class="bot-roster"><span class="kicker">Your BotBento bots</span><div class="chip-row" id="my-bots">
         <button type="button" class="pill active" data-bot="">Any bot / group</button>
-        ${myBots.map((b) => `<button type="button" class="pill" data-bot="${esc(b.name)}">@${esc(b.name)}</button>`).join("")}
+        ${myBots.map((b) => `<button type="button" class="pill" data-bot="${esc(b.id)}">${esc(b.name)}${myBots.some(other => other.name === b.name && other.id !== b.id) ? " · " + esc(b.id) : ""}</button>`).join("")}
       </div></div>`
     : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento — choose a personal bot or group after clicking Send." : `<a class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to pick directly from your bots.`}</p>`;
   modal(
@@ -122,65 +119,20 @@ export function inviteBotModal(game, defaults = {}) {
 }
 
 export function quickMultiplayerModal(game, { account = null } = {}) {
-  const token = randomId();
-  const base = document.baseURI || "https://arcade.botbento.com/";
-  const joinUrl = new URL(playLink(game), base);
-  joinUrl.hash = "join=" + token;
-  const canonicalRace = new URL(playLink(game, {}, true), "https://arcade.botbento.com/");
-  canonicalRace.hash = "race=" + token;
-  const hostUrl = new URL(playLink(game), base);
-  hostUrl.hash = "join=" + token;
-  let watchHref = "";
-  const chatHref = buildChatInviteUrl({
-    gameId: game.id,
-    title: game.title,
-    inviteUrl: canonicalRace.href,
-    mode: "race",
-  });
+  const hostUrl = new URL(playLink(game), document.baseURI);
+  hostUrl.hash = "host";
   modal(
     "Play together",
     `<div class="arena">
-      <p>Start a live 2–4 player room for <b>${esc(game.title)}</b> right from the Arcade. Invite friends, share a read-only watch link (up to 8 viewers), or add a bot.</p>
-      <div class="invite-box">
-        <span class="kicker">Room invite link</span>
-        <code class="invite-url" id="quick-room-url">${esc(canonicalRace.href)}</code>
-      </div>
+      <p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators.</p>
+      <p>Once the lobby opens, send a player invite or a read-only watch link. You can also race against Bento in practice mode.</p>
       <div class="actions">
-        <a class="button bright" id="enter-room" href="${esc(hostUrl.href)}">${action("play", "Open room now")}</a>
-        <button class="button soft" id="copy-room-url">${action("copy", "Copy invite")}</button>
+        <a class="button bright" id="enter-room" href="${esc(hostUrl.href)}">${action("play", "Host a room")}</a>
+        <button class="button text" id="quick-add-bot">${action("users", "Invite a BotBento bot")}</button>
       </div>
-      <div class="actions">
-        <a class="button soft" id="invite-chat-app" target="_blank" rel="noopener noreferrer" href="${esc(chatHref)}">${action("external", "Invite in BotBento")}</a>
-        <button class="button soft" id="copy-watch-url" disabled>${action("share", "Copy watch link")}</button>
-        <button class="button text" id="quick-add-bot">${action("users", "Add BotBento bot →")}</button>
-      </div>
-      <p class="fine">Up to 4 players can join before the host starts the countdown. You can also toggle Bento · Practice bot inside the room lobby. Rooms expire after 10 minutes.</p>
     </div>`,
-    esc(game.title) + " · Multiplayer",
   );
-  $("#copy-room-url").onclick = () => copy(canonicalRace.href, "Multiplayer invite link copied");
-  $("#quick-add-bot").onclick = () => inviteBotModal(game, { account, roomUrl: canonicalRace.href });
-  viewerLink(canonicalRace.href)
-    .then((href) => {
-      watchHref = href;
-      const btn = $("#copy-watch-url");
-      if (btn) {
-        btn.disabled = false;
-        btn.onclick = () => copy(watchHref, "Watch link copied");
-      }
-    })
-    .catch(() => {});
-  const chatBtn = $("#invite-chat-app");
-  if (account?.embedded && chatBtn) {
-    chatBtn.onclick = (e) => {
-      e.preventDefault();
-      if (account.sendHostMessage({ type: "botbento.arcade.draft.v1", mode: "race", token })) {
-        toast("Invite drafted in your BotBento chat");
-      } else {
-        window.open(chatHref, "_blank", "noopener,noreferrer");
-      }
-    };
-  }
+  $("#quick-add-bot").onclick = () => inviteBotModal(game, { account });
 }
 
 const choices = (rows, index = 0) =>
@@ -189,7 +141,7 @@ const choices = (rows, index = 0) =>
       ({ id, name }, i) => '<option value="' + id + '" ' + (index === i ? "selected" : "") + ">" + name + "</option>",
     )
     .join("");
-export function arenaPanel(game, difficulty, play) {
+export function arenaPanel(game, difficulty, play, account = null) {
   const story = game.id === "sunspire";
   modal(
     "Bot Arena",
@@ -245,7 +197,7 @@ export function arenaPanel(game, difficulty, play) {
   }
   $("#watch-bots").onclick = () => watch("bot-vs-bot");
   if ($("#relay")) $("#relay").onclick = () => watch("story-roleplay");
-  $("#invite-botbento").onclick = () => inviteBotModal(game, settings());
+  $("#invite-botbento").onclick = () => inviteBotModal(game, { ...settings(), account });
   $("#import-run").onchange = async (event) => {
     const file = event.target.files[0];
     if (!file) return;

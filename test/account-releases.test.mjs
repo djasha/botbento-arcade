@@ -7,6 +7,77 @@ import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } f
 import { scoreBoard } from "../src/online.js";
 import { parseChangelog, assertPublicSafe } from "../scripts/sync-releases.mjs";
 
+test("a host switch isolates linked scores, credentials and guest identity", async (t) => {
+  const local = memoryStorage(), session = memoryStorage();
+  const scope = "botbento.arcade.board.sunspire/standard";
+  local.setItem(scope, "9".repeat(48));
+  local.setItem(scope + ".name", "Guest");
+  const win = Object.assign(new EventTarget(), {
+    parent: { postMessage() {} },
+    location: { origin: "https://arcade.botbento.com" },
+    sessionStorage: session,
+  });
+  const account = createAccount(local, win, new AbortController().signal);
+  const change = fields => win.dispatchEvent(Object.assign(new Event("message"), {
+    source: win.parent, origin: APP_ORIGIN, data: { type: "botbento.arcade.account.v1", ...fields },
+  }));
+  const board = scoreBoard("sunspire/standard", local, "https://arcade.botbento.com", v => v, account);
+  assert.equal(board.name(), "Guest");
+  const first = { handle: "one", scoreSeed: "a".repeat(48), accessToken: "test".repeat(8) };
+  change(first);
+  assert.equal(board.name(), null);
+  const fetchMock = t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.notEqual(JSON.parse(init.body).key, local.getItem(scope));
+    return Response.json({ name: "Linked", removed: true, rows: [] });
+  });
+  await board.submit({});
+  assert.equal(board.name(), "Linked");
+  assert.equal(local.getItem(scope + ".name"), "Guest");
+  await board.remove();
+  assert.equal(board.name(), null);
+  await board.submit({});
+  change({ handle: "two" });
+  assert.equal(board.name(), null);
+  assert.equal(board.canRemove(), false);
+  assert.equal(await account.scopedScoreKey("sunspire/standard"), null);
+  assert.ok(!JSON.stringify(session.dump()).includes(first.accessToken));
+  assert.ok(!JSON.stringify(local.dump()).includes(first.scoreSeed));
+  await assert.rejects(board.submit({}), /Reconnect/);
+  assert.equal(fetchMock.mock.callCount(), 3);
+  change(first);
+  const pending = board.submit({});
+  change({ handle: "three", scoreSeed: "b".repeat(48) });
+  await assert.rejects(pending, /account changed/);
+  assert.equal(fetchMock.mock.callCount(), 3);
+  change({ connected: false });
+  assert.equal(board.name(), "Guest");
+});
+
+test("standalone handoff reads UTF-8 and restores one account only in its tab", () => {
+  const local = memoryStorage(), session = memoryStorage();
+  const displayName = "نور 🌿";
+  const packet = { displayName, handle: "noor", scoreSeed: "7".repeat(48) };
+  const hash = "#bb_connect=" + Buffer.from(JSON.stringify(packet)).toString("base64url");
+  const open = (sessionStorage, hash = "") => createAccount(local, {
+    location: { origin: "https://arcade.botbento.com", pathname: "/", search: "", hash },
+    sessionStorage,
+  }, new AbortController().signal);
+  assert.equal(open(session, hash).current().displayName, displayName);
+  assert.equal(open(session).current().displayName, displayName);
+  assert.equal(open(memoryStorage()).current(), null);
+  open(session).signOut();
+  assert.equal(open(session).current(), null);
+});
+
+test("a standalone Studio edition preserves paint and difficulty without the private run", () => {
+  const raw = { kind: "game", id: "sunspire", title: "Sunspire" };
+  for (const target of ["project", "studio"]) {
+    const url = new URL(buildStudioImportUrl(raw, {target, edition:{accent:"#19bedd", difficulty:"expert", target:42}}));
+    assert.equal(url.searchParams.get("edition"), "expert-19bedd");
+    assert.equal(url.searchParams.get("pageUrl"), "https://arcade.botbento.com/sunspire.html?level=expert&paint=19bedd");
+  }
+});
+
 function memoryStorage() {
   const map = new Map();
   return {
