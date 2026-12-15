@@ -1,8 +1,75 @@
-import { $, sheet, modal, toast } from "./ui.js";
-import { collection } from "./catalog.js";
+import { $, sheet, modal, toast, copy, action } from "./ui.js";
+import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
+
+const BOT_TASKS = [
+  ["play-together", "Play together (co-op / rivals)"],
+  ["bot-vs-bot", "Bot vs Bot experiment & feedback"],
+  ["story-roleplay", "Story & Roleplay NPCs"],
+  ["qa-record", "QA playtest + session recording"],
+  ["recreate-edit", "Recreate, remix & edit this game"],
+];
+
+export function buildBotInvitePrompt(game, opts = {}) {
+  const mode = opts.mode || "play-together";
+  const bots = (opts.bots?.length ? opts.bots : ["tactician", "trailblazer"]).join(", ");
+  const record = opts.record !== false ? "Enable Session Recording and summarize structured Bot Feedback afterward." : "Skip session recording.";
+  const gameUrl = new URL(playLink(game), "https://arcade.botbento.com/").href;
+  const modelUrl = game.model ? new URL(game.model, "https://arcade.botbento.com/").href : "";
+  const extra = opts.environment ? ` Environment: ${opts.environment}.` : "";
+  const goal =
+    mode === "recreate-edit"
+      ? `Recreate and customize "${game.title}" (${gameUrl})${modelUrl ? ` starting from its MIT 3D model ${modelUrl}` : ""}. Keep a Studio Canvas progress tracker and use search_asset_library for extra environments, characters, and personalities.`
+      : `Join "${game.title}" (${gameUrl}) with BotBento Multi-Bot Arena in "${mode}" mode using bot personalities [${bots}].${extra} ${record}`;
+  return goal;
+}
+
+export function inviteBotModal(game, defaults = {}) {
+  const story = game.id === "sunspire";
+  const projectHref = game.project ? `${game.project}?intent=bot-play` : "https://app.botbento.com/projects";
+  const appHref = `https://app.botbento.com/?project=arcade-${encodeURIComponent(game.id)}&intent=bot-play`;
+  modal(
+    "Invite BotBento bots",
+    `<div class="arena">
+      <p>Send <b>${game.title}</b> straight to any personal bot or group chat so it joins, configures players/NPCs, records the run, or helps you remix it.</p>
+      <label>What should your bot do?<select id="bot-task">${BOT_TASKS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      <label>Bot personalities<select id="bot-pair">
+        <option value="tactician,trailblazer">Tactician + Trailblazer (competitive)</option>
+        <option value="chronicler,guardian,scholar">Chronicler + Guardian + Scholar (story / co-op)</option>
+        <option value="trickster,tactician,trailblazer">Trickster + Tactician + Trailblazer (chaos test)</option>
+      </select></label>
+      ${story ? `<label>Environment<select id="bot-env">${choices(ENVIRONMENTS.slice(0, 3))}</select></label>` : ""}
+      <label><input type="checkbox" id="bot-record" checked> Auto-enable Session Recording &amp; Bot Feedback</label>
+      <details open><summary>Ready-to-send bot message</summary><p id="bot-msg" class="bot-invite-msg"></p></details>
+      <div class="actions">
+        <a class="button bright" id="send-bot-app" target="_blank" rel="noopener noreferrer" href="${appHref}">${action("external", "Send to BotBento")}</a>
+        <button class="button soft" id="copy-bot-msg">${action("copy", "Copy bot invite")}</button>
+      </div>
+      <div class="actions">
+        <a class="button text" target="_blank" rel="noopener noreferrer" href="${projectHref}">Open project blueprint</a>
+        <a class="button text" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/assets">Browse 3D assets</a>
+      </div>
+    </div>`,
+    game.title,
+  );
+  const refresh = () => {
+    const prompt = buildBotInvitePrompt(game, {
+      mode: $("#bot-task").value,
+      bots: $("#bot-pair").value.split(","),
+      environment: $("#bot-env")?.value ?? defaults.environment,
+      record: $("#bot-record").checked,
+    });
+    $("#bot-msg").textContent = prompt;
+    return prompt;
+  };
+  for (const id of ["#bot-task", "#bot-pair", "#bot-env", "#bot-record"]) {
+    if ($(id)) $(id).onchange = refresh;
+  }
+  const initialPrompt = refresh();
+  $("#copy-bot-msg").onclick = () => copy(refresh() || initialPrompt, "Bot invite message copied — paste it to any bot or group!");
+}
 
 const choices = (rows, index = 0) =>
   rows
@@ -27,6 +94,7 @@ export function arenaPanel(game, difficulty, play) {
     <button class="button bright" id="play-bots">Play with bots</button>
     <button class="button soft" id="watch-bots">Watch bot vs bot</button>
     ${story ? '<button class="button soft" id="relay">Story roleplay experiment</button>' : ""}
+    <button class="button soft" id="invite-botbento">Invite my BotBento bot →</button>
     <label class="button text">Inspect recording<input hidden type="file" id="import-run" accept=".json"></label>
   </div>`,
     game.title,
@@ -65,6 +133,7 @@ export function arenaPanel(game, difficulty, play) {
   }
   $("#watch-bots").onclick = () => watch("bot-vs-bot");
   if ($("#relay")) $("#relay").onclick = () => watch("story-roleplay");
+  $("#invite-botbento").onclick = () => inviteBotModal(game, settings());
   $("#import-run").onchange = async (event) => {
     const file = event.target.files[0];
     if (!file) return;

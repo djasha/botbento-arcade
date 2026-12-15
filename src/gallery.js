@@ -2,6 +2,7 @@ import { titles as collection, featured, levels, pretty, points, playLink, choic
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 
 import { offerFiles } from "./exports.js";
+import { inviteBotModal, buildBotInvitePrompt } from "./arena-panel.js";
 
 const assetURL = "./artifacts/manifest.json";
 const llmsURL = "./llms.txt";
@@ -59,10 +60,11 @@ export function showGallery() {
     $("#about").innerHTML=`
       <div class="synopsis"><div class="kicker">Inside ${g.title}</div><p>${g.description}</p>
       <small>By ${g.creator} · ${g.models.join(" + ")}</small></div>
-      <div class="facts"><button class="button soft" id="how">${action("help","How to play")}</button>
-      ${g.id==="lantern"?"":'<a class="button soft" href="'+playLink(g)+(playLink(g).includes("?")?"&":"?")+'arena=1">Bot Arena</a>'}
+      <div class="facts"><button class="button soft" id="how">${action("help","How to play &amp; tips")}</button>
+      ${g.id==="lantern"?"":'<a class="button soft" href="'+playLink(g)+(playLink(g).includes("?")?"&":"?")+'arena=1">Bot Arena</a><button class="button soft" id="invite-bots">Invite Bots</button>'}
       <a class="button text" href="${g.project}">Project in BotBento ${icon("external",17)}</a></div>`;
     $("#how").onclick=()=>showInstructions(g);
+    if($("#invite-bots"))$("#invite-bots").onclick=()=>inviteBotModal(g);
   }
   select(focus);
   $$(".railitem").forEach((el,i)=>el.onclick=()=>select(collection[i]));
@@ -88,9 +90,36 @@ function lens(n) {
   return '<svg viewBox="0 0 100 100" width="64" height="64" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#e9b568"/><g fill="#232428"><circle cx="50" cy="50" r="17"/>'+cuts+'</g></svg>';
 }
 export function showInstructions(g) {
-  modal(g.title,instructions(g)+'<div class="actions">'+actionLink(playLink(g),"Play now","play","bright")+'<button class="button soft" id="share-game">'+action("share","Share game")+'</button></div>',"How to play");
-  $("#share-game").onclick=()=>share(playLink(g),g.title,g.objective);
-  if(g.id!=="lantern")offerFiles(g,{accent:g.accent,difficulty:"standard"});
+  const modelUrl = g.model ? new URL(g.model, document.baseURI).href : "";
+  const guideHtml = `
+    <details open>
+      <summary>Quick tips · How to recreate &amp; edit this game</summary>
+      <ol class="recreate-tips">
+        <li><b>Inspect or download the 3D asset:</b> ${g.assetName}${modelUrl ? ` (<code>MIT</code> GLB)` : ""} is ready to reuse in Sculta, Three.js, or Blender.</li>
+        <li><b>Invite BotBento bots to play or test:</b> Open <b>Bot Arena</b> for instant bot matches, Bot Feedback, and JSON Session Recording — or click <b>Invite Bots</b> to send this game directly to your BotBento bot.</li>
+        <li><b>Swap environments &amp; characters fast:</b> Ask your bot to search <a href="https://app.botbento.com/assets" target="_blank" rel="noopener noreferrer">BotBento Asset Library</a> for golden-hour skies, characters, and bot personalities instead of starting from scratch.</li>
+      </ol>
+      <div class="actions">
+        <button class="button soft" id="copy-recreate">${action("copy", "Copy recreate prompt")}</button>
+        ${g.id !== "lantern" ? '<button class="button soft" id="guide-invite-bots">Invite Bots</button>' : ""}
+      </div>
+    </details>`;
+  modal(
+    g.title,
+    instructions(g) +
+      guideHtml +
+      '<div class="actions">' +
+      actionLink(playLink(g), "Play now", "play", "bright") +
+      '<button class="button soft" id="share-game">' +
+      action("share", "Share game") +
+      "</button></div>",
+    "How to play & quick tips",
+  );
+  $("#share-game").onclick = () => share(playLink(g), g.title, g.objective);
+  $("#copy-recreate").onclick = () =>
+    copy(buildBotInvitePrompt(g, { mode: "recreate-edit" }), "Recreate & edit prompt copied");
+  if ($("#guide-invite-bots")) $("#guide-invite-bots").onclick = () => inviteBotModal(g);
+  if (g.id !== "lantern") offerFiles(g, { accent: g.accent, difficulty: "standard" });
 }
 
 async function model(id) {

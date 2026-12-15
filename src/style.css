@@ -204,5 +204,7 @@ details[open] p{margin-bottom:10px}
   .files,.sheetinner{padding:15px}
 }
 @media(max-width:336px){nav{display:none}.hero .button{padding:0 11px}.pick em{margin:3px 0 0 4px}}
+.bot-invite-msg{white-space:pre-wrap;font-size:.86rem;line-height:1.5;margin-top:8px;color:#d6d8e0;overflow-wrap:anywhere}
+.recreate-tips{padding-inline-start:1.25rem;margin:.5rem 0;display:grid;gap:.45rem;line-height:1.5}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 

@@ -176,6 +176,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 #arena-view{width:100%;height:clamp(140px,30svh,285px);border-radius:16px}
 .arena-scrub{display:flex;gap:12px}
 .arena-scrub input{flex:1;min-width:0;accent-color:var(--acid)}
+.bot-invite-msg{white-space:pre-wrap;font-size:.86rem;line-height:1.5;margin-top:8px;color:#d6d8e0;overflow-wrap:anywhere}
+.recreate-tips{padding-inline-start:1.25rem;margin:.5rem 0;display:grid;gap:.45rem;line-height:1.5}
 @media(max-height:500px) and (orientation:landscape){
   .stage:has(#stick) #hint{bottom:var(--bottom);max-width:calc(100vw - 345px)}
 }
