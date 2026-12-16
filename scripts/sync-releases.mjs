@@ -174,7 +174,9 @@ export async function importExternalRepo(repoDir) {
 
   const id = safeId(spec.id, "id");
   const visibility = spec.repoVisibility === "public" ? "public" : "private";
-  const repository = safeHttps(spec.repository, "repository", { optional: true });
+  // A private showcase exports the curated changelog and art only. The
+  // raw JSON is public even when the page hides its repository button.
+  const repository = visibility === "public" ? safeHttps(spec.repository, "repository", { optional: true }) : null;
   const project = safeHttps(spec.project, "project", { optional: true });
   const playUrl = safeHttps(spec.playUrl, "playUrl", { optional: true });
   if (visibility === "private" && playUrl) {
@@ -207,7 +209,7 @@ export async function importExternalRepo(repoDir) {
     changelog = parseChangelog(md);
   }
 
-  const recentCommits = gitLogEntries(absRepo, [], 8);
+  const recentCommits = visibility === "public" ? gitLogEntries(absRepo, [], 8) : [];
   const record = {
     schemaVersion: 1,
     id,

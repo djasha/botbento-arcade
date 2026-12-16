@@ -340,3 +340,20 @@ test("releases parser, sanitizer, loader, and HTML escaping reject unsafe data",
   assert.match(html, /v0\.2\.0-alpha/);
   assert.equal(html.includes("<script"), false);
 });
+
+test("a private showcase only exports the curated notes and media to both feeds", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+  const [project, catalog] = await Promise.all([
+    json("../releases/fursan.json"), json("../public/releases/catalog.json")
+  ]);
+  const item = catalog.external.find(entry => entry.id === project.id);
+  assert.deepEqual(item, project);
+  assert.equal(item.repoVisibility, "private");
+  assert.equal(item.repository, null);
+  assert.deepEqual(item.recentCommits, []);
+  assert.equal(item.playUrl, null);
+  assert.equal(item.changelog[0].version, item.version);
+  assert.ok(item.gallery.length > 0);
+  assert.doesNotMatch(JSON.stringify(item), /workers\.dev|\.private\/|review\.key/);
+});
