@@ -8,6 +8,7 @@ import { meta as frost } from "./games/frostline/meta.js";
 import { meta as star } from "./games/starvault/meta.js";
 
 import { meta as sun } from "./games/sunspire/meta.js";
+import { meta as iron } from "./games/ironveil/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
@@ -18,6 +19,7 @@ export const collection = [
   [frost, "frostline", "Alpine racing", "Alpine fire", "Carve through the glacier at sunrise."],
   [star, "starvault", "Orbital racing", "Ion lime", "Thread plasma rings above a gas giant."],
   [sun, "sunspire", "Story & roleplay", "Jade", "Recover the seal and awaken the courtyard."],
+  [iron, "ironveil", "Fighting", "Ember", "Duel rivals with combos, waves and EX supers."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

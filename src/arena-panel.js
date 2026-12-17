@@ -4,6 +4,7 @@ import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
 import { esc } from "./releases.js";
+import { FIGHTERS, DUEL_STAGES } from "./games/ironveil/roster.js";
 
 const BOT_TASKS = [
   ["play-together", "Play together (co-op / rivals)"],
@@ -143,6 +144,7 @@ const choices = (rows, index = 0) =>
     .join("");
 export function arenaPanel(game, difficulty, play, account = null) {
   const story = game.id === "sunspire";
+  const fighter = game.id === "ironveil";
   modal(
     "Bot Arena",
     `<div class="arena">
@@ -151,7 +153,10 @@ export function arenaPanel(game, difficulty, play, account = null) {
       story
         ? `<label>Environment<select id="environment">${choices(ENVIRONMENTS.slice(0, 3))}</select></label>
       <label>Character<select id="character">${choices(CHARACTER_ARCHETYPES)}</select></label>`
-        : ""
+        : fighter
+          ? `<label>Arena<select id="environment">${choices(DUEL_STAGES)}</select></label>
+      <label>Fighter<select id="character">${choices(FIGHTERS)}</select></label>`
+          : ""
     }
     <label>Bot players<select id="seats"><option>1</option><option selected>2</option><option>3</option></select></label>
     ${[0, 1, 2].map((i) => `<label class="seat">Bot ${i + 1}<select>${choices(BOT_PERSONALITIES, [5, 1, 3][i])}</select></label>`).join("")}

@@ -1,7 +1,7 @@
 const keys = new Map([
   ["ArrowLeft","left"],["KeyA","left"],["ArrowRight","right"],["KeyD","right"],
   ["ArrowUp","up"],["KeyW","up"],["ArrowDown","down"],["KeyS","down"],
-  ["Space","action"],["ShiftLeft","alt"],["ShiftRight","alt"],
+  ["Space","action"],["KeyJ","action"],["ShiftLeft","alt"],["ShiftRight","alt"],["KeyK","alt"],
 ]);
 
 export function controls({pad,playing,begin,pause,overlay,signal}) {

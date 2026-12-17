@@ -38,7 +38,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div id="rivals" hidden></div>
       <div id="overlay"><div class="loading" role="status">Loading ${g.title}…</div></div>
       <div id="pad" hidden>
-        ${g.id==="sunspire"?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
+        ${g.id==="sunspire"||g.id==="ironveil"?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
         <div class="pedals">
           ${g.throttle ? `<div class="throttle">
             <button data-input="up" aria-label="Accelerate">${icon("next",23)}</button>
@@ -68,7 +68,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function openArena(){
     arenaPanel(g,difficulty,config=>{
-      if(g.id==="sunspire")buildGame(config);
+      if(g.id==="sunspire"||g.id==="ironveil")buildGame(config);
       startRun({config});
     },account);
   }
@@ -268,7 +268,7 @@ export async function run(edition, entry = {mode:"menu"}){
       await inspectSession(session);
     };
     $("#modes").onclick=()=>{
-      if(arenaConfig&&g.id==="sunspire")buildGame();
+      if(arenaConfig&&(g.id==="sunspire"||g.id==="ironveil"))buildGame();
       arena=arenaConfig=null;race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
     set($(".result h2"),race?"Race complete":title);
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);

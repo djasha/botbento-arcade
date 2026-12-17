@@ -5,6 +5,7 @@ Nine original browser games. [Play the collection](https://arcade.botbento.com/)
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
+| [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Starvault](https://arcade.botbento.com/starvault.html) | Drift between magnetic lanes and chain plasma rings | Valkyrie Pod | [Orbit, race and pod](src/games/starvault) |
 | [Frostline](https://arcade.botbento.com/frostline.html) | Chain gates and jumps on a 3 km glacier | Glacier Dart | [Glacier, gates and carver](src/games/frostline/) |
@@ -72,4 +73,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The nine GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The ten GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

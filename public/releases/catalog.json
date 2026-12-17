@@ -285,6 +285,12 @@
         }
       ]
     },
+    "ironveil": {
+      "id": "ironveil",
+      "updatedAt": "",
+      "latestSha": "",
+      "commits": []
+    },
     "lantern": {
       "id": "lantern",
       "updatedAt": "2026-12-14",

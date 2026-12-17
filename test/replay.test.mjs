@@ -13,6 +13,7 @@ import { createIonRace } from "../src/games/ionwake/race.js";
 import route from "../src/games/breakwater/route.json" with { type: "json" };
 
 import { createStory } from "../src/games/sunspire/story.js";
+import { createDuel } from "../src/games/ironveil/duel.js";
 
 const dt = 1 / 60;
 
@@ -22,6 +23,7 @@ function trial(id, difficulty) {
   const config = { seed, difficulty, sound() {}, finish: end => results.push(end) };
   const game = {
     sunspire: () => createStory(config),
+    ironveil: () => createDuel(config),
     coastline: () => new Race({ ...config, options: { difficulty } }),
     skyloom: () => flight(config),
     afterglow: () => createRun(config),

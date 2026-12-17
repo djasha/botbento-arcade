@@ -11,7 +11,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { standalones } from "./standalone.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "lantern"];
+export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "lantern"];
 const gameFolder = id => id==="lantern" ? "src/lantern" : "src/games/"+id;
 const assetFile = id => gameFolder(id)+(id==="lantern"?"/lamp.js":"/index.js");
 const metadata = id => import("../"+gameFolder(id)+"/meta.js");

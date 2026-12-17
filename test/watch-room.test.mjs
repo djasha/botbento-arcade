@@ -9,7 +9,7 @@ import { matchCourse, objectName, maxBody } from "../worker/board.js";
 import { Match } from "../worker/match.js";
 
 const GAMES = new Set(collection.map(g => g.id));
-const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline","starvault","sunspire"];
+const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline","starvault","sunspire","ironveil"];
 
 function fullRun(game, difficulty = "standard") {
   const bot = createRival(game, difficulty);

@@ -12,6 +12,7 @@ const skills = {
 };
 
 import { storyInput } from "./games/sunspire/story.js";
+import { duelInput } from "./games/ironveil/duel.js";
 
 export function driver({ game, difficulty }, sim, persona) {
   const { gate, buoy } = skills[difficulty];
@@ -24,6 +25,7 @@ export function driver({ game, difficulty }, sim, persona) {
     const s = sim.inspect();
     switch (game) {
       case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
+      case "ironveil": return duelInput(s, persona?.traits.aggression ?? 0.6, false);
       case "starvault":
       case "frostline": {
         const aim = s.target - s.x - .11*s.vx;
@@ -89,7 +91,7 @@ export function driver({ game, difficulty }, sim, persona) {
   return tick => {
     const before = buttons;
     if (tick % reaction === 0) buttons = choose();
-    if(game==="sunspire" && tick%reaction!==0 && (buttons.alt||buttons.action))buttons={};
+    if((game==="sunspire"||game==="ironveil") && tick%reaction!==0 && (buttons.alt||buttons.action))buttons={...buttons,action:false,alt:false};
     return { ...buttons, pressed: !!buttons.action && !before.action, altPressed: !!buttons.alt && !before.alt };
   };
 }
