@@ -75,16 +75,23 @@ function makeFighter(slot, x, facing) {
   };
 }
 
-export function createDuel({ seed = 721, difficulty = "standard", finish = () => {}, sound = () => {} } = {}) {
+export function createDuel({ seed = 721, difficulty = "standard", mode = "solo", localSlot = 0, finish = () => {}, sound = () => {} } = {}) {
   const level = AI_TUNING[difficulty] ? difficulty : "standard";
   const ai = AI_TUNING[level];
+  const mySlot = localSlot === 1 ? 1 : 0;
   let rng = makeRng(seed ^ (level === "expert" ? 0x51a3 : level === "relaxed" ? 0x19f1 : 0));
   let state;
 
-  function resetRound(round, wins0, wins1, score, progress, tick, stats) {
+  function blankStats() {
+    return { hits: 0, blocks: 0, counters: 0, supers: 0, perfects: 0, maxCombo: 0, ko: 0 };
+  }
+
+  function resetRound(round, wins0, wins1, scores, progress, tick, slotStats) {
     state = {
       tick,
       round,
+      mode,
+      localSlot: mySlot,
       phase: "intro",
       phaseTick: INTRO_TICKS,
       roundTick: ROUND_TICKS,
@@ -93,7 +100,8 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
       superFlash: 0,
       superOwner: -1,
       wins: [wins0, wins1],
-      score,
+      scores: [scores[0], scores[1]],
+      score: scores[mySlot],
       progress,
       finished: false,
       result: null,
@@ -103,13 +111,15 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
       projectiles: [],
       events: [],
       aiMove: { x: 0, y: 0, action: false, alt: false, pressed: false, altPressed: false },
-      stats,
+      aiMove0: { x: 0, y: 0, action: false, alt: false, pressed: false, altPressed: false },
+      slotStats,
+      stats: slotStats[mySlot],
     };
   }
 
   function reset() {
     rng = makeRng(seed ^ (level === "expert" ? 0x51a3 : level === "relaxed" ? 0x19f1 : 0));
-    resetRound(1, 0, 0, 0, 0, 0, { hits: 0, blocks: 0, counters: 0, supers: 0, perfects: 0, maxCombo: 0, ko: 0 });
+    resetRound(1, 0, 0, [0, 0], 0, 0, [blankStats(), blankStats()]);
   }
   reset();
 
@@ -141,10 +151,12 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
       state.superFlash = 18;
       state.superOwner = f.slot;
       state.hitstop = Math.max(state.hitstop, 8);
-      if (f.slot === 0) callout("EX SUPER!", 44);
+      if (f.slot === mySlot) callout("EX SUPER!", 44);
+      else if (mode !== "solo") callout(`P${f.slot + 1} EX SUPER!`, 44);
       pushEvent("super", f.x, f.y + 1.1, f.slot);
       sound("boost");
     } else if (name === "special" || name === "upper") {
+      if (name === "upper") pushEvent("upper", f.x, f.y + 0.1, f.slot);
       sound("boost");
     }
     return true;
@@ -177,9 +189,10 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
       defender.vx = -defender.facing * m.push * 6.5;
       state.hitstop = Math.max(state.hitstop, Math.max(2, m.stop - 2));
       state.shake = Math.max(state.shake, 0.08);
-      if (defender.slot === 0) {
-        state.score += 40;
-        state.stats.blocks++;
+      state.scores[defender.slot] += 40;
+      state.slotStats[defender.slot].blocks++;
+      state.score = state.scores[mySlot];
+      if (defender.slot === mySlot) {
         callout("BLOCKED", 22);
       }
       pushEvent("block", hitX, hitY, attacker.slot);
@@ -206,24 +219,27 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
 
     state.hitstop = Math.max(state.hitstop, defender.hp === 0 ? 12 : m.stop);
     state.shake = Math.max(state.shake, moveName === "super" ? 0.36 : 0.12 + dmg * 0.008);
-    if (attacker.slot === 0) {
-      const mult = 1 + 0.15 * Math.min(comboCount - 1, 6);
-      state.score += Math.round(dmg * 15 * mult);
-      state.stats.hits++;
-      if (comboCount > state.stats.maxCombo) state.stats.maxCombo = comboCount;
-      if (counter) {
-        state.score += 80;
-        state.stats.counters++;
-        callout("COUNTER!", 28);
-      } else if (moveName === "super") {
-        state.score += 220;
-        state.stats.supers++;
-      } else if (moveName === "grab") {
-        callout("THROW!", 26);
-      } else if (comboCount >= 2) {
-        callout(`${comboCount} HIT COMBO!`, 30);
-      }
-    } else if (defender.slot === 0 && !isProj && moveName === "grab") {
+    const aStats = state.slotStats[attacker.slot];
+    const mult = 1 + 0.15 * Math.min(comboCount - 1, 6);
+    state.scores[attacker.slot] += Math.round(dmg * 15 * mult);
+    aStats.hits++;
+    if (comboCount > aStats.maxCombo) aStats.maxCombo = comboCount;
+    if (counter) {
+      state.scores[attacker.slot] += 80;
+      aStats.counters++;
+    } else if (moveName === "super") {
+      state.scores[attacker.slot] += 220;
+      aStats.supers++;
+    }
+    state.score = state.scores[mySlot];
+
+    if (attacker.slot === mySlot) {
+      if (counter) callout("COUNTER!", 28);
+      else if (moveName === "grab") callout("THROW!", 26);
+      else if (comboCount >= 2) callout(`${comboCount} HIT COMBO!`, 30);
+    } else if (mode !== "solo" && comboCount >= 2) {
+      callout(`P${attacker.slot + 1} ${comboCount} HIT COMBO!`, 30);
+    } else if (defender.slot === mySlot && !isProj && moveName === "grab") {
       callout("THROWN!", 26);
     }
     pushEvent(moveName === "super" ? "superhit" : "hit", hitX, hitY, attacker.slot, dmg);
@@ -492,31 +508,36 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
   function resolveRound(winner, byKo) {
     state.phase = "ko";
     state.phaseTick = KO_TICKS;
-    if (winner === 0) {
-      state.wins[0]++;
-      state.fighters[0].state = "victory";
-      const secs = Math.ceil(state.roundTick / 60);
-      const perfect = state.fighters[0].hp === MAX_HP;
-      state.score += 600 + state.fighters[0].hp * 8 + secs * 10 + (perfect ? 400 : 0);
-      if (perfect) state.stats.perfects++;
-      if (byKo) state.stats.ko++;
-      callout(perfect ? "PERFECT K.O.!" : byKo ? "K.O.!" : "TIME · YOU WIN!", KO_TICKS);
-      sound("win");
-    } else if (winner === 1) {
-      state.wins[1]++;
-      state.fighters[1].state = "victory";
-      callout(byKo ? "K.O.!" : "TIME · RIVAL WINS", KO_TICKS);
-      sound("lose");
+    const secs = Math.ceil(state.roundTick / 60);
+    if (winner === 0 || winner === 1) {
+      state.wins[winner]++;
+      state.fighters[winner].state = "victory";
+      const perfect = state.fighters[winner].hp === MAX_HP;
+      state.scores[winner] += 600 + state.fighters[winner].hp * 8 + secs * 10 + (perfect ? 400 : 0);
+      state.score = state.scores[mySlot];
+      if (perfect) state.slotStats[winner].perfects++;
+      if (byKo) state.slotStats[winner].ko++;
+      if (mode === "local2p" || mode === "botvbot") {
+        const tag = `P${winner + 1}`;
+        callout(perfect ? `${tag} PERFECT K.O.!` : byKo ? `${tag} K.O.!` : `TIME · ${tag} WINS!`, KO_TICKS);
+        sound("win");
+      } else if (winner === mySlot) {
+        callout(perfect ? "PERFECT K.O.!" : byKo ? "K.O.!" : "TIME · YOU WIN!", KO_TICKS);
+        sound("win");
+      } else {
+        callout(byKo ? "K.O.!" : "TIME · RIVAL WINS", KO_TICKS);
+        sound("lose");
+      }
     } else {
-      // Tiebreaker: favor higher remaining meter, else rival so every round decides cleanly.
+      // Tiebreaker: favor higher remaining meter, else P2 so every round decides cleanly.
       const tie = state.fighters[0].meter > state.fighters[1].meter ? 0 : 1;
       state.wins[tie]++;
       callout("DRAW · TIME!", KO_TICKS);
-      sound(tie === 0 ? "win" : "lose");
+      sound(tie === mySlot ? "win" : "lose");
     }
   }
 
-  function update(dt = 1 / 60, rawInput = {}) {
+  function update(dt = 1 / 60, rawInput = {}, rawInput2) {
     if (state.finished) return;
     state.tick++;
     state.events = [];
@@ -549,13 +570,28 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
         state.fighters[0].meter = Math.min(MAX_METER, state.fighters[0].meter + 1);
         state.fighters[1].meter = Math.min(MAX_METER, state.fighters[1].meter + 1);
       }
-      if (state.tick % ai.think === 0 || (state.fighters[1].state === "attack" && state.fighters[1].connected)) {
-        chooseAi();
-      } else {
-        state.aiMove = { ...state.aiMove, pressed: false, altPressed: false };
+      let p1Input = rawInput;
+      if (p1Input === null) {
+        const next0 = duelInput(inspectSlot(0), level === "relaxed" ? 0.45 : level === "expert" ? 0.8 : 0.62, level !== "relaxed");
+        const prev0 = state.aiMove0;
+        state.aiMove0 = {
+          ...next0,
+          pressed: Boolean(next0.action) && !prev0.action,
+          altPressed: Boolean(next0.alt) && !prev0.alt,
+        };
+        p1Input = state.aiMove0;
       }
-      stepFighter(state.fighters[0], state.fighters[1], rawInput, dt);
-      stepFighter(state.fighters[1], state.fighters[0], state.aiMove, dt);
+      let p2Input = rawInput2;
+      if (p2Input == null) {
+        if (state.tick % ai.think === 0 || (state.fighters[1].state === "attack" && state.fighters[1].connected)) {
+          chooseAi();
+        } else {
+          state.aiMove = { ...state.aiMove, pressed: false, altPressed: false };
+        }
+        p2Input = state.aiMove;
+      }
+      stepFighter(state.fighters[0], state.fighters[1], p1Input, dt);
+      stepFighter(state.fighters[1], state.fighters[0], p2Input, dt);
       pushApart();
       stepProjectiles(dt);
 
@@ -571,17 +607,29 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
       stepFighter(state.fighters[1], state.fighters[0], {}, dt * 0.45);
       if (state.phaseTick <= 0) {
         if (state.wins[0] >= WINS_NEEDED || state.wins[1] >= WINS_NEEDED || state.round >= 3) {
-          const won = state.wins[0] >= state.wins[1];
-          if (won) state.score += 1200;
-          state.score = Math.max(0, Math.round(state.score));
+          const winnerSlot = state.wins[0] >= state.wins[1] ? 0 : 1;
+          state.scores[winnerSlot] += 1200;
+          state.scores[0] = Math.max(0, Math.round(state.scores[0]));
+          state.scores[1] = Math.max(0, Math.round(state.scores[1]));
+          state.score = state.scores[mySlot];
           state.finished = true;
           state.progress = 1;
-          const detail = `${state.wins[0]}–${state.wins[1]} · Max combo ${state.stats.maxCombo} · ${state.stats.counters} counters · ${state.stats.blocks} blocks`;
-          state.result = { score: state.score, title: won ? "Victory" : "Defeat", detail };
+          const st = state.slotStats[mySlot];
+          const detail = mode === "local2p" || mode === "botvbot"
+            ? `P1 ${state.wins[0]}–${state.wins[1]} P2 · Scores ${state.scores[0]} vs ${state.scores[1]} · Max combo ${Math.max(state.slotStats[0].maxCombo, state.slotStats[1].maxCombo)}`
+            : `${state.wins[mySlot]}–${state.wins[1 - mySlot]} · Max combo ${st.maxCombo} · ${st.counters} counters · ${st.blocks} blocks`;
+          const title = mode === "local2p"
+            ? (winnerSlot === 0 ? "Player 1 Wins" : "Player 2 Wins")
+            : mode === "botvbot"
+              ? (winnerSlot === 0 ? "Bot 1 Wins" : "Bot 2 Wins")
+              : mode === "pvp"
+                ? (winnerSlot === mySlot ? "Victory · Live Duel" : "Defeat · Live Duel")
+                : (winnerSlot === mySlot ? "Victory" : "Defeat");
+          state.result = { score: state.score, scores: [...state.scores], winner: winnerSlot, title, detail };
           finish(state.result);
           return;
         }
-        resetRound(state.round + 1, state.wins[0], state.wins[1], state.score, state.progress, state.tick, state.stats);
+        resetRound(state.round + 1, state.wins[0], state.wins[1], state.scores, state.progress, state.tick, state.slotStats);
       }
     }
 
@@ -593,40 +641,49 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
   function status() {
     const [p1, p2] = state.fighters;
     const secs = Math.ceil(state.roundTick / 60);
+    const me = state.fighters[mySlot];
+    const primary = `${p1.hp} vs ${p2.hp} · ${state.wins[0]}–${state.wins[1]}`;
+    const secondary = mode === "local2p" || mode === "botvbot"
+      ? `${p1.meter}% / ${p2.meter}% · ${secs}s`
+      : mode === "pvp"
+        ? `P${mySlot + 1} ${me.meter}% · ${secs}s`
+        : `${me.meter}% · ${secs}s`;
     return {
       score: state.score,
-      primary: `${p1.hp} vs ${p2.hp} · ${state.wins[0]}–${state.wins[1]}`,
-      secondary: `${p1.meter}% · ${secs}s`,
+      primary,
+      secondary,
       progress: state.finished ? 1 : state.progress,
       hint: state.hint || undefined,
     };
   }
 
-  function inspect() {
-    const [p1, p2] = state.fighters;
+  function inspectSlot(slot = 0) {
+    const i = slot === 1 ? 1 : 0;
+    const me = state.fighters[i];
+    const opp = state.fighters[1 - i];
     return {
       tick: state.tick,
       round: state.round,
       phase: state.phase,
       roundTick: state.roundTick,
-      score: state.score,
+      score: state.scores[i],
       wins: [...state.wins],
-      x: p1.x,
-      y: p1.y,
-      facing: p1.facing,
-      hp: p1.hp,
-      meter: p1.meter,
-      state: p1.state,
-      move: p1.move,
-      connected: p1.connected,
-      combo: p1.combo,
-      oppX: p2.x,
-      oppY: p2.y,
-      oppHp: p2.hp,
-      oppState: p2.state,
-      oppMove: p2.move,
-      dist: Math.abs(p2.x - p1.x),
-      projNear: state.projectiles.some((p) => p.owner === 1 && Math.abs(p.x - p1.x) < 2.2),
+      x: me.x,
+      y: me.y,
+      facing: me.facing,
+      hp: me.hp,
+      meter: me.meter,
+      state: me.state,
+      move: me.move,
+      connected: me.connected,
+      combo: me.combo,
+      oppX: opp.x,
+      oppY: opp.y,
+      oppHp: opp.hp,
+      oppState: opp.state,
+      oppMove: opp.move,
+      dist: Math.abs(opp.x - me.x),
+      projNear: state.projectiles.some((p) => p.owner === 1 - i && Math.abs(p.x - me.x) < 2.2),
       projectiles: state.projectiles.length,
     };
   }
@@ -635,7 +692,8 @@ export function createDuel({ seed = 721, difficulty = "standard", finish = () =>
     reset,
     update,
     status,
-    inspect,
+    inspect: () => inspectSlot(0),
+    inspectSlot,
     get state() { return state; },
   };
 }

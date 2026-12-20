@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { INTRO_TICKS, MAX_HP, MAX_METER, createDuel, duelInput } from "./duel.js";
+import { createDuelLockstep, decodeInput, encodeInput, isValidInputByte, validPvpPacket } from "./pvp.js";
 import { DUEL_STAGES, FIGHTERS, pickFighter, pickStage } from "./roster.js";
+import { controls } from "../../controls.js";
+import { Match } from "../../../worker/match.js";
 
 const DT = 1 / 60;
 
@@ -82,4 +85,199 @@ test("double-tap forward triggers a dash", () => {
   sim.update(DT, {});
   sim.update(DT, { x: 1 });
   assert.equal(sim.inspect().state, "dash");
+});
+
+test("2-player direct simulation supports symmetrical inputs, projectile clash, and KO", () => {
+  let result = null;
+  const sim = createDuel({ seed: 721, mode: "local2p", finish: (r) => { result = r; } });
+  skipIntro(sim);
+
+  // Both fighters fire waves at the same tick and clash mid-arena.
+  sim.update(DT, { x: 1, alt: true, altPressed: true }, { x: -1, alt: true, altPressed: true });
+  for (let i = 0; i < 36; i++) sim.update(DT, {}, {});
+  assert.equal(sim.inspect().hp, MAX_HP, "clashing waves should cancel before hitting P1");
+  assert.equal(sim.inspectSlot(1).hp, MAX_HP, "clashing waves should cancel before hitting P2");
+
+  // Drive P2 aggressively against a standing P1 until P2 wins the match.
+  let prevA = false, prevB = false;
+  for (let t = 0; t < 12000 && !result; t++) {
+    const move2 = duelInput(sim.inspectSlot(1), 0.9, true);
+    const in2 = { ...move2, pressed: move2.action && !prevA, altPressed: move2.alt && !prevB };
+    prevA = !!move2.action;
+    prevB = !!move2.alt;
+    sim.update(DT, {}, in2);
+  }
+  assert.ok(result, "2P match should finish cleanly");
+  assert.equal(result.winner, 1);
+  assert.equal(result.title, "Player 2 Wins");
+  assert.ok(result.scores[1] > result.scores[0]);
+});
+
+test("PvP 1-byte codec round-trips valid inputs and rejects impossible axes", () => {
+  const sample = { x: -1, y: 1, action: true, alt: true, pressed: true, altPressed: false };
+  const byte = encodeInput(sample);
+  assert.equal(isValidInputByte(byte), true);
+  assert.deepEqual(decodeInput(byte), sample);
+  assert.equal(isValidInputByte(3), false);
+  assert.equal(isValidInputByte(12), false);
+  assert.equal(isValidInputByte(256), false);
+  assert.equal(validPvpPacket({ tick: 0, frames: [byte] }), true);
+  assert.equal(validPvpPacket({ tick: 0, frames: [] }), false);
+  assert.equal(validPvpPacket({ tick: 0, frames: [3] }), false);
+  assert.equal(validPvpPacket({ tick: 5, frames: [0] }, 6), false);
+});
+
+test("deterministic lockstep keeps two PvP clients bit-for-bit identical across a full duel", () => {
+  let res1 = null, res2 = null;
+  const sim1 = createDuel({ seed: 721, mode: "pvp", localSlot: 0, finish: (r) => { res1 = r; } });
+  const sim2 = createDuel({ seed: 721, mode: "pvp", localSlot: 1, finish: (r) => { res2 = r; } });
+  const net1to2 = [], net2to1 = [];
+  const ls1 = createDuelLockstep({ localSlot: 0, delay: 3, send: (m) => net1to2.push(m) });
+  const ls2 = createDuelLockstep({ localSlot: 1, delay: 3, send: (m) => net2to1.push(m) });
+
+  let p1A = false, p1B = false, p2A = false, p2B = false;
+  for (let frame = 0; frame < 9000 && (!res1 || !res2); frame++) {
+    const m1 = duelInput(sim1.inspectSlot(0), 0.85, true);
+    const in1 = { ...m1, pressed: m1.action && !p1A, altPressed: m1.alt && !p1B };
+    p1A = !!m1.action; p1B = !!m1.alt;
+    const m2 = duelInput(sim2.inspectSlot(1), 0.72, false);
+    const in2 = { ...m2, pressed: m2.action && !p2A, altPressed: m2.alt && !p2B };
+    p2A = !!m2.action; p2B = !!m2.alt;
+
+    if (!res1) ls1.pushLocal(in1);
+    if (!res2) ls2.pushLocal(in2);
+    // Simulate variable packet delivery every other frame.
+    if (frame % 2 === 1) {
+      while (net1to2.length) { const p = net1to2.shift(); ls2.receiveRemote(p.tick, p.frames); }
+      while (net2to1.length) { const p = net2to1.shift(); ls1.receiveRemote(p.tick, p.frames); }
+    }
+    let s1;
+    while (!res1 && (s1 = ls1.takeTick())) sim1.update(DT, s1.p1, s1.p2);
+    let s2;
+    while (!res2 && (s2 = ls2.takeTick())) sim2.update(DT, s2.p1, s2.p2);
+  }
+  ls1.flush(); ls2.flush();
+  while (net1to2.length) { const p = net1to2.shift(); ls2.receiveRemote(p.tick, p.frames); }
+  while (net2to1.length) { const p = net2to1.shift(); ls1.receiveRemote(p.tick, p.frames); }
+  let tail;
+  while (!res1 && (tail = ls1.takeTick())) sim1.update(DT, tail.p1, tail.p2);
+  while (!res2 && (tail = ls2.takeTick())) sim2.update(DT, tail.p1, tail.p2);
+
+  assert.ok(res1 && res2, "both PvP clients must reach match completion");
+  assert.equal(res1.winner, res2.winner);
+  assert.deepEqual(res1.scores, res2.scores);
+  assert.equal(sim1.state.tick, sim2.state.tick);
+  assert.equal(sim1.inspectSlot(0).hp, sim2.inspectSlot(0).hp);
+  assert.equal(sim1.inspectSlot(1).hp, sim2.inspectSlot(1).hp);
+});
+
+test("lockstep hands off to AI cleanly when either remote duelist leaves", () => {
+  // P2 client left alone after P1 disconnects.
+  let res = null;
+  const sim = createDuel({ seed: 721, mode: "pvp", localSlot: 1, finish: (r) => { res = r; } });
+  const ls = createDuelLockstep({ localSlot: 1, delay: 2 });
+  ls.markRemoteLeft();
+  for (let i = 0; i < 4000 && !res; i++) {
+    ls.pushLocal({ x: -1, action: i % 4 === 0, pressed: i % 4 === 0 });
+    const step = ls.takeTick();
+    assert.ok(step && step.p2 !== null);
+    if (step.tick >= 2) assert.ok(step.aiFallback && step.p1 === null);
+    sim.update(DT, step.p1, step.p2);
+  }
+  assert.ok(res || sim.state.tick > 3000);
+});
+
+test("split 2P keyboard controls separate P1 (WASD+F/G) and P2 (Arrows+N/M) without cross-talk", (t) => {
+  const pad = new EventTarget();
+  const keyboard = new EventTarget();
+  const old = globalThis.window;
+  globalThis.window = keyboard;
+  const ac = new AbortController();
+  t.after(() => {
+    ac.abort();
+    if (old === undefined) delete globalThis.window;
+    else globalThis.window = old;
+  });
+  const c = controls({ pad, playing: () => true, begin: () => {}, pause: () => {}, overlay: () => false, signal: ac.signal });
+  c.setSplit2p(true);
+  const fire = (type, code) => keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
+
+  fire("keydown", "KeyD");
+  fire("keydown", "KeyF");
+  fire("keydown", "ArrowLeft");
+  fire("keydown", "KeyN");
+  const s1 = c.sample();
+  const s2 = c.sampleP2();
+  assert.equal(s1.x, 1);
+  assert.equal(s1.pressed, true);
+  assert.equal(s2.x, -1);
+  assert.equal(s2.pressed, true);
+
+  fire("keyup", "KeyD");
+  fire("keyup", "KeyF");
+  fire("keyup", "ArrowLeft");
+  fire("keyup", "KeyN");
+  c.setSplit2p(false);
+  fire("keydown", "ArrowRight");
+  assert.equal(c.sample().x, 1);
+});
+
+test("Worker Match enables PvP relay for 2-player ironveil rooms and enforces bounds", async (t) => {
+  const sockets = [];
+  const RealResponse = globalThis.Response;
+  const RealPair = globalThis.WebSocketPair;
+  const RealNow = Date.now;
+  let now = 1_700_000_000_000;
+  Date.now = () => now;
+
+  class MockSocket {
+    constructor() { this.readyState = 1; this.out = []; this.state = null; }
+    send(s) { this.out.push(JSON.parse(s)); }
+    close() { this.readyState = 3; }
+    serializeAttachment(s) { this.state = structuredClone(s); }
+    deserializeAttachment() { return this.state ? structuredClone(this.state) : null; }
+  }
+  globalThis.WebSocketPair = class { constructor() { this[0] = new MockSocket(); this[1] = new MockSocket(); } };
+  globalThis.Response = class extends RealResponse {
+    constructor(body, init) {
+      if (init?.status === 101) { super(null, { status: 200 }); this.webSocket = init.webSocket; }
+      else super(body, init);
+    }
+  };
+  t.after(() => {
+    globalThis.WebSocketPair = RealPair;
+    globalThis.Response = RealResponse;
+    Date.now = RealNow;
+  });
+
+  const ctx = {
+    acceptWebSocket(s) { sockets.push(s); },
+    getWebSockets() { return sockets; },
+    storage: { async setAlarm() {} },
+  };
+  const match = new Match(ctx);
+  await match.join("ironveil", "standard");
+  await match.join("ironveil", "standard");
+  const [p1, p2] = sockets;
+  match.receive(p1, JSON.stringify({ type: "start" }));
+  const startMsg = p1.out.find((m) => m.type === "start");
+  assert.equal(startMsg?.pvp, true, "2-player ironveil room must start in live PvP mode");
+
+  // Advance past countdown and relay a valid packet.
+  now += 3100;
+  p2.out.length = 0;
+  match.receive(p1, JSON.stringify({ type: "pvp", tick: 0, frames: [2, 18] }));
+  assert.deepEqual(p2.out, [{ type: "pvp", number: 1, tick: 0, frames: [2, 18] }]);
+
+  // Reject impossible axis byte (3) and non-monotonic tick (0 < 2).
+  now += 50;
+  p2.out.length = 0;
+  match.receive(p1, JSON.stringify({ type: "pvp", tick: 2, frames: [3] }));
+  match.receive(p1, JSON.stringify({ type: "pvp", tick: 0, frames: [0] }));
+  assert.equal(p2.out.length, 0);
+
+  // Accept bounded pvpFinish.
+  p1.out.length = 0;
+  match.receive(p1, JSON.stringify({ type: "pvpFinish", score: 4200, winner: 1 }));
+  assert.deepEqual(p1.out, [{ type: "finish", number: 1, score: 4200, winner: 1 }]);
 });

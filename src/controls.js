@@ -4,17 +4,38 @@ const keys = new Map([
   ["Space","action"],["KeyJ","action"],["ShiftLeft","alt"],["ShiftRight","alt"],["KeyK","alt"],
 ]);
 
+const p1Keys = new Map([
+  ["KeyA","left"],["KeyD","right"],["KeyW","up"],["KeyS","down"],
+  ["Space","action"],["KeyF","action"],["KeyJ","action"],
+  ["ShiftLeft","alt"],["KeyG","alt"],["KeyK","alt"],
+]);
+
+const p2Keys = new Map([
+  ["ArrowLeft","left"],["ArrowRight","right"],["ArrowUp","up"],["ArrowDown","down"],
+  ["KeyN","action"],["Slash","action"],["Numpad1","action"],
+  ["KeyM","alt"],["Period","alt"],["Numpad2","alt"],["ShiftRight","alt"],
+]);
+
 export function controls({pad,playing,begin,pause,overlay,signal}) {
   const held = new Map();
+  const held2 = new Map();
   const pointerTargets = new Map();
   const edges=new Set();
+  const edges2=new Set();
+  let split2p = false;
   function has(action){return Array.from(held.values()).includes(action)}
+  function has2(action){return Array.from(held2.values()).includes(action)}
   function press(key,what) {
     if(what && !has(what))edges.add(what);
     held.set(key,what);
   }
+  function press2(key,what) {
+    if(what && !has2(what))edges2.add(what);
+    held2.set(key,what);
+  }
   function release(id) {
     held.delete(id);
+    held2.delete(id);
     const element=pointerTargets.get(id);
     pointerTargets.delete(id);
     if(element?.id==="stick"){
@@ -25,7 +46,9 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
   }
   const clear=()=>{
     for(const id of held.keys())release(id);
+    held2.clear();
     edges.clear();
+    edges2.clear();
   };
   window.addEventListener("keydown",event=>{
     if(event.ctrlKey||event.metaKey||event.altKey||overlay()||event.isComposing)return;
@@ -40,6 +63,19 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
       return;
     }
     if(event.code==="Space"&&button&&button.matches(":focus-visible"))return;
+    if(split2p){
+      const w2=p2Keys.get(event.code);
+      if(w2){
+        event.preventDefault();
+        if(!event.repeat)press2(event.code,w2);
+        return;
+      }
+      const w1=p1Keys.get(event.code);
+      if(!w1)return;
+      event.preventDefault();
+      if(!event.repeat)press(event.code,w1);
+      return;
+    }
     const what=keys.get(event.code);
     if(!what)return;
     event.preventDefault();
@@ -72,6 +108,7 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
     pad.addEventListener(type,e=>release(e.pointerId),{signal});
   return {
     clear,
+    setSplit2p(on){ split2p = Boolean(on); clear(); },
     sample(){
       const read=new Set(held.values());
       const down=k=>read.has(k)||edges.has(k);
@@ -80,6 +117,16 @@ export function controls({pad,playing,begin,pause,overlay,signal}) {
         action:down("action"),alt:down("alt"),pressed:edges.has("action"),altPressed:edges.has("alt")
       };
       edges.clear();
+      return state;
+    },
+    sampleP2(){
+      const read=new Set(held2.values());
+      const down=k=>read.has(k)||edges2.has(k);
+      const state={
+        x:Number(down("right"))-Number(down("left")),y:Number(down("up"))-Number(down("down")),
+        action:down("action"),alt:down("alt"),pressed:edges2.has("action"),altPressed:edges2.has("alt")
+      };
+      edges2.clear();
       return state;
     }
   };

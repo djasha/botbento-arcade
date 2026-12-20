@@ -59,12 +59,23 @@ export async function run(edition, entry = {mode:"menu"}){
   const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
-  let lastBest=null,arena,arenaConfig,session,factory;
+  let lastBest=null,arena,arenaConfig,session,factory,customDuelBuilt=false;
   function buildGame(settings={}){
     game?.dispose?.();
     stage.clear();
-    game=factory.createGame({...stage,seed,options:{difficulty,accent,environment:settings.environment,character:settings.character},
+    customDuelBuilt=g.id==="ironveil"&&(settings.mode==="pvp"||settings.mode==="local2p"||settings.mode==="botvbot");
+    game=factory.createGame({...stage,seed,options:{
+      difficulty,accent,
+      environment:settings.environment,
+      character:settings.character,
+      opponent:settings.opponent,
+      mode:settings.mode,
+      localSlot:settings.localSlot,
+    },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
+  }
+  function isCustomDuel(){
+    return g.id==="ironveil"&&(Boolean(race?.pvp)||arenaConfig?.localMode==="local2p"||arenaConfig?.localMode==="botvbot");
   }
   function openArena(){
     arenaPanel(g,difficulty,config=>{
@@ -148,14 +159,20 @@ export async function run(edition, entry = {mode:"menu"}){
         <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
           ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
+          ${g.id==="ironveil"?'<button id="local-2p">2P Local</button>':''}
           <button id="bot">Race a bot</button>
-          ${online&&!invite?'<button id="friends">Play together</button>':''}
+          ${online&&!invite?'<button id="friends">'+(g.id==="ironveil"?'Duel online':'Play together')+'</button>':''}
           ${online?'<button id="scores">Leaderboard</button>':''}
         </div>
       </div></div>`;
     $("#send-game").onclick=()=>shareRun();
     $("#start").onclick=begin;
     $("#bot").onclick=()=>startRun({bot:true});
+    if($("#local-2p"))$("#local-2p").onclick=()=>{
+      const cfg={gameId:"ironveil",difficulty,character:"kaelen",opponent:"nadia",environment:"lantern-courtyard",localMode:"local2p"};
+      buildGame({...cfg,mode:"local2p"});
+      startRun({config:cfg});
+    };
     if($("#fresh"))$("#fresh").onclick=()=>startRun(invite&&saved?{resume:saved}:{});
     if($("#friends"))$("#friends").onclick=()=>openRoom(null);
     if($("#scores"))$("#scores").onclick=showScores;
@@ -174,7 +191,7 @@ export async function run(edition, entry = {mode:"menu"}){
     showIntro();
   },{signal});
   function snapshot(){
-    if(!log||race||restoring||mode!=="play")return "empty";
+    if(!log||race||restoring||mode!=="play"||isCustomDuel())return "empty";
     return saves.save(log,!!rival);
   }
   function begin(){
@@ -189,17 +206,23 @@ export async function run(edition, entry = {mode:"menu"}){
     race=room;
     arenaConfig=config;
     session=null;
-    arena=config?createArena({...config,mode:"human-vs-bots"}):null;
+    const pvpDuel=g.id==="ironveil"&&Boolean(race?.pvp);
+    const localDuel=g.id==="ironveil"&&(config?.localMode==="local2p"||config?.localMode==="botvbot");
+    if(pvpDuel)buildGame({mode:"pvp",localSlot:race.slot});
+    else if(localDuel)buildGame({...config,mode:config.localMode});
+    else if(customDuelBuilt)buildGame(config||{});
+    input.setSplit2p(g.id==="ironveil"&&config?.localMode==="local2p");
+    arena=config&&!localDuel?createArena({...config,mode:"human-vs-bots"}):null;
     log=resume?.log??createReplay(g.id,difficulty);
-    rival=(bot||resume?.bot)?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
-    if(resume){
+    rival=(!pvpDuel&&!localDuel&&(bot||resume?.bot))?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
+    if(resume&&!pvpDuel&&!localDuel){
       restoring=true;
       try{
         playback(log,game);
         if(rival)for(let i=0;i<log.ticks;i++)rival.step();
       }finally{restoring=false}
     }else game.reset();
-    if(!race)saved=null;
+    if(!race&&!localDuel)saved=null;
     activate();
   }
   function activate(){
@@ -228,37 +251,41 @@ export async function run(edition, entry = {mode:"menu"}){
   function togglePause(){
     if(mode==="paused")begin();else pause();
   }
-  function finish({score,title,detail}){
+  function finish({score,title,detail,winner,scores}){
     if(mode!=="play"||restoring)return;
-    if(race)race.finish(log);
-    else saves.clear();
-    saves.remember(log,score);
-    if(score>0&&(!lastBest||score>lastBest.score))lastBest={log,score};
+    const custom=isCustomDuel();
+    if(race?.pvp)race.finishPvp({score,winner,scores});
+    else if(race)race.finish(log);
+    else if(!custom)saves.clear();
+    if(!custom){
+      saves.remember(log,score);
+      if(score>0&&(!lastBest||score>lastBest.score))lastBest={log,score};
+    }
     let versus="";
     if(rival){
       for(let i=0;i<MAX_TICKS&&!rival.snapshot().finished;i++)rival.step();
       const rivalScore=rival.snapshot().score;
       versus=(rival.source==="best"?"Best replay":"Pace bot")+" · "+points(rivalScore)+" · "+(score>rivalScore?"You win":score===rivalScore?"Draw":"Try to beat it");
     }
-    const improved=score>highScore;
-    highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
+    const improved=!custom&&score>highScore;
+    if(!custom)highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
     state("ended");
     set(fields.score,points(score));
     const checkpoint = race ? saves.resume() : null;
-    const caption=target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
+    const caption=custom?(race?.pvp?"Live 1v1 Head-to-Head":arenaConfig?.localMode==="local2p"?"Local 2P Versus · P1 WASD+F/G · P2 Arrows+N/M":"Bot vs Bot Exhibition"):target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
-      ${online&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
+      ${online&&!custom&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
       ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
-      ${race?'<section class="room-result"><b>Room standings</b><small id="race-summary" role="status"></small></section>':''}
+      ${race?'<section class="room-result"><b>'+(race.pvp?'Duel result':'Room standings')+'</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
-      <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button><button class="button text" id="recording">Replay</button><button id="modes" class="button text">Menu</button></div>
+      <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button>${custom?'':'<button class="button text" id="recording">Replay</button>'}<button id="modes" class="button text">Menu</button></div>
     </div>`;
     if(race)set($("#race-summary"),race.outcome());
     if($("#scores"))$("#scores").onclick=showScores;
-    $("#recording").onclick=async()=>{
+    if($("#recording"))$("#recording").onclick=async()=>{
       if(!session){
         const match=arena??createArena({gameId:g.id,difficulty,bots:[],mode:"human-vs-bots"});
         if(!arena)playback(log,{reset(){},update(_,move){match.step(move)},status(){}});
@@ -268,15 +295,16 @@ export async function run(edition, entry = {mode:"menu"}){
       await inspectSession(session);
     };
     $("#modes").onclick=()=>{
-      if(arenaConfig&&(g.id==="sunspire"||g.id==="ironveil"))buildGame();
+      input.setSplit2p(false);
+      if((arenaConfig||race?.pvp)&&(g.id==="sunspire"||g.id==="ironveil"))buildGame();
       arena=arenaConfig=null;race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
-    set($(".result h2"),race?"Race complete":title);
+    set($(".result h2"),race&&!race.pvp?"Race complete":title);
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
-    $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):begin();
+    $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):arenaConfig?.localMode?startRun({config:arenaConfig}):begin();
     $("#challenge").onclick=()=>shareRun(score);
     bindRemix();
     const syncNote=$("#score-sync");
-    if(online&&score>0&&syncNote){
+    if(online&&!custom&&score>0&&syncNote){
       const runLog=log;
       set(syncNote,"Saving score…");
       submitAutomaticScore({online,storage,log:runLog,score,improved,race:Boolean(race),account}).then(savedRank=>{
@@ -337,11 +365,28 @@ export async function run(edition, entry = {mode:"menu"}){
       acc+=dt;
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
-        rival?.step();
-        const move=record(log,input.sample());
-        arena?.step(move);
-        game.update(1/60,move);
-        if(mode==="play"&&log.ticks%300===0)snapshot();
+        if(race?.pvp&&race.lockstep){
+          race.lockstep.pushLocal(input.sample());
+          let steps=0;
+          while(steps<4&&mode==="play"){
+            const synced=race.lockstep.takeTick();
+            if(!synced)break;
+            game.update(1/60,synced.p1,synced.p2);
+            steps++;
+          }
+        } else if(g.id==="ironveil"&&arenaConfig?.localMode==="local2p"){
+          game.update(1/60,input.sample(),input.sampleP2());
+        } else if(g.id==="ironveil"&&arenaConfig?.localMode==="botvbot"&&game.botPolicy){
+          const b1=game.botPolicy(0,arenaConfig.bots?.[0]);
+          const b2=game.botPolicy(1,arenaConfig.bots?.[1]);
+          game.update(1/60,b1,b2);
+        } else {
+          rival?.step();
+          const move=record(log,input.sample());
+          arena?.step(move);
+          game.update(1/60,move);
+          if(mode==="play"&&log.ticks%300===0)snapshot();
+        }
       }
       if(mode==="play")updateHud();
     }

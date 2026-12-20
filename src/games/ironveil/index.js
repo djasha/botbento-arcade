@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ARENA_HALF, MAX_HP, MAX_METER, MOVES, createDuel } from "./duel.js";
+import { ARENA_HALF, MAX_HP, MAX_METER, MOVES, createDuel, duelInput } from "./duel.js";
 import { FIGHTERS, pickFighter, pickStage } from "./roster.js";
 
 const TAU = Math.PI * 2;
@@ -506,8 +506,28 @@ function buildOverheadBar(accentHex) {
   const exFill = new THREE.Mesh(new THREE.PlaneGeometry(1.10, 0.035), new THREE.MeshBasicMaterial({ color: 0xffe07d, side: THREE.DoubleSide }));
   exFill.position.set(0, -0.105, 0.005);
   g.add(exFill);
-  return { group: g, hpFill, exFill };
+  const pips = [];
+  for (let p = 0; p < 2; p++) {
+    const pip = new THREE.Mesh(
+      new THREE.CircleGeometry(0.052, 4),
+      new THREE.MeshBasicMaterial({ color: 0x262b38, side: THREE.DoubleSide }),
+    );
+    pip.position.set(-0.46 + p * 0.14, 0.13, 0.006);
+    g.add(pip);
+    pips.push(pip);
+  }
+  return { group: g, hpFill, exFill, pips };
 }
+
+const MIRROR_ACCENTS = { kaelen: "#29d4ff", nadia: "#ff5a2f", tariq: "#c96bff", vesper: "#f4b63f" };
+const BOT_STYLE = {
+  tactician: { agg: 0.68, smart: true },
+  trailblazer: { agg: 0.88, smart: false },
+  guardian: { agg: 0.34, smart: true },
+  trickster: { agg: 0.78, smart: true },
+  chronicler: { agg: 0.52, smart: false },
+  scholar: { agg: 0.58, smart: true },
+};
 
 function resolveFighterId(opt) {
   if (!opt) return "kaelen";
@@ -534,20 +554,33 @@ function resolveStageId(opt) {
 }
 
 export function createGame({ scene, camera, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
-  const sim = createDuel({ seed, difficulty: options.difficulty ?? "standard", finish, sound });
+  const sim = createDuel({
+    seed,
+    difficulty: options.difficulty ?? "standard",
+    mode: options.mode ?? "solo",
+    localSlot: options.localSlot ?? 0,
+    finish,
+    sound,
+  });
   const stageDef = pickStage(resolveStageId(options.environment));
   const env = buildArenaStage(scene, stageDef);
 
   const p1Def = pickFighter(resolveFighterId(options.character), 0);
   // Default standard matchup pairs Kaelen (ember) vs Nadia (tempest cyan) for crisp contrast.
   const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
-  const p2Def = FIGHTERS[p2Index];
+  const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
+  const p1Accent = options.accent || p1Def.accent;
+  const p2Accent = p2Def.id === p1Def.id ? (MIRROR_ACCENTS[p2Def.id] || "#29d4ff") : p2Def.accent;
+  const defs = [p1Def, p2Def];
 
-  const rigs = [buildFighterRig(p1Def, options.accent || p1Def.accent), buildFighterRig(p2Def)];
+  const rigs = [buildFighterRig(p1Def, p1Accent), buildFighterRig(p2Def, p2Accent)];
   const shadows = [];
   const bars = [];
   const auras = [];
-  const accents = [options.accent || p1Def.accent, p2Def.accent];
+  const slashArcs = [];
+  const upperPillars = [];
+  const accents = [p1Accent, p2Accent];
+  const botPrev = [{ action: false, alt: false }, { action: false, alt: false }];
 
   for (let i = 0; i < 2; i++) {
     scene.add(rigs[i].root);
@@ -569,21 +602,71 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     scene.add(aura);
     auras.push(aura);
 
+    const slash = new THREE.Mesh(
+      new THREE.TorusGeometry(0.86, 0.065, 6, 18, Math.PI * 0.92),
+      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    slash.visible = false;
+    scene.add(slash);
+    slashArcs.push(slash);
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.24, 2.8, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    pillar.visible = false;
+    scene.add(pillar);
+    upperPillars.push({ mesh: pillar, life: 0 });
+
     const bar = buildOverheadBar(accents[i]);
     scene.add(bar.group);
     bars.push(bar);
   }
 
-  // Pooled energy projectiles (max 4 visible).
+  // Radial EX Super ground shockwave ring (pooled).
+  const shockwave = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 1.05, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  shockwave.rotation.x = -Math.PI / 2;
+  shockwave.position.y = 0.06;
+  shockwave.visible = false;
+  scene.add(shockwave);
+  let shockLife = 0;
+
+  // Pooled energy projectiles (max 4 visible) with signature fighter silhouettes.
   const projPool = [];
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.06, 8, 18), new THREE.MeshBasicMaterial({ color: 0xff5a2f }));
-    g.add(core, halo);
+    const ember = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.055, 8, 18), new THREE.MeshBasicMaterial({ color: 0xff5a2f }));
+    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 6, 14), new THREE.MeshBasicMaterial({ color: 0xffe07d }));
+    halo2.rotation.x = Math.PI / 2;
+    ember.add(core, halo, halo2);
+
+    const gale = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.065, 6, 18, Math.PI * 1.15),
+      new THREE.MeshBasicMaterial({ color: 0x29d4ff, side: THREE.DoubleSide }),
+    );
+    gale.rotation.x = Math.PI / 2;
+
+    const quake = new THREE.Mesh(
+      new THREE.ConeGeometry(0.36, 0.72, 5),
+      new THREE.MeshBasicMaterial({ color: 0xf4b63f }),
+    );
+    quake.rotation.z = -Math.PI / 2;
+
+    const veil = new THREE.Group();
+    const v1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 6, 16, Math.PI), new THREE.MeshBasicMaterial({ color: 0xc96bff }));
+    const v2 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 6, 16, Math.PI), new THREE.MeshBasicMaterial({ color: 0xf0a6ca }));
+    v2.rotation.z = Math.PI;
+    veil.add(v1, v2);
+
+    g.add(ember, gale, quake, veil);
     g.visible = false;
     scene.add(g);
-    projPool.push({ g, halo });
+    projPool.push({ g, ember, halo, gale, quake, veil, v1 });
   }
 
   // Pooled hit-sparks / block bursts / dust puffs.
@@ -619,9 +702,18 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
   function reset() {
     sim.reset();
     lastEventTick = -1;
+    shockLife = 0;
+    shockwave.visible = false;
+    botPrev[0] = { action: false, alt: false };
+    botPrev[1] = { action: false, alt: false };
     for (const p of projPool) p.g.visible = false;
     for (const sp of sparks) { sp.life = 0; sp.m.visible = false; }
-    for (let i = 0; i < 2; i++) setPose(rigs[i], heroGuardPose(0), 1);
+    for (let i = 0; i < 2; i++) {
+      slashArcs[i].visible = false;
+      upperPillars[i].life = 0;
+      upperPillars[i].mesh.visible = false;
+      setPose(rigs[i], heroGuardPose(0), 1);
+    }
   }
 
   function render(dt, mode) {
@@ -636,7 +728,20 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
         if (ev.type === "hit") spawnBurst(ev.x, ev.y, 0xffd25a, 10, 5.2);
         else if (ev.type === "superhit") spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 7.8);
         else if (ev.type === "block") spawnBurst(ev.x, ev.y, 0x8ef0ff, 8, 3.8);
-        else if (ev.type === "super" || ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 12, 4.4);
+        else if (ev.type === "super") {
+          spawnBurst(ev.x, ev.y, accents[ev.owner], 16, 5.2);
+          shockwave.position.x = ev.x;
+          shockwave.material.color.set(accents[ev.owner]);
+          shockwave.scale.setScalar(0.5);
+          shockwave.visible = true;
+          shockLife = 0.38;
+        } else if (ev.type === "upper") {
+          const up = upperPillars[ev.owner];
+          up.mesh.position.set(ev.x, 1.35, 0);
+          up.mesh.visible = true;
+          up.life = 0.28;
+          spawnBurst(ev.x, 0.5, accents[ev.owner], 9, 4.0);
+        } else if (ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 10, 4.0);
         else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 5, 2.2);
       }
     }
@@ -672,7 +777,38 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
       auras[i].material.opacity = f.meter >= MAX_METER ? 0.52 + 0.28 * Math.sin(clock * 9) : 0;
       auras[i].scale.setScalar(1 + 0.08 * Math.sin(clock * 8));
 
-      // Diegetic overhead HP/EX bar (hidden on the ready poster shot).
+      // Kinetic strike slash arc on active melee frames.
+      const slash = slashArcs[i];
+      if (mode === "play" && f.state === "attack" && f.move && f.move !== "special" && f.move !== "grab" && f.move !== "jab1") {
+        const m = MOVES[f.move];
+        const inActive = f.frame >= m.startup - 1 && f.frame <= m.startup + m.active + 2;
+        slash.visible = inActive;
+        if (inActive) {
+          const frac = clamp((f.frame - (m.startup - 1)) / (m.active + 3), 0, 1);
+          const sweepY = f.move === "sweep" ? 0.34 : f.move === "upper" ? 1.45 : 1.05;
+          slash.position.set(f.x + f.facing * (0.45 + frac * 0.42), f.y + sweepY, 0.14);
+          slash.scale.setScalar(f.move === "super" ? 1.65 : f.move === "heavy" || f.move === "jab3" ? 1.18 : 0.92);
+          slash.rotation.set(f.move === "sweep" ? Math.PI * 0.44 : 0.25, 0, f.facing > 0 ? -0.9 + frac * 1.4 : Math.PI + 0.9 - frac * 1.4);
+          slash.material.opacity = (1 - frac * 0.72) * 0.85;
+        }
+      } else {
+        slash.visible = false;
+      }
+
+      // Uppercut vertical energy pillar decay.
+      const up = upperPillars[i];
+      if (up.life > 0) {
+        up.life -= step;
+        if (up.life <= 0) { up.mesh.visible = false; }
+        else {
+          const u = up.life / 0.28;
+          up.mesh.material.opacity = u * 0.55;
+          up.mesh.scale.set(1 + (1 - u) * 0.5, 0.7 + u * 0.6, 1 + (1 - u) * 0.5);
+          up.mesh.rotation.y += step * 8;
+        }
+      }
+
+      // Diegetic overhead HP/EX bar + round-win pips (hidden on the ready poster shot).
       bars[i].group.visible = mode === "play";
       if (mode === "play") {
         bars[i].group.position.set(f.x, f.y + 2.08, 0);
@@ -683,20 +819,51 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
         const exFrac = clamp(f.meter / MAX_METER, 0.001, 1);
         bars[i].exFill.scale.x = exFrac;
         bars[i].exFill.position.x = -(1 - exFrac) * 0.55;
+        for (let p = 0; p < 2; p++) {
+          bars[i].pips[p].material.color.set(p < st.wins[i] ? 0xffe07d : 0x262b38);
+        }
         bars[i].group.lookAt(camera.position);
       }
     }
 
-    // Update projectiles.
+    // EX Super shockwave expansion.
+    if (shockLife > 0) {
+      shockLife -= step;
+      if (shockLife <= 0) shockwave.visible = false;
+      else {
+        const u = shockLife / 0.38;
+        shockwave.scale.setScalar(0.7 + (1 - u) * 4.2);
+        shockwave.material.opacity = u * 0.75;
+      }
+    }
+
+    // Update signature projectiles per fighter.
     for (let i = 0; i < projPool.length; i++) {
       const slot = projPool[i];
       const p = st.projectiles[i];
       if (!p) { slot.g.visible = false; continue; }
+      const kind = defs[p.owner].id;
       slot.g.visible = true;
-      slot.g.position.set(p.x, p.y, 0);
-      slot.g.rotation.z += step * 14;
-      slot.halo.rotation.y += step * 10;
-      slot.halo.material.color.set(accents[p.owner]);
+      slot.g.position.set(p.x, kind === "tariq" ? 0.45 : p.y, 0);
+      slot.ember.visible = kind === "kaelen";
+      slot.gale.visible = kind === "nadia";
+      slot.quake.visible = kind === "tariq";
+      slot.veil.visible = kind === "vesper";
+      if (kind === "kaelen") {
+        slot.halo.material.color.set(accents[p.owner]);
+        slot.ember.rotation.z += step * 14;
+        slot.halo.rotation.y += step * 10;
+      } else if (kind === "nadia") {
+        slot.gale.material.color.set(accents[p.owner]);
+        slot.gale.rotation.z += step * (p.vx >= 0 ? -16 : 16);
+      } else if (kind === "tariq") {
+        slot.quake.material.color.set(accents[p.owner]);
+        slot.quake.rotation.z = p.vx >= 0 ? -Math.PI / 2 : Math.PI / 2;
+        slot.quake.rotation.x += step * 10;
+      } else {
+        slot.v1.material.color.set(accents[p.owner]);
+        slot.veil.rotation.z += step * 18;
+      }
     }
 
     // Update VFX sparks.
@@ -738,7 +905,8 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     const midX = (p1.x + p2.x) * 0.5;
     const midY = Math.max(p1.y, p2.y) * 0.35 + 1.28;
     const gap = Math.abs(p2.x - p1.x);
-    const targetZ = clamp((portrait ? 7.2 : 5.0) + gap * (portrait ? 0.92 : 0.68), portrait ? 7.4 : 5.4, portrait ? 13.8 : 10.6);
+    const superZoom = st.superFlash > 0 && !reducedMotion ? (st.superFlash / 18) * 0.65 : 0;
+    const targetZ = clamp((portrait ? 7.2 : 5.0) + gap * (portrait ? 0.92 : 0.68) - superZoom, portrait ? 6.8 : 4.8, portrait ? 13.8 : 10.6);
     const targetX = clamp(midX, -3.2, 3.2);
     const shakeAmp = reducedMotion ? 0 : st.shake;
     const sx = shakeAmp ? Math.sin(clock * 95) * shakeAmp : 0;
@@ -754,11 +922,30 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     camera.updateProjectionMatrix();
   }
 
+  function botPolicy(slot, personality = "tactician") {
+    const i = slot === 1 ? 1 : 0;
+    const cfg = BOT_STYLE[personality] ?? BOT_STYLE.tactician;
+    const raw = duelInput(sim.inspectSlot(i), cfg.agg, cfg.smart);
+    const prev = botPrev[i];
+    const move = {
+      x: raw.x || 0,
+      y: raw.y || 0,
+      action: Boolean(raw.action),
+      alt: Boolean(raw.alt),
+      pressed: Boolean(raw.action) && !prev.action,
+      altPressed: Boolean(raw.alt) && !prev.alt,
+    };
+    botPrev[i] = { action: move.action, alt: move.alt };
+    return move;
+  }
+
   return {
     reset,
-    update: (dt, input) => sim.update(dt, input),
+    update: (dt, input, input2) => sim.update(dt, input, input2),
     render,
     status: () => sim.status(),
     inspect: () => sim.inspect(),
+    inspectSlot: (slot) => sim.inspectSlot(slot),
+    botPolicy,
   };
 }

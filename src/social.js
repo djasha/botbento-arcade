@@ -3,6 +3,7 @@ import { modal, $, sheet, copy, share, action, toast } from "./ui.js";
 import { randomId, standings } from "./online.js";
 import { viewerLink, viewStream, entryMode } from "./invite.js";
 import { practice, practiceResult } from "./practice.js";
+import { createDuelLockstep } from "./games/ironveil/pvp.js";
 
 function label({ game, difficulty }) {
   return game.title + " · " + pretty(difficulty);
@@ -74,6 +75,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
   let connected = false;
   let canPractice = false, withBento = false, companion, scoreTimer;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
+  let pvp = false, lockstep = null, pvpWinner = 0;
   const results = new Map();
   function stop() {
     inactive = true;
@@ -82,8 +84,11 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     leave?.();
     try { socket?.close(1000); } catch {}
   }
-  modal("Race together", `
-    <p>Invite up to three friends to race. A watch link only shows the game.</p>
+  const introText = edition.game.id === "ironveil"
+    ? "2 players fight live head-to-head in the same arena; 3–4 players race scores. A watch link only shows the match."
+    : "Invite up to three friends to race. A watch link only shows the game.";
+  modal(edition.game.id === "ironveil" ? "Duel together" : "Race together", `
+    <p>${introText}</p>
     <div class="race-seats" aria-label="Players"></div>
     <div id="practice-row" hidden>
       <img src="./favicon.svg" width="32" height="32" alt="">
@@ -136,15 +141,30 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
   };
   const race = {
     stop,
-    canWatch() { return Boolean(watchUrl && !inactive && stream.count < 8); },
+    get pvp() { return pvp; },
+    get slot() { return number === 2 ? 1 : 0; },
+    get lockstep() { return lockstep; },
+    canWatch() { return Boolean(watchUrl && !inactive && !pvp && stream.count < 8); },
     inviteViewer() { if (this.canWatch()) return shareInvite("watch", watchUrl); },
     send(state, log) {
       const now = performance.now();
       if (now - lastSent < 400 || inactive) return;
       lastSent = now;
       progress = Math.max(progress,Math.round(1000 * Math.max(0, Math.min(1, state.progress || 0))));
+      if (pvp) {
+        emit({type:"tick",score:Math.floor(state.score),progress});
+        return;
+      }
       emit({type:"tick",score:Math.floor(state.score),progress});
       stream.update(log);
+    },
+    finishPvp(res) {
+      lockstep?.flush();
+      const score = Math.max(0, Math.floor(res?.score || 0));
+      const winner = res?.winner === 1 ? 2 : 1;
+      pvpWinner = winner;
+      results.set(number, { score, done: true });
+      emit({ type: "pvpFinish", score, winner });
     },
     finish(run) {
       stream.finish(run);
@@ -163,6 +183,11 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     },
     line() {
       if (inactive) return "Room closed · Playing locally";
+      if (pvp) {
+        const opp = number === 1 ? 2 : 1;
+        const statusText = lockstep?.remoteLeft ? "P" + opp + " left (AI took over)" : lockstep?.stalled ? "Syncing P" + opp + "…" : "Live 1v1 vs P" + opp;
+        return "You · P" + number + "    " + statusText + (stream.count ? "  ·  " + stream.count + " watching" : "");
+      }
       const others = joined.filter(n=>n!==number).map(n=>{
         const r = results.get(n);
         return "P"+n+"  "+(r?.invalid ? "Unranked" : r ? points(r.score)+(r.done?" ✓":"") : "…");
@@ -175,6 +200,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     },
     outcome() {
       if (inactive) return "Room closed";
+      if (pvp) {
+        const winText = pvpWinner === number ? "You won the 1v1 duel" : pvpWinner ? "P" + pvpWinner + " won the 1v1 duel" : "1v1 duel finished";
+        return winText + (lockstep?.remoteLeft ? " (opponent left)" : "");
+      }
       const standingsText = standings(results,joined,number);
       return companion ? standingsText+" · "+practiceResult(results.get(number),companion.advance(performance.now())) : standingsText;
     }
@@ -249,6 +278,9 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
         withBento = data.practice === true;
         stream.roster(data.watchers);
         host = data.host;
+        if (started && pvp && lockstep && !joined.includes(number === 1 ? 2 : 1)) {
+          lockstep.markRemoteLeft();
+        }
         if (!countdown && !started) roster();
         refresh();
         break;
@@ -256,11 +288,21 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
         if (countdown || started) break;
         actions.hidden = true;
         botButton.disabled = true;
+        pvp = data.pvp === true && edition.game.id === "ironveil";
+        if (pvp) {
+          lockstep = createDuelLockstep({ localSlot: number === 2 ? 1 : 0, send: emit });
+        }
         countdown = performance.now()+Math.max(0,data.start-data.now);
         if (data.practice === true) companion = practice(edition.game.id,edition.difficulty,countdown);
         pulse();
         break;
+      case "pvp":
+        if (pvp && lockstep && data.number !== number) {
+          lockstep.receiveRemote(data.tick, data.frames);
+        }
+        break;
       case "tick": case "finish":
+        if (data.type === "finish" && (data.winner === 1 || data.winner === 2)) pvpWinner = data.winner;
         if (!results.get(data.number)?.done && !results.get(data.number)?.invalid)
           results.set(data.number,{score:data.score,done:data.type==="finish"});
         if (data.type==="finish") refresh();

@@ -5,7 +5,7 @@ export const meta = {
   tools: ["T3 Code", "BotBento"],
   tagline: "Four fighters. Three arenas. Hold the line.",
   description:
-    "Original 2.5D martial-arts fighter with combos, crouch sweeps, anti-air uppercuts, energy waves, throws, and EX supers across three golden-hour and twilight arenas. Duel bots, race friends in private rooms, or watch bot-vs-bot matches.",
+    "Original 2.5D martial-arts fighter with combos, crouch sweeps, anti-air uppercuts, signature energy waves, throws, and EX supers across three golden-hour and twilight arenas. Fight bots, play 2P Local Versus on one keyboard, duel live 1v1 head-to-head online, or watch live bot-vs-bot matches.",
   accent: "#ff5a2f",
   assetName: "Ember Ronin Champion",
   assetDescription: "Articulated masked ronin in an iron-rimmed crest hat, bronze pauldrons, flowing twin scarf and glowing gauntlets atop an octagonal basalt plinth.",
@@ -19,6 +19,7 @@ export const meta = {
     { keys: "Space / J", label: "3-hit combo, crouch sweep, or airborne overhead kick" },
     { keys: "Shift / K", label: "Heavy strike, Forward+Special wave, Up+Special anti-air, or Down+Special EX Super at 100%" },
     { keys: "Space + Shift close", label: "Unblockable grapple throw against guarding rivals" },
+    { keys: "2P Local Versus", label: "P1: WASD + F/G (or Space/L-Shift) · P2: Arrows + N/M (or Numpad 1/2)" },
   ],
   objective: "Win two of three 45-second rounds with combos, parries, and EX supers.",
   scoring:

@@ -155,13 +155,16 @@ export function arenaPanel(game, difficulty, play, account = null) {
       <label>Character<select id="character">${choices(CHARACTER_ARCHETYPES)}</select></label>`
         : fighter
           ? `<label>Arena<select id="environment">${choices(DUEL_STAGES)}</select></label>
-      <label>Fighter<select id="character">${choices(FIGHTERS)}</select></label>`
+      <label>Player 1 fighter<select id="character">${choices(FIGHTERS, 0)}</select></label>
+      <label>Player 2 / Rival fighter<select id="opponent">${choices(FIGHTERS, 1)}</select></label>`
           : ""
     }
     <label>Bot players<select id="seats"><option>1</option><option selected>2</option><option>3</option></select></label>
     ${[0, 1, 2].map((i) => `<label class="seat">Bot ${i + 1}<select>${choices(BOT_PERSONALITIES, [5, 1, 3][i])}</select></label>`).join("")}
-    <button class="button bright" id="play-bots">Play with bots</button>
-    <button class="button soft" id="watch-bots">Watch bot vs bot</button>
+    <button class="button bright" id="play-bots">${fighter ? "Play solo vs selected fighter" : "Play with bots"}</button>
+    ${fighter ? '<button class="button bright" id="play-local-2p">Local 2P Versus (1 keyboard)</button>' : ""}
+    ${fighter ? '<button class="button soft" id="watch-live-bots">Watch Live 3D Bot vs Bot</button>' : ""}
+    <button class="button soft" id="watch-bots">${fighter ? "Run Bot Arena simulation" : "Watch bot vs bot"}</button>
     ${story ? '<button class="button soft" id="relay">Story roleplay experiment</button>' : ""}
     <button class="button soft" id="invite-botbento">Invite my BotBento bot →</button>
     <label class="button text">Inspect recording<input hidden type="file" id="import-run" accept=".json"></label>
@@ -176,18 +179,34 @@ export function arenaPanel(game, difficulty, play, account = null) {
     if ($("#relay")) $("#relay").hidden = +count.value < 2;
   };
   count.onchange();
-  const settings = () => ({
+  const settings = (localMode) => ({
     gameId: game.id,
     difficulty,
     bots: seats.slice(0, +count.value).map((el) => el.querySelector("select").value),
     character: $("#character")?.value,
+    opponent: $("#opponent")?.value,
     environment: $("#environment")?.value,
+    ...(localMode ? { localMode } : {}),
   });
   $("#play-bots").onclick = () => {
     const config = settings();
     sheet.close();
     play(config);
   };
+  if ($("#play-local-2p")) {
+    $("#play-local-2p").onclick = () => {
+      const config = settings("local2p");
+      sheet.close();
+      play(config);
+    };
+  }
+  if ($("#watch-live-bots")) {
+    $("#watch-live-bots").onclick = () => {
+      const config = settings("botvbot");
+      sheet.close();
+      play(config);
+    };
+  }
   async function watch(mode) {
     const button = $("#watch-bots");
     button.disabled = true;

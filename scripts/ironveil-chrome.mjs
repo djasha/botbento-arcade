@@ -43,6 +43,17 @@ try {
       await page.keyboard.press("KeyK");
       await page.keyboard.up("KeyD");
       await page.waitForTimeout(400);
+      if (width >= 1200) {
+        // Also verify 2P Local Versus launches cleanly with zero errors.
+        await page.goto(`http://127.0.0.1:${port}/ironveil.html`);
+        await page.waitForSelector("#local-2p");
+        await page.click("#local-2p");
+        await page.waitForSelector(".stage[data-mode=play]");
+        await page.waitForTimeout(700);
+        await page.keyboard.press("KeyF");
+        await page.keyboard.press("KeyN");
+        await page.waitForTimeout(300);
+      }
       assert.deepEqual(errors, []);
       console.log("smoke", width, height, "OK");
       await page.close();

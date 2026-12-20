@@ -3,6 +3,7 @@
 import { maxBody } from "./board.js";
 import { read } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
+import { validPvpPacket } from "../src/games/ironveil/pvp.js";
 
 const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
 const isWatcher = a => a?.role === "watcher";
@@ -61,6 +62,7 @@ export class Match {
       role: "player", number, game, difficulty, born: now,
       start: 0, stamp: 0, progress: 0, finished: false,
       viewStamp: 0, viewTicks: 0, sync: false, practice,
+      pvp: false, pvpStamp: 0, pvpTick: 0,
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
     this.tell(server, { type: "welcome", number, practiceAvailable: true });
@@ -88,13 +90,17 @@ export class Match {
     }
     const start = players.find(p => p.start)?.start || 0;
     const practice = isPractice(players);
+    const pvp = players.some(p => p.pvp === true);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ role: "watcher", game, difficulty, born, start, practice });
+    server.serializeAttachment({ role: "watcher", game, difficulty, born, start, practice, pvp });
     this.tell(server, { type: "watching", started: Boolean(start) });
     this.roster();
     if (start) {
-      this.tell(server, practice ? { type: "start", start, now, practice: true } : { type: "start", start, now });
+      const startMsg = { type: "start", start, now };
+      if (practice) startMsg.practice = true;
+      if (pvp) startMsg.pvp = true;
+      this.tell(server, startMsg);
       for (const p of [...players].sort((a, b) => a.number - b.number)) {
         if (p.finished && p.invalid) this.tell(server, { type: "unranked", number: p.number });
         else if (p.finished && Number.isSafeInteger(p.score)) this.tell(server, { type: "finish", number: p.number, score: p.score });
@@ -138,8 +144,32 @@ export class Match {
       const watchers = this.watchers();
       if (players.length < 2 && !(players.length === 1 && (watchers.length >= 1 || practice))) return;
       const start = now + 3000;
-      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start });
-      this.broadcast(practice ? { type: "start", start, now, practice: true } : { type: "start", start, now });
+      const pvp = p.game === "ironveil" && players.length === 2 && !practice;
+      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start, pvp });
+      const msg = { type: "start", start, now };
+      if (practice) msg.practice = true;
+      if (pvp) msg.pvp = true;
+      this.broadcast(msg);
+      return;
+    }
+    if (m.type === "pvp") {
+      if (!p.pvp || p.finished || (p.number !== 1 && p.number !== 2)) return;
+      if (now < p.start - 250 || raw.length > 256) return;
+      if (now - (p.pvpStamp || 0) < 16) return;
+      const minTick = p.pvpTick || 0;
+      if (!validPvpPacket(m, minTick)) return;
+      if ((m.tick + m.frames.length) * 1000 / 60 > Math.max(0, now - p.start) + 3000) return;
+      socket.serializeAttachment({ ...p, pvpStamp: now, pvpTick: m.tick + m.frames.length });
+      const relay = { type: "pvp", number: p.number, tick: m.tick, frames: m.frames };
+      for (const s of this.sockets()) if (s !== socket) this.tell(s, relay);
+      return;
+    }
+    if (m.type === "pvpFinish") {
+      if (!p.pvp || p.finished || raw.length > 128) return;
+      if (!Number.isInteger(m.score) || m.score < 0 || m.score > 1e7) return;
+      if (m.winner !== 1 && m.winner !== 2) return;
+      socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: false, score: m.score, sync: false });
+      this.broadcast({ type: "finish", number: p.number, score: m.score, winner: m.winner });
       return;
     }
     if (now < p.start - 150) return;

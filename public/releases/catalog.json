@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16",
+  "updatedAt": "2026-12-17",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,15 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "",
-      "latestSha": "",
-      "commits": []
+      "updatedAt": "2026-12-17",
+      "latestSha": "5b07010",
+      "commits": [
+        {
+          "sha": "5b07010",
+          "date": "2026-12-17",
+          "summary": "Add Ironveil Duel 2.5D fighting game"
+        }
+      ]
     },
     "lantern": {
       "id": "lantern",
