@@ -14,6 +14,8 @@ import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./onli
 import { leaderboard, lobby } from "./social.js";
 import { createAccount } from "./account.js";
 import { createFavorites } from "./favorites.js";
+import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
+import { mountFightHud } from "./games/ironveil/hud.js";
 
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
@@ -50,6 +52,9 @@ export async function run(edition, entry = {mode:"menu"}){
     </div>`;
 
   const root=$(".stage"),canvas=$("#world"),overlay=$("#overlay"),pad=$("#pad");
+  const fightHud = g.id === "ironveil" ? mountFightHud(root) : null;
+  if (g.id === "ironveil") root.dataset.fighter = "1";
+  let duelFighter = "kaelen", duelStage = "lantern-courtyard";
   const storage=store();
   const listener=new AbortController();
   const signal=listener.signal;
@@ -100,6 +105,7 @@ export async function run(edition, entry = {mode:"menu"}){
     set(fields.hint,status.hint||"");
     fields.hint.hidden=mode!=="play"||!status.hint;
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
+    fightHud?.update(game.fightHud?.(), mode==="play");
     if(race)race.send(status, log);
     rivals.hidden=!rival&&!race&&!arena;
     if(arena)set(rivals,arena.snapshot().slice(1).map(p=>p.name+' '+points(p.score)).join(' · '));
@@ -120,6 +126,7 @@ export async function run(edition, entry = {mode:"menu"}){
     fields.controls.hidden=playing||mode==="loading";
     fields.hint.hidden=true;
     rivals.hidden=true;
+    if(!playing)fightHud?.update(null,false);
     overlay.replaceChildren();
     last=0;
     acc=0;
@@ -152,9 +159,13 @@ export async function run(edition, entry = {mode:"menu"}){
     saved=saves.resume();
     state("ready");
     const intro=saved?"Continue your "+points(saved.score)+"-point run on this device.":target?"Score more than "+points(target)+" to win this challenge.":g.objective;
+    const duelSelector = g.id === "ironveil" ? `<div class="duel-pick" aria-label="Fighter and arena">
+      <div class="duel-pick-row"><span class="duel-pick-label">Fighter</span>${FIGHTERS.map(f => `<button type="button" class="duel-chip" data-fighter="${f.id}" aria-pressed="${f.id === duelFighter}"><i style="background:${f.accent}"></i>${f.name.split(" · ")[0]}</button>`).join("")}</div>
+      <div class="duel-pick-row"><span class="duel-pick-label">Arena</span>${DUEL_STAGES.map(s => `<button type="button" class="duel-chip" data-stage="${s.id}" aria-pressed="${s.id === duelStage}">${s.name}</button>`).join("")}</div>
+    </div>` : "";
     overlay.innerHTML=`<div class="launch">
       <div><div class="eyeline"><i style="background:${accent}"></i>${pretty(difficulty)} ${highScore?'<span>Best '+points(highScore)+'</span>':''}</div>
-      <h1>${g.title}</h1><p>${intro}</p></div>
+      <h1>${g.title}</h1><p>${intro}</p>${duelSelector}</div>
       <div class="launch-menu">
         <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
@@ -165,11 +176,34 @@ export async function run(edition, entry = {mode:"menu"}){
           ${online?'<button id="scores">Leaderboard</button>':''}
         </div>
       </div></div>`;
+    if (g.id === "ironveil") {
+      const applyPick = () => {
+        buildGame({ character: duelFighter, environment: duelStage });
+        game.reset();
+        game.render(0, "ready");
+        stage.draw();
+      };
+      for (const btn of overlay.querySelectorAll("[data-fighter]")) {
+        btn.onclick = () => {
+          duelFighter = btn.dataset.fighter;
+          for (const b of overlay.querySelectorAll("[data-fighter]")) b.setAttribute("aria-pressed", String(b === btn));
+          applyPick();
+        };
+      }
+      for (const btn of overlay.querySelectorAll("[data-stage]")) {
+        btn.onclick = () => {
+          duelStage = btn.dataset.stage;
+          for (const b of overlay.querySelectorAll("[data-stage]")) b.setAttribute("aria-pressed", String(b === btn));
+          applyPick();
+        };
+      }
+    }
     $("#send-game").onclick=()=>shareRun();
     $("#start").onclick=begin;
     $("#bot").onclick=()=>startRun({bot:true});
     if($("#local-2p"))$("#local-2p").onclick=()=>{
-      const cfg={gameId:"ironveil",difficulty,character:"kaelen",opponent:"nadia",environment:"lantern-courtyard",localMode:"local2p"};
+      const opp = FIGHTERS[(FIGHTERS.findIndex(f => f.id === duelFighter) + 1) % FIGHTERS.length].id;
+      const cfg={gameId:"ironveil",difficulty,character:duelFighter,opponent:opp,environment:duelStage,localMode:"local2p"};
       buildGame({...cfg,mode:"local2p"});
       startRun({config:cfg});
     };
@@ -183,7 +217,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function openRoom(token){
     audio.unlock();
-    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat);
+    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,g.id==="ironveil"?{fighter:duelFighter,stage:duelStage}:null);
   }
   window.addEventListener("hashchange",()=>{
     if(mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -208,9 +242,9 @@ export async function run(edition, entry = {mode:"menu"}){
     session=null;
     const pvpDuel=g.id==="ironveil"&&Boolean(race?.pvp);
     const localDuel=g.id==="ironveil"&&(config?.localMode==="local2p"||config?.localMode==="botvbot");
-    if(pvpDuel)buildGame({mode:"pvp",localSlot:race.slot});
+    if(pvpDuel)buildGame({mode:"pvp",localSlot:race.slot,character:race.picks?.[0],opponent:race.picks?.[1],environment:race.stage});
     else if(localDuel)buildGame({...config,mode:config.localMode});
-    else if(customDuelBuilt)buildGame(config||{});
+    else if(customDuelBuilt)buildGame(g.id==="ironveil"?{character:duelFighter,environment:duelStage}:(config||{}));
     input.setSplit2p(g.id==="ironveil"&&config?.localMode==="local2p");
     arena=config&&!localDuel?createArena({...config,mode:"human-vs-bots"}):null;
     log=resume?.log??createReplay(g.id,difficulty);
@@ -335,6 +369,7 @@ export async function run(edition, entry = {mode:"menu"}){
     listener.abort();
     cancelAnimationFrame(pendingFrame);
     observer.disconnect();
+    fightHud?.destroy();
     game?.dispose?.();
     stage?.dispose();
     audio.dispose();

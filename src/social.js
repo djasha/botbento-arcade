@@ -4,6 +4,7 @@ import { randomId, standings } from "./online.js";
 import { viewerLink, viewStream, entryMode } from "./invite.js";
 import { practice, practiceResult } from "./practice.js";
 import { createDuelLockstep } from "./games/ironveil/pvp.js";
+import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 
 function label({ game, difficulty }) {
   return game.title + " · " + pretty(difficulty);
@@ -67,15 +68,18 @@ export function leaderboard(edition, online, best) {
   update("read");
 }
 
-export function lobby(edition, online, invite, onStart, unlock, chat) {
+export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null) {
   const token = invite || randomId();
   const url = new URL(playLink(edition.game, {...edition,target:0}), document.baseURI);
   url.hash = "race=" + token;
+  const isDuel = edition.game.id === "ironveil";
   let socket, timer, started = false, inactive = false, leave, watchUrl, inChat = false;
   let connected = false;
   let canPractice = false, withBento = false, companion, scoreTimer;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
   let pvp = false, lockstep = null, pvpWinner = 0;
+  let lobbyPicks = {}, lobbyStage = initialPick?.stage || "lantern-courtyard";
+  let startPicks = ["kaelen", "nadia"], startStage = lobbyStage;
   const results = new Map();
   function stop() {
     inactive = true;
@@ -84,12 +88,18 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     leave?.();
     try { socket?.close(1000); } catch {}
   }
-  const introText = edition.game.id === "ironveil"
+  const introText = isDuel
     ? "2 players fight live head-to-head in the same arena; 3–4 players race scores. A watch link only shows the match."
     : "Invite up to three friends to race. A watch link only shows the game.";
-  modal(edition.game.id === "ironveil" ? "Duel together" : "Race together", `
+  const duelLobbyUi = isDuel ? `
+    <div class="lobby-pick" id="lobby-duel-pick">
+      <div class="duel-pick-row"><span class="duel-pick-label">Fighter</span>${FIGHTERS.map(f => `<button type="button" class="duel-chip" data-pick-fighter="${f.id}" aria-pressed="false"><i style="background:${f.accent}"></i>${f.name.split(" · ")[0]}</button>`).join("")}</div>
+      <div class="duel-pick-row" id="lobby-stage-row"><span class="duel-pick-label">Arena</span>${DUEL_STAGES.map(s => `<button type="button" class="duel-chip" data-pick-stage="${s.id}" aria-pressed="false">${s.name}</button>`).join("")}</div>
+    </div>` : "";
+  modal(isDuel ? "Duel together" : "Race together", `
     <p>${introText}</p>
     <div class="race-seats" aria-label="Players"></div>
+    ${duelLobbyUi}
     <div id="practice-row" hidden>
       <img src="./favicon.svg" width="32" height="32" alt="">
       <span><b>Bento</b><small>Practice bot · no public score</small></span>
@@ -144,6 +154,8 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     get pvp() { return pvp; },
     get slot() { return number === 2 ? 1 : 0; },
     get lockstep() { return lockstep; },
+    get picks() { return startPicks; },
+    get stage() { return startStage; },
     canWatch() { return Boolean(watchUrl && !inactive && stream.count < 8); },
     inviteViewer() { if (this.canWatch()) return shareInvite("watch", watchUrl); },
     send(state, log) {
@@ -212,14 +224,40 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     const score = $("#race-summary");
     if (started && score) score.textContent = race.outcome();
   };
+  if (isDuel) {
+    for (const btn of sheet.querySelectorAll("[data-pick-fighter]")) {
+      btn.onclick = () => {
+        if (started || countdown || inactive || !connected) return;
+        emit({ type: "pick", fighter: btn.dataset.pickFighter });
+      };
+    }
+    for (const btn of sheet.querySelectorAll("[data-pick-stage]")) {
+      btn.onclick = () => {
+        if (started || countdown || inactive || !connected || number !== host) return;
+        emit({ type: "pick", stage: btn.dataset.pickStage });
+      };
+    }
+  }
   function roster() {
     seats.replaceChildren();
     for (let i=1;i<=4;i++) {
       const seat = document.createElement("span");
       const inside = joined.includes(i);
-      seat.textContent = inside ? (i===number ? "You" : "P"+i) + (i===host ? " · Host" : "") : "Open";
+      const picked = isDuel && inside && lobbyPicks[i] ? " · " + lobbyPicks[i][0].toUpperCase() + lobbyPicks[i].slice(1) : "";
+      seat.textContent = inside ? (i===number ? "You" : "P"+i) + (i===host ? " · Host" : "") + picked : "Open";
       if (inside) seat.className = "filled";
       seats.append(seat);
+    }
+    if (isDuel) {
+      const myFighter = lobbyPicks[number];
+      for (const btn of sheet.querySelectorAll("[data-pick-fighter]")) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.pickFighter === myFighter));
+      }
+      const stageRow = $("#lobby-stage-row");
+      if (stageRow) stageRow.hidden = host !== number;
+      for (const btn of sheet.querySelectorAll("[data-pick-stage]")) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.pickStage === lobbyStage));
+      }
     }
     botRow.hidden = !canPractice || (!withBento && host !== number);
     botButton.disabled = host !== number;
@@ -270,7 +308,15 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     try { data = JSON.parse(event.data); } catch { return; }
     if (!data || typeof data !== "object") return;
     switch (data.type) {
-      case "welcome": clearTimeout(timer); number = data.number; connected = true; canPractice = data.practiceAvailable === true; break;
+      case "welcome":
+        clearTimeout(timer);
+        number = data.number;
+        connected = true;
+        canPractice = data.practiceAvailable === true;
+        if (isDuel && initialPick) {
+          emit({ type: "pick", ...(initialPick.fighter ? { fighter: initialPick.fighter } : {}), ...(initialPick.stage ? { stage: initialPick.stage } : {}) });
+        }
+        break;
       case "sync":
         if (pvp && lockstep) emit({ type: "pvpSync", runs: lockstep.exportRuns() });
         else stream.sync();
@@ -279,6 +325,8 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
         if(!Array.isArray(data.players)) return;
         joined = data.players;
         withBento = data.practice === true;
+        if (data.picks && typeof data.picks === "object") lobbyPicks = data.picks;
+        if (typeof data.stage === "string") lobbyStage = data.stage;
         stream.roster(data.watchers);
         host = data.host;
         if (started && pvp && lockstep && !joined.includes(number === 1 ? 2 : 1)) {
@@ -292,6 +340,8 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
         actions.hidden = true;
         botButton.disabled = true;
         pvp = data.pvp === true && edition.game.id === "ironveil";
+        if (Array.isArray(data.picks) && data.picks.length === 2) startPicks = data.picks;
+        if (typeof data.stage === "string") startStage = data.stage;
         if (pvp) {
           lockstep = createDuelLockstep({ localSlot: number === 2 ? 1 : 0, send: emit });
         }

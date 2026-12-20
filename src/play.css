@@ -181,3 +181,65 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 @media(max-height:500px) and (orientation:landscape){
   .stage:has(#stick) #hint{bottom:var(--bottom);max-width:calc(100vw - 345px)}
 }
+
+/* Ironveil Duel arcade fight HUD & live fighter/stage selector */
+.stage[data-fighter="1"][data-mode="play"] #stats,
+.stage[data-fighter="1"][data-mode="play"] #progress{display:none}
+.stage[data-fighter="1"][data-mode="play"] #rivals{top:calc(var(--top) + 74px)}
+#fight-hud{position:absolute;top:var(--top);left:50%;transform:translateX(-50%);width:min(660px,calc(100vw - 420px));z-index:2;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:10px;pointer-events:none}
+body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - var(--left) - var(--right)))}
+#fight-hud[hidden]{display:none}
+@media(max-width:1080px){
+  #fight-hud{top:calc(var(--top) + 56px);width:min(760px,calc(100vw - var(--left) - var(--right)))}
+  .stage[data-fighter="1"][data-mode="play"] #rivals{top:calc(var(--top) + 124px)}
+}
+.fh-side{display:grid;gap:4px;min-width:0}
+.fh-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px}
+.fh-name{font-size:12px;font-weight:800;letter-spacing:.09em;color:#fff;text-shadow:0 1px 6px #000c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fh-pips{display:flex;gap:5px;flex-shrink:0}
+.fh-pips i{width:9px;height:9px;transform:rotate(45deg);border:1.5px solid #ffd87a99;background:#10121acc;border-radius:1px;transition:background .2s,box-shadow .2s}
+.fh-pips i.won{background:#ffe07d;border-color:#fff5c4;box-shadow:0 0 8px #ffbe3b}
+.fh-bar{position:relative;height:15px;border-radius:4px;background:#090b10d9;border:1.5px solid #ffffff38;overflow:hidden;box-shadow:0 4px 16px #0006}
+.fh-trail,.fh-fill{position:absolute;inset:0;transform-origin:left center}
+.fh-left .fh-trail,.fh-left .fh-fill{transform-origin:right center}
+.fh-trail{background:#d93829;transition:transform .42s cubic-bezier(.22,1,.36,1)}
+.fh-fill{background:linear-gradient(180deg,color-mix(in srgb,var(--fighter,#ff5a2f) 84%,#fff),var(--fighter,#ff5a2f));transition:transform .08s linear}
+.fh-fill.danger{background:linear-gradient(180deg,#ff6b6b,#e02424)}
+.fh-sub{display:flex;align-items:center;gap:6px}
+.fh-ex{position:relative;flex:1;height:6px;border-radius:3px;background:#0a0c12c8;border:1px solid #ffffff26;overflow:hidden}
+.fh-ex-fill{position:absolute;inset:0;background:linear-gradient(90deg,#f5b942,#ffe696);transform-origin:left center;transition:transform .1s linear}
+.fh-right .fh-ex-fill{transform-origin:right center}
+.fh-ex-fill.max{background:linear-gradient(90deg,#fff3b0,#ffcf40);box-shadow:0 0 10px #ffd24d}
+.fh-ex-tag{font-size:10px;font-weight:750;letter-spacing:.05em;color:#d6d8e0;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000c;white-space:nowrap}
+.fh-ex-tag.max{color:#ffe47a}
+.fh-combo{font-size:13px;font-weight:850;letter-spacing:.04em;color:#ffe07d;text-shadow:0 2px 8px #000d}
+.fh-right .fh-combo{text-align:right}
+.fh-mid{display:grid;place-items:center;min-width:52px;padding:4px 8px 6px;border-radius:10px;background:#0c0e14df;border:1.5px solid #ffd87a7a;box-shadow:0 4px 16px #0006}
+.fh-round{font-size:9px;font-weight:800;letter-spacing:.12em;color:#ffd87a;line-height:1}
+.fh-clock{font-size:24px;font-weight:850;line-height:1.05;color:#fff;font-variant-numeric:tabular-nums}
+.fh-clock.low{color:#ff5b5b}
+.duel-pick{display:grid;gap:7px;margin-top:12px;max-width:520px}
+.duel-pick-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.duel-pick-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#d8dbe4;text-shadow:0 1px 4px #000;min-width:54px}
+.duel-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;min-height:34px;border-radius:20px;font-size:13px;font-weight:620;color:#eef1f7;background:#0d1018cc;border:1px solid #ffffff2b;backdrop-filter:blur(8px);cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+.duel-chip i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.duel-chip:hover{background:#181d2ae0;border-color:#ffffff59}
+.duel-chip[aria-pressed=true]{background:#ffffffeb;color:#11141c;border-color:#fff}
+.lobby-pick{display:grid;gap:8px;padding:10px 12px;border-radius:14px;background:var(--stone)}
+.lobby-pick .duel-pick-label{color:var(--dim);text-shadow:none}
+.lobby-pick .duel-chip{background:#12151e;border-color:var(--line);color:#f2f4f8;min-height:34px;font-size:12px}
+.lobby-pick .duel-chip[aria-pressed=true]{background:var(--acid);color:var(--ink);border-color:transparent}
+@media(max-width:710px){
+  #fight-hud{top:calc(var(--top) + 46px);width:calc(100vw - var(--left) - var(--right));gap:6px}
+  .fh-bar{height:12px}
+  .fh-mid{min-width:42px;padding:3px 6px}
+  .fh-clock{font-size:18px}
+  .fh-name{font-size:10px}
+  .fh-ex-tag{font-size:9px}
+  .stage[data-fighter="1"][data-mode="play"] #rivals{top:calc(var(--top) + 114px)}
+  .duel-pick{margin-top:8px}
+  .duel-chip{padding:5px 9px;font-size:12px;min-height:32px}
+}
+@media(max-width:440px){
+  .stage[data-fighter="1"][data-mode="play"] .hudtop #audio{position:static}
+}

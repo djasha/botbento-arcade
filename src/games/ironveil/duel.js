@@ -75,10 +75,11 @@ function makeFighter(slot, x, facing) {
   };
 }
 
-export function createDuel({ seed = 721, difficulty = "standard", mode = "solo", localSlot = 0, finish = () => {}, sound = () => {} } = {}) {
+export function createDuel({ seed = 721, difficulty = "standard", mode = "solo", localSlot = 0, fighters = null, finish = () => {}, sound = () => {} } = {}) {
   const level = AI_TUNING[difficulty] ? difficulty : "standard";
   const ai = AI_TUNING[level];
   const mySlot = localSlot === 1 ? 1 : 0;
+  const fighterMeta = Array.isArray(fighters) && fighters.length === 2 ? fighters : null;
   let rng = makeRng(seed ^ (level === "expert" ? 0x51a3 : level === "relaxed" ? 0x19f1 : 0));
   let state;
 
@@ -151,11 +152,15 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
       state.superFlash = 18;
       state.superOwner = f.slot;
       state.hitstop = Math.max(state.hitstop, 8);
-      if (f.slot === mySlot) callout("EX SUPER!", 44);
-      else if (mode !== "solo") callout(`P${f.slot + 1} EX SUPER!`, 44);
+      const superTitle = fighterMeta?.[f.slot]?.superName ? `${fighterMeta[f.slot].superName.toUpperCase()}!` : "EX SUPER!";
+      if (f.slot === mySlot) callout(superTitle, 44);
+      else if (mode !== "solo") callout(`P${f.slot + 1} · ${superTitle}`, 44);
       pushEvent("super", f.x, f.y + 1.1, f.slot);
       sound("boost");
     } else if (name === "special" || name === "upper") {
+      if (name === "special" && f.slot === mySlot && fighterMeta?.[f.slot]?.specialName) {
+        callout(`${fighterMeta[f.slot].specialName.toUpperCase()}!`, 24);
+      }
       if (name === "upper") pushEvent("upper", f.x, f.y + 0.1, f.slot);
       sound("boost");
     }

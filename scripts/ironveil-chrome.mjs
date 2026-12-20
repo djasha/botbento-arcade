@@ -116,6 +116,11 @@ try {
       const watcher = await makeTab("watch", `watch=${wKey}`);
       await watcher.waitForSelector("#watch-badge");
 
+      // Pick Vesper on P2 and Storm Roof Dojo on Host P1 before starting.
+      await p2.waitForSelector('[data-pick-fighter="vesper"]');
+      await p2.click('[data-pick-fighter="vesper"]');
+      await p1.waitForSelector('[data-pick-stage="storm-dojo"]');
+      await p1.click('[data-pick-stage="storm-dojo"]');
       await p1.waitForSelector("#start-race:not([hidden])");
       await p1.click("#start-race");
 
@@ -144,24 +149,31 @@ try {
       await p1.waitForTimeout(600);
 
       const readHud = (page, sel) => page.locator(sel).textContent();
-      const [p1Rivals, p2Rivals, p1Primary, p2Primary, watchPlayers, watchPrimary] = await Promise.all([
+      const [p1Rivals, p2Rivals, p1Primary, p2Primary, watchPlayers, watchPrimary, p1Names, watchNames] = await Promise.all([
         readHud(p1, "#rivals"),
         readHud(p2, "#rivals"),
         readHud(p1, "#primary"),
         readHud(p2, "#primary"),
         readHud(watcher, "#watch-players"),
         watcher.locator("#watch-stats b").nth(1).textContent(),
+        p1.locator("#fight-hud .fh-name").allTextContents(),
+        watcher.locator("#fight-hud .fh-name").allTextContents(),
       ]);
 
       assert.match(p1Rivals, /Live 1v1 vs P2/);
       assert.match(p2Rivals, /Live 1v1 vs P1/);
       assert.match(watchPlayers, /Live 1v1 · P1 vs P2/);
+      assert.deepEqual(p1Names, ["KAELEN", "VESPER"]);
+      assert.deepEqual(watchNames, ["KAELEN", "VESPER"]);
       // Verify real damage happened and synced identically across P1 and P2.
       assert.notEqual(p1Primary, "100 vs 100 · 0–0", `expected live combat damage, got ${p1Primary}`);
       assert.equal(p1Primary, p2Primary, `P1 (${p1Primary}) and P2 (${p2Primary}) HUD must match`);
       assert.ok(watchPrimary && watchPrimary.includes("vs"), `watcher HUD missing HP: ${watchPrimary}`);
+      if (process.env.QA_SHOT_DIR) {
+        await p1.screenshot({ path: `${process.env.QA_SHOT_DIR}/ironveil-pvp-hud.jpg`, type: "jpeg", quality: 82 });
+      }
       assert.deepEqual(errors, []);
-      console.log("pvp-e2e OK", { p1Primary, p2Primary, watchPrimary, p1Rivals, watchPlayers });
+      console.log("pvp-e2e OK", { p1Primary, p2Primary, watchPrimary, p1Names, watchNames, p1Rivals, watchPlayers });
     } finally {
       for (const ctx of contexts) await ctx.close();
       globalThis.WebSocketPair = RealPair;
@@ -175,14 +187,29 @@ try {
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
       await page.goto(`http://127.0.0.1:${port}/ironveil.html`);
       await page.waitForSelector(".stage[data-mode=ready]");
-      await page.keyboard.press("Space");
+      if (width >= 1200) {
+        // Test live 3D fighter & arena switch directly on launch screen.
+        await page.click('[data-stage="basalt-crucible"]');
+        await page.click('[data-fighter="tariq"]');
+        await page.waitForTimeout(200);
+        if (process.env.QA_SHOT_DIR) {
+          await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/ironveil-launch-select.jpg`, type: "jpeg", quality: 82 });
+        }
+        await page.click("#start");
+      } else {
+        await page.keyboard.press("Space");
+      }
       await page.waitForSelector(".stage[data-mode=play]");
+      await page.waitForSelector("#fight-hud:not([hidden])");
       await page.waitForTimeout(900);
       await page.keyboard.press("KeyJ");
       await page.keyboard.down("KeyD");
       await page.keyboard.press("KeyK");
       await page.keyboard.up("KeyD");
       await page.waitForTimeout(400);
+      if (width < 500 && process.env.QA_SHOT_DIR) {
+        await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/ironveil-mobile-hud.jpg`, type: "jpeg", quality: 82 });
+      }
       if (width >= 1200) {
         // Also verify 2P Local Versus launches cleanly with zero errors.
         await page.goto(`http://127.0.0.1:${port}/ironveil.html`);

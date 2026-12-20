@@ -390,3 +390,45 @@ test("Worker Match relays bounded pvpSync to late-joining watchers and blocks in
   match.receive(p1, JSON.stringify({ type: "pvpSync", runs: [256 * 10 + 2] }));
   assert.deepEqual(watcher.out, [{ type: "pvpSync", number: 1, runs: [256 * 10 + 2] }]);
 });
+
+test("Worker Match validates ironveil lobby fighter and stage picks before start", async (t) => {
+  const sockets = [];
+  const RealResponse = globalThis.Response;
+  const RealPair = globalThis.WebSocketPair;
+  class MockSocket {
+    constructor() { this.readyState = 1; this.out = []; this.state = null; }
+    send(s) { this.out.push(JSON.parse(s)); }
+    close() { this.readyState = 3; }
+    serializeAttachment(s) { this.state = structuredClone(s); }
+    deserializeAttachment() { return this.state ? structuredClone(this.state) : null; }
+  }
+  globalThis.WebSocketPair = class { constructor() { this[0] = new MockSocket(); this[1] = new MockSocket(); } };
+  globalThis.Response = class extends RealResponse {
+    constructor(body, init) {
+      if (init?.status === 101) { super(null, { status: 200 }); this.webSocket = init.webSocket; }
+      else super(body, init);
+    }
+  };
+  t.after(() => {
+    globalThis.WebSocketPair = RealPair;
+    globalThis.Response = RealResponse;
+  });
+
+  const match = new Match({
+    acceptWebSocket(s) { sockets.push(s); },
+    getWebSockets() { return sockets; },
+    storage: { async setAlarm() {} },
+  });
+  await match.join("ironveil", "standard");
+  await match.join("ironveil", "standard");
+  const [p1, p2] = sockets;
+
+  // Host picks fighter + stage; Guest picks fighter and cannot override stage; invalid values ignored.
+  match.receive(p1, JSON.stringify({ type: "pick", fighter: "tariq", stage: "storm-dojo" }));
+  match.receive(p2, JSON.stringify({ type: "pick", fighter: "vesper", stage: "basalt-crucible" }));
+  match.receive(p2, JSON.stringify({ type: "pick", fighter: "bogus" }));
+  match.receive(p1, JSON.stringify({ type: "start" }));
+  const startMsg = p1.out.find((m) => m.type === "start");
+  assert.deepEqual(startMsg?.picks, ["tariq", "vesper"]);
+  assert.equal(startMsg?.stage, "storm-dojo");
+});

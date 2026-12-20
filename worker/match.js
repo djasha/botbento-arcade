@@ -6,6 +6,9 @@ import { checkReplay } from "../src/verify-run.js";
 import { validPvpPacket, validPvpRuns } from "../src/games/ironveil/pvp.js";
 
 const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
+const FIGHTER_IDS = new Set(["kaelen", "nadia", "tariq", "vesper"]);
+const STAGE_IDS = new Set(["lantern-courtyard", "storm-dojo", "basalt-crucible"]);
+const DEFAULT_FIGHTERS = ["kaelen", "nadia", "tariq", "vesper"];
 const isWatcher = a => a?.role === "watcher";
 const isPlayer = a => Boolean(a) && !isWatcher(a) && Number.isInteger(a.number) && a.number >= 1 && a.number <= maxPlayers;
 const isPractice = list => list.some(a => a?.practice === true);
@@ -41,6 +44,12 @@ export class Match {
     const message = { type: "roster", players: players.map(p => p.number), host: players[0]?.number };
     if (watchers.length || hasRole) message.watchers = watchers.length;
     if (isPractice(players)) message.practice = true;
+    if (players[0]?.game === "ironveil") {
+      const picks = {};
+      for (const p of players) picks[p.number] = FIGHTER_IDS.has(p.fighter) ? p.fighter : DEFAULT_FIGHTERS[(p.number - 1) % 4];
+      message.picks = picks;
+      message.stage = STAGE_IDS.has(players[0].stage) ? players[0].stage : "lantern-courtyard";
+    }
     this.broadcast(message);
   }
   async join(game, difficulty) {
@@ -63,6 +72,7 @@ export class Match {
       start: 0, stamp: 0, progress: 0, finished: false,
       viewStamp: 0, viewTicks: 0, sync: false, practice,
       pvp: false, pvpWin: 0, pvpCount: 0, pvpTick: 0,
+      ...(game === "ironveil" ? { fighter: DEFAULT_FIGHTERS[(number - 1) % 4], stage: current[0]?.stage || "lantern-courtyard" } : {}),
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
     this.tell(server, { type: "welcome", number, practiceAvailable: true });
@@ -99,7 +109,16 @@ export class Match {
     if (start) {
       const startMsg = { type: "start", start, now };
       if (practice) startMsg.practice = true;
-      if (pvp) startMsg.pvp = true;
+      if (pvp) {
+        startMsg.pvp = true;
+        const p1 = players.find(x => x.number === 1);
+        const p2 = players.find(x => x.number === 2);
+        startMsg.picks = [
+          FIGHTER_IDS.has(p1?.fighter) ? p1.fighter : "kaelen",
+          FIGHTER_IDS.has(p2?.fighter) ? p2.fighter : "nadia",
+        ];
+        startMsg.stage = STAGE_IDS.has(p1?.stage) ? p1.stage : "lantern-courtyard";
+      }
       this.tell(server, startMsg);
       for (const p of [...players].sort((a, b) => a.number - b.number)) {
         if (p.finished && p.invalid) this.tell(server, { type: "unranked", number: p.number });
@@ -131,7 +150,29 @@ export class Match {
       if (raw.length > 100) return;
       const players = this.players();
       const attachments = players.map(s => s.deserializeAttachment());
-      if (!players.includes(socket) || attachments.some(a => a.number < p.number || a.start)) return;
+      if (!players.includes(socket) || attachments.some(a => a.start)) return;
+      if (m.type === "pick" && p.game === "ironveil") {
+        let changed = false;
+        let next = p;
+        if (typeof m.fighter === "string" && FIGHTER_IDS.has(m.fighter) && m.fighter !== p.fighter) {
+          next = { ...next, fighter: m.fighter };
+          changed = true;
+        }
+        const isHost = !attachments.some(a => a.number < p.number);
+        if (isHost && typeof m.stage === "string" && STAGE_IDS.has(m.stage) && m.stage !== p.stage) {
+          next = { ...next, stage: m.stage };
+          for (const s of players) {
+            if (s !== socket) s.serializeAttachment({ ...s.deserializeAttachment(), stage: m.stage });
+          }
+          changed = true;
+        }
+        if (changed) {
+          socket.serializeAttachment(next);
+          this.roster();
+        }
+        return;
+      }
+      if (attachments.some(a => a.number < p.number)) return;
       const practice = isPractice(attachments);
       if (m.type === "practice") {
         if (typeof m.enabled !== "boolean" || Object.keys(m).length !== 2) return;
@@ -148,7 +189,16 @@ export class Match {
       for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start, pvp });
       const msg = { type: "start", start, now };
       if (practice) msg.practice = true;
-      if (pvp) msg.pvp = true;
+      if (pvp) {
+        msg.pvp = true;
+        const p1 = attachments.find(x => x.number === 1);
+        const p2 = attachments.find(x => x.number === 2);
+        msg.picks = [
+          FIGHTER_IDS.has(p1?.fighter) ? p1.fighter : "kaelen",
+          FIGHTER_IDS.has(p2?.fighter) ? p2.fighter : "nadia",
+        ];
+        msg.stage = STAGE_IDS.has(p1?.stage) ? p1.stage : "lantern-courtyard";
+      }
       this.broadcast(msg);
       return;
     }

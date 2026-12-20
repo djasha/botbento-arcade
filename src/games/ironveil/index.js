@@ -554,22 +554,22 @@ function resolveStageId(opt) {
 }
 
 export function createGame({ scene, camera, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+  const p1Def = pickFighter(resolveFighterId(options.character), 0);
+  // Default standard matchup pairs Kaelen (ember) vs Nadia (tempest cyan) for crisp contrast.
+  const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
+  const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
   const sim = createDuel({
     seed,
     difficulty: options.difficulty ?? "standard",
     mode: options.mode ?? "solo",
     localSlot: options.localSlot ?? 0,
+    fighters: [p1Def, p2Def],
     finish,
     sound,
   });
   const stageDef = pickStage(resolveStageId(options.environment));
   const env = buildArenaStage(scene, stageDef);
-
-  const p1Def = pickFighter(resolveFighterId(options.character), 0);
-  // Default standard matchup pairs Kaelen (ember) vs Nadia (tempest cyan) for crisp contrast.
-  const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
-  const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
-  const p1Accent = options.accent || p1Def.accent;
+  const p1Accent = options.accent && options.accent !== "#ff5a2f" ? options.accent : p1Def.accent;
   const p2Accent = p2Def.id === p1Def.id ? (MIRROR_ACCENTS[p2Def.id] || "#29d4ff") : p2Def.accent;
   const defs = [p1Def, p2Def];
 
@@ -939,6 +939,18 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     return move;
   }
 
+  function fightHud() {
+    const st = sim.state;
+    const [f0, f1] = st.fighters;
+    return {
+      round: st.round,
+      secs: Math.ceil(st.roundTick / 60),
+      wins: [st.wins[0], st.wins[1]],
+      p1: { name: p1Def.name.split(" · ")[0].toUpperCase(), title: p1Def.title, accent: p1Accent, hp: f0.hp, meter: f0.meter, combo: f0.combo },
+      p2: { name: p2Def.name.split(" · ")[0].toUpperCase(), title: p2Def.title, accent: p2Accent, hp: f1.hp, meter: f1.meter, combo: f1.combo },
+    };
+  }
+
   return {
     reset,
     update: (dt, input, input2) => sim.update(dt, input, input2),
@@ -947,5 +959,6 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     inspect: () => sim.inspect(),
     inspectSlot: (slot) => sim.inspectSlot(slot),
     botPolicy,
+    fightHud,
   };
 }

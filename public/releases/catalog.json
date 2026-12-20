@@ -288,8 +288,13 @@
     "ironveil": {
       "id": "ironveil",
       "updatedAt": "2026-12-20",
-      "latestSha": "53e31bf",
+      "latestSha": "9dd2d17",
       "commits": [
+        {
+          "sha": "9dd2d17",
+          "date": "2026-12-20",
+          "summary": "Add live 1v1 PvP spectating, burst-safe relay, and 3-browser WebSocket E2E"
+        },
         {
           "sha": "53e31bf",
           "date": "2026-12-20",

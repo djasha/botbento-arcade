@@ -8,6 +8,7 @@ import { createStage, loadGame } from "./scene.js";
 import { arcadeService } from "./online.js";
 import { choose, createFeed, createPlayback, parse, status, watchUrl } from "./watch-playback.js";
 import { createPvpSpectator } from "./games/ironveil/pvp.js";
+import { mountFightHud } from "./games/ironveil/hud.js";
 
 const RETRIES = 5;
 
@@ -35,6 +36,8 @@ export async function watch(edition, watchKey) {
     </div>`;
 
   const root = $(".stage"), canvas = $("#world"), card = $("#watch-card"), stats = $("#watch-stats");
+  const fightHud = g.id === "ironveil" ? mountFightHud(root) : null;
+  if (g.id === "ironveil") root.dataset.fighter = "1";
   const badge = $("#watch-badge"), count = $("#watch-count"), players = $("#watch-players"), progress = $("#watch-progress");
   const retryButton = card.querySelector("button"), values = stats.querySelectorAll("b");
   const feed = createFeed(g.id, difficulty);
@@ -50,6 +53,7 @@ export async function watch(edition, watchKey) {
   let bot;
   let mod, game, stage, playback, phase = "empty", phaseOf = null, shown = "";
   let pvpMode = false, pvpPlay = null, pvpAt = 0, pvpResult = null, pvpQueued = [];
+  let pvpPicks = ["kaelen", "nadia"], pvpStage = "lantern-courtyard";
 
   function initPvpView() {
     if (!mod || !stage || pvpPlay) return;
@@ -57,7 +61,7 @@ export async function watch(edition, watchKey) {
     stage.clear();
     game = mod.createGame({
       ...stage, seed,
-      options: { difficulty, accent, mode: "pvp", localSlot: 0 },
+      options: { difficulty, accent, mode: "pvp", localSlot: 0, character: pvpPicks[0], opponent: pvpPicks[1], environment: pvpStage },
       reducedMotion: reduced,
       finish: () => pvpPlay?.end(),
       sound() {},
@@ -134,6 +138,8 @@ export async function watch(edition, watchKey) {
       since = performance.now();
       if (m.pvp === true && g.id === "ironveil") {
         pvpMode = true;
+        if (Array.isArray(m.picks) && m.picks.length === 2) pvpPicks = m.picks;
+        if (typeof m.stage === "string") pvpStage = m.stage;
         initPvpView();
       } else if (m.practice === true && Number.isFinite(m.now) && !bot) {
         bot = practice(g.id, difficulty, since + m.start - m.now);
@@ -219,6 +225,7 @@ export async function watch(edition, watchKey) {
     retryButton.hidden = !view.retry;
     const live = !!game && (pvpMode ? Boolean(pvpPlay && pvpPlay.tick > 0) : (!!entry && playback.tick > 0));
     stats.hidden = progress.hidden = !live;
+    fightHud?.update(game?.fightHud?.(), live);
     if (live) {
       const now = game.status();
       set(values[0], points(view.id === "finished" && result ? result.score : now.score));
@@ -270,6 +277,7 @@ export async function watch(edition, watchKey) {
     clearInterval(ticker);
     cancelAnimationFrame(frameId);
     observer.disconnect();
+    fightHud?.destroy();
     game?.dispose?.();
     stage?.dispose();
   }
