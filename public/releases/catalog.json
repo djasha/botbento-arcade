@@ -288,8 +288,13 @@
     "ironveil": {
       "id": "ironveil",
       "updatedAt": "2026-12-20",
-      "latestSha": "9dd2d17",
+      "latestSha": "f1d8ed0",
       "commits": [
+        {
+          "sha": "f1d8ed0",
+          "date": "2026-12-20",
+          "summary": "Add arcade Fight HUD, live 3D fighter/stage select, and online lobby picks to Ironveil Duel"
+        },
         {
           "sha": "9dd2d17",
           "date": "2026-12-20",
