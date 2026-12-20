@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-20",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-17",
-      "latestSha": "5b07010",
+      "updatedAt": "2026-12-20",
+      "latestSha": "53e31bf",
       "commits": [
+        {
+          "sha": "53e31bf",
+          "date": "2026-12-20",
+          "summary": "Add live 1v1 PvP lockstep, 2P local versus, and signature combat VFX to Ironveil Duel"
+        },
         {
           "sha": "5b07010",
           "date": "2026-12-17",

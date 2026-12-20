@@ -3,7 +3,7 @@
 import { maxBody } from "./board.js";
 import { read } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
-import { validPvpPacket } from "../src/games/ironveil/pvp.js";
+import { validPvpPacket, validPvpRuns } from "../src/games/ironveil/pvp.js";
 
 const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
 const isWatcher = a => a?.role === "watcher";
@@ -62,7 +62,7 @@ export class Match {
       role: "player", number, game, difficulty, born: now,
       start: 0, stamp: 0, progress: 0, finished: false,
       viewStamp: 0, viewTicks: 0, sync: false, practice,
-      pvp: false, pvpStamp: 0, pvpTick: 0,
+      pvp: false, pvpWin: 0, pvpCount: 0, pvpTick: 0,
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
     this.tell(server, { type: "welcome", number, practiceAvailable: true });
@@ -155,13 +155,27 @@ export class Match {
     if (m.type === "pvp") {
       if (!p.pvp || p.finished || (p.number !== 1 && p.number !== 2)) return;
       if (now < p.start - 250 || raw.length > 256) return;
-      if (now - (p.pvpStamp || 0) < 16) return;
+      const inWin = now - (p.pvpWin || 0) < 1000;
+      const pvpCount = inWin ? (p.pvpCount || 0) + 1 : 1;
+      const pvpWin = inWin ? p.pvpWin : now;
+      if (pvpCount > 90) return;
       const minTick = p.pvpTick || 0;
       if (!validPvpPacket(m, minTick)) return;
       if ((m.tick + m.frames.length) * 1000 / 60 > Math.max(0, now - p.start) + 3000) return;
-      socket.serializeAttachment({ ...p, pvpStamp: now, pvpTick: m.tick + m.frames.length });
+      socket.serializeAttachment({ ...p, pvpWin, pvpCount, pvpTick: m.tick + m.frames.length });
       const relay = { type: "pvp", number: p.number, tick: m.tick, frames: m.frames };
       for (const s of this.sockets()) if (s !== socket) this.tell(s, relay);
+      return;
+    }
+    if (m.type === "pvpSync") {
+      if (!p.pvp || !p.sync || (p.number !== 1 && p.number !== 2)) return;
+      const watchers = this.watchers();
+      if (!watchers.length) return;
+      const maxTicks = Math.ceil(Math.max(0, now - p.start) * 60 / 1000) + 240;
+      if (!validPvpRuns(m.runs, maxTicks)) return;
+      socket.serializeAttachment({ ...p, sync: false });
+      const msg = { type: "pvpSync", number: p.number, runs: m.runs };
+      for (const w of watchers) this.tell(w, msg);
       return;
     }
     if (m.type === "pvpFinish") {

@@ -9,7 +9,9 @@ const ALT_PRESSED = 128;
 
 export const MAX_PVP_BATCH = 16;
 export const MAX_PVP_TICK = 18_000;
+export const MAX_PVP_RUNS = 2_000;
 export const DEFAULT_INPUT_DELAY = 3;
+export const PVP_WATCH_BUFFER = 6;
 
 export function isValidInputByte(code) {
   return Number.isInteger(code) && code >= 0 && code <= 255 && (code & 3) !== 3 && (code & 12) !== 12;
@@ -47,6 +49,19 @@ export function validPvpPacket(message, minTick = 0) {
   return frames.every(isValidInputByte);
 }
 
+// Validate RLE input runs sent to late-joining PvP spectators.
+export function validPvpRuns(runs, maxTicks = MAX_PVP_TICK) {
+  if (!Array.isArray(runs) || runs.length > MAX_PVP_RUNS) return false;
+  let total = 0;
+  for (const run of runs) {
+    if (!Number.isSafeInteger(run) || run < 256 || run > MAX_PVP_TICK * 256 + 255) return false;
+    if (!isValidInputByte(run & 255)) return false;
+    total += run >>> 8;
+    if (total > maxTicks) return false;
+  }
+  return true;
+}
+
 // Deterministic lockstep input synchronizer for 2 players (slots 0 and 1).
 // Pre-seeds `delay` neutral frames so play starts cleanly without an initial stall.
 // If the opponent drops (`markRemoteLeft()`), falls back to null (built-in AI takeover)
@@ -62,6 +77,7 @@ export function createDuelLockstep({
   const inputDelay = Math.max(0, Math.min(8, Math.floor(delay)));
   const localBuf = new Map();
   const remoteBuf = new Map();
+  const localRuns = [];
   let simTick = 0;
   let nextLocalTick = inputDelay;
   let remoteLeft = false;
@@ -69,9 +85,16 @@ export function createDuelLockstep({
   let pendingStart = -1;
   let pendingFrames = [];
 
+  function pushRun(code) {
+    const last = localRuns.length - 1;
+    if (last >= 0 && (localRuns[last] & 255) === code) localRuns[last] += 256;
+    else if (localRuns.length < MAX_PVP_RUNS) localRuns.push(256 + code);
+  }
+
   for (let t = 0; t < inputDelay; t++) {
     localBuf.set(t, 0);
     remoteBuf.set(t, 0);
+    pushRun(0);
   }
 
   function flush() {
@@ -81,17 +104,28 @@ export function createDuelLockstep({
     pendingFrames = [];
   }
 
-  function pushLocal(input) {
+  function pushLocal(input, { defer = false } = {}) {
     const code = encodeInput(input);
     const tick = nextLocalTick++;
     localBuf.set(tick, code);
+    pushRun(code);
     if (pendingStart < 0) pendingStart = tick;
     pendingFrames.push(code);
     const edge = Boolean(code & (PRESSED | ALT_PRESSED));
-    if (edge || pendingFrames.length >= batchSize || pendingFrames.length >= MAX_PVP_BATCH) {
+    if (pendingFrames.length >= MAX_PVP_BATCH || (!defer && (edge || pendingFrames.length >= batchSize))) {
       flush();
     }
     return { tick, code };
+  }
+
+  function flushIfReady() {
+    if (!pendingFrames.length) return;
+    const hasEdge = pendingFrames.some((c) => Boolean(c & (PRESSED | ALT_PRESSED)));
+    if (hasEdge || pendingFrames.length >= batchSize) flush();
+  }
+
+  function canPush(maxLead = 12) {
+    return nextLocalTick - simTick <= maxLead + inputDelay;
   }
 
   function receiveRemote(tick, frames) {
@@ -136,12 +170,150 @@ export function createDuelLockstep({
     pushLocal,
     receiveRemote,
     flush,
+    flushIfReady,
+    canPush,
+    exportRuns: () => localRuns.slice(),
     markRemoteLeft,
     takeTick,
     get simTick() { return simTick; },
     get localSlot() { return slot; },
     get remoteLeft() { return remoteLeft; },
-    get stalled() { return stallTicks > 0 && !remoteLeft; },
+    get stalled() { return stallTicks >= 12 && !remoteLeft; },
     get bufferedRemote() { return remoteBuf.size; },
+  };
+}
+
+// Read-only two-stream playback controller for spectating live 1v1 PvP duels.
+// Replays both duelists' deterministic 1-byte inputs in lockstep without audio,
+// storage, or socket writes, with bounded catch-up for late-joining viewers.
+export function createPvpSpectator(game, clock = () => 0, delay = DEFAULT_INPUT_DELAY) {
+  const STEP = 1 / 60;
+  const MAX_STEPS = 300;
+  const CATCH_AFTER = 60;
+  const bufs = [new Map(), new Map()];
+  const left = [false, false];
+  let tick = 0;
+  let acc = 0;
+  let buffering = true;
+  let catching = false;
+  let ended = false;
+  let received = false;
+
+  function seedDelay() {
+    for (let t = 0; t < delay; t++) {
+      if (!bufs[0].has(t)) bufs[0].set(t, 0);
+      if (!bufs[1].has(t)) bufs[1].set(t, 0);
+    }
+  }
+  seedDelay();
+
+  function reset() {
+    bufs[0].clear();
+    bufs[1].clear();
+    left[0] = left[1] = false;
+    tick = acc = 0;
+    buffering = true;
+    catching = ended = received = false;
+    seedDelay();
+    game.reset();
+  }
+
+  function push(slot, startTick, frames) {
+    if (slot !== 0 && slot !== 1) return false;
+    if (!validPvpPacket({ tick: startTick, frames }, 0)) return false;
+    const map = bufs[slot];
+    for (let i = 0; i < frames.length; i++) {
+      const t = startTick + i;
+      if (t >= tick && !map.has(t)) map.set(t, frames[i]);
+    }
+    received = true;
+    return true;
+  }
+
+  function loadRuns(slot, runs) {
+    if (slot !== 0 && slot !== 1) return false;
+    if (!validPvpRuns(runs)) return false;
+    const map = bufs[slot];
+    let t = 0;
+    for (const run of runs) {
+      const code = run & 255;
+      const count = run >>> 8;
+      for (let i = 0; i < count; i++, t++) {
+        if (t >= tick && !map.has(t)) map.set(t, code);
+      }
+    }
+    if (t > 0) received = true;
+    return true;
+  }
+
+  function markLeft(slot) {
+    if (slot === 0 || slot === 1) left[slot] = true;
+  }
+
+  function hasPair(t) {
+    const a = bufs[0].has(t) || (left[0] && bufs[1].has(t));
+    const b = bufs[1].has(t) || (left[1] && bufs[0].has(t));
+    return a && b;
+  }
+
+  function readyAhead() {
+    let n = 0;
+    while (n < MAX_STEPS + CATCH_AFTER && hasPair(tick + n)) n++;
+    return n;
+  }
+
+  function stepOne() {
+    const c0 = bufs[0].has(tick) ? decodeInput(bufs[0].get(tick)) : null;
+    const c1 = bufs[1].has(tick) ? decodeInput(bufs[1].get(tick)) : null;
+    bufs[0].delete(tick);
+    bufs[1].delete(tick);
+    tick++;
+    game.update(STEP, c0, c1);
+  }
+
+  function advance(dt, final = false) {
+    if (!received) return "empty";
+    if (ended) return "ended";
+    const ahead = readyAhead();
+    if (ahead > CATCH_AFTER || (catching && ahead > PVP_WATCH_BUFFER)) {
+      catching = true;
+      const goal = Math.min(ahead - PVP_WATCH_BUFFER, MAX_STEPS);
+      const deadline = clock() + 8;
+      let done = 0;
+      while (done < goal && !ended && hasPair(tick)) {
+        stepOne();
+        done++;
+        if (done % 30 === 0 && clock() >= deadline) break;
+      }
+      if (ended) return "ended";
+      if (readyAhead() > PVP_WATCH_BUFFER) return "catching";
+      buffering = false;
+      acc = 0;
+    }
+    catching = false;
+    if (buffering && !final && ahead < PVP_WATCH_BUFFER) return "buffering";
+    buffering = false;
+    if (!hasPair(tick)) {
+      if (final) return "drained";
+      buffering = true;
+      return "buffering";
+    }
+    acc += dt * (!final && ahead > PVP_WATCH_BUFFER * 2 ? 1.08 : 1);
+    while (acc >= STEP - 1e-9 && !ended && hasPair(tick)) {
+      acc -= STEP;
+      stepOne();
+    }
+    return ended ? "ended" : "playing";
+  }
+
+  return {
+    push,
+    loadRuns,
+    markLeft,
+    reset,
+    end() { ended = true; },
+    advance,
+    get tick() { return tick; },
+    get received() { return received; },
   };
 }

@@ -366,7 +366,7 @@ export async function run(edition, entry = {mode:"menu"}){
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
         if(race?.pvp&&race.lockstep){
-          race.lockstep.pushLocal(input.sample());
+          if(race.lockstep.canPush())race.lockstep.pushLocal(input.sample(),{defer:true});
           let steps=0;
           while(steps<4&&mode==="play"){
             const synced=race.lockstep.takeTick();
@@ -388,6 +388,7 @@ export async function run(edition, entry = {mode:"menu"}){
           if(mode==="play"&&log.ticks%300===0)snapshot();
         }
       }
+      if(mode==="play"&&race?.pvp&&race.lockstep)race.lockstep.flushIfReady();
       if(mode==="play")updateHud();
     }
     game.render(Math.min(.067,dt),mode);

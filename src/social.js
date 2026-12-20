@@ -144,7 +144,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     get pvp() { return pvp; },
     get slot() { return number === 2 ? 1 : 0; },
     get lockstep() { return lockstep; },
-    canWatch() { return Boolean(watchUrl && !inactive && !pvp && stream.count < 8); },
+    canWatch() { return Boolean(watchUrl && !inactive && stream.count < 8); },
     inviteViewer() { if (this.canWatch()) return shareInvite("watch", watchUrl); },
     send(state, log) {
       const now = performance.now();
@@ -271,7 +271,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat) {
     if (!data || typeof data !== "object") return;
     switch (data.type) {
       case "welcome": clearTimeout(timer); number = data.number; connected = true; canPractice = data.practiceAvailable === true; break;
-      case "sync": stream.sync(); break;
+      case "sync":
+        if (pvp && lockstep) emit({ type: "pvpSync", runs: lockstep.exportRuns() });
+        else stream.sync();
+        break;
       case "roster":
         if(!Array.isArray(data.players)) return;
         joined = data.players;

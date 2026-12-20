@@ -1,6 +1,7 @@
 // Read-only spectating: validated feed, jitter buffer and fixed-step playback.
 // No DOM, storage, audio or socket writes belong here.
 import { read, MAX_REPLAY_BYTES } from "./replay.js";
+import { validPvpPacket, validPvpRuns } from "./games/ironveil/pvp.js";
 
 const STEP = 1 / 60;
 export const BUFFER = 45;       // 0.75 s covers one late ~400 ms update.
@@ -32,6 +33,8 @@ export function parse(raw) {
     }
     case "start": return Number.isFinite(m.start) ? m : null;
     case "view": return seat(m.number) ? m : null;
+    case "pvp": return (m.number === 1 || m.number === 2) && validPvpPacket(m, 0) ? m : null;
+    case "pvpSync": return (m.number === 1 || m.number === 2) && validPvpRuns(m.runs) ? m : null;
     case "finish": return seat(m.number) && Number.isSafeInteger(m.score) && m.score >= 0 ? m : null;
     case "unranked": return seat(m.number) ? m : null;
     default: return null;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { INTRO_TICKS, MAX_HP, MAX_METER, createDuel, duelInput } from "./duel.js";
-import { createDuelLockstep, decodeInput, encodeInput, isValidInputByte, validPvpPacket } from "./pvp.js";
+import { createDuelLockstep, createPvpSpectator, decodeInput, encodeInput, isValidInputByte, validPvpPacket, validPvpRuns } from "./pvp.js";
 import { DUEL_STAGES, FIGHTERS, pickFighter, pickStage } from "./roster.js";
 import { controls } from "../../controls.js";
 import { Match } from "../../../worker/match.js";
@@ -280,4 +280,113 @@ test("Worker Match enables PvP relay for 2-player ironveil rooms and enforces bo
   p1.out.length = 0;
   match.receive(p1, JSON.stringify({ type: "pvpFinish", score: 4200, winner: 1 }));
   assert.deepEqual(p1.out, [{ type: "finish", number: 1, score: 4200, winner: 1 }]);
+});
+
+test("createPvpSpectator replays live packets and late-join RLE runs identically to both duelists", () => {
+  const simP1 = createDuel({ seed: 721, mode: "pvp", localSlot: 0 });
+  const simP2 = createDuel({ seed: 721, mode: "pvp", localSlot: 1 });
+  const simLiveWatch = createDuel({ seed: 721, mode: "pvp", localSlot: 0 });
+  const simLateWatch = createDuel({ seed: 721, mode: "pvp", localSlot: 0 });
+  const liveWatch = createPvpSpectator(simLiveWatch);
+  const lateWatch = createPvpSpectator(simLateWatch);
+
+  const ls1 = createDuelLockstep({
+    localSlot: 0, delay: 3,
+    send: (m) => { ls2.receiveRemote(m.tick, m.frames); liveWatch.push(0, m.tick, m.frames); },
+  });
+  const ls2 = createDuelLockstep({
+    localSlot: 1, delay: 3,
+    send: (m) => { ls1.receiveRemote(m.tick, m.frames); liveWatch.push(1, m.tick, m.frames); },
+  });
+
+  let a1 = false, b1 = false, a2 = false, b2 = false;
+  for (let f = 0; f < 360; f++) {
+    const m1 = duelInput(simP1.inspectSlot(0), 0.8, true);
+    const in1 = { ...m1, pressed: m1.action && !a1, altPressed: m1.alt && !b1 };
+    a1 = !!m1.action; b1 = !!m1.alt;
+    const m2 = duelInput(simP2.inspectSlot(1), 0.7, false);
+    const in2 = { ...m2, pressed: m2.action && !a2, altPressed: m2.alt && !b2 };
+    a2 = !!m2.action; b2 = !!m2.alt;
+    ls1.pushLocal(in1);
+    ls2.pushLocal(in2);
+    let s1, s2;
+    while ((s1 = ls1.takeTick())) simP1.update(DT, s1.p1, s1.p2);
+    while ((s2 = ls2.takeTick())) simP2.update(DT, s2.p1, s2.p2);
+    liveWatch.advance(DT, false);
+  }
+  ls1.flush(); ls2.flush();
+  for (let i = 0; i < 30; i++) liveWatch.advance(DT, true);
+
+  // Late-joining spectator loads RLE history from both duelists and catches up.
+  const r1 = ls1.exportRuns(), r2 = ls2.exportRuns();
+  assert.equal(validPvpRuns(r1), true);
+  assert.equal(validPvpRuns(r2), true);
+  assert.equal(lateWatch.loadRuns(0, r1), true);
+  assert.equal(lateWatch.loadRuns(1, r2), true);
+  for (let i = 0; i < 40; i++) lateWatch.advance(DT, true);
+
+  // Advance P1 to the exact same final tick as the spectators if needed.
+  let s1;
+  while ((s1 = ls1.takeTick())) simP1.update(DT, s1.p1, s1.p2);
+  assert.equal(liveWatch.tick, simP1.state.tick);
+  assert.equal(lateWatch.tick, simP1.state.tick);
+  assert.equal(simLiveWatch.inspectSlot(0).hp, simP1.inspectSlot(0).hp);
+  assert.equal(simLiveWatch.inspectSlot(1).hp, simP1.inspectSlot(1).hp);
+  assert.equal(simLateWatch.inspectSlot(0).hp, simP1.inspectSlot(0).hp);
+  assert.equal(simLateWatch.inspectSlot(1).hp, simP1.inspectSlot(1).hp);
+});
+
+test("Worker Match relays bounded pvpSync to late-joining watchers and blocks invalid runs", async (t) => {
+  const sockets = [];
+  const RealResponse = globalThis.Response;
+  const RealPair = globalThis.WebSocketPair;
+  const RealNow = Date.now;
+  let now = 1_700_000_000_000;
+  Date.now = () => now;
+
+  class MockSocket {
+    constructor() { this.readyState = 1; this.out = []; this.state = null; }
+    send(s) { this.out.push(JSON.parse(s)); }
+    close() { this.readyState = 3; }
+    serializeAttachment(s) { this.state = structuredClone(s); }
+    deserializeAttachment() { return this.state ? structuredClone(this.state) : null; }
+  }
+  globalThis.WebSocketPair = class { constructor() { this[0] = new MockSocket(); this[1] = new MockSocket(); } };
+  globalThis.Response = class extends RealResponse {
+    constructor(body, init) {
+      if (init?.status === 101) { super(null, { status: 200 }); this.webSocket = init.webSocket; }
+      else super(body, init);
+    }
+  };
+  t.after(() => {
+    globalThis.WebSocketPair = RealPair;
+    globalThis.Response = RealResponse;
+    Date.now = RealNow;
+  });
+
+  const ctx = {
+    acceptWebSocket(s) { sockets.push(s); },
+    getWebSockets() { return sockets; },
+    storage: { async setAlarm() {} },
+  };
+  const match = new Match(ctx);
+  await match.join("ironveil", "standard");
+  await match.join("ironveil", "standard");
+  const [p1, p2] = sockets;
+  match.receive(p1, JSON.stringify({ type: "start" }));
+  now += 4000;
+
+  // Late watcher joins mid-duel; players receive { type: "sync" }.
+  p1.out.length = 0; p2.out.length = 0;
+  await match.watch("ironveil", "standard");
+  const watcher = sockets[2];
+  assert.ok(watcher.out.some((m) => m.type === "start" && m.pvp === true));
+  assert.ok(p1.out.some((m) => m.type === "sync"));
+
+  // Valid pvpSync relays to watcher; invalid axis run (3) is dropped.
+  watcher.out.length = 0;
+  match.receive(p1, JSON.stringify({ type: "pvpSync", runs: [256 * 10 + 3] }));
+  assert.equal(watcher.out.length, 0);
+  match.receive(p1, JSON.stringify({ type: "pvpSync", runs: [256 * 10 + 2] }));
+  assert.deepEqual(watcher.out, [{ type: "pvpSync", number: 1, runs: [256 * 10 + 2] }]);
 });

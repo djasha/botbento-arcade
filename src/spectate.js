@@ -7,6 +7,7 @@ import { app, icon, iconBtn, reduced, toast, $ } from "./ui.js";
 import { createStage, loadGame } from "./scene.js";
 import { arcadeService } from "./online.js";
 import { choose, createFeed, createPlayback, parse, status, watchUrl } from "./watch-playback.js";
+import { createPvpSpectator } from "./games/ironveil/pvp.js";
 
 const RETRIES = 5;
 
@@ -47,7 +48,28 @@ export async function watch(edition, watchKey) {
   let link = "connecting", attempts = 0, started = false, startedAt = null;
   let roster = [], host = null, picked = null, current = null, since = performance.now();
   let bot;
-  let game, stage, playback, phase = "empty", phaseOf = null, shown = "";
+  let mod, game, stage, playback, phase = "empty", phaseOf = null, shown = "";
+  let pvpMode = false, pvpPlay = null, pvpAt = 0, pvpResult = null, pvpQueued = [];
+
+  function initPvpView() {
+    if (!mod || !stage || pvpPlay) return;
+    game?.dispose?.();
+    stage.clear();
+    game = mod.createGame({
+      ...stage, seed,
+      options: { difficulty, accent, mode: "pvp", localSlot: 0 },
+      reducedMotion: reduced,
+      finish: () => pvpPlay?.end(),
+      sound() {},
+    });
+    pvpPlay = createPvpSpectator(game, () => performance.now());
+    game.reset();
+    for (const q of pvpQueued) {
+      if (q.type === "pvp") pvpPlay.push(q.number - 1, q.tick, q.frames);
+      else if (q.type === "pvpSync") pvpPlay.loadRuns(q.number - 1, q.runs);
+    }
+    pvpQueued = [];
+  }
 
   const set = (element, value) => { if (element.textContent !== value) element.textContent = value; };
 
@@ -82,6 +104,11 @@ export async function watch(edition, watchKey) {
     feed.clear();
     bot = undefined;
     picked = current = phaseOf = null;
+    pvpMode = false;
+    pvpPlay = null;
+    pvpAt = 0;
+    pvpResult = null;
+    pvpQueued = [];
   }
   function receive(raw) {
     const m = parse(raw);
@@ -95,22 +122,59 @@ export async function watch(edition, watchKey) {
       ({ players: roster, host } = m);
       if (m.practice) roster.push(companion);
       else if (picked === companion) picked = null;
+      if (pvpMode && pvpPlay) {
+        if (!roster.includes(1)) pvpPlay.markLeft(0);
+        if (!roster.includes(2)) pvpPlay.markLeft(1);
+      }
       set(count, m.watchers ? " · " + m.watchers + " watching" : "");
     } else if (m.type === "start") {
       if (startedAt !== null && startedAt !== m.start) restart();
       startedAt = m.start;
       started = true;
       since = performance.now();
-      if (m.practice === true && Number.isFinite(m.now) && !bot)
+      if (m.pvp === true && g.id === "ironveil") {
+        pvpMode = true;
+        initPvpView();
+      } else if (m.practice === true && Number.isFinite(m.now) && !bot) {
         bot = practice(g.id, difficulty, since + m.start - m.now);
+      }
+    } else if (m.type === "pvp") {
+      if (g.id === "ironveil") {
+        pvpMode = true;
+        started = true;
+        pvpAt = performance.now();
+        if (pvpPlay) pvpPlay.push(m.number - 1, m.tick, m.frames);
+        else { initPvpView(); if (pvpPlay) pvpPlay.push(m.number - 1, m.tick, m.frames); else pvpQueued.push(m); }
+      }
+    } else if (m.type === "pvpSync") {
+      if (g.id === "ironveil") {
+        pvpMode = true;
+        started = true;
+        pvpAt = performance.now();
+        if (pvpPlay) pvpPlay.loadRuns(m.number - 1, m.runs);
+        else { initPvpView(); if (pvpPlay) pvpPlay.loadRuns(m.number - 1, m.runs); else pvpQueued.push(m); }
+      }
     } else if (m.type === "view") {
       if (feed.view(m.number, m.run, performance.now()) !== "invalid") started = true;
-    } else if (m.type === "finish") feed.finish(m.number, m.score);
-    else feed.unranked(m.number);
+    } else if (m.type === "finish") {
+      feed.finish(m.number, m.score);
+      if (pvpMode) pvpResult = { score: m.score, winner: m.winner === 1 || m.winner === 2 ? m.winner : m.number };
+    } else feed.unranked(m.number);
     refresh();
   }
 
   function seats() {
+    if (pvpMode) {
+      const next = "pvp|" + roster.join();
+      if (next === shown) return;
+      shown = next;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Live 1v1 · P1 vs P2";
+      b.setAttribute("aria-pressed", "true");
+      players.replaceChildren(b);
+      return;
+    }
     const all = [...new Set([...roster, ...feed.runs.keys()])].sort((a,b) =>
       (a === companion ? 5 : a) - (b === companion ? 5 : b));
     const next = all.join() + "|" + host + "|" + current;
@@ -133,11 +197,15 @@ export async function watch(edition, watchKey) {
     if (disposed) return;
     current = choose({ picked, current, roster, host, feed });
     seats();
-    const entry = feed.runs.get(current), result = feed.results.get(current);
+    const entry = pvpMode ? null : feed.runs.get(current);
+    const result = pvpMode ? pvpResult : feed.results.get(current);
     const view = status({
-      link, started, number: current, result, practice: current === companion,
-      phase: current === phaseOf ? phase : "buffering", // Not yet rendered.
-      quiet: performance.now() - Math.max(since, entry?.at ?? 0),
+      link, started,
+      number: pvpMode ? (pvpResult?.winner ?? 1) : current,
+      result,
+      practice: !pvpMode && current === companion,
+      phase: pvpMode ? phase : (current === phaseOf ? phase : "buffering"), // Not yet rendered.
+      quiet: performance.now() - Math.max(since, pvpMode ? pvpAt : (entry?.at ?? 0)),
     });
     if (!game && !["expired", "failed", "retrying"].includes(view.id)) {
       set(card.querySelector("b"), "Loading " + g.title + "…");
@@ -149,11 +217,11 @@ export async function watch(edition, watchKey) {
     set(card.querySelector("b"), view.title);
     set(card.querySelector("p"), view.detail);
     retryButton.hidden = !view.retry;
-    const live = !!game && !!entry && playback.tick > 0;
+    const live = !!game && (pvpMode ? Boolean(pvpPlay && pvpPlay.tick > 0) : (!!entry && playback.tick > 0));
     stats.hidden = progress.hidden = !live;
     if (live) {
       const now = game.status();
-      set(values[0], points(view.id === "finished" ? result.score : now.score));
+      set(values[0], points(view.id === "finished" && result ? result.score : now.score));
       set(values[1], String(now.primary));
       set(values[2], String(now.secondary));
       progress.firstChild.style.transform = "scaleX(" + Math.max(0, Math.min(1, now.progress)) + ")";
@@ -172,19 +240,26 @@ export async function watch(edition, watchKey) {
     const dt = last ? Math.min(.1, (now - last) / 1000) : 0;
     last = now;
     const before = phase;
-    current = choose({ picked, current, roster, host, feed });
-    if (current === companion && bot && link === "open") bot.follow(feed,now);
-    phaseOf = current;
-    phase = playback.advance(feed.runs.get(current), dt, feed.results.has(current));
+    if (pvpMode) {
+      if (!pvpPlay) initPvpView();
+      phase = pvpPlay ? pvpPlay.advance(dt, Boolean(pvpResult)) : "empty";
+    } else {
+      current = choose({ picked, current, roster, host, feed });
+      if (current === companion && bot && link === "open") bot.follow(feed,now);
+      phaseOf = current;
+      phase = playback.advance(feed.runs.get(current), dt, feed.results.has(current));
+    }
     const moving = phase === "playing" || phase === "catching";
-    const mode = moving ? "play" : phase === "ended" || phase === "drained" ? "ended" : playback.tick ? "paused" : "ready";
+    const curTick = pvpMode ? (pvpPlay?.tick ?? 0) : playback.tick;
+    const mode = moving ? "play" : phase === "ended" || phase === "drained" ? "ended" : curTick ? "paused" : "ready";
     root.dataset.mode = mode;
     game.render(Math.min(.067, dt), mode);
     stage.draw();
     if (moving || phase !== before) refresh();
     // Still frames are enough once nothing can move. A message wakes the loop.
-    if (moving || (!reduced || current === companion && bot && link === "open") &&
-        !feed.results.has(current) && link !== "expired" && link !== "failed") schedule();
+    const done = pvpMode ? Boolean(pvpResult) : feed.results.has(current);
+    if (moving || (!reduced || !pvpMode && current === companion && bot && link === "open") &&
+        !done && link !== "expired" && link !== "failed") schedule();
   }
 
   function stop() {
@@ -253,11 +328,12 @@ export async function watch(edition, watchKey) {
 
   try {
     const quality = matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high";
-    const mod = await loadGame(g.id);
+    mod = await loadGame(g.id);
     if (disposed) return stop;
     stage = createStage(canvas, quality);
     game = mod.createGame({ ...stage, seed, options: { difficulty, accent }, reducedMotion: reduced, finish: () => playback.end(), sound() {} });
     playback = createPlayback(game, () => performance.now());
+    if (pvpMode) initPvpView();
     game.reset();
     root.dataset.mode = "ready";
     game.render(0, "ready");
