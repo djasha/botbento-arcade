@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Arcade · Model studio</title>
+<html lang="en"><meta charset="utf-8"><base href="../"><title>Arcade · Model studio</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>*{margin:0}body{background:#171925;color:#fff;font:16px system-ui}canvas{display:block;width:100vw;height:100dvh;background:radial-gradient(ellipse 66% 81% at 58% 30%,#46526c,#252c3d 56%,#11131c)}</style>
 <canvas aria-label="3D preview. Drag to rotate, scroll to zoom."></canvas>
@@ -17,9 +17,11 @@ const id=params.get("game")??"ionwake";
 const factory=import.meta.glob("../src/games/*/{model,index}.js");
 const load=factory["../src/games/"+id+"/index.js"] || factory["../src/games/"+id+"/model.js"];
 if(!load)throw new Error("Unknown model");
-const {createAsset}=await load();
+const {createAsset, createShowcaseAsset, prepare}=await load();
+if(prepare)await prepare();
 const paint=params.get("paint");
-const craft=createAsset(/^[a-f0-9]{6}$/i.test(paint)?"#"+paint:undefined);
+const accent=/^[a-f0-9]{6}$/i.test(paint)?"#"+paint:undefined;
+const craft=(createShowcaseAsset?await createShowcaseAsset(accent):null)||createAsset(accent);
 const box=new T.Box3().setFromObject(craft),size=box.getSize(new T.Vector3());
 const scale=(id==="sunspire"||id==="ironveil"?5.15:6.4)/Math.max(...size.toArray());
 const group=new T.Group();

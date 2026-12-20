@@ -288,8 +288,13 @@
     "ironveil": {
       "id": "ironveil",
       "updatedAt": "2026-12-20",
-      "latestSha": "f1d8ed0",
+      "latestSha": "103f191",
       "commits": [
+        {
+          "sha": "103f191",
+          "date": "2026-12-20",
+          "summary": "Upgrade Ironveil Duel fighters and arenas to Mortal Kombat style"
+        },
         {
           "sha": "f1d8ed0",
           "date": "2026-12-20",

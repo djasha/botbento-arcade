@@ -49,3 +49,15 @@ THE SOFTWARE.
 ## Sculta
 
 The two original signal iris designs were modeled with the Sculta 0.4.6 engine via BotBento. Only our models and editable design text are included. The engine is available separately at https://github.com/wrong-nebula/sculta.
+
+## Poly Haven (CC0 1.0 Public Domain)
+
+Environment sky domes, photogrammetry PBR textures (`cobblestone_floor_08`, `cobblestone_floor_02`, `burned_ground_01`, `castle_brick_01`, `clay_roof_tiles_02`), and 3D arena props (`stone_fire_pit`, `wooden_lantern_01`, `gothic_statue`, `rock_face_01`, `antique_katana_01`) used in *Ironveil Duel* are sourced from [Poly Haven](https://polyhaven.com/) under the CC0 1.0 Universal Public Domain Dedication.
+
+## Mesh2Motion / three.ws Motion Clips (CC0 1.0 Universal)
+
+Humanoid combat motion-capture clips bundled in `public/ironveil/anims.json` are sourced from the CC0 1.0 Universal Mesh2Motion library via [three.ws](https://three.ws/).
+
+## Mixamo Character Meshes
+
+The four rigged 3D fighter models packaged inside *Ironveil Duel* (`public/ironveil/{kaelen,nadia,tariq,vesper}.glb`) are Adobe Mixamo royalty-free game character assets used within the compiled game under Mixamo's standard royalty-free game terms (not redistributed as MIT-licensed stock models).

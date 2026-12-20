@@ -3,17 +3,29 @@ import { ARENA_HALF, MAX_METER, MOVES, createDuel, duelInput } from "./duel.js";
 import { FIGHTERS, pickFighter, pickStage } from "./roster.js";
 import { buildMortalFighterRig } from "./fighter-mesh.js";
 import { buildArenaEnvMap, getCombatMaps } from "./textures.js";
+import {
+  createSkeletalFighter,
+  getClonedProp,
+  getClonedTex,
+  getIronveilAssets,
+  prepareIronveilAssets,
+} from "./assets.js";
 
 const TAU = Math.PI * 2;
 const FLASH_WHITE = new THREE.Color(0xffffff);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+export async function prepare() {
+  return prepareIronveilAssets();
+}
+
 function pbr(color, metalness = 0.08, roughness = 0.62, emissive = 0x000000, emissiveIntensity = 0, maps = null) {
   const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness, emissive, emissiveIntensity });
+  if (maps?.map) mat.map = maps.map;
   if (maps?.normalMap) {
     mat.normalMap = maps.normalMap;
-    mat.normalScale = new THREE.Vector2(0.8, 0.8);
+    mat.normalScale = new THREE.Vector2(maps.normalScale ?? 0.9, maps.normalScale ?? 0.9);
   }
   if (maps?.roughnessMap) mat.roughnessMap = maps.roughnessMap;
   return mat;
@@ -29,6 +41,24 @@ function addMesh(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) 
   return m;
 }
 
+// Soft procedural radial sprite texture for volumetric sun/moon halo & drifting ground mist.
+function makeSoftGlowTex(innerRgba, outerRgba) {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, innerRgba);
+  g.addColorStop(0.45, outerRgba);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Procedural fallback pose driver (used only in Node GLB export & single-file offline HTML).
 function setPose(rig, p, t) {
   const s = clamp(t, 0, 1);
   rig.hips.position.y = lerp(rig.hips.position.y, p.hy ?? 0.92, s);
@@ -58,41 +88,19 @@ function setPose(rig, p, t) {
 
 function heroGuardPose(bob = 0) {
   return {
-    hy: 0.91 + bob * 0.028,
-    trx: 0.16,
-    try: -0.46,
-    hdy: 0.44,
-    hdx: -0.09,
-    alx: -1.04 + bob * 0.08,
-    aly: 0.24,
-    alz: 0.32,
-    alex: -1.16,
-    arx: -0.64 - bob * 0.08,
-    ary: -0.28,
-    arz: -0.34,
-    arex: -1.36,
-    llx: -0.42,
-    llkx: 0.54,
-    lrx: 0.28,
-    lrkx: 0.24,
+    hy: 0.91 + bob * 0.028, trx: 0.16, try: -0.46, hdy: 0.44, hdx: -0.09,
+    alx: -1.04 + bob * 0.08, aly: 0.24, alz: 0.32, alex: -1.16,
+    arx: -0.64 - bob * 0.08, ary: -0.28, arz: -0.34, arex: -1.36,
+    llx: -0.42, llkx: 0.54, lrx: 0.28, lrkx: 0.24,
   };
 }
 
 function computePose(f, clock) {
   const bob = Math.sin(clock * 5.8 + f.slot * 2.1);
-  if (f.state === "ko") {
-    return { hy: 0.26, hrx: -1.48, trx: -0.1, alx: -0.3, alz: 1.1, alex: -0.2, arx: 0.2, arz: -1.0, arex: -0.3, llx: 0.1, llkx: 0.15, lrx: -0.1, lrkx: 0.2 };
-  }
-  if (f.state === "victory") {
-    const wave = Math.sin(clock * 4);
-    return { hy: 0.96, trx: -0.12, try: 0.24, hdx: -0.16, alx: -0.32, alz: 0.45, alex: -0.5, arx: -2.65 + wave * 0.12, arz: -0.28, arex: -0.18, llx: -0.18, llkx: 0.18, lrx: 0.18, lrkx: 0.18 };
-  }
-  if (f.state === "knockdown") {
-    return { hy: 0.44, hrx: -1.18, trx: 0.18, alx: -1.2, alz: 0.9, alex: -0.4, arx: -1.0, arz: -0.9, arex: -0.4, llx: -0.8, llkx: 0.6, lrx: -0.6, lrkx: 0.7 };
-  }
-  if (f.state === "hitstun") {
-    return { hy: 0.88, trx: -0.48, try: 0.42, hdx: -0.35, alx: -0.3, alz: 0.85, alex: -0.5, arx: -0.2, arz: -0.85, arex: -0.5, llx: 0.22, llkx: 0.42, lrx: -0.18, lrkx: 0.50 };
-  }
+  if (f.state === "ko") return { hy: 0.26, hrx: -1.48, trx: -0.1, alx: -0.3, alz: 1.1, alex: -0.2, arx: 0.2, arz: -1.0, arex: -0.3, llx: 0.1, llkx: 0.15, lrx: -0.1, lrkx: 0.2 };
+  if (f.state === "victory") return { hy: 0.96, trx: -0.12, try: 0.24, hdx: -0.16, alx: -0.32, alz: 0.45, alex: -0.5, arx: -2.65 + Math.sin(clock * 4) * 0.12, arz: -0.28, arex: -0.18, llx: -0.18, llkx: 0.18, lrx: 0.18, lrkx: 0.18 };
+  if (f.state === "knockdown") return { hy: 0.44, hrx: -1.18, trx: 0.18, alx: -1.2, alz: 0.9, alex: -0.4, arx: -1.0, arz: -0.9, arex: -0.4, llx: -0.8, llkx: 0.6, lrx: -0.6, lrkx: 0.7 };
+  if (f.state === "hitstun") return { hy: 0.88, trx: -0.48, try: 0.42, hdx: -0.35, alx: -0.3, alz: 0.85, alex: -0.5, arx: -0.2, arz: -0.85, arex: -0.5, llx: 0.22, llkx: 0.42, lrx: -0.18, lrkx: 0.50 };
   if (f.state === "blockstun") {
     const cr = f.crouching;
     return { hy: cr ? 0.60 : 0.84, trx: cr ? 0.34 : 0.10, try: -0.24, alx: -1.44, aly: -0.45, alz: -0.1, alex: -1.55, arx: -1.44, ary: 0.45, arz: 0.1, arex: -1.55, llx: cr ? -0.95 : -0.46, llkx: cr ? 1.45 : 0.64, lrx: cr ? 0.35 : 0.36, lrkx: cr ? 1.2 : 0.34 };
@@ -103,53 +111,24 @@ function computePose(f, clock) {
     const wind = f.frame < m.startup;
     const s = active ? 1 : wind ? -0.45 : 0.35;
     switch (f.move) {
-      case "jab1":
-        return { hy: 0.90, trx: 0.24 * s, try: 0.68 * s, hdy: -0.58 * s, alx: -1.62 * s - 0.3, alex: active ? -0.05 : -1.2, arx: -0.35, arex: -1.35, llx: -0.48, llkx: 0.60, lrx: 0.38, lrkx: 0.26 };
-      case "jab2":
-        return { hy: 0.89, trx: 0.28 * s, try: -0.84 * s, hdy: 0.68 * s, arx: -1.64 * s - 0.3, arex: active ? -0.04 : -1.3, alx: -0.4, alex: -1.25, llx: 0.38, llkx: 0.36, lrx: -0.52, lrkx: 0.58 };
+      case "jab1": return { hy: 0.90, trx: 0.24 * s, try: 0.68 * s, hdy: -0.58 * s, alx: -1.62 * s - 0.3, alex: active ? -0.05 : -1.2, arx: -0.35, arex: -1.35, llx: -0.48, llkx: 0.60, lrx: 0.38, lrkx: 0.26 };
+      case "jab2": return { hy: 0.89, trx: 0.28 * s, try: -0.84 * s, hdy: 0.68 * s, arx: -1.64 * s - 0.3, arex: active ? -0.04 : -1.3, alx: -0.4, alex: -1.25, llx: 0.38, llkx: 0.36, lrx: -0.52, lrkx: 0.58 };
       case "jab3":
-      case "heavy":
-        return { hy: 0.92, trx: -0.26 * s, try: 1.18 * s, hdy: -0.78 * s, alx: -0.5, alz: 1.1, arx: -0.4, arz: -0.9, llx: -0.2, llkx: 0.28, lrx: active ? -1.62 : -0.4, lrkx: active ? 0.06 : 1.1 };
-      case "sweep":
-        return { hy: 0.46, trx: -0.34, try: 1.08 * s, alx: -0.3, alz: 0.9, arx: 0.2, arz: -0.8, llx: -1.2, llkx: 1.5, lrx: active ? -1.46 : -0.5, lrkx: active ? 0.06 : 1.2 };
-      case "airKick":
-        return { hy: 0.90, trx: -0.42, try: 0.58, alx: -0.4, alz: 1.2, arx: -0.6, arz: -1.0, llx: -1.28, llkx: 0.08, lrx: -0.65, lrkx: 1.35 };
+      case "heavy": return { hy: 0.92, trx: -0.26 * s, try: 1.18 * s, hdy: -0.78 * s, alx: -0.5, alz: 1.1, arx: -0.4, arz: -0.9, llx: -0.2, llkx: 0.28, lrx: active ? -1.62 : -0.4, lrkx: active ? 0.06 : 1.1 };
+      case "sweep": return { hy: 0.46, trx: -0.34, try: 1.08 * s, alx: -0.3, alz: 0.9, arx: 0.2, arz: -0.8, llx: -1.2, llkx: 1.5, lrx: active ? -1.46 : -0.5, lrkx: active ? 0.06 : 1.2 };
+      case "airKick": return { hy: 0.90, trx: -0.42, try: 0.58, alx: -0.4, alz: 1.2, arx: -0.6, arz: -1.0, llx: -1.28, llkx: 0.08, lrx: -0.65, lrkx: 1.35 };
       case "special":
-      case "super":
-        return {
-          hy: f.move === "super" ? 0.96 : 0.84,
-          trx: active ? 0.38 : -0.25,
-          try: 0,
-          hdx: active ? -0.22 : 0.12,
-          alx: active ? -1.64 : 0.45,
-          aly: active ? -0.2 : 0.5,
-          alz: active ? 0.08 : 0.45,
-          alex: active ? -0.05 : -1.4,
-          arx: active ? -1.64 : 0.45,
-          ary: active ? 0.2 : -0.5,
-          arz: active ? -0.08 : -0.45,
-          arex: active ? -0.05 : -1.4,
-          llx: -0.62,
-          llkx: 0.76,
-          lrx: 0.48,
-          lrkx: 0.34,
-        };
-      case "upper":
-        return { hy: 0.98, trx: -0.28, try: -0.98 * s, arx: active ? -2.95 : -0.5, arex: active ? -0.06 : -1.5, alx: 0.3, alz: 0.7, llx: -0.95, llkx: 1.15, lrx: 0.40, lrkx: 0.14 };
-      case "grab":
-        return { hy: 0.88, trx: 0.38, alx: -1.48, aly: -0.35, alex: -0.45, arx: -1.48, ary: 0.35, arex: -0.45, llx: -0.46, llkx: 0.62, lrx: 0.40, lrkx: 0.30 };
+      case "super": return { hy: f.move === "super" ? 0.96 : 0.84, trx: active ? 0.38 : -0.25, try: 0, hdx: active ? -0.22 : 0.12, alx: active ? -1.64 : 0.45, aly: active ? -0.2 : 0.5, alz: active ? 0.08 : 0.45, alex: active ? -0.05 : -1.4, arx: active ? -1.64 : 0.45, ary: active ? 0.2 : -0.5, arz: active ? -0.08 : -0.45, arex: active ? -0.05 : -1.4, llx: -0.62, llkx: 0.76, lrx: 0.48, lrkx: 0.34 };
+      case "upper": return { hy: 0.98, trx: -0.28, try: -0.98 * s, arx: active ? -2.95 : -0.5, arex: active ? -0.06 : -1.5, alx: 0.3, alz: 0.7, llx: -0.95, llkx: 1.15, lrx: 0.40, lrkx: 0.14 };
+      case "grab": return { hy: 0.88, trx: 0.38, alx: -1.48, aly: -0.35, alex: -0.45, arx: -1.48, ary: 0.35, arex: -0.45, llx: -0.46, llkx: 0.62, lrx: 0.40, lrkx: 0.30 };
     }
   }
   if (f.state === "dash") {
     const fwd = Math.sign(f.vx) === f.facing;
     return { hy: 0.82, trx: fwd ? 0.58 : -0.38, alx: fwd ? 0.85 : -1.1, alex: -0.4, arx: fwd ? 0.65 : -1.1, arex: -0.5, llx: fwd ? -0.78 : 0.45, llkx: 0.72, lrx: fwd ? 0.64 : -0.55, lrkx: 0.52 };
   }
-  if (f.state === "jump") {
-    return { hy: 0.94, trx: 0.18, alx: -1.1, alz: 0.75, alex: -0.8, arx: -0.9, arz: -0.75, arex: -0.8, llx: -0.88, llkx: 1.25, lrx: -0.32, lrkx: 0.95 };
-  }
-  if (f.state === "crouch") {
-    return { hy: 0.56, trx: 0.34, try: -0.34, alx: -1.18, alex: -1.25, arx: -0.90, arex: -1.35, llx: -1.12, llkx: 1.66, lrx: 0.24, lrkx: 1.44 };
-  }
+  if (f.state === "jump") return { hy: 0.94, trx: 0.18, alx: -1.1, alz: 0.75, alex: -0.8, arx: -0.9, arz: -0.75, arex: -0.8, llx: -0.88, llkx: 1.25, lrx: -0.32, lrkx: 0.95 };
+  if (f.state === "crouch") return { hy: 0.56, trx: 0.34, try: -0.34, alx: -1.18, alex: -1.25, arx: -0.90, arex: -1.35, llx: -1.12, llkx: 1.66, lrx: 0.24, lrkx: 1.44 };
   if (f.state === "walk") {
     const cyc = Math.sin(clock * 11.5);
     return { hy: 0.90 + Math.abs(cyc) * 0.04, trx: 0.18, try: -0.36 + cyc * 0.12, hdy: 0.34, alx: -0.92 + cyc * 0.18, alex: -1.16, arx: -0.66 - cyc * 0.18, arex: -1.28, llx: -0.34 + cyc * 0.54, llkx: 0.50 + Math.max(0, -cyc) * 0.45, lrx: 0.26 - cyc * 0.54, lrkx: 0.34 + Math.max(0, cyc) * 0.45 };
@@ -157,16 +136,18 @@ function computePose(f, clock) {
   return heroGuardPose(bob);
 }
 
-// Standalone hero asset exported to public/artifacts/ironveil.glb and shown in the gallery studio.
-export function createAsset(accent = "#e88a1a") {
+function buildPedestal(accent, useTex = false) {
   const root = new THREE.Group();
-  root.name = "Ember Shinobi Champion";
+  const stoneMaps = useTex ? {
+    map: getClonedTex("floor_courtyard_diff", 1, 1),
+    normalMap: getClonedTex("floor_courtyard_nor", 1, 1),
+    roughnessMap: getClonedTex("floor_courtyard_rough", 1, 1),
+  } : null;
   const basalt = pbr(0x1b171f, 0.28, 0.64);
-  const stone = pbr(0x2f2834, 0.22, 0.66);
-  const bronze = pbr(0xa86f2d, 0.86, 0.24, 0xa86f2d, 0.10);
-  const glow = pbr(accent, 0.2, 0.24, accent, 1.05);
+  const stone = pbr(useTex ? 0x9e918a : 0x2f2834, 0.18, 0.72, 0x000000, 0, stoneMaps);
+  const bronze = pbr(0xb47934, 0.86, 0.26, 0xb47934, 0.10);
+  const glow = pbr(accent, 0.2, 0.24, accent, 1.15);
 
-  // Compact obsidian octagonal dueling plinth so the sculpted hero fills the showcase frame.
   addMesh(root, new THREE.CylinderGeometry(0.76, 0.88, 0.20, 8), basalt, 0, -0.10, 0);
   addMesh(root, new THREE.CylinderGeometry(0.64, 0.72, 0.09, 8), stone, 0, 0.045, 0);
   addMesh(root, new THREE.TorusGeometry(0.74, 0.022, 6, 8), bronze, 0, 0.015, 0, Math.PI / 2, 0, 0);
@@ -175,8 +156,13 @@ export function createAsset(accent = "#e88a1a") {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
     addMesh(root, new THREE.BoxGeometry(0.11, 0.13, 0.11), bronze, Math.cos(a) * 0.73, 0.025, Math.sin(a) * 0.73, 0, a, 0);
   }
+  return root;
+}
 
-  // Export texture-free sculpted GLB (useBrowserMaps: false) so GLTFExporter stays crisp & portable.
+// Synchronous texture-free GLB export for pack.mjs / verify.mjs (public/artifacts/ironveil.glb).
+export function createAsset(accent = "#e88a1a") {
+  const root = buildPedestal(accent, false);
+  root.name = "Ember Shinobi Champion";
   const rig = buildMortalFighterRig(FIGHTERS[0], accent, { useBrowserMaps: false });
   setPose(rig, {
     hy: 0.91, trx: 0.14, try: -0.44, hdy: 0.42, hdx: -0.08,
@@ -194,8 +180,22 @@ export function createAsset(accent = "#e88a1a") {
   return root;
 }
 
-function buildSkyDome(stage) {
-  const geo = new THREE.SphereGeometry(90, 20, 14);
+// High-detail browser showcase asset for studio.html (renders public/covers/ironveil-model.webp).
+export async function createShowcaseAsset(accent = "#e88a1a") {
+  await prepareIronveilAssets();
+  const skel = createSkeletalFighter(FIGHTERS[0], accent, false);
+  if (!skel) return createAsset(accent);
+  const root = buildPedestal(accent, true);
+  root.name = "Ember Shinobi Champion";
+  skel.resetPose(0.55);
+  skel.root.position.set(0, 0.09, 0);
+  skel.root.rotation.y = -0.32;
+  root.add(skel.root);
+  return root;
+}
+
+function buildFallbackSkyDome(stage) {
+  const geo = new THREE.SphereGeometry(95, 24, 16);
   const pos = geo.attributes.position;
   const cols = new Float32Array(pos.count * 3);
   const top = new THREE.Color(stage.skyTop);
@@ -203,7 +203,7 @@ function buildSkyDome(stage) {
   const bot = new THREE.Color(stage.skyBot);
   const tmp = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
-    const h = clamp(pos.getY(i) / 60, -0.2, 1);
+    const h = clamp(pos.getY(i) / 62, -0.2, 1);
     if (h < 0.22) tmp.copy(bot).lerp(mid, clamp((h + 0.1) / 0.32, 0, 1));
     else tmp.copy(mid).lerp(top, clamp((h - 0.22) / 0.78, 0, 1));
     cols[i * 3] = tmp.r;
@@ -214,202 +214,340 @@ function buildSkyDome(stage) {
   return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
 }
 
-function buildArenaStage(scene, stage) {
+function buildPagodaRoof(w, d, h, roofMat, trimMat) {
+  const g = new THREE.Group();
+  // Gently flared pagoda eaves built from angled tiled slopes + dark ridge beam.
+  const slopeW = w * 1.12;
+  const slopeD = d * 1.18;
+  addMesh(g, new THREE.BoxGeometry(slopeW, 0.14, slopeD * 0.56), roofMat, 0, h * 0.42, slopeD * 0.25, 0.30, 0, 0);
+  addMesh(g, new THREE.BoxGeometry(slopeW, 0.14, slopeD * 0.56), roofMat, 0, h * 0.42, -slopeD * 0.25, -0.30, 0, 0);
+  addMesh(g, new THREE.BoxGeometry(slopeW + 0.25, 0.20, 0.24), trimMat, 0, h * 0.72, 0);
+  // Upturned golden corner eaves ornaments.
+  for (const sx of [-1, 1]) {
+    addMesh(g, new THREE.ConeGeometry(0.14, 0.52, 5), trimMat, sx * (slopeW * 0.52), h * 0.80, 0, 0, 0, sx * -0.58);
+  }
+  return g;
+}
+
+function buildArenaStage(scene, stage, renderer) {
+  const hasReal = Boolean(getIronveilAssets());
+  const stageKey = stage.id === "storm-dojo" ? "storm" : stage.id === "basalt-crucible" ? "crucible" : "courtyard";
+
+  // Enable cinematic ACES Filmic tone mapping for rich highlights & moody darks.
+  if (renderer) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = stageKey === "storm" ? 1.12 : stageKey === "crucible" ? 1.06 : 1.08;
+  }
+
   scene.background = new THREE.Color(stage.fog);
-  scene.fog = new THREE.FogExp2(stage.fog, 0.024);
+  scene.fog = new THREE.FogExp2(stage.fog, stageKey === "storm" ? 0.020 : 0.018);
+
+  // Real Poly Haven CC0 360° sky dome + PMREM metallic/armor reflection probe!
   if (scene.environment && scene.environment.isTexture) scene.environment.dispose();
-  const envMap = buildArenaEnvMap(stage);
-  if (envMap) scene.environment = envMap;
-  const maps = getCombatMaps();
-  scene.add(buildSkyDome(stage));
+  const skyTex = hasReal ? getClonedTex(`sky_${stageKey}`) : null;
+  if (skyTex) {
+    skyTex.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = skyTex;
+    scene.environmentIntensity = stageKey === "storm" ? 0.85 : 0.72;
+    const skyTint = stageKey === "storm" ? 0x6280ad : stageKey === "crucible" ? 0xc24830 : 0xd98a5f;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(96, 32, 20),
+      new THREE.MeshBasicMaterial({ map: skyTex, color: skyTint, side: THREE.BackSide, fog: false }),
+    );
+    dome.rotation.y = stageKey === "courtyard" ? 1.9 : stageKey === "storm" ? 0.8 : 2.6;
+    scene.add(dome);
+  } else {
+    const envMap = buildArenaEnvMap(stage);
+    if (envMap) scene.environment = envMap;
+    scene.add(buildFallbackSkyDome(stage));
+  }
 
-  // Dramatic eclipsed blood-moon / storm-moon / volcanic sun disc.
-  const orb = new THREE.Mesh(
-    new THREE.CircleGeometry(7.2, 32),
-    new THREE.MeshBasicMaterial({ color: stage.sun, fog: false }),
+  // Soft volumetric celestial sun/moon atmospheric glow (no hard-edged cartoon circle!).
+  const orbY = stageKey === "storm" ? 8.2 : 6.8;
+  const coreTex = makeSoftGlowTex(
+    stageKey === "storm" ? "rgba(225,242,255,0.95)" : stageKey === "crucible" ? "rgba(255,195,120,0.95)" : "rgba(255,235,180,0.95)",
+    stageKey === "storm" ? "rgba(110,185,255,0.42)" : stageKey === "crucible" ? "rgba(255,95,35,0.45)" : "rgba(255,145,70,0.42)",
   );
-  orb.position.set(0, 7.8, -42);
-  scene.add(orb);
+  if (coreTex) {
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: coreTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false,
+    }));
+    core.position.set(0, orbY, -43.5);
+    core.scale.set(stageKey === "storm" ? 13 : 16, stageKey === "storm" ? 13 : 16, 1);
+    scene.add(core);
+  }
+  const haloTex = makeSoftGlowTex(
+    stageKey === "storm" ? "rgba(120,190,255,0.45)" : "rgba(255,175,95,0.52)",
+    stageKey === "storm" ? "rgba(45,105,210,0.12)" : "rgba(225,75,28,0.14)",
+  );
+  if (haloTex) {
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: haloTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false,
+    }));
+    halo.position.set(0, orbY, -44.0);
+    halo.scale.set(42, 42, 1);
+    scene.add(halo);
+  }
 
-  // Moody Mortal Kombat chiaroscuro lighting: low fill, crisp key, blazing dual rim lights.
-  scene.add(new THREE.HemisphereLight(stage.sun, stage.fill, 0.56));
-  const key = new THREE.DirectionalLight(stage.sun, 2.55);
-  key.position.set(6.5, 11.5, 8.5);
+  // Cinematic 3-point + dramatic dual rim lighting tuned for realistic PBR fighters.
+  scene.add(new THREE.HemisphereLight(stage.sun, stage.fill, stageKey === "storm" ? 0.62 : 0.56));
+  const key = new THREE.DirectionalLight(stage.sun, stageKey === "storm" ? 2.4 : 2.75);
+  key.position.set(5.5, 11.5, 9.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = -8;
-  key.shadow.camera.right = 8;
-  key.shadow.camera.top = 7;
-  key.shadow.camera.bottom = -2;
-  key.shadow.bias = -0.0008;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -8.5;
+  key.shadow.camera.right = 8.5;
+  key.shadow.camera.top = 7.5;
+  key.shadow.camera.bottom = -2.5;
+  key.shadow.bias = -0.0005;
   scene.add(key);
 
-  const rim = new THREE.DirectionalLight(stage.rim, 2.15);
-  rim.position.set(-5.5, 6.2, -8.5);
+  // Back-left & back-right rim lights trace character silhouettes & metallic armor edges cleanly.
+  const rim = new THREE.DirectionalLight(stage.rim, 2.35);
+  rim.position.set(-5.8, 5.5, -8.0);
   scene.add(rim);
-
-  const fillRim = new THREE.DirectionalLight(stage.glow, 1.15);
-  fillRim.position.set(7.0, 3.8, -5.5);
+  const fillRim = new THREE.DirectionalLight(stage.glow, 1.35);
+  fillRim.position.set(6.8, 3.6, -5.8);
   scene.add(fillRim);
+  // Subtle front bounce so faces, hoods & chest armor never crush into unreadable shadow.
+  const frontFill = new THREE.DirectionalLight(stageKey === "storm" ? 0x8bb6e8 : 0xffd2a8, 0.72);
+  frontFill.position.set(0, 2.4, 9.0);
+  scene.add(frontFill);
 
   const superLight = new THREE.PointLight(0xffe29a, 0, 18);
   superLight.position.set(0, 3.2, 2.8);
   scene.add(superLight);
 
-  const wetFloor = stage.id === "storm-dojo";
-  const floorMat = pbr(stage.floor, wetFloor ? 0.34 : 0.16, wetFloor ? 0.36 : 0.62, 0x000000, 0, maps.stone);
-  const floorAlt = pbr(stage.floorAlt, wetFloor ? 0.40 : 0.22, wetFloor ? 0.32 : 0.54, 0x000000, 0, maps.stone);
-  const inlayMat = pbr(stage.inlay, 0.86, 0.24, stage.inlay, 0.38);
-  const archTrimMat = pbr(stage.inlay, 0.80, 0.30, stage.inlay, 0.12);
-  const bannerHex = stage.id === "storm-dojo" ? "#142240" : stage.id === "basalt-crucible" ? "#3b0f14" : "#4f1218";
-  const bannerMat = pbr(bannerHex, 0.08, 0.86, 0x000000, 0, maps.cloth);
-  const stoneMat = pbr(stage.stone, 0.18, 0.78, 0x000000, 0, maps.stone);
-  const stoneLight = pbr(stage.stoneLight, 0.16, 0.72, 0x000000, 0, maps.stone);
-  const ironMat = pbr(0x1f222a, 0.86, 0.34, 0x000000, 0, maps.steel);
-  const mountainMat = pbr(new THREE.Color(stage.stone).lerp(new THREE.Color(stage.fog), 0.45), 0.04, 0.94);
-  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 1.85);
-  const flameOuterMat = new THREE.MeshBasicMaterial({ color: stage.glow, transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false });
-  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff2c2, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
+  // Photogrammetry PBR materials (Poly Haven CC0 when online, procedural fallback offline).
+  const fallbackMaps = getCombatMaps();
+  const wetFloor = stageKey === "storm";
+  const floorMaps = hasReal ? {
+    map: getClonedTex(`floor_${stageKey}_diff`, 6, 2.5),
+    normalMap: getClonedTex(`floor_${stageKey}_nor`, 6, 2.5),
+    roughnessMap: getClonedTex(`floor_${stageKey}_rough`, 6, 2.5),
+    normalScale: 1.15,
+  } : fallbackMaps.stone;
+  const wallMaps = hasReal ? {
+    map: getClonedTex("wall_stone_diff", 2, 2),
+    normalMap: getClonedTex("wall_stone_nor", 2, 2),
+    roughnessMap: getClonedTex("wall_stone_rough", 2, 2),
+    normalScale: 1.1,
+  } : fallbackMaps.stone;
+  const roofMaps = hasReal ? {
+    map: getClonedTex("roof_tiles_diff", 4, 1.5),
+    normalMap: getClonedTex("roof_tiles_nor", 4, 1.5),
+    roughnessMap: getClonedTex("roof_tiles_rough", 4, 1.5),
+    normalScale: 1.0,
+  } : fallbackMaps.stone;
+
+  const floorTint = stageKey === "storm" ? 0x8aa2be : stageKey === "crucible" ? 0xb58672 : 0xb59b8a;
+  const floorMat = pbr(hasReal ? floorTint : stage.floor, wetFloor ? 0.30 : 0.12, wetFloor ? 0.34 : 0.74, 0x000000, 0, floorMaps);
+  const stoneMat = pbr(hasReal ? (stageKey === "storm" ? 0x627086 : 0x7b6a64) : stage.stone, 0.12, 0.82, 0x000000, 0, wallMaps);
+  const stoneTrim = pbr(hasReal ? (stageKey === "storm" ? 0x455269 : 0x5c4b44) : stage.stoneLight, 0.16, 0.74, 0x000000, 0, wallMaps);
+  const roofMat = pbr(hasReal ? (stageKey === "storm" ? 0x475c7a : 0x6e433a) : stage.stoneLight, 0.14, 0.68, 0x000000, 0, roofMaps);
+  const timberMat = pbr(stageKey === "storm" ? 0x1b2438 : 0x3b1614, 0.10, 0.64);
+  const inlayMat = pbr(stage.inlay, 0.88, 0.24, stage.inlay, 0.34);
+  const archTrimMat = pbr(stage.inlay, 0.82, 0.28, stage.inlay, 0.12);
+  const bannerHex = stageKey === "storm" ? "#12213d" : stageKey === "crucible" ? "#451012" : "#591419";
+  const bannerMat = pbr(bannerHex, 0.06, 0.86, 0x000000, 0, fallbackMaps.cloth);
+  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 2.0);
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: stage.glow, transparent: true, opacity: 0.50, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false });
   const pitMat = new THREE.MeshBasicMaterial({ color: stage.pit });
 
-  // Main raised fighting bridge.
-  addMesh(scene, new THREE.BoxGeometry(14.2, 1.1, 6.2), stoneMat, 0, -0.55, -0.4);
-  addMesh(scene, new THREE.BoxGeometry(13.2, 0.12, 4.8), floorMat, 0, -0.04, 0);
-  // Subtle checkered dueling tiles.
-  for (let i = -5; i <= 5; i++) {
-    if (i % 2 === 0) addMesh(scene, new THREE.BoxGeometry(1.08, 0.04, 3.2), floorAlt, i * 1.12, 0.005, 0);
+  // Grand Raised Stone Temple Dueling Bridge with beveled masonry curbs & recessed bronze dueling ring.
+  addMesh(scene, new THREE.BoxGeometry(15.6, 1.3, 6.8), stoneMat, 0, -0.68, -0.45);
+  addMesh(scene, new THREE.BoxGeometry(14.2, 0.14, 5.2), floorMat, 0, -0.05, 0);
+  // Carved front & rear bridge stone copings.
+  addMesh(scene, new THREE.BoxGeometry(14.8, 0.26, 0.44), stoneTrim, 0, 0.05, 2.55);
+  addMesh(scene, new THREE.BoxGeometry(14.8, 0.46, 0.54), stoneTrim, 0, 0.21, -2.58);
+  // Stepped masonry plinths under bridge.
+  for (const sx of [-5.8, -2.0, 2.0, 5.8]) {
+    addMesh(scene, new THREE.BoxGeometry(1.15, 4.4, 1.25), stoneMat, sx, -2.9, 2.1);
   }
-  // Inlaid dueling ring & stage-edge markers.
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.75, 1.92, 40), inlayMat);
+  // Engraved bronze dueling circle + stage boundary inlays.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.85, 2.02, 48), inlayMat);
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.028;
+  ring.position.y = 0.025;
   scene.add(ring);
-  const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.64, 24), inlayMat);
+  const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.68, 32), inlayMat);
   innerRing.rotation.x = -Math.PI / 2;
-  innerRing.position.y = 0.028;
+  innerRing.position.y = 0.025;
   scene.add(innerRing);
   for (const s of [-1, 1]) {
-    addMesh(scene, new THREE.BoxGeometry(0.18, 0.06, 4.2), inlayMat, s * ARENA_HALF, 0.02, 0);
+    addMesh(scene, new THREE.BoxGeometry(0.16, 0.05, 4.4), inlayMat, s * ARENA_HALF, 0.022, 0);
   }
 
-  // Lower pit / molten sea below bridge.
-  const pit = new THREE.Mesh(new THREE.PlaneGeometry(140, 100), pitMat);
+  // Deep misty chasm / molten crucible basin below bridge.
+  const pit = new THREE.Mesh(new THREE.PlaneGeometry(150, 110), pitMat);
   pit.rotation.x = -Math.PI / 2;
-  pit.position.y = -3.8;
+  pit.position.y = -4.2;
   scene.add(pit);
 
-  // Rear balustrade, flickering iron fire braziers (multi-tongue additive flames), lanterns & gate arch.
-  addMesh(scene, new THREE.BoxGeometry(13.8, 0.42, 0.52), stoneLight, 0, 0.21, -2.55);
+  // 4 Carved Stone Braziers seated cleanly along the rear parapet with soft firelight & ember glow!
   const flames = [];
   const brazierLights = [];
-  const tongueGeo = new THREE.SphereGeometry(0.14, 8, 8);
-  tongueGeo.scale(0.85, 2.4, 0.85);
-  for (const bx of [-4.6, -2.35, 2.35, 4.6]) {
-    addMesh(scene, new THREE.CylinderGeometry(0.14, 0.24, 0.72, 8), ironMat, bx, 0.36, -2.28);
-    addMesh(scene, new THREE.CylinderGeometry(0.36, 0.16, 0.22, 8), ironMat, bx, 0.80, -2.28);
-    addMesh(scene, new THREE.TorusGeometry(0.36, 0.025, 6, 12), archTrimMat, bx, 0.91, -2.28, Math.PI / 2, 0, 0);
-    addMesh(scene, new THREE.CylinderGeometry(0.29, 0.24, 0.08, 8), glowMat, bx, 0.90, -2.28);
-    // 4 overlapping soft additive flame tongues for atmospheric fire (no solid low-poly cones!).
+  const fireTex = makeSoftGlowTex(
+    stageKey === "storm" ? "rgba(220,248,255,0.95)" : "rgba(255,244,195,0.95)",
+    stageKey === "storm" ? "rgba(45,175,255,0.45)" : "rgba(255,95,20,0.48)",
+  );
+  const coalMat = pbr(stageKey === "storm" ? 0x194d78 : 0x6e1f08, 0.1, 0.85, stage.glow, 1.05);
+  for (const bx of [-4.8, -2.55, 2.55, 4.8]) {
+    addMesh(scene, new THREE.BoxGeometry(0.76, 0.72, 0.76), stoneMat, bx, 0.36, -2.68);
+    addMesh(scene, new THREE.BoxGeometry(0.86, 0.10, 0.86), stoneTrim, bx, 0.75, -2.68);
+    const pitProp = getClonedProp("prop_fire_pit");
+    if (pitProp) {
+      pitProp.position.set(bx, 0.76, -2.68);
+      pitProp.rotation.y = bx * 0.7;
+      pitProp.scale.multiplyScalar(0.24);
+      scene.add(pitProp);
+    }
+    const coalY = 0.84;
+    addMesh(scene, new THREE.CylinderGeometry(0.21, 0.16, 0.05, 10), coalMat, bx, coalY, -2.68);
     const group = new THREE.Group();
-    group.position.set(bx, 0.95, -2.28);
+    group.position.set(bx, coalY + 0.06, -2.68);
     const tongues = [];
-    for (let t = 0; t < 4; t++) {
-      const ang = (t / 4) * TAU;
-      const m = new THREE.Mesh(tongueGeo, t === 0 ? flameCoreMat : flameOuterMat);
-      m.position.set(t === 0 ? 0 : Math.cos(ang) * 0.10, t === 0 ? 0.20 : 0.24, t === 0 ? 0 : Math.sin(ang) * 0.08);
-      m.scale.setScalar(t === 0 ? 0.78 : 0.92 + (t % 2) * 0.16);
-      m.rotation.z = t === 0 ? 0 : Math.cos(ang) * 0.18;
-      group.add(m);
-      tongues.push(m);
+    if (fireTex) {
+      for (let t = 0; t < 3; t++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: fireTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: t === 0 ? 0.92 : 0.65,
+        }));
+        const s = t === 0 ? 0.56 : 0.44 + t * 0.08;
+        sp.position.set((t - 1) * 0.08, 0.22 + t * 0.09, (t % 2) * 0.04);
+        sp.scale.set(s * 0.85, s * 1.45, 1);
+        group.add(sp);
+        tongues.push({ m: sp, sx: s * 0.85, sy: s * 1.45 });
+      }
     }
     scene.add(group);
     flames.push({ group, tongues, phase: bx * 1.7 });
   }
-  for (const lx of [-2.35, 2.35]) {
-    const bl = new THREE.PointLight(stage.glow, 4.2, 10.5);
-    bl.position.set(lx, 1.75, -1.65);
+  for (const lx of [-2.55, 2.55]) {
+    const bl = new THREE.PointLight(stage.glow, 5.4, 12.0);
+    bl.position.set(lx, 1.85, -1.95);
     scene.add(bl);
     brazierLights.push(bl);
   }
-  const lanterns = [];
-  for (let i = 0; i < stage.pillars; i++) {
-    const t = stage.pillars === 1 ? 0 : i / (stage.pillars - 1) - 0.5;
-    const x = t * 11.4;
-    const h = Math.abs(t) > 0.3 ? 5.6 : 4.4;
-    addMesh(scene, new THREE.BoxGeometry(0.72, h, 0.72), stoneMat, x, h / 2, -3.1);
-    addMesh(scene, new THREE.BoxGeometry(1.02, 0.24, 1.02), stoneLight, x, h + 0.12, -3.1);
-    addMesh(scene, new THREE.BoxGeometry(0.84, 0.18, 0.84), archTrimMat, x, h + 0.32, -3.1);
-    const lamp = addMesh(scene, new THREE.OctahedronGeometry(0.22, 0), glowMat, x, h - 0.42, -2.42);
-    lanterns.push(lamp);
-    // Crossbar & cloth banner with gold hem trim and diamond emblem.
-    const by = h - 1.95;
-    addMesh(scene, new THREE.CylinderGeometry(0.035, 0.035, 0.82, 8), archTrimMat, x, by + 1.12, -2.70, 0, 0, Math.PI / 2);
-    addMesh(scene, new THREE.BoxGeometry(0.54, 2.12, 0.04), bannerMat, x, by, -2.72);
-    addMesh(scene, new THREE.BoxGeometry(0.58, 0.09, 0.055), inlayMat, x, by + 0.98, -2.71);
-    addMesh(scene, new THREE.BoxGeometry(0.58, 0.09, 0.055), inlayMat, x, by - 0.98, -2.71);
-    const emblem = addMesh(scene, new THREE.OctahedronGeometry(0.14, 0), inlayMat, x, by + 0.12, -2.69);
-    emblem.scale.set(0.85, 1.35, 0.2);
-  }
 
-  // Grand central silhouette archway framing the sun/moon behind the fighters.
+  // 2 Towering Weathered Poly Haven CC0 Guardian Statues framing the fighters cleanly inside the 16:9 shot!
   for (const s of [-1, 1]) {
-    addMesh(scene, new THREE.BoxGeometry(1.1, 6.2, 1.2), stoneMat, s * 3.1, 2.6, -7.8);
-    addMesh(scene, new THREE.BoxGeometry(1.45, 0.32, 1.5), stoneLight, s * 3.1, 5.8, -7.8);
-  }
-  addMesh(scene, new THREE.BoxGeometry(8.8, 0.65, 1.4), stoneLight, 0, 6.25, -7.8);
-  addMesh(scene, new THREE.BoxGeometry(9.6, 0.28, 1.65), archTrimMat, 0, 6.72, -7.8);
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.28, 8, 28, Math.PI), stoneLight);
-  arch.position.set(0, 3.2, -7.8);
-  scene.add(arch);
-
-  // Distant terraced citadel rooftops with stepped cornices & warm window accents.
-  for (let i = -5; i <= 5; i++) {
-    const w = 5.4 + ((i * 7) & 3) * 1.3;
-    const h = 4.2 + Math.abs(Math.sin(i * 1.3 + 0.5)) * 6.8;
-    const bx = i * 6.8;
-    const bz = -22 - (Math.abs(i) % 3) * 4;
-    const topY = h - 4.2;
-    addMesh(scene, new THREE.BoxGeometry(w, h, 4.2), stoneMat, bx, h / 2 - 4.2, bz);
-    addMesh(scene, new THREE.BoxGeometry(w + 0.7, 0.28, 4.6), stoneLight, bx, topY + 0.14, bz);
-    if (i % 2 !== 0) {
-      addMesh(scene, new THREE.BoxGeometry(w * 0.58, 1.25, 3.0), stoneMat, bx, topY + 0.88, bz);
-      addMesh(scene, new THREE.BoxGeometry(w * 0.68, 0.22, 3.3), stoneLight, bx, topY + 1.56, bz);
-    }
-    if (topY > 1.8 && i !== 0) {
-      for (const wx of [-w * 0.22, w * 0.22]) {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.48), glowMat);
-        win.position.set(bx + wx, topY - 1.1, bz + 2.13);
-        scene.add(win);
-      }
+    addMesh(scene, new THREE.BoxGeometry(1.38, 0.92, 1.38), stoneMat, s * 3.85, 0.44, -3.95);
+    addMesh(scene, new THREE.BoxGeometry(1.52, 0.14, 1.52), stoneTrim, s * 3.85, 0.95, -3.95);
+    const statue = getClonedProp("prop_statue");
+    if (statue) {
+      statue.position.set(s * 3.85, 1.02, -3.95);
+      statue.rotation.y = s > 0 ? -0.45 : 0.45;
+      scene.add(statue);
     }
   }
 
-  // Flanking mountain peaks behind the skyline, kept low behind the center arch disc.
-  const peaks = [
-    [-34, 15, 19, -37], [-21, 12, 16, -39], [-11, 9, 10, -40],
-    [0, 11, 7.5, -40.5], [11, 9, 10.5, -40], [22, 13, 17, -39], [35, 15, 20, -37],
+  // Outer carved temple pillars & hanging Poly Haven CC0 wooden lanterns (clean center sightline!).
+  const lanterns = [];
+  for (const [x, h] of [[-5.9, 5.8], [-2.55, 4.9], [2.55, 4.9], [5.9, 5.8]]) {
+    const z = Math.abs(x) > 4 ? -3.45 : -5.65;
+    addMesh(scene, new THREE.BoxGeometry(0.84, 0.48, 0.84), stoneTrim, x, 0.24, z);
+    addMesh(scene, new THREE.CylinderGeometry(0.24, 0.29, h, 10), timberMat, x, h / 2 + 0.35, z);
+    addMesh(scene, new THREE.BoxGeometry(1.04, 0.24, 1.04), stoneTrim, x, h + 0.40, z);
+    addMesh(scene, new THREE.BoxGeometry(0.92, 0.14, 0.92), archTrimMat, x, h + 0.56, z);
+    // Curved timber lantern arm + hanging sculpted Poly Haven CC0 wooden lantern!
+    addMesh(scene, new THREE.BoxGeometry(0.10, 0.10, 0.82), timberMat, x, h - 0.18, z + 0.44);
+    const lProp = getClonedProp("prop_lantern");
+    if (lProp) {
+      lProp.position.set(x, h - 0.96, z + 0.78);
+      scene.add(lProp);
+      const core = addMesh(scene, new THREE.SphereGeometry(0.12, 8, 8), glowMat, x, h - 0.62, z + 0.78);
+      lanterns.push(core);
+    } else {
+      lanterns.push(addMesh(scene, new THREE.OctahedronGeometry(0.18, 0), glowMat, x, h - 0.48, z + 0.78));
+    }
+  }
+
+  // Grand Twin-Tier Pagoda Gate Archway framing the sun/moon behind the fighters!
+  for (const s of [-1, 1]) {
+    addMesh(scene, new THREE.BoxGeometry(1.18, 6.4, 1.3), stoneMat, s * 3.35, 2.6, -8.2);
+    addMesh(scene, new THREE.BoxGeometry(1.52, 0.34, 1.62), stoneTrim, s * 3.35, 5.9, -8.2);
+  }
+  addMesh(scene, new THREE.BoxGeometry(9.4, 0.66, 1.5), timberMat, 0, 6.32, -8.2);
+  const mainRoof = buildPagodaRoof(10.8, 2.5, 1.45, roofMat, archTrimMat);
+  mainRoof.position.set(0, 6.62, -8.2);
+  scene.add(mainRoof);
+  // Upper pagoda tier pavilion.
+  addMesh(scene, new THREE.BoxGeometry(5.6, 1.4, 1.4), stoneMat, 0, 8.15, -8.2);
+  const topRoof = buildPagodaRoof(6.8, 2.0, 1.1, roofMat, archTrimMat);
+  topRoof.position.set(0, 8.82, -8.2);
+  scene.add(topRoof);
+
+  // Flanking tiered temple pavilions with tiled roofs & warm illuminated windows.
+  for (const [bx, bz, w, h] of [
+    [-12.5, -15, 6.8, 7.6], [12.5, -15, 6.8, 7.6],
+    [-21, -21, 8.2, 10.2], [21, -21, 8.2, 10.2],
+  ]) {
+    addMesh(scene, new THREE.BoxGeometry(w, h, 4.4), stoneMat, bx, h / 2 - 4.0, bz);
+    const pr = buildPagodaRoof(w + 1.2, 4.8, 1.25, roofMat, archTrimMat);
+    pr.position.set(bx, h - 4.0, bz);
+    scene.add(pr);
+    for (const wx of [-w * 0.22, w * 0.22]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.72), glowMat);
+      win.position.set(bx + wx, h - 5.6, bz + 2.24);
+      scene.add(win);
+    }
+  }
+
+  // Sculpted Poly Haven CC0 Cliff Rock Outcrops framing the chasm & breaking the distant horizon line!
+  const cliffCoords = [
+    [-15, -2.6, -12, 1.35, 0.5], [15, -2.6, -12, 1.35, -0.7],
+    [-8.5, -3.2, -23, 1.65, 0.8], [8.5, -3.2, -23, 1.65, -0.9],
+    [-24, -3.4, -24, 2.4, 1.1], [24, -3.4, -24, 2.4, -1.2],
+    [0, -4.4, -33, 1.85, 1.6],
   ];
-  for (const [px, pr, ph, pz] of peaks) {
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(pr, ph, 6), mountainMat);
-    peak.position.set(px, ph / 2 - 4.6, pz);
-    peak.rotation.y = px * 0.17;
-    scene.add(peak);
+  for (const [cx, cy, cz, cs, cry] of cliffCoords) {
+    const rock = getClonedProp("prop_rock_face");
+    if (rock) {
+      rock.position.set(cx, cy, cz);
+      rock.rotation.y = cry;
+      rock.scale.multiplyScalar(cs);
+      scene.add(rock);
+    }
   }
 
-  // Drifting ambient embers / rain streaks.
-  const moteCount = 44;
+  // Drifting atmospheric ground-mist sprites behind the dueling bridge for crisp figure-ground depth!
+  const mists = [];
+  const mistTex = makeSoftGlowTex(
+    stageKey === "storm" ? "rgba(110,165,220,0.22)" : stageKey === "crucible" ? "rgba(235,105,45,0.20)" : "rgba(225,145,95,0.20)",
+    stageKey === "storm" ? "rgba(45,80,130,0.08)" : "rgba(120,45,25,0.06)",
+  );
+  if (mistTex) {
+    for (let i = 0; i < 6; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: mistTex, transparent: true, depthWrite: false, opacity: 0.75,
+      }));
+      const sx = -10 + i * 4.0;
+      sp.position.set(sx, 0.8 + (i % 2) * 0.55, -5.2 - (i % 3) * 1.6);
+      sp.scale.set(9.5, 4.2, 1);
+      scene.add(sp);
+      mists.push({ sp, baseX: sx, speed: 0.22 + (i % 3) * 0.08 });
+    }
+  }
+
+  // Drifting ambient embers / falling rain streaks.
+  const moteCount = stageKey === "storm" ? 72 : 48;
   const moteGeo = new THREE.BufferGeometry();
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
     motePos[i * 3] = ((i * 19.7) % 16) - 8;
     motePos[i * 3 + 1] = (i * 1.37) % 6.5;
-    motePos[i * 3 + 2] = ((i * 11.3) % 8) - 5.5;
+    motePos[i * 3 + 2] = ((i * 11.3) % 8) - 5.2;
   }
   moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
-  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: stage.glow, size: stage.id === "storm-dojo" ? 0.11 : 0.14, transparent: true, opacity: 0.78 }));
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+    color: stageKey === "storm" ? 0xaad8ff : stage.glow,
+    size: stageKey === "storm" ? 0.09 : 0.13,
+    transparent: true,
+    opacity: 0.82,
+  }));
   scene.add(motes);
 
-  return { superLight, lanterns, motes, flames, brazierLights, envMap, isRain: stage.id === "storm-dojo" };
+  return { superLight, lanterns, motes, flames, brazierLights, mists, isRain: stageKey === "storm" };
 }
 
 const MIRROR_ACCENTS = { kaelen: "#29d4ff", nadia: "#ff5a1f", tariq: "#c96bff", vesper: "#e8a838" };
@@ -426,7 +564,6 @@ function resolveFighterId(opt) {
   if (!opt) return "kaelen";
   const direct = FIGHTERS.find((f) => f.id === opt);
   if (direct) return direct.id;
-  // Map shared BotBento Arena archetypes seamlessly when picked in Bot Arena.
   const map = { archivist: "kaelen", merchant: "tariq", scout: "nadia", trickster: "vesper" };
   return map[opt] ?? "kaelen";
 }
@@ -446,9 +583,8 @@ function resolveStageId(opt) {
   return map[opt] ?? "lantern-courtyard";
 }
 
-export function createGame({ scene, camera, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+export function createGame({ renderer, scene, camera, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
   const p1Def = pickFighter(resolveFighterId(options.character), 0);
-  // Default standard matchup pairs Kaelen (ember) vs Nadia (tempest cyan) for crisp contrast.
   const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
   const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
   const sim = createDuel({
@@ -461,12 +597,14 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     sound,
   });
   const stageDef = pickStage(resolveStageId(options.environment));
-  const env = buildArenaStage(scene, stageDef);
+  const env = buildArenaStage(scene, stageDef, renderer);
   const p1Accent = options.accent && options.accent !== "#ff5a2f" && options.accent !== "#ff5a1f" && options.accent !== "#e88a1a" ? options.accent : p1Def.accent;
-  const p2Accent = p2Def.id === p1Def.id ? (MIRROR_ACCENTS[p2Def.id] || "#29d4ff") : p2Def.accent;
+  const isMirror = p2Def.id === p1Def.id;
+  const p2Accent = isMirror ? (MIRROR_ACCENTS[p2Def.id] || "#29d4ff") : p2Def.accent;
   const defs = [p1Def, p2Def];
 
-  const rigs = [buildMortalFighterRig(p1Def, p1Accent), buildMortalFighterRig(p2Def, p2Accent)];
+  const makeRig = (def, acc, mirror) => createSkeletalFighter(def, acc, mirror) || buildMortalFighterRig(def, acc);
+  const rigs = [makeRig(p1Def, p1Accent, false), makeRig(p2Def, p2Accent, isMirror)];
   const shadows = [];
   const auras = [];
   const slashArcs = [];
@@ -477,26 +615,26 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
   for (let i = 0; i < 2; i++) {
     scene.add(rigs[i].root);
     const sh = new THREE.Mesh(
-      new THREE.CircleGeometry(0.66, 22),
-      new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.50, depthWrite: false }),
+      new THREE.CircleGeometry(0.46, 24),
+      new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.56, depthWrite: false }),
     );
     sh.rotation.x = -Math.PI / 2;
-    sh.position.y = 0.032;
+    sh.position.y = 0.028;
     scene.add(sh);
     shadows.push(sh);
 
     const aura = new THREE.Mesh(
-      new THREE.RingGeometry(0.56, 0.70, 28),
+      new THREE.RingGeometry(0.56, 0.72, 28),
       new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
     );
     aura.rotation.x = -Math.PI / 2;
-    aura.position.y = 0.04;
+    aura.position.y = 0.036;
     scene.add(aura);
     auras.push(aura);
 
     const slash = new THREE.Mesh(
-      new THREE.TorusGeometry(0.86, 0.065, 6, 18, Math.PI * 0.92),
-      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.TorusGeometry(0.92, 0.065, 6, 20, Math.PI * 0.92),
+      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     slash.visible = false;
     scene.add(slash);
@@ -504,7 +642,7 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
 
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.24, 2.8, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     pillar.visible = false;
     scene.add(pillar);
@@ -514,15 +652,15 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
   // Radial EX Super ground shockwave ring (pooled).
   const shockwave = new THREE.Mesh(
     new THREE.RingGeometry(0.65, 1.05, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
   shockwave.rotation.x = -Math.PI / 2;
-  shockwave.position.y = 0.06;
+  shockwave.position.y = 0.055;
   shockwave.visible = false;
   scene.add(shockwave);
   let shockLife = 0;
 
-  // Pooled energy projectiles (max 4 visible) with signature fighter silhouettes.
+  // Pooled signature energy projectiles (max 4 visible).
   const projPool = [];
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Group();
@@ -561,7 +699,7 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
   const sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
   const sparks = [];
   for (let i = 0; i < 48; i++) {
-    const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0 }));
+    const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.visible = false;
     scene.add(m);
     sparks.push({ m, vx: 0, vy: 0, vz: 0, life: 0, max: 1 });
@@ -600,7 +738,8 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
       slashArcs[i].visible = false;
       upperPillars[i].life = 0;
       upperPillars[i].mesh.visible = false;
-      setPose(rigs[i], heroGuardPose(0), 1);
+      if (rigs[i].isSkeletal) rigs[i].resetPose(0.25 + i * 0.55);
+      else setPose(rigs[i], heroGuardPose(0), 1);
     }
   }
 
@@ -609,15 +748,15 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
     if (mode === "play" || mode === "ready") clock += step;
     const st = sim.state;
 
-    // Drain newly emitted combat VFX events.
+    // Drain combat VFX events.
     if (st.tick !== lastEventTick) {
       lastEventTick = st.tick;
       for (const ev of st.events) {
-        if (ev.type === "hit") spawnBurst(ev.x, ev.y, 0xffd25a, 10, 5.2);
-        else if (ev.type === "superhit") spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 7.8);
-        else if (ev.type === "block") spawnBurst(ev.x, ev.y, 0x8ef0ff, 8, 3.8);
+        if (ev.type === "hit") spawnBurst(ev.x, ev.y, 0xffd25a, 12, 5.4);
+        else if (ev.type === "superhit") spawnBurst(ev.x, ev.y, accents[ev.owner], 22, 8.0);
+        else if (ev.type === "block") spawnBurst(ev.x, ev.y, 0x8ef0ff, 9, 3.8);
         else if (ev.type === "super") {
-          spawnBurst(ev.x, ev.y, accents[ev.owner], 16, 5.2);
+          spawnBurst(ev.x, ev.y, accents[ev.owner], 18, 5.4);
           shockwave.position.x = ev.x;
           shockwave.material.color.set(accents[ev.owner]);
           shockwave.scale.setScalar(0.5);
@@ -628,47 +767,47 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
           up.mesh.position.set(ev.x, 1.35, 0);
           up.mesh.visible = true;
           up.life = 0.28;
-          spawnBurst(ev.x, 0.5, accents[ev.owner], 9, 4.0);
+          spawnBurst(ev.x, 0.5, accents[ev.owner], 10, 4.2);
         } else if (ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 10, 4.0);
         else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 5, 2.2);
       }
     }
 
-    // Update fighters.
+    // Update fighters (real CC0 skeletal animation when online, procedural fallback offline).
     for (let i = 0; i < 2; i++) {
       const f = st.fighters[i];
       const rig = rigs[i];
-      const readyOffset = mode === "ready" ? (i === 0 ? -1.06 : 1.06) : f.x;
+      const readyOffset = mode === "ready" ? (i === 0 ? -1.16 : 1.16) : f.x;
       rig.root.position.set(readyOffset, f.y, 0);
-      const yawBias = mode === "ready" ? 0.34 : 0.18;
+      const yawBias = mode === "ready" ? 0.42 : 0.22;
       rig.root.rotation.y = f.facing > 0 ? Math.PI / 2 - yawBias : -Math.PI / 2 + yawBias;
-      setPose(rig, computePose(f, clock), step > 0 ? clamp(step * 18, 0.18, 0.65) : 1);
 
-      // Dynamic sash & split MK loincloth sway (hangs naturally under gravity, whips when dashing).
-      const sway = Math.sin(clock * 5.6 + i * 1.9) * 0.09 + Math.abs(f.vx) * 0.11;
-      rig.scarfA.rotation.x = 0.08 + sway;
-      rig.scarfB.rotation.x = 0.08 + sway * 1.2;
-      rig.scarfA.rotation.z = Math.cos(clock * 4.0 + i) * 0.07;
-      const kickLift = f.state === "attack" && (f.move === "heavy" || f.move === "jab3" || f.move === "sweep" || f.move === "airKick") ? 0.34 : 0;
-      rig.loinFront.rotation.x = -0.10 - kickLift - Math.abs(f.vx) * 0.04 + Math.sin(clock * 5.2 + i) * 0.04;
-      rig.loinBack.rotation.x = 0.14 + Math.abs(f.vx) * 0.06 + Math.cos(clock * 4.8 + i) * 0.05;
+      if (rig.isSkeletal) {
+        rig.updatePose(f, step, mode);
+      } else {
+        setPose(rig, computePose(f, clock), step > 0 ? clamp(step * 18, 0.18, 0.65) : 1);
+        const sway = Math.sin(clock * 5.6 + i * 1.9) * 0.09 + Math.abs(f.vx) * 0.11;
+        rig.scarfA.rotation.x = 0.08 + sway;
+        rig.scarfB.rotation.x = 0.08 + sway * 1.2;
+        rig.scarfA.rotation.z = Math.cos(clock * 4.0 + i) * 0.07;
+        const kickLift = f.state === "attack" && (f.move === "heavy" || f.move === "jab3" || f.move === "sweep" || f.move === "airKick") ? 0.34 : 0;
+        rig.loinFront.rotation.x = -0.10 - kickLift - Math.abs(f.vx) * 0.04 + Math.sin(clock * 5.2 + i) * 0.04;
+        rig.loinBack.rotation.x = 0.14 + Math.abs(f.vx) * 0.06 + Math.cos(clock * 4.8 + i) * 0.05;
+      }
 
       // Hit-flash emissive tint.
       const flashing = f.flash > 0 && (f.flash % 2 === 0);
       for (let k = 0; k < rig.flashMats.length; k++) {
         rig.flashMats[k].emissive.copy(flashing ? FLASH_WHITE : rig.baseEmissive[k]);
-        rig.flashMats[k].emissiveIntensity = flashing ? 0.95 : rig.baseEmissiveInt[k];
+        rig.flashMats[k].emissiveIntensity = flashing ? 0.90 : rig.baseEmissiveInt[k];
       }
 
-      // Ground contact shadow & EX-ready aura ring.
       shadows[i].position.x = readyOffset;
-      const shScale = clamp(1 - f.y * 0.16, 0.45, 1.08);
-      shadows[i].scale.setScalar(shScale);
+      shadows[i].scale.setScalar(clamp(1 - f.y * 0.16, 0.45, 1.12));
       auras[i].position.x = readyOffset;
-      auras[i].material.opacity = f.meter >= MAX_METER ? 0.52 + 0.28 * Math.sin(clock * 9) : 0;
+      auras[i].material.opacity = f.meter >= MAX_METER ? 0.54 + 0.28 * Math.sin(clock * 9) : 0;
       auras[i].scale.setScalar(1 + 0.08 * Math.sin(clock * 8));
 
-      // Kinetic strike slash arc on active melee frames.
       const slash = slashArcs[i];
       if (mode === "play" && f.state === "attack" && f.move && f.move !== "special" && f.move !== "grab" && f.move !== "jab1") {
         const m = MOVES[f.move];
@@ -676,8 +815,8 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
         slash.visible = inActive;
         if (inActive) {
           const frac = clamp((f.frame - (m.startup - 1)) / (m.active + 3), 0, 1);
-          const sweepY = f.move === "sweep" ? 0.34 : f.move === "upper" ? 1.45 : 1.05;
-          slash.position.set(f.x + f.facing * (0.45 + frac * 0.42), f.y + sweepY, 0.14);
+          const sweepY = f.move === "sweep" ? 0.34 : f.move === "upper" ? 1.45 : 1.08;
+          slash.position.set(f.x + f.facing * (0.48 + frac * 0.42), f.y + sweepY, 0.16);
           slash.scale.setScalar(f.move === "super" ? 1.65 : f.move === "heavy" || f.move === "jab3" ? 1.18 : 0.92);
           slash.rotation.set(f.move === "sweep" ? Math.PI * 0.44 : 0.25, 0, f.facing > 0 ? -0.9 + frac * 1.4 : Math.PI + 0.9 - frac * 1.4);
           slash.material.opacity = (1 - frac * 0.72) * 0.85;
@@ -686,11 +825,10 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
         slash.visible = false;
       }
 
-      // Uppercut vertical energy pillar decay.
       const up = upperPillars[i];
       if (up.life > 0) {
         up.life -= step;
-        if (up.life <= 0) { up.mesh.visible = false; }
+        if (up.life <= 0) up.mesh.visible = false;
         else {
           const u = up.life / 0.28;
           up.mesh.material.opacity = u * 0.55;
@@ -711,7 +849,7 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
       }
     }
 
-    // Update signature projectiles per fighter.
+    // Update signature projectiles.
     for (let i = 0; i < projPool.length; i++) {
       const slot = projPool[i];
       const p = st.projectiles[i];
@@ -754,58 +892,60 @@ export function createGame({ scene, camera, seed = 721, options = {}, reducedMot
       sp.m.scale.setScalar(0.35 + u * 0.9);
     }
 
-    // Super flash pulse, flickering iron fire braziers & drifting embers / rain.
+    // Super flash, flickering stone fire braziers, drifting ground mist & embers/rain.
     env.superLight.intensity = st.superFlash > 0 ? (st.superFlash / 18) * 14 : 0;
     for (let i = 0; i < env.flames.length; i++) {
       const fl = env.flames[i];
       for (let t = 0; t < fl.tongues.length; t++) {
-        const m = fl.tongues[t];
-        const wave = reducedMotion ? 1 : 0.84 + 0.28 * Math.sin(clock * (12 + t * 2.5) + fl.phase + t * 1.4);
-        const base = t === 0 ? 0.78 : 0.92 + (t % 2) * 0.16;
-        m.scale.set(base * (0.94 + wave * 0.08), base * wave, base * (0.94 + wave * 0.08));
+        const item = fl.tongues[t];
+        const wave = reducedMotion ? 1 : 0.86 + 0.24 * Math.sin(clock * (11 + t * 2.7) + fl.phase + t * 1.4);
+        item.m.scale.set(item.sx * (0.94 + wave * 0.08), item.sy * wave, 1);
       }
     }
     for (let i = 0; i < env.brazierLights.length; i++) {
-      env.brazierLights[i].intensity = reducedMotion ? 4.2 : 3.8 + 0.95 * Math.sin(clock * 14.5 + i * 2.4);
+      env.brazierLights[i].intensity = reducedMotion ? 4.8 : 4.2 + 1.05 * Math.sin(clock * 14.5 + i * 2.4);
+    }
+    for (const ms of env.mists) {
+      if (!reducedMotion) ms.sp.position.x = ms.baseX + Math.sin(clock * ms.speed + ms.baseX) * 1.6;
     }
     const mp = env.motes.geometry.attributes.position;
     for (let i = 0; i < mp.count; i++) {
-      let y = mp.getY(i) + step * (env.isRain ? -(3.4 + (i % 3) * 0.9) : (0.52 + (i % 3) * 0.20));
+      let y = mp.getY(i) + step * (env.isRain ? -(4.2 + (i % 3) * 1.1) : (0.52 + (i % 3) * 0.20));
       if (y > 6.5) y = 0;
       else if (y < 0) y = 6.5;
       mp.setY(i, y);
     }
     mp.needsUpdate = true;
 
-    // Dynamic 2.5D fighting camera (dramatic closer hero face-off in ready view).
+    // Dynamic 2.5D fighting camera (cinematic hero face-off in ready view).
     const portrait = camera.aspect < 1;
     if (mode === "ready") {
-      const dist = portrait ? 6.6 : 4.10;
-      const sway = reducedMotion ? 0 : Math.sin(clock * 0.65) * 0.28;
+      const dist = portrait ? 6.5 : 4.20;
+      const sway = reducedMotion ? 0 : Math.sin(clock * 0.65) * 0.26;
       camera.fov = portrait ? 48 : 40;
-      camera.position.set(sway, 1.50, dist);
-      camera.lookAt(0, 1.14, -0.4);
+      camera.position.set(sway, 1.46, dist);
+      camera.lookAt(0, 1.06, -0.35);
       camera.updateProjectionMatrix();
       return;
     }
     const [p1, p2] = st.fighters;
     const midX = (p1.x + p2.x) * 0.5;
-    const midY = Math.max(p1.y, p2.y) * 0.35 + 1.28;
+    const midY = Math.max(p1.y, p2.y) * 0.35 + 1.24;
     const gap = Math.abs(p2.x - p1.x);
     const superZoom = st.superFlash > 0 && !reducedMotion ? (st.superFlash / 18) * 0.65 : 0;
-    const targetZ = clamp((portrait ? 7.2 : 5.0) + gap * (portrait ? 0.92 : 0.68) - superZoom, portrait ? 6.8 : 4.8, portrait ? 13.8 : 10.6);
+    const targetZ = clamp((portrait ? 7.0 : 4.9) + gap * (portrait ? 0.90 : 0.66) - superZoom, portrait ? 6.6 : 4.6, portrait ? 13.6 : 10.4);
     const targetX = clamp(midX, -3.2, 3.2);
     const shakeAmp = reducedMotion ? 0 : st.shake;
     const sx = shakeAmp ? Math.sin(clock * 95) * shakeAmp : 0;
     const sy = shakeAmp ? Math.cos(clock * 117) * shakeAmp * 0.7 : 0;
-    camera.fov = 46;
+    camera.fov = 45;
     const smooth = step > 0 ? clamp(step * 10, 0.12, 0.45) : 1;
     camera.position.set(
       lerp(camera.position.x, targetX, smooth) + sx,
-      lerp(camera.position.y, midY + 0.72, smooth) + sy,
+      lerp(camera.position.y, midY + 0.68, smooth) + sy,
       lerp(camera.position.z, targetZ, smooth),
     );
-    camera.lookAt(targetX, midY, -0.4);
+    camera.lookAt(targetX, midY, -0.35);
     camera.updateProjectionMatrix();
   }
 
