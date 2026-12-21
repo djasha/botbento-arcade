@@ -35,7 +35,8 @@ export function mountFightHud(root) {
         <div class="fh-ex"><div class="fh-ex-fill"></div></div>
       </div>
       <div class="fh-combo" hidden></div>
-    </div>`;
+    </div>
+    <div class="fh-banner" hidden></div>`;
   root.append(el);
 
   const side = (cls) => {
@@ -59,8 +60,10 @@ export function mountFightHud(root) {
   const sides = [side(".fh-left"), side(".fh-right")];
   const roundEl = el.querySelector(".fh-round");
   const clockEl = el.querySelector(".fh-clock");
+  const bannerEl = el.querySelector(".fh-banner");
   let lastRound = -1;
   let lastSecs = -1;
+  let lastBanner = "";
 
   function updateSide(s, data, wins) {
     if (s.lastName !== data.name) {
@@ -114,6 +117,15 @@ export function mountFightHud(root) {
         lastSecs = snap.secs;
         clockEl.textContent = String(snap.secs).padStart(2, "0");
         clockEl.classList.toggle("low", snap.secs <= 10);
+      }
+      const nextBanner = snap.banner || "";
+      if (lastBanner !== nextBanner) {
+        lastBanner = nextBanner;
+        bannerEl.hidden = !nextBanner;
+        if (nextBanner) {
+          bannerEl.textContent = nextBanner;
+          bannerEl.dataset.kind = nextBanner === "K.O.!" ? "ko" : nextBanner === "EX SUPER!" ? "super" : "round";
+        }
       }
     },
     destroy() {

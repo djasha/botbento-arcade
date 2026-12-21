@@ -9,7 +9,8 @@ Original 2.5D/3D martial-arts fighting game built for BotBento Arcade's fixed-60
 - `assets.js` — Browser asset loader and `THREE.AnimationMixer` skeletal combat controller binding the four rigged PBR fighter GLBs (`public/ironveil/{kaelen,nadia,tariq,vesper}.glb`), 17 CC0 Mesh2Motion combat motion clips (`public/ironveil/anims.json`), and Poly Haven CC0 environment props, PBR textures, and 360° skies (`public/ironveil/props.glb`, `public/ironveil/tex/`). Falls back cleanly in Node exports and single-file offline HTML.
 - `fighter-mesh.js` — Offline/Node fallback procedural sculpted fighter rig (used for texture-free `public/artifacts/ironveil.glb` export and `offline/ironveil.html`).
 - `textures.js` — Offline/Node procedural PBR map & reflection fallback.
-- `hud.js` — Mirrored fighting-game HUD (twin lifebars, round pips, timer, EX gauges, combo badges, signature move callouts) and live 3D fighter/stage launch chips.
+- `post.js` — Opt-in HDR `EffectComposer` pipeline (`RenderPass`, `UnrealBloomPass`, filmic vignette & split-tone grade `ShaderPass`, `OutputPass`) registered via `stage.setDraw`.
+- `hud.js` — Mirrored fighting-game HUD (twin lifebars, round pips, timer, EX gauges, combo badges, animated round/KO/super callouts) and live 3D fighter/stage launch chips.
 - `index.js` — Three.js cinematic ACES Filmic arenas with Poly Haven CC0 stone/roof PBR materials, sculpted stone fire pits, guardian statues, temple lanterns, cliff outcrops, pagoda architecture, ground mist, skeletal fighting animations, signature projectiles, VFX, `botPolicy`, `fightHud`, `prepare()`, `createShowcaseAsset()`, and `createAsset()`.
 - `meta.js` — Gallery metadata, controls, and scoring text.
 - `ironveil.test.mjs` — Deterministic Node unit tests (solo, 2P combat, lockstep PvP, disconnect fallback, split keyboard, Worker PvP relay).

@@ -17,16 +17,30 @@ export function createStage(canvas, quality) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(56, 1, 0.08, 1800);
+  let customDraw = null;
+  function setDraw(fn) {
+    if (customDraw && customDraw !== fn) customDraw.dispose?.();
+    customDraw = fn || null;
+  }
   function resize() {
     const width = Math.max(1, Math.floor(canvas.clientWidth));
     const height = Math.max(1, Math.floor(canvas.clientHeight));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height))));
+    const dpr = Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
+    customDraw?.resize?.(width, height, dpr);
   }
-  function draw() { renderer.render(scene, camera); }
+  function draw() {
+    if (customDraw) customDraw();
+    else renderer.render(scene, camera);
+  }
   function clear() {
+    if (customDraw) {
+      customDraw.dispose?.();
+      customDraw = null;
+    }
     const seen = new Set();
     function release(o) {
       if (!o || seen.has(o)) return;
@@ -54,5 +68,5 @@ export function createStage(canvas, quality) {
     clear();renderer.dispose();
   }
   resize();
-  return { renderer, scene, camera, resize, draw, clear, dispose, quality };
+  return { renderer, scene, camera, resize, draw, setDraw, clear, dispose, quality };
 }

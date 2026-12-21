@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-20",
-      "latestSha": "103f191",
+      "updatedAt": "2026-12-21",
+      "latestSha": "8cad1ad",
       "commits": [
+        {
+          "sha": "8cad1ad",
+          "date": "2026-12-21",
+          "summary": "Source rigged PBR fighters, CC0 combat motions, and Poly Haven arenas for Ironveil Duel"
+        },
         {
           "sha": "103f191",
           "date": "2026-12-20",

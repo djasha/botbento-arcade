@@ -218,6 +218,11 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 .fh-round{font-size:9px;font-weight:800;letter-spacing:.12em;color:#ffd87a;line-height:1}
 .fh-clock{font-size:24px;font-weight:850;line-height:1.05;color:#fff;font-variant-numeric:tabular-nums}
 .fh-clock.low{color:#ff5b5b}
+.fh-banner{position:absolute;top:calc(100% + 14px);left:50%;transform:translateX(-50%);padding:4px 18px;border-radius:10px;font-size:clamp(18px,3.2vw,34px);font-weight:900;letter-spacing:.12em;color:#fff6d6;background:linear-gradient(90deg,#0000,#0c0e14cc 20%,#0c0e14cc 80%,#0000);text-shadow:0 3px 18px #ff7a1f,0 2px 6px #000;pointer-events:none;white-space:nowrap;animation:fh-pop .22s cubic-bezier(.18,.89,.32,1.28)}
+.fh-banner[hidden]{display:none}
+.fh-banner[data-kind=ko]{color:#ffe28a;text-shadow:0 0 26px #ff2e2e,0 3px 10px #000}
+.fh-banner[data-kind=super]{color:#e9f8ff;text-shadow:0 0 26px #38d6ff,0 3px 10px #000}
+@keyframes fh-pop{from{opacity:0;transform:translateX(-50%) scale(.76)}to{opacity:1;transform:translateX(-50%) scale(1)}}
 .duel-pick{display:grid;gap:7px;margin-top:12px;max-width:520px}
 .duel-pick-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .duel-pick-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#d8dbe4;text-shadow:0 1px 4px #000;min-width:54px}

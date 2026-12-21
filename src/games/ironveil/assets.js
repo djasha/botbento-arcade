@@ -187,6 +187,7 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
   const baseEmissiveInt = [];
   let hipsBone = null;
   let spine2Bone = null;
+  let leftHandBone = null;
   let rightHandBone = null;
   let leftFootBone = null;
   let rightFootBone = null;
@@ -207,6 +208,7 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
     if (o.isBone) {
       if (o.name === "Hips") hipsBone = o;
       else if (o.name === "Spine2") spine2Bone = o;
+      else if (o.name === "LeftHand") leftHandBone = o;
       else if (o.name === "RightHand") rightHandBone = o;
       else if (o.name === "LeftToeBase" || o.name === "LeftFoot") leftFootBone = o;
       else if (o.name === "RightToeBase" || o.name === "RightFoot") rightFootBone = o;
@@ -238,15 +240,79 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
     o.material = Array.isArray(o.material) ? cloned : cloned[0];
   });
 
-  // Attach Kaelen's real Poly Haven CC0 sculpted antique katana cleanly behind his back.
+  // Signature mounted / hand-held weapons anchored cleanly to live skeletal bones!
+  const invScale = 1 / Math.max(0.001, model.children[0]?.scale?.y || 1);
+  const handAuras = [];
+
   if (profile.id === "kaelen" && spine2Bone) {
+    // Kaelen: sculpted Poly Haven CC0 antique katana seated cleanly behind his back cloak.
     const katana = getClonedProp("prop_katana");
     if (katana) {
-      const invScale = 1 / Math.max(0.001, model.children[0]?.scale?.y || 1);
       katana.scale.setScalar(0.92 * invScale);
-      katana.position.set(0.04 * invScale, -0.02 * invScale, -0.22 * invScale);
-      katana.rotation.set(0.06, 0.10, -0.72);
+      katana.position.set(0.02 * invScale, -0.08 * invScale, -0.25 * invScale);
+      katana.rotation.set(0.02, 0.08, -0.68);
       spine2Bone.add(katana);
+    }
+  } else if (profile.id === "nadia" && leftHandBone && rightHandBone) {
+    // Nadia: twin sleek steel & cryo-edged kunoichi combat daggers held cleanly in both hands!
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xbcd0e0, metalness: 0.88, roughness: 0.22 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x18202c, metalness: 0.15, roughness: 0.72 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 1.9, roughness: 0.18 });
+    for (const [bone, side] of [[leftHandBone, -1], [rightHandBone, 1]]) {
+      const kunai = new THREE.Group();
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.14, 8), gripMat);
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.012, 0.026), steelMat);
+      guard.position.y = 0.075;
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.34, 4), steelMat);
+      blade.scale.set(0.32, 1, 1.15);
+      blade.position.y = 0.25;
+      const rune = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.24, 0.014), edgeMat);
+      rune.position.set(0, 0.21, 0.014);
+      kunai.add(grip, guard, blade, rune);
+      kunai.scale.setScalar(invScale);
+      kunai.position.set(side * 0.02 * invScale, 0.07 * invScale, 0.02 * invScale);
+      kunai.rotation.set(Math.PI * 0.45, 0, side * 0.18);
+      bone.add(kunai);
+    }
+  } else if (profile.id === "tariq" && spine2Bone) {
+    // Tariq: massive dark-iron runed double-bladed crescent battleaxe strapped diagonally across his back!
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b3842, metalness: 0.84, roughness: 0.30 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd49d3a, metalness: 0.86, roughness: 0.26 });
+    const runeMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 1.65 });
+    const axe = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.024, 1.18, 8), new THREE.MeshStandardMaterial({ color: 0x261a14, roughness: 0.78 }));
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.14, 8), brassMat);
+    collar.position.y = 0.36;
+    const headShape = new THREE.Shape();
+    headShape.moveTo(0, -0.09);
+    headShape.quadraticCurveTo(0.18, -0.22, 0.26, -0.14);
+    headShape.quadraticCurveTo(0.20, 0, 0.26, 0.14);
+    headShape.quadraticCurveTo(0.18, 0.22, 0, 0.09);
+    headShape.quadraticCurveTo(-0.18, 0.22, -0.26, 0.14);
+    headShape.quadraticCurveTo(-0.20, 0, -0.26, -0.14);
+    headShape.quadraticCurveTo(-0.18, -0.22, 0, -0.09);
+    const headGeo = new THREE.ExtrudeGeometry(headShape, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2 });
+    headGeo.translate(0, 0, -0.011);
+    const head = new THREE.Mesh(headGeo, ironMat);
+    head.position.y = 0.38;
+    head.rotation.y = Math.PI * 0.42;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), runeMat);
+    core.position.set(0, 0.38, 0);
+    core.scale.set(0.75, 1.25, 0.75);
+    axe.add(shaft, collar, head, core);
+    axe.scale.setScalar(invScale);
+    axe.position.set(0.0 * invScale, -0.02 * invScale, -0.24 * invScale);
+    axe.rotation.set(0.08, 0.18, -0.78);
+    spine2Bone.add(axe);
+  } else if (profile.id === "vesper" && leftHandBone && rightHandBone) {
+    // Vesper: dark arcane violet shadow-orbs hovering in her palms (bloom brightly on attacks!).
+    const orbMat = new THREE.MeshStandardMaterial({ color: 0xe6b8ff, emissive: accentCol, emissiveIntensity: 2.4, roughness: 0.1 });
+    for (const bone of [leftHandBone, rightHandBone]) {
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 1), orbMat);
+      orb.scale.setScalar(invScale);
+      orb.position.set(0, 0.08 * invScale, 0.03 * invScale);
+      bone.add(orb);
+      handAuras.push(orb);
     }
   }
 
@@ -311,6 +377,7 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
     model,
     mixer,
     rightHandBone,
+    handAuras,
     flashMats,
     baseEmissive,
     baseEmissiveInt,

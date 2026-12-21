@@ -3,6 +3,7 @@ import { ARENA_HALF, MAX_METER, MOVES, createDuel, duelInput } from "./duel.js";
 import { FIGHTERS, pickFighter, pickStage } from "./roster.js";
 import { buildMortalFighterRig } from "./fighter-mesh.js";
 import { buildArenaEnvMap, getCombatMaps } from "./textures.js";
+import { createIronveilComposer } from "./post.js";
 import {
   createSkeletalFighter,
   getClonedProp,
@@ -229,6 +230,71 @@ function buildPagodaRoof(w, d, h, roofMat, trimMat) {
   return g;
 }
 
+// Glowing volcanic magma river shader for Basalt Crucible chasm (blooms cleanly via UnrealBloomPass!).
+function buildLavaChasm() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+        return v;
+      }
+      void main() {
+        vec2 uv = vUv * vec2(10.0, 8.0);
+        float flow = fbm(uv + vec2(uTime * 0.14, uTime * 0.08));
+        float veins = fbm(uv * 1.9 + vec2(flow * 1.6, -uTime * 0.12));
+        float hot = smoothstep(0.42, 0.78, veins);
+        vec3 crust = vec3(0.07, 0.02, 0.015);
+        vec3 magma = mix(vec3(1.1, 0.24, 0.03), vec3(2.1, 0.95, 0.22), smoothstep(0.55, 0.92, veins));
+        vec3 col = mix(crust, magma, hot);
+        // Distance fade cleanly into fog horizon.
+        float edge = smoothstep(0.52, 0.08, length(vUv - 0.5));
+        gl_FragColor = vec4(col * (0.35 + edge * 0.85), 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(140, 100), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -3.8;
+  return { mesh, mat };
+}
+
+// Grand crimson-lacquered Torii sanctuary gate spanning the Lantern Courtyard chasm.
+function buildToriiGate(timberMat, roofMat, trimMat, glowMat) {
+  const g = new THREE.Group();
+  for (const s of [-1, 1]) {
+    addMesh(g, new THREE.CylinderGeometry(0.28, 0.34, 7.6, 10), timberMat, s * 3.8, 3.8, 0);
+    addMesh(g, new THREE.CylinderGeometry(0.46, 0.52, 0.9, 10), roofMat, s * 3.8, 0.45, 0);
+  }
+  // Curved kasagi top lintel + nuki tie beam.
+  addMesh(g, new THREE.BoxGeometry(10.8, 0.48, 0.82), timberMat, 0, 7.55, 0);
+  addMesh(g, new THREE.BoxGeometry(11.4, 0.22, 0.96), roofMat, 0, 7.90, 0);
+  for (const s of [-1, 1]) {
+    addMesh(g, new THREE.BoxGeometry(1.5, 0.36, 0.88), roofMat, s * 5.65, 8.05, 0, 0, 0, s * 0.28);
+  }
+  addMesh(g, new THREE.BoxGeometry(9.2, 0.34, 0.52), timberMat, 0, 6.25, 0);
+  addMesh(g, new THREE.BoxGeometry(0.82, 1.12, 0.28), timberMat, 0, 6.90, 0.14);
+  addMesh(g, new THREE.BoxGeometry(0.62, 0.86, 0.08), trimMat, 0, 6.90, 0.28);
+  return g;
+}
+
 function buildArenaStage(scene, stage, renderer) {
   const hasReal = Boolean(getIronveilAssets());
   const stageKey = stage.id === "storm-dojo" ? "storm" : stage.id === "basalt-crucible" ? "crucible" : "courtyard";
@@ -318,6 +384,16 @@ function buildArenaStage(scene, stage, renderer) {
   superLight.position.set(0, 3.2, 2.8);
   scene.add(superLight);
 
+  const lightningLight = stageKey === "storm" ? new THREE.DirectionalLight(0xcfe8ff, 0) : null;
+  if (lightningLight) {
+    lightningLight.position.set(2, 16, -12);
+    scene.add(lightningLight);
+  }
+
+  const hitLight = new THREE.PointLight(0xffd25a, 0, 8.5);
+  hitLight.position.set(0, 1.3, 0.9);
+  scene.add(hitLight);
+
   // Photogrammetry PBR materials (Poly Haven CC0 when online, procedural fallback offline).
   const fallbackMaps = getCombatMaps();
   const wetFloor = stageKey === "storm";
@@ -333,6 +409,12 @@ function buildArenaStage(scene, stage, renderer) {
     roughnessMap: getClonedTex("wall_stone_rough", 2, 2),
     normalScale: 1.1,
   } : fallbackMaps.stone;
+  const curbMaps = hasReal ? {
+    map: getClonedTex("wall_stone_diff", 7, 0.35),
+    normalMap: getClonedTex("wall_stone_nor", 7, 0.35),
+    roughnessMap: getClonedTex("wall_stone_rough", 7, 0.35),
+    normalScale: 1.0,
+  } : fallbackMaps.stone;
   const roofMaps = hasReal ? {
     map: getClonedTex("roof_tiles_diff", 4, 1.5),
     normalMap: getClonedTex("roof_tiles_nor", 4, 1.5),
@@ -341,48 +423,77 @@ function buildArenaStage(scene, stage, renderer) {
   } : fallbackMaps.stone;
 
   const floorTint = stageKey === "storm" ? 0x8aa2be : stageKey === "crucible" ? 0xb58672 : 0xb59b8a;
-  const floorMat = pbr(hasReal ? floorTint : stage.floor, wetFloor ? 0.30 : 0.12, wetFloor ? 0.34 : 0.74, 0x000000, 0, floorMaps);
+  const floorMat = pbr(hasReal ? floorTint : stage.floor, wetFloor ? 0.32 : 0.12, wetFloor ? 0.30 : 0.74, 0x000000, 0, floorMaps);
   const stoneMat = pbr(hasReal ? (stageKey === "storm" ? 0x627086 : 0x7b6a64) : stage.stone, 0.12, 0.82, 0x000000, 0, wallMaps);
-  const stoneTrim = pbr(hasReal ? (stageKey === "storm" ? 0x455269 : 0x5c4b44) : stage.stoneLight, 0.16, 0.74, 0x000000, 0, wallMaps);
+  const stoneTrim = pbr(hasReal ? (stageKey === "storm" ? 0x455269 : 0x5c4b44) : stage.stoneLight, 0.16, 0.74, 0x000000, 0, curbMaps);
   const roofMat = pbr(hasReal ? (stageKey === "storm" ? 0x475c7a : 0x6e433a) : stage.stoneLight, 0.14, 0.68, 0x000000, 0, roofMaps);
-  const timberMat = pbr(stageKey === "storm" ? 0x1b2438 : 0x3b1614, 0.10, 0.64);
-  const inlayMat = pbr(stage.inlay, 0.88, 0.24, stage.inlay, 0.34);
+  const timberMat = pbr(stageKey === "storm" ? 0x1b2438 : 0x4b1512, 0.10, 0.62);
+  const inlayMat = new THREE.MeshStandardMaterial({
+    color: stage.inlay, metalness: 0.90, roughness: 0.36, emissive: stage.inlay, emissiveIntensity: 0.20,
+    transparent: true, opacity: 0.78,
+  });
+  const grooveMat = new THREE.MeshStandardMaterial({ color: 0x0c0b0e, roughness: 0.95, transparent: true, opacity: 0.45 });
   const archTrimMat = pbr(stage.inlay, 0.82, 0.28, stage.inlay, 0.12);
-  const bannerHex = stageKey === "storm" ? "#12213d" : stageKey === "crucible" ? "#451012" : "#591419";
-  const bannerMat = pbr(bannerHex, 0.06, 0.86, 0x000000, 0, fallbackMaps.cloth);
-  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 2.0);
-  const flameOuterMat = new THREE.MeshBasicMaterial({ color: stage.glow, transparent: true, opacity: 0.50, blending: THREE.AdditiveBlending, depthWrite: false });
-  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 2.2);
   const pitMat = new THREE.MeshBasicMaterial({ color: stage.pit });
 
-  // Grand Raised Stone Temple Dueling Bridge with beveled masonry curbs & recessed bronze dueling ring.
+  // Grand Raised Stone Temple Dueling Bridge with carved baluster parapet (zero stretched box walls!).
   addMesh(scene, new THREE.BoxGeometry(15.6, 1.3, 6.8), stoneMat, 0, -0.68, -0.45);
   addMesh(scene, new THREE.BoxGeometry(14.2, 0.14, 5.2), floorMat, 0, -0.05, 0);
-  // Carved front & rear bridge stone copings.
-  addMesh(scene, new THREE.BoxGeometry(14.8, 0.26, 0.44), stoneTrim, 0, 0.05, 2.55);
-  addMesh(scene, new THREE.BoxGeometry(14.8, 0.46, 0.54), stoneTrim, 0, 0.21, -2.58);
-  // Stepped masonry plinths under bridge.
+  // Front stone curb.
+  addMesh(scene, new THREE.BoxGeometry(14.8, 0.24, 0.42), stoneTrim, 0, 0.04, 2.56);
+  // Open carved stone baluster parapet along rear bridge edge (lets glowing chasm/sunset shine through!).
+  addMesh(scene, new THREE.BoxGeometry(14.8, 0.16, 0.46), stoneTrim, 0, 0.08, -2.58);
+  addMesh(scene, new THREE.BoxGeometry(14.8, 0.12, 0.48), stoneTrim, 0, 0.54, -2.58);
+  const balusterGeo = new THREE.CylinderGeometry(0.068, 0.088, 0.38, 8);
+  for (let bx = -6.8; bx <= 6.81; bx += 0.85) {
+    // Skip spaces occupied by the 4 brazier pedestals.
+    if (Math.abs(Math.abs(bx) - 2.55) < 0.42 || Math.abs(Math.abs(bx) - 4.8) < 0.42) continue;
+    addMesh(scene, balusterGeo, stoneMat, bx, 0.33, -2.58);
+  }
+  // Stepped masonry bridge piers descending into the chasm.
   for (const sx of [-5.8, -2.0, 2.0, 5.8]) {
     addMesh(scene, new THREE.BoxGeometry(1.15, 4.4, 1.25), stoneMat, sx, -2.9, 2.1);
   }
-  // Engraved bronze dueling circle + stage boundary inlays.
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.85, 2.02, 48), inlayMat);
+  // Weathered inlaid antique-bronze dueling circle with dark recessed stone groove.
+  const groove = new THREE.Mesh(new THREE.RingGeometry(1.80, 2.08, 48), grooveMat);
+  groove.rotation.x = -Math.PI / 2;
+  groove.position.y = 0.023;
+  scene.add(groove);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.87, 2.00, 48), inlayMat);
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.025;
+  ring.position.y = 0.026;
   scene.add(ring);
-  const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.68, 32), inlayMat);
+  const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.60, 0.67, 32), inlayMat);
   innerRing.rotation.x = -Math.PI / 2;
-  innerRing.position.y = 0.025;
+  innerRing.position.y = 0.026;
   scene.add(innerRing);
   for (const s of [-1, 1]) {
-    addMesh(scene, new THREE.BoxGeometry(0.16, 0.05, 4.4), inlayMat, s * ARENA_HALF, 0.022, 0);
+    addMesh(scene, new THREE.BoxGeometry(0.14, 0.04, 4.4), inlayMat, s * ARENA_HALF, 0.022, 0);
   }
 
-  // Deep misty chasm / molten crucible basin below bridge.
-  const pit = new THREE.Mesh(new THREE.PlaneGeometry(150, 110), pitMat);
-  pit.rotation.x = -Math.PI / 2;
-  pit.position.y = -4.2;
-  scene.add(pit);
+  // Deep chasm floor: animated blooming lava river on Basalt Crucible, moody pit elsewhere!
+  let lavaMat = null;
+  if (stageKey === "crucible") {
+    const lava = buildLavaChasm();
+    scene.add(lava.mesh);
+    lavaMat = lava.mat;
+    const lavaBounce = new THREE.PointLight(0xff4a14, 7.5, 22);
+    lavaBounce.position.set(0, -1.6, -5.5);
+    scene.add(lavaBounce);
+  } else {
+    const pit = new THREE.Mesh(new THREE.PlaneGeometry(150, 110), pitMat);
+    pit.rotation.x = -Math.PI / 2;
+    pit.position.y = -4.2;
+    scene.add(pit);
+  }
+
+  // Iconic distant Torii Sanctuary Gate on Lantern Courtyard spanning the misty gorge!
+  if (stageKey === "courtyard") {
+    const torii = buildToriiGate(timberMat, roofMat, archTrimMat, glowMat);
+    torii.position.set(0, -1.2, -16.5);
+    scene.add(torii);
+  }
 
   // 4 Carved Stone Braziers seated cleanly along the rear parapet with soft firelight & ember glow!
   const flames = [];
@@ -529,25 +640,40 @@ function buildArenaStage(scene, stage, renderer) {
     }
   }
 
-  // Drifting ambient embers / falling rain streaks.
-  const moteCount = stageKey === "storm" ? 72 : 48;
-  const moteGeo = new THREE.BufferGeometry();
-  const motePos = new Float32Array(moteCount * 3);
-  for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = ((i * 19.7) % 16) - 8;
-    motePos[i * 3 + 1] = (i * 1.37) % 6.5;
-    motePos[i * 3 + 2] = ((i * 11.3) % 8) - 5.2;
+  // Drifting ambient embers (Courtyard/Crucible) OR real 3D slanted falling rain streaks (Storm Dojo)!
+  let motes = null;
+  let rain = null;
+  if (stageKey === "storm") {
+    const drops = 150;
+    const rainPos = new Float32Array(drops * 6);
+    for (let i = 0; i < drops; i++) {
+      const rx = ((i * 19.7) % 18) - 9;
+      const ry = (i * 1.37) % 7.5;
+      const rz = ((i * 11.3) % 9) - 5.2;
+      rainPos[i * 6] = rx; rainPos[i * 6 + 1] = ry; rainPos[i * 6 + 2] = rz;
+      rainPos[i * 6 + 3] = rx - 0.14; rainPos[i * 6 + 4] = ry - 0.52; rainPos[i * 6 + 5] = rz;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+    rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x9fd2ff, transparent: true, opacity: 0.38 }));
+    scene.add(rain);
+  } else {
+    const moteCount = 56;
+    const moteGeo = new THREE.BufferGeometry();
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = ((i * 19.7) % 16) - 8;
+      motePos[i * 3 + 1] = (i * 1.37) % 6.5;
+      motePos[i * 3 + 2] = ((i * 11.3) % 8) - 5.2;
+    }
+    moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
+    motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+      color: stage.glow, size: 0.12, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    scene.add(motes);
   }
-  moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
-  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
-    color: stageKey === "storm" ? 0xaad8ff : stage.glow,
-    size: stageKey === "storm" ? 0.09 : 0.13,
-    transparent: true,
-    opacity: 0.82,
-  }));
-  scene.add(motes);
 
-  return { superLight, lanterns, motes, flames, brazierLights, mists, isRain: stageKey === "storm" };
+  return { superLight, hitLight, lightningLight, lavaMat, lanterns, motes, rain, flames, brazierLights, mists, stageKey };
 }
 
 const MIRROR_ACCENTS = { kaelen: "#29d4ff", nadia: "#ff5a1f", tariq: "#c96bff", vesper: "#e8a838" };
@@ -583,7 +709,7 @@ function resolveStageId(opt) {
   return map[opt] ?? "lantern-courtyard";
 }
 
-export function createGame({ renderer, scene, camera, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+export function createGame({ renderer, scene, camera, setDraw, quality = "high", seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
   const p1Def = pickFighter(resolveFighterId(options.character), 0);
   const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
   const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
@@ -598,6 +724,8 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
   });
   const stageDef = pickStage(resolveStageId(options.environment));
   const env = buildArenaStage(scene, stageDef, renderer);
+  const composer = createIronveilComposer(renderer, scene, camera, env.stageKey, quality !== "low");
+  setDraw?.(composer);
   const p1Accent = options.accent && options.accent !== "#ff5a2f" && options.accent !== "#ff5a1f" && options.accent !== "#e88a1a" ? options.accent : p1Def.accent;
   const isMirror = p2Def.id === p1Def.id;
   const p2Accent = isMirror ? (MIRROR_ACCENTS[p2Def.id] || "#29d4ff") : p2Def.accent;
@@ -611,13 +739,20 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
   const upperPillars = [];
   const accents = [p1Accent, p2Accent];
   const botPrev = [{ action: false, alt: false }, { action: false, alt: false }];
+  const shadowTex = makeSoftGlowTex("rgba(4,5,10,0.82)", "rgba(4,5,10,0.28)");
 
   for (let i = 0; i < 2; i++) {
     scene.add(rigs[i].root);
-    const sh = new THREE.Mesh(
-      new THREE.CircleGeometry(0.46, 24),
-      new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.56, depthWrite: false }),
-    );
+    // Soft radial feathered ambient-occlusion contact shadow (no hard black circle cutouts!).
+    const sh = shadowTex
+      ? new THREE.Mesh(
+          new THREE.PlaneGeometry(1.38, 1.08),
+          new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
+        )
+      : new THREE.Mesh(
+          new THREE.CircleGeometry(0.46, 24),
+          new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.56, depthWrite: false }),
+        );
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.028;
     scene.add(sh);
@@ -724,11 +859,15 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
 
   let clock = 0;
   let lastEventTick = -1;
+  let hitLightLife = 0;
 
   function reset() {
     sim.reset();
     lastEventTick = -1;
     shockLife = 0;
+    hitLightLife = 0;
+    env.hitLight.intensity = 0;
+    composer?.setFlash?.(0);
     shockwave.visible = false;
     botPrev[0] = { action: false, alt: false };
     botPrev[1] = { action: false, alt: false };
@@ -748,15 +887,27 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
     if (mode === "play" || mode === "ready") clock += step;
     const st = sim.state;
 
-    // Drain combat VFX events.
+    // Drain combat VFX events + dynamic hit-impact point light flash.
     if (st.tick !== lastEventTick) {
       lastEventTick = st.tick;
       for (const ev of st.events) {
-        if (ev.type === "hit") spawnBurst(ev.x, ev.y, 0xffd25a, 12, 5.4);
-        else if (ev.type === "superhit") spawnBurst(ev.x, ev.y, accents[ev.owner], 22, 8.0);
-        else if (ev.type === "block") spawnBurst(ev.x, ev.y, 0x8ef0ff, 9, 3.8);
-        else if (ev.type === "super") {
-          spawnBurst(ev.x, ev.y, accents[ev.owner], 18, 5.4);
+        if (ev.type === "hit") {
+          spawnBurst(ev.x, ev.y, 0xffd25a, 14, 5.6);
+          env.hitLight.color.set(0xffcf56);
+          env.hitLight.position.set(ev.x, ev.y, 0.9);
+          hitLightLife = 0.14;
+        } else if (ev.type === "superhit") {
+          spawnBurst(ev.x, ev.y, accents[ev.owner], 26, 8.4);
+          env.hitLight.color.set(accents[ev.owner]);
+          env.hitLight.position.set(ev.x, ev.y, 1.0);
+          hitLightLife = 0.24;
+        } else if (ev.type === "block") {
+          spawnBurst(ev.x, ev.y, 0x8ef0ff, 11, 4.0);
+          env.hitLight.color.set(0x7be8ff);
+          env.hitLight.position.set(ev.x, ev.y, 0.9);
+          hitLightLife = 0.12;
+        } else if (ev.type === "super") {
+          spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 5.6);
           shockwave.position.x = ev.x;
           shockwave.material.color.set(accents[ev.owner]);
           shockwave.scale.setScalar(0.5);
@@ -769,8 +920,14 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
           up.life = 0.28;
           spawnBurst(ev.x, 0.5, accents[ev.owner], 10, 4.2);
         } else if (ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 10, 4.0);
-        else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 5, 2.2);
+        else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 6, 2.4);
       }
+    }
+    if (hitLightLife > 0) {
+      hitLightLife = Math.max(0, hitLightLife - step);
+      env.hitLight.intensity = (hitLightLife / 0.14) * 11.5;
+    } else {
+      env.hitLight.intensity = 0;
     }
 
     // Update fighters (real CC0 skeletal animation when online, procedural fallback offline).
@@ -784,6 +941,15 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
 
       if (rig.isSkeletal) {
         rig.updatePose(f, step, mode);
+        if (rig.handAuras?.length) {
+          const boost = f.state === "attack" && (f.move === "special" || f.move === "super") ? 1.85 : 1.0;
+          for (const orb of rig.handAuras) {
+            orb.rotation.y += step * 5.2;
+            orb.rotation.x += step * 3.1;
+            const sBase = 1 / Math.max(0.001, rig.model.children[0]?.scale?.y || 1);
+            orb.scale.setScalar(sBase * boost * (0.92 + 0.14 * Math.sin(clock * 8)));
+          }
+        }
       } else {
         setPose(rig, computePose(f, clock), step > 0 ? clamp(step * 18, 0.18, 0.65) : 1);
         const sway = Math.sin(clock * 5.6 + i * 1.9) * 0.09 + Math.abs(f.vx) * 0.11;
@@ -892,8 +1058,20 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
       sp.m.scale.setScalar(0.35 + u * 0.9);
     }
 
-    // Super flash, flickering stone fire braziers, drifting ground mist & embers/rain.
-    env.superLight.intensity = st.superFlash > 0 ? (st.superFlash / 18) * 14 : 0;
+    // Super flash, storm lightning, animated lava chasm, braziers, mist & rain/embers.
+    const superFrac = st.superFlash > 0 ? st.superFlash / 18 : 0;
+    env.superLight.intensity = superFrac * 15;
+    let lightningFrac = 0;
+    if (env.lightningLight && !reducedMotion) {
+      // Dramatic double-pulse lightning flash every 7.5 seconds on Storm Roof Dojo.
+      const cyc = (clock + 1.8) % 7.5;
+      if (cyc < 0.09) lightningFrac = 1.0;
+      else if (cyc > 0.16 && cyc < 0.24) lightningFrac = 0.65;
+      env.lightningLight.intensity = lightningFrac * 7.5;
+    }
+    composer?.setFlash?.(Math.max(superFrac * 0.65, lightningFrac * 0.45));
+    if (env.lavaMat) env.lavaMat.uniforms.uTime.value = clock;
+
     for (let i = 0; i < env.flames.length; i++) {
       const fl = env.flames[i];
       for (let t = 0; t < fl.tongues.length; t++) {
@@ -903,46 +1081,58 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
       }
     }
     for (let i = 0; i < env.brazierLights.length; i++) {
-      env.brazierLights[i].intensity = reducedMotion ? 4.8 : 4.2 + 1.05 * Math.sin(clock * 14.5 + i * 2.4);
+      env.brazierLights[i].intensity = reducedMotion ? 5.4 : 4.6 + 1.15 * Math.sin(clock * 14.5 + i * 2.4);
     }
     for (const ms of env.mists) {
       if (!reducedMotion) ms.sp.position.x = ms.baseX + Math.sin(clock * ms.speed + ms.baseX) * 1.6;
     }
-    const mp = env.motes.geometry.attributes.position;
-    for (let i = 0; i < mp.count; i++) {
-      let y = mp.getY(i) + step * (env.isRain ? -(4.2 + (i % 3) * 1.1) : (0.52 + (i % 3) * 0.20));
-      if (y > 6.5) y = 0;
-      else if (y < 0) y = 6.5;
-      mp.setY(i, y);
+    if (env.rain) {
+      const rp = env.rain.geometry.attributes.position;
+      const dx = -2.2 * step, dy = -8.6 * step;
+      for (let i = 0; i < rp.count; i += 2) {
+        let x0 = rp.getX(i) + dx;
+        let y0 = rp.getY(i) + dy;
+        if (y0 < 0.0) { y0 += 7.5; x0 = ((i * 9.85) % 18) - 9; }
+        rp.setXY(i, x0, y0);
+        rp.setXY(i + 1, x0 - 0.14, y0 - 0.52);
+      }
+      rp.needsUpdate = true;
+    } else if (env.motes) {
+      const mp = env.motes.geometry.attributes.position;
+      for (let i = 0; i < mp.count; i++) {
+        let y = mp.getY(i) + step * (0.55 + (i % 3) * 0.20);
+        if (y > 6.5) y = 0;
+        mp.setY(i, y);
+      }
+      mp.needsUpdate = true;
     }
-    mp.needsUpdate = true;
 
-    // Dynamic 2.5D fighting camera (cinematic hero face-off in ready view).
+    // Dynamic 2.5D fighting camera (cinematic heroic angle framing full bodies & statues).
     const portrait = camera.aspect < 1;
     if (mode === "ready") {
       const dist = portrait ? 6.5 : 4.20;
       const sway = reducedMotion ? 0 : Math.sin(clock * 0.65) * 0.26;
       camera.fov = portrait ? 48 : 40;
-      camera.position.set(sway, 1.46, dist);
+      camera.position.set(sway, 1.44, dist);
       camera.lookAt(0, 1.06, -0.35);
       camera.updateProjectionMatrix();
       return;
     }
     const [p1, p2] = st.fighters;
     const midX = (p1.x + p2.x) * 0.5;
-    const midY = Math.max(p1.y, p2.y) * 0.35 + 1.24;
+    const midY = Math.max(p1.y, p2.y) * 0.35 + 1.18;
     const gap = Math.abs(p2.x - p1.x);
-    const superZoom = st.superFlash > 0 && !reducedMotion ? (st.superFlash / 18) * 0.65 : 0;
-    const targetZ = clamp((portrait ? 7.0 : 4.9) + gap * (portrait ? 0.90 : 0.66) - superZoom, portrait ? 6.6 : 4.6, portrait ? 13.6 : 10.4);
+    const superZoom = st.superFlash > 0 && !reducedMotion ? (st.superFlash / 18) * 0.72 : 0;
+    const targetZ = clamp((portrait ? 7.0 : 4.8) + gap * (portrait ? 0.90 : 0.65) - superZoom, portrait ? 6.6 : 4.5, portrait ? 13.4 : 10.2);
     const targetX = clamp(midX, -3.2, 3.2);
     const shakeAmp = reducedMotion ? 0 : st.shake;
     const sx = shakeAmp ? Math.sin(clock * 95) * shakeAmp : 0;
     const sy = shakeAmp ? Math.cos(clock * 117) * shakeAmp * 0.7 : 0;
-    camera.fov = 45;
+    camera.fov = 44;
     const smooth = step > 0 ? clamp(step * 10, 0.12, 0.45) : 1;
     camera.position.set(
       lerp(camera.position.x, targetX, smooth) + sx,
-      lerp(camera.position.y, midY + 0.68, smooth) + sy,
+      lerp(camera.position.y, midY + 0.46, smooth) + sy,
       lerp(camera.position.z, targetZ, smooth),
     );
     camera.lookAt(targetX, midY, -0.35);
@@ -969,10 +1159,15 @@ export function createGame({ renderer, scene, camera, seed = 721, options = {}, 
   function fightHud() {
     const st = sim.state;
     const [f0, f1] = st.fighters;
+    let banner = "";
+    if (f0.hp <= 0 || f1.hp <= 0) banner = "K.O.!";
+    else if (st.superFlash > 0) banner = "EX SUPER!";
+    else if (st.roundTick >= 45 * 60 - 70) banner = `ROUND ${st.round} · FIGHT!`;
     return {
       round: st.round,
       secs: Math.ceil(st.roundTick / 60),
       wins: [st.wins[0], st.wins[1]],
+      banner,
       p1: { name: p1Def.name.split(" · ")[0].toUpperCase(), title: p1Def.title, accent: p1Accent, hp: f0.hp, meter: f0.meter, combo: f0.combo },
       p2: { name: p2Def.name.split(" · ")[0].toUpperCase(), title: p2Def.title, accent: p2Accent, hp: f1.hp, meter: f1.meter, combo: f1.combo },
     };
