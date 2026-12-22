@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -324,9 +324,15 @@
     },
     "wreckforge": {
       "id": "wreckforge",
-      "updatedAt": "",
-      "latestSha": "",
-      "commits": []
+      "updatedAt": "2026-12-22",
+      "latestSha": "07eee42",
+      "commits": [
+        {
+          "sha": "07eee42",
+          "date": "2026-12-22",
+          "summary": "Add Wreckforge, a structural demolition arena in a dusk quarry"
+        }
+      ]
     },
     "lantern": {
       "id": "lantern",
