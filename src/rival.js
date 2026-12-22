@@ -13,6 +13,7 @@ const skills = {
 
 import { storyInput } from "./games/sunspire/story.js";
 import { duelInput } from "./games/ironveil/duel.js";
+import { botPolicy as apexInput } from "./games/apexgt/sim.js";
 
 export function driver({ game, difficulty }, sim, persona) {
   const { gate, buoy } = skills[difficulty];
@@ -26,6 +27,7 @@ export function driver({ game, difficulty }, sim, persona) {
     switch (game) {
       case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
       case "ironveil": return duelInput(s, persona?.traits.aggression ?? 0.6, false);
+      case "apexgt": return apexInput(s, { skill: easy ? 0 : fast ? 1 : .5, reaction });
       case "starvault":
       case "frostline": {
         const aim = s.target - s.x - .11*s.vx;

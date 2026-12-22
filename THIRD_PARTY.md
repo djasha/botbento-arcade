@@ -54,6 +54,8 @@ The two original signal iris designs were modeled with the Sculta 0.4.6 engine v
 
 Environment sky domes, photogrammetry PBR textures (`cobblestone_floor_08`, `cobblestone_floor_02`, `burned_ground_01`, `castle_brick_01`, `clay_roof_tiles_02`), and 3D arena props (`stone_fire_pit`, `wooden_lantern_01`, `gothic_statue`, `rock_face_01`, `antique_katana_01`) used in *Ironveil Duel* are sourced from [Poly Haven](https://polyhaven.com/) under the CC0 1.0 Universal Public Domain Dedication.
 
+*Apex GT* (`public/apexgt/`) uses resized and re-baked CC0 1.0 Poly Haven files: the `the_sky_is_on_fire` HDRI, the surfaces `asphalt_track`, `aerial_asphalt_01`, `concrete_layers_02`, `concrete_wall_008`, `rock_face_03`, `stone_wall_04`, `white_plaster_02`, `aerial_grass_rock`, `precast_stone_paving` and `metal_plate_02`, and the scans `concrete_road_barrier_02`, `old_tyre`, `street_lamp_02`, `namaqualand_boulder_03`, `rock_face_01`, `rock_face_02`, `ocean_buoy`, `barrel_03`, `island_tree_01`, `island_tree_02`, `jacaranda_tree` and `searsia_lucida`. The hypercar, circuit, city and effects are original.
+
 ## Mesh2Motion / three.ws Motion Clips (CC0 1.0 Universal)
 
 Humanoid combat motion-capture clips bundled in `public/ironveil/anims.json` are sourced from the CC0 1.0 Universal Mesh2Motion library via [three.ws](https://three.ws/).

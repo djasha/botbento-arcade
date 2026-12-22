@@ -1,10 +1,11 @@
 # BotBento Arcade
 
-Nine original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Eleven original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
+| [Apex GT](https://arcade.botbento.com/apexgt.html) | Race seven GT rivals around a wet harbour circuit at twilight | Porto Vela GT Hypercar | [Race, circuit and hypercar](src/games/apexgt/) |
 | [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Starvault](https://arcade.botbento.com/starvault.html) | Drift between magnetic lanes and chain plasma rings | Valkyrie Pod | [Orbit, race and pod](src/games/starvault) |
@@ -17,7 +18,7 @@ Nine original browser games. [Play the collection](https://arcade.botbento.com/)
 
 ## Play
 
-Choose a thumbnail and press **Play now**. For Sunspire and the seven action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+Choose a thumbnail and press **Play now**. For Sunspire and the eight action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
 - **Remix** is available when you pause an online solo run. Pick a finish and difficulty, then close the preview and press **Resume** to keep playing your original run. A live multiplayer room keeps its regular watch and invite controls.
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.

@@ -8,9 +8,9 @@ import {matchCourse} from '../worker/board.js';
 
 test("published games include the puzzle without making it a race",async()=>{
  const games=new Set(titles.map(g=>g.id));
- assert.equal(games.size,10);
+ assert.equal(games.size,11);
  assert(!collection.some(g=>g.id==="lantern"));
- for(const path of ["ironveil.html","artifacts/ironveil.glb","covers/ironveil.webp","covers/ironveil-model.webp","sunspire.html","artifacts/sunspire.glb","covers/sunspire.webp","covers/sunspire-model.webp","starvault.html","artifacts/starvault.glb","lantern.html","artifacts/lantern.glb","covers/lantern.webp","covers/lantern-model.webp"]){
+ for(const path of ["apexgt.html","artifacts/apexgt.glb","covers/apexgt.webp","covers/apexgt-model.webp","apexgt/props.glb","apexgt/tex/road_diff.jpg","apexgt/tex/twilight.hdr","apexgt/tex/trees.webp","ironveil.html","artifacts/ironveil.glb","covers/ironveil.webp","covers/ironveil-model.webp","sunspire.html","artifacts/sunspire.glb","covers/sunspire.webp","covers/sunspire-model.webp","starvault.html","artifacts/starvault.glb","lantern.html","artifacts/lantern.glb","covers/lantern.webp","covers/lantern-model.webp"]){
   let fetched="";
   const res=await serveSite(new Request("https://arcade.botbento.com/"+path+"?lantern=code"),games,async url=>{
     fetched=String(url);return new Response("preview");

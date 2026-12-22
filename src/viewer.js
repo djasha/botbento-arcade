@@ -5,6 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const views = {
   coastline: [1.04, .46, -.77],
+  apexgt: [.96, .40, -1.02],
   skyloom: [.59, .93, -.9],
   afterglow: [-.44, .19, -1],
   breakwater: [-1.12, .54, -.72],
