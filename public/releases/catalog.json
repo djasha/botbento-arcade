@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -288,8 +288,13 @@
     "ironveil": {
       "id": "ironveil",
       "updatedAt": "2026-12-21",
-      "latestSha": "8cad1ad",
+      "latestSha": "d559925",
       "commits": [
+        {
+          "sha": "d559925",
+          "date": "2026-12-21",
+          "summary": "Add HDR bloom post-processing, mounted fighter weapons, carved arenas, and HUD callouts to Ironveil Duel"
+        },
         {
           "sha": "8cad1ad",
           "date": "2026-12-21",
@@ -314,11 +319,18 @@
           "sha": "53e31bf",
           "date": "2026-12-20",
           "summary": "Add live 1v1 PvP lockstep, 2P local versus, and signature combat VFX to Ironveil Duel"
-        },
+        }
+      ]
+    },
+    "ironroad": {
+      "id": "ironroad",
+      "updatedAt": "2026-12-22",
+      "latestSha": "900ced7",
+      "commits": [
         {
-          "sha": "5b07010",
-          "date": "2026-12-17",
-          "summary": "Add Ironveil Duel 2.5D fighting game"
+          "sha": "900ced7",
+          "date": "2026-12-22",
+          "summary": "Add Ironroad, a photoreal wasteland overpass race"
         }
       ]
     },

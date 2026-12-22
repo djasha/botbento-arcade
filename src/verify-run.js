@@ -10,12 +10,14 @@ import route from "./games/breakwater/route.json" with { type: "json" };
 
 import { createStory } from "./games/sunspire/story.js";
 import { createDuel } from "./games/ironveil/duel.js";
+import { createSimulation as createIronroadRace } from "./games/ironroad/sim.js";
 
 export function createSimulation({ game, seed, difficulty }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
   switch (game) {
     case "sunspire": return createStory(config);
     case "ironveil": return createDuel(config);
+    case "ironroad": return createIronroadRace(config);
     case "coastline": return new Race({ ...config, options: { difficulty } });
     case "skyloom": return flight(config);
     case "afterglow": return createRun(config);

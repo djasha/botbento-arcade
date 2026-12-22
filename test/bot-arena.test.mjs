@@ -4,7 +4,7 @@ import { runBotArenaMatch, generateBotFeedback, BOT_PERSONALITIES } from "../src
 import { validateSessionRecording, summarizeSessionRecording } from "../src/session-recorder.js";
 import { createSimulation } from "../src/verify-run.js";
 
-for (const gameId of ["frostline", "starvault", "sunspire", "ironveil"])
+for (const gameId of ["frostline", "starvault", "sunspire", "ironveil", "ironroad"])
   test(gameId + " personalities diverge and replay to the same score", async () => {
     const options = { gameId, bots: ["guardian", "trailblazer"] };
     const r = await runBotArenaMatch(options);
