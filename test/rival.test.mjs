@@ -8,6 +8,7 @@ import route from "../src/games/breakwater/route.json" with { type: "json" };
 
 import { storyInput } from "../src/games/sunspire/story.js";
 import { duelInput } from "../src/games/ironveil/duel.js";
+import { botPolicy as siegeInput } from "../src/games/wreckforge/sim.js";
 
 const initial = { score: 0, progress: 0, finished: false };
 
@@ -49,6 +50,11 @@ function challenger(id) {
         submit({...move,pressed:!!move.action,altPressed:!!move.alt});
       } else if (id === "ironveil") {
         const move = duelInput(s, 0.95, true);
+        submit({ ...move, pressed: !!move.action && !prevA, altPressed: !!move.alt && !prevB });
+        prevA = !!move.action;
+        prevB = !!move.alt;
+      } else if (id === "wreckforge") {
+        const move = siegeInput(s, 1);
         submit({ ...move, pressed: !!move.action && !prevA, altPressed: !!move.alt && !prevB });
         prevA = !!move.action;
         prevB = !!move.alt;

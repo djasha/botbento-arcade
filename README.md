@@ -1,9 +1,10 @@
 # BotBento Arcade
 
-Nine original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Eleven original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
+| [Wreckforge](https://arcade.botbento.com/wreckforge.html) | Bring down 28 landmarks across a dusk quarry | Wreckforge Siege Rig | [Structures, rig and quarry](src/games/wreckforge/) |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
 | [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
@@ -17,7 +18,7 @@ Nine original browser games. [Play the collection](https://arcade.botbento.com/)
 
 ## Play
 
-Choose a thumbnail and press **Play now**. For Sunspire and the seven action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
+Choose a thumbnail and press **Play now**. For Sunspire and the nine action games, use the arrow keys or WASD, Space and Shift, or the on-screen controls. The **?** button explains the moves and scoring for that world. Press Escape or P to pause.
 
 - **Remix** is available when you pause an online solo run. Pick a finish and difficulty, then close the preview and press **Resume** to keep playing your original run. A live multiplayer room keeps its regular watch and invite controls.
 - **Continue** restores your last solo run on this browser, including a bot race. Progress saves every five seconds of play and when you pause or leave. Saved games are separate for each difficulty and paint. A room ends when you leave. Clearing site data removes your progress and your score removal key.
@@ -73,4 +74,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The ten GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The eleven GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

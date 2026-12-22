@@ -54,6 +54,12 @@ The two original signal iris designs were modeled with the Sculta 0.4.6 engine v
 
 Environment sky domes, photogrammetry PBR textures (`cobblestone_floor_08`, `cobblestone_floor_02`, `burned_ground_01`, `castle_brick_01`, `clay_roof_tiles_02`), and 3D arena props (`stone_fire_pit`, `wooden_lantern_01`, `gothic_statue`, `rock_face_01`, `antique_katana_01`) used in *Ironveil Duel* are sourced from [Poly Haven](https://polyhaven.com/) under the CC0 1.0 Universal Public Domain Dedication.
 
+*Wreckforge* bundles these Poly Haven assets, resized and recompressed, in `public/wreckforge/`. All are CC0 1.0 and load from the arcade itself.
+
+- Textures (`tex/`): `concrete_layers_02`, `dirty_concrete`, `rough_concrete`, `red_bricks_04`, `rusty_metal_03`, `rusty_metal_04`, `green_metal_rust`, `worn_corrugated_iron`, `asphalt_02`, `rocks_ground_02`, `cliff_side`.
+- Sky (`sky.jpg`, `sky.hdr`): `belfast_sunset_puresky`.
+- Models (`props.glb`, simplified): `modular_factory_facade`, `Barrel_01`, `concrete_road_barrier_02`, `namaqualand_boulder_02`, `rock_face_02`, `portable_generator`, `old_tyre`, `wooden_crate_01`, `utility_box_01`.
+
 ## Mesh2Motion / three.ws Motion Clips (CC0 1.0 Universal)
 
 Humanoid combat motion-capture clips bundled in `public/ironveil/anims.json` are sourced from the CC0 1.0 Universal Mesh2Motion library via [three.ws](https://three.ws/).
