@@ -25,6 +25,9 @@ const mime = (name, games) => {
     if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp") return "image/webp";
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
+  // Textures, sky and scanned props streamed by Apex GT.
+  const art = /^apexgt\/(?:tex\/)?[a-z0-9_]{1,40}\.(jpg|webp|hdr|glb)$/.exec(name);
+  if (art) return { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary" }[art[1]];
   const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
   if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
 };

@@ -10,7 +10,7 @@ import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "lantern"];
+const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt", "lantern"];
 const RELEASES_DIR = resolve(root, "public/releases");
 const EXTERNAL_DIR = resolve(root, "releases");
 const CATALOG_PATH = resolve(RELEASES_DIR, "catalog.json");

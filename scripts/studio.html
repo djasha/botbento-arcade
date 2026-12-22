@@ -23,7 +23,7 @@ const paint=params.get("paint");
 const accent=/^[a-f0-9]{6}$/i.test(paint)?"#"+paint:undefined;
 const craft=(createShowcaseAsset?await createShowcaseAsset(accent):null)||createAsset(accent);
 const box=new T.Box3().setFromObject(craft),size=box.getSize(new T.Vector3());
-const scale=(id==="ironroad"?7.9:id==="sunspire"||id==="ironveil"?5.15:6.4)/Math.max(...size.toArray());
+const scale=(id==="sunspire"||id==="ironveil"?5.15:id==="apexgt"?8.6:id==="ironroad"?7.9:6.4)/Math.max(...size.toArray());
 const group=new T.Group();
 group.add(craft);group.scale.setScalar(scale);craft.position.sub(box.getCenter(new T.Vector3()));
 scene.add(group);

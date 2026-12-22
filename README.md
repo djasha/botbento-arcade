@@ -1,11 +1,12 @@
 # BotBento Arcade
 
-Eleven original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Thirteen original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
 | [Wreckforge](https://arcade.botbento.com/wreckforge.html) | Bring down 28 landmarks across a dusk quarry | Wreckforge Siege Rig | [Structures, rig and quarry](src/games/wreckforge/) |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
+| [Apex GT](https://arcade.botbento.com/apexgt.html) | Race seven GT rivals around a wet harbour circuit at twilight | Porto Vela GT Hypercar | [Race, circuit and hypercar](src/games/apexgt/) |
 | [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Ironroad](https://arcade.botbento.com/ironroad.html) | Outrun five rivals across a broken freight overpass above a red-rock canyon | Ironroad Interceptor | [Race sim, interceptor and canyon](src/games/ironroad/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
@@ -75,4 +76,4 @@ The [game contract](GAME_API.md) includes a bot interface. Scores are recreation
 
 ## Reuse
 
-The [game contract](GAME_API.md) describes the simulation and model interfaces. The eleven GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+The [game contract](GAME_API.md) describes the simulation and model interfaces. The thirteen GLBs export the same models used in play. Each folder includes its controls, source and tests. The two signal lenses in [models](public/models/) include editable Sculta source, GLB and STL. Original code and models are available under [MIT](LICENSE). Retain the notices in [THIRD_PARTY.md](THIRD_PARTY.md).

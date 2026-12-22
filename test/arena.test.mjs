@@ -70,7 +70,7 @@ test("JSON submission limits include bytes received even without a length header
   assert.equal(await body(request("[]")),undefined);
   assert.equal(await body(request(JSON.stringify({x:"🌊".repeat(maxBody/3)}))),undefined);
 });
-for(const game of ["frostline","starvault","ironroad","wreckforge"]) test(game+" automatically ranks the verified personal best",async()=>{
+for(const game of ["frostline","starvault","ironroad","wreckforge","apexgt"]) test(game+" automatically ranks the verified personal best",async()=>{
   const {scores,db}=board();
   try {
     const log=full(game);
@@ -87,7 +87,7 @@ for(const game of ["frostline","starvault","ironroad","wreckforge"]) test(game+"
   } finally { db.close(); }
 });
 
-for(const game of ["skyloom","frostline","starvault","ironroad","wreckforge"]) test(game+" private race starts once with two people and only verified finishes count",()=>{
+for(const game of ["skyloom","frostline","starvault","ironroad","wreckforge","apexgt"]) test(game+" private race starts once with two people and only verified finishes count",()=>{
   const entrants=[1,2].map(number=>({
     state:{number,game,difficulty:"standard",born:Date.now(),start:0,stamp:0,progress:0,finished:false},
     readyState:1,out:[],send(s){this.out.push(JSON.parse(s))},close(){this.readyState=3},

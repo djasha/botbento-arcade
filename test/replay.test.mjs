@@ -16,6 +16,7 @@ import { createStory } from "../src/games/sunspire/story.js";
 import { createDuel } from "../src/games/ironveil/duel.js";
 import { createSimulation as createIronroadRace } from "../src/games/ironroad/sim.js";
 import { createSimulation as createSiege } from "../src/games/wreckforge/sim.js";
+import { createRace as createApexRace } from "../src/games/apexgt/sim.js";
 
 const dt = 1 / 60;
 
@@ -28,6 +29,7 @@ function trial(id, difficulty) {
     ironveil: () => createDuel(config),
     ironroad: () => createIronroadRace(config),
     wreckforge: () => createSiege(config),
+    apexgt: () => createApexRace(config),
     coastline: () => new Race({ ...config, options: { difficulty } }),
     skyloom: () => flight(config),
     afterglow: () => createRun(config),
