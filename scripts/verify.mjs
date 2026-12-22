@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
+import { artGames, serveSite, siteOrigin } from "../worker/site.js";
 import {
   checkPublicText, collectSources, createManifest, digest, exportAsset,
   ids, inspectGlb, projectURL, root,
@@ -122,9 +123,22 @@ export function verifyApp(files) {
   return visited.size;
 }
 
+// Ask the Worker for every built file. A file it does not know would load from
+// a preview server and then 404 on the public site.
+export async function verifyServed(files) {
+  const games = new Set(ids);
+  for (const [name, bytes] of files) {
+    const result = await serveSite(new Request(siteOrigin + "/" + name), games,
+      async () => new Response(bytes, { headers: { "content-type": name.endsWith(".html") ? "text/html" : "application/octet-stream" } }));
+    assert.equal(result.status, 200, "The Worker does not serve " + name);
+  }
+  for (const id of artGames) assert(files.has(id + "/props.glb"), "Missing game art: " + id);
+}
+
 async function verify() {
   const files = await loadRelease();
   const resources = verifyApp(files);
+  await verifyServed(files);
   const inputs = await collectSources();
   const products = new Set();
   function output(path) {

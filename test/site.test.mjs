@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { siteOrigin, serveSite } from "../worker/site.js";
+import { readdir } from "node:fs/promises";
+import { artGames, siteOrigin, serveSite } from "../worker/site.js";
 import { collection } from "../src/catalog.js";
 import { arcadeService } from "../src/online.js";
 
@@ -72,6 +73,39 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
     assert.equal((await get(path,{method:"HEAD"})).body,null);
   }
   assert.equal((await get("/sources/arcade.zip")).status,404);
+});
+
+test("every texture, sky, prop, rig and motion clip a game ships is served with its type", async () => {
+  const types={jpg:"image/jpeg",webp:"image/webp",hdr:"application/octet-stream",glb:"model/gltf-binary",json:"application/json"};
+  assert.deepEqual(artGames,["ironveil","ironroad","wreckforge","apexgt"]);
+  // A new game with a folder in public/ has to be added to the Worker too.
+  const shared=new Set(["artifacts","covers","models","offline","releases","sources"]);
+  const folders=(await readdir(new URL("../public/",import.meta.url),{withFileTypes:true})).filter(x=>x.isDirectory()&&!shared.has(x.name)).map(x=>x.name);
+  assert.deepEqual(folders.sort(),[...artGames].sort());
+  for(const id of artGames){
+    const list=await readdir(new URL("../public/"+id+"/",import.meta.url),{recursive:true,withFileTypes:true});
+    const names=list.filter(x=>x.isFile()).map(x=>(x.parentPath.replaceAll("\\","/").endsWith("/tex")?"tex/":"")+x.name);
+    assert(names.includes("props.glb")&&names.some(n=>n.startsWith("tex/")),id);
+    for(const name of names){
+      const path=id+"/"+name;
+      const result=await get("/"+path,undefined,async url=>{assert.equal(url,address+path);return new Response("body")});
+      assert.equal(result.status,200,path);
+      assert.equal(result.headers.get("Content-Type").split(";")[0],types[name.split(".").pop()],path);
+      assert.equal(result.headers.get("X-Content-Type-Options"),"nosniff");
+      assert.equal(result.headers.get("Cache-Control"),"public, max-age=3600");
+      assert.equal((await get("/"+path,{method:"HEAD"})).body,null);
+    }
+    // A host error page must never arrive as a texture.
+    assert.equal((await get("/"+id+"/props.glb",{},async()=>new Response("x",{headers:{"Content-Type":"text/html"}}))).status,502);
+    assert.equal((await get("/"+id+"/props.glb",{},async()=>new Response("x",{status:404}))).status,404);
+    // Reads stay inside the folder and its flat file names.
+    for(const bad of ["","tex/","notes.txt","index.js","tex/deep/a.jpg","tex/a.svg","A.glb",".env","tex/%2e%2e%2f%2e%2e%2fsecret.json","%2e%2e/src/secret.json","../package.json","..%2fpackage.json","tex%5c..%5ca.jpg","props.glb/","props.glb%00.jpg"])
+      assert.equal((await get("/"+id+"/"+bad,{},()=>{throw Error("read "+bad)})).status,404,id+"/"+bad);
+  }
+  assert.equal((await get("/coastline/props.glb",{},()=>{throw Error("read")})).status,404);
+  const page=await get("/ironveil.html",undefined,async()=>new Response("<html>",{headers:{"Content-Type":"text/html"}}));
+  const connect=/connect-src ([^;]+)/.exec(page.headers.get("Content-Security-Policy"))[1].split(" ");
+  assert(connect.includes("'self'")&&connect.includes("blob:")&&!connect.includes("*"),"Textures inside a GLB load through blob:");
 });
 
 test("only the published static file set is read and origin errors are explicit", async()=>{
