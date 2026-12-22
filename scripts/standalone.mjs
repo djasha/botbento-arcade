@@ -8,13 +8,25 @@ import { documentFor } from "../src/lantern/portable.js";
 
 const safe = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-// Bundle the renderer once. Only the selected game's poster is included in
-// each file. The procedural worlds are code, including the model builders.
-export async function standalones(files) {
-  const models = Object.fromEntries(["iris", "iris-six"].map(name =>
-    [name, files["public/models/"+name+".glb"].toString("base64")]));
+const worlds = "import.meta.glob('./games/*/index.js')";
+const world = /\/src\/games\/([^/]+)\/index\.js$/;
+
+// The website loads each world on demand. A single file has to carry its world
+// inline, so narrow the loader to one game before Vite expands the glob.
+const only = id => ({
+  name: "arcade-single-world", enforce: "pre",
+  transform(code, file) {
+    if (!file.replaceAll("\\", "/").endsWith("/src/scene.js")) return;
+    assert.equal(code.split(worlds).length, 2, "Expected one world loader in src/scene.js");
+    return { code: code.replace(worlds, `{ './games/${id}/index.js': () => import('./games/${id}/index.js') }`), map: null };
+  },
+});
+
+// Bundle the player with one world. The procedural worlds are code, including
+// the model builders. Scanned art stays on the site and has built-in stand-ins.
+export async function soloBundle(id, models) {
   const built = await build({
-    configFile: false, envDir: false, publicDir: false, logLevel: "error",
+    configFile: false, envDir: false, publicDir: false, logLevel: "error", plugins: [only(id)],
     define: { __SOLO_OPTICS__: JSON.stringify(models) },
     build: {
       target: "es2022", write: false, minify: true, cssCodeSplit: false,
@@ -27,12 +39,22 @@ export async function standalones(files) {
   const styles = output.filter(x => x.fileName.endsWith(".css"));
   assert.equal(chunks.length, 1, "The portable player must include every chunk");
   assert.equal(styles.length, 1, "The portable player needs its own stylesheet");
+  const included = Object.keys(chunks[0].modules).map(name => world.exec(name.replaceAll("\\", "/"))?.[1]).filter(Boolean);
+  assert.deepEqual(included, [id], "A portable game must include only its own world");
   const js = chunks[0].code;
   const css = String(styles[0].source);
   assert(!/<\/script[\s>]/i.test(js) && !/<\/style[\s>]/i.test(css));
+  return { js, css };
+}
+
+// Each file includes only the selected game's world and poster.
+export async function standalones(files) {
+  const models = Object.fromEntries(["iris", "iris-six"].map(name =>
+    [name, files["public/models/"+name+".glb"].toString("base64")]));
   const license = "<template id=\"credits\">"+safe(files.LICENSE)+"\n"+safe(files["THIRD_PARTY.md"])+"</template>";
   const products = {};
   for (const game of collection) {
+    const { js, css } = await soloBundle(game.id, models);
     const source = "data:image/webp;base64," + files["public/covers/"+game.id+".webp"].toString("base64");
     const finish = editionCode({difficulty:"standard",accent:game.accent});
     const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">${policy}

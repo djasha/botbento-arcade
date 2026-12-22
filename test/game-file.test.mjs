@@ -8,6 +8,7 @@ import { loadRace, raceDocument } from "../src/portable.js";
 import { opening, encode } from "../src/lantern/board.js";
 import { documentFor } from "../src/lantern/portable.js";
 import { serveSite, siteOrigin } from "../worker/site.js";
+import { soloBundle } from "../scripts/standalone.mjs";
 
 const template=g=>'<html>🎮<script data-race="'+g.id+'" data-finish="'+editionCode({accent:g.accent,difficulty:"standard"})+'">ok()</script></html>';
 const selection={accent:"#AB0088",difficulty:"expert",score:2741234,invite:"PRIVATE",checkpoint:"PERSONAL",target:328942,key:"LOCAL"};
@@ -37,6 +38,17 @@ test("offline files export standalone HTML without bulk ZIP archives", async()=>
     const file=gameBlob(body);
     assert.equal(file.type,"text/html;charset=utf-8");
     assert.equal(await file.text(),body);
+  }
+});
+
+test("an offline race carries its own world and no other", async()=>{
+  // soloBundle asserts the bundled world list. The asset folder is only named by the world itself.
+  for(const id of ["wreckforge","frostline"]){
+    const {js,css}=await soloBundle(id,{});
+    assert(css.length>1000);
+    assert(js.length<2500000);
+    for(const other of ["ironveil","ironroad","wreckforge","apexgt"])
+      assert.equal(js.includes("./"+other+"/"),other===id,id+" and "+other);
   }
 });
 
