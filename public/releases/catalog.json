@@ -334,6 +334,30 @@
         }
       ]
     },
+    "wreckforge": {
+      "id": "wreckforge",
+      "updatedAt": "2026-12-22",
+      "latestSha": "07eee42",
+      "commits": [
+        {
+          "sha": "07eee42",
+          "date": "2026-12-22",
+          "summary": "Add Wreckforge, a structural demolition arena in a dusk quarry"
+        }
+      ]
+    },
+    "apexgt": {
+      "id": "apexgt",
+      "updatedAt": "2026-12-22",
+      "latestSha": "10d47c2",
+      "commits": [
+        {
+          "sha": "10d47c2",
+          "date": "2026-12-22",
+          "summary": "Add Apex GT, a wet twilight harbour GT racer"
+        }
+      ]
+    },
     "lantern": {
       "id": "lantern",
       "updatedAt": "2026-12-14",
