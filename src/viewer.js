@@ -14,6 +14,7 @@ const views = {
   ironroad: [-.92,.42,-1.15],
   iris: [-.43, 1.55, .75],
   "iris-six": [.51, 1.35, .81],
+  wreckforge: [.9, .52, -1.1],
   lantern: [.49,.28,1.05],
 };
 
