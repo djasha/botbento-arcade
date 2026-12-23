@@ -125,13 +125,13 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
   let vertices = 0, indices = 0;
   const gloves = [];
   pack?.operator?.traverse(o => { if (o.isMesh && o.name.startsWith("glove_")) gloves.push(o.name); });
-  for (const id of [...GUNS, ...gloves, "frag", "knife", "holo", "scope", "suppressor"]) {
+  for (const id of [...GUNS, ...gloves, "frag", "knife", "foregrip", "angled", "holo", "scope", "suppressor"]) {
     const src = (id.startsWith("glove_") ? pack.operator : pack?.lite)?.getObjectByName(id); let g, base = new THREE.Matrix4();
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base.copy(src.matrixWorld); }
     else {
-      if (pack?.lite || ["holo", "scope", "suppressor", "knife"].includes(id)) continue;
+      if (pack?.lite || ["foregrip", "angled", "holo", "scope", "suppressor", "knife"].includes(id)) continue;
       const long = id === "frag" ? .07 : isPistol(id) ? .24 : .74;
-      g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28);
+      g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28); g.deleteAttribute("uv");
     }
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
   }
@@ -173,7 +173,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     pos[l].copy(E); pos[h].copy(W); world[h].copy(handQ);
   }
   // Bind frames of the hands: fingers, palm.
-  const frame = (q, f, p) => { ve.crossVectors(f, p); ma.makeBasis(f, p, ve); return q.setFromRotationMatrix(ma); }, handBase = { l: frame(Q(), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)).invert(), r: frame(Q(), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0)).invert() }, hl = Q(), hr = Q();
+  const raised = gripFrame([0,1,0],[0,0,-1]), ledge = gripFrame([0,0,1],[0,1,0]), hl = Q(), hr = Q();
   function write(row, root, { order, inverse }) { // root: entity matrix
     for (let i = 0; i < N; i++) { const b = order[i]; mw.compose(pos[b], world[b], one); mb.multiplyMatrices(root, mw).multiply(inverse[i]); const e = mb.elements, o = (row * N + i) * 12; data[o] = e[0]; data[o + 1] = e[4]; data[o + 2] = e[8]; data[o + 3] = e[12]; data[o + 4] = e[1]; data[o + 5] = e[5]; data[o + 6] = e[9]; data[o + 7] = e[13]; data[o + 8] = e[2]; data[o + 9] = e[6]; data[o + 10] = e[10]; data[o + 11] = e[14]; }
   }
@@ -282,7 +282,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     }
     gun.compose(gunP, gunQ, one);
     // Hands on the grip and the fore-end.
-    const accessory = e.fit?.underbarrel, vertical = accessory === "foregrip", angled = accessory === "angled";
+    const accessory = held.has(e.fit?.underbarrel) && e.fit.underbarrel, vertical = accessory === "foregrip", angled = accessory === "angled";
     const grips = handSockets(arm,gripR,gripL,vertical ? 1 : angled ? .35 : 0,vertical || angled ? arm.sockets.under : arm.sockets.left);
     if (vertical || angled) gripL.y -= vertical ? .055 : .03;
     const sling = mantle * (1 - a.ads) * clamp(1 - a.recoil * 3, 0, 1);
@@ -291,26 +291,26 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     hr.multiplyQuaternions(gunQ,grips.qr); hl.multiplyQuaternions(gunQ,grips.ql);
     RT.set(-.098,.004,0).applyQuaternion(hr).add(gripR.applyMatrix4(gun));
     L.set(-.098,.004,0).applyQuaternion(hl).add(gripL.applyMatrix4(gun));
-    if (reload > 0 && reload < 1) { const t = reload, belt = va.set(.13, -.36, .1).add(pos[3]), mag = vb.fromArray(arm.sockets.mag).applyMatrix4(gun); const k = t < .22 ? [L, mag, t / .22] : t < .45 ? [mag, belt, (t - .22) / .23] : t < .72 ? [belt, mag, (t - .45) / .27] : [mag, L, (t - .72) / .28]; L.copy(k[0]).lerp(k[1].clone(), ease(clamp(k[2], 0, 1))); }
-    if (e.throwing > 0) { const t = e.throwing, back = vc.set(-.34, .22, -.16).add(pos[3]), out = vb.set(-.12, .20, .52).add(pos[3]); RT.lerp(t < .5 ? back : out, Math.sin(Math.min(1, t * 1.25) * Math.PI)); }
+    if (reload > 0 && reload < 1) { const t = reload, belt = va.set(.13, -.36, .1).add(pos[3]), mag = vb.fromArray(arm.sockets.mag).applyMatrix4(gun).add(vc.set(-.098,.004,0).applyQuaternion(hl)); const k = t < .22 ? [L, mag, t / .22] : t < .45 ? [mag, belt, (t - .22) / .23] : t < .72 ? [belt, mag, (t - .45) / .27] : [mag, L, (t - .72) / .28]; vc.copy(k[1]); L.copy(k[0]).lerp(vc, ease(clamp(k[2], 0, 1))); }
+    if (e.throwing > 0) { const t = e.throwing, back = vc.set(.34, .22, -.16).add(pos[3]), out = vb.set(.12, .20, .52).add(pos[3]); L.lerp(t < .5 ? back : out, Math.sin(Math.min(1, t * 1.25) * Math.PI)); }
     if (react) {
       L.lerp(va.set(.27,pos[5].y+.006,.235),react);
-      hl.slerp(frame(qa,Y,Z).multiply(handBase.l),react);
+      hl.slerp(raised,react);
     }
     if (blocked) { RT.z = Math.min(RT.z,.66-.52*blocked); L.z = Math.min(L.z,.66-.52*blocked); }
     if (mantle) {
       const pull = ease(clamp((progress-.16)*1.5,0,1)), y = pos[5].y+.24-pull*.66, z = .43-pull*.28;
       L.lerp(va.set(.236,y,z),mantle); RT.lerp(va.set(-.236,y,z),sling);
-      hl.slerp(frame(qa,Z,va.copy(Y).negate()).multiply(handBase.l),mantle);
-      hr.slerp(frame(qa,Z,va.copy(Y).negate()).multiply(handBase.r),sling);
+      hl.slerp(ledge,mantle);
+      hr.slerp(ledge,sling);
       gunP.lerp(va.set(.145,-.064,-.39).applyQuaternion(world[3]).add(pos[3]),sling);
       gunQ.slerp(qa.copy(world[3]).multiply(qb.setFromAxisAngle(Z,.52)).multiply(qb.setFromAxisAngle(X,1.57)),sling);
       gun.compose(gunP,gunQ,one);
     }
     if (!gloves.length) hr.multiply(qa.setFromAxisAngle(Y,Math.PI));
     reachArm("r",RT,vc.set(-.75,-.8,-.25),hr); reachArm("l",L,vc.set(.65,-.85,.1-blocked*.7),hl);
-    if (!blocked && !sling && !(e.throwing > 0)) pos[17].copy(RT);
-    if (!blocked && !mantle && !react) pos[9].copy(L);
+    if (!blocked && !sling) pos[17].copy(RT);
+    if (!blocked && !mantle && !react && !(e.throwing > 0)) pos[9].copy(L);
   }
   function solveHead() { pos[5].copy(bind[5]).sub(bind[4]).applyQuaternion(world[4]).add(pos[4]); for (const s of ["l", "r"]) { const c = B["clavicle_" + s]; world[c].copy(world[3]); pos[c].copy(bind[c]).sub(bind[3]).applyQuaternion(world[3]).add(pos[3]); const u = B["upperarm_" + s]; pos[u].copy(bind[u]).sub(bind[c]).applyQuaternion(world[c]).add(pos[c]); } }
   let viewer, eye, cheap, free;
@@ -349,6 +349,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
         if (e.fit && pack?.lite) {
           if (e.fit.optic === "holo" || e.fit.optic === "reflex") place("holo", mb.makeTranslation(...s.optic).premultiply(gun));
           else if (e.fit.optic === "scope" && !s.native) place("scope", mb.makeTranslation(...s.optic).premultiply(gun));
+          if (s.under && held.has(e.fit.underbarrel)) place(e.fit.underbarrel, mb.makeTranslation(...s.under).premultiply(gun));
           if (e.fit.muzzle === "suppressor") place("suppressor", mb.makeTranslation(...s.muzzle).premultiply(gun));
         }
         a.muzzle.set(...s.muzzle).applyMatrix4(gun); a.eject.set(...s.eject).applyMatrix4(gun); a.seen = 1;

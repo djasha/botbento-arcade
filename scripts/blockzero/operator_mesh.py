@@ -166,6 +166,10 @@ def outfit(i, far, base):
         loft("hood",[(1381,241,242),(1414,221,220),(1459,200,193),(1501,147,138)],z=-25,sides=20,warp=cape)
         loft("trim",[(1377,244,245),(1402,243,243)],z=-25,sides=20,warp=lambda p,a,j:cape(p,a,0))
     for side in (-1,1):
+        if i==0 and side==-1:
+            pad("ink",0,1352,-234,130,40,24)
+            pad("lamp",0,1352,-246,110,17,8)
+            continue
         pad("team",0,1320,side*139-19,325*scale,250,64,.50,12)
         pad("shell",0,1292,side*168-19,246*scale,156,31)
         for s in (-1,1):
@@ -586,7 +590,7 @@ def glove(name,far=False):
     return k
 
 
-def sleeve():
+def sleeve(watch):
     k=Kit(); k.swatches=SWATCHES
     def fold(p,a,j):
         x,y,z=p; d=1+.045*math.sin(4*a+j*.92)+.024*math.sin(7*a-j*.63)
@@ -594,6 +598,10 @@ def sleeve():
     k.loft("cloth",[(x,r,r*1.02) for x,r in [(-340,72),(-291,76),(-275,72),(-262,76),(-241,68),(-215,69),(-181,63),(-169,66),(-159,61),(-129,57),(-119,61),(-104,55),(-90,58),(-79,49),(-65,45),(-41,40)]],arm=True,sides=24,warp=fold)
     for mat,a,b,r in [("embroidery",-116,-85,67),("rubber",-77,-12,43),("edge",-69,-38,47),("signal",-31,-26,45),("grain",-17,6,40)]:
         k.loft(mat,[(a,r-2,r-2),(a+2,r,r),(b-2,r,r),(b,r-2,r-2)],arm=True,sides=20)
+    if not watch:
+        k.pad("rubber",-54,0,46,30,51,9,.65)
+        k.pad("rib",-55,0,51,6,34,2)
+        return k
     k.pad("guard",-54,0,46,42,46,14,.5)
     start=len(k.v)
     k.pad("dial",-54,0,54,36,39,8,.48,16)
@@ -620,7 +628,7 @@ def hands(out,work,pack):
         W.j["nodes"][parent]["children"]=[len(W.j["nodes"])]
         W.j["nodes"].append(dict(mesh,name=name+"_mesh"))
     for side,poses in (("l",["handguard","vertical","pump","pistol2","open","fist"]),("r",["grip","sidearm","stock","open"])):
-        fore=part("fore_"+side,sleeve(),side,side=="r")
+        fore=part("fore_"+side,sleeve(side=="l"),side,side=="r")
         for i in range(1,4):alias(f"fore_{side}_{i}",fore,side,True)
         for i,pose in enumerate(poses):
             mesh=part("hand_"+side+"_"+pose,glove(pose),side,pose=="open" and side=="l")
