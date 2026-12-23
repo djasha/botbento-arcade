@@ -45,6 +45,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const v3 = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
   const motion = settings.motion !== false && !reducedMotion ? 1 : .15;
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
+  const from = new THREE.Vector3(); let seed = 0;
   let hurtGlow = 0, boost = 0, grave = null, tilt = 1, stride = 0;
 
   function actor(p) {
@@ -56,17 +57,19 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     }
     a.p = p; return a;
   }
-  function store(a) { const p = a.p; for (let i = 0; i < ALL.length; i++) a.prev[i] = p[ALL[i]]; }
+  function store(a) { const p = a.p; for (let i = 0; i < ALL.length; i++) a.prev[i] = p[ALL[i]]; if (p.fix) { a.prev[0] += p.fix.x; a.prev[1] += p.fix.y; a.prev[2] += p.fix.z; } }
   /** Call before every simulation tick. */
   function capture() { for (const p of match.list) store(actor(p)); }
   function fitOf(id, build) { const key = id + JSON.stringify(build); let f = fits.get(key); if (!f) fits.set(key, f = { optic: build.optic, muzzle: build.muzzle, underbarrel: build.underbarrel, magazine: build.magazine }); return f; }
   function blend(a, alpha) {
     const p = a.p, o = a.pose, q = a.prev;
     for (let i = 0; i < BLEND.length; i++) { const k = BLEND[i]; o[k] = q[i] + (p[k] - q[i]) * alpha; }
+    // Online, a corrected position is approached instead of jumped to.
+    if (p.fix) for (let i = 0; i < 3; i++) o[BLEND[i]] += p.fix[BLEND[i]] * alpha;
     for (let i = 0; i < TIMERS.length; i++) { const k = TIMERS[i], old = q[BLEND.length + i], now = p[k]; o[k] = now > old ? now : old + (now - old) * alpha; }
     o.yaw = q[Y] + wrap(p.yaw - q[Y]) * alpha;
     const g = p.guns[p.gun];
-    o.alive = p.alive; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp;
+    o.alive = p.alive; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
     if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
     o.camo = p.loadout?.camos?.[g.id]; o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
     o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
@@ -125,7 +128,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "spawn": { const a = actor(p); store(a); if (e.id === me) { eye.last = null; grave = null; hurtGlow = 0; spring.dip.set(-.05); } break; }
         case "fire": fired(e, extra); break;
         case "hit": {
-          if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
+          if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; from.set(-Math.sin(side), Math.cos(side) * .7, 1); seed = (seed + 3.7) % 40; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
           else { const t = match.byId(e.target); ops.hurt(e.target, e.x - e.fx, e.z - e.fz); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone === "head", tintOf(match.rules.teams ? Number(t.team === match.byId(me)?.team) : 0, false).glow); }
           break;
         }
@@ -178,9 +181,11 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   /** After a hit that ends it: step back from the body and find who did it. */
   function thirdPerson(dt) {
     const g = grave, k = spring.dead.to(1, dt); g.age += dt; const foe = g.killer >= 0 ? match.byId(g.killer) : null;
-    if (foe?.alive && g.age > .35) { const yaw = Math.atan2(-(foe.x - g.x), -(foe.z - g.z)), turn = 1 - Math.exp(-dt * 4.5); g.yaw += wrap(yaw - g.yaw) * turn; g.pitch += (-.12 - g.pitch) * turn; }
-    const bx = Math.sin(g.yaw), bz = Math.cos(g.yaw), h = collision.raycast(g.x, g.y + 1.2, g.z, bx * .94, .34, bz * .94, 3), back = Math.min(2.7, (h ? h.t : 3) - .25) * k;
-    camera.position.set(g.x + bx * back * .94, g.y + THREE.MathUtils.lerp(eyeOf(g.height), 1.2, k) + back * .34, g.z + bz * back * .94); camera.rotation.set(g.pitch, g.yaw, (1 - k) * .1 * Math.min(1, g.age * 5));
+    // First the fall, then the shooter beyond it: the camera stays behind the body on the far side.
+    if (foe?.alive && g.age > .75) g.yaw += wrap(Math.atan2(-(foe.x - g.x), -(foe.z - g.z)) - g.yaw) * (1 - Math.exp(-dt * 3.4));
+    const lerp = THREE.MathUtils.lerp, bx = Math.sin(g.yaw), bz = Math.cos(g.yaw), away = lerp(1.5, 3.3, k), rise = lerp(eyeOf(g.height) + .2, 2.25, k) - 1.1, reach = Math.hypot(away, rise), h = collision.raycast(g.x, g.y + 1.1, g.z, bx * away / reach, rise / reach, bz * away / reach, reach + .3), back = Math.max(.3, h ? Math.min(reach, h.t - .3) : reach) / reach;
+    const down = -Math.atan2(rise * back + .65, Math.max(.5, away * back)); g.pitch += ((g.age > .75 && foe?.alive ? down * .62 : down * .86) - g.pitch) * (1 - Math.exp(-dt * 7));
+    camera.position.set(g.x + bx * away * back, g.y + 1.1 + rise * back, g.z + bz * away * back); camera.rotation.set(g.pitch, g.yaw, (1 - k) * .07 * Math.min(1, g.age * 5));
     eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; eye.last = null; camera.fov = verticalFov(settings.fov ?? 90, camera.aspect) * .92;
   }
   const shots = manifest.cameras.views?.length ? manifest.cameras.views : [manifest.cameras.menu]; let scenic = { at: 0, t: 0 };
@@ -223,7 +228,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     fx.update(dt, { list: match.frags, strikes: match.strikes, place: ops.extra });
     map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
     hurtGlow = Math.max(0, hurtGlow - dt * 1.7); boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
-    if (post) { const u = post.uniforms, low = p?.alive ? clamp(1 - p.hp / 45) : 0; u.uHurt.value = first ? Math.max(hurtGlow, low * (.55 + Math.sin(clock * 5) * .12)) : 0; u.uLow.value = first ? low : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
+    if (post) { const u = post.uniforms, low = p?.alive ? clamp(1 - p.hp / 45) : 0; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? low : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
   }
 
   return {

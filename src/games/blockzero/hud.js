@@ -107,7 +107,7 @@ export function createHud(root,{label,touch}) {
   let fatalZone,wasDead=false,celebrated=false;
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd");
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",32,"<span></span>".repeat(6));
-  const arcs=pool(get(".center"),"arc",6),gore=pool(live,"gore",3),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
+  const arcs=pool(get(".center"),"arc",6),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
   const medals=pool(get(".medals"),"medal",4,"<div></div><b></b>");
   let cx=0,cy=0;
   const observer=new ResizeObserver(([entry])=>{ cx=entry.contentRect.width/2; cy=entry.contentRect.height/2; });
@@ -124,7 +124,7 @@ export function createHud(root,{label,touch}) {
   device(touch?"touch":"kbm");
   function scoreboard(v) {
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
-    text(summary,(MODES[v.mode]?.name||v.mode)+(v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":""));
+    text(summary,(MODES[v.mode]?.name||v.mode)+(v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":"")+(v.end?.next!=null?"  ·  Next round in "+v.end.next+" s  ·  Esc to leave":""));
     const list=v.ffa?v.ranking:[...v.ranking.filter(p=>p.team===v.team),...v.ranking.filter(p=>p.team!==v.team)];
     for(let i=0;i<rows.length;i++) {
       const n=rows[i],p=list[i]; visible(n,p);
@@ -165,9 +165,7 @@ export function createHud(root,{label,touch}) {
       case "damage": {
         const a=arcs.find(n=>!n._on)||arcs[0]; flash(a,.8);
         transform(a,"translate(-50%,-50%) rotate("+e.angle+"rad)");
-        // Blood creeps in from the side the round came from.
-        const g=gore.find(n=>!n._on)||gore[0], x=Math.sin(e.angle), y=-Math.cos(e.angle);
-        g.style.setProperty("--x",50+x*58+"%"); g.style.setProperty("--y",50+y*62+"%"); flash(g,.35+Math.min(.7,(e.damage||20)/70)); break;
+        break;
       }
       case "friendly": msg="Friendly: hold fire"; break;
       case "unlock": {
@@ -214,7 +212,7 @@ export function createHud(root,{label,touch}) {
     }
     if(msg) { text(notice,msg); flash(notice,1.6); }
   }
-  const transient=[arcs,gore,feed,xp,medals];
+  const transient=[arcs,feed,xp,medals];
   function update(v,dt) {
     clock+=dt;
     if(v.alive&&wasDead) { fatalZone=null; shown=trail=v.hp; }
@@ -306,7 +304,7 @@ export function createHud(root,{label,touch}) {
   function keydown(e) { if(!el.hidden&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[amount,earned,hit,notice,...arcs,...gore,...feed,...xp,...medals];
+  const timed=[amount,earned,hit,notice,...arcs,...feed,...xp,...medals];
   function show(on) {
     el.hidden=!on;
     if(!on) {

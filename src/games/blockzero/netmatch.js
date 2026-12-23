@@ -1,105 +1,143 @@
-// Runs an online match on top of the wire client (net.js). The local operator
-// moves and shoots at once through the normal simulation; everybody else, every
-// hit and the score come from the server. The result looks like a local match.
-import { createMatch, TICK, STAND, CROUCH, SLIDE, STREAKS } from "./sim.js";
-import { GUNS, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
-import { arcadeService } from "../../online.js";
+// An online match, seen from one player. The own operator moves and shoots at
+// once through the normal simulation; the server repeats the same commands and
+// its answer replaces the prediction whenever the two disagree. Everybody else
+// is shown a moment in the past, between two server frames. To the rest of the
+// game this looks like a local match: step(), drain(), list, score, frags.
+import { createMatch, TICK, wrap, STREAKS } from "./sim.js";
+import { FRAG, MELEE, cleanLoadout } from "./weapons.js";
+import { BIT, ENTITY, STRIDE, encodeCommands, quantise, readState, sameState, writeState } from "./netcode.js";
+import { createLink } from "./netlink.js";
 
-const FLAG = { alive: 1, bot: 2, crouch: 4, slide: 8, ads: 16, firing: 32, uav: 64 }, EVENT = { hit: 1, head: 2, kill: 3, frag: 4, streak: 5, end: 6, roster: 7, loot: 8, loadout: 9 };
-const SPAWN_SECONDS = 3, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const RING = 256, KEEP = 40, SLIDE_TIME = .8, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+// The own operator already showed these; the copy from the server is dropped.
+const MINE = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "jump", "land", "slide", "mantle", "activate", "slash", "mannequin"]);
+// Shown together with the operator they belong to, a moment later. All others at once.
+const LATER = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "jump", "land", "slide", "mantle", "slash", "spawn"]);
+// Only the server decides these.
+const SERVER = new Set(["explode", "orbital", "spawn", "score", "hit", "kill", "streak"]);
+/** What the room may know about a loadout: the two guns that are carried. */
+const carried = value => { const l = cleanLoadout(value), pick = from => Object.fromEntries([l.primary, l.secondary].map(id => [id, from?.[id]])); return { primary: l.primary, secondary: l.secondary, builds: pick(l.builds), camos: pick(l.camos) }; };
 
-/** client: the net.js module. Resolves once the first snapshot has arrived. */
-export function createNetSession(client, { mode = "tdm", map = "testsite", room = "quick", profile, world, url, spectate = false, team = 0 } = {}) {
-  const limit = client.GUN_COUNT ?? 9, loadout = cleanLoadout(profile.loadout), wire = id => GUNS.indexOf(id);
-  // A server from before a weapon existed gets the closest one it knows.
-  if (wire(loadout.primary) >= limit) loadout.primary = "bx14"; if (wire(loadout.secondary) >= limit) loadout.secondary = "m9";
-  const match = createMatch({ world, mode, online: true, passive: true, size: 1, seed: 1, player: { name: profile.name, loadout } }), me = match.list[0], ghosts = new Map(), queue = [], names = new Map();
-  const body = { x: me.x, y: me.y, z: me.z, vy: 0, grounded: true }, shot = {}, commands = {}, own = { deaths: -1 };
-  let id = 0, session = null, latest = null, closed = false, ready = null, failed = null, dead = 0;
-  const first = new Promise((resolve, reject) => { ready = resolve; failed = reject; }), timeout = setTimeout(() => failed(new Error("No answer from the match server")), 9000);
-  const teamOf = p => match.rules.teams ? p.team - 1 : p.id, person = other => other === id ? me : ghosts.get(other);
-  const push = (type, data) => queue.push({ type, ...data });
+/** Resolves once the own operator stands on the map. */
+export function createNetSession({ wire, url, map = "testsite", mode = "tdm", room = "quick", team = 0, profile, world, WebSocketImpl, now = () => performance.now() }) {
+  let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
+  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 2, lastTick = -1, repairs = 0;
+  const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
+  const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
+  const session = {
+    step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, get repairs() { return repairs; }, get delay() { return jitter; }, room, map, mode,
+    onround: null, onlost: null,
+    loadout(next, look) { return link.update({ loadout: carried(next), ...look === undefined ? null : { look } }); },
+    close() { if (closed) return; closed = true; clearTimeout(timer); link.close(); },
+  };
+  const teamOf = t => match.rules.teams ? t - 1 : id, push = e => queue.push(e);
 
-  function ghost(p) {
-    let g = ghosts.get(p.id); if (g) return g;
-    const primary = GUNS[p.weapon] && p.weapon !== 4 ? GUNS[p.weapon] : "bx14";
-    g = match.combatant(p.id, { name: names.get(p.id) ?? "Operator", team: teamOf(p), bot: Boolean(p.flags & FLAG.bot), loadout: { primary, secondary: "m9", builds: {} } });
-    Object.assign(g, { remote: true, brain: null, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: Boolean(p.hp), look: p.operatorId, next: 0 }); ghosts.set(p.id, g); return g;
+  function welcome(w) {
+    const again = match !== null; id = w.playerId; round++; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
+    match = createMatch({ world, mode, online: true, passive: true, size: 1, first: id, seed: 1, player: { name: profile.name, loadout: cleanLoadout(profile.loadout) } }); me = match.list[0];
+    Object.assign(me, { alive: false, team: teamOf(w.team), look: Number(profile.look) || 0, respawn: 0, fix: { x: 0, y: 0, z: 0 } }); original = match.drain; original(); match.drain = () => queue.splice(0); match.events.length = 0; commands[id] = null;
+    if (again) session.onround?.();
   }
-  function place(p) {
-    const g = ghost(p), alive = p.hp > 0, dx = p.x - g.x, dy = p.y - g.y, dz = p.z - g.z, jump = dx * dx + dz * dz > 9, k = .35;
-    if (alive && !g.alive) { g.alive = true; g.vx = g.vz = 0; push("spawn", { id: g.id }); }
-    g.alive = alive; g.hp = p.hp; g.kills = p.kills; g.deaths = p.deaths; g.streak = p.streak; g.team = teamOf(p); g.look = p.operatorId;
-    if (!jump) { g.vx += (dx / TICK - g.vx) * k; g.vz += (dz / TICK - g.vz) * k; g.vy = dy / TICK; }
-    g.x = p.x; g.y = p.y; g.z = p.z; g.yaw = p.yaw; g.pitch = p.pitch; g.speed = Math.hypot(g.vx, g.vz); g.grounded = Math.abs(g.vy) < 2.6;
-    g.crouch = Boolean(p.flags & (FLAG.crouch | FLAG.slide)); g.slide = p.flags & FLAG.slide ? .5 : 0; const h = g.slide ? SLIDE : g.crouch ? CROUCH : STAND; g.height += clamp(h - g.height, -5 * TICK, 5 * TICK);
-    g.ads = clamp(g.ads + (p.flags & FLAG.ads ? TICK / .2 : -TICK / .16), 0, 1); g.sprint = clamp(g.sprint + (g.speed > 6.4 && !g.crouch ? TICK / .16 : -TICK / .12), 0, 1); g.uav = p.flags & FLAG.uav ? 1 : 0; g.react = Math.max(0, g.react - TICK); g.ping = Math.max(0, g.ping - TICK);
-    const slot = p.weapon === 4 ? 1 : 0; if (!slot && GUNS[p.weapon] && g.guns[0].id !== GUNS[p.weapon]) match.arm(g, { ...g.loadout, primary: GUNS[p.weapon] }); if (g.gun !== slot) { g.gun = slot; g.swap = g.guns[slot].stats.equip; } g.swap = Math.max(0, g.swap - TICK);
-    if (!alive) return;
-    if (g.grounded && !g.slide) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : 1.85)) { g.step = 0; push("step", { id: g.id, loud: g.crouch ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
-    g.next -= TICK;
-    if (p.flags & FLAG.firing && g.next <= 0) {
-      const s = g.guns[g.gun].stats, a = match.aimOf(g), rays = []; g.next = s.interval; g.shot++; if (!s.quiet) g.ping = 1.6;
-      for (let i = 0; i < Math.min(3, s.pellets); i++) {
-        const j = s.pellets > 1 ? .05 : .008, dx = a.dx + (Math.random() - .5) * j, dy = a.dy + (Math.random() - .5) * j, dz = a.dz + (Math.random() - .5) * j, l = Math.hypot(dx, dy, dz), h = match.trace(g, a.x, a.y, a.z, dx / l, dy / l, dz / l);
-        rays.push({ x: a.x + dx / l * h.t, y: a.y + dy / l * h.t, z: a.z + dz / l * h.t, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat, kind: h.target ? "body" : h.wall ? "wall" : "sky", dx: dx / l, dy: dy / l, dz: dz / l });
-      }
-      push("fire", { id: g.id, weapon: g.guns[g.gun].id, quiet: s.quiet, ox: a.x, oy: a.y, oz: a.z, rays, shot: g.shot, ads: g.ads });
+
+  // Frames ----------------------------------------------------------------------
+  function frame(f) {
+    if (!match) return; const at = now() * .06, lead = f.tick - at;
+    // The least delayed frame of late sets the clock, the spread sets the safety margin.
+    best = Math.max(lead, best - .004); jitter = Math.max(best - lead, jitter * .985); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
+    if (Math.abs(match.tick - f.tick) > 20) { match.tick = f.tick; match.time = f.tick * TICK; }
+    match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
+    for (const e of f.events) if (e.type === "who") who(e);
+    for (const e of [...f.fires, ...f.events]) if (e.type !== "who") arrive(e, f.tick);
+    if (f.hp < me.hp && me.alive) me.hurt = 0; me.hp = f.hp; own(f);
+  }
+  function arrive(e, tick) {
+    if (e.id === id && MINE.has(e.type)) return;
+    if (LATER.has(e.type) && e.id !== id) { later.push({ tick, e }); return; }
+    switch (e.type) {
+      case "board": for (const [who, kills, deaths, assists, score, streak, top, heads] of e.rows) { const p = who === id ? me : ghosts.get(who); if (p) Object.assign(p, { kills, deaths, assists, score, streak, best: top, heads }); } return;
+      case "clock": match.seconds = e.seconds; match.goal = e.goal; return;
+      case "heads": e.up.forEach((up, i) => { if (match.mannequins[i]) match.mannequins[i].head = up; }); return;
+      case "spawn": return;
+      case "streak": me.banked[e.index]++; break;
+      case "mannequin": if (!e.body && match.mannequins[e.index]) match.mannequins[e.index].head = false; break;
+      case "explode": { let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
+      case "activate": { const g = ghosts.get(e.id); (e.at ?? []).forEach(([x, z], k) => match.strikes.push({ owner: e.id, x, z, fuse: 1.7 + k * .42 })); if (g && e.streak === "uav") g.uav = STREAKS[0].seconds; break; }
+      case "kill": down(e.target === id ? me : ghosts.get(e.target), e); break;
+      case "end": match.finished = true; match.winner = e.winner; break;
     }
+    push(e);
   }
-  /** One server snapshot: score, clock and the own operator's real state. */
-  function applyServerSnapshot(s) {
-    latest = s; match.score[0] = s.alphaScore; match.score[1] = s.bravoScore; const left = match.seconds - match.tick * TICK; if (Math.abs(left - s.timeLeftSec) > 1.1) { match.tick = Math.round((match.seconds - s.timeLeftSec) / TICK); match.time = match.tick * TICK; }
-    if (match.rules.id === "hardpoint") { if (match.zone !== s.hardpointIdx) { match.zone = s.hardpointIdx % world.manifest.hardpoints.length; match.zoneLeft = 45; push("zone", { index: match.zone }); } const owner = s.hardpointOwner - 1; if (owner !== match.owner && owner >= 0) push("capture", { team: owner }); match.owner = owner; }
-    const self = s.combatants.find(p => p.id === id), here = new Set(s.combatants.map(p => p.id)); for (const [key, g] of ghosts) if (!here.has(key) && s.combatants.length > 1 && match.time - (g.missing ??= match.time) > 3) { ghosts.delete(key); match.list.splice(match.list.indexOf(g), 1); } else if (here.has(key)) g.missing = undefined;
-    if (!self) return; me.team = teamOf(self); me.kills = self.kills; me.deaths = self.deaths; me.streak = self.streak; me.score = self.kills * 100; me.uav = self.flags & FLAG.uav ? Math.max(me.uav, 1) : 0;
-    if (self.hp < me.hp) me.hurt = 0; me.hp = self.hp;
-    if (self.hp > 0 && (!me.alive || own.deaths < 0)) { me.hp = self.hp; Object.assign(me, { alive: true, x: self.x, y: self.y, z: self.z, vx: 0, vy: 0, vz: 0, yaw: self.yaw, pitch: 0, shield: 0, slide: 0, mantle: 0, height: STAND, reloading: false, reload: 0, swap: 0, kp: 0, ky: 0 }); for (const g of me.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; } Object.assign(body, { x: self.x, y: self.y, z: self.z, vy: 0, grounded: true }); push("spawn", { id }); }
-    own.deaths = self.deaths; if (own.deaths >= 0 && ready) { clearTimeout(timeout); ready(); ready = null; }
+  function down(p, e) { if (!p) return; p.alive = false; p.hp = 0; p.killer = e.id; p.ads = p.slide = p.mantle = 0; p.reloading = false; p.fallen = p.life; if (p === me) { me.respawn = 3.4; me.streak = 0; } }
+  function who(e) {
+    info.set(e.id, e); const p = e.id === id ? me : ghosts.get(e.id);
+    if (e.gone) { if (p && p !== me) { ghosts.delete(e.id); match.list.splice(match.list.indexOf(p), 1); } return; }
+    const g = p ?? add(e); g.name = e.name; g.look = e.look; g.team = match.rules.teams ? e.team : e.id; if (g !== me) g.bot = e.bot; match.arm(g, e.loadout);
   }
-  function onEvent(e) {
-    const a = person(e.actor), t = person(e.target);
-    if ((e.event === EVENT.hit || e.event === EVENT.head) && a && t) { const head = e.event === EVENT.head; push("hit", { id: a.id, target: t.id, damage: e.value, zone: head ? "head" : "upper", dead: t.hp - e.value <= 0, how: a.guns[a.gun].id, x: t.x, y: t.y + (head ? t.height - .15 : t.height * .7), z: t.z, fx: a.x, fz: a.z }); }
-    else if (e.event === EVENT.kill && t) {
-      const from = a ?? t; t.alive = false; t.hp = 0; t.killer = from.id; if (t === me) { me.ads = 0; me.respawn = dead = SPAWN_SECONDS; }
-      push("kill", { id: from.id, target: t.id, weapon: a ? a.guns[a.gun].id : "fall", zone: e.value ? "head" : "upper", head: Boolean(e.value), self: from === t, revenge: false, streak: from.streak + 1, far: Math.hypot(t.x - from.x, t.z - from.z), air: false, first: false, vx: t.vx, vz: t.vz, fx: from.x, fz: from.z });
-      if (from !== t) push("score", { id: from.id, points: e.value ? 125 : 100, reason: e.value ? "Headshot" : "Elimination" });
-    } else if (e.event === EVENT.frag) push("explode", { x: e.x, y: e.y, z: e.z, owner: e.actor });
-    else if (e.event === EVENT.streak && a) { a.uav = STREAKS[0].seconds; push("activate", { id: a.id, streak: "uav" }); }
-    else if (e.event === EVENT.end) { match.finished = true; match.winner = match.rules.teams ? e.actor - 1 : e.actor; push("end", { winner: match.winner }); }
-    else if (e.event === EVENT.roster) roster(e.roster);
-    else if (e.event === EVENT.loadout && a && a !== me) { const primary = GUNS[e.target], secondary = GUNS[e.seq & 255]; if (primary && secondary) match.arm(a, { primary, secondary, builds: { [primary]: unpackBuild(primary, e.value), [secondary]: unpackBuild(secondary, e.seq >>> 8 & 0xfff) } }); a.look = e.operatorId; }
-    else push("net", { packet: e });
+  function add(e) {
+    const g = match.combatant(e.id, { name: e.name, team: match.rules.teams ? e.team : e.id, bot: e.bot, loadout: e.loadout }); Object.assign(g, { remote: true, brain: null, life: -1, fallen: -1 }); ghosts.set(e.id, g); return g;
   }
-  function roster(list) { for (const p of list) { names.set(p.id, p.name); const g = person(p.id); if (g && g !== me) g.name = p.name; } }
 
+  /** The server's word on the own operator. */
+  function own(f) {
+    if (!f.state) return;
+    if (f.life !== life) {
+      life = f.life; readState(me, f.state); Object.assign(me, { alive: true, hp: f.hp, shield: 2, hurt: 99, respawn: 0, killer: null, react: 0 }); me.fix.x = me.fix.y = me.fix.z = 0; for (const r of ring) r.seq = -1; outgoing = []; acked = f.ack; push({ type: "spawn", id });
+      if (done) { clearTimeout(timer); done(session); done = null; } return;
+    }
+    if (!me.alive || f.ack <= acked) return; acked = f.ack; const r = ring[f.ack % RING]; if (r.seq !== f.ack || sameState(r.state, f.state)) return;
+    repairs++; const x = me.x + me.fix.x, y = me.y + me.fix.y, z = me.z + me.fix.z, frags = match.frags.length, strikes = match.strikes.length, { score } = me;
+    readState(me, f.state); r.state.set(f.state);
+    for (let n = f.ack + 1; n <= seq; n++) { const c = ring[n % RING]; if (c.seq !== n) continue; match.act(me, c.cmd); writeState(me, c.state); }
+    original(); match.frags.length = Math.min(match.frags.length, frags); match.strikes.length = Math.min(match.strikes.length, strikes); me.score = score;
+    // The eye keeps its place and glides to the corrected one.
+    Object.assign(me.fix, { x: x - me.x, y: y - me.y, z: z - me.z }); if (Math.hypot(me.fix.x, me.fix.y, me.fix.z) > 2.5) me.fix.x = me.fix.y = me.fix.z = 0;
+  }
+
+  // Ticks -----------------------------------------------------------------------
   /** One 1/60 s tick. Call match.drain() afterwards, exactly as with a local match. */
   function step(command) {
-    if (closed || !id) return; dead = Math.max(0, dead - TICK); me.respawn = dead;
-    if (me.alive && command) { session.updateCommand({ ...command, utility: 0 }, body); commands[id] = command; } else delete commands[id];
-    match.step(commands);
-    for (const e of original()) {
-      // Grenades and wounds are the server's call; its events replace these.
-      if (e.type === "explode" || e.type === "spawn") continue; queue.push(e);
-      if (e.type === "fire" && e.id === id) { const a = e.rays[0]; let dx = a.dx, dy = a.dy, dz = a.dz; if (e.rays.length > 1) { const c = Math.cos(me.pitch + me.kp); dx = -Math.sin(me.yaw + me.ky) * c; dy = Math.sin(me.pitch + me.kp); dz = -Math.cos(me.yaw + me.ky) * c; } Object.assign(shot, { ox: e.ox, oy: e.oy, oz: e.oz, dx, dy, dz }); session.shoot(shot); }
-    }
-    if (me.alive) {
-      // Follow the reconciled body closely without passing on its corrections as jolts.
-      const dx = body.x - me.x, dy = body.y - me.y, dz = body.z - me.z, off = dx * dx + dy * dy + dz * dz, k = off > 4 ? 1 : 1 - Math.exp(-TICK * (off > .25 ? 16 : 7)); me.x += dx * k; me.y += dy * (Math.abs(dy) > .5 ? k : k * .6); me.z += dz * k;
-    }
-    for (const p of session.sampleRemoteCombatants()) place(p);
+    if (closed || !match) return; const cmd = quantise(command ?? { yaw: me.yaw, pitch: me.pitch, slot: -1, streak: -1 }); commands[id] = cmd;
+    const alive = me.alive; match.step(commands); seq++;
+    if (alive && me.alive) { const r = ring[seq % RING]; r.seq = seq; r.cmd = cmd; r.state = writeState(me, r.state ?? undefined); }
+    const calm = Math.exp(-TICK * 11); me.fix.x *= calm; me.fix.y *= calm; me.fix.z *= calm;
+    for (const e of original()) if (!SERVER.has(e.type)) push(e);
+    outgoing.push(cmd); if (outgoing.length >= STRIDE) { if (link.ready) link.send(encodeCommands(outgoing, { first: seq - outgoing.length + 1, life: clamp(life, 0, 255), view: view - outgoing.length + 1 })); outgoing = []; }
+    others();
   }
-  const original = match.drain; match.drain = () => queue.splice(0);
+  function others() {
+    if (!frames.length) return; const target = now() * .06 + best - STRIDE - .6 - Math.min(jitter, 14), gap = target - view;
+    view += Math.abs(gap) > 25 ? gap : 1 + clamp(gap * .06, -.35, .35); view = Math.min(view, lastTick);
+    let i = frames.length - 1; while (i > 0 && frames[i].tick > view) i--; const a = frames[i], b = frames[i + 1] ?? a, span = b.tick - a.tick, k = span ? clamp((view - a.tick) / span, 0, 1) : 0; if (i > 2) frames.splice(0, i - 2);
+    while (later.length && later[0].tick <= view + .01) { const { e } = later.shift(); follow(e); }
+    for (let n = 0, o = 0; n < b.count; n++, o += ENTITY) { const g = ghosts.get(b.entities[o]); if (g) place(g, find(a, g.id, o) ?? b.entities.subarray(o, o + ENTITY), b.entities.subarray(o, o + ENTITY), k, span * TICK); }
+  }
+  function find(f, who, o) { const e = f.entities; if (e[o] === who) return e.subarray(o, o + ENTITY); for (let i = 0; i < e.length; i += ENTITY) if (e[i] === who) return e.subarray(i, i + ENTITY); return null; }
+  /** An event of somebody else, at the moment their picture reaches it. */
+  function follow(e) {
+    const g = ghosts.get(e.id); if (!g || !match.byId(e.id)) return; if (e.type === "spawn") return;
+    if (e.type === "fire") { e.shot = g.shot = (g.shot + 1) % 1000; g.idle = 0; if (!e.quiet) g.ping = 1.6; const s = g.guns[g.gun]; if (s.id === e.weapon) s.mag = Math.max(1, s.mag - 1); }
+    else if (e.type === "reload") { if (e.phase === "start") { g.reloading = true; g.reload = g.reloadFor = e.seconds; } else if (e.phase !== "shell") g.reloading = false; }
+    else if (e.type === "throw") g.throwing = FRAG.throwTime; else if (e.type === "melee") g.melee = MELEE.time; else if (e.type === "mantle") g.mantle = g.mantleFor = e.seconds;
+    else if (e.type === "swap") g.swap = e.seconds;
+    else if (e.type === "toss") { const [x, y, z, vx, vy, vz] = e.frag; match.frags.push({ id: e.id * 1000 + match.tick % 1000, owner: e.id, x, y, z, vx, vy, vz, fuse: FRAG.fuse, spin: Math.random() * 6, rest: false }); }
+    push(e);
+  }
+  const less = (g, k) => { g[k] = Math.max(0, g[k] - TICK); };
+  function place(g, a, b, k, span) {
+    const fresh = a[11] !== b[11] || !(a[1] & BIT.alive), to = fresh ? b : null, mix = i => to ? b[i] : a[i] + (b[i] - a[i]) * k, bits = b[1], alive = Boolean(bits & BIT.alive) && b[11] !== g.fallen;
+    // A new life starts at its own place instead of gliding over from the old one.
+    if (fresh && k < 1 && g.life !== b[11]) { less(g, "react"); return; }
+    if (alive && !g.alive) { g.alive = true; g.life = b[11]; Object.assign(g, { vx: 0, vz: 0, reloading: false, throwing: 0, melee: 0, mantle: 0, slide: 0, step: 0, react: 0 }); g.x = b[2]; g.y = b[3]; g.z = b[4]; push({ type: "spawn", id: g.id }); }
+    g.life = b[11]; if (!alive) { if (!(bits & BIT.alive)) g.alive = false; return; }
+    g.x = mix(2); g.y = mix(3); g.z = mix(4); g.yaw = to ? b[5] : wrap(a[5] + wrap(b[5] - a[5]) * k); g.pitch = mix(6); g.height = mix(7); g.ads = mix(8); g.sprint = mix(9); g.hp = b[10];
+    if (span > 0 && !to) { const s = .35; g.vx += ((b[2] - a[2]) / span - g.vx) * s; g.vz += ((b[4] - a[4]) / span - g.vz) * s; g.vy = (b[3] - a[3]) / span; }
+    g.speed = Math.hypot(g.vx, g.vz); g.grounded = Boolean(bits & BIT.grounded); g.crouch = Boolean(bits & BIT.crouch); g.away = Boolean(bits & BIT.away); g.shield = bits & BIT.shield ? 1 : 0; g.overclock = bits & BIT.overclock ? 1 : 0; g.uav = bits & BIT.uav ? Math.max(1, g.uav) : 0;
+    g.slide = bits & BIT.slide ? g.slide > 0 ? Math.max(.05, g.slide - TICK) : SLIDE_TIME : 0; const gun = bits & BIT.second ? 1 : 0; if (gun !== g.gun) { g.gun = gun; g.reloading = false; if (g.swap <= 0) g.swap = g.guns[gun].stats.equip; }
+    if (g.reloading && !(bits & BIT.reloading) && g.reload < g.reloadFor - .15) g.reloading = false; for (const t of ["reload", "swap", "throwing", "melee", "mantle", "react", "ping"]) less(g, t);
+    if (g.grounded && !g.slide) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : g.crouch ? 1.5 : 1.85)) { g.step = 0; push({ type: "step", id: g.id, loud: g.crouch || g.ads > .6 ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
+  }
 
-  session = client.createFpsNetClient({
-    url: url === undefined ? arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE) ?? undefined : url ?? undefined, map, mode, room, spectate, team, playerName: String(profile.name || "Operator").slice(0, 20), operatorId: Number(profile.look) || 0,
-    primary: wire(loadout.primary), secondary: wire(loadout.secondary), attachments: packBuild(loadout.builds[loadout.primary]), secondaryAttachments: packBuild(loadout.builds[loadout.secondary]),
-    onWelcome(w) { id = w.playerId; me.id = id; me.team = match.rules.teams ? w.team - 1 : id; own.deaths = -1; me.alive = false; roster(w.roster); },
-    onSnapshot: applyServerSnapshot, onEvent, onStatus(s) { if (s.state === "rejected") failed(new Error("The match server refused this loadout")); },
-  });
-  return first.then(() => ({
-    match, step, applyServerSnapshot, client: session, get id() { return id; }, get ping() { return session.status.rttMs; }, get status() { return session.status.state; }, get snapshot() { return latest; },
-    loadout(next) { const l = cleanLoadout(next); return session.loadout({ primary: wire(l.primary), secondary: wire(l.secondary), attachments: packBuild(l.builds[l.primary]), secondaryAttachments: packBuild(l.builds[l.secondary]) }) && (match.arm(me, l), true); },
-    close() { if (closed) return; closed = true; clearTimeout(timeout); session.close(); },
-  }), error => { clearTimeout(timeout); session.close(); throw error; });
+  link = createLink({ wire, url, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame,
+    onStatus(s) { if (s.state === "rejected") { fail(new Error(s.code === 4003 ? "This match is full" : "The match server refused the connection")); if (!done) session.onlost?.(s); } } });
+  return started.catch(error => { clearTimeout(timer); link.close(); throw error; });
 }

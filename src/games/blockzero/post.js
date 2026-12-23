@@ -20,12 +20,18 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
   const up = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;
     vec3 s(float x,float y){return texture2D(t,vUv+vec2(x,y)*px).rgb;}
     void main(){vec3 c=(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.166+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.084;gl_FragColor=vec4(c*.82,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
-  const u = { t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
-  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim;varying vec2 vUv;${curve}
+  const u = { t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
+  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;varying vec2 vUv;${curve}
+    float h2(vec2 p){return fract(sin(dot(p,vec2(41.31,289.17)))*43758.5453);}
+    float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
     void main(){
       vec2 p=(vUv-.5)*vec2(uAspect,1.);float r=length(p),edge=smoothstep(.42,1.02,r);
       vec3 c;
-      if(uSpeed>.01){vec2 d=(vUv-.5)*edge*uSpeed*.03;c=texture2D(t,vUv).rgb*.4+texture2D(t,vUv-d).rgb*.3+texture2D(t,vUv-d*2.).rgb*.3;}
+      if(uSpeed>.01&&edge>.01){
+        // Dithered taps along the way out give a smooth streak without copies of the image.
+        vec2 d=(vUv-.5)*edge*uSpeed*.045;float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));c=vec3(0.);
+        for(int i=0;i<8;i++)c+=texture2D(t,vUv-d*(float(i)+j)*.125).rgb;c*=.125;
+      }
       else c=texture2D(t,vUv).rgb;
       // The view through a real scope blurs outside the tube.
       float tube=.43,scope=uScope*smoothstep(tube-.004,tube+.004,r);
@@ -36,7 +42,15 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       c=mix(vec3(l),c,1.045-uLow*.55-uDead*.7);
       c=c*c*(3.-2.*c)*.28+c*.72;
       c*=1.-edge*(.26+.12*uAim);
-      c=mix(c,vec3(.62,.035,.02),edge*uHurt*.62);
+      if(uHurt>.01||uLow>.01){
+        // Drops and smears at the rim, heavier towards the shooter. The middle of the view stays clear.
+        vec2 q=abs(vUv-.5)*2.;q*=q;q*=q;float rim=sqrt(sqrt(q.x+q.y)),toward=.5+.5*dot(normalize(vUv-.5+1e-4),uFrom.xy);
+        float a=max(uHurt*mix(1.,.25+.75*toward*toward,uFrom.z),uLow*.42);
+        vec2 s=p*vec2(5.2,5.2)+uSeed;float n=vn(s)*.55+vn(s*2.3+7.)*.3+vn(s*5.7+3.)*.15;
+        float m=rim+(n-.5)*.62-(1.2-.42*a),wet=smoothstep(0.,.05,m)*min(1.,a*1.6),body=smoothstep(0.,.3,m);
+        c*=1.-.35*a*smoothstep(.55,1.15,rim);
+        c=mix(c,mix(c*vec3(.62,.10,.08)+vec3(.05,.002,.001),vec3(.15,.006,.005),body),wet*.86);
+      }
       c+=vec3(.0,.16,.18)*uBoost*edge*.5;
       c=mix(c,vec3(1.,.97,.9),uFlash);
       if(uScope>.01){float ring=smoothstep(tube-.05,tube-.004,r);c*=mix(1.,.42,ring*uScope);c=mix(c,vec3(.004),scope);}

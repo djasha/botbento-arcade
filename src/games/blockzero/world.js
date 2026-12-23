@@ -210,6 +210,31 @@ function finishSurface(m, key, v, f) {
   return [v,f];
 }
 
+/** Cream crash-test plastic with rubber joints, a colored vest and measuring targets, all drawn in the shader. */
+function mannequin(rig, up) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .5 }); m.userData.pars = `
+    varying vec3 vBody;
+    float band(float y,float at,float w){return 1.-smoothstep(w,w+.004,abs(y-at));}
+    // Quartered yellow and black disc.
+    vec4 mark(vec2 p,float r){float d=length(p),e=max(fwidth(d),.001),q=step(0.,p.x*p.y);return vec4(mix(vec3(.93,.62,.05),vec3(.02),max(q,smoothstep(r*.86-e,r*.86,d))),1.-smoothstep(r-e,r,d));}`;
+  patchMaterial(m, rig, { key: "dummy" + up }); const compile = m.onBeforeCompile;
+  m.onBeforeCompile = shader => {
+    compile(shader);
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vBody;").replace("#include <begin_vertex>", `#include <begin_vertex>\nvBody=transformed+vec3(0.,${up.toFixed(3)},0.);`);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
+      vec3 b=vBody,coat=vColor.rgb,skin=vec3(.70,.60,.45);float side=abs(b.x);
+      float joint=max(band(b.y,1.485,.022),max(band(b.y,.985,.012),max(band(b.y,.515,.016),band(b.y,.115,.014))));
+      float vest=step(1.005,b.y)*step(b.y,1.40)*step(side,.205);
+      diffuseColor.rgb=mix(mix(skin,coat,vest),vec3(.028,.027,.026),max(joint,step(b.y,.085)));
+      vec4 t=mark(vec2(b.x,b.y-1.235),.062);
+      if(b.y>1.52)t=mark(vec2(b.z-.005,b.y-1.665),.034);
+      else if(b.y<.7)t=vec4(0.);
+      diffuseColor.rgb=mix(diffuseColor.rgb,t.rgb,t.a*step(b.y>1.52?.05:0.,b.y>1.52?side:1.)*(b.y>1.52?1.:vest));
+      diffuseColor.rgb*=1.-.35*max(band(b.y,1.40,.003),band(b.y,1.005,.003));`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(.42,.86,max(joint,vest));");
+  };
+  return m;
+}
 export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, site = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
@@ -676,9 +701,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     const headY = 1.55, bodyG = find("dummy_body") ?? new THREE.CapsuleGeometry(.19, 1.1, 4, 10).translate(0, .78, 0), headG = find("dummy_head") ?? new THREE.SphereGeometry(.13, 12, 10).translate(0, .11, 0), painted = Boolean(dummy);
     if (painted) headG.computeBoundingBox();
     const lift = painted && headG.boundingBox.min.y > .8 ? 0 : headY;
-    const mat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: painted, roughness: .5 }), rig, { key: "dummy", paint: painted });
-    for (const g of [bodyG, headG]) { const mesh = new THREE.InstancedMesh(g, mat, spots.length); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); bodies.push(mesh); owned.push(mesh); }
-    spots.forEach(([x, y, z, yaw], i) => { q.setFromAxisAngle(up, yaw * Math.PI / 180 + Math.PI); bodies[0].setMatrixAt(i, m4.compose(at.set(x, y, z), q, one)); bodies[1].setMatrixAt(i, m4.compose(at.set(x, y + lift, z), q, one)); bodies[0].setColorAt(i, new THREE.Color(coats[i % coats.length]).lerp(new THREE.Color(0xffffff), .25)); bodies[1].setColorAt(i, new THREE.Color(0xffffff)); });
+    for (const [g, up] of [[bodyG, 0], [headG, lift]]) { const mat = mannequin(rig, up), mesh = new THREE.InstancedMesh(g, mat, spots.length); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); bodies.push(mesh); owned.push(mesh); }
+    spots.forEach(([x, y, z, yaw], i) => { q.setFromAxisAngle(up, yaw * Math.PI / 180 + Math.PI); bodies[0].setMatrixAt(i, m4.compose(at.set(x, y, z), q, one)); bodies[1].setMatrixAt(i, m4.compose(at.set(x, y + lift, z), q, one)); for (const b of bodies) b.setColorAt(i, new THREE.Color(coats[i % coats.length])); });
   }
   const headState = spots.map(() => true);
 

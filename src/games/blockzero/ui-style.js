@@ -186,12 +186,11 @@ const css = `
 .bz.hud {
   pointer-events:none;z-index:2;--edge:clamp(12px,2.7vmin,38px);--plate:#0a1014e0;
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000c;
-  & .live,& .scope,& .wound,& .gore,& .results{position:absolute;inset:0}
+  & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
   & .earned{position:absolute;z-index:2;top:13%;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;padding:.7em 1.6em;background:linear-gradient(90deg,transparent,#0a1014f2 18% 82%,transparent);color:var(--gold);text-align:center;font:1.35em/1.2 var(--num);letter-spacing:.06em;text-transform:uppercase}
   & .amount{position:absolute;left:20px;bottom:12px;font:23px/1 var(--num);text-shadow:0 1px 3px #000,0 0 3px #000}
-  & .wound{background:radial-gradient(ellipse 72% 72%,transparent 52%,#8d0c0c55 84%,#a80f0fc4 128%)}
+  & .wound{background:radial-gradient(ellipse 72% 72%,transparent 66%,#6d0a0a26 90%,#8f0d0d70 130%)}
   & .wound.beat{animation:bz-beat .92s ease-in-out infinite}
-  & .gore{background:radial-gradient(38% 52% at var(--x) var(--y),#c0120fe0,#8a0909a0 42%,transparent 74%)}
   & .scope{background:radial-gradient(circle closest-side,transparent 78%,#1213138a 88%,#060808 89%)}
   & .scope i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:89cqmin;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#f64838 0 2px,transparent 3px),linear-gradient(#101212,#101212) center/100% 1px no-repeat,linear-gradient(#101212,#101212) center/1px 100% no-repeat}
   & .scope i:after{content:"";position:absolute;inset:53% 49% 10%;background:repeating-linear-gradient(#111 0 2px,transparent 2px 3cqmin)}
