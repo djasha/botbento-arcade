@@ -1,5 +1,7 @@
 """Builds a Block Zero map in Blender: meshes, atlas, baked light, GLB. Called by
-scripts/build-blockzero-assets.py. Reads CC0 sources from --source."""
+scripts/build-blockzero-assets.py. Reads CC0 sources from --source.
+The print sheet uses system Python with Pillow (libraqm), Bebas and Noto Kufi
+Arabic Bold (both OFL). Set NOTO_KUFI_BOLD to override the system font path."""
 import bpy, json, math, os, subprocess, sys
 import numpy as np
 from mathutils import Matrix, Vector
@@ -30,7 +32,7 @@ class Mesh:
     def chart(s, w, h, density):
         s.charts.append((max(2, round(w * density)), max(2, round(h * density)))); return len(s.charts) - 1
     def face(s, pts, uv, chart, cuv, normals, color, mat):
-        if mats[mat] not in ("props", "foliage", "far"): fu, fv = math.floor(min(u for u, _ in uv)), math.floor(min(v for _, v in uv)); uv = [((u - fu) / 32, (v - fv) / 32) for u, v in uv]
+        if mats[mat] not in ("props", "foliage", "far", "print"): fu, fv = math.floor(min(u for u, _ in uv)), math.floor(min(v for _, v in uv)); uv = [((u - fu) / 32, (v - fv) / 32) for u, v in uv]
         b = len(s.v); s.v += [tuple(p) for p in pts]; s.f.append(tuple(range(b, b + len(pts))))
         s.uv += uv; s.lm += [(chart, u, v) for u, v in cuv]; s.n += [tuple(n) for n in normals]; s.c += [color] * len(pts); s.m.append(mat)
 
@@ -118,6 +120,9 @@ def poly(M, p):
         big = w * h; ch = M.chart(w, h, 14 if big > 60 else 22 if big > .6 else 10)
         nn = [(acc[i] / (np.linalg.norm(acc[i]) or 1)) if p["smooth"] else n for i in f]
         uv = [((q[v] / k, q[u] / k) if rotated(name) and axis != 1 else (q[u] / k, q[v] / k)) for q in pts]
+        if "tile" in p:
+            t = p["tile"]
+            uv = [((t%2*512+4+504*x)/1024, 1-(t//2*256+4+248*y)/1024) for x,y in ((0,1),(1,1),(1,0),(0,0))]
         M.face(pts, uv, ch, [((q[u] - min(us)) / (w or 1), (q[v] - min(vs)) / (h or 1)) for q in pts], nn, col, material(name))
 
 
@@ -160,7 +165,7 @@ def tube(M, p):
 
 def text(M, t, font):
     cu = bpy.data.curves.new("t", "FONT"); cu.body = t["body"]; cu.font = font; cu.size = t["size"] * 1.35; cu.align_x = "CENTER"; cu.align_y = "CENTER"; cu.resolution_u = 1 if t["size"] < .3 else 3
-    if t["tube"]: cu.fill_mode = "NONE"; cu.bevel_depth = t["tube"]; cu.bevel_resolution = 1; cu.resolution_u = 3
+    if t["tube"]: cu.fill_mode = "NONE"; cu.bevel_depth = t["tube"]; cu.bevel_resolution = 0; cu.resolution_u = 2
     else: cu.extrude = t["depth"] / 2 if t["size"] > .3 else 0
     o = bpy.data.objects.new("t", cu); bpy.context.collection.objects.link(o); dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); bpy.data.objects.remove(o)
     name, col = style(t["surface"], t["tint"]); a = t["yaw"]; c, s = math.cos(a), math.sin(a); px, py, pz = t["p"]
@@ -225,9 +230,8 @@ def images_of(mat):
 def load_prop(source, id, atlas, cache):
     if id in cache: return cache[id]
     before = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=f"{source}/poly/{id}/{id}.gltf"); new = [o for o in bpy.data.objects if o not in before]
-    meshes = [o for o in new if o.type == "MESH"]; tris = 0
-    if id in ("exterior_aircon_unit", "concrete_road_barrier_02"): meshes = meshes[:1]
-    if id == "wild_rooibos_bush": meshes = sorted(meshes, key=lambda o: o.name)[:1]
+    meshes = sorted((o for o in new if o.type == "MESH"), key=lambda o: o.name); tris = 0
+    if id in ("exterior_aircon_unit", "concrete_road_barrier_02", "wild_rooibos_bush"): meshes = meshes[:1]
     for o in meshes: o.data.calc_loop_triangles(); tris += len(o.data.loop_triangles)
     goal = TARGET.get(id, 700); ratio = min(1, goal / max(1, tris)); parts = []
     pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]; lo = Vector([min(q[i] for q in pts) for i in range(3)]); hi = Vector([max(q[i] for q in pts) for i in range(3)])
@@ -289,10 +293,10 @@ def far_field(M):
         for i in range(n):
             a, b, c, d = j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i
             M.face([P[a], P[b], P[c], P[d]], [(P[q][0] / 9, P[q][2] / 9) for q in (a, b, c, d)], ch, [(.5, .5)] * 4, [(0, 1, 0)] * 4, (.86, .60, .42, 1), mi)
-    for k in range(17):
-        a = k / 17 * 2 * math.pi + rng.uniform(-.1, .1); D = rng.uniform(170, 330); H = rng.uniform(16, 46) * D / 230; R = rng.uniform(22, 58) * D / 230; m = 26; cx, cz = math.cos(a) * D, math.sin(a) * D
-        levels = [(0, 1.75), (.22, 1.35), (.42, 1.08), (.46, 1.02), (.72, .97), (.76, .92), (1, .88), (1.0, .0)]; noise = [rng.uniform(.78, 1.2) for _ in range(m)]; noise = [(noise[i - 1] + 2 * noise[i] + noise[(i + 1) % m]) / 4 for i in range(m)]
-        rows = [[np.array((cx + math.cos(i / m * 6.2832) * R * f * noise[i] * (1.5 if k % 3 else 1), H * h - 2 + (rng.uniform(-.02, .02) * H if 0 < h < 1 else 0), cz + math.sin(i / m * 6.2832) * R * f * noise[i])) for i in range(m)] for h, f in levels]
+    for k in range(28):
+        a = k * 2.4; D = rng.uniform(100, 174) if k%2 else rng.uniform(238, 388); H = rng.uniform(11, 31) if k%2 else rng.uniform(48, 82); R = rng.uniform(13, 44) * D / 230; m = 17; cx, cz = math.cos(a) * D, math.sin(a) * D
+        levels = [(0, 1.75), (.22, 1.35), (.42, 1.08), (.46, 1.02), (.68, .86), (.75, .82), (1, .75), (1.0, .0)]; noise = [rng.uniform(.52, 1.36) for _ in range(m)]; noise = [(noise[i - 1] + 2 * noise[i] + noise[(i + 1) % m]) / 4 for i in range(m)]
+        rows = [[np.array((cx + math.cos(i / m * 6.2832) * R * f * noise[i] * (1.5 if k % 3 else 1), H * h - 2 + (rng.uniform(-.02, .02) * H if 0 < h < 1 else H*.035*math.sin(i*1.6) if f else 0), cz + math.sin(i / m * 6.2832) * R * f * noise[i])) for i in range(m)] for h, f in levels]
         for j in range(len(rows) - 1):
             for i in range(m):
                 q = [rows[j][i], rows[j + 1][i], rows[j + 1][(i + 1) % m], rows[j][(i + 1) % m]]; nn = np.cross(q[1] - q[0], q[2] - q[0]); l = np.linalg.norm(nn)
@@ -346,14 +350,15 @@ def prepare_textures(source, work):
     out = {}
     for name, (tex, _, px, _, tintable, _) in SURFACES.items():
         d, n = f"{source}/tex/{tex}_diff.jpg", f"{source}/tex/{tex}_nor.jpg"
+        if name in ("sand", "grass", "roof"): px = 512
         if os.path.exists(d):
             a = read_image(d)
             if tintable:  # neutral and bright so vertex tints read as true paint colours
                 g = a.mean(2, keepdims=True); a = g * .8 + a / a.reshape(-1, 3).mean(0) * a.mean() * .2; a = np.clip((a - a.mean()) * .9 + a.mean(), 0, 1); a = a * (.80 / a.mean())
             elif name in ("asphalt", "sand"): a = a * 1.12
-            elif name == "grass": a = a * np.array((1.35, 1.42, 1.5), np.float32) + .02
+            elif name == "grass": a = (a * .62 + a.mean(2, keepdims=True) * .38) * (1.33, 1.4, 1.38) + .038
             out[name, "d"] = f"{work}/{name}_diff.webp"; webp(a, out[name, "d"], {"asphalt": 46, "sand": 52, "grass": 52, "roof": 48}.get(name, 70), [px, px])
-        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 88 if name in ("siding", "concrete", "laminate", "herring", "oak", "corrugated", "patio", "stucco") else 70, [512, 512])
+        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 88 if name in ("siding", "concrete", "laminate", "herring", "oak", "corrugated", "patio", "stucco") else 62, [384, 384] if name in ("grass", "sand", "fabric", "roof") else [512, 512])
     return out
 
 
@@ -366,6 +371,7 @@ def make_material(name, files, atlas_files):
     d, n, arm = None, None, None
     if name in SURFACES:
         d, n = files.get((name, "d")), files.get((name, "n")); b.inputs["Roughness"].default_value = SURFACES[name][4 - 1]
+    if name == "print": d = files[name, "d"]
     if name in ("props", "foliage"): d, n, arm = atlas_files
     vc = nt.nodes.new("ShaderNodeVertexColor"); vc.layer_name = "Color"
     if d:
@@ -375,7 +381,7 @@ def make_material(name, files, atlas_files):
     else: nt.links.new(vc.outputs["Color"], b.inputs["Base Color"])
     if n: t = img(n, False); nm = nt.nodes.new("ShaderNodeNormalMap"); nm.uv_map = "UVMap"; nt.links.new(t.outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], b.inputs["Normal"])
     if arm: t = img(arm, False); s = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(t.outputs["Color"], s.inputs[0]); nt.links.new(s.outputs[1], b.inputs["Roughness"]); nt.links.new(s.outputs[2], b.inputs["Metallic"])
-    if name == "glow": b.inputs["Roughness"].default_value = 1; nt.links.new(vc.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = 3
+    if name == "glow": b.inputs["Roughness"].default_value = 1; nt.links.new(vc.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = .65
     if name == "glass": b.inputs["Alpha"].default_value = .25; m.surface_render_method = "BLENDED"; b.inputs["Roughness"].default_value = .05
     if name == "far": b.inputs["Roughness"].default_value = 1
     m.use_backface_culling = name != "foliage"
@@ -434,14 +440,17 @@ def build(source, out, work, samples=256, reuse=False):
     m = L.build(); info = L.manifest(m); M = Mesh(); font = bpy.data.fonts.load(f"{source}/font/Bebas.ttf")
     for p in m.prims: {"box": box, "mesh": poly, "cyl": cyl, "tube": tube}[p["kind"]](M, p)
     for t in m.texts: text(M, t, font)
-    atlas, cache = Atlas(), {}
+    atlas, cache = Atlas(cells=18), {}
     for id in sorted({p["id"] for p in m.props}, key=lambda i: (-CELLS.get(i, 2), i)): load_prop(source, id, atlas, cache)
     for p in m.props: prop(M, p, cache[p["id"]])
     far_field(M); print("TOTAL faces", len(M.f), "charts", len(M.charts), "materials", mats)
     files = []
-    for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 1024)):
+    for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 768)):
         webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 66, "nor": 58, "arm": 42}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
-    tex = prepare_textures(source, work); spots = pack(M.charts); made = [make_material(name, tex, files) for name in mats]; parts = []
+    tex = prepare_textures(source, work)
+    tex["print", "d"] = work + "/murals.webp"
+    subprocess.run(["python3", "-I", L.__file__, "--atlas", tex["print", "d"], source + "/font/Bebas.ttf"], check=True)
+    spots = pack(M.charts); made = [make_material(name, tex, files) for name in mats]; parts = []
     for name, S in split(M):
         o = to_object(S, spots, name); parts.append(o); print("PART", name, len(S.f))
         for q in made: o.data.materials.append(q)
@@ -450,18 +459,29 @@ def build(source, out, work, samples=256, reuse=False):
     info["skylevel"] = 1.15; sun_u = .6123; info["skyturn"] = (sun_u - .5) * -2 * math.pi - az
     sky = f"{source}/hdri/kloppenheim_06_puresky.hdr"; sky_panorama(sky, out + "/sky.webp", work, math.atan2(dz, dx) / (2 * math.pi) + .5 - sun_u)
     path = work + "/light.npy"; total = np.load(path) if reuse and os.path.exists(path) else bake(parts, sky, info, m.lights, path, samples)
+    # A separable tent filter inside each UV island suppresses path noise
+    # without bleeding daylight across the thin walls of the upstairs rooms.
+    for x, y, w, h in spots.values():
+        if min(w,h) < 7: continue
+        chart = total[y:y+h, x:x+w]
+        for axis in (0,1):
+            a = chart.swapaxes(0,axis)
+            b = np.pad(a, ((2,2),(0,0),(0,0)), mode="edge")
+            a[:] = (b[:-4]+4*b[1:-3]+6*b[2:-2]+4*b[3:-1]+b[4:])/16
+        total[y-1:y+h+1,x-1:x+w+1] = np.pad(chart,((1,1),(1,1),(0,0)),mode="edge")
     encode_light(total, out + "/light.webp", info["light"]["scale"], work)
     bpy.ops.wm.save_as_mainfile(filepath=work + "/world.blend")
     W = glb.Writer()
     for name in mats:
-        d, n, arm = (tex.get((name, "d")), tex.get((name, "n")), None) if name in SURFACES else tuple(files) if name in ("props", "foliage") else (None, None, None)
+        d, n, arm = (tex.get((name, "d")), tex.get((name, "n")), None) if name in SURFACES or name == "print" else tuple(files) if name in ("props", "foliage") else (None, None, None)
         extra = dict(alphaMode="MASK", alphaCutoff=.45, doubleSided=True) if name == "foliage" else dict(alphaMode="BLEND") if name == "glass" else {}
         W.material(name, d, n, arm, SURFACES[name][3] if name in SURFACES else .05 if name == "glass" else .4 if name == "paint" else 1, 0, **extra)
     for name, S in split(M):
         lm = np.zeros((len(S.lm), 2)); 
         for i, (c, u, v) in enumerate(S.lm): x, y, w, h = spots[c]; lm[i] = (x + min(1, max(0, u)) * w) / LM, 1 - (y + min(1, max(0, v)) * h) / LM
         uv = np.array(S.uv, np.float64); far = name == "far"
-        if name == "props": uv[:, 1] = 1 - uv[:, 1]
+        for i, f in enumerate(S.f):
+            if mats[S.m[i]] in ("props", "foliage", "print"): uv[list(f), 1] = 1 - uv[list(f), 1]
         W.mesh(name, S.v, S.n, S.f, S.m, None if far else uv, None if far else lm, S.c)
     for q in W.stats: print("MESH", *q)
     W.save(work + "/world_raw.glb")
