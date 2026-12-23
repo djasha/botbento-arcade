@@ -1,7 +1,7 @@
 // Optional local captures and browser checks for Block Zero. Needs Playwright and Chrome.
 // Start `npx vite --port 5391`, then pass any of:
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
-//   --covers          public/covers/blockzero*.webp and the poster
+//   --covers          public/covers/blockzero-model.webp, the picture of the shared GLB
 //   --fps             uncapped frame times, draw calls and simulation cost
 //   --load            cold load at localhost speed and at 25 Mbps
 // With no flag it plays a match with keys, then with a pad and touch controls.
@@ -91,23 +91,16 @@ async function shots(folder) {
   await browser.close();
 }
 
-/** Cover, poster and model picture: the lobby's own hero scene with only the wordmark over it, and the shared GLB on nothing. */
+/** The picture of the shared GLB, on nothing. The cover itself is rendered by scripts/blockzero/keyart. */
 async function covers() {
-  const browser = await launch(), page = await lobby(browser, { name: "covers", size: { width: 2176, height: 1360 } }), root = "public/";
-  await page.addStyleTag({ content: `body *{visibility:hidden}.stage>canvas,.stage .brand,.stage .brand *{visibility:visible}.stage .champion{left:44%!important;width:52%!important}
-    .stage .home::before,.stage .home::after,.stage .bz::before,.stage .bz::after{display:none!important}.stage .brand{position:fixed!important;left:116px!important;top:372px!important;width:930px!important;max-width:none!important;margin:0!important;filter:drop-shadow(0 12px 40px #0009)}.stage .brand .wordmark{width:100%!important;height:auto!important}.stage .brand .stitch{width:100%!important}` });
-  // The street stays empty: the operators and names of the backdrop match are left out.
-  await page.evaluate(() => { document.querySelector(".stage").blockzero.theatre.ops.group.visible = false; dispatchEvent(new Event("resize")); }); await page.waitForTimeout(2600); const picture = (await page.screenshot({ type: "png" })).toString("base64");
-  const webp = (w, h, quality) => page.evaluate(async ([data, w, h, quality]) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, w, h); return c.toDataURL("image/webp", quality).split(",")[1]; }, [picture, w, h, quality]);
-  const save = (file, data) => { fs.writeFileSync(root + file, Buffer.from(data, "base64")); console.log(file, fs.statSync(root + file).size); };
-  save("covers/blockzero.webp", await webp(2176, 1360, .88)); save("blockzero/poster.webp", await webp(1280, 800, .84));
+  const browser = await launch(), page = await lobby(browser, { name: "covers" }), root = "public/", save = (file, data) => { fs.writeFileSync(root + file, Buffer.from(data, "base64")); console.log(file, fs.statSync(root + file).size); };
   save("covers/blockzero-model.webp", await page.evaluate(async () => {
     const [THREE, { createAsset }, { RoomEnvironment }] = await Promise.all([import("/@id/three"), import("/src/games/blockzero/model.js"), import("/@id/three/addons/environments/RoomEnvironment.js")]);
     const w = 1060, h = 750, renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, w / h, .1, 50), model = createAsset();
-    renderer.setSize(w * 2, h * 2, false); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .03).texture; scene.environmentIntensity = .62;
+    renderer.setSize(w * 2, h * 2, false); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .03).texture; scene.environmentIntensity = .5;
     for (const [color, power, ...at] of [[0xfff1dc, 3.4, 2.4, 3.6, 3], [0x7fd8e6, 2.6, -3, 2, -2.6], [0xffa45e, 2, 3, 1.4, -3]]) { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); l.castShadow = at[2] > 0; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -.0004; l.shadow.normalBias = .012; Object.assign(l.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -.6 }); scene.add(l); }
-    model.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); model.rotation.y = .5; scene.add(model); const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), tall = box.max.y - box.min.y;
-    camera.position.set(0, c.y + .28, c.z + tall * .57 / Math.tan(12 * Math.PI / 180)); camera.lookAt(c.x, c.y, c.z); renderer.render(scene, camera);
+    model.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); model.rotation.y = -.16; scene.add(model); const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), tall = box.max.y - box.min.y;
+    camera.position.set(0, c.y + .5, c.z + tall * .345 / Math.tan(12 * Math.PI / 180)); camera.lookAt(0, c.y + .335, 0); renderer.render(scene, camera);
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(renderer.domElement, 0, 0, w, h); renderer.dispose(); return out.toDataURL("image/webp", .9).split(",")[1];
   }));
   await browser.close();

@@ -268,3 +268,18 @@ test("Block Zero ships both operator LODs with the clip skeleton and fitted glov
     }
   }
 });
+
+test("the shareable Block Zero operator is a clean, repaintable figure standing on the ground", async () => {
+  const { Box3, Vector3 } = await import("three");
+  const { createAsset } = await import("../src/games/blockzero/model.js");
+  const model = createAsset("#ff0044"), other = createAsset("#00aaff");
+  const size = new Box3().setFromObject(model).getSize(new Vector3()), floor = new Box3().setFromObject(model).min.y;
+  assert.ok(size.y > 1.6 && size.y < 2.2, "height " + size.y);
+  assert.ok(Math.abs(floor) < .05, "feet at " + floor);
+  const meshes = root => { const out = []; root.traverse(o => o.isMesh && out.push(o)); return out; };
+  const paint = root => meshes(root).find(m => m.name === "Squad colour").material.color.getHex();
+  assert.notEqual(paint(model), paint(other));
+  for (const mesh of meshes(model)) {
+    for (const name of ["position", "normal"]) assert.ok(mesh.geometry.attributes[name].array.every(Number.isFinite), mesh.name + " " + name);
+  }
+});
