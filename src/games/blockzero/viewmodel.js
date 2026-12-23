@@ -3,9 +3,9 @@
 // and climbing. Drawn after the world with its own camera so it never clips.
 import * as THREE from "three";
 import { buildGun } from "./gunmodel.js";
-import { lightRig, patchMaterial } from "./world.js";
-import { fileUrl } from "./assets.js";
-import { tintOf, handSockets } from "./operators.js";
+import { createHands, facing, SHAPES } from "./hands.js";
+import { lightRig } from "./world.js";
+import { tintOf } from "./operators.js";
 import { armOf, isPistol } from "./arms.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = t => { t = clamp(t); return t * t * (3 - 2 * t); }, bump = (t, a, b, c, d) => ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c)));
@@ -13,54 +13,14 @@ class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = this.v = 0; 
 
 export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1.6, .008, 6), root = new THREE.Group(), rig = lightRig(); scene.add(root); scene.environment = environment ?? null;
-  const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0xdfe9f0, 1.15), rim = new THREE.DirectionalLight(0xffdcb4, .9); scene.add(fill, fill.target, rim, rim.target);
+  const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0xfff1de, 2.1), rim = new THREE.DirectionalLight(0xffd9ae, 1.1); scene.add(fill, fill.target, rim, rim.target);
+  // A small shadow map of its own: fingers shade the gun and the gun shades the hands.
+  if (high) { const c = sun.shadow.camera; sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .0012; sun.shadow.radius = 2.5; c.left = c.bottom = -.52; c.right = c.top = .52; c.near = .1; c.far = 3; c.updateProjectionMatrix(); }
   if (!environment) scene.add(new THREE.HemisphereLight(0xbfd6ff, 0xb08a60, 1.4));
-  // Hands ---------------------------------------------------------------
-  const tint = { value: new THREE.Vector3(.05, .52, .56) }, own = [], limbs = {}, cache = new Map(), fabrics = [];
-  let fabric = null, originalMap = null, selected = 0;
-  function wear(look = 0) {
-    selected = look & 3;
-    if (!pack?.hands || !fabric) return;
-    fabric.map = originalMap;
-    if (!selected || typeof document === "undefined") return;
-    const index = selected;
-    if (fabrics[index]?.image) fabric.map = fabrics[index];
-    else if (!fabrics[index]) {
-      const map = new THREE.TextureLoader().load(fileUrl("weapons/hands_" + index + ".webp"), t => {
-        if (index === selected) fabric.map = t;
-      }, undefined, () => { fabrics[index] = null; });
-      map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4;
-      fabrics[index] = map; own.push(map);
-    }
-  }
-  function limb(side, part, pose) {
-    const key = part + side, name = part + "_" + side + (pose ? "_" + pose : "");
-    let g = cache.get(name);
-    if (!g) {
-      const src = pack?.hands?.getObjectByName(name) ?? pack?.hands?.getObjectByName(part + "_" + side);
-      g = src?.clone(true) ?? new THREE.Group();
-      if (!src) {
-        const geo = new THREE.BoxGeometry(part === "hand" ? .15 : .32, .085, .075).translate(part === "hand" ? -.04 : -.16, 0, 0);
-        own.push(geo); g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x262934 })));
-      }
-      g.traverse(m => {
-        if (!m.isMesh) return;
-        if (!fabric) {
-          fabric = m.material.clone(); fabric.userData.uniforms = { uTeam: tint }; fabric.userData.pars = "uniform vec3 uTeam;";
-          patchMaterial(fabric, rig, { key: "gloves", team: fabric.map ? "vec4 texel=texture2D(map,vMapUv);float m=clamp(texel.a*2.-1.,0.,1.);diffuseColor.rgb*=texel.rgb;diffuseColor.rgb=mix(diffuseColor.rgb,uTeam*dot(diffuseColor.rgb,vec3(.333))*2.6,m*.86);diffuseColor.a=1.;" : false });
-          originalMap = fabric.map; if (originalMap) originalMap.anisotropy = 4;
-          own.push(fabric); wear(selected);
-        }
-        if (!src) m.material.dispose();
-        m.material = fabric; m.frustumCulled = false;
-      });
-      cache.set(name,g); root.add(g);
-    }
-    if (limbs[key] !== g) { if (limbs[key]) limbs[key].visible = false; limbs[key] = g; g.visible = true; }
-    return g;
-  }
+  const own = [], hands = createHands({ pack, rig, root }), { left, right } = hands;
   const frag = pack?.attachments?.getObjectByName("frag")?.clone(true) ?? new THREE.Mesh(new THREE.SphereGeometry(.032, 12, 10), new THREE.MeshStandardMaterial({ color: 0x4c5a50 })), knife = pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
-  for (const o of [frag, knife]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
+  const shell = new THREE.Group(); for (const [r, len, z, look] of [[.0092, .046, -.008, { color: 0xb5392b, roughness: .55 }], [.0098, .014, .022, { color: 0xc79a4a, roughness: .3, metalness: .9 }]]) { const g = new THREE.CylinderGeometry(r, r, len, 18).rotateX(Math.PI / 2).translate(0, 0, z), mat = new THREE.MeshStandardMaterial(look); own.push(g, mat); shell.add(new THREE.Mesh(g, mat)); }
+  for (const o of [frag, knife, shell]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
   // Muzzle flash: crossed star cards that share one additive material.
   const flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { a: { value: 0 }, s: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=smoothstep(1.,.0,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
@@ -74,28 +34,22 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
     for (const [id, g] of guns) if (!list.some(l => l.id === id)) { g.dispose(); guns.delete(id); }
   }
   const back = new Spring(260, 24), climb = new Spring(210, 19), roll = new Spring(190, 17), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
-  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, shells: 0, low: 0 };
-  const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), m4 = new THREE.Matrix4(), inv = new THREE.Quaternion(), X = V(1, 0, 0), wl = V(), wr = V(), ql = new THREE.Quaternion(), qr = new THREE.Quaternion(), qt = new THREE.Quaternion(), tl = V(), FX = V(), FY = V(), FZ = V(), muzzleW = V(), ejectW = V();
-  const basis = (out, x, z) => { FX.copy(x).normalize(); FZ.copy(z).addScaledVector(FX, -z.dot(FX)).normalize(); FY.crossVectors(FZ, FX); return out.setFromRotationMatrix(m4.makeBasis(FX, FY, FZ)); };
-  // Wrist from grip centre, then the forearm runs from the wrist to the elbow.
-  const elbowTarget = V();
-  function place(side, pose, at, rot, elbow) {
-    const hand = limb(side,"hand",pose), fore = limb(side,"fore");
-    hand.position.copy(at); hand.quaternion.copy(rot);
-    a.set(-.098,.004,0).applyQuaternion(rot).add(at); fore.position.copy(a);
-    b.copy(a).sub(elbow); fore.scale.x = Math.max(1,b.length()/.31);
-    fore.quaternion.copy(basis(qt,b.normalize(),c.set(0,0,1).applyQuaternion(rot)));
-  }
-  const gripMag = basis(new THREE.Quaternion(), V(.35, .15, -.92), V(1, .2, .3)).clone(), gripThrow = basis(new THREE.Quaternion(), V(.1, .98, -.15), V(.2, 0, -1)).clone(), gripLedge = basis(new THREE.Quaternion(), V(.1, .25, -1), V(0, -1, -.2)).clone(), gripLedgeR = basis(new THREE.Quaternion(), V(-.1, .25, -1), V(0, 1, .2)).clone(), blade = new THREE.Quaternion().setFromUnitVectors(V(0, 0, -1), V(-.30, .62, -.72).normalize()), gripStab = basis(new THREE.Quaternion(), V(.55, .1, -.85), V(.8, .1, .5)).clone();
+  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0 };
+  const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), inv = new THREE.Quaternion(), Z = V(0, 0, 1), tl = V(), shift = V(), elbow = V(), away = { p: V(), q: new THREE.Quaternion(), a: SHAPES.open }, taps = new Map(), turn = new THREE.Quaternion(), muzzleW = V(), ejectW = V();
+  // Free-hand poses in view space, given by where the palm goes.
+  const REACH = { throw: facing([.1, .98, -.15], [.2, 0, -1]), stab: facing([.62, -.30, -.52], [.54, .60, .29]), ledgeL: facing([.12, .25, -1], [.15, -1, -.2]), ledgeR: facing([.12, -.25, 1], [-.15, -1, -.2]), tap: facing([.12, .06, -1], [1, 0, .15]) };
+  const free = (q0, a0, x, y, z, side = 1) => { away.q.copy(q0); away.a = a0; away.p.set(-.085 * side, 0, -.02).applyQuaternion(q0).add(a.set(x, y, z)); return away; };
+  /** The left hand flat on the receiver, thumb on the bolt catch. */
+  function tap(id, bolt) { let o = taps.get(id); if (!o) taps.set(id, o = { p: V(-.040, -.020, .088).add(bolt), q: REACH.tap, a: SHAPES.tap }); return o; }
+  const KNOB = V(.055, -.032, 0);
 
   return {
-    scene, camera, rig, root, equip, wear, guns,
+    scene, camera, rig, root, equip, guns, wear: hands.wear,
     get gun() { return gun; },
-    team(team, ffa) { tint.value.fromArray(tintOf(team, ffa).tint); },
+    team(team, ffa) { hands.team(tintOf(team, ffa).tint); },
     fire(quiet) { if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; },
     land(force) { dip.v -= Math.min(1.5, force * .11); },
     jump() { dip.v += .35; },
-    shell() { s.shells = .34; },
     /** World positions of the muzzle and ejection port, projected into the world camera's field of view. */
     point(which, out, world) { out.copy(which === "eject" ? ejectW : muzzleW).applyQuaternion(inv.copy(root.quaternion).invert()); const k = Math.tan(world.fov * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360); out.x *= k; out.y *= k; return out.applyQuaternion(root.quaternion).add(world.position); },
     /** v: {gun, ads, sprint, speed, grounded, crouch, slide, swap, reload, empty, shell, throwing, melee, mantle, blocked, lookX, lookY, shade, indoor, visible, mag, wait} */
@@ -104,10 +58,10 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       scene.visible = Boolean(gun) && view.visible; if (!scene.visible) return; const to = (key, v, k) => s[key] += (v - s[key]) * (1 - Math.exp(-dt * k));
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
       to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, 12); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
-      const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; s.shells = Math.max(0, s.shells - dt);
+      const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; to("load", view.reload > 0 && view.shell ? 1 : 0, 13);
       camera.fov = 56 - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
       // The gun stays readable in shade: a soft key from behind the shoulder and a warm edge.
-      sun.intensity = .2 + 3.4 * s.shade; sun.position.copy(world.sunDir); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); scene.environmentIntensity = (.62 + .38 * (1 - view.indoor)) * (.8 + .2 * s.shade);
+      sun.intensity = .2 + 3.4 * s.shade; sun.target.position.set(.02, -.12, -.42).applyQuaternion(root.quaternion); sun.position.copy(world.sunDir).multiplyScalar(1.5).add(sun.target.position); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); fill.intensity = 1.5 + .6 * (1 - view.indoor); scene.environmentIntensity = (.50 + .26 * (1 - view.indoor)) * (.8 + .2 * s.shade);
       // Walk cycle, breathing and drag behind the view.
       s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = -Math.abs(Math.cos(s.step)) * .0125 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
@@ -125,11 +79,11 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       P.y -= .34 * low; R.x -= .75 * low; P.z += .06 * low;
       const mel = view.melee > 0 ? 1 - view.melee : 0; if (mel) { const k = bump(mel, 0, .16, .62, 1); P.x += .07 * k; P.y -= .10 * k; P.z += .06 * k; R.y -= .35 * k; R.z -= .5 * k; }
       // Reload: k runs 0..1. The left hand takes the magazine out, fetches a new one and seats it.
-      const k = view.reload, mag = gun.parts.mag, bolt = gun.parts.bolt, slide = gun.parts.slide; let off = 0, handMag = 0, handBolt = 0, pump = 0, load = 0;
+      const k = view.reload, mag = gun.parts.mag, bolt = gun.parts.bolt, slide = gun.parts.slide; let off = 0, handMag = 0, handBolt = 0, pump = 0;
       for (const n in gun.rest) if (n !== "native") gun.parts[n].position.copy(gun.rest[n]);
       if (bolt) bolt.rotation.set(0, 0, 0);
-      if (k > 0 && view.shell) { load = Math.sin(clamp(k) * Math.PI); const hold = clamp(k * 6); P.y += .012 * hold; R.z += .42 * hold; R.x += .18 * hold; P.x -= .03 * hold; R.x += load * .02; }
-      else if (k > 0) {
+      if (s.load > .001) { P.y += .012 * s.load; R.z += .42 * s.load; R.x += .18 * s.load + (view.shell ? bump(k, .42, .54, .58, .8) * .035 : 0); P.x -= .03 * s.load; }
+      if (k > 0 && !view.shell) {
         const out = bump(k, .02, .16, .78, .97), late = view.empty ? bump(k, .74, .82, .88, .95) : 0; P.y += (.03 - .015 * late) * out; P.x -= .035 * out; P.z += .02 * out; P.z -= .13 * late; P.x += .02 * late; R.x += (.30 - .16 * late) * out; R.z += (pistol ? .32 : -.38) * out; R.y += (pistol ? .12 : .20) * out; R.x += Math.sin(clamp((k - .60) / .08) * Math.PI) * .07; P.y += Math.sin(clamp((k - .60) / .08) * Math.PI) * .008;
         off = ease((k - .20) / .16) * (1 - ease((k - .48) / .15)); handMag = bump(k, .07, .18, view.empty ? .68 : .74, view.empty ? .78 : .92); handBolt = late;
         if (mag) { mag.position.y -= off * .30; mag.position.x -= off * .05; mag.position.z += off * .06; mag.visible = off < .97; }
@@ -143,39 +97,38 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
 
       gp.copy(P); gq.setFromEuler(R); gun.root.position.copy(gp); gun.root.quaternion.copy(gq); if (gun.lens) { gun.lens.material.uniforms.uEye.value.copy(gp).negate().applyQuaternion(inv.copy(gq).invert()).sub(gun.lens.position); }
       const at = (out, p) => out.fromArray(p).applyQuaternion(gq).add(gp);
-      // Right hand.
-      const grips = handSockets(arm, wr, tl, gun.grip, gun.left);
-      wr.applyQuaternion(gq).add(gp); qr.copy(gq).multiply(grips.qr);
-      if (work > .001 || arm.action === "bolt" && bolt && k > .7 && view.empty) { const z = work || bump(k, .70, .78, .88, .97); bolt.updateMatrix(); a.set(.075, -.012, 0).applyMatrix4(bolt.matrix); wr.lerp(a.applyQuaternion(gq).add(gp), z); }
-      // Left hand.
-      ql.copy(gq).multiply(grips.ql);
-      if (pump) tl.z += pump * .085; wl.copy(tl).applyQuaternion(gq).add(gp);
-      if (load > .001) { a.set(0, .012, -.10).applyQuaternion(gq).add(gp); a.y -= .035 - .03 * load; a.x -= .02 * (1 - load); wl.lerp(a, clamp(k * 5)); ql.slerp(qt.copy(gq).multiply(grips.ql), .5); }
-      if (handMag > .001 && mag) { a.copy(mag.position); a.y += (mag.userData.drop ?? -.1) * .72; a.z += arm.action === "slide" ? .02 : 0; wl.lerp(a.applyQuaternion(gq).add(gp), handMag); ql.slerp(qt.copy(gq).multiply(gripMag), handMag); }
-      if (handBolt > .001) { const o = slide ?? bolt; if (o) { a.copy(o.position); if (slide) { a.y += .034; a.z += .005; } else { a.x -= .03; a.y += .008; } wl.lerp(a.applyQuaternion(gq).add(gp), handBolt); } }
+      // Hands start on their solved grips, in gun space.
+      const mount = gun.build.underbarrel, support = mount === "foregrip" || mount === "angled" ? mount : "none", busy = clamp(Math.max(sp, wall, low, k > 0 ? bump(k, 0, .08, .92, 1) : 0, s.load));
+      b.copy(right.set(hands.grip(arm, id, "right")).p).add(hip);
+      right.trigger(-15 * busy, -24 * busy); if (s.shot < .09) right.trigger(1.5, 9 * (1 - s.shot / .09));
+      const lift = arm.action === "bolt" ? work || (k > .7 && view.empty ? bump(k, .70, .78, .88, .97) : 0) : 0;
+      if (lift) { shift.copy(KNOB).applyQuaternion(bolt.quaternion).sub(KNOB).add(bolt.position).sub(gun.rest.bolt); right.flex(-26 * 4 * lift * (1 - lift)).mix(hands.grip(arm, id, "bolt"), lift, shift); right.q.premultiply(turn.setFromAxisAngle(Z, bolt.rotation.z * .45 * lift)); }
+      right.carry(gp, gq); c.copy(right.p).sub(b);
+      elbow.set(pistol ? .23 : .30, pistol ? -.38 : -.46, pistol ? .38 : .22).addScaledVector(c, .42); elbow.y += .05 * sp - .22 * ads * pistol; const elbowR = tl.copy(elbow);
+      b.copy(left.set(hands.grip(arm, id, support)).p).add(hip); if (pump) left.p.z += pump * .085;
+      const reach = (o, w, by) => left.flex(-22 * 4 * w * (1 - w)).mix(o, w, by);
+      if (handMag > .001 && mag) reach(hands.grip(arm, id, "mag"), handMag, shift.copy(mag.position).sub(gun.rest.mag));
+      if (handBolt > .001) { const o = slide ?? bolt; if (o) reach(slide ? hands.grip(arm, id, "rack") : tap(id, gun.rest.bolt), handBolt, shift.copy(o.position).sub(gun.rest[slide ? "slide" : "bolt"])); }
+      frag.visible = knife.visible = shell.visible = false;
+      // Shells come up from the belt one at a time and are thumbed into the tube.
+      if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); shell.visible = view.shell && k > .02 && k < .56; }
+      left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
-      frag.visible = knife.visible = false; let elbowL = .0;
-      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34); wl.set(-.24 + .06 * wind + .16 * go, -.30 + .25 * wind - .5 * rest, -.50 + .06 * wind - .22 * go); ql.copy(gripThrow); frag.visible = f < .50; frag.position.copy(wl).add(a.set(.012, .045, -.03)); frag.rotation.set(0, .4, .2); elbowL = .12; }
-      else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); wl.set(-.24 + .36 * x, -.10 - .05 * x - .3 * out, -.38 - .16 * Math.sin(clamp(f / .55) * Math.PI)); ql.copy(gripStab); knife.visible = true; knife.quaternion.copy(blade); knife.position.copy(wl); knife.rotateZ(.6 - x * .9); knife.translateZ(-.05); }
+      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(free(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
+      else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(free(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
-        const f = clamp(1 - view.mantle), down = ease((f - .1) / .75);
-        const reach = ease(clamp(Math.min(f,1-f)*9));
-        wl.lerp(a.set(-.19,.02-.34*down,-.42+.1*down),reach);
-        ql.slerp(gripLedge,reach);
-        wr.lerp(a.set(.19,.02-.34*down,-.42+.1*down),reach*low);
-        qr.slerp(gripLedgeR,reach*low);
+        const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
+        left.mix(free(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(free(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);
       }
-      const openRight = view.mantle > 0 && low > .45 || work > .1;
-      const openLeft = view.mantle > 0 || view.throwing > 0 || handMag > .1 || handBolt > .1 || load > .1;
-      place("r", openRight ? "open" : grips.right, wr, qr, elbowTarget.set(.24 + wr.x * .3, -.44 + s.sprint * .05 - .30 * ads * pistol, .10));
-      place("l", mel ? "fist" : openLeft ? "open" : grips.left, wl, ql, elbowTarget.set(-.26 + wl.x * .25, -.50 + elbowL - .30 * ads * pistol - .1 * handBolt, .04));
+      elbow.copy(left.p).sub(b).multiplyScalar(.36).add(a.set(pistol ? -.25 : -.30, (pistol ? -.40 : -.50) + raise - .22 * ads * pistol, pistol ? .34 : .18)); left.write(elbow); right.write(elbowR);
+      if (frag.visible) left.bear(frag, hands.tools.frag); if (knife.visible) left.bear(knife, hands.tools.knife); if (shell.visible) left.bear(shell, hands.tools.shell);
       // Muzzle, light and laser.
       at(a, gun.muzzle); flash.position.copy(a); flash.quaternion.copy(gq); muzzleW.copy(a).applyQuaternion(root.quaternion); ejectW.copy(at(b, gun.eject)).applyQuaternion(root.quaternion);
       const life = s.shot < .045 && !s.quiet ? 1 - s.shot / .045 : 0; flash.visible = life > 0; if (life) { flame.uniforms.a.value = life; flame.uniforms.s.value = s.seed; flash.scale.setScalar(arm.flash * (.8 + life * .35)); }
       rig.uFlash.value.set(muzzleW.x, muzzleW.y, muzzleW.z, life * 7);
       beam.visible = Boolean(gun.beam) && s.low < .3 && swap < .4; if (beam.visible) { beam.position.copy(at(a, gun.beam)); beam.quaternion.copy(gq); }
-      gun.root.visible = !(gun.scoped && view.ads > .93); if (!gun.root.visible) for (const o in limbs) limbs[o].visible = false; else for (const o in limbs) limbs[o].visible = true;
+      gun.root.visible = !(gun.scoped && view.ads > .93); hands.show(gun.root.visible);
     },
-    dispose() { guns.forEach(g => g.dispose()); own.forEach(m => m.dispose()); card.dispose(); flame.dispose(); beam.geometry.dispose(); beam.material.dispose(); },
+    dispose() { guns.forEach(g => g.dispose()); hands.dispose(); own.forEach(m => m.dispose()); card.dispose(); flame.dispose(); beam.geometry.dispose(); beam.material.dispose(); },
   };
 }

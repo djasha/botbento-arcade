@@ -143,7 +143,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "slide": if (e.id === me) tilt = Math.abs(p.vx * right.x + p.vz * right.z) > 1.2 ? Math.sign(p.vx * right.x + p.vz * right.z) : -1; fx.dust(p.x, p.y, p.z, 5, .5); break;
         case "step": e.mat = material(e.x, e.y, e.z); if (e.loud > .9 && near(e.x, e.y, e.z) < 500 && e.mat === 5) fx.dust(e.x, e.y, e.z, 1, .22); break;
         case "mantle": if (e.id !== me) break; spring.dip.v += .3 * motion; break;
-        case "reload": if (e.id === me && e.phase === "shell") hands.shell(); break;
+        
       }
     }
     return extra;

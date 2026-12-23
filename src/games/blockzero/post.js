@@ -58,7 +58,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     renderer.info.reset(); renderer.autoClear = false;
     renderer.setRenderTarget(target); renderer.clear();
     renderer.render(scenes.world, camera);
-    if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
+    if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = high; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
     const o = draw.overlay;
     if (o) {
       const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
