@@ -107,10 +107,11 @@ def finish_material(name, tex=None):
             else: Lk(q, n.inputs[i])
         return n.outputs[2]
     if tex:
-        base, orm, nor = tex; uvn = N.new("ShaderNodeUVMap"); uvn.uv_map = "Source"
+        base, orm, nor, *metallic = tex; uvn = N.new("ShaderNodeUVMap"); uvn.uv_map = "Source"
         def img(p, srgb):
-            t = N.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p, check_existing=True); t.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"; Lk(uvn.outputs[0], t.inputs[0]); return t.outputs[0]
-        colour = mix(img(base, True), (.9, .88, .86), .0); sp = N.new("ShaderNodeSeparateColor"); Lk(img(orm, False), sp.inputs[0]); rough, metal, camo = sp.outputs[1], sp.outputs[2], 0.0
+            t = N.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p, check_existing=True) if isinstance(p, str) else p; t.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"; Lk(uvn.outputs[0], t.inputs[0]); return t.outputs[0]
+        colour = mix(img(base, True), (.9, .88, .86), .0); sp = N.new("ShaderNodeSeparateColor"); Lk(img(orm, False), sp.inputs[0]); rough, metal, camo = sp.outputs[1], sp.outputs[2], math_("SUBTRACT", 1., math_("MULTIPLY", edge.outputs[0], .85))
+        if metallic: metal = img(metallic[0], False)
         nm = N.new("ShaderNodeNormalMap"); nm.uv_map = "Source"; Lk(img(nor, False), nm.inputs["Color"]); normal = nm.outputs[0]
     else:
         col, rgh, met, wear, grain, camo = FINISH[name]; big, fine = noise(38, 8), noise(900, 3)
@@ -152,7 +153,7 @@ def assemble(S, textured=None, smooth=38):
     names = sorted(set(S.fin)); [me.materials.append(finish_material(n, textured.get(n) if textured else None)) for n in names]; me.polygons.foreach_set("material_index", [names.index(q) for q in S.fin]); me.polygons.foreach_set("use_smooth", [True] * len(S.f))
     a = me.attributes.new("part", "INT", "FACE"); order = sorted(set(S.part)); a.data.foreach_set("value", [order.index(p) for p in S.part])
     if any(S.uv): u = me.uv_layers.new(name="Source"); u.data.foreach_set("uv", np.array([q for f in S.uv for q in (f or [(0, 0)] * 3)], np.float32).ravel())
-    uv = me.uv_layers.new(name="Bake"); me.uv_layers.active = uv; bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action="DESELECT"); o.select_set(True)
+    uv = me.uv_layers.new(name="Bake"); me.uv_layers.active = uv; uv.active_render = True; bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action="DESELECT"); o.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.mesh.normals_make_consistent(inside=False); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0025, correct_aspect=True, scale_to_bounds=False); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(rotate=True, margin=.0035); bpy.ops.object.mode_set(mode="OBJECT")
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth)); bpy.context.view_layer.update(); return o, order
 
@@ -166,7 +167,7 @@ def bake(o, size, work, name, quality=(78, 72, 62), sizes=None):
         bpy.ops.object.bake(type="EMIT", margin=6, use_clear=True); out[key] = grab()
     for m in o.data.materials: nt = m.node_tree; nt.links.new(nt.nodes["Principled BSDF"].outputs[0], nt.nodes["Material Output"].inputs[0])
     bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", margin=6, use_clear=True); out["normal"] = grab()
-    c = np.clip(out["colour"], 0, 1); c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 1e-6), 1 / 2.4) - .055); rgba = np.concatenate([c, np.where(out["camo"][..., :1] > 1.4, 0, np.clip(out["camo"][..., :1], 0, 1) * .5 + .5)], 2)
+    c = np.clip(out["colour"], 0, 1); c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 1e-6), 1 / 2.4) - .055); rgba = np.concatenate([c, np.where(out["camo"][..., :1] > 1.4, 0, np.round(np.clip(out["camo"][..., :1], 0, 1)*4) * .125 + .5)], 2)
     sz = sizes or (size, size, size); paths = [f"{work}/{name}_{k}.webp" for k in ("diff", "nor", "orm")]
     webp(rgba, paths[0], quality[0], (sz[0], sz[0]), "-alpha_q", "70", "-exact"); webp(out["normal"], paths[1], quality[1], (sz[1], sz[1]), "-sharp_yuv"); webp(out["orm"], paths[2], quality[2], (sz[2], sz[2]), "-sharp_yuv"); return paths, dict(colour=c, orm=out["orm"])
 
@@ -208,6 +209,17 @@ def rail(S, part, y0, y1, z, w=.0105, fin="receiver", n=None):
     for i in range(n): prim(S, part, fin, "box", (0, y0 + (i + .5) * (y1 - y0) / n, z + .0036), (w * 2, (y1 - y0) / n * .55, .0036), bevel=.0006)
 
 
+def panel(S, x, y, z, length, height, paint, slots):
+    """Recessed louvres and hex fasteners on a stamped cover."""
+    sign = 1 if x > 0 else -1
+    prim(S, "body", paint, "box", (x, y, z), (.006, length, height), bevel=.002)
+    for i in range(slots):
+        prim(S, "body", "dark", "box", (x + sign*.0027, y + length*.67*((i+.5)/slots-.5), z), (.0015, length*.35/slots, height*.62), (-22, 0, 0), bevel=.00065)
+    for end in (-1, 1):
+        for radius, off, mat in ((.0037, .003, "steel"), (.002, .004, "dark")):
+            prim(S, "body", mat, "cyl", (x + sign*off, y + length*.414*end, z), (radius, .0014), (0, 0, 90), 6)
+
+
 def bx14(src, S):
     M = T(1.0, 0, (-.0005, -.072, -.055)); y = lambda v: v + .072; z = lambda v: v + .055
     for o in load(src + "/guns/x_m4a1_0/M4A1/M4A1.fbx"):
@@ -231,7 +243,10 @@ def koi9(src, S):
         part = "mag" if n in ("Plane.063", "Plane.064", "Plane.065", "Plane.066", "Plane.067") else "bolt" if n in ("Cube.003",) else "irons" if n in ("Plane.011", "Plane.012", "Plane.043", "Cylinder.006", "Cylinder.010") else "body"; f = "receiver" if part == "irons" else "steel" if part == "bolt" else fin.get(mat, "graphite")
         if n == "Plane.063": f = "dark"
         if n == "Plane.017": f = "rubber"
-        take(S, o, M, part, f, subsurf=0 if n[:9] == "Cylinder." and n[9:] in {f"{i:03d}" for i in range(6, 22)} else 1, limit=700 if n in ("Plane.025", "Plane.063", "Cylinder.004") else 160 if n.startswith("Cylinder.0") and int(n[9:]) > 5 else 900)
+        take(S, o, M, part, f, subsurf=0 if n[:9] == "Cylinder." and n[9:] in {f"{i:03d}" for i in range(6, 22)} else 1, limit=420 if n in ("Plane.025", "Plane.063", "Cylinder.004") else 160 if n.startswith("Cylinder.0") and int(n[9:]) > 5 else 510)
+    rail(S, "body", -.052, .074, .1856)
+    for side in (-1, 1):
+        panel(S, .027 * side, -.094, .081, .116, .029, "coral", 6)
     return dict(pivots=dict(mag=at(.217, 1.2, -2.4), bolt=at(.217, -.9, -1.22)), sockets=dict(muzzle=at(.217, -3.25, -1.363), optic=at(.217, -1.55, -.53), iron=at(.217, .28, -.245), under=at(.217, -2.3, -2.0), eject=at(.0, .9, -1.45), laser=at(-.04, -1.95, -1.32), left=at(.217, -2.0, -2.2), mag=at(.217, 1.0, -3.5), tint=(1, .35, .2)))
 
 
@@ -276,6 +291,8 @@ def vectors(src, S):
         elif o.name == "Mag": take(S, o, M, "mag", "dark")
     prim(S, "bolt", "steel", "box", at(-.95, 0, 2.33), (.012, .018, .014), bevel=.002); rail(S, "body", at(1.2, 0, 0)[1], at(-.55, 0, 0)[1], at(0, 0, 2.24)[2]); prim(S, "body", "coral", "box", at(-1.75, 0, 2.2), (.02, .012, .003), bevel=.001)
     prim(S, "irons", "amber", "box", at(-1.98, 0, 2.38), (.0028, .005, .02)); prim(S, "irons", "receiver", "box", at(1.55, -.13, 2.4), (.004, .005, .016)); prim(S, "irons", "receiver", "box", at(1.55, .13, 2.4), (.004, .005, .016)); prim(S, "body", "graphite", "box", at(1.98, 0, 1.55), (.028, .008, .045), bevel=.002)
+    for side in (-1, 1):
+        panel(S, .0165 * side, -.037, .058, .091, .024, "teal", 5)
     return dict(pivots=dict(mag=at(-.05, 0, .7), bolt=at(-.95, 0, 2.3)), sockets=dict(muzzle=at(-3.09, 0, 1.62), optic=at(.45, 0, 2.33), iron=at(1.55, 0, 2.53), under=at(-1.6, 0, 1.0), eject=at(-.2, .31, 1.95), laser=at(-1.5, .33, 1.3), left=at(-1.7, 0, .95), mag=at(-.05, 0, -1.6), tint=(.2, 1, .9)))
 
 
@@ -310,7 +327,116 @@ def attachments(src, S):
     return dict(pivots={}, sockets=dict(holo=(0, .016, .036), reflex=(0, -.046, .040), scope=(0, -.08, .0365), suppressor=(0, .134, 0), compensator=(0, .0585, 0), laser=(.010, .040, .005)))
 
 
-BUILD = dict(bx14=bx14, koi9=koi9, breach12=breach12, longbow=longbow, m9=m9, vectors=vectors, attachments=attachments)
+def mm(*q): return tuple(v * .001 for v in q)
+
+
+class Hardware:
+    """Detail dimensions in mm. Coordinates run across, forward and up."""
+    def __init__(self, soup): self.s = soup
+
+    def box(self, mat, y, z, w, d, h, x=0, a=0, b=1, p="body"):
+        prim(self.s, p, mat, "box", mm(x, y, z), mm(w, d, h), (a, 0, 0), bevel=min(b, .43*min(w, d, h))*.001)
+
+    def cyl(self, mat, y, z, r, d, x=0, turn=0, p="body", n=16, taper=1, b=0):
+        prim(self.s, p, mat, "cyl", mm(x, y, z), mm(r, d), (0, 0, turn), n, taper, b*.001)
+
+    def pins(self, x, positions, p="body"):
+        for side in (-1, 1):
+            for y, z in positions:
+                for off, r, mat, seg in ((0, 4.6, "dark", 12), (1, 3.6, "steel", 12), (1.6, 1.8, "dark", 6)):
+                    self.cyl(mat, y, z, r, 2, side*(x+off), 90, p, seg)
+
+    def sights(self, rear, front, base, tip, foot, pistol=False):
+        box = lambda *args, **kw: self.box(*args, **kw, p="irons")
+        box("receiver", rear, (base+tip-6)/2, 23, 14, tip-base-4, b=1.4)
+        for s in (-1, 1):
+            box("dark", rear, tip-2, 6, 12, 8, s*8, b=1.3)
+            self.cyl("cream", rear-6, tip-1, 1.1, 1.4, s*7, p="irons", n=10)
+        box("receiver", front, (foot+tip-9)/2, 13, 18, tip-foot-7, b=1.6)
+        box("dark", front, tip-5, 3.6, 7, 11)
+        self.cyl("amber", front-2, tip-1, 1.45, 5, p="irons", n=12)
+        if not pistol:
+            for s in (-1, 1): box("receiver", front, tip-3, 2.5, 11, 17, s*7)
+            self.pins(10, [(rear, base+4)], "irons")
+
+    def mounts(self, optic, deck, grip, floor, width, laser_z):
+        self.box("receiver", optic, deck-7, 19, 106, 7)
+        rail(self.s, "body", (optic-52)*.001, (optic+52)*.001, (deck-5.4)*.001)
+        self.box("receiver", grip, floor+5, 23, 104, 10, b=2)
+        self.box("receiver", grip, laser_z, 7, 68, 18, width-3, b=2)
+
+
+def split_islands(S, classify):
+    """Assign connected components intact so moving parts leave no torn faces."""
+    parent = list(range(len(S.v)))
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]; i = parent[i]
+        return i
+    for a, b, c in S.f:
+        parent[root(b)] = root(a); parent[root(c)] = root(a)
+    groups = {}
+    for i, v in enumerate(S.v): groups.setdefault(root(i), []).append(v)
+    parts = {k: classify(np.min(v, 0)*1000, np.max(v, 0)*1000) for k, v in groups.items()}
+    S.part = [parts[root(f[0])] for f in S.f]
+
+
+def sunbird(src, S):
+    o = load(src + "/guns/akm54.blend")[0]
+    take(S, o, Matrix.Translation((0, .18, .077)), "body", "blued", textured=True)
+    def component(lo, hi):
+        if lo[2] < -140: return "mag"
+        if hi[0] > 35: return "bolt"
+        if lo[1] > 600 and hi[2] > 110 or lo[2] > 116: return "irons"
+        return "body"
+    split_islands(S, component)
+    h = Hardware(S)
+    h.mounts(90, 128, 340, 31, 21, 71)
+    h.sights(50, 615, 126, 146, 82)
+    h.box("receiver", 610, 102, 9, 38, 8, a=55, p="irons")
+    h.pins(16, [(-12, 59), (25, 60), (96, 55), (177, 61), (212, 67)])
+    for y in (286, 305, 324, 343, 362, 381, 400):
+        for x in (-16, 16): h.box("dark", y, 92, 2, 12, 5, x)
+    for y in (274, 409):
+        h.box("receiver", y, 71, 35, 6, 66, b=2)
+    for i in range(4):
+        h.cyl("receiver", 629+i*6, 77, 10.2, 3, n=20)
+    h.cyl("steel", 154, 94, 5, 20, 29, 90, "bolt", b=1)
+    tex = [bpy.data.images["Material_" + k + ".png"] for k in ("BaseColor", "Roughness", "Normal", "Metallic")]
+    return dict(textured=dict(blued=tex), pivots=dict(mag=mm(0, 148, 48), bolt=mm(0, 154, 94)),
+                sockets=dict(muzzle=mm(0, 669.5, 77), optic=mm(0, 90, 128), iron=mm(0, 50, 146), under=mm(0, 340, 31), eject=mm(19, 156, 95), laser=mm(21, 340, 71), left=mm(0, 340, 31), mag=mm(0, 200, -65)))
+
+
+def scout(src, S):
+    name = "bolt_action_rifle_7_62"; path = src + "/poly/" + name + "/"
+    objs = {o.name[len(name):]: o for o in load(path + name + ".gltf")}
+    M = T(.93, 90, (0, -.31, -.032))
+    take(S, objs[""], M, "body", "birch", textured=True)
+    def component(lo, hi):
+        if lo[1] > 80 and hi[1] < 165 and lo[2] < 0: return "mag"
+        if lo[2] > 88 and (lo[1] > 790 or 260 < lo[1] < 310): return "irons"
+        return "body"
+    split_islands(S, component)
+    for key, part in (("_bolt_a", "bolt"), ("_bolt_b", "bolt"), ("_trigger", "body"), ("_wrap", "body")):
+        take(S, objs[key], M, part, "wrap" if key == "_wrap" else "birch", textured=True)
+    h = Hardware(S)
+    h.mounts(132, 102, 326, 39, 21, 63)
+    h.sights(87, 824, 100, 123, 84)
+    h.box("receiver", 124, -6, 21, 77, 16, b=2, p="mag")
+    h.box("steel", 124, -13, 22, 78, 4, p="mag")
+    for y in (78, 171):
+        h.box("receiver", y, 115, 17, 13, 29, p="native")
+        h.cyl("receiver", y, 137, 16, 14, p="native", b=1)
+    for y, r, d, t, mat in ((31, 20, 46, .94, "graphite"), (60, 19, 17, .66, "receiver"), (125, 12.5, 118, 1, "graphite"), (201, 12.5, 36, 1.6, "receiver"), (237, 20, 37, 1, "graphite"), (249, 20.6, 3, 1, "brass"), (8, 17, 2, 1, "lens"), (256, 17, 2, 1, "lens")):
+        h.cyl(mat, y, 137, r, d, p="native", n=28, taper=t, b=.6)
+    h.cyl("dark", 127, 137, 11, 18, 15, 90, "native", b=1)
+    for i in range(10): h.cyl("dark", 15+i*3, 137, 20, 1.5, p="native", n=24)
+    tex = {k: [path + "textures/" + name + suffix + "_" + q + "_1k.jpg" for q in ("diff", "arm", "nor_gl")] for k, suffix in (("birch", ""), ("wrap", "_accesories"))}
+    return dict(textured=tex, pivots=dict(mag=mm(0, 124, 42), bolt=mm(0, 69, 79)),
+                sockets=dict(muzzle=mm(0, 864.2, 79.5), optic=mm(0, 132, 102), native=mm(0, 7, 137), iron=mm(0, 87, 123), under=mm(0, 326, 39), eject=mm(18, 130, 78), laser=mm(21, 326, 63), left=mm(0, 326, 39), mag=mm(0, 124, -6)))
+
+
+BUILD = dict(sunbird=sunbird, scout=scout, bx14=bx14, koi9=koi9, breach12=breach12, longbow=longbow, m9=m9, vectors=vectors, attachments=attachments)
 
 
 def build(source, out, work, pack, only=None):
@@ -321,8 +447,8 @@ def build(source, out, work, pack, only=None):
             info["pivots"] = {k: (i * .6, 0, 0) for i, k in enumerate(sorted(set(S.part)))}; own = {}
             for f, k in zip(S.f, S.part): own.update({v: k for v in f})
             S.v = [(v[0] + info["pivots"][own[i]][0], v[1], v[2]) if i in own else v for i, v in enumerate(S.v)]
-        o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 2048 if name != "attachments" else 1024
-        paths, tex = bake(o, size, work, name, sizes=(1024, 1024, 512)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
+        o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 1536 if name != "attachments" else 1024
+        paths, tex = bake(o, size, work, name, quality=(72, 65, 54), sizes=(768, 640, 384)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
         if whole and name != "attachments": lite(L, o, order, tex, name, dict(bx14=3400, koi9=5200, breach12=2300, longbow=3000, m9=2600, vectors=1900)[name], skip=("irons",) if name in ("bx14",) else ())
         elif whole: [lite(L, o, order, tex, q, 420, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
     if whole: L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)
