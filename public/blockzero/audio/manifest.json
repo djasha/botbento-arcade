@@ -7,7 +7,7 @@
  "sampleRate": 48000,
  "channels": 1,
  "loudness": "LUFS-style K-weighted level of the loudest 100 ms; clips are too short for the 400 ms loudnorm gate",
- "totalBytes": 944494,
+ "totalBytes": 997873,
  "clips": {
   "ar_fire": {
    "category": "gunfire",
@@ -798,6 +798,78 @@
     "sfx2:sfx100v2_metal_hit_02.ogg"
    ]
   },
+  "hit_lower": {
+   "category": "combat",
+   "variants": [
+    "hit_lower"
+   ],
+   "duration": 0.075,
+   "loudness": -24.5,
+   "bytes": {
+    "opus": 1175,
+    "mp3": 960
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:plop_01.ogg"
+   ]
+  },
+  "hit_upper": {
+   "category": "combat",
+   "variants": [
+    "hit_upper"
+   ],
+   "duration": 0.094,
+   "loudness": -18.5,
+   "bytes": {
+    "opus": 2174,
+    "mp3": 1200
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:hit_04.ogg",
+    "sfx1:switch_02.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "hit_head": {
+   "category": "combat",
+   "variants": [
+    "hit_head"
+   ],
+   "duration": 0.34,
+   "loudness": -15.5,
+   "bytes": {
+    "opus": 6494,
+    "mp3": 4608
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_glass_04.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg",
+    "sfx2:sfx100v2_stones_02.ogg",
+    "sfx2:sfx100v2_wood_hit_03.ogg"
+   ]
+  },
+  "kill_headshot": {
+   "category": "combat",
+   "variants": [
+    "kill_headshot"
+   ],
+   "duration": 0.772,
+   "loudness": -14.0,
+   "bytes": {
+    "opus": 13672,
+    "mp3": 9792
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:glass_05.ogg",
+    "sfx2:sfx100v2_glass_04.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg",
+    "sfx2:sfx100v2_stones_02.ogg"
+   ]
+  },
   "headshot_crunch": {
    "category": "combat",
    "variants": [
@@ -821,11 +893,11 @@
    "variants": [
     "kill_confirm"
    ],
-   "duration": 0.475,
-   "loudness": -19.0,
+   "duration": 0.68,
+   "loudness": -15.0,
    "bytes": {
-    "opus": 4256,
-    "mp3": 4032
+    "opus": 12952,
+    "mp3": 8640
    },
    "sources": [
     "original:synth",

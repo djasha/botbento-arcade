@@ -8,7 +8,7 @@ const manifest = JSON.parse(await readFile(new URL("manifest.json", folder)));
 const required = `ar_fire heavy_ar_fire smg_fire shotgun_fire sniper_fire pistol_fire suppressed_fire mag_out mag_in bolt_rack shotgun_shell dry_fire
   step_asphalt step_dirt step_metal slide_scrape jump_cloth land_thud frag_explode flash_pop flash_ring smoke_hiss knife_slash hitmarker headshot_crunch kill_confirm body_impact
   battle_rifle_fire burst_fire smg45_fire machine_pistol_fire auto_shotgun_fire scout_fire dmr_fire magnum_fire suppressed_rifle_fire bolt_cycle shotgun_pump shell_casing step_wood gear_rustle slide_dirt slide_metal slide_wood
-  bullet_whiz bullet_snap ricochet impact_concrete impact_metal impact_dirt impact_wood impact_glass headshot_dink grenade_bounce distant_rifle_tail distant_heavy_tail`.split(/\s+/);
+  bullet_whiz bullet_snap ricochet impact_concrete impact_metal impact_dirt impact_wood impact_glass headshot_dink hit_lower hit_upper hit_head kill_headshot grenade_bounce distant_rifle_tail distant_heavy_tail`.split(/\s+/);
 
 function fakeContext() {
   const log = { started: [], panners: [], filters: [], gains: [], rooms: [], decoded: 0 }, param = v => ({ value: v, setTargetAtTime(x) { this.value = x; } });
@@ -83,7 +83,7 @@ test("the overlay keeps the sound API and hands unknown cues back", async () => 
   const calls = [], base = Object.fromEntries(["listener", "event", "step", "fire", "ui", "ambience", "configure", "dispose"].map(k => [k, (...a) => { calls.push([k, a[0]]); }])); base.resume = async () => { calls.push(["resume"]); };
   const ctx = fakeContext(), bank = createSfxBank({ context: ctx, fetch: disk }), sound = withSfxBank(base, bank, { surfaces: ["concrete", "wood", "metal"], shellReload: id => id === "breach12" });
   for (const key of Object.keys(base)) assert.equal(typeof sound[key], "function", key);
-  for (const key of ["updateListener", "setEnvironment", "setPaused", "playFootstep", "playSlide", "playJump", "playLand", "playImpact", "playFlyby"]) assert.equal(typeof sound[key], "function", key);
+  for (const key of ["updateListener", "setEnvironment", "setPaused", "playFootstep", "playSlide", "playJump", "playLand", "playImpact", "playFlyby", "playHitConfirm", "playKillConfirm"]) assert.equal(typeof sound[key], "function", key);
   sound.event({ type: "fire", weapon: "bx14", id: 0 }, { localId: 0 }); assert.equal(calls.at(-1)[0], "event", "procedural until loaded");
   await bank.preload(); const n = calls.length;
   for (const e of [{ type: "fire", weapon: "bx14", id: 0 }, { type: "step", mat: 2, id: 0 }, { type: "hit", zone: "head", id: 0 }, { type: "reload", phase: "shell", weapon: "breach12", id: 0 }, { type: "explode", x: 5, y: 0, z: 5 }]) sound.event(e, { localId: 0 });
@@ -162,4 +162,17 @@ test("the ambient bed loops quietly, follows the settings and stops on pause, in
     page.visibilityState = "hidden"; page.on.visibilitychange(); assert.equal(gain.value, 0); page.visibilityState = "visible"; page.on.visibilitychange(); assert.ok(gain.value > 0); bank.setAmbience(false); assert.equal(gain.value, 0); bank.setAmbience(true);
     bank.configure({ master: 0 }); assert.equal(out.gain.value, 0, "master volume rules the bed"); bank.configure({ master: .5, ambience: 0 }); assert.equal(gain.value, 0); bank.dispose(); assert.deepEqual(page.on, {}, "listeners are removed");
   } finally { delete globalThis.document; }
+});
+test("a hit tells you the zone, and a kill tells you it was a headshot and how many in a row", async () => {
+  for (const load of [false, true]) {   // synthesised first, then the recordings
+    const ctx = fakeContext(); ctx.decodeAudioData = async bytes => ({ duration: .3, id: bytes.byteLength }); const bank = createSfxBank({ context: ctx, fetch: disk, random: () => .5, voices: 99 }); if (load) await bank.preload("combat");
+    const last = () => ctx.log.started.at(-1), rate = () => last().playbackRate.value, zones = ["lower", "upper", "head"].map(zone => { assert.ok(bank.playHitConfirm(zone)); return [last().buffer, last().to[0].gain.value]; });
+    assert.equal(new Set(zones.map(z => z[0])).size, 3); assert.equal(!!last().buffer.synth, !load); assert.ok(zones[0][1] < zones[1][1] && zones[1][1] < zones[2][1]); assert.equal(ctx.log.panners.length, 0, "in the head, not in the world");
+    bank.playHitConfirm("elbow"); assert.equal(last().buffer, zones[1][0]); bank.playHitConfirm("constructor"); assert.equal(last().buffer, zones[1][0]);
+    bank.playKillConfirm(); const plain = last().buffer; bank.playKillConfirm({ headshot: true }); assert.notEqual(last().buffer, plain); assert.ok(!zones.some(z => z[0] === last().buffer || z[0] === plain));
+    const climb = [1, 2, 3, 4, 9].map(streak => { bank.playKillConfirm({ streak }); return rate(); }); assert.equal(climb[0], 1); assert.ok(climb[1] > climb[0] && climb[2] > climb[1] && climb[3] > climb[2]); assert.equal(climb[4], climb[3]); assert.ok(climb[3] < 1.6, "subtle");
+    // From the game's own events: quick kills are counted, and the count lapses.
+    const say = (type, more) => bank.event({ type, id: 0, ...more }, { localId: 0 }); ctx.currentTime = 100; say("kill", {}); assert.equal(rate(), 1); ctx.currentTime = 102; say("kill", { head: true }); assert.equal(rate(), climb[1]); ctx.currentTime = 104; say("kill", {}); assert.equal(rate(), climb[2]); ctx.currentTime = 120; say("kill", {}); assert.equal(rate(), 1);
+    for (const [i, zone] of ["lower", "upper", "head"].entries()) { say("hit", { zone, target: 4 }); assert.equal(last().buffer, zones[i][0], zone); } const n = ctx.log.started.length; say("kill", { self: true }); bank.event({ type: "kill", id: 3 }, { localId: 0 }); assert.equal(ctx.log.started.length, n, "no chime for a fall or for someone else"); bank.dispose();
+  }
 });
