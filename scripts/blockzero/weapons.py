@@ -12,7 +12,7 @@ from world import webp
 
 # name: colour, roughness, metalness, edge wear, grain, takes camo
 FINISH = dict(
-    graphite=((.055, .058, .066), .52, .0, .35, .5, 1), receiver=((.075, .078, .086), .40, .85, .75, .35, 1), steel=((.34, .35, .37), .30, 1, .5, .2, 0), dark=((.025, .026, .03), .62, .0, .25, .5, 0),
+    olive=((.128, .161, .082), .52, .14, .48, .46, 1), graphite=((.055, .058, .066), .52, .0, .35, .5, 1), receiver=((.075, .078, .086), .40, .85, .75, .35, 1), steel=((.34, .35, .37), .30, 1, .5, .2, 0), dark=((.025, .026, .03), .62, .0, .25, .5, 0),
     sand=((.36, .265, .165), .58, .0, .4, .55, 1), cream=((.64, .57, .47), .44, .0, .5, .35, 1), coral=((.72, .13, .06), .42, .0, .5, .35, 1), teal=((.03, .25, .27), .45, .0, .5, .4, 1), slate=((.095, .125, .13), .50, .0, .45, .5, 1),
     amber=((.88, .38, .035), .40, .0, .4, .3, 0), walnut=((.20, .075, .028), .42, .0, .45, 1, 1), rubber=((.03, .03, .032), .85, .0, .1, .8, 0), brass=((.80, .52, .20), .26, 1, .3, .2, 0), lens=((.01, .014, .02), .06, .2, 0, 0, 0),
     cloth=((.085, .098, .092), .93, .0, .05, 1, 0), trouser=((.15, .135, .105), .93, .0, .05, 1, 0), glove=((.032, .034, .038), .74, .0, .12, 1, 0), armour=((.30, .31, .32), .46, .0, .45, .5, 1), webbing=((.055, .056, .054), .88, .0, .1, 1, 0), boot=((.045, .038, .032), .66, .0, .25, .8, 0), visor=((.9, .9, .9), .12, .0, 0, 0, 2))
@@ -185,7 +185,7 @@ def export(W, o, order, paths, name, pivots, sockets, parent=None):
     root = W.empty(name, extra=sockets and {k: [round(float(c), 4) for c in (three(q) if len(q) == 3 else q)] for k, q in sockets.items()}, parent=parent)
     for i, p in enumerate(order):
         ids = faces[part == i].ravel(); pv = np.array(three(pivots.get(p, (0, 0, 0)))); node = W.empty(p, pv, root)
-        W.mesh(p + "_mesh", v[ids] - pv, n[ids], [(k, k + 1, k + 2) for k in range(0, len(ids), 3)], [mat] * (len(ids) // 3), uv, parent=node) if False else W.mesh(p + "_mesh", v[ids] - pv, n[ids], [(k, k + 1, k + 2) for k in range(0, len(ids), 3)], [mat] * (len(ids) // 3), uv[ids], parent=node)
+        W.mesh(p + "_mesh", v[ids] - pv, n[ids], [(k, k + 1, k + 2) for k in range(0, len(ids), 3)], [mat] * (len(ids) // 3), uv[ids], parent=node)
     return root
 
 
@@ -243,10 +243,14 @@ def koi9(src, S):
         part = "mag" if n in ("Plane.063", "Plane.064", "Plane.065", "Plane.066", "Plane.067") else "bolt" if n in ("Cube.003",) else "irons" if n in ("Plane.011", "Plane.012", "Plane.043", "Cylinder.006", "Cylinder.010") else "body"; f = "receiver" if part == "irons" else "steel" if part == "bolt" else fin.get(mat, "graphite")
         if n == "Plane.063": f = "dark"
         if n == "Plane.017": f = "rubber"
-        take(S, o, M, part, f, subsurf=0 if n[:9] == "Cylinder." and n[9:] in {f"{i:03d}" for i in range(6, 22)} else 1, limit=420 if n in ("Plane.025", "Plane.063", "Cylinder.004") else 160 if n.startswith("Cylinder.0") and int(n[9:]) > 5 else 510)
+        take(S, o, M, part, f, subsurf=0 if n[:9] == "Cylinder." and n[9:] in {f"{i:03d}" for i in range(6, 22)} else 1, limit=420 if n in ("Plane.025", "Plane.063", "Cylinder.004") else 160 if n.startswith("Cylinder.0") and int(n[9:]) > 5 else 365)
     rail(S, "body", -.052, .074, .1856)
     for side in (-1, 1):
         panel(S, .027 * side, -.094, .081, .116, .029, "coral", 6)
+    h = Hardware(S)
+    for side in (-1, 1):
+        h.box("receiver", -158, 121, 5, 61, 16, side*26, b=2)
+        for i in range(5): h.box("coral", -177+i*10, 121, 3, 4, 11, side*29, 25)
     return dict(pivots=dict(mag=at(.217, 1.2, -2.4), bolt=at(.217, -.9, -1.22)), sockets=dict(muzzle=at(.217, -3.25, -1.363), optic=at(.217, -1.55, -.53), iron=at(.217, .28, -.245), under=at(.217, -2.3, -2.0), eject=at(.0, .9, -1.45), laser=at(-.04, -1.95, -1.32), left=at(.217, -2.0, -2.2), mag=at(.217, 1.0, -3.5), tint=(1, .35, .2)))
 
 
@@ -293,6 +297,11 @@ def vectors(src, S):
     prim(S, "irons", "amber", "box", at(-1.98, 0, 2.38), (.0028, .005, .02)); prim(S, "irons", "receiver", "box", at(1.55, -.13, 2.4), (.004, .005, .016)); prim(S, "irons", "receiver", "box", at(1.55, .13, 2.4), (.004, .005, .016)); prim(S, "body", "graphite", "box", at(1.98, 0, 1.55), (.028, .008, .045), bevel=.002)
     for side in (-1, 1):
         panel(S, .0165 * side, -.037, .058, .091, .024, "teal", 5)
+    h = Hardware(S)
+    h.pins(15, [(9, 63), (69, 62), (6, -6), (-3, -62)])
+    for side in (-1, 1):
+        h.box("graphite", 2, -31, 4, 36, 63, side*14, b=1.6)
+        for i in range(9): h.box("teal", 2, -55+i*6, 2, 33, 3, side*16, -8)
     return dict(pivots=dict(mag=at(-.05, 0, .7), bolt=at(-.95, 0, 2.3)), sockets=dict(muzzle=at(-3.09, 0, 1.62), optic=at(.45, 0, 2.33), iron=at(1.55, 0, 2.53), under=at(-1.6, 0, 1.0), eject=at(-.2, .31, 1.95), laser=at(-1.5, .33, 1.3), left=at(-1.7, 0, .95), mag=at(-.05, 0, -1.6), tint=(.2, 1, .9)))
 
 
@@ -366,6 +375,218 @@ class Hardware:
         self.box("receiver", grip, laser_z, 7, 68, 18, width-3, b=2)
 
 
+    def shell(self, mat, sections, p="body"):
+        """Loft chamfered sections (station, width, bottom, top, corner)."""
+        verts, faces = [], []
+        for y, w, lo, hi, c in sections:
+            x = w/2
+            verts.extend(mm(u, y, z) for u, z in ((x-c, lo), (x, lo+c), (x, hi-c), (x-c, hi), (c-x, hi), (-x, hi-c), (-x, lo+c), (c-x, lo)))
+        end = len(verts)-8
+        for i in range(8):
+            j = (i+1)%8
+            for k in range(0, end, 8):
+                faces.extend(((k+i, k+i+8, k+j), (k+j, k+i+8, k+j+8)))
+        for i in range(1, 7): faces.extend(((0, i, i+1), (end, end+i+1, end+i)))
+        self.s.add(verts, faces, p, mat)
+
+    def guard(self, z, mat):
+        self.box(mat, -6, z-39, 31, 48, 115, a=-14, b=9)
+        self.box("rubber", -19, z-93, 33, 50, 13, a=-12, b=4)
+        for side in (-1, 1):
+            self.box("dark", -7, z-44, 4, 33, 85, side*14, -14, 1.7)
+            for i in range(11):
+                self.box(mat, -15+i*1.78, z-79+7*i, 2, 28, 3.6, side*16, -14, .8)
+        self.pins(16, [(-15, z-78), (1, z-10)])
+        self.box("receiver", 36, z-26, 13, 57, 6, b=2)
+        self.box("receiver", 63, z-8, 14, 7, 40, a=10, b=2)
+        self.box("steel", 37, z-1, 7, 8, 27, a=-17, b=2)
+        self.box("steel", 36, z-16, 7, 6, 12, a=25, b=2)
+
+    def clip(self, y, top, width, depth, length, rake, mat):
+        p = "mag"; z = top-length/2
+        self.box(mat, y+rake/2, z, width, depth, length, a=math.degrees(math.atan2(rake,length)), b=4, p=p)
+        self.box("rubber", y+rake, top-length, width+3, depth+4, 9, b=2, p=p)
+        for i in range(3):
+            for s in (-1, 1):
+                self.box("dark", y+rake*.62+(i-1)*depth*.235, z-length*.12, 2, depth*.105, length*.6, s*width/2, math.degrees(math.atan2(rake,length)), .8, p)
+        for i in range(4):
+            a = .55+i*.09
+            self.cyl("brass", y+rake*a+depth*.39, top-length*a, 1.4, width+1, 0, 90, p, 8)
+
+    def pad(self, y, z, h):
+        self.box("rubber", y, z, 42, 19, h, b=6)
+        for i in range(9): self.box("dark", y-9, z+h*(i-4)*.092, 34, 5, 4)
+        self.pins(20, [(y, z-h*.31), (y, z+h*.31)])
+
+    def collar(self, y, z, r, length, mat="receiver"):
+        ringtube(self.s, "body", mat, (y-length)*.001, y*.001, r*.001, r*.001, (0, z*.001), 24, .55)
+
+    def mark(self, y, z, x, mat):
+        # Stepped wing badge and serial bars.
+        for i in range(4):
+            self.box(mat, y-i*5, z+i, 1, 3, 15-i*3, -x, -36, .3)
+        for i in range(9):
+            self.box("steel", y-29-i*2, z, 1, 1 if i%3 else 1.6, 4+i%2, -x, b=0)
+
+
+def service(S, name, muzzle, guard, grip, floor, optic, deck, rear, stock, mag, coat, accent):
+    """Common controls and interface dimensions for the six original long guns."""
+    h = Hardware(S); bore = 82; tip = deck+22
+    bull, sg, quiet = name == "tern", name == "gale12", name == "nightjar"
+    end = 105 if bull else 198 if sg else mag+51
+    start = -272 if bull else -63 if name != "wasp" else -85
+    h.shell("receiver", [(start, 34, 44, 91, 6), (start+14, 44, 35, 106, 9), (end-8, 44, 35, 106, 9), (end, 38, 41, 101, 6)])
+    h.shell(coat, [(start+3, 31, 33, 74, 5), (-20, 46, 25, 76, 6), (62, 46, 25, 76, 6), (end, 43, 34, 76, 5)])
+    h.guard(21, coat if not sg else "graphite")
+    h.mounts(optic, deck, grip, floor, 27, 74)
+    h.box("graphite", optic, (deck+95)/2, 27, 119, deck-105, b=3)
+    h.sights(rear, guard-17, deck-2, tip, 98)
+    h.box("receiver", rear, (deck+100)/2, 20, 21, deck-101, b=2)
+    if mag:
+        depth, length, rake = {"wasp": (41, 187, -17), "nightjar": (57, 141, 21), "tern": (66, 165, 16), "heron": (78, 111, 12), "osprey": (81, 143, 4)}[name]
+        h.box(coat, mag, 38, 40, depth+12, 48, b=5)
+        h.box("receiver", mag, 16, 42, depth+14, 9, b=2)
+        h.clip(mag, 42, 30, depth, length, rake, "receiver" if bull else "graphite")
+    # Port, reciprocating handle, safety and sling swivel.
+    port = mag or 128
+    h.box("dark", port-18, 85, 3, 120, 23, 22, b=1)
+    h.box("steel", port, 85, 4, 78, 17, 23, b=1.5, p="bolt")
+    h.cyl("steel", port-27, 85, 5, 22, 33, 90, "bolt")
+    h.cyl("graphite", port-27, 85, 8, 16, 45, 90, "bolt", b=1.5)
+    h.box("dark", 15, 56, 3, 65, 19, -23, b=1)
+    h.cyl("steel", 27, 56, 7, 5, -26, 90)
+    h.box("receiver", 11, 52, 7, 35, 8, -27, 16, 2)
+    for i in range(3): h.box(accent, 7+i*6, 62, 1, 3, 4, -25, b=0)
+    h.pins(22, [(start+26, 83), (start+42, 56), (end-19, 55), (57, 43)])
+    h.mark(end-24, 86, 22, accent)
+    # Rear spine and serrated locking plate are closest to the hip camera.
+    h.shell("graphite", [(start+6, 34, 88, 101, 4), (start+22, 37, 91, 108, 6), (optic-32, 31, 94, 108, 5)])
+    for i in range(5):
+        h.box("dark", start+25+i*7, 108, 23, 3, 2, b=.6)
+    h.box(accent, start+17, 105, 16, 4, 3)
+    for s in (-1, 1):
+        for i in range(4):
+            h.box("dark", guard-32-i*13, 94, 3, 8, 6, s*20, a=24, b=1)
+    if name == "heron":
+        for i in range(8):
+            h.box("receiver", 216+i*37, 98, 36, 5, 14, b=2)
+    if name == "wasp":
+        for i in range(3):
+            h.box(accent, 172+i*9, 46, 48, 4, 19, a=-12)
+    if bull:
+        for i in range(8): h.box("dark", -196+i*11, 40, 47, 4, 24, a=-12)
+    for s in (-1, 1):
+        h.box("receiver", (start+end)/2, 73, 4, end-start-23, 4, s*22)
+        panel(S, s*.022, (grip+8)*.001, .074, min(.17, (guard-end-12)*.001), .034, coat, 7 if guard-end > 150 else 4)
+    h.box("steel", stock+41, 10, 6, 27, 5, -17, b=2)
+    h.box("steel", stock+41, 22, 6, 27, 5, -17, b=2)
+    for i in (30, 52): h.box("steel", stock+i, 16, 6, 5, 14, -17)
+    h.pad(stock, 32, 117)
+    h.box("receiver", stock+38, 29, 35, 70, 58, b=8)
+    if bull:
+        h.shell(coat, [(-315, 40, 1, 89, 7), (-270, 48, 13, 110, 8), (-175, 48, 32, 110, 7), (-144, 43, 32, 96, 6)])
+        h.box("rubber", -222, 109, 44, 132, 13, b=5)
+        h.box(coat, 86, 18, 24, 18, 85, a=-9, b=5)
+        h.box(coat, 42, -37, 23, 93, 18, a=22, b=5)
+        h.box("receiver", 27, 117, 21, 215, 8, b=3)
+        for y in (-70, 121): h.box("receiver", y, 108, 25, 16, 30, a=24, b=4)
+    elif name == "osprey":
+        h.shell(coat, [(-324, 38, -22, 91, 8), (-275, 43, -9, 94, 8), (-103, 38, 41, 89, 7), (-54, 41, 42, 92, 7)])
+        h.box("rubber", -201, 94, 36, 173, 9, b=4)
+        h.cyl("receiver", 322, 103, 9, 324)
+        h.cyl("dark", 392, 103, 12, 63, b=2)
+        h.cyl("steel", 371, 103, 6, 26, -16, 90)
+    elif name == "heron":
+        h.shell(coat, [(-337, 40, 46, 86, 7), (-182, 36, 54, 91, 6), (-47, 36, 46, 88, 5)])
+        h.box(coat, -169, -28, 30, 308, 22, a=-19, b=7)
+        h.box(coat, -26, -24, 31, 35, 134, a=-19, b=8)
+        h.box("rubber", -220, 96, 44, 155, 22, b=8)
+        h.pins(21, [(-265, 94), (-176, 94)])
+    elif name == "wasp":
+        for z, a in ((74, 0), (18, 15)): h.box(coat, -166, z+7, 32, 202, 19, a=a, b=5)
+        h.box("graphite", -80, 62, 49, 31, 82, b=6)
+        h.box("rubber", -184, 92, 36, 121, 13, b=5)
+        h.box(accent, -81, 65, 51, 10, 44, b=3)
+    else:
+        for x in (-12, 12): h.cyl("steel", -163, 64, 6, 220, x)
+        h.box(coat, -198, 75, 40, 140, 36, b=8)
+        h.box("receiver", -77, 68, 42, 46, 46, b=8)
+        if sg:
+            h.box("rubber", -215, 94, 42, 122, 15, b=4)
+            for i in range(5):
+                y = -256+i*24
+                prim(S, "body", "coral", "cyl", mm(-25, y, 69), mm(9, 51), (90, 0, 0))
+                prim(S, "body", "brass", "cyl", mm(-25, y, 43), mm(9.6, 9), (90, 0, 0))
+            h.box("dark", -210, 72, 14, 127, 23, -29, b=4)
+    # Shrouds, cooling flutes and muzzle profiles.
+    h.shell(coat, [(end-8, 42, floor+2, 101, 8), (end+12, 47, floor+3, 106, 9), (guard-28, 45, floor+4, 104, 10), (guard, 37, floor+13, 99, 6)])
+    for y in (end+5, guard-12):
+        h.box("receiver", y, (floor+111)/2, 48, 10, 103-floor, b=4)
+        h.pins(24, [(y, 63)])
+    if name in ("wasp", "tern", "nightjar"):
+        rail(S, "body", (end+14)*.001, (guard-28)*.001, .106)
+    else:
+        for i in range(11):
+            y = end+25+i*(guard-end-62)/10
+            h.box("dark" if sg else "receiver", y, floor+17, 46, 6, 32, b=2)
+    if sg:
+        h.cyl("receiver", 410, 52, 12, 455)
+        h.cyl("steel", 634, 52, 13, 20, b=2)
+        h.box("graphite", 582, 67, 29, 22, 60, b=6)
+    r = 24 if quiet else 13 if sg else 9
+    h.cyl("graphite" if quiet else "receiver", (guard+muzzle-13)/2, bore, r, muzzle-guard+3, n=28)
+    h.collar(muzzle, bore, r+2, 22)
+    h.collar(guard+22, bore, r+4, 27, "steel")
+    if quiet:
+        for i in range(8): h.collar(guard+38+i*18, bore, 25, 4, "dark")
+    elif not sg:
+        h.collar(muzzle-19, bore, 13, 42)
+        for i in range(4): h.collar(muzzle-24-i*9, bore, 14, 4, "dark")
+        h.collar(muzzle-58, bore, 13, 3, accent)
+    else:
+        h.collar(muzzle-18, bore, 14, 5, accent)
+    return dict(pivots=dict(bolt=mm(0, port-27, 85), **({"mag": mm(0, mag, 42)} if mag else {})),
+                sockets=dict(muzzle=mm(0, muzzle, bore), optic=mm(0, optic, deck), iron=mm(0, rear, tip), under=mm(0, grip, floor), eject=mm(26, port, 85), laser=mm(27, grip, 74), left=mm(0, grip, floor), mag=mm(0, mag+rake if mag else 120, 42-length if mag else 36)))
+
+
+def magnum(src, S):
+    h = Hardware(S)
+    h.guard(-6, "walnut")
+    h.clip(-5, -12, 22, 37, 110, -22, "graphite")
+    h.shell("receiver", [(-42, 26, 5, 27, 4), (-24, 37, -13, 30, 5), (68, 36, -15, 28, 5), (82, 34, -4, 28, 4), (178, 32, -2, 27, 5)])
+    h.shell("steel", [(-38, 32, 20, 50, 5), (-30, 39, 18, 56, 6), (85, 39, 18, 56, 7), (101, 37, 21, 52, 6), (198, 36, 19, 51, 8), (221, 31, 21, 48, 6)], "slide")
+    h.cyl("dark", 219, 34, 11, 10, n=28)
+    h.collar(230, 34, 10, 9, "steel")
+    rail(S, "slide", -.016, .08, .057)
+    h.sights(-25, 204, 54, 69, 48, True)
+    h.box("receiver", 143, 52, 16, 119, 6, p="slide")
+    h.box("dark", 56, 54, 24, 39, 5, p="slide")
+    for s in (-1, 1):
+        for i in range(8): h.box("dark", -25+i*5, 37, 2, 2.5, 19, s*19.2, -17, .65, "slide")
+        for i in range(5): h.box("receiver", 112+i*18, 35, 4, 11, 14, s*17, -27, 1.6, "slide")
+        h.box("graphite", 39, 7, 5, 89, 13, s*17.5, b=2)
+    h.pins(19, [(5, 7), (71, 7)])
+    h.box("brass", 41, 8, 4, 27, 5, -20)
+    h.box("graphite", 135, -3, 25, 80, 9, b=2)
+    for i in range(7): h.box("receiver", 102+i*10, -9, 24, 6, 5)
+    for i in range(10):
+        h.box("graphite", 106+i*10, 55, 15, 4, 3, p="slide")
+    h.cyl("dark", -37, 35, 9, 6, p="slide", b=1)
+    h.cyl("receiver", -41, 35, 6, 3, p="slide", b=1)
+    h.cyl("brass", -43, 35, 2, 2, p="slide")
+    return dict(pivots=dict(mag=mm(0, -5, -12), slide=(0, 0, 0)), sockets=dict(muzzle=mm(0, 230, 34), optic=mm(0, 34, 62), iron=mm(0, -25, 69), under=mm(0, 135, -11), eject=mm(19, 56, 46), laser=mm(16, 133, 9), left=mm(-4, -13, -60), mag=mm(0, -27, -122)))
+
+
+# Muzzle, shroud end, support hand, floor, optic, deck, rear sight, heel, magazine.
+LONG = dict(
+    tern=(458, 309, 212, 28, 27, 136, -16, -318, -117, "olive", "amber"),
+    osprey=(734, 484, 342, 36, 73, 119, 29, -329, 134, "olive", "cream"),
+    wasp=(333, 263, 204, 22, 2, 117, -43, -253, 98, "graphite", "amber"),
+    nightjar=(481, 274, 222, 31, 26, 119, -17, -293, 108, "slate", "teal"),
+    gale12=(682, 424, 316, 28, 64, 118, 20, -296, 0, "slate", "coral"),
+    heron=(831, 522, 356, 42, 77, 120, 33, -341, 137, "walnut", "brass"))
+
+
 def split_islands(S, classify):
     """Assign connected components intact so moving parts leave no torn faces."""
     parent = list(range(len(S.v)))
@@ -391,7 +612,8 @@ def sunbird(src, S):
         return "body"
     split_islands(S, component)
     h = Hardware(S)
-    h.mounts(90, 128, 340, 31, 21, 71)
+    h.mounts(90, 128, 340, 34, 20, 71)
+    h.box("walnut", 340, 46, 29, 97, 18, b=5)
     h.sights(50, 615, 126, 146, 82)
     h.box("receiver", 610, 102, 9, 38, 8, a=55, p="irons")
     h.pins(16, [(-12, 59), (25, 60), (96, 55), (177, 61), (212, 67)])
@@ -404,7 +626,7 @@ def sunbird(src, S):
     h.cyl("steel", 154, 94, 5, 20, 29, 90, "bolt", b=1)
     tex = [bpy.data.images["Material_" + k + ".png"] for k in ("BaseColor", "Roughness", "Normal", "Metallic")]
     return dict(textured=dict(blued=tex), pivots=dict(mag=mm(0, 148, 48), bolt=mm(0, 154, 94)),
-                sockets=dict(muzzle=mm(0, 669.5, 77), optic=mm(0, 90, 128), iron=mm(0, 50, 146), under=mm(0, 340, 31), eject=mm(19, 156, 95), laser=mm(21, 340, 71), left=mm(0, 340, 31), mag=mm(0, 200, -65)))
+                sockets=dict(muzzle=mm(0, 669.5, 77), optic=mm(0, 90, 128), iron=mm(0, 50, 146), under=mm(0, 340, 34), eject=mm(19, 156, 95), laser=mm(20, 340, 71), left=mm(0, 340, 34), mag=mm(0, 200, -65)))
 
 
 def scout(src, S):
@@ -436,7 +658,32 @@ def scout(src, S):
                 sockets=dict(muzzle=mm(0, 864.2, 79.5), optic=mm(0, 132, 102), native=mm(0, 7, 137), iron=mm(0, 87, 123), under=mm(0, 326, 39), eject=mm(18, 130, 78), laser=mm(21, 326, 63), left=mm(0, 326, 39), mag=mm(0, 124, -6)))
 
 
-BUILD = dict(sunbird=sunbird, scout=scout, bx14=bx14, koi9=koi9, breach12=breach12, longbow=longbow, m9=m9, vectors=vectors, attachments=attachments)
+BUILD = dict(magnum=magnum, sunbird=sunbird, scout=scout, bx14=bx14, koi9=koi9, breach12=breach12, longbow=longbow, m9=m9, vectors=vectors, attachments=attachments)
+
+
+BUILD.update({k: lambda src, S, name=k: service(S, name, *LONG[name]) for k in LONG})
+
+
+# Grip centres measured on horizontal sections of each finished mesh (y, z in mm).
+GRIPS = dict(bx14=(-16, -26), koi9=(-84, -14), breach12=(-46, 30), longbow=(-5, -21),
+             m9=(6, -54), vectors=(4, -36), sunbird=(-14, -19), scout=(-45, 30), magnum=(-8, -52))
+SIGHTS = dict(bx14=(4, 504, 105, 136, 80), breach12=(28, 727, 109, 133, 94), longbow=(23, 428, 123, 151, 99))
+
+
+def calibrate(name, S, info):
+    sockets = info["sockets"]
+    sockets.pop("tint", None)
+    sockets["grip"] = mm(0, *GRIPS.get(name, (-7, -25)))
+    if name == "tern": sockets["support"] = sockets["left"]
+    if name == "m9": sockets["laser"] = mm(11, 95, 0)
+    if name in SIGHTS:
+        # The original rear blocks obscure the front post at ADS.
+        keep = [i for i, p in enumerate(S.part) if p != "irons"]
+        for key in ("f", "part", "fin", "uv"):
+            values = getattr(S, key); setattr(S, key, [values[i] for i in keep])
+        rear, front, base, tip, foot = SIGHTS[name]
+        Hardware(S).sights(rear, front, base, tip, foot)
+        sockets["iron"] = mm(0, rear, tip)
 
 
 def build(source, out, work, pack, only=None):
@@ -447,8 +694,9 @@ def build(source, out, work, pack, only=None):
             info["pivots"] = {k: (i * .6, 0, 0) for i, k in enumerate(sorted(set(S.part)))}; own = {}
             for f, k in zip(S.f, S.part): own.update({v: k for v in f})
             S.v = [(v[0] + info["pivots"][own[i]][0], v[1], v[2]) if i in own else v for i, v in enumerate(S.v)]
+        else: calibrate(name, S, info)
         o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 1536 if name != "attachments" else 1024
-        paths, tex = bake(o, size, work, name, quality=(72, 65, 54), sizes=(768, 640, 384)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
-        if whole and name != "attachments": lite(L, o, order, tex, name, dict(bx14=3400, koi9=5200, breach12=2300, longbow=3000, m9=2600, vectors=1900)[name], skip=("irons",) if name in ("bx14",) else ())
+        paths, tex = bake(o, size, work, name, quality=(72, 65, 54), sizes=(608, 512, 320) if name == "koi9" else (640, 544, 352) if name == "attachments" else (768, 640, 384)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
+        if whole and name != "attachments": lite(L, o, order, tex, name, dict(koi9=1870, m9=1350, vectors=1300, magnum=1350).get(name, 1580), skip=("irons",) if name in ("bx14",) else ())
         elif whole: [lite(L, o, order, tex, q, 420, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
     if whole: L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)
