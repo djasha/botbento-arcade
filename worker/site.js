@@ -20,9 +20,14 @@ for (const name of ["iris", "iris-six"]) {
 // that ship art. Flat, lowercase names only, so no path can leave the folder.
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt"];
 const art = new RegExp("^(" + artGames.join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
+// Block Zero publishes per-map packs rather than flat art folders.
+const fpsArt = /^blockzero\/maps\/(?:testsite|depot|skydeck)\/(?:world\.glb|collision\.glb|sky\.webp|preview\.webp|manifest\.json|navmesh\.json)$/;
+const isArt = name => art.test(name) || fpsArt.test(name);
 const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
+  if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
+  if (fpsArt.test(name)) return artTypes[name.split(".").pop()];
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
@@ -57,8 +62,8 @@ export async function serveSite(request, games, load = fetch) {
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
   // The build hashes the art pack. Only extend browser caching for versioned URLs.
   // The upstream ignores query strings, so keep its short refresh interval.
-  const versioned = art.test(name) && /^\?v=[a-f0-9]{16}$/.test(url.search);
-  const ttl = hashed ? 31536000 : art.test(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
+  const versioned = isArt(name) && /^\?v=[a-f0-9]{16}$/.test(url.search);
+  const ttl = hashed ? 31536000 : isArt(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
   try {
     const result = await load(upstream + name, {
       method: request.method, redirect: "manual", cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },

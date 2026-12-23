@@ -137,7 +137,7 @@ export function createPredictor(map) {
 }
 
 export function createFpsNetClient({
-  url,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
+  url,ticket,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
@@ -312,7 +312,10 @@ export function createFpsNetClient({
   function connect() {
     if (stopped) return;
     try {
-      socket=url?new WebSocketImpl(endpoint(url,path,true)):localSocket(path,{map,mode,room,targetPlayers,maxPlayers});
+      if (url) {
+        const address=endpoint(url,path,true);
+        socket=ticket?new WebSocketImpl(address,["bz1","ticket."+ticket]):new WebSocketImpl(address);
+      } else socket=localSocket(path,{map,mode,room,targetPlayers,maxPlayers,voiceMode});
     } catch { retry(); return; }
     const current=socket;
     socket.binaryType="arraybuffer";
@@ -331,7 +334,7 @@ export function createFpsNetClient({
     socket?.close(1000,"Leave match"); remotes.clear(); state("closed");
   }
   connect();
-  return {updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
+  return {iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
     useAbility() {
       if (typing || !ready || spectate || socket.bufferedAmount>65536) return false;
       socket.send(wire.encodePacket({type:wire.MSG_C2S_ABILITY})); return true;

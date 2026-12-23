@@ -44,7 +44,7 @@ export function mergeProfile(current,patch) {
   return next;
 }
 
-async function readPatch(request) {
+export async function readFpsJson(request) {
   if (!request.headers.get("Content-Type")?.startsWith("application/json") || !request.body) return null;
   const reader=request.body.getReader(), decoder=new TextDecoder("utf-8",{fatal:true});
   let body="", size=0;
@@ -65,7 +65,7 @@ export class FpsProfile {
   }
   async fetch(request) {
     // Finish all asynchronous reads before the synchronous SQLite read/merge/write.
-    const patch=request.method==="GET"?{}:await readPatch(request);
+    const patch=request.method==="GET"?{}:await readFpsJson(request);
     const [row]=this.sql.exec("SELECT data FROM profile WHERE id=1");
     const profile=mergeProfile(row && JSON.parse(row.data),patch);
     if (!profile) return Response.json({error:"Invalid profile"},{status:422});

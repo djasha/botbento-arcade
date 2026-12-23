@@ -1,5 +1,7 @@
 import * as wire from "./fps-protocol.js";
 import { extraMaps, testsiteCollision } from "../src/games/blockzero/maps/extra-maps.js";
+import { fpsIce } from "./fps-ice.js";
+import { directory, internalDirectory, managedRoom, regionFor } from "./fps-directory.js";
 import { handleFpsProfile } from "./fps-profile.js";
 export { FpsProfile } from "./fps-profile.js";
 
@@ -263,15 +265,53 @@ function snapshotBuffer() {
 function token() { return crypto.randomUUID().replaceAll("-",""); }
 const codePattern=/^\/v1\/fps\/(testsite|depot|skydeck)\/(tdm|hardpoint|ffa|domination|br)\/([a-zA-Z0-9_-]{1,64})$/;
 export async function handleFps(request,env,trusted) {
-  const path=new URL(request.url).pathname, origin=request.headers.get("Origin");
+  const url=new URL(request.url), path=url.pathname;
+  const origin=request.headers.get("Origin") || (request.method==="GET" && !request.headers.has("Upgrade")?url.origin:null);
   if (!trusted?.has(origin)) return new Response("Play from the arcade",{status:403});
   if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
-  if (!codePattern.test(path)) return new Response("Unknown room",{status:404});
+  const key=request.headers.get("CF-Connecting-IP")||"unknown";
+  const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
+  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice"].includes(path)) {
+    const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
+      "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
+    if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
+    const ice=path==="/v1/fps/ice";
+    if (!(request.method==="GET"?(probe || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice))
+      return new Response(null,{status:405,headers});
+    const limiter=request.method==="POST" || ice?env.WRITES:env.READS;
+    if (!(await limiter.limit({key})).success) return new Response(null,{status:429,headers});
+    if (probe) {
+      const region=managedRoom.exec(probe[3])?.[1];
+      if (!region) return new Response(null,{status:404,headers});
+      const stub=env.FPS.get(env.FPS.idFromName(probe[0]),{locationHint:region});
+      const res=await stub.fetch("https://fps.internal/ping");
+      return new Response(null,{status:res.status,headers});
+    }
+    const forwarded=new Request(request);
+    forwarded.headers.set("X-Fps-Region",regionFor(request.cf));
+    const res=ice?await fpsIce(env):await directory(env).fetch(forwarded);
+    return new Response(res.body,{status:res.status,headers:{...headers,"Content-Type":"application/json"}});
+  }
+  const match=codePattern.exec(path);
+  if (!match) return new Response("Unknown room",{status:404});
   if (request.method!=="GET" || request.headers.get("Upgrade")?.toLowerCase()!=="websocket")
     return new Response("WebSocket required",{status:426});
-  if (!(await env.WRITES.limit({key:request.headers.get("CF-Connecting-IP")||"unknown"})).success)
-    return new Response("Slow down",{status:429});
-  return env.FPS.get(env.FPS.idFromName(path)).fetch(request);
+  if (!(await env.WRITES.limit({key})).success) return new Response("Slow down",{status:429});
+  const [,map,mode,roomId]=match;
+  const forwarded=new Request(request);
+  forwarded.headers.delete("X-Fps-Policy");
+  let placement;
+  if (managedRoom.test(roomId)) {
+    const ticket=/^bz1,\s*ticket\.([a-f0-9]{32})$/.exec(request.headers.get("Sec-WebSocket-Protocol"))?.[1];
+    const res=await internalDirectory(env,"authorize",{roomId,map,mode,ticket});
+    if (!res.ok) return res;
+    const policy=await res.json();
+    placement={locationHint:policy.region};
+    forwarded.headers.set("X-Fps-Policy",JSON.stringify({maxPlayers:policy.maxPlayers,
+      botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
+    if (policy.hasPasscode) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
+  }
+  return env.FPS.get(env.FPS.idFromName(path),placement).fetch(forwarded);
 }
 
 // Uses standard accepted sockets (continuous tick while clients are connected).
@@ -285,7 +325,7 @@ export class FpsRoom {
     this.env=env;
     if (!env) this.configure(options);
   }
-  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,random=Math.random,now=Date.now}={}) {
+  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,random=Math.random,now=Date.now}={}) {
     this.map=typeof map==="string"?maps[map]:collisionMap(map);
     if (!this.map || !Object.hasOwn(modes,mode)) throw new TypeError("Unknown FPS map or mode");
     this.mode=mode; this.room=room; this.random=random; this.now=now;
@@ -296,7 +336,9 @@ export class FpsRoom {
     this.br=mode==="br"; this.solo=this.br || mode==="ffa";
     const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
     this.maxPlayers=clamp(Math.trunc(maxPlayers??defaultMax),2,this.br?100:24);
-    this.targetPlayers=clamp(Math.trunc(targetPlayers??(this.br?50:this.solo?8:10)),2,this.maxPlayers);
+    this.voiceMode=voiceMode; this.botFill=botFill;
+    this.targetPlayers=!botFill?0:clamp(Math.trunc(targetPlayers??(this.br?50:this.solo?8:10)),2,this.maxPlayers);
+    this.dropStart=this.br && !botFill?null:0;
     this.serverTick=0; this.alphaScore=0; this.bravoScore=0;
     this.hardpointIdx=0; this.hardpointOwner=0; this.owners=[0,0,0];
     this.timeLeftSec=modes[mode].seconds;
@@ -310,11 +352,15 @@ export class FpsRoom {
     this.fill();
   }
   fetch(request) {
-    const match=codePattern.exec(new URL(request.url).pathname);
+    const path=new URL(request.url).pathname;
+    if (path==="/ping") return new Response(null,{status:204});
+    const match=codePattern.exec(path);
+    const policy=JSON.parse(request.headers.get("X-Fps-Policy")||"null");
     if (!match) return new Response("Invalid room",{status:404});
     if (!this.map || (this.ended && !this.clients.size) || (this.idleSince!=null && this.now()-this.idleSince>=IDLE))
       this.configure({map:match[1],mode:match[2],room:match[3],targetPlayers:Number(this.env?.FPS_TARGET)||undefined,
-        maxPlayers:Number(this.env?.FPS_MAX)||undefined});
+        maxPlayers:Number(this.env?.FPS_MAX)||undefined,
+        ...(policy && {...policy,targetPlayers:policy.maxPlayers})});
     if (this.clients.size>=this.maxPlayers+16) return new Response("Full",{status:409});
     const [client,server]=Object.values(new WebSocketPair());
     server.accept();
@@ -336,13 +382,13 @@ export class FpsRoom {
       };
       this.timer=setTimeout(advance,dt);
     }
-    return new Response(null,{status:101,webSocket:client});
+    return new Response(null,{status:101,webSocket:client,headers:policy?.locked?{"Sec-WebSocket-Protocol":"bz1"}:{}});
   }
   // allView is a trusted host grant. A public HELLO cannot grant itself team chat.
   connect(socket,{allView=false}={}) {
     this.expire();
     if (this.ended && !this.players.length) this.configure({map:this.layout,mode:this.mode,room:this.room,
-      targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,now:this.now,random:this.random});
+      targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,botFill:this.botFill,voiceMode:this.voiceMode,now:this.now,random:this.random});
     clearTimeout(this.graceTimer); this.graceTimer=null;
     this.idleSince=null;
     this.clients.set(socket,{socket,joined:false,allView,enabled:0,channel:0,speaking:0,
@@ -362,6 +408,7 @@ export class FpsRoom {
       p.away=true;
     }
     if (leave) this.expire();
+    if (c.joined) this.heartbeat();
     try { socket.close(code,reason); } catch {}
     if (!this.clients.size) {
       clearTimeout(this.timer); this.timer=null; this.idleSince=this.now();
@@ -376,11 +423,11 @@ export class FpsRoom {
       this.sessions.delete(key);
       const i=this.players.indexOf(p);
       if (i<0) continue;
-      if (this.br) { p.isBot=true; p.away=false; p.name="Bento-"+p.id; }
+      if (this.br && this.botFill) { p.isBot=true; p.away=false; p.name="Bento-"+p.id; }
       else this.players.splice(i,1);
       changed=true;
     }
-    if (changed) { this.fill(); this.roster(); }
+    if (changed) { this.fill(); this.roster(); this.heartbeat(); }
     if (this.idleSince!=null && now-this.idleSince>=IDLE) {
       this.players.length=0; this.sessions.clear(); this.frags.length=this.smokes.length=0; this.grid.clear();
       this.ended=true;
@@ -451,6 +498,9 @@ export class FpsRoom {
     p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.target=null; p.uavUntil=0;
     p.history.fill(0); savePosition(p,this.serverTick);
   }
+  dropClosed() {
+    return this.br && this.dropStart!==null && this.serverTick-this.dropStart>20*HZ;
+  }
   join(c,data) {
     if (this.ended) return this.disconnect(c.socket,4004,"Match ended");
     let p;
@@ -460,7 +510,7 @@ export class FpsRoom {
       if (p.socket) this.disconnect(p.socket,4002,"Session moved");
       this.sessions.delete(p.token);
     } else if (!data.spectate) {
-      if (this.br && this.serverTick>HZ*20) return this.disconnect(c.socket,4003,"Drop closed");
+      if (this.dropClosed()) return this.disconnect(c.socket,4003,"Drop closed");
       let bot=this.players.find(q=>q.isBot && (!data.team || q.team===data.team));
       bot??=this.players.find(q=>q.isBot);
       if (!bot && this.players.length>=this.maxPlayers) return this.disconnect(c.socket,4003,"Full");
@@ -468,6 +518,7 @@ export class FpsRoom {
       p=makePlayer(bot?.id??this.nextId(),this.team(data.team),false);
       p.name=data.name; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
       this.players.push(p); this.spawn(p); p.weapon=data.weaponSlot;
+      if (this.players.length>=2) this.dropStart??=this.serverTick;
     } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
       return this.disconnect(c.socket,4003,"Spectators full");
     }
@@ -488,6 +539,27 @@ export class FpsRoom {
       event:E.SMOKE_DEPLOY,actor:cloud.actor,x:cloud.x,y:cloud.y,z:cloud.z,radius:cloud.radius,
       duration:(cloud.end-this.serverTick)/HZ}));
     c.full=true;
+    this.heartbeat();
+  }
+  heartbeat() {
+    if (!this.env?.FPS_DIRECTORY || !managedRoom.test(this.room)) return;
+    const botCount=this.players.filter(p=>p.isBot).length;
+    const reserved=this.players.filter(p=>!p.isBot && !p.socket).length;
+    const data={roomId:this.room,map:this.map.id,mode:this.mode,botCount,reserved,
+      humanCount:this.players.length-botCount-reserved,closed:this.ended || this.dropClosed()};
+    // Coalesce bursts and serialize updates so older counts cannot arrive last.
+    this.pendingBeat=data;
+    if (this.sendingBeat) return;
+    this.sendingBeat=true;
+    const send=async()=>{
+      while (this.pendingBeat) {
+        const update=this.pendingBeat;
+        this.pendingBeat=null;
+        try { await internalDirectory(this.env,"heartbeat",update); } catch { /* Retry on the next beat. */ }
+      }
+      this.sendingBeat=false;
+    };
+    void send();
   }
   chat(c,msg,now) {
     const p=c.player;
@@ -535,6 +607,8 @@ export class FpsRoom {
     if (this.clients.has(b.socket)) this.sendVoiceState(b,a);
   }
   voiceState(c,{enabled,channel,speaking}) {
+    if (this.voiceMode==="off") enabled=speaking=0;
+    if (this.voiceMode==="team") channel=wire.VOICE.TEAM;
     if (!this.maySpeak(c)) speaking=0;
     const changed=c.enabled!==enabled || c.channel!==channel;
     if (!changed && c.speaking===speaking) return;
@@ -888,8 +962,8 @@ export class FpsRoom {
       if (Math.max(this.alphaScore,this.bravoScore)>=modes[this.mode].goal)
         this.finish(this.alphaScore===this.bravoScore?0:this.alphaScore>this.bravoScore?1:2);
     }
-    if (this.br) {
-      this.ring.radius=Math.max(.5,this.initialRadius*(1-t/(HZ*540)));
+    if (this.br && this.dropStart!==null) {
+      this.ring.radius=Math.max(.5,this.initialRadius*(1-(t-this.dropStart)/(HZ*540)));
       let count=0, last=0;
       for (const p of this.players) {
         if (!p.hp) continue;
@@ -909,7 +983,7 @@ export class FpsRoom {
   }
   finish(winner) {
     if (this.ended) return;
-    this.ended=true; this.winner=winner;
+    this.ended=true; this.winner=winner; this.heartbeat();
     this.event(E.MATCH_END,winner,0,Math.max(this.alphaScore,this.bravoScore));
   }
   snapshots() {
@@ -1003,11 +1077,12 @@ export class FpsRoom {
       savePosition(p,t+1);
     }
     this.serverTick++;
+    if (this.serverTick%(20*HZ)===1 || (this.br && this.serverTick===this.dropStart+20*HZ+1)) this.heartbeat();
     while (this.covers.length && this.covers[0].end<=this.serverTick) {
       const {box}=this.covers.shift();
       this.map.boxes.splice(this.map.boxes.indexOf(box),1);
     }
-    this.timeLeftSec=modes[this.mode].seconds-Math.floor(this.serverTick/HZ);
+    this.timeLeftSec=modes[this.mode].seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
     this.grenades(); this.objectives();
     this.snapshots();
   }

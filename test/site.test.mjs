@@ -81,7 +81,7 @@ test("every texture, sky, prop, rig and motion clip a game ships is served with 
   // A new game with a folder in public/ has to be added to the Worker too.
   const shared=new Set(["artifacts","covers","models","offline","releases","sources"]);
   const folders=(await readdir(new URL("../public/",import.meta.url),{withFileTypes:true})).filter(x=>x.isDirectory()&&!shared.has(x.name)).map(x=>x.name);
-  assert.deepEqual(folders.sort(),[...artGames].sort());
+  assert.deepEqual(folders.sort(),[...artGames,"blockzero"].sort());
   for(const id of artGames){
     const list=await readdir(new URL("../public/"+id+"/",import.meta.url),{recursive:true,withFileTypes:true});
     const names=list.filter(x=>x.isFile()).map(x=>(x.parentPath.replaceAll("\\","/").endsWith("/tex")?"tex/":"")+x.name);
@@ -134,4 +134,24 @@ test("only versioned art gets long browser caching and the origin receives a cle
   for (const name of ["tex/%2f.webp", "tex/file.wasm", "tex/a/b.webp"]) {
     assert.equal((await get("/ironroad/" + name + "?v=0123456789abcdef")).status, 404);
   }
+});
+
+test("Block Zero publishes only the map pack assets and credits with clean paths",async()=>{
+  const types={glb:"model/gltf-binary",webp:"image/webp",json:"application/json",md:"text/plain"};
+  const base=new URL("../public/blockzero/maps/",import.meta.url);
+  const files=["EXTRA_MAPS_CREDITS.md"];
+  for(const map of ["depot","skydeck"])
+    for(const file of await readdir(new URL(map+"/",base))) files.push(map+"/"+file);
+  for(const file of files){
+    const name="blockzero/maps/"+file;
+    const res=await get("/"+name+"?v=0123456789abcdef",{},async url=>{
+      assert.equal(url,address+name);
+      return new Response("asset");
+    });
+    assert.equal(res.status,200,name);
+    assert.equal(res.headers.get("Content-Type").split(";")[0],types[file.split(".").pop()]);
+    if(!name.endsWith(".md"))assert.equal(res.headers.get("Cache-Control"),"public, max-age=2592000");
+  }
+  for(const path of ["depot/notes.json","other/world.glb","skydeck/tex/foo.webp","depot/%2fworld.glb"])
+    assert.equal((await get("/blockzero/maps/"+path)).status,404);
 });

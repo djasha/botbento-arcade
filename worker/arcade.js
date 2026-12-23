@@ -1,6 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { collection, titles, levels } from "../src/catalog.js";
 import { body, table, playerId, matchCourse, objectName } from "./board.js";
+import { handleFps } from "./fps-room.js";
+export { FpsRoom, FpsProfile } from "./fps-room.js";
+export { FpsDirectory } from "./fps-directory.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
 
@@ -26,6 +29,10 @@ export default {
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
     if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames);
+    if(url.pathname.startsWith("/v1/fps/")) {
+      try { return await handleFps(request,env,trusted); }
+      catch { return cors(error("Multiplayer unavailable",503),origin); }
+    }
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const room=course.room;
