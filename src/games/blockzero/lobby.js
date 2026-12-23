@@ -1,6 +1,8 @@
 import { MODES } from "./sim.js";
-import { WEAPONS, PRIMARIES, SECONDARIES, SLOTS, ATTACHMENTS, CAMOS, allows, tune, rankOf, LEVELS } from "./weapons.js";
+import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
+import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
+import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -11,7 +13,7 @@ const pages = {home:"Play",loadout:"Loadout",career:"Career",settings:"Settings"
 const groups = {
   Display: [
     ["graphics","Graphics",["auto","low","medium","high","ultra"]], ["scale","Resolution",.5,1,.05], ["shadows","Shadows"], ["bloom","Bloom"],
-    ["fov","Field of view",75,115,1], ["overlay","FPS / ping"], ["motion","Reduced motion"],
+    ["fov","Field of view",75,115,1], ["overlay","FPS / ping"], ["numbers","Damage numbers"], ["motion","Reduced motion"],
   ],
   Controls: [
     ["mouse","Mouse sensitivity",.01,20,.01], ["adsMouse","ADS multiplier",.1,2,.05], ["invertY","Invert Y"],
@@ -27,19 +29,12 @@ const metrics = [
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
 const pretty = (key,v) => ["scale","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
-// Profile keys contain overrides only. Keep in step with input.bindings.
-const defaults = Object.freeze({
-  forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
-  crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
-  primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
-  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter",
-});
 const controls = "button:not(:disabled),input:not(:disabled)";
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",status:"",online:true};
-  let screen, editing=false, paused=false, slot="primary", group="Display", queue="local", binding, raf, preview, held="", repeat=0;
+  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Display", queue="local", binding, raf, preview, held="", repeat=0;
   const settings = () => profile.settings;
   const changed = () => on.change(profile);
   const cycles = new Map();
@@ -66,9 +61,19 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${btn(local?"play":"online",`<span>${local?"Play":state.room?"Private match":"Quick match"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"): '<small>Leave blank for a quick match.</small>'}</div></section>`;
   }
+  function reward(c,career=false) {
+    const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=unlocked(c.id,profile.stats);
+    const pct=a?progress(a,profile.stats):1;
+    const swatch=`<i class="swatch" style="background:rgb(${(c.tint||[.5,.55,.55]).map(n=>Math.round(n*255)).join(",")})"></i>`;
+    const detail=a?`<small>${a.note}</small><div class="track"><i class="gain" style="width:${100*pct}%"></i></div>
+      <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>As issued</small>";
+    if(career) return `<div>${swatch}<strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
+    return btn("finish:"+c.id,swatch+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
+      `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
+  }
   function loadout() {
     const load = profile.loadout, operator = slot==="operator", id=load[slot], build=load.builds[id];
-    const rank=rankOf(profile.xp).rank;
+
     let tools="",stats="",title;
     if (operator) {
       const list=looks.map(l=>typeof l==="string"?choice(l):l);
@@ -76,18 +81,26 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       tools=cycle("look","Operator",list,profile.look,v=>profile.look=v);
     } else {
       title=WEAPONS[id].name;
-      tools=cycle("gun",WEAPONS[id].role,(slot==="primary"?PRIMARIES:SECONDARIES).map(k=>choice(k,WEAPONS[k].name)),id,v=>load[slot]=v);
-      for (const key of SLOTS) {
+      const group=category||WEAPONS[id].class;
+      tools=tabs("pane",["guns","parts","finishes"],pane);
+      if(pane==="guns") {
+        tools+='<div class="tabs">'+Object.keys(CLASSES).filter(k=>k!=="side").map(k=>
+          btn("class:"+k,CLASSES[k].short,"",`title="${CLASSES[k].name}" aria-pressed="${group===k}"`)).join("")+'</div>';
+        tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${k==="tern"&&WEAPONS[k].head<100?"Three-round burst. Aim high for a one-burst kill":WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
+      } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
+      else for (const key of SLOTS) {
         const list=ATTACHMENTS[key].filter(o=>allows(id,key,o.id));
         tools+=cycle(key,cap(key),list,build[key],v=>build[key]=v);
         tools+='<small>'+esc(list.find(o=>o.id===build[key])?.note)+'</small>';
       }
-      tools+=cycle("camo","Finish",CAMOS.filter(c=>c.rank<=rank),load.camos[id]||"factory",v=>load.camos[id]=v);
-      const next=CAMOS.find(c=>c.rank>rank);
-      if(next) tools+='<small>'+next.name+' unlocks at rank '+next.rank+'</small>';
       const base=tune(id), current=tune(id,build);
-      stats=metrics.map(([name,get,max,unit="",lower])=>{
-        const a=get(base),b=get(current),start=Math.min(a,b)/max*100;
+      const pellets=current.pellets;
+      stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper",current.damage],["Lower",current.lower]].map(([name,value])=>{
+        const shots=Math.ceil(100/(value*pellets));
+        return `<span>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
+      }).join("")}</div>`;
+      stats+=metrics.map(([name,get,max,unit="",lower])=>{
+        const a=get(base),b=get(current); max=Math.max(max,a,b); const start=Math.min(a,b)/max*100;
         return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
       }).join("");
     }
@@ -104,7 +117,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const rows=group==="Keys"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
       `<span>${esc(cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
       groups[group].map(([key,title,min,max,step])=>{
-        const val=key==="motion"?!s.motion:s[key];
+        const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
         if(Array.isArray(min)) return cycle(key,title,options(min),val,v=>s[key]=v);
         if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
         return `<label class="setting">${title}<input type="range" min="${min??0}" max="${max??1}" step="${step??.01}" value="${Number(val)}" data-range="${key}"><output>${esc(pretty(key,val))}</output></label>`;
@@ -117,7 +130,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     return `<section class="panel career"><div class="crest">${emblem(rank)}<div><small>Rank ${rank} · ${profile.xp} XP</small><h2>${esc(profile.name)}</h2></div></div>
       <div class="track"><i class="gain" style="width:${rank===LEVELS?100:100*into/need}%"></i></div><small>${rank===LEVELS?"Maximum rank":into+" / "+need+" XP to rank "+(rank+1)}</small>
       <div class="numbers">${Object.entries({"K/D":(s.kills/Math.max(s.deaths,1)).toFixed(2),Kills:s.kills,Deaths:s.deaths,Wins:s.wins,Matches:s.matches,Best:s.best}).map(([k,v])=>`<div>${k}<strong>${esc(v)}</strong></div>`).join("")}</div>
-      <div class="stitch"></div><h3>Weapon finishes</h3><div class="finishes">${CAMOS.map(c=>`<div><i style="background:rgb(${(c.tint||[.5,.55,.55]).map(n=>Math.round(n*255)).join(",")})"></i>${c.name}<small>${rank>=c.rank?"Owned":"Rank "+c.rank}</small></div>`).join("")}</div></section>`;
+      <div class="stitch"></div><h3>Achievements</h3><div class="finishes">${CAMOS.filter(c=>c.need).map(c=>reward(c,true)).join("")}</div></section>`;
   }
   function pause() {
     return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
@@ -169,17 +182,23 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "done": editing=false; break;
       case "page": editing=false; screen=id; render(); return;
       case "queue": queue=id; break;
-      case "slot": slot=id; break;
+      case "slot": slot=id; category=null; pane="guns"; break;
+      case "pane": pane=id; break;
+      case "class": slot="primary"; category=id; break;
+      case "gun": profile.loadout[slot]=id; changed(); break;
+      case "finish":
+        if(!unlocked(id,profile.stats)) return;
+        profile.loadout.camos[profile.loadout[slot]]=id; changed(); break;
       case "group": group=id; break;
       case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty"].includes(id)) changed(); break;
-      case "toggle": settings()[id]=!settings()[id]; changed(); break;
+      case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "copy": return copy();
       case "online": return on.online({mode,map,room});
       case "play": return on.play({mode,map,difficulty});
       case "ranked": case "resume": case "quit": return on[op]();
     }
-    if(screen) render(true);
+    if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
   }
   el.onclick=e=>{
     const b=e.target.closest("button");
@@ -265,7 +284,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function open(name="home") {
     if(!screen) { window.addEventListener("keydown",keyboard,true); raf=requestAnimationFrame(pad); }
-    screen=name; editing=false; paused=name==="pause"||name==="respawn"; binding=null;
+    screen=name; editing=false;
+    if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
+    paused=name==="pause"||name==="respawn"; binding=null;
     el.hidden=false; render();
   }
   function close() {
