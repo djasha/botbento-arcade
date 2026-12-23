@@ -12,7 +12,9 @@
   .stage[data-live=lobby] .bz.lobby{padding-top:calc(var(--top) + 54px)}
   .stage[data-live=lobby] .bz.lobby nav{margin:0}
 }
-.splash{width:min(74vw,520px);display:grid;gap:28px;filter:drop-shadow(0 8px 30px #05090b)}
+/* Low and left, over the quiet street, so the squad in the artwork stays clear. */
+.splash{position:absolute;left:max(6vw,env(safe-area-inset-left));bottom:max(9vh,calc(env(safe-area-inset-bottom) + 24px));width:min(64vw,56vh,440px);display:grid;gap:24px;filter:drop-shadow(0 6px 26px #05090bd9)}
+.poster[src*="blockzero/"]{object-position:66% 40%}
 .splash i{height:4px;background:linear-gradient(90deg,transparent,#4fe9da,#ffb84a,transparent) 0/45% 100% no-repeat #ffffff24;animation:splash 1.1s ease-in-out infinite}
 @keyframes splash{from{background-position:-90% 0}to{background-position:190% 0}}
 .launch h1>svg{display:block;width:min(100%,620px);height:auto}
