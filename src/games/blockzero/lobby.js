@@ -59,7 +59,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local";
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="brand">${crest()}<div class="stitch"></div></div>
+    return `<section class="home"><div class="champion"></div><div class="brand">${crest()}<div class="stitch"></div></div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
@@ -149,10 +149,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     return `<section class="loading">${crest()}<h2>${esc(map.name)} · ${esc(MODES[trip.mode]?.name)}</h2><div class="bar"><i></i></div><p>${esc(TIPS[Math.floor(Math.random()*TIPS.length)])}</p></section>`;
   }
   function syncPreview() {
-    const hole=el.querySelector(".model");
-    if(!hole) { if(preview) on.preview(null); preview=null; return; }
-    const rect=hole.getBoundingClientRect(), load=profile.loadout, weapon=load[slot];
-    preview=slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
+    if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
+    const load=profile.loadout, weapon=load[slot];
+    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.getBoundingClientRect()}:slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
     on.preview(preview);
   }
   const observer=new ResizeObserver(syncPreview);
@@ -166,7 +166,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
-    const hole=el.querySelector(".model");
+    const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;

@@ -20,6 +20,11 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
   const up = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;
     vec3 s(float x,float y){return texture2D(t,vUv+vec2(x,y)*px).rgb;}
     void main(){vec3 c=(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.166+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.084;gl_FragColor=vec4(c*.82,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
+  // Soft focus for scenery that stands behind a model.
+  const soften = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;
+    vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(40.));}
+    void main(){gl_FragColor=vec4((s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.125+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.0833+s(0.,0.)*.1668,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } });
+  const blur = (from, to, k) => { soften.uniforms.t.value = from.texture; soften.uniforms.px.value.set(k / from.width, k / from.height); pass(soften, to); };
   const u = { t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
   const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;varying vec2 vUv;${curve}
     float h2(vec2 p){return fract(sin(dot(p,vec2(41.31,289.17)))*43758.5453);}
@@ -75,6 +80,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = high; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
     const o = draw.overlay;
     if (o) {
+      if (o.soft) { blur(target, chain[0], 1.5); blur(chain[0], chain[1], 2); blur(chain[1], chain[0], 1.5); blur(chain[0], target, 1.5); }
       const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
       if (o.back) { const view = target.viewport.clone(); target.viewport.set(0, 0, target.width, target.height); o.back.at.value.set((view.x + view.z / 2) / target.width, (view.y + view.w / 2) / target.height, target.width / target.height); pass(o.back.material, target); target.viewport.copy(view); }
       renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(o.scene, o.camera); target.viewport.set(0, 0, target.width, target.height);
@@ -91,5 +97,5 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
   }
   resize();
   return Object.assign(draw, { uniforms: u, target, resize, overlay: null,
-    dispose() { target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

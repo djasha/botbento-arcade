@@ -188,9 +188,12 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     camera.position.set(g.x + bx * away * back, g.y + 1.1 + rise * back, g.z + bz * away * back); camera.rotation.set(g.pitch, g.yaw, (1 - k) * .07 * Math.min(1, g.age * 5));
     eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; eye.last = null; camera.fov = verticalFov(settings.fov ?? 90, camera.aspect) * .92;
   }
-  const shots = manifest.cameras.views?.length ? manifest.cameras.views : [manifest.cameras.menu]; let scenic = { at: 0, t: 0 };
+  const views = manifest.cameras.views?.length ? manifest.cameras.views : [manifest.cameras.menu]; let scenic = { at: 0, t: 0 };
+  // Behind a standing figure only eye-level views look right.
+  const street = views.filter(s => s[0][1] < 2.2);
   /** Slow drifting shots for menus. */
   function beauty(dt, fov = 46, still = false) {
+    const shots = post?.overlay?.soft && street.length ? street : views; scenic.at %= shots.length;
     scenic.t += dt; if (scenic.t > 16 && !still) { scenic.t = 0; scenic.at = (scenic.at + 1) % shots.length; }
     const [from, to] = shots[scenic.at], k = still ? .5 : scenic.t / 16 - .5; a3.fromArray(from); b3.fromArray(to); v3.subVectors(b3, a3); right.set(-v3.z, 0, v3.x).normalize();
     camera.position.copy(a3).addScaledVector(right, k * 1.5 * (motion < 1 ? 0 : 1)).addScaledVector(v3.normalize(), k * .8); camera.lookAt(b3); camera.fov = verticalFov(fov * 1.55, camera.aspect); eye.last = null;

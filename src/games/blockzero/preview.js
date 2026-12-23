@@ -31,38 +31,40 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   function show(next) {
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
-    post.overlay = { back: { material: backdrop, at }, scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
-    const id = next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
+    post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
+    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width / 2 - a.left), 0, width, height); } else camera.clearViewOffset();
+    const id = next.hero ? ["hero", next.look, next.gun, JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     scene.environmentIntensity = next.weapon ? 1.5 : .73;
-    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [3.15, 1.14, 3.4, .9];
+    // The hero stands in the evening street: sun over the shoulder, soft sky from the front.
+    const powers = next.weapon ? [5.2, 1.9, 6, 5] : next.hero ? [2.9, 1.5, 6.5, 1.4] : [3.15, 1.14, 3.4, .9];
     lights.forEach((light, i) => { light.intensity = powers[i]; });
-    lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2);
+    lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2); lights[2].color.set(next.hero ? 0xffb26b : 0x6fe4dc); lights[3].color.set(next.hero ? 0x7fd8e6 : 0xff9a4a);
     if (next.weapon) {
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
       gun?.dispose(); gun?.root.removeFromParent(); gun = null; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
-      pose = { id: 0, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: "bx14", fit: { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
+      pose = { id: 0, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: next.gun ?? "bx14", fit: next.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
     }
   }
   function update(dt) {
     if (!want) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
     else if (ops) {
-      pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
+      pose.yaw = want.hero ? Math.PI - .34 + Math.sin(spin * .6) * .06 : Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
       ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
-      const centerY = .97 - framing * .5;
-      camera.position.set(0, centerY + .29, fit(.95, framing, camera.aspect)); camera.lookAt(0, centerY, 0);
+      const tall = want.hero ? 1.36 : framing, centerY = (want.hero ? 1.02 : .97) - tall * .5;
+      camera.position.set(0, centerY + (want.hero ? .1 : .29), fit(want.hero ? .5 : .95, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
     }
     camera.updateProjectionMatrix();
   }
   let turned = 0, framing = 1.54;
   const inside = e => { const r = want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
-  const down = e => { if (inside(e) && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
+  const down = e => { if (inside(e) && !want.hero && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
   // Zoom about the top of the portrait so boots and face can both be inspected.
   const zoom = e => {
-    if (want?.weapon || !inside(e) || e.ctrlKey || e.target.closest("button,input")) return;
+    if (want?.weapon || want?.hero || !inside(e) || e.ctrlKey || e.target.closest("button,input")) return;
     framing = THREE.MathUtils.clamp(framing + .001 * e.deltaY, .67, 2.08);
   };
   addEventListener("wheel", zoom, { passive: true });
