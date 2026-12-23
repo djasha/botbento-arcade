@@ -5,6 +5,7 @@
 ## Hubs & Machine Discovery
 - Arcade home: https://djasha.github.io/botbento-arcade/
 - Machine-readable JSON catalog: https://djasha.github.io/botbento-arcade/artifacts/manifest.json
+- Live releases & changelogs feed: https://djasha.github.io/botbento-arcade/releases/catalog.json
 - XML Sitemap: https://djasha.github.io/botbento-arcade/sitemap.xml
 - BotBento Public Projects & Arcade Gallery: https://app.botbento.com/arcade
 - BotBento Instant Tools: https://app.botbento.com/tools
@@ -43,10 +44,29 @@
   - BotBento project & remix: https://app.botbento.com/projects/arcade-sunspire
   - Reusable 3D model (Sunspire Astrolabe Lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/sunspire.glb
   - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/sunspire
+- [Ironveil Duel](https://djasha.github.io/botbento-arcade/ironveil.html) (Fighting): Original 2.5D martial-arts fighter with combos, crouch sweeps, anti-air uppercuts, signature energy waves, throws, and EX supers across three golden-hour and twilight arenas. Fight bots, play 2P Local Versus on one keyboard, duel live 1v1 head-to-head online, or watch live bot-vs-bot matches.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-ironveil
+  - Reusable 3D model (Ember Ronin Champion, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/ironveil.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/ironveil
+- [Ironroad](https://djasha.github.io/botbento-arcade/ironroad.html) (Wasteland racing): Race a supercharged interceptor along a crumbling freight overpass above a red-rock canyon. Draft five rivals, drift the long bends, jump the missing spans and burn nitro to the line before the clock runs out.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-ironroad
+  - Reusable 3D model (Ironroad Interceptor, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/ironroad.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/ironroad
+- [Wreckforge](https://djasha.github.io/botbento-arcade/wreckforge.html) (Demolition): Drive a tracked siege rig through a dusk quarry lined with towers, mills, silos and girder spans. Shell the columns that carry the load, cook off fuel tanks and ram what is left while real support graphs bring whole buildings down.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-wreckforge
+  - Reusable 3D model (Wreckforge Siege Rig, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/wreckforge.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/wreckforge
+- [Apex GT](https://djasha.github.io/botbento-arcade/apexgt.html) (GT racing): A GT hypercar race around a rain-soaked harbour circuit at twilight. Slipstream seven rivals, trail-brake into eleven corners, slide the hairpins and spend your ERS where it counts. One rolling-start lap over a suspension bridge, along the cliffs and through the harbour tunnel.
+  - BotBento project & remix: https://app.botbento.com/projects/arcade-apexgt
+  - Reusable 3D model (Porto Vela GT Hypercar, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/apexgt.glb
+  - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/games/apexgt
 - [Lantern Atlas](https://djasha.github.io/botbento-arcade/lantern.html) (Light puzzle): Follow a golden thread across a garden of flowering islets. Design a path of your own, hear it sing and send the puzzle to someone else.
   - BotBento project & remix: https://app.botbento.com/projects/arcade-lantern
   - Reusable 3D model (Spring lantern, glTF 2.0 GLB): https://djasha.github.io/botbento-arcade/artifacts/lantern.glb
   - Source directory: https://github.com/djasha/botbento-arcade/tree/main/src/lantern
+
+## Studio previews
+- [Fursan Al-Hasanat](https://djasha.github.io/botbento-arcade/showcase-fursan.html) · In development · BotBento Studios
 
 ## Notes for Agents
 - Each game is individually playable, shareable, and remixable without downloading a bulk archive.

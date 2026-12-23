@@ -1,0 +1,399 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-22",
+  "arcadeRepository": "https://github.com/djasha/botbento-arcade",
+  "external": [
+    {
+      "schemaVersion": 1,
+      "id": "fursan",
+      "title": "Fursan Al-Hasanat",
+      "titleAr": "فُرسان الحسنات",
+      "version": "0.4.0-alpha",
+      "releasedAt": "2026-12-16",
+      "status": "In development",
+      "genre": "Action adventure",
+      "accent": "#c9973e",
+      "creator": "BotBento Studios",
+      "tagline": "Follow a lost brass seal from the rooftops to the water market.",
+      "description": "Choose one of three knights in Al-Mawrid at sunset. Ask Suha about a lost seal, identify its owner, divide six portions of water fairly and ride through the citadel gate to reach Rabab’s orchard. The first mission is in private testing.",
+      "engine": "Unity 6 · Universal Render Pipeline",
+      "platforms": [
+        "Unity WebGL · private playtest",
+        "Touch and keyboard",
+        "Linux build"
+      ],
+      "highlights": [
+        "Choose the knight of Justice, Responsibility or Protection",
+        "Steer on foot or horseback with a thumbstick and drag to look around",
+        "Follow the shoppers past lanterns, shaded market stalls and the canal",
+        "Find the engraving and solve the three-jar puzzle",
+        "Hear an original score, courtyard ambience and hoofbeats",
+        "Arabic dialogue and a 12-second opening with English subtitles"
+      ],
+      "repository": null,
+      "repoVisibility": "private",
+      "license": "UNLICENSED",
+      "project": null,
+      "playUrl": null,
+      "cover": {
+        "url": "releases/fursan-cover.webp",
+        "alt": "Fursan Al-Hasanat key art featuring the three hooded knights of Justice, Responsibility, and Protection above a golden-hour citadel",
+        "bytes": 236240,
+        "sha256": "08f36140d2868300c2628f3fce96cf341a2e9a00ac1ffb8171c058a42e17257c"
+      },
+      "gallery": [
+        {
+          "url": "releases/fursan-unity-rooftop.webp",
+          "caption": "The emerald knight above the gate with touch controls",
+          "bytes": 159496,
+          "sha256": "be8a1d27cde758623b49f226d883e208abf959c2b29885a323ea12315dce021e"
+        },
+        {
+          "url": "releases/fursan-unity-bazaar.webp",
+          "caption": "The canal and the water seller’s stall",
+          "bytes": 183838,
+          "sha256": "655edc914e4c5dd2eded8bb88b5ff1633b42321ab627422985b97bf0fc6bce83"
+        },
+        {
+          "url": "releases/fursan-unity-souk.webp",
+          "caption": "The crimson knight meets Suha in the water market",
+          "bytes": 99870,
+          "sha256": "3fb5f03612656ab60d61c097bb1cfd2b4be1dd15e0231b7ca9435e9107ae0d52"
+        },
+        {
+          "url": "releases/fursan-unity-horse-gate.webp",
+          "caption": "Riding through the gate toward Rabab",
+          "bytes": 146820,
+          "sha256": "880feca3c8f82540ad933124c3ad9cde09fa083c4bdf4ebb8feee0850951591f"
+        },
+        {
+          "url": "releases/fursan-unity-skyline.webp",
+          "caption": "The skyline at sunset",
+          "bytes": 201426,
+          "sha256": "5c1c5ba594ed7dcb21df3a0f5d0da8b45aa82be765b271c6c86a48d6c54256a7"
+        },
+        {
+          "url": "releases/fursan-unity-portrait.webp",
+          "caption": "The ivory knight on the citadel rampart",
+          "bytes": 139030,
+          "sha256": "0e54e8b9fb83bf96d1d613a3c860ea5ec033d46b6c698d0d5157351a8f632598"
+        }
+      ],
+      "changelog": [
+        {
+          "version": "0.4.0-alpha",
+          "date": "2026-12-16",
+          "sections": [
+            {
+              "title": "A ride through the market",
+              "items": [
+                "Choose a knight, move with the left thumb and drag with the right to look around. The side menu keeps the view clear during the opening.",
+                "The three knights now walk and run in continuous strides. Shoppers turn, pause and give way along the market lanes.",
+                "The mare bends at the knees, lifts her hooves and changes gait with speed. Her head and tail move at rest.",
+                "Each knight has a saved checkpoint and a personal best on this browser. The downloadable game files are smaller, with a lighter version for slower connections."
+              ]
+            }
+          ]
+        },
+        {
+          "version": "0.3.0-alpha",
+          "date": "2026-12-16",
+          "sections": [
+            {
+              "title": "The water seller’s pledge",
+              "items": [
+                "One quest links the rampart, market and orchard. Choose a knight, return the seal, share the water and ride to Rabab.",
+                "The Unity scene now includes a carved well, animated cloth, shaded stalls, moving water and a rigged mare.",
+                "A street map follows the rider through the souk. Each knight has a separate mission checkpoint.",
+                "Switch between the original score, ambient sound and silence. Listen for hoofbeats and the canal as you approach the water.",
+                "Six in-engine views show the private test level. These are captures from Unity on Linux."
+              ]
+            }
+          ]
+        },
+        {
+          "version": "0.2.0-alpha",
+          "date": "2026-12-15",
+          "sections": [
+            {
+              "title": "Added",
+              "items": [
+                "Art Direction Bible V2: Early Islamic golden-hour palette, historical period review, architectural silhouette targets, Unity 6 URP lighting/haze recipe, and quality tiers.",
+                "3-Act Story & Cutscene Script V2: Cohesive campaign set in Al-Mawrid (المَورِد) featuring three playable Fursan paths (Justice, Responsibility, Protection), supporting cast, branching dialogue JSON, and a 65-second opening cinematic script with configurable audio modes.",
+                "4K Key Art Poster V3: Values-focused triptych poster rendered at 3840×2160 and 1920×1080 with self-hosted Amiri, Noto Kufi Arabic, and Cinzel typography, uniform full-body hero plates, and caption-free gameplay vignettes.",
+                "Real 3D PBR Asset Pipeline: Nine textured 3D hero, mount, architecture, NPC, and prop models (including three rigged Fursan knights with 24-bone armatures and walk/run animation clips), eleven 2K Poly Haven CC0 PBR material sets, a 4K sunset EXR sky, an attributed CC BY 4.0 date ",
+                "Unity 6 URP Project Scaffold: Core C# runtime controllers, automatic locomotion avatar/animator binding, scene builder, and remote headless Linux build pipeline targeting Unity 6000.0.85f2."
+              ]
+            },
+            {
+              "title": "Verified",
+              "items": [
+                "Browser V1.0 test suite: 17/17 tests passing.",
+                "Poster V3 automated layout, typography, seam-clearance, and contrast checks passed.",
+                "All nine 3D PBR assets inspected via 4-angle EEVEE turntables; all three rigged knights inspected mid-stride.",
+                "Unity 6 runtime scene renders and playable player exports remain pending remote Unity Editor license activation."
+              ]
+            }
+          ]
+        },
+        {
+          "version": "0.1.0",
+          "date": "2026-12-14",
+          "sections": [
+            {
+              "title": "Added",
+              "items": [
+                "Playable Three.js Prototype (V1.0): First-playable browser slice with Arabic quest flow, three selectable knights, callable Arabian horse with smooth transitions, terrain-aware footsteps, golden-hour valley atmosphere, animated water, Sculta props, and checkpoint saves."
+              ]
+            }
+          ]
+        }
+      ],
+      "recentCommits": [],
+      "syncedAt": "2026-12-16T04:54:07Z"
+    }
+  ],
+  "games": {
+    "coastline": {
+      "id": "coastline",
+      "updatedAt": "2026-12-14",
+      "latestSha": "82dd839",
+      "commits": [
+        {
+          "sha": "82dd839",
+          "date": "2026-12-14",
+          "summary": "Race Ionwake across the mirror sea and publish reusable craft, responsive controls and verified finishes"
+        },
+        {
+          "sha": "4fae628",
+          "date": "2026-12-14",
+          "summary": "Launch four original playable worlds and their editable assets"
+        }
+      ]
+    },
+    "skyloom": {
+      "id": "skyloom",
+      "updatedAt": "2026-12-14",
+      "latestSha": "82dd839",
+      "commits": [
+        {
+          "sha": "82dd839",
+          "date": "2026-12-14",
+          "summary": "Race Ionwake across the mirror sea and publish reusable craft, responsive controls and verified finishes"
+        },
+        {
+          "sha": "4fae628",
+          "date": "2026-12-14",
+          "summary": "Launch four original playable worlds and their editable assets"
+        }
+      ]
+    },
+    "afterglow": {
+      "id": "afterglow",
+      "updatedAt": "2026-12-14",
+      "latestSha": "82dd839",
+      "commits": [
+        {
+          "sha": "82dd839",
+          "date": "2026-12-14",
+          "summary": "Race Ionwake across the mirror sea and publish reusable craft, responsive controls and verified finishes"
+        },
+        {
+          "sha": "4fae628",
+          "date": "2026-12-14",
+          "summary": "Launch four original playable worlds and their editable assets"
+        }
+      ]
+    },
+    "breakwater": {
+      "id": "breakwater",
+      "updatedAt": "2026-12-14",
+      "latestSha": "8bee4b8",
+      "commits": [
+        {
+          "sha": "8bee4b8",
+          "date": "2026-12-14",
+          "summary": "Test offline release boundaries and keep the marine gauges readable on phones"
+        },
+        {
+          "sha": "48f5b3b",
+          "date": "2026-12-14",
+          "summary": "Build a self-contained solo HTML edition for each Arcade game"
+        },
+        {
+          "sha": "82dd839",
+          "date": "2026-12-14",
+          "summary": "Race Ionwake across the mirror sea and publish reusable craft, responsive controls and verified finishes"
+        },
+        {
+          "sha": "4fae628",
+          "date": "2026-12-14",
+          "summary": "Launch four original playable worlds and their editable assets"
+        }
+      ]
+    },
+    "ionwake": {
+      "id": "ionwake",
+      "updatedAt": "2026-12-14",
+      "latestSha": "82dd839",
+      "commits": [
+        {
+          "sha": "82dd839",
+          "date": "2026-12-14",
+          "summary": "Race Ionwake across the mirror sea and publish reusable craft, responsive controls and verified finishes"
+        },
+        {
+          "sha": "9a1a229",
+          "date": "2026-12-14",
+          "summary": "Build the Ionwake glider and its 24-gate salt lake course"
+        }
+      ]
+    },
+    "frostline": {
+      "id": "frostline",
+      "updatedAt": "2026-12-14",
+      "latestSha": "9157ca7",
+      "commits": [
+        {
+          "sha": "9157ca7",
+          "date": "2026-12-14",
+          "summary": "Feature Frostline glacier racing, verified replays and reusable Glacier Dart"
+        }
+      ]
+    },
+    "starvault": {
+      "id": "starvault",
+      "updatedAt": "2026-12-14",
+      "latestSha": "b8cefa2",
+      "commits": [
+        {
+          "sha": "b8cefa2",
+          "date": "2026-12-14",
+          "summary": "Add Starvault orbital racing, Valkyrie Pod and verified multiplayer support"
+        }
+      ]
+    },
+    "sunspire": {
+      "id": "sunspire",
+      "updatedAt": "2026-12-14",
+      "latestSha": "76250d8",
+      "commits": [
+        {
+          "sha": "76250d8",
+          "date": "2026-12-14",
+          "summary": "Add Sunspire Courtyard, multi-bot arena and portable session replay"
+        }
+      ]
+    },
+    "ironveil": {
+      "id": "ironveil",
+      "updatedAt": "2026-12-21",
+      "latestSha": "d559925",
+      "commits": [
+        {
+          "sha": "d559925",
+          "date": "2026-12-21",
+          "summary": "Add HDR bloom post-processing, mounted fighter weapons, carved arenas, and HUD callouts to Ironveil Duel"
+        },
+        {
+          "sha": "8cad1ad",
+          "date": "2026-12-21",
+          "summary": "Source rigged PBR fighters, CC0 combat motions, and Poly Haven arenas for Ironveil Duel"
+        },
+        {
+          "sha": "103f191",
+          "date": "2026-12-20",
+          "summary": "Upgrade Ironveil Duel fighters and arenas to Mortal Kombat style"
+        },
+        {
+          "sha": "f1d8ed0",
+          "date": "2026-12-20",
+          "summary": "Add arcade Fight HUD, live 3D fighter/stage select, and online lobby picks to Ironveil Duel"
+        },
+        {
+          "sha": "9dd2d17",
+          "date": "2026-12-20",
+          "summary": "Add live 1v1 PvP spectating, burst-safe relay, and 3-browser WebSocket E2E"
+        },
+        {
+          "sha": "53e31bf",
+          "date": "2026-12-20",
+          "summary": "Add live 1v1 PvP lockstep, 2P local versus, and signature combat VFX to Ironveil Duel"
+        }
+      ]
+    },
+    "ironroad": {
+      "id": "ironroad",
+      "updatedAt": "2026-12-22",
+      "latestSha": "900ced7",
+      "commits": [
+        {
+          "sha": "900ced7",
+          "date": "2026-12-22",
+          "summary": "Add Ironroad, a photoreal wasteland overpass race"
+        }
+      ]
+    },
+    "wreckforge": {
+      "id": "wreckforge",
+      "updatedAt": "2026-12-22",
+      "latestSha": "07eee42",
+      "commits": [
+        {
+          "sha": "07eee42",
+          "date": "2026-12-22",
+          "summary": "Add Wreckforge, a structural demolition arena in a dusk quarry"
+        }
+      ]
+    },
+    "apexgt": {
+      "id": "apexgt",
+      "updatedAt": "2026-12-22",
+      "latestSha": "10d47c2",
+      "commits": [
+        {
+          "sha": "10d47c2",
+          "date": "2026-12-22",
+          "summary": "Add Apex GT, a wet twilight harbour GT racer"
+        }
+      ]
+    },
+    "lantern": {
+      "id": "lantern",
+      "updatedAt": "2026-12-14",
+      "latestSha": "c38b5f8",
+      "commits": [
+        {
+          "sha": "c38b5f8",
+          "date": "2026-12-14",
+          "summary": "Remove bulk/hosting ZIP downloads, add automatic scores, llms.txt and SEO"
+        },
+        {
+          "sha": "dd2aa1b",
+          "date": "2026-12-14",
+          "summary": "Keep the public clone flow compatible until edition handoff is available"
+        },
+        {
+          "sha": "0dddbbe",
+          "date": "2026-12-14",
+          "summary": "Save a customized solo game or a one-file static hosting ZIP"
+        },
+        {
+          "sha": "48f5b3b",
+          "date": "2026-12-14",
+          "summary": "Build a self-contained solo HTML edition for each Arcade game"
+        },
+        {
+          "sha": "5910aba",
+          "date": "2026-12-14",
+          "summary": "Carry the selected game design into BotBento without leaving play"
+        },
+        {
+          "sha": "d3feff5",
+          "date": "2026-12-14",
+          "summary": "Keep separate garden drafts, restore edits and share playable copies into chat"
+        }
+      ]
+    }
+  }
+}

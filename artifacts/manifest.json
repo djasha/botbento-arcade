@@ -111,8 +111,8 @@
         "url": "offline/coastline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1746488,
-        "sha256": "97a3fcace810c469726e3797ea7eccbfd55164cd05df063ca667aa6894797890"
+        "bytes": 1468251,
+        "sha256": "47d682ef79515b369cb9d7c5c3f334c01c7cb7e71fa3a3e847c23c7e409a05c8"
       },
       "features": {
         "saves": "local",
@@ -193,8 +193,8 @@
         "url": "offline/skyloom.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1544844,
-        "sha256": "13a32c4860c437843b2eba6baef8fd3fe6f39ab92d071629154064e87556438a"
+        "bytes": 1271881,
+        "sha256": "b45ea8739d79c45c2bc7def9511af0876a950871a31b65ba739516ec8b1d4ff7"
       },
       "features": {
         "saves": "local",
@@ -280,8 +280,8 @@
         "url": "offline/afterglow.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1710376,
-        "sha256": "02ab9b4fcfffe3af5c55456c2eb4e6a5543b38fecaf0365d1e24a3e7486563f8"
+        "bytes": 1416650,
+        "sha256": "e98de8d93c45806ab2c5ebf08e6ab74518c22bc06feef9d046612f07473cabe9"
       },
       "features": {
         "saves": "local",
@@ -370,8 +370,8 @@
         "url": "offline/breakwater.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1547874,
-        "sha256": "60376f28f8b82f872921e76dad0889651c5d3619c0d8e145d25a823084279d01"
+        "bytes": 1522968,
+        "sha256": "be919c60104448e787453aae445553c9b962319234c27d0b574cdf3ca11001ab"
       },
       "features": {
         "saves": "local",
@@ -459,8 +459,8 @@
         "url": "offline/ionwake.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1928360,
-        "sha256": "b1912b65c2689b1edcba657838b1fa7df77472bd4b5f06f28753870c80b6f3bc"
+        "bytes": 1665363,
+        "sha256": "9a96300d24714e17dea615dee9425b789d013397c926fb53a04098ac44312858"
       },
       "features": {
         "saves": "local",
@@ -546,8 +546,8 @@
         "url": "offline/frostline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1583888,
-        "sha256": "9a992fde01fa99655a0219059c478c2883b80a71da050afefa40b41c3765f583"
+        "bytes": 1269825,
+        "sha256": "a629588ffd96a07a28dc11c6c6321479b5cd5d5b3fbdadd9904ac137568a6b40"
       },
       "features": {
         "saves": "local",
@@ -633,8 +633,8 @@
         "url": "offline/starvault.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1694032,
-        "sha256": "246b94609595e71196aa7260f0ff9e54e64ccc2445c71d89b46183ef0fe2134b"
+        "bytes": 1375720,
+        "sha256": "3624885d040c56e9f99ae1136a8af2b32e95fdde45190c4e998cfdeb533d024c"
       },
       "features": {
         "saves": "local",
@@ -715,8 +715,8 @@
         "url": "offline/sunspire.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1629552,
-        "sha256": "fbb38a2136740e20ce37c1b714bd5d80ff4426b0e931b0909adccf9b099df5d8"
+        "bytes": 1311650,
+        "sha256": "1b3c1c70ebc831fd34dcd67e23a77cdf4075deddf4c5ed1aa44e0c4da0defa86"
       },
       "features": {
         "saves": "local",
@@ -751,6 +751,367 @@
         "meshes": 83,
         "triangles": 10256,
         "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/sunspire/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Ironveil Duel",
+      "creator": "Arcade Studio",
+      "models": [
+        "Gemini 4 Neon"
+      ],
+      "tools": [
+        "T3 Code",
+        "BotBento"
+      ],
+      "tagline": "Four fighters. Three arenas. Hold the line.",
+      "description": "Original 2.5D martial-arts fighter with combos, crouch sweeps, anti-air uppercuts, signature energy waves, throws, and EX supers across three golden-hour and twilight arenas. Fight bots, play 2P Local Versus on one keyboard, duel live 1v1 head-to-head online, or watch live bot-vs-bot matches.",
+      "accent": "#ff5a2f",
+      "assetName": "Ember Ronin Champion",
+      "assetDescription": "Articulated masked ronin in an iron-rimmed crest hat, bronze pauldrons, flowing twin scarf and glowing gauntlets atop an octagonal basalt plinth.",
+      "primaryLabel": "HP",
+      "secondaryLabel": "EX",
+      "action": "Strike",
+      "alt": "Special",
+      "controls": [
+        {
+          "keys": "A / D · Left / Right",
+          "label": "Advance, retreat (hold back to block), double-tap to dash"
+        },
+        {
+          "keys": "W / S · Up / Down",
+          "label": "Jump or crouch (down-back blocks low sweeps), or use the touch stick"
+        },
+        {
+          "keys": "Space / J",
+          "label": "3-hit combo, crouch sweep, or airborne overhead kick"
+        },
+        {
+          "keys": "Shift / K",
+          "label": "Heavy strike, Forward+Special wave, Up+Special anti-air, or Down+Special EX Super at 100%"
+        },
+        {
+          "keys": "Space + Shift close",
+          "label": "Unblockable grapple throw against guarding rivals"
+        },
+        {
+          "keys": "2P Local Versus",
+          "label": "P1: WASD + F/G (or Space/L-Shift) · P2: Arrows + N/M (or Numpad 1/2)"
+        }
+      ],
+      "objective": "Win two of three 45-second rounds with combos, parries, and EX supers.",
+      "scoring": "15 per damage scaled by combo length, 80 per counter hit, 40 per block, 220 per EX super, 600 per round won, 8 per remaining HP, 10 per second saved, 400 for a Perfect round, and 1,200 for victory.",
+      "id": "ironveil",
+      "play": "?game=ironveil",
+      "sharePath": "ironveil.html",
+      "cover": "covers/ironveil.webp",
+      "offline": {
+        "url": "offline/ironveil.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1993586,
+        "sha256": "f459bdfeb76f9f9e62e83ed8835641c0ff893a43b87421d95c6050c8587df7fe"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-ironveil",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/ironveil",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/ironveil/meta.js to change the default accent. Edit the game in src/games/ironveil and run npm run dev.",
+      "asset": {
+        "preview": "covers/ironveil-model.webp",
+        "name": "Ember Ronin Champion",
+        "description": "Articulated masked ronin in an iron-rimmed crest hat, bronze pauldrons, flowing twin scarf and glowing gauntlets atop an octagonal basalt plinth.",
+        "url": "artifacts/ironveil.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 350464,
+        "sha256": "7c6dfc91abd8f00f904467cce944a7d251d173b3e9ac8af67dd22d2deb388ca7",
+        "meshes": 103,
+        "triangles": 5796,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/ironveil/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Ironroad",
+      "creator": "Arcade Studio",
+      "models": [
+        "Claude Opus 5.6"
+      ],
+      "tools": [
+        "Three.js",
+        "WebGL 2",
+        "Poly Haven",
+        "BotBento"
+      ],
+      "tagline": "Six interceptors. One broken highway.",
+      "description": "Race a supercharged interceptor along a crumbling freight overpass above a red-rock canyon. Draft five rivals, drift the long bends, jump the missing spans and burn nitro to the line before the clock runs out.",
+      "accent": "#e86a17",
+      "assetName": "Ironroad Interceptor",
+      "assetDescription": "Wasteland muscle interceptor with a supercharged V8, side pipes, tube cage, bolted fender flares, knobby tyres, rear wing and twin nitro burners.",
+      "primaryLabel": "Place",
+      "secondaryLabel": "Speed",
+      "action": "Nitro",
+      "alt": "Drift",
+      "throttle": "both",
+      "controls": [
+        {
+          "keys": "A / D · ← / →",
+          "label": "Steer"
+        },
+        {
+          "keys": "W / S · ↑ / ↓",
+          "label": "Accelerate or brake"
+        },
+        {
+          "keys": "Space / J",
+          "label": "Hold for nitro"
+        },
+        {
+          "keys": "Shift / K",
+          "label": "Handbrake drift, or steady the car in the air"
+        }
+      ],
+      "objective": "Take the lead over 4.8 km before the clock runs out.",
+      "scoring": "1 per meter, 400 for a clean first overtake, 100 plus 5 per spare second at checkpoints, and points for drifts, slipstreams, boosters, near misses and air time. A chain multiplies them up to 5×. Finishing adds up to 2,500 for your place and 40 per second left.",
+      "id": "ironroad",
+      "play": "?game=ironroad",
+      "sharePath": "ironroad.html",
+      "cover": "covers/ironroad.webp",
+      "offline": {
+        "url": "offline/ironroad.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1741780,
+        "sha256": "d7068f17cbfecee84208cb79c26fcb118f0a91ca8c20b773562a925a1bbd1b2e"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-ironroad",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/ironroad",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/ironroad/meta.js to change the default accent. Edit the game in src/games/ironroad and run npm run dev.",
+      "asset": {
+        "preview": "covers/ironroad-model.webp",
+        "name": "Ironroad Interceptor",
+        "description": "Wasteland muscle interceptor with a supercharged V8, side pipes, tube cage, bolted fender flares, knobby tyres, rear wing and twin nitro burners.",
+        "url": "artifacts/ironroad.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 3395516,
+        "sha256": "de46a10d45d61afdbc3531388470554904d01e89261a0c3233863cc1e872203c",
+        "meshes": 67,
+        "triangles": 110578,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/ironroad/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Wreckforge",
+      "creator": "Arcade Studio",
+      "models": [
+        "Claude Opus 5.6"
+      ],
+      "tools": [
+        "Three.js",
+        "WebGL 2",
+        "Poly Haven",
+        "BotBento"
+      ],
+      "tagline": "Find the load. Break it. Watch it fall.",
+      "description": "Drive a tracked siege rig through a dusk quarry lined with towers, mills, silos and girder spans. Shell the columns that carry the load, cook off fuel tanks and ram what is left while real support graphs bring whole buildings down.",
+      "accent": "#f59e0b",
+      "assetName": "Wreckforge Siege Rig",
+      "assetDescription": "Tracked demolition carrier with a hydraulic siege mortar, spiked V-plow, folding stabilisers, roll cage and glowing exhaust shields. Skirt plates, cab and turret cheeks repaint together.",
+      "primaryLabel": "Combo",
+      "secondaryLabel": "Ram",
+      "action": "Fire",
+      "alt": "Ram",
+      "throttle": "both",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer and swing the mortar to that side"
+        },
+        {
+          "keys": "↑ ↓ / W S",
+          "label": "Drive faster, or slow down for more shots"
+        },
+        {
+          "keys": "Space",
+          "label": "Fire siege shells. Hold for automatic fire"
+        },
+        {
+          "keys": "Shift",
+          "label": "Turbo ram with a seismic shockwave. Costs 50% charge"
+        }
+      ],
+      "objective": "Cross five demolition zones and fell as many of the 28 landmarks as you can before the shift clock runs out. The rig always keeps rolling.",
+      "scoring": "6 to 150 per member broken, and 700 to 2,400 per landmark felled, all multiplied by your combo up to 8×. Finish with 25 per second left and 10 per point of hull.",
+      "id": "wreckforge",
+      "play": "?game=wreckforge",
+      "sharePath": "wreckforge.html",
+      "cover": "covers/wreckforge.webp",
+      "offline": {
+        "url": "offline/wreckforge.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1594641,
+        "sha256": "22bd3ccc1ba5917d4643a17279ded6dda743078224662d8ad89ea76c8c88f5ea"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-wreckforge",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/wreckforge",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/wreckforge/meta.js to change the default accent. Edit the game in src/games/wreckforge and run npm run dev.",
+      "asset": {
+        "preview": "covers/wreckforge-model.webp",
+        "name": "Wreckforge Siege Rig",
+        "description": "Tracked demolition carrier with a hydraulic siege mortar, spiked V-plow, folding stabilisers, roll cage and glowing exhaust shields. Skirt plates, cab and turret cheeks repaint together.",
+        "url": "artifacts/wreckforge.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 3509372,
+        "sha256": "d1289d46eae037b7b27b02b5a0e32978bee701d8813efe2335058c5769400e79",
+        "meshes": 38,
+        "triangles": 94972,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/wreckforge/index.js for an editable model."
+      }
+    },
+    {
+      "title": "Apex GT",
+      "creator": "Arcade Studio",
+      "models": [
+        "Claude Opus 5.6"
+      ],
+      "tools": [
+        "Three.js",
+        "WebGL 2",
+        "Poly Haven",
+        "BotBento"
+      ],
+      "tagline": "Wet harbour. Last light. Full send.",
+      "description": "A GT hypercar race around a rain-soaked harbour circuit at twilight. Slipstream seven rivals, trail-brake into eleven corners, slide the hairpins and spend your ERS where it counts. One rolling-start lap over a suspension bridge, along the cliffs and through the harbour tunnel.",
+      "accent": "#0ea5e9",
+      "assetName": "Porto Vela GT Hypercar",
+      "assetDescription": "Original GT3 hypercar with a sculpted clearcoat body, carbon aero, swan-neck wing, forged wheels, drilled discs, roll cage, driver and full-width tail light.",
+      "primaryLabel": "Speed",
+      "secondaryLabel": "ERS",
+      "action": "Boost",
+      "alt": "Brake",
+      "throttle": "up",
+      "controls": [
+        {
+          "keys": "← → / A D",
+          "label": "Steer"
+        },
+        {
+          "keys": "↑ / W",
+          "label": "Full throttle. Lift and the car eases to a safe cruise"
+        },
+        {
+          "keys": "Space",
+          "label": "Deploy ERS boost while charge remains"
+        },
+        {
+          "keys": "Shift / ↓",
+          "label": "Brake. Brake and turn in together to start a drift"
+        },
+        {
+          "keys": "Follow closely",
+          "label": "Slipstream a rival to gain speed and recharge ERS"
+        }
+      ],
+      "objective": "Race one 5.4 km lap from the back of an eight-car grid and take as many places as you can.",
+      "scoring": "1 per metre, 300–500 per clipped apex, 400 per overtake or 500 from the slipstream, 260 per second of drift and 90 per second of slipstream. Clean actions build a chain up to ×6. Finishing position, time and a contact-free race add bonuses.",
+      "id": "apexgt",
+      "play": "?game=apexgt",
+      "sharePath": "apexgt.html",
+      "cover": "covers/apexgt.webp",
+      "offline": {
+        "url": "offline/apexgt.html",
+        "mediaType": "text/html",
+        "mode": "solo",
+        "bytes": 1477680,
+        "sha256": "1b1c4fee2da601c66de43dfa148d55d5686fd2b8b4064be7e96e74141d4f9145"
+      },
+      "features": {
+        "saves": "local",
+        "rivals": "adaptive",
+        "publicScores": "automatic",
+        "touch": true,
+        "offlineExport": "html",
+        "room": "2–4 players",
+        "spectators": 8
+      },
+      "project": "https://app.botbento.com/projects/arcade-apexgt",
+      "source": "https://github.com/djasha/botbento-arcade/tree/main/src/games/apexgt",
+      "stack": {
+        "language": "JavaScript ES modules",
+        "renderer": "WebGL 2",
+        "node": ">=22.14",
+        "three": "0.187.0",
+        "vite": "8.4.2"
+      },
+      "license": "MIT",
+      "customize": "Open src/games/apexgt/meta.js to change the default accent. Edit the game in src/games/apexgt and run npm run dev.",
+      "asset": {
+        "preview": "covers/apexgt-model.webp",
+        "name": "Porto Vela GT Hypercar",
+        "description": "Original GT3 hypercar with a sculpted clearcoat body, carbon aero, swan-neck wing, forged wheels, drilled discs, roll cage, driver and full-width tail light.",
+        "url": "artifacts/apexgt.glb",
+        "format": "glTF 2.0",
+        "mediaType": "model/gltf-binary",
+        "license": "MIT",
+        "bytes": 2559860,
+        "sha256": "fbd4a95b8155e8a6aed0a22c5465f83b397fd382f53b72fef659a64bba8f8a55",
+        "meshes": 31,
+        "triangles": 118908,
+        "reuse": "Import the GLB into Blender or Three.js, or call createAsset(accent) from src/games/apexgt/index.js for an editable model."
       }
     },
     {
@@ -803,8 +1164,8 @@
         "url": "offline/lantern.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 712547,
-        "sha256": "150f4750ce82881b925154f56dd6c42bac2c8b935c8b2c56f5b6afcb9787bbca"
+        "bytes": 722197,
+        "sha256": "a1b0ab605dfcf6c8b8eefcf90deb09e2f6be0a29fb495fe7b456d7fc11438239"
       },
       "features": {
         "saves": "local",
