@@ -1,49 +1,78 @@
-// Recorded CC0 sound bank for Block Zero. Every clip has a synthesised stand-in, so a
-// missing file, a blocked fetch or an offline page never costs a cue or throws.
+// Recorded CC0 sound bank for Block Zero: HRTF positions, walls that muffle, per-gun
+// signatures, surface and stance footsteps, and a procedural space for every map.
+// Each clip has a synthesised stand-in, so a missing file, a blocked fetch or an offline
+// page never costs a cue or throws.
 //
-//   const bank = createSfxBank();            // await bank.preload() once a menu is up
-//   const sound = withSfxBank(createSound({ settings }), bank);   // same API as before
-const TAU = Math.PI * 2, RATE = 24000, REF = 6;
-export const SFX_BASE = "./blockzero/audio/";
+//   const bank = createSfxBank();                                 // bank.preload() once a menu is up
+//   const sound = withSfxBank(createSound({ settings }), bank);   // same API as before, plus the calls below
+//   sound.setEnvironment("depot", false);                         // on map load; indoors follows the game's events
+//   sound.updateListener(camera.position, forward, up);           // or listener(x, y, z, yaw, pitch)
+//   sound.playFootstep({ pos, surface: "metal", stance: "sprint", occluded: true });
+import { ENVIRONMENTS, bed, impulse } from "./sfx-space.js";
+export { ENVIRONMENTS, bed, impulse };
+
+const TAU = Math.PI * 2, RATE = 24000, REF = 6, ROLL = .9;
+export const SFX_BASE = "./blockzero/audio/", OCCLUDED_HZ = 850;
 
 // [onset s, length s, level, start Hz, end Hz]. Negative Hz is low-passed noise.
 const shot = (f, tail, crack = -9000) => [[0, .06, .6, crack], [0, .12, .5, f * 1.9, f * .5], [.01, tail, .55, -1400], [.05, tail * .8, .3, -3600]];
+const quiet = (f, hiss) => [[0, .05, .3, -5200], [0, .16, .2, -hiss], [0, .08, .16, f, 90], [.03, .04, .16, -7200]];
 export const FALLBACK = {
-  ar_fire: shot(118, .4), heavy_ar_fire: shot(92, .5), smg_fire: shot(165, .26), shotgun_fire: shot(80, .75, -6000), sniper_fire: shot(74, .85, -11000),
-  pistol_fire: shot(185, .28), magnum_fire: shot(84, .6), suppressed_fire: [[0, .05, .3, -5200], [0, .16, .2, -1500], [0, .08, .16, 210, 90]],
-  distant_rifle_tail: [[0, .9, .5, -900], [.12, 1.1, .4, -480]], distant_heavy_tail: [[0, 1.1, .55, -650], [.14, 1.3, .45, -330]],
+  ar_fire: shot(118, .4), heavy_ar_fire: shot(92, .5, -5200), battle_rifle_fire: shot(80, .7, -7000), burst_fire: shot(190, .16, -11000), smg_fire: shot(165, .2), smg45_fire: shot(120, .26, -3600),
+  machine_pistol_fire: shot(230, .13, -11500), shotgun_fire: shot(80, .75, -6000), auto_shotgun_fire: shot(105, .45, -8000), sniper_fire: shot(74, .95, -11500), scout_fire: shot(130, .5, -11500), dmr_fire: shot(108, .55, -9500),
+  pistol_fire: shot(185, .28), magnum_fire: shot(84, .6), suppressed_fire: quiet(210, 1500), suppressed_rifle_fire: quiet(150, 1100),
+  distant_rifle_tail: [[0, .9, .5, -900], [.12, 1.1, .4, -480]], distant_heavy_tail: [[0, 1.1, .55, -650], [.14, 1.3, .45, -330]], shell_casing: [[0, .09, .06, 4540, 4460], [.08, .06, .04, 4700]],
   mag_out: [[0, .05, .25, -6800], [.05, .16, .3, -1100]], mag_in: [[0, .12, .28, -1400], [.05, .12, .22, 360, 155], [.06, .05, .4, -6700]],
-  bolt_rack: [[0, .05, .24, -8200], [.05, .07, .2, -3200], [.2, .08, .3, -5600]], shotgun_shell: [[0, .06, .22, -3000], [.1, .09, .24, 420, 180]],
-  shotgun_pump: [[0, .2, .4, -2300], [.18, .16, .36, -1700], [.23, .08, .3, -5600]], dry_fire: [[0, .03, .24, -5100], [0, .05, .08, 970, 670]],
-  step_asphalt: [[0, .12, .18, 134, 58], [0, .1, .36, -1650]], step_dirt: [[0, .14, .2, 110, 50], [0, .16, .3, -900]], step_metal: [[0, .1, .3, -3400], [0, .18, .12, 820, 700]],
-  slide_scrape: [[0, .6, .35, -1850], [.04, .5, .3, -500]], jump_cloth: [[0, .19, .3, -1150], [0, .12, .12, 140, 78]], land_thud: [[0, .22, .34, 120, 42], [0, .24, .4, -850]],
+  bolt_rack: [[0, .05, .24, -8200], [.05, .07, .2, -3200], [.2, .08, .3, -5600]], bolt_cycle: [[0, .05, .24, -8200], [.13, .07, .2, -3200], [.36, .08, .3, -5600], [.47, .08, .24, 420, 180]],
+  shotgun_shell: [[0, .06, .22, -3000], [.1, .09, .24, 420, 180]], shotgun_pump: [[0, .2, .4, -2300], [.18, .16, .36, -1700], [.23, .08, .3, -5600]], dry_fire: [[0, .03, .24, -5100], [0, .05, .08, 970, 670]],
+  step_asphalt: [[0, .12, .18, 134, 58], [0, .1, .36, -1650]], step_dirt: [[0, .14, .2, 110, 50], [0, .16, .3, -900]], step_metal: [[0, .1, .3, -3400], [0, .18, .12, 820, 700]], step_wood: [[0, .12, .22, 210, 120], [0, .09, .3, -800]],
+  gear_rustle: [[0, .16, .1, -5200], [.05, .12, .07, -2600]], slide_scrape: [[0, .6, .35, -1850], [.04, .5, .3, -500]], slide_dirt: [[0, .6, .4, -900], [.04, .5, .3, -350]], slide_metal: [[0, .6, .3, -5200], [0, .5, .08, 640, 560]],
+  slide_wood: [[0, .6, .36, -1100], [0, .3, .12, 260, 180]], jump_cloth: [[0, .19, .3, -1150], [0, .12, .12, 140, 78]], land_thud: [[0, .22, .34, 120, 42], [0, .24, .4, -850]],
   frag_explode: [[0, .3, .55, -5600], [0, .8, .5, 119, 30], [.04, 1.4, .8, -420]], flash_pop: [[0, .08, .7, -11000], [0, .3, .4, -2400], [0, .12, .3, 210, 60]],
-  flash_ring: [[0, 2.2, .1, 4150], [0, 2.2, .05, 6230]], smoke_hiss: [[0, 1.8, .24, -6800]], knife_slash: [[0, .12, .3, -5300], [.02, .12, .16, 215, 70]],
-  hitmarker: [[0, .04, .24, -7200], [0, .06, .16, 1850, 900]], headshot_crunch: [[0, .06, .3, -8200], [0, .12, .2, 230, 80], [0, .14, .14, 2600, 2400]],
+  flash_ring: [[0, 2.2, .1, 4150], [0, 2.2, .05, 6230]], smoke_hiss: [[0, 1.8, .24, -6800]], knife_slash: [[0, .12, .3, -5300], [.02, .12, .16, 215, 70]], grenade_bounce: [[0, .11, .18, 1670, 1580], [0, .07, .24, -4400]],
+  hitmarker: [[0, .04, .24, -7200], [0, .06, .16, 1850, 900]], headshot_crunch: [[0, .06, .3, -8200], [0, .12, .2, 230, 80], [0, .14, .14, 2600, 2400]], headshot_dink: [[0, .3, .3, 2637], [0, .2, .16, 5274], [0, .03, .3, -9000]],
   kill_confirm: [[0, .06, .2, -3600], [.05, .24, .16, 392], [.05, .2, .08, 784]], body_impact: [[0, .12, .3, -1500], [0, .12, .24, 150, 60]],
+  bullet_whiz: [[0, .1, .13, 3600, 480], [.01, .22, .4, -3100]], bullet_snap: [[0, .03, .6, -11000], [.004, .1, .14, -2600]], ricochet: [[0, .4, .14, 3200, 700]],
+  impact_concrete: [[0, .05, .4, -7000], [0, .12, .3, -2400]], impact_metal: [[0, .3, .22, 1740], [0, .2, .12, 2910], [0, .03, .3, -9000]], impact_dirt: [[0, .16, .4, -1100], [0, .09, .2, 130, 52]],
+  impact_wood: [[0, .09, .36, -1900], [0, .07, .22, 300, 160]], impact_glass: [[0, .2, .34, -9500], [.02, .2, .1, 5200, 4900]],
 };
 export const SFX_NAMES = Object.freeze(Object.keys(FALLBACK));
+/** Other names the same clips answer to. */
+export const ALIAS = { impact_body: "body_impact", impact_plaster: "impact_concrete", impact_fabric: "impact_dirt", slide_asphalt: "slide_scrape" };
 
-// Which recording each gun fires, how far it is retuned, and which tail rolls in from range.
+// Every gun has its own recording; [clip, retune, tail that rolls in from range].
+const R = "distant_rifle_tail", H = "distant_heavy_tail";
 export const GUN_SFX = {
-  bx14: ["ar_fire", 1], vectors: ["smg_fire", 1.06], koi9: ["heavy_ar_fire", 1.05], sunbird: ["heavy_ar_fire", .94], tern: ["ar_fire", 1.1], osprey: ["heavy_ar_fire", .84],
-  wasp: ["smg_fire", 1.14], nightjar: ["suppressed_fire", 1], breach12: ["shotgun_fire", 1], gale12: ["shotgun_fire", 1.1], longbow: ["sniper_fire", 1], scout: ["sniper_fire", 1.1],
-  heron: ["ar_fire", .9], m9: ["pistol_fire", 1], magnum: ["magnum_fire", 1],
-  ar15: ["ar_fire", 1], m32: ["heavy_ar_fire", 1], smg9: ["smg_fire", 1], spas: ["shotgun_fire", 1], mp133: ["shotgun_fire", .95], precision: ["sniper_fire", 1], bolt762: ["sniper_fire", 1.08], service: ["pistol_fire", 1], talon: ["magnum_fire", 1],
+  bx14: ["ar_fire", 1, R], sunbird: ["heavy_ar_fire", 1, H], osprey: ["battle_rifle_fire", 1, H], tern: ["burst_fire", 1, R], koi9: ["smg_fire", 1, R], wasp: ["smg45_fire", 1, R], nightjar: ["suppressed_fire", 1],
+  vectors: ["machine_pistol_fire", 1, R], breach12: ["shotgun_fire", 1, H], gale12: ["auto_shotgun_fire", 1, H], longbow: ["sniper_fire", 1, H], scout: ["scout_fire", 1, R], heron: ["dmr_fire", 1, H], m9: ["pistol_fire", 1, R], magnum: ["magnum_fire", 1, H],
+  ar15: ["ar_fire", 1, R], m32: ["smg_fire", 1, R], smg9: ["smg_fire", 1.06, R], spas: ["shotgun_fire", 1, H], mp133: ["shotgun_fire", .95, H], precision: ["sniper_fire", 1, H], bolt762: ["scout_fire", .94, H], service: ["pistol_fire", 1, R], talon: ["magnum_fire", 1, H],
 };
-const heavy = new Set(["shotgun_fire", "sniper_fire", "heavy_ar_fire", "magnum_fire"]);
-// Matches MAT in collision.js; unknown surfaces read as asphalt.
-const STEP = { metal: "step_metal", dirt: "step_dirt", sand: "step_dirt", grass: "step_dirt", gravel: "step_dirt" };
-const LEVEL = { step_asphalt: .8, step_dirt: .8, step_metal: .85, distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7 };
+// The action a player hears working after the shot: [clip, delay s, retune].
+const ACTION = { longbow: ["bolt_cycle", .46, 1], precision: ["bolt_cycle", .46, 1], scout: ["bolt_cycle", .26, 1.4], bolt762: ["bolt_cycle", .3, 1.15], breach12: ["shotgun_pump", .31, 1], mp133: ["shotgun_pump", .31, 1], spas: ["shotgun_pump", .31, 1.05] };
+// A suppressor on a big gun still moves a lot of gas.
+const LIGHT = new Set(["m9", "service", "koi9", "wasp", "vectors", "nightjar", "smg9", "m32"]);
+const GROUND = { asphalt: "asphalt", concrete: "asphalt", plaster: "asphalt", glass: "asphalt", metal: "metal", wood: "wood", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt" };
+/** Any map material as one of the four recorded grounds. */
+export const ground = surface => Object.hasOwn(GROUND, surface ?? "") ? GROUND[surface] : "asphalt";
+const struck = surface => ({ metal: "metal", wood: "wood", glass: "glass", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt", body: "body" })[surface] ?? "concrete";
+/** How each stance sounds: level, brightness Hz, how far it carries m, pitch. */
+export const STANCES = { crouch: [.2, 1900, 11, .93], ads: [.24, 2400, 13, .95], walk: [.55, 6500, 25, 1], run: [.8, 11000, 36, 1.02], sprint: [1, 19000, 46, 1.05] };
+const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7 };
+// Loud, open sounds excite a space; mechanical ones barely do.
+const WET = { gunfire: .55, combat: .4, movement: .22, reload: .16 };
+const dry = new Set(["hitmarker", "kill_confirm", "flash_ring", "headshot_dink", "headshot_crunch"]);
+const kindOf = name => /_fire$|tail$/.test(name) && name !== "dry_fire" ? "gunfire" : /^(step|slide|gear|jump|land)_/.test(name) ? "movement" : /^(mag_|bolt|shotgun|dry|shell)/.test(name) ? "reload" : "combat";
 const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const inverse = d => d > REF ? REF / (REF + ROLL * (d - REF)) : 1;
+const reach = (d, range) => clamp((range - d) / (range * .35), 0, 1);
 
-/** Loudness left at a distance: flat inside REF metres, then an inverse curve that fades out by `range`. */
-export function attenuation(distance, range = 140) {
-  if (!(distance > REF)) return 1;
-  return clamp(REF / (REF + .9 * (distance - REF)), 0, 1) * clamp((range - distance) / (range * .35), 0, 1);
+/** Loudness left at a distance: flat inside 6 m, then the panner's inverse curve, fading out by `range`. */
+export function attenuation(distance, range = 140) { return distance > REF ? inverse(distance) * reach(distance, range) : 1; }
+/** Air takes the top end with distance; a wall takes everything above about 850 Hz. */
+export function cutoff(distance, occlusion = 0) {
+  const open = clamp(19000 / (1 + .045 * Math.max(0, distance || 0)), 320, 19000), wall = clamp(occlusion || 0, 0, 1);
+  return open * (Math.min(open, OCCLUDED_HZ) / open) ** wall;
 }
-/** Air and walls take the top end first. */
-export const cutoff = (distance, occlusion = 0) => clamp(19000 / (1 + .045 * Math.max(0, distance || 0) + 9 * clamp(occlusion || 0, 0, 1)), 320, 19000);
 
 export function synth(ctx, name, random = Math.random) {
   const layers = FALLBACK[name] ?? FALLBACK.hitmarker, length = Math.max(...layers.map(([at, d]) => at + d));
@@ -59,10 +88,13 @@ export function synth(ctx, name, random = Math.random) {
   return buffer;
 }
 
-export function createSfxBank({ base = SFX_BASE, manifest, context, destination, fetch: get = globalThis.fetch?.bind(globalThis), random = Math.random, voices: limit = 32, settings = {} } = {}) {
-  let ctx = null, out = null, owned = false, disposed = false, info = manifest ?? null, loading = null, ear = { x: 0, y: 0, z: 0 };
-  let level = { master: .8, sfx: 1, hrtf: true, ...settings };
+export function createSfxBank({ base = SFX_BASE, manifest, context, destination, fetch: get = globalThis.fetch?.bind(globalThis), random = Math.random, voices: limit = 40, settings = {}, occlude } = {}) {
+  let ctx = null, out = null, owned = false, disposed = false, info = manifest ?? null, loading = null, foot = 1;
+  let ear = { x: 0, y: 0, z: 0 }, look = { x: 0, y: 0, z: -1 }, head = { x: 0, y: 1, z: 0 };
+  let level = { master: .8, sfx: 1, ambience: 1, hrtf: true, ...settings };
   const buffers = new Map(), stand = new Map(), live = new Set(), failed = new Set(), last = new Map();
+  const place = { map: null, indoors: 0, playing: true, paused: false, hidden: false }, rooms = new Map();
+  let space = null, air = null;   // reverb input; the running ambient bed
 
   function connect() {
     if (ctx || disposed) return ctx;
@@ -75,6 +107,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         const c = ctx.createDynamicsCompressor(); c.threshold.value = -10; c.knee.value = 8; c.ratio.value = 10; c.attack.value = .002; c.release.value = .14;
         out.connect(c); c.connect(destination ?? ctx.destination);
       } else out.connect(destination ?? ctx.destination);
+      aim(); environment();
     } catch { ctx = null; }
     return ctx;
   }
@@ -124,94 +157,215 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     return stand.get(name);
   }
   function release(v) { if (!live.delete(v)) return; try { v.src.onended = null; v.src.stop(); } catch { /* already over */ } for (const n of v.nodes) try { n.disconnect(); } catch { /* gone */ } }
+  const far = p => { const at = p.pos ?? p; return Number.isFinite(at.x) && Number.isFinite(at.z) ? Math.hypot(at.x - ear.x, (Number.isFinite(at.y) ? at.y : ear.y) - ear.y, at.z - ear.z) : 0; };
+  /** 0 in the open, 1 behind a wall. An explicit value wins over the `occlude` ray test. */
+  function blocked(p, x, y, z, d) {
+    if (typeof p.occluded === "boolean") return p.occluded ? 1 : 0;
+    if (Number.isFinite(p.occlusion ?? p.occluded)) return clamp(p.occlusion ?? p.occluded, 0, 1);
+    if (!occlude || d < 1.5) return 0;
+    try { return clamp(Number(occlude(ear, { x, y, z })) || 0, 0, 1); } catch { return 0; }
+  }
   /**
-   * Plays one clip. Give x/y/z for a sound in the world; leave them out (or pass own: true) for first person.
-   * Returns true when something was scheduled.
+   * Plays one clip. Give pos (or x/y/z) for a sound in the world; leave it out, or pass self: true, for first person.
+   * occluded: true (or occlusion: 0..1) puts it behind a wall. Returns true when something was scheduled.
    */
-  function play(name, { x, y, z, own = false, distance, occlusion = 0, volume = 1, pitch = 1, spread = .04, delay = 0, range = 140 } = {}) {
-    if (disposed || !FALLBACK[name] || level.master * level.sfx <= 0 || !connect()) return false;
+  function play(name, p = {}) {
+    name = ALIAS[name] ?? name;
+    if (disposed || !Object.hasOwn(FALLBACK, name) || level.master * level.sfx <= 0) return false;
+    const { volume = 1, pitch = 1, spread = .04, delay = 0, range = 140, bright = 20000, pan = 0, keep = 1 } = p, own = !!(p.self ?? p.own), { x, y, z } = p.pos ?? p;
+    if (!connect()) return false;
     try {
       const spatial = !own && Number.isFinite(x) && Number.isFinite(z), py = Number.isFinite(y) ? y : ear.y;
-      const d = own ? 0 : Number.isFinite(distance) ? distance : spatial ? Math.hypot(x - ear.x, py - ear.y, z - ear.z) : 0;
-      const gain = volume * (LEVEL[name] ?? 1) * attenuation(d, range) * (1 - .55 * clamp(occlusion, 0, 1));
+      const real = spatial ? far({ x, y: py, z }) : 0, d = own ? 0 : Number.isFinite(p.distance) ? p.distance : real, wall = own ? 0 : blocked(p, x, py, z, d);
+      const strength = volume * (LEVEL[name] ?? 1) * (1 - .42 * wall), gain = strength * attenuation(d, range);
       if (!(gain > .002)) return false;
-      if (live.size >= limit) { let low = null; for (const v of live) if (!low || v.gain < low.gain) low = v; if (low.gain > gain) return false; release(low); }
+      if (live.size >= limit) { let low = null; for (const v of live) if (!low || v.rank < low.rank) low = v; if (low.rank > gain * keep) return false; release(low); }
       const src = ctx.createBufferSource(), amp = ctx.createGain(), nodes = [src, amp]; src.buffer = pick(name);
-      src.playbackRate.value = clamp(pitch * (1 + (random() * 2 - 1) * spread), .25, 4); amp.gain.value = gain; src.connect(amp);
-      let tail = amp;
-      if (d > 4 || occlusion > 0) { const low = ctx.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = Math.min(cutoff(d, occlusion), (ctx.sampleRate || 48000) * .48); low.Q.value = .4; tail.connect(low); tail = low; nodes.push(low); }
-      if (spatial) {   // the panner only steers; attenuation() above owns the level
-        const pan = ctx.createPanner(); pan.panningModel = level.hrtf === false ? "equalpower" : "HRTF"; pan.distanceModel = "inverse"; pan.rolloffFactor = 0;
-        if (pan.positionX) { pan.positionX.value = x; pan.positionY.value = py; pan.positionZ.value = z; } else pan.setPosition(x, py, z);
-        tail.connect(pan); tail = pan; nodes.push(pan);
+      src.playbackRate.value = clamp(pitch * (1 + (random() * 2 - 1) * spread), .25, 4); src.connect(amp);
+      let tail = amp, hz = Math.min(bright, cutoff(d, wall));
+      // The outer ear shades what is behind you. HRTF alone leaves front and back easy to confuse.
+      if (spatial && real > 1) hz *= 1 - .4 * clamp(-((x - ear.x) * look.x + (py - ear.y) * look.y + (z - ear.z) * look.z) / real, 0, 1);
+      if (d > 4 || hz < 15000) { const low = ctx.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = Math.min(hz, (ctx.sampleRate || 48000) * .48); low.Q.value = .4; tail.connect(low); tail = low; nodes.push(low); }
+      const wet = dry.has(name) || !space ? 0 : (p.wet ?? 1) * WET[kindOf(name)] * Math.sqrt(attenuation(d, range)) * (own || d < REF ? .8 : 1);
+      if (wet > .01) { const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(space); nodes.push(send); }   // before the panner: a room answers from everywhere
+      if (spatial) {
+        const at = ctx.createPanner(); at.panningModel = level.hrtf === false ? "equalpower" : "HRTF"; at.distanceModel = "inverse"; at.refDistance = REF; at.rolloffFactor = ROLL; at.maxDistance = 10000;
+        if (at.positionX) { at.positionX.value = x; at.positionY.value = py; at.positionZ.value = z; } else at.setPosition(x, py, z);
+        tail.connect(at); tail = at; nodes.push(at); amp.gain.value = gain / inverse(real);   // the panner supplies the inverse part
+      } else {
+        amp.gain.value = gain;
+        if (pan && ctx.createStereoPanner) { const side = ctx.createStereoPanner(); side.pan.value = pan; tail.connect(side); tail = side; nodes.push(side); }
       }
       tail.connect(out);
-      const v = { src, nodes, gain }; live.add(v); src.onended = () => release(v);
+      const v = { src, nodes, rank: gain * keep }; live.add(v); src.onended = () => release(v);
       src.start(ctx.currentTime + Math.max(0, delay)); return true;
     } catch { return false; }
   }
-  /** A gunshot plus, past 25 m, the crack rolling in behind it. */
+
+  /** A gunshot: a dry crack close up that gives way to a low rolling boom with range, then the action working. */
   function fire(weapon, p = {}) {
-    const [name, tune] = p.quiet ? ["suppressed_fire", 1] : Object.hasOwn(GUN_SFX, weapon) ? GUN_SFX[weapon] : GUN_SFX.bx14, quiet = name === "suppressed_fire";
-    const range = quiet ? 45 : 190, d = p.own ? 0 : p.distance ?? (Number.isFinite(p.x) ? Math.hypot(p.x - ear.x, (p.y ?? ear.y) - ear.y, p.z - ear.z) : 0);
-    const ok = play(name, { ...p, pitch: tune, spread: .025, range });
-    if (!quiet && d > 25) play(heavy.has(name) ? "distant_heavy_tail" : "distant_rifle_tail", { ...p, distance: d * .45, volume: clamp((d - 25) / 30, 0, 1), delay: Math.min(.45, d / 343), range });
+    const own = !!(p.self ?? p.own), id = Object.hasOwn(GUN_SFX, weapon) ? weapon : "bx14";
+    const muffled = p.quiet || id === "nightjar", [name, tune, tail] = muffled ? [LIGHT.has(id) ? "suppressed_fire" : "suppressed_rifle_fire", 1] : GUN_SFX[id];
+    const range = muffled ? 45 : 200, d = own ? 0 : p.distance ?? far(p), away = tail ? clamp((d - 18) / 45, 0, 1) : 0;
+    const ok = play(name, { ...p, volume: (p.volume ?? 1) * (1 - .55 * away), pitch: tune, spread: .025, range, keep: 1.5 });
+    if (away) play(tail, { ...p, distance: d * .45, volume: .3 * away, delay: Math.min(.4, d / 343), range, spread: .06, wet: 1.4 });
+    const act = ACTION[id];
+    if (act && (own || d < 22)) play(act[0], { ...p, delay: act[1], pitch: act[2], volume: own ? .9 : .8, range: 26, spread: .02, keep: 2 });
+    if (own && !p.brass) play("shell_casing", { self: true, delay: (act?.[1] ?? .12) + .26 + random() * .1, volume: .55, pitch: /shotgun/.test(name) ? .62 : 1, pan: .3, spread: .1 });
     return ok;
   }
-  const step = (surface, p = {}) => play(STEP[surface] ?? "step_asphalt", { spread: .09, range: 40, volume: p.loud ?? .7, ...p });
+  /** One foot landing. stance: crouch, ads, walk, run or sprint. Your own feet sit under everyone else's. */
+  function playFootstep({ surface, stance = "walk", own = false, self = own, ...p } = {}) {
+    const [loud, bright, range, pitch] = STANCES[stance] ?? STANCES.walk; foot = -foot;
+    const jitter = 1 + (random() * 2 - 1) * .16, common = { ...p, self, range, keep: self ? .8 : 3, pan: self ? .1 * foot : 0 };
+    const ok = play("step_" + ground(surface), { ...common, volume: loud * jitter * (self ? .5 : 1) * (p.volume ?? 1), bright: bright * (.85 + random() * .3), pitch: pitch * (1 + .025 * foot), spread: .08 });
+    if (stance === "sprint" || (stance === "run" && foot > 0)) play("gear_rustle", { ...common, volume: (stance === "sprint" ? .8 : .45) * (self ? .6 : 1), range: 24, spread: .12, delay: .03, keep: 1 });
+    return ok;
+  }
+  function playSlide({ surface, ...p } = {}) { play("gear_rustle", { ...p, range: 24 }); return play("slide_" + ground(surface), { range: 48, keep: 2, spread: .06, ...p }); }
+  function playJump(p = {}) { play("gear_rustle", { ...p, volume: .6, range: 20, delay: .05 }); return play("jump_cloth", { range: 28, spread: .07, ...p }); }
+  /** velocity: how fast the player was falling, m/s. A hop pats; a long drop thuds, crunches and shakes the kit. */
+  function playLand({ surface, velocity = 5, ...p } = {}) {
+    const hard = clamp((Math.abs(velocity) - 1) / 11, 0, 1), common = { ...p, range: 24 + 28 * hard, keep: 2 };
+    play("step_" + ground(surface), { ...common, volume: .45 + .75 * hard, pitch: 1.02 - .2 * hard, spread: .07 });
+    if (hard > .45) play("gear_rustle", { ...common, volume: hard, delay: .04 });
+    return play("land_thud", { ...common, volume: .16 + 1.1 * hard ** 1.3, pitch: 1.12 - .3 * hard, bright: 2200 + 14000 * hard });
+  }
+  /** A round striking a surface (any map material, or "body"). */
+  function playImpact({ surface, ...p } = {}) {
+    const what = struck(surface);
+    if ((what === "metal" || what === "concrete") && random() < .14) play("ricochet", { ...p, range: 45, spread: .18, delay: .01 });
+    return play("impact_" + what, { range: 42, volume: .7, spread: .12, ...p });
+  }
+  /** A near miss at the point where the round passed. miss: metres from the ear. Subsonic rounds only whizz. */
+  function playFlyby({ miss, supersonic = true, ...p } = {}) {
+    const near = clamp(1 - (miss ?? far(p)) / 5, .25, 1), at = { ...p, occlusion: 0, range: 30, keep: 3 };
+    if (supersonic) play("bullet_snap", { ...at, volume: .4 + .6 * near, spread: .1 });
+    return play("bullet_whiz", { ...at, volume: .55 + .45 * near, spread: .16, delay: supersonic ? .004 : 0 });
+  }
+  const stanceOf = loud => loud < .35 ? "crouch" : loud < .7 ? "walk" : loud < .9 ? "run" : "sprint";
+  const step = (surface, p = {}) => playFootstep({ ...p, surface, stance: p.stance ?? stanceOf(p.loud ?? .6) });
+
   /** Speaks the same events as createSound().event. Returns false for anything it has no recording for. */
   function event(e, at = {}) {
     if (!e || disposed) return false;
-    const own = e.own ?? at.own ?? e.id === (at.localId ?? at.me?.id ?? 0), who = at.list?.[e.id] ?? at.player;
+    const me = at.localId ?? at.me?.id ?? 0, own = e.own ?? at.own ?? e.id === me, who = at.list?.[e.id] ?? at.player, mat = e.mat ?? at.mat, surface = at.surfaces?.[mat] ?? mat;
     const p = { own, x: e.ox ?? e.x ?? who?.x ?? at.x, y: e.oy ?? e.y ?? who?.y ?? at.y, z: e.oz ?? e.z ?? who?.z ?? at.z, distance: e.distance ?? at.distance, occlusion: e.occlusion ?? at.occlusion, quiet: e.quiet };
     if (own || p.distance === undefined) delete p.distance;
     switch (e.type) {
-      case "fire": return fire(e.weapon, p);
-      case "step": return step(at.surfaces?.[e.mat ?? at.mat] ?? e.mat ?? at.mat, { ...p, loud: e.loud ?? .7 });
-      case "hit": case "mannequin": return own ? play(e.zone === "head" || e.head ? "headshot_crunch" : "hitmarker", { own: true, spread: .02 })
-        : e.target !== undefined && e.target === (at.localId ?? at.me?.id ?? 0) ? play("body_impact", { own: true }) : Number.isFinite(e.x) ? play("body_impact", { ...p, range: 40 }) : false;
-      case "kill": return own && !e.self ? play("kill_confirm", { own: true, spread: 0 }) : false;
-      case "reload": return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30 });
+      case "fire": {
+        let marks = 0;
+        for (const r of e.rays ?? []) if (r.kind === "wall" && marks < 2 && far(r) < 34) { marks++; playImpact({ x: r.x, y: r.y, z: r.z, surface: at.surfaces?.[r.mat] ?? r.mat, volume: own ? .45 : .7, delay: .02 * marks }); }
+        return fire(e.weapon, p);
+      }
+      case "step": return step(surface, { ...p, loud: e.loud ?? .6, stance: e.stance });
+      case "whizz": return playFlyby({ x: p.x, y: p.y, z: p.z, supersonic: !e.quiet });
+      case "impact": return playImpact({ ...p, own: false, surface });
+      case "clink": return play("grenade_bounce", { ...p, own: false, volume: clamp(e.force ?? 1, .15, 1), range: 40, spread: .12, keep: 3 });
+      case "hit": case "mannequin": {
+        if (own) { const crit = e.zone === "head" || e.head; if (crit) play("headshot_crunch", { own: true, spread: .02 }); return play(crit ? "headshot_dink" : "hitmarker", { own: true, spread: .015, keep: 4 }); }
+        return e.target !== undefined && e.target === me ? play("body_impact", { own: true, keep: 4 }) : Number.isFinite(e.x) ? play("body_impact", { ...p, range: 40 }) : false;
+      }
+      case "kill": return own && !e.self ? play("kill_confirm", { own: true, spread: 0, keep: 4 }) : false;
+      case "reload": return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3 });
       case "dry": return play("dry_fire", { ...p, range: 20 });
-      case "slide": return play("slide_scrape", { ...p, range: 45 });
-      case "jump": return play("jump_cloth", { ...p, range: 30 });
-      case "land": return play("land_thud", { ...p, range: 45, volume: clamp((e.force ?? 7) / 7, .2, 1) });
+      case "swap": play("gear_rustle", { ...p, range: 18 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
+      case "slide": return playSlide({ ...p, surface });
+      case "jump": return playJump(p);
+      case "land": return playLand({ ...p, surface, velocity: e.force ?? 7 });
+      case "mantle": play("jump_cloth", { ...p, range: 28 }); return play("land_thud", { ...p, volume: .5, delay: .12, range: 30 });
       case "slash": case "melee": return play("knife_slash", { ...p, range: 30 });
-      case "explode": return e.kind === "flash" ? play("flash_pop", { ...p, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, range: 60 }) : play("frag_explode", { ...p, range: 220 });
+      case "explode": return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6 });
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
       default: return false;
     }
   }
-  function listener(x, y, z, yaw = 0, pitch = 0) {
-    ear = { x, y, z };
-    if (!ctx) return;
-    const l = ctx.listener, c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
-    if (l?.positionX) {
-      l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z;
-      l.forwardX.value = -a * c; l.forwardY.value = s; l.forwardZ.value = -b * c; l.upX.value = a * s; l.upY.value = c; l.upZ.value = b * s;
-    } else if (l?.setPosition) { l.setPosition(x, y, z); l.setOrientation(-a * c, s, -b * c, a * s, c, b * s); }
+
+  function aim() {
+    const l = ctx?.listener; if (!l) return;
+    if (l.positionX) {
+      l.positionX.value = ear.x; l.positionY.value = ear.y; l.positionZ.value = ear.z;
+      l.forwardX.value = look.x; l.forwardY.value = look.y; l.forwardZ.value = look.z; l.upX.value = head.x; l.upY.value = head.y; l.upZ.value = head.z;
+    } else if (l.setPosition) { l.setPosition(ear.x, ear.y, ear.z); l.setOrientation(look.x, look.y, look.z, head.x, head.y, head.z); }   // Firefox
   }
-  function configure(next = {}) { level = { ...level, ...next }; if (out) out.gain.setTargetAtTime?.(level.master * level.sfx, ctx.currentTime, .012); }
+  /** Three.js vectors or plain {x, y, z}. Call once a frame with the camera. */
+  function updateListener(pos, forward, up) {
+    const good = v => v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+    if (good(pos)) ear = { x: pos.x, y: pos.y, z: pos.z };
+    if (good(forward)) { const n = Math.hypot(forward.x, forward.y, forward.z) || 1; look = { x: forward.x / n, y: forward.y / n, z: forward.z / n }; }
+    if (good(up)) head = { x: up.x, y: up.y, z: up.z };
+    aim();
+  }
+  function listener(x, y, z, yaw = 0, pitch = 0) {
+    const c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
+    updateListener({ x, y, z }, { x: -a * c, y: s, z: -b * c }, { x: a * s, y: c, z: b * s });
+  }
+
+  // Spaces ---------------------------------------------------------------------
+  const glide = (param, to, time) => param.setTargetAtTime ? param.setTargetAtTime(to, ctx.currentTime, time) : param.value = to;
+  /** One convolver per space, fed through a gate. Closing a gate lets the old space ring out, so a doorway never clicks. */
+  function room(key, spec) {
+    if (rooms.has(key)) return rooms.get(key);
+    const gate = ctx.createGain(), verb = ctx.createConvolver(), wet = ctx.createGain(); gate.gain.value = 0; wet.gain.value = spec.wet; verb.buffer = impulse(ctx, spec, random);
+    space.connect(gate); gate.connect(verb); verb.connect(wet); wet.connect(out); rooms.set(key, gate); return gate;
+  }
+  function environment() {
+    const spec = ENVIRONMENTS[place.map]; if (!ctx || !spec || !ctx.createConvolver) return;
+    try {
+      space ??= ctx.createGain(); const a = place.indoors * Math.PI / 2, open = room(place.map + ":out", spec.outdoors), shut = room(place.map + ":in", spec.indoors);
+      for (const gate of rooms.values()) glide(gate.gain, gate === open ? Math.cos(a) : gate === shut ? Math.sin(a) : 0, .12);
+      if (air?.map !== place.map) {
+        if (air) { glide(air.gain.gain, 0, .25); try { air.src.stop(ctx.currentTime + 1.5); } catch { /* stopped */ } air = null; }
+        const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), gain = ctx.createGain(); src.buffer = bed(ctx, spec.bed, random); src.loop = true; low.type = "lowpass"; low.Q.value = .3; low.frequency.value = 16000; gain.gain.value = 0;
+        src.connect(low); low.connect(gain); gain.connect(out); src.start(); air = { map: place.map, src, low, gain };
+      }
+      breeze();
+    } catch { /* no reverb on this device: everything still plays dry */ }
+  }
+  function breeze() {
+    if (!air) return; const on = place.playing && !place.paused && !place.hidden;
+    glide(air.gain.gain, on ? level.ambience * (1 - .62 * place.indoors) : 0, on ? .5 : .06); glide(air.low.frequency, 16000 * (700 / 16000) ** place.indoors, .2);
+  }
+  /** mapId: testsite, depot or skydeck; undefined keeps the current one. indoors: true, false, or 0..1 through a doorway. */
+  function setEnvironment(mapId, indoors = place.indoors) {
+    const map = mapId === undefined ? place.map : Object.hasOwn(ENVIRONMENTS, mapId) ? mapId : "testsite", inside = clamp(Number(indoors) || 0, 0, 1);
+    if (disposed || !map || (map === place.map && Math.abs(inside - place.indoors) < .02 && (air || !ctx))) return;
+    place.map = map; place.indoors = inside; if (context) connect(); environment();
+  }
+  /** Silences the ambient bed while the game is paused. Hiding or leaving the tab does the same by itself. */
+  function setPaused(on) { place.paused = !!on; if (ctx) breeze(); }
+  function setAmbience(on) { place.playing = !!on; if (ctx) breeze(); }
+  const page = globalThis.document, hidden = on => () => { place.hidden = on ?? page.visibilityState === "hidden"; if (ctx) breeze(); }, watch = page?.addEventListener ? [[page, "visibilitychange", hidden()], [globalThis, "blur", hidden(true)], [globalThis, "focus", hidden(false)]] : [];
+  for (const [target, type, fn] of watch) target.addEventListener?.(type, fn);
+
+  function configure(next = {}) { level = { ...level, ...next }; if (out) { glide(out.gain, level.master * level.sfx, .012); breeze(); } }
   async function resume() { if (connect()?.state === "suspended") await ctx.resume().catch(() => {}); }
-  const stats = () => ({ loaded: buffers.size, failed: [...failed], voices: live.size, ready: buffers.size > 0 });
-  function dispose() { if (disposed) return; disposed = true; for (const v of [...live]) release(v); buffers.clear(); stand.clear(); try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ } }
-  return { preload, play, fire, step, event, listener, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  const stats = () => ({ loaded: buffers.size, failed: [...failed], voices: live.size, ready: buffers.size > 0, map: place.map, indoors: place.indoors });
+  function dispose() {
+    if (disposed) return; disposed = true;
+    for (const [target, type, fn] of watch) target.removeEventListener?.(type, fn);
+    for (const v of [...live]) release(v); try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
+    try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
+  }
+  return { preload, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**
- * Lays the recorded bank over the procedural sound object without changing its API.
+ * Lays the recorded bank over the procedural sound object without changing its API; the bank's own calls are added.
  * Until the first clip has loaded, and for cues with no recording, the original plays.
  */
 export function withSfxBank(sound, bank, { surfaces, shellReload } = {}) {
   const context = (e, at) => ({ ...at, surfaces, shell: shellReload?.(e.weapon) ?? false });
+  const { playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, updateListener, setEnvironment, setPaused } = bank;
   return {
-    ...sound,
+    ...sound, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, updateListener, setEnvironment, setPaused,
     listener(...a) { sound.listener(...a); bank.listener(...a); },
     configure(next) { sound.configure(next); bank.configure(next); },
+    ambience(lobby) { sound.ambience(lobby); bank.setAmbience(!lobby); },   // the menu has its own music
     async resume() { await Promise.all([sound.resume(), bank.resume()]); if (!bank.ready) bank.preload(); },
-    event(e, at) { if (!(bank.ready && bank.event(e, context(e, at)))) sound.event(e, at); },
+    event(e, at) { if (at?.indoor !== undefined) bank.setEnvironment(undefined, at.indoor); if (!(bank.ready && bank.event(e, context(e, at)))) sound.event(e, at); },
     fire(id, p) { if (!(bank.ready && bank.fire(id, p))) sound.fire(id, p); },
-    step(e = {}) { if (!(bank.ready && bank.step(surfaces?.[e.mat] ?? e.mat, { ...e, loud: e.loud ?? .7 }))) sound.step(e); },
+    step(e = {}) { if (!(bank.ready && bank.step(surfaces?.[e.mat] ?? e.mat, e))) sound.step(e); },
     dispose() { sound.dispose(); bank.dispose(); },
   };
 }
