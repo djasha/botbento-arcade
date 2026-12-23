@@ -8,7 +8,7 @@ import { FRAG, MELEE, cleanLoadout } from "./weapons.js";
 import { BIT, ENTITY, STRIDE, encodeCommands, quantise, readState, sameState, writeState } from "./netcode.js";
 import { createLink } from "./netlink.js";
 
-const RING = 256, KEEP = 40, SLIDE_TIME = .8, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const RING = 512, KEEP = 80, RATE = 1 / (TICK * 1000), SLIDE_TIME = .8, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // The own operator already showed these; the copy from the server is dropped.
 const MINE = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "jump", "land", "slide", "mantle", "activate", "slash", "mannequin"]);
 // Shown together with the operator they belong to, a moment later. All others at once.
@@ -21,7 +21,7 @@ const carried = value => { const l = cleanLoadout(value), pick = from => Object.
 /** Resolves once the own operator stands on the map. */
 export function createNetSession({ wire, url, map = "testsite", mode = "tdm", room = "quick", team = 0, profile, world, WebSocketImpl, now = () => performance.now() }) {
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
-  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 2, lastTick = -1, repairs = 0;
+  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 4, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
   const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
   const session = {
@@ -41,10 +41,10 @@ export function createNetSession({ wire, url, map = "testsite", mode = "tdm", ro
 
   // Frames ----------------------------------------------------------------------
   function frame(f) {
-    if (!match) return; const at = now() * .06, lead = f.tick - at;
+    if (!match) return; const at = now() * RATE, lead = f.tick - at;
     // The least delayed frame of late sets the clock, the spread sets the safety margin.
-    best = Math.max(lead, best - .004); jitter = Math.max(best - lead, jitter * .985); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
-    if (Math.abs(match.tick - f.tick) > 20) { match.tick = f.tick; match.time = f.tick * TICK; }
+    best = Math.max(lead, best - .004); jitter = Math.max(best - lead, jitter * .9925); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
+    if (Math.abs(match.tick - f.tick) > 40) { match.tick = f.tick; match.time = f.tick * TICK; }
     match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
     for (const e of f.events) if (e.type === "who") who(e);
     for (const e of [...f.fires, ...f.events]) if (e.type !== "who") arrive(e, f.tick);
@@ -94,7 +94,7 @@ export function createNetSession({ wire, url, map = "testsite", mode = "tdm", ro
   }
 
   // Ticks -----------------------------------------------------------------------
-  /** One 1/60 s tick. Call match.drain() afterwards, exactly as with a local match. */
+  /** One tick. Call match.drain() afterwards, exactly as with a local match. */
   function step(command) {
     if (closed || !match) return; const cmd = quantise(command ?? { yaw: me.yaw, pitch: me.pitch, slot: -1, streak: -1 }); commands[id] = cmd;
     const alive = me.alive; match.step(commands); seq++;
@@ -105,8 +105,8 @@ export function createNetSession({ wire, url, map = "testsite", mode = "tdm", ro
     others();
   }
   function others() {
-    if (!frames.length) return; const target = now() * .06 + best - STRIDE - .6 - Math.min(jitter, 14), gap = target - view;
-    view += Math.abs(gap) > 25 ? gap : 1 + clamp(gap * .06, -.35, .35); view = Math.min(view, lastTick);
+    if (!frames.length) return; const target = now() * RATE + best - STRIDE - 1 - Math.min(jitter, 28), gap = target - view;
+    view += Math.abs(gap) > 50 ? gap : 1 + clamp(gap * .03, -.35, .35); view = Math.min(view, lastTick);
     let i = frames.length - 1; while (i > 0 && frames[i].tick > view) i--; const a = frames[i], b = frames[i + 1] ?? a, span = b.tick - a.tick, k = span ? clamp((view - a.tick) / span, 0, 1) : 0; if (i > 2) frames.splice(0, i - 2);
     while (later.length && later[0].tick <= view + .01) { const { e } = later.shift(); follow(e); }
     for (let n = 0, o = 0; n < b.count; n++, o += ENTITY) { const g = ghosts.get(b.entities[o]); if (g) place(g, find(a, g.id, o) ?? b.entities.subarray(o, o + ENTITY), b.entities.subarray(o, o + ENTITY), k, span * TICK); }
@@ -130,7 +130,7 @@ export function createNetSession({ wire, url, map = "testsite", mode = "tdm", ro
     if (alive && !g.alive) { g.alive = true; g.life = b[11]; Object.assign(g, { vx: 0, vz: 0, reloading: false, throwing: 0, melee: 0, mantle: 0, slide: 0, step: 0, react: 0 }); g.x = b[2]; g.y = b[3]; g.z = b[4]; push({ type: "spawn", id: g.id }); }
     g.life = b[11]; if (!alive) { if (!(bits & BIT.alive)) g.alive = false; return; }
     g.x = mix(2); g.y = mix(3); g.z = mix(4); g.yaw = to ? b[5] : wrap(a[5] + wrap(b[5] - a[5]) * k); g.pitch = mix(6); g.height = mix(7); g.ads = mix(8); g.sprint = mix(9); g.hp = b[10];
-    if (span > 0 && !to) { const s = .35; g.vx += ((b[2] - a[2]) / span - g.vx) * s; g.vz += ((b[4] - a[4]) / span - g.vz) * s; g.vy = (b[3] - a[3]) / span; }
+    if (span > 0 && !to) { const s = .2; g.vx += ((b[2] - a[2]) / span - g.vx) * s; g.vz += ((b[4] - a[4]) / span - g.vz) * s; g.vy = (b[3] - a[3]) / span; }
     g.speed = Math.hypot(g.vx, g.vz); g.grounded = Boolean(bits & BIT.grounded); g.crouch = Boolean(bits & BIT.crouch); g.away = Boolean(bits & BIT.away); g.shield = bits & BIT.shield ? 1 : 0; g.overclock = bits & BIT.overclock ? 1 : 0; g.uav = bits & BIT.uav ? Math.max(1, g.uav) : 0;
     g.slide = bits & BIT.slide ? g.slide > 0 ? Math.max(.05, g.slide - TICK) : SLIDE_TIME : 0; const gun = bits & BIT.second ? 1 : 0; if (gun !== g.gun) { g.gun = gun; g.reloading = false; if (g.swap <= 0) g.swap = g.guns[gun].stats.equip; }
     if (g.reloading && !(bits & BIT.reloading) && g.reload < g.reloadFor - .15) g.reloading = false; for (const t of ["reload", "swap", "throwing", "melee", "mantle", "react", "ping"]) less(g, t);

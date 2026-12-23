@@ -46,7 +46,8 @@ export function buildNav(manifest, col) {
     }
     if (a.y > 2) for (const [di, dj] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
       if (a.y - b.y < 1.6 || a.y - b.y > 4.5) continue;
-      let open = true;
+      // The way down has to be free as well: no dropping through a floor.
+      let open = col.ground(b.x, a.y, b.z, 0.3, 0.1) < b.y + 0.3;
       for (let s = 1; s <= 5 && open; s++) if (col.blocked(a.x + (b.x - a.x) * s / 5, a.y, a.z + (b.z - a.z) * s / 5, 0.3, TALL)) open = false;
       if (open) link(a, b, 4 + a.y - b.y);
     }

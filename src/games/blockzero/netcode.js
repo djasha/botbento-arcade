@@ -4,7 +4,7 @@
 import { GUNS } from "./weapons.js";
 
 export const C2S_COMMANDS = 12, C2S_ENTER = 13, S2C_FRAME = 24;
-/** Simulation ticks per server frame, and commands per packet. */
+/** Simulation ticks per server frame, and commands per packet: 60 of each a second. */
 export const STRIDE = 2;
 export const BIT = { alive: 1, grounded: 2, crouch: 4, slide: 8, second: 16, reloading: 32, overclock: 64, uav: 128, shield: 256, away: 512 };
 

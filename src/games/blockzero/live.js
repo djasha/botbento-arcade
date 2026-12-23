@@ -158,7 +158,7 @@ export function createLive(host) {
     if (state === "off") return; theatre = host.theatre(); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
       if (!demo) return; const still = settings().motion === false || host.reducedMotion;
-      if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 4) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 4) acc = 0; }
+      if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 8) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 8) acc = 0; }
       theatre.map.population(12); preview?.update(dt); theatre.render(dt, { alpha: still ? 1 : clamp(acc / TICK, 0, 1), mode: "menu", still }); return;
     }
     if (state === "paused") {
@@ -171,11 +171,11 @@ export function createLive(host) {
     if (end) { settled += dt; if (net) end.next = Math.max(0, Math.ceil(net.match.left ?? 0)); else if (settled > 1.6 && latch & 1 || settled > 14) { leaveResults(); return; } }
     if (!end) {
       acc += dt; let n = 0;
-      while (acc >= TICK && n++ < 7) {
+      while (acc >= TICK && n++ < 13) {
         acc -= TICK; theatre.capture(); if (p?.nextLoadout && !p.alive && p.respawn <= TICK * 2 && !p.waiting) { match.arm(p, p.nextLoadout); p.nextLoadout = null; theatre.refresh(); }
         process(advance(playing)); if (end) break;
       }
-      if (n > 7) acc = 0;
+      if (n > 13) acc = 0;
     }
     if (p?.alive && p.hp < 36 && playing) { if ((beat -= dt) <= 0) { beat = .55 + p.hp / 70; sound?.event({ type: "heartbeat" }); } } else beat = 0;
     theatre.map.population(match.list.filter(x => x.alive).length); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = fade * fade * .55; preview?.update(dt);

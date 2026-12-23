@@ -1,11 +1,11 @@
-// Deterministic match simulation. One 1/60 s tick moves every combatant, fires
+// Deterministic match simulation. One 1/120 s tick moves every combatant, fires
 // weapons, resolves hits and runs the mode rules. Shared by live play, replays,
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
 import { rayCapsule, raySphere } from "./collision.js";
 import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
 import { createBrain, SKILLS } from "./bots.js";
 
-export const TICK = 1 / 60;
+export const TICK = 1 / 120;
 export const BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
 export const MODES = {
   tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 50 eliminations.", teams: true, size: 12, seconds: 420, goal: 50 },
