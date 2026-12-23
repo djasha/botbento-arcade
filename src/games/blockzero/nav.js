@@ -12,7 +12,7 @@ export function buildNav(manifest, col) {
       const g = col.ground(x, y, z, 0.2, 0.46);
       if (g < -0.1 || list.some(n => Math.abs(n.y - g) < 0.3) || col.blocked(x, g, z, RADIUS, TALL)) continue;
       if (col.ceiling(x, g + 0.5, z, 0.2) < g + TALL) continue;
-      const n = { i: nodes.length, x, y: g, z, to: [], cost: [], cover: 0, sight: 0, reach: 0 };
+      const n = { i: nodes.length, x, y: g, z, to: [], cost: [], hop: null, cover: 0, sight: 0, reach: 0 };
       nodes.push(n); list.push(n);
     }
     grid.set(key(i, j), list);
@@ -34,6 +34,16 @@ export function buildNav(manifest, col) {
       if (walk(a, b)) link(a, b, c);
       if (walk(b, a)) link(b, a, c);
     }
+    // Places to climb onto or vault over, taken only when walking is much longer.
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
+      if (a.to.includes(b.i) || b.y < a.y - 0.6 || b.y > a.y + 2.15) continue;
+      const l = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, wall = col.raycast(a.x, a.y + 0.56, a.z, dx, 0, dz, l, true, true); if (!wall) continue;
+      const t = Math.max(0, wall.t - 0.38), x = a.x + dx * t, z = a.z + dz * t; if (t > 0.1 && !walk(a, { x, y: a.y, z }, 0.33)) continue;
+      const g = col.ledge(x, a.y, z, dx, dz); if (!g || g.y > b.y + 1.3) continue;
+      const rest = Math.hypot(b.x - g.x, b.z - g.z), y = g.y; let open = true;
+      for (let s = 1; s <= 6 && open; s++) if (col.depth(g.x + (b.x - g.x) * s / 6, Math.max(y, b.y) + 0.01, g.z + (b.z - g.z) * s / 6, 0.3, 1.24, 0.1) > 0) open = false;
+      if (open) { link(a, b, l + 3.2 + (y - a.y) + rest * 0.2); (a.hop ??= new Set()).add(b.i); }
+    }
     if (a.y > 2) for (const [di, dj] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
       if (a.y - b.y < 1.6 || a.y - b.y > 4.5) continue;
       let open = true;
@@ -44,7 +54,7 @@ export function buildNav(manifest, col) {
   for (const [x, wy, z] of manifest.waypoints ?? []) {
     const y = col.ground(x, wy, z, 0.2, 0.46);
     if (col.blocked(x, y, z, 0.33, TALL)) continue;
-    const n = { i: nodes.length, x, y, z, to: [], cost: [], cover: 0, sight: 0, reach: 0 }, i = Math.round((x - x0 - 0.4) / GAP), j = Math.round((z - z0 - 0.4) / GAP);
+    const n = { i: nodes.length, x, y, z, to: [], cost: [], hop: null, cover: 0, sight: 0, reach: 0 }, i = Math.round((x - x0 - 0.4) / GAP), j = Math.round((z - z0 - 0.4) / GAP);
     for (let a = i - 2; a <= i + 2; a++) for (let b = j - 2; b <= j + 2; b++) for (const m of grid.get(key(a, b)) ?? []) {
       const c = Math.hypot(m.x - x, m.z - z) + Math.abs(m.y - y);
       if (c > 2.3) continue;

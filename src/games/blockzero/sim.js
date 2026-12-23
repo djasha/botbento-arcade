@@ -49,7 +49,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, landed: 0, bumped: false, height: STAND,
       crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, speed: 0, step: 0, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
       gun: 0, next: 0, swap: 0, wait: 0, reload: 0, reloadFor: 0, reloading: false, shells: 0, burst: 0, trigger: false, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, stab: false,
-      uav: 0, overclock: 0, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
+      uav: 0, overclock: 0, mantle: 0, mantleFor: 0, grab: null, react: 0, warned: 0, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
     };
     arm(p, o.loadout); list.push(p); return p;
   }
@@ -63,32 +63,42 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
 
   const enemies = (a, b) => a !== b && a.team !== b.team;
+  // Spawning. Every candidate is scored on who can see it, who is close, what is
+  // about to explode there, where people just died and which allies are near.
+  const pools = { alpha: manifest.spawns.alpha, bravo: manifest.spawns.bravo, ffa: manifest.spawns.ffa }, heat = [], used = new Map();
+  function danger(s, p) {
+    let v = 0; const [x, y, z] = s;
+    for (const e of list) {
+      if (!e.alive || e === p) continue;
+      const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
+      if (!enemies(p, e)) { if (d < 1.3) v += 80; else if (d < 14 && e.hurt > 4) v -= 5; continue; }
+      if (d < 9) v += (9 - d) * 9; else if (d < 22) v += (22 - d) * 0.8;
+      if (d > 48) continue;
+      const facing = d < 0.5 ? 1 : (-Math.sin(e.yaw) * dx - Math.cos(e.yaw) * dz) / d, open = col.clear(x, y + 1.6, z, e.x, e.y + eyeOf(e.height), e.z) || col.clear(x, y + 0.9, z, e.x, e.y + eyeOf(e.height), e.z);
+      if (open) v += (facing > 0.5 ? 70 : 34) * (1.25 - d / 60);
+    }
+    for (const f of frags) if (Math.hypot(f.x - x, f.y - y, f.z - z) < FRAG.radius + 1) v += 60;
+    for (const f of strikes) if (Math.hypot(f.x - x, f.z - z) < 8) v += 90;
+    for (const h of heat) { const age = state.time - h.t, d = Math.hypot(h.x - x, h.z - z); if (age < 9 && d < 10 && (h.team === p.team || !rules.teams)) v += (10 - d) * (1 - age / 9) * 2.4; }
+    const last = used.get(s); if (last != null && state.time - last < 5) v += 26 * (1 - (state.time - last) / 5);
+    if (rules.id === "hardpoint" && manifest.hardpoints.length) { const h = manifest.hardpoints[state.zone], d = Math.hypot(h.p[0] - x, h.p[2] - z); v += d < h.r + 5 ? 45 : d * 0.25; }
+    return v;
+  }
   function spawnPoint(p) {
-    let points = manifest.spawns.ffa;
-    if (rules.teams) {
-      // Teams keep their side until it is overrun, and a flip needs clear evidence.
-      const own = state.sides[p.team] ? 1 - p.team : p.team, pick = [manifest.spawns.alpha, manifest.spawns.bravo];
-      const pressure = pick[own].reduce((n, s) => n + list.filter(e => e.alive && enemies(p, e) && (e.x - s[0]) ** 2 + (e.z - s[2]) ** 2 < 36).length, 0);
-      if (state.time > 20 && pressure > pick[own].length * 1.5) { state.sides = state.sides.map(v => 1 - v); emit("flip", {}); }
-      points = pick[state.sides[p.team] ? 1 - p.team : p.team];
-    }
-    let best = points[0], score = -Infinity;
-    for (const s of points) {
-      let v = rng() * 4;
-      for (const e of list) if (e !== p && e.alive) {
-        const d = Math.hypot(e.x - s[0], e.z - s[2]);
-        if (!enemies(p, e)) { if (d < 1.4) v -= 60; continue; }
-        v += Math.min(d, 30) * (rules.teams ? 0.3 : 1);
-        if (d < 34 && col.clear(s[0], s[1] + 1.5, s[2], e.x, e.y + 1.5, e.z)) v -= 45 - d;
-      }
-      if (v > score) { score = v; best = s; }
-    }
-    return best;
+    const best = points => { let pick = points[0], low = Infinity; for (const s of points) { const v = danger(s, p) + rng() * 5; if (v < low) { low = v; pick = s; } } return { pick, low }; };
+    if (!rules.teams) return best(pools.ffa).pick;
+    // Teams keep their side until it is overrun; then both sides swap together,
+    // but only when the far side is really safer, and at most every 12 seconds.
+    const side = t => state.sides[t] ? 1 - t : t, home = best(side(p.team) ? pools.bravo : pools.alpha);
+    if (home.low < 58 || state.time - (state.flipped ?? -99) < 12) return home.pick;
+    const away = best(side(p.team) ? pools.alpha : pools.bravo);
+    if (away.low > home.low - 30) return home.pick;
+    state.sides = state.sides.map(v => 1 - v); state.flipped = state.time; emit("flip", {}); return away.pick;
   }
   function spawn(p) {
-    const s = spawnPoint(p);
+    const s = spawnPoint(p); used.set(s, state.time);
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: s[3] * Math.PI / 180, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
-      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, noise: 0, killer: null, firing: 0 });
+      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
   }
@@ -104,6 +114,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     emit("hit", { id: attacker.id, target: victim.id, damage: amount, zone, dead, how, x: at?.x ?? victim.x, y: at?.y ?? victim.y + 1.2, z: at?.z ?? victim.z, fx: attacker.x, fz: attacker.z });
     if (!dead) return;
     victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
+    heat.push({ x: victim.x, z: victim.z, t: state.time, team: victim.team }); if (heat.length > 16) heat.shift();
     const self = attacker === victim, head = zone === "head";
     emit("kill", { id: attacker.id, target: victim.id, weapon: how, head, self, first: !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
     if (self) return;
@@ -130,9 +141,12 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function trace(p, ox, oy, oz, dx, dy, dz, max = 160) {
     const wall = col.raycast(ox, oy, oz, dx, dy, dz, max), end = wall ? wall.t : max;
-    const result = { t: end, wall: Boolean(wall), nx: wall?.nx ?? 0, ny: wall?.ny ?? 0, nz: wall?.nz ?? 0, mat: wall?.mat ?? 0, target: null, zone: null, mannequin: -1 };
+    const result = { t: end, wall: Boolean(wall), nx: wall?.nx ?? 0, ny: wall?.ny ?? 0, nz: wall?.nz ?? 0, mat: wall?.mat ?? 0, target: null, zone: null, mannequin: -1, ally: null };
+    let near = Infinity;
     for (const e of list) {
-      if (!e.alive || !enemies(p, e)) continue;
+      if (!e.alive || e === p) continue;
+      // Rounds pass through teammates, but the teammate notices.
+      if (!enemies(p, e)) { const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t); if (h && h.t < near) { near = h.t; result.ally = e; } continue; }
       const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t);
       if (h && h.t < result.t) { result.t = h.t; result.target = e; result.zone = h.zone; result.wall = false; result.mannequin = -1; }
     }
@@ -142,7 +156,14 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const t = head >= 0 && (body < 0 || head < body) ? head : body;
       if (t >= 0 && t < result.t) { result.t = t; result.target = null; result.wall = false; result.mannequin = i; result.zone = t === head ? "head" : "torso"; }
     }
+    if (near > result.t) result.ally = null;
     return result;
+  }
+  /** No damage between teammates: they flinch, complain and step out of the way. */
+  function friendly(p, e) {
+    e.react = 0.7; e.brain?.nudge(p);
+    if (state.time < e.warned) return;
+    e.warned = state.time + 1.6; emit("friendly", { id: p.id, target: e.id });
   }
   function hitMannequin(p, i, zone, x, y, z) {
     const m = mannequins[i]; m.hit = state.time;
@@ -165,6 +186,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       let dx = fx + rx * u + ux * v, dy = fy + uy * v, dz = fz + rz * u + uz * v; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
       const h = trace(p, ox, oy, oz, dx, dy, dz), x = ox + dx * h.t, y = oy + dy * h.t, z = oz + dz * h.t;
       rays.push({ x, y, z, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat, kind: h.target ? "body" : h.mannequin >= 0 ? "mannequin" : h.wall ? "wall" : "sky", dx, dy, dz });
+      if (h.ally) friendly(p, h.ally);
       if (h.target) {
         const dmg = damageAt(s, h.zone, h.t), old = pile.get(h.target);
         if (old) { old.dmg += dmg; if (h.zone === "head") old.zone = "head"; } else pile.set(h.target, { dmg, zone: h.zone, x, y, z });
@@ -187,14 +209,14 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     emit("reload", { id: p.id, weapon: g.id, seconds: p.reloadFor, empty: !g.mag, phase: "start" });
   }
   function weapons(p, cmd, dt) {
-    const g = p.guns[p.gun], s = g.stats, b = cmd.buttons, quick = p.overclock > 0 ? 0.65 : 1;
+    const g = p.guns[p.gun], s = g.stats, b = p.mantle > 0 ? 0 : cmd.buttons, quick = p.overclock > 0 ? 0.65 : 1;
     p.next = Math.max(p.next - dt, -dt); p.idle += dt; p.firing = Math.max(0, p.firing - dt);
     const recover = Math.exp(-s.recoil.recover * dt * (p.idle > 0.09 ? 1 : 0.35)); p.kp *= recover; p.ky *= recover;
     if (p.idle > 0.22) p.shot = 0;
     p.bloom = Math.max(0, p.bloom - dt * (p.idle > 0.1 ? 7 : 1.4));
     const want = cmd.slot;
     if (want >= 0 && want < 2 && want !== p.gun && p.swap <= 0 && p.throwing <= 0) { cancelReload(p); p.burst = 0; p.swap = p.guns[want].stats.equip; p.gun = want; p.wait = p.swap; p.shot = 0; emit("swap", { id: p.id, weapon: p.guns[want].id, seconds: p.swap }); return; }
-    p.swap = Math.max(0, p.swap - dt); p.wait = Math.max(0, p.wait - dt);
+    p.swap = Math.max(0, p.swap - dt); p.wait = Math.max(p.mantle > 0 ? 0.12 : 0, p.wait - dt);
     // Grenade: hold to cook, throw on release.
     if (p.throwing > 0) {
       const before = p.throwing; p.throwing = Math.max(0, p.throwing - dt);
@@ -265,7 +287,22 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     }
     emit("activate", { id: p.id, streak: s.id });
   }
+  /** Pulls a combatant up: rise along the wall, then over the edge. */
+  function climb(p, dx, dz, low) {
+    const g = col.ledge(p.x, p.y, p.z, dx, dz, low); if (!g) return false;
+    p.grab = { x: p.x, y: p.y, z: p.z, tx: g.x, ty: g.y, tz: g.z, dx, dz, room: g.room };
+    p.mantle = p.mantleFor = 0.24 + 0.2 * Math.max(0.3, g.y - p.y); p.slide = 0; p.vx = p.vz = p.vy = 0; p.grounded = false; p.sprint = 0;
+    emit("mantle", { id: p.id, seconds: p.mantle, height: g.y - p.y, x: g.x, y: g.y, z: g.z }); return true;
+  }
+  function pull(p, dt) {
+    const g = p.grab; p.mantle = Math.max(0, p.mantle - dt); const k = 1 - p.mantle / p.mantleFor, ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rise = ease(k / 0.7), over = ease((k - 0.5) / 0.5);
+    p.y = g.y + (g.ty - g.y) * rise; p.x = g.x + (g.tx - g.x) * over; p.z = g.z + (g.tz - g.z) * over;
+    p.height += clamp(Math.min(CROUCH, g.room - 0.02) - p.height, -7 * dt, 5.5 * dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
+    if (p.mantle > 0) return;
+    p.vx = g.dx * 2.6; p.vz = g.dz * 2.6; p.y = g.ty; p.height = Math.min(p.height, g.room - 0.02); p.grounded = col.ground(p.x, p.y, p.z, 0.24, 0.05) > p.y - 0.05;
+  }
   function move(p, cmd, dt) {
+    if (p.mantle > 0) { p.down = p.hop = true; pull(p, dt); return; }
     let mx = clamp(cmd.moveX || 0, -1, 1), mz = clamp(cmd.moveZ || 0, -1, 1); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const b = cmd.buttons, s = p.guns[p.gun].stats, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), fx = -sn, fz = -cs, rx = cs, rz = -sn, down = Boolean(b & BTN.crouch), pressed = down && !p.down;
     p.down = down;
@@ -284,7 +321,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (!p.grounded && p.slide < 0.5 || p.bumped || Math.hypot(p.vx, p.vz) < 2.4) p.slide = 0;
     }
     const low = down || p.slide > 0; let height = p.slide > 0 ? SLIDE : low ? CROUCH : STAND;
-    if (height > p.height) { const roof = col.ceiling(p.x, p.y + 0.5, p.z, 0.24); height = Math.min(height, Math.max(p.height, roof - p.y - 0.02)); }
+    if (height > p.height) { const roof = col.ceiling(p.x, p.y + 0.5, p.z, 0.35); height = Math.min(height, Math.max(p.height, roof - p.y - 0.02)); }
     p.crouch = low || height < STAND - 0.2;
     p.height += clamp(height - p.height, -7 * dt, 5.5 * dt);
     if (p.slide <= 0) {
@@ -292,7 +329,13 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 62 : 48 : 13) * dt;
       const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
     }
-    if (b & BTN.jump && !p.hop && p.grounded && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; emit("jump", { id: p.id }); }
+    // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
+    const hop = b & BTN.jump && !p.hop, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
+    if (hop && p.grounded || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump) {
+      const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
+      if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; return; }
+    }
+    if (hop && p.grounded && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
     const ox = p.x, oz = p.z; col.move(p, dt);
@@ -310,8 +353,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const a = list[i], b = list[j]; if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 1.4) continue;
       const dx = b.x - a.x, dz = b.z - a.z, d = dx * dx + dz * dz; if (d > 0.42 || d < 1e-8) continue;
       const l = Math.sqrt(d), k = (0.648 - l) * 0.5 / l;
-      let r = col.resolve(a.x - dx * k, a.y, a.z - dz * k, 0.36, a.height); a.x = r.x; a.z = r.z;
-      r = col.resolve(b.x + dx * k, b.y, b.z + dz * k, 0.36, b.height); b.x = r.x; b.z = r.z;
+      for (const [p, way] of [[a, -1], [b, 1]]) { const r = p.mantle > 0 ? null : col.shift(p, p.x + dx * k * way, p.z + dz * k * way, 0.36, p.grounded ? 0.46 : 0.3); if (r) { p.x = r.x; p.z = r.z; } }
     }
   }
   function blast(owner, x, y, z, radius, inner, damage, how) {
@@ -375,7 +417,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (state.finished) return state;
     const dt = TICK; state.tick++; state.time = state.tick * TICK;
     for (const p of list) {
-      p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt);
+      p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt); p.react = Math.max(0, p.react - dt);
       if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0) spawn(p); continue; }
       p.shield = Math.max(0, p.shield - dt); p.hurt += dt;
       if (p.hurt > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 34 * dt);
