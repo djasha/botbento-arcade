@@ -17,11 +17,11 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   if (!environment) scene.add(new THREE.HemisphereLight(0xbfd6ff, 0xb08a60, 1.4));
   // Hands ---------------------------------------------------------------
   const tint = { value: new THREE.Vector3(.05, .52, .56) }, own = [], limbs = {}, cache = new Map(), fabrics = [];
-  let fabric = null, selected = 0;
+  let fabric = null, originalMap = null, selected = 0;
   function wear(look = 0) {
     selected = look & 3;
     if (!pack?.hands || !fabric) return;
-    fabric.map = pack.hands.getObjectByName("hand_r_grip_mesh")?.material.map ?? fabric.map;
+    fabric.map = originalMap;
     if (!selected || typeof document === "undefined") return;
     const index = selected;
     if (fabrics[index]?.image) fabric.map = fabrics[index];
@@ -48,6 +48,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
         if (!fabric) {
           fabric = m.material.clone(); fabric.userData.uniforms = { uTeam: tint }; fabric.userData.pars = "uniform vec3 uTeam;";
           patchMaterial(fabric, rig, { key: "gloves", team: fabric.map ? "vec4 texel=texture2D(map,vMapUv);float m=clamp(texel.a*2.-1.,0.,1.);diffuseColor.rgb*=texel.rgb;diffuseColor.rgb=mix(diffuseColor.rgb,uTeam*dot(diffuseColor.rgb,vec3(.333))*2.6,m*.86);diffuseColor.a=1.;" : false });
+          originalMap = fabric.map; if (originalMap) originalMap.anisotropy = 4;
           own.push(fabric); wear(selected);
         }
         if (!src) m.material.dispose();
@@ -77,6 +78,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), m4 = new THREE.Matrix4(), inv = new THREE.Quaternion(), X = V(1, 0, 0), wl = V(), wr = V(), ql = new THREE.Quaternion(), qr = new THREE.Quaternion(), qt = new THREE.Quaternion(), tl = V(), FX = V(), FY = V(), FZ = V(), muzzleW = V(), ejectW = V();
   const basis = (out, x, z) => { FX.copy(x).normalize(); FZ.copy(z).addScaledVector(FX, -z.dot(FX)).normalize(); FY.crossVectors(FZ, FX); return out.setFromRotationMatrix(m4.makeBasis(FX, FY, FZ)); };
   // Wrist from grip centre, then the forearm runs from the wrist to the elbow.
+  const elbowTarget = V();
   function place(side, pose, at, rot, elbow) {
     const hand = limb(side,"hand",pose), fore = limb(side,"fore");
     hand.position.copy(at); hand.quaternion.copy(rot);
@@ -101,7 +103,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       const id = view.gun; if (held !== id) { if (gun) gun.root.visible = false; gun = guns.get(id) ?? null; held = id; s.shot = 9; }
       scene.visible = Boolean(gun) && view.visible; if (!scene.visible) return; const to = (key, v, k) => s[key] += (v - s[key]) * (1 - Math.exp(-dt * k));
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
-      to("sprint", view.sprint, 13); to("slide", view.slide > 0 ? 1 : 0, 12); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.mantle > 0 || view.throwing > 0 ? 1 : 0, 16);
+      to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, 12); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
       const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; s.shells = Math.max(0, s.shells - dt);
       camera.fov = 56 - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
       sun.intensity = .25 + 3.5 * s.shade; sun.position.copy(world.sunDir); fill.position.set(0, .4, 1).applyQuaternion(root.quaternion); scene.environmentIntensity = (.42 + .58 * (1 - view.indoor)) * (.55 + .45 * s.shade);
@@ -116,7 +118,9 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .36 * s.slide * free; R.y += .10 * s.slide * free; }
       const wall = s.blocked * (1 - ads * .3); if (wall > .001) { P.z += .15 * wall; P.y -= .05 * wall; P.x -= .02 * wall; R.x += (pistol ? .55 : .95) * wall; R.y += .22 * wall; }
       const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); P.y -= .26 * k; P.x += .03 * k; R.x -= .85 * k; R.z += .35 * k; }
-      P.y -= .34 * s.low; R.x -= .75 * s.low; P.z += .06 * s.low;
+      // Retain a firing grip while sighted. Only the free hand reaches the ledge.
+      const low = s.low * (view.throwing > 0 ? 1 : free * clamp((s.shot - .04) * 8));
+      P.y -= .34 * low; R.x -= .75 * low; P.z += .06 * low;
       const mel = view.melee > 0 ? 1 - view.melee : 0; if (mel) { const k = bump(mel, 0, .16, .62, 1); P.x += .07 * k; P.y -= .10 * k; P.z += .06 * k; R.y -= .35 * k; R.z -= .5 * k; }
       // Reload: k runs 0..1. The left hand takes the magazine out, fetches a new one and seats it.
       const k = view.reload, mag = gun.parts.mag, bolt = gun.parts.bolt, slide = gun.parts.slide; let off = 0, handMag = 0, handBolt = 0, pump = 0, load = 0;
@@ -151,8 +155,18 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       frag.visible = knife.visible = false; let elbowL = .0;
       if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34); wl.set(-.24 + .06 * wind + .16 * go, -.30 + .25 * wind - .5 * rest, -.50 + .06 * wind - .22 * go); ql.copy(gripThrow); frag.visible = f < .50; frag.position.copy(wl).add(a.set(.012, .045, -.03)); frag.rotation.set(0, .4, .2); elbowL = .12; }
       else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); wl.set(-.24 + .36 * x, -.10 - .05 * x - .3 * out, -.38 - .16 * Math.sin(clamp(f / .55) * Math.PI)); ql.copy(gripStab); knife.visible = true; knife.quaternion.copy(blade); knife.position.copy(wl); knife.rotateZ(.6 - x * .9); knife.translateZ(-.05); }
-      else if (view.mantle > 0) { const f = 1 - view.mantle, down = ease((f - .1) / .75); wl.set(-.19, .02 - .34 * down, -.42 + .10 * down); wr.set(.19, .02 - .34 * down, -.42 + .10 * down); ql.copy(gripLedge); qr.copy(gripLedgeR); }
-      place("r", view.mantle > 0 || work > .1 ? "open" : grips.right, wr, qr, c.set(.24 + wr.x * .3, -.44 + s.sprint * .05 - .30 * ads * pistol, .10).clone()); place("l", mel ? "fist" : view.mantle > 0 || view.throwing > 0 || handMag > .1 || handBolt > .1 || load > .1 ? "open" : grips.left, wl, ql, c.set(-.26 + wl.x * .25, -.50 + elbowL - .30 * ads * pistol - .1 * handBolt, .04).clone());
+      else if (view.mantle > 0) {
+        const f = clamp(1 - view.mantle), down = ease((f - .1) / .75);
+        const reach = ease(clamp(Math.min(f,1-f)*9));
+        wl.lerp(a.set(-.19,.02-.34*down,-.42+.1*down),reach);
+        ql.slerp(gripLedge,reach);
+        wr.lerp(a.set(.19,.02-.34*down,-.42+.1*down),reach*low);
+        qr.slerp(gripLedgeR,reach*low);
+      }
+      const openRight = view.mantle > 0 && low > .45 || work > .1;
+      const openLeft = view.mantle > 0 || view.throwing > 0 || handMag > .1 || handBolt > .1 || load > .1;
+      place("r", openRight ? "open" : grips.right, wr, qr, elbowTarget.set(.24 + wr.x * .3, -.44 + s.sprint * .05 - .30 * ads * pistol, .10));
+      place("l", mel ? "fist" : openLeft ? "open" : grips.left, wl, ql, elbowTarget.set(-.26 + wl.x * .25, -.50 + elbowL - .30 * ads * pistol - .1 * handBolt, .04));
       // Muzzle, light and laser.
       at(a, gun.muzzle); flash.position.copy(a); flash.quaternion.copy(gq); muzzleW.copy(a).applyQuaternion(root.quaternion); ejectW.copy(at(b, gun.eject)).applyQuaternion(root.quaternion);
       const life = s.shot < .045 && !s.quiet ? 1 - s.shot / .045 : 0; flash.visible = life > 0; if (life) { flame.uniforms.a.value = life; flame.uniforms.s.value = s.seed; flash.scale.setScalar(arm.flash * (.8 + life * .35)); }

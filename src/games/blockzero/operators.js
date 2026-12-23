@@ -202,7 +202,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     if (!a.planted && e.grounded && a.seen) a.land = 1;
     a.planted = e.grounded; a.land = Math.max(0, a.land - dt*4.6);
     a.total = all || 1; const near = (key, v, speed) => { a[key] += (v - a[key]) * (1 - Math.exp(-dt * speed)); };
-    near("low", e.slide > 0 ? 1.15 : e.crouch ? 1 : 0, 12); near("sprint", e.sprint || 0, 14); near("ads", e.ads || 0, 14); near("lean", clamp(-r*.028, -.18, .18), 10); a.recoil = Math.max(0, a.recoil - dt * 9); a.flash = Math.max(0, a.flash - dt); a.hit = Math.max(0, a.hit - dt * 5);
+    near("low", e.slide > 0 ? 1.15 : e.crouch ? 1 : 0, 12); near("sprint", e.reload > 0 ? 0 : e.sprint || 0, e.reload > 0 ? 26 : 14); near("ads", e.ads || 0, 14); near("lean", clamp(-r*.028, -.18, .18), 10); a.recoil = Math.max(0, a.recoil - dt * 9); a.flash = Math.max(0, a.flash - dt); a.hit = Math.max(0, a.hit - dt * 5);
   }
   const legAxis = [V().subVectors(bind[11], bind[10]).normalize(), V().subVectors(bind[12], bind[11]).normalize()];
   function step(a, side, mantle, progress, slide) {
@@ -285,7 +285,8 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     const accessory = e.fit?.underbarrel, vertical = accessory === "foregrip", angled = accessory === "angled";
     const grips = handSockets(arm,gripR,gripL,vertical ? 1 : angled ? .35 : 0,vertical || angled ? arm.sockets.under : arm.sockets.left);
     if (vertical || angled) gripL.y -= vertical ? .055 : .03;
-    rightPose = mantle > .25 ? "open" : grips.right;
+    const sling = mantle * (1 - a.ads) * clamp(1 - a.recoil * 3, 0, 1);
+    rightPose = sling > .25 ? "open" : grips.right;
     leftPose = mantle > .25 || react > .15 || e.throwing > 0 || reload > .1 && reload < .8 ? "open" : e.melee > 0 ? "fist" : grips.left;
     hr.multiplyQuaternions(gunQ,grips.qr); hl.multiplyQuaternions(gunQ,grips.ql);
     RT.set(-.098,.004,0).applyQuaternion(hr).add(gripR.applyMatrix4(gun));
@@ -299,18 +300,17 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     if (blocked) { RT.z = Math.min(RT.z,.66-.52*blocked); L.z = Math.min(L.z,.66-.52*blocked); }
     if (mantle) {
       const pull = ease(clamp((progress-.16)*1.5,0,1)), y = pos[5].y+.24-pull*.66, z = .43-pull*.28;
-      L.lerp(va.set(.236,y,z),mantle); RT.lerp(va.set(-.236,y,z),mantle);
+      L.lerp(va.set(.236,y,z),mantle); RT.lerp(va.set(-.236,y,z),sling);
       hl.slerp(frame(qa,Z,va.copy(Y).negate()).multiply(handBase.l),mantle);
-      hr.slerp(frame(qa,Z,va.copy(Y).negate()).multiply(handBase.r),mantle);
-      gunP.lerp(va.set(.145,-.064,-.39).applyQuaternion(world[3]).add(pos[3]),mantle);
-      gunQ.slerp(qa.copy(world[3]).multiply(qb.setFromAxisAngle(Z,.52)).multiply(qb.setFromAxisAngle(X,1.57)),mantle);
+      hr.slerp(frame(qa,Z,va.copy(Y).negate()).multiply(handBase.r),sling);
+      gunP.lerp(va.set(.145,-.064,-.39).applyQuaternion(world[3]).add(pos[3]),sling);
+      gunQ.slerp(qa.copy(world[3]).multiply(qb.setFromAxisAngle(Z,.52)).multiply(qb.setFromAxisAngle(X,1.57)),sling);
       gun.compose(gunP,gunQ,one);
     }
     if (!gloves.length) hr.multiply(qa.setFromAxisAngle(Y,Math.PI));
     reachArm("r",RT,vc.set(-.75,-.8,-.25),hr); reachArm("l",L,vc.set(.65,-.85,.1-blocked*.7),hl);
-    if (!blocked && !mantle && !react && !(e.throwing > 0)) {
-      pos[17].copy(RT); pos[9].copy(L);
-    }
+    if (!blocked && !sling && !(e.throwing > 0)) pos[17].copy(RT);
+    if (!blocked && !mantle && !react) pos[9].copy(L);
   }
   function solveHead() { pos[5].copy(bind[5]).sub(bind[4]).applyQuaternion(world[4]).add(pos[4]); for (const s of ["l", "r"]) { const c = B["clavicle_" + s]; world[c].copy(world[3]); pos[c].copy(bind[c]).sub(bind[3]).applyQuaternion(world[3]).add(pos[3]); const u = B["upperarm_" + s]; pos[u].copy(bind[u]).sub(bind[c]).applyQuaternion(world[c]).add(pos[c]); } }
   let viewer, eye, cheap, free;
