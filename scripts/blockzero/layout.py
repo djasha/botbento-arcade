@@ -1,7 +1,7 @@
 """Test Site layout: one description that produces both the visible geometry and
 the collision boxes. Coordinates are game space: +x east, +y up, +z south, metres.
 Pure Python so `python3 scripts/blockzero/layout.py` can refresh colliders alone."""
-import json, math, os, sys
+import json, math, os, random, sys
 
 CONCRETE, WOOD, METAL, PLASTER, GLASS, DIRT, FABRIC, CLIP = range(8)
 CORAL, TEAL = (0.82, 0.21, 0.115), (0.045, 0.37, 0.40)
@@ -77,6 +77,11 @@ class Map:
             h = t / 2
             if axis == "x": self.box(at - h, at + h, v0, v1, u0, u1, "stucco", WHITE, mat, 0, {"+x": plus, "-x": minus, "+z": plus, "-z": plus})
             else: self.box(u0, u1, v0, v1, at - h, at + h, "stucco", WHITE, mat, 0, {"+z": plus, "-z": minus, "+x": plus, "-x": plus})
+            # Recessed skirting on each unbroken run, never across a doorway.
+            if v0 in (.02, FLOOR2):
+                k = h + .023
+                if axis == "x": self.box(at-k,at+k,v0-.012,v0+.105,u0,u1,"oak",WALNUT,skip=("-y","+z","-z"))
+                else: self.box(u0,u1,v0-.012,v0+.105,at-k,at+k,"oak",WALNUT,skip=("-y","+x","-x"))
         cur = a0
         for h in sorted(holes):
             put(cur, h[0], y0, y1); put(h[0], h[1], y0, h[2]); put(h[0], h[1], h[3], y1); cur = h[1]
@@ -90,7 +95,7 @@ class Map:
                 else: self.box(p0, p1, q0, q1, at - dd, at + dd, "paint", trim, None, .008)
             bar(u0 - w, u0 + .012, v0 - (w if kind == "window" else 0), v1 + w); bar(u1 - .012, u1 + w, v0 - (w if kind == "window" else 0), v1 + w)
             bar(u0 - w, u1 + w, v1 - .012, v1 + w)
-            if kind == "window": bar(u0 - w * 1.5, u1 + w * 1.5, v0 - w, v0 + .02, d + .06)
+            if kind == "window": bar(u0 - w * 1.5, u1 + w * 1.5, v0 - w, v0 + .02, d + .02)
 
     def stairs(self, axis, a0, a1, b0, b1, y0, y1, surface="oak", side=("stucco", WHITE), n=15):
         """Climbs from a0 to a1 along axis between b0..b1."""
@@ -206,43 +211,45 @@ def house_west(m):
     m.box(gx0 - .35, gx1 + .45, 3.0, 3.2, 5.11, gz1 + .35, "stucco", WHITE, WOOD, 0, {"+y": ("roof", (.42, .40, .40)), "+x": ("paint", trim), "-x": ("paint", trim), "+z": ("paint", trim)})
     m.box(gx1 - 2.1, gx1 - .2, 2.62, 2.7, 6.0, 10.2, "corrugated", (.9, .88, .84))
     # Furniture, ground floor
-    m.prop("sofa_02", -16.4, 3.75, math.pi, y=.02, solid=[(-1.05, 1.05, 0, .72, -.45, .45)])
-    m.prop("mid_century_lounge_chair", -18.35, -1.0, 1.1, y=.02, solid=[(-.36, .36, 0, .75, -.38, .38)])
-    m.prop("modern_coffee_table_01", -16.7, 2.15, 0, y=.02, solid=[(-.55, .55, 0, .4, -.3, .3)], mat=WOOD)
-    m.prop("television_02", -15.05, -1.35, -math.pi / 2, y=.52)
-    m.box(-15.35, -14.75, .02, .52, -2.0, -.55, "oak", (.75, .55, .42), WOOD, .01)
+    m.prop("sofa_02", -16.4, 4.45, math.pi, y=.02, solid=[(-.9, .9, 0, .71, -.41, .41)])
+    m.prop("mid_century_lounge_chair", -18.35, -1.0, 1.1, y=.02, solid=[(-.5, .5, 0, 1.17, -.59, .59)])
+    m.prop("modern_coffee_table_01", -16.7, 2.15, 0, y=.02, solid=[(-.3, .3, 0, .39, -.6, .6)], mat=WOOD)
+    m.prop("television_02", -14.47, -1.35, -math.pi / 2, y=.52, solid=[(-.2,.2,0,.41,-.18,.18)], mat=METAL)
+    m.box(-14.77, -14.17, .02, .52, -2.0, -.55, "oak", (.75, .55, .42), WOOD, .01)
     m.box(-18.4, -15.3, .021, .035, .75, 3.2, "fabric", (.80, .34, .20))
-    m.prop("potted_plant_01", -14.75, 4.45, .4, y=.02)
+    m.prop("potted_plant_01", -14.45, 4.53, .4, y=.02, solid=[(-.20,.20,0,.42,-.19,.19)])
     # Kitchen
     m.box(-24.85, -24.2, .02, .92, -6.85, -.9, "paint", MINT, WOOD, .012); m.box(-24.88, -24.15, .92, .97, -6.88, -.85, "concrete", (.95, .94, .92), None, .008)
-    m.box(-24.2, -21.0, .02, .92, -6.85, -6.2, "paint", MINT, WOOD, .012); m.box(-24.2, -20.95, .92, .97, -6.88, -6.15, "concrete", (.95, .94, .92), None, .008)
+    m.box(-24.2, -20.21, .02, .92, -6.85, -6.2, "paint", MINT, WOOD, .012); m.box(-24.2, -20.16, .92, .97, -6.88, -6.15, "concrete", (.95, .94, .92), None, .008)
     for i in range(6): m.box(-24.195, -24.18, .12, .82, -5.95 + i * .84, -5.17 + i * .84, "paint", (.62, .86, .76), None, .008); m.box(-24.18, -24.155, .68, .70, -5.7 + i * .84, -5.42 + i * .84, "metal", STEEL)
     m.box(-24.88, -24.86, .97, 1.02, -6.8, -.9, "tile", WHITE); m.box(-24.885, -24.87, .97, 2.0, -3.3, -.9, "tile", WHITE)
-    m.box(-24.85, -24.45, 1.75, 2.45, -3.2, -.95, "paint", (.62, .86, .76), None, .012)
+    m.box(-24.85, -24.45, 1.75, 2.45, -3.2, -.95, "paint", (.62, .86, .76), WOOD, .012)
     m.box(-21.35, -20.55, .02, 1.85, -6.1, -5.5, "paint", (.90, .87, .80), METAL, .05)
     m.box(-20.58, -20.52, .9, 1.4, -5.98, -5.93, "metal", STEEL)
-    m.box(-23.3, -21.7, .02, .9, -3.6, -2.6, "paint", WHITE, WOOD, .012); m.box(-23.4, -21.6, .9, .95, -3.7, -2.5, "oak", WHITE, None, .01)
-    m.box(-24.7, -24.32, .97, 1.22, -4.8, -4.2, "paint", CORAL, None, .04)
+    m.box(-23.3, -21.7, .02, .9, -3.6, -2.6, "paint", WHITE, WOOD, .012); m.box(-23.4, -21.6, .9, .95, -3.7, -2.5, "oak", WHITE, WOOD, .01)
+    m.box(-24.7, -24.32, .97, 1.22, -4.8, -4.2, "paint", CORAL, METAL, .04)
     m.box(-24.75, -20.55, .021, .03, -6.8, .5, "tile", (.86, .90, .86))
     # Upper rooms
-    m.box(-16.2, -14.25, FLOOR2 + .02, FLOOR2 + .5, 2.75, 4.7, "fabric", (.92, .90, .84), FABRIC, .06); m.box(-16.2, -15.2, FLOOR2 + .5, FLOOR2 + .56, 2.7, 4.72, "fabric", TEAL, None, .03)
-    m.box(-14.75, -14.3, FLOOR2 + .5, FLOOR2 + .66, 2.95, 4.55, "fabric", WHITE, None, .06)
-    m.prop("wooden_military_crate", -14.75, -4.3, .1, y=FLOOR2, solid=[(-.42, .42, 0, .5, -.3, .3)], mat=WOOD)
-    m.prop("ammo_box", -14.75, -4.2, .5, y=FLOOR2 + .5)
-    m.prop("metal_office_desk", -23.9, 3.6, math.pi / 2, y=FLOOR2, solid=[(-.75, .75, 0, .76, -.38, .38)], mat=METAL)
-    m.prop("drawer_cabinet", -20.55, 3.9, -math.pi / 2, y=FLOOR2, solid=[(-.4, .4, 0, .8, -.25, .25)], mat=WOOD)
-    m.prop("modern_arm_chair_01", -23.6, -4.9, .7, y=FLOOR2, solid=[(-.38, .38, 0, .7, -.38, .38)])
+    m.box(-16.2, -14.18, FLOOR2 + .02, FLOOR2 + .5, 2.75, 4.82, "fabric", (.92, .90, .84), FABRIC, .06); m.box(-16.2, -15.2, FLOOR2 + .5, FLOOR2 + .55, 2.7, 4.72, "fabric", TEAL, None, .03)
+    m.box(-14.75, -14.3, FLOOR2 + .5, FLOOR2 + .66, 2.95, 4.55, "fabric", WHITE, FABRIC, .06)
+    m.prop("wooden_military_crate", -14.75, -4.3, .1, y=FLOOR2, solid=[(-.62, .62, 0, .46, -.26, .26)], mat=WOOD)
+    m.prop("ammo_box", -14.75, -4.2, .5, y=FLOOR2 + .46, solid=[(-.045,.045,0,.18,-.13,.13)], mat=METAL)
+    m.prop("metal_office_desk", -24.38, 3.84, math.pi / 2, y=FLOOR2, solid=[(-1, 1, 0, .79, -.47, .47)], mat=METAL)
+    m.prop("drawer_cabinet", -20.40, 4.26, -math.pi / 2, y=FLOOR2, solid=[(-.56, .56, .42, 1.76, -.19, .245)], mat=WOOD)
+    m.prop("modern_arm_chair_01", -23.4, -4.9, .7, y=FLOOR2, solid=[(-.41, .41, 0, 1.02, -.49, .49)])
     m.box(-24.6, -21.4, FLOOR2 + .001, FLOOR2 + .015, -2.5, 1.5, "fabric", (.22, .36, .46))
     # Garage dressing
-    m.prop("metal_tool_chest", -22.9, 10.4, math.pi / 2, solid=[(-.36, .36, 0, 1.0, -.25, .25)], mat=METAL)
-    m.prop("portable_generator", -16.3, 10.2, .3, solid=[(-.36, .36, 0, .55, -.3, .3)], mat=METAL)
-    m.prop("barrel_03", -23.05, 6.0, 0, solid=[(-.28, .28, 0, .88, -.28, .28)], mat=METAL); m.prop("barrel_03", -22.4, 5.75, 1, solid=[(-.28, .28, 0, .88, -.28, .28)], mat=METAL)
+    m.prop("metal_tool_chest", -23.24, 10.49, math.pi / 2, solid=[(-.345, .345, 0, .65, -.2, .2)], mat=METAL)
+    m.prop("portable_generator", -16.4, 10.57, 0, solid=[(-.41, .41, 0, .58, -.28, .28)], mat=METAL)
+    m.prop("barrel_03", -23.13, 5.485, 0, solid=[(-.32, .32, 0, .93, -.32, .32)], mat=METAL); m.prop("barrel_03", -22.45, 5.485, 0, solid=[(-.32, .32, 0, .93, -.32, .32)], mat=METAL)
     m.box(-21.4, -17.8, .92, .99, 10.05, 10.8, "oak", (.7, .55, .45), WOOD, .01)
-    for x in (-21.3, -17.95): m.box(x, x + .1, 0, .92, 10.1, 10.75, "planks", (.8, .65, .5), WOOD)
+    m.box(-21.3, -17.85, .03, .92, 10.12, 10.85, "planks", TEAL, WOOD)
+    for x in (-21.3, -17.95): m.box(x, x + .1, 0, .92, 10.1, 10.85, "planks", (.8, .65, .5), WOOD)
     m.box(-20.2, -18.6, 0, 1.15, 7.0, 8.2, "crate", (.95, .78, .55), WOOD, .01)
     m.text("BENTO SPARES", -19.4, .55, 8.215, .17, "+z", "paint", DARK, .004)
     for p in ((-17, 2.93, -1), (-22.6, 2.93, -3.1), (-22.6, 2.93, 2.8), (-19.3, 2.93, 8)): m.light(*p, 26)
-    for p in ((-17, CEIL2 - .07, 1), (-22.6, CEIL2 - .07, 1)): m.light(*p, 24)
+    for x in (-17, -22.6):
+        for z in (-3, 2): m.light(x, 5.78, z, 42, (1, .87, .70), 1.3)
 
 
 def house_east(m):
@@ -275,38 +282,39 @@ def house_east(m):
     for z in (-4.25, .45): m.box(11.33, 11.45, 0, FLOOR2 - .2, z - .06, z + .06, "paint", trim, WOOD)
     m.box(12.9, 14.0, 0, .16, 2.2, 3.8, "concrete", (.85, .84, .8), CONCRETE); m.box(18.0, 19.8, 0, .16, -6.0, -5.1, "concrete", (.85, .84, .8), CONCRETE)
     # Studio (front)
-    m.prop("metal_office_desk", 16.4, -3.9, 0, y=.02, solid=[(-.75, .75, 0, .76, -.38, .38)], mat=METAL)
-    m.box(16.0, 16.8, .82, 1.3, -4.2, -4.14, "paint", DARK, None, .012); m.box(16.03, 16.77, .85, 1.27, -4.139, -4.13, "screen", (.25, .85, 1)); m.box(16.32, 16.48, .76, .86, -4.25, -4.1, "metal", STEEL)
-    m.box(17.0, 17.3, .78, 1.15, -4.2, -3.85, "paint", CREAM, None, .02)
-    m.prop("sofa_03", 19.45, .3, -math.pi / 2, y=.02, solid=[(-1.0, 1.0, 0, .72, -.45, .45)])
-    m.prop("modern_coffee_table_02", 17.6, .3, math.pi / 2, y=.02, solid=[(-.5, .5, 0, .4, -.35, .35)], mat=WOOD)
+    m.prop("metal_office_desk", 16.4, -4.37, 0, y=.02, solid=[(-1, 1, 0, .79, -.47, .47)], mat=METAL)
+    m.box(16.0, 16.8, .82, 1.3, -4.63, -4.57, "paint", DARK, METAL, .012); m.box(16.03, 16.77, .85, 1.27, -4.569, -4.56, "screen", (.25, .85, 1)); m.box(16.32, 16.48, .76, .86, -4.68, -4.53, "metal", STEEL)
+    m.box(16.88, 17.18, .78, 1.15, -4.63, -4.28, "paint", CREAM, METAL, .02)
+    m.prop("sofa_03", 19.65, .3, -math.pi / 2, y=.02, solid=[(-1.37, 1.37, 0, 1.12, -.46, .46)])
+    m.prop("modern_coffee_table_02", 17.6, .3, math.pi / 2, y=.02, solid=[(-.6, .6, 0, .37, -.6, .6)], mat=WOOD)
     m.box(16.5, 18.9, .021, .035, -1.4, 2.0, "fabric", (.13, .42, .46))
-    m.prop("potted_plant_02", 14.6, 6.4, 0, y=.02); m.prop("modern_wooden_cabinet", 17.4, 6.55, math.pi, y=.02, solid=[(-.8, .8, 0, .8, -.24, .24)], mat=WOOD)
+    m.prop("potted_plant_02", 14.45, 6.52, 0, y=.02, solid=[(-.245,.245,0,.39,-.245,.245)]); m.prop("modern_wooden_cabinet", 17.2, 6.55, math.pi, y=.02, solid=[(-1.22, 1.22, .13, .7, -.28, .26)], mat=WOOD)
     # Kitchen (back)
     m.box(20.35, 21.0, .02, .92, -1.9, 2.3, "paint", (.90, .50, .28), WOOD, .012); m.box(20.3, 21.05, .92, .97, -1.95, 2.35, "concrete", (.25, .26, .28), None, .008)
     for i in range(4): m.box(21.0, 21.015, .12, .82, -1.85 + i * 1.03, -.88 + i * 1.03, "paint", (.95, .58, .36), None, .008); m.box(21.015, 21.04, .68, .70, -1.5 + i * 1.03, -1.2 + i * 1.03, "metal", STEEL)
-    m.box(20.3, 20.33, .97, 1.9, -1.9, 2.3, "tile", WHITE)
+    m.box(20.28, 20.31, .97, 1.9, -1.9, 2.3, "tile", WHITE)
     m.box(20.35, 21.05, .02, 1.85, -4.8, -4.0, "paint", (.78, .84, .84), METAL, .05); m.box(21.05, 21.1, .9, 1.4, -4.2, -4.15, "metal", STEEL)
-    m.prop("dining_table", 23.0, 2.6, math.pi / 2, y=.02, solid=[(-.9, .9, 0, .76, -.45, .45)], mat=WOOD)
+    m.prop("dining_table", 23.0, 2.6, math.pi / 2, y=.02, solid=[(-1.13, 1.13, 0, .95, -.695, .695)], mat=WOOD)
     # Upper
-    m.prop("wooden_military_crate", 14.75, 5.3, .2, y=FLOOR2, solid=[(-.42, .42, 0, .5, -.3, .3)], mat=WOOD)
-    m.box(17.3, 19.2, FLOOR2 + .02, FLOOR2 + .5, -4.75, -2.9, "fabric", (.90, .88, .82), FABRIC, .06); m.box(17.3, 19.2, FLOOR2 + .5, FLOOR2 + .56, -4.0, -2.88, "fabric", CORAL, None, .03)
-    m.box(17.45, 19.05, FLOOR2 + .5, FLOOR2 + .66, -4.7, -4.3, "fabric", WHITE, None, .06)
-    m.prop("metal_office_desk", 23.9, -3.4, -math.pi / 2, y=FLOOR2, solid=[(-.75, .75, 0, .76, -.38, .38)], mat=METAL)
-    m.prop("modern_arm_chair_01", 20.3, -1.7, 1.2, y=FLOOR2, solid=[(-.38, .38, 0, .7, -.38, .38)])
+    m.prop("wooden_military_crate", 14.75, 5.3, .2, y=FLOOR2, solid=[(-.62, .62, 0, .46, -.26, .26)], mat=WOOD)
+    m.box(17.3, 19.2, FLOOR2 + .02, FLOOR2 + .5, -4.82, -2.9, "fabric", (.90, .88, .82), FABRIC, .06); m.box(17.3, 19.2, FLOOR2 + .5, FLOOR2 + .55, -4.0, -2.88, "fabric", CORAL, None, .03)
+    m.box(17.45, 19.05, FLOOR2 + .5, FLOOR2 + .66, -4.7, -4.3, "fabric", WHITE, FABRIC, .06)
+    m.prop("metal_office_desk", 24.38, -3.84, -math.pi / 2, y=FLOOR2, solid=[(-1, 1, 0, .79, -.47, .47)], mat=METAL)
+    m.prop("modern_arm_chair_01", 20.98, -1.7, 1.2, y=FLOOR2, solid=[(-.41, .41, 0, 1.02, -.49, .49)])
     m.box(20.4, 23.6, FLOOR2 + .001, FLOOR2 + .015, -1.6, 2.4, "fabric", (.80, .42, .20))
     # Patio backyard with pergola
     m.box(25.1, 30.6, -.2, .05, -3.6, 4.2, "patio", WHITE, CONCRETE)
     for x, z in ((26.4, -3.3), (30.3, -3.3), (26.4, 3.9), (30.3, 3.9)): m.box(x - .07, x + .07, .05, 2.6, z - .07, z + .07, "paint", trim, WOOD, .01)
     for z in (-3.3, 3.9): m.box(26.1, 30.6, 2.6, 2.78, z - .05, z + .05, "paint", trim)
     for i in range(12): m.box(26.35 + i * .36, 26.41 + i * .36, 2.78, 2.92, -3.7, 4.3, "paint", trim)
-    m.prop("outdoor_table_chair_set_01", 28.4, 2.2, .4, y=.05, solid=[(-.45, .45, 0, .75, -.45, .45)], mat=WOOD)
+    m.prop("outdoor_table_chair_set_01", 28.4, 2.2, .4, y=.05, solid=[(-.37, .37, 0, .86, -.82, .9)], mat=WOOD)
     for p in ((17, 2.93, 0), (22.8, 2.93, -.5), (22.8, 2.93, 3.6)): m.light(*p, 26)
-    for p in ((16.8, CEIL2 - .07, 1), (22.6, CEIL2 - .07, .5)): m.light(*p, 24)
+    for p in ((16.8, CEIL2 - .07, 1), (22.6, CEIL2 - .07, .5)): m.light(*p, 48, size=1.2)
 
 
 def wheel(m, x, y, z, r=.5, w=.3, axis="x"):
     s = lambda d: (x + d, y, z) if axis == "x" else (x, y, z + d)
+    m.solid(x-r,x+r,y-r,y+r,z-w/2,z+w/2,METAL)
     m.cyl(*s(0), r, w, axis, "rubber", (.05, .05, .055), 28); m.cyl(*s(0), r * .82, w * 1.03, axis, "rubber", (.075, .075, .08), 28)
     m.cyl(*s(0), r * .55, w * 1.08, axis, "metal", (.55, .56, .58), 20); m.cyl(*s(0), r * .2, w * 1.2, axis, "metal", (.3, .3, .32), 12)
 
@@ -336,7 +344,11 @@ def bus(m):
         m.box(L0 + .05, L1 - .05, 2.3, 2.34, o - .012, o + .012, "paint", DARK)
         m.text("BOTBENTO DELIVERY", -.3, 2.44, s * (W + .012), .22, "+z" if s > 0 else "-z", "paint", DARK, .006)
         m.text("FRESH BOTS · HOT DROPS", -1.2, .92, s * (W + .012), .15, "+z" if s > 0 else "-z", "paint", DARK, .006)
-        for x in (-3.4, 3.2): wheel(m, x, .5, s * (W - .16), .5, .34, "z"); m.cyl(x, .52, s * (W - .02), .6, .06, "z", "rubber", DARK, 24)
+        for x in (-3.4, 2.38):
+            wheel(m, x, .5, s * (W - .18), .5, .32, "z")
+            m.cyl(x, .52, s * (W - .02), .6, .06, "z", "rubber", DARK, 24)
+            m.cyl(x, .52, s * (W + .019), .255, .03, "z", "metal", STEEL, 14)
+            m.cyl(x, .52, s * (W + .037), .14, .017, "z", "paint", NAVY, 10)
     # Rounded roof
     n = 10; prof = [(-W * math.cos(math.pi * k / n), 2.6 + .42 * math.sin(math.pi * k / n) ** .7) for k in range(n + 1)]
     v = [(L0, y, z) for z, y in prof] + [(L1, y, z) for z, y in prof]; k = n + 1
@@ -352,7 +364,7 @@ def bus(m):
         m.box(L0 - .03, L0, 1.55, 1.75, z * 1.0 - .13, z * 1.0 + .13, "emissive", (1, .10, .03), None, .01)
     m.box(L0, L0 + .08, 2.42, 2.62, -W, W, "paint", yel, METAL)
     # Nose: hood, grille, lamps, windshield frame
-    m.box(L1, L1 + 1.0, .5, 1.42, -1.12, 1.12, "paint", yel, METAL, .12); m.box(L1 + 1.0, L1 + 1.05, .72, 1.28, -.68, .68, "rubber", DARK)
+    m.box(L1, L1 + 1.04, .5, 1.42, -1.12, 1.12, "paint", yel, METAL, .12); m.box(L1 + 1.0, L1 + 1.05, .72, 1.28, -.68, .68, "rubber", DARK)
     for i in range(6): m.box(L1 + 1.04, L1 + 1.07, .76 + i * .09, .80 + i * .09, -.66, .66, "metal", (.62, .63, .65))
     for z in (-.88, .88): m.cyl(L1 + 1.03, 1.05, z, .15, .08, "x", "metal", (.7, .7, .72), 20); m.cyl(L1 + 1.05, 1.05, z, .125, .08, "x", "emissive", (1, .93, .74), 20)
     m.box(L1 + .95, L1 + 1.2, .34, .56, -1.28, 1.28, "metal", (.30, .31, .33), METAL, .03)
@@ -361,14 +373,15 @@ def bus(m):
     m.box(L1 - .05, L1 - .035, 1.42, 2.3, -W + .1, W - .1, "glass", (.55, .75, .82), GLASS)
     m.text("ROUTE 0", L1 + .01, 2.47, 0, .2, "+x", "emissive", (1, .72, .25), .008)
     # Interior: driver seat, benches either side of a 1.05 m aisle
-    m.box(3.1, 3.55, F, F + .5, -1.1, -.6, "fabric", DARK, None, .04); m.box(3.0, 3.12, F + .5, F + 1.1, -1.1, -.6, "fabric", DARK, None, .04)
-    m.cyl(4.05, 1.45, -.85, .2, .03, "x", "rubber", DARK, 20)
-    for i in range(5):
-        x = -4.35 + i * 1.3
+    m.box(3.1, 3.87, F, F + .5, -1.23, -.6, "fabric", DARK, FABRIC, .04); m.box(3.0, 3.12, F + .5, F + 1.1, -1.23, -.6, "fabric", DARK, FABRIC, .04)
+    m.box(3.92, 4.55, F, 1.42, -1.29, -.53, "paint", NAVY, METAL, .035)
+    m.cyl(3.94, 1.45, -.85, .2, .03, "x", "rubber", DARK, 20, METAL)
+    for i in range(4):
+        x = -4.78 + i * 1.93
         for s in (-1, 1):
             a, b = sorted((s * .56, s * 1.27))
             m.box(x - .24, x + .24, F + .28, F + .44, a, b, "fabric", (.10, .34, .36), None, .04); m.box(x - .32, x - .22, F + .4, F + .92, a, b, "fabric", (.10, .34, .36), None, .04)
-            m.box(x - .2, x + .2, F, F + .28, a + .06, b - .06, "metal", STEEL); m.solid(x - .32, x + .24, F, F + .9, a, b, FABRIC)
+            m.box(x - .2, x + .2, F, F + .28, a + .06, b - .06, "metal", STEEL); m.solid(x - .24, x + .24, F, F + .44, a, b, FABRIC); m.solid(x - .32, x - .22, F + .4, F + .92, a, b, FABRIC)
     for s in (-1, 1): m.tube([(-5.0, 2.45, s * .55), (4.2, 2.45, s * .55)], .018, "metal", (.75, .75, .77), 8)
     m.light(-2.6, 2.55, 0, 9); m.light(1.6, 2.55, 0, 9)
 
@@ -384,7 +397,7 @@ def truck(m):
         m.box(B0 + .02, B1 - .02, 1.42, 1.62, s * W - .016, s * W + .016, "paint", band)
         m.text("BOTBENTO ARMORED", -1.5, 2.25, s * (W + .036), .34, "+z" if s > 0 else "-z", "paint", (.92, .86, .72), .006)
         m.text("LUNCH IS SECURE", -1.5, 1.86, s * (W + .036), .17, "+z" if s > 0 else "-z", "paint", (.92, .86, .72), .006)
-        for x in (-3.3, -2.15, 3.1): wheel(m, x, .56, s * (W - .2), .56, .36, "z")
+        for x in (-3.3, -2.15, 3.1): wheel(m, x, .56, s * (W - .21), .56, .34, "z")
         m.box(-1.5, 1.2, .3, .66, s * (W - .32) - .16, s * (W - .32) + .16, "metal", (.28, .29, .31), None, .03)
     m.box(B0, B1, 3.05, 3.2, -W, W, "paint", tuple(c * .9 for c in g), METAL, .03); m.box(B1 - .09, B1, F, 3.12, -W, W, "paint", g, METAL)
     # Rear: open doors and a loading ramp
@@ -392,12 +405,12 @@ def truck(m):
     m.mesh([(B0, F, -1.0), (B0, F, 1.0), (B0 - 1.7, .02, 1.0), (B0 - 1.7, .02, -1.0), (B0, F - .06, -1.0), (B0, F - .06, 1.0), (B0 - 1.7, 0, 1.0), (B0 - 1.7, 0, -1.0)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (3, 0, 4, 7)], "metal", (.45, .46, .48))
     m.solid(B0 - 1.7, B0, 0, F, -1.0, 1.0, METAL, 1)
     # Cargo
-    m.box(.35, 1.35, F, F + 1.05, -1.2, -.1, "crate", (.95, .78, .55), WOOD, .012); m.box(-2.3, -1.3, F, F + .8, .35, 1.22, "crate", (.95, .78, .55), WOOD, .012)
-    m.box(.5, 1.3, F, F + .75, .3, 1.15, "paint", band, METAL, .04)
+    m.box(.35, 1.36, F, F + 1.05, -1.23, .24, "crate", (.95, .78, .55), WOOD, .012); m.box(-2.3, -1.3, F, F + .8, .35, 1.22, "crate", (.95, .78, .55), WOOD, .012)
+    m.box(.5, 1.36, F, F + .75, .3, 1.23, "paint", band, METAL, .04)
     # Cab
-    m.box(1.75, 4.15, F, 1.72, -1.28, 1.28, "paint", g, METAL, .09); m.box(1.75, 3.55, 1.7, 2.72, -1.22, 1.22, "paint", g, METAL, .10)
+    m.box(1.5, 4.18, F, 1.72, -1.28, 1.28, "paint", g, METAL, .09); m.box(1.5, 3.55, 1.7, 2.72, -1.22, 1.22, "paint", g, METAL, .10)
     m.mesh([(3.56, 1.8, -1.05), (3.56, 1.8, 1.05), (3.56, 2.55, 1.05), (3.56, 2.55, -1.05)], [(0, 3, 2, 1)], "glassdark", (.06, .10, .12))
-    for s in (-1, 1): m.box(2.2, 3.3, 1.85, 2.5, s * 1.215 - .012, s * 1.215 + .012, "glassdark", (.06, .10, .12)); m.box(2.15, 3.35, .8, 1.66, s * 1.285 - .01, s * 1.285 + .01, "paint", tuple(c * 1.15 for c in g), None, .008); m.box(3.5, 3.58, 1.75, 2.25, s * 1.45 - .1, s * 1.45 + .1, "rubber", DARK, None, .02)
+    for s in (-1, 1): m.box(2.2, 3.3, 1.85, 2.5, s * 1.215 - .012, s * 1.215 + .012, "glassdark", (.06, .10, .12)); m.box(2.15, 3.35, .8, 1.66, s * 1.285 - .01, s * 1.285 + .01, "paint", tuple(c * 1.15 for c in g), None, .008); m.box(3.5, 3.58, 1.75, 2.25, s * 1.35 - .1, s * 1.35 + .1, "rubber", DARK, METAL, .02)
     m.box(4.12, 4.2, .85, 1.4, -.75, .75, "rubber", DARK); m.box(4.1, 4.42, .4, .78, -1.34, 1.34, "metal", (.26, .27, .29), METAL, .04)
     for i in range(5): m.box(4.18, 4.22, .9 + i * .1, .94 + i * .1, -.72, .72, "metal", STEEL)
     for z in (-1.0, 1.0): m.box(4.12, 4.18, 1.05, 1.3, z - .17, z + .17, "emissive", (1, .93, .74), None, .02)
@@ -412,11 +425,11 @@ def container(m, tint, label):
         lo, hi = sorted((s * W, s * (W - .06)))
         m.box(-L, L, .1, H - .06, lo, hi, "corrugated", tint, METAL)
         m.box(-L, L, H - .14, H, s * W - .05, s * W + .05, "paint", tuple(c * .8 for c in tint), None, .01); m.box(-L, L, .02, .16, s * W - .05, s * W + .05, "paint", tuple(c * .8 for c in tint), None, .01)
-        m.text(label, 0, 1.55, s * (W + .055), .42, "+z" if s > 0 else "-z", "paint", (.95, .92, .85), .01)
+        m.text(label, 0, 1.55, s * (W + .038), .42, "+z" if s > 0 else "-z", "paint", (.95, .92, .85), .01)
     m.box(-L, L, H - .08, H, -W, W, "corrugated", tint, METAL); m.box(-L, L, .02, .12, -W, W, "planks", (.7, .55, .42), WOOD)
     m.box(L - .06, L, .1, H - .06, -W, W, "corrugated", tint, METAL)
     for x in (-L, L):
-        for s in (-1, 1): m.box(x - .08, x + .08, 0, H + .01, s * W - .08, s * W + .08, "paint", tuple(c * .75 for c in tint), None, .015)
+        for s in (-1, 1): m.box(x - .08, x + .08, 0, H + .01, s * W - .08, s * W + .08, "paint", tuple(c * .75 for c in tint), METAL, .015)
     for s in (-1, 1):
         with m.at(*(lambda p: (p[0], p[2]))(m.point(-L, 0, s * W)), m.frame[3] + (s * .35)): m.box(-1.15, 0, .12, H - .1, -.035, .035, "corrugated", tint, METAL)
 
@@ -437,11 +450,177 @@ def guardrail(m, pts):
         L = math.hypot(b[0] - a[0], b[1] - a[1]); y = math.atan2(-(b[1] - a[1]), b[0] - a[0])
         with m.at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, y):
             for h, r in ((.62, .055), (.74, .055)): m.tube([(-L / 2, h, 0), (L / 2, h, 0)], r, "metal", (.74, .75, .76), 8)
-            m.box(-L / 2, L / 2, .58, .80, .02, .05, "metal", (.70, .71, .72)); m.box(-.06, .06, 0, .82, .04, .16, "planks", (.7, .6, .5)); m.solid(-L / 2, L / 2, 0, .82, -.06, .1, METAL)
+            m.box(-L / 2, L / 2, .06, .80, .02, .05, "metal", (.70, .71, .72)); m.box(-.06, .06, 0, .82, .04, .16, "planks", (.7, .6, .5)); m.solid(-L / 2, L / 2, 0, .82, -.06, .11, METAL)
 
 
 def planter(m, x0, x1, z0, z1, h=.62):
     m.box(x0, x1, 0, h, z0, z1, "concrete", (.90, .87, .80), CONCRETE, .02); m.box(x0 + .1, x1 - .1, h, h + .02, z0 + .1, z1 - .1, "sand", (.6, .48, .4))
+
+
+# One print sheet for painted walls, textiles, posters and tilework. The build
+# uses Pillow with libraqm so Arabic is shaped once, independent of client fonts.
+def print_sheet(target, font):
+    from PIL import Image, ImageDraw, ImageFont
+    rng = random.Random(27)
+    ink, linen, red, leaf, gold = "#112431", "#ffeccc", "#d92f36", "#0a805e", "#ffb23e"
+    sheet = Image.new("RGB", (1024, 1024), ink)
+    for i in range(8):
+        bg = [ink, leaf, linen, red, ink, linen, ink, "#164d50"][i]
+        tile = Image.new("RGB", (512, 256), bg); d = ImageDraw.Draw(tile)
+        def diamond(x, y, r, c): d.polygon([(x-r,y),(x,y-r),(x+r,y),(x,y+r)],c)
+        def stitch(y):
+            for x in range(16,512,32):
+                for r,c in [(15,linen),(11,red),(7,ink),(3,gold)]: diamond(x,y,r,c)
+                for a in (-1,1): diamond(x+14*a,y-11,3,linen); diamond(x+14*a,y+11,3,linen)
+        if i < 2:
+            stitch(19); stitch(237)
+            body = "FREE PALESTINE" if not i else "فلسطين حرة"
+            f = ImageFont.truetype(font if not i else os.getenv("NOTO_KUFI_BOLD", "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf"), 100 if not i else 78)
+            x,y,w,h = d.textbbox((0,0),body,font=f); p = (256-(x+w)/2,126-(y+h)/2)
+            d.text((p[0]+4,p[1]+5),body,red if not i else ink,font=f); d.text(p,body,linen,font=f)
+            d.rectangle((42,199,470,207),red); d.rectangle((256,199,470,207),leaf if not i else gold)
+        elif i == 2:
+            d.ellipse((147,20,363,236),gold)
+            for k in range(3): d.polygon([(0,177+k*26),(110,140+k*37),(370,202+k*15),(512,142+k*33),(512,256),(0,256)], [leaf,"#205147",ink][k])
+            for j in range(10):
+                x=67+j*42; y=102-55*math.sin(j*.35)
+                d.line([(246,216),(262,158),(x, y)], ink, 12)
+                for _ in range(55):
+                    a=x+rng.randrange(-43,43); b=y+rng.randrange(-26,27)
+                    d.ellipse((a,b,a+19,b+9),rng.choice([leaf,ink,"#637739","#365341"]))
+            d.polygon([(205,223),(247,182),(229,125),(270,148),(270,195),(300,222)],ink)
+        elif i == 3:
+            d.ellipse((163,34,380,251),gold)
+            d.polygon([(72,212),(186,153),(117,52),(194,77),(264,130),(210,30),(281,62),(321,139),(370,117),(431,126),(377,143),(330,183),(257,201),(200,184),(104,237),(134,204)],linen)
+            d.ellipse((356,124,365,133),ink); d.line((386,128,451,70),ink,4)
+            for x in range(396,447,14): d.ellipse((x-8,498-x,x+3,523-x),leaf); d.ellipse((x,526-x,x+26,536-x),leaf)
+        elif i == 4:
+            for r,c in [(74,linen),(49,ink),(30,gold),(20,ink)]: diamond(117,126,r,c)
+            d.rectangle((178,113,443,139),linen)
+            for x in (210,224,390,410,430): d.rectangle((x,108,x+9,150 if x<300 else 184),gold)
+            stitch(20); stitch(235)
+        elif i == 5:
+            for r,c in [(194,leaf),(177,linen),(168,red)]: d.pieslice((256-r,32-r,256+r,32+r),0,180,c)
+            for k in range(24):
+                a=(k%8+.5)*math.pi/8; r=58+41*(k//8); x=256+r*math.cos(a); y=32+r*math.sin(a); d.ellipse((x-3,y-6,x+3,y+6),ink)
+        else:
+            for y in (19,237): stitch(y)
+            for x in range(0,513,64):
+                for y in (64,128,192):
+                    for r,c in [(31,red),(26,linen),(22,bg),(16,gold),(12,red),(6,ink)]: diamond(x,y,r,c)
+                    for a in (-1,1):
+                        for b in (-1,1): diamond(x+a*18,y+b*18,5,linen)
+        sheet.paste(tile,(512*(i%2),256*(i//2)))
+    sheet.save(target, lossless=True, method=6)
+
+
+def panel(m, i, x, y, z, w, h, yaw=0):
+    with m.at(x,z,yaw,y):
+        m.mesh([(-w/2,-h/2,0),(w/2,-h/2,0),(w/2,h/2,0),(-w/2,h/2,0)],[(0,1,2,3)],"print")
+        m.prims[-1]["tile"] = i
+
+
+def neighborhood(m):
+    pi = math.pi
+    for s in (-1,1):
+        a = -s*pi/2
+        # Corners, skirting, shadow rails and downpipes seal the floor joints.
+        for x in (14*s,25*s):
+            for z in (s-6,s+6):
+                m.box(x-.125,x+.125,0,6.12,z-.125,z+.125,"paint",CREAM,PLASTER)
+            m.box(x-.14,x+.14,5.86,5.99,s-6,s+6,"paint",CREAM)
+        for z in (s-6,s+6):
+            m.box(14*s,25*s,3.01,3.19,z-.14,z+.14,"paint",CREAM)
+        for x in (14.12*s,24.88*s):
+            for y in (2.90,5.95): m.box(x-.033,x+.033,y,y+.105,s-5.9,s+5.9,"oak",WALNUT)
+        for z in (s-5.88,s+5.88):
+            for y in (2.90,5.95): m.box(14.1*s,24.9*s,y,y+.105,z-.03,z+.03,"oak",WALNUT)
+        with m.at(13.89*s,0,a):
+            m.cyl(4.74,2.98,.05,.05,5.96,"y","metal",STEEL,8,METAL)
+            for h in (.4,2.75,4.9): m.cyl(4.74,h,.05,.068,.06,"y","paint",NAVY,8)
+            # Scalloped striped canvas over the entrance
+            for j in range(11):
+                x=1.64+j*.24; c=CREAM if j%2 else (TEAL if s<0 else CORAL)
+                m.mesh([(x,2.88,0),(x+.24,2.88,0),(x+.24,2.53,1.37),(x,2.53,1.37)],[(3,2,1,0),(0,1,2,3)],"fabric",c)
+                m.box(x,x+.24,2.39,2.54,1.35,1.38,"fabric",c)
+            for x in (1.7,4.2): m.tube([(x,2.28,0),(x,2.51,1.36)],.024,"metal",NAVY,6)
+            m.box(-4.55,-3.36,4.55,5.25,0,.38,"paint",CREAM,METAL,.03)
+            for j in range(8): m.box(-4.48,-3.44,4.62+j*.07,4.65+j*.07,.38,.4,"metal",DARK)
+            m.tube([(-4.42,4.55,.018),(-4.42,4.25,.018),(-4.85,4.25,.018),(-4.85,5.96,.018)],.035,"metal",STEEL,6)
+            m.cyl(-.4,5.45,2.56,.034,2.6,"y","metal",STEEL,8,METAL)
+            m.cyl(-.4,6.78,2.56,.075,.09,"y","paint",AMBER,8)
+            for j in range(4):
+                x=-4.17+j*.55
+                m.box(x,x+.49,3.53+.1*(j%3),4.23,2.61,2.63,"fabric",[CREAM,TEAL,CORAL,WHITE][j])
+        panel(m,6 if s<0 else 7,s*11.29,3.67,-.98*s,1.75,1.14,a)
+        panel(m,0 if s<0 else 1,13.87*s,4.58,.23*s,2.13,1.68,a)
+        panel(m,5 if s<0 else 4,13.87*s,1.47,.99*s,1.1,1.39,a)
+        panel(m,2 if s<0 else 3,25.13*s,4.65,-2.57*s,3.83,2.10,-a)
+        panel(m,1 if s<0 else 0,25.13*s,1.65,1.47 if s>0 else -.65,1.85 if s>0 else 3.4,1.27,-a)
+        # Wrapped fence murals and prints inside both homes.
+        for j,i in enumerate((2,0,5,4,1,3)):
+            panel(m,i,s*(-21+8.3*j),1.28,17.86*s,5.2,1.85,pi if s>0 else 0)
+        for i,x,y,z,w,h,r in [(2,17,4.74,-4.87,3.6,1.63,0),
+                              (4,19.21,4.68,-2,1.86,1.18,-pi/2),(1,20.11,1.76,.2,2.45,1.3,-pi/2)]:
+            if s<0: x,z,r=(-20.015 if i==4 else -20.31 if i==1 else -17),-z,r+pi
+            panel(m,(i+3)%6 if s<0 else i,x,y,z,w,h,r)
+        for y in (2.82,5.81):
+            for z in (-2.6,2.6):
+                m.cyl(17*s,y+.08,z,.29,.12,"y","paint",DARK,12,r2=.14)
+                m.cyl(17*s,y,z,.24,.045,"y","emissive",CREAM,12)
+        # Two strings with a shallow catenary and alternating pendants.
+        cable = [(x,4.85+1.49*(x/14)**2,s*3.8+x*.065) for x in range(-14,15)]
+        m.tube(cable,.018,"rubber",DARK,5)
+        for x,y,z in cable[1:-1]:
+            m.cyl(x,y-.065,z,.033,.13,"y","rubber",DARK,5)
+            m.cyl(x,y-.17,z,.068,.12,"y","emissive",(1,.56,.16),6,r2=.046)
+        # Market boxes, terracotta and prickly pear.
+        with m.at(s*12.3,s*6.95,a):
+            for j in (-1,1):
+                x=j*.94
+                m.cyl(x,.86,0,.20,.45,"y","paint",RUST,10,r2=.26)
+                m.cyl(x,1.07,0,.28,.075,"y","paint",CORAL,10)
+                m.solid(x-.24,x+.24,.62,1.11,-.24,.24,CONCRETE)
+                for k in (-1,0,1):
+                    u=x+k*.16; h=1.39-.16*abs(k)
+                    m.cyl(u,h,0,.114,.45,"y","paint",(.16,.36,.13),7,r2=.084)
+                    m.cyl(u,h+.25,0,.045,.09,"y","paint",CORAL,6)
+        for j in range(2):
+            x=s*(21.05+j*.85); z=s*7.5
+            with m.at(x,z,0 if s>0 else pi):
+                m.box(-.42,.42,0,.78,-.38,.38,"oak",CREAM,WOOD)
+                for y in (.08,.45,.76): m.box(-.43,.43,y,y+.05,-.39,.39,"planks",WALNUT)
+                for k in range(3 if j else 5):
+                    for l in range(2 if j else 4):
+                        r=.12 if j else .073
+                        u,v=(k-(1 if j else 2))*r*2.1,(l-(.5 if j else 1.5))*r*2.2
+                        c=(.14,.36,.04) if j else AMBER
+                        m.cyl(u,.825,v,r,.105,"y","paint",c,8,r2=r*.89)
+                        m.cyl(u,.895,v,r*.89,.035,"y","paint",c,8,r2=r*.4)
+                m.solid(-.42,.42,.78,.91,-.38,.38,WOOD)
+        # A pair of gnarly trunks behind the fences and one in each yard.
+        for x,z in [(30*s,14*s),(18*s,-19.5*s),(7*s,20*s)]:
+            m.cyl(x,1.28,z,.235,2.6,"y","planks",WALNUT,8,WOOD if abs(z)<18 else None,r2=.19)
+            for k in range(5):
+                b=k*2.4; u,v=math.cos(b),math.sin(b)
+                m.tube([(x,2.07,z),(x+u*.76,2.68,z+v*.76),(x+u*1.55,3.6+.3*u,z+v*1.55)],.11,"planks",WALNUT,6)
+        for k in range(4):
+            panel(m,6,s*13.862,2.96,(k*2.92-4.39)*s,2.88,.19,a)
+        for k in range(3):
+            panel(m,7,s*14.125,3.57,s*(2.76+k*.78),.76,.32,-a)
+        for j in range(9):
+            z=j*4-16
+            m.box(s*8.24,s*8.32,.003,.008,z-1.56,z+1.56,"paint",(.75,.53,.21))
+    for i,x,y,z,w,h in [(6,-16.85,.042,1.98,3.08,2.44),(7,17.7,.042,.3,2.38,3.38),(6,22,3.224,.4,3.18,3.98),(7,-23,3.224,-.5,3.18,3.98)]:
+        m.mesh([(x-w/2,y,z+h/2),(x+w/2,y,z+h/2),(x+w/2,y,z-h/2),(x-w/2,y,z-h/2)],[(0,1,2,3)],"print")
+        m.prims[-1]["tile"] = i
+    panel(m,4,-23.48,1.68,9.83,1.45,1.06,pi/2)
+    panel(m,5,-21.9,1.61,5.13,2,1.25)
+    panel(m,3,18.8,1.65,6.87,1.96,1.3,pi)
+    panel(m,2,-18.7,1.54,-7.13,4.9,2.35,pi)
+    panel(m,0,21.4,4.6,7.13,5.83,2.3)
+    panel(m,1,-18.25,4.6,5.13,3.44,1.82)
+    panel(m,3,16.13,4.6,-5.13,3.7,1.95,pi)
 
 
 def build():
@@ -471,32 +650,32 @@ def build():
     with m.at(-1.9, -4.0, math.radians(-82)): bus(m)
     with m.at(3.5, 5.4, math.radians(100)): truck(m)
     # North lane
-    m.prop("covered_car", -5.6, -14.4, .35, solid=[(-.95, .95, 0, .95, -2.2, 2.2), (-.8, .8, .9, 1.45, -1.2, 1.3)], mat=METAL)
+    m.prop("covered_car", -5.6, -14.4, .35, solid=[(-.90, .90, 0, 1.04, -2.2, 2.2), (-.8, .8, .99, 1.39, -1.22, 1.3), (-.78,.78,1.03,1.18,-2.08,-1.21)], mat=METAL)
     crate(m, 6.6, -13.2, 1.15, .2, label="TEST LOT 07"); crate(m, 7.7, -12.5, .85, -.3); crate(m, 6.75, -13.1, .75, .5, 1.15)
-    m.prop("concrete_road_barrier_02", 2.2, -11.6, .15, solid=[(-1.0, 1.0, 0, .85, -.28, .28)], mat=CONCRETE); m.prop("concrete_road_barrier_02", -10.2, -12.2, 1.35, solid=[(-1.0, 1.0, 0, .85, -.28, .28)], mat=CONCRETE)
-    guardrail(m, [(-9, -16.6), (-5, -17.35), (0, -17.55), (5, -17.35), (9, -16.6)])
-    crate(m, -18.5, -10.6, 1.1, .1, label="BENTO 12"); crate(m, -17.3, -10.9, .8, .5); planter(m, -22.8, -19.9, -13.2, -12.2)
+    m.prop("concrete_road_barrier_02", 2.2, -11.6, .15, solid=[(-.78, .78, 0, 1.10, -.22, .22)], mat=CONCRETE); m.prop("concrete_road_barrier_02", -10.2, -12.2, 1.35, solid=[(-.78, .78, 0, 1.10, -.22, .22)], mat=CONCRETE)
+    guardrail(m, [(-9, -17.79), (0, -17.79), (9, -17.79)])
+    crate(m, -18.5, -10.6, 1.1, .1, label="BENTO 12"); crate(m, -17.44, -10.9, .8, .5); planter(m, -22.8, -19.9, -13.2, -12.2)
     crate(m, 20.8, -10.4, 1.1, -.15, label="TEST LOT 12"); crate(m, 20.9, -11.6, 1.1, .05)
     # South lane
     with m.at(-4.6, 14.2, math.radians(12)): container(m, (.80, .30, .16), "BENTO 0-7")
-    crate(m, -8.9, 13.0, 1.0, .2, label="FRAGILE BOTS"); crate(m, -9.5, 14.2, 1.0, -.1); crate(m, -9.2, 13.6, .8, .4, 1.0)
-    guardrail(m, [(9, 16.6), (5, 17.35), (1, 17.55)])
-    m.prop("concrete_road_barrier_02", 9.9, 12.4, 1.75, solid=[(-1.0, 1.0, 0, .85, -.28, .28)], mat=CONCRETE)
-    crate(m, 18.6, 10.8, 1.1, .1, label="TEST LOT 03"); crate(m, 17.4, 11.1, .8, .5); planter(m, 19.9, 22.8, 13.4, 14.4)
+    crate(m, -10.1, 13.0, 1.0, .1, label="FRAGILE BOTS"); crate(m, -10.27, 14.12, 1.0, -.1); crate(m, -10.2, 13.6, .8, .4, 1.0)
+    guardrail(m, [(9, 17.79), (1, 17.79)])
+    m.prop("concrete_road_barrier_02", 9.9, 12.4, 1.75, solid=[(-.78, .78, 0, 1.10, -.22, .22)], mat=CONCRETE)
+    crate(m, 18.6, 10.8, 1.1, .1, label="TEST LOT 03"); crate(m, 17.54, 11.1, .8, .5); planter(m, 19.9, 22.8, 13.4, 14.4)
     crate(m, -19.4, 14.4, 1.1, .2); crate(m, -18.2, 14.8, .85, -.3)
     # Yards
     planter(m, -12.9, -11.7, -8.6, -5.4); planter(m, 11.7, 12.9, 5.4, 8.6)
-    m.prop("wooden_picnic_table", -29.3, 6.4, .3, solid=[(-.9, .9, 0, .75, -.7, .7)], mat=WOOD)
-    m.prop("exterior_aircon_unit", -25.45, -.6, -math.pi / 2, solid=[(-.45, .45, 0, .8, -.2, .2)], mat=METAL)
-    m.prop("fire_hydrant", -10.3, 9.6, .4, y=.06, solid=[(-.16, .16, 0, .8, -.16, .16)], mat=METAL); m.prop("metal_trash_can", 10.4, -7.2, 0, y=.06, solid=[(-.25, .25, 0, .9, -.25, .25)], mat=METAL)
-    m.prop("plastic_crate_01", 8.2, -11.3, .4); m.prop("cardboard_box_01", -8.2, 12.2, .8)
+    m.prop("wooden_picnic_table", -29.3, 6.4, .3, solid=[(-1.12, 1.12, 0, .745, -1.51, 1.51)], mat=WOOD)
+    m.prop("exterior_aircon_unit", -25.34, -.6, -math.pi / 2, solid=[(-.4, .4, 0, .915, -.19, .19)], mat=METAL)
+    m.prop("fire_hydrant", -10.3, 9.6, .4, y=.06, solid=[(-.44, .44, 0, .78, -.16, .16)], mat=METAL); m.prop("metal_trash_can", 10.4, -7.2, 0, y=.06, solid=[(-.86, .92, 0, .91, -.29, .29)], mat=METAL)
+    m.prop("plastic_crate_01", 8.2, -11.3, .4); m.prop("cardboard_box_01", -10.42, 12.13, .8, solid=[(-.19,.19,0,.34,-.26,.26)])
     # Vegetation
-    for i, (id, x, z, s) in enumerate([("quiver_tree_01", -31.6, -15.6, 1.0), ("quiver_tree_02", 31.4, 15.8, 1.0), ("quiver_tree_02", -29.8, 15.9, .9), ("quiver_tree_01", 29.6, -16.2, .9),
+    for i, (id, x, z, s) in enumerate([
         ("wild_rooibos_bush", -12.3, -7.9, 1.0), ("wild_rooibos_bush", -12.3, -6.3, 1.01), ("wild_rooibos_bush", 12.3, 6.2, 1.01), ("wild_rooibos_bush", 12.3, 7.8, 1.01), ("wild_rooibos_bush", -21.9, -12.7, 1.16), ("wild_rooibos_bush", -20.7, -12.7, 1.16), ("wild_rooibos_bush", 21.0, 13.9, 1.16), ("wild_rooibos_bush", 22.1, 13.9, 1.16),
         ("wild_rooibos_bush", -32.0, -4.5, 1.45), ("wild_rooibos_bush", 32.0, 6.8, 1.45), ("wild_rooibos_bush", -32.1, 9.2, 1.45), ("wild_rooibos_bush", 31.9, -7.5, 1.45)]):
-        m.prop(id, x, z, i * 1.7, y=.6 if abs(x) in (12.3, 21.9, 20.7, 21.0, 22.1) else 0, scale=s)
-        if id.startswith("quiver"): m.solid(x - .18, x + .18, 0, 3, z - .18, z + .18, WOOD)
-    for i, (x, z) in enumerate([(-28, -10.5), (28.5, 10.2), (-26.4, -15.5), (26.6, 16), (-13.2, 16.4), (12.6, -16.4), (-31.5, 13), (31.2, -12.4)]): m.prop(("rock_07", "rock_09")[i % 2], x, z, i * 2.1, scale=.8 + .12 * (i % 3), solid=[(-.35, .35, 0, .35, -.35, .35)], mat=CONCRETE)
+        m.prop(id, x, z, (i+4) * 1.7, y=.6 if abs(x) in (12.3, 21.9, 20.7, 21.0, 22.1) else 0, scale=s)
+
+    for i, (x, z) in enumerate([(-28, -10.5), (28.5, 10.2), (-26.4, -15.5), (26.6, 16), (-13.2, 16.4), (12.6, -16.4), (-31.5, 13), (31.2, -12.4)]): m.prop(("rock_07", "rock_09")[i % 2], x, z, i * 2.1, scale=.8 + .12 * (i % 3))
     # Street lamps
     for x, z, a in ((-10.4, -9.6, 0), (10.4, 9.8, math.pi)):
         with m.at(x, z, a): m.cyl(0, 2.2, 0, .06, 4.4, "y", "metal", (.16, .17, .18), 12, METAL); m.tube([(0, 4.3, 0), (.25, 4.62, 0), (.7, 4.72, 0), (1.15, 4.68, 0)], .04, "metal", (.16, .17, .18), 8); m.cyl(1.25, 4.6, 0, .2, .14, "y", "metal", (.16, .17, .18), 16, r2=.08); m.cyl(1.25, 4.515, 0, .15, .03, "y", "emissive", (1, .85, .6), 16)
@@ -507,6 +686,7 @@ def build():
         m.box(-5.1, 5.1, 3.0, 6.5, -.1, .08, "paint", NAVY, None, .03); m.box(-5.2, 5.2, 6.5, 6.62, -.16, .2, "paint", CORAL, None, .02); m.box(-5.2, 5.2, 2.9, 3.0, -.16, .2, "paint", CORAL, None, .02)
         m.text("BLOCK ZERO", 0, 5.35, .16, 1.32, "+z", "neon", (1, .36, .16), .03, tube=.028); m.text("POPULATION", -1.15, 3.72, .16, .62, "+z", "neon", (.15, .85, .92), .03, tube=.018)
         m.box(2.0, 4.3, 3.25, 4.4, .08, .13, "paint", (.02, .03, .04), None, .02)
+    neighborhood(m)
     return m
 
 
@@ -524,7 +704,7 @@ MANNEQUINS = [[-12.4, .03, -1.0, -90], [-12.6, .03, 3.4, -60], [12.5, .03, 1.4, 
 def waypoints(m):
     """Extra navigation points where the 1.2 m grid is too coarse: stairs and vehicle aisles."""
     pts = [(x, 0, -6.2) for x in (-14.7, -15.6)] + [(-15.1 - k * 5 / 5, k * 3.2 / 5, -6.2) for k in range(1, 5)] + [(x, FLOOR2, -6.2) for x in (-20.6, -21.6)]
-    pts += [(x, 0, 6.15) for x in (24.65, 24.4)] + [(24.3 - k, k * 3.2 / 5, 6.15) for k in range(1, 5)] + [(x, FLOOR2, 6.15) for x in (18.8, 17.8)]
+    pts += [(21.7, .02, 4.57), (23, .02, 4.57)] + [(24.43, .02, z) for z in (3.6, 4.6, 5.36, 6.15)] + [(24.3 - k, k * 3.2 / 5, 6.15) for k in range(1, 5)] + [(x, FLOOR2, 6.15) for x in (18.8, 17.8)]
     pts += [(-14, FLOOR2, 1.6), (-19.95, FLOOR2, -.9), (14, FLOOR2, -1.8), (19.3, FLOOR2, .9), (-20.4, 0, -2.35), (20.2, 0, -2.9), (20.2, 0, 3.5), (-19, 0, 5), (18.9, 0, -5), (-14, 0, -2.9), (14, 0, 3), (-22.65, 0, .6)]
     with m.at(-1.9, -4.0, math.radians(-82)):
         pts += [m.point(x, .42 if x > -5.2 else .2, 0) for x in (-6.4, -5.6, -4.6, -3.6, -2.6, -1.6, -.6, .4, 1.4, 2.4, 3.3)] + [m.point(3.7, .42, z) for z in (.5, 1.1)] + [m.point(3.7, 0, z) for z in (1.9, 2.6)]
@@ -536,20 +716,25 @@ def waypoints(m):
 def manifest(m):
     return dict(waypoints=waypoints(m), uvScale=32,
         id="testsite", name="Test Site", version=1, blurb="A nuclear-age cul-de-sac wired for war games.",
-        size=[66, 36], bounds=[[-33, 0, -18], [33, 14, 18]], sun=dict(dir=SUN, color=[1.0, .80, .56], intensity=6.0),
+        size=[66, 36], bounds=[[-33, 0, -18], [33, 14, 18]], sun=dict(dir=SUN, color=[1.0, .715, .43], intensity=7.2),
         haze=dict(color=[.86, .72, .60], density=.0048), exposure=1.0,
         files=dict(world="world.glb", light="light.webp", sky="sky.webp", collision=None, navmesh="navmesh.json"), light=dict(scale=6),
         colliders=m.colliders, spawns=SPAWNS, hardpoints=HARDPOINTS, mannequins=MANNEQUINS,
         sign=dict(p=[3.15, 3.825, -18.1], yaw=0, size=[2.1, 1.0]),
         indoor=[[-25, -.2, -7, -14, 6.1, 5], [-23.6, -.2, 5, -15, 3, 11], [14, -.2, -5, 25, 6.1, 7]],
         zones=[["Coral House", -25, -14, -7, 5], ["Garage", -23.6, -15, 5, 11], ["Teal House", 14, 25, -5, 7], ["Neon Lane", -14, 14, -18, -9.6], ["Bento Yard", -14, 14, 9.6, 18], ["Center", -11, 11, -9.6, 9.6], ["Alpha Yard", -33, -25, -18, 18], ["Bravo Patio", 25, 33, -18, 18]],
-        cameras=dict(menu=[[-9.5, 5.4, 15.5], [1.2, 1.6, -3.5]], overview=[[-14.5, 9.5, 16.8], [2.5, .6, -3.0]]))
+        cameras=dict(views=[
+            [[-9.2, 4.45, 11.8], [0, 2.66, -4.5]], [[8.6, 3.1, -10.6], [-6.8, 2.7, .6]],
+            [[-7.8, 1.7, 6], [-1.5, 2.7, -8]], [[9, 6, 13], [-11, 2.4, -3]],
+            [[-8.3, 1.6, -10], [1, 2, -4]]], menu=[[-9.5, 5.4, 15.5], [1.2, 1.6, -3.5]], overview=[[-14.5, 9.5, 16.8], [2.5, .6, -3.0]]))
 
 
-SUN = [0.60, 0.47, 0.66]  # toward the sun, normalised below
+SUN = [0.60, 0.36, 0.66]  # toward the sun, normalised below
 _l = math.sqrt(sum(v * v for v in SUN)); SUN = [round(v / _l, 5) for v in SUN]
 
 if __name__ == "__main__":
+    if "--atlas" in sys.argv:
+        print_sheet(*sys.argv[2:]); sys.exit()
     out = os.path.join(os.path.dirname(__file__), "../../public/blockzero/maps/testsite/manifest.json")
     m = build()
     with open(out, "w") as f: json.dump(manifest(m), f, separators=(",", ":"))
