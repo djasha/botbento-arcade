@@ -59,6 +59,11 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     renderer.setRenderTarget(target); renderer.clear();
     renderer.render(scenes.world, camera);
     if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
+    const o = draw.overlay;
+    if (o) {
+      const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
+      renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(o.scene, o.camera); target.viewport.set(0, 0, target.width, target.height);
+    }
     const glow = settings.bloom !== false && high;
     if (glow) {
       down.uniforms.cut.value = 1.7;
@@ -70,6 +75,6 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     pass(grade, null);
   }
   resize();
-  return Object.assign(draw, { uniforms: u, target, resize,
+  return Object.assign(draw, { uniforms: u, target, resize, overlay: null,
     dispose() { target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }
