@@ -1,11 +1,20 @@
-import { validBuild } from "./fps-protocol.js";
+import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
 
 // Private, self-reported cloud saves. Never use these counters to award a
 // verified leaderboard score or use the cosmetic badge for authorization.
 const initial = {
   displayName:"Operator",badge:"",xp:0,rank:1,kills:0,deaths:0,wins:0,builds:[],
+  operatorId:0,skins:{},achievements:[],
   settings:{fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",audio:1}
 };
+// Lane A career IDs. A selected finish must have its achievement in the
+// merged save. Keep the wire IDs stable when display names change.
+const unlocks = new Map(Object.entries({
+  carbon:"arrival",mesa:"rifle",tide:"breeze",terrace:"terrace",night:"patience",
+  olive:"roots",tatreez:"stitch",keffiyeh:"together",watermelon:"slice",key:"return",
+  mosaic:"tree",sunbird:"flight",dusk:"horizon",flag:"raise",gold:"legend"
+}));
+const awards = new Set(unlocks.values());
 const object=x=>x && typeof x==="object" && !Array.isArray(x);
 const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
 const settingsRules={
@@ -18,10 +27,28 @@ const settingsRules={
 const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new TextEncoder().encode(x).length<=max;
 export function mergeProfile(current,patch) {
   if (!object(patch)) return null;
-  const next=structuredClone(current??initial);
+  const next=structuredClone({...initial,...current});
+  // Resolve achievements first regardless of the order of PATCH fields.
+  if (Object.hasOwn(patch,"achievements")) {
+    const ids=patch.achievements;
+    if (!Array.isArray(ids) || ids.length>awards.size || !ids.every(id=>awards.has(id)) ||
+        new Set(ids).size!==ids.length) return null;
+    next.achievements=[...new Set([...next.achievements,...ids])];
+  }
   for (const [key,value] of Object.entries(patch)) {
     if (!Object.hasOwn(initial,key)) return null;
-    if (key==="settings") {
+    if (key==="achievements") continue;
+    if (key==="operatorId") {
+      if (!validOperator(value)) return null;
+      next.operatorId=value;
+    } else if (key==="skins") {
+      if (!object(value) || Object.keys(value).length>KNIFE+1) return null;
+      for (const [id,skin] of Object.entries(value)) {
+        if (!/^(?:[0-9]|1[0-5])$/.test(id)) return null;
+        if (skin!=="factory" && (!unlocks.has(skin) || !next.achievements.includes(unlocks.get(skin)))) return null;
+        next.skins[id]=skin;
+      }
+    } else if (key==="settings") {
       if (!object(value)) return null;
       for (const [setting,v] of Object.entries(value)) {
         if (!Object.hasOwn(settingsRules,setting) || !settingsRules[setting](v)) return null;

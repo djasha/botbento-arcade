@@ -5,7 +5,7 @@ import { directory, internalDirectory, managedRoom, regionFor } from "./fps-dire
 import { handleFpsProfile } from "./fps-profile.js";
 export { FpsProfile } from "./fps-profile.js";
 
-const { EVENTS:E, BUTTONS:B, TICK_RATE:HZ, ENTITY_BYTES, HEADER_BYTES } = wire;
+const { EVENTS:E, HIT_ZONE:Z, BUTTONS:B, TICK_RATE:HZ, ENTITY_BYTES, HEADER_BYTES } = wire;
 const GRACE=20000, IDLE=900000, CELL=8, HISTORY=31; // current sample plus 30 previous ticks
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -15,35 +15,52 @@ export const modes = {
   tdm:{seconds:420,goal:50}, ffa:{seconds:360,goal:25}, hardpoint:{seconds:420,goal:200},
   domination:{seconds:420,goal:200}, br:{seconds:600,goal:1},
 };
-// Wire-order Block Zero Gunsmith table. Head damage is absolute.
+// Wire-order Block Zero Gunsmith table. Zone damages are absolute before falloff and tier bonuses.
 export const weapons = [
-  {id:"bx14", name:"BX-14 Carbine", ads:.21, recoilPitch:.62, damage:28, head:45, falloff:[22,48], minDamage:.7, rpm:720, mag:30, reload:2.05, empty:2.45},
-  {id:"koi9", name:"Koi-9 PDW", ads:.15, recoilPitch:.42, damage:22, head:34, falloff:[12,30], minDamage:.6, rpm:920, mag:36, reload:1.75, empty:2.1},
-  {id:"breach12", name:"Breach-12", ads:.2, recoilPitch:3.2, damage:18, head:24, falloff:[7,19], minDamage:.28, rpm:78, mag:6, reload:.52, empty:.52, pellets:8},
-  {id:"longbow", name:"Longbow .338", ads:.31, recoilPitch:3.4, damage:112, head:150, falloff:[80,160], minDamage:.9, rpm:48, mag:5, reload:2.7, empty:3.05},
-  {id:"m9", name:"M9 Bento", ads:.13, recoilPitch:1.25, damage:32, head:54, falloff:[16,34], minDamage:.62, rpm:450, mag:15, reload:1.35, empty:1.6},
-  {id:"vector", name:"Vector-S", ads:.14, recoilPitch:.5, damage:19, head:30, falloff:[11,26], minDamage:.58, rpm:1100, mag:24, reload:1.6, empty:1.9},
-  {id:"ak47x", name:"AK-47X Vanguard", damage:36, head:105, falloff:[34,75], minDamage:.74,
+  {id:"bx14", name:"BX-14 Carbine", ads:.21, recoilPitch:.62, damage:28, head:45, limb:24, falloff:[22,48], minDamage:.7, rpm:720, mag:30, reload:2.05, empty:2.45},
+  {id:"koi9", name:"Koi-9 PDW", ads:.15, recoilPitch:.42, damage:22, head:34, limb:19, falloff:[12,30], minDamage:.6, rpm:920, mag:36, reload:1.75, empty:2.1},
+  {id:"breach12", name:"Breach-12", ads:.2, recoilPitch:3.2, damage:18, head:24, limb:15, falloff:[7,19], minDamage:.28, rpm:78, mag:6, reload:.52, empty:.52, pellets:8, reloadStart:.42, reloadEnd:.5},
+  {id:"longbow", name:"Longbow .338", ads:.31, recoilPitch:3.4, damage:112, head:150, limb:72, falloff:[80,160], minDamage:.9, rpm:48, mag:5, reload:2.7, empty:3.05},
+  {id:"m9", name:"M9 Bento", ads:.13, recoilPitch:1.25, damage:32, head:54, limb:27, falloff:[16,34], minDamage:.62, rpm:450, mag:15, reload:1.35, empty:1.6},
+  {id:"vector", burstDelay:.18, name:"Vector-S", ads:.14, recoilPitch:.5, damage:19, head:30, limb:16, falloff:[11,26], minDamage:.58, rpm:1100, mag:24, reload:1.6, empty:1.9},
+  {id:"ak47x", name:"AK-47X Vanguard", damage:36, head:105, limb:28, falloff:[34,75], minDamage:.74,
     rpm:600, mag:30, reload:2.35, empty:2.8, ads:.24, recoilPitch:1.12},
-  {id:"scout", name:"Scout MK-II", damage:72, head:145, falloff:[72,155], minDamage:.82,
+  {id:"scout", name:"Scout MK-II", damage:72, head:145, limb:60, falloff:[72,155], minDamage:.82,
     rpm:68, mag:8, reload:2.15, empty:2.55, ads:.16, move:1.09, adsMove:.84, recoilPitch:2.3},
-  {id:"deagle", name:"Deagle .50", damage:54, head:115, falloff:[24,55], minDamage:.68,
+  {id:"deagle", name:"Deagle .50", damage:54, head:115, limb:43, falloff:[24,55], minDamage:.68,
     rpm:240, mag:7, reload:1.8, empty:2.1, ads:.16, recoilPitch:3.1},
+  {id:"tern", name:"Tern-5", damage:31, head:45, limb:26, falloff:[30,60], minDamage:.75,
+    rpm:960, mag:30, reload:2.15, empty:2.5, ads:.21, adsMove:.66, recoilPitch:.44, burstDelay:.2},
+  {id:"osprey", name:"Osprey-7", damage:45, head:76, limb:36, falloff:[38,80], minDamage:.78,
+    rpm:400, mag:20, reload:2.4, empty:2.85, ads:.26, move:.95, adsMove:.56, recoilPitch:1.45},
+  {id:"wasp", name:"Wasp .45", damage:30, head:44, limb:25, falloff:[14,34], minDamage:.62,
+    rpm:640, mag:25, reload:1.85, empty:2.2, ads:.16, move:1.04, adsMove:.8, recoilPitch:.46},
+  {id:"nightjar", name:"Nightjar", damage:26, head:40, limb:22, falloff:[15,36], minDamage:.66,
+    rpm:760, mag:20, reload:1.8, empty:2.15, ads:.17, move:1.03, adsMove:.78, recoilPitch:.5, suppressed:true},
+  {id:"gale12", name:"Gale-12", damage:12, head:17, limb:10, falloff:[7,18], minDamage:.28,
+    rpm:210, mag:7, reload:.44, empty:.44, ads:.19, move:1.02, adsMove:.78, recoilPitch:2.4, pellets:8, spreadCone:.122, reloadStart:.34, reloadEnd:.36},
+  {id:"heron", name:"Heron DMR", damage:52, head:96, limb:40, falloff:[55,120], minDamage:.84,
+    rpm:270, mag:12, reload:2.2, empty:2.6, ads:.26, move:.97, adsMove:.58, recoilPitch:1.9},
+  // Slot 15 shares the quick-melee cone, line of sight and cooldown.
+  {id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true},
 ];
 export function weaponStats(slot,bits=0) {
   if (!wire.validAttachments(slot,bits)) return null;
   const w=weapons[slot], mag=bits>>9, muzzle=bits>>3&7, grip=bits>>6&7;
+  if (slot===wire.KNIFE) return {...w};
   const reloadScale=mag===1?1.06:mag===2?.75:1;
   return {...w, mag:mag===1?Math.round(w.mag*1.35):w.mag,
     reloadTicks:Math.ceil(w.reload*reloadScale*HZ), emptyTicks:Math.ceil(w.empty*reloadScale*HZ),
-    suppressed:muzzle===1, falloff:w.falloff.map(v=>v*(muzzle===1?.88:1)),
+    suppressed:!!w.suppressed || muzzle===1, falloff:w.falloff.map(v=>v*(muzzle===1?.88:1)),
     ads:w.ads*(grip===2?.8:1), recoilPitch:w.recoilPitch*(grip===1?.8:1)*(muzzle===2?.75:1),
     spread:grip===3?.7:1, optic:bits&7};
 }
-export function weaponDamage(w,head,distance) {
+export function weaponDamage(w,zone,distance) {
+  if (w.id==="knife") return distance<w.range?w.damage:0;
   const near=w.falloff[0], far=w.falloff[1];
   const scale=1-(1-w.minDamage)*clamp((distance-near)/(far-near),0,1);
-  return Math.max(1,Math.round((head?w.head:w.damage)*scale));
+  const base=zone===true || zone===Z.HEAD?w.head:zone===Z.LIMB?w.limb:w.damage;
+  return Math.max(1,Math.round(base*scale));
 }
 
 // Convert the renderer's centre/half-extent colliders to server AABBs once.
@@ -82,9 +99,28 @@ export function coverBox({x,y,z,yaw}) {
 function overlaps(b,x,z) {
   return x>b[0]-.32 && x<b[3]+.32 && z>b[2]-.32 && z<b[5]+.32;
 }
+// A movement query only needs colliders within the player radius. Use a
+// room-local index for the static layout and fall back to the full list
+// while temporary cover is deployed. Prediction uses the same narrow phase.
+function movementGrid(boxes) {
+  const grid=new Map();
+  for (const b of boxes) {
+    for (let x=Math.floor((b[0]-.32)/CELL);x<=Math.floor((b[3]+.32)/CELL);x++) {
+      for (let z=Math.floor((b[2]-.32)/CELL);z<=Math.floor((b[5]+.32)/CELL);z++) {
+        const key=x+z*1024;
+        if (!grid.has(key)) grid.set(key,[]);
+        grid.get(key).push(b);
+      }
+    }
+  }
+  return {grid,count:boxes.length};
+}
+const emptyCell=[];
 function clearance(map,x,y,z,h) {
   let floor=0;
-  for (const b of map.boxes) {
+  const boxes=map.movement?.count===map.boxes.length ?
+    map.movement.grid.get(Math.floor(x/CELL)+Math.floor(z/CELL)*1024)??emptyCell : map.boxes;
+  for (const b of boxes) {
     if (b[1]>=y+h || !overlaps(b,x,z)) continue;
     if (b[4]>y+.46) return -1;
     floor=Math.max(floor,b[4]);
@@ -133,7 +169,9 @@ export function movePlayer(p,input,map) {
 
 // All ray parameters are distances along a normalized direction.
 export function wallDistance(map,x,y,z,dx,dy,dz,limit=Infinity) {
+  const endY=dy?y+dy*limit:y, minY=Math.min(y,endY), maxY=Math.max(y,endY);
   for (const b of map.boxes) {
+    if (b[4]<minY || b[1]>maxY) continue;
     let near=0, far=limit;
     if (!dx) { if (x<b[0] || x>b[3]) continue; }
     else {
@@ -147,8 +185,7 @@ export function wallDistance(map,x,y,z,dx,dy,dz,limit=Infinity) {
       far=Math.min(far,((dz>0?b[5]:b[2])-z)/dz);
       if (near>far) continue;
     }
-    if (!dy) { if (y<b[1] || y>b[4]) continue; }
-    else {
+    if (dy) {
       near=Math.max(near,((dy>0?b[1]:b[4])-y)/dy);
       far=Math.min(far,((dy>0?b[4]:b[1])-y)/dy);
     }
@@ -160,19 +197,30 @@ function sphere(x,y,z,dx,dy,dz,r) {
   const b=x*dx+y*dy+z*dz, c=x*x+y*y+z*z-r*r, disc=b*b-c;
   return c<=0 ? 0 : disc<0 || b>=0 ? Infinity : -b-Math.sqrt(disc);
 }
-// Exact vertical capsule = finite cylinder with spherical end caps.
-export function hitDistance(x,y,z,dx,dy,dz,crouch,out) {
-  const top=crouch?.72:1.15, low=.34, r=.31;
-  const head=sphere(x,y-(crouch?1.1:1.64),z,dx,dy,dz,.19);
-  const a=dx*dx+dz*dz, b=x*dx+z*dz, c=x*x+z*z-r*r;
-  let body=Math.min(sphere(x,y-low,z,dx,dy,dz,r),sphere(x,y-top,z,dx,dy,dz,r));
+// Vertical capsules share the ray's horizontal projection. Reject rays outside
+// the widest cylinder before testing either end cap or the head sphere.
+function capsule(x,y,z,dx,dy,dz,a,b,r2,low,top,r) {
+  const c=r2-r*r;
+  if (c<=0 && y>=low && y<=top) return 0;
   if (a>0 && b*b>=a*c) {
     const t=(-b-Math.sqrt(b*b-a*c))/a;
-    if (t>=0 && y+t*dy>=low && y+t*dy<=top) body=Math.min(body,t);
+    if (t>=0 && y+t*dy>=low && y+t*dy<=top) return t;
   }
-  if (c<=0 && y>=low && y<=top) body=0;
-  out.head=head<body;
-  return Math.min(head,body);
+  return Math.min(sphere(x,y-low,z,dx,dy,dz,r),sphere(x,y-top,z,dx,dy,dz,r));
+}
+export function hitDistance(x,y,z,dx,dy,dz,crouch,out) {
+  const a=dx*dx+dz*dz, b=x*dx+z*dz, r2=x*x+z*z, c=r2-.31*.31;
+  out.head=false; out.zone=0;
+  if (c>0 && (b>=0 || b*b<a*c)) return Infinity;
+  const head=sphere(x,y-(crouch?1.1:1.64),z,dx,dy,dz,.19);
+  const torso=capsule(x,y,z,dx,dy,dz,a,b,r2,crouch?.62:.98,crouch?.72:1.15,.31);
+  const limb=capsule(x,y,z,dx,dy,dz,a,b,r2,.19,crouch?.49:.85,.19);
+  const first=Math.min(head,torso,limb);
+  if (first!==Infinity) {
+    out.head=first===head;
+    out.zone=out.head?Z.HEAD:first===torso?Z.TORSO:Z.LIMB;
+  }
+  return first;
 }
 function visible(map,a,b,smokes,y=a.y+(a.crouch?1.1:1.6)) {
   const dx=b.x-a.x, dz=b.z-a.z, dy=b.y+1-y;
@@ -331,7 +379,7 @@ export class FpsRoom {
     this.mode=mode; this.room=room; this.random=random; this.now=now;
     this.nav=navigation(this.map);
     this.layout=this.map;
-    this.map={...this.layout,boxes:this.layout.boxes.slice()};
+    this.map={...this.layout,boxes:this.layout.boxes.slice(),movement:movementGrid(this.layout.boxes)};
     this.covers=[];
     this.br=mode==="br"; this.solo=this.br || mode==="ffa";
     const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
@@ -439,9 +487,9 @@ export class FpsRoom {
   broadcast(data) {
     for (const c of this.clients.values()) if (c.joined) this.send(c,data);
   }
-  event(event,actor=0,target=0,value=0,seq=0,pos=null) {
+  event(event,actor=0,target=0,value=0,seq=0,pos=null,zone=0) {
     const p=this.eventData, v=this.events[event===E.SMOKE_DEPLOY?2:pos?1:0];
-    p.event=event; p.actor=actor; p.target=target; p.value=value; p.seq=seq;
+    p.event=event; p.zone=zone; p.actor=actor; p.target=target; p.value=value; p.seq=seq;
     if (pos) { p.x=pos.x; p.y=pos.y; p.z=pos.z; p.radius=pos.radius; p.duration=pos.duration; }
     wire.writeEvent(v,p);
     this.broadcast(v.buffer);
@@ -693,18 +741,19 @@ export class FpsRoom {
       if (msg.buttons&B.frag && !(p.input.buttons&B.frag)) p.utility=msg.utility??wire.UTILITY.frag;
       p.pendingButtons|=msg.buttons & ~p.input.buttons;
       p.input.moveX=msg.moveX; p.input.moveZ=msg.moveZ; p.input.buttons=msg.buttons;
-      if (p.weapon!==msg.weaponSlot) { p.reloadEnd=0; p.weapon=msg.weaponSlot; }
+      if (p.weapon!==msg.weaponSlot) { p.reloadEnd=0; p.burst=0; p.weapon=msg.weaponSlot; }
     } else if (msg.type===wire.MSG_C2S_SHOT && msg.seq>p.shotSeq && msg.seq===p.seq) {
       p.shotSeq=msg.seq;
       this.shoot(p,msg);
     }
   }
-  damage(p,q,amount,head=false,seq=0) {
+  damage(p,q,amount,zone=Z.TORSO,seq=0) {
+    const head=zone===Z.HEAD || zone===true;
     if (this.ended || !q.hp || q.away) return;
     const hp=Math.min(q.hp,Math.round(amount));
     if (!hp) return;
     q.hp-=hp; q.regenAt=this.serverTick+4.5*HZ; q.healUnits=0;
-    if (p) this.event(head?E.HEADSHOT:E.HIT_CONFIRM,p.id,q.id,hp,seq);
+    if (p) this.event(head?E.HEADSHOT:E.HIT_CONFIRM,p.id,q.id,hp,seq,null,zone);
     if (q.hp) return;
     const listener=this.br && this.clients.get(q.socket);
     // Revoke live senders now. On the elimination snapshot the controller
@@ -712,7 +761,7 @@ export class FpsRoom {
     if (listener?.enabled) this.voiceState(listener,{enabled:0,channel:listener.channel,speaking:0});
     q.deaths++; q.streak=0; q.respawn=this.serverTick+HZ*3;
     q.input.buttons=q.input.moveX=q.input.moveZ=q.pendingButtons=0;
-    this.event(E.KILL,p?.id,q.id,head?1:0,seq);
+    this.event(E.KILL,p?.id,q.id,head?1:0,seq,null,zone);
     if (!p || p===q) return;
     p.kills++; p.streak++;
     if (this.br && p.tier<3) {
@@ -732,7 +781,7 @@ export class FpsRoom {
     const w=p.weapon===4?p.sidearm:p.stats;
     const remaining=p.weapon===4?p.pistol:p.mag;
     if (!p.reloadEnd && remaining<w.mag) {
-      const ticks=w.pellets?Math.ceil((.42+.52*(w.mag-remaining)+.5)*HZ*w.reloadTicks/16):
+      const ticks=w.pellets?Math.ceil((w.reloadStart+w.reload*(w.mag-remaining)+w.reloadEnd)*HZ*w.reloadTicks/Math.ceil(w.reload*HZ)):
         remaining?w.reloadTicks:w.emptyTicks;
       p.reloadEnd=this.serverTick+ticks;
     }
@@ -744,33 +793,34 @@ export class FpsRoom {
     // Authoritative muzzle prevents peeking through thin cover with a forged origin.
     if ((s.ox-p.x)**2+(s.oy-y)**2+(s.oz-p.z)**2>.8**2) return false;
     const w=p.weapon===4?p.sidearm:p.stats;
+    if (p.weapon===wire.KNIFE) { this.melee(p); return true; }
     if (!(p.weapon===4?p.pistol:p.mag)) { this.reload(p); return false; }
     if (p.weapon===4) p.pistol--; else p.mag--;
     const interval=60*HZ/w.rpm;
     p.nextShot=(p.nextShot>t-1?p.nextShot:t)+interval;
-    if (w.id==="vector" && ++p.burst===3) { p.nextShot=t+6; p.burst=0; }
+    if (w.burstDelay && ++p.burst===3) { p.nextShot=t+Math.ceil(w.burstDelay*HZ); p.burst=0; }
     p.fireUntil=t+2;
     if (!w.suppressed) p.radar=t+HZ*2;
     const rewind=clamp(s.renderTick,Math.max(0,t-HZ),t);
     const i=rewind%HISTORY*5;
     for (let k=0;k<(w.pellets||1);k++) {
-      const spread=k?.10*w.spread:0;
+      const spread=k?(w.spreadCone??.10)*w.spread:0;
       let dx=s.dx,dy=s.dy,dz=s.dz;
       if (spread) {
         dx+=(this.random()-.5)*spread; dy+=(this.random()-.5)*spread; dz+=(this.random()-.5)*spread;
       }
       const length=Math.sqrt(dx*dx+dy*dy+dz*dz);
       dx/=length; dy/=length; dz/=length;
-      let limit=wallDistance(this.map,p.x,y,p.z,dx,dy,dz,180), target, head;
+      let limit=wallDistance(this.map,p.x,y,p.z,dx,dy,dz,180), target, zone;
       for (const q of this.players) {
         if (p===q || q.away || !q.hp || (!this.solo && p.team===q.team) || rewind<q.life) continue;
         const h=q.history;
         if (!h[i+4]) continue;
         const d=hitDistance(p.x-h[i],y-h[i+1],p.z-h[i+2],dx,dy,dz,h[i+3],this.hit);
-        if (d<limit) { limit=d; target=q; head=this.hit.head; }
+        if (d<limit) { limit=d; target=q; zone=this.hit.zone; }
       }
       if (target) {
-        this.damage(p,target,weaponDamage(w,head,limit)*(1+p.tier*.08),head,s.seq);
+        this.damage(p,target,weaponDamage(w,zone,limit)*(1+p.tier*.08),zone,s.seq);
       }
     }
     return true;
@@ -843,19 +893,21 @@ export class FpsRoom {
       p.grenade--;
       this.throwGrenade(p,p.utility);
     }
-    if (edges&B.melee && this.serverTick>=p.nextShot) {
-      p.nextShot=this.serverTick+19;
-      let target, best=2.15;
-      for (const q of this.players) {
-        if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
-        const d=Math.sqrt(distance2(p,q)+(p.y-q.y)**2);
-        if (d<best && -(q.x-p.x)*Math.sin(p.yaw)-(q.z-p.z)*Math.cos(p.yaw)>=.55*d &&
-            visible(this.map,p,q)) { target=q; best=d; }
-      }
-      if (target) {
-        const behind=(p.x-target.x)*Math.sin(target.yaw)+(p.z-target.z)*Math.cos(target.yaw)>best*.55;
-        this.damage(p,target,behind?120:60,false,p.seq);
-      }
+    if (edges&B.melee && this.serverTick>=p.nextShot) this.melee(p);
+  }
+  melee(p) {
+    const knife=weapons[wire.KNIFE];
+    p.nextShot=this.serverTick+Math.ceil(knife.cooldown*HZ);
+    let target, best=knife.range;
+    for (const q of this.players) {
+      if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
+      const d=Math.sqrt(distance2(p,q)+(p.y-q.y)**2);
+      if (d<best && -(q.x-p.x)*Math.sin(p.yaw)-(q.z-p.z)*Math.cos(p.yaw)>=.55*d &&
+          visible(this.map,p,q)) { target=q; best=d; }
+    }
+    if (target) {
+      const behind=(p.x-target.x)*Math.sin(target.yaw)+(p.z-target.z)*Math.cos(target.yaw)>best*.55;
+      this.damage(p,target,behind?knife.back:knife.damage,Z.TORSO,p.seq);
     }
   }
   grenades() {

@@ -76,7 +76,7 @@ test("binary decoder safely rejects malformed, truncated, oversized and arbitrar
     assert.equal(w.decodePacket(new Uint8Array(bytes.byteLength+1).fill(0)),null);
   }
   for (const p of [{...ray,dx:NaN},{...ray,oz:Infinity},{...ray,dz:0},{...hello,team:3},
-    {...hello,attachments:0x3000},{...hello,primary:9},{...input,weaponSlot:5},{...input,pitch:2},
+    {...hello,attachments:0x3000},{...hello,primary:16},{...input,weaponSlot:5},{...input,pitch:2},
     {type:w.MSG_S2C_SNAPSHOT,combatants:[{id:2,x:1,y:0,z:1},{id:2,x:1,y:0,z:1}]}])
     assert.equal(w.decodePacket(w.encodePacket(p)),null);
   const bad=new Uint8Array(w.encodePacket(hello)); bad[11]=255;
@@ -137,7 +137,7 @@ test("movement is tick capped, climbs both staircases, collides, slides and jump
 });
 
 test("Gunsmith enforces compatible IDs, magazine, reload, suppressor and ammo/cadence",()=>{
-  assert.equal(weaponStats(9,1),null);
+  assert.equal(weaponStats(16,1),null);
   assert.equal(weaponStats(0,0x100),null);
   assert.equal(weaponStats(0,0x200).mag,41);
   assert.ok(weaponStats(0,0x400).reloadTicks<weaponStats(0).reloadTicks);
@@ -371,9 +371,14 @@ test("SQLite cloud sync isolates profiles, strips credentials, bounds body and r
   const fetchImpl=(url,opts)=>handleFps(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,trusted);
   const url="https://site.test", account=createFpsProfileClient({url,fetchImpl,accountToken:"test-account-token-12345"});
   const device=createFpsProfileClient({url,fetchImpl,deviceKey:"f".repeat(48)});
-  await account.save({xp:800,settings:{mouse:3}});
+  await account.save({xp:800,settings:{mouse:3},operatorId:4,skins:{9:"carbon"},achievements:["arrival"]});
   await account.save({xp:100,settings:{audio:.3}});
-  assert.equal((await account.load()).xp,800);
+  const profile=await account.load();
+  assert.equal(profile.xp,800);
+  assert.deepEqual(profile.skins,{9:"carbon"});
+  assert.deepEqual(profile.achievements,["arrival"]);
+  assert.equal(profile.operatorId,4);
+  assert.deepEqual((await device.load()).skins,{});
   assert.equal((await device.load()).xp,0);
   await assert.rejects(account.save({displayName:"a".repeat(9000)}),/422/);
   allowed=false;
@@ -950,4 +955,119 @@ test("listener mute closes the peer immediately, unmute negotiates a new version
   assert.deepEqual(calls,[[4,true],[4,false]]);
   listener.onStatus({state:"closed"}); assert.equal(closed,2);
   voice.destroy(); assert.equal(closed,2);
+});
+
+test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative snapshots",async()=>{
+  const {weaponDamage}=await import("../worker/fps-room.js");
+  const ids=["bx14","koi9","breach12","longbow","m9","vector","ak47x","scout","deagle",
+    "tern","osprey","wasp","nightjar","gale12","heron"];
+  for (const [id,name] of ids.entries()) {
+    const side=[4,5,8].includes(id), primary=side?0:id, secondary=side?id:4, weaponSlot=side?4:id;
+    const stats=weaponStats(id);
+    assert.equal(stats.id,name);
+    assert.equal(w.decodePacket(w.encodePacket({type:w.MSG_C2S_LOADOUT,primary,secondary})).primary,primary);
+    const {HEAD,TORSO,LIMB}=w.HIT_ZONE;
+    assert.ok(stats.head>stats.damage && stats.damage>stats.limb);
+    for (const zone of [HEAD,TORSO,LIMB]) {
+      const close=weaponDamage(stats,zone,0), far=weaponDamage(stats,zone,180);
+      assert.ok(close>far && far>0);
+      assert.equal(weaponDamage(stats,zone,stats.falloff[0]),close);
+      assert.equal(weaponDamage(stats,zone,stats.falloff[1]),far);
+    }
+    const room=new FpsRoom({map:arena,targetPlayers:2,random:seed()});
+    const a=socket(room,{...hello,primary,secondary,weaponSlot}), b=socket(room);
+    Object.assign(a.player,{x:0,y:0,z:0}); Object.assign(b.player,{x:0,y:0,z:10});
+    room.tick();
+    send(room,a,{...input,weaponSlot,buttons:1,moveX:0,moveZ:0});
+    send(room,a,{...ray,weaponSlot,renderTick:1});
+    room.tick();
+    const self=packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(p=>p.id===a.player.id);
+    assert.equal(self.weapon,weaponSlot);
+    assert.equal(self.ammo,stats.mag-1);
+    assert.ok(b.player.hp<100);
+  }
+  assert.equal(weaponStats(12).suppressed,true);
+  for (const [id,bits] of [[12,8],[12,16],[13,2],[14,3<<6],[15,1],[16,0]])
+    assert.equal(weaponStats(id,bits),null);
+  assert.equal(w.validBuild(1.5,4,0),false);
+  assert.equal(w.validBuild(9,14,0),false);
+});
+
+test("rewound head, torso and limb hits have distinct flags, damage and unchanged sequence numbers",()=>{
+  const {HEAD,TORSO,LIMB}=w.HIT_ZONE;
+  for (const [zone,y,amount] of [[HEAD,1.64,45],[TORSO,1.15,28],[LIMB,.42,24]]) {
+    const {room,a,b}=duel();
+    const dy=y-ray.oy, length=Math.hypot(10,dy);
+    b.player.x=5;
+    room.tick();
+    send(room,a,{...input,buttons:1});
+    send(room,a,{...ray,renderTick:1,dy:dy/length,dz:10/length});
+    const event=a.packets.find(p=>p.event===(zone===HEAD?w.EVENTS.HEADSHOT:w.EVENTS.HIT_CONFIRM));
+    assert.equal(event.zone,zone);
+    assert.equal(event.value,amount);
+    assert.equal(event.seq,1);
+    assert.equal(b.player.hp,100-amount);
+    const frame=w.encodePacket(event);
+    assert.equal(frame.byteLength,10);
+    assert.equal(!!(new Uint8Array(frame)[1]&128),zone===LIMB);
+    assert.equal(w.decodePacket(frame).zone,zone);
+  }
+  const hit={};
+  for (const [y,zone] of [[1.1,HEAD],[.73,TORSO],[.2,LIMB]]) {
+    assert.ok(Number.isFinite(hitDistance(0,y,-5,0,0,1,true,hit)));
+    assert.equal(hit.zone,zone);
+  }
+  const {room,a,b}=duel();
+  room.damage(a.player,b.player,100,LIMB,77);
+  const kill=a.packets.find(p=>p.event===w.EVENTS.KILL);
+  assert.deepEqual([kill.zone,kill.value,kill.seq],[LIMB,0,77]);
+});
+
+test("slot 15 uses knife reach, cover, facing and shared melee recovery",()=>{
+  for (const [distance,wall,hp] of [[1.6,false,40],[2.2,false,100],[1.6,true,100]]) {
+    const room=new FpsRoom({map:{...arena,boxes:wall?[[-1,0,.7,1,3,.9]]:[]},targetPlayers:2});
+    const a=socket(room,{...hello,primary:15}),b=socket(room);
+    Object.assign(a.player,{x:0,y:0,z:0,yaw:Math.PI});
+    Object.assign(b.player,{x:0,y:0,z:distance,yaw:0});
+    assert.ok(room.shoot(a.player,{...ray,weaponSlot:15}));
+    assert.equal(b.player.hp,hp);
+    assert.equal(room.shoot(a.player,{...ray,weaponSlot:15}),false);
+    assert.equal(a.player.mag,0);
+  }
+});
+
+test("private profiles migrate old saves, retain earned finishes and reject malformed or locked choices",()=>{
+  const old=mergeProfile(null,{xp:500});
+  delete old.skins; delete old.achievements; delete old.operatorId;
+  const first=mergeProfile(old,{skins:{0:"olive",14:"tatreez"},achievements:["roots","stitch"],operatorId:3});
+  const saved=mergeProfile(first,{achievements:["roots","slice"],skins:{15:"watermelon",0:"factory"}});
+  assert.deepEqual(saved.skins,{0:"factory",14:"tatreez",15:"watermelon"});
+  assert.deepEqual(saved.achievements,["roots","stitch","slice"]);
+  assert.equal(saved.operatorId,3);
+  assert.equal(saved.xp,500);
+  assert.equal(first.skins[0],"olive");
+  for (const bad of [{skins:null},{skins:[]},{skins:{16:"factory"}},{skins:{"01":"olive"}},
+    {skins:{0:"gold"}},{skins:{1:42}},{skins:{0:"unknown"}},{operatorId:5},{operatorId:"1"},
+    {achievements:["stitch","stitch"]},{achievements:["unknown"]},{achievements:Array(16).fill("roots")},
+    {achievements:"legend"},JSON.parse('{"skins":{"__proto__":"factory"}}')])
+    assert.equal(mergeProfile(first,bad),null);
+});
+
+test("indexed movement matches the client at cell boundaries and with temporary cover",()=>{
+  const map={...arena,boxes:[[8,0,-3,9,2,3],[-9,0,-3,-8,2,3],[0,0,0,2,.35,2]]};
+  const room=new FpsRoom({map,targetPlayers:2});
+  const cover=[-2,0,-1,-1,2,2];
+  for (const temporary of [false,true,false]) {
+    if (temporary) room.map.boxes.push(cover);
+    else if (room.map.boxes.at(-1)===cover) room.map.boxes.pop();
+    const client={...map,boxes:room.map.boxes.slice()};
+    for (const moveX of [-1,1]) {
+      const predicted={x:0,y:0,z:.5,grounded:true}, server={...predicted};
+      times(80,()=>{
+        movePlayer(predicted,{moveX},client);
+        movePlayer(server,{moveX},room.map);
+        assert.deepEqual(server,predicted);
+      });
+    }
+  }
 });

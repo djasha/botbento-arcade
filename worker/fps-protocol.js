@@ -8,6 +8,11 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
   FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13 };
+// Bit 7 of the event byte distinguishes grazes without changing the damage
+// value, kill headshot boolean, sequence number or frame length.
+export const HIT_ZONE = { HEAD:1, TORSO:2, LIMB:4 };
+const LIMB_FLAG = 0x80;
+export const KNIFE = 15;
 export const OPERATORS = [
   {name:"Vex",ability:"Stim Shot",cooldown:18,duration:3},
   {name:"Kira",ability:"Pulse Scan",cooldown:20,duration:4},
@@ -33,15 +38,17 @@ export function validAttachments(id,bits) {
   const optic=bits&7, muzzle=bits>>3&7, grip=bits>>6&7, mag=bits>>9;
   if (optic>3 || muzzle>2 || grip>3 || mag>2) return false;
   switch (id) {
-    case 0: case 1: case 6: return true;
-    case 2: return optic<2 && muzzle!==2;
-    case 3: case 7: return grip!==3;
+    case 0: case 1: case 6: case 9: case 10: case 11: return true;
+    case 12: return muzzle===0;
+    case KNIFE: return bits===0;
+    case 2: case 13: return optic<2 && muzzle!==2;
+    case 3: case 7: case 14: return grip!==3;
     case 4: case 8: return optic<2 && (grip===0 || grip===3);
     case 5: return optic<3;
     default: return false;
   }
 }
-const primarySlot = id => (id>=0 && id<=3) || id===6 || id===7;
+const primarySlot = id => Number.isInteger(id) && ((id>=0 && id<=3) || id===6 || id===7 || (id>=9 && id<=KNIFE));
 const weaponSlot = id => primarySlot(id) || id===4;
 export function validBuild(primary,secondary,attachments,secondaryAttachments=0) {
   return primarySlot(primary) && (secondary===4 || secondary===5 || secondary===8) &&
@@ -83,7 +90,7 @@ export function writeRing(v,i,ring) {
   v.setFloat32(i,ring.x,true); v.setFloat32(i+4,ring.z,true); v.setFloat32(i+8,ring.radius,true);
 }
 export function writeEvent(v,p) {
-  v.setUint8(0,MSG_S2C_EVENT); v.setUint8(1,p.event);
+  v.setUint8(0,MSG_S2C_EVENT); v.setUint8(1,p.event | (p.zone===HIT_ZONE.LIMB ? LIMB_FLAG : 0));
   v.setUint8(2,p.actor); v.setUint8(3,p.target);
   v.setUint16(4,p.value,true); v.setUint32(6,p.seq,true);
   if (!positionEvent(p.event)) return 10;
@@ -333,6 +340,14 @@ export function decodePacket(data,p={}) {
         if (n<10) return null;
         p.event=v.getUint8(1); p.actor=v.getUint8(2); p.target=v.getUint8(3);
         p.value=v.getUint16(4,true); p.seq=v.getUint32(6,true);
+        const limb=(p.event & LIMB_FLAG)!==0;
+        p.event&=~LIMB_FLAG;
+        if (limb && p.event!==EVENTS.HIT_CONFIRM && p.event!==EVENTS.KILL) return null;
+        if (p.event===EVENTS.HIT_CONFIRM || p.event===EVENTS.HEADSHOT || p.event===EVENTS.KILL) {
+          const head=p.event===EVENTS.HEADSHOT || (p.event===EVENTS.KILL && p.value);
+          if (limb && head) return null;
+          p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
+        } else if (p.zone) delete p.zone;
         if (p.event<1 || p.event>EVENTS.ABILITY_EVENT || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
