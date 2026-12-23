@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "formats": [
   "opus",
   "mp3"
@@ -7,7 +7,7 @@
  "sampleRate": 48000,
  "channels": 1,
  "loudness": "LUFS-style K-weighted level of the loudest 100 ms; clips are too short for the 400 ms loudnorm gate",
- "totalBytes": 454256,
+ "totalBytes": 944494,
  "clips": {
   "ar_fire": {
    "category": "gunfire",
@@ -15,11 +15,11 @@
     "ar_fire",
     "ar_fire_b"
    ],
-   "duration": 0.556,
-   "loudness": -12.2,
+   "duration": 0.509,
+   "loudness": -12.3,
    "bytes": {
-    "opus": 15162,
-    "mp3": 14112
+    "opus": 14024,
+    "mp3": 13248
    },
    "sources": [
     "firearm:D_32P.wav",
@@ -33,14 +33,51 @@
     "heavy_ar_fire",
     "heavy_ar_fire_b"
    ],
-   "duration": 0.665,
+   "duration": 0.714,
    "loudness": -11.5,
    "bytes": {
-    "opus": 17329,
-    "mp3": 16704
+    "opus": 18269,
+    "mp3": 17856
    },
    "sources": [
     "firearm:C_28P.wav",
+    "original:synth",
+    "sfx1:wooden_01.ogg"
+   ]
+  },
+  "battle_rifle_fire": {
+   "category": "gunfire",
+   "variants": [
+    "battle_rifle_fire",
+    "battle_rifle_fire_b"
+   ],
+   "duration": 0.778,
+   "loudness": -11.1,
+   "bytes": {
+    "opus": 18562,
+    "mp3": 18720
+   },
+   "sources": [
+    "firearm:C_28P.wav",
+    "firearm:M_21P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "burst_fire": {
+   "category": "gunfire",
+   "variants": [
+    "burst_fire",
+    "burst_fire_b"
+   ],
+   "duration": 0.281,
+   "loudness": -13.1,
+   "bytes": {
+    "opus": 8068,
+    "mp3": 6240
+   },
+   "sources": [
+    "firearm:D_32P.wav",
     "original:synth",
     "sfx2:sfx100v2_metal_06.ogg"
    ]
@@ -51,15 +88,51 @@
     "smg_fire",
     "smg_fire_b"
    ],
-   "duration": 0.391,
-   "loudness": -13.7,
+   "duration": 0.283,
+   "loudness": -13.8,
    "bytes": {
-    "opus": 10096,
-    "mp3": 8640
+    "opus": 8484,
+    "mp3": 6240
    },
    "sources": [
     "firearm:G_31P.wav",
-    "firearm:P_30P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_04.ogg"
+   ]
+  },
+  "smg45_fire": {
+   "category": "gunfire",
+   "variants": [
+    "smg45_fire",
+    "smg45_fire_b"
+   ],
+   "duration": 0.4,
+   "loudness": -13.2,
+   "bytes": {
+    "opus": 11443,
+    "mp3": 8400
+   },
+   "sources": [
+    "firearm:A_34P.wav",
+    "firearm:A_42P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_03.ogg"
+   ]
+  },
+  "machine_pistol_fire": {
+   "category": "gunfire",
+   "variants": [
+    "machine_pistol_fire",
+    "machine_pistol_fire_b"
+   ],
+   "duration": 0.24,
+   "loudness": -14.2,
+   "bytes": {
+    "opus": 9473,
+    "mp3": 5280
+   },
+   "sources": [
+    "firearm:P_34P.wav",
     "original:synth",
     "sfx2:sfx100v2_metal_06.ogg"
    ]
@@ -67,13 +140,14 @@
   "shotgun_fire": {
    "category": "gunfire",
    "variants": [
-    "shotgun_fire"
+    "shotgun_fire",
+    "shotgun_fire_b"
    ],
-   "duration": 0.862,
-   "loudness": -10.6,
+   "duration": 0.892,
+   "loudness": -10.2,
    "bytes": {
-    "opus": 11077,
-    "mp3": 10656
+    "opus": 20291,
+    "mp3": 22464
    },
    "sources": [
     "firearm:N_30P.wav",
@@ -81,21 +155,77 @@
     "original:synth"
    ]
   },
+  "auto_shotgun_fire": {
+   "category": "gunfire",
+   "variants": [
+    "auto_shotgun_fire",
+    "auto_shotgun_fire_b"
+   ],
+   "duration": 0.556,
+   "loudness": -11.5,
+   "bytes": {
+    "opus": 14474,
+    "mp3": 14400
+   },
+   "sources": [
+    "firearm:N_30P.wav",
+    "original:synth",
+    "sfx1:metal_03.ogg"
+   ]
+  },
   "sniper_fire": {
    "category": "gunfire",
    "variants": [
-    "sniper_fire"
+    "sniper_fire",
+    "sniper_fire_b"
    ],
-   "duration": 0.931,
-   "loudness": -10.6,
+   "duration": 1.308,
+   "loudness": -10.3,
    "bytes": {
-    "opus": 11845,
-    "mp3": 11520
+    "opus": 25262,
+    "mp3": 26880
    },
    "sources": [
     "firearm:M_21P.wav",
     "firearm:W_29P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_thunder_01.ogg"
+   ]
+  },
+  "scout_fire": {
+   "category": "gunfire",
+   "variants": [
+    "scout_fire",
+    "scout_fire_b"
+   ],
+   "duration": 0.573,
+   "loudness": -12.0,
+   "bytes": {
+    "opus": 15899,
+    "mp3": 14400
+   },
+   "sources": [
+    "firearm:W_29P.wav",
     "original:synth"
+   ]
+  },
+  "dmr_fire": {
+   "category": "gunfire",
+   "variants": [
+    "dmr_fire",
+    "dmr_fire_b"
+   ],
+   "duration": 0.766,
+   "loudness": -11.3,
+   "bytes": {
+    "opus": 18990,
+    "mp3": 19008
+   },
+   "sources": [
+    "firearm:D_32P.wav",
+    "firearm:W_24P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg"
    ]
   },
   "pistol_fire": {
@@ -104,14 +234,14 @@
     "pistol_fire",
     "pistol_fire_b"
    ],
-   "duration": 0.469,
-   "loudness": -13.1,
+   "duration": 0.395,
+   "loudness": -13.4,
    "bytes": {
-    "opus": 12062,
-    "mp3": 9840
+    "opus": 10600,
+    "mp3": 8400
    },
    "sources": [
-    "firearm:A_42P.wav",
+    "firearm:X_31P.wav",
     "firearm:X_39P.wav",
     "sfx2:sfx100v2_metal_06.ogg"
    ]
@@ -119,32 +249,55 @@
   "magnum_fire": {
    "category": "gunfire",
    "variants": [
-    "magnum_fire"
+    "magnum_fire",
+    "magnum_fire_b"
    ],
-   "duration": 0.654,
-   "loudness": -11.6,
+   "duration": 0.553,
+   "loudness": -11.1,
    "bytes": {
-    "opus": 9798,
-    "mp3": 8352
+    "opus": 15646,
+    "mp3": 14112
    },
    "sources": [
     "firearm:A_42P.wav",
     "firearm:V_27P.wav",
-    "original:synth"
+    "original:synth",
+    "sfx1:metal_11.ogg"
    ]
   },
   "suppressed_fire": {
    "category": "gunfire",
    "variants": [
-    "suppressed_fire"
+    "suppressed_fire",
+    "suppressed_fire_b"
    ],
-   "duration": 0.199,
+   "duration": 0.178,
    "loudness": -19.0,
    "bytes": {
-    "opus": 2326,
-    "mp3": 1920
+    "opus": 5124,
+    "mp3": 3456
    },
    "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg",
+    "sfx2:sfx100v2_switch_02.ogg",
+    "silencer:silencer.wav"
+   ]
+  },
+  "suppressed_rifle_fire": {
+   "category": "gunfire",
+   "variants": [
+    "suppressed_rifle_fire",
+    "suppressed_rifle_fire_b"
+   ],
+   "duration": 0.277,
+   "loudness": -17.5,
+   "bytes": {
+    "opus": 6448,
+    "mp3": 4992
+   },
+   "sources": [
+    "firearm:D_32P.wav",
     "original:synth",
     "sfx2:sfx100v2_metal_06.ogg",
     "silencer:silencer.wav"
@@ -180,6 +333,23 @@
    "sources": [
     "firearm:M_26P.wav",
     "firearm:O_17P.wav"
+   ]
+  },
+  "shell_casing": {
+   "category": "gunfire",
+   "variants": [
+    "shell_casing",
+    "shell_casing_b"
+   ],
+   "duration": 0.245,
+   "loudness": -27.0,
+   "bytes": {
+    "opus": 4801,
+    "mp3": 4416
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
    ]
   },
   "mag_out": {
@@ -231,6 +401,24 @@
    "sources": [
     "gunreload:assaultriflereload1_0.wav",
     "gunreload:shotguncock_0.wav"
+   ]
+  },
+  "bolt_cycle": {
+   "category": "reload",
+   "variants": [
+    "bolt_cycle"
+   ],
+   "duration": 0.594,
+   "loudness": -18.5,
+   "bytes": {
+    "opus": 6378,
+    "mp3": 4992
+   },
+   "sources": [
+    "gunreload:assaultriflereload1_0.wav",
+    "gunreload:shotguncock_0.wav",
+    "sfx1:metal_03.ogg",
+    "sfx2:sfx100v2_metal_04.ogg"
    ]
   },
   "shotgun_shell": {
@@ -286,18 +474,22 @@
    "variants": [
     "step_asphalt",
     "step_asphalt_b",
-    "step_asphalt_c"
+    "step_asphalt_c",
+    "step_asphalt_d"
    ],
-   "duration": 0.212,
+   "duration": 0.168,
    "loudness": -26.0,
    "bytes": {
-    "opus": 6629,
-    "mp3": 5376
+    "opus": 8149,
+    "mp3": 6336
    },
    "sources": [
     "original:synth",
+    "sfx2:sfx100v2_footstep_01.ogg",
+    "sfx2:sfx100v2_footstep_02.ogg",
+    "sfx2:sfx100v2_stones_01.ogg",
     "sfx2:sfx100v2_stones_02.ogg",
-    "steps:gravel.ogg",
+    "sfx2:sfx100v2_stones_03.ogg",
     "steps:stone01.ogg"
    ]
   },
@@ -306,18 +498,20 @@
    "variants": [
     "step_dirt",
     "step_dirt_b",
-    "step_dirt_c"
+    "step_dirt_c",
+    "step_dirt_d"
    ],
-   "duration": 0.254,
+   "duration": 0.242,
    "loudness": -27.0,
    "bytes": {
-    "opus": 8026,
-    "mp3": 6720
+    "opus": 10263,
+    "mp3": 8640
    },
    "sources": [
     "original:synth",
     "steps:gravel.ogg",
     "steps:leaves01.ogg",
+    "steps:leaves02.ogg",
     "steps:mud02.ogg"
    ]
   },
@@ -326,20 +520,76 @@
    "variants": [
     "step_metal",
     "step_metal_b",
-    "step_metal_c"
+    "step_metal_c",
+    "step_metal_d"
    ],
-   "duration": 0.232,
+   "duration": 0.316,
    "loudness": -25.0,
    "bytes": {
-    "opus": 6636,
-    "mp3": 6336
+    "opus": 9971,
+    "mp3": 10368
    },
    "sources": [
     "metalsteps:metal_steps_01.wav",
+    "metalsteps:metal_steps_07.wav",
     "metalsteps:metal_steps_11.wav",
     "metalsteps:metal_steps_25.wav",
+    "original:synth",
     "platformer:steps_chain.ogg",
-    "sfx1:metal_07.ogg"
+    "sfx1:metal_06.ogg",
+    "sfx1:metal_07.ogg",
+    "sfx1:metal_08.ogg",
+    "sfx1:metal_09.ogg"
+   ]
+  },
+  "step_wood": {
+   "category": "movement",
+   "variants": [
+    "step_wood",
+    "step_wood_b",
+    "step_wood_c",
+    "step_wood_d"
+   ],
+   "duration": 0.214,
+   "loudness": -25.5,
+   "bytes": {
+    "opus": 9180,
+    "mp3": 7296
+   },
+   "sources": [
+    "sfx1:wooden_01.ogg",
+    "sfx2:sfx100v2_footstep_wood_01.ogg",
+    "sfx2:sfx100v2_footstep_wood_02.ogg",
+    "sfx2:sfx100v2_footstep_wood_03.ogg",
+    "sfx2:sfx100v2_footstep_wood_04.ogg",
+    "sfx2:sfx100v2_wood_01.ogg",
+    "sfx2:sfx100v2_wood_02.ogg",
+    "sfx2:sfx100v2_wood_03.ogg",
+    "sfx2:sfx100v2_wood_04.ogg",
+    "steps:wood01.ogg",
+    "steps:wood02.ogg",
+    "steps:wood03.ogg"
+   ]
+  },
+  "gear_rustle": {
+   "category": "movement",
+   "variants": [
+    "gear_rustle",
+    "gear_rustle_b",
+    "gear_rustle_c"
+   ],
+   "duration": 0.285,
+   "loudness": -31.0,
+   "bytes": {
+    "opus": 8303,
+    "mp3": 7296
+   },
+   "sources": [
+    "sfx1:paper_01.ogg",
+    "sfx1:paper_02.ogg",
+    "sfx2:sfx100v2_items_01.ogg",
+    "sfx2:sfx100v2_items_02.ogg",
+    "sfx2:sfx100v2_metal_05.ogg"
    ]
   },
   "slide_scrape": {
@@ -356,6 +606,59 @@
    "sources": [
     "original:synth",
     "sfx2:sfx100v2_items_01.ogg",
+    "steps:gravel.ogg"
+   ]
+  },
+  "slide_dirt": {
+   "category": "movement",
+   "variants": [
+    "slide_dirt"
+   ],
+   "duration": 0.66,
+   "loudness": -22.5,
+   "bytes": {
+    "opus": 5769,
+    "mp3": 5568
+   },
+   "sources": [
+    "original:synth",
+    "steps:gravel.ogg",
+    "steps:leaves02.ogg"
+   ]
+  },
+  "slide_metal": {
+   "category": "movement",
+   "variants": [
+    "slide_metal"
+   ],
+   "duration": 0.66,
+   "loudness": -21.5,
+   "bytes": {
+    "opus": 5151,
+    "mp3": 5568
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_08.ogg",
+    "sfx1:metal_12.ogg",
+    "steps:gravel.ogg"
+   ]
+  },
+  "slide_wood": {
+   "category": "movement",
+   "variants": [
+    "slide_wood"
+   ],
+   "duration": 0.66,
+   "loudness": -22.0,
+   "bytes": {
+    "opus": 4932,
+    "mp3": 5568
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:wooden_02.ogg",
+    "sfx2:sfx100v2_wood_hit_01.ogg",
     "steps:gravel.ogg"
    ]
   },
@@ -533,18 +836,205 @@
   "body_impact": {
    "category": "combat",
    "variants": [
-    "body_impact"
+    "body_impact",
+    "body_impact_b"
    ],
-   "duration": 0.221,
+   "duration": 0.228,
    "loudness": -20.0,
    "bytes": {
-    "opus": 2158,
-    "mp3": 2112
+    "opus": 4243,
+    "mp3": 4224
    },
    "sources": [
     "original:synth",
     "sfx1:hit_04.ogg",
-    "sfx2:sfx100v2_hit_01.ogg"
+    "sfx2:sfx100v2_hit_01.ogg",
+    "steps:mud02.ogg"
+   ]
+  },
+  "headshot_dink": {
+   "category": "combat",
+   "variants": [
+    "headshot_dink"
+   ],
+   "duration": 0.4,
+   "loudness": -17.5,
+   "bytes": {
+    "opus": 7111,
+    "mp3": 4320
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_11.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "bullet_whiz": {
+   "category": "combat",
+   "variants": [
+    "bullet_whiz",
+    "bullet_whiz_b",
+    "bullet_whiz_c"
+   ],
+   "duration": 0.36,
+   "loudness": -19.0,
+   "bytes": {
+    "opus": 10106,
+    "mp3": 9216
+   },
+   "sources": [
+    "original:synth"
+   ]
+  },
+  "bullet_snap": {
+   "category": "combat",
+   "variants": [
+    "bullet_snap",
+    "bullet_snap_b"
+   ],
+   "duration": 0.177,
+   "loudness": -16.3,
+   "bytes": {
+    "opus": 4873,
+    "mp3": 4320
+   },
+   "sources": [
+    "original:synth"
+   ]
+  },
+  "impact_concrete": {
+   "category": "combat",
+   "variants": [
+    "impact_concrete",
+    "impact_concrete_b"
+   ],
+   "duration": 0.354,
+   "loudness": -19.5,
+   "bytes": {
+    "opus": 8951,
+    "mp3": 5952
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:hit_01.ogg",
+    "sfx1:hit_02.ogg",
+    "sfx2:sfx100v2_stones_01.ogg",
+    "sfx2:sfx100v2_stones_02.ogg",
+    "sfx2:sfx100v2_stones_03.ogg"
+   ]
+  },
+  "impact_metal": {
+   "category": "combat",
+   "variants": [
+    "impact_metal",
+    "impact_metal_b"
+   ],
+   "duration": 0.45,
+   "loudness": -19.0,
+   "bytes": {
+    "opus": 11137,
+    "mp3": 7680
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_04.ogg",
+    "sfx1:metal_09.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "impact_dirt": {
+   "category": "combat",
+   "variants": [
+    "impact_dirt",
+    "impact_dirt_b"
+   ],
+   "duration": 0.296,
+   "loudness": -21.0,
+   "bytes": {
+    "opus": 6432,
+    "mp3": 5376
+   },
+   "sources": [
+    "original:synth",
+    "steps:gravel.ogg",
+    "steps:leaves01.ogg",
+    "steps:mud02.ogg"
+   ]
+  },
+  "impact_wood": {
+   "category": "combat",
+   "variants": [
+    "impact_wood",
+    "impact_wood_b"
+   ],
+   "duration": 0.181,
+   "loudness": -20.0,
+   "bytes": {
+    "opus": 4140,
+    "mp3": 3456
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:wooden_02.ogg",
+    "sfx1:wooden_03.ogg",
+    "sfx2:sfx100v2_wood_01.ogg",
+    "sfx2:sfx100v2_wood_02.ogg",
+    "sfx2:sfx100v2_wood_hit_03.ogg"
+   ]
+  },
+  "impact_glass": {
+   "category": "combat",
+   "variants": [
+    "impact_glass",
+    "impact_glass_b"
+   ],
+   "duration": 0.364,
+   "loudness": -20.0,
+   "bytes": {
+    "opus": 6629,
+    "mp3": 5952
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:glass_04.ogg",
+    "sfx1:glass_05.ogg",
+    "sfx2:sfx100v2_glass_03.ogg",
+    "sfx2:sfx100v2_glass_04.ogg"
+   ]
+  },
+  "ricochet": {
+   "category": "combat",
+   "variants": [
+    "ricochet",
+    "ricochet_b"
+   ],
+   "duration": 0.55,
+   "loudness": -24.0,
+   "bytes": {
+    "opus": 8946,
+    "mp3": 9216
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "grenade_bounce": {
+   "category": "combat",
+   "variants": [
+    "grenade_bounce",
+    "grenade_bounce_b"
+   ],
+   "duration": 0.249,
+   "loudness": -21.0,
+   "bytes": {
+    "opus": 4684,
+    "mp3": 4608
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_11.ogg",
+    "sfx2:sfx100v2_metal_hit_01.ogg"
    ]
   }
  },
