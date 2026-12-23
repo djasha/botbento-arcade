@@ -33,8 +33,8 @@ export function prepareAssets(loadout = {}) {
   if (!canStream()) return Promise.resolve(null);
   art ??= artPack("./blockzero/");
   return essential ??= Promise.all([
-    glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/hands.glb"), glb("weapons/lite.glb"), glb("weapons/attachments.glb"), glb("weapons/dummy.glb"),
+    glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/hands.glb"), glb("weapons/lite.glb"), glb("weapons/attachments.glb"), glb("weapons/dummy.glb"), picture("weapons/skins.webp", true, false).catch(() => null),
     ...new Set([loadout.primary ?? "bx14", loadout.secondary ?? "m9"].map(gunModel)),
-  ]).then(([operator, moves, hands, lite, attachments, dummy]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy }), error => { essential = null; throw error; });
+  ]).then(([operator, moves, hands, lite, attachments, dummy, skins]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy, skins }), error => { essential = null; throw error; });
 }
 export const assets = () => pack.operator ? pack : null;

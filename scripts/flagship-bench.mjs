@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { serveSite } from "../worker/site.js";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_PATH || "playwright");
-const games = new Set(["ironveil", "ironroad", "wreckforge", "apexgt"]);
+const games = new Set(["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"]);
 const browser = await chromium.launch({ channel: "chromium", args: [
   "--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=gl", "--disable-frame-rate-limit", "--disable-gpu-vsync",
 ] });

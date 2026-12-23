@@ -9,7 +9,7 @@ import { matchCourse, objectName, maxBody } from "../worker/board.js";
 import { Match } from "../worker/match.js";
 
 const GAMES = new Set(collection.map(g => g.id));
-const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt"];
+const RACE_GAMES = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
 
 function fullRun(game, difficulty = "standard") {
   const bot = createRival(game, difficulty);
@@ -231,7 +231,7 @@ test("watchers join lobby or running race, stay read-only, never take a seat, an
   }
 });
 
-for(const game of ["coastline","frostline","starvault","wreckforge","apexgt"]) test(game+" enforces max 4 players and max 8 watchers independently", async () => {
+for(const game of ["coastline","frostline","starvault","wreckforge","apexgt","blockzero"]) test(game+" enforces max 4 players and max 8 watchers independently", async () => {
   const h = createHarness();
   try {
     const players = [];

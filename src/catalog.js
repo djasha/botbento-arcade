@@ -12,6 +12,7 @@ import { meta as iron } from "./games/ironveil/meta.js";
 import { meta as road } from "./games/ironroad/meta.js";
 import { meta as wreck } from "./games/wreckforge/meta.js";
 import { meta as apex } from "./games/apexgt/meta.js";
+import { meta as block } from "./games/blockzero/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
@@ -26,6 +27,7 @@ export const collection = [
   [road, "ironroad", "Wasteland racing", "Rust orange", "Outrun five rivals across a broken freight overpass."],
   [wreck, "wreckforge", "Demolition", "Hazard amber", "Bring down towers one column at a time."],
   [apex, "apexgt", "GT racing", "Riviera blue", "Chase the win around a wet harbour at twilight."],
+  [block, "blockzero", "First-person shooter", "Sunset coral", "Hold the block with friends or bots."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

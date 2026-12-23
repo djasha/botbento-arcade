@@ -21,7 +21,7 @@ export async function run(edition, entry = {mode:"menu"}){
   document.body.className="game";
   app.innerHTML=`
     <div class="stage" data-mode="loading">
-      <img class="poster" src="${!portable && ["ironroad","ironveil","wreckforge","apexgt"].includes(g.id) ? g.id+"/poster.webp" : g.cover}" alt="">
+      <img class="poster" src="${!portable && ["ironroad","ironveil","wreckforge","apexgt","blockzero"].includes(g.id) ? g.id+"/poster.webp" : g.cover}" alt="">
       <canvas id="world" aria-label="${g.title}, a 3D ${g.genre.toLowerCase()} game"></canvas>
       <div class="hudtop">
         <a class="round" href="${home}" aria-label="Back to arcade">${icon("back")}</a>
@@ -61,6 +61,9 @@ export async function run(edition, entry = {mode:"menu"}){
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
   let lastBest=null,arena,arenaConfig,session,factory,customDuelBuilt=false;
+  // Games with their own lobby and matches export createLive(). It runs in mode
+  // "live" beside the ranked run, which keeps scores, rooms and replays.
+  let live=null;
   function buildGame(settings={}){
     game?.dispose?.();
     stage.clear();
@@ -72,6 +75,8 @@ export async function run(edition, entry = {mode:"menu"}){
       opponent:settings.opponent,
       mode:settings.mode,
       localSlot:settings.localSlot,
+      map:settings.map,
+      audible:()=>audio.enabled(),
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
   }
@@ -123,7 +128,7 @@ export async function run(edition, entry = {mode:"menu"}){
     root.dataset.mode=next;
     const playing=mode==="play";
     input.clear();
-    overlay.hidden=playing;
+    overlay.hidden=playing||mode==="live";
     fields.pause.hidden=pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;
     $("#arena").hidden=mode!=="ready";
     fields.controls.hidden=playing||mode==="loading";
@@ -173,6 +178,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="launch-menu">
         <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
+          ${live?'<button id="full-game">Lobby and matches</button>':''}
           ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
           ${g.id==="ironveil"?'<button id="local-2p">2P Local</button>':''}
           <button id="bot">Race a bot</button>
@@ -202,6 +208,7 @@ export async function run(edition, entry = {mode:"menu"}){
         };
       }
     }
+    if($("#full-game"))$("#full-game").onclick=openLive;
     $("#send-game").onclick=()=>shareRun();
     $("#start").onclick=begin;
     $("#bot").onclick=()=>startRun({bot:true});
@@ -214,6 +221,14 @@ export async function run(edition, entry = {mode:"menu"}){
     if($("#fresh"))$("#fresh").onclick=()=>startRun(invite&&saved?{resume:saved}:{});
     if($("#friends"))$("#friends").onclick=()=>openRoom(null);
     if($("#scores"))$("#scores").onclick=showScores;
+  }
+  function openLive(){
+    if(disposed||!live)return;
+    race?.stop();race=null;rival=null;
+    game.hideHud?.();
+    state("live");
+    live.open();
+    schedule();
   }
   async function showScores(){
     const {leaderboard}=await import("./social.js").catch(unavailable);
@@ -239,7 +254,7 @@ export async function run(edition, entry = {mode:"menu"}){
     return saves.save(log,!!rival);
   }
   function begin(){
-    if(!game||sheet.open||disposed||mode==="play")return;
+    if(!game||sheet.open||disposed||mode==="play"||mode==="live")return;
     if(mode==="ready"&&invite&&online){openRoom(invite);return}
     if(mode==="paused")activate();
     else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race,config:arenaConfig});
@@ -285,6 +300,7 @@ export async function run(edition, entry = {mode:"menu"}){
     schedule();
   }
   function pause(){
+    if(mode==="live"){live.pause(true);return}
     if(mode!=="play")return;
     const save=snapshot();
     state("paused");
@@ -300,6 +316,7 @@ export async function run(edition, entry = {mode:"menu"}){
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
   }
   function togglePause(){
+    if(mode==="live")return;
     if(mode==="paused")begin();else pause();
   }
   function finish({score,title,detail,winner,scores}){
@@ -390,6 +407,7 @@ export async function run(edition, entry = {mode:"menu"}){
     listener.abort();
     cancelAnimationFrame(pendingFrame);
     observer.disconnect();
+    live?.dispose();
     fightHud?.destroy();
     game?.dispose?.();
     stage?.dispose();
@@ -403,7 +421,9 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   const observer=new ResizeObserver(()=>{
     if(!game||disposed)return;
-    stage.resize();game.render(0,mode);stage.draw();
+    stage.resize();
+    if(mode==="live")live.frame(0);else game.render(0,mode);
+    stage.draw();
   });
   let waitingForPeer=false;
   function schedule(){
@@ -412,6 +432,15 @@ export async function run(edition, entry = {mode:"menu"}){
   function frame(now){
     pendingFrame=0;
     if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
+    if(mode==="live"){
+      const step=last?Math.min(.1,(now-last)/1000):0;
+      last=now;
+      if(live.playing)stage.adapt(step);
+      live.frame(step);
+      stage.draw();
+      schedule();
+      return;
+    }
     const playing=mode==="play";
     if(!playing&&mode!=="ready")return;
     if(!playing&&sheet.open){schedule();return}
@@ -478,7 +507,7 @@ export async function run(edition, entry = {mode:"menu"}){
     };
   }
   soundLabel();
-  $("#audio").onclick=()=>{audio.toggle();soundLabel()};
+  $("#audio").onclick=()=>{audio.toggle();soundLabel();live?.mute()};
   $("#controls").onclick=help;
   $("#pause").onclick=pause;
   const full=$("#full");
@@ -497,12 +526,12 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   chat?.onVisibility(visible=>{
     if(!visible){pause();cancelAnimationFrame(pendingFrame);pendingFrame=0}
-    else if(mode==="ready"){last=0;schedule()}
+    else if(mode==="ready"||mode==="live"){last=0;schedule()}
   });
   window.addEventListener("blur",pause,{signal});
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden)pause();
-    else if(mode==="ready"){last=0;schedule()}
+    else if(mode==="ready"||mode==="live"){last=0;schedule()}
   },{signal});
   window.addEventListener("pagehide",e=>{if(e.persisted)pause();else stop()},{signal});
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
@@ -512,10 +541,13 @@ export async function run(edition, entry = {mode:"menu"}){
     stage=createStage(canvas,quality);
     factory=await loading;
     if(disposed)return;
+    live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,
+      audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
     buildGame();
     $("#arena").onclick=openArena;
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();
+    if(live&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"))openLive();
     if(entry.mode==="menu"&&new URLSearchParams(location.search).get("arena")==="1")openArena();
     if (entry.mode === "solo") begin();
     if (entry.mode === "host" || entry.mode === "join") {

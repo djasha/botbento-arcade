@@ -11,6 +11,7 @@ import { duelInput } from "../src/games/ironveil/duel.js";
 import { pilot } from "../src/games/ironroad/sim.js";
 import { botPolicy as siegeInput } from "../src/games/wreckforge/sim.js";
 import { botPolicy as apexInput } from "../src/games/apexgt/sim.js";
+import { botPolicy as blockInput } from "../src/games/blockzero/proving.js";
 
 const initial = { score: 0, progress: 0, finished: false };
 
@@ -70,6 +71,11 @@ function challenger(id) {
         submit({ ...move, pressed: move.action && !prevA, altPressed: move.alt && !prevB });
         prevA = move.action;
         prevB = move.alt;
+      } else if (id === "blockzero") {
+        const move = blockInput(s, 1);
+        submit({ ...move, pressed: !!move.action && !prevA, altPressed: !!move.alt && !prevB });
+        prevA = !!move.action;
+        prevB = !!move.alt;
       } else if (id === "skyloom") {
         const offset = s.targetX - s.x - .087 * s.vx;
         submit({ x: Math.abs(offset) > .3 ? Math.sign(offset) : 0, alt: true, altPressed: !log.ticks });

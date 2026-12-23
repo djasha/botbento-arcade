@@ -47,7 +47,7 @@ test("an offline race carries its own world and no other", async()=>{
     const {js,css}=await soloBundle(id,{});
     assert(css.length>1000);
     assert(js.length<2500000);
-    for(const other of ["ironveil","ironroad","wreckforge","apexgt"])
+    for(const other of ["ironveil","ironroad","wreckforge","apexgt","blockzero"])
       assert.equal(js.includes("./"+other+"/"),other===id,id+" and "+other);
   }
 });

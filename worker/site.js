@@ -17,10 +17,11 @@ for (const name of ["iris", "iris-six"]) {
   files.set("models/" + name + ".sculta", "text/plain; charset=utf-8");
 }
 // Textures, skies, scanned props, rigs and motion clips streamed by the games
-// that ship art. Flat, lowercase names only, so no path can leave the folder.
-export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt"];
-const art = new RegExp("^(" + artGames.join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
-const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
+// that ship art. Known folders and flat, lowercase names only, so no path can
+// leave them. Block Zero keeps one folder per map and one for its weapons.
+export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
+const art = new RegExp("^(?:(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?|(blockzero)/(?:maps/[a-z0-9_]{1,24}/|weapons/|audio/)?)[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json|wav)$");
+const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8", wav: "audio/wav" };
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
@@ -31,7 +32,7 @@ const mime = (name, games) => {
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
   const streamed = art.exec(name);
-  if (streamed && games.has(streamed[1])) return artTypes[streamed[2]];
+  if (streamed && games.has(streamed[1] ?? streamed[2])) return artTypes[streamed[3]];
   const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
   if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
 };

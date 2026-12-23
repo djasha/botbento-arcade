@@ -12,7 +12,7 @@ import { LOOKS } from "./operators.js";
 import { maps, hasMap } from "./maps/registry.js";
 import { fileUrl, canStream, gunModel, assets } from "./assets.js";
 
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v, EMPTY = {};
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, REST = { moveX: 0, moveZ: 0, buttons: 0 };
 
 /**
  * host: { root, canvas, stage, profile, sound, theatre(), useMap(id), ranked(), leave() }
@@ -21,8 +21,8 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, EMPTY = {};
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
-  let acc = 0, held = EMPTY, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
-  const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = [];
+  let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
+  const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false;
   const me = () => match?.byId(theatre.viewer), settings = () => data.settings, coarse = () => matchMedia("(pointer: coarse)").matches;
 
   // Labels follow the active device; before a match they come from the bindings.
@@ -30,13 +30,13 @@ export function createLive(host) {
   const label = action => input ? input.label(action) : { kind: "key", text: pretty(settings().keys[action] ?? bindings[action] ?? action) };
 
   // Lobby -----------------------------------------------------------------
-  let list = maps().map(m => ({ ...m, preview: null }));
+  const list = maps().map(m => ({ ...m, preview: null }));
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
       play: start, resume, ranked() { close(); host.ranked(); }, quit() { finishMatch(); open("home"); },
       online: connect, preview: p => preview?.show(p),
-      change() { profile.change({ loadout: data.loadout, settings: data.settings, look: data.look }); applySettings(); if (match && !net) prepareNext(); },
+      change() { profile.change({ loadout: data.loadout, settings: data.settings, look: data.look }); applySettings(); if (net) net.loadout(data.loadout); else if (match) prepareNext(); },
     } });
     if (canStream()) for (const m of list) { const file = maps().find(x => x.id === m.id)?.preview; if (file) fetch(fileUrl("maps/" + m.id + "/" + file)).then(r => r.ok ? r.blob() : null).then(b => { if (b && lobby) { m.preview = URL.createObjectURL(b); lobby.update({ maps: list }); } }, () => {}); }
   }
@@ -70,13 +70,12 @@ export function createLive(host) {
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.ambience(false); sound?.resume(); host.playing?.(true); if (input.device === "kbm") input.lock();
   }
-  const other = () => match.list.find(p => p.id !== theatre.viewer);
   function action(name, down) {
     if (name === "scoreboard") hud.event({ type: "scoreboard", down });
-    else if (name === "pause" && down) pause();
+    else if (name === "pause" && down) { if (state === "paused") resume(); else pause(); }
   }
-  function pause() {
-    if (state !== "match") return; if (end) { leaveResults(); return; }
+  function pause(auto = false) {
+    if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
     state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; host.playing?.(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("pause");
   }
   function resume() {
@@ -104,7 +103,7 @@ export function createLive(host) {
     context.localId = id; context.list = match.list; context.indoor = theatre.ear.indoor > .3; context.occlusion = e.id === id || !["fire", "step", "explode", "reload", "slide", "land"].includes(e.type) ? 0 : occlusion(n); sound?.event(n, context);
   }
   function process(events) {
-    const id = theatre.viewer, more = theatre.react(events);
+    const id = theatre.viewer, more = theatre.react(events); if (listening) for (const e of events) if (e.id === id && outbox.length < 256) outbox.push(e);
     for (const e of events) {
       hear(e, id); tally?.event(e);
       if (e.type === "hit") { if (e.target === id && e.how !== "fall") hud.event({ type: "damage", angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
@@ -137,6 +136,11 @@ export function createLive(host) {
   function issue() {
     command.moveX = held.moveX; command.moveZ = held.moveZ; command.yaw = look.yaw; command.pitch = look.pitch; command.buttons = held.buttons | latch; command.slot = slot; command.streak = streak; latch = 0; slot = streak = -1; return command;
   }
+  /** One tick of whichever match runs. Returns its events. */
+  function advance(drive) {
+    if (net) { net.step(drive ? issue() : null); return match.drain(); }
+    if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain();
+  }
   function frame(dt) {
     if (state === "off") return; theatre = host.theatre(); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
@@ -144,17 +148,19 @@ export function createLive(host) {
       if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 4) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 4) acc = 0; }
       theatre.map.population(12); preview?.update(dt); theatre.render(dt, { alpha: still ? 1 : clamp(acc / TICK, 0, 1), mode: "menu", still }); return;
     }
-    if (state === "paused") { if (net) net.tick(dt, EMPTY); preview?.update(dt); theatre.render(net ? dt : 0, { alpha: 1, look, mode: "play" }); return; }
+    if (state === "paused") {
+      if (net) { acc = Math.min(.2, acc + dt); while (acc >= TICK) { acc -= TICK; theatre.capture(); held = REST; process(advance(true)); } }
+      preview?.update(dt); theatre.render(net ? dt : 0, { alpha: 1, look, mode: "play" }); return;
+    }
     const p = me(), playing = state === "match";
     if (playing && input && p) { sample(dt, p); if (!p.alive && p.respawn < 3 && (slot >= 0 || latch & 32)) respawnScreen(); }
     // The last moment plays out in slow motion, then the board stays up.
     if (end) { settled += dt; if (settled > 1.6 && latch & 1 || settled > 14) { leaveResults(); return; } }
-    if (net) { net.tick(dt, issue(), look, process); }
-    else if (!end) {
+    if (!end) {
       acc += dt; let n = 0;
       while (acc >= TICK && n++ < 7) {
         acc -= TICK; theatre.capture(); if (p?.nextLoadout && !p.alive && p.respawn <= TICK * 2 && !p.waiting) { match.arm(p, p.nextLoadout); p.nextLoadout = null; theatre.refresh(); }
-        commands[theatre.viewer] = playing ? issue() : null; if (!playing) delete commands[theatre.viewer]; match.step(commands); process(match.drain()); if (end) break;
+        process(advance(playing)); if (end) break;
       }
       if (n > 7) acc = 0;
     }
@@ -184,7 +190,7 @@ export function createLive(host) {
     open, close, frame, pause, resume, start, look,
     get state() { return state; }, get active() { return state !== "off"; }, get playing() { return state === "match" || state === "respawn"; }, get match() { return match ?? demo; }, get input() { return input; }, get lobby() { return lobby; }, get hud() { return hud; },
     /** Lane B hooks: see README, "Multiplayer". */
-    setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents: () => outbox.splice(0),
+    setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents() { listening = true; return outbox.splice(0); }, applyServerSnapshot: snapshot => net?.applyServerSnapshot(snapshot), connect,
     rebuilt() { if (state === "lobby") backdrop(); },
     dispose() { close(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
   };

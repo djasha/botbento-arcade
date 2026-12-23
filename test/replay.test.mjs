@@ -17,6 +17,7 @@ import { createDuel } from "../src/games/ironveil/duel.js";
 import { createSimulation as createIronroadRace } from "../src/games/ironroad/sim.js";
 import { createSimulation as createSiege } from "../src/games/wreckforge/sim.js";
 import { createRace as createApexRace } from "../src/games/apexgt/sim.js";
+import { createSimulation as createProvingRun } from "../src/games/blockzero/proving.js";
 
 const dt = 1 / 60;
 
@@ -30,6 +31,7 @@ function trial(id, difficulty) {
     ironroad: () => createIronroadRace(config),
     wreckforge: () => createSiege(config),
     apexgt: () => createApexRace(config),
+    blockzero: () => createProvingRun(config),
     coastline: () => new Race({ ...config, options: { difficulty } }),
     skyloom: () => flight(config),
     afterglow: () => createRun(config),

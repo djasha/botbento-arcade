@@ -1,6 +1,5 @@
 // Block Zero in the Arcade. createGame() is the ranked Proving Run; createLive()
 // adds the full shooter with lobby, Gunsmith and matches on the same stage.
-import * as THREE from "three";
 import { offline } from "../../art.js";
 import { meta } from "./meta.js";
 import { createSimulation, botPolicy } from "./proving.js";
@@ -58,13 +57,14 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
   let current = "testsite", graphics = profile.data.settings.graphics;
   const live = startLive({
-    root, canvas, stage, profile, sound, reducedMotion, ranked, playing, theatre: () => game().theatre,
+    root, canvas, stage, profile, sound, reducedMotion, playing, theatre: () => game().theatre,
+    ranked() { if (current !== "testsite") { current = "testsite"; rebuild({ map: current }); } ranked(); },
     async useMap(id) {
       const changed = id !== current || graphics !== profile.data.settings.graphics; if (!changed) return; await loadMap(id, fileUrl);
       if (canStream() && !art.has(id)) art.set(id, await loadMapArt(id, mapWorld(id).manifest)); current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
     },
   });
-  profile.subscribe(d => { shared.settings = d.settings; if (!audible()) sound.configure({ master: 0 }); });
-  return live;
+  const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
+  profile.subscribe(d => { shared.settings = d.settings; mute(); });
+  return Object.assign(live, { mute });
 }
-export { THREE };

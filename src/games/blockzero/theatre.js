@@ -31,7 +31,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
   const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
-  const ops = createOperators({ scene, pack, rig, camera, low: !high });
+  const ops = createOperators({ scene, pack, rig, camera, collision, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
   const fx = createEffects({ scene, rig, collision, high });
   const post = createPost({ renderer, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
@@ -126,7 +126,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "fire": fired(e, extra); break;
         case "hit": {
           if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
-          else { ops.hurt(e.target); const t = match.byId(e.target); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone === "head", tintOf(match.rules.teams ? Number(t.team === match.byId(me)?.team) : 0, false).glow); }
+          else { const t = match.byId(e.target); ops.hurt(e.target, e.x - e.fx, e.z - e.fz); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone === "head", tintOf(match.rules.teams ? Number(t.team === match.byId(me)?.team) : 0, false).glow); }
           break;
         }
         case "kill": {

@@ -7,7 +7,7 @@ const art = createHash("sha256");
 for (const id of artGames) {
   const dir = "public/" + id + "/";
   for (const file of readdirSync(dir, { recursive: true }).sort()) {
-    if (/\.(glb|webp|hdr|json)$/.test(file)) art.update(file).update(readFileSync(dir + file));
+    if (/\.(glb|webp|hdr|json|wav)$/.test(file)) art.update(file).update(readFileSync(dir + file));
   }
 }
 export default defineConfig({
