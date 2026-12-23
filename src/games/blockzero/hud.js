@@ -1,8 +1,11 @@
+import { ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, STREAKS } from "./sim.js";
 import { WEAPONS } from "./weapons.js";
 import { icon, gunIcon, emblem } from "./icons.js";
 import { mount } from "./ui-style.js";
 
+const zones={head:"Head",upper:"Upper body",lower:"Lower body"};
+const rewardName=id=>CAMOS.find(c=>c.need===id)?.name||ACHIEVEMENTS.find(a=>a.id===id)?.name;
 const teal="#54f6dc", coral="#ff786a", amber="#ffca69";
 const time = s => Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
 const text = (n,v) => { if(n._text!==v) { n._text=v; n.textContent=v; } };
@@ -65,11 +68,11 @@ export function createHud(root,{label,touch}) {
       <div class="ammo"><b></b> / <span></span><div class="meter"><i></i></div></div></div></div>
       <div class="marker"></div><div class="tags"></div>
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
-      <div class="hit"><i></i><i></i><i></i><i></i></div></div>
+      <span class="amount"></span><div class="hit"><i></i><i></i><i></i><i></i></div></div>
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
       <div class="xp"></div><div class="medal">${emblem(15)}<b></b></div>
     </div><div class="death"><small>Eliminated by</small><h2></h2><span></span><p></p></div>
-    <div class="results"><section><h2></h2><p></p><div class="row"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>ms</span></div></section></div>`;
+    <div class="earned" role="status"></div><div class="results"><section><h2></h2><p></p><div class="row"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>ms</span></div></section></div>`;
   const get=s=>el.querySelector(s);
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -81,6 +84,8 @@ export function createHud(root,{label,touch}) {
   const [buff,plus,hp,health]=get(".vitals").children, [mag,reserve,rounds]=get(".ammo").children;
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
   const aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),[climb,reload,notice]=get(".prompt").children,medal=get(".medal");
+  const amount=get(".amount"), earned=get(".earned");
+  let fatalZone,wasDead=false,celebrated=false;
   const death=get(".death"),board=get(".results"),table=get(".results section"),keys=el.querySelectorAll("kbd");
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",32,"<span></span>".repeat(6));
   const arcs=pool(get(".center"),"arc",6),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><b></b>`);
@@ -133,8 +138,21 @@ export function createHud(root,{label,touch}) {
         transform(a,"translate(-50%,-50%) rotate("+e.angle+"rad)"); break;
       }
       case "friendly": msg="Friendly: hold fire"; break;
+      case "unlock": {
+        const name=rewardName(e.achievement?.id??e.achievement);
+        if(name) { text(earned,"Unlocked · "+name); flash(earned,3); }
+        break;
+      }
       case "hit":
-        if(own&&e.target!==view.me) { flash(hit,e.dead ? .32 : .18); tint(hit,e.dead?coral:e.zone==="head"?amber:"white"); }
+        if(e.target===view.me&&e.dead) fatalZone=e.zone;
+        if(own&&e.target!==view.me) {
+          flash(hit,e.dead ? .32 : .18);
+          tint(hit,e.zone==="head"?amber:e.dead?coral:e.zone==="lower"?"#d2dfe6":"white");
+          transform(hit,e.zone==="lower"?"scale(.68)":e.zone==="head"?"scale(1.23)":"none");
+          if((view.numbers??view.settings?.numbers)!==false&&e.damage>0) {
+            text(amount,Math.round(e.damage)); tint(amount,e.zone==="head"?amber:"white"); flash(amount,.48);
+          }
+        }
         break;
       case "kill": {
         const n=next(feed); flash(n,4);
@@ -143,7 +161,7 @@ export function createHud(root,{label,touch}) {
           text(c,p?.name??"—"); tint(c,p?.id===view.me?amber:!view.ffa&&p?.team===view.team?teal:coral);
         }
         gun(n.children[1],e.weapon);
-        if(own&&!e.self) { award=e.head?"Headshot":e.first?"First strike":""; flash(hit,.32); tint(hit,coral); }
+        if(own&&!e.self) { award=e.head?"Headshot":e.first?"First strike":""; flash(hit,.32); tint(hit,e.head?amber:coral); }
         break;
       }
       case "score": if(own) { const n=next(xp); text(n,"+"+e.points+" XP  ·  "+e.reason); flash(n,1.5); } break;
@@ -159,6 +177,9 @@ export function createHud(root,{label,touch}) {
   }
   const transient=[arcs,feed,xp];
   function update(v,dt) {
+    if(v.alive&&wasDead) fatalZone=null;
+    wasDead=!v.alive;
+    if(v.end?.winner!=null) winner=v.end.winner;
     view=v;
     if(v.device&&v.device!==kind) device(v.device);
     const showing=winner!=null||(v.scoreboard??tab);
@@ -166,16 +187,21 @@ export function createHud(root,{label,touch}) {
     visible(scope,live._on&&v.scoped);
     fade(wound,live._on?Math.max(0,1-v.hp/40):0);
     for(const group of transient) for(const n of group) tick(n,dt);
-    tick(hit,dt); tick(notice,dt); tick(medal,dt);
+    if(!celebrated&&v.end?.unlocked?.length) {
+      const names=v.end.unlocked.map(rewardName).filter(Boolean);
+      if(names.length) { text(earned,"Unlocked · "+names.slice(0,3).join(" · ")+(names.length>3?" +"+(names.length-3):"")); flash(earned,4); }
+      celebrated=true;
+    }
+    tick(earned,dt); tick(amount,dt); tick(hit,dt); tick(notice,dt); tick(medal,dt);
     if(showing) {
       if((boardTime-=dt)<=0) { scoreboard(v); boardTime=.15; }
       return;
     }
     boardTime=0;
     if(!v.alive) {
-      const k=v.killer;
+      const k=v.killer,zoneName=zones[k?.zone??fatalZone];
       text(death.children[1],k?.name||"Environment");
-      text(death.children[2],k?(WEAPONS[k.weapon]?.name||k.weapon)+"  ·  "+Math.ceil(k.hp)+" HP":"");
+      text(death.children[2],k?(WEAPONS[k.weapon]?.name||k.weapon)+"  ·  "+Math.ceil(k.hp)+" HP"+(zoneName?" · "+zoneName:""):"");
       text(death.children[3],"Respawn in "+Math.max(0,v.respawn).toFixed(1)); return;
     }
     const w=v.weapon,z=v.zone,s=Math.ceil(Math.max(0,v.time));
@@ -234,11 +260,11 @@ export function createHud(root,{label,touch}) {
   function keydown(e) { if(!el.hidden&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[hit,notice,medal,...arcs,...feed,...xp];
+  const timed=[amount,earned,hit,notice,medal,...arcs,...feed,...xp];
   function show(on) {
     el.hidden=!on;
     if(!on) {
-      tab=false; winner=view=null; boardTime=0;
+      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=0;
       for(const n of timed) visible(n,false);
     }
   }

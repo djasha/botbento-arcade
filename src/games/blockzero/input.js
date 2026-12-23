@@ -35,6 +35,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   const off = [], held = new Map(), down = Object.create(null), fingers = new Map();
   const cmd = { moveX: 0, moveZ: 0, look: [0, 0], buttons: 0, slot: -1, streak: -1 };
   let device = win.matchMedia?.("(pointer: coarse)").matches ? "touch" : "kbm", since = -Infinity;
+  let toggled = 0, toggleMask = 0;
   let keys, reverse, dx = 0, dy = 0, tx = 0, tz = 0, taps = 0, slot = -1, gun = 0, streak = -1;
   let padId, pad, family = "pad", mask = 0, stick, drag, root, ring, nub, blurred = false, disposed = false;
   const locked = () => doc.pointerLockElement === element;
@@ -56,7 +57,8 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (!action || held.has(source)) return;
       held.set(source, action); down[action] = (down[action] || 0) + 1;
       if (down[action] > 1) return;
-      taps |= bits[action] || 0;
+      if (toggleMask & bits[action]) toggled ^= bits[action];
+      else taps |= bits[action] || 0;
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
       else if (action === "swap") select(1 - gun);
       else if (action.startsWith("streak")) streak = +action[6] - 1;
@@ -72,10 +74,12 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     for (const source of held.keys()) press(source, null, false);
     fingers.clear(); stick = drag = undefined;
     if (ring) ring.hidden = true;
-    dx = dy = tx = tz = taps = mask = 0; slot = streak = -1;
+    dx = dy = tx = tz = taps = mask = toggled = 0; slot = streak = -1;
   }
   function configure(next) {
     settings = { ...settings, ...next };
+    toggleMask = (settings.holdAds === false ? bits.ads : 0) | (settings.holdCrouch === false ? bits.crouch : 0);
+    toggled &= toggleMask;
     const custom = cleanKeys(settings.keys);
     keys = { ...bindings, ...custom };
     reverse = Object.create(null);
@@ -230,8 +234,9 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       const weight = assist(view.target, dt);
       if (weight) { cmd.look[0] += weight * view.target.yaw; cmd.look[1] += weight * view.target.pitch; }
     }
-    cmd.buttons = taps;
-    for (const action in bits) if (down[action]) cmd.buttons |= bits[action];
+    cmd.buttons = taps | toggled;
+    for (const action in bits) if (down[action] && !(toggleMask & bits[action])) cmd.buttons |= bits[action];
+    if ((settings.autoSprint ?? (device === "touch")) && cmd.moveZ > .65) cmd.buttons |= bits.sprint;
     if (!blurred && !doc.hidden && device === "touch" && settings.autoFire && view.target && Math.hypot(view.target.yaw, view.target.pitch) < .025) cmd.buttons |= bits.fire;
     cmd.slot = slot; cmd.streak = streak;
     dx = dy = taps = 0; slot = streak = -1;

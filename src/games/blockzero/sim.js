@@ -19,7 +19,8 @@ export const STREAKS = [
 export const STAND = 1.82, CROUCH = 1.24, SLIDE = 0.98, GRAVITY = 17, JUMP = 5.7;
 export const eyeOf = h => h - 0.17;
 const NAMES = ["Vex", "Kira", "Nova", "Apex", "Rex", "Echo", "Talon", "Jade", "Drift", "Yuki", "Ember", "Jet", "Onyx", "Sora", "Flint"];
-const LOADS = [["bx14", "holo", "foregrip"], ["koi9", "holo", "laser"], ["longbow", "scope", "none"], ["bx14", "reflex", "angled"], ["breach12", "iron", "none"], ["koi9", "iron", "none"], ["bx14", "holo", "none"]];
+// Bots bring the whole arsenal; the order spreads classes over both teams.
+const LOADS = [["bx14", "holo", "foregrip"], ["koi9", "holo", "laser"], ["longbow", "scope", "none"], ["sunbird", "iron", "foregrip"], ["breach12", "iron", "none"], ["heron", "reflex", "none"], ["tern", "holo", "angled"], ["wasp", "holo", "none"], ["osprey", "reflex", "foregrip"], ["nightjar", "iron", "angled"], ["scout", "scope", "none"], ["gale12", "iron", "none"], ["bx14", "reflex", "angled"], ["koi9", "iron", "none"], ["sunbird", "holo", "none"]];
 const TAU = Math.PI * 2;
 export const wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -49,16 +50,16 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, landed: 0, bumped: false, height: STAND,
       crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, speed: 0, step: 0, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
       gun: 0, next: 0, swap: 0, wait: 0, reload: 0, reloadFor: 0, reloading: false, shells: 0, burst: 0, trigger: false, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, stab: false,
-      uav: 0, overclock: 0, mantle: 0, mantleFor: 0, grab: null, react: 0, warned: 0, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
+      uav: 0, overclock: 0, mantle: 0, mantleFor: 0, grab: null, react: 0, warned: 0, air: 0, leap: 0, glide: 0, rival: -1, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
     };
     arm(p, o.loadout); list.push(p); return p;
   }
   const count = clamp(size ?? rules.size, 2, 24), base = Math.floor(rng() * NAMES.length);
   if (roster) roster.forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
   else for (let i = 0; i < count; i++) {
-    const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i * 3 + base) % LOADS.length];
+    const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i + base * 4) % LOADS.length];
     combatant(i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length], team: i % 2, bot: !human,
-      loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: i % 3 ? "m9" : "vectors", builds: { [g]: { optic, underbarrel: under } } } });
+      loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: SECONDARIES[(i + base) % SECONDARIES.length], builds: { [g]: { optic, underbarrel: under } } } });
   }
   for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
 
@@ -98,14 +99,14 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function spawn(p) {
     const s = spawnPoint(p); used.set(s, state.time);
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: s[3] * Math.PI / 180, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
-      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, noise: 0, killer: null, firing: 0 });
+      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
   }
   function award(p, points, reason) { p.score += points; emit("score", { id: p.id, points, reason }); }
 
   // Damage ---------------------------------------------------------------
-  function hurt(victim, attacker, amount, how, zone = "torso", at) {
+  function hurt(victim, attacker, amount, how, zone = "upper", at) {
     if (!victim.alive || victim.shield > 0 && attacker !== victim || state.finished) return;
     if (passive) return;
     victim.hp -= amount; victim.hurt = 0;
@@ -115,10 +116,12 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (!dead) return;
     victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
     heat.push({ x: victim.x, z: victim.z, t: state.time, team: victim.team }); if (heat.length > 16) heat.shift();
-    const self = attacker === victim, head = zone === "head";
-    emit("kill", { id: attacker.id, target: victim.id, weapon: how, head, self, first: !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
+    const self = attacker === victim, head = zone === "head", revenge = attacker.rival === victim.id;
+    if (!self) { attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak); victim.rival = attacker.id; if (revenge) attacker.rival = -1; }
+    emit("kill", { id: attacker.id, target: victim.id, weapon: how, zone, head, self, revenge, streak: attacker.streak, far: Math.hypot(victim.x - attacker.x, victim.y - attacker.y, victim.z - attacker.z), air: !attacker.grounded || attacker.slide > 0,
+      first: !self && !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
     if (self) return;
-    state.first = true; attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak);
+    state.first = true;
     if (head) attacker.heads++;
     award(attacker, head ? 125 : 100, head ? "Headshot" : "Elimination");
     for (const [id, t] of victim.ledger) { const a = byId(id); if (a && a !== attacker && state.time - t < 8) { a.assists++; award(a, 40, "Assist"); } }
@@ -127,15 +130,16 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   const byId = id => list[id]?.id === id ? list[id] : list.find(p => p.id === id);
 
-  // Body: legs and torso capsules plus a head sphere that follow the stance.
+  // Body: a head sphere, an upper-body capsule from hips to shoulders with the
+  // arms, and a lower-body capsule. All three follow the stance.
   function bodyHit(p, ox, oy, oz, dx, dy, dz, max) {
     const reach = 1.5, px = p.x - ox, pz = p.z - oz, along = px * dx + pz * dz + (p.y + 0.9 - oy) * dy;
     if (along < -reach || along > max + reach) return null;
     const h = p.height, lean = p.slide > 0 ? -0.34 : 0, bx = p.x - Math.sin(p.yaw) * lean, bz = p.z - Math.cos(p.yaw) * lean;
     let t = raySphere(ox, oy, oz, dx, dy, dz, bx - Math.sin(p.yaw) * 0.05, p.y + h - 0.15, bz - Math.cos(p.yaw) * 0.05, 0.145), zone = "head";
     if (t < 0) t = Infinity;
-    const torso = rayCapsule(ox, oy, oz, dx, dy, dz, bx, p.y + h * 0.56, p.y + h * 0.76, bz, 0.245); if (torso >= 0 && torso < t) { t = torso; zone = "torso"; }
-    const legs = rayCapsule(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.17, p.y + h * 0.46, p.z, 0.18); if (legs >= 0 && legs < t) { t = legs; zone = "limb"; }
+    const upper = rayCapsule(ox, oy, oz, dx, dy, dz, bx, p.y + h * 0.66, p.y + h * 0.76, bz, 0.245); if (upper >= 0 && upper < t) { t = upper; zone = "upper"; }
+    const lower = rayCapsule(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.18, p.y + h * 0.5, p.z, 0.19); if (lower >= 0 && lower < t) { t = lower; zone = "lower"; }
     if (t > max) return null;
     return { t, zone };
   }
@@ -154,7 +158,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const m = mannequins[i]; if ((m.x - ox) ** 2 + (m.z - oz) ** 2 > (result.t + 1) ** 2) continue;
       const head = m.head ? raySphere(ox, oy, oz, dx, dy, dz, m.x, m.y + 1.66, m.z, 0.14) : -1, body = rayCapsule(ox, oy, oz, dx, dy, dz, m.x, m.y + 0.2, m.y + 1.4, m.z, 0.19);
       const t = head >= 0 && (body < 0 || head < body) ? head : body;
-      if (t >= 0 && t < result.t) { result.t = t; result.target = null; result.wall = false; result.mannequin = i; result.zone = t === head ? "head" : "torso"; }
+      if (t >= 0 && t < result.t) { result.t = t; result.target = null; result.wall = false; result.mannequin = i; result.zone = t === head ? "head" : "upper"; }
     }
     if (near > result.t) result.ally = null;
     return result;
@@ -177,7 +181,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     return aim;
   }
   function shoot(p, g) {
-    const s = g.stats, a = aimOf(p), cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.speed, air: !p.grounded, crouch: p.crouch }) * Math.PI / 180;
+    const s = g.stats, a = aimOf(p), cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > 0.06, crouch: p.crouch }) * Math.PI / 180;
     const ox = a.x, oy = a.y, oz = a.z, fx = a.dx, fy = a.dy, fz = a.dz, rl = Math.hypot(fx, fz) || 1, rx = -fz / rl, rz = fx / rl, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     const rays = [], pile = new Map();
     p.shots++; p.shield = 0;
@@ -189,10 +193,10 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (h.ally) friendly(p, h.ally);
       if (h.target) {
         const dmg = damageAt(s, h.zone, h.t), old = pile.get(h.target);
-        if (old) { old.dmg += dmg; if (h.zone === "head") old.zone = "head"; } else pile.set(h.target, { dmg, zone: h.zone, x, y, z });
+        if (old) { old.dmg += dmg; if (dmg > old.top) { old.top = dmg; old.zone = h.zone; } } else pile.set(h.target, { dmg, top: dmg, zone: h.zone, x, y, z });
       } else if (h.mannequin >= 0) hitMannequin(p, h.mannequin, h.zone, x, y, z);
     }
-    emit("fire", { id: p.id, weapon: g.id, quiet: s.quiet, ox, oy, oz, rays, shot: p.shot, ads: p.ads });
+    emit("fire", { id: p.id, weapon: g.id, quiet: s.quiet, ox, oy, oz, rays, shot: p.shot, ads: p.ads, mag: g.mag });
     if (!passive) for (const [t, o] of pile) hurt(t, p, Math.round(o.dmg), g.id, o.zone, o);
     const [kp, ky] = kick(s, p.shot, p.ads); p.kp += kp * Math.PI / 180; p.ky += ky * Math.PI / 180;
     p.shot++; p.idle = 0; p.firing = 0.12; p.bloom = Math.min(3, p.bloom + s.bloom); p.noise = s.quiet ? 0.25 : 1.6;
@@ -269,7 +273,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (d > 0.5 && (dx * a.dx + dz * a.dz) / d < 1 - MELEE.cone || !col.clear(a.x, a.y - 0.2, a.z, e.x, e.y + 1.1, e.z)) continue;
       best = e; near = d;
     }
-    if (best) { const back = Math.cos(wrap(best.yaw - p.yaw)) > 0.55; hurt(best, p, back ? MELEE.back : MELEE.damage, "melee", "torso"); emit("slash", { id: p.id, body: true }); return; }
+    if (best) { const back = Math.cos(wrap(best.yaw - p.yaw)) > 0.55; hurt(best, p, back ? MELEE.back : MELEE.damage, "melee", "upper"); emit("slash", { id: p.id, body: true }); return; }
     const h = trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, MELEE.range);
     if (h.mannequin >= 0) hitMannequin(p, h.mannequin, "head", a.x + a.dx * h.t, a.y + a.dy * h.t, a.z + a.dz * h.t);
     else if (h.wall) emit("slash", { id: p.id, x: a.x + a.dx * h.t, y: a.y + a.dy * h.t, z: a.z + a.dz * h.t, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat });
@@ -289,7 +293,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   /** Pulls a combatant up: rise along the wall, then over the edge. */
   function climb(p, dx, dz, low) {
-    const g = col.ledge(p.x, p.y, p.z, dx, dz, low); if (!g) return false;
+    const g = col.ledge(p.x, p.y, p.z, dx, dz, low); if (!g || g.y > (manifest.climb ?? 5)) return false;
     p.grab = { x: p.x, y: p.y, z: p.z, tx: g.x, ty: g.y, tz: g.z, dx, dz, room: g.room };
     p.mantle = p.mantleFor = 0.24 + 0.2 * Math.max(0.3, g.y - p.y); p.slide = 0; p.vx = p.vz = p.vy = 0; p.grounded = false; p.sprint = 0;
     emit("mantle", { id: p.id, seconds: p.mantle, height: g.y - p.y, x: g.x, y: g.y, z: g.z }); return true;
@@ -306,19 +310,23 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     let mx = clamp(cmd.moveX || 0, -1, 1), mz = clamp(cmd.moveZ || 0, -1, 1); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const b = cmd.buttons, s = p.guns[p.gun].stats, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), fx = -sn, fz = -cs, rx = cs, rz = -sn, down = Boolean(b & BTN.crouch), pressed = down && !p.down;
     p.down = down;
-    const busy = p.firing > 0 || p.reloading || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0 && p.slide <= 0.35;
+    const busy = p.firing > 0 || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0;
     const wantSprint = b & BTN.sprint && mz > 0.35 && !wantAds && !busy && !(b & BTN.fire) && !p.crouch;
     p.sprint = clamp(p.sprint + (wantSprint ? dt / 0.16 : -dt / Math.max(0.05, s.sprintOut)), 0, 1);
-    if (!wantSprint && p.sprint > 0 && b & BTN.fire) p.wait = Math.max(p.wait, p.sprint * s.sprintOut * 0.6);
-    p.ads = clamp(p.ads + (wantAds && p.sprint < 0.6 ? dt / s.ads : -dt / (s.ads * 0.75)), 0, 1);
+    // The gun comes up while the sprint winds down, so aiming never waits for it.
+    if (!wantSprint && p.sprint > 0 && b & BTN.fire) p.wait = Math.max(p.wait, p.sprint * s.sprintOut * 0.7);
+    p.ads = clamp(p.ads + (wantAds ? dt / s.ads * (1 - p.sprint * 0.55) : -dt / (s.ads * 0.75)), 0, 1);
     p.slideWait = Math.max(0, p.slideWait - dt);
-    if (pressed && p.speed > WALK * 0.98 && p.grounded && p.slideWait <= 0 && l > 0.4) {
-      p.slide = 0.78; p.slideWait = 1.15; const k = 10.4 / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
+    // Crouch at speed to slide. Pressed in the air, it slides on touchdown.
+    p.glide = pressed ? 0.28 : Math.max(0, p.glide - dt);
+    if (p.glide > 0 && down && p.speed > WALK * 0.98 && p.grounded && p.slideWait <= 0 && l > 0.4) {
+      p.glide = 0; p.slide = 0.8; p.slideWait = 1.05; const k = Math.max(10.2, Math.min(11, p.speed + 2)) / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
     }
     const boost = (p.overclock > 0 ? 1.16 : 1) * s.move;
     if (p.slide > 0) {
-      p.slide -= dt; const k = Math.exp(-1.35 * dt); p.vx = p.vx * k + rx * mx * 3 * dt; p.vz = p.vz * k + rz * mx * 3 * dt;
+      p.slide -= dt; const k = Math.exp(-1.3 * dt); p.vx = p.vx * k + rx * mx * 7 * dt; p.vz = p.vz * k + rz * mx * 7 * dt;
       if (!p.grounded && p.slide < 0.5 || p.bumped || Math.hypot(p.vx, p.vz) < 2.4) p.slide = 0;
+      if (p.slide <= 0) { p.slide = 0; emit("slideEnd", { id: p.id }); }
     }
     const low = down || p.slide > 0; let height = p.slide > 0 ? SLIDE : low ? CROUCH : STAND;
     if (height > p.height) { const roof = col.ceiling(p.x, p.y + 0.5, p.z, 0.35); height = Math.min(height, Math.max(p.height, roof - p.y - 0.02)); }
@@ -326,16 +334,18 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     p.height += clamp(height - p.height, -7 * dt, 5.5 * dt);
     if (p.slide <= 0) {
       const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
-      const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 62 : 48 : 13) * dt;
+      const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 70 : 58 : 19) * dt;
       const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
     }
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
-    const hop = b & BTN.jump && !p.hop, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
-    if (hop && p.grounded || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump) {
+    // A jump pressed just before landing or just after an edge still counts.
+    p.air = p.grounded ? 0 : p.air + dt; p.leap = b & BTN.jump && !p.hop ? 0.1 : Math.max(0, p.leap - dt);
+    const hop = p.leap > 0, stands = p.grounded || p.air < 0.09 && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
+    if (hop && stands || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump) {
       const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
-      if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; return; }
+      if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; return; }
     }
-    if (hop && p.grounded && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; emit("jump", { id: p.id }); }
+    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = 0.09; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
     const ox = p.x, oz = p.z; col.move(p, dt);
@@ -363,7 +373,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z); if (d > radius) continue;
       if (how !== "orbital" && !col.clear(x, y + 0.25, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + 0.4, z, e.x, e.y + e.height - 0.15, e.z)) continue;
       if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;
-      hurt(e, p, Math.round(damage * (d < inner ? 1 : 1 - 0.82 * (d - inner) / (radius - inner)) * (e === p ? 0.6 : 1)), how, "torso");
+      hurt(e, p, Math.round(damage * (d < inner ? 1 : 1 - 0.82 * (d - inner) / (radius - inner)) * (e === p ? 0.6 : 1)), how, "upper");
     }
     mannequins.forEach((m, i) => { if (m.head && (m.x - x) ** 2 + (m.z - z) ** 2 < 14 && Math.abs(m.y - y) < 2.5) { m.head = false; emit("mannequin", { index: i, id: owner, x: m.x, y: m.y + 1.6, z: m.z, fx: x, fz: z }); } });
   }

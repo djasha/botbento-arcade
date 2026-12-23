@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assist, bindings, cleanKeys, createInput, curve, deadzone } from "../src/games/blockzero/input.js";
 import { cleanSettings, createProfile, fromRemote, PROFILE_KEY, toRemote } from "../src/games/blockzero/profile.js";
+import { GUNS, PRIMARIES, SECONDARIES } from "../src/games/blockzero/weapons.js";
+import { STATS, createTally } from "../src/games/blockzero/awards.js";
 import { createSound } from "../src/games/blockzero/audio.js";
 
 class Target extends EventTarget {
@@ -74,7 +76,7 @@ test("concurrent touch sticks, cancel, auto-fire, and scaled controls",()=>{
   win.send("pointermove",{pointerId:2,clientX:620,clientY:160});
   const a=input.sample(.01,{target:{yaw:.01,pitch:0}});
   assert.equal(input.device,"touch"); assert.equal(root.hidden,false); assert.equal(root.style["--bz-unit"],"1.3px");
-  assert.equal(a.buttons,1); assert.equal(a.moveZ,1); assert.ok(a.look[0]<0&&a.look[1]>0);
+  assert.equal(a.buttons,9); assert.equal(a.moveZ,1); assert.ok(a.look[0]<0&&a.look[1]>0);
   win.send("pointercancel",{pointerId:1}); assert.equal(input.sample(.01).moveZ,0); assert.equal(a.buttons,0);
   input.dispose();
 });
@@ -89,7 +91,7 @@ test("profile validates storage, follows account changes and survives denied wri
   let n=0; const stop=p.subscribe(()=>n++); p.award({kills:7,deaths:2,win:true,xp:500,best:4}); stop();
   p.change({settings:{scale:.75}}); assert.equal(n,2); assert.equal(saved,undefined);
   p.dispose(); assert.ok(unsub); assert.equal(saved.name,"Local"); assert.equal(saved.settings.fov,115);
-  assert.deepEqual(saved.stats,{kills:7,deaths:2,wins:1,matches:1,best:4});
+  assert.deepEqual(saved.stats,{...createTally(0).stats,kills:7,deaths:2,wins:1,matches:1,best:4});
   const denied=()=>{throw Error("denied");};const q=createProfile({storage:{getItem:denied,setItem:denied}}); assert.equal(q.data.name,"Player");q.dispose();
 });
 test("strict wire schema, packed builds, local preferences and counter maxima",()=>{
@@ -113,7 +115,7 @@ test("in-flight sync preserves edits and merges save response",async()=>{
 test("mono sprite bounds and headless sound lifecycle",async()=>{
   const read=name=>readFileSync(new URL("../public/blockzero/audio/shots."+name,import.meta.url));
   const data=read("wav"), index=JSON.parse(read("json"));
-  assert.ok(data.length<260000);assert.equal(data.readUInt16LE(22),1); assert.equal(Object.keys(index).length,7);
+  assert.ok(data.length<450000);assert.equal(data.readUInt16LE(22),1); assert.deepEqual(Object.keys(index).sort(),[...GUNS,"suppressed"].sort());
   let end=0;
   for(const [at,d] of Object.values(index)){
     assert.ok(at>=end&&d>0);end=at+d;assert.ok(end*48000<=data.length);
@@ -142,8 +144,9 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
       window.AudioContext = class extends OfflineAudioContext {
         constructor() { super(2, 24000 * 2.4, 24000); ctx = this; }
       };
-      const shots = ["bx14","koi9","breach12","longbow","m9","vectors","suppressed"], results = [];
-      const sounds = [...shots, "remote","occluded","bolt","shell","reload","dry","slide","jump","land","mantle","melee","slash",
+      const { GUNS } = await import("/src/games/blockzero/weapons.js");
+      const shots = [...GUNS, "suppressed"], results = [];
+      const sounds = [...shots, "unlock","stand","whizz","distant","lower","magIn","magOut","pump","cycle","lowAmmo","far", "remote","occluded","bolt","shell","reload","dry","slide","jump","land","mantle","melee","slash",
         "clink","explode","orbital","hit","headshot","kill","streak","capture","heartbeat","friendly","click","hover","confirm","back",
         0,1,2,3,4,5,6,7,"wind","lobby","burst", ...shots.map(k => "fallback-" + k)];
       for (const k of sounds) {
@@ -152,6 +155,8 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
         await s.resume();
         if (typeof k === "number") s.step({ mat: k });
         else if (k === "lobby" || k === "wind") s.ambience(true);
+        else if (k === "far") s.fire("osprey",{ x: 2, y: 1, z: -45 });
+        else if (k === "whizz") s.event({ type: k, x: .2, y: 1, z: -.5 });
         else if (k === "remote" || k === "occluded") s.event({ type: "fire", weapon: "bx14", ox: 6, oy: 1, oz: -6, id: 1 },
           { indoor: true, occlusion: k === "remote" ? 0 : 1 });
         else if (k === "burst") for (let j = 0; j < 28; j++) s.fire("longbow", { x: j-10, y: 1, z: -2, indoor: true });
@@ -184,4 +189,58 @@ test("offline preferences survive reopening and sync preserves additional cloud 
   assert.ok(await p.sync()); assert.equal(sent.settings.fov,110);
   assert.equal(sent.builds[1].name,"Reserve"); assert.equal(sent.builds[1].primary,1);
   assert.equal(sent.builds[1].extra,undefined); p.dispose();
+});
+
+test("per-device sprint defaults and toggled ADS/crouch reset", () => {
+  const defaults = cleanSettings();
+  assert.equal(defaults.holdAds, true); assert.equal(defaults.holdCrouch, true);
+  const { input, win, element } = inputFixture({ ...defaults, holdAds: false, holdCrouch: false });
+  win.send("keydown",{ code: "KeyW" });
+  assert.equal(input.sample(.01).buttons, 0);
+  input.configure({ autoSprint: true });
+  for (const expected of [26,8,26]) {
+    element.send("mousedown",{ button: 2 }); win.send("mouseup",{ button: 2 });
+    win.send("keydown",{ code: "KeyC" }); win.send("keyup",{ code: "KeyC" });
+    assert.equal(input.sample(.01).buttons, expected);
+    assert.equal(input.sample(.01).buttons, expected);
+  }
+  input.clear(); assert.equal(input.sample(.01).buttons, 0);
+  for (const slot of [0,1]) {
+    win.send("keydown",{ code: "Digit" + (slot+1) });
+    assert.equal(input.sample(.01).slot,slot);
+  }
+  element.send("wheel",{ deltaY: -1 }); assert.equal(input.sample(.01).slot,0);
+  input.dispose();
+});
+
+test("career tallies grant achievements once and gate finishes", () => {
+  const p = createProfile(), tally = createTally(3);
+  p.change({ loadout: { camos: { scout: "flag", m9: "carbon", bx14: "gold" } } });
+  assert.deepEqual(p.data.loadout.camos,{});
+  tally.event({ type:"kill", id:3, weapon:"scout", far:40, air:true, revenge:true, head:true, streak:7 });
+  tally.event({ type:"score", id:3, reason:"Holding" });
+  assert.deepEqual(p.award({ stats:tally.stats, xp:90, win:true }), ["arrival","raise"]);
+  p.change({ loadout: { camos: { scout:"flag", m9:"carbon", bx14:"gold" } } });
+  assert.deepEqual(p.data.loadout.camos,{ scout:"flag", m9:"carbon" });
+  assert.deepEqual(p.award({ stats:tally.stats, xp:10 }), []);
+  assert.deepEqual(Object.keys(p.data.stats),STATS);
+  for (const key of ["kills","mk","heads","air","far","revenge","hold","matches"]) assert.equal(p.data.stats[key],2);
+  assert.equal(p.data.stats.best,7); assert.equal(p.data.stats.wins,1); assert.equal(p.data.xp,100);
+  p.dispose();
+});
+
+test("all fifteen choices survive repeated worker-compatible round trips", async () => {
+  for (const primary of PRIMARIES) for (const secondary of SECONDARIES) {
+    let remote = null;
+    const p = createProfile({ sync: { load: async () => remote, save: async v => remote = v } });
+    p.change({ loadout: { primary, secondary, builds: { [primary]: { magazine: "fast" } } }, stats: { air:4, kills:11 } });
+    assert.ok(await p.sync());
+    const b = remote.builds[0];
+    assert.ok([0,1,2,3,6,7].includes(b.primary)); assert.ok([4,5,8].includes(b.secondary));
+    assert.equal(remote.air,undefined); remote.kills = 13;
+    assert.ok(await p.sync());
+    assert.equal(p.data.stats.air,4); assert.equal(p.data.stats.kills,13);
+    assert.equal(p.data.loadout.primary,primary); assert.equal(p.data.loadout.secondary,secondary);
+    assert.equal(p.data.loadout.builds[primary].magazine,"fast"); p.dispose();
+  }
 });

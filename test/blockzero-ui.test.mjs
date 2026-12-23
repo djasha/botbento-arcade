@@ -39,11 +39,24 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
     lobby.open("home"); click("cycle:mode"); click("play");
     check(play.mode==="ffa"&&play.map==="a"&&!get("img"),"home selection");
-    click("page:loadout"); click("cycle:magazine");
+    click("page:loadout");
+    for(const k of ["ar","smg","sg","mk"]) {
+      click("class:"+k);
+      for(const b of [...root.querySelectorAll(".gun")]) {
+        const id=b.dataset.do.split(":")[1]; click("gun:"+id);
+        check(preview.weapon===id&&get(".damage").textContent.includes("to kill"),"damage "+id);
+      }
+    }
+    click("slot:secondary"); click("gun:magnum"); check(preview.weapon==="magnum","sidearm");
+    click("class:smg"); click("gun:wasp"); check(preview.weapon==="wasp","class picker");
+    click("class:ar"); click("gun:bx14"); click("pane:parts"); click("cycle:magazine");
     check(preview.weapon==="bx14"&&preview.build.magazine==="extended"&&preview.rect.width>0,"weapon preview");
-    check(get('[data-do="cycle:camo"]').disabled,"rank lock");
+    click("pane:finishes"); click("finish:carbon");
+    check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===16,"achievement lock");
+    profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
     click("page:settings"); check(preview===null,"preview cleared");
+    click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");
     click("group:Keys"); click("bind:jump");
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"r",code:"KeyR"}));
     check(profile.settings.keys.jump==="KeyR"&&profile.settings.keys.reload==="Space","swap");
@@ -57,8 +70,18 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     hud.update(v,.01); check(!obs.takeRecords().length,"unchanged frame wrote DOM"); obs.disconnect();
     kind="pad"; hud.device("gamepad"); check(get("kbd").textContent==="Y","gamepad");
     hud.event({type:"friendly"}); hud.update(v,.01); check(get(".prompt p").textContent.includes("hold fire"),"warning");
-    hud.event({type:"end",winner:1}); hud.update(v,.01);
+    hud.event({type:"hit",zone:"lower",damage:24,id:1,target:2});
+    check(get(".amount").textContent==="24"&&get(".hit").style.transform.includes("0.68"),"lower hit");
+    hud.update(v,.6); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
+    check(get(".amount").hidden,"damage disabled");
+    hud.event({type:"hit",zone:"head",id:2,target:1,dead:true});
+    v.alive=false; v.respawn=3; v.killer={name:"Rival",weapon:"wasp",hp:40}; hud.update(v,.01);
+    check(get(".death").textContent.includes("Head"),"fatal zone");
+    v.alive=true; hud.update(v,.01);
+    hud.event({type:"unlock",achievement:"arrival"}); check(get(".earned").textContent.includes("Carbon"),"unlock");
+    v.end={unlocked:["legend"]}; hud.event({type:"end",winner:1}); hud.update(v,.01);
     check(!get(".results").hidden&&get(".results h2").textContent==="Victory"&&!get("img"),"result");
+    check(get(".earned").textContent.includes("Gold leaf"),"end reward");
     hud.dispose(); lobby.dispose(); check(!get(".bz"),"cleanup");
   `;
   const bundle = await build({configFile:false,logLevel:"silent",plugins:[{
