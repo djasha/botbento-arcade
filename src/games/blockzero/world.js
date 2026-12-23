@@ -28,8 +28,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           vec3 ray = -vViewPosition * mat3(viewMatrix);
           vec3 place = cameraPosition + ray;
           float alignment = max(0.,dot(normalize(ray),uSunDir));`)
-        .replace("#include <fog_fragment>", `#ifdef USE_FOG
-          ${far ? "gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.63,.47,.48),smoothstep(60.,395.,vFogDepth)*.82);" : ""}
+        .replace("#include <fog_fragment>", far ? "" : `#ifdef USE_FOG
           float forwardGlow = pow(alignment, 10.);
           // Jittered samples along the view ray reuse the orthographic sun map.
           #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
@@ -59,16 +58,54 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           float height=texture2D(map,vMapUv).g/avg;
           float drift=smoothstep(6.6,9.9,abs(q.x)+mottling*.78-height*.33);
           float hollow=sin(q.x*1.18+q.y*.32)*cos(q.y*.93)+.34*sin(q.y*2.4-q.x);
-          float wet=(1.-smoothstep(.42,.70,mottling*.81+.12*height-.38*hollow))*(1.-drift);
+          float damp=mottling*.81+.12*height-.26*hollow;
+          float wet=(1.-smoothstep(.265,.513,damp))*(1.-drift);
+          float rim=1.-smoothstep(.415,.61,damp);
+          vec2 repair=abs(q-vec2(4.6,-5.1));
+          diffuseColor.rgb*=1.-.26*(1.-smoothstep(1.08,1.15,max(repair.x,repair.y*.61)+grain));
+          float oil=1.-smoothstep(.23,.56,length((q-vec2(-1.,2.5))*vec2(.66,1.1))+grain);
+          diffuseColor.rgb*=1.-.53*oil-.22*rim;
           vec2 tracks=abs(vec2(q.x+.14*q.y+2.5,q.x-.17*q.y-2.6));
           float tread=1.-smoothstep(.095,.21,min(abs(tracks.x-1.12),abs(tracks.y-1.12)));
-          diffuseColor.rgb=mix(diffuseColor.rgb*(1.-wet*.52-tread*.21),vec3(.38,.23,.12)*height,drift*.65);
-          roughnessFactor=mix(.87,.14,wet);` : ""}
+          diffuseColor.rgb=mix(diffuseColor.rgb*(1.-wet*.42-tread*.36),vec3(.38,.23,.12)*height,drift*.65);
+          roughnessFactor=mix(.87,.26,wet);
+          float stripe=1.-smoothstep(.29,.31,abs(fract(q.x*.93)-.5));
+          stripe*=1.-smoothstep(1.,1.04,abs(q.y+11.68));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.56,.4)*height,stripe*smoothstep(.22,.98,height)*.78);
+          vec2 cover=q-vec2(-5.6,4.1);
+          float rad=length(cover);
+          vec2 drain=abs(vec2(abs(q.x)-8.83,mod(q.y+3.,8.)-4.));
+          if(rad<.52 || max(drain.x*2.,drain.y)<.54){
+            float ribs=step(.48,fract(q.y*10.));
+            float raised=rad<.52?max(step(.46,rad),ribs*step(.42,fract(q.x*10.))):max(ribs,step(.22,drain.x));
+            diffuseColor.rgb=vec3(.025,.023,.021)+raised*vec3(.074,.069,.061);
+            roughnessFactor=.55;
+          }` : ""}
         `);
       if (detail && m.normalMap) f = f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", `
         mapN.xy += (texture2D(normalMap,vNormalMapUv*3.71).xy-.5)*.73*(1.-smoothstep(2.,11.,vFogDepth));
         mapN.xy *= normalScale${road ? "*(1.-wet*.87)" : ""};`));
     }
+    if (key === "asphalt" && detail && wear) f = f.replace("#include <opaque_fragment>", `
+      // Contact falloff under the parked vehicles follows their rotated footprints.
+      vec2 bus=mat2(.990,.139,-.139,.990)*(place.xz-vec2(-1.9,-4.));
+      vec2 truck=mat2(.985,.174,-.174,.985)*(place.xz-vec2(3.5,5.4));
+      float gap=min(length(max(abs(bus)-vec2(1.14,4.85),0.)),length(max(abs(truck)-vec2(1.16,4.),0.)));
+      outgoingLight*=.52+.48*smoothstep(0.,.79,gap);
+      float glance=pow(1.-abs(dot(normal,normalize(vViewPosition))),4.);
+      outgoingLight=max(vec3(0.),outgoingLight-reflectedLight.indirectSpecular*wet*(.82-.49*glance));
+      float pool=length(vec2(fract(place.x+.5)-.5,abs(place.z-.065*place.x)-3.8));
+      outgoingLight+=vec3(.067,.026,.006)*exp(-pool*1.39);
+      #include <opaque_fragment>`);
+    if (key === "paint" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        if(vColor.r>.86 && vColor.g>.3 && vColor.b<.06){
+          vec3 wp=cameraPosition-vViewPosition*mat3(viewMatrix);
+          float wear=texture2D(uStone,vec2(wp.x+wp.z,wp.y)*1.7).r;
+          float dirt=1.-smoothstep(.4,1.2,wp.y);
+          diffuseColor.rgb*=1.-dirt*(.19+.46*wear);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.09,.067),smoothstep(.62,.77,wear)*(.27+dirt));
+        }`);
     if (key === "glass") f = f.replace("#include <opaque_fragment>", `
       float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
       diffuseColor.a=.22+.54*fresnel;
@@ -77,28 +114,51 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     if (paint) {
       f = f.replace("#include <roughnessmap_fragment>", "float roughnessFactor=clamp(mod(vColor.a,.5)*2.,.04,1.);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=step(.5,vColor.a);");
     }
-    if (glow) f = f.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=vColor.rgb*vColor.a*uGlow;diffuseColor.rgb=vec3(.02);").replace("#include <common>", "#include <common>\nuniform float uGlow;");
+    if (glow) f = f.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=vColor.rgb*vColor.a*uGlow;if(vColor.a>.63)totalEmissiveRadiance+=vec3(2.4,1.1,.64)*pow(abs(dot(normal,normalize(vViewPosition))),4.);diffuseColor.rgb=vec3(.02);").replace("#include <common>", "#include <common>\nuniform float uGlow;");
     if (team) f = f.replace("#include <map_fragment>", team);
     if (tint) f = f.replace("#include <map_fragment>", tint);
     if (baked) f = f.replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
-      .replace("irradiance += lightMapIrradiance;", "irradiance+=lightMapIrradiance+vec3(.23,.235,.27)*(1.-smoothstep(0.,1.2,lightMapIrradiance.g));").replace("radiance += iblRadiance;", `radiance+=iblRadiance*clamp(${lum.replace("%", "lightMapTexel.rgb")}*lightMapIntensity*.42,0.,1.);`));
+      .replace("irradiance += lightMapIrradiance;", "irradiance+=lightMapIrradiance+vec3(.294,.345,.445)*(1.-smoothstep(0.,1.2,lightMapIrradiance.g));").replace("radiance += iblRadiance;", `radiance+=iblRadiance*clamp(${lum.replace("%", "lightMapTexel.rgb")}*lightMapIntensity*.42,0.,1.);`));
     else f = f.replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("getIBLIrradiance( geometryNormal );", "getIBLIrradiance( geometryNormal )*uAmbient;").replace("radiance += iblRadiance;", "radiance+=iblRadiance*uAmbient;"));
     f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n" + flashLight);
+    if (key === "props") f = f.replace("#include <color_fragment>", `#include <color_fragment>
+      diffuseColor.rgb+=vec3(.043,.038,.032)*(1.-smoothstep(.0,.16,diffuseColor.g));`);
     if (key === "print" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         vec2 surface=vec2(place.x+place.z,place.y+place.z*.3);
         float scuff=texture2D(uStone,surface*1.85).r;
         diffuseColor.rgb*=.79+scuff*.72;`);
-    if (far && atmosphere) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-        vec2 cliff=vec2(place.x+place.z,place.y);
-        float erosion=texture2D(uStone,cliff*vec2(.023,.007)).r;
-        float fissure=texture2D(uStone,vec2(place.x-place.z,place.y)*vec2(.065,.002)).r;
-        float ledge=smoothstep(.24,.43,fissure)*smoothstep(2.,11.,place.y);
-        float strata=sin(cliff.y*2.2+erosion*3.+sin(place.x*.1));
-        diffuseColor.rgb*=vec3(.79,.51,.46)*(.5+erosion*1.04+.28*ledge+.08*strata+.04*sin(cliff.y*9.));
-      `);
-    else if (far) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.65,.4,.32),fogColor,smoothstep(40.,500.,vFogDepth)*.8);");
+    if (far && atmosphere) f = f.replace("#include <common>", `#include <common>
+      float rockHash(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+        q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
+      }
+      float rockNoise(vec2 p){
+        vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
+        return mix(mix(rockHash(i),rockHash(i+vec2(1,0)),u.x),
+          mix(rockHash(i+vec2(0,1)),rockHash(i+1.),u.x),u.y);
+      }`)
+      .replace("#include <opaque_fragment>", `
+        // Wind-cut flutes run down through the horizontally deposited strata.
+        float az=atan(place.z,place.x)*96., y=place.y;
+        vec2 p=mix(place.xz*.23,vec2(az,y),smoothstep(-.1,4.,y));
+        float coarse=rockNoise(p*vec2(.23,.049)), flutes=rockNoise(p*vec2(1.4,.11)+coarse);
+        float grit=rockNoise(p*vec2(5.,1.9)), strata=rockNoise(p*vec2(.13,.94));
+        float level=y+.94*coarse+1.31*sin(az*.109)+.12*grit;
+        float clay=rockNoise(vec2(az*.036,level*.165));
+        vec3 rock=mix(vec3(.37,.096,.054),vec3(.72,.315,.131),clay);
+        float lime=smoothstep(.72,.93,rockNoise(vec2(az*.022,level*.43)));
+        rock=mix(rock,vec3(.87,.54,.28),lime*.84);
+        float sunFace=dot(normal,mat3(viewMatrix)*uSunDir)+.34*(flutes-.5)+.18*(grit-.5);
+        float erosion=.4+.34*coarse+.32*flutes+.23*grit+.29*strata;
+        vec3 shade=vec3(.096,.057,.093)+rock*.12;
+        vec3 cliff=mix(shade,rock*(.51+max(0.,sunFace)*.88),smoothstep(-.3,.36,sunFace))*erosion;
+        cliff=mix(vec3(.51,.27,.136)*(.79+.32*coarse+.11*grit),cliff,smoothstep(.1,4.,y));
+        float horizon=smoothstep(90.,350.,length(ray));
+        outgoingLight=mix(cliff,mix(vec3(.51,.278,.199),vec3(.381,.237,.264),horizon),
+          .07+.53*horizon+.16*(1.-smoothstep(0.,23.,y)));
+        #include <opaque_fragment>`);
+    else if (far) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.56,.28,.23),vec3(.36,.19,.2),smoothstep(60.,375.,vFogDepth)*.65);");
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
   m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere].map(Number).join("");
@@ -112,11 +172,11 @@ function skyDome(map, sunDir, manifest) {
     fragmentShader: /* glsl */`uniform sampler2D map;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,clamp(v,.004,.998));
-          c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;float m=dot(c,vec3(.333));c=c/(1.33-.39*m)*1.12;c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.18);}
+          c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;float m=dot(c,vec3(.333));c=c/(1.27-.34*m)*1.08;c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.18);}
         else{c=mix(vec3(.95,.72,.50),top*1.5,pow(clamp(h*1.5+.05,0.,1.),.55));}
         float s=max(dot(n,sun),0.);
         c*=mix(vec3(.82,.93,1.06),vec3(1.05,.62,.32),pow(s,4.));
-        c+=vec3(1.,.47,.12)*(pow(s,700.)*1.65+pow(s,44.)*.52+pow(s,7.)*.30)*disc+vec3(8.,5.,2.)*smoothstep(.9997,.99989,s)*disc;
+        c+=vec3(1.,.47,.12)*(pow(s,1450.)*1.12+pow(s,62.)*.25+pow(s,7.)*.17)*disc+vec3(8.,5.,2.)*smoothstep(.99977,.999825,s)*disc;
         c=mix(c,haze*vec3(1.24,.91,.73),(1.-smoothstep(-.03,.17,h))*.72);
         if(h<0.)c=mix(c,vec3(.50,.36,.23),smoothstep(0.,.12,-h));
         gl_FragColor=vec4(c,1.);}` });
@@ -151,7 +211,7 @@ function shadowProxy(meshes) {
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(out, 3)); g.setIndex(m.geometry.index.clone()); parts.push(g);
   }
   const merged = mergeGeometries(parts), mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  mesh.castShadow = true; mesh.name = "shadow"; mesh.frustumCulled = false; // Keep the merged proxy out of the color pass. Shadow draws use onBeforeShadow.
+  mesh.material.shadowSide = THREE.DoubleSide; mesh.castShadow = true; mesh.name = "shadow"; mesh.frustumCulled = false; // Keep the merged proxy out of the color pass. Shadow draws use onBeforeShadow.
   mesh.onBeforeRender = () => merged.setDrawRange(0, 0);
   mesh.onAfterRender = () => merged.setDrawRange(0, Infinity);
   return mesh;
@@ -187,26 +247,53 @@ function testSiteDecor(group, owned, high) {
     flags.setMatrixAt(i, matrix.makeRotationY(a).setPosition(x, y, z));
   let seed = 13;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const count = high ? 206 : 88;
-  const leaves = batch(new THREE.IcosahedronGeometry(1), new THREE.MeshLambertMaterial(), count * 6);
-  let i = 0;
-  for (const sign of [-1, 1]) for (const [x, z] of [[30, 14], [18, -19.5], [7, 20]]) {
-    for (let j = 0; j < count; j++) {
-      const a = rand() * 6.28, r = Math.sqrt(rand()) * 2.5, h = 4.45 - r * .27 + rand() * 1.22;
-      const k = (high ? .42 : .61) * (.48 + rand());
-      matrix.makeRotationY(a).scale(new THREE.Vector3(k, k * .78, k * .86)).setPosition(sign * x + Math.cos(a) * r, h, sign * z + Math.sin(a) * r);
-      leaves.setMatrixAt(i, matrix); leaves.setColorAt(i++, color.setHex(0x81924b).multiplyScalar((h - 3.35) * (.22 + rand() * .36)));
+  // Each card carries a whole spray of lanceolate leaves. The normal follows
+  // the crown instead of the orientation of the individual transparent cards.
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    for (let j = 0; j < 6; j++) {
+      const dx = rand() * 206 - 103, dy = 90 + rand() * 125;
+      ctx.strokeStyle = "#776845"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(128, 245); ctx.lineTo(128 + dx, 245 - dy); ctx.stroke();
+      for (let l = 0; l < 14; l++) {
+        const t = .1 + l * .064, angle = Math.atan2(-dy, dx) + (l % 2 ? .73 : -.73);
+        ctx.fillStyle = ["#b0b783", "#717c42", "#889753", "#b8be99"][Math.floor(rand() * 4)];
+        ctx.beginPath(); ctx.ellipse(128 + dx * t + 14 * Math.cos(angle), 245 - dy * t + 14 * Math.sin(angle), 17, 3.3, angle, 0, 6.284); ctx.fill();
+      }
+    }
+    const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
+    const leaf = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: .34, map });
+    const count = high ? 254 : 110, crown = new THREE.InstancedBufferAttribute(new Float32Array(count * 8 * 3), 3);
+    leaf.onBeforeCompile = shader => {
+      shader.uniforms.wind = wind;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""));
+      shader.vertexShader = "uniform float wind; attribute vec3 crown;\n" + shader.vertexShader
+        .replace("#include <normal_vertex>", "#include <normal_vertex>\n vNormal=normalize(vNormal*.24+normalMatrix*crown);")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+        transformed.x+=uv.y*.048*sin(wind*1.7+instanceMatrix[3].x*3.+instanceMatrix[3].y);`);
+    };
+    const leaves = batch(new THREE.PlaneGeometry(), leaf, count * 8);
+    leaves.geometry.setAttribute("crown", crown);
+    const scale = new THREE.Vector3(), rotation = new THREE.Euler();
+    let i = 0;
+    for (const sign of [-1, 1]) for (const [x, z] of [[30, 14], [18, -19.5], [7, 20], [10.9, -18.88]]) {
+      for (let j = 0; j < count; j++) {
+        const a = (j % 6) * 2.4, r = .67 + rand() * 1.06, dx = Math.cos(a) * r + rand() * .74 - .37, dz = Math.sin(a) * r + rand() * .74 - .37;
+        const h = 4.25 + .38 * Math.cos(a) + rand() * 1.16 - .47 * r;
+        const k = (high ? 1.19 : 1.52) * (.65 + rand() * .55);
+        matrix.makeRotationFromEuler(rotation.set(-.68 + rand() * .48, -a + rand() * 2, rand() * 3)).scale(scale.set(k,k,k));
+        crown.setXYZ(i, dx*.45, h-3.15, dz*.45);
+        leaves.setMatrixAt(i, matrix.setPosition(sign*x+dx,h,sign*z+dz));
+        leaves.setColorAt(i++, color.setScalar(.21 + Math.max(0,h-3.)*.20 + rand()*.16));
+      }
     }
   }
   if (high) {
-    // Silvery, narrow outer leaves break up the solid canopy silhouette.
-    const sprigs = batch(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 5400);
-    for (let j = 0; j < sprigs.count; j++) {
-      leaves.getMatrixAt(j % leaves.count, matrix);
-      const p = new THREE.Vector3().setFromMatrixPosition(matrix), a = rand() * Math.PI * 2;
-      matrix.makeRotationFromEuler(new THREE.Euler(rand() * 3, a, rand() * 3)).scale(new THREE.Vector3(.22, .066, 1));
-      sprigs.setMatrixAt(j, matrix.setPosition(p.x + .49 * Math.cos(a), p.y + rand() * .65 - .27, p.z + .49 * Math.sin(a)));
-      sprigs.setColorAt(j, color.setHex(0x99a66c).multiplyScalar(.28 + rand() * .5));
+    const grass = batch(new THREE.ConeGeometry(.018, 1, 3), new THREE.MeshLambertMaterial(), 1900);
+    for (let j = 0; j < grass.count; j++) {
+      const s = j % 2 ? -1 : 1, z = (j % 70) * .46 - 16 + Math.sin(j % 70) * .31;
+      grass.setMatrixAt(j, matrix.makeRotationZ(rand()*1.7-.85).scale(new THREE.Vector3(1,.05+rand()*.15,1)).setPosition(s*(11.08+rand()*.27),.081,z+rand()*.21));
+      grass.setColorAt(j,color.setHex(0x928553).multiplyScalar(.27+rand()*.63));
     }
     const chips = batch(new THREE.OctahedronGeometry(1), new THREE.MeshLambertMaterial(), 480);
     for (let j = 0; j < chips.count; j++) {

@@ -293,15 +293,28 @@ def far_field(M):
         for i in range(n):
             a, b, c, d = j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i
             M.face([P[a], P[b], P[c], P[d]], [(P[q][0] / 9, P[q][2] / 9) for q in (a, b, c, d)], ch, [(.5, .5)] * 4, [(0, 1, 0)] * 4, (.86, .60, .42, 1), mi)
-    for k in range(28):
-        a = k * 2.4; D = rng.uniform(100, 174) if k%2 else rng.uniform(238, 388); H = rng.uniform(11, 31) if k%2 else rng.uniform(48, 82); R = rng.uniform(13, 44) * D / 230; m = 17; cx, cz = math.cos(a) * D, math.sin(a) * D
-        levels = [(0, 1.75), (.22, 1.35), (.42, 1.08), (.46, 1.02), (.68, .86), (.75, .82), (1, .75), (1.0, .0)]; noise = [rng.uniform(.52, 1.36) for _ in range(m)]; noise = [(noise[i - 1] + 2 * noise[i] + noise[(i + 1) % m]) / 4 for i in range(m)]
-        rows = [[np.array((cx + math.cos(i / m * 6.2832) * R * f * noise[i] * (1.5 if k % 3 else 1), H * h - 2 + (rng.uniform(-.02, .02) * H if 0 < h < 1 else H*.035*math.sin(i*1.6) if f else 0), cz + math.sin(i / m * 6.2832) * R * f * noise[i])) for i in range(m)] for h, f in levels]
-        for j in range(len(rows) - 1):
-            for i in range(m):
-                q = [rows[j][i], rows[j + 1][i], rows[j + 1][(i + 1) % m], rows[j][(i + 1) % m]]; nn = np.cross(q[1] - q[0], q[2] - q[0]); l = np.linalg.norm(nn)
-                if l < 1e-6: nn = np.array((0, 1, 0)); l = 1
-                nn = nn / l; sun = max(0, float(np.dot(nn, L.SUN))); M.face(q, [((z[0] + z[2]) / 14, z[1] / 14) for z in q], ch, [(.5, .5)] * 4, [nn] * 4, col(levels[j][0] * H, .35 + .5 * (j % 2)), mi)
+    # Wind-cut sandstone. A common radial profile carries gullies down the
+    # cliff while harder caprock overhangs the undercut beds below it.
+    for k in range(23):
+        a = k * 2.4; D = rng.uniform(112, 178) if k%2 else rng.uniform(254, 380)
+        H = D*rng.uniform(.065,.139) if k%2 else D*rng.uniform(.128,.241)
+        R = D*rng.uniform(.054,.143); m = 56
+        levels = [(0,2.1),(.19,1.52),(.32,1.15),(.39,1.06),(.55,.94),(.57,.951),(.62,.91),(.89,.77),(.92,.78),(1,.76),(1,.0)]
+        rows = []
+        for i in range(m):
+            t = i*math.tau/m
+            r = 1+.16*math.sin(3*t+k)+.09*math.sin(7*t-k)+rng.uniform(-.123,.123)
+            crown = 1+.024*math.sin(3*t-k)+.021*math.sin(6*t)+rng.uniform(-.014,.014)
+            if math.sin(4*t+k)>.78: crown -= .085
+            rows.append([np.array((math.cos(a)*D+math.cos(t)*R*f*r*1.34,
+                H*h*(crown if f else 1)-2, math.sin(a)*D+math.sin(t)*R*f*r)) for h,f in levels])
+        def unit(n): return n/max(1e-7,np.linalg.norm(n))
+        for j in range(len(levels)-1):
+            normals = [unit(np.cross(row[j+1]-row[j],rows[(i+1)%m][j]-rows[i-1][j])) for i,row in enumerate(rows)]
+            for i,row in enumerate(rows):
+                u=(i+1)%m
+                q=[row[j],row[j+1],rows[u][j+1],rows[u][j]]
+                M.face(q,[(0,0)]*4,ch,[(.5,.5)]*4,[normals[i]]*2+[normals[u]]*2,col(j,.45),mi)
 
 
 def split(M):
@@ -431,7 +444,7 @@ def sky_panorama(source, target, work, turn):
     """Low dynamic range visible sky; the sun disc is redrawn in the shader."""
     img = bpy.data.images.load(source, check_existing=True); w, h = img.size; a = np.array(img.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, :3]
     a = np.roll(a, int(round(turn * w)), 1); top = a[: int(h * .56)]
-    c = top / (1 + top.mean(2, keepdims=True) * .55) * 1.28; g = c.mean(2, keepdims=True); c = g + (c - g) * 1.22; c = np.clip(c, 0, 1) ** (1 / 2.2)
+    c = top / (1 + top.mean(2, keepdims=True) * .97) * 1.45; g = c.mean(2, keepdims=True); c = g + (c - g) * 1.14; c = np.clip(c, 0, 1) ** (1 / 2.2)
     webp(c, target, 80, [2048, 576])
 
 
