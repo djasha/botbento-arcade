@@ -161,6 +161,14 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   if (map?.aoMap) { material.aoMap = map.aoMap; for (const t of [map.map, map.normalMap]) t.anisotropy = 4; }
   // Only the woven identification bands carry the team dye. Compute the
   // grazing highlight before the normal map so the weave cannot sparkle.
+  // On Dima's clear lenses only, composite a faint coating over the
+  // already-rendered eyes. Keep the rest of the batch fully opaque.
+  if (map) {
+    material.blending = THREE.CustomBlending;
+    material.blendSrc = THREE.SrcAlphaFactor;
+    material.blendDst = THREE.OneMinusSrcAlphaFactor;
+    material.blendSrcAlpha = THREE.OneFactor;
+  }
   const mask = map ? "vec4 texel=texture2D(map,vMapUv);float m=clamp((texel.a-.51)*2.05,0.,1.);diffuseColor.rgb*=texel.rgb;" : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
   patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio), team: mask + "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*1.35;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);" });
   material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;";
@@ -178,13 +186,16 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       vec2 thread=vMapUv*vec2(740.,885.);
       vec2 footprint=fwidth(thread);
       float cloth=step(.62,roughnessFactor)*(1.-smoothstep(1.3,4.,vViewPosition.z));
-      cloth*=1.-step(.75,vMapUv.y)*step(.5,vMapUv.x);
+      cloth*=step(.42,texel.a);
       float amount=cloth*(1.-smoothstep(.28,.84,max(footprint.x,footprint.y)));
       if(amount>.001){
         vec2 weave=sin(6.28318*vec2(thread.x+.28*thread.y,thread.y-.19*thread.x));
         normal=normalize(normal+tbn*vec3(.126*amount*weave,0.));
         diffuseColor.rgb*=1.+weave.x*weave.y*amount*.115;
       }`);
+    if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      #include <opaque_fragment>
+      if(texel.a<.09) gl_FragColor.a=.13;`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
   // Multi-draw lets the three closest actors select a detailed body
@@ -201,6 +212,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const mesh = new THREE.BatchedMesh(total,bodyVertices,bodyIndices,material);
   mesh.frustumCulled = mesh.perObjectFrustumCulled = mesh.sortObjects = false;
   mesh.castShadow = mesh.receiveShadow = true;
+  if (map) mesh.renderOrder = 1;
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
   mesh.customDepthMaterial.onBeforeCompile = shader => skinShader(shader,uniforms);
   mesh.customDepthMaterial.customProgramCacheKey = () => "bzdepth";
@@ -398,7 +410,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const raise = Math.sin(Math.PI*clamp((progress-(side>0 ? .16 : .4))*1.9,0,1))*mantle;
     const running = Math.min(1,a.speed/5)*(1-lateral)*(1-a.low);
     const height = lift*(walk*(.09+running*(.157+.086*a.rush+.086*Math.cos(swing*Math.PI))-.045*a.low)+.13*Math.abs(a.turn));
-    W.set(side*(.172-.061*walk+.058*a.low+.096*lateral),.098+height,-.056+side*(.094*(1-walk)+.113*lateral));
+    W.set(side*(.146-.052*walk+.039*a.low+.077*lateral),.098+height,-.056+side*(.084*(1-walk)+.113*lateral));
     W.applyAxisAngle(Y,a.turn); W.x += a.dx*stride; W.z += a.dz*stride;
     if (a.air) {
       const hang = clamp(a.hang/.66,0,1), tuck = Math.sin(hang*Math.PI);
@@ -407,14 +419,14 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     W.y += raise*.32; W.z += raise*.24;
     if (slide) W.lerp(side>0 ? va.set(.148,.106,.874) : va.set(-.297,.114,.31),slide);
     S.copy(pos[thigh]); D.subVectors(W,S); const len = Math.max(.01,D.length()); D.normalize();
-    P.set(side*(.23+.56*a.low+.47*slide),.23+slide*1.75,1-slide*.82).applyAxisAngle(Y,a.turn).addScaledVector(D,-P.dot(D)).normalize();
+    P.set(side*(.055+.34*a.low+.38*slide),.23+slide*1.75,1-slide*.82).applyAxisAngle(Y,a.turn).addScaledVector(D,-P.dot(D)).normalize();
     const along = clamp((.406**2-.433**2+len*len)/(2*len),0,.4059);
     E.copy(S).addScaledVector(D,along).addScaledVector(P,Math.sqrt(.406**2-along*along));
     world[thigh].setFromUnitVectors(legAxis[0],va.subVectors(E,S).normalize());
     world[shin].setFromUnitVectors(legAxis[1],va.subVectors(W,E).normalize());
     pos[shin].copy(E); pos[foot].copy(W);
     const roll = Math.min(height*4.18,lift*walk*(.32+.39*running+.21*a.rush+.51*running*Math.cos(swing*Math.PI)))*(1-slide)*(1-a.air);
-    world[foot].setFromAxisAngle(Y,a.turn+side*(.12+.27*a.low)).multiply(qa.setFromAxisAngle(X,roll+a.air*(side>0 ? .12 : .78)*Math.max(0,1-a.hang)-slide*(side>0?1.25:.32)));
+    world[foot].setFromAxisAngle(Y,a.turn+side*(.082+.19*a.low)).multiply(qa.setFromAxisAngle(X,roll+a.air*(side>0 ? .12 : .78)*Math.max(0,1-a.hang)-slide*(side>0?1.25:.32)));
     pos[foot+1].subVectors(bind[foot+1],bind[foot]).applyQuaternion(world[foot]).add(W); world[foot+1].copy(world[foot]);
   }
   const magOffset = V(), L = V(), RT = V(), gripL = V(), gripR = V();
@@ -456,7 +468,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const beat = a.phase*Math.PI*2, twist = Math.cos(beat)*gaitWeight*(.115+.07*a.rush);
     const breath = Math.sin(time*2.65+e.id*2)*(1-gaitWeight)*(1-slide);
     const kick = a.recoil*a.recoil, impact = a.hit*a.hit;
-    const tilt = .059+.042*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
+    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
     const bank = -a.lean*.34 + impact*a.hitX*.12;
     const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
@@ -485,13 +497,13 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     vb.set(.016*Math.sin(beat)*gaitWeight+a.lean*.29,height-.17+bob-dip*.105-.034*gaitWeight,.136-slide*.34+.032*gaitWeight).sub(va);
     for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].add(vb);
     // Keep the pelvis within leg reach, distributing any correction up the spine.
-    const y = clamp(pos[0].y,.185,.872+bob-dip*.105-.034*gaitWeight);
+    const y = clamp(pos[0].y,.185,.910-.038*Math.min(1,a.speed/1.25)+bob-dip*.105-.034*gaitWeight);
     va.set(-pos[0].x+bank*.25-.022*Math.sin(beat)*gaitWeight,y*(1-slide)+.134*slide-pos[0].y,
       clamp(pos[0].z,-.178,.012)*(1-slide)+.013*slide-pos[0].z);
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
     if (studio) {
-      const shift = .044 - .069 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
+      const shift = .012 - .022 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
       for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
     }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
