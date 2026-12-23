@@ -1,0 +1,619 @@
+{
+ "version": 2,
+ "formats": [
+  "opus",
+  "mp3"
+ ],
+ "sampleRate": 48000,
+ "channels": 1,
+ "loudness": "LUFS-style K-weighted level of the loudest 100 ms; clips are too short for the 400 ms loudnorm gate",
+ "totalBytes": 454256,
+ "clips": {
+  "ar_fire": {
+   "category": "gunfire",
+   "variants": [
+    "ar_fire",
+    "ar_fire_b"
+   ],
+   "duration": 0.556,
+   "loudness": -12.2,
+   "bytes": {
+    "opus": 15162,
+    "mp3": 14112
+   },
+   "sources": [
+    "firearm:D_32P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "heavy_ar_fire": {
+   "category": "gunfire",
+   "variants": [
+    "heavy_ar_fire",
+    "heavy_ar_fire_b"
+   ],
+   "duration": 0.665,
+   "loudness": -11.5,
+   "bytes": {
+    "opus": 17329,
+    "mp3": 16704
+   },
+   "sources": [
+    "firearm:C_28P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "smg_fire": {
+   "category": "gunfire",
+   "variants": [
+    "smg_fire",
+    "smg_fire_b"
+   ],
+   "duration": 0.391,
+   "loudness": -13.7,
+   "bytes": {
+    "opus": 10096,
+    "mp3": 8640
+   },
+   "sources": [
+    "firearm:G_31P.wav",
+    "firearm:P_30P.wav",
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "shotgun_fire": {
+   "category": "gunfire",
+   "variants": [
+    "shotgun_fire"
+   ],
+   "duration": 0.862,
+   "loudness": -10.6,
+   "bytes": {
+    "opus": 11077,
+    "mp3": 10656
+   },
+   "sources": [
+    "firearm:N_30P.wav",
+    "firearm:O_21P.wav",
+    "original:synth"
+   ]
+  },
+  "sniper_fire": {
+   "category": "gunfire",
+   "variants": [
+    "sniper_fire"
+   ],
+   "duration": 0.931,
+   "loudness": -10.6,
+   "bytes": {
+    "opus": 11845,
+    "mp3": 11520
+   },
+   "sources": [
+    "firearm:M_21P.wav",
+    "firearm:W_29P.wav",
+    "original:synth"
+   ]
+  },
+  "pistol_fire": {
+   "category": "gunfire",
+   "variants": [
+    "pistol_fire",
+    "pistol_fire_b"
+   ],
+   "duration": 0.469,
+   "loudness": -13.1,
+   "bytes": {
+    "opus": 12062,
+    "mp3": 9840
+   },
+   "sources": [
+    "firearm:A_42P.wav",
+    "firearm:X_39P.wav",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "magnum_fire": {
+   "category": "gunfire",
+   "variants": [
+    "magnum_fire"
+   ],
+   "duration": 0.654,
+   "loudness": -11.6,
+   "bytes": {
+    "opus": 9798,
+    "mp3": 8352
+   },
+   "sources": [
+    "firearm:A_42P.wav",
+    "firearm:V_27P.wav",
+    "original:synth"
+   ]
+  },
+  "suppressed_fire": {
+   "category": "gunfire",
+   "variants": [
+    "suppressed_fire"
+   ],
+   "duration": 0.199,
+   "loudness": -19.0,
+   "bytes": {
+    "opus": 2326,
+    "mp3": 1920
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_06.ogg",
+    "silencer:silencer.wav"
+   ]
+  },
+  "distant_rifle_tail": {
+   "category": "gunfire",
+   "variants": [
+    "distant_rifle_tail"
+   ],
+   "duration": 1.517,
+   "loudness": -18.0,
+   "bytes": {
+    "opus": 11642,
+    "mp3": 12480
+   },
+   "sources": [
+    "firearm:D_24P.wav",
+    "firearm:D_32P.wav"
+   ]
+  },
+  "distant_heavy_tail": {
+   "category": "gunfire",
+   "variants": [
+    "distant_heavy_tail"
+   ],
+   "duration": 1.579,
+   "loudness": -17.0,
+   "bytes": {
+    "opus": 11732,
+    "mp3": 12864
+   },
+   "sources": [
+    "firearm:M_26P.wav",
+    "firearm:O_17P.wav"
+   ]
+  },
+  "mag_out": {
+   "category": "reload",
+   "variants": [
+    "mag_out"
+   ],
+   "duration": 0.212,
+   "loudness": -21.0,
+   "bytes": {
+    "opus": 2108,
+    "mp3": 1920
+   },
+   "sources": [
+    "handgunreload:reload.wav",
+    "sfx2:sfx100v2_metal_03.ogg",
+    "sfx2:sfx100v2_switch_01.ogg"
+   ]
+  },
+  "mag_in": {
+   "category": "reload",
+   "variants": [
+    "mag_in"
+   ],
+   "duration": 0.298,
+   "loudness": -19.5,
+   "bytes": {
+    "opus": 3234,
+    "mp3": 2688
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_03.ogg",
+    "sfx2:sfx100v2_metal_04.ogg",
+    "sfx2:sfx100v2_switch_02.ogg"
+   ]
+  },
+  "bolt_rack": {
+   "category": "reload",
+   "variants": [
+    "bolt_rack"
+   ],
+   "duration": 0.419,
+   "loudness": -19.0,
+   "bytes": {
+    "opus": 4332,
+    "mp3": 3648
+   },
+   "sources": [
+    "gunreload:assaultriflereload1_0.wav",
+    "gunreload:shotguncock_0.wav"
+   ]
+  },
+  "shotgun_shell": {
+   "category": "reload",
+   "variants": [
+    "shotgun_shell"
+   ],
+   "duration": 0.416,
+   "loudness": -21.0,
+   "bytes": {
+    "opus": 4530,
+    "mp3": 3648
+   },
+   "sources": [
+    "sfx2:sfx100v2_switch_02.ogg",
+    "shotgunreload:First Shell.mp3"
+   ]
+  },
+  "shotgun_pump": {
+   "category": "reload",
+   "variants": [
+    "shotgun_pump"
+   ],
+   "duration": 0.392,
+   "loudness": -18.5,
+   "bytes": {
+    "opus": 3865,
+    "mp3": 3456
+   },
+   "sources": [
+    "gunreload:shotguncock_0.wav",
+    "shotgunreload:Rack.mp3"
+   ]
+  },
+  "dry_fire": {
+   "category": "reload",
+   "variants": [
+    "dry_fire"
+   ],
+   "duration": 0.093,
+   "loudness": -24.0,
+   "bytes": {
+    "opus": 1279,
+    "mp3": 960
+   },
+   "sources": [
+    "sfx1:switch_01.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "step_asphalt": {
+   "category": "movement",
+   "variants": [
+    "step_asphalt",
+    "step_asphalt_b",
+    "step_asphalt_c"
+   ],
+   "duration": 0.212,
+   "loudness": -26.0,
+   "bytes": {
+    "opus": 6629,
+    "mp3": 5376
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_stones_02.ogg",
+    "steps:gravel.ogg",
+    "steps:stone01.ogg"
+   ]
+  },
+  "step_dirt": {
+   "category": "movement",
+   "variants": [
+    "step_dirt",
+    "step_dirt_b",
+    "step_dirt_c"
+   ],
+   "duration": 0.254,
+   "loudness": -27.0,
+   "bytes": {
+    "opus": 8026,
+    "mp3": 6720
+   },
+   "sources": [
+    "original:synth",
+    "steps:gravel.ogg",
+    "steps:leaves01.ogg",
+    "steps:mud02.ogg"
+   ]
+  },
+  "step_metal": {
+   "category": "movement",
+   "variants": [
+    "step_metal",
+    "step_metal_b",
+    "step_metal_c"
+   ],
+   "duration": 0.232,
+   "loudness": -25.0,
+   "bytes": {
+    "opus": 6636,
+    "mp3": 6336
+   },
+   "sources": [
+    "metalsteps:metal_steps_01.wav",
+    "metalsteps:metal_steps_11.wav",
+    "metalsteps:metal_steps_25.wav",
+    "platformer:steps_chain.ogg",
+    "sfx1:metal_07.ogg"
+   ]
+  },
+  "slide_scrape": {
+   "category": "movement",
+   "variants": [
+    "slide_scrape"
+   ],
+   "duration": 0.68,
+   "loudness": -22.0,
+   "bytes": {
+    "opus": 5415,
+    "mp3": 5760
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_items_01.ogg",
+    "steps:gravel.ogg"
+   ]
+  },
+  "jump_cloth": {
+   "category": "movement",
+   "variants": [
+    "jump_cloth"
+   ],
+   "duration": 0.3,
+   "loudness": -27.0,
+   "bytes": {
+    "opus": 3259,
+    "mp3": 2688
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:paper_02.ogg",
+    "sfx2:sfx100v2_items_02.ogg"
+   ]
+  },
+  "land_thud": {
+   "category": "movement",
+   "variants": [
+    "land_thud"
+   ],
+   "duration": 0.294,
+   "loudness": -21.0,
+   "bytes": {
+    "opus": 3160,
+    "mp3": 2688
+   },
+   "sources": [
+    "platformer:landing.ogg",
+    "sfx2:sfx100v2_items_02.ogg",
+    "steps:stone01.ogg"
+   ]
+  },
+  "frag_explode": {
+   "category": "combat",
+   "variants": [
+    "frag_explode"
+   ],
+   "duration": 1.532,
+   "loudness": -10.0,
+   "bytes": {
+    "opus": 18751,
+    "mp3": 15600
+   },
+   "sources": [
+    "firearm:N_30P.wav",
+    "original:synth",
+    "platformer:explode.ogg",
+    "sfx1:explosion.ogg",
+    "sfx2:sfx100v2_stones_01.ogg",
+    "sfx2:sfx100v2_stones_03.ogg"
+   ]
+  },
+  "flash_pop": {
+   "category": "combat",
+   "variants": [
+    "flash_pop"
+   ],
+   "duration": 0.425,
+   "loudness": -11.5,
+   "bytes": {
+    "opus": 5102,
+    "mp3": 5472
+   },
+   "sources": [
+    "firearm:W_29P.wav",
+    "original:synth",
+    "sfx1:shot_01.ogg"
+   ]
+  },
+  "flash_ring": {
+   "category": "combat",
+   "variants": [
+    "flash_ring"
+   ],
+   "duration": 2.386,
+   "loudness": -24.0,
+   "bytes": {
+    "opus": 20589,
+    "mp3": 19392
+   },
+   "sources": [
+    "original:synth"
+   ]
+  },
+  "smoke_hiss": {
+   "category": "combat",
+   "variants": [
+    "smoke_hiss"
+   ],
+   "duration": 2.0,
+   "loudness": -22.0,
+   "bytes": {
+    "opus": 12279,
+    "mp3": 16320
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:switch_01.ogg",
+    "sfx2:sfx100v2_air_01.ogg"
+   ]
+  },
+  "knife_slash": {
+   "category": "combat",
+   "variants": [
+    "knife_slash"
+   ],
+   "duration": 0.23,
+   "loudness": -20.0,
+   "bytes": {
+    "opus": 2397,
+    "mp3": 2112
+   },
+   "sources": [
+    "sfx2:sfx100v2_air_03.ogg",
+    "sfx2:sfx100v2_metal_01.ogg"
+   ]
+  },
+  "hitmarker": {
+   "category": "combat",
+   "variants": [
+    "hitmarker"
+   ],
+   "duration": 0.05,
+   "loudness": -20.0,
+   "bytes": {
+    "opus": 1086,
+    "mp3": 768
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:plop_01.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg"
+   ]
+  },
+  "headshot_crunch": {
+   "category": "combat",
+   "variants": [
+    "headshot_crunch"
+   ],
+   "duration": 0.136,
+   "loudness": -17.0,
+   "bytes": {
+    "opus": 1968,
+    "mp3": 1344
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_hit_02.ogg",
+    "sfx2:sfx100v2_stones_02.ogg",
+    "sfx2:sfx100v2_wood_hit_03.ogg"
+   ]
+  },
+  "kill_confirm": {
+   "category": "combat",
+   "variants": [
+    "kill_confirm"
+   ],
+   "duration": 0.475,
+   "loudness": -19.0,
+   "bytes": {
+    "opus": 4256,
+    "mp3": 4032
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_10.ogg",
+    "sfx1:switch_02.ogg"
+   ]
+  },
+  "body_impact": {
+   "category": "combat",
+   "variants": [
+    "body_impact"
+   ],
+   "duration": 0.221,
+   "loudness": -20.0,
+   "bytes": {
+    "opus": 2158,
+    "mp3": 2112
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:hit_04.ogg",
+    "sfx2:sfx100v2_hit_01.ogg"
+   ]
+  }
+ },
+ "sources": {
+  "firearm": {
+   "title": "The Free Firearm Sound Library",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney",
+   "url": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "license": "CC0-1.0"
+  },
+  "sfx1": {
+   "title": "100 CC0 SFX",
+   "author": "rubberduck",
+   "url": "https://opengameart.org/content/100-cc0-sfx",
+   "license": "CC0-1.0"
+  },
+  "sfx2": {
+   "title": "100 CC0 SFX #2",
+   "author": "rubberduck",
+   "url": "https://opengameart.org/content/100-cc0-sfx-2",
+   "license": "CC0-1.0"
+  },
+  "steps": {
+   "title": "Different steps on wood, stone, leaves, gravel and mud",
+   "author": "TinyWorlds",
+   "url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+   "license": "CC0-1.0"
+  },
+  "metalsteps": {
+   "title": "Metal footsteps on concrete",
+   "author": "Thimras",
+   "url": "https://opengameart.org/content/metal-footsteps-on-concrete",
+   "license": "CC0-1.0"
+  },
+  "gunreload": {
+   "title": "Gun reload sounds",
+   "author": "SpringySpringo",
+   "url": "https://opengameart.org/content/gun-reload-sounds",
+   "license": "CC0-1.0"
+  },
+  "shotgunreload": {
+   "title": "Shotgun reload sound effects",
+   "author": "zer0_sol",
+   "url": "https://opengameart.org/content/shotgun-reload-sound-effects",
+   "license": "CC0-1.0"
+  },
+  "handgunreload": {
+   "title": "Handgun reload sound effect",
+   "author": "zer0_sol",
+   "url": "https://opengameart.org/content/handgun-reload-sound-effect",
+   "license": "CC0-1.0"
+  },
+  "silencer": {
+   "title": "Hollywood-style pistol silencer sound effect",
+   "author": "bart",
+   "url": "https://opengameart.org/content/hollywood-style-pistol-silencer-sound-effect",
+   "license": "CC0-1.0"
+  },
+  "platformer": {
+   "title": "Platformer sounds: terminal interaction, door, shots, bang and footsteps",
+   "author": "yd",
+   "url": "https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps",
+   "license": "CC0-1.0"
+  },
+  "original": {
+   "title": "Synthesised layers made for Block Zero",
+   "author": "BotBento Arcade",
+   "url": "",
+   "license": "CC0-1.0"
+  }
+ }
+}
