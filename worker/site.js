@@ -21,15 +21,16 @@ for (const name of ["iris", "iris-six"]) {
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
 const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
 // Exactly one leaf in a pack. Never decode or forward encoded separators.
-const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex|audio)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
-const isArt = name => art.test(name) || fpsArt.test(name) || name === "blockzero/maps/EXTRA_MAPS_CREDITS.md";
+const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
+const fpsAudio = /^blockzero\/audio\/[a-z0-9][a-z0-9_-]{0,63}\.(opus|mp3|wav|json)$/;
+const isArt = name => fpsAudio.test(name) || art.test(name) || fpsArt.test(name) || name === "blockzero/maps/EXTRA_MAPS_CREDITS.md";
 const artTypes = {
   ktx2: "image/ktx2", opus: "audio/ogg; codecs=opus", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2", wasm: "application/wasm",
   jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
-  if (fpsArt.test(name)) return artTypes[name.split(".").pop()];
+  if (fpsAudio.test(name) || fpsArt.test(name)) return artTypes[name.split(".").pop()];
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");

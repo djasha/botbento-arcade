@@ -138,7 +138,7 @@ export function createPredictor(map) {
 }
 
 export function createFpsNetClient({
-  url,ticket,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
+  url,ticket,voiceMode,handle,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
@@ -186,7 +186,7 @@ export function createFpsNetClient({
     watchdog=setInterval(()=>{ if (now()-lastPacket>=5500) socket.close(4010,"No packets"); },1000);
   }
   function transmit(step) {
-    if (!ready || spectate || socket.bufferedAmount>65536) return 0;
+    if (!ready || socket.readyState>1 || spectate || socket.bufferedAmount>65536) return 0;
     input.seq++;
     if (step) input.clientTick++;
     wire.writeInput(inputView,input);
@@ -214,7 +214,7 @@ export function createFpsNetClient({
     worldInput.moveZ=(-sn*x-cs*z)/length;
     worldInput.utility=cmd.utility;
     worldInput.yaw=cmd.yaw; worldInput.pitch=cmd.pitch; worldInput.buttons=cmd.buttons;
-    worldInput.weaponSlot=cmd.slot===1?4:cmd.slot===0?primary:input.weaponSlot;
+    worldInput.weaponSlot=cmd.slot===2?wire.KNIFE:cmd.slot===1?4:cmd.slot===0?primary:input.weaponSlot;
     updateInput(worldInput,localState);
   }
   function shoot(ray) {
@@ -236,14 +236,14 @@ export function createFpsNetClient({
     if (target) onPredictedHit({seq,target:target.id,head});
     return seq;
   }
-  function ping() { socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
+  function ping() { if (ready && !(socket.readyState>1)) socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
   function receive(data) {
     const msg=wire.decodePacket(data);
     if (!msg) return;
     lastPacket=now();
     if (msg.type===wire.MSG_S2C_WELCOME) {
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
-      status.retries=0; prediction.reset(); remotes.clear();
+      stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
       covers.length=0; collision.boxes.length=maps[map].boxes.length;
       if (!spectate) inputTimer=setInterval(()=>transmit(true),DT);
       pingTimer=setInterval(ping,2000);
@@ -303,7 +303,7 @@ export function createFpsNetClient({
     }
   }
   function retry(code) {
-    ready=false; stopTimers();
+    ready=false; stopTimers(); input.buttons=input.moveX=input.moveZ=0;
     if (stopped) return;
     if ([4000,4002,4003,4004,4008].includes(code)) { state(code===4004?"ended":"rejected"); return; }
     if (code===4001) { token=""; lastDeath=-1; abilityReadyTick=0; }
@@ -323,7 +323,7 @@ export function createFpsNetClient({
     socket.onopen=()=>{
       if (stopped || current!==socket) return;
       socket.send(wire.encodePacket(token?{type:wire.MSG_C2S_RESUME,resumeToken:token}:
-        {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
+        {type:wire.MSG_C2S_HELLO,handle,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
     };
     socket.onmessage=e=>{ if (current===socket && !stopped) receive(e.data); };
     socket.onclose=e=>{ if (current===socket) retry(e.code); };

@@ -49,7 +49,7 @@ test("keyboard, pointer fallback, edge latching, wheel, labels and blur", async 
   assert.equal(a.moveZ,1); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,2);
   assert.ok(a.look[0]<0 && a.look[1]>0 && a.look[0]>-.2,"the jump right after a pointer lock is dropped");
   assert.equal(input.sample(.016),a); assert.equal(a.buttons,251); assert.equal(a.slot,-1); assert.equal(a.streak,-1);
-  element.send("wheel",{deltaY:1}); assert.equal(input.sample(.016).slot,0);
+  element.send("wheel",{deltaY:1}); assert.equal(input.sample(.016).slot,2);
   win.send("blur"); assert.equal(input.sample(.016).buttons,0); assert.equal(a.moveZ,0);
   assert.deepEqual(actions,[["scoreboard",true],["chat",true],["pause",true],["scoreboard",false]]);
   input.dispose(); assert.ok(root.removed); assert.equal(input.locked,false);
@@ -99,12 +99,12 @@ test("strict wire schema, packed builds, local preferences and counter maxima",(
   const patch=toRemote({name:"وحدة التدريب رقم تسعة",look:4,xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,unknown:true,keys:{jump:"KeyP",x:"X"}},
     loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
   assert.ok(Buffer.byteLength(patch.displayName)<=20);
-  assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","builds","settings"]);
-  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio"]);
+  assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","achievements","skins","builds","settings"]);
+  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel"]);
   assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
   const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
   assert.equal(data.xp,2500); assert.equal(data.stats.kills,17); assert.equal(data.stats.wins,9); assert.equal(data.stats.best,3);
-  assert.equal(data.look,4); assert.equal(data.settings.hrtf,false); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
+  assert.equal(data.look,4); assert.equal(data.settings.hrtf,true); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
   assert.deepEqual(toRemote(data).builds,patch.builds);
 });
 test("in-flight sync preserves edits and merges save response",async()=>{
@@ -201,7 +201,7 @@ test("per-device sprint defaults and toggled ADS/crouch reset", () => {
   input.configure({ autoSprint: true });
   for (const expected of [26,8,26]) {
     element.send("mousedown",{ button: 2 }); win.send("mouseup",{ button: 2 });
-    win.send("keydown",{ code: "KeyC" }); win.send("keyup",{ code: "KeyC" });
+    win.send("keydown",{ code: "ControlLeft" }); win.send("keyup",{ code: "ControlLeft" });
     assert.equal(input.sample(.01).buttons, expected);
     assert.equal(input.sample(.01).buttons, expected);
   }

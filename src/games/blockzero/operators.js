@@ -147,7 +147,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const portrait = { uPortrait: { value: null }, uRelief: { value: null }, uBlend: { value: 0 } };
   const expression = { value: new THREE.Vector2() };
   if (map) {
-    map.map.anisotropy = map.normalMap.anisotropy = low ? 4 : 8;
+
     material.alphaToCoverage = !low;
   }
   // Keep the match atlas resident while the visible portrait streams in.
@@ -282,7 +282,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }`;
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, map: field?.map ?? null, normalMap: field?.normalMap ?? null }), rig, { key: field ? "field" : "lite", paint: true, team: gloveMap }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   if (field && pack?.lite) {
-    field.map.anisotropy = low ? 4 : 8;
+
     gunMaterial.userData.pars = "uniform sampler2D gloveArm;";
     gunMaterial.userData.uniforms = { gloveArm: { value: field.roughnessMap } };
     gunMaterial.userData.after = shader => {
@@ -333,7 +333,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // Gunsmith has one actor and already owns the full textured weapon.
   // Keep the multi-draw path for the entire match, including close encounters.
   function showWeapon(e, camo) {
-    const key = [e.gun, camo, e.fit?.optic, e.fit?.underbarrel, e.fit?.muzzle, e.fit?.magazine].join("/");
+    const key = [e.gun, !!pack?.[e.gun], camo, e.fit?.optic, e.fit?.underbarrel, e.fit?.muzzle, e.fit?.magazine].join("/");
     if (!showcase || showcaseKey !== key) {
       showcase?.dispose(); showcaseKey = key;
       showcase = buildGun(pack, e.gun, e.fit ?? {}, { camo, rig });
@@ -510,7 +510,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const beat = a.phase*Math.PI*2, twist = Math.cos(beat)*gaitWeight*(.115+.07*a.rush);
     const breath = (e.breath ?? Math.sin(time*2.65+e.id*2))*(1-gaitWeight)*(1-slide);
     const kick = a.recoil*a.recoil, impact = a.hit*a.hit;
-    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
+    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*(a.hitZone==="lower"?.045:.155);
     const bank = -a.lean*.34 + impact*a.hitX*.12;
     const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = studio ? .17 : -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
@@ -518,7 +518,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     rot[0].premultiply(qb.setFromAxisAngle(Y,hipYaw)).premultiply(qb.setFromAxisAngle(X,-slide*.24));
     for (let b=1; b<=3; b++) {
       rot[b].slerp(qa.identity(),.78+.22*slide);
-      rot[b].premultiply(qb.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+mantle*.11));
+      rot[b].premultiply(qb.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+(a.hitZone==="lower"?.12*impact:0)+mantle*.11));
       rot[b].premultiply(qb.setFromAxisAngle(Z,bank+react*.048));
       rot[b].premultiply(qb.setFromAxisAngle(Y,(chestYaw-hipYaw-.67*twist)/3+impact*a.hitX*.093));
     }
@@ -527,7 +527,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     solve(5);
     pos[10].subVectors(bind[10],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
-    qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
+    qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16-(a.hitZone==="head"?.45*impact:0)+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
     if (studio) {
       const t = e.studioTime ?? 0, glance = e.scan ?? Math.sin(t*.84);
       const blink = Math.abs((t + 1.43) % 4.31 - 2.15);
@@ -730,16 +730,16 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   return {
     group, mesh, actors, portrait, feet: [pos[12],pos[20]],
     fire(id) { const a = actors.get(id); if (a) { a.recoil = 1; a.flash = .05; } },
-    hurt(id, dx = 0, dz = 0) {
+    hurt(id, dx = 0, dz = 0, zone="upper") {
       const a = actors.get(id); if (!a) return;
       const yaw = a.yaw || 0, mag = Math.hypot(dx,dz);
-      a.hit = 1; a.hitX = mag ? (dx*Math.cos(yaw)-dz*Math.sin(yaw))/mag : 0;
+      a.hitZone=zone; a.hit = 1; a.hitX = mag ? (dx*Math.cos(yaw)-dz*Math.sin(yaw))/mag : 0;
       a.hitZ = mag ? (dx*Math.sin(yaw)+dz*Math.cos(yaw))/mag : 1;
     },
     muzzle(id, out) { const a = actors.get(id); return a?.seen ? out.copy(a.muzzle) : null; },
     /** Leaves a body where someone died. */
     fall(e, team, ffa, from) {
-      const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, camo: e.camo ?? e.loadout?.camos?.[e.gun], vx: e.vx * .35 + (front ? 0 : .3), vz: e.vz * .35, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
+      const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, camo: e.camo ?? e.loadout?.camos?.[e.gun], vx: (e.vx||0)*.46-Math.sin(e.yaw+local_)*1.25, vz: (e.vz||0)*.46-Math.cos(e.yaw+local_)*1.25, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
       const a = actors.get(e.id);
       if (a?.seen) {
         c.detailed = a.detailed;
@@ -762,7 +762,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         let a = actors.get(e.id); if (!a) actors.set(e.id, a = fresh()); if (!e.alive) { if (a.yaw !== null) actors.set(e.id,fresh()); continue; } if (e.id === hidden) { a.seen = 0; weigh(a, e, dt); continue; } if (count >= capacity) break;
         a.time = time; pose(e, a, dt, time); rootQ.setFromAxisAngle(Y, e.yaw + Math.PI); root.compose(rootP.set(e.x, e.y, e.z), rootQ, one); stamp(e, e.shield > 0 ? .8 + Math.sin(time * 14) * .2 : 1);
         gun.premultiply(root);
-        const camo = e.camo ?? e.loadout?.camos?.[e.gun], detailed = studio && pack?.[e.gun];
+        const camo = e.camo ?? e.loadout?.camos?.[e.gun], detailed = studio;
         if (detailed) showWeapon(e, camo);
         else if (magOffset.lengthSq()>0 && held.has(e.gun+"_mag")) {
           place(e.gun+"_empty",gun,camo);
@@ -792,8 +792,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
           const t = c.clip === "deathA" ? 1.44+c.age*2.9 : c.age*(c.clip === "deathB" ? 1.6 : 2.06);
           mixClip(c.clip, t, 1); end(); solve();
         } else { gait({ phase: 0, speed: 0, low: 0 }); solve(); }
-        if (c.start && c.age < .18) {
-          const blend = 1-ease(c.age/.18);
+        if (c.start && c.age < .25) {
+          const blend = 1-ease(c.age/.25);
           for (let b=0;b<N;b++) { pos[b].lerp(c.start[b],blend); world[b].slerp(c.rotation[b],blend); }
         }
         rootQ.setFromAxisAngle(Y, c.yaw + Math.PI); root.compose(rootP.set(c.x, c.y - sink, c.z), rootQ, one); if (!moves) root.multiply(mb.makeRotationX(-Math.min(1.5, c.age * 4))).multiply(mb.makeTranslation(0, 0, 0)); stamp(c, Math.max(0, .5 - c.age * .5));

@@ -1,6 +1,7 @@
 // Loaded only for explicit High / Ultra. Authoritative collision stays identical
 // at every preset. The visual ray just seats the impact on the rendered surface.
 import * as THREE from "three";
+export { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { CSM } from "three/addons/csm/CSM.js";
 import { MeshBVH } from "three-mesh-bvh";
 import { N8AOPostPass } from "n8ao";
@@ -66,9 +67,9 @@ export function detailLighting(scene, camera, map, ultra) {
 
 // N8AO consumes linear HDR colour and world depth before the first-person layer.
 // Its output goes straight to the existing bloom and grading chain.
-export function ambientOcclusion(scene,camera) {
+export function ambientOcclusion(scene,camera,samples=0) {
   const depthTexture=new THREE.DepthTexture(4,4);
-  const source=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture});
+  const source=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture,samples});
   const ao=new N8AOPostPass(scene,camera,4,4);
   ao.setQualityMode("Low");
   Object.assign(ao.configuration,{halfRes:true,aoRadius:.58,distanceFalloff:.47,intensity:1.55,gammaCorrection:false,

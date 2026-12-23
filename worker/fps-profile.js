@@ -1,3 +1,5 @@
+import { CAMOS } from "../src/games/blockzero/awards.js";
+import { bindings } from "../src/games/blockzero/input.js";
 import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
 
 // Private, self-reported cloud saves. Never use these counters to award a
@@ -9,20 +11,21 @@ const initial = {
 };
 // Lane A career IDs. A selected finish must have its achievement in the
 // merged save. Keep the wire IDs stable when display names change.
-const unlocks = new Map(Object.entries({
-  carbon:"arrival",mesa:"rifle",tide:"breeze",terrace:"terrace",night:"patience",
-  olive:"roots",tatreez:"stitch",keffiyeh:"together",watermelon:"slice",key:"return",
-  mosaic:"tree",sunbird:"flight",dusk:"horizon",flag:"raise",gold:"legend"
-}));
+const unlocks = new Map(CAMOS.filter(c=>c.need).map(c=>[c.id,c.need]));
+const issued = new Set(CAMOS.filter(c=>!c.need).map(c=>c.id));
 const awards = new Set(unlocks.values());
 const object=x=>x && typeof x==="object" && !Array.isArray(x);
 const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
 const settingsRules={
   fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
   gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
+  scale:x=>inRange(x,.5,1), sharpness:x=>inRange(x,0,1), sfx:x=>inRange(x,0,1),
+  adsMouse:x=>inRange(x,.1,2), touchSens:x=>inRange(x,.1,5), autoSprint:x=>x===null || typeof x==="boolean",
+  crosshair:x=>["white","mint","gold","off"].includes(x),voiceChannel:x=>["team","all"].includes(x),
+  ...Object.fromEntries("aa shadows bloom overlay invertY assist holdAds holdCrouch autoFire hrtf motion numbers openMic".split(" ").map(k=>[k,x=>typeof x==="boolean"])),
   graphics:x=>["auto","low","medium","high","ultra"].includes(x),
   keybinds:x=>object(x) && Object.keys(x).length<=40 && Object.entries(x).every(([action,key])=>
-    /^[a-zA-Z][a-zA-Z0-9]{0,23}$/.test(action) && typeof key==="string" && /^[a-zA-Z0-9_-]{1,32}$/.test(key))
+    Object.hasOwn(bindings,action) && typeof key==="string" && /^[a-zA-Z0-9_-]{1,32}$/.test(key))
 };
 const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new TextEncoder().encode(x).length<=max;
 export function mergeProfile(current,patch) {
@@ -45,14 +48,14 @@ export function mergeProfile(current,patch) {
       if (!object(value) || Object.keys(value).length>KNIFE+1) return null;
       for (const [id,skin] of Object.entries(value)) {
         if (!/^(?:[0-9]|1[0-5])$/.test(id)) return null;
-        if (skin!=="factory" && (!unlocks.has(skin) || !next.achievements.includes(unlocks.get(skin)))) return null;
+        if (!issued.has(skin) && (!unlocks.has(skin) || !next.achievements.includes(unlocks.get(skin)))) return null;
         next.skins[id]=skin;
       }
     } else if (key==="settings") {
       if (!object(value)) return null;
       for (const [setting,v] of Object.entries(value)) {
         if (!Object.hasOwn(settingsRules,setting) || !settingsRules[setting](v)) return null;
-        next.settings[setting]=setting==="keybinds"?{...next.settings.keybinds,...v}:v;
+        next.settings[setting]=setting==="keybinds" && Object.keys(v).length?{...next.settings.keybinds,...v}:v;
       }
       if (!settingsRules.keybinds(next.settings.keybinds)) return null;
     } else if (key==="builds") {

@@ -24,6 +24,15 @@ export const ACHIEVEMENTS = [
 // tile is the cell in weapons/skins.webp; tint colours it. metal 1 is plated.
 export const CAMOS = [
   { id: "factory", name: "Factory", note: "As issued" },
+  { id:"damascus", name:"Folded Damascus", tint:[.41,.52,.64], metal:.94 },
+  { id:"titanium", name:"Smoked titanium", tint:[.49,.51,.59], metal:.9 },
+  { id:"desert", name:"Dune patrol", tint:[.67,.48,.28] },
+  { id:"urban", name:"Urban fragments", tint:[.24,.27,.31] },
+  { id:"tiger", name:"Tiger stripe", tint:[.77,.32,.08] },
+  { id:"obsidian", name:"Obsidian inlay", tint:[.11,.11,.13], metal:.84 },
+  { id:"cobalt", name:"Cobalt anodized", tint:[.04,.24,.9], metal:.78 },
+  { id:"crimson", name:"Crimson anodized", tint:[.75,.03,.09], metal:.8 },
+  { id:"emerald", name:"Emerald anodized", tint:[.025,.61,.31], metal:.78 },
   { id: "carbon", name: "Carbon", need: "arrival", tile: 0, tint: [0.14, 0.15, 0.17] },
   { id: "mesa", name: "Mesa contour", need: "rifle", tile: 1, tint: [0.72, 0.52, 0.3] },
   { id: "tide", name: "Gaza tide", need: "breeze", tile: 2, tint: [0.05, 0.42, 0.5] },
@@ -37,7 +46,7 @@ export const CAMOS = [
   { id: "mosaic", name: "Jericho mosaic", need: "tree", tile: 10, tint: [0.76, 0.6, 0.36] },
   { id: "sunbird", name: "Sunbird", need: "flight", tile: 11, tint: [0.05, 0.24, 0.5], metal: 0.6 },
   { id: "dusk", name: "Dusk", need: "horizon", tile: 12, tint: [0.9, 0.36, 0.2] },
-  { id: "flag", name: "Hazard stripe", need: "raise", tile: 13, tint: [0.95, 0.51, 0.1] },
+  { id: "flag", name: "Palestine Flag", need: "raise", tile: 13, tint: [0.95, 0.51, 0.1] },
   { id: "gold", name: "Gold leaf", need: "legend", tile: 14, tint: [1, 0.68, 0.18], metal: 1 },
 ];
 export const progress = (a, stats) => Math.min(1, (stats?.[a.stat] ?? 0) / a.goal);

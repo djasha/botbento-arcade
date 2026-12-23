@@ -3,6 +3,7 @@
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
 import { rayCapsule, raySphere } from "./collision.js";
 import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
+import { matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
 import { createBrain, SKILLS } from "./bots.js";
 
 export const TICK = 1 / 120;
@@ -114,11 +115,11 @@ export const createBody = () => ({
   gun: 0, wait: 0, swap: 0, firing: 0, throwing: 0, melee: 0, reloading: false, overclock: 0, mantle: 0, mantleFor: 0, grab: null, air: 0, leap: 0, glide: 0, down: false, hop: false,
 });
 
-export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", size, seconds, goal, player = {}, roster, passive = false, online = false, first = 0 } = {}) {
-  const rules = MODES[mode] ?? MODES.tdm, { collision: col, nav, manifest } = world, rng = random(seed), skill = SKILLS[difficulty] ?? SKILLS.standard;
+export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, size, seconds, goal, player = {}, roster, passive = false, online = false, first = 0 } = {}) {
+  const rules = MODES[mode] ?? MODES.tdm, { collision: col, nav, manifest } = world, rng = random(seed), terms = matchTerms(custom,mode,{...rules}), skill = SKILLS[custom?.difficulty ?? difficulty] ?? SKILLS.standard;
   const list = [], events = [], frags = [], strikes = [], mannequins = manifest.mannequins.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw * Math.PI / 180, head: true, hit: 0 }));
   const state = {
-    mode: rules.id, rules, tick: 0, time: 0, seconds: seconds ?? rules.seconds, goal: goal ?? rules.goal, score: [0, 0], finished: false, winner: -1,
+    mode: rules.id, rules, terms, tick: 0, time: 0, seconds: seconds ?? (terms.minutes===0?Infinity:terms.seconds), goal: goal ?? terms.goal, score: [0, 0], finished: false, winner: -1,
     zone: 0, zoneLeft: ZONE_SECONDS, owner: -1, contested: false, sides: [0, 0], first: false, list, events, frags, strikes, mannequins, passive, damageTaken: 0,
   };
   const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
@@ -126,10 +127,21 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   // Combatants -----------------------------------------------------------
   function arm(p, loadout) {
     p.loadout = cleanLoadout(loadout);
+    if (!primaryAllowed(terms.weapons,WEAPON_ORDER.indexOf(p.loadout.primary))) p.loadout.primary=terms.weapons==="snipers"?"longbow":"koi9";
     p.guns = [p.loadout.primary, p.loadout.secondary].map(id => {
       const stats = tune(id, p.loadout.builds[id]); return { id, stats, mag: stats.mag, reserve: stats.reserve };
     });
   }
+  function equip(p,loadout) {
+    if (!p.alive || !inSpawn(p,state.time-p.spawned)) { p.nextLoadout=cleanLoadout(loadout); return false; }
+    arm(p,loadout); p.nextLoadout=null; p.gun=+(terms.weapons==="pistols"); p.knife=terms.weapons==="knives";
+    p.swap=p.burst=0; cancelReload(p); return true;
+  }
+  const clouds=[];
+  state.obscured=(p,q)=>clouds.some(c=>{
+    const x=q.x-p.x,z=q.z-p.z,t=clamp(((c.x-p.x)*x+(c.z-p.z)*z)/(x*x+z*z||1),0,1);
+    return (p.x+t*x-c.x)**2+(p.y+1+t*(q.y-p.y)-c.y)**2+(p.z+t*z-c.z)**2<16;
+  });
   function combatant(id, o) {
     const p = {
       ...createBody(), id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
@@ -138,7 +150,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     };
     arm(p, o.loadout); list.push(p); return p;
   }
-  const count = clamp(size ?? rules.size, 1, 24), base = Math.floor(rng() * NAMES.length);
+  const count = clamp((custom?.difficulty??difficulty)==="off"?1:terms.botCount==="auto"?size??rules.size:terms.botCount+1, 1, 24), base = Math.floor(rng() * NAMES.length);
   if (roster) roster.forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
   else for (let i = 0; i < count; i++) {
     const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i + base * 4) % LOADS.length];
@@ -190,8 +202,8 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function spawn(p) {
     const s = spawnPoint(p); used.set(s, state.time);
-    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
-      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
+    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
+      gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
   }
@@ -200,25 +212,26 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   // Damage ---------------------------------------------------------------
   function hurt(victim, attacker, amount, how, zone = "upper", at) {
     if (!victim.alive || victim.shield > 0 && attacker !== victim || state.finished) return;
-    if (passive) return;
+    if (passive || terms.headshots && zone!=="head") return;
+    victim.engaged=attacker.engaged=true;
     victim.hp -= amount; victim.hurt = 0;
     if (attacker !== victim) { victim.ledger.set(attacker.id, state.time); attacker.hits++; victim.brain?.alarm(attacker); }
     const dead = victim.hp <= 0;
     emit("hit", { id: attacker.id, target: victim.id, damage: amount, zone, dead, how, x: at?.x ?? victim.x, y: at?.y ?? victim.y + 1.2, z: at?.z ?? victim.z, fx: attacker.x, fz: attacker.z });
     if (!dead) return;
-    victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
+    victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = custom?.respawn ?? 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
     heat.push({ x: victim.x, z: victim.z, t: state.time, team: victim.team }); if (heat.length > 16) heat.shift();
     const self = attacker === victim, head = zone === "head", revenge = attacker.rival === victim.id;
-    if (!self) { attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak); victim.rival = attacker.id; if (revenge) attacker.rival = -1; }
+    if (!self && enemies(victim,attacker)) { attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak); victim.rival = attacker.id; if (revenge) attacker.rival = -1; }
     emit("kill", { id: attacker.id, target: victim.id, weapon: how, zone, head, self, revenge, streak: attacker.streak, far: Math.hypot(victim.x - attacker.x, victim.y - attacker.y, victim.z - attacker.z), air: !attacker.grounded || attacker.slide > 0,
       first: !self && !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
-    if (self) return;
+    if (self || !enemies(victim,attacker)) return;
     state.first = true;
     if (head) attacker.heads++;
     award(attacker, head ? 125 : 100, head ? "Headshot" : "Elimination");
     for (const [id, t] of victim.ledger) { const a = byId(id); if (a && a !== attacker && state.time - t < 8) { a.assists++; award(a, 40, "Assist"); } }
     if (rules.id === "tdm") state.score[attacker.team]++;
-    STREAKS.forEach((s, i) => { if (attacker.streak === s.need) { attacker.banked[i]++; emit("streak", { id: attacker.id, streak: s.id, index: i }); } });
+    if (terms.abilities) STREAKS.forEach((s, i) => { if (attacker.streak === s.need) { attacker.banked[i]++; emit("streak", { id: attacker.id, streak: s.id, index: i }); } });
   }
   const byId = id => list[id]?.id === id ? list[id] : list.find(p => p.id === id);
 
@@ -242,7 +255,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     for (const e of list) {
       if (!e.alive || e === p) continue;
       // Rounds pass through teammates, but the teammate notices.
-      if (!enemies(p, e)) { const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t); if (h && h.t < near) { near = h.t; result.ally = e; } continue; }
+      if (!terms.friendlyFire && !enemies(p, e)) { const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t); if (h && h.t < near) { near = h.t; result.ally = e; } continue; }
       const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t);
       if (h && h.t < result.t) { result.t = h.t; result.target = e; result.zone = h.zone; result.wall = false; result.mannequin = -1; }
     }
@@ -273,6 +286,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     return aim;
   }
   function shoot(p, g) {
+    p.engaged=true;
     const s = g.stats, a = aimOf(p), cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > 0.06, crouch: p.crouch }) * Math.PI / 180;
     const ox = a.x, oy = a.y, oz = a.z, fx = a.dx, fy = a.dy, fz = a.dz, rl = Math.hypot(fx, fz) || 1, rx = -fz / rl, rz = fx / rl, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     const rays = [], pile = new Map();
@@ -313,21 +327,27 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const recover = Math.exp(-s.recoil.recover * dt * (p.idle > 0.09 ? 1 : 0.35)); p.kp *= recover; p.ky *= recover;
     if (p.idle > 0.22) p.shot = 0;
     p.bloom = Math.max(0, p.bloom - dt * (p.idle > 0.1 ? 7 : 1.4));
-    const want = cmd.slot;
-    if (want >= 0 && want < 2 && want !== p.gun && p.swap <= 0 && p.throwing <= 0) { cancelReload(p); p.burst = 0; p.swap = p.guns[want].stats.equip; p.gun = want; p.wait = p.swap; p.shot = 0; emit("swap", { id: p.id, weapon: p.guns[want].id, seconds: p.swap }); return; }
+    if (cmd.slot>=0 && slotAllowed(terms.weapons,cmd.slot===2?15:cmd.slot===1?4:WEAPON_ORDER.indexOf(p.guns[0].id))) p.queuedSlot=cmd.slot;
+    const want=p.queuedSlot;
+    if (want>=0 && p.swap<=0 && p.throwing<=0) {
+      p.queuedSlot=-1;
+      if (p.knife !== (want===2)) { p.knife=want===2; cancelReload(p); p.burst=0; p.wait=.18; }
+    }
+    if (want >= 0 && want < 2 && want !== p.gun && p.swap <= 0 && p.throwing <= 0) { cancelReload(p); p.burst = 0; p.swap = p.guns[want].stats.equip * .76; p.gun = want; p.wait = p.swap; p.shot = 0; emit("swap", { id: p.id, weapon: p.guns[want].id, seconds: p.swap }); return; }
     p.swap = Math.max(0, p.swap - dt); p.wait = Math.max(p.mantle > 0 ? 0.12 : 0, p.wait - dt);
     // Grenade: hold to cook, throw on release.
     if (p.throwing > 0) {
       const before = p.throwing; p.throwing = Math.max(0, p.throwing - dt);
       const mark = FRAG.throwTime - FRAG.release;
       if (before > mark && p.throwing <= mark) toss(p);
-    } else if (b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { cancelReload(p); p.utility = cmd.utility === "smoke" || cmd.utility === "flash" ? cmd.utility : "frag"; p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
+    } else if (terms.weapons!=="knives" && b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { p.engaged=true; cancelReload(p); p.utility = cmd.utility === "smoke" || cmd.utility === "flash" ? cmd.utility : "frag"; p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
     p.cook = Boolean(b & BTN.frag);
     if (p.melee > 0) {
       const before = p.melee; p.melee = Math.max(0, p.melee - dt);
       if (before > MELEE.time - MELEE.hit && p.melee <= MELEE.time - MELEE.hit) stab(p);
-    } else if (b & BTN.melee && !p.stab && p.throwing <= 0) { cancelReload(p); p.melee = MELEE.time; p.wait = Math.max(p.wait, MELEE.time * 0.85); p.shield = 0; emit("melee", { id: p.id }); }
+    } else if (b & BTN.melee && !p.stab && p.throwing <= 0) { p.engaged=true; cancelReload(p); p.melee = MELEE.time; p.wait = Math.max(p.wait, MELEE.time * 0.85); p.shield = 0; emit("melee", { id: p.id }); }
     p.stab = Boolean(b & BTN.melee);
+    if (p.knife) return;
     if (b & BTN.reload) startReload(p);
     const pull = Boolean(b & BTN.fire), fresh = pull && !p.trigger;
     if (p.reloading) {
@@ -363,7 +383,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function stab(p) {
     const a = aimOf(p), undo = state.rewind?.(p); let best = null, near = MELEE.range;
-    for (const e of list) if (e.alive && enemies(p, e)) {
+    for (const e of list) if (e.alive && (enemies(p,e) || terms.friendlyFire && p!==e)) {
       const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > near || Math.abs(e.y - p.y) > 1.3) continue;
       if (d > 0.5 && (dx * a.dx + dz * a.dz) / d < 1 - MELEE.cone || !col.clear(a.x, a.y - 0.2, a.z, e.x, e.y + 1.1, e.z)) continue;
       best = e; near = d;
@@ -400,7 +420,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function blast(owner, x, y, z, radius, inner, damage, how) {
     const p = byId(owner);
     for (const e of list) {
-      if (!e.alive || !p || e !== p && !enemies(p, e)) continue;
+      if (!e.alive || !p || e !== p && !terms.friendlyFire && !enemies(p, e)) continue;
       const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z); if (d > radius) continue;
       if (how !== "orbital" && !col.clear(x, y + 0.25, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + 0.4, z, e.x, e.y + e.height - 0.15, e.z)) continue;
       if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;
@@ -426,6 +446,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (online && f.fuse > -1.5) continue;
       if (f.fuse <= 0 || f.y < -8) { frags.splice(i, 1);
         if (f.utility === "smoke" || f.utility === "flash") {
+          if (f.utility==="smoke") clouds.push({x:f.x,y:f.y,z:f.z,end:state.time+8});
           emit(f.utility, { x: f.x, y: f.y, z: f.z, owner: f.owner }); continue;
         }
         emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG.radius, FRAG.inner, FRAG.damage, "frag"); }
@@ -469,15 +490,17 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   /** Timers on the match clock. Returns whether the combatant is up. */
   function live(p, dt) {
     p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt); p.react = Math.max(0, p.react - dt);
-    if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0 && !p.waiting && !online) { if (p.driven && p.nextLoadout) { arm(p, p.nextLoadout); p.nextLoadout = null; } spawn(p); } return false; }
+    if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0 && !p.waiting && !online) { if (p.nextLoadout) { arm(p, p.nextLoadout); p.nextLoadout = null; } spawn(p); } return false; }
     p.shield = Math.max(0, p.shield - dt); p.hurt += dt;
-    if (p.hurt > 5 && p.hp < 100 && !online) p.hp = Math.min(100, p.hp + 34 * dt);
+    if (terms.regen && p.hurt > 4.5 && p.hp < terms.health && !online) p.hp = Math.min(terms.health, p.hp + 25 * dt);
     return true;
   }
   /** Carries out one command: look, move, shoot. A server calls this for people. */
   function act(p, cmd, dt = TICK) {
     if (cmd !== idle) { p.yaw = wrap(cmd.yaw); p.pitch = clamp(cmd.pitch, -1.5, 1.5); }
-    if (cmd.streak >= 0) useStreak(p, cmd.streak);
+    while (clouds[0]?.end<=state.time) clouds.shift();
+    if (p.knife) cmd={...cmd,buttons:(cmd.buttons&~3)|(cmd.buttons&1?BTN.melee:0)};
+    if (terms.abilities && cmd.streak >= 0) useStreak(p, cmd.streak);
     move(p, cmd, dt); if (p.alive) weapons(p, cmd, dt);
   }
   /** Hands a combatant to a person (moved only by act) or to a bot. */
@@ -492,7 +515,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     return list.filter(e => e.alive && enemies(p, e) && (e.ping > 0 || swept && !e.guns[e.gun].stats.quiet));
   }
   function ranking() { return [...list].sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id); }
-  return Object.assign(state, { step, spawn, arm, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, seed,
+  return Object.assign(state, { step, spawn, arm, equip, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, seed,
     remaining: () => Math.max(0, state.seconds - state.time), drain: () => events.splice(0) });
 }
 export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };

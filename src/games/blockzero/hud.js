@@ -52,6 +52,9 @@ function radar(canvas) {
     for(const radius of [50,100]) { c.beginPath(); c.arc(0,0,radius,0,Math.PI*2); c.stroke(); }
     c.fillStyle=cone; c.beginPath(); c.moveTo(0,0); c.arc(0,0,118,-Math.PI/2-.68,-Math.PI/2+.68); c.fill();
     c.save(); c.rotate(r.yaw); c.translate(-r.x*s,-r.z*s);
+    if (r.call) {
+      c.strokeStyle="#ffb84a"; c.lineWidth=3; c.beginPath(); c.arc(r.call.x*s,r.call.z*s,8+4*Math.sin(clock*8),0,Math.PI*2); c.stroke();
+    }
     c.save(); c.scale(s,s); c.lineWidth=3.4/s; c.strokeStyle="#d3e4e5a8"; if(path)c.stroke(path); c.restore();
     const z=r.zone;
     if(z) {
@@ -194,7 +197,7 @@ export function createHud(root,{label,touch,on={}}) {
     let msg="";
     switch(e.type) {
       case "damage": {
-        const a=arcs.find(n=>!n._on)||arcs[0]; flash(a,.8);
+        const a=arcs.find(n=>!n._on)||arcs[0]; flash(a,.57);
         transform(a,"translate(-50%,-50%) rotate("+e.angle+"rad)");
         break;
       }
@@ -207,7 +210,7 @@ export function createHud(root,{label,touch,on={}}) {
       case "hit":
         if(e.target===view.me&&e.dead) fatalZone=e.zone;
         if(own&&e.target!==view.me) {
-          flash(hit,e.dead ? .36 : .2); mark(hit,"fatal",e.dead);
+          mark(hit,"head",e.zone==="head"); flash(hit,e.dead ? .31 : .155); mark(hit,"fatal",e.dead);
           tint(hit,e.dead?coral:e.zone==="head"?amber:e.zone==="lower"?"#d2dfe6":"white");
           transform(hit,e.zone==="lower"?"scale(.72)":e.zone==="head"?"scale(1.2)":"none");
           if(!calm()) hit.animate([{scale:e.dead?1.9:1.5},{scale:1}],{duration:e.dead?170:110,easing:"ease-out"});
@@ -225,6 +228,7 @@ export function createHud(root,{label,touch,on={}}) {
         }
         gun(n.children[1],e.weapon); visible(n.children[2],e.head); mark(n,"own",own||e.target===view.me);
         if(own&&!e.self) {
+          flash(hit,.32); mark(hit,"fatal",true); tint(hit,"#ff274d");
           chain=clock-last<CHAIN?chain+1:1; last=clock;
           if(e.first) award("first","First strike");
           if(e.head) award("head","Headshot");
@@ -277,7 +281,7 @@ export function createHud(root,{label,touch,on={}}) {
       text(death.children[4],"Respawn in "+Math.max(0,v.respawn).toFixed(1)+(edit&&kind!=="touch"?"   ·   "+edit+" to change loadout":"")); return;
     }
     const w=v.weapon,z=v.zone,s=Math.ceil(Math.max(0,v.time));
-    if(s!==seconds) { seconds=s; text(timer,time(s)); tint(timer,s<=30?amber:"white"); }
+    if(s!==seconds) { seconds=s; text(timer,s>=65535?"∞":time(s)); tint(timer,s<=30?amber:"white"); }
     let mine=v.score[v.team],theirs=v.score[1-v.team];
     if(v.ffa) { mine=v.ranking.find(p=>p.id===v.me)?.kills??0; theirs=v.ranking.find(p=>p.id!==v.me)?.kills??0; }
     text(left,mine); text(right,theirs); bar(race.firstElementChild,mine/v.goal); bar(race.lastElementChild,theirs/v.goal);
@@ -300,7 +304,7 @@ export function createHud(root,{label,touch,on={}}) {
     const healing=v.hp>shown+.05;
     if(v.hp<shown) { if(trail<shown) trail=shown; shown=v.hp; wait=.32; } else shown+=(v.hp-shown)*Math.min(1,dt*9);
     if((wait-=dt)<0) trail+=(shown-trail)*Math.min(1,dt*7);
-    text(hp,Math.ceil(v.hp)); tint(vitals,v.hp<=30?coral:v.hp<=60?amber:teal); bar(health,shown/100); bar(ghost,Math.max(trail,shown)/100); mark(life,"mend",healing);
+    text(hp,Math.ceil(v.hp)); tint(vitals,v.hp<=30?coral:v.hp<=60?amber:teal); bar(health,shown/(v.maxHp||100)); bar(ghost,Math.max(trail,shown)/(v.maxHp||100)); mark(life,"mend",healing);
     text(buff,v.shield>0?"Protected "+Math.ceil(v.shield):v.overclock>0?"Overclock "+Math.ceil(v.overclock):""); visible(buff,v.shield>0||v.overclock>0);
     gun(primary,w.id); gun(secondary,v.other.id); text(weapon,w.name);
     const lean=w.mag<=w.size*.25;

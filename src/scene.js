@@ -35,11 +35,11 @@ export function createStage(canvas, quality) {
     customDraw = fn || null;
   }
   const sample = resolutionController(!high);
-  let scale = 1, share = 1;
+  let scale = 1, share = 1, preset;
   /** Lets a game's settings trade sharpness for speed: 0.5 to 1. */
-  function limit(value) {
+  function limit(value, graphics) {
     const next = Math.min(1, Math.max(.5, Number(value) || 1));
-    if (next !== share) { share = next; resize(); }
+    if (next !== share || preset!==graphics) { preset=graphics; share = next; resize(); }
   }
   const pace = seconds => sample.aim(seconds);
   function adapt(dt) {
@@ -51,7 +51,7 @@ export function createStage(canvas, quality) {
     const height = Math.max(1, Math.floor(canvas.clientHeight));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const dpr = scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
+    const dpr = scale * share * (preset ? Math.min(window.devicePixelRatio || 1, ["high","ultra"].includes(preset)?2:preset==="low"?1:1.5) : Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height))));
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     customDraw?.resize?.(width, height, dpr);

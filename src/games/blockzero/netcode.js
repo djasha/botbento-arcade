@@ -18,7 +18,7 @@ const COMMAND = 12, HEAD = 11;
 export function quantise(c, out = {}) {
   out.moveX = Math.round(clamp(c.moveX || 0, -1, 1) * 127) / 127; out.moveZ = Math.round(clamp(c.moveZ || 0, -1, 1) * 127) / 127;
   out.yaw = Math.fround(wrap(c.yaw)); out.pitch = Math.fround(clamp(c.pitch, -1.5, 1.5)); out.buttons = c.buttons & 255;
-  out.slot = c.slot === 0 || c.slot === 1 ? c.slot : -1; out.streak = c.streak >= 0 && c.streak < 3 ? c.streak : -1; return out;
+  out.slot = c.slot === 0 || c.slot === 1 || c.slot === 2 ? c.slot : -1; out.streak = c.streak >= 0 && c.streak < 3 ? c.streak : -1; return out;
 }
 /** `first` numbers the oldest command; `view` is the server tick on screen. */
 export function encodeCommands(list, { first, life, view }) {
@@ -36,7 +36,7 @@ export function decodeCommands(v) {
   const view = v.getFloat32(7, true), list = []; if (!Number.isFinite(view)) return null;
   for (let k = 0, i = HEAD; k < n; k++, i += COMMAND) {
     const yaw = v.getFloat32(i + 2, true), pitch = v.getFloat32(i + 6, true), pick = v.getUint8(i + 11); if (!(Math.abs(yaw) <= 3.1416 && Math.abs(pitch) <= 1.5708)) return null;
-    list.push({ moveX: Math.max(-1, v.getInt8(i) / 127), moveZ: Math.max(-1, v.getInt8(i + 1) / 127), yaw, pitch, buttons: v.getUint8(i + 10), slot: (pick & 3) % 3 - 1, streak: (pick >> 2 & 3) - 1 });
+    list.push({ moveX: Math.max(-1, v.getInt8(i) / 127), moveZ: Math.max(-1, v.getInt8(i + 1) / 127), yaw, pitch, buttons: v.getUint8(i + 10), slot: (pick & 3) - 1, streak: (pick >> 2 & 3) - 1 });
   }
   return { first: v.getUint32(2, true), life: v.getUint8(6), view, list };
 }

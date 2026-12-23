@@ -1,5 +1,5 @@
 import { cleanLoadout, SECONDARIES, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
-import { STATS, addStats, earned, unlocked } from "./awards.js";
+import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
 
 export const PROFILE_KEY = "blockzero.profile.v1";
@@ -19,6 +19,9 @@ function label(value, limit = 20) {
 export function cleanSettings(value) {
   const s = value ?? {};
   return {
+    aa:bool(s.aa,true), sharpness:clamp(s.sharpness,0,1,.28), touchSens:clamp(s.touchSens,.1,5,1),
+    crosshair:["white","mint","gold","off"].includes(s.crosshair)?s.crosshair:"white",
+    openMic:bool(s.openMic,false), voiceChannel:s.voiceChannel==="all"?"all":"team",
     graphics: ["auto","low","medium","high","ultra"].includes(s.graphics) ? s.graphics : "auto",
     scale: clamp(s.scale, .5, 1, 1), shadows: bool(s.shadows, true), bloom: bool(s.bloom, true),
     fov: clamp(s.fov, 75, 115, 90), overlay: bool(s.overlay),
@@ -30,24 +33,46 @@ export function cleanSettings(value) {
   };
 }
 const cleanStats = s => Object.fromEntries(STATS.map(k => [k, count(s?.[k])]));
+export function resetSettings(settings, controlsOnly=false) {
+  const defaults=cleanSettings();
+  if (!controlsOnly) return defaults;
+  const result=cleanSettings(settings);
+  for (const key of ["keys","mouse","adsMouse","invertY","padSens","deadzone","assist","autoSprint","holdAds","holdCrouch","autoFire","touchScale","touchSens"]) result[key]=defaults[key];
+  return result;
+}
+export function owns(camo,data) {
+  const need=CAMOS.find(c=>c.id===camo)?.need;
+  return unlocked(camo,data.stats) || Boolean(need && data.achievements?.includes(need));
+}
 function clean(value) {
   const stats = cleanStats(value?.stats), look = value?.look, loadout = cleanLoadout({ ...value?.loadout, camos: value?.loadout?.camos ?? {} });
-  for (const id in loadout.camos) if (!unlocked(loadout.camos[id], stats)) delete loadout.camos[id];
+  const awards=new Set([...(Array.isArray(value?.achievements)?value.achievements:[]),...earned(stats)]);
+  const achievements=ACHIEVEMENTS.map(a=>a.id).filter(id=>awards.has(id));
+  for (const id in loadout.camos) if (!owns(loadout.camos[id], {stats,achievements})) delete loadout.camos[id];
   return {
     name: label(value?.name) || "Player", look: typeof look === "string" ? label(look, 32) || 0 : Math.min(255, count(look)),
-    loadout, xp: count(value?.xp), stats,
+    presets:Array.from({length:5},(_,i)=>value?.presets?.[i]?cleanLoadout(value.presets[i]):null),
+    loadout, achievements, xp: count(value?.xp), stats,
     settings: cleanSettings(value?.settings),
   };
 }
+const preferences=['scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
 export function toRemote(value) {
-  const { name, xp, stats, settings: s, loadout: l, look } = clean(value);
+  const { name, xp, stats, settings: s, loadout: l, look, achievements } = clean(value);
   const { primary, secondary, builds } = l;
   return {
     displayName: name, operatorId: Number(look) || 0, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
+    achievements, skins:Object.fromEntries(Object.entries(l.camos).map(([id,skin])=>[WEAPON_ORDER.indexOf(id),skin])),
     builds: [{ primary: WEAPON_ORDER.indexOf(primary), secondary: WEAPON_ORDER.indexOf(secondary),
-      attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }],
+      attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) },
+      ...Array.from({length:5},(_,i)=>{
+        if (!value?.presets?.[i]) return null;
+        const l=cleanLoadout(value.presets[i]);
+        return {name:"F"+(i+2),primary:WEAPON_ORDER.indexOf(l.primary),secondary:WEAPON_ORDER.indexOf(l.secondary),
+          attachments:packBuild(l.builds[l.primary]),secondaryAttachments:packBuild(l.builds[l.secondary])};
+      }).filter(Boolean)],
     settings: { fov: s.fov, mouse: s.mouse, touch: s.touchScale, gamepad: s.padSens, deadzone: s.deadzone,
-      keybinds: s.keys, graphics: s.graphics, audio: s.master },
+      keybinds: s.keys, graphics: s.graphics, audio: s.master, ...Object.fromEntries(preferences.map(k=>[k,s[k]])) },
   };
 }
 function counters(data, remote) {
@@ -61,8 +86,16 @@ export function fromRemote(remote, local) {
   if (remote?.displayName !== "Operator") data.name = label(remote?.displayName) || data.name;
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
+  for (const k of preferences) if (s[k]!==undefined) data.settings[k]=s[k];
   for (const k in r) if (r[k] != null) data.settings[k] = r[k];
+  if (remote?.builds) {
+    data.presets.fill(null);
+    for (const build of remote.builds.slice(1)) if (/^F[2-6]$/.test(build.name))
+      data.presets[+build.name[1]-2]=fromRemote({builds:[build]}).loadout;
+  }
   const l = data.loadout;
+  data.achievements=[...new Set([...data.achievements,...(remote?.achievements??[])])];
+  for (const [i,skin] of Object.entries(remote?.skins??{})) if (WEAPON_ORDER[i] && owns(skin,data)) l.camos[WEAPON_ORDER[i]]=skin;
   for (const slot of ["primary", "secondary"]) {
     const id = WEAPON_ORDER[b?.[slot]];
     if (!Number.isInteger(b?.[slot]) || !id) continue;
@@ -75,22 +108,33 @@ export function fromRemote(remote, local) {
 }
 
 export function createProfile({ storage, account, sync: client, name } = {}) {
-  let stored, timer, pending, disposed = false, revision = 0;
+  let storageKey=PROFILE_KEY, stored, timer, pending, disposed = false, revision = 0;
   try { storage ??= globalThis.localStorage; stored = JSON.parse(storage?.getItem(PROFILE_KEY) || "null"); } catch {}
   const data = clean(stored), listeners = new Set();
   let dirty = stored?.pending === true;
   let fallback = label(stored?.name) || label(name) || "Player", signed = "";
   function save() {
     clearTimeout(timer);
-    try { storage?.setItem(PROFILE_KEY, JSON.stringify({ ...data, name: fallback, pending: dirty })); } catch {}
+    try { storage?.setItem(storageKey, JSON.stringify({ ...data, name: fallback, pending: dirty })); } catch {}
   }
-  function notify() {
+  function notify(switched=false) {
     clearTimeout(timer); timer = setTimeout(save, 250);
-    for (const fn of listeners) fn(data);
+    for (const fn of listeners) fn(data,switched);
   }
   function identity(user) {
+    const key=user?.handle ? PROFILE_KEY+"."+user.handle.toLowerCase() : PROFILE_KEY;
+    const switched=key!==storageKey;
+    if (switched) {
+      if (timer) save();
+      storageKey=key;
+      let next;
+      try { next=JSON.parse(storage?.getItem(key) || "null"); } catch {}
+      Object.assign(data,clean(next));
+      dirty=!!next?.pending; revision++;
+      fallback=label(next?.name) || label(name) || "Player";
+    }
     signed = label(user?.displayName) || label(user?.handle);
-    if (data.name !== (signed || fallback)) { data.name = signed || fallback; notify(); }
+    if (switched || data.name !== (signed || fallback)) { data.name = signed || fallback; notify(true); }
   }
   identity(account?.current?.() ?? account);
   const unsubscribe = account?.listen?.(identity);

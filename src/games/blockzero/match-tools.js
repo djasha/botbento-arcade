@@ -1,0 +1,178 @@
+import { byClass, cleanLoadout, WEAPONS } from "./weapons.js";
+import { inSpawn } from "./rules.js";
+import { spectator,targets } from "./spectator.js";
+import { gunIcon } from "./icons.js";
+
+const calls=["Enemy Spotted","Need Backup","Push","Fall Back","Hold","Roger"];
+const classes=["ar","smg","sg","mk","side"];
+const groups=["Assault rifles","SMGs","Shotguns","Marksman","Sidearms","Utility","Operator","Save preset"];
+const utility=["Fragmentation","Flashbang","Smoke"];
+export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,gear,send,call,reset}) {
+  const root=document.createElement("div"), watch=spectator(match.world.collision);
+  root.className="match-tools";
+  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small>LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch</small></div><section hidden></section><meter class="bz-mic" min="0" max="1" hidden></meter>';
+  hud.el.append(root);
+  const [strip,buy,bar,panel,mic]=root.children;
+  const stop=new AbortController(), listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:stop.signal});
+  let menu="",group=-1,padKey="",previous="",target=null,select,radio,age=0;
+  const voice=net?.voice;
+  const say=text=>hud.said({name:"Squad",text});
+  const watching=()=>net?.spectate || !me()?.alive;
+  const candidates=()=>targets(match.list,net?.spectate?null:me(),match.rules.teams);
+  const cycle=(step,index)=>{target=watch.pick(candidates(),step,index);};
+  function dismiss(lock=true) {
+    if (menu==="voice") hud.event({type:"scoreboard",down:false});
+    menu=""; panel.hidden=true; panel.replaceChildren(); input.clear(); reset();
+    if (lock && active() && input.device==="kbm") input.lock();
+  }
+  function open(kind) {
+    menu=kind; group=-1; panel.hidden=false;
+    input.clear(); reset(); input.unlock(); render();
+  }
+  function button(text,fn,parent=panel) {
+    const b=document.createElement("button"); b.textContent=text; b.onclick=fn; parent.append(b); return b;
+  }
+  function preset(index) {
+    const p=data.presets?.[index];
+    if (!p) {say("Choose Save preset first");return;}
+    apply(cleanLoadout(p)); dismiss();
+  }
+  function render() {
+    panel.replaceChildren(); panel.className="bz-"+menu;
+    const h=document.createElement("h2");
+    h.textContent=menu==="quick"?groups[group]??"Quick loadout":menu==="radio"?"Tactical radio":menu==="voice"?"Squad audio":"Shortcuts";
+    panel.append(h); button("×",()=>dismiss()).className="bz-close";
+    const grid=document.createElement("div"); grid.className="bz-grid"; panel.append(grid);
+    let items=[];
+    if (menu==="quick") {
+      const guns=group>=0 && group<5?byClass(classes[group]):[];
+      items=group<0?groups:group===5?utility:group===6?looks.map(l=>l.name):group===7?Array.from({length:5},(_,i)=>"Save as F"+(i+2)):guns.map(id=>WEAPONS[id].name);
+      select=i=>{
+        if (!items[i]) return;
+        if (group===-1) {group=i;render();return;}
+        if (group===5) gear(i);
+        else if (group===6) apply(data.loadout,i);
+        else if (group===7) {const presets=[...(data.presets??[])];presets[i]=cleanLoadout(data.loadout);save({presets});say("Preset F"+(i+2)+" saved");}
+        else apply({...data.loadout,[group===4?"secondary":"primary"]:guns[i]});
+        dismiss();
+      };
+      items.forEach((item,i)=>{
+        const b=button((i+1)+"  "+item,()=>select(i),grid);
+        if (guns[i]) b.insertAdjacentHTML("beforeend",gunIcon(guns[i]));
+      });
+      if (group>=0) button("‹ Categories",()=>{group=-1;render();});
+      else for (let i=0;i<5;i++) button("F"+(i+2)+" · "+(WEAPONS[data.presets?.[i]?.primary]?.name??"Empty"),()=>preset(i));
+    } else if (menu==="radio") {
+      select=i=>{if (!calls[i]) return; send(calls[i]); ping(me()); dismiss();};
+      calls.forEach((text,i)=>button((i+1)+"  "+text,()=>select(i),grid));
+    } else if (menu==="voice" && voice) {
+      const update=fn=>()=>{fn(); render();}, v=voice.state;
+      button(v.enabled?"Disconnect mic":"Enable voice",()=>voice.enableVoice(!v.enabled).then(()=>{if(menu==="voice")render();}),grid);
+      button(voice.selfMuted?"Unmute · M":"Mute · M",update(()=>voice.setSelfMuted(!voice.selfMuted)),grid);
+      button(v.deafened?"Listen · N":"Deafen · N",update(()=>voice.setDeafened(!v.deafened)),grid);
+      button(v.openMic?"Open mic":"Hold V",update(()=>save({settings:{openMic:!v.openMic}})),grid);
+      if (net.link.voiceMode!=="team") button(v.channel?"All":"Team",update(()=>save({settings:{voiceChannel:v.channel?"team":"all"}})),grid);
+      if (window.parent!==window && net.managed) button("Squad Call",call,grid);
+      for (const p of match.list) if (p!==me() && !p.bot && (!match.rules.teams || p.team===me()?.team)) {
+        const row=document.createElement("div");row.className="bz-peer";panel.append(row);
+        button((voice.isMuted(p.id)?"Unmute ":"Mute ")+p.name,update(()=>voice.toggleMute(p.id)),row);
+        const range=document.createElement("input");range.type="range";range.min=0;range.max=1;range.step=.01;range.value=voice.volume(p.id);
+        range.setAttribute("aria-label",p.name+" volume");range.oninput=()=>voice.setVolume(p.id,+range.value);row.append(range);
+      }
+    } else {
+      for (const k of ["fire","ads","sprint","jump","crouch","primary","secondary","knife","frag","swap","ability","utility","radio","talk","mute","deafen","quick","scoreboard"]) {
+        const n=document.createElement("span"); n.textContent=input.label(k).text+"  ·  "+k;grid.append(n);
+      }
+    }
+    panel.querySelector(".bz-grid button")?.focus({preventScroll:true});
+  }
+  function ping(p){if (p) radio={x:p.x,z:p.z,until:match.time+4};}
+  function action(name,down) {
+    if (name==="scoreboard" && voice && down && !menu) {
+      // Leave Tab held while using the roster mixer, without cancelling the board on unlock.
+      open("voice");hud.event({type:"scoreboard",down:true});return true;
+    }
+    if (!down) return false;
+    if (["quick","help","radio"].includes(name)) {
+      if (!watching() || name==="help" || name==="quick" && !net?.spectate) open(name);
+      return true;
+    }
+    if (name==="mute" || name==="deafen") {
+      if (!voice) say("Voice unavailable here");
+      else if (name==="mute") {voice.setSelfMuted(!voice.selfMuted);say(voice.selfMuted?"Mic muted":"Mic unmuted");}
+      else {voice.setDeafened(!voice.state.deafened);say(voice.state.deafened?"Deafened":"Audio restored");}
+      return true;
+    }
+    return false;
+  }
+  buy.onclick=()=>open("quick");
+  listen("keyup",e=>{if(menu==="voice" && e.code===(data.settings.keys.scoreboard??"Tab")) {hud.event({type:"scoreboard",down:false});dismiss();}});
+  listen("keydown",e=>{
+    if(!active() || e.target?.matches?.("input:not([type=range]),textarea") || e.metaKey || e.altKey) return;
+    const n=Number(e.code.slice(5))-1;
+    let run;
+    if (menu && (e.code==="Escape" || e.code===(data.settings.keys[menu]??({quick:"KeyB",help:"F1",radio:"KeyC"})[menu]))) run=()=>dismiss();
+    else if ((!menu || menu==="quick") && /^F[2-6]$/.test(e.code) && !net?.spectate) run=()=>preset(+e.code[1]-2);
+    else if (menu) {
+      if (/^Digit[1-9]$/.test(e.code) && ["quick","radio"].includes(menu)) run=()=>select(n);
+      else if(e.code==="Enter") run=()=>panel.querySelector("button:focus")?.click();
+      else if(menu==="voice" && ["KeyM","KeyN","KeyV"].includes(e.code)) return;
+      else run=()=>{};
+    } else if (watching()) {
+      if (["KeyV","KeyC"].includes(e.code)) run=()=>watch.toggle();
+      else if (["Space","BracketRight","BracketLeft"].includes(e.code)) run=()=>cycle(e.code==="BracketLeft"?-1:1);
+      else if (/^Digit[1-9]$/.test(e.code)) run=()=>cycle(0,n);
+    }
+    if(run){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)run();}
+  });
+  listen("mousedown",e=>{
+    if (active() && watching() && !menu && [0,2].includes(e.button) && e.target.tagName==="CANVAS") {
+      e.preventDefault();e.stopImmediatePropagation();cycle(e.button===0?1:-1);
+    }
+  });
+  function pad() {
+    const p=navigator.getGamepads?.().find(Boolean); if(!p)return;
+    const key=[0,1,12,13,14,15,16,17].find(i=>p.buttons[i]?.pressed)??"";
+    if (key!==padKey && key!=="") {
+      if (!menu && (key===16 || key===17 || key===15 && p.buttons[8]?.pressed) && !watching()) open("quick");
+      else if (menu) {
+        const buttons=[...panel.querySelectorAll("button")], i=buttons.indexOf(document.activeElement);
+        if (key===0) buttons[i]?.click(); else if(key===1)dismiss();
+        else buttons[(i+buttons.length+([12,14].includes(key)?-1:1))%buttons.length]?.focus();
+      }
+    }
+    padKey=key;
+  }
+  function update(dt) {
+    const p=me(),spec=watching();
+    if (input.device==="gamepad") pad();
+    const grace=p && inSpawn(p,match.time-p.spawned);
+    buy.hidden=spec || !!menu || !grace && input.device!=="touch";
+    if (!buy.hidden) buy.textContent="Press B · Quick Loadout"+(grace?"  "+(Math.ceil(10-match.time+p.spawned)>0?Math.ceil(10-match.time+p.spawned)+"s":"Spawn"):"");
+    strip.hidden=spec || !!menu;
+    if (!strip.hidden) {
+      const key=(p.knife?2:p.gun)+"-"+p.guns[0].id+"-"+p.guns[1].id;
+      if (previous!==key) {
+        previous=key;strip.replaceChildren();
+        [...p.guns.map(g=>g.stats.name),"Knife","Grenade"].forEach((name,i)=>{
+          const n=document.createElement("span");n.textContent=(i+1)+" "+name;n.classList.toggle("current",i===(p.knife?2:p.gun));strip.append(n);
+        });
+        if (data.settings.motion) strip.animate([{opacity:.3,translate:"0 5px"},{opacity:1,translate:"0 0"}],{duration:155});
+      }
+    }
+    mic.hidden=!voice?.enabled; if(!mic.hidden) mic.value=voice.level;
+    if (!spec) {age=0; watch.reset();target=null;}
+    else if (net?.spectate || (age+=dt)>.42 || target) cycle(0);
+    bar.hidden=!target; hud.el.classList.toggle("watching",!!target);
+    if (!target) return {};
+    const [name,mode,stats,hp]=bar.children,g=target.guns[target.gun];
+    name.textContent=target.name+" · "+(looks[target.look??watchLook(target)]?.name??"Operator");
+    mode.textContent=watch.mode;
+    stats.textContent=(match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
+    hp.max=target.maxHp??100;hp.value=target.hp;
+    return {watched:target,place:watch.update(target,input.sample(dt),dt)};
+  }
+  const watchLook=p=>(p.id*7+1)%looks.length;
+  return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu;},
+    dispose(){stop.abort();root.remove();hud.el.classList.remove("watching");}};
+}

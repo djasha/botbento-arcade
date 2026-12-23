@@ -5,7 +5,7 @@ import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
 import { cleanBuild } from "./weapons.js";
-import { gunModel, canStream, fileUrl } from "./assets.js";
+import { filter, gunModel, canStream, fileUrl } from "./assets.js";
 
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
@@ -67,7 +67,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       pair.forEach(t=>t.value?.dispose());
       return;
     }
-    for (const {value:t} of pair) { t.flipY=false; t.anisotropy=8; }
+    for (const {value:t} of pair) { t.flipY=false; filter(t); }
     u.uPortrait.value=pair[0].value;
     u.uPortrait.value.colorSpace=THREE.SRGBColorSpace;
     u.uRelief.value=pair[1].value;
@@ -82,7 +82,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
     if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width / 2 - a.left), 0, width, height); } else camera.clearViewOffset();
-    const id = next.hero ? ["hero", next.look, next.gun, JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
+    const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
     // The hero stands in the evening street: sun over the shoulder, soft sky from the front.
@@ -96,7 +96,10 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     } else {
       gun?.dispose(); gun?.root.removeFromParent(); gun = null; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
       portrait([0,1,2,0,3][next.look] ?? 0);
-      pose = { id: 0, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: next.gun ?? "bx14", fit: next.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
+      if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
+        if(want?.gun===next.gun && pack?.[next.gun]) show(want);
+      },()=>{});
+      pose = { id: 0, camo:next.camo, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: next.gun ?? "bx14", fit: next.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
     }
   }
   function update(dt) {
@@ -127,5 +130,5 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   };
   addEventListener("wheel", zoom, { passive: true });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, get active() { return Boolean(want); }, dispose() { want=null; mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

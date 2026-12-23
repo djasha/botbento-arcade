@@ -458,19 +458,19 @@ test("all objective routes resolve on the main walkable component, including the
 
 test("three-bit Gunsmith fields, secondary selection and tuned falloff align with Lane A",async()=>{
   const {weaponDamage}=await import("../worker/fps-room.js");
-  assert.equal(weaponStats(5,2<<9).reloadTicks,37);
+  assert.equal(weaponStats(5,2<<9).reloadTicks,35);
   assert.equal(weaponStats(2,3),null);
   assert.equal(weaponStats(4,1<<6),null);
   assert.equal(weaponStats(3,3<<6),null);
-  assert.equal(weaponDamage(weaponStats(3),true,20),150);
+  assert.equal(weaponDamage(weaponStats(3),true,20),220);
   assert.equal(weaponDamage(weaponStats(0),false,90),20);
   let valid=0;
   for (let slot=0;slot<6;slot++) for (let bits=0;bits<4096;bits++) if (w.validAttachments(slot,bits)) valid++;
-  assert.equal(valid,588);
+  assert.equal(valid,924);
   const room=new FpsRoom({map:arena,targetPlayers:2});
   const a=socket(room,{...hello,secondary:5,secondaryAttachments:8,weaponSlot:4});
   const b=socket(room);
-  assert.equal(a.player.weapon,4); assert.equal(a.player.sidearm.id,"vector");
+  assert.equal(a.player.weapon,4); assert.equal(a.player.sidearm.id,"vectors");
   assert.ok(a.player.sidearm.suppressed);
   assert.equal(a.player.pistol,24);
   assert.equal(room.shoot(a.player,{...ray,weaponSlot:4,oz:-8}),true);
@@ -675,7 +675,7 @@ test("net chat subscriptions and typing guard work through the live local bridge
 });
 
 test("nine Gunsmith IDs and authoritative one-taps, Longbow chest, Scout speed and sidearm slot",()=>{
-  const ids=["bx14","koi9","breach12","longbow","m9","vector","ak47x","scout","deagle"];
+  const ids=["bx14","koi9","breach12","longbow","m9","vectors","sunbird","scout","magnum"];
   for (const [id,name] of ids.entries()) {
     const side=[4,5,8].includes(id), primary=side?0:id, secondary=side?id:4, weaponSlot=side?4:id;
     assert.ok(w.validBuild(primary,secondary,0,0));
@@ -688,11 +688,11 @@ test("nine Gunsmith IDs and authoritative one-taps, Longbow chest, Scout speed a
     send(room,a,{...input,weaponSlot,buttons:1,moveX:0,moveZ:0});
     send(room,a,{...ray,weaponSlot,renderTick:1,dy:id===3?-.045:0,dz:id===3?Math.sqrt(1-.045**2):1});
     assert.ok(b.player.hp<100);
-    if (id===3 || id>=6) assert.equal(b.player.hp,0);
+    if (id===3 || id>=6) assert.equal(b.player.hp,id===6?15:0);
     if (id===3) assert.ok(a.packets.some(p=>p.event===w.EVENTS.HIT_CONFIRM));
     if (id>=6) assert.ok(a.packets.some(p=>p.event===w.EVENTS.HEADSHOT));
   }
-  for (const [id,rpm,damage,head,mag] of [[6,600,36,105,30],[7,68,72,145,8],[8,240,54,115,7]]) {
+  for (const [id,rpm,damage,head,mag] of [[6,545,34,85,30],[7,88,90,190,8],[8,220,54,135,7]]) {
     const s=weaponStats(id);
     assert.deepEqual([s.rpm,s.damage,s.head,s.mag],[rpm,damage,head,mag]);
   }
@@ -781,6 +781,7 @@ test("operator byte is optional on old joins, validated on loadout and packed be
   const self=()=>packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(p=>p.id===a.player.id);
   assert.equal(self().operatorId,3);
   const change={type:w.MSG_C2S_LOADOUT,primary:7,secondary:8,secondaryAttachments:8,operatorId:4};
+  room.damage(b.player,a.player,1);
   send(room,a,change); assert.equal(a.player.operatorId,3);
   room.damage(b.player,a.player,100);
   activate(room,a); assert.equal(casts(a).length,0);
@@ -959,7 +960,7 @@ test("listener mute closes the peer immediately, unmute negotiates a new version
 
 test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative snapshots",async()=>{
   const {weaponDamage}=await import("../worker/fps-room.js");
-  const ids=["bx14","koi9","breach12","longbow","m9","vector","ak47x","scout","deagle",
+  const ids=["bx14","koi9","breach12","longbow","m9","vectors","sunbird","scout","magnum",
     "tern","osprey","wasp","nightjar","gale12","heron"];
   for (const [id,name] of ids.entries()) {
     const side=[4,5,8].includes(id), primary=side?0:id, secondary=side?id:4, weaponSlot=side?4:id;
@@ -995,7 +996,7 @@ test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative s
 
 test("rewound head, torso and limb hits have distinct flags, damage and unchanged sequence numbers",()=>{
   const {HEAD,TORSO,LIMB}=w.HIT_ZONE;
-  for (const [zone,y,amount] of [[HEAD,1.64,45],[TORSO,1.15,28],[LIMB,.42,24]]) {
+  for (const [zone,y,amount] of [[HEAD,1.64,60],[TORSO,1.15,28],[LIMB,.42,17]]) {
     const {room,a,b}=duel();
     const dy=y-ray.oy, length=Math.hypot(10,dy);
     b.player.x=5;
@@ -1090,5 +1091,42 @@ test("directory movement buffers landings, tolerates a missed ledge and lets a j
     times(n,()=>movePlayer(ledge,{},floor));
     movePlayer(ledge,{buttons:w.BUTTONS.jump},floor);
     assert.equal(ledge.vy>0,n===2);
+  }
+});
+
+test("spawn equipment is in place, locked after firing or damage, queued once on respawn",()=>{
+  const {room,a,b}=duel(), p=a.player;
+  const change=(primary,operatorId=0)=>send(room,a,{type:w.MSG_C2S_LOADOUT,primary,operatorId,secondary:5,attachments:0});
+  const at=[p.x,p.y,p.z];
+  change(1);assert.equal(p.primary,1);assert.deepEqual([p.x,p.y,p.z],at);
+  assert.ok(room.shoot(p,{...ray,weaponSlot:1}));
+  const mag=p.mag;
+  change(3);change(7,2);
+  assert.equal(p.primary,1);assert.equal(p.mag,mag);
+  room.damage(b.player,p,p.hp);room.spawn(p);
+  assert.equal(p.primary,7);assert.equal(p.operatorId,2);assert.equal(p.queued,null);
+  room.damage(b.player,p,1);change(2);
+  assert.equal(p.primary,7);assert.equal(p.hp,99);
+  room.spawn(p);room.serverTick+=301;
+  change(10);assert.equal(p.primary,10,"still on the spawn pad");
+  p.x+=5;change(0);assert.equal(p.primary,10,"left the pad after grace");
+});
+
+test("server enforces classes, headshots, friendly fire, health, time, respawn and ability policy",()=>{
+  const rules={minutes:0,target:100,health:150,headshots:true,regen:false,abilities:false,respawn:0,weapons:"snipers",friendlyFire:true};
+  const {room,a,b}=duel({rules});
+  const p=a.player,q=b.player;
+  assert.equal(p.primary,3);assert.equal(q.hp,150);assert.equal(room.timeLeftSec,65535);
+  send(room,a,{...input,weaponSlot:4});assert.equal(p.weapon,3);
+  assert.equal(room.ability(p),false);
+  room.damage(p,q,90,w.HIT_ZONE.TORSO);assert.equal(q.hp,150);
+  room.damage(p,q,20,w.HIT_ZONE.HEAD);times(180,()=>room.tick());assert.equal(q.hp,130);
+  q.team=p.team;room.tick();
+  assert.ok(room.shoot(p,{...ray,weaponSlot:3,renderTick:room.serverTick}));
+  assert.equal(q.hp,0);assert.equal(p.kills,0);room.tick();assert.equal(q.hp,150);
+  assert.equal(room.terms.goal,100);
+  for(const [mode,goal] of [["ffa",50],["hardpoint",400],["domination",400]]) {
+    const r=new FpsRoom({mode,rules:{target:100,minutes:5,difficulty:"off"}});
+    assert.equal(r.terms.goal,goal);assert.equal(r.timeLeftSec,300);assert.equal(r.players.length,0);
   }
 });

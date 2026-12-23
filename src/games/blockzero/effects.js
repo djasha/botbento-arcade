@@ -33,10 +33,45 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = head; head = (head + 1) % N; from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); dirty = true; }
 
   // Tracers: camera-facing ribbons travelling along the shot.
-  const T = 48, tg = keep(new THREE.InstancedBufferGeometry()); tg.index = quad.index; tg.setAttribute("position", quad.attributes.position); const tA = dynamic(T, 4), tB = dynamic(T, 4), tC = dynamic(T, 4); tg.setAttribute("aA", tA); tg.setAttribute("aB", tB); tg.setAttribute("aC", tC); tg.instanceCount = T; tA.array.fill(-99); let shotHead = 0;
-  const tm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { time: clock }, vertexShader: /* glsl */`attribute vec4 aA,aB,aC;uniform float time;varying vec2 u;varying vec4 c;void main(){float age=time-aA.w,len=length(aB.xyz-aA.xyz),sp=aB.w,tail=min(len*.6,9.),h=age*sp;c=aC;if(age<0.||h-tail>len){gl_Position=vec4(2.);return;}
-      vec3 d=(aB.xyz-aA.xyz)/max(len,.01);vec3 p=aA.xyz+d*clamp(h-tail*(.5-position.y),0.,len);vec4 v=viewMatrix*vec4(p,1.);vec3 dv=(viewMatrix*vec4(d,0.)).xyz,s=normalize(cross(dv,-v.xyz));v.xyz+=s*position.x*max(.012,-v.z*.0016);u=position.xy;gl_Position=projectionMatrix*v;}`,
-    fragmentShader: "varying vec2 u;varying vec4 c;void main(){float a=(1.-smoothstep(.1,.5,abs(u.x)))*smoothstep(-.5,.5,u.y);gl_FragColor=vec4(c.rgb*a*c.a,1.);}" }));
+  const T = high ? 128 : 64, tg = keep(new THREE.InstancedBufferGeometry()); tg.index = quad.index; tg.setAttribute("position", quad.attributes.position); const tA = dynamic(T, 4), tB = dynamic(T, 4), tC = dynamic(T, 4); tg.setAttribute("aA", tA); tg.setAttribute("aB", tB); tg.setAttribute("aC", tC); tg.instanceCount = T; tA.array.fill(-99); let shotHead = 0;
+  // Each vertex carries distance along the actual muzzle-to-impact vector.
+  // Two travelling lobes share one draw call and fade independently.
+  const tm = keep(new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, fog:false,toneMapped:false,blending:THREE.AdditiveBlending,
+    uniforms:{time:clock},
+    vertexShader:`attribute vec4 aA,aB,aC; uniform float time;
+      varying vec4 vRibbon;varying vec3 vStyle;
+      void main(){
+        float age=time-aA.w, len=length(aB.xyz-aA.xyz);
+        float h=age*aB.w, life=aC.x;
+        if(age<0.||age>life+len/aB.w||len<.001){gl_Position=vec4(2.,2.,2.,1.);return;}
+        vec3 d=(aB.xyz-aA.xyz)/len;
+        float tip=min(len,h), t=position.y+.5;
+        vec4 v=viewMatrix*vec4(aA.xyz+d*tip*t,1.);
+        vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
+        vec3 side=axis/max(length(axis),.00001);
+        v.xyz+=side*position.x*max(.026,-v.z*.0034)*aC.y;
+        vRibbon=vec4(position.x*2.,(h-tip*t)/aB.w,t,life);
+        vStyle=vec3(aC.zw,age);
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader:`varying vec4 vRibbon;varying vec3 vStyle;
+      void main(){
+        float dt=vRibbon.y, fade=1.-smoothstep(0.,vRibbon.w,dt);
+        float x=abs(vRibbon.x), tip=exp(-dt*85.);
+        float width=.08+.32*tip+.18*vRibbon.z;
+        float core=exp(-8.*x*x/(width*width))*tip;
+        float halo=exp(-4.*x*x)*fade;
+        float mist=exp(-7.*x*x)*fade*fade*(.76+.24*sin(30.*vRibbon.z+vStyle.z*11.));
+        vec3 glow=vec3(9.,7.8,5.5)*core+vec3(2.8,.91,.14)*halo;
+        vec3 vapor=vec3(.67,.73,.8)*mist*vStyle.y;
+        gl_FragColor=vec4((glow*vStyle.x+vapor)*(1.-smoothstep(.82,1.,x)),1.);
+      }`
+  }));
+  const profiles={
+    rifle:[.075,1,.76,.08], heavy:[.34,1.7,1,.59],
+    pellet:[.055,.78,.31,.06], quiet:[.09,.78,.044,.16],
+  };
   const streaks = new THREE.Mesh(tg, tm); streaks.frustumCulled = false; streaks.renderOrder = 7; group.add(streaks);
 
   // Decals: bullet holes and scorch marks, drawn in one call.
@@ -82,7 +117,13 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   }
   return {
     group,
-    tracer(ax, ay, az, bx, by, bz, team = 0, strength = 1) { const i = shotHead; shotHead = (shotHead + 1) % T; tA.setXYZW(i, ax, ay, az, clock.value); tB.setXYZW(i, bx, by, bz, 260); const c = team ? [.5, 3.6, 4.4] : [5, 2.6, .8]; tC.setXYZW(i, ...c, strength); tA.needsUpdate = tB.needsUpdate = tC.needsUpdate = true; },
+    tracer(ax,ay,az,bx,by,bz,kind="rifle") {
+      const i=shotHead;shotHead=(shotHead+1)%T;
+      tA.setXYZW(i,ax,ay,az,clock.value);
+      tB.setXYZW(i,bx,by,bz,kind==="heavy"?540:360);
+      tC.setXYZW(i,...(profiles[kind]??profiles.rifle));
+      tA.needsUpdate=tB.needsUpdate=tC.needsUpdate=true;
+    },
     impact,
     body(x, y, z, fx, fz, head, tint, dummy = false) {
       const l = Math.hypot(x-fx, z-fz) || 1, dx = (x-fx)/l, dz = (z-fz)/l;

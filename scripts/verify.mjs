@@ -138,7 +138,7 @@ export async function verifyServed(files) {
   }
   for (const id of artGames) {
     assert(files.has(id + "/poster.webp"), "Missing poster: " + id);
-    if (id === "blockzero") { for (const name of ["maps/testsite/manifest.json", "maps/testsite/world.glb", "weapons/lite.glb"]) assert(files.has(id + "/" + name), "Missing " + name); continue; }
+    if (id === "blockzero") { for (const name of ["maps/testsite/manifest.json", "maps/testsite/world.glb", "weapons/lite.glb", "audio/manifest.json", "audio/hit_head.opus", "audio/hit_head.mp3"]) assert(files.has(id + "/" + name), "Missing " + name); continue; }
     assert(files.has(id + "/props.glb"), "Missing game art: " + id);
     if (id !== "ironveil") assert(files.has(id + "/tex/preview.webp"), "Missing previews: " + id);
     if (id !== "apexgt") assert(files.has(id + "/detail.glb"), "Missing scenery: " + id);

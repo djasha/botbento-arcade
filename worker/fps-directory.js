@@ -1,3 +1,4 @@
+import { cleanRules } from "../src/games/blockzero/rules.js";
 import { readFpsJson } from "./fps-profile.js";
 
 const regions=["wnam","enam","weur","eeur","apac","me"];
@@ -28,7 +29,7 @@ async function hashPasscode(passcode,salt) {
     iterations:100000,hash:"SHA-256"},key,256);
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
 }
-function view({salt,hash,ticket,reserved,...room}) {
+function view({salt,hash,ticket,reserved,players,...room}) {
   return {...room,hasPasscode:!!hash,open:!room.closed && room.humanCount+reserved<room.maxPlayers};
 }
 function invite(room,status=200) {
@@ -77,6 +78,18 @@ export class FpsDirectory {
     const data=request.method==="POST"?await readFpsJson(request):{};
     if (!data || typeof data!=="object" || Array.isArray(data)) return error("Expected JSON");
     this.prune();
+    if (path==="/v1/fps/friends-playing" && request.method==="GET") {
+      const requested=new URL(request.url).searchParams.get("handles")?.toLowerCase().split(",")??[];
+      if (!requested.length || requested.length>50 || !requested.every(h=>/^[a-z0-9._-]{1,48}$/.test(h))) return error("Invalid handles");
+      const wanted=new Set(requested), friends=[];
+      for (const row of this.sql.exec("SELECT data FROM rooms WHERE json_extract(data,'$.visibility') IN ('open','public') ORDER BY updated DESC")) {
+        const room=JSON.parse(row.data);
+        if (room.hash || !["open","public"].includes(room.visibility)) continue;
+        for (const player of room.players??[]) if (wanted.delete(player.handle)) friends.push({...player,room:view(room)});
+        if (!wanted.size) break;
+      }
+      return Response.json({friends});
+    }
     if (path==="/v1/fps/servers" && request.method==="GET")
       return Response.json({servers:this.publicRooms().map(view)});
     if (request.method!=="POST") return error("Method not allowed",405);
@@ -98,6 +111,11 @@ export class FpsDirectory {
         return Response.json(view(room));
       }
       const {humanCount,botCount,reserved,closed}=data;
+      if (["public","open"].includes(room.visibility) && !room.hash) {
+        room.players=(Array.isArray(data.players)?data.players:[]).slice(0,room.maxPlayers)
+          .filter(p=>typeof p?.handle==="string" && /^[a-z0-9._-]{1,48}$/.test(p.handle) && typeof p.displayName==="string")
+          .map(({handle,displayName})=>({handle,displayName:displayName.replace(/[<>\x00-\x1f]/g,"").slice(0,32)}));
+      }
       Object.assign(room,{humanCount,botCount,reserved,closed});
       this.save(room);
       return new Response(null,{status:204});
@@ -113,13 +131,15 @@ export class FpsDirectory {
     }
     const {name="Block Zero",maxPlayers=mode==="br"?100:12,botFill=true,
       voiceMode=["br","ffa"].includes(mode)?"all":"team",visibility="public"}=quick?{}:data;
+    const rules=cleanRules(quick?{}:data.rules);
+    if (!rules || rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||
         !Number.isInteger(maxPlayers) || maxPlayers<2 || maxPlayers>(mode==="br"?100:24) ||
         typeof botFill!=="boolean" || !["team","all","off"].includes(voiceMode) ||
-        !["public","private"].includes(visibility) || (passcode && visibility!=="private"))
+        !["public","open","private"].includes(visibility) || (passcode && visibility!=="private"))
       return error("Invalid settings. Passcodes require a private room.");
     const room={roomId:"bz_"+region+"_"+randomId(),name:name.trim(),region,map,mode,maxPlayers,
-      botFill,voiceMode,visibility,humanCount:0,botCount:0,reserved:0,closed:false,pingHint:region};
+      rules,botFill:botFill && rules.difficulty!=="off",voiceMode,visibility,humanCount:0,botCount:0,reserved:0,closed:false,pingHint:region};
     if (passcode) {
       room.salt=randomId();
       room.hash=await hashPasscode(passcode,room.salt);

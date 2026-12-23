@@ -6,6 +6,8 @@ export const SKILLS = {
   standard: { id: "standard", react: 0.34, error: 0.037, turn: 6.2, settle: 2.3, burst: 6, rest: 0.3, head: 0.12, fov: 0.35, frag: 0.22, wits: 0.6 },
   expert: { id: "expert", react: 0.2, error: 0.02, turn: 9, settle: 3.6, burst: 9, rest: 0.2, head: 0.28, fov: 0.2, frag: 0.35, wits: 0.9 },
 };
+SKILLS.beginner = {...SKILLS.easy, id:"beginner"};
+SKILLS.hardened = {...SKILLS.standard, id:"hardened", react:.26, error:.027, burst:8, rest:.24, wits:.8, head:.21};
 const FIRE = 1, ADS = 2, JUMP = 4, SPRINT = 8, CROUCH = 16, RELOAD = 32, FRAG = 64, MELEE = 128;
 /** Ticks between two looks around: ten a second. */
 const LOOK = 12;
@@ -18,7 +20,7 @@ export function createBrain(p, match, world, skill, rng) {
   const kind = p.guns[0].stats.class, role = { smg: ["rusher", "flanker"], sg: ["flanker", "rusher"], mk: ["sniper", "sniper"], side: ["hunter", "flanker"] }[kind]?.[p.id >> 1 & 1] ?? ["hunter", "anchor", "rusher"][p.id % 3], lane = rng();
   const b = { path: [], at: 0, target: null, mark: null, react: 0, clock: p.id % LOOK, errX: 0, errY: 0, side: 1, sideFor: 0, rounds: 0, rest: 0, stuck: 0, hold: 0, wantHead: false, calm: 0, tossed: 8, oldX: 0, oldZ: 0, duck: 0, hop: 0, seen: 0, focus: false, aside: 0, asideX: 0, asideZ: 0, crowdX: 0, crowdZ: 0, goal: null, flee: 0, nerve: true, shots: 0, narrow: 0, hunt: false, sweep: null };
   const eye = h => h - 0.17;
-  const sees = e => col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height * 0.7, e.z) || col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height - 0.14, e.z);
+  const sees = e => !match.obscured?.(p,e) && (col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height * 0.7, e.z) || col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height - 0.14, e.z));
   function choose() {
     // Teammates spread out: a place that somebody already heads for is worth less.
     const taken = match.list.filter(q => q !== p && q.alive && q.team === p.team && q.brain?.goal).map(q => q.brain.goal), crowd = n => { let v = 0; for (const t of taken) { const d = Math.hypot(n.x - t.x, n.z - t.z); if (d < 7) v += 7 - d; } return v; };
@@ -85,7 +87,7 @@ export function createBrain(p, match, world, skill, rng) {
       const s = d * (1.35 - front * 0.35) * (e === b.target ? 0.65 : 1) * (e.shield > 0 ? 3 : 1) * (0.6 + e.hp / 250);
       if (s < score) { score = s; best = e; }
     }
-    if (best !== b.target) { if (best) { b.react = skill.react * (0.75 + rng() * 0.6) * (b.focus ? 0.55 : 1); b.wantHead = rng() < skill.head; b.errX = (rng() - 0.5) * 6; b.errY = (rng() - 0.5) * 4; b.rounds = 0; b.rest = 0; b.nerve = rng() > skill.wits * 0.85; } else if (b.target) { b.mark = { x: b.target.x, y: b.target.y, z: b.target.z }; if (b.flee <= 0) b.path = []; b.focus = true; b.hunt = false; } b.target = best; }
+    if (best !== b.target) { if (best) { b.react = skill.react * (0.75 + rng() * 0.6) * (b.focus ? 0.55 : 1); b.wantHead = match.terms?.headshots || rng() < skill.head; b.errX = (rng() - 0.5) * 6; b.errY = (rng() - 0.5) * 4; b.rounds = 0; b.rest = 0; b.nerve = rng() > skill.wits * 0.85; } else if (b.target) { b.mark = { x: b.target.x, y: b.target.y, z: b.target.z }; if (b.flee <= 0) b.path = []; b.focus = true; b.hunt = false; } b.target = best; }
     if (best) { b.seen = 0; b.mark = { x: best.x, y: best.y, z: best.z }; }
   }
   /** Somewhere open to watch while holding a place. */
@@ -120,8 +122,8 @@ export function createBrain(p, match, world, skill, rng) {
       b.shots = p.shots; if (d < 1.9 && rng() < dt * 3.6) cmd.buttons |= MELEE;
       if (p.bumped && b.sideFor < 0.9) { if (b.sideFor > 0.5) b.narrow = 1; b.side = -b.side; b.sideFor = 0.9; } b.narrow -= dt;
       if (b.sideFor <= 0) { b.side = rng() < 0.5 ? -1 : 1; b.sideFor = 0.35 + rng() * 0.8; if (rng() < 0.12 * skill.wits && d > 6) b.duck = 0.5 + rng() * 0.6; if (rng() < 0.08 * skill.wits && d < 14) b.hop = 1; }
-      const close = stats.pellets > 1 || stats.class === "smg", want = close ? (d > 6 ? 1 : 0) : role === "sniper" ? 0 : d > 24 ? 0.7 : d < 6 ? -0.4 : 0.15;
-      const fx = dx / (d || 1), fz = dz / (d || 1), still = role === "sniper" && stats.scoped ? p.next > 0.25 || p.reloading ? 0.8 : 0.15 : 0.85; wx = fx * want - fz * b.side * still; wz = fz * want + fx * b.side * still; moving = true;
+      const close = stats.pellets > 1 || stats.class === "smg", want = p.knife ? (d>1?1:0) : close ? (d > 6 ? 1 : 0) : role === "sniper" ? 0 : d > 24 ? 0.7 : d < 6 ? -0.4 : 0.15;
+      const fx = dx / (d || 1), fz = dz / (d || 1), still = p.knife ? .16 : role === "sniper" && stats.scoped ? p.next > 0.25 || p.reloading ? 0.8 : 0.15 : 0.85; wx = fx * want - fz * b.side * still; wz = fz * want + fx * b.side * still; moving = true;
       // No room to strafe: move along the line of fire.
       if (b.narrow > 0) { const way = d < 5 || role === "sniper" ? -1 : 1; wx = fx * way; wz = fz * way; }
       // The objective comes first: keep going while firing, then stay inside.
@@ -132,7 +134,7 @@ export function createBrain(p, match, world, skill, rng) {
       // Badly hurt or empty, the clever ones break the line of sight first.
       if (!b.nerve && b.flee <= 0 && (p.hp < 45 || g.mag === 0 && d > 7) && role !== "rusher") { b.nerve = true; shelter(e); }
       if (b.flee > 0) { const n = follow(); if (n) { const l = Math.hypot(n.x - p.x, n.z - p.z) || 1; wx = (n.x - p.x) / l; wz = (n.z - p.z) / l; } }
-      if (b.duck > 0) cmd.buttons |= CROUCH; if (b.hop) { cmd.buttons |= JUMP; b.hop = 0; }
+      if (b.duck > 0 || skill.id==="expert" && p.speed>6 && !p.slideWait && b.mark) cmd.buttons |= CROUCH; if (b.hop) { cmd.buttons |= JUMP; b.hop = 0; }
       if (g.mag === 0) { const o = p.guns[1 - p.gun]; if (o.mag > 0 && d < 16 && p.gun === 0) cmd.slot = 1; else cmd.buttons |= RELOAD; }
       else if (kind === "sg" && d > p.guns[0].stats.falloff[1] * 0.85 || stats.scoped && d < 8 && p.ads < 0.5) { if (p.guns[1].mag > 0) cmd.slot = 1; }
       else if (p.gun === 1 && (d > 20 || kind === "sg" && d < p.guns[0].stats.falloff[1] * 0.7) && p.guns[0].mag > 0 && p.firing <= 0) cmd.slot = 0;
@@ -159,7 +161,7 @@ export function createBrain(p, match, world, skill, rng) {
         const d = Math.hypot(b.mark.x - p.x, b.mark.z - p.z);
         if (d > 8 && d < 26 && rng() < skill.frag * dt * 3) { b.tossed = 0; b.throwYaw = Math.atan2(p.x - b.mark.x, p.z - b.mark.z); b.throwPitch = clamp(d * 0.018 - 0.08 + (b.mark.y - p.y) * 0.05, -0.1, 0.6); }
       }
-      if (b.tossed < 0.5 && b.throwYaw != null) { cmd.yaw = b.throwYaw; cmd.pitch = b.throwPitch; if (b.tossed > 0.08) cmd.buttons |= FRAG; }
+      if (b.tossed < 0.5 && b.throwYaw != null) { cmd.yaw = b.throwYaw; cmd.pitch = b.throwPitch; if (b.tossed > 0.08) { cmd.buttons |= FRAG; cmd.utility = skill.id==="expert" ? (p.id%2?"smoke":"flash") : "frag"; } }
     }
     for (let i = 2; i >= 0; i--) if (p.banked[i] && (i !== 2 || b.mark) && rng() < dt * 0.8) { cmd.streak = i; break; }
     // Climb where the route goes over something, and move off when a teammate asks.
@@ -174,6 +176,7 @@ export function createBrain(p, match, world, skill, rng) {
         if (b.stuck === 1 && !e) replan(); if (b.stuck === 2) cmd.buttons |= JUMP; if (b.stuck > 3) { b.stuck = 0; b.flee = 0; b.path = []; b.hold = 0; b.side = -b.side; }
       }
     }
+    if (b.target && !sees(b.target)) cmd.buttons &= ~(FIRE|MELEE);
     return cmd;
   }
   return Object.assign(b, { think, role, choose,

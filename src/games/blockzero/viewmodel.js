@@ -90,9 +90,9 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
       hip.fromArray(arm.hip); aim.set(-gun.sight[0], -gun.sight[1], -gun.sight[2] - gun.relief); P.copy(hip).lerp(aim, ads);
       R.set(rc * .85 + sy * .5, sx * .7, rr * .35 - ln + sx * .25);
-      P.x += bx + sx * .10 + rs * .10 * free; P.y += by + dp * free + sy * .07 - rc * .02 * free - s.crouch * .006 * free; P.z += rb * (.75 + .25 * free) + Math.cos(s.step * 2) * .002 * w;
+      P.x += Math.sin(s.step)*.003*w + bx + sx * .10 + rs * .10 * free; P.y += Math.sin(s.step*2)*.003*w + by + dp * free + sy * .07 - rc * .02 * free - s.crouch * .006 * free; P.z += rb * (.75 + .25 * free) + Math.cos(s.step * 2) * .002 * w;
       // Poses that take the gun off target.
-      if (sp > .001) { const k = pistol ? .55 : 1; P.x += (pistol ? -.02 : -.02) * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.20 + Math.sin(s.step) * .06) * sp; }
+      if (sp > .001) { const k = pistol ? .55 : 1; P.x += (pistol ? -.02 : -.02) * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.31 + Math.sin(s.step) * .06) * sp; }
       if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .36 * s.slide * free; R.y += .10 * s.slide * free; }
       // Against a wall the gun drops to a low ready. Aiming or firing brings it back up.
       const wall = s.blocked * free * clamp((s.shot - .25) * 4); if (wall > .001) { P.y -= .055 * wall; P.x -= .02 * wall; R.x -= (pistol ? .30 : .26) * wall; R.y += .38 * wall; R.z += .14 * wall; }
@@ -151,7 +151,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
       if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
-      else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
+      else if (mel || view.knife) { const f = mel || .105, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
         const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
         left.mix(hover(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(hover(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);
@@ -163,7 +163,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       const life = s.shot < .045 && !s.quiet ? 1 - s.shot / .045 : 0; flash.visible = life > 0; if (life) { flame.uniforms.a.value = life; flame.uniforms.s.value = s.seed; flash.scale.setScalar(arm.flash * (.8 + life * .35)); }
       rig.uFlash.value.set(muzzleW.x, muzzleW.y, muzzleW.z, life * 7);
       beam.visible = Boolean(gun.beam) && s.low < .3 && swap < .4; if (beam.visible) { beam.position.copy(at(a, gun.beam)); beam.quaternion.copy(gq); }
-      gun.root.visible = !(gun.scoped && view.ads > .93); hands.show(gun.root.visible);
+      gun.root.visible = !view.knife && !(gun.scoped && view.ads > .93); hands.show(view.knife || gun.root.visible);
     },
     dispose() { guns.forEach(g => g.dispose()); hands.dispose(); own.forEach(m => m.dispose()); card.dispose(); flame.dispose(); beam.geometry.dispose(); beam.material.dispose(); },
   };

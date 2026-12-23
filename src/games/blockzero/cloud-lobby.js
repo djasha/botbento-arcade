@@ -1,4 +1,5 @@
 import { handoffFpsCall, VOICE } from "./comms.js";
+import { readRules, rulesForm, ruleTags } from "./rules.js";
 import { createAccount } from "../../account.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
@@ -21,7 +22,7 @@ function playerName(name) {
 // Keep a separate guest profile. Never carry account A's local edits to B.
 // Counters are high-water marks. On first sign-in import distinct guest builds,
 // prefer cloud settings, then replay edits made while the GET was in flight.
-export function createLobbySync({account,url,initial={},onProfile=noop,onSync=noop,fetchImpl,storage}) {
+export function createLobbySync({account,url,initial={},localProfile,onProfile=noop,onSync=noop,fetchImpl,storage}) {
   let guest=mergeProfile(null,initial)??defaults, current, closed=false;
   const report=(session,state)=>{
     if (session!==current || closed) return;
@@ -89,7 +90,7 @@ export function createLobbySync({account,url,initial={},onProfile=noop,onSync=no
   }
   const unlisten=account.listen(user=>{
     if (current) void flush(current);
-    const session=current={user,profile:structuredClone(guest),pending:[]};
+    const session=current={user,profile:localProfile?mergeProfile(null,localProfile())??structuredClone(defaults):structuredClone(guest),pending:[]};
     report(session,"Loading");
     session.ready=load(session);
   });
@@ -178,9 +179,9 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 <fieldset><legend>Map</legend>${Object.entries(maps).map(([id,name])=>`<label><input type="radio" name="map" value="${id}"><canvas width="280" height="160"></canvas>${name}</label>`).join("")}</fieldset>
 <div class="grid"><label>Mode<select name="mode">${options(modes)}</select></label>
 <label>Player cap<input name="maxPlayers" type="number" required min="2" max="24" value="12"></label>
-<label>Visibility<select name="visibility"><option value="private">Private</option><option value="public">Public</option></select></label>
+<label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Open · friends</option><option value="public">Public</option></select></label>
 <label>Voice<select name="voiceMode"><option value="team">Team</option><option value="all">Open</option><option value="off">Off</option></select></label></div>
-<label class="check"><input name="botFill" type="checkbox" checked> Fill empty seats with bots</label>
+<div class="grid">${rulesForm({},99)}</div>
 <label>Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
 <p class="warning" role="alert"></p><button class="primary">Create &amp; join</button>
 </form></dialog>
@@ -188,12 +189,13 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 <label>Passcode<input name="passcode" type="password" maxlength="64" required></label>
 <p class="warning" role="alert"></p><button class="primary">Join</button></form></dialog>`;
 
-export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,onBack=noop,autoJoin=true,
+export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,localProfile,onBack=noop,autoJoin=true,hidden=false,
   fetchImpl=globalThis.fetch,win=window,storage}={}) {
   const abort=new AbortController(), {signal}=abort;
   try { storage??=win.localStorage; } catch {}
   account??=createAccount(storage,win,signal,{fetchImpl});
   const host=document.createElement("div"), ui=host.attachShadow({mode:"open"});
+  host.hidden=hidden;
   ui.innerHTML=template;
   root.append(host);
   const $=selector=>ui.querySelector(selector);
@@ -201,7 +203,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const form=$("#setup form"), fields=form.elements, unlock=$("#locked form");
   let rooms=[], busy=false, refreshing=false, match;
   const pings={};
-  const sync=createLobbySync({account,url,initial,onProfile,storage,fetchImpl,onSync(state,user) {
+  const sync=createLobbySync({account,url,initial,localProfile,onProfile,storage,fetchImpl,onSync(state,user) {
     $("#account b").textContent=user?.displayName??"Guest";
     $("#account a").href=account.signInHref();
     $("#account a").hidden=!!user;
@@ -227,7 +229,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       row.className="row";
       row.innerHTML="<div><b></b><small></small></div><span></span><output></output><button>Join</button>";
       row.querySelector("b").textContent=room.name;
-      row.querySelector("small").textContent=[maps[room.map],modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice"].join(" · ");
+      row.querySelector("small").textContent=[maps[room.map],modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice",ruleTags(room.rules)].join(" · ");
       row.querySelector("span").textContent=room.humanCount+" humans + "+room.botCount+" bots / "+room.maxPlayers;
       const ping=row.querySelector("output");
       ping.dataset.region=room.region;
@@ -267,7 +269,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     $("footer").hidden=!match;
     if (match) $("footer b").textContent=maps[match.map]+" · "+modes[match.mode];
   }
-  async function enter(path,body,spectate=false) {
+  async function enter(path,body,spectate=false,invite=false) {
     if (busy || signal.aborted) return;
     busy=true; notice.textContent="Connecting…";
     const dialog=ui.querySelector("dialog[open]");
@@ -278,10 +280,11 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       dialog?.close();
       fields.passcode.value=unlock.elements.passcode.value="";
       showMatch(result);
+      if(invite) inviteFpsChat(win,match);
       notice.textContent="";
       const profile=sync.profile;
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
-        ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
+        rules:result.rules,handle:result.visibility==="private"?undefined:account.current()?.handle?.toLowerCase(),ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
     } catch (e) {
       if (signal.aborted) return;
       if (e.status===403 && path==="servers/join" && !locked.open) {
@@ -303,7 +306,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   }
   fields.mode.onchange=modeChanged;
   fields.visibility.onchange=()=>{
-    fields.passcode.disabled=fields.visibility.value==="public";
+    fields.passcode.disabled=fields.visibility.value!=="private";
     if (fields.passcode.disabled) fields.passcode.value="";
   };
   for (const canvas of ui.querySelectorAll("canvas")) drawMap(canvas,canvas.previousElementSibling.value);
@@ -318,7 +321,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),botFill:fields.botFill.checked});
+    enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:readRules(form),botFill:readRules(form).difficulty!=="off"});
   };
   $("#back").onclick=()=>{host.hidden=true; onBack();};
   $("#quick").onclick=()=>enter("quickplay",{...filters(),pings});
@@ -338,6 +341,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   if (roomId && autoJoin) void enter("servers/join",{roomId},!!params.get("watch"));
   void refresh();
   return {sync,showMatch,refresh,
+    direct:({map,mode})=>enter("servers",{map,mode,name:"Squad",visibility:"private"},false,true),
     quick:options=>enter("quickplay",{...options,pings}),
     join:(roomId,watch)=>enter("servers/join",{roomId},watch),
     invite:()=>inviteFpsChat(win,match),

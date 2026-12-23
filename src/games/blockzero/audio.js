@@ -1,5 +1,7 @@
 import { WEAPONS } from "./weapons.js";
-import { MAT } from "./collision.js";
+import { createSfxBank, ground } from "./sfx-bank.js";
+import { mapWorld } from "./maps/registry.js";
+import { MAT_NAMES, MAT } from "./collision.js";
 
 // Layers are [onset, duration, peak, start Hz, end Hz]. Negative Hz denotes
 // low-passed noise. Bake once at 24 kHz so bursts only schedule buffer sources.
@@ -116,21 +118,40 @@ function unlockPhrase(ctx) {
   return b;
 }
 const empty = {};
+export function getSurfaceAt(mapId,x,y,z) {
+  const floor=mapWorld(mapId).collision.raycast(x,y+.35,z,0,-1,0,1,true);
+  return ground(MAT_NAMES[floor?.mat] ?? (mapId==="testsite"?"dirt":"asphalt"));
+}
+export function isIndoorsAt(mapId,x,y,z) {
+  const {manifest,collision}=mapWorld(mapId);
+  return manifest.indoor.some(([l,b,n,r,t,f])=>x>l && x<r && y>b && y<t && z>n && z<f) ||
+    !!collision.raycast(x,y+.03,z,0,1,0,8,true);
+}
 export function createSound({ settings = {}, music = true } = {}) {
-  let ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
+  let bank, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   const voices = [], buffers = new Map();
   function configure(next) {
-    settings = { ...settings, ...next };
+    settings = { ...settings, ...next }; bank?.configure(settings);
     if (!ctx) return;
     master.gain.setTargetAtTime(settings.master ?? .8, ctx.currentTime, .012);
     effects.gain.setTargetAtTime(settings.sfx ?? 1, ctx.currentTime, .012);
     for (const v of voices) if (v.pan) v.pan.panningModel = settings.hrtf === false ? "equalpower" : "HRTF";
   }
-  function listener(px, py, pz, heading = 0, tilt = 0) {
+  function listener(px, py, pz, heading = 0, tilt = 0, map, camera) {
     x = px; y = py; z = pz; yaw = heading; pitch = tilt;
     if (!ctx) return;
     const l = ctx.listener, c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
+    if (bank) {
+      if (map) {
+        mapId=map;
+        bank.setEnvironment(map,isIndoorsAt(map,px,py,pz));
+      }
+      const m=camera?.matrixWorld?.elements;
+      bank.updateListener(camera?.position??{x,y,z},m?{x:-m[8],y:-m[9],z:-m[10]}:{x:-a*c,y:s,z:-b*c},
+        m?{x:m[4],y:m[5],z:m[6]}:{x:a*s,y:c,z:b*s});
+      return;
+    }
     if (l.positionX) {
       l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z;
       l.forwardX.value = -a*c; l.forwardY.value = s; l.forwardZ.value = -b*c;
@@ -170,6 +191,8 @@ export function createSound({ settings = {}, music = true } = {}) {
       }
       room.buffer = ir; room.connect(effects);
       master.gain.value = settings.master ?? .8; effects.gain.value = settings.sfx ?? 1;
+      bank=createSfxBank({context:ctx,destination:limiter,settings});
+      bank.setAmbience(!lobby); void bank.preload();
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = load().catch(() => {});
     }
@@ -248,7 +271,18 @@ export function createSound({ settings = {}, music = true } = {}) {
   function event(e, context = empty) {
     if (!ctx || disposed) return;
     const own = e.own ?? context.own ?? (e.id === (context.localId ?? context.me?.id ?? 0));
-    const actor = context.list?.[e.id] ?? context.player;
+    const actor = context.player ?? context.list?.find(q=>q.id===e.id);
+    if (bank) {
+      let cue=e;
+      if (mapId && actor && ["land","step","slide"].includes(e.type)) cue={...e,mat:getSurfaceAt(mapId,actor.x,actor.y,actor.z),
+        stance:actor.crouch?"crouch":actor.ads>.6?"ads":actor.sprint>.5?"sprint":actor.speed>4?"run":"walk"};
+      if (e.type==="flash" || e.type==="smoke") cue={...e,type:"explode",kind:e.type};
+      if (e.type==="kill") cue={...e,multi:e.streak};
+      const at={...context,player:actor,list:null,surfaces:MAT_NAMES,shell:WEAPONS[e.weapon]?.shellReload};
+      if (mapId && !own && at.occlusion==null && Number.isFinite(e.ox??e.x))
+        at.occlusion=+!mapWorld(mapId).collision.clear(x,y,z,e.ox??e.x,(e.oy??e.y)+.1,e.oz??e.z);
+      if (bank.event(cue,at)) return;
+    }
     const p = { own, x: e.ox ?? e.x ?? actor?.x ?? context.x, y: e.oy ?? e.y ?? actor?.y ?? context.y, z: e.oz ?? e.z ?? actor?.z ?? context.z,
       distance: e.distance ?? context.distance, occlusion: e.occlusion ?? context.occlusion, indoor: e.indoor ?? context.indoor,
       mag: e.mag ?? context.mag ?? actor?.guns?.[actor.gun]?.mag, quiet: e.quiet, mat: e.mat ?? context.mat, loud: e.loud };
@@ -280,6 +314,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     }
   }
   function ambience(on) {
+    bank?.setAmbience(!on);
     lobby = !!on;
     if (!ctx || disposed || lobby === !!loop) return;
     if (!on) { loop.stop(); loop.disconnect(); loop = null; return; }
@@ -288,10 +323,10 @@ export function createSound({ settings = {}, music = true } = {}) {
   }
   function dispose() {
     if (disposed) return;
-    ambience(false); disposed = true;
+    bank?.dispose(); bank=null; ambience(false); disposed = true;
     for (const v of voices) { v.source.stop(); v.source.disconnect(); }
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});
   }
-  return { listener, event, step, fire, ui, ambience, configure, resume, dispose };
+  return { listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){bank?.setPaused(on);} };
 }

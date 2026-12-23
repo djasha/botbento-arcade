@@ -7,7 +7,7 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
   MSG_S2C_WELCOME = 16, MSG_S2C_SNAPSHOT = 17, MSG_S2C_EVENT = 18, MSG_S2C_PONG = 19;
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
-  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13 };
+  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14 };
 // Bit 7 of the event byte distinguishes grazes without changing the damage
 // value, kill headshot boolean, sequence number or frame length.
 export const HIT_ZONE = { HEAD:1, TORSO:2, LIMB:4 };
@@ -36,7 +36,7 @@ export const validToken = s => typeof s === "string" && /^[a-f0-9]{32}$/.test(s)
 export function validAttachments(id,bits) {
   if (!Number.isInteger(bits) || bits<0 || bits>0xfff) return false;
   const optic=bits&7, muzzle=bits>>3&7, grip=bits>>6&7, mag=bits>>9;
-  if (optic>3 || muzzle>2 || grip>3 || mag>2) return false;
+  if (optic>4 || muzzle>3 || grip>3 || mag>2) return false;
   switch (id) {
     case 0: case 1: case 6: case 9: case 10: case 11: return true;
     case 12: return muzzle===0;
@@ -199,7 +199,8 @@ export function encodePacket(p) {
         str(p.name || "Player",20);
       }
       // Missing trailing operator on legacy packets means Vex.
-      if (p.operatorId!==undefined) v.setUint8(i++,p.operatorId);
+      if (p.operatorId!==undefined || p.handle) v.setUint8(i++,p.operatorId??0);
+      if (p.type===MSG_C2S_HELLO && p.handle) str(p.handle,48);
       break;
     case MSG_S2C_WELCOME:
       v.setUint8(1,p.playerId); v.setUint8(2,p.team); v.setUint32(3,p.serverTick,true);
@@ -233,6 +234,10 @@ function strings(v,p,i) {
     p.name=str(20);
     p.operatorId=i<v.byteLength?v.getUint8(i++):0;
     if (!p.name.trim() || !validOperator(p.operatorId)) return null;
+    if (i<v.byteLength) {
+      p.handle=str(48);
+      if (!/^[a-z0-9._-]{1,48}$/.test(p.handle)) return null;
+    } else delete p.handle;
   } else if (p.type===MSG_C2S_RESUME) {
     p.resumeToken=str(32);
     if (!validToken(p.resumeToken)) return null;
@@ -272,7 +277,7 @@ function snapshot(v,p,n) {
     e.yaw=v.getInt16(i+17,true)/10000; e.pitch=v.getInt16(i+19,true)/10000;
     e.kills=v.getUint16(i+21,true); e.deaths=v.getUint16(i+23,true);
     e.streak=v.getUint8(i+25); e.tier=v.getUint8(i+26)&3; e.operatorId=v.getUint8(i+26)>>2; e.ammo=v.getUint8(i+27);
-    if (!e.id || e.id>MAX_PLAYERS || e.team>2 || !weaponSlot(e.weapon) || e.hp>100 ||
+    if (!e.id || e.id>MAX_PLAYERS || e.team>2 || !weaponSlot(e.weapon) || e.hp>150 ||
         !validOperator(e.operatorId) || Math.abs(e.yaw)>3.1416 || Math.abs(e.pitch)>1.5708 || !validXYZ(e.x,e.y,e.z)) return null;
     const mask=1<<e.id, group=e.id>>5;
     if ((group===0?a:group===1?b:group===2?c:d)&mask) return null;
@@ -348,7 +353,7 @@ export function decodePacket(data,p={}) {
           if (limb && head) return null;
           p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
         } else if (p.zone) delete p.zone;
-        if (p.event<1 || p.event>EVENTS.ABILITY_EVENT || p.actor>100 || p.target>100) return null;
+        if (p.event<1 || p.event>EVENTS.RELOAD || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
           p.operatorId=p.seq>>>20;

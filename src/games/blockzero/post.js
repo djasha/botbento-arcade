@@ -10,7 +10,8 @@ const curve = /* glsl */`
 export function createPost({ renderer, camera, scenes, high, settings, lighting }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: high && settings.graphics === "ultra" ? 4 : 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const samples=high && ["high","ultra"].includes(settings.graphics) && settings.aa!==false ? 4 : 0;
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const LEVELS = 4, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
   const shader = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: quad, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
   const down = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;uniform float cut;varying vec2 vUv;
@@ -25,8 +26,8 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(40.));}
     void main(){gl_FragColor=vec4((s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.125+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.0833+s(0.,0.)*.1668,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } });
   const blur = (from, to, k) => { soften.uniforms.t.value = from.texture; soften.uniforms.px.value.set(k / from.width, k / from.height); pass(soften, to); };
-  const u = { t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
-  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;varying vec2 vUv;${curve}
+  const u = { uSharp:{value:0}, uAA:{value:0}, t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
+  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float uSharp,uAA,uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;varying vec2 vUv;${curve}
     float h2(vec2 p){return fract(sin(dot(p,vec2(41.31,289.17)))*43758.5453);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
     void main(){
@@ -43,12 +44,21 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
         // especially signs and distant sights, untouched.
         vec3 dx=dFdx(c),dy=dFdy(c);
         vec2 contrast=vec2(dot(dx,dx),dot(dy,dy));
-        if(max(contrast.x,contrast.y)>.046){
+        if(uAA>.5 && max(contrast.x,contrast.y)>.046){
           vec2 axis=contrast.x>contrast.y?vec2(.48,0.):vec2(0.,.48);
           axis/=vec2(textureSize(t,0));
           vec3 aa=(texture2D(t,vUv-axis).rgb+texture2D(t,vUv+axis).rgb)*.5;
           c=mix(c,aa,.55);
         }
+      }
+      // Contrast-adaptive sharpening in linear space. Limit overshoot on HDR highlights.
+      if(uSharp>0.){
+        vec2 h=1./vec2(textureSize(t,0));
+        vec3 a=texture2D(t,vUv+h*vec2(1.,0.)).rgb,bx=texture2D(t,vUv-h*vec2(1.,0.)).rgb;
+        vec3 d=texture2D(t,vUv+h*vec2(0.,1.)).rgb,e=texture2D(t,vUv-h*vec2(0.,1.)).rgb;
+        vec3 lo=min(c,min(min(a,bx),min(d,e))),hi=max(c,max(max(a,bx),max(d,e)));
+        vec3 weight=sqrt(clamp(lo/(hi+.001),0.,1.))*.18*uSharp;
+        c=clamp((c-weight*(a+bx+d+e))/(1.-4.*weight),lo,hi);
       }
       // The view through a real scope blurs outside the tube.
       float tube=.43,scope=uScope*smoothstep(tube-.004,tube+.004,r);
@@ -77,17 +87,24 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
-  const ao = lighting?.ambientOcclusion(scenes.world,camera);
+  const ao = lighting?.ambientOcclusion(scenes.world,camera,samples);
+  const aa=lighting?.SMAAPass ? new lighting.SMAAPass() : null;
+  const resolved=aa && new THREE.WebGLRenderTarget(4,4,half);
   const size = new THREE.Vector2();
   function resize() {
     renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
     let w = size.x, h = size.y; for (const c of chain) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); c.setSize(w, h); }
+    aa?.setSize(target.width,target.height); resolved?.setSize(target.width,target.height);
     ao?.resize(target.width,target.height);
     u.uAspect.value = size.x / Math.max(1, size.y);
   }
   const before = { auto: renderer.autoClear, tone: renderer.toneMapping, info: renderer.info.autoReset };
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
   function draw() {
+    const quality=high && ["high","ultra"].includes(settings.graphics) && settings.aa!==false?4:0;
+    if (quality!==target.samples) {
+      for (const layer of [target,ao?.source]) if (layer) { layer.dispose(); layer.samples=quality; }
+    }
     renderer.info.reset(); renderer.autoClear = false;
     renderer.setRenderTarget(ao?.source ?? target); renderer.clear();
     renderer.render(scenes.world, camera);
@@ -107,10 +124,14 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       for (const c of chain) { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); pass(down, c); down.uniforms.cut.value = 0; from = c; }
       for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value.set(1.4 / chain[i].width, 1.4 / chain[i].height); pass(up, chain[i - 1]); }
     }
-    u.t.value = target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .19 : 0;
+    const resolve=aa && high && settings.aa!==false;
+    if (resolve) aa.render(renderer,resolved,target);
+    u.uSharp.value=settings.sharpness??.28;
+    u.uAA.value=+(settings.aa!==false && !resolve);
+    u.t.value = resolve?resolved.texture:target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .19 : 0;
     pass(grade, null);
   }
   resize();
   return Object.assign(draw, { uniforms: u, target, resize, overlay: null, lighten() { high = false; target.dispose(); target.samples = 0; },
-    dispose() { ao?.dispose(); target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { aa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

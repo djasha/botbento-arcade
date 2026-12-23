@@ -1,11 +1,12 @@
 // Directory rooms use the 30 Hz snapshot protocol. The renderer still runs its
 // 120 Hz view weapon, movement and effects. Only the room awards hits and kills.
+import { matchTerms } from "./rules.js";
 import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
 import { EVENTS as E, FLAGS as F, HIT_ZONE, OPERATORS } from "../../../worker/fps-protocol.js";
 import { createMatch, STAND, CROUCH, SLIDE, TICK } from "./sim.js";
-import { GUNS, cleanLoadout, packBuild } from "./weapons.js";
+import { GUNS, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
 
 function build(loadout, operatorId) {
   const { primary, secondary, builds } = cleanLoadout(loadout);
@@ -15,11 +16,12 @@ function build(loadout, operatorId) {
 
 export function createDirectorySession({ world, profile, ...options }) {
   const { mode, spectate } = options;
+  const terms=matchTerms(options.rules,mode,modes[mode]), kits=new Map();
   const match = createMatch({ world, mode: mode === "br" ? "ffa" : mode === "domination" ? "hardpoint" : mode,
-    online: true, passive: true, roster: [], goal: modes[mode].goal });
+    online: true, passive: true, roster: [], rules:options.rules, goal: terms.goal });
   match.directoryMode = mode;
   const prediction = {}, commands = {}, names = new Map();
-  let player = 0, started = false, done = false, pending, link, voice, timeout;
+  let player = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
     function close() {
       if (done) return;
@@ -39,15 +41,29 @@ export function createDirectorySession({ world, profile, ...options }) {
       const zone = e.zone === HIT_ZONE.HEAD ? "head" : e.zone === HIT_ZONE.LIMB ? "lower" : "upper";
       const weapon = p?.guns[p.gun]?.id ?? "frag";
       if (e.event === E.ROSTER_UPDATE) roster(e.roster);
-      if (e.event === E.LOADOUT && p && p.id === player && pending) { match.arm(p, pending); pending = null; }
+      if (e.event===E.LOADOUT) {
+        const primary=GUNS[e.target], secondary=GUNS[e.seq&255];
+        if (!primary || !secondary) return;
+        const kit={primary,secondary,builds:{[primary]:unpackBuild(primary,e.value),[secondary]:unpackBuild(secondary,(e.seq>>>8)&4095)},
+          camos:e.actor===player?profile.loadout.camos:{}};
+        kits.set(e.actor,kit);
+        if (p) {
+          match.arm(p,kit); p.gun=+(terms.weapons==="pistols"); p.knife=terms.weapons==="knives";
+          p.reloading=false; p.swap=p.burst=0; p.look=e.operatorId;
+        }
+      }
+      if (e.event===E.RELOAD && p && p.remote) {
+        p.reloading=true; p.reload=p.reloadFor=e.value/30;
+        match.events.push({type:"reload",id:p.id,weapon,phase:"start"});
+      }
       if ((e.event === E.HEADSHOT || e.event === E.HIT_CONFIRM) && t) {
-        t.hurt = 0;
+        t.hurt = 0; t.engaged=true;
         match.events.push({ type: "hit", id: e.actor, target: t.id, damage: e.value, zone, how: weapon,
-          x: t.x, y: t.y + t.height * (zone === "head" ? .93 : .62), z: t.z, fx: p?.x ?? t.x, fz: p?.z ?? t.z });
+          x: t.x, y: t.y + t.height * (zone === "head" ? .93 : zone==="lower"?.3:.62), z: t.z, fx: p?.x ?? t.x, fz: p?.z ?? t.z });
       }
       if (e.event === E.KILL && t) {
-        t.respawn = 3; t.killer = p?.id;
-        match.events.push({ type: "kill", id: p?.id ?? t.id, target: t.id, weapon, zone, head: !!e.value,
+        t.respawn = terms.respawn; t.killer = p?.id;
+        match.events.push({ type: "kill", id: p?.id ?? t.id, target: t.id, weapon, zone, head: !!e.value, vx:t.vx,vz:t.vz,fx:p?.x??t.x,fz:p?.z??t.z,
           self: !p || p === t, streak: (p?.streak ?? 0) + 1 });
       }
       if ([E.FRAG_EXPLODE, E.FLASH_DETONATE, E.SMOKE_DEPLOY].includes(e.event)) {
@@ -63,6 +79,7 @@ export function createDirectorySession({ world, profile, ...options }) {
     }
     function roster(rows) {
       names.clear();
+      for (const p of match.list) if (!rows.some(r=>r.id===p.id)) { p.alive=false; kits.delete(p.id); }
       for (const r of rows) names.set(r.id, r.name);
     }
     function snapshot(s) {
@@ -70,13 +87,13 @@ export function createDirectorySession({ world, profile, ...options }) {
       match.seconds = match.time + s.timeLeftSec;
       match.zone = s.hardpointIdx; match.owner = s.hardpointOwner - 1;
       match.ring = s.ring;
-      match.zoneLeft = 45 - (modes[mode].seconds - s.timeLeftSec) % 45;
+      match.zoneLeft = 45 - (terms.seconds - s.timeLeftSec) % 45;
       for (const row of s.combatants) {
         let p = match.byId(row.id);
         const mine = row.id === player;
         if (!p) {
           p = match.combatant(row.id, { name: names.get(row.id), team: row.team - 1, bot: !!(row.flags & F.isBot),
-            loadout: mine ? profile.loadout : { primary: GUNS[row.weapon] } });
+            loadout: kits.get(row.id) ?? (mine ? profile.loadout : { primary: GUNS[row.weapon] }) });
           p.remote = !mine;
         }
         p.bot = !!(row.flags & F.isBot);
@@ -86,14 +103,14 @@ export function createDirectorySession({ world, profile, ...options }) {
         const alive = !!(row.flags & F.alive);
         if (alive && (!p.alive || p.deaths !== row.deaths)) {
           match.spawn(p);
-          Object.assign(p, { x: row.x, y: row.y, z: row.z, yaw: row.yaw, pitch: row.pitch, shield: 0 });
+          Object.assign(p, { x: row.x, y: row.y, z: row.z, spawnX:row.x,spawnY:row.y,spawnZ:row.z,yaw: row.yaw, pitch: row.pitch, shield: 0 });
           if (mine) Object.assign(prediction, { x: row.x, y: row.y, z: row.z, vy: 0, grounded: true });
         }
         p.alive = alive; p.hp = row.hp; p.kills = row.kills; p.deaths = row.deaths;
         p.streak = row.streak; p.score = row.kills * 100; p.ping = row.flags & F.uav ? .2 : 0;
         if (!mine && row.weapon !== 4 && GUNS[row.weapon] && GUNS[row.weapon] !== p.guns[0].id) match.arm(p, { primary: GUNS[row.weapon] });
         const slot = +(row.weapon === 4);
-        if (!mine) p.gun = slot;
+        if (!mine) { p.gun = slot; p.knife=row.weapon===15; }
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
       }
       if (link.status.state === "spectating") session.spectate = true;
@@ -109,11 +126,12 @@ export function createDirectorySession({ world, profile, ...options }) {
     function step(cmd) {
       const me = match.byId(player);
       const before = match.events.length;
-      if (me && cmd) { link.updateCommand(cmd, prediction); commands[player] = cmd; }
+      if (me && cmd) commands[player] = cmd;
       else delete commands[player];
       match.step(commands);
       match.frags.length = 0;
-      if (me?.alive) {
+      if (me?.alive && cmd) {
+        link.updateCommand({...cmd,slot:me.knife?2:me.gun,buttons:me.knife?(cmd.buttons&~3)|(cmd.buttons&1?128:0):cmd.buttons},prediction);
         const d = (me.x-prediction.x)**2 + (me.y-prediction.y)**2 + (me.z-prediction.z)**2;
         const weight = d > 2.25 ? 1 : .065;
         me.x += (prediction.x-me.x)*weight; me.y += (prediction.y-me.y)*weight; me.z += (prediction.z-me.z)*weight;
@@ -128,15 +146,26 @@ export function createDirectorySession({ world, profile, ...options }) {
       for (const row of link.sampleRemoteCombatants()) {
         const p = match.byId(row.id);
         if (!p || !p.remote) continue;
+        const rise=row.y-p.y;
         p.vx = (row.x-p.x)/TICK; p.vz = (row.z-p.z)/TICK;
         p.speed = Math.min(10, Math.hypot(p.vx,p.vz));
         p.x = row.x; p.y = row.y; p.z = row.z; p.yaw = row.yaw; p.pitch = row.pitch;
+        if (p.alive && p.reloading && (p.reload-=TICK)<=0) {
+          p.reloading=false; match.events.push({type:"reload",id:p.id,weapon:p.guns[p.gun].id,phase:"end"});
+        }
+        if (p.alive && !p.slide && row.flags & F.slide) match.events.push({type:"slide",id:p.id});
+        if (p.alive && !p.slide && p.speed>1 && Math.abs(rise)<.15) {
+          p.stride=(p.stride??0)+p.speed*TICK;
+          if (p.stride>1.75) {p.stride=0;match.events.push({type:"step",id:p.id,x:p.x,y:p.y,z:p.z,loud:p.speed/8});}
+        }
         p.crouch = !!(row.flags & F.crouch); p.slide = row.flags & F.slide ? .5 : 0;
         p.height = p.slide ? SLIDE : p.crouch ? CROUCH : STAND;
         p.ads = +(!!(row.flags & F.ads)); p.sprint = +(p.speed > 6.2);
         if (row.flags & F.firing && !p.firing && p.alive) {
+          const a=match.aimOf(p),hit=world.collision.raycast(a.x,a.y,a.z,a.dx,a.dy,a.dz,150),d=hit?.t??150;
+          const ray={...a,...hit,kind:hit?"wall":"sky",t:d,x:a.x+d*a.dx,y:a.y+d*a.dy,z:a.z+d*a.dz};
           match.events.push({ type: "fire", id: p.id, weapon: p.guns[p.gun].id, ox: p.x, oy: p.y+p.height-.17,
-            oz: p.z, rays: [], shot: 0, ads: p.ads, mag: row.ammo });
+            oz: p.z, rays: [ray], quiet:p.guns[p.gun].stats.quiet, shot: 0, ads: p.ads, mag: row.ammo });
         }
         p.firing = row.flags & F.firing ? .08 : 0;
       }
@@ -144,7 +173,7 @@ export function createDirectorySession({ world, profile, ...options }) {
     const session = { match, step, close, spectate, managed: true, id: 0,
       get link() { return link; }, get voice() { return voice; },
       get ping() { return link.status.rttMs; }, get status() { return link.status.state; },
-      loadout(next, look) { if (link.loadout(build(next, look))) pending = cleanLoadout(next); },
+      loadout(next, look) { return link.loadout(build(next, look)); },
     };
     link = createFpsNetClient({ ...options, ...build(profile.loadout, Number(profile.look) || 0),
       onWelcome(w) { player = w.playerId; roster(w.roster); }, onSnapshot: snapshot, onEvent: event,

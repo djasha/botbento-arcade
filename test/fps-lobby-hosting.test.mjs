@@ -105,7 +105,7 @@ test("passcodes gate player and viewer upgrades, pin settings and route to the r
   const {req,opts}=placements[0];
   assert.deepEqual(opts,{locationHint:"apac"});
   assert.equal(req.headers.get("Sec-WebSocket-Protocol"),"bz1");
-  assert.deepEqual(JSON.parse(req.headers.get("X-Fps-Policy")),{maxPlayers:6,voiceMode:"off",botFill:false,locked:true});
+  assert.deepEqual(JSON.parse(req.headers.get("X-Fps-Policy")),{maxPlayers:6,voiceMode:"off",botFill:false,locked:true,visibility:"private",rules:{}});
   assert.equal((await call("servers/ping/"+path)).status,204);
   assert.equal(placements[1].id,placements[0].id);
   assert.equal(regionFor({continent:"NA",longitude:-122}),"wnam");
@@ -387,4 +387,43 @@ test("voice waits for ICE, restarts from the offerer, accepts a second answer an
   assert.equal(fetches,2);
   assert.equal(voice.enabled,true);
   assert.ok(voice.isMuted(2));
+});
+
+test("friends-playing filters handles, visibility, secrets and stale entries at the edge",async t=>{
+  const {call,json,beat,advance}=fixture(t);
+  const players=[{handle:"tom",displayName:"Tom",secret:"never"},{handle:"zoe",displayName:"Zoe"}];
+  const open=await json("servers",{visibility:"open",maxPlayers:2,rules:{difficulty:"hardened",minutes:15,target:100,botCount:1}});
+  const listed=await json("servers",{visibility:"public",rules:{difficulty:"off"}});
+  const hidden=await json("servers",{visibility:"private",passcode:"invisible"});
+  await beat(open,2,{players});
+  await beat(listed,1,{players:[{handle:"aya",displayName:"Aya"}]});
+  await beat(hidden,1,{players:[{handle:"private",displayName:"Hidden"}]});
+  const path="friends-playing?handles=tom,aya,private";
+  const {friends}=await json(path);
+  assert.equal(friends.length,2);
+  assert.deepEqual(friends.map(f=>f.handle).sort(),["aya","tom"]);
+  const full=friends.find(f=>f.handle==="tom").room;
+  assert.equal(full.roomId,open.roomId);assert.equal(full.open,false);
+  assert.equal(full.rules.difficulty,"hardened");
+  assert.equal(listed.botFill,false);
+  assert.doesNotMatch(JSON.stringify(friends),/never|zoe|invisible|ticket|passcode|private|hash|salt/);
+  assert.deepEqual((await json("servers")).servers.map(r=>r.roomId),[listed.roomId]);
+  assert.equal((await call("friends-playing?handles=*")).status,422);
+  assert.equal((await call(path,{})).status,405);
+  assert.equal((await call("servers",{visibility:"open",passcode:"hidden"})).status,422);
+  assert.equal((await call("servers",{rules:{respawn:1}})).status,422);
+  advance(61000);assert.deepEqual((await json(path)).friends,[]);
+});
+
+test("open player summaries originate in validated HELLOs and disappear on disconnect",async t=>{
+  const {json,env}=fixture(t);
+  const room=await json("servers",{visibility:"open"});
+  const game=new FpsRoom({visibility:room.visibility,room:room.roomId,botFill:false});
+  game.env=env;
+  const s={send(){},close(){}};
+  game.connect(s);game.receive(s,wire.encodePacket({type:wire.MSG_C2S_HELLO,name:"T",handle:"t.a",primary:0,secondary:4}));
+  await tick();
+  assert.equal((await json("friends-playing?handles=t.a")).friends[0].displayName,"T");
+  game.disconnect(s,1000,"",true);await tick();
+  assert.deepEqual((await json("friends-playing?handles=t.a")).friends,[]);
 });

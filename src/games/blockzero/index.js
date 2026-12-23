@@ -51,7 +51,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     theatre.render(dt, { alpha, mode: playing ? "play" : "menu", still: reducedMotion || next === "capture" });
     if (playing && root && !hud) { hud = createHud(root, { label: a => ({ kind: "key", text: { fire: "Space", ads: "Shift", jump: "↑" }[a] ?? "" }), touch: matchMedia("(pointer: coarse)").matches }); feed = createFeed({ theatre, hud, settings, manifest: world.manifest }); hud.el.dataset.ranked = "1"; }
     if (hud) { if (hud.el.hidden === playing) hud.show(playing); if (next === "play") feed.update(dt, { camera }); }
-    if (next === "play" && voice) voice.listener(theatre.ear.x, theatre.ear.y, theatre.ear.z, theatre.ear.yaw, theatre.ear.pitch);
+    if (next === "play" && voice) voice.listener(theatre.ear.x, theatre.ear.y, theatre.ear.z, theatre.ear.yaw, theatre.ear.pitch, map, camera);
   }
   reset();
   return { reset, update, render, status: sim.status, inspect: sim.inspect, theatre, sim, dispose() { feed?.dispose(); hud?.dispose(); theatre.dispose(); }, hideHud() { hud?.show(false); } };
@@ -60,7 +60,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
 /** Browser only. The shell hands over its stage; see live.js for the hooks. */
 export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, reducedMotion = false, audible = () => true }) {
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
-  let current = "testsite", graphics = profile.data.settings.graphics;
+  let current = "testsite", graphics = null;
   const live = startLive({
     root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
     ranked() { if (current !== "testsite") { current = "testsite"; rebuild({ map: current }); } ranked(); },

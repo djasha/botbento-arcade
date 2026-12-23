@@ -1,9 +1,9 @@
 const bits = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
 export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
-  crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
-  primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
-  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyT",
+  crouch: "ControlLeft", reload: "KeyR", melee: "KeyF", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
+  primary: "Digit1", secondary: "Digit2", knife:"Digit3", grenade:"Digit4", streak1: "Digit6", streak2: "Digit7", streak3: "Digit5",
+  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -20,13 +20,13 @@ export function assist(target, dt) {
   const cone = Math.min(.09, .025 + .48 / (target.distance + 1));
   return Math.max(0, 1 - Math.hypot(target.yaw, target.pitch) / cone) * (1 - Math.exp(-4 * dt)) || 0;
 }
-const padActions = ["jump", "crouch", "reload", "swap", "talk", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
+const padActions = ["jump", "crouch", "reload", "swap", "talk", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "quick", "streak2", "streak3"];
 const padNames = {
   xbox: ["A","B","X","Y","LB","RB","LT","RT","View","Menu","LS","RS"],
   ps: ["Cross","Circle","Square","Triangle","L1","R1","L2","R2","Share","Options","L3","R3"],
   pad: ["1","2","3","4","L1","R1","L2","R2","Select","Start","L3","R3"],
 };
-const extra = { ControlLeft: "crouch", ControlRight: "crouch", KeyF: "melee", ShiftRight: "sprint" };
+const extra = { ControlRight: "crouch", ShiftRight: "sprint" };
 const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Frag", melee: "Melee" };
 const empty = {};
 const padFamily = id => /054c|sony|playstation|dualsense|dualshock/i.test(id) ? "ps" : /xbox|xinput|045e/i.test(id) ? "xbox" : "pad";
@@ -51,7 +51,8 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     if (root) root.hidden = next !== "touch";
     onDevice?.(next);
   }
-  function select(i) { slot = gun = i; }
+  let lastGun=1, wheelAt=-Infinity;
+  function select(i) { if (i!==gun) lastGun=gun; slot = gun = i; }
   function press(source, action, state) {
     if (state) {
       if (!action || held.has(source)) return;
@@ -60,9 +61,11 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (toggleMask & bits[action]) toggled ^= bits[action];
       else taps |= bits[action] || 0;
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
-      else if (action === "swap") select(1 - gun);
+      else if (action === "swap") select(lastGun);
+      else if (action === "knife") select(2);
+      else if (action === "grenade") taps |= bits.frag;
       else if (action.startsWith("streak")) streak = +action[6] - 1;
-      else if (["scoreboard", "chat", "pause", "talk", "ability", "utility"].includes(action)) onAction?.(action, true);
+      else if (["scoreboard", "chat", "pause", "talk", "ability", "utility", "mute", "deafen", "radio", "quick", "help"].includes(action)) onAction?.(action, true);
     } else {
       action = held.get(source);
       if (!action) return;
@@ -121,7 +124,9 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   });
   listen(element, "wheel", e => {
     if (!e.deltaY) return;
-    e.preventDefault(); active("kbm", true); select(1 - gun);
+    e.preventDefault(); active("kbm", true);
+    const now=performance.now(); if (now-wheelAt<110) return; wheelAt=now;
+    select((gun+(e.deltaY>0?1:2))%3);
   });
   async function lock() {
     if (disposed || locked() || !element.requestPointerLock) return locked();
@@ -203,7 +208,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   }
   configure(settings);
   function sample(dt, view = empty) {
-    if (view.slot === 0 || view.slot === 1) gun = slot < 0 ? view.slot : slot;
+    if (view.slot === 0 || view.slot === 1 || view.slot===2) gun = slot < 0 ? view.slot : slot;
     let pads;
     try { if (!blurred && !doc.hidden) pads = win.navigator?.getGamepads?.(); } catch {}
     let next;
@@ -233,7 +238,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     const len = Math.max(1, Math.hypot(x,z));
     const scale = (down.walk ? .42 : 1) / len; cmd.moveX = x * scale; cmd.moveZ = z * scale;
     const aim = (view.scoped ? .47 : 1) * (1 - (view.ads || 0) * (1 - (settings.adsMouse ?? .72)));
-    const mouse = (device === "touch" ? .0022 : .0013) * (device === "touch" ? 1 : settings.mouse ?? 1);
+    const mouse = (device === "touch" ? .0022 : .0013) * (device === "touch" ? settings.touchSens??1 : settings.mouse ?? 1);
     const speed = dt * 4 * (settings.padSens ?? 1) * look / (r || 1);
     cmd.look[0] = (dx * mouse - rx * speed) * aim;
     cmd.look[1] = (dy * mouse - ry * speed * .78) * aim * (settings.invertY ? -1 : 1);

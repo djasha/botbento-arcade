@@ -1,3 +1,6 @@
+import { matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
+import { SKILLS } from "../src/games/blockzero/bots.js";
+import { GUNS, WEAPONS, tune, unpackBuild, damageAt } from "../src/games/blockzero/weapons.js";
 import * as wire from "./fps-protocol.js";
 import { extraMaps, testsiteCollision } from "../src/games/blockzero/maps/extra-maps.js";
 import { fpsIce } from "./fps-ice.js";
@@ -16,51 +19,19 @@ export const modes = {
   domination:{seconds:420,goal:200}, br:{seconds:600,goal:1},
 };
 // Wire-order Block Zero Gunsmith table. Zone damages are absolute before falloff and tier bonuses.
-export const weapons = [
-  {id:"bx14", name:"BX-14 Carbine", ads:.21, recoilPitch:.62, damage:28, head:45, limb:24, falloff:[22,48], minDamage:.7, rpm:720, mag:30, reload:2.05, empty:2.45},
-  {id:"koi9", name:"Koi-9 PDW", ads:.15, recoilPitch:.42, damage:22, head:34, limb:19, falloff:[12,30], minDamage:.6, rpm:920, mag:36, reload:1.75, empty:2.1},
-  {id:"breach12", name:"Breach-12", ads:.2, recoilPitch:3.2, damage:18, head:24, limb:15, falloff:[7,19], minDamage:.28, rpm:78, mag:6, reload:.52, empty:.52, pellets:8, reloadStart:.42, reloadEnd:.5},
-  {id:"longbow", name:"Longbow .338", ads:.31, recoilPitch:3.4, damage:112, head:150, limb:72, falloff:[80,160], minDamage:.9, rpm:48, mag:5, reload:2.7, empty:3.05},
-  {id:"m9", name:"M9 Bento", ads:.13, recoilPitch:1.25, damage:32, head:54, limb:27, falloff:[16,34], minDamage:.62, rpm:450, mag:15, reload:1.35, empty:1.6},
-  {id:"vector", burstDelay:.18, name:"Vector-S", ads:.14, recoilPitch:.5, damage:19, head:30, limb:16, falloff:[11,26], minDamage:.58, rpm:1100, mag:24, reload:1.6, empty:1.9},
-  {id:"ak47x", name:"AK-47X Vanguard", damage:36, head:105, limb:28, falloff:[34,75], minDamage:.74,
-    rpm:600, mag:30, reload:2.35, empty:2.8, ads:.24, recoilPitch:1.12},
-  {id:"scout", name:"Scout MK-II", damage:72, head:145, limb:60, falloff:[72,155], minDamage:.82,
-    rpm:68, mag:8, reload:2.15, empty:2.55, ads:.16, move:1.09, adsMove:.84, recoilPitch:2.3},
-  {id:"deagle", name:"Deagle .50", damage:54, head:115, limb:43, falloff:[24,55], minDamage:.68,
-    rpm:240, mag:7, reload:1.8, empty:2.1, ads:.16, recoilPitch:3.1},
-  {id:"tern", name:"Tern-5", damage:31, head:45, limb:26, falloff:[30,60], minDamage:.75,
-    rpm:960, mag:30, reload:2.15, empty:2.5, ads:.21, adsMove:.66, recoilPitch:.44, burstDelay:.2},
-  {id:"osprey", name:"Osprey-7", damage:45, head:76, limb:36, falloff:[38,80], minDamage:.78,
-    rpm:400, mag:20, reload:2.4, empty:2.85, ads:.26, move:.95, adsMove:.56, recoilPitch:1.45},
-  {id:"wasp", name:"Wasp .45", damage:30, head:44, limb:25, falloff:[14,34], minDamage:.62,
-    rpm:640, mag:25, reload:1.85, empty:2.2, ads:.16, move:1.04, adsMove:.8, recoilPitch:.46},
-  {id:"nightjar", name:"Nightjar", damage:26, head:40, limb:22, falloff:[15,36], minDamage:.66,
-    rpm:760, mag:20, reload:1.8, empty:2.15, ads:.17, move:1.03, adsMove:.78, recoilPitch:.5, suppressed:true},
-  {id:"gale12", name:"Gale-12", damage:12, head:17, limb:10, falloff:[7,18], minDamage:.28,
-    rpm:210, mag:7, reload:.44, empty:.44, ads:.19, move:1.02, adsMove:.78, recoilPitch:2.4, pellets:8, spreadCone:.122, reloadStart:.34, reloadEnd:.36},
-  {id:"heron", name:"Heron DMR", damage:52, head:96, limb:40, falloff:[55,120], minDamage:.84,
-    rpm:270, mag:12, reload:2.2, empty:2.6, ads:.26, move:.97, adsMove:.58, recoilPitch:1.9},
-  // Slot 15 shares the quick-melee cone, line of sight and cooldown.
-  {id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true},
-];
+export const weapons = GUNS.map(id => WEAPONS[id]);
+weapons.push({id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true});
 export function weaponStats(slot,bits=0) {
   if (!wire.validAttachments(slot,bits)) return null;
-  const w=weapons[slot], mag=bits>>9, muzzle=bits>>3&7, grip=bits>>6&7;
-  if (slot===wire.KNIFE) return {...w};
-  const reloadScale=mag===1?1.06:mag===2?.75:1;
-  return {...w, mag:mag===1?Math.round(w.mag*1.35):w.mag,
-    reloadTicks:Math.ceil(w.reload*reloadScale*HZ), emptyTicks:Math.ceil(w.empty*reloadScale*HZ),
-    suppressed:!!w.suppressed || muzzle===1, falloff:w.falloff.map(v=>v*(muzzle===1?.88:1)),
-    ads:w.ads*(grip===2?.8:1), recoilPitch:w.recoilPitch*(grip===1?.8:1)*(muzzle===2?.75:1),
-    spread:grip===3?.7:1, optic:bits&7};
+  if (slot===wire.KNIFE) return {...weapons[slot]};
+  const id=GUNS[slot], w=tune(id,unpackBuild(id,bits));
+  return {...w, limb:w.lower, suppressed:w.quiet, recoilPitch:w.recoil.pitch,
+    reloadTicks:Math.ceil(w.reload*HZ), emptyTicks:Math.ceil(w.empty*HZ),
+    spread:w.laser?.7:1, spreadCone:slot===13?.122:.10, optic:bits&7};
 }
 export function weaponDamage(w,zone,distance) {
   if (w.id==="knife") return distance<w.range?w.damage:0;
-  const near=w.falloff[0], far=w.falloff[1];
-  const scale=1-(1-w.minDamage)*clamp((distance-near)/(far-near),0,1);
-  const base=zone===true || zone===Z.HEAD?w.head:zone===Z.LIMB?w.limb:w.damage;
-  return Math.max(1,Math.round(base*scale));
+  return damageAt(w,zone===true || zone===Z.HEAD?"head":zone===Z.LIMB?"lower":"upper",distance);
 }
 
 // Convert the renderer's centre/half-extent colliders to server AABBs once.
@@ -324,12 +295,13 @@ export async function handleFps(request,env,trusted) {
   if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
   const key=request.headers.get("CF-Connecting-IP")||"unknown";
   const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
-  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice"].includes(path)) {
+  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice","/v1/fps/friends-playing"].includes(path)) {
     const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
       "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
     if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
     const ice=path==="/v1/fps/ice";
-    if (!(request.method==="GET"?(probe || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice))
+    const friends=path==="/v1/fps/friends-playing";
+    if (!(request.method==="GET"?(probe || friends || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice && !friends))
       return new Response(null,{status:405,headers});
     const limiter=request.method==="POST" || ice?env.WRITES:env.READS;
     if (!(await limiter.limit({key})).success) return new Response(null,{status:429,headers});
@@ -361,7 +333,7 @@ export async function handleFps(request,env,trusted) {
     const policy=await res.json();
     placement={locationHint:policy.region};
     forwarded.headers.set("X-Fps-Policy",JSON.stringify({maxPlayers:policy.maxPlayers,
-      botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
+      rules:policy.rules,visibility:policy.visibility,botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
     if (policy.hasPasscode) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
   }
   return env.FPS.get(env.FPS.idFromName(path),placement).fetch(forwarded);
@@ -378,7 +350,7 @@ export class FpsRoom {
     this.env=env;
     if (!env) this.configure(options);
   }
-  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,random=Math.random,now=Date.now}={}) {
+  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,rules={},visibility="private",random=Math.random,now=Date.now}={}) {
     this.map=typeof map==="string"?maps[map]:collisionMap(map);
     if (!this.map || !Object.hasOwn(modes,mode)) throw new TypeError("Unknown FPS map or mode");
     this.mode=mode; this.room=room; this.random=random; this.now=now;
@@ -389,12 +361,17 @@ export class FpsRoom {
     this.br=mode==="br"; this.solo=this.br || mode==="ffa";
     const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
     this.maxPlayers=clamp(Math.trunc(maxPlayers??defaultMax),2,this.br?100:24);
+    this.rules=rules; this.visibility=visibility;
+    this.terms=matchTerms(rules,mode,modes[mode]);
+    botFill=botFill && this.terms.difficulty!=="off";
+    this.skill=SKILLS[this.terms.difficulty]??SKILLS.standard;
     this.voiceMode=voiceMode; this.botFill=botFill;
     this.targetPlayers=!botFill?0:clamp(Math.trunc(targetPlayers??(this.br?50:this.solo?8:10)),2,this.maxPlayers);
+    if (botFill && this.terms.botCount!=="auto") this.targetPlayers=Math.min(this.maxPlayers-1,this.terms.botCount);
     this.dropStart=this.br && !botFill?null:0;
     this.serverTick=0; this.alphaScore=0; this.bravoScore=0;
     this.hardpointIdx=0; this.hardpointOwner=0; this.owners=[0,0,0];
-    this.timeLeftSec=modes[mode].seconds;
+    this.timeLeftSec=this.terms.seconds;
     this.ring={x:0,z:0,radius:Math.hypot(this.map.width,this.map.depth)/2};
     this.initialRadius=this.ring.radius;
     this.zoneMask=0; this.ended=false; this.frags=[]; this.smokes=[]; this.voiceVersion=0; this.grid=new Map(); this.hit={};
@@ -441,7 +418,7 @@ export class FpsRoom {
   connect(socket,{allView=false}={}) {
     this.expire();
     if (this.ended && !this.players.length) this.configure({map:this.layout,mode:this.mode,room:this.room,
-      targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,botFill:this.botFill,voiceMode:this.voiceMode,now:this.now,random:this.random});
+      rules:this.rules,visibility:this.visibility,targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,botFill:this.botFill,voiceMode:this.voiceMode,now:this.now,random:this.random});
     clearTimeout(this.graceTimer); this.graceTimer=null;
     this.idleSince=null;
     this.clients.set(socket,{socket,joined:false,allView,enabled:0,channel:0,speaking:0,
@@ -516,12 +493,23 @@ export class FpsRoom {
     return id;
   }
   fill() {
-    while (this.players.length<this.targetPlayers) {
+    const total=this.terms.botCount==="auto"?this.targetPlayers:Math.min(this.maxPlayers,this.targetPlayers+this.players.filter(p=>!p.isBot).length);
+    while (this.players.length<total) {
       const p=makePlayer(this.nextId(),this.team(),true);
       this.players.push(p); this.spawn(p);
     }
   }
+  equip(p,data,announce=true) {
+    const mode=this.terms.weapons;
+    const primary=primaryAllowed(mode,data.primary)?data.primary:mode==="snipers"?3:1;
+    build(p,primary,data.secondary,primary===data.primary?data.attachments:0,data.secondaryAttachments);
+    p.operatorId=data.operatorId; p.queued=null; p.burst=0;
+    p.weapon=mode==="knives"?wire.KNIFE:mode==="pistols"?4:p.primary;
+    if (announce) this.event(E.LOADOUT,p.id,p.primary,p.attachments,p.secondary|(p.secondaryAttachments<<8)|(p.operatorId<<20));
+  }
   spawn(p) {
+    if (p.queued) this.equip(p,p.queued);
+    else if (this.terms.weapons) this.equip(p,p,false);
     const spawns=this.map.teams?.[p.team]??this.map.spawns;
     if (this.br) {
       const ground=this.nav.ground, node=ground[(p.id*137)%ground.length];
@@ -545,10 +533,11 @@ export class FpsRoom {
         }
       }
     }
-    p.hp=100; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
+    p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
+    p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
     p.grounded=!this.br; p.yaw=this.map.id==="testsite"?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
-    p.weapon=p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
-    p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.target=null; p.uavUntil=0;
+    p.weapon=this.terms.weapons==="knives"?wire.KNIFE:this.terms.weapons==="pistols"?4:p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
+    p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.blindUntil=0; p.target=null; p.uavUntil=0;
     p.history.fill(0); savePosition(p,this.serverTick);
   }
   dropClosed() {
@@ -567,10 +556,11 @@ export class FpsRoom {
       let bot=this.players.find(q=>q.isBot && (!data.team || q.team===data.team));
       bot??=this.players.find(q=>q.isBot);
       if (!bot && this.players.length>=this.maxPlayers) return this.disconnect(c.socket,4003,"Full");
+      if (this.terms.botCount!=="auto" && this.players.length<this.maxPlayers) bot=null;
       if (bot) this.players.splice(this.players.indexOf(bot),1);
       p=makePlayer(bot?.id??this.nextId(),this.team(data.team),false);
-      p.name=data.name; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
-      this.players.push(p); this.spawn(p); p.weapon=data.weaponSlot;
+      p.name=data.name; p.handle=this.visibility==="private"?null:data.handle; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
+      this.players.push(p); this.spawn(p); if (slotAllowed(this.terms.weapons,data.weaponSlot)) p.weapon=data.weaponSlot;
       if (this.players.length>=2) this.dropStart??=this.serverTick;
     } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
       return this.disconnect(c.socket,4003,"Spectators full");
@@ -585,6 +575,12 @@ export class FpsRoom {
     c.joined=true;
     this.send(c,wire.encodePacket({type:wire.MSG_S2C_WELCOME,playerId:p?.id??0,team:p?.team??0,
       serverTick:this.serverTick,mapId:this.map.id,mode:this.mode,roomCode:this.room,resumeToken:p?.token,roster:this.names}));
+    // Cold-path build sync lets a new spectator render both weapons and every fitting.
+    for (const q of this.players) {
+      const msg=wire.encodePacket({type:wire.MSG_S2C_EVENT,event:E.LOADOUT,actor:q.id,target:q.primary,
+        value:q.attachments,seq:q.secondary|(q.secondaryAttachments<<8)|(q.operatorId<<20)});
+      if (q===p) this.broadcast(msg); else this.send(c,msg);
+    }
     if (this.mode==="domination") this.send(c,wire.encodePacket({type:wire.MSG_S2C_EVENT,
       event:E.ZONES,value:this.zoneMask??0}));
     for (const {event,end} of this.covers) this.send(c,wire.encodePacket({...event,duration:(end-this.serverTick)/HZ}));
@@ -599,6 +595,7 @@ export class FpsRoom {
     const botCount=this.players.filter(p=>p.isBot).length;
     const reserved=this.players.filter(p=>!p.isBot && !p.socket).length;
     const data={roomId:this.room,map:this.map.id,mode:this.mode,botCount,reserved,
+      players:this.visibility==="private"?[]:this.players.filter(p=>p.socket && !p.isBot && p.handle).map(p=>({handle:p.handle,displayName:p.name})),
       humanCount:this.players.length-botCount-reserved,closed:this.ended || this.dropClosed()};
     // Coalesce bursts and serialize updates so older counts cannot arrive last.
     this.pendingBeat=data;
@@ -732,14 +729,13 @@ export class FpsRoom {
     if (!p) return;
     if (msg.type===wire.MSG_C2S_ABILITY) return this.ability(p);
     if (msg.type===wire.MSG_C2S_LOADOUT) {
-      if (!p.hp && !this.br) {
-        build(p,msg.primary,msg.secondary,msg.attachments,msg.secondaryAttachments);
-        p.operatorId=msg.operatorId;
-        this.event(E.LOADOUT,p.id,p.primary,p.attachments,p.secondary|(p.secondaryAttachments<<8)|(p.operatorId<<20));
-      }
+      const next={primary:msg.primary,secondary:msg.secondary,attachments:msg.attachments,
+        secondaryAttachments:msg.secondaryAttachments,operatorId:msg.operatorId};
+      if (!p.hp && !this.br || p.hp && inSpawn(p,(this.serverTick-p.life)/HZ)) this.equip(p,next);
+      else if (!this.br) p.queued=next;
       return;
     }
-    if (!p.hp || (msg.weaponSlot!==p.primary && msg.weaponSlot!==4)) return;
+    if (!p.hp || !slotAllowed(this.terms.weapons,msg.weaponSlot) || (msg.weaponSlot!==p.primary && msg.weaponSlot!==4 && msg.weaponSlot!==wire.KNIFE)) return;
     if (msg.type===wire.MSG_C2S_INPUT && msg.seq>p.seq) {
       p.seq=msg.seq; p.lastInput=this.serverTick;
       p.yaw=msg.yaw; p.pitch=msg.pitch;
@@ -754,7 +750,8 @@ export class FpsRoom {
   }
   damage(p,q,amount,zone=Z.TORSO,seq=0) {
     const head=zone===Z.HEAD || zone===true;
-    if (this.ended || !q.hp || q.away) return;
+    if (this.ended || !q.hp || q.away || (this.terms.headshots && p && !head)) return;
+    q.engaged=true; if (p) p.engaged=true;
     const hp=Math.min(q.hp,Math.round(amount));
     if (!hp) return;
     q.hp-=hp; q.regenAt=this.serverTick+4.5*HZ; q.healUnits=0;
@@ -764,31 +761,32 @@ export class FpsRoom {
     // Revoke live senders now. On the elimination snapshot the controller
     // releases its mic and can rejoin with listener permissions only.
     if (listener?.enabled) this.voiceState(listener,{enabled:0,channel:listener.channel,speaking:0});
-    q.deaths++; q.streak=0; q.respawn=this.serverTick+HZ*3;
+    q.deaths++; q.streak=0; q.respawn=this.serverTick+HZ*this.terms.respawn;
     q.input.buttons=q.input.moveX=q.input.moveZ=q.pendingButtons=0;
     this.event(E.KILL,p?.id,q.id,head?1:0,seq,null,zone);
-    if (!p || p===q) return;
+    if (!p || p===q || !this.solo && p.team===q.team) return;
     p.kills++; p.streak++;
     if (this.br && p.tier<3) {
       p.tier++;
       this.event(E.LOOT,p.id,q.id,p.tier);
     }
-    if (p.streak%3===0) {
+    if (this.terms.abilities && p.streak%3===0) {
       this.event(E.KILLSTREAK,p.id,0,p.streak);
       p.uavUntil=this.serverTick+HZ*20;
     }
     if (this.mode==="tdm") {
       if (p.team===1) this.alphaScore++; else this.bravoScore++;
-      if (Math.max(this.alphaScore,this.bravoScore)>=modes.tdm.goal) this.finish(p.team);
-    } else if (this.mode==="ffa" && p.kills>=modes.ffa.goal) this.finish(p.id);
+      if (Math.max(this.alphaScore,this.bravoScore)>=this.terms.goal) this.finish(p.team);
+    } else if (this.mode==="ffa" && p.kills>=this.terms.goal) this.finish(p.id);
   }
   reload(p) {
     const w=p.weapon===4?p.sidearm:p.stats;
     const remaining=p.weapon===4?p.pistol:p.mag;
     if (!p.reloadEnd && remaining<w.mag) {
-      const ticks=w.pellets?Math.ceil((w.reloadStart+w.reload*(w.mag-remaining)+w.reloadEnd)*HZ*w.reloadTicks/Math.ceil(w.reload*HZ)):
+      const ticks=w.shellReload?Math.ceil((w.reloadStart+w.reload*(w.mag-remaining)+w.reloadEnd)*HZ):
         remaining?w.reloadTicks:w.emptyTicks;
       p.reloadEnd=this.serverTick+ticks;
+      this.event(E.RELOAD,p.id,p.weapon,ticks);
     }
   }
   shoot(p,s) {
@@ -800,6 +798,7 @@ export class FpsRoom {
     const w=p.weapon===4?p.sidearm:p.stats;
     if (p.weapon===wire.KNIFE) { this.melee(p); return true; }
     if (!(p.weapon===4?p.pistol:p.mag)) { this.reload(p); return false; }
+    p.engaged=true;
     if (p.weapon===4) p.pistol--; else p.mag--;
     const interval=60*HZ/w.rpm;
     p.nextShot=(p.nextShot>t-1?p.nextShot:t)+interval;
@@ -818,7 +817,7 @@ export class FpsRoom {
       dx/=length; dy/=length; dz/=length;
       let limit=wallDistance(this.map,p.x,y,p.z,dx,dy,dz,180), target, zone;
       for (const q of this.players) {
-        if (p===q || q.away || !q.hp || (!this.solo && p.team===q.team) || rewind<q.life) continue;
+        if (p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team) || rewind<q.life) continue;
         const h=q.history;
         if (!h[i+4]) continue;
         const d=hitDistance(p.x-h[i],y-h[i+1],p.z-h[i+2],dx,dy,dz,h[i+3],this.hit);
@@ -831,20 +830,21 @@ export class FpsRoom {
     return true;
   }
   throwGrenade(p,utility,cluster=false) {
+    p.engaged=true;
     const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
     const d=Math.max(0,wallDistance(this.map,p.x,p.y+1,p.z,dx,0,dz,10)-.2);
     this.frags.push({owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78});
   }
   ability(p) {
     const t=this.serverTick, id=p.operatorId;
-    if (!p.hp || p.away || this.ended || t<p.abilityReady) return false;
+    if (!this.terms.abilities || !p.hp || p.away || this.ended || t<p.abilityReady) return false;
     const {cooldown,duration}=wire.OPERATORS[id];
     const event={type:wire.MSG_S2C_EVENT,event:E.ABILITY_EVENT,actor:p.id,operatorId:id,
       x:p.x,y:p.y,z:p.z,yaw:p.yaw,seq:t,duration};
     const end=t+duration*HZ;
     switch (id) {
       case 0:
-        p.hp=Math.min(100,p.hp+45); p.stimEnd=end; p.stim=true;
+        p.hp=Math.min(this.terms.health,p.hp+45); p.stimEnd=end; p.stim=true;
         break;
       case 1: {
         const frame=wire.encodePacket(event);
@@ -886,7 +886,7 @@ export class FpsRoom {
         this.throwGrenade(p,wire.UTILITY.frag,true);
         break;
     }
-    p.abilityReady=t+cooldown*HZ;
+    p.engaged=true; p.abilityReady=t+cooldown*HZ;
     if (id!==1) this.broadcast(wire.encodePacket(event));
     return true;
   }
@@ -894,18 +894,19 @@ export class FpsRoom {
     const edges=p.pendingButtons|0;
     p.pendingButtons=0;
     if (edges&B.reload) this.reload(p);
-    if (edges&B.frag && p.grenade) {
+    if (edges&B.frag && p.grenade && this.terms.weapons!=="knives") {
       p.grenade--;
       this.throwGrenade(p,p.utility);
     }
     if (edges&B.melee && this.serverTick>=p.nextShot) this.melee(p);
   }
   melee(p) {
+    p.engaged=true;
     const knife=weapons[wire.KNIFE];
     p.nextShot=this.serverTick+Math.ceil(knife.cooldown*HZ);
     let target, best=knife.range;
     for (const q of this.players) {
-      if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
+      if (!q.hp || q.away || p===q || (!this.solo && !this.terms.friendlyFire && p.team===q.team)) continue;
       const d=Math.sqrt(distance2(p,q)+(p.y-q.y)**2);
       if (d<best && -(q.x-p.x)*Math.sin(p.yaw)-(q.z-p.z)*Math.cos(p.yaw)>=.55*d &&
           visible(this.map,p,q)) { target=q; best=d; }
@@ -920,6 +921,10 @@ export class FpsRoom {
     while (this.frags.length && this.frags[0].tick<=this.serverTick) {
       const g=this.frags.shift(), p=g.owner;
       if (g.utility===wire.UTILITY.flash) {
+        for (const q of this.players) if (q.isBot && q.hp) {
+          const d=Math.hypot(g.x-q.x,g.y-q.y-1.5,g.z-q.z);
+          if (d<18 && visible(this.map,g,q,null,g.y)) q.blindUntil=this.serverTick+Math.ceil(HZ*(3.7-d*.17));
+        }
         this.event(E.FLASH_DETONATE,p.id,0,0,0,g);
         continue;
       }
@@ -939,7 +944,7 @@ export class FpsRoom {
         this.frags.sort((a,b)=>a.tick-b.tick);
       }
       for (const q of this.players) {
-        if (!q.hp || (!this.solo && p.team===q.team && p!==q)) continue;
+        if (!q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team && p!==q)) continue;
         const d=Math.sqrt(distance2(g,q)+(g.y-q.y)**2);
         const radius=g.shard?3.5:6.4;
         if (d<radius && visible(this.map,g,q,null,g.y))
@@ -949,7 +954,8 @@ export class FpsRoom {
   }
   think(p) {
     const t=this.serverTick;
-    if (this.smokes.length && p.target && !visible(this.map,p,p.target,this.smokes)) p.target=null;
+    if (t<p.blindUntil) {p.target=null; p.input.buttons=0; return;}
+    if (p.target && !visible(this.map,p,p.target,this.smokes)) p.target=null;
     if ((p.id+t)%6===0 || !p.target) {
       let target, best=p.role==="Sniper"?45**2:26**2;
       for (const q of this.players) {
@@ -958,7 +964,7 @@ export class FpsRoom {
         if (d<best && visible(this.map,p,q,this.smokes)) { best=d; target=q; }
       }
       if (target!==p.target) {
-        p.target=target; p.react=t+5+Math.floor(this.random()*9);
+        p.target=target; p.react=t+Math.round(this.skill.react*HZ*(.7+this.random()*.6));
       }
     }
     const q=p.target, input=p.input;
@@ -970,7 +976,7 @@ export class FpsRoom {
     if (q?.hp && !q.away) {
       const x=q.x-p.x,z=q.z-p.z,d=Math.sqrt(x*x+z*z)||1;
       const strafe=Math.sin(t*.09+p.id);
-      const range=p.role==="Rusher"?3:p.role==="Sniper"?18:p.role==="Anchor"?10:6;
+      const range=p.weapon===wire.KNIFE?.8:p.role==="Rusher"?3:p.role==="Sniper"?18:p.role==="Anchor"?10:6;
       if (this.mode!=="hardpoint" && this.mode!=="domination" && (!this.br || distance2(p,this.ring)<this.ring.radius**2*.7)) {
         const advance=clamp((d-range)/4,-1,1);
         dx=(x*advance-z*strafe)/d; dz=(z*advance+x*strafe)/d;
@@ -981,15 +987,20 @@ export class FpsRoom {
         input.buttons=B.crouch;
         for (const n of node.links) if (!visible(this.map,n,q,this.smokes)) { dx=n.x-p.x; dz=n.z-p.z; break; }
       }
-      const dy=q.y+(q.crouch?.75:1.21)-p.y-(p.crouch?1.1:1.62);
+      if (this.skill.id==="expert" && !p.slideCooldown && d>10 && t%90===p.id%90) input.buttons=B.sprint|B.crouch;
+      if (this.skill.id==="expert" && p.grenade && t>=p.react && d>8 && d<14 && t%90===p.id%90 && this.terms.weapons!=="knives" && visible(this.map,p,q,this.smokes)) {
+        p.grenade--; this.throwGrenade(p,p.id%2?wire.UTILITY.flash:wire.UTILITY.smoke);
+      }
+      const high=this.terms.headshots || (p.id+t)%100<this.skill.head*100;
+      const dy=q.y+(high?(q.crouch?1.04:1.64):(q.crouch?.75:1.21))-p.y-(p.crouch?1.1:1.62);
       p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(dy,d);
       if (t>=p.react && t>=p.nextShot && !p.reloadEnd && visible(this.map,p,q,this.smokes)) {
-        const s=this.botRay, spread=(p.role==="Sniper"?.041:.095)*p.stats.spread;
+        const s=this.botRay, spread=(p.role==="Sniper"?1.1:2.55)*this.skill.error*p.stats.spread;
         s.ox=p.x; s.oy=p.y+(p.crouch?1.1:1.62); s.oz=p.z;
         s.dx=x/d+(this.random()-.5)*spread; s.dy=dy/d+(this.random()-.5)*spread;
         s.dz=z/d+(this.random()-.5)*spread; s.weaponSlot=p.weapon;
         s.renderTick=t; s.seq=t;
-        this.shoot(p,s);
+        if (this.shoot(p,s) && ++p.rounds>=this.skill.burst) { p.rounds=0; p.react=t+Math.ceil(this.skill.rest*HZ); }
       }
     } else { p.yaw=Math.atan2(-dx,-dz); p.pitch=0; }
     input.moveX=dx; input.moveZ=dz;
@@ -1016,7 +1027,7 @@ export class FpsRoom {
         const mask=this.owners[0]|this.owners[1]<<2|this.owners[2]<<4;
         if (mask!==this.zoneMask) { this.zoneMask=mask; this.event(E.ZONES,0,0,mask); }
       }
-      if (Math.max(this.alphaScore,this.bravoScore)>=modes[this.mode].goal)
+      if (Math.max(this.alphaScore,this.bravoScore)>=this.terms.goal)
         this.finish(this.alphaScore===this.bravoScore?0:this.alphaScore>this.bravoScore?1:2);
     }
     if (this.br && this.dropStart!==null) {
@@ -1116,7 +1127,7 @@ export class FpsRoom {
       if (!p.hp && !this.br && p.respawn<=t) this.spawn(p);
       if (p.hp) {
         p.stim=p.stimEnd>t;
-        if (p.hp<100 && t>=p.regenAt) {
+        if (this.terms.regen && p.hp<this.terms.health && t>=p.regenAt) {
           p.healUnits+=25;
           if (p.healUnits>=HZ) { p.hp++; p.healUnits-=HZ; }
         }
@@ -1139,7 +1150,7 @@ export class FpsRoom {
       const {box}=this.covers.shift();
       this.map.boxes.splice(this.map.boxes.indexOf(box),1);
     }
-    this.timeLeftSec=modes[this.mode].seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
+    this.timeLeftSec=this.terms.minutes===0?65535:this.terms.seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
     this.grenades(); this.objectives();
     this.snapshots();
   }

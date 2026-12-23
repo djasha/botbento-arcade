@@ -1,7 +1,11 @@
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
-import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
+import { owns, resetSettings } from "./profile.js";
+import { assets } from "./assets.js";
+import { drawFinish } from "./finishes.js";
+import { CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
+import { rulesForm, readRules } from "./rules.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
 import { crest, logo } from "./brand.js";
@@ -12,21 +16,25 @@ const choice = (id, name = cap(id)) => ({id, name});
 const options = ids => ids.map(id => choice(id));
 const pages = {home:"Play",loadout:"Loadout",career:"Career",settings:"Settings"};
 const groups = {
-  Display: [
+  Graphics: [
+    ["aa","Anti-aliasing"],["sharpness","Sharpness",0,1,.01],
     ["graphics","Graphics",["auto","low","medium","high","ultra"]], ["scale","Resolution",.5,1,.05], ["shadows","Shadows"], ["bloom","Bloom"],
-    ["fov","Field of view",75,115,1], ["overlay","FPS / ping"], ["numbers","Damage numbers"], ["motion","Reduced motion"],
+    ["fov","Field of view",75,115,1],
   ],
-  Controls: [
+  "Gameplay & HUD":[["crosshair","Crosshair",["white","mint","gold","off"]], ["overlay","FPS / ping"], ["numbers","Damage numbers"], ["motion","Reduced motion"],
+  ],
+  "Controls & shortcuts": [
+    ["touchSens","Touch sensitivity",.1,5,.05],
     ["mouse","Mouse sensitivity",.01,20,.01], ["adsMouse","ADS multiplier",.1,2,.05], ["invertY","Invert Y"],
     ["autoSprint","Always sprint"], ["holdAds","Hold to aim"], ["holdCrouch","Hold to crouch"],
     ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
     ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
   ],
-  Keys: [], Audio: [["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
+  "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
 };
 const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
 const TIPS = [
-  "Slide with C while sprinting. You can aim, fire and jump out of it.", "Jump at a ledge to pull yourself up. Most cover can be climbed.",
+  "Slide with Ctrl while sprinting. You can aim, fire and jump out of it.", "Jump at a ledge to pull yourself up. Most cover can be climbed.",
   "Three eliminations in one life call the UAV. Five give Overclock, seven an Orbital Strike.", "Head, upper body and lower body take different damage. Aim high.",
   "A suppressor keeps you off the enemy radar when you fire.", "Rounds pass through teammates. They will still flinch, so mind your lane.",
   "The olive, watermelon and tatreez finishes are earned with achievements. See Career.", "Crouch behind cover: your hitbox drops with your view.",
@@ -38,14 +46,27 @@ const metrics = [
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
 const pretty = (key,v) => ["scale","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
-const controls = "button:not(:disabled),input:not(:disabled)";
+const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",team:0,status:"",online:true,invited:false};
-  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Display", queue="local", binding, raf, preview, held="", repeat=0;
+  let confirmUntil=0;
+  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held="", repeat=0;
+  el.addEventListener("change",e=>{ if(e.target.dataset.rule) state.rules=readRules(el); });
+  let friends=[],handles="",friendsOpen=false;
+  function presence() {
+    const list=el.querySelector(".bz-friends");
+    if (!list) return;
+    list.replaceChildren();
+    if (!friends.length) {list.textContent=handles?"No friends in open rooms":"Save handles to see open rooms"; return;}
+    for (const {handle,displayName,room} of friends) {
+      const b=document.createElement("button");b.dataset.do="friend:"+room.roomId;
+      b.textContent=displayName+" · @"+handle+" · "+(room.open?"Join":"Watch");list.append(b);
+    }
+  }
   const settings = () => profile.settings;
-  const changed = () => on.change(profile);
+  const changed = (equipment=false) => on.change(profile,equipment);
   const cycles = new Map();
   function cycle(key,title,items,value,set) {
     const index = Math.max(0,items.findIndex(o=>o.id===value));
@@ -64,18 +85,21 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
-      ${local ? picker("difficulty","Bots",options(["easy","standard","expert"])) :
+      ${local ? `<details class="bz-rules"><summary>Match rules · Bots</summary><div>${rulesForm(state.rules)}</div></details>` :
         btn("servers","Server browser","ranked")+picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>
         <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
+      ${!local?`<details class="bz-rules bz-party" ${friendsOpen?"open":""}><summary>Friends Playing Now · ${friends.length}</summary>
+        <section class="bz-friends"></section><input data-friends="1" placeholder="alice, jo, sky" aria-label="Friends’ handles" value="${esc(handles)}">
+        ${btn("contacts","Save handles")}${btn("direct","Direct Invite · New party")}</details>`:""}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"): `<small>${state.invited?"You were invited to room "+esc(state.room)+". Enter a name and join.":"Copy an invite and send it to a friend, or leave the code blank for a quick match."}</small>`}</div></section>`;
   }
   function reward(c,career=false) {
-    const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=unlocked(c.id,profile.stats);
+    const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=owns(c.id,profile);
     const pct=a?progress(a,profile.stats):1;
-    const swatch=`<i class="swatch" style="background:rgb(${(c.tint||[.5,.55,.55]).map(n=>Math.round(n*255)).join(",")})"></i>`;
+    const swatch='<canvas aria-hidden="true" class="swatch" width="256" height="64" data-skin="'+c.id+'"></canvas>';
     const detail=a?`<small>${a.note}</small><div class="track"><i class="gain" style="width:${100*pct}%"></i></div>
-      <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>As issued</small>";
+      <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>"+(c.note??"Standard collection")+"</small>";
     if(career) return `<div>${swatch}<strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
     return btn("finish:"+c.id,swatch+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
       `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
@@ -89,7 +113,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       const chosen=list.find(l=>l.id===profile.look)||list[0];
       title=chosen?.name;
       if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, press E for your ability and X to cycle grenades.</small></div>`;
-      tools=cycle("look","Operator",list,profile.look,v=>profile.look=v);
+      tools=cycle("look","Default character",list,profile.look,v=>profile.look=v);
     } else {
       title=WEAPONS[id].name;
       const group=category||WEAPONS[id].class;
@@ -101,14 +125,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
       else for (const key of SLOTS) {
         const list=ATTACHMENTS[key].filter(o=>allows(id,key,o.id));
-        tools+=cycle(key,cap(key),list,build[key],v=>build[key]=v);
+        tools+=cycle(key,({optic:"◎ ",muzzle:"◉ ",underbarrel:"◩ ",magazine:"▥ "})[key]+cap(key),list,build[key],v=>build[key]=v);
         tools+='<small>'+esc(list.find(o=>o.id===build[key])?.note)+'</small>';
       }
       const base=tune(id), current=tune(id,build);
       const pellets=current.pellets;
       stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper",current.damage],["Lower",current.lower]].map(([name,value])=>{
         const shots=Math.ceil(100/(value*pellets));
-        return `<span>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
+        return `<span class="zone-stat"><i style="width:${value/current.head*100}%"></i>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
       }).join("")}</div>`;
       stats+=metrics.map(([name,get,max,unit="",lower])=>{
         const a=get(base),b=get(current); max=Math.max(max,a,b); const start=Math.min(a,b)/max*100;
@@ -125,16 +149,19 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function settingsPage() {
     const s=settings();
-    const rows=group==="Keys"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
+    const shortcuts=group==="Controls & shortcuts"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
       `<span>${esc(cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
-      groups[group].map(([key,title,min,max,step])=>{
+      "";
+    const rows=groups[group].map(([key,title,min,max,step])=>{
         const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
         if(Array.isArray(min)) return cycle(key,title,options(min),val,v=>s[key]=v);
         if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
         return `<label class="setting">${title}<input type="range" min="${min??0}" max="${max??1}" step="${step??.01}" value="${Number(val)}" data-range="${key}"><output>${esc(pretty(key,val))}</output></label>`;
       }).join("");
+    const resets='<div class="bz-resets">'+(shortcuts?btn("reset:controls","Reset Controls to Default"):"")+
+      btn("reset:all",confirmUntil>Date.now()?"Confirm reset of all settings":"Reset All Settings to Default","loss")+"</div>";
     return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
-      ${group==="Keys"?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}</section>`;
+      ${resets}${shortcuts?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}${shortcuts}</section>`;
   }
   function career() {
     const {rank,into,need}=rankOf(profile.xp),s=profile.stats;
@@ -144,7 +171,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="stitch"></div><h3>Achievements</h3><div class="finishes">${CAMOS.filter(c=>c.need).map(c=>reward(c,true)).join("")}</div></section>`;
   }
   function pause() {
-    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${state.share?btn("invite","Invite in BotBento Chat")+btn("watch","Copy spectator link")+(state.calls?btn("call","Start BotBento call"):""):""}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
+    const operator=cycle("look","Default character",looks.map(l=>typeof l==="string"?choice(l):l),profile.look,v=>profile.look=v);
+    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${state.share?btn("invite","Invite in BotBento Chat")+btn("watch","Copy spectator link")+(state.calls?btn("call","Start BotBento call"):""):""}${operator}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
   }
   let trip=null;
   function loading() {
@@ -155,7 +183,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
     if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
     const load=profile.loadout, weapon=load[slot];
-    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.getBoundingClientRect()}:slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
     on.preview(preview);
   }
   const observer=new ResizeObserver(syncPreview);
@@ -169,6 +197,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
+    const party=el.querySelector(".bz-party");
+    if (party) {party.ontoggle=()=>{friendsOpen=party.open;};presence();}
     const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
@@ -193,7 +224,24 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function act(action,dir=1) {
     const [op,id]=action.split(":"), {mode,map,difficulty,room}=state;
     status(""); binding=null;
+    if (action!=="reset:all") confirmUntil=0;
     switch(op) {
+      case "reset":
+        if (id==="all" && Date.now()>=confirmUntil) {
+          confirmUntil=Date.now()+4500;
+          setTimeout(()=>{
+            if (screen==="settings" && confirmUntil && Date.now()>=confirmUntil) {
+              confirmUntil=0;
+              const b=el.querySelector('[data-do="reset:all"]');
+              if (b) b.textContent="Reset All Settings to Default";
+            }
+          },4550);
+          break;
+        }
+        confirmUntil=0;
+        profile.settings=resetSettings(profile.settings,id==="controls");changed();
+        status(id==="all"?"All settings restored":"Controls restored");
+        break;
       case "char": if(state.room.length<24) state.room+=id; break;
       case "erase": state.room=state.room.slice(0,-1); break;
       case "done": editing=false; break;
@@ -202,19 +250,22 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "slot": slot=id; category=null; pane="guns"; break;
       case "pane": pane=id; break;
       case "class": slot="primary"; category=id; break;
-      case "gun": profile.loadout[slot]=id; changed(); break;
+      case "gun": profile.loadout[slot]=id; changed(true); break;
       case "finish":
-        if(!unlocked(id,profile.stats)) return;
-        profile.loadout.camos[profile.loadout[slot]]=id; changed(); break;
+        if(!owns(id,profile)) return;
+        profile.loadout.camos[profile.loadout[slot]]=id; changed(true); break;
       case "group": group=id; break;
-      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team"].includes(id)) changed(); break;
+      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "copy": return copy();
+      case "contacts": return on.contacts(el.querySelector("[data-friends]").value);
+      case "direct": return on.servers({direct:true,map,mode});
+      case "friend": return on.servers({room:id,watch:!friends.find(f=>f.room.roomId===id)?.room.open});
       case "servers": return on.servers();
       case "invite": case "watch": case "call": return on.share(action);
       case "online": return on.online({mode,map,room,team:state.team});
-      case "play": return on.play({mode,map,difficulty});
+      case "play": return on.play({mode,map,difficulty,rules:readRules(el)});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }
     if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
@@ -228,6 +279,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(key) {
       settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
     } else {
+      if(n.dataset.rule || n.dataset.friends) return;
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
       state.room=n.value.replace(/[^\w-]/g,""); state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
     }
@@ -283,6 +335,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       e.preventDefault(); if(e.repeat||!e.code) return;
       rebind(e.code); return;
     }
+    if (e.target.tagName==="SELECT") return;
+    if (e.key==="Enter" && e.target.dataset?.friends) {e.preventDefault();act("contacts");return;}
     if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
     if(e.key==="Tab") {
       const list=[...el.querySelectorAll(controls)],i=list.indexOf(document.activeElement);
@@ -329,5 +383,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   /** Full-screen card while a match is prepared: { map, mode }. */
   function load(next) { trip=next; open("loading"); }
-  return {el,open,close,update,load,dispose(){close(); el.remove();}};
+  return {el,open,close,update,load,
+    friends(list,value){
+      friends=list;handles=value;
+      const header=el.querySelector(".bz-party summary"), field=el.querySelector("[data-friends]");
+      if(header) header.textContent="Friends Playing Now · "+list.length;
+      if(field && document.activeElement!==field)field.value=value;
+      presence();
+    },dispose(){close(); el.remove();}};
 }

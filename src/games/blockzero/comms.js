@@ -31,6 +31,8 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
   if (net.voiceMode==="all") channel=VOICE.ALL;
   let pending=false,enabled=false,deafened=false,openMic=false,pressed=false,speaking=false;
   let error="",destroyed=false,listenOnly=false;
+  const volumes=new Map();
+  let level=0,mutedSelf=false;
   const active=()=>enabled && !deafened;
   const publish=()=>net.setVoiceState({enabled:active(),channel,speaking});
   function drop(id) {
@@ -130,6 +132,7 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
     if (canReceive) pc.ontrack=({track})=>{
       if (peers.get(id)!==link || track.kind!=="audio") return;
       const audio=link.audio??=new Audio();
+      audio.volume=volumes.get(id)??1;
       audio.srcObject=new MediaStream([track]);
       audio.play().catch(()=>{ if (peers.get(id)===link) { error="Tap to hear voice"; onChange(); } });
     };
@@ -189,9 +192,9 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
     speaking=value; publish(); onChange();
   }
   function gate() {
-    const sending=active() && (openMic || pressed);
+    const sending=active() && !mutedSelf && (openMic || pressed);
     for (const track of stream?.getAudioTracks()??[]) track.enabled=sending;
-    if (!sending) indicate(false);
+    if (!sending) {level=0;indicate(false);}
   }
   function releaseMic() {
     clearInterval(timer);
@@ -199,7 +202,7 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
     context?.close().catch(noop);
     stopTracks(stream);
     stream=context=source=meter=null;
-    speaking=pressed=false;
+    level=0; speaking=pressed=false;
   }
   function disable() {
     epoch++; pending=false; enabled=false; clearInterval(statsTimer);
@@ -235,7 +238,8 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
           meter.getFloatTimeDomainData(samples);
           let energy=0;
           for (const v of samples) energy+=v*v;
-          if (Math.sqrt(energy/samples.length)>.025) hold=4;
+          level=Math.min(1,Math.sqrt(energy/samples.length)*6);
+          if (level>.15) hold=4;
           indicate(hold>0);
           if (hold) hold--;
         },60);
@@ -298,6 +302,11 @@ export function createVoiceController({net,rtcConfig={},fetchImpl,onChange=noop}
   }});
   return {
     enableVoice,setChannel,setDeafened,toggleMute,resumeAudio,
+    get level(){return level;}, get selfMuted(){return mutedSelf;},
+    setSelfMuted(value){mutedSelf=!!value; pressed=false; gate();onChange();},
+    volume(id){return volumes.get(id)??1;},
+    setVolume(id,v){if (!Number.isFinite(v)) return; v=Math.min(1,Math.max(0,v)); volumes.set(id,v);
+      const audio=peers.get(id)?.audio; if (audio) audio.volume=v;},
     setPushToTalk(value) { pressed=!!value && active(); gate(); },
     setOpenMic(value) { openMic=!!value; gate(); onChange(); },
     isMuted:id=>muted.has(id),

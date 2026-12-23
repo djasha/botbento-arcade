@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { dressLevel } from "./dressing.js";
+import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
 const lum = "dot(%,vec3(.2126,.7152,.0722))";
@@ -804,6 +805,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       fragmentShader: kit ? airFragment : "varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.5,1.12,.74),a*.34*smoothstep(.5,.12,d));}" }));
     dust.frustumCulled = false; group.add(dust); owned.push(dust);
   }
+  palestine(group,manifest.id,breeze,owned);
   if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
   // The light is fixed. Refresh moving shadows at 60 Hz independently of
   // camera speed. Force a new pass whenever the map or shadow size changes.

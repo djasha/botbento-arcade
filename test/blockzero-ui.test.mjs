@@ -52,14 +52,18 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     click("class:ar"); click("gun:bx14"); click("pane:parts"); click("cycle:magazine");
     check(preview.weapon==="bx14"&&preview.build.magazine==="extended"&&preview.rect.width>0,"weapon preview");
     click("pane:finishes"); click("finish:carbon");
-    check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===16,"achievement lock");
+    check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===25&&root.querySelectorAll(".finish canvas").length===25,"achievement lock");
     profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
     click("page:settings"); check(preview===null,"preview cleared");
-    click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");
-    click("group:Keys"); click("bind:jump");
+    click("group:Gameplay & HUD"); click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");
+    click("group:Controls & shortcuts"); click("bind:jump");
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"r",code:"KeyR"}));
     check(profile.settings.keys.jump==="KeyR"&&profile.settings.keys.reload==="Space","swap");
+    click("reset:controls");check(!profile.settings.keys.jump&&profile.settings.numbers===false,"controls only");
+    click("reset:all");check(!profile.settings.numbers,"confirm required");
+    click("reset:all");check(profile.settings.numbers,"settings reset");
+    click("page:home");check(preview.gun==="bx14"&&preview.camo==="carbon"&&preview.build.magazine==="extended","hero kit");
     lobby.close();
     const hud=createHud(root,{label,touch:false});
     const v={alive:true,hp:85,team:1,me:1,mode:"tdm",time:65,score:[8,9],goal:50,ranking:[{id:1,name:"<img>",team:1,kills:2,deaths:1,assists:0,score:200}],

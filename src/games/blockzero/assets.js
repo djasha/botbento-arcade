@@ -5,6 +5,26 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
 
 const pack = {};
+let anisotropy=1;
+export function textureQuality(renderer,...sources) {
+  if (!renderer?.capabilities?.getMaxAnisotropy) return;
+  anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());
+  for (const source of sources) {
+    if (source?.isTexture) filter(source);
+    else source?.traverse?.(m=>{
+      for (const mat of [m.material].flat()) if (mat) {
+        for (const t of Object.values(mat)) if (t?.isTexture) filter(t);
+        for (const u of Object.values(mat.uniforms??{})) if (u.value?.isTexture) filter(u.value);
+      }
+    });
+  }
+}
+export function filter(t) {
+  if (t.isRenderTargetTexture || t.isDataTexture || t.isCompressedTexture || t.isDepthTexture) return;
+  if (t.anisotropy===anisotropy && t.generateMipmaps && t.minFilter===THREE.LinearMipmapLinearFilter) return;
+  t.anisotropy=anisotropy; t.generateMipmaps=true;
+  t.minFilter=THREE.LinearMipmapLinearFilter; t.needsUpdate=true;
+}
 let art, essential;
 const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, document.baseURI).href;
 export const fileUrl = file;
@@ -31,7 +51,7 @@ export async function loadMapArt(id, manifest) {
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   return { id, scene, light: lightmap, sky: dome, hdr: probe, vista, props, facades, clouds };
 }
-export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
+export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); g.traverse(o=>{if(o.material) for(const t of Object.values(o.material)) if(t?.isTexture)filter(t);}); pack[id] = g; return g; });
 /** Loads what the first frame needs. Remaining guns follow in the background. */
 export function prepareAssets(loadout = {}) {
   if (!canStream()) return Promise.resolve(null);

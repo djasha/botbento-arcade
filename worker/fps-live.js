@@ -25,8 +25,8 @@ const nameOf = text => Array.from(wire.cleanChat(text)).slice(0, 16).join("").tr
 const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround(p[k]); };
 
 export class LiveRoom extends FpsRoom {
-  configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, random = Math.random, now = Date.now } = {}) {
-    if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, random, now }); }
+  configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
+    if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, rules, visibility, random, now }); }
     this.world = mapWorld(typeof map === "string" ? map : map.id);
     Object.assign(this, { rate: FPS, map: { id: this.world.id }, layout: { id: this.world.id }, mode, room, random, now, botFill, voiceMode, br: false, solo: !MODES[mode].teams, covers: [], smokes: [], frags: [], voiceVersion: 0, ended: false, idleSince: null, serverTick: 0, round: 0 });
     this.seats = Math.min(24, Math.max(2, Math.trunc(targetPlayers ?? maxPlayers ?? MODES[mode].size))); this.maxPlayers = this.seats; this.targetPlayers = this.seats;
@@ -108,7 +108,7 @@ export class LiveRoom extends FpsRoom {
     if (type === C2S_ENTER) {
       const info = decodeJson(v); if (!info) return this.disconnect(socket, 4000, "Invalid packet");
       if (!c.joined) return this.join(c, { ...info, type: C2S_ENTER, team: info.team === 1 || info.team === 2 ? info.team : 0 });
-      if (!seat) return; seat.loadout = cleanLoadout(info.loadout); seat.p.nextLoadout = seat.loadout; if (Number.isInteger(info.look) && info.look >= 0 && info.look < LOOKS && info.look !== seat.look) { seat.look = info.look; seat.sent = null; } return;
+      if (!seat) return; seat.loadout = cleanLoadout(info.loadout); this.match.equip(seat.p,seat.loadout); if (Number.isInteger(info.look) && info.look >= 0 && info.look < LOOKS && info.look !== seat.look) { seat.look = info.look; seat.sent = null; } return;
     }
     const batch = decodeCommands(v); if (!batch || !c.joined) return this.disconnect(socket, 4000, "Invalid packet"); if (!seat) return;
     batch.list.forEach((cmd, i) => { const seq = batch.first + i; if (seq > (seat.queue.at(-1)?.seq ?? seat.ack) && seat.queue.length < HZ * 1.5) seat.queue.push({ seq, cmd, life: batch.life, view: batch.view + i }); });
