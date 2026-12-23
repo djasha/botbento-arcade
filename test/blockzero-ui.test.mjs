@@ -71,7 +71,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     kind="pad"; hud.device("gamepad"); check(get("kbd").textContent==="Y","gamepad");
     hud.event({type:"friendly"}); hud.update(v,.01); check(get(".prompt p").textContent.includes("hold fire"),"warning");
     hud.event({type:"hit",zone:"lower",damage:24,id:1,target:2});
-    check(get(".amount").textContent==="24"&&get(".hit").style.transform.includes("0.68"),"lower hit");
+    check(get(".amount").textContent==="24"&&get(".hit").style.transform.includes("0.72"),"lower hit");
     hud.update(v,.6); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
     check(get(".amount").hidden,"damage disabled");
     hud.event({type:"hit",zone:"head",id:2,target:1,dead:true});
@@ -84,7 +84,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(get(".earned").textContent.includes("Gold leaf"),"end reward");
     hud.dispose(); lobby.dispose(); check(!get(".bz"),"cleanup");
   `;
-  const bundle = await build({configFile:false,logLevel:"silent",plugins:[{
+  const bundle = await build({configFile:false,logLevel:"silent",define:{__ART_VERSION__:'"test"'},plugins:[{
     name:"blockzero-test",resolveId:id=>id.endsWith("ui-test")?"\0ui-test":null,load:id=>id==="\0ui-test"?entry:null,
   }],build:{write:false,lib:{entry:"ui-test",formats:["iife"],name:"BlockZeroTest"}}});
   const dir=mkdtempSync(join(tmpdir(),"bz-ui-"));

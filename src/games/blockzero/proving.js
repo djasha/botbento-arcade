@@ -121,6 +121,8 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
 export function botPolicy(s, skill = .5) {
   if (!s.alive) return { x: 0, y: 0, action: false, alt: false };
   const t = s.target; if (!t) return { x: 0, y: skill < .25 && s.tick % 240 < 90 ? 0 : 1, action: false, alt: skill > .7 && s.nearest > 14 };
-  const sway = Math.floor(s.tick / (skill > .7 ? 26 : 44)) % 2 ? 1 : -1, ready = t.off < (skill > .7 ? .05 : skill > .3 ? .1 : .22);
-  return { x: skill < .25 ? 0 : sway, y: s.reloading ? -1 : t.distance > (skill > .7 ? 13 : 18) ? 1 : 0, action: ready && !s.reloading, alt: skill > .3 && t.distance > 6 };
+  const sharp = skill > .7, sway = Math.floor(s.tick / (sharp ? 26 : 44)) % 2 ? 1 : -1, hurt = sharp && s.hp < 40;
+  const ready = !s.reloading && t.off < (sharp ? .1 : skill > .3 ? .1 : .22);
+  // A sharp pilot plants to shoot and only strafes while it cannot.
+  return { x: skill < .25 || sharp && ready && !hurt ? 0 : sway, y: s.reloading || hurt ? -1 : t.distance > (sharp ? 13 : 18) ? 1 : 0, action: ready, alt: skill > .3 && t.distance > (sharp ? 3 : 6) };
 }

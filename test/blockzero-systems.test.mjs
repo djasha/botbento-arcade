@@ -43,10 +43,11 @@ test("keyboard, pointer fallback, edge latching, wheel, labels and blur", async 
   for (const code of ["KeyW","ShiftLeft","KeyH","KeyF","ControlLeft","Space","KeyG","Digit2","Digit5","Tab","Enter","Escape"]) win.send("keydown",{code});
   win.send("keyup",{code:"Space"});
   for (const button of [0,2]) element.send("mousedown",{button});
+  doc.send("mousemove",{movementX:900,movementY:-400}); await new Promise(done=>setTimeout(done,90));
   doc.send("mousemove",{movementX:20,movementY:-10});
   const a = input.sample(.016);
   assert.equal(a.moveZ,1); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,2);
-  assert.ok(a.look[0]<0 && a.look[1]>0);
+  assert.ok(a.look[0]<0 && a.look[1]>0 && a.look[0]>-.2,"the jump right after a pointer lock is dropped");
   assert.equal(input.sample(.016),a); assert.equal(a.buttons,251); assert.equal(a.slot,-1); assert.equal(a.streak,-1);
   element.send("wheel",{deltaY:1}); assert.equal(input.sample(.016).slot,0);
   win.send("blur"); assert.equal(input.sample(.016).buttons,0); assert.equal(a.moveZ,0);
