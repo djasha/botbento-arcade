@@ -11,8 +11,8 @@ import glb
 LM = 2048
 # surface: (diffuse, normal, metres per tile, pixels, roughness, tintable, rotate)
 SURFACES = {
-    "siding": ("white_planks_clean", 1.9, 768, .62, True, True), "stucco": ("white_stucco", 2.2, 512, .9, True, False), "roof": ("grey_roof_tiles", 2.6, 768, .85, True, True),
-    "asphalt": ("asphalt_02", 4.2, 1024, .88, False, False), "sand": ("gravelly_sand", 3.4, 1024, .95, False, False), "grass": ("sparse_grass", 2.8, 1024, .95, False, False),
+    "siding": ("white_planks_clean", 1.9, 768, .62, True, True), "stucco": ("white_stucco", 2.2, 512, .9, True, False), "roof": ("grey_roof_tiles", 2.6, 512, .85, True, True),
+    "asphalt": ("asphalt_02", 4.2, 768, .88, False, False), "sand": ("gravelly_sand", 3.4, 768, .95, False, False), "grass": ("sparse_grass", 2.8, 768, .95, False, False),
     "paving": ("concrete_pavement", 2.6, 768, .85, False, False), "laminate": ("laminate_floor_02", 2.4, 768, .45, False, False), "herring": ("herringbone_parquet", 2.0, 768, .42, False, False),
     "tile": ("long_white_tiles", 1.5, 512, .3, False, False), "planks": ("weathered_planks", 1.9, 768, .85, True, False), "oak": ("oak_wood_planks", 1.6, 768, .6, False, False),
     "concrete": ("concrete_floor_worn_001", 2.4, 512, .88, True, False), "patio": ("patio_tiles", 2.4, 512, .7, False, False), "corrugated": ("corrugated_iron_02", 1.6, 512, .5, True, True), "fabric": ("fabric_pattern_07", .8, 512, .95, True, False)}
@@ -20,7 +20,7 @@ ALIAS = {"crate": "oak", "deck": "planks"}
 # Untextured finishes share one material; vertex alpha stores roughness and metal.
 FINISH = {"paint": (.38, 0), "metal": (.34, 1), "rubber": (.72, 0), "glassdark": (.08, 0)}
 GLOW = {"emissive": 5.0, "neon": 7.0, "screen": 2.0}
-TARGET = dict(covered_car=3600, sofa_02=1700, sofa_03=1700, quiver_tree_01=2400, quiver_tree_02=2400, wild_rooibos_bush=800, potted_plant_01=1200, potted_plant_02=1200, outdoor_table_chair_set_01=1500, mid_century_lounge_chair=1500, portable_generator=1600, rock_07=260, rock_09=260, wooden_military_crate=420, metal_office_desk=700, drawer_cabinet=600, metal_tool_chest=700, modern_wooden_cabinet=600, barrel_03=500, concrete_road_barrier_02=500, plastic_crate_01=500, cardboard_box_01=240, metal_trash_can=700, ammo_box=400, dining_table=500)
+TARGET = dict(covered_car=2800, sofa_02=1300, sofa_03=1300, quiver_tree_01=1700, quiver_tree_02=1700, wild_rooibos_bush=800, potted_plant_01=900, potted_plant_02=900, outdoor_table_chair_set_01=1300, mid_century_lounge_chair=1100, portable_generator=1200, rock_07=260, rock_09=260, wooden_military_crate=420, metal_office_desk=700, drawer_cabinet=600, metal_tool_chest=700, modern_wooden_cabinet=600, barrel_03=500, concrete_road_barrier_02=500, plastic_crate_01=500, cardboard_box_01=240, metal_trash_can=700, ammo_box=400, dining_table=500)
 CELLS = dict(covered_car=4, sofa_02=4, sofa_03=4, wild_rooibos_bush=4, quiver_tree_01=3, quiver_tree_02=3, concrete_road_barrier_02=3, wooden_military_crate=3)
 
 
@@ -418,7 +418,7 @@ def bake(objects, sky, m, lights, out, samples):
 
 def encode_light(total, target, scale, work):
     a = np.clip(total / scale, 0, 1); a = np.where(a <= .0031308, a * 12.92, 1.055 * np.power(np.maximum(a, 1e-6), 1 / 2.4) - .055)
-    webp(a[::-1], target, 84, None, "-sharp_yuv")
+    webp(a[::-1], target, 78, None, "-sharp_yuv")
 
 
 def sky_panorama(source, target, work, turn):
@@ -440,7 +440,7 @@ def build(source, out, work, samples=256, reuse=False):
     far_field(M); print("TOTAL faces", len(M.f), "charts", len(M.charts), "materials", mats)
     files = []
     for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 1024)):
-        webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 70, "nor": 62, "arm": 45}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
+        webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 66, "nor": 58, "arm": 42}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
     tex = prepare_textures(source, work); spots = pack(M.charts); made = [make_material(name, tex, files) for name in mats]; parts = []
     for name, S in split(M):
         o = to_object(S, spots, name); parts.append(o); print("PART", name, len(S.f))

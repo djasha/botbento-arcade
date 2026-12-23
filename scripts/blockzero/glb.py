@@ -62,6 +62,17 @@ class Writer:
         if parent is None: s.j["scenes"][0]["nodes"].append(i)
         else: s.j["nodes"][parent].setdefault("children", []).append(i)
         return i
+    def skinned(s, name, v, n, uv, joints, weights, index, mat, bones, parents, inverse):
+        """Skinned mesh with float positions; gltf-transform quantises it with the bind matrices."""
+        flat = np.concatenate([np.round(v * 1e5), np.round(n * 127), np.round(uv * 65535), joints, np.round(weights * 255)], 1).astype(np.int64); uniq, first, back = np.unique(flat, axis=0, return_index=True, return_inverse=True); index = np.asarray(back).reshape(-1)[np.asarray(index).ravel()]
+        w = np.round(weights[first] * 255).astype(np.int64); w[:, 0] += 255 - w.sum(1); a = dict(POSITION=s.accessor(v[first].astype(np.float32), "VEC3", 5126, bounds=True), NORMAL=s.accessor(np.round(n[first] * 127).astype(np.int8), "VEC3", 5120, True), TEXCOORD_0=s.accessor(np.round(np.clip(uv[first], 0, 1) * 65535).astype(np.uint16), "VEC2", 5123, True), JOINTS_0=s.accessor(joints[first].astype(np.uint8), "VEC4", 5121), WEIGHTS_0=s.accessor(w.astype(np.uint8), "VEC4", 5121, True))
+        s.j["meshes"].append(dict(name=name, primitives=[dict(attributes=a, indices=s.accessor(index.astype(np.uint16), "SCALAR", 5123, target=34963), material=mat)])); start = len(s.j["nodes"]); locals_ = {}
+        for i, (b, p) in enumerate(zip(bones, parents)):
+            world = np.linalg.inv(inverse[i]); at = world[:3, 3] - (np.linalg.inv(inverse[p])[:3, 3] if p >= 0 else 0); s.j["nodes"].append(dict(name=b, translation=at.tolist()))
+        for i, p in enumerate(parents):
+            if p >= 0: s.j["nodes"][start + p].setdefault("children", []).append(start + i)
+            else: s.j["scenes"][0]["nodes"].append(start + i)
+        s.j["skins"] = [dict(joints=[start + i for i in range(len(bones))], inverseBindMatrices=s.accessor(np.array(inverse).transpose(0, 2, 1).reshape(-1, 16).astype(np.float32), "MAT4", 5126, target=None))]; s.j["nodes"].append(dict(name=name, mesh=len(s.j["meshes"]) - 1, skin=0)); s.j["scenes"][0]["nodes"].append(len(s.j["nodes"]) - 1); print("SKINNED", name, len(index) // 3, "tris", len(uniq), "verts")
     def empty(s, name, p=(0, 0, 0), parent=None, extra=None):
         node = dict(name=name, translation=[float(q) for q in p])
         if extra: node["extras"] = extra

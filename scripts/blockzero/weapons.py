@@ -1,0 +1,328 @@
+"""Builds Block Zero weapons and attachments from CC0 sources: splits moving parts,
+paints procedural PBR finishes, bakes bevelled normals, edge wear and occlusion to
+one texture set per gun, and derives a light third-person version of every gun.
+
+Canonical space while building: +y is the muzzle, +z is up, metres, origin at the
+firing hand. The GLB writer turns that into three.js space (muzzle toward -z)."""
+import bpy, bmesh, math, os
+import numpy as np
+from mathutils import Matrix, Vector, Euler
+import glb
+from world import webp
+
+# name: colour, roughness, metalness, edge wear, grain, takes camo
+FINISH = dict(
+    graphite=((.055, .058, .066), .52, .0, .35, .5, 1), receiver=((.075, .078, .086), .40, .85, .75, .35, 1), steel=((.34, .35, .37), .30, 1, .5, .2, 0), dark=((.025, .026, .03), .62, .0, .25, .5, 0),
+    sand=((.36, .265, .165), .58, .0, .4, .55, 1), cream=((.64, .57, .47), .44, .0, .5, .35, 1), coral=((.72, .13, .06), .42, .0, .5, .35, 1), teal=((.03, .25, .27), .45, .0, .5, .4, 1), slate=((.095, .125, .13), .50, .0, .45, .5, 1),
+    amber=((.88, .38, .035), .40, .0, .4, .3, 0), walnut=((.20, .075, .028), .42, .0, .45, 1, 1), rubber=((.03, .03, .032), .85, .0, .1, .8, 0), brass=((.80, .52, .20), .26, 1, .3, .2, 0), lens=((.01, .014, .02), .06, .2, 0, 0, 0),
+    cloth=((.085, .098, .092), .93, .0, .05, 1, 0), trouser=((.15, .135, .105), .93, .0, .05, 1, 0), glove=((.032, .034, .038), .74, .0, .12, 1, 0), armour=((.30, .31, .32), .46, .0, .45, .5, 1), webbing=((.055, .056, .054), .88, .0, .1, 1, 0), boot=((.045, .038, .032), .66, .0, .25, .8, 0), visor=((.9, .9, .9), .12, .0, 0, 0, 2))
+AMBER_GLOW = 0
+
+
+def clear(): bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def load(path):
+    before = set(bpy.data.objects)
+    if path.endswith("fbx"): bpy.ops.import_scene.fbx(filepath=path)
+    elif path.endswith("gltf") or path.endswith("glb"): bpy.ops.import_scene.gltf(filepath=path)
+    else:
+        with bpy.data.libraries.load(path) as (f, t): t.objects = f.objects
+        for o in t.objects:
+            if o: bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update(); return [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+
+
+class Soup:
+    """Triangle soup with part, finish and optional source UV per face."""
+    def __init__(s): s.v, s.f, s.part, s.fin, s.uv = [], [], [], [], []
+    def add(s, verts, faces, part, fin, uv=None):
+        b = len(s.v); s.v += [tuple(v) for v in verts]
+        for i, f in enumerate(faces): s.f.append(tuple(b + k for k in f)); s.part.append(part(f) if callable(part) else part); s.fin.append(fin(f) if callable(fin) else fin); s.uv.append(uv[i] if uv else None)
+
+
+def take(S, o, M, part, fin, subsurf=1, limit=None, textured=False):
+    """Copies an evaluated object. part and fin may be functions of the canonical face centre."""
+    for m in o.modifiers:
+        if m.type == "SUBSURF": m.levels = m.render_levels = subsurf
+        if m.type in ("BEVEL", "NODES", "WEIGHTED_NORMAL", "EDGE_SPLIT"): m.show_viewport = m.show_render = False
+    bpy.context.view_layer.update(); ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = bpy.data.meshes.new_from_object(ev); bm = bmesh.new(); bm.from_mesh(me); T = M @ o.matrix_world
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5 / max(1e-9, T.median_scale)); bmesh.ops.triangulate(bm, faces=bm.faces)
+    if limit and len(bm.faces) > limit:
+        t = bpy.data.meshes.new("d"); bm.to_mesh(t); q = bpy.data.objects.new("d", t); bpy.context.scene.collection.objects.link(q); d = q.modifiers.new("d", "DECIMATE"); d.ratio = limit / len(bm.faces); bpy.context.view_layer.update()
+        t = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(q); bm.free(); bm = bmesh.new(); bm.from_mesh(t); bmesh.ops.triangulate(bm, faces=bm.faces)
+    V = [T @ v.co for v in bm.verts]; flip = T.to_3x3().determinant() < 0; layer = bm.loops.layers.uv.active; F, U = [], []
+    for f in bm.faces:
+        ids = [l.vert.index for l in f.loops]; uv = [tuple(l[layer].uv) for l in f.loops] if textured and layer else None
+        F.append(tuple(ids[::-1]) if flip else tuple(ids)); U.append(uv[::-1] if flip and uv else uv)
+    mid = lambda f: sum((V[i] for i in f), Vector()) / 3
+    names = [m.name if m else "" for m in me.materials] or [""]; slot = {f: names[min(bf.material_index, len(names) - 1)] for f, bf in zip(F, bm.faces)}
+    pick = lambda q: q if not callable(q) else (lambda f: q(mid(f), slot[f])) if q.__code__.co_argcount == 2 else (lambda f: q(mid(f)))
+    S.add(V, F, pick(part), pick(fin), U if textured else None); bm.free()
+
+
+def prim(S, part, fin, kind, at, size, turn=(0, 0, 0), seg=16, taper=1.0, bevel=0.0):
+    """Box or cylinder (along y) used for sights, rails and small hardware."""
+    bm = bmesh.new()
+    if kind == "box": bmesh.ops.create_cube(bm, size=1); bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+    else: bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=size[0], radius2=size[0] * taper, depth=size[1]); bmesh.ops.rotate(bm, matrix=Matrix.Rotation(-math.pi / 2, 3, "X"), verts=bm.verts)
+    if bevel: bmesh.ops.bevel(bm, geom=[e for e in bm.edges if kind == "box" or e.calc_face_angle(0) > .7], offset=bevel, segments=1, affect="EDGES")
+    bmesh.ops.triangulate(bm, faces=bm.faces); T = Matrix.Translation(at) @ Euler([math.radians(a) for a in turn]).to_matrix().to_4x4()
+    S.add([T @ v.co for v in bm.verts], [tuple(v.index for v in f.verts) for f in bm.faces], part, fin); bm.free()
+
+
+def ringtube(S, part, fin, y0, y1, r0, r1, at=(0, 0), seg=24, inner=None):
+    """Hollow tube along y; used for optics and muzzle devices."""
+    rows = [(y0, r0), (y1, r1), (y1, r1 * inner), (y0, r0 * inner)]; V, F = [], []
+    for y, r in rows: V += [Vector((at[0] + math.cos(i / seg * 2 * math.pi) * r, y, at[1] + math.sin(i / seg * 2 * math.pi) * r)) for i in range(seg)]
+    for j in range(4):
+        for i in range(seg): a, b, c, d = j * seg + i, j * seg + (i + 1) % seg, (j + 1) % 4 * seg + (i + 1) % seg, (j + 1) % 4 * seg + i; F += [(a, c, b), (a, d, c)]
+    S.add(V, F, part, fin)
+
+
+# Materials ------------------------------------------------------------------
+def finish_material(name, tex=None):
+    """Node material exposing three emission-bakeable outputs: colour, ORM and camo mask."""
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; Lk = nt.links.new
+    b = N["Principled BSDF"]; geo = N.new("ShaderNodeNewGeometry"); bev = N.new("ShaderNodeBevel"); bev.samples = 12; bev.inputs[0].default_value = .0011
+    ao = N.new("ShaderNodeAmbientOcclusion"); ao.samples = 24; ao.inputs["Distance"].default_value = .035
+    dot = N.new("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"; Lk(geo.outputs["Normal"], dot.inputs[0]); Lk(bev.outputs[0], dot.inputs[1])
+    edge = N.new("ShaderNodeMapRange"); edge.inputs[1].default_value = .995; edge.inputs[2].default_value = .86; edge.inputs[3].default_value = 0; edge.inputs[4].default_value = 1; Lk(dot.outputs["Value"], edge.inputs[0])
+    tc = N.new("ShaderNodeTexCoord")
+    def noise(scale, detail=6, stretch=None):
+        n = N.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = scale; n.inputs["Detail"].default_value = detail; src = tc.outputs["Object"]
+        if stretch: mp = N.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = stretch; Lk(src, mp.inputs[0]); src = mp.outputs[0]
+        Lk(src, n.inputs["Vector"]); return n.outputs[0]
+    def math_(op, a, b_, clampit=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clampit
+        for i, q in enumerate((a, b_)):
+            if isinstance(q, (int, float)): n.inputs[i].default_value = q
+            else: Lk(q, n.inputs[i])
+        return n.outputs[0]
+    def mix(a, b_, k, mode="MIX"):
+        n = N.new("ShaderNodeMix"); n.data_type = "RGBA"; n.blend_type = mode
+        for i, q in ((0, k), (6, a), (7, b_)):
+            if isinstance(q, (int, float)): n.inputs[i].default_value = q
+            elif isinstance(q, tuple): n.inputs[i].default_value = (*q, 1)
+            else: Lk(q, n.inputs[i])
+        return n.outputs[2]
+    if tex:
+        base, orm, nor = tex; uvn = N.new("ShaderNodeUVMap"); uvn.uv_map = "Source"
+        def img(p, srgb):
+            t = N.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p, check_existing=True); t.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"; Lk(uvn.outputs[0], t.inputs[0]); return t.outputs[0]
+        colour = mix(img(base, True), (.9, .88, .86), .0); sp = N.new("ShaderNodeSeparateColor"); Lk(img(orm, False), sp.inputs[0]); rough, metal, camo = sp.outputs[1], sp.outputs[2], 0.0
+        nm = N.new("ShaderNodeNormalMap"); nm.uv_map = "Source"; Lk(img(nor, False), nm.inputs["Color"]); normal = nm.outputs[0]
+    else:
+        col, rgh, met, wear, grain, camo = FINISH[name]; big, fine = noise(38, 8), noise(900, 3)
+        scratch = noise(60, 5, (9, .7, 9)); mask = math_("MULTIPLY", edge.outputs[0], math_("MULTIPLY", math_("SUBTRACT", scratch, .33, True), 3.2, True)); mask = math_("MULTIPLY", mask, wear * 1.15, True)
+        shade = N.new("ShaderNodeMapRange"); Lk(big, shade.inputs[0]); shade.inputs[1].default_value = .3; shade.inputs[2].default_value = .7; shade.inputs[3].default_value = .80; shade.inputs[4].default_value = 1.14
+        c = tuple(col); vary = N.new("ShaderNodeCombineColor"); [Lk(shade.outputs[0], vary.inputs[i]) for i in range(3)]; base = mix(c, vary.outputs[0], 1.0, "MULTIPLY")
+        if name == "walnut":
+            w = N.new("ShaderNodeTexWave"); w.inputs["Scale"].default_value = 26; w.inputs["Distortion"].default_value = 9; w.inputs["Detail"].default_value = 4; mp = N.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1, .12, 1); Lk(tc.outputs["Object"], mp.inputs[0]); Lk(mp.outputs[0], w.inputs[0]); base = mix(base, (.075, .024, .009), math_("MULTIPLY", w.outputs[1], .72))
+        if name in ("cloth", "trouser"):
+            blot = N.new("ShaderNodeMapRange"); Lk(noise(11, 3), blot.inputs[0]); blot.inputs[1].default_value = .50; blot.inputs[2].default_value = .53; blot.inputs[3].default_value = 0; blot.inputs[4].default_value = 1; base = mix(base, tuple(q * .52 for q in col), blot.outputs[0])
+            spot = N.new("ShaderNodeMapRange"); Lk(noise(19, 2, (1, 1.6, 1)), spot.inputs[0]); spot.inputs[1].default_value = .60; spot.inputs[2].default_value = .62; spot.inputs[3].default_value = 0; spot.inputs[4].default_value = 1; base = mix(base, tuple(min(1, q * 1.65) for q in col), spot.outputs[0])
+        bright = (.50, .50, .50) if met > .3 or name in ("graphite", "dark") else tuple(min(1, q * 1.5 + .14) for q in col); colour = mix(base, bright, mask)
+        dirt = N.new("ShaderNodeMapRange"); Lk(ao.outputs[1], dirt.inputs[0]); dirt.inputs[1].default_value = .25; dirt.inputs[2].default_value = .85; dirt.inputs[3].default_value = .62; dirt.inputs[4].default_value = 1; dc = N.new("ShaderNodeCombineColor"); [Lk(dirt.outputs[0], dc.inputs[i]) for i in range(3)]; colour = mix(colour, dc.outputs[0], 1.0, "MULTIPLY")
+        rough = math_("ADD", math_("SUBTRACT", rgh, math_("MULTIPLY", mask, .12)), math_("MULTIPLY", math_("SUBTRACT", big, .5), .32), True); metal = math_("MAXIMUM", met, math_("MULTIPLY", mask, .9 if met > .3 or name in ("graphite", "dark") else 0)); camo = math_("MULTIPLY", float(camo), math_("SUBTRACT", 1.0, math_("MULTIPLY", mask, .8)))
+        bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = .16 * grain; bump.inputs["Distance"].default_value = .0006; Lk(fine, bump.inputs["Height"]); Lk(bev.outputs[0], bump.inputs["Normal"]); normal = bump.outputs[0]
+    Lk(normal, b.inputs["Normal"]); orm = N.new("ShaderNodeCombineColor"); Lk(ao.outputs[1], orm.inputs[0])
+    for i, q in ((1, rough), (2, metal)):
+        if isinstance(q, (int, float)): orm.inputs[i].default_value = q
+        else: Lk(q, orm.inputs[i])
+    mk = N.new("ShaderNodeCombineColor")
+    for i in range(3):
+        if isinstance(camo, (int, float)): mk.inputs[i].default_value = camo
+        else: Lk(camo, mk.inputs[i])
+    e = N.new("ShaderNodeEmission"); e.name = "E"; m["bz"] = 1
+    r1, r2, r3 = N.new("NodeReroute"), N.new("NodeReroute"), N.new("NodeReroute"); r1.name, r2.name, r3.name = "colour", "orm", "camo"; Lk(colour, r1.inputs[0]); Lk(orm.outputs[0], r2.inputs[0]); Lk(mk.outputs[0], r3.inputs[0]); return m
+
+
+def gpu(samples):
+    sc = bpy.context.scene; sc.render.engine = "CYCLES"; prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try: prefs.compute_device_type = kind; prefs.get_devices(); break
+        except Exception: pass
+    for d in prefs.devices: d.use = d.type != "CPU"
+    sc.cycles.device = "GPU"; sc.cycles.samples = samples
+
+
+def assemble(S, textured=None, smooth=38):
+    me = bpy.data.meshes.new("gun"); me.from_pydata(S.v, [], S.f); o = bpy.data.objects.new("gun", me); bpy.context.scene.collection.objects.link(o)
+    names = sorted(set(S.fin)); [me.materials.append(finish_material(n, textured.get(n) if textured else None)) for n in names]; me.polygons.foreach_set("material_index", [names.index(q) for q in S.fin]); me.polygons.foreach_set("use_smooth", [True] * len(S.f))
+    a = me.attributes.new("part", "INT", "FACE"); order = sorted(set(S.part)); a.data.foreach_set("value", [order.index(p) for p in S.part])
+    if any(S.uv): u = me.uv_layers.new(name="Source"); u.data.foreach_set("uv", np.array([q for f in S.uv for q in (f or [(0, 0)] * 3)], np.float32).ravel())
+    uv = me.uv_layers.new(name="Bake"); me.uv_layers.active = uv; bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action="DESELECT"); o.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.mesh.normals_make_consistent(inside=False); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0025, correct_aspect=True, scale_to_bounds=False); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(rotate=True, margin=.0035); bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth)); bpy.context.view_layer.update(); return o, order
+
+
+def bake(o, size, work, name, quality=(78, 72, 62), sizes=None):
+    gpu(24); sc = bpy.context.scene; img = bpy.data.images.new("bake", size, size, float_buffer=True, alpha=False); img.colorspace_settings.name = "Non-Color"; out = {}
+    for m in o.data.materials: t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = img; m.node_tree.nodes.active = t
+    def grab(): return np.array(img.pixels[:], np.float32).reshape(size, size, 4)[::-1, :, :3].copy()
+    for key in ("colour", "orm", "camo"):
+        for m in o.data.materials: nt = m.node_tree; nt.links.new(nt.nodes[key].outputs[0], nt.nodes["E"].inputs[0]); nt.links.new(nt.nodes["E"].outputs[0], nt.nodes["Material Output"].inputs[0])
+        bpy.ops.object.bake(type="EMIT", margin=6, use_clear=True); out[key] = grab()
+    for m in o.data.materials: nt = m.node_tree; nt.links.new(nt.nodes["Principled BSDF"].outputs[0], nt.nodes["Material Output"].inputs[0])
+    bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", margin=6, use_clear=True); out["normal"] = grab()
+    c = np.clip(out["colour"], 0, 1); c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 1e-6), 1 / 2.4) - .055); rgba = np.concatenate([c, np.where(out["camo"][..., :1] > 1.4, 0, np.clip(out["camo"][..., :1], 0, 1) * .5 + .5)], 2)
+    sz = sizes or (size, size, size); paths = [f"{work}/{name}_{k}.webp" for k in ("diff", "nor", "orm")]
+    webp(rgba, paths[0], quality[0], (sz[0], sz[0]), "-alpha_q", "70", "-exact"); webp(out["normal"], paths[1], quality[1], (sz[1], sz[1]), "-sharp_yuv"); webp(out["orm"], paths[2], quality[2], (sz[2], sz[2]), "-sharp_yuv"); return paths, dict(colour=c, orm=out["orm"])
+
+
+three = lambda q: (q[0], q[2], -q[1])
+
+
+def corners(o):
+    me = o.data; n = len(me.loops); vi = np.empty(n, np.int64); me.loops.foreach_get("vertex_index", vi); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)[vi]; no = np.array([tuple(c.vector) for c in me.corner_normals]); uv = np.empty(n * 2); me.uv_layers["Bake"].data.foreach_get("uv", uv); uv = uv.reshape(-1, 2)
+    part = np.empty(len(me.polygons), np.int64); me.attributes["part"].data.foreach_get("value", part); faces = np.arange(n).reshape(-1, 3); swap = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1); return swap(co), swap(no), uv, faces, part
+
+
+def export(W, o, order, paths, name, pivots, sockets, parent=None):
+    v, n, uv, faces, part = corners(o); uv = np.stack([uv[:, 0], 1 - uv[:, 1]], 1); mat = W.material(name, *paths) if isinstance(paths, list) else paths
+    root = W.empty(name, extra=sockets and {k: [round(float(c), 4) for c in (three(q) if len(q) == 3 else q)] for k, q in sockets.items()}, parent=parent)
+    for i, p in enumerate(order):
+        ids = faces[part == i].ravel(); pv = np.array(three(pivots.get(p, (0, 0, 0)))); node = W.empty(p, pv, root)
+        W.mesh(p + "_mesh", v[ids] - pv, n[ids], [(k, k + 1, k + 2) for k in range(0, len(ids), 3)], [mat] * (len(ids) // 3), uv, parent=node) if False else W.mesh(p + "_mesh", v[ids] - pv, n[ids], [(k, k + 1, k + 2) for k in range(0, len(ids), 3)], [mat] * (len(ids) // 3), uv[ids], parent=node)
+    return root
+
+
+def lite(W, o, order, tex, name, target, skip=(), shift=(0, 0, 0)):
+    """Third-person version: decimated, vertex coloured with the baked albedo."""
+    q = o.copy(); q.data = o.data.copy(); bpy.context.scene.collection.objects.link(q); bm = bmesh.new(); bm.from_mesh(q.data); a = bm.faces.layers.int["part"]; bmesh.ops.delete(bm, geom=[f for f in bm.faces if order[f[a]] in skip], context="FACES"); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0012); bm.to_mesh(q.data); bm.free()
+    d = q.modifiers.new("d", "DECIMATE"); d.ratio = min(1, target / max(1, len(q.data.polygons))); d.use_collapse_triangulate = True; bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(q); q = bpy.data.objects.new("lite", me)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); me.shade_smooth() if hasattr(me, "shade_smooth") else None
+    v, n, uv, faces, part = corners(q); c, orm = tex["colour"], tex["orm"]; h, w, _ = c.shape; mid = uv.reshape(-1, 3, 2).mean(1).repeat(3, 0) * .55 + uv * .45; x = np.clip((mid[:, 0] * w).astype(int), 0, w - 1); y = np.clip(((1 - mid[:, 1]) * h).astype(int), 0, h - 1); k = orm[y, x]
+    metal = np.where(k[:, 2] > .5, .5, 0); v = v - np.array(three(shift)); rgb = c[y, x] ** 2.2 * (.45 + .55 * k[:, :1]); W.mesh(name, v, n, faces.tolist(), [0] * len(faces), color=np.concatenate([rgb, (metal + np.clip(k[:, 1], 0, 1) * .499)[:, None]], 1)); bpy.data.meshes.remove(me)
+
+
+# Gun definitions --------------------------------------------------------------
+def T(scale, spin, origin):
+    """Source space to canonical: spin about z, scale, then move the firing hand to the origin."""
+    return Matrix.Translation([-c for c in origin]) @ Matrix.Rotation(math.radians(spin), 4, "Z") @ Matrix.Scale(scale, 4)
+
+
+def rail(S, part, y0, y1, z, w=.0105, fin="receiver", n=None):
+    prim(S, part, fin, "box", (0, (y0 + y1) / 2, z), (w * 1.7, y1 - y0, .004)); n = n or round((y1 - y0) / .0105)
+    for i in range(n): prim(S, part, fin, "box", (0, y0 + (i + .5) * (y1 - y0) / n, z + .0036), (w * 2, (y1 - y0) / n * .55, .0036), bevel=.0006)
+
+
+def bx14(src, S):
+    M = T(1.0, 0, (-.0005, -.072, -.055)); y = lambda v: v + .072; z = lambda v: v + .055
+    for o in load(src + "/guns/x_m4a1_0/M4A1/M4A1.fbx"):
+        n = o.name
+        if n == "Barrel": tower = lambda c: y(.408) < c.y < y(.475) and c.z > z(.053); take(S, o, M, lambda c: "irons" if tower(c) else "body", lambda c: "receiver" if tower(c) else "sand" if y(.118) < c.y < y(.302) else "steel" if c.y > y(.49) else "receiver")
+        elif n == "Base": take(S, o, M, "body", lambda c: "sand" if c.z < z(-.036) and c.y < y(-.042) else "receiver")
+        elif n == "Stock": take(S, o, M, "body", lambda c: "receiver" if c.y > y(-.155) else "sand")
+        elif n == "Magazine": take(S, o, M, "mag", "graphite")
+        elif n == "Charging_Handle": take(S, o, M, "bolt", "steel")
+        elif n.startswith("Sight") or n.startswith("Switch"): take(S, o, M, "irons", "receiver")
+        elif n == "Firemode_Selector": take(S, o, M, "body", "steel")
+        else: take(S, o, M, "body", "steel" if "Ejector" in n else "receiver")
+    return dict(pivots=dict(mag=(0, y(.06), z(-.0)), bolt=(0, y(-.08), z(.042))), sockets=dict(muzzle=(0, y(.538), z(.0195)), optic=(0, y(-.005), z(.0515)), iron=(-.0005, y(-.069), z(.0745)), under=(0, y(.215), z(-.0125)), eject=(.026, y(.045), z(.02)), laser=(.031, y(.27), z(.019)), left=(0, y(.215), z(-.012)), mag=(0, y(.075), z(-.11)), tint=(1, .6, .1)))
+
+
+def koi9(src, S):
+    M = T(.098, 180, (-.217 * .098, .098 * 1.02, -.098 * 2.48)); fin = {"Material.001": "cream", "Material.002": "coral", "Material.003": "graphite", "Material.004": "receiver", "Material.005": "amber", "Material.006": "steel", "": "graphite"}; at = lambda x, q, w: ((x - .217) * -.098, -q * .098 - .098 * 1.02, (w + 2.48) * .098)
+    for o in load(src + "/guns/smg.blend"):
+        n = o.name; mat = next((m.name for m in o.data.materials if m), "")
+        if n in ("Plane.068", "Plane.069", "Plane.056"): continue
+        part = "mag" if n in ("Plane.063", "Plane.064", "Plane.065", "Plane.066", "Plane.067") else "bolt" if n in ("Cube.003",) else "irons" if n in ("Plane.011", "Plane.012", "Plane.043", "Cylinder.006", "Cylinder.010") else "body"; f = "receiver" if part == "irons" else "steel" if part == "bolt" else fin.get(mat, "graphite")
+        if n == "Plane.063": f = "dark"
+        if n == "Plane.017": f = "rubber"
+        take(S, o, M, part, f, subsurf=0 if n[:9] == "Cylinder." and n[9:] in {f"{i:03d}" for i in range(6, 22)} else 1, limit=700 if n in ("Plane.025", "Plane.063", "Cylinder.004") else 160 if n.startswith("Cylinder.0") and int(n[9:]) > 5 else 900)
+    return dict(pivots=dict(mag=at(.217, 1.2, -2.4), bolt=at(.217, -.9, -1.22)), sockets=dict(muzzle=at(.217, -3.25, -1.363), optic=at(.217, -1.55, -.53), iron=at(.217, .28, -.245), under=at(.217, -2.3, -2.0), eject=at(.0, .9, -1.45), laser=at(-.04, -1.95, -1.32), left=at(.217, -2.0, -2.2), mag=at(.217, 1.0, -3.5), tint=(1, .35, .2)))
+
+
+def longbow(src, S):
+    k = .1165; M = T(k, 90, (0, -1.95 * k, -.42 * k)); at = lambda x, y, z: (-y * k, (x + 1.95) * k, (z + .42) * k)
+    body = lambda c: "steel" if c.y > at(4.2, 0, 0)[1] else "receiver" if c.y > at(1.86, 0, 0)[1] else "rubber" if c.y < at(-4.55, 0, 0)[1] else "slate" if c.z > at(0, 0, -.2)[2] or c.y < at(-3.1, 0, 0)[1] else "dark"
+    for o in load(src + "/guns/ksr-29.blend"):
+        if o.name == "Cube": take(S, o, M, "body", body, subsurf=1, limit=9000)
+        elif o.name == "Cube.003": take(S, o, M, "native", lambda c: "receiver", subsurf=1, limit=2600)
+        elif o.name == "Cube.004": take(S, o, M, "mag", "dark")
+    prim(S, "bolt", "steel", "cyl", at(-1.25, -.27, .30), (.0052, .034), (0, 0, 90), 12); prim(S, "bolt", "steel", "cyl", at(-1.25, -.47, .19), (.0045, .03), (0, 50, 90), 12); prim(S, "bolt", "dark", "cyl", at(-1.25, -.60, .06), (.0095, .02), (0, 50, 90), 14, .8, .002)
+    prim(S, "body", "coral", "box", at(1.6, 0, .515), (.034, .012, .004), bevel=.001); rail(S, "body", at(-1.9, 0, 0)[1], at(.1, 0, 0)[1], at(0, 0, .60)[2])
+    prim(S, "irons", "receiver", "box", at(-1.75, 0, .80), (.02, .008, .022), bevel=.001); prim(S, "irons", "receiver", "box", at(1.72, 0, .76), (.004, .006, .034))
+    return dict(pivots=dict(mag=at(-.7, 0, .1), bolt=at(-1.25, 0, .3)), sockets=dict(muzzle=at(4.9, 0, .41), optic=at(-1.0, 0, .645), iron=at(-1.75, 0, .915), native=at(-2.76, 0, 1.17), under=at(1.05, 0, -.18), eject=at(-.9, -.22, .3), laser=at(1.3, -.2, .1), left=at(.55, 0, -.16), mag=at(-.7, 0, -.5), tint=(.3, .9, 1)))
+
+
+def breach12(src, S):
+    k = .86; M = T(k, 0, (0, -.262 * k, -.012 * k)); at = lambda x, y, z: (x, (y + .262) * k, (z + .012) * k)
+    o = load(src + "/guns/x_Shotgun_2/Shotgun.blend")[0]
+    take(S, o, M, lambda c, m: "bolt" if m == "Wood" and c.y > at(0, -.05, 0)[1] else "body", lambda c, m: ("rubber" if c.y < at(0, -.588, 0)[1] else "walnut") if m == "Wood" else "receiver" if c.y < at(0, -.05, 0)[1] else "steel")
+    for i in range(5): prim(S, "body", "brass" if i % 2 else "coral", "cyl", (-.0265, at(0, -.215 + i * .026, 0)[1], at(0, 0, .058)[2]), (.0088, .05), (90, 0, 0), 14); prim(S, "body", "brass", "cyl", (-.0265, at(0, -.215 + i * .026, 0)[1], at(0, 0, .058)[2] - .026), (.0092, .008), (90, 0, 0), 14)
+    prim(S, "body", "dark", "box", (-.0215, at(0, -.163, 0)[1], at(0, 0, .058)[2]), (.004, .13, .03), bevel=.001); rail(S, "body", at(0, -.24, 0)[1], at(0, -.09, 0)[1], at(0, 0, .1085)[2])
+    prim(S, "irons", "receiver", "box", at(0, -.23, .1235), (.017, .008, .011), bevel=.001); prim(S, "irons", "amber", "cyl", at(0, .597, .1135), (.0024, .02), seg=10); prim(S, "irons", "receiver", "box", at(0, .597, .1075), (.004, .016, .012))
+    return dict(pivots=dict(bolt=at(0, .11, .04)), sockets=dict(muzzle=at(0, .615, .087), optic=at(0, -.165, .1155), iron=at(0, -.23, .1335), under=at(0, .11, .022), eject=at(.024, -.1, .075), laser=at(.021, .3, .055), left=at(0, .115, .026), mag=at(0, -.12, .03), tint=(1, .55, .15)))
+
+
+def m9(src, S):
+    base = src + "/poly/service_pistol/"; k = 1.06; M = Matrix.Translation((0, .012, -.04 * k)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(k, 4); at = lambda x, z: (0, x * k + .012, (z - .19) * k)
+    for o in load(base + "service_pistol.gltf"):
+        n = o.name.replace("service_pistol_", "")
+        if n in ("pistol_a", "slide_a", "hammer_a", "trigger_a"): take(S, o, M, "slide" if n == "slide_a" else "body", "service", textured=True, limit=6000)
+        elif n == "magazine_loaded": take(S, o, Matrix.Translation((0, .012 + .0805 * k, -.0405 * k)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(k, 4), "mag", "service", textured=True, limit=1800)
+    prim(S, "body", "amber", "cyl", (0, at(.168, 0)[1], at(0, .2235)[2]), (.0014, .006), seg=8)
+    return dict(textured=dict(service=[f"{base}textures/service_pistol_{q}_1k.jpg" for q in ("diff", "arm", "nor_gl")]), pivots=dict(mag=at(-.0, .16), slide=(0, 0, 0)), sockets=dict(muzzle=at(.176, .2115), optic=at(.03, .2275), iron=at(-.012, .2285), under=at(.075, .17), eject=(.012, at(.05, 0)[1], at(0, .225)[2]), laser=at(.09, .19), left=(-.004, at(-.03, 0)[1], at(0, .135)[2]), mag=at(-.02, .09), tint=(1, .7, .25)))
+
+
+def vectors(src, S):
+    k = .0585; M = T(k, -90, (0, -.05 * k, .72 * k)); at = lambda x, y, z: (y * k, -x * k + .05 * k, (z - .72) * k)
+    fin = lambda c: "teal" if c.z < at(0, 0, .95)[2] and c.y < at(-.95, 0, 0)[1] else "receiver" if c.y > at(-2.05, 0, 0)[1] else "graphite" if c.z < at(0, 0, 1.12)[2] else "receiver"
+    for o in load(src + "/guns/uzi.blend"):
+        if o.name == "Body": take(S, o, M, "body", fin)
+        elif o.name == "Mag": take(S, o, M, "mag", "dark")
+    prim(S, "bolt", "steel", "box", at(-.95, 0, 2.33), (.012, .018, .014), bevel=.002); rail(S, "body", at(1.2, 0, 0)[1], at(-.55, 0, 0)[1], at(0, 0, 2.24)[2]); prim(S, "body", "coral", "box", at(-1.75, 0, 2.2), (.02, .012, .003), bevel=.001)
+    prim(S, "irons", "amber", "box", at(-1.98, 0, 2.38), (.0028, .005, .02)); prim(S, "irons", "receiver", "box", at(1.55, -.13, 2.4), (.004, .005, .016)); prim(S, "irons", "receiver", "box", at(1.55, .13, 2.4), (.004, .005, .016)); prim(S, "body", "graphite", "box", at(1.98, 0, 1.55), (.028, .008, .045), bevel=.002)
+    return dict(pivots=dict(mag=at(-.05, 0, .7), bolt=at(-.95, 0, 2.3)), sockets=dict(muzzle=at(-3.09, 0, 1.62), optic=at(.45, 0, 2.33), iron=at(1.55, 0, 2.53), under=at(-1.6, 0, 1.0), eject=at(-.2, .31, 1.95), laser=at(-1.5, .33, 1.3), left=at(-1.7, 0, .95), mag=at(-.05, 0, -1.6), tint=(.2, 1, .9)))
+
+
+def attachments(src, S):
+    """Every attachment sits on its own socket origin. Lenses are added at runtime."""
+    p = "holo"; prim(S, p, "receiver", "box", (0, 0, .007), (.034, .078, .014), bevel=.002); prim(S, p, "graphite", "box", (0, -.012, .019), (.036, .05, .012), bevel=.002)
+    for x in (-.0195, .0195): prim(S, p, "graphite", "box", (x, .016, .036), (.0045, .036, .044), bevel=.0012)
+    prim(S, p, "graphite", "box", (0, .016, .0585), (.043, .036, .0045), bevel=.0012); prim(S, p, "amber", "box", (0, .0345, .0585), (.02, .002, .003)); prim(S, p, "dark", "cyl", (.024, -.012, .012), (.006, .008), (0, 0, 90), 12); prim(S, p, "steel", "cyl", (-.024, .012, .007), (.0055, .012), (0, 0, 90), 6)
+    for x in (-.008, .008): prim(S, p, "rubber", "box", (x, -.0385, .019), (.01, .003, .006), bevel=.0008)
+    p = "reflex"; prim(S, p, "receiver", "box", (0, .002, .006), (.032, .05, .012), bevel=.002); prim(S, p, "receiver", "box", (0, .002, .016), (.016, .036, .014), bevel=.002)
+    ringtube(S, p, "graphite", -.046, -.034, .0235, .0245, (0, .040), 28, .86); ringtube(S, p, "graphite", -.034, .034, .0205, .0205, (0, .040), 28, .88); ringtube(S, p, "graphite", .034, .056, .0235, .0255, (0, .040), 28, .88); prim(S, p, "dark", "cyl", (0, .002, .064), (.008, .009), (90, 0, 0), 14); prim(S, p, "dark", "cyl", (.0245, .002, .040), (.008, .009), (0, 0, 90), 14); ringtube(S, p, "amber", .0335, .0358, .0242, .0242, (0, .040), 28, .9); prim(S, p, "steel", "cyl", (-.021, .002, .008), (.006, .012), (0, 0, 90), 6)
+    o = [q for q in load(src + "/guns/scope.blend") if q.name == "Scope"][0]; take(S, o, Matrix.Translation((0, .01, .0305)) @ Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Scale(1.15, 4), "scope", "graphite")
+    p = "suppressor"; ringtube(S, p, "dark", -.012, .0, .0125, .0165, (0, 0), 24, .5); ringtube(S, p, "graphite", .0, .128, .0185, .0185, (0, 0), 24, .32)
+    for i in range(3): ringtube(S, p, "dark", .018 + i * .038, .024 + i * .038, .0192, .0192, (0, 0), 24, .9)
+    ringtube(S, p, "steel", .128, .134, .0175, .015, (0, 0), 24, .36)
+    p = "compensator"; ringtube(S, p, "steel", -.014, .004, .0118, .0142, (0, 0), 20, .55); ringtube(S, p, "receiver", .004, .056, .0148, .0148, (0, 0), 20, .5)
+    for i in range(3):
+        for a in (-38, 0, 38): prim(S, p, "dark", "box", (math.sin(math.radians(a)) * .0142, .014 + i * .0145, math.cos(math.radians(a)) * .0142), (.0062, .0085, .0025), (0, a, 0), bevel=.0006)
+    ringtube(S, p, "amber", .056, .0585, .0145, .0135, (0, 0), 20, .58)
+    p = "foregrip"; prim(S, p, "receiver", "box", (0, 0, -.005), (.026, .046, .01), bevel=.0015)
+    for i in range(8): r = .0135 + .0022 * math.sin(i / 7 * math.pi); prim(S, p, "graphite" if i % 2 else "rubber", "cyl", (0, .001 * i, -.014 - i * .0108), (r, .0112), (90, 0, 0), 14)
+    prim(S, p, "amber", "cyl", (0, .009, -.1), (.0128, .003), (90, 0, 0), 14); prim(S, p, "dark", "cyl", (0, .009, -.104), (.0135, .006), (90, 0, 0), 14)
+    p = "angled"; prim(S, p, "receiver", "box", (0, 0, -.004), (.026, .098, .008), bevel=.0015)
+    for i in range(6): prim(S, p, "graphite" if i % 2 else "rubber", "box", (0, .038 - i * .0145, -.012 - i * .0052), (.024 - i * .0005, .0165, .012 + i * .0062), (-20, 0, 0), bevel=.003)
+    prim(S, p, "amber", "box", (0, .0485, -.0095), (.016, .003, .006), bevel=.0008)
+    p = "laser"; prim(S, p, "graphite", "box", (.010, 0, 0), (.02, .066, .024), bevel=.002); prim(S, p, "dark", "cyl", (.010, .034, .005), (.0058, .008), seg=14); prim(S, p, "dark", "cyl", (.010, .034, -.006), (.0045, .006), seg=14); prim(S, p, "amber", "box", (.0205, -.012, 0), (.001, .022, .006)); prim(S, p, "steel", "cyl", (.010, .0385, .005), (.0036, .0012), seg=12)
+    p = "fastmag"; prim(S, p, "amber", "box", (0, 0, -.006), (.026, .066, .010), bevel=.002); prim(S, p, "amber", "box", (0, -.026, -.022), (.018, .006, .03), bevel=.002); prim(S, p, "amber", "box", (0, .026, -.022), (.018, .006, .03), bevel=.002); prim(S, p, "amber", "box", (0, 0, -.038), (.018, .056, .006), bevel=.002)
+    p = "frag"; bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=.031); bmesh.ops.triangulate(bm, faces=bm.faces); V = [Vector((v.co.x, v.co.y, v.co.z * 1.18)) for v in bm.verts]
+    V = [v * (1 - .055 * (abs(math.sin(v.z * 170)) < .3 or abs(math.sin(math.atan2(v.y, v.x) * 4)) < .24)) for v in V]; S.add(V, [tuple(v.index for v in f.verts) for f in bm.faces], p, "slate"); bm.free()
+    prim(S, p, "steel", "cyl", (0, 0, .041), (.0115, .016), (90, 0, 0), 14); prim(S, p, "steel", "box", (.0135, 0, .034), (.0035, .011, .036), (0, -16, 0), bevel=.001); prim(S, p, "amber", "cyl", (0, 0, .031), (.0165, .004), (90, 0, 0), 16); ringtube(S, p, "steel", -.0012, .0012, .011, .011, (-.021, .046), 16, .8)
+    p = "knife"; prim(S, p, "rubber", "box", (0, -.045, 0), (.017, .10, .026), bevel=.005); prim(S, p, "steel", "box", (0, .012, 0), (.009, .01, .05), bevel=.002); V = [Vector(q) for q in ((-.0022, .017, -.015), (.0022, .017, -.015), (.0022, .017, .016), (-.0022, .017, .016), (-.0018, .125, -.012), (.0018, .125, -.012), (.0022, .118, .016), (-.0022, .118, .016), (0, .168, .010))]; S.add(V, [(0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (4, 5, 8), (5, 6, 8), (6, 7, 8), (7, 4, 8), (0, 3, 2), (0, 2, 1)], p, "steel"); prim(S, p, "amber", "box", (0, -.097, 0), (.018, .006, .027), bevel=.002)
+    return dict(pivots={}, sockets=dict(holo=(0, .016, .036), reflex=(0, -.046, .040), scope=(0, -.08, .0365), suppressor=(0, .134, 0), compensator=(0, .0585, 0), laser=(.010, .040, .005)))
+
+
+BUILD = dict(bx14=bx14, koi9=koi9, breach12=breach12, longbow=longbow, m9=m9, vectors=vectors, attachments=attachments)
+
+
+def build(source, out, work, pack, only=None):
+    os.makedirs(out, exist_ok=True); L = glb.Writer(); L.material("paint", rough=1); whole = not only
+    for name in only.split(",") if only else BUILD:
+        clear(); S = Soup(); info = BUILD[name](source, S); [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]
+        if name == "attachments":
+            info["pivots"] = {k: (i * .6, 0, 0) for i, k in enumerate(sorted(set(S.part)))}; own = {}
+            for f, k in zip(S.f, S.part): own.update({v: k for v in f})
+            S.v = [(v[0] + info["pivots"][own[i]][0], v[1], v[2]) if i in own else v for i, v in enumerate(S.v)]
+        o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 2048 if name != "attachments" else 1024
+        paths, tex = bake(o, size, work, name, sizes=(1024, 1024, 512)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
+        if whole and name != "attachments": lite(L, o, order, tex, name, 850, skip=("irons",) if name in ("bx14",) else ())
+        elif whole: [lite(L, o, order, tex, q, 260, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
+    if whole: L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)
