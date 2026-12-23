@@ -1,4 +1,5 @@
-import { cleanLoadout, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
+import { cleanLoadout, SECONDARIES, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
+import { STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
 
 export const PROFILE_KEY = "blockzero.profile.v1";
@@ -23,25 +24,30 @@ export function cleanSettings(value) {
     fov: clamp(s.fov, 75, 115, 90), overlay: bool(s.overlay),
     mouse: clamp(s.mouse, .01, 20, 1), adsMouse: clamp(s.adsMouse, .1, 2, .72), invertY: bool(s.invertY),
     padSens: clamp(s.padSens, .01, 20, 1), deadzone: clamp(s.deadzone, 0, .95, .15), assist: bool(s.assist, true),
+    autoSprint: bool(s.autoSprint, null), holdAds: bool(s.holdAds, true), holdCrouch: bool(s.holdCrouch, true),
     autoFire: bool(s.autoFire), touchScale: clamp(s.touchScale, .6, 1.6, 1), keys: cleanKeys(s.keys),
     master: clamp(s.master, 0, 1, .8), sfx: clamp(s.sfx, 0, 1, 1), hrtf: bool(s.hrtf, true), motion: bool(s.motion, true),
   };
 }
+const cleanStats = s => Object.fromEntries(STATS.map(k => [k, count(s?.[k])]));
 function clean(value) {
-  const s = value?.stats ?? {}, look = value?.look;
+  const stats = cleanStats(value?.stats), look = value?.look, loadout = cleanLoadout({ ...value?.loadout, camos: value?.loadout?.camos ?? {} });
+  for (const id in loadout.camos) if (!unlocked(loadout.camos[id], stats)) delete loadout.camos[id];
   return {
     name: label(value?.name) || "Player", look: typeof look === "string" ? label(look, 32) || 0 : Math.min(255, count(look)),
-    loadout: cleanLoadout(value?.loadout), xp: count(value?.xp),
-    stats: { kills: count(s.kills), deaths: count(s.deaths), wins: count(s.wins), matches: count(s.matches), best: count(s.best) },
+    loadout, xp: count(value?.xp), stats,
     settings: cleanSettings(value?.settings),
   };
 }
+// Remove entries as the worker learns these IDs. Never replace a local-only
+// selection or the independently configured build of its wire substitute.
+const substitute = { tern: "bx14", osprey: "sunbird", wasp: "koi9", nightjar: "koi9", gale12: "breach12", heron: "scout" };
 export function toRemote(value) {
   const { name, xp, stats, settings: s, loadout: l } = clean(value);
   const { primary, secondary, builds } = l;
   return {
     displayName: name, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
-    builds: [{ primary: WEAPON_ORDER.indexOf(primary), secondary: WEAPON_ORDER.indexOf(secondary),
+    builds: [{ primary: WEAPON_ORDER.indexOf(substitute[primary] ?? primary), secondary: WEAPON_ORDER.indexOf(secondary),
       attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }],
     settings: { fov: s.fov, mouse: s.mouse, touch: s.touchScale, gamepad: s.padSens, deadzone: s.deadzone,
       keybinds: s.keys, graphics: s.graphics, audio: s.master },
@@ -58,11 +64,14 @@ export function fromRemote(remote, local) {
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
   for (const k in r) if (r[k] != null) data.settings[k] = r[k];
-  if (Number.isInteger(b?.primary) && b.primary >= 0 && b.primary <= 3 && (b.secondary === 4 || b.secondary === 5)) {
-    const l = data.loadout;
-    l.primary = WEAPON_ORDER[b.primary]; l.secondary = WEAPON_ORDER[b.secondary];
-    l.builds[l.primary] = unpackBuild(l.primary, count(b.attachments));
-    l.builds[l.secondary] = unpackBuild(l.secondary, count(b.secondaryAttachments));
+  const l = data.loadout;
+  for (const slot of ["primary", "secondary"]) {
+    const id = WEAPON_ORDER[b?.[slot]];
+    if (!Number.isInteger(b?.[slot]) || !id || substitute[l[slot]]) continue;
+    const fit = slot === "primary" ? b.attachments : b.secondaryAttachments;
+    if ((slot === "secondary") !== SECONDARIES.includes(id)) continue;
+    l[slot] = id;
+    l.builds[id] = unpackBuild(id, count(fit));
   }
   return clean(data);
 }
@@ -96,12 +105,12 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
     if (patch.loadout || patch.settings || "name" in patch) { dirty = true; revision++; }
     notify();
   }
-  function award({ kills, deaths, xp, win, best, streak } = {}) {
-    const s = data.stats;
-    change({ xp: data.xp + count(xp), stats: {
-      kills: s.kills + count(kills), deaths: s.deaths + count(deaths), wins: s.wins + Number(win === true),
-      matches: s.matches + 1, best: Math.max(s.best, count(best), count(streak)),
-    } });
+  function award({ stats, kills, deaths, xp, win, best, streak } = {}) {
+    const before = earned(data.stats);
+    const match = cleanStats(stats?.stats ?? stats ?? { kills, deaths, best: Math.max(count(best), count(streak)) });
+    match.matches = 1; match.wins = Number(win === true);
+    change({ xp: data.xp + count(xp), stats: addStats(data.stats, match) });
+    return earned(data.stats).filter(id => !before.includes(id));
   }
   async function transfer() {
     try {
