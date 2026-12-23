@@ -12,7 +12,8 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 export function createBrain(p, match, world, skill, rng) {
   const { nav, collision: col, manifest } = world, cmd = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 };
-  const role = ["rusher", "flanker", "anchor", "sniper", "rusher", "hunter"][p.id % 6], lane = rng();
+  // The gun decides the job: close guns push and flank, long guns hold sightlines.
+  const kind = p.guns[0].stats.class, role = { smg: ["rusher", "flanker"], sg: ["flanker", "rusher"], mk: ["sniper", "sniper"], side: ["hunter", "flanker"] }[kind]?.[p.id >> 1 & 1] ?? ["hunter", "anchor", "rusher"][p.id % 3], lane = rng();
   const b = { path: [], at: 0, target: null, mark: null, react: 0, clock: p.id % 6, errX: 0, errY: 0, side: 1, sideFor: 0, rounds: 0, rest: 0, stuck: 0, hold: 0, wantHead: false, calm: 0, tossed: 8, oldX: 0, oldZ: 0, duck: 0, hop: 0, seen: 0, focus: false, aside: 0, asideX: 0, asideZ: 0 };
   const eye = h => h - 0.17;
   const sees = e => col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height * 0.7, e.z) || col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height - 0.14, e.z);
@@ -68,7 +69,7 @@ export function createBrain(p, match, world, skill, rng) {
       const yaw = Math.atan2(-dx, -dz) + b.errX * skill.error - p.ky * skill.wits, pitch = Math.atan2(ty, d) + b.errY * skill.error * 0.7 - p.kp * skill.wits;
       b.react -= dt; const off = turn(yaw, pitch, dt, b.react > 0 ? skill.turn * 0.6 : skill.turn), size = Math.atan2(0.34, d);
       const far = d > stats.falloff[1] * (stats.pellets > 1 ? 0.9 : 1.6);
-      if (d > (stats.pellets > 1 ? 5 : p.guns[p.gun].id === "koi9" ? 9 : 5.5)) cmd.buttons |= ADS;
+      if (d > (stats.pellets > 1 ? 5 : stats.class === "smg" ? 9 : 5.5)) cmd.buttons |= ADS;
       if (b.rest > 0) b.rest -= dt;
       const steady = stats.scoped ? p.ads > 0.94 : p.ads > 0.6 || d < 9;
       if (b.react <= 0 && off < size * (stats.scoped ? 0.55 : 1.3) + 0.012 && b.rest <= 0 && !far && steady) {
@@ -77,11 +78,12 @@ export function createBrain(p, match, world, skill, rng) {
       }
       if (d < 1.9 && rng() < 0.06) cmd.buttons |= MELEE;
       if (b.sideFor <= 0) { b.side = rng() < 0.5 ? -1 : 1; b.sideFor = 0.35 + rng() * 0.8; if (rng() < 0.12 * skill.wits && d > 6) b.duck = 0.5 + rng() * 0.6; if (rng() < 0.08 * skill.wits && d < 14) b.hop = 1; }
-      const close = stats.pellets > 1 || stats.id === "koi9", want = close ? (d > 6 ? 1 : 0) : role === "sniper" ? 0 : d > 24 ? 0.7 : d < 6 ? -0.4 : 0.15;
+      const close = stats.pellets > 1 || stats.class === "smg", want = close ? (d > 6 ? 1 : 0) : role === "sniper" ? 0 : d > 24 ? 0.7 : d < 6 ? -0.4 : 0.15;
       const fx = dx / (d || 1), fz = dz / (d || 1), still = role === "sniper" && stats.scoped ? 0.15 : 0.85; wx = fx * want - fz * b.side * still; wz = fz * want + fx * b.side * still; moving = true;
       if (b.duck > 0) cmd.buttons |= CROUCH; if (b.hop) { cmd.buttons |= JUMP; b.hop = 0; }
       if (g.mag === 0) { const o = p.guns[1 - p.gun]; if (o.mag > 0 && d < 16 && p.gun === 0) cmd.slot = 1; else cmd.buttons |= RELOAD; }
-      else if (p.gun === 1 && d > 20 && p.guns[0].mag > 0) cmd.slot = 0;
+      else if (kind === "sg" && d > p.guns[0].stats.falloff[1] * 0.85) { if (p.guns[1].mag > 0) cmd.slot = 1; }
+      else if (p.gun === 1 && (d > 20 || kind === "sg") && p.guns[0].mag > 0 && p.firing <= 0) cmd.slot = 0;
       b.calm = 0;
     } else {
       b.calm += dt;

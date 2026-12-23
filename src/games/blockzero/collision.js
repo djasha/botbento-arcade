@@ -138,13 +138,14 @@ export function createCollision(source) {
       body.x = x; body.z = z;
       if (body.grounded && top > body.y) body.y = top;
     }
-    const was = body.grounded, floor = ground(body.x, body.y, body.z, 0.24, was ? STEP : 0.3);
+    const was = body.grounded, head = body.y + body.height, floor = ground(body.x, body.y, body.z, 0.24, was ? STEP : 0.3);
     body.y += body.vy * dt; body.grounded = false; body.landed = 0;
     if (body.vy <= 0 && (body.y <= floor || was && body.y - floor < 0.42)) {
       if (!was) body.landed = -body.vy;
       body.y = floor; body.vy = 0; body.grounded = true;
     } else if (body.vy > 0) {
-      const roof = ceiling(body.x, body.y + 0.6, body.z, 0.3);
+      // Only what is above the head can stop a jump, never a sill beside the chest.
+      const roof = ceiling(body.x, head - 0.06, body.z, 0.3);
       if (body.y + body.height > roof) { body.y = roof - body.height; body.vy = 0; }
     }
   }
