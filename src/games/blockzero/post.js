@@ -96,6 +96,6 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     pass(grade, null);
   }
   resize();
-  return Object.assign(draw, { uniforms: u, target, resize, overlay: null,
+  return Object.assign(draw, { uniforms: u, target, resize, overlay: null, lighten() { high = false; target.dispose(); target.samples = 0; },
     dispose() { target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

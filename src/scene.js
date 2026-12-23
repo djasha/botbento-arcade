@@ -41,6 +41,7 @@ export function createStage(canvas, quality) {
     const next = Math.min(1, Math.max(.5, Number(value) || 1));
     if (next !== share) { share = next; resize(); }
   }
+  const pace = seconds => sample.aim(seconds);
   function adapt(dt) {
     const next = sample(dt);
     if (next) { scale = next; resize(); }
@@ -98,5 +99,5 @@ export function createStage(canvas, quality) {
     clear();renderer.dispose();
   }
   resize();
-  return { renderer, scene, camera, resize, adapt, limit, draw, setDraw, afterDraw, clear, dispose, quality };
+  return { renderer, scene, camera, resize, adapt, pace, limit, draw, setDraw, afterDraw, clear, dispose, quality };
 }

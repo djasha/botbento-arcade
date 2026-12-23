@@ -235,10 +235,14 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   }
 
   return {
-    world, map, ops, hands, fx, post, ear, attach, watch, capture, react, render, actors,
+    world, map, ops, hands, fx, post, ear, renderer, attach, watch, capture, react, render, actors,
     get match() { return match; }, get viewer() { return me; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
     /** Screen position of a world point in CSS pixels, or null when behind. */
     project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },
+    /** Compiles everything a match can show, without holding up the page. */
+    async warm() { if (!live || !post) return; renderer.setRenderTarget(post.target); const jobs = [renderer.compileAsync(scene, camera), renderer.compileAsync(hands.scene, hands.camera)]; renderer.setRenderTarget(null); await Promise.all(jobs); },
+    /** For devices that cannot keep up: 1 calms the shadows, 2 gives up bloom and edge smoothing. */
+    ease(level) { if (live) { map.setShadows(settings.shadows !== false, level > 1 ? 1024 : 2048); if (level > 1) post?.lighten(); } },
     /** New guns or skins arrived, or the loadout changed. */
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, high ? 4096 : 2048); } },

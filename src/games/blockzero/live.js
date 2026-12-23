@@ -30,6 +30,8 @@ export function createLive(host) {
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false;
+  // The display's own rate, learned from the quickest frames, and how long this device has been behind it.
+  const recent = []; let refresh = 1 / 60, behind = 0, ease = 0;
   const me = () => match?.byId(theatre.viewer), settings = () => data.settings, coarse = () => matchMedia("(pointer: coarse)").matches;
 
   // Labels follow the active device; before a match they come from the bindings.
@@ -50,7 +52,7 @@ export function createLive(host) {
   function applySettings() { const s = settings(); sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale); }
   /** The scenery behind the menus is a real bot match seen from fixed cameras. */
   function backdrop() {
-    theatre = host.theatre(); demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); for (let i = 0; i < 240; i++) demo.step(); demo.drain(); theatre.attach(demo, -1); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion });
+    theatre = host.theatre(); demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); for (let i = 0; i < 480; i++) demo.step(); demo.drain(); theatre.attach(demo, -1); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion });
   }
   function open(screen = "home") {
     mountLobby(); if (state !== "paused") { match = null; backdrop(); }
@@ -72,7 +74,18 @@ export function createLive(host) {
     } catch (error) { console.warn(error); failed("This map could not be loaded. Try again."); return; }
     if (state !== "loading") return;
     theatre = host.theatre(); const loadout = cleanLoadout(data.loadout);
-    begin(createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, player: { name: data.name, loadout } }), 0);
+    const next = createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, player: { name: data.name, loadout } }); await warm(next, 0); if (state === "loading") begin(next, 0);
+  }
+  /** Shaders and textures of a match are prepared behind the loading screen, so the first frame is a smooth one. */
+  async function warm(next, id) {
+    const p = next.byId(id), first = () => { theatre.attach(next, id, []); theatre.render(1 / 60, { alpha: 1, look: { yaw: p?.yaw ?? 0, pitch: 0 }, mode: "play" }); };
+    demo = null; first(); await theatre.warm(); if (state !== "loading") return; first(); stage.draw(); await painted();
+  }
+  /** Holds the display's rate: sharpness gives way first (stage.adapt), then shadows and bloom. */
+  function pace(dt) {
+    if (dt > .003) { recent.push(dt); if (recent.length === 60) { refresh = Math.max(1 / 240, Math.min(refresh, recent.sort((a, b) => a - b)[4])); recent.length = 0; stage.pace?.(Math.max(1 / 120, refresh)); } }
+    if (state !== "match" || dt >= .1 || (settings().graphics ?? "auto") !== "auto" || ease > 1) return;
+    behind = Math.max(0, behind + (dt > Math.max(1 / 120, refresh) * 1.35 ? dt : -dt * .5)); if (behind > 7) { behind = 0; theatre.ease(++ease); }
   }
   function begin(next, id, quiet = false) {
     match = next; demo = null; end = null; killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = createTally(id);
@@ -155,7 +168,7 @@ export function createLive(host) {
     if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain();
   }
   function frame(dt) {
-    if (state === "off") return; theatre = host.theatre(); dt = Math.min(dt, .1);
+    if (state === "off") return; theatre = host.theatre(); pace(dt); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
       if (!demo) return; const still = settings().motion === false || host.reducedMotion;
       if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 8) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 8) acc = 0; }
@@ -197,14 +210,14 @@ export function createLive(host) {
     try {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
       const session = await make({ mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
-      net = session; session.onround = nextRound; session.onlost = dropped; begin(net.match, net.id);
+      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.onround = nextRound; session.onlost = dropped; begin(net.match, net.id);
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }
   async function netplay() { const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE); if (!url) return null; const codec = Object.values(import.meta.glob("../../../worker/fps-protocol.js"))[0]; if (!codec) return null; const [wire, { createNetSession }] = await Promise.all([codec(), import("./netmatch.js")]); return options => createNetSession({ wire, url, ...options }); }
 
   return {
     open, close, frame, pause, resume, start, look,
-    get state() { return state; }, get active() { return state !== "off"; }, get playing() { return state === "match" || state === "respawn"; }, get match() { return match ?? demo; }, get input() { return input; }, get lobby() { return lobby; }, get hud() { return hud; },
+    get state() { return state; }, get active() { return state !== "off"; }, get playing() { return state === "match" || state === "respawn"; }, get match() { return match ?? demo; }, get input() { return input; }, get lobby() { return lobby; }, get hud() { return hud; }, get theatre() { return theatre; },
     /** Lane B hooks: see README, "Multiplayer". */
     setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents() { listening = true; return outbox.splice(0); }, applyServerSnapshot: snapshot => net?.applyServerSnapshot(snapshot), connect,
     rebuilt() { if (state === "lobby") backdrop(); },
