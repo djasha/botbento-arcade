@@ -48,7 +48,8 @@ const css = `
   & section{margin:auto}
   & .panel{background:var(--glass);border:1px solid var(--line);padding:clamp(15px,2.8vmin,32px);display:flex;flex-direction:column;gap:.75em;box-shadow:0 12px 40px #0003;max-width:100%}
   & .home{width:min(100%,1340px);display:flex;justify-content:space-between;align-items:center;gap:1em}
-  & .brand{display:block;width:max-content;white-space:nowrap;letter-spacing:0;font-size:inherit;line-height:1.1;filter:drop-shadow(0 3px 16px #0005)}
+  & .brand{display:block;width:max-content;white-space:nowrap;letter-spacing:0;font-size:inherit;line-height:1.1;position:relative;isolation:isolate}
+  & .brand:before{content:"";position:absolute;inset:-4%;background:#071014dd;box-shadow:0 0 5vmin 4vmin #071014dd;z-index:-1}
   & h1{font:1000 min(12cqw,20cqh)/.8 var(--num);letter-spacing:-.012em;transform:skewX(-6deg);margin:.17em .06em;color:#fff9ea;-webkit-text-stroke:.025em}
   & h1 b{color:var(--red);font-weight:inherit;letter-spacing:.055em}
   & .stitch{height:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12'%3E%3Cpath fill='%23ff796a' fill-rule='evenodd' d='M0 5h4V3h2V1h2V0h4v1h2v2h2v2h8V3h2V1h2V0h4v1h2v2h2v2h4v2h-4v2h-2v2h-2v1h-4v-1h-2V9h-2V7h-8v2h-2v2h-2v1H8v-1H6V9H4V7H0zM6 5v2h2v2h4V7h2V5h-2V3H8v2zm20 0v2h2v2h4V7h2V5h-2V3h-4v2z'/%3E%3C/svg%3E") repeat-x}
@@ -64,7 +65,7 @@ const css = `
   & .mapArt>svg,& .mapArt img{width:100%;height:100%;object-fit:cover}
   & .mapArt .cycle{position:absolute;inset:auto 0 0;width:100%;background:#081013e6!important;border-radius:0}
   & .mapArt strong{font-size:1.18em}
-  & .setup small,& .kit small{margin-top:-.55em;padding-left:.8em}
+  & .setup small,& .kit>small{margin-top:-.55em;padding-left:.8em}
   & .cta{background:var(--red);color:#16191a;font:1000 1.8em/1 var(--num);letter-spacing:.03em;justify-content:space-between;text-transform:uppercase;min-height:2.3em;padding:.45em .75em}
   & .cta:enabled:hover{background:#ff9984}
   & .cta:focus-visible{outline-color:white;outline-offset:2px}
@@ -100,9 +101,22 @@ const css = `
   & .crest svg{width:5em;height:5em}
   & .crest h2{color:white}
   & .numbers,& .finishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6em;margin:.65em 0}
-  & .numbers div,& .finishes div{background:#ffffff0a;padding:.75em;color:var(--pale)}
+  & .numbers div,& .finishes>div{background:#ffffff0a;padding:.75em;color:var(--pale)}
   & .numbers strong{display:block;font:900 2em var(--num);color:white}
-  & .finishes i{display:block;height:.65em;margin-bottom:.55em}
+  & .finishes .swatch{display:block;height:.65em;margin-bottom:.55em}
+  & .kit .finishes{grid-template-columns:repeat(2,minmax(0,1fr));font-size:14px}
+  & .finish{display:block;text-align:left;padding:.8em;line-height:1.3}
+  & .finish span{display:block;font-size:.92em;margin:.45em 0;color:var(--gold)}
+  & .finish[aria-disabled=true]{cursor:default;background:#ffffff08;color:var(--pale)}
+  & .finish[aria-disabled=true] .swatch{opacity:.55}
+  & .finishes .swatch{height:1.5em;border:1px solid #ffffff40}
+  & .finishes .track{margin:.5em 0}
+  & .kit>*{flex-shrink:0}
+  & .kit .gun{justify-content:flex-start;gap:1em;padding:.8em}
+  & .gun svg{width:5em;height:2em}
+  & .gun small{margin-top:.25em}
+  & .specs .damage{grid-column:1/-1;display:flex;justify-content:space-between;padding:.55em 0;border-block:1px solid var(--line);color:var(--pale)}
+  & .damage strong{color:var(--gold)}
   & .career h3{margin-top:.8em}
   & .pause{width:min(100%,355px)}
   & .pause .loss{color:var(--red)}
@@ -116,6 +130,10 @@ const css = `
     & .specs h2{font-size:1.5em}
   }
   @container (height < 485px) and (width >= 710px) {
+    & .kit h2{display:none}
+    & .kit .gun{padding:.4em;font-size:13px}
+    & .kit .gun svg{width:4em}
+    & .kit .tabs button{min-height:2.3em}
     & .home{align-items:flex-start}
     & .brand{position:sticky;top:1em}
     & .setup{display:grid;width:56%;grid-template-columns:1fr 1fr}
@@ -127,7 +145,7 @@ const css = `
     & .mapArt .cycle span{display:none}
     & .mapArt>svg,& .mapArt img{width:52%}
     & .mapArt .cycle strong{margin:auto}
-    & .specs{font-size:12px;padding:8px}
+    & .specs{font-size:11px;padding:8px;gap:.5em}
   }
   @container (width < 710px) {
     & nav button{font-size:12px;letter-spacing:0;flex:1;padding:.45em;flex-direction:column;gap:.25em}
@@ -141,13 +159,14 @@ const css = `
     & .setup{width:min(100%,450px)}
     & .panel{font-size:14px;padding:13px}
     & .smith{display:flex;flex-direction:column-reverse;gap:.7em}
-    & .display{height:39%;flex:none}
+    & .display{height:43%;flex:none}
     & .specs{font-size:11px;gap:.65em;padding:9px}
     & .specs h2{font-size:1.55em}
     & .kit{width:100%;flex:1;gap:.6em}
     & .smith:has([data-do="cycle:look"]) .display{height:60%}
     & .smith:has([data-do="cycle:look"]) .kit{flex:0 1 auto}
     & .smith:has([data-do="cycle:look"]){justify-content:center}
+    & .kit .gun{font-size:13px;padding:.55em}
     & .kit h2{display:none}
     & .tabs button{font-size:12px}
     & .numbers,& .finishes{gap:.35em;font-size:.9em}
@@ -158,6 +177,8 @@ const css = `
 .bz.hud {
   pointer-events:none;z-index:2;--edge:clamp(12px,2.7vmin,38px);--dark:#091318e6;
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000;
+  & .earned{position:absolute;z-index:2;top:12%;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;padding:.8em 1.4em;background:#172126;color:var(--gold);border-block:2px solid;text-align:center}
+  & .amount{position:absolute;left:18px;bottom:12px;font:700 14px Arial;text-shadow:0 1px 3px black,0 0 3px black}
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
   & .wound{background:radial-gradient(ellipse closest-side,transparent 56%,#a60f1244 90%,#9f1515ac 145%);box-shadow:inset 0 0 6vmin #b90909}
   & .scope{background:radial-gradient(circle closest-side,transparent 78%,#1213138a 88%,#060808 89%)}
@@ -255,6 +276,8 @@ const css = `
   }
   @container (height < 520px) {
     & .medal{top:24%}
+    & .earned{top:1%;font-size:11px;padding:.4em .8em}
+    & .results section{margin-top:7cqh}
     & .results h2{font-size:1.45em}
     & .results p{margin:.25em}
     & .row{padding:.22em}
