@@ -16,7 +16,9 @@ export const ZONE_SECONDS = 45;
 export const STREAKS = [
   { id: "uav", name: "UAV Sweep", need: 3, seconds: 20 }, { id: "overclock", name: "Overclock", need: 5, seconds: 12 }, { id: "orbital", name: "Orbital Strike", need: 7 },
 ];
-export const STAND = 1.82, CROUCH = 1.24, SLIDE = 0.98, GRAVITY = 17, JUMP = 5.7;
+export const STAND = 1.82, CROUCH = 1.22, SLIDE = 1.02, GRAVITY = 17, JUMP = 5.7;
+// Forgiveness: a jump still counts this long after an edge or before landing.
+const COYOTE = 0.11, BUFFER = 0.12, SLIDE_TIME = 0.8;
 export const eyeOf = h => h - 0.17;
 const NAMES = ["Vex", "Kira", "Nova", "Apex", "Rex", "Echo", "Talon", "Jade", "Drift", "Yuki", "Ember", "Jet", "Onyx", "Sora", "Flint"];
 // Bots bring the whole arsenal; the order spreads classes over both teams.
@@ -24,6 +26,8 @@ const LOADS = [["bx14", "holo", "foregrip"], ["koi9", "holo", "laser"], ["longbo
 const TAU = Math.PI * 2;
 export const wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+/** Stance changes start fast and ease into place. */
+const settle = (from, to, dt) => { const d = to - from; return Math.abs(d) < 0.003 ? to : from + clamp(d * 15, -6.4, 5) * dt; };
 export function random(seed) {
   let a = seed >>> 0;
   return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -301,7 +305,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function pull(p, dt) {
     const g = p.grab; p.mantle = Math.max(0, p.mantle - dt); const k = 1 - p.mantle / p.mantleFor, ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rise = ease(k / 0.7), over = ease((k - 0.5) / 0.5);
     p.y = g.y + (g.ty - g.y) * rise; p.x = g.x + (g.tx - g.x) * over; p.z = g.z + (g.tz - g.z) * over;
-    p.height += clamp(Math.min(CROUCH, g.room - 0.02) - p.height, -7 * dt, 5.5 * dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
+    p.height = settle(p.height, Math.min(CROUCH, g.room - 0.02), dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
     if (p.mantle > 0) return;
     p.vx = g.dx * 2.6; p.vz = g.dz * 2.6; p.y = g.ty; p.height = Math.min(p.height, g.room - 0.02); p.grounded = col.ground(p.x, p.y, p.z, 0.24, 0.05) > p.y - 0.05;
   }
@@ -320,18 +324,18 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     // Crouch at speed to slide. Pressed in the air, it slides on touchdown.
     p.glide = pressed ? 0.28 : Math.max(0, p.glide - dt);
     if (p.glide > 0 && down && p.speed > WALK * 0.98 && p.grounded && p.slideWait <= 0 && l > 0.4) {
-      p.glide = 0; p.slide = 0.8; p.slideWait = 1.05; const k = Math.max(10.2, Math.min(11, p.speed + 2)) / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
+      p.glide = 0; p.slide = SLIDE_TIME; p.slideWait = 1.05; const k = Math.max(10.2, Math.min(11, p.speed + 2)) / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
     }
     const boost = (p.overclock > 0 ? 1.16 : 1) * s.move;
     if (p.slide > 0) {
-      p.slide -= dt; const k = Math.exp(-1.3 * dt); p.vx = p.vx * k + rx * mx * 7 * dt; p.vz = p.vz * k + rz * mx * 7 * dt;
+      p.slide -= dt; const k = Math.exp(-(0.45 + 1.7 * (1 - p.slide / SLIDE_TIME)) * dt); p.vx = p.vx * k + rx * mx * 7 * dt; p.vz = p.vz * k + rz * mx * 7 * dt;
       if (!p.grounded && p.slide < 0.5 || p.bumped || Math.hypot(p.vx, p.vz) < 2.4) p.slide = 0;
       if (p.slide <= 0) { p.slide = 0; emit("slideEnd", { id: p.id }); }
     }
     const low = down || p.slide > 0; let height = p.slide > 0 ? SLIDE : low ? CROUCH : STAND;
     if (height > p.height) { const roof = col.ceiling(p.x, p.y + 0.5, p.z, 0.35); height = Math.min(height, Math.max(p.height, roof - p.y - 0.02)); }
     p.crouch = low || height < STAND - 0.2;
-    p.height += clamp(height - p.height, -7 * dt, 5.5 * dt);
+    p.height = settle(p.height, height, dt);
     if (p.slide <= 0) {
       const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
       const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 70 : 58 : 19) * dt;
@@ -339,13 +343,13 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     }
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
     // A jump pressed just before landing or just after an edge still counts.
-    p.air = p.grounded ? 0 : p.air + dt; p.leap = b & BTN.jump && !p.hop ? 0.1 : Math.max(0, p.leap - dt);
-    const hop = p.leap > 0, stands = p.grounded || p.air < 0.09 && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
+    p.air = p.grounded ? 0 : p.air + dt; p.leap = b & BTN.jump && !p.hop ? BUFFER : Math.max(0, p.leap - dt);
+    const hop = p.leap > 0, stands = p.grounded || p.air < COYOTE && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
     if (hop && stands || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump) {
       const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
       if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; return; }
     }
-    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = 0.09; emit("jump", { id: p.id }); }
+    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
     const ox = p.x, oz = p.z; col.move(p, dt);
