@@ -82,7 +82,7 @@ function skinShader(shader, uniforms) {
     .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
-export function createOperators({ scene, pack, rig, camera, low = false, capacity = 32, bodies = 8 }) {
+export function createOperators({ scene, pack, rig, camera, collision, low = false, capacity = 32, bodies = 8 }) {
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
   const sources = [], batches = [];
   pack?.operator?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
@@ -362,7 +362,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     muzzle(id, out) { const a = actors.get(id); return a?.seen ? out.copy(a.muzzle) : null; },
     /** Leaves a body where someone died. */
     fall(e, team, ffa, from) {
-      const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, vx: e.vx * .35 + (front ? 0 : .3), vz: e.vz * .35, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y };
+      const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, vx: e.vx * .35 + (front ? 0 : .3), vz: e.vz * .35, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
       const a = actors.get(e.id);
       if (a?.seen && moves) {
         pose(e,a,0,0);
@@ -392,6 +392,13 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       for (let i = corpses.length - 1; i >= 0; i--) {
         const c = corpses[i]; c.age += dt; if (c.age > 9) { corpses.splice(i, 1); continue; }
         const k = Math.exp(-dt * 3); c.x += c.vx * dt; c.z += c.vz * dt; c.vx *= k; c.vz *= k; const sink = Math.max(0, c.age - 7.6) * .32; begin();
+        // Follow the floor under the moving body, including a drop off a ledge.
+        if (collision && (c.age < 2 || c.y > c.floor)) {
+          const floor = collision.ground(c.x,c.y,c.z,.22,.04,false);
+          if (Number.isFinite(floor)) c.floor = floor;
+          c.vy -= 15*dt; c.y = Math.max(c.floor,c.y+c.vy*dt);
+          if (c.y === c.floor) c.vy = 0;
+        }
         if (moves) { mixClip(c.clip, c.age * 1.35, 1); end(); solve(); } else { gait({ phase: 0, speed: 0, low: 0 }); solve(); }
         if (c.start && c.age < .22) {
           const blend = 1-ease(c.age/.22);
