@@ -77,12 +77,12 @@ export function blockOperator() {
 }
 
 const skinPars = /* glsl */`
-attribute vec4 skinIndex,skinWeight;attribute float aSlot;attribute vec3 aTint;attribute vec4 aGlow;uniform highp sampler2D uBones;varying vec3 vTint;varying vec4 vGlow;
+attribute vec4 skinIndex,skinWeight;int aSlot;uniform highp sampler2D uBones;varying vec3 vTint;varying vec4 vGlow;
 mat4 boneAt(float i){int x=int(i)*3,y=int(aSlot);vec4 a=texelFetch(uBones,ivec2(x,y),0),b=texelFetch(uBones,ivec2(x+1,y),0),c=texelFetch(uBones,ivec2(x+2,y),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`;
 function skinShader(shader, uniforms) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + skinPars)
-    .replace("#include <skinbase_vertex>", "mat4 skin=boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y;vTint=aTint;vGlow=aGlow;")
+    .replace("#include <skinbase_vertex>", `aSlot=int(getIndirectIndex(gl_DrawID));mat4 skin=boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y;vTint=texelFetch(uBones,ivec2(${N*3},aSlot),0).rgb;vGlow=texelFetch(uBones,ivec2(${N*3+1},aSlot),0);`)
     .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
@@ -135,13 +135,36 @@ function magazineParts(id, geometry, base) {
   });
 }
 
+// Optional compatibility heads share the body's atlas and draw. Meshopt
+// folds the local quantization transform into each inverse bind matrix.
+function withFallbackHead(body, head) {
+  if (!head) return body.geometry;
+  const transform = body.skeleton.boneInverses[0].clone().invert().multiply(head.skeleton.boneInverses[0]);
+  const parts = [body,head].map(source => {
+    const g = new THREE.BufferGeometry().setIndex(source.geometry.index);
+    for (const [name, attr] of Object.entries(source.geometry.attributes)) {
+      if (name !== "position") { g.setAttribute(name,attr); continue; }
+      const p = new THREE.Float32BufferAttribute(new Float32Array(attr.count*3),3);
+      const v = V();
+      for (let i=0;i<attr.count;i++) {
+        v.fromBufferAttribute(attr,i);
+        if (source===head) v.applyMatrix4(transform);
+        p.setXYZ(i,v.x,v.y,v.z);
+      }
+      g.setAttribute(name,p);
+    }
+    return g;
+  });
+  return mergeGeometries(parts);
+}
+
 export function createOperators({ scene, pack, rig, camera, collision, low = false, capacity = 32, bodies = 8 }) {
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
-  const sources = [], batches = [];
-  pack?.operator?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
+  const sources = [], batches = [], fallbackHeads = !pack?.heads;
+  pack?.operator?.traverse(o => { if (o.isSkinnedMesh && !o.name.endsWith("_head")) sources.push(o); });
   if (!sources.length) sources.push({ geometry: blockOperator() });
   const map = sources[0].material, studio = capacity === 1;
-  const data = new Float32Array(N * 3 * 4 * total), texture = new THREE.DataTexture(data, N * 3, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
+  const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
   const material = map ? new THREE.MeshStandardMaterial({ vertexColors: !!sources[0].geometry.attributes.color, map: map.map, normalMap: map.normalMap, roughnessMap: map.roughnessMap, metalnessMap: map.metalnessMap, aoMap: map.aoMap, roughness: 1, metalness: 1 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
   if (map?.aoMap) { material.aoMap = map.aoMap; for (const t of [map.map, map.normalMap]) t.anisotropy = 4; }
   // Only the woven identification bands carry the team dye. Compute the
@@ -157,27 +180,41 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
       totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*.78));`);
+    if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+      #include <normal_fragment_maps>
+      // Filter the twill at grazing angles and fade before it can shimmer.
+      vec2 thread=vMapUv*vec2(740.,885.);
+      vec2 footprint=fwidth(thread);
+      float cloth=step(.62,roughnessFactor)*(1.-smoothstep(1.3,4.,vViewPosition.z));
+      cloth*=1.-step(.75,vMapUv.y)*step(.5,vMapUv.x);
+      float amount=cloth*(1.-smoothstep(.28,.84,max(footprint.x,footprint.y)));
+      if(amount>.001){
+        vec2 weave=sin(6.28318*vec2(thread.x+.28*thread.y,thread.y-.19*thread.x));
+        normal=normalize(normal+tbn*vec3(.126*amount*weave,0.));
+        diffuseColor.rgb*=1.+weave.x*weave.y*amount*.115;
+      }`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
-  // Each LOD gets its own inverse matrices (Meshopt folds different scales into them).
+  // Multi-draw lets the three closest actors select a detailed body
+  // independently, even when all players have the same appearance.
+  let bodyVertices=0, bodyIndices=0;
   for (const source of sources) {
-    const g = source.geometry, inst = new THREE.InstancedBufferGeometry(); inst.index = g.index;
-    for (const [name, attr] of Object.entries(g.attributes)) inst.setAttribute(name, attr);
-    const attr = (name, size) => {
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(total * size), size);
-      inst.setAttribute(name, a.setUsage(THREE.DynamicDrawUsage)); return a;
-    };
-    const slot = attr("aSlot", 1), tint = attr("aTint", 3), glow = attr("aGlow", 4);
-    inst.instanceCount = 0;
-    const mesh = new THREE.Mesh(inst, material); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
-    mesh.customDepthMaterial = new THREE.MeshDepthMaterial(); mesh.customDepthMaterial.onBeforeCompile = s => skinShader(s, uniforms);
-    mesh.customDepthMaterial.customProgramCacheKey = () => "bzdepth";
     const match = /^look([0-3])(_far)?/.exec(source.name);
+    const head = fallbackHeads && match && pack.operator.getObjectByName("look"+match[1]+"_head");
+    const geometry = withFallbackHead(source,head);
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
-    batches[match ? Number(match[1]) * 2 + Number(!!match[2]) : 0] = { inst, mesh, slot, tint, glow, order, inverse };
+    batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse };
+    bodyVertices += geometry.attributes.position.count; bodyIndices += geometry.index.count;
   }
-  const mesh = batches[0].mesh;
+  const mesh = new THREE.BatchedMesh(total,bodyVertices,bodyIndices,material);
+  mesh.frustumCulled = mesh.perObjectFrustumCulled = mesh.sortObjects = false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
+  mesh.customDepthMaterial.onBeforeCompile = shader => skinShader(shader,uniforms);
+  mesh.customDepthMaterial.customProgramCacheKey = () => "bzdepth";
+  for (const batch of batches) batch.index = mesh.addGeometry(batch.geometry);
+  const bodySlots = new Int16Array(total).fill(-1);
   // Guns and attachments share a multi-draw batch, including dropped items.
   const held = new Map(), local = new THREE.Matrix4();
   // The four glove skins are quadrants of one atlas. Equipment has UV zero.
@@ -234,7 +271,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
   }
   const guns = new THREE.BatchedMesh(total * 7, vertices, indices, gunMaterial);
-  guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns);
+  guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns,mesh);
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0, showcase, showcaseKey;
   // Gunsmith has one actor and already owns the full textured weapon.
@@ -293,7 +330,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // Bind frames of the hands: fingers, palm.
   const raised = gripFrame([0,1,0],[0,0,-1]), ledge = gripFrame([0,0,1],[0,1,0]), hl = Q(), hr = Q();
   function write(row, root, { order, inverse }) { // root: entity matrix
-    for (let i = 0; i < N; i++) { const b = order[i]; mw.compose(pos[b], world[b], one); mb.multiplyMatrices(root, mw).multiply(inverse[i]); const e = mb.elements, o = (row * N + i) * 12; data[o] = e[0]; data[o + 1] = e[4]; data[o + 2] = e[8]; data[o + 3] = e[12]; data[o + 4] = e[1]; data[o + 5] = e[5]; data[o + 6] = e[9]; data[o + 7] = e[13]; data[o + 8] = e[2]; data[o + 9] = e[6]; data[o + 10] = e[10]; data[o + 11] = e[14]; }
+    for (let i = 0; i < N; i++) { const b = order[i]; mw.compose(pos[b], world[b], one); mb.multiplyMatrices(root, mw).multiply(inverse[i]); const e = mb.elements, o = row*(N*12+8) + i*12; data[o] = e[0]; data[o + 1] = e[4]; data[o + 2] = e[8]; data[o + 3] = e[12]; data[o + 4] = e[1]; data[o + 5] = e[5]; data[o + 6] = e[9]; data[o + 7] = e[13]; data[o + 8] = e[2]; data[o + 9] = e[6]; data[o + 10] = e[10]; data[o + 11] = e[14]; }
   }
 
   const actors = new Map(), corpses = [], root = new THREE.Matrix4(), rootQ = Q(), rootP = V();
@@ -586,14 +623,40 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }
   function solveHead() { pos[5].copy(bind[5]).sub(bind[4]).applyQuaternion(world[4]).add(pos[4]); for (const s of ["l", "r"]) { const c = B["clavicle_" + s]; world[c].copy(world[3]); pos[c].copy(bind[c]).sub(bind[3]).applyQuaternion(world[3]).add(pos[3]); const u = B["upperarm_" + s]; pos[u].copy(bind[u]).sub(bind[c]).applyQuaternion(world[c]).add(pos[c]); } }
   let viewer, eye, cheap, free;
+  const nearest = [null,null,null], distance = new Float64Array(3);
+  function consider(e, detailed) {
+    let d = eye ? (eye.x-e.x)**2 + (eye.y-e.y)**2 + (eye.z-e.z)**2 : 0;
+    // A small overlap prevents flicker at 15 m and at a tie for third.
+    if (detailed) d *= .88;
+    if (d >= distance[2]) return;
+    let j = 2;
+    while (j && d < distance[j-1]) {
+      distance[j] = distance[j-1]; nearest[j] = nearest[j-1]; j--;
+    }
+    nearest[j] = e; distance[j] = d;
+  }
+  function selectDetail(entities, hidden) {
+    nearest.fill(null); distance.fill(15*15);
+    if (cheap) return;
+    for (const e of entities) if (e.alive && e.id !== hidden) consider(e, actors.get(e.id)?.detailed);
+    for (const c of corpses) consider(c, c.detailed);
+  }
   function stamp(e, power) {
-    const far = cheap || (eye && (eye.x-e.x)**2 + (eye.y-e.y)**2 + (eye.z-e.z)**2 > 15**2);
-    const batch = batches[(e.look & 3) * 2 + (far ? 1 : 0)] ?? batches[0];
-    const { slot, tint, glow, inst } = batch, row = inst.instanceCount++;
+    const far = !nearest.includes(e);
+    if (e.alive) actors.get(e.id).detailed = !far;
+    else e.detailed = !far;
+    const batch = batches[(e.look & 3)*2 + Number(far)] ?? batches[0];
+    if (bodySlots[count]!==batch.index) {
+      if (bodySlots[count]<0) mesh.addInstance(batch.index);
+      else mesh.setGeometryIdAt(count,batch.index);
+      bodySlots[count] = batch.index;
+    }
+    mesh.setVisibleAt(count,true);
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? ENEMY : TEAM[1];
-    slot.setX(row, count); tint.array.set(t.tint, row * 3);
-    glow.setXYZW(row, t.glow[0], t.glow[1], t.glow[2], hostile ? -power : power);
+    const offset = count*(N*12+8) + N*12;
+    data.set(t.tint,offset); data.set(t.glow,offset+4);
+    data[offset+7] = hostile ? -power : power;
     write(count++, root, batch); hands(!e.alive, far, e.throwing, e.look);
   }
 
@@ -612,6 +675,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, camo: e.camo ?? e.loadout?.camos?.[e.gun], vx: e.vx * .35 + (front ? 0 : .3), vz: e.vz * .35, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
       const a = actors.get(e.id);
       if (a?.seen) {
+        c.detailed = a.detailed;
         pose(e,a,0,a.time);
         if (moves) { c.start = pos.map(v=>v.clone()); c.rotation = world.map(q=>q.clone()); }
         rootQ.setFromAxisAngle(Y,e.yaw+Math.PI);
@@ -624,7 +688,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     /** Camera defaults to the hidden player. Set low for the mobile LOD. */
     update(entities, dt, time, { hidden = -1, ffa = false, view, camera: cam = camera, low: lowQuality = low } = {}) {
       viewer = view; free = ffa; cheap = lowQuality; eye = cam?.position ?? entities.find(e => e.id === hidden);
-      for (const b of batches) b.inst.instanceCount = 0;
+      const previousBodies=count; selectDetail(entities,hidden);
       if (showcase) showcase.root.visible = false;
       const previous = gunCount; gunCount = count = 0;
       for (const e of entities) {
@@ -673,17 +737,15 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         if (c.held) gunQ.slerp(c.held,1-drop);
         place(c.gun,gun.compose(gunP,gunQ,one),c.camo);
       }
-      for (const b of batches) {
-        b.mesh.visible = b.inst.instanceCount > 0;
-        if (b.mesh.visible) b.slot.needsUpdate = b.tint.needsUpdate = b.glow.needsUpdate = true;
-      }
+      for (let i=count;i<previousBodies;i++) mesh.setVisibleAt(i,false);
+      mesh.visible=count>0;
       texture.needsUpdate = true; guns.visible = gunCount > 0;
       for (let i = gunCount; i < previous; i++) guns.setVisibleAt(i, false);
     },
     extra: place,
     dispose() {
       showcase?.dispose(); texture.dispose(); material.dispose(); gunMaterial.dispose(); guns.dispose();
-      for (const b of batches) { b.mesh.customDepthMaterial.dispose(); b.inst.dispose(); }
+      mesh.customDepthMaterial.dispose(); mesh.dispose();
       if (!map) sources[0].geometry.dispose();
       if (!pack?.lite) for (const [id,h] of held) if (!id.startsWith("glove_")) h.g.dispose();
       group.removeFromParent();
