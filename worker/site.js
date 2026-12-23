@@ -17,13 +17,19 @@ for (const name of ["iris", "iris-six"]) {
   files.set("models/" + name + ".sculta", "text/plain; charset=utf-8");
 }
 // Textures, skies, scanned props, rigs and motion clips streamed by the games
-// that ship art. Known folders and flat, lowercase names only, so no path can
-// leave them. Block Zero keeps one folder per map and one for its weapons.
+// that ship art. Flat, lowercase names only, so no path can leave the folder.
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
-const art = new RegExp("^(?:(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?|(blockzero)/(?:maps/[a-z0-9_]{1,24}/|weapons/|audio/)?)[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json|wav|woff2)$");
-const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8", wav: "audio/wav", woff2: "font/woff2" };
+const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
+// Exactly one leaf in a pack. Never decode or forward encoded separators.
+const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex|audio)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
+const isArt = name => art.test(name) || fpsArt.test(name);
+const artTypes = {
+  ktx2: "image/ktx2", opus: "audio/ogg; codecs=opus", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2", wasm: "application/wasm",
+  jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
+  if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
+  if (fpsArt.test(name)) return artTypes[name.split(".").pop()];
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
@@ -32,7 +38,7 @@ const mime = (name, games) => {
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
   const streamed = art.exec(name);
-  if (streamed && games.has(streamed[1] ?? streamed[2])) return artTypes[streamed[3]];
+  if (streamed && games.has(streamed[1])) return artTypes[streamed[2]];
   const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
   if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
 };
@@ -41,7 +47,24 @@ const unavailable = (status, message, head) => new Response(head ? null : messag
     "Content-Type": "text/plain; charset=utf-8", ...(status === 405 ? { Allow: "GET, HEAD" } : {}) },
 });
 
-export async function serveSite(request, games, load = fetch) {
+const day = 86400, staleWindow = 7 * day;
+const edgePolicy = `public, max-age=${day}, stale-while-revalidate=${staleWindow}`;
+const privateResponse = headers => headers.has("Set-Cookie") ||
+  /private|no-store|no-cache/i.test(headers.get("Cache-Control")) || headers.get("Vary") === "*";
+
+// Cache API ignores stale-while-revalidate. Retain one copy through the stale
+// window and check its age here. The internal TTL never goes to a browser.
+async function storeAsset(cache, key, response, hashed) {
+  if (response.status !== 200 || privateResponse(response.headers)) return;
+  if (!hashed) {
+    response.headers.set("Cache-Control", "public, max-age=" + (day + staleWindow));
+    response.headers.delete("CDN-Cache-Control");
+    response.headers.set("X-Arcade-Saved", String(Date.now()));
+  }
+  await cache.put(key, response);
+}
+
+export async function serveSite(request, games, load = fetch, ctx, assets) {
   const url = new URL(request.url);
   const head = request.method === "HEAD";
   if (request.method !== "GET" && !head) return unavailable(405, "Read only", head);
@@ -58,11 +81,45 @@ export async function serveSite(request, games, load = fetch) {
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
   // The build hashes the art pack. Only extend browser caching for versioned URLs.
   // The upstream ignores query strings, so keep its short refresh interval.
-  const versioned = art.test(name) && /^\?v=[a-f0-9]{16}$/.test(url.search);
-  const ttl = hashed ? 31536000 : art.test(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
+  const media = isArt(name) || name.startsWith("covers/") || name.startsWith("artifacts/");
+  const versioned = media && /^\?v=[a-f0-9]{16}$/.test(url.search);
+  const ttl = hashed ? 31536000 : isArt(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
+  const browserPolicy = "public, max-age=" + (versioned ? 2592000 : ttl) + (hashed ? ", immutable" : "");
+  const publicRead = (!url.search || versioned) && !["Cookie", "Authorization", "Range"].some(h => request.headers.has(h));
+  const cache = !assets && ctx?.waitUntil && !head && (hashed || media) && publicRead && globalThis.caches?.default;
+  // Only a strict release digest may select a separate namespace. Neither the
+  // browser request, its headers nor a query string becomes a cache key.
+  const key = cache && new Request(url.origin + "/__arcade/" + (versioned ? url.search.slice(3) + "/" : "") + name);
   try {
-    const result = await load(upstream + name, {
-      method: request.method, redirect: "manual", cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },
+    if (cache) {
+      const hit = await cache.match(key).catch(() => null);
+      if (hit?.status === 200 && !privateResponse(hit.headers)) {
+        const age = (Date.now() - Number(hit.headers.get("X-Arcade-Saved"))) / 1000;
+        if (hashed || age < day + staleWindow) {
+          if (!hashed && age >= day) {
+            ctx.waitUntil(readAsset().then(res => storeAsset(cache, key, res, hashed)).catch(() => {}));
+          }
+          const response = new Response(hit.body, hit);
+          response.headers.delete("X-Arcade-Saved");
+          response.headers.set("Cache-Control", browserPolicy);
+          if (media) response.headers.set("CDN-Cache-Control", edgePolicy);
+          return response;
+        }
+      }
+    }
+    const response = await readAsset();
+    if (cache && response.status === 200 && !privateResponse(response.headers)) {
+      ctx.waitUntil(storeAsset(cache, key, response.clone(), hashed).catch(() => {}));
+    }
+    return response;
+  } catch {
+    return unavailable(503, "Arcade unavailable. Please try again shortly.", head);
+  }
+
+  async function readAsset() {
+    const init = { method: request.method, redirect: "manual" };
+    const result = assets ? await assets.fetch(new Request(host + name, init)) : await load(upstream + name, {
+      ...init, cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "300-599": 0 } },
     });
     const page = result.headers.get("content-type")?.split(";")[0].trim() === "text/html";
     if (result.status !== 200 || (offline ? !page : !html && page)) {
@@ -73,8 +130,9 @@ export async function serveSite(request, games, load = fetch) {
     const headers = new Headers({
       "Content-Type": type, "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
-      "Cache-Control": "public, max-age=" + (versioned ? 2592000 : ttl) + (hashed ? ", immutable" : ""),
+      "Cache-Control": privateResponse(result.headers) ? "no-store" : browserPolicy,
     });
+    if (media && publicRead && !privateResponse(result.headers)) headers.set("CDN-Cache-Control", edgePolicy);
     if (offline) {
       headers.set("Content-Disposition", 'attachment; filename="' + name.slice("offline/".length) + '"');
       headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox");
@@ -83,13 +141,11 @@ export async function serveSite(request, games, load = fetch) {
     }
     if (html) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
-      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
+      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
     if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/"))
       headers.set("Access-Control-Allow-Origin", "*");
     return new Response(output, { headers });
-  } catch {
-    return unavailable(503, "Arcade unavailable. Please try again shortly.", head);
   }
 }

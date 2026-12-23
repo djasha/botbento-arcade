@@ -104,3 +104,27 @@ export function viewStream(emit) {
     finish(log) { if (!finished) { latest = log; finished = true; emit({type:"finish", run:log}); } },
   };
 }
+
+// Build a new, allowlisted payload. The lobby object can also carry a socket
+// admission ticket, which must never be copied to the clipboard or host.
+export function fpsMatchCard({roomId,map,mode,voiceMode="team"}) {
+  if (typeof roomId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(roomId) ||
+      !["testsite","depot","skydeck"].includes(map) ||
+      !["tdm","ffa","domination","hardpoint","br"].includes(mode) ||
+      !["off","team","all"].includes(voiceMode)) throw new TypeError("Invalid match");
+  const base="https://arcade.botbento.com/blockzero.html#";
+  const params=roomId+"&map="+map+"&mode="+mode;
+  return {game:"blockzero",roomId,map,mode,voiceMode,joinUrl:base+"fps="+params,watchUrl:base+"watch="+params};
+}
+export function fpsChatUrl(room) {
+  const card=fpsMatchCard(room);
+  const url=new URL(appOrigin);
+  url.searchParams.set("arcadeInvite",card.joinUrl);
+  url.searchParams.set("voice",card.voiceMode);
+  return url.href;
+}
+export function inviteFpsChat(win,room) {
+  if (win.parent && win.parent!==win) {
+    win.parent.postMessage({type:"botbento.arcade.match.v1",card:fpsMatchCard(room)},appOrigin);
+  } else win.open(fpsChatUrl(room),"_blank","noopener,noreferrer");
+}

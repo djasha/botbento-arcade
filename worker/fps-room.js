@@ -1,0 +1,1141 @@
+import * as wire from "./fps-protocol.js";
+import { extraMaps, testsiteCollision } from "../src/games/blockzero/maps/extra-maps.js";
+import { fpsIce } from "./fps-ice.js";
+import { directory, internalDirectory, managedRoom, regionFor } from "./fps-directory.js";
+import { handleFpsProfile } from "./fps-profile.js";
+export { FpsProfile } from "./fps-profile.js";
+
+const { EVENTS:E, HIT_ZONE:Z, BUTTONS:B, TICK_RATE:HZ, ENTITY_BYTES, HEADER_BYTES } = wire;
+const GRACE=20000, IDLE=900000, CELL=8, HISTORY=31; // current sample plus 30 previous ticks
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
+const names=["Vex","Kira","Nova","Apex","Rex","Echo","Talon","Jade","Drift","Yuki","Ember","Jet"];
+const roles=["Rusher","Sniper","Anchor","Flanker"];
+export const modes = {
+  tdm:{seconds:420,goal:50}, ffa:{seconds:360,goal:25}, hardpoint:{seconds:420,goal:200},
+  domination:{seconds:420,goal:200}, br:{seconds:600,goal:1},
+};
+// Wire-order Block Zero Gunsmith table. Zone damages are absolute before falloff and tier bonuses.
+export const weapons = [
+  {id:"bx14", name:"BX-14 Carbine", ads:.21, recoilPitch:.62, damage:28, head:45, limb:24, falloff:[22,48], minDamage:.7, rpm:720, mag:30, reload:2.05, empty:2.45},
+  {id:"koi9", name:"Koi-9 PDW", ads:.15, recoilPitch:.42, damage:22, head:34, limb:19, falloff:[12,30], minDamage:.6, rpm:920, mag:36, reload:1.75, empty:2.1},
+  {id:"breach12", name:"Breach-12", ads:.2, recoilPitch:3.2, damage:18, head:24, limb:15, falloff:[7,19], minDamage:.28, rpm:78, mag:6, reload:.52, empty:.52, pellets:8, reloadStart:.42, reloadEnd:.5},
+  {id:"longbow", name:"Longbow .338", ads:.31, recoilPitch:3.4, damage:112, head:150, limb:72, falloff:[80,160], minDamage:.9, rpm:48, mag:5, reload:2.7, empty:3.05},
+  {id:"m9", name:"M9 Bento", ads:.13, recoilPitch:1.25, damage:32, head:54, limb:27, falloff:[16,34], minDamage:.62, rpm:450, mag:15, reload:1.35, empty:1.6},
+  {id:"vector", burstDelay:.18, name:"Vector-S", ads:.14, recoilPitch:.5, damage:19, head:30, limb:16, falloff:[11,26], minDamage:.58, rpm:1100, mag:24, reload:1.6, empty:1.9},
+  {id:"ak47x", name:"AK-47X Vanguard", damage:36, head:105, limb:28, falloff:[34,75], minDamage:.74,
+    rpm:600, mag:30, reload:2.35, empty:2.8, ads:.24, recoilPitch:1.12},
+  {id:"scout", name:"Scout MK-II", damage:72, head:145, limb:60, falloff:[72,155], minDamage:.82,
+    rpm:68, mag:8, reload:2.15, empty:2.55, ads:.16, move:1.09, adsMove:.84, recoilPitch:2.3},
+  {id:"deagle", name:"Deagle .50", damage:54, head:115, limb:43, falloff:[24,55], minDamage:.68,
+    rpm:240, mag:7, reload:1.8, empty:2.1, ads:.16, recoilPitch:3.1},
+  {id:"tern", name:"Tern-5", damage:31, head:45, limb:26, falloff:[30,60], minDamage:.75,
+    rpm:960, mag:30, reload:2.15, empty:2.5, ads:.21, adsMove:.66, recoilPitch:.44, burstDelay:.2},
+  {id:"osprey", name:"Osprey-7", damage:45, head:76, limb:36, falloff:[38,80], minDamage:.78,
+    rpm:400, mag:20, reload:2.4, empty:2.85, ads:.26, move:.95, adsMove:.56, recoilPitch:1.45},
+  {id:"wasp", name:"Wasp .45", damage:30, head:44, limb:25, falloff:[14,34], minDamage:.62,
+    rpm:640, mag:25, reload:1.85, empty:2.2, ads:.16, move:1.04, adsMove:.8, recoilPitch:.46},
+  {id:"nightjar", name:"Nightjar", damage:26, head:40, limb:22, falloff:[15,36], minDamage:.66,
+    rpm:760, mag:20, reload:1.8, empty:2.15, ads:.17, move:1.03, adsMove:.78, recoilPitch:.5, suppressed:true},
+  {id:"gale12", name:"Gale-12", damage:12, head:17, limb:10, falloff:[7,18], minDamage:.28,
+    rpm:210, mag:7, reload:.44, empty:.44, ads:.19, move:1.02, adsMove:.78, recoilPitch:2.4, pellets:8, spreadCone:.122, reloadStart:.34, reloadEnd:.36},
+  {id:"heron", name:"Heron DMR", damage:52, head:96, limb:40, falloff:[55,120], minDamage:.84,
+    rpm:270, mag:12, reload:2.2, empty:2.6, ads:.26, move:.97, adsMove:.58, recoilPitch:1.9},
+  // Slot 15 shares the quick-melee cone, line of sight and cooldown.
+  {id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true},
+];
+export function weaponStats(slot,bits=0) {
+  if (!wire.validAttachments(slot,bits)) return null;
+  const w=weapons[slot], mag=bits>>9, muzzle=bits>>3&7, grip=bits>>6&7;
+  if (slot===wire.KNIFE) return {...w};
+  const reloadScale=mag===1?1.06:mag===2?.75:1;
+  return {...w, mag:mag===1?Math.round(w.mag*1.35):w.mag,
+    reloadTicks:Math.ceil(w.reload*reloadScale*HZ), emptyTicks:Math.ceil(w.empty*reloadScale*HZ),
+    suppressed:!!w.suppressed || muzzle===1, falloff:w.falloff.map(v=>v*(muzzle===1?.88:1)),
+    ads:w.ads*(grip===2?.8:1), recoilPitch:w.recoilPitch*(grip===1?.8:1)*(muzzle===2?.75:1),
+    spread:grip===3?.7:1, optic:bits&7};
+}
+export function weaponDamage(w,zone,distance) {
+  if (w.id==="knife") return distance<w.range?w.damage:0;
+  const near=w.falloff[0], far=w.falloff[1];
+  const scale=1-(1-w.minDamage)*clamp((distance-near)/(far-near),0,1);
+  const base=zone===true || zone===Z.HEAD?w.head:zone===Z.LIMB?w.limb:w.damage;
+  return Math.max(1,Math.round(base*scale));
+}
+
+// Convert the renderer's centre/half-extent colliders to server AABBs once.
+// Ramps rise along local +X. Slice long rotated pieces to keep corners tight.
+export function collisionMap(manifest) {
+  if (manifest.boxes) return manifest;
+  const {id,size:[width,depth],colliders,hardpoints,spawns}=manifest;
+  const boxes=[];
+  for (const [x,y,z,w,h,d,angle,kind] of colliders) {
+    if (y+h<=0) continue;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const ramp=kind===1, rotated=Math.abs(c*s)>.01;
+    const n=ramp?Math.ceil(2*h/.24):rotated?Math.ceil(2*Math.max(w,d)/.65):1;
+    const alongX=ramp || w>=d;
+    const a=alongX?w/n:w, b=alongX?d:d/n;
+    const rx=Math.abs(c)*a+Math.abs(s)*b, rz=Math.abs(s)*a+Math.abs(c)*b;
+    for (let i=0;i<n;i++) {
+      const step=2*i+1-n;
+      const cx=x+step*(alongX?a*c:b*s), cz=z+step*(alongX?-a*s:b*c);
+      boxes.push([cx-rx,y-h,cz-rz,cx+rx,ramp?y-h+2*h*(i+1)/n:y+h,cz+rz]);
+    }
+  }
+  return {id,width,depth,boxes,spawns:spawns.ffa,teams:[spawns.ffa,spawns.alpha,spawns.bravo],
+    hardpoints:hardpoints.map(point=>point.p),radii:hardpoints.map(point=>point.r)};
+}
+export const maps={testsite:collisionMap(testsiteCollision),depot:collisionMap(extraMaps.depot),
+  skydeck:collisionMap(extraMaps.skydeck)};
+export function registerFpsMap(map) { maps[map.id]=collisionMap(map); }
+
+// Cover coordinates refer to the centre of its base, facing a cardinal axis.
+export function coverBox({x,y,z,yaw}) {
+  const acrossX=Math.abs(Math.cos(yaw))>.5;
+  const dx=acrossX?1.6:.18, dz=acrossX?.18:1.6;
+  return [x-dx,y,z-dz,x+dx,y+1.85,z+dz];
+}
+function overlaps(b,x,z) {
+  return x>b[0]-.32 && x<b[3]+.32 && z>b[2]-.32 && z<b[5]+.32;
+}
+// A movement query only needs colliders within the player radius. Use a
+// room-local index for the static layout and fall back to the full list
+// while temporary cover is deployed. Prediction uses the same narrow phase.
+function movementGrid(boxes) {
+  const grid=new Map();
+  for (const b of boxes) {
+    for (let x=Math.floor((b[0]-.32)/CELL);x<=Math.floor((b[3]+.32)/CELL);x++) {
+      for (let z=Math.floor((b[2]-.32)/CELL);z<=Math.floor((b[5]+.32)/CELL);z++) {
+        const key=x+z*1024;
+        if (!grid.has(key)) grid.set(key,[]);
+        grid.get(key).push(b);
+      }
+    }
+  }
+  return {grid,count:boxes.length};
+}
+const emptyCell=[];
+function clearance(map,x,y,z,h) {
+  let floor=0;
+  const boxes=map.movement?.count===map.boxes.length ?
+    map.movement.grid.get(Math.floor(x/CELL)+Math.floor(z/CELL)*1024)??emptyCell : map.boxes;
+  for (const b of boxes) {
+    if (b[1]>=y+h || !overlaps(b,x,z)) continue;
+    if (b[4]>y+.46) return -1;
+    floor=Math.max(floor,b[4]);
+  }
+  return floor;
+}
+// Shared fixed-step predictor. Axes are world-space, normalized to [-1,1].
+// Positions refer to feet. Each server tick consumes at most one movement step.
+export function movePlayer(p,input,map) {
+  const buttons=input.buttons|0, edges=buttons & ~(p.previousButtons|0);
+  const sprint=!!(buttons&B.sprint);
+  if (edges&B.crouch && sprint && p.grounded && !p.slideCooldown) {
+    p.slide=14; p.slideCooldown=36;
+  }
+  p.slide=Math.max(0,(p.slide|0)-1);
+  p.slideCooldown=Math.max(0,(p.slideCooldown|0)-1);
+  p.crouch=!!(buttons&B.crouch || p.slide) ||
+    (p.crouch && clearance(map,p.x,p.y,p.z,1.8)<0);
+  const h=p.crouch?1.2:1.8;
+  const weapon=weapons[input.weaponSlot??p.weapon];
+  const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
+    (sprint?7.9:5.6)*(weapon?.move??1);
+  const dx=input.moveX||0, dz=input.moveZ||0, step=speed*(p.stim?1.2:1)/HZ/Math.max(1,Math.sqrt(dx*dx+dz*dz));
+  const x=clamp(p.x+dx*step,.32-map.width/2,map.width/2-.32);
+  const z=clamp(p.z+dz*step,.32-map.depth/2,map.depth/2-.32);
+  let floor=clearance(map,x,p.y,p.z,h);
+  if (floor>=0) p.x=x;
+  floor=clearance(map,p.x,p.y,z,h);
+  if (floor>=0) p.z=z;
+  else floor=clearance(map,p.x,p.y,p.z,h);
+  floor=Math.max(0,floor);
+  if (edges&B.jump && p.grounded && !p.crouch) p.vy=5.7;
+  p.vy=(p.vy||0)-17/HZ;
+  let y=p.y+p.vy/HZ;
+  if (p.vy>0) {
+    for (const b of map.boxes) if (b[1]>=p.y+h && b[1]<y+h && overlaps(b,p.x,p.z)) {
+      y=b[1]-h; p.vy=0;
+    }
+  }
+  p.grounded=y<=floor;
+  p.y=Math.max(y,floor);
+  if (p.grounded) p.vy=0;
+  p.previousButtons=buttons;
+  return p;
+}
+
+// All ray parameters are distances along a normalized direction.
+export function wallDistance(map,x,y,z,dx,dy,dz,limit=Infinity) {
+  const endY=dy?y+dy*limit:y, minY=Math.min(y,endY), maxY=Math.max(y,endY);
+  for (const b of map.boxes) {
+    if (b[4]<minY || b[1]>maxY) continue;
+    let near=0, far=limit;
+    if (!dx) { if (x<b[0] || x>b[3]) continue; }
+    else {
+      near=Math.max(near,((dx>0?b[0]:b[3])-x)/dx);
+      far=Math.min(far,((dx>0?b[3]:b[0])-x)/dx);
+      if (near>far) continue;
+    }
+    if (!dz) { if (z<b[2] || z>b[5]) continue; }
+    else {
+      near=Math.max(near,((dz>0?b[2]:b[5])-z)/dz);
+      far=Math.min(far,((dz>0?b[5]:b[2])-z)/dz);
+      if (near>far) continue;
+    }
+    if (dy) {
+      near=Math.max(near,((dy>0?b[1]:b[4])-y)/dy);
+      far=Math.min(far,((dy>0?b[4]:b[1])-y)/dy);
+    }
+    if (near<=far) limit=near;
+  }
+  return limit;
+}
+function sphere(x,y,z,dx,dy,dz,r) {
+  const b=x*dx+y*dy+z*dz, c=x*x+y*y+z*z-r*r, disc=b*b-c;
+  return c<=0 ? 0 : disc<0 || b>=0 ? Infinity : -b-Math.sqrt(disc);
+}
+// Vertical capsules share the ray's horizontal projection. Reject rays outside
+// the widest cylinder before testing either end cap or the head sphere.
+function capsule(x,y,z,dx,dy,dz,a,b,r2,low,top,r) {
+  const c=r2-r*r;
+  if (c<=0 && y>=low && y<=top) return 0;
+  if (a>0 && b*b>=a*c) {
+    const t=(-b-Math.sqrt(b*b-a*c))/a;
+    if (t>=0 && y+t*dy>=low && y+t*dy<=top) return t;
+  }
+  return Math.min(sphere(x,y-low,z,dx,dy,dz,r),sphere(x,y-top,z,dx,dy,dz,r));
+}
+export function hitDistance(x,y,z,dx,dy,dz,crouch,out) {
+  const a=dx*dx+dz*dz, b=x*dx+z*dz, r2=x*x+z*z, c=r2-.31*.31;
+  out.head=false; out.zone=0;
+  if (c>0 && (b>=0 || b*b<a*c)) return Infinity;
+  const head=sphere(x,y-(crouch?1.1:1.64),z,dx,dy,dz,.19);
+  const torso=capsule(x,y,z,dx,dy,dz,a,b,r2,crouch?.62:.98,crouch?.72:1.15,.31);
+  const limb=capsule(x,y,z,dx,dy,dz,a,b,r2,.19,crouch?.49:.85,.19);
+  const first=Math.min(head,torso,limb);
+  if (first!==Infinity) {
+    out.head=first===head;
+    out.zone=out.head?Z.HEAD:first===torso?Z.TORSO:Z.LIMB;
+  }
+  return first;
+}
+function visible(map,a,b,smokes,y=a.y+(a.crouch?1.1:1.6)) {
+  const dx=b.x-a.x, dz=b.z-a.z, dy=b.y+1-y;
+  const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
+  if (smokes?.length) for (const cloud of smokes) {
+    if (sphere(a.x-cloud.x,y-cloud.y,a.z-cloud.z,dx/d,dy/d,dz/d,cloud.radius)<d) return false;
+  }
+  return wallDistance(map,a.x,y,a.z,dx/d,dy/d,dz/d,d)===d;
+}
+
+// Build walkable waypoint fields once per layout. Flooding backwards from
+// objectives gives every bot an O(1) next hop, including stairs to upper decks.
+const navCache=new WeakMap();
+function navigation(map) {
+  if (navCache.has(map)) return navCache.get(map);
+  const w=map.width, d=map.depth, nodes=[], columns=new Map();
+  const key=(x,z)=>Math.round(x)+Math.round(z)*(w+1);
+  for (let x=1-w/2;x<w/2;x++) for (let z=1-d/2;z<d/2;z++) {
+    const heights=new Set([0]);
+    for (const b of map.boxes) if (b[4]<=4 && overlaps(b,x,z)) heights.add(b[4]);
+    const list=[];
+    for (const y of heights) {
+      if (map.boxes.some(b=>b[1]<y+1.8 && b[4]>y && overlaps(b,x,z))) continue;
+      const n={x,y,z,id:nodes.length,links:[]};
+      for (const k of [key(x-1,z),key(x,z-1)]) for (const m of columns.get(k)||[]) {
+        if (Math.abs(m.y-y)<=.76) { n.links.push(m); m.links.push(n); }
+      }
+      nodes.push(n); list.push(n);
+    }
+    columns.set(key(x,z),list);
+  }
+  // Ignore isolated roofs and props when snapping an objective to the grid.
+  let connected=[];
+  for (const n of nodes) {
+    if (n.visited) continue;
+    const component=[n];
+    n.visited=true;
+    for (let i=0;i<component.length;i++) for (const m of component[i].links) {
+      if (!m.visited) { m.visited=true; component.push(m); }
+    }
+    if (component.length>connected.length) connected=component;
+  }
+  for (const n of connected) n.reachable=true;
+  for (const [k,list] of columns) columns.set(k,list.filter(n=>n.reachable));
+  function nearest(p) {
+    let best, cost=Infinity;
+    const cell=columns.get(key(p.x,p.z));
+    for (const n of cell?.length?cell:connected) {
+      const s=distance2(n,p)+(n.y-p.y)**2;
+      if (s<cost) { best=n; cost=s; }
+    }
+    return best;
+  }
+  const paths=map.hardpoints.map(([x,y,z])=>{
+    const root=nearest({x,y,z}), path=[], q=[root];
+    path[root.id]=root;
+    for (let i=0;i<q.length;i++) for (const n of q[i].links) {
+      if (!path[n.id]) { path[n.id]=q[i]; q.push(n); }
+    }
+    return path;
+  });
+  const nav={nodes:connected,paths,nearest,ground:connected.filter(n=>!n.y)};
+  navCache.set(map,nav);
+  return nav;
+}
+
+function build(p,primary,secondary,attachments,secondaryAttachments=0) {
+  p.primary=primary; p.secondary=secondary; p.attachments=attachments;
+  p.secondaryAttachments=secondaryAttachments;
+  p.stats=weaponStats(primary,attachments); p.sidearm=weaponStats(secondary,secondaryAttachments);
+  p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.reloadEnd=0;
+}
+function makePlayer(id,team,bot) {
+  const p={id,team,isBot:bot,operatorId:(id-1)%5,abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
+    hp:100,kills:0,deaths:0,streak:0,tier:0,yaw:0,pitch:0,seq:0,ackSeq:0,shotSeq:0,
+    input:{moveX:0,moveZ:0,buttons:0},history:new Float32Array(HISTORY*5),
+    nextShot:0,lastInput:0,radar:0,fireUntil:0,grenade:1,respawn:0,life:0};
+  build(p,[1,3,0,2][(id-1)%4],4,0);
+  p.weapon=p.primary;
+  return p;
+}
+function savePosition(p,t) {
+  const h=p.history, i=t%HISTORY*5;
+  h[i]=p.x; h[i+1]=p.y; h[i+2]=p.z; h[i+3]=+!!p.crouch; h[i+4]=+(p.hp>0);
+}
+function snapshotBuffer() {
+  const data=new ArrayBuffer(HEADER_BYTES+100*ENTITY_BYTES+12);
+  return {view:new DataView(data),bytes:new Uint8Array(data)};
+}
+function token() { return crypto.randomUUID().replaceAll("-",""); }
+const codePattern=/^\/v1\/fps\/(testsite|depot|skydeck)\/(tdm|hardpoint|ffa|domination|br)\/([a-zA-Z0-9_-]{1,64})$/;
+export async function handleFps(request,env,trusted) {
+  const url=new URL(request.url), path=url.pathname;
+  const origin=request.headers.get("Origin") || (request.method==="GET" && !request.headers.has("Upgrade")?url.origin:null);
+  if (!trusted?.has(origin)) return new Response("Play from the arcade",{status:403});
+  if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
+  const key=request.headers.get("CF-Connecting-IP")||"unknown";
+  const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
+  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice"].includes(path)) {
+    const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
+      "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
+    if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
+    const ice=path==="/v1/fps/ice";
+    if (!(request.method==="GET"?(probe || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice))
+      return new Response(null,{status:405,headers});
+    const limiter=request.method==="POST" || ice?env.WRITES:env.READS;
+    if (!(await limiter.limit({key})).success) return new Response(null,{status:429,headers});
+    if (probe) {
+      const region=managedRoom.exec(probe[3])?.[1];
+      if (!region) return new Response(null,{status:404,headers});
+      const stub=env.FPS.get(env.FPS.idFromName(probe[0]),{locationHint:region});
+      const res=await stub.fetch("https://fps.internal/ping");
+      return new Response(null,{status:res.status,headers});
+    }
+    const forwarded=new Request(request);
+    forwarded.headers.set("X-Fps-Region",regionFor(request.cf));
+    const res=ice?await fpsIce(env):await directory(env).fetch(forwarded);
+    return new Response(res.body,{status:res.status,headers:{...headers,"Content-Type":"application/json"}});
+  }
+  const match=codePattern.exec(path);
+  if (!match) return new Response("Unknown room",{status:404});
+  if (request.method!=="GET" || request.headers.get("Upgrade")?.toLowerCase()!=="websocket")
+    return new Response("WebSocket required",{status:426});
+  if (!(await env.WRITES.limit({key})).success) return new Response("Slow down",{status:429});
+  const [,map,mode,roomId]=match;
+  const forwarded=new Request(request);
+  forwarded.headers.delete("X-Fps-Policy");
+  let placement;
+  if (managedRoom.test(roomId)) {
+    const ticket=/^bz1,\s*ticket\.([a-f0-9]{32})$/.exec(request.headers.get("Sec-WebSocket-Protocol"))?.[1];
+    const res=await internalDirectory(env,"authorize",{roomId,map,mode,ticket});
+    if (!res.ok) return res;
+    const policy=await res.json();
+    placement={locationHint:policy.region};
+    forwarded.headers.set("X-Fps-Policy",JSON.stringify({maxPlayers:policy.maxPlayers,
+      botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
+    if (policy.hasPasscode) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
+  }
+  return env.FPS.get(env.FPS.idFromName(path),placement).fetch(forwarded);
+}
+
+// Uses standard accepted sockets (continuous tick while clients are connected).
+// Node and offline clients supply a socket with send/close and drive tick directly.
+export class FpsRoom {
+  constructor(options={},env) {
+    this.clients=new Map();
+    this.sessions=new Map();
+    this.players=[];
+    this.now=Date.now;
+    this.env=env;
+    if (!env) this.configure(options);
+  }
+  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,random=Math.random,now=Date.now}={}) {
+    this.map=typeof map==="string"?maps[map]:collisionMap(map);
+    if (!this.map || !Object.hasOwn(modes,mode)) throw new TypeError("Unknown FPS map or mode");
+    this.mode=mode; this.room=room; this.random=random; this.now=now;
+    this.nav=navigation(this.map);
+    this.layout=this.map;
+    this.map={...this.layout,boxes:this.layout.boxes.slice(),movement:movementGrid(this.layout.boxes)};
+    this.covers=[];
+    this.br=mode==="br"; this.solo=this.br || mode==="ffa";
+    const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
+    this.maxPlayers=clamp(Math.trunc(maxPlayers??defaultMax),2,this.br?100:24);
+    this.voiceMode=voiceMode; this.botFill=botFill;
+    this.targetPlayers=!botFill?0:clamp(Math.trunc(targetPlayers??(this.br?50:this.solo?8:10)),2,this.maxPlayers);
+    this.dropStart=this.br && !botFill?null:0;
+    this.serverTick=0; this.alphaScore=0; this.bravoScore=0;
+    this.hardpointIdx=0; this.hardpointOwner=0; this.owners=[0,0,0];
+    this.timeLeftSec=modes[mode].seconds;
+    this.ring={x:0,z:0,radius:Math.hypot(this.map.width,this.map.depth)/2};
+    this.initialRadius=this.ring.radius;
+    this.zoneMask=0; this.ended=false; this.frags=[]; this.smokes=[]; this.voiceVersion=0; this.grid=new Map(); this.hit={};
+    this.full=snapshotBuffer(); this.partial=snapshotBuffer();
+    this.events=[10,22,30].map(n=>new DataView(new ArrayBuffer(n)));
+    this.eventData={}; this.botRay={};
+    this.players.length=0; this.sessions.clear(); this.idleSince=null;
+    this.fill();
+  }
+  fetch(request) {
+    const path=new URL(request.url).pathname;
+    if (path==="/ping") return new Response(null,{status:204});
+    const match=codePattern.exec(path);
+    const policy=JSON.parse(request.headers.get("X-Fps-Policy")||"null");
+    if (!match) return new Response("Invalid room",{status:404});
+    if (!this.map || (this.ended && !this.clients.size) || (this.idleSince!=null && this.now()-this.idleSince>=IDLE))
+      this.configure({map:match[1],mode:match[2],room:match[3],targetPlayers:Number(this.env?.FPS_TARGET)||undefined,
+        maxPlayers:Number(this.env?.FPS_MAX)||undefined,
+        ...(policy && {...policy,targetPlayers:policy.maxPlayers})});
+    if (this.clients.size>=this.maxPlayers+16) return new Response("Full",{status:409});
+    const [client,server]=Object.values(new WebSocketPair());
+    server.accept();
+    this.connect(server);
+    server.addEventListener("message",e=>this.receive(server,e.data));
+    server.addEventListener("close",e=>this.disconnect(server,1000,"",e.code===1000 && e.reason==="Leave match"));
+    server.addEventListener("error",()=>this.disconnect(server));
+    if (!this.timer) {
+      // Schedule against the original epoch so timer rounding and send time
+      // do not accumulate into a slower simulation under a full lobby.
+      const dt=1000/(this.rate||HZ);
+      let deadline=this.now()+dt;
+      const advance=()=>{
+        this.tick();
+        if (!this.clients.size) return;
+        const now=this.now();
+        deadline=Math.max(deadline+dt,now-dt*(this.rate?4:1));
+        this.timer=setTimeout(advance,Math.max(0,deadline-now));
+      };
+      this.timer=setTimeout(advance,dt);
+    }
+    return new Response(null,{status:101,webSocket:client,headers:policy?.locked?{"Sec-WebSocket-Protocol":"bz1"}:{}});
+  }
+  // allView is a trusted host grant. A public HELLO cannot grant itself team chat.
+  connect(socket,{allView=false}={}) {
+    this.expire();
+    if (this.ended && !this.players.length) this.configure({map:this.layout,mode:this.mode,room:this.room,
+      targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,botFill:this.botFill,voiceMode:this.voiceMode,now:this.now,random:this.random});
+    clearTimeout(this.graceTimer); this.graceTimer=null;
+    this.idleSince=null;
+    this.clients.set(socket,{socket,joined:false,allView,enabled:0,channel:0,speaking:0,
+      links:new Map(),muted:new Set(),stamp:this.now(),credit:100,rx:{},last:this.now()});
+  }
+  disconnect(socket,code=1000,reason="",leave=false) {
+    const c=this.clients.get(socket);
+    if (!c) return;
+    this.clients.delete(socket);
+    if (c.enabled) this.voiceState(c,{enabled:0,channel:c.channel,speaking:0});
+    for (const other of this.clients.values()) other.muted.delete(c.voiceId);
+    if (c.player && c.player.socket===socket) {
+      const p=c.player;
+      p.socket=null; p.until=this.now()+(leave?0:GRACE);
+      p.input.moveX=p.input.moveZ=p.input.buttons=0;
+      p.pendingButtons=0;
+      p.away=true;
+    }
+    if (leave) this.expire();
+    if (c.joined) this.heartbeat();
+    try { socket.close(code,reason); } catch {}
+    if (!this.clients.size) {
+      clearTimeout(this.timer); this.timer=null; this.idleSince=this.now();
+      if (this.env && !this.ended && this.sessions.size)
+        this.graceTimer=setTimeout(()=>this.expire(),GRACE);
+    }
+  }
+  expire() {
+    const now=this.now();
+    let changed=false;
+    for (const [key,p] of this.sessions) if (!p.socket && p.until<=now) {
+      this.sessions.delete(key);
+      const i=this.players.indexOf(p);
+      if (i<0) continue;
+      if (this.br && this.botFill) { p.isBot=true; p.away=false; p.name="Bento-"+p.id; }
+      else this.players.splice(i,1);
+      changed=true;
+    }
+    if (changed) { this.fill(); this.roster(); this.heartbeat(); }
+    if (this.idleSince!=null && now-this.idleSince>=IDLE) {
+      this.players.length=0; this.sessions.clear(); this.frags.length=this.smokes.length=0; this.grid.clear();
+      this.ended=true;
+    }
+  }
+  send(c,bytes) {
+    try { c.socket.send(bytes); } catch { this.disconnect(c.socket,1011,"Lost connection"); }
+  }
+  broadcast(data) {
+    for (const c of this.clients.values()) if (c.joined) this.send(c,data);
+  }
+  event(event,actor=0,target=0,value=0,seq=0,pos=null,zone=0) {
+    const p=this.eventData, v=this.events[event===E.SMOKE_DEPLOY?2:pos?1:0];
+    p.event=event; p.zone=zone; p.actor=actor; p.target=target; p.value=value; p.seq=seq;
+    if (pos) { p.x=pos.x; p.y=pos.y; p.z=pos.z; p.radius=pos.radius; p.duration=pos.duration; }
+    wire.writeEvent(v,p);
+    this.broadcast(v.buffer);
+  }
+  roster() {
+    this.names=this.players.map(({id,name})=>({id,name}));
+    this.broadcast(wire.encodePacket({type:wire.MSG_S2C_EVENT,event:E.ROSTER_UPDATE,roster:this.names}));
+  }
+  team(preferred=0) {
+    if (this.solo) return 0;
+    let a=0,b=0;
+    for (const p of this.players) if (p.team===1) a++; else b++;
+    if (preferred && (preferred===1?a:b)<Math.ceil(this.maxPlayers/2)) return preferred;
+    return a<=b?1:2;
+  }
+  nextId() {
+    let id=1;
+    while (this.players.some(p=>p.id===id)) id++;
+    return id;
+  }
+  fill() {
+    while (this.players.length<this.targetPlayers) {
+      const p=makePlayer(this.nextId(),this.team(),true);
+      this.players.push(p); this.spawn(p);
+    }
+  }
+  spawn(p) {
+    const spawns=this.map.teams?.[p.team]??this.map.spawns;
+    if (this.br) {
+      const ground=this.nav.ground, node=ground[(p.id*137)%ground.length];
+      p.x=node.x; p.z=node.z; p.y=9+(p.id%5);
+    } else {
+      let best=-1, index=0;
+      for (let j=0;j<spawns.length;j++) {
+        const [x,,z]=spawns[j];
+        if (!this.map.teams && p.team && (p.team===1?z>0:z<0)) continue;
+        let dist=Infinity;
+        for (const q of this.players) if (q!==p && q.hp>0) dist=Math.min(dist,(x-q.x)**2+(z-q.z)**2);
+        if (dist>best) { best=dist; index=j; }
+      }
+      [p.x,p.y,p.z]=spawns[index];
+      if (best<1) {
+        for (const node of this.nav.ground) {
+          const side=this.map.id==="testsite"?node.x:node.z;
+          if (p.team && (p.team===1?side>0:side<0)) continue;
+          if (this.players.some(q=>q!==p && q.hp && distance2(q,node)<2)) continue;
+          p.x=node.x; p.z=node.z; break;
+        }
+      }
+    }
+    p.hp=100; p.stimEnd=0; p.stim=false; p.crouch=false; p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
+    p.grounded=!this.br; p.yaw=this.map.id==="testsite"?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
+    p.weapon=p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
+    p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.target=null; p.uavUntil=0;
+    p.history.fill(0); savePosition(p,this.serverTick);
+  }
+  dropClosed() {
+    return this.br && this.dropStart!==null && this.serverTick-this.dropStart>20*HZ;
+  }
+  join(c,data) {
+    if (this.ended) return this.disconnect(c.socket,4004,"Match ended");
+    let p;
+    if (data.type===wire.MSG_C2S_RESUME) {
+      p=this.sessions.get(data.resumeToken);
+      if (!p || (!p.socket && p.until<=this.now())) return this.disconnect(c.socket,4001,"Session expired");
+      if (p.socket) this.disconnect(p.socket,4002,"Session moved");
+      this.sessions.delete(p.token);
+    } else if (!data.spectate) {
+      if (this.dropClosed()) return this.disconnect(c.socket,4003,"Drop closed");
+      let bot=this.players.find(q=>q.isBot && (!data.team || q.team===data.team));
+      bot??=this.players.find(q=>q.isBot);
+      if (!bot && this.players.length>=this.maxPlayers) return this.disconnect(c.socket,4003,"Full");
+      if (bot) this.players.splice(this.players.indexOf(bot),1);
+      p=makePlayer(bot?.id??this.nextId(),this.team(data.team),false);
+      p.name=data.name; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
+      this.players.push(p); this.spawn(p); p.weapon=data.weaponSlot;
+      if (this.players.length>=2) this.dropStart??=this.serverTick;
+    } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
+      return this.disconnect(c.socket,4003,"Spectators full");
+    }
+    if (p) {
+      p.away=false; savePosition(p,this.serverTick); p.socket=c.socket; p.token=token(); this.sessions.set(p.token,p);
+      c.player=p;
+    }
+    this.roster();
+    c.voiceId=p?.id??wire.MAX_PLAYERS+1;
+    if (!p) while (this.peer(c.voiceId)) c.voiceId++;
+    c.joined=true;
+    this.send(c,wire.encodePacket({type:wire.MSG_S2C_WELCOME,playerId:p?.id??0,team:p?.team??0,
+      serverTick:this.serverTick,mapId:this.map.id,mode:this.mode,roomCode:this.room,resumeToken:p?.token,roster:this.names}));
+    if (this.mode==="domination") this.send(c,wire.encodePacket({type:wire.MSG_S2C_EVENT,
+      event:E.ZONES,value:this.zoneMask??0}));
+    for (const {event,end} of this.covers) this.send(c,wire.encodePacket({...event,duration:(end-this.serverTick)/HZ}));
+    for (const cloud of this.smokes) this.send(c,wire.encodePacket({type:wire.MSG_S2C_EVENT,
+      event:E.SMOKE_DEPLOY,actor:cloud.actor,x:cloud.x,y:cloud.y,z:cloud.z,radius:cloud.radius,
+      duration:(cloud.end-this.serverTick)/HZ}));
+    c.full=true;
+    this.heartbeat();
+  }
+  heartbeat() {
+    if (!this.env?.FPS_DIRECTORY || !managedRoom.test(this.room)) return;
+    const botCount=this.players.filter(p=>p.isBot).length;
+    const reserved=this.players.filter(p=>!p.isBot && !p.socket).length;
+    const data={roomId:this.room,map:this.map.id,mode:this.mode,botCount,reserved,
+      humanCount:this.players.length-botCount-reserved,closed:this.ended || this.dropClosed()};
+    // Coalesce bursts and serialize updates so older counts cannot arrive last.
+    this.pendingBeat=data;
+    if (this.sendingBeat) return;
+    this.sendingBeat=true;
+    const send=async()=>{
+      while (this.pendingBeat) {
+        const update=this.pendingBeat;
+        this.pendingBeat=null;
+        try { await internalDirectory(this.env,"heartbeat",update); } catch { /* Retry on the next beat. */ }
+      }
+      this.sendingBeat=false;
+    };
+    void send();
+  }
+  chat(c,msg,now) {
+    const p=c.player;
+    if (!p || (this.br && !p.hp) || !msg.text || (msg.channel===wire.CHAT.TEAM && !p.team)) return;
+    const times=p.chatTimes??=[];
+    while (times.length && times[0]<=now-5000) times.shift();
+    if (times.length>=4) return;
+    times.push(now);
+    const frame=wire.encodePacket({type:wire.MSG_S2C_CHAT,senderId:p.id,senderTeam:p.team,
+      senderName:wire.cleanChat(p.name)||"Player",channel:msg.channel,text:msg.text,ts:now});
+    for (const q of this.clients.values()) {
+      if (q.joined && (msg.channel===wire.CHAT.ALL || q.player?.team===p.team || (!q.player && q.allView)))
+        this.send(q,frame);
+    }
+  }
+  peer(id) {
+    for (const c of this.clients.values()) if (c.joined && c.voiceId===id) return c;
+  }
+  maySpeak(c) {
+    return !!c.player && (!this.br || !!c.player.hp);
+  }
+  // Open voice is directional. A team-only opponent may answer an open
+  // offer as a listener, but must never publish audio back on that connection.
+  canTalk(from,to) {
+    return from.enabled && to.enabled && this.maySpeak(from) &&
+      !from.muted.has(to.voiceId) && !to.muted.has(from.voiceId) &&
+      (from.channel===wire.VOICE.ALL || (from.player.team && from.player.team===to.player?.team));
+  }
+  sendVoiceState(to,from) {
+    const self=to===from, canSend=!!this.canTalk(to,from), canReceive=!!this.canTalk(from,to);
+    const enabled=self?from.enabled:+(canSend || canReceive);
+    this.send(to,wire.encodePacket({type:wire.MSG_S2C_VOICE_STATE,senderId:from.voiceId,
+      senderTeam:from.player?.team??0,enabled,channel:from.channel,speaking:self||canReceive?from.speaking:0,
+      canSend:+canSend,canReceive:+canReceive,self:+self,version:to.links.get(from.voiceId)??0}));
+  }
+  syncPair(a,b) {
+    if (this.canTalk(a,b) || this.canTalk(b,a)) {
+      const version=++this.voiceVersion;
+      a.links.set(b.voiceId,version); b.links.set(a.voiceId,version);
+    } else {
+      if (!a.links.has(b.voiceId)) return;
+      a.links.delete(b.voiceId); b.links.delete(a.voiceId);
+    }
+    if (this.clients.has(a.socket)) this.sendVoiceState(a,b);
+    if (this.clients.has(b.socket)) this.sendVoiceState(b,a);
+  }
+  voiceState(c,{enabled,channel,speaking}) {
+    if (this.voiceMode==="off") enabled=speaking=0;
+    if (this.voiceMode==="team") channel=wire.VOICE.TEAM;
+    if (!this.maySpeak(c)) speaking=0;
+    const changed=c.enabled!==enabled || c.channel!==channel;
+    if (!changed && c.speaking===speaking) return;
+    c.enabled=enabled; c.channel=channel; c.speaking=speaking;
+    if (this.clients.has(c.socket)) this.sendVoiceState(c,c);
+    for (const q of this.clients.values()) if (q!==c && q.enabled) {
+      if (changed) this.syncPair(c,q);
+      else if (this.canTalk(c,q)) this.sendVoiceState(q,c);
+    }
+  }
+  voiceRoute(c,msg) {
+    const q=this.peer(msg.targetId);
+    if (!q || c===q) return;
+    if (msg.type===wire.MSG_C2S_VOICE_MUTE) {
+      if (c.muted.has(q.voiceId)===!!msg.muted) return;
+      if (msg.muted) c.muted.add(q.voiceId); else c.muted.delete(q.voiceId);
+      return this.syncPair(c,q);
+    }
+    const version=c.links.get(q.voiceId);
+    if (!version || (msg.version!==undefined && msg.version!==version)) return;
+    const {kind,payload}=msg;
+    if (kind==="offer" && !this.canTalk(c,q)) return;
+    if (kind==="answer" && !this.canTalk(q,c)) return;
+    if (kind!=="ice") {
+      // One audio m-line only. A listener may only return recvonly/inactive SDP.
+      const media=payload.sdp.match(/^m=.*$/gm);
+      if (media?.length!==1 || !media[0].startsWith("m=audio ")) return;
+      if (!this.canTalk(c,q) && (!/^a=(recvonly|inactive)$/m.test(payload.sdp) ||
+          /^a=(sendrecv|sendonly)$/m.test(payload.sdp))) return;
+    }
+    const signal={type:wire.MSG_S2C_VOICE_SIGNAL,senderId:c.voiceId,kind,payload,version};
+    try { this.send(q,wire.encodePacket(signal)); } catch { /* Over limit after adding version. */ }
+  }
+  receive(socket,data) {
+    const c=this.clients.get(socket);
+    if (!c) return;
+    const now=this.now();
+    if (typeof data==="string" || !data || data.byteLength>wire.MAX_FRAME) return this.disconnect(socket,4000,"Invalid packet");
+    const msg=wire.decodePacket(data,c.rx);
+    if (!msg || msg.type>wire.MSG_C2S_ABILITY) return this.disconnect(socket,4000,"Invalid packet");
+    // Mesh setup can produce several ICE candidates per peer in one tick.
+    // Keep these bursts separate from the movement/fire budget.
+    if (msg.type===wire.MSG_C2S_VOICE_SIGNAL && c.enabled) {
+      const burst=8*(this.maxPlayers+16);
+      c.signalCredit=Math.min(burst,(c.signalCredit??burst)+(now-(c.signalStamp??now))*.05)-1;
+      c.signalStamp=now;
+      if (c.signalCredit<0) return this.disconnect(socket,4008,"Signal rate limit");
+    } else {
+      c.credit=Math.min(100,c.credit+(now-c.stamp)*.075)-1; c.stamp=now;
+      if (c.credit<0) return this.disconnect(socket,4008,"Rate limit");
+    }
+    if (!c.joined) {
+      if (msg.type===wire.MSG_C2S_HELLO || msg.type===wire.MSG_C2S_RESUME) return this.join(c,msg);
+      return this.disconnect(socket,4000,"Join first");
+    }
+    c.last=now;
+    if (msg.type===wire.MSG_C2S_PING) {
+      const pong=c.pong??=new DataView(new ArrayBuffer(5));
+      pong.setUint8(0,wire.MSG_S2C_PONG); pong.setUint32(1,msg.timestamp,true);
+      return this.send(c,pong.buffer);
+    }
+    if (this.ended) return;
+    if (msg.type===wire.MSG_C2S_CHAT) return this.chat(c,msg,now);
+    if (msg.type===wire.MSG_C2S_VOICE_STATE) return this.voiceState(c,msg);
+    if (msg.type===wire.MSG_C2S_VOICE_SIGNAL || msg.type===wire.MSG_C2S_VOICE_MUTE)
+      return this.voiceRoute(c,msg);
+    const p=c.player;
+    if (!p) return;
+    if (msg.type===wire.MSG_C2S_ABILITY) return this.ability(p);
+    if (msg.type===wire.MSG_C2S_LOADOUT) {
+      if (!p.hp && !this.br) {
+        build(p,msg.primary,msg.secondary,msg.attachments,msg.secondaryAttachments);
+        p.operatorId=msg.operatorId;
+        this.event(E.LOADOUT,p.id,p.primary,p.attachments,p.secondary|(p.secondaryAttachments<<8)|(p.operatorId<<20));
+      }
+      return;
+    }
+    if (!p.hp || (msg.weaponSlot!==p.primary && msg.weaponSlot!==4)) return;
+    if (msg.type===wire.MSG_C2S_INPUT && msg.seq>p.seq) {
+      p.seq=msg.seq; p.lastInput=this.serverTick;
+      p.yaw=msg.yaw; p.pitch=msg.pitch;
+      if (msg.buttons&B.frag && !(p.input.buttons&B.frag)) p.utility=msg.utility??wire.UTILITY.frag;
+      p.pendingButtons|=msg.buttons & ~p.input.buttons;
+      p.input.moveX=msg.moveX; p.input.moveZ=msg.moveZ; p.input.buttons=msg.buttons;
+      if (p.weapon!==msg.weaponSlot) { p.reloadEnd=0; p.burst=0; p.weapon=msg.weaponSlot; }
+    } else if (msg.type===wire.MSG_C2S_SHOT && msg.seq>p.shotSeq && msg.seq===p.seq) {
+      p.shotSeq=msg.seq;
+      this.shoot(p,msg);
+    }
+  }
+  damage(p,q,amount,zone=Z.TORSO,seq=0) {
+    const head=zone===Z.HEAD || zone===true;
+    if (this.ended || !q.hp || q.away) return;
+    const hp=Math.min(q.hp,Math.round(amount));
+    if (!hp) return;
+    q.hp-=hp; q.regenAt=this.serverTick+4.5*HZ; q.healUnits=0;
+    if (p) this.event(head?E.HEADSHOT:E.HIT_CONFIRM,p.id,q.id,hp,seq,null,zone);
+    if (q.hp) return;
+    const listener=this.br && this.clients.get(q.socket);
+    // Revoke live senders now. On the elimination snapshot the controller
+    // releases its mic and can rejoin with listener permissions only.
+    if (listener?.enabled) this.voiceState(listener,{enabled:0,channel:listener.channel,speaking:0});
+    q.deaths++; q.streak=0; q.respawn=this.serverTick+HZ*3;
+    q.input.buttons=q.input.moveX=q.input.moveZ=q.pendingButtons=0;
+    this.event(E.KILL,p?.id,q.id,head?1:0,seq,null,zone);
+    if (!p || p===q) return;
+    p.kills++; p.streak++;
+    if (this.br && p.tier<3) {
+      p.tier++;
+      this.event(E.LOOT,p.id,q.id,p.tier);
+    }
+    if (p.streak%3===0) {
+      this.event(E.KILLSTREAK,p.id,0,p.streak);
+      p.uavUntil=this.serverTick+HZ*20;
+    }
+    if (this.mode==="tdm") {
+      if (p.team===1) this.alphaScore++; else this.bravoScore++;
+      if (Math.max(this.alphaScore,this.bravoScore)>=modes.tdm.goal) this.finish(p.team);
+    } else if (this.mode==="ffa" && p.kills>=modes.ffa.goal) this.finish(p.id);
+  }
+  reload(p) {
+    const w=p.weapon===4?p.sidearm:p.stats;
+    const remaining=p.weapon===4?p.pistol:p.mag;
+    if (!p.reloadEnd && remaining<w.mag) {
+      const ticks=w.pellets?Math.ceil((w.reloadStart+w.reload*(w.mag-remaining)+w.reloadEnd)*HZ*w.reloadTicks/Math.ceil(w.reload*HZ)):
+        remaining?w.reloadTicks:w.emptyTicks;
+      p.reloadEnd=this.serverTick+ticks;
+    }
+  }
+  shoot(p,s) {
+    const t=this.serverTick;
+    if (this.ended || p.away || !p.hp || p.weapon!==s.weaponSlot || t<p.nextShot || p.reloadEnd) return false;
+    const y=p.y+(p.crouch?1.1:1.62);
+    // Authoritative muzzle prevents peeking through thin cover with a forged origin.
+    if ((s.ox-p.x)**2+(s.oy-y)**2+(s.oz-p.z)**2>.8**2) return false;
+    const w=p.weapon===4?p.sidearm:p.stats;
+    if (p.weapon===wire.KNIFE) { this.melee(p); return true; }
+    if (!(p.weapon===4?p.pistol:p.mag)) { this.reload(p); return false; }
+    if (p.weapon===4) p.pistol--; else p.mag--;
+    const interval=60*HZ/w.rpm;
+    p.nextShot=(p.nextShot>t-1?p.nextShot:t)+interval;
+    if (w.burstDelay && ++p.burst===3) { p.nextShot=t+Math.ceil(w.burstDelay*HZ); p.burst=0; }
+    p.fireUntil=t+2;
+    if (!w.suppressed) p.radar=t+HZ*2;
+    const rewind=clamp(s.renderTick,Math.max(0,t-HZ),t);
+    const i=rewind%HISTORY*5;
+    for (let k=0;k<(w.pellets||1);k++) {
+      const spread=k?(w.spreadCone??.10)*w.spread:0;
+      let dx=s.dx,dy=s.dy,dz=s.dz;
+      if (spread) {
+        dx+=(this.random()-.5)*spread; dy+=(this.random()-.5)*spread; dz+=(this.random()-.5)*spread;
+      }
+      const length=Math.sqrt(dx*dx+dy*dy+dz*dz);
+      dx/=length; dy/=length; dz/=length;
+      let limit=wallDistance(this.map,p.x,y,p.z,dx,dy,dz,180), target, zone;
+      for (const q of this.players) {
+        if (p===q || q.away || !q.hp || (!this.solo && p.team===q.team) || rewind<q.life) continue;
+        const h=q.history;
+        if (!h[i+4]) continue;
+        const d=hitDistance(p.x-h[i],y-h[i+1],p.z-h[i+2],dx,dy,dz,h[i+3],this.hit);
+        if (d<limit) { limit=d; target=q; zone=this.hit.zone; }
+      }
+      if (target) {
+        this.damage(p,target,weaponDamage(w,zone,limit)*(1+p.tier*.08),zone,s.seq);
+      }
+    }
+    return true;
+  }
+  throwGrenade(p,utility,cluster=false) {
+    const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
+    const d=Math.max(0,wallDistance(this.map,p.x,p.y+1,p.z,dx,0,dz,10)-.2);
+    this.frags.push({owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78});
+  }
+  ability(p) {
+    const t=this.serverTick, id=p.operatorId;
+    if (!p.hp || p.away || this.ended || t<p.abilityReady) return false;
+    const {cooldown,duration}=wire.OPERATORS[id];
+    const event={type:wire.MSG_S2C_EVENT,event:E.ABILITY_EVENT,actor:p.id,operatorId:id,
+      x:p.x,y:p.y,z:p.z,yaw:p.yaw,seq:t,duration};
+    const end=t+duration*HZ;
+    switch (id) {
+      case 0:
+        p.hp=Math.min(100,p.hp+45); p.stimEnd=end; p.stim=true;
+        break;
+      case 1: {
+        const frame=wire.encodePacket(event);
+        for (const c of this.clients.values()) {
+          const q=c.player;
+          if (!q || (p!==q && (!p.team || q.team!==p.team)) || distance2(p,q)+(p.y-q.y)**2>28**2) continue;
+          c.scan={x:p.x,y:p.y,z:p.z,end};
+          this.send(c,frame);
+        }
+        break;
+      }
+      case 2: {
+        event.yaw=Math.round(p.yaw/(Math.PI/2))*Math.PI/2;
+        event.x-=Math.sin(event.yaw)*2; event.z-=Math.cos(event.yaw)*2;
+        const b=coverBox(event);
+        if (Math.abs(event.x)+(b[3]-b[0])/2>this.map.width/2 ||
+            Math.abs(event.z)+(b[5]-b[2])/2>this.map.depth/2 ||
+            this.map.boxes.some(a=>a[3]>b[0] && a[0]<b[3] && a[4]>b[1] && a[1]<b[4] && a[5]>b[2] && a[2]<b[5]) ||
+            this.players.some(q=>q.hp && q.y<b[4] && q.y+1.8>b[1] && overlaps(b,q.x,q.z))) return false;
+        this.map.boxes.push(b); this.covers.push({event,end,box:b});
+        break;
+      }
+      case 3: {
+        const moving=t-p.lastInput<=8 && Math.hypot(p.input.moveX,p.input.moveZ)>.01;
+        const x=moving?p.input.moveX:-Math.sin(p.yaw), z=moving?p.input.moveZ:-Math.cos(p.yaw);
+        const step=.125/Math.hypot(x,z);
+        // Sweep the standing/crouching hull so thin obstacles also stop a dash.
+        for (let i=0;i<52;i++) {
+          const nx=p.x+x*step, nz=p.z+z*step;
+          if (Math.abs(nx)>this.map.width/2-.32 || Math.abs(nz)>this.map.depth/2-.32 ||
+              clearance(this.map,nx,p.y,nz,p.crouch?1.2:1.8)<0) break;
+          p.x=nx; p.z=nz;
+        }
+        if (p.x===event.x && p.z===event.z) return false;
+        event.x=p.x; event.z=p.z; savePosition(p,t);
+        break;
+      }
+      case 4:
+        this.throwGrenade(p,wire.UTILITY.frag,true);
+        break;
+    }
+    p.abilityReady=t+cooldown*HZ;
+    if (id!==1) this.broadcast(wire.encodePacket(event));
+    return true;
+  }
+  actions(p) {
+    const edges=p.pendingButtons|0;
+    p.pendingButtons=0;
+    if (edges&B.reload) this.reload(p);
+    if (edges&B.frag && p.grenade) {
+      p.grenade--;
+      this.throwGrenade(p,p.utility);
+    }
+    if (edges&B.melee && this.serverTick>=p.nextShot) this.melee(p);
+  }
+  melee(p) {
+    const knife=weapons[wire.KNIFE];
+    p.nextShot=this.serverTick+Math.ceil(knife.cooldown*HZ);
+    let target, best=knife.range;
+    for (const q of this.players) {
+      if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
+      const d=Math.sqrt(distance2(p,q)+(p.y-q.y)**2);
+      if (d<best && -(q.x-p.x)*Math.sin(p.yaw)-(q.z-p.z)*Math.cos(p.yaw)>=.55*d &&
+          visible(this.map,p,q)) { target=q; best=d; }
+    }
+    if (target) {
+      const behind=(p.x-target.x)*Math.sin(target.yaw)+(p.z-target.z)*Math.cos(target.yaw)>best*.55;
+      this.damage(p,target,behind?knife.back:knife.damage,Z.TORSO,p.seq);
+    }
+  }
+  grenades() {
+    while (this.smokes.length && this.smokes[0].end<=this.serverTick) this.smokes.shift();
+    while (this.frags.length && this.frags[0].tick<=this.serverTick) {
+      const g=this.frags.shift(), p=g.owner;
+      if (g.utility===wire.UTILITY.flash) {
+        this.event(E.FLASH_DETONATE,p.id,0,0,0,g);
+        continue;
+      }
+      if (g.utility===wire.UTILITY.smoke) {
+        const cloud={actor:p.id,x:g.x,y:g.y,z:g.z,radius:5.2,duration:14,end:this.serverTick+14*HZ};
+        this.smokes.push(cloud);
+        this.event(E.SMOKE_DEPLOY,p.id,0,0,0,cloud);
+        continue;
+      }
+      this.event(E.FRAG_EXPLODE,p.id,0,0,0,g);
+      if (g.cluster) {
+        for (let i=0;i<4;i++) {
+          const dx=Math.sin(i*Math.PI/2), dz=Math.cos(i*Math.PI/2);
+          const d=Math.max(0,wallDistance(this.map,g.x,g.y,g.z,dx,0,dz,3.2)-.1);
+          this.frags.push({owner:p,x:g.x+dx*d,y:g.y,z:g.z+dz*d,tick:this.serverTick+12,shard:true});
+        }
+        this.frags.sort((a,b)=>a.tick-b.tick);
+      }
+      for (const q of this.players) {
+        if (!q.hp || (!this.solo && p.team===q.team && p!==q)) continue;
+        const d=Math.sqrt(distance2(g,q)+(g.y-q.y)**2);
+        const radius=g.shard?3.5:6.4;
+        if (d<radius && visible(this.map,g,q,null,g.y))
+          this.damage(p,q,(g.shard?55:145)*clamp((radius-d)/(radius*.75),0,1));
+      }
+    }
+  }
+  think(p) {
+    const t=this.serverTick;
+    if (this.smokes.length && p.target && !visible(this.map,p,p.target,this.smokes)) p.target=null;
+    if ((p.id+t)%6===0 || !p.target) {
+      let target, best=p.role==="Sniper"?45**2:26**2;
+      for (const q of this.players) {
+        if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
+        const d=distance2(p,q);
+        if (d<best && visible(this.map,p,q,this.smokes)) { best=d; target=q; }
+      }
+      if (target!==p.target) {
+        p.target=target; p.react=t+5+Math.floor(this.random()*9);
+      }
+    }
+    const q=p.target, input=p.input;
+    const zone=this.mode==="domination" ? p.id%3 : this.mode==="hardpoint" || this.br ? this.hardpointIdx :
+      (Math.floor(t/180)+(p.role==="Flanker"?1:0))%3;
+    const node=this.nav.nearest(p), waypoint=this.nav.paths[zone][node.id]||node;
+    let dx=waypoint.x-p.x, dz=waypoint.z-p.z;
+    input.buttons=B.sprint;
+    if (q?.hp && !q.away) {
+      const x=q.x-p.x,z=q.z-p.z,d=Math.sqrt(x*x+z*z)||1;
+      const strafe=Math.sin(t*.09+p.id);
+      const range=p.role==="Rusher"?3:p.role==="Sniper"?18:p.role==="Anchor"?10:6;
+      if (this.mode!=="hardpoint" && this.mode!=="domination" && (!this.br || distance2(p,this.ring)<this.ring.radius**2*.7)) {
+        const advance=clamp((d-range)/4,-1,1);
+        dx=(x*advance-z*strafe)/d; dz=(z*advance+x*strafe)/d;
+      }
+      input.buttons=B.ads;
+      if (p.hp<45 || p.reloadEnd) {
+        // Retreat towards a nearby covered waypoint while reloading.
+        input.buttons=B.crouch;
+        for (const n of node.links) if (!visible(this.map,n,q,this.smokes)) { dx=n.x-p.x; dz=n.z-p.z; break; }
+      }
+      const dy=q.y+(q.crouch?.75:1.21)-p.y-(p.crouch?1.1:1.62);
+      p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(dy,d);
+      if (t>=p.react && t>=p.nextShot && !p.reloadEnd && visible(this.map,p,q,this.smokes)) {
+        const s=this.botRay, spread=(p.role==="Sniper"?.041:.095)*p.stats.spread;
+        s.ox=p.x; s.oy=p.y+(p.crouch?1.1:1.62); s.oz=p.z;
+        s.dx=x/d+(this.random()-.5)*spread; s.dy=dy/d+(this.random()-.5)*spread;
+        s.dz=z/d+(this.random()-.5)*spread; s.weaponSlot=p.weapon;
+        s.renderTick=t; s.seq=t;
+        this.shoot(p,s);
+      }
+    } else { p.yaw=Math.atan2(-dx,-dz); p.pitch=0; }
+    input.moveX=dx; input.moveZ=dz;
+  }
+  objectives() {
+    const t=this.serverTick;
+    if (this.mode==="hardpoint" || this.mode==="domination") {
+      const count=this.mode==="domination"?3:this.map.hardpoints.length;
+      this.hardpointIdx=Math.floor(t/(HZ*45))%count;
+      for (let i=0;i<count;i++) {
+        if (this.mode==="hardpoint" && this.hardpointIdx!==i) continue;
+        const point=this.map.hardpoints[i];
+        let teams=0;
+        for (const p of this.players) if (p.hp && !p.away && Math.abs(p.y-point[1])<1.6 &&
+            (p.x-point[0])**2+(p.z-point[2])**2<=(this.map.radii?.[i]??3.8)**2) teams|=p.team;
+        if (teams || this.mode==="hardpoint") this.owners[i]=teams===3?0:teams;
+        if (t%HZ===0) {
+          if (this.owners[i]===1) this.alphaScore++;
+          if (this.owners[i]===2) this.bravoScore++;
+        }
+      }
+      this.hardpointOwner=this.owners[this.hardpointIdx];
+      if (this.mode==="domination") {
+        const mask=this.owners[0]|this.owners[1]<<2|this.owners[2]<<4;
+        if (mask!==this.zoneMask) { this.zoneMask=mask; this.event(E.ZONES,0,0,mask); }
+      }
+      if (Math.max(this.alphaScore,this.bravoScore)>=modes[this.mode].goal)
+        this.finish(this.alphaScore===this.bravoScore?0:this.alphaScore>this.bravoScore?1:2);
+    }
+    if (this.br && this.dropStart!==null) {
+      this.ring.radius=Math.max(.5,this.initialRadius*(1-(t-this.dropStart)/(HZ*540)));
+      let count=0, last=0;
+      for (const p of this.players) {
+        if (!p.hp) continue;
+        if (t%HZ===0 && distance2(p,this.ring)>this.ring.radius**2) this.damage(null,p,10);
+        if (p.hp) { count++; last=p.id; }
+      }
+      if (count<=1) this.finish(last);
+    }
+    if (this.timeLeftSec<=0 && !this.ended) {
+      if (!this.solo) this.finish(this.alphaScore===this.bravoScore?0:this.alphaScore>this.bravoScore?1:2);
+      else {
+        let winner=null;
+        for (const p of this.players) if ((!this.br || p.hp) && (!winner || p.kills>winner.kills)) winner=p;
+        this.finish(winner?.id||0);
+      }
+    }
+  }
+  finish(winner) {
+    if (this.ended) return;
+    this.ended=true; this.winner=winner; this.heartbeat();
+    this.event(E.MATCH_END,winner,0,Math.max(this.alphaScore,this.bravoScore));
+  }
+  snapshots() {
+    if (!this.clients.size) return;
+    const t=this.serverTick, all=this.full, n=this.players.length;
+    const large=n>16 && t%6!==0;
+    if (large) for (const list of this.grid.values()) list.length=0;
+    let scanners=0;
+    for (const p of this.players) if (p.uavUntil>t) scanners|=p.team||3;
+    for (let i=0;i<n;i++) {
+      const p=this.players[i];
+      p.flags=(p.stimEnd>t?wire.FLAGS.stim:0)|(p.hp && !p.away?1:0)|(p.isBot?2:0)|(p.crouch?4:0)|(p.slide?8:0)|
+        (p.input.buttons&B.ads?16:0)|(p.fireUntil>t?32:0)|(p.radar>t ||
+        (scanners & (p.team===1?2:p.team===2?1:3)) && !(p.weapon===4?p.sidearm:p.stats).suppressed?64:0);
+      p.ammo=p.weapon===4?p.pistol:p.mag;
+      p.offset=HEADER_BYTES+i*ENTITY_BYTES;
+      wire.writeEntity(all.view,p.offset,p);
+      if (large) {
+        p.cell=Math.floor(p.x/CELL)+Math.floor(p.z/CELL)*1024;
+        let list=this.grid.get(p.cell);
+        if (!list) this.grid.set(p.cell,list=[]);
+        list.push(p);
+      }
+    }
+    for (const c of this.clients.values()) {
+      if (!c.joined || c.socket.bufferedAmount>65536) continue;
+      const p=c.player;
+      let packet=all, count=n;
+      if (c.scan?.end>t && p) {
+        // Only teammates inside the pulse get this copy of the radar flags.
+        packet=this.partial;
+        packet.bytes.set(all.bytes);
+        for (const q of this.players) if (q.hp && q!==p && (this.solo || q.team!==p.team) &&
+            distance2(q,c.scan)+(c.scan.y-q.y)**2<=28**2) packet.bytes[q.offset+2]|=wire.FLAGS.uav;
+      } else if (large && p && p.hp && !c.full) {
+        packet=this.partial; count=0;
+        for (let z=-1;z<=1;z++) for (let x=-1;x<=1;x++) {
+          const list=this.grid.get(p.cell+x+z*1024);
+          if (!list) continue;
+          for (const q of list) if (distance2(p,q)<=CELL*CELL) {
+            const start=q.offset, end=start+ENTITY_BYTES;
+            let to=HEADER_BYTES+count++*ENTITY_BYTES;
+            for (let from=start;from<end;from++) packet.bytes[to++]=all.bytes[from];
+          }
+        }
+      }
+      c.full=false;
+      wire.writeHeader(packet.view,this,p?.ackSeq||0,count);
+      let size=HEADER_BYTES+count*ENTITY_BYTES;
+      if (this.br) { wire.writeRing(packet.view,size,this.ring); size+=12; }
+      // WebSocket.send copies the bytes synchronously. Views are cached by length.
+      packet.frames??=[];
+      this.send(c,packet.frames[size]??=packet.bytes.subarray(0,size));
+    }
+  }
+  tick() {
+    const t=this.serverTick;
+    if (t%HZ===0) {
+      this.expire();
+      const now=this.now();
+      for (const c of this.clients.values()) if (now-c.last>(c.joined?15000:5000))
+        this.disconnect(c.socket,4009,"Heartbeat timeout");
+    }
+    if (this.ended) {
+      this.snapshots();
+      for (const c of this.clients.values()) this.disconnect(c.socket,4004,"Match ended");
+      return;
+    }
+    // All bot shots observe the same completed physics tick.
+    for (const p of this.players) if (p.hp && p.isBot) this.think(p);
+    for (const p of this.players) {
+      if (p.away) { p.history[(t+1)%HISTORY*5+4]=0; continue; }
+      if (!p.hp && !this.br && p.respawn<=t) this.spawn(p);
+      if (p.hp) {
+        p.stim=p.stimEnd>t;
+        if (p.hp<100 && t>=p.regenAt) {
+          p.healUnits+=25;
+          if (p.healUnits>=HZ) { p.hp++; p.healUnits-=HZ; }
+        }
+        if (p.reloadEnd && t>=p.reloadEnd) {
+          if (p.weapon===4) p.pistol=p.sidearm.mag; else p.mag=p.stats.mag;
+          p.reloadEnd=0;
+        }
+        if (!p.isBot && t-p.lastInput>8) p.input.moveX=p.input.moveZ=p.input.buttons=0;
+        const held=p.input.buttons;
+        p.input.buttons|=p.pendingButtons&(B.jump|B.crouch);
+        this.actions(p);
+        movePlayer(p,p.input,this.map);
+        p.input.buttons=held; p.ackSeq=p.seq;
+      }
+      savePosition(p,t+1);
+    }
+    this.serverTick++;
+    if (this.serverTick%(20*HZ)===1 || (this.br && this.serverTick===this.dropStart+20*HZ+1)) this.heartbeat();
+    while (this.covers.length && this.covers[0].end<=this.serverTick) {
+      const {box}=this.covers.shift();
+      this.map.boxes.splice(this.map.boxes.indexOf(box),1);
+    }
+    this.timeLeftSec=modes[this.mode].seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
+    this.grenades(); this.objectives();
+    this.snapshots();
+  }
+}

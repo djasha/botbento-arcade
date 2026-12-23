@@ -3,9 +3,17 @@
   "main": "../.worker-dist/arcade.mjs",
   "compatibility_date": "2025-10-01",
   "durable_objects": {
-    "bindings": [{ "name": "ARCADE", "class_name": "Arena" }]
+    "bindings": [
+      { "name": "ARCADE", "class_name": "Arena" },
+      { "name": "FPS", "class_name": "FpsRoom" },
+      { "name": "FPS_PROFILE", "class_name": "FpsProfile" },
+      { "name": "FPS_DIRECTORY", "class_name": "FpsDirectory" }
+    ]
   },
-  "migrations": [{"tag":"v1","new_sqlite_classes":["Arena"]}],
+  "migrations": [
+    {"tag":"v1","new_sqlite_classes":["Arena"]},
+    {"tag":"v2-fps","new_sqlite_classes":["FpsRoom","FpsProfile","FpsDirectory"]}
+  ],
   "ratelimits": [
     {"name":"WRITES","namespace_id":"1001","simple":{"limit":20,"period":60}},
     {"name":"READS","namespace_id":"1002","simple":{"limit":90,"period":60}}

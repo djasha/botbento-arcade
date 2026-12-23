@@ -1,5 +1,6 @@
 import { titles as collection, featured, pretty, points, playLink, choicePrompt, best, repo, editionCode } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
+import { categories, hasMultiplayer } from "./gallery-filters.js";
 import { offerFiles } from "./exports.js";
 import { inviteBotModal, quickMultiplayerModal, buildBotInvitePrompt } from "./arena-panel.js";
 import { createAccount } from "./account.js";
@@ -85,7 +86,7 @@ export function showGallery() {
   app.innerHTML = `
   <div class="wrap">
     <header>${brand}
-      <nav>
+      <nav aria-label="Arcade">
         <a href="#games">Games</a>
         <a href="#featured" id="nav-featured" hidden>Featured</a>
         <a href="#models">Models</a>
@@ -93,18 +94,19 @@ export function showGallery() {
       </nav>
       <div class="header-actions">
         <div id="account-slot"></div>
-        <button type="button" class="button soft share-page" id="share">${action("share", "Share")}</button>
+        <button type="button" class="button soft share-page" id="share" aria-label="Share Arcade">${action("share", "Share")}</button>
       </div>
     </header>
     <section id="games" aria-label="Featured game" tabindex="-1">
       <div class="hero">
         <img class="vista" fetchpriority="high" alt="" src="${focus.cover}">
+        <div class="spotlight">Spotlight</div>
         <div class="hero-text" aria-live="polite"></div>
-        <div class="hero-nav">${iconBtn("back", "Previous game", "previous")}${iconBtn("next", "Next game", "next")}</div>
+        <div class="hero-nav"><span class="position"></span>${iconBtn("back", "Previous game", "previous")}${iconBtn("next", "Next game", "next")}</div>
       </div>
+      <div class="library-head"><h2>Game library</h2><span class="sync-hint" id="fav-status"></span></div>
       <div class="filterbar" aria-label="Filter games">
         <div class="chip-row" id="game-filters"></div>
-        <span class="sync-hint" id="fav-status"></span>
       </div>
       <div class="rail" id="game-rail" aria-label="Choose a game"></div>
     </section>
@@ -309,19 +311,27 @@ export function showGallery() {
     const el = $("#game-filters");
     if (!el) return;
     const favCount = favorites.count("game:");
-    el.innerHTML = `
-      <button type="button" class="pill${gameFilter === "all" ? " active" : ""}" data-gf="all">All games (${collection.length})</button>
-      <button type="button" class="pill${gameFilter === "fav" ? " active" : ""}" data-gf="fav">${icon("starFill", 13)} Favorites (${favCount})</button>`;
+    const filters = [
+      ["all", "All games", collection.length],
+      ...Object.entries(categories).map(([key, category]) => [key, category.label]),
+      ["fav", "Favorites", favCount],
+    ];
+    el.innerHTML = filters.map(([key, label, count]) => {
+      const glyph = key === "fav" ? icon("star", 15) : key === "multiplayer" ? icon("users", 15) : "";
+      return `<button type="button" class="pill${gameFilter === key ? " active" : ""}" data-gf="${key}" aria-pressed="${gameFilter === key}">${glyph}${label}${count == null ? "" : `<span>${count}</span>`}</button>`;
+    }).join("");
     for (const btn of el.querySelectorAll("[data-gf]")) {
       btn.onclick = () => {
         gameFilter = btn.dataset.gf;
         renderGameFilters();
         renderRail();
+        el.querySelector(`[data-gf="${gameFilter}"]`).focus({ preventScroll: true });
       };
     }
   }
 
   function visibleGames() {
+    if (categories[gameFilter]) return collection.filter(categories[gameFilter].matches);
     return gameFilter === "fav" ? collection.filter((g) => favorites.has("game:" + g.id)) : collection;
   }
 
@@ -332,6 +342,7 @@ export function showGallery() {
     $(".hero").hidden = $("#about").hidden = !visible.length;
     $(".hero-nav").hidden = visible.length < 2;
     if (visible.length && !visible.includes(focus)) select(visible[0]);
+    updatePosition(visible);
     if (!visible.length) {
       rail.innerHTML = `<div class="empty-filter"><p>No favorite games yet. Click the star on any game to pin it here.</p><button type="button" class="button soft" id="show-all-games">Show all games</button></div>`;
       $("#show-all-games").onclick = () => {
@@ -346,8 +357,9 @@ export function showGallery() {
         const isFav = favorites.has("game:" + g.id);
         return `<div class="railwrap">
           <button type="button" class="railitem" aria-label="Feature ${esc(g.title)}" aria-pressed="${g.id === focus.id}" data-world="${esc(g.id)}">
-            <img src="${esc(g.cover)}" alt=""><div><b>${esc(g.title)}</b><small>${esc(g.genre)}</small></div>
+            <img loading="lazy" src="${esc(g.cover)}" alt=""><div><b>${esc(g.title)}</b><small>${esc(g.genre)}</small></div>
           </button>
+          <a class="quick-play" href="${esc(playLink(g))}" aria-label="Quick play ${esc(g.title)}" title="Quick play">${icon("play", 16)}</a>
           <button type="button" class="fav-pin rail-fav${isFav ? " saved" : ""}" data-fav="game:${esc(g.id)}" data-fav-name="${esc(g.title)}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove " : "Save "}${esc(g.title)} to favorites">${icon(isFav ? "starFill" : "star", 14)}</button>
         </div>`;
       })
@@ -497,8 +509,14 @@ export function showGallery() {
     bindFavButtons(section);
   }
 
+  function updatePosition(games) {
+    const index = games.indexOf(focus);
+    $(".position").textContent = index < 0 ? "" : String(index + 1).padStart(2, "0") + " / " + String(games.length).padStart(2, "0");
+  }
+
   function select(g) {
     focus = g;
+    updatePosition(visibleGames());
     const img = $(".vista");
     img.src = g.cover;
     img.alt = g.assetName + " in " + g.title;
@@ -508,11 +526,11 @@ export function showGallery() {
     const cloneUrl = buildStudioImportUrl(gameImportPayload(g), { target: "clone" });
     document.documentElement.style.setProperty("--tone", g.accent);
     $(".hero-text").innerHTML = `
-      <div class="eyeline"><i></i>${esc(g.genre)} ${saved ? "<span>Best " + points(saved) + "</span>" : ""}${log?.updatedAt ? "<span>Updated " + esc(log.updatedAt) + "</span>" : ""}</div>
+      <div class="eyeline">${esc(g.genre)}${hasMultiplayer(g) ? `<span>${icon("users", 15)} Multiplayer</span>` : ""}${saved ? "<span>Best " + points(saved) + "</span>" : ""}</div>
       <h1>${esc(g.title)}</h1><p>${esc(g.intro)}</p>
       <div class="actions">
         ${actionLink(playLink(g), "Play now", "play", "bright")}
-        ${g.id === "lantern" ? "" : '<button type="button" class="button glass" id="hero-multi">' + action("users", "Play together") + "</button>"}
+        ${!hasMultiplayer(g) ? "" : '<button type="button" class="button glass" id="hero-multi">' + action("users", "Play together") + "</button>"}
         <button type="button" class="button glass" id="remix">${action("mix", "Remix")}</button>
         <button type="button" class="button glass" id="hero-studio">${action("sparkles", "Add to Studio")}</button>
         <button type="button" class="round glass hero-fav${isFav ? " saved" : ""}" id="hero-fav" aria-pressed="${isFav}" aria-label="${isFav ? "Remove from favorites" : "Add to favorites"}" title="${isFav ? "Favorited" : "Add to favorites"}">${icon(isFav ? "starFill" : "star", 20)}</button>
@@ -526,11 +544,11 @@ export function showGallery() {
       <div class="synopsis">
         <div class="kicker">Inside ${esc(g.title)}</div>
         <p>${esc(g.description)}</p>
-        <small>By ${esc(g.creator)} · ${esc(g.models.join(" + "))}${log?.latestSha ? " · commit " + esc(log.latestSha) : ""}</small>
+        <small>By ${esc(g.creator)}${log?.updatedAt ? " · Updated " + esc(log.updatedAt) : ""} · ${esc(g.models.join(" + "))}${log?.latestSha ? " · commit " + esc(log.latestSha) : ""}</small>
       </div>
       <div class="facts">
         <button type="button" class="button soft" id="how">${action("help", "How to play &amp; tips")}</button>
-        ${g.id === "lantern" ? "" : '<a class="button soft" href="' + playLink(g) + (playLink(g).includes("?") ? "&" : "?") + 'arena=1">Bot Arena</a><button type="button" class="button soft" id="invite-bots">Invite Bots</button>'}
+        ${!hasMultiplayer(g) ? "" : '<a class="button soft" href="' + playLink(g) + (playLink(g).includes("?") ? "&" : "?") + 'arena=1">Bot Arena</a><button type="button" class="button soft" id="invite-bots">Invite Bots</button>'}
         <button type="button" class="button soft" id="game-updates">${action("history", "Updates")}</button>
         <a class="button soft" target="_blank" rel="noopener noreferrer" href="${esc(cloneUrl)}" id="clone-project">${action("folder", "Clone to Project")}</a>
         <a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(g.source)}">GitHub ${icon("external", 16)}</a>

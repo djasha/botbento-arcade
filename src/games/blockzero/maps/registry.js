@@ -3,6 +3,7 @@
 //   registerMap({ id: "depot", manifest })          bundled manifest
 //   registerMap({ id: "depot", name: "Bento Depot" }) fetched on first use
 import testsite from "../../../../public/blockzero/maps/testsite/manifest.json" with { type: "json" };
+import { extraMaps } from "./extra-maps.js";
 import { createCollision, toCollider } from "../collision.js";
 import { buildNav } from "../nav.js";
 
@@ -36,6 +37,7 @@ export function registerMap({ id, manifest, ...info }) {
   built.delete(id);
 }
 registerMap({ id: "testsite", manifest: testsite, preview: "preview.webp" });
+for (const manifest of Object.values(extraMaps)) registerMap({ id: manifest.id, manifest, preview: "preview.webp" });
 
 export const maps = () => [...entries.values()].map(({ manifest, ...m }) => ({ ...m, ready: Boolean(manifest) }));
 export const hasMap = id => entries.has(id);
