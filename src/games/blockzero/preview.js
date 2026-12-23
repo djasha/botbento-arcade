@@ -13,13 +13,14 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   const lamp = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l, l.target); };
   lamp(0xfff0dc, 7, -2, 3, 3); lamp(0xbfd8e6, 2.6, 2.5, .6, 3); lamp(0x6fe4dc, 6, 3, 1.4, -2.6); lamp(0xff9a4a, 5, -3, .4, -2.4);
   // A dark studio replaces the scenery: a soft pool of light behind the model and
-  // the emblem's hexagons, faint, on the wall.
-  const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, transparent: true, uniforms: { at }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;varying vec2 u;
-    float hex(vec2 p){p=abs(p);return max(dot(p,vec2(.5,.8660254)),p.x);}
-    void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.));vec2 s=vec2(1.,1.7320508),q=p*9.,a=mod(q,s)-s*.5,b=mod(q+s*.5,s)-s*.5,h=dot(a,a)<dot(b,b)?a:b;
-      float line=smoothstep(.47,.5,hex(h)),pool=exp(-r*r*7.);
-      vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)+vec3(.02,.032,.036)*line*(.25+pool)+vec3(.20,.095,.02)*exp(-dot(p-vec2(-.55,-.35),p-vec2(-.55,-.35))*6.)*.32+vec3(.01,.12,.115)*exp(-dot(p-vec2(.6,.3),p-vec2(.6,.3))*6.)*.32;
-      gl_FragColor=vec4(c,.965);}` });
+  // broad panels on the wall, leaning like the slash in the wordmark.
+  const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { at }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;varying vec2 u;
+    float lamp(vec2 p,vec2 c){p-=c;return exp(-dot(p,p)*6.);}
+    void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.)),pool=exp(-r*r*7.),s=(p.x-p.y*.51)*3.4,f=fract(s),w=fwidth(s);
+      float seam=smoothstep(w*2.,w*.5,min(f,1.-f)),face=mix(.88,1.12,f)*(1.+.07*sin(floor(s)*2.4));
+      vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)*face;c=c*(1.-.45*seam)+vec3(.03,.045,.05)*smoothstep(w*4.,w*2.,abs(f-w*3.))*pool;
+      c+=(vec3(.20,.095,.02)*lamp(p,vec2(-.55,-.35))+vec3(.01,.12,.115)*lamp(p,vec2(.6,.3)))*.34*face;
+      gl_FragColor=vec4(c,1.);}` });
   let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null, kick = 1;
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {

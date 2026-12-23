@@ -4,7 +4,7 @@ import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
 import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
-import { badge, crest } from "./brand.js";
+import { crest, logo } from "./brand.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -162,8 +162,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const bare=["pause","respawn","loading"].includes(screen);
     el.dataset.screen=screen;
     el.classList.toggle("still",settings().motion===false);
-    const nav=bare?"":`<nav><span class="badge">${badge()}</span>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
-      <span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
+    const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
+      ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     const hole=el.querySelector(".model");
     if(hole) observer.observe(hole);

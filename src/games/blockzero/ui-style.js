@@ -43,8 +43,7 @@ const css = `
   &.still button{transition:none;transform:none}
   & nav,& .tabs{display:flex;align-items:stretch;gap:2px;background:#0c1216e6}
   & nav{align-self:center;width:min(100%,1480px);flex:none;box-shadow:inset 0 0 0 1px var(--line)}
-  & nav>.badge{display:grid;place-items:center;padding:0 .9em;background:#ffffff0a}
-  & nav>.badge svg{width:2em;height:2em}
+  & nav>.wordmark{width:min(20%,190px);height:auto;align-self:center;margin-left:auto}
   & nav button{min-height:46px;padding-inline:clamp(.7em,2vw,2.6em);text-transform:uppercase;letter-spacing:.09em;font:1.32em/1 var(--num);background:transparent}
   & nav button svg{width:1em;height:1em}
   & .tabs button{flex:1;font:1.18em/1.1 var(--num);letter-spacing:.06em;text-transform:uppercase;padding:.45em}
@@ -52,11 +51,12 @@ const css = `
   & .rank,& .crest{display:flex;align-items:center;gap:.55em;color:var(--gold)}
   & .rank{margin-left:auto;padding:0 1em;font:1.6em/1 var(--num)}
   & .rank svg{width:1.8em;height:1.8em}
+  & .wordmark+.rank{margin-left:1em}
   & main{flex:1;display:flex;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:1.2em 0 0;touch-action:pan-y}
   & section{margin:auto}
   & .panel{background:var(--glass);border:1px solid var(--line);padding:clamp(15px,2.8vmin,32px);display:flex;flex-direction:column;gap:.75em;box-shadow:0 12px 40px #0003;max-width:100%}
   & .home{width:min(100%,1340px);display:flex;justify-content:space-between;align-items:center;gap:1em}
-  & .brand{width:clamp(300px,42cqw,640px);display:grid;gap:clamp(14px,2.6cqmin,30px);filter:drop-shadow(0 6px 26px #05090bcc)}
+  & .brand{width:clamp(280px,38cqw,590px);display:grid;gap:clamp(14px,2.6cqmin,30px);filter:drop-shadow(0 6px 26px #05090bcc)}
   & .brand>svg,& .loading>svg{width:100%;height:auto}
   & .stitch{height:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12'%3E%3Cpath fill='%23ff796a' fill-rule='evenodd' d='M0 5h4V3h2V1h2V0h4v1h2v2h2v2h8V3h2V1h2V0h4v1h2v2h2v2h4v2h-4v2h-2v2h-2v1h-4v-1h-2V9h-2V7h-8v2h-2v2h-2v1H8v-1H6V9H4V7H0zM6 5v2h2v2h4V7h2V5h-2V3H8v2zm20 0v2h2v2h4V7h2V5h-2V3h-4v2z'/%3E%3C/svg%3E") repeat-x}
   & .sign{display:flex;align-items:center;gap:.55em;font-weight:700;font-size:1.08em;background:#0a1014d9;width:max-content;padding:.5em .8em;border-left:3px solid #00965a}
@@ -158,6 +158,8 @@ const css = `
     & .specs{font-size:11px;padding:8px;gap:.5em}
   }
   @container (width < 710px) {
+    & nav>.wordmark{display:none}
+    & .wordmark+.rank{margin-left:auto}
     & nav button{font-size:12px;letter-spacing:0;flex:1;padding:.45em;flex-direction:column;gap:.25em}
     & .rank{display:none}
     & .home{flex-direction:column;gap:1.2em}
