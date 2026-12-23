@@ -1,5 +1,5 @@
 """Original field kits and first-person sleeves on the CC0 Mesh2Motion rig.
-Grip poses use the CC0 Low Poly Modern Soldier gloves."""
+Faces derived from MakeHuman hm08 (CC0). Procedurally tailored grip poses."""
 import bpy, bmesh, base64, json, math, os
 import numpy as np
 from mathutils import Matrix, Vector
@@ -8,40 +8,6 @@ import weapons as G
 
 BONES = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"] + [f"{b}_{s}" for s in "lr" for b in ("clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball")]
 CLIPS = {"idle": ("rifle-idle", 1), "run": ("rifle-run", 1), "walk": ("rifle-walk", 1), "back": ("walk-backwards", 1), "left": ("strafe-left", 1), "right": ("strafe-right", 1), "sprint": ("sprint", 1), "crouch": ("crouch-idle", 1), "sneak": ("crouch-walk", 1), "air": ("jump-air", 1), "land": ("jump-land", 0), "slide": ("slide", 1), "deathA": ("death-a", 0), "deathB": ("death-b", 0), "deathC": ("death-c", 0), "win": ("victory", 1)}
-
-
-def read(o, arm, deps, sub=0, keep=1.0):
-    """World positions, faces and per-vertex group weights in the rest pose."""
-    if sub: m = o.modifiers.new("sub", "SUBSURF"); m.levels = m.render_levels = sub; bpy.context.view_layer.update(); deps = bpy.context.evaluated_depsgraph_get()
-    if keep < 1: m = o.modifiers.new("sub", "DECIMATE"); m.ratio = keep; bpy.context.view_layer.update(); deps = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(deps), preserve_all_data_layers=True, depsgraph=deps); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
-    V = np.array([tuple(o.matrix_world @ v.co) for v in me.vertices]); F = [tuple(p.vertices) for p in me.polygons]; names = [g.name for g in o.vertex_groups]; W = []
-    for v in me.vertices: W.append({names[g.group]: g.weight for g in v.groups if g.weight > .01 and g.group < len(names)} if o.parent_type != "BONE" else {o.parent_bone: 1.0})
-    if sub or keep < 1: o.modifiers.remove(o.modifiers["sub"])
-    return V, F, W
-
-
-def curl(V, W, src, angles, thumb, spread=0.0):
-    """Closes the fingers in the source rest pose. Works for both hands."""
-    V = V.copy(); out = V.copy(); rot = lambda axis, a, p: Matrix.Translation(p) @ Matrix.Rotation(a, 4, axis) @ Matrix.Translation(-p)
-    for sg, sx in (("R", 1), ("L", -1)):
-        T = {}
-        for f in range(1, 6):
-            M = Matrix.Identity(4)
-            for j in range(1, 4):
-                n = f"dedo{f},{j}.{sg}"; p = Vector(src[n][0]); a = math.radians((thumb if f == 5 else angles[f - 1])[j - 1])
-                axis = Vector((.55 * sx, .30, -.9)).normalized() * sx if f == 5 else Vector((0, 1, 0)) * sx
-                M = M @ rot(axis, a * (1 if f != 5 else -1), p); T[n] = np.array(M)
-        for i, w in enumerate(W):
-            if (V[i, 0] > 0) != (sx > 0): continue
-            tot, acc = 0, np.zeros(3); h = np.array([*V[i], 1])
-            for g, k in w.items(): tot += k; acc += k * ((T[g] @ h)[:3] if g in T else V[i])
-            if tot: out[i] = acc / tot
-    return out
-
-
-def prune(V, F, W, keep):
-    used = sorted({i for f in keep for i in f}); at = {k: i for i, k in enumerate(used)}; return V[used], [tuple(at[i] for i in f) for f in keep], [W[i] for i in used]
 
 
 # Shared tailor's palette. Each swatch has a gutter for mip filtering.
@@ -97,11 +63,11 @@ def atlas(work,size=1024):
 class Kit:
     """Loft cross sections in millimetres about Y, or X for arms. +Z faces forward."""
     def __init__(self, far=False):
-        self.far = far; self.v = []; self.f = []; self.uv = []; self.j = []; self.bone = "head"
+        self.swatches = list(PALETTE); self.far = far; self.v = []; self.f = []; self.uv = []; self.j = []; self.bone = "head"
 
     def loft(self, mat, rows, x=0, z=0, sides=12, square=.8, arm=False, warp=None):
         n = max(5, sides//2) if self.far else sides
-        base = len(self.v); tile = list(PALETTE).index(mat)
+        base = len(self.v); tile = self.swatches.index(mat)
         def power(a): return math.copysign(abs(a)**square,a)
         for i, row in enumerate(rows):
             h, w, d, *shift = row
@@ -317,63 +283,199 @@ def wardrobe(out,work,joint,parent,pack):
 
 
 def build(source, out, work, pack):
-    src_file = [f for f in os.listdir(source + "/guns/x_soldier") if f.endswith(".blend")][0]
     # Target skeleton and clips first; both files reset the scene.
     G.clear(); bpy.ops.import_scene.gltf(filepath=source + "/m2m/model.glb"); rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; joint = {b.name: tuple(rig.matrix_world @ b.head_local) for b in rig.data.bones}; parent = {b.name: b.parent.name if b.parent else None for b in rig.data.bones}; frame = {b.name: rig.matrix_world @ b.matrix_local for b in rig.data.bones}
     moves(source, out, parent, frame, joint)
-    bpy.ops.wm.open_mainfile(filepath=f"{source}/guns/x_soldier/{src_file}", load_ui=False, use_scripts=False); arm = bpy.data.objects["Esqueleto Univers.000"]; arm.data.pose_position = "REST"; bpy.context.view_layer.update(); deps = bpy.context.evaluated_depsgraph_get()
-    src = {b.name: (tuple(arm.matrix_world @ b.head_local), tuple(arm.matrix_world @ b.tail_local)) for b in arm.data.bones}
-    high = {n:read(bpy.data.objects[n], arm, deps, 1) for n in ("Mano.001",)}
     wardrobe(out,work,joint,parent,pack)
-    hands(high, src, out, work, pack); dummy(source, out, work, pack)
+    hands(out,work,pack); dummy(source,out,work,pack)
 
 
-def hands(high, src, out, work, pack):
-    """First-person gloves and sleeves in grip space: x fingers, y thumb side, z palm side."""
-    G.clear(); S = G.Soup(); s = .0885; V0, F0, W0 = high["Mano.001"]; poses = dict(l=([(52, 58, 34), (50, 60, 34), (48, 58, 34), (42, 52, 30)], (6, 14, 16)), r=([(66, 74, 44), (66, 76, 44), (62, 74, 42), (16, 26, 20)], (22, 30, 24)))
-    wrist = np.array(src["HuesoMuneca.R"][0]); grip = wrist + np.array((1.28, -.12, -.62)); offset = {}
-    for side, (ang, th) in poses.items():
-        V = curl(V0, W0, src, ang, th); keep = [f for f in F0 if all(V0[i, 0] > 0 for i in f)]; P, F, W = prune(V, F0, W0, keep); L = (P - grip) * s; loc = np.stack([L[:, 0], -L[:, 1], -L[:, 2]], 1); m = np.array((1, 1, -1 if side == "r" else 1)); dx = 0 if side == "l" else 1.2
-        # Canonical build space is y forward, z up; G.three() swaps it back on export.
-        back = lambda q: np.stack([q[:, 0], -q[:, 2], q[:, 1]], 1); hand = back(loc * m) + (dx, 0, 0); offset["hand_" + side], offset["fore_" + side] = (dx, 0, 0), (dx, .6, 0); flip = side == "r"; order = lambda fs: [f[::-1] for f in fs] if flip else fs
-        S.add(hand, order(F), "hand_" + side, "glove")
+SWATCHES = ["fabric","grain","edge","guard","tip","nail","rubber","strap","rib","signal","cloth","embroidery","dial","palm","cord","lining"]
 
-        z = -1 if side == "r" else 1; top = lambda x, t, p: (x + dx, -p * z, t)
-        G.prim(S, "hand_" + side, "armour", "box", top(-.012, .004, -.0705), (.056, .012, .058), (0, 0, 0), bevel=.004)
-        for i, t in enumerate((.034, .013, -.009, -.030)): G.prim(S, "hand_" + side, "graphite", "box", top(.030, t, -.0665 + i * .001), (.022, .012, .016), (0, 0, 0), bevel=.004)
-        G.prim(S, "fore_" + side, "graphite", "cyl", (dx - .012, .6, 0), (.036, .03), (0, 0, 90), 20, 1.0, .003); G.prim(S, "fore_" + side, "amber", "cyl", (dx - .024, .6, 0), (.0368, .004), (0, 0, 90), 20)
-    o, order = G.assemble(S, smooth=70); print("HANDS", len(S.f), "tris"); paths, _ = G.bake(o, 2048, work, "hands", (74, 70, 58), (1024, 1024, 512)); W = glb.Writer(); G.export(W, o, order, paths, "hands", offset, None)
-    # Reuse the high-detail grip geometry, adding a tailored sleeve and hand plate.
-    paths = atlas(work,512); suit = W.material("sleeve",*paths)
-    for side in "lr":
-        sign = -1 if side=="r" else 1
-        glove = next(n for n in W.j["nodes"] if n["name"]=="hand_"+side+"_mesh")
-        for i in range(4):
-            suffix = f"_{i}" if i else ""
-            for part in ("hand_","fore_"):
-                name = part+side+suffix
-                if i:
-                    parent = W.empty(name,G.three(offset[part+side]),0)
-                    if part=="hand_":
-                        idx = len(W.j["nodes"]); W.j["nodes"].append(dict(glove,name=name+"_mesh")); W.j["nodes"][parent]["children"] = [idx]
-                else: parent = next(j for j,n in enumerate(W.j["nodes"]) if n["name"]==name)
-                k = Kit()
-                if part=="fore_":
-                    k.loft(CLOTH[i],[(-406,73,76),(-311,77,76),(-286,70,69),(-252,74,70),(-202,66,67),(-132,63,61),(-92,58,58),(-17,44,45),(-5,38,39)],arm=True,sides=20)
-                    k.loft("trim",[(-142,68,65),(-96,63,63)],arm=True,sides=20)
-                    k.loft("leather",[(-94,63,62),(-78,65,64),(-42,53,55),(-28,49,51)],arm=True,sides=16)
-                    k.loft("team",[(-68,63,64),(-54,59,61)],arm=True,sides=16)
-                    if i==1:
-                        k.pad("gold",-185,0,-67*sign,88,87,25)
-                        k.pad("ink",-185,0,-82*sign,73,69,13)
-                        k.pad("lamp",-185,0,-89*sign,49,9,3)
-                    elif i==2: k.loft("steel",[(-287,78,76),(-258,87,84),(-154,72,72)],arm=True)
-                    elif i==3: k.loft("net",[(-253,76,76),(-165,72,70)],arm=True,sides=20)
-                else:
-                    k.pad(["hood","gold","steel","pine"][i],-12,4,-78*sign,60,59,10)
-                    for j in range(i+1): k.pad("team",-12,4+(j-i/2)*11,-84*sign,38,6,4)
-                v,n,uv,f,ao = k.bake()
-                W.mesh(name+"_detail",v,n,f,[suit]*len(f),uv=uv,parent=parent)
+
+def glove_atlas(work,out):
+    rng=np.random.default_rng(281); y,x=np.indices((256,256)); tiles=[]
+    for slot in SWATCHES:
+        u=(x-16)/224; v=(y-16)/224; edge=np.minimum(v,1-v)
+        leather=slot in ("grain","edge","tip","nail","rubber")
+        noise=rng.normal(size=x.shape)
+        knit=np.sin((x+y)*1.6)*np.sin((x-y)*.84)
+        grain=.12*noise+.41*knit
+        stitch=(abs(edge-.092)<.014)&(x%12<8)
+        if leather: grain=.22*noise+.21*np.sin(.37*x+.54*y)*np.cos(.43*y)
+        elif slot=="guard":grain=.065*noise-.6*(np.sin(y*.36)>.8)
+        elif slot=="strap":grain=.14*noise+.22*np.sin(.72*y)
+        elif slot=="embroidery":
+            a,b=abs((x//4)%14-7),abs((y//8)%14-7); grain+=.72*((a+b==6)|(a+b==2)|(a==b))
+        dark=np.exp(-np.abs(edge)*21)
+        grain+=stitch*.97-dark*.6
+        dy,dx=np.gradient(grain*.41)
+        rough=.43 if slot in ("guard","dial","nail") else .6 if leather else .87
+        tiles.append(np.dstack([1+.12*grain-dark*.32,.5-dx,.5+dy,1-.45*dark,rough+noise*.025,np.full(x.shape,.64 if slot in ("guard","dial") else 0)]))
+    data=np.array(tiles).reshape(4,4,256,256,6).transpose(0,2,1,3,4).reshape(1024,1024,6)
+    for i,(fabric,leather,cloth,edge) in enumerate([("384644","423734","69786b","1b2426"),("624e38","533b2f","bc9e71","2e2928"),("333942","3c3936","455057","212122"),("535842","503e2f","555e44","262a23")]):
+        colours=[fabric,leather,edge,"575f60","b67a58" if i==1 else leather,"d99b84" if i==1 else "352f2c","1c2027",fabric,"999482","dfdfdd",cloth,"983438","0f2229",leather,fabric,edge]
+        rgb=np.array([list(bytes.fromhex(c)) for c in colours]).reshape(4,1,4,1,3)
+        rgb=np.broadcast_to(rgb,(4,256,4,256,3)).reshape(1024,1024,3).copy()
+        a,b=abs((x//4)%14-7),abs((y//8)%14-7)
+        rgb[512:768,768:][(a+b==6)|(a+b==2)|(a==b)]=[255,212,141]
+        if i==3:rgb[512:768,768:]=np.where((((x+y)%19<4)|((x-y)%19<4))[:,:,None],39,220)
+        mask=np.full((1024,1024),.502);mask[512:768,256:512]=1
+        image=np.dstack([rgb*data[:,:,:1]/255,mask])
+        G.webp(np.clip(image,0,1),out+f"/hands_{i}.webp",85,None,"-exact")
+    normal=work+"/glove_nor.webp"; arm=work+"/glove_arm.webp"
+    G.webp(np.clip(np.dstack([data[:,:,1:3],np.ones_like(mask)]),0,1),normal,75,(512,512))
+    G.webp(np.clip(data[:,:,3:],0,1),arm,65,(512,512))
+    return [out+"/hands_0.webp",normal,arm]
+
+# Hand poses are sculpted in gun space in millimetres, then brought into the
+# viewmodel's grip frame (X along metacarpals, Y across the hand, Z through palm).
+FRAMES = dict(grip=((0,-.16,-1),(1,0,0)), handguard=((.86,.10,-.5),(.12,1,.05)),
+              pistol2=((.55,.22,-.8),(.8,.35,.5)), vertical=((.02,.05,-1),(1,0,0)))
+def unit(v): return v / max(np.linalg.norm(v),1e-9)
+
+
+def frame(name):
+    x,z = FRAMES.get(name,FRAMES["handguard" if name=="pump" else "grip"])
+    x = unit(np.array(x)); y = unit(np.cross(z,x))
+    return np.stack((x,y,np.cross(x,y)),1)
+
+
+def pipe(k,mat,pts,width,depth,across,n=12,box=.84):
+    pts = np.array(pts,float); axes=[]
+    for i,p in enumerate(pts):
+        axis = unit(pts[min(len(pts)-1,i+1)]-pts[max(0,i-1)])
+        out = unit(np.cross(across,axis)); side = np.cross(axis,out)
+        axes.append(np.stack((side,axis,out),1))
+    def bend(p,a,i): return pts[i]+axes[i]@p
+    k.loft(mat,[(0,w,d) for w,d in zip(width,depth)],sides=n,square=box,warp=bend)
+    return axes
+
+
+def digit(k,points,r,across,short=False):
+    # Crease either side of PIP and DIP, rounded fingertip, recessed nail bed.
+    p=np.array(points,float); pts=[]; rad=[]
+    for j,profile in enumerate(([(0,1.16),(.15,1.12),(.54,1.02),(.86,.99),(.95,.91)],
+                                [(0,1.02),(.12,1.01),(.5,.93),(.87,.88),(.94,.81)],
+                                [(0,.9),(.18,.91),(.5,.87),(.77,.80),(.92,.57),(1,.24)])):
+        for t,a in profile: pts.append(p[j]*(1-t)+p[j+1]*t); rad.append(a*r)
+    w=np.array(rad); cut=3 if short else 4
+    axes=pipe(k,"tip",pts[cut:],w[cut:],w[cut:]*1.03,across,12)
+    pipe(k,"grain",pts[:cut+1],w[:cut+1]*1.04,w[:cut+1]*1.09,across,12)
+    pipe(k,"edge",pts[cut-2:cut+1],w[cut-2:cut+1]*1.105,w[cut-2:cut+1]*1.135,across,12)
+    # The nail follows the distal phalanx, on its convex surface.
+    ax=axes[-4]; outward=np.dot(p[1]-p[0],ax[:,2])
+    center=pts[-4]+ax[:,2]*r*(.805 if outward>0 else -.805)
+    k.pad("nail",0,0,0,r*1.19,r*1.38,r*.24,.72,10,warp=lambda q,a,j:center+ax@q)
+
+
+def palm(k,points,widths,depths,across,sign):
+    pts=np.array(points,float); axes=pipe(k,"fabric",pts,widths,depths,across,16)
+    def inset(mat,i,u,v,t,w,h,d):
+        origin=pts[i]+axes[i]@np.array((u,v,sign*t))
+        k.pad(mat,0,0,0,w,h,d,.62,12,warp=lambda p,a,j:origin+axes[i]@p)
+    # Split reinforcement pads allow the hand to fold. Double welt at the cuff.
+    for u in (-17,16): inset("grain",3,u,0,-depths[3]+1,31,46,5)
+    inset("edge",4,0,0,depths[4]-1,77,43,8)
+    inset("rubber",4,0,1,depths[4]+2,71,38,7)
+    for i in range(4):
+        u=(i-1.5)*17
+        inset("guard",4,u,4-abs(u)*.17,depths[4]+5,15,26,9)
+        inset("rib",4,u,2-abs(u)*.17,depths[4]+10,10,3,1.8)
+    pipe(k,"edge",pts[:3],np.array(widths[:3])+2,np.array(depths[:3])+2,across,16)
+    inset("strap",1,0,0,depths[1]+1,58,19,7)
+    inset("signal",1,14,0,depths[1]+5,12,6,2)
+
+
+def glove(name):
+    k=Kit(); k.swatches=SWATCHES; up=(0,1,0); along=(0,0,-1)
+    if name in ("grip","sidearm","stock"):
+        pistol=name=="sidearm"; stock=name=="stock"
+        # Centres and rake sampled at each knuckle on the grip cross-sections.
+        palm(k,[(7,4,94),(15,1,82),(23,-2,69),(31,-5,48),(34,-7,26),(32,-7,10),(30,-7,2)],
+             [29,32,33,39,43,42,36],[24,26,25,21,17,14,11],up,-1)
+        for j in range(4):
+            y=24-j*21
+            if j==0:
+                pts=[(31,24,12),(25,27,-24),(22,31,-50),(20,33,-70)]
+            else:
+                z=(j-1)*6-6 if pistol else (j-1)*12
+                if stock: z=(j-1)*17
+                d=34 if pistol else 28 if not stock else 16
+                w=26 if pistol else 21
+                pts=[(31,y,8+z),(w,y-2,z-d+3),(-6,y-3,z-d-2),(-w,y-1,z-d+16)]
+            digit(k,pts,[10.3,10.6,10,9][j],up)
+        digit(k,[(18,6,66),(-10,15,53),(-28,20,25),(-29,20,-7)],12,up,True)
+    elif name in ("handguard","pump"):
+        w=17 if name=="pump" else 31
+        palm(k,[(-84,0,48),(-73,1,41),(-61,3,35),(-44,6,20),(-21,9,11),(-3,13,6),(10,16,3)],
+             [29,33,35,39,43,44,39],[25,27,24,21,19,15,12],along,1)
+        for j in range(4):
+            z=(j-1.5)*21
+            digit(k,[(7,16,z+5),(w+6,27,z+1),(w+10,52,z),(w+8,74-abs(j-1)*5,z-3)], [10,10.5,10,9][j],along)
+        digit(k,[(-56,13,15),(-w-16,38,1),(-w-11,63,-14),(-w-9,79,-43)],12,along,True)
+    elif name=="pistol2":
+        palm(k,[(-54,-21,80),(-53,-14,62),(-51,-6,48),(-48,7,23),(-44,13,-7),(-41,16,-26),(-36,16,-33)],
+             [29,32,33,38,42,43,38],[25,26,25,21,17,14,11],up,1)
+        for j in range(4):
+            y=43-20*j; z=-36+5*j
+            digit(k,[(-39,y,z+15),(-21,y-3,z-12),(5,y-4,z-13),(25,y,z+1)],10-j*.36,up)
+        digit(k,[(-57,16,13),(-52,50,-2),(-32,68,-27),(-29,75,-59)],12,up,True)
+    elif name in ("vertical","fist"):
+        palm(k,[(-10,3,94),(-16,1,82),(-22,0,69),(-29,1,51),(-32,1,27),(-30,1,9),(-29,0,-5)],
+             [29,32,33,39,43,42,36],[24,26,25,21,17,14,11],up,1)
+        for j in range(4):
+            y=31-21*j; d=32 if name=="vertical" else 18
+            digit(k,[(-29,y,3),(-17,y-3,-d),(10,y-3,-d+1),(24,y,-d+20)],10-j*.3,up)
+        digit(k,[(-16,6,52),(9,13,38),(26,23,14),(25,28,-14)],12,up,True)
+    else:
+        palm(k,[(-95,4,0),(-84,4,0),(-70,4,0),(-48,4,-2),(-26,3,-2),(-12,1,0),(-6,1,0)],
+             [29,32,33,39,43,42,36],[24,26,25,21,16,14,11],up,1)
+        for j in range(4):
+            y=31-j*21; d=[76,84,78,63][j]
+            digit(k,[(-12,y,0),(d*.35,y*1.12,0),(d*.66,y*1.22,-9),(d*.91,y*1.3,-24)],10-j*.35,up)
+        digit(k,[(-64,20,0),(-47,46,-9),(-20,61,-16),(0,71,-25)],12,along,True)
+    if name!="open":
+        k.v=np.array(k.v)@frame(name)
+    return k
+
+
+def sleeve():
+    k=Kit(); k.swatches=SWATCHES
+    def fold(p,a,j):
+        x,y,z=p; d=1+.045*math.sin(4*a+j*.92)+.024*math.sin(7*a-j*.63)
+        return x+6*math.sin(a*2+j*.25),y*d,z*d
+    k.loft("cloth",[(x,r,r*1.02) for x,r in [(-340,72),(-291,76),(-275,72),(-262,76),(-241,68),(-215,69),(-181,63),(-169,66),(-159,61),(-129,57),(-119,61),(-104,55),(-90,58),(-79,49),(-65,45),(-41,40)]],arm=True,sides=24,warp=fold)
+    for mat,a,b,r in [("embroidery",-116,-85,60),("rubber",-77,-12,43),("edge",-69,-38,47),("signal",-31,-26,45),("grain",-17,6,40)]:
+        k.loft(mat,[(a,r-2,r-2),(a+2,r,r),(b-2,r,r),(b,r-2,r-2)],arm=True,sides=20)
+    k.pad("guard",-54,0,-46,42,46,14,.5)
+    k.pad("dial",-54,0,-54,36,39,8,.63)
+    for j in range(3):k.pad("signal",-65+j*7,4,-59,4,11-j*2,1)
+    return k
+
+
+def hands(out,work,pack):
+    paths=glove_atlas(work,out)
+    W=glb.Writer(); mat=W.material("field_glove",*paths); root=W.empty("hands")
+    def part(name,kit,side,flip=False):
+        v,n,uv,f,ao=kit.bake()
+        if flip: v[:,2]*=-1; n[:,2]*=-1; f=f[:,::-1]
+        origin=(1.2 if side=="r" else 0,0,-.6 if name.startswith("fore") else 0)
+        parent=W.empty(name,origin,root)
+        mesh=W.mesh(name+"_mesh",v,n,f,[mat]*len(f),uv=uv,color=np.column_stack([ao,np.ones(len(ao))]),parent=parent)
+        print("GLOVE",name,len(f))
+        return W.j["nodes"][mesh]
+    def alias(name,mesh,side,fore=False):
+        parent=W.empty(name,(1.2 if side=="r" else 0,0,-.6 if fore else 0),root)
+        W.j["nodes"][parent]["children"]=[len(W.j["nodes"])]
+        W.j["nodes"].append(dict(mesh,name=name+"_mesh"))
+    for side,poses in (("l",["handguard","vertical","pump","pistol2","open","fist"]),("r",["grip","sidearm","stock","open"])):
+        fore=part("fore_"+side,sleeve(),side,side=="r")
+        for i in range(1,4):alias(f"fore_{side}_{i}",fore,side,True)
+        for i,pose in enumerate(poses):
+            mesh=part("hand_"+side+"_"+pose,glove(pose),side,pose=="open" and side=="l")
+            if i==0:
+                for suffix in ("","_1","_2","_3"):alias("hand_"+side+suffix,mesh,side)
     W.save(work+"/hands_raw.glb"); pack(work+"/hands_raw.glb",out+"/hands.glb")
 
 
