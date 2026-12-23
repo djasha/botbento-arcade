@@ -13,9 +13,9 @@ const hello={type:w.MSG_C2S_HELLO,name:"Taro",primary:0,secondary:4,team:0,spect
 const input={type:w.MSG_C2S_INPUT,seq:1,clientTick:2,moveX:1,moveZ:-1,yaw:-2.5,pitch:1,buttons:255,weaponSlot:0};
 const ray={type:w.MSG_C2S_SHOT,seq:1,renderTick:0,ox:0,oy:1.62,oz:0,dx:0,dy:0,dz:1,weaponSlot:0};
 const arena={id:"testsite",width:40,depth:40,boxes:[],hardpoints:[[0,0,0],[-5,0,0],[5,0,0]],spawns:[[0,0,-8],[0,0,8]]};
-function socket(room,packet=hello) {
+function socket(room,packet=hello,options) {
   const s={packets:[],send(bytes){ this.packets.push(w.decodePacket(bytes)); },close(code){ this.code=code; }};
-  room.connect(s);
+  room.connect(s,options);
   room.receive(s,w.encodePacket(packet));
   s.welcome=s.packets.find(p=>p?.type===w.MSG_S2C_WELCOME);
   s.player=room.clients.get(s)?.player;
@@ -56,11 +56,11 @@ test("binary frames have fixed little-endian offsets, reusable views, and bounde
     const decoded=w.decodePacket(data);
     assert.equal(decoded.event,event);
     if (event===w.EVENTS.ROSTER_UPDATE) assert.deepEqual(decoded.roster,roster);
-    else assert.equal(data.byteLength,event===w.EVENTS.FRAG_EXPLODE?22:10);
+    else assert.equal(data.byteLength,[w.EVENTS.SMOKE_DEPLOY,w.EVENTS.ABILITY_EVENT].includes(event)?30:[w.EVENTS.FRAG_EXPLODE,w.EVENTS.FLASH_DETONATE].includes(event)?22:10);
   }
   for (const n of [2,12,24,100]) {
     const combatants=Array.from({length:n},(_,i)=>({id:i+1,team:0,flags:7,weapon:2,hp:90,
-      x:2,y:1,z:0,yaw:-1,pitch:.5,kills:99,deaths:3,streak:5,tier:2,ammo:8}));
+      x:2,y:1,z:0,yaw:-1,pitch:.5,kills:99,deaths:3,streak:5,tier:2,operatorId:i%5,ammo:8}));
     const frame=w.encodePacket({type:w.MSG_S2C_SNAPSHOT,combatants,serverTick:300,ackSeq:12,
       ring:n===100?{x:1,z:2,radius:30}:null});
     assert.equal(frame.byteLength,18+28*n+(n===100?12:0));
@@ -76,7 +76,7 @@ test("binary decoder safely rejects malformed, truncated, oversized and arbitrar
     assert.equal(w.decodePacket(new Uint8Array(bytes.byteLength+1).fill(0)),null);
   }
   for (const p of [{...ray,dx:NaN},{...ray,oz:Infinity},{...ray,dz:0},{...hello,team:3},
-    {...hello,attachments:0x3000},{...hello,primary:6},{...input,weaponSlot:5},{...input,pitch:2},
+    {...hello,attachments:0x3000},{...hello,primary:9},{...input,weaponSlot:5},{...input,pitch:2},
     {type:w.MSG_S2C_SNAPSHOT,combatants:[{id:2,x:1,y:0,z:1},{id:2,x:1,y:0,z:1}]}])
     assert.equal(w.decodePacket(w.encodePacket(p)),null);
   const bad=new Uint8Array(w.encodePacket(hello)); bad[11]=255;
@@ -137,7 +137,7 @@ test("movement is tick capped, climbs both staircases, collides, slides and jump
 });
 
 test("Gunsmith enforces compatible IDs, magazine, reload, suppressor and ammo/cadence",()=>{
-  assert.equal(weaponStats(6,1),null);
+  assert.equal(weaponStats(9,1),null);
   assert.equal(weaponStats(0,0x100),null);
   assert.equal(weaponStats(0,0x200).mag,41);
   assert.ok(weaponStats(0,0x400).reloadTicks<weaponStats(0).reloadTicks);
@@ -465,7 +465,7 @@ test("three-bit Gunsmith fields, secondary selection and tuned falloff align wit
   const room=new FpsRoom({map:arena,targetPlayers:2});
   const a=socket(room,{...hello,secondary:5,secondaryAttachments:8,weaponSlot:4});
   const b=socket(room);
-  assert.equal(a.player.weapon,4); assert.equal(a.player.sidearm.id,"vectors");
+  assert.equal(a.player.weapon,4); assert.equal(a.player.sidearm.id,"vector");
   assert.ok(a.player.sidearm.suppressed);
   assert.equal(a.player.pistol,24);
   assert.equal(room.shoot(a.player,{...ray,weaponSlot:4,oz:-8}),true);
@@ -531,4 +531,423 @@ test("intentional leave releases immediately and domination sends all three owne
   room.disconnect(a,1000,"",true);
   assert.equal(room.players.filter(p=>p.isBot).length,1);
   assert.equal(room.sessions.has(a.welcome.resumeToken),false);
+});
+
+const packets=(client,type)=>client.packets.filter(p=>p?.type===type);
+const send=(room,client,packet)=>room.receive(client,w.encodePacket(packet));
+test("team chat trusts server identity and all-view grants, ALL reaches every seat, limit survives resume",()=>{
+  let now=100;
+  const room=new FpsRoom({map:arena,targetPlayers:4,now:()=>now});
+  const a=socket(room,{...hello,team:1,name:"<Chef>"}), ally=socket(room,{...hello,team:1});
+  const enemy=socket(room,{...hello,team:2}), watch=socket(room,{...hello,spectate:true,allView:true});
+  const referee=socket(room,{...hello,spectate:true},{allView:true});
+  const chat=(client,channel,text)=>send(room,client,{type:w.MSG_C2S_CHAT,channel,text,
+    senderId:99,senderName:"Imposter",senderTeam:2,ts:0});
+  const messages=client=>packets(client,w.MSG_S2C_CHAT);
+  chat(a,1,"  \x00\n\x7f\u0085  ");
+  chat(a,1,"<img>\x00\n\x7f\u0085\u202eGo 🍱");
+  assert.deepEqual(messages(ally),[{type:w.MSG_S2C_CHAT,senderId:a.player.id,senderTeam:1,
+    senderName:"Chef",channel:1,text:"imgGo 🍱",ts:100}]);
+  assert.deepEqual(messages(referee),messages(ally));
+  for (const q of [enemy,watch]) assert.equal(messages(q).length,0);
+  chat(a,0,"🍱".repeat(190));
+  for (const q of [a,ally,enemy,watch,referee]) assert.equal(messages(q).at(-1).text,"🍱".repeat(180));
+  chat(a,0,"three"); chat(a,1,"four"); chat(a,0,"blocked");
+  chat(watch,0,"impersonate");
+  assert.equal(messages(ally).length,4);
+  room.disconnect(a);
+  const back=socket(room,{type:w.MSG_C2S_RESUME,resumeToken:a.welcome.resumeToken});
+  now+=4999; chat(back,0,"still blocked");
+  assert.equal(messages(ally).length,4);
+  now++; chat(back,0,"allowed");
+  assert.deepEqual(messages(enemy).map(m=>m.text),["🍱".repeat(180),"three","allowed"]);
+  chat(ally,1,"independent");
+  assert.equal(messages(back).at(-1).text,"independent");
+});
+
+test("solo team zero never grants a shared chat or voice channel",()=>{
+  const {room,a,b}=duel({mode:"ffa"});
+  send(room,a,{type:w.MSG_C2S_CHAT,channel:1,text:"private"});
+  for (const client of [a,b]) send(room,client,{type:w.MSG_C2S_VOICE_STATE,channel:0,enabled:1,speaking:1});
+  assert.equal(packets(b,w.MSG_S2C_CHAT).length,0);
+  assert.equal(room.clients.get(b).links.size,0);
+});
+
+test("voice state, team offers, open listeners, mute, channel changes and disconnect revoke routing",()=>{
+  const room=new FpsRoom({map:arena,targetPlayers:4});
+  const a=socket(room,{...hello,team:1}), ally=socket(room,{...hello,team:1});
+  const enemy=socket(room,{...hello,team:2}), off=socket(room,{...hello,team:2});
+  const watch=socket(room,{...hello,spectate:true}), other=socket(room,{...hello,spectate:true});
+  const id=q=>room.clients.get(q).voiceId;
+  const state=(q,channel,speaking=0,enabled=1)=>send(room,q,{type:w.MSG_C2S_VOICE_STATE,enabled,channel,speaking});
+  const last=(q,sender)=>packets(q,w.MSG_S2C_VOICE_STATE).findLast(m=>m.senderId===sender);
+  const signal=(from,to,kind="offer",direction="sendrecv",version)=>send(room,from,{
+    type:w.MSG_C2S_VOICE_SIGNAL,kind,targetId:id(to),version,senderId:99,
+    payload:kind==="ice"?{candidate:"candidate:1",sdpMid:"0"}:
+      {type:kind,sdp:"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na="+direction+"\r\n"}});
+  const signals=q=>packets(q,w.MSG_S2C_VOICE_SIGNAL);
+  for (const q of [a,ally,enemy,watch,other]) state(q,0);
+  assert.notEqual(id(watch),id(other));
+  state(a,0,1);
+  assert.equal(last(ally,id(a)).speaking,1);
+  assert.equal(last(enemy,id(a)),undefined);
+  for (const q of [ally,enemy,watch,off,a]) signal(a,q);
+  assert.equal(signals(ally)[0].senderId,id(a));
+  for (const q of [enemy,watch,off,a]) assert.equal(signals(q).length,0);
+  signal(ally,a,"answer"); signal(ally,a,"ice");
+  assert.deepEqual(signals(a).map(m=>m.kind),["answer","ice"]);
+  state(a,1,1);
+  const open=last(enemy,id(a));
+  assert.deepEqual([open.speaking,open.canSend,open.canReceive],[1,0,1]);
+  state(watch,1,1);
+  assert.equal(last(watch,id(watch)).speaking,0);
+  for (const q of [enemy,watch,off]) signal(a,q,"offer","sendonly");
+  assert.equal(signals(off).length,0);
+  for (const q of [enemy,watch]) {
+    assert.equal(signals(q).length,1);
+    signal(q,a); signal(q,a,"answer","sendrecv");
+    signal(q,a,"answer","recvonly"); signal(q,a,"ice");
+  }
+  assert.equal(signals(a).length,6);
+  state(enemy,1);
+  signal(a,enemy,"ice",null,open.version);
+  assert.equal(signals(enemy).length,1,"old ICE discarded after scope change");
+  signal(enemy,a);
+  assert.equal(signals(a).length,7);
+  const mute=muted=>send(room,enemy,{type:w.MSG_C2S_VOICE_MUTE,targetId:id(a),muted});
+  mute(1);
+  assert.equal(last(a,id(enemy)).enabled,0);
+  signal(enemy,a); signal(a,enemy); signal(a,enemy,"ice");
+  assert.equal(signals(a).length,7); assert.equal(signals(enemy).length,1);
+  mute(0); signal(a,enemy);
+  assert.equal(signals(enemy).length,2);
+  state(a,0); signal(a,enemy);
+  assert.equal(signals(enemy).length,2);
+  state(enemy,0); signal(a,enemy,"ice");
+  assert.equal(signals(enemy).length,2);
+  const former=id(a);
+  room.disconnect(a);
+  assert.equal(last(ally,former).enabled,0);
+  assert.equal(room.clients.get(ally).links.has(former),false);
+  assert.equal(room.peer(former),undefined);
+});
+
+test("chat/voice reject malformed fields, invalid UTF-8 and invalid type frames",()=>{
+  for (const packet of [
+    {type:w.MSG_C2S_CHAT,channel:2,text:"oops"},
+    {type:w.MSG_C2S_CHAT,channel:1,text:{}},
+    {type:w.MSG_C2S_VOICE_STATE,channel:1,enabled:0,speaking:1},
+    {type:w.MSG_C2S_VOICE_STATE,channel:2,enabled:1,speaking:0},
+    {type:w.MSG_C2S_VOICE_SIGNAL,targetId:0,kind:"ice",payload:{candidate:"x"}},
+    {type:w.MSG_C2S_VOICE_SIGNAL,targetId:2,kind:"offer",payload:{type:"answer",sdp:"x"}},
+    {type:w.MSG_C2S_VOICE_SIGNAL,targetId:2,kind:"ice",payload:{candidate:1}},
+    {type:w.MSG_C2S_VOICE_MUTE,targetId:1000,muted:1}
+  ]) assert.equal(w.decodePacket(w.encodePacket(packet)),null);
+  assert.equal(w.decodePacket(new Uint8Array([w.MSG_C2S_CHAT,255])),null);
+  assert.throws(()=>w.encodePacket({type:w.MSG_C2S_CHAT,channel:0,text:"x".repeat(4096)}),RangeError);
+  const {room,a}=duel();
+  send(room,a,{type:w.MSG_S2C_CHAT,channel:0,senderId:1,senderTeam:1,senderName:"forged",ts:2,text:"x"});
+  assert.equal(a.code,4000);
+});
+
+test("net chat subscriptions and typing guard work through the live local bridge",async t=>{
+  const room=privateRoomCode(), got=[], events=[];
+  const a=createFpsNetClient({room,team:1,primary:6,secondary:8});
+  const b=createFpsNetClient({room,team:1,onChat:m=>got.push(m)});
+  t.after(()=>{a.close();b.close();});
+  const stop=b.subscribeComms({onChat:m=>events.push(m)});
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  await flush();
+  assert.equal(a.sendChat("  "),false);
+  assert.equal(a.sendChat("hi",1),true);
+  a.setTyping(true); a.updateInput({moveX:1,buttons:1});
+  assert.equal(a.shoot(ray),0);
+  a.setTyping(false); assert.ok(a.shoot(ray)>0);
+  await flush();
+  assert.deepEqual(events,got); assert.equal(got[0].text,"hi");
+  stop(); a.sendChat("again"); await flush();
+  assert.equal(events.length,1); assert.equal(got.length,2);
+});
+
+test("nine Gunsmith IDs and authoritative one-taps, Longbow chest, Scout speed and sidearm slot",()=>{
+  const ids=["bx14","koi9","breach12","longbow","m9","vector","ak47x","scout","deagle"];
+  for (const [id,name] of ids.entries()) {
+    const side=[4,5,8].includes(id), primary=side?0:id, secondary=side?id:4, weaponSlot=side?4:id;
+    assert.ok(w.validBuild(primary,secondary,0,0));
+    assert.equal(weaponStats(id).id,name);
+    const room=new FpsRoom({map:arena,targetPlayers:2});
+    const a=socket(room,{...hello,primary,secondary,weaponSlot}), b=socket(room);
+    Object.assign(a.player,{x:0,y:0,z:0}); Object.assign(b.player,{x:0,y:0,z:10});
+    room.tick();
+    assert.equal(packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(p=>p.id===a.player.id).weapon,weaponSlot);
+    send(room,a,{...input,weaponSlot,buttons:1,moveX:0,moveZ:0});
+    send(room,a,{...ray,weaponSlot,renderTick:1,dy:id===3?-.045:0,dz:id===3?Math.sqrt(1-.045**2):1});
+    assert.ok(b.player.hp<100);
+    if (id===3 || id>=6) assert.equal(b.player.hp,0);
+    if (id===3) assert.ok(a.packets.some(p=>p.event===w.EVENTS.HIT_CONFIRM));
+    if (id>=6) assert.ok(a.packets.some(p=>p.event===w.EVENTS.HEADSHOT));
+  }
+  for (const [id,rpm,damage,head,mag] of [[6,600,36,105,30],[7,68,72,145,8],[8,240,54,115,7]]) {
+    const s=weaponStats(id);
+    assert.deepEqual([s.rpm,s.damage,s.head,s.mag],[rpm,damage,head,mag]);
+  }
+  assert.ok(weaponStats(6).recoilPitch>weaponStats(0).recoilPitch);
+  assert.ok(weaponStats(7).ads<weaponStats(3).ads);
+  const step=weaponSlot=>movePlayer({x:0,y:0,z:0},{weaponSlot,buttons:w.BUTTONS.ads,moveX:1},arena).x;
+  assert.ok(step(7)>step(3));
+  assert.equal(w.validBuild(8,4,0),false);
+  assert.equal(w.validBuild(0,7,0),false);
+  assert.equal(w.validAttachments(7,3<<6),false);
+  assert.equal(w.validAttachments(8,1<<6),false);
+  assert.ok(mergeProfile(null,{builds:[{primary:7,secondary:8,attachments:0}]}));
+});
+
+test("flash and smoke use the existing throw edge, carry world coordinates, do no damage and expire",()=>{
+  const {room,a,b}=duel();
+  const toss=(seq,utility)=>send(room,a,{...input,seq,utility,buttons:w.BUTTONS.frag,moveX:0,moveZ:0,yaw:Math.PI});
+  toss(1,w.UTILITY.flash); room.tick();
+  send(room,a,{...input,seq:2,buttons:0,moveX:0,moveZ:0});
+  toss(3,w.UTILITY.smoke);
+  times(78,()=>room.tick());
+  for (const client of [a,b]) {
+    for (const event of [w.EVENTS.FLASH_DETONATE,w.EVENTS.SMOKE_DEPLOY]) {
+      const msg=client.packets.find(p=>p.event===event);
+      assert.equal(msg.actor,a.player.id);
+      assert.ok(Math.abs(msg.x)<.001 && msg.y===.5 && Math.abs(msg.z-9.8)<.001);
+      if (event===w.EVENTS.SMOKE_DEPLOY) {
+        assert.ok(Math.abs(msg.radius-5.2)<.001); assert.equal(msg.duration,14);
+      }
+    }
+    assert.equal(client.player.hp,100);
+  }
+  assert.equal(a.player.grenade,0);
+  times(30,()=>room.tick());
+  const watch=socket(room,{...hello,spectate:true});
+  assert.equal(watch.packets.at(-1).duration,13);
+  times(390,()=>room.tick());
+  assert.equal(room.smokes.length,0);
+  assert.equal(w.decodePacket(w.encodePacket({...input,utility:3})),null);
+});
+
+test("smoke immediately breaks bot tracking and fire, bullets pass through, sight returns at 14 s",()=>{
+  const room=new FpsRoom({map:arena,targetPlayers:2,random:seed()});
+  const a=socket(room), bot=room.players.find(p=>p.isBot);
+  Object.assign(a.player,{x:0,y:0,z:0,yaw:Math.PI,utility:w.UTILITY.smoke,pendingButtons:w.BUTTONS.frag});
+  Object.assign(bot,{x:0,y:0,z:18});
+  room.think(bot); assert.equal(bot.target,a.player);
+  room.actions(a.player); room.serverTick=78; room.grenades();
+  const rounds=bot.mag;
+  room.think(bot);
+  assert.equal(bot.target,undefined); assert.equal(bot.mag,rounds);
+  room.tick();
+  assert.ok(room.shoot(a.player,{...ray,renderTick:room.serverTick}));
+  assert.ok(bot.hp<100);
+  room.serverTick=78+14*w.TICK_RATE-1; room.grenades(); room.think(bot);
+  assert.equal(bot.target,undefined);
+  room.serverTick++; room.grenades(); room.think(bot);
+  assert.equal(bot.target,a.player);
+});
+
+test("frag splash cannot cross a low wall between the blast and a target",()=>{
+  const {room,a,b}=duel({map:{...arena,boxes:[[-2,0,8,2,1.2,8.3]]}});
+  room.frags.push({owner:a.player,x:0,y:.5,z:7,tick:room.serverTick});
+  room.grenades();
+  assert.equal(b.player.hp,100);
+  assert.ok(b.packets.some(m=>m.event===w.EVENTS.FRAG_EXPLODE));
+});
+
+const activate=(room,client)=>send(room,client,{type:w.MSG_C2S_ABILITY});
+const casts=client=>client.packets.filter(msg=>msg.event===w.EVENTS.ABILITY_EVENT);
+function operators(operatorId,options={}) {
+  const room=new FpsRoom({map:arena,targetPlayers:2,...options});
+  const a=socket(room,{...hello,team:1,operatorId}), b=socket(room,{...hello,team:2});
+  Object.assign(a.player,{x:0,y:0,z:0,yaw:Math.PI});
+  Object.assign(b.player,{x:0,y:0,z:10});
+  room.tick();
+  return {room,a,b};
+}
+
+test("operator byte is optional on old joins, validated on loadout and packed beside loot tier",()=>{
+  assert.equal(w.decodePacket(w.encodePacket(hello)).operatorId,0);
+  assert.equal(w.decodePacket(w.encodePacket({...hello,operatorId:5})),null);
+  assert.equal(w.decodePacket(w.encodePacket({...hello,type:w.MSG_C2S_LOADOUT,operatorId:255})),null);
+  assert.equal(w.decodePacket(new Uint8Array([w.MSG_C2S_ABILITY,1])),null);
+  const {room,a,b}=operators(3);
+  const self=()=>packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(p=>p.id===a.player.id);
+  assert.equal(self().operatorId,3);
+  const change={type:w.MSG_C2S_LOADOUT,primary:7,secondary:8,secondaryAttachments:8,operatorId:4};
+  send(room,a,change); assert.equal(a.player.operatorId,3);
+  room.damage(b.player,a.player,100);
+  activate(room,a); assert.equal(casts(a).length,0);
+  send(room,a,change); assert.equal(a.player.operatorId,4);
+  assert.equal(b.packets.at(-1).operatorId,4);
+  a.player.tier=3; room.snapshots();
+  assert.equal(self().operatorId,4); assert.equal(self().tier,3);
+  const watcher=socket(room,{...hello,spectate:true});
+  activate(room,watcher); assert.equal(casts(watcher).length,0);
+});
+
+test("regen waits 4.5 seconds from the latest damage, heals 25 per second and caps at 100",()=>{
+  const {room,a,b}=duel(), p=a.player;
+  room.damage(b.player,p,60);
+  times(134,()=>room.tick());
+  assert.equal(p.hp,40);
+  room.damage(b.player,p,5);
+  times(135,()=>room.tick());
+  assert.equal(p.hp,35);
+  times(30,()=>room.tick());
+  assert.equal(p.hp,60);
+  assert.equal(packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(q=>q.id===p.id).hp,60);
+  times(60,()=>room.tick());
+  assert.equal(p.hp,100);
+});
+
+test("all five abilities enforce server cooldowns, Vex heals and boosts speed for 3 seconds",()=>{
+  for (const [id,seconds] of [18,20,22,12,20].entries()) {
+    const {room,a,b}=operators(id), p=a.player, start=room.serverTick;
+    room.damage(b.player,p,60);
+    activate(room,a); activate(room,a);
+    assert.equal(p.abilityReady,start+seconds*w.TICK_RATE);
+    assert.equal(casts(a).length,1);
+    assert.equal(casts(a)[0].operatorId,id);
+    assert.equal(casts(a)[0].cooldown,seconds);
+    if (id===0) {
+      assert.equal(p.hp,85);
+      send(room,a,{...input,moveZ:0,buttons:0}); room.tick();
+      assert.ok(Math.abs(p.x-5.6*1.2/30)<.0001);
+      assert.ok(packets(a,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(q=>q.id===p.id).flags&w.FLAGS.stim);
+      times(89,()=>room.tick());
+      const x=p.x;
+      send(room,a,{...input,seq:2,moveZ:0,buttons:0}); room.tick();
+      assert.ok(Math.abs(p.x-x-5.6/30)<.0001);
+      room.serverTick=p.abilityReady-1; activate(room,a);
+      assert.equal(casts(a).length,1);
+      room.tick(); activate(room,a);
+      assert.equal(casts(a).length,2);
+      assert.equal(p.hp,100);
+    }
+  }
+});
+
+test("Kira scans only nearby enemies for nearby teammates and clears radar flags after 4 seconds",()=>{
+  const {room,a,b}=operators(1);
+  const near=socket(room,{...hello,team:1}), far=socket(room,{...hello,team:1}), spectator=socket(room,{...hello,spectate:true});
+  Object.assign(a.player,{x:-16,z:0}); Object.assign(near.player,{x:-10,z:0});
+  Object.assign(far.player,{x:16,z:0}); Object.assign(b.player,{x:10,z:0});
+  activate(room,a); room.snapshots();
+  const marked=client=>!!(packets(client,w.MSG_S2C_SNAPSHOT).at(-1).combatants.find(q=>q.id===b.player.id).flags&w.FLAGS.uav);
+  for (const q of [a,near]) {
+    assert.equal(casts(q).length,1); assert.ok(marked(q));
+  }
+  for (const q of [b,far,spectator]) {
+    assert.equal(casts(q).length,0); assert.equal(marked(q),false);
+  }
+  b.player.x=16; room.snapshots(); assert.equal(marked(near),false);
+  b.player.x=10; times(120,()=>room.tick()); assert.equal(marked(near),false);
+});
+
+test("Brig cover blocks shots in this room only and late joiners see remaining lifetime",()=>{
+  const {room,a,b}=operators(2);
+  const other=new FpsRoom({map:arena,targetPlayers:2});
+  activate(room,a);
+  assert.equal(room.covers.length,1);
+  assert.equal(other.map.boxes.length,0); assert.equal(arena.boxes.length,0);
+  assert.equal(room.shoot(a.player,{...ray,renderTick:room.serverTick}),true);
+  assert.equal(b.player.hp,100);
+  times(30,()=>room.tick());
+  const watch=socket(room,{...hello,spectate:true});
+  assert.equal(casts(watch)[0].duration,11);
+  times(330,()=>room.tick());
+  assert.equal(room.covers.length,0);
+  assert.ok(room.shoot(a.player,{...ray,renderTick:room.serverTick}));
+  assert.ok(b.player.hp<100);
+});
+
+test("Nova travels 6.5 m along movement or stops before thin cover on a look-directed dash",()=>{
+  const {room,a}=operators(3);
+  send(room,a,{...input,moveZ:0,buttons:0}); activate(room,a);
+  assert.equal(a.player.x,6.5); assert.equal(casts(a)[0].x,6.5);
+  const blocked=operators(3,{map:{...arena,boxes:[[-2,0,3,2,3,3.01]]}});
+  activate(blocked.room,blocked.a);
+  assert.ok(blocked.a.player.z>2.5 && blocked.a.player.z<=2.68);
+});
+
+test("Ash charge produces a primary blast and four delayed shards without consuming utility",()=>{
+  const {room,a,b}=operators(4);
+  b.player.z=18;
+  activate(room,a);
+  assert.equal(a.player.grenade,2);
+  const blasts=()=>a.packets.filter(p=>p.event===w.EVENTS.FRAG_EXPLODE);
+  times(78,()=>room.tick()); assert.equal(blasts().length,1);
+  b.player.z=14;
+  times(12,()=>room.tick()); assert.equal(blasts().length,5);
+  assert.ok(b.player.hp<100 && b.player.hp>0);
+});
+
+test("client receives its ability event and suppresses ability input during chat",async t=>{
+  const events=[];
+  const net=createFpsNetClient({room:privateRoomCode(),operatorId:0,onEvent:e=>events.push(e)});
+  t.after(()=>net.close());
+  await new Promise(resolve=>setImmediate(resolve));
+  net.setTyping(true); assert.equal(net.useAbility(),false);
+  net.setTyping(false); assert.ok(net.useAbility());
+  await new Promise(resolve=>setImmediate(resolve));
+  const event=events.find(e=>e.event===w.EVENTS.ABILITY_EVENT);
+  assert.equal(net.abilityReadyTick,event.seq+18*30);
+});
+
+test("voice controller requests permission only on opt-in and stops a late mic after disconnect",async t=>{
+  const {createVoiceController}=await import("../src/games/blockzero/comms.js");
+  let request,requests=0,stopped=0,listener;
+  const mediaDevices={getUserMedia(options){
+    requests++;
+    assert.deepEqual(options,{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    return new Promise((resolve,reject)=>{ request={resolve,reject}; });
+  }};
+  for (const [key,value] of Object.entries({navigator:{mediaDevices},RTCPeerConnection:class {}})) {
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>{ if (old) Object.defineProperty(globalThis,key,old); else delete globalThis[key]; });
+  }
+  const net={welcome:{playerId:1},status:{state:"connected"},setVoiceState:()=>true,
+    subscribeComms(fn){ listener=fn; return ()=>{listener=null;}; }};
+  const voice=createVoiceController({net});
+  assert.equal(requests,0);
+  const denied=voice.enableVoice();
+  request.reject(new Error("denied")); assert.equal(await denied,false);
+  assert.match(voice.state.error,/Mic unavailable/);
+  const interrupted=voice.enableVoice();
+  listener.onStatus({state:"reconnecting"});
+  request.resolve({getTracks:()=>[{stop:()=>stopped++}]});
+  assert.equal(await interrupted,false); assert.equal(stopped,1);
+  assert.equal(voice.state.enabled,false);
+  net.welcome.playerId=0;
+  assert.equal(await voice.enableVoice(),true);
+  assert.equal(requests,2,"spectator never requests mic");
+  voice.destroy(); assert.equal(listener,null);
+});
+
+test("listener mute closes the peer immediately, unmute negotiates a new version, disconnect closes it",async t=>{
+  const {createVoiceController}=await import("../src/games/blockzero/comms.js");
+  let listener,created=0,closed=0;
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"RTCPeerConnection");
+  class Peer { constructor(){created++;} close(){closed++;} }
+  Object.defineProperty(globalThis,"RTCPeerConnection",{configurable:true,value:Peer});
+  t.after(()=>{
+    if (prior) Object.defineProperty(globalThis,"RTCPeerConnection",prior);
+    else delete globalThis.RTCPeerConnection;
+  });
+  const calls=[];
+  const net={welcome:{playerId:0},status:{state:"connected"},setVoiceState:()=>true,
+    muteVoice:(id,muted)=>calls.push([id,muted]),subscribeComms(fn){listener=fn;return ()=>{};}};
+  const voice=createVoiceController({net});
+  await voice.enableVoice();
+  const state={senderId:4,senderTeam:2,enabled:1,speaking:1,canReceive:1,canSend:0,version:1};
+  listener.onVoiceState(state); assert.equal(created,1); assert.ok(voice.isSpeaking(4));
+  voice.toggleMute(4); assert.equal(closed,1); assert.equal(voice.isSpeaking(4),false);
+  listener.onVoiceState(state); assert.equal(created,1);
+  voice.toggleMute(4); listener.onVoiceState({...state,version:2}); assert.equal(created,2);
+  assert.deepEqual(calls,[[4,true],[4,false]]);
+  listener.onStatus({state:"closed"}); assert.equal(closed,2);
+  voice.destroy(); assert.equal(closed,2);
 });

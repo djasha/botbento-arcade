@@ -1,12 +1,25 @@
 // Little endian. Reuse DataViews and pass an output object to decodePacket in
-// hot paths. Only the cold handshake/roster paths need UTF-8 or variable text.
+// hot paths. Only cold paths use variable text. Comms use a type byte + UTF-8 JSON.
 export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
   MSG_C2S_RESUME = 4, MSG_C2S_PING = 5, MSG_C2S_LOADOUT = 6,
+  MSG_C2S_CHAT = 7, MSG_C2S_VOICE_STATE = 8, MSG_C2S_VOICE_SIGNAL = 9, MSG_C2S_VOICE_MUTE = 10, MSG_C2S_ABILITY = 11,
+  MSG_S2C_CHAT = 20, MSG_S2C_VOICE_STATE = 21, MSG_S2C_VOICE_SIGNAL = 22,
   MSG_S2C_WELCOME = 16, MSG_S2C_SNAPSHOT = 17, MSG_S2C_EVENT = 18, MSG_S2C_PONG = 19;
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
-  KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10 };
+  KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
+  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13 };
+export const OPERATORS = [
+  {name:"Vex",ability:"Stim Shot",cooldown:18,duration:3},
+  {name:"Kira",ability:"Pulse Scan",cooldown:20,duration:4},
+  {name:"Brig",ability:"Deployable Cover",cooldown:22,duration:12},
+  {name:"Nova",ability:"Blink Dash",cooldown:12,duration:0},
+  {name:"Ash",ability:"Cluster Charge",cooldown:20,duration:3},
+];
+export const validOperator = id => Number.isInteger(id) && id>=0 && id<OPERATORS.length;
+export const UTILITY = {frag:0, flash:1, smoke:2};
+export const CHAT = {ALL:0, TEAM:1}, VOICE = {TEAM:0, ALL:1};
 export const BUTTONS = { fire:1, ads:2, jump:4, sprint:8, crouch:16, reload:32, frag:64, melee:128 };
-export const FLAGS = { alive:1, isBot:2, crouch:4, slide:8, ads:16, firing:32, uav:64 };
+export const FLAGS = { alive:1, isBot:2, crouch:4, slide:8, ads:16, firing:32, uav:64, stim:128 };
 export const TICK_RATE = 30, INPUT_BYTES = 18, SHOT_BYTES = 34, HEADER_BYTES = 18,
   ENTITY_BYTES = 28, MAX_PLAYERS = 100, MAX_FRAME = 4096;
 const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { fatal:true });
@@ -14,22 +27,24 @@ const angle = a => Math.round(Math.atan2(Math.sin(a),Math.cos(a))*10000);
 const axis = a => Math.round(Math.max(-1,Math.min(1,a || 0))*127);
 export const validToken = s => typeof s === "string" && /^[a-f0-9]{32}$/.test(s);
 // Matches Gunsmith packBuild: three bits each for optic, muzzle, underbarrel,
-// magazine. Wire slot 4 always selects the equipped secondary (ID 4 or 5).
+// magazine. Wire slot 4 always selects the equipped secondary (ID 4, 5 or 8).
 export function validAttachments(id,bits) {
   if (!Number.isInteger(bits) || bits<0 || bits>0xfff) return false;
   const optic=bits&7, muzzle=bits>>3&7, grip=bits>>6&7, mag=bits>>9;
   if (optic>3 || muzzle>2 || grip>3 || mag>2) return false;
   switch (id) {
-    case 0: case 1: return true;
+    case 0: case 1: case 6: return true;
     case 2: return optic<2 && muzzle!==2;
-    case 3: return grip!==3;
-    case 4: return optic<2 && (grip===0 || grip===3);
+    case 3: case 7: return grip!==3;
+    case 4: case 8: return optic<2 && (grip===0 || grip===3);
     case 5: return optic<3;
     default: return false;
   }
 }
+const primarySlot = id => (id>=0 && id<=3) || id===6 || id===7;
+const weaponSlot = id => primarySlot(id) || id===4;
 export function validBuild(primary,secondary,attachments,secondaryAttachments=0) {
-  return primary>=0 && primary<=3 && (secondary===4 || secondary===5) &&
+  return primarySlot(primary) && (secondary===4 || secondary===5 || secondary===8) &&
     validAttachments(primary,attachments) && validAttachments(secondary,secondaryAttachments);
 }
 export function writeInput(v,p) {
@@ -37,7 +52,7 @@ export function writeInput(v,p) {
   v.setUint32(1,p.seq,true); v.setUint32(5,p.clientTick,true);
   v.setInt8(9,axis(p.moveX)); v.setInt8(10,axis(p.moveZ));
   v.setInt16(11,angle(p.yaw),true); v.setInt16(13,angle(p.pitch),true);
-  v.setUint8(15,p.buttons); v.setUint8(16,p.weaponSlot); v.setUint8(17,0);
+  v.setUint8(15,p.buttons); v.setUint8(16,p.weaponSlot); v.setUint8(17,p.utility??0);
   return INPUT_BYTES;
 }
 export function writeShot(v,p) {
@@ -55,14 +70,14 @@ export function writeHeader(v,p,ackSeq,count) {
   v.setUint16(13,p.bravoScore,true); v.setUint8(15,p.hardpointIdx);
   v.setUint8(16,p.hardpointOwner); v.setUint8(17,count);
 }
-// Two spare bytes in each record carry the loot tier and current magazine.
+// Byte 26 packs loot tier (bits 0–1) and operator (bits 2–4). Byte 27 is ammo.
 export function writeEntity(v,i,p) {
   v.setUint8(i,p.id); v.setUint8(i+1,p.team); v.setUint8(i+2,p.flags); v.setUint8(i+3,p.weapon);
   v.setUint8(i+4,p.hp);
   v.setFloat32(i+5,p.x,true); v.setFloat32(i+9,p.y,true); v.setFloat32(i+13,p.z,true);
   v.setInt16(i+17,angle(p.yaw),true); v.setInt16(i+19,angle(p.pitch),true);
   v.setUint16(i+21,p.kills,true); v.setUint16(i+23,p.deaths,true);
-  v.setUint8(i+25,p.streak); v.setUint8(i+26,p.tier); v.setUint8(i+27,p.ammo);
+  v.setUint8(i+25,p.streak); v.setUint8(i+26,p.tier | (p.operatorId<<2)); v.setUint8(i+27,p.ammo);
 }
 export function writeRing(v,i,ring) {
   v.setFloat32(i,ring.x,true); v.setFloat32(i+4,ring.z,true); v.setFloat32(i+8,ring.radius,true);
@@ -71,13 +86,85 @@ export function writeEvent(v,p) {
   v.setUint8(0,MSG_S2C_EVENT); v.setUint8(1,p.event);
   v.setUint8(2,p.actor); v.setUint8(3,p.target);
   v.setUint16(4,p.value,true); v.setUint32(6,p.seq,true);
-  if (p.event !== EVENTS.FRAG_EXPLODE) return 10;
+  if (!positionEvent(p.event)) return 10;
   v.setFloat32(10,p.x,true); v.setFloat32(14,p.y,true); v.setFloat32(18,p.z,true);
-  return 22;
+  if (p.event===EVENTS.ABILITY_EVENT) {
+    const id=p.operatorId??0;
+    v.setUint8(3,id); v.setUint16(4,OPERATORS[id]?.cooldown,true);
+    v.setFloat32(22,p.yaw??0,true); v.setFloat32(26,p.duration??OPERATORS[id]?.duration,true);
+    return 30;
+  }
+  if (p.event!==EVENTS.SMOKE_DEPLOY) return 22;
+  v.setFloat32(22,p.radius??5.2,true); v.setFloat32(26,p.duration??14,true);
+  return 30;
+}
+
+const positionEvent = event => event===EVENTS.FRAG_EXPLODE || event===EVENTS.FLASH_DETONATE ||
+  event===EVENTS.SMOKE_DEPLOY || event===EVENTS.ABILITY_EVENT;
+const bit = n => n===0 || n===1;
+const peerId = n => Number.isInteger(n) && n>0 && n<=MAX_PLAYERS+16;
+export function cleanChat(text) {
+  if (typeof text!=="string") return "";
+  return Array.from(text.replace(/[<>\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/gu,"").trim()).slice(0,180).join("");
+}
+// Project onto known fields. Never forward client-supplied identities or reuse
+// a previous input's properties when decoding the cold, variable-size messages.
+function commsPacket(type,v) {
+  const data=JSON.parse(decoder.decode(new Uint8Array(v.buffer,v.byteOffset+1,v.byteLength-1)));
+  if (!data || typeof data!=="object" || Array.isArray(data)) return null;
+  const {channel,enabled,speaking,senderId,senderTeam,targetId,kind,payload,version}=data;
+  switch (type) {
+    case MSG_C2S_CHAT: case MSG_S2C_CHAT: {
+      if (!bit(channel) || typeof data.text!=="string") return null;
+      const text=cleanChat(data.text);
+      if (type===MSG_C2S_CHAT) return {type,channel,text};
+      if (!peerId(senderId) || !(bit(senderTeam)||senderTeam===2) || !Number.isSafeInteger(data.ts)) return null;
+      return {type,channel,text,senderId,senderTeam,senderName:cleanChat(data.senderName),ts:data.ts};
+    }
+    case MSG_C2S_VOICE_STATE: case MSG_S2C_VOICE_STATE: {
+      if (!bit(enabled) || !bit(channel) || !bit(speaking) || speaking>enabled) return null;
+      if (type===MSG_C2S_VOICE_STATE) return {type,enabled,channel,speaking};
+      const {canSend,canReceive,self}=data;
+      if (!peerId(senderId) || !bit(canSend) || !bit(canReceive) || !bit(self) || !Number.isSafeInteger(version)) return null;
+      return {type,enabled,channel,speaking,senderId,senderTeam,canSend,canReceive,self,version};
+    }
+    case MSG_C2S_VOICE_MUTE:
+      return peerId(targetId) && bit(data.muted) ? {type,targetId,muted:data.muted} : null;
+    case MSG_C2S_VOICE_SIGNAL: case MSG_S2C_VOICE_SIGNAL: {
+      const outgoing=type===MSG_C2S_VOICE_SIGNAL;
+      if (!peerId(outgoing?targetId:senderId) || !payload || typeof payload!=="object" ||
+          (version!==undefined && !Number.isSafeInteger(version))) return null;
+      const packet=outgoing?{type,targetId,kind}:{type,senderId,kind};
+      if (version!==undefined) packet.version=version;
+      if (kind==="ice") {
+        const {candidate,sdpMid,sdpMLineIndex,usernameFragment}=payload;
+        if (typeof candidate!=="string" || candidate.length>1024 ||
+            (sdpMid!=null && typeof sdpMid!=="string") ||
+            (sdpMLineIndex!=null && !Number.isInteger(sdpMLineIndex)) ||
+            (usernameFragment!=null && typeof usernameFragment!=="string")) return null;
+        packet.payload={candidate,sdpMid,sdpMLineIndex,usernameFragment};
+      } else {
+        if ((kind!=="offer" && kind!=="answer") || payload.type!==kind ||
+            typeof payload.sdp!=="string" || !payload.sdp || /\0/.test(payload.sdp)) return null;
+        packet.payload={type:kind,sdp:payload.sdp};
+      }
+      return packet;
+    }
+    default: return null;
+  }
 }
 
 // Convenience allocator for cold messages, tests and tools.
 export function encodePacket(p) {
+  if ((p.type>=MSG_C2S_CHAT && p.type<=MSG_C2S_VOICE_MUTE) ||
+      (p.type>=MSG_S2C_CHAT && p.type<=MSG_S2C_VOICE_SIGNAL)) {
+    const {type,...body}=p;
+    const bytes=encoder.encode(JSON.stringify(body));
+    if (bytes.length>=MAX_FRAME) throw new RangeError("Comms packet too large");
+    const frame=new Uint8Array(bytes.length+1);
+    frame[0]=type; frame.set(bytes,1);
+    return frame.buffer;
+  }
   const buf = new ArrayBuffer(MAX_FRAME), v = new DataView(buf);
   let i = 1;
   function str(s,max) {
@@ -91,18 +178,21 @@ export function encodePacket(p) {
   }
   v.setUint8(0,p.type);
   switch (p.type) {
+    case MSG_C2S_ABILITY: break;
     case MSG_C2S_INPUT: i = writeInput(v,p); break;
     case MSG_C2S_SHOT: i = writeShot(v,p); break;
     case MSG_C2S_RESUME: str(p.resumeToken,32); break;
     case MSG_C2S_PING: case MSG_S2C_PONG: v.setUint32(1,p.timestamp,true); i=5; break;
     case MSG_C2S_HELLO: case MSG_C2S_LOADOUT:
-      v.setUint8(i++,p.primary ?? (p.weaponSlot < 4 ? p.weaponSlot : 0));
+      v.setUint8(i++,p.primary ?? (primarySlot(p.weaponSlot) ? p.weaponSlot : 0));
       v.setUint8(i++,p.secondary ?? 4); v.setUint16(i,p.attachments ?? 0,true); i+=2;
       v.setUint16(i,p.secondaryAttachments ?? 0,true); i+=2;
       if (p.type === MSG_C2S_HELLO) {
         v.setUint8(i++,p.team); v.setUint8(i++,p.weaponSlot??p.primary??0); v.setUint8(i++,Number(p.spectate));
         str(p.name || "Player",20);
       }
+      // Missing trailing operator on legacy packets means Vex.
+      if (p.operatorId!==undefined) v.setUint8(i++,p.operatorId);
       break;
     case MSG_S2C_WELCOME:
       v.setUint8(1,p.playerId); v.setUint8(2,p.team); v.setUint32(3,p.serverTick,true);
@@ -134,7 +224,8 @@ function strings(v,p,i) {
   }
   if (p.type===MSG_C2S_HELLO) {
     p.name=str(20);
-    if (!p.name.trim()) return null;
+    p.operatorId=i<v.byteLength?v.getUint8(i++):0;
+    if (!p.name.trim() || !validOperator(p.operatorId)) return null;
   } else if (p.type===MSG_C2S_RESUME) {
     p.resumeToken=str(32);
     if (!validToken(p.resumeToken)) return null;
@@ -173,9 +264,9 @@ function snapshot(v,p,n) {
     e.hp=v.getUint8(i+4); e.x=v.getFloat32(i+5,true); e.y=v.getFloat32(i+9,true); e.z=v.getFloat32(i+13,true);
     e.yaw=v.getInt16(i+17,true)/10000; e.pitch=v.getInt16(i+19,true)/10000;
     e.kills=v.getUint16(i+21,true); e.deaths=v.getUint16(i+23,true);
-    e.streak=v.getUint8(i+25); e.tier=v.getUint8(i+26); e.ammo=v.getUint8(i+27);
-    if (!e.id || e.id>MAX_PLAYERS || e.team>2 || e.flags>127 || e.weapon>4 || e.hp>100 ||
-        e.tier>3 || Math.abs(e.yaw)>3.1416 || Math.abs(e.pitch)>1.5708 || !validXYZ(e.x,e.y,e.z)) return null;
+    e.streak=v.getUint8(i+25); e.tier=v.getUint8(i+26)&3; e.operatorId=v.getUint8(i+26)>>2; e.ammo=v.getUint8(i+27);
+    if (!e.id || e.id>MAX_PLAYERS || e.team>2 || !weaponSlot(e.weapon) || e.hp>100 ||
+        !validOperator(e.operatorId) || Math.abs(e.yaw)>3.1416 || Math.abs(e.pitch)>1.5708 || !validXYZ(e.x,e.y,e.z)) return null;
     const mask=1<<e.id, group=e.id>>5;
     if ((group===0?a:group===1?b:group===2?c:d)&mask) return null;
     if (!group) a|=mask; else if (group===1) b|=mask; else if (group===2) c|=mask; else d|=mask;
@@ -195,21 +286,27 @@ export function decodePacket(data,p={}) {
     const n=v.byteLength;
     p.type=v.getUint8(0);
     switch (p.type) {
+      case MSG_C2S_CHAT: case MSG_S2C_CHAT: case MSG_C2S_VOICE_STATE: case MSG_S2C_VOICE_STATE:
+      case MSG_C2S_VOICE_SIGNAL: case MSG_S2C_VOICE_SIGNAL: case MSG_C2S_VOICE_MUTE:
+        return commsPacket(p.type,v);
+      case MSG_C2S_ABILITY: return n===1?p:null;
       case MSG_C2S_INPUT:
-        if (n!==INPUT_BYTES || v.getUint8(17)) return null;
+        if (n!==INPUT_BYTES || v.getUint8(17)>UTILITY.smoke) return null;
+        if (v.getUint8(17)) p.utility=v.getUint8(17);
+        else if (p.utility) delete p.utility;
         p.seq=v.getUint32(1,true); p.clientTick=v.getUint32(5,true);
         p.moveX=v.getInt8(9)/127; p.moveZ=v.getInt8(10)/127;
         p.yaw=v.getInt16(11,true)/10000; p.pitch=v.getInt16(13,true)/10000;
         p.buttons=v.getUint8(15); p.weaponSlot=v.getUint8(16);
         return p.moveX>=-1 && p.moveZ>=-1 && Math.abs(p.yaw)<=3.1416 &&
-          Math.abs(p.pitch)<=1.5708 && p.weaponSlot<=4 ? p : null;
+          Math.abs(p.pitch)<=1.5708 && weaponSlot(p.weaponSlot) ? p : null;
       case MSG_C2S_SHOT:
         if (n!==SHOT_BYTES) return null;
         p.seq=v.getUint32(1,true); p.renderTick=v.getUint32(5,true);
         p.ox=v.getFloat32(9,true); p.oy=v.getFloat32(13,true); p.oz=v.getFloat32(17,true);
         p.dx=v.getFloat32(21,true); p.dy=v.getFloat32(25,true); p.dz=v.getFloat32(29,true);
         p.weaponSlot=v.getUint8(33);
-        return p.weaponSlot<=4 && validXYZ(p.ox,p.oy,p.oz) &&
+        return weaponSlot(p.weaponSlot) && validXYZ(p.ox,p.oy,p.oz) &&
           Math.abs(p.dx*p.dx+p.dy*p.dy+p.dz*p.dz-1)<.005 ? p : null;
       case MSG_C2S_RESUME: return strings(v,p,1);
       case MSG_C2S_PING: case MSG_S2C_PONG:
@@ -220,7 +317,10 @@ export function decodePacket(data,p={}) {
         p.primary=v.getUint8(1); p.secondary=v.getUint8(2); p.attachments=v.getUint16(3,true);
         p.secondaryAttachments=v.getUint16(5,true);
         if (!validBuild(p.primary,p.secondary,p.attachments,p.secondaryAttachments)) return null;
-        if (p.type===MSG_C2S_LOADOUT) return n===7?p:null;
+        if (p.type===MSG_C2S_LOADOUT) {
+          p.operatorId=n===8?v.getUint8(7):0;
+          return n<=8 && validOperator(p.operatorId)?p:null;
+        }
         if (n<11) return null;
         p.team=v.getUint8(7); p.weaponSlot=v.getUint8(8); p.spectate=v.getUint8(9);
         return p.team<=2 && p.spectate<=1 && (p.weaponSlot===p.primary || p.weaponSlot===4) ? strings(v,p,10) : null;
@@ -233,10 +333,22 @@ export function decodePacket(data,p={}) {
         if (n<10) return null;
         p.event=v.getUint8(1); p.actor=v.getUint8(2); p.target=v.getUint8(3);
         p.value=v.getUint16(4,true); p.seq=v.getUint32(6,true);
-        if (p.event<1 || p.event>EVENTS.ZONES || p.actor>100 || p.target>100) return null;
+        if (p.event<1 || p.event>EVENTS.ABILITY_EVENT || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
-        if (p.event!==EVENTS.FRAG_EXPLODE) return n===10?p:null;
-        if (n!==22) return null;
+        if (p.event===EVENTS.LOADOUT) {
+          p.operatorId=p.seq>>>20;
+          if (!validOperator(p.operatorId)) return null;
+        }
+        if (!positionEvent(p.event)) return n===10?p:null;
+        if (p.event===EVENTS.ABILITY_EVENT) {
+          if (n!==30 || !validOperator(p.target)) return null;
+          p.operatorId=p.target; p.cooldown=p.value; p.yaw=v.getFloat32(22,true); p.duration=v.getFloat32(26,true);
+          if (!(Math.abs(p.yaw)<=3.1417 && p.duration>=0 && p.duration<=12)) return null;
+        } else if (p.event===EVENTS.SMOKE_DEPLOY) {
+          if (n!==30) return null;
+          p.radius=v.getFloat32(22,true); p.duration=v.getFloat32(26,true);
+          if (!(p.radius>0 && p.radius<=100 && p.duration>0 && p.duration<=60)) return null;
+        } else if (n!==22) return null;
         p.x=v.getFloat32(10,true); p.y=v.getFloat32(14,true); p.z=v.getFloat32(18,true);
         return validXYZ(p.x,p.y,p.z)?p:null;
       default: return null;
