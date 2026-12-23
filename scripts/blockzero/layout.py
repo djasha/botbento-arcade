@@ -247,7 +247,7 @@ def house_west(m):
     for x in (-21.3, -17.95): m.box(x, x + .1, 0, .92, 10.1, 10.85, "planks", (.8, .65, .5), WOOD)
     m.box(-20.2, -18.6, 0, 1.15, 7.0, 8.2, "crate", (.95, .78, .55), WOOD, .01)
     m.text("BENTO SPARES", -19.4, .55, 8.215, .17, "+z", "paint", DARK, .004)
-    for p in ((-17, 2.93, -1), (-22.6, 2.93, -3.1), (-22.6, 2.93, 2.8), (-19.3, 2.93, 8)): m.light(*p, 26)
+    for p in ((-17, 2.93, -1), (-22.6, 2.93, -3.1), (-22.6, 2.93, 2.8), (-19.3, 2.93, 8)): m.light(*p, 42, (1,.91,.80), 1.15)
     for x in (-17, -22.6):
         for z in (-3, 2): m.light(x, 5.78, z, 42, (1, .87, .70), 1.3)
 
@@ -308,7 +308,7 @@ def house_east(m):
     for z in (-3.3, 3.9): m.box(26.1, 30.6, 2.6, 2.78, z - .05, z + .05, "paint", trim)
     for i in range(12): m.box(26.35 + i * .36, 26.41 + i * .36, 2.78, 2.92, -3.7, 4.3, "paint", trim)
     m.prop("outdoor_table_chair_set_01", 28.4, 2.2, .4, y=.05, solid=[(-.37, .37, 0, .86, -.82, .9)], mat=WOOD)
-    for p in ((17, 2.93, 0), (22.8, 2.93, -.5), (22.8, 2.93, 3.6)): m.light(*p, 26)
+    for p in ((17, 2.93, 0), (22.8, 2.93, -.5), (22.8, 2.93, 3.6)): m.light(*p, 42, (1,.91,.80), 1.15)
     for p in ((16.8, CEIL2 - .07, 1), (22.6, CEIL2 - .07, .5)): m.light(*p, 48, size=1.2)
 
 
@@ -355,7 +355,7 @@ def bus(m):
     m.mesh(v, [(i, i + 1, i + 1 + k, i + k) for i in range(n)], "paint", (.95, .90, .80), True)
     m.mesh([(L0, y - .06, z * .96) for z, y in prof] + [(L1, y - .06, z * .96) for z, y in prof], [(i + k, i + 1 + k, i + 1, i) for i in range(n)], "paint", (.78, .77, .72), True)
     for x, f in ((L0, 1), (L1, -1)):
-        pts = [(x, y, z) for z, y in prof]; order = list(range(n + 1)); m.mesh(pts, [tuple(order if f > 0 else order[::-1])], "paint", yel)
+        pts = [(x, y, z) for z, y in prof]; order = list(range(n + 1)); m.mesh(pts, [tuple(order[::-1] if f > 0 else order)], "paint", yel)
     m.solid(L0, L1, 2.62, 3.0, -W, W, METAL)
     # Rear frame with folded-open doors
     for z in (-1, 1):
@@ -364,14 +364,55 @@ def bus(m):
         m.box(L0 - .03, L0, 1.55, 1.75, z * 1.0 - .13, z * 1.0 + .13, "emissive", (1, .10, .03), None, .01)
     m.box(L0, L0 + .08, 2.42, 2.62, -W, W, "paint", yel, METAL)
     # Nose: hood, grille, lamps, windshield frame
-    m.box(L1, L1 + 1.04, .5, 1.42, -1.12, 1.12, "paint", yel, METAL, .12); m.box(L1 + 1.0, L1 + 1.05, .72, 1.28, -.68, .68, "rubber", DARK)
-    for i in range(6): m.box(L1 + 1.04, L1 + 1.07, .76 + i * .09, .80 + i * .09, -.66, .66, "metal", (.62, .63, .65))
-    for z in (-.88, .88): m.cyl(L1 + 1.03, 1.05, z, .15, .08, "x", "metal", (.7, .7, .72), 20); m.cyl(L1 + 1.05, 1.05, z, .125, .08, "x", "emissive", (1, .93, .74), 20)
+    m.solid(L1,L1+1.04,.5,1.42,-1.12,1.12,METAL)
+    def shell(rows, tint, surface):
+        points, faces = [], []
+        def curve(t): return math.copysign(abs(t)**.48,t)
+        for x,h,w in rows:
+            for i in range(32):
+                t = math.tau*i/32
+                points.append((L1+x,.96+h*curve(math.cos(t)),w*curve(math.sin(t))))
+        for i in range(len(points)-32):
+            u=i+1 if i%32!=31 else i-31
+            faces.append((i,u,u+32,i+32))
+        faces.append(tuple(range(len(points)-32,len(points))))
+        m.mesh(points,faces,surface,tint,True)
+    shell([(-.035,.46,1.12),(.81,.46,1.12),(.96,.44,1.095),(1.04,.36,1.035)],yel,"paint")
+    shell([(1,.353,.71),(1.07,.335,.69)],(.68,.64,.55),"metal")
+    shell([(1.07,.294,.631),(1.076,.294,.631)],DARK,"rubber")
+    for i in range(8): m.box(L1+1.077,L1+1.09,.71+i*.068,.731+i*.068,-.57,.57,"metal",STEEL)
+    for s in (-1,1):
+        z=s*.872
+        for r,x,c,mat in [(.189,1.015,DARK,"rubber"),(.157,1.043,STEEL,"metal"),(.128,1.069,(1,.83,.52),"emissive")]:
+            m.cyl(L1+x,1.046,z,r,.051,"x",mat,c,16)
+        m.cyl(L1+1.044,.756,z,.063,.044,"x","emissive",AMBER,10)
+        m.tube([(4.56,1.47,s*.72),(4.61,1.85,s*.24)],.015,"rubber",DARK,5)
+        m.tube([(4.615,1.72,s*.10),(4.615,2.05,s*.55)],.022,"rubber",DARK,5)
+        m.tube([(4.48,2.43,s*1.31),(4.68,2.42,s*1.65),(4.71,2.19,s*1.65)],.026,"metal",DARK,6)
+        m.box(4.64,4.75,2.03,2.38,s*1.65-.115,s*1.65+.115,"paint",NAVY,None,.035)
+        for x in (-3.4,2.38):
+            m.tube([(x+.61*math.cos(t*.19635),.52+.61*math.sin(t*.19635),s*1.376) for t in range(17)],.039,"paint",yel,6)
+            for j in range(6):
+                m.cyl(x+.196*math.cos(j*1.047),.52+.196*math.sin(j*1.047),s*1.405,.026,.025,"z","metal",CREAM,6)
+        for j in range(24): m.cyl(-4.96+j*.39,2.25,s*1.371,.016,.018,"z","metal",STEEL,5)
+    for j in range(2):
+        z=1.04+j*.205
+        m.box(4.447,4.49,.45,2.33,z-.098,z+.098,"rubber",DARK)
+        m.box(4.44,4.447,1.14,2.23,z-.077,z+.077,"glassdark",TEAL)
+    m.box(-1.1,.3,2.98,3.09,-.48,.48,"paint",NAVY,None,.035)
+    m.box(-1,.2,3.09,3.13,-.41,.41,"paint",CREAM)
+    m.box(4.602,4.631,2.315,2.602,-.78,.78,"paint",NAVY)
+    for j in range(5):
+        m.cyl(4.62,2.72,(j-2)*.39,.047,.054,"x","emissive",AMBER,8)
+    for s in (-1,1):
+        m.box(4.65,5.48,1.32,1.35,s*.57-.024,s*.57+.024,"metal",STEEL)
+        for j in range(5):
+            m.box(4.79+.088*j,4.826+.088*j,.84,1.16,s*1.126-.01,s*1.126+.01,"rubber",DARK)
     m.box(L1 + .95, L1 + 1.2, .34, .56, -1.28, 1.28, "metal", (.30, .31, .33), METAL, .03)
     m.box(L1 - .08, L1, F, 1.42, -W, W, "paint", yel, METAL); m.box(L1 - .08, L1, 2.3, 2.62, -W, W, "paint", yel, METAL)
     for z in (-W, -.04, W - .1): m.box(L1 - .08, L1, 1.42, 2.3, z, z + .1, "paint", yel, METAL)
     m.box(L1 - .05, L1 - .035, 1.42, 2.3, -W + .1, W - .1, "glass", (.55, .75, .82), GLASS)
-    m.text("ROUTE 0", L1 + .01, 2.47, 0, .2, "+x", "emissive", (1, .72, .25), .008)
+    m.text("ROUTE 0", L1 + .039, 2.47, 0, .2, "+x", "emissive", (1, .72, .25), .008)
     # Interior: driver seat, benches either side of a 1.05 m aisle
     m.box(3.1, 3.87, F, F + .5, -1.23, -.6, "fabric", DARK, FABRIC, .04); m.box(3.0, 3.12, F + .5, F + 1.1, -1.23, -.6, "fabric", DARK, FABRIC, .04)
     m.box(3.92, 4.55, F, 1.42, -1.29, -.53, "paint", NAVY, METAL, .035)
@@ -395,8 +436,8 @@ def truck(m):
         m.box(B0, B1, F, 3.12, lo, hi, "paint", g, METAL, .015, {("-z" if s > 0 else "+z"): ("metal", (.42, .44, .46))})
         for i in range(5): x = B0 + .25 + i * 1.35; m.box(x, x + .1, F + .05, 3.05, s * W - .035, s * W + .035, "paint", tuple(c * .8 for c in g), None, .01)
         m.box(B0 + .02, B1 - .02, 1.42, 1.62, s * W - .016, s * W + .016, "paint", band)
-        m.text("BOTBENTO ARMORED", -1.5, 2.25, s * (W + .036), .34, "+z" if s > 0 else "-z", "paint", (.92, .86, .72), .006)
-        m.text("LUNCH IS SECURE", -1.5, 1.86, s * (W + .036), .17, "+z" if s > 0 else "-z", "paint", (.92, .86, .72), .006)
+        m.text("BOTBENTO ARMORED", -1.5, 2.25, s * (W + .036), .34, "+z" if s > 0 else "-z", "screen", (.86, .77, .52), .006)
+        m.text("LUNCH IS SECURE", -1.5, 1.86, s * (W + .036), .17, "+z" if s > 0 else "-z", "screen", (.86, .77, .52), .006)
         for x in (-3.3, -2.15, 3.1): wheel(m, x, .56, s * (W - .21), .56, .34, "z")
         m.box(-1.5, 1.2, .3, .66, s * (W - .32) - .16, s * (W - .32) + .16, "metal", (.28, .29, .31), None, .03)
     m.box(B0, B1, 3.05, 3.2, -W, W, "paint", tuple(c * .9 for c in g), METAL, .03); m.box(B1 - .09, B1, F, 3.12, -W, W, "paint", g, METAL)
@@ -598,12 +639,42 @@ def neighborhood(m):
                         m.cyl(u,.825,v,r,.105,"y","paint",c,8,r2=r*.89)
                         m.cyl(u,.895,v,r*.89,.035,"y","paint",c,8,r2=r*.4)
                 m.solid(-.42,.42,.78,.91,-.38,.38,WOOD)
-        # A pair of gnarly trunks behind the fences and one in each yard.
-        for x,z in [(30*s,14*s),(18*s,-19.5*s),(7*s,20*s)]:
-            m.cyl(x,1.28,z,.235,2.6,"y","planks",WALNUT,8,WOOD if abs(z)<18 else None,r2=.19)
-            for k in range(5):
-                b=k*2.4; u,v=math.cos(b),math.sin(b)
-                m.tube([(x,2.07,z),(x+u*.76,2.68,z+v*.76),(x+u*1.55,3.6+.3*u,z+v*1.55)],.11,"planks",WALNUT,6)
+        # Street trees line both ends of the road outside the perimeter.
+        for x,z in [(30*s,14*s),(18*s,-19.5*s),(7*s,20*s),(10.9*s,-18.88*s)]:
+            y=0
+            if abs(x)==30: m.solid(x-.2021,x+.2021,-.02,2.58,z-.2021,z+.2021,WOOD)
+            for j in range(3):
+                t=j*2.094
+                m.tube([(x+.11*math.cos(t+d),h,z+.11*math.sin(t+d)) for d,h in [(0,y),(.73,1.37),(1.51,2.24),(2,2.57)]],.13,"planks",WALNUT,7)
+            for k in range(6):
+                t=k*2.4; u,v=math.cos(t),math.sin(t)
+                m.tube([(x,2.07,z),(x+u*.54,2.57,z+v*.54),(x+u*1.3,2.94+.29*u,z+v*1.3),(x+u*1.6,3.72+.3*u,z+v*1.6)],.096,"planks",WALNUT,6)
+                m.tube([(x+u*.54,2.57,z+v*.54),(x+u*.81-v*.37,3.32,z+v*.81+u*.37),(x+u*.9,4.3,z+v*.9)],.056,"planks",WALNUT,5)
+        # Shelves and reading lights over the beds, a travel desk in each study.
+        with m.at(17*s,-4.865*s,0 if s>0 else pi):
+            for y in (4.06,5.57):
+                m.box(-1.96,1.96,y,y+.065,-.01,.19,"oak",WALNUT)
+            for j in range(12):
+                x=-1.86+.082*j
+                m.box(x,x+.075,4.13,4.31+.04*(j%3),.01,.16,"paint",[CORAL,TEAL,NAVY,CREAM][j%4])
+            for x in (-1.69,1.69):
+                m.cyl(x,5.44,.18,.12,.19,"y","paint",AMBER,10,r2=.062)
+                m.cyl(x,5.34,.18,.094,.034,"y","emissive",CREAM,10)
+                m.light(x,5.24,.31,5,size=.3)
+        with m.at(24.38*s,-3.84*s,-s*pi/2):
+            m.box(-.8,.08,4,4.34,-.25,.28,"fabric",RUST,None,.04)
+            for x in (-.7,-.03): m.box(x,x+.05,4,4.35,-.26,.29,"paint",NAVY)
+            m.cyl(-.44,4.18,.297,.06,.02,"z","metal",AMBER,10)
+            m.box(-.4,-.22,4.165,4.19,.29,.31,"metal",AMBER)
+            m.cyl(.61,4.25,0,.026,.54,"y","metal",NAVY,8)
+            m.cyl(.61,4.53,0,.19,.22,"y","paint",TEAL,12,r2=.1)
+            m.light(.61,4.39,.05,9)
+            m.box(-.11,.35,4,4.045,-.17,.15,"paint",CREAM)
+            m.box(-.12,.36,4.045,4.072,-.18,.16,"paint",TEAL)
+        for z in (-3,0,3): m.box(14.13*s,24.87*s,5.89,6.05,z-.085,z+.085,"oak",WALNUT)
+        for z in ((-2.24,.24) if s<0 else (-.84,1.64)):
+            for j in range(5):
+                m.cyl(s*(24.79+.03*(j%2)),4.79,z+j*.056-.112,.044,1.93,"y","fabric",CREAM,6)
         for k in range(4):
             panel(m,6,s*13.862,2.96,(k*2.92-4.39)*s,2.88,.19,a)
         for k in range(3):

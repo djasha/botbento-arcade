@@ -1,0 +1,232 @@
+// Everything a viewer sees of a match: map, operators, first-person gun, effects
+// and the camera. The simulation runs in ticks; the theatre draws between them.
+import * as THREE from "three";
+import { eyeOf, STAND, SLIDE } from "./sim.js";
+import { FRAG, MELEE, WEAPONS } from "./weapons.js";
+import { createWorldView, lightRig } from "./world.js";
+import { createOperators, LOOKS, tintOf } from "./operators.js";
+import { createViewmodel } from "./viewmodel.js";
+import { createEffects } from "./effects.js";
+import { createPost } from "./post.js";
+
+const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
+/** Critically damped spring. Settles as fast as possible without overshoot. */
+export class Smooth {
+  constructor(speed, x = 0) { this.w = speed; this.x = x; this.v = 0; }
+  to(target, dt, w = this.w) { const d = this.x - target, k = (this.v + w * d) * dt, e = Math.exp(-w * dt); this.v = (this.v - w * k) * e; this.x = target + (d + k) * e; return this.x; }
+  set(x) { this.x = x; this.v = 0; return x; }
+}
+// Fields blended between two ticks. Timers that restart are not blended.
+const BLEND = ["x", "y", "z", "vx", "vz", "pitch", "height", "ads", "sprint", "speed", "kp", "ky", "react"], TIMERS = ["reload", "swap", "throwing", "melee", "mantle", "slide"];
+const ALL = [...BLEND, ...TIMERS, "yaw"], Y = ALL.length - 1, noFit = {};
+
+/** Horizontal field of view at 16:9 to the vertical one three.js wants. */
+export const verticalFov = (degrees, aspect) => {
+  const t = Math.tan(degrees * Math.PI / 360);
+  return Math.atan(Math.min(t * 9 / 16, t * 1.12 / Math.max(.4, aspect))) * 360 / Math.PI * (aspect < 1 ? 1.18 : 1);
+};
+
+export function createTheatre({ stage, world, art = null, pack = null, settings = {}, high = true, reducedMotion = false }) {
+  const { scene, camera, renderer } = stage, { manifest, collision } = world, rig = lightRig(), live = Boolean(renderer?.getContext);
+  const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
+  camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
+  const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
+  const ops = createOperators({ scene, pack, rig, camera, low: !high });
+  const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
+  const fx = createEffects({ scene, rig, collision, high });
+  const post = createPost({ renderer, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
+  camera.sunDir = map.sunDir; if (post) { post.uniforms.uExposure.value = .5 * manifest.exposure; stage.setDraw(post); }
+  if (live) { renderer.shadowMap.enabled = settings.shadows !== false; renderer.shadowMap.autoUpdate = true; }
+
+  let match = null, me = -1, clock = 0, looks = [], fits = new Map(), equipped = null, dirty = true;
+  const actors = new Map(), list = [], sway = { yaw: 0, pitch: 0, x: 0, y: 0 };
+  const eye = { x: 0, y: 0, z: 0, stair: 0, last: null, wasUp: false };
+  const spring = { drop: new Smooth(17), dip: new Smooth(13), roll: new Smooth(12), lean: new Smooth(9), fov: new Smooth(15), kick: new Smooth(20), side: new Smooth(20), dead: new Smooth(5) };
+  const v3 = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
+  const motion = settings.motion !== false && !reducedMotion ? 1 : .15;
+  const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
+  let hurtGlow = 0, boost = 0, grave = null, tilt = 1, stride = 0;
+
+  function actor(p) {
+    let a = actors.get(p.id);
+    if (!a) {
+      const look = looks[p.id] ?? p.look ?? (p.id * 5 + (p.team & 1)) % LOOKS.length;
+      a = { p, prev: new Float64Array(ALL.length), pose: { id: p.id, look, team: p.team, fit: noFit }, gun: "", steps: 0 };
+      actors.set(p.id, a); list.push(a.pose);
+    }
+    a.p = p; return a;
+  }
+  function store(a) { const p = a.p; for (let i = 0; i < ALL.length; i++) a.prev[i] = p[ALL[i]]; }
+  /** Call before every simulation tick. */
+  function capture() { for (const p of match.list) store(actor(p)); }
+  function fitOf(id, build) { const key = id + JSON.stringify(build); let f = fits.get(key); if (!f) fits.set(key, f = { optic: build.optic, muzzle: build.muzzle, underbarrel: build.underbarrel, magazine: build.magazine }); return f; }
+  function blend(a, alpha) {
+    const p = a.p, o = a.pose, q = a.prev;
+    for (let i = 0; i < BLEND.length; i++) { const k = BLEND[i]; o[k] = q[i] + (p[k] - q[i]) * alpha; }
+    for (let i = 0; i < TIMERS.length; i++) { const k = TIMERS[i], old = q[BLEND.length + i], now = p[k]; o[k] = now > old ? now : old + (now - old) * alpha; }
+    o.yaw = q[Y] + wrap(p.yaw - q[Y]) * alpha;
+    const g = p.guns[p.gun];
+    o.alive = p.alive; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp;
+    if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
+    o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
+    o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
+    o.swap = p.swap > 0 ? clamp(o.swap / g.stats.equip) : 0;
+    o.throwing = o.throwing / FRAG.throwTime; o.melee = o.melee / MELEE.time; o.mantle = p.mantleFor ? o.mantle / p.mantleFor : 0;
+    return o;
+  }
+
+  // First-person equipment follows the viewed combatant.
+  function dress(p) {
+    const key = p.id + p.guns.map(g => g.id + JSON.stringify(g.stats.build) + (p.loadout?.camos?.[g.id] ?? "") + Boolean(pack?.[g.id])).join();
+    if (key === equipped && !dirty) return; equipped = key; dirty = false;
+    hands.equip(p.guns.map(g => ({ id: g.id, build: g.stats.build, camo: p.loadout?.camos?.[g.id] })));
+    hands.wear(actor(p).pose.look); hands.team(match.rules.teams ? 1 : p.team, !match.rules.teams);
+  }
+
+  /** Shows a match through the eyes of one combatant, or nobody (-1). */
+  function attach(next, id = -1, people = []) {
+    match = next; me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = boost = 0; equipped = null; eye.last = null;
+    for (const p of match.list) store(actor(p)); map.heads(match.mannequins); for (const s of Object.values(spring)) s.set(0);
+  }
+  function watch(id) { if (id === me) return; me = id; eye.last = null; equipped = null; }
+
+  // Events ----------------------------------------------------------------
+  const near = (x, y, z) => (x - ear.x) ** 2 + (y - ear.y) ** 2 + (z - ear.z) ** 2;
+  /** How close a round passes the viewer's head, for the snap of a near miss. */
+  function passage(e, r) {
+    const dx = ear.x - e.ox, dy = ear.y - e.oy, dz = ear.z - e.oz, t = dx * r.dx + dy * r.dy + dz * r.dz;
+    if (t < 4 || t > Math.hypot(r.x - e.ox, r.y - e.oy, r.z - e.oz)) return null;
+    const x = e.ox + r.dx * t, y = e.oy + r.dy * t, z = e.oz + r.dz * t; return near(x, y, z) < 2.6 ? { type: "whizz", x, y, z } : null;
+  }
+  function fired(e, extra) {
+    const p = match.byId(e.id), own = e.id === me, power = e.quiet ? .18 : 1; let from = null;
+    if (own) { hands.fire(e.quiet); from = hands.point("muzzle", v3, camera); spring.kick.v += .10 * motion; }
+    else { ops.fire(e.id); from = ops.muzzle(e.id, v3); }
+    if (!from) from = v3.set(e.ox, e.oy - .12, e.oz);
+    const x = from.x, y = from.y, z = from.z; fx.muzzle(x, y, z, power, own);
+    const foe = p && (match.rules.teams ? p.team !== match.byId(me)?.team : !own), far = near(x, y, z) > 1600; let marks = far ? 2 : 9, whizz = null;
+    for (let i = 0; i < e.rays.length; i++) {
+      const r = e.rays[i];
+      if (i < 3 && (!own || e.shot % 2 === 0 || e.rays.length > 1)) fx.tracer(x, y, z, r.x, r.y, r.z, foe ? 0 : 1, e.quiet ? .35 : own ? .55 : 1);
+      if (r.kind === "wall" && marks-- > 0) fx.impact(r, e.rays.length > 1 ? .7 : 1);
+      if (foe && !own && !whizz) whizz = passage(e, r);
+    }
+    if (whizz) extra.push(whizz);
+    if (own) { right.set(1, 0, 0).applyQuaternion(camera.quaternion); const s = hands.point("eject", a3, camera), k = 1.6 + Math.random(); fx.shell(s.x, s.y, s.z, right.x * k + (p?.vx ?? 0), 1.6 + Math.random(), right.z * k + (p?.vz ?? 0), e.rays.length > 1); }
+    else if (!far && e.weapon !== "melee") { const s = ops.actors.get(e.id)?.eject; if (s) fx.shell(s.x, s.y, s.z, Math.random() - .5, 1.7, Math.random() - .5, e.rays.length > 1); }
+  }
+  function material(x, y, z) { const h = collision.raycast(x, y + .3, z, 0, -1, 0, .8); return h ? h.mat : 5; }
+  /** Turns simulation events into spectacle. Returns extra events for sound. */
+  function react(events) {
+    const extra = [];
+    for (const e of events) {
+      const p = e.id != null ? match.byId(e.id) : null;
+      switch (e.type) {
+        case "spawn": { const a = actor(p); store(a); if (e.id === me) { eye.last = null; grave = null; hurtGlow = 0; spring.dip.set(-.05); } break; }
+        case "fire": fired(e, extra); break;
+        case "hit": {
+          if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
+          else { ops.hurt(e.target); const t = match.byId(e.target); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone === "head", tintOf(match.rules.teams ? Number(t.team === match.byId(me)?.team) : 0, false).glow); }
+          break;
+        }
+        case "kill": {
+          const t = match.byId(e.target); if (!t) break; const a = actor(t), from = { x: e.fx, z: e.fz };
+          if (e.target === me) { grave = { x: t.x, y: t.y, z: t.z, yaw: camera.rotation.y, pitch: camera.rotation.x, height: t.height, killer: e.self ? -1 : e.id, age: 0 }; spring.dead.set(0); }
+          ops.fall({ ...blend(a, 1), vx: e.vx, vz: e.vz }, t.team, !match.rules.teams, from); break;
+        }
+        case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, false, [1, .85, .6]); else { fx.head(e); map.heads(match.mannequins); } break;
+        case "slash": if (e.nx !== undefined) fx.impact({ ...e }, .6); break;
+        case "explode": fx.explode(e.x, e.y, e.z, 1); jolt(e, 11); break;
+        case "orbital": fx.explode(e.x, e.y, e.z, 2.1, true); jolt(e, 26); break;
+        case "land": e.mat = material(p.x, p.y, p.z); if (e.id === me) { spring.dip.v -= Math.min(1.15, e.force * .105) * motion; hands.land(e.force); } if (e.force > 5) fx.dust(p.x, p.y, p.z, 3, .34); break;
+        case "jump": if (e.id === me) { spring.dip.v += .22 * motion; hands.jump(); } break;
+        case "slide": if (e.id === me) tilt = Math.abs(p.vx * right.x + p.vz * right.z) > 1.2 ? Math.sign(p.vx * right.x + p.vz * right.z) : -1; fx.dust(p.x, p.y, p.z, 5, .5); break;
+        case "step": e.mat = material(e.x, e.y, e.z); if (e.loud > .9 && near(e.x, e.y, e.z) < 500 && e.mat === 5) fx.dust(e.x, e.y, e.z, 1, .22); break;
+        case "mantle": if (e.id !== me) break; spring.dip.v += .3 * motion; break;
+        case "reload": if (e.id === me && e.phase === "shell") hands.shell(); break;
+      }
+    }
+    return extra;
+  }
+  function jolt(e, reach) { const d = Math.sqrt(near(e.x, e.y, e.z)); if (d < reach) { const k = 1 - d / reach; spring.kick.v += k * 1.6 * motion; spring.side.v += (Math.random() - .5) * k * 3 * motion; } }
+
+  // Camera ------------------------------------------------------------------
+  function surroundings(p, o, dt) {
+    if ((spot.wait -= dt) > 0) return; spot.wait = 1 / 30;
+    const s = map.sunDir; spot.shade = collision.raycast(eye.x, eye.y, eye.z, s.x, s.y, s.z, 40) ? 0 : 1;
+    // A wall right in front pushes the gun up instead of letting it poke through.
+    const wall = collision.raycast(eye.x, eye.y - .1, eye.z, forward.x, forward.y * .5, forward.z, .85); spot.blocked = wall && !p.mantle ? clamp((.80 - wall.t) / .42) : 0;
+  }
+  function firstPerson(p, o, dt, look) {
+    const s = p.guns[p.gun].stats, aim = o.ads * o.ads * (3 - 2 * o.ads);
+    // Stairs and curbs move the body at once; the eye glides after it.
+    if (eye.last === null || Math.hypot(o.x - eye.x, o.z - eye.z) > 3) { eye.stair = 0; eye.last = o.y; }
+    const rise = o.y - eye.last; eye.last = o.y;
+    if (p.grounded && eye.wasUp && Math.abs(rise) < .6) eye.stair = clamp(eye.stair - rise, -.5, .5);
+    eye.wasUp = p.grounded; eye.stair *= Math.exp(-dt * 15);
+    const slide = p.slide > 0 ? 1 : 0, run = clamp(o.speed / 7.9) * (p.grounded && !slide ? 1 : 0);
+    stride += dt * o.speed * (p.grounded && !slide ? 1.28 : 0); const bob = motion * run * (1 - aim) * .55, roll = spring.roll.to((slide * tilt * .07 + (p.mantle > 0 ? .035 : 0)) * motion * (1 - aim * .6), dt);
+    const strafe = (o.vx * Math.cos(look.yaw) - o.vz * Math.sin(look.yaw)) / 7.9, lean = spring.lean.to(-strafe * .016 * motion * (1 - aim), dt);
+    const dip = spring.dip.to(0, dt), kick = spring.kick.to(0, dt), side = spring.side.to(0, dt), shake = fx.shake * fx.shake * motion;
+    eye.x = o.x; eye.z = o.z; eye.y = o.y + eyeOf(o.height) + eye.stair + dip;
+    camera.position.set(eye.x + Math.cos(look.yaw) * Math.sin(stride) * .018 * bob, eye.y - Math.abs(Math.cos(stride)) * .030 * bob, eye.z - Math.sin(look.yaw) * Math.sin(stride) * .018 * bob);
+    camera.rotation.set(clamp(look.pitch + o.kp + kick * .05 + dip * .10 + Math.sin(clock * 47) * shake * .03, -1.54, 1.54), look.yaw + o.ky + side * .016 + Math.sin(clock * 39 + 2) * shake * .02, roll + lean + side * .022 + Math.sin(stride) * .0022 * bob + Math.sin(clock * 53) * shake * .03);
+    // Speed opens the view, aiming closes it.
+    const wide = verticalFov(settings.fov ?? 90, camera.aspect), burst = spring.fov.to((slide * 6.5 + o.sprint * 2.6 * (o.speed > 6 ? 1 : 0) + (p.overclock > 0 ? 3 : 0)) * motion, dt);
+    camera.fov = (wide + burst * (1 - aim)) * (1 - (1 - s.adsFov) * aim);
+  }
+  /** After a hit that ends it: step back from the body and find who did it. */
+  function thirdPerson(dt) {
+    const g = grave, k = spring.dead.to(1, dt); g.age += dt; const foe = g.killer >= 0 ? match.byId(g.killer) : null;
+    if (foe?.alive && g.age > .35) { const yaw = Math.atan2(-(foe.x - g.x), -(foe.z - g.z)), turn = 1 - Math.exp(-dt * 4.5); g.yaw += wrap(yaw - g.yaw) * turn; g.pitch += (-.12 - g.pitch) * turn; }
+    const bx = Math.sin(g.yaw), bz = Math.cos(g.yaw), h = collision.raycast(g.x, g.y + 1.2, g.z, bx * .94, .34, bz * .94, 3), back = Math.min(2.7, (h ? h.t : 3) - .25) * k;
+    camera.position.set(g.x + bx * back * .94, g.y + THREE.MathUtils.lerp(eyeOf(g.height), 1.2, k) + back * .34, g.z + bz * back * .94); camera.rotation.set(g.pitch, g.yaw, (1 - k) * .1 * Math.min(1, g.age * 5));
+    eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; eye.last = null; camera.fov = verticalFov(settings.fov ?? 90, camera.aspect) * .92;
+  }
+  const shots = manifest.cameras.views?.length ? manifest.cameras.views : [manifest.cameras.menu]; let scenic = { at: 0, t: 0 };
+  /** Slow drifting shots for menus. */
+  function beauty(dt, fov = 46, still = false) {
+    scenic.t += dt; if (scenic.t > 16 && !still) { scenic.t = 0; scenic.at = (scenic.at + 1) % shots.length; }
+    const [from, to] = shots[scenic.at], k = still ? .5 : scenic.t / 16 - .5; a3.fromArray(from); b3.fromArray(to); v3.subVectors(b3, a3); right.set(-v3.z, 0, v3.x).normalize();
+    camera.position.copy(a3).addScaledVector(right, k * 1.5 * (motion < 1 ? 0 : 1)).addScaledVector(v3.normalize(), k * .8); camera.lookAt(b3); camera.fov = verticalFov(fov * 1.55, camera.aspect); eye.last = null;
+    eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z;
+  }
+
+  const view = { gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
+  /** Draws one frame. alpha places it between two ticks; look overrides the viewed yaw and pitch. */
+  function render(dt, { alpha = 1, look = null, mode = "play", still = false, place = null } = {}) {
+    clock += dt; const p = me >= 0 ? match.byId(me) : null; for (const q of match.list) blend(actor(q), alpha);
+    const first = mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
+    if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
+    if (place) { eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; }
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(); forward.set(0, 0, -1).applyQuaternion(camera.quaternion); right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    ear.x = eye.x; ear.y = eye.y; ear.z = eye.z; ear.yaw = Math.atan2(-forward.x, -forward.z); ear.pitch = Math.asin(clamp(forward.y, -1, 1)); ear.indoor = map.indoor(eye.x, eye.y, eye.z);
+    if (first) {
+      dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
+      sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
+      scope = s.scoped ? clamp((o.ads - .82) / .18) : 0;
+      Object.assign(view, { gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.mantle,
+        blocked: spot.blocked, lookX: sway.x, lookY: sway.y, strafe: (o.vx * right.x + o.vz * right.z), shade: spot.shade, indoor: ear.indoor, visible: true, mag: p.guns[p.gun].mag, time: clock });
+      if (p.slide > 0 && Math.random() < dt * 34) fx.dust(p.x, p.y, p.z, 1, .42);
+    } else view.visible = false;
+    if (first || hands.scene.visible) hands.update(dt, view, camera);
+    ops.update(list, dt, clock, { hidden: first ? me : -1, ffa: !match.rules.teams, view: p?.team, camera, low: !high });
+    fx.update(dt, { list: match.frags, strikes: match.strikes, place: ops.extra });
+    map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
+    hurtGlow = Math.max(0, hurtGlow - dt * 1.7); boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
+    if (post) { const u = post.uniforms, low = p?.alive ? clamp(1 - p.hp / 45) : 0; u.uHurt.value = first ? Math.max(hurtGlow, low * (.55 + Math.sin(clock * 5) * .12)) : 0; u.uLow.value = first ? low : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
+  }
+
+  return {
+    map, ops, hands, fx, post, ear, attach, watch, capture, react, render, actors,
+    get match() { return match; }, get viewer() { return me; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
+    /** Screen position of a world point in CSS pixels, or null when behind. */
+    project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },
+    /** New guns or skins arrived, or the loadout changed. */
+    refresh() { dirty = true; },
+    configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, high ? 4096 : 2048); } },
+    scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
+    dispose() { if (post) stage.setDraw(null); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
+  };
+}
+export { STAND, SLIDE, WEAPONS };
