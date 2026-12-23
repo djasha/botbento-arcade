@@ -152,6 +152,95 @@ test("Block Zero publishes only the map pack assets and credits with clean paths
     assert.equal(res.headers.get("Content-Type").split(";")[0],types[file.split(".").pop()]);
     if(!name.endsWith(".md"))assert.equal(res.headers.get("Cache-Control"),"public, max-age=2592000");
   }
-  for(const path of ["depot/notes.json","other/world.glb","skydeck/tex/foo.webp","depot/%2fworld.glb"])
+  for(const path of ["depot/.notes.json","other./world.glb","skydeck/tex/foo.webp","depot/%2fworld.glb"])
     assert.equal((await get("/blockzero/maps/"+path)).status,404);
+});
+
+test("Block Zero serves typed leaves in known pack layouts only",async()=>{
+  for (const [leaf,type] of [
+    ["maps/new-map/extra_1.json","application/json"],["maps/other/world.glb","model/gltf-binary"],
+    ["weapons/tern-5.glb","model/gltf-binary"],["tex/glass.ktx2","image/ktx2"],
+    ["tex/tiles.jpg","image/jpeg"],["night.hdr","application/octet-stream"],["decal.webp","image/webp"],
+    ["audio/report.opus","audio/ogg"],["audio/wind.mp3","audio/mpeg"],["decoder.wasm","application/wasm"],
+  ]) {
+    const res=await get("/blockzero/"+leaf);
+    assert.equal(res.status,200,leaf);
+    assert.equal(res.headers.get("Content-Type").split(";")[0],type);
+  }
+  for (const bad of ["maps/map/a/b.glb","maps/no.json","other/file.glb","audio/.private.mp3",
+    "weapons/x%2fy.glb","tex/%2e%2e%2fmanifest.json","tex/logo.svg","audio/code.js","x..glb","a".repeat(65)+".glb"])
+    assert.equal((await get("/blockzero/"+bad)).status,404,bad);
+});
+
+test("public edge hits preserve MIME, browser TTL and CORS, refresh stale media and skip private reads",async t=>{
+  const saved=globalThis.caches, entries=new Map(), pending=[];
+  t.after(()=>{if (saved===undefined) delete globalThis.caches; else globalThis.caches=saved;});
+  let reads=0, calls=0;
+  globalThis.caches={default:{
+    async match(key){ reads++; return entries.get(key.url)?.clone(); },
+    async put(key,res){
+      assert.equal(new URL(key.url).search,"");
+      assert.deepEqual([...key.headers],[]);
+      entries.set(key.url,res);
+    }
+  }};
+  const ctx={waitUntil(job){pending.push(job);}};
+  const source=async url=>{
+    assert.equal(new URL(url).search,"");
+    return new Response("asset"+(++calls));
+  };
+  const request=(path,init,load=source)=>serveSite(new Request(siteOrigin+path,init),games,load,ctx);
+  const settle=()=>Promise.all(pending.splice(0));
+  for (const path of ["/assets/three-sRd9P9T4.js","/assets/player-D9jW2CqQ.css","/covers/frostline.webp",
+    "/artifacts/coastline.glb","/ironroad/tex/asphalt_diff.webp?v=0123456789abcdef","/blockzero/maps/new-map/sky.webp"]) {
+    const before=calls, first=await request(path);
+    assert.equal(pending.length,1);
+    await settle();
+    const second=await request(path);
+    assert.equal(await second.text(),await first.text());
+    assert.equal(calls,before+1);
+    assert.equal(second.headers.has("X-Arcade-Saved"),false);
+    for (const field of ["Content-Type","Access-Control-Allow-Origin","Cache-Control","CDN-Cache-Control"])
+      assert.equal(second.headers.get(field),first.headers.get(field));
+    if (path.startsWith("/assets/")) assert.equal(second.headers.get("Cache-Control"),"public, max-age=31536000, immutable");
+    else assert.equal(second.headers.get("CDN-Cache-Control"),"public, max-age=86400, stale-while-revalidate=604800");
+  }
+  const path="/covers/frostline.webp";
+  const stale=[...entries].find(([url])=>url.endsWith(path))[1];
+  stale.headers.set("X-Arcade-Saved",String(Date.now()-86401000));
+  const old=await stale.clone().text();
+  assert.equal(await (await request(path)).text(),old);
+  assert.equal(pending.length,1);
+  await settle();
+  assert.notEqual(await (await request(path)).text(),old);
+  const prior=reads;
+  for (const init of [{method:"HEAD"},{headers:{Cookie:"session=x"}},{headers:{Authorization:"Bearer private"}},{headers:{Range:"bytes=1-2"}}])
+    await request(path,init);
+  for (const other of ["/v1/fps/profile","/index.html",path+"?secret=1",path+"?v=0123456789abcdef&x=y"]) await request(other);
+  assert.equal(reads,prior);
+  for (const headers of [{"Set-Cookie":"bad=1"},{"Cache-Control":"private"},{"Cache-Control":"no-store"}]) {
+    const res=await request("/covers/coastline.webp",{},async()=>new Response("private",{headers}));
+    assert.equal(res.headers.has("Set-Cookie"),false);
+    assert.equal(res.headers.get("Cache-Control"),"no-store");
+  }
+  await request("/covers/coastline.webp",{},async()=>new Response("error",{status:404}));
+  assert.equal(pending.length,0);
+  globalThis.caches.default={async match(){throw Error("miss");},async put(){throw Error("disk full");}};
+  assert.equal((await request(path)).status,200);
+  await settle();
+});
+
+test("Workers Static Assets binding keeps site policy without a Pages request",async()=>{
+  let calls=0;
+  const assets={async fetch(req){
+    calls++;
+    assert.equal(req.url,siteOrigin+"/index.html");
+    assert.deepEqual([...req.headers],[]);
+    return new Response(address+"covers/coastline.webp");
+  }};
+  const result=await serveSite(new Request(siteOrigin+"/?token=secret",{headers:{Cookie:"private"}}),games,
+    ()=>assert.fail("unexpected network"),{},assets);
+  assert.equal(calls,1);
+  assert.equal(await result.text(),siteOrigin+"/covers/coastline.webp");
+  assert.match(result.headers.get("Content-Security-Policy"),/frame-ancestors/);
 });

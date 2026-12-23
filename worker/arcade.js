@@ -24,11 +24,11 @@ function cors(res,origin) {
 }
 
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
-    if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames);
+    if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames,fetch,ctx,env.ASSETS);
     if(url.pathname.startsWith("/v1/fps/")) {
       try { return await handleFps(request,env,trusted); }
       catch { return cors(error("Multiplayer unavailable",503),origin); }
