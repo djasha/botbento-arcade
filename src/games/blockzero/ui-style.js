@@ -59,8 +59,6 @@ const css = `
   & .brand{width:clamp(280px,38cqw,590px);display:grid;gap:clamp(14px,2.6cqmin,30px);filter:drop-shadow(0 6px 26px #05090bcc)}
   & .brand>svg,& .loading>svg{width:100%;height:auto}
   & .stitch{height:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12'%3E%3Cpath fill='%23ff796a' fill-rule='evenodd' d='M0 5h4V3h2V1h2V0h4v1h2v2h2v2h8V3h2V1h2V0h4v1h2v2h2v2h4v2h-4v2h-2v2h-2v1h-4v-1h-2V9h-2V7h-8v2h-2v2h-2v1H8v-1H6V9H4V7H0zM6 5v2h2v2h4V7h2V5h-2V3H8v2zm20 0v2h2v2h4V7h2V5h-2V3h-4v2z'/%3E%3C/svg%3E") repeat-x}
-  & .sign{display:flex;align-items:center;gap:.55em;font-weight:700;font-size:1.08em;background:#0a1014d9;width:max-content;padding:.5em .8em;border-left:3px solid #00965a}
-  & .sign svg{width:2em;height:1em}
   & .setup{width:clamp(360px,34cqw,475px);border-top:3px solid var(--gold)}
   & .cycle,& .setting,& .room{display:flex;align-items:center;justify-content:space-between;gap:.5em}
   & .cycle span,& .setting span{color:var(--pale);font-size:.92em}
@@ -164,7 +162,6 @@ const css = `
     & .rank{display:none}
     & .home{flex-direction:column;gap:1.2em}
     & .brand{width:min(78%,330px);gap:10px}
-    & .sign{font-size:.95em;margin:auto}
     & .setup{width:min(100%,450px)}
     & .panel{font-size:14px;padding:13px}
     & .smith{display:flex;flex-direction:column-reverse;gap:.7em}
@@ -234,11 +231,11 @@ const css = `
   & .life.mend:after{opacity:1;animation:bz-mend .8s linear infinite}
   & .arsenal{right:var(--edge);display:grid;justify-items:end;gap:6px}
   & .belt{display:flex;gap:6px}
-  & .belt>span{position:relative;width:3.5em;height:3.5em;display:grid;place-items:center;overflow:hidden;background:var(--plate);color:#b9c6ca;clip-path:polygon(0 0,100% 0,100% calc(100% - .6em),calc(100% - .6em) 100%,0 100%);box-shadow:inset 0 0 0 1px #ffffff26}
-  & .belt i{position:absolute;inset:0;background:linear-gradient(#ffb84a59,#ffb84a22);transform-origin:bottom;transform:scaleY(0)}
-  & .belt svg{position:relative;width:1.7em;height:1.7em;margin-bottom:.35em}
-  & .belt b{position:absolute;right:.32em;top:.16em;font:1.02em/1 var(--num)}
-  & .belt kbd{position:absolute;left:.3em;bottom:.28em;font:.82em/1 var(--num);width:auto;height:auto;border:0;color:#ffffffb8}
+  & .belt>span{position:relative;width:3.7em;height:4.5em;display:grid;grid-template-rows:1fr 1.45em;place-items:center;overflow:hidden;background:var(--plate);color:#d5dfe2;clip-path:polygon(0 0,calc(100% - .6em) 0,100% .6em,100% 100%,0 100%);box-shadow:inset 0 0 0 1px #ffffff26}
+  & .belt i{position:absolute;inset:0 0 1.45em;background:linear-gradient(#ffb84a59,#ffb84a22);transform-origin:bottom;transform:scaleY(0)}
+  & .belt svg{position:relative;width:1.75em;height:1.75em;margin:.35em .5em 0 0}
+  & .belt b{position:absolute;right:.38em;top:1.75em;font:1.05em/1 var(--num);color:#fff}
+  & .belt kbd{position:relative;display:grid;place-items:center;width:100%;height:100%;padding:.12em 0 0;border:0;border-radius:0;background:#ffffff1f;font:700 1em/1 Arial,sans-serif;color:#fff}
   & .belt .ready{color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold);animation:bz-ready 1.3s ease-in-out infinite}
   & .belt .spent{opacity:.45}
   & .weapons{display:grid;grid-template-columns:auto auto auto;align-items:center;gap:.2em 1em;padding:.5em 1em .65em 1.4em;background:linear-gradient(90deg,transparent,#0a101499 25%,#0a1014e8);border-right:3px solid #fff}

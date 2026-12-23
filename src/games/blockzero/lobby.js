@@ -1,6 +1,6 @@
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
-import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
+import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
@@ -59,8 +59,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local";
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="brand">${crest()}<div class="stitch"></div>
-      <div class="sign">${flag} Free Palestine · <bdi dir="rtl" lang="ar">فلسطين حرة</bdi></div></div>
+    return `<section class="home"><div class="brand">${crest()}<div class="stitch"></div></div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
