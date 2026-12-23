@@ -19,7 +19,7 @@ export function radarWalls(manifest) {
 export function createFeed({ theatre, hud, settings, manifest }) {
   const pool = [], dots = [], marks = [], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
-  const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 50, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
+  const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
     onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
@@ -30,7 +30,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     const g = p.guns[p.gun], s = g.stats, o = p.guns[1 - p.gun], teams = match.rules.teams, pose = theatre.actors.get(id)?.pose, camera = extra.camera, v = view;
     frames++; elapsed += dt; if (elapsed > .5) { fps = frames / elapsed; frames = elapsed = 0; }
     v.me = id; v.team = p.team; v.mode = match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
-    v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.scoreboard = extra.scoreboard;
+    v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;
     Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
     if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(); }

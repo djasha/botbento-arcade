@@ -85,7 +85,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     let tools="",stats="",title;
     if (operator) {
       const list=looks.map(l=>typeof l==="string"?choice(l):l);
-      title=list.find(l=>l.id===profile.look)?.name ?? list[0]?.name;
+      const chosen=list.find(l=>l.id===profile.look)||list[0];
+      title=chosen?.name;
+      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)}</b><p>${esc(chosen.bio)}</p><small>Operators differ in looks only. All move, hide and take hits alike.</small></div>`;
       tools=cycle("look","Operator",list,profile.look,v=>profile.look=v);
     } else {
       title=WEAPONS[id].name;
@@ -141,7 +143,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="stitch"></div><h3>Achievements</h3><div class="finishes">${CAMOS.filter(c=>c.need).map(c=>reward(c,true)).join("")}</div></section>`;
   }
   function pause() {
-    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
+    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
   }
   let trip=null;
   function loading() {
@@ -210,7 +212,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "copy": return copy();
       case "online": return on.online({mode,map,room,team:state.team});
       case "play": return on.play({mode,map,difficulty});
-      case "ranked": case "resume": case "quit": return on[op]();
+      case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }
     if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
   }

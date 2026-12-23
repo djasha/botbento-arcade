@@ -25,7 +25,10 @@ export function createBrain(p, match, world, skill, rng) {
     const goals = nav.nodes, pick = f => { let best = null, s = -Infinity; for (let i = 0; i < 14; i++) { const n = goals[Math.floor(rng() * goals.length)], v = f(n) + rng() * 3 - crowd(n); if (v > s) { s = v; best = n; } } return best; };
     const from = nav.near(p.x, p.y, p.z); let to = null;
     if (match.rules.id === "hardpoint") {
-      const h = manifest.hardpoints[match.zone], hold = role === "sniper" || role === "anchor" && rng() < 0.5;
+      // Somebody has to stand in the zone: only when it is held do others watch it from outside.
+      // Near the end of a zone the clever ones already walk to the next.
+      b.zone = match.zoneLeft < 7 && role !== "anchor" && rng() < skill.wits ? (match.zone + 1) % manifest.hardpoints.length : match.zone;
+      const h = manifest.hardpoints[b.zone], inside = match.list.reduce((n, q) => n + (q !== p && q.alive && q.team === p.team && match.inZone(q, h) ? 1 : 0), 0), hold = role === "sniper" ? inside > 0 || rng() < 0.6 : inside > 1 && rng() < (role === "anchor" ? 0.7 : 0.4);
       to = pick(n => { const d = Math.hypot(n.x - h.p[0], n.z - h.p[2]); return hold ? (d > h.r && d < 16 ? 8 : -d) + n.sight * 0.1 : -(d < h.r * 0.8 ? 0 : d * 3) + n.cover * 0.4 - Math.abs(n.y - h.p[1]) * 3; });
       if (!hold && to && Math.hypot(to.x - h.p[0], to.z - h.p[2]) > h.r) to = nav.near(h.p[0] + (rng() - 0.5) * 3, h.p[1], h.p[2] + (rng() - 0.5) * 3) ?? to;
     } else if (b.mark && !b.hunt && rng() < 0.7) { to = nav.near(b.mark.x, b.mark.y, b.mark.z); b.hunt = true; }
@@ -37,7 +40,8 @@ export function createBrain(p, match, world, skill, rng) {
       else if (role === "flanker") to = pick(n => Math.abs(n.z) * 0.4 + bias(n));
       else to = pick(n => 8 - Math.hypot(n.x, n.z) * 0.2 + bias(n) * 1.4);
     }
-    b.path = nav.path(from, to, lane * 0.6 + rng() * 0.4); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
+    b.path = nav.path(from, to, 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1)); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
+    b.push = match.rules.id === "hardpoint" && Math.hypot(to.x - manifest.hardpoints[b.zone].p[0], to.z - manifest.hardpoints[b.zone].p[2]) < manifest.hardpoints[b.zone].r;
     b.hold = role === "sniper" ? 3 + rng() * 5 : role === "anchor" ? 2 + rng() * 3 : rng() * 0.7;
   }
   /** The nearest spot that the enemy cannot see, with a short way to it. */
@@ -66,7 +70,7 @@ export function createBrain(p, match, world, skill, rng) {
     b.path = nav.path(from ?? nav.near(p.x, p.y, p.z), b.goal, rng()); b.at = 0;
   }
   function look() {
-    space(); shorten();
+    space(); shorten(); if (b.zone !== undefined && b.zone !== match.zone && match.zoneLeft > 7 && b.flee <= 0) { b.path = []; b.hold = 0; }
     let best = null, score = Infinity; const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     for (const e of match.list) {
       if (!e.alive || !match.enemies(p, e)) continue;
@@ -115,6 +119,11 @@ export function createBrain(p, match, world, skill, rng) {
       const fx = dx / (d || 1), fz = dz / (d || 1), still = role === "sniper" && stats.scoped ? p.next > 0.25 || p.reloading ? 0.8 : 0.15 : 0.85; wx = fx * want - fz * b.side * still; wz = fz * want + fx * b.side * still; moving = true;
       // No room to strafe: move along the line of fire.
       if (b.narrow > 0) { const way = d < 5 || role === "sniper" ? -1 : 1; wx = fx * way; wz = fz * way; }
+      // The objective comes first: keep going while firing, then stay inside.
+      if (b.push && b.flee <= 0) {
+        const h = manifest.hardpoints[b.zone], cx = h.p[0] - p.x, cz = h.p[2] - p.z, c = Math.hypot(cx, cz) || 1, n = c > h.r * 0.7 ? follow() : null;
+        if (n) { const l = Math.hypot(n.x - p.x, n.z - p.z) || 1; wx = wx * 0.45 + (n.x - p.x) / l; wz = wz * 0.45 + (n.z - p.z) / l; } else if (c > h.r * 0.55) { wx = wx * 0.5 + cx / c; wz = wz * 0.5 + cz / c; }
+      }
       // Badly hurt or empty, the clever ones break the line of sight first.
       if (!b.nerve && b.flee <= 0 && (p.hp < 45 || g.mag === 0 && d > 7) && role !== "rusher") { b.nerve = true; shelter(e); }
       if (b.flee > 0) { const n = follow(); if (n) { const l = Math.hypot(n.x - p.x, n.z - p.z) || 1; wx = (n.x - p.x) / l; wz = (n.z - p.z) / l; } }

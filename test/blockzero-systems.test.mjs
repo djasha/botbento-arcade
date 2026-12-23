@@ -63,7 +63,7 @@ test("pad mapping, active device, assist, trigger edges, glyphs and disconnect",
   assert.ok(a.moveZ>.99 && a.look[0]<0 && a.look[1]>0); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,0);
   assert.deepEqual(devices,["gamepad"]); assert.equal(input.label("jump").icon,"xbox-a");
   assert.equal(input.sample(.016).slot,-1);
-  assert.deepEqual(actions,[["tactical",true],["scoreboard",true],["pause",true]]);
+  assert.deepEqual(actions,[["talk",true],["scoreboard",true],["pause",true]]);
   pad.connected=false; assert.equal(input.sample(.016).buttons,0); assert.deepEqual(actions.at(-1),["scoreboard",false]);
   for (const [id,icon] of [["DualSense","ps-cross"],["USB","pad-1"]]) {
     const f=inputFixture({}, {...pad,id,connected:true}); f.input.sample(.01); assert.equal(f.input.label("jump").icon,icon); f.input.dispose();

@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
-  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter",
+  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyT",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -20,7 +20,7 @@ export function assist(target, dt) {
   const cone = Math.min(.09, .025 + .48 / (target.distance + 1));
   return Math.max(0, 1 - Math.hypot(target.yaw, target.pitch) / cone) * (1 - Math.exp(-4 * dt)) || 0;
 }
-const padActions = ["jump", "crouch", "reload", "swap", "tactical", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
+const padActions = ["jump", "crouch", "reload", "swap", "talk", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
 const padNames = {
   xbox: ["A","B","X","Y","LB","RB","LT","RT","View","Menu","LS","RS"],
   ps: ["Cross","Circle","Square","Triangle","L1","R1","L2","R2","Share","Options","L3","R3"],
@@ -62,12 +62,12 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
       else if (action === "swap") select(1 - gun);
       else if (action.startsWith("streak")) streak = +action[6] - 1;
-      else if (["scoreboard", "chat", "pause", "tactical"].includes(action)) onAction?.(action, true);
+      else if (["scoreboard", "chat", "pause", "talk"].includes(action)) onAction?.(action, true);
     } else {
       action = held.get(source);
       if (!action) return;
       held.delete(source);
-      if (!--down[action] && (action === "scoreboard" || action === "tactical")) onAction?.(action, false);
+      if (!--down[action] && (action === "scoreboard" || action === "talk")) onAction?.(action, false);
     }
   }
   function clear() {
@@ -103,7 +103,11 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   listen(doc, "visibilitychange", () => { if (doc.hidden) clear(); });
   // The first moves after a lock, and rare driver glitches, carry a huge jump.
   let lockedAt = 0;
-  listen(doc, "pointerlockchange", () => { if (locked()) lockedAt = performance.now(); else clear(); });
+  listen(doc, "pointerlockchange", () => {
+    if (!locked()) { clear(); return; } lockedAt = performance.now();
+    // In full screen, Ctrl+W and its kin stay in the game: crouching must not close the tab.
+    if (doc.fullscreenElement) win.navigator.keyboard?.lock?.(["KeyW", "KeyT", "KeyN", "Tab"]).catch(() => {});
+  });
   listen(element, "contextmenu", e => e.preventDefault());
   listen(element, "mousedown", e => {
     if (e.sourceCapabilities?.firesTouchEvents) return;
@@ -256,6 +260,6 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   function rumble(strong, weak, ms) {
     try { pad?.vibrationActuator?.playEffect("dual-rumble", { strongMagnitude: strong, weakMagnitude: weak, duration: ms })?.catch(() => {}); } catch {}
   }
-  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, label, rumble, configure, clear,
+  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
     dispose() { disposed = true; unlock(); for (const fn of off.splice(0)) fn(); } };
 }

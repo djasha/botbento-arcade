@@ -9,6 +9,7 @@ import { createHud } from "./hud.js";
 import { createFeed, hitAngle } from "./feed.js";
 import { createPreview } from "./preview.js";
 import { LOOKS } from "./operators.js";
+import { createCoach } from "./coach.js";
 import { maps, hasMap } from "./maps/registry.js";
 import { fileUrl, canStream, gunModel, assets } from "./assets.js";
 import { arcadeService } from "../../online.js";
@@ -29,7 +30,7 @@ export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
-  const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false;
+  const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
   // The display's own rate, learned from the quickest frames, and how long this device has been behind it.
   const recent = []; let refresh = 1 / 60, behind = 0, ease = 0;
   const me = () => match?.byId(theatre.viewer), settings = () => data.settings, coarse = () => matchMedia("(pointer: coarse)").matches;
@@ -43,7 +44,7 @@ export function createLive(host) {
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
-      play: start, resume, ranked() { close(); host.ranked(); }, quit() { finishMatch(); open("home"); },
+      play: start, resume, voice, ranked() { close(); host.ranked(); }, quit() { finishMatch(); open("home"); },
       online: connect, preview: p => preview?.show(p),
       change() { profile.change({ name: data.name, loadout: data.loadout, settings: data.settings, look: data.look }); applySettings(); if (net) net.loadout(data.loadout, Number(data.look) || 0); else if (match) prepareNext(); },
     } });
@@ -67,7 +68,7 @@ export function createLive(host) {
   function failed(status) { state = "lobby"; lobby.open("home"); lobby.update({ status }); }
   const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 7 + 1) % LOOKS.length; return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard" } = {}) {
-    if (state === "loading") return; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
+    if (state === "loading") return; last = { mode, map, difficulty }; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
     try {
       if (hasMap(map)) await host.useMap(map);
       await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
@@ -88,19 +89,29 @@ export function createLive(host) {
     behind = Math.max(0, behind + (dt > Math.max(1 / 120, refresh) * 1.35 ? dt : -dt * .5)); if (behind > 7) { behind = 0; theatre.ease(++ease); }
   }
   function begin(next, id, quiet = false) {
-    match = next; demo = null; end = null; killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = createTally(id);
-    hud ??= createHud(root, { label, touch: coarse() }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = createTally(id);
+    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, say, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.ambience(false); sound?.resume(); host.playing?.(true); if (input.device === "kbm" && !quiet) input.lock();
   }
   function action(name, down) {
     if (name === "scoreboard") hud.event({ type: "scoreboard", down });
+    else if (name === "chat") { if (down && net && state === "match") hud.type(true); }
+    else if (name === "talk") { if (!net?.voice || !net.voice.enabled) { if (down && net) hud.said({ name: "Voice", text: net.voice ? "Turn on voice chat in the pause menu first." : "Voice chat is not available here.", side: "#ffb84a" }); } else net.voice.setPushToTalk(down); }
     else if (name === "pause" && down) { if (state === "paused") resume(); else pause(); }
   }
   function pause(auto = false) {
     if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
-    state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; host.playing?.(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("pause");
+    state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; host.playing?.(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState() }); lobby.open("pause");
   }
+  // Chat and voice ------------------------------------------------------------
+  const colour = e => e === me() ? "#ffb84a" : match.rules.teams && e?.team === me()?.team ? "#4fe9da" : "#ff6f5c";
+  function say(words, team) { net?.link?.sendChat(words, team ? 1 : 0); }
+  function heard(m) { hud?.said({ name: m.senderName, text: m.text, team: m.channel === 1, side: colour(match?.byId(m.senderId)) }); }
+  const voiceState = () => { const v = net?.voice?.state; return v ? v.pending ? "Starting…" : v.error || (v.enabled ? "On · hold " + label("talk").text + " to talk" : "Off") : null; };
+  /** Asks for the microphone only when the player turns voice on. */
+  function voice() { const v = net?.voice; if (!v) return; v.enableVoice(!v.enabled).finally(() => { if (lobby && state === "paused") lobby.update({ voice: voiceState() }); }); }
+  function voiceLine() { const v = net?.voice; if (!v?.enabled) return null; const who = [...v.speakers.keys()].map(i => match.byId(i)?.name).filter(Boolean); return v.state.speaking ? "You are talking" : who.length ? who.join(", ") + (who.length > 1 ? " are" : " is") + " talking" : "Hold " + label("talk").text + " to talk"; }
   function resume() {
     if (state !== "paused" && state !== "respawn") return; lobby.close(); preview?.dispose(); preview = null; const p = me(); if (p) p.waiting = false;
     state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; host.playing?.(true); if (input.device === "kbm") input.lock();
@@ -108,13 +119,14 @@ export function createLive(host) {
   /** Loadout changes apply at the next deployment. */
   function prepareNext() { const p = me(); if (p) p.nextLoadout = cleanLoadout(data.loadout); }
   function respawnScreen() {
-    const p = me(); if (!p || p.alive || state !== "match" || net) return; p.waiting = true; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
+    const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
   }
   function finishMatch() { if (match && tally && !end && !net) award(false); host.playing?.(false); }
   function award(win) {
     const p = me(), xp = Math.round((p?.score ?? 0) + (win ? 500 : 150)), unlocked = profile.award({ stats: tally.stats, xp, win }); tally = null; profile.save?.(); profile.sync?.();
     for (const id of unlocked) hud.event({ type: "unlock", achievement: id }); if (unlocked.length) sound?.ui("unlock"); return { xp, unlocked };
   }
+  function again() { if (settled < 1.2 || net || state !== "match") return; hud.show(false); dropInput(); start(last); }
   /** Online, everybody stays for the next round. */
   function nextRound() { const waiting = state === "paused"; if (state !== "match" && !waiting) return; begin(net.match, net.id, waiting); if (waiting) pause(); }
   function dropped() { if (!net) return; net.close(); net = null; dropInput(); host.playing?.(false); state = "off"; open("home"); lobby.update({ status: "The connection to the match was lost." }); }
@@ -135,7 +147,7 @@ export function createLive(host) {
       if (e.type === "hit") { if (e.target === id && e.how !== "fall") hud.event({ type: "damage", angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
-      else if (e.type === "spawn" && e.id === id) { const p = me(); look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; }
+      else if (e.type === "spawn" && e.id === id) { const p = me(); look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       else hud.event(e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
@@ -181,7 +193,7 @@ export function createLive(host) {
     const p = me(), playing = state === "match";
     if (playing && input && p) { sample(dt, p); if (!p.alive && p.respawn < 3 && (slot >= 0 || latch & 32)) respawnScreen(); }
     // The last moment plays out in slow motion, then the board stays up.
-    if (end) { settled += dt; if (net) end.next = Math.max(0, Math.ceil(net.match.left ?? 0)); else if (settled > 1.6 && latch & 1 || settled > 14) { leaveResults(); return; } }
+    if (end) { settled += dt; if (net) end.next = Math.max(0, Math.ceil(net.match.left ?? 0)); else if (settled > 2.5 && latch & 4 && input?.device === "gamepad") { again(); return; } if (settled > 2.5 && latch & 16 && input?.device === "gamepad" || !net && settled > 60) { leaveResults(); return; } latch = 0; }
     if (!end) {
       acc += dt; let n = 0;
       while (acc >= TICK && n++ < 13) {
@@ -194,12 +206,16 @@ export function createLive(host) {
     theatre.map.population(match.list.filter(x => x.alive).length); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = fade * fade * .55; preview?.update(dt);
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: p?.alive ? look : null, mode: "play" });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch);
-    if (state === "match") { extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.killedBy = killedBy; extra.killedZone = killedZone; feed.update(dt, extra); }
+    if (state === "match") { extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.killedBy = killedBy; extra.killedZone = killedZone; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
+      if (coach) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }
+      feed.update(dt, extra); }
   }
   // Losing the pointer means the player wants out, unless a pad or touch drives.
   const onLock = () => { if (state === "match" && !end && input?.device === "kbm" && !input.locked && document.pointerLockElement !== canvas) { clearTimeout(tilt); tilt = setTimeout(() => { if (state === "match" && !end && input?.device === "kbm" && !input.locked) pause(); }, 60); } };
   const onClick = () => { if (state === "match" && !end && input?.device === "kbm" && !input.locked) input.lock(); };
   let everLocked = false; const track = () => { if (document.pointerLockElement === canvas) everLocked = true; else if (everLocked) onLock(); };
+  // A stray shortcut or a closed tab asks first while a match runs.
+  const guard = e => { if (match && !end && ["match", "paused", "respawn"].includes(state)) e.preventDefault(); }; addEventListener("beforeunload", guard);
   document.addEventListener("pointerlockchange", track); canvas.addEventListener("click", onClick);
 
   // Online ------------------------------------------------------------------
@@ -210,10 +226,10 @@ export function createLive(host) {
     try {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
       const session = await make({ mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
-      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.onround = nextRound; session.onlost = dropped; begin(net.match, net.id);
+      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); session.link?.subscribeComms({ onChat: heard });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }
-  async function netplay() { const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE); if (!url) return null; const codec = Object.values(import.meta.glob("../../../worker/fps-protocol.js"))[0]; if (!codec) return null; const [wire, { createNetSession }] = await Promise.all([codec(), import("./netmatch.js")]); return options => createNetSession({ wire, url, ...options }); }
+  async function netplay() { const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE); if (!url) return null; const codec = Object.values(import.meta.glob("../../../worker/fps-protocol.js"))[0]; if (!codec) return null; const [wire, { createNetSession }, comms] = await Promise.all([codec(), import("./netmatch.js"), Object.values(import.meta.glob("./comms.js"))[0]?.()]); return options => createNetSession({ wire, url, comms, ...options }); }
 
   return {
     open, close, frame, pause, resume, start, look,
@@ -221,7 +237,7 @@ export function createLive(host) {
     /** Lane B hooks: see README, "Multiplayer". */
     setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents() { listening = true; return outbox.splice(0); }, applyServerSnapshot: snapshot => net?.applyServerSnapshot(snapshot), connect,
     rebuilt() { if (state === "lobby") backdrop(); },
-    dispose() { close(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
+    dispose() { close(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; removeEventListener("beforeunload", guard); document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
   };
 }
 export { MODES, eyeOf };

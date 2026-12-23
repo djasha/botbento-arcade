@@ -8,9 +8,9 @@ import { createBrain, SKILLS } from "./bots.js";
 export const TICK = 1 / 120;
 export const BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
 export const MODES = {
-  tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 50 eliminations.", teams: true, size: 12, seconds: 420, goal: 50 },
-  ffa: { id: "ffa", name: "Free-for-All", short: "FFA", note: "8 players. First to 25.", teams: false, size: 8, seconds: 360, goal: 25 },
-  hardpoint: { id: "hardpoint", name: "Hardpoint", short: "HP", note: "6v6. Hold the moving zone to 200.", teams: true, size: 12, seconds: 420, goal: 200 },
+  tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 75 eliminations.", teams: true, size: 12, seconds: 600, goal: 75 },
+  ffa: { id: "ffa", name: "Free-for-All", short: "FFA", note: "8 players. First to 30.", teams: false, size: 8, seconds: 480, goal: 30 },
+  hardpoint: { id: "hardpoint", name: "Hardpoint", short: "HP", note: "6v6. Hold the moving zone to 200.", teams: true, size: 12, seconds: 480, goal: 200 },
 };
 export const ZONE_SECONDS = 45;
 export const STREAKS = [

@@ -90,6 +90,9 @@ const css = `
   &[data-screen=loadout] main,&[data-screen=respawn] main{overflow:visible}
   & .specs{display:grid;grid-template-columns:repeat(3,1fr);gap:1em 2em;font-size:.93em}
   & .specs h2{grid-column:1/-1}
+  & .specs .bio{grid-column:1/-1;max-width:44em}
+  & .specs .bio b{float:none;color:var(--mint);font:1.3em/1 var(--num);letter-spacing:.08em;text-transform:uppercase}
+  & .specs .bio p{margin:.5em 0 .6em;font-size:1.08em;line-height:1.45}
   & .specs svg{width:2.8em;height:1em;margin-right:.5em;color:var(--mint)}
   & .specs b{float:right}
   & .track{display:flex;height:5px;background:#ffffff24;margin-top:.45em}
@@ -266,6 +269,15 @@ const css = `
   & .safe{transform:translate(-50%,-50%);color:var(--mint);border:2px solid;border-radius:50%;padding:2px}
   & .arc{width:34cqmin;height:34cqmin;border-radius:50%;background:conic-gradient(from -30deg,transparent,#ff3a26 30deg,transparent 60deg);mask:radial-gradient(closest-side,transparent 87%,#000 88% 97%,transparent 98%)}
   & .prompt{top:62%;white-space:nowrap}
+  & .coach{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);display:flex;align-items:center;gap:.7em;padding:.55em 1.1em;background:linear-gradient(90deg,#0a1014b0,#0a1014f0);border-left:3px solid var(--gold);font-size:1.12em;white-space:nowrap}
+  & .coach kbd{position:static;width:auto;min-width:1.8em;height:1.8em;padding:0 .5em}
+  & .talk{position:absolute;left:var(--edge);bottom:calc(var(--edge) + 8.6em);width:min(32em,64%);font-size:.98em;line-height:1.35}
+  & .talk [role=log]>div{width:fit-content;max-width:100%;margin-top:3px;padding:.2em .6em;background:#0a1014c0;overflow-wrap:anywhere;animation:bz-said 9s forwards}
+  & .talk.open [role=log]>div{animation:none}
+  & .talk p{width:fit-content;margin-top:5px;padding:.2em .6em;background:var(--plate);border-left:3px solid var(--mint)}
+  & .talk form{display:flex;align-items:center;margin-top:5px;background:var(--plate);border-left:3px solid var(--mint);pointer-events:auto}
+  & .talk form b{padding:0 .8em;color:var(--mint)}
+  & .talk input{flex:1;min-width:0;padding:.6em .6em .6em 0;border:0;outline:0;background:none;color:white;font:inherit}
   & .prompt>*{width:max-content;margin:.35em auto}
   & .xp{left:55%;top:43%;white-space:nowrap}
   & .award{left:0;right:auto;max-width:none;width:max-content;color:var(--gold);font:1.45em/1.1 var(--num);letter-spacing:.05em;text-shadow:0 1px 4px #000,0 0 2px #000}
@@ -285,6 +297,14 @@ const css = `
   & .results header{display:flex;align-items:center;justify-content:space-between;gap:1.5em;padding:0 .7em 1em}
   & .results header svg{width:min(44%,300px);height:auto}
   & .results header div{text-align:right}
+  & .results footer{display:flex;justify-content:flex-end;gap:.7em;margin-top:1.1em}
+  & .results footer button{display:flex;align-items:center;gap:.7em;padding:.75em 1.4em;font:1.2em/1 var(--num);letter-spacing:.08em;text-transform:uppercase}
+  &:has(.results:not([hidden])) .earned{top:2%}
+  & .results footer{pointer-events:auto}
+  & .results footer button:first-child{box-shadow:inset 0 0 0 1px #ffffff3a}
+  & .results footer .go{background:linear-gradient(100deg,#ffcf6b,#ffa62e 70%);color:#17120a;text-shadow:none}
+  & .results footer .go kbd{color:inherit;border-color:#17120a66}
+  & .results footer kbd{position:static;width:auto;min-width:1.7em;height:1.7em;padding:0 .4em}
   & .results h2{font-size:2.7em}
   & .results p{margin-top:.25em;font-size:.98em;color:#d5e0e3}
   & .row{display:grid;grid-template-columns:minmax(0,1fr) 8% 8% 8% 14% 12%;text-align:right;padding:.42em .8em;font-size:1.02em;background:#ffffff09;margin-top:2px;border-left:3px solid}
@@ -305,6 +325,7 @@ const css = `
   &.coarse .arsenal{right:50%;transform:translateX(50%);font-size:11px;justify-items:center}
   &.coarse .vitals{font-size:10px;width:11em}
   &.coarse .reserve,&.coarse .belt kbd{display:none}
+  &.coarse .belt [data-streak]{pointer-events:auto;touch-action:none}
   &.coarse[data-ranked] .vitals,&.coarse[data-ranked] .arsenal{bottom:calc(var(--edge) + 130px)}
   @container (width < 700px) or (height < 520px) {
     & .match,& .feed,& .net{font-size:11px}
@@ -341,6 +362,7 @@ const css = `
   }
   @media (prefers-reduced-motion:reduce){& *{animation:none!important}}
 }
+@keyframes bz-said{0%,84%{opacity:1}to{opacity:0}}
 @keyframes bz-beat{50%{scale:1.09}}
 @keyframes bz-mend{from{background-position:-60% 0}to{background-position:160% 0}}
 @keyframes bz-ready{50%{filter:brightness(1.45)}}

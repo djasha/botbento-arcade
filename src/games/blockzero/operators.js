@@ -11,10 +11,10 @@ import { armOf, isPistol } from "./arms.js";
 import { STAND, CROUCH, SLIDE } from "./sim.js";
 
 export const LOOKS = [
-  { id: 0, name: "Lina", role: "Scout", gender: "female" },
-  { id: 1, name: "Dima", role: "Engineer", gender: "female" },
-  { id: 2, name: "Nabil", role: "Heavy", gender: "male" },
-  { id: 3, name: "Sami", role: "Marksman", gender: "male" },
+  { id: 0, name: "Lina", role: "Scout", bio: "Knows every roof and alley of the block. First in, and first to call what is there.", gender: "female" },
+  { id: 1, name: "Dima", role: "Engineer", bio: "Kept the radios and generators running when the block went dark. Carries tools, tape and patience.", gender: "female" },
+  { id: 2, name: "Nabil", role: "Heavy", bio: "A baker by trade. Holds a doorway the way he runs his ovens: early, steady and warm.", gender: "male" },
+  { id: 3, name: "Sami", role: "Marksman", bio: "Tends his grandfather's olive trees and waits for the right moment. Rarely fires twice.", gender: "male" },
 ];
 export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10], css: "#ff7a3d" }, { name: "Bravo", tint: [.05, .52, .56], glow: [.10, .92, 1], css: "#2fd6e0" }];
 const RELEASE = 1-FRAG.release/FRAG.throwTime;
