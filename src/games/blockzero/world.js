@@ -17,7 +17,200 @@ const flashLight = /* glsl */`
   if(uFlash.w>0.){vec3 fl=(viewMatrix*vec4(uFlash.xyz,1.)).xyz+vViewPosition;float fd=length(fl);
     reflectedLight.directDiffuse+=diffuseColor.rgb*uFlashColor*uFlash.w*max(dot(normal,fl/max(fd,.01))*.75+.25,0.)/(1.+fd*fd*.55);}`;
 
-export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false } = {}) {
+// One seamless tile. RG are slopes, B is the same relief for colour and
+// roughness, A is a sparse network of fractures. Generated once per map.
+function reliefTexture() {
+  const n = 256, field = new Float32Array(n * n), data = new Uint8ClampedArray(n * n * 4);
+  let seed = 817;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const at = (x, y) => (y & 255) * n + (x & 255);
+  for (let step = 1; step <= 32; step *= 2) {
+    const grid = Float32Array.from({ length: n * n / step ** 2 }, () => rand() - .5);
+    const read = (x, y) => grid[((y & 255) * n / step + (x & 255)) / step];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const a = x - x % step, b = y - y % step, u = (x - a) / step, v = (y - b) / step;
+      const top = read(a,b)*(1-u) + read(a+step,b)*u;
+      const bottom = read(a,b+step)*(1-u) + read(a+step,b+step)*u;
+      field[at(x,y)] += (top*(1-v) + bottom*v) * (step === 1 ? .46 : .26);
+    }
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = at(x,y) * 4;
+    data[i] = 128 + 230 * (field[at(x-1,y)] - field[at(x+1,y)]);
+    data[i+1] = 128 + 230 * (field[at(x,y-1)] - field[at(x,y+1)]);
+    data[i+2] = 128 + field[at(x,y)] * 235;
+  }
+  function fissure(x, y, angle, length) {
+    for (let i = 0; i < length; i++) {
+      if (i % 9 === 0) angle += (rand() - .5) * .82;
+      if (i === 38 || i === 79) fissure(x, y, angle + (i === 38 ? .83 : -.91), 32);
+      const a = angle + (rand() - .5) * 1.62;
+      x += Math.cos(a); y += Math.sin(a);
+      data[at(Math.floor(x),Math.floor(y))*4+3] = 255 * Math.min(1, i/12, (length-i)/18);
+    }
+  }
+  fissure(42,32,1.18,142); fissure(163,199,.4,83);
+  const t = new THREE.DataTexture(new Uint8Array(data.buffer), n, n);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = t.needsUpdate = true;
+  return t;
+}
+
+// The ground and upper storey share one two-channel footprint map. Rasterise
+// the yawed boxes once. The light bake handles smaller, non-solid details.
+function contactTexture(manifest) {
+  const w = 1088, h = 608, pixels = new Uint8Array(w*h*2);
+  for (const [x,y,z,a,b,c,yaw,,mat] of manifest.colliders) {
+    const floor = y - b > 3 ? 3.2 : 0;
+    if (mat === MAT.clip || y + b < floor + .14 || Math.abs(y - b - floor) > .14) continue;
+    const co = Math.cos(yaw), si = Math.sin(yaw), rx = (Math.abs(a*co)+Math.abs(c*si)+.5)*16, rz = (Math.abs(a*si)+Math.abs(c*co)+.5)*16;
+    const u = x*16+w/2, v = z*16+h/2;
+    for (let j = Math.max(0,Math.floor(v-rz)); j < Math.min(h,v+rz); j++) for (let i = Math.max(0,Math.floor(u-rx)); i < Math.min(w,u+rx); i++) {
+      const dx = (i+.5-u)/16, dz = (j+.5-v)/16;
+      const du = Math.max(0,Math.abs(dx*co-dz*si)-a), dv = Math.max(0,Math.abs(dx*si+dz*co)-c);
+      const s = Math.max(0,1-Math.sqrt(du*du+dv*dv)*2.55), k = (j*w+i)*2 + (floor ? 1 : 0);
+      pixels[k] = Math.max(pixels[k],(mat === MAT.fabric ? 149 : 227)*s*s*s);
+    }
+  }
+  const t = new THREE.DataTexture(pixels, w, h, THREE.RGFormat);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+
+const GROUND = new Set(["asphalt", "sand", "grass", "paving", "concrete", "patio", "laminate", "herring", "tile", "print"]);
+const RELIEF = {
+  // cycles per metre, diffuse contrast and normal strength
+  planks: [3.6,.39,.5,.55], oak: [.46,3.8,.42,.46], siding: [.66,3.6,.39,.42],
+  stucco: [2.65,2.65,.57,.76], concrete: [2.25,2.25,.58,.7], paving: [2.25,2.25,.57,.64],
+  asphalt: [2.5,2.5,.65,.81], sand: [3,3,.62,.7], grass: [2,2,.4,.44],
+  paint: [.75,4.6,.27,.18], corrugated: [.72,4.2,.34,.24], print: [3.1,3.1,.48,.49],
+  fabric: [3,3,.5,.62], props: [2,2,.35,.32], herring: [3,1,.24,.23], laminate: [3,1,.24,.25],
+  patio: [2.6,2.6,.31,.4], tile: [3,3,.2,.18],
+};
+
+function finishSurface(m, key, v, f) {
+  const [u, w, contrast, depth] = RELIEF[key];
+  const wood = key === "planks" || key === "oak", siding = key === "siding", metal = key === "paint";
+  const panel = wood || siding || metal, ground = GROUND.has(key);
+  if (panel) {
+    v = (metal ? "" : "#ifndef USE_UV2\nattribute vec2 uv2;\n#endif\n") + "varying vec4 board;\n" + v.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vec2 offsetUV=(${metal ? "uv" : "uv2"}-.5)*72.;
+      board=vec4(offsetUV,abs(offsetUV));`);
+  }
+  f = "uniform sampler2D uRelief,uContact;\n" + (panel ? "varying vec4 board;\n" : "") + f;
+  f = f.replace("#include <normal_fragment_begin>", /* glsl */`#include <normal_fragment_begin>
+    vec3 wn=normal*mat3(viewMatrix);
+    vec2 plane=abs(wn.y)>.6?place.xz:vec2(place.x+place.z,place.y);
+    vec2 grainUV=${wood ? "vMapUv" + (key === "oak" ? "*1.6" : "*1.9") : "plane"};
+    vec4 cloud=texture2D(uRelief,plane*.078);
+    vec4 chips=texture2D(uRelief,plane*.59);
+    vec2 microUV=grainUV*vec2(${u},${w})+cloud.rg*.024;
+    float pixel=max(fwidth(microUV.x),fwidth(microUV.y));
+    float closeUp=(1.-smoothstep(2.,6.7,length(ray)))*(1.-smoothstep(.006,.024,pixel));
+    vec4 relief=texture2D(uRelief,microUV)-.5;
+    vec2 bump=relief.rg*(${depth}*closeUp);
+    float pore=relief.b*closeUp;
+    float wash=cloud.b-.5, fleck=chips.b-.5;
+    diffuseColor.rgb*=1.+pore*${contrast}+wash*${metal ? ".12" : ground ? ".36" : ".23"}+fleck*.16;
+    roughnessFactor=clamp(roughnessFactor-.27*pore-.095*fleck,.055,1.);
+    ${panel ? `
+      vec2 side=board.zw-abs(board.xy);
+      float edge=min(side.x,side.y);
+      float box=step(.012,min(board.z,board.w));
+      float worn=box*(1.-smoothstep(.002,.018,edge+.029*fleck+.013*pore));` : ""}
+    ${wood ? `
+      // Brighter exposed sapwood along chipped edges, dark fibre splits and
+      // recessed fasteners where the thin boards cross a rail.
+      vec2 fibreUV=${key === "oak" ? "grainUV.yx" : "grainUV"};
+      fibreUV.x+=.004*sin(fibreUV.y*13.+wash)+.007*wash;
+      vec4 fibre=texture2D(uRelief,fibreUV*vec2(1.67,.082));
+      float split=fibre.a;
+      float ring=sin(1480.*fibreUV.x+4.*fibre.b)*(1.-smoothstep(.0012,.0021,fwidth(fibreUV.x)));
+      diffuseColor.rgb*=1.+(.13*ring+.52*(fibre.b-.5))*closeUp;
+      diffuseColor.rgb*=1.+.43*worn-.56*split;
+      diffuseColor.rgb+=vec3(.068,.043,.02)*worn;
+      float upright=step(board.z,board.w);
+      vec2 local=mix(board.yx,board.xy,upright);
+      float seat=mix(mix(side.x,side.y,upright)-.052,abs(place.y-1.16)-.74,step(.93,board.w));
+      if(board.z>1. && board.w<.06) seat=fract((place.x+place.z)*5.26+.5)*.19-.095;
+      vec2 pin=vec2(abs(local.x)-.024,seat);
+      float nail=length(pin);
+      float mask=box*step(min(board.z,board.w),.106)*closeUp;
+      diffuseColor.rgb*=1.-mask*.77*(1.-smoothstep(.005,.015,nail));
+      float head=mask*(1.-smoothstep(.005,.007,nail));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.085,.066,.049)+.26*smoothstep(-.003,.006,pin.x+pin.y),head);
+      roughnessFactor=mix(roughnessFactor,.43,head);` : ""}
+    ${siding || key === "stucco" || key === "concrete" ? `
+      vec4 stain=texture2D(uRelief,plane*vec2(.48,.046));
+      float run=stain.b-.5;
+      // Mirror isolated crack clusters. Keep the jitter constant over each
+      // cell so it cannot break the lines up into single-pixel dots.
+      vec2 cell=plane*.51, tileID=floor(cell);
+      vec3 pick=textureLod(uRelief,tileID*.317+.135,0.).rgb;
+      vec2 fractureUV=(fract(cell)-.5)*sign(pick.xy-.5)+.5;
+      float crack=textureGrad(uRelief,fractureUV,dFdx(cell),dFdy(cell)).a*smoothstep(.36,.73,pick.z);
+      diffuseColor.rgb*=1.-.47*crack+.125*run+.06*fleck;
+      ${siding ? `
+        float sill=step(board.w,.62)*step(.39,board.w)*step(.64,board.z);
+        sill*=step(1.4,abs(place.y-2.52));
+        float drip=sill*(1.-smoothstep(.0,.73,board.w-board.y-.87*run))*smoothstep(-.19,.16,run);
+        diffuseColor.rgb*=1.-drip*.28;
+        float chalk=smoothstep(.24,1.,place.y*.16+wash*.8+run*.4);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.62,.39),.087*chalk+.21*worn*smoothstep(.03,.2,fleck));` : ""}` : ""}
+    ${metal ? `
+      bool body=abs(place.x)<6.5 && place.y>.33 && place.y<3.3;
+      if(abs(board.z-.042)<.003 && abs(board.w-.082)<.003){
+        vec2 bolt=vec2(board.x,abs(board.y)-.048);
+        float d=length(bolt);
+        diffuseColor.rgb*=1.-.8*(1.-smoothstep(.008,.016,d));
+        diffuseColor.rgb+=.64*smoothstep(-.008,.011,bolt.x+bolt.y)*(1.-smoothstep(.007,.01,d));
+      }
+      if(place.z< -18. && place.y>2.9) roughnessFactor=.87;
+      if(body && vColor.a>.13 && vColor.a<.34){
+        float rain=texture2D(uRelief,plane*vec2(.43,.024)).b;
+        float dirt=1.-smoothstep(.22,1.37,place.y+.47*fleck+.36*pore);
+        float scratch=texture2D(uRelief,plane*vec2(.24,1.93)).a;
+        float chip=max(worn*smoothstep(.22,.61,chips.b),smoothstep(.72,.88,chips.b-.31*pore)*dirt);
+        diffuseColor.rgb*=1.-.42*dirt+.23*(rain-.5)-.38*scratch;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.078,.035),chip);
+        diffuseColor.rgb+=vec3(.17,.13,.09)*max(scratch,worn*.44);
+        roughnessFactor=mix(roughnessFactor,.8,dirt*.85);
+        // Lap seams and rivet rows on the long body panels.
+        if(board.z>1.9 && board.w>.36){
+          vec2 seam=vec2(abs(fract((board.x+board.z)*.715)-.5)*1.4,side.y);
+          float join=1.-smoothstep(.002,.008,seam.x);
+          vec2 fixing=vec2((fract(board.x*3.5)-.5)/3.5,seam.y-.045);
+          float bolt=length(fixing);
+          diffuseColor.rgb*=1.-.35*join-.68*(1.-smoothstep(.009,.018,bolt));
+          diffuseColor.rgb+=.29*smoothstep(-.008,.008,fixing.y-fixing.x)*(1.-smoothstep(.007,.01,bolt));
+        }
+      }` : ""}
+    ${key === "fabric" || key === "print" ? `
+      vec2 thread=sin(plane*1270.);
+      float threadFade=closeUp*(1.-smoothstep(.0017,.0026,pixel/3.));
+      float weave=thread.x*thread.y*threadFade;
+      diffuseColor.rgb*=1.+.21*weave;
+      bump+=thread*.075*threadFade;` : ""}
+    ${ground ? `
+      vec2 contact=texture2D(uContact,place.xz/vec2(68.,38.)+.5).rg;
+      float ao=(place.y>3.?contact.g:contact.r)*max(0.,wn.y);
+      ${["sand","paving","grass","asphalt"].includes(key) ? `
+        float sand=smoothstep(.09,.85,ao*1.27+wash+.46*fleck+.29*pore);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.25,.115)*(.89+fleck+pore),sand*.57);` : ""}` : ""}
+    ${panel || key === "props" || key === "stucco" || key === "corrugated" ? `
+      float soil=(1.-smoothstep(.02,.44,place.y+.14*fleck+.11*pore+.14*wash))*(1.-abs(wn.y));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.075,.033),soil*.31)*(1.-soil*.49);` : ""}
+  `);
+  const maps = THREE.ShaderChunk.normal_fragment_maps;
+  f = f.replace("#include <normal_fragment_maps>", m.normalMap ?
+    maps.replace("mapN.xy *= normalScale;", `mapN.xy=mapN.xy*normalScale+bump;${key === "asphalt" ? "mapN.xy*=1.-wet*.87;" : ""}`) :
+    `normal=normalize(normal+mat3(viewMatrix)*vec3(bump.x,bump.y,bump.x));`);
+  if (ground) f = f.replace("#include <opaque_fragment>", "outgoingLight*=1.-.58*ao;\n#include <opaque_fragment>");
+  return [v,f];
+}
+
+export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, site = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
@@ -45,7 +238,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.43,.31)+vec3(1.3,.66,.21)*forwardGlow,veil);
         #endif`);
     }
-    if (wear) {
+    if (wear && (!site || key === "asphalt" || key === "roof")) {
       const road = key === "asphalt";
       f = f.replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         vec2 q=abs(normalize(cross(dFdx(place),dFdy(place))).y)>.6?place.xz:vec2(place.x+place.z,place.y);
@@ -66,7 +259,11 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           float oil=1.-smoothstep(.23,.56,length((q-vec2(-1.,2.5))*vec2(.66,1.1))+grain);
           diffuseColor.rgb*=1.-.53*oil-.22*rim;
           vec2 tracks=abs(vec2(q.x+.14*q.y+2.5,q.x-.17*q.y-2.6));
-          float tread=1.-smoothstep(.095,.21,min(abs(tracks.x-1.12),abs(tracks.y-1.12)));
+          float rut=min(abs(tracks.x-1.12),abs(tracks.y-1.12));
+          float tread=1.-smoothstep(.10,.175,rut+.051*(height-1.));
+          float treads=sin(q.y*91.+rut*33.);
+          tread*=.63+(.31*smoothstep(-.3,.26,treads)+.32*sin(rut*134.))*(1.-smoothstep(3.,10.,vFogDepth));
+          tread*=smoothstep(.24,1.32,mottling);
           diffuseColor.rgb=mix(diffuseColor.rgb*(1.-wet*.42-tread*.36),vec3(.38,.23,.12)*height,drift*.65);
           roughnessFactor=mix(.87,.26,wet);
           float stripe=1.-smoothstep(.29,.31,abs(fract(q.x*.93)-.5));
@@ -82,7 +279,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
             roughnessFactor=.55;
           }` : ""}
         `);
-      if (detail && m.normalMap) f = f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", `
+      if (!site && detail && m.normalMap) f = f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", `
         mapN.xy += (texture2D(normalMap,vNormalMapUv*3.71).xy-.5)*.73*(1.-smoothstep(2.,11.,vFogDepth));
         mapN.xy *= normalScale${road ? "*(1.-wet*.87)" : ""};`));
     }
@@ -97,7 +294,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
       float pool=length(vec2(fract(place.x+.5)-.5,abs(place.z-.065*place.x)-3.8));
       outgoingLight+=vec3(.067,.026,.006)*exp(-pool*1.39);
       #include <opaque_fragment>`);
-    if (key === "paint" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
+    if (!site && key === "paint" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
       .replace("#include <color_fragment>", `#include <color_fragment>
         if(vColor.r>.86 && vColor.g>.3 && vColor.b<.06){
           vec3 wp=cameraPosition-vViewPosition*mat3(viewMatrix);
@@ -106,9 +303,18 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           diffuseColor.rgb*=1.-dirt*(.19+.46*wear);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.09,.067),smoothstep(.62,.77,wear)*(.27+dirt));
         }`);
+    if (site && (key === "glass" || key === "paint")) f = f.replace("#include <opaque_fragment>", `
+      if(${key === "glass" ? "true" : "vColor.a<.07"}){
+        vec3 reflected=reflect(normalize(ray),normal*mat3(viewMatrix));
+        vec2 skyUv=vec2(atan(reflected.z,reflected.x)/6.2831853+.5,(asin(clamp(reflected.y,-1.,1.))/3.14159265+.06)/.56);
+        vec3 sky=textureLod(uSky,clamp(skyUv,.002,.998),1.5).rgb;
+        float glint=pow(max(0.,dot(uSunDir,reflected)),420.);
+        outgoingLight+=mix(vec3(.16,.082,.038),sky*vec3(.65,.83,.91),smoothstep(-.13,.04,reflected.y))*.41+vec3(2.3,1.7,.93)*glint;
+      }
+      #include <opaque_fragment>`).replace("#include <common>", "#include <common>\nuniform sampler2D uSky;");
     if (key === "glass") f = f.replace("#include <opaque_fragment>", `
       float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-      diffuseColor.a=.22+.54*fresnel;
+      diffuseColor.a=${site ? ".32" : ".22"}+.54*fresnel;
       outgoingLight+=vec3(.07,.17,.22)*(.4+fresnel);
       #include <opaque_fragment>`);
     if (paint) {
@@ -117,13 +323,16 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     if (glow) f = f.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=vColor.rgb*vColor.a*uGlow;if(vColor.a>.63)totalEmissiveRadiance+=vec3(2.4,1.1,.64)*pow(abs(dot(normal,normalize(vViewPosition))),4.);diffuseColor.rgb=vec3(.02);").replace("#include <common>", "#include <common>\nuniform float uGlow;");
     if (team) f = f.replace("#include <map_fragment>", team);
     if (tint) f = f.replace("#include <map_fragment>", tint);
+    const bounce = site ? `(vec3(.347,.408,.477)
+      + mix(vec3(.121,.043,.028),vec3(.038,.095,.087),step(0.,place.x))*smoothstep(8.,16.,abs(place.x))
+      + vec3(.088,.043,.016)*(1.-smoothstep(.1,1.6,place.y)))` : "vec3(.294,.345,.445)";
     if (baked) f = f.replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
-      .replace("irradiance += lightMapIrradiance;", "irradiance+=lightMapIrradiance+vec3(.294,.345,.445)*(1.-smoothstep(0.,1.2,lightMapIrradiance.g));").replace("radiance += iblRadiance;", `radiance+=iblRadiance*clamp(${lum.replace("%", "lightMapTexel.rgb")}*lightMapIntensity*.42,0.,1.);`));
+      .replace("irradiance += lightMapIrradiance;", `irradiance+=lightMapIrradiance+${bounce}*(1.-smoothstep(0.,1.2,lightMapIrradiance.g));`).replace("radiance += iblRadiance;", `radiance+=iblRadiance*clamp(${lum.replace("%", "lightMapTexel.rgb")}*lightMapIntensity*.42,0.,1.);`));
     else f = f.replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("getIBLIrradiance( geometryNormal );", "getIBLIrradiance( geometryNormal )*uAmbient;").replace("radiance += iblRadiance;", "radiance+=iblRadiance*uAmbient;"));
     f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n" + flashLight);
     if (key === "props") f = f.replace("#include <color_fragment>", `#include <color_fragment>
       diffuseColor.rgb+=vec3(.043,.038,.032)*(1.-smoothstep(.0,.16,diffuseColor.g));`);
-    if (key === "print" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
+    if (!site && key === "print" && detail) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D uStone;")
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         vec2 surface=vec2(place.x+place.z,place.y+place.z*.3);
         float scuff=texture2D(uStone,surface*1.85).r;
@@ -159,9 +368,26 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           .07+.53*horizon+.16*(1.-smoothstep(0.,23.,y)));
         #include <opaque_fragment>`);
     else if (far) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.56,.28,.23),vec3(.36,.19,.2),smoothstep(60.,375.,vFogDepth)*.65);");
+    if (site && RELIEF[key]) [v,f] = finishSurface(m, key, v, f);
+    if (site && ["paint","fabric","glow"].includes(key)) {
+      v = "uniform float uWind;\n" + v.replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 wp=(modelMatrix*vec4(position,1.)).xyz;
+        vec3 delta=vec3(0.);
+        if(wp.y>7.68){
+          vec2 rotor=wp.xz-sign(wp.x)*vec2(19.5,3.5);
+          float a=uWind*1.78;
+          mat2 spin=mat2(cos(a),sin(a),-sin(a),cos(a));
+          delta.xz=spin*rotor-rotor;
+          vNormal=normalMatrix*vec3((spin*normal.xz).x,normal.y,(spin*normal.xz).y);
+        }else if(abs(wp.x)<14.1 && abs(abs(wp.z-wp.x*.065)-3.8)<.12 && wp.y>4.){
+          float drop=4.85+1.49*pow(abs(wp.x/14.),2.)-wp.y;
+          delta.z=sin(uWind*1.5+wp.x*.65)*(.048+drop*.14)*(1.-abs(wp.x)/14.);
+        }
+        transformed+=delta/length(modelMatrix[0].xyz);`);
+    }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, site].map(Number).join("");
   return m;
 }
 
@@ -218,8 +444,8 @@ function shadowProxy(meshes) {
 }
 
 // Soft details are instanced separately from the collision-backed architecture.
-function testSiteDecor(group, owned, high) {
-  const wind = { value: 0 }, matrix = new THREE.Matrix4(), color = new THREE.Color();
+function testSiteDecor(group, owned, high, wind) {
+  const matrix = new THREE.Matrix4(), color = new THREE.Color();
   function batch(g, m, n) {
     const mesh = new THREE.InstancedMesh(g, m, n);
     group.add(mesh); owned.push(mesh); return mesh;
@@ -289,21 +515,77 @@ function testSiteDecor(group, owned, high) {
     }
   }
   if (high) {
-    const grass = batch(new THREE.ConeGeometry(.018, 1, 3), new THREE.MeshLambertMaterial(), 1900);
-    for (let j = 0; j < grass.count; j++) {
-      const s = j % 2 ? -1 : 1, z = (j % 70) * .46 - 16 + Math.sin(j % 70) * .31;
-      grass.setMatrixAt(j, matrix.makeRotationZ(rand()*1.7-.85).scale(new THREE.Vector3(1,.05+rand()*.15,1)).setPosition(s*(11.08+rand()*.27),.081,z+rand()*.21));
-      grass.setColorAt(j,color.setHex(0x928553).multiplyScalar(.27+rand()*.63));
-    }
-    const chips = batch(new THREE.OctahedronGeometry(1), new THREE.MeshLambertMaterial(), 480);
-    for (let j = 0; j < chips.count; j++) {
-      const x = (j % 2 ? -1 : 1) * (9.1 - rand() ** 3 * 2.8), z = rand() * 35 - 17.5, r = .02 + rand() * .064;
-      chips.setMatrixAt(j, matrix.makeRotationY(rand() * 6.28).scale(new THREE.Vector3(r, j % 3 ? .009 : .028, r * .41)).setPosition(x, .004, z));
-      chips.setColorAt(j, color.setHex([0x8b7766, 0xa5943c, 0x97522c][j % 3]).multiplyScalar(.34 + .6 * rand()));
+    // A long thin octahedron makes a blade, a flattened one a stone.
+    const verge = batch(new THREE.OctahedronGeometry(1), new THREE.MeshLambertMaterial(), 2380);
+    const scale = new THREE.Vector3();
+    for (let j = 0; j < verge.count; j++) {
+      const s = j % 2 ? -1 : 1;
+      if (j < 1900) {
+        const cluster = j % 70, curb = j % 6 < 2;
+        const z = cluster*.49 - 17 + Math.sin(cluster)*.31;
+        const x = curb ? 9.13 : 11.09;
+        verge.setMatrixAt(j, matrix.makeRotationZ(rand()*1.7-.85).scale(scale.set(.011,.047+rand()*.116,.008))
+          .setPosition(s*(x+rand()*.09),curb ? .013 : .061,z+rand()*.21));
+        verge.setColorAt(j, color.setHex(curb ? 0x868743 : 0x928553).multiplyScalar(.27+rand()*.63));
+      } else {
+        const x = s*(9.1-rand()**3*2.8), z = rand()*35-17.5, r = .02+rand()*.064;
+        verge.setMatrixAt(j, matrix.makeRotationY(rand()*6.28).scale(scale.set(r,j%3 ? .009 : .028,r*.41)).setPosition(x,.004,z));
+        verge.setColorAt(j, color.setHex([0x8b7766,0xa5943c,0x97522c][j%3]).multiplyScalar(.34+.6*rand()));
+      }
     }
   }
-  return wind;
 }
+
+// Keep motes, low sand gusts, distant vortices and circling swifts in the same
+// transparent draw. Only the first 260 motes follow the player into the houses.
+const airVertex = /* glsl */`
+  uniform float time,px;
+  uniform vec3 eye;
+  varying float a,kind,wing;
+  void main(){
+    float id=float(gl_VertexID), size=0., t=time*.33, phase=id*2.4;
+    vec3 p=position;
+    kind=0.; wing=0.;
+    if(id<260.){
+      p=mod(p+vec3(time*.32,sin(time*.4+p.x*3.)*.3,time*.11)-eye+7.,14.)-7.;
+      float r=length(p);
+      a=(1.-smoothstep(3.,7.,r))*smoothstep(.3,1.2,r)*.36;
+      size=4.+fract(position.y*9.)*5.;
+      p+=eye;
+    }else if(id<324.){
+      float cycle=fract(t*.16+id*.173);
+      float side=mod(id,2.)*2.-1.;
+      p=vec3(mod(position.x*4.+time*.93,22.)-11.,.09+cycle*.19,side*(14.+position.z*.37)+cycle*.26);
+      kind=1.; size=415.+cycle*269.;
+      a=.093*sin(cycle*3.14159)*smoothstep(2.,7.,length(p-eye));
+    }else if(id<412.){
+      float h=fract(time*.107+id*.381), r=.32+2.6*h, angle=phase+time*1.73;
+      vec2 center=id<368.?vec2(-38.,-33.):vec2(37.,29.);
+      p=vec3(center.x+r*cos(angle)+h*h*3.+sin(t)*4.,h*11.,center.y+r*sin(angle));
+      kind=2.; size=840.+h*709.; a=.078*sin(h*3.14159);
+    }else{
+      float angle=t*.13+floor((id-412.)/6.)*2.09+position.x*.006;
+      p=vec3(cos(angle)*98.,16.+position.z*.48+sin(t+phase),sin(angle)*78.)+position*.56;
+      wing=.075+.135*sin(time*5.4+phase); size=607.+position.y*21.; a=.8; kind=3.;
+    }
+    vec4 v=viewMatrix*vec4(p,1.);
+    gl_Position=projectionMatrix*v;
+    gl_PointSize=clamp(px*size/max(.5,-v.z),1.,230.);
+  }`;
+const airFragment = /* glsl */`
+  varying float a,kind,wing;
+  void main(){
+    vec2 p=gl_PointCoord-.5;
+    if(kind>2.5){
+      float y=abs(p.x)*2.;
+      float feather=abs(p.y+wing*y-.12*y*y);
+      gl_FragColor=vec4(.067,.046,.038,a*(1.-smoothstep(.025,.112,feather+.081*y*y)));
+    }else{
+      if(kind==1.) p.y*=4.2;
+      float density=1.-smoothstep(.015,.5,length(p));
+      gl_FragColor=vec4(kind<.5?vec3(1.5,1.12,.74):vec3(.75,.456,.216),a*density*density);
+    }
+  }`;
 
 export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, shadows = true }) {
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
@@ -316,15 +598,20 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.haze.density);
   const dome = skyDome(art?.sky ?? null, sunDir, manifest); group.add(dome);
 
-  const glow = { value: 9 };
+  const glow = { value: 9 }, breeze = { value: 0 };
+  const site = Boolean(art && high && manifest.id === "testsite");
+  const relief = site ? reliefTexture() : null, contact = site ? contactTexture(manifest) : null;
   if (art) {
     const root = art.scene; root.updateMatrixWorld(true); const solid = [], leaf = [];
-    const sunUniforms = { uSunDir: { value: sunDir }, uStone: { value: null } };
+    const sunUniforms = { uWind: breeze, uSky: { value: art.sky }, uRelief: { value: relief }, uContact: { value: contact }, uSunDir: { value: sunDir }, uStone: { value: null } };
     root.traverse(o => { if (o.material?.name === "sand") sunUniforms.uStone.value = o.material.map; });
     root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material, name = m.name, baked = Boolean(art.light) && o.geometry.attributes.uv1 !== undefined;
-      o.frustumCulled = false; o.matrixAutoUpdate = false; if (name === "far") o.renderOrder = 9; o.receiveShadow = name !== "far" && name !== "glow";
+      o.frustumCulled = false; o.matrixAutoUpdate = false;
+      // Draw walls first so hidden floors and the desert apron fail early Z.
+      o.renderOrder = name === "far" ? 9 : !site ? 0 : name === "sand" ? 8 : GROUND.has(name) ? 2 : 0;
+      o.receiveShadow = name !== "far" && name !== "glow";
       if (m.userData.ready !== glow) {
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
         if (manifest.uvScale === 32 && !TILED.has(name)) for (const t of [m.map, m.normalMap]) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = high ? 8 : 2; t.needsUpdate = true; }
@@ -335,7 +622,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
         if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
         if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-        patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high });
+        patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, site });
       }
       if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!["far", "glass", "glow"].includes(name)) solid.push(o);
     });
@@ -398,14 +685,14 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   // Drifting dust near the viewer.
   let dust = null;
   if (live) {
-    const n = high ? 260 : 90, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random() * 14 - 7;
+    const n = site ? 430 : high ? 260 : 90, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random() * 14 - 7;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: { value: 0 }, eye: { value: new THREE.Vector3() }, px: { value: 1 } },
-      vertexShader: "uniform float time,px;uniform vec3 eye;varying float a;void main(){vec3 p=position+vec3(time*.32,sin(time*.4+position.x*3.)*.3,time*.11);p=mod(p-eye+7.,14.)-7.;float r=length(p);vec4 v=viewMatrix*vec4(p+eye,1.);gl_Position=projectionMatrix*v;a=smoothstep(7.,3.,r)*smoothstep(.3,1.2,r);gl_PointSize=px*(1.2+fract(position.y*9.)*1.6)*3.2/max(.5,-v.z);}",
-      fragmentShader: "varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.5,1.12,.74),a*.34*smoothstep(.5,.12,d));}" }));
+    dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: breeze, eye: { value: new THREE.Vector3() }, px: { value: 1 } },
+      vertexShader: site ? airVertex : "uniform float time,px;uniform vec3 eye;varying float a;void main(){vec3 p=position+vec3(time*.32,sin(time*.4+position.x*3.)*.3,time*.11);p=mod(p-eye+7.,14.)-7.;float r=length(p);vec4 v=viewMatrix*vec4(p+eye,1.);gl_Position=projectionMatrix*v;a=smoothstep(7.,3.,r)*smoothstep(.3,1.2,r);gl_PointSize=px*(1.2+fract(position.y*9.)*1.6)*3.2/max(.5,-v.z);}",
+      fragmentShader: site ? airFragment : "varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.5,1.12,.74),a*.34*smoothstep(.5,.12,d));}" }));
     dust.frustumCulled = false; group.add(dust); owned.push(dust);
   }
-  const wind = art && manifest.id === "testsite" ? testSiteDecor(group, owned, high) : null;
+  if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
   let time = 0;
   return {
     group, sun, sunDir, environment: environment?.texture ?? null, glow, bodies,
@@ -414,8 +701,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     /** 0 in the open, up to 1 deep inside a building. */
     indoor(x, y, z) { let k = 0; for (const [a, b, c, d, e, f] of manifest.indoor) if (x > a && x < d && y > b && y < e && z > c && z < f) k = Math.max(k, Math.min(1, Math.min(x - a, d - x, z - c, f - z) / 1.6)); return k; },
     zone(x, z) { return manifest.zones.find(([, a, b, c, d]) => x >= a && x <= b && z >= c && z <= d)?.[0] ?? ""; },
-    update(dt, camera, height) { time += dt; if (wind) wind.value = time; if (dust) { const u = dust.material.uniforms; u.time.value = time; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
+    update(dt, camera, height) { time += dt; breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
     setShadows(on, size = 4096) { sun.castShadow = on; if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
-    dispose() { environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
+    dispose() { relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
   };
 }

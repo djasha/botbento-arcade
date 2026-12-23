@@ -306,7 +306,7 @@ def house_east(m):
     m.box(25.1, 30.6, -.2, .05, -3.6, 4.2, "patio", WHITE, CONCRETE)
     for x, z in ((26.4, -3.3), (30.3, -3.3), (26.4, 3.9), (30.3, 3.9)): m.box(x - .07, x + .07, .05, 2.6, z - .07, z + .07, "paint", trim, WOOD, .01)
     for z in (-3.3, 3.9): m.box(26.1, 30.6, 2.6, 2.78, z - .05, z + .05, "paint", trim)
-    for i in range(12): m.box(26.35 + i * .36, 26.41 + i * .36, 2.78, 2.92, -3.7, 4.3, "paint", trim)
+    for i in range(12): m.box(26.35 + i * .36, 26.41 + i * .36, 2.78, 2.92, -3.7, 4.3, "oak", WALNUT)
     m.prop("outdoor_table_chair_set_01", 28.4, 2.2, .4, y=.05, solid=[(-.37, .37, 0, .86, -.82, .9)], mat=WOOD)
     for p in ((17, 2.93, 0), (22.8, 2.93, -.5), (22.8, 2.93, 3.6)): m.light(*p, 42, (1,.91,.80), 1.15)
     for p in ((16.8, CEIL2 - .07, 1), (22.6, CEIL2 - .07, .5)): m.light(*p, 48, size=1.2)
@@ -441,10 +441,30 @@ def truck(m):
         for x in (-3.3, -2.15, 3.1): wheel(m, x, .56, s * (W - .21), .56, .34, "z")
         m.box(-1.5, 1.2, .3, .66, s * (W - .32) - .16, s * (W - .32) + .16, "metal", (.28, .29, .31), None, .03)
     m.box(B0, B1, 3.05, 3.2, -W, W, "paint", tuple(c * .9 for c in g), METAL, .03); m.box(B1 - .09, B1, F, 3.12, -W, W, "paint", g, METAL)
+    # Reflectors, step treads, door pulls and stamped wheel hubs.
+    for s in (-1,1):
+        z = s*1.42
+        for j in range(10):
+            x = -4.47 + j*.59
+            m.box(x,x+.49,.69,.75,z-.01,z+.01,"paint",CREAM if j%2 else CORAL)
+        for x in (-3.3,-2.15,3.1):
+            m.cyl(x,.56,s*1.36,.3,.09,"z","metal",STEEL,16)
+            m.cyl(x,.56,s*1.42,.16,.055,"z","paint",NAVY,12)
+            for j in range(6):
+                m.cyl(x+.225*math.cos(j*math.pi/3),.56+.225*math.sin(j*math.pi/3),s*1.414,.031,.035,"z","metal",CREAM,6)
+        m.box(2.94,3.22,1.49,1.55,s*1.306-.018,s*1.306+.018,"metal",DARK)
+        m.box(1.64,2.48,.44,.53,s*1.28-.13,s*1.28+.13,"metal",STEEL)
+        for x in (-5.53,-4.85):
+            m.box(x-.029,x+.029,.78,2.88,z-.02,z+.02,"metal",STEEL)
+            for y in (.88,1.48,2.76): m.box(x-.085,x+.085,y,y+.09,z-.032,z+.032,"paint",NAVY)
     # Rear: open doors and a loading ramp
     for s in (-1, 1): m.box(B0 - 1.18, B0 - .02, F, 3.02, s * W - .035, s * W + .035, "paint", g, METAL, .015)
     m.mesh([(B0, F, -1.0), (B0, F, 1.0), (B0 - 1.7, .02, 1.0), (B0 - 1.7, .02, -1.0), (B0, F - .06, -1.0), (B0, F - .06, 1.0), (B0 - 1.7, 0, 1.0), (B0 - 1.7, 0, -1.0)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (3, 0, 4, 7)], "metal", (.45, .46, .48))
     m.solid(B0 - 1.7, B0, 0, F, -1.0, 1.0, METAL, 1)
+    for j in range(8):
+        x = B0-1.58+j*.193
+        y = F+(x-B0)*.6/1.7
+        m.box(x-.018,x+.018,y-.008,y+.012,-.97,.97,"rubber",DARK)
     # Cargo
     m.box(.35, 1.36, F, F + 1.05, -1.23, .24, "crate", (.95, .78, .55), WOOD, .012); m.box(-2.3, -1.3, F, F + .8, .35, 1.22, "crate", (.95, .78, .55), WOOD, .012)
     m.box(.5, 1.36, F, F + .75, .3, 1.23, "paint", band, METAL, .04)
@@ -452,6 +472,14 @@ def truck(m):
     m.box(1.5, 4.18, F, 1.72, -1.28, 1.28, "paint", g, METAL, .09); m.box(1.5, 3.55, 1.7, 2.72, -1.22, 1.22, "paint", g, METAL, .10)
     m.mesh([(3.56, 1.8, -1.05), (3.56, 1.8, 1.05), (3.56, 2.55, 1.05), (3.56, 2.55, -1.05)], [(0, 3, 2, 1)], "glassdark", (.06, .10, .12))
     for s in (-1, 1): m.box(2.2, 3.3, 1.85, 2.5, s * 1.215 - .012, s * 1.215 + .012, "glassdark", (.06, .10, .12)); m.box(2.15, 3.35, .8, 1.66, s * 1.285 - .01, s * 1.285 + .01, "paint", tuple(c * 1.15 for c in g), None, .008); m.box(3.5, 3.58, 1.75, 2.25, s * 1.35 - .1, s * 1.35 + .1, "rubber", DARK, METAL, .02)
+    # Dark rubber glazing channels and split-screen wipers.
+    for z in (-1.06,0,1.06): m.box(3.555,3.581,1.77,2.58,z-.022,z+.022,"rubber",DARK)
+    for y in (1.78,2.55): m.box(3.555,3.58,y,y+.024,-1.08,1.08,"rubber",DARK)
+    for s in (-1,1):
+        m.tube([(3.59,1.79,.84*s),(3.59,1.97,.48*s)],.012,"rubber",DARK,5)
+        m.tube([(3.594,1.92,.72*s),(3.594,2.02,.22*s)],.018,"rubber",DARK,5)
+        for x in (2.2,3.29): m.box(x-.017,x+.017,1.84,2.51,s*1.23-.012,s*1.23+.012,"rubber",DARK)
+        for y in (1.84,2.49): m.box(2.18,3.31,y,y+.02,s*1.23-.012,s*1.23+.012,"rubber",DARK)
     m.box(4.12, 4.2, .85, 1.4, -.75, .75, "rubber", DARK); m.box(4.1, 4.42, .4, .78, -1.34, 1.34, "metal", (.26, .27, .29), METAL, .04)
     for i in range(5): m.box(4.18, 4.22, .9 + i * .1, .94 + i * .1, -.72, .72, "metal", STEEL)
     for z in (-1.0, 1.0): m.box(4.12, 4.18, 1.05, 1.3, z - .17, z + .17, "emissive", (1, .93, .74), None, .02)
@@ -469,6 +497,13 @@ def container(m, tint, label):
         m.text(label, 0, 1.55, s * (W + .038), .42, "+z" if s > 0 else "-z", "paint", (.95, .92, .85), .01)
     m.box(-L, L, H - .08, H, -W, W, "corrugated", tint, METAL); m.box(-L, L, .02, .12, -W, W, "planks", (.7, .55, .42), WOOD)
     m.box(L - .06, L, .1, H - .06, -W, W, "corrugated", tint, METAL)
+    # Lock rods and number plates at the closed end of Bento Yard.
+    for z in (-.94, -.24, .24, .94):
+        m.box(L,L+.04,.14,H-.14,z-.026,z+.026,"metal",STEEL)
+        for y in (.25,1.18,2.24): m.box(L,L+.065,y,y+.088,z-.077,z+.077,"paint",NAVY)
+    for z in (-.59,.59):
+        m.box(L,L+.03,1.35,2.11,z-.26,z+.26,"paint",NAVY)
+        m.text("0" if z>0 else "7",L+.043,1.73,z,.58,"+x","paint",CREAM)
     for x in (-L, L):
         for s in (-1, 1): m.box(x - .08, x + .08, 0, H + .01, s * W - .08, s * W + .08, "paint", tuple(c * .75 for c in tint), METAL, .015)
     for s in (-1, 1):
@@ -483,7 +518,23 @@ def crate(m, x, z, s=1.0, yaw=0, y=0, tint=(.95, .78, .55), label=None):
             for w in (.05,):
                 for zz in (-1, 1): m.box(e * h - .02, e * h + .02, 0, s, zz * (h - w) - w, zz * (h - w) + w, "planks", tint); m.box(zz * (h - w) - w, zz * (h - w) + w, 0, s, e * h - .02, e * h + .02, "planks", tint)
                 m.box(e * h - .021, e * h + .021, s - .1, s, -h, h, "planks", tint); m.box(-h, h, s - .1, s, e * h - .021, e * h + .021, "planks", tint)
-        if label: m.text(label, 0, s * .45, h + .008, .15 * s, "+z", "paint", DARK, .004); m.text(label, 0, s * .45, -h - .008, .15 * s, "-z", "paint", DARK, .004)
+        for e in (-1, 1):
+            m.box(-h,h,.018,.108,e*h-.022,e*h+.022,"planks",tint)
+            m.box(e*h-.022,e*h+.022,.018,.108,-h,h,"planks",tint)
+            # Steel corner straps inset around the shipping stencil.
+            for side in (-1,1):
+                x=side*(h-.05)
+                m.box(x-.042,x+.042,s-.18,s-.016,e*h-.026,e*h+.026,"metal",STEEL)
+                m.box(e*h-.026,e*h+.026,s-.18,s-.016,x-.042,x+.042,"metal",STEEL)
+        if label:
+            # Packing marks on the stencil side.
+            for face in (-1,1):
+                x = -.25*s
+                m.box(x-.114,x+.114,.645*s,.775*s,face*(h+.002)-.002,face*(h+.002)+.002,"paint",CREAM)
+                for j in range(12):
+                    u=x-.097+j*.016
+                    m.box(u,u+.005+.002*(j%4),.665*s,.755*s,face*(h+.006)-.002,face*(h+.006)+.002,"paint",DARK,skip=("-x","+x","+y","-y"))
+            m.text(label, 0, s * .45, h + .008, .15 * s, "+z", "paint", DARK, .004); m.text(label, 0, s * .45, -h - .008, .15 * s, "-z", "paint", DARK, .004)
 
 
 def guardrail(m, pts):
@@ -504,10 +555,19 @@ def print_sheet(target, font):
     from PIL import Image, ImageDraw, ImageFont
     rng = random.Random(27)
     ink, linen, red, leaf, gold = "#112431", "#ffeccc", "#d92f36", "#0a805e", "#ffb23e"
-    sheet = Image.new("RGB", (1024, 1024), ink)
+    # Keep the design grid in typographic points, render at twice the density.
+    class Pen:
+        def __init__(self, canvas): self.draw = ImageDraw.Draw(canvas)
+        def __getattr__(self, kind):
+            draw = getattr(self.draw, kind)
+            def scaled(coords, *args, **kw):
+                if isinstance(coords[0], tuple): coords = [v for pair in coords for v in pair]
+                return draw([round(2*v) for v in coords], *args, **kw)
+            return scaled
+    sheet = Image.new("RGB", (2048, 2048), ink)
     for i in range(8):
         bg = [ink, leaf, linen, red, ink, linen, ink, "#164d50"][i]
-        tile = Image.new("RGB", (512, 256), bg); d = ImageDraw.Draw(tile)
+        tile = Image.new("RGB", (1024, 512), bg); d = Pen(tile)
         def diamond(x, y, r, c): d.polygon([(x-r,y),(x,y-r),(x+r,y),(x,y+r)],c)
         def stitch(y):
             for x in range(16,512,32):
@@ -516,8 +576,8 @@ def print_sheet(target, font):
         if i < 2:
             stitch(19); stitch(237)
             body = "FREE PALESTINE" if not i else "فلسطين حرة"
-            f = ImageFont.truetype(font if not i else os.getenv("NOTO_KUFI_BOLD", "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf"), 100 if not i else 78)
-            x,y,w,h = d.textbbox((0,0),body,font=f); p = (256-(x+w)/2,126-(y+h)/2)
+            f = ImageFont.truetype(font if not i else os.getenv("NOTO_KUFI_BOLD", "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf"), 200 if not i else 156)
+            x,y,w,h = d.draw.textbbox((0,0),body,font=f); p = (256-(x+w)/4,126-(y+h)/4)
             d.text((p[0]+4,p[1]+5),body,red if not i else ink,font=f); d.text(p,body,linen,font=f)
             d.rectangle((42,199,470,207),red); d.rectangle((256,199,470,207),leaf if not i else gold)
         elif i == 2:
@@ -525,7 +585,7 @@ def print_sheet(target, font):
             for k in range(3): d.polygon([(0,177+k*26),(110,140+k*37),(370,202+k*15),(512,142+k*33),(512,256),(0,256)], [leaf,"#205147",ink][k])
             for j in range(10):
                 x=67+j*42; y=102-55*math.sin(j*.35)
-                d.line([(246,216),(262,158),(x, y)], ink, 12)
+                d.line([(246,216),(262,158),(x, y)], ink, 24)
                 for _ in range(55):
                     a=x+rng.randrange(-43,43); b=y+rng.randrange(-26,27)
                     d.ellipse((a,b,a+19,b+9),rng.choice([leaf,ink,"#637739","#365341"]))
@@ -533,7 +593,7 @@ def print_sheet(target, font):
         elif i == 3:
             d.ellipse((163,34,380,251),gold)
             d.polygon([(72,212),(186,153),(117,52),(194,77),(264,130),(210,30),(281,62),(321,139),(370,117),(431,126),(377,143),(330,183),(257,201),(200,184),(104,237),(134,204)],linen)
-            d.ellipse((356,124,365,133),ink); d.line((386,128,451,70),ink,4)
+            d.ellipse((356,124,365,133),ink); d.line((386,128,451,70),ink,8)
             for x in range(396,447,14): d.ellipse((x-8,498-x,x+3,523-x),leaf); d.ellipse((x,526-x,x+26,536-x),leaf)
         elif i == 4:
             for r,c in [(74,linen),(49,ink),(30,gold),(20,ink)]: diamond(117,126,r,c)
@@ -545,13 +605,20 @@ def print_sheet(target, font):
             for k in range(24):
                 a=(k%8+.5)*math.pi/8; r=58+41*(k//8); x=256+r*math.cos(a); y=32+r*math.sin(a); d.ellipse((x-3,y-6,x+3,y+6),ink)
         else:
+            # Interlocking diagonal threads and olive leaves on the teal textile.
+            if i == 7:
+                for x in range(-256,769,16):
+                    for sign in (-1,1): d.line((x,0,x+256*sign,256),"#518078",3)
+                for x in range(0,513,32):
+                    for y in (36,220):
+                        d.polygon([(x-12,y+5),(x-6,y-2),(x+10,y-5),(x+1,y+3)],linen)
             for y in (19,237): stitch(y)
             for x in range(0,513,64):
                 for y in (64,128,192):
                     for r,c in [(31,red),(26,linen),(22,bg),(16,gold),(12,red),(6,ink)]: diamond(x,y,r,c)
                     for a in (-1,1):
                         for b in (-1,1): diamond(x+a*18,y+b*18,5,linen)
-        sheet.paste(tile,(512*(i%2),256*(i//2)))
+        sheet.paste(tile,(1024*(i%2),512*(i//2)))
     sheet.save(target, lossless=True, method=6)
 
 
@@ -597,7 +664,47 @@ def neighborhood(m):
         panel(m,0 if s<0 else 1,13.87*s,4.58,.23*s,2.13,1.68,a)
         panel(m,5 if s<0 else 4,13.87*s,1.47,.99*s,1.1,1.39,a)
         panel(m,2 if s<0 else 3,25.13*s,4.65,-2.57*s,3.83,2.10,-a)
-        panel(m,1 if s<0 else 0,25.13*s,1.65,1.47 if s>0 else -.65,1.85 if s>0 else 3.4,1.27,-a)
+        panel(m,1 if s<0 else 0,25.13*s,1.47 if s>0 else 1.65,1.39 if s>0 else -.65,1.7 if s>0 else 3.4,1.04 if s>0 else 1.27,-a)
+        # Shutters, painted address plates and brass porch lanterns give each
+        # courtyard its own elevation. All trim hugs the solid wall runs.
+        accent = TEAL if s<0 else CORAL
+        z0,z1 = (-5.6,-3.4) if s<0 else (2.6,4.2)
+        width=.214 if s<0 else .105
+        for z in (z0-.096-width,z1+.096+width):
+            with m.at(25.116*s,z,-a):
+                m.box(-width,width,.96,2.29,0,.032,"paint",NAVY)
+                for j in range(10):
+                    h=1.034+j*.118
+                    m.box(-width+.022,width-.022,h,h+.104,.032,.058,"paint",accent,skip=("-z","-y","+x","-x"))
+                for h in (.983,2.203):
+                    m.box(-width+.007,width-.007,h,h+.065,.033,.065,"paint",CREAM)
+        with m.at(25.116*s,2.6 if s<0 else -1.,-a):
+            m.box(-.53,.53,2.44,2.84,0,.042,"paint",NAVY)
+            m.text("CORAL  01" if s<0 else "TEAL  02",0,2.64,.047,.225,"+z","paint",CREAM)
+            for x in (-.46,.46): m.cyl(x,2.64,.049,.024,.02,"z","metal",AMBER,6)
+            for x in ((-1.06,1.06) if s<0 else (-1.69,1.69)):
+                m.box(x-.08,x+.08,2.13,2.38,0,.15,"metal",NAVY)
+                m.cyl(x,2.19,.18,.1,.25,"y","emissive",(1,.59,.22),6,r2=.124)
+                m.cyl(x,2.36,.18,.16,.108,"y","metal",STEEL,6,r2=.05)
+                m.cyl(x,2.045,.18,.076,.065,"y","metal",NAVY,6,r2=.117)
+                m.light(x,2.15,.36,3,(1,.68,.3),.32)
+        if s<0:
+            # Narrow striped canopy over the entry, sprung from the lintel.
+            for j in range(11):
+                z=1.225+j*.25
+                c=CREAM if j%2 else TEAL
+                m.mesh([(-25.11,3.12,z),(-25.11,3.12,z+.25),(-26.43,2.82,z+.25),(-26.43,2.82,z)],[(0,1,2,3),(3,2,1,0)],"fabric",c)
+                m.box(-26.44,-26.42,2.67,2.83,z,z+.25,"fabric",c)
+            for z in (1.28,3.92): m.tube([(-25.13,2.46,z),(-26.39,2.82,z)],.021,"metal",NAVY,6)
+        else:
+            # Stained beams and alternating lengths of folded shade cloth.
+            for j in (0,3,6,9):
+                x=26.38+j*.36
+                for k in range(4):
+                    z=-3.4+k*1.86
+                    v=[(x,2.83,z),(x+.36,2.72,z),(x+.72,2.83,z),
+                       (x,2.83,z+1.86),(x+.36,2.72,z+1.86),(x+.72,2.83,z+1.86)]
+                    m.mesh(v,[(0,1,4,3),(1,2,5,4),(3,4,1,0),(4,5,2,1)],"fabric",CREAM if k%2 else CORAL)
         # Wrapped fence murals and prints inside both homes.
         for j,i in enumerate((2,0,5,4,1,3)):
             panel(m,i,s*(-21+8.3*j),1.28,17.86*s,5.2,1.85,pi if s>0 else 0)
@@ -615,6 +722,19 @@ def neighborhood(m):
         for x,y,z in cable[1:-1]:
             m.cyl(x,y-.065,z,.033,.13,"y","rubber",DARK,5)
             m.cyl(x,y-.17,z,.068,.12,"y","emissive",(1,.56,.16),6,r2=.046)
+        for x,y,z in cable[2:-2:2]:
+            v = [(x-.38,y-.03,z-.024),(x+.38,y+.012,z+.024),(x,y-.58,z)]
+            m.mesh(v, [(0,1,2),(2,1,0)], "fabric", [CORAL,CREAM,TEAL,AMBER][(x//2)%4])
+        # Turbine vents on the ridges, well above the playable space.
+        with m.at(s*19.5, s*3.5):
+            m.cyl(0,7.38,0,.31,.52,"y","metal",STEEL,12)
+            m.cyl(0,7.66,0,.44,.08,"y","paint",NAVY,16)
+            m.cyl(0,7.89,0,.30,.42,"y","paint",DARK,12)
+            m.cyl(0,8.14,0,.43,.10,"y","metal",STEEL,16,r2=.24)
+            for j in range(12):
+                azimuth = j*math.pi/6
+                def blade(r,d,h): return (r*math.sin(azimuth+d),h,r*math.cos(azimuth+d))
+                m.mesh([blade(.31,0,7.7),blade(.438,.31,7.7),blade(.438,.52,8.1),blade(.31,.21,8.1)],[(0,1,2,3),(3,2,1,0)],"metal",CREAM)
         # Market boxes, terracotta and prickly pear.
         with m.at(s*12.3,s*6.95,a):
             for j in (-1,1):
@@ -685,6 +805,12 @@ def neighborhood(m):
     for i,x,y,z,w,h in [(6,-16.85,.042,1.98,3.08,2.44),(7,17.7,.042,.3,2.38,3.38),(6,22,3.224,.4,3.18,3.98),(7,-23,3.224,-.5,3.18,3.98)]:
         m.mesh([(x-w/2,y,z+h/2),(x+w/2,y,z+h/2),(x+w/2,y,z-h/2),(x-w/2,y,z-h/2)],[(0,1,2,3)],"print")
         m.prims[-1]["tile"] = i
+    # Painted lane names on the gaps between the fence prints.
+    for s,label in ((-1,"NEON LANE"),(1,"BENTO YARD")):
+        with m.at(-s*8.55,17.845*s,math.pi if s>0 else 0):
+            m.box(-1.4,1.4,1.08,1.88,0,.026,"paint",NAVY)
+            for h in (1.10,1.82): m.box(-1.39,1.39,h,h+.04,.026,.04,"paint",TEAL if s<0 else AMBER)
+            m.text(label,0,1.48,.05,.39,"+z","paint",CREAM)
     panel(m,4,-23.48,1.68,9.83,1.45,1.06,pi/2)
     panel(m,5,-21.9,1.61,5.13,2,1.25)
     panel(m,3,18.8,1.65,6.87,1.96,1.3,pi)

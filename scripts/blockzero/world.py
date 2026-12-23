@@ -28,10 +28,13 @@ CELLS = dict(covered_car=4, sofa_02=4, sofa_03=4, wild_rooibos_bush=4, quiver_tr
 
 class Mesh:
     """Loop-level mesh buffers with lightmap charts."""
-    def __init__(s): s.v, s.f, s.uv, s.lm, s.n, s.c, s.m, s.charts = [], [], [], [], [], [], [], []
+    def __init__(s): s.v, s.f, s.uv, s.lm, s.n, s.c, s.m, s.charts, s.panel = [], [], [], [], [], [], [], [], []
     def chart(s, w, h, density):
         s.charts.append((max(2, round(w * density)), max(2, round(h * density)))); return len(s.charts) - 1
-    def face(s, pts, uv, chart, cuv, normals, color, mat):
+    def face(s, pts, uv, chart, cuv, normals, color, mat, panel=None):
+        # Signed distances from a box face centre. The vertex shader can
+        # recover both half extents before interpolation, even on rotated boxes.
+        s.panel += panel or [(.5,.5)] * len(pts)
         if mats[mat] not in ("props", "foliage", "far", "print"): fu, fv = math.floor(min(u for u, _ in uv)), math.floor(min(v for _, v in uv)); uv = [((u - fu) / 32, (v - fv) / 32) for u, v in uv]
         b = len(s.v); s.v += [tuple(p) for p in pts]; s.f.append(tuple(range(b, b + len(pts))))
         s.uv += uv; s.lm += [(chart, u, v) for u, v in cuv]; s.n += [tuple(n) for n in normals]; s.c += [color] * len(pts); s.m.append(mat)
@@ -87,7 +90,8 @@ def box(M, p):
                 a0, b0 = pt[u] + p["uv"], pt[v] + p["uv"] * 3.1
                 if name == "planks" and w > h and axis != 1: a0, b0 = b0, a0
                 return ((b0 / k, a0 / k) if rotated(name) and axis != 1 else (a0 / k, b0 / k))
-            M.face([world(q[i]) for i in order], [tex(q[i]) for i in order], ch, [cuv[i] for i in order], [turn(n)] * 4, col, material(name))
+            panel = [(.5 + (q[i][u] - (lo[u]+hi[u])*.5)/72, .5 + (q[i][v] - (lo[v]+hi[v])*.5)/72) for i in order]
+            M.face([world(q[i]) for i in order], [tex(q[i]) for i in order], ch, [cuv[i] for i in order], [turn(n)] * 4, col, material(name), panel)
     if b <= 0: return
     # Chamfers borrow the light, colour and normals of the two faces they join.
     for i in range(3):
@@ -325,7 +329,7 @@ def split(M):
         for f, g, mi in zip(M.f, group, M.m):
             n = len(f)
             if g == name:
-                b = len(S.v); S.v += M.v[at:at + n]; S.uv += M.uv[at:at + n]; S.lm += M.lm[at:at + n]; S.n += M.n[at:at + n]; S.c += M.c[at:at + n]; S.f.append(tuple(range(b, b + n))); S.m.append(mi)
+                b = len(S.v); S.panel += M.panel[at:at+n]; S.v += M.v[at:at + n]; S.uv += M.uv[at:at + n]; S.lm += M.lm[at:at + n]; S.n += M.n[at:at + n]; S.c += M.c[at:at + n]; S.f.append(tuple(range(b, b + n))); S.m.append(mi)
             at += n
         out.append((name, S))
     return out
@@ -363,7 +367,7 @@ def prepare_textures(source, work):
     out = {}
     for name, (tex, _, px, _, tintable, _) in SURFACES.items():
         d, n = f"{source}/tex/{tex}_diff.jpg", f"{source}/tex/{tex}_nor.jpg"
-        if name in ("sand", "grass", "roof"): px = 512
+        if name in ("sand", "grass", "roof"): px = 448
         if os.path.exists(d):
             a = read_image(d)
             if tintable:  # neutral and bright so vertex tints read as true paint colours
@@ -371,7 +375,7 @@ def prepare_textures(source, work):
             elif name in ("asphalt", "sand"): a = a * 1.12
             elif name == "grass": a = (a * .62 + a.mean(2, keepdims=True) * .38) * (1.33, 1.4, 1.38) + .038
             out[name, "d"] = f"{work}/{name}_diff.webp"; webp(a, out[name, "d"], {"asphalt": 46, "sand": 52, "grass": 52, "roof": 48}.get(name, 70), [px, px])
-        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 88 if name in ("siding", "concrete", "laminate", "herring", "oak", "corrugated", "patio", "stucco") else 62, [384, 384] if name in ("grass", "sand", "fabric", "roof") else [512, 512])
+        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 88 if name in ("siding", "concrete", "laminate", "herring", "oak", "corrugated", "patio", "stucco") else 58, [320, 320] if name in ("grass", "sand", "fabric", "roof", "paving", "tile") else [512, 512])
     return out
 
 
@@ -420,7 +424,7 @@ def bake(objects, sky, m, lights, out, samples):
     w.node_tree.links.new(tc.outputs["Generated"], mp.inputs[0]); w.node_tree.links.new(mp.outputs[0], env.inputs[0]); w.node_tree.links.new(env.outputs[0], cl.inputs[6]); w.node_tree.links.new(cl.outputs[2], bg.inputs[0])
     lamps = []
     for l in lights:
-        d = bpy.data.lights.new("l", "AREA"); d.energy = l["power"] * 4.5; d.color = l["tint"]; d.size = l["size"]; q = bpy.data.objects.new("l", d); q.location = (l["p"][0], -l["p"][2], l["p"][1]); sc.collection.objects.link(q); lamps.append(q)
+        d = bpy.data.lights.new("l", "AREA"); d.energy = l["power"] * 3.15; d.color = l["tint"]; d.size = l["size"]; q = bpy.data.objects.new("l", d); q.location = (l["p"][0], -l["p"][2], l["p"][1]); sc.collection.objects.link(q); lamps.append(q)
     sd = bpy.data.lights.new("sun", "SUN"); sd.energy = m["sun"]["intensity"]; sd.color = m["sun"]["color"]; sd.angle = .02; sun = bpy.data.objects.new("sun", sd); dx, dy, dz = m["sun"]["dir"]; sun.rotation_euler = Vector((dx, -dz, dy)).to_track_quat("Z", "Y").to_euler(); sc.collection.objects.link(sun)
     bpy.ops.object.select_all(action="DESELECT"); [q.select_set(True) for q in objects[:2]]; bpy.context.view_layer.objects.active = objects[0]; total = None
     for name, sky_on, direct in (("sky", 1.0, True), ("bounce", 0.0, False)):
@@ -459,7 +463,7 @@ def build(source, out, work, samples=256, reuse=False):
     far_field(M); print("TOTAL faces", len(M.f), "charts", len(M.charts), "materials", mats)
     files = []
     for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 768)):
-        webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 66, "nor": 58, "arm": 42}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
+        webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 64, "nor": 52, "arm": 35}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
     tex = prepare_textures(source, work)
     tex["print", "d"] = work + "/murals.webp"
     subprocess.run(["python3", "-I", L.__file__, "--atlas", tex["print", "d"], source + "/font/Bebas.ttf"], check=True)
@@ -493,9 +497,13 @@ def build(source, out, work, samples=256, reuse=False):
         lm = np.zeros((len(S.lm), 2)); 
         for i, (c, u, v) in enumerate(S.lm): x, y, w, h = spots[c]; lm[i] = (x + min(1, max(0, u)) * w) / LM, 1 - (y + min(1, max(0, v)) * h) / LM
         uv = np.array(S.uv, np.float64); far = name == "far"
+        channels = {mat_index[k] for k in ("planks", "oak", "siding")}
+        panel = np.array(S.panel)
         for i, f in enumerate(S.f):
-            if mats[S.m[i]] in ("props", "foliage", "print"): uv[list(f), 1] = 1 - uv[list(f), 1]
-        W.mesh(name, S.v, S.n, S.f, S.m, None if far else uv, None if far else lm, S.c)
+            # Paint is untextured, so store the panel dimensions directly in UV0.
+            if mats[S.m[i]] == "paint": uv[list(f)] = panel[list(f)]
+            elif mats[S.m[i]] in ("props", "foliage", "print"): uv[list(f), 1] = 1 - uv[list(f), 1]
+        W.mesh(name, S.v, S.n, S.f, S.m, None if far else uv, None if far else lm, S.c, panels=(channels,panel) if name == "world" else None)
     for q in W.stats: print("MESH", *q)
     W.save(work + "/world_raw.glb")
     info.pop("skyturn"); info.pop("skylevel"); json.dump(info, open(out + "/manifest.json", "w"), separators=(",", ":"))
