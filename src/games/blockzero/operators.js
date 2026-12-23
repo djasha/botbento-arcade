@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { patchMaterial } from "./world.js";
 import { STAND } from "./sim.js";
+import { armOf, isPistol } from "./arms.js";
+import { GUNS } from "./weapons.js";
 
 export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10], css: "#ff7a3d" }, { name: "Bravo", tint: [.05, .52, .56], glow: [.10, .92, 1], css: "#2fd6e0" }];
 const FREE = [[1, .30, .13], [.05, .52, .56], [.92, .62, .10], [.36, .28, .78], [.20, .58, .22], [.82, .16, .40], [.62, .60, .56], [.12, .30, .72]];
@@ -82,10 +84,10 @@ export function createOperators({ scene, pack, rig, capacity = 32, bodies = 8 })
 
   // Held guns: one instanced mesh per type.
   const held = new Map(), local = new THREE.Matrix4(), gunMaterial = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }), rig, { key: "lite", paint: true });
-  for (const id of ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "frag", "knife", "holo", "scope", "suppressor"]) {
-    const src = pack?.lite?.getObjectByName(id); let g, m = gunMaterial, base = new THREE.Matrix4();
+  for (const id of [...GUNS, "frag", "knife", "holo", "scope", "suppressor"]) {
+    const src = pack?.lite?.getObjectByName(id) ?? pack?.lite?.getObjectByName(armOf(id).like); let g, m = gunMaterial, base = new THREE.Matrix4();
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base = src.matrixWorld.clone(); }
-    else { if (["holo", "scope", "suppressor", "knife"].includes(id)) continue; const long = id === "frag" ? .07 : ["m9", "vectors"].includes(id) ? .24 : .74; g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28); m = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 }); }
+    else { if (["holo", "scope", "suppressor", "knife"].includes(id)) continue; const long = id === "frag" ? .07 : isPistol(id) ? .24 : .74; g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28); m = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 }); }
     const im = new THREE.InstancedMesh(g, m, total); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = false; im.receiveShadow = true; group.add(im); held.set(id, { im, base });
   }
   const place = (id, matrix) => { const h = held.get(id); if (h && h.im.count < total) h.im.setMatrixAt(h.im.count++, local.multiplyMatrices(matrix, h.base)); };
@@ -146,7 +148,7 @@ export function createOperators({ scene, pack, rig, capacity = 32, bodies = 8 })
     // Head looks along the aim.
     qa.setFromAxisAngle(X, -pitch * .85); world[5].copy(world[4]).slerp(qa, .85); solveHead();
     // Gun pose in model space (muzzle -z in gun space, model faces +z: half turn).
-    const hold = HOLD[e.gun] ?? HOLD.bx14, pistol = e.gun === "m9" || e.gun === "vectors", up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
+    const hold = HOLD[e.gun] ?? HOLD[armOf(e.gun).like] ?? HOLD.bx14, pistol = isPistol(e.gun), up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
     gunP.set(pistol ? -.055 : -.095, (pistol ? -.155 : -.165 - (1 - a.ads) * .035) - (e.gun === "koi9" ? .075 : 0), pistol ? .44 : e.gun === "koi9" ? .34 : .20).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
     gunQ.setFromAxisAngle(X, -pitch - r * .035); let roll = 0, yawG = 0;
     if (up > .01) { const m = pistol ? .5 : 1; gunQ.multiply(qb.setFromAxisAngle(X, up * .62 * m)); yawG = up * .72 * m; gunP.lerp(va.set(-.13, 0, .24).add(pos[3]).add(vb.set(0, -.06, 0)), up * .85); }
@@ -184,8 +186,8 @@ export function createOperators({ scene, pack, rig, capacity = 32, bodies = 8 })
       for (const e of entities) {
         let a = actors.get(e.id); if (!a) actors.set(e.id, a = fresh()); if (!e.alive) { a.seen = 0; a.w = {}; continue; } if (e.id === hidden) { a.seen = 0; weigh(a, e, dt); continue; } if (count >= capacity) break;
         pose(e, a, dt, time); rootQ.setFromAxisAngle(Y, e.yaw + Math.PI); root.compose(rootP.set(e.x, e.y, e.z), rootQ, one); write(count, root); stamp(count, e.team, ffa, e.shield > 0 ? .55 + Math.sin(time * 14) * .45 : 1); count++;
-        gun.premultiply(root); const drop = e.throwing > 0 && false; if (!drop) { place(e.gun, gun); if (e.fit) { const s = pack?.lite && SOCKET[e.gun]; if (s) { if (e.fit.optic === "holo" || e.fit.optic === "reflex") place("holo", mb.makeTranslation(...s.optic).premultiply(gun)); else if (e.fit.optic === "scope" && e.gun !== "longbow") place("scope", mb.makeTranslation(...s.optic).premultiply(gun)); if (e.fit.muzzle === "suppressor") place("suppressor", mb.makeTranslation(...s.muzzle).premultiply(gun)); } } }
-        const s = SOCKET[e.gun] ?? SOCKET.bx14; a.muzzle.set(...s.muzzle).applyMatrix4(gun); a.eject.set(...s.eject).applyMatrix4(gun); a.seen = 1;
+        gun.premultiply(root); const drop = e.throwing > 0 && false; if (!drop) { place(e.gun, gun); if (e.fit) { const s = armOf(e.gun).sockets; if (pack?.lite) { if (e.fit.optic === "holo" || e.fit.optic === "reflex") place("holo", mb.makeTranslation(...s.optic).premultiply(gun)); else if (e.fit.optic === "scope" && !s.native) place("scope", mb.makeTranslation(...s.optic).premultiply(gun)); if (e.fit.muzzle === "suppressor") place("suppressor", mb.makeTranslation(...s.muzzle).premultiply(gun)); } } }
+        const s = armOf(e.gun).sockets; a.muzzle.set(...s.muzzle).applyMatrix4(gun); a.eject.set(...s.eject).applyMatrix4(gun); a.seen = 1;
       }
       for (let i = corpses.length - 1; i >= 0; i--) {
         const c = corpses[i]; c.age += dt; if (c.age > 9) { corpses.splice(i, 1); continue; }
@@ -200,12 +202,3 @@ export function createOperators({ scene, pack, rig, capacity = 32, bodies = 8 })
     dispose() { texture.dispose(); material.dispose(); mesh.customDepthMaterial.dispose(); inst.dispose(); if (!map) geometry.dispose(); gunMaterial.dispose(); for (const h of held.values()) h.im.dispose(); group.removeFromParent(); },
   };
 }
-/** Gun-space sockets shared by the first- and third-person models. */
-export const SOCKET = {
-  bx14: { muzzle: [0, .0745, -.61], optic: [0, .1065, -.067], iron: [-.0005, .1295, .003], under: [0, .0425, -.287], eject: [.026, .075, -.117], laser: [.031, .074, -.342], left: [0, .043, -.287], mag: [0, -.055, -.147] },
-  koi9: { muzzle: [0, .1095, -.2185], optic: [0, .191, -.0519], iron: [0, .219, .1274], under: [0, .047, -.1254], eject: [.0213, .1009, .1882], laser: [.0252, .1137, -.0911], left: [0, .0274, -.096], mag: [0, -.1, .198] },
-  breach12: { muzzle: [0, .0851, -.7542], optic: [0, .1097, -.0834], iron: [0, .1251, -.0275], under: [0, .0292, -.3199], eject: [.024, .0748, -.1393], laser: [.021, .0576, -.4833], left: [0, .0327, -.3242], mag: [0, .0361, -.1221] },
-  longbow: { muzzle: [0, .0967, -.798], optic: [0, .1241, -.1107], iron: [0, .1555, -.0233], native: [0, .1852, .0944], under: [0, .028, -.3495], eject: [.0256, .0839, -.1223], laser: [.0233, .0606, -.3786], left: [0, .0303, -.2912], mag: [0, -.0093, -.1456] },
-  m9: { muzzle: [0, .0228, -.1986], optic: [0, .0398, -.0438], iron: [0, .0408, .0007], under: [0, -.0212, -.0915], eject: [.012, .0371, -.065], laser: [0, 0, -.1074], left: [-.004, -.0583, .0198], mag: [0, -.106, .0092] },
-  vectors: { muzzle: [0, .0527, -.1837], optic: [0, .0942, .0234], iron: [0, .1059, .0877], under: [0, .0164, -.0965], eject: [.0181, .072, -.0146], laser: [.0193, .0339, -.0907], left: [0, .0135, -.1024], mag: [0, -.1357, -.0058] },
-};

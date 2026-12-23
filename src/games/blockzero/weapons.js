@@ -99,7 +99,7 @@ export function cleanLoadout(value = {}) {
   if (SECONDARIES.includes(value?.secondary)) base.secondary = value.secondary;
   for (const id of Object.keys(base.builds)) {
     base.builds[id] = cleanBuild(id, value?.builds?.[id]);
-    if (CAMOS.some(c => c.id === value?.camos?.[id])) base.camos[id] = value.camos[id];
+    if (/^[a-z]{2,16}$/.test(value?.camos?.[id])) base.camos[id] = value.camos[id];
   }
   return base;
 }
