@@ -214,7 +214,7 @@ test("public edge hits preserve MIME, browser TTL and CORS, refresh stale media 
   await settle();
   assert.notEqual(await (await request(path)).text(),old);
   const prior=reads;
-  for (const init of [{method:"HEAD"},{headers:{Cookie:"session=x"}},{headers:{Authorization:"Bearer private"}},{headers:{Range:"bytes=1-2"}}])
+  for (const init of [{method:"HEAD"},{headers:{Cookie:"session=x"}},{headers:{Authorization:"test"}},{headers:{Range:"bytes=1-2"}}])
     await request(path,init);
   for (const other of ["/v1/fps/profile","/index.html",path+"?secret=1",path+"?v=0123456789abcdef&x=y"]) await request(other);
   assert.equal(reads,prior);
