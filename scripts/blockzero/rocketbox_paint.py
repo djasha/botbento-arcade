@@ -86,6 +86,9 @@ def uniform(i, key, rgba, nor, rng):
                 else [(67, 267, 106, 325, -41, 0), (405, 267, 444, 325, 41, 0), (238, 293, 246, 330, -17, 0)]
             )
         )
+        if key == "body":
+            # The rear carrier has a second, inverted name tape under the collar.
+            cuts.append((241, 182, 270, 192, 0, 18))
         for x, y, r, b, dx, dy in cuts:
             for a in (rgba, nor):
                 a[y * h // 512 : b * h // 512, x * w // 512 : r * w // 512] = a[
@@ -95,29 +98,25 @@ def uniform(i, key, rgba, nor, rng):
     lum = rgb.mean(2)
     # Retain broad contact shadows and fine stitching, attenuate the ACU mid-band.
     blur = lambda s: cv2.GaussianBlur(lum, (0, 0), s)
-    value = (0.64 * blur(5) + 0.36 * lum + 0.55 * (lum - blur(1.2))) / 116
+    value = (0.83 * blur(5) + 0.17 * lum + 0.62 * (lum - blur(1.2))) / 116
     shirt, webbing = [
-        ([100, 112, 78], [63, 72, 52]),
-        ([172, 132, 91], [113, 64, 43]),
+        ([95, 105, 81], [63, 72, 52]),
+        ([140, 120, 99], [102, 65, 50]),
         ([65, 72, 80], [44, 48, 50]),
-        ([56, 79, 66], [110, 91, 66]),
+        ([62, 79, 69], [110, 91, 66]),
     ][i]
     y, x = np.indices((h, w))
     vest = (x > 310) & (x < 714) & (y < 735) if key == "body" else np.ones((h, w), bool)
     dye = np.where(vest[:, :, None], webbing, shirt)
     field = sum(
         cv2.resize(rng.normal(size=(s, s)), (w, h), interpolation=cv2.INTER_CUBIC) * a
-        for s, a in [(14 + i * 3, 1), (39, 0.55), (86, 0.27)]
+        for s, a in [(26 + i * 2, 1), (66, 0.54), (156, 0.32)]
     )
-    pattern = np.select([field > 0.92, field < -0.68], [1.28, 0.69], 1.0)
-    value *= np.where(vest, 0.92 + 0.08 * pattern, pattern)
+    pattern = np.select([field > 0.92, field < -0.68], [1.18, 0.81], 1.0)
+    value *= np.where(vest, 1.0, pattern)
+    if key == "equipment":
+        value = (blur(8) + 0.8 * (lum - blur(1.7))) / 116
     if key == "body":
-        # Both shoulder pocket panels, front and rear webbing.
-        sleeve = ((x < 261) | (x > 763)) & (y > (509 if i == 3 else 556)) & (y < (592 if i == 3 else 638))
-        panel = (abs(x - 512) < 132) & (((y > 565) & (y < 651)) | ((y > 146) & (y < 231)))
-        mask = panel | sleeve
-        rgba[mask, 3] = 255
-        dye[mask] = [185, 185, 185]
         # Keep the suede quarters and laces separate from the printed fatigues.
         boots = (y > 873) & (abs(x - 512) > 98) & (abs(x - 512) < 300)
         dye[boots] = [[84, 68, 51], [101, 75, 52], [42, 40, 38], [72, 55, 41]][i]
@@ -127,6 +126,51 @@ def uniform(i, key, rgba, nor, rng):
             dye[skin] = [146, 96, 69]
             rgba[skin, 3] = 90
     rgba[:, :, :3] = np.clip(value[:, :, None] * dye, 0, 255)
+
+
+def trims(i):
+    """Four small continuous charts in the spare scarf slot."""
+    y, x = np.indices((512, 512))
+    cloth = np.full((512, 512, 4), 128.0, float)
+    cloth[:, :, :3] = [39, 39, 38]
+    thread = 3 * np.sin(0.85 * x) + 3 * np.sin(0.72 * y + 0.21 * x)
+    for top, h in [(128, 112), (240, 80)]:
+        v = y - top
+        edge = np.minimum(v, h - 1 - v)
+        if top == 240:
+            edge = np.minimum(edge, np.minimum(x // 3, (511 - x) // 3))
+        field = edge >= 8
+        cloth[field, :3] = [[123, 130, 94], [170, 140, 106], [105, 116, 124], [131, 119, 86]][i]
+        cloth[field, 3] = 255
+        cloth[(edge == 4) & (x % 9 < 6), :3] = 145
+        cloth[(edge == 9) | (edge == 11), :3] *= 0.6
+        if top == 128:
+            stripe = abs(v - 68 - abs(x % 48 - 24) * 0.55) < 3
+            cloth[stripe, :3] = [222, 211, 180]
+            cloth[stripe, 3] = 128
+            cloth[field, :3] *= (1 + 0.09 * np.sin(0.055 * x[field]) + 0.05 * np.cos(0.12 * x[field]))[
+                :, None
+            ]
+    # Suede shaft with double stitching, eyelets and crossed cord.
+    leather = np.array([[84, 68, 51], [101, 75, 52], [42, 40, 38], [72, 55, 41]][i])
+    u = abs(x - 256)
+    v = y - 320
+    shaft = v >= 0
+    cloth[shaft, :3] = leather
+    cloth[shaft, :3] *= (
+        0.93 + 0.08 * np.sin(x[shaft] * 0.076) + 0.045 * np.sin(y[shaft] * 0.25 + x[shaft] * 0.08)
+    )[:, None]
+    cloth[shaft & (u < 48), :3] *= 0.63
+    cloth[shaft & ((v < 22) | (abs(u - 52) < 5) | (u > 220)), :3] *= 0.58
+    cloth[shaft & ((v == 15) | (u == 60)) & ((x + y) % 9 < 6), :3] *= 1.6
+    ring = np.hypot(u - 44, v % 36 - 18)
+    cloth[shaft & (ring < 10), :3] = 36
+    cloth[shaft & (abs(ring - 8) < 1.5), :3] = 135
+    lace = np.minimum(abs((v + 0.41 * u) % 36 - 18), abs((v - 0.41 * u) % 36 - 18))
+    cloth[shaft & (u < 45) & (lace < 6), :3] = 26
+    cloth[shaft & (u < 45) & (lace < 3), :3] = leather * 1.32
+    cloth[:, :, :3] += thread[:, :, None]
+    return Image.fromarray(np.uint8(np.clip(cloth, 0, 255)))
 
 
 def paint(src, out, hands):
@@ -146,11 +190,7 @@ def paint(src, out, hands):
             if key in ("scarf", "trim"):
                 # One of the two fabric charts is available for the wrist welt.
                 if (key == "scarf") == (i == 0):
-                    y0, x0 = np.indices((h, w))
-                    rib = 3 * np.sin(0.56 * x0) + 2 * np.cos(0.14 * y0)
-                    rib += 15 * ((abs(abs(y0 - 256) - 121) < 4) & (x0 % 11 < 7))
-                    rgb = np.array([40, 41, 39]) + rib[:, :, None]
-                    atlas.paste(Image.fromarray(np.uint8(np.dstack([rgb, np.full((h, w), 128)]))), at)
+                    atlas.paste(trims(i), at)
                     continue
                 a = np.zeros((512, 512, 9))
                 woven(a, "tatreez" if key == "trim" else "keffiyeh", rng)
@@ -180,9 +220,15 @@ def paint(src, out, hands):
     field = Image.new("RGB", (1280, 1280))
     for i in range(4):
         im = Image.open(hands / f"hands_{i}.webp")
-        field.paste(
-            im.convert("RGB").resize((640, 640), Image.Resampling.LANCZOS), (640 * (i % 2), 640 * (i // 2))
-        )
+        # Cover the exposed wrist and fingertips in the third-person atlas.
+        pixels = np.array(im.convert("RGB").resize((640, 640), Image.Resampling.LANCZOS), dtype=float)
+        y, x = np.indices((640, 640))
+        # The same UV layout is shared by every kit. Sample it once to avoid
+        # mistaking the sand fabric for skin on the engineer.
+        if i == 0:
+            skin = (pixels[:, :, 0] - pixels[:, :, 1] > 23) & (y < 482)
+        pixels[skin] = np.clip(pixels[skin].mean(1)[:, None] / 155, 0.42, 1.4) * [42, 42, 41]
+        field.paste(Image.fromarray(np.uint8(pixels)), (640 * (i % 2), 640 * (i // 2)))
     field.save(out / "field.webp", quality=90, method=5)
     for name, quality in [("nor", 83), ("arm", 80)]:
         im = Image.open(hands / f"hands_{name}.webp")

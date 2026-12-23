@@ -135,6 +135,9 @@ def bake_grips(W, src, work):
                 m = Matrix.Identity(4)
                 if parent >= 0:
                     curl, spread = np.radians(angles[b])
+                    # Seat the little finger against the rifle grip below the ring finger.
+                    if name == "bx14_right" and b in (17, 18):
+                        curl += math.radians(15)
                     m = (
                         matrices[parent]
                         @ Matrix.Translation(heads[b])
@@ -197,7 +200,7 @@ def cuff(i, bind, wrist, far):
         for j in range(steps + 1):
             a = j * math.tau / steps
             v.append(bind[wrist] + [side * x, r * math.cos(a), side * r * math.sin(a)])
-            uv.append([0.04 + 0.92 * j / steps, 0.05 + 0.90 * k / (len(rows) - 1)])
+            uv.append([0.04 + 0.92 * j / steps, 0.01 + 0.215 * k / (len(rows) - 1)])
             if j and k:
                 b = len(v) - 1
                 c = b - steps - 1
@@ -205,6 +208,85 @@ def cuff(i, bind, wrist, far):
     w = np.zeros((len(v), 22))
     w[:, wrist - 1] = 1
     return np.array(v), np.array(f), atlas_uv(i, "scarf" if i == 0 else "trim", uv), w
+
+
+def kit(i, body, far):
+    """Fit sewn pieces to the posed garment, then bind them to the underlying segment."""
+    from mathutils.bvhtree import BVHTree
+
+    p, f, _, _ = body
+    surface = BVHTree.FromPolygons(p * 0.001, f, all_triangles=True)
+    v, uv, faces, weights = [], [], [], []
+
+    def grid(rows, cols, chart, point, bone, reverse=False):
+        for r in range(rows + 1):
+            for c in range(cols + 1):
+                u, t = c / cols, r / rows
+                v.append(point(u, t))
+                uv.append([0.004 + 0.992 * u, (chart[0] + 2 + (chart[1] - 4) * t) / 512])
+                weights.append(bone)
+                if r and c:
+                    b = len(v) - 1
+                    a = b - cols - 1
+                    pair = [(a - 1, a, b), (a - 1, b, b - 1)]
+                    faces.extend([tri[::-1] for tri in pair] if reverse else pair)
+
+    for side, arm in [(1, 7), (-1, 15)]:
+
+        def band(u, t):
+            x = 0.298 + 0.071 * t
+            a = math.tau * u
+            ray = Vector((0, math.cos(a), side * math.sin(a)))
+            center = Vector((side * x, 1.445, -0.065))
+            hit = surface.ray_cast(center + ray * 0.114, -ray, 0.09)[0]
+            radius = min(0.103, max(0.063, (hit - center).length if hit else 0.072))
+            return center + ray * (radius + (0.009 if far else 0.005))
+
+        first = len(v)
+        grid(1 if far else 5, 10 if far else 28, (128, 112), band, arm)
+        if not far:
+            rings = np.array(v[first:]).reshape(6, 29, 3)[:, :28]
+            smooth = 0.5 * rings + 0.25 * (np.roll(rings, 1, 1) + np.roll(rings, -1, 1))
+            smooth[:, :, 1:] = 0.5 * smooth[:, :, 1:] + 0.5 * np.mean(smooth[:, :, 1:], axis=0)
+            smooth[:, :, 1:] = [1.445, -0.065] + (smooth[:, :, 1:] - [1.445, -0.065]) * 1.035
+            v[first:] = list(np.concatenate([smooth, smooth[:, :1]], 1).reshape(-1, 3))
+
+        def shaft(u, t):
+            a = math.tau * (u - 0.5)
+            h = 0.215 - 0.148 * t
+            r = 0.065 - 0.009 * t + 0.005 * math.exp(-(((t - 0.09) / 0.08) ** 2))
+            return (side * 0.089 + r * math.sin(a), h, -0.037 + 0.008 * t + r * 1.11 * math.cos(a))
+
+        grid(2 if far else 5, 8 if far else 20, (320, 192), shaft, arm + 4, True)
+    # Place the front patch below the longer point of Dima’s scarf.
+    chest = 1.282 if i == 1 else 1.365
+    for side, width, height, y0 in [(1, 0.109, 0.054, chest), (-1, 0.20, 0.08, 1.345)]:
+
+        def patch(u, t):
+            x = (u - 0.5) * width
+            y = y0 + (0.5 - t) * height
+            return (x, y, side * (depth - 0.014 * (2 * u - 1) ** 2))
+
+        # Sample the carrier once per panel to avoid conforming to tiny buckles.
+        depths = []
+        for x in np.linspace(-width * 0.46, width * 0.46, 9):
+            for y in np.linspace(y0 - height * 0.45, y0 + height * 0.45, 5):
+                hit = surface.ray_cast((x, y, 0.32 * side), (0, 0, -side), 0.32)[0]
+                if hit:
+                    depths.append(abs(hit.z) + 0.014 * (2 * x / width) ** 2)
+        depth = np.percentile(depths, 97) + 0.006
+        # Turn the binding down to meet the vest along the perimeter.
+        if not far:
+            for start, end in [((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 1)), ((0, 1), (0, 0))]:
+
+                def welt(u, t):
+                    a, b = np.array(start) * (1 - u) + np.array(end) * u
+                    x, y, z = patch(a, b)
+                    return (x * (1 - 0.16 * t), y + (y0 - y) * t * 0.15, z - side * 0.06 * t)
+
+                grid(1, 8 if start[1] == end[1] else 1, (240, 5), welt, 3, side == -1)
+        grid(1, 3 if far else 8, (240, 80), patch, 3, side == 1)
+    return np.array(v), np.array(faces), atlas_uv(i, "scarf" if i == 0 else "trim", uv), np.eye(22)[weights]
 
 
 def scarf(i, far):
@@ -359,6 +441,18 @@ def avatar(src, i, portrait, bind):
             v[ids, 2] += 0.007 * jaw * np.clip(v[ids, 2] / 0.075, 0, 1)
             v[ids, 0] *= 1 + 0.06 * jaw
         if key == "body":
+            # Blouse the trouser hem over the suede shaft.
+            for side in (-1, 1):
+                ids = np.unique(f)
+                leg = ids[(side * v[ids, 0] > 0) & (v[ids, 1] < 0.28) & (v[ids, 1] > 0.065)]
+                h = v[leg, 1]
+                center = np.array([side * 0.089, -0.037])
+                delta = v[leg, ::2] - center
+                ratio = np.minimum(1, 0.054 / np.maximum(0.001, np.linalg.norm(delta, axis=1)))
+                taper = np.clip((0.23 - h) / 0.024, 0, 1) * np.clip((h - 0.065) / 0.055, 0, 1)
+                v[leg, ::2] += (
+                    delta * (taper * (ratio - 1) + 0.13 * np.exp(-(((h - 0.237) / 0.016) ** 2)))[:, None]
+                )
             # Fold the high collar underneath the draped cotton.
             ids = np.unique(f)
             collar = ids[(v[ids, 1] > 1.49) & (abs(v[ids, 0]) < 0.115)]
@@ -469,10 +563,11 @@ def build(source, out, work, pack, reuse):
         meshes = [avatar(src, i, h, np.array(moves["bind"])) for h in (False, True)]
         for far in (False, True):
             parts = []
-            for data, budget in zip(meshes, (1780, 745) if far else (11500, 5400)):
+            for data, budget in zip(meshes, (1690, 716) if far else (11500, 5400)):
                 v, f, uv, w = reduce_mesh(*data, budget)
                 parts.append((v * 0.001, f, uv, w))
             parts.append(scarf(i, far))
+            parts.append(kit(i, meshes[0], far))
             parts.extend(cuff(i, np.array(moves["bind"]), wrist, far) for wrist in (9, 17))
             emit(writer, mat, moves, "look" + str(i) + ("_far" if far else ""), parts)
     bake_grips(writer, src, work)

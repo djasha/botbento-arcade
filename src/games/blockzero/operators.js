@@ -150,7 +150,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // Alpha below .2 cuts out hair cards, .35 marks skin, .5 is cloth and
   // the upper half dyes the woven identification panels.
   const mask = map ? "vec4 texel=texture2D(map,vMapUv);if(texel.a<.2)discard;float m=clamp((texel.a-.51)*2.05,0.,1.);diffuseColor.rgb*=texel.rgb;" : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio), team: mask + "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*1.35;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);" });
+  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio), team: mask + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);") });
   material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;";
   material.userData.after = shader => {
     skinShader(shader, uniforms);
@@ -159,7 +159,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
-      totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*.78));`);
+      totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*1.04));`);
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       #include <normal_fragment_maps>
       // Filter the twill at grazing angles and fade before it can shimmer.
@@ -703,8 +703,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
           if (c.y === c.floor) c.vy = 0;
         }
         if (moves) {
-          // Trim the standing lead-in from the long kneeling fall.
-          const t = c.clip === "deathA" ? 1.32+c.age*1.98 : c.age*1.35;
+          // Skip the lead-in and finish each fall by the last grounded key at 1.1 s.
+          const t = c.clip === "deathA" ? 1.44+c.age*2.9 : c.age*(c.clip === "deathB" ? 1.6 : 2.06);
           mixClip(c.clip, t, 1); end(); solve();
         } else { gait({ phase: 0, speed: 0, low: 0 }); solve(); }
         if (c.start && c.age < .18) {

@@ -35,8 +35,9 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     const id = next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     scene.environmentIntensity = next.weapon ? 1.5 : .73;
-    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [3.15, .82, 3.4, 2.7];
+    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [3.15, 1.14, 3.4, .9];
     lights.forEach((light, i) => { light.intensity = powers[i]; });
+    lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2);
     if (next.weapon) {
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
