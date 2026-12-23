@@ -1,0 +1,217 @@
+// Static world collision. Colliders are yawed boxes (kind 0) or wedges rising
+// along local +x (kind 1), indexed by a uniform XZ grid. No dependencies, no
+// allocation per query, safe in Node and in the Worker.
+export const MAT = { concrete: 0, wood: 1, metal: 2, plaster: 3, glass: 4, dirt: 5, fabric: 6, clip: 7 };
+export const MAT_NAMES = Object.keys(MAT);
+const CELL = 2, STEP = 0.46;
+
+export function toCollider(c) {
+  if (Array.isArray(c)) {
+    if (Array.isArray(c[0])) return toCollider({ min: c[0], max: c[1], kind: c[2], mat: c[3] });
+    return [c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 0, c[7] || 0, c[8] || 0];
+  }
+  const mat = typeof c.mat === "string" ? MAT[c.mat] ?? 0 : c.mat ?? MAT[c.material] ?? 0;
+  const kind = c.kind === "ramp" || c.type === "ramp" ? 1 : Number(c.kind) || 0;
+  if (c.min && c.max) return [...c.min.map((v, i) => (v + c.max[i]) / 2), ...c.min.map((v, i) => (c.max[i] - v) / 2), c.yaw || 0, kind, mat];
+  const p = c.center ?? c.p ?? c.pos, h = c.half ?? c.size?.map(v => v / 2);
+  return [...p, ...h, c.yaw || 0, kind, mat];
+}
+
+export function createCollision(source) {
+  const list = source.map(toCollider), n = list.length;
+  const cx = new Float64Array(n), cy = new Float64Array(n), cz = new Float64Array(n);
+  const hx = new Float64Array(n), hy = new Float64Array(n), hz = new Float64Array(n);
+  const co = new Float64Array(n), si = new Float64Array(n), kind = new Uint8Array(n), mat = new Uint8Array(n), stamp = new Uint32Array(n);
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, mark = 0;
+  const spans = [];
+  for (let i = 0; i < n; i++) {
+    const c = list[i];
+    cx[i] = c[0]; cy[i] = c[1]; cz[i] = c[2]; hx[i] = c[3]; hy[i] = c[4]; hz[i] = c[5];
+    co[i] = Math.cos(c[6]); si[i] = Math.sin(c[6]); kind[i] = c[7]; mat[i] = c[8];
+    const ex = Math.abs(co[i]) * hx[i] + Math.abs(si[i]) * hz[i], ez = Math.abs(si[i]) * hx[i] + Math.abs(co[i]) * hz[i];
+    spans.push([cx[i] - ex, cx[i] + ex, cz[i] - ez, cz[i] + ez]);
+    if (hx[i] < 45) { x0 = Math.min(x0, cx[i] - ex); x1 = Math.max(x1, cx[i] + ex); z0 = Math.min(z0, cz[i] - ez); z1 = Math.max(z1, cz[i] + ez); }
+  }
+  if (!Number.isFinite(x0)) { x0 = z0 = -1; x1 = z1 = 1; }
+  x0 -= 1; z0 -= 1; x1 += 1; z1 += 1;
+  const w = Math.ceil((x1 - x0) / CELL), d = Math.ceil((z1 - z0) / CELL), cells = Array.from({ length: w * d }, () => []);
+  const col = x => Math.max(0, Math.min(w - 1, Math.floor((x - x0) / CELL))), row = z => Math.max(0, Math.min(d - 1, Math.floor((z - z0) / CELL)));
+  const wide = [];
+  spans.forEach((s, i) => {
+    if (hx[i] >= 45) { wide.push(i); return; }
+    for (let r = row(s[2]); r <= row(s[3]); r++) for (let c = col(s[0]); c <= col(s[1]); c++) cells[r * w + c].push(i);
+  });
+  for (let i = 0; i < cells.length; i++) cells[i] = Uint16Array.from([...wide, ...cells[i]]);
+
+  const near = new Uint16Array(n);
+  function gather(x, z, r) {
+    let count = 0; mark++;
+    const c1 = col(x + r), r1 = row(z + r);
+    for (let a = row(z - r); a <= r1; a++) for (let b = col(x - r); b <= c1; b++) {
+      const cell = cells[a * w + b];
+      for (let k = 0; k < cell.length; k++) { const i = cell[k]; if (stamp[i] !== mark) { stamp[i] = mark; near[count++] = i; } }
+    }
+    return count;
+  }
+  // Top surface under a disc, or -Infinity when the disc misses the footprint.
+  function topAt(i, x, z, r) {
+    const dx = x - cx[i], dz = z - cz[i], lx = dx * co[i] - dz * si[i], lz = dx * si[i] + dz * co[i];
+    if (Math.abs(lx) > hx[i] + r || Math.abs(lz) > hz[i] + r) return -Infinity;
+    if (kind[i] === 0) return cy[i] + hy[i];
+    return cy[i] - hy[i] + 2 * hy[i] * Math.max(0, Math.min(1, (lx + hx[i]) / (2 * hx[i])));
+  }
+  function ground(x, y, z, r = 0.24, up = STEP, players = true) {
+    let best = -Infinity, count = gather(x, z, r);
+    for (let k = 0; k < count; k++) {
+      const i = near[k]; if (!players && mat[i] === 7) continue;
+      const t = topAt(i, x, z, r);
+      if (t <= y + up && t > best) best = t;
+    }
+    return best;
+  }
+  function ceiling(x, y, z, r = 0.24) {
+    let best = Infinity; const count = gather(x, z, r);
+    for (let k = 0; k < count; k++) {
+      const i = near[k]; if (topAt(i, x, z, r) === -Infinity) continue;
+      const b = cy[i] - hy[i];
+      if (b >= y && b < best) best = b;
+    }
+    return best;
+  }
+  // Pushes a standing cylinder out of walls. Returns true when it touched one.
+  const out = { x: 0, z: 0, nx: 0, nz: 0, hit: false };
+  function resolve(x, y, z, r, height, step = STEP) {
+    out.hit = false; out.nx = out.nz = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false; const count = gather(x, z, r + 0.02);
+      for (let k = 0; k < count; k++) {
+        const i = near[k];
+        if (cy[i] - hy[i] >= y + height || cy[i] + hy[i] <= y + step) continue;
+        const dx = x - cx[i], dz = z - cz[i], lx = dx * co[i] - dz * si[i], lz = dx * si[i] + dz * co[i];
+        const qx = Math.max(-hx[i], Math.min(hx[i], lx)), qz = Math.max(-hz[i], Math.min(hz[i], lz));
+        let px = lx - qx, pz = lz - qz, dist = Math.sqrt(px * px + pz * pz);
+        if (dist >= r) continue;
+        if (kind[i] === 1 && cy[i] - hy[i] + hy[i] * (qx + hx[i]) / hx[i] <= y + step) continue;
+        let push = r - dist;
+        if (dist > 1e-6) { px /= dist; pz /= dist; }
+        else {
+          const ax = hx[i] - Math.abs(lx), az = hz[i] - Math.abs(lz);
+          if (ax < az) { px = lx < 0 ? -1 : 1; pz = 0; push = ax + r; } else { px = 0; pz = lz < 0 ? -1 : 1; push = az + r; }
+        }
+        const wx = px * co[i] + pz * si[i], wz = -px * si[i] + pz * co[i];
+        x += wx * (push + 1e-4); z += wz * (push + 1e-4); out.nx = wx; out.nz = wz; out.hit = moved = true;
+      }
+      if (!moved) break;
+    }
+    out.x = x; out.z = z; return out;
+  }
+  // Moves a character. body: {x,y,z,vx,vy,vz,grounded,height}. Mutates it.
+  function move(body, dt, r = 0.36) {
+    const dx = body.vx * dt, dz = body.vz * dt, parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2)), step = body.grounded ? STEP : 0.3;
+    body.bumped = false;
+    for (let s = 0; s < parts; s++) {
+      const p = resolve(body.x + dx / parts, body.y, body.z + dz / parts, r, body.height, step);
+      if (p.hit) { body.bumped = true; const into = body.vx * p.nx + body.vz * p.nz; if (into < 0) { body.vx -= into * p.nx; body.vz -= into * p.nz; } }
+      const top = ground(p.x, body.y, p.z, 0.24, step);
+      // Refuse a step up that has no head room.
+      if (top > body.y + 0.02 && ceiling(p.x, top + 0.3, p.z, 0.24) < top + body.height) break;
+      body.x = p.x; body.z = p.z;
+      if (body.grounded && top > body.y) body.y = top;
+    }
+    const was = body.grounded, floor = ground(body.x, body.y, body.z, 0.24, was ? STEP : 0.3);
+    body.y += body.vy * dt; body.grounded = false; body.landed = 0;
+    if (body.vy <= 0 && (body.y <= floor || was && body.y - floor < 0.42)) {
+      if (!was) body.landed = -body.vy;
+      body.y = floor; body.vy = 0; body.grounded = true;
+    } else if (body.vy > 0) {
+      const roof = ceiling(body.x, body.y + 0.6, body.z, 0.24);
+      if (body.y + body.height > roof) { body.y = roof - body.height; body.vy = 0; }
+    }
+  }
+  // Ray against every collider. `glass` and `clip` choose whether those stop it.
+  const hit = { t: 0, nx: 0, ny: 0, nz: 0, index: -1, mat: 0 };
+  function test(i, ox, oy, oz, dx, dy, dz, max) {
+    const rx = ox - cx[i], ry = oy - cy[i], rz = oz - cz[i];
+    const lx = rx * co[i] - rz * si[i], lz = rx * si[i] + rz * co[i], vx = dx * co[i] - dz * si[i], vz = dx * si[i] + dz * co[i];
+    let a = 0, b = max, axis = -1, sign = 0;
+    const P = [lx, ry, lz], V = [vx, dy, vz], H = [hx[i], hy[i], hz[i]];
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(V[k]) < 1e-12) { if (Math.abs(P[k]) > H[k]) return -1; continue; }
+      const inv = 1 / V[k]; let t0 = (-H[k] - P[k]) * inv, t1 = (H[k] - P[k]) * inv, s = -1;
+      if (t0 > t1) { const q = t0; t0 = t1; t1 = q; s = 1; }
+      if (t0 > a) { a = t0; axis = k; sign = s; } if (t1 < b) b = t1;
+      if (a > b) return -1;
+    }
+    let nx = axis === 0 ? sign : 0, ny = axis === 1 ? sign : 0, nz = axis === 2 ? sign : 0;
+    if (kind[i] === 1) {
+      const k = hy[i] / hx[i], f = P[1] - k * P[0], g = V[1] - k * V[0]; // below the slope when f <= 0
+      if (f + g * a > 0) {
+        if (g >= 0) return -1;
+        const t = -f / g; if (t > b) return -1;
+        a = t; const l = Math.sqrt(1 + k * k); nx = -k / l; ny = 1 / l; nz = 0; axis = 1;
+      }
+    }
+    if (axis < 0) return -1; // started inside
+    hit.nx = nx * co[i] + nz * si[i]; hit.ny = ny; hit.nz = -nx * si[i] + nz * co[i];
+    return a;
+  }
+  function raycast(ox, oy, oz, dx, dy, dz, max = 200, glass = false, clip = false, any = false) {
+    mark++; hit.index = -1; hit.t = max;
+    let nx = 0, ny = 0, nz = 0, c = col(ox), r = row(oz);
+    const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+    const ix = Math.abs(dx) > 1e-12 ? 1 / Math.abs(dx) : Infinity, iz = Math.abs(dz) > 1e-12 ? 1 / Math.abs(dz) : Infinity;
+    let tx = ix === Infinity ? Infinity : (sx > 0 ? x0 + (c + 1) * CELL - ox : ox - x0 - c * CELL) * ix, tz = iz === Infinity ? Infinity : (sz > 0 ? z0 + (r + 1) * CELL - oz : oz - z0 - r * CELL) * iz;
+    for (let guard = 0; guard < 256; guard++) {
+      const cell = cells[r * w + c];
+      for (let k = 0; k < cell.length; k++) {
+        const i = cell[k]; if (stamp[i] === mark) continue; stamp[i] = mark;
+        if (mat[i] === 4 && !glass || mat[i] === 7 && !clip) continue;
+        const t = test(i, ox, oy, oz, dx, dy, dz, hit.t);
+        if (t >= 0 && t < hit.t) { hit.t = t; hit.index = i; nx = hit.nx; ny = hit.ny; nz = hit.nz; if (any) return hit; }
+      }
+      const next = Math.min(tx, tz);
+      if (next > hit.t) break;
+      if (tx < tz) { c += sx; tx += CELL * ix; if (c < 0 || c >= w) break; } else { r += sz; tz += CELL * iz; if (r < 0 || r >= d) break; }
+    }
+    if (hit.index < 0) return null;
+    hit.nx = nx; hit.ny = ny; hit.nz = nz; hit.mat = mat[hit.index];
+    return hit;
+  }
+  function clear(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    return l < 1e-6 || !raycast(ax, ay, az, dx / l, dy / l, dz / l, l, false, false, true);
+  }
+  function blocked(x, y, z, r, height) {
+    const count = gather(x, z, r);
+    for (let k = 0; k < count; k++) {
+      const i = near[k]; if (cy[i] - hy[i] >= y + height || cy[i] + hy[i] <= y + STEP) continue;
+      const dx = x - cx[i], dz = z - cz[i], lx = dx * co[i] - dz * si[i], lz = dx * si[i] + dz * co[i];
+      const qx = Math.max(-hx[i], Math.min(hx[i], lx)), px = lx - qx, pz = lz - Math.max(-hz[i], Math.min(hz[i], lz));
+      if (px * px + pz * pz >= r * r) continue;
+      if (kind[i] === 1 && cy[i] - hy[i] + hy[i] * (qx + hx[i]) / hx[i] <= y + STEP) continue;
+      return true;
+    }
+    return false;
+  }
+  return { count: n, list, ground, ceiling, resolve, move, raycast, clear, blocked, material: i => mat[i] };
+}
+
+// Ray against a vertical capsule (ax,az from y0 to y1). Returns distance or -1.
+export function rayCapsule(ox, oy, oz, dx, dy, dz, x, y0, y1, z, r) {
+  const px = ox - x, pz = oz - z, a = dx * dx + dz * dz, b = px * dx + pz * dz, c = px * px + pz * pz - r * r;
+  let best = -1;
+  if (a > 1e-9) {
+    const q = b * b - a * c;
+    if (q < 0) return -1;
+    const t = (-b - Math.sqrt(q)) / a, y = oy + dy * t;
+    if (t >= 0 && y >= y0 && y <= y1) best = t;
+  }
+  for (const y of [y0, y1]) { const t = raySphere(ox, oy, oz, dx, dy, dz, x, y, z, r); if (t >= 0 && (best < 0 || t < best)) best = t; }
+  return best;
+}
+export function raySphere(ox, oy, oz, dx, dy, dz, x, y, z, r) {
+  const px = ox - x, py = oy - y, pz = oz - z, b = px * dx + py * dy + pz * dz, c = px * px + py * py + pz * pz - r * r;
+  if (c <= 0) return 0;
+  const q = b * b - c; if (q < 0) return -1;
+  const t = -b - Math.sqrt(q); return t >= 0 ? t : -1;
+}

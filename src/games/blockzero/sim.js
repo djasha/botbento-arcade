@@ -1,0 +1,401 @@
+// Deterministic match simulation. One 1/60 s tick moves every combatant, fires
+// weapons, resolves hits and runs the mode rules. Shared by live play, replays,
+// bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
+import { rayCapsule, raySphere } from "./collision.js";
+import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
+import { createBrain, SKILLS } from "./bots.js";
+
+export const TICK = 1 / 60;
+export const BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
+export const MODES = {
+  tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 50 eliminations.", teams: true, size: 12, seconds: 420, goal: 50 },
+  ffa: { id: "ffa", name: "Free-for-All", short: "FFA", note: "8 players. First to 25.", teams: false, size: 8, seconds: 360, goal: 25 },
+  hardpoint: { id: "hardpoint", name: "Hardpoint", short: "HP", note: "6v6. Hold the moving zone to 200.", teams: true, size: 12, seconds: 420, goal: 200 },
+};
+export const ZONE_SECONDS = 45;
+export const STREAKS = [
+  { id: "uav", name: "UAV Sweep", need: 3, seconds: 20 }, { id: "overclock", name: "Overclock", need: 5, seconds: 12 }, { id: "orbital", name: "Orbital Strike", need: 7 },
+];
+export const STAND = 1.82, CROUCH = 1.24, SLIDE = 0.98, GRAVITY = 17, JUMP = 5.7;
+export const eyeOf = h => h - 0.17;
+const NAMES = ["Vex", "Kira", "Nova", "Apex", "Rex", "Echo", "Talon", "Jade", "Drift", "Yuki", "Ember", "Jet", "Onyx", "Sora", "Flint"];
+const LOADS = [["bx14", "holo", "foregrip"], ["koi9", "holo", "laser"], ["longbow", "scope", "none"], ["bx14", "reflex", "angled"], ["breach12", "iron", "none"], ["koi9", "iron", "none"], ["bx14", "holo", "none"]];
+const TAU = Math.PI * 2;
+export const wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+export function random(seed) {
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", size, seconds, goal, player = {}, roster, passive = false } = {}) {
+  const rules = MODES[mode] ?? MODES.tdm, { collision: col, nav, manifest } = world, rng = random(seed), skill = SKILLS[difficulty] ?? SKILLS.standard;
+  const list = [], events = [], frags = [], strikes = [], mannequins = manifest.mannequins.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw * Math.PI / 180, head: true, hit: 0 }));
+  const state = {
+    mode: rules.id, rules, tick: 0, time: 0, seconds: seconds ?? rules.seconds, goal: goal ?? rules.goal, score: [0, 0], finished: false, winner: -1,
+    zone: 0, zoneLeft: ZONE_SECONDS, owner: -1, contested: false, sides: [0, 0], first: false, list, events, frags, strikes, mannequins, passive, damageTaken: 0,
+  };
+  const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
+
+  // Combatants -----------------------------------------------------------
+  function arm(p, loadout) {
+    p.loadout = cleanLoadout(loadout);
+    p.guns = [p.loadout.primary, p.loadout.secondary].map(id => {
+      const stats = tune(id, p.loadout.builds[id]); return { id, stats, mag: stats.mag, reserve: stats.reserve };
+    });
+  }
+  function combatant(id, o) {
+    const p = {
+      id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, landed: 0, bumped: false, height: STAND,
+      crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, speed: 0, step: 0, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
+      gun: 0, next: 0, swap: 0, wait: 0, reload: 0, reloadFor: 0, reloading: false, shells: 0, burst: 0, trigger: false, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, stab: false,
+      uav: 0, overclock: 0, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
+    };
+    arm(p, o.loadout); list.push(p); return p;
+  }
+  const count = clamp(size ?? rules.size, 2, 24), base = Math.floor(rng() * NAMES.length);
+  if (roster) roster.forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
+  else for (let i = 0; i < count; i++) {
+    const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i * 3 + base) % LOADS.length];
+    combatant(i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length], team: i % 2, bot: !human,
+      loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: i % 3 ? "m9" : "vectors", builds: { [g]: { optic, underbarrel: under } } } });
+  }
+  for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
+
+  const enemies = (a, b) => a !== b && a.team !== b.team;
+  function spawnPoint(p) {
+    let points = manifest.spawns.ffa;
+    if (rules.teams) {
+      // Teams keep their side until it is overrun, and a flip needs clear evidence.
+      const own = state.sides[p.team] ? 1 - p.team : p.team, pick = [manifest.spawns.alpha, manifest.spawns.bravo];
+      const pressure = pick[own].reduce((n, s) => n + list.filter(e => e.alive && enemies(p, e) && (e.x - s[0]) ** 2 + (e.z - s[2]) ** 2 < 36).length, 0);
+      if (state.time > 20 && pressure > pick[own].length * 1.5) { state.sides = state.sides.map(v => 1 - v); emit("flip", {}); }
+      points = pick[state.sides[p.team] ? 1 - p.team : p.team];
+    }
+    let best = points[0], score = -Infinity;
+    for (const s of points) {
+      let v = rng() * 4;
+      for (const e of list) if (e !== p && e.alive) {
+        const d = Math.hypot(e.x - s[0], e.z - s[2]);
+        if (!enemies(p, e)) { if (d < 1.4) v -= 60; continue; }
+        v += Math.min(d, 30) * (rules.teams ? 0.3 : 1);
+        if (d < 34 && col.clear(s[0], s[1] + 1.5, s[2], e.x, e.y + 1.5, e.z)) v -= 45 - d;
+      }
+      if (v > score) { score = v; best = s; }
+    }
+    return best;
+  }
+  function spawn(p) {
+    const s = spawnPoint(p);
+    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: s[3] * Math.PI / 180, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
+      gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, noise: 0, killer: null, firing: 0 });
+    for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
+    p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
+  }
+  function award(p, points, reason) { p.score += points; emit("score", { id: p.id, points, reason }); }
+
+  // Damage ---------------------------------------------------------------
+  function hurt(victim, attacker, amount, how, zone = "torso", at) {
+    if (!victim.alive || victim.shield > 0 && attacker !== victim || state.finished) return;
+    if (passive) return;
+    victim.hp -= amount; victim.hurt = 0;
+    if (attacker !== victim) { victim.ledger.set(attacker.id, state.time); attacker.hits++; victim.brain?.alarm(attacker); }
+    const dead = victim.hp <= 0;
+    emit("hit", { id: attacker.id, target: victim.id, damage: amount, zone, dead, how, x: at?.x ?? victim.x, y: at?.y ?? victim.y + 1.2, z: at?.z ?? victim.z, fx: attacker.x, fz: attacker.z });
+    if (!dead) return;
+    victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
+    const self = attacker === victim, head = zone === "head";
+    emit("kill", { id: attacker.id, target: victim.id, weapon: how, head, self, first: !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
+    if (self) return;
+    state.first = true; attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak);
+    if (head) attacker.heads++;
+    award(attacker, head ? 125 : 100, head ? "Headshot" : "Elimination");
+    for (const [id, t] of victim.ledger) { const a = byId(id); if (a && a !== attacker && state.time - t < 8) { a.assists++; award(a, 40, "Assist"); } }
+    if (rules.id === "tdm") state.score[attacker.team]++;
+    STREAKS.forEach((s, i) => { if (attacker.streak === s.need) { attacker.banked[i]++; emit("streak", { id: attacker.id, streak: s.id, index: i }); } });
+  }
+  const byId = id => list[id]?.id === id ? list[id] : list.find(p => p.id === id);
+
+  // Body: legs and torso capsules plus a head sphere that follow the stance.
+  function bodyHit(p, ox, oy, oz, dx, dy, dz, max) {
+    const reach = 1.5, px = p.x - ox, pz = p.z - oz, along = px * dx + pz * dz + (p.y + 0.9 - oy) * dy;
+    if (along < -reach || along > max + reach) return null;
+    const h = p.height, lean = p.slide > 0 ? -0.34 : 0, bx = p.x - Math.sin(p.yaw) * lean, bz = p.z - Math.cos(p.yaw) * lean;
+    let t = raySphere(ox, oy, oz, dx, dy, dz, bx - Math.sin(p.yaw) * 0.05, p.y + h - 0.15, bz - Math.cos(p.yaw) * 0.05, 0.145), zone = "head";
+    if (t < 0) t = Infinity;
+    const torso = rayCapsule(ox, oy, oz, dx, dy, dz, bx, p.y + h * 0.56, p.y + h * 0.76, bz, 0.245); if (torso >= 0 && torso < t) { t = torso; zone = "torso"; }
+    const legs = rayCapsule(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.17, p.y + h * 0.46, p.z, 0.18); if (legs >= 0 && legs < t) { t = legs; zone = "limb"; }
+    if (t > max) return null;
+    return { t, zone };
+  }
+  function trace(p, ox, oy, oz, dx, dy, dz, max = 160) {
+    const wall = col.raycast(ox, oy, oz, dx, dy, dz, max), end = wall ? wall.t : max;
+    const result = { t: end, wall: Boolean(wall), nx: wall?.nx ?? 0, ny: wall?.ny ?? 0, nz: wall?.nz ?? 0, mat: wall?.mat ?? 0, target: null, zone: null, mannequin: -1 };
+    for (const e of list) {
+      if (!e.alive || !enemies(p, e)) continue;
+      const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t);
+      if (h && h.t < result.t) { result.t = h.t; result.target = e; result.zone = h.zone; result.wall = false; result.mannequin = -1; }
+    }
+    for (let i = 0; i < mannequins.length; i++) {
+      const m = mannequins[i]; if ((m.x - ox) ** 2 + (m.z - oz) ** 2 > (result.t + 1) ** 2) continue;
+      const head = m.head ? raySphere(ox, oy, oz, dx, dy, dz, m.x, m.y + 1.66, m.z, 0.14) : -1, body = rayCapsule(ox, oy, oz, dx, dy, dz, m.x, m.y + 0.2, m.y + 1.4, m.z, 0.19);
+      const t = head >= 0 && (body < 0 || head < body) ? head : body;
+      if (t >= 0 && t < result.t) { result.t = t; result.target = null; result.wall = false; result.mannequin = i; result.zone = t === head ? "head" : "torso"; }
+    }
+    return result;
+  }
+  function hitMannequin(p, i, zone, x, y, z) {
+    const m = mannequins[i]; m.hit = state.time;
+    if (zone === "head" && m.head) { m.head = false; award(p, 15, "Mannequin"); emit("mannequin", { index: i, id: p.id, x, y, z, fx: p.x, fz: p.z }); }
+    else emit("mannequin", { index: i, id: p.id, x, y, z, body: true });
+  }
+  const aim = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0 };
+  function aimOf(p) {
+    const pitch = clamp(p.pitch + p.kp, -1.5, 1.5), yaw = p.yaw + p.ky, c = Math.cos(pitch);
+    aim.x = p.x; aim.y = p.y + eyeOf(p.height); aim.z = p.z; aim.dx = -Math.sin(yaw) * c; aim.dy = Math.sin(pitch); aim.dz = -Math.cos(yaw) * c;
+    return aim;
+  }
+  function shoot(p, g) {
+    const s = g.stats, a = aimOf(p), cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.speed, air: !p.grounded, crouch: p.crouch }) * Math.PI / 180;
+    const ox = a.x, oy = a.y, oz = a.z, fx = a.dx, fy = a.dy, fz = a.dz, rl = Math.hypot(fx, fz) || 1, rx = -fz / rl, rz = fx / rl, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+    const rays = [], pile = new Map();
+    p.shots++; p.shield = 0;
+    for (let i = 0; i < s.pellets; i++) {
+      const r = cone * Math.sqrt(rng()), q = rng() * TAU, u = Math.cos(q) * r, v = Math.sin(q) * r;
+      let dx = fx + rx * u + ux * v, dy = fy + uy * v, dz = fz + rz * u + uz * v; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+      const h = trace(p, ox, oy, oz, dx, dy, dz), x = ox + dx * h.t, y = oy + dy * h.t, z = oz + dz * h.t;
+      rays.push({ x, y, z, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat, kind: h.target ? "body" : h.mannequin >= 0 ? "mannequin" : h.wall ? "wall" : "sky", dx, dy, dz });
+      if (h.target) {
+        const dmg = damageAt(s, h.zone, h.t), old = pile.get(h.target);
+        if (old) { old.dmg += dmg; if (h.zone === "head") old.zone = "head"; } else pile.set(h.target, { dmg, zone: h.zone, x, y, z });
+      } else if (h.mannequin >= 0) hitMannequin(p, h.mannequin, h.zone, x, y, z);
+    }
+    emit("fire", { id: p.id, weapon: g.id, quiet: s.quiet, ox, oy, oz, rays, shot: p.shot, ads: p.ads });
+    if (!passive) for (const [t, o] of pile) hurt(t, p, Math.round(o.dmg), g.id, o.zone, o);
+    const [kp, ky] = kick(s, p.shot, p.ads); p.kp += kp * Math.PI / 180; p.ky += ky * Math.PI / 180;
+    p.shot++; p.idle = 0; p.firing = 0.12; p.bloom = Math.min(3, p.bloom + s.bloom); p.noise = s.quiet ? 0.25 : 1.6;
+    if (!s.quiet) p.ping = 1.6;
+    if (!s.quiet) for (const e of list) if (e.brain && e.alive && enemies(p, e) && (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < 900) e.brain.hear(p);
+  }
+
+  // Per combatant tick -----------------------------------------------------
+  function cancelReload(p) { p.reloading = false; p.reload = 0; p.shells = 0; }
+  function startReload(p) {
+    const g = p.guns[p.gun]; if (p.reloading || g.mag >= g.stats.mag || g.reserve <= 0 || p.swap > 0 || p.melee > 0 || p.throwing > 0) return;
+    const quick = p.overclock > 0 ? 0.65 : 1; p.reloading = true; p.sprint = 0;
+    p.reloadFor = g.stats.shellReload ? g.stats.reloadStart + g.stats.reload : g.mag ? g.stats.reload : g.stats.empty; p.reloadFor *= quick; p.reload = p.reloadFor; p.shells = 0;
+    emit("reload", { id: p.id, weapon: g.id, seconds: p.reloadFor, empty: !g.mag, phase: "start" });
+  }
+  function weapons(p, cmd, dt) {
+    const g = p.guns[p.gun], s = g.stats, b = cmd.buttons, quick = p.overclock > 0 ? 0.65 : 1;
+    p.next = Math.max(p.next - dt, -dt); p.idle += dt; p.firing = Math.max(0, p.firing - dt);
+    const recover = Math.exp(-s.recoil.recover * dt * (p.idle > 0.09 ? 1 : 0.35)); p.kp *= recover; p.ky *= recover;
+    if (p.idle > 0.22) p.shot = 0;
+    p.bloom = Math.max(0, p.bloom - dt * (p.idle > 0.1 ? 7 : 1.4));
+    const want = cmd.slot;
+    if (want >= 0 && want < 2 && want !== p.gun && p.swap <= 0 && p.throwing <= 0) { cancelReload(p); p.burst = 0; p.swap = p.guns[want].stats.equip; p.gun = want; p.wait = p.swap; p.shot = 0; emit("swap", { id: p.id, weapon: p.guns[want].id, seconds: p.swap }); return; }
+    p.swap = Math.max(0, p.swap - dt); p.wait = Math.max(0, p.wait - dt);
+    // Grenade: hold to cook, throw on release.
+    if (p.throwing > 0) {
+      const before = p.throwing; p.throwing = Math.max(0, p.throwing - dt);
+      const mark = FRAG.throwTime - FRAG.release;
+      if (before > mark && p.throwing <= mark) toss(p);
+    } else if (b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { cancelReload(p); p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
+    p.cook = Boolean(b & BTN.frag);
+    if (p.melee > 0) {
+      const before = p.melee; p.melee = Math.max(0, p.melee - dt);
+      if (before > MELEE.time - MELEE.hit && p.melee <= MELEE.time - MELEE.hit) stab(p);
+    } else if (b & BTN.melee && !p.stab && p.throwing <= 0) { cancelReload(p); p.melee = MELEE.time; p.wait = Math.max(p.wait, MELEE.time * 0.85); p.shield = 0; emit("melee", { id: p.id }); }
+    p.stab = Boolean(b & BTN.melee);
+    if (b & BTN.reload) startReload(p);
+    const pull = Boolean(b & BTN.fire), fresh = pull && !p.trigger;
+    if (p.reloading) {
+      p.reload -= dt;
+      if (s.shellReload && pull && fresh && g.mag > 0) { cancelReload(p); p.wait = 0.18; emit("reload", { id: p.id, weapon: g.id, phase: "stop" }); }
+      else if (p.reload <= 0) {
+        if (s.shellReload) {
+          g.mag++; g.reserve--; p.shells++; emit("reload", { id: p.id, weapon: g.id, phase: "shell" });
+          if (g.mag < s.mag && g.reserve > 0) { p.reload = p.reloadFor = s.reload * quick; } else { cancelReload(p); p.wait = s.reloadEnd * quick; emit("reload", { id: p.id, weapon: g.id, phase: "end" }); }
+        } else { const n = Math.min(s.mag - g.mag, g.reserve); g.mag += n; g.reserve -= n; cancelReload(p); emit("reload", { id: p.id, weapon: g.id, phase: "end" }); }
+      }
+    } else {
+      const ready = p.next <= 0 && p.wait <= 0 && p.swap <= 0 && p.melee <= 0 && p.throwing <= 0;
+      if (fresh && s.burst && ready && g.mag) p.burst = s.burst;
+      const go = s.burst ? p.burst > 0 : s.auto ? pull : fresh || p.held > 0;
+      // A tap just before the action closes still counts.
+      if (fresh && !s.auto && !s.burst) p.held = 0.12; else p.held = Math.max(0, p.held - dt);
+      if (go && ready) {
+        if (g.mag > 0) {
+          g.mag--; p.held = 0; p.sprint = Math.min(p.sprint, 0); shoot(p, g);
+          p.next += s.interval; if (p.next < 0) p.next = s.interval;
+          if (s.burst && --p.burst === 0) p.next = Math.max(p.next, s.burstDelay);
+          if (!g.mag) p.burst = 0;
+        } else if (fresh || p.idle > 0.35) { if (fresh) emit("dry", { id: p.id }); startReload(p); }
+      } else if (!g.mag && pull && !p.reloading && p.next <= 0) startReload(p);
+    }
+    p.trigger = pull;
+  }
+  function toss(p) {
+    p.frags--; const a = aimOf(p), up = a.dy + 0.12, l = Math.hypot(a.dx, up, a.dz);
+    frags.push({ id: state.tick * 32 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
+    emit("toss", { id: p.id });
+  }
+  function stab(p) {
+    const a = aimOf(p); let best = null, near = MELEE.range;
+    for (const e of list) if (e.alive && enemies(p, e)) {
+      const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > near || Math.abs(e.y - p.y) > 1.3) continue;
+      if (d > 0.5 && (dx * a.dx + dz * a.dz) / d < 1 - MELEE.cone || !col.clear(a.x, a.y - 0.2, a.z, e.x, e.y + 1.1, e.z)) continue;
+      best = e; near = d;
+    }
+    if (best) { const back = Math.cos(wrap(best.yaw - p.yaw)) > 0.55; hurt(best, p, back ? MELEE.back : MELEE.damage, "melee", "torso"); emit("slash", { id: p.id, body: true }); return; }
+    const h = trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, MELEE.range);
+    if (h.mannequin >= 0) hitMannequin(p, h.mannequin, "head", a.x + a.dx * h.t, a.y + a.dy * h.t, a.z + a.dz * h.t);
+    else if (h.wall) emit("slash", { id: p.id, x: a.x + a.dx * h.t, y: a.y + a.dy * h.t, z: a.z + a.dz * h.t, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat });
+  }
+  function useStreak(p, i) {
+    if (!p.banked[i] || !p.alive) return;
+    p.banked[i]--; const s = STREAKS[i];
+    if (s.id === "uav") p.uav = s.seconds;
+    else if (s.id === "overclock") p.overclock = s.seconds;
+    else {
+      const a = aimOf(p), h = col.raycast(a.x, a.y, a.z, a.dx, a.dy, a.dz, 60), t = Math.max(6, h ? h.t : 30); let x = a.x + a.dx * t, z = a.z + a.dz * t;
+      if (p.bot && p.brain.mark) { x = p.brain.mark.x; z = p.brain.mark.z; }
+      const [[x0, , z0], [x1, , z1]] = manifest.bounds;
+      for (let k = 0; k < 4; k++) { const q = k * 2.4, r = k ? 3.6 : 0; strikes.push({ owner: p.id, x: clamp(x + Math.cos(q) * r, x0 + 1, x1 - 1), z: clamp(z + Math.sin(q) * r, z0 + 1, z1 - 1), fuse: 1.7 + k * 0.42 }); }
+    }
+    emit("activate", { id: p.id, streak: s.id });
+  }
+  function move(p, cmd, dt) {
+    let mx = clamp(cmd.moveX || 0, -1, 1), mz = clamp(cmd.moveZ || 0, -1, 1); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
+    const b = cmd.buttons, s = p.guns[p.gun].stats, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), fx = -sn, fz = -cs, rx = cs, rz = -sn, down = Boolean(b & BTN.crouch), pressed = down && !p.down;
+    p.down = down;
+    const busy = p.firing > 0 || p.reloading || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0 && p.slide <= 0.35;
+    const wantSprint = b & BTN.sprint && mz > 0.35 && !wantAds && !busy && !(b & BTN.fire) && !p.crouch;
+    p.sprint = clamp(p.sprint + (wantSprint ? dt / 0.16 : -dt / Math.max(0.05, s.sprintOut)), 0, 1);
+    if (!wantSprint && p.sprint > 0 && b & BTN.fire) p.wait = Math.max(p.wait, p.sprint * s.sprintOut * 0.6);
+    p.ads = clamp(p.ads + (wantAds && p.sprint < 0.6 ? dt / s.ads : -dt / (s.ads * 0.75)), 0, 1);
+    p.slideWait = Math.max(0, p.slideWait - dt);
+    if (pressed && p.speed > WALK * 0.98 && p.grounded && p.slideWait <= 0 && l > 0.4) {
+      p.slide = 0.78; p.slideWait = 1.15; const k = 10.4 / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
+    }
+    const boost = (p.overclock > 0 ? 1.16 : 1) * s.move;
+    if (p.slide > 0) {
+      p.slide -= dt; const k = Math.exp(-1.35 * dt); p.vx = p.vx * k + rx * mx * 3 * dt; p.vz = p.vz * k + rz * mx * 3 * dt;
+      if (!p.grounded && p.slide < 0.5 || p.bumped || Math.hypot(p.vx, p.vz) < 2.4) p.slide = 0;
+    }
+    const low = down || p.slide > 0; let height = p.slide > 0 ? SLIDE : low ? CROUCH : STAND;
+    if (height > p.height) { const roof = col.ceiling(p.x, p.y + 0.5, p.z, 0.24); height = Math.min(height, Math.max(p.height, roof - p.y - 0.02)); }
+    p.crouch = low || height < STAND - 0.2;
+    p.height += clamp(height - p.height, -7 * dt, 5.5 * dt);
+    if (p.slide <= 0) {
+      const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
+      const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 62 : 48 : 13) * dt;
+      const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
+    }
+    if (b & BTN.jump && !p.hop && p.grounded && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; emit("jump", { id: p.id }); }
+    p.hop = Boolean(b & BTN.jump);
+    p.vy -= GRAVITY * dt;
+    const ox = p.x, oz = p.z; col.move(p, dt);
+    const gone = Math.hypot(p.x - ox, p.z - oz); p.speed = gone / dt;
+    if (p.landed > 1.5) { emit("land", { id: p.id, force: p.landed }); if (p.landed > 11) hurt(p, p, Math.round((p.landed - 11) * 12), "fall"); }
+    if (p.grounded && p.slide <= 0) {
+      p.step += gone; const stride = p.sprint > 0.5 ? 2.35 : p.crouch ? 1.5 : 1.85;
+      if (p.step > stride) { p.step = 0; emit("step", { id: p.id, loud: p.crouch || p.ads > 0.6 ? 0.25 : p.sprint > 0.5 ? 1 : 0.6, x: p.x, y: p.y, z: p.z }); }
+    }
+    if (p.y < -12) hurt(p, p, 999, "fall");
+  }
+  // Combatants never share a spot. The push is split between both of them.
+  function separate() {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j]; if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 1.4) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = dx * dx + dz * dz; if (d > 0.42 || d < 1e-8) continue;
+      const l = Math.sqrt(d), k = (0.648 - l) * 0.5 / l;
+      let r = col.resolve(a.x - dx * k, a.y, a.z - dz * k, 0.36, a.height); a.x = r.x; a.z = r.z;
+      r = col.resolve(b.x + dx * k, b.y, b.z + dz * k, 0.36, b.height); b.x = r.x; b.z = r.z;
+    }
+  }
+  function blast(owner, x, y, z, radius, inner, damage, how) {
+    const p = byId(owner);
+    for (const e of list) {
+      if (!e.alive || !p || e !== p && !enemies(p, e)) continue;
+      const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z); if (d > radius) continue;
+      if (how !== "orbital" && !col.clear(x, y + 0.25, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + 0.4, z, e.x, e.y + e.height - 0.15, e.z)) continue;
+      if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;
+      hurt(e, p, Math.round(damage * (d < inner ? 1 : 1 - 0.82 * (d - inner) / (radius - inner)) * (e === p ? 0.6 : 1)), how, "torso");
+    }
+    mannequins.forEach((m, i) => { if (m.head && (m.x - x) ** 2 + (m.z - z) ** 2 < 14 && Math.abs(m.y - y) < 2.5) { m.head = false; emit("mannequin", { index: i, id: owner, x: m.x, y: m.y + 1.6, z: m.z, fx: x, fz: z }); } });
+  }
+  function projectiles(dt) {
+    for (let i = frags.length - 1; i >= 0; i--) {
+      const f = frags[i]; f.fuse -= dt;
+      if (!f.rest) {
+        f.vy -= GRAVITY * 0.86 * dt; let left = dt;
+        for (let k = 0; k < 3 && left > 1e-5; k++) {
+          const v = Math.hypot(f.vx, f.vy, f.vz), dx = f.vx / v, dy = f.vy / v, dz = f.vz / v, h = v > 1e-3 && col.raycast(f.x, f.y, f.z, dx, dy, dz, v * left + 0.07, true);
+          if (!h) { f.x += f.vx * left; f.y += f.vy * left; f.z += f.vz * left; break; }
+          const go = Math.max(0, h.t - 0.07); f.x += dx * go; f.y += dy * go; f.z += dz * go; left -= go / v;
+          const n = f.vx * h.nx + f.vy * h.ny + f.vz * h.nz, hard = -n;
+          f.vx = (f.vx - n * h.nx) * 0.72 - n * h.nx * FRAG.bounce; f.vy = (f.vy - n * h.ny) * 0.72 - n * h.ny * FRAG.bounce; f.vz = (f.vz - n * h.nz) * 0.72 - n * h.nz * FRAG.bounce;
+          if (hard > 1.2) emit("clink", { x: f.x, y: f.y, z: f.z, force: Math.min(1, hard / 9) });
+          if (h.ny > 0.6 && Math.hypot(f.vx, f.vy, f.vz) < 0.7) { f.rest = true; break; }
+        }
+      }
+      if (f.fuse <= 0 || f.y < -8) { frags.splice(i, 1); emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG.radius, FRAG.inner, FRAG.damage, "frag"); }
+    }
+    for (let i = strikes.length - 1; i >= 0; i--) {
+      const s = strikes[i]; s.fuse -= dt; if (s.fuse > 0) continue;
+      strikes.splice(i, 1); const y = Math.max(0, col.ground(s.x, 9, s.z, 0.1, 0)); emit("orbital", { x: s.x, y, z: s.z, owner: s.owner }); blast(s.owner, s.x, y, s.z, 5.6, 2.8, 190, "orbital");
+    }
+  }
+  function objective(dt) {
+    if (rules.id !== "hardpoint" || !manifest.hardpoints.length) return;
+    state.zoneLeft -= dt;
+    if (state.zoneLeft <= 0) { state.zone = (state.zone + 1) % manifest.hardpoints.length; state.zoneLeft += ZONE_SECONDS; state.owner = -1; emit("zone", { index: state.zone }); }
+    const h = manifest.hardpoints[state.zone], n = [0, 0];
+    for (const p of list) if (p.alive && inZone(p, h)) n[p.team]++;
+    const owner = n[0] && n[1] ? -2 : n[0] ? 0 : n[1] ? 1 : -1; state.contested = owner === -2;
+    if (owner >= 0 && owner !== state.owner) emit("capture", { team: owner });
+    if (owner !== -2) state.owner = owner;
+    state.hold = (state.hold ?? 0) + dt;
+    if (state.hold >= 1) { state.hold -= 1; if (owner >= 0) { state.score[owner]++; for (const p of list) if (p.alive && p.team === owner && inZone(p, h)) award(p, 10, "Holding"); } }
+  }
+  const inZone = (p, h) => (p.x - h.p[0]) ** 2 + (p.z - h.p[2]) ** 2 < h.r * h.r && p.y - h.p[1] < 2.6 && p.y - h.p[1] > -1.2;
+  function judge() {
+    const lead = rules.teams ? Math.max(...state.score) : Math.max(...list.map(p => p.kills));
+    if (state.time < state.seconds - 1e-9 && lead < state.goal) return;
+    state.finished = true;
+    if (rules.teams) state.winner = state.score[0] === state.score[1] ? -1 : state.score[0] > state.score[1] ? 0 : 1;
+    else state.winner = [...list].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0].team;
+    emit("end", { winner: state.winner });
+  }
+
+  const idle = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 };
+  /** Advance one tick. `commands` maps combatant id to a command for humans. */
+  function step(commands = {}) {
+    if (state.finished) return state;
+    const dt = TICK; state.tick++; state.time = state.tick * TICK;
+    for (const p of list) {
+      p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt);
+      if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0) spawn(p); continue; }
+      p.shield = Math.max(0, p.shield - dt); p.hurt += dt;
+      if (p.hurt > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 34 * dt);
+      const cmd = commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle);
+      if (cmd !== idle) { p.yaw = wrap(cmd.yaw); p.pitch = clamp(cmd.pitch, -1.5, 1.5); }
+      if (cmd.streak >= 0) useStreak(p, cmd.streak);
+      move(p, cmd, dt); if (p.alive) weapons(p, cmd, dt);
+    }
+    separate(); projectiles(dt); objective(dt); judge();
+    return state;
+  }
+  for (const p of list) spawn(p);
+  events.length = 0;
+  /** Enemies a viewer may see on radar: UAV sweeps and unsuppressed fire. */
+  function radar(p) {
+    const swept = list.some(a => a.uav > 0 && !enemies(p, a));
+    return list.filter(e => e.alive && enemies(p, e) && (e.ping > 0 || swept && !e.guns[e.gun].stats.quiet));
+  }
+  function ranking() { return [...list].sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id); }
+  return Object.assign(state, { step, spawn, arm, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, world, startReload, shoot, bodyHit, seed,
+    remaining: () => Math.max(0, state.seconds - state.time), drain: () => events.splice(0) });
+}
+export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };
