@@ -2,6 +2,7 @@
 // get the same guns, movement, bots, streaks and spawns as in a match against
 // bots. Players send commands; the room carries them out and sends frames.
 // Sessions, chat, voice and the directory come from FpsRoom.
+import { managedRoom } from "./fps-directory.js";
 import { FpsRoom } from "./fps-room.js";
 import * as wire from "./fps-protocol.js";
 import { extraMaps } from "../src/games/blockzero/maps/extra-maps.js";
@@ -13,7 +14,7 @@ import { BIT, C2S_COMMANDS, C2S_ENTER, STRIDE, decodeCommands, decodeJson, encod
 for (const [id, manifest] of Object.entries(extraMaps)) if (!hasMap(id)) registerMap({ id, manifest });
 
 // The match runs at 120 Hz; the room wakes 60 times a second and sends a frame each time.
-const HZ = Math.round(1 / TICK), FPS = HZ / STRIDE, IDLE = 900000, BREAK = 12, HISTORY = 48, REWIND = HZ * .4, SPARE = HZ / 2, LOOKS = 4;
+const HZ = Math.round(1 / TICK), FPS = HZ / STRIDE, IDLE = 900000, BREAK = 12, HISTORY = 48, REWIND = HZ * .4, SPARE = HZ / 2, LOOKS = wire.OPERATORS.length;
 const REST = { moveX: 0, moveZ: 0, buttons: 0, slot: -1, streak: -1 };
 // Clients work these out themselves; sending them would only cost bandwidth.
 const LOCAL = new Set(["step", "clink", "dry", "slideEnd"]), PRIVATE = new Set(["score", "streak"]);
@@ -25,7 +26,7 @@ const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround
 
 export class LiveRoom extends FpsRoom {
   configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, random = Math.random, now = Date.now } = {}) {
-    if (!MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, random, now }); }
+    if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, random, now }); }
     this.world = mapWorld(typeof map === "string" ? map : map.id);
     Object.assign(this, { rate: FPS, map: { id: this.world.id }, layout: { id: this.world.id }, mode, room, random, now, botFill, voiceMode, br: false, solo: !MODES[mode].teams, covers: [], smokes: [], frags: [], voiceVersion: 0, ended: false, idleSince: null, serverTick: 0, round: 0 });
     this.seats = Math.min(24, Math.max(2, Math.trunc(targetPlayers ?? maxPlayers ?? MODES[mode].size))); this.maxPlayers = this.seats; this.targetPlayers = this.seats;
@@ -39,7 +40,7 @@ export class LiveRoom extends FpsRoom {
     const match = this.match = createMatch({ world: this.world, mode: this.mode, seed: Math.floor(this.random() * 2 ** 31), size: this.seats, first: 1, player: { bot: true } });
     match.rewind = p => this.rewind(p); this.round++; this.over = 0; this.frame = 0;
     for (const p of match.list) {
-      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 5 + (p.team & 1)) % LOOKS };
+      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 7 + (p.team & 1)) % LOOKS };
       Object.assign(seat, { p, team: this.solo ? 0 : p.team + 1, life: 1, sent: null, board: "", trail: new Float32Array(HISTORY * 6), queue: [], ack: 0, credit: SPARE, stall: 0, low: 0, known: 0, since: 0 });
       this.players.push(seat); if (old) { this.seatIn(seat); if (old.away) match.control(p, false); } else { seat.name = p.name; if (!this.botFill) this.bench(seat, true); }
     }

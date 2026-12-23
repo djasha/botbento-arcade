@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
-  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyT",
+  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyT",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -62,7 +62,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
       else if (action === "swap") select(1 - gun);
       else if (action.startsWith("streak")) streak = +action[6] - 1;
-      else if (["scoreboard", "chat", "pause", "talk"].includes(action)) onAction?.(action, true);
+      else if (["scoreboard", "chat", "pause", "talk", "ability", "utility"].includes(action)) onAction?.(action, true);
     } else {
       action = held.get(source);
       if (!action) return;
@@ -231,7 +231,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     const x = (down.right || 0) - (down.left || 0) + tx + lx * move / (l || 1);
     const z = (down.forward || 0) - (down.back || 0) + tz - ly * move / (l || 1);
     const len = Math.max(1, Math.hypot(x,z));
-    cmd.moveX = x / len; cmd.moveZ = z / len;
+    const scale = (down.walk ? .42 : 1) / len; cmd.moveX = x * scale; cmd.moveZ = z * scale;
     const aim = (view.scoped ? .47 : 1) * (1 - (view.ads || 0) * (1 - (settings.adsMouse ?? .72)));
     const mouse = (device === "touch" ? .0022 : .0013) * (device === "touch" ? 1 : settings.mouse ?? 1);
     const speed = dt * 4 * (settings.padSens ?? 1) * look / (r || 1);

@@ -96,15 +96,15 @@ test("profile validates storage, follows account changes and survives denied wri
   const denied=()=>{throw Error("denied");};const q=createProfile({storage:{getItem:denied,setItem:denied}}); assert.equal(q.data.name,"Player");q.dispose();
 });
 test("strict wire schema, packed builds, local preferences and counter maxima",()=>{
-  const patch=toRemote({name:"فلسطين حرة فلسطين",xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,unknown:true,keys:{jump:"KeyP",x:"X"}},
+  const patch=toRemote({name:"وحدة التدريب رقم تسعة",look:4,xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,unknown:true,keys:{jump:"KeyP",x:"X"}},
     loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
   assert.ok(Buffer.byteLength(patch.displayName)<=20);
-  assert.deepEqual(Object.keys(patch),["displayName","xp","rank","kills","deaths","wins","builds","settings"]);
+  assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","builds","settings"]);
   assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio"]);
   assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
   const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
   assert.equal(data.xp,2500); assert.equal(data.stats.kills,17); assert.equal(data.stats.wins,9); assert.equal(data.stats.best,3);
-  assert.equal(data.settings.hrtf,false); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
+  assert.equal(data.look,4); assert.equal(data.settings.hrtf,false); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
   assert.deepEqual(toRemote(data).builds,patch.builds);
 });
 test("in-flight sync preserves edits and merges save response",async()=>{
@@ -258,7 +258,7 @@ test("Block Zero ships both operator LODs with the clip skeleton and fitted glov
     for (const grips of Object.values(moves.grips)) {
       for (const grip of Object.values(grips)) assert.ok(gloves.includes("glove_" + grip.name + suffix));
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const name = "look" + i + suffix;
       const node = glb.nodes.find(n => n.name === name);
       assert.deepEqual(glb.skins[node.skin].joints.map(j => glb.nodes[j].name), moves.bones);

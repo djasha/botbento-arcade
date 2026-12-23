@@ -37,7 +37,7 @@ export const CAMOS = [
   { id: "mosaic", name: "Jericho mosaic", need: "tree", tile: 10, tint: [0.76, 0.6, 0.36] },
   { id: "sunbird", name: "Sunbird", need: "flight", tile: 11, tint: [0.05, 0.24, 0.5], metal: 0.6 },
   { id: "dusk", name: "Dusk", need: "horizon", tile: 12, tint: [0.9, 0.36, 0.2] },
-  { id: "flag", name: "Raised flag", need: "raise", tile: 13, tint: [0.04, 0.42, 0.2] },
+  { id: "flag", name: "Hazard stripe", need: "raise", tile: 13, tint: [0.95, 0.51, 0.1] },
   { id: "gold", name: "Gold leaf", need: "legend", tile: 14, tint: [1, 0.68, 0.18], metal: 1 },
 ];
 export const progress = (a, stats) => Math.min(1, (stats?.[a.stat] ?? 0) / a.goal);

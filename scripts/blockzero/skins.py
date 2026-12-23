@@ -180,7 +180,7 @@ put(12, p.im)
 
 streaks = rng.normal(0, .016, (N, 1))+.025*np.sin(19*b+np.sin(a*3))+.012*np.sin(32*b-a)
 t = (X+2*Y+streaks)%1
-put(13, field(np.select([(t < q)[..., None] for q in (.26, .5, .76)], [[16, 22, 28], [255, 251, 234], [0, 136, 79]], default=[222, 30, 54])))
+put(13, field(np.select([(t < q)[..., None] for q in (.26, .5, .76)], [[16, 22, 28], [241, 163, 43], [24, 32, 39]], default=[209, 119, 31])))
 # Dimpled foil under a raking light. Use wrapped distances for every hammer mark.
 foil = np.zeros_like(X)
 for _ in range(350):

@@ -65,9 +65,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
       ${local ? picker("difficulty","Bots",options(["easy","standard","expert"])) :
-        picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>
+        btn("servers","Server browser","ranked")+picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>
         <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
-      ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick match"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
+      ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"): `<small>${state.invited?"You were invited to room "+esc(state.room)+". Enter a name and join.":"Copy an invite and send it to a friend, or leave the code blank for a quick match."}</small>`}</div></section>`;
   }
   function reward(c,career=false) {
@@ -88,7 +88,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       const list=looks.map(l=>typeof l==="string"?choice(l):l);
       const chosen=list.find(l=>l.id===profile.look)||list[0];
       title=chosen?.name;
-      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)}</b><p>${esc(chosen.bio)}</p><small>Operators differ in looks only. All move, hide and take hits alike.</small></div>`;
+      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, press E for your ability and X to cycle grenades.</small></div>`;
       tools=cycle("look","Operator",list,profile.look,v=>profile.look=v);
     } else {
       title=WEAPONS[id].name;
@@ -144,12 +144,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="stitch"></div><h3>Achievements</h3><div class="finishes">${CAMOS.filter(c=>c.need).map(c=>reward(c,true)).join("")}</div></section>`;
   }
   function pause() {
-    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
+    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${state.share?btn("invite","Invite in BotBento Chat")+btn("watch","Copy spectator link")+(state.calls?btn("call","Start BotBento call"):""):""}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
   }
   let trip=null;
   function loading() {
     const map=maps.find(m=>m.id===trip.map)||maps[0];
-    return `<section class="loading">${crest()}<h2>${esc(map.name)} · ${esc(MODES[trip.mode]?.name)}</h2><div class="bar"><i></i></div><p>${esc(TIPS[Math.floor(Math.random()*TIPS.length)])}</p></section>`;
+    return `<section class="loading">${crest()}<h2>${esc(map.name)} · ${esc(MODES[trip.mode]?.name ?? (trip.mode==="br"?"Battle Royale":"Domination"))}</h2><div class="bar"><i></i></div><p>${esc(TIPS[Math.floor(Math.random()*TIPS.length)])}</p></section>`;
   }
   function syncPreview() {
     const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
@@ -211,6 +211,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "copy": return copy();
+      case "servers": return on.servers();
+      case "invite": case "watch": case "call": return on.share(action);
       case "online": return on.online({mode,map,room,team:state.team});
       case "play": return on.play({mode,map,difficulty});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
@@ -227,7 +229,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
     } else {
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
-      state.room=n.value.replace(/[^\w-]/g,""); state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick match";
+      state.room=n.value.replace(/[^\w-]/g,""); state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
     }
   };
   function move(key) {

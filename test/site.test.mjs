@@ -138,7 +138,7 @@ test("only versioned art gets long browser caching and the origin receives a cle
 });
 
 test("Block Zero publishes only the map pack assets and credits with clean paths",async()=>{
-  const types={glb:"model/gltf-binary",webp:"image/webp",json:"application/json",md:"text/plain"};
+  const types={glb:"model/gltf-binary",webp:"image/webp",hdr:"application/octet-stream",json:"application/json",md:"text/plain"};
   const base=new URL("../public/blockzero/maps/",import.meta.url);
   const files=["EXTRA_MAPS_CREDITS.md"];
   for(const map of ["depot","skydeck"])

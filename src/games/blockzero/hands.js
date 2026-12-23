@@ -40,7 +40,7 @@ export function createHands({ pack, rig, root }) {
     standard = fabric.map; if (standard) standard.anisotropy = 8;
   }
   function wear(index = 0) {
-    look = index & 3; if (!standard) return; fabric.map = standard; if (!look) return;
+    look = [0, 1, 2, 0, 3][index] ?? 0; if (!standard) return; fabric.map = standard; if (!look) return;
     if (skins[look]?.image) fabric.map = skins[look];
     else if (!skins[look]) {
       const chosen = look, map = new THREE.TextureLoader().load(fileUrl("weapons/hands_" + chosen + ".webp"), t => { if (chosen === look) fabric.map = t; }, undefined, () => { skins[chosen] = null; });

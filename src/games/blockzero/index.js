@@ -57,7 +57,7 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
   let current = "testsite", graphics = profile.data.settings.graphics;
   const live = startLive({
-    root, canvas, stage, profile, sound, reducedMotion, playing, theatre: () => game().theatre,
+    root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
     ranked() { if (current !== "testsite") { current = "testsite"; rebuild({ map: current }); } ranked(); },
     async useMap(id) {
       const changed = id !== current || graphics !== profile.data.settings.graphics; if (!changed) return; await loadMap(id, fileUrl);

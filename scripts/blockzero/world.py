@@ -1,7 +1,6 @@
 """Builds a Block Zero map in Blender: meshes, atlas, baked light, GLB. Called by
 scripts/build-blockzero-assets.py. Reads CC0 sources from --source.
-The print sheet uses system Python with Pillow (libraqm), Bebas and Noto Kufi
-Arabic Bold (both OFL). Set NOTO_KUFI_BOLD to override the system font path."""
+The print sheet uses system Python with Pillow and Bebas (OFL)."""
 import bpy, json, math, os, subprocess, sys
 import numpy as np
 from mathutils import Matrix, Vector
@@ -13,6 +12,7 @@ import glb
 LM = 2048
 # surface: (diffuse, normal, metres per tile, pixels, roughness, tintable, rotate)
 SURFACES = {
+    "fleet": ("rusty_painted_metal", 2.75, 1024, .45, True, False),
     "siding": ("white_planks_clean", 1.9, 768, .62, True, True), "stucco": ("white_stucco", 2.2, 512, .9, True, False), "roof": ("grey_roof_tiles", 2.6, 512, .85, True, True),
     "asphalt": ("asphalt_02", 4.2, 768, .88, False, False), "sand": ("gravelly_sand", 3.4, 768, .95, False, False), "grass": ("sparse_grass", 2.8, 768, .95, False, False),
     "paving": ("concrete_pavement", 2.6, 768, .85, False, False), "laminate": ("laminate_floor_02", 2.4, 768, .45, False, False), "herring": ("herringbone_parquet", 2.0, 768, .42, False, False),
@@ -22,8 +22,8 @@ ALIAS = {"crate": "oak", "deck": "planks"}
 # Untextured finishes share one material; vertex alpha stores roughness and metal.
 FINISH = {"paint": (.38, 0), "metal": (.34, 1), "rubber": (.72, 0), "glassdark": (.08, 0)}
 GLOW = {"emissive": 5.0, "neon": 7.0, "screen": 2.0}
-TARGET = dict(covered_car=2800, sofa_02=1300, sofa_03=1300, quiver_tree_01=1700, quiver_tree_02=1700, wild_rooibos_bush=800, potted_plant_01=900, potted_plant_02=900, outdoor_table_chair_set_01=1300, mid_century_lounge_chair=1100, portable_generator=1200, rock_07=260, rock_09=260, wooden_military_crate=420, metal_office_desk=700, drawer_cabinet=600, metal_tool_chest=700, modern_wooden_cabinet=600, barrel_03=500, concrete_road_barrier_02=500, plastic_crate_01=500, cardboard_box_01=240, metal_trash_can=700, ammo_box=400, dining_table=500)
-CELLS = dict(covered_car=4, sofa_02=4, sofa_03=4, wild_rooibos_bush=4, quiver_tree_01=3, quiver_tree_02=3, concrete_road_barrier_02=3, wooden_military_crate=3)
+TARGET = dict(rock_face_02=1400, namaqualand_boulder_03=650, flood_lights=1100, covered_car=2800, sofa_02=1300, sofa_03=1300, quiver_tree_01=3400, quiver_tree_02=1700, wild_rooibos_bush=800, potted_plant_01=900, potted_plant_02=900, outdoor_table_chair_set_01=1300, mid_century_lounge_chair=1100, portable_generator=1200, rock_07=260, rock_09=260, wooden_military_crate=420, metal_office_desk=700, drawer_cabinet=600, metal_tool_chest=700, modern_wooden_cabinet=600, barrel_03=500, concrete_road_barrier_02=500, plastic_crate_01=500, cardboard_box_01=240, metal_trash_can=700, ammo_box=400, dining_table=500)
+CELLS = dict(rock_face_02=4, covered_car=4, sofa_02=4, sofa_03=4, wild_rooibos_bush=4, quiver_tree_01=3, quiver_tree_02=3, concrete_road_barrier_02=3, wooden_military_crate=3)
 
 
 class Mesh:
@@ -363,20 +363,27 @@ def read_image(path):
     im = bpy.data.images.load(path); im.colorspace_settings.name = "Non-Color"; w, h = im.size; a = np.array(im.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, :3]; bpy.data.images.remove(im); return a
 
 
-def prepare_textures(source, work, used=None):
+def prepare_textures(source, work, used=None, compact=False):
     out = {}
     for name, (tex, _, px, _, tintable, _) in SURFACES.items():
         if used is not None and name not in used: continue
         d, n = f"{source}/tex/{tex}_diff.jpg", f"{source}/tex/{tex}_nor.jpg"
-        if name in ("sand", "grass", "roof"): px = 448
+        px = 1024 if name in ("asphalt","concrete","fleet","siding","stucco","corrugated","sand","planks") else 512
+        if compact and name == "asphalt": px = 768
+        arm = f"{source}/tex/{tex}_arm.jpg"
+        mask = min(px, 384 if compact else 512)
+        normal = min(px, 512 if compact else 768)
+        if os.path.exists(arm):
+            out[name, "arm"] = f"{work}/{name}_arm.webp"
+            webp(read_image(arm), out[name, "arm"], 60, [mask,mask])
         if os.path.exists(d):
             a = read_image(d)
             if tintable:  # neutral and bright so vertex tints read as true paint colours
                 g = a.mean(2, keepdims=True); a = g * .8 + a / a.reshape(-1, 3).mean(0) * a.mean() * .2; a = np.clip((a - a.mean()) * .9 + a.mean(), 0, 1); a = a * (.80 / a.mean())
             elif name in ("asphalt", "sand"): a = a * 1.12
             elif name == "grass": a = (a * .62 + a.mean(2, keepdims=True) * .38) * (1.33, 1.4, 1.38) + .038
-            out[name, "d"] = f"{work}/{name}_diff.webp"; webp(a, out[name, "d"], {"asphalt": 46, "sand": 52, "grass": 52, "roof": 48}.get(name, 70), [px, px])
-        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 88 if name in ("siding", "concrete", "laminate", "herring", "oak", "corrugated", "patio", "stucco") else 58, [320, 320] if name in ("grass", "sand", "fabric", "roof", "paving", "tile") else [512, 512])
+            out[name, "d"] = f"{work}/{name}_diff.webp"; webp(a, out[name, "d"], 69 if compact else 76, [px, px])
+        if os.path.exists(n): out[name, "n"] = f"{work}/{name}_nor.webp"; webp(read_image(n), out[name, "n"], 72, [normal,normal])
     return out
 
 
@@ -446,10 +453,10 @@ def encode_light(total, target, scale, work):
     webp(a[::-1], target, 78, None, "-sharp_yuv")
 
 
-def sky_panorama(source, target, work, turn):
+def sky_panorama(source, target, work, turn, exposure):
     """Low dynamic range visible sky; the sun disc is redrawn in the shader."""
     img = bpy.data.images.load(source, check_existing=True); w, h = img.size; a = np.array(img.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, :3]
-    a = np.roll(a, int(round(turn * w)), 1); top = a[: int(h * .56)]
+    a = np.roll(a, int(round(turn * w)), 1); top = a[: int(h * .56)] * exposure
     c = top / (1 + top.mean(2, keepdims=True) * .97) * 1.45; g = c.mean(2, keepdims=True); c = g + (c - g) * 1.14; c = np.clip(c, 0, 1) ** (1 / 2.2)
     webp(c, target, 80, [2048, 576])
 
@@ -474,7 +481,7 @@ def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None,
     files = []
     for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 768)):
         webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 64, "nor": 52, "arm": 35}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
-    tex = prepare_textures(source, work, mats)
+    tex = prepare_textures(source, work, mats, compact=info["id"] != "testsite")
     tex["print", "d"] = work + "/murals.webp"
     subprocess.run(["python3", "-I", L.__file__, "--atlas", tex["print", "d"], source + "/font/Bebas.ttf"], check=True)
     spots = pack(M.charts); made = [make_material(name, tex, files) for name in mats]; parts = []
@@ -484,8 +491,30 @@ def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None,
         for q in made: o.data.materials.append(q)
     # Panorama: sun column in the source image to the map sun azimuth.
     dx, dy, dz = info["sun"]["dir"]; az = math.atan2(-dz, dx)
-    info["skylevel"] = 1.15; sun_u = .6123; info["skyturn"] = (sun_u - .5) * -2 * math.pi - az
-    sky = f"{source}/hdri/kloppenheim_06_puresky.hdr"; sky_panorama(sky, out + "/sky.webp", work, math.atan2(dz, dx) / (2 * math.pi) + .5 - sun_u)
+    panorama = {"depot":"industrial_sunset_02", "skydeck":"sunset_jhbcentral"}.get(info["id"],"kloppenheim_06_puresky")
+    sky = f"{source}/hdri/{panorama}.hdr"
+    env = bpy.data.images.load(sky,check_existing=True)
+    w,h = env.size
+    pixels = np.array(env.pixels[:], np.float32).reshape(h,w,4)
+    sky_band = pixels[h//2:,:,:3]
+    sun_u = np.argmax(sky_band.sum(2)) % w / w
+    # Align the actual HDR reflection probe with the visible sky. The direct
+    # light is already evaluated by Three, so clip only the solar hot pixels.
+    turn = math.atan2(dz,dx)/(2*math.pi)+.5-sun_u
+    probe = env.copy()
+    aligned = np.roll(pixels,round(w*turn),1)
+    level = .55/max(.015, np.mean(sky_band.clip(0,2)))
+    aligned[:,:,:3] = (aligned[:,:,:3]*level).clip(0,8)
+    probe.pixels.foreach_set(aligned.ravel())
+    # A diffuse/specular convolution needs less bandwidth than the 2K visible sky.
+    probe.scale(384,192)
+    probe.filepath_raw = out + "/probe.hdr"
+    probe.file_format = "HDR"
+    probe.save()
+    bpy.data.images.remove(probe)
+    info["files"]["hdr"] = "probe.hdr"
+    info["skylevel"] = 1.15 if info["id"]=="testsite" else level*.73; info["skyturn"] = (sun_u - .5) * -2 * math.pi - az
+    sky_panorama(sky, out + "/sky.webp", work, turn, level if info["id"]!="testsite" else 1)
     path = work + "/light.npy"; total = np.load(path) if reuse and os.path.exists(path) else bake(parts, sky, info, m.lights, path, samples)
     # A separable tent filter inside each UV island suppresses path noise
     # without bleeding daylight across the thin walls of the upstairs rooms.
@@ -501,7 +530,7 @@ def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None,
     if save_scene: bpy.ops.wm.save_as_mainfile(filepath=work + "/world.blend")
     W = glb.Writer()
     for name in mats:
-        d, n, arm = (tex.get((name, "d")), tex.get((name, "n")), None) if name in SURFACES or name == "print" else tuple(files) if name in ("props", "foliage") else (None, None, None)
+        d, n, arm = (tex.get((name, "d")), tex.get((name, "n")), tex.get((name, "arm"))) if name in SURFACES or name == "print" else tuple(files) if name in ("props", "foliage") else (None, None, None)
         extra = dict(alphaMode="MASK", alphaCutoff=.45, doubleSided=True) if name == "foliage" else dict(alphaMode="BLEND") if name == "glass" else {}
         W.material(name, d, n, arm, SURFACES[name][3] if name in SURFACES else .05 if name == "glass" else .4 if name == "paint" else 1, 0, **extra)
     for name, S in split(M):

@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'public/blockzero/maps'
-CACHE = Path.home() / 'bz-up'
+CACHE = Path(os.environ.get('BLOCKZERO_CACHE', Path.home() / 'bz-up'))
 SOURCE = Path(os.environ.get('BLOCKZERO_SOURCE', CACHE/'dl'))
 MAPS = ('depot', 'skydeck')
 
@@ -31,7 +31,7 @@ def build():
         for model in ['world', 'collision']:
             run('gltf-transform', 'meshopt', work/(model+'_raw.glb'), dst/(model+'.glb'),
                 '--level', 'high', '--quantize-position', 16, '--quantize-texcoord', 16, '--quantize-normal', 8)
-        assert sum(f.stat().st_size for f in dst.iterdir()) < 3000000
+        assert sum(f.stat().st_size for f in dst.iterdir()) < 2500000
     descriptors = ROOT/'src/games/blockzero/maps/extra-maps.js'
     descriptors.parent.mkdir(parents=True, exist_ok=True)
     # Test Site is authored separately. Keep the compact collision snapshot
@@ -96,14 +96,6 @@ def circle(key, x, z, y, radius, width, n=64):
 
 def text(label, key, x, z, y, size, side=1):
     m.text(label,x,y,z,size,'+z' if side == 1 else '-z','paint',palette[key],.003)
-
-
-def flag(x,z,y,side):
-    with m.at(x,z,0 if side==1 else pi,y):
-        for i,c in enumerate([(.012,.016,.018),L.WHITE,(.01,.31,.12)]):
-            m.mesh([(-1,.15-i*.3,0),(1,.15-i*.3,0),(1,.45-i*.3,0),(-1,.45-i*.3,0)],
-                   [(0,1,2,3)],'fabric',c)
-        m.mesh([(-1,-.45,.005),(-.27,0,.005),(-1,.45,.005)],[(0,1,2)],'fabric',(.84,.026,.045))
 
 
 def stairs(x, start, direction, height, width=2.4):
@@ -383,7 +375,11 @@ def freight():
             box('gold',u*8.85,s*11,.005,.086,7,.008)
         with m.at(0,8.1*s,pi if s<0 else 0):
             m.text('FREIGHT  /  0'+str(1 if s<0 else 2),0,.008,0,.59,'up','paint',L.CREAM,.002)
-        flag(0,19.137*s,3.99,-s)
+        L.panel(m,7,0,3.99,19.137*s,3.82,1.22,pi if s>0 else 0)
+        for x in (-17,17):
+            m.prop("flood_lights",x,20.6*s,pi if s>0 else 0,y=5.67,scale=.9)
+        for j in range(3):
+            m.prop("old_tyre",s*18.47,-7,.3*j,y=.19*j,scale=.91)
         L.panel(m,6,18.91*s,2,0,6,1.8,-s*pi/2)
         for k in (-1,1):
             with m.at(18.947*s,k*10,-s*pi/2):
@@ -475,7 +471,15 @@ def roof():
             box('ice',s*13,1.81*k,3.003,11.9,.048,.009)
         for i in range(12):
             box('steel',s*26.8,(i-5.5)*3.67,0,.29,.14,.92)
-    flag(-3.25,-3.085,3.74,1)
+    L.panel(m,1,-3.25,3.74,-3.085,2.33,1.19)
+    for s in (-1,1):
+        # Roof service equipment on the sealed plant housings.
+        for x,z in [(19,15),(14,-5)]:
+            m.prop("exterior_aircon_unit",x*s,z*s,pi if s>0 else 0,y=1.88,scale=1.14)
+        for j in range(23):
+            z=-21+j*1.85
+            for slope in (-1,1):
+                m.tube([(s*26.83,.15,z+.92-slope*.9),(s*26.83,.79,z+.92+slope*.9)],.012,"metal",L.STEEL,5)
     for s in (-1,1):
         for j in (-1,1):
             # Recessed drain channels along the service lanes.
@@ -558,8 +562,8 @@ manifest = dict(id=name, name='Bento Depot' if yard else 'Skydeck', version=1,
                 size=[W,D], bounds=[[-W/2,0,-D/2],[W/2,15,D/2]], preview='preview.webp',
                 files=dict(world='world.glb', collision='collision.glb', sky='sky.webp',
                            navmesh='navmesh.json', light='light.webp'),
-                sun=dict(dir=[.59,.51,.626] if yard else [.68,.34,.65],color=[1,.66,.38],intensity=6.3),
-                haze=dict(color=[.79,.63,.54],density=.006), exposure=1, mannequins=[],
+                sun=dict(dir=[.59,.51,.626] if yard else [.68,.34,.65],color=[1,.69,.41] if yard else [1,.62,.47],intensity=5.1 if yard else 3.55),
+                haze=dict(color=[.79,.63,.54] if yard else [.42,.47,.68],density=.008), exposure=1, mannequins=[],
                 zones=zones, colliders=colliders, spawns=teams, hardpoints=objectives,
                 indoor=[[-4,0,5*s-1.2,4,2.54,5*s+1.2] for s in (-1,1)] if yard else
                        [[15*s-8,3,-2.4,15*s+8,6,2.4] for s in (-1,1)],
@@ -572,7 +576,7 @@ work = CACHE/name
 if yard:
     tex = world.SURFACES['corrugated']
     world.SURFACES['corrugated'] = (*tex[:-1],False)
-world.build_layout(m,manifest,str(SOURCE),str(OUT/name),str(work),int(os.getenv('SAMPLES',64)))
+world.build_layout(m,manifest,str(SOURCE),str(OUT/name),str(work),int(os.getenv('SAMPLES',64)),reuse=os.getenv('REUSE_LIGHT')=='1')
 
 # Collision export retains the individual stair treads for mesh consumers.
 collision = L.Map()

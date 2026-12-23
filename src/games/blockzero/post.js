@@ -10,7 +10,7 @@ const curve = /* glsl */`
 export function createPost({ renderer, camera, scenes, high, settings }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: high ? 4 : 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: high && settings.graphics === "ultra" ? 4 : 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const LEVELS = 4, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
   const shader = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: quad, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
   const down = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;uniform float cut;varying vec2 vUv;
@@ -37,16 +37,28 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
         vec2 d=(vUv-.5)*edge*uSpeed*.045;float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));c=vec3(0.);
         for(int i=0;i<8;i++)c+=texture2D(t,vUv-d*(float(i)+j)*.125).rgb;c*=.125;
       }
-      else c=texture2D(t,vUv).rgb;
+      else {
+        c=texture2D(t,vUv).rgb;
+        // Resolve hard silhouette edges before grading. Keep uniform detail,
+        // especially signs and distant sights, untouched.
+        vec3 dx=dFdx(c),dy=dFdy(c);
+        vec2 contrast=vec2(dot(dx,dx),dot(dy,dy));
+        if(max(contrast.x,contrast.y)>.046){
+          vec2 axis=contrast.x>contrast.y?vec2(.48,0.):vec2(0.,.48);
+          axis/=vec2(textureSize(t,0));
+          vec3 aa=(texture2D(t,vUv-axis).rgb+texture2D(t,vUv+axis).rgb)*.5;
+          c=mix(c,aa,.55);
+        }
+      }
       // The view through a real scope blurs outside the tube.
       float tube=.43,scope=uScope*smoothstep(tube-.004,tube+.004,r);
       if(uBloom>0.)c+=texture2D(b,vUv).rgb*uBloom;
       c*=uExposure;c=film(c);
       float l=dot(c,vec3(.2126,.7152,.0722));
       c*=mix(vec3(.93,.985,1.05),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
-      c=mix(vec3(l),c,1.045-uLow*.55-uDead*.7);
+      c=mix(vec3(l),c,1.073-uLow*.55-uDead*.7);
       c=c*c*(3.-2.*c)*.28+c*.72;
-      c*=1.-edge*(.26+.12*uAim);
+      c*=1.-edge*(.20+.12*uAim);
       if(uHurt>.01||uLow>.01){
         // Drops and smears at the rim, heavier towards the shooter. The middle of the view stays clear.
         vec2 q=abs(vUv-.5)*2.;q*=q;q*=q;float rim=sqrt(sqrt(q.x+q.y)),toward=.5+.5*dot(normalize(vUv-.5+1e-4),uFrom.xy);
@@ -92,7 +104,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       for (const c of chain) { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); pass(down, c); down.uniforms.cut.value = 0; from = c; }
       for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value.set(1.4 / chain[i].width, 1.4 / chain[i].height); pass(up, chain[i - 1]); }
     }
-    u.t.value = target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .25 : 0;
+    u.t.value = target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .19 : 0;
     pass(grade, null);
   }
   resize();

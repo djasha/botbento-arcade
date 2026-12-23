@@ -1,7 +1,8 @@
 import { watchKey } from "./watch-key.js";
 
 const key = /^[0-9a-f]{32}$/;
-export function entryMode(hash) {
+export function entryMode(hash, game) {
+  if (game === "blockzero" && /^#watch=bz_(wnam|enam|weur|eeur|apac|me)_[a-f0-9]{32}(?:&|$)/.test(hash)) return { mode: "menu" };
   if (hash === "#solo" || hash === "#host") return { mode: hash.slice(1) };
   const pair = /^#(watch|race|join)=([0-9a-f]{32})$/.exec(hash);
   if (pair) return { mode: pair[1], key: pair[2] };

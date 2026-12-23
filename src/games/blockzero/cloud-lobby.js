@@ -1,3 +1,4 @@
+import { handoffFpsCall, VOICE } from "./comms.js";
 import { createAccount } from "../../account.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
@@ -161,7 +162,7 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 @media(max-width:560px){#account{text-align:left}nav>*{flex:1 0 42%!important}button,select,input{font-size:14px;padding:8px}.row{gap:7px}.row>div:first-child{flex-basis:100%}.grid{grid-template-columns:1fr}}
 </style>
 <main>
-<header><div><strong>BLOCK ZERO / ONLINE</strong><h1>Multiplayer</h1></div>
+<header><div><button id="back">‹ Back</button> <strong>BLOCK ZERO / ONLINE</strong><h1>Multiplayer</h1></div>
 <div id="account"><b></b> <a target="_top">Sign in with BotBento</a><small></small></div></header>
 <nav><select id="map" aria-label="Map"><option value="">All maps</option>${options(maps)}</select>
 <select id="mode" aria-label="Mode"><option value="">All modes</option>${options(modes)}</select>
@@ -187,7 +188,7 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 <label>Passcode<input name="passcode" type="password" maxlength="64" required></label>
 <p class="warning" role="alert"></p><button class="primary">Join</button></form></dialog>`;
 
-export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,
+export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,onBack=noop,autoJoin=true,
   fetchImpl=globalThis.fetch,win=window,storage}={}) {
   const abort=new AbortController(), {signal}=abort;
   try { storage??=win.localStorage; } catch {}
@@ -319,6 +320,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     e.preventDefault();
     enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),botFill:fields.botFill.checked});
   };
+  $("#back").onclick=()=>{host.hidden=true; onBack();};
   $("#quick").onclick=()=>enter("quickplay",{...filters(),pings});
   $("#refresh").onclick=refresh;
   $("#map").onchange=$("#mode").onchange=render;
@@ -329,12 +331,18 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   }
   $("#copy").onclick=()=>copy(match.joinUrl);
   $("#watch").onclick=()=>copy(match.watchUrl);
-  const timer=setInterval(()=>{ if (!win.document.hidden) void refresh(); },12000);
+  const timer=setInterval(()=>{ if (!host.hidden && !win.document.hidden) void refresh(); },12000);
   win.addEventListener("pagehide",sync.flush,{signal});
   const params=new URLSearchParams(win.location.hash.slice(1));
   const roomId=params.get("watch")||params.get("fps");
-  if (roomId) void enter("servers/join",{roomId},!!params.get("watch"));
+  if (roomId && autoJoin) void enter("servers/join",{roomId},!!params.get("watch"));
   void refresh();
-  return {sync,showMatch,refresh,hide(){host.hidden=true;},show(){host.hidden=false; void refresh();},
+  return {sync,showMatch,refresh,
+    quick:options=>enter("quickplay",{...options,pings}),
+    join:(roomId,watch)=>enter("servers/join",{roomId},watch),
+    invite:()=>inviteFpsChat(win,match),
+    call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
+    watch:()=>copy(match.watchUrl),
+    hide(){host.hidden=true;},show(){host.hidden=false; void refresh();},
     destroy(){abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
 }

@@ -31,7 +31,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
   const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
-  const ops = createOperators({ scene, pack, rig, camera, collision, low: !high });
+  const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
   const post = createPost({ renderer, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
@@ -51,7 +51,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   function actor(p) {
     let a = actors.get(p.id);
     if (!a) {
-      const look = looks[p.id] ?? p.look ?? (p.id * 5 + (p.team & 1)) % LOOKS.length;
+      const look = looks[p.id] ?? p.look ?? (p.id * 7 + (p.team & 1)) % LOOKS.length;
       a = { p, prev: new Float64Array(ALL.length), pose: { id: p.id, look, team: p.team, fit: noFit }, gun: "", steps: 0 };
       actors.set(p.id, a); list.push(a.pose);
     }
@@ -137,8 +137,9 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
           if (e.target === me) { grave = { x: t.x, y: t.y, z: t.z, yaw: camera.rotation.y, pitch: camera.rotation.x, height: t.height, killer: e.self ? -1 : e.id, age: 0 }; spring.dead.set(0); }
           ops.fall({ ...blend(a, 1), vx: e.vx, vz: e.vz }, t.team, !match.rules.teams, from); break;
         }
-        case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, false, [1, .85, .6]); else { fx.head(e); map.heads(match.mannequins); } break;
+        case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, false, [1, .85, .6], true); else { fx.head(e); map.heads(match.mannequins); } break;
         case "slash": if (e.nx !== undefined) fx.impact({ ...e }, .6); break;
+        case "smoke": fx.smoke(e.x, e.y, e.z); break;
         case "explode": fx.explode(e.x, e.y, e.z, 1); jolt(e, 11); break;
         case "orbital": fx.explode(e.x, e.y, e.z, 2.1, true); jolt(e, 26); break;
         case "land": e.mat = material(p.x, p.y, p.z); if (e.id === me) { spring.dip.v -= Math.min(1.15, e.force * .105) * motion; hands.land(e.force); } if (e.force > 5) fx.dust(p.x, p.y, p.z, 3, .34); break;
@@ -245,7 +246,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     ease(level) { if (live) { map.setShadows(settings.shadows !== false, level > 1 ? 1024 : 2048); if (level > 1) post?.lighten(); } },
     /** New guns or skins arrived, or the loadout changed. */
     refresh() { dirty = true; },
-    configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, high ? 4096 : 2048); } },
+    configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : high ? 2560 : 1536); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
     dispose() { if (post) stage.setDraw(null); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };

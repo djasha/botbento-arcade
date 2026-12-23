@@ -11,10 +11,11 @@ import { armOf, isPistol } from "./arms.js";
 import { STAND, CROUCH, SLIDE } from "./sim.js";
 
 export const LOOKS = [
-  { id: 0, name: "Lina", role: "Scout", bio: "Knows every roof and alley of the block. First in, and first to call what is there.", gender: "female" },
-  { id: 1, name: "Dima", role: "Engineer", bio: "Kept the radios and generators running when the block went dark. Carries tools, tape and patience.", gender: "female" },
-  { id: 2, name: "Nabil", role: "Heavy", bio: "A baker by trade. Holds a doorway the way he runs his ovens: early, steady and warm.", gender: "male" },
-  { id: 3, name: "Sami", role: "Marksman", bio: "Tends his grandfather's olive trees and waits for the right moment. Rarely fires twice.", gender: "male" },
+  { id: 0, name: "Vex", role: "Breacher", bio: "First through the door. Amber ballistic glass cuts the glare on the range." },
+  { id: 1, name: "Kira", role: "Recon", bio: "Scans the flanks through twin night optics. Keeps a low profile under a field hood." },
+  { id: 2, name: "Brig", role: "Vanguard", bio: "Anchors the crossing in a reinforced face shield and layered shoulder plates." },
+  { id: 3, name: "Nova", role: "Skirmisher", bio: "Moves between cover with a light exoshell and a wraparound tactical display." },
+  { id: 4, name: "Ash", role: "Marksman", bio: "Watches the long lane from under a desert hood. Carries spare rounds across the chest." },
 ];
 export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10], css: "#ff7a3d" }, { name: "Bravo", tint: [.05, .52, .56], glow: [.10, .92, 1], css: "#2fd6e0" }];
 const RELEASE = 1-FRAG.release/FRAG.throwTime;
@@ -162,6 +163,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       texel.rgb=mix(texel.rgb,texture2D(uPortrait,uv,-.22).rgb,uBlend);
       surface=mix(surface,texture2D(uRelief,uv,-.18).rgb,uBlend);
     }` : ""}
+    vec2 cell=fract(vMapUv*2.)*8.;
+    float finish=max(cell.x,cell.y)<4. ? floor(cell.x)+4.*floor(cell.y) : -1.;
+    float optic=float(finish==3. || finish==12.);
+    float display=float(finish==4. || finish==15.);
     float eye=vDetail.b;
     float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
     float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
@@ -186,9 +191,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <roughnessmap_fragment>", `
           float roughnessFactor=mix(clamp(surface.b,.36,.91),.245,eye);
-          roughnessFactor=mix(roughnessFactor,.64,hair);`)
+          roughnessFactor=mix(roughnessFactor,.145,optic);`)
         .replace("#include <metalnessmap_fragment>", `
-          float metalnessFactor=step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.62;`)
+          float metalnessFactor=mix(step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.55,.76,optic);`)
         .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a=coverage;");
     }
     if (!studio) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
@@ -224,6 +229,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
+      totalEmissiveRadiance+=display*diffuseColor.rgb*3.6;
+      float fresnel=1.-abs(dot(baseNormal,V));
+      totalEmissiveRadiance+=optic*diffuseColor.rgb*(.16+.75*fresnel);
       #if NUM_DIR_LIGHTS > 0
         vec3 L=directionalLights[0].direction;
         vec3 H=normalize(V+L);
@@ -244,7 +252,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // independently, even when all players have the same appearance.
   let bodyVertices=0, bodyIndices=0;
   for (const source of sources) {
-    const match = /^look([0-3])(_far)?/.exec(source.name);
+    const match = /^look([0-4])(_far)?/.exec(source.name);
     const geometry = source.geometry;
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
@@ -444,6 +452,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const running = Math.min(1,a.speed/5)*(1-lateral)*(1-a.low);
     const height = lift*(walk*(.09+running*(.157+.086*a.rush+.086*Math.cos(swing*Math.PI))-.045*a.low)+.13*Math.abs(a.turn));
     W.set(side*(.146-.052*walk+.039*a.low+.077*lateral),.098+height,-.056+side*(.084*(1-walk)+.113*lateral));
+    if (studio) W.set(side*.193,.098,side*.205-.055);
     W.applyAxisAngle(Y,a.turn); W.x += a.dx*stride; W.z += a.dz*stride;
     if (a.air) {
       const hang = clamp(a.hang/.66,0,1), tuck = Math.sin(hang*Math.PI);
@@ -499,11 +508,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const pitch = clamp(e.pitch || 0,-1.2,1.2)*(1-blocked), slide = a.w.slide || 0;
     const dip = Math.sin(a.land*Math.PI), gaitWeight = Math.min(1,a.speed/5.6)*(1-slide)*(1-a.air);
     const beat = a.phase*Math.PI*2, twist = Math.cos(beat)*gaitWeight*(.115+.07*a.rush);
-    const breath = Math.sin(time*2.65+e.id*2)*(1-gaitWeight)*(1-slide);
+    const breath = (e.breath ?? Math.sin(time*2.65+e.id*2))*(1-gaitWeight)*(1-slide);
     const kick = a.recoil*a.recoil, impact = a.hit*a.hit;
     const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
     const bank = -a.lean*.34 + impact*a.hitX*.12;
-    const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = -.29+.12*a.rush-.075*a.ads;
+    const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = studio ? .17 : -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
     rot[0].slerp(qa.identity(),.78+.22*slide);
     rot[0].premultiply(qb.setFromAxisAngle(Y,hipYaw)).premultiply(qb.setFromAxisAngle(X,-slide*.24));
@@ -520,7 +529,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
     if (studio) {
-      const t = e.studioTime ?? 0, glance = Math.sin(t*.84);
+      const t = e.studioTime ?? 0, glance = e.scan ?? Math.sin(t*.84);
       const blink = Math.abs((t + 1.43) % 4.31 - 2.15);
       expression.value.set(Math.max(0, 1 - blink * 8.6), .00068*Math.tanh(5*glance));
       world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*(.7+.19*glance),-.42,.42)+.04*glance));
@@ -528,6 +537,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     }
     const cheek = a.ads*(1-blocked)*(1-slide)*(1-mantle);
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
+    pos[5].y -= studio ? .062 : .035;
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
     pos[15].y += .063*cheek; pos[15].z += .041*cheek;
     const height = e.height ?? STAND+(CROUCH-STAND)*a.low+(SLIDE-STAND)*slide;
@@ -542,7 +552,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
     if (studio) {
-      const shift = .016 - .037 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
+      const shift = -.056 + .012*Math.sin(time*.69);
+      pos[0].y -= .054;
+      pos[0].z -= .048;
+      for (const b of [10,18]) { pos[b].y -= .054; pos[b].z -= .048; }
+      pos[1].y -= .037; pos[2].y -= .019;
       for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
     }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
@@ -582,9 +596,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       gunQ.setFromAxisAngle(X,(-pitch+up*.53)*(1-tuck)-1.62*tuck).multiply(qb.setFromAxisAngle(Y,Math.PI));
     }
     if (studio) {
-      gunP.set(pistol ? -.064 : -.137, -.018 + breath*.004, pistol ? .347 : bull ? .366 : .321).add(pos[3]);
-      gunQ.setFromAxisAngle(Y, pistol ? .67 : 1.23)
-        .multiply(qb.setFromAxisAngle(X,.43 + breath*.011)).multiply(qb.setFromAxisAngle(Y,Math.PI));
+      gunP.set(pistol ? -.064 : -.012, -.044 + breath*.005, pistol ? .347 : bull ? .369 : .302).add(pos[3]);
+      gunQ.setFromAxisAngle(Y, pistol ? .67 : 1.17)
+        .multiply(qb.setFromAxisAngle(X,.34 + breath*.009)).multiply(qb.setFromAxisAngle(Y,Math.PI));
     }
     gun.compose(gunP,gunQ,one);
     const under = e.fit?.underbarrel, vertical = under === "foregrip", angled = under === "angled";
@@ -593,7 +607,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     if (solved) {
       const r = solved.right, l = (vertical || angled ? solved[under] : null) ?? solved.left;
       rightPose = sling > .25 ? "openR" : r.name;
-      leftPose = mantle > .25 || slide > .46 || react > .15 || e.throwing > .08 && e.throwing <= RELEASE ? "open" :
+      leftPose = mantle > .25 || slide*(1-a.ads) > .46 || react > .15 || e.throwing > .08 && e.throwing <= RELEASE ? "open" :
         e.throwing > RELEASE || reload > .1 && reload < .89 ? "fist" : l.name;
       hr.fromArray(r.q).normalize().premultiply(gunQ); hl.fromArray(l.q).normalize().premultiply(gunQ);
       RT.fromArray(r.p).multiplyScalar(.001).applyMatrix4(gun);
@@ -661,7 +675,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       va.set(.35,.24,-.16).lerp(vb.set(.09,.22,.54),arc).add(pos[3]); va.y += .19*Math.sin(arc*Math.PI);
       L.lerp(va,weight); hl.slerp(raised,weight);
     }
-    if (slide) { L.lerp(va.set(.338,.096,-.065),slide); hl.slerp(ledge,slide); }
+    if (slide) { const brace = slide*(1-a.ads); L.lerp(va.set(.338,.096,-.065),brace); hl.slerp(ledge,brace); }
     if (react) { L.lerp(va.set(.27,pos[5].y+.006,.235),react); hl.slerp(raised,react); }
     if (mantle) {
       const pull = ease(clamp((progress-.16)*1.5,0,1)), y = pos[5].y+.24-pull*.66, z = .43-pull*.28;
@@ -699,7 +713,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const far = !nearest.includes(e);
     if (e.alive) actors.get(e.id).detailed = !far;
     else e.detailed = !far;
-    const batch = batches[(e.look & 3)*2 + Number(far)] ?? batches[0];
+    const batch = batches[(e.look ?? 0)*2 + Number(far)] ?? batches[0];
     if (bodySlots[count]!==batch.index) {
       if (bodySlots[count]<0) mesh.addInstance(batch.index); else mesh.setGeometryIdAt(count,batch.index);
       bodySlots[count] = batch.index;

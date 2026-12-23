@@ -100,10 +100,10 @@ def uniform(i, key, rgba, nor, spec, rng):
     blur = lambda s: cv2.GaussianBlur(lum, (0, 0), s)
     value = (0.83 * blur(5) + 0.17 * lum + 0.62 * (lum - blur(1.2))) / 116
     shirt, webbing = [
-        ([95, 105, 81], [63, 72, 52]),
-        ([140, 120, 99], [102, 65, 50]),
+        ([62, 72, 81], [42, 48, 53]),
+        ([67, 85, 86], [34, 47, 51]),
         ([65, 72, 80], [44, 48, 50]),
-        ([62, 79, 69], [110, 91, 66]),
+        ([146, 122, 85], [87, 76, 56]),
     ][i]
     y, x = np.indices((h, w))
     x, y = x * 1024 / w, y * 1024 / h
@@ -149,13 +149,13 @@ def trims(i):
         if top == 240:
             edge = np.minimum(edge, np.minimum(x // 3, (511 - x) // 3))
         field = edge >= 8
-        cloth[field, :3] = [[123, 130, 94], [170, 140, 106], [105, 116, 124], [131, 119, 86]][i]
+        cloth[field, :3] = [[58, 69, 78], [41, 61, 68], [105, 116, 124], [131, 119, 86]][i]
         cloth[field, 3] = 255
         cloth[(edge == 4) & (x % 9 < 6), :3] = 145
         cloth[(edge == 9) | (edge == 11), :3] *= 0.6
         if top == 128:
-            stripe = abs(v - 68 - abs(x % 48 - 24) * 0.55) < 3
-            cloth[stripe, :3] = [222, 211, 180]
+            stripe = (abs(v - 64) < 5) & ((x + v//2) % 88 < 37)
+            cloth[stripe, :3] = [210, 154, 67]
             cloth[stripe, 3] = 128
             cloth[field, :3] *= (1 + 0.09 * np.sin(0.055 * x[field]) + 0.05 * np.cos(0.12 * x[field]))[
                 :, None
@@ -195,23 +195,37 @@ def trims(i):
     return Image.fromarray(np.uint8(np.clip(cloth, 0, 255))), Image.fromarray(surface)
 
 
-def portrait(i, rgba, nor):
-    # Common Rocketbox iris island, except for the cap model.
-    size = rgba.shape[0]
-    u, v = ((72.5, 275) if i == 3 else (101, 358))
-    y, x = np.indices((size, size), dtype=np.float32) * (384 / size)
-    r = np.hypot(x - u, y - v)
-    eye = r < 17
-    ring = np.exp(-((r - 5.85) / .77)**2)
-    shade = .88 - .29 * ring - .24 * np.clip((v - y + 1) / 7, 0, 1)
-    rgba[eye, :3] = rgba[eye, :3] * shade[eye, None]
-    nor[eye, 2] = 52
-    # Encode hair apart from skin, including the opaque base below the cards.
-    dark = rgba[:, :, 0] < 88
-    hair = (y < 44) | (y > 292) | ((abs(x - 192) > 84) & (y < 116))
-    hair &= ~eye & (dark | (i < 2))
-    rgba[hair, 3] = 105
-    rgba[hair, :3] = rgba[hair, :3] * .91
+def armour(tex, index):
+    """Sixteen swatches from scanned surfaces, shared by all the rigid kit."""
+    shell = [[53,61,66],[47,62,62],[85,89,87],[151,126,91]][index]
+    cloth = [[43,47,49],[64,81,79],[81,80,70],[174,146,103]][index]
+    colors = [[28,32,35],shell,[108,113,110],[196,103,24],[5,222,246],cloth,
+              [16,19,23],[218,126,38],[66,72,73],[74,76,71],[155,158,140],cloth,
+              [14,31,42],[211,194,154],[133,135,129],[201,249,255]]
+    rgba = np.full((2048,2048,4),128,np.uint8)
+    surface = np.full((2048,2048,3),128,np.uint8)
+    samples = {}
+    for k,color in enumerate(colors):
+        name = ("denim_fabric_05" if k in (5,9,11) else "fabric_leather_01" if k in (0,6,10)
+                else "metal_plate_02" if k in (2,8,14) else "rusty_painted_metal")
+        if name not in samples:
+            samples[name] = [np.array(Image.open(tex/(name+"_"+key+".jpg")).convert("RGB").resize((512,512)),float)
+                             for key in ("diff","nor","arm")]
+        diff,norm,arm = samples[name]
+        y,x = divmod(k,4)
+        s = np.s_[y*512:y*512+512,x*512:x*512+512]
+        luma = diff.mean(2)
+        value = np.clip(luma/luma.mean(),.5,1.6)
+        rough = np.clip(arm[:,:,1],65,224)
+        if k in (3,4,12,15):
+            # Dielectric glazing has a graduated anti-glare coating.
+            value = np.linspace(.39,1.12,512)[:,None]
+            rough = 32
+        else:
+            surface[s][:,:,:2] = (norm[:,:,:2]-128)*(.42 if k in (1,2,8,14) else .83)+128
+        rgba[s][:,:,:3] = np.clip(value[:,:,None]*color,0,255)
+        surface[s][:,:,2] = rough
+    return rgba,surface
 
 
 def paint(src, out, hands, dest):
@@ -220,9 +234,9 @@ def paint(src, out, hands, dest):
     normals = Image.new("RGB", atlas.size, (128, 128, 200))
     for i, (body, head) in enumerate(CAST):
         keys = ["body", "equipment", "head", "scarf", "trim"] + [
-            ["opacity"],
-            ["opacity"],
-            ["helmet", "combat_knife"],
+            [],
+            [],
+            ["combat_knife"],
             ["pistol"],
         ][i]
         hd = Image.new("RGB", (4096, 2048))
@@ -245,47 +259,33 @@ def paint(src, out, hands, dest):
             else:
                 if key in ("head", "body"):
                     w = h = 2048
-                folder = src / (head if key in ("head", "opacity") else body)
-                path = next(folder.glob("*_" + key + "_color*.tga"))
-                rgba = np.array(Image.open(path).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS))
-                nor = np.full((h, w, 3), [128, 128, 255], dtype=np.uint8)
-                if key == "opacity":
-                    # Preserve the fine flyaways in the source alpha when downsampling.
-                    alpha = rgba[:, :, 3].astype(np.float32)/255
-                    rgba[:, :, 3] = np.rint(77 * alpha ** .74)
-                    nor[:, :, 2] = 145
+                folder = src / body
+                if key == "head":
+                    rgba, nor = armour(src.parent/"tex",i)
                 else:
-                    rgba[:, :, 3] = 90 if key == "head" else 128
-                    nor = np.array(
-                        Image.open(next(folder.glob("*_" + key + "_normal.tga")))
-                        .convert("RGB")
-                        .resize((w, h))
-                    )
+                    rgba = np.array(Image.open(next(folder.glob("*_"+key+"_color*.tga"))).convert("RGBA").resize((w,h)))
+                    rgba[:,:,3] = 128
+                    nor = np.array(Image.open(next(folder.glob("*_"+key+"_normal.tga"))).convert("RGB").resize((w,h)))
                     # Store perceptual roughness instead of redundant tangent Z.
                     spec = np.array(Image.open(next(folder.glob("*_" + key + "_specular.tga")))
                                     .convert("L").resize((w, h)), np.float32)
                     if key in ("body", "equipment", "helmet"):
                         uniform(i, key, rgba, nor, spec, rng)
-                    if key == "head":
-                        nor[:, :, 2] = np.clip(163 - .77 * spec, 111, 158)
-                        portrait(i, rgba, nor)
-                    else:
-                        rough = np.clip(215 - .88 * spec, 81, 218)
-                        nor[:, :, 2] = rough
-                    if key in ("head", "body"):
-                        origin = (0 if key == "head" else 2048, 0)
-                        hd.paste(Image.fromarray(rgba[:, :, :3]), origin)
-                        relief.paste(Image.fromarray(nor), origin)
-                        rgba = cv2.resize(rgba, (1024, 1024), interpolation=cv2.INTER_AREA)
-                        nor = cv2.resize(nor, (1024, 1024), interpolation=cv2.INTER_AREA)
+                    nor[:,:,2] = np.clip(215 - .88 * spec, 81, 218)
+                if key in ("head", "body"):
+                    origin = (0 if key == "head" else 2048, 0)
+                    hd.paste(Image.fromarray(rgba[:,:,:3]),origin)
+                    relief.paste(Image.fromarray(nor),origin)
+                    rgba = cv2.resize(rgba,(1024,1024),interpolation=cv2.INTER_AREA)
+                    nor = cv2.resize(nor,(1024,1024),interpolation=cv2.INTER_AREA)
             if key in ("scarf", "trim"):
                 nor[:, :, 2] = 220
             atlas.paste(Image.fromarray(rgba), at)
             normals.paste(Image.fromarray(nor), at)
         hd.save(dest / f"look{i}.webp", quality=[79, 81, 84, 82][i], method=5)
         relief.save(dest / f"look{i}_surface.webp", quality=[73, 72, 71, 65][i], method=5)
-    atlas.save(out / "diff.webp", quality=84, method=5)
-    normals.resize((3072, 3072)).save(out / "nor.webp", quality=79, method=5)
+    atlas.save(out / "diff.webp", quality=78, method=5)
+    normals.resize((3072, 3072)).save(out / "nor.webp", quality=74, method=5)
     field = Image.new("RGB", (1280, 1280))
     for i in range(4):
         im = Image.open(hands / f"hands_{i}.webp")

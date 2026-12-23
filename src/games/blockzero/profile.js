@@ -39,15 +39,12 @@ function clean(value) {
     settings: cleanSettings(value?.settings),
   };
 }
-// Remove entries as the worker learns these IDs. Never replace a local-only
-// selection or the independently configured build of its wire substitute.
-const substitute = { tern: "bx14", osprey: "sunbird", wasp: "koi9", nightjar: "koi9", gale12: "breach12", heron: "scout" };
 export function toRemote(value) {
-  const { name, xp, stats, settings: s, loadout: l } = clean(value);
+  const { name, xp, stats, settings: s, loadout: l, look } = clean(value);
   const { primary, secondary, builds } = l;
   return {
-    displayName: name, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
-    builds: [{ primary: WEAPON_ORDER.indexOf(substitute[primary] ?? primary), secondary: WEAPON_ORDER.indexOf(secondary),
+    displayName: name, operatorId: Number(look) || 0, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
+    builds: [{ primary: WEAPON_ORDER.indexOf(primary), secondary: WEAPON_ORDER.indexOf(secondary),
       attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }],
     settings: { fov: s.fov, mouse: s.mouse, touch: s.touchScale, gamepad: s.padSens, deadzone: s.deadzone,
       keybinds: s.keys, graphics: s.graphics, audio: s.master },
@@ -60,6 +57,7 @@ function counters(data, remote) {
 }
 export function fromRemote(remote, local) {
   const data = counters(clean(local), remote), s = remote?.settings ?? {}, b = remote?.builds?.[0];
+  if (Number.isInteger(remote?.operatorId) && remote.operatorId >= 0 && remote.operatorId < 5) data.look = remote.operatorId;
   if (remote?.displayName !== "Operator") data.name = label(remote?.displayName) || data.name;
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
@@ -67,7 +65,7 @@ export function fromRemote(remote, local) {
   const l = data.loadout;
   for (const slot of ["primary", "secondary"]) {
     const id = WEAPON_ORDER[b?.[slot]];
-    if (!Number.isInteger(b?.[slot]) || !id || substitute[l[slot]]) continue;
+    if (!Number.isInteger(b?.[slot]) || !id) continue;
     const fit = slot === "primary" ? b.attachments : b.secondaryAttachments;
     if ((slot === "secondary") !== SECONDARIES.includes(id)) continue;
     l[slot] = id;

@@ -3,8 +3,8 @@
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
 //   --covers          public/covers/blockzero*.webp and the poster
 //   --fps             uncapped frame times, draw calls and simulation cost
-//   --load            cold load at localhost speed and at 25 Mbps
-// With no flag it plays a match with keys, then with a pad and touch controls.
+//   --load            cold navigation to a rendered lobby at BASE
+//   --previews        refresh all three map thumbnails
 // A comma list after --only picks scenes by name. NVIDIA=1 asks Linux for the discrete GPU.
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +17,7 @@ const base = process.env.BASE || `http://127.0.0.1:${process.env.PORT || "5391"}
 const only = flag("--only") ? after("--only").split(",") : null, errors = [];
 const gpu = process.platform === "linux" ? ["--use-angle=gl-egl"] : ["--use-angle=d3d11"];
 const nvidia = process.env.NVIDIA ? { __NV_PRIME_RENDER_OFFLOAD: "1", __GLX_VENDOR_LIBRARY_NAME: "nvidia", __EGL_VENDOR_LIBRARY_FILENAMES: "/usr/share/glvnd/egl_vendor.d/10_nvidia.json" } : {};
-const launch = (free = false) => chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
+const launch = (free = false) => chromium.launch({ executablePath: process.env.CHROME, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
 
 function listen(page, name) {
   page.on("pageerror", e => errors.push(`${name}: ${e}`));
@@ -44,7 +44,7 @@ async function direct(spec) {
     const p = m.byId(c.id); cast.set(c.id, c); [p.x, p.y, p.z] = c.at.length > 2 ? c.at : [c.at[0], 0, c.at[1]]; p.vx = p.vy = p.vz = 0; p.hp = c.hp ?? 100; Object.assign(p, c.set);
     if (c.gun) m.arm(p, { primary: c.gun, builds: { [c.gun]: c.build ?? {} } }); if (c.name) p.name = c.name;
   }
-  if (spec.score) m.score.splice(0, 2, ...spec.score); if (spec.time) { m.tick = Math.round(spec.time * 60); m.time = spec.time; }
+  if (spec.score) m.score.splice(0, 2, ...spec.score); if (spec.time) { m.tick = Math.round(spec.time * 120); m.time = spec.time; }
   for (const [id, stats] of Object.entries(spec.stats ?? {})) Object.assign(m.byId(Number(id)), stats);
   function order(p, c) {
     const t = pick(c.aim), e = typeof t === "number" ? m.byId(t) : null, x = e ? e.x : t?.[0] ?? p.x, y = e ? e.y + e.height * (c.high ?? .72) : t?.[1] ?? p.y + 1.6, z = e ? e.z : t?.[2] ?? p.z - 1, dx = x - p.x, dz = z - p.z;
@@ -66,6 +66,17 @@ const ar = { primary: "bx14", secondary: "m9", builds: { bx14: { optic: "reflex"
 const lively = { score: [31, 27], time: 184, stats: { 0: { kills: 9, deaths: 4, assists: 3, score: 1240 }, 2: { kills: 7, deaths: 5, score: 860 }, 1: { kills: 8, deaths: 6, score: 990 } } };
 // Every scene is a real match: only the listed operators follow a script.
 export const scenes = {
+  street: { ...lively, loadout: ar, shots: [130], cast: [{id:0, at:[-8.5,5.4], aim:[0,2.16,-6]}] },
+  duel: { ...lively, loadout: ar, shots: [70,82,94,102], cast: [
+    { id:0, at:[-7.8,1.8], aim:1, hp:87, steady:true, high:.85, hold:{ads:true,fire:[64,100]} },
+    { id:1, at:[.6,.45], aim:0, hp:66, hold:{fire:[51,90]} },
+    { id:3, at:[3.8,1.9], aim:0, hold:{fire:[65,103]} }] },
+  breach: { ...lively, loadout: ar, shots: [79,89,95,102,110], cast: [
+    {id:0,at:[-7.75,6.9],aim:1,high:.77,steady:true,go:[[0,140,0,1]],hold:{sprint:[0,57],crouch:[55,120],fire:[70,127]}},
+    {id:1,at:[-6.7,-5.4],aim:0,hp:23,hold:{fire:[70,110]}},
+    {id:3,at:[-9.1,-6.2],aim:0,hold:{fire:[55,140]}} ] },
+  depot: { ...lively, loadout: ar, map:"depot", shots:[74], cast:[{id:0, at:[1,15], aim:[-2,2.65,-5]}] },
+  skydeck: { ...lively, loadout: ar, map:"skydeck", shots:[74], cast:[{id:0,at:[-5.4,3,5], aim:[4,5,-4]}] },
   spawn: { ...lively, loadout: ar, shots: [70], cast: [{ id: 0, at: [-29.4, 5.4], aim: [2, 2.6, -1.2] }, { id: 2, at: [-25.4, 3.2], aim: [6, 1.6, 0], go: [[0, 999, 0, .35]] }, { id: 4, at: [-26.6, 7.6], aim: [8, 1.6, 6], go: [[0, 999, 0, .3]] }] },
   lane: { ...lively, loadout: ar, shots: [92, 97, 104], cast: [{ id: 0, at: [-12.6, 7.2], aim: 1, steady: true, hold: { ads: true, fire: [84, 200] } }, { id: 1, at: [9.4, 7.0], aim: 0, high: .95, go: [[40, 999, .5, 0]], hold: { fire: [[96, 98]] } }, { id: 2, at: [-7.4, 8.6], aim: 1, hold: { crouch: true } }, { id: 3, at: [12.5, 4.4], aim: 2, go: [[20, 999, -.6, .2]] }] },
   sniper: { ...lively, loadout: { primary: "longbow", secondary: "m9", builds: { longbow: { optic: "scope", muzzle: "suppressor", underbarrel: "none", magazine: "standard" } } }, shots: [40, 118, 124], cast: [{ id: 0, at: [-14.7, 3.2, 1.6], aim: 1, steady: true, high: .9, hold: { ads: [50, 400], fire: [[120, 122]] } }, { id: 1, at: [14.6, 3.2, -1.8], gun: "longbow", aim: 0, high: .9, hold: { ads: true } }, { id: 2, at: [-9.4, 3.8], aim: [12, 2, -2] }] },
@@ -102,16 +113,120 @@ async function covers() {
   const save = (file, data) => { fs.writeFileSync(root + file, Buffer.from(data, "base64")); console.log(file, fs.statSync(root + file).size); };
   save("covers/blockzero.webp", await webp(2176, 1360, .88)); save("blockzero/poster.webp", await webp(1280, 800, .84));
   save("covers/blockzero-model.webp", await page.evaluate(async () => {
-    const [THREE, { createAsset }, { RoomEnvironment }] = await Promise.all([import("/@id/three"), import("/src/games/blockzero/model.js"), import("/@id/three/addons/environments/RoomEnvironment.js")]);
-    const w = 1060, h = 750, renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, w / h, .1, 50), model = createAsset();
-    renderer.setSize(w * 2, h * 2, false); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .03).texture; scene.environmentIntensity = .62;
-    for (const [color, power, ...at] of [[0xfff1dc, 3.4, 2.4, 3.6, 3], [0x7fd8e6, 2.6, -3, 2, -2.6], [0xffa45e, 2, 3, 1.4, -3]]) { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); l.castShadow = at[2] > 0; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -.0004; l.shadow.normalBias = .012; Object.assign(l.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -.6 }); scene.add(l); }
-    model.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); model.rotation.y = .5; scene.add(model); const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), tall = box.max.y - box.min.y;
-    camera.position.set(0, c.y + .28, c.z + tall * .57 / Math.tan(12 * Math.PI / 180)); camera.lookAt(c.x, c.y, c.z); renderer.render(scene, camera);
+    const THREE = await import("/@id/three");
+    const w = 1060, h = 750, game = document.querySelector(".stage").blockzero;
+    const { scene, camera } = game.theatre.post.overlay;
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(w * 2, h * 2, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    camera.clearViewOffset(); camera.aspect = w/h;
+    camera.position.set(.06,.18,3.86);
+    camera.lookAt(.06,.18,0);
+    camera.updateProjectionMatrix();
+    // PMREM belongs to the lobby's WebGL context. Use the studio lights here.
+    scene.environment = null;
+    renderer.render(scene, camera);
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(renderer.domElement, 0, 0, w, h); renderer.dispose(); return out.toDataURL("image/webp", .9).split(",")[1];
   }));
   await browser.close();
 }
+
+/** Use the shipping level, lighting, and camera anchors. No overlay, hands, bots or HUD. */
+async function previews() {
+  const browser = await launch();
+  try {
+    for (const map of ["testsite", "depot", "skydeck"]) {
+      const page = await lobby(browser, { name: map, size: { width: 1600, height: 900 } });
+      await page.evaluate(async map => {
+        const game = document.querySelector(".stage").blockzero;
+        await game.start({ map });
+        const { theatre } = game, [from, to] = theatre.world.manifest.cameras.menu;
+        game.frame = () => {
+          theatre.render(0, { mode: "menu", still: true, place(camera) {
+            camera.position.fromArray(from); camera.lookAt(...to); camera.fov = map === "testsite" ? 48 : 47;
+          } });
+          theatre.ops.group.visible = theatre.hands.scene.visible = false;
+        };
+      }, map);
+      await page.addStyleTag({ content: "body *{visibility:hidden!important}.stage>canvas{visibility:visible!important}" });
+      await page.waitForTimeout(800);
+      const data = await page.screenshot({ type: "png" });
+      const encoded = await page.evaluate(async png => {
+        const im = new Image(); im.src = "data:image/png;base64," + png; await im.decode();
+        const out = Object.assign(document.createElement("canvas"), { width: 960, height: 540 });
+        out.getContext("2d").drawImage(im,0,0,960,540);
+        return out.toDataURL("image/webp",.89).split(",")[1];
+      }, data.toString("base64"));
+      fs.writeFileSync("public/blockzero/maps/" + map + "/preview.webp", Buffer.from(encoded, "base64"));
+      console.log("preview",map);
+      await page.context().close();
+    }
+  } finally { await browser.close(); }
+}
+/** The RAF clock includes GPU stalls, browser work, simulation and rendering.
+ * A resolution change is recorded so an adaptive run cannot pass for native. */
+async function benchmark() {
+  const browser = await launch(true);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    listen(page, "benchmark");
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        if (document.querySelector(".stage")?.dataset.live !== "lobby") return;
+        observer.disconnect();
+        requestAnimationFrame(() => requestAnimationFrame(() => { window.lobbyReady = performance.now(); }));
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-live"] });
+    });
+    await page.goto(base + "?game=blockzero");
+    await page.waitForFunction(() => window.lobbyReady, null, {timeout:60000});
+    const report = await page.evaluate(async () => {
+      const game = document.querySelector(".stage").blockzero, r = game.theatre.renderer;
+      const g = r.getContext(), ext = g.getExtension("WEBGL_debug_renderer_info");
+      const start = performance.now();
+      await game.start({map:"testsite",mode:"tdm"});
+      return { gpu:g.getParameter(ext.UNMASKED_RENDERER_WEBGL), browser:navigator.userAgent,
+        coldLobbyMs:window.lobbyReady, additionalPlayMs:performance.now()-start,
+        window:[innerWidth,innerHeight], actors:game.match.list.length };
+    });
+    report.chromium = browser.version();
+    if (flag("--fps")) {
+      await page.waitForTimeout(3200);
+      Object.assign(report, await page.evaluate(async () => {
+        const live = document.querySelector(".stage").blockzero, r = live.theatre.renderer;
+        const frames = [], calls = [], triangles = [], buffers = new Set();
+        const gl = r.getContext(), pixel = new Uint8Array(4);
+        let previous = r.info.render.frame;
+        const start = performance.now();
+        let last = start;
+        await new Promise(resolve => {
+          function draw() {
+            if (previous === r.info.render.frame) { requestAnimationFrame(draw); return; }
+            previous = r.info.render.frame;
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            const now = performance.now();
+            if (live.state !== "match") throw new Error("Match stopped during measurement");
+            frames.push(now-last); last = now;
+            calls.push(r.info.render.calls); triangles.push(r.info.render.triangles);
+            buffers.add(r.domElement.width+"x"+r.domElement.height);
+            if (now-start < 10000) requestAnimationFrame(draw); else resolve();
+          }
+          requestAnimationFrame(draw);
+        });
+        const percentile = (a,p) => a.sort((x,y)=>x-y)[Math.ceil(a.length*p)-1];
+        return { measurement:"uncapped RAF, 1px synchronous WebGL readback after draw", durationMs:last-start, frames:frames.length, fps:1000*frames.length/(last-start),
+          p50Ms:percentile(frames,.5), p95Ms:percentile(frames,.95), p99Ms:percentile(frames,.99),
+          medianCalls:percentile(calls,.5), medianTriangles:percentile(triangles,.5), buffers:[...buffers] };
+      }));
+    }
+    const json = JSON.stringify({ ...report, errors }, null, 2) + "\n";
+    if (flag("--report")) fs.writeFileSync(after("--report"), json);
+    console.log(json);
+  } finally { await browser.close(); }
+}
+if (flag("--fps") || flag("--load")) await benchmark();
+
+if (flag("--previews")) await previews();
 
 if (flag("--shots")) await shots(after("--shots"));
 if (flag("--covers")) await covers();

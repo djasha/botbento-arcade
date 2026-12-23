@@ -22,7 +22,7 @@ export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockz
 const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
 // Exactly one leaf in a pack. Never decode or forward encoded separators.
 const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex|audio)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
-const isArt = name => art.test(name) || fpsArt.test(name);
+const isArt = name => art.test(name) || fpsArt.test(name) || name === "blockzero/maps/EXTRA_MAPS_CREDITS.md";
 const artTypes = {
   ktx2: "image/ktx2", opus: "audio/ogg; codecs=opus", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2", wasm: "application/wasm",
   jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };

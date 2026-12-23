@@ -15,7 +15,7 @@ async function openArcade() {
       document.body.append(script);
     });
   }else if(edition.game){
-    const entry = entryMode(location.hash);
+    const entry = entryMode(location.hash, edition.game.id);
     if (entry.mode === "invalid") {
       app.innerHTML = '<div class="wrap error">'+brand+'<h1>Incomplete invite</h1><p>Ask the host for a new play or watch link.</p><a class="button bright" href="./">Back to Arcade</a></div>';
     } else if (entry.mode === "watch") {

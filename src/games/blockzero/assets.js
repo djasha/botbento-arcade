@@ -1,6 +1,7 @@
 // Streams Block Zero art. Everything here is optional: without a network, in
 // Node or in an exported HTML file the game builds the same map from colliders.
 import * as THREE from "three";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
 
 const pack = {};
@@ -22,10 +23,11 @@ export const canStream = () => !offline();
 export async function loadMapArt(id, manifest) {
   if (!canStream()) return null;
   art ??= artPack("./blockzero/");
-  const at = "maps/" + id + "/", { world, light, sky } = manifest.files;
-  const [scene, lightmap, dome] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null]);
+  const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
+  const [scene, lightmap, dome, probe] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
-  return { id, scene, light: lightmap, sky: dome };
+  return { id, scene, light: lightmap, sky: dome, hdr: probe };
 }
 export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
 /** Loads what the first frame needs. Remaining guns follow in the background. */

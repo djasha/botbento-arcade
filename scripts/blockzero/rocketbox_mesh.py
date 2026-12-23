@@ -14,6 +14,7 @@ import glb
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
+from field_kit import equipment
 from rocketbox_layout import CAST, TILES
 
 
@@ -444,7 +445,7 @@ def avatar(src, i, portrait, bind, expression):
         key = material.name.split("_", 1)[1].split(".")[0]
         if portrait and key not in ("head", "opacity"):
             continue
-        if not portrait and (key == "head" or key == "helmet" and i != 2):
+        if not portrait and (key in ("head","helmet","opacity")):
             continue
         tris = [t for t in mesh.loop_triangles if t.material_index == m]
         f = np.array([t.vertices[:] for t in tris])
@@ -539,22 +540,6 @@ def emit(writer, mat, moves, name, parts, expression):
         for j in range(3):
             np.add.at(n, idx.ravel()[f[:, j]], face)
         n = n[idx.ravel()]
-        # The hair cards have coincident front and back faces. Their summed
-        # normals cancel out. Shade them along the curve of the scalp instead.
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-10)
-        if name[4] in "01":
-            local = uv * 4096 % 2048
-            card = (local[:, 0] > 1024) & (local[:, 1] > 1024)
-            if card.any():
-                tree = KDTree(len(v))
-                for j in np.flatnonzero(~card):
-                    tree.insert(v[j], int(j))
-                tree.balance()
-                for j in np.flatnonzero(card):
-                    outward = v[j] - [0, 1.68, 0.012]
-                    outward[1] = max(0, outward[1])
-                    near = [n[k] for _, k, _ in tree.find_n(v[j], 6) if n[k] @ outward > 0]
-                    n[j] = np.mean(near, axis=0) if near else outward
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-10)
         vertices.append(v)
         normals.append(n)
@@ -614,18 +599,19 @@ def build(source, out, work, pack, reuse):
     moves = json.loads((Path(out) / "moves.json").read_text())
     writer = glb.Writer()
     mat = writer.material("operator", str(work / "diff.webp"), str(work / "nor.webp"))
-    for i in range(4):
+    for look, i in enumerate([0,1,2,0,3]):
         expression = {}
-        meshes = [avatar(src, i, h, np.array(moves["bind"]), expression) for h in (False, True)]
+        body = avatar(src,i,False,np.array(moves["bind"]),expression)
         for far in (False, True):
-            parts = []
-            for data, budget in zip(meshes, (1690, 716) if far else (11500, 5400)):
-                v, f, uv, w = reduce_mesh(*data, budget)
-                parts.append((v * 0.001, f, uv, w))
-            parts.append(scarf(i, far))
-            parts.append(kit(i, meshes[0], far))
-            parts.extend(cuff(i, np.array(moves["bind"]), wrist, far) for wrist in (9, 17))
-            emit(writer, mat, moves, "look" + str(i) + ("_far" if far else ""), parts, expression)
+            parts = [kit(i,body,far),equipment(look,far,lambda uv:atlas_uv(i,"head",uv))]
+            if look == 4: parts.append(scarf(i,far))
+            parts.extend(cuff(i,np.array(moves["bind"]),wrist,far) for wrist in (9,17))
+            budget = (2750 if far else 16120) - sum(len(p[1]) for p in parts)
+            print("RIG",look,far,"body budget",budget,flush=True)
+            assert budget >= (950 if far else 4700)
+            v,f,uv,w = reduce_mesh(*body,budget)
+            parts.append((v*.001,f,uv,w))
+            emit(writer,mat,moves,"look"+str(look)+("_far" if far else ""),parts,expression)
     bake_grips(writer, src, work)
     raw = str(work / "operator_raw.glb")
     writer.save(raw)

@@ -32,7 +32,9 @@ export default {
     if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames,fetch,ctx,env.ASSETS);
     if(url.pathname.startsWith("/v1/fps/")) {
       // A page may always talk to the server it came from. A proxy may end TLS, so compare the host only.
-      try { return await handleFps(request,env,origin && URL.canParse(origin) && new URL(origin).host===url.host?new Set(trusted).add(origin):trusted); }
+      const source = origin || (request.method === "GET" && !request.headers.has("Upgrade") ? url.origin : null);
+      const local = source && URL.canParse(source) && new URL(source).host === url.host;
+      try { return await handleFps(request, env, local ? new Set(trusted).add(source) : trusted); }
       catch { return cors(error("Multiplayer unavailable",503),origin); }
     }
     const course=matchCourse(url.pathname,games,levels);

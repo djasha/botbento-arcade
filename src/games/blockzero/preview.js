@@ -10,6 +10,15 @@ import { gunModel, canStream, fileUrl } from "./assets.js";
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
   scene.add(stand); scene.environment = theatre.map.environment; scene.environmentIntensity = 1.5; if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
+  // Two independent loops keep the eyes from turning on every breath. The
+  // skeleton solver consumes the channels before it locks the support hand.
+  const actor = new THREE.Object3D(), mixer = new THREE.AnimationMixer(actor);
+  actor.breath = actor.scan = 0;
+  const track = (name, times, values) => mixer.clipAction(new THREE.AnimationClip(name, -1, [
+    new THREE.NumberKeyframeTrack("." + name, times, values, THREE.InterpolateSmooth),
+  ])).play();
+  track("breath", [0,.76,1.58,2.46,3.18], [0,1,0,-.86,0]);
+  track("scan", [0,1.7,2.5,3.4,4.7,6.9,7.6,9.6], [0,0,.89,.94,.05,-.78,-.75,0]);
   const lights = [];
   const lamp = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l, l.target); lights.push(l); };
   lamp(0xfff0dc, 5.2, -2.4, 3, 2.4); lamp(0xbfd8e6, 1.9, 2.5, .6, 3); lamp(0x6fe4dc, 6, 3, 1.4, -2.6); lamp(0xff9a4a, 5, -3, .4, -2.4);
@@ -77,7 +86,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
     // The hero stands in the evening street: sun over the shoulder, soft sky from the front.
-    const [powers, colors] = next.weapon ? [[5.2, 1.9, 6, 5], [0xfff0dc, 0x6fe4dc, 0xff9a4a]] : next.hero ? [[2.8, 1.5, 6, 1.4], [0xfff4e6, 0xffb26b, 0x7fd8e6]] : [[2.84, 1.41, 1.76, .78], [0xfff8ee, 0xc3dbff, 0xffe0c3]];
+    const [powers, colors] = next.weapon ? [[5.2, 1.9, 6, 5], [0xfff0dc, 0x6fe4dc, 0xff9a4a]] : next.hero ? [[4.35, .87, 8.2, 3.6], [0xffc68b, 0x4cdfff, 0xff973e]] : [[4.2, 1.08, 6.7, 3.9], [0xffdcaf, 0x60d9ff, 0xffab58]];
     lights.forEach((light, i) => { light.intensity = powers[i]; }); [0, 2, 3].forEach((n, i) => lights[n].color.setHex(colors[i]));
     lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2); backdrop.uniforms.softness.value = next.weapon ? 0 : .009; floor.visible = !next.weapon && !next.hero;
     if (next.weapon) {
@@ -86,7 +95,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
       gun?.dispose(); gun?.root.removeFromParent(); gun = null; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
-      portrait(next.look);
+      portrait([0,1,2,0,3][next.look] ?? 0);
       pose = { id: 0, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: next.gun ?? "bx14", fit: next.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
     }
   }
@@ -95,14 +104,15 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
     else if (ops) {
       const { uPortrait, uBlend } = ops.portrait; if (uPortrait.value) uBlend.value = Math.min(1, uBlend.value + dt * 5);
-      pose.studioTime = motion ? time : 0;
-      pose.yaw = want.hero ? Math.PI - .34 + Math.sin(spin * .6) * .06 : Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
+      if (motion) mixer.update(dt);
+      pose.breath = actor.breath; pose.scan = actor.scan; pose.studioTime = motion ? time : 0;
+      pose.yaw = want.hero ? Math.PI + .27 + Math.sin(spin * .6) * .06 : Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
       ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
       if (floor.visible) {
         const [left, right] = ops.feet; floor.rotation.order = "YXZ"; floor.rotation.y = pose.yaw + Math.PI;
         floor.material.uniforms.soles.value.set(left.x, -left.z - .068, right.x, -right.z - .068);
       }
-      const tall = want.hero ? 1.36 : framing, centerY = (want.hero ? 1.02 : .97) - tall * .5;
+      const tall = want.hero ? 1.31 : framing, centerY = (want.hero ? 1.032 : .936) - tall * .5;
       camera.position.set(0, centerY + (want.hero ? .1 : .29), fit(want.hero ? .5 : .95, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
     }
     camera.updateProjectionMatrix();
@@ -117,5 +127,5 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   };
   addEventListener("wheel", zoom, { passive: true });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, get active() { return Boolean(want); }, dispose() { mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

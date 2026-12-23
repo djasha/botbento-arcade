@@ -82,7 +82,8 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     p.height = settle(p.height, height, dt);
     if (p.slide <= 0) {
       const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
-      const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, rate = (p.grounded ? l > 0.05 ? 70 : 58 : 19) * dt;
+      const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, reversing = tx*p.vx + tz*p.vz < 0;
+      const rate = (p.grounded ? reversing ? 103 : l > .05 ? 74 : 66 : 19) * dt;
       const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
     }
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
@@ -101,7 +102,7 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     if (p.landed > 1.5) { emit("land", { id: p.id, force: p.landed }); if (p.landed > 11) fall(p, Math.round((p.landed - 11) * 12)); }
     if (p.grounded && p.slide <= 0) {
       p.step += gone; const stride = p.sprint > 0.5 ? 2.35 : p.crouch ? 1.5 : 1.85;
-      if (p.step > stride) { p.step = 0; emit("step", { id: p.id, loud: p.crouch || p.ads > 0.6 ? 0.25 : p.sprint > 0.5 ? 1 : 0.6, x: p.x, y: p.y, z: p.z }); }
+      if (p.step > stride) { p.step = 0; emit("step", { id: p.id, loud: l < .48 ? .09 : p.crouch || p.ads > 0.6 ? 0.25 : p.sprint > 0.5 ? 1 : 0.6, x: p.x, y: p.y, z: p.z }); }
     }
     if (p.y < -12) fall(p, 999);
   }
@@ -320,7 +321,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const before = p.throwing; p.throwing = Math.max(0, p.throwing - dt);
       const mark = FRAG.throwTime - FRAG.release;
       if (before > mark && p.throwing <= mark) toss(p);
-    } else if (b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { cancelReload(p); p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
+    } else if (b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { cancelReload(p); p.utility = cmd.utility === "smoke" || cmd.utility === "flash" ? cmd.utility : "frag"; p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
     p.cook = Boolean(b & BTN.frag);
     if (p.melee > 0) {
       const before = p.melee; p.melee = Math.max(0, p.melee - dt);
@@ -357,7 +358,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function toss(p) {
     p.frags--; const a = aimOf(p), up = a.dy + 0.12, l = Math.hypot(a.dx, up, a.dz);
-    frags.push({ id: state.tick * 32 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
+    frags.push({ utility: p.utility, id: state.tick * 32 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
     const f = frags.at(-1); emit("toss", { id: p.id, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
   }
   function stab(p) {
@@ -423,7 +424,11 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
         }
       }
       if (online && f.fuse > -1.5) continue;
-      if (f.fuse <= 0 || f.y < -8) { frags.splice(i, 1); emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG.radius, FRAG.inner, FRAG.damage, "frag"); }
+      if (f.fuse <= 0 || f.y < -8) { frags.splice(i, 1);
+        if (f.utility === "smoke" || f.utility === "flash") {
+          emit(f.utility, { x: f.x, y: f.y, z: f.z, owner: f.owner }); continue;
+        }
+        emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG.radius, FRAG.inner, FRAG.damage, "frag"); }
     }
     for (let i = strikes.length - 1; i >= 0; i--) {
       const s = strikes[i]; s.fuse -= dt; if (s.fuse > 0) continue;
