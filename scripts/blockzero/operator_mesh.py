@@ -31,7 +31,7 @@ CLIPS = {"idle": ("rifle-idle", 1), "run": ("rifle-run", 1), "walk": ("rifle-wal
 
 # Shared tailor's palette. Each swatch has a gutter for mip filtering.
 PALETTE = dict(ink="21252e", leather="674335", steel="59636b", gold="d7a353",
-               team="c1c5bf", lamp="ffffff", patch="344639", trim="883136",
+               team="999d97", lamp="ffffff", patch="344639", trim="883136",
                sand="b89b72", pine="465846", chalk="ded7b9", denim="47556b",
                net="ede6cf", hood="69786b", wrap="633f50", shell="3e484e")
 CLOTH = ["hood", "sand", "shell", "pine"]
@@ -62,6 +62,21 @@ def atlas(work,size=1024):
                 for sign in (-1,1):
                     branch |= ((a+sign*8+h*.065)/7.2)**2 + ((b-h-sign*a*2)/12)**2 < 1
             rgb[branch & (abs(b)<86)] = [244,201,126]
+        if name in ("ink","shell","team","pine","denim","sand","hood","wrap"):
+            # Ripstop grid, rubbed high spots and double lock stitching at the binding.
+            grid = ((x%21<2) | (y%21<2))
+            stripe = (border<.12) | ((x-16)%56<3)
+            thread = ((abs(border-.14)<.009) & (x%10<7)) | (((x-16)%56<2)&(y%9<5))
+            rgb[grid] *= .89
+            rgb[stripe] *= .68
+            rgb[thread] += 55
+            relief += .22*grid+.7*thread-.34*stripe
+            if name=="team":
+                rub = (grain>.25)&((border<.16)|((x*2+y)%97<4))
+                rgb[rub] += 48
+                rgb[(y%48<7)&(border>.18)] *= .72
+        if name=="leather":
+            rgb *= (1+.17*np.sin(.093*x+.3*np.sin(y*.3))*np.sin(.21*y+x*.09))[...,None]
         if metal:
             wear = ((border < .09) & (grain > .5)) | ((x*3+y)%97 < 2)
             rgb[wear] += 64; relief[wear] += .4
@@ -70,7 +85,7 @@ def atlas(work,size=1024):
         dy, dx = np.gradient(relief*.6)
         rgb *= (1 + .08*relief - .23*np.exp(-abs(border)*22))[...,None]
         mask = np.full_like(x, 0 if name == "lamp" else 255 if name == "team" else 128)
-        arm = np.stack([1-.24*np.exp(-abs(border)*16), (.37 if metal else .58 if name == "leather" else .84)+.06*grain, np.full(x.shape, .78 if metal else 0)], 2)
+        arm = np.stack([1-.36*np.exp(-abs(border)*16), (.37 if metal else .58 if name == "leather" else .84)+.06*grain, np.full(x.shape, .78 if metal else 0)], 2)
         tiles.append(np.dstack([rgb/255,mask/255,.5-dx,.5+dy,np.ones_like(x),arm]))
     data = np.array(tiles).reshape(4,4,256,256,10).transpose(0,2,1,3,4).reshape(1024,1024,10)
     paths = [work+"/tailor_"+str(size)+k+".webp" for k in ("diff","nor","arm")]
@@ -86,6 +101,11 @@ class Kit:
 
     def loft(self, mat, rows, x=0, z=0, sides=12, square=.8, arm=False, warp=None):
         n = max(4, sides//2) if self.far else sides
+        if self.swatches != SWATCHES and not warp:
+            if self.far and len(rows)>5:
+                rows = rows[:1]+rows[1:-1:2]+rows[-1:]
+            if not self.far and self.bone.startswith(("thigh","calf","foot","lowerarm")):
+                n=min(n,10)
         base = len(self.v); tile = self.swatches.index(mat)
         def power(a): return math.copysign(abs(a)**square,a)
         for i, row in enumerate(rows):
@@ -138,19 +158,27 @@ class Kit:
 def outfit(i, far, base):
     k = Kit(far); loft, pad = k.loft,k.pad
     cloth = CLOTH[i]; pants = ["ink","denim","pine","sand"][i]
-    scale = [.88,.95,1.24,1][i]; heavy = i==2
+    scale = [.92,.96,1.22,1][i]; heavy = i==2
+    hip = [1.04,1.06,1.13,.99][i]
     k.bone = "pelvis"
-    loft(pants,[(806,125,92),(900,171,119),(975,159,107),(1030,144,95)],z=-19)
-    pad("leather",0,1000,-15,345,69,246,.68,16)
-    pad("steel",0,1000,110,74,49,20)
+    loft(pants,[(801,110,96),(838,172*hip,128),(885,198*hip,143),(937,191*hip,138),(1002,164*hip,112)],z=-27,square=.94,sides=16)
+    pad("leather",0,991,-18,384*hip,76,294,.68,16)
+    pad("steel",0,991,134,80,56,20)
     if not far:
-        for x in (-103,103): pad("ink",x,998,83,30,78,47)
-        pad("gold",0,1000,121,47,23,6)
+        for x in (-103,103): pad("ink",x,990,112,34,87,47)
+        pad("gold",0,991,146,47,23,6)
     k.bone = "spine_02"
-    loft(cloth,[(931,140,98),(1015,156,106),(1065,151*scale,109),(1110,139*scale,100),(1160,151*scale,110),(1250,164*scale,111)],z=-20)
+    loft(cloth,[(980,172*hip,121),(1019,191*hip,149),(1040,199*hip,153),(1060,177*hip,131),(1084,190*scale,144),(1105,180*scale,133),(1134,183*scale,136),(1180,179*scale,136),(1250,176*scale,126)],z=-24,sides=16)
     k.bone = "spine_03"
     loft(cloth,[(1150,139*scale,103),(1280,176*scale,119),(1390,202*scale,128),(1456,187*scale,101),(1501,86,83)],z=-24,sides=16)
-    pad("ink",0,1300,-20,346*scale,324,274,.58,16)
+    pad("ink",0,1287,-20,376*scale,364,313,.58,16)
+    if not far:
+        for y in (1099,1127):
+            pad("shell",0,y,-16,386*scale,22,321,.6,12)
+        for x in (-123,123):
+            pad("ink",x,1140,153,31,107,38)
+            pad("steel",x,1117,173,35,28,11)
+            pad("leather",x,1118,181,22,12,6)
     if not far:
         for h in (1275,1305,1335):
             pad("leather",0,h,166,219*scale,17,12)
@@ -170,8 +198,9 @@ def outfit(i, far, base):
             pad("ink",0,1352,-234,130,40,24)
             pad("lamp",0,1352,-246,110,17,8)
             continue
-        pad("team",0,1320,side*139-19,325*scale,250,64,.50,12)
-        pad("shell",0,1292,side*168-19,246*scale,156,31)
+        pad("shell",0,1320,side*139-19,338*scale,263,64,.50,12)
+        pad("team",0,1359,side*171-19,298*scale,83,22,.5,12)
+        pad("shell",0,1292,side*174-19,246*scale,104,31)
         for s in (-1,1):
             pad("leather",s*109*scale,1399,side*135-20,43,161,47)
             if not far: pad("steel",s*109*scale,1364,side*158-20,49,36,16)
@@ -184,7 +213,8 @@ def outfit(i, far, base):
             pad("gold",x,1219,206,13,13,6)
     if i in (1,2):
         pad("shell",0,1276,-242,288*scale,362,163)
-        pad("team",0,1300,-320,249*scale,253,43)
+        pad("ink",0,1300,-320,249*scale,253,43)
+        pad("team",0,1260,-343,243*scale,57,21)
         pad("patch",0,1335,-342,188,122,24)
         if i==1:
             for x in (-103,103):
@@ -197,38 +227,39 @@ def outfit(i, far, base):
         pad("trim",0,1198,-211,233,39,32)
     for s,suf in ((1,"_l"),(-1,"_r")):
         k.bone = "pelvis"
-        pad("shell",s*157,958,-31,87,129,157)
+        pad("shell",s*179*hip,963,-50,82,122,157)
         k.bone = "thigh"+suf
-        x = 94*s; w = 85*scale
-        loft(pants,[(513,64,72,22),(561,74,80,23),(593,71,78,19),(623,w,83,12),(708,w,96,10),(836,w+10,109),(918,w,100),(946,w*.73,83)],x,sides=14)
-        pad("leather",x,699,7,w*2+12,42,201,.8,12)
+        x = 96*s; w = 97*hip
+        loft(pants,[(483,61,73,20),(534,83,88,22),(569,89,98,20),(588,79,86,21),(616,92,101,16),(658,w*.92,103,15),(742,w,119,9),(834,w+7,131,-4),(909,w,121,-16),(948,w*.7,88,-16)],x,sides=14)
+        pad("leather",x,699,7,w*2+15,43,237,.8,12)
         pad("shell" if i!=1 else "leather",x+s*w,742,-5,65,161,143)
         if not far: pad("trim",x+s*w,787,-5,72,41,149)
         k.bone = "calf"+suf
-        loft(pants,[(150,60,69,-41),(242,69,74,-34),(267,65,69,-31),(306,72,78,-26),(421,72,78,-9),(516,65,73,20),(552,54,63,19)],x)
-        pad("ink",x,506,85,143,179,85,.63)
-        pad("team" if heavy else "steel",x,509,119,112,128,36,.5)
+        loft(pants,[(171,65,76,-41),(238,70,78,-33),(253,86,96,-35),(274,90,97,-34),(292,76,82,-31),(321,84,96,-29),(382,84,101,-19),(431,79,90,-8),(459,73,79,9),(489,82,92,12),(540,71,82,21),(568,60,66,19)],x)
+        pad("ink",x,506,101,155,185,84,.63)
+        pad("team" if heavy else "steel",x,509,139,112,128,36,.5)
         if not far:
-            pad("shell",x,510,139,73,16,8)
-        pad("leather",x,184,-40,144,162,164,.79,12)
-        pad("ink",x,239,-40,150,44,177,.8)
+            pad("shell",x,510,159,73,16,8)
+        pad("leather",x,184,-40,153,179,179,.79,12)
+        pad("ink",x,239,-40,161,44,189,.8)
         k.bone = "foot"+suf
-        loft("leather",[(23,73,151,25),(76,73,149,23),(98,68,121,0),(145,66,84,-38)],x,sides=14,square=.56)
-        pad("ink",x,20,25,150,40,309,.48,12)
+        loft("leather",[(24,79,160,31),(81,78,158,31),(105,73,132,6),(146,70,94,-38)],x,sides=14,square=.56)
+        pad("ink",x,23,31,162,46,329,.48,12)
         if not far:
             for h in range(3): pad("shell",x,99+13*h,113-23*h,109,13,26)
         k.bone = "upperarm"+suf
         def sleeve(mat,rows):
             loft(mat,[(s*h,w,d) for h,w,d in (rows if s>0 else rows[::-1])],-1445,-67,arm=True)
-        sleeve(cloth,[(131,57,61),(185,85*scale,92*scale),(236,82*scale,89*scale),(343,72*scale,80*scale),(400,60,63),(422,67,70),(480,52,55)])
-        sleeve("team",[(174,81*scale,94*scale),(204,97*scale,107*scale),(288,93*scale,100*scale),(302,86*scale,94*scale)])
-        sleeve("trim",[(303,81*scale,88*scale),(341,77*scale,84*scale)])
+        sleeve(cloth,[(113,49,50),(146,79,85),(190,96*scale,98*scale),(233,95*scale,96*scale),(340,77*scale,86*scale),(382,72,76),(403,78,79),(428,68,72),(463,76,81),(501,64,69)])
+        sleeve("ink",[(139,74*scale,80*scale),(184,108*scale,113*scale),(246,105*scale,112*scale),(308,94*scale,101*scale)])
+        sleeve("team",[(217,109*scale,115*scale),(230,111*scale,118*scale),(282,106*scale,113*scale),(291,98*scale,103*scale)])
+        sleeve("trim",[(303,98*scale,103*scale),(335,93*scale,99*scale)])
         if heavy: sleeve("steel",[(150,98,111),(195,136,143),(243,132,142)])
         k.bone = "lowerarm"+suf
-        sleeve(cloth,[(445,44,49),(472,60,65),(502,64,67),(522,58,60),(537,64,68),(578,54,58),(600,59,63),(671,49,50),(741,38,42)])
+        sleeve(cloth,[(421,47,52),(468,77,83),(502,76,79),(522,58,60),(537,64,68),(578,54,58),(600,59,63),(671,49,50),(741,38,42)])
         sleeve("leather",[(615,59,60),(690,53,54)])
         sleeve("trim",[(690,53,54),(724,46,48)])
-        if i==1 or heavy: sleeve("team",[(521,71,74),(539,74,77),(611,64,67)])
+        if i==1 or heavy: sleeve("team",[(549,73,76),(558,75,78),(601,66,69)])
         sleeve("ink",[(716,48,49),(753,40,43),(771,33,34)])
     head(k,i,base)
     return k
@@ -298,7 +329,7 @@ def heads(source):
 def head(k,i,base):
     loft,pad = k.loft,k.pad
     k.bone = "neck_01"
-    pad("ink",0,1526,-11,134,162,136,.87)
+    pad("ink",0,1526,-11,156,171,161,.87)
     k.bone = "head"
     fabric = ["hood","wrap","shell","net"][i]
     if i in (1,3): face(k,i,base)
@@ -321,12 +352,12 @@ def head(k,i,base):
         def opening(p,a,j):
             x,h,z = p
             return x,h+max(0,math.cos(a))**3*[0,75,147,80,39,12,0][j],z
-        loft("hood",[(1500,164,157,-46),(1545,146,154,-47),(1592,135,166,-15),(1676,130,159,-9),(1742,122,145,-4),(1789,93,110,-9),(1820,33,46,-8)],sides=24,warp=opening)
+        loft("hood",[(1500,164,157,-46),(1545,146,154,-47),(1592,135,166,-15),(1676,134,152,-9),(1742,128,137,-4),(1794,98,109,-9),(1820,48,55,-8)],sides=24,warp=opening)
         loft("trim",[(1500,166,160,-46),(1545,149,157,-47)],sides=24,warp=opening)
     elif i==1:
-        loft("wrap",[(1718,96,118),(1750,104,126),(1798,74,85),(1818,32,43)],z=1,sides=20)
-        pad("wrap",0,1683,-124,161,157,129,.96,16)
-        loft("team",[(1721,104,128),(1755,105,129)],sides=18)
+        loft("wrap",[(1718,103,118),(1750,109,126),(1795,88,96),(1818,42,53)],z=1,sides=20)
+        loft("wrap",[(1502,108,88,-73),(1552,103,94,-77),(1622,95,92,-85),(1685,102,99,-75),(1741,89,91,-49),(1777,77,69,-37)],sides=16,square=.96)
+        loft("team",[(1730,110,130),(1750,111,130)],sides=18)
         for s in (-1,1):
             pad("ink",s*95,1666,0,55,139,111,.65,12)
             pad("gold",s*121,1669,0,23,100,83,.72)
@@ -350,11 +381,11 @@ def head(k,i,base):
     k.bone = "spine_03"
     if i!=2:
         def drape(p,a,j):
-            wave=math.sin(3*a+.7*j)
-            return p[0]*(1+.033*wave),p[1]-max(0,math.cos(a))**4*(88-j*14)+8*wave,p[2]*(1+.03*wave)
-        loft(fabric,[(1453,190,169),(1487,173,178),(1500,170,169),(1528,160,170),(1543,141,151),(1576,136,150),(1594,114,123)],sides=20,warp=drape)
+            wave=math.sin(3*a+.7*j)+.55*math.cos(6*a+j)
+            return p[0]*(1+.033*wave),p[1]-max(0,math.cos(a))**4*((126 if i==3 else 75)-j*12)+11*wave,p[2]*(1+.03*wave)
+        loft(fabric,[(1453,201,163),(1487,181,174),(1500,158,157),(1528,168,165),(1543,130,133),(1576,128,140),(1594,106,115)],sides=20,warp=drape)
         if i==3:
-            for j in range(7): pad("chalk",j*17-51,1372+abs(j-3)*10,163,9,60,12)
+            for j in range(7): pad("chalk",j*17-51,1334+abs(j-3)*10,163,9,60,12)
     else: pad("steel",0,1505,-28,339,91,311,.65,16)
 
 
@@ -375,6 +406,14 @@ def wardrobe(out,work,joint,parent,pack,base):
             hem = j[:,0] == BONES.index("spine_02")
             weights[hem,1] = np.clip((1.17-v[hem,1])/.16,0,1)
             weights[hem,0] -= weights[hem,1]
+            # Blend cuffs into the elbow and legs into the seat, keeping the hard plates rigid.
+            for side in ("_l","_r"):
+                for child,parentBone,dist in [("lowerarm","upperarm",(.524-abs(v[:,0]))/.12),
+                                              ("thigh","pelvis",(v[:,1]-.824)/.136)]:
+                    use = (j[:,0]==BONES.index(child+side)) & (dist>0)
+                    j[use,1]=BONES.index(parentBone if child=="thigh" else parentBone+side)
+                    weights[use,1]=np.minimum(1,dist[use])
+                    weights[use,0]=1-weights[use,1]
             name = f"look{i}" + ("_far" if far else "")
             # Writer.skinned welds corners. Recover its vertex order for baked AO.
             flat = np.concatenate([np.round(v*1e5),np.round(n*127),np.round(uv*65535),j,np.round(weights*255)],1)
