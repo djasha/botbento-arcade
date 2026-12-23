@@ -71,7 +71,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
     o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
     o.swap = p.swap > 0 ? clamp(o.swap / g.stats.equip) : 0;
-    o.throwing = o.throwing / FRAG.throwTime; o.melee = o.melee / MELEE.time; o.mantle = p.mantleFor ? o.mantle / p.mantleFor : 0;
+    o.throwing = o.throwing / FRAG.throwTime; o.melee = o.melee / MELEE.time; o.climb = p.mantle > 0 ? clamp(o.mantle / p.mantleFor, .001, 1) : 0; o.mantle = p.mantle > 0 ? Math.max(.001, 1 - o.climb) : 0;
     return o;
   }
 
@@ -192,6 +192,14 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z;
   }
 
+  /** Operators near a wall tuck their gun; checked for a few of them per frame. */
+  let turnOf = 0;
+  function tuck() {
+    for (let n = Math.min(3, match.list.length); n > 0; n--) {
+      const p = match.list[turnOf++ % match.list.length], o = actor(p).pose; if (!p.alive || p.id === me) continue;
+      const c = Math.cos(p.pitch), h = collision.raycast(p.x, p.y + p.height * .78, p.z, -Math.sin(p.yaw) * c, Math.sin(p.pitch), -Math.cos(p.yaw) * c, 1); o.wall = h ? clamp((.95 - h.t) / .45) : 0;
+    }
+  }
   const view = { gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
   /** Draws one frame. alpha places it between two ticks; look overrides the viewed yaw and pitch. */
   function render(dt, { alpha = 1, look = null, mode = "play", still = false, place = null } = {}) {
@@ -205,11 +213,12 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
       sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
       scope = s.scoped ? clamp((o.ads - .82) / .18) : 0;
-      Object.assign(view, { gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.mantle,
+      Object.assign(view, { gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.climb,
         blocked: spot.blocked, lookX: sway.x, lookY: sway.y, strafe: (o.vx * right.x + o.vz * right.z), shade: spot.shade, indoor: ear.indoor, visible: true, mag: p.guns[p.gun].mag, time: clock });
       if (p.slide > 0 && Math.random() < dt * 34) fx.dust(p.x, p.y, p.z, 1, .42);
     } else view.visible = false;
     if (first || hands.scene.visible) hands.update(dt, view, camera);
+    tuck(); const settle = 1 - Math.exp(-dt * 12); for (const o of list) o.blocked = (o.blocked ?? 0) + ((o.wall ?? 0) - (o.blocked ?? 0)) * settle;
     ops.update(list, dt, clock, { hidden: first ? me : -1, ffa: !match.rules.teams, view: p?.team, camera, low: !high });
     fx.update(dt, { list: match.frags, strikes: match.strikes, place: ops.extra });
     map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
