@@ -9,10 +9,10 @@ from hand_mesh import SLEEVE, smooth, unit
 
 rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)]) / 255
 # cloth, suede, guard, trim, sleeve, sleeve accent, strap, skin tone, covered fingertips
-LOOKS = [("59614a", "8a7050", "22272a", "b9a888", "5d6650", "7a2430", "2d3130", (1.02, .97, .94), 0),
-         ("8d7857", "56402f", "2a2725", "d8c8a4", "8a7a5e", "23323a", "3b3128", (.93, .85, .79), 1),
-         ("3f474e", "2c2e31", "17191b", "8d969b", "4b5560", "1d2226", "1f2326", (.90, .80, .72), 0),
-         ("33363a", "3d332b", "151617", "c9c3b4", "3a3f3a", "e6e1d3", "26282a", (.84, .72, .62), 0)]
+LOOKS = [("6a6857", "8c7657", "24282a", "b9a888", "6f6e5b", "7a2430", "2d3130", (1.02, .97, .94), 0),
+         ("8d7857", "56402f", "2a2725", "d8c8a4", "8a7a5e", "23323a", "3b3128", (.95, .89, .84), 1),
+         ("3f474e", "2c2e31", "17191b", "8d969b", "4b5560", "1d2226", "1f2326", (.93, .86, .80), 0),
+         ("33363a", "3d332b", "151617", "c9c3b4", "3a3f3a", "e6e1d3", "26282a", (.86, .77, .69), 0)]
 
 
 def raster(m, size, fields):
@@ -80,8 +80,8 @@ def paint(m, source, size=2048, photo=None):
     H = H * (1 - bare) + skinH * bare
     maps = []
     if photo:
-        im = np.asarray(Image.open(photo).convert("RGB"), np.float32) / 255; h, w = im.shape[:2]; tone = np.stack([nd.map_coordinates(im[..., c], [(1 - skinuv[..., 1]) * h - .5, skinuv[..., 0] * w - .5], order=1, mode="nearest") for c in range(3)], -1); tone = tone / np.median(tone[hit & (bare > .9)], 0) * np.array([.80, .585, .465]); tone = np.clip(tone, .2, 1.1)
-    else: tone = np.ones((S, S, 3)) * [.80, .585, .465]
+        im = np.asarray(Image.open(photo).convert("RGB"), np.float32) / 255; h, w = im.shape[:2]; tone = np.stack([nd.map_coordinates(im[..., c], [(1 - skinuv[..., 1]) * h - .5, skinuv[..., 0] * w - .5], order=1, mode="nearest") for c in range(3)], -1); tone = tone / np.median(tone[hit & (bare > .9)], 0) * np.array([.77, .595, .495]); tone = np.clip(tone, .2, 1.1)
+    else: tone = np.ones((S, S, 3)) * [.77, .595, .495]
     for look, (c0, c1, c2, c3, _, _, c6, tint, covered) in enumerate(LOOKS):
         cloth_, suede_, guard_, trim_, belt_ = (rgb(c) for c in (c0, c1, c2, c3, c6))
         flush = np.exp(-(((along - 1) * 24) / 5) ** 2) * (back > 0) + np.exp(-(((along - 2) * 24) / 4) ** 2) * (back > 0) * .6 + smooth(2.3, 3, along) * (back < .2); flush = np.clip(flush * digit, 0, 1)[..., None]

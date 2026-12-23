@@ -36,7 +36,7 @@ export function createHands({ pack, rig, root }) {
     fabric.userData.pars = "uniform vec3 uTeam;float skin=0.;";
     patchMaterial(fabric, rig, { key: "hands", team: fabric.map ? "vec4 texel=texture2D(map,vMapUv);skin=smoothstep(.42,.26,texel.a);diffuseColor.rgb*=texel.rgb;diffuseColor.rgb=mix(diffuseColor.rgb,uTeam*1.5,clamp(texel.a*2.-1.,0.,1.)*.92);diffuseColor.a=1.;" : false });
     // Light bleeds red through skin where it turns away from the sun.
-    if (fabric.map) { fabric.userData.after = shader => { shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nif(skin>0.){float turn=dot(normal,directionalLights[0].direction);reflectedLight.directDiffuse+=skin*diffuseColor.rgb*vec3(.34,.075,.03)*directionalLights[0].color*smoothstep(-.42,.06,turn)*smoothstep(.62,.02,turn);}\n#endif"); }; }
+    if (fabric.map) { fabric.userData.after = shader => { shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nif(skin>0.){float turn=dot(normal,directionalLights[0].direction);reflectedLight.directDiffuse+=skin*diffuseColor.rgb*vec3(.20,.06,.03)*directionalLights[0].color*smoothstep(-.42,.06,turn)*smoothstep(.62,.02,turn);}\n#endif"); }; }
     standard = fabric.map; if (standard) standard.anisotropy = 8;
   }
   function wear(index = 0) {

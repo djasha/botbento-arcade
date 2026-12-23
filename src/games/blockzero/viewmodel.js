@@ -37,8 +37,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0 };
   const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), inv = new THREE.Quaternion(), Z = V(0, 0, 1), tl = V(), shift = V(), elbow = V(), away = { p: V(), q: new THREE.Quaternion(), a: SHAPES.open }, taps = new Map(), turn = new THREE.Quaternion(), muzzleW = V(), ejectW = V();
   // Free-hand poses in view space, given by where the palm goes.
-  const REACH = { throw: facing([.1, .98, -.15], [.2, 0, -1]), stab: facing([.62, -.30, -.52], [.54, .60, .29]), ledgeL: facing([.12, .25, -1], [.15, -1, -.2]), ledgeR: facing([.12, -.25, 1], [-.15, -1, -.2]), tap: facing([.12, .06, -1], [1, 0, .15]) };
-  const free = (q0, a0, x, y, z, side = 1) => { away.q.copy(q0); away.a = a0; away.p.set(-.085 * side, 0, -.02).applyQuaternion(q0).add(a.set(x, y, z)); return away; };
+  const REACH = { throw: facing([.12, .97, -.2], [.86, 0, -.5]), stab: facing([.62, -.30, -.52], [.54, .60, .29]), ledgeL: facing([.12, .25, -1], [.15, -1, -.2]), ledgeR: facing([.12, -.25, 1], [-.15, -1, -.2]), tap: facing([.12, .06, -1], [1, 0, .15]) };
+  const hover = (q0, a0, x, y, z, side = 1) => { away.q.copy(q0); away.a = a0; away.p.set(-.085 * side, 0, -.02).applyQuaternion(q0).add(a.set(x, y, z)); return away; };
   /** The left hand flat on the receiver, thumb on the bolt catch. */
   function tap(id, bolt) { let o = taps.get(id); if (!o) taps.set(id, o = { p: V(-.040, -.020, .088).add(bolt), q: REACH.tap, a: SHAPES.tap }); return o; }
   const KNOB = V(.055, -.032, 0);
@@ -114,11 +114,11 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); shell.visible = view.shell && k > .02 && k < .56; }
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
-      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(free(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
-      else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(free(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
+      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
+      else if (mel) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
         const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
-        left.mix(free(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(free(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);
+        left.mix(hover(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(hover(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);
       }
       elbow.copy(left.p).sub(b).multiplyScalar(.36).add(a.set(pistol ? -.25 : -.30, (pistol ? -.40 : -.50) + raise - .22 * ads * pistol, pistol ? .34 : .18)); left.write(elbow); right.write(elbowR);
       if (frag.visible) left.bear(frag, hands.tools.frag); if (knife.visible) left.bear(knife, hands.tools.knife); if (shell.visible) left.bear(shell, hands.tools.shell);
