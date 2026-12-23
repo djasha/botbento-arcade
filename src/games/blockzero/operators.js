@@ -147,7 +147,7 @@ export function createOperators({ scene, pack, rig, capacity = 32, bodies = 8 })
     qa.setFromAxisAngle(X, -pitch * .85); world[5].copy(world[4]).slerp(qa, .85); solveHead();
     // Gun pose in model space (muzzle -z in gun space, model faces +z: half turn).
     const hold = HOLD[e.gun] ?? HOLD.bx14, pistol = e.gun === "m9" || e.gun === "vectors", up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
-    gunP.set(pistol ? -.055 : -.095, pistol ? -.155 : -.165 - (1 - a.ads) * .035, pistol ? .44 : .20).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
+    gunP.set(pistol ? -.055 : -.095, (pistol ? -.155 : -.165 - (1 - a.ads) * .035) - (e.gun === "koi9" ? .075 : 0), pistol ? .44 : e.gun === "koi9" ? .34 : .20).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
     gunQ.setFromAxisAngle(X, -pitch - r * .035); let roll = 0, yawG = 0;
     if (up > .01) { const m = pistol ? .5 : 1; gunQ.multiply(qb.setFromAxisAngle(X, up * .62 * m)); yawG = up * .72 * m; gunP.lerp(va.set(-.13, 0, .24).add(pos[3]).add(vb.set(0, -.06, 0)), up * .85); }
     if (reload > 0) { const k = Math.sin(clamp(reload, 0, 1) * Math.PI); roll = -k * .42; gunQ.multiply(qb.setFromAxisAngle(X, -k * .22)); gunP.y -= k * .05; }

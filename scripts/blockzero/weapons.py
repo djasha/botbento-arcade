@@ -323,6 +323,6 @@ def build(source, out, work, pack, only=None):
             S.v = [(v[0] + info["pivots"][own[i]][0], v[1], v[2]) if i in own else v for i, v in enumerate(S.v)]
         o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 2048 if name != "attachments" else 1024
         paths, tex = bake(o, size, work, name, sizes=(1024, 1024, 512)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
-        if whole and name != "attachments": lite(L, o, order, tex, name, 850, skip=("irons",) if name in ("bx14",) else ())
-        elif whole: [lite(L, o, order, tex, q, 260, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
+        if whole and name != "attachments": lite(L, o, order, tex, name, dict(bx14=3400, koi9=5200, breach12=2300, longbow=3000, m9=2600, vectors=1900)[name], skip=("irons",) if name in ("bx14",) else ())
+        elif whole: [lite(L, o, order, tex, q, 420, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
     if whole: L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)
