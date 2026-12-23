@@ -1,10 +1,23 @@
+import { WEAPONS } from "./weapons.js";
 import { MAT } from "./collision.js";
 
 // Layers are [onset, duration, peak, start Hz, end Hz]. Negative Hz denotes
 // low-passed noise. Bake once at 24 kHz so bursts only schedule buffer sources.
 const rate = 24000, tau = 2 * Math.PI;
-const shots = { bx14: 115, koi9: 157, breach12: 84, longbow: 72, m9: 195, vectors: 178, suppressed: 230 };
+const shots = { bx14: 115, koi9: 157, breach12: 84, longbow: 72, m9: 195, vectors: 178, suppressed: 230,
+  sunbird: 97, tern: 184, osprey: 68, wasp: 106, nightjar: 257, gale12: 124, scout: 139, heron: 172, magnum: 80 };
+const tuning = { sunbird: .86, tern: 1.22, osprey: .78, wasp: .7, nightjar: 1.09, gale12: 1.04, scout: 1.12, heron: 1.17, magnum: .73 };
+const weight = { side: 1.28, smg: 1.11, ar: .96, sg: .85, mk: .79 };
 const cues = {
+  whizz: [[0,.033,.47,-10200],[.004,.101,.13,3600,480],[.012,.14,.28,-3100]],
+  distant: [[0,.85,.58,-950],[.12,1.13,.53,-510],[.24,.78,.24,-1750]],
+  stand: [[0,.19,.22,-1500],[.044,.14,.19,-3400],[.085,.13,.13,182,86]],
+  lower: [[0,.049,.21,-2100],[0,.077,.15,840,390]],
+  magOut: [[0,.051,.24,-6800],[.01,.073,.11,1130,540],[.054,.18,.33,-1100]],
+  magIn: [[0,.12,.28,-1400],[.044,.12,.21,360,155],[.057,.055,.41,-6700],[.07,.07,.13,1460,910]],
+  lowAmmo: [[0,.035,.19,-7800],[0,.073,.14,2740,2250]],
+  cycle: [[0,.04,.24,-7500],[.012,.04,.14,1670,870],[.026,.043,.25,-3200]],
+  pump: [[0,.21,.41,-2300],[.069,.08,.21,450,200],[.18,.16,.37,-1700],[.232,.08,.32,-5600],[.24,.14,.17,290,110]],
   bolt: [[0,.05,.24,-8200],[.012,.064,.11,1380,700],[.054,.07,.2,-3200]],
   shell: [[0,.09,.06,4540,4460],[.074,.065,.04,3820],[.13,.04,.03,4380]],
   reload: [[0,.14,.28,-1500],[.035,.07,.14,540,360],[.15,.08,.25,-6300],[.175,.06,.1,1680,920]],
@@ -31,8 +44,14 @@ const cues = {
   back: [[0,.13,.13,630,310]],
 };
 for (const id in shots) {
-  const f = shots[id], tail = id === "longbow" || id === "breach12" ? .85 : .39;
-  cues[id] = [[0,.19,.36,f * 1.8,f * .48],[.02,tail,.51,-950],[.057,tail * .54,.26,-3600]];
+  const f = shots[id], tail = { longbow: .85, breach12: .85, sunbird: .54, tern: .13, osprey: 1.06,
+    wasp: .23, nightjar: .12, gale12: .46, scout: .48, heron: .29, magnum: .72 }[id] ?? .39;
+  cues[id] = [[0,Math.min(.19,tail),.36,f * 1.8,f * .48],[.02,tail,.51,-950],[.057,tail * .54,.26,-3600]];
+  if (id === "sunbird") cues[id].push([.012,.14,.21,327,172],[.028,.11,.12,496,378]);
+  if (id === "osprey" || id === "magnum") cues[id].push([.01,.46,.32,f*1.6,46]);
+  if (id === "gale12") cues[id].push([.005,.17,.31,-6200]);
+  if (id === "wasp") cues[id].push([.01,.14,.23,102,69]);
+  if (id === "scout" || id === "heron") cues[id].push([0,.056,.38,-8800]);
   cues[id + "Synth"] = [[0,.084,.63,-9900],[0,.064,.25,f * 7,f], ...cues[id]];
 }
 const surfaces = [1650,790,3500,1950,5200,2950,560,1450];
@@ -79,13 +98,21 @@ function desert(ctx, music) {
     }
   }
   if (music) for (const [t,n] of [[0,0],[.75,7],[1,8],[1.5,7],[2,5],[3,4],[3.75,1],[4,0],[5.5,-5],[7,0],[8,7],[8.5,10],[9,12],[10,8],[10.5,7],[11,5],[12,4],[12.75,1],[13,0],[14,-12]]) {
-    const w = tau * 146.83 * 2 ** (n / 12) / rate;
-    for (let j = 0; j < rate * 1.9; j++) {
-      const p = w*j, u = j/rate;
-      a[t*rate+j] += .033 * Math.min(1,j/55) * Math.exp(-3.6*u) * (Math.sin(p) + .7*Math.sin(1.004*p)
-        + Math.exp(-5*u) * (.74*Math.sin(2*p) + .4*Math.sin(3*p) + .2*Math.sin(5*p)) + Math.exp(-180*u)*(Math.random()-.5));
-    }
+    pluck(a,t,n,.033);
   }
+  return b;
+}
+function pluck(a,t,n,level) {
+  const w = tau * 146.83 * 2 ** (n / 12) / rate;
+  for (let j = 0; j < rate * 1.9; j++) {
+    const p = w*j, u = j/rate;
+    a[Math.round(t*rate)+j] += level * Math.min(1,j/55) * Math.exp(-3.6*u) * (Math.sin(p) + .7*Math.sin(1.004*p)
+      + Math.exp(-5*u) * (.74*Math.sin(2*p) + .4*Math.sin(3*p) + .2*Math.sin(5*p)) + Math.exp(-180*u)*(Math.random()-.5));
+  }
+}
+function unlockPhrase(ctx) {
+  const b = ctx.createBuffer(1, 3*rate, rate);
+  for (const [t,n] of [[0,0],[.105,1],[.21,4],[.38,7],[.52,8],[.72,12]]) pluck(b.getChannelData(0),t,n,.085);
   return b;
 }
 const empty = {};
@@ -182,7 +209,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     const src = ctx.createBufferSource(), occ = Math.min(1,Math.max(0,p.occlusion ?? 0));
     if (slice) src.buffer = sprite;
     else {
-      if (!buffers.has(kind)) buffers.set(kind, bake(ctx, cues[kind]));
+      if (!buffers.has(kind)) buffers.set(kind, kind === "unlock" ? unlockPhrase(ctx) : bake(ctx, cues[kind]));
       src.buffer = buffers.get(kind);
     }
     src.playbackRate.value = speed;
@@ -196,37 +223,54 @@ export function createSound({ settings = {}, music = true } = {}) {
     src.connect(v.gain); src.start(start, slice?.[0] ?? 0, duration);
   }
   function fire(id, p = empty) {
-    const key = p.quiet ? "suppressed" : Object.hasOwn(shots,id) ? id : "bx14";
-    const level = key === "suppressed" ? .43 : 1, speed = .97 + Math.random()*.06;
+    const key = id === "nightjar" ? id : p.quiet ? "suppressed" : Object.hasOwn(shots,id) ? id : "bx14";
+    const level = key === "nightjar" ? .31 : key === "suppressed" ? .43 : 1;
+    const speed = (.97 + Math.random()*.06) * (tuning[key] ?? 1);
     if (sprite) play(key, p, level, 0, speed, index[key]);
     play(sprite ? key : key+"Synth", p, level * (sprite ? .72 : 1), 0, speed);
-    if (p.own) {
-      play("bolt", p, .48, id === "longbow" ? .46 : id === "breach12" ? .33 : .044, speed);
-      play("shell", p, .42, .24 + Math.random()*.1, speed);
+    if (!p.own) {
+      const d = p.distance ?? Math.hypot(x-p.x,y-(p.y ?? y),z-p.z);
+      if (d > 25) play("distant",p,level * Math.min(1,(d-25)/15),.065,speed);
+      return;
     }
+    const bolt = id === "longbow" || id === "scout", pump = id === "breach12";
+    const at = bolt ? (id === "longbow" ? .46 : .29) : pump ? .31 : .035;
+    play(bolt ? "bolt" : pump ? "pump" : "cycle", p, key === "nightjar" ? .69 : .53, at, speed);
+    if (bolt) play("bolt",p,.65,at + (id === "longbow" ? .32 : .19),speed*.76);
+    play("shell", p, .42, at + .2 + Math.random()*.1, speed);
+    if (Number.isInteger(p.mag) && p.mag >= 0 && p.mag < 3) play("lowAmmo",p,.83,.069,1.22-p.mag*.14);
   }
   function step(e = empty) {
     const mat = typeof e.mat === "string" ? MAT[e.mat] : e.mat;
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
-  function ui(kind) { play(Object.hasOwn(cues,kind) ? kind : "click"); }
+  function ui(kind) { play(kind === "unlock" || Object.hasOwn(cues,kind) ? kind : "click"); }
   function event(e, context = empty) {
     if (!ctx || disposed) return;
     const own = e.own ?? context.own ?? (e.id === (context.localId ?? context.me?.id ?? 0));
     const actor = context.list?.[e.id] ?? context.player;
     const p = { own, x: e.ox ?? e.x ?? actor?.x ?? context.x, y: e.oy ?? e.y ?? actor?.y ?? context.y, z: e.oz ?? e.z ?? actor?.z ?? context.z,
       distance: e.distance ?? context.distance, occlusion: e.occlusion ?? context.occlusion, indoor: e.indoor ?? context.indoor,
-      quiet: e.quiet, mat: e.mat ?? context.mat, loud: e.loud };
+      mag: e.mag ?? context.mag ?? actor?.guns?.[actor.gun]?.mag, quiet: e.quiet, mat: e.mat ?? context.mat, loud: e.loud };
     switch (e.type) {
       case "fire": fire(e.weapon,p); break;
       case "step": step(p); break;
-      case "mannequin": case "hit": if (own) ui(e.zone === "head" || e.head ? "headshot" : "hit"); break;
+      case "mannequin": case "hit": if (own) ui(e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
       case "kill": if (own && !e.self) ui("kill"); break;
       case "activate": case "streak": if (own) ui("streak"); break;
       case "zone": case "capture": ui("capture"); break;
       case "friendlyFire": case "friendly": if (own) ui("friendly"); break;
       case "lowHealth": case "heartbeat": ui("heartbeat"); break;
-      case "reload": play(e.phase === "start" ? "reload" : "bolt",p,.8,0,e.phase === "shell" ? 1.3 : 1); break;
+      case "reload": {
+        const speed = weight[WEAPONS[e.weapon]?.class] ?? 1;
+        const shell = WEAPONS[e.weapon]?.shellReload;
+        const cue = e.phase === "shell" ? "magIn" : shell || e.phase === "stop" ? "bolt" : e.phase === "start" ? "magOut" : "magIn";
+        play(cue,p,.9,0,e.phase === "shell" ? 1.32 : speed);
+        break;
+      }
+      case "unlock": ui("unlock"); break;
+      case "slideEnd": case "stand": play("stand",p); break;
+      case "whizz": p.own = false; play("whizz",p); break;
       case "throw": case "swap": play("bolt",p); break;
       case "toss": play("melee",p,.6); break;
       case "grab": play("mantle",p); break;
