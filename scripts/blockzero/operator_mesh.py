@@ -134,7 +134,7 @@ def build(source, out, work, pack):
     par = [];
     for b in BONES: p = parent[b]; par.append(BONES.index(p) if p in BONES else -1)
     W = glb.Writer(); mat = W.material("operator", *paths); W.skinned("operator", v, n, uv, J, Wt, faces, mat, BONES, par, inv); W.save(work + "/operator_raw.glb"); pack(work + "/operator_raw.glb", out + "/operator.glb"); bpy.ops.wm.save_as_mainfile(filepath=work + "/operator.blend")
-    hands(high, src, out, work, pack)
+    hands(high, src, out, work, pack); dummy(source, out, work, pack)
 
 
 def hands(high, src, out, work, pack):
@@ -171,3 +171,26 @@ def moves(source, out, parent, frame, joint):
                 if i and np.dot(Q[i, k], Q[i - 1, k]) < 0: Q[i, k] *= -1
         data = np.round(np.concatenate([Q.reshape(frames, -1) * 32767, P * 8192], 1)).astype("<i2").tobytes(); total += len(data); clips[name] = dict(frames=frames, seconds=round(length / 24, 4), loop=bool(loop), data=base64.b64encode(data).decode())
     at = [[round(float(c), 5) for c in (joint[b][0], joint[b][2], -joint[b][1])] for b in BONES]; json.dump(dict(bones=BONES, parents=[BONES.index(parent[b]) if parent[b] in BONES else -1 for b in BONES], bind=at, clips=clips), open(out + "/moves.json", "w"), separators=(",", ":")); print("MOVES", len(clips), "clips", total, "bytes")
+
+
+def dummy(source, out, work, pack):
+    """Department-store test mannequins with folded arms. Head and body are separate so heads can pop off."""
+    G.clear(); bpy.ops.import_scene.gltf(filepath=source + "/m2m/model.glb"); rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; o = [q for q in bpy.data.objects if q.type == "MESH" and q.parent == rig][0]; before = set(bpy.data.actions); keep = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=source + "/m2m/idle-foldarms.glb"); act = (set(bpy.data.actions) - before).pop(); src = [q for q in bpy.data.objects if q.type == "ARMATURE" and q not in keep][0]; bpy.context.scene.frame_set(4)
+    for b in rig.pose.bones: b.rotation_mode = "QUATERNION"; b.matrix_basis = src.pose.bones[b.name].matrix_basis.copy()
+    bpy.context.view_layer.update(); d = o.modifiers.new("d", "DECIMATE"); d.ratio = .17; bpy.context.view_layer.update(); deps = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(deps), preserve_all_data_layers=True, depsgraph=deps); me.transform(o.matrix_world); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); names = [g.name for g in o.vertex_groups]
+    group = [names[max(v.groups, key=lambda g: g.weight).group] if len(v.groups) else "pelvis" for v in me.vertices]; me.shade_smooth(); W = glb.Writer(); W.material("paint", rough=1); top = max(v.co.z for v in me.vertices)
+    def colour(i):
+        g, z = group[i], me.vertices[i].co.z
+        if g.startswith(("head", "neck")): return (.78, .66, .55, .30 * .499)
+        if g.startswith(("hand", "index", "middle", "ring", "pinky", "thumb")): return (.76, .64, .53, .30 * .499)
+        if g.startswith(("thigh", "calf")): return (.10, .12, .15, .8 * .499)
+        if g.startswith(("foot", "ball")): return (.05, .035, .03, .35 * .499)
+        return (.72, .70, .66, .85 * .499) 
+    no = [tuple(c.vector) for c in me.corner_normals]; three = lambda p: (p[0], p[2], -p[1])
+    for part in ("head", "body"):
+        F = [p for p in me.polygons if (sum(group[i].startswith(("head", "neck")) for i in p.vertices) >= 2) == (part == "head")]; v, n, c = [], [], []; pivot = np.array((0, 1.55 if part == "head" else 0, 0))
+        for p in F:
+            for li, i in zip(p.loop_indices, p.vertices): v.append(np.array(three(me.vertices[i].co)) - pivot); n.append(three(no[li])); c.append(colour(i))
+        W.mesh("dummy_" + part, v, n, [(k, k + 1, k + 2) for k in range(0, len(v), 3)], [0] * len(F), color=c)
+    print("DUMMY", top, W.stats); W.save(work + "/dummy_raw.glb"); pack(work + "/dummy_raw.glb", out + "/dummy.glb")

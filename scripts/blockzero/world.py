@@ -401,7 +401,7 @@ def bake(objects, sky, m, lights, out, samples):
     w.node_tree.links.new(tc.outputs["Generated"], mp.inputs[0]); w.node_tree.links.new(mp.outputs[0], env.inputs[0]); w.node_tree.links.new(env.outputs[0], cl.inputs[6]); w.node_tree.links.new(cl.outputs[2], bg.inputs[0])
     lamps = []
     for l in lights:
-        d = bpy.data.lights.new("l", "AREA"); d.energy = l["power"]; d.color = l["tint"]; d.size = l["size"]; q = bpy.data.objects.new("l", d); q.location = (l["p"][0], -l["p"][2], l["p"][1]); sc.collection.objects.link(q); lamps.append(q)
+        d = bpy.data.lights.new("l", "AREA"); d.energy = l["power"] * 4.5; d.color = l["tint"]; d.size = l["size"]; q = bpy.data.objects.new("l", d); q.location = (l["p"][0], -l["p"][2], l["p"][1]); sc.collection.objects.link(q); lamps.append(q)
     sd = bpy.data.lights.new("sun", "SUN"); sd.energy = m["sun"]["intensity"]; sd.color = m["sun"]["color"]; sd.angle = .02; sun = bpy.data.objects.new("sun", sd); dx, dy, dz = m["sun"]["dir"]; sun.rotation_euler = Vector((dx, -dz, dy)).to_track_quat("Z", "Y").to_euler(); sc.collection.objects.link(sun)
     bpy.ops.object.select_all(action="DESELECT"); [q.select_set(True) for q in objects[:2]]; bpy.context.view_layer.objects.active = objects[0]; total = None
     for name, sky_on, direct in (("sky", 1.0, True), ("bounce", 0.0, False)):

@@ -1,0 +1,40 @@
+// Streams Block Zero art. Everything here is optional: without a network, in
+// Node or in an exported HTML file the game builds the same map from colliders.
+import * as THREE from "three";
+import { artPack, offline } from "../../art.js";
+
+const pack = {};
+let art, essential;
+const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, document.baseURI).href;
+export const fileUrl = file;
+const loads = new Map();
+const once = (key, make) => { if (!loads.has(key)) loads.set(key, make().catch(error => { loads.delete(key); throw error; })); return loads.get(key); };
+const glb = path => once(path, async () => (await art.model(path.slice(0, -4))).scene);
+const picture = (path, color, flip = true) => once(path, async () => {
+  const t = await new THREE.TextureLoader().loadAsync(file(path));
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = flip; return t;
+});
+const json = path => once(path, async () => { const r = await fetch(file(path)); if (!r.ok) throw new Error(path + " " + r.status); return r.json(); });
+
+export const canStream = () => !offline();
+/** Map meshes, lightmap and sky for one map id. */
+export async function loadMapArt(id, manifest) {
+  if (!canStream()) return null;
+  art ??= artPack("./blockzero/");
+  const at = "maps/" + id + "/", { world, light, sky } = manifest.files;
+  const [scene, lightmap, dome] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null]);
+  if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
+  return { id, scene, light: lightmap, sky: dome };
+}
+export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
+/** Loads what the first frame needs. Remaining guns follow in the background. */
+export function prepareAssets(loadout = {}) {
+  if (!canStream()) return Promise.resolve(null);
+  art ??= artPack("./blockzero/");
+  return essential ??= Promise.all([
+    glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/hands.glb"), glb("weapons/lite.glb"), glb("weapons/attachments.glb"), glb("weapons/dummy.glb"),
+    ...new Set([loadout.primary ?? "bx14", loadout.secondary ?? "m9"].map(gunModel)),
+  ]).then(([operator, moves, hands, lite, attachments, dummy]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy }), error => { essential = null; throw error; });
+}
+export const assets = () => pack.operator ? pack : null;

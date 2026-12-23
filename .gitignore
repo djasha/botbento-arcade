@@ -11,3 +11,4 @@ test-results/
 .worker-dist/
 .studio-dist/
 *.local
+__pycache__/
