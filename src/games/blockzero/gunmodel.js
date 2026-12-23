@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { CAMOS } from "./awards.js";
 import { armOf, isPistol } from "./arms.js";
-import { patchMaterial } from "./world.js";
+import { patchMaterial, lightRig } from "./world.js";
 
 // Eye point of each optic above its mount, and where the lens sits.
 const GLASS = { holo: { eye: [0, .036, -.016], lens: [0, .036, -.022], size: [.040, .036], round: 0 }, reflex: { eye: [0, .040, .046], lens: [0, .040, -.044], size: [.044, .044], round: 1 }, scope: { eye: [0, .0365, .08] } };
@@ -26,17 +26,80 @@ const reticle = /* glsl */`
     vec3 c=mix(vec3(1.,.12,.05),vec3(.25,1.,.55),uKind)*(dot0*9.+ring*4.5+ticks*3.)*uOn;
     gl_FragColor=vec4(c+vec3(.02,.05,.055),clamp(max(c.r,c.g),0.,1.)*edge+.10*edge);}`;
 
+// Coordinates are in the assembled gun's rest pose, including the glTF
+// quantization transform. Sliding parts keep their paint when they move.
+const finishPars = /* glsl */`
+  uniform vec4 uCamo;
+  uniform float uGild;
+  float coat;
+  #ifdef PATTERN
+    uniform sampler2D uSkins;
+    uniform vec2 uTile;
+    uniform float uScale, uOriginal, uFlight;
+    varying vec3 vGun, vFlank;
+    vec3 fabric(vec2 p) {
+      // Each 384px cell has 16px of wrapped bleed. Differentiate before
+      // wrapping and limit the footprint so neighbouring art never leaks in.
+      vec2 uv = (uTile + (16. + fract(p)*352.)/384.) * .25;
+      vec2 dx = dFdx(p), dy = dFdy(p);
+      float lod = min(1., .04/max(max(length(dx),length(dy)),.00001));
+      return textureGrad(uSkins,uv,dx*lod*(352./1536.),dy*lod*(352./1536.)).rgb;
+    }
+  #endif`;
+const finishMap = /* glsl */`
+  vec4 basePaint = texture2D(map,vMapUv);
+  coat = clamp(basePaint.a*2.-1.,0.,1.)*uCamo.a;
+  float shade = clamp(dot(basePaint.rgb,vec3(.3,.6,.1))*1.8+.47,.48,1.18);
+  vec3 ink = uCamo.rgb;
+  #ifdef PATTERN
+    vec3 p = vGun*uScale, n = abs(normalize(vFlank));
+    float top = smoothstep(.28,.84,n.y);
+    vec3 art = mix(fabric(vec2(p.z+p.x*n.z,.5-p.y)),fabric(vec2(p.z,.5+p.x)),top);
+    ink = mix(ink*art*1.4,art,uOriginal);
+    float grazing = 1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+    ink = mix(ink,ink.brg,uFlight*smoothstep(.22,.95,grazing)*.83);
+  #endif
+  diffuseColor.rgb *= mix(basePaint.rgb,ink*shade,coat*.96);
+  diffuseColor.a = 1.;`;
+
 export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1 } = {}) {
-  const arm = armOf(id), src = pack?.[id] ?? pack?.[arm.like], root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
-  const paint = CAMOS.find(c => c.id === camo), swap = m => {
+  const arm = armOf(id), src = pack?.[id], root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
+  const paint = CAMOS.find(c => c.id === camo), pattern = paint?.tint && pack?.skins, swap = (m, mesh) => {
     const tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && m.color.getHex() !== 0x22262a ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
     c.userData.uniforms = { uCamo: { value: new THREE.Vector4(...(paint?.tint ?? [1, 1, 1]), tint ? 1 : 0) }, uGild: { value: paint?.metal ?? 0 } };
-    if (rig) { c.userData.pars = "uniform vec4 uCamo;uniform float uGild;float coat;"; patchMaterial(c, rig, { key: m.map ? "gun" : "gunblock", tint: m.map ? "vec4 texel=texture2D(map,vMapUv);coat=clamp(texel.a*2.-1.,0.,1.)*uCamo.a;float shade=clamp(dot(texel.rgb,vec3(.3,.6,.1))*1.9,.35,1.5);diffuseColor.rgb*=mix(texel.rgb,uCamo.rgb*shade,coat*.92);diffuseColor.a=1.;" : false });
-      if (m.map) c.userData.after = shader => { shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,1.,coat*uGild);roughnessFactor=mix(roughnessFactor,.24,coat*uGild);"); }; }
+    if (pattern && m.map) {
+      const tile = paint.tile;
+      c.defines.PATTERN = 1;
+      mesh.updateWorldMatrix(true, false);
+      Object.assign(c.userData.uniforms, {
+        uBind: { value: mesh.matrixWorld.clone() }, uSkins: { value: pattern },
+        uTile: { value: new THREE.Vector2(tile % 4, Math.floor(tile / 4)) },
+        uOriginal: { value: Number(tile >= 4 && tile <= 13) }, uFlight: { value: Number(tile === 11) },
+        uScale: { value: tile === 0 ? 6 : tile === 12 || tile === 13 ? 4.5 : 6.8 },
+      });
+    }
+    if (rig || tint) {
+      c.userData.pars = finishPars;
+      patchMaterial(c, rig ?? lightRig(), { key: pattern ? "pattern" : m.map ? "gun" : "gunblock", tint: m.map ? finishMap : false });
+      if (m.map) c.userData.after = shader => {
+        if (pattern) shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nuniform mat4 uBind;varying vec3 vGun,vFlank;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGun=(uBind*vec4(position,1.)).xyz;vFlank=mat3(uBind)*normal;");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+          metalnessFactor=mix(metalnessFactor,.08+.92*uGild,coat);
+          roughnessFactor=mix(roughnessFactor,.26,coat*uGild);`);
+      };
+    }
     own.push(c); return c;
-  }, cache = new Map(), dress = o => o.traverse(m => { if (m.isMesh) { if (!cache.has(m.material)) cache.set(m.material, swap(m.material)); m.material = cache.get(m.material); m.frustumCulled = false; } });
-  dress(root); for (const c of [...root.children, ...(root.children[0]?.children ?? [])]) if (["body", "bolt", "irons", "mag", "slide", "native"].includes(c.name)) parts[c.name] = c;
-  const mount = (name, at, parent = root) => { const part = kit?.getObjectByName(name); if (!part) return null; const g = part.clone(true); g.position.fromArray(at); dress(g); parent.add(g); parts[name] = g; return g; };
+  }, cache = new Map(), dress = o => o.traverse(m => {
+    if (!m.isMesh) return;
+    const key = pattern ? m : m.material;
+    if (!cache.has(key)) cache.set(key, swap(m.material, m));
+    m.material = cache.get(key); m.frustumCulled = false;
+  });
+  dress(root);
+  for (const c of [...root.children, ...(root.children[0]?.children ?? [])]) if (["body", "bolt", "irons", "mag", "slide", "native"].includes(c.name)) parts[c.name] = c;
+  const mount = (name, at, parent = root) => { const part = kit?.getObjectByName(name); if (!part) return null; const g = part.clone(true); g.position.fromArray(at); parent.add(g); dress(g); parts[name] = g; return g; };
   const optic = build.optic, scoped = optic === "scope", own_ = scoped && Boolean(s.native); let sight = [...s.iron], relief = .15, lens = null;
   if (parts.native) parts.native.visible = own_ || !kit && scoped;
   if (parts.irons) parts.irons.visible = optic === "iron";
@@ -54,7 +117,17 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   let left = [...s.left], grip = 0, beam = null;
   if (["foregrip", "angled"].includes(build.underbarrel)) { mount(build.underbarrel, s.under); left = [s.under[0], s.under[1] - (build.underbarrel === "foregrip" ? .055 : .03), s.under[2]]; grip = build.underbarrel === "foregrip" ? 1 : .35; }
   if (build.underbarrel === "laser") { mount("laser", s.laser); beam = [s.laser[0] + .01, s.laser[1] + .005, s.laser[2] - .04]; }
-  if (parts.mag) { const b = new THREE.Box3(); parts.mag.updateWorldMatrix(true, true); b.setFromObject(parts.mag); parts.mag.userData.drop = b.min.y - parts.mag.getWorldPosition(new THREE.Vector3()).y; if (build.magazine === "extended") parts.mag.scale.y = 1.32; if (build.magazine === "fast") mount("fastmag", [0, parts.mag.userData.drop, arm.hold === "rifle" ? -.02 : 0], parts.mag); }
+  if (parts.mag) {
+    const mag = parts.mag;
+    mag.updateWorldMatrix(true, true);
+    mag.userData.drop = new THREE.Box3().setFromObject(mag).min.y - mag.getWorldPosition(new THREE.Vector3()).y;
+    if (build.magazine === "extended") mag.scale.y = 1.32;
+    if (build.magazine === "fast") {
+      const [lift, forward, tilt] = arm.floorplate ?? [.002, 0, 0];
+      const loop = mount("fastmag", [0, mag.userData.drop + lift, s.mag[2] - mag.position.z - forward], mag);
+      if (loop) loop.rotation.x = tilt;
+    }
+  }
   const rest = Object.fromEntries(Object.entries(parts).map(([k, o]) => [k, o.position.clone()]));
   return { id, arm, build, root, parts, rest, sockets: s, sight, relief, muzzle, eject: s.eject, left, grip, beam, lens, scoped, dispose() { own.forEach(o => o.dispose()); root.removeFromParent(); } };
 }
