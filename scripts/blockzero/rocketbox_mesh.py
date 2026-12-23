@@ -1,0 +1,301 @@
+"""Retarget Rocketbox in bind space. The source directory contains av/ and
+hands/ (the build-blockzero-hands intermediates and solved grips). Set
+BZ_PYTHON to an isolated Python with NumPy, OpenCV and Pillow installed.
+"""
+import json, math, os, subprocess
+from pathlib import Path
+import bpy
+from mathutils import Matrix, Vector
+import numpy as np
+import glb
+from rocketbox_layout import CAST,TILES
+
+def reduce_mesh(v,f,uv,w,budget):
+    """Collapse in posed space, interpolating UVs and skin weights together."""
+    if len(f)>budget:
+        mesh=bpy.data.meshes.new("cloth")
+        mesh.from_pydata((v*.001).tolist(),[],f.tolist())
+        mesh.uv_layers.new().data.foreach_set("uv",np.ascontiguousarray(uv,np.float32).ravel())
+        obj=bpy.data.objects.new("cloth",mesh); bpy.context.collection.objects.link(obj)
+        # Preserve topology through the collapse. A nearest-surface transfer
+        # can pick up the other leg's weights at tight inner-thigh folds.
+        groups=[obj.vertex_groups.new(name=str(b)) for b in range(w.shape[1])]
+        for j,b in zip(*np.nonzero(w>.0001)):
+            groups[b].add([int(j)],float(min(1,w[j,b])),"REPLACE")
+        dec=obj.modifiers.new("reduce","DECIMATE"); dec.ratio=budget/len(f); dec.use_collapse_triangulate=True
+        evaluated=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        result=evaluated.data
+        v=np.array([p.co[:] for p in result.vertices])*1000
+        f=np.array([t.vertices[:] for t in result.polygons])
+        uv=np.array([p.uv[:] for p in result.uv_layers[0].data]).reshape(-1,3,2)
+        w=np.zeros((len(v),len(groups)))
+        for j,p in enumerate(result.vertices):
+            for group in p.groups: w[j,group.group]=group.weight
+        w/=np.maximum(.0001,w.sum(1,keepdims=True))
+        bpy.data.objects.remove(obj,do_unlink=True); bpy.data.meshes.remove(mesh)
+    corners,index=np.unique(np.column_stack([f.ravel(),uv.reshape(-1,2)]),axis=0,return_inverse=True)
+    ids=corners[:,0].astype(int)
+    return v[ids],index.reshape(-1,3),corners[:,1:],w[ids]
+
+
+def read_arm(path):
+    """Read the numeric buffers written by hand_mesh.save before meshopt."""
+    from hand_mesh import BONES as fingers, PARENT
+    buf=path.read_bytes()
+    end=20+int.from_bytes(buf[12:16],"little")
+    doc=json.loads(buf[20:end])
+    def read(idx):
+        a=doc["accessors"][idx]; view=doc["bufferViews"][a["bufferView"]]
+        width={"SCALAR":1,"VEC2":2,"VEC3":3,"VEC4":4}[a["type"]]
+        typ=np.dtype({5126:"<f4",5123:"<u2",5121:"u1"}[a["componentType"]])
+        offset=end+8+view["byteOffset"]+a.get("byteOffset",0)
+        return np.ndarray((a["count"],width),typ,buf,offset,(view.get("byteStride",width*typ.itemsize),typ.itemsize))
+    nodes={n["name"]:n for n in doc["nodes"]}
+    heads=np.array([nodes[b]["translation"] for b in fingers])
+    for b,j in enumerate(PARENT):
+        if j>=0: heads[b]+=heads[j]
+    axes=nodes["hands"]["extras"]
+    mesh=doc["meshes"][0]["primitives"][0]
+    attr=mesh["attributes"]; v=read(attr["POSITION"])*1000
+    f=read(mesh["indices"]).reshape(-1,3)
+    uv=read(attr["TEXCOORD_0"])/65535
+    j=read(attr["JOINTS_0"]); w=read(attr["WEIGHTS_0"])/255
+    weights=np.zeros((len(j),len(fingers)))
+    np.add.at(weights,(np.arange(len(j))[:,None],j),w)
+    # Weld the UV and hard-normal seams for decimation, retain corner UVs.
+    take=f[(v[f,0].max(1)>-25)&(uv[f,1].max(1)<.755)]
+    _,ids,idx=np.unique(np.round(v*10),axis=0,return_index=True,return_inverse=True)
+    tri=idx.ravel()[take]
+    good=np.diff(np.sort(tri),axis=1).min(1)>0
+    return (v[ids],tri[good],uv[take[good]],weights[ids]),heads,axes
+
+
+def grip_library(src):
+    solved=json.loads((src/"hands/grips.json").read_text())
+    poses={}; sockets={}
+    for gun,variants in solved.items():
+        sockets[gun]={}
+        for key in ("right","left","foregrip","angled"):
+            if key not in variants: continue
+            g=variants[key]; right=key=="right"
+            name=f"{gun}_{key}"
+            poses[name]=(g["a"],right)
+            # Reflect the right hand in local space, and the wrist in gun space.
+            p=np.array(g["p"])*([-1,1,1] if right else 1)
+            q=np.array(g["q"])*([1,-1,-1,1] if right else 1)
+            sockets[gun][key]=dict(p=p.tolist(),q=q.tolist(),name=name)
+    poses["open"]=(np.zeros((19,2)),False)
+    poses["openR"]=(np.zeros((19,2)),True)
+    poses["fist"]=poses["bx14_foregrip"]
+    return poses,sockets
+
+
+def bake_grips(W,src,work):
+    from hand_mesh import PARENT, unit
+    mesh,heads,axes=read_arm(src/"hands/hands_raw.glb")
+    poses,_=grip_library(src)
+    paint=W.material("field",*[str(work/(key+".webp")) for key in ("field","field_nor","field_arm")])
+    for suffix,budget in [("",916),("_far",216)]:
+        v,f,uv,w=reduce_mesh(*mesh,budget)
+        print("GLOVE",suffix,len(v),"verts",len(f),"tris")
+        v*=.001
+        for name,(angles,right) in poses.items():
+            matrices=[]
+            for b,parent in enumerate(PARENT):
+                m=Matrix.Identity(4)
+                if parent>=0:
+                    curl,spread=np.radians(angles[b])
+                    m=matrices[parent] @ Matrix.Translation(heads[b]) @ Matrix.Rotation(spread,4,Vector(axes["spread"][b])) @ Matrix.Rotation(curl,4,Vector(axes["curl"][b])) @ Matrix.Translation(-heads[b])
+                matrices.append(m)
+            M=(w@np.array(matrices).reshape(len(matrices),16)).reshape(-1,4,4)
+            p=np.einsum("ijk,ik->ij",M[:,:3,:3],v)+M[:,:3,3]
+            tri=p[f]
+            normal=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+            _,idx=np.unique(v,axis=0,return_inverse=True)
+            n=np.zeros_like(p)
+            for j in range(3): np.add.at(n,idx.ravel()[f[:,j]],normal)
+            n=unit(n[idx.ravel()])
+            if right:
+                p[:,0]*=-1; n[:,0]*=-1
+            colours=np.full((len(v),4),1.); colours[:,3]=.36
+            W.mesh("glove_"+name+suffix,p,n,f[:,::-1] if right else f,[paint]*len(f),uv=uv,color=colours)
+
+
+
+def atlas_uv(i,key,uv):
+    x,y,w,h=TILES[key]
+    return (np.array(uv)*[w,h]+[x+i%2*2048,y+i//2*2048])/4096
+
+
+def scarf(i,far):
+    v,uv,f=[],[],[]
+    wide=i==1
+    n=12 if far else 28 if i==2 else 40
+    # height, half-width, depth, distance down the cloth
+    rows=[(1467,119,146,1),(1487,134,160,.84),(1500,126,148,.70),
+          (1506,113,132,.63),(1518,124,150,.55),(1532,119,142,.45),
+          (1537,101,121,.38),(1540,113,131,.31),(1556,109,126,.21),
+          (1569,99,110,.14),(1570,85,98,.09),(1557,65,79,.04),(1500,46,56,0)]
+    if far: rows=rows[::2]
+    def point(a,row):
+        h,w,d,t=row; co=math.cos(a); si=math.sin(a)
+        front=max(0,co); hem=t**2
+        # Pull one corner right down over the engineer's chest.
+        tip=max(0,1-abs(a-.07)/1.54)**1.18
+        fold=math.sin(4*a+7*t)+.42*math.sin(7*a-2*t)
+        w+=fold*4; d+=fold*4
+        if wide:
+            w+=50*hem; d+=(23+22*front)*hem
+            h-=110*tip*hem+26*(1-t)+4-27*front**2*(1-hem)
+            d+=21*front*hem
+        if i==0: w*=.91; d*=.96
+        if i==3: h+=8; d*=.93
+        h-=front**2*(30+20*t)+9*math.sin(a*2+t*4)-6*fold
+        return w*si,h,d*co-14
+    for q in range(4):
+        for j,row in enumerate(rows):
+            for r in range(n//4+1):
+                u=r/(n//4); a=math.pi*((q+u)*.5-1)
+                v.append(point(a,row))
+                uv.append(((16+480*u)/512,(16+480*row[3])/512))
+                if j and r:
+                    b=len(v)-1; c=b-n//4-1
+                    f.extend([(c-1,c,b),(c-1,b,b-1)])
+    v=np.array(v)*.001
+    w=np.zeros((len(v),22))
+    w[:,4]=np.clip((v[:,1]-1.42)/.11,0,1)
+    w[:,3]=1-w[:,4]
+    return v,np.array(f),atlas_uv(i,'trim' if i==0 else 'scarf',uv),w
+
+
+def three(v):
+    return np.array([v.x,v.z,-v.y])
+
+
+def avatar(src,i,portrait,bind):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    path=src/'av'/CAST[i][portrait]
+    bpy.ops.import_scene.fbx(filepath=str(next(path.glob('*.fbx'))),use_image_search=False,use_anim=False)
+    obj=next(o for o in bpy.data.objects if o.type=='MESH' and 'hipoly' in o.name)
+    rig=next(o for o in bpy.data.objects if o.type=='ARMATURE')
+    mesh=obj.data
+    names=['Pelvis','Spine','Spine1','Spine2','Neck','Head']+[
+        s+' '+b for s in 'LR' for b in ('Clavicle','UpperArm','Forearm','Hand','Thigh','Calf','Foot','Toe0')]
+    joints={b.name[6:]:three(rig.matrix_world@b.head_local) for b in rig.data.bones}
+    p=np.array([three(obj.matrix_world@v.co) for v in mesh.vertices])
+    eye=(joints['LEye']+joints['REye'])/2
+    head=p-eye+bind[5]+[0,.12,.086]
+    w=np.zeros((len(p),22))
+    if portrait:
+        # The facial rig and both eyeballs travel rigidly with the skull.
+        # Blend only the bottom of the neck and the trailing hair into the jacket.
+        w[:,5]=np.clip((head[:,1]-1.48)/.105,0,1)
+        w[:,3]=1-w[:,5]
+        v=head
+    else:
+        for vtx in mesh.vertices:
+            for g in vtx.groups:
+                name=obj.vertex_groups[g.group].name[6:]
+                if 'Finger' in name: name=name[0]+' Hand'
+                w[vtx.index,names.index(name) if name in names else 5]+=g.weight
+        w/=np.maximum(w.sum(1,keepdims=True),1e-8)
+        # Apply each segment's swing and axial stretch before blending. Retain
+        # the original cross section and keep the vest and collar together.
+        trunk=p.copy()
+        trunk[:,1]=np.interp(p[:,1],[0,joints['Pelvis'][1],joints['Neck'][1],2],
+                            [0,.917,1.50,2])
+        trunk[:,2]+=.022 if i<2 else -.038
+        v=trunk*w[:,:5].sum(1,keepdims=True)+head*w[:,5,None]
+        for j in range(6,22):
+            k=(j-6)%8
+            a=joints[names[j]]
+            if k==0:
+                q=trunk
+            elif k in (1,2,4,5):
+                d=joints[names[j+1]]-a
+                t=bind[j+1]-bind[j]
+                rot=np.array(Vector(d).rotation_difference(Vector(t)).to_matrix())
+                q=(p-a)@rot.T+bind[j]+np.outer((p-a)@d/(d@d),t-rot@d)
+            elif k==3:
+                q=(p-a)@rot.T+bind[j]
+            else:
+                q=p-joints[names[j-k+6]]+bind[j-k+6]
+            v+=q*w[:,j,None]
+        # Cuffs follow forearms, leaving the separately posed gloves free.
+        for j in (9,17):
+            w[:,j-1]+=w[:,j]
+            w[:,j]=0
+    mesh.calc_loop_triangles()
+    tex=np.array([t.uv[:] for t in mesh.uv_layers.active.data])
+    tex[:,1]=1-tex[:,1]
+    indices=[]; coords=[]
+    for m,material in enumerate(mesh.materials):
+        key=material.name.split('_',1)[1].split('.')[0]
+        if portrait and key not in ('head','opacity'): continue
+        if not portrait and (key=='head' or key=='helmet' and i!=2): continue
+        tris=[t for t in mesh.loop_triangles if t.material_index==m]
+        f=np.array([t.vertices[:] for t in tris])
+        uv=tex[np.array([t.loops[:] for t in tris])]
+        if key=='body':
+            keep=np.abs(v[f,0]).mean(1)<.747
+            f,uv=f[keep],uv[keep]
+        indices.append(f)
+        coords.append(atlas_uv(i,key,uv))
+    ids,remap=np.unique(np.vstack(indices).ravel(),return_inverse=True)
+    return v[ids]*1000,remap.reshape(-1,3),np.vstack(coords),w[ids]
+
+
+def emit(writer,mat,moves,name,parts):
+    vertices=[]; normals=[]; coords=[]; weights=[]; indices=[]
+    offset=0
+    for v,f,uv,w in parts:
+        tri=v[f]
+        face=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+        _,idx=np.unique(np.round(v,5),axis=0,return_inverse=True)
+        n=np.zeros_like(v)
+        for j in range(3): np.add.at(n,idx.ravel()[f[:,j]],face)
+        n=n[idx.ravel()]
+        n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-10)
+        vertices.append(v); normals.append(n); coords.append(uv); weights.append(w)
+        indices.append(f+offset); offset+=len(v)
+    skin=np.vstack(weights)
+    j=np.zeros((len(skin),4),int)
+    j[:,:2]=np.argsort(-skin,axis=1)[:,:2]
+    w=np.zeros_like(j,float)
+    w[:,:2]=np.take_along_axis(skin,j[:,:2],axis=1)
+    assert w.sum(1).min()>0
+    w/=w.sum(1,keepdims=True)
+    faces=np.vstack(indices)
+    assert len(faces)<=(3200 if name.endswith('_far') else 18000)
+    inv=np.tile(np.eye(4),(22,1,1))
+    inv[:,:3,3]=-np.array(moves['bind'])
+    prev=len(writer.j['nodes']); shared=writer.j.get('skins')
+    writer.skinned(name,np.vstack(vertices),np.vstack(normals),np.vstack(coords),j,w,faces,
+                   mat,moves['bones'],moves['parents'],inv)
+    if shared:
+        writer.j['skins']=shared
+        writer.j['nodes'][prev:]=writer.j['nodes'][-1:]
+        writer.j['scenes'][0]['nodes'][-2:]=[prev]
+
+
+def build(source,out,work,pack,reuse):
+    src,work=Path(source),Path(work)
+    if not reuse:
+        subprocess.run([os.getenv('BZ_PYTHON','python3'),'-I',str(Path(__file__).with_name('rocketbox_paint.py')),
+                        src/'av',work,src/'hands'],check=True)
+    moves=json.loads((Path(out)/'moves.json').read_text())
+    writer=glb.Writer()
+    mat=writer.material('operator',str(work/'diff.webp'),str(work/'nor.webp'))
+    for i in range(4):
+        meshes=[avatar(src,i,h,np.array(moves['bind'])) for h in (False,True)]
+        for far in (False,True):
+            parts=[]
+            for data,budget in zip(meshes,(2200,830) if far else (11500,5400)):
+                v,f,uv,w=reduce_mesh(*data,budget)
+                parts.append((v*.001,f,uv,w))
+            parts.append(scarf(i,far))
+            emit(writer,mat,moves,'look'+str(i)+('_far' if far else ''),parts)
+    bake_grips(writer,src,work)
+    raw=str(work/'operator_raw.glb')
+    writer.save(raw)
+    pack(raw,out+'/operator.glb')

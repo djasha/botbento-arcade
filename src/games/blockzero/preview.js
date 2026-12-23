@@ -10,7 +10,8 @@ import { gunModel, canStream } from "./assets.js";
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
   scene.add(stand); scene.environment = theatre.map.environment; scene.environmentIntensity = 1.5; if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
-  const lamp = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l, l.target); };
+  const lights = [];
+  const lamp = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l, l.target); lights.push(l); };
   lamp(0xfff0dc, 5.2, -2.4, 3, 2.4); lamp(0xbfd8e6, 1.9, 2.5, .6, 3); lamp(0x6fe4dc, 6, 3, 1.4, -2.6); lamp(0xff9a4a, 5, -3, .4, -2.4);
   // A dark studio replaces the scenery: a soft pool of light behind the model and
   // broad panels on the wall, leaning like the slash in the wordmark.
@@ -33,6 +34,9 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     post.overlay = { back: { material: backdrop, at }, scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
     const id = next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
+    scene.environmentIntensity = next.weapon ? 1.5 : .73;
+    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [3.15, .82, 3.4, 2.7];
+    lights.forEach((light, i) => { light.intensity = powers[i]; });
     if (next.weapon) {
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
@@ -44,7 +48,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   function update(dt) {
     if (!want) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
-    else if (ops) { pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned); ops.update([pose], dt, time, { hidden: -1, view: 1, camera }); camera.position.set(0, .12, fit(1.15, 2.04, camera.aspect)); camera.lookAt(0, -.02, 0); }
+    else if (ops) { pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned); ops.update([pose], dt, time, { hidden: -1, view: 1, camera }); camera.position.set(0, .49, fit(.95, 1.54, camera.aspect)); camera.lookAt(0, .20, 0); }
     camera.updateProjectionMatrix();
   }
   let turned = 0;
