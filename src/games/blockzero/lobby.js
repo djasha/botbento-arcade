@@ -1,0 +1,288 @@
+import { MODES } from "./sim.js";
+import { WEAPONS, PRIMARIES, SECONDARIES, SLOTS, ATTACHMENTS, CAMOS, allows, tune, rankOf, LEVELS } from "./weapons.js";
+import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
+import { mount } from "./ui-style.js";
+
+const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const choice = (id, name = cap(id)) => ({id, name});
+const options = ids => ids.map(id => choice(id));
+const pages = {home:"Play",loadout:"Loadout",career:"Career",settings:"Settings"};
+const groups = {
+  Display: [
+    ["graphics","Graphics",["auto","low","medium","high","ultra"]], ["scale","Resolution",.5,1,.05], ["shadows","Shadows"], ["bloom","Bloom"],
+    ["fov","Field of view",75,115,1], ["overlay","FPS / ping"], ["motion","Reduced motion"],
+  ],
+  Controls: [
+    ["mouse","Mouse sensitivity",.01,20,.01], ["adsMouse","ADS multiplier",.1,2,.05], ["invertY","Invert Y"],
+    ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
+    ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
+  ],
+  Keys: [], Audio: [["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
+};
+const metrics = [
+  ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Aim time",w=>w.ads*1000,420,"ms",true],
+  ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
+];
+const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
+const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
+const pretty = (key,v) => ["scale","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
+// Profile keys contain overrides only. Keep in step with input.bindings.
+const defaults = Object.freeze({
+  forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
+  crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
+  primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
+  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter",
+});
+const controls = "button:not(:disabled),input:not(:disabled)";
+
+export function createLobby(root,{profile,maps,looks,label,on}) {
+  const el = mount(root,"lobby");
+  const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",status:"",online:true};
+  let screen, editing=false, paused=false, slot="primary", group="Display", queue="local", binding, raf, preview, held="", repeat=0;
+  const settings = () => profile.settings;
+  const changed = () => on.change(profile);
+  const cycles = new Map();
+  function cycle(key,title,items,value,set) {
+    const index = Math.max(0,items.findIndex(o=>o.id===value));
+    cycles.set(key,dir => set(items[(index+dir+items.length)%items.length].id));
+    return btn("cycle:"+key,`<span>${esc(title)}</span><strong>${esc(items[index]?.name)}</strong><i aria-hidden="true">‹　›</i>`,"cycle",items.length<2?"disabled":"");
+  }
+  function home() {
+    if(editing) return `<section class="panel code"><h2>Private room</h2><output>${esc(state.room)||"Enter a code"}</output>
+      <div>${Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",c=>btn("char:"+c,c)).join("")}</div>
+      ${btn("erase","Delete")}${btn("done","Done","cta")}</section>`;
+    const map = maps.find(m=>m.id===state.map) || maps[0];
+    const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
+    const local = queue==="local";
+    const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
+    return `<section class="home"><div class="brand"><div class="stitch"></div><h1>BLOCK<br><b>ZERO</b></h1>
+      <div class="sign">${flag} Free Palestine · <bdi dir="rtl" lang="ar">فلسطين حرة</bdi></div></div>
+      <div class="panel setup">${tabs("queue",["local","online"],queue)}
+      <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
+      ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
+      ${local ? picker("difficulty","Bots",options(["easy","standard","expert"])) :
+        `<div class="room"><input aria-label="Private room code" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
+      ${btn(local?"play":"online",`<span>${local?"Play":state.room?"Private match":"Quick match"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
+      ${local?btn("ranked",icon("career")+" Ranked run","ranked"): '<small>Leave blank for a quick match.</small>'}</div></section>`;
+  }
+  function loadout() {
+    const load = profile.loadout, operator = slot==="operator", id=load[slot], build=load.builds[id];
+    const rank=rankOf(profile.xp).rank;
+    let tools="",stats="",title;
+    if (operator) {
+      const list=looks.map(l=>typeof l==="string"?choice(l):l);
+      title=list.find(l=>l.id===profile.look)?.name ?? list[0]?.name;
+      tools=cycle("look","Operator",list,profile.look,v=>profile.look=v);
+    } else {
+      title=WEAPONS[id].name;
+      tools=cycle("gun",WEAPONS[id].role,(slot==="primary"?PRIMARIES:SECONDARIES).map(k=>choice(k,WEAPONS[k].name)),id,v=>load[slot]=v);
+      for (const key of SLOTS) {
+        const list=ATTACHMENTS[key].filter(o=>allows(id,key,o.id));
+        tools+=cycle(key,cap(key),list,build[key],v=>build[key]=v);
+        tools+='<small>'+esc(list.find(o=>o.id===build[key])?.note)+'</small>';
+      }
+      tools+=cycle("camo","Finish",CAMOS.filter(c=>c.rank<=rank),load.camos[id]||"factory",v=>load.camos[id]=v);
+      const next=CAMOS.find(c=>c.rank>rank);
+      if(next) tools+='<small>'+next.name+' unlocks at rank '+next.rank+'</small>';
+      const base=tune(id), current=tune(id,build);
+      stats=metrics.map(([name,get,max,unit="",lower])=>{
+        const a=get(base),b=get(current),start=Math.min(a,b)/max*100;
+        return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
+      }).join("");
+    }
+    return `<section class="smith"><div class="panel kit"><h2>Gunsmith</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
+      ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
+      <div class="display"><div class="model"></div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
+  }
+  function bindingName(action,code) {
+    const l=label?.(action);
+    return (!settings().keys[action]&&l?.kind==="key"&&l.text)||code.replace(/^(Key|Digit)/,"");
+  }
+  function settingsPage() {
+    const s=settings();
+    const rows=group==="Keys"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
+      `<span>${esc(cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
+      groups[group].map(([key,title,min,max,step])=>{
+        const val=key==="motion"?!s.motion:s[key];
+        if(Array.isArray(min)) return cycle(key,title,options(min),val,v=>s[key]=v);
+        if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
+        return `<label class="setting">${title}<input type="range" min="${min??0}" max="${max??1}" step="${step??.01}" value="${Number(val)}" data-range="${key}"><output>${esc(pretty(key,val))}</output></label>`;
+      }).join("");
+    return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
+      ${group==="Keys"?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}</section>`;
+  }
+  function career() {
+    const {rank,into,need}=rankOf(profile.xp),s=profile.stats;
+    return `<section class="panel career"><div class="crest">${emblem(rank)}<div><small>Rank ${rank} · ${profile.xp} XP</small><h2>${esc(profile.name)}</h2></div></div>
+      <div class="track"><i class="gain" style="width:${rank===LEVELS?100:100*into/need}%"></i></div><small>${rank===LEVELS?"Maximum rank":into+" / "+need+" XP to rank "+(rank+1)}</small>
+      <div class="numbers">${Object.entries({"K/D":(s.kills/Math.max(s.deaths,1)).toFixed(2),Kills:s.kills,Deaths:s.deaths,Wins:s.wins,Matches:s.matches,Best:s.best}).map(([k,v])=>`<div>${k}<strong>${esc(v)}</strong></div>`).join("")}</div>
+      <div class="stitch"></div><h3>Weapon finishes</h3><div class="finishes">${CAMOS.map(c=>`<div><i style="background:rgb(${(c.tint||[.5,.55,.55]).map(n=>Math.round(n*255)).join(",")})"></i>${c.name}<small>${rank>=c.rank?"Owned":"Rank "+c.rank}</small></div>`).join("")}</div></section>`;
+  }
+  function pause() {
+    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
+  }
+  function syncPreview() {
+    const hole=el.querySelector(".model");
+    if(!hole) { if(preview) on.preview(null); preview=null; return; }
+    const rect=hole.getBoundingClientRect(), load=profile.loadout, weapon=load[slot];
+    preview=slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    on.preview(preview);
+  }
+  const observer=new ResizeObserver(syncPreview);
+  function render(keep=false) {
+    const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
+    const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
+    cycles.clear(); observer.disconnect();
+    const bare=screen==="pause"||screen==="respawn";
+    el.dataset.screen=screen;
+    el.classList.toggle("still",settings().motion===false);
+    const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
+      <span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
+    el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    const hole=el.querySelector(".model");
+    if(hole) observer.observe(hole);
+    if(scroll) el.querySelector("main").scrollTop=scroll;
+    if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
+    syncPreview();
+    const focus=key&&[...el.querySelectorAll(controls)].find(n=>n.dataset.do===key);
+    (focus||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
+  }
+  function status(text) {
+    state.status=text;
+    if(screen) el.querySelector('[role=status]').textContent=text;
+  }
+  async function copy() {
+    if(!state.room) state.room=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(6,"0").slice(-6).toUpperCase();
+    const url=new URL(location.href);
+    for(const key of ["room","mode","map"]) url.searchParams.set(key,state[key]);
+    render(true);
+    try { await navigator.clipboard.writeText(url.href); status("Invite copied"); }
+    catch { el.querySelector(".room input")?.select(); status("Copy the selected room code"); }
+  }
+  function act(action,dir=1) {
+    const [op,id]=action.split(":"), {mode,map,difficulty,room}=state;
+    status(""); binding=null;
+    switch(op) {
+      case "char": if(state.room.length<24) state.room+=id; break;
+      case "erase": state.room=state.room.slice(0,-1); break;
+      case "done": editing=false; break;
+      case "page": editing=false; screen=id; render(); return;
+      case "queue": queue=id; break;
+      case "slot": slot=id; break;
+      case "group": group=id; break;
+      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty"].includes(id)) changed(); break;
+      case "toggle": settings()[id]=!settings()[id]; changed(); break;
+      case "bind": binding=id; break;
+      case "copy": return copy();
+      case "online": return on.online({mode,map,room});
+      case "play": return on.play({mode,map,difficulty});
+      case "ranked": case "resume": case "quit": return on[op]();
+    }
+    if(screen) render(true);
+  }
+  el.onclick=e=>{
+    const b=e.target.closest("button");
+    if(b) act(b.dataset.do,e.target.closest("i")&&e.clientX<b.getBoundingClientRect().right-32?-1:1);
+  };
+  el.oninput=e=>{
+    const n=e.target,key=n.dataset.range;
+    if(key) {
+      settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
+    } else {
+      state.room=n.value.trim(); el.querySelector(".cta span").textContent=state.room?"Private match":"Quick match";
+    }
+  };
+  function move(key) {
+    const n=document.activeElement, left=key==="ArrowLeft", horizontal=left||key==="ArrowRight";
+    if(key==="Escape") {
+      if(editing) { editing=false; render(); }
+      else if(binding) { binding=null; render(true); }
+      else if(screen==="pause"||screen==="respawn") on.resume();
+      else act(paused?"page:pause":"page:home");
+      return;
+    }
+    if(key==="Enter") {
+      if(n.matches(".room input")) { editing=true; render(); }
+      else if(el.contains(n)) n.click();
+      return;
+    }
+    if(horizontal&&n.dataset.do?.startsWith("cycle:")) return act(n.dataset.do,left?-1:1);
+    if(horizontal&&n.type==="range") { left?n.stepDown():n.stepUp(); n.dispatchEvent(new Event("input",{bubbles:true})); return; }
+    if(screen==="career"&&!horizontal) {
+      const area=el.querySelector("main");
+      if(key==="ArrowDown"&&area.scrollHeight>area.scrollTop+area.clientHeight+1||key==="ArrowUp"&&area.scrollTop>0) {
+        area.scrollBy(0,key==="ArrowDown"?100:-100); return;
+      }
+    }
+    const list=[...el.querySelectorAll(controls)], dir=left||key==="ArrowUp"?-1:1;
+    const pos=o=>{const r=o.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]};
+    const [x,y]=pos(n);
+    let best=Infinity,target;
+    for(const o of list) {
+      const [a,b]=pos(o),along=(horizontal?a-x:b-y)*dir,across=Math.abs(horizontal?b-y:a-x);
+      if(along>3&&along+across*2<best) { target=o; best=along+across*2; }
+    }
+    (target||list[(list.indexOf(n)+dir+list.length)%list.length])?.focus();
+  }
+  function rebind(code) {
+    const keys={...defaults,...settings().keys}, other=Object.keys(keys).find(k=>keys[k]===code);
+    if(other&&other!==binding) { keys[other]=keys[binding]; status("Swapped with "+other); }
+    keys[binding]=code; settings().keys=keys; binding=null; changed(); render(true);
+  }
+  el.onpointerdown=e=>{
+    if(binding&&e.pointerType==="mouse"&&e.target.closest("button")?.dataset.do==="bind:"+binding) {
+      e.preventDefault(); rebind("Mouse"+e.button);
+    }
+  };
+  el.oncontextmenu=e=>e.preventDefault();
+  function keyboard(e) {
+    if(!screen||e.isComposing||e.metaKey||e.ctrlKey&&!binding) return;
+    e.stopPropagation();
+    if(binding&&e.key!=="Escape") {
+      e.preventDefault(); if(e.repeat||!e.code) return;
+      rebind(e.code); return;
+    }
+    if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
+    if(e.key==="Tab") {
+      const list=[...el.querySelectorAll(controls)],i=list.indexOf(document.activeElement);
+      e.preventDefault(); list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus(); return;
+    }
+    if(e.key==="Escape"||e.key.startsWith("Arrow")&&document.activeElement.type!=="text") {
+      e.preventDefault(); move(e.key);
+    }
+  }
+  function pad(t) {
+    raf=requestAnimationFrame(pad);
+    let p;
+    try { p=navigator.getGamepads?.().find(Boolean); } catch { cancelAnimationFrame(raf); return; }
+    if(!p) { held=""; return; }
+    const down=i=>p.buttons[i]?.pressed;
+    const key=down(1)?"Escape":down(0)?"Enter":down(12)||p.axes[1]<-.6?"ArrowUp":down(13)||p.axes[1]>.6?"ArrowDown":
+      down(14)||p.axes[0]<-.6?"ArrowLeft":down(15)||p.axes[0]>.6?"ArrowRight":"";
+    if(key&&(held!==key||key.startsWith("Arrow")&&t>=repeat)) { repeat=t+(key===held?115:360); move(key); }
+    held=key;
+  }
+  function open(name="home") {
+    if(!screen) { window.addEventListener("keydown",keyboard,true); raf=requestAnimationFrame(pad); }
+    screen=name; editing=false; paused=name==="pause"||name==="respawn"; binding=null;
+    el.hidden=false; render();
+  }
+  function close() {
+    window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect();
+    screen=null; editing=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
+  }
+  function update(patch) {
+    if(patch.profile) profile=patch.profile;
+    if(patch.maps) maps=patch.maps;
+    if(patch.looks) looks=patch.looks;
+    Object.assign(state,patch);
+    if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
+    if(screen) {
+      if(el.querySelector("input:active")&&Object.keys(patch).every(k=>k==="profile")) return;
+      if(Object.keys(patch).every(k=>k==="status")) status(state.status);
+      else render(true);
+    }
+  }
+  return {el,open,close,update,dispose(){close(); el.remove();}};
+}
