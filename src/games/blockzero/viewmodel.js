@@ -13,7 +13,7 @@ class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = this.v = 0; 
 
 export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1.6, .008, 6), root = new THREE.Group(), rig = lightRig(); scene.add(root); scene.environment = environment ?? null;
-  const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0x9fc4ff, .35); scene.add(fill, fill.target);
+  const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0xdfe9f0, 1.15), rim = new THREE.DirectionalLight(0xffdcb4, .9); scene.add(fill, fill.target, rim, rim.target);
   if (!environment) scene.add(new THREE.HemisphereLight(0xbfd6ff, 0xb08a60, 1.4));
   // Hands ---------------------------------------------------------------
   const tint = { value: new THREE.Vector3(.05, .52, .56) }, own = [], limbs = {}, cache = new Map(), fabrics = [];
@@ -106,7 +106,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, 12); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
       const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; s.shells = Math.max(0, s.shells - dt);
       camera.fov = 56 - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
-      sun.intensity = .25 + 3.5 * s.shade; sun.position.copy(world.sunDir); fill.position.set(0, .4, 1).applyQuaternion(root.quaternion); scene.environmentIntensity = (.42 + .58 * (1 - view.indoor)) * (.55 + .45 * s.shade);
+      // The gun stays readable in shade: a soft key from behind the shoulder and a warm edge.
+      sun.intensity = .2 + 3.4 * s.shade; sun.position.copy(world.sunDir); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); scene.environmentIntensity = (.62 + .38 * (1 - view.indoor)) * (.8 + .2 * s.shade);
       // Walk cycle, breathing and drag behind the view.
       s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = -Math.abs(Math.cos(s.step)) * .0125 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
@@ -116,7 +117,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       // Poses that take the gun off target.
       if (sp > .001) { const k = pistol ? .55 : 1; P.x += (pistol ? -.02 : -.02) * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.20 + Math.sin(s.step) * .06) * sp; }
       if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .36 * s.slide * free; R.y += .10 * s.slide * free; }
-      const wall = s.blocked * (1 - ads * .3); if (wall > .001) { P.z += .15 * wall; P.y -= .05 * wall; P.x -= .02 * wall; R.x += (pistol ? .55 : .95) * wall; R.y += .22 * wall; }
+      // Against a wall the gun drops to a low ready. Aiming or firing brings it back up.
+      const wall = s.blocked * free * clamp((s.shot - .25) * 4); if (wall > .001) { P.y -= .055 * wall; P.x -= .02 * wall; R.x -= (pistol ? .30 : .26) * wall; R.y += .38 * wall; R.z += .14 * wall; }
       const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); P.y -= .26 * k; P.x += .03 * k; R.x -= .85 * k; R.z += .35 * k; }
       // Retain a firing grip while sighted. Only the free hand reaches the ledge.
       const low = s.low * (view.throwing > 0 ? 1 : free * clamp((s.shot - .04) * 8));

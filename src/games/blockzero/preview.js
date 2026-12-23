@@ -9,11 +9,17 @@ import { gunModel, canStream } from "./assets.js";
 
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
-  scene.add(stand); scene.environment = theatre.map.environment; scene.environmentIntensity = .55; if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
+  scene.add(stand); scene.environment = theatre.map.environment; scene.environmentIntensity = 1.5; if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
   const lamp = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); scene.add(l, l.target); };
-  lamp(0xffe3c0, 3.6, -2, 3, 2.5); lamp(0x6fe4dc, 3.2, 3, 1.4, -2.6); lamp(0xff8a4a, 2.2, -3, .4, -2.4);
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: "varying vec2 u;void main(){float r=dot(u*vec2(.92,1.),u*vec2(.92,1.));gl_FragColor=vec4(vec3(.012,.016,.022),smoothstep(1.25,.1,r)*.74);}" }));
-  backdrop.renderOrder = -10; backdrop.frustumCulled = false; scene.add(backdrop);
+  lamp(0xfff0dc, 7, -2, 3, 3); lamp(0xbfd8e6, 2.6, 2.5, .6, 3); lamp(0x6fe4dc, 6, 3, 1.4, -2.6); lamp(0xff9a4a, 5, -3, .4, -2.4);
+  // A dark studio replaces the scenery: a soft pool of light behind the model and
+  // the emblem's hexagons, faint, on the wall.
+  const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, transparent: true, uniforms: { at }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;varying vec2 u;
+    float hex(vec2 p){p=abs(p);return max(dot(p,vec2(.5,.8660254)),p.x);}
+    void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.));vec2 s=vec2(1.,1.7320508),q=p*9.,a=mod(q,s)-s*.5,b=mod(q+s*.5,s)-s*.5,h=dot(a,a)<dot(b,b)?a:b;
+      float line=smoothstep(.47,.5,hex(h)),pool=exp(-r*r*7.);
+      vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)+vec3(.02,.032,.036)*line*(.25+pool)+vec3(.20,.095,.02)*exp(-dot(p-vec2(-.55,-.35),p-vec2(-.55,-.35))*6.)*.32+vec3(.01,.12,.115)*exp(-dot(p-vec2(.6,.3),p-vec2(.6,.3))*6.)*.32;
+      gl_FragColor=vec4(c,.965);}` });
   let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null, kick = 1;
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {
@@ -23,7 +29,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   function show(next) {
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
-    post.overlay = { scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
+    post.overlay = { back: { material: backdrop, at }, scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
     const id = next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     if (next.weapon) {
@@ -44,5 +50,5 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   const inside = e => { const r = want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
   const down = e => { if (inside(e) && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); ops?.dispose(); backdrop.geometry.dispose(); backdrop.material.dispose(); } };
+  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); ops?.dispose(); backdrop.dispose(); } };
 }

@@ -33,7 +33,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
   const ops = createOperators({ scene, pack, rig, camera, collision, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
-  const fx = createEffects({ scene, rig, collision, high });
+  const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
   const post = createPost({ renderer, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
   camera.sunDir = map.sunDir; if (post) { post.uniforms.uExposure.value = .5 * manifest.exposure; stage.setDraw(post); }
   if (live) { renderer.shadowMap.enabled = settings.shadows !== false; renderer.shadowMap.autoUpdate = true; }
@@ -112,7 +112,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       if (foe && !own && !whizz) whizz = passage(e, r);
     }
     if (whizz) extra.push(whizz);
-    if (own) { right.set(1, 0, 0).applyQuaternion(camera.quaternion); const s = hands.point("eject", a3, camera), k = 1.6 + Math.random(); fx.shell(s.x, s.y, s.z, right.x * k + (p?.vx ?? 0), 1.6 + Math.random(), right.z * k + (p?.vz ?? 0), e.rays.length > 1); }
+    if (own) { right.set(1, 0, 0).applyQuaternion(camera.quaternion); const s = hands.point("eject", a3, camera), k = 2.3 + Math.random(); fx.shell(s.x, s.y, s.z, right.x * k + (p?.vx ?? 0), 1.5 + Math.random(), right.z * k + (p?.vz ?? 0), e.rays.length > 1, true); }
     else if (!far && e.weapon !== "melee") { const s = ops.actors.get(e.id)?.eject; if (s) fx.shell(s.x, s.y, s.z, Math.random() - .5, 1.7, Math.random() - .5, e.rays.length > 1); }
   }
   function material(x, y, z) { const h = collision.raycast(x, y + .3, z, 0, -1, 0, .8); return h ? h.mat : 5; }
@@ -154,8 +154,8 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   function surroundings(p, o, dt) {
     if ((spot.wait -= dt) > 0) return; spot.wait = 1 / 30;
     const s = map.sunDir; spot.shade = collision.raycast(eye.x, eye.y, eye.z, s.x, s.y, s.z, 40) ? 0 : 1;
-    // A wall right in front pushes the gun up instead of letting it poke through.
-    const wall = collision.raycast(eye.x, eye.y - .1, eye.z, forward.x, forward.y * .5, forward.z, .85); spot.blocked = wall && !p.mantle ? clamp((.80 - wall.t) / .42) : 0;
+    // A wall right in front lowers the gun.
+    const wall = collision.raycast(eye.x, eye.y - .1, eye.z, forward.x, forward.y * .5, forward.z, .85); spot.blocked = wall && !p.mantle ? clamp((.68 - wall.t) / .26) : 0;
   }
   function firstPerson(p, o, dt, look) {
     const s = p.guns[p.gun].stats, aim = o.ads * o.ads * (3 - 2 * o.ads);
@@ -227,7 +227,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   }
 
   return {
-    map, ops, hands, fx, post, ear, attach, watch, capture, react, render, actors,
+    world, map, ops, hands, fx, post, ear, attach, watch, capture, react, render, actors,
     get match() { return match; }, get viewer() { return me; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
     /** Screen position of a world point in CSS pixels, or null when behind. */
     project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },

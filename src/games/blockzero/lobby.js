@@ -4,6 +4,7 @@ import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
 import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
+import { badge, crest } from "./brand.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -22,6 +23,12 @@ const groups = {
   ],
   Keys: [], Audio: [["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
 };
+const TIPS = [
+  "Slide with C while sprinting. You can aim, fire and jump out of it.", "Jump at a ledge to pull yourself up. Most cover can be climbed.",
+  "Three eliminations in one life call the UAV. Five give Overclock, seven an Orbital Strike.", "Head, upper body and lower body take different damage. Aim high.",
+  "A suppressor keeps you off the enemy radar when you fire.", "Rounds pass through teammates. They will still flinch, so mind your lane.",
+  "The olive, watermelon and tatreez finishes are earned with achievements. See Career.", "Crouch behind cover: your hitbox drops with your view.",
+];
 const metrics = [
   ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Aim time",w=>w.ads*1000,420,"ms",true],
   ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
@@ -51,7 +58,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local";
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="brand"><div class="stitch"></div><h1>BLOCK<br><b>ZERO</b></h1>
+    return `<section class="home"><div class="brand">${crest()}<div class="stitch"></div>
       <div class="sign">${flag} Free Palestine · <bdi dir="rtl" lang="ar">فلسطين حرة</bdi></div></div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
@@ -135,6 +142,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function pause() {
     return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
   }
+  let trip=null;
+  function loading() {
+    const map=maps.find(m=>m.id===trip.map)||maps[0];
+    return `<section class="loading">${crest()}<h2>${esc(map.name)} · ${esc(MODES[trip.mode]?.name)}</h2><div class="bar"><i></i></div><p>${esc(TIPS[Math.floor(Math.random()*TIPS.length)])}</p></section>`;
+  }
   function syncPreview() {
     const hole=el.querySelector(".model");
     if(!hole) { if(preview) on.preview(null); preview=null; return; }
@@ -147,12 +159,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
     const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
     cycles.clear(); observer.disconnect();
-    const bare=screen==="pause"||screen==="respawn";
+    const bare=["pause","respawn","loading"].includes(screen);
     el.dataset.screen=screen;
     el.classList.toggle("still",settings().motion===false);
-    const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
+    const nav=bare?"":`<nav><span class="badge">${badge()}</span>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       <span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
-    el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     const hole=el.querySelector(".model");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
@@ -214,6 +226,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   };
   function move(key) {
     const n=document.activeElement, left=key==="ArrowLeft", horizontal=left||key==="ArrowRight";
+    if(screen==="loading") return;
     if(key==="Escape") {
       if(editing) { editing=false; render(); }
       else if(binding) { binding=null; render(true); }
@@ -305,5 +318,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       else render(true);
     }
   }
-  return {el,open,close,update,dispose(){close(); el.remove();}};
+  /** Full-screen card while a match is prepared: { map, mode }. */
+  function load(next) { trip=next; open("loading"); }
+  return {el,open,close,update,load,dispose(){close(); el.remove();}};
 }

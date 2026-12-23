@@ -32,7 +32,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       if(uBloom>0.)c+=texture2D(b,vUv).rgb*uBloom;
       c*=uExposure;c=film(c);
       float l=dot(c,vec3(.2126,.7152,.0722));
-      c*=mix(vec3(.88,.975,1.09),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
+      c*=mix(vec3(.93,.985,1.05),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
       c=mix(vec3(l),c,1.045-uLow*.55-uDead*.7);
       c=c*c*(3.-2.*c)*.28+c*.72;
       c*=1.-edge*(.26+.12*uAim);
@@ -40,9 +40,9 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       c+=vec3(.0,.16,.18)*uBoost*edge*.5;
       c=mix(c,vec3(1.,.97,.9),uFlash);
       if(uScope>.01){float ring=smoothstep(tube-.05,tube-.004,r);c*=mix(1.,.42,ring*uScope);c=mix(c,vec3(.004),scope);}
-      float g=fract(sin(dot(gl_FragCoord.xy+mod(uTime,7.)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;
-      c+=g*.007*(1.-l*.6);
-      gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2)),1.);
+      // Half a step of noise hides banding in the sky. It stays below visible grain.
+      float g=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
+      gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+g/170.,1.);
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
@@ -62,6 +62,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     const o = draw.overlay;
     if (o) {
       const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
+      if (o.back) { const view = target.viewport.clone(); target.viewport.set(0, 0, target.width, target.height); o.back.at.value.set((view.x + view.z / 2) / target.width, (view.y + view.w / 2) / target.height, target.width / target.height); pass(o.back.material, target); target.viewport.copy(view); }
       renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(o.scene, o.camera); target.viewport.set(0, 0, target.width, target.height);
     }
     const glow = settings.bloom !== false && high;

@@ -6,7 +6,7 @@ import { MAT } from "./collision.js";
 const HUE = { [MAT.concrete]: [.62, .57, .50], [MAT.wood]: [.42, .26, .14], [MAT.metal]: [.5, .5, .5], [MAT.plaster]: [.74, .60, .50], [MAT.glass]: [.75, .9, .95], [MAT.dirt]: [.58, .42, .27], [MAT.fabric]: [.4, .42, .4] };
 const rand = (a, b) => a + Math.random() * (b - a), V = () => new THREE.Vector3();
 
-export function createEffects({ scene, rig, collision, high }) {
+export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const group = new THREE.Group(); group.name = "effects"; scene.add(group); const own = [];
   const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
@@ -42,19 +42,21 @@ export function createEffects({ scene, rig, collision, high }) {
   // Decals: bullet holes and scorch marks, drawn in one call.
   const D = high ? 160 : 64, dg = keep(new THREE.InstancedBufferGeometry()); dg.index = quad.index; dg.setAttribute("position", quad.attributes.position); dg.setAttribute("uv", quad.attributes.uv); const dm4 = dynamic(D, 16), dInfo = dynamic(D, 4); dg.setAttribute("aInfo", dInfo); for (let i = 0; i < 4; i++) dg.setAttribute("aM" + i, new THREE.InterleavedBufferAttribute(new THREE.InstancedInterleavedBuffer(dm4.array, 16, 1), 4, i * 4)); dg.instanceCount = 0; let markHead = 0, marks = 0;
   const columns = [0, 1, 2, 3].map(i => dg.attributes["aM" + i].data);
-  const dm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, toneMapped: false, uniforms: { time: clock }, vertexShader: "attribute vec4 aM0,aM1,aM2,aM3,aInfo;varying vec2 u;varying vec4 i;void main(){u=uv*2.-1.;i=aInfo;gl_Position=projectionMatrix*viewMatrix*mat4(aM0,aM1,aM2,aM3)*vec4(position,1.);}",
+  // Decals multiply what is behind them (one half leaves it unchanged), so they sit
+  // in sun and shade alike and need no fog.
+  const dm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, toneMapped: false, uniforms: { time: clock }, vertexShader: "attribute vec4 aM0,aM1,aM2,aM3,aInfo;varying vec2 u;varying vec4 i;void main(){u=uv*2.-1.;i=aInfo;gl_Position=projectionMatrix*viewMatrix*mat4(aM0,aM1,aM2,aM3)*vec4(position,1.);}",
     fragmentShader: /* glsl */`uniform float time;varying vec2 u;varying vec4 i;float h(float a){return fract(sin(a*91.7+i.y*47.)*4375.5);}
       void main(){float r=length(u),t=atan(u.y,u.x)*1.2732,s=mix(h(floor(t)),h(floor(t)+1.),smoothstep(0.,1.,fract(t)));float fade=1.-smoothstep(16.,22.,time-i.z);vec4 c;
-        if(i.x>1.5){float a=smoothstep(1.,.1,r+s*.35);c=vec4(vec3(.012),a*.82);}
-        else if(i.x>.5){float hole=smoothstep(.34,.24,r),rim=smoothstep(.62+s*.2,.30,r);c=vec4(mix(vec3(.62,.60,.56),vec3(.01),hole),max(hole,rim*.72));}
-        else{float hole=smoothstep(.30,.20,r+s*.06),chip=smoothstep(.60+s*.38,.42,r);c=vec4(mix(vec3(i.w)*(.85+.3*u.y),vec3(.015),hole),max(hole*.96,chip*.62));}
-        c.a*=fade;if(c.a<.01)discard;gl_FragColor=c;}` }));
+        if(i.x>1.5){float a=smoothstep(1.,.1,r+s*.35);c=vec4(vec3(.03),a*.9);}
+        else{float metal=step(.5,i.x),hole=smoothstep(.27,.17,r+s*.05),lip=smoothstep(.40+s*.12,.26,r),chip=smoothstep(.72+s*.26,.34,r);
+          float edge=mix(.44+.20*u.y,.74+.30*u.y,metal);c=vec4(mix(vec3(mix(.30,edge,lip)),vec3(.02),hole),max(hole,chip*mix(.62,.5,metal)+lip*.3));}
+        c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
   function decal(kind, x, y, z, nx, ny, nz, size, shade = .5) { const i = markHead; markHead = (markHead + 1) % D; marks = Math.min(D, marks + 1); q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28)); m4.compose(p3.set(x + nx * .006, y + ny * .006, z + nz * .006), q, s3.setScalar(size)).toArray(dm4.array, i * 16); dInfo.setXYZW(i, kind, Math.random(), clock.value, shade); dInfo.needsUpdate = true; columns.forEach(c => { c.needsUpdate = true; }); dg.instanceCount = marks; }
 
   // Loose bodies: brass and mannequin heads.
-  const brass = [], B = high ? 40 : 14, brassMesh = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(.0052, .0056, .034, 7).rotateX(Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 1, roughness: .28 })), B); brassMesh.count = 0; brassMesh.frustumCulled = false; group.add(brassMesh);
+  const brass = [], B = high ? 40 : 14, brassMesh = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(.0052, .0056, .034, 7).rotateX(Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ color: 0xc99a5e, metalness: .92, roughness: .34 })), B); brassMesh.count = 0; brassMesh.frustumCulled = false; group.add(brassMesh);
   const headMesh = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(.115, 14, 12).scale(.86, 1.12, 1)), keep(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: .5 })), 6), heads = []; headMesh.count = 0; headMesh.frustumCulled = false; headMesh.castShadow = true; group.add(headMesh);
   const euler = new THREE.Euler();
   function tumble(list, mesh, dt, max, floorPad) {
@@ -68,7 +70,7 @@ export function createEffects({ scene, rig, collision, high }) {
   const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flash = Math.max(flash, power); flashAt.set(x, y, z); rig.uFlashColor.value.setRGB(r, g, b); };
 
   function impact(r, big = 1) {
-    const { x, y, z, nx, ny, nz, mat } = r, c = HUE[mat] ?? HUE[0], metal = mat === MAT.metal, hard = metal || mat === MAT.concrete;
+    const { x, y, z, nx, ny, nz, mat } = r, lit = sunDir && collision.raycast(x + nx * .1, y + ny * .1, z + nz * .1, sunDir.x, sunDir.y, sunDir.z, 30) ? .38 : 1, c = (HUE[mat] ?? HUE[0]).map(v => v * lit), metal = mat === MAT.metal, hard = metal || mat === MAT.concrete;
     decal(metal ? 1 : 0, x, y, z, nx, ny, nz, metal ? .055 : .085 * big, (c[0] + c[1] + c[2]) / 3 * .8);
     for (let i = 0; i < (metal ? 9 : hard ? 4 : 1); i++) spawn(0, x, y, z, nx * rand(1, 5) + rand(-2.4, 2.4), ny * rand(1, 5) + rand(-.6, 3), nz * rand(1, 5) + rand(-2.4, 2.4), rand(.12, .38), .010, 7, 3.6, 1.1, 0, 9, 1.4);
     for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, ...c, .5, 0, 3);
@@ -81,7 +83,7 @@ export function createEffects({ scene, rig, collision, high }) {
     /** Glowing armour chips: clear hit feedback without gore. */
     body(x, y, z, fx, fz, head, tint) { const l = Math.hypot(fx - x, fz - z) || 1, dx = (fx - x) / l, dz = (fz - z) / l; for (let i = 0; i < (head ? 16 : 8); i++) spawn(0, x, y, z, dx * rand(0, 3) + rand(-2.4, 2.4), rand(-.5, 3.4), dz * rand(0, 3) + rand(-2.4, 2.4), rand(.14, .42), .012, tint[0] * 5 + 1, tint[1] * 5 + 1, tint[2] * 5 + 1, 0, 8, 1.5); spawn(1, x, y, z, dx * .5, .3, dz * .5, .4, .22, .5, .46, .42, .4, 0, 3); },
     muzzle(x, y, z, power, own) { glare(x, y, z, 5 * power); if (!own) { spawn(2, x, y, z, 0, 0, 0, .05, .34 * power, 9, 5, 1.8, 0); } for (let i = 0; i < (own ? 1 : 2); i++) spawn(1, x, y, z, rand(-.3, .3), rand(.2, .7), rand(-.3, .3), rand(.4, .9), .10, .62, .58, .54, own ? .10 : .22, 0, 2); },
-    shell(x, y, z, vx, vy, vz, big) { if (brass.length >= B) brass.shift(); brass.push({ x, y, z, vx, vy, vz, a: rand(0, 6), b: rand(0, 6), va: rand(-20, 20), vb: rand(-20, 20), age: 0, size: big ? 1.7 : 1, rest: false, floor: undefined }); },
+    shell(x, y, z, vx, vy, vz, big, own) { if (brass.length >= B) brass.shift(); brass.push({ x, y, z, vx, vy, vz, a: rand(0, 6), b: rand(0, 6), va: rand(-20, 20), vb: rand(-20, 20), age: 0, size: (big ? 1.7 : 1) * (own ? .62 : 1), rest: false, floor: undefined }); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; if (heads.length >= 6) heads.shift(); heads.push({ x: e.x, y: e.y, z: e.z, vx: (e.x - e.fx) / l * 3.6 + rand(-1, 1), vy: rand(3.2, 5), vz: (e.z - e.fz) / l * 3.6 + rand(-1, 1), a: 0, b: 0, va: rand(-9, 9), vb: rand(-9, 9), age: 0, size: 1, rest: false, floor: undefined }); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
     explode(x, y, z, size = 1, orbital = false) {
       glare(x, y + .6, z, 60 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false); if (y - f < 1) decal(2, x, f, z, 0, 1, 0, 3.4 * size);

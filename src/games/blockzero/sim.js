@@ -179,9 +179,17 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (away.low > home.low - 30) return home.pick;
     state.sides = state.sides.map(v => 1 - v); state.flipped = state.time; emit("flip", {}); return away.pick;
   }
+  /** Spawns look down the most open way that leads into the map, never at a wall. */
+  const views = new Map();
+  function facing(s) {
+    let yaw = views.get(s); if (yaw !== undefined) return yaw; const [[x0, , z0], [x1, , z1]] = manifest.bounds, center = Math.atan2(s[0] - (x0 + x1) / 2, s[2] - (z0 + z1) / 2), N = 32, open = [];
+    for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, h = col.raycast(s[0], s[1] + 1.5, s[2], -Math.sin(a), 0, -Math.cos(a), 16); open.push(h ? h.t : 16); }
+    let best = -1; for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, v = (open[i] * 2 + open[(i + 1) % N] + open[(i + N - 1) % N]) * (.65 + .35 * Math.cos(a - center)); if (v > best) { best = v; yaw = wrap(a); } }
+    views.set(s, yaw); return yaw;
+  }
   function spawn(p) {
     const s = spawnPoint(p); used.set(s, state.time);
-    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: s[3] * Math.PI / 180, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
+    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: 100, alive: true, respawn: 0, shield: 2, hurt: 99,
       gun: 0, next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });

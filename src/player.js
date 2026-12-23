@@ -12,11 +12,14 @@ import { createAccount } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
+import { crest, logo } from "./games/blockzero/brand.js";
 
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
   const portable=entry.mode==="portable";
   const home=portable?"https://arcade.botbento.com/":"./";
+  // A game with its own identity shows its logo instead of a plain title.
+  const splash=g.id==="blockzero"?`<div class="splash" role="status" aria-label="Loading ${g.title}">${crest("")}<i></i></div>`:`<div class="loading" role="status">Loading ${g.title}…</div>`;
   document.title=g.title+" · BotBento Arcade";
   document.body.className="game";
   app.innerHTML=`
@@ -34,7 +37,7 @@ export async function run(edition, entry = {mode:"menu"}){
       </div>
       <div id="progress" hidden><i></i></div><div id="hint" hidden></div>
       <div id="rivals" hidden></div>
-      <div id="overlay"><div class="loading" role="status">Loading ${g.title}…</div></div>
+      <div id="overlay">${splash}</div>
       <div id="pad" hidden>
         ${g.id==="sunspire"||g.id==="ironveil"?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
         <div class="pedals">
@@ -129,7 +132,8 @@ export async function run(edition, entry = {mode:"menu"}){
     const playing=mode==="play";
     input.clear();
     overlay.hidden=playing||mode==="live";
-    fields.pause.hidden=pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;
+    pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;
+    fields.pause.hidden=!playing&&mode!=="live";
     $("#arena").hidden=mode!=="ready";
     fields.controls.hidden=playing||mode==="loading";
     fields.hint.hidden=true;
@@ -174,7 +178,7 @@ export async function run(edition, entry = {mode:"menu"}){
     </div>` : "";
     overlay.innerHTML=`<div class="launch">
       <div><div class="eyeline"><i style="background:${accent}"></i>${pretty(difficulty)} ${highScore?'<span>Best '+points(highScore)+'</span>':''}</div>
-      <h1>${g.title}</h1><p>${intro}</p>${duelSelector}</div>
+      <h1>${g.id==="blockzero"?logo():g.title}</h1><p>${intro}</p>${duelSelector}</div>
       <div class="launch-menu">
         <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
@@ -485,7 +489,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(mode==="play"||mode==="ready"&&!reduced)schedule();
   }
   state("loading");
-  overlay.innerHTML='<div class="loading" role="status">Loading '+g.title+'…</div>';
+  overlay.innerHTML=splash;
   const favBtn=$("#fav-game");
   function favLabel(){
     if(!favBtn||!favorites)return;

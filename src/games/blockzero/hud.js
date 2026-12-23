@@ -1,16 +1,22 @@
 import { ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, STREAKS } from "./sim.js";
 import { WEAPONS } from "./weapons.js";
-import { icon, gunIcon, emblem } from "./icons.js";
+import { icon, gunIcon, medal } from "./icons.js";
+import { logo } from "./brand.js";
 import { mount } from "./ui-style.js";
 
 const zones={head:"Head",upper:"Upper body",lower:"Lower body"};
 const rewardName=id=>CAMOS.find(c=>c.need===id)?.name||ACHIEVEMENTS.find(a=>a.id===id)?.name;
-const teal="#54f6dc", coral="#ff786a", amber="#ffca69";
+const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a";
+/** Eliminations this close together make a double, triple and so on. */
+const CHAIN=4.5, chains=[,,["double","Double kill"],["triple","Triple kill"],["quad","Quad kill"],["rampage","Rampage"]];
 const time = s => Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+// Writes reach the page only when the value changed.
 const text = (n,v) => { if(n._text!==v) { n._text=v; n.textContent=v; } };
 const visible = (n,on) => { if(n._on!==!!on) { n._on=!!on; n.hidden=!on; } };
 const style = (n,k,v) => { if(n[k]!==v) { n[k]=v; n.style[k.slice(1)]=v; } };
+const variable = (n,k,v) => { if(n[k]!==v) { n[k]=v; n.style.setProperty(k,v); } };
+const mark = (n,name,on) => { const k="_c"+name; if(n[k]!==!!on) { n[k]=!!on; n.classList.toggle(name,!!on); } };
 const tint = (n,c) => style(n,"_color",c);
 const transform = (n,v) => style(n,"_transform",v);
 const fade = (n,v) => style(n,"_opacity",v);
@@ -18,40 +24,53 @@ const place = (n,p) => {
   const x=Math.round(p.x),y=Math.round(p.y);
   if(n._x!==x||n._y!==y) { n._x=x; n._y=y; transform(n,`translate3d(${x}px,${y}px,0) translate(-50%,-100%)`); }
 };
-const bar = (n,v) => { if(n._pct!==v) { n._pct=v; transform(n,"scaleX("+Math.min(1,Math.max(0,v))+")"); } };
+const bar = (n,v) => { v=Math.min(1,Math.max(0,v)); if(n._pct!==v) { n._pct=v; transform(n,"scaleX("+v+")"); } };
+const rise = (n,v) => { v=Math.min(1,Math.max(0,v)); if(n._pct!==v) { n._pct=v; transform(n,"scaleY("+v+")"); } };
 const gun = (n,id) => { if(n._gun!==id) { n._gun=id; for(const c of n.children) visible(c,c.dataset.id===id); } };
 const silhouettes = [...Object.keys(WEAPONS),"frag","melee","orbital","fall"].map(id=>`<span data-id="${id}" hidden>${id==="orbital"?icon(id):id==="fall"?"↓":gunIcon(id)}</span>`).join("");
 const key = action => `<kbd data-key="${action}"></kbd>`;
 
+const SIZE=320;
 function radar(canvas) {
-  const c=canvas.getContext("2d");
+  const c=canvas.getContext("2d"), half=SIZE/2;
   let walls,path;
-  function arrow(x,z,yaw,color) {
-    c.save(); c.translate(x,z); c.rotate(-yaw); c.fillStyle=color;
-    c.beginPath(); c.moveTo(0,-9); c.lineTo(7,7); c.lineTo(0,4); c.lineTo(-7,7); c.closePath(); c.fill(); c.restore();
+  const beam=c.createConicGradient?.(0,0,0);
+  if(beam) for(const [at,color] of [[0,"#4fe9da00"],[.8,"#4fe9da00"],[.995,"#4fe9da70"],[1,"#4fe9da00"]]) beam.addColorStop(at,color);
+  const cone=c.createRadialGradient(0,0,8,0,0,118); cone.addColorStop(0,"#ffffff38"); cone.addColorStop(1,"#ffffff00");
+  function arrow(x,z,yaw,color,size=1) {
+    c.save(); c.translate(x,z); c.rotate(-yaw); c.scale(size,size); c.fillStyle=color; c.strokeStyle="#07101499"; c.lineWidth=2.5;
+    c.beginPath(); c.moveTo(0,-10); c.lineTo(7.5,8); c.lineTo(0,4); c.lineTo(-7.5,8); c.closePath(); c.stroke(); c.fill(); c.restore();
   }
-  return (r,team) => {
+  return (r,team,uav,clock) => {
     if(walls!==r.walls) {
       walls=r.walls; path=new Path2D();
       for(let i=0;i<walls.length;i+=4) { path.moveTo(walls[i],walls[i+1]); path.lineTo(walls[i+2],walls[i+3]); }
     }
-    const s=r.scale||6;
-    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,256,256); c.translate(128,128);
-    c.strokeStyle="#ffffff30"; c.lineWidth=1;
-    c.beginPath(); c.arc(0,0,66,0,Math.PI*2); c.stroke();
-    c.beginPath(); c.moveTo(-128,0); c.lineTo(128,0); c.moveTo(0,-128); c.lineTo(0,128); c.stroke();
+    const s=(r.scale||6)*SIZE/256;
+    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,SIZE,SIZE); c.translate(half,half);
+    c.strokeStyle="#ffffff1c"; c.lineWidth=1.5;
+    for(const radius of [50,100]) { c.beginPath(); c.arc(0,0,radius,0,Math.PI*2); c.stroke(); }
+    c.fillStyle=cone; c.beginPath(); c.moveTo(0,0); c.arc(0,0,118,-Math.PI/2-.68,-Math.PI/2+.68); c.fill();
     c.save(); c.rotate(r.yaw); c.translate(-r.x*s,-r.z*s);
-    c.save(); c.scale(s,s); c.lineWidth=3/s; c.strokeStyle="#c8e0dc96"; if(path)c.stroke(path); c.restore();
+    c.save(); c.scale(s,s); c.lineWidth=3.4/s; c.strokeStyle="#d3e4e5a8"; if(path)c.stroke(path); c.restore();
     const z=r.zone;
     if(z) {
-      c.fillStyle=z.contested||!(z.owner>=0)?amber:z.owner===team?teal:coral;
+      c.fillStyle=c.strokeStyle=z.contested||!(z.owner>=0)?amber:z.owner===team?teal:coral;
       c.beginPath(); c.arc((z.x??z.p?.[0])*s,(z.z??z.p?.[2])*s,(z.r||4)*s,0,Math.PI*2);
-      c.globalAlpha=.4; c.fill(); c.globalAlpha=1;
+      c.globalAlpha=.26; c.fill(); c.globalAlpha=1; c.lineWidth=2.5; c.stroke();
     }
     for(const a of r.allies) arrow(a.x*s,a.z*s,a.yaw,teal);
-    c.fillStyle=coral;
-    for(const a of r.enemies) { const x=a.x*s,y=a.z*s; c.beginPath(); c.moveTo(x,y-8); c.lineTo(x+7,y); c.lineTo(x,y+8); c.lineTo(x-7,y); c.fill(); }
-    c.restore(); c.scale(1.4,1.4); arrow(0,0,0,"white");
+    for(const a of r.enemies) {
+      const x=a.x*s,y=a.z*s; c.fillStyle="#ff6f5c44"; c.beginPath(); c.arc(x,y,13,0,Math.PI*2); c.fill();
+      c.fillStyle=coral; c.beginPath(); c.moveTo(x,y-9); c.lineTo(x+8,y); c.lineTo(x,y+9); c.lineTo(x-8,y); c.fill();
+    }
+    c.restore();
+    if(uav&&beam) { c.save(); c.rotate(clock*2.6); c.fillStyle=beam; c.beginPath(); c.arc(0,0,half,0,Math.PI*2); c.fill(); c.restore(); }
+    // The rim carries a compass that turns with the view.
+    c.save(); c.rotate(r.yaw); c.strokeStyle="#ffffff66"; c.lineWidth=2;
+    for(let i=0;i<24;i++) { c.beginPath(); c.moveTo(0,-half+4); c.lineTo(0,-half+(i%6?9:15)); c.stroke(); c.rotate(Math.PI/12); }
+    c.fillStyle=amber; c.beginPath(); c.moveTo(0,-half+3); c.lineTo(7,-half+17); c.lineTo(-7,-half+17); c.fill(); c.restore();
+    arrow(0,0,0,"white",1.35);
   };
 }
 
@@ -59,58 +78,60 @@ export function createHud(root,{label,touch}) {
   const el=mount(root,"hud");
   el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div>
     <div class="live">
-      <div class="sweep"><canvas width="256" height="256"></canvas><b></b></div>
-      <div class="match"><div><b></b><strong></strong><b></b></div><small></small><p></p></div>
+      <div class="sweep"><canvas width="${SIZE}" height="${SIZE}"></canvas><b></b></div>
+      <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
       <div class="net"></div><div class="feed"></div>
-      <div class="vitals"><div></div><strong>+</strong> <b></b><div class="meter"><i></i></div></div>
-      <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span>${key("streak"+(i+1))}${icon(s.id)}<b></b></span>`).join("")}<span>${key("frag")}${icon("frag")}<b></b></span></div>
+      <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small></div><div class="life"><u></u><i></i></div></div>
+      <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span><i></i>${icon("frag")}<b></b>${key("frag")}</span></div>
       <div class="weapons"><div class="reserve">${key("swap")}<div>${silhouettes}</div></div><div class="equipped"><div>${silhouettes}</div><span></span></div>
-      <div class="ammo"><b></b> / <span></span><div class="meter"><i></i></div></div></div></div>
+      <div class="ammo"><b></b><span></span></div><div class="rounds"><i></i></div></div></div>
       <div class="marker"></div><div class="tags"></div>
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
       <span class="amount"></span><div class="hit"><i></i><i></i><i></i><i></i></div></div>
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
-      <div class="xp"></div><div class="medal">${emblem(15)}<b></b></div>
-    </div><div class="death"><small>Eliminated by</small><h2></h2><span></span><p></p></div>
-    <div class="earned" role="status"></div><div class="results"><section><h2></h2><p></p><div class="row"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>ms</span></div></section></div>`;
-  const get=s=>el.querySelector(s);
+      <div class="xp"></div><div class="medals"></div>
+    </div><div class="death"><small>Eliminated by</small><h2></h2><span></span><div class="track"><i></i></div><p></p></div>
+    <div class="earned" role="status"></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div></section></div>`;
+  const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
       const n=document.createElement("div"); n.className=cls; n.innerHTML=html; parent.append(n); visible(n,false); return n;
     });
   }
   const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),net=get(".net");
-  const [points,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
-  const [buff,plus,hp,health]=get(".vitals").children, [mag,reserve,rounds]=get(".ammo").children;
+  const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
+  const buff=get(".buff"),hp=get(".hp b"),vitals=get(".vitals"),life=get(".life"),[ghost,health]=life.children, [mag,reserve]=get(".ammo").children,rounds=get(".rounds");
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
-  const aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),[climb,reload,notice]=get(".prompt").children,medal=get(".medal");
+  const aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),[climb,reload,notice]=get(".prompt").children;
   const amount=get(".amount"), earned=get(".earned");
   let fatalZone,wasDead=false,celebrated=false;
-  const death=get(".death"),board=get(".results"),table=get(".results section"),keys=el.querySelectorAll("kbd");
+  const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd");
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",32,"<span></span>".repeat(6));
-  const arcs=pool(get(".center"),"arc",6),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><b></b>`);
+  const arcs=pool(get(".center"),"arc",6),gore=pool(live,"gore",3),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
+  const medals=pool(get(".medals"),"medal",4,"<div></div><b></b>");
   let cx=0,cy=0;
   const observer=new ResizeObserver(([entry])=>{ cx=entry.contentRect.width/2; cy=entry.contentRect.height/2; });
   observer.observe(el);
-  let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1;
+  let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1,clock=0,shown=100,trail=100,wait=0,chain=0,last=-99;
   function device(next) {
     kind=next;
     el.classList.toggle("coarse",kind==="touch");
     for(const n of keys) {
-      const action=n.dataset.key, l=label(action);
-      text(n,l?.kind==="touch"&&action.startsWith("streak")?action.slice(-1):l?.text||"");
+      const action=n.dataset.key, l=label(action), name=l?.kind==="touch"&&action.startsWith("streak")?action.slice(-1):l?.text||"";
+      text(n,name); visible(n,name);
     }
   }
   device(touch?"touch":"kbm");
   function scoreboard(v) {
-    text(table.children[0],winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat");
-    text(table.children[1],(MODES[v.mode]?.name||v.mode)+(v.ffa?"":"   ·   Alpha "+v.score[0]+"   /   "+v.score[1]+" Bravo"));
+    text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
+    text(summary,(MODES[v.mode]?.name||v.mode)+(v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":""));
+    const list=v.ffa?v.ranking:[...v.ranking.filter(p=>p.team===v.team),...v.ranking.filter(p=>p.team!==v.team)];
     for(let i=0;i<rows.length;i++) {
-      const n=rows[i],p=v.ranking[i]; visible(n,p);
+      const n=rows[i],p=list[i]; visible(n,p);
       if(!p) continue;
-      const c=n.children;
-      tint(n,p.id===v.me?amber:!v.ffa&&p.team===v.team?teal:coral);
-      text(c[0],(p.id===v.me?"★ ":!v.ffa&&p.team===v.team?"▲ ":"◆ ")+p.name);
+      const c=n.children,ally=!v.ffa&&p.team===v.team;
+      tint(n,p.id===v.me?amber:ally?teal:coral); mark(n,"mine",p.id===v.me); mark(n,"split",!v.ffa&&i>0&&p.team!==list[i-1].team);
+      text(c[0],(p.id===v.me?"★ ":ally?"▲ ":"◆ ")+p.name);
       text(c[1],p.kills); text(c[2],p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.ping??"—");
     }
   }
@@ -123,19 +144,30 @@ export function createHud(root,{label,touch}) {
   }
   function next(list) {
     const n=list.pop(); list.unshift(n);
-    for(let i=0;i<list.length;i++) transform(list[i],"translateY("+i*110+"%)");
+    for(let i=0;i<list.length;i++) transform(list[i],"translateY("+i*112+"%)");
     return n;
+  }
+  function award(id,name) {
+    const n=medals.find(n=>!n._on)||medals.reduce((a,b)=>a._life<b._life?a:b);
+    if(n._medal!==id) { n._medal=id; n.firstElementChild.innerHTML=medal(id); }
+    text(n.lastElementChild,name); n.parentElement.append(n); flash(n,2.4);
+    if(calm()) return;
+    n.firstElementChild.animate([{transform:"scale(2.3) rotate(-14deg)",opacity:0,filter:"brightness(4)"},{transform:"scale(.9)",opacity:1,filter:"brightness(1.8)",offset:.42},{transform:"scale(1.06)",offset:.66},{transform:"none",filter:"none"}],{duration:420,easing:"ease-out"});
+    n.lastElementChild.animate([{transform:"translateY(-60%)",opacity:0,letterSpacing:".5em"},{transform:"none",opacity:1}],{duration:320,delay:120,fill:"backwards",easing:"cubic-bezier(.2,.9,.3,1)"});
   }
   function event(e) {
     if(e.type==="end") { winner=e.winner; boardTime=0; return; }
     if(e.type==="scoreboard") { tab=!!(e.down??e.active); return; }
     if(!view) return;
     const own=e.id===view.me;
-    let msg="",award="";
+    let msg="";
     switch(e.type) {
       case "damage": {
-        const a=arcs.find(n=>!n._on)||arcs[0]; flash(a,.55);
-        transform(a,"translate(-50%,-50%) rotate("+e.angle+"rad)"); break;
+        const a=arcs.find(n=>!n._on)||arcs[0]; flash(a,.8);
+        transform(a,"translate(-50%,-50%) rotate("+e.angle+"rad)");
+        // Blood creeps in from the side the round came from.
+        const g=gore.find(n=>!n._on)||gore[0], x=Math.sin(e.angle), y=-Math.cos(e.angle);
+        g.style.setProperty("--x",50+x*58+"%"); g.style.setProperty("--y",50+y*62+"%"); flash(g,.35+Math.min(.7,(e.damage||20)/70)); break;
       }
       case "friendly": msg="Friendly: hold fire"; break;
       case "unlock": {
@@ -146,38 +178,46 @@ export function createHud(root,{label,touch}) {
       case "hit":
         if(e.target===view.me&&e.dead) fatalZone=e.zone;
         if(own&&e.target!==view.me) {
-          flash(hit,e.dead ? .32 : .18);
-          tint(hit,e.zone==="head"?amber:e.dead?coral:e.zone==="lower"?"#d2dfe6":"white");
-          transform(hit,e.zone==="lower"?"scale(.68)":e.zone==="head"?"scale(1.23)":"none");
+          flash(hit,e.dead ? .36 : .2); mark(hit,"fatal",e.dead);
+          tint(hit,e.dead?coral:e.zone==="head"?amber:e.zone==="lower"?"#d2dfe6":"white");
+          transform(hit,e.zone==="lower"?"scale(.72)":e.zone==="head"?"scale(1.2)":"none");
+          if(!calm()) hit.animate([{scale:e.dead?1.9:1.5},{scale:1}],{duration:e.dead?170:110,easing:"ease-out"});
           if((view.numbers??view.settings?.numbers)!==false&&e.damage>0) {
-            text(amount,Math.round(e.damage)); tint(amount,e.zone==="head"?amber:"white"); flash(amount,.48);
+            text(amount,Math.round(e.damage)); tint(amount,e.zone==="head"?amber:"white"); flash(amount,.55);
+            if(!calm()) amount.animate([{translate:"0 10px",scale:1.3},{translate:"0 0",scale:1}],{duration:140,easing:"ease-out"});
           }
         }
         break;
       case "kill": {
-        const n=next(feed); flash(n,4);
-        for(let i=0;i<=2;i+=2) {
+        const n=next(feed); flash(n,4.5);
+        for(let i=0;i<=3;i+=3) {
           const p=view.ranking.find(p=>p.id===(i?e.target:e.id)), c=n.children[i];
           text(c,p?.name??"—"); tint(c,p?.id===view.me?amber:!view.ffa&&p?.team===view.team?teal:coral);
         }
-        gun(n.children[1],e.weapon);
-        if(own&&!e.self) { award=e.head?"Headshot":e.first?"First strike":""; flash(hit,.32); tint(hit,e.head?amber:coral); }
+        gun(n.children[1],e.weapon); visible(n.children[2],e.head); mark(n,"own",own||e.target===view.me);
+        if(own&&!e.self) {
+          chain=clock-last<CHAIN?chain+1:1; last=clock;
+          if(e.first) award("first","First strike");
+          if(e.head) award("head","Headshot");
+          if(chain>1) award(...chains[Math.min(5,chain)]);
+        }
+        if(e.target===view.me) chain=0;
         break;
       }
-      case "score": if(own) { const n=next(xp); text(n,"+"+e.points+" XP  ·  "+e.reason); flash(n,1.5); } break;
-      case "streak": case "activate":
-        if(own) award=(STREAKS.find(s=>s.id===e.streak)?.name||e.streak)+(e.type==="streak"?" ready":" active"); break;
+      case "score": if(own) { const n=next(xp); text(n,"+"+e.points+"  "+e.reason); flash(n,1.6); } break;
+      case "streak": if(own) award(e.streak,(STREAKS.find(s=>s.id===e.streak)?.name||e.streak)+" ready"); break;
+      case "activate": if(own) msg=(STREAKS.find(s=>s.id===e.streak)?.name||e.streak)+" active"; break;
       case "capture": msg=e.team===view.team?"Hardpoint secured":"Hardpoint lost"; break;
       case "zone": msg="Hardpoint moved"; break;
       case "flip": msg="Spawns switched"; break;
       case "dry": if(own) msg=view.weapon.reserve?"Magazine empty":"Out of ammo"; break;
     }
     if(msg) { text(notice,msg); flash(notice,1.6); }
-    if(award) { text(medal.lastElementChild,award); flash(medal,2); }
   }
-  const transient=[arcs,feed,xp];
+  const transient=[arcs,gore,feed,xp,medals];
   function update(v,dt) {
-    if(v.alive&&wasDead) fatalZone=null;
+    clock+=dt;
+    if(v.alive&&wasDead) { fatalZone=null; shown=trail=v.hp; }
     wasDead=!v.alive;
     if(v.end?.winner!=null) winner=v.end.winner;
     view=v;
@@ -185,55 +225,60 @@ export function createHud(root,{label,touch}) {
     const showing=winner!=null||(v.scoreboard??tab);
     visible(board,showing); visible(death,!showing&&!v.alive); visible(live,!showing&&v.alive);
     visible(scope,live._on&&v.scoped);
-    fade(wound,live._on?Math.max(0,1-v.hp/40):0);
+    fade(wound,live._on?Math.max(0,1-v.hp/42):0); mark(wound,"beat",live._on&&v.hp<=30);
     for(const group of transient) for(const n of group) tick(n,dt);
     if(!celebrated&&v.end?.unlocked?.length) {
       const names=v.end.unlocked.map(rewardName).filter(Boolean);
       if(names.length) { text(earned,"Unlocked · "+names.slice(0,3).join(" · ")+(names.length>3?" +"+(names.length-3):"")); flash(earned,4); }
       celebrated=true;
     }
-    tick(earned,dt); tick(amount,dt); tick(hit,dt); tick(notice,dt); tick(medal,dt);
+    tick(earned,dt); tick(amount,dt); tick(hit,dt); tick(notice,dt);
     if(showing) {
       if((boardTime-=dt)<=0) { scoreboard(v); boardTime=.15; }
       return;
     }
     boardTime=0;
     if(!v.alive) {
-      const k=v.killer,zoneName=zones[k?.zone??fatalZone];
+      const k=v.killer,zoneName=zones[k?.zone??fatalZone],edit=label("reload")?.text;
       text(death.children[1],k?.name||"Environment");
-      text(death.children[2],k?(WEAPONS[k.weapon]?.name||k.weapon)+"  ·  "+Math.ceil(k.hp)+" HP"+(zoneName?" · "+zoneName:""):"");
-      text(death.children[3],"Respawn in "+Math.max(0,v.respawn).toFixed(1)); return;
+      text(death.children[2],k?(WEAPONS[k.weapon]?.name||k.weapon)+"  ·  "+Math.ceil(k.hp)+" HP left"+(zoneName?"  ·  "+zoneName:""):"");
+      bar(death.children[3].firstElementChild,1-v.respawn/3.4);
+      text(death.children[4],"Respawn in "+Math.max(0,v.respawn).toFixed(1)+(edit&&kind!=="touch"?"   ·   "+edit+" to change loadout":"")); return;
     }
     const w=v.weapon,z=v.zone,s=Math.ceil(Math.max(0,v.time));
     if(s!==seconds) { seconds=s; text(timer,time(s)); tint(timer,s<=30?amber:"white"); }
-    if(v.ffa) {
-      text(left,v.ranking.find(p=>p.id===v.me)?.kills??0);
-      text(right,v.ranking.find(p=>p.id!==v.me)?.kills??0);
-    } else { text(left,v.score[v.team]); text(right,v.score[1-v.team]); }
-    text(mode,(MODES[v.mode]?.short||v.mode)+"  ·  "+v.goal);
+    let mine=v.score[v.team],theirs=v.score[1-v.team];
+    if(v.ffa) { mine=v.ranking.find(p=>p.id===v.me)?.kills??0; theirs=v.ranking.find(p=>p.id!==v.me)?.kills??0; }
+    text(left,mine); text(right,theirs); bar(race.firstElementChild,mine/v.goal); bar(race.lastElementChild,theirs/v.goal);
+    text(mode,(MODES[v.mode]?.short||v.mode)+"  ·  First to "+v.goal);
     visible(zone,z); visible(marker,z?.visible);
     if(z) {
       const color=z.contested||z.owner<0?amber:z.owner===v.team?teal:coral;
       text(zone,(z.contested?"Contested":z.owner<0?"Capture":z.owner===v.team?"Defend":"Attack")+" · "+z.name+"  "+Math.ceil(z.left));
       tint(zone,color);
-      if(z.visible) { place(marker,z); tint(marker,color); text(marker,"◇ "+Math.round(z.distance)+" m"); }
+      if(z.visible) { place(marker,z); tint(marker,color); text(marker,"◆ "+Math.round(z.distance)+" m"); }
     }
     visible(net,v.fps!=null||v.ping!=null);
     if(net._on) text(net,(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
     visible(sweep,v.radar);
-    if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team); radarTime=1/30; }
-    text(sweep.lastElementChild,v.uav>0?"UAV "+Math.ceil(v.uav):"");
-    text(hp,Math.ceil(v.hp)); tint(plus,v.hp<=30?coral:teal); tint(health,v.hp<=30?coral:teal); bar(health.firstElementChild,v.hp/100);
-    text(buff,v.shield>0?"Protected "+Math.ceil(v.shield):v.overclock>0?"Overclock "+Math.ceil(v.overclock):"");
+    if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock); radarTime=1/30; }
+    text(sweep.lastElementChild,v.uav>0?"UAV "+Math.ceil(v.uav):""); mark(sweep,"scan",v.uav>0);
+    // Damage drops the bar at once and leaves a white trail; healing sweeps it back.
+    const healing=v.hp>shown+.05;
+    if(v.hp<shown) { if(trail<shown) trail=shown; shown=v.hp; wait=.32; } else shown+=(v.hp-shown)*Math.min(1,dt*9);
+    if((wait-=dt)<0) trail+=(shown-trail)*Math.min(1,dt*7);
+    text(hp,Math.ceil(v.hp)); tint(vitals,v.hp<=30?coral:v.hp<=60?amber:teal); bar(health,shown/100); bar(ghost,Math.max(trail,shown)/100); mark(life,"mend",healing);
+    text(buff,v.shield>0?"Protected "+Math.ceil(v.shield):v.overclock>0?"Overclock "+Math.ceil(v.overclock):""); visible(buff,v.shield>0||v.overclock>0);
     gun(primary,w.id); gun(secondary,v.other.id); text(weapon,w.name);
-    text(mag,w.mag); text(reserve,w.reserve); bar(rounds.firstElementChild,w.reloading||w.mag/w.size);
-    tint(rounds,w.reloading?amber:w.mag<=w.size*.25?coral:"white"); tint(mag,w.mag<=w.size*.25?coral:"white");
+    const lean=w.mag<=w.size*.25;
+    text(mag,w.mag); text(reserve,w.reserve); variable(rounds,"--n",w.size); bar(rounds.firstElementChild,w.reloading||w.mag/w.size);
+    tint(rounds,w.reloading?amber:lean?coral:"white"); tint(mag,lean?coral:"white");
     for(let i=0;i<3;i++) {
-      const n=belt[i],count=v.banked[i]; tint(n,count?amber:"#c3cdd1");
-      text(n.lastElementChild,count?"×"+count:Math.max(0,STREAKS[i].need-v.streak));
+      const n=belt[i],count=v.banked[i],need=STREAKS[i].need; mark(n,"ready",count);
+      rise(n.firstElementChild,count?1:v.streak/need); text(n.children[2],count>1?"×"+count:count?"":Math.max(0,need-v.streak));
     }
-    text(belt[3].lastElementChild,v.frags);
-    visible(climb,v.mantle); visible(reload,!v.mantle&&!w.reloading&&w.mag<=w.size*.25&&w.reserve>0);
+    text(belt[3].children[2],v.frags); mark(belt[3],"spent",!v.frags);
+    visible(climb,v.mantle); visible(reload,!v.mantle&&!w.reloading&&lean&&w.reserve>0);
     visible(safe,v.onTarget==="ally"); visible(aim,!safe._on&&!v.scoped&&v.ads<1);
     if(aim._on) {
       fade(aim,1-v.ads); tint(aim,v.onTarget==="enemy"?coral:"white");
@@ -254,17 +299,18 @@ export function createHud(root,{label,touch}) {
       visible(n,p&&p.alpha>0&&(p.ally||p===target));
       if(!n._on) continue;
       place(n,p); fade(n,p.alpha); tint(n,p.ally?teal:coral); text(n.firstElementChild,p.name);
-      visible(n.lastElementChild,p.ally);
+      // Squadmates behind cover keep only their chevron, so names never pile up.
+      visible(n.firstElementChild,!p.hidden); visible(n.lastElementChild,p.ally);
     }
   }
   function keydown(e) { if(!el.hidden&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[amount,earned,hit,notice,medal,...arcs,...feed,...xp];
+  const timed=[amount,earned,hit,notice,...arcs,...gore,...feed,...xp,...medals];
   function show(on) {
     el.hidden=!on;
     if(!on) {
-      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=0;
+      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=chain=0; last=-99; shown=trail=100;
       for(const n of timed) visible(n,false);
     }
   }

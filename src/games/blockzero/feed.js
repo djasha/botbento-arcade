@@ -20,7 +20,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const pool = [], dots = [], marks = [], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 50, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
-    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, end: null };
+    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
   observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
@@ -30,7 +30,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     const g = p.guns[p.gun], s = g.stats, o = p.guns[1 - p.gun], teams = match.rules.teams, pose = theatre.actors.get(id)?.pose, camera = extra.camera, v = view;
     frames++; elapsed += dt; if (elapsed > .5) { fps = frames / elapsed; frames = elapsed = 0; }
     v.me = id; v.team = p.team; v.mode = match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
-    v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.end = extra.end ?? null; v.scoreboard = extra.scoreboard;
+    v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.scoreboard = extra.scoreboard;
     Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
     if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(); }
@@ -45,7 +45,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       if (e === p || !e.alive) continue; const ally = teams && e.team === p.team; if (!ally && v.aimed !== e.id) continue;
       const q = theatre.actors.get(e.id)?.pose; if (!q) continue; const d = Math.hypot(q.x - theatre.ear.x, q.z - theatre.ear.z); if (d > TAG_RANGE && !ally || d > 80) continue;
       if (!theatre.project(q.x, q.y + (q.height ?? 1.8) + .28, q.z, width, height, at) || at.x < -40 || at.x > width + 40 || at.y < -20 || at.y > height + 20) continue;
-      const n = v.tags.length, t = pool[n] ??= {}; t.id = e.id; t.x = at.x; t.y = at.y; t.name = e.name; t.ally = ally; t.alpha = ally ? (seen.get(e.id) ? .95 : .42) * (1 - v.ads * .55) : .95; v.tags.push(t);
+      const n = v.tags.length, t = pool[n] ??= {}; t.id = e.id; t.x = at.x; t.y = at.y; t.name = e.name; t.ally = ally; t.hidden = ally && !seen.get(e.id); t.alpha = ally ? (t.hidden ? .5 : .95) * (1 - v.ads * .55) : .95; v.tags.push(t);
     }
     if (match.mode === "hardpoint" && manifest.hardpoints.length) {
       const h = manifest.hardpoints[match.zone]; Object.assign(zone, { name: h.name, left: match.zoneLeft, owner: match.owner, contested: match.contested, distance: Math.hypot(h.p[0] - p.x, h.p[2] - p.z), visible: Boolean(theatre.project(h.p[0], h.p[1] + 2.4, h.p[2], width, height, at)) });

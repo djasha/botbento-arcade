@@ -53,13 +53,15 @@ export function createLive(host) {
   function dropInput() { input?.dispose(); input = null; }
 
   // Match -------------------------------------------------------------------
+  const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  function failed(status) { state = "lobby"; lobby.open("home"); lobby.update({ status }); }
   const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 7 + 1) % LOOKS.length; return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard" } = {}) {
-    if (state === "loading") return; state = "loading"; lobby.update({ status: "Loading…" }); sound?.resume();
+    if (state === "loading") return; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
     try {
       if (hasMap(map)) await host.useMap(map);
       await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
-    } catch (error) { console.warn(error); state = "lobby"; lobby.update({ status: "This map could not be loaded. Try again." }); return; }
+    } catch (error) { console.warn(error); failed("This map could not be loaded. Try again."); return; }
     if (state !== "loading") return;
     theatre = host.theatre(); const loadout = cleanLoadout(data.loadout);
     begin(createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, player: { name: data.name, loadout } }), 0);
@@ -180,9 +182,9 @@ export function createLive(host) {
   // net.js plugs in here. Any client with the documented hooks works.
   async function connect({ mode, map, room }) {
     const make = host.netplay ?? await netplay(); if (!make) { lobby.update({ status: "Online play is not available in this build. Play against bots instead." }); return; }
-    if (state === "loading") return; state = "loading"; lobby.update({ status: "Connecting…" }); sound?.resume();
+    if (state === "loading") return; state = "loading"; lobby.load({ map, mode }); sound?.resume();
     try { await host.useMap(map); theatre = host.theatre(); const session = await make({ mode, map, room, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; } net = session; begin(net.match, net.id); }
-    catch (error) { console.warn(error); state = "lobby"; lobby.update({ status: "Could not reach the match server. Try again." }); }
+    catch (error) { console.warn(error); failed("Could not reach the match server. Try again."); }
   }
   async function netplay() { const found = Object.values(import.meta.glob("./net.js"))[0]; if (!found) return null; const [client, { createNetSession }] = await Promise.all([found(), import("./netmatch.js")]); return options => createNetSession(client, options); }
 

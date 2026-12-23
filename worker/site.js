@@ -20,8 +20,8 @@ for (const name of ["iris", "iris-six"]) {
 // that ship art. Known folders and flat, lowercase names only, so no path can
 // leave them. Block Zero keeps one folder per map and one for its weapons.
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
-const art = new RegExp("^(?:(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?|(blockzero)/(?:maps/[a-z0-9_]{1,24}/|weapons/|audio/)?)[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json|wav)$");
-const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8", wav: "audio/wav" };
+const art = new RegExp("^(?:(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?|(blockzero)/(?:maps/[a-z0-9_]{1,24}/|weapons/|audio/)?)[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json|wav|woff2)$");
+const artTypes = { jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8", wav: "audio/wav", woff2: "font/woff2" };
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");

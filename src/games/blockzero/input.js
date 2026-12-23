@@ -101,7 +101,9 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   listen(win, "blur", () => { blurred = true; clear(); });
   listen(win, "focus", () => { blurred = false; });
   listen(doc, "visibilitychange", () => { if (doc.hidden) clear(); });
-  listen(doc, "pointerlockchange", () => { if (!locked()) clear(); });
+  // The first moves after a lock, and rare driver glitches, carry a huge jump.
+  let lockedAt = 0;
+  listen(doc, "pointerlockchange", () => { if (locked()) lockedAt = performance.now(); else clear(); });
   listen(element, "contextmenu", e => e.preventDefault());
   listen(element, "mousedown", e => {
     if (e.sourceCapabilities?.firesTouchEvents) return;
@@ -109,7 +111,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   });
   listen(win, "mouseup", e => press("Mouse" + e.button, null, false));
   listen(doc, "mousemove", e => {
-    if (!locked()) return;
+    if (!locked() || performance.now() - lockedAt < 70 || Math.abs(e.movementX) + Math.abs(e.movementY) > 600) return;
     if (Math.abs(e.movementX) + Math.abs(e.movementY) > 1) active("kbm");
     dx -= e.movementX; dy -= e.movementY;
   });

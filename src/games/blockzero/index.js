@@ -66,5 +66,6 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
   });
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
   profile.subscribe(d => { shared.settings = d.settings; mute(); });
-  return Object.assign(live, { mute });
+  // Tools and checks reach the running session through the stage element.
+  return root.blockzero = Object.assign(live, { mute });
 }

@@ -36,6 +36,16 @@ export function emblem(rank) {
   const bars = Array.from({length:Math.min(5,1 + Math.floor(rank / 11))},(_,i)=>`<path d="M22 ${44-i*5}l10-6 10 6v4l-10-6-10 6Z"/>`).join("");
   return `<svg aria-hidden="true" viewBox="0 0 64 64" fill="currentColor">${leaf}<g transform="translate(64) scale(-1 1)">${leaf}</g>${bars}<path d="M32 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/></svg>`;
 }
+// Medals share the emblem's block outline. The middle says what was earned.
+const round = x => `<path d="M${x - 4} 44V28q0-7 4-11 4 4 4 11v16Zm0 2.500h8V49h-8Z"/>`;
+const honours = {
+  head: '<path fill-rule="evenodd" d="M32 15q13 0 13 13v6l-4 4v8H23v-8l-4-4v-6q0-13 13-13Zm-8 14v6h6v-3Zm16 0-6 3v3h6Zm-8 9-2.5 4h5Z"/>',
+  double: round(26.5) + round(37.5), triple: round(21) + round(32) + round(43), quad: round(16.5) + round(26.8) + round(37.2) + round(47.5),
+  rampage: '<path d="M34 12q2 9 8 15 5 6 3 14-2 8-13 9-11-1-13-9-1-7 4-12 0 5 3 6-2-13 8-23Zm-1 21q-6 6-4 10 1 3 3 3 5-1 4-6-1-3-3-7Z" fill-rule="evenodd"/>',
+  first: '<path d="m32 14 5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1Z"/>',
+};
+/** kind: head, double, triple, quad, rampage, first or a streak id. */
+export const medal = kind => `<svg aria-hidden="true" viewBox="0 0 64 64"><path class="plate" d="M32 2 58 17V47L32 62 6 47V17Z"/><path class="rim" fill="none" stroke="currentColor" stroke-width="2.5" d="M32 6 54.5 19V45L32 58 9.5 45V19Z"/><g fill="currentColor">${honours[kind] ?? `<path transform="translate(15.5 15.5) scale(1.375)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="${lines[kind] ?? lines.career}"/>`}</g></svg>`;
 // Compact offline postcard of each arena.
 export function postcard(id) {
   const scene = id === 'testsite' ? '<path fill="#c98e61" d="M0 86V44l50-5 17-27h60l12 36 122 5 15-28h43l19 30 62-9v40Z"/><path fill="#197478" d="M253 45h91v55h-91z"/><path fill="#203743" d="M239 46l19-13h81l17 13zm24 8h15v16h-15zm42 0h28v16h-28zm-40 26h49v20h-49z"/><path fill="#c44d31" d="M0 54h105v82H0z"/><path fill="#433d40" d="M0 40h95l16 16H0z"/><path fill="#ffc347" d="M131 72h104v38H131z"/><path fill="#233342" d="M135 78h18v15h-18zm22 0h15v15h-15zm19 0h15v15h-15zm19 0h15v15h-15zm19 0h17v15h-17z"/><circle cx="149" cy="110" r="9"/><circle cx="217" cy="110" r="9"/>' :
