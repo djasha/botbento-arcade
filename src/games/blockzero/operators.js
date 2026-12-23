@@ -143,17 +143,54 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const map = sources[0].material, studio = capacity === 1;
   const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
   const material = map ? new THREE.MeshStandardMaterial({ map: map.map, normalMap: map.normalMap, roughness: .76 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
+  const portrait = { uPortrait: { value: null }, uRelief: { value: null }, uBlend: { value: 0 } };
+  const expression = { value: new THREE.Vector2() };
   if (map) {
-    map.map.anisotropy = map.normalMap.anisotropy = 4;
-    material.normalScale.setScalar(.72);
+    map.map.anisotropy = map.normalMap.anisotropy = low ? 4 : 8;
+    material.alphaToCoverage = !low;
   }
-  // Alpha below .2 cuts out hair cards, .35 marks skin, .5 is cloth and
-  // the upper half dyes the woven identification panels.
-  const mask = map ? "vec4 texel=texture2D(map,vMapUv);if(texel.a<.2)discard;float m=clamp((texel.a-.51)*2.05,0.,1.);diffuseColor.rgb*=texel.rgb;" : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio), team: mask + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);") });
-  material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;";
+  // Keep the match atlas resident while the visible portrait streams in.
+  // Its top row holds head and body, the lower half holds accessories.
+  const sample = map ? /* glsl */`
+    vec4 texel=texture2D(map,vMapUv,-.32);
+    float coverage=smoothstep(.075,.26,texel.a);
+    if(texel.a<${low ? ".155" : ".078"})discard;
+    vec3 surface=texture2D(normalMap,vMapUv,-.22).rgb;
+    ${studio ? `vec2 tile=fract(vMapUv*2.);
+    if(uBlend>0. && tile.y<.5){
+      vec2 uv=tile*vec2(1.,2.);
+      texel.rgb=mix(texel.rgb,texture2D(uPortrait,uv,-.22).rgb,uBlend);
+      surface=mix(surface,texture2D(uRelief,uv,-.18).rgb,uBlend);
+    }` : ""}
+    float eye=vDetail.b;
+    float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
+    float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
+    float m=clamp((texel.a-.51)*2.05,0.,1.);
+    diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
+  ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
+  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);") });
+  material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;varying vec3 vDetail;" +
+    (studio && map ? "uniform sampler2D uPortrait,uRelief;uniform float uBlend;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
+    if (map) {
+      if (studio) Object.assign(shader.uniforms, portrait);
+      shader.uniforms.uExpression = expression;
+      shader.vertexShader = "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
+        "transformed=(skin*vec4(transformed,1.)).xyz;", `$&
+        vDetail=_detail;
+        float lid=(_detail.g-.50196)*2.;
+        transformed+=normalize(skin[1].xyz)*(-.011*lid*uExpression.x)
+          +normalize(skin[2].xyz)*(.002*abs(lid)*uExpression.x)
+          +normalize(skin[0].xyz)*(_detail.b*uExpression.y);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <roughnessmap_fragment>", `
+          float roughnessFactor=mix(clamp(surface.b,.36,.91),.245,eye);
+          roughnessFactor=mix(roughnessFactor,.64,hair);`)
+        .replace("#include <metalnessmap_fragment>", `
+          float metalnessFactor=step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.62;`)
+        .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a=coverage;");
+    }
     if (!studio) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
@@ -161,21 +198,46 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
       totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*1.04));`);
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
-      #include <normal_fragment_maps>
-      // Filter the twill at grazing angles and fade before it can shimmer.
-      vec2 thread=vMapUv*vec2(740.,885.);
+      vec2 xy=(surface.rg*2.-1.)*mix(.86,.53,skin);
+      vec3 V=normalize(vViewPosition);
+      vec3 baseNormal=normal;
+      vec2 thread=vMapUv*vec2(1840.,2110.);
       vec2 footprint=fwidth(thread);
-      float cloth=step(.62,roughnessFactor)*(1.-smoothstep(1.3,4.,vViewPosition.z));
-      cloth*=step(.42,texel.a);
-      float amount=cloth*(1.-smoothstep(.28,.84,max(footprint.x,footprint.y)));
-      if(amount>.001){
+      float detail=1.-smoothstep(.22,.79,max(footprint.x,footprint.y));
+      float cloth=step(.42,texel.a)*smoothstep(.58,.77,surface.b);
+      if(detail>.001){
         vec2 weave=sin(6.28318*vec2(thread.x+.28*thread.y,thread.y-.19*thread.x));
-        normal=normalize(normal+tbn*vec3(.126*amount*weave,0.));
-        diffuseColor.rgb*=1.+weave.x*weave.y*amount*.115;
-      }`);
-    if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", `
-      #include <roughnessmap_fragment>
-      roughnessFactor=mix(.52,roughnessFactor,smoothstep(.36,.45,texel.a));`);
+        xy+=.14*detail*cloth*weave;
+        diffuseColor.rgb*=1.+weave.x*weave.y*detail*cloth*.14;
+        roughnessFactor+=detail*cloth*weave.y*.058;
+      }
+      // Band-limit a small, irregular pore pattern in face UV space.
+      vec2 pores=vMapUv*5200.;
+      float fine=skin*(1.-smoothstep(.22,.87,length(fwidth(pores))));
+      if(fine>.001){
+        vec2 jitter=sin(pores.yx*2.47+sin(pores*1.78));
+        vec2 relief=sin(pores*6.283+jitter*2.4);
+        xy+=fine*.066*relief;
+        roughnessFactor+=fine*.048*jitter.x;
+        diffuseColor.rgb*=1.+fine*.05*relief.x*relief.y;
+      }
+      normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
+    `).replace("#include <emissivemap_fragment>", `
+      #include <emissivemap_fragment>
+      #if NUM_DIR_LIGHTS > 0
+        vec3 L=directionalLights[0].direction;
+        vec3 H=normalize(V+L);
+        float nl=dot(baseNormal,L);
+        float wrap=max(0.,.34+nl)/1.34-max(nl,0.);
+        float thin=pow(1.-abs(dot(baseNormal,V)),3.)*max(-nl,0.);
+        totalEmissiveRadiance+=skin*diffuseColor.rgb*vec3(1.,.46,.28)*(wrap*.56+thin*.38);
+        // Broad primary reflection and a narrower offset sheen along locks.
+        vec3 up=viewMatrix[1].xyz;
+        vec3 strand=normalize(up-baseNormal*dot(baseNormal,up)+baseNormal*.12);
+        float th=dot(strand,H);
+        float sheen=.028*exp(-35.*th*th)+.016*exp(-119.*(th-.21)*(th-.21));
+        totalEmissiveRadiance+=hair*sheen*max(0.,nl)*vec3(.92,.79,.68);
+      #endif`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
   // Multi-draw lets the three closest actors select a detailed body
@@ -212,7 +274,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }`;
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, map: field?.map ?? null, normalMap: field?.normalMap ?? null }), rig, { key: field ? "field" : "lite", paint: true, team: gloveMap }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   if (field && pack?.lite) {
-    field.map.anisotropy = 4;
+    field.map.anisotropy = low ? 4 : 8;
     gunMaterial.userData.pars = "uniform sampler2D gloveArm;";
     gunMaterial.userData.uniforms = { gloveArm: { value: field.roughnessMap } };
     gunMaterial.userData.after = shader => {
@@ -220,7 +282,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         if(vMapUv.x>0.){
           vec3 arm=texture2D(gloveArm,vMapUv).rgb;
           diffuseColor.rgb*=arm.r;
-          roughnessFactor=arm.g;
+          roughnessFactor=max(.48,arm.g);
+          vec2 grain=vMapUv*490.;
+          float fade=1.-smoothstep(.25,.76,length(fwidth(grain)));
+          diffuseColor.rgb*=1.+fade*.092*sin(grain.x*6.28)*sin(grain.y*6.28);
           metalnessFactor=arm.b;
           #include <normal_fragment_maps>
         }`);
@@ -344,7 +409,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       if (w < .0001 && !t[n]) { delete a.w[n]; a.rate[n] = 0; }
     }
     const yaw = e.yaw - (a.yaw ?? e.yaw); a.yaw = e.yaw;
-    a.turn = clamp(a.turn-Math.atan2(Math.sin(yaw),Math.cos(yaw)), -.84,.84)*Math.exp(-dt*(sp>.3?13:6));
+    a.turn = studio ? 0 : clamp(a.turn-Math.atan2(Math.sin(yaw),Math.cos(yaw)), -.84,.84)*Math.exp(-dt*(sp>.3?13:6));
     spring(a,a,"drive",clamp((f-(a.forward ?? f))*.056,-.14,.19),dt);
     spring(a,a,"forward",f,dt,18);
     spring(a,a,"speed",sp,dt);
@@ -454,7 +519,13 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[10].subVectors(bind[10],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
-    if (studio) world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*.64,-.37,.37)));
+    if (studio) {
+      const t = e.studioTime ?? 0, glance = Math.sin(t*.84);
+      const blink = Math.abs((t + 1.43) % 4.31 - 2.15);
+      expression.value.set(Math.max(0, 1 - blink * 8.6), .00068*Math.tanh(5*glance));
+      world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*(.7+.19*glance),-.42,.42)+.04*glance));
+      world[5].multiply(qb.setFromAxisAngle(X,.023*Math.sin(t*1.32)));
+    }
     const cheek = a.ads*(1-blocked)*(1-slide)*(1-mantle);
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
@@ -471,7 +542,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
     if (studio) {
-      const shift = .012 - .022 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
+      const shift = .016 - .037 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
       for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
     }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
@@ -643,7 +714,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }
 
   return {
-    group, mesh, actors,
+    group, mesh, actors, portrait, feet: [pos[12],pos[20]],
     fire(id) { const a = actors.get(id); if (a) { a.recoil = 1; a.flash = .05; } },
     hurt(id, dx = 0, dz = 0) {
       const a = actors.get(id); if (!a) return;

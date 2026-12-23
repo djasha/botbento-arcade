@@ -253,11 +253,18 @@ def kit(i, body, far):
 
         def shaft(u, t):
             a = math.tau * (u - 0.5)
-            h = 0.215 - 0.148 * t
-            r = 0.065 - 0.009 * t + 0.005 * math.exp(-(((t - 0.09) / 0.08) ** 2))
-            return (side * 0.089 + r * math.sin(a), h, -0.037 + 0.008 * t + r * 1.11 * math.cos(a))
+            # Roll the padded top inward to meet the trouser leg and taper
+            # into the original suede vamp at the ankle.
+            if far:
+                h, r = [(217, 64), (148, 64), (75, 53)][round(2*t)]
+            else:
+                h, r = [(209, 40), (218, 66), (210, 70), (191, 65),
+                        (160, 63), (138, 61), (119, 64), (97, 60), (70, 51)][round(8*t)]
+            r += 2 * math.sin(3*a + 8*t) + 1.5 * math.cos(7*a - 5*t)
+            return (side * .089 + .001*r*math.sin(a), h*.001,
+                    -.037 + .012*t + .00111*r*math.cos(a))
 
-        grid(2 if far else 5, 8 if far else 20, (320, 192), shaft, arm + 4, True)
+        grid(2 if far else 8, 8 if far else 18, (320, 192), shaft, arm + 4, True)
     # Place the front patch below the longer point of Dima’s scarf.
     chest = 1.282 if i == 1 else 1.365
     for side, width, height, y0 in [(1, 0.109, 0.054, chest), (-1, 0.20, 0.08, 1.345)]:
@@ -359,7 +366,7 @@ def three(v):
     return np.array([v.x, v.z, -v.y])
 
 
-def avatar(src, i, portrait, bind):
+def avatar(src, i, portrait, bind, expression):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = src / "av" / CAST[i][portrait]
     bpy.ops.import_scene.fbx(filepath=str(next(path.glob("*.fbx"))), use_image_search=False, use_anim=False)
@@ -382,6 +389,19 @@ def avatar(src, i, portrait, bind):
         w[:, 5] = np.clip((head[:, 1] - 1.48) / 0.105, 0, 1)
         w[:, 3] = 1 - w[:, 5]
         v = head
+        for vertex in mesh.vertices:
+            blink = gaze = 0.
+            for group in vertex.groups:
+                bone = obj.vertex_groups[group.group].name[6:]
+                if bone.endswith("BlinkTop"):
+                    blink += group.weight
+                elif bone.endswith("BlinkBottom"):
+                    blink -= .6 * group.weight
+                elif bone in ("LEye", "REye"):
+                    gaze += group.weight
+            if blink or gaze:
+                v[vertex.index, 1] -= .0024 * blink
+                expression[tuple(np.round(v[vertex.index], 5))] = (blink, gaze)
     else:
         for vtx in mesh.vertices:
             for g in vtx.groups:
@@ -471,7 +491,40 @@ def avatar(src, i, portrait, bind):
     return v[ids] * 1000, remap.reshape(-1, 3), np.vstack(coords), w[ids]
 
 
-def emit(writer, mat, moves, name, parts):
+def surface_data(writer, vertices, normals, faces, expression):
+    """Bake short-range occlusion on the joined kit. Keep the eyelid and
+    eyeball weights as two extra bytes rather than adding facial joints."""
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons(vertices.tolist(), faces.tolist(), all_triangles=True)
+    rays = []
+    for j in range(36):
+        y = (j + .5) / 18 - 1
+        r = math.sqrt(1 - y*y)
+        rays.append(Vector((r * math.sin(j*2.4), y, r * math.cos(j*2.4))))
+    fields = {}
+    for point, normal in zip(vertices, normals):
+        key = tuple(np.round(point, 5))
+        n = Vector(normal)
+        origin = Vector(point) + n * .002
+        shade = 0.
+        for ray in rays:
+            cosine = ray.dot(n)
+            if cosine > 0:
+                dist = tree.ray_cast(origin, ray, .115)[3]
+                if dist is not None:
+                    shade += cosine * (1 - dist / .115)
+        blink, gaze = expression.get(key, (0, 0))
+        fields[key] = (max(.42, 1 - shade * .081), .5 + .5 * blink, gaze)
+    # Match the writer's welded position order before meshopt reorders it.
+    attrs = writer.j["meshes"][-1]["primitives"][0]["attributes"]
+    accessor = writer.j["accessors"][attrs["POSITION"]]
+    offset = writer.j["bufferViews"][accessor["bufferView"]]["byteOffset"]
+    pos = np.frombuffer(writer.bin, "<f4", accessor["count"]*3, offset).reshape(-1, 3).astype(float)
+    data = np.array([fields.get(tuple(v), (1, .5, 0)) for v in np.round(pos, 5)])
+    attrs["_DETAIL"] = writer.accessor(np.uint8(np.rint(data * 255)), "VEC3", 5121, True)
+
+
+def emit(writer, mat, moves, name, parts, expression):
     vertices = []
     normals = []
     coords = []
@@ -536,6 +589,7 @@ def emit(writer, mat, moves, name, parts):
         moves["parents"],
         inv,
     )
+    surface_data(writer, np.vstack(vertices), np.vstack(normals), faces, expression)
     if shared:
         writer.j["skins"] = shared
         writer.j["nodes"][prev:] = writer.j["nodes"][-1:]
@@ -553,6 +607,7 @@ def build(source, out, work, pack, reuse):
                 src / "av",
                 work,
                 src / "hands",
+                out,
             ],
             check=True,
         )
@@ -560,7 +615,8 @@ def build(source, out, work, pack, reuse):
     writer = glb.Writer()
     mat = writer.material("operator", str(work / "diff.webp"), str(work / "nor.webp"))
     for i in range(4):
-        meshes = [avatar(src, i, h, np.array(moves["bind"])) for h in (False, True)]
+        expression = {}
+        meshes = [avatar(src, i, h, np.array(moves["bind"]), expression) for h in (False, True)]
         for far in (False, True):
             parts = []
             for data, budget in zip(meshes, (1690, 716) if far else (11500, 5400)):
@@ -569,7 +625,7 @@ def build(source, out, work, pack, reuse):
             parts.append(scarf(i, far))
             parts.append(kit(i, meshes[0], far))
             parts.extend(cuff(i, np.array(moves["bind"]), wrist, far) for wrist in (9, 17))
-            emit(writer, mat, moves, "look" + str(i) + ("_far" if far else ""), parts)
+            emit(writer, mat, moves, "look" + str(i) + ("_far" if far else ""), parts, expression)
     bake_grips(writer, src, work)
     raw = str(work / "operator_raw.glb")
     writer.save(raw)

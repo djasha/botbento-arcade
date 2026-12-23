@@ -73,7 +73,7 @@ def woven(tile, kind, rng):
     tile[:, :, 8] = 0.88
 
 
-def uniform(i, key, rgba, nor, rng):
+def uniform(i, key, rgba, nor, spec, rng):
     h, w = rgba.shape[:2]
     # Replace the tapes and sleeve badges on both colour and relief maps.
     if key in ("body", "helmet"):
@@ -90,7 +90,7 @@ def uniform(i, key, rgba, nor, rng):
             # The rear carrier has a second, inverted name tape under the collar.
             cuts.append((241, 182, 270, 192, 0, 18))
         for x, y, r, b, dx, dy in cuts:
-            for a in (rgba, nor):
+            for a in (rgba, nor, spec):
                 a[y * h // 512 : b * h // 512, x * w // 512 : r * w // 512] = a[
                     (y + dy) * h // 512 : (b + dy) * h // 512, (x + dx) * w // 512 : (r + dx) * w // 512
                 ]
@@ -106,13 +106,16 @@ def uniform(i, key, rgba, nor, rng):
         ([62, 79, 69], [110, 91, 66]),
     ][i]
     y, x = np.indices((h, w))
+    x, y = x * 1024 / w, y * 1024 / h
     vest = (x > 310) & (x < 714) & (y < 735) if key == "body" else np.ones((h, w), bool)
     dye = np.where(vest[:, :, None], webbing, shirt)
     field = sum(
         cv2.resize(rng.normal(size=(s, s)), (w, h), interpolation=cv2.INTER_CUBIC) * a
-        for s, a in [(26 + i * 2, 1), (66, 0.54), (156, 0.32)]
+        for s, a in [(22 + i * 2, 1), (52, 0.42), (132, 0.21)]
     )
-    pattern = np.select([field > 0.92, field < -0.68], [1.18, 0.81], 1.0)
+    pattern = np.select([field > 1.34, field > .46, field < -.73], [1.31, 1.12, .76], .95)
+    # Add a second ink with a different hue in the lightest printed islands.
+    dye[(field > 1.34) & ~vest] += [10, 6, -2]
     value *= np.where(vest, 1.0, pattern)
     if key == "equipment":
         value = (blur(8) + 0.8 * (lum - blur(1.7))) / 116
@@ -121,9 +124,15 @@ def uniform(i, key, rgba, nor, rng):
         boots = (y > 873) & (abs(x - 512) > 98) & (abs(x - 512) < 300)
         dye[boots] = [[84, 68, 51], [101, 75, 52], [42, 40, 38], [72, 55, 41]][i]
         value[boots] = lum[boots] / 136
+        dust = np.clip((y - 932) / 92, 0, 1) * boots
+        dye += np.int32(dust[..., None] * [20, 17, 13])
+        value *= 1 + .085 * np.exp(-((y - 798) / 38)**2) * ~vest
+        spec[boots] = np.where(y[boots] > 995, 0, 64)
         if i == 3:
             skin = (rgb[:, :, 0] - rgb[:, :, 1] > 24) & (y > 648)
             dye[skin] = [146, 96, 69]
+            value[skin] = lum[skin] / 128
+            spec[skin] = 77
             rgba[skin, 3] = 90
     rgba[:, :, :3] = np.clip(value[:, :, None] * dye, 0, 255)
 
@@ -164,19 +173,51 @@ def trims(i):
     cloth[shaft & ((v < 22) | (abs(u - 52) < 5) | (u > 220)), :3] *= 0.58
     cloth[shaft & ((v == 15) | (u == 60)) & ((x + y) % 9 < 6), :3] *= 1.6
     ring = np.hypot(u - 44, v % 36 - 18)
-    cloth[shaft & (ring < 10), :3] = 36
-    cloth[shaft & (abs(ring - 8) < 1.5), :3] = 135
-    lace = np.minimum(abs((v + 0.41 * u) % 36 - 18), abs((v - 0.41 * u) % 36 - 18))
+    cloth[shaft & (ring < 10), :3] = 24
+    cloth[shaft & (abs(ring - 7) < 1.5), :3] = 85
+    lace = np.minimum(abs((v + 0.413 * u) % 36 - 18), abs((v - 0.413 * u) % 36 - 18))
     cloth[shaft & (u < 45) & (lace < 6), :3] = 26
-    cloth[shaft & (u < 45) & (lace < 3), :3] = leather * 1.32
+    cord = shaft & (u < 45) & (lace < 3.4)
+    cloth[cord, :3] = leather * (1.08 + .12*np.sin(x[cord]*2.2 + y[cord]))[:, None]
+    # Model the crimp of the leather, bevelled eyelets and round cord.
+    fold = np.sin(.127*y + .9*np.sin(.063*x)) + .46*np.sin(.23*y + x*.046)
+    cloth[shaft, :3] *= (1 + .083*fold[shaft])[:, None]
+    height = fold*1.6 + 3*(u < 53) + 4*(v < 48) + .23*thread
+    height += 2.8*np.exp(-((ring-7)/1.55)**2) - 4*(ring < 5)
+    height += (u < 45)*6*np.exp(-(lace/3.4)**2)
+    dy, dx = np.gradient(cv2.GaussianBlur(height, (5,5), 1))
+    surface = np.full((512,512,3), [128,128,210], np.uint8)
+    surface[shaft, :2] = np.clip(128 + 60*np.stack([-dx[shaft],dy[shaft]],1),0,255)
+    surface[shaft, 2] = 161
+    surface[shaft & (abs(ring-7)<2),2] = 84
+    surface[cord,2] = 202
     cloth[:, :, :3] += thread[:, :, None]
-    return Image.fromarray(np.uint8(np.clip(cloth, 0, 255)))
+    return Image.fromarray(np.uint8(np.clip(cloth, 0, 255))), Image.fromarray(surface)
 
 
-def paint(src, out, hands):
+def portrait(i, rgba, nor):
+    # Common Rocketbox iris island, except for the cap model.
+    size = rgba.shape[0]
+    u, v = ((72.5, 275) if i == 3 else (101, 358))
+    y, x = np.indices((size, size), dtype=np.float32) * (384 / size)
+    r = np.hypot(x - u, y - v)
+    eye = r < 17
+    ring = np.exp(-((r - 5.85) / .77)**2)
+    shade = .88 - .29 * ring - .24 * np.clip((v - y + 1) / 7, 0, 1)
+    rgba[eye, :3] = rgba[eye, :3] * shade[eye, None]
+    nor[eye, 2] = 52
+    # Encode hair apart from skin, including the opaque base below the cards.
+    dark = rgba[:, :, 0] < 88
+    hair = (y < 44) | (y > 292) | ((abs(x - 192) > 84) & (y < 116))
+    hair &= ~eye & (dark | (i < 2))
+    rgba[hair, 3] = 105
+    rgba[hair, :3] = rgba[hair, :3] * .91
+
+
+def paint(src, out, hands, dest):
     rng = np.random.default_rng(901)
     atlas = Image.new("RGBA", (4096, 4096), (50, 50, 50, 128))
-    normals = Image.new("RGB", atlas.size, (128, 128, 255))
+    normals = Image.new("RGB", atlas.size, (128, 128, 200))
     for i, (body, head) in enumerate(CAST):
         keys = ["body", "equipment", "head", "scarf", "trim"] + [
             ["opacity"],
@@ -184,13 +225,17 @@ def paint(src, out, hands):
             ["helmet", "combat_knife"],
             ["pistol"],
         ][i]
+        hd = Image.new("RGB", (4096, 2048))
+        relief = Image.new("RGB", hd.size)
         for key in keys:
             x, y, w, h = TILES[key]
             at = (x + i % 2 * 2048, y + i // 2 * 2048)
             if key in ("scarf", "trim"):
                 # One of the two fabric charts is available for the wrist welt.
                 if (key == "scarf") == (i == 0):
-                    atlas.paste(trims(i), at)
+                    colour, finish = trims(i)
+                    atlas.paste(colour, at)
+                    normals.paste(finish, at)
                     continue
                 a = np.zeros((512, 512, 9))
                 woven(a, "tatreez" if key == "trim" else "keffiyeh", rng)
@@ -198,12 +243,17 @@ def paint(src, out, hands):
                 rgba = np.uint8(np.clip(np.dstack([rgb, np.full((h, w), 0.5)]) * 255, 0, 255))
                 nor = np.uint8(a[:, :, 4:7] * 255)
             else:
+                if key in ("head", "body"):
+                    w = h = 2048
                 folder = src / (head if key in ("head", "opacity") else body)
                 path = next(folder.glob("*_" + key + "_color*.tga"))
                 rgba = np.array(Image.open(path).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS))
                 nor = np.full((h, w, 3), [128, 128, 255], dtype=np.uint8)
                 if key == "opacity":
-                    rgba[:, :, 3] = np.rint(rgba[:, :, 3] * 0.36)
+                    # Preserve the fine flyaways in the source alpha when downsampling.
+                    alpha = rgba[:, :, 3].astype(np.float32)/255
+                    rgba[:, :, 3] = np.rint(77 * alpha ** .74)
+                    nor[:, :, 2] = 145
                 else:
                     rgba[:, :, 3] = 90 if key == "head" else 128
                     nor = np.array(
@@ -211,10 +261,29 @@ def paint(src, out, hands):
                         .convert("RGB")
                         .resize((w, h))
                     )
+                    # Store perceptual roughness instead of redundant tangent Z.
+                    spec = np.array(Image.open(next(folder.glob("*_" + key + "_specular.tga")))
+                                    .convert("L").resize((w, h)), np.float32)
                     if key in ("body", "equipment", "helmet"):
-                        uniform(i, key, rgba, nor, rng)
+                        uniform(i, key, rgba, nor, spec, rng)
+                    if key == "head":
+                        nor[:, :, 2] = np.clip(163 - .77 * spec, 111, 158)
+                        portrait(i, rgba, nor)
+                    else:
+                        rough = np.clip(215 - .88 * spec, 81, 218)
+                        nor[:, :, 2] = rough
+                    if key in ("head", "body"):
+                        origin = (0 if key == "head" else 2048, 0)
+                        hd.paste(Image.fromarray(rgba[:, :, :3]), origin)
+                        relief.paste(Image.fromarray(nor), origin)
+                        rgba = cv2.resize(rgba, (1024, 1024), interpolation=cv2.INTER_AREA)
+                        nor = cv2.resize(nor, (1024, 1024), interpolation=cv2.INTER_AREA)
+            if key in ("scarf", "trim"):
+                nor[:, :, 2] = 220
             atlas.paste(Image.fromarray(rgba), at)
             normals.paste(Image.fromarray(nor), at)
+        hd.save(dest / f"look{i}.webp", quality=[79, 81, 84, 82][i], method=5)
+        relief.save(dest / f"look{i}_surface.webp", quality=[73, 72, 71, 65][i], method=5)
     atlas.save(out / "diff.webp", quality=84, method=5)
     normals.resize((3072, 3072)).save(out / "nor.webp", quality=79, method=5)
     field = Image.new("RGB", (1280, 1280))

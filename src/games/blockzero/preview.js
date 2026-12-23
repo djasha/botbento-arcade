@@ -5,7 +5,7 @@ import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
 import { cleanBuild } from "./weapons.js";
-import { gunModel, canStream } from "./assets.js";
+import { gunModel, canStream, fileUrl } from "./assets.js";
 
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
@@ -15,34 +15,81 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   lamp(0xfff0dc, 5.2, -2.4, 3, 2.4); lamp(0xbfd8e6, 1.9, 2.5, .6, 3); lamp(0x6fe4dc, 6, 3, 1.4, -2.6); lamp(0xff9a4a, 5, -3, .4, -2.4);
   // A dark studio replaces the scenery: a soft pool of light behind the model and
   // broad panels on the wall, leaning like the slash in the wordmark.
-  const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { at }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;varying vec2 u;
+  const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { at, softness: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;uniform float softness;varying vec2 u;
     float lamp(vec2 p,vec2 c){p-=c;return exp(-dot(p,p)*6.);}
-    void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.)),pool=exp(-r*r*7.),s=(p.x-p.y*.51)*3.4,f=fract(s),w=fwidth(s);
+    void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.)),pool=exp(-r*r*7.),s=(p.x-p.y*.51)*3.4,f=fract(s),w=fwidth(s)+softness;
       float seam=smoothstep(w*2.,w*.5,min(f,1.-f)),face=mix(.88,1.12,f)*(1.+.07*sin(floor(s)*2.4));
       vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)*face;c=c*(1.-.45*seam)+vec3(.03,.045,.05)*smoothstep(w*4.,w*2.,abs(f-w*3.))*pool;
       c+=(vec3(.20,.095,.02)*lamp(p,vec2(-.55,-.35))+vec3(.01,.12,.115)*lamp(p,vec2(.6,.3)))*.34*face;
       gl_FragColor=vec4(c,1.);}` });
   let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null, kick = 1;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(5,5), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { soles: { value: new THREE.Vector4() } },
+    vertexShader: `varying vec2 p;void main(){ p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `varying vec2 p;uniform vec4 soles;
+      float contact(vec2 q){
+        q.y=sign(q.y)*max(abs(q.y)-.061,0.);
+        q*=vec2(14.,10.);
+        return .78*exp(-dot(q,q))+.35*exp(-dot(q,q)*.27);
+      }
+      void main(){
+        float pool=exp(-dot(p,p)*.69);
+        float shadow=min(.96,contact(p-soles.xy)+contact(p-soles.zw)+.22*exp(-dot(p,p)*5.));
+        gl_FragColor=vec4(vec3(.103,.123,.139)*(1.-shadow),max(pool,shadow));
+      }`
+  }));
+  floor.rotation.x=-Math.PI/2;
+  floor.position.y=-.925;
+  scene.add(floor);
+  const loader = new THREE.TextureLoader();
+  let selection = -1;
+  async function portrait(id) {
+    if (selection === id) return;
+    selection = id;
+    const u = ops?.portrait;
+    if (!u) return;
+    for (const slot of [u.uPortrait,u.uRelief]) { slot.value?.dispose(); slot.value=null; }
+    u.uBlend.value=0;
+    if (id<0 || !canStream() || !pack?.operator) return;
+    const pair = await Promise.allSettled(["","_surface"].map(suffix =>
+      loader.loadAsync(fileUrl("weapons/look"+id+suffix+".webp"))));
+    if (selection!==id || pair.some(t=>t.status==="rejected") || u.uPortrait.value) {
+      pair.forEach(t=>t.value?.dispose());
+      return;
+    }
+    for (const {value:t} of pair) { t.flipY=false; t.anisotropy=8; }
+    u.uPortrait.value=pair[0].value;
+    u.uPortrait.value.colorSpace=THREE.SRGBColorSpace;
+    u.uRelief.value=pair[1].value;
+  }
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {
     gun?.dispose(); gun?.root.removeFromParent(); gun = null; stand.clear();
     gun = buildGun(pack, want.weapon, cleanBuild(want.weapon, want.build), { camo: want.camo, rig }); gun.root.visible = true; stand.add(gun.root); stand.rotation.set(0, 0, 0); stand.updateMatrixWorld(true); box.setFromObject(gun.root); box.getCenter(center); box.getSize(size); gun.root.position.sub(center);
   }
   function show(next) {
-    want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; return; }
+    want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; portrait(-1); key=""; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: { material: backdrop, at }, scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
     const id = next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : "op" + next.look;
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
-    scene.environmentIntensity = next.weapon ? 1.5 : .73;
-    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [3.15, 1.14, 3.4, .9];
+    scene.environmentIntensity = next.weapon ? 1.5 : .92;
+    const powers = next.weapon ? [5.2, 1.9, 6, 5] : [2.84, 1.41, 1.76, .78];
     lights.forEach((light, i) => { light.intensity = powers[i]; });
+    lights[0].color.setHex(next.weapon ? 0xfff0dc : 0xfff8ee);
+    lights[2].color.setHex(next.weapon ? 0x6fe4dc : 0xc3dbff);
+    lights[3].color.setHex(next.weapon ? 0xff9a4a : 0xffe0c3);
+    backdrop.uniforms.softness.value=next.weapon ? 0 : .009;
+    floor.visible=!next.weapon;
     lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2);
     if (next.weapon) {
+      portrait(-1);
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
       gun?.dispose(); gun?.root.removeFromParent(); gun = null; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
+      portrait(next.look);
       pose = { id: 0, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: "bx14", fit: { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
     }
   }
@@ -50,8 +97,14 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     if (!want) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
     else if (ops) {
+      if (ops.portrait.uPortrait.value) ops.portrait.uBlend.value=Math.min(1,ops.portrait.uBlend.value+dt*5);
+      pose.studioTime=motion ? time : 0;
       pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
       ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
+      floor.rotation.order="YXZ";
+      floor.rotation.y=pose.yaw+Math.PI;
+      const [left,right]=ops.feet;
+      floor.material.uniforms.soles.value.set(left.x,-left.z-.068,right.x,-right.z-.068);
       const centerY = .97 - framing * .5;
       camera.position.set(0, centerY + .29, fit(.95, framing, camera.aspect)); camera.lookAt(0, centerY, 0);
     }
@@ -67,5 +120,5 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   };
   addEventListener("wheel", zoom, { passive: true });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); ops?.dispose(); backdrop.dispose(); } };
+  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }
