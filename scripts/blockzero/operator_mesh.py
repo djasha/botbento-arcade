@@ -1290,14 +1290,10 @@ def wardrobe(out,work,joint,parent,pack,src):
     sleeve_colours=np.load(src/"sleeves.npy")
     for i in range(4):
         with np.load(src/f"person{i}.npz") as file: model=dict(file)
-        for lod in ("","_far","_head"):
-            far=lod=="_far"; head=lod=="_head"
-            if head:
-                k=Kit(); k.weights=[]; k.colours=[]
-            else: k=hardware(i,far)
+        for lod in ("","_far"):
+            far=lod=="_far"; k=hardware(i,far)
             k.sleeve=sleeve_colours[i]; k.drape=folds
-            parts=[("face",1070,0),("eyes",166,0)] if head else [("shirt",3480,638),("pants",2780,485)]
-            for key,near,low in parts:
+            for key,near,low in (("shirt",3480,638),("pants",2780,485)):
                 clothing(k,i,model,key,low if far else near)
             v,n,uv,f,ao=k.bake()
             if len(f)>(3500 if far else 18000):

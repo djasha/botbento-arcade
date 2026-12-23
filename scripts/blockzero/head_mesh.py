@@ -144,7 +144,7 @@ def line(p):
 
 def flap(m):
     """Millimetres each point of the ears stands off the side of the skull. Negative elsewhere."""
-    v = np.concatenate([m["v"], m["v"][m["tri"]].mean(1)]); back = v[(v[:, 2] > -52) & (v[:, 2] < -24)]; at = np.arange(1600, 1780, 8.); wide = np.array([np.abs(back[np.abs(back[:, 1] - y) < 9, 0]).max() for y in at]); return lambda p: np.where((p[..., 2] > -30) & (p[..., 2] < 44) & (p[..., 1] < 1724), np.abs(p[..., 0]) - np.interp(p[..., 1], at, wide) - 1.5, -9.)
+    v = np.concatenate([m["v"], m["v"][m["tri"]].mean(1)]); back = v[(v[:, 2] > -52) & (v[:, 2] < -24)]; at = np.arange(1600, 1780, 8.); wide = np.array([np.abs(back[np.abs(back[:, 1] - y) < 9, 0]).max() for y in at]); over = np.abs(v[(np.abs(v[:, 1] - 1724) < 7) & (np.abs(v[:, 2] - 8) < 30), 0]).max(); return lambda p: np.where((p[..., 2] > -30) & (p[..., 2] < 40) & (p[..., 1] < 1716) & (p[..., 1] > 1634), np.abs(p[..., 0]) - np.maximum(np.interp(p[..., 1], at, wide) + 2, over - 4), -9.)
 
 
 class Surface:
@@ -297,18 +297,18 @@ def shells(m, inside, heights, pitch):
     # Stubble is laid on by the dominant axis, in tiles that stay inside the atlas.
     corner = m["uv"][keep]; q = v[back]; flat = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); ax = np.abs(flat).argmax(1); two = np.stack([np.take_along_axis(q, np.array([[2, 0, 0]])[:, ax].T[:, None], 2)[..., 0], np.take_along_axis(q, np.array([[1, 2, 1]])[:, ax].T[:, None], 2)[..., 0]], -1) / pitch
     two = two - np.floor(two.min(1, keepdims=True)); two = np.clip(two, 0, 1.6) / 1.6; uv = two * [W - 8, H - 8] + [x + 4, y + 4]
-    for j, h in enumerate(heights): out.append(dict(v=v + n * (h * (.35 + .65 * edge))[:, None], n=n, tri=back, corner=uv, c=np.full((len(v), 3), .55 + .45 * (j + 1) / len(heights)), cut=j / max(1, len(heights) - 1) if len(heights) > 1 else .3))
+    for j, h in enumerate(heights): out.append(dict(v=v + n * (h * (.35 + .65 * edge))[:, None], n=n, tri=back, corner=uv, c=np.full((len(v), 3), .55 + .45 * (j + 1) / len(heights)) * (.85 + .3 * np.random.default_rng(j).random((len(v), 1))), cut=j / max(1, len(heights) - 1) if len(heights) > 1 else .3))
     return out
 
 
-def eyes(base_v, place, m, sheet):
+def eyes(base_v, place, m, sheet, far=False):
     """Two eyeballs: a front cap with a raised cornea, shaded by the lids."""
     out = []
     for s, group in ((1, sheet["l"]), (-1, sheet["r"])):
-        p = place(base_v[group]); c = (p.max(0) + p.min(0)) / 2; r = (p.max(0) - p.min(0))[:2].mean() / 2; rings, seg = 9, 22; ang = np.radians(np.array([0, 9, 17, 23, 29, 38, 50, 65, 82, 98])[:rings + 1]); a = np.arange(seg) / seg * 2 * np.pi
+        p = place(base_v[group]); c = (p.max(0) + p.min(0)) / 2; r = (p.max(0) - p.min(0))[:2].mean() / 2; steps = [0, 17, 29, 60, 98] if far else [0, 9, 17, 23, 29, 38, 50, 65, 82, 98]; rings, seg = len(steps) - 1, 8 if far else 22; ang = np.radians(np.array(steps)); a = np.arange(seg) / seg * 2 * np.pi
         aim = unit(np.array([-s * .045, -.012, 1.])); turn = np.stack([unit(np.cross([0, 1, 0], aim)), unit(np.cross(aim, np.cross([0, 1, 0], aim))), aim]); q = np.array([[np.sin(t) * np.cos(b), np.sin(t) * np.sin(b), np.cos(t)] for t in ang for b in a]) @ turn; bulge = 1 + .055 * np.repeat(smooth(26, 8, np.degrees(ang)), seg); v = c + q * r * bulge[:, None]; tri = [[i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + j] for i in range(rings) for j in range(seg)] + [[i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j] for i in range(rings) for j in range(seg)]
         tri = np.array(tri); tri = tri[:, [0, 2, 1]] if np.cross(v[tri[60, 1]] - v[tri[60, 0]], v[tri[60, 2]] - v[tri[60, 0]]) @ q[tri[60, 0]] < 0 else tri; x, y, W, H = TILES["eye"]; polar = np.repeat(np.degrees(ang), seg) / 98; uv = np.stack([np.cos(np.tile(a, rings + 1)) * polar, -np.sin(np.tile(a, rings + 1)) * polar], 1) * .5 + .5
-        n = unit(q); shade = occlusion(v, n, m["v"], m["tri"], 16, 64); shade = np.clip(shade * 1.5, .16, 1) * np.clip(1 - .35 * smooth(.15, .75, q[:, 1]), 0, 1); out.append(dict(v=v, n=n, tri=tri, uv=uv * [W - 8, H - 8] + [x + 4, y + 4], c=np.repeat(shade[:, None], 3, 1) * [1, .97, .95]))
+        n = unit(q); shade = occlusion(v, n, m["v"], m["tri"], 16, 64); shade = np.clip(shade * 1.35, .12, 1) * np.clip(1 - .5 * smooth(.05, .55, q[:, 1]), 0, 1); out.append(dict(v=v, n=n, tri=tri, uv=uv * [W - 8, H - 8] + [x + 4, y + 4], c=np.repeat(shade[:, None], 3, 1) * [1, .97, .95]))
     return out
 
 
@@ -322,24 +322,38 @@ def corners(part, kind):
     t = part["tri"]; uv = part["corner"] if "corner" in part else part["uv"] if part["uv"].ndim == 3 else part["uv"][t]; c = part["c"][t] if "c" in part else np.ones((*t.shape, 3)); return np.concatenate([part["v"][t], part["n"][t], uv, c, np.full((*t.shape, 1), kind)], -1).reshape(-1, 12)
 
 
+def tie(knot):
+    """The band round a ponytail."""
+    a, b = np.meshgrid(np.linspace(0, 2 * np.pi, 15), np.linspace(0, 2 * np.pi, 7), indexing="ij"); n = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1).reshape(-1, 3); q = np.stack([10.5 * np.cos(a), 10.5 * np.sin(a), a * 0], -1).reshape(-1, 3) + n * [3.4, 3.4, 5]
+    t = np.radians(-22); R = np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]]); k = (np.arange(14)[:, None] * 7 + np.arange(6)).ravel(); x, y, W, H = TILES["plain"]
+    return dict(v=q @ R.T + knot + [0, 0, -3], n=n @ R.T, tri=np.concatenate([np.stack([k, k + 7, k + 1], 1), np.stack([k + 1, k + 7, k + 8], 1)]), uv=np.full((len(q), 2), [x + W / 2, y + H / 2]), c=np.full((len(q), 3), [.30, .05, .07]))
+
+
 def assemble(i, base, targets, packs):
-    """Everything on one neck. Returns the skin (for painting) and the near corners."""
-    from head_paint import beard
-    who = PEOPLE[i]; v, place, _ = shape(base, targets, who); skin = face(base, v, place, who); sys_ = Path(packs) / "makehuman_system_assets"; parts = [corners(skin, SKIN)]
-    groups = base["eyes"]; parts += [corners(e, EYE) for e in eyes(v, place, skin, groups)]
-    from head_paint import TONES
-    q, tri, uv = fit(sys_ / f"eyelashes/eyelashes{TONES[i]['lash']:02d}", v); q = place(q); above = q[tri].mean(1)[:, 1] > np.median(q[:, 1]); tri, uv = tri[above], uv[above]; x, y, W, H = TILES["lash"]; lo, hi = lash_box(uv); parts.append(corners(dict(v=q, n=unit(normals(q, tri) * 0 + [0, .7, .7]), tri=tri, uv=((uv - lo) / (hi - lo) * [1, -1] + [0, 1]) * [W, H] + [x, y]), LOCK))
-    q, tri, uv = fit(sys_ / f"eyebrows/eyebrow{TONES[i]['brow']:03d}", v); skin["brow"] = place(q), tri, uv
+    """Everything on one neck. Returns the skin (for painting) and its near corners."""
+    from head_paint import TONES, beard
+    who = PEOPLE[i]; v, place, _ = shape(base, targets, who); skin = face(base, v, place, who); skin["body"] = v, place; sys_ = Path(packs) / "makehuman_system_assets"; parts = [corners(skin, SKIN)] + [corners(e, EYE) for e in eyes(v, place, skin, base["eyes"])]
+    q, tri, uv = fit(sys_ / f"eyelashes/eyelashes{TONES[i]['lash']:02d}", v); q = place(q); above = q[tri].mean(1)[:, 1] > np.median(q[:, 1]); tri, uv = tri[above], uv[above]; x, y, W, H = TILES["lash"]; lo, hi = lash_box(uv); skin["lash"] = lo, hi
+    parts.append(corners(dict(v=q, n=np.tile(unit(np.array([0, 1., 1.])), (len(q), 1)), tri=tri, uv=((uv - lo) / (hi - lo) * [1, -1] + [0, 1]) * [W, H] + [x, y]), LOCK)); q, tri, uv = fit(sys_ / f"eyebrows/eyebrow{TONES[i]['brow']:03d}", v); skin["brow"] = place(q), tri, uv
     if STYLES[i]:
         h, knot = STYLES[i](skin, who); parts.append(corners(h, LOCK))
-        if knot is not None:  # The tie.
-            a, b = np.meshgrid(np.linspace(0, 2 * np.pi, 15), np.linspace(0, 2 * np.pi, 7), indexing="ij"); n = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1).reshape(-1, 3); q = np.stack([10.5 * np.cos(a), 10.5 * np.sin(a), a * 0], -1).reshape(-1, 3) + n * [3.4, 3.4, 5]; tilt = np.radians(-22); R = np.array([[1, 0, 0], [0, np.cos(tilt), -np.sin(tilt)], [0, np.sin(tilt), np.cos(tilt)]]); k = (np.arange(14)[:, None] * 7 + np.arange(6)).ravel(); tri = np.concatenate([np.stack([k, k + 7, k + 1], 1), np.stack([k + 1, k + 7, k + 8], 1)]); x, y, W, H = TILES["plain"]; parts.append(corners(dict(v=q @ R.T + knot + [0, 0, -3], n=n @ R.T, tri=tri, uv=np.full((len(q), 2), [x + W / 2, y + H / 2]), c=np.full((len(q), 3), [.30, .05, .07])), SKIN))
+        if knot is not None: parts.append(corners(tie(knot), SKIN))
     else:
-        ear = flap(skin)(skin["v"]); crop = np.where(ear > 0, -9, line(skin["v"]))
-        for s in shells(skin, crop, [.9, 2.0], 17.): parts.append(corners(s, SHELL))
+        ear = flap(skin)(skin["v"])
+        for s in shells(skin, np.where(ear > 0, -9, line(skin["v"])), [.9, 2.0], 17.): parts.append(corners(s, SHELL))
         if i == 2:
             for s in shells(skin, np.where(ear > -3, -9, beard(skin["v"])), [1.0, 2.4, 3.8], 19.): parts.append(corners(s, SHELL))
-    skin["lash"] = lo, hi; print(who["name"], "triangles:", [len(q) // 3 for q in parts]); return skin, np.concatenate(parts)
+    print(who["name"], "triangles:", [len(q) // 3 for q in parts]); return skin, np.concatenate(parts)
+
+
+def distant(i, base, skin, work, count=760):
+    """The same head for the far body: simplified skin, plain eyes and a few broad locks."""
+    import os, subprocess
+    flat = np.concatenate([skin["v"][skin["tri"]], skin["n"][skin["tri"]], skin["uv"]], -1).reshape(-1, 8); _, first, back = np.unique(np.round(flat * [50, 50, 50, 0, 0, 0, 8, 8]).astype(np.int64), axis=0, return_index=True, return_inverse=True); rows = flat[first]; box = np.abs(rows[:, 0]) < 52
+    job, done = work + "/simplify.json", work + "/simplified.json"; json.dump(dict(position=np.round(rows[:, :3], 3).ravel().tolist(), attribute=np.round(np.concatenate([rows[:, 3:6], rows[:, 6:8] / 1280], 1), 4).ravel().tolist(), weights=[6, 6, 6, 40, 40], index=np.asarray(back).reshape(-1).tolist(), triangles=count), open(job, "w")); subprocess.run(["node", os.path.dirname(os.path.abspath(__file__)) + "/simplify.mjs", job, done], check=True)
+    keep = np.array(json.load(open(done))["index"]); one = np.ones((len(keep), 3)); parts = [np.concatenate([rows[keep], one, np.full((len(keep), 1), SKIN)], 1)] + [corners(e, EYE) for e in eyes(*skin["body"], skin, base["eyes"], True)]
+    if STYLES[i]: parts.append(corners(STYLES[i](skin, PEOPLE[i], far=True)[0], LOCK))
+    print(PEOPLE[i]["name"], "far:", [len(q) // 3 for q in parts]); return np.concatenate(parts)
 
 
 def weights(p, kind):
@@ -347,14 +361,14 @@ def weights(p, kind):
     w = np.zeros((len(p), 3)); w[:, 2] = np.clip((p[:, 1] - 1485) / 95, 0, 1); w[:, 1] = 1 - w[:, 2]; long = np.abs(kind - LOCK) < .1; back = smooth(1600, 1490, p[:, 1]) * .55 * long; w[long, 2] = 1 - back[long]; w[long, 1] = 0; w[:, 0] = back; return w
 
 
-def write(path, heads):
-    """heads: name -> (corner rows, colour file, detail file). One skin serves every head."""
+def write(path, heads, colour, detail):
+    """heads: name -> corner rows. The four sheets sit two by two in one atlas, and one skin serves every head."""
     import glb
-    W = glb.Writer(); names = list(BONES); at = np.array(list(BONES.values())); nodes = [W.empty(b, at[k]) for k, b in enumerate(names)]; inverse = np.tile(np.eye(4), (3, 1, 1)); inverse[:, :3, 3] = -at; W.j["skins"] = [dict(joints=nodes, inverseBindMatrices=W.accessor(inverse.transpose(0, 2, 1).reshape(-1, 16).astype(np.float32), "MAT4", 5126, target=None))]; mats = {}
-    for name, (rows, colour, detail) in heads.items():
-        mat = mats.get(colour) if colour in mats else mats.setdefault(colour, W.material(colour.split("/")[-1][:-5], colour, detail, rough=1)); p, n, uv, c, kind = rows[:, :3], rows[:, 3:6], rows[:, 6:8] / SHEET, rows[:, 8:11], rows[:, 11]; w = weights(p, kind); q = np.round(w * 255).astype(int); q[:, 2] += 255 - q.sum(1)
-        flat = np.concatenate([np.round(p * 20), np.round(n * 127), np.round(uv * 65535), np.round(np.clip(c, 0, 1) * 255), np.round(kind[:, None] * 255), q], 1).astype(np.int64); _, first, back = np.unique(flat, axis=0, return_index=True, return_inverse=True); index = np.asarray(back).reshape(-1, 3); index = index[(index[:, 0] != index[:, 1]) & (index[:, 1] != index[:, 2]) & (index[:, 0] != index[:, 2])]
-        joints = np.where(q[first] > 0, np.arange(3), 0); pad = lambda a: np.concatenate([a, np.zeros((len(a), 1), int)], 1).astype(np.uint8)
+    W = glb.Writer(); names = list(BONES); at = np.array(list(BONES.values())); nodes = [W.empty(b, at[k]) for k, b in enumerate(names)]; inverse = np.tile(np.eye(4), (3, 1, 1)); inverse[:, :3, 3] = -at; W.j["skins"] = [dict(joints=nodes, inverseBindMatrices=W.accessor(inverse.transpose(0, 2, 1).reshape(-1, 16).astype(np.float32), "MAT4", 5126, target=None))]; mat = W.material("heads", colour, detail, rough=1)
+    for name, rows in heads.items():
+        i = int(name[4]); p, n, uv, c, kind = rows[:, :3], rows[:, 3:6], (rows[:, 6:8] / SHEET + [i % 2, i // 2]) / 2, rows[:, 8:11], rows[:, 11]; q = np.round(weights(p, kind) * 255).astype(int); q[:, 2] += 255 - q.sum(1); joints = np.argsort(-q, axis=1, kind="stable"); q = np.take_along_axis(q, joints, 1); q[:, 2] = 0; q[:, 0] += 255 - q.sum(1)
+        flat = np.concatenate([np.round(p * 20), np.round(n * 127), np.round(uv * 65535), np.round(np.clip(c, 0, 1) * 255), np.round(kind[:, None] * 255), q, joints], 1).astype(np.int64); _, first, back = np.unique(flat, axis=0, return_index=True, return_inverse=True); index = np.asarray(back).reshape(-1, 3); index = index[(index[:, 0] != index[:, 1]) & (index[:, 1] != index[:, 2]) & (index[:, 0] != index[:, 2])]
+        joints = np.where(q > 0, joints, 0)[first]; pad = lambda a: np.concatenate([a, np.zeros((len(a), 1), int)], 1).astype(np.uint8)
         a = dict(POSITION=W.accessor((p[first] * .001).astype(np.float32), "VEC3", 5126, bounds=True), NORMAL=W.accessor(np.round(n[first] * 127).astype(np.int8), "VEC3", 5120, True), TEXCOORD_0=W.accessor(np.round(np.clip(uv[first], 0, 1) * 65535).astype(np.uint16), "VEC2", 5123, True), COLOR_0=W.accessor(flat[first, 8:12].astype(np.uint8), "VEC4", 5121, True), JOINTS_0=W.accessor(pad(joints), "VEC4", 5121), WEIGHTS_0=W.accessor(pad(q[first]), "VEC4", 5121, True))
         W.j["meshes"].append(dict(name=name, primitives=[dict(attributes=a, indices=W.accessor(index.astype(np.uint16).ravel(), "SCALAR", 5123, target=34963), material=mat)])); W.j["nodes"].append(dict(name=name, mesh=len(W.j["meshes"]) - 1, skin=0)); W.j["scenes"][0]["nodes"].append(len(W.j["nodes"]) - 1); print("HEAD", name, len(index), "triangles", len(first), "vertices")
     W.save(path)
