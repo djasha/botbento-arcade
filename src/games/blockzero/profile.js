@@ -26,7 +26,7 @@ export function cleanSettings(value) {
     padSens: clamp(s.padSens, .01, 20, 1), deadzone: clamp(s.deadzone, 0, .95, .15), assist: bool(s.assist, true),
     autoSprint: bool(s.autoSprint, null), holdAds: bool(s.holdAds, true), holdCrouch: bool(s.holdCrouch, true),
     autoFire: bool(s.autoFire), touchScale: clamp(s.touchScale, .6, 1.6, 1), keys: cleanKeys(s.keys),
-    master: clamp(s.master, 0, 1, .8), sfx: clamp(s.sfx, 0, 1, 1), hrtf: bool(s.hrtf, true), motion: bool(s.motion, true),
+    master: clamp(s.master, 0, 1, .8), sfx: clamp(s.sfx, 0, 1, 1), hrtf: bool(s.hrtf, true), motion: bool(s.motion, true), numbers: bool(s.numbers, true),
   };
 }
 const cleanStats = s => Object.fromEntries(STATS.map(k => [k, count(s?.[k])]));

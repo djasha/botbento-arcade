@@ -54,7 +54,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, landed: 0, bumped: false, height: STAND,
       crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, speed: 0, step: 0, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
       gun: 0, next: 0, swap: 0, wait: 0, reload: 0, reloadFor: 0, reloading: false, shells: 0, burst: 0, trigger: false, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, stab: false,
-      uav: 0, overclock: 0, mantle: 0, mantleFor: 0, grab: null, react: 0, warned: 0, air: 0, leap: 0, glide: 0, rival: -1, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
+      uav: 0, overclock: 0, mantle: 0, mantleFor: 0, grab: null, waiting: false, react: 0, warned: 0, air: 0, leap: 0, glide: 0, rival: -1, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null, firing: 0,
     };
     arm(p, o.loadout); list.push(p); return p;
   }
@@ -432,7 +432,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const dt = TICK; state.tick++; state.time = state.tick * TICK;
     for (const p of list) {
       p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt); p.react = Math.max(0, p.react - dt);
-      if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0) spawn(p); continue; }
+      if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0 && !p.waiting) spawn(p); continue; }
       p.shield = Math.max(0, p.shield - dt); p.hurt += dt;
       if (p.hurt > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 34 * dt);
       const cmd = commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle);

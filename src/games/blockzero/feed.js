@@ -1,0 +1,63 @@
+// Translates a match and the theatre into what the HUD shows. The view object
+// and its lists are reused, so a frame allocates nothing worth collecting.
+import { STREAKS, eyeOf } from "./sim.js";
+import { WEAPONS, spreadOf } from "./weapons.js";
+
+const TAG_RANGE = 46;
+/** Outlines of walls and vehicles for the radar, as [x0, z0, x1, z1, ...]. */
+export function radarWalls(manifest) {
+  const out = [];
+  for (const [cx, cy, cz, hx, hy, hz, yaw, kind, mat] of manifest.colliders) {
+    if (kind || mat === 7 || cy + hy < 1 || cy - hy > 1.3 || Math.max(hx, hz) < .5 || hx > 40 || hz > 40) continue;
+    const c = Math.cos(yaw), s = Math.sin(yaw), at = (x, z) => [cx + x * c + z * s, cz - x * s + z * c], p = [at(-hx, -hz), at(hx, -hz), at(hx, hz), at(-hx, hz)];
+    if (Math.min(hx, hz) < .2) out.push(...(hx > hz ? [...at(-hx, 0), ...at(hx, 0)] : [...at(0, -hz), ...at(0, hz)]));
+    else for (let i = 0; i < 4; i++) out.push(...p[i], ...p[(i + 1) % 4]);
+  }
+  return new Float32Array(out);
+}
+
+export function createFeed({ theatre, hud, settings, manifest }) {
+  const pool = [], dots = [], marks = [], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
+  const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
+  const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 50, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
+    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, end: null };
+  let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
+  observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
+
+  function update(dt, extra = {}) {
+    const match = theatre.match, id = theatre.viewer, p = match.byId(id); if (!p) return;
+    const g = p.guns[p.gun], s = g.stats, o = p.guns[1 - p.gun], teams = match.rules.teams, pose = theatre.actors.get(id)?.pose, camera = extra.camera, v = view;
+    frames++; elapsed += dt; if (elapsed > .5) { fps = frames / elapsed; frames = elapsed = 0; }
+    v.me = id; v.team = p.team; v.mode = match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
+    v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.end = extra.end ?? null; v.scoreboard = extra.scoreboard;
+    Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
+    if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
+    if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(); }
+    const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
+    // What is under the crosshair, and which names may show: checked 12 times a second.
+    if ((scan -= dt) <= 0 && p.alive) {
+      scan = 1 / 12; const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 70); v.onTarget = h.target ? "enemy" : h.ally ? "ally" : null; v.aimed = h.target?.id ?? -1; v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
+      for (const e of match.list) if (e !== p && e.alive) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
+    }
+    v.tags.length = 0;
+    for (const e of match.list) {
+      if (e === p || !e.alive) continue; const ally = teams && e.team === p.team; if (!ally && v.aimed !== e.id) continue;
+      const q = theatre.actors.get(e.id)?.pose; if (!q) continue; const d = Math.hypot(q.x - theatre.ear.x, q.z - theatre.ear.z); if (d > TAG_RANGE && !ally || d > 80) continue;
+      if (!theatre.project(q.x, q.y + (q.height ?? 1.8) + .28, q.z, width, height, at) || at.x < -40 || at.x > width + 40 || at.y < -20 || at.y > height + 20) continue;
+      const n = v.tags.length, t = pool[n] ??= {}; t.id = e.id; t.x = at.x; t.y = at.y; t.name = e.name; t.ally = ally; t.alpha = ally ? (seen.get(e.id) ? .95 : .42) * (1 - v.ads * .55) : .95; v.tags.push(t);
+    }
+    if (match.mode === "hardpoint" && manifest.hardpoints.length) {
+      const h = manifest.hardpoints[match.zone]; Object.assign(zone, { name: h.name, left: match.zoneLeft, owner: match.owner, contested: match.contested, distance: Math.hypot(h.p[0] - p.x, h.p[2] - p.z), visible: Boolean(theatre.project(h.p[0], h.p[1] + 2.4, h.p[2], width, height, at)) });
+      zone.x = Math.min(width - 60, Math.max(60, at.x)); zone.y = Math.min(height - 120, Math.max(90, at.y)); v.zone = zone; ring.x = h.p[0]; ring.z = h.p[2]; ring.r = h.r; ring.owner = match.owner; ring.contested = match.contested; radar.zone = ring;
+    } else v.zone = radar.zone = null;
+    radar.x = pose?.x ?? p.x; radar.z = pose?.z ?? p.z; radar.yaw = theatre.ear.yaw; radar.allies.length = radar.enemies.length = 0; let n = 0, m = 0;
+    if (teams) for (const e of match.list) if (e !== p && e.alive && e.team === p.team) { const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n++] ??= {}; d.x = q.x; d.z = q.z; d.yaw = q.yaw; radar.allies.push(d); }
+    for (const e of match.radar(p)) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
+    hud.update(v, dt);
+  }
+  return { update, view, dispose() { observer?.disconnect(); } };
+}
+/** Bearing of a hit relative to the view, clockwise in radians. */
+export const hitAngle = (e, ear) => { const b = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)); return Math.atan2(Math.sin(ear.yaw - b), Math.cos(ear.yaw - b)); };
+export { STREAKS, WEAPONS };
