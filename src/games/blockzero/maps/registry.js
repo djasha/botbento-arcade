@@ -4,7 +4,7 @@
 //   registerMap({ id: "depot", name: "Bento Depot" }) fetched on first use
 import testsite from "../../../../public/blockzero/maps/testsite/manifest.json" with { type: "json" };
 import { extraMaps } from "./extra-maps.js";
-import { createCollision, toCollider } from "../collision.js";
+import { MAT, createCollision, toCollider } from "../collision.js";
 import { buildNav } from "../nav.js";
 
 const entries = new Map(), built = new Map();
@@ -60,4 +60,35 @@ export async function loadMap(id, url) {
     entry.manifest = normalizeManifest(await response.json());
   }
   return mapWorld(id);
+}
+
+// Use local coordinates for the two walk-through vehicles. Their rotated
+// footprints leave a narrow strip of outdoor pavement between them.
+function insideVehicle(x, z, degrees, start, end, width) {
+  const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+  const u = x*c - z*s;
+  return u >= start && u <= end && Math.abs(x*s + z*c) < width;
+}
+export function isIndoorsAt(mapId, x, y, z) {
+  const { indoor } = mapWorld(mapId).manifest;
+  for (const [left, floor, back, right, ceiling, front] of indoor) {
+    if (x >= left && x <= right && y >= floor && y < ceiling && z >= back && z <= front) return true;
+  }
+  return mapId === "testsite" && (
+    y >= .41 && y < 2.62 && insideVehicle(x+1.9, z+4, -82, -5.2, 4.6, 1.36) ||
+    y >= .61 && y < 3.05 && insideVehicle(x-3.5, z-5.4, 100, -4.6, 1.5, 1.38)
+  );
+}
+
+/** Foot position in world metres. A short ray also picks up steps and ramps. */
+export function getSurfaceAt(mapId, x, y, z) {
+  const mat = mapWorld(mapId).collision.raycast(x, y+.18, z, 0, -1, 0, 2.5)?.mat;
+  if (mapId === "testsite") {
+    if (Math.abs(x) >= 14 && isIndoorsAt(mapId,x,y,z) && !(x < 0 && z > 5)) return "wood";
+    if (mat === MAT.dirt && Math.abs(x) <= 9.2) return "asphalt";
+  }
+  if (mapId === "skydeck" && Math.abs(x) <= 7 && Math.abs(z) <= 7 && y <= 3.05) return "asphalt";
+  if (mat === MAT.metal) return "metal";
+  if (mat === MAT.wood || mat === MAT.fabric) return "wood";
+  return mat === MAT.dirt ? "dirt" : "asphalt";
 }

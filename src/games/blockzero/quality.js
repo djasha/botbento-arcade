@@ -1,7 +1,6 @@
 // Loaded only for explicit High / Ultra. Authoritative collision stays identical
 // at every preset. The visual ray just seats the impact on the rendered surface.
 import * as THREE from "three";
-export { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { CSM } from "three/addons/csm/CSM.js";
 import { MeshBVH } from "three-mesh-bvh";
 import { N8AOPostPass } from "n8ao";
@@ -17,7 +16,7 @@ export function detailLighting(scene, camera, map, ultra) {
   const {lights_fragment_begin,lights_pars_begin}=THREE.ShaderChunk;
   if(light.castShadow) {
     light.visible=false;
-    csm=new CSM({camera,parent:map.group,maxFar:84,cascades:2,shadowMapSize:ultra?2048:1536,
+    csm=new CSM({camera,parent:map.group,maxFar:84,cascades:2,shadowMapSize:ultra?3072:2048,
       lightDirection:map.sunDir.clone().negate(),lightIntensity:light.intensity,shadowBias:-.00032,
       lightNear:1,lightFar:185,lightMargin:50,mode:"practical"});
     for (const sun of csm.lights) {

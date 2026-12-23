@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "ControlLeft", reload: "KeyR", melee: "KeyF", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", knife:"Digit3", grenade:"Digit4", streak1: "Digit6", streak2: "Digit7", streak3: "Digit5",
-  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
+  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "KeyT", teamChat: "KeyY", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -26,8 +26,8 @@ const padNames = {
   ps: ["Cross","Circle","Square","Triangle","L1","R1","L2","R2","Share","Options","L3","R3"],
   pad: ["1","2","3","4","L1","R1","L2","R2","Select","Start","L3","R3"],
 };
-const extra = { ControlRight: "crouch", ShiftRight: "sprint" };
-const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Frag", melee: "Melee" };
+const extra = { ControlLeft: "crouch", ControlRight: "crouch", Enter: "chat", NumpadEnter: "chat", ShiftRight: "sprint" };
+const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Throw", melee: "Melee", utility: "Cycle", ability: "Skill", talk: "Mic" };
 const empty = {};
 const padFamily = id => /054c|sony|playstation|dualsense|dualshock/i.test(id) ? "ps" : /xbox|xinput|045e/i.test(id) ? "xbox" : "pad";
 export function createInput({ element, settings = {}, onDevice, onAction }) {
@@ -65,7 +65,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       else if (action === "knife") select(2);
       else if (action === "grenade") taps |= bits.frag;
       else if (action.startsWith("streak")) streak = +action[6] - 1;
-      else if (["scoreboard", "chat", "pause", "talk", "ability", "utility", "mute", "deafen", "radio", "quick", "help"].includes(action)) onAction?.(action, true);
+      else if (["scoreboard", "chat", "teamChat", "pause", "talk", "ability", "utility", "mute", "deafen", "radio", "quick", "help"].includes(action)) onAction?.(action, true);
     } else {
       action = held.get(source);
       if (!action) return;
@@ -141,7 +141,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   function touchUI() {
     root = doc.createElement("div"); root.className = "bz-touch"; root.hidden = device !== "touch";
     root.innerHTML = `<style>
-.bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:var(--bz-unit,1px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
+.bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:min(var(--bz-unit,1px),.31vh,.29vw);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
 .bz-touch button,.bz-touch i,.bz-touch b{position:absolute;box-sizing:border-box;border-radius:50%;border:1px solid #fff8;background:#10192080;color:white}
 .bz-touch button[data-action]{display:grid;place-items:center;text-align:center;pointer-events:auto;touch-action:none;width:calc(54*var(--u));aspect-ratio:1;font:calc(16*var(--u))/1 "Block Zero",Impact,sans-serif;letter-spacing:.05em;padding:.12em 0 0;border:1.5px solid #ffffff66;background:radial-gradient(circle at 50% 35%,#2a383fb8,#0c1418b8);text-shadow:0 1px 2px #000}
 .bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
@@ -151,7 +151,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
 .bz-touch b{inset:29%}
 </style><i hidden><b></b></i>`;
     ring = root.querySelector("i"); nub = root.querySelector("b");
-    const layout = [[89,90],[157,32],[24,139],[24,76],[90,18],[24,14],[153,161],[90,194]];
+    const layout = [[84,84],[158,19],[16,139],[16,76],[89,16],[16,13],[158,153],[89,184],[166,85],[16,202],[220,151]];
     let i = 0;
     for (const action in touchNames) {
       const b = doc.createElement("button"), [x,y] = layout[i++];

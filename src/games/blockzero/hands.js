@@ -5,7 +5,7 @@
 // takes the next.
 import * as THREE from "three";
 import { patchMaterial } from "./world.js";
-import { fileUrl } from "./assets.js";
+import { fileUrl, filter as filterTexture } from "./assets.js";
 
 const BONES = ["fore", "wrist", "ring0", "pinky0", "thumb1", "thumb2", "thumb3", "index1", "index2", "index3", "middle1", "middle2", "middle3", "ring1", "ring2", "ring3", "pinky1", "pinky2", "pinky3"], COUNT = BONES.length * 2, FINGERS = ["index", "middle", "ring", "pinky"], RAD = Math.PI / 180;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), v = V(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), m = new THREE.Matrix4(), X = V(), Y = V(), Z = V();
@@ -37,14 +37,14 @@ export function createHands({ pack, rig, root }) {
     patchMaterial(fabric, rig, { key: "hands", team: fabric.map ? "vec4 texel=texture2D(map,vMapUv);skin=smoothstep(.42,.26,texel.a);diffuseColor.rgb*=texel.rgb;diffuseColor.rgb=mix(diffuseColor.rgb,uTeam*1.5,clamp(texel.a*2.-1.,0.,1.)*.92);diffuseColor.a=1.;" : false });
     // Light bleeds red through skin where it turns away from the sun.
     if (fabric.map) { fabric.userData.after = shader => { shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nif(skin>0.){float turn=dot(normal,directionalLights[0].direction);reflectedLight.directDiffuse+=skin*diffuseColor.rgb*vec3(.20,.06,.03)*directionalLights[0].color*smoothstep(-.42,.06,turn)*smoothstep(.62,.02,turn);}\n#endif"); }; }
-    standard = fabric.map; if (standard) standard.anisotropy = 8;
+    standard = fabric.map; filterTexture(standard);
   }
   function wear(index = 0) {
     look = [0, 1, 2, 0, 3][index] ?? 0; if (!standard) return; fabric.map = standard; if (!look) return;
     if (skins[look]?.image) fabric.map = skins[look];
     else if (!skins[look]) {
       const chosen = look, map = new THREE.TextureLoader().load(fileUrl("weapons/hands_" + chosen + ".webp"), t => { if (chosen === look) fabric.map = t; }, undefined, () => { skins[chosen] = null; });
-      map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 8; skins[chosen] = map; own.push(map);
+      map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; filterTexture(map); skins[chosen] = map; own.push(map);
     }
   }
   /** Reads a solved pose. The right hand was solved on the mirrored gun. */

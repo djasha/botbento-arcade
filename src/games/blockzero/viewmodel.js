@@ -56,7 +56,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
     for (const { id, build, camo } of list) { const key = JSON.stringify([build, camo, Boolean(pack?.[id])]), old = guns.get(id); if (old?.key === key) continue; old?.dispose(); const g = buildGun(pack, id, build, { camo, rig }); g.key = key; g.root.visible = false; root.add(g.root); guns.set(id, g); if (held === id) { gun = null; held = null; } }
     for (const [id, g] of guns) if (!list.some(l => l.id === id)) { g.dispose(); guns.delete(id); }
   }
-  const back = new Spring(260, 24), climb = new Spring(210, 19), roll = new Spring(190, 17), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
+  const back = new Spring(350, 28), climb = new Spring(290, 24), roll = new Spring(245, 21), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
   const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0 };
   const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), inv = new THREE.Quaternion(), Z = V(0, 0, 1), tl = V(), shift = V(), elbow = V(), away = { p: V(), q: new THREE.Quaternion(), a: SHAPES.open }, taps = new Map(), turn = new THREE.Quaternion(), muzzleW = V(), ejectW = V();
   // Free-hand poses in view space, given by where the palm goes.
@@ -86,17 +86,19 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       // The gun stays readable in shade: a soft key from behind the shoulder and a warm edge.
       sun.intensity = .2 + 3.4 * s.shade; sun.target.position.set(.02, -.12, -.42).applyQuaternion(root.quaternion); sun.position.copy(world.sunDir).multiplyScalar(1.5).add(sun.target.position); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); fill.intensity = 1.5 + .6 * (1 - view.indoor); scene.environmentIntensity = (.50 + .26 * (1 - view.indoor)) * (.8 + .2 * s.shade);
       // Walk cycle, breathing and drag behind the view.
-      s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = -Math.abs(Math.cos(s.step)) * .0125 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
+      s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
       hip.fromArray(arm.hip); aim.set(-gun.sight[0], -gun.sight[1], -gun.sight[2] - gun.relief); P.copy(hip).lerp(aim, ads);
-      R.set(rc * .85 + sy * .5, sx * .7, rr * .35 - ln + sx * .25);
-      P.x += Math.sin(s.step)*.003*w + bx + sx * .10 + rs * .10 * free; P.y += Math.sin(s.step*2)*.003*w + by + dp * free + sy * .07 - rc * .02 * free - s.crouch * .006 * free; P.z += rb * (.75 + .25 * free) + Math.cos(s.step * 2) * .002 * w;
+      const arc = 4 * ads * free;
+      P.y += .009 * arc; P.z += .015 * arc;
+      R.set(rc * .85 + sy * .5, sx * .7, rr * .35 - ln + sx * .25 + .048 * arc);
+      P.x += bx + sx * .10 + rs * .10 * free; P.y += by + dp * free + sy * .07 - rc * .02 * free - s.crouch * .006 * free; P.z += rb * (.75 + .25 * free) + Math.cos(s.step * 2) * .002 * w;
       // Poses that take the gun off target.
-      if (sp > .001) { const k = pistol ? .55 : 1; P.x += (pistol ? -.02 : -.02) * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.31 + Math.sin(s.step) * .06) * sp; }
+      if (sp > .001) { const k = pistol ? .55 : 1; P.x += -.027 * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.31 + Math.sin(s.step) * .065) * sp; }
       if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .36 * s.slide * free; R.y += .10 * s.slide * free; }
       // Against a wall the gun drops to a low ready. Aiming or firing brings it back up.
       const wall = s.blocked * free * clamp((s.shot - .25) * 4); if (wall > .001) { P.y -= .055 * wall; P.x -= .02 * wall; R.x -= (pistol ? .30 : .26) * wall; R.y += .38 * wall; R.z += .14 * wall; }
-      const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); P.y -= .26 * k; P.x += .03 * k; R.x -= .85 * k; R.z += .35 * k; }
+      const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); const arc = Math.sin(swap*Math.PI); P.y -= .26 * k; P.x += .03 * k + .042 * arc; P.z += .065 * arc; R.y -= .24 * arc; R.x -= .85 * k; R.z += .42 * k; }
       // Retain a firing grip while sighted. Only the free hand reaches the ledge.
       const low = s.low * (view.throwing > 0 ? 1 : free * clamp((s.shot - .04) * 8));
       P.y -= .34 * low; R.x -= .75 * low; P.z += .06 * low;
@@ -109,7 +111,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       if (k > 0 && !view.shell) {
         const out = bump(k, .02, .16, .78, .97), late = view.empty ? bump(k, .74, .82, .88, .95) : 0; P.y += (.03 - .015 * late) * out; P.x -= .035 * out; P.z += .02 * out; P.z -= .13 * late; P.x += .02 * late; R.x += (.30 - .16 * late) * out; R.z += (pistol ? .32 : -.38) * out; R.y += (pistol ? .12 : .20) * out; R.x += Math.sin(clamp((k - .60) / .08) * Math.PI) * .07; P.y += Math.sin(clamp((k - .60) / .08) * Math.PI) * .008;
         off = ease((k - .20) / .16) * (1 - ease((k - .48) / .15)); handMag = bump(k, .07, .18, view.empty ? .68 : .74, view.empty ? .78 : .92); handBolt = late;
-        if (mag) { mag.position.y -= off * .30; mag.position.x -= off * .05; mag.position.z += off * .06; mag.visible = off < .97; }
+        if (mag) { mag.position.y += .006 * bump(k,.608,.636,.65,.695) - off * .30; mag.position.x -= off * .05; mag.position.z += off * .06; mag.visible = off < .97; }
         const pull = view.empty ? bump(k, .80, .855, .87, .90) : 0; if (bolt && arm.action !== "bolt") bolt.position.z += pull * .055; if (slide) slide.position.z += view.empty && k < .84 ? .028 : 0;
         if (arm.action === "bolt" && bolt) { const z = view.empty ? bump(k, .72, .80, .86, .93) : 0; bolt.rotation.z = z * 1.0; bolt.position.z += ease((z - .4) / .6) * .075; handBolt = 0; }
       } else if (mag) mag.visible = true;
@@ -128,7 +130,16 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
         P.y += .018*support;
         P.z += .032*wrist;
       }
-      gp.copy(P); gq.setFromEuler(R); gun.root.position.copy(gp); gun.root.quaternion.copy(gq); if (gun.lens) { gun.lens.material.uniforms.uEye.value.copy(gp).negate().applyQuaternion(inv.copy(gq).invert()).sub(gun.lens.position); }
+      // Rotate around the optic at eye relief. Camera recoil still moves the
+      // aim point, but sway, breathing and hand springs cannot displace it.
+      const lock = (k || swap || mel || view.throwing || view.mantle) ? 0 : ease((ads - .55) / .45);
+      R.x *= 1 - lock; R.y *= 1 - lock;
+      gp.copy(P); gq.setFromEuler(R);
+      if (lock) {
+        a.fromArray(gun.sight).applyQuaternion(gq);
+        gp.x += (-a.x - gp.x) * lock; gp.y += (-a.y - gp.y) * lock;
+      }
+      gun.root.position.copy(gp); gun.root.quaternion.copy(gq); if (gun.lens) { gun.lens.material.uniforms.uEye.value.copy(gp).negate().applyQuaternion(inv.copy(gq).invert()).sub(gun.lens.position); }
       const at = (out, p) => out.fromArray(p).applyQuaternion(gq).add(gp);
       // Hands start on their solved grips, in gun space.
       const mount = gun.build.underbarrel, support = mount === "foregrip" || mount === "angled" ? mount : "none", busy = clamp(Math.max(sp, wall, low, k > 0 ? bump(k, 0, .08, .92, 1) : 0, s.load));
@@ -150,8 +161,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); shell.visible = view.shell && k > .02 && k < .56; }
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
-      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
-      else if (mel || view.knife) { const f = mel || .105, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .03 * x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
+      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind + .053 * Math.sin(go*Math.PI) - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
+      else if (mel || view.knife) { const f = mel || .105, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .08 * Math.sin(Math.PI*x) - .03*x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
         const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
         left.mix(hover(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(hover(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);

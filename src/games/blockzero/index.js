@@ -5,7 +5,8 @@ import { meta } from "./meta.js";
 import { createSimulation, botPolicy } from "./proving.js";
 import { createTheatre } from "./theatre.js";
 import { mapWorld, loadMap } from "./maps/registry.js";
-import { assets, canStream, fileUrl, loadMapArt, prepareAssets } from "./assets.js";
+import { createPost } from "./post.js";
+import { setArtBudget, prepareHero, prepareSkins, filterArt, assets, canStream, fileUrl, loadMapArt, prepareAssets } from "./assets.js";
 import { createSound } from "./audio.js";
 import { createProfile } from "./profile.js";
 import { createHud } from "./hud.js";
@@ -21,15 +22,54 @@ async function prepareLighting(preset) {
     shared.lighting = await Object.values(import.meta.glob("./quality.js"))[0]();
   }
 }
+function savedProfile() {
+  try { return JSON.parse(localStorage.getItem("blockzero.profile.v1") || "null"); } catch { return null; }
+}
+let hero;
+export function prepareLobby() {
+  if (!canStream()) return;
+  const saved = savedProfile();
+  if (setArtBudget(saved?.settings?.graphics)) art.clear();
+  hero = prepareHero(saved?.loadout).catch(() => null);
+}
+async function streamMap(id) {
+  if (!canStream() || art.has(id)) return;
+  const level = await loadMapArt(id, mapWorld(id).manifest);
+  art.set(id,level);
+}
 export async function prepare() {
-  if (offline() || art.has("testsite")) return;
-  let saved = null; try { saved = JSON.parse(localStorage.getItem("blockzero.profile.v1") || "null"); } catch { /* A first visit has no profile. */ }
-  const world = mapWorld("testsite"); const [scene] = await Promise.all([loadMapArt("testsite", world.manifest), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]); art.set("testsite", scene);
+  if (offline()) return;
+  const saved = savedProfile();
+  if (setArtBudget(saved?.settings?.graphics)) art.clear();
+  await Promise.all([streamMap("testsite"), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]);
 }
 
 export function createGame({ scene, camera, renderer, setDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
   const map = options.map ?? "testsite", world = mapWorld(map), settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
   const high = preset === "auto" ? quality !== "low" : preset !== "low";
+  filterArt(renderer, art.get(map));
+  // Skip the ranked simulation, terrain, shadow atlas and PMREM until play.
+  if (options.lobby && hero) {
+    let disposed = false;
+    const root = renderer.domElement.closest(".stage");
+    root.dataset.hero = "loading";
+    const theatre = { lobby:true, renderer, world, map:{},
+      configure(next) { Object.assign(settings,next); this.post?.configure(); },
+      async showHero() {
+        const pack = await hero;
+        if (disposed || !pack) return false;
+        if (!this.post) {
+          filterArt(renderer);
+          scene.background = pack.background;
+          this.post = createPost({ renderer, camera, settings, high, scenes: { world: scene, hands: {visible:false} } });
+          setDraw(this.post);
+        }
+        delete root.dataset.hero;
+        return true;
+      },
+    };
+    return { theatre, dispose() { disposed = true; delete root.dataset.hero; scene.background = null; setDraw(null); } };
+  }
   const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: art.get(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
   let mode = "ready", hud = null, feed = null; const voice = shared.sound, audible = options.audible ?? (() => true), root = typeof document !== "undefined" && renderer?.domElement?.closest?.(".stage");
   const sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound: voice ? () => {} : sound, map });
@@ -60,17 +100,27 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
 /** Browser only. The shell hands over its stage; see live.js for the hooks. */
 export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, reducedMotion = false, audible = () => true }) {
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
-  let current = "testsite", graphics = null;
+  let current = "testsite", graphics = profile.data.settings.graphics, disposed = false;
+  const preload = async id => {
+    const {loadout,settings} = profile.data;
+    if (canStream() && setArtBudget(settings.graphics)) art.clear();
+    await Promise.all([loadMap(id,fileUrl).then(()=>streamMap(id)), prepareAssets(loadout),
+      prepareLighting(settings.graphics), prepareSkins()]);
+  };
+  async function useMap(id) {
+    if (id === current && graphics === profile.data.settings.graphics && !game().theatre.lobby) return;
+    await preload(id);
+    if (disposed) return;
+    current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
+  }
   const live = startLive({
     root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
-    ranked() { if (current !== "testsite") { current = "testsite"; rebuild({ map: current }); } ranked(); },
-    async useMap(id) {
-      const changed = id !== current || graphics !== profile.data.settings.graphics; if (!changed) return; await Promise.all([loadMap(id, fileUrl),prepareLighting(profile.data.settings.graphics)]);
-      if (canStream() && !art.has(id)) art.set(id, await loadMapArt(id, mapWorld(id).manifest)); current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
-    },
+    useMap, ranked,
+    preload() { if (!disposed) void preload("testsite").catch(() => {}); },
   });
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
   profile.subscribe(d => { shared.settings = d.settings; mute(); });
   // Tools and checks reach the running session through the stage element.
-  return root.blockzero = Object.assign(live, { mute });
+  const dispose = live.dispose;
+  return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; dispose(); } });
 }

@@ -125,12 +125,13 @@ export function createHud(root,{label,touch,on={}}) {
     who.textContent=(team?"Team · ":"")+name; who.style.color=side; line.append(who," "+words); log.append(line);
     while(log.childElementCount>6) log.firstChild.remove();
   }
-  function channel(value) { squad=value&&!view?.ffa; form.firstElementChild.textContent=squad?"Team":"All"; field.placeholder=view?.ffa?"Message":"Message · Tab switches All / Team"; }
-  function type(open) {
+  function channel(value) { squad=value&&!view?.ffa; form.firstElementChild.textContent=squad?"Team":"All"; field.placeholder=view?.ffa?"Message":kind==="touch"?"Message · Tap channel to switch":"Message · Tab switches All / Team"; }
+  function type(open, team = squad) {
     if(form.hidden!==open) return;
-    form.hidden=!open; mark(talk,"open",open); field.value="";
-    if(open) { channel(squad); field.focus({preventScroll:true}); } else field.blur();
+    form.hidden=!open; mark(talk,"open",open); field.value=""; on.typing?.(open);
+    if(open) { channel(team); field.focus({preventScroll:true}); } else field.blur();
   }
+  form.firstElementChild.onpointerdown=e=>{e.preventDefault();channel(!squad);};
   field.addEventListener("keydown",e=>{
     e.stopPropagation(); if(e.isComposing) return;
     if(e.key==="Tab") { e.preventDefault(); channel(!squad); }
@@ -189,6 +190,16 @@ export function createHud(root,{label,touch,on={}}) {
     n.firstElementChild.animate([{transform:"scale(2.3) rotate(-14deg)",opacity:0,filter:"brightness(4)"},{transform:"scale(.9)",opacity:1,filter:"brightness(1.8)",offset:.42},{transform:"scale(1.06)",offset:.66},{transform:"none",filter:"none"}],{duration:420,easing:"ease-out"});
     n.lastElementChild.animate([{transform:"translateY(-60%)",opacity:0,letterSpacing:".5em"},{transform:"none",opacity:1}],{duration:320,delay:120,fill:"backwards",easing:"cubic-bezier(.2,.9,.3,1)"});
   }
+  function confirm(zone,fatal) {
+    const head=zone==="head", lower=zone==="lower";
+    flash(hit,fatal ? .39 : head ? .29 : .21);
+    mark(hit,"fatal",fatal); mark(hit,"head",head);
+    tint(hit,fatal?"#ff2348":head?"#ffcc49":lower?"#c3cbd1":"white");
+    transform(hit,fatal?"scale(1.15)":lower?"scale(.68)":head?"scale(1.08)":"none");
+    for (const a of hit.getAnimations()) a.cancel();
+    if(!calm()) hit.animate([{scale:.66},{scale:fatal?1.82:head?1.48:1.32,offset:.26},{scale:1}],
+      {duration:fatal?200:135,easing:"ease-out"});
+  }
   function event(e) {
     if(e.type==="end") { winner=e.winner; boardTime=0; return; }
     if(e.type==="scoreboard") { tab=!!(e.down??e.active); return; }
@@ -210,10 +221,7 @@ export function createHud(root,{label,touch,on={}}) {
       case "hit":
         if(e.target===view.me&&e.dead) fatalZone=e.zone;
         if(own&&e.target!==view.me) {
-          mark(hit,"head",e.zone==="head"); flash(hit,e.dead ? .31 : .155); mark(hit,"fatal",e.dead);
-          tint(hit,e.dead?coral:e.zone==="head"?amber:e.zone==="lower"?"#d2dfe6":"white");
-          transform(hit,e.zone==="lower"?"scale(.72)":e.zone==="head"?"scale(1.2)":"none");
-          if(!calm()) hit.animate([{scale:e.dead?1.9:1.5},{scale:1}],{duration:e.dead?170:110,easing:"ease-out"});
+          if(!e.dead) confirm(e.zone,false);
           if((view.numbers??view.settings?.numbers)!==false&&e.damage>0) {
             text(amount,Math.round(e.damage)); tint(amount,e.zone==="head"?amber:"white"); flash(amount,.55);
             if(!calm()) amount.animate([{translate:"0 10px",scale:1.3},{translate:"0 0",scale:1}],{duration:140,easing:"ease-out"});
@@ -228,7 +236,7 @@ export function createHud(root,{label,touch,on={}}) {
         }
         gun(n.children[1],e.weapon); visible(n.children[2],e.head); mark(n,"own",own||e.target===view.me);
         if(own&&!e.self) {
-          flash(hit,.32); mark(hit,"fatal",true); tint(hit,"#ff274d");
+          confirm(e.zone,true);
           chain=clock-last<CHAIN?chain+1:1; last=clock;
           if(e.first) award("first","First strike");
           if(e.head) award("head","Headshot");
@@ -237,7 +245,12 @@ export function createHud(root,{label,touch,on={}}) {
         if(e.target===view.me) chain=0;
         break;
       }
-      case "score": if(own) { const n=next(xp); text(n,"+"+e.points+"  "+e.reason); flash(n,1.6); } break;
+      case "score":
+        if(own) {
+          const n=next(xp); text(n,"+"+e.points+"  "+e.reason.toUpperCase()); flash(n,1.6);
+          if(!calm()) n.animate([{translate:"0 9px"},{translate:"0 0"}],{duration:320,easing:"ease-out"});
+        }
+        break;
       case "streak": if(own) award(e.streak,(STREAKS.find(s=>s.id===e.streak)?.name||e.streak)+" ready"); break;
       case "activate": if(own) msg=(STREAKS.find(s=>s.id===e.streak)?.name||e.streak)+" active"; break;
       case "capture": msg=e.team===view.team?"Hardpoint secured":"Hardpoint lost"; break;

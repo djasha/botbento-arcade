@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { eyeOf, STAND, SLIDE } from "./sim.js";
 import { FRAG, MELEE, WEAPONS } from "./weapons.js";
 import { createWorldView, lightRig } from "./world.js";
-import { createOperators, LOOKS, tintOf } from "./operators.js";
+import { createOperators, LOOKS } from "./operators.js";
 import { createViewmodel } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
 import { createPost } from "./post.js";
@@ -44,7 +44,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   let match = null, pov=-1, me = -1, clock = 0, looks = [], fits = new Map(), equipped = null, dirty = true;
   const actors = new Map(), list = [], sway = { yaw: 0, pitch: 0, x: 0, y: 0 };
   const eye = { x: 0, y: 0, z: 0, stair: 0, last: null, wasUp: false };
-  const spring = { drop: new Smooth(17), dip: new Smooth(13), roll: new Smooth(12), lean: new Smooth(9), fov: new Smooth(15), kick: new Smooth(20), side: new Smooth(20), dead: new Smooth(5) };
+  const spring = { drop: new Smooth(17), dip: new Smooth(17), roll: new Smooth(16), lean: new Smooth(12), fov: new Smooth(15), kick: new Smooth(20), side: new Smooth(20), dead: new Smooth(5) };
   const v3 = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
   const motion = settings.motion !== false && !reducedMotion ? 1 : .15;
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
@@ -132,20 +132,22 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "fire": fired(e, extra); break;
         case "hit": {
           if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; from.set(-Math.sin(side), Math.cos(side) * .7, 1); seed = (seed + 3.7) % 40; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
-          else { const t = match.byId(e.target); ops.hurt(e.target, e.x - e.fx, e.z - e.fz, e.zone); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone === "head", tintOf(match.rules.teams ? Number(t.team === match.byId(me)?.team) : 0, false).glow); }
+          else { const t = match.byId(e.target); ops.hurt(e.target, e.x - e.fx, e.z - e.fz, e.zone); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone); }
           break;
         }
         case "kill": {
-          const t = match.byId(e.target); if (!t) break; const a = actor(t), from = { x: e.fx, z: e.fz };
+          const t = match.byId(e.target); if (!t) break; const a = actor(t), from = { x: e.fx ?? p?.x ?? t.x, z: e.fz ?? p?.z ?? t.z };
           if (e.target === me) { grave = { x: t.x, y: t.y, z: t.z, yaw: camera.rotation.y, pitch: camera.rotation.x, height: t.height, killer: e.self ? -1 : e.id, age: 0 }; spring.dead.set(0); }
-          ops.fall({ ...blend(a, 1), vx: e.vx??t.vx, vz: e.vz??t.vz }, t.team, !match.rules.teams, from); break;
+          const fall = ops.fall({ ...blend(a, 1), vx: e.vx ?? t.vx ?? 0, vz: e.vz ?? t.vz ?? 0, head: e.head }, t.team, !match.rules.teams, from);
+          fx.fall(fall.x + fall.vx*.24, fall.y, fall.z + fall.vz*.24);
+          break;
         }
-        case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, false, [1, .85, .6], true); else { fx.head(e); map.heads(match.mannequins); } break;
+        case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, "dummy"); else { fx.head(e); map.heads(match.mannequins); } break;
         case "slash": if (e.nx !== undefined) fx.impact({ ...e }, .6); break;
         case "smoke": fx.smoke(e.x, e.y, e.z); break;
         case "explode": fx.explode(e.x, e.y, e.z, 1); jolt(e, 11); break;
         case "orbital": fx.explode(e.x, e.y, e.z, 2.1, true); jolt(e, 26); break;
-        case "land": e.mat = material(p.x, p.y, p.z); if (e.id === me) { spring.dip.v -= Math.min(1.15, e.force * .105) * motion; hands.land(e.force); } if (e.force > 5) fx.dust(p.x, p.y, p.z, 3, .34); break;
+        case "land": e.mat = material(p.x, p.y, p.z); if (e.id === me) { spring.dip.v -= Math.min(1.6, e.force * .155) * motion; hands.land(e.force); } if (e.force > 5) fx.dust(p.x, p.y, p.z, 3, .34); break;
         case "jump": if (e.id === me) { spring.dip.v += .22 * motion; hands.jump(); } break;
         case "slide": if (e.id === me) tilt = Math.abs(p.vx * right.x + p.vz * right.z) > 1.2 ? Math.sign(p.vx * right.x + p.vz * right.z) : -1; fx.dust(p.x, p.y, p.z, 5, .5); break;
         case "step": e.mat = material(e.x, e.y, e.z); if (e.loud > .9 && near(e.x, e.y, e.z) < 500 && e.mat === 5) fx.dust(e.x, e.y, e.z, 1, .22); break;
@@ -172,8 +174,8 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     if (p.grounded && eye.wasUp && Math.abs(rise) < .6) eye.stair = clamp(eye.stair - rise, -.5, .5);
     eye.wasUp = p.grounded; eye.stair *= Math.exp(-dt * 15);
     const slide = p.slide > 0 ? 1 : 0, run = clamp(o.speed / 7.9) * (p.grounded && !slide ? 1 : 0);
-    stride += dt * o.speed * (p.grounded && !slide ? 1.28 : 0); const bob = motion * run * (1 - aim) * .55, roll = spring.roll.to((slide * tilt * .095 + (p.mantle > 0 ? .035 : 0)) * motion * (1 - aim * .6), dt);
-    const strafe = (o.vx * Math.cos(look.yaw) - o.vz * Math.sin(look.yaw)) / 7.9, lean = spring.lean.to(-strafe * .016 * motion * (1 - aim), dt);
+    stride += dt * o.speed * (p.grounded && !slide ? 1.28 : 0); const bob = motion * run * (1 - aim) * .55, roll = spring.roll.to((slide * tilt * (.04 + .058 * clamp(o.slide / .8)) + (p.mantle > 0 ? .035 : 0)) * motion * (1 - aim * .6), dt);
+    const strafe = (o.vx * Math.cos(look.yaw) - o.vz * Math.sin(look.yaw)) / 7.9, lean = spring.lean.to(-strafe * .023 * motion * (1 - aim), dt);
     const dip = spring.dip.to(0, dt), kick = spring.kick.to(0, dt), side = spring.side.to(0, dt), shake = fx.shake * fx.shake * motion;
     eye.x = o.x; eye.z = o.z; eye.y = o.y + eyeOf(o.height) + eye.stair + dip;
     camera.position.set(eye.x + Math.cos(look.yaw) * Math.sin(stride) * .018 * bob, eye.y - Math.abs(Math.cos(stride)) * .030 * bob, eye.z - Math.sin(look.yaw) * Math.sin(stride) * .018 * bob);
@@ -262,13 +264,21 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       } finally {
         renderer.setRenderTarget(previous);
       }
-      if (jobs) await Promise.all(jobs);
+      // The shell keeps drawing during loading. Submitting the first world
+      // frame here would synchronously wait on every unfinished program.
+      if (jobs) {
+        post.warming = true;
+        try {
+          renderer.getContext().flush();
+          await Promise.all(jobs);
+        } finally { post.warming = false; }
+      }
     },
     /** For devices that cannot keep up: 1 calms the shadows, 2 gives up bloom and edge smoothing. */
-    ease(level) { if (live) { map.setShadows(settings.shadows !== false, level > 1 ? 1024 : 2048); if (level > 1) post?.lighten(); } },
+    ease(level) { if (live) { map.setShadows(settings.shadows !== false, 2048); if (level > 1) post?.lighten(); } },
     /** New guns or skins arrived, or the loadout changed. */
     refresh() { dirty = true; },
-    configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : high ? 2560 : 1536); } },
+    configure(next) { settings = Object.assign(settings, next); post?.configure(); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : settings.graphics === "high" ? 2560 : 2048); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
     dispose() { if (post) stage.setDraw(null); detail?.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };

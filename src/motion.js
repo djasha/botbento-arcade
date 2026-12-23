@@ -22,7 +22,7 @@ export function motion(...fields) {
 // 60 Hz shouldn't lose resolution merely because it cannot present at 120 Hz.
 export function resolutionController(low) {
   let elapsed = 0, count = 0, fast = 0, scale = 1, stable = 0, goal = 0;
-  const sample = dt => {
+  const sample = (dt, minFrameTime = 0) => {
     if (!dt || dt >= .1) return;
     elapsed += dt;
     if (dt < .012) fast++;
@@ -31,10 +31,10 @@ export function resolutionController(low) {
     const avg = elapsed / count, budget = goal || (fast > count / 4 ? 1 / 120 : 1 / 60);
     elapsed = count = fast = 0;
     const before = scale;
-    if (avg > budget * 1.18) {
+    if (avg > Math.max(minFrameTime, budget * 1.18)) {
       scale = Math.max(low ? .65 : .7, scale - .1);
       stable = 0;
-    } else if (avg < budget * 1.04 && ++stable >= 4) {
+    } else if (avg < Math.max(minFrameTime * .9, budget * 1.04) && ++stable >= 4) {
       scale = Math.min(1, scale + .05);
       stable = 0;
     }

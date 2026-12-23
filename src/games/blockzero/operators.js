@@ -147,7 +147,6 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const portrait = { uPortrait: { value: null }, uRelief: { value: null }, uBlend: { value: 0 } };
   const expression = { value: new THREE.Vector2() };
   if (map) {
-
     material.alphaToCoverage = !low;
   }
   // Keep the match atlas resident while the visible portrait streams in.
@@ -282,7 +281,6 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }`;
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, map: field?.map ?? null, normalMap: field?.normalMap ?? null }), rig, { key: field ? "field" : "lite", paint: true, team: gloveMap }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   if (field && pack?.lite) {
-
     gunMaterial.userData.pars = "uniform sampler2D gloveArm;";
     gunMaterial.userData.uniforms = { gloveArm: { value: field.roughnessMap } };
     gunMaterial.userData.after = shader => {
@@ -390,6 +388,27 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }
 
   const actors = new Map(), corpses = [], root = new THREE.Matrix4(), rootQ = Q(), rootP = V();
+  // Only animate the blend envelopes in Three. The shared bone palette below
+  // samples locomotion at distance-matched times and still solves foot and hand IK.
+  const crossfade = new THREE.AnimationClip("stance", .14, [
+    new THREE.NumberKeyframeTrack(".blend", [0, .14], [0, 1], THREE.InterpolateSmooth),
+  ]);
+  function transition(a, state, dt) {
+    if (a.state !== state) {
+      if (!a.driver) {
+        a.driver = new THREE.Object3D();
+        a.driver.blend = 1;
+        a.mixer = new THREE.AnimationMixer(a.driver);
+        a.fade = a.mixer.clipAction(crossfade).setLoop(THREE.LoopOnce,1);
+        a.fade.clampWhenFinished = true;
+      }
+      a.state = state;
+      a.from = { ...a.w };
+      a.fade.reset().play();
+    }
+    if (a.fade?.isRunning()) a.mixer.update(dt);
+    return a.driver?.blend ?? 1;
+  }
   const fresh = () => ({ phase: Math.random(), drive: 0, air: 0, hitX: 0, hitZ: 1, speed: 0, w: {}, rate: {}, low: 0, land: 0,
     planted: false, dx: 0, dz: 1, rush: 0, ads: 0, recoil: 0, lean: 0, turn: 0, yaw: null, muzzle: V(), eject: V(), flash: 0, seen: 0, hit: 0 });
   const cyclic = new Set(["run", "walk", "sprint", "back", "left", "right", "sneak"]);
@@ -406,14 +425,22 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const t = e.slide > 0 ? { slide: 1 } : !e.grounded ? { air: 1 } : e.crouch ? { crouch: 1-move, sneak: move } :
       { idle: 1-move, walk: fw*(1-fast)*(1-mid), run: fw*(1-fast)*mid, sprint: fw*fast,
         back: Math.max(0,-f)/total*move, left: Math.max(0,-r)/total*move, right: Math.max(0,r)/total*move };
+    const state = e.slide > 0 ? "slide" : !e.grounded ? "air" : e.crouch ? "crouch" :
+      sp < .4 ? "idle" : sp < 3.3 ? "walk" : sp < 6.8 ? "run" : "sprint";
     if (a.yaw === null) {
+      a.state = state;
       a.forward = f; if (sp > .01) { a.dx = -r/sp; a.dz = f/sp; }
       a.speed = sp; a.w = t; a.ads = studio ? 0 : e.ads || 0; a.rush = e.sprint || 0;
       a.low = e.crouch && !e.slide ? 1 : 0; a.air = t.air || 0;
     }
+    const blend = transition(a,state,dt);
     for (const n in t) if (t[n] > 0) a.w[n] ??= 0;
     for (const n in a.w) {
-      const w = spring(a,a.w,n,t[n] || 0,dt);
+      if (blend < 1) {
+        a.rate[n] = 0;
+        a.w[n] = (a.from[n] || 0)*(1-blend) + (t[n] || 0)*blend;
+      } else spring(a,a.w,n,t[n] || 0,dt);
+      const w = a.w[n];
       if (w < .0001 && !t[n]) { delete a.w[n]; a.rate[n] = 0; }
     }
     const yaw = e.yaw - (a.yaw ?? e.yaw); a.yaw = e.yaw;
@@ -505,12 +532,17 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     } else gait(a);
     const progress = clamp(e.mantle || 0,0,1), mantle = ease(Math.min(1,progress*4.5,(1-progress)*4.5));
     const react = clamp(e.react || 0,0,1)*(1-mantle), blocked = clamp(e.blocked || 0,0,1);
-    const pitch = clamp(e.pitch || 0,-1.2,1.2)*(1-blocked), slide = a.w.slide || 0;
+    const pitch = spring(a,a,"pitch",clamp(e.pitch || 0,-1.2,1.2),dt,44)*(1-blocked), slide = a.w.slide || 0;
     const dip = Math.sin(a.land*Math.PI), gaitWeight = Math.min(1,a.speed/5.6)*(1-slide)*(1-a.air);
     const beat = a.phase*Math.PI*2, twist = Math.cos(beat)*gaitWeight*(.115+.07*a.rush);
     const breath = (e.breath ?? Math.sin(time*2.65+e.id*2))*(1-gaitWeight)*(1-slide);
-    const kick = a.recoil*a.recoil, impact = a.hit*a.hit;
-    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*(a.hitZone==="lower"?.045:.155);
+    const kick = a.recoil*a.recoil, flinch = a.hit*a.hit;
+    const impact = flinch*(a.zone === "lower" ? .2 : a.zone === "head" ? 1 : 1.55);
+    if (a.zone === "lower") {
+      hips.y -= .078*flinch;
+      hips.x -= .045*flinch*a.hitX;
+    }
+    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
     const bank = -a.lean*.34 + impact*a.hitX*.12;
     const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = studio ? .17 : -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
@@ -518,16 +550,16 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     rot[0].premultiply(qb.setFromAxisAngle(Y,hipYaw)).premultiply(qb.setFromAxisAngle(X,-slide*.24));
     for (let b=1; b<=3; b++) {
       rot[b].slerp(qa.identity(),.78+.22*slide);
-      rot[b].premultiply(qb.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+(a.hitZone==="lower"?.12*impact:0)+mantle*.11));
+      rot[b].premultiply(qb.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+mantle*.11));
       rot[b].premultiply(qb.setFromAxisAngle(Z,bank+react*.048));
       rot[b].premultiply(qb.setFromAxisAngle(Y,(chestYaw-hipYaw-.67*twist)/3+impact*a.hitX*.093));
     }
     action("throw",1-e.throwing,.58); action("melee",1-e.melee,.66);
-    action("reload",e.reload,.55); action("hit",1-a.hit,.55); action("land",1-a.land,.31);
+    action("reload",e.reload,.55); action("hit",1-a.hit,a.zone === "lower" ? .18 : .55); action("land",1-a.land,.31);
     solve(5);
     pos[10].subVectors(bind[10],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
-    qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16-(a.hitZone==="head"?.45*impact:0)+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
+    qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
     if (studio) {
       const t = e.studioTime ?? 0, glance = e.scan ?? Math.sin(t*.84);
       const blink = Math.abs((t + 1.43) % 4.31 - 2.15);
@@ -536,6 +568,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       world[5].multiply(qb.setFromAxisAngle(X,.023*Math.sin(t*1.32)));
     }
     const cheek = a.ads*(1-blocked)*(1-slide)*(1-mantle);
+    if (a.zone === "head" && flinch) {
+      world[5].premultiply(qb.setFromAxisAngle(X,-a.hitZ*flinch*.45));
+      world[5].premultiply(qb.setFromAxisAngle(Z,a.hitX*flinch*.39));
+    }
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
     pos[5].y -= studio ? .062 : .035;
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
@@ -730,16 +766,26 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   return {
     group, mesh, actors, portrait, feet: [pos[12],pos[20]],
     fire(id) { const a = actors.get(id); if (a) { a.recoil = 1; a.flash = .05; } },
-    hurt(id, dx = 0, dz = 0, zone="upper") {
+    hurt(id, dx = 0, dz = 0, zone = "upper") {
       const a = actors.get(id); if (!a) return;
       const yaw = a.yaw || 0, mag = Math.hypot(dx,dz);
-      a.hitZone=zone; a.hit = 1; a.hitX = mag ? (dx*Math.cos(yaw)-dz*Math.sin(yaw))/mag : 0;
+      a.zone = zone; a.hit = 1; a.hitX = mag ? (dx*Math.cos(yaw)-dz*Math.sin(yaw))/mag : 0;
       a.hitZ = mag ? (dx*Math.sin(yaw)+dz*Math.cos(yaw))/mag : 1;
     },
     muzzle(id, out) { const a = actors.get(id); return a?.seen ? out.copy(a.muzzle) : null; },
     /** Leaves a body where someone died. */
     fall(e, team, ffa, from) {
-      const local_ = Math.atan2(-(e.x - from.x), -(e.z - from.z)) - e.yaw, front = Math.cos(local_) < 0; const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, camo: e.camo ?? e.loadout?.camos?.[e.gun], vx: (e.vx||0)*.46-Math.sin(e.yaw+local_)*1.25, vz: (e.vz||0)*.46-Math.cos(e.yaw+local_)*1.25, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
+      const dx = e.x - from.x, dz = e.z - from.z;
+      const kick = (e.head ? 2.6 : 1.9)/(Math.hypot(dx,dz) || 1);
+      let vx = e.vx*.35 + dx*kick, vz = e.vz*.35 + dz*kick;
+      // With drag 3/s the total travel is speed/3. Stop the root short of walls.
+      const speed = Math.hypot(vx,vz);
+      const wall = speed && collision?.raycast(e.x,e.y+.56,e.z,vx/speed,0,vz/speed,speed/3+.18);
+      if (wall) {
+        const limit = clamp((wall.t-.18)*3/speed,0,1);
+        vx *= limit; vz *= limit;
+      }
+      const c = { look: e.look, id: e.id, x: e.x, y: e.y, z: e.z, yaw: e.yaw, team, ffa, age: 0, clip: ["deathA", "deathB", "deathC"][Math.floor(Math.random() * 3)], gun: e.gun, camo: e.camo ?? e.loadout?.camos?.[e.gun], vx, vz, gy: e.y + 1.1, gv: 1.2, spin: Math.random() * 3, floor: e.y, vy: 0 };
       const a = actors.get(e.id);
       if (a?.seen) {
         c.detailed = a.detailed;
@@ -750,6 +796,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         c.held = gunQ.clone().premultiply(rootQ);
       }
       if (corpses.length >= bodies) corpses.shift(); corpses.push(c);
+      return c;
     },
     clear() { corpses.length = 0; actors.clear(); },
     /** Camera defaults to the hidden player. Set low for the mobile LOD. */
@@ -779,7 +826,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       }
       for (let i = corpses.length - 1; i >= 0; i--) {
         const c = corpses[i]; c.age += dt; if (c.age > 9) { corpses.splice(i, 1); continue; }
-        const k = Math.exp(-dt * 3); c.x += c.vx * dt; c.z += c.vz * dt; c.vx *= k; c.vz *= k; const sink = Math.max(0, c.age - 7.6) * .32; begin();
+        const k = Math.exp(-dt * 3); c.x += c.vx * (1-k)/3; c.z += c.vz * (1-k)/3; c.vx *= k; c.vz *= k; const sink = Math.max(0, c.age - 7.6) * .32; begin();
         // Follow the floor under the moving body, including a drop off a ledge.
         if (collision && (c.age < 2 || c.y > c.floor)) {
           const floor = collision.ground(c.x,c.y,c.z,.22,.04,false);
@@ -792,8 +839,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
           const t = c.clip === "deathA" ? 1.44+c.age*2.9 : c.age*(c.clip === "deathB" ? 1.6 : 2.06);
           mixClip(c.clip, t, 1); end(); solve();
         } else { gait({ phase: 0, speed: 0, low: 0 }); solve(); }
-        if (c.start && c.age < .25) {
-          const blend = 1-ease(c.age/.25);
+        if (c.start && c.age < .14) {
+          const blend = 1-ease(c.age/.14);
           for (let b=0;b<N;b++) { pos[b].lerp(c.start[b],blend); world[b].slerp(c.rotation[b],blend); }
         }
         rootQ.setFromAxisAngle(Y, c.yaw + Math.PI); root.compose(rootP.set(c.x, c.y - sink, c.z), rootQ, one); if (!moves) root.multiply(mb.makeRotationX(-Math.min(1.5, c.age * 4))).multiply(mb.makeTranslation(0, 0, 0)); stamp(c, Math.max(0, .5 - c.age * .5));

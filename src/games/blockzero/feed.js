@@ -34,7 +34,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
     if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(); }
-    const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
+    const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > .06, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
     // What is under the crosshair, and which names may show: checked 12 times a second.
     if ((scan -= dt) <= 0 && p.alive) {
       scan = 1 / 12; const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 70); v.onTarget = h.target ? "enemy" : h.ally ? "ally" : null; v.aimed = h.target?.id ?? -1; v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));

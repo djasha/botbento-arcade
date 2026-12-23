@@ -197,6 +197,8 @@ const css = `
   & .gun small{margin-top:.25em}
   & .specs .damage{grid-column:1/-1;display:flex;justify-content:space-between;padding:.55em 0;border-block:1px solid var(--line);color:var(--pale)}
   & .damage strong{color:var(--gold)}
+  & .damage span:nth-child(3) strong{color:white}
+  & .damage span:nth-child(4) strong{color:#c3cbd1}
   & .career h3{margin-top:.8em}
   & .loading{width:min(88%,560px);display:grid;gap:1.1em;text-align:center}
   & .loading h2{font-size:2.6em;color:var(--gold)}
@@ -246,6 +248,9 @@ const css = `
     & .champion{display:block;position:relative;inset:auto;width:100%;height:clamp(152px,27cqh,290px);flex:none;margin-bottom:-1.2em}
     & .brand{position:absolute;left:2%;top:10%;align-self:center;margin:0;width:26%;gap:5px}
     & .setup{width:min(100%,450px)}
+    & .home:has([data-do=online]) .brand{width:min(48%,18cqh);gap:5px}
+    & .home:has([data-do=online]) .mapArt{height:clamp(82px,12cqh,112px)}
+    & .home:has([data-do=online]) .setup{gap:.65em}
     & .panel{font-size:14px;padding:13px}
     & .smith{display:flex;flex-direction:column-reverse;gap:.7em}
     & .display{height:43%;flex:none}
@@ -342,7 +347,7 @@ const css = `
   & .hit i:nth-child(2){transform:rotate(135deg) translateY(6px)}
   & .hit i:nth-child(3){transform:rotate(225deg) translateY(6px)}
   & .hit i:nth-child(4){transform:rotate(315deg) translateY(6px)}
-  & .hit.head i::after{content:"";position:absolute;inset:12px 0 -10px;background:currentColor}
+  & .hit.head i::after{content:"";position:absolute;left:0;top:calc(100% + 4px);width:100%;height:6px;background:#ffcc49;box-shadow:0 0 0 1px #000a}
   & .hit.fatal i{width:3px;left:-1.5px;height:13px;box-shadow:0 0 0 1px #000a,0 0 8px currentColor}
   & .safe{transform:translate(-50%,-50%);color:var(--mint);border:2px solid;border-radius:50%;padding:2px}
   & .arc{width:34cqmin;height:34cqmin;border-radius:50%;background:conic-gradient(from -30deg,transparent,#ff3a26 30deg,transparent 60deg);mask:radial-gradient(closest-side,transparent 87%,#000 88% 97%,transparent 98%)}
@@ -431,6 +436,12 @@ const css = `
     & .reserve{display:none}
     &.coarse .arsenal{bottom:32%;right:var(--edge);transform:none;font-size:9px;justify-items:end}
     &.coarse .vitals{bottom:32%}
+    &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
+    &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
+    &.coarse .feed{top:21%;width:44%}
+    &.coarse .talk.open{width:calc(100% - 2*var(--edge));z-index:4}
+    &.coarse .talk.open form{min-height:44px}
+    &.coarse .talk.open input{font-size:16px}
     & .xp{left:54%;font-size:10px}
     & .results section{font-size:11px}
     & .results header{padding:0 .3em .6em}

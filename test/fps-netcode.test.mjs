@@ -333,6 +333,19 @@ test("BR eliminated players spectate, zone damage and near/far AOI cadence",()=>
   times(100,()=>room.tick()); assert.equal(a.player.hp,0);
 });
 
+test("cloud graphics settings validate partial updates and migrate previous profiles",()=>{
+  const old = mergeProfile({settings:{graphics:"high",audio:.8}},{});
+  assert.equal(old.settings.aa,"auto");
+  assert.equal(old.settings.sharpness,.3);
+  assert.equal(old.settings.scale,1);
+  for (const aa of ["auto","off","msaa","smaa"]) {
+    const saved = mergeProfile(old,{settings:{aa,sharpness:.35,scale:.75}});
+    assert.deepEqual(saved.settings,{...old.settings,aa,sharpness:.35,scale:.75});
+  }
+  for (const settings of [{aa:"fxaa"},{aa:4},{scale:.49},{scale:1.1},{sharpness:-.01},{sharpness:1.01},{sharpness:"0.3"}])
+    assert.equal(mergeProfile(old,{settings}),null);
+});
+
 test("profile validates and merges partial settings, builds and monotonic progress",()=>{
   const build={name:"Stealth",primary:2,secondary:4,attachments:0x449};
   const profile=mergeProfile(null,{displayName:"River",badge:"Bento",xp:500,rank:3,kills:10,deaths:5,wins:4,
@@ -992,6 +1005,23 @@ test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative s
     assert.equal(weaponStats(id,bits),null);
   assert.equal(w.validBuild(1.5,4,0),false);
   assert.equal(w.validBuild(9,14,0),false);
+});
+
+test("all Gunsmith zone values and falloff match the room, including suppressors",async()=>{
+  const {weaponDamage}=await import("../worker/fps-room.js");
+  const {GUNS,tune,damageAt}=await import("../src/games/blockzero/weapons.js");
+  const expected=[[60,28,17],[48,22,14],[40,20,12],[220,105,62],[70,32,20],[42,19,12],[85,34,20],
+    [190,90,54],[135,54,32],[68,31,19],[95,45,27],[64,30,18],[58,26,16],[30,14,9],[112,52,32]];
+  assert.equal(GUNS.length,expected.length);
+  for (const [slot,id] of GUNS.entries()) for (const bits of [0,8]) {
+    const stats=weaponStats(slot,bits);
+    if (!stats) { assert.equal(bits,8); continue; }
+    const gun=tune(id,bits?{muzzle:"suppressor"}:{});
+    assert.deepEqual([gun.head,gun.damage,gun.lower],expected[slot],id);
+    assert.deepEqual(stats.falloff,gun.falloff);
+    for (const [zone,key] of [[1,"head"],[2,"upper"],[4,"lower"]]) for (const distance of [0,11,23,42,60,89,150,201])
+      assert.equal(weaponDamage(stats,zone,distance),damageAt(gun,key,distance),id+" "+key);
+  }
 });
 
 test("rewound head, torso and limb hits have distinct flags, damage and unchanged sequence numbers",()=>{

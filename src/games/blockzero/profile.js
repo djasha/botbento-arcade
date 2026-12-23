@@ -19,10 +19,12 @@ function label(value, limit = 20) {
 export function cleanSettings(value) {
   const s = value ?? {};
   return {
-    aa:bool(s.aa,true), sharpness:clamp(s.sharpness,0,1,.28), touchSens:clamp(s.touchSens,.1,5,1),
+    touchSens:clamp(s.touchSens,.1,5,1),
     crosshair:["white","mint","gold","off"].includes(s.crosshair)?s.crosshair:"white",
     openMic:bool(s.openMic,false), voiceChannel:s.voiceChannel==="all"?"all":"team",
     graphics: ["auto","low","medium","high","ultra"].includes(s.graphics) ? s.graphics : "auto",
+    aa: typeof s.aa === "boolean" || ["auto","smaa","msaa","off"].includes(s.aa) ? s.aa : "auto",
+    sharpness: clamp(s.sharpness,0,1,.3),
     scale: clamp(s.scale, .5, 1, 1), shadows: bool(s.shadows, true), bloom: bool(s.bloom, true),
     fov: clamp(s.fov, 75, 115, 90), overlay: bool(s.overlay),
     mouse: clamp(s.mouse, .01, 20, 1), adsMouse: clamp(s.adsMouse, .1, 2, .72), invertY: bool(s.invertY),

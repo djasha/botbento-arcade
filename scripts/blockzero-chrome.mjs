@@ -1,6 +1,7 @@
 // Optional local captures and browser checks for Block Zero. Needs Playwright and Chrome.
 // Start `npx vite --port 5391`, then pass any of:
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
+//   --smaa            capture with 4x MSAA + SMAA
 //   --covers          public/covers/blockzero*.webp and the poster
 //   --online          three browser clients, WebRTC, directory, chat and quick play
 //   --portraits dir   lobby, all operators and gallery at desktop and phone widths
@@ -25,7 +26,7 @@ const nvidia = process.env.NVIDIA ? { __NV_PRIME_RENDER_OFFLOAD: "1", __GLX_VEND
 const launch = (free = false, args = []) => chromium.launch({ executablePath: process.env.CHROME, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...args, ...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
 
 function listen(page, name) {
-  page.on("pageerror", e => errors.push(`${name}: ${e}`));
+  page.on("pageerror", e => errors.push(`${name}: ${e.stack ?? e}`));
   page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text()) || m.type() === "warning" && /WebGL|THREE|shader/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
   page.on("response", r => { if (r.status() >= 400 && new URL(r.url()).pathname !== "/favicon.ico") errors.push(`${name}: ${r.status()} ${r.url()}`); });
   page.on("request", r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(base)) errors.push(`${name}: outside request ${r.url()}`); });
@@ -42,6 +43,7 @@ async function lobby(browser, { name = "page", size = { width: 1920, height: 108
 async function direct(spec) {
   const root = document.querySelector(".stage"), bz = root.blockzero, BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
   await bz.start({ mode: spec.mode ?? "tdm", map: spec.map ?? "testsite", difficulty: "standard" });
+  if (bz.state !== "match") throw Error("Match did not start: "+bz.state);
   const m = bz.match, step = m.step, cast = new Map(), frame = bz.frame; let tick = 0; bz.input?.unlock?.();
   const pick = v => typeof v === "function" ? v(tick) : v, between = (v, t) => v === true || Array.isArray(v) && (Array.isArray(v[0]) ? v.some(r => t >= r[0] && t < r[1]) : t >= v[0] && t < v[1]);
   for (const p of m.list) { p.shield = 0; if (!spec.cast.some(c => c.id === p.id) && !spec.lively) { p.x = p.id % 2 ? 31 : -31; p.z = 12 + p.id * .4; p.parked = true; } }
@@ -52,7 +54,7 @@ async function direct(spec) {
   if (spec.score) m.score.splice(0, 2, ...spec.score); if (spec.time) { m.tick = Math.round(spec.time * 120); m.time = spec.time; }
   for (const [id, stats] of Object.entries(spec.stats ?? {})) Object.assign(m.byId(Number(id)), stats);
   function order(p, c) {
-    const t = pick(c.aim), e = typeof t === "number" ? m.byId(t) : null, x = e ? e.x : t?.[0] ?? p.x, y = e ? e.y + e.height * (c.high ?? .72) : t?.[1] ?? p.y + 1.6, z = e ? e.z : t?.[2] ?? p.z - 1, dx = x - p.x, dz = z - p.z;
+    const t = pick(c.aim), e = typeof t === "number" ? m.byId(t) : null, x = e ? e.x : t?.[0] ?? p.x, y = e ? e.y + e.height * (c.zones?.find(([end]) => tick < end)?.[1] ?? c.high ?? .72) : t?.[1] ?? p.y + 1.6, z = e ? e.z : t?.[2] ?? p.z - 1, dx = x - p.x, dz = z - p.z;
     let buttons = 0; for (const [k, v] of Object.entries(c.hold ?? {})) if (between(v, tick)) buttons |= BTN[k];
     const drift = c.drift ? Math.sin(tick * .05) * c.drift : 0, go = c.go?.find(g => tick >= g[0] && tick < g[1]);
     return { moveX: go?.[2] ?? 0, moveZ: go?.[3] ?? 0, yaw: Math.atan2(-dx, -dz) + drift - (c.steady ? p.ky : 0), pitch: Math.atan2(y - p.y - (p.height - .17), Math.hypot(dx, dz)) - (c.steady ? p.kp : 0) + (c.tilt ?? 0), buttons, slot: c.slot && tick === c.slot[0] ? c.slot[1] : -1, streak: c.streak && tick === c.streak[0] ? c.streak[1] : -1 };
@@ -71,10 +73,22 @@ const ar = { primary: "bx14", secondary: "m9", builds: { bx14: { optic: "reflex"
 const lively = { score: [31, 27], time: 184, stats: { 0: { kills: 9, deaths: 4, assists: 3, score: 1240 }, 2: { kills: 7, deaths: 5, score: 860 }, 1: { kills: 8, deaths: 6, score: 990 } } };
 // Every scene is a real match: only the listed operators follow a script.
 export const scenes = {
+  cargo: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-3.6,2.6],aim:[3.7,1.58,3.7]}] },
+  sedan: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-10,-9],aim:[-4.7,1,-14.5]}] },
+  wire: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-11.9,3.2,-4.9],aim:[-7,5.4,-14.5]}] },
+  asphalt: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-.3,4.3],aim:[-.2,.1,1.4]}] },
+  cabin: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-2.45,.42,-8.3],aim:[-1.2,1.87,-.4]}] },
+  interior: { ...lively, loadout: ar, shots:[86], cast:[{id:0,at:[-15.4,2.3],aim:[-17,1.4,-5]}] },
   overlook: { ...lively, loadout: ar, shots:[98], cast:[{id:0,at:[-11.95,3.2,.6],aim:[3,5.6,3]}] },
   yard: { ...lively, loadout: ar, map:"depot", shots:[98], cast:[{id:0,at:[7,2.8,5],aim:[-17,7.8,16]}] },
   skyline: { ...lively, loadout: ar, map:"skydeck", shots:[98], cast:[{id:0,at:[3.65,3,3.9],aim:[9,5.35,-17]}] },
   street: { ...lively, loadout: ar, shots: [130], cast: [{id:0, at:[-8.5,5.4], aim:[0,2.16,-6]}] },
+  zones: { ...lively, loadout: ar, shots: [57,105,153,178], cast: [
+    { id:0, at:[-7.75,5.8], aim:1, steady:true, zones:[[82,.24],[130,.71],[240,.92]], hold:{ads:true,fire:[[52,54],[100,102],[148,150]]} },
+    { id:1, at:[-7.2,1.2], aim:0, hp:100 }] },
+  helmet: { ...lively, loadout: ar, shots:[75,121,155], cast:[
+    { id:0, at:[-7.75,5.8], aim:1, high:.92, steady:true, hold:{ads:true,fire:[[70,72],[116,118]]} },
+    { id:1, at:[-7.2,1.2], aim:0 }] },
   duel: { ...lively, loadout: ar, shots: [70,82,94,102], cast: [
     { id:0, at:[-7.8,1.8], aim:1, hp:87, steady:true, high:.85, hold:{ads:true,fire:[64,100]} },
     { id:1, at:[.6,.45], aim:0, hp:66, hold:{fire:[51,90]} },
@@ -101,10 +115,10 @@ async function shots(folder) {
   fs.mkdirSync(folder, { recursive: true }); const browser = await launch();
   for (const [name, spec] of Object.entries(scenes)) {
     if (only && !only.includes(name)) continue;
-    const page = await lobby(browser, { name, profile: { loadout: spec.loadout, look: spec.look ?? 0 } }), { shots: at, ...rest } = spec;
+    const page = await lobby(browser, { name, profile: { loadout: spec.loadout, look: spec.look ?? 0, settings:flag("--smaa") ? {aa:"smaa"} : {} } }), { shots: at, ...rest } = spec;
     // Follow the nearest living target when a scene leaves the aim open.
     await page.evaluate(([code, s]) => { const run = eval("(" + code + ")"); for (const c of s.cast) if (c.aim === null) { const foes = s.cast.filter(x => x.id % 2); c.aim = () => { const m = document.querySelector(".stage").blockzero.match; return foes.find(f => m.byId(f.id).alive)?.id ?? [9, 1.5, 6]; }; } return run(s); }, [direct.toString(), rest]);
-    for (const [i, t] of at.entries()) { await page.evaluate(n => window.scene.until(n), t); await page.screenshot({ path: path.join(folder, `${name}-${i}.png`) }); }
+    for (const [i, t] of at.entries()) { await page.evaluate(n => Promise.race([window.scene.until(n),new Promise((_,fail)=>setTimeout(()=>fail(Error("Stalled capture "+JSON.stringify(window.scene.state()))),45000))]), t); await page.screenshot({ path: path.join(folder, `${name}-${i}.png`) }); }
     console.log(name, JSON.stringify(await page.evaluate(() => window.scene.state()))); await page.context().close();
   }
   await browser.close();
@@ -116,7 +130,7 @@ async function covers() {
   await page.addStyleTag({ content: `body *{visibility:hidden}.stage>canvas,.stage .brand,.stage .brand *{visibility:visible}.stage .champion{left:44%!important;width:52%!important}
     .stage .home::before,.stage .home::after,.stage .bz::before,.stage .bz::after{display:none!important}.stage .brand{position:fixed!important;left:116px!important;top:372px!important;width:930px!important;max-width:none!important;margin:0!important;filter:drop-shadow(0 12px 40px #0009)}.stage .brand .wordmark{width:100%!important;height:auto!important}.stage .brand .stitch{width:100%!important}` });
   // The street stays empty: the operators and names of the backdrop match are left out.
-  await page.evaluate(() => { document.querySelector(".stage").blockzero.theatre.ops.group.visible = false; dispatchEvent(new Event("resize")); }); await page.waitForTimeout(2600); const picture = (await page.screenshot({ type: "png" })).toString("base64");
+  await page.evaluate(() => { const {ops} = document.querySelector(".stage").blockzero.theatre; if (ops) ops.group.visible = false; dispatchEvent(new Event("resize")); }); await page.waitForTimeout(2600); const picture = (await page.screenshot({ type: "png" })).toString("base64");
   const webp = (w, h, quality, source = picture) => page.evaluate(async ([data, w, h, quality]) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, w, h); return c.toDataURL("image/webp", quality).split(",")[1]; }, [source, w, h, quality]);
   await page.addStyleTag({ content: ".stage .brand,.stage .brand *{visibility:hidden!important}" });
   const poster = (await page.screenshot({ type: "png" })).toString("base64");
@@ -246,8 +260,8 @@ async function online() {
     const page = await browser.newPage({ viewport:{width:980,height:640} });
     listen(page, name);
     await page.addInitScript(name => localStorage.setItem("blockzero.profile.v1",
-      JSON.stringify({ name, stats:{matches:5}, look:1, settings:{graphics:"low",scale:.55,shadows:false,bloom:false} })), name);
-    await page.goto(base + "?game=blockzero" + hash);
+      JSON.stringify({ name, stats:{matches:5}, look:1, settings:{graphics:"low",scale:.55,shadows:false,bloom:false,voiceChannel:"all"} })), name);
+    await page.goto(base + "?game=blockzero" + hash, {waitUntil:"domcontentloaded",timeout:90000});
     await page.waitForFunction(() => window.live = document.querySelector(".stage")?.blockzero, null, {timeout:60000});
     if (!hash) {
       await page.locator('[data-do="queue:online"]').first().click();
@@ -266,7 +280,7 @@ async function online() {
     await page.locator(`#setup [name=map][value="${map}"]`).evaluate(el => el.click());
     await page.locator("#setup [name=voiceMode]").selectOption("all");
     await page.locator("#setup [name=visibility]").selectOption(visibility);
-    await page.locator("#setup [name=botFill]").uncheck();
+    await page.locator("#setup [data-rule=difficulty]").selectOption("off");
     await page.locator("#setup button.primary").click();
     return match(page);
   };
@@ -283,17 +297,26 @@ async function online() {
       window.received = [];
       live.session.link.subscribeComms({onChat:e => received.push(e.text)});
     });
-    await host.evaluate(() => {
-      live.session.link.sendChat("All players",0);
-      live.session.link.sendChat("Team only",1);
-      live.session.link.useAbility();
-    });
+    await host.bringToFront();
+    for (const [key,channel,message] of [["t","All","All players"],["y","Team","Team only"]]) {
+      await host.keyboard.press(key);
+      const chat = host.locator(".talk form");
+      await chat.waitFor({state:"visible",timeout:5000});
+      assert.equal(await chat.locator("b").textContent(),channel);
+      await chat.locator("input").fill(message);
+      await host.keyboard.press("Enter");
+    }
+    await host.keyboard.press("e");
+    await host.keyboard.press("x");
+    await host.locator(".talk [role=log]").filter({hasText:"Flashbang"}).waitFor({timeout:5000});
+    await host.keyboard.press("g");
     await Promise.all(pages.map(page => page.waitForFunction(() => received.includes("All players"))));
     const pair = [host,guest];
     for (const page of pair) assert.ok(await page.evaluate(() => live.session.voice.enableVoice(true)));
-    await host.evaluate(() => live.session.voice.setPushToTalk(true));
+    await host.keyboard.down("v");
     await Promise.all(pair.map(page => page.waitForFunction(() => live.session.voice.quality?.nat === "direct" ||
       live.session.voice.quality?.nat === "relay")));
+    await host.keyboard.up("v");
     const peers = await Promise.all(pages.map(page => page.evaluate(() => ({
       chat:received, connection:live.session.link.status, voice:live.session.voice?.quality,
       participants:live.session.voice ? [...live.session.voice.participants] : [],

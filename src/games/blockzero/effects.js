@@ -125,21 +125,35 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       tA.needsUpdate=tB.needsUpdate=tC.needsUpdate=true;
     },
     impact,
-    body(x, y, z, fx, fz, head, tint, dummy = false) {
+    fall(x, y, z) {
+      const floor = collision.raycast(x,y+.35,z,0,-1,0,3);
+      if (floor && floor.ny > .8) decal(3,x,y+.35-floor.t,z,floor.nx,floor.ny,floor.nz,.95);
+    },
+    body(x, y, z, fx, fz, zone) {
+      const head = zone === "head", lower = zone === "lower", dummy = zone === "dummy";
       const l = Math.hypot(x-fx, z-fz) || 1, dx = (x-fx)/l, dz = (z-fz)/l;
       if (head || dummy) for (let i=0; i<8; i++)
         spawn(0,x,y,z,rand(-2,2)-dx,rand(.3,3),rand(-2,2)-dz,rand(.11,.29),.013,7,3.8,1,0,7,1);
       if (dummy) return;
-      const size = head ? .62 : .36;
-      for (let i=0; i<(head ? 10 : 5); i++) {
+      const size = head ? .62 : lower ? .19 : .36;
+      for (let i=0; i<(head ? 13 : lower ? 2 : 6); i++) {
         const v = rand(.6,4);
         spawn(1,x,y,z,dx*v+rand(-.9,.9),rand(-.3,1.3),dz*v+rand(-.9,.9),
-          rand(.23,.48),size*rand(.44,1),.38,.005,.009,.88,4,3);
+          rand(.23,.48),size*rand(.44,1),.54,.003,.012,.92,4,3);
+      }
+      for (let i=0; i<(head ? 8 : lower ? 2 : 4); i++) {
+        const v = rand(1.3,4.3);
+        spawn(2,x,y,z,dx*v+rand(-1,1),rand(.1,2),dz*v+rand(-1,1),rand(.18,.39),rand(.012,.036),.42,.002,.008,.95,10);
       }
       const wall = collision.raycast(x,y,z,dx,0,dz,3);
       if (wall) decal(3,x+dx*wall.t,y,z+dz*wall.t,wall.nx,wall.ny,wall.nz,size);
       const floor = collision.ground(x,y,z,.04,0,false);
-      if (y-floor < 3) decal(3,x,floor,z,0,1,0,size*1.2);
+      if (y-floor < 3) {
+        decal(3,x,floor,z,0,1,0,size*1.25);
+        const d = rand(.2,.54), px = x + dx*d, pz = z + dz*d;
+        const ground = collision.raycast(px,y,pz,0,-1,0,3);
+        if (ground && ground.ny > .8) decal(3,px,y-ground.t,pz,ground.nx,ground.ny,ground.nz,size*.55);
+      }
     },
     smoke(x,y,z) {
       for (let i=0; i<32; i++) {

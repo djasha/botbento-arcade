@@ -1,6 +1,7 @@
 import { WEAPONS } from "./weapons.js";
-import { createSfxBank, ground } from "./sfx-bank.js";
-import { mapWorld } from "./maps/registry.js";
+import { createSfxBank } from "./sfx-bank.js";
+import { mapWorld, getSurfaceAt, isIndoorsAt } from "./maps/registry.js";
+export { getSurfaceAt, isIndoorsAt };
 import { MAT_NAMES, MAT } from "./collision.js";
 
 // Layers are [onset, duration, peak, start Hz, end Hz]. Negative Hz denotes
@@ -14,7 +15,7 @@ const cues = {
   whizz: [[0,.033,.47,-10200],[.004,.101,.13,3600,480],[.012,.14,.28,-3100]],
   distant: [[0,.85,.58,-950],[.12,1.13,.53,-510],[.24,.78,.24,-1750]],
   stand: [[0,.19,.22,-1500],[.044,.14,.19,-3400],[.085,.13,.13,182,86]],
-  lower: [[0,.049,.21,-2100],[0,.077,.15,840,390]],
+  lower: [[0,.035,.135,-2100],[0,.059,.12,830,390]],
   magOut: [[0,.051,.24,-6800],[.01,.073,.11,1130,540],[.054,.18,.33,-1100]],
   magIn: [[0,.12,.28,-1400],[.044,.12,.21,360,155],[.057,.055,.41,-6700],[.07,.07,.13,1460,910]],
   lowAmmo: [[0,.035,.19,-7800],[0,.073,.14,2740,2250]],
@@ -33,9 +34,10 @@ const cues = {
   clink: [[0,.11,.18,1670,1580],[0,.13,.11,3380],[.004,.07,.24,-4400]],
   explode: [[0,.29,.55,-5600],[0,.79,.46,119,32],[.04,1.4,.82,-420],[.16,.83,.39,-1400]],
   orbital: [[0,.29,.18,1900,93],[.18,.48,.54,-3600],[.18,1.25,.52,158,31],[.26,1.75,.89,-550],[.51,.97,.51,-760]],
-  hit: [[0,.043,.22,-7200],[0,.065,.16,1680,850]],
-  headshot: [[0,.056,.21,-8200],[0,.22,.18,2600,2490],[0,.17,.09,3990]],
-  kill: [[0,.115,.15,670,460],[.055,.19,.15,980,870],[.07,.18,.18,-3600]],
+  hit: [[0,.036,.34,-7400],[0,.05,.24,1780,830],[.011,.103,.34,186,72]],
+  headshot: [[0,.034,.38,-9600],[0,.21,.29,2690,2580],[0,.15,.14,4110],[.012,.078,.36,-1750],[.025,.08,.22,270,105]],
+  kill: [[0,.13,.45,158,48],[0,.05,.33,-3900],[.014,.15,.24,784],[.066,.26,.26,1174],[.07,.18,.08,2348]],
+  headKill: [[0,.051,.42,-6200],[.018,.064,.29,-1400],[.092,.23,.2,1568],[.095,.17,.08,3136]],
   streak: [[0,.19,.12,587],[.09,.18,.12,740],[.18,.32,.14,880],[.27,.36,.1,1175]],
   capture: [[0,.3,.14,440],[.13,.38,.14,659],[.26,.45,.12,880]],
   heartbeat: [[0,.24,.31,81,45],[.19,.29,.21,70,41]],
@@ -118,15 +120,6 @@ function unlockPhrase(ctx) {
   return b;
 }
 const empty = {};
-export function getSurfaceAt(mapId,x,y,z) {
-  const floor=mapWorld(mapId).collision.raycast(x,y+.35,z,0,-1,0,1,true);
-  return ground(MAT_NAMES[floor?.mat] ?? (mapId==="testsite"?"dirt":"asphalt"));
-}
-export function isIndoorsAt(mapId,x,y,z) {
-  const {manifest,collision}=mapWorld(mapId);
-  return manifest.indoor.some(([l,b,n,r,t,f])=>x>l && x<r && y>b && y<t && z>n && z<f) ||
-    !!collision.raycast(x,y+.03,z,0,1,0,8,true);
-}
 export function createSound({ settings = {}, music = true } = {}) {
   let bank, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
@@ -195,6 +188,8 @@ export function createSound({ settings = {}, music = true } = {}) {
       bank.setAmbience(!lobby); void bank.preload();
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = load().catch(() => {});
+      for (const kind of ["lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
+        buffers.set(kind,bake(ctx,cues[kind]));
     }
     if (ctx.state === "suspended" && !ctx.startRendering) await ctx.resume().catch(() => {});
     await loading;
@@ -268,16 +263,23 @@ export function createSound({ settings = {}, music = true } = {}) {
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
   function ui(kind) { play(kind === "unlock" || Object.hasOwn(cues,kind) ? kind : "click"); }
+  let lastKill = -Infinity, chain = 0;
   function event(e, context = empty) {
     if (!ctx || disposed) return;
     const own = e.own ?? context.own ?? (e.id === (context.localId ?? context.me?.id ?? 0));
     const actor = context.player ?? context.list?.find(q=>q.id===e.id);
+    if (e.type === "kill") {
+      if (own && !e.self) {
+        chain = ctx.currentTime - lastKill < 4.5 ? Math.min(4,chain+1) : 0;
+        lastKill = ctx.currentTime;
+      } else if (e.target === (context.localId ?? context.me?.id ?? 0)) lastKill = -Infinity;
+    }
     if (bank) {
       let cue=e;
       if (mapId && actor && ["land","step","slide"].includes(e.type)) cue={...e,mat:getSurfaceAt(mapId,actor.x,actor.y,actor.z),
         stance:actor.crouch?"crouch":actor.ads>.6?"ads":actor.sprint>.5?"sprint":actor.speed>4?"run":"walk"};
       if (e.type==="flash" || e.type==="smoke") cue={...e,type:"explode",kind:e.type};
-      if (e.type==="kill") cue={...e,multi:e.streak};
+      if (e.type==="kill") cue={...e,multi:chain+1};
       const at={...context,player:actor,list:null,surfaces:MAT_NAMES,shell:WEAPONS[e.weapon]?.shellReload};
       if (mapId && !own && at.occlusion==null && Number.isFinite(e.ox??e.x))
         at.occlusion=+!mapWorld(mapId).collision.clear(x,y,z,e.ox??e.x,(e.oy??e.y)+.1,e.oz??e.z);
@@ -290,7 +292,13 @@ export function createSound({ settings = {}, music = true } = {}) {
       case "fire": fire(e.weapon,p); break;
       case "step": step(p); break;
       case "mannequin": case "hit": if (own) ui(e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
-      case "kill": if (own && !e.self) ui("kill"); break;
+      case "kill":
+        if (own && !e.self) {
+          const pitch = 2 ** ([0,3,5,7,12][chain]/12);
+          play("kill",empty,1,.014,pitch);
+          if (e.head) play("headKill",empty,1,.026,pitch);
+        }
+        break;
       case "activate": case "streak": if (own) ui("streak"); break;
       case "zone": case "capture": ui("capture"); break;
       case "friendlyFire": case "friendly": if (own) ui("friendly"); break;

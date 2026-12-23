@@ -11,6 +11,7 @@ export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
 // Bit 7 of the event byte distinguishes grazes without changing the damage
 // value, kill headshot boolean, sequence number or frame length.
 export const HIT_ZONE = { HEAD:1, TORSO:2, LIMB:4 };
+export const hitZoneName = zone => zone===true || zone===HIT_ZONE.HEAD ? "head" : zone===HIT_ZONE.LIMB ? "lower" : "upper";
 const LIMB_FLAG = 0x80;
 export const KNIFE = 15;
 export const OPERATORS = [

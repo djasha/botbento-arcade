@@ -44,15 +44,16 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
   function climb(p, dx, dz, low) {
     const g = col.ledge(p.x, p.y, p.z, dx, dz, low); if (!climbs || !g || g.y > (manifest.climb ?? 5)) return false;
     p.grab = { x: p.x, y: p.y, z: p.z, tx: g.x, ty: g.y, tz: g.z, dx, dz, room: g.room };
-    p.mantle = p.mantleFor = 0.24 + 0.2 * Math.max(0.3, g.y - p.y); p.slide = 0; p.vx = p.vz = p.vy = 0; p.grounded = false; p.sprint = 0;
+    p.mantle = p.mantleFor = 0.19 + 0.18 * Math.max(0.3, g.y - p.y); p.slide = 0; p.vx = p.vz = p.vy = 0; p.grounded = false; p.sprint = 0;
     emit("mantle", { id: p.id, seconds: p.mantle, height: g.y - p.y, x: g.x, y: g.y, z: g.z }); return true;
   }
   function pull(p, dt) {
-    const g = p.grab; p.mantle = Math.max(0, p.mantle - dt); const k = 1 - p.mantle / p.mantleFor, ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rise = ease(k / 0.7), over = ease((k - 0.5) / 0.5);
+    const g = p.grab; p.mantle = Math.max(0, p.mantle - dt); const k = 1 - p.mantle / p.mantleFor, ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rise = ease(k / .68), over = ease((k - .41) / .59);
     p.y = g.y + (g.ty - g.y) * rise; p.x = g.x + (g.tx - g.x) * over; p.z = g.z + (g.tz - g.z) * over;
     p.height = settle(p.height, Math.min(CROUCH, g.room - 0.02), dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
     if (p.mantle > 0) return;
-    p.vx = g.dx * 2.6; p.vz = g.dz * 2.6; p.y = g.ty; p.height = Math.min(p.height, g.room - 0.02); p.grounded = col.ground(p.x, p.y, p.z, 0.24, 0.05) > p.y - 0.05;
+    const exit = g.ty - g.y < 1.35 ? 4.1 : 2.6;
+    p.vx = g.dx * exit; p.vz = g.dz * exit; p.y = g.ty; p.height = Math.min(p.height, g.room - 0.02); p.grounded = col.ground(p.x, p.y, p.z, 0.24, 0.05) > p.y - 0.05;
   }
   function move(p, cmd, dt) {
     if (p.mantle > 0) { p.down = p.hop = true; pull(p, dt); return; }
@@ -73,7 +74,13 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     }
     const boost = (p.overclock > 0 ? 1.16 : 1) * s.move;
     if (p.slide > 0) {
-      p.slide -= dt; const k = Math.exp(-(0.45 + 1.7 * (1 - p.slide / SLIDE_TIME)) * dt); p.vx = p.vx * k + rx * mx * 7 * dt; p.vz = p.vz * k + rz * mx * 7 * dt;
+      p.slide -= dt;
+      // A strong initial glide, then increasing drag. Steering turns the velocity
+      // without adding energy when the player turns the camera.
+      const phase = 1 - p.slide / SLIDE_TIME, k = Math.exp(-(.42 + 2.7 * phase * phase) * dt);
+      const angle = mx * (.74 + .47 * phase) * dt, cos = Math.cos(angle), sin = Math.sin(angle);
+      const x = p.vx*cos - p.vz*sin;
+      p.vz = (p.vz*cos + p.vx*sin)*k; p.vx = x*k;
       if (!p.grounded && p.slide < 0.5 || p.bumped || Math.hypot(p.vx, p.vz) < 2.4) p.slide = 0;
       if (p.slide <= 0) { p.slide = 0; emit("slideEnd", { id: p.id }); }
     }
@@ -84,7 +91,8 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     if (p.slide <= 0) {
       const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
       const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, reversing = tx*p.vx + tz*p.vz < 0;
-      const rate = (p.grounded ? reversing ? 103 : l > .05 ? 74 : 66 : 19) * dt;
+      const carry = !reversing && p.speed > top ? clamp((p.slideWait - .28) * 2, 0, 1) : 0;
+      const rate = (p.grounded ? reversing ? 103 : l > .05 ? 74 : 66 : 19 - carry * 16) * dt;
       const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
     }
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
@@ -95,7 +103,9 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
       const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
       if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; return; }
     }
-    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) { p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
+    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) {
+      if (p.slide > 0) emit("slideEnd", { id: p.id });
+      p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
     const ox = p.x, oz = p.z; col.move(p, dt);

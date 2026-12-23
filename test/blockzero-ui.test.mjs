@@ -29,7 +29,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
   const entry = `
     import { createHud } from "/src/games/blockzero/hud.js";
     import { createLobby } from "/src/games/blockzero/lobby.js";
-    import { defaultLoadout } from "/src/games/blockzero/weapons.js";
+    import { defaultLoadout, WEAPONS } from "/src/games/blockzero/weapons.js";
     const check = (ok, name) => { if (!ok) throw Error(name); };
     const root=document.body, profile={name:"<img>",look:0,xp:0,loadout:defaultLoadout(),settings:{keys:{},graphics:"high",scale:1,fov:90},stats:{kills:4,deaths:2}};
     let preview, play, kind="key";
@@ -44,6 +44,8 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
       click("class:"+k);
       for(const b of [...root.querySelectorAll(".gun")]) {
         const id=b.dataset.do.split(":")[1]; click("gun:"+id);
+        const gun=WEAPONS[id], values=[...root.querySelectorAll(".damage strong")].map(e=>parseInt(e.textContent));
+        check(values.join() === [gun.head,gun.damage,gun.lower].join(),"zone damage "+id);
         check(preview.weapon===id&&get(".damage").textContent.includes("to kill"),"damage "+id);
       }
     }
@@ -74,10 +76,17 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     hud.update(v,.01); check(!obs.takeRecords().length,"unchanged frame wrote DOM"); obs.disconnect();
     kind="pad"; hud.device("gamepad"); check(get("kbd").textContent==="Y","gamepad");
     hud.event({type:"friendly"}); hud.update(v,.01); check(get(".prompt p").textContent.includes("hold fire"),"warning");
-    hud.event({type:"hit",zone:"lower",damage:24,id:1,target:2});
-    check(get(".amount").textContent==="24"&&get(".hit").style.transform.includes("0.72"),"lower hit");
+    hud.event({type:"hit",zone:"lower",damage:17,id:1,target:2});
+    check(get(".amount").textContent==="17"&&get(".hit").style.transform.includes("0.68"),"lower hit");
     hud.update(v,.6); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
     check(get(".amount").hidden,"damage disabled");
+    check(get(".hit").style.color==="white","upper body hit");
+    hud.event({type:"hit",zone:"head",id:1,target:2,damage:60});
+    check(get(".hit.head:not(.fatal)"),"nonfatal headshot");
+    hud.event({type:"kill",zone:"head",head:true,weapon:"bx14",id:1,target:2});
+    check(get(".hit.head.fatal"),"confirmed headshot kill");
+    hud.event({type:"score",id:1,points:125,reason:"Headshot"});
+    check(get(".xp").textContent.includes("+125  HEADSHOT"),"headshot points");
     hud.event({type:"hit",zone:"head",id:2,target:1,dead:true});
     v.alive=false; v.respawn=3; v.killer={name:"Rival",weapon:"wasp",hp:40}; hud.update(v,.01);
     check(get(".death").textContent.includes("Head"),"fatal zone");

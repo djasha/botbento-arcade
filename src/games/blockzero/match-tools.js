@@ -80,7 +80,7 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
         range.setAttribute("aria-label",p.name+" volume");range.oninput=()=>voice.setVolume(p.id,+range.value);row.append(range);
       }
     } else {
-      for (const k of ["fire","ads","sprint","jump","crouch","primary","secondary","knife","frag","swap","ability","utility","radio","talk","mute","deafen","quick","scoreboard"]) {
+      for (const k of ["fire","ads","sprint","jump","crouch","primary","secondary","knife","frag","swap","ability","utility","radio","chat","teamChat","talk","mute","deafen","quick","scoreboard"]) {
         const n=document.createElement("span"); n.textContent=input.label(k).text+"  ·  "+k;grid.append(n);
       }
     }

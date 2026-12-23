@@ -31,7 +31,7 @@ export function weaponStats(slot,bits=0) {
 }
 export function weaponDamage(w,zone,distance) {
   if (w.id==="knife") return distance<w.range?w.damage:0;
-  return damageAt(w,zone===true || zone===Z.HEAD?"head":zone===Z.LIMB?"lower":"upper",distance);
+  return damageAt(w,wire.hitZoneName(zone),distance);
 }
 
 // Convert the renderer's centre/half-extent colliders to server AABBs once.

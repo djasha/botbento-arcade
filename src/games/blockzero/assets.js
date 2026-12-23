@@ -20,21 +20,59 @@ export function textureQuality(renderer,...sources) {
   }
 }
 export function filter(t) {
-  if (t.isRenderTargetTexture || t.isDataTexture || t.isCompressedTexture || t.isDepthTexture) return;
+  if (!t || t.isRenderTargetTexture || t.isDataTexture || t.isCompressedTexture || t.isDepthTexture) return;
   if (t.anisotropy===anisotropy && t.generateMipmaps && t.minFilter===THREE.LinearMipmapLinearFilter) return;
   t.anisotropy=anisotropy; t.generateMipmaps=true;
   t.minFilter=THREE.LinearMipmapLinearFilter; t.needsUpdate=true;
+}
+export function filterArt(renderer,level) {
+  textureQuality(renderer,...Object.values(pack),level?.scene,level?.vista,level?.props,...(level?.facades ?? []));
 }
 let art, essential;
 const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, document.baseURI).href;
 export const fileUrl = file;
 const loads = new Map();
 const once = (key, make) => { if (!loads.has(key)) loads.set(key, make().catch(error => { loads.delete(key); throw error; })); return loads.get(key); };
-const glb = path => once(path, async () => (await art.model(path.slice(0, -4))).scene);
+// Limit decoded texture memory on phones and Low. Cloned glTF materials
+// share image sources, so downsample each source just once before upload.
+let compact = false;
+export function setArtBudget(graphics = "auto") {
+  const next = graphics === "low" || graphics === "auto" && matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+  if (next === compact) return false;
+  compact = next;
+  loads.clear(); essential = null;
+  return true;
+}
+async function resizeSource(source, limit) {
+  const image = source.data, scale = limit / Math.max(image.width,image.height);
+  if (scale >= 1) return;
+  try {
+    source.data = await createImageBitmap(image, {
+      resizeWidth: Math.max(1, Math.round(image.width*scale)), resizeHeight: Math.max(1, Math.round(image.height*scale)),
+      resizeQuality: "medium", colorSpaceConversion: "none", premultiplyAlpha: "none",
+    });
+  } catch { /* Keep the original on browsers without bitmap resizing. */ }
+}
+const glb = path => once(path, async () => {
+  const small = compact;
+  const model = (await art.model(path.slice(0, -4))).scene;
+  if (small && typeof createImageBitmap === "function") {
+    const sources = new Set();
+    model.traverse(({material:m}) => {
+      if (m) for (const t of [m.map,m.normalMap,m.roughnessMap,m.metalnessMap,m.aoMap,m.emissiveMap])
+        if (t?.image) sources.add(t.source);
+    });
+    await Promise.all([...sources].map(source => resizeSource(source,1024)));
+  }
+  model.traverse(({material:m})=>{
+    if (m) for (const t of Object.values(m)) if (t?.isTexture) filter(t);
+  });
+  return model;
+});
 const picture = (path, color, flip = true) => once(path, async () => {
   const t = await new THREE.TextureLoader().loadAsync(file(path));
   if (color) t.colorSpace = THREE.SRGBColorSpace;
-  t.flipY = flip; return t;
+  t.flipY = flip; filter(t); return t;
 });
 const json = path => once(path, async () => { const r = await fetch(file(path)); if (!r.ok) throw new Error(path + " " + r.status); return r.json(); });
 
@@ -46,20 +84,29 @@ export async function loadMapArt(id, manifest) {
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
   const [scene, lightmap, dome, probe, vista, props, facades, clouds] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
     hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, glb("tex/outskirts.glb"),
-    glb("tex/"+id+".glb"), id==="skydeck" ? picture("tex/facades.webp",true) : null,
+    glb("tex/"+id+".glb"), id==="skydeck" ? Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null,
     picture("tex/"+id+"-clouds.webp",true)]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   return { id, scene, light: lightmap, sky: dome, hdr: probe, vista, props, facades, clouds };
 }
-export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); g.traverse(o=>{if(o.material) for(const t of Object.values(o.material)) if(t?.isTexture)filter(t);}); pack[id] = g; return g; });
-/** Loads what the first frame needs. Remaining guns follow in the background. */
+export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
+/** The lobby renders one live operator over a map photograph. */
+export async function prepareHero(loadout = {}) {
+  art ??= artPack("./blockzero/");
+  const [operator, moves, lite, attachments, background] = await Promise.all([
+    glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/lite.glb"),
+    glb("weapons/attachments.glb"), picture("maps/testsite/preview.webp",true),
+    gunModel(loadout.primary ?? "bx14"),
+  ]);
+  return Object.assign(pack, {operator, moves, lite, attachments, background});
+}
+export async function prepareSkins() {
+  if (canStream()) pack.skins = await picture("weapons/skins.webp",true,false).catch(() => null);
+}
 export function prepareAssets(loadout = {}) {
   if (!canStream()) return Promise.resolve(null);
-  art ??= artPack("./blockzero/");
   return essential ??= Promise.all([
-    glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/hands.glb"), glb("weapons/lite.glb"), glb("weapons/attachments.glb"), glb("weapons/dummy.glb"), picture("weapons/skins.webp", true, false).catch(() => null),
-    glb("tex/gear.glb"),
-    ...new Set([loadout.primary ?? "bx14", loadout.secondary ?? "m9"].map(gunModel)),
-  ]).then(([operator, moves, hands, lite, attachments, dummy, skins, gear]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy, skins, gear }), error => { essential = null; throw error; });
+    prepareHero(loadout), glb("weapons/hands.glb"), glb("weapons/dummy.glb"), glb("tex/gear.glb"), gunModel(loadout.secondary ?? "m9"),
+  ]).then(([, hands, dummy, gear]) => Object.assign(pack, { hands, dummy, gear }), error => { essential = null; throw error; });
 }
 export const assets = () => pack.operator ? pack : null;

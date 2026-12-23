@@ -2,17 +2,18 @@ import { resolutionController } from './motion.js';
 import * as THREE from 'three';
 
 const factories = import.meta.glob('./games/*/index.js');
-export const loadGame = async id => {
+export const loadGame = async (id, lobby = false) => {
   const load = factories['./games/' + id + '/index.js'];
   if (!load) throw new Error('Unknown world');
   const module = await load();
-  await module.prepare?.();
+  if (lobby && module.prepareLobby) await module.prepareLobby();
+  else await module.prepare?.();
   return module;
 };
 
-export function createStage(canvas, quality) {
+export function createStage(canvas, quality, antialias = quality === "high") {
   const high = quality === 'high';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: high, alpha: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -33,6 +34,7 @@ export function createStage(canvas, quality) {
   function setDraw(fn) {
     if (customDraw && customDraw !== fn) customDraw.dispose?.();
     customDraw = fn || null;
+    if (customDraw?.pixelRatio) resize();
   }
   const sample = resolutionController(!high);
   let scale = 1, share = 1, preset;
@@ -43,7 +45,7 @@ export function createStage(canvas, quality) {
   }
   const pace = seconds => sample.aim(seconds);
   function adapt(dt) {
-    const next = sample(dt);
+    const next = sample(dt, customDraw?.minFrameTime);
     if (next) { scale = next; resize(); }
   }
   function resize() {
@@ -51,7 +53,7 @@ export function createStage(canvas, quality) {
     const height = Math.max(1, Math.floor(canvas.clientHeight));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const dpr = scale * share * (preset ? Math.min(window.devicePixelRatio || 1, ["high","ultra"].includes(preset)?2:preset==="low"?1:1.5) : Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height))));
+    const dpr = customDraw?.pixelRatio?.(scale, share) ?? scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     customDraw?.resize?.(width, height, dpr);

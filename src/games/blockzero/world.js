@@ -3,6 +3,7 @@
 // crisp shadow. Without art the same map is drawn from its colliders.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { addSkyline } from "./skyline.js";
 import { dressLevel } from "./dressing.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
@@ -254,7 +255,7 @@ function mannequin(rig, up) {
   };
   return m;
 }
-export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, city = false } = {}) {
+export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
@@ -371,6 +372,8 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     if (team) f = f.replace("#include <map_fragment>", team);
     if (tint) f = f.replace("#include <map_fragment>", tint);
     const bounce = kit ? `(vec3(.347,.408,.477)
+      ${testSite ? `+ vec3(.54,.26,.09)*smoothstep(13.9,15.4,abs(place.x))*(1.-smoothstep(23.,25.,abs(place.x)))
+          *(1.-smoothstep(5.7,7.,abs(place.z)))*(1.-smoothstep(5.6,6.1,place.y))` : ""}
       + mix(vec3(.121,.043,.028),vec3(.038,.095,.087),step(0.,place.x))*smoothstep(8.,16.,abs(place.x))
       + vec3(.088,.043,.016)*(1.-smoothstep(.1,1.6,place.y)))` : "vec3(.294,.345,.445)";
     if (baked) f = f.replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
@@ -384,34 +387,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         vec2 surface=vec2(place.x+place.z,place.y+place.z*.3);
         float scuff=texture2D(uStone,surface*1.85).r;
         diffuseColor.rgb*=.79+scuff*.72;`);
-    if (city && atmosphere) f = f.replace("#include <opaque_fragment>", `
-      // One distant shell per tower. Vary the window rhythm and occupied
-      // floors without submitting thousands of individual panes.
-      vec3 faceNormal=normal*mat3(viewMatrix);
-      float wing=fract(dot(diffuseColor.rgb,vec3(13.6,8.4,3.8)));
-      vec2 bay=vec2(place.x+place.z,place.y)/vec2(1.12+.62*wing,2.43+.67*wing);
-      vec2 cell=floor(bay);
-      vec2 edge=abs(fract(bay)-.5);
-      float lit=fract(sin(dot(cell,vec2(17.19,53.7)))*4127.);
-      float window=(1.-smoothstep(.39,.47,edge.x))*(1.-smoothstep(.26,.39,edge.y))*(1.-abs(faceNormal.y));
-      float mullion=1.-smoothstep(.012,.038,edge.x);
-      float blinds=smoothstep(.28,.42,fract(bay.y*7.))*step(.62,lit);
-      float tier=fract(cell.y/7.+wing);
-      window*=1.-mullion*.65;
-      window*=smoothstep(.03,.10,tier);
-      float sun=max(0.,dot(faceNormal,uSunDir));
-      vec3 tower=diffuseColor.rgb*(.54+sun);
-      vec3 pane=mix(vec3(.046,.083,.14)+vec3(.65,.31,.13)*sun*sun,vec3(1.85,1.04,.44),smoothstep(.86,.93,lit));
-      float floorBand=smoothstep(.4,.47,edge.y);
-      float variation=fract(sin(dot(cell,vec2(71.31,15.23)))*818.);
-      pane*=.84+.22*variation-.25*blinds;
-      pane+=vec3(.07,.10,.17)*smoothstep(.18,.87,wing)*(.35+.65*sin(bay.y*.3));
-      tower=mix(tower,pane,window)*(.91-.51*floorBand);
-      tower+=vec3(.17,.115,.073)*sun*smoothstep(.43,.49,edge.x);
-      float haze=smoothstep(35.,201.,length(ray))*.68+.13*(1.-smoothstep(-8.,12.,place.y));
-      outgoingLight=mix(tower,vec3(.51,.32,.32)+vec3(.53,.29,.09)*pow(alignment,5.),haze);
-      #include <opaque_fragment>`);
-    else if (far && atmosphere) f = f.replace("#include <common>", `#include <common>
+    if (far && atmosphere) f = f.replace("#include <common>", `#include <common>
       float rockHash(vec2 p){
         vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
         q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
@@ -442,7 +418,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         outgoingLight=mix(cliff,mix(vec3(.51,.278,.199),vec3(.381,.237,.264),horizon),
           .06+.38*horizon+.19*(1.-smoothstep(0.,23.,y)));
         #include <opaque_fragment>`);
-    else if (far && !city) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.56,.28,.23),vec3(.36,.19,.2),smoothstep(60.,375.,vFogDepth)*.65);");
+    else if (far) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.56,.28,.23),vec3(.36,.19,.2),smoothstep(60.,375.,vFogDepth)*.65);");
     if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite);
     if (testSite && ["paint","fabric","glow"].includes(key)) {
       v = "uniform float uWind;\n" + v.replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -462,7 +438,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite, city].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
   return m;
 }
 
@@ -530,6 +506,55 @@ function testSiteDecor(group, owned, high, wind) {
     const mesh = new THREE.InstancedMesh(g, m, n);
     group.add(mesh); owned.push(mesh); return mesh;
   }
+  // A single trim pass for both house fronts and the walk-through transit bus.
+  const trim = batch(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({roughness:.55,metalness:.31}), 240);
+  let pieces = 0;
+  function box(x,y,z,w,h,d,tint,yaw=0) {
+    matrix.makeRotationY(yaw).scale(scale.set(w,h,d)).setPosition(x,y,z);
+    trim.setMatrixAt(pieces,matrix); trim.setColorAt(pieces++,color.setHex(tint));
+  }
+  const busYaw = -82*Math.PI/180, c = Math.cos(busYaw), s = Math.sin(busYaw);
+  const scale = new THREE.Vector3(), enamel = 0xe2a039, steel = 0x38434b, white = 0xf8ecd0;
+  function bus(u,y,v,w,h,d,tint) {
+    box(-1.9+c*u+s*v,y,-4-s*u+c*v,w,h,d,tint,busYaw);
+  }
+  for (const side of [-1,1]) {
+    bus(-.3,2.47,side*.58,9.32,.035,.035,enamel);
+    bus(-.3,2.55,side*.93,9.68,.12,.56,steel);
+    bus(-.3,2.487,side*.69,9.66,.035,.065,0xb9b2a3);
+    bus(-.3,2.67,side*1.353,9.83,.045,.075,steel);
+    bus(-.3,2.71,side*1.352,9.83,.032,.075,white);
+    for (let j=0;j<6;j++) {
+      const x = j*1.45-4.1;
+      bus(x,2.55,side*.58,.047,.18,.044,steel);
+      bus(x,2.48,side*.98,1.02,.033,.14,white);
+      for (const dir of [-1,1]) bus(x+.46+dir*.07,2.36,side*.58,.018,.23,.025,steel);
+      bus(x+.46,2.245,side*.58,.164,.029,.033,enamel);
+    }
+    for (let j=0;j<4;j++) {
+      const u=-4.78+1.93*j;
+      bus(u,1.34,side*.91,.062,.036,.59,steel);
+      bus(u,1.125,side*.597,.055,.458,.034,steel);
+      bus(u,1.36,side*.91,.05,.045,.31,enamel);
+    }
+    // Rubber window seals with a projecting sill and drip cap.
+    const x=side*14;
+    for(const [z,width,base,top] of [[side*(side>0?2.2:2.1)*-1,3.4,.85,2.3],[side*(side>0?3.6:3.5),side>0?2.4:2.2,4.15,5.4]]) {
+      for(const edge of [-1,1]) box(x,(base+top)/2,z+edge*(width/2+.022),.276,top-base,.056,steel);
+      box(x,base-.038,z,.36,.073,width+.22,white);
+      box(x,top+.032,z,.29,.068,width+.13,steel);
+    }
+  }
+  for (let j=0;j<8;j++) bus(-.3,2.999,(j-3.5)*.24,9.52,.039,.042,0xd7d9da);
+  for (const x of [-3,1.82]) {
+    bus(x,3.035,0,1.2,.087,1.14,steel);
+    bus(x,3.092,0,1.13,.056,1.08,white);
+    for(let i=0;i<6;i++) bus(x-.35+.14*i,3.125,0,.061,.014,.71,steel);
+  }
+  // Rack and workbench are entirely under the closed section of the stairs.
+  for(const x of [-17.2,-16]) box(x,1.54,-6.86,.044,1.53,.056,steel);
+  for(const y of [.74,1.25,1.66]) box(-16.6,y,-6.826,1.3,.044,.126,0x724632);
+  trim.count=pieces; trim.receiveShadow=trim.castShadow=true;
   let seed = 13;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   if (high) {
@@ -610,14 +635,15 @@ const airFragment = /* glsl */`
 function addVista(source, group, manifest, sunDir, facades) {
   const id = manifest.id, city = id === "skydeck", yard = id === "depot";
   const ridge = new THREE.Group(), buildings = source.getObjectByName(id).clone();
+  const releaseCity = city ? addSkyline(group,facades,sunDir) : null;
   buildings.renderOrder = 7;
   buildings.material = new THREE.ShaderMaterial({
-    uniforms: { plates: {value:facades}, sunDir: { value: sunDir }, dusk: { value: city ? 1 : 0 } },
+    uniforms: { sunDir: { value: sunDir } },
     vertexShader: `attribute vec4 color; varying vec3 tint, p, n;
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(mat3(modelMatrix)*normal);tint=color.rgb;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 tint,p,n;uniform vec3 sunDir;uniform float dusk;uniform sampler2D plates;
+    fragmentShader: `varying vec3 tint,p,n;uniform vec3 sunDir;
       void main(){
         vec3 v=normalize(p-cameraPosition);
         float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r);
@@ -629,28 +655,18 @@ function addVista(source, group, manifest, sunDir, facades) {
         vec3 windowColor=mix(vec3(.024,.052,.089),vec3(.36,.48,.62),smoothstep(-.2,.66,reflection.y));
         windowColor+=vec3(.95,.63,.42)*(fresnel*.4+pow(max(dot(reflection,sunDir),0.),42.)*.8);
         vec3 c=mix(wall,windowColor,glass);
-        if(dusk>.5&&abs(n.y)<.5&&(glass>.5||tint.r>.94)){
-          vec2 axis=abs(n.x)>.7?p.zy:p.xy;
-          float block=mod(floor((p.x*n.x+p.z*n.z)*.21)+24.,5.);
-          vec2 tile=fract(axis/vec2(9.55,9.28));
-          vec4 plate=texture2D(plates,vec2((block+.008+tile.x*.984)*.2,tile.y));
-          vec3 interiors=plate.rgb*vec3(.77,1.1,1.66);
-          float occupancy=fract(sin(dot(floor(axis/vec2(1.76,2.88)),vec2(42.77,7.28)))*1732.);
-          if(occupancy>.82)interiors+=vec3(1.05,.68,.29)*smoothstep(.016,.23,plate.g);
-          c=mix(interiors,c,.26+.34*fresnel);
-          if(tint.r>.94)c+=vec3(.59,.34,.14)*(.24+2.*plate.g);
-        }
-        float haze=.045+.18*smoothstep(24.,78.,length(p-cameraPosition));
-        gl_FragColor=vec4(mix(c,mix(vec3(.69,.49,.31),vec3(.46,.37,.51),dusk),haze),1.);
+        float haze=.04+.26*smoothstep(28.,95.,length(p-cameraPosition));
+        gl_FragColor=vec4(mix(c,vec3(.69,.49,.31),haze),1.);
       }`,
   });
-  group.add(buildings,ridge);
-  ridge.scale.y = city ? .46 : yard ? .76 : 1;
+  if (!city) group.add(buildings);
+  group.add(ridge);
+  ridge.scale.y = city ? .46 : yard ? .66 : 1.13;
   if (city) ridge.scale.x = ridge.scale.z = 1.42;
   ridge.rotation.y = city ? .36 : yard ? -1.13 : 0;
   const {map,normalMap,roughnessMap} = source.getObjectByName("ridge0").material;
   for (const t of [map,normalMap,roughnessMap]) {
-    t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4;
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;
   }
   // Triplanar projections keep scree and undercuts at the same texel density.
   const rock = new THREE.ShaderMaterial({
@@ -683,7 +699,7 @@ function addVista(source, group, manifest, sunDir, facades) {
         vec3 albedo=(base*1.52+.064)*tint*wash;
         vec3 lit=albedo*(vec3(.36,.42,.61)+vec3(1.4,1.12,.76)*face)*(.24+mask.r*.76);
         lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-normalize(ray)))),10.)*(1.-mask.g);
-        float fog=.12+.57*smoothstep(70.,355.,dist)+.16*(1.-smoothstep(1.,13.,p.y));
+        float fog=.12+.66*smoothstep(67.,327.,dist)+.16*(1.-smoothstep(1.,13.,p.y));
         vec3 air=mix(mist,vec3(.46,.38,.48),smoothstep(89.,297.,dist));
         gl_FragColor=vec4(mix(lit,air+vec3(.51,.29,.09)*pow(sun,5.),fog),1.);
       }`,
@@ -693,7 +709,15 @@ function addVista(source, group, manifest, sunDir, facades) {
     layer.renderOrder=key==="ridge0"?8:9; layer.material=rock;
     ridge.add(layer);
   }
-  return () => { rock.dispose(); buildings.material.dispose(); };
+  if (!city && !yard) {
+    const foothills=source.getObjectByName("ridge0").clone();
+    foothills.material=rock;
+    const mid=new THREE.Group();
+    mid.rotation.y=1.54;
+    mid.scale.set(1.51,1.4,1.51);
+    mid.add(foothills); ridge.add(mid);
+  }
+  return () => { releaseCity?.(); rock.dispose(); buildings.material.dispose(); };
 }
 
 export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, shadows = true }) {
@@ -706,7 +730,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   // Cap small arenas at roughly 45 shadow texels per metre.
   const shadowLimit = reach < 30 ? 2560 : 4096;
   sun.castShadow = shadows; sun.shadow.mapSize.setScalar(high ? shadowLimit : 2048); sun.shadow.bias = -.00035; sun.shadow.normalBias = .022; sun.shadow.radius = 1.6;
-  scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.haze.density);
+  scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
   const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.clouds); group.add(dome);
 
   const releaseVista = art?.vista && addVista(art.vista,group,manifest,sunDir,art.facades);
@@ -722,21 +746,21 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material, name = m.name, baked = Boolean(art.light) && o.geometry.attributes.uv1 !== undefined;
+      if (manifest.skyline && name === "far") { o.visible = false; return; }
       o.frustumCulled = false; o.matrixAutoUpdate = false;
       // Draw walls first so hidden floors and the desert apron fail early Z.
       o.renderOrder = name === "far" ? 9 : !kit ? 0 : name === "sand" ? 8 : GROUND.has(name) ? 2 : 0;
       o.receiveShadow = name !== "far" && name !== "glow";
       if (m.userData.ready !== glow) {
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
-        if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = high ? 8 : 2; t.needsUpdate = true; }
-        if (m.map && UNTILED.has(name)) m.map.anisotropy = 4;
+        if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
         if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
         if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
         if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
         if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
         if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-        patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", city: name === "far" && Boolean(manifest.skyline) });
+        patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
       }
       if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!["far", "glass", "glow"].includes(name)) solid.push(o);
     });
@@ -820,7 +844,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     zone(x, z) { return manifest.zones.find(([, a, b, c, d]) => x >= a && x <= b && z >= c && z <= d)?.[0] ?? ""; },
     update(dt, camera, height) {
       time += dt;
-      if (!sun.shadow.map || time - lastShadow >= 1/60) { lastShadow = time; sun.shadow.needsUpdate = true; }
+      if (!sun.shadow.map || time - lastShadow >= (sun.shadow.mapSize.x > 2048 ? 1/60 : 1/30)) { lastShadow = time; sun.shadow.needsUpdate = true; }
       breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
     setShadows(on, size = 4096) { sun.shadow.needsUpdate = true; size = Math.min(size, shadowLimit); sun.castShadow = on; if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
     dispose() { releaseProps?.(); releaseVista?.(); relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },

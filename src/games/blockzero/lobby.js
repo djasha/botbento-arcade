@@ -17,8 +17,9 @@ const options = ids => ids.map(id => choice(id));
 const pages = {home:"Play",loadout:"Loadout",career:"Career",settings:"Settings"};
 const groups = {
   Graphics: [
-    ["aa","Anti-aliasing"],["sharpness","Sharpness",0,1,.01],
-    ["graphics","Graphics",["auto","low","medium","high","ultra"]], ["scale","Resolution",.5,1,.05], ["shadows","Shadows"], ["bloom","Bloom"],
+    ["graphics","Quality preset",["auto","low","medium","high","ultra"]],
+    ["aa","Anti-aliasing",["auto","smaa","msaa","off"]], ["sharpness","Sharpness",0,1,.01],
+    ["scale","Render scale",.5,1,.05], ["shadows","Shadows"], ["bloom","Bloom"],
     ["fov","Field of view",75,115,1],
   ],
   "Gameplay & HUD":[["crosshair","Crosshair",["white","mint","gold","off"]], ["overlay","FPS / ping"], ["numbers","Damage numbers"], ["motion","Reduced motion"],
@@ -45,7 +46,7 @@ const metrics = [
 ];
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
-const pretty = (key,v) => ["scale","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
+const pretty = (key,v) => ["scale","sharpness","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
 const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
@@ -121,7 +122,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       if(pane==="guns") {
         tools+='<div class="tabs">'+Object.keys(CLASSES).filter(k=>k!=="side").map(k=>
           btn("class:"+k,CLASSES[k].short,"",`title="${CLASSES[k].name}" aria-pressed="${group===k}"`)).join("")+'</div>';
-        tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${k==="tern"&&WEAPONS[k].head<100?"Three-round burst. Aim high for a one-burst kill":WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
+        tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
       } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
       else for (const key of SLOTS) {
         const list=ATTACHMENTS[key].filter(o=>allows(id,key,o.id));
@@ -130,7 +131,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       }
       const base=tune(id), current=tune(id,build);
       const pellets=current.pellets;
-      stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper",current.damage],["Lower",current.lower]].map(([name,value])=>{
+      stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper body",current.damage],["Lower body",current.lower]].map(([name,value])=>{
         const shots=Math.ceil(100/(value*pellets));
         return `<span class="zone-stat"><i style="width:${value/current.head*100}%"></i>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
       }).join("")}</div>`;
@@ -150,11 +151,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function settingsPage() {
     const s=settings();
     const shortcuts=group==="Controls & shortcuts"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
-      `<span>${esc(cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
+      `<span>${esc(action==="teamChat"?"Team chat":action==="talk"?"Push to talk":action==="chat"?"All chat":cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
       "";
     const rows=groups[group].map(([key,title,min,max,step])=>{
         const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
-        if(Array.isArray(min)) return cycle(key,title,options(min),val,v=>s[key]=v);
+        if(Array.isArray(min)) {
+          const choices=key==="aa"?min.map(id=>choice(id,({smaa:"MSAA 4× + SMAA",msaa:"MSAA 4×"})[id])):options(min);
+          return cycle(key,title,choices,key==="aa" && typeof val==="boolean" ? (val?"auto":"off") : val,v=>s[key]=v);
+        }
         if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
         return `<label class="setting">${title}<input type="range" min="${min??0}" max="${max??1}" step="${step??.01}" value="${Number(val)}" data-range="${key}"><output>${esc(pretty(key,val))}</output></label>`;
       }).join("");

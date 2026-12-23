@@ -96,13 +96,14 @@ test("profile validates storage, follows account changes and survives denied wri
   const denied=()=>{throw Error("denied");};const q=createProfile({storage:{getItem:denied,setItem:denied}}); assert.equal(q.data.name,"Player");q.dispose();
 });
 test("strict wire schema, packed builds, local preferences and counter maxima",()=>{
-  const patch=toRemote({name:"وحدة التدريب رقم تسعة",look:4,xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,unknown:true,keys:{jump:"KeyP",x:"X"}},
+  const patch=toRemote({name:"وحدة التدريب رقم تسعة",look:4,xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,aa:"smaa",sharpness:.25,scale:.85,unknown:true,keys:{jump:"KeyP",x:"X"}},
     loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
   assert.ok(Buffer.byteLength(patch.displayName)<=20);
   assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","achievements","skins","builds","settings"]);
   assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel"]);
   assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
   const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
+  assert.equal(data.settings.aa,"smaa"); assert.equal(data.settings.sharpness,.25); assert.equal(data.settings.scale,.85);
   assert.equal(data.xp,2500); assert.equal(data.stats.kills,17); assert.equal(data.stats.wins,9); assert.equal(data.stats.best,3);
   assert.equal(data.look,4); assert.equal(data.settings.hrtf,true); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
   assert.deepEqual(toRemote(data).builds,patch.builds);
@@ -148,7 +149,7 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
       const { GUNS } = await import("/src/games/blockzero/weapons.js");
       const shots = [...GUNS, "suppressed"], results = [];
       const sounds = [...shots, "unlock","stand","whizz","distant","lower","magIn","magOut","pump","cycle","lowAmmo","far", "remote","occluded","bolt","shell","reload","dry","slide","jump","land","mantle","melee","slash",
-        "clink","explode","orbital","hit","headshot","kill","streak","capture","heartbeat","friendly","click","hover","confirm","back",
+        "clink","explode","orbital","hit","headshot","kill","headKill","triple","streak","capture","heartbeat","friendly","click","hover","confirm","back",
         0,1,2,3,4,5,6,7,"wind","lobby","burst", ...shots.map(k => "fallback-" + k)];
       for (const k of sounds) {
         if (String(k).startsWith("fallback-")) window.fetch = async () => { throw Error("offline"); };
@@ -160,6 +161,14 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
         else if (k === "whizz") s.event({ type: k, x: .2, y: 1, z: -.5 });
         else if (k === "remote" || k === "occluded") s.event({ type: "fire", weapon: "bx14", ox: 6, oy: 1, oz: -6, id: 1 },
           { indoor: true, occlusion: k === "remote" ? 0 : 1 });
+        else if (k === "triple") {
+          const nodes = [], make = ctx.createBufferSource.bind(ctx);
+          ctx.createBufferSource = () => { const node = make(); nodes.push(node); return node; };
+          for (let i=0; i<3; i++) s.event({type:"kill",id:0,target:i+1,head:i===2});
+          const rates = nodes.map(node=>node.playbackRate.value);
+          if (rates.length !== 3 || rates[0] >= rates[1] || rates[1] >= rates[2] ||
+              nodes[1].buffer === nodes[2].buffer) throw Error("Missing rising kill chime or headshot sample");
+        }
         else if (k === "burst") for (let j = 0; j < 28; j++) s.fire("longbow", { x: j-10, y: 1, z: -2, indoor: true });
         else if (shots.includes(k) || k.startsWith("fallback-")) s.fire(k.replace("fallback-", ""), { own: true });
         else s.ui(k);
@@ -312,6 +321,17 @@ test("every offline gun keeps finite hand and weapon transforms through an empty
         ads: 0, sprint: 0, speed: 0, crouch: false, slide: 0, swap: 0, throwing: 0, melee: 0,
         mantle: 0, blocked: 0, lookX: 0, lookY: 0, shade: 1, indoor: 0, mag: 0, wait: 0, strafe: 0,
       };
+      for (const optic of ["iron", "holo", "reflex", "scope"]) {
+        model.equip([{ id:gun, build:{ optic } }]);
+        model.update(1/60, { ...view, ads:1, time:.4, reload:0 }, camera);
+        model.fire(false);
+        model.update(1/60, { ...view, ads:1, speed:5, strafe:2, lookX:.03, lookY:-.01, time:.5, reload:0 }, camera);
+        const { root, sight, scoped, parts } = model.gun;
+        const point = new Vector3(...sight).applyQuaternion(root.quaternion).add(root.position);
+        assert.ok(Math.hypot(point.x,point.y)<1e-7, gun + " " + optic);
+        assert.equal(root.visible,!scoped);
+        if (parts.irons && optic!=="iron") assert.equal(parts.irons.visible,false);
+      }
       for (let frame = 0; frame <= 120; frame++) {
         model.update(1/120, { ...view, reload: frame/120, time: frame/120 }, camera);
         assert.ok(model.scene.visible);
@@ -320,4 +340,49 @@ test("every offline gun keeps finite hand and weapon transforms through an empty
       }
     }
   } finally { model.dispose(); }
+});
+
+test("surface and shelter distinguish stacked floors, vehicle cabins and outdoor lanes", async () => {
+  const { getSurfaceAt, isIndoorsAt } = await import("../src/games/blockzero/maps/registry.js");
+  for (const [map, x, y, z, surface, inside] of [
+    ["testsite", -1.9, .42, -4, "metal", true], ["testsite", -1.9, 3, -4, "metal", false],
+    ["testsite", 3.5, .62, 5.4, "metal", true], ["testsite", 0, 0, -4, "asphalt", false],
+    ["testsite", -18, .02, 0, "wood", true], ["testsite", 18, 3.2, 0, "wood", true],
+    ["testsite", -17.6, 1.61, -6.2, "wood", true], ["testsite", 12, 0, -8, "dirt", false],
+    ["depot", 0, 0, 5, "asphalt", true], ["depot", 8, 2.8, -5, "metal", false],
+    ["skydeck", 0, 3, 0, "asphalt", false], ["skydeck", -14, 3, 0, "metal", true],
+    ["skydeck", -14, 6.25, 0, "metal", false], ["skydeck", 14, 0, 0, "asphalt", false],
+  ]) {
+    assert.equal(getSurfaceAt(map,x,y,z),surface, [map,x,y,z].join(" "));
+    assert.equal(isIndoorsAt(map,x,y,z),inside, [map,x,y,z].join(" "));
+  }
+});
+
+test("chat channels, PTT edges, ability and grenade cycle leave the knife on F", () => {
+  const { win, input, actions } = inputFixture({});
+  for (const code of ["KeyT","KeyY","KeyV","KeyE","KeyX","KeyG"]) {
+    win.send("keydown",{code}); win.send("keyup",{code});
+  }
+  assert.deepEqual(actions,[["chat",true],["teamChat",true],["talk",true],["talk",false],["ability",true],["utility",true]]);
+  assert.equal(input.sample(.016).buttons,64);
+  win.send("keydown",{code:"KeyF"});
+  assert.equal(input.sample(.016).buttons,128);
+  input.dispose();
+});
+
+test("jump-cancelling a slide preserves momentum and releases the slide once", async () => {
+  const { mapWorld } = await import("../src/games/blockzero/maps/registry.js");
+  const { createMover, createBody, BTN, TICK } = await import("../src/games/blockzero/sim.js");
+  const { SPRINT } = await import("../src/games/blockzero/weapons.js");
+  const events = [], move = createMover(mapWorld(), {emit:e=>events.push(e)});
+  const p = {...createBody(), x:-7, z:9, guns:[{stats:{move:1,sprintOut:.16,adsMove:.7,ads:.2}}]};
+  const tick = buttons => move(p,{moveZ:1,buttons},TICK);
+  for(let i=0;i<60;i++) tick(BTN.sprint);
+  for(let i=0;i<18;i++) tick(BTN.crouch);
+  assert.ok(p.slide>0 && p.speed>SPRINT);
+  const entering = p.speed;
+  tick(BTN.jump);
+  for (let i=0;i<16;i++) tick(0);
+  assert.ok(!p.grounded && p.speed>SPRINT && p.speed<entering);
+  assert.deepEqual(events.filter(e=>["slide","slideEnd","jump"].includes(e)),["slide","slideEnd","jump"]);
 });

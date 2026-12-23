@@ -78,7 +78,7 @@ export async function run(edition, entry = {mode:"menu"}){
       opponent:settings.opponent,
       mode:settings.mode,
       localSlot:settings.localSlot,
-      map:settings.map,
+      map:settings.map, lobby:settings.lobby,
       audible:()=>audio.enabled(),
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
@@ -541,14 +541,17 @@ export async function run(edition, entry = {mode:"menu"}){
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
     const quality=matchMedia("(pointer: coarse), (max-width: 760px)").matches?"low":"high";
-    const loading=loadGame(g.id);
-    stage=createStage(canvas,quality);
+    const lobby=Boolean(g.id==="blockzero"&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"));
+    const loading=loadGame(g.id,lobby);
+    // Block Zero resolves MSAA in its HDR target before the fullscreen grade.
+    stage=createStage(canvas,quality,g.id==="blockzero"?false:undefined);
     factory=await loading;
     if(disposed)return;
     live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,
       audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
-    buildGame();
+    buildGame({lobby});
     $("#arena").onclick=openArena;
+    if(lobby){observer.observe(canvas);openLive();return}
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();
     if(live&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"))openLive();

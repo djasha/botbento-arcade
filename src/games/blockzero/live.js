@@ -31,7 +31,7 @@ export function inviteOf(hash) {
  */
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
-  let tools, browser, selectedTeam, applying = false, utility = 0;
+  let tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
@@ -67,12 +67,18 @@ export function createLive(host) {
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
-      play: start, resume, voice, contacts, ranked() { close(); host.ranked(); }, quit() { finishMatch(); open("home"); },
+      play: start, resume, voice, contacts, async ranked() {
+        if (state !== "lobby") return;
+        state = "loading"; lobby.load({map:"testsite",mode:"tdm"});
+        try { await host.useMap("testsite"); }
+        catch { failed("Could not load Test Site. Try again."); return; }
+        if (state === "loading") { close(); host.ranked(); }
+      }, quit() { finishMatch(); open("home"); },
       online: opts => opts.room ? connect(opts) : servers(opts), servers,
       share(action) {
         browser?.[action]();
         if (action === "watch") lobby.update({ status: "Spectator link copied" });
-      }, preview: p => preview?.show(p),
+      }, preview: p => { currentPreview = p; preview?.show(p); },
       change(_,equipment) {
         profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look});
         applySettings();
@@ -83,12 +89,34 @@ export function createLive(host) {
         else if (p) p.nextLook=look;
       },
     } });
-    if (canStream()) for (const m of list) { const file = maps().find(x => x.id === m.id)?.preview; if (file) fetch(fileUrl("maps/" + m.id + "/" + file)).then(r => r.ok ? r.blob() : null).then(b => { if (b && lobby) { m.preview = URL.createObjectURL(b); lobby.update({ maps: list }); } }, () => {}); }
+    if (canStream()) painted().then(() => {
+      if (!lobby) return;
+      if (state === "lobby" && theatre.lobby) {
+        const initial = theatre;
+        initial.showHero().then(ready => {
+          if (!ready || state !== "lobby" || initial !== host.theatre()) return;
+          backdrop();
+          preview.show(currentPreview);
+          painted().then(() => { if (state === "lobby") host.preload?.(); });
+        });
+      }
+      for (const m of list) { const file = maps().find(x => x.id === m.id)?.preview; if (file) fetch(fileUrl("maps/" + m.id + "/" + file)).then(r => r.ok ? r.blob() : null).then(b => { if (b && lobby) { m.preview = URL.createObjectURL(b); lobby.update({ maps: list }); } }, () => {}); }
+    });
   }
-  function applySettings() { const s = settings(); net?.voice?.setOpenMic(s.openMic); net?.voice?.setChannel(s.voiceChannel==="all"?1:0); sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale,s.graphics); }
+  let preset;
+  function applySettings() {
+    const s = settings();
+    net?.voice?.setOpenMic(s.openMic); net?.voice?.setChannel(s.voiceChannel==="all"?1:0);
+    sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale);
+    if (preset !== s.graphics) { preset = s.graphics; stage.resize(); }
+  }
   /** The scenery behind the menus is a real bot match seen from fixed cameras. */
   function backdrop() {
-    theatre = host.theatre(); demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); for (let i = 0; i < 480; i++) demo.step(); demo.drain(); theatre.attach(demo, -1); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion });
+    theatre = host.theatre();
+    if (theatre.lobby && !theatre.post) return;
+    preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion });
+    if (theatre.lobby) { demo = null; return; }
+    demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); theatre.attach(demo, -1);
   }
   function open(screen = "home") {
     mountLobby(); if (state !== "paused") { match = null; backdrop(); }
@@ -135,7 +163,7 @@ export function createLive(host) {
   }
   function begin(next, id, quiet = false) {
     hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id);
-    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, pause: () => pause(), say, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     tools=matchTools({hud,match,input,me,net,data,looks:LOOKS,active:()=>state==="match" && !end,
       reset(){held=REST;latch=0;slot=streak=-1;},
@@ -156,6 +184,7 @@ export function createLive(host) {
     lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.setPaused?.(false); sound?.ambience(false); sound?.resume(); host.playing?.(true); if (input.device === "kbm" && !quiet) input.lock();
   }
   function action(name, down) {
+    if (state !== "match" && name !== "pause" && !(name === "talk" && !down)) return;
     if (state==="match" && !end && tools?.action(name,down)) return;
     if (name === "utility" && down) {
       utility = (utility + 1) % 3;
@@ -163,7 +192,9 @@ export function createLive(host) {
     } else if (name === "ability" && down) {
       if (!net?.link?.useAbility?.()) hud.said({ name: "Operator", text: "Abilities are available in server browser matches." });
     } else if (name === "scoreboard") hud.event({ type: "scoreboard", down });
-    else if (name === "chat") { if (down && net && state === "match") hud.type(true); }
+    else if (name === "chat" || name === "teamChat") {
+      if (down && net && state === "match") hud.type(true, name === "teamChat");
+    }
     else if (name === "talk") { if (!net?.voice || !net.voice.enabled) { if (down && net) hud.said({ name: "Voice", text: net.voice ? "Turn on voice chat in the pause menu first." : "Voice chat is not available here.", side: "#ffb84a" }); } else net.voice.setPushToTalk(down); }
     else if (name === "pause" && down) { if (state === "paused") resume(); else pause(); }
   }
@@ -256,7 +287,7 @@ export function createLive(host) {
   function frame(dt) {
     if (state === "off") return; theatre = host.theatre(); pace(dt); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
-      if (!demo) return; const still = settings().motion === false || host.reducedMotion;
+      if (!demo) { preview?.update(dt); return; } const still = settings().motion === false || host.reducedMotion;
       if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 8) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 8) acc = 0; }
       theatre.map.population(12); preview?.update(dt); theatre.render(dt, { alpha: still ? 1 : clamp(acc / TICK, 0, 1), mode: "menu", still }); return;
     }

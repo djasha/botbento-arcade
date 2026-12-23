@@ -86,6 +86,10 @@ The following assets were adapted from the Arcade asset catalog at `3350d75`. Ch
 
 | Asset | Author | License | Source |
 |---|---|---|---|
+| Generic passenger car pack | Comrade1280 | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5 |
+| Ammo Box | DanKit | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/ammo_box |
+| Namaqualand Boulder 04 | Jenelle van Heerden | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/namaqualand_boulder_04 |
+| Old Military Crate | Jack Mavar | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/old_military_crate |
 | Arabic Palmtree | gelmi.com.br | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/arabic-palmtree-d76f0654b92d4cf994b528555525219b |
 | Asphalt 02 | Rob Tuytel | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/asphalt_02 |
 | Barrel_01 | Jorge Camacho | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/Barrel_01 |

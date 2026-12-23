@@ -80,7 +80,10 @@ test("real map indoor bounds and surface samples use the collision materials",()
     assert.equal(isIndoorsAt(id,0,100,0),false);
     for(const [mat,material] of [[2,"metal"],[1,"wood"],[5,"dirt"]]){
       const floors=m.colliders.filter(q=>q[8]===mat && !q[7]);
-      if(floors.length)assert.ok(floors.some(q=>getSurfaceAt(id,q[0],q[1]+q[4],q[2])===material),id+material);
+      // A single dirt collider spans Test Site. Its centre is paved, so
+      // probe the exposed shoulder as well as the middle of the collider.
+      if(floors.length)assert.ok(floors.some(q=>[q[0],q[0]+q[3]*.2].some(x=>
+        getSurfaceAt(id,x,q[1]+q[4],q[2])===material)),id+material);
     }
   }
 });

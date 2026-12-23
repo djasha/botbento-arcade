@@ -27,12 +27,15 @@ const levels = {
     ["palm_date",1800], ["desert_trees",4500,/lucida_a_/], ["shrub",1100],
     ["power_poles",3200,/^preset_01/], ["gutter",320,/_section$/], ["window_shutter",400,/01$/],
     ["apartments_facade",470,/^window_centered_double_01$/], ["fire_escape",850,/stairs$/],
-    ["cargo_truck",5100], ["armored_van",3400], ["civil_vehicles",3200,/^citybus_(?!.*decals)/],
+    ["cargo_truck",6100], ["cargo_truck",15000,/^Object_(4|5|8)$/,"kamaz_cab"],
+    ["passenger_cars",11000,/^Sedan Body_|^Wheel_A(002)?_Wheel/,"sedan"],
+    ["tyre",1700], ["military_crate",1600,/_a$/], ["ammo_box",700], ["generator",2100],
+    ["barrel",1200], ["concrete_barrier",1800], ["rock_boulder",1700], ["armored_van",3400], ["civil_vehicles",3200,/^citybus_(?!.*decals)/],
     ["military_wagon",2700], ["sandbags",1100], ["burned_cars",1300,/001/],
     ["rifle_ar",1500], ["rifle_bullpup",1050], ["shotgun_pump",1300], ["bolt_rifle",1200], ["service_pistol",950],
   ],
   depot: [
-    ["container_open",2800], ["container_rusted",3500], ["forklift",4800], ["overhead_crane",5700],
+    ["container_open",2800], ["container_rusted",5600], ["forklift",4800], ["overhead_crane",5700],
     ["chainlink_fence",900,/_double$/], ["duct_square",600,/tripple_01$/],
     ["pipes",560,/pipe02$/], ["fire_escape",1100,/stairs$/], ["factory_facade",800,/^door_window_small_03$/],
     ["barrel",1050], ["generator",2100], ["concrete_barrier",900], ["flood_light",1900,/floor_double_a_/],
@@ -48,11 +51,13 @@ async function bake(name, parts, scratch) {
   const output=new Document(), buffer=output.createBuffer(), scene=output.createScene(name);
   output.getRoot().setDefaultScene(scene);
   const objects=[], materials=new Map();
-  for (const [id,budget,filter] of parts) {
+  for (const [id,budget,filter,key=id] of parts) {
     const doc=await read(id);
     const primitives=[];
     for (const node of doc.getRoot().listNodes()) {
       if (!node.getMesh() || filter && !filter.test(node.getName())) continue;
+      // The passenger pack includes another Wheel_A on the station wagon.
+      if (key==="sedan" && node.getName().startsWith("Wheel") && node.getWorldTranslation()[0]>1) continue;
       for (const original of node.getMesh().listPrimitives()) {
         if (!original.getAttribute("POSITION") || original.getMode()!==4) continue;
         const piece = original.clone();
@@ -61,12 +66,36 @@ async function bake(name, parts, scratch) {
           piece.setAttribute(key,a.clone().setArray(a.getArray().slice()));
         }
         transformPrimitive(piece,node.getWorldMatrix());
+        if (key==="kamaz_cab") {
+          // Keep the front axle, mirrors and cab. Cut the chassis at the
+          // bulkhead so the ramp and playable cargo hold stay accessible.
+          const pos=piece.getAttribute("POSITION"), v=[];
+          for(let i=0;i<pos.getCount();i++){
+            pos.getElement(i,v);
+            if(v[2]<1.9) { v[2]=1.9; pos.setElement(i,v); }
+          }
+          const indices=piece.getIndices(), src=indices.getArray(), dst=[];
+          for(let i=0;i<src.length;i+=3){
+            if([0,1,2].some(j=>pos.getElement(src[i+j],v)[2]>1.901)) dst.push(src[i],src[i+1],src[i+2]);
+          }
+          piece.setIndices(indices.clone().setArray(new Uint32Array(dst)));
+        }
         primitives.push(piece);
+        // The optimized pack lost the rear wheels' instance transforms.
+        // Reuse the complete front pair at the rear axle.
+        if (key==="sedan" && node.getName().startsWith("Wheel")) {
+          const rear=piece.clone(), pos=piece.getAttribute("POSITION");
+          const copy=pos.clone().setArray(pos.getArray().slice()), v=[];
+          for(let i=0;i<copy.getCount();i++) {
+            copy.getElement(i,v); v[2]+=2.66; copy.setElement(i,v);
+          }
+          primitives.push(rear.setAttribute("POSITION",copy));
+        }
       }
     }
     if (!primitives.length) throw Error("Missing part in "+id);
     const total=primitives.reduce((s,p)=>s+p.getIndices().getCount(),0)/3;
-    const obj={id, pos:[], norm:[], uv:[], idx:[], cells:[], colors:[]};
+    const obj={id:key, pos:[], norm:[], uv:[], idx:[], cells:[], colors:[]};
     const lo=[Infinity,Infinity,Infinity], hi=lo.map(x=>-x);
     for (const p of primitives) {
       if (total>budget) simplifyPrimitive(p,{simplifier:MeshoptSimplifier,ratio:budget/total,error:.016,lockBorder:false});
@@ -92,7 +121,7 @@ async function bake(name, parts, scratch) {
     objects.push(obj);
   }
   const cols=Math.ceil(Math.sqrt(materials.size)), rows=Math.ceil(materials.size/cols);
-  const cell=name==="gear"?384:name==="testsite"?256:320, border=4;
+  const cell=name==="depot"?448:384, border=6;
   const atlas=async normal=>{
     const side=cell-2*border, tiles=[];
     for(const [mat,i] of materials) {
@@ -105,7 +134,7 @@ async function bake(name, parts, scratch) {
       tiles.push({left:i%cols*cell,top:Math.floor(i/cols)*cell,input});
     }
     const bytes=await sharp({create:{width:cols*cell,height:rows*cell,channels:4,background:normal?"#8080ff":"#dddddd"}})
-      .composite(tiles).webp({quality:normal?55:78,alphaQuality:76}).toBuffer();
+      .composite(tiles).webp({quality:normal?66:84,alphaQuality:76}).toBuffer();
     return output.createTexture().setImage(bytes).setMimeType("image/webp");
   };
   const mat=output.createMaterial("field").setBaseColorTexture(await atlas(false)).setNormalTexture(await atlas(true))
@@ -136,16 +165,26 @@ try {
   for (const [name,parts] of Object.entries(levels)) if (!process.argv[3] || process.argv[3]===name) await bake(name,parts,scratch);
 } finally { fs.rmSync(scratch,{recursive:true}); }
 
-// Five facade strips share a sampler. Occupancy is controlled in the shader.
+// A matching triplet of atlases keeps all five ambientCG sets in one draw.
+// Pack roughness, metalness and lit interiors into RGB of the third atlas.
 if (!process.argv[3] || process.argv[3]==="skydeck") {
-  const plates=[];
-  for (let i=1;i<=5;i++) {
-    const read=kind=>sharp(path.join(dir,"tex","facade02"+i+"a_"+kind+".webp")).resize(512,512);
-    const input=await read("color").removeAlpha().png().toBuffer();
-    plates.push({input,left:(i-1)*512,top:0});
+  for (const kind of ["color","normal","surface"]) {
+    const plates=[];
+    for (let i=1;i<=5;i++) {
+      const read=channel=>sharp(path.join(dir,"tex","facade02"+i+"a_"+channel+".webp")).resize(512,512);
+      let source;
+      if (kind==="surface") {
+        const channels=await Promise.all(["rough","metal","glow"].map(k=>read(k).extractChannel(0).raw().toBuffer()));
+        const pixels=Buffer.alloc(512*512*3);
+        for (let j=0;j<pixels.length;j++) pixels[j]=channels[j%3][Math.floor(j/3)];
+        source=sharp(pixels,{raw:{width:512,height:512,channels:3}});
+      } else source=read(kind).removeAlpha();
+      plates.push({input:await source.png().toBuffer(),left:(i-1)*512,top:0});
+    }
+    const suffix=kind==="color"?"":"-"+kind;
+    await sharp({create:{width:2560,height:512,channels:3,background:"#000"}})
+      .composite(plates).webp({quality:87}).toFile("public/blockzero/tex/facades"+suffix+".webp");
   }
-  await sharp({create:{width:2560,height:512,channels:4,background:"#00000000"}})
-    .composite(plates).webp({quality:85,alphaQuality:92}).toFile("public/blockzero/tex/facades.webp");
 }
 
 // Retarget the first-person animation reels to the in-game grip frame.

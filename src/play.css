@@ -23,7 +23,9 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 .stage{position:fixed;inset:0;isolation:isolate;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--left:max(env(safe-area-inset-left),clamp(14px,2.5vw,42px));--right:max(env(safe-area-inset-right),clamp(14px,2.5vw,42px));--top:calc(env(safe-area-inset-top) + clamp(12px,2.4vw,32px));--bottom:calc(env(safe-area-inset-bottom) + clamp(18px,3.2vw,42px))}
 #world{display:block;position:absolute;inset:0;width:100%;height:100%;z-index:-2}
 .stage .poster{z-index:-1;filter:brightness(.75)}
-.stage:not([data-mode=loading],[data-mode=unavailable]) .poster{display:none}
+.stage:not([data-mode=loading],[data-mode=unavailable],[data-hero=loading]) .poster{display:none}
+.stage[data-hero=loading] canvas{visibility:hidden}
+.stage[data-hero=loading] .poster{object-position:100% 40%}
 .hudtop{position:absolute;top:var(--top);left:var(--left);right:var(--right);justify-content:space-between;z-index:2;align-items:flex-start;gap:10px}
 .tools,.launch-actions{gap:8px}
 #overlay{display:flex;align-items:center;justify-content:center;position:absolute;inset:0;padding:var(--top) var(--right) var(--bottom) var(--left)}

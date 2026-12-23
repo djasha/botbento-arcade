@@ -7,7 +7,7 @@ import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
 const initial = {
   displayName:"Operator",badge:"",xp:0,rank:1,kills:0,deaths:0,wins:0,builds:[],
   operatorId:0,skins:{},achievements:[],
-  settings:{fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",audio:1}
+  settings:{fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",aa:"auto",sharpness:.3,scale:1,audio:1}
 };
 // Lane A career IDs. A selected finish must have its achievement in the
 // merged save. Keep the wire IDs stable when display names change.
@@ -19,10 +19,11 @@ const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
 const settingsRules={
   fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
   gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
+  aa:x=>typeof x==="boolean" || ["auto","off","smaa","msaa"].includes(x),
   scale:x=>inRange(x,.5,1), sharpness:x=>inRange(x,0,1), sfx:x=>inRange(x,0,1),
   adsMouse:x=>inRange(x,.1,2), touchSens:x=>inRange(x,.1,5), autoSprint:x=>x===null || typeof x==="boolean",
   crosshair:x=>["white","mint","gold","off"].includes(x),voiceChannel:x=>["team","all"].includes(x),
-  ...Object.fromEntries("aa shadows bloom overlay invertY assist holdAds holdCrouch autoFire hrtf motion numbers openMic".split(" ").map(k=>[k,x=>typeof x==="boolean"])),
+  ...Object.fromEntries("shadows bloom overlay invertY assist holdAds holdCrouch autoFire hrtf motion numbers openMic".split(" ").map(k=>[k,x=>typeof x==="boolean"])),
   graphics:x=>["auto","low","medium","high","ultra"].includes(x),
   keybinds:x=>object(x) && Object.keys(x).length<=40 && Object.entries(x).every(([action,key])=>
     Object.hasOwn(bindings,action) && typeof key==="string" && /^[a-zA-Z0-9_-]{1,32}$/.test(key))
@@ -30,7 +31,7 @@ const settingsRules={
 const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new TextEncoder().encode(x).length<=max;
 export function mergeProfile(current,patch) {
   if (!object(patch)) return null;
-  const next=structuredClone({...initial,...current});
+  const next=structuredClone({...initial,...current,settings:{...initial.settings,...current?.settings}});
   // Resolve achievements first regardless of the order of PATCH fields.
   if (Object.hasOwn(patch,"achievements")) {
     const ids=patch.achievements;

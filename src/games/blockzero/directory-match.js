@@ -4,7 +4,7 @@ import { matchTerms } from "./rules.js";
 import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
-import { EVENTS as E, FLAGS as F, HIT_ZONE, OPERATORS } from "../../../worker/fps-protocol.js";
+import { EVENTS as E, FLAGS as F, hitZoneName, OPERATORS } from "../../../worker/fps-protocol.js";
 import { createMatch, STAND, CROUCH, SLIDE, TICK } from "./sim.js";
 import { GUNS, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
 
@@ -38,7 +38,7 @@ export function createDirectorySession({ world, profile, ...options }) {
     }
     function event(e) {
       const p = match.byId(e.actor), t = match.byId(e.target);
-      const zone = e.zone === HIT_ZONE.HEAD ? "head" : e.zone === HIT_ZONE.LIMB ? "lower" : "upper";
+      const zone = hitZoneName(e.zone);
       const weapon = p?.guns[p.gun]?.id ?? "frag";
       if (e.event === E.ROSTER_UPDATE) roster(e.roster);
       if (e.event===E.LOADOUT) {
@@ -65,6 +65,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         t.respawn = terms.respawn; t.killer = p?.id;
         match.events.push({ type: "kill", id: p?.id ?? t.id, target: t.id, weapon, zone, head: !!e.value, vx:t.vx,vz:t.vz,fx:p?.x??t.x,fz:p?.z??t.z,
           self: !p || p === t, streak: (p?.streak ?? 0) + 1 });
+        if (p && p !== t) match.events.push({ type: "score", id: p.id, points: e.value ? 125 : 100, reason: e.value ? "Headshot" : "Elimination" });
       }
       if ([E.FRAG_EXPLODE, E.FLASH_DETONATE, E.SMOKE_DEPLOY].includes(e.event)) {
         match.events.push({ type: e.event === E.FRAG_EXPLODE ? "explode" : e.event === E.FLASH_DETONATE ? "flash" : "smoke",
