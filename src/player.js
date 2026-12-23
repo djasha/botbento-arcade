@@ -1,6 +1,4 @@
 import "./play.css";
-import { arenaPanel, inspectSession } from "./arena-panel.js";
-import { createArena } from "./bot-arena.js";
 import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
@@ -9,9 +7,7 @@ import { controls, makeAudio } from "./controls.js";
 import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
-import { createRival } from "./rival.js";
 import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
-import { leaderboard, lobby } from "./social.js";
 import { createAccount } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
@@ -25,7 +21,7 @@ export async function run(edition, entry = {mode:"menu"}){
   document.body.className="game";
   app.innerHTML=`
     <div class="stage" data-mode="loading">
-      <img class="poster" src="${g.cover}" alt="">
+      <img class="poster" src="${!portable && ["ironroad","ironveil","wreckforge","apexgt"].includes(g.id) ? g.id+"/poster.webp" : g.cover}" alt="">
       <canvas id="world" aria-label="${g.title}, a 3D ${g.genre.toLowerCase()} game"></canvas>
       <div class="hudtop">
         <a class="round" href="${home}" aria-label="Back to arcade">${icon("back")}</a>
@@ -82,7 +78,14 @@ export async function run(edition, entry = {mode:"menu"}){
   function isCustomDuel(){
     return g.id==="ironveil"&&(Boolean(race?.pvp)||arenaConfig?.localMode==="local2p"||arenaConfig?.localMode==="botvbot");
   }
-  function openArena(){
+  function unavailable(){
+    if(!disposed)toast("Couldn’t load this feature. Please try again.");
+    return {};
+  }
+  async function openArena(){
+    const {arenaPanel}=await import("./arena-panel.js").catch(unavailable);
+    if(!arenaPanel)return;
+    if(disposed||mode!=="ready"||sheet.open)return;
     arenaPanel(g,difficulty,config=>{
       if(g.id==="sunspire"||g.id==="ironveil")buildGame(config);
       startRun({config});
@@ -130,6 +133,7 @@ export async function run(edition, entry = {mode:"menu"}){
     overlay.replaceChildren();
     last=0;
     acc=0;
+    waitingForPeer=false;
   }
   function shareRun(score){
     const path=playLink(g,{...edition,target:score||target});
@@ -211,12 +215,18 @@ export async function run(edition, entry = {mode:"menu"}){
     if($("#friends"))$("#friends").onclick=()=>openRoom(null);
     if($("#scores"))$("#scores").onclick=showScores;
   }
-  function showScores(){
+  async function showScores(){
+    const {leaderboard}=await import("./social.js").catch(unavailable);
+    if(!leaderboard)return;
+    if(disposed||sheet.open||mode==="play")return;
     const bestRun=saves.top();
     leaderboard(edition,online,lastBest&&(!bestRun||lastBest.score>bestRun.score)?lastBest:bestRun);
   }
-  function openRoom(token){
+  async function openRoom(token){
     audio.unlock();
+    const {lobby}=await import("./social.js").catch(unavailable);
+    if(!lobby)return;
+    if(disposed||mode!=="ready"||sheet.open)return;
     lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,g.id==="ironveil"?{fighter:duelFighter,stage:duelStage}:null);
   }
   window.addEventListener("hashchange",()=>{
@@ -234,7 +244,14 @@ export async function run(edition, entry = {mode:"menu"}){
     if(mode==="paused")activate();
     else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race,config:arenaConfig});
   }
-  function startRun({resume,bot=false,room,config}){
+  let createArena,createRival,starting=0;
+  async function startRun({resume,bot=false,room,config}){
+    const attempt=++starting;
+    try{
+      if(config && !createArena)({createArena}=await import("./bot-arena.js"));
+      if((bot||resume?.bot) && !createRival)({createRival}=await import("./rival.js"));
+    }catch{unavailable();return}
+    if(disposed||attempt!==starting)return;
     if(!game||disposed||sheet.open)return;
     race?.stop();
     race=room;
@@ -320,6 +337,10 @@ export async function run(edition, entry = {mode:"menu"}){
     if(race)set($("#race-summary"),race.outcome());
     if($("#scores"))$("#scores").onclick=showScores;
     if($("#recording"))$("#recording").onclick=async()=>{
+      const modules=await Promise.all([import("./arena-panel.js"),import("./bot-arena.js")]).catch(()=>null);
+      if(!modules){unavailable();return}
+      const [{inspectSession},{createArena}]=modules;
+      if(disposed||mode!=="ended")return;
       if(!session){
         const match=arena??createArena({gameId:g.id,difficulty,bots:[],mode:"human-vs-bots"});
         if(!arena)playback(log,{reset(){},update(_,move){match.step(move)},status(){}});
@@ -384,6 +405,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(!game||disposed)return;
     stage.resize();game.render(0,mode);stage.draw();
   });
+  let waitingForPeer=false;
   function schedule(){
     if(!pendingFrame&&!disposed&&!document.hidden&&!chat?.hidden)pendingFrame=requestAnimationFrame(frame);
   }
@@ -398,6 +420,7 @@ export async function run(edition, entry = {mode:"menu"}){
     last=now;
     if(playing){
       acc+=dt;
+      const advanced=acc>=1/60;
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
         if(race?.pvp&&race.lockstep){
@@ -409,6 +432,7 @@ export async function run(edition, entry = {mode:"menu"}){
             game.update(1/60,synced.p1,synced.p2);
             steps++;
           }
+          waitingForPeer=steps===0;
         } else if(g.id==="ironveil"&&arenaConfig?.localMode==="local2p"){
           game.update(1/60,input.sample(),input.sampleP2());
         } else if(g.id==="ironveil"&&arenaConfig?.localMode==="botvbot"&&game.botPolicy){
@@ -424,9 +448,10 @@ export async function run(edition, entry = {mode:"menu"}){
         }
       }
       if(mode==="play"&&race?.pvp&&race.lockstep)race.lockstep.flushIfReady();
-      if(mode==="play")updateHud();
+      if(advanced&&mode==="play")updateHud();
     }
-    game.render(Math.min(.067,dt),mode);
+    if (playing) stage.adapt(dt);
+    game.render(Math.min(.067,dt),mode,mode==="play"&&!waitingForPeer ? Math.min(1,acc*60) : 1);
     stage.draw();
     if(mode==="play"||mode==="ready"&&!reduced)schedule();
   }
@@ -483,9 +508,10 @@ export async function run(edition, entry = {mode:"menu"}){
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
     const quality=matchMedia("(pointer: coarse), (max-width: 760px)").matches?"low":"high";
-    factory=await loadGame(g.id);
-    if(disposed)return;
+    const loading=loadGame(g.id);
     stage=createStage(canvas,quality);
+    factory=await loading;
+    if(disposed)return;
     buildGame();
     $("#arena").onclick=openArena;
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);

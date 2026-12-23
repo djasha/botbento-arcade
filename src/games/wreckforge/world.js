@@ -195,8 +195,11 @@ export function createWorld(root, shared, materials, modules, low) {
   };
   const skins = new Map();
   const skin = (m) => { if (!skins.has(m)) { const c = m.clone(); for (const key of ["map", "normalMap", "roughnessMap", "metalnessMap"]) if (c[key]) { c[key] = own(c[key].clone()); c[key].needsUpdate = true; } if (/rock|boulder/.test(m.name)) c.color.set(0xb0a49c); skins.set(m, own(weather(c, shared, { macro: .5, gray: /rock|boulder/.test(m.name) ? .5 : 0 }))); } return skins.get(m); };
-  strew("boulder", low ? 30 : 90, 27, 33.5, 1.7, .5); strew("crag", low ? 16 : 46, 31, 37, 2.6, .3);
-  strew("crate", 34, 12.6, 30, 1.5); strew("generator", 12, 13, 30, 2.1); strew("tyre", 40, 11.8, 30, 1.5, 3); strew("box", 10, 27, 31, 1.6);
+  function dress() {
+    strew("boulder", low ? 30 : 90, 27, 33.5, 1.7, .5); strew("crag", low ? 16 : 46, 31, 37, 2.6, .3);
+    strew("crate", 34, 12.6, 30, 1.5); strew("generator", 12, 13, 30, 2.1); strew("tyre", 40, 11.8, 30, 1.5, 3); strew("box", 10, 27, 31, 1.6);
+
+  }
 
   // Works on the quarry rim keep the skyline busy after the corridor falls.
   const rim = (key, spots) => place(modules.get(key), spots.map(([x, y, z, r = 0, k = 1]) => at(x, y, z, 0, r, 0, k)), false);
@@ -206,7 +209,7 @@ export function createWorld(root, shared, materials, modules, low) {
   for (const [x, z, f] of [[-74, -300, 1], [78, -500, -1], [-70, -640, 1]]) { rim("mast0", Array.from({ length: 15 }, (_, j) => [x, 26 + j * 4.6, z, 0, 1.4])); rim("jib0", Array.from({ length: 10 }, (_, j) => [x + f * (j * 4.7 - 9), 95, z, 0, 1.4])); }
 
   return {
-    heap,
+    heap, dress,
     update(camera) { sky.position.copy(camera.position); },
     dispose() {
       sky.geometry.dispose(); sky.material.uniforms.uSky.value?.dispose(); sky.material.dispose();

@@ -55,6 +55,7 @@ export function createEffects({ scene, high }) {
   skid.renderOrder = 2;
   let mark = 0;
   const trail = [null, null];
+  const marks = Array.from({ length: 4 }, () => ({ point: new THREE.Vector3(), side: new THREE.Vector3(), strength: 0 }));
 
   // --- Exhaust flames -------------------------------------------------------
   const flames = new THREE.Group(), cone = new THREE.ConeGeometry(.088, 1, 16, 8, true).translate(0, .5, 0).rotateX(Math.PI / 2);
@@ -133,7 +134,10 @@ export function createEffects({ scene, high }) {
       const last = trail[i];
       if (!point) { trail[i] = null; return; }
       if (last && last.point.distanceToSquared(point) < .12) return;
-      const now = { point: point.clone(), side: side.clone(), strength };
+      const now = last === marks[i] ? marks[i + 2] : marks[i];
+      now.point.copy(point);
+      now.side.copy(side);
+      now.strength = strength;
       if (last && last.point.distanceToSquared(point) < 16) {
         const w = .145;
         [last, now].forEach((e, j) => [-1, 1].forEach((s, k) => {

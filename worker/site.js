@@ -55,7 +55,9 @@ export async function serveSite(request, games, load = fetch) {
   const html = !offline && name.endsWith(".html");
   const hashed = name.startsWith("assets/");
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
-  // Art is large and rarely changes, but its names carry no hash.
+  // The build hashes the art pack. Only extend browser caching for versioned URLs.
+  // The upstream ignores query strings, so keep its short refresh interval.
+  const versioned = art.test(name) && /^\?v=[a-f0-9]{16}$/.test(url.search);
   const ttl = hashed ? 31536000 : art.test(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
   try {
     const result = await load(upstream + name, {
@@ -70,7 +72,7 @@ export async function serveSite(request, games, load = fetch) {
     const headers = new Headers({
       "Content-Type": type, "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
-      "Cache-Control": "public, max-age=" + ttl + (hashed ? ", immutable" : ""),
+      "Cache-Control": "public, max-age=" + (versioned ? 2592000 : ttl) + (hashed ? ", immutable" : ""),
     });
     if (offline) {
       headers.set("Content-Disposition", 'attachment; filename="' + name.slice("offline/".length) + '"');

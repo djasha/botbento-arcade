@@ -152,6 +152,7 @@ export function makeAudio(storage) {
       const osc=ctx.createOscillator(),gain=ctx.createGain();
       osc.type=bad?"triangle":"sine";
       osc.frequency.setValueAtTime(frequency,start);
+      if(kind==="boost")osc.frequency.exponentialRampToValueAtTime(frequency*1.8,start+.18);
       if(bad)osc.frequency.exponentialRampToValueAtTime(frequency*.56,start+.16);
       gain.gain.setValueAtTime(.0001,start);
       gain.gain.exponentialRampToValueAtTime(.044,start+.013);

@@ -5,7 +5,7 @@ import { HAZE, SUN, fbm } from "./assets.js";
 const FLOOR = 32;
 let atlasData = null;
 // Four cloud puffs: packed normal in rg, density in b, erosion threshold in a.
-function atlas() {
+export function cloudAtlas() {
   if (!atlasData) {
     const n = 256, size = n * 2, density = new Float32Array(size * size), data = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -20,6 +20,11 @@ function atlas() {
     }
     atlasData = { data, size };
   }
+  return atlasData;
+}
+export function installCloudAtlas(data) { atlasData = data; }
+function atlas() {
+  cloudAtlas();
   const t = new T.DataTexture(atlasData.data, atlasData.size, atlasData.size);
   t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   return t;
@@ -224,6 +229,12 @@ export function createEffects(root, shared, materials, low) {
       let changed = false;
       for (let i = 0; i < k.list.length; i++) {
         const c = k.list[i];
+        if (c.z > cloudMaterial.uniforms.uFocus.value.z + 24) {
+          const last = k.list.pop();
+          if (last !== c) { k.list[i--] = last; last.dirty = true; }
+          k.next = 0;
+          continue;
+        }
         if (!c.still) {
           c.vy -= 13 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
           if (Math.abs(c.x) > FLOOR) { c.x = Math.sign(c.x) * FLOOR; c.vx *= -.4; }

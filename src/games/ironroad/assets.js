@@ -2,43 +2,38 @@
 // offline page cannot fetch, so they get noise-built stand-ins with the same
 // names and the rest of the game never has to ask which it received.
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { artPack, copyTexture, offline } from "../../art.js";
+import { prepareGeometry } from "../../geometry.js";
+import { installVehicle } from "./vehicle-mesh.js";
+import { installCanyon } from "./canyon.js";
 
 const SETS = ["asphalt", "cliff", "sand", "concrete", "steel", "container", "paint", "rust", "plate"];
 let cache = null, loading = null;
 
-const offline = () => typeof window === "undefined" || typeof document === "undefined" ||
-  (document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ?? "").includes("connect-src 'none'");
-
 export async function prepareIronroadAssets() {
   if (cache || offline()) return cache;
-  return loading ??= (async () => {
-    try {
-      const url = name => new URL("./ironroad/" + name, document.baseURI).href;
-      const images = new THREE.TextureLoader(), textures = {};
-      const image = async (name, color) => {
-        const t = await images.loadAsync(url("tex/" + name + ".jpg"));
-        t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        textures[name] = t;
-      };
-      const [props, sky] = await Promise.all([
-        new GLTFLoader().loadAsync(url("props.glb")), new HDRLoader().loadAsync(url("tex/sky.hdr")),
-        image("sky", true), ...SETS.flatMap(s => [image(s + "_diff", true), image(s + "_nor"), image(s + "_rough")]),
-      ]);
-      textures.sky.wrapT = sky.wrapT = THREE.ClampToEdgeWrapping;
-      textures.sky.generateMipmaps = false;
-      textures.sky.minFilter = THREE.LinearFilter;
-      cache = { textures, sky, props: props.scene };
-      return cache;
-    } catch (error) {
-      // A blocked or partial download still leaves a playable race.
-      console.info("Ironroad is using its built-in surfaces.", error?.message ?? "");
-      loading = null;
-      return null;
-    }
-  })();
+  return loading ??= load().catch(() => null).finally(() => { loading = null; });
+}
+
+async function load() {
+  const pack = artPack("./ironroad/");
+  const gap = matchMedia("(pointer: coarse), (max-width: 760px)").matches ? 1.9 : 1;
+  const [props, sky, dome] = await Promise.all([
+    pack.model("props"), new HDRLoader().loadAsync(pack.url("tex/sky.hdr")), pack.image("tex/sky"),
+    pack.surfaces(SETS.flatMap(s => [s + "_diff", s + "_nor", s + "_rough"]), ["asphalt_diff", "cliff_diff"]),
+    prepareGeometry("ironroad", installVehicle),
+    prepareGeometry(gap === 1 ? "canyon" : "canyonLow", chunks => installCanyon(gap, chunks)),
+  ]);
+  dome.wrapT = sky.wrapT = THREE.ClampToEdgeWrapping;
+  dome.generateMipmaps = false;
+  dome.minFilter = THREE.LinearFilter;
+  pack.textures.sky = dome;
+  pack.details.add(async () => {
+    const detail = await pack.model("detail");
+    return () => props.scene.add(...detail.scene.children);
+  });
+  return cache = { ...pack, sky, props: props.scene };
 }
 
 // --- Stand-ins -------------------------------------------------------------
@@ -121,7 +116,7 @@ export function createSurfaces(anisotropy = 8) {
     if (made.has(name)) return made.get(name);
     let t = cache?.textures[name];
     if (t) {
-      t = t.clone();
+      t = copyTexture(t);
       t.needsUpdate = true;
     } else {
       const [set, kind] = name.split("_");
@@ -139,7 +134,7 @@ export function createSurfaces(anisotropy = 8) {
   // Soft tileable noise: r and g broad, b fine, a puffy smoke.
   const grain = () => {
     if (made.has("noise")) return made.get("noise");
-    const n = typeof document === "undefined" ? 16 : 256;
+    const n = typeof document === "undefined" ? 16 : 128;
     const key = "noise-bytes";
     if (!built.has(key)) {
       const bytes = new Uint8Array(n * n * 4);
@@ -157,7 +152,7 @@ export function createSurfaces(anisotropy = 8) {
     return t;
   };
   return {
-    get, maps, grain, real: Boolean(cache),
+    get, maps, grain, details: cache?.details, real: Boolean(cache),
     prop: name => cache?.props.getObjectByName(name) ?? null,
     sky: () => cache?.sky ?? null,
     dispose() { for (const t of made.values()) t.dispose(); made.clear(); },

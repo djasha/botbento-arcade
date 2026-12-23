@@ -175,7 +175,7 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
       g.score += points;
       g.charge = Math.min(100, g.charge + 12);
       emit("raze", s.plan.x, Math.min(16, s.plan.top * .6), s.plan.z, points, s.id);
-      say("Structure down +" + points, 90);
+      say((mult() > 1 ? "Chain ×" + mult() + " · Collapse +" : "Structure down +") + points, 90);
       sound("coin");
     }
   }
@@ -575,7 +575,7 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
     if (g.x > DRIVE) { g.x = DRIVE; g.vx = 0; } else if (g.x < -DRIVE) { g.x = -DRIVE; g.vx = 0; }
     g.d += g.speed * DT;
     g.y += (Math.min(1.1, rubble * .55) - g.y) * .14;
-    g.aim += (input.x * .52 - g.aim) * (input.x ? .055 : .02);
+    g.aim += (input.x * .52 - g.aim) * (input.x ? .078 : .032);
     if (input.altPressed && g.charge >= RAM_COST && !ram) {
       g.charge -= RAM_COST; g.ram = RAM_TICKS;
       g.ring = { x: g.x, z: -g.d, r: 2 };

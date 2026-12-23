@@ -110,6 +110,7 @@ export function createPlayback(game, clock = () => 0) {
   }
   return {
     get tick() { return tick; },
+    get alpha() { return Math.max(0, Math.min(1, acc / STEP)); },
     // Called from the game's finish hook. Later inputs are ignored.
     end() { ended = true; },
     // final: the server has ruled on this run, so no more input is expected.

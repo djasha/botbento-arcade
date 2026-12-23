@@ -3,7 +3,7 @@
 // Poly Haven CC0 environment props, PBR stone/roof textures, and 360° skies.
 // Safe no-op in Node (pack.mjs) and single-file offline HTML (connect-src 'none').
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { artPack, copyTexture, offline } from "../../art.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { MOVES } from "./duel.js";
 
@@ -16,28 +16,12 @@ const TEX_FILES = [
   "wall_stone_diff", "wall_stone_nor", "wall_stone_rough",
   "roof_tiles_diff", "roof_tiles_nor", "roof_tiles_rough",
 ];
-const SRGB_TEX = new Set([
-  "sky_courtyard", "sky_storm", "sky_crucible",
-  "floor_courtyard_diff", "floor_storm_diff", "floor_crucible_diff",
-  "wall_stone_diff", "roof_tiles_diff",
-]);
-
 let cache = null;
 let loading = null;
 
-function isOfflineDoc() {
-  if (typeof window === "undefined" || typeof document === "undefined") return true;
-  const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
-  return csp.includes("connect-src 'none'");
-}
-
-function assetUrl(rel) {
-  return new URL("./ironveil/" + rel, document.baseURI).href;
-}
-
 function cloneTexture(src, repeatX = 1, repeatY = 1) {
   if (!src) return null;
-  const t = src.clone();
+  const t = copyTexture(src);
   t.needsUpdate = true;
   if (repeatX !== 1 || repeatY !== 1) {
     t.wrapS = THREE.RepeatWrapping;
@@ -69,46 +53,32 @@ function cloneSubtreeWithFreshMaterials(src) {
 }
 
 export async function prepareIronveilAssets() {
-  if (cache) return cache;
-  if (isOfflineDoc()) return null;
-  if (loading) return loading;
+  if (cache || offline()) return cache;
+  return loading ??= load().catch(() => null).finally(() => { loading = null; });
+}
 
-  loading = (async () => {
-    try {
-      const gltfLoader = new GLTFLoader();
-      const texLoader = new THREE.TextureLoader();
-      const loadGlb = (rel) => gltfLoader.loadAsync(assetUrl(rel));
-      const loadTex = (name) =>
-        texLoader.loadAsync(assetUrl(`tex/${name}.jpg`)).then((t) => {
-          t.colorSpace = SRGB_TEX.has(name) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-          t.anisotropy = 4;
-          return [name, t];
-        }).catch(() => [name, null]);
-
-      const [animsRes, propsGlb, fighterPairs, texPairs] = await Promise.all([
-        fetch(assetUrl("anims.json")).then((r) => (r.ok ? r.json() : null)),
-        loadGlb("props.glb").catch(() => null),
-        Promise.all(FIGHTER_IDS.map((id) => loadGlb(`${id}.glb`).then((g) => [id, g]).catch(() => [id, null]))),
-        Promise.all(TEX_FILES.map(loadTex)),
-      ]);
-
-      const fighters = Object.fromEntries(fighterPairs.filter(([, g]) => Boolean(g)));
-      const textures = Object.fromEntries(texPairs.filter(([, t]) => Boolean(t)));
-      const props = {};
-      if (propsGlb?.scene) {
-        for (const child of propsGlb.scene.children) {
-          props[child.name] = child;
-        }
-      }
-      if (!Object.keys(fighters).length) return null;
-      cache = { anims: animsRes || {}, fighters, props, textures };
-      return cache;
-    } catch {
-      return null;
-    }
-  })();
-
-  return loading;
+async function load() {
+  const pack = artPack("./ironveil/"), fighters = {};
+  const collect = model => {
+    for (const child of model.scene.children) pack.props[child.name] = child;
+  };
+  const surfaces = TEX_FILES.filter(n => !n.startsWith("sky_"));
+  const [anims] = await Promise.all([
+    fetch(pack.url("anims.json")).then(r => { if (!r.ok) throw Error("Missing motion"); return r.json(); }),
+    pack.model("props").then(collect),
+    ...FIGHTER_IDS.map(async id => { fighters[id] = await pack.model(id); }),
+    pack.surfaces(surfaces, surfaces.filter(n => n.endsWith("_diff")), 4),
+    ...TEX_FILES.filter(n => n.startsWith("sky_")).map(async name => {
+      const t = await pack.image("tex/" + name);
+      t.anisotropy = 4;
+      pack.textures[name] = t;
+    }),
+  ]);
+  pack.details.add(async () => {
+    const detail = await pack.model("detail");
+    return () => collect(detail);
+  });
+  return cache = { ...pack, fighters, anims };
 }
 
 export function getIronveilAssets() {
@@ -328,7 +298,7 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
   }
 
   let currentKey = null;
-  let currentMoveTag = "";
+  let currentMoveTag = "", lastFrame = -1;
   const playKey = (spec, moveTag = "") => {
     const entry = actions[spec.clip] || actions.idle;
     if (!entry) return;
@@ -392,12 +362,10 @@ export function createSkeletalFighter(profile, accentOverride, isMirror = false)
       if (mode === "ready") {
         playKey({ clip: "idle", loop: true, speed: 0.92, fade: 0.12 });
       } else {
-        const spec = resolveAnimForState(f);
-        const tag = f.state === "attack" ? `${f.move}:${f.frame <= 2 ? "start" : currentMoveTag.split(":")[1] || "a"}` : "";
-        // Detect new attack start cleanly whenever frame resets to 0..2
-        const moveKey = f.state === "attack" ? `${f.move}_${f.frame <= 1 ? "n" : "c"}` : "";
-        if (f.state === "attack" && f.frame <= 1) currentMoveTag = "";
-        playKey(spec, f.state === "attack" ? `${f.move}` : tag || moveKey);
+        const tag = f.state === "attack" ? f.move : "";
+        if (tag && f.frame < lastFrame) currentMoveTag = "";
+        lastFrame = f.frame;
+        playKey(resolveAnimForState(f), tag);
       }
       if (step > 0) mixer.update(step);
     },

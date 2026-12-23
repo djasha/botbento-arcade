@@ -98,11 +98,11 @@ export function createRace({ difficulty, finish = () => {}, sound = () => {} } =
     if (s.chain > 1 && (s.chainClock -= dt) <= 0) { s.chain--; s.chainClock = 5; }
 
     const k = sample(track.k, s.d), g = sign(k), limit = sample(pace, s.d);
-    s.steer += ((input.x || 0) - s.steer) * Math.min(1, dt * 9);
+    s.steer += ((input.x || 0) - s.steer) * Math.min(1, dt * (s.steer * input.x < 0 ? 13 : 10.5));
     const pedal = !!input.alt || input.y < 0;
 
     // A tail-out slide begins by turning in on the brakes at speed.
-    const turning = abs(k) > 1 / 260 && s.steer * g > .45;
+    const turning = abs(k) > 1 / 260 && s.steer * g > .41;
     if (!s.drift && pedal && turning && s.v > 33) { s.drift = 1; s.driftTime = 0; sound("land"); }
     if (s.drift) {
       if (turning && s.v > 27 && abs(s.x) < HALF + KERB) {
@@ -142,7 +142,7 @@ export function createRace({ difficulty, finish = () => {}, sound = () => {} } =
     // Lateral. Past the grip limit the car washes toward the outside wall.
     const load = s.v * s.v * abs(k), grip = (GRIP + AERO * s.v * s.v) * (s.drift ? 1.3 : 1);
     const over = Math.max(0, load - grip), inward = s.steer * g > 0;
-    const authority = 11.5 * (inward ? Math.max(.3, 1 - .45 * Math.min(1, load / grip)) : 1) * (s.drift && inward ? 1.15 : 1);
+    const authority = 11.5 * (inward ? Math.max(.3, 1 - .45 * Math.min(1, load / grip)) : 1) * (s.drift && inward ? 1.19 : 1);
     s.vx += (s.steer * authority - g * Math.min(15, over * .62) - s.vx) * Math.min(1, dt * 6.5);
     s.v -= Math.min(18, over * .55) * dt;
     s.x += s.vx * dt;

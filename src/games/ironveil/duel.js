@@ -7,9 +7,9 @@ export const START_DIST = 2.05;
 export const MAX_HP = 100;
 export const MAX_METER = 100;
 export const WINS_NEEDED = 2;
-export const INTRO_TICKS = 34;
+export const INTRO_TICKS = 26;
 export const ROUND_TICKS = 45 * 60;
-export const KO_TICKS = 58;
+export const KO_TICKS = 44;
 const MAX_MATCH_TICKS = 3 * (INTRO_TICKS + ROUND_TICKS + KO_TICKS);
 
 const GRAVITY = -34;
@@ -27,9 +27,9 @@ export const MOVES = {
   airKick: { startup: 5, active: 10, recovery: 10, dmg: 11, chip: 1, hitstun: 18, blockstun: 10, push: 0.85, launch: 0, range: 1.55, hit: "high", meter: 11, stop: 5, lunge: 0 },
   heavy: { startup: 9, active: 5, recovery: 17, dmg: 16, chip: 3, hitstun: 24, blockstun: 13, push: 1.55, launch: 3.4, range: 1.78, hit: "mid", meter: 16, stop: 6, lunge: 0.28 },
   special: { startup: 11, active: 4, recovery: 20, dmg: 13, chip: 2, hitstun: 20, blockstun: 11, push: 1.05, launch: 0, range: 0, hit: "mid", meter: 12, stop: 5, lunge: 0.10, proj: true },
-  upper: { startup: 5, active: 7, recovery: 23, dmg: 18, chip: 3, hitstun: 30, blockstun: 14, push: 1.25, launch: 8.4, range: 1.50, hit: "mid", meter: 17, stop: 7, lunge: 0.30, invuln: 8, rise: 10.2 },
-  grab: { startup: 6, active: 3, recovery: 17, dmg: 14, chip: 0, hitstun: 32, blockstun: 0, push: 1.85, launch: 5.4, range: 1.12, hit: "throw", meter: 12, stop: 7, lunge: 0.16 },
-  super: { startup: 7, active: 9, recovery: 20, dmg: 30, chip: 6, hitstun: 36, blockstun: 16, push: 2.35, launch: 7.4, range: 2.95, hit: "mid", meter: 0, stop: 10, lunge: 1.15, invuln: 12, cost: MAX_METER },
+  upper: { startup: 5, active: 7, recovery: 23, dmg: 18, chip: 3, hitstun: 30, blockstun: 14, push: 1.25, launch: 8.4, range: 1.50, hit: "mid", meter: 17, stop: 6, lunge: 0.30, invuln: 8, rise: 10.2 },
+  grab: { startup: 6, active: 3, recovery: 17, dmg: 14, chip: 0, hitstun: 32, blockstun: 0, push: 1.85, launch: 5.4, range: 1.12, hit: "throw", meter: 12, stop: 6, lunge: 0.16 },
+  super: { startup: 7, active: 9, recovery: 20, dmg: 30, chip: 6, hitstun: 36, blockstun: 16, push: 2.35, launch: 7.4, range: 2.95, hit: "mid", meter: 0, stop: 6, lunge: 1.15, invuln: 12, cost: MAX_METER },
 };
 
 const AI_TUNING = {
@@ -72,6 +72,8 @@ function makeFighter(slot, x, facing) {
     lastX: 0,
     tapDir: 0,
     tapAge: 99,
+    command: null,
+    expires: 0,
   };
 }
 
@@ -139,6 +141,7 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     if (!m) return false;
     if (m.cost && f.meter < m.cost) return false;
     if (m.cost) f.meter -= m.cost;
+    f.command = null;
     f.state = "attack";
     f.move = name;
     f.frame = 0;
@@ -151,7 +154,7 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     if (name === "super") {
       state.superFlash = 18;
       state.superOwner = f.slot;
-      state.hitstop = Math.max(state.hitstop, 8);
+      state.hitstop = Math.max(state.hitstop, 6);
       const superTitle = fighterMeta?.[f.slot]?.superName ? `${fighterMeta[f.slot].superName.toUpperCase()}!` : "EX SUPER!";
       if (f.slot === mySlot) callout(superTitle, 44);
       else if (mode !== "solo") callout(`P${f.slot + 1} · ${superTitle}`, 44);
@@ -222,7 +225,7 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     else if (defender.hp === 0) defender.vy = 5.6;
     if (knockdown) defender.invuln = 0;
 
-    state.hitstop = Math.max(state.hitstop, defender.hp === 0 ? 12 : m.stop);
+    state.hitstop = Math.max(state.hitstop, m.stop);
     state.shake = Math.max(state.shake, moveName === "super" ? 0.36 : 0.12 + dmg * 0.008);
     const aStats = state.slotStats[attacker.slot];
     const mult = 1 + 0.15 * Math.min(comboCount - 1, 6);
@@ -251,13 +254,11 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     sound("hit");
   }
 
-  function stepFighter(f, other, input, dt) {
+  // Capture edges even during impact freeze. Store the resolved direction so
+  // releasing the stick (or crossing sides) cannot change a queued move.
+  function bufferCommand(f, input) {
     const x = input.x || 0;
-    const y = input.y || 0;
-    const pressed = Boolean(input.pressed);
-    const altPressed = Boolean(input.altPressed);
-    if (f.invuln > 0) f.invuln--;
-    if (f.flash > 0) f.flash--;
+    if (state.tick > f.expires) f.command = null;
     f.tapAge = Math.min(99, f.tapAge + 1);
 
     // Track double-tap dash edge.
@@ -272,6 +273,23 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
       }
     }
     f.lastX = x;
+
+    if (input.altPressed) {
+      f.command = input.y === -1 && f.meter >= MAX_METER ? "super"
+        : input.y === 1 ? "upper" : x === f.facing ? "special" : "heavy";
+    } else if (dashed) f.command = dashed;
+    else return;
+    f.expires = state.tick + 6;
+  }
+
+  function stepFighter(f, other, input, dt) {
+    const x = input.x || 0, y = input.y || 0;
+    const pressed = Boolean(input.pressed);
+    if (f.invuln > 0) f.invuln--;
+    if (f.flash > 0) f.flash--;
+    if (state.phase === "fight") bufferCommand(f, input);
+    const dashed = typeof f.command === "number" ? f.command : 0;
+    const attack = typeof f.command === "string" ? f.command : null;
 
     const grounded = f.y <= 0.001;
     const forward = x === f.facing;
@@ -297,18 +315,12 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
         f.vx *= 0.45;
       }
     } else if (f.state === "attack") {
-      const m = MOVES[f.move];
       f.frame++;
       // Target-combo and special cancel windows on connect.
       if (f.connected && grounded) {
         if (f.move === "jab1" && pressed) { startMove(f, "jab2"); }
         else if (f.move === "jab2" && pressed) { startMove(f, "jab3"); }
-        else if ((f.move === "jab1" || f.move === "jab2") && altPressed) {
-          if (y === -1 && f.meter >= MAX_METER) startMove(f, "super");
-          else if (y === 1) startMove(f, "upper");
-          else if (forward) startMove(f, "special");
-          else startMove(f, "heavy");
-        }
+        else if ((f.move === "jab1" || f.move === "jab2") && attack) startMove(f, attack);
       }
       const cur = MOVES[f.move];
       if (cur && f.frame === cur.startup && cur.proj) {
@@ -343,17 +355,15 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     } else if (state.phase === "fight" && f.state !== "ko" && f.state !== "victory") {
       // Free neutral actions.
       if (grounded) {
-        if ((pressed && altPressed) && dist <= MOVES.grab.range + 0.15) {
+        if (pressed && input.altPressed && dist <= MOVES.grab.range + 0.15) {
           startMove(f, "grab");
-        } else if (altPressed) {
-          if (y === -1 && f.meter >= MAX_METER) startMove(f, "super");
-          else if (y === 1) startMove(f, "upper");
-          else if (forward) startMove(f, "special");
-          else startMove(f, "heavy");
+        } else if (attack) {
+          startMove(f, attack);
         } else if (pressed) {
           if (y === -1) startMove(f, "sweep");
           else startMove(f, "jab1");
         } else if (dashed !== 0) {
+          f.command = null;
           f.state = "dash";
           const isFwd = dashed === f.facing;
           f.timer = isFwd ? 10 : 12;
@@ -384,7 +394,7 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
       } else {
         // Airborne attack.
         f.crouching = false;
-        if ((pressed || altPressed) && f.y > 0.35) startMove(f, "airKick");
+        if ((pressed || input.altPressed) && f.y > 0.35) startMove(f, "airKick");
       }
     } else {
       f.vx *= 0.72;
@@ -554,6 +564,10 @@ export function createDuel({ seed = 721, difficulty = "standard", mode = "solo",
     if (state.superFlash > 0) state.superFlash--;
 
     if (state.hitstop > 0) {
+      if (state.phase === "fight") {
+        if (rawInput) bufferCommand(state.fighters[0], rawInput);
+        if (rawInput2) bufferCommand(state.fighters[1], rawInput2);
+      }
       state.hitstop--;
       state.progress = Math.max(state.progress, Math.min(0.9999, state.tick / MAX_MATCH_TICKS));
       return;

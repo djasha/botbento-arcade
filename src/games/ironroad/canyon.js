@@ -65,6 +65,19 @@ function columns(gap) {
 }
 
 export function createCanyon(root, air, surfaces, { gap = 1, high = true } = {}) {
+  const material = canyonMaterial(air, surfaces, high);
+  const geometries = prepared.get(gap) ?? canyonGeometry(gap);
+  for (const g of geometries) {
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = "Canyon";
+    root.add(mesh);
+  }
+}
+
+const prepared = new Map();
+export function installCanyon(gap, chunks) { prepared.set(gap, chunks); }
+
+export function canyonGeometry(gap) {
   const us = columns(gap), w = us.length, dz = 5.2 * gap;
   const zs = [];
   for (let z = Z_NEAR; z > Z_FAR; z -= dz) zs.push(z);
@@ -95,7 +108,6 @@ export function createCanyon(root, air, surfaces, { gap = 1, high = true } = {})
     shade[k * 2 + 1] = Math.max(.32, Math.min(1, 1 - (around / 6 - hs[k]) * .035));
   }
 
-  const material = canyonMaterial(air, surfaces, high);
   const bite = Math.max(4, Math.round(44 / gap)), meshes = [];
   for (let start = 0; start < rows - 1; start += bite) {
     const end = Math.min(rows - 1, start + bite), n = end - start + 1;
@@ -118,12 +130,9 @@ export function createCanyon(root, air, surfaces, { gap = 1, high = true } = {})
     g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
     g.setAttribute("shade", new THREE.BufferAttribute(sh, 2));
     g.setIndex(index);
-    const mesh = new THREE.Mesh(g, material);
-    mesh.name = "Canyon";
-    root.add(mesh);
-    meshes.push(mesh);
+    meshes.push(g);
   }
-  return { heightAt: (x, z) => sample(x, z), meshes };
+  return meshes;
 }
 
 function canyonMaterial(air, surfaces, high) {
@@ -257,7 +266,7 @@ export function bakeEnvironment(renderer, surfaces, air, sun) {
   });
   const ball = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), material);
   scene.add(ball);
-  const target = pmrem.fromScene(scene, 0, .1, 100, { size: 512 });
+  const target = pmrem.fromScene(scene, 0, .1, 100, { size: 256 });
   ball.geometry.dispose();
   material.dispose();
   pmrem.dispose();

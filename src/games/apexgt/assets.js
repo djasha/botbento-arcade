@@ -1,7 +1,7 @@
 // Loads the bundled CC0 texture, sky and prop pack once per page.
 // Node and the single-file offline edition get small procedural stand-ins.
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { artPack, offline } from "../../art.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
 const COLOR = ["road_diff", "macro_diff", "tunnel_diff", "concrete_diff", "cliff_diff", "masonry_diff", "plaster_diff", "scrub_diff", "paving_diff", "metal_diff"];
@@ -11,12 +11,6 @@ export const PROPS = ["barrier", "tyre", "lantern", "boulder", "crag", "bluff", 
 export const SKY_TURN = .636;
 
 let cache = null, loading = null;
-
-function offline() {
-  if (typeof window === "undefined" || typeof document === "undefined") return true;
-  const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
-  return csp.includes("connect-src 'none'");
-}
 
 function turned(hdr) {
   const { data, width: w, height: h } = hdr.image, out = new data.constructor(data.length), shift = Math.round(SKY_TURN * w);
@@ -39,31 +33,25 @@ export function prepareApexgtAssets() {
 }
 
 async function load() {
-  const url = name => new URL("./apexgt/" + name, document.baseURI).href, images = new THREE.TextureLoader();
-  const texture = async (file, color, wrap = true) => {
-    const t = await images.loadAsync(url("tex/" + file));
-    t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
-    return t;
-  };
-  const named = (list, color) => Promise.all(list.map(async n => [n, await texture(n + ".jpg", color)]));
-  const [color, data, sky, trees, hdr, model, ...prop] = await Promise.all([
-    named(COLOR, true), named(DATA, false), texture("sky.jpg", false), texture("trees.webp", true, false),
-    new HDRLoader().loadAsync(url("tex/twilight.hdr")), new GLTFLoader().loadAsync(url("props.glb")),
-    ...PROPS.map(async n => {
-      const [map, normalMap, arm] = await Promise.all([texture(n + "_diff.jpg", true), texture(n + "_nor.jpg", false), texture(n + "_arm.jpg", false)]);
-      for (const t of [map, normalMap, arm]) t.flipY = false;
-      return [n, { map, normalMap, roughnessMap: arm, metalnessMap: arm }];
-    }),
+  const pack = artPack("./apexgt/"), tex = pack.textures;
+  const names = [...COLOR, ...DATA, "trees", ...PROPS.flatMap(n => [n + "_diff", n + "_nor", n + "_arm"])];
+  const [sky, hdr] = await Promise.all([
+    pack.image("tex/sky", false), new HDRLoader().loadAsync(pack.url("tex/twilight.hdr")),
+    pack.surfaces(names, ["road_diff", "road_rough", "macro_diff"]),
   ]);
-  sky.wrapT = THREE.ClampToEdgeWrapping;
+  sky.wrapT = tex.trees.wrapS = tex.trees.wrapT = THREE.ClampToEdgeWrapping;
   sky.generateMipmaps = false;
   sky.minFilter = THREE.LinearFilter;
-  const geometry = {};
-  model.scene.traverse(node => { if (node.isMesh) geometry[node.name] = node.geometry; });
-  const props = Object.fromEntries(prop.map(([n, maps]) => [n, { geometry: geometry[n], maps }]));
-  return cache = { tex: Object.fromEntries([...color, ...data]), sky, trees, hdr: turned(hdr), props };
+  pack.details.add(async () => {
+    const model = await pack.model("props");
+    return () => model.scene.traverse(node => {
+      if (!node.isMesh) return;
+      const n = node.name, map = tex[n + "_diff"], normalMap = tex[n + "_nor"], arm = tex[n + "_arm"];
+      map.flipY = normalMap.flipY = arm.flipY = false;
+      pack.props[n] = { geometry: node.geometry, maps: { map, normalMap, roughnessMap: arm, metalnessMap: arm } };
+    });
+  });
+  return cache = { ...pack, tex, sky, trees: tex.trees, hdr: turned(hdr) };
 }
 
 // --- Procedural stand-ins --------------------------------------------------

@@ -35,6 +35,7 @@ const Grade = {
 function createMirror(renderer, scene, camera, look) {
   const size = new THREE.Vector2(), target = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0 });
   const eye = new THREE.PerspectiveCamera(), plane = new THREE.Plane(), n = new THREE.Vector3(), v = new THREE.Vector3(), o = new THREE.Vector3(), clip = new THREE.Vector4(), q = new THREE.Vector4(), rot = new THREE.Matrix4();
+  const at = new THREE.Vector3(), aim = new THREE.Vector3(), shown = [];
   const api = {
     origin: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), hidden: [], target,
     resize() { renderer.getDrawingBufferSize(size); target.setSize(Math.max(64, size.x >> 1), Math.max(64, size.y >> 1)); },
@@ -44,8 +45,8 @@ function createMirror(renderer, scene, camera, look) {
       if (v.dot(n) > 0) return;
       v.reflect(n).negate().add(api.origin);
       rot.extractRotation(camera.matrixWorld);
-      const at = new THREE.Vector3(0, 0, -1).applyMatrix4(rot).add(o);
-      const aim = new THREE.Vector3().subVectors(api.origin, at).reflect(n).negate().add(api.origin);
+      at.set(0, 0, -1).applyMatrix4(rot).add(o);
+      aim.subVectors(api.origin, at).reflect(n).negate().add(api.origin);
       eye.position.copy(v);
       eye.up.set(0, 1, 0).applyMatrix4(rot).reflect(n);
       eye.lookAt(aim);
@@ -60,8 +61,8 @@ function createMirror(renderer, scene, camera, look) {
       q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
       clip.multiplyScalar(2 / clip.dot(q));
       e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - .003; e[14] = clip.w;
-      const shown = api.hidden.map(m => m.visible), shadows = renderer.shadowMap.autoUpdate, before = renderer.getRenderTarget();
-      api.hidden.forEach(m => { m.visible = false; });
+      const shadows = renderer.shadowMap.autoUpdate, before = renderer.getRenderTarget();
+      api.hidden.forEach((m, i) => { shown[i] = m.visible; m.visible = false; });
       look.mirror.uMirrorOn.value = 0;
       renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(target);
@@ -82,7 +83,7 @@ function createMirror(renderer, scene, camera, look) {
 export function createApexPost({ renderer, scene, camera, look, high }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
-  const target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio), Math.max(1, size.y * ratio), { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio), Math.max(1, size.y * ratio), { type: THREE.HalfFloatType, samples: high ? 2 : 0 });
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(ratio);
   composer.setSize(size.x, size.y);
@@ -93,10 +94,11 @@ export function createApexPost({ renderer, scene, camera, look, high }) {
   composer.addPass(output);
   const mirror = high ? createMirror(renderer, scene, camera, look) : null;
   grade.uniforms.uAspect.value = size.x / size.y;
+  bloom.setSize(size.x * ratio * .65, size.y * ratio * .65);
   const draw = () => { mirror?.render(); composer.render(); };
   Object.assign(draw, {
     mirror, uniforms: grade.uniforms, bloom,
-    resize(w, h, dpr) { composer.setPixelRatio(dpr); composer.setSize(w, h); mirror?.resize(); grade.uniforms.uAspect.value = w / h; },
+    resize(w, h, dpr) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom.setSize(w * dpr * .65, h * dpr * .65); mirror?.resize(); grade.uniforms.uAspect.value = w / h; },
     dispose() { mirror?.dispose(); bloom.dispose(); grade.dispose(); output.dispose(); composer.dispose(); target.dispose(); },
   });
   return draw;

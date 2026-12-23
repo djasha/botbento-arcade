@@ -260,7 +260,8 @@ export async function watch(edition, watchKey) {
     const curTick = pvpMode ? (pvpPlay?.tick ?? 0) : playback.tick;
     const mode = moving ? "play" : phase === "ended" || phase === "drained" ? "ended" : curTick ? "paused" : "ready";
     root.dataset.mode = mode;
-    game.render(Math.min(.067, dt), mode);
+    if (moving) stage.adapt(dt);
+    game.render(Math.min(.067, dt), mode, moving ? (pvpMode ? pvpPlay.alpha : playback.alpha) : 1);
     stage.draw();
     if (moving || phase !== before) refresh();
     // Still frames are enough once nothing can move. A message wakes the loop.

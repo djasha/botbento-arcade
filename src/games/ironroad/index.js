@@ -1,3 +1,4 @@
+import { motion } from "../../motion.js";
 import * as THREE from "three";
 import { createSimulation, curvature, lift, pilot, JUMPS, LENGTH, NITRO, RAMP } from "./sim.js";
 import { createAsset, createVehicle, vehicleMaterials, PIPES } from "./vehicle-mesh.js";
@@ -42,7 +43,7 @@ const rivals = [["#9c2217", "#d8cbb4"], ["#38566b", "#c9b48b"], ["#c7992e", "#1c
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function createGame({ renderer, scene, camera, setDraw, quality = "high", seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+export function createGame({ afterDraw, renderer, scene, camera, setDraw, quality = "high", seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
   const { difficulty = "standard", accent = meta.accent } = options;
   const live = Boolean(renderer?.isWebGLRenderer), high = quality !== "low", headless = !live;
   const sim = createSimulation({ seed, difficulty, finish, sound });
@@ -66,7 +67,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
 
   const sun = new THREE.DirectionalLight(0xffc084, 11.5);
   sun.castShadow = live && high;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 40, bottom: -40, near: 1, far: 330 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -.00035;
@@ -77,6 +78,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
   const steel = createSteelwork(air, surfaces);
   createCanyon(root, air, surfaces, { gap: headless ? 9 : high ? 1 : 1.9, high });
   const road = createOverpass(root, air, surfaces, steel, { high, headless });
+  afterDraw?.(surfaces.details, road.dress);
   const freight = createFreight(root, air, surfaces, steel, { high, headless });
   const fx = createEffects(root, air, { high, calm: reducedMotion, stacks: headless ? {} : freight.plumes });
 
@@ -160,7 +162,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     }
     for (const f of car.flames) {
       const u = f.material.uniforms.uPower, want = s.boosting ? 1 : 0;
-      u.value += (want - u.value) * (snap ? 1 : ease(want ? 16 : 9, dt));
+      u.value += (want - u.value) * (snap ? 1 : ease(want ? 26 : 9, dt));
       f.visible = u.value > .02;
     }
   }
@@ -214,6 +216,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
         shake = Math.max(shake, .75);
       } else if (e.type === "strip") { flash = Math.max(flash, .6); sparks(spot.x, spot.y + .2, spot.z, 22, 34, 4, spot.y); }
       else if (e.type === "nitro") { flash = 1; shake = Math.max(shake, .35); }
+      else if (e.type === "pass") flash = Math.max(flash, .34);
       else if (e.type === "checkpoint") flash = Math.max(flash, .5);
       else if (e.type === "recover") camReady = false;
     }
@@ -234,10 +237,10 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     swing.aim += (s.vx * .11 + curvature(s.d + 26) * 430 - swing.aim) * k(3.4);
     swing.roll += (clamp(-curvature(s.d) * s.speed * .20 - s.vx * .0034, -.075, .075) - swing.roll) * k(4);
     swing.back += ((6.15 + rush * .75 + (s.boosting ? .75 : 0)) * (1 + (tall - 1) * .55) - swing.back) * k(3);
-    const wide = 55 + rush * 13 + (s.boosting ? 7 : 0);
-    swing.fov += ((tall > 1 ? wide + (tall - 1) * 17 : wide) - swing.fov) * k(3.2);
+    const wide = 55 + rush * 13 + (s.boosting ? 9 : 0);
+    swing.fov += ((tall > 1 ? wide + (tall - 1) * 17 : wide) - swing.fov) * k(s.boosting ? 6 : 3.8);
     camReady = true;
-    place(s.d - swing.back, swing.x, 2.28 + swing.h + (tall - 1) * .8, eye);
+    place(s.d - swing.back, swing.x, 2.45 + .33 * rush + swing.h + (tall - 1) * .8, eye);
     place(s.d + 13, s.x * .82 + swing.aim * .35, 1.05 + swing.h * .7, look);
     const rough = reducedMotion ? 0 : shake * .11 + (s.boosting ? .013 : 0) + rush * .004;
     if (rough) { eye.y += Math.sin(clock * 71) * rough; eye.x += Math.sin(clock * 57 + 1) * rough * .7; look.y += Math.sin(clock * 63 + 2) * rough; }
@@ -291,20 +294,29 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     });
   }
 
-  function render(dt, mode) {
+  const driver = motion("d", "x", "vx", "speed", "height", "vy");
+  const traffic = pack.map(() => motion("d", "x", "vx", "speed", "height", "vy"));
+  function capture() {
+    driver.capture(sim.state);
+    for (let i = 0; i < pack.length; i++) traffic[i].capture(sim.state.rivals[i]);
+  }
+  function render(dt, mode, alpha) {
     dt = Math.min(dt, .05);
     clock += dt;
     air.uTime.value = clock;
-    const s = sim.state, racing = mode === "play" || mode === "playing" || mode === "paused", moving = mode === "paused" || mode === "ready" ? 0 : dt;
+    const s = driver.sample(sim.state, alpha), racing = mode === "play" || mode === "playing" || mode === "paused", moving = mode === "paused" || mode === "ready" ? 0 : dt;
     shake = Math.max(0, shake - dt * 2.6); flash = Math.max(0, flash - dt * 2.4); hit = Math.max(0, hit - dt * 2);
-    const still = mode === "ready", seen = still ? { ...s, speed: 0, vx: 0 } : s;
-    seen.steer = still ? .55 : steering;
-    pose(player, seen, still ? 0 : moving);
+    const still = mode === "ready";
+    if (still) s.speed = s.vx = 0;
+    s.steer = still ? .55 : steering;
+    pose(player, s, still ? 0 : moving);
     pack.forEach((car, i) => {
-      const o = s.rivals[i], gap = o.d - s.d;
+      const o = traffic[i].sample(s.rivals[i], alpha), gap = o.d - s.d;
       car.root.visible = gap > -45 && gap < 620;
       if (!car.root.visible) return;
-      pose(car, { ...o, steer: 0, boosting: !still && o.speed > 50 && Math.floor(clock * .37 + i * 1.7) % 4 === 0 }, still ? 0 : moving);
+      o.steer = 0;
+      o.boosting = !still && o.speed > 50 && Math.floor(clock * .37 + i * 1.7) % 4 === 0;
+      pose(car, o, still ? 0 : moving);
       const near = gap < 70;
       for (const part of car.small) part.visible = near;
       if (moving && o.speed > 10 && gap < 130 && gap > -8 && Math.random() < dt * 40) {
@@ -322,7 +334,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
       } else { fx.skids.lift(0); fx.skids.lift(1); }
       if (s.boosting && Math.random() < dt * 22) { world(player, ...PIPES[Math.random() < .5 ? 0 : 1], l); forward.setFromMatrixColumn(player.root.matrix, 2); sparks(l.x, l.y, l.z, 2, 3, 1.4, l.y - .5); }
     }
-    flare.intensity = player.flames[0].material.uniforms.uPower.value * (17 + 5 * Math.sin(clock * 47));
+    flare.intensity = player.flames[0].material.uniforms.uPower.value * (24 + 7 * Math.sin(clock * 47));
     const brake = !still && steering !== null && braking;
     player.materials.Taillight.emissiveIntensity += ((brake ? 7 : 1.7) - player.materials.Taillight.emissiveIntensity) * .35;
     player.materials.Burner.emissiveIntensity = 2.2 + 16 * player.flames[0].material.uniforms.uPower.value;
@@ -346,6 +358,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
 
   function reset() {
     sim.reset();
+    capture();
     fx.clear();
     road.blocks.reset();
     camReady = false;
@@ -357,6 +370,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
   return {
     reset, render,
     update(dt, input = {}) {
+      capture();
       sim.update(dt, input);
       steering = clamp(Number(input.x) || 0, -1, 1);
       braking = (Number(input.y) || 0) < 0 || Boolean(input.alt && !sim.state.airborne);

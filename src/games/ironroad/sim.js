@@ -292,7 +292,8 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
 
     // Steering has weight. Drifting swings wider, and air barely responds.
     const reach = steer * (sliding ? 16 : 12.5) * Math.min(1, s.speed / 24);
-    const grip = flying ? 1.1 : sliding ? 3.6 : 7;
+    const counter = steer * s.vx < 0;
+    const grip = flying ? 1.1 : sliding ? (counter ? 5.2 : 3.8) : counter ? 8 : 7;
     s.vx += (reach - s.vx) * dt * grip;
     // Lane assist holds the line at cruising pace. Speed brings the bend back.
     if (!flying) s.vx -= k * Math.max(0, s.speed * s.speed - 2116) * (sliding ? .3 : .62) * dt;
@@ -386,8 +387,11 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
 
   function status() {
     const gap = JUMPS.find(j => s.d < j.lip && j.d - s.d < 210);
-    const alert = s.fall ? "Winching back" : s.noteTicks ? s.note :
-      gap && gap.d - s.d > 0 ? "Bridge out. Keep your speed" :
+    const hazard = BLOCKS[s.block];
+    const alert = s.fall ? "Winching back" :
+      gap && gap.d > s.d ? "Jump in " + Math.ceil(gap.d - s.d) + " m · Keep speed" :
+      hazard && hazard.d > s.d && hazard.d - s.d < 110 && Math.abs(hazard.x - s.x) < 2.8
+        ? "Barrier · steer " + (hazard.x > 0 ? "left" : "right") : s.noteTicks ? s.note :
       s.drafting ? "Slipstream" : s.drifting && s.drift >= 24 ? "Drift " + (s.drift / HZ).toFixed(1) + " s" :
       s.combo > 1 ? s.combo + "× chain" : s.charge > 95 ? "Nitro full" : "";
     return {

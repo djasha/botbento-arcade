@@ -62,7 +62,7 @@ export function createIronveilComposer(renderer, scene, camera, stageKey = "cour
 
     const rt = new THREE.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
       type: THREE.HalfFloatType,
-      samples: high ? 4 : 0,
+      samples: high ? 2 : 0,
     });
     const composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(pr);
@@ -88,6 +88,7 @@ export function createIronveilComposer(renderer, scene, camera, stageKey = "cour
     composer.addPass(grade);
     composer.addPass(new OutputPass());
 
+    bloom.setSize(w * pr * .65, h * pr * .65);
     const drawFn = () => {
       composer.render();
     };
@@ -97,7 +98,7 @@ export function createIronveilComposer(renderer, scene, camera, stageKey = "cour
     drawFn.resize = (rw, rh, rpr) => {
       composer.setPixelRatio(rpr);
       composer.setSize(rw, rh);
-      bloom.setSize(rw, rh);
+      bloom.setSize(rw * rpr * .65, rh * rpr * .65);
     };
     drawFn.dispose = () => {
       bloom.dispose();

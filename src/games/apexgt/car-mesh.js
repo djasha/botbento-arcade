@@ -446,6 +446,7 @@ function wheel(width, fine) {
 }
 
 const built = new Map();
+export function installCars([low, high]) { built.set(false, low); built.set(true, high); }
 // Geometry is shared by every car of one detail level and is never disposed by a run.
 export function carGeometry(fine = true) {
   if (built.has(fine)) return built.get(fine);

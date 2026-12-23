@@ -120,3 +120,18 @@ test("only the published static file set is read and origin errors are explicit"
   assert.equal((await get("/",{},async()=>new Response("Gone",{status:404}))).status,404);
   assert.equal((await get("/",{},async()=>{throw Error("offline")})).status,503);
 });
+
+test("only versioned art gets long browser caching and the origin receives a clean path", async () => {
+  const path = "ironroad/tex/asphalt_diff.webp";
+  for (const [query, seconds] of [["?v=0123456789abcdef", 2592000], ["?v=123", 3600], ["?v=0123456789abcdef&extra=1", 3600], ["", 3600]]) {
+    const result = await get("/" + path + query, undefined, async url => {
+      assert.equal(url, address + path);
+      return new Response("body");
+    });
+    assert.equal(result.headers.get("Cache-Control"), "public, max-age=" + seconds);
+    assert.equal(result.headers.get("Content-Type"), "image/webp");
+  }
+  for (const name of ["tex/%2f.webp", "tex/file.wasm", "tex/a/b.webp"]) {
+    assert.equal((await get("/ironroad/" + name + "?v=0123456789abcdef")).status, 404);
+  }
+});

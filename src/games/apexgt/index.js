@@ -1,18 +1,30 @@
+import { motion } from "../../motion.js";
 // Apex GT. Rules live in sim.js. This file only draws them.
 import * as THREE from "three";
+import { offline } from "../../art.js";
+import { prepareGeometry } from "../../geometry.js";
 import { meta } from "./meta.js";
 import { createRace, clamp, LENGTH } from "./sim.js";
 import { track, sample } from "./track.js";
-import { AXLES, RADIUS, buildCar, carGeometry, carMaterials, createAsset } from "./car-mesh.js";
+import { AXLES, RADIUS, installCars, buildCar, carGeometry, carMaterials, createAsset } from "./car-mesh.js";
 import { apexgtAssets, prepareApexgtAssets, standIns } from "./assets.js";
 import { createLook, detailCar, SUN, TUNNEL } from "./look.js";
-import { createWorld, heading, place } from "./world.js";
+import { createWorld, heading, place, installTerrain } from "./world.js";
 import { createEffects } from "./effects.js";
 import { createApexPost } from "./post.js";
 
 export { meta, createAsset };
 export { botPolicy, createRace as createSimulation } from "./sim.js";
-export const prepare = prepareApexgtAssets;
+
+let preparing;
+export function prepare() {
+  if (offline()) return null;
+  const high = !matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+  return preparing ??= Promise.all([
+    prepareApexgtAssets(), prepareGeometry("apexgt", installCars),
+    prepareGeometry(high ? "land" : "landLow", g => installTerrain(high, g)),
+  ]);
+}
 
 const LIVERIES = [0xc4121f, 0xf0a800, 0x0f8a4a, 0xc9ced6, 0xff5a0a, 0x5a21c4, 0xb8892b];
 const ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -20,9 +32,16 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // The launch shot: the pack climbs away from the old hairpin with the sunset and bridge behind.
 const HERO = { d: 3796, x: -1.5, turn: .16, cars: [[-9.2, 2.9], [-16, -3.6], [-24, 2.0], [-33, -2.2], [-43, 2.6], [-55, -2], [-68, 2]] };
 
-export function createGame({ scene, camera, renderer, setDraw, quality, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+export function createGame({ afterDraw, scene, camera, renderer, setDraw, quality, seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
   const high = quality !== "low", accent = options.accent || meta.accent;
-  const race = createRace({ difficulty: options.difficulty, finish, sound }), s = race.state;
+  const race = createRace({ difficulty: options.difficulty, finish, sound });
+  const driver = motion("d", "x", "v", "vx", "steer", "slip", "draft");
+  const traffic = race.state.rivals.map(() => motion("d", "x", "v"));
+  let s = race.state;
+  function capture() {
+    driver.capture(race.state);
+    for (let i = 0; i < traffic.length; i++) traffic[i].capture(race.state.rivals[i]);
+  }
   const assets = apexgtAssets(), stand = assets ? null : standIns(), look = createLook({ assets, stand, high });
   const saved = renderer && { tone: renderer.toneMapping, exposure: renderer.toneMappingExposure, near: camera.near, far: camera.far, fov: camera.fov };
   if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .72; }
@@ -30,6 +49,8 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
   camera.layers.enable(1);
 
   const world = createWorld({ scene, look, assets, high, quality, seed }), fx = createEffects({ scene, high });
+
+  afterDraw?.(assets?.details, world.dress);
 
   // --- Light ----------------------------------------------------------------
   const sun = new THREE.DirectionalLight(0xffa56e, 2.1), sunWay = V(SUN.x, .40, SUN.z).normalize(), sky = new THREE.HemisphereLight(0x8fa3d8, 0x3a2c30, .75);
@@ -172,8 +193,8 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
     view.shake = Math.max(0, view.shake - dt * 2.4);
     const t = view.time, buzz = calm * (.0011 * fast + (s.kerb ? .0045 : 0) + (s.boost ? .0016 : 0) + view.shake * .02);
     camera.rotateX(Math.sin(t * 61) * buzz); camera.rotateY(Math.sin(t * 47 + 1) * buzz); camera.rotateZ(clamp(-view.roll * .35 + s.steer * .012 * calm, -.04, .04));
-    const fov = (50 + fast * 13 + (s.boost ? 8 * (reducedMotion ? .4 : 1) : 0)) * (narrow > 1 ? 1 + (narrow - 1) * .30 : 1);
-    view.fov += (fov - view.fov) * Math.min(1, dt * 3.5);
+    const fov = (50 + fast * 13 + s.draft * 2 + (s.boost ? 10 * (reducedMotion ? .4 : 1) : 0)) * (narrow > 1 ? 1 + (narrow - 1) * .30 : 1);
+    view.fov += (fov - view.fov) * Math.min(1, dt * (s.boost ? 6 : 3.5));
     camera.fov = view.fov;
     camera.updateProjectionMatrix();
   }
@@ -196,7 +217,10 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
   }
 
   let free = null;
-  function render(dt = 0, mode = "play") {
+  const right = V(), wind = V(), rearPoint = V(), size = new THREE.Vector2();
+  const rear = side => place(s.d - 1.34, s.x + side * .83 - s.slip * 1.3, 0, rearPoint);
+  function render(dt = 0, mode = "play", alpha) {
+    s = driver.sample(race.state, alpha);
     const step = Math.min(.05, Math.max(0, dt));
     view.time += step;
     world.update(step);
@@ -219,8 +243,6 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
     contact.setMatrixAt(count, W.multiplyMatrices(player.root.matrix, LIFT));
     contact.instanceMatrix.needsUpdate = true;
 
-
-
     // Lamps, rotors and exposure of the car itself.
     const braking = ready ? 0 : s.brake ? 1 : 0;
     materials.tail.emissiveIntensity += ((braking ? 9 : .8) - materials.tail.emissiveIntensity) * Math.min(1, step * 18 + (step ? 0 : 1));
@@ -239,7 +261,8 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
     sun.target.updateMatrixWorld();
 
     // Rivals.
-    s.rivals.forEach((r, i) => {
+    s.rivals.forEach((car, i) => {
+      const r = traffic[i].sample(car, alpha);
       if (ready) { const [o, x] = HERO.cars[i]; wheelSpin[i] += step * 12; rivalPose(i, HERO.d + o, x, .01 * (i % 2 ? 1 : -1), 0, false, wheelSpin[i], i === count - 1); return; }
       wheelSpin[i] += step * r.v / RADIUS;
       const rd = r.end ? LENGTH + 40 + i * 14 : r.d, yaw = r.yaw = (r.yaw ?? 0) + (clamp((r.x - (r.px ?? r.x)) / Math.max(step, .004) * -.012, -.07, .07) - (r.yaw ?? 0)) * Math.min(1, step * 6);
@@ -250,12 +273,12 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
     });
 
     // Effects around the player.
-    const along = B.set(sample(track.tx, d), 0, sample(track.tz, d)), right = V(-along.z, 0, along.x);
+    const along = B.set(sample(track.tx, d), 0, sample(track.tz, d));
+    right.set(-along.z, 0, along.x);
     if (drive && step) {
       if (!inTunnel) spray(s.d, s.x, s.v, step, high ? 46 : 14);
-      const rear = side => place(s.d - 1.34, s.x + side * .83 + s.slip * -1.3, 0, V());
       const sliding = s.drift || (s.brake && s.v > 44);
-      [-1, 1].forEach((side, i) => fx.skid(i, sliding ? rear(side) : null, right, s.drift ? .95 : .45));
+      for (let i = 0; i < 2; i++) fx.skid(i, sliding ? rear(i ? 1 : -1) : null, right, s.drift ? .95 : .45);
       if (s.drift) for (let q = 0; q < (high ? 3 : 1); q++) {
         const c = rear(fx.random() < .5 ? -1 : 1);
         fx.puff(c.x, c.y + .15, c.z, along.x * s.v * .32 + (fx.random() - .5) * 3, .8 + fx.random(), along.z * s.v * .32 + (fx.random() - .5) * 3, .5, 4.4, .20, .9 + fx.random() * .7, SMOKE);
@@ -268,9 +291,13 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
       }
       if (s.bump > .58) view.shake = 1;
     }
-    const lead = s.rivals.filter(r => !r.end && r.d > s.d + 4).sort((a, b) => a.d - b.d)[0];
-    if (drive && lead) fx.slipstream(s.draft * .85, place(lead.d, lead.x, 0, A), along, right); else fx.slipstream(0);
-    fx.update(step, { boost: view.flame, tunnel: inTunnel, wind: ready ? null : V().copy(along).multiplyScalar(s.v) });
+    let lead;
+    for (let i = 0; i < traffic.length; i++) {
+      const r = traffic[i].sample(s.rivals[i], alpha);
+      if (!r.end && r.d > s.d + 4 && (!lead || r.d < lead.d)) lead = r;
+    }
+    if (drive && lead) fx.slipstream(s.draft * 1.15, place(lead.d, lead.x, 0, A), along, right); else fx.slipstream(0);
+    fx.update(step, { boost: view.flame, tunnel: inTunnel, wind: ready ? null : wind.copy(along).multiplyScalar(s.v) });
 
     if (free) { camera.position.set(...free.eye); camera.up.set(0, 1, 0); camera.lookAt(...free.at); camera.fov = free.fov; camera.updateProjectionMatrix(); }
     else if (ready) hero();
@@ -291,7 +318,7 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
       const a = slopeAt(front), tx = sample(track.tx, front), tz = sample(track.tz, front);
       m.normal.set(-Math.sin(a) * tx, Math.cos(a), -Math.sin(a) * tz).normalize();
     }
-    const height = live ? renderer.getDrawingBufferSize(new THREE.Vector2()).y : 720, lens = height / (2 * Math.tan(camera.fov * Math.PI / 360));
+    const height = live ? renderer.getDrawingBufferSize(size).y : 720, lens = height / (2 * Math.tan(camera.fov * Math.PI / 360));
     world.resize(lens); fx.resize(lens);
     if (live && !baked) bakeHarbour();
   }
@@ -301,7 +328,7 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
   function bakeHarbour() {
     baked = true;
     const sea = scene.getObjectByName("Sea");
-    cube = new THREE.WebGLCubeRenderTarget(high ? 1024 : 256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    cube = new THREE.WebGLCubeRenderTarget(high ? 512 : 256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     cubeCamera = new THREE.CubeCamera(1, 5000, cube);
     cubeCamera.position.set(60, 7, 330);
     sea.visible = false; pack.visible = false; player.root.visible = false;
@@ -314,10 +341,10 @@ export function createGame({ scene, camera, renderer, setDraw, quality, seed = 7
     look.sea.uniforms.uCubeOn.value = 1;
   }
 
-  function reset() { race.reset(); resetView(); }
+  function reset() { race.reset(); s = race.state; capture(); resetView(); }
   resetView();
   return {
-    reset, update: race.update, render, status: race.status, inspect: race.inspect,
+    reset, update(dt, input) { capture(); race.update(dt, input); }, render, status: race.status, inspect: race.inspect,
     // Local art review only. Never called by the player shell.
     camera(eyeAt, target, fov = 50) { free = eyeAt ? { eye: eyeAt, at: target, fov } : null; },
     pose: (d, x, y) => place(d, x, y).toArray(),

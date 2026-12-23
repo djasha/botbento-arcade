@@ -2,6 +2,8 @@
 // Browsers load the bundled files once and share them between runs. Node and the
 // single-file offline edition skip loading and use small generated textures.
 import * as T from "three";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { artPack, copyTexture, offline } from "../../art.js";
 
 const SETS = ["concrete", "dirty", "fracture", "brick", "steel", "paint", "corrugated", "hazard", "asphalt", "gravel", "cliff"];
 export const SUN = new T.Vector3(-.80, .46, .38).normalize();
@@ -10,44 +12,32 @@ export const GLOW = new T.Vector3(-.70, .07, -.71).normalize();
 
 let cache = null, loading = null;
 const browser = () => typeof document !== "undefined" && typeof window !== "undefined";
-function offline() {
-  if (!browser()) return true;
-  const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
-  return csp.includes("connect-src 'none'");
-}
 
 export function prepareWreckforgeAssets() {
   if (cache || offline()) return Promise.resolve(cache);
-  return loading ??= load().catch(() => null);
+  return loading ??= load().catch(() => null).finally(() => { loading = null; });
 }
 async function load() {
-  const url = (name) => new URL("./wreckforge/" + name, document.baseURI).href;
-  const [{ GLTFLoader }, { HDRLoader }] = await Promise.all([
-    import("three/addons/loaders/GLTFLoader.js"), import("three/addons/loaders/HDRLoader.js"),
+  const pack = artPack("./wreckforge/");
+  const collect = ({ scene }) => {
+    for (const node of scene.children) {
+      const parts = [];
+      node.updateMatrixWorld(true);
+      node.traverse(o => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
+      pack.props[node.name] = parts;
+    }
+  };
+  const [sky, hdr] = await Promise.all([
+    pack.image("sky"), new HDRLoader().loadAsync(pack.url("sky.hdr")), pack.model("props").then(collect),
+    pack.surfaces(SETS.flatMap(s => [s + "_diff", s + "_nor", s + "_rough"]), ["asphalt_diff", "concrete_diff", "paint_diff"]),
   ]);
-  const images = new T.TextureLoader(), textures = {}, props = {};
-  const image = (name, key, srgb) => images.loadAsync(url(name)).then((t) => {
-    t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    t.anisotropy = 8;
-    textures[key] = t;
-  }).catch(() => {});
-  let hdr = null;
-  await Promise.all([
-    ...SETS.flatMap((s) => ["diff", "nor", "rough"].map((k) => image("tex/" + s + "_" + k + ".jpg", s + "_" + k, k === "diff"))),
-    image("sky.jpg", "sky", true),
-    new HDRLoader().loadAsync(url("sky.hdr")).then((t) => { hdr = t; hdr.mapping = T.EquirectangularReflectionMapping; }).catch(() => {}),
-    new GLTFLoader().loadAsync(url("props.glb")).then(({ scene }) => {
-      for (const node of [...scene.children]) {
-        const parts = [];
-        node.updateMatrixWorld(true);
-        node.traverse((o) => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
-        props[node.name] = parts;
-      }
-    }).catch(() => {}),
-  ]);
-  if (!textures.concrete_diff) return null;
-  return cache = { textures, props, hdr };
+  pack.textures.sky = sky;
+  hdr.mapping = T.EquirectangularReflectionMapping;
+  pack.details.add(async () => {
+    const detail = await pack.model("detail");
+    return () => collect(detail);
+  });
+  return cache = { ...pack, hdr };
 }
 export const getAssets = () => cache;
 
@@ -109,7 +99,7 @@ function generated(set, kind) {
 export function texture(set, kind) {
   const t = cache?.textures[set + "_" + kind] ?? (browser() ? generated(set, kind) : null);
   if (!t) return null;
-  const c = t.clone();
+  const c = copyTexture(t);
   c.needsUpdate = true;
   return c;
 }

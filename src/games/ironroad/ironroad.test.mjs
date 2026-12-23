@@ -254,8 +254,9 @@ test("bundled art is local, complete and inside the download budget", () => {
   let bytes = 0;
   for (const dir of ["", "tex/"]) for (const f of readdirSync(new URL(dir, root), { withFileTypes: true }))
     if (f.isFile()) bytes += readFileSync(new URL(dir + f.name, root)).length;
-  assert.ok(bytes > 6e6 && bytes < 12.6e6, bytes + " bytes");
-  assert.ok(existsSync(new URL("props.glb", root)));
+  assert.ok(bytes > 0 && bytes < 6e6, bytes + " bytes");
+  for (const name of ["props.glb", "detail.glb", "tex/preview.webp", "tex/sky.hdr", "tex/asphalt_diff.webp", "tex/asphalt_nor.webp"])
+    assert.ok(existsSync(new URL(name, root)), name);
   for (const f of readdirSync(new URL("./", import.meta.url)))
     if (f.endsWith(".js")) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /https?:\/\//, f);
 });

@@ -1,6 +1,9 @@
+import { prepareGeometry } from "../../geometry.js";
+import { offline } from "../../art.js";
+import { motion } from "../../motion.js";
 import * as T from "three";
 import { SUN, air, getAssets, prepareWreckforgeAssets, weather } from "./assets.js";
-import { createEffects } from "./fx.js";
+import { createEffects, installCloudAtlas } from "./fx.js";
 import { BRICKISH, siteDust } from "./palette.js";
 import { createModules, dress, hasFar, structureMaterials } from "./modules.js";
 import { createComposer } from "./post.js";
@@ -10,16 +13,21 @@ import { createWorld } from "./world.js";
 import { meta } from "./meta.js";
 
 export { createSimulation, botPolicy, meta };
-export const prepare = prepareWreckforgeAssets;
+export async function prepare() {
+  if (offline() || getAssets()) return;
+  await Promise.all([prepareWreckforgeAssets(), prepareGeometry("clouds", installCloudAtlas)]);
+}
 export const createAsset = (accent = meta.accent) => buildRig(accent);
 
 const VIEW = 330, DETAIL = 120, TRAIL = 26;
 
-export function createGame({ scene, camera, renderer, setDraw, options = {}, quality, seed = 721, reducedMotion = false, finish, sound }) {
+export function createGame({ afterDraw, scene, camera, renderer, setDraw, options = {}, quality, seed = 721, reducedMotion = false, finish, sound }) {
   const low = quality === "low", sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound }), world = sim.world;
   const root = new T.Group(); root.name = "Wreckforge"; scene.add(root);
   const shared = air(), before = { env: scene.environment, envI: scene.environmentIntensity, rot: scene.environmentRotation.clone(), fov: camera.fov, near: camera.near, far: camera.far };
   const materials = structureMaterials(shared), modules = createModules(shared, materials), quarry = createWorld(root, shared, materials, modules, low), fx = createEffects(root, shared, materials, low);
+
+  afterDraw?.(getAssets()?.details, quarry.dress);
 
   // ---- light ------------------------------------------------------------------
   const live = Boolean(renderer?.getContext), tone = live ? [renderer.toneMapping, renderer.toneMappingExposure] : null;
@@ -43,11 +51,11 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
   root.add(sun, sun.target, fill);
 
   // ---- rig --------------------------------------------------------------------
-  const rig = createAsset(options.accent), { turret, mortar, plow, roll, materials: skin } = rig.parts;
+  const rig = buildRig(options.accent ?? meta.accent, live), { turret, mortar, plow, roll, materials: skin } = rig.parts;
   for (const [k, m] of Object.entries(skin)) weather(m, shared, ["paint", "armor", "steel", "track"].includes(k) ? { macro: .6, dust: k === "track" ? .8 : .66, streak: k === "paint" ? .4 : 0, chip: k === "paint" ? .9 : 0 } : {});
   root.add(rig);
   const beam = new T.SpotLight(0xffe2b4, 0, 60, .5, .7, 1.4); beam.position.set(0, 3.4, -1.6); beam.target.position.set(0, .5, -22); rig.add(beam, beam.target);
-  const shellMesh = new T.InstancedMesh(new T.SphereGeometry(.15, 10, 8), new T.MeshBasicMaterial({ color: new T.Color(4.6, 1.7, .35) }), 12);
+  const shellMesh = new T.InstancedMesh(new T.SphereGeometry(.18, 10, 8).scale(1, 1, 2.6), new T.MeshBasicMaterial({ color: new T.Color(4.6, 1.7, .35) }), 12);
   shellMesh.frustumCulled = false; shellMesh.count = 0; root.add(shellMesh);
 
   // ---- instanced members ---------------------------------------------------------
@@ -79,15 +87,25 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     slots.set(key, s = { matrix, shift, meshes, n: 0 });
     return s;
   }
-  function draw(list, n, moving, near) {
-    if (moving) m4.compose(v.set(n.x, n.y, n.z), q.set(n.qx, n.qy, n.qz, n.qw), unit);
+  const previous = new Float32Array(world.nodes.length * 8), rotation = new T.Quaternion(), position = new T.Vector3();
+  function draw(list, n, moving, near, alpha) {
+    if (moving) {
+      v.set(n.x, n.y, n.z);
+      q.set(n.qx, n.qy, n.qz, n.qw);
+      const offset = n.id * 8;
+      if (alpha < 1 && previous[offset + 7]) {
+        v.lerp(position.fromArray(previous, offset), 1 - alpha);
+        q.slerp(rotation.fromArray(previous, offset + 3), 1 - alpha);
+      }
+      m4.compose(v, q, unit);
+    }
     for (const p of list) {
       const s = slot(near ? p.key : p.far), o = s.n * 16;
       if (moving) { local.multiplyMatrices(m4, p.local); s.matrix.array.set(local.elements, o); } else s.matrix.array.set(p.rest, o);
       s.shift.array[s.n * 2] = p.a; s.shift.array[s.n * 2 + 1] = p.b; s.n++;
     }
   }
-  function drawMembers(z) {
+  function drawMembers(z, alpha) {
     for (const s of slots.values()) s.n = 0;
     for (const n of world.nodes) {
       if (n.st === GONE) continue;
@@ -95,7 +113,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
       if (ahead < -TRAIL || ahead > VIEW) continue;
       const near = ahead < DETAIL, p = members[n.id];
       if (n.st === STAND) draw(p.whole, n, false, near);
-      else draw(n.st === BLOCK ? p.whole : p.broken, n, true, near);
+      else draw(n.st === BLOCK ? p.whole : p.broken, n, true, near, alpha);
     }
     for (const s of slots.values()) {
       for (const mesh of s.meshes) mesh.count = s.n;
@@ -124,7 +142,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
           fx.spark(x + a, y, z + c, 12, 12, .5);
           break;
         }
-        case "shell": fx.fireball(x, y, z, 4.4); fx.dust(x, y, z, 2.4, "concrete", 6); fx.spark(x, y, z, 46, 17, 1.2); fx.ember(x, y, z, 12, 2); fx.flash(x, y + 1, z, 900, 6); shake(.42, x, y, z); blastWave(x, y, z, .7); flashAmount = Math.max(flashAmount, .1 / (1 + Math.hypot(x - rig.position.x, z - rig.position.z) * .05)); break;
+        case "shell": fx.fireball(x, y, z, 4.4); fx.dust(x, y, z, 2.4, "concrete", 6); fx.spark(x, y, z, 46, 17, 1.2); fx.ember(x, y, z, 12, 2); fx.flash(x, y + 1, z, 900, 6); shake(.62, x, y, z); blastWave(x, y, z, .7); flashAmount = Math.max(flashAmount, .1 / (1 + Math.hypot(x - rig.position.x, z - rig.position.z) * .05)); break;
         case "tank":
           fx.fireball(x, y + .6, z, 10); fx.fireball(x, y + 5, z, 6.4); fx.dust(x, .8, z, 4.2, "earth", 9); fx.spark(x, y, z, 150, 27, 1.8, .05); fx.ember(x, y + 2, z, 90, 6); fx.flash(x, y + 4, z, 5200, 3.2);
           fx.scatter(["sheet", "steel"], x, y, z, 0, 6, 0, 16, .8, 13); shake(1, x, y, z); blastWave(x, y, z, 1.5); flashAmount = Math.max(flashAmount, .42 / (1 + Math.hypot(x - rig.position.x, z - rig.position.z) * .03)); break;
@@ -148,6 +166,10 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
           break;
         }
         case "heap": case "plow": heapDirty = true; break;
+        case "raze":
+          shake(.68, x, y, z);
+          flashAmount = Math.max(flashAmount, .12);
+          break;
         case "topple": {
           const p = world.sites[e.a].plan, kind = siteDust(p), n = low ? 9 : 26;
           for (let i = 0; i < n; i++) { const a = i / n * 6.28; fx.dust(x + Math.cos(a) * p.ex, y + 1.5, z + Math.sin(a) * p.ez, 2.6, kind, 1); }
@@ -167,14 +189,32 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     }
   }
 
-  function update(dt, input) { dustLeft = Math.min(dustLeft + 5, 20); sim.update(dt, input); react(); }
+  const driver = motion("d", "x", "y", "vx", "aim");
+  const tracers = new WeakMap(), shellAngle = new T.Euler();
+  function update(dt, input) {
+    driver.capture(world.rig);
+    for (const n of world.nodes) {
+      const i = n.id * 8;
+      previous[i + 7] = n.st === BLOCK || n.st === FREE ? 1 : 0;
+      if (!previous[i + 7]) continue;
+      previous[i] = n.x; previous[i + 1] = n.y; previous[i + 2] = n.z;
+      previous[i + 3] = n.qx; previous[i + 4] = n.qy; previous[i + 5] = n.qz; previous[i + 6] = n.qw;
+    }
+    for (const shell of world.shells) {
+      if (!tracers.has(shell)) tracers.set(shell, motion("x", "y", "z"));
+      tracers.get(shell).capture(shell);
+    }
+    dustLeft = Math.min(dustLeft + 5, 20);
+    sim.update(dt, input);
+    react();
+  }
   function reset() { sim.reset(); fx.clear(); trauma = recoil = flashAmount = 0; heapDirty = true; settled = false; shock.age = 9; clock = 0; shift = 0; }
   let shift = 0, lean = 0;
 
   // ---- frame ---------------------------------------------------------------------
   const groundAt = (x, z) => { const i = Math.floor((x + 48) / 2), k = Math.floor((24 - z) / 2); return i < 0 || k < 0 || i >= 48 || k >= 360 ? 0 : world.pile[i + 48 * k] * .8; };
-  function render(dt, next = "play") {
-    const g = world.rig, ready = next === "ready", portrait = camera.aspect < .85;
+  function render(dt, next = "play", alpha) {
+    const g = driver.sample(world.rig, alpha), ready = next === "ready", portrait = camera.aspect < .85;
     if (next !== mode) { mode = next; settled = false; }
     clock += dt; shared.uTime.value = clock;
     const still = reducedMotion || ready, t = clock;
@@ -188,7 +228,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
       rig.rotation.set(pitch + recoil * .02, lean * 1.6, lean * .16 + Math.sin(t * 23) * .003);
       turret.rotation.y = -g.aim * .95 - rig.rotation.y;
       const target = g.target >= 0 ? world.nodes[g.target] : null, high = target ? Math.min(.5, .1 + target.y * .018) : .14;
-      mortar.rotation.x += (high - mortar.rotation.x) * Math.min(1, dt * 6);
+      mortar.rotation.x += (high - mortar.rotation.x) * Math.min(1, dt * 10);
       plow.rotation.x = Math.sin(g.d * .9) * .012 - (g.ram > 0 ? .06 : 0);
     }
     mortar.position.z = -.02 + recoil * .55; recoil *= Math.exp(-dt * 7);
@@ -209,10 +249,18 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
 
     // Shell tracers.
     shellMesh.count = Math.min(12, world.shells.length);
-    world.shells.slice(0, 12).forEach((s, i) => { shellMesh.setMatrixAt(i, m4.makeTranslation(s.x, s.y, s.z)); if (dt > 0) { fx.puff(s.x, s.y, s.z, 0, .3, 0, .22, .7, .7, .42, .45, .42, .4, .5, 1); fx.spark(s.x, s.y, s.z, 1, 2, .3); } });
+    for (let i = 0; i < shellMesh.count; i++) {
+      const shell = world.shells[i], s = tracers.get(shell)?.sample(shell, alpha) ?? shell;
+      m4.makeRotationFromEuler(shellAngle.set(Math.atan2(s.vy, -s.vz), -Math.atan2(s.vx, -s.vz), 0, "YXZ"));
+      shellMesh.setMatrixAt(i, m4.setPosition(s.x, s.y, s.z));
+      if (dt && fx.rnd() < dt * 60) {
+        fx.puff(s.x, s.y, s.z, 0, .3, 0, .22, .7, .7, .42, .45, .42, .4, .5, 1);
+        fx.spark(s.x, s.y, s.z, 1, 2, .3);
+      }
+    }
     shellMesh.instanceMatrix.needsUpdate = true;
 
-    drawMembers(rig.position.z);
+    drawMembers(rig.position.z, alpha);
     fx.focus.set(rig.position.x, 1.8, rig.position.z);
     fx.update(Math.min(.05, dt), camera, groundAt);
     if (g.speed && !ready) fx.shove(g.x, -g.d - 3.6, g.speed);
@@ -276,7 +324,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     for (const s of slots.values()) for (const mesh of s.meshes) mesh.dispose();
     modules.dispose();
     for (const m of [...Object.values(materials), ...Object.values(skin)]) { for (const k of ["map", "normalMap", "roughnessMap"]) m[k]?.dispose(); m.dispose(); }
-    rig.traverse((o) => o.geometry?.dispose());
+    rig.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
     shellMesh.geometry.dispose(); shellMesh.material.dispose(); shellMesh.dispose(); sun.shadow.dispose?.(); sun.dispose(); beam.dispose();
     environment?.dispose();
     scene.environment = before.env; scene.environmentIntensity = before.envI; scene.environmentRotation.copy(before.rot);

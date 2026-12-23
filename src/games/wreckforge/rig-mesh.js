@@ -18,7 +18,7 @@ function loop() {
   arc(-2.68, .8, .47, -P * .72, -P * 1.5, 14);
   path.push(path[0]);
   let total = 0;
-  const run = [0];
+  const run = [0], point = {};
   for (let k = 1; k < path.length; k++) run.push(total += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
   return { total, sample(s) {
     s = ((s % total) + total) % total;
@@ -27,7 +27,10 @@ function loop() {
     const t = (s - run[k - 1]) / (run[k] - run[k - 1] || 1), a = path[k - 1], b = path[k];
     // Slight sag between the return rollers keeps the top run from looking rigid.
     const z = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
-    return { z, y: y > 1.1 ? y - .035 * Math.abs(Math.sin(z * 2.2)) : y, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    point.z = z;
+    point.y = y > 1.1 ? y - .035 * Math.abs(Math.sin(z * 2.2)) : y;
+    point.angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return point;
   } };
 }
 
@@ -41,7 +44,7 @@ function linkShape() {
   return k.bins.get("l");
 }
 
-export function buildRig(accent = "#f59e0b") {
+export function buildRig(accent = "#f59e0b", instanced = false) {
   const m = rigMaterials(accent), rig = new T.Group();
   rig.name = "Wreckforge Siege Rig";
   const emit = (kit, parent, prefix = "") => {
@@ -204,15 +207,25 @@ export function buildRig(accent = "#f59e0b") {
   const path = loop(), count = Math.round(path.total / LINK), pitch = path.total / count, belts = [];
   for (const s of [-1, 1]) {
     const kit = new Kit();
-    for (let i = 0; i < count; i++) kit.add("rubber", shoe, at());
-    const g = kit.geometry("rubber", .5), mesh = new T.Mesh(g, m.track);
+    for (let i = 0; i < (instanced ? 1 : count); i++) kit.add("rubber", shoe, at());
+    const g = kit.geometry("rubber", .5), mesh = instanced ? new T.InstancedMesh(g.scale(1, -1, 1), m.track, count) : new T.Mesh(g, m.track);
     mesh.name = s < 0 ? "Left Track" : "Right Track"; mesh.castShadow = mesh.receiveShadow = true;
     g.attributes.position.setUsage(T.DynamicDrawUsage); g.attributes.normal.setUsage(T.DynamicDrawUsage);
-    rig.add(mesh); belts.push({ g, x: s * TRACK_X });
+    rig.add(mesh); belts.push({ g, mesh, x: s * TRACK_X });
   }
   const size = shoe.p.length / 3;
+  const link = new T.Matrix4();
   function roll(distance) {
-    for (const { g, x } of belts) {
+    for (const { g, x, mesh } of belts) {
+      // The live rig uploads a matrix per shoe instead of rewriting the tracks.
+      if (instanced) {
+        for (let i = 0; i < count; i++) {
+          const q = path.sample(i * pitch - distance);
+          mesh.setMatrixAt(i, link.makeRotationX(-q.angle).setPosition(x, q.y + .09, q.z));
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        continue;
+      }
       const p = g.attributes.position.array, n = g.attributes.normal.array;
       let o = 0;
       for (let i = 0; i < count; i++) {

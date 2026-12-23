@@ -314,6 +314,7 @@ export function createPvpSpectator(game, clock = () => 0, delay = DEFAULT_INPUT_
     end() { ended = true; },
     advance,
     get tick() { return tick; },
+    get alpha() { return Math.max(0, Math.min(1, acc / STEP)); },
     get received() { return received; },
   };
 }

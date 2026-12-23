@@ -55,7 +55,8 @@ for (const { id } of collection) {
     test(id + " " + difficulty + " restores a held input, HUD, state and exact finish", () => {
       const live = trial(id, difficulty);
       const log = createReplay(id, difficulty);
-      const split = id === "afterglow" ? 183 : 1001;
+      // Shorter duel transitions can now finish both rounds before tick 1001.
+      const split = id === "afterglow" ? 183 : id === "ironveil" ? 510 : 1001;
       for (let i = 0; i < split; i++) live.game.update(dt, record(log, input(i)));
       assert.equal(live.results.length, 0);
       assert.equal(input(split).action, true);

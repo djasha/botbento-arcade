@@ -513,6 +513,7 @@ function buildHub({ r, w }) {
 }
 
 let parts;
+export function installVehicle(partsFromWorker) { parts ??= partsFromWorker; }
 export function vehicleParts() {
   return parts ??= { body: buildBody(), front: buildWheel(FRONT, false), rear: buildWheel(REAR, true), hubFront: buildHub(FRONT), hubRear: buildHub(REAR) };
 }

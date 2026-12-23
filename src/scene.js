@@ -1,3 +1,4 @@
+import { resolutionController } from './motion.js';
 import * as THREE from 'three';
 
 const factories = import.meta.glob('./games/*/index.js');
@@ -17,17 +18,34 @@ export function createStage(canvas, quality) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(56, 1, 0.08, 1800);
-  let customDraw = null;
+  let customDraw = null, stream = null, generation = 0;
+  function afterDraw(details, attach) {
+    if (!details) return;
+    const current = generation;
+    stream = async () => {
+      await details.start();
+      if (generation !== current) return;
+      attach?.();
+      // A reduced-motion menu may have stopped its animation loop.
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) draw();
+    };
+  }
   function setDraw(fn) {
     if (customDraw && customDraw !== fn) customDraw.dispose?.();
     customDraw = fn || null;
+  }
+  const sample = resolutionController(!high);
+  let scale = 1;
+  function adapt(dt) {
+    const next = sample(dt);
+    if (next) { scale = next; resize(); }
   }
   function resize() {
     const width = Math.max(1, Math.floor(canvas.clientWidth));
     const height = Math.max(1, Math.floor(canvas.clientHeight));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const dpr = Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
+    const dpr = scale * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     customDraw?.resize?.(width, height, dpr);
@@ -35,8 +53,15 @@ export function createStage(canvas, quality) {
   function draw() {
     if (customDraw) customDraw();
     else renderer.render(scene, camera);
+    if (stream) {
+      const start = stream;
+      stream = null;
+      requestAnimationFrame(() => requestAnimationFrame(start));
+    }
   }
   function clear() {
+    generation++;
+    stream = null;
     if (customDraw) {
       customDraw.dispose?.();
       customDraw = null;
@@ -68,5 +93,5 @@ export function createStage(canvas, quality) {
     clear();renderer.dispose();
   }
   resize();
-  return { renderer, scene, camera, resize, draw, setDraw, clear, dispose, quality };
+  return { renderer, scene, camera, resize, adapt, draw, setDraw, afterDraw, clear, dispose, quality };
 }

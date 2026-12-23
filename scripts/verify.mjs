@@ -131,8 +131,17 @@ export async function verifyServed(files) {
     const result = await serveSite(new Request(siteOrigin + "/" + name), games,
       async () => new Response(bytes, { headers: { "content-type": name.endsWith(".html") ? "text/html" : "application/octet-stream" } }));
     assert.equal(result.status, 200, "The Worker does not serve " + name);
+    if (name.endsWith(".webp")) {
+      assert.equal(result.headers.get("content-type"), "image/webp");
+      assert.equal(bytes.toString("ascii", 8, 12), "WEBP", name);
+    }
   }
-  for (const id of artGames) assert(files.has(id + "/props.glb"), "Missing game art: " + id);
+  for (const id of artGames) {
+    assert(files.has(id + "/poster.webp"), "Missing poster: " + id);
+    assert(files.has(id + "/props.glb"), "Missing game art: " + id);
+    if (id !== "ironveil") assert(files.has(id + "/tex/preview.webp"), "Missing previews: " + id);
+    if (id !== "apexgt") assert(files.has(id + "/detail.glb"), "Missing scenery: " + id);
+  }
 }
 
 async function verify() {

@@ -91,7 +91,7 @@ export function createIronroadComposer(renderer, scene, camera, high = true) {
   let composer, target, shafts, bloom;
   try {
     const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
-    target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio | 0), Math.max(1, size.y * ratio | 0), { type: THREE.HalfFloatType, samples: high ? 4 : 0 });
+    target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio | 0), Math.max(1, size.y * ratio | 0), { type: THREE.HalfFloatType, samples: high ? 2 : 0 });
     composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
     shafts = new ShaftPass(high ? 14 : 9);
@@ -108,7 +108,7 @@ export function createIronroadComposer(renderer, scene, camera, high = true) {
     draw.resize = (w, h, dpr) => {
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
-      bloom.setSize(w, h);
+      bloom.setSize(w * dpr * .65, h * dpr * .65);
       grade.uniforms.uAspect.value = w / h;
     };
     draw.set = ({ sun, shaft, rush, time, flash }) => {

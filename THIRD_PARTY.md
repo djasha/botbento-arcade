@@ -6,6 +6,9 @@ The MIT License
 
 Copyright © 2010-2026 three.js authors
 
+The bundled meshoptimizer 1.1 decoder is also distributed under this MIT license.
+Copyright (C) 2016-2026, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -65,7 +68,7 @@ The Ironroad interceptor, freight train, bridges, canyon and refinery are origin
 *Wreckforge* bundles these Poly Haven assets, resized and recompressed, in `public/wreckforge/`. All are CC0 1.0 and load from the arcade itself.
 
 - Textures (`tex/`): `concrete_layers_02`, `dirty_concrete`, `rough_concrete`, `red_bricks_04`, `rusty_metal_03`, `rusty_metal_04`, `green_metal_rust`, `worn_corrugated_iron`, `asphalt_02`, `rocks_ground_02`, `cliff_side`.
-- Sky (`sky.jpg`, `sky.hdr`): `belfast_sunset_puresky`.
+- Sky (`sky.webp`, `sky.hdr`): `belfast_sunset_puresky`.
 - Models (`props.glb`, simplified): `modular_factory_facade`, `Barrel_01`, `concrete_road_barrier_02`, `namaqualand_boulder_02`, `rock_face_02`, `portable_generator`, `old_tyre`, `wooden_crate_01`, `utility_box_01`.
 
 *Apex GT* (`public/apexgt/`) uses resized and re-baked CC0 1.0 Poly Haven files: the `the_sky_is_on_fire` HDRI, the surfaces `asphalt_track`, `aerial_asphalt_01`, `concrete_layers_02`, `concrete_wall_008`, `rock_face_03`, `stone_wall_04`, `white_plaster_02`, `aerial_grass_rock`, `precast_stone_paving` and `metal_plate_02`, and the scans `concrete_road_barrier_02`, `old_tyre`, `street_lamp_02`, `namaqualand_boulder_03`, `rock_face_01`, `rock_face_02`, `ocean_buoy`, `barrel_03`, `island_tree_01`, `island_tree_02`, `jacaranda_tree` and `searsia_lucida`. The hypercar, circuit, city and effects are original.

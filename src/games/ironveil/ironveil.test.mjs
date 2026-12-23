@@ -432,3 +432,52 @@ test("Worker Match validates ironveil lobby fighter and stage picks before start
   assert.deepEqual(startMsg?.picks, ["tariq", "vesper"]);
   assert.equal(startMsg?.stage, "storm-dojo");
 });
+
+test("a directional special survives exactly six recovery ticks and keeps its direction", () => {
+  for (const recovery of [6, 7]) {
+    const sim = createDuel({});
+    skipIntro(sim);
+    const f = sim.state.fighters[0];
+    Object.assign(f, { state: "blockstun", timer: recovery });
+    sim.update(DT, { x: 1, altPressed: true }, {});
+    for (let i = 0; i < recovery; i++) sim.update(DT, {}, {});
+    assert.equal(f.move, recovery === 6 ? "special" : null);
+    assert.equal(f.command, null);
+  }
+});
+
+test("hit-stop captures both players' dash and EX edges without moving either fighter", () => {
+  const sim = createDuel({});
+  skipIntro(sim);
+  const [a, b] = sim.state.fighters;
+  b.meter = MAX_METER;
+  const positions = [a.x, b.x];
+  sim.state.hitstop = 6;
+  for (let i = 0; i < 6; i++) {
+    sim.update(DT, { x: i === 0 || i === 2 ? 1 : 0 }, i === 0 ? { y: -1, altPressed: true } : {});
+    assert.deepEqual([a.x, b.x], positions);
+    assert.equal(b.meter, MAX_METER);
+  }
+  sim.update(DT, {}, {});
+  assert.equal(a.state, "dash");
+  assert.equal(b.move, "super");
+  assert.equal(b.meter, 0);
+  assert.equal(b.command, null);
+});
+
+test("heavy impact stops the match clock for six ticks", () => {
+  const sim = createDuel({});
+  skipIntro(sim);
+  const [a, b] = sim.state.fighters;
+  a.x = -.5;
+  b.x = .5;
+  sim.update(DT, { altPressed: true }, {});
+  for (let i = 0; i < 14 && b.hp === MAX_HP; i++) sim.update(DT, {}, {});
+  assert.ok(b.hp < MAX_HP);
+  assert.equal(sim.state.hitstop, 6);
+  const clock = sim.state.roundTick;
+  for (let i = 0; i < 6; i++) sim.update(DT, {}, {});
+  assert.equal(sim.state.roundTick, clock);
+  sim.update(DT, {}, {});
+  assert.equal(sim.state.roundTick, clock - 1);
+});

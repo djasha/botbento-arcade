@@ -110,7 +110,34 @@ const bare = g => { for (const k of Object.keys(g.attributes)) if (k !== "positi
 const box = (w, h, l, x = 0, y = 0, z = 0) => bare(new THREE.BoxGeometry(w, h, l)).translate(x, y, z);
 const join = list => mergeGeometries(list.map(g => bare(g.index ? g.toNonIndexed() : g)));
 
+const terrain = new Map();
+export function installTerrain(high, g) { terrain.set(high, g); }
+export function landGeometry(high) {
+  const N = high ? 330 : 190, xs = [], zs = [], span = (list, lo, hi, step) => {
+    const n = N, inner = ceil((hi - lo) / step), outer = floor((n - inner) / 2);
+    for (let i = -outer; i <= inner + outer; i++) list.push(i < 0 ? lo + i * step * (1 - i * .10) : i > inner ? hi + (i - inner) * step * (1 + (i - inner) * .10) : lo + (hi - lo) * i / inner);
+  };
+  const step = high ? 6.4 : 11;
+  span(xs, -820, 930, step); span(zs, -960, 830, step);
+  const p = [], ix = [], keep = [], w = xs.length;
+  for (const z of zs) for (const x of xs) {
+    const y = ground(x, z), n = nearest(x, z, 1);
+    p.push(x, y, z);
+    keep.push(n && n.dist < 15 ? (inside(n.d, TUNNEL) ? 2 : 1) : 0);
+  }
+  for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < w - 1; i++) {
+    const a = j * w + i, q = [a, a + 1, a + w, a + w + 1], k = q.map(v => keep[v]);
+    // No soil on the road or across a tunnel mouth.
+    if (k.every(v => v === 1) || (k.includes(1) && k.includes(2)) || q.every(v => p[v * 3 + 1] < -7)) continue;
+    ix.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+  }
+  const g = geometry(p, ix);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function createWorld({ scene, look, assets, high, quality, seed = 1 }) {
+  const pending = [];
   const root = new THREE.Group(), random = rng(9157), own = [], dynamic = [];
   root.name = "Porto Vela";
   scene.add(root);
@@ -316,26 +343,7 @@ export function createWorld({ scene, look, assets, high, quality, seed = 1 }) {
 
   // --- Land and sea --------------------------------------------------------
   {
-    const N = high ? 330 : 190, xs = [], zs = [], span = (list, lo, hi, step) => {
-      const n = N, inner = ceil((hi - lo) / step), outer = floor((n - inner) / 2);
-      for (let i = -outer; i <= inner + outer; i++) list.push(i < 0 ? lo + i * step * (1 - i * .10) : i > inner ? hi + (i - inner) * step * (1 + (i - inner) * .10) : lo + (hi - lo) * i / inner);
-    };
-    const step = high ? 6.4 : 11;
-    span(xs, -820, 930, step); span(zs, -960, 830, step);
-    const p = [], ix = [], keep = [], w = xs.length;
-    for (const z of zs) for (const x of xs) {
-      const y = ground(x, z), n = nearest(x, z, 1);
-      p.push(x, y, z);
-      keep.push(n && n.dist < 15 ? (inside(n.d, TUNNEL) ? 2 : 1) : 0);
-    }
-    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < w - 1; i++) {
-      const a = j * w + i, q = [a, a + 1, a + w, a + w + 1], k = q.map(v => keep[v]);
-      // No soil on the road or across a tunnel mouth.
-      if (k.every(v => v === 1) || (k.includes(1) && k.includes(2)) || q.every(v => p[v * 3 + 1] < -7)) continue;
-      ix.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
-    }
-    const g = geometry(p, ix);
-    g.computeVertexNormals();
+    const g = terrain.get(high) ?? landGeometry(high);
     add(g, look.land, { receive: true, name: "Land" });
     const water = add(new THREE.PlaneGeometry(9000, 9000).rotateX(-PI / 2), look.sea, { name: "Sea" });
     water.position.y = -.4;
@@ -498,6 +506,9 @@ export function createWorld({ scene, look, assets, high, quality, seed = 1 }) {
   }
 
   function prop(name, list, options = {}) {
+    pending.push(() => addProp(name, list, options));
+  }
+  function addProp(name, list, options) {
     const p = assets.props[name];
     if (!p?.geometry) return;
     const maps = { ...p.maps }, cells = new Map(), material = look.dress(new THREE.MeshStandardMaterial({ ...maps, roughness: 1, metalness: name === "boulder" || name === "crag" || name === "bluff" || name === "barrier" || name === "tyre" ? 0 : 1, envMapIntensity: .8, side: name === "crag" || name === "bluff" ? THREE.DoubleSide : THREE.FrontSide, ...options }), null, {}, "lit");
@@ -637,7 +648,7 @@ export function createWorld({ scene, look, assets, high, quality, seed = 1 }) {
     return t;
   }
 
-  return {
+  return { dress() { for (const add of pending) add(); pending.length = 0; },
     root, dome,
     update(dt) { look.shared.uTime.value += dt; },
     resize(h) { sprite.uniforms.uScale.value = h; },

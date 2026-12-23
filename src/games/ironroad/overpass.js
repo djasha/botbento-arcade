@@ -368,7 +368,7 @@ export function createOverpass(root, air, surfaces, steel, { high = true, headle
   const glow = new THREE.PlaneGeometry(3.3, 9).rotateX(-Math.PI / 2);
   instances(root, glow, stripMaterial, STRIPS.map(s => at(s.d, s.x, .045)), { shadow: false, receive: false });
 
-  return { amber, red, steel, blocks: createBlocks(root, air, surfaces, steel, { amber }), dress: dressing(root, air, surfaces, steel, high && !headless), altitude, inside };
+  return { amber, red, steel, blocks: createBlocks(root, air, surfaces, steel, { amber }), dress: () => dressing(root, air, surfaces, steel, high && !headless), altitude, inside };
 }
 const HAZE_LITE = "uniform float uTime; uniform sampler2D uNoise;";
 

@@ -1,3 +1,4 @@
+import { motion } from "../../motion.js";
 import * as THREE from "three";
 import { ARENA_HALF, MAX_METER, MOVES, createDuel, duelInput } from "./duel.js";
 import { FIGHTERS, pickFighter, pickStage } from "./roster.js";
@@ -295,7 +296,7 @@ function buildToriiGate(timberMat, roofMat, trimMat, glowMat) {
   return g;
 }
 
-function buildArenaStage(scene, stage, renderer) {
+function buildArenaStage(scene, stage, renderer, afterDraw) {
   const hasReal = Boolean(getIronveilAssets());
   const stageKey = stage.id === "storm-dojo" ? "storm" : stage.id === "basalt-crucible" ? "crucible" : "courtyard";
 
@@ -544,12 +545,7 @@ function buildArenaStage(scene, stage, renderer) {
   for (const s of [-1, 1]) {
     addMesh(scene, new THREE.BoxGeometry(1.38, 0.92, 1.38), stoneMat, s * 3.85, 0.44, -3.95);
     addMesh(scene, new THREE.BoxGeometry(1.52, 0.14, 1.52), stoneTrim, s * 3.85, 0.95, -3.95);
-    const statue = getClonedProp("prop_statue");
-    if (statue) {
-      statue.position.set(s * 3.85, 1.02, -3.95);
-      statue.rotation.y = s > 0 ? -0.45 : 0.45;
-      scene.add(statue);
-    }
+
   }
 
   // Outer carved temple pillars & hanging Poly Haven CC0 wooden lanterns (clean center sightline!).
@@ -611,15 +607,27 @@ function buildArenaStage(scene, stage, renderer) {
     [-24, -3.4, -24, 2.4, 1.1], [24, -3.4, -24, 2.4, -1.2],
     [0, -4.4, -33, 1.85, 1.6],
   ];
-  for (const [cx, cy, cz, cs, cry] of cliffCoords) {
-    const rock = getClonedProp("prop_rock_face");
-    if (rock) {
-      rock.position.set(cx, cy, cz);
-      rock.rotation.y = cry;
-      rock.scale.multiplyScalar(cs);
-      scene.add(rock);
+  function dress() {
+    for (const s of [-1, 1]) {
+      const statue = getClonedProp("prop_statue");
+      if (statue) {
+        statue.position.set(s * 3.85, 1.02, -3.95);
+        statue.rotation.y = s > 0 ? -0.45 : 0.45;
+        scene.add(statue);
+      }
+    }
+    for (const [cx, cy, cz, cs, cry] of cliffCoords) {
+      const rock = getClonedProp("prop_rock_face");
+      if (rock) {
+        rock.position.set(cx, cy, cz);
+        rock.rotation.y = cry;
+        rock.scale.multiplyScalar(cs);
+        scene.add(rock);
+      }
     }
   }
+
+  afterDraw?.(getIronveilAssets()?.details, dress);
 
   // Drifting atmospheric ground-mist sprites behind the dueling bridge for crisp figure-ground depth!
   const mists = [];
@@ -639,6 +647,7 @@ function buildArenaStage(scene, stage, renderer) {
       mists.push({ sp, baseX: sx, speed: 0.22 + (i % 3) * 0.08 });
     }
   }
+
 
   // Drifting ambient embers (Courtyard/Crucible) OR real 3D slanted falling rain streaks (Storm Dojo)!
   let motes = null;
@@ -709,7 +718,7 @@ function resolveStageId(opt) {
   return map[opt] ?? "lantern-courtyard";
 }
 
-export function createGame({ renderer, scene, camera, setDraw, quality = "high", seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
+export function createGame({ afterDraw, renderer, scene, camera, setDraw, quality = "high", seed = 721, options = {}, reducedMotion = false, finish = () => {}, sound = () => {} }) {
   const p1Def = pickFighter(resolveFighterId(options.character), 0);
   const p2Index = (FIGHTERS.indexOf(p1Def) + 1 + (options.difficulty === "expert" ? 2 : options.difficulty === "relaxed" ? 1 : 0)) % FIGHTERS.length;
   const p2Def = options.opponent ? pickFighter(resolveFighterId(options.opponent), p2Index) : FIGHTERS[p2Index];
@@ -723,7 +732,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     sound,
   });
   const stageDef = pickStage(resolveStageId(options.environment));
-  const env = buildArenaStage(scene, stageDef, renderer);
+  const env = buildArenaStage(scene, stageDef, renderer, afterDraw);
   const composer = createIronveilComposer(renderer, scene, camera, env.stageKey, quality !== "low");
   setDraw?.(composer);
   const p1Accent = options.accent && options.accent !== "#ff5a2f" && options.accent !== "#ff5a1f" && options.accent !== "#e88a1a" ? options.accent : p1Def.accent;
@@ -858,12 +867,20 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
   }
 
   let clock = 0;
-  let lastEventTick = -1;
+  const poses = [motion("x", "y"), motion("x", "y")];
+  const shots = [motion("x"), motion("x")];
+  const cameraBase = new THREE.Vector3();
+  let punch = 0, tracking = false;
+  function capture() {
+    for (let i = 0; i < 2; i++) poses[i].capture(sim.state.fighters[i]);
+    for (const p of sim.state.projectiles) shots[p.owner].capture(p);
+  }
   let hitLightLife = 0;
 
   function reset() {
     sim.reset();
-    lastEventTick = -1;
+    punch = 0; tracking = false;
+    capture();
     shockLife = 0;
     hitLightLife = 0;
     env.hitLight.intensity = 0;
@@ -882,47 +899,53 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     }
   }
 
-  function render(dt, mode) {
+  function update(dt, input, input2) {
+    capture();
+    sim.update(dt, input, input2);
+    const st = sim.state;
+    // Drain each simulated tick, including those between two slow renders.
+    for (const ev of st.events) {
+      if (ev.type === "hit") {
+        punch = st.fighters[ev.owner].facing * .13;
+        spawnBurst(ev.x, ev.y, 0xffd25a, 21, 6.3);
+        env.hitLight.color.set(0xffcf56);
+        env.hitLight.position.set(ev.x, ev.y, 0.9);
+        hitLightLife = 0.14;
+      } else if (ev.type === "superhit") {
+        punch = st.fighters[ev.owner].facing * .25;
+        spawnBurst(ev.x, ev.y, accents[ev.owner], 36, 9.2);
+        env.hitLight.color.set(accents[ev.owner]);
+        env.hitLight.position.set(ev.x, ev.y, 1.0);
+        hitLightLife = 0.24;
+      } else if (ev.type === "block") {
+        spawnBurst(ev.x, ev.y, 0x8ef0ff, 11, 4.0);
+        env.hitLight.color.set(0x7be8ff);
+        env.hitLight.position.set(ev.x, ev.y, 0.9);
+        hitLightLife = 0.12;
+      } else if (ev.type === "super") {
+        spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 5.6);
+        shockwave.position.x = ev.x;
+        shockwave.material.color.set(accents[ev.owner]);
+        shockwave.scale.setScalar(0.5);
+        shockwave.visible = true;
+        shockLife = 0.38;
+      } else if (ev.type === "upper") {
+        const up = upperPillars[ev.owner];
+        up.mesh.position.set(ev.x, 1.35, 0);
+        up.mesh.visible = true;
+        up.life = 0.28;
+        spawnBurst(ev.x, 0.5, accents[ev.owner], 10, 4.2);
+      } else if (ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 10, 4.0);
+      else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 6, 2.4);
+    }
+  }
+
+  function render(dt, mode, alpha) {
     const step = clamp(dt || 0, 0, 0.067);
     if (mode === "play" || mode === "ready") clock += step;
     const st = sim.state;
-
-    // Drain combat VFX events + dynamic hit-impact point light flash.
-    if (st.tick !== lastEventTick) {
-      lastEventTick = st.tick;
-      for (const ev of st.events) {
-        if (ev.type === "hit") {
-          spawnBurst(ev.x, ev.y, 0xffd25a, 14, 5.6);
-          env.hitLight.color.set(0xffcf56);
-          env.hitLight.position.set(ev.x, ev.y, 0.9);
-          hitLightLife = 0.14;
-        } else if (ev.type === "superhit") {
-          spawnBurst(ev.x, ev.y, accents[ev.owner], 26, 8.4);
-          env.hitLight.color.set(accents[ev.owner]);
-          env.hitLight.position.set(ev.x, ev.y, 1.0);
-          hitLightLife = 0.24;
-        } else if (ev.type === "block") {
-          spawnBurst(ev.x, ev.y, 0x8ef0ff, 11, 4.0);
-          env.hitLight.color.set(0x7be8ff);
-          env.hitLight.position.set(ev.x, ev.y, 0.9);
-          hitLightLife = 0.12;
-        } else if (ev.type === "super") {
-          spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 5.6);
-          shockwave.position.x = ev.x;
-          shockwave.material.color.set(accents[ev.owner]);
-          shockwave.scale.setScalar(0.5);
-          shockwave.visible = true;
-          shockLife = 0.38;
-        } else if (ev.type === "upper") {
-          const up = upperPillars[ev.owner];
-          up.mesh.position.set(ev.x, 1.35, 0);
-          up.mesh.visible = true;
-          up.life = 0.28;
-          spawnBurst(ev.x, 0.5, accents[ev.owner], 10, 4.2);
-        } else if (ev.type === "wave") spawnBurst(ev.x, ev.y, accents[ev.owner], 10, 4.0);
-        else if (ev.type === "dust") spawnBurst(ev.x, 0.08, stageDef.stoneLight, 6, 2.4);
-      }
-    }
+    const p1 = poses[0].sample(st.fighters[0], alpha);
+    const p2 = poses[1].sample(st.fighters[1], alpha);
     if (hitLightLife > 0) {
       hitLightLife = Math.max(0, hitLightLife - step);
       env.hitLight.intensity = (hitLightLife / 0.14) * 11.5;
@@ -932,7 +955,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
 
     // Update fighters (real CC0 skeletal animation when online, procedural fallback offline).
     for (let i = 0; i < 2; i++) {
-      const f = st.fighters[i];
+      const f = i ? p2 : p1;
       const rig = rigs[i];
       const readyOffset = mode === "ready" ? (i === 0 ? -1.16 : 1.16) : f.x;
       rig.root.position.set(readyOffset, f.y, 0);
@@ -940,7 +963,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
       rig.root.rotation.y = f.facing > 0 ? Math.PI / 2 - yawBias : -Math.PI / 2 + yawBias;
 
       if (rig.isSkeletal) {
-        rig.updatePose(f, step, mode);
+        rig.updatePose(f, st.hitstop ? 0 : step, mode);
         if (rig.handAuras?.length) {
           const boost = f.state === "attack" && (f.move === "special" || f.move === "super") ? 1.85 : 1.0;
           for (const orb of rig.handAuras) {
@@ -971,7 +994,9 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
       shadows[i].position.x = readyOffset;
       shadows[i].scale.setScalar(clamp(1 - f.y * 0.16, 0.45, 1.12));
       auras[i].position.x = readyOffset;
-      auras[i].material.opacity = f.meter >= MAX_METER ? 0.54 + 0.28 * Math.sin(clock * 9) : 0;
+      const windup = f.state === "attack" && f.frame < MOVES[f.move].startup;
+      auras[i].material.opacity = windup ? .35 + .6 * f.frame / MOVES[f.move].startup
+        : f.meter >= MAX_METER ? 0.54 + 0.28 * Math.sin(clock * 9) : 0;
       auras[i].scale.setScalar(1 + 0.08 * Math.sin(clock * 8));
 
       const slash = slashArcs[i];
@@ -1022,7 +1047,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
       if (!p) { slot.g.visible = false; continue; }
       const kind = defs[p.owner].id;
       slot.g.visible = true;
-      slot.g.position.set(p.x, kind === "tariq" ? 0.45 : p.y, 0);
+      slot.g.position.set(shots[p.owner].sample(p, alpha).x, kind === "tariq" ? 0.45 : p.y, 0);
       slot.ember.visible = kind === "kaelen";
       slot.gale.visible = kind === "nadia";
       slot.quake.visible = kind === "tariq";
@@ -1118,7 +1143,6 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
       camera.updateProjectionMatrix();
       return;
     }
-    const [p1, p2] = st.fighters;
     const midX = (p1.x + p2.x) * 0.5;
     const midY = Math.max(p1.y, p2.y) * 0.35 + 1.18;
     const gap = Math.abs(p2.x - p1.x);
@@ -1129,11 +1153,14 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
     const sx = shakeAmp ? Math.sin(clock * 95) * shakeAmp : 0;
     const sy = shakeAmp ? Math.cos(clock * 117) * shakeAmp * 0.7 : 0;
     camera.fov = 44;
-    const smooth = step > 0 ? clamp(step * 10, 0.12, 0.45) : 1;
+    const smooth = tracking && step > 0 ? 1 - Math.exp(-step * 10) : 1;
+    tracking = true;
+    cameraBase.set(lerp(cameraBase.x, targetX, smooth), lerp(cameraBase.y, midY + .46, smooth), lerp(cameraBase.z, targetZ, smooth));
+    punch *= Math.exp(-step * 18);
     camera.position.set(
-      lerp(camera.position.x, targetX, smooth) + sx,
-      lerp(camera.position.y, midY + 0.46, smooth) + sy,
-      lerp(camera.position.z, targetZ, smooth),
+      cameraBase.x + sx + (reducedMotion ? 0 : punch),
+      cameraBase.y + sy,
+      cameraBase.z - (reducedMotion ? 0 : Math.abs(punch)),
     );
     camera.lookAt(targetX, midY, -0.35);
     camera.updateProjectionMatrix();
@@ -1175,7 +1202,7 @@ export function createGame({ renderer, scene, camera, setDraw, quality = "high",
 
   return {
     reset,
-    update: (dt, input, input2) => sim.update(dt, input, input2),
+    update,
     render,
     status: () => sim.status(),
     inspect: () => sim.inspect(),
