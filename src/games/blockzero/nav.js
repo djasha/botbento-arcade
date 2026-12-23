@@ -26,6 +26,8 @@ export function buildNav(manifest, col) {
     }
     return Math.abs(y - b.y) < 0.12;
   };
+  // Maps with low, climbable cover need return paths off the tops too.
+  const minDrop = manifest.minDrop ?? 1.6;
   const link = (a, b, c) => { a.to.push(b.i); a.cost.push(c); };
   for (let i = 0; i <= w; i++) for (let j = 0; j <= d; j++) for (const a of grid.get(key(i, j))) {
     for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
@@ -44,8 +46,9 @@ export function buildNav(manifest, col) {
       for (let s = 1; s <= 6 && open; s++) if (col.depth(g.x + (b.x - g.x) * s / 6, Math.max(y, b.y) + 0.01, g.z + (b.z - g.z) * s / 6, 0.3, 1.24, 0.1) > 0) open = false;
       if (open) { link(a, b, l + 3.2 + (y - a.y) + rest * 0.2); (a.hop ??= new Set()).add(b.i); }
     }
-    if (a.y > 2) for (const [di, dj] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
-      if (a.y - b.y < 1.6 || a.y - b.y > 4.5) continue;
+    if (manifest.minDrop == null ? a.y <= 2 : a.y < minDrop) continue;
+    for (const [di, dj] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
+      if (a.y - b.y < minDrop || a.y - b.y > 4.5) continue;
       // The way down has to be free as well: no dropping through a floor.
       let open = col.ground(b.x, a.y, b.z, 0.3, 0.1) < b.y + 0.3;
       for (let s = 1; s <= 5 && open; s++) if (col.blocked(a.x + (b.x - a.x) * s / 5, a.y, a.z + (b.z - a.z) * s / 5, 0.3, TALL)) open = false;

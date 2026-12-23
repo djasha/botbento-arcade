@@ -42,7 +42,8 @@ export function createBrain(p, match, world, skill, rng) {
     }
     b.path = nav.path(from, to, 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1)); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
     b.push = match.rules.id === "hardpoint" && Math.hypot(to.x - manifest.hardpoints[b.zone].p[0], to.z - manifest.hardpoints[b.zone].p[2]) < manifest.hardpoints[b.zone].r;
-    b.hold = role === "sniper" ? 3 + rng() * 5 : role === "anchor" ? 2 + rng() * 3 : rng() * 0.7;
+    const watch = role === "sniper" ? 3 + rng() * 5 : role === "anchor" ? 2 + rng() * 3 : rng() * 0.7;
+    b.hold = manifest.maxHold == null ? watch : b.path.length > 1 ? Math.min(watch, manifest.maxHold) : 0;
   }
   /** The nearest spot that the enemy cannot see, with a short way to it. */
   function shelter(foe) {
@@ -52,7 +53,11 @@ export function createBrain(p, match, world, skill, rng) {
       const cost = d + Math.max(0, 7 - Math.hypot(n.x - foe.x, n.z - foe.z)) - n.cover * 0.3; if (cost < low && !col.clear(foe.x, foe.y + eye(foe.height), foe.z, n.x, n.y + 1.3, n.z)) { low = cost; best = n; }
     }
     const path = best && nav.path(nav.near(p.x, p.y, p.z), best, 0); if (!path?.length || path.length > 9) return false;
-    b.path = path; b.at = path.length > 1 ? 1 : 0; b.goal = best; b.flee = 5; return true;
+    b.path = path; b.at = path.length > 1 ? 1 : 0; b.goal = best;
+    // On fast maps, taking cover replaces the watch at the old destination.
+    b.flee = Math.min(5, manifest.maxHold ?? Infinity);
+    if (manifest.maxHold != null) b.hold = 0;
+    return true;
   }
   /** Keeps a little room between teammates on the same way. */
   function space() {
