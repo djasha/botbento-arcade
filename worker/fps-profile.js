@@ -1,0 +1,96 @@
+import { validBuild } from "./fps-protocol.js";
+
+// Private, self-reported cloud saves. Never use these counters to award a
+// verified leaderboard score or use the cosmetic badge for authorization.
+const initial = {
+  displayName:"Operator",badge:"",xp:0,rank:1,kills:0,deaths:0,wins:0,builds:[],
+  settings:{fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",audio:1}
+};
+const object=x=>x && typeof x==="object" && !Array.isArray(x);
+const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
+const settingsRules={
+  fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
+  gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
+  graphics:x=>["auto","low","medium","high","ultra"].includes(x),
+  keybinds:x=>object(x) && Object.keys(x).length<=40 && Object.entries(x).every(([action,key])=>
+    /^[a-zA-Z][a-zA-Z0-9]{0,23}$/.test(action) && typeof key==="string" && /^[a-zA-Z0-9_-]{1,32}$/.test(key))
+};
+const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new TextEncoder().encode(x).length<=max;
+export function mergeProfile(current,patch) {
+  if (!object(patch)) return null;
+  const next=structuredClone(current??initial);
+  for (const [key,value] of Object.entries(patch)) {
+    if (!Object.hasOwn(initial,key)) return null;
+    if (key==="settings") {
+      if (!object(value)) return null;
+      for (const [setting,v] of Object.entries(value)) {
+        if (!Object.hasOwn(settingsRules,setting) || !settingsRules[setting](v)) return null;
+        next.settings[setting]=setting==="keybinds"?{...next.settings.keybinds,...v}:v;
+      }
+      if (!settingsRules.keybinds(next.settings.keybinds)) return null;
+    } else if (key==="builds") {
+      if (!Array.isArray(value) || value.length>12 || !value.every(b=>object(b) &&
+          Object.keys(b).every(k=>["name","primary","secondary","attachments","secondaryAttachments"].includes(k)) &&
+          (b.name===undefined || label(b.name,32)) && validBuild(b.primary,b.secondary,b.attachments,b.secondaryAttachments))) return null;
+      next.builds=structuredClone(value);
+    } else if (key==="displayName" || key==="badge") {
+      if (!label(value,key==="badge"?32:20) || (key==="displayName" && !value.trim())) return null;
+      next[key]=value.trim();
+    } else {
+      if (!Number.isInteger(value) || !inRange(value,0,key==="rank"?10000:2147483647)) return null;
+      next[key]=Math.max(next[key],value);
+    }
+  }
+  return next;
+}
+
+async function readPatch(request) {
+  if (!request.headers.get("Content-Type")?.startsWith("application/json") || !request.body) return null;
+  const reader=request.body.getReader(), decoder=new TextDecoder("utf-8",{fatal:true});
+  let body="", size=0;
+  try {
+    for (;;) {
+      const {done,value}=await reader.read();
+      if (done) return JSON.parse(body+decoder.decode());
+      if ((size+=value.byteLength)>8192) { await reader.cancel(); return null; }
+      body+=decoder.decode(value,{stream:true});
+    }
+  } catch { return null; }
+}
+
+export class FpsProfile {
+  constructor(ctx) {
+    this.sql=ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
+  }
+  async fetch(request) {
+    // Finish all asynchronous reads before the synchronous SQLite read/merge/write.
+    const patch=request.method==="GET"?{}:await readPatch(request);
+    const [row]=this.sql.exec("SELECT data FROM profile WHERE id=1");
+    const profile=mergeProfile(row && JSON.parse(row.data),patch);
+    if (!profile) return Response.json({error:"Invalid profile"},{status:422});
+    if (request.method!=="GET") this.sql.exec("INSERT OR REPLACE INTO profile VALUES(1,?)",JSON.stringify(profile));
+    return Response.json(profile);
+  }
+}
+
+export async function handleFpsProfile(request,env,origin) {
+  const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
+    "Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"GET, PATCH, OPTIONS"};
+  if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
+  if (!["GET","PATCH"].includes(request.method)) return new Response(null,{status:405,headers});
+  const auth=request.headers.get("Authorization")||"";
+  if (!/^(?:Bearer [A-Za-z0-9._~+/-]{20,2048}={0,2}|Device [a-f0-9]{48})$/.test(auth))
+    return new Response(null,{status:401,headers});
+  const limiter=request.method==="GET"?env.READS:env.WRITES;
+  if (!(await limiter.limit({key:request.headers.get("CF-Connecting-IP")||"unknown"})).success)
+    return new Response(null,{status:429,headers});
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("blockzero/profile/v1/"+auth));
+  const key=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  const stub=env.FPS_PROFILE.get(env.FPS_PROFILE.idFromName(key));
+  const result=await stub.fetch(new Request("https://fps.internal/profile",{
+    method:request.method,headers:{"Content-Type":request.headers.get("Content-Type")||""},
+    body:request.body,duplex:"half"
+  }));
+  return new Response(result.body,{status:result.status,headers:{...headers,"Content-Type":"application/json"}});
+}
