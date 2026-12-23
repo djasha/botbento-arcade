@@ -17,7 +17,10 @@
     "test": "node --test --test-concurrency=2 test/*.test.mjs src/games/*/*.test.mjs"
   },
   "dependencies": {
-    "three": "0.187.0"
+    "n8ao": "2.1.2",
+    "postprocessing": "6.39.6",
+    "three": "0.187.0",
+    "three-mesh-bvh": "0.10.1"
   },
   "devDependencies": {
     "vite": "8.4.2"

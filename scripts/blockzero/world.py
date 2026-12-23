@@ -14,8 +14,8 @@ LM = 2048
 SURFACES = {
     "fleet": ("rusty_painted_metal", 2.75, 1024, .45, True, False),
     "siding": ("white_planks_clean", 1.9, 768, .62, True, True), "stucco": ("white_stucco", 2.2, 512, .9, True, False), "roof": ("grey_roof_tiles", 2.6, 512, .85, True, True),
-    "asphalt": ("asphalt_02", 4.2, 768, .88, False, False), "sand": ("gravelly_sand", 3.4, 768, .95, False, False), "grass": ("sparse_grass", 2.8, 768, .95, False, False),
-    "paving": ("concrete_pavement", 2.6, 768, .85, False, False), "laminate": ("laminate_floor_02", 2.4, 768, .45, False, False), "herring": ("herringbone_parquet", 2.0, 768, .42, False, False),
+    "asphalt": ("asphalt_02", 4.2, 768, .88, False, False), "sand": ("sandy_gravel_02", 3.4, 768, .95, False, False), "grass": ("sparse_grass", 2.8, 768, .95, False, False),
+    "paving": ("brushed_concrete", 2.6, 768, .85, False, False), "laminate": ("laminate_floor_02", 2.4, 768, .45, False, False), "herring": ("herringbone_parquet", 2.0, 768, .42, False, False),
     "tile": ("long_white_tiles", 1.5, 512, .3, False, False), "planks": ("weathered_planks", 1.9, 768, .85, True, False), "oak": ("oak_wood_planks", 1.6, 768, .6, False, False),
     "concrete": ("concrete_floor_worn_001", 2.4, 512, .88, True, False), "patio": ("patio_tiles", 2.4, 512, .7, False, False), "corrugated": ("corrugated_iron_02", 1.6, 512, .5, True, True), "fabric": ("fabric_pattern_07", .8, 512, .95, True, False)}
 ALIAS = {"crate": "oak", "deck": "planks"}
@@ -285,9 +285,8 @@ def pack(charts):
 
 
 def far_field(M):
-    """Desert floor and mesa horizon around the arena."""
+    """Desert apron. Sculpted rock layers are shared in outskirts.glb."""
     rng = np.random.default_rng(4); name = "far"; mi = material(name); ch = M.chart(1, 1, 8)
-    def col(h, k): t = np.array((.62, .36, .22)) * (1 - k) + np.array((.80, .55, .36)) * k; band = .86 + .14 * math.sin(h * 1.1); return (*np.clip(t * band, 0, 1), 1)
     n = 72; radii = [34, 52, 90, 160, 280, 460]; P = []
     for r in radii:
         for i in range(n):
@@ -297,29 +296,6 @@ def far_field(M):
         for i in range(n):
             a, b, c, d = j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i
             M.face([P[a], P[b], P[c], P[d]], [(P[q][0] / 9, P[q][2] / 9) for q in (a, b, c, d)], ch, [(.5, .5)] * 4, [(0, 1, 0)] * 4, (.86, .60, .42, 1), mi)
-    # Wind-cut sandstone. A common radial profile carries gullies down the
-    # cliff while harder caprock overhangs the undercut beds below it.
-    for k in range(23):
-        a = k * 2.4; D = rng.uniform(112, 178) if k%2 else rng.uniform(254, 380)
-        H = D*rng.uniform(.065,.139) if k%2 else D*rng.uniform(.128,.241)
-        R = D*rng.uniform(.054,.143); m = 56
-        levels = [(0,2.1),(.19,1.52),(.32,1.15),(.39,1.06),(.55,.94),(.57,.951),(.62,.91),(.89,.77),(.92,.78),(1,.76),(1,.0)]
-        rows = []
-        for i in range(m):
-            t = i*math.tau/m
-            r = 1+.16*math.sin(3*t+k)+.09*math.sin(7*t-k)+rng.uniform(-.123,.123)
-            crown = 1+.024*math.sin(3*t-k)+.021*math.sin(6*t)+rng.uniform(-.014,.014)
-            if math.sin(4*t+k)>.78: crown -= .085
-            rows.append([np.array((math.cos(a)*D+math.cos(t)*R*f*r*1.34,
-                H*h*(crown if f else 1)-2, math.sin(a)*D+math.sin(t)*R*f*r)) for h,f in levels])
-        def unit(n): return n/max(1e-7,np.linalg.norm(n))
-        for j in range(len(levels)-1):
-            normals = [unit(np.cross(row[j+1]-row[j],rows[(i+1)%m][j]-rows[i-1][j])) for i,row in enumerate(rows)]
-            for i,row in enumerate(rows):
-                u=(i+1)%m
-                q=[row[j],row[j+1],rows[u][j+1],rows[u][j]]
-                M.face(q,[(0,0)]*4,ch,[(.5,.5)]*4,[normals[i]]*2+[normals[u]]*2,col(j,.45),mi)
-
 
 def split(M):
     """World, props and horizon ship as separate meshes so 16-bit positions stay under 2 mm."""
@@ -491,7 +467,7 @@ def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None,
         for q in made: o.data.materials.append(q)
     # Panorama: sun column in the source image to the map sun azimuth.
     dx, dy, dz = info["sun"]["dir"]; az = math.atan2(-dz, dx)
-    panorama = {"depot":"industrial_sunset_02", "skydeck":"sunset_jhbcentral"}.get(info["id"],"kloppenheim_06_puresky")
+    panorama = {"depot":"shanghai_riverside", "skydeck":"homecoming_center_rooftop"}.get(info["id"],"goegap")
     sky = f"{source}/hdri/{panorama}.hdr"
     env = bpy.data.images.load(sky,check_existing=True)
     w,h = env.size
@@ -513,8 +489,8 @@ def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None,
     probe.save()
     bpy.data.images.remove(probe)
     info["files"]["hdr"] = "probe.hdr"
-    info["skylevel"] = 1.15 if info["id"]=="testsite" else level*.73; info["skyturn"] = (sun_u - .5) * -2 * math.pi - az
-    sky_panorama(sky, out + "/sky.webp", work, turn, level if info["id"]!="testsite" else 1)
+    info["skylevel"] = level*.78; info["skyturn"] = (sun_u - .5) * -2 * math.pi - az
+    sky_panorama(sky, out + "/sky.webp", work, turn, level)
     path = work + "/light.npy"; total = np.load(path) if reuse and os.path.exists(path) else bake(parts, sky, info, m.lights, path, samples)
     # A separable tent filter inside each UV island suppresses path noise
     # without bleeding daylight across the thin walls of the upstairs rooms.

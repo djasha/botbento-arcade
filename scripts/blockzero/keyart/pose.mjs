@@ -8,7 +8,7 @@ const jobs = [
   { name: "second", look: 1, gun: "osprey", fit: bx14, studio: true, time: 2.6 },
   { name: "cover", look: 3, gun: "bx14", fit: { ...bx14, muzzle: "suppressor" }, set: { ads: 1 } },
 ];
-const browser = await chromium.launch(), p = await browser.newPage(); await p.goto(`http://127.0.0.1:${process.env.PORT || 5391}/?game=blockzero`);
+const browser = await chromium.launch({executablePath: process.env.CHROME}), p = await browser.newPage(); await p.goto(`http://127.0.0.1:${process.env.PORT || 5391}/?game=blockzero`);
 for (const job of jobs) {
   const data = await p.evaluate(async job => {
     const THREE = await import("/@id/three"), { GLTFExporter } = await import("/@id/three/addons/exporters/GLTFExporter.js");

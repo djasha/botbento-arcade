@@ -1,0 +1,103 @@
+{
+  "chromium": "161.0.8219.4",
+  "created": {
+    "id": 1,
+    "watch": false,
+    "map": "testsite",
+    "players": 1,
+    "team": 1
+  },
+  "joined": {
+    "id": 2,
+    "watch": false,
+    "map": "testsite",
+    "players": 2,
+    "team": 2
+  },
+  "watching": {
+    "id": 1,
+    "watch": true,
+    "map": "testsite",
+    "players": 2,
+    "team": 0
+  },
+  "peers": [
+    {
+      "chat": [
+        "All players",
+        "Team only"
+      ],
+      "connection": {
+        "state": "connected",
+        "rttMs": 1,
+        "received": 276,
+        "dropped": 0,
+        "dropRate": 0,
+        "retries": 0
+      },
+      "voice": {
+        "nat": "direct",
+        "loss": 0
+      },
+      "participants": [
+        2
+      ]
+    },
+    {
+      "chat": [
+        "All players"
+      ],
+      "connection": {
+        "state": "connected",
+        "rttMs": 2,
+        "received": 177,
+        "dropped": 0,
+        "dropRate": 0,
+        "retries": 0
+      },
+      "voice": {
+        "nat": "direct",
+        "loss": 0
+      },
+      "participants": [
+        1
+      ]
+    },
+    {
+      "chat": [
+        "All players"
+      ],
+      "connection": {
+        "state": "connected",
+        "rttMs": 1,
+        "received": 88,
+        "dropped": 0,
+        "dropRate": 0,
+        "retries": 0
+      },
+      "participants": []
+    }
+  ],
+  "quickPlay": {
+    "id": 1,
+    "watch": false,
+    "map": "testsite",
+    "players": 1,
+    "team": 1
+  },
+  "privateRoom": {
+    "id": 1,
+    "watch": false,
+    "map": "depot",
+    "players": 1,
+    "team": 1
+  },
+  "privateJoin": {
+    "id": 2,
+    "watch": false,
+    "map": "depot",
+    "players": 2,
+    "team": 2
+  },
+  "errors": []
+}

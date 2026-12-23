@@ -1,10 +1,10 @@
 export const meta = {
   title: "Block Zero", creator: "Arcade Studio",
   models: ["Claude Opus 5.6", "GPT-6.3 Astra"], tools: ["Three.js", "WebGL 2", "Blender", "Poly Haven", "BotBento"],
-  tagline: "One block. Twelve operators. No quiet corner.",
-  description: "A fast first-person shooter in a golden-hour desert cul-de-sac. Slide, vault and climb through two furnished houses, a walk-through delivery bus and neon lanes. Build fifteen guns in the Gunsmith, earn tatreez, keffiyeh and olive finishes, and fight bots or friends in Team Deathmatch, Free-for-All and Hardpoint.",
+  tagline: "Three arenas. Five operators. No quiet corner.",
+  description: "Fight through a desert test site, a container terminal and a rooftop helipad. Build fifteen guns in the Gunsmith, slide through cover and take on bots or friends in private matches or public rooms.",
   accent: "#ff7a3d", assetName: "Block Zero Operator",
-  assetDescription: "The squad heavy from the game, standing watch with a BX-14 carbine: helmet and headset, keffiyeh, plate carrier and camouflage, with the artwork baked into the geometry. The armbands repaint to any squad colour.",
+  assetDescription: "Brig stands watch with a BX-14 carbine, armored visor, reinforced pauldrons and a plate carrier. The armbands repaint to any squad colour.",
   primaryLabel: "K / D", secondaryLabel: "Block", action: "Fire", alt: "Focus", throttle: "both",
   controls: [
     { keys: "W A S D · Mouse", label: "Move and aim in a live match. Click fires, right click aims" },

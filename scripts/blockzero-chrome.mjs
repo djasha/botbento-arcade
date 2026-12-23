@@ -2,22 +2,27 @@
 // Start `npx vite --port 5391`, then pass any of:
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
 //   --covers          public/covers/blockzero*.webp and the poster
+//   --online          three browser clients, WebRTC, directory, chat and quick play
+//   --portraits dir   lobby, all operators and gallery at desktop and phone widths
 //   --fps             uncapped frame times, draw calls and simulation cost
 //   --load            cold navigation to a rendered lobby at BASE
 //   --previews        refresh all three map thumbnails
+//   --software        use SwiftShader for compatibility checks on trusted local builds
 // A comma list after --only picks scenes by name. NVIDIA=1 asks Linux for the discrete GPU.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+import { ACESFilmicToneMapping } from "three";
 
 const from = process.env.PLAYWRIGHT_PATH, playwright = await import(from ? pathToFileURL(path.join(from, "index.js")).href : "playwright");
 const { chromium } = playwright.default ?? playwright;
 const base = process.env.BASE || `http://127.0.0.1:${process.env.PORT || "5391"}/`, flag = name => process.argv.includes(name), after = name => process.argv[process.argv.indexOf(name) + 1];
 const only = flag("--only") ? after("--only").split(",") : null, errors = [];
-const gpu = process.platform === "linux" ? ["--use-angle=gl-egl"] : ["--use-angle=d3d11"];
+const gpu = flag("--software") ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-vulkan", "--disable-gpu-compositing"] :
+  process.platform === "linux" ? ["--use-angle=gl-egl"] : ["--use-angle=d3d11"];
 const nvidia = process.env.NVIDIA ? { __NV_PRIME_RENDER_OFFLOAD: "1", __GLX_VENDOR_LIBRARY_NAME: "nvidia", __EGL_VENDOR_LIBRARY_FILENAMES: "/usr/share/glvnd/egl_vendor.d/10_nvidia.json" } : {};
-const launch = (free = false) => chromium.launch({ executablePath: process.env.CHROME, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
+const launch = (free = false, args = []) => chromium.launch({ executablePath: process.env.CHROME, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...args, ...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
 
 function listen(page, name) {
   page.on("pageerror", e => errors.push(`${name}: ${e}`));
@@ -66,6 +71,9 @@ const ar = { primary: "bx14", secondary: "m9", builds: { bx14: { optic: "reflex"
 const lively = { score: [31, 27], time: 184, stats: { 0: { kills: 9, deaths: 4, assists: 3, score: 1240 }, 2: { kills: 7, deaths: 5, score: 860 }, 1: { kills: 8, deaths: 6, score: 990 } } };
 // Every scene is a real match: only the listed operators follow a script.
 export const scenes = {
+  overlook: { ...lively, loadout: ar, shots:[98], cast:[{id:0,at:[-11.95,3.2,.6],aim:[3,5.6,3]}] },
+  yard: { ...lively, loadout: ar, map:"depot", shots:[98], cast:[{id:0,at:[7,2.8,5],aim:[-17,7.8,16]}] },
+  skyline: { ...lively, loadout: ar, map:"skydeck", shots:[98], cast:[{id:0,at:[3.65,3,3.9],aim:[9,5.35,-17]}] },
   street: { ...lively, loadout: ar, shots: [130], cast: [{id:0, at:[-8.5,5.4], aim:[0,2.16,-6]}] },
   duel: { ...lively, loadout: ar, shots: [70,82,94,102], cast: [
     { id:0, at:[-7.8,1.8], aim:1, hp:87, steady:true, high:.85, hold:{ads:true,fire:[64,100]} },
@@ -73,8 +81,8 @@ export const scenes = {
     { id:3, at:[3.8,1.9], aim:0, hold:{fire:[65,103]} }] },
   breach: { ...lively, loadout: ar, shots: [79,89,95,102,110], cast: [
     {id:0,at:[-7.75,6.9],aim:1,high:.77,steady:true,go:[[0,140,0,1]],hold:{sprint:[0,57],crouch:[55,120],fire:[70,127]}},
-    {id:1,at:[-6.7,-5.4],aim:0,hp:23,hold:{fire:[70,110]}},
-    {id:3,at:[-9.1,-6.2],aim:0,hold:{fire:[55,140]}} ] },
+    {id:1,at:[-6.7,-5.4],aim:0,hp:23,hold:{fire:[79,110]}},
+    {id:3,at:[-9.1,-6.2],aim:0,hold:{fire:[74,140]}} ] },
   depot: { ...lively, loadout: ar, map:"depot", shots:[74], cast:[{id:0, at:[1,15], aim:[-2,2.65,-5]}] },
   skydeck: { ...lively, loadout: ar, map:"skydeck", shots:[74], cast:[{id:0,at:[-5.4,3,5], aim:[4,5,-4]}] },
   spawn: { ...lively, loadout: ar, shots: [70], cast: [{ id: 0, at: [-29.4, 5.4], aim: [2, 2.6, -1.2] }, { id: 2, at: [-25.4, 3.2], aim: [6, 1.6, 0], go: [[0, 999, 0, .35]] }, { id: 4, at: [-26.6, 7.6], aim: [8, 1.6, 6], go: [[0, 999, 0, .3]] }] },
@@ -109,26 +117,31 @@ async function covers() {
     .stage .home::before,.stage .home::after,.stage .bz::before,.stage .bz::after{display:none!important}.stage .brand{position:fixed!important;left:116px!important;top:372px!important;width:930px!important;max-width:none!important;margin:0!important;filter:drop-shadow(0 12px 40px #0009)}.stage .brand .wordmark{width:100%!important;height:auto!important}.stage .brand .stitch{width:100%!important}` });
   // The street stays empty: the operators and names of the backdrop match are left out.
   await page.evaluate(() => { document.querySelector(".stage").blockzero.theatre.ops.group.visible = false; dispatchEvent(new Event("resize")); }); await page.waitForTimeout(2600); const picture = (await page.screenshot({ type: "png" })).toString("base64");
-  const webp = (w, h, quality) => page.evaluate(async ([data, w, h, quality]) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, w, h); return c.toDataURL("image/webp", quality).split(",")[1]; }, [picture, w, h, quality]);
+  const webp = (w, h, quality, source = picture) => page.evaluate(async ([data, w, h, quality]) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, w, h); return c.toDataURL("image/webp", quality).split(",")[1]; }, [source, w, h, quality]);
+  await page.addStyleTag({ content: ".stage .brand,.stage .brand *{visibility:hidden!important}" });
+  const poster = (await page.screenshot({ type: "png" })).toString("base64");
   const save = (file, data) => { fs.writeFileSync(root + file, Buffer.from(data, "base64")); console.log(file, fs.statSync(root + file).size); };
-  save("covers/blockzero.webp", await webp(2176, 1360, .88)); save("blockzero/poster.webp", await webp(1280, 800, .84));
-  save("covers/blockzero-model.webp", await page.evaluate(async () => {
-    const THREE = await import("/@id/three");
+  save("covers/blockzero-model.webp", await page.evaluate(async filmic => {
     const w = 1060, h = 750, game = document.querySelector(".stage").blockzero;
     const { scene, camera } = game.theatre.post.overlay;
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+    // Reuse the context that owns the skinned actor's bone and batch textures.
+    const renderer = game.theatre.renderer;
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(0, 0);
+    renderer.autoClear = true;
+    renderer.setPixelRatio(1);
     renderer.setSize(w * 2, h * 2, false);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = filmic;
     renderer.toneMappingExposure = 1.18;
     camera.clearViewOffset(); camera.aspect = w/h;
-    camera.position.set(.06,.18,3.86);
-    camera.lookAt(.06,.18,0);
+    camera.position.set(.06,.05,4.52);
+    camera.lookAt(.06,.05,0);
     camera.updateProjectionMatrix();
-    // PMREM belongs to the lobby's WebGL context. Use the studio lights here.
-    scene.environment = null;
+    renderer.clear();
     renderer.render(scene, camera);
-    const out = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(renderer.domElement, 0, 0, w, h); renderer.dispose(); return out.toDataURL("image/webp", .9).split(",")[1];
-  }));
+    const out = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(renderer.domElement, 0, 0, w, h); return out.toDataURL("image/webp", .9).split(",")[1];
+  }, ACESFilmicToneMapping));
+  save("covers/blockzero.webp", await webp(2176, 1360, .88)); save("blockzero/poster.webp", await webp(1280, 800, .84, poster));
   await browser.close();
 }
 
@@ -224,6 +237,123 @@ async function benchmark() {
     console.log(json);
   } finally { await browser.close(); }
 }
+// Run against a local Wrangler build. Every page gets its own account storage.
+async function online() {
+  const browser = await launch(false, ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]);
+  const roomName = "Test " + Date.now().toString(36);
+  const open = async (name, hash = "") => {
+    const page = await browser.newPage({ viewport:{width:980,height:640} });
+    listen(page, name);
+    await page.addInitScript(name => localStorage.setItem("blockzero.profile.v1",
+      JSON.stringify({ name, stats:{matches:5}, look:1, settings:{graphics:"low",scale:.55,shadows:false,bloom:false} })), name);
+    await page.goto(base + "?game=blockzero" + hash);
+    await page.waitForFunction(() => window.live = document.querySelector(".stage")?.blockzero, null, {timeout:60000});
+    if (!hash) {
+      await page.locator('[data-do="queue:online"]').first().click();
+      await page.locator('[data-do="servers"]').first().click();
+    }
+    return page;
+  };
+  const match = async page => {
+    await page.waitForFunction(() => live.state === "match" && live.session.link.status.received > 10, null, {timeout:60000});
+    return page.evaluate(() => ({id:live.session.id, watch:!!live.session.spectate, map:live.theatre.world.id,
+      players:live.match.list.length, team:live.session.link.welcome.team}));
+  };
+  const create = async (page, visibility, map) => {
+    await page.locator("#create").click();
+    await page.locator("#setup [name=name]").fill(roomName);
+    await page.locator(`#setup [name=map][value="${map}"]`).evaluate(el => el.click());
+    await page.locator("#setup [name=voiceMode]").selectOption("all");
+    await page.locator("#setup [name=visibility]").selectOption(visibility);
+    await page.locator("#setup [name=botFill]").uncheck();
+    await page.locator("#setup button.primary").click();
+    return match(page);
+  };
+  try {
+    const host = await open("Fox"), created = await create(host, "public", "testsite");
+    const guest = await open("Eagle");
+    await guest.locator("#list .row").filter({hasText:roomName}).locator("button").first().click();
+    const joined = await match(guest);
+    const viewer = await open("Observer", await host.evaluate(() => live.session.link.invite(true)));
+    const watching = await match(viewer);
+    assert.ok(watching.watch && !created.watch && !joined.watch && joined.team !== created.team);
+    const pages = [host,guest,viewer];
+    for (const page of pages) await page.evaluate(() => {
+      window.received = [];
+      live.session.link.subscribeComms({onChat:e => received.push(e.text)});
+    });
+    await host.evaluate(() => {
+      live.session.link.sendChat("All players",0);
+      live.session.link.sendChat("Team only",1);
+      live.session.link.useAbility();
+    });
+    await Promise.all(pages.map(page => page.waitForFunction(() => received.includes("All players"))));
+    const pair = [host,guest];
+    for (const page of pair) assert.ok(await page.evaluate(() => live.session.voice.enableVoice(true)));
+    await host.evaluate(() => live.session.voice.setPushToTalk(true));
+    await Promise.all(pair.map(page => page.waitForFunction(() => live.session.voice.quality?.nat === "direct" ||
+      live.session.voice.quality?.nat === "relay")));
+    const peers = await Promise.all(pages.map(page => page.evaluate(() => ({
+      chat:received, connection:live.session.link.status, voice:live.session.voice?.quality,
+      participants:live.session.voice ? [...live.session.voice.participants] : [],
+    }))));
+    assert.deepEqual(peers.map(p => p.chat.includes("Team only")), [true,false,false]);
+    assert.ok(peers[0].participants.includes(joined.id) && peers[1].participants.includes(created.id));
+    for (const page of pages) await page.context().close();
+    const quick = await open("Falcon");
+    await quick.locator("#quick").click();
+    const quickPlay = await match(quick);
+    await quick.context().close();
+    const owner = await open("Lark"), privateRoom = await create(owner,"private","depot");
+    const friend = await open("Swift", await owner.evaluate(() => live.session.link.invite()));
+    const privateJoin = await match(friend);
+    assert.ok(privateJoin.map === "depot" && privateJoin.players === 2);
+    const json = JSON.stringify({ chromium:browser.version(), created, joined, watching, peers, quickPlay, privateRoom, privateJoin, errors },null,2);
+    if (flag("--report")) fs.writeFileSync(after("--report"), json + "\n");
+    console.log(json);
+  } finally { await browser.close(); }
+}
+
+async function portraits(folder) {
+  fs.mkdirSync(folder,{recursive:true});
+  const browser = await launch();
+  try {
+    const page = await lobby(browser,{profile:{name:"Rook"}});
+    const capture = async name => {
+      await page.waitForTimeout(1100);
+      await page.screenshot({path:path.join(folder,name+".jpg"),quality:93});
+    };
+    await capture("lobby");
+    for (const action of ["page:loadout","slot:operator"]) await page.locator('[data-do="'+action+'"]').first().click();
+    await page.mouse.move(905,510);
+    await page.mouse.wheel(0,-830);
+    for (const look of ["vex","kira","brig","nova","ash"]) {
+      if (look !== "vex") await page.locator('[data-do="cycle:look"]').last().click();
+      await capture("operator-"+look);
+    }
+    await page.context().close();
+    for (const [name,width,height] of [["desktop",1440,1000],["mobile",390,844]]) {
+      const gallery = await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
+      listen(gallery,name);
+      await gallery.goto(base);
+      await gallery.evaluate(() => document.fonts.ready);
+      for(let step=0;step<14 && await gallery.locator(".hero-text h1").textContent()!=="Block Zero";step++) {
+        await gallery.locator("#next").click();
+      }
+      await gallery.locator(".vista").evaluate(el => el.decode());
+      await gallery.waitForTimeout(500);
+      const excess = await gallery.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      console.log(name,"horizontal overflow",excess);
+      assert.equal(excess,0);
+      await gallery.screenshot({path:path.join(folder,"gallery-"+name+".jpg"),quality:93});
+      await gallery.context().close();
+    }
+  } finally { await browser.close(); }
+}
+if (flag("--online")) await online();
+if (flag("--portraits")) await portraits(after("--portraits"));
+
 if (flag("--fps") || flag("--load")) await benchmark();
 
 if (flag("--previews")) await previews();

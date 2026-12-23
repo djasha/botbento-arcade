@@ -3,6 +3,7 @@
 // crisp shadow. Without art the same map is drawn from its colliders.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { dressLevel } from "./dressing.js";
 import { MAT } from "./collision.js";
 
 const lum = "dot(%,vec3(.2126,.7152,.0722))";
@@ -202,7 +203,10 @@ function finishSurface(m, key, v, f, industrial) {
       bump+=thread*.075*threadFade;` : ""}
     ${industrial && (key === "paving" || key === "concrete") ? `
       float split=texture2D(uRelief,plane*.19+wash*.015).a;
-      float damp=smoothstep(.12,.29,wash+.76*fleck+.12*pore)*max(0.,wn.y);
+      float damp=smoothstep(.09,.19,wash+.76*fleck+.12*pore)*max(0.,wn.y);
+      vec2 seam=abs(fract((plane+vec2(1.45,.37))/3.4)-.5)*3.4;
+      float joint=1.-smoothstep(.006,.012+pixel,min(seam.x,seam.y));
+      diffuseColor.rgb*=1.-.56*joint*max(0.,wn.y);
       diffuseColor.rgb*=1.-.49*split-.28*damp;
       roughnessFactor=mix(roughnessFactor,.17,damp);
       bump*=1.-damp;` : ""}
@@ -461,16 +465,19 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
   return m;
 }
 
-function skyDome(map, sunDir, manifest) {
-  const u = { map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
+function skyDome(map, sunDir, manifest, clouds) {
+  const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
     vertexShader: "varying vec3 d;void main(){d=normalize((modelMatrix*vec4(position,0.)).xyz);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(d*10.,1.);gl_Position=p.xyww;}",
-    fragmentShader: /* glsl */`uniform sampler2D map;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
+    fragmentShader: /* glsl */`uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;
-          ${manifest.skyline ? "v=.20+.8*v;" : ""}
+          float skyV=${manifest.skyline ? ".37+.63*v" : "v"};
+          v=mix(${manifest.skyline ? ".395" : ".216"},1.,v);
           vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,clamp(v,.004,.998));
-          c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;float m=dot(c,vec3(.333));c=c/(1.27-.34*m)*1.08;c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.18);}
+          c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;vec3 weather=textureGrad(clouds,vec2(uv.x,clamp(skyV,.004,.998)),vec2(.0004,0.),vec2(0.,.0008)).rgb;
+          c=mix(c,weather,smoothstep(.015,.28,h)*${manifest.skyline ? ".94" : ".83"});
+          float m=dot(c,vec3(.333));c=c/(1.27-.34*m)*1.08;c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.18);}
         else{c=mix(vec3(.95,.72,.50),top*1.5,pow(clamp(h*1.5+.05,0.,1.),.55));}
         float s=max(dot(n,sun),0.);
         c*=mix(vec3(.82,.93,1.06),vec3(1.05,.62,.32),pow(s,4.));
@@ -597,6 +604,97 @@ const airFragment = /* glsl */`
     }
   }`;
 
+// Terrain, towers and power lines are shared by the three arenas. Keep these
+// nodes out of the collision map, contact pass and dynamic shadow map.
+function addVista(source, group, manifest, sunDir, facades) {
+  const id = manifest.id, city = id === "skydeck", yard = id === "depot";
+  const ridge = new THREE.Group(), buildings = source.getObjectByName(id).clone();
+  buildings.renderOrder = 7;
+  buildings.material = new THREE.ShaderMaterial({
+    uniforms: { plates: {value:facades}, sunDir: { value: sunDir }, dusk: { value: city ? 1 : 0 } },
+    vertexShader: `attribute vec4 color; varying vec3 tint, p, n;
+      void main(){p=(modelMatrix*vec4(position,1.)).xyz;
+        n=normalize(mat3(modelMatrix)*normal);tint=color.rgb;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    fragmentShader: `varying vec3 tint,p,n;uniform vec3 sunDir;uniform float dusk;uniform sampler2D plates;
+      void main(){
+        vec3 v=normalize(p-cameraPosition);
+        float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r);
+        vec3 reflection=reflect(v,n);
+        float fresnel=pow(1.-abs(dot(v,n)),3.);
+        float streak=fract(sin(floor((p.x+p.z)*4.17))*285.81);
+        vec3 wall=tint*tint*(vec3(.52,.56,.73)+direct*vec3(1.41,1.12,.74))*(.83+.17*streak);
+        wall*=.71+.29*smoothstep(1.,8.,p.y);
+        vec3 windowColor=mix(vec3(.024,.052,.089),vec3(.36,.48,.62),smoothstep(-.2,.66,reflection.y));
+        windowColor+=vec3(.95,.63,.42)*(fresnel*.4+pow(max(dot(reflection,sunDir),0.),42.)*.8);
+        vec3 c=mix(wall,windowColor,glass);
+        if(dusk>.5&&abs(n.y)<.5&&(glass>.5||tint.r>.94)){
+          vec2 axis=abs(n.x)>.7?p.zy:p.xy;
+          float block=mod(floor((p.x*n.x+p.z*n.z)*.21)+24.,5.);
+          vec2 tile=fract(axis/vec2(9.55,9.28));
+          vec4 plate=texture2D(plates,vec2((block+.008+tile.x*.984)*.2,tile.y));
+          vec3 interiors=plate.rgb*vec3(.77,1.1,1.66);
+          float occupancy=fract(sin(dot(floor(axis/vec2(1.76,2.88)),vec2(42.77,7.28)))*1732.);
+          if(occupancy>.82)interiors+=vec3(1.05,.68,.29)*smoothstep(.016,.23,plate.g);
+          c=mix(interiors,c,.26+.34*fresnel);
+          if(tint.r>.94)c+=vec3(.59,.34,.14)*(.24+2.*plate.g);
+        }
+        float haze=.045+.18*smoothstep(24.,78.,length(p-cameraPosition));
+        gl_FragColor=vec4(mix(c,mix(vec3(.69,.49,.31),vec3(.46,.37,.51),dusk),haze),1.);
+      }`,
+  });
+  group.add(buildings,ridge);
+  ridge.scale.y = city ? .46 : yard ? .76 : 1;
+  if (city) ridge.scale.x = ridge.scale.z = 1.42;
+  ridge.rotation.y = city ? .36 : yard ? -1.13 : 0;
+  const {map,normalMap,roughnessMap} = source.getObjectByName("ridge0").material;
+  for (const t of [map,normalMap,roughnessMap]) {
+    t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4;
+  }
+  // Triplanar projections keep scree and undercuts at the same texel density.
+  const rock = new THREE.ShaderMaterial({
+    uniforms: { stone:{value:map}, relief:{value:normalMap}, arm:{value:roughnessMap},
+      sunDir:{value:sunDir}, tint:{value:new THREE.Color(...(city?[.39,.41,.57]:yard?[.8,.59,.38]:[1.04,.66,.48]))},
+      mist:{value:new THREE.Color(...(city?[.52,.41,.55]:yard?[.78,.54,.37]:[.71,.43,.31]))} },
+    vertexShader: `varying vec3 p,n;
+      void main(){p=(modelMatrix*vec4(position,1.)).xyz;
+        n=normalize(normal*inverse(mat3(modelMatrix)));
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    fragmentShader: `varying vec3 p,n;uniform vec3 sunDir,tint,mist;
+      uniform sampler2D stone,relief,arm;
+      vec3 projectRock(sampler2D tex,vec3 q,vec3 w){
+        return texture2D(tex,q.zy).rgb*w.x+texture2D(tex,q.xz).rgb*w.y+texture2D(tex,q.xy).rgb*w.z;
+      }
+      void main(){
+        vec3 N=normalize(n),w=pow(abs(N),vec3(5.));
+        w/=max(.0001,w.x+w.y+w.z);
+        vec3 q=p*vec3(.067,.083,.067);
+        q.y+=sin(.084*p.x)*.11+cos(p.z*.18)*.082;
+        vec3 base=projectRock(stone,q,w);
+        vec2 dn=projectRock(relief,q,w).xy*2.-1.;
+        vec2 mask=projectRock(arm,q,w).rg;
+        vec3 bump=vec3((w.z+w.y)*dn.x,(w.x+w.z)*dn.y,w.x*dn.x+w.y*dn.y);
+        N=normalize(N+bump*.87);
+        vec3 ray=p-cameraPosition;
+        float dist=length(ray),face=max(0.,dot(N,sunDir)),sun=max(0.,dot(normalize(ray),sunDir));
+        float shelf=sin(p.y*1.65+.82*sin(p.x*.18)+.28*cos(p.z*.35));
+        float wash=mix(.72,1.15,smoothstep(-.68,.3,shelf));
+        vec3 albedo=(base*1.52+.064)*tint*wash;
+        vec3 lit=albedo*(vec3(.36,.42,.61)+vec3(1.4,1.12,.76)*face)*(.24+mask.r*.76);
+        lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-normalize(ray)))),10.)*(1.-mask.g);
+        float fog=.12+.57*smoothstep(70.,355.,dist)+.16*(1.-smoothstep(1.,13.,p.y));
+        vec3 air=mix(mist,vec3(.46,.38,.48),smoothstep(89.,297.,dist));
+        gl_FragColor=vec4(mix(lit,air+vec3(.51,.29,.09)*pow(sun,5.),fog),1.);
+      }`,
+  });
+  for (const key of ["ridge0","ridge1"]) {
+    const layer=source.getObjectByName(key).clone();
+    layer.renderOrder=key==="ridge0"?8:9; layer.material=rock;
+    ridge.add(layer);
+  }
+  return () => { rock.dispose(); buildings.material.dispose(); };
+}
+
 export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, shadows = true }) {
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
   const live = Boolean(renderer?.getContext), sunDir = new THREE.Vector3(...manifest.sun.dir).normalize(), owned = [];
@@ -608,8 +706,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   const shadowLimit = reach < 30 ? 2560 : 4096;
   sun.castShadow = shadows; sun.shadow.mapSize.setScalar(high ? shadowLimit : 2048); sun.shadow.bias = -.00035; sun.shadow.normalBias = .022; sun.shadow.radius = 1.6;
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.haze.density);
-  const dome = skyDome(art?.sky ?? null, sunDir, manifest); group.add(dome);
+  const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.clouds); group.add(dome);
 
+  const releaseVista = art?.vista && addVista(art.vista,group,manifest,sunDir,art.facades);
+  const releaseProps = art?.props && dressLevel(group, art.props, manifest.id);
   const glow = { value: 9 }, breeze = { value: 0 };
   // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
   const kit = Boolean(art?.light && high && manifest.uvScale === 32);
@@ -721,6 +821,6 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (!sun.shadow.map || time - lastShadow >= 1/60) { lastShadow = time; sun.shadow.needsUpdate = true; }
       breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
     setShadows(on, size = 4096) { sun.shadow.needsUpdate = true; size = Math.min(size, shadowLimit); sun.castShadow = on; if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
-    dispose() { relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
+    dispose() { releaseProps?.(); releaseVista?.(); relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
   };
 }

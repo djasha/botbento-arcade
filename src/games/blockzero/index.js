@@ -15,16 +15,22 @@ import { createLive as startLive } from "./live.js";
 export { meta, createSimulation, botPolicy };
 const art = new Map(), shared = { settings: null, sound: null };
 
+const enhanced = preset => preset === "high" || preset === "ultra";
+async function prepareLighting(preset) {
+  if (canStream() && enhanced(preset) && !shared.lighting) {
+    shared.lighting = await Object.values(import.meta.glob("./quality.js"))[0]();
+  }
+}
 export async function prepare() {
   if (offline() || art.has("testsite")) return;
   let saved = null; try { saved = JSON.parse(localStorage.getItem("blockzero.profile.v1") || "null"); } catch { /* A first visit has no profile. */ }
-  const world = mapWorld("testsite"); const [scene] = await Promise.all([loadMapArt("testsite", world.manifest), prepareAssets(saved?.loadout)]); art.set("testsite", scene);
+  const world = mapWorld("testsite"); const [scene] = await Promise.all([loadMapArt("testsite", world.manifest), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]); art.set("testsite", scene);
 }
 
 export function createGame({ scene, camera, renderer, setDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
   const map = options.map ?? "testsite", world = mapWorld(map), settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
   const high = preset === "auto" ? quality !== "low" : preset !== "low";
-  const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: art.get(map) ?? null, pack: assets(), settings, high, reducedMotion });
+  const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: art.get(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
   let mode = "ready", hud = null, feed = null; const voice = shared.sound, audible = options.audible ?? (() => true), root = typeof document !== "undefined" && renderer?.domElement?.closest?.(".stage");
   const sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound: voice ? () => {} : sound, map });
   const queue = [];
@@ -59,7 +65,7 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
     root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
     ranked() { if (current !== "testsite") { current = "testsite"; rebuild({ map: current }); } ranked(); },
     async useMap(id) {
-      const changed = id !== current || graphics !== profile.data.settings.graphics; if (!changed) return; await loadMap(id, fileUrl);
+      const changed = id !== current || graphics !== profile.data.settings.graphics; if (!changed) return; await Promise.all([loadMap(id, fileUrl),prepareLighting(profile.data.settings.graphics)]);
       if (canStream() && !art.has(id)) art.set(id, await loadMapArt(id, mapWorld(id).manifest)); current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
     },
   });

@@ -137,8 +137,13 @@ export function movePlayer(p,input,map) {
   }
   p.slide=Math.max(0,(p.slide|0)-1);
   p.slideCooldown=Math.max(0,(p.slideCooldown|0)-1);
-  p.crouch=!!(buttons&B.crouch || p.slide) ||
-    (p.crouch && clearance(map,p.x,p.y,p.z,1.8)<0);
+  // Keep the same jump windows in directory rooms and client prediction.
+  p.grace=p.grounded ? .11 : Math.max(0,(p.grace||0)-1/HZ);
+  p.buffer=(edges&B.jump) ? .12 : Math.max(0,(p.buffer||0)-1/HZ);
+  const jump=p.buffer>0 && p.grace>0 && clearance(map,p.x,p.y,p.z,1.8)>=0;
+  if (jump) p.slide=p.grace=p.buffer=0;
+  p.crouch=!jump && (!!(buttons&B.crouch || p.slide) ||
+    (p.crouch && clearance(map,p.x,p.y,p.z,1.8)<0));
   const h=p.crouch?1.2:1.8;
   const weapon=weapons[input.weaponSlot??p.weapon];
   const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
@@ -152,7 +157,7 @@ export function movePlayer(p,input,map) {
   if (floor>=0) p.z=z;
   else floor=clearance(map,p.x,p.y,p.z,h);
   floor=Math.max(0,floor);
-  if (edges&B.jump && p.grounded && !p.crouch) p.vy=5.7;
+  if (jump) p.vy=5.7;
   p.vy=(p.vy||0)-17/HZ;
   let y=p.y+p.vy/HZ;
   if (p.vy>0) {
@@ -540,7 +545,7 @@ export class FpsRoom {
         }
       }
     }
-    p.hp=100; p.stimEnd=0; p.stim=false; p.crouch=false; p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
+    p.hp=100; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
     p.grounded=!this.br; p.yaw=this.map.id==="testsite"?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
     p.weapon=p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
     p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.target=null; p.uavUntil=0;

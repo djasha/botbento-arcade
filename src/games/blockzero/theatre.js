@@ -26,7 +26,7 @@ export const verticalFov = (degrees, aspect) => {
   return Math.atan(Math.min(t * 9 / 16, t * 1.12 / Math.max(.4, aspect))) * 360 / Math.PI * (aspect < 1 ? 1.18 : 1);
 };
 
-export function createTheatre({ stage, world, art = null, pack = null, settings = {}, high = true, reducedMotion = false }) {
+export function createTheatre({ stage, world, art = null, pack = null, settings = {}, lighting, high = true, reducedMotion = false }) {
   const { scene, camera, renderer } = stage, { manifest, collision } = world, rig = lightRig(), live = Boolean(renderer?.getContext);
   const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
@@ -34,7 +34,8 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
-  const post = createPost({ renderer, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
+  const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
+  const post = createPost({ renderer, lighting, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
   camera.sunDir = map.sunDir; if (post) { post.uniforms.uExposure.value = .5 * manifest.exposure; stage.setDraw(post); }
   if (live) { renderer.shadowMap.enabled = settings.shadows !== false; renderer.shadowMap.autoUpdate = true; }
 
@@ -111,7 +112,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     for (let i = 0; i < e.rays.length; i++) {
       const r = e.rays[i];
       if (i < 3 && (!own || e.shot % 2 === 0 || e.rays.length > 1)) fx.tracer(x, y, z, r.x, r.y, r.z, foe ? 0 : 1, e.quiet ? .35 : own ? .55 : 1);
-      if (r.kind === "wall" && marks-- > 0) fx.impact(r, e.rays.length > 1 ? .7 : 1);
+      if (r.kind === "wall" && marks-- > 0) fx.impact(detail?.surface(r) ?? r, e.rays.length > 1 ? .7 : 1);
       if (foe && !own && !whizz) whizz = passage(e, r);
     }
     if (whizz) extra.push(whizz);
@@ -222,7 +223,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
       sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
       scope = s.scoped ? clamp((o.ads - .82) / .18) : 0;
-      Object.assign(view, { gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.climb,
+      Object.assign(view, { utility:p.utility, gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.climb,
         blocked: spot.blocked, lookX: sway.x, lookY: sway.y, strafe: (o.vx * right.x + o.vz * right.z), shade: spot.shade, indoor: ear.indoor, visible: true, mag: p.guns[p.gun].mag, time: clock });
       if (p.slide > 0 && Math.random() < dt * 34) fx.dust(p.x, p.y, p.z, 1, .42);
     } else view.visible = false;
@@ -230,6 +231,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     tuck(); const settle = 1 - Math.exp(-dt * 12); for (const o of list) o.blocked = (o.blocked ?? 0) + ((o.wall ?? 0) - (o.blocked ?? 0)) * settle;
     ops.update(list, dt, clock, { hidden: first ? me : -1, ffa: !match.rules.teams, view: p?.team, camera, low: !high });
     fx.update(dt, { list: match.frags, strikes: match.strikes, place: ops.extra });
+    detail?.update();
     map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
     hurtGlow = Math.max(0, hurtGlow - dt * 1.7); boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
     if (post) { const u = post.uniforms, low = p?.alive ? clamp(1 - p.hp / 45) : 0; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? low : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
@@ -241,14 +243,30 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     /** Screen position of a world point in CSS pixels, or null when behind. */
     project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },
     /** Compiles everything a match can show, without holding up the page. */
-    async warm() { if (!live || !post) return; renderer.setRenderTarget(post.target); const jobs = [renderer.compileAsync(scene, camera), renderer.compileAsync(hands.scene, hands.camera)]; renderer.setRenderTarget(null); await Promise.all(jobs); },
+    async warm() {
+      if (!live || !post) return;
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(post.target);
+      let jobs;
+      try {
+        if (renderer.extensions.has("KHR_parallel_shader_compile")) {
+          jobs = [renderer.compileAsync(scene, camera), renderer.compileAsync(hands.scene, hands.camera)];
+        } else {
+          renderer.compile(scene, camera);
+          renderer.compile(hands.scene, hands.camera);
+        }
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+      if (jobs) await Promise.all(jobs);
+    },
     /** For devices that cannot keep up: 1 calms the shadows, 2 gives up bloom and edge smoothing. */
     ease(level) { if (live) { map.setShadows(settings.shadows !== false, level > 1 ? 1024 : 2048); if (level > 1) post?.lighten(); } },
     /** New guns or skins arrived, or the loadout changed. */
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : high ? 2560 : 1536); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
-    dispose() { if (post) stage.setDraw(null); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
+    dispose() { if (post) stage.setDraw(null); detail?.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };
 }
 export { STAND, SLIDE, WEAPONS };

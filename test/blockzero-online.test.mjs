@@ -108,3 +108,20 @@ test("nobody runs faster than time", async () => {
   let gone = 0, x = seat.p.x, z = seat.p.z; await net.run(3, () => { for (let i = 0; i < 3; i++) { a.step(command(-Math.PI / 2, BTN.sprint, { moveZ: 1 })); a.match.drain(); } gone += Math.hypot(seat.p.x - x, seat.p.z - z); x = seat.p.x; z = seat.p.z; });
   assert.ok(gone < 7.9 * 3.7, gone + " m in 3 s"); a.close();
 });
+
+test("directory codes use the snapshot room and carry the operator and full gun selection", async t => {
+  const { createDirectorySession } = await import("../src/games/blockzero/directory-match.js");
+  const room = "bz_me_" + "a".repeat(32);
+  const server = new LiveRoom({room, map:"depot", mode:"tdm"});
+  assert.equal(server.world, null);
+  assert.equal(server.layout.id, "depot");
+  const session = await createDirectorySession({world, profile:{look:4,loadout:{primary:"heron",secondary:"magnum"}},
+    mode:"tdm",map:"testsite",room,playerName:"Archer",voiceMode:"off",hash:""});
+  t.after(() => session.close());
+  const p = session.match.byId(session.id);
+  assert.equal(session.match.goal,50);
+  assert.equal(p.look,4);
+  assert.equal(p.guns[0].id,"heron");
+  assert.equal(p.guns[1].id,"magnum");
+  assert.equal(p.name,"Archer");
+});

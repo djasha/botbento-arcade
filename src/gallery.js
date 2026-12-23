@@ -72,7 +72,7 @@ function assetImportPayload(id, g, src, label, base = document.baseURI) {
   };
 }
 
-export function showGallery() {
+export function showGallery(spotlights = {}) {
   let focus = featured;
   let gameFilter = "all";
   let assetFilter = "all";
@@ -99,7 +99,7 @@ export function showGallery() {
     </header>
     <section id="games" aria-label="Featured game" tabindex="-1">
       <div class="hero">
-        <img class="vista" fetchpriority="high" alt="" src="${focus.cover}">
+        <img class="vista" fetchpriority="high" alt="" src="${spotlights[focus.id] ?? focus.cover}">
         <div class="spotlight">Spotlight</div>
         <div class="hero-text" aria-live="polite"></div>
         <div class="hero-nav"><span class="position"></span>${iconBtn("back", "Previous game", "previous")}${iconBtn("next", "Next game", "next")}</div>
@@ -518,7 +518,7 @@ export function showGallery() {
     focus = g;
     updatePosition(visibleGames());
     const img = $(".vista");
-    img.src = g.cover;
+    img.src = spotlights[g.id] ?? g.cover;
     img.alt = g.assetName + " in " + g.title;
     const saved = best(storage, g, "standard");
     const isFav = favorites.has("game:" + g.id);

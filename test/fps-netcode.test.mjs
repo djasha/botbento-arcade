@@ -1071,3 +1071,24 @@ test("indexed movement matches the client at cell boundaries and with temporary 
     }
   }
 });
+
+test("directory movement buffers landings, tolerates a missed ledge and lets a jump cancel a slide",()=>{
+  const floor={width:30,depth:30,boxes:[]};
+  const body=()=>({x:0,y:0,z:0,grounded:true,vy:0});
+  const p=body();
+  movePlayer(p,{buttons:w.BUTTONS.sprint|w.BUTTONS.crouch,moveX:1},floor);
+  assert.ok(p.slide);
+  movePlayer(p,{buttons:w.BUTTONS.crouch|w.BUTTONS.jump},floor);
+  assert.ok(p.vy>0 && !p.crouch && !p.slide);
+  const q={...body(),grounded:false,y:.06,vy:-2};
+  movePlayer(q,{buttons:w.BUTTONS.jump},floor);
+  assert.ok(q.grounded);
+  movePlayer(q,{},floor);
+  assert.ok(q.vy>0 && !q.grounded);
+  for(const n of [2,5]) {
+    const ledge={...body(),y:1};
+    times(n,()=>movePlayer(ledge,{},floor));
+    movePlayer(ledge,{buttons:w.BUTTONS.jump},floor);
+    assert.equal(ledge.vy>0,n===2);
+  }
+});

@@ -7,7 +7,7 @@ const curve = /* glsl */`
   // Fitted filmic curve with a neutral shoulder that keeps coral and teal saturated.
   vec3 film(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.51+.03), b=x*(x*2.43+.59)+.14; return clamp(a/b,0.,1.); }`;
 
-export function createPost({ renderer, camera, scenes, high, settings }) {
+export function createPost({ renderer, camera, scenes, high, settings, lighting }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: high && settings.graphics === "ultra" ? 4 : 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -77,18 +77,21 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
+  const ao = lighting?.ambientOcclusion(scenes.world,camera);
   const size = new THREE.Vector2();
   function resize() {
     renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
     let w = size.x, h = size.y; for (const c of chain) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); c.setSize(w, h); }
+    ao?.resize(target.width,target.height);
     u.uAspect.value = size.x / Math.max(1, size.y);
   }
   const before = { auto: renderer.autoClear, tone: renderer.toneMapping, info: renderer.info.autoReset };
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
   function draw() {
     renderer.info.reset(); renderer.autoClear = false;
-    renderer.setRenderTarget(target); renderer.clear();
+    renderer.setRenderTarget(ao?.source ?? target); renderer.clear();
     renderer.render(scenes.world, camera);
+    ao?.render(renderer,target);
     if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = high; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
     const o = draw.overlay;
     if (o) {
@@ -109,5 +112,5 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
   }
   resize();
   return Object.assign(draw, { uniforms: u, target, resize, overlay: null, lighten() { high = false; target.dispose(); target.samples = 0; },
-    dispose() { target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { ao?.dispose(); target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

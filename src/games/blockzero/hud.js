@@ -281,7 +281,8 @@ export function createHud(root,{label,touch,on={}}) {
     let mine=v.score[v.team],theirs=v.score[1-v.team];
     if(v.ffa) { mine=v.ranking.find(p=>p.id===v.me)?.kills??0; theirs=v.ranking.find(p=>p.id!==v.me)?.kills??0; }
     text(left,mine); text(right,theirs); bar(race.firstElementChild,mine/v.goal); bar(race.lastElementChild,theirs/v.goal);
-    text(mode,(MODES[v.mode]?.short||v.mode)+"  ·  First to "+v.goal);
+    text(mode,v.mode==="br" ? v.survivors+" alive  ·  "+(v.outside ? v.outside+" m to safety" : "In zone")
+      : (MODES[v.mode]?.short||v.mode)+"  ·  First to "+v.goal);
     visible(zone,z); visible(marker,z?.visible);
     if(z) {
       const color=z.contested||z.owner<0?amber:z.owner===v.team?teal:coral;

@@ -27,7 +27,8 @@ async function openArcade() {
     }
   }else{
     const {showGallery}=await import("./gallery.js");
-    showGallery();
+    // The spotlight supplies a title, so use artwork without the cover wordmark.
+    showGallery({ blockzero: "./blockzero/poster.webp" });
   }
 }
 openArcade().catch(error=>{

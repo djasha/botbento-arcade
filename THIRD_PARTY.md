@@ -75,10 +75,131 @@ The Ironroad interceptor, freight train, bridges, canyon and refinery are origin
 
 *Block Zero* (`public/blockzero/`) uses these Poly Haven assets under CC0 1.0, resized, tinted and repacked:
 
-- Textures: `asphalt_02`, `concrete_floor_worn_001`, `concrete_pavement`, `corrugated_iron_02`, `fabric_pattern_07`, `gravelly_sand`, `grey_roof_tiles`, `herringbone_parquet`, `laminate_floor_02`, `long_white_tiles`, `oak_wood_planks`, `patio_tiles`, `sparse_grass`, `weathered_planks`, `white_planks_clean`, `white_stucco`.
-- Models: `ammo_box`, `barrel_03`, `cardboard_box_01`, `concrete_road_barrier_02`, `covered_car`, `dining_table`, `drawer_cabinet`, `exterior_aircon_unit`, `fire_hydrant`, `metal_office_desk`, `metal_tool_chest`, `metal_trash_can`, `mid_century_lounge_chair`, `modern_arm_chair_01`, `modern_coffee_table_01`, `modern_coffee_table_02`, `modern_wooden_cabinet`, `outdoor_table_chair_set_01`, `plastic_crate_01`, `portable_generator`, `potted_plant_01`, `potted_plant_02`, `quiver_tree_01`, `quiver_tree_02`, `rock_07`, `rock_09`, `sofa_02`, `sofa_03`, `television_02`, `wild_rooibos_bush`, `wooden_military_crate`, `wooden_picnic_table`.
+- Textures: `denim_fabric_05`, `fabric_leather_01`, `metal_plate_02`, `rusty_painted_metal`, `cliff_side`, `sandy_gravel_02`, `brushed_concrete`, `asphalt_02`, `concrete_floor_worn_001`, `concrete_pavement`, `corrugated_iron_02`, `fabric_pattern_07`, `gravelly_sand`, `grey_roof_tiles`, `herringbone_parquet`, `laminate_floor_02`, `long_white_tiles`, `oak_wood_planks`, `patio_tiles`, `sparse_grass`, `weathered_planks`, `white_planks_clean`, `white_stucco`.
+- Models: `ammo_box`, `barrel_03`, `cardboard_box_01`, `concrete_road_barrier_02`, `flood_lights`, `namaqualand_boulder_03`, `old_tyre`, `rock_face_02`, `dining_table`, `drawer_cabinet`, `exterior_aircon_unit`, `fire_hydrant`, `metal_office_desk`, `metal_tool_chest`, `metal_trash_can`, `mid_century_lounge_chair`, `modern_arm_chair_01`, `modern_coffee_table_01`, `modern_coffee_table_02`, `modern_wooden_cabinet`, `outdoor_table_chair_set_01`, `plastic_crate_01`, `portable_generator`, `potted_plant_01`, `potted_plant_02`, `quiver_tree_01`, `rock_07`, `rock_09`, `sofa_02`, `sofa_03`, `television_02`, `wild_rooibos_bush`, `wooden_military_crate`, `wooden_picnic_table`.
 - Weapons: `service_pistol` (M9) and [`bolt_action_rifle_7_62`](https://polyhaven.com/a/bolt_action_rifle_7_62) (Scout).
-- Sky: `kloppenheim_06_puresky` in the game, [`the_sky_is_on_fire`](https://polyhaven.com/a/the_sky_is_on_fire) on the cover.
+- Environment lighting uses Goegap, Shanghai Riverside and Homecoming Center Rooftop. The visible skies also blend in [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Industrial Sunset 02](https://polyhaven.com/a/industrial_sunset_02) and [Sunset JHB Central](https://polyhaven.com/a/sunset_jhbcentral).
+
+### Block Zero field equipment and backdrops
+
+The following assets were adapted from the Arcade asset catalog at `3350d75`. Changes include selecting individual kit pieces, scaling, simplifying geometry, cropping and repacking textures, replacing markings, recoloring fabrics and adding original equipment. The character build retargets the original Rocketbox files to one shared skeleton. The Microsoft license appears below.
+
+| Asset | Author | License | Source |
+|---|---|---|---|
+| Arabic Palmtree | gelmi.com.br | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/arabic-palmtree-d76f0654b92d4cf994b528555525219b |
+| Asphalt 02 | Rob Tuytel | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/asphalt_02 |
+| Barrel_01 | Jorge Camacho | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/Barrel_01 |
+| Bolt Action Rifle 7.62 | Mateusz Sadek | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/bolt_action_rifle_7_62 |
+| Brushed Concrete  | Dario Barresi, Dimitrios Savva | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/brushed_concrete |
+| Burned-out Cars | Renafox | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/burned-out-cars-701066df6b914fd08318524c7ccd96a7 |
+| Classic Shipping Container (Free/Gameready) | Sebastian Webster | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/classic-shipping-container-freegameready-772f4be391a245f699c54e6cf157c58d |
+| Cliff Side | James Ray Cock, Jenelle van Heerden, Dario Barresi | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/cliff_side |
+| Combat Knife | Aver1 | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/combat-knife-5969d3423b6d42428d2f396441d99243 |
+| Concrete Road Barrier 02 | Amal Kumar | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/concrete_road_barrier_02 |
+| Corrugated Iron 02 | Jenelle van Heerden, Sergej Majboroda | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/corrugated_iron_02 |
+| Exterior Aircon Unit | Monsta3D | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/exterior_aircon_unit |
+| Facade 021 A | ambientCG (Lennart Demes) | [CC0-1.0](https://docs.ambientcg.com/license/) | https://ambientcg.com/a/Facade021A |
+| Facade 022 A | ambientCG (Lennart Demes) | [CC0-1.0](https://docs.ambientcg.com/license/) | https://ambientcg.com/a/Facade022A |
+| Facade 023 A | ambientCG (Lennart Demes) | [CC0-1.0](https://docs.ambientcg.com/license/) | https://ambientcg.com/a/Facade023A |
+| Facade 024 A | ambientCG (Lennart Demes) | [CC0-1.0](https://docs.ambientcg.com/license/) | https://ambientcg.com/a/Facade024A |
+| Facade 025 A | ambientCG (Lennart Demes) | [CC0-1.0](https://docs.ambientcg.com/license/) | https://ambientcg.com/a/Facade025A |
+| Flashbang grenade | Nikolay Kudrin | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/flashbang-grenade-2799b0b859c74db6ae8752fdc6bb4c04 |
+| Flood Lights | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/flood_lights |
+| Forklift Truck | louis-muir | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/forklift-truck-060f3f8bc7de4e6ca2f348d414702e9d |
+| Freight shipping container - Rusted | Sousinho | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/freight-shipping-container-rusted-2b787d1a02174d0bbca9eac34eb3a486 |
+| Generic civil service vehicles pack | Comrade1280 | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465 |
+| Goegap | Greg Zaal | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/goegap |
+| Homecoming Center Rooftop | Dario Barresi | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/homecoming_center_rooftop |
+| Kamaz 5330 | Brout | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/kamaz-5330-e86a62f4b8c84e03b2c6e32c51474bc7 |
+| M18 Smoke Grenade | Vanillatography | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/m18-smoke-grenade-46343925ad0e47cf927e66da7953c372 |
+| MD '84 Armored - Low poly model | Daniel Zhabotinsky | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/md-84-armored-low-poly-model-26e809cce40e4359a3199649f12ef295 |
+| Military Truck | Raphael Escamilla | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/military-truck-d3a85af5faef4fddb217b3fce073614c |
+| Military_Female_01 | Microsoft Corporation (Rocketbox) | [MIT](https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE) | https://github.com/microsoft/Microsoft-Rocketbox/blob/master/Assets/Avatars/Professions/Military_Female_01/Export/Military_Female_01.fbx |
+| Military_Male_01 | Microsoft Corporation (Rocketbox) | [MIT](https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE) | https://github.com/microsoft/Microsoft-Rocketbox/blob/master/Assets/Avatars/Professions/Military_Male_01/Export/Military_Male_01.fbx |
+| Military_Male_04 | Microsoft Corporation (Rocketbox) | [MIT](https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE) | https://github.com/microsoft/Microsoft-Rocketbox/blob/master/Assets/Avatars/Professions/Military_Male_04/Export/Military_Male_04.fbx |
+| Modular Airduct Circular 01 | Riley Queen | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_airduct_circular_01 |
+| Modular Airduct Rectangular 01 | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_airduct_rectangular_01 |
+| Modular Chainlink Fence | James Ray Cock, Amal Kumar | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_chainlink_fence |
+| Modular Electricity Poles | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_electricity_poles |
+| Modular Factory Facade | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_factory_facade |
+| Modular Fire Escape | Juniix | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_fire_escape |
+| Modular Industrial Pipes 01 | Jorge Camacho | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_industrial_pipes_01 |
+| Modular Metal Gutter | Maxim Domnin | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_metal_gutter |
+| Modular Urban Apartments Facade | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/modular_urban_apartments_facade |
+| Mountainside | Dario Barresi, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/mountainside |
+| Namaqualand Boulder 02 | Greg Zaal, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/namaqualand_boulder_02 |
+| Namaqualand Cliff 01 | Jenelle van Heerden, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/namaqualand_cliff_01 |
+| Namaqualand Cliff 02 | Dario Barresi, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/namaqualand_cliff_02 |
+| Old Tyre | MP | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/old_tyre |
+| Overhead Crane | Timothy3D | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/overhead_crane |
+| Portable Generator | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/portable_generator |
+| Quiver Tree 01 | James Ray Cock, Dario Barresi, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/quiver_tree_01 |
+| Rollershutter Window 01 | MP | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/rollershutter_window_01 |
+| SLR AR-15 | AlexFinsher | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/slr-ar-15-429b6ef8516b46dca8992e78c4bf7a55 |
+| SMG-M32 | Frostoise | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/smg-m32-3a5f98f75e804e5888379cbe640cc883 |
+| Sandbags | Evan | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/sandbags-8cda4370170746d393aa311a7c080c50 |
+| Sandy Gravel 02 | Dario Barresi | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/sandy_gravel_02 |
+| Searsia Lucida | James Ray Cock, Jenelle van Heerden | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/searsia_lucida |
+| Security Camera 01 | Alexander Otterbeck, Yann Kervran | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/security_camera_01 |
+| Security Light | Maximilian Schuster | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/security_light |
+| Service Pistol | Mateusz Sadek | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/service_pistol |
+| Shanghai Riverside | Alex Radosnov | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/shanghai_riverside |
+| Shotgun MR-133 (animated) | VITALIY MARUSEV | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/shotgun-mr-133-animated-567b79c2367e4b0d8090a1bafd7cafcc |
+| Shrub 04 | Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/shrub_04 |
+| Utility Box 02 | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/utility_box_02 |
+| Wooden Military Crate | Prabhjinder Singh | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/wooden_military_crate |
+| shotgun animated | DJMaesen | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/shotgun-animated-226237e0f49c4f69a9fc5a78df6a236c |
+| sniper animated | DJMaesen | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/sniper-animated-b48999a250b2433da59f705c371a49b2 |
+| heavy pistol animated | DJMaesen | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/heavy-pistol-animated-b7c78c533ced40cd986c44594b778ed6 |
+| fps smg9 animated | DJMaesen | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/fps-smg9-animated-e77e2cd81dc048b998fd4652da644eb0 |
+
+The four first-person animation reels by DJMaesen were trimmed to reload sequences and resampled as relative arm rotations. The game applies those curves to its shared grip and hand rig.
+
+### Block Zero rendering libraries
+
+Three.js includes the cascaded shadow implementation. The optional High and Ultra presets also use [N8AO](https://github.com/N8python/n8ao) under CC0 1.0, [postprocessing](https://github.com/pmndrs/postprocessing) under the zlib license and [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) under MIT.
+
+MIT License
+
+Copyright (c) 2018 Garrett Johnson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Copyright © 2015 Raoul van Rüschen
+
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use of
+this software.
+
+Permission is granted to anyone to use this software for any purpose, including
+commercial applications, and to alter it and redistribute it freely, subject to
+the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim
+   that you wrote the original software. If you use this software in a product,
+   an acknowledgment in the product documentation would be appreciated but is
+   not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
 
 ## Block Zero weapons, hands, sound and type
 

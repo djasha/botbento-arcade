@@ -12,7 +12,7 @@ TILES = dict(
 )
 CAST = [
     ("Military_Female_01", "Female_Adult_15"),
-    ("Military_Female_02", "Female_Adult_08"),
+    ("Military_Male_04", "Female_Adult_08"),
     ("Military_Male_01", "Male_Adult_15"),
     ("Military_Male_03", "Male_Adult_17"),
 ]

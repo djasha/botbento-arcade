@@ -1,5 +1,6 @@
 // Directory rooms use the 30 Hz snapshot protocol. The renderer still runs its
 // 120 Hz view weapon, movement and effects. Only the room awards hits and kills.
+import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
 import { EVENTS as E, FLAGS as F, HIT_ZONE, OPERATORS } from "../../../worker/fps-protocol.js";
@@ -15,7 +16,7 @@ function build(loadout, operatorId) {
 export function createDirectorySession({ world, profile, ...options }) {
   const { mode, spectate } = options;
   const match = createMatch({ world, mode: mode === "br" ? "ffa" : mode === "domination" ? "hardpoint" : mode,
-    online: true, passive: true, roster: [] });
+    online: true, passive: true, roster: [], goal: modes[mode].goal });
   match.directoryMode = mode;
   const prediction = {}, commands = {}, names = new Map();
   let player = 0, started = false, done = false, pending, link, voice, timeout;
@@ -69,6 +70,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       match.seconds = match.time + s.timeLeftSec;
       match.zone = s.hardpointIdx; match.owner = s.hardpointOwner - 1;
       match.ring = s.ring;
+      match.zoneLeft = 45 - (modes[mode].seconds - s.timeLeftSec) % 45;
       for (const row of s.combatants) {
         let p = match.byId(row.id);
         const mine = row.id === player;
@@ -94,8 +96,12 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (!mine) p.gun = slot;
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
       }
+      if (link.status.state === "spectating") session.spectate = true;
+      if (started && session.spectate && !match.byId(session.id)?.alive) {
+        session.id = match.list.find(p => p.alive)?.id ?? session.id;
+      }
       if (!started && match.list.length) {
-        session.id = player || (match.list.find(p => p.alive) ?? match.list[0]).id;
+        session.id = session.spectate ? (match.list.find(p => p.alive) ?? match.list[0]).id : player;
         if (!match.byId(session.id)) return;
         started = true; clearTimeout(timeout); match.drain(); resolve(session);
       }

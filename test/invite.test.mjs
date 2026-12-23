@@ -143,3 +143,9 @@ test("minimizing suspends the surface and its draft permission until reopened",(
  assert.equal(bridge.hidden,false);assert(bridge.draft("race",token));
  ctl.abort();send(false);assert.deepEqual(states,[false,true]);
 });
+
+test("managed watch links belong to the shooter only",()=>{
+  const hash="#watch=bz_me_"+token+"&map=depot";
+  assert.equal(entryMode(hash,"blockzero").mode,"menu");
+  assert.equal(entryMode(hash,"ironroad").mode,"invalid");
+});

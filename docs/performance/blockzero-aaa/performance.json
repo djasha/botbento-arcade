@@ -1,0 +1,25 @@
+{
+  "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 5050/PCIe/SSE2, OpenGL ES 3.2)",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.0.0 Safari/537.36",
+  "coldLobbyMs": 3352.300000000745,
+  "additionalPlayMs": 276,
+  "window": [
+    1920,
+    1080
+  ],
+  "actors": 12,
+  "chromium": "161.0.8219.4",
+  "measurement": "uncapped RAF, 1px synchronous WebGL readback after draw",
+  "durationMs": 10001.300000000745,
+  "frames": 2668,
+  "fps": 266.76532050831406,
+  "p50Ms": 3.5,
+  "p95Ms": 5.100000001490116,
+  "p99Ms": 6.5,
+  "medianCalls": 63,
+  "medianTriangles": 602962,
+  "buffers": [
+    "1920x1080"
+  ],
+  "errors": []
+}

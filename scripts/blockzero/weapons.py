@@ -731,6 +731,43 @@ def calibrate(name, S, info):
         # handle. The Tern instead rests on the palm like a rifle.
         sockets["support"] = mm(0, 212, 0)
         sockets["left"] = mm(0, 180, 75)
+    if name in ("bx14", "longbow"):
+        # Retire the cast-in front post (it intersects the red dot) and the
+        # original solid rear stock. Keep all moving parts and grip sockets.
+        def keep_face(i,f):
+            if S.part[i] != "body": return True
+            vs=[S.v[k] for k in f]
+            if name=="bx14":
+                return not (.371 < sum(v[1] for v in vs)/3 < .445 and max(v[2] for v in vs) > .093)
+            return min(v[1] for v in vs)>-.135
+        keep=[i for i,f in enumerate(S.f) if keep_face(i,f)]
+        for key in ("f","part","fin","uv"):
+            values=getattr(S,key)
+            setattr(S,key,[values[i] for i in keep])
+        h=Hardware(S)
+        if name=="bx14":
+            h.cyl("steel",407,74,15.6,32,n=16,b=.9)
+            h.box("receiver",404,87,28,42,12,b=2)
+            for j in range(4): h.box("dark",390+j*9.6,95,26,5,5,b=.8)
+            h.pins(14,[(405,84)])
+        else:
+            # Compact skeleton chassis with a curved pad, riser posts, comb,
+            # telescoping spine and a triangulated lower support.
+            h.box("receiver",-125,83,38,51,69,b=7)
+            h.box("steel",-220,78,28,182,31,b=5)
+            h.box("slate",-193,78,39,122,43,b=6)
+            for y in (-253,-180):
+                h.box("steel",y,104,16,13,33,b=2)
+            h.box("dark",-222,119,43,122,19,b=8)
+            h.box("receiver",-237,34,23,145,17,a=21,b=4)
+            h.box("dark",-297,52,34,30,128,b=6)
+            h.box("rubber",-316,52,41,18,137,a=-3,b=7)
+            for j in range(12):
+                h.box("graphite",-326+j*.54,-6+j*10,38,6,4,b=1.5)
+            for side in (-1,1):
+                for i in range(5):
+                    h.box("dark",-231+19*i,78,2.4,11,19,x=side*19,a=-18,b=.8)
+            h.pins(19,[(-118,79),(-289,87)])
     if name == "longbow":
         Hardware(S).box("receiver", 111, 140, 23, 108, 21, b=3)
         sockets["optic"] = mm(0, 111, 150)

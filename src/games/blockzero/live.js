@@ -29,7 +29,7 @@ export function inviteOf(hash) {
  */
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
-  let browser, applying = false, utility = 0;
+  let browser, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
@@ -197,7 +197,11 @@ export function createLive(host) {
   }
   /** One tick of whichever match runs. Returns its events. */
   function advance(drive) {
-    if (net) { net.step(drive ? issue() : null); return match.drain(); }
+    if (net) {
+      net.step(drive && !net.spectate ? issue() : null);
+      if (net.spectate && net.managed) theatre.watch(net.id);
+      return match.drain();
+    }
     if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain();
   }
   function frame(dt) {
@@ -244,6 +248,7 @@ export function createLive(host) {
   // Managed rooms are issued by the directory. A short, manually entered
   // code still goes to the original shared-simulation room.
   async function servers(options) {
+    selectedTeam = options?.team;
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
     const load = Object.values(import.meta.glob("./cloud-lobby.js"))[0];
     if (!load || !url) { lobby.update({ status: "Server browser unavailable in this build." }); return; }
@@ -257,9 +262,13 @@ export function createLive(host) {
           try { profile.change(fromRemote(remote, data)); applySettings(); }
           finally { applying = false; }
         },
-        onJoin: opts => { browser.hide(); return connect({ ...opts, managed: true, team: options?.team }); },
+        onJoin: opts => { browser.hide(); return connect({ ...opts, managed: true, team: selectedTeam }); },
       });
+      // subscribe immediately publishes local defaults. Wait for an actual
+      // edit before sending a patch, or those defaults overwrite the cloud.
+      let initial = true;
       profile.subscribe(d => {
+        if (initial) { initial = false; return; }
         if (applying) return;
         const patch = toRemote(d);
         patch.builds.push(...browser.sync.profile.builds.slice(1));

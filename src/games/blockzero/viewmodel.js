@@ -6,9 +6,14 @@ import { buildGun } from "./gunmodel.js";
 import { createHands, facing, SHAPES } from "./hands.js";
 import { lightRig } from "./world.js";
 import { tintOf } from "./operators.js";
+import { armMotion } from "./arm-motion.js";
 import { armOf, isPistol } from "./arms.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = t => { t = clamp(t); return t * t * (3 - 2 * t); }, bump = (t, a, b, c, d) => ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c)));
+function armAngle(track, phase) {
+  const t=clamp(phase)*32, i=Math.min(31, Math.floor(t));
+  return (track[i]+(track[i+1]-track[i])*(t-i))*.001;
+}
 class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = this.v = 0; } step(to, dt) { const n = Math.max(1, Math.ceil(dt / .008)); dt /= n; for (let i = 0; i < n; i++) { this.v += ((to - this.x) * this.k - this.v * this.c) * dt; this.x += this.v * dt; } return this.x; } }
 
 export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
@@ -18,9 +23,27 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   if (high) { const c = sun.shadow.camera; sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .0012; sun.shadow.radius = 2.5; c.left = c.bottom = -.52; c.right = c.top = .52; c.near = .1; c.far = 3; c.updateProjectionMatrix(); }
   if (!environment) scene.add(new THREE.HemisphereLight(0xbfd6ff, 0xb08a60, 1.4));
   const own = [], hands = createHands({ pack, rig, root }), { left, right } = hands;
-  const frag = pack?.attachments?.getObjectByName("frag")?.clone(true) ?? new THREE.Mesh(new THREE.SphereGeometry(.032, 12, 10), new THREE.MeshStandardMaterial({ color: 0x4c5a50 })), knife = pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
+  function tool(name, length, axis, turn, offset=0) {
+    const part = pack?.gear?.getObjectByName(name);
+    if (!part) return null;
+    pack.gear.updateMatrixWorld(true);
+    const shape = part.geometry.clone(), pos = shape.attributes.position;
+    const vertices = new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3);
+    for(let i=0;i<pos.count;i++) vertices.setXYZ(i,pos.getX(i),pos.getY(i),pos.getZ(i));
+    shape.setAttribute("position",vertices).applyMatrix4(part.matrixWorld);
+    shape.computeBoundingBox();
+    const s=length/shape.boundingBox.getSize(V())[axis];
+    shape.center().scale(s,s,s);
+    if (axis==="x") shape.rotateY(turn);
+    else if (axis==="z") shape.rotateX(turn);
+    shape.translate(0,0,offset);
+    own.push(shape);
+    return new THREE.Mesh(shape,part.material);
+  }
+  const stun=tool("flashbang",.149,"y",0), smoke=tool("smoke_grenade",.151,"z",-Math.PI/2);
+  const grenade = pack?.attachments?.getObjectByName("frag")?.clone(true) ?? new THREE.Mesh(new THREE.SphereGeometry(.032, 12, 10), new THREE.MeshStandardMaterial({ color: 0x4c5a50 })), knife = tool("combat_knife",.282,"x",Math.PI/2,-.072) ?? pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
   const shell = new THREE.Group(); for (const [r, len, z, look] of [[.0092, .046, -.008, { color: 0xb5392b, roughness: .55 }], [.0098, .014, .022, { color: 0xc79a4a, roughness: .3, metalness: .9 }]]) { const g = new THREE.CylinderGeometry(r, r, len, 18).rotateX(Math.PI / 2).translate(0, 0, z), mat = new THREE.MeshStandardMaterial(look); own.push(g, mat); shell.add(new THREE.Mesh(g, mat)); }
-  for (const o of [frag, knife, shell]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
+  for (const o of [grenade, stun, smoke, knife, shell].filter(Boolean)) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
   // Muzzle flash: crossed star cards that share one additive material.
   const flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { a: { value: 0 }, s: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=smoothstep(1.,.0,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
@@ -95,6 +118,16 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       if (arm.action === "pump" && bolt && s.shot < .72 && !(k > 0)) { pump = bump(s.shot, .20, .33, .38, .52); bolt.position.z += pump * .085; R.x += pump * .06; R.z -= pump * .05; P.y -= pump * .008; }
       let work = 0; if (arm.action === "bolt" && bolt && s.shot < 1.1 && !(k > 0) && view.mag > 0) { work = bump(s.shot, .28, .42, .78, .94); const pull = bump(s.shot, .42, .54, .58, .72); bolt.rotation.z = work * 1.0; bolt.position.z += pull * .075; R.z += work * .16 * (1 - ads * .4); P.y -= work * .010; }
 
+      // The source clips drive wrist roll and lift. Apply the offsets
+      // before solving both hands so the fingers stay on the weapon.
+      if (k > 0) {
+        const clip = armMotion[arm.action === "bolt" ? "sniper" : arm.action === "pump" ? "shotgun" : pistol ? "pistol" : "smg"];
+        const support = armAngle(clip[0], k), wrist = armAngle(clip[1], k);
+        R.z += .16*wrist - .079*support;
+        R.x += .11*wrist;
+        P.y += .018*support;
+        P.z += .032*wrist;
+      }
       gp.copy(P); gq.setFromEuler(R); gun.root.position.copy(gp); gun.root.quaternion.copy(gq); if (gun.lens) { gun.lens.material.uniforms.uEye.value.copy(gp).negate().applyQuaternion(inv.copy(gq).invert()).sub(gun.lens.position); }
       const at = (out, p) => out.fromArray(p).applyQuaternion(gq).add(gp);
       // Hands start on their solved grips, in gun space.
@@ -109,7 +142,10 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       const reach = (o, w, by) => left.flex(-22 * 4 * w * (1 - w)).mix(o, w, by);
       if (handMag > .001 && mag) reach(hands.grip(arm, id, "mag"), handMag, shift.copy(mag.position).sub(gun.rest.mag));
       if (handBolt > .001) { const o = slide ?? bolt; if (o) reach(slide ? hands.grip(arm, id, "rack") : tap(id, gun.rest.bolt), handBolt, shift.copy(o.position).sub(gun.rest[slide ? "slide" : "bolt"])); }
-      frag.visible = knife.visible = shell.visible = false;
+      if (stun) stun.visible = false;
+      if (smoke) smoke.visible = false;
+      grenade.visible = knife.visible = shell.visible = false;
+      const frag = (view.utility === "flash" ? stun : view.utility === "smoke" ? smoke : null) ?? grenade;
       // Shells come up from the belt one at a time and are thumbed into the tube.
       if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); shell.visible = view.shell && k > .02 && k < .56; }
       left.carry(gp, gq); let raise = 0;

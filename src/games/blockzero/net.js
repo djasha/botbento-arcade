@@ -122,6 +122,7 @@ export function createPredictor(map) {
     replay.vy=server.vy??local.vy??0; replay.grounded=server.grounded??(server.y===0 || local.grounded);
     replay.stim=local.stim=!!(server.flags&wire.FLAGS.stim);
     replay.crouch=!!(server.flags&4); replay.slide=server.flags&8?local.slide||1:0;
+    replay.grace=local.grace||0; replay.buffer=local.buffer||0;
     replay.previousButtons=local.previousButtons||0; replay.slideCooldown=local.slideCooldown||0;
     for (let i=start;i<end;i++) {
       const cmd=pending[i&(PENDING-1)];
@@ -275,7 +276,7 @@ export function createFpsNetClient({
       if (self) operatorId=self.operatorId;
       if (self && local) {
         if (lastDeath!==self.deaths || !self.hp) {
-          prediction.reset(); local.x=self.x; local.y=self.y; local.z=self.z; local.vy=0;
+          prediction.reset(); local.x=self.x; local.y=self.y; local.z=self.z; local.vy=local.buffer=local.grace=local.slide=local.slideCooldown=local.previousButtons=0;
         } else prediction.reconcile(local,msg.ackSeq,self);
         lastDeath=self.deaths;
       }

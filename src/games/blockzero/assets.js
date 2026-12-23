@@ -24,10 +24,12 @@ export async function loadMapArt(id, manifest) {
   if (!canStream()) return null;
   art ??= artPack("./blockzero/");
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
-  const [scene, lightmap, dome, probe] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
-    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null]);
+  const [scene, lightmap, dome, probe, vista, props, facades, clouds] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, glb("tex/outskirts.glb"),
+    glb("tex/"+id+".glb"), id==="skydeck" ? picture("tex/facades.webp",true) : null,
+    picture("tex/"+id+"-clouds.webp",true)]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
-  return { id, scene, light: lightmap, sky: dome, hdr: probe };
+  return { id, scene, light: lightmap, sky: dome, hdr: probe, vista, props, facades, clouds };
 }
 export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
 /** Loads what the first frame needs. Remaining guns follow in the background. */
@@ -36,7 +38,8 @@ export function prepareAssets(loadout = {}) {
   art ??= artPack("./blockzero/");
   return essential ??= Promise.all([
     glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/hands.glb"), glb("weapons/lite.glb"), glb("weapons/attachments.glb"), glb("weapons/dummy.glb"), picture("weapons/skins.webp", true, false).catch(() => null),
+    glb("tex/gear.glb"),
     ...new Set([loadout.primary ?? "bx14", loadout.secondary ?? "m9"].map(gunModel)),
-  ]).then(([operator, moves, hands, lite, attachments, dummy, skins]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy, skins }), error => { essential = null; throw error; });
+  ]).then(([operator, moves, hands, lite, attachments, dummy, skins, gear]) => Object.assign(pack, { operator, moves, hands, lite, attachments, dummy, skins, gear }), error => { essential = null; throw error; });
 }
 export const assets = () => pack.operator ? pack : null;

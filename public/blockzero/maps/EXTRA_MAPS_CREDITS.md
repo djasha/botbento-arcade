@@ -1,19 +1,22 @@
-# Block Zero extra map sources
+# Block Zero maps
 
-Bento Depot and Skydeck use original layouts, industrial models, rooftop agaves, signage, flags, lighting and skyline. The olive tree, key, watermelon, tatreez and woven panels use the game's original Test Site print sheet.
+The Test Site houses, drivable-lane layout, walk-through bus, armored delivery truck, street furniture layout, signs and test dummies were made for Block Zero. Bento Depot and Skydeck use original layouts, industrial structures, service buildings and a shared exterior terrain mesh. The game uses simplified models and new texture atlases from the Arcade asset catalog. See [the third-party credits](../../../THIRD_PARTY.md) for individual authors, links and licenses.
 
-## Poly Haven
+## Environment lighting
 
-These assets are [CC0](https://polyhaven.com/license).
-
-- Both maps use [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Concrete Floor Worn 001](https://polyhaven.com/a/concrete_floor_worn_001), [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02) and the normal map from [Fabric Pattern 07](https://polyhaven.com/a/fabric_pattern_07).
-- Depot uses [Asphalt 02](https://polyhaven.com/a/asphalt_02) and [Weathered Planks](https://polyhaven.com/a/weathered_planks).
-- Skydeck uses [Concrete Pavement](https://polyhaven.com/a/concrete_pavement).
-
-## Type
-
-[Bebas Neue](https://github.com/google/fonts/tree/main/ofl/bebasneue) by Dharma Type and [Noto Kufi Arabic](https://github.com/google/fonts/tree/main/ofl/notokufiarabic) use the SIL Open Font License 1.1. The game ships meshes and printed artwork.
+The reflection probes and sky panoramas come from [Goegap](https://polyhaven.com/a/goegap), [Shanghai Riverside](https://polyhaven.com/a/shanghai_riverside) and [Homecoming Center Rooftop](https://polyhaven.com/a/homecoming_center_rooftop). The upper skies use [Kloppenheim](https://polyhaven.com/a/kloppenheim_06_puresky), [Industrial Sunset](https://polyhaven.com/a/industrial_sunset_02) and [Sunset JHB Central](https://polyhaven.com/a/sunset_jhbcentral). Poly Haven distributes these assets under [CC0](https://polyhaven.com/license).
 
 ## Rebuilding
 
-Set `BLOCKZERO_SOURCE` to the Test Site source directory with the same `tex`, `poly`, `font` and `hdri` naming conventions. Run `python3 scripts/build-blockzero-extra-maps.py` with Blender 5.3.1, cwebp, glTF Transform, Pillow and Noto Kufi Arabic Bold installed. The default bake uses 64 samples. Set `BLOCKZERO_GPU=CUDA` to match the shipped bake. The menu previews are captures of the game renderer from the manifest menu cameras.
+Use Blender 5.3.1, cwebp, glTF Transform and the source tree described in `scripts/build-blockzero-assets.py`. The shipped Cycles bakes use CUDA at 128 samples for Test Site and 96 samples for Depot and Skydeck. The exterior props come from the Arcade catalog's web export at `3350d75`.
+
+```sh
+export BLOCKZERO_GPU=CUDA
+blender -b --factory-startup -P scripts/build-blockzero-assets.py -- map --samples 128 --source "$BLOCKZERO_SOURCE"
+blender -b --factory-startup -P scripts/build-blockzero-assets.py -- outskirts --source "$BLOCKZERO_SOURCE"
+SAMPLES=96 python3 scripts/build-blockzero-extra-maps.py
+node scripts/blockzero/dress.mjs "$ARCADE_PACK/web"
+node scripts/blockzero-chrome.mjs --previews --covers
+```
+
+The capture script uses a running Vite build. Point BASE at its loopback URL. The catalog's original Rocketbox files go under `av/` in the operator build directory. The two additional cloud and model rendering passes are independent of gameplay collision.

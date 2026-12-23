@@ -237,7 +237,7 @@ test("all fifteen choices survive repeated worker-compatible round trips", async
     p.change({ loadout: { primary, secondary, builds: { [primary]: { magazine: "fast" } } }, stats: { air:4, kills:11 } });
     assert.ok(await p.sync());
     const b = remote.builds[0];
-    assert.ok([0,1,2,3,6,7].includes(b.primary)); assert.ok([4,5,8].includes(b.secondary));
+    assert.equal(b.primary, GUNS.indexOf(primary)); assert.equal(b.secondary, GUNS.indexOf(secondary));
     assert.equal(remote.air,undefined); remote.kills = 13;
     assert.ok(await p.sync());
     assert.equal(p.data.stats.air,4); assert.equal(p.data.stats.kills,13);
@@ -282,4 +282,42 @@ test("the shareable Block Zero operator is a clean, repaintable figure standing 
   for (const mesh of meshes(model)) {
     for (const name of ["position", "normal"]) assert.ok(mesh.geometry.attributes[name].array.every(Number.isFinite), mesh.name + " " + name);
   }
+});
+
+test("retargeted reloads start and finish with both hands at their weapon grips", async () => {
+  const { armMotion } = await import("../src/games/blockzero/arm-motion.js");
+  for (const weapon of ["pistol", "smg", "shotgun", "sniper"]) {
+    assert.equal(armMotion[weapon].length, 2);
+    for (const track of armMotion[weapon]) {
+      assert.equal(track.length, 33);
+      assert.equal(track[0], 0);
+      assert.equal(track.at(-1), 0);
+      assert.ok(track.every(Number.isFinite) && track.some(value => value > 0));
+    }
+  }
+});
+
+test("every offline gun keeps finite hand and weapon transforms through an empty reload", async () => {
+  const { PerspectiveCamera, Vector3 } = await import("three");
+  const { createViewmodel } = await import("../src/games/blockzero/viewmodel.js");
+  const { armOf } = await import("../src/games/blockzero/arms.js");
+  const camera = new PerspectiveCamera(65, 16/9, .01, 100);
+  camera.sunDir = new Vector3(0, 1, 0);
+  const model = createViewmodel({ sunDir: camera.sunDir, sunColor: [1, 1, 1] });
+  try {
+    model.equip(GUNS.map(id => ({ id, build: {} })));
+    for (const gun of GUNS) {
+      const view = {
+        gun, visible: true, empty: true, shell: armOf(gun).action === "pump", grounded: true,
+        ads: 0, sprint: 0, speed: 0, crouch: false, slide: 0, swap: 0, throwing: 0, melee: 0,
+        mantle: 0, blocked: 0, lookX: 0, lookY: 0, shade: 1, indoor: 0, mag: 0, wait: 0, strafe: 0,
+      };
+      for (let frame = 0; frame <= 120; frame++) {
+        model.update(1/120, { ...view, reload: frame/120, time: frame/120 }, camera);
+        assert.ok(model.scene.visible);
+        model.scene.updateMatrixWorld(true);
+        model.scene.traverseVisible(o => assert.ok(o.matrixWorld.elements.every(Number.isFinite), gun + " at frame " + frame));
+      }
+    }
+  } finally { model.dispose(); }
 });
