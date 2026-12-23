@@ -8,7 +8,7 @@ SOURCE/hands contains hands_raw.glb from hand_mesh.save, hands_0..3.webp,
 hands_arm.webp and hands_nor.webp from hand_paint and grips.json from grips.py.
 Only numeric arrays and textures pass to Blender. No plugins or asset scripts.
 """
-import json, math
+import json, math, sys
 from pathlib import Path
 import numpy as np
 
@@ -16,8 +16,6 @@ SYSTEM="makehuman_system_assets"
 PARTS={
     "shirt": ("shirts01","clothes/toigo_fisherman_sweater",None,None),
     "pants": ("pants01","clothes/toigo_wool_pants",None,None),
-    "boots": ("shoes01","clothes/toigo_ankle_boots_male","BootsAnkleM.png","BootsAnkle-norm.png"),
-    "helmet": ("hats02","clothes/mrgreaterthan_m1_helmet","M1Helmet_diffuse.png","M1Helmet_normal.png"),
     "eyes": (SYSTEM,"eyes/low-poly","../materials/brown_eye.png",None),
 }
 SKINS=["cutoff3d_indian_female_skin","toigo_light_skin_female_bronze","jartur69_middleage_slavic_male_with_genitals_and_beard","toigo_light_skin_male_bronze"]
@@ -100,7 +98,7 @@ def prepare(src,looks=range(4)):
 
 
 # Shared tailor's palette. Each swatch has a gutter for mip filtering.
-PALETTE = dict(ink="34373b", leather="79523b", steel="60696a", gold="b18c60",
+PALETTE = dict(ink="34373b", leather="6b5446", steel="60696a", gold="b18c60",
                team="c2c3bf", flag="ede6cc", patch="46513c", trim="982932",
                sand="c3a37b", pine="687053", chalk="fffbef", denim="4f6071",
                net="ddd6bf", hood="728073", wrap="703c4a", shell="485257")
@@ -149,21 +147,186 @@ def swatches():
         if name=="steel":
             rgb[(grain>.6)&(border<.09)] += 38
         dy,dx=np.gradient(relief*.35)
-        rough=.21 if name=="chalk" else .34 if metal else .57 if name=="ink" else .86
+        rough=.21 if name=="chalk" else .34 if metal else .57 if name=="ink" else .65 if name=="leather" else .86
         arm=np.stack([1-.13*np.exp(-abs(border)*20),rough+.05*grain, np.full(x.shape,.65 if metal or name=="chalk" else 0)],2)
         mask=np.full_like(x,255 if name=="team" else 128)
         tiles.append(np.dstack([rgb/255,mask/255,.5-dx,.5+dy,np.ones_like(x),arm]))
     return np.array(tiles).reshape(4,4,256,256,10).transpose(0,2,1,3,4).reshape(1024,1024,10)
 
 
-TILES=dict(shirt=(1024,0,1024),pants=(0,1024,1024),helmet=(1024,1536,512),
-           boots=(1536,1024,512),eyes=(1536,1536,256),
-           **{f"face{i}":(512*(i%2),512*(i//2),512) for i in range(4)})
+TILES=dict(shirt=(1024,0,1024),pants=(0,1024,1024),
+           eyes=(1536,1536,256),
+           **{f"face{i}":(1024+256*(i%2),1536+256*(i//2),256) for i in range(4)})
+
+
+def project(src,key,size):
+    """Project high mesh fields onto the shared low UV parameterization.
+    Do not cast across the inner elbow or between the legs at tight folds."""
+    from scipy.ndimage import distance_transform_edt
+    with np.load(src/(key+"_bake.npz")) as high:
+        corners=high["uv"]*size-.5
+        fields=np.concatenate((high["xy"],high["ao"][...,None],high["curve"][...,None],high["pos"]),2)
+    result=np.zeros((size,size,7))
+    for start in range(0,len(corners),2048):
+        tri=corners[start:start+2048]
+        lo=np.ceil(tri.min(1)).astype(int)
+        extent=np.maximum(0,np.floor(tri.max(1)).astype(int)-lo+1)
+        count=extent.prod(1)
+        idx=np.repeat(np.arange(len(tri)),count)
+        offset=np.arange(len(idx))-(count.cumsum()-count)[idx]
+        x,y=lo[idx].T; y+=offset//extent[idx,0]; x+=offset%extent[idx,0]
+        a,b,c=tri[idx].transpose(1,2,0)
+        bu,bv=b-a; cu,cv=c-a; du,dv=np.array([x,y])-a
+        det=bu*cv-cu*bv
+        det[np.abs(det)<1e-9]=1e-9
+        u,v=(cv*du-cu*dv)/det,(bu*dv-bv*du)/det
+        keep=(u>=0)&(v>=0)&(u+v<=1)
+        result[y[keep],x[keep]]=np.einsum("ni,nij->nj",np.stack((1-u-v,u,v),1)[keep],fields[start+idx[keep]])
+    hit=result[:,:,2]>0
+    iy,ix=distance_transform_edt(~hit,return_distances=False,return_indices=True)
+    return result[iy,ix].transpose(2,0,1),distance_transform_edt(hit)
+
+
+def combat_cloth(src,key,patch,rng,noise):
+    from scipy.ndimage import gaussian_filter
+    side=len(patch); yy,xx=np.indices((side,side))
+    (nx,ny,ao,curve,x,y,z),edge=project(src,key,side)
+    # Material IDs follow the cut in model space, independently of UV packing.
+    if key=="shirt":
+        border=np.minimum(103-abs(abs(x)-467),-z-59+.23*(y-1440))
+        band=abs(x)-650
+        # Double-stitched raglan yoke, curved underarm seam.
+        yoke=abs(x)-170-.54*(y-1440)+.17*(z+65)
+        yoke=np.where((y>1330)&(abs(x)>113),yoke,500)
+        seam=abs(y-1432-.08*z)+(abs(x)<218)*300
+    else:
+        border=np.minimum(118-abs(y-509),z-17+.12*(abs(x)-89))
+        band=268-y
+        yoke=np.minimum(500,np.abs(y-891+.61*abs(x))+(z<7)*500)
+        seam=np.abs(z+6+.11*(y-540))+(abs(x)<104)*300
+    ids=np.where(border>0,1,np.where(band>0,2,0))
+    line=np.minimum(np.minimum(edge*1.6,np.abs(border)),np.minimum(np.abs(band),seam))
+    line=np.minimum(line,abs(yoke))
+    stitch=np.exp(-((line-4)/1.35)**2)+np.exp(-((line-9)/1.27)**2)
+    stitches=stitch*((xx+yy*.8)%6<4)
+    # Independent stepped fields keep hard boundaries after mip filtering.
+    grid=np.s_[yy//3*3,xx//3*3]
+    islands=noise(xx.shape,45,37)[grid]
+    fleck=noise(xx.shape,13,131)[grid]
+    cam=np.select([islands+.45*fleck>1.07,islands+.33*fleck<-.67,fleck>1.48],[25,-30,-51],0)
+    wear=np.clip(curve*.43,-.28,.24)
+    grain=rng.normal(size=x.shape)
+    relief=-1.22*np.exp(-(line/1.55)**2)+.63*stitches
+    gy,gx=np.gradient(gaussian_filter(relief,.62))
+    grey=177+np.where(ids==0,cam,-34)+grain*5.6+32*stitches+24*relief+65*wear
+    dust=np.exp(-((y-510)/80)**2)*np.clip(z/80,0,1)+np.clip((315-y)/135,0,1)
+    patch[:,:,:3]=(grey[...,None]+dust[...,None]*[20,12,3])/255
+    patch[:,:,4]=.5+np.clip(.73*nx-gx*.61,-.45,.45)
+    patch[:,:,5]=.5+np.clip(.73*ny+gy*.61,-.45,.45)
+    patch[:,:,6]=.5+np.sqrt(np.maximum(.001,.25-((patch[:,:,4:6]-.5)**2).sum(2)))
+    patch[:,:,7]=np.clip(ao*1.07+np.minimum(wear,0)*.81,.36,1)
+    patch[:,:,8]=np.choose(ids,[.87,.68,.77])+.09*wear
+
+
+PANELS=("molle","kangaroo","pack","radio","cargo","knee","closure","admin",
+        "gusset","trauma","elastic","zipper","strap","edging","rubber","mag")
+
+
+def relief_atlas():
+    """Orthographic high-to-low relief bake for repeated sewn panels. Composite
+    overlapping bevelled surfaces in millimetres at twice the final density."""
+    from scipy.ndimage import gaussian_filter,laplace
+    rng=np.random.default_rng(421)
+    tiles=[]
+    for name in PANELS:
+        y,x=np.indices((512,512))/2-8
+        grain=rng.standard_normal(x.shape)
+        h=np.zeros_like(x); dye=np.full_like(x,153); ids=np.zeros(x.shape,int)
+        def part(cx,cy,w,d,rise,light=150,mat=0,rounding=5,angle=0,stitched=False):
+            u,v=x-cx,y-cy
+            if angle: u,v=u*math.cos(angle)+v*math.sin(angle),v*math.cos(angle)-u*math.sin(angle)
+            a,b=np.abs(u)-w/2+rounding,np.abs(v)-d/2+rounding
+            edge=rounding-np.hypot(np.maximum(a,0),np.maximum(b,0))-np.minimum(np.maximum(a,b),0)
+            cover=edge>0
+            ids[cover]=mat; dye[cover]=light
+            h[:]+=rise*np.clip(edge/2.6,0,1)
+            if stitched:
+                loop=np.exp(-((edge-4.3)/1.06)**2)
+                thread=loop*((np.where(a>b,v,u)+1)%6<4)
+                h[:]+=thread*.88-.55*loop
+                dye[:]+=58*thread-28*loop
+        def clasp(x,y):
+            part(x,y,68,53,5,54,1,8)
+            part(x,y,53,38,-3,29,3)
+            part(x,y-6,43,17,3,93,1)
+            for i in [-1,1]: part(x+i*29,y,7,23,2,112,1,2)
+            for j in (-5,0,5): part(x,y+j-6,30,2,1,120,1,1)
+        part(120,120,236,236,2,158,0,11,stitched=True)
+        if name in ("molle","pack","admin","strap","elastic"):
+            for j in range(4):
+                for i in range(4):
+                    part(36+i*56,32+57*j,55,40,3,137+(i+j)%3*8,0,2,stitched=True)
+                    part(9+i*56,32+57*j,4,40,-1,104,0,2)
+            if name=="pack":
+                part(120,54,202,73,4,119,0,10,stitched=True)
+                part(120,54,162,43,3,64,3)
+            if name=="admin":
+                part(120,120,198,160,6,165,0,9,stitched=True)
+                for j in range(3):
+                    for i in range(4): part(54+i*44,83+j*36,32,9,-3,55,3)
+            if name=="elastic":
+                for i in range(4): part(34+i*57,120,26,226,3,84,3,3,stitched=True)
+        elif name in ("closure","cargo","kangaroo","gusset","trauma","zipper"):
+            for u in (39,201): part(u,119,34,230,3,116,0,3,stitched=True)
+            if name in ("cargo","closure","kangaroo"):
+                part(120,42,230,83,5,171,0,12,stitched=True)
+                part(120,106,43,207,4,112,0,3,stitched=True)
+                clasp(120,104)
+            if name=="trauma":
+                part(120,120,120,208,6,54,3,9,stitched=True)
+                for j in range(5): part(120,70+j*26,109,16,2,89,3)
+                part(120,95,38,165,4,128,1)
+            if name in ("zipper","gusset"):
+                part(120,120,56,236,-1.6,47,3)
+                for j in range(26):
+                    part(112,5+9*j,17,6,3,124,1,2)
+                    part(128,9+9*j,17,6,3,124,1,2)
+                part(120,78,44,43,5,112,2)
+                part(120,118,29,74,4,181,2)
+                part(120,128,15,33,-3,40,3)
+        elif name=="radio":
+            part(120,120,196,225,3,55,1,12)
+            for j in range(9): part(120,130+j*9,137,5,-2,23,3,2)
+            part(120,65,156,61,4,109,1)
+            part(120,65,140,45,-2,37,2)
+            for i in range(8): part(65+i*15,65,9,23,1,160,1,1)
+        elif name=="edging":
+            for i in [17,221]:
+                part(120,i,254,24,3,105,0,3,stitched=True)
+            for i in [62,168]:
+                part(i,120,43,253,1.7,135,0,1,stitched=True)
+            h+=1.8*np.sin(x*.082+.021*y)*np.sin(y*.066+.019*x)
+        elif name in ("knee","rubber","mag"):
+            for j in range(3):
+                part(120,120,224-j*27,225-j*34,3,114-j*14,1,39)
+            for j in range(4): part(120,71+j*31,125,13,-2,41,3)
+            for i in (23,217):
+                for j in (44,196): part(i,j,13,13,2,115,2,6)
+        h=gaussian_filter(h,1.1)
+        gy,gx=np.gradient(h)
+        norm=np.sqrt(1+gx*gx+gy*gy)
+        cavity=-laplace(h)*1.62
+        occ=np.exp(-np.maximum(0,gaussian_filter(h,7)-h)*.31)
+        edge=np.clip(cavity,-.72,.69)
+        tone=dye+grain*13+edge*(55+grain*22)
+        rough=np.choose(ids,[.84,.54,.32,.74])
+        tiles.append(np.dstack([tone/255]*3+[np.full_like(x,.502),.5-.5*gx/norm,.5+.5*gy/norm,
+                       .5+.5/norm,occ,rough-.13*edge,(ids==2)*.78]).reshape(256,2,256,2,10).mean((1,3)))
+    return np.array(tiles).reshape(4,4,256,256,10).transpose(0,2,1,3,4).reshape(1024,1024,10)
 
 
 def atlas(src):
-    from PIL import Image,ImageDraw
-    from scipy.ndimage import distance_transform_edt
+    from PIL import Image
     from hand_paint import LOOKS,SLEEVE,noise
     field=Image.new("RGB",(1280,1280))
     for i in range(len(LOOKS)):
@@ -178,6 +341,7 @@ def atlas(src):
     data=np.zeros((2048,2048,10),np.float32)
     data[:,:,3]=128/255
     data[:,:,4:9]=[.5,.5,1,1,.82]
+    data[:1024,:1024]=relief_atlas()
     data[1024:1536,1024:1536]=swatches().reshape(512,2,512,2,10).mean((1,3))
     # Transfer the wristwatch dial from the forearm strip to the kit atlas.
     for suffix,channels in [("0",slice(0,3)),("arm",slice(7,10))]:
@@ -188,38 +352,16 @@ def atlas(src):
         for key,(x,y,size) in TILES.items():
             patch=data[y:y+size,x:x+size]
             if key in images: rgb=images[key].astype(float)
+            if key.startswith("face"): size=512
             dy,dx=np.indices((size,size)); grain=rng.normal(size=(size,size))
-            weave=np.sin(2.24*dx+.3*dy)*np.cos(2.3*dy)
             if key in ("shirt","pants"):
-                # Follow the actual garment charts with double topstitching.
-                mask=Image.new("L",(size,size))
-                draw=ImageDraw.Draw(mask)
-                with np.load(src/"person2.npz") as person:
-                    for tri in person[key+"_uv"]:
-                        draw.polygon([tuple(p) for p in tri*size],fill=1)
-                edge=distance_transform_edt(np.asarray(mask))
-                seam=np.exp(-((edge-4)/1.35)**2)+np.exp(-((edge-8)/1.2)**2)
-                stitch=seam*((dx+dy*1.3)%7<5)
-                field=noise(dx.shape,56,492)
-                fleck=noise(dx.shape,14,260)
-                pattern=np.tanh(4*(field+.25*fleck))+.42*np.sign(fleck-.35)
-                crease=np.exp(-((field+.15*fleck)/.18)**2)
-                grey=179+14*pattern+grain*7+weave*5-9*crease+18*stitch-22*np.exp(-edge*.25)
-                rgb=grey[:,:,None]
-                dy1,dx1=np.gradient(.48*stitch-.73*crease+field*.85+fleck*.35)
-                patch[:,:,4]+=.5*dx1+.086*weave
-                patch[:,:,5]-=.5*dy1
+                combat_cloth(src,key,patch,rng,noise)
+                continue
             if key=="eyes":
                 for x,y in [(74,181),(181,76)]:
                     iris=(dx-x)**2+(dy-y)**2<31**2
                     rgb[iris]=rgb[iris]*[.49,.64,.68]+[2,7,6]
                     rgb+=254*np.exp(-((dx-x+8)**2+(dy-y+8)**2)/14)[:,:,None]
-            if key=="helmet":
-                weather=noise(dx.shape,37,18)
-                rgb=rgb*1.12+[11,10,9]+(grain*6+weather*6)[:,:,None]
-                rgb+=np.clip((weather+grain*.29-2.4)*39,0,45)[:,:,None]
-                patch[:,:,8]=.65
-            if key=="boots": rgb=rgb*1.39+grain[:,:,None]*4
             if key.startswith("face"):
                 # Brow ridge in hm08 island coordinates. Feather individual hairs.
                 a=abs(dy-272)
@@ -239,27 +381,29 @@ def atlas(src):
                     t*=np.clip((((dx-374)/14)**2+(a/29)**2-1)*2,0,1)
                     t*=np.clip((129-a)/30,0,1)
                     rgb=rgb*(1-.75*t[:,:,None])+t[:,:,None]*(grain[:,:,None]*14+[9,6,5])
+            if key.startswith("face"):
+                rgb=rgb.reshape(256,2,256,2,3).mean((1,3)); grain=grain[::2,::2]
             patch[:,:,:3]=rgb/255
             if key+"_n" in images and key!="shirt": patch[:,:,4:7]=.5+(images[key+"_n"]/255-.5)*.76
-            if key=="pants": patch[:,:,4]+=.083*weave
             if key!="eyes":
                 patch[:,:,5]+=.046*grain
                 patch[:,:,8]+=.057*grain
             if key.startswith("face"): patch[:,:,8]-=.13
             if key=="eyes": patch[:,:,8]=.23
-            if key=="boots": patch[:,:,8]-=.18
-    for kind,im,q,size in [("diff",data[:,:,:4],83,2048),("nor",data[:,:,4:7],76,1536),("arm",data[:,:,7:],67,1024)]:
+    for kind,im,q,size in [("diff",data[:,:,:4],88,2048),("nor",data[:,:,4:7],83,2048),("arm",data[:,:,7:],78,2048)]:
         img=Image.fromarray(np.uint8(np.clip(im*255,0,255)))
         img.resize((size,size),Image.Resampling.LANCZOS).save(src/(kind+".webp"),quality=q,method=5)
 
 
 if __name__=="__main__":
-    import sys
+    import subprocess
     sys.path.insert(0,str(Path(__file__).resolve().parent))
-    folder=Path(sys.argv[1])
-    prepare(folder)
-    atlas(folder)
-    sys.exit()
+    if "--cloth" not in sys.argv:
+        folder=Path(sys.argv[1]).resolve()
+        prepare(folder)
+        subprocess.run(["blender","-b","-noaudio","--python-exit-code","1","-P",__file__,"--","--cloth",str(folder)],check=True)
+        atlas(folder)
+        sys.exit()
 
 import bpy, bmesh, base64
 from mathutils import Matrix, Vector
@@ -282,7 +426,7 @@ class Kit:
         for i, row in enumerate(rows):
             h, w, d, *shift = row
             for j in range(n+1):
-                a = (j/n-.5)*math.tau + (math.pi/n if n==4 or (self.swatches != SWATCHES and square<.62) else 0)
+                a = (j/n-.5)*math.tau + (math.pi/n if n==4 or (square<.62) else 0)
                 xx = x+w*power(math.sin(a)) + (shift[1] if len(shift)>1 else 0)
                 zz = z+d*power(math.cos(a)) + (shift[0] if shift else 0)
                 p = (h,-xx,zz) if arm else (xx,h,zz)
@@ -291,10 +435,17 @@ class Kit:
                 self.uv.append(((tile%4+.0625+.875*j/n)/4,(tile//4+.9375-.875*i/(len(rows)-1))/4))
                 k = len(self.v)-1
                 if i and j: self.f.extend([(k-n-2,k-n-1,k),(k-n-2,k,k-1)])
-        last = base+(len(rows)-1)*(n+1)
-        for j in range(1,n-1):
-            self.f.append((base,base+j+1,base+j))
-            if closed: self.f.append((last,last+j,last+j+1))
+        # A cap has no vertical extent in the cylindrical chart. Give it
+        # its own disk to avoid streaked or singular tangent frames.
+        for high in range(2 if closed else 1):
+            ring=base+high*(len(rows)-1)*(n+1)
+            cap=len(self.v)
+            for j in range(n):
+                a=math.tau*j/n
+                self.v.append(self.v[ring+j]); self.j.append(self.j[ring+j])
+                self.uv.append(((tile%4+.5+.36*math.sin(a))/4,(tile//4+.5+.36*math.cos(a))/4))
+            for j in range(1,n-1):
+                self.f.append((cap,cap+j,cap+j+1) if high else (cap,cap+j+1,cap+j))
 
     def pad(self, mat, x,y,z,w,h,d, box=.32, sides=8, **kw):
         b = min(w,h,d)*.17
@@ -337,8 +488,8 @@ def binding(k,p,f,uv,weights,colours,arm,scout):
     """Cut identification tape and knee straps into the garment. Share
     locations and skin influences across the seams to prevent poke-through."""
     axis=0 if arm else 1
-    bounds=([277,347,375] if scout else [277,347]) if arm else [421,449,704,738] if not k.far else [421,449]
-    mats=["team","trim"] if arm else ["ink",None,"ink"]
+    bounds=([277,347,375] if scout else [277,347]) if arm else [421,426,444,449,704,710,732,738] if not k.far else [421,449]
+    mats=["team","trim"] if arm else ["ink"]*3+[None]+["ink"]*3
     field=np.column_stack([p,uv,weights,colours])
     def split(poly,limit):
         lo=[]; hi=[]; a=poly[-1]
@@ -362,6 +513,11 @@ def binding(k,p,f,uv,weights,colours,arm,scout):
                 tile=k.swatches.index(mats[mat])
                 angle=math.atan2(y-1444,z+70) if arm else math.atan2(abs(x)-89,z-3)
                 u=.5+angle/math.tau; v=(abs(row[axis])-bounds[mat])/(bounds[mat+1]-bounds[mat])
+                # Lift tape clear of the fabric and shape the rolled edge.
+                if not arm and not k.far:
+                    v=(y-421)/28 if mat<3 else (y-704)/34
+                    axis3=np.array([x-math.copysign(89,x),0,z-6])
+                    k.v[-1]=k.v[-1]+unit(axis3)*(6.5*min(1,v*6,(1-v)*6))
                 k.uv.append((.5+(tile%4+.08+.84*u)/16,.5+(tile//4+.08+.84*v)/16))
                 k.colours.append([.57]*3)
             if j>1: k.f.append((start,start+j-1,start+j))
@@ -416,6 +572,129 @@ def reduce_mesh(v,f,uv,w,budget):
     return v[ids],index.reshape(-1,3),corners[:,1:],w[ids]
 
 
+def subdivide(p,f,uv,w):
+    # Explicit midpoints preserve UV cuts and vertex correspondence across
+    # tailoring sizes. Smooth only the position channel.
+    edges,remap=np.unique(np.sort(np.stack([f,np.roll(f,-1,1)],2).reshape(-1,2)),axis=0,return_inverse=True)
+    mids=len(p)+remap.reshape(-1,3)
+    a,b,c=f.T; d,e,g=mids.T
+    faces=np.stack([(a,d,g),(d,b,e),(g,e,c),(d,e,g)]).transpose(2,0,1).reshape(-1,3)
+    corners=np.concatenate((uv,(uv+np.roll(uv,-1,1))*.5),1)
+    tex=corners[:,[[0,3,5],[3,1,4],[5,4,2],[3,4,5]]].reshape(-1,3,2)
+    extend=lambda x:np.concatenate((x,x[edges].mean(1)))
+    v=extend(p)
+    return v+.39*laplace(v,faces),faces,tex,extend(w)
+
+
+def laplace(v,f):
+    a,b=f.ravel(),np.roll(f,-1,1).ravel()
+    mean=np.zeros_like(v)
+    np.add.at(mean,a,v[b]-v[a]); np.add.at(mean,b,v[a]-v[b])
+    return mean/np.maximum(1,np.bincount(f.ravel(),minlength=len(v))[:,None]*2)
+
+
+def simulate(key,p,f,uv,w,src):
+    """Pinned pattern on the posed collision lining. Expand the rest lengths
+    between the pin lines so loose cloth buckles against the lining."""
+    import bpy
+    p,f,uv,w=subdivide(p,f,uv,w)
+    scene=bpy.context.scene
+    scene.frame_set(1)
+    scene.gravity=(0,-9.81,0)
+    def surface(name,v):
+        mesh=bpy.data.meshes.new(name)
+        mesh.from_pydata((v*.001).tolist(),[],f.tolist())
+        obj=bpy.data.objects.new(name,mesh); scene.collection.objects.link(obj)
+        return obj
+    cloth=surface("Shell",p)
+    normals=np.array([v.normal[:] for v in cloth.data.vertices])
+    # The inner collision cage is fitted from the same weighted proxy on
+    # the posed hm08 body. Offset the lining to allow for cloth thickness.
+    lining=surface("Lining",p-normals*7)
+    lining.modifiers.new("Body","COLLISION")
+    lining.collision.thickness_outer=.002
+    x,y,z=p.T; r=np.abs(x)
+    if key=="shirt":
+        slack=.95*np.exp(-((r-466)/113)**2)+.84*np.exp(-((r-609)/59)**2)
+        slack+=.81*np.exp(-((r-224)/63)**2-((y-1390)/74)**2)
+        slack+=.72*np.exp(-((y-1064)/86)**2)
+        slack*=np.clip((689-r)/30,0,1)
+    else:
+        slack=np.exp(-((y-534)/114)**2)+.94*np.exp(-((y-278)/77)**2)
+        slack+=.78*np.exp(-((y-822)/84)**2)
+        slack*=np.clip((r-15)/28,0,1)*np.clip((y-189)/36,0,1)
+    slack=np.clip(slack,0,1)
+    pins=cloth.vertex_groups.new(name="Anchors")
+    ease=cloth.vertex_groups.new(name="Ease")
+    for i,t in enumerate(slack):
+        pins.add([i],float(max(.025,1-t*1.85)),"REPLACE")
+        ease.add([i],float(t),"REPLACE")
+    sim=cloth.modifiers.new("Compressed ripstop","CLOTH")
+    s=sim.settings; s.quality=5; s.mass=.21
+    s.vertex_group_mass=pins.name; s.pin_stiffness=12
+    s.tension_stiffness=22; s.compression_stiffness=18; s.bending_stiffness=.12
+    s.vertex_group_shrink=ease.name; s.shrink_min=0; s.shrink_max=-.154
+    sim.collision_settings.distance_min=.0025
+    sim.collision_settings.collision_quality=3
+    deps=bpy.context.evaluated_depsgraph_get()
+    for frame in range(1,17):
+        scene.frame_set(frame)
+        final=cloth.evaluated_get(deps).data
+    delta=np.array([v.co[:] for v in final.vertices])*1000-p
+    for obj in (lining,cloth): bpy.data.objects.remove(obj,do_unlink=True)
+    # Retain the normal displacement, not the gravitational shift, so
+    # the body can bend in both directions from its neutral bind pose.
+    disp=(normals*delta).sum(1)
+    print("DRAPE",key, np.percentile(disp,[0,5,50,95,100]),flush=True)
+    # Sculpt compressed seams into the simulated surface. The two sets
+    # of bias folds run into each other where cloth stacks at a joint.
+    if key=="shirt":
+        along=r; across=y-1444; depth=z+70
+        bunch=np.exp(-((r-465)/121)**2)*np.clip(.86+depth/172,.42,1.22)
+        bunch+=.77*np.exp(-((r-615)/64)**2)
+        bunch+=.85*np.exp(-((r-246)/63)**2-((y-1392)/77)**2)
+    else:
+        along=y; across=r-89; depth=z-4
+        bunch=np.exp(-((y-530)/125)**2)*np.clip(.82-depth/157,.46,1.2)
+        bunch+=1.13*np.exp(-((y-288)/79)**2)+.83*np.exp(-((y-819)/103)**2)
+        bunch*=np.clip((r-16)/27,0,1)
+    phase=.104*along+.039*across+.026*depth+np.sign(x)+.81*np.sin(.045*depth-.012*along)
+    bias=.146*along-.071*across+.019*depth+.72*np.sin(.053*across)
+    crease=6.9*np.cos(phase)-2.9*np.cos(2*phase)+4.8*np.cos(bias)
+    # Keep the press line at the front of the knee clear for the cup.
+    bunch*=.68 if key=="shirt" else .60
+    off=np.clip(disp,-6,11)*slack+bunch*crease
+    np.save(src/(key+"_drape.npy"),normals*off[:,None])
+    v,faces,tex,_=subdivide(p+normals*off[:,None],f,uv,w)
+    flat,_,_,_=subdivide(p,f,uv,w)
+    hi=Kit(); hi.v=v; hi.f=faces.tolist(); hi.uv=tex
+    _,n,_,_,ao=hi.bake()
+    curve=-(laplace(v,faces)*n).sum(1)
+    # Differential frames of the low surface in the same UV charts.
+    rest=surface("Rest",p)
+    restn=np.array([v.normal[:] for v in rest.data.vertices])
+    bpy.data.objects.remove(rest,do_unlink=True)
+    _,_,_,rn=subdivide(p,f,uv,restn)
+    unit_rows=lambda a:a/np.maximum(.000001,np.linalg.norm(a,axis=-1,keepdims=True))
+    rn=unit_rows(rn)
+    a,b=np.diff(flat[faces],axis=1).transpose(1,0,2)
+    u,t=np.diff(tex,axis=1).transpose(1,0,2)
+    parity=np.sign(u[:,0]*t[:,1]-u[:,1]*t[:,0])[:,None]
+    tang=unit_rows((a*t[:,1,None]-b*u[:,1,None])*parity)[:,None,:]
+    ref=rn[faces]; tang=unit_rows(tang-ref*(ref*tang).sum(2,keepdims=True))
+    bitang=np.cross(ref,tang)*parity[:,None,:]
+    xy=np.stack([(tang*n[faces]).sum(2),-(bitang*n[faces]).sum(2)],2)
+    np.savez(src/(key+"_bake.npz"),uv=tex,xy=xy,ao=ao[faces,0],curve=curve[faces],pos=flat[faces])
+
+
+def drape(src):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    k=Kit(); k.waist=[156,113]
+    with np.load(src/"person2.npz") as file: model=dict(file)
+    for key in ("shirt","pants"):
+        simulate(key,*clothing(k,2,model,key,None),src)
+
+
 def clothing(k,i,m,key,limit):
     v=m[key+"_v"]; f=m[key+"_f"]; uv=m[key+"_uv"]; w=m[key+"_w"]
     names=m["names"]; weights=np.zeros((len(v),len(BONES)))
@@ -423,22 +702,14 @@ def clothing(k,i,m,key,limit):
         return w[:,[name.startswith(prefix) for name in names]].sum(1)
     def joint(name): return m[name][0]
     eye=joint("eye.L")*[0,1,1]
-    if key in ("face","helmet","eyes"):
+    if key in ("face","eyes"):
         p=(v-eye)*[105,102,103]+[0,1688,96]
         weights[:,5]=1
-        if key=="helmet":
-            # M1's separate knotted net has more than 30k vertices. Keep the
-            # solid steel shell and elastic band underneath it, without netting.
-            keep=(f.min(1)>=30464)&(p[f,1].min(1)>1692)
-            f=f[keep]; uv=uv[keep]
-            shell=p[np.unique(f)]
-            lo,hi=shell.min(0),shell.max(0)
-            p=(p-(lo+hi)/2)*[225,113,280]/(hi-lo)+[0,1766,18]
         if key=="face":
             jaw=np.clip((1670-p[:,1])/65,0,1)
             p[:,0]*=1+jaw*[-.057,.061,.048,-.024][i]
             p[:,2]+=np.exp(-(p[:,0]/17)**2-((p[:,1]-1650)/19)**2)*[2,-2,3,6][i]
-            keep=(p[f,1].min(1)>1518)&(p[f,1].max(1)<1761)
+            keep=p[f,1].min(1)>1470
             keep&=(abs(p[f,0]).max(1)<101)
             f=f[keep]; uv=uv[keep]
             uv=(uv-[.65625,.25])/[.34375,.5]
@@ -480,13 +751,16 @@ def clothing(k,i,m,key,limit):
         sleeve=np.clip((r-162)/90,0,1)
         fold=np.exp(-((r-461)/108)**2)+.74*np.exp(-((r-240)/72)**2)+.65*np.exp(-((r-675)/63)**2)
         phase=.122*r+.031*z+.042*y
-        loose=sleeve*(.14+.097*fold*(np.sin(phase)+.52*np.sin(phase*1.81)))
+        loose=sleeve*([-.086,-.069,.049,-.034][i]+.038*fold*(np.sin(phase)+.52*np.sin(phase*1.81)))
         p[:,1]+=loose*(y-1444)
         p[:,2]+=loose*(z+69)
         cuff=np.clip((r-643)/65,0,1)
         p[:,0]-=np.sign(x)*32*cuff
         p[:,1]-=(y-1440)*.19*cuff
         p[:,2]-=(z+68)*.19*cuff
+        # Compress the torso under the rigid breastplate.
+        tight=np.clip((166-abs(x))/36,0,1)*np.clip((1436-y)/61,0,1)
+        p[:,2]-=tight*np.maximum(0,z-[83,86,102,92][i])
         p[:,2]+=6*np.sin(.124*y+.016*x)*np.exp(-((y-1050)/94)**2)
     else:
         hip,knee,ankle=[joint(a+".L") for a in ("upperleg01","lowerleg01","foot")]
@@ -494,15 +768,8 @@ def clothing(k,i,m,key,limit):
         p=v.copy()
         p[:,0]=v[:,0]*100-s*np.interp(y,[ankle[1],knee[1],hip[1],hip[1]+.4],
             [ankle[0]*100-89,knee[0]*100-89,hip[0]*100-89,0])*np.minimum(1,abs(v[:,0])/.9)
-        p[:,1]=np.interp(y,[m["boots_v"][:,1].min(),ankle[1],knee[1],hip[1],hip[1]+2],[0,98,526,932,1135])
+        p[:,1]=np.interp(y,[ankle[1]-.86,ankle[1],knee[1],hip[1],hip[1]+2],[0,98,526,932,1135])
         p[:,2]=v[:,2]*100-np.interp(y,[ankle[1],knee[1],hip[1],hip[1]+1],[ankle[2]*100+48,knee[2]*100-19,hip[2]*100,29])
-        if key=="boots":
-            # Align the lasted shoe with the ball joint. Thicken the uppers
-            # over the trouser hem and leave clearance for the rubber sole.
-            high=np.clip((p[:,1]-60)/80,0,1)
-            p[:,0]=89*s+(p[:,0]-(101-5*high)*s)*(1.11+.5*high)
-            p[:,2]=-46+(p[:,2]+46)*(1+.13*(i<2)+.26*high)
-            p[:,1]=p[:,1]*.94+15
         if key=="pants":
             p[:,2]+=5*np.sin(.12*p[:,1]+.032*p[:,0])*np.exp(-((p[:,1]-513)/105)**2)
             taper=np.clip((p[:,1]-890)/95,0,1)
@@ -514,8 +781,8 @@ def clothing(k,i,m,key,limit):
             gathers=np.exp(-((p[:,1]-243)/88)**2)+.7*np.exp(-((p[:,1]-520)/96)**2)
             gathers+=.62*np.exp(-((p[:,1]-820)/88)**2)
             phase=.115*p[:,1]+.047*p[:,0]+.029*p[:,2]
-            ease=.21*np.clip((875-p[:,1])/95,0,1)
-            fold=1+ease+gathers*(.107*np.sin(phase)+.056*np.sin(phase*1.9))
+            ease=[.046,.066,.124,.062][i]*np.clip((875-p[:,1])/95,0,1)
+            fold=1+ease+gathers*(.052*np.sin(phase)+.026*np.sin(phase*1.9))
             fold+=.16*np.exp(-((p[:,1]-227)/32)**2)
             p[:,0]=s*89+(p[:,0]-s*89)*fold
             p[:,2]*=fold
@@ -536,15 +803,20 @@ def clothing(k,i,m,key,limit):
         p[:,2]=(z+28)*factor-28
         weights*=1-tight[:,None]
         weights[:,0]+=tight
+        if limit is None: return p,f,uv,weights
+        p,f,uv,weights=subdivide(p,f,uv,weights)
+        p+=k.drape[key]
+        if key=="pants":
+            x,y,z=p.T
+            cup=np.clip((112-abs(y-501))/43,0,1)
+            p[:,2]-=cup*np.maximum(0,z-76)
+        # Relax the silhouette before decimation. Keep the sharp creases
+        # in the tangent projection instead of aliasing them on long edges.
+        p+=.24*laplace(p,f)
     p,f,uv,weights=reduce_mesh(p,f,uv,weights,limit)
-    # Remove lining enclosed by the carrier and the hidden rear halves of
-    # the eyeballs. Keep an overlap at moving seams for the extreme poses.
+    # Remove the hidden rear halves of the eyeballs.
     x,y,z=p.T
-    if key=="shirt":
-        inside=(abs(x)<101)&(y>1090)&(y<1330)
-        f=f[~inside[f].all(1)]
     if key=="eyes": f=f[~(z[f]<99).all(1)]
-    if key=="boots": f=f[~(y[f]<27).all(1)]
     colours=np.ones_like(p)
     if key.startswith("face"):
         x,y,z=p.T
@@ -552,17 +824,12 @@ def clothing(k,i,m,key,limit):
         # Fade hairline to the nape below the headgear.
         fade=np.clip((y-1580)/64,0,1)*np.clip((-z+57)/37,0,1)
         colours*=(.68*shade[:,None])*[1,.99,.97]*(1-.92*fade[:,None])
-        if i==1:
-            colours*=[.83,.75,.73]
-            colours[z<40]=[.024,.03,.033]
+        if i==1: colours*=[.83,.75,.73]
         if i==3: colours*=[.73,.8,.81]
         if i==2: colours*=1-.50*np.clip((1644-y)/41,0,1)[:,None]*np.clip((z-12)/40,0,1)[:,None]
     if key=="shirt": colours*=(k.sleeve/179)**2.2
-    if key=="pants": colours*=[[.34,.31,.22],[.16,.19,.21],[.148,.169,.17],[.22,.25,.18]][i]
-    if key=="boots":
-        colours*=[.34,.35,.37]
-        colours[p[:,1]<53]*=.35
-    if key in ("boots","pants"):
+    if key=="pants": colours*=[[.32,.26,.167],[.109,.116,.128],[.135,.165,.197],[.13,.126,.117]][i]
+    if key=="pants":
         x,y,z=p.T
         dust=(np.clip((155-y)/110,0,1)+np.exp(-((y-502)/70)**2)*np.clip(z/90,0,1))
         colours+=np.maximum(0,dust*(.19+.12*np.sin(x*.538+y*.109)))[:,None]*[.9,.71,.54]
@@ -575,170 +842,306 @@ def clothing(k,i,m,key,limit):
     k.uv.extend(uv[ids]); k.weights.extend(weights[ids]); k.colours.extend(colours[ids])
 
 
-def headscarf(k,far):
-    """Single bias-cut panel from the shoulders round the face and over
-    the crown. The lower drape follows the clavicles instead of the chin."""
-    rows=[(1428,189,174,0,-29),(1451,179,164,0,-20),(1474,147,147,0,-14),
-          (1514,129,142,0,-4),(1539,121,132,0,0),(1563,106,119,0,10),
-          (1586,96,110,.23,17),(1614,94,107,.58,23),(1648,96,108,.76,25),
-          (1691,95,108,.81,27),(1717,88,104,.64,30),(1728,86,101,.29,30),
-          (1739,85,100,0,30),(1762,78,90,0,29),(1788,58,73,0,26),
-          (1804,33,45,0,24),(1811,1,1,0,22)]
-    n=10 if far else 24
-    tile=k.swatches.index("shell")
-    start=len(k.v)
-    for j,(height,width,depth,opening,offset) in enumerate(rows):
-        for u in range(n+1):
-            a=opening+(math.tau-2*opening)*u/n
-            fall=max(0,min(1,(1650-height)/175))
-            folds=fall*(9*math.sin(7*a+.59*j)+7*math.cos(4*a+.23*j))
-            x=(width+folds)*math.sin(a); z=offset+(depth+folds)*math.cos(a)
-            y=height-fall*(38*math.cos(a)+24*math.sin(2*a+j*.51))
-            k.v.append((x,y,z))
-            k.j.append(5 if j>=6 else 4 if j>=3 else 3)
-            k.uv.append(((tile%4+.075+.85*u/n)/4,(tile//4+.93-.86*j/(len(rows)-1))/4))
-            b=len(k.v)-1
-            if j and u: k.f.extend([(b-n-2,b-n-1,b),(b-n-2,b,b-1)])
-    # Turn the binding inside the hood around the temples and under the
-    # chin. Blend into the face behind the cheek line, even when seen obliquely.
-    for sign in (0,n):
-        inner=len(k.v)
-        for j in range(5,14):
-            outer=start+sign+j*(n+1)
-            x,y,z=k.v[outer]
-            k.v.append((0,y,54 if j in (5,6) else 39))
-            k.j.append(k.j[outer]); k.uv.append(k.uv[outer])
-            b=len(k.v)-1
-            if b==inner: continue
-            for tri in [(b-1,outer-n-1,outer),(b-1,outer,b)]:
-                k.f.append(tri[::-1] if sign else tri)
-    if not far:
-        for sign in (0,n):
-            pts=[k.v[start+sign+j*(n+1)] for j in range(6,13)]
-            pipe(k,"ink",pts,[4]*7,[4]*7,[0,0,1],8)
-    badge(k,"team",[0,1674,-85],[-80,0,0],[0,24,0])
+def panel(k,name,center,width,height,depth,colour=(1,1,1),turn=0,radius=8):
+    """Stitched, rolled edges and a dedicated front UV chart. Positive turn
+    wraps the pouch from the front towards the left side of the wearer."""
+    tile=PANELS.index(name)
+    start=len(k.v); cx,cy,cz=center
+    ca,sa=math.cos(turn),math.sin(turn)
+    corners=1 if k.coarse else 2 if width<=72 or name in ("gusset","elastic","molle","strap") else 3
+    r=min(radius,width*.36,height*.35)
+    lip=min(3,r*.43,depth*.4)
+    rings=[(0,-depth),(0,0)] if k.coarse else [(1,-depth),(0,-lip),(lip,0)]
+    n=4*corners
+    for row,(inset,z) in enumerate(rings):
+        for j in range(n):
+            q=j//corners
+            angle=q*math.pi/2+math.pi*.5*((j%corners)/(corners-1) if corners>1 else .5)
+            x=(width/2-r)*(1 if q in (0,3) else -1)+(r-inset)*math.cos(angle)
+            y=(height/2-r)*(1 if q<2 else -1)+(r-inset)*math.sin(angle)
+            # Flare the bellows towards the flap and cup the patella.
+            dz=z
+            if name=="knee": dz-=21*(2*x/width)**2+9*(2*y/height)**2
+            if name in ("cargo","pack","closure","kangaroo"):
+                dz+=min(8,depth*.12)*(y/height+math.cos(2*angle)*.24)
+                x*=.97+.10*y/height
+            k.v.append((cx+x*ca+dz*sa,cy+y,cz-x*sa+dz*ca))
+            k.j.append(BONES.index(k.bone))
+            u=.5+x/width; v=.5-y/height
+            k.uv.append(((tile%4+.03125+.9375*u)*.5-2,(tile//4+.03125+.9375*v)*.5-2))
+            if row:
+                b=len(k.v)-1; a=b-1 if j else b+n-1
+                if row!=1: k.f.extend([(a-n,b-n,b),(a-n,b,a)])
+    a=len(k.v)-n
+    for j in range(1,n-1):
+        if name!="knee": k.f.append((a,a+j,a+j+1))
+        if name in ("cargo","pack","radio","kangaroo","molle","closure"):
+            k.f.append((start,start+j+1,start+j))
+    if name=="knee":
+        k.v.append(center); k.j.append(BONES.index(k.bone))
+        k.uv.append(((tile%4+.5)*.5-2,(tile//4+.5)*.5-2))
+        for j in range(n): k.f.append((a+n,a+j,a+(j+1)%n))
+    # The depth of the pouch needs a separate chart. A front projection
+    # produces a streak of one texel all along the gusset.
+    edge=PANELS.index("edging")
+    for j in range(n):
+        a=start+j; b=start+(j+1)%n
+        base=len(k.v)
+        for idx,u,v in ((a,0,1),(b,1,1),(b+n,1,0),(a+n,0,0)):
+            k.v.append(k.v[idx]); k.j.append(k.j[idx])
+            k.uv.append(((edge%4+.04+.92*u)*.5-2,(edge//4+.04+.92*v)*.5-2))
+        k.f.extend([(base,base+1,base+2),(base,base+2,base+3)])
+    k.paint.append((start,len(k.v),colour))
 
 
 def field_cap(k,far):
-    # Six-panel crown, with the rear adjustment tape below the occiput.
     def cut(p,a,j):
         x,y,z=p
-        return x,y+(z-10)*.21,z
-    k.loft("ink",[(1692,93,111),(1712,96,115),(1736,95,113),(1766,87,101),(1796,64,73),(1812,12,13)],z=18,sides=40,warp=cut)
-    k.loft("team",[(1693,96,114),(1711,98,117)],z=18,sides=36,warp=cut)
+        return x,y+(z-10)*.15,z
+    rows=[(1687,91,111),(1692,94,113),(1724,94,112),(1757,87,105),
+          (1780,73,90),(1797,55,68),(1806,32,38),(1809,4,5)]
+    k.loft("ink",rows[::2]+rows[-1:] if far else rows,z=18,sides=24 if far else 48,square=.97,warp=cut)
+    k.loft("team",[(1691,95,114),(1705,96,114)],z=18,sides=28 if far else 48,square=.96,warp=cut)
     def bill(p,a,j):
         x,y,z=p
-        return x,y-17*(x/87)**2-.07*(z-134),z
-    k.loft("pine",[(1726,85,60),(1733,87,61)],z=134,sides=28,square=.68,warp=bill)
-    badge(k,"flag",[0,1756,134],[47,0,0],[0,26,0])
+        return x,y-26*(x/85)**2-.13*(z-135),z
+    k.loft("ink",[(1705,85,65),(1712,86,66)],z=137,sides=24 if far else 48,square=.8,warp=bill)
+    if not far:
+        for a in np.arange(6)*math.pi/3+math.pi/6:
+            pts=[cut(((w+1)*math.sin(a),y,18+(d+1)*math.cos(a)),a,0) for y,w,d in rows[2:]]
+            pipe(k,"shell",pts,[1.15]*6,[1.15]*6,[math.cos(a),0,-math.sin(a)],8)
+        k.loft("shell",[(1807,9,9),(1813,8,8)],z=18)
+        k.pad("shell",0,1684,-96,78,19,10)
+        k.pad("steel",19,1684,-103,16,20,6)
+        for s in [-1,1]: k.pad("steel",s*90,1747,-1,8,8,8)
+    badge(k,"flag",[0,1743,131],[46,0,0],[0,24,0])
+
+
+def headgear(k,i,far,pad):
+    k.bone="head"
+    if i==3: field_cap(k,far)
+    if i==1:
+        # Fine half-rim shooting glasses, open optics and an in-ear monitor.
+        for s in (-1,1):
+            pipe(k,"ink",[(0,1698,126),(s*26,1704,128),(s*56,1703,115),(s*70,1699,91),(s*78,1681,12)],
+                 [2,3,3,3,3],[2]*5,[0,1,0],8)
+            if not far:
+                pipe(k,"steel",[(s*9,1699,127),(s*15,1677,125),(s*43,1674,119),(s*58,1682,111),(s*65,1700,103)],
+                     [1.1]*5,[1.1]*5,[0,1,0],8)
+        pad("ink",-82,1659,12,15,29,21,True,box=.83)
+        if not far:
+            pipe(k,"ink",[(-83,1660,16),(-85,1645,4),(-83,1620,-26),(-56,1585,-56),(-50,1543,-53)],[2]*5,[2]*5,[1,0,0],8)
+        return
+    if i==2:
+        def highcut(p,a,j):
+            x,y,z=p
+            return x,y+(18*math.sin(a)**6+15*math.cos(a))*max(0,1-(y-1696)/83),z
+        rows=[(1693,105,131),(1697,113,138),(1711,114,139),(1742,110,130),(1775,98,117),
+              (1796,79,92),(1811,54,63),(1819,26,31),(1821,3,4)]
+        k.loft("shell",rows[::2] if far else rows,z=19,sides=24 if far else 56,square=.96,warp=highcut)
+        k.loft("team",[(1702,115,141),(1717,115,141)],z=19,sides=24 if far else 48,square=.96,warp=highcut)
+        if not far:
+            k.loft("ink",[(1747,112,134),(1771,105,126)],z=19,sides=44,square=1)
+            pad("ink",0,1578,90,62,23,27,True,box=.65)
+            pad("shell",0,1579,104,49,14,10)
+            for s in (-1,1):
+                pad("ink",s*79,1715,77,31,29,31,True)
+                pad("steel",s*11,1770,166,7,7,7)
+                pipe(k,"ink",[(s*90,1718,62),(s*78,1658,50),(s*68,1617,57),(s*46,1585,80),(s*21,1578,93)],
+                     [8,7,7,8,10],[3]*5,[0,0,1],10,.48)
+                pipe(k,"ink",[(s*86,1695,-46),(s*76,1635,-10),(s*64,1612,63)],[7]*3,[3]*3,[1,0,0],8)
+        pad("ink",0,1748,157,39,53,18,True)
+        pad("steel",0,1743,168,28,32,10)
+        pad("ink",0,1741,175,20,17,7)
+    elif not far:
+        # The headband arcs over the hair or cap, with a padded crown.
+        angles=np.linspace(-1.45,1.45,17)
+        h=156 if i==3 else 149
+        pts=[(108*math.sin(a),1666+h*math.cos(a),2) for a in angles]
+        pipe(k,"ink",pts,[9 if i==3 else 6]*17,[3]*17,[0,0,1],8)
+        pipe(k,"shell",pts[5:12],[11]*7,[5]*7,[0,0,1],8)
+    for s in (-1,1):
+        rows=[(71,36,27),(75,40,31),(87,40,31),(89,36,28),(102,34,27),(108,26,20)]
+        if far: rows=rows[1::2]
+        scale=.82 if i==0 else 1
+        k.loft("ink",[(x*s,h*scale,d*scale) for x,h,d in rows[::s]],x=-1658,z=9,sides=16 if far else 32,square=.93,arm=True)
+        if not far:
+            k.loft("shell",[(x*s,h*scale,d*scale) for x,h,d in [(92,33,30),(105,31,25),(111,20,17)][::s]],x=-1659,z=10,sides=32,square=.9,arm=True)
+            pipe(k,"ink",[(s*105,1650,-13),(s*112,1684,-5),(s*105,1716,4)],[3,4,5],[4,5,6],[0,0,1],10)
+            pad("steel",s*109,1651,-12,8,10,10)
+        if i!=2: continue
+        pad("ink",s*112,1740,16,13,27,117,True)
+        pad("team",s*119,1741,15,8,13,78)
+        if not far:
+            for z in (-34,-10,31,63): pad("steel",s*122,1742,z,8,10,10)
+        def angle(p,a,j):
+            x,y,z=p
+            return (x,y,z-.46*(abs(x)-49)-.35*(y-1771))
+        pad("ink",s*54,1767,135,71,54,35,True,box=.54,warp=angle)
+        pad("chalk",s*54,1767,150,63,43,17,True,box=.52,warp=angle)
+    if not far:
+        pipe(k,"ink",[(-106,1650,19),(-110,1628,68),(-81,1603,114),(-39,1609,133)],[2.6]*4,[2.6]*4,[0,1,0])
+        pad("ink",-34,1609,133,28,13,14,True,box=.7)
 
 
 def hardware(i,far):
-    k=Kit(True); heavy=i==2; vest=["pine","shell","pine","sand"][i]
+    k=Kit(True); k.coarse=far; k.paint=[]
+    heavy=i==2; vest=["pine","sand","shell","leather"][i]
+    dye=np.array([[.43,.46,.35],[.72,.54,.35],[.28,.33,.38],[.53,.384,.24]][i])
     def pad(mat,x,y,z,w,h,d,bevel=False,**opts):
         k.far=far or not bevel
-        if bevel and not far and "sides" not in opts: opts["sides"]=6
         k.pad(mat,x,y,z,w,h,d,**opts); k.far=True
+    def cord(points,width=2,mat="ink"):
+        pipe(k,mat,points,[width]*len(points),[width]*len(points),[0,0,1],8)
+    def buckle(x,y,z,w):
+        pad("ink",x,y,z,w,26,12)
+        for s in (-1,1):
+            pad("steel",x+s*.39*w,y,z+7,5,23,7)
+            pad("shell",x,y+s*11,z+7,w,5,7)
+        pad("ink",x,y,z+9,.55*w,10,7)
     k.bone="spine_03"
-    k.loft(vest,[(1112,151,122),(1130,165,143),(1285,168,143),(1376,143,140),(1430,110,128)],z=-31,sides=28,square=.58)
-    # The flexible cummerbund overlaps both the armour and the bloused shirt.
+    k.loft(vest,[(1096,154,128),(1130,166,141),(1270,171,143),(1371,147,137),(1430,108,122)],z=-31,sides=32,square=.64)
+    # Tapered wrap and a flat, overlapping front flap. The lower edge
+    # follows the belt while the upper edge follows the thoracic spine.
     bridge=len(k.v)
-    k.loft("ink",[(986,157,114),(1007,162,122),(1032,165,125),(1093,170,138),(1178,171,149)],z=-28,sides=20 if far else 32,square=.84)
-    k.loft(vest,[(1006,158,121),(1016,165,126),(1105,173,145),(1140,172,147)],z=-28,sides=20 if far else 32,square=.77)
+    k.loft("ink",[(990,155,113),(1009,157,119),(1093,164,131),(1169,173,145)],z=-28,sides=24 if far else 40,square=.71)
+    panel(k,"admin",(0,1064,117),223,111,31,dye)
+    panel(k,"molle",(0,1064,-173),212,108,31,dye,math.pi)
     if not far:
-        for h,a,b in [(1033,170,134),(1068,173,140),(1101,176,146)]:
-            k.loft(vest,[(h-10,a,b),(h+10,a,b)],z=-28,sides=32,square=.76)
-        for s in [-1,1]:
-            for x in [-99,-50,0,50,99]:
-                pad("ink",x,1060,-28+s*(141-.0013*x*x),13,99,11)
+        for s in (-1,1):
+            panel(k,"elastic",(s*176,1072,-16),174,117,41,dye,s*math.pi/2)
+            panel(k,"gusset",(s*134,1062,83),68,107,35,dye,s*.72)
     bridge_end=len(k.v)
     for s in [-1,1]:
         x=s*99
         pipe(k,"ink",[(x,1343,109),(x,1432,92),(x,1504,23),(x,1514,-50),(x,1478,-139),(x,1401,-175),(x,1312,-177)],
              [23,25,29,29,31,24,24],[12,12,14,16,15,12,10],(1,0,0),12,.4)
-        pad(vest,0,1272,s*152-31,273,306,49,True,box=.38)
-        pad("team",0,1367,s*183-31,151,56,12)
+        panel(k,"molle",(0,1273,s*182-31),269,304,60,dye,0 if s==1 else math.pi,23)
+        pad("team",0,1365,s*187-31,149,56,10)
         if not far:
-            pad("steel",x,1385,150,48,45,16)
-            pad("ink",x,1385,158,33,31,9)
-            pad(vest,x,1340,154,36,65,10)
+            panel(k,"strap",(x,1359,161),40,117,16,dye)
+            buckle(x,1386,166,42)
             for r in range(3):
-                pad("shell" if heavy else "hood",0,1268+24*r,s*179-31,240,16,12)
-                for x in (-72,-24,24,72):
-                    badge(k,vest,[x,1268+24*r,s*186-31],[s*8,0,0],[0,18,0])
-            for j in [-1,1]:
-                pad("ink",j*85,1285,s*185-31,8,75,8)
-        pad("ink",s*159,1185,-27,42,125,121)
-        pad(vest,s*166,1204,14,50,105,46)
+                y=1263+23*r
+                pad(vest,0,y,s*187-31,233,14,8)
+                for j in (-91,-45,0,45,91):
+                    pad("ink",j,y,s*193-31,5,16,5)
+        panel(k,"cargo",(s*187,1185,-33),119,134,68,dye,s*math.pi/2)
         if not far:
-            for y in (1220,1255,1290):
-                pad("ink",s*161,y,-18,19,22,175)
-            badge(k,"patch",[s*174,1213,-34],[0,0,-65*s],[0,55,0])
-    for x in ([-94,-31,32,95] if heavy else [-66,0,66] if i!=3 else [-32,32]):
-        pad(vest,x,1184,164,60,130,61,True)
-        if not far:
-            pad("ink",x,1250,164,49,25,38)
-            pad("hood",x,1228,188,63,44,30,True)
-            pad("ink",x,1170,195,11,95,8)
-            pad("steel",x,1206,201,23,21,10)
-            for dx in (-21,21):
-                badge(k,"hood",[x+dx,1165,196],[3,0,0],[0,74,0])
-            pad("ink",x,1204,202,18,30,7)
-            badge(k,"steel",[x,1203,207],[10,0,0],[0,10,0])
-    pad("ink",-108,1301,-224,71,167,63,True)
-    pad("shell",-108,1269,-235,77,85,56)
-    if i!=0: pad("ink",-128,1452,-227,9,158,10)
-    if i==1:
-        pad("leather",30,1231,-236,220,274,101,True)
-        pad("ink",30,1224,-282,178,219,31,True)
-        pad("gold",30,1240,-300,89,13,5)
-    elif i==3:
-        pad(vest,25,1232,-224,99,275,72,True)
-        pad("ink",95,1250,-214,44,314,50,True)
-    else: pad(vest,32,1236,-226,187,218,68,True)
-    if not far and i in (0,2):
-        for y in (1190,1222,1254,1286): pad("ink",35,y,-263,164,19,12)
-        for x in (-28,39,98): pad(vest,x,1238,-268,16,122,9)
-        badge(k,"flag",[29,1317,-265],[-66,0,0],[0,35,0])
-    k.bone="pelvis"
-    k.waist=np.array([156.,113.])*[[.91,.88],[.95,.93],[1,1],[.97,.95]][i]
-    k.loft("ink",[(950,157,115),(955,163,121),(999,163,121),(1004,157,115)],z=-28,sides=24 if far else 32,square=1)
-    pad("steel",0,976,95,70,43,17,True)
-    pad("ink",0,976,104,47,26,8)
+            panel(k,"trauma",(s*203,1211,37),55,134,37,dye,s*math.pi/2)
+            pad("ink",s*209,1269,39,10,13,68)
+            badge(k,"patch",[s*190,1195,-64],[0,0,-41*s],[0,52,0])
     if not far:
+        # Tapered shoulder sleeves bridge the front panel and back straps.
+        for side in (-1,1):
+            x=side*102
+            pipe(k,vest,[(x,1398,140),(x,1450,93),(x,1509,22),(x,1513,-54),(x,1482,-128)],
+                 [22,25,30,29,27],[10,13,16,20,19],[1,0,0],12,.49)
+        if not heavy:
+            panel(k,"radio",(-96,1348,184),46,69,31,[.54,.53,.50],-.12)
+            pad("ink",-117,1365,169,10,18,14,True)
+            cord([(-94,1373,169),(-88,1434,127),(-89,1461,95),(-110,1490,61),
+                  (-127,1503,16),(-115,1514,-19),(-92,1506,-95),(-96,1443,-184)],3)
+        if i==0:
+            panel(k,"closure",(115,1174,186),57,109,50,[.58,.46,.29],.27)
+        if i==1:
+            panel(k,"admin",(0,1313,174),136,43,19,[.45,.32,.21])
+    for x in ([-93,-31,31,93] if heavy else [-69,-4,61] if i==1 else [-55,10] if i==0 else [-32,32]):
+        panel(k,"kangaroo",(x,1178,199),59,129,59,dye)
+        if not far:
+            panel(k,"mag",(x,1249,184),51,55,32,[.27,.26,.24])
+            pad("ink",x,1277,168,53,9,35,True)
+            pad("steel",x,1276,186,35,5,4)
+            cord([(x-23,1218,201),(x-15,1253,192),(x-11,1283,185),(x+11,1283,185),(x+15,1253,192),(x+23,1218,201)],2.7)
+            pad(vest,x,1283,187,16,11,12)
+            buckle(x,1188,201,21)
+    panel(k,"radio",(-104,1292,-256),71,164,62,[.62,.64,.68],math.pi)
+    if not far:
+        for x in (-115,-96): k.loft("ink",[(1369,8,8),(1389,8,8)],x=x,z=-234,sides=16)
+        k.loft("ink",[(1368,7,7),(1414,6,6),(1525,3,3)],x=-128,z=-224)
+        cord([(-87,1375,-227),(-74,1427,-201),(-53,1467,-149),(-66,1495,-101)],4)
+        cord([(-58,1412,-214),(-50,1449,-228),(51,1449,-228),(60,1412,-214)],8)
+    width,height,depth=[(151,186,65),(213,280,109),(197,247,91),(118,258,72)][i]
+    z=-203-depth
+    panel(k,"pack",(28,1242,z),width,height,depth+19,dye,math.pi,21)
+    if not far:
+        panel(k,"molle",(28,1203,z-22),width-22,height*.53,25,dye,math.pi)
+        for s in (-1,1):
+            x=28+s*(width*.5-12)
+            panel(k,"zipper",(x,1244,z-24),20,height-27,32,dye,math.pi)
+            pad("steel",x,1280,z-29,8,19,9)
+        badge(k,"flag",[28,1242+height*.28,z-10],[-69,0,0],[0,37,0])
+        if i==3: pad("ink",108,1250,-235,45,307,52,True)
+        if i in (0,1):
+            for sign in (-1,1):
+                x=28+sign*(width*.5-5)
+                for h in (1185,1260):
+                    pad("ink",x,h,z+depth/2,24,21,depth+19)
+                    pad(vest,x+sign*12,h,z+depth/2,8,29,34,True)
+            if i==1:
+                # A rolled field mat across the broad rucksack.
+                k.loft("pine",[(-96,32,36),(-92,47,46),(144,46,45),(151,35,35)],
+                       x=-1395,z=-250,sides=28,square=.94,arm=True)
+                for x in (-46,94):
+                    k.loft("ink",[(x-10,49,47),(x+10,49,47)],x=-1395,z=-250,
+                           sides=28,square=.94,arm=True)
+                    pad("steel",x,1396,-296,23,18,9)
+    k.bone="pelvis"
+    k.waist=np.array([156.,113.])*[[.86,.83],[.88,.86],[1,1],[.94,.91]][i]
+    k.loft("ink",[(950,157,115),(955,163,121),(999,163,121),(1004,157,115)],z=-28,sides=24 if far else 36,square=1)
+    if far: pad("steel",0,976,95,70,43,17)
+    else:
+        buckle(0,978,99,62)
         for x in (-110,-65,65,110):
             pad(vest,x,976,-28+119*math.sqrt(1-(x/163)**2),23,62,25)
-        for x in (-58,58):
-            pad(vest,x,963,-147,109,87,53,True)
-            pad("ink",x,982,-174,106,26,10)
+        panel(k,"cargo",(38,935,-182),165,151,62,dye,math.pi)
+        panel(k,"closure",(-79,962,-155),69,93,48,dye,math.pi+.48)
     for s in (-1,1):
         side="_l" if s==1 else "_r"
         k.bone="pelvis"
-        pad(vest,s*166,960,-26,61,101,117,True)
-        pad("ink",s*190,977,-26,23,41,115)
+        panel(k,"closure",(s*191,961,-26),111,101,59,dye,s*math.pi/2)
         k.bone="thigh"+side
-        pad(vest,s*172,741,0,65,151,133,True)
-        pad("ink",s*199,787,0,29,52,138,True)
+        outer=[185,189,202,193][i]
+        panel(k,"cargo",(s*outer,742,4),129,152,55,dye,s*math.pi/2)
+        if not far and not heavy:
+            # Rolled flap covering the gusset with a tab and two snaps.
+            panel(k,"elastic",(s*(outer+9),791,3),124,45,23,dye,s*math.pi/2)
         if not far:
+            panel(k,"gusset",(s*(outer-21),735,67),47,135,20,dye)
+            pad(vest,s*(outer+2),788,1,13,38,126)
             for z in [-40,40]:
-                pad("hood",s*208,752,z,9,117,24)
-                pad("steel",s*213,759,z,10,20,21)
-                pad("ink",s*220,759,z,6,11,14)
-            pad("ink",s*174,849,0,19,123,36)
+                pad("ink",s*(outer+10),783,z,11,21,19)
+                pad("steel",s*(outer+16),784,z,4,8,13)
+            pad("ink",s*(outer-23),849,0,19,123,36)
         k.bone="calf"+side
-        pad("ink",s*89,495,83,116,132,50,box=.58,sides=16)
-        pad("shell",s*89,498,114,91,102,44,True,box=.7)
+        panel(k,"knee",(s*89,498,112),119,141,46,[.38,.41,.43],radius=32)
         if not far:
-            for y in (474,498,522): badge(k,"ink",[s*89,y,135],[55,0,0],[0,6,0])
+            pad("ink",s*89,496,114,73,13,11,True)
+            for r in (-1,1): pad("steel",s*89+r*44,512,101,8,8,9)
         k.bone="foot"+side
-        k.loft("ink",[(1,54,144),(19,60,152),(32,58,147)],x=s*90,z=34,sides=20,square=.65)
-        k.loft("ink",[(169,61,72),(204,61,72)],x=s*89,z=-42,sides=12)
-        pad("ink",s*89,132,29,56,97,31)
+        # Last, toe rand, padded collar and tongue are continuous through
+        # the ankle. Blend the tall quarters into the calf below.
+        shoe=len(k.v); x=s*89
+        k.loft("ink",[(1,55,144,30),(16,60,150,30),(31,58,149,30)],x=x,sides=18 if far else 32,square=.68)
+        last=[(22,57,147,30),(49,57,145,30),(68,55,129,24),
+              (85,53,102,0),(119,50,80,-21),(162,55,74,-35),(210,57,73,-35),(236,46,63,-34)]
+        k.loft("leather",last[::2]+[last[-1]] if far else last,x=x,sides=16 if far else 32,square=.75)
         if not far:
-            for r in range(4):
+            k.loft("ink",[(29,58,149,31),(44,58,147,31),(55,56,141,29)],x=x,sides=32,square=.67)
+            k.loft("ink",[(177,57,77),(187,61,82),(213,61,81),(223,55,74)],x=x,z=-35,sides=32,square=.71)
+            pipe(k,"ink",[(x,73,128),(x,94,88),(x,124,53),(x,167,39),(x,201,42)],
+                 [31,32,32,32,30],[9,10,11,10,8],[1,0,0],12,.49)
+            for y,z,dy,dz in [(85,122,12,-19),(99,99,13,-16),(114,81,13,-14),
+                              (130,65,15,-7),(147,58,16,-5),(165,53,16,0)]:
                 for d in (-1,1):
-                    x=s*89; y=107+17*r; z=49-3*r
-                    badge(k,"steel",[x,y,z],[47,d*16,-d*3],[0,6,-1])
+                    badge(k,"sand",[x,y,z+1],[50,d*dy,d*dz],[0,5,-3])
+                    pad("steel",x+d*25,y-dy/2,z-dz/2-2,10,10,11)
+            for r in range(6):
+                pad("ink",x,5,-81+44*r,99,10,26)
+        for j in range(shoe,len(k.v)):
+            xx,yy,zz=k.v[j]
+            k.v[j]=(x+(xx-x)*(.91 if i<2 else 1),yy,zz*(.92 if i<2 else 1))
+        k.paint.append((shoe,len(k.v),[.98,.93,.81] if i in (0,1) else [.70,.80,.88]))
         k.bone="lowerarm"+side
         def wrist(mat,rows):
             k.loft(mat,[(a*s,w,d) for a,w,d in rows[::s]],x=-1440,z=-68,arm=True,sides=16 if far else 24,square=.96)
@@ -755,58 +1158,24 @@ def hardware(i,far):
     def folds(p,a,j):
         x,y,z=p
         return (x,y-36*max(0,math.cos(a))**3+8*math.sin(3*a+j*.57),z)
-    if i!=1:
-        k.loft("net" if i>1 else "wrap",[(1480,109,135),(1502,128,142),(1510,119,135),(1526,114,132),(1544,104,103),(1551,108,107),(1570,95,111),(1577,82,88),(1546,51,55)],z=-19,sides=32,warp=folds,closed=False)
-    k.bone="head"
-    if i==1: headscarf(k,far)
-    if i==3: field_cap(k,far)
-    if i==0:
-        # A tied low bun, tucked under the rear rim.
-        k.loft("ink",[(1576,12,14),(1588,38,38),(1619,49,51),(1657,36,41),(1666,15,23)],z=-68,sides=28)
-        k.loft("leather",[(1640,34,32),(1651,36,33)],z=-71,sides=22)
-    if i in (0,2):
-        pad("ink",0,1757,156,41,56,18,True)
-        pad("steel",0,1751,165,30,33,10)
-        pad("ink",0,1747,172,20,18,7)
-        if not far:
-            k.loft("team",[(1722,114,142),(1737,113,141)],z=18,sides=48,square=1)
-            if heavy:
-                k.loft("ink",[(1747,109,135),(1772,104,130)],z=18,sides=44,square=1)
-            else:
-                for sign in (-1,1):
-                    pad("steel",sign*12,1774,164,7,7,7)
-    for s in (-1,1):
-        if i==1: continue
-        # Recessed ear seal and moulded outer cup. The yoke meets the helmet rail.
-        rows=[(69,36,28),(74,42,33),(88,42,33),(89,37,30),(104,35,29),(111,28,20)]
-        if far: rows=rows[1::2]
-        k.loft("ink",[(x*s,h,d) for x,h,d in rows[::s]],x=-1658,z=9,sides=24,square=.87,arm=True)
-        if not far:
-            k.loft(vest,[(x*s,h,d) for x,h,d in [(92,35,31),(105,32,26),(113,20,17)][::s]],x=-1659,z=10,sides=24,square=.87,arm=True)
-            pipe(k,"ink",[(s*105,1650,-15),(s*111,1684,-5),(s*(96 if i==3 else 105),1720,13),(s*77,1754,10)],[4,4,8,8],[5,6,13,14],[0,0,1],10)
-            pad("steel",s*109,1650,-13,9,10,11)
-        if i==3: continue
-        pad("ink",s*111,1742,16,13,27,110,True)
-        pad("team",s*119,1743,15,8,14,78)
-        if not far:
-            for z in (-29,57): pad("steel",s*121,1742,z,9,11,11)
-            pipe(k,"ink",[(s*86,1723,61),(s*76,1658,50),(s*66,1617,54),(s*43,1585,76),(s*21,1579,91),(0,1578,96)],
-                 [8,7,7,8,9,10],[3]*6,[0,0,1],10,.48)
-        if heavy:
-            def angle(p,a,j):
-                x,y,z=p
-                return (x,y,z-.46*(abs(x)-49)-.35*(y-1771))
-            pad("ink",s*54,1771,135,71,54,35,True,box=.54,warp=angle)
-            pad("chalk",s*54,1771,150,63,43,17,True,box=.52,warp=angle)
-    if not far and i!=1:
-        pipe(k,"ink",[(-106,1650,19),(-110,1628,68),(-81,1603,114),(-39,1609,133)],[3]*4,[3]*4,[0,1,0])
-        pad("ink",-34,1609,133,28,13,14,True,box=.7)
+    wide=i==1
+    rows=[(1445,165,157),(1471,177,175),(1481,152,161)] if wide else [(1480,109,135),(1502,128,142)]
+    rows.extend([(1510,119,135),(1526,114,132),(1544,104,103),(1551,108,107),(1570,95,111),(1577,82,88),(1546,51,55)])
+    if far: rows=rows[::2]+[rows[-1]]
+    k.loft("wrap" if i==0 else "net",rows,z=-19,sides=20 if far else 44,warp=folds,closed=False)
+    k.loft("ink",[(1462,72,88),(1509,81,91),(1526,68,76)],z=-14,sides=24)
+    headgear(k,i,far,pad)
     # The carrier fits the different shoulder and rib cage widths.
     v=np.asarray(k.v); ids=np.asarray(k.j)
-    v[ids==3]*=[[.85,1,.87],[.91,1,.94],[1,1,1],[.94,1,.94]][i]
+    v[ids==3]*=[[.81,1,.84],[.836,1,.88],[1,1,1],[.908,1,.914]][i]
     v[ids==0]*=np.array([k.waist[0]/156,1,k.waist[1]/113])
     k.v=list(v)
     weights=np.eye(len(BONES))[k.j]
+    for foot in (12,20):
+        upper=ids==foot
+        t=np.clip((v[upper,1]-86)/108,0,1)
+        weights[upper,foot]=1-t
+        weights[upper,foot-1]=t
     t=np.clip((v[bridge:bridge_end,1]-997)/136,0,1)
     weights[bridge:bridge_end,0]=1-t
     weights[bridge:bridge_end,3]=t
@@ -815,7 +1184,12 @@ def hardware(i,far):
         scarf=(ids==4)
         weights[scarf,5]=np.clip((v[scarf,1]-1460)/110,0,1)
         weights[scarf,4]=1-weights[scarf,5]
-    k.weights=list(weights); k.colours=list(np.ones((len(k.v),3)))
+    colours=np.ones((len(k.v),3))
+    for start,end,dye in k.paint: colours[start:end]=dye
+    # Pale road dust catches the raised rand and heel.
+    dust=np.clip((84-v[:,1])/57,0,1)*(.79+.21*np.sin(.37*v[:,2]+.19*v[:,0]))
+    colours+=dust[:,None]*[.23,.14,.057]
+    k.weights=list(weights); k.colours=list(colours)
     k.far=far
     k.uv=list(np.array(k.uv)*.25+.5)
     return k
@@ -912,17 +1286,22 @@ def wardrobe(out,work,joint,parent,pack,src):
     for b in BONES:
         x,y,z=joint[b]; m=np.eye(4); m[:3,3]=(-x,-z,y); inv.append(m)
     par=[BONES.index(parent[b]) if parent[b] in BONES else -1 for b in BONES]
+    folds={key:np.load(src/(key+"_drape.npy")) for key in ("shirt","pants")}
     sleeve_colours=np.load(src/"sleeves.npy")
     for i in range(4):
         with np.load(src/f"person{i}.npz") as file: model=dict(file)
-        for far in (False,True):
-            k=hardware(i,far)
-            k.sleeve=sleeve_colours[i]
-            for key,near,low in [("face",2110,180),("eyes",300,0),("shirt",2450,422),("pants",1875,345),("boots",715,155),("helmet",480,120)]:
-                if (far and not low) or (key=="helmet" and i in (1,3)): continue
+        for lod in ("","_far","_head"):
+            far=lod=="_far"; head=lod=="_head"
+            if head:
+                k=Kit(); k.weights=[]; k.colours=[]
+            else: k=hardware(i,far)
+            k.sleeve=sleeve_colours[i]; k.drape=folds
+            parts=[("face",1070,0),("eyes",166,0)] if head else [("shirt",3480,638),("pants",2780,485)]
+            for key,near,low in parts:
                 clothing(k,i,model,key,low if far else near)
             v,n,uv,f,ao=k.bake()
-            if len(f)>(3500 if far else 14000): raise ValueError(f"Triangle budget exceeded for {i}: {len(f)}")
+            if len(f)>(3500 if far else 18000):
+                raise ValueError(f"look{i}{lod} exceeds triangle budget ({len(f)})")
             ao*=np.array(k.colours)
             ao[:len(k.j)]*=.53
             ao[:len(k.j)]*=.88+.12*np.sin(v[:len(k.j),1,None]*217)
@@ -932,7 +1311,7 @@ def wardrobe(out,work,joint,parent,pack,src):
             weights[:,:2]=np.take_along_axis(skin,j[:,:2],axis=1)
             weights/=np.maximum(.0001,weights.sum(1,keepdims=True))
             if weights.sum(1).min()<.99: raise ValueError("Unbound vertex")
-            name=f"look{i}"+("_far" if far else "")
+            name=f"look{i}"+lod
             # Writer.skinned welds corners. Recover its vertex order for baked AO.
             flat = np.concatenate([np.round(v*1e5),np.round(n*127),np.round(uv*65535),j,np.round(weights*255)],1)
             first = np.unique(flat,axis=0,return_index=True)[1]
@@ -944,7 +1323,7 @@ def wardrobe(out,work,joint,parent,pack,src):
                 W.j["scenes"][0]["nodes"][-2:] = [prev]
     bake_grips(W,src)
     W.save(work+"/operator_raw.glb"); pack(work+"/operator_raw.glb",out+"/operator.glb")
-    if (Path(out)/"operator.glb").stat().st_size>2600000: raise ValueError("Operator size budget exceeded")
+    if (Path(out)/"operator.glb").stat().st_size>4000000: raise ValueError("Operator size budget exceeded")
 
 
 def build(source, out, work, pack):
@@ -952,73 +1331,10 @@ def build(source, out, work, pack):
     G.clear(); bpy.ops.import_scene.gltf(filepath=source + "/m2m/model.glb"); rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; joint = {b.name: tuple(rig.matrix_world @ b.head_local) for b in rig.data.bones}; parent = {b.name: b.parent.name if b.parent else None for b in rig.data.bones}; frame = {b.name: rig.matrix_world @ b.matrix_local for b in rig.data.bones}
     moves(source, out, parent, frame, joint)
     wardrobe(out,work,joint,parent,pack,Path(source))
-    hands(out,work,pack); dummy(source,out,work,pack)
+    dummy(source,out,work,pack)
 
 
-SWATCHES = ["fabric","grain","edge","guard","tip","nail","rubber","strap","rib","signal","cloth","embroidery","dial","palm","cord","lining"]
-
-
-def glove_atlas(work,out):
-    rng=np.random.default_rng(281); y,x=np.indices((256,256)); tiles=[]
-    for slot in SWATCHES:
-        u=(x-16)/224; v=(y-16)/224; edge=np.minimum(v,1-v)
-        leather=slot in ("grain","edge","tip","nail","rubber")
-        noise=rng.normal(size=x.shape)
-        knit=np.sin((x+y)*1.6)*np.sin((x-y)*.84)
-        grain=.12*noise+.41*knit
-        stitch=(abs(edge-.092)<.014)&(x%12<8)
-        if leather: grain=.22*noise+.21*np.sin(.37*x+.54*y)*np.cos(.43*y)
-        elif slot=="guard":grain=.065*noise-.6*(np.sin(y*.36)>.8)
-        elif slot=="strap":grain=.14*noise+.22*np.sin(.72*y)
-        elif slot=="embroidery":
-            a,b=abs((x//4)%14-7),abs((y//8)%14-7); grain+=.72*((a+b==6)|(a+b==2)|(a==b))
-        dark=np.exp(-np.abs(edge)*21)
-        grain+=stitch*.97-dark*.6
-        dy,dx=np.gradient(grain*.41)
-        rough=.43 if slot in ("guard","dial","nail") else .6 if leather else .87
-        tiles.append(np.dstack([1+.12*grain-dark*.32,.5-dx,.5+dy,1-.45*dark,rough+noise*.025,np.full(x.shape,.64 if slot in ("guard","dial") else 0)]))
-    data=np.array(tiles).reshape(4,4,256,256,6).transpose(0,2,1,3,4).reshape(1024,1024,6)
-    for i,(fabric,leather,cloth,edge) in enumerate([("384644","423734","69786b","1b2426"),("624e38","533b2f","bc9e71","2e2928"),("333942","3c3936","455057","212122"),("535842","503e2f","555e44","262a23")]):
-        colours=[fabric,leather,edge,"575f60","b67a58" if i==1 else leather,"d99b84" if i==1 else "352f2c","1c2027",fabric,"999482","dfdfdd",cloth,"983438","0f2229",leather,fabric,edge]
-        rgb=np.array([list(bytes.fromhex(c)) for c in colours]).reshape(4,1,4,1,3)
-        rgb=np.broadcast_to(rgb,(4,256,4,256,3)).reshape(1024,1024,3).copy()
-        # Double topstitch, taped edges and vents with raised thread normals.
-        for slot in (0,1,2,7,10):
-            block=rgb[slot//4*256:slot//4*256+256,slot%4*256:slot%4*256+256]
-            block[((abs(y-36)<2)|(abs(y-220)<2)) & (x%11<7)]=[157,144,113]
-            block[(abs(x-70)<2)|(abs(x-186)<2)]=[34,32,30]
-        dial=rgb[768:,0:256]; radius=np.hypot(x-128,y-128)
-        angle=np.arctan2(y-128,x-128)
-        dial[(radius>77)&(radius<91)&(np.sin(angle*30)>.49)]=[172,207,187]
-        dial[(radius>66)&(radius<77)&(angle<1.2)]=[42,176,165]
-        dial[(radius<55)&(abs(y-128+(x-128)*.75)<3)&(x>123)]=[253,215,121]
-        dial[(radius<41)&(abs(y-128-(x-128)*1.2)<4)&(x<133)]=[231,237,216]
-        dial[radius<6]=[207,154,62]
-        if i==1:
-            skin=rgb[256:512,:256]
-            skin[(abs(y-118)<3)|(abs(y-128)<2)]=[146,86,62]
-        a,b=abs((x//4)%14-7),abs((y//8)%14-7)
-        rgb[512:768,768:][(a+b==6)|(a+b==2)|(a==b)]=[255,212,141]
-        if i==3:rgb[512:768,768:]=np.where((((x+y)%19<4)|((x-y)%19<4))[:,:,None],39,220)
-        mask=np.full((1024,1024),.502);mask[512:768,256:512]=1
-        image=np.dstack([rgb*data[:,:,:1]/255,mask])
-        G.webp(np.clip(image,0,1),out+f"/hands_{i}.webp",85,None,"-exact")
-    normal=work+"/glove_nor.webp"; arm=work+"/glove_arm.webp"
-    G.webp(np.clip(np.dstack([data[:,:,1:3],np.ones_like(mask)]),0,1),normal,75,(512,512))
-    G.webp(np.clip(data[:,:,3:],0,1),arm,65,(512,512))
-    return [out+"/hands_0.webp",normal,arm]
-
-# Hand poses are sculpted in gun space in millimetres, then brought into the
-# viewmodel's grip frame (X along metacarpals, Y across the hand, Z through palm).
-FRAMES = dict(grip=((0,-.16,-1),(1,0,0)), handguard=((.86,.10,-.5),(.12,1,.05)),
-              pistol2=((.55,.22,-.8),(.8,.35,.5)), vertical=((.02,.05,-1),(1,0,0)))
 def unit(v): return v / max(np.linalg.norm(v),1e-9)
-
-
-def frame(name):
-    x,z = FRAMES.get(name,FRAMES["handguard" if name=="pump" else "grip"])
-    x = unit(np.array(x)); y = unit(np.cross(z,x))
-    return np.stack((x,y,np.cross(x,y)),1)
 
 
 def pipe(k,mat,pts,width,depth,across,n=12,box=.84):
@@ -1030,162 +1346,6 @@ def pipe(k,mat,pts,width,depth,across,n=12,box=.84):
     def bend(p,a,i): return pts[i]+axes[i]@p
     k.loft(mat,[(0,w,d) for w,d in zip(width,depth)],sides=n,square=box,warp=bend)
     return axes
-
-
-def digit(k,points,r,across,short=False):
-    # Crease either side of PIP and DIP, rounded fingertip, recessed nail bed.
-    if k.far:
-        pipe(k,"grain",points,[r*1.16,r,r*.93,r*.72],[r*1.13,r,r*.95,r*.67],across,10)
-        return
-    p=np.array(points,float); pts=[]; rad=[]
-    for j,profile in enumerate(([(0,1.16),(.15,1.12),(.54,1.02),(.86,.99),(.95,.91)],
-                                [(0,1.02),(.12,1.01),(.5,.93),(.87,.88),(.94,.81)],
-                                [(0,.9),(.18,.91),(.5,.87),(.77,.78),(.92,.54),(1,.21)])):
-        for t,a in profile: pts.append(p[j]*(1-t)+p[j+1]*t); rad.append(a*r)
-    w=np.array(rad); cut=3 if short else 4
-    axes=pipe(k,"tip",pts[cut:],w[cut:],w[cut:]*1.03,across,12)
-    pipe(k,"grain",pts[:cut+1],w[:cut+1]*1.04,w[:cut+1]*1.09,across,12)
-    pipe(k,"edge",pts[cut-2:cut+1],w[cut-2:cut+1]*1.105,w[cut-2:cut+1]*1.135,across,12)
-    # The nail follows the distal phalanx, on its convex surface.
-    ax=axes[-4]; outward=np.dot(p[-2]-p[-3],ax[:,2])
-    # Arc the nail over the finger rather than laying a flat plate on it.
-    sign=1 if outward>0 else -1
-    def nail(p,a,j):
-        x,y,z=p
-        return pts[-4]+ax@(x,y,z+sign*(r*.93-.15*y-.048*x*x))
-    k.pad("nail",0,0,0,r*1.01,r*1.13,r*.19,.9,10,warp=nail)
-
-
-def palm(k,points,widths,depths,across,sign):
-    pts=np.array(points,float); axes=pipe(k,"fabric",pts,widths,depths,across,16)
-    def inset(mat,i,u,v,t,w,h,d):
-        origin=pts[i]+axes[i]@np.array((u,v,sign*t))
-        def panel(p,a,j):
-            x,y,z=p
-            return origin+axes[i]@(x,y,z-sign*.005*x*(x+2*u))
-        k.pad(mat,0,0,0,w,h,d,.62,12,warp=panel)
-    if k.far:
-        inset("guard",4,0,0,depths[4]+1,69,41,11)
-        return
-    # Split reinforcement pads allow the hand to fold. Double welt at the cuff.
-    for u in (-17,16): inset("grain",3,u,0,-depths[3]+1,31,46,5)
-    inset("edge",4,0,0,depths[4]-1,75,43,8)
-    inset("rubber",4,0,1,depths[4]+2,71,38,7)
-    for i in range(4):
-        u=(i-1.5)*17
-        inset("guard",4,u,4-abs(u)*.17,depths[4]+5-.005*u*u,15,26,9)
-        inset("rib",4,u,2-abs(u)*.17,depths[4]+10-.005*u*u,10,3,1.8)
-    pipe(k,"edge",pts[:3],np.array(widths[:3])+2,np.array(depths[:3])+2,across,16)
-    inset("strap",1,0,0,depths[1]+1,58,19,7)
-    inset("signal",1,14,0,depths[1]+5,12,6,2)
-
-
-def glove(name,far=False):
-    k=Kit(far); k.swatches=SWATCHES; up=(0,1,0); along=(0,0,-1)
-    if name in ("grip","sidearm","stock"):
-        pistol=name=="sidearm"; stock=name=="stock"
-        # Centres and rake sampled at each knuckle on the grip cross-sections.
-        palm(k,[(7,4,94),(15,1,82),(23,-2,69),(31,-5,48),(34,-7,26),(32,-7,10),(30,-7,2)],
-             [29,32,33,39,43,42,36],[24,26,25,21,17,14,11],up,-1)
-        for j in range(4):
-            y=24-j*21
-            if j==0:
-                pts=[(31,24,12),(23,32,-24),(18,39,-50),(15,44,-71)]
-                if stock: pts=[(30,23,9),(23,22,-31),(20,23,-57),(17,23,-83)]
-            else:
-                z=(j-1)*5-4 if pistol else (j-1)*11
-                if stock: z=(j-1)*15+6
-                d=34 if pistol else 28 if not stock else 16
-                w=26 if pistol else 20
-                pts=[(31,y,8+z),(w,y-2,z-d+3),(-6,y-3,z-d-2),(-w,y-1,z-d+26)]
-            digit(k,pts,[10.3,10.6,10,9][j],up)
-        digit(k,[(18,6,66),(-10,16,53),(-26,21,25),(-25 if pistol else -20,22,-7)],12,up,True)
-        if not far:
-            pipe(k,"fabric",[(17,3,73),(-5,7,61),(-18,12,46),(-24,19,31)],[23,21,17,13],[20,17,15,14],up)
-        if stock:
-            for j in range(len(k.v)):
-                x,y,z=k.v[j]; k.v[j]=(x,y+max(0,-y)*.5,z+max(0,-y)*.41)
-    elif name in ("handguard","pump"):
-        w=17 if name=="pump" else 31
-        palm(k,[(-84,0,48),(-73,1,41),(-61,3,35),(-44,6,20),(-21,9,11),(-3,13,6),(10,16,3)],
-             [29,33,35,39,43,44,39],[25,27,24,21,19,15,12],along,1)
-        for j in range(4):
-            z=(j-1.5)*21
-            digit(k,[(7,16,z+5),(w+5,25,z+1),(w+10,49,z),(w+6,69-abs(j-1)*6,z-3)], [10,10.5,10,9][j],along)
-        digit(k,[(-56,13,15),(-w-12,37,1),(-w-9,56,-17),(-w-8,59,-43)],12,along,True)
-        if not far: pipe(k,"fabric",[(-63,7,26),(-w-18,14,12),(-w-12,32,1),(-w-10,41,-3)],[23,21,17,13],[21,19,16,14],along)
-    elif name=="pistol2":
-        palm(k,[(-54,-21,80),(-50,-14,62),(-43,-6,48),(-39,7,23),(-38,13,-7),(-36,16,-26),(-32,16,-33)],
-             [29,32,33,38,42,43,38],[25,26,25,21,17,14,11],up,1)
-        for j in range(4):
-            y=41-19*j; z=-33+4*j
-            digit(k,[(-32,y,z+14),(-16,y-3,z-14),(12,y-4,z-15),(36,y,z-5)],10-j*.36,up)
-        digit(k,[(-43,16,13),(-30,47,-4),(-16,65,-26),(-10,73,-57)],11,up,True)
-        if not far: pipe(k,"fabric",[(-43,5,20),(-39,24,11),(-31,42,-3),(-27,52,-12)],[20,19,16,13],[19,17,15,13],up)
-    elif name in ("vertical","fist"):
-        palm(k,[(-10,3,94),(-16,1,82),(-22,0,69),(-29,1,51),(-32,1,27),(-30,1,9),(-29,0,-5)],
-             [29,32,33,39,43,42,36],[24,26,25,21,17,14,11],up,1)
-        for j in range(4):
-            y=31-21*j; d=32 if name=="vertical" else 18
-            digit(k,[(-29,y,3),(-17,y-3,-d),(10,y-3,-d+1),(24,y,-d+20)],10-j*.3,up)
-        digit(k,[(-16,6,52),(9,13,38),(26,23,14),(25,28,-14)],12,up,True)
-    else:
-        palm(k,[(-95,4,0),(-84,4,0),(-70,4,0),(-48,4,-2),(-26,3,-2),(-12,1,0),(-6,1,0)],
-             [29,32,33,39,43,42,36],[24,26,25,21,16,14,11],up,1)
-        for j in range(4):
-            y=31-j*21; d=[76,84,78,63][j]
-            digit(k,[(-12,y,0),(d*.35,y*1.12,0),(d*.66,y*1.22,-9),(d*.91,y*1.3,-24)],10-j*.35,up)
-        digit(k,[(-64,20,0),(-47,46,-9),(-20,61,-16),(0,71,-25)],12,along,True)
-    if name!="open":
-        k.v=np.array(k.v)@frame(name)
-    return k
-
-
-def sleeve(watch):
-    k=Kit(); k.swatches=SWATCHES
-    def fold(p,a,j):
-        x,y,z=p; d=1+.045*math.sin(4*a+j*.92)+.024*math.sin(7*a-j*.63)
-        return x+6*math.sin(a*2+j*.25),y*d,z*d
-    k.loft("cloth",[(x,r,r*1.02) for x,r in [(-340,72),(-291,76),(-275,72),(-262,76),(-241,68),(-215,69),(-181,63),(-169,66),(-159,61),(-129,57),(-119,61),(-104,55),(-90,58),(-79,49),(-65,45),(-41,40)]],arm=True,sides=24,warp=fold)
-    for mat,a,b,r in [("embroidery",-116,-85,67),("rubber",-77,-12,43),("edge",-69,-38,47),("signal",-31,-26,45),("grain",-17,6,40)]:
-        k.loft(mat,[(a,r-2,r-2),(a+2,r,r),(b-2,r,r),(b,r-2,r-2)],arm=True,sides=20)
-    if not watch:
-        k.pad("rubber",-54,0,46,30,51,9,.65)
-        k.pad("rib",-55,0,51,6,34,2)
-        return k
-    k.pad("guard",-54,0,46,42,46,14,.5)
-    start=len(k.v)
-    k.pad("dial",-54,0,54,36,39,8,.48,16)
-    for j in range(start,len(k.v)):
-        x,y,z=k.v[j];k.uv[j]=(.125+(x+54)*.0056,.875-y*.0054)
-    for y in (-20,20): k.pad("rubber",-55,y,55,12,5,6)
-    k.pad("rib",-44,21,52,5,7,5)
-    return k
-
-
-def hands(out,work,pack):
-    paths=glove_atlas(work,out)
-    W=glb.Writer(); mat=W.material("field_glove",*paths); root=W.empty("hands")
-    def part(name,kit,side,flip=False):
-        v,n,uv,f,ao=kit.bake()
-        if flip: v[:,2]*=-1; n[:,2]*=-1; f=f[:,::-1]
-        origin=(1.2 if side=="r" else 0,0,-.6 if name.startswith("fore") else 0)
-        parent=W.empty(name,origin,root)
-        mesh=W.mesh(name+"_mesh",v,n,f,[mat]*len(f),uv=uv,color=np.column_stack([ao,np.ones(len(ao))]),parent=parent)
-        print("GLOVE",name,len(f))
-        return W.j["nodes"][mesh]
-    def alias(name,mesh,side,fore=False):
-        parent=W.empty(name,(1.2 if side=="r" else 0,0,-.6 if fore else 0),root)
-        W.j["nodes"][parent]["children"]=[len(W.j["nodes"])]
-        W.j["nodes"].append(dict(mesh,name=name+"_mesh"))
-    for side,poses in (("l",["handguard","vertical","pump","pistol2","open","fist"]),("r",["grip","sidearm","stock","open"])):
-        fore=part("fore_"+side,sleeve(side=="l"),side,side=="r")
-        for i in range(1,4):alias(f"fore_{side}_{i}",fore,side,True)
-        for i,pose in enumerate(poses):
-            mesh=part("hand_"+side+"_"+pose,glove(pose),side,pose=="open" and side=="l")
-            if i==0:
-                for suffix in ("","_1","_2","_3"):alias("hand_"+side+suffix,mesh,side)
-    W.save(work+"/hands_raw.glb"); pack(work+"/hands_raw.glb",out+"/hands.glb")
 
 
 def moves(source, out, parent, frame, joint):
@@ -1215,12 +1375,12 @@ def dummy(source, out, work, pack):
     bpy.context.view_layer.update(); d = o.modifiers.new("d", "DECIMATE"); d.ratio = .17; bpy.context.view_layer.update(); deps = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(deps), preserve_all_data_layers=True, depsgraph=deps); me.transform(o.matrix_world); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); names = [g.name for g in o.vertex_groups]
     group = [names[max(v.groups, key=lambda g: g.weight).group] if len(v.groups) else "pelvis" for v in me.vertices]; me.shade_smooth(); W = glb.Writer(); W.material("paint", rough=1); top = max(v.co.z for v in me.vertices)
     def colour(i):
-        g, z = group[i], me.vertices[i].co.z
-        if g.startswith(("head", "neck")): return (.78, .66, .55, .30 * .499)
-        if g.startswith(("hand", "index", "middle", "ring", "pinky", "thumb")): return (.76, .64, .53, .30 * .499)
-        if g.startswith(("thigh", "calf")): return (.10, .12, .15, .8 * .499)
-        if g.startswith(("foot", "ball")): return (.05, .035, .03, .35 * .499)
-        return (.72, .70, .66, .85 * .499) 
+        g = group[i]
+        x,y,z = me.vertices[i].co
+        if (.27<abs(x)<.32 and 1.14<z<1.36) or abs(x)<.086 and 1.24<z<1.37 or abs(x)<.065 and 1.592<z<1.658:
+            return (.98,.215,.03,.39)
+        if g.startswith(("thigh","calf","foot","ball")): return (.215,.235,.244,.45)
+        return (.44,.46,.47,.44)
     no = [tuple(c.vector) for c in me.corner_normals]; three = lambda p: (p[0], p[2], -p[1])
     for part in ("head", "body"):
         F = [p for p in me.polygons if (sum(group[i].startswith(("head", "neck")) for i in p.vertices) >= 2) == (part == "head")]; v, n, c = [], [], []; pivot = np.array((0, 1.55 if part == "head" else 0, 0))
@@ -1228,3 +1388,6 @@ def dummy(source, out, work, pack):
             for li, i in zip(p.loop_indices, p.vertices): v.append(np.array(three(me.vertices[i].co)) - pivot); n.append(three(no[li])); c.append(colour(i))
         W.mesh("dummy_" + part, v, n, [(k, k + 1, k + 2) for k in range(0, len(v), 3)], [0] * len(F), color=c)
     print("DUMMY", top, W.stats); W.save(work + "/dummy_raw.glb"); pack(work + "/dummy_raw.glb", out + "/dummy.glb")
+
+
+if __name__=="__main__": drape(Path(sys.argv[-1]))
