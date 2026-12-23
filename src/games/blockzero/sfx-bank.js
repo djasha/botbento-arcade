@@ -31,7 +31,10 @@ export const FALLBACK = {
   frag_explode: [[0, .3, .55, -5600], [0, .8, .5, 119, 30], [.04, 1.4, .8, -420]], flash_pop: [[0, .08, .7, -11000], [0, .3, .4, -2400], [0, .12, .3, 210, 60]],
   flash_ring: [[0, 2.2, .1, 4150], [0, 2.2, .05, 6230]], smoke_hiss: [[0, 1.8, .24, -6800]], knife_slash: [[0, .12, .3, -5300], [.02, .12, .16, 215, 70]], grenade_bounce: [[0, .11, .18, 1670, 1580], [0, .07, .24, -4400]],
   hitmarker: [[0, .04, .24, -7200], [0, .06, .16, 1850, 900]], headshot_crunch: [[0, .06, .3, -8200], [0, .12, .2, 230, 80], [0, .14, .14, 2600, 2400]], headshot_dink: [[0, .3, .3, 2637], [0, .2, .16, 5274], [0, .03, .3, -9000]],
-  kill_confirm: [[0, .06, .2, -3600], [.05, .24, .16, 392], [.05, .2, .08, 784]], body_impact: [[0, .12, .3, -1500], [0, .12, .24, 150, 60]],
+  hit_lower: [[0, .09, .3, 235, 120], [0, .04, .12, -900]], hit_upper: [[0, .025, .5, -9500], [.004, .03, .2, 1980], [.009, .1, .4, 205, 82]],
+  hit_head: [[0, .3, .3, 2637], [0, .22, .16, 5274], [0, .03, .4, -9500], [.01, .1, .4, -4200], [.006, .08, .3, 260, 95]],
+  kill_confirm: [[0, .02, .3, -8000], [.003, .22, .5, 142, 48], [.045, .4, .2, 1175], [.1, .46, .2, 1760], [.1, .3, .07, 3520]],
+  kill_headshot: [[0, .12, .45, -5200], [.006, .2, .24, -10500], [.004, .22, .5, 150, 46], [.052, .5, .2, 1568], [.112, .52, .2, 2349], [.112, .34, .08, 4698]], body_impact: [[0, .12, .3, -1500], [0, .12, .24, 150, 60]],
   bullet_whiz: [[0, .1, .13, 3600, 480], [.01, .22, .4, -3100]], bullet_snap: [[0, .03, .6, -11000], [.004, .1, .14, -2600]], ricochet: [[0, .4, .14, 3200, 700]],
   impact_concrete: [[0, .05, .4, -7000], [0, .12, .3, -2400]], impact_metal: [[0, .3, .22, 1740], [0, .2, .12, 2910], [0, .03, .3, -9000]], impact_dirt: [[0, .16, .4, -1100], [0, .09, .2, 130, 52]],
   impact_wood: [[0, .09, .36, -1900], [0, .07, .22, 300, 160]], impact_glass: [[0, .2, .34, -9500], [.02, .2, .1, 5200, 4900]],
@@ -49,6 +52,9 @@ export const GUN_SFX = {
 };
 // The action a player hears working after the shot: [clip, delay s, retune].
 const ACTION = { longbow: ["bolt_cycle", .46, 1], precision: ["bolt_cycle", .46, 1], scout: ["bolt_cycle", .26, 1.4], bolt762: ["bolt_cycle", .3, 1.15], breach12: ["shotgun_pump", .31, 1], mp133: ["shotgun_pump", .31, 1], spas: ["shotgun_pump", .31, 1.05] };
+const ZONE = { head: "hit_head", upper: "hit_upper", lower: "hit_lower" }, FEEL = { hit_lower: .8, hit_upper: 1, hit_head: 1.1 };
+// Semitones a kill climbs for a double, a triple, and four or more inside CHAIN seconds of each other.
+const CLIMB = [0, 2, 4, 7], CHAIN = 4.5;
 // A suppressor on a big gun still moves a lot of gas.
 const LIGHT = new Set(["m9", "service", "koi9", "wasp", "vectors", "nightjar", "smg9", "m32"]);
 const GROUND = { asphalt: "asphalt", concrete: "asphalt", plaster: "asphalt", glass: "asphalt", metal: "metal", wood: "wood", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt" };
@@ -60,7 +66,7 @@ export const STANCES = { crouch: [.2, 1900, 11, .93], ads: [.24, 2400, 13, .95],
 const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7 };
 // Loud, open sounds excite a space; mechanical ones barely do.
 const WET = { gunfire: .55, combat: .4, movement: .22, reload: .16 };
-const dry = new Set(["hitmarker", "kill_confirm", "flash_ring", "headshot_dink", "headshot_crunch"]);
+const dry = new Set(["hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch"]);
 const kindOf = name => /_fire$|tail$/.test(name) && name !== "dry_fire" ? "gunfire" : /^(step|slide|gear|jump|land)_/.test(name) ? "movement" : /^(mag_|bolt|shotgun|dry|shell)/.test(name) ? "reload" : "combat";
 const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 const inverse = d => d > REF ? REF / (REF + ROLL * (d - REF)) : 1;
@@ -89,7 +95,7 @@ export function synth(ctx, name, random = Math.random) {
 }
 
 export function createSfxBank({ base = SFX_BASE, manifest, context, destination, fetch: get = globalThis.fetch?.bind(globalThis), random = Math.random, voices: limit = 40, settings = {}, occlude } = {}) {
-  let ctx = null, out = null, owned = false, disposed = false, info = manifest ?? null, loading = null, foot = 1;
+  let ctx = null, out = null, owned = false, disposed = false, info = manifest ?? null, loading = null, foot = 1, chain = 0, lastKill = -99;
   let ear = { x: 0, y: 0, z: 0 }, look = { x: 0, y: 0, z: -1 }, head = { x: 0, y: 1, z: 0 };
   let level = { master: .8, sfx: 1, ambience: 1, hrtf: true, ...settings };
   const buffers = new Map(), stand = new Map(), live = new Set(), failed = new Set(), last = new Map();
@@ -243,6 +249,17 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     if (supersonic) play("bullet_snap", { ...at, volume: .4 + .6 * near, spread: .1 });
     return play("bullet_whiz", { ...at, volume: .55 + .45 * near, spread: .16, delay: supersonic ? .004 : 0 });
   }
+  /** Your shot landed. zone: "lower" thuds, "upper" cracks, "head" rings the helmet. Always first person. */
+  function playHitConfirm(zone = "upper", { volume = 1 } = {}) {
+    const name = Object.hasOwn(ZONE, zone ?? "") ? ZONE[zone] : ZONE.upper;
+    return play(name, { self: true, volume: volume * FEEL[name], spread: .015, keep: 5 });
+  }
+  /** Your shot killed. streak: 1, 2, 3, 4 or more; each step rings higher. Left out, quick kills are counted here. */
+  function playKillConfirm({ headshot = false, streak, delay = .04 } = {}) {
+    const now = ctx?.currentTime ?? 0; chain = streak ?? (now - lastKill < CHAIN ? chain + 1 : 1); lastKill = now;
+    const step = CLIMB[clamp(Math.floor(chain) || 1, 1, CLIMB.length) - 1];
+    return play(headshot ? "kill_headshot" : "kill_confirm", { self: true, pitch: 2 ** (step / 12), spread: 0, delay, keep: 6 });   // just behind the hit, so both read
+  }
   const stanceOf = loud => loud < .35 ? "crouch" : loud < .7 ? "walk" : loud < .9 ? "run" : "sprint";
   const step = (surface, p = {}) => playFootstep({ ...p, surface, stance: p.stance ?? stanceOf(p.loud ?? .6) });
 
@@ -263,10 +280,10 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       case "impact": return playImpact({ ...p, own: false, surface });
       case "clink": return play("grenade_bounce", { ...p, own: false, volume: clamp(e.force ?? 1, .15, 1), range: 40, spread: .12, keep: 3 });
       case "hit": case "mannequin": {
-        if (own) { const crit = e.zone === "head" || e.head; if (crit) play("headshot_crunch", { own: true, spread: .02 }); return play(crit ? "headshot_dink" : "hitmarker", { own: true, spread: .015, keep: 4 }); }
+        if (own) return playHitConfirm(e.zone === "head" || e.head ? "head" : e.zone);
         return e.target !== undefined && e.target === me ? play("body_impact", { own: true, keep: 4 }) : Number.isFinite(e.x) ? play("body_impact", { ...p, range: 40 }) : false;
       }
-      case "kill": return own && !e.self ? play("kill_confirm", { own: true, spread: 0, keep: 4 }) : false;
+      case "kill": return own && !e.self ? playKillConfirm({ headshot: !!(e.head || e.zone === "head"), streak: e.multi }) : false;
       case "reload": return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3 });
       case "dry": return play("dry_fire", { ...p, range: 20 });
       case "swap": play("gear_rustle", { ...p, range: 18 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
@@ -347,7 +364,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     for (const v of [...live]) release(v); try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
-  return { preload, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  return { preload, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playHitConfirm, playKillConfirm, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**
@@ -356,9 +373,9 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
  */
 export function withSfxBank(sound, bank, { surfaces, shellReload } = {}) {
   const context = (e, at) => ({ ...at, surfaces, shell: shellReload?.(e.weapon) ?? false });
-  const { playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, updateListener, setEnvironment, setPaused } = bank;
+  const { playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playHitConfirm, playKillConfirm, updateListener, setEnvironment, setPaused } = bank;
   return {
-    ...sound, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, updateListener, setEnvironment, setPaused,
+    ...sound, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playHitConfirm, playKillConfirm, updateListener, setEnvironment, setPaused,
     listener(...a) { sound.listener(...a); bank.listener(...a); },
     configure(next) { sound.configure(next); bank.configure(next); },
     ambience(lobby) { sound.ambience(lobby); bank.setAmbience(!lobby); },   // the menu has its own music
