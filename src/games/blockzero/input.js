@@ -138,8 +138,10 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     root.innerHTML = `<style>
 .bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:var(--bz-unit,1px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
 .bz-touch button,.bz-touch i,.bz-touch b{position:absolute;box-sizing:border-box;border-radius:50%;border:1px solid #fff8;background:#10192080;color:white}
-.bz-touch button{pointer-events:auto;touch-action:none;width:calc(52*var(--u));aspect-ratio:1;font:bold calc(12*var(--u)) system-ui;padding:0}
-.bz-touch button:active,.bz-touch b{background:#ed9942aa}
+.bz-touch button[data-action]{display:grid;place-items:center;text-align:center;pointer-events:auto;touch-action:none;width:calc(54*var(--u));aspect-ratio:1;font:calc(16*var(--u))/1 "Block Zero",Impact,sans-serif;letter-spacing:.05em;padding:.12em 0 0;border:1.5px solid #ffffff66;background:radial-gradient(circle at 50% 35%,#2a383fb8,#0c1418b8);text-shadow:0 1px 2px #000}
+.bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
+.bz-touch button[data-action]:active,.bz-touch b{background:#ed9942aa}
+[data-live=paused] .bz-touch,.bz-touch:has(~.hud .results:not([hidden])),.hud:has(.results:not([hidden]))~.bz-touch{display:none}
 .bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
 .bz-touch b{inset:29%}
 </style><i hidden><b></b></i>`;
@@ -150,7 +152,6 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       const b = doc.createElement("button"), [x,y] = layout[i++];
       b.type = "button"; b.dataset.action = action; b.textContent = touchNames[action];
       b.style.cssText = `right:calc(var(--r) + ${x}*var(--u));bottom:calc(var(--b) + ${y}*var(--u))`;
-      if (action === "fire") b.style.width = "calc(68*var(--u))";
       root.append(b);
     }
     element.parentElement.append(root);
@@ -232,7 +233,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     const len = Math.max(1, Math.hypot(x,z));
     cmd.moveX = x / len; cmd.moveZ = z / len;
     const aim = (view.scoped ? .47 : 1) * (1 - (view.ads || 0) * (1 - (settings.adsMouse ?? .72)));
-    const mouse = .0022 * (device === "touch" ? 1 : settings.mouse ?? 1);
+    const mouse = (device === "touch" ? .0022 : .0013) * (device === "touch" ? 1 : settings.mouse ?? 1);
     const speed = dt * 4 * (settings.padSens ?? 1) * look / (r || 1);
     cmd.look[0] = (dx * mouse - rx * speed) * aim;
     cmd.look[1] = (dy * mouse - ry * speed * .78) * aim * (settings.invertY ? -1 : 1);

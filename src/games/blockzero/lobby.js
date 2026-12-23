@@ -18,6 +18,7 @@ const groups = {
   ],
   Controls: [
     ["mouse","Mouse sensitivity",.01,20,.01], ["adsMouse","ADS multiplier",.1,2,.05], ["invertY","Invert Y"],
+    ["autoSprint","Always sprint"], ["holdAds","Hold to aim"], ["holdCrouch","Hold to crouch"],
     ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
     ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
   ],

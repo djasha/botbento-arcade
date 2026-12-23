@@ -91,7 +91,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
       <div class="xp"></div><div class="medals"></div><div class="coach"><kbd></kbd><span></span></div>
     </div><div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death"><small>Eliminated by</small><h2></h2><span></span><div class="track"><i></i></div><p></p></div>
-    <div class="earned" role="status"></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button><button type="button" data-end="again" class="go">${key("jump")}Play again</button></footer></section></div>`;
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="earned" role="status"></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button><button type="button" data-end="again" class="go">${key("jump")}Play again</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -109,8 +109,14 @@ export function createHud(root,{label,touch,on={}}) {
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
   let squad=false;
   footer.onclick=e=>{ const b=e.target.closest("button"); if(b) on[b.dataset.end]?.(); };
-  // Touch players tap a ready ability.
-  el.addEventListener("pointerdown",e=>{ const b=e.target.closest("[data-streak]"); if(b&&kind==="touch") { e.preventDefault(); on.streak?.(+b.dataset.streak); } });
+  // Touch players tap a ready ability, the score for the table, and two corner buttons.
+  const tools=get(".corner");
+  tools.onclick=e=>{ const b=e.target.closest("button"); if(b) b.dataset.tool==="chat"?type(true):on.pause?.(); };
+  el.addEventListener("pointerdown",e=>{
+    if(kind!=="touch") return;
+    const b=e.target.closest("[data-streak]");
+    if(b) { e.preventDefault(); on.streak?.(+b.dataset.streak); } else if(e.target.closest(".match")||tab&&winner==null) { e.preventDefault(); tab=!tab; }
+  });
   function said({name,text:words,side,team}) {
     const line=document.createElement("div"), who=document.createElement("b");
     who.textContent=(team?"Team · ":"")+name; who.style.color=side; line.append(who," "+words); log.append(line);
@@ -157,7 +163,7 @@ export function createHud(root,{label,touch,on={}}) {
       const c=n.children,ally=!v.ffa&&p.team===v.team;
       tint(n,p.id===v.me?amber:ally?teal:coral); mark(n,"mine",p.id===v.me); mark(n,"split",!v.ffa&&i>0&&p.team!==list[i-1].team);
       text(c[0],(p.id===v.me?"★ ":ally?"▲ ":"◆ ")+p.name);
-      text(c[1],p.kills); text(c[2],p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.ping||"—");
+      text(c[1],p.kills); text(c[2],p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.id===v.me&&v.online&&v.rtt>0?v.rtt:"—");
     }
   }
   function flash(n,duration) { visible(n,true); fade(n,1); n._life=duration; }
@@ -256,6 +262,7 @@ export function createHud(root,{label,touch,on={}}) {
       celebrated=true;
     }
     tick(earned,dt); tick(amount,dt); tick(hit,dt); tick(notice,dt);
+    visible(tools,kind==="touch"&&winner==null); visible(tools.firstElementChild,v.online);
     visible(voices,v.voice&&!showing); if(v.voice) text(voices,v.voice);
     if(showing) {
       if((boardTime-=dt)<=0) { scoreboard(v); boardTime=.15; }

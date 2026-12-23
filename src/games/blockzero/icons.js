@@ -26,7 +26,7 @@ const lines = {
   uav:"M12 12 21 3M7 7a7 7 0 1 0 10 10M9 10a4 4 0 1 0 5 5M4 4a11 11 0 1 0 16 16",
   overclock:"M14 2 4 14h7l-1 8L21 9h-8Z", orbital:"M12 2v6m0 8v6M2 12h6m8 0h6M5 12a7 7 0 1 1 14 0 7 7 0 1 1-14 0",
   frag:"M8 7V3h8l5 7M13 3v4M4 14a7 7 0 1 1 14 0 7 7 0 1 1-14 0M5 14h12M11 8v12",
-  copy:"M8 8h12v13H8zM4 17V3h12", arrow:"M4 12h16m-7-7 7 7-7 7",
+  copy:"M8 8h12v13H8zM4 17V3h12", pause:"M8 4v16M16 4v16", chat:"M3 4h18v13H11l-5 4v-4H3z", arrow:"M4 12h16m-7-7 7 7-7 7",
   ally:"M12 5v14M5 12h14", back:"M20 12H4m7-7-7 7 7 7",
 };
 export const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${lines[key] || ''}"/></svg>`;

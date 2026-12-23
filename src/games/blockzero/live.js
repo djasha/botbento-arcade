@@ -90,7 +90,7 @@ export function createLive(host) {
   }
   function begin(next, id, quiet = false) {
     hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = createTally(id);
-    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, say, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, pause: () => pause(), say, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.ambience(false); sound?.resume(); host.playing?.(true); if (input.device === "kbm" && !quiet) input.lock();
   }

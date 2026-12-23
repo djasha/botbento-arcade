@@ -132,6 +132,11 @@ const css = `
   & .loading .bar i{display:block;width:40%;height:100%;background:linear-gradient(90deg,var(--mint),var(--gold));animation:bz-load 1.1s ease-in-out infinite}
   & .pause{width:min(100%,355px)}
   & .pause .loss{color:var(--red)}
+  @container (width < 1100px) {
+    & nav>.wordmark{display:none}
+    & .wordmark+.rank{margin-left:auto}
+    & nav button{padding-inline:.75em}
+  }
   @container (height < 655px) {
     & main{padding-top:.6em}
     & .panel{padding:12px;gap:.5em;font-size:14px}
@@ -297,7 +302,7 @@ const css = `
   & .results header{display:flex;align-items:center;justify-content:space-between;gap:1.5em;padding:0 .7em 1em}
   & .results header svg{width:min(44%,300px);height:auto}
   & .results header div{text-align:right}
-  & .results footer{display:flex;justify-content:flex-end;gap:.7em;margin-top:1.1em}
+  & .results footer{display:flex;flex-direction:row;justify-content:flex-end;gap:.7em;margin-top:1.1em}
   & .results footer button{display:flex;align-items:center;gap:.7em;padding:.75em 1.4em;font:1.2em/1 var(--num);letter-spacing:.08em;text-transform:uppercase}
   &:has(.results:not([hidden])) .earned{top:2%}
   & .results footer{pointer-events:auto}
@@ -325,6 +330,12 @@ const css = `
   &.coarse .arsenal{right:50%;transform:translateX(50%);font-size:11px;justify-items:center}
   &.coarse .vitals{font-size:10px;width:11em}
   &.coarse .reserve,&.coarse .belt kbd{display:none}
+  & .corner{position:absolute;right:var(--edge);top:var(--edge);display:flex;gap:8px;pointer-events:auto}
+  & .corner button{display:grid;place-items:center;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:#0a1014c0;box-shadow:inset 0 0 0 1.5px #ffffff5c}
+  & .corner svg{width:20px;height:20px}
+  &.coarse .match{pointer-events:auto}
+  &.coarse .results{pointer-events:auto}
+  &.coarse .coach{bottom:auto;top:27%}
   &.coarse .belt [data-streak]{pointer-events:auto;touch-action:none}
   &.coarse[data-ranked] .vitals,&.coarse[data-ranked] .arsenal{bottom:calc(var(--edge) + 130px)}
   @container (width < 700px) or (height < 520px) {
@@ -355,6 +366,8 @@ const css = `
     & .earned{top:1%;font-size:12px;padding:.4em .8em}
     & .results section{margin-top:5cqh}
     & .results h2{font-size:1.6em}
+    & .results footer{position:absolute;left:50%;top:calc(5cqh + 1em);transform:translateX(-50%);margin:0}
+    & .results footer button{font-size:1.1em;padding:.5em 1em;min-height:2.6em}
     & .results header{padding-bottom:.3em}
     & .results header svg{width:150px}
     & .row{padding:.16em .5em;margin-top:1px}
