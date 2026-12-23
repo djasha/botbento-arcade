@@ -48,12 +48,23 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   function update(dt) {
     if (!want) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
-    else if (ops) { pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned); ops.update([pose], dt, time, { hidden: -1, view: 1, camera }); camera.position.set(0, .49, fit(.95, 1.54, camera.aspect)); camera.lookAt(0, .20, 0); }
+    else if (ops) {
+      pose.yaw = Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
+      ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
+      const centerY = .97 - framing * .5;
+      camera.position.set(0, centerY + .29, fit(.95, framing, camera.aspect)); camera.lookAt(0, centerY, 0);
+    }
     camera.updateProjectionMatrix();
   }
-  let turned = 0;
+  let turned = 0, framing = 1.54;
   const inside = e => { const r = want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
   const down = e => { if (inside(e) && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
+  // Zoom about the top of the portrait so boots and face can both be inspected.
+  const zoom = e => {
+    if (want?.weapon || !inside(e) || e.ctrlKey || e.target.closest("button,input")) return;
+    framing = THREE.MathUtils.clamp(framing + .001 * e.deltaY, .67, 2.08);
+  };
+  addEventListener("wheel", zoom, { passive: true });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); ops?.dispose(); backdrop.dispose(); } };
+  return { show, update, get active() { return Boolean(want); }, dispose() { if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); ops?.dispose(); backdrop.dispose(); } };
 }
