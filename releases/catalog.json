@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-21",
-      "latestSha": "d559925",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "d559925",
           "date": "2026-12-21",
@@ -314,19 +319,19 @@
           "sha": "9dd2d17",
           "date": "2026-12-20",
           "summary": "Add live 1v1 PvP spectating, burst-safe relay, and 3-browser WebSocket E2E"
-        },
-        {
-          "sha": "53e31bf",
-          "date": "2026-12-20",
-          "summary": "Add live 1v1 PvP lockstep, 2P local versus, and signature combat VFX to Ironveil Duel"
         }
       ]
     },
     "ironroad": {
       "id": "ironroad",
-      "updatedAt": "2026-12-22",
-      "latestSha": "900ced7",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "900ced7",
           "date": "2026-12-22",
@@ -336,9 +341,14 @@
     },
     "wreckforge": {
       "id": "wreckforge",
-      "updatedAt": "2026-12-22",
-      "latestSha": "07eee42",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "07eee42",
           "date": "2026-12-22",
@@ -348,9 +358,14 @@
     },
     "apexgt": {
       "id": "apexgt",
-      "updatedAt": "2026-12-22",
-      "latestSha": "10d47c2",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "10d47c2",
           "date": "2026-12-22",

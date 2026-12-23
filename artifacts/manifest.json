@@ -111,8 +111,8 @@
         "url": "offline/coastline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1468251,
-        "sha256": "47d682ef79515b369cb9d7c5c3f334c01c7cb7e71fa3a3e847c23c7e409a05c8"
+        "bytes": 1471016,
+        "sha256": "bfb182e4458a166ce43099df374818d6d246b6a187ca54b408399004e01f668f"
       },
       "features": {
         "saves": "local",
@@ -193,8 +193,8 @@
         "url": "offline/skyloom.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1271881,
-        "sha256": "b45ea8739d79c45c2bc7def9511af0876a950871a31b65ba739516ec8b1d4ff7"
+        "bytes": 1274646,
+        "sha256": "17f88d10b377afde3a99183662df8d65051943d9bf5b753aee756f69d8f08d0d"
       },
       "features": {
         "saves": "local",
@@ -280,8 +280,8 @@
         "url": "offline/afterglow.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1416650,
-        "sha256": "e98de8d93c45806ab2c5ebf08e6ab74518c22bc06feef9d046612f07473cabe9"
+        "bytes": 1419415,
+        "sha256": "bf1c35f6ad122a3ba4c6ddadb92f47e3040e42d3d8b393315d657ca831fdfdf2"
       },
       "features": {
         "saves": "local",
@@ -370,8 +370,8 @@
         "url": "offline/breakwater.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1522968,
-        "sha256": "be919c60104448e787453aae445553c9b962319234c27d0b574cdf3ca11001ab"
+        "bytes": 1525724,
+        "sha256": "1d443775c20b3e4d7c44803b83ecf6e3aadfea3aeac608fbbec43112e947f2e7"
       },
       "features": {
         "saves": "local",
@@ -459,8 +459,8 @@
         "url": "offline/ionwake.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1665363,
-        "sha256": "9a96300d24714e17dea615dee9425b789d013397c926fb53a04098ac44312858"
+        "bytes": 1668113,
+        "sha256": "b983b19fb1c1eb5010c73ea70e890f35b5c893770a9cbf408f447183e7a5d047"
       },
       "features": {
         "saves": "local",
@@ -546,8 +546,8 @@
         "url": "offline/frostline.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1269825,
-        "sha256": "a629588ffd96a07a28dc11c6c6321479b5cd5d5b3fbdadd9904ac137568a6b40"
+        "bytes": 1272590,
+        "sha256": "673ebeb8311c7867a0b5f575d4f2759cf4c205afacdfe73c3475064686adfc14"
       },
       "features": {
         "saves": "local",
@@ -633,8 +633,8 @@
         "url": "offline/starvault.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1375720,
-        "sha256": "3624885d040c56e9f99ae1136a8af2b32e95fdde45190c4e998cfdeb533d024c"
+        "bytes": 1378485,
+        "sha256": "03fd6d140f13e9b5065c66e5fe7fda0a3c2121d656ee24371354ac98f16356c2"
       },
       "features": {
         "saves": "local",
@@ -715,8 +715,8 @@
         "url": "offline/sunspire.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1311650,
-        "sha256": "1b3c1c70ebc831fd34dcd67e23a77cdf4075deddf4c5ed1aa44e0c4da0defa86"
+        "bytes": 1314411,
+        "sha256": "9b93d1e6774b382e3d01a95cca5cb0e976eecb4fa01f0c389472cb2b8188083a"
       },
       "features": {
         "saves": "local",
@@ -808,8 +808,8 @@
         "url": "offline/ironveil.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1993586,
-        "sha256": "f459bdfeb76f9f9e62e83ed8835641c0ff893a43b87421d95c6050c8587df7fe"
+        "bytes": 1998906,
+        "sha256": "6434d33680c6e8b1e6bfa4d2de73380b9ed2fdefb75bf3dce9012aace639fc5c"
       },
       "features": {
         "saves": "local",
@@ -896,8 +896,8 @@
         "url": "offline/ironroad.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1741780,
-        "sha256": "d7068f17cbfecee84208cb79c26fcb118f0a91ca8c20b773562a925a1bbd1b2e"
+        "bytes": 1748073,
+        "sha256": "a6891befb13806ae024661f5337dcc43a3b80fd6c6b73ffeb70789e732d2e4eb"
       },
       "features": {
         "saves": "local",
@@ -984,8 +984,8 @@
         "url": "offline/wreckforge.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1594641,
-        "sha256": "22bd3ccc1ba5917d4643a17279ded6dda743078224662d8ad89ea76c8c88f5ea"
+        "bytes": 1601921,
+        "sha256": "4d9793534766426504fa801c3ba5f23b6f3bf37f295fe17d499bcd462a4b17aa"
       },
       "features": {
         "saves": "local",
@@ -1076,8 +1076,8 @@
         "url": "offline/apexgt.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 1477680,
-        "sha256": "1b1c4fee2da601c66de43dfa148d55d5686fd2b8b4064be7e96e74141d4f9145"
+        "bytes": 1484004,
+        "sha256": "b4ef39cc4bb7f194d0b0b7de87275ff4b71991b58f8890869d894136d0efd134"
       },
       "features": {
         "saves": "local",
@@ -1164,8 +1164,8 @@
         "url": "offline/lantern.html",
         "mediaType": "text/html",
         "mode": "solo",
-        "bytes": 722197,
-        "sha256": "a1b0ab605dfcf6c8b8eefcf90deb09e2f6be0a29fb495fe7b456d7fc11438239"
+        "bytes": 722360,
+        "sha256": "a477b7a7d2dd7700ae364e511a832368be378b74fdaf9ccd46bd6cdd6187439a"
       },
       "features": {
         "saves": "local",
