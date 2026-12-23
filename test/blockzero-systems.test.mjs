@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { assist, bindings, cleanKeys, createInput, curve, deadzone } from "../src/games/blockzero/input.js";
+import { cleanSettings, createProfile, fromRemote, PROFILE_KEY, toRemote } from "../src/games/blockzero/profile.js";
+import { createSound } from "../src/games/blockzero/audio.js";
+
+class Target extends EventTarget {
+  style = { setProperty(key, value) { this[key] = value; } };
+  dataset = {};
+  children = [];
+  append(node) { this.children.push(node); }
+  remove() { this.removed = true; }
+  querySelector() { return new Target(); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 400 }; }
+  send(type, props) { this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props)); }
+}
+function inputFixture(settings, pad) {
+  const element = new Target(), doc = new Target(), win = new Target(), actions = [], devices = [];
+  element.ownerDocument = doc; element.parentElement = new Target();
+  doc.createElement = () => new Target(); doc.defaultView = win;
+  win.navigator = { getGamepads: () => [pad] };
+  const input = createInput({ element, settings, onDevice: d => devices.push(d), onAction: (...a) => actions.push(a) });
+  return { input, element, doc, win, actions, devices, root: element.parentElement.children[0] };
+}
+test("radial deadzone, signed curve, limited assist, allowlisted bindings", () => {
+  assert.equal(deadzone(.09), 0); assert.equal(deadzone(1.3), 1); assert.equal(deadzone(.75,.5), .5);
+  assert.equal(curve(-.5), -curve(.5)); assert.ok(curve(.5) < .5);
+  assert.equal(assist({ yaw: .4, pitch: 0, distance: 8 }, .016), 0);
+  assert.equal(assist({ yaw: 0, pitch: 0, distance: 90 }, .016), 0);
+  const w = assist({ yaw: .01, pitch: 0, distance: 8 }, .016); assert.ok(w > 0 && w < .08);
+  assert.deepEqual(cleanKeys({ jump: "KeyK", crouch: "<x>", bad: "A" }), { jump: "KeyK" });
+  assert.equal(bindings.jump, "Space");
+});
+test("keyboard, pointer fallback, edge latching, wheel, labels and blur", async () => {
+  const { input, element, doc, win, actions, root } = inputFixture({ keys: { reload: "KeyH" } });
+  element.requestPointerLock = async opts => { if (opts) throw Error("unsupported"); doc.pointerLockElement = element; };
+  doc.exitPointerLock = () => { doc.pointerLockElement = null; };
+  assert.ok(await input.lock()); assert.ok(input.locked);
+  assert.deepEqual(input.label("reload"), { kind: "key", text: "H" });
+  for (const code of ["KeyW","ShiftLeft","KeyH","KeyF","ControlLeft","Space","KeyG","Digit2","Digit5","Tab","Enter","Escape"]) win.send("keydown",{code});
+  win.send("keyup",{code:"Space"});
+  for (const button of [0,2]) element.send("mousedown",{button});
+  doc.send("mousemove",{movementX:20,movementY:-10});
+  const a = input.sample(.016);
+  assert.equal(a.moveZ,1); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,2);
+  assert.ok(a.look[0]<0 && a.look[1]>0);
+  assert.equal(input.sample(.016),a); assert.equal(a.buttons,251); assert.equal(a.slot,-1); assert.equal(a.streak,-1);
+  element.send("wheel",{deltaY:1}); assert.equal(input.sample(.016).slot,0);
+  win.send("blur"); assert.equal(input.sample(.016).buttons,0); assert.equal(a.moveZ,0);
+  assert.deepEqual(actions,[["scoreboard",true],["chat",true],["pause",true],["scoreboard",false]]);
+  input.dispose(); assert.ok(root.removed); assert.equal(input.locked,false);
+  win.send("focus"); win.send("keydown",{code:"Space"}); assert.equal(input.sample(.016).buttons,0);
+});
+test("pad mapping, active device, assist, trigger edges, glyphs and disconnect", () => {
+  const pad = { id:"Xbox", axes:[.03,-1,.5,0], buttons:Array.from({length:16},()=>({pressed:false})) };
+  const {input,devices,actions} = inputFixture({},pad);
+  for (const i of [0,1,2,3,4,5,6,7,8,9,10,11,12]) pad.buttons[i].pressed=true;
+  const a=input.sample(.016,{target:{yaw:0,pitch:.02,distance:4}});
+  assert.ok(a.moveZ>.99 && a.look[0]<0 && a.look[1]>0); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,0);
+  assert.deepEqual(devices,["gamepad"]); assert.equal(input.label("jump").icon,"xbox-a");
+  assert.equal(input.sample(.016).slot,-1);
+  assert.deepEqual(actions,[["tactical",true],["scoreboard",true],["pause",true]]);
+  pad.connected=false; assert.equal(input.sample(.016).buttons,0); assert.deepEqual(actions.at(-1),["scoreboard",false]);
+  for (const [id,icon] of [["DualSense","ps-cross"],["USB","pad-1"]]) {
+    const f=inputFixture({}, {...pad,id,connected:true}); f.input.sample(.01); assert.equal(f.input.label("jump").icon,icon); f.input.dispose();
+  }
+  input.dispose();
+});
+test("concurrent touch sticks, cancel, auto-fire, and scaled controls",()=>{
+  const {element,input,win,root}=inputFixture({touchScale:1.3,autoFire:true});
+  for(const [pointerId,clientX] of [[1,50],[2,600]]) element.send("pointerdown",{pointerId,clientX,clientY:180,pointerType:"touch"});
+  win.send("pointermove",{pointerId:1,clientX:50,clientY:90});
+  win.send("pointermove",{pointerId:2,clientX:620,clientY:160});
+  const a=input.sample(.01,{target:{yaw:.01,pitch:0}});
+  assert.equal(input.device,"touch"); assert.equal(root.hidden,false); assert.equal(root.style["--bz-unit"],"1.3px");
+  assert.equal(a.buttons,1); assert.equal(a.moveZ,1); assert.ok(a.look[0]<0&&a.look[1]>0);
+  win.send("pointercancel",{pointerId:1}); assert.equal(input.sample(.01).moveZ,0); assert.equal(a.buttons,0);
+  input.dispose();
+});
+test("profile validates storage, follows account changes and survives denied writes",()=>{
+  let update, saved, unsub=false;
+  const storage={getItem:key=>{assert.equal(key,PROFILE_KEY);return JSON.stringify({name:"Local",stats:{kills:-4},settings:{fov:300,scale:0,graphics:"x"}});},
+    setItem:(_,v)=>{saved=JSON.parse(v);}};
+  const p=createProfile({storage,account:{listen(fn){update=fn;fn({displayName:"Account"});return ()=>{unsub=true;};}}});
+  assert.equal(p.data.name,"Account"); update(null); assert.equal(p.data.name,"Local");
+  assert.equal(p.data.settings.graphics,"auto"); assert.equal(p.data.settings.fov,115); assert.equal(p.data.settings.scale,.5);
+  assert.equal(cleanSettings().fov,90); assert.equal(cleanSettings({hrtf:"x",master:Infinity}).hrtf,true);
+  let n=0; const stop=p.subscribe(()=>n++); p.award({kills:7,deaths:2,win:true,xp:500,best:4}); stop();
+  p.change({settings:{scale:.75}}); assert.equal(n,2); assert.equal(saved,undefined);
+  p.dispose(); assert.ok(unsub); assert.equal(saved.name,"Local"); assert.equal(saved.settings.fov,115);
+  assert.deepEqual(saved.stats,{kills:7,deaths:2,wins:1,matches:1,best:4});
+  const denied=()=>{throw Error("denied");};const q=createProfile({storage:{getItem:denied,setItem:denied}}); assert.equal(q.data.name,"Player");q.dispose();
+});
+test("strict wire schema, packed builds, local preferences and counter maxima",()=>{
+  const patch=toRemote({name:"فلسطين حرة فلسطين",xp:2000,stats:{kills:17,wins:4,matches:5},settings:{padSens:2,touchScale:1.1,unknown:true,keys:{jump:"KeyP",x:"X"}},
+    loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
+  assert.ok(Buffer.byteLength(patch.displayName)<=20);
+  assert.deepEqual(Object.keys(patch),["displayName","xp","rank","kills","deaths","wins","builds","settings"]);
+  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio"]);
+  assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
+  const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
+  assert.equal(data.xp,2500); assert.equal(data.stats.kills,17); assert.equal(data.stats.wins,9); assert.equal(data.stats.best,3);
+  assert.equal(data.settings.hrtf,false); assert.equal(data.settings.padSens,2); assert.equal(data.loadout.secondary,"vectors");
+  assert.deepEqual(toRemote(data).builds,patch.builds);
+});
+test("in-flight sync preserves edits and merges save response",async()=>{
+  let patch;
+  const p=createProfile({sync:{load:async()=>toRemote({xp:1200,settings:{fov:88}}),save:async v=>{patch=v;return {kills:6};}}});
+  const pending=p.sync(); assert.equal(p.sync(),pending); p.change({settings:{fov:99}});
+  assert.equal(await pending,true); assert.equal(patch.settings.fov,99); assert.equal(p.data.xp,1200); assert.equal(p.data.stats.kills,6);p.dispose();
+});
+test("mono sprite bounds and headless sound lifecycle",async()=>{
+  const read=name=>readFileSync(new URL("../public/blockzero/audio/shots."+name,import.meta.url));
+  const data=read("wav"), index=JSON.parse(read("json"));
+  assert.ok(data.length<260000);assert.equal(data.readUInt16LE(22),1); assert.equal(Object.keys(index).length,7);
+  let end=0;
+  for(const [at,d] of Object.values(index)){
+    assert.ok(at>=end&&d>0);end=at+d;assert.ok(end*48000<=data.length);
+    let peak=0;for(let i=Math.round(at*24000);i<Math.round(end*24000);i++)peak=Math.max(peak,Math.abs(data.readInt16LE(44+i*2)));
+    assert.ok(peak>24000&&peak<32000);
+  }
+  const s=createSound();await s.resume();s.listener(0,1,0);s.fire("bx14");s.event({type:"step"});s.ambience(true);s.dispose();
+});
+
+// Set BZ_PLAYWRIGHT to the absolute path of a Playwright index.mjs to run locally.
+test("Chrome renders every cue and fallback without silence or clipping", { skip: !process.env.BZ_PLAYWRIGHT }, async () => {
+  const { chromium } = await import(process.env.BZ_PLAYWRIGHT);
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/*", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({ contentType: "text/html", body: "<!DOCTYPE html><canvas></canvas>" });
+      const file = new URL(".." + (path.startsWith("/blockzero/") ? "/public" : "") + path, import.meta.url);
+      return route.fulfill({ path: file.pathname });
+    });
+    await page.goto("http://localhost/");
+    const rows = await page.evaluate(async () => {
+      const { createSound } = await import("/src/games/blockzero/audio.js");
+      let ctx;
+      window.AudioContext = class extends OfflineAudioContext {
+        constructor() { super(2, 24000 * 2.4, 24000); ctx = this; }
+      };
+      const shots = ["bx14","koi9","breach12","longbow","m9","vectors","suppressed"], results = [];
+      const sounds = [...shots, "remote","occluded","bolt","shell","reload","dry","slide","jump","land","mantle","melee","slash",
+        "clink","explode","orbital","hit","headshot","kill","streak","capture","heartbeat","friendly","click","hover","confirm","back",
+        0,1,2,3,4,5,6,7,"wind","lobby","burst", ...shots.map(k => "fallback-" + k)];
+      for (const k of sounds) {
+        if (String(k).startsWith("fallback-")) window.fetch = async () => { throw Error("offline"); };
+        const s = createSound({ music: k !== "wind", settings: { master: 1 } });
+        await s.resume();
+        if (typeof k === "number") s.step({ mat: k });
+        else if (k === "lobby" || k === "wind") s.ambience(true);
+        else if (k === "remote" || k === "occluded") s.event({ type: "fire", weapon: "bx14", ox: 6, oy: 1, oz: -6, id: 1 },
+          { indoor: true, occlusion: k === "remote" ? 0 : 1 });
+        else if (k === "burst") for (let j = 0; j < 28; j++) s.fire("longbow", { x: j-10, y: 1, z: -2, indoor: true });
+        else if (shots.includes(k) || k.startsWith("fallback-")) s.fire(k.replace("fallback-", ""), { own: true });
+        else s.ui(k);
+        const buf = await ctx.startRendering();
+        let peak = 0, sum = 0;
+        for (let ch = 0; ch < 2; ch++) for (const x of buf.getChannelData(ch)) { peak = Math.max(peak, Math.abs(x)); sum += x*x; }
+        results.push({ k, peak, rms: Math.sqrt(sum / (buf.length*2)) });
+        s.dispose();
+      }
+      return results;
+    });
+    for (const r of rows) {
+      console.log(r.k, r.peak.toFixed(5), r.rms.toFixed(6));
+      assert.ok(r.peak < 1 && r.rms > .00001, String(r.k));
+    }
+    assert.ok(rows.find(r => r.k === "remote").rms > rows.find(r => r.k === "occluded").rms);
+  } finally { await browser.close(); }
+});
+
+test("offline preferences survive reopening and sync preserves additional cloud presets", async () => {
+  let raw, sent;
+  const storage = { getItem: () => raw, setItem: (_, s) => { raw = s; } };
+  const offline = createProfile({ storage });
+  offline.change({ settings: { fov: 110 } }); offline.dispose();
+  const remote = toRemote({ settings: { fov: 88 } });
+  remote.builds.push({ ...remote.builds[0], name: "Reserve", primary: 1, extra: true });
+  const p = createProfile({ storage, sync: { load: async () => remote, save: async v => { sent = v; } } });
+  assert.ok(await p.sync()); assert.equal(sent.settings.fov,110);
+  assert.equal(sent.builds[1].name,"Reserve"); assert.equal(sent.builds[1].primary,1);
+  assert.equal(sent.builds[1].extra,undefined); p.dispose();
+});

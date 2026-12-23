@@ -1,0 +1,254 @@
+const bits = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
+export const bindings = Object.freeze({
+  forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
+  crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
+  primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
+  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter",
+});
+export function cleanKeys(keys) {
+  const result = {};
+  for (const action of Object.keys(bindings)) {
+    const code = keys?.[action];
+    if (typeof code === "string" && /^[a-zA-Z0-9_-]{1,32}$/.test(code)) result[action] = code;
+  }
+  return result;
+}
+export const deadzone = (radius, dz = .15) => Math.min(1, Math.max(0, (radius - dz) / (1 - dz)));
+export const curve = value => Math.sign(value) * Math.abs(value) ** 1.8;
+export function assist(target, dt) {
+  if (!target || !(target.distance >= 0 && target.distance < 65)) return 0;
+  const cone = Math.min(.09, .025 + .48 / (target.distance + 1));
+  return Math.max(0, 1 - Math.hypot(target.yaw, target.pitch) / cone) * (1 - Math.exp(-4 * dt)) || 0;
+}
+const padActions = ["jump", "crouch", "reload", "swap", "tactical", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
+const padNames = {
+  xbox: ["A","B","X","Y","LB","RB","LT","RT","View","Menu","LS","RS"],
+  ps: ["Cross","Circle","Square","Triangle","L1","R1","L2","R2","Share","Options","L3","R3"],
+  pad: ["1","2","3","4","L1","R1","L2","R2","Select","Start","L3","R3"],
+};
+const extra = { ControlLeft: "crouch", ControlRight: "crouch", KeyF: "melee", ShiftRight: "sprint" };
+const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Frag", melee: "Melee" };
+const empty = {};
+const padFamily = id => /054c|sony|playstation|dualsense|dualshock/i.test(id) ? "ps" : /xbox|xinput|045e/i.test(id) ? "xbox" : "pad";
+export function createInput({ element, settings = {}, onDevice, onAction }) {
+  const doc = element.ownerDocument ?? globalThis.document, win = doc.defaultView ?? globalThis.window;
+  const off = [], held = new Map(), down = Object.create(null), fingers = new Map();
+  const cmd = { moveX: 0, moveZ: 0, look: [0, 0], buttons: 0, slot: -1, streak: -1 };
+  let device = win.matchMedia?.("(pointer: coarse)").matches ? "touch" : "kbm", since = -Infinity;
+  let keys, reverse, dx = 0, dy = 0, tx = 0, tz = 0, taps = 0, slot = -1, gun = 0, streak = -1;
+  let padId, pad, family = "pad", mask = 0, stick, drag, root, ring, nub, blurred = false, disposed = false;
+  const locked = () => doc.pointerLockElement === element;
+  function listen(node, type, fn) {
+    node.addEventListener(type, fn, { passive: false });
+    off.push(() => node.removeEventListener(type, fn));
+  }
+  function active(next, decisive = false) {
+    if (device === next) return;
+    const now = performance.now();
+    if (!decisive && now - since < 250) return;
+    since = now; device = next;
+    if (root) root.hidden = next !== "touch";
+    onDevice?.(next);
+  }
+  function select(i) { slot = gun = i; }
+  function press(source, action, state) {
+    if (state) {
+      if (!action || held.has(source)) return;
+      held.set(source, action); down[action] = (down[action] || 0) + 1;
+      if (down[action] > 1) return;
+      taps |= bits[action] || 0;
+      if (action === "primary" || action === "secondary") select(+(action === "secondary"));
+      else if (action === "swap") select(1 - gun);
+      else if (action.startsWith("streak")) streak = +action[6] - 1;
+      else if (["scoreboard", "chat", "pause", "tactical"].includes(action)) onAction?.(action, true);
+    } else {
+      action = held.get(source);
+      if (!action) return;
+      held.delete(source);
+      if (!--down[action] && (action === "scoreboard" || action === "tactical")) onAction?.(action, false);
+    }
+  }
+  function clear() {
+    for (const source of held.keys()) press(source, null, false);
+    fingers.clear(); stick = drag = undefined;
+    if (ring) ring.hidden = true;
+    dx = dy = tx = tz = taps = mask = 0; slot = streak = -1;
+  }
+  function configure(next) {
+    settings = { ...settings, ...next };
+    const custom = cleanKeys(settings.keys);
+    keys = { ...bindings, ...custom };
+    reverse = Object.create(null);
+    for (const code in extra) if (keys[extra[code]] === bindings[extra[code]]) reverse[code] = extra[code];
+    for (const action in keys) reverse[keys[action]] = action;
+    for (const action in custom) reverse[keys[action]] = action;
+    if (root) root.style.setProperty("--bz-unit", (settings.touchScale || 1) + "px");
+  }
+  function keyboard(e) {
+    const isDown = e.type === "keydown", action = reverse[e.code];
+    if (!action && !held.has(e.code)) return;
+    if (isDown && (e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.metaKey || e.altKey)) return;
+    e.preventDefault();
+    if (e.repeat || blurred) return;
+    if (isDown) active("kbm", true);
+    press(e.code, action, isDown);
+  }
+  listen(win, "keydown", keyboard); listen(win, "keyup", keyboard);
+  listen(win, "blur", () => { blurred = true; clear(); });
+  listen(win, "focus", () => { blurred = false; });
+  listen(doc, "visibilitychange", () => { if (doc.hidden) clear(); });
+  listen(doc, "pointerlockchange", () => { if (!locked()) clear(); });
+  listen(element, "contextmenu", e => e.preventDefault());
+  listen(element, "mousedown", e => {
+    if (e.sourceCapabilities?.firesTouchEvents) return;
+    active("kbm", true); press("Mouse" + e.button, reverse["Mouse" + e.button], true);
+  });
+  listen(win, "mouseup", e => press("Mouse" + e.button, null, false));
+  listen(doc, "mousemove", e => {
+    if (!locked()) return;
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 1) active("kbm");
+    dx -= e.movementX; dy -= e.movementY;
+  });
+  listen(element, "wheel", e => {
+    if (!e.deltaY) return;
+    e.preventDefault(); active("kbm", true); select(1 - gun);
+  });
+  async function lock() {
+    if (disposed || locked() || !element.requestPointerLock) return locked();
+    try { await element.requestPointerLock({ unadjustedMovement: true }); }
+    catch { try { if (!disposed) await element.requestPointerLock(); } catch { return false; } }
+    if (disposed && locked()) doc.exitPointerLock();
+    return locked();
+  }
+  function unlock() { clear(); if (locked()) doc.exitPointerLock(); }
+
+  // Pointer capture keeps each finger assigned even when it crosses another control.
+  function touchUI() {
+    root = doc.createElement("div"); root.className = "bz-touch"; root.hidden = device !== "touch";
+    root.innerHTML = `<style>
+.bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:var(--bz-unit,1px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
+.bz-touch button,.bz-touch i,.bz-touch b{position:absolute;box-sizing:border-box;border-radius:50%;border:1px solid #fff8;background:#10192080;color:white}
+.bz-touch button{pointer-events:auto;touch-action:none;width:calc(52*var(--u));aspect-ratio:1;font:bold calc(12*var(--u)) system-ui;padding:0}
+.bz-touch button:active,.bz-touch b{background:#ed9942aa}
+.bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
+.bz-touch b{inset:29%}
+</style><i hidden><b></b></i>`;
+    ring = root.querySelector("i"); nub = root.querySelector("b");
+    const layout = [[89,90],[157,32],[24,139],[24,76],[90,18],[24,14],[153,161],[90,194]];
+    let i = 0;
+    for (const action in touchNames) {
+      const b = doc.createElement("button"), [x,y] = layout[i++];
+      b.type = "button"; b.dataset.action = action; b.textContent = touchNames[action];
+      b.style.cssText = `right:calc(var(--r) + ${x}*var(--u));bottom:calc(var(--b) + ${y}*var(--u))`;
+      if (action === "fire") b.style.width = "calc(68*var(--u))";
+      root.append(b);
+    }
+    element.parentElement.append(root);
+    listen(root, "pointerdown", touchStart);
+  }
+  function touchStart(e) {
+    if (e.pointerType !== "touch") return;
+    e.preventDefault(); active("touch", true);
+    const id = e.pointerId, x = e.clientX, y = e.clientY, action = e.target.dataset?.action;
+    e.target.setPointerCapture?.(id);
+    fingers.set(id, { x, y, t: e.timeStamp });
+    if (action) {
+      press("touch" + id, action, true);
+      if (action === "fire" && drag == null) drag = id;
+    }
+    else {
+      const rect = element.getBoundingClientRect();
+      if (x < rect.left + rect.width / 2 && stick == null) {
+        stick = id; ring.hidden = false;
+        const box = root.getBoundingClientRect();
+        ring.style.left = x - box.left + "px"; ring.style.top = y - box.top + "px"; nub.style.transform = "";
+      } else if (drag == null) drag = id;
+    }
+  }
+  if (element.parentElement && doc.createElement) {
+    touchUI();
+    const old = element.style.touchAction; element.style.touchAction = "none";
+    off.push(() => { element.style.touchAction = old; root.remove(); });
+    listen(element, "pointerdown", touchStart);
+    listen(win, "pointermove", e => {
+      const f = fingers.get(e.pointerId); if (!f) return;
+      const x = e.clientX - f.x, y = e.clientY - f.y, length = Math.hypot(x, y);
+      if (e.pointerId === stick) {
+        const radius = 50 * (settings.touchScale || 1), d = Math.max(radius, length);
+        tx = x / d; tz = -y / d; nub.style.transform = `translate(${tx * radius * .74}px,${-tz * radius * .74}px)`;
+      } else if (e.pointerId === drag) {
+        const gain = 1.45 + Math.min(1.6, length / Math.max(1, e.timeStamp - f.t));
+        dx -= x * gain; dy -= y * gain;
+        f.x = e.clientX; f.y = e.clientY; f.t = e.timeStamp;
+      }
+    });
+    function release(e) {
+      if (!fingers.delete(e.pointerId)) return;
+      if (stick === e.pointerId) { stick = undefined; tx = tz = 0; ring.hidden = true; }
+      if (drag === e.pointerId) drag = undefined;
+      press("touch" + e.pointerId, null, false);
+    }
+    for (const type of ["pointerup","pointercancel","lostpointercapture"]) listen(win, type, release);
+  }
+  configure(settings);
+  function sample(dt, view = empty) {
+    if (view.slot === 0 || view.slot === 1) gun = slot < 0 ? view.slot : slot;
+    let pads;
+    try { if (!blurred && !doc.hidden) pads = win.navigator?.getGamepads?.(); } catch {}
+    let next;
+    for (let i = 0; i < pads?.length; i++) {
+      const candidate = pads[i];
+      if (!candidate || candidate.connected === false) continue;
+      next ??= candidate;
+      if (candidate.index === pad?.index) { next = candidate; break; }
+    }
+    if (next?.id !== padId) { padId = next?.id; family = padFamily(padId); }
+    pad = next;
+    let current = 0;
+    for (let i = 0; i < padActions.length; i++) {
+      const b = pad?.buttons[i], bit = 1 << i;
+      if (b?.pressed || b?.value > .45) current |= bit;
+      if ((mask ^ current) & bit) {
+        if (current & bit) active("gamepad", true);
+        press(i, padActions[i], !!(current & bit));
+      }
+    }
+    mask = current;
+    const a = pad?.axes, lx = a?.[0] || 0, ly = a?.[1] || 0, rx = a?.[2] || 0, ry = a?.[3] || 0;
+    const l = Math.hypot(lx, ly), r = Math.hypot(rx, ry), move = deadzone(l, settings.deadzone), look = curve(deadzone(r, settings.deadzone));
+    if (move > .09 || look > .025) active("gamepad");
+    const x = (down.right || 0) - (down.left || 0) + tx + lx * move / (l || 1);
+    const z = (down.forward || 0) - (down.back || 0) + tz - ly * move / (l || 1);
+    const len = Math.max(1, Math.hypot(x,z));
+    cmd.moveX = x / len; cmd.moveZ = z / len;
+    const aim = (view.scoped ? .47 : 1) * (1 - (view.ads || 0) * (1 - (settings.adsMouse ?? .72)));
+    const mouse = .0022 * (device === "touch" ? 1 : settings.mouse ?? 1);
+    const speed = dt * 4 * (settings.padSens ?? 1) * look / (r || 1);
+    cmd.look[0] = (dx * mouse - rx * speed) * aim;
+    cmd.look[1] = (dy * mouse - ry * speed * .78) * aim * (settings.invertY ? -1 : 1);
+    if (device === "gamepad" && settings.assist !== false && (move || look)) {
+      const weight = assist(view.target, dt);
+      if (weight) { cmd.look[0] += weight * view.target.yaw; cmd.look[1] += weight * view.target.pitch; }
+    }
+    cmd.buttons = taps;
+    for (const action in bits) if (down[action]) cmd.buttons |= bits[action];
+    if (!blurred && !doc.hidden && device === "touch" && settings.autoFire && view.target && Math.hypot(view.target.yaw, view.target.pitch) < .025) cmd.buttons |= bits.fire;
+    cmd.slot = slot; cmd.streak = streak;
+    dx = dy = taps = 0; slot = streak = -1;
+    return cmd;
+  }
+  function label(action) {
+    if (device === "touch") return { kind: "touch", text: touchNames[action] ?? action };
+    if (device === "gamepad") {
+      const i = padActions.indexOf(action === "primary" || action === "secondary" ? "swap" : action), text = padNames[family][i] ?? (i >= 12 ? ["Up","Down","Left","Right"][i-12] : action);
+      return { kind: "pad", text, icon: family + "-" + (i >= 12 ? "dpad-" : "") + text.toLowerCase() };
+    }
+    const key = keys[action] ?? action;
+    return { kind: "key", text: ({ Mouse0: "LMB", Mouse1: "MMB", Mouse2: "RMB" })[key] ?? key.replace(/^(Key|Digit)/,"").replace(/^(Shift|Control|Alt)(Left|Right)$/, "$1") };
+  }
+  function rumble(strong, weak, ms) {
+    try { pad?.vibrationActuator?.playEffect("dual-rumble", { strongMagnitude: strong, weakMagnitude: weak, duration: ms })?.catch(() => {}); } catch {}
+  }
+  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, label, rumble, configure, clear,
+    dispose() { disposed = true; unlock(); for (const fn of off.splice(0)) fn(); } };
+}
