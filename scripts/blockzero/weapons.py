@@ -4,11 +4,11 @@ one texture set per gun, and derives a light third-person version of every gun.
 
 Canonical space while building: +y is the muzzle, +z is up, metres, origin at the
 firing hand. The GLB writer turns that into three.js space (muzzle toward -z)."""
-import bpy, bmesh, math, os
+import bpy, bmesh, json, math, os
 import numpy as np
 from mathutils import Matrix, Vector, Euler
 import glb
-from world import webp
+from world import webp, read_image
 
 # name: colour, roughness, metalness, edge wear, grain, takes camo
 FINISH = dict(
@@ -111,7 +111,9 @@ def finish_material(name, tex=None):
         def img(p, srgb):
             t = N.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(p, check_existing=True) if isinstance(p, str) else p; t.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"; Lk(uvn.outputs[0], t.inputs[0]); return t.outputs[0]
         colour = mix(img(base, True), (.9, .88, .86), .0); sp = N.new("ShaderNodeSeparateColor"); Lk(img(orm, False), sp.inputs[0]); rough, metal, camo = sp.outputs[1], sp.outputs[2], math_("SUBTRACT", 1., math_("MULTIPLY", edge.outputs[0], .85))
-        if metallic: metal = img(metallic[0], False)
+        if metallic:
+            metal = img(metallic[0], False)
+            camo = math_("MULTIPLY", camo, math_("SUBTRACT", 1., math_("MULTIPLY", metal, .24)))
         nm = N.new("ShaderNodeNormalMap"); nm.uv_map = "Source"; Lk(img(nor, False), nm.inputs["Color"]); normal = nm.outputs[0]
     else:
         col, rgh, met, wear, grain, camo = FINISH[name]; big, fine = noise(38, 8), noise(900, 3)
@@ -191,11 +193,42 @@ def export(W, o, order, paths, name, pivots, sockets, parent=None):
 
 def lite(W, o, order, tex, name, target, skip=(), shift=(0, 0, 0)):
     """Third-person version: decimated, vertex coloured with the baked albedo."""
-    q = o.copy(); q.data = o.data.copy(); bpy.context.scene.collection.objects.link(q); bm = bmesh.new(); bm.from_mesh(q.data); a = bm.faces.layers.int["part"]; bmesh.ops.delete(bm, geom=[f for f in bm.faces if order[f[a]] in skip], context="FACES"); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0012); bm.to_mesh(q.data); bm.free()
-    d = q.modifiers.new("d", "DECIMATE"); d.ratio = min(1, target / max(1, len(q.data.polygons))); d.use_collapse_triangulate = True; bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(q); q = bpy.data.objects.new("lite", me)
-    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); me.shade_smooth() if hasattr(me, "shade_smooth") else None
-    v, n, uv, faces, part = corners(q); c, orm = tex["colour"], tex["orm"]; h, w, _ = c.shape; mid = uv.reshape(-1, 3, 2).mean(1).repeat(3, 0) * .55 + uv * .45; x = np.clip((mid[:, 0] * w).astype(int), 0, w - 1); y = np.clip(((1 - mid[:, 1]) * h).astype(int), 0, h - 1); k = orm[y, x]
-    metal = np.where(k[:, 2] > .5, .5, 0); v = v - np.array(three(shift)); rgb = c[y, x] ** 2.2 * (.45 + .55 * k[:, :1]); W.mesh(name, v, n, faces.tolist(), [0] * len(faces), color=np.concatenate([rgb, (metal + np.clip(k[:, 1], 0, 1) * .499)[:, None]], 1)); bpy.data.meshes.remove(me)
+    q = o.copy(); q.data = o.data.copy(); bpy.context.scene.collection.objects.link(q); bm = bmesh.new(); bm.from_mesh(q.data); a = bm.faces.layers.int["part"]; bmesh.ops.delete(bm, geom=[f for f in bm.faces if order[f[a]] in skip], context="FACES"); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0012)
+    # Spend the collapse budget on silhouette, not disconnected screws or
+    # pins. In particular, preserve the Scout's thin forward barrel.
+    if target > 1000:
+        seen, small = set(), []
+        for v in bm.verts:
+            if v in seen: continue
+            island, stack = [], [v]
+            while stack:
+                u = stack.pop()
+                if u in seen: continue
+                seen.add(u); island.append(u)
+                stack.extend(e.other_vert(u) for e in u.link_edges)
+            if max(np.ptp([tuple(u.co) for u in island], axis=0)) < .014: small.extend(island)
+        bmesh.ops.delete(bm, geom=small, context="VERTS")
+    bm.to_mesh(q.data); bm.free()
+    d = q.modifiers.new("d", "DECIMATE")
+    if name == "scout":
+        barrel = q.vertex_groups.new(name="barrel")
+        barrel.add([v.index for v in q.data.vertices if v.co.y > .76], 1, "REPLACE")
+        d.vertex_group = barrel.name; d.invert_vertex_group = True; d.vertex_group_factor = 1
+    d.ratio = min(1, target / max(1, len(q.data.polygons))); d.use_collapse_triangulate = True; bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(q); q = bpy.data.objects.new("lite", me)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); me.set_sharp_from_angle(angle=math.radians(48))
+    v, n, uv, faces, part = corners(q)
+    mid = uv.reshape(-1, 3, 2).mean(1).repeat(3, 0)*.55 + uv*.45
+    def sample(image):
+        h, w, _ = image.shape
+        x = np.clip((mid[:, 0]*w).astype(int), 0, w-1)
+        y = np.clip(((1-mid[:, 1])*h).astype(int), 0, h-1)
+        return image[y, x]
+    k = sample(tex["orm"])
+    metal = np.where(k[:, 2] > .5, .502, 0)
+    rgb = sample(tex["colour"]) ** 2.2 * (.45 + .55*k[:, :1])
+    color = np.column_stack([rgb, metal + np.clip(k[:, 1], 0, 1)*.494])
+    W.mesh(name, v-np.array(three(shift)), n, faces.tolist(), [0]*len(faces), color=color)
+    bpy.data.meshes.remove(me)
 
 
 # Gun definitions --------------------------------------------------------------
@@ -441,6 +474,10 @@ def service(S, name, muzzle, guard, grip, floor, optic, deck, rear, stock, mag, 
     h.mounts(optic, deck, grip, floor, 27, 74)
     h.box("graphite", optic, (deck+95)/2, 27, 119, deck-105, b=3)
     h.sights(rear, guard-17, deck-2, tip, 98)
+    if bull or quiet:
+        ringtube(S, "irons", "receiver", (guard-20)*.001, (guard-14)*.001, .010, .010, (0, tip*.001), 24, .82)
+    if sg or name == "osprey":
+        ringtube(S, "irons", "receiver", (rear-4)*.001, (rear+4)*.001, .007, .007, (0, tip*.001), 24, .78)
     h.box("receiver", rear, (deck+100)/2, 20, 21, deck-101, b=2)
     if mag:
         depth, length, rake = {"wasp": (41, 187, -17), "nightjar": (57, 141, 21), "tern": (66, 165, 16), "heron": (78, 111, 12), "osprey": (81, 143, 4)}[name]
@@ -477,7 +514,15 @@ def service(S, name, muzzle, guard, grip, floor, optic, deck, rear, stock, mag, 
         for i in range(8): h.box("dark", -196+i*11, 40, 47, 4, 24, a=-12)
     for s in (-1, 1):
         h.box("receiver", (start+end)/2, 73, 4, end-start-23, 4, s*22)
-        panel(S, s*.022, (grip+8)*.001, .074, min(.17, (guard-end-12)*.001), .034, coat, 7 if guard-end > 150 else 4)
+        if sg or name == "osprey":
+            for i in range(9):
+                h.box("rubber" if sg else "dark", grip-75+i*19, 73, 5, 10, 32 if sg else 13, s*22, 19 if sg else 0, 2)
+        elif name == "heron":
+            for i in range(5):
+                h.box("dark", grip-96+i*47, 78, 4, 34, 12, s*22, b=2)
+                h.box("receiver", grip-96+i*47, 79, 4, 26, 6, s*22.6, b=2)
+        else:
+            panel(S, s*.022, (grip+8)*.001, .074, min(.17, (guard-end-12)*.001), .034, coat, 7 if guard-end > 150 else 4)
     h.box("steel", stock+41, 10, 6, 27, 5, -17, b=2)
     h.box("steel", stock+41, 22, 6, 27, 5, -17, b=2)
     for i in (30, 52): h.box("steel", stock+i, 16, 6, 5, 14, -17)
@@ -571,6 +616,11 @@ def magnum(src, S):
     for i in range(7): h.box("receiver", 102+i*10, -9, 24, 6, 5)
     for i in range(10):
         h.box("graphite", 106+i*10, 55, 15, 4, 3, p="slide")
+    for side in (-1, 1):
+        for i in range(8):
+            h.box("graphite", 11+i*8, 37, 2, 4, 2, side*19, p="slide")
+        h.cyl("dark", 85, 7, 6, 4, side*16, 90, b=.7)
+        h.cyl("steel", 85, 7, 4, 3, side*17, 90, n=6)
     h.cyl("dark", -37, 35, 9, 6, p="slide", b=1)
     h.cyl("receiver", -41, 35, 6, 3, p="slide", b=1)
     h.cyl("brass", -43, 35, 2, 2, p="slide")
@@ -615,14 +665,16 @@ def sunbird(src, S):
     h.mounts(90, 128, 340, 34, 20, 71)
     h.box("walnut", 340, 46, 29, 97, 18, b=5)
     h.sights(50, 615, 126, 146, 82)
-    h.box("receiver", 610, 102, 9, 38, 8, a=55, p="irons")
+    h.box("receiver", 606, 102, 9, 44, 8, a=55, p="irons")
     h.pins(16, [(-12, 59), (25, 60), (96, 55), (177, 61), (212, 67)])
     for y in (286, 305, 324, 343, 362, 381, 400):
         for x in (-16, 16): h.box("dark", y, 92, 2, 12, 5, x)
     for y in (274, 409):
         h.box("receiver", y, 71, 35, 6, 66, b=2)
     for i in range(4):
-        h.cyl("receiver", 629+i*6, 77, 10.2, 3, n=20)
+        h.collar(631+i*6, 77, 10.2, 3)
+    # Bright selector ticks and the pressed side plate stay unpainted.
+    for y in (53, 61, 69): h.box("steel", y, 72, 2, 3, 6, -16, 18, .5)
     h.cyl("steel", 154, 94, 5, 20, 29, 90, "bolt", b=1)
     tex = [bpy.data.images["Material_" + k + ".png"] for k in ("BaseColor", "Roughness", "Normal", "Metallic")]
     return dict(textured=dict(blued=tex), pivots=dict(mag=mm(0, 148, 48), bolt=mm(0, 154, 94)),
@@ -667,15 +719,24 @@ BUILD.update({k: lambda src, S, name=k: service(S, name, *LONG[name]) for k in L
 # Grip centres measured on horizontal sections of each finished mesh (y, z in mm).
 GRIPS = dict(bx14=(-16, -26), koi9=(-84, -14), breach12=(-46, 30), longbow=(-5, -21),
              m9=(6, -54), vectors=(4, -36), sunbird=(-14, -19), scout=(-45, 30), magnum=(-8, -52))
-SIGHTS = dict(bx14=(4, 504, 105, 136, 80), breach12=(28, 727, 109, 133, 94), longbow=(23, 428, 123, 151, 99))
+SIGHTS = dict(bx14=(4, 504, 105, 136, 80), breach12=(28, 727, 109, 133, 94), longbow=(23, 428, 129, 169, 99))
 
 
 def calibrate(name, S, info):
     sockets = info["sockets"]
     sockets.pop("tint", None)
     sockets["grip"] = mm(0, *GRIPS.get(name, (-7, -25)))
-    if name == "tern": sockets["support"] = sockets["left"]
-    if name == "m9": sockets["laser"] = mm(11, 95, 0)
+    if name == "tern":
+        # The bullpup animation normally reaches down to the Koi's vertical
+        # handle. The Tern instead rests on the palm like a rifle.
+        sockets["support"] = mm(0, 212, 0)
+        sockets["left"] = mm(0, 180, 75)
+    if name == "longbow":
+        Hardware(S).box("receiver", 111, 140, 23, 108, 21, b=3)
+        sockets["optic"] = mm(0, 111, 150)
+    if name == "m9":
+        sockets["laser"] = mm(11, 95, 0)
+        Hardware(S).cyl("amber", 181, 39.5, 1.2, 5, p="slide", n=10)
     if name in SIGHTS:
         # The original rear blocks obscure the front post at ADS.
         keep = [i for i, p in enumerate(S.part) if p != "irons"]
@@ -687,8 +748,9 @@ def calibrate(name, S, info):
 
 
 def build(source, out, work, pack, only=None):
-    os.makedirs(out, exist_ok=True); L = glb.Writer(); L.material("paint", rough=1); whole = not only
+    os.makedirs(out, exist_ok=True)
     for name in only.split(",") if only else BUILD:
+        if name == "lite": continue
         clear(); S = Soup(); info = BUILD[name](source, S); [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]
         if name == "attachments":
             info["pivots"] = {k: (i * .6, 0, 0) for i, k in enumerate(sorted(set(S.part)))}; own = {}
@@ -696,7 +758,29 @@ def build(source, out, work, pack, only=None):
             S.v = [(v[0] + info["pivots"][own[i]][0], v[1], v[2]) if i in own else v for i, v in enumerate(S.v)]
         else: calibrate(name, S, info)
         o, order = assemble(S, info.get("textured")); print("GUN", name, len(S.f), "tris", order); size = 1536 if name != "attachments" else 1024
-        paths, tex = bake(o, size, work, name, quality=(72, 65, 54), sizes=(608, 512, 320) if name == "koi9" else (640, 544, 352) if name == "attachments" else (768, 640, 384)); W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"]); W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb"); bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
-        if whole and name != "attachments": lite(L, o, order, tex, name, dict(koi9=1870, m9=1350, vectors=1300, magnum=1350).get(name, 1580), skip=("irons",) if name in ("bx14",) else ())
-        elif whole: [lite(L, o, order, tex, q, 420, [k for k in order if k != q], info["pivots"][q]) for q in ("frag", "knife", "holo", "scope", "suppressor")]
-    if whole: L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)
+        sizes = {"koi9": (576, 480, 320), "attachments": (640, 544, 352)}.get(name, (768, 640, 384))
+        paths, _ = bake(o, size, work, name, quality=(72, 65, 54), sizes=sizes)
+        W = glb.Writer(); export(W, o, order, paths, name, info["pivots"], info["sockets"])
+        W.save(f"{work}/{name}_raw.glb"); pack(f"{work}/{name}_raw.glb", f"{out}/{name}.glb")
+        bpy.ops.wm.save_as_mainfile(filepath=f"{work}/{name}.blend")
+    if not only or "lite" in only.split(","): build_lite(out, work, pack)
+
+
+def build_lite(out, work, pack):
+    """Repack cached bakes after --only gun, without rerunning Cycles."""
+    L = glb.Writer(); L.material("paint", rough=1)
+    targets = dict(bx14=2130, koi9=2750, m9=2250, scout=2600, vectors=1300, magnum=1350)
+    for name in BUILD:
+        bpy.ops.wm.open_mainfile(filepath=f"{work}/{name}.blend", use_scripts=False)
+        o = bpy.data.objects["gun"]
+        with open(f"{work}/{name}_raw.glb", "rb") as raw:
+            raw.seek(12); size = int.from_bytes(raw.read(4), "little"); raw.seek(20)
+            nodes = json.loads(raw.read(size))["nodes"]
+        order = [nodes[i]["name"] for i in nodes[0]["children"]]
+        tex = dict(colour=read_image(f"{work}/{name}_diff.webp"), orm=read_image(f"{work}/{name}_orm.webp"))
+        if name == "attachments":
+            for q in ("frag", "knife", "holo", "scope", "suppressor", "foregrip", "angled"):
+                lite(L, o, order, tex, q, 420, [k for k in order if k != q], (order.index(q)*.6, 0, 0))
+        else:
+            lite(L, o, order, tex, name, targets.get(name, 1430), skip=("irons",) if name == "bx14" else ())
+    L.save(work + "/lite_raw.glb"); pack(work + "/lite_raw.glb", out + "/lite.glb"); print(L.stats)

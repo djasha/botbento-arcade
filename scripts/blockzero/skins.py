@@ -188,4 +188,4 @@ for _ in range(350):
     dx, dy = (X-x+.5)%1-.5, (Y-y+.5)%1-.5
     foil += (dx+dy)*np.exp(-(dx*dx+dy*dy)/(.009+.025*r)**2)*2000
 put(14, field(216+foil+rng.normal(0, 9, X.shape)))
-atlas.save(Path(__file__).resolve().parents[2]/"public/blockzero/weapons/skins.webp", quality=54, method=6)
+atlas.save(Path(__file__).resolve().parents[2]/"public/blockzero/weapons/skins.webp", quality=48, method=6)
