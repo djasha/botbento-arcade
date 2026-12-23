@@ -38,7 +38,7 @@ class Writer:
         if arm: p["metallicRoughnessTexture"] = dict(index=s.texture(arm)); m["occlusionTexture"] = dict(index=s.texture(arm))
         if normal: m["normalTexture"] = dict(index=s.texture(normal))
         s.j["materials"].append(m); return len(s.j["materials"]) - 1
-    def mesh(s, name, v, n, faces, mat, uv=None, uv2=None, color=None, matrix=None, parent=None, extra=None):
+    def mesh(s, name, v, n, faces, mat, uv=None, uv2=None, color=None, matrix=None, parent=None, extra=None, panels=None):
         """All arrays are per corner. mat is per face."""
         v = np.asarray(v, np.float64); lo, hi = v.min(0), v.max(0); half = float((hi - lo).max() / 2) or 1; mid = (lo + hi) / 2
         cols = [np.round((v - mid) / half * 32767).astype(np.int16), np.round(np.clip(np.asarray(n), -1, 1) * 127).astype(np.int16)]
@@ -48,12 +48,15 @@ class Writer:
         tri, src = triangles(faces); mat = np.asarray(mat)[src]; prims = []
         for m in sorted(set(mat.tolist())):
             t = tri[mat == m]; ids, inv = np.unique(t.ravel(), return_inverse=True); flat = np.concatenate([c[ids] for c in cols], 1)
+            panel = panels is not None and m in panels[0]
+            if panel: flat = np.concatenate([flat, np.round(panels[1][ids]*65535).astype(np.uint16).view(np.int16)], 1)
             uniq, back = np.unique(flat, axis=0, return_inverse=True); back = np.asarray(back).reshape(-1); index = back[np.asarray(inv).reshape(-1)].reshape(-1, 3)
             index = index[(index[:, 0] != index[:, 1]) & (index[:, 1] != index[:, 2]) & (index[:, 0] != index[:, 2])]; at = 6
             a = dict(POSITION=s.accessor(uniq[:, :3].copy(), "VEC3", 5122, True, bounds=True), NORMAL=s.accessor(uniq[:, 3:6].astype(np.int8), "VEC3", 5120, True))
             if uv is not None: a["TEXCOORD_0"] = s.accessor(uniq[:, at:at + 2].copy().view(np.uint16), "VEC2", 5123, True); at += 2
             if uv2 is not None: a["TEXCOORD_1"] = s.accessor(uniq[:, at:at + 2].copy().view(np.uint16), "VEC2", 5123, True); at += 2
-            if color is not None: a["COLOR_0"] = s.accessor(uniq[:, at:].astype(np.uint8), "VEC4", 5121, True)
+            if color is not None: a["COLOR_0"] = s.accessor(uniq[:, at:at+4].astype(np.uint8), "VEC4", 5121, True)
+            if panel: a["TEXCOORD_2"] = s.accessor(uniq[:, -2:].copy().view(np.uint16), "VEC2", 5123, True)
             big = len(uniq) > 65535; idx = index.astype(np.uint32 if big else np.uint16).ravel(); prims.append(dict(attributes=a, indices=s.accessor(idx, "SCALAR", 5125 if big else 5123, target=34963), material=int(m)))
             s.stats = getattr(s, "stats", []) + [(name, s.j["materials"][m]["name"], len(index), len(uniq))]
         s.j["meshes"].append(dict(name=name, primitives=prims)); node = dict(name=name, mesh=len(s.j["meshes"]) - 1, translation=mid.tolist(), scale=[half] * 3)
