@@ -4,6 +4,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { patchMaterial } from "./world.js";
+import { GUNS } from "./weapons.js";
+import { armOf, isPistol } from "./arms.js";
 import { STAND, CROUCH, SLIDE } from "./sim.js";
 
 export const LOOKS = [
@@ -16,8 +18,6 @@ export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10]
 const ENEMY = { tint: [1,.095,.065], glow: [1,.105,.065] };
 const FREE = [[1, .30, .13], [.05, .52, .56], [.92, .62, .10], [.36, .28, .78], [.20, .58, .22], [.82, .16, .40], [.62, .60, .56], [.12, .30, .72]];
 export const tintOf = (team, ffa) => ffa ? { tint: FREE[team % FREE.length], glow: FREE[team % FREE.length].map(v => Math.min(1, v * 1.3 + .12)) } : TEAM[team & 1];
-// Hand placement per gun in gun space (muzzle -z): left hand, sight height, length class.
-export const HOLD = { bx14: [0, .036, -.287, .13], koi9: [0, .02, -.22, .14], breach12: [0, .015, -.32, .12], longbow: [0, .02, -.30, .15], m9: [-.012, -.012, .006, .05], vectors: [0, -.01, -.16, .10] };
 const BONES = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", ...["l", "r"].flatMap(s => ["clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"].map(b => b + "_" + s))];
 const N = BONES.length, B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 const PARENT = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 0, 10, 11, 12, 3, 14, 15, 16, 0, 18, 19, 20];
@@ -114,12 +114,12 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
   const held = new Map(), local = new THREE.Matrix4();
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }), rig, { key: "lite", paint: true }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   let vertices = 0, indices = 0;
-  for (const id of ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "frag", "knife", "holo", "scope", "suppressor"]) {
+  for (const id of [...GUNS, "frag", "knife", "holo", "scope", "suppressor"]) {
     const src = pack?.lite?.getObjectByName(id); let g, base = new THREE.Matrix4();
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base.copy(src.matrixWorld); }
     else {
       if (pack?.lite || ["holo", "scope", "suppressor", "knife"].includes(id)) continue;
-      const long = id === "frag" ? .07 : ["m9", "vectors"].includes(id) ? .24 : .74;
+      const long = id === "frag" ? .07 : isPistol(id) ? .24 : .74;
       g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28);
     }
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
@@ -129,7 +129,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0;
   function place(id, matrix) {
-    const h = held.get(id); if (!h || gunCount >= total * 4) return;
+    const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 4) return;
     if (gunCount === allocated) { guns.addInstance(h.index); allocated++; }
     else { guns.setGeometryIdAt(gunCount, h.index); guns.setVisibleAt(gunCount, true); }
     guns.setMatrixAt(gunCount++, local.multiplyMatrices(matrix, h.base)); guns.visible = true;
@@ -243,8 +243,8 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
     }
     // Gun pose in model space (muzzle -z in gun space, model faces +z: half turn).
-    const hold = HOLD[e.gun] ?? HOLD.bx14, pistol = e.gun === "m9" || e.gun === "vectors", up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
-    gunP.set(pistol ? -.055 : -.095, (pistol ? -.155 : -.165 - (1 - a.ads) * .035) - (e.gun === "koi9" ? .075 : 0), pistol ? .405 : e.gun === "koi9" ? .275 : .152).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
+    const arm = armOf(e.gun), hold = arm.sockets.left, pistol = isPistol(e.gun) && !arm.foregrip, up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
+    gunP.set(pistol ? -.055 : -.095, (pistol ? -.155 : -.165 - (1 - a.ads) * .035) - (arm.hold === "bullpup" ? .075 : 0), pistol ? .405 : arm.hold === "bullpup" ? .275 : .152).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
     gunQ.setFromAxisAngle(X, -pitch - r * .035); let roll = 0, yawG = 0;
     if (up > .01) { const m = pistol ? .5 : 1; gunQ.multiply(qb.setFromAxisAngle(X, up * .62 * m)); yawG = up * .72 * m; gunP.lerp(va.set(-.13, 0, .24).add(pos[3]).add(vb.set(0, -.06, 0)), up * .85); }
     if (reload > 0) { const k = Math.sin(clamp(reload, 0, 1) * Math.PI); roll = -k * .42; gunQ.multiply(qb.setFromAxisAngle(X, -k * .22)); gunP.y -= k * .05; }
@@ -315,13 +315,13 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
         let a = actors.get(e.id); if (!a) actors.set(e.id, a = fresh()); if (!e.alive) { a.seen = 0; a.w = {}; continue; } if (e.id === hidden) { a.seen = 0; weigh(a, e, dt); continue; } if (count >= capacity) break;
         pose(e, a, dt, time); rootQ.setFromAxisAngle(Y, e.yaw + Math.PI); root.compose(rootP.set(e.x, e.y, e.z), rootQ, one); stamp(e, e.shield > 0 ? .8 + Math.sin(time * 14) * .2 : 1);
         gun.premultiply(root); place(e.gun, gun);
-        if (e.fit && pack?.lite && SOCKET[e.gun]) {
-          const s = SOCKET[e.gun];
+        const s = armOf(e.gun).sockets;
+        if (e.fit && pack?.lite) {
           if (e.fit.optic === "holo" || e.fit.optic === "reflex") place("holo", mb.makeTranslation(...s.optic).premultiply(gun));
-          else if (e.fit.optic === "scope" && e.gun !== "longbow") place("scope", mb.makeTranslation(...s.optic).premultiply(gun));
+          else if (e.fit.optic === "scope" && !s.native) place("scope", mb.makeTranslation(...s.optic).premultiply(gun));
           if (e.fit.muzzle === "suppressor") place("suppressor", mb.makeTranslation(...s.muzzle).premultiply(gun));
         }
-        const s = SOCKET[e.gun] ?? SOCKET.bx14; a.muzzle.set(...s.muzzle).applyMatrix4(gun); a.eject.set(...s.eject).applyMatrix4(gun); a.seen = 1;
+        a.muzzle.set(...s.muzzle).applyMatrix4(gun); a.eject.set(...s.eject).applyMatrix4(gun); a.seen = 1;
       }
       for (let i = corpses.length - 1; i >= 0; i--) {
         const c = corpses[i]; c.age += dt; if (c.age > 9) { corpses.splice(i, 1); continue; }
@@ -347,12 +347,3 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     },
   };
 }
-/** Gun-space sockets shared by the first- and third-person models. */
-export const SOCKET = {
-  bx14: { muzzle: [0, .0745, -.61], optic: [0, .1065, -.067], iron: [-.0005, .1295, .003], under: [0, .0425, -.287], eject: [.026, .075, -.117], laser: [.031, .074, -.342], left: [0, .043, -.287], mag: [0, -.055, -.147] },
-  koi9: { muzzle: [0, .1095, -.2185], optic: [0, .191, -.0519], iron: [0, .219, .1274], under: [0, .047, -.1254], eject: [.0213, .1009, .1882], laser: [.0252, .1137, -.0911], left: [0, .0274, -.096], mag: [0, -.1, .198] },
-  breach12: { muzzle: [0, .0851, -.7542], optic: [0, .1097, -.0834], iron: [0, .1251, -.0275], under: [0, .0292, -.3199], eject: [.024, .0748, -.1393], laser: [.021, .0576, -.4833], left: [0, .0327, -.3242], mag: [0, .0361, -.1221] },
-  longbow: { muzzle: [0, .0967, -.798], optic: [0, .1241, -.1107], iron: [0, .1555, -.0233], native: [0, .1852, .0944], under: [0, .028, -.3495], eject: [.0256, .0839, -.1223], laser: [.0233, .0606, -.3786], left: [0, .0303, -.2912], mag: [0, -.0093, -.1456] },
-  m9: { muzzle: [0, .0228, -.1986], optic: [0, .0398, -.0438], iron: [0, .0408, .0007], under: [0, -.0212, -.0915], eject: [.012, .0371, -.065], laser: [0, 0, -.1074], left: [-.004, -.0583, .0198], mag: [0, -.106, .0092] },
-  vectors: { muzzle: [0, .0527, -.1837], optic: [0, .0942, .0234], iron: [0, .1059, .0877], under: [0, .0164, -.0965], eject: [.0181, .072, -.0146], laser: [.0193, .0339, -.0907], left: [0, .0135, -.1024], mag: [0, -.1357, -.0058] },
-};

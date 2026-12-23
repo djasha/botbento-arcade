@@ -105,17 +105,37 @@ export function createCollision(source) {
     }
     out.x = x; out.z = z; return out;
   }
+  // How far a standing cylinder reaches into solids, 0 when it stands free.
+  function depth(x, y, z, r, height, step = STEP) {
+    let most = 0; const count = gather(x, z, r);
+    for (let k = 0; k < count; k++) {
+      const i = near[k]; if (cy[i] - hy[i] >= y + height || cy[i] + hy[i] <= y + step) continue;
+      const dx = x - cx[i], dz = z - cz[i], lx = dx * co[i] - dz * si[i], lz = dx * si[i] + dz * co[i];
+      const qx = Math.max(-hx[i], Math.min(hx[i], lx)), px = lx - qx, pz = lz - Math.max(-hz[i], Math.min(hz[i], lz)), away = px * px + pz * pz;
+      if (away >= r * r || kind[i] === 1 && cy[i] - hy[i] + hy[i] * (qx + hx[i]) / hx[i] <= y + step) continue;
+      most = Math.max(most, r - (away > 0 ? Math.sqrt(away) : -Math.min(hx[i] - Math.abs(lx), hz[i] - Math.abs(lz))));
+    }
+    return most;
+  }
+  const blocked = (x, y, z, r, height, step = STEP) => depth(x, y, z, r, height, step) > 0;
+  /** Slides a body to x,z. The spot is only taken when it is free, or freer than now. */
+  function shift(body, x, z, r, step) {
+    const p = resolve(x, body.y, z, r, body.height, step), left = p.hit ? depth(p.x, body.y, p.z, r - 0.004, body.height, step) : 0;
+    if (left > 0 && left >= depth(body.x, body.y, body.z, r - 0.004, body.height, step)) return null;
+    return p;
+  }
   // Moves a character. body: {x,y,z,vx,vy,vz,grounded,height}. Mutates it.
   function move(body, dt, r = 0.36) {
-    const dx = body.vx * dt, dz = body.vz * dt, parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2)), step = body.grounded ? STEP : 0.3;
+    const dx = body.vx * dt, dz = body.vz * dt, parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15)), step = body.grounded ? STEP : 0.3;
     body.bumped = false;
     for (let s = 0; s < parts; s++) {
-      const p = resolve(body.x + dx / parts, body.y, body.z + dz / parts, r, body.height, step);
+      const p = shift(body, body.x + dx / parts, body.z + dz / parts, r, step);
+      if (!p) { body.bumped = true; body.vx = body.vz = 0; break; }
       if (p.hit) { body.bumped = true; const into = body.vx * p.nx + body.vz * p.nz; if (into < 0) { body.vx -= into * p.nx; body.vz -= into * p.nz; } }
-      const top = ground(p.x, body.y, p.z, 0.24, step);
+      const x = p.x, z = p.z, top = ground(x, body.y, z, 0.24, step);
       // Refuse a step up that has no head room.
-      if (top > body.y + 0.02 && ceiling(p.x, top + 0.3, p.z, 0.24) < top + body.height) break;
-      body.x = p.x; body.z = p.z;
+      if (top > body.y + 0.02 && ceiling(x, top + 0.3, z, 0.24) < top + body.height) break;
+      body.x = x; body.z = z;
       if (body.grounded && top > body.y) body.y = top;
     }
     const was = body.grounded, floor = ground(body.x, body.y, body.z, 0.24, was ? STEP : 0.3);
@@ -124,9 +144,25 @@ export function createCollision(source) {
       if (!was) body.landed = -body.vy;
       body.y = floor; body.vy = 0; body.grounded = true;
     } else if (body.vy > 0) {
-      const roof = ceiling(body.x, body.y + 0.6, body.z, 0.24);
+      const roof = ceiling(body.x, body.y + 0.6, body.z, 0.3);
       if (body.y + body.height > roof) { body.y = roof - body.height; body.vy = 0; }
     }
+  }
+  const grip = { x: 0, y: 0, z: 0, room: 0, edge: 0 };
+  /** A ledge someone at x,y,z can grab when facing the unit vector dx,dz. */
+  function ledge(x, y, z, dx, dz, low = 0.55, high = 2.15, lowest = 0.98) {
+    for (let d = 0.42; d < 0.92; d += 0.12) {
+      const px = x + dx * d, pz = z + dz * d; let top = -Infinity; const count = gather(px, pz, 0.05);
+      for (let k = 0; k < count; k++) { const i = near[k]; if (mat[i] === 7 || kind[i] || hx[i] >= 45) continue; const t = topAt(i, px, pz, 0.05); if (t > y + low && t <= y + high && t > top) top = t; }
+      if (top === -Infinity) continue;
+      if (depth(x, y + 0.5, z, 0.24, top - y - 0.5 + lowest, 0) > 0) return null; // no room to rise
+      for (const k of [0.34, 0.5, 0.16]) {
+        const qx = px + dx * k, qz = pz + dz * k;
+        if (depth(qx, top + 0.01, qz, 0.362, lowest, 0) > 0 || depth((x + qx) / 2, top + 0.01, (z + qz) / 2, 0.24, lowest, 0) > 0) continue;
+        grip.x = qx; grip.y = top; grip.z = qz; grip.edge = d; grip.room = ceiling(qx, top + 0.5, qz, 0.33) - top; return grip;
+      }
+    }
+    return null;
   }
   // Ray against every collider. `glass` and `clip` choose whether those stop it.
   const hit = { t: 0, nx: 0, ny: 0, nz: 0, index: -1, mat: 0 };
@@ -181,19 +217,7 @@ export function createCollision(source) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
     return l < 1e-6 || !raycast(ax, ay, az, dx / l, dy / l, dz / l, l, false, false, true);
   }
-  function blocked(x, y, z, r, height) {
-    const count = gather(x, z, r);
-    for (let k = 0; k < count; k++) {
-      const i = near[k]; if (cy[i] - hy[i] >= y + height || cy[i] + hy[i] <= y + STEP) continue;
-      const dx = x - cx[i], dz = z - cz[i], lx = dx * co[i] - dz * si[i], lz = dx * si[i] + dz * co[i];
-      const qx = Math.max(-hx[i], Math.min(hx[i], lx)), px = lx - qx, pz = lz - Math.max(-hz[i], Math.min(hz[i], lz));
-      if (px * px + pz * pz >= r * r) continue;
-      if (kind[i] === 1 && cy[i] - hy[i] + hy[i] * (qx + hx[i]) / hx[i] <= y + STEP) continue;
-      return true;
-    }
-    return false;
-  }
-  return { count: n, list, ground, ceiling, resolve, move, raycast, clear, blocked, material: i => mat[i] };
+  return { count: n, list, ground, ceiling, resolve, depth, shift, move, ledge, raycast, clear, blocked, material: i => mat[i] };
 }
 
 // Ray against a vertical capsule (ax,az from y0 to y1). Returns distance or -1.

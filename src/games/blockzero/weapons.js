@@ -1,24 +1,45 @@
 // Weapon and attachment data shared by the simulation, HUD, audio, Gunsmith and
 // the multiplayer server. Pure data and maths: no Three.js, no DOM.
 
-// Slot order is the wire order used by C2S_INPUT.weaponSlot and snapshots.
-export const WEAPON_ORDER = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "frag", "melee"];
-export const PRIMARIES = ["bx14", "koi9", "breach12", "longbow"];
-export const SECONDARIES = ["m9", "vectors"];
-
-const gun = o => ({
-  pellets: 1, auto: true, burst: 0, falloff: [22, 48], minDamage: 0.7, limb: 0.9, velocity: 700, move: 1, adsMove: 0.62, sprintOut: 0.2, equip: 0.45,
-  recoil: { pitch: 0.55, yaw: 0.2, climb: 0.5, recover: 9 }, shellReload: false, ...o,
-});
-
-export const WEAPONS = {
-  bx14: gun({ name: "BX-14", role: "Assault rifle", slot: "primary", rpm: 720, damage: 28, head: 45, mag: 30, reserve: 150, reload: 2.05, empty: 2.45, ads: 0.21, adsFov: 0.78, hip: 2.5, aim: 0.18, bloom: 0.34, optic: "holo", recoil: { pitch: 0.62, yaw: 0.24, climb: 0.55, recover: 8 } }),
-  koi9: gun({ name: "Koi-9", role: "Submachine gun", slot: "primary", rpm: 920, damage: 22, head: 34, mag: 36, reserve: 180, reload: 1.75, empty: 2.1, ads: 0.15, adsFov: 0.84, hip: 1.7, aim: 0.42, bloom: 0.22, falloff: [12, 30], minDamage: 0.6, move: 1.06, adsMove: 0.78, sprintOut: 0.11, optic: "iron", recoil: { pitch: 0.42, yaw: 0.3, climb: 0.42, recover: 10 } }),
-  breach12: gun({ name: "Breach-12", role: "Pump shotgun", slot: "primary", rpm: 78, damage: 18, head: 24, pellets: 8, auto: false, mag: 6, reserve: 36, reload: 0.52, empty: 0.52, reloadStart: 0.42, reloadEnd: 0.5, shellReload: true, ads: 0.2, adsFov: 0.88, hip: 3.6, aim: 2.5, bloom: 0, falloff: [7, 19], minDamage: 0.28, limb: 1, adsMove: 0.75, sprintOut: 0.18, optic: "iron", recoil: { pitch: 3.2, yaw: 0.7, climb: 0.3, recover: 6 } }),
-  longbow: gun({ name: "Longbow", role: "Marksman rifle", slot: "primary", rpm: 48, damage: 85, head: 150, auto: false, mag: 5, reserve: 30, reload: 2.7, empty: 3.05, ads: 0.31, adsFov: 0.27, hip: 5.6, aim: 0.012, bloom: 0, falloff: [80, 160], minDamage: 0.9, limb: 0.82, velocity: 950, move: 0.95, adsMove: 0.45, sprintOut: 0.27, equip: 0.7, optic: "scope", scoped: true, recoil: { pitch: 3.4, yaw: 0.6, climb: 0.2, recover: 5 } }),
-  m9: gun({ name: "M9 Bento", role: "Sidearm", slot: "secondary", rpm: 450, damage: 32, head: 54, auto: false, mag: 15, reserve: 75, reload: 1.35, empty: 1.6, ads: 0.13, adsFov: 0.88, hip: 1.9, aim: 0.28, bloom: 0.5, falloff: [16, 34], minDamage: 0.62, move: 1.05, adsMove: 0.85, sprintOut: 0.09, equip: 0.18, optic: "iron", recoil: { pitch: 1.25, yaw: 0.32, climb: 0.35, recover: 11 } }),
-  vectors: gun({ name: "Vector-S", role: "Burst machine pistol", slot: "secondary", rpm: 1100, damage: 19, head: 30, auto: false, burst: 3, burstDelay: 0.2, mag: 24, reserve: 120, reload: 1.6, empty: 1.9, ads: 0.14, adsFov: 0.86, hip: 2.2, aim: 0.5, bloom: 0.2, falloff: [11, 26], minDamage: 0.58, move: 1.05, adsMove: 0.82, sprintOut: 0.1, equip: 0.24, optic: "iron", recoil: { pitch: 0.5, yaw: 0.34, climb: 0.5, recover: 11 } }),
+// Wire order: the index is the weapon id in C2S_LOADOUT and snapshots. Append only.
+export const GUNS = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "sunbird", "scout", "magnum", "tern", "osprey", "wasp", "nightjar", "gale12", "heron"];
+export const WEAPON_ORDER = GUNS;
+export const CLASSES = {
+  ar: { name: "Assault rifles", short: "AR" }, smg: { name: "Submachine guns", short: "SMG" }, sg: { name: "Shotguns", short: "SG" },
+  mk: { name: "Marksman rifles", short: "MK" }, side: { name: "Sidearms", short: "Side" },
 };
+
+// Damage has three zones: head, upper body (chest, arms, belly) and lower body
+// (hips, legs). recoil.path is the learnable sideways pattern, one letter per
+// shot: a is hard left, d is straight, g is hard right. It loops after its end.
+const gun = o => ({
+  pellets: 1, auto: true, burst: 0, falloff: [22, 48], minDamage: 0.7, move: 1, adsMove: 0.66, sprintOut: 0.14, equip: 0.42, steady: 1, shellReload: false, ...o,
+});
+export const WEAPONS = {
+  // Assault rifles
+  bx14: gun({ name: "BX-14", class: "ar", note: "Balanced and steady at any range", rpm: 720, head: 45, damage: 28, lower: 24, mag: 30, reserve: 150, reload: 2.05, empty: 2.45, ads: 0.2, adsFov: 0.78, hip: 2.4, aim: 0.16, bloom: 0.3, falloff: [24, 52], optic: "holo", recoil: { pitch: 0.6, yaw: 0.3, climb: 0.5, recover: 9, path: "dddeeefeedccbbccdee" } }),
+  sunbird: gun({ name: "Sunbird-47", class: "ar", note: "Hits hard, climbs hard. Tap or burst it", rpm: 600, head: 78, damage: 34, lower: 28, mag: 30, reserve: 120, reload: 2.3, empty: 2.75, ads: 0.24, adsFov: 0.8, hip: 2.9, aim: 0.2, bloom: 0.42, falloff: [28, 62], minDamage: 0.72, move: 0.97, adsMove: 0.6, sprintOut: 0.17, equip: 0.5, optic: "iron", recoil: { pitch: 1.0, yaw: 0.52, climb: 0.62, recover: 8, path: "ddddccbbbcdeffggfedcb" } }),
+  tern: gun({ name: "Tern-5", class: "ar", note: "Three-round burst. One headshot ends it", rpm: 960, head: 45, damage: 31, lower: 26, auto: false, burst: 3, burstDelay: 0.2, mag: 30, reserve: 150, reload: 2.15, empty: 2.5, ads: 0.21, adsFov: 0.74, hip: 2.6, aim: 0.1, bloom: 0.16, falloff: [30, 60], minDamage: 0.75, optic: "holo", recoil: { pitch: 0.44, yaw: 0.2, climb: 0.3, recover: 11, path: "dedcde" } }),
+  osprey: gun({ name: "Osprey-7", class: "ar", note: "Slow, heavy rounds for long lanes", rpm: 430, head: 78, damage: 45, lower: 36, mag: 20, reserve: 100, reload: 2.4, empty: 2.85, ads: 0.26, adsFov: 0.72, hip: 3.3, aim: 0.1, bloom: 0.5, falloff: [38, 80], minDamage: 0.78, move: 0.95, adsMove: 0.56, sprintOut: 0.18, equip: 0.52, optic: "reflex", recoil: { pitch: 1.45, yaw: 0.5, climb: 0.45, recover: 7.5, path: "dcedbfdce" } }),
+  // Submachine guns
+  koi9: gun({ name: "Koi-9", class: "smg", note: "Fastest on its feet, melts up close", rpm: 920, head: 34, damage: 22, lower: 19, mag: 36, reserve: 180, reload: 1.75, empty: 2.1, ads: 0.14, adsFov: 0.84, hip: 1.6, aim: 0.36, bloom: 0.18, falloff: [12, 30], minDamage: 0.6, move: 1.06, adsMove: 0.82, sprintOut: 0.08, equip: 0.34, optic: "iron", recoil: { pitch: 0.4, yaw: 0.34, climb: 0.42, recover: 11, path: "ddeeddccdeefedcbcd" } }),
+  wasp: gun({ name: "Wasp .45", class: "smg", note: "Heavy pistol rounds, very low kick", rpm: 640, head: 44, damage: 30, lower: 25, mag: 25, reserve: 150, reload: 1.85, empty: 2.2, ads: 0.16, adsFov: 0.83, hip: 1.8, aim: 0.26, bloom: 0.2, falloff: [14, 34], minDamage: 0.62, move: 1.04, adsMove: 0.8, sprintOut: 0.09, equip: 0.36, optic: "holo", recoil: { pitch: 0.46, yaw: 0.22, climb: 0.35, recover: 11, path: "dddedcdd" } }),
+  nightjar: gun({ name: "Nightjar", class: "smg", note: "Built-in suppressor. Never pings the radar", rpm: 760, head: 40, damage: 26, lower: 22, mag: 20, reserve: 140, reload: 1.8, empty: 2.15, ads: 0.17, adsFov: 0.78, hip: 2.0, aim: 0.2, bloom: 0.22, falloff: [15, 36], minDamage: 0.66, move: 1.03, adsMove: 0.78, sprintOut: 0.1, equip: 0.38, quiet: true, optic: "iron", recoil: { pitch: 0.5, yaw: 0.26, climb: 0.4, recover: 10, path: "ddeedcbccde" } }),
+  // Shotguns
+  breach12: gun({ name: "Breach-12", class: "sg", note: "Pump. One clean blast inside seven metres", rpm: 78, head: 24, damage: 18, lower: 15, pellets: 8, auto: false, mag: 6, reserve: 36, reload: 0.5, empty: 0.5, reloadStart: 0.36, reloadEnd: 0.4, shellReload: true, ads: 0.18, adsFov: 0.88, hip: 3.4, aim: 2.4, bloom: 0, falloff: [7, 19], minDamage: 0.28, adsMove: 0.78, sprintOut: 0.13, steady: 0.3, optic: "iron", recoil: { pitch: 3.2, yaw: 0.7, climb: 0.3, recover: 6.5, path: "de" } }),
+  gale12: gun({ name: "Gale-12", class: "sg", note: "Semi-auto. Two quick shells, wider spread", rpm: 210, head: 17, damage: 12, lower: 10, pellets: 8, auto: false, mag: 7, reserve: 42, reload: 0.44, empty: 0.44, reloadStart: 0.34, reloadEnd: 0.36, shellReload: true, ads: 0.19, adsFov: 0.88, hip: 3.9, aim: 3.0, bloom: 0.3, falloff: [6, 17], minDamage: 0.26, move: 1.02, adsMove: 0.78, sprintOut: 0.13, steady: 0.3, optic: "iron", recoil: { pitch: 2.4, yaw: 0.8, climb: 0.3, recover: 7, path: "dfb" } }),
+  // Marksman rifles
+  longbow: gun({ name: "Longbow", class: "mk", note: "Bolt action. Head or chest, one round", rpm: 48, head: 150, damage: 104, lower: 72, auto: false, mag: 5, reserve: 30, reload: 2.6, empty: 2.95, ads: 0.34, adsFov: 0.27, hip: 5.6, aim: 0.012, bloom: 0, falloff: [80, 160], minDamage: 0.9, move: 0.93, adsMove: 0.45, sprintOut: 0.22, equip: 0.62, steady: 2.6, optic: "scope", scoped: true, recoil: { pitch: 3.4, yaw: 0.6, climb: 0.2, recover: 5, path: "dce" } }),
+  scout: gun({ name: "Scout MK-II", class: "mk", note: "Light bolt action you can run with", rpm: 72, head: 140, damage: 78, lower: 58, auto: false, mag: 8, reserve: 40, reload: 2.1, empty: 2.5, ads: 0.22, adsFov: 0.36, hip: 4.2, aim: 0.02, bloom: 0, falloff: [70, 150], minDamage: 0.84, move: 1.05, adsMove: 0.78, sprintOut: 0.15, equip: 0.46, steady: 1.7, optic: "scope", scoped: true, recoil: { pitch: 2.3, yaw: 0.5, climb: 0.2, recover: 6.5, path: "ded" } }),
+  heron: gun({ name: "Heron DMR", class: "mk", note: "Semi-auto. Two body shots at any range", rpm: 270, head: 96, damage: 52, lower: 40, auto: false, mag: 12, reserve: 72, reload: 2.2, empty: 2.6, ads: 0.26, adsFov: 0.5, hip: 4.4, aim: 0.03, bloom: 0.55, falloff: [55, 120], minDamage: 0.84, move: 0.97, adsMove: 0.58, sprintOut: 0.18, equip: 0.52, steady: 1.8, optic: "reflex", recoil: { pitch: 1.9, yaw: 0.5, climb: 0.4, recover: 7, path: "dcedf" } }),
+  // Sidearms
+  m9: gun({ name: "M9 Bento", class: "side", note: "Always ready, instant to draw", rpm: 450, head: 54, damage: 32, lower: 27, auto: false, mag: 15, reserve: 75, reload: 1.3, empty: 1.55, ads: 0.12, adsFov: 0.88, hip: 1.8, aim: 0.24, bloom: 0.42, falloff: [16, 34], minDamage: 0.62, move: 1.06, adsMove: 0.88, sprintOut: 0.07, equip: 0.18, optic: "iron", recoil: { pitch: 1.2, yaw: 0.36, climb: 0.35, recover: 12, path: "dedc" } }),
+  vectors: gun({ name: "Vector-S", class: "side", note: "Pocket burst for tight corners", rpm: 1100, head: 30, damage: 19, lower: 16, auto: false, burst: 3, burstDelay: 0.18, mag: 24, reserve: 120, reload: 1.55, empty: 1.85, ads: 0.13, adsFov: 0.86, hip: 2.1, aim: 0.44, bloom: 0.18, falloff: [11, 26], minDamage: 0.58, move: 1.05, adsMove: 0.84, sprintOut: 0.08, equip: 0.22, optic: "iron", recoil: { pitch: 0.48, yaw: 0.36, climb: 0.45, recover: 12, path: "dfedbc" } }),
+  magnum: gun({ name: "Magnum .50", class: "side", note: "Seven huge rounds. Make them count", rpm: 220, head: 115, damage: 54, lower: 43, auto: false, mag: 7, reserve: 35, reload: 1.8, empty: 2.1, ads: 0.17, adsFov: 0.86, hip: 2.9, aim: 0.18, bloom: 1.1, falloff: [18, 42], minDamage: 0.64, move: 1.02, adsMove: 0.8, sprintOut: 0.1, equip: 0.28, steady: 1.3, optic: "iron", recoil: { pitch: 3.1, yaw: 0.7, climb: 0.3, recover: 8, path: "dec" } }),
+};
+for (const id of GUNS) WEAPONS[id].slot = WEAPONS[id].class === "side" ? "secondary" : "primary";
+export const byClass = c => GUNS.filter(id => WEAPONS[id].class === c);
+export const PRIMARIES = ["ar", "smg", "sg", "mk"].flatMap(byClass), SECONDARIES = byClass("side");
 export const FRAG = { fuse: 2.6, speed: 17, lift: 3.4, radius: 6.4, inner: 1.6, damage: 145, bounce: 0.42, count: 2, throwTime: 0.55, release: 0.28 };
 export const MELEE = { damage: 60, back: 120, range: 2.15, time: 0.62, hit: 0.16, cone: 0.55 };
 
@@ -50,11 +71,9 @@ export const ATTACHMENTS = {
   ],
 };
 export const SPRINT = 7.9, WALK = 5.6;
-const deny = { breach12: { optic: ["reflex", "scope"], muzzle: ["compensator"] }, m9: { optic: ["scope", "reflex"], underbarrel: ["foregrip", "angled"] }, vectors: { optic: ["scope"] }, longbow: { underbarrel: ["laser"] } };
-export const CAMOS = [
-  { id: "factory", name: "Factory", rank: 1 }, { id: "carbon", name: "Carbon", rank: 2, tint: [0.16, 0.17, 0.19] }, { id: "coral", name: "Coral", rank: 3, tint: [0.92, 0.32, 0.2] },
-  { id: "tide", name: "Teal tide", rank: 5, tint: [0.08, 0.48, 0.5] }, { id: "sand", name: "Mesa", rank: 7, tint: [0.72, 0.55, 0.34] }, { id: "gold", name: "Gold leaf", rank: 12, tint: [1, 0.68, 0.18], metal: 1 },
-];
+// Fittings a gun cannot take. A Nightjar barrel is already a suppressor.
+const shotgun = { optic: ["reflex", "scope"], muzzle: ["compensator"] }, pistol = { optic: ["scope", "reflex"], underbarrel: ["foregrip", "angled"] };
+const deny = { breach12: shotgun, gale12: shotgun, m9: pistol, magnum: pistol, vectors: { optic: ["scope"] }, longbow: { underbarrel: ["laser"] }, scout: { underbarrel: ["laser"] }, heron: { underbarrel: ["laser"] }, nightjar: { muzzle: ["suppressor", "compensator"] } };
 
 export const allows = (weapon, slot, id) => !deny[weapon]?.[slot]?.includes(id) && ATTACHMENTS[slot].some(a => a.id === id);
 export function defaultBuild(weapon) {
@@ -80,7 +99,7 @@ export function cleanLoadout(value = {}) {
   if (SECONDARIES.includes(value?.secondary)) base.secondary = value.secondary;
   for (const id of Object.keys(base.builds)) {
     base.builds[id] = cleanBuild(id, value?.builds?.[id]);
-    if (CAMOS.some(c => c.id === value?.camos?.[id])) base.camos[id] = value.camos[id];
+    if (/^[a-z]{2,16}$/.test(value?.camos?.[id])) base.camos[id] = value.camos[id];
   }
   return base;
 }
@@ -91,9 +110,9 @@ export function tune(id, build) {
   const fit = cleanBuild(id, build ?? defaultBuild(id)), key = id + packBuild(fit);
   if (cache.has(key)) return cache.get(key);
   const w = WEAPONS[id], s = structuredClone(w), part = slot => ATTACHMENTS[slot].find(a => a.id === fit[slot]);
-  s.id = id; s.build = fit; s.quiet = false; s.laser = false;
+  s.id = id; s.build = fit; s.quiet = Boolean(w.quiet); s.laser = false;
   const native = part("optic").id === w.optic;
-  if (!native) { s.adsFov = part("optic").fov ?? Math.max(0.84, id === "longbow" ? 0.7 : w.adsFov); s.scoped = Boolean(part("optic").scoped); }
+  if (!native) { s.adsFov = part("optic").fov ?? Math.max(0.84, w.adsFov); s.scoped = Boolean(part("optic").scoped); }
   for (const slot of SLOTS) {
     const a = part(slot);
     if (a.ads && !(slot === "optic" && native)) s.ads *= a.ads;
@@ -111,23 +130,21 @@ export function tune(id, build) {
   cache.set(key, deepFreeze(s)); return s;
 }
 
-/** Damage for one bullet or pellet: zone is head | torso | limb. */
+/** Damage of one bullet or pellet. zone is head | upper | lower. */
 export function damageAt(stats, zone, distance) {
   const [near, far] = stats.falloff, k = distance <= near ? 1 : distance >= far ? stats.minDamage : 1 - (1 - stats.minDamage) * (distance - near) / (far - near);
-  const base = zone === "head" ? stats.head : zone === "limb" ? stats.damage * stats.limb : stats.damage;
-  return Math.max(1, Math.round(base * k));
+  return Math.max(1, Math.round((zone === "head" ? stats.head : zone === "lower" ? stats.lower : stats.damage) * k));
 }
-/** Degrees of cone half-angle for the current stance. */
+/** Degrees of cone half-angle for the current stance. Sliding counts as crouched. */
 export function spreadOf(stats, { ads = 0, bloom = 0, speed = 0, air = false, crouch = false }) {
-  const hip = stats.hip * (crouch ? 0.82 : 1) * (1 + speed / SPRINT * 0.55) + (air ? 1.8 : 0);
-  const aim = stats.aim * (1 + speed / SPRINT * 0.5) + (air ? 1.2 : 0);
+  const run = Math.min(1.3, speed / SPRINT), hip = stats.hip * (crouch ? 0.82 : 1) * (1 + run * 0.4) + (air ? 0.9 : 0);
+  const aim = stats.aim * (1 + run * 0.5) + (air ? 0.55 : crouch ? 0 : run * 0.12) * stats.steady;
   return hip + (aim - hip) * ads + bloom * (1 - ads * 0.65);
 }
-/** Deterministic recoil pattern: degrees of pitch and yaw for shot number n. */
+/** Deterministic recoil: degrees of pitch and yaw for shot number n of a spray. */
 export function kick(stats, n, ads = 0) {
-  const r = stats.recoil, climb = 1 + r.climb * Math.min(1, n / 7), side = Math.sin(n * 1.7 + 0.6) * 0.7 + Math.sin(n * 0.53) * 0.6;
-  const steady = 1 - ads * 0.22;
-  return [r.pitch * climb * steady, r.yaw * side * steady];
+  const r = stats.recoil, steady = 1 - ads * 0.22, climb = (1 + r.climb * Math.min(1, n / 6)) * (n > 9 ? 0.72 : 1);
+  return [r.pitch * climb * steady, r.yaw * (r.path.charCodeAt(n % r.path.length) - 100) / -3 * steady];
 }
 export const LEVELS = 55;
 export const xpFor = rank => 600 + (rank - 1) * 250;

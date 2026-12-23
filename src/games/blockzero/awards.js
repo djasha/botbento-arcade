@@ -1,0 +1,64 @@
+// Career stats, achievements and the weapon finishes they unlock. Pure data and
+// maths, shared by the lobby, the profile and the end-of-match screen.
+import { WEAPONS } from "./weapons.js";
+
+export const STATS = ["kills", "deaths", "wins", "matches", "best", "heads", "melee", "frags", "far", "air", "revenge", "hold", "orbital", "assists", "ar", "smg", "sg", "mk", "side"];
+// Each achievement is one counter and one goal, so progress is always visible.
+export const ACHIEVEMENTS = [
+  { id: "arrival", name: "First day on the block", note: "Finish a match", stat: "matches", goal: 1 },
+  { id: "rifle", name: "Straight shooter", note: "50 eliminations with assault rifles", stat: "ar", goal: 50 },
+  { id: "breeze", name: "Sea breeze", note: "50 eliminations with submachine guns", stat: "smg", goal: 50 },
+  { id: "terrace", name: "Terrace farmer", note: "25 eliminations with shotguns", stat: "sg", goal: 25 },
+  { id: "patience", name: "Patience", note: "40 eliminations with marksman rifles", stat: "mk", goal: 40 },
+  { id: "roots", name: "Deep roots", note: "Assist teammates 40 times", stat: "assists", goal: 40 },
+  { id: "stitch", name: "Every stitch counts", note: "75 headshots", stat: "heads", goal: 75 },
+  { id: "together", name: "Woven together", note: "Win 10 matches", stat: "wins", goal: 10 },
+  { id: "slice", name: "Fresh slice", note: "15 knife eliminations", stat: "melee", goal: 15 },
+  { id: "return", name: "The return", note: "Get even 25 times with whoever last took you out", stat: "revenge", goal: 25 },
+  { id: "tree", name: "Tree of life", note: "Hold the hardpoint for 5 minutes in total", stat: "hold", goal: 300 },
+  { id: "flight", name: "Sunbird in flight", note: "20 eliminations while sliding or in the air", stat: "air", goal: 20 },
+  { id: "horizon", name: "Over the horizon", note: "25 eliminations from beyond 35 metres", stat: "far", goal: 25 },
+  { id: "raise", name: "Raise it high", note: "Reach a 7 streak", stat: "best", goal: 7 },
+  { id: "legend", name: "Block legend", note: "500 eliminations", stat: "kills", goal: 500 },
+];
+// tile is the cell in weapons/skins.webp; tint colours it. metal 1 is plated.
+export const CAMOS = [
+  { id: "factory", name: "Factory", note: "As issued" },
+  { id: "carbon", name: "Carbon", need: "arrival", tile: 0, tint: [0.14, 0.15, 0.17] },
+  { id: "mesa", name: "Mesa contour", need: "rifle", tile: 1, tint: [0.72, 0.52, 0.3] },
+  { id: "tide", name: "Gaza tide", need: "breeze", tile: 2, tint: [0.05, 0.42, 0.5] },
+  { id: "terrace", name: "Terraces", need: "terrace", tile: 3, tint: [0.45, 0.4, 0.22] },
+  { id: "night", name: "Night embroidery", need: "patience", tile: 4, tint: [0.06, 0.08, 0.2] },
+  { id: "olive", name: "Olive grove", need: "roots", tile: 5, tint: [0.26, 0.34, 0.14] },
+  { id: "tatreez", name: "Tatreez", need: "stitch", tile: 6, tint: [0.62, 0.05, 0.07] },
+  { id: "keffiyeh", name: "Keffiyeh", need: "together", tile: 7, tint: [0.92, 0.9, 0.86] },
+  { id: "watermelon", name: "Watermelon", need: "slice", tile: 8, tint: [0.8, 0.12, 0.14] },
+  { id: "key", name: "Key of return", need: "return", tile: 9, tint: [0.36, 0.22, 0.12] },
+  { id: "mosaic", name: "Jericho mosaic", need: "tree", tile: 10, tint: [0.76, 0.6, 0.36] },
+  { id: "sunbird", name: "Sunbird", need: "flight", tile: 11, tint: [0.05, 0.24, 0.5], metal: 0.6 },
+  { id: "dusk", name: "Dusk", need: "horizon", tile: 12, tint: [0.9, 0.36, 0.2] },
+  { id: "flag", name: "Raised flag", need: "raise", tile: 13, tint: [0.04, 0.42, 0.2] },
+  { id: "gold", name: "Gold leaf", need: "legend", tile: 14, tint: [1, 0.68, 0.18], metal: 1 },
+];
+export const progress = (a, stats) => Math.min(1, (stats?.[a.stat] ?? 0) / a.goal);
+export const earned = stats => ACHIEVEMENTS.filter(a => progress(a, stats) >= 1).map(a => a.id);
+export const unlocked = (camo, stats) => { const c = CAMOS.find(c => c.id === camo); if (!c) return false; const a = c.need && ACHIEVEMENTS.find(a => a.id === c.need); return !a || progress(a, stats) >= 1; };
+
+/** Counts one player's match from simulation events. Feed every event once. */
+export function createTally(id) {
+  const t = Object.fromEntries(STATS.map(k => [k, 0]));
+  return {
+    stats: t,
+    event(e) {
+      if (e.type === "kill" && e.id === id && !e.self) {
+        t.kills++; if (e.head) t.heads++; if (e.far > 35) t.far++; if (e.air) t.air++; if (e.revenge) t.revenge++; t.best = Math.max(t.best, e.streak ?? 0);
+        if (e.weapon === "melee") t.melee++; else if (e.weapon === "frag") t.frags++; else if (e.weapon === "orbital") t.orbital++; else if (WEAPONS[e.weapon]) t[WEAPONS[e.weapon].class]++;
+      } else if (e.type === "kill" && e.target === id) t.deaths++;
+      else if (e.type === "score" && e.id === id) { if (e.reason === "Holding") t.hold++; else if (e.reason === "Assist") t.assists++; }
+    },
+  };
+}
+/** Adds a match to career stats. best is a maximum, everything else a sum. */
+export function addStats(career, match) {
+  return Object.fromEntries(STATS.map(k => [k, k === "best" ? Math.max(career?.best ?? 0, match?.best ?? 0) : (career?.[k] ?? 0) + (match?.[k] ?? 0)]));
+}

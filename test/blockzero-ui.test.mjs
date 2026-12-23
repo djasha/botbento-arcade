@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { build } from "vite";
+import { createLobby } from "../src/games/blockzero/lobby.js";
+import { createHud } from "../src/games/blockzero/hud.js";
+import { gunIcon, emblem, postcard } from "../src/games/blockzero/icons.js";
+import { WEAPONS } from "../src/games/blockzero/weapons.js";
+
+test("Block Zero UI imports without a DOM and ships distinct offline artwork", () => {
+  assert.equal(typeof createHud, "function");
+  assert.equal(typeof createLobby, "function");
+  const guns = Object.keys(WEAPONS).map(gunIcon);
+  assert.equal(new Set(guns).size, guns.length);
+  assert.notEqual(emblem(1), emblem(55));
+  for (const svg of [...guns, emblem(55), postcard("testsite")]) {
+    assert.match(svg, /^<svg/);
+    assert.doesNotMatch(svg, /href|https?:/);
+  }
+});
+
+// Exercise the bundled UI in a file:// document with no server or network.
+const chrome = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && existsSync(p));
+test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrome}, async () => {
+  const entry = `
+    import { createHud } from "/src/games/blockzero/hud.js";
+    import { createLobby } from "/src/games/blockzero/lobby.js";
+    import { defaultLoadout } from "/src/games/blockzero/weapons.js";
+    const check = (ok, name) => { if (!ok) throw Error(name); };
+    const root=document.body, profile={name:"<img>",look:0,xp:0,loadout:defaultLoadout(),settings:{keys:{},graphics:"high",scale:1,fov:90},stats:{kills:4,deaths:2}};
+    let preview, play, kind="key";
+    const label = action => ({kind,text:kind==="key"?action:"Y"});
+    const lobby=createLobby(root,{profile,label,maps:[{id:"a",name:"<img>"}],looks:[{id:0,name:"Lina"}],
+      on:{preview:p=>preview=p,change:()=>{},play:p=>play=p}});
+    const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
+    lobby.open("home"); click("cycle:mode"); click("play");
+    check(play.mode==="ffa"&&play.map==="a"&&!get("img"),"home selection");
+    click("page:loadout"); click("cycle:magazine");
+    check(preview.weapon==="bx14"&&preview.build.magazine==="extended"&&preview.rect.width>0,"weapon preview");
+    check(get('[data-do="cycle:camo"]').disabled,"rank lock");
+    click("slot:operator"); check(preview.look===0,"operator");
+    click("page:settings"); check(preview===null,"preview cleared");
+    click("group:Keys"); click("bind:jump");
+    window.dispatchEvent(new KeyboardEvent("keydown",{key:"r",code:"KeyR"}));
+    check(profile.settings.keys.jump==="KeyR"&&profile.settings.keys.reload==="Space","swap");
+    lobby.close();
+    const hud=createHud(root,{label,touch:false});
+    const v={alive:true,hp:85,team:1,me:1,mode:"tdm",time:65,score:[8,9],goal:50,ranking:[{id:1,name:"<img>",team:1,kills:2,deaths:1,assists:0,score:200}],
+      weapon:{id:"bx14",mag:23,size:30,reserve:90,name:"BX-14"},other:{id:"m9"},frags:1,streak:1,banked:[0,0,0],tags:[],spread:8,ads:0,onTarget:"ally"};
+    hud.show(true); hud.update(v,.01);
+    check(get(".match b").textContent==="9"&&!get(".safe").hidden,"ally and relative scores");
+    const obs=new MutationObserver(()=>{}); obs.observe(hud.el,{subtree:true,childList:true,attributes:true,characterData:true});
+    hud.update(v,.01); check(!obs.takeRecords().length,"unchanged frame wrote DOM"); obs.disconnect();
+    kind="pad"; hud.device("gamepad"); check(get("kbd").textContent==="Y","gamepad");
+    hud.event({type:"friendly"}); hud.update(v,.01); check(get(".prompt p").textContent.includes("hold fire"),"warning");
+    hud.event({type:"end",winner:1}); hud.update(v,.01);
+    check(!get(".results").hidden&&get(".results h2").textContent==="Victory"&&!get("img"),"result");
+    hud.dispose(); lobby.dispose(); check(!get(".bz"),"cleanup");
+  `;
+  const bundle = await build({configFile:false,logLevel:"silent",plugins:[{
+    name:"blockzero-test",resolveId:id=>id.endsWith("ui-test")?"\0ui-test":null,load:id=>id==="\0ui-test"?entry:null,
+  }],build:{write:false,lib:{entry:"ui-test",formats:["iife"],name:"BlockZeroTest"}}});
+  const dir=mkdtempSync(join(tmpdir(),"bz-ui-"));
+  try {
+    const file=join(dir,"check.html");
+    writeFileSync(file,`<!doctype html><body><script>try { ${bundle[0].output[0].code}
+      document.body.textContent="PASS"; } catch(e) { document.body.textContent=e.stack; }</script>`);
+    const result=execFileSync(chrome,["--headless","--disable-gpu","--disable-background-networking","--user-data-dir="+dir,"--dump-dom",pathToFileURL(file).href],
+      {encoding:"utf8",timeout:20000,stdio:["ignore","pipe","pipe"]});
+    assert.match(result.slice(-450),/<body>PASS<\/body>/);
+  } finally { rmSync(dir,{recursive:true,force:true,maxRetries:3}); }
+});

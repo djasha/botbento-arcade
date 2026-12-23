@@ -11,7 +11,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: high ? 4 : 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const LEVELS = 5, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
+  const LEVELS = 4, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
   const shader = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: quad, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
   const down = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;uniform float cut;varying vec2 vUv;
     vec3 s(vec2 o){return min(texture2D(t,vUv+o*px).rgb,vec3(24.));}
@@ -32,8 +32,8 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       if(uBloom>0.)c+=texture2D(b,vUv).rgb*uBloom;
       c*=uExposure;c=film(c);
       float l=dot(c,vec3(.2126,.7152,.0722));
-      c*=mix(vec3(.93,.985,1.07),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
-      c=mix(vec3(l),c,1.12-uLow*.55-uDead*.7);
+      c*=mix(vec3(.88,.975,1.09),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
+      c=mix(vec3(l),c,1.045-uLow*.55-uDead*.7);
       c=c*c*(3.-2.*c)*.28+c*.72;
       c*=1.-edge*(.26+.12*uAim);
       c=mix(c,vec3(.62,.035,.02),edge*uHurt*.62);
@@ -41,7 +41,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       c=mix(c,vec3(1.,.97,.9),uFlash);
       if(uScope>.01){float ring=smoothstep(tube-.05,tube-.004,r);c*=mix(1.,.42,ring*uScope);c=mix(c,vec3(.004),scope);}
       float g=fract(sin(dot(gl_FragCoord.xy+mod(uTime,7.)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;
-      c+=g*.012*(1.-l*.6);
+      c+=g*.007*(1.-l*.6);
       gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2)),1.);
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
@@ -66,7 +66,7 @@ export function createPost({ renderer, camera, scenes, high, settings }) {
       for (const c of chain) { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); pass(down, c); down.uniforms.cut.value = 0; from = c; }
       for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value.set(1.4 / chain[i].width, 1.4 / chain[i].height); pass(up, chain[i - 1]); }
     }
-    u.t.value = target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .30 : 0;
+    u.t.value = target.texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .25 : 0;
     pass(grade, null);
   }
   resize();

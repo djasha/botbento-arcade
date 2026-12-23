@@ -13,7 +13,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export function createBrain(p, match, world, skill, rng) {
   const { nav, collision: col, manifest } = world, cmd = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 };
   const role = ["rusher", "flanker", "anchor", "sniper", "rusher", "hunter"][p.id % 6], lane = rng();
-  const b = { path: [], at: 0, target: null, mark: null, react: 0, clock: p.id % 6, errX: 0, errY: 0, side: 1, sideFor: 0, rounds: 0, rest: 0, stuck: 0, hold: 0, wantHead: false, calm: 0, tossed: 8, oldX: 0, oldZ: 0, duck: 0, hop: 0, seen: 0, focus: false };
+  const b = { path: [], at: 0, target: null, mark: null, react: 0, clock: p.id % 6, errX: 0, errY: 0, side: 1, sideFor: 0, rounds: 0, rest: 0, stuck: 0, hold: 0, wantHead: false, calm: 0, tossed: 8, oldX: 0, oldZ: 0, duck: 0, hop: 0, seen: 0, focus: false, aside: 0, asideX: 0, asideZ: 0 };
   const eye = h => h - 0.17;
   const sees = e => col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height * 0.7, e.z) || col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height - 0.14, e.z);
   function choose() {
@@ -105,6 +105,9 @@ export function createBrain(p, match, world, skill, rng) {
       if (b.tossed < 0.5 && b.throwYaw != null) { cmd.yaw = b.throwYaw; cmd.pitch = b.throwPitch; if (b.tossed > 0.08) cmd.buttons |= FRAG; }
     }
     for (let i = 2; i >= 0; i--) if (p.banked[i] && (i !== 2 || b.mark) && rng() < dt * 0.8) { cmd.streak = i; break; }
+    // Climb where the route goes over something, and move off when a teammate asks.
+    if (b.at > 0 && b.path[b.at - 1]?.hop?.has(b.path[b.at]?.i) && b.path[b.at].y > p.y - 0.7 && (p.bumped || !p.grounded) && match.tick & 1) cmd.buttons |= JUMP;
+    if (b.aside > 0) { b.aside -= dt; wx += b.asideX; wz += b.asideZ; moving = true; }
     if (moving) {
       const sn = Math.sin(cmd.yaw), cs = Math.cos(cmd.yaw); cmd.moveX = wx * cs - wz * sn; cmd.moveZ = -wx * sn - wz * cs;
       if (cmd.moveZ < 0.4) cmd.buttons &= ~SPRINT;
@@ -116,7 +119,8 @@ export function createBrain(p, match, world, skill, rng) {
     return cmd;
   }
   return Object.assign(b, { think, role, choose,
-    reset() { b.path = []; b.at = 0; b.target = b.mark = null; b.focus = false; b.hold = 0; b.stuck = 0; b.duck = 0; b.throwYaw = null; },
+    reset() { b.path = []; b.at = 0; b.target = b.mark = null; b.focus = false; b.hold = 0; b.stuck = 0; b.duck = 0; b.aside = 0; b.throwYaw = null; },
+    nudge(from) { const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz) || 1; b.aside = 0.35; b.asideX = -dz / l * b.side; b.asideZ = dx / l * b.side; },
     alarm(from) { if (!b.target) { b.mark = { x: from.x, y: from.y, z: from.z }; b.focus = true; b.seen = 0; b.path = []; b.clock = 5; } },
     hear(from) { if (!b.target && !b.mark && rng() < 0.3) { b.mark = { x: from.x + (rng() - 0.5) * 4, y: from.y, z: from.z + (rng() - 0.5) * 4 }; b.seen = 0; if (rng() < 0.5) b.path = []; } } });
 }
