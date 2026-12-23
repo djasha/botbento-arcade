@@ -1,7 +1,26 @@
 """Original field kits and first-person sleeves on the CC0 Mesh2Motion rig.
 Faces derived from MakeHuman hm08 (CC0). Procedurally tailored grip poses."""
-import bpy, bmesh, base64, json, math, os
 import numpy as np
+
+# Prepare the downloaded CC0 hm08 Wavefront mesh outside Blender.
+# python3 -I operator_mesh.py base.obj SOURCE/head.npz
+if __name__ == "__main__":
+    import sys
+    vertices=[]; faces=[]; group=""
+    with open(sys.argv[1],encoding="utf-8") as source:
+        for line in source:
+            parts=line.split()
+            if not parts: continue
+            if parts[0]=="g": group=parts[1]
+            if parts[0]=="v": vertices.append(list(map(float,parts[1:])))
+            if parts[0]=="f" and group=="body":
+                face=[int(i.split("/")[0])-1 for i in parts[1:]]
+                if all(vertices[i][1]>6.08 for i in face): faces.append(face)
+    idx,back=np.unique(faces,return_inverse=True)
+    np.savez(sys.argv[2],v=np.array(vertices)[idx],f=back.reshape(-1,4))
+    sys.exit()
+
+import bpy, bmesh, base64, json, math
 from mathutils import Matrix, Vector
 import glb
 import weapons as G
@@ -56,7 +75,7 @@ def atlas(work,size=1024):
     data = np.array(tiles).reshape(4,4,256,256,10).transpose(0,2,1,3,4).reshape(1024,1024,10)
     paths = [work+"/tailor_"+str(size)+k+".webp" for k in ("diff","nor","arm")]
     for p, im, q in zip(paths, (data[:,:,:4], data[:,:,4:7], data[:,:,7:]), (86,68,48)):
-        G.webp(np.clip(im,0,1), p, q, (size,size), "-exact")
+        G.webp(np.clip(im,0,1), p, q, (size,size) if im.shape[2]==4 else (768,768), "-exact")
     return paths
 
 
@@ -77,6 +96,11 @@ class Kit:
                 zz = z+d*power(math.cos(a)) + (shift[0] if shift else 0)
                 p = (h,-xx,zz) if arm else (xx,h,zz)
                 if warp: p = warp(p,a,i)
+                elif len(rows)>4 and self.bone.startswith(("spine_02","upperarm","lowerarm","thigh","calf")):
+                    # Bias-cut folds gather obliquely at the belt, knees and elbows.
+                    f = 1+.066*math.sin(3*a+i*1.7)+.043*math.cos(6*a-i*.73)
+                    tilt = 13*math.sin(a*2+i*.44)
+                    p=(h+tilt, -x+(-xx+x)*f, z+(zz-z)*f) if arm else (x+(xx-x)*f,h+tilt,z+(zz-z)*f)
                 self.v.append(p); self.j.append(BONES.index(self.bone))
                 self.uv.append(((tile%4+.0625+.875*j/n)/4,(tile//4+.9375-.875*i/(len(rows)-1))/4))
                 k = len(self.v)-1
@@ -110,7 +134,7 @@ class Kit:
         return v,n,np.array(self.uv),faces,np.repeat(np.array(ao)[:,None],3,1)
 
 
-def outfit(i, far):
+def outfit(i, far, base):
     k = Kit(far); loft, pad = k.loft,k.pad
     cloth = CLOTH[i]; pants = ["ink","denim","pine","sand"][i]
     scale = [.88,.95,1.24,1][i]; heavy = i==2
@@ -118,11 +142,28 @@ def outfit(i, far):
     loft(pants,[(806,125,92),(900,171,119),(975,159,107),(1030,144,95)],z=-19)
     pad("leather",0,1000,-15,345,69,246,.68,16)
     pad("steel",0,1000,110,74,49,20)
+    if not far:
+        for x in (-103,103): pad("ink",x,998,83,30,78,47)
+        pad("gold",0,1000,121,47,23,6)
     k.bone = "spine_02"
     loft(cloth,[(931,140,98),(1015,156,106),(1065,151*scale,109),(1110,139*scale,100),(1160,151*scale,110),(1250,164*scale,111)],z=-20)
     k.bone = "spine_03"
     loft(cloth,[(1150,139*scale,103),(1280,176*scale,119),(1390,202*scale,128),(1456,187*scale,101),(1501,86,83)],z=-24,sides=16)
     pad("ink",0,1300,-20,346*scale,324,274,.58,16)
+    if not far:
+        for h in (1275,1305,1335):
+            pad("leather",0,h,166,219*scale,17,12)
+        pad("ink",-143*scale,1285,156,55,148,55)
+        pad("steel",-143*scale,1307,185,44,58,9)
+        pad("lamp",-143*scale,1323,191,28,9,4)
+        pad("ink",-154*scale,1403,154,10,122,10)
+    if i==0:
+        # Split shoulder cape cut high on the weapon side.
+        def cape(p,a,j):
+            x,h,z=p
+            return x,h-(1-j/3)*max(0,-math.cos(a))**2*225-52*math.sin(a),z
+        loft("hood",[(1381,241,242),(1414,221,220),(1459,200,193),(1501,147,138)],z=-25,sides=20,warp=cape)
+        loft("trim",[(1377,244,245),(1402,243,243)],z=-25,sides=20,warp=lambda p,a,j:cape(p,a,0))
     for side in (-1,1):
         pad("team",0,1320,side*139-19,325*scale,250,64,.50,12)
         pad("shell",0,1292,side*168-19,246*scale,156,31)
@@ -163,7 +204,7 @@ def outfit(i, far):
         pad("ink",x,506,85,143,179,85,.63)
         pad("team" if heavy else "steel",x,509,119,112,128,36,.5)
         if not far:
-            for h in (475,510,545): pad("shell",x,h,139,73,10,8)
+            pad("shell",x,510,139,73,16,8)
         pad("leather",x,184,-40,144,162,164,.79,12)
         pad("ink",x,239,-40,150,44,177,.8)
         k.bone = "foot"+suf
@@ -175,46 +216,102 @@ def outfit(i, far):
         def sleeve(mat,rows):
             loft(mat,[(s*h,w,d) for h,w,d in (rows if s>0 else rows[::-1])],-1445,-67,arm=True)
         sleeve(cloth,[(131,57,61),(185,85*scale,92*scale),(236,82*scale,89*scale),(343,72*scale,80*scale),(400,60,63),(422,67,70),(480,52,55)])
-        sleeve("team",[(174,81*scale,94*scale),(204,94*scale,105*scale),(288,89*scale,96*scale),(302,79*scale,88*scale)])
+        sleeve("team",[(174,81*scale,94*scale),(204,97*scale,107*scale),(288,93*scale,100*scale),(302,86*scale,94*scale)])
         sleeve("trim",[(303,81*scale,88*scale),(341,77*scale,84*scale)])
         if heavy: sleeve("steel",[(150,98,111),(195,136,143),(243,132,142)])
         k.bone = "lowerarm"+suf
-        sleeve(cloth,[(445,44,49),(472,60,65),(528,64,67),(588,56,58),(671,49,50),(741,38,42)])
+        sleeve(cloth,[(445,44,49),(472,60,65),(502,64,67),(522,58,60),(537,64,68),(578,54,58),(600,59,63),(671,49,50),(741,38,42)])
         sleeve("leather",[(615,59,60),(690,53,54)])
         sleeve("trim",[(690,53,54),(724,46,48)])
         if i==1 or heavy: sleeve("team",[(521,71,74),(539,74,77),(611,64,67)])
-        k.bone = "hand"+suf
-        pad("ink",s*778,1438,-66,124,69,100,.68)
-        if far: pad("ink",s*844,1418,-66,58,86,94)
-        else:
-            for j in range(4):
-                pad("leather",s*(847-abs(j-2)*6),1415,-102+j*24,49,82,23,.76)
-            pad("ink",s*800,1402,-16,78,43,37,.8)
-            pad("steel",s*796,1472,-66,53,15,79)
-    head(k,i)
+        sleeve("ink",[(716,48,49),(753,40,43),(771,33,34)])
+    head(k,i,base)
     return k
 
 
-def head(k,i):
+def face(k,i,base):
+    """hm08 cranium and lids. Paint in anatomical space before attaching the wrap."""
+    women=i==1
+    verts,faces=base[k.far]
+    # Head proportions, jawline and nose projection.
+    x,y,z=verts.T; jaw=np.clip((7.05-y)*1.6,0,1)
+    width=(94 if women else 103)*(1+jaw*(-.07 if women else .105))
+    height=97 if women else 102
+    P=np.stack([x*width,1688+(y-7.284)*height,(z-.43)*103+12],1)
+    offset=len(k.v); k.v.extend(P); k.f.extend(faces+offset); k.j.extend([5]*len(P))
+    # Neutral ivory field for skin, with microtexture supplied by the cloth atlas.
+    k.uv.extend(np.stack([.625+x*.078,.625-(y-7.3)*.067],1))
+    colour=np.tile([.81,.46,.33] if women else [.63,.305,.20],(len(P),1))
+    def dab(mask,col):
+        colour[:]+=np.clip(mask,0,1)[:,None]*(np.array(col)-colour)
+    a=np.abs(x)
+    dab(np.exp(-((a-.38)/.23)**2-((y-7.02)/.16)**2),(.78,.31,.23) if women else (.65,.265,.19))
+    dab(.58*np.exp(-((a-.32)/.23)**2-((y-7.31)/.105)**2),(.23,.12,.09))
+    if not women:
+        beard=np.maximum(np.clip((6.87+.31*a-y)*9,0,1)*np.clip((a-.18)*8,0,1),np.clip((6.44-y)*18,0,1))
+        dab(beard*.89,(.046,.034,.029))
+        dab(np.exp(-((y-6.766+.32*a)/.061)**2)*np.clip((.33-a)*20,0,1),(.043,.028,.019))
+    mouth=np.exp(-((y-6.612+.065*a)/.086)**4-(a/.246)**4)*(z>1.39)
+    dab(mouth,(.61,.155,.12) if women else (.45,.144,.11))
+    dab((z<1.4)*(y<6.76)*(y>6.49)*(a<.23),(.09,.027,.025))
+    k.skin=(offset,colour)
+    for s in (-1,1):
+        cx=s*.308*(94 if women else 103)
+        # Warm sclera beneath actual eyelids and a layered limbal ring, iris and highlight.
+        k.loft("chalk",[(1688+14*math.sin(t),14.7*math.cos(t),15.9*math.cos(t)) for t in np.linspace(-1.48,1.48,5 if k.far else 9)],cx,96,12,1)
+        k.pad("ink",cx,1688,111,12,12,3,.94)
+        if not k.far:
+            k.pad("leather",cx,1688,112.4,9.8,9.8,2,.96)
+            k.pad("ink",cx,1688,113.5,5.8,6.6,1.3,.94)
+            k.pad("lamp",cx+1.7,1690,114.4,1.65,1.65,1,.96)
+        # Wrap eyebrows around the ridge.
+        pts=np.array([(13,1701,120),(24,1704,120),(38,1708,116),(48,1707,111),(57,1702,102)],float);pts[:,0]*=s
+        pipe(k,"ink",pts,[2,3,3.6,2.7,.5] if women else [3,5,5,4,1],[1,2,2,2,1],(0,1,0),6)
+    def tuck(p,a,j):
+        xx,h,zz=p; front=max(0,math.cos(a))
+        return xx,h,zz-110*front**3
+    k.loft("wrap" if women else "ink",[(1568,68,84),(1621,91,107),(1690,93,122),(1746,90,119),(1781,75,90)],z=-10,sides=20,warp=tuck)
+    if women:
+        for s in (-1,1):
+            pipe(k,"wrap",[(s*35,1566,91),(s*58,1593,91),(s*72,1640,79),(s*78,1697,66),(s*61,1735,80)],
+                 [14,16,15,14,18],[13,13,11,11,11],(0,0,1),10)
+
+
+def heads(source):
+    base=np.load(source+"/head.npz",allow_pickle=False)
+    me=bpy.data.meshes.new("hm08"); me.from_pydata(base["v"].tolist(),[],base["f"].tolist())
+    ob=bpy.data.objects.new("face",me); bpy.context.scene.collection.objects.link(ob)
+    mod=ob.modifiers.new("simplify","DECIMATE"); mod.use_collapse_triangulate=True
+    result=[]
+    for target in (1140,175):
+        mod.ratio=target/(2*len(me.polygons)); bpy.context.view_layer.update()
+        src=ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        result.append((np.array([tuple(p.co) for p in src.vertices]),np.array([tuple(p.vertices) for p in src.polygons])))
+    bpy.data.objects.remove(ob,do_unlink=True); return result
+
+
+def head(k,i,base):
     loft,pad = k.loft,k.pad
     k.bone = "neck_01"
-    pad("ink",0,1526,-11,161,198,164,.87)
+    pad("ink",0,1526,-11,134,162,136,.87)
     k.bone = "head"
     fabric = ["hood","wrap","shell","net"][i]
-    loft("ink",[(1540,65,85),(1589,91,106),(1688,101,115),(1758,89,97),(1796,49,57)],z=10,sides=20)
-    # Curved goggles with a notched lower edge.
-    def glass(p,a,j):
-        x,h,z = p
-        return x,h + (15 if j<2 and abs(a)<.21 else 0) + 12*abs(math.sin(a)),z
-    loft("steel",[(1650,101,123),(1658,111,137),(1712,114,134),(1723,106,129)],z=13,sides=24,warp=glass)
-    loft("lamp",[(1662,106,133),(1666,113,138),(1701,113,138),(1708,108,132)],z=15,sides=24,warp=glass)
-    if i != 0:
-        # Opaque rear retention strap over the lens.
-        loft("ink",[(1650,118,139),(1724,118,139)],z=-11,sides=24,warp=glass)
-    loft(fabric if i in (1,3) else "shell",[(1552,62,68,36),(1588,84,104,24),(1639,99,121,19),(1667,90,117,10)],sides=16)
-    if i in (0,2):
-        pad("steel",0,1612,134,79,65,37,.63)
-        for j in (-1,0,1): pad("ink",0,1612+j*13,153,52,7,6)
+    if i in (1,3): face(k,i,base)
+    else:
+        loft("ink",[(1540,65,85),(1589,91,106),(1688,101,115),(1758,89,97),(1796,49,57)],z=10,sides=20)
+        # Curved goggles with a notched lower edge.
+        def glass(p,a,j):
+            x,h,z = p
+            return x,h + (15 if j<2 and abs(a)<.21 else 0) + 12*abs(math.sin(a)),z
+        loft("steel",[(1650,101,123),(1658,111,137),(1712,114,134),(1723,106,129)],z=13,sides=24,warp=glass)
+        loft("lamp",[(1662,106,133),(1666,113,138),(1701,113,138),(1708,108,132)],z=15,sides=24,warp=glass)
+        if i != 0:
+            # Opaque rear retention strap over the lens.
+            loft("ink",[(1650,118,139),(1724,118,139)],z=-11,sides=24,warp=glass)
+        loft(fabric if i in (1,3) else "shell",[(1552,62,68,36),(1588,84,104,24),(1639,99,121,19),(1667,90,117,10)],sides=16)
+        if i in (0,2):
+            pad("steel",0,1612,134,79,65,37,.63)
+            for j in (-1,0,1): pad("ink",0,1612+j*13,153,52,7,6)
     if i==0:
         def opening(p,a,j):
             x,h,z = p
@@ -222,13 +319,13 @@ def head(k,i):
         loft("hood",[(1500,164,157,-46),(1545,146,154,-47),(1592,135,166,-15),(1676,130,159,-9),(1742,122,145,-4),(1789,93,110,-9),(1820,33,46,-8)],sides=24,warp=opening)
         loft("trim",[(1500,166,160,-46),(1545,149,157,-47)],sides=24,warp=opening)
     elif i==1:
-        loft("wrap",[(1704,110,130),(1750,115,130),(1798,84,95),(1818,32,43)],z=1,sides=20)
+        loft("wrap",[(1718,96,118),(1750,104,126),(1798,74,85),(1818,32,43)],z=1,sides=20)
         pad("wrap",0,1683,-124,161,157,129,.96,16)
-        loft("team",[(1721,119,138),(1755,116,135)],sides=18)
+        loft("team",[(1721,104,128),(1755,105,129)],sides=18)
         for s in (-1,1):
-            pad("ink",s*108,1666,0,55,139,111,.65,12)
-            pad("gold",s*134,1669,0,23,100,83,.72)
-            pad("shell",s*145,1669,0,13,79,63,.72)
+            pad("ink",s*95,1666,0,55,139,111,.65,12)
+            pad("gold",s*121,1669,0,23,100,83,.72)
+            pad("shell",s*132,1669,0,13,79,63,.72)
         pad("steel",115,1614,91,13,15,147)
         pad("ink",88,1614,156,71,26,24)
     elif i==2:
@@ -241,10 +338,10 @@ def head(k,i):
         pad("steel",0,1763,164,78,67,39)
         pad("ink",0,1763,185,49,39,8)
     else:
-        loft("pine",[(1718,113,138),(1763,114,134),(1807,85,102),(1818,41,47)],sides=18)
+        loft("pine",[(1718,101,125),(1763,102,124),(1807,80,99),(1818,41,47)],sides=18)
         pad("pine",0,1728,126,218,23,193,.69,16,warp=lambda p,a,j:(p[0],p[1]-p[0]**2*.0014,p[2]))
-        pad("team",0,1770,133,88,49,19)
-        pad("gold",0,1770,144,27,31,7)
+        pad("team",0,1770,121,88,49,19)
+        pad("gold",0,1770,132,27,31,7)
     k.bone = "spine_03"
     if i!=2:
         def drape(p,a,j): return p[0],p[1]-max(0,math.cos(a))**4*(88-j*14),p[2]
@@ -254,7 +351,7 @@ def head(k,i):
     else: pad("steel",0,1505,-28,339,91,311,.65,16)
 
 
-def wardrobe(out,work,joint,parent,pack):
+def wardrobe(out,work,joint,parent,pack,base):
     W = glb.Writer(); mat = W.material("operator",*atlas(work))
     inv = []
     for b in BONES:
@@ -262,7 +359,9 @@ def wardrobe(out,work,joint,parent,pack):
     par = [BONES.index(parent[b]) if parent[b] in BONES else -1 for b in BONES]
     for i in range(4):
         for far in (False,True):
-            k = outfit(i,far); v,n,uv,f,ao = k.bake()
+            k = outfit(i,far,base); v,n,uv,f,ao = k.bake()
+            if hasattr(k,"skin"):
+                offset,skin=k.skin; ao[offset:offset+len(skin)]*=skin
             j = np.zeros((len(v),4),int); j[:,0] = k.j
             weights = np.zeros_like(j,dtype=float); weights[:,0] = 1
             # Bind the jacket hem to the belt even on a deep climb or landing.
@@ -279,6 +378,14 @@ def wardrobe(out,work,joint,parent,pack):
             if skin:
                 W.j["skins"] = skin; W.j["nodes"][prev:] = W.j["nodes"][-1:]
                 W.j["scenes"][0]["nodes"][-2:] = [prev]
+    # The exact same grip frames also drive low-poly hands in the weapon batch.
+    paint=W.material("field",rough=.75)
+    for pose in ("grip","sidearm","stock","vertical","handguard","pump","pistol2","open","fist"):
+        k=glove(pose,True)
+        v,n,uv,f,ao=k.bake()
+        palette=np.array([[.065,.075,.068],[.13,.076,.05],[.035,.037,.035],[.12,.13,.14]])
+        colours=palette[np.minimum(3,(uv[:,0]*4).astype(int))]*ao
+        W.mesh("glove_"+pose,v,n,f,[paint]*len(f),color=np.column_stack([colours,np.full(len(v),.37)]))
     W.save(work+"/operator_raw.glb"); pack(work+"/operator_raw.glb",out+"/operator.glb")
 
 
@@ -286,7 +393,7 @@ def build(source, out, work, pack):
     # Target skeleton and clips first; both files reset the scene.
     G.clear(); bpy.ops.import_scene.gltf(filepath=source + "/m2m/model.glb"); rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; joint = {b.name: tuple(rig.matrix_world @ b.head_local) for b in rig.data.bones}; parent = {b.name: b.parent.name if b.parent else None for b in rig.data.bones}; frame = {b.name: rig.matrix_world @ b.matrix_local for b in rig.data.bones}
     moves(source, out, parent, frame, joint)
-    wardrobe(out,work,joint,parent,pack)
+    wardrobe(out,work,joint,parent,pack,heads(source))
     hands(out,work,pack); dummy(source,out,work,pack)
 
 
@@ -354,19 +461,22 @@ def pipe(k,mat,pts,width,depth,across,n=12,box=.84):
 
 def digit(k,points,r,across,short=False):
     # Crease either side of PIP and DIP, rounded fingertip, recessed nail bed.
+    if k.far:
+        pipe(k,"grain",points,[r*1.16,r,r*.93,r*.72],[r*1.13,r,r*.95,r*.67],across,10)
+        return
     p=np.array(points,float); pts=[]; rad=[]
     for j,profile in enumerate(([(0,1.16),(.15,1.12),(.54,1.02),(.86,.99),(.95,.91)],
                                 [(0,1.02),(.12,1.01),(.5,.93),(.87,.88),(.94,.81)],
-                                [(0,.9),(.18,.91),(.5,.87),(.77,.80),(.92,.57),(1,.24)])):
+                                [(0,.9),(.18,.91),(.5,.87),(.77,.78),(.92,.54),(1,.21)])):
         for t,a in profile: pts.append(p[j]*(1-t)+p[j+1]*t); rad.append(a*r)
     w=np.array(rad); cut=3 if short else 4
     axes=pipe(k,"tip",pts[cut:],w[cut:],w[cut:]*1.03,across,12)
     pipe(k,"grain",pts[:cut+1],w[:cut+1]*1.04,w[:cut+1]*1.09,across,12)
     pipe(k,"edge",pts[cut-2:cut+1],w[cut-2:cut+1]*1.105,w[cut-2:cut+1]*1.135,across,12)
     # The nail follows the distal phalanx, on its convex surface.
-    ax=axes[-4]; outward=np.dot(p[1]-p[0],ax[:,2])
-    center=pts[-4]+ax[:,2]*r*(.805 if outward>0 else -.805)
-    k.pad("nail",0,0,0,r*1.19,r*1.38,r*.24,.72,10,warp=lambda q,a,j:center+ax@q)
+    ax=axes[-4]; outward=np.dot(p[-2]-p[-3],ax[:,2])
+    center=pts[-4]+ax[:,2]*r*(.799 if outward>0 else -.799)
+    k.pad("nail",0,0,0,r*1.1,r*1.22,r*.195,.94,10,warp=lambda q,a,j:center+ax@q)
 
 
 def palm(k,points,widths,depths,across,sign):
@@ -374,6 +484,9 @@ def palm(k,points,widths,depths,across,sign):
     def inset(mat,i,u,v,t,w,h,d):
         origin=pts[i]+axes[i]@np.array((u,v,sign*t))
         k.pad(mat,0,0,0,w,h,d,.62,12,warp=lambda p,a,j:origin+axes[i]@p)
+    if k.far:
+        inset("guard",4,0,0,depths[4]+1,69,41,11)
+        return
     # Split reinforcement pads allow the hand to fold. Double welt at the cuff.
     for u in (-17,16): inset("grain",3,u,0,-depths[3]+1,31,46,5)
     inset("edge",4,0,0,depths[4]-1,77,43,8)
@@ -387,8 +500,8 @@ def palm(k,points,widths,depths,across,sign):
     inset("signal",1,14,0,depths[1]+5,12,6,2)
 
 
-def glove(name):
-    k=Kit(); k.swatches=SWATCHES; up=(0,1,0); along=(0,0,-1)
+def glove(name,far=False):
+    k=Kit(far); k.swatches=SWATCHES; up=(0,1,0); along=(0,0,-1)
     if name in ("grip","sidearm","stock"):
         pistol=name=="sidearm"; stock=name=="stock"
         # Centres and rake sampled at each knuckle on the grip cross-sections.
@@ -397,23 +510,30 @@ def glove(name):
         for j in range(4):
             y=24-j*21
             if j==0:
-                pts=[(31,24,12),(25,27,-24),(22,31,-50),(20,33,-70)]
+                pts=[(31,24,12),(24,30,-24),(21,34,-50),(18,36,-71)]
+                if stock: pts=[(30,23,9),(23,22,-31),(20,23,-57),(17,23,-83)]
             else:
                 z=(j-1)*6-6 if pistol else (j-1)*12
-                if stock: z=(j-1)*17
+                if stock: z=(j-1)*15+6
                 d=34 if pistol else 28 if not stock else 16
-                w=26 if pistol else 21
-                pts=[(31,y,8+z),(w,y-2,z-d+3),(-6,y-3,z-d-2),(-w,y-1,z-d+16)]
+                w=26 if pistol else 20
+                pts=[(31,y,8+z),(w,y-2,z-d+3),(-6,y-3,z-d-2),(-w,y-1,z-d+24)]
             digit(k,pts,[10.3,10.6,10,9][j],up)
-        digit(k,[(18,6,66),(-10,15,53),(-28,20,25),(-29,20,-7)],12,up,True)
+        digit(k,[(18,6,66),(-10,15,53),(-26,20,25),(-23,20,-6)],12,up,True)
+        if not far:
+            pipe(k,"fabric",[(17,3,73),(-5,7,61),(-18,12,46),(-24,19,31)],[23,21,17,13],[20,17,15,14],up)
+            if stock:
+                for j in range(len(k.v)):
+                    x,y,z=k.v[j]; k.v[j]=(x,y+max(0,-y)*.5,z+max(0,-y)*.41)
     elif name in ("handguard","pump"):
         w=17 if name=="pump" else 31
         palm(k,[(-84,0,48),(-73,1,41),(-61,3,35),(-44,6,20),(-21,9,11),(-3,13,6),(10,16,3)],
              [29,33,35,39,43,44,39],[25,27,24,21,19,15,12],along,1)
         for j in range(4):
             z=(j-1.5)*21
-            digit(k,[(7,16,z+5),(w+6,27,z+1),(w+10,52,z),(w+8,74-abs(j-1)*5,z-3)], [10,10.5,10,9][j],along)
-        digit(k,[(-56,13,15),(-w-16,38,1),(-w-11,63,-14),(-w-9,79,-43)],12,along,True)
+            digit(k,[(7,16,z+5),(w+5,25,z+1),(w+10,49,z),(w+6,69-abs(j-1)*6,z-3)], [10,10.5,10,9][j],along)
+        digit(k,[(-56,13,15),(-w-12,37,1),(-w-9,56,-17),(-w-8,59,-43)],12,along,True)
+        if not far: pipe(k,"fabric",[(-63,7,26),(-w-18,14,12),(-w-12,32,1),(-w-10,41,-3)],[23,21,17,13],[21,19,16,14],along)
     elif name=="pistol2":
         palm(k,[(-54,-21,80),(-53,-14,62),(-51,-6,48),(-48,7,23),(-44,13,-7),(-41,16,-26),(-36,16,-33)],
              [29,32,33,38,42,43,38],[25,26,25,21,17,14,11],up,1)
@@ -446,11 +566,11 @@ def sleeve():
         x,y,z=p; d=1+.045*math.sin(4*a+j*.92)+.024*math.sin(7*a-j*.63)
         return x+6*math.sin(a*2+j*.25),y*d,z*d
     k.loft("cloth",[(x,r,r*1.02) for x,r in [(-340,72),(-291,76),(-275,72),(-262,76),(-241,68),(-215,69),(-181,63),(-169,66),(-159,61),(-129,57),(-119,61),(-104,55),(-90,58),(-79,49),(-65,45),(-41,40)]],arm=True,sides=24,warp=fold)
-    for mat,a,b,r in [("embroidery",-116,-85,60),("rubber",-77,-12,43),("edge",-69,-38,47),("signal",-31,-26,45),("grain",-17,6,40)]:
+    for mat,a,b,r in [("embroidery",-116,-85,67),("rubber",-77,-12,43),("edge",-69,-38,47),("signal",-31,-26,45),("grain",-17,6,40)]:
         k.loft(mat,[(a,r-2,r-2),(a+2,r,r),(b-2,r,r),(b,r-2,r-2)],arm=True,sides=20)
-    k.pad("guard",-54,0,-46,42,46,14,.5)
-    k.pad("dial",-54,0,-54,36,39,8,.63)
-    for j in range(3):k.pad("signal",-65+j*7,4,-59,4,11-j*2,1)
+    k.pad("guard",-54,0,46,42,46,14,.5)
+    k.pad("dial",-54,0,54,36,39,8,.63)
+    for j in range(3):k.pad("signal",-65+j*7,4,59,4,11-j*2,1)
     return k
 
 

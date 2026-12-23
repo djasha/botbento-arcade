@@ -18,6 +18,30 @@ export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10]
 const ENEMY = { tint: [1,.095,.065], glow: [1,.105,.065] };
 const FREE = [[1, .30, .13], [.05, .52, .56], [.92, .62, .10], [.36, .28, .78], [.20, .58, .22], [.82, .16, .40], [.62, .60, .56], [.12, .30, .72]];
 export const tintOf = (team, ffa) => ffa ? { tint: FREE[team % FREE.length], glow: FREE[team % FREE.length].map(v => Math.min(1, v * 1.3 + .12)) } : TEAM[team & 1];
+// Shared gun-space calibration. Local X follows the fingers, Z crosses the palm.
+const gripFrame = (x, z) => {
+  const f = new THREE.Vector3(...x).normalize(), u = new THREE.Vector3(...z).cross(f).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, u, f.clone().cross(u)));
+};
+const gripR = gripFrame([0,-.16,-1], [1,0,0]), under = gripFrame([.86,.10,-.5], [.12,1,.05]);
+const pole = gripFrame([.02,.05,-1],[1,0,0]), cup = gripFrame([.55,.22,-.8],[.8,.35,.5]);
+const GRIPS = {
+  rifle: ["grip", [0,-.034,.003], "handguard", [0,-.028,0]],
+  smg: ["grip", [0,-.036,0], "pump", [0,-.025,0]],
+  pump: ["stock", [0,.017,.047], "pump", [0,-.026,0]],
+  bolt: ["grip", [0,-.023,0], "pump", [0,-.017,0]],
+  bullpup: ["grip", [0,-.014,.082], "handguard", [0,-.075,-.032]],
+  pistol: ["sidearm", [0,-.054,-.004], "pistol2", [-.008,-.030,-.032]],
+};
+export function handSockets(arm, right, left, grip = 0, support = arm.sockets.left) {
+  const family = arm.foregrip ? "smg" : arm.hold, spec = GRIPS[family] ?? GRIPS.rifle;
+  right.fromArray(arm.sockets.grip ?? spec[1]); left.fromArray(support);
+  if (!grip) { const d = spec[3]; left.x += d[0]; left.y += d[1]; left.z += d[2]; }
+  else if (grip < .5) left.y -= .017;
+  const pose = grip > .5 ? "vertical" : grip ? "pump" : spec[2];
+  return { right: spec[0], left: pose, qr: gripR, ql: pose === "vertical" ? pole : pose === "pistol2" ? cup : under };
+}
+
 const BONES = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", ...["l", "r"].flatMap(s => ["clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"].map(b => b + "_" + s))];
 const N = BONES.length, B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 const PARENT = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 0, 10, 11, 12, 3, 14, 15, 16, 0, 18, 19, 20];
@@ -49,13 +73,13 @@ export function blockOperator() {
 }
 
 const skinPars = /* glsl */`
-attribute vec4 skinIndex,skinWeight;attribute float aSlot;attribute vec2 aPalm;attribute vec3 aUncurl;attribute vec3 aTint;attribute vec4 aGlow;uniform highp sampler2D uBones;varying vec3 vTint;varying vec4 vGlow;varying float vBand;
+attribute vec4 skinIndex,skinWeight;attribute float aSlot;attribute vec3 aTint;attribute vec4 aGlow;uniform highp sampler2D uBones;varying vec3 vTint;varying vec4 vGlow;varying float vBand;
 mat4 boneAt(float i){int x=int(i)*3,y=int(aSlot);vec4 a=texelFetch(uBones,ivec2(x,y),0),b=texelFetch(uBones,ivec2(x+1,y),0),c=texelFetch(uBones,ivec2(x+2,y),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`;
 function skinShader(shader, uniforms) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + skinPars)
     .replace("#include <skinbase_vertex>", "mat4 skin=boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y;vTint=aTint;vGlow=aGlow;vBand=position.x;")
-    .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed.xy+=aUncurl.xy*mix(aPalm.x,aPalm.y,aUncurl.z);transformed=(skin*vec4(transformed,1.)).xyz;");
+    .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
 export function createOperators({ scene, pack, rig, camera, low = false, capacity = 32, bodies = 8 }) {
@@ -84,7 +108,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       const a = new THREE.InstancedBufferAttribute(new Float32Array(total * size), size);
       inst.setAttribute(name, a.setUsage(THREE.DynamicDrawUsage)); return a;
     };
-    const palm = attr("aPalm", 2), slot = attr("aSlot", 1), tint = attr("aTint", 3), glow = attr("aGlow", 4);
+    const slot = attr("aSlot", 1), tint = attr("aTint", 3), glow = attr("aGlow", 4);
     inst.instanceCount = 0;
     const mesh = new THREE.Mesh(inst, material); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial(); mesh.customDepthMaterial.onBeforeCompile = s => skinShader(s, uniforms);
@@ -92,30 +116,17 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     const match = /^look([0-3])(_far)?/.exec(source.name);
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
-    // A tiny bind-space morph opens the fingers without adding finger bones.
-    const { position, skinIndex } = g.attributes, delta = new Float32Array(position.count * 3);
-    const point = V();
-    if (map) for (let i = 0; i < position.count; i++) {
-      const joint = skinIndex.getX(i), bone = order[joint];
-      if (bone !== B.hand_l && bone !== B.hand_r) continue;
-      const side = bone === B.hand_l ? 1 : -1, inv = inverse[joint], scale = inv.elements[0];
-      const p = point.fromBufferAttribute(position, i).applyMatrix4(inv);
-      // Only leather fingers use swatch 1. Keep every corner of a digit together.
-      const uv = g.attributes.uv;
-      if (uv.getX(i) < .25 || uv.getX(i) >= .5 || uv.getY(i) >= .25) continue;
-      delta[i*3] = side*(.106-p.y-side*p.x)/scale;
-      delta[i*3+1] = (.012+side*p.x-.094-p.y)/scale; delta[i*3+2] = side < 0 ? 1 : 0;
-    }
-    inst.setAttribute("aUncurl", new THREE.BufferAttribute(delta, 3));
-    batches[match ? Number(match[1]) * 2 + Number(!!match[2]) : 0] = { inst, mesh, palm, slot, tint, glow, order, inverse };
+    batches[match ? Number(match[1]) * 2 + Number(!!match[2]) : 0] = { inst, mesh, slot, tint, glow, order, inverse };
   }
   const mesh = batches[0].mesh;
   // Guns and attachments share a multi-draw batch, including dropped items.
   const held = new Map(), local = new THREE.Matrix4();
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }), rig, { key: "lite", paint: true }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   let vertices = 0, indices = 0;
-  for (const id of [...GUNS, "frag", "knife", "holo", "scope", "suppressor"]) {
-    const src = pack?.lite?.getObjectByName(id); let g, base = new THREE.Matrix4();
+  const gloves = [];
+  pack?.operator?.traverse(o => { if (o.isMesh && o.name.startsWith("glove_")) gloves.push(o.name); });
+  for (const id of [...GUNS, ...gloves, "frag", "knife", "holo", "scope", "suppressor"]) {
+    const src = (id.startsWith("glove_") ? pack.operator : pack?.lite)?.getObjectByName(id); let g, base = new THREE.Matrix4();
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base.copy(src.matrixWorld); }
     else {
       if (pack?.lite || ["holo", "scope", "suppressor", "knife"].includes(id)) continue;
@@ -124,12 +135,12 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     }
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
   }
-  const guns = new THREE.BatchedMesh(total * 4, vertices, indices, gunMaterial);
+  const guns = new THREE.BatchedMesh(total * 6, vertices, indices, gunMaterial);
   guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns);
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0;
   function place(id, matrix) {
-    const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 4) return;
+    const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 6) return;
     if (gunCount === allocated) { guns.addInstance(h.index); allocated++; }
     else { guns.setGeometryIdAt(gunCount, h.index); guns.setVisibleAt(gunCount, true); }
     guns.setMatrixAt(gunCount++, local.multiplyMatrices(matrix, h.base)); guns.visible = true;
@@ -213,7 +224,20 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     world[foot].setFromAxisAngle(Y,a.turn+side*.095).multiply(qa.setFromAxisAngle(X,lift*walk*.55-slide*1.08));
     pos[foot+1].subVectors(bind[foot+1],bind[foot]).applyQuaternion(world[foot]).add(W); world[foot+1].copy(world[foot]);
   }
-  const F = V(), U = V(), R = V(), L = V(), RT = V();
+  const L = V(), RT = V(), gripL = V(), gripR = V(), gloveQ = Q();
+  let leftPose, rightPose;
+  // Reconstruct glove origins from wrist sockets. This keeps the same geometry
+  // and calibration as first person, with simplified fingertips at distance.
+  function hands(dead) {
+    if (!gloves.length) return;
+    for (const b of [9,17]) {
+      const pose = dead ? "open" : b === 9 ? leftPose : rightPose;
+      gloveQ.copy(world[b]);
+      if (dead && b === 17) gloveQ.multiply(qa.setFromAxisAngle(Y,Math.PI));
+      va.set(.098,-.004,0).applyQuaternion(gloveQ).add(pos[b]);
+      place("glove_"+pose, ma.compose(va,gloveQ,one).premultiply(root));
+    }
+  }
   let count = 0;
   function pose(e, a, dt, time) {
     weigh(a, e, dt); begin();
@@ -243,7 +267,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
     }
     // Gun pose in model space (muzzle -z in gun space, model faces +z: half turn).
-    const arm = armOf(e.gun), hold = arm.sockets.left, pistol = isPistol(e.gun) && !arm.foregrip, up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
+    const arm = armOf(e.gun), pistol = isPistol(e.gun) && !arm.foregrip, up = a.sprint * (1 - a.ads), reload = e.reload, r = a.recoil;
     gunP.set(pistol ? -.055 : -.095, (pistol ? -.155 : -.165 - (1 - a.ads) * .035) - (arm.hold === "bullpup" ? .075 : 0), pistol ? .405 : arm.hold === "bullpup" ? .275 : .152).applyQuaternion(qa.setFromAxisAngle(X, -pitch)); gunP.add(pos[5]); gunP.y += .11; gunP.z -= r * .035;
     gunQ.setFromAxisAngle(X, -pitch - r * .035); let roll = 0, yawG = 0;
     if (up > .01) { const m = pistol ? .5 : 1; gunQ.multiply(qb.setFromAxisAngle(X, up * .62 * m)); yawG = up * .72 * m; gunP.lerp(va.set(-.13, 0, .24).add(pos[3]).add(vb.set(0, -.06, 0)), up * .85); }
@@ -258,11 +282,15 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     }
     gun.compose(gunP, gunQ, one);
     // Hands on the grip and the fore-end.
-    F.set(0, 0, -1).applyQuaternion(gunQ); U.set(0, 1, 0).applyQuaternion(gunQ); R.set(1, 0, 0).applyQuaternion(gunQ);
-    RT.copy(gunP).addScaledVector(F, -.075).addScaledVector(U, -.028).addScaledVector(R, .012); hr.multiplyQuaternions(frame(qb, vd.copy(F).addScaledVector(U, -.18).normalize(), vb.copy(R).negate()), handBase.r);
-    if (pistol) { L.set(hold[0], hold[1], hold[2]).applyMatrix4(gun).addScaledVector(F, -.055).addScaledVector(R, -.035).addScaledVector(U, -.035); hl.multiplyQuaternions(frame(qb, vd.copy(F).addScaledVector(R, .35).normalize(), vc.copy(R).addScaledVector(F, -.35).normalize()), handBase.l); }
-    else { L.set(hold[0], hold[1], hold[2]).applyMatrix4(gun).addScaledVector(U, -.011).addScaledVector(R, -.058).addScaledVector(F, -.04); const f = vd.copy(R).multiplyScalar(.75).addScaledVector(F, .66).normalize(); hl.multiplyQuaternions(frame(qb, f, vb.copy(U).addScaledVector(f, -U.dot(f)).normalize()), handBase.l); }
-    if (reload > 0 && reload < 1) { const t = reload, belt = va.set(.13, -.36, .1).add(pos[3]), mag = vb.set(0, -.09, -.12).applyMatrix4(gun); const k = t < .22 ? [L, mag, t / .22] : t < .45 ? [mag, belt, (t - .22) / .23] : t < .72 ? [belt, mag, (t - .45) / .27] : [mag, L, (t - .72) / .28]; L.copy(k[0]).lerp(k[1].clone(), ease(clamp(k[2], 0, 1))); }
+    const accessory = e.fit?.underbarrel, vertical = accessory === "foregrip", angled = accessory === "angled";
+    const grips = handSockets(arm,gripR,gripL,vertical ? 1 : angled ? .35 : 0,vertical || angled ? arm.sockets.under : arm.sockets.left);
+    if (vertical || angled) gripL.y -= vertical ? .055 : .03;
+    rightPose = mantle > .25 ? "open" : grips.right;
+    leftPose = mantle > .25 || react > .15 || e.throwing > 0 || reload > .1 && reload < .8 ? "open" : e.melee > 0 ? "fist" : grips.left;
+    hr.multiplyQuaternions(gunQ,grips.qr); hl.multiplyQuaternions(gunQ,grips.ql);
+    RT.set(-.098,.004,0).applyQuaternion(hr).add(gripR.applyMatrix4(gun));
+    L.set(-.098,.004,0).applyQuaternion(hl).add(gripL.applyMatrix4(gun));
+    if (reload > 0 && reload < 1) { const t = reload, belt = va.set(.13, -.36, .1).add(pos[3]), mag = vb.fromArray(arm.sockets.mag).applyMatrix4(gun); const k = t < .22 ? [L, mag, t / .22] : t < .45 ? [mag, belt, (t - .22) / .23] : t < .72 ? [belt, mag, (t - .45) / .27] : [mag, L, (t - .72) / .28]; L.copy(k[0]).lerp(k[1].clone(), ease(clamp(k[2], 0, 1))); }
     if (e.throwing > 0) { const t = e.throwing, back = vc.set(-.34, .22, -.16).add(pos[3]), out = vb.set(-.12, .20, .52).add(pos[3]); RT.lerp(t < .5 ? back : out, Math.sin(Math.min(1, t * 1.25) * Math.PI)); }
     if (react) {
       L.lerp(va.set(.27,pos[5].y+.006,.235),react);
@@ -278,7 +306,11 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       gunQ.slerp(qa.copy(world[3]).multiply(qb.setFromAxisAngle(Z,.52)).multiply(qb.setFromAxisAngle(X,1.57)),mantle);
       gun.compose(gunP,gunQ,one);
     }
+    if (!gloves.length) hr.multiply(qa.setFromAxisAngle(Y,Math.PI));
     reachArm("r",RT,vc.set(-.75,-.8,-.25),hr); reachArm("l",L,vc.set(.65,-.85,.1-blocked*.7),hl);
+    if (!blocked && !mantle && !react && !(e.throwing > 0)) {
+      pos[17].copy(RT); pos[9].copy(L);
+    }
   }
   function solveHead() { pos[5].copy(bind[5]).sub(bind[4]).applyQuaternion(world[4]).add(pos[4]); for (const s of ["l", "r"]) { const c = B["clavicle_" + s]; world[c].copy(world[3]); pos[c].copy(bind[c]).sub(bind[3]).applyQuaternion(world[3]).add(pos[3]); const u = B["upperarm_" + s]; pos[u].copy(bind[u]).sub(bind[c]).applyQuaternion(world[c]).add(pos[c]); } }
   let viewer, eye, cheap, free;
@@ -288,11 +320,9 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
     const { slot, tint, glow, inst } = batch, row = inst.instanceCount++;
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? (free || viewer !== undefined ? ENEMY : TEAM[0]) : TEAM[1];
-    const m = e.mantle || 0, open = ease(clamp(Math.min(m,1-m)*7,0,1));
-    batch.palm.setXY(row, Math.max(e.react || 0, open), open);
     slot.setX(row, count); tint.array.set(t.tint, row * 3);
     glow.setXYZW(row, t.glow[0], t.glow[1], t.glow[2], hostile ? -power : power);
-    write(count++, root, batch);
+    write(count++, root, batch); hands(!e.alive);
   }
 
   return {
@@ -332,7 +362,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       }
       for (const b of batches) {
         b.mesh.visible = b.inst.instanceCount > 0;
-        if (b.mesh.visible) b.palm.needsUpdate = b.slot.needsUpdate = b.tint.needsUpdate = b.glow.needsUpdate = true;
+        if (b.mesh.visible) b.slot.needsUpdate = b.tint.needsUpdate = b.glow.needsUpdate = true;
       }
       texture.needsUpdate = true; guns.visible = gunCount > 0;
       for (let i = gunCount; i < previous; i++) guns.setVisibleAt(i, false);
@@ -342,7 +372,7 @@ export function createOperators({ scene, pack, rig, camera, low = false, capacit
       texture.dispose(); material.dispose(); gunMaterial.dispose(); guns.dispose();
       for (const b of batches) { b.mesh.customDepthMaterial.dispose(); b.inst.dispose(); }
       if (!map) sources[0].geometry.dispose();
-      if (!pack?.lite) for (const h of held.values()) h.g.dispose();
+      if (!pack?.lite) for (const [id,h] of held) if (!id.startsWith("glove_")) h.g.dispose();
       group.removeFromParent();
     },
   };
