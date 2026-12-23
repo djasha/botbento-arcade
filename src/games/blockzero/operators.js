@@ -86,6 +86,55 @@ function skinShader(shader, uniforms) {
     .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
+// The low-detail export merges the parts of each gun. Reconnect the UV
+// seams once at load, then split out the islands in the magazine well.
+// Bounds in mm, gun local (half width, upper limit, back and front limits).
+const wells = {
+  bx14: [13,64,-179,-86], koi9: [27,32,145,266], m9: [10,16,-24,42],
+  vectors: [8,5,-27,16], sunbird: [15,57,-268,-104], magnum: [13,-8,-15,50],
+  longbow: [12,76,-210,-82], scout: [13,45,-170,-76],
+};
+function magazineParts(id, geometry, base) {
+  const arm = armOf(id);
+  if (!arm.pivot.mag) return;
+  const center = arm.sockets.mag[2]*1000;
+  const [w,top,lo,hi] = wells[id] ?? [17,46,center-46,center+52];
+  const { index, attributes: { position } } = geometry;
+  const parent = new Uint32Array(position.count), unique = new Map(), pt = V();
+  const outside = new Uint8Array(position.count);
+  for (let i=0;i<position.count;i++) {
+    pt.fromBufferAttribute(position,i).applyMatrix4(base).multiplyScalar(1000);
+    const key = Math.round(pt.x*100)*1e11 + Math.round(pt.y*100)*1e6 + Math.round(pt.z*100);
+    const j = unique.get(key) ?? i;
+    parent[i] = j; unique.set(key,j);
+    outside[i] = Math.abs(pt.x)>w || pt.y>top || pt.z<lo || pt.z>hi;
+  }
+  function find(i) {
+    while (parent[i]!==i) { parent[i]=parent[parent[i]]; i=parent[i]; }
+    return i;
+  }
+  for (let i=0;i<index.count;i+=3) {
+    const root = find(index.getX(i));
+    parent[find(index.getX(i+1))] = root;
+    parent[find(index.getX(i+2))] = root;
+  }
+  const keep = new Uint8Array(position.count);
+  for (let i=0;i<position.count;i++) if (outside[i]) keep[find(i)] = 1;
+  const receiver=[], mag=[];
+  for (let i=0;i<index.count;i+=3) {
+    const a=index.getX(i), b=index.getX(i+1), c=index.getX(i+2);
+    // The Longbow's box is welded to the receiver at its upper edge.
+    const separate = id === "longbow" ? !(outside[a] || outside[b] || outside[c]) : !keep[find(a)];
+    (separate ? mag : receiver).push(a,b,c);
+  }
+  if (!mag.length || !receiver.length) return;
+  return [receiver,mag].map(indices => {
+    const g = new THREE.BufferGeometry().setIndex(indices);
+    for (const [name,attr] of Object.entries(geometry.attributes)) g.setAttribute(name,attr);
+    return g;
+  });
+}
+
 export function createOperators({ scene, pack, rig, camera, collision, low = false, capacity = 32, bodies = 8 }) {
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
   const sources = [], batches = [];
@@ -131,7 +180,32 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const mesh = batches[0].mesh;
   // Guns and attachments share a multi-draw batch, including dropped items.
   const held = new Map(), local = new THREE.Matrix4();
-  const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }), rig, { key: "lite", paint: true }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
+  // The four glove skins are quadrants of one atlas. Equipment has UV zero.
+  // A hand instance carries its tile in the unused red multiplier.
+  const field = pack?.operator?.getObjectByName("glove_open")?.material;
+  const swatch = LOOKS.map(({ id }) => new THREE.Color(1 + id, 1, 1));
+  const gloveMap = field && `if(vMapUv.x>0.){
+    float tile=floor(vColor.r-.5);
+    vec2 quadrant=vec2(mod(tile,2.),floor(tile*.5));
+    diffuseColor.rgb*=texture2D(map,.5*(vMapUv+quadrant)).rgb;
+    diffuseColor.r/=vColor.r;
+  }`;
+  const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, map: field?.map ?? null, normalMap: field?.normalMap ?? null }), rig, { key: field ? "field" : "lite", paint: true, team: gloveMap }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
+  if (field && pack?.lite) {
+    field.map.anisotropy = 4;
+    gunMaterial.userData.pars = "uniform sampler2D gloveArm;";
+    gunMaterial.userData.uniforms = { gloveArm: { value: field.roughnessMap } };
+    gunMaterial.userData.after = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+        if(vMapUv.x>0.){
+          vec3 arm=texture2D(gloveArm,vMapUv).rgb;
+          diffuseColor.rgb*=arm.r;
+          roughnessFactor=arm.g;
+          metalnessFactor=arm.b;
+          #include <normal_fragment_maps>
+        }`);
+    };
+  }
   let vertices = 0, indices = 0;
   const gloves = [];
   pack?.operator?.traverse(o => { if (o.isMesh && o.name.startsWith("glove_")) gloves.push(o.name); });
@@ -143,9 +217,23 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       const long = id === "frag" ? .07 : isPistol(id) ? .24 : .74;
       g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28); g.deleteAttribute("uv");
     }
+    if (field && !id.startsWith("glove_")) {
+      // Geometry views share the immutable weapon buffers with the other scenes.
+      const view = new THREE.BufferGeometry().setIndex(g.index);
+      for (const [name, attr] of Object.entries(g.attributes)) view.setAttribute(name, attr);
+      g = view.setAttribute("uv", new THREE.BufferAttribute(new Uint16Array(g.attributes.position.count * 2), 2, true));
+    }
+    const split = pack?.lite && GUNS.includes(id) && magazineParts(id,g,base);
+    if (split) {
+      // Keep the intact mesh for normal play and for dropped weapons.
+      held.set(id+"_empty",{g:split[0],base});
+      held.set(id+"_mag",{g:split[1],base});
+      vertices += 2*g.attributes.position.count;
+      indices += g.index.count;
+    }
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
   }
-  const guns = new THREE.BatchedMesh(total * 6, vertices, indices, gunMaterial);
+  const guns = new THREE.BatchedMesh(total * 7, vertices, indices, gunMaterial);
   guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns);
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0, showcase, showcaseKey;
@@ -158,14 +246,19 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       showcase = buildGun(pack, e.gun, e.fit ?? {}, { camo, rig });
       showcase.root.matrixAutoUpdate = false; group.add(showcase.root);
     }
+    const mag = showcase.parts.mag;
+    if (mag) {
+      mag.userData.seated ??= mag.position.clone();
+      mag.position.copy(mag.userData.seated).add(magOffset);
+    }
     showcase.root.visible = true;
     showcase.root.matrix.copy(gun); showcase.root.matrixWorldNeedsUpdate = true;
   }
-  function place(id, matrix, camo) {
-    const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 6) return;
+  function place(id, matrix, camo, skin = null) {
+    const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 7) return;
     if (gunCount === allocated) { guns.addInstance(h.index); allocated++; }
     else { guns.setGeometryIdAt(gunCount, h.index); guns.setVisibleAt(gunCount, true); }
-    guns.setColorAt(gunCount, finishes.get(camo) ?? white);
+    guns.setColorAt(gunCount, skin ?? finishes.get(camo) ?? white);
     guns.setMatrixAt(gunCount++, local.multiplyMatrices(matrix, h.base)); guns.visible = true;
   }
 
@@ -222,7 +315,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         back: Math.max(0,-f)/total*move, left: Math.max(0,-r)/total*move, right: Math.max(0,r)/total*move };
     if (a.yaw === null) {
       a.forward = f; if (sp > .01) { a.dx = -r/sp; a.dz = f/sp; }
-      a.speed = sp; a.w = t; a.ads = studio ? 1 : e.ads || 0; a.rush = e.sprint || 0;
+      a.speed = sp; a.w = t; a.ads = studio ? 0 : e.ads || 0; a.rush = e.sprint || 0;
       a.low = e.crouch && !e.slide ? 1 : 0; a.air = t.air || 0;
     }
     for (const n in t) if (t[n] > 0) a.w[n] ??= 0;
@@ -236,7 +329,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     spring(a,a,"forward",f,dt,18);
     spring(a,a,"speed",sp,dt);
     spring(a,a,"low",e.crouch && !e.slide ? 1 : 0,dt);
-    spring(a,a,"ads",studio ? 1 : e.ads || 0,dt);
+    spring(a,a,"ads",studio ? 0 : e.ads || 0,dt);
     spring(a,a,"rush",e.reload || e.slide > 0 ? 0 : e.sprint || 0,dt);
     spring(a,a,"lean",clamp(-r*.031,-.19,.19),dt);
     a.air = a.w.air || 0;
@@ -284,19 +377,15 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     world[foot].setFromAxisAngle(Y,a.turn+side*(.12+.27*a.low)).multiply(qa.setFromAxisAngle(X,roll+a.air*(side>0 ? .12 : .78)*Math.max(0,1-a.hang)-slide*(side>0?1.25:.32)));
     pos[foot+1].subVectors(bind[foot+1],bind[foot]).applyQuaternion(world[foot]).add(W); world[foot+1].copy(world[foot]);
   }
-  const L = V(), RT = V(), gripL = V(), gripR = V(), gloveQ = Q();
+  const magOffset = V(), L = V(), RT = V(), gripL = V(), gripR = V();
   let leftPose, rightPose;
   // The fitted gloves use the first-person grip frames. Keep hand placement
   // independent of the LOD and of quantization in the skinned body.
-  function hands(dead, far, throwing) {
+  function hands(dead, far, throwing, look) {
     if (!gloves.length) return;
     for (const b of [9,17]) {
-      const pose = dead ? "open" : b === 9 ? leftPose : rightPose;
-      gloveQ.copy(world[b]);
-      if (dead && b === 17) gloveQ.multiply(qa.setFromAxisAngle(Y,Math.PI));
-      va.set(.098,-.004,0).applyQuaternion(gloveQ).add(pos[b]);
-      const id = "glove_"+pose;
-      place(far && held.has(id+"_far") ? id+"_far" : id, ma.compose(va,gloveQ,one).premultiply(root));
+      const pose = dead ? b === 9 ? "open" : "openR" : b === 9 ? leftPose : rightPose;
+      place("glove_" + pose + (far ? "_far" : ""), ma.compose(pos[b],world[b],one).premultiply(root), null, swatch[look & 3]);
       if (b===9 && !dead && throwing>RELEASE && throwing<.92) place("frag",ma);
     }
   }
@@ -345,6 +434,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[10].subVectors(bind[10],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
+    if (studio) world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*.64,-.37,.37)));
     const cheek = a.ads*(1-blocked)*(1-slide)*(1-mantle);
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
@@ -360,6 +450,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       clamp(pos[0].z,-.178,.012)*(1-slide)+.013*slide-pos[0].z);
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
+    if (studio) {
+      const shift = .044 - .069 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
+      for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
+    }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
 
     // Weapon and grip sockets share a rigid frame. The stock seats against the
@@ -396,17 +490,31 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       gunP.lerp(va.set(-.235,pos[3].y-.056,.17),tuck);
       gunQ.setFromAxisAngle(X,(-pitch+up*.53)*(1-tuck)-1.62*tuck).multiply(qb.setFromAxisAngle(Y,Math.PI));
     }
+    if (studio) {
+      gunP.set(pistol ? -.064 : -.137, -.018 + breath*.004, pistol ? .347 : bull ? .366 : .321).add(pos[3]);
+      gunQ.setFromAxisAngle(Y, pistol ? .67 : 1.23)
+        .multiply(qb.setFromAxisAngle(X,.43 + breath*.011)).multiply(qb.setFromAxisAngle(Y,Math.PI));
+    }
     gun.compose(gunP,gunQ,one);
     const under = e.fit?.underbarrel, vertical = under === "foregrip", angled = under === "angled";
-    const grips = handSockets(arm,gripR,gripL,vertical ? 1 : angled ? .35 : 0,vertical || angled ? arm.sockets.under : arm.sockets.left);
-    if (vertical || angled) gripL.y -= vertical ? .055 : .03;
+    const solved = pack?.moves?.grips?.[e.gun] ?? pack?.moves?.grips?.bx14;
     const sling = mantle*(1-a.ads)*clamp(1-a.recoil*3,0,1);
-    rightPose = sling > .25 ? "open" : grips.right;
-    leftPose = mantle > .25 || slide > .46 || react > .15 || e.throwing > .08 && e.throwing <= RELEASE ? "open" :
-      e.throwing > RELEASE ? "fist" : reload > .1 && reload < .89 ? "vertical" : grips.left;
-    hr.multiplyQuaternions(gunQ,grips.qr); hl.multiplyQuaternions(gunQ,grips.ql);
-    RT.set(-.098,.004,0).applyQuaternion(hr).add(gripR.applyMatrix4(gun));
-    L.set(-.098,.004,0).applyQuaternion(hl).add(gripL.applyMatrix4(gun));
+    if (solved) {
+      const r = solved.right, l = (vertical || angled ? solved[under] : null) ?? solved.left;
+      rightPose = sling > .25 ? "openR" : r.name;
+      leftPose = mantle > .25 || slide > .46 || react > .15 || e.throwing > .08 && e.throwing <= RELEASE ? "open" :
+        e.throwing > RELEASE || reload > .1 && reload < .89 ? "fist" : l.name;
+      hr.fromArray(r.q).normalize().premultiply(gunQ); hl.fromArray(l.q).normalize().premultiply(gunQ);
+      RT.fromArray(r.p).multiplyScalar(.001).applyMatrix4(gun);
+      L.fromArray(l.p).multiplyScalar(.001).applyMatrix4(gun);
+    } else {
+      rightPose = "bx14_right"; leftPose = "bx14_left";
+      const grips = handSockets(arm,gripR,gripL,vertical ? 1 : angled ? .35 : 0,vertical || angled ? arm.sockets.under : arm.sockets.left);
+      if (vertical || angled) gripL.y -= vertical ? .055 : .03;
+      hr.multiplyQuaternions(gunQ,grips.qr); hl.multiplyQuaternions(gunQ,grips.ql);
+      RT.set(-.098,.004,0).applyQuaternion(hr).add(gripR.applyMatrix4(gun));
+      L.set(-.098,.004,0).applyQuaternion(hl).add(gripL.applyMatrix4(gun));
+    }
     // Keep a minimum elbow opening when a long stock pitches down.
     // Move the entire weapon assembly so both socket transforms remain exact.
     va.subVectors(RT,pos[15]);
@@ -432,14 +540,30 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       va.multiplyScalar(1-.568/Math.sqrt(d));
       L.add(va); RT.add(va); gunP.add(va); gun.setPosition(gunP);
     }
+    magOffset.set(0,0,0);
     if (reload > 0 && reload < 1) {
       const t = reload, grip = ease(clamp(Math.min(t,1-t)*5,0,1));
-      hl.slerp(qa.multiplyQuaternions(gunQ,pole),grip);
-      const belt = va.set(.158,-.295,.205).add(pos[3]);
-      const mag = vb.fromArray(arm.sockets.mag).applyMatrix4(gun).add(vc.set(-.098,.004,0).applyQuaternion(hl));
+      const grasp = pack?.moves?.grips?.bx14?.foregrip;
+      hl.slerp(qa.multiplyQuaternions(gunQ,grasp ? qb.fromArray(grasp.q).normalize() : pole),grip);
+      const mag = vb.fromArray(arm.sockets.mag).add(vc.set(-.046,-.012,.064)).applyMatrix4(gun);
+      // A steep pitch can take the well beyond the support arm. Bring
+      // the gun in for the exchange before solving the magazine trajectory.
+      va.subVectors(pos[7],mag);
+      const d = va.length();
+      if (d>.557) {
+        va.multiplyScalar((1-.557/d)*grip);
+        RT.add(va); L.add(va); mag.add(va); gunP.add(va); gun.setPosition(gunP);
+      }
       if (t<.24) L.lerp(mag,ease(t/.24));
-      else if (t<.73) L.copy(mag).lerp(belt,Math.sin((t-.24)*Math.PI/.49)**2);
-      else L.lerp(mag,ease((1-t)/.27));
+      else if (t<.73) {
+        // Extract straight down before bringing the magazine to the belt.
+        const out = Math.sin((t-.24)*Math.PI/.49)**2;
+        const belt = va.set(.227,-.255,.253).add(pos[3]);
+        L.copy(mag).addScaledVector(vc.set(0,-.176,0).applyQuaternion(gunQ),ease(Math.min(1,out*3)));
+        L.lerp(belt,ease(clamp((out-.18)/.82,0,1)));
+        L.sub(pos[7]).clampLength(.128,.568).add(pos[7]);
+        if (arm.pivot.mag) magOffset.subVectors(L,mag).applyQuaternion(qa.copy(gunQ).invert());
+      } else L.lerp(mag,ease((1-t)/.27));
     }
     if (e.throwing > 0) {
       const t = clamp(1-e.throwing,0,1), arc = ease(clamp((t-.28)/.46,0,1)), weight = Math.sin(t*Math.PI);
@@ -470,7 +594,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const t = hostile ? ENEMY : TEAM[1];
     slot.setX(row, count); tint.array.set(t.tint, row * 3);
     glow.setXYZW(row, t.glow[0], t.glow[1], t.glow[2], hostile ? -power : power);
-    write(count++, root, batch); hands(!e.alive, far, e.throwing);
+    write(count++, root, batch); hands(!e.alive, far, e.throwing, e.look);
   }
 
   return {
@@ -509,7 +633,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         gun.premultiply(root);
         const camo = e.camo ?? e.loadout?.camos?.[e.gun], detailed = studio && pack?.[e.gun];
         if (detailed) showWeapon(e, camo);
-        else place(e.gun, gun, camo);
+        else if (magOffset.lengthSq()>0 && held.has(e.gun+"_mag")) {
+          place(e.gun+"_empty",gun,camo);
+          place(e.gun+"_mag",mb.makeTranslation(magOffset).premultiply(gun),camo);
+        } else place(e.gun, gun, camo);
         const s = armOf(e.gun).sockets;
         if (!detailed && e.fit && pack?.lite) {
           if (e.fit.optic === "holo" || e.fit.optic === "reflex") place("holo", mb.makeTranslation(...s.optic).premultiply(gun));
