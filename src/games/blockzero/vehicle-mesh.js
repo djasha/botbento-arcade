@@ -3,13 +3,13 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pads } from "./vehicles.js";
 
 // Bake the panels of each moving part into two batches, alloy and lights.
-const black=0x151c26, steel=0x637883, plate=0x344653, glass=0x123644, gold=0xd87b22;
+const black=0x0d1117, steel=0x2a3340, plate=0x111418, glass=0x0a1c24, gold=0xff3a0a;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at which the downdraft fades out
 /** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
 export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
-const cyan=[.08,3.5,5], amber=[5,1.3,.05], red=[5,.06,.015], white=[4,5,6];
+const cyan=[5,.04,.02], amber=[5,1.3,.05], red=[5,.06,.015], white=[3.5,4,4.5];
 export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
-  const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.36,metalness:.52,envMap:environment});
+  const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment});
   const light=new T.MeshBasicMaterial({vertexColors:true});
   const body=[],lamps=[],owned=[],models=[];
   function part(g,color,x,y,z,rx=0,ry=0,rz=0) {
@@ -40,7 +40,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   // while the helicopter is away so returning pilots can locate the pad.
   let pad;
   if (pads[map] && map!=="neorebirth" && map!=="froststation") {
-    const [x,y,z]=pads[map][1], paint=[.91,.94,.98];
+    const [x,y,z]=pads[map][1], paint=[.28,.32,.36];
     box(paint,0,0,0,1.3,.01,.26);
     for (const s of [-1,1]) {
       box(paint,.62*s,0,0,.28,.01,2);
@@ -74,7 +74,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   // its transforms and effects. Preserve the decoder's quantisation transform
   // *inside* the pivot so that rotations stay centred on the physical axle.
   const diode=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,4,4)});
-  const plume=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(2,3,4),
+  const plume=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,2,1),
     transparent:true,opacity:.68,blending:T.AdditiveBlending,depthWrite:false});
   owned.push(diode,plume);
   function mount(parent,name,x=0,y=0,z=0,material) {
