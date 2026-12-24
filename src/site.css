@@ -29,8 +29,15 @@
 .site .top nav{display:flex;gap:2px}
 .site .top nav a{display:flex;align-items:center;min-height:44px;padding:0 15px;border-radius:99px;font-size:15px;font-weight:620;letter-spacing:-.01em;white-space:nowrap;color:var(--soft)}
 .site .top nav a[aria-current]{color:var(--paper);background:#ffffff14}
-.site .header-actions{display:flex;align-items:center;justify-content:end;gap:8px}
+.site .header-actions{position:relative;display:flex;align-items:center;justify-content:end;gap:8px}
+.site #connect-help{display:contents}
+.site .connect-panel{position:absolute;inset-inline-end:0;top:calc(100% + 12px);width:min(344px,calc(100vw - 2 * var(--side)));max-height:calc(100dvh - var(--bar) - env(safe-area-inset-top) - 16px);overflow:auto;background:var(--raised);border:1px solid var(--line);border-radius:20px;padding:16px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:14px 12px;box-shadow:0 12px 44px #0007}
+.site .connect-panel strong{font-size:16px;letter-spacing:-.02em}
+.site .connect-panel p{margin:4px 0 0;color:var(--soft);font-size:14px;line-height:1.35}
 .site .header-actions .button{min-height:42px;padding-inline:18px;font-size:14px}
+.site .connect-options{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.site .connect-options .button{padding-inline:6px;min-height:44px}
+.site .connect-options .button:focus-visible{outline-offset:2px}
 .site .find{display:flex;align-items:center;gap:9px;min-height:42px;padding:0 8px 0 14px;border-radius:99px;background:#ffffff12;font-size:14px;font-weight:600;color:var(--soft);white-space:nowrap}
 .site .find kbd{display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:99px;background:#ffffff14;font:650 13px Manrope,system-ui,sans-serif;color:var(--paper)}
 .site .account-btn{gap:8px;padding:0 15px 0 8px!important}
