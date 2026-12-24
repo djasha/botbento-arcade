@@ -19,7 +19,7 @@ const root=new URL("../public/blockzero/",import.meta.url);
 const json=path=>JSON.parse(readFileSync(new URL(path,root)));
 const near=(a,b)=>Math.abs(a-b)<.001;
 const ids=["testsite","depot","skydeck","spiredistrict","canyonoutpost","coastalmeridian",
-  "neonquay","chromehelix","neorebirth","froststation","citadelruins"];
+  "neonquay","chromehelix","neorebirth","froststation","citadelruins","verdantnexus"];
 
 test("all eleven wire indices, compressed layouts and public manifests agree",async()=>{
   assert.deepEqual(arenas,ids);

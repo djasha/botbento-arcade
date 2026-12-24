@@ -224,7 +224,7 @@ test("all 462 props stand still with measured bounds, shared programs and their 
     }
     for (const h of [...plain.handles, ...rematch.handles, ...cascaded.handles]) h.dispose();
   }
-  assert.equal(props, 462);
+  assert.equal(props, 480);
 });
 
 test("cascades drop a prop only when neither it nor its shadow can be seen", async t => {

@@ -16,6 +16,7 @@ const terrain = {
   neorebirth: ["Cyberpunk Island","#253b50","Hold the ridge between Synth-Chem and the flight deck."],
   froststation: ["Arctic Outpost","#405e71","Cross the glacier to breach the research dome."],
   citadelruins: ["Limestone Fortress","#524f3d","Climb from Market Square to the upper keep."],
+  verdantnexus: ["Cyberpunk Mega-City","#253d38","Drop between downtown towers, Bio-Domes, Solar Harbor and forest ridges."],
 };
 const layout = id => id==="testsite" ? testsiteCollision : extraMaps[id];
 
@@ -24,8 +25,8 @@ export function mapMeta(id,mode) {
   if (!Object.hasOwn(terrain,id)) return null;
   const {size:[width,depth],night}=layout(id), [theme,,note]=terrain[id];
   const resurgence=resurgenceMaps.includes(id), vehicles=!!pads[id];
-  const sizeTier=resurgence?"Large":width*depth<2000?"Compact":"Medium";
-  const vertical=["skydeck","spiredistrict","chromehelix","canyonoutpost","citadelruins","neorebirth"].includes(id);
+  const sizeTier=id==="verdantnexus"?"Mega":resurgence?"Large":width*depth<2000?"Compact":"Medium";
+  const vertical=["skydeck","spiredistrict","chromehelix","canyonoutpost","citadelruins","neorebirth","verdantnexus"].includes(id);
   return {width,depth,sizeTier,theme,note,vehicles,resurgence,night:!!night,vertical,
     maxPlayers:playerCap(id,mode??(resurgence?"resurgence":"tdm"))};
 }
@@ -44,7 +45,7 @@ export function drawMapBlueprint(canvas,id) {
   const meta=mapMeta(id), ctx=canvas.getContext?.("2d");
   if (!meta || !ctx) return;
   const {width,depth}=meta, map=layout(id), island=id==="neorebirth";
-  const harbor=id==="neonquay" || id==="coastalmeridian";
+  const harbor=id==="neonquay" || id==="coastalmeridian" || id==="verdantnexus";
   const w=canvas.clientWidth||280, h=canvas.clientHeight||160, detail=w>=260 && h>=155;
   const dpi=Math.min(3,Math.max(detail?1:2,globalThis.devicePixelRatio||1));
   canvas.width=Math.round(w*dpi); canvas.height=Math.round(h*dpi);
@@ -114,7 +115,7 @@ export function drawMapBlueprint(canvas,id) {
       const dx=i%2?1:-1,dy=i<2?-1:1;
       line(a*dx,b*dy,(a-9)*dx,b*dy,cyan,2);line(a*dx,b*dy,a*dx,(b-9)*dy,cyan,2);
     }
-    const metres=width>=200?50:width>=80?20:width>=40?10:5, y=b+margin/2;
+    const metres=width>=500?100:width>=200?50:width>=80?20:width>=40?10:5, y=b+margin/2;
     line(-a,y,metres*scale-a,y,"#caebef",2);
     ctx.textAlign="left";ctx.fillText(metres+" m",metres*scale-a+6,y);
     ctx.textAlign="right";ctx.fillText("N ↑",a,y);

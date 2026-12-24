@@ -11,7 +11,7 @@ export const BIT = { alive: 1, grounded: 2, crouch: 4, slide: 8, second: 16, rel
 
 const encoder = new TextEncoder(), decoder = new TextDecoder(), TAU = Math.PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
-const near = v => Math.round(clamp(v, -160, 160) * 200), turn = a => Math.round(wrap(a) * 10000), part = v => Math.round(clamp(v, 0, 1) * 255);
+const near = v => Math.round(clamp(v, -320, 320) * 100), turn = a => Math.round(wrap(a) * 10000), part = v => Math.round(clamp(v, 0, 1) * 255);
 
 // Commands ------------------------------------------------------------------
 const COMMAND = 12, HEAD = 11;
@@ -122,13 +122,13 @@ export function decodeFrame(v) {
   const f = { tick: v.getUint32(1, true), ack: v.getUint32(5, true), life: v.getUint8(9), contested: Boolean(flags & 2), left: v.getFloat32(11, true), score: [v.getUint16(15, true), v.getUint16(17, true)], zone: v.getUint8(19), owner: v.getInt8(20), zoneLeft: v.getFloat32(21, true), hp: v.getUint8(25), count, state: null, entities: new Float32Array(count * ENTITY), fires: [], events: [] };
   if (flags & 1) { f.state = new Float32Array(STATE); for (let k = 0; k < STATE; k++, i += 4) f.state[k] = v.getFloat32(i, true); }
   for (let n = 0, o = 0; n < count; n++, i += ENTITY_BYTES, o += ENTITY) {
-    const e = f.entities; e[o] = v.getUint8(i); e[o + 1] = v.getUint16(i + 1, true); e[o + 2] = v.getInt16(i + 3, true) / 200; e[o + 3] = v.getInt16(i + 5, true) / 200; e[o + 4] = v.getInt16(i + 7, true) / 200;
+    const e = f.entities; e[o] = v.getUint8(i); e[o + 1] = v.getUint16(i + 1, true); e[o + 2] = v.getInt16(i + 3, true) / 100; e[o + 3] = v.getInt16(i + 5, true) / 100; e[o + 4] = v.getInt16(i + 7, true) / 100;
     e[o + 5] = v.getInt16(i + 9, true) / 10000; e[o + 6] = v.getInt16(i + 11, true) / 10000; e[o + 7] = v.getUint8(i + 13) / 100; e[o + 8] = v.getUint8(i + 14) / 255; e[o + 9] = v.getUint8(i + 15) / 255; e[o + 10] = v.getUint8(i + 16); e[o + 11] = v.getUint8(i + 17);
   }
   for (let n = 0; n < shots; n++) {
-    const rays = v.getUint8(i + 2), ox = v.getInt16(i + 5, true) / 200, oy = v.getInt16(i + 7, true) / 200, oz = v.getInt16(i + 9, true) / 200, e = { type: "fire", id: v.getUint8(i), weapon: gunAt(v.getUint8(i + 1)), quiet: v.getUint8(i + 3) === 1, ads: v.getUint8(i + 4) / 255, ox, oy, oz, shot: 0, rays: [] }; i += 11;
+    const rays = v.getUint8(i + 2), ox = v.getInt16(i + 5, true) / 100, oy = v.getInt16(i + 7, true) / 100, oz = v.getInt16(i + 9, true) / 100, e = { type: "fire", id: v.getUint8(i), weapon: gunAt(v.getUint8(i + 1)), quiet: v.getUint8(i + 3) === 1, ads: v.getUint8(i + 4) / 255, ox, oy, oz, shot: 0, rays: [] }; i += 11;
     for (let k = 0; k < rays; k++, i += 10) {
-      const x = v.getInt16(i, true) / 200, y = v.getInt16(i + 2, true) / 200, z = v.getInt16(i + 4, true) / 200, l = Math.hypot(x - ox, y - oy, z - oz) || 1, tag = v.getUint8(i + 9);
+      const x = v.getInt16(i, true) / 100, y = v.getInt16(i + 2, true) / 100, z = v.getInt16(i + 4, true) / 100, l = Math.hypot(x - ox, y - oy, z - oz) || 1, tag = v.getUint8(i + 9);
       e.rays.push({ x, y, z, nx: v.getInt8(i + 6) / 127, ny: v.getInt8(i + 7) / 127, nz: v.getInt8(i + 8) / 127, mat: tag >> 4, kind: KINDS[tag & 15], dx: (x - ox) / l, dy: (y - oy) / l, dz: (z - oz) / l });
     }
     f.fires.push(e);
