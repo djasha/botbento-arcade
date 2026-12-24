@@ -448,10 +448,19 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   const zoom = e => {
     if (!inside(e) || !e.target.closest(".model,.champion") || e.ctrlKey || e.target.closest("button,input")) return;
     e.preventDefault();
-    if (gun) { magnification=THREE.MathUtils.clamp(magnification*Math.exp(-e.deltaY*.001),.65,1.85); return; }
-    framing = THREE.MathUtils.clamp((framing ?? (want?.hero?1.64:1.28)) + .001 * e.deltaY, .53, 2.08);
+    adjustZoom(e.deltaY*.001);
   };
+  function adjustZoom(delta) {
+    if (gun) { magnification=THREE.MathUtils.clamp(magnification*Math.exp(-delta),.65,1.85); return; }
+    framing = THREE.MathUtils.clamp((framing ?? (want?.hero?1.64:1.28)) + delta, .53, 2.08);
+  }
+  function stick(turn,zoom) {
+    if (!want || drag) return;
+    if (gun) gunTurn+=turn*3.4;
+    else turned+=turn*2.6;
+    if (zoom) adjustZoom(zoom*1.3);
+  }
   addEventListener("wheel", zoom, { passive: false });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, get anchors() { return anchors; }, get squad() { return squadOps; }, camera, scene, dispose() { standDown(); removeEventListener("click",selectMount,true); want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); if (!portraits) cache.dispose(); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, stick, frame(value) { framing=value; }, get active() { return Boolean(want); }, get anchors() { return anchors; }, get squad() { return squadOps; }, camera, scene, dispose() { standDown(); removeEventListener("click",selectMount,true); want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); if (!portraits) cache.dispose(); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

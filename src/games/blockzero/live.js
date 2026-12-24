@@ -13,7 +13,7 @@ import { createMedals } from "./medals.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, createTally, earned } from "./awards.js";
 import { rankOf, cleanLoadout } from "./weapons.js";
 import { slotTag } from "./loadouts.js";
-import { createInput, bindings } from "./input.js";
+import { createInput, bindings, menuPad } from "./input.js";
 import { createLobby } from "./lobby.js";
 import { createParty } from "./party.js";
 import { createHud } from "./hud.js";
@@ -162,7 +162,8 @@ export function createLive(host) {
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
-      play: start, resume, voice, account, frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
+      play: start, resume, voice, account, stick:(x,y)=>preview?.stick(x,y),
+      device:(next,family)=>input?.active(next,true,family), frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
         state = "loading"; lobby.load({map:"testsite",mode:"tdm"});
         try { await host.useMap("testsite"); }
@@ -237,7 +238,13 @@ export function createLive(host) {
     }
   }
   function close() { rallying = false; party.sync(null); hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
-  function dropInput() { sound?.engine?.(); vehicle=0; tools?.dispose(); tools=null; input?.dispose(); input = null; }
+  function dropInput() {
+    sound?.engine?.(); boosting=false; vehicle=0; tools?.dispose(); tools=null;
+    if (input) {
+      lobby.useDevice(input.device,input.family);
+      input.dispose(); input=null;
+    }
+  }
 
   // Match -------------------------------------------------------------------
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -282,9 +289,15 @@ export function createLive(host) {
     elapsed = samples = 0; stage.pace?.(refresh);
     hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); extra.killer = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id,data,achievement=>hud.event({type:"unlock",achievement}));
     medals=tally && createMedals((name,points)=>hud.event({type:"medal",name,points}));
-    hud ??= createHud(root, { label, touch: coarse(), on: { cue:kind=>sound?.ui(kind), again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud ??= createHud(root, { label, touch: coarse(), on: { cue:kind=>sound?.ui(kind), again, pick, leave: leaveResults, pause: () => pause(), quick:()=>action("quick",true), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     hud.round();
-    dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
+    dropInput();
+    // Editing a key binding on a phone should not hide the touch buttons
+    // on deployment. A controller launch still carries its layout straight in.
+    const initialDevice=lobby.device==="kbm" ? undefined : lobby.device;
+    input=createInput({element:canvas, settings:settings(), initialDevice, initialFamily:lobby.family,
+      onDevice:k=>{hud.device(k); host.device?.(k);}, onAction:action});
+    input.suppressHeld();
     if (p) input.spawn(p.knife?2:p.gun);
     tools=matchTools({hud,match,input,me,net,data,account:()=>({user:host.account?.current?.(),sync:syncState}),looks:LOOKS,active:()=>state==="match" && !end,
       reset(){held=REST;latch=0;slot=streak=-1;},
@@ -293,7 +306,7 @@ export function createLive(host) {
         const p=me(); if (!p || net?.spectate) return;
         profile.change({loadout,look,presets:data.presets,slot:data.slot});
         if (canStream()) for (const id of [loadout.primary,loadout.secondary]) gunModel(id).catch(()=>{});
-        const immediate=p.alive && inSpawn(p,match.time-p.spawned);
+        const immediate=p.alive && (inSpawn(p,match.time-p.spawned) || match.fieldTime(p));
         if (net) net.loadout(loadout,look);
         else if (match.equip(p,loadout)) {theatre.outfit?.(p,look);theatre.refresh();}
         else p.nextLook=look;
@@ -307,7 +320,9 @@ export function createLive(host) {
   function action(name, down) {
     if (state !== "match" && name !== "pause" && !(name === "talk" && !down)) return;
     if (state==="match" && !end && tools?.action(name,down)) return;
-    if (name === "utility" && down) {
+    if (name==="supply" && down) {
+      root.dispatchEvent(new Event("opensupply"));
+    } else if (name === "utility" && down) {
       utility = (utility + 1) % 3;
       hud.said({ name: "Gear", text: ["Fragmentation", "Flashbang", "Smoke"][utility] + " · " + label("frag").text });
     } else if (name === "ability" && down) {
@@ -321,6 +336,7 @@ export function createLive(host) {
   }
   function pause(auto = false) {
     if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
+    lobby.useDevice(input.device,input.family);
     host.playing?.(false); sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
   }
   // Chat and voice ------------------------------------------------------------
@@ -333,7 +349,7 @@ export function createLive(host) {
   function voiceLine() { const v = net?.voice; if (!v?.enabled) return null; const who = [...v.speakers.keys()].map(i => match.byId(i)?.name).filter(Boolean); return v.state.speaking ? "You are talking" : who.length ? who.join(", ") + (who.length > 1 ? " are" : " is") + " talking" : "Hold " + label("talk").text + " to talk"; }
   function resume() {
     if (state !== "paused" && state !== "respawn") return; lobby.close(); preview?.dispose(); preview = null; const p = me(); if (p) p.waiting = false;
-    host.playing?.(!net?.spectate && !end && net?.status!=="reconnecting"); sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
+    host.playing?.(!net?.spectate && !end && net?.status!=="reconnecting"); sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.suppressHeld(); acc = 0; if (input.device === "kbm") input.lock();
   }
   function respawnScreen() {
     const p = me(); if (!p || p.alive || match.br || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
@@ -389,6 +405,9 @@ export function createLive(host) {
   function leaveResults() { if (settled < 1.2) return; dropInput(); net?.close?.(); net = null; host.playing?.(false); state = "off"; open("home"); }
 
   // Events -------------------------------------------------------------------
+  let boosting=false;
+  const resultsPad=menuPad(key=>{ if (settled>=1.2) hud.resultsKey(key); },
+    family=>input?.active(family?"gamepad":coarse()?"touch":"kbm",true,family??input.family));
   const context = {}, tickEvents=[];
   const occlusion = soundOcclusion();
   function hear(e, id) {
@@ -411,11 +430,13 @@ export function createLive(host) {
         const ear = theatre.ear, d = Math.hypot(e.x-ear.x, e.y-ear.y, e.z-ear.z);
         if (d < 18 && theatre.world.collision.clear(ear.x, ear.y, ear.z, e.x,e.y,e.z)) fade = Math.max(fade, 3.7 - d*.17);
       }
+      if (e.type==="supplyClaimed" && e.id===id) input?.rumble(.5,.95,175);
+      if (e.type==="hit" && e.id===id && e.zone==="head" && !e.dead) input?.rumble(.23,.94,85);
       if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) input?.rumble(.6, .4, 90); hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
-      else if (e.type === "kill") { if (e.target === id) extra.killer = recap(e,match.byId(e.id),me()); hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
+      else if (e.type === "kill") { if (e.target === id) extra.killer = recap(e,match.byId(e.id),me()); hud.event(e); if (e.id === id && !e.self) e.head?input?.rumble(.45,1,145):input?.rumble(.3,.7,120); }
       else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; extra.killer = null; if (state === "respawn") resume(); }
-      else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
+      else if (e.type === "end") { resultsPad.reset(); host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
           winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       else hud.event(e);
@@ -431,6 +452,7 @@ export function createLive(host) {
       if (!e.alive || !match.enemies(p, e)) continue; const dx = e.x - ex.x, dz = e.z - ex.z, d = Math.hypot(dx, dz); if (d > 60 || d < .5) continue;
       const yaw = wrap(Math.atan2(-dx, -dz) - look.yaw - p.ky), pitch = Math.atan2(e.y + e.height * .68 - ex.y, d) - look.pitch - p.kp, off = Math.hypot(yaw, pitch); if (off > low || !theatre.world.collision.clear(ex.x, ex.y, ex.z, e.x, e.y + e.height * .7, e.z)) continue;
       low = off; best = target; target.yaw = yaw; target.pitch = pitch; target.distance = d;
+      target.rate=(dz*(e.vx-p.vx)-dx*(e.vz-p.vz))/(d*d);
     }
     return best;
   }
@@ -438,6 +460,11 @@ export function createLive(host) {
   // Frame -------------------------------------------------------------------
   function sample(dt, p) {
     hint.vehicle=p.ride??match.fleet.nearby(p); hint.seat=p.ride?p.seat:-1;
+    hint.canOpen=match.br && !!match.nearDrop(p);
+    hint.chute=p.chute; hint.banked=p.banked;
+    const turbo=p.ride?.boost && !p.seat;
+    if (turbo && !boosting) input.rumble(.72,.28,160);
+    boosting=turbo;
     const g = p.guns[p.gun].stats; hint.ads = p.ads; hint.scoped = g.scoped && p.ads > .6; hint.slot = slot>=0?slot:p.knife?2:p.gun; hint.target = input.device === "kbm" ? null : assistTarget(p);
     held = input.sample(dt, hint);
     vehicle=held.vehicle||vehicle;
@@ -469,7 +496,11 @@ export function createLive(host) {
       preview?.update(dt); theatre.render(net ? dt : 0, { alpha: 1, look, mode: "play" }); return;
     }
     const p = me(), playing = state === "match";
-    if (playing && input && p?.alive && !net?.spectate && !tools?.busy) sample(dt,p);
+    if (playing && !end && input && p?.alive && !net?.spectate && !tools?.busy) {
+      sample(dt,p);
+      if (state!=="match") return;
+      if (tools?.busy) { held=REST; latch=vehicle=0; slot=streak=-1; }
+    }
     else { held=REST; latch=vehicle=0; slot=streak=-1; }
     theatre.hands.inspect(playing && !end && !net?.spectate && p,held);
     // The last moment plays out in slow motion, then the board stays up.
@@ -482,8 +513,9 @@ export function createLive(host) {
         end.received=true;
       }
       end.next=Math.max(0,Math.ceil(BREAK_SECONDS-settled));
-      if (end.editable && ((!net && !end.next) || (settled>1 && latch&4 && input?.device==="gamepad"))) { again(); return; }
-      if (settled>1 && latch&16 && input?.device==="gamepad") { leaveResults(); return; }
+      if (end.editable && !net && !end.next) { again(); return; }
+      resultsPad();
+      if (state!=="match") return;
       latch=0;
     }
     if (!end) {
@@ -524,7 +556,7 @@ export function createLive(host) {
       const { createFpsLobby } = await load();
       if (browser) return servers(options);
       if (state === "off") return;
-      browser = createFpsLobby({ root, account: host.account, storage: host.storage, url,
+      browser = createFpsLobby({ root, account: host.account, storage: host.storage, url, onDevice:lobby.useDevice,
         onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => {
           rallying = false; if (state !== "lobby") return;
           lobby.open("home"); if (missed) lobby.update({ status: missed }); missed = "";

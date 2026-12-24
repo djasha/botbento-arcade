@@ -9,7 +9,7 @@ import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
 import { ACHIEVEMENT_XP, CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
 import { isBattle, squads, defaultSquad, screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
-import { bindings as defaults } from "./input.js";
+import { bindings as defaults, padRanges, padChoices, padLabel, badge, menuPad, navigate } from "./input.js";
 import { glass, mount } from "./ui-style.js";
 import { crest } from "./brand.js";
 
@@ -27,22 +27,33 @@ const groups = {
   ],
   "Gameplay & HUD":[["crosshair","Crosshair",["white","mint","gold","off"]], ["overlay","FPS / ping"], ["numbers","Damage numbers"], ["motion","Reduced motion"],
   ],
-  "Controls & shortcuts": [
-    ["touchSens","Touch sensitivity",.1,5,.05],
-    ["mouse","Mouse sensitivity",.01,20,.01], ["adsMouse","ADS multiplier",.1,2,.05], ["invertY","Invert Y"],
-    ["autoSprint","Always sprint"], ["holdAds","Hold to aim"], ["holdCrouch","Hold to crouch"],
-    ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
-    ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
-  ],
+  "Controls & shortcuts": [],
   "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
   "Account & Privacy": [],
 };
+const controlGroup="Controls & shortcuts";
+const padRow=(id,title)=>[id,title,...(padChoices[id]?[padChoices[id]]:padRanges[id].slice(1))];
+const controlRows={
+  general:[["autoSprint","Always sprint"],["holdAds","Hold to aim"],["holdCrouch","Hold to crouch"],["invertY","Invert Y"]],
+  kbm:[["mouse","Mouse sensitivity",.01,20,.01],["adsMouse","ADS multiplier",.1,2,.05]],
+  gamepad:[
+    padRow("padLayout","Button preset"),padRow("padSens","Horizontal sensitivity"),padRow("padSensY","Vertical ratio"),
+    padRow("padAds","ADS multiplier"),padRow("padCurve","Aim response curve"),padRow("padTurnBoost","Outer turn boost"),
+    padRow("deadzone","Left stick deadzone"),padRow("deadzoneRight","Right stick deadzone"),padRow("assistMode","Aim assist mode"),
+    ["vibration","Vibration"],padRow("padGlyphs","Button icons"),
+  ],
+  touch:[["touchSens","Touch sensitivity",.1,5,.05],["touchScale","Touch controls size",.6,1.6,.05],["autoFire","Touch auto-fire"]],
+};
+const controlTypes={general:"General",kbm:"Mouse & Keyboard",gamepad:"Controller",touch:"Touch"};
+const padTitles={bumperJumper:"Bumper Jumper",stickAndMove:"Stick & Move",xbox:"Xbox",ps:"PlayStation",switch:"Switch"};
+const guide={jump:"Jump",crouch:"Crouch / Slide",melee:"Melee",reload:"Reload / Use",swap:"Swap",sprint:"Sprint",
+  ads:"Aim",fire:"Fire",frag:"Grenade",tactical:"Ping",ability:"Ability",quick:"Loadout",utility:"Cycle / Hold to inspect",streak1:"Use streak",ping:"Ping twice for danger",pause:"Pause"};
 // Every action with a key of its own, in the order a player looks for them.
 const actions = {
   Movement: {forward:"Move forward",back:"Move back",left:"Move left",right:"Move right",sprint:"Sprint",walk:"Walk quietly",jump:"Jump · Climb",crouch:"Crouch · Slide"},
   Combat: {fire:"Fire",ads:"Aim down sights",reload:"Reload",melee:"Melee",swap:"Last weapon",primary:"Primary weapon",secondary:"Secondary weapon",knife:"Knife",
     grenade:"Throw grenade (number key)",frag:"Throw grenade",utility:"Cycle grenade type",ability:"Operator ability",inspect:"Inspect weapon",
-    streak3:"UAV · 3 eliminations",streak1:"Overclock · 5 eliminations",streak2:"Orbital Strike · 7 eliminations"},
+    streak1:"UAV · 3 eliminations",streak2:"Overclock · 5 eliminations",streak3:"Orbital Strike · 7 eliminations"},
   "Squad & voice": {ping:"Tactical ping",talk:"Push to talk",mute:"Mute microphone",deafen:"Deafen voice chat",radio:"Tactical radio",chat:"All chat",teamChat:"Team chat"},
   "Match & menus": {quick:"Quick loadout · Field supply loadout",scoreboard:"Scoreboard",help:"In-game help",pause:"Pause menu"},
 };
@@ -70,7 +81,7 @@ const metrics = [
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const groupLabel = {Graphics:"Graphics","Gameplay & HUD":"Gameplay","Controls & shortcuts":"Controls","Audio & voice":"Audio","Account & Privacy":"Account"};
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(key==="group"?groupLabel[s]:cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
-const pretty = (key,v) => ["scale","sharpness","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
+const pretty = (key,v) => ["scale","sharpness","master","sfx","touchScale","deadzone","deadzoneRight","padTurnBoost","padSensY","padAds"].includes(key) ? Math.round(v*100)+"%" : String(v);
 const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 
 const shortPart = { iron:"Iron", holo:"Red dot", reflex:"2×", scope:"Scope", acog:"ACOG",
@@ -174,7 +185,25 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     }
     return rules;
   }
-  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held=null, repeat=0;
+  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview;
+  const fallback=globalThis.matchMedia?.("(pointer: coarse)").matches?"touch":"kbm";
+  let device=fallback, family="xbox", control=device;
+  const glyph=action=>`<kbd data-pad-key="${action}"></kbd>`;
+  function paintPad() {
+    el.dataset.device=device;
+    for (const node of el.querySelectorAll("[data-pad-key]")) badge(node,padLabel(node.dataset.padKey,settings(),family));
+  }
+  function useDevice(next,detected=family) {
+    if (device===next && family===detected) return;
+    device=next; family=detected;
+    paintPad();
+    on.device?.(next,family);
+  }
+  const legend=()=>`<footer class="pad-legend"><span>${glyph("select")} Select</span><span>${glyph("back")} Back</span>
+    <span>${glyph("bumper")} ${glyph("frag")} Tabs</span>${previewArea()?`<span>${glyph("rightStick")} Rotate</span>`:""}
+    ${screen==="home" && !rulesOpen?`<span>${glyph("swap")} ${friends().length?"Ready":"Rules"}</span><span>${glyph("reload")} Play</span>`:""}</footer>`;
+  const previewArea=()=>!rulesOpen && !editing && ["home","loadout","respawn"].includes(screen);
+
   el.addEventListener("change",e=>{
     if (!e.target.dataset.rule) return;
     state.rules=readRules(el);
@@ -367,7 +396,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       const list=looks.map(l=>typeof l==="string"?choice(l):l);
       const chosen=list.find(l=>l.id===(inspected??profile.look))||list[0];
       title=chosen?.name;
-      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)} · ${esc(abilities[chosen.id])}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, press E for your ability and X to cycle grenades.</small></div>`;
+      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)} · ${esc(abilities[chosen.id])}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, use your ability and cycle grenades with the controls shown on your HUD.</small></div>`;
       tools=roster(chosen);
     } else {
       title=WEAPONS[id].name;
@@ -413,23 +442,36 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const s=settings();
     if(group==="Account & Privacy") return `<section class="panel preferences account"><h2>Settings</h2>
       ${tabs("group",Object.keys(groups),group)}${privacyPanel()}</section>`;
-    const shortcuts=group==="Controls & shortcuts"?Object.entries(actions).map(([title,list])=>`<h3>${esc(title)}</h3>`+Object.keys(list).map(action=>btn("bind:"+action,
-      `<span>${esc(actionName(action))}</span><kbd>${binding===action?"Press a key…":esc(keyOf(action))}</kbd>`,"setting")).join("")).join("")+shortcutList() :
+    const controls=group===controlGroup;
+    const subTabs=controls?'<div class="tabs control-types">'+Object.entries(controlTypes).map(([id,title])=>
+      btn("control:"+id,esc(title),"",'aria-pressed="'+(control===id)+'"')).join("")+'</div>':"";
+    const shortcuts=controls && control==="kbm"?Object.entries(actions).map(([title,list])=>`<section><h3>${esc(title)}</h3>`+Object.keys(list).map(action=>btn("bind:"+action,
+      `<span>${esc(actionName(action))}</span><kbd>${binding===action?"Press a key…":esc(keyOf(action))}</kbd>`,"setting")).join("")+"</section>").join("")+"<section>"+shortcutList()+"</section>" :
       "";
-    const rows=groups[group].map(([key,title,min,max,step])=>{
+    const rows=(controls?controlRows[control]:groups[group]).map(([key,title,min,max,step])=>{
         const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
         if(Array.isArray(min)) {
-          const choices=key==="aa"?min.map(id=>choice(id,({smaa:"SMAA",msaa:"MSAA 4×"})[id])):options(min);
+          const choices=key==="aa"?min.map(id=>choice(id,({smaa:"SMAA",msaa:"MSAA 4×"})[id])):min.map(id=>choice(id,padTitles[id]));
           return cycle(key,title,choices,key==="aa" && typeof val==="boolean" ? (val?"auto":"off") : val,v=>s[key]=v);
         }
         if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
         return `<label class="setting">${title}<input type="range" min="${min??0}" max="${max??1}" step="${step??.01}" value="${Number(val)}" data-range="${key}"><output>${esc(pretty(key,val))}</output></label>`;
       }).join("");
-    const resets='<div class="bz-resets">'+(shortcuts?btn("reset:controls","Reset Controls to Default"):"")+
-      btn("reset:all",confirmUntil>Date.now()?"Confirm reset of all settings":"Reset All Settings to Default","loss")+"</div>";
+    const allReset=
+      btn("reset:all",confirmUntil>Date.now()?"Confirm reset of all settings":"Reset All Settings to Default","loss");
+    const resets='<div class="bz-resets">'+(!controls || control==="general"?allReset:control==="gamepad"?
+      btn("reset:controller","Reset Controller Defaults"):control==="touch"?btn("reset:touch","Reset Touch Defaults"):
+      btn("reset:keys","Reset Keybindings")+btn("reset:controls","Reset Controls to Default")+allReset)+"</div>";
+    if (controls) {
+      const layout=control==="gamepad"?`<aside class="pad-guide"><h3>Button layout</h3>
+        ${Object.entries(guide).map(([id,title])=>`<div>${glyph(id)}${title}</div>`).join("")}</aside>`:"";
+      return `<section class="panel preferences controls-panel" data-control="${control}"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}${subTabs}
+        <div class="control-body"><div class="control-rows">${rows}</div>${layout}</div>
+        ${shortcuts?`<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small><div class="key-groups">${shortcuts}</div>`:""}${resets}</section>`;
+    }
     return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
       ${group==="Gameplay & HUD"?setupRules(s,matchRules()):group==="Graphics"?btn("fullscreen","Fullscreen · Alt+Enter","setting")+cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v):""}
-      ${resets}${shortcuts?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}${shortcuts}</section>`;
+      ${resets}${rows}</section>`;
   }
   function career() {
     const {rank,into,need}=rankOf(profile.xp),s=profile.stats;
@@ -477,6 +519,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${accountPill()}${paused?`<span class="rank">${emblem(rank)}${rank}</span>`:careerBtn}</nav>`;
     const content=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     el.innerHTML=rulesOpen?'<div inert class="behind-rules">'+content+'</div>'+ruleDialog():content;
+    if (screen!=="loading") el.insertAdjacentHTML?.("beforeend",legend());
+    paintPad();
     for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
     const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
@@ -488,13 +532,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       else roster.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
     }
     syncPreview();
-    const activeTab=el.querySelector(".preferences .tabs [aria-pressed=true]");
-    if (activeTab) {
+    for (const activeTab of el.querySelectorAll(".preferences .tabs [aria-pressed=true]")) {
       const strip=activeTab.parentElement;
       strip.scrollLeft=activeTab.offsetLeft+(activeTab.offsetWidth-strip.clientWidth)/2;
     }
     const focus=key&&[...controlsRoot().querySelectorAll(controls)].find(n=>n.dataset.do===key);
-    (focus||el.querySelector(".rule-dialog select")||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
+    (focus||el.querySelector(".rule-dialog select")||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main")?.querySelector("button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
     const field=typing&&el.querySelector('[data-field="'+typing.dataset.field+'"]');
     if (field) { field.value=typing.value; field.focus({preventScroll:true}); field.setSelectionRange(typing.selectionStart,typing.selectionEnd); }
     muster();
@@ -540,7 +583,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         }
         confirmUntil=0;
         if (id==="all") { state.rules={}; battleCount="auto"; squadSize=undefined; }
-        profile.settings=resetSettings(profile.settings,id==="controls");changed();
+        profile.settings=resetSettings(profile.settings,id==="controls"?true:id==="all"?false:id);changed();
         status(id==="all"?"All settings restored":"Controls restored");
         break;
       case "char": if(state.room.length<64) state.room+=id; break;
@@ -561,7 +604,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "account": screen="settings"; group="Account & Privacy"; break;
       case "connect": case "sync": case "disconnect": case "chat": return on.account?.(op);
       case "copyFriend": queue="online"; return copy();
-      case "page": inspected=null; editing=false; screen=id; render(); return;
+      case "page": inspected=null; editing=false; screen=id; if (id==="settings" && group===controlGroup) control=device; render(); return;
       case "queue": queue=id; if(queue==="local" && !MODES[state.mode]) state.mode="tdm"; break;
       case "slot": inspected=null; slot=id; category=null; pane="guns"; break;
       case "pane": pane=id; break;
@@ -578,7 +621,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         if(!owns(id,profile)) return;
         profile.loadout.camos[profile.loadout[slot]]=id; changed(true); break;
       case "awards": filter=id; break;
-      case "group": group=id; break;
+      case "group": group=id; if (group===controlGroup) control=device; break;
+      case "control": control=id; break;
       case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team","squadSize"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
@@ -595,7 +639,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "play": return on.play({mode,map,rules:matchRules()});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }
-    if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
+    if(screen) { render(true);
+      if (op==="group" || op==="control") el.querySelector("main")?.scrollTo?.(0,0);
+      if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
   }
   /** Takes over whatever is typed in the name field. */
   function keepName() {
@@ -632,6 +678,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       else act(paused?"page:pause":"page:home");
       return;
     }
+    if(n?.tagName==="SELECT") return navigate(controlsRoot(),key);
     if(key==="Enter") {
       if(n.matches("[data-field=room]")) { editing=true; render(); }
       else if(el.contains(n)) n.click();
@@ -651,15 +698,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         area.scrollBy(0,key==="ArrowDown"?100:-100); return;
       }
     }
-    const list=[...controlsRoot().querySelectorAll(controls)], dir=left||key==="ArrowUp"?-1:1;
-    const pos=o=>{const r=o.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]};
-    const [x,y]=pos(n);
-    let best=Infinity,target;
-    for(const o of list) {
-      const [a,b]=pos(o),along=(horizontal?a-x:b-y)*dir,across=Math.abs(horizontal?b-y:a-x);
-      if(along>3&&along+across*2<best) { target=o; best=along+across*2; }
-    }
-    (target||list[(list.indexOf(n)+dir+list.length)%list.length])?.focus();
+    navigate(controlsRoot(),key);
   }
   function rebind(code) {
     if(reserved.test(code)) return status(code+(code==="F11"?" is for fullscreen":" picks a loadout slot")+". Choose another key.");
@@ -667,7 +706,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(other&&other!==binding) { keys[other]=keys[binding]; status("Swapped with "+actionName(other)); }
     keys[binding]=code; settings().keys=keys; binding=null; changed(); render(true);
   }
+  el.onpointermove=e=>{if (e.pointerType==="mouse" && (e.movementX || e.movementY)) useDevice("kbm");};
   el.onpointerdown=e=>{
+    useDevice(e.pointerType==="touch"?"touch":"kbm");
     pressed=e.target;
     if(binding&&e.pointerType==="mouse"&&e.target.closest("button")?.dataset.do==="bind:"+binding) {
       e.preventDefault(); rebind("Mouse"+e.button);
@@ -676,6 +717,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   el.oncontextmenu=e=>e.preventDefault();
   function keyboard(e) {
     if(!screen||e.isComposing||e.metaKey||e.ctrlKey&&!binding) return;
+    useDevice("kbm");
     e.stopPropagation();
     // One press takes one step back. A held key would close the rules, then the page, then resume the match.
     if(e.key==="Escape"&&e.repeat) { e.preventDefault(); return; }
@@ -697,23 +739,60 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       e.preventDefault(); move(e.key);
     }
   }
+  function padKey(key) {
+    if (screen==="loading") return;
+    if (key==="Start" && paused) return on.resume();
+    if (rulesOpen || editing || binding || naming) {
+      if (binding && key!=="Escape") return;
+      if (naming && key==="Escape") { naming=false; render(true); return; }
+      return move(key);
+    }
+    const dir=key.endsWith("Prev")?-1:1;
+    function cycleTab(op,choices,value) {
+      const next=choices[(choices.indexOf(value)+dir+choices.length)%choices.length];
+      const tab=el.querySelector('[data-do="'+op+':'+next+'"]');
+      // A real click also focuses the selected attachment in the 3D preview.
+      if (tab?.click) tab.click(); else act(op+":"+next);
+      if (op!=="page") el.querySelector('[data-do="'+op+':'+next+'"]')?.focus();
+    }
+    const smith=screen==="loadout" || screen==="respawn";
+    if (key==="Prev" || key==="Next") {
+      if (!document.activeElement?.closest?.("nav")) {
+        if (screen==="settings") return cycleTab("group",Object.keys(groups),group);
+        if (smith) return cycleTab("slot",["primary","secondary","operator"],slot);
+      }
+      return cycleTab("page",paused?["pause","loadout","settings"]:["home","loadout","settings","career"],screen);
+    }
+    if (key==="InnerPrev" || key==="InnerNext") {
+      if (screen==="home") return cycleTab("queue",["local","online"],queue);
+      if (screen==="settings" && group===controlGroup) return cycleTab("control",Object.keys(controlTypes),control);
+      if (smith && slot!=="operator") return cycleTab("pane",["guns","parts","finishes"],pane);
+      if (screen==="career") return cycleTab("awards",["all","unlocked","in progress"],filter);
+      return;
+    }
+    if (key==="Rules" && screen==="home") return act(friends().length?"ready":"rules");
+    if (key==="Quick") {
+      if (screen==="home" && (queue==="local" || state.online)) return act(queue==="local"?"play":"online");
+      if (screen==="settings") {
+        const reset=el.querySelector(".bz-resets button");
+        if (reset) { reset.focus(); act(reset.dataset.do); }
+        return;
+      }
+    }
+    move(key);
+  }
+  const poll=menuPad(padKey,f=>useDevice(f?"gamepad":fallback,f??family),(x,y)=>{
+    if (previewArea()) on.stick?.(x,y);
+  });
   function pad(t) {
     raf=requestAnimationFrame(pad);
-    let p;
-    try { p=navigator.getGamepads?.().find(Boolean); } catch { cancelAnimationFrame(raf); return; }
-    if(!p) { held=""; return; }
-    const down=i=>p.buttons[i]?.pressed;
-    const key=down(1)?"Escape":down(0)?"Enter":down(12)||p.axes[1]<-.6?"ArrowUp":down(13)||p.axes[1]>.6?"ArrowDown":
-      down(14)||p.axes[0]<-.6?"ArrowLeft":down(15)||p.axes[0]>.6?"ArrowRight":"";
-    // A button still down from the match, or from the last menu, is not a press here.
-    if(held===null) { held=key; return; }
-    if(key&&(held!==key||key.startsWith("Arrow")&&t>=repeat)) { repeat=t+(key===held?115:360); move(key); }
-    held=key;
+    if (screen!=="loading") poll(t);
   }
   function open(name="home") {
-    if(!screen) { window.addEventListener("keydown",keyboard,true); held=null; raf=requestAnimationFrame(pad); }
+    if(!screen) { window.addEventListener("keydown",keyboard,true); poll.reset(); raf=requestAnimationFrame(pad); }
     clearTimeout(toastTimer); state.status="";
     screen=name; editing=rulesOpen=naming=false; asking=0;
+    if(name==="settings" && group===controlGroup) control=device;
     if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
     paused=name==="pause"||name==="respawn"; binding=null;
     el.hidden=false; render();
@@ -744,7 +823,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   /** Full-screen card while a match is prepared: { map, mode }. */
   function load(next) { trip=next; open("loading"); }
-  return {el,open,close,update,load,
+  return {el,open,close,update,load,useDevice,get device(){return device;},get family(){return family;},
     get screen() { return screen; }, get team() { return isBattle(state.mode)?0:state.team; },
     dispose(){close(); el.remove();}};
 }

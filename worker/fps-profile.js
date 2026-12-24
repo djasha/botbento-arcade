@@ -1,15 +1,16 @@
 import { choices, screens } from "../src/games/blockzero/rules.js";
 import { privacyOf, privacyRules } from "../src/games/blockzero/privacy.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
-import { bindings } from "../src/games/blockzero/input.js";
+import { bindings, cleanKeys, controllerSettings, padChoices, padRanges } from "../src/games/blockzero/input.js";
 import { validBuild, validOperator, GL40 } from "./fps-protocol.js";
 
 // Private, self-reported cloud saves. Never use these counters to award a
 // verified leaderboard score or use the cosmetic badge for authorization.
+const {padSens:gamepad,...padDefaults}=controllerSettings();
 const initial = {
   displayName:"Operator",badge:"",xp:0,rank:1,kills:0,deaths:0,wins:0,builds:[],
   operatorId:0,skins:{},achievements:[],
-  settings:{...privacyOf(),fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",aa:"auto",sharpness:.3,scale:1,audio:1}
+  settings:{...privacyOf(),fov:90,mouse:1,gamepad,touch:1,...padDefaults,keybinds:{},graphics:"auto",aa:"auto",sharpness:.3,scale:1,audio:1}
 };
 // Lane A career IDs. A selected finish must have its achievement in the
 // merged save. Keep the wire IDs stable when display names change.
@@ -23,7 +24,9 @@ const settingsRules={
   difficulty:x=>choices.difficulty.includes(x), botCount:x=>choices.botCount.slice(0,24).includes(x),
   ...privacyRules,
   fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
-  gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
+  ...Object.fromEntries(Object.entries(padRanges).map(([k,[,min,max]])=>[k==="padSens"?"gamepad":k,x=>inRange(x,min,max)])),
+  ...Object.fromEntries(Object.entries(padChoices).map(([k,values])=>[k,x=>values.includes(x)])),
+  vibration:x=>typeof x==="boolean",audio:x=>inRange(x,0,1),
   aa:x=>typeof x==="boolean" || ["auto","off","smaa","msaa"].includes(x),
   scale:x=>inRange(x,.5,1), sharpness:x=>inRange(x,0,1), sfx:x=>inRange(x,0,1),
   adsMouse:x=>inRange(x,.1,2), touchSens:x=>inRange(x,.1,5), autoSprint:x=>x===null || typeof x==="boolean",
@@ -39,6 +42,11 @@ const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new 
 export function mergeProfile(current,patch) {
   if (!object(patch)) return null;
   const next=structuredClone({...initial,...current,settings:{...initial.settings,...current?.settings}});
+  const old=current?.settings;
+  if (old && old.padCurve==null) {
+    const {padSens,...rest}=controllerSettings({...old,padSens:old.gamepad*5});
+    Object.assign(next.settings,rest,{gamepad:padSens,keybinds:cleanKeys(old.keybinds,true)});
+  }
   // Resolve achievements first regardless of the order of PATCH fields.
   if (Object.hasOwn(patch,"achievements")) {
     const ids=patch.achievements;
@@ -65,6 +73,8 @@ export function mergeProfile(current,patch) {
         if (!Object.hasOwn(settingsRules,setting) || !settingsRules[setting](v)) return null;
         next.settings[setting]=setting==="keybinds" && Object.keys(v).length?{...next.settings.keybinds,...v}:v;
       }
+      if ("assistMode" in value) next.settings.assist=value.assistMode!=="off";
+      else if ("assist" in value) next.settings.assistMode=value.assist?"dynamic":"off";
       if (!settingsRules.keybinds(next.settings.keybinds)) return null;
     } else if (key==="builds") {
       if (!Array.isArray(value) || value.length>12 || !value.every(b=>object(b) &&
