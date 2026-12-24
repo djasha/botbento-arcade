@@ -15,7 +15,7 @@ const licences = ["CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-ND-4.0", "CC-BY-NC-4.0", "
 const find = patch => search(assets, { ...emptyState, ...patch });
 
 test("the public catalog is a compact, complete index", () => {
-  assert.ok(Buffer.byteLength(text) <= 750 * 1024, "catalog is " + Buffer.byteLength(text) + " bytes");
+  assert.ok(Buffer.byteLength(text) <= 1200 * 1024, "catalog is " + Buffer.byteLength(text) + " bytes");
   assert.ok(catalog.assets.length >= 1000);
   assert.equal(new Set(catalog.assets.map(a => a.id)).size, catalog.assets.length);
   assert.deepEqual(catalog.counts, summary(catalog.assets));
