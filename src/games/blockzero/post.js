@@ -35,7 +35,15 @@ const sunQuad = /* glsl */`uniform sampler2D t;uniform vec4 uSunScreen;uniform f
       vSun*=.1111;
     }}`;
 
-export function createPost({ renderer, camera, scenes, high, settings, lighting }) {
+export function createPost({ renderer, camera, scenes, high, settings, lighting, pacePreview = false }) {
+  // Don't build a backlog of blurred lobby frames while the user is connecting.
+  // Poll once, never block the UI. Matches and one-off stills draw normally.
+  const gl = pacePreview ? renderer.getContext() : null;
+  let previewFence = null;
+  function releasePreview() {
+    if (previewFence) gl.deleteSync(previewFence);
+    previewFence = null;
+  }
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   const samples = () => resolveAA(settings, high) === "msaa" ? Math.min(4, renderer.capabilities.maxSamples) : 0;
@@ -160,6 +168,7 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
   const size = new THREE.Vector2(), view = new THREE.Vector4();
   // Canvas and buffer sizes are read here only. Reading them while drawing makes the browser lay out the page again.
   function resize(width, height) {
+    releasePreview();
     css = width ?? renderer.domElement?.clientWidth ?? 0; tall = height ?? renderer.domElement?.clientHeight ?? 0;
     renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
     let w = target.width, h = target.height;
@@ -188,6 +197,10 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
   }
   function draw() {
     if (draw.warming) return;
+    if (previewFence) {
+      if (draw.overlay?.soft && gl.clientWaitSync(previewFence, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+      releasePreview();
+    }
     renderer.info.reset(); renderer.autoClear = false;
     renderer.setRenderTarget(ao?.source ?? target); renderer.clear();
     renderer.render(scenes.world, camera);
@@ -221,6 +234,7 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     u.t.value = (resolved ?? target).texture; u.b.value = glow ? chain[0].texture : null; u.uBloom.value = glow ? .19 : 0;
     aim(glow);
     pass(grade, null);
+    if (gl?.fenceSync && draw.overlay?.soft) previewFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
   resize(); configure();
   // Canvas size in CSS pixels as of the last resize, and the bloom steps held right now.
@@ -231,5 +245,5 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       const cap = dprCaps[settings.graphics] ?? dprCaps.auto;
       return scale * share * Math.min(window.devicePixelRatio || 1,cap);
     },
-    dispose() { smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { releasePreview(); smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

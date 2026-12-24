@@ -307,6 +307,37 @@ function withWindow(t) {
   t.after(() => { delete globalThis.window; delete globalThis.Image; });
 }
 
+test("the animated lobby keeps just one GPU frame in flight without stalling aim, resize or disposal", t => {
+  withWindow(t);
+  const { renderer } = screen(), scenes = { world: {}, hands: { visible: false } };
+  let frames = 0, issued = 0, ready = false;
+  const released = [];
+  renderer.log = scene => { if (scene === scenes.world) frames++; };
+  renderer.getContext = () => ({
+    SYNC_GPU_COMMANDS_COMPLETE: 10, TIMEOUT_EXPIRED: 20,
+    fenceSync(type, flags) { assert.deepEqual([type, flags], [10, 0]); return ++issued; },
+    clientWaitSync(sync, flags, timeout) {
+      assert.deepEqual([sync, flags, timeout], [issued, 0, 0]);
+      return ready ? 1 : 20;
+    },
+    deleteSync(sync) { released.push(sync); },
+  });
+  const options = { renderer, scenes, settings: { graphics: "low", aa: "auto", bloom: false }, high: false };
+  const preview = { x: 0, y: 0, width: 256, height: 180, scene: {}, soft: true };
+  const post = createPost({ ...options, pacePreview: true });
+  post.overlay = preview;
+  post(); post(); post(); assert.equal(frames, 1);
+  ready = true; post(); assert.equal(frames, 2);
+  ready = false; post.resize(); post(); assert.equal(frames, 3);
+  post.overlay = null; post(); assert.equal(frames, 4);
+  post.overlay = preview; post(); post.dispose();
+  assert.deepEqual(released, [1, 2, 3, 4]);
+  const match = createPost(options);
+  match.overlay = preview;
+  match(); match(); match.dispose();
+  assert.deepEqual([frames, issued], [7, 4]);
+});
+
 test("bloom holds exactly the steps in use and every preset cleans up after itself", t => {
   withWindow(t);
   const scenes = { world: {}, hands: { visible: true }, handsCamera: {} };

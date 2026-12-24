@@ -170,10 +170,10 @@ export function createLive(host) {
   function regroup(room, map, mode, invited = false) { lobby?.update({ queue: "online", room, map, mode, invited }); }
 
   // Lobby -----------------------------------------------------------------
-  const list = maps().map(m => ({ ...m, preview: null }));
+  const list = maps().map(({preview: file, ...m}) => ({...m, file, preview: null}));
   function mountLobby() {
     if (lobby) return;
-    lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
+    lobby = createLobby(root, { profile: data, portable: !canStream(), maps: list, looks: LOOKS, label, on: {
       play: start, resume, voice, account, stick:(x,y)=>preview?.stick(x,y),
       device:(next,family)=>input?.active(next,true,family), frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
@@ -211,7 +211,14 @@ export function createLive(host) {
           painted().then(() => { if (state === "lobby") host.preload?.(); });
         });
       }
-      for (const m of list) { const file = maps().find(x => x.id === m.id)?.preview; if (file) fetch(fileUrl("maps/" + m.id + "/" + file)).then(r => r.ok ? r.blob() : null).then(b => { if (b && lobby) { m.preview = URL.createObjectURL(b); lobby.update({ maps: list }); } }, () => {}); }
+      for (const m of list) {
+        if (!m.file) continue;
+        fetch(fileUrl("maps/" + m.id + "/" + m.file)).then(r => r.ok ? r.blob() : null).then(blob => {
+          if (!blob || !lobby) return;
+          m.preview = URL.createObjectURL(blob);
+          lobby.previewReady(m);
+        }, () => {});
+      }
     });
   }
   let preset;

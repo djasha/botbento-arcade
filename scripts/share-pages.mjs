@@ -186,6 +186,7 @@ ${shots ? '<section id="views"><h2>Inside the game</h2><div class="grid">'+shots
   await writeFile(new URL(file, directory), html);
   pages.push({url, priority:"0.7", updated:item.releasedAt});
 }
+pages.push({ url: absolute("library.html"), priority: "0.7" });
 await writeFile(new URL("sitemap.xml",directory),'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
   pages.map(({url,priority,updated})=>'<url><loc>'+esc(url)+'</loc><lastmod>'+(updated||lastmod)+'</lastmod><priority>'+priority+'</priority></url>').join("\n")+'\n</urlset>\n');
 
@@ -199,6 +200,8 @@ const llmsLines = [
   "- Machine-readable JSON catalog: " + absolute("artifacts/manifest.json"),
   "- Live releases & changelogs feed: " + absolute("releases/catalog.json"),
   "- XML Sitemap: " + absolute("sitemap.xml"),
+  "- Searchable 3D asset library (third-party models, per-asset licences): " + absolute("library.html"),
+  "- 3D asset library JSON, with direct Objaverse GLB links: " + absolute("library/catalog.json"),
   "- BotBento Public Projects & Arcade Gallery: https://app.botbento.com/arcade",
   "- BotBento Instant Tools: https://app.botbento.com/tools",
   "- Open source repository (MIT): https://github.com/djasha/botbento-arcade",

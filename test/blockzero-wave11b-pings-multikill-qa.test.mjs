@@ -323,6 +323,12 @@ test("packed game inflates in CPU Chromium, opens both lobbies and hands the fin
     assert.deepEqual(info.slice(0,2),["gzip","lobby"]);
     assert.match(info[2],/SwiftShader/);
     const click=id=>page.click('[data-do="'+id+'"]');
+    assert.equal(await page.locator('[data-do="connect:nav"]').count(),0);
+    await click(mobile?"queue:online":"account");
+    const online=page.locator(".account-actions a");
+    assert.equal(await online.getAttribute("href"),"https://arcade.botbento.com/blockzero.html");
+    assert.equal(await online.getAttribute("rel"),"noopener noreferrer");
+    assert.equal(await page.locator('[data-do="connect"]').count(),0);
     await click("page:settings"); await click("group:Controls & shortcuts");
     const binding=page.locator('[data-do="bind:ping"] kbd');
     await click("bind:ping"); await page.keyboard.press("p");

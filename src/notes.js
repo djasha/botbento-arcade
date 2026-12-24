@@ -40,6 +40,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "A quicker lobby", "Connect to BotBento while the arenas load. Map previews keep your selection in place, and Quick Play fits on smaller phones."),
     n("2026-12-24", "Tactical vehicle HUD, sky-reflected hypercar/gunship lighting and smooth transitions", "Added a sharp glass HUD for the Terzo Millennio (km/h, nitro, hull, seats) and Mi-24 Hind (altitude, climb, grav-chute bailout), tuned sky-reflection lighting and full-wheel spinning on both vehicles while halving Lamborghini draw calls, replaced lobby/match white flashes with smooth dark fades, and brightened lobby arena cards."),
     n("2026-12-24", "20 photorealistic operators, fixed preview faces and BR-only crowds", "Added six new Vanguard specialists (Layla, Ghost, Karim, Sora, Dante and Maya) for 20 total operators, fixed 3D studio face textures and regenerated all matching portrait cards, kept street crowds exclusively in Battle Royale and Resurgence, and improved lobby sign-in and crisp display scaling."),
     n("2026-12-24", "Photorealistic Frost Station & Olive Citadel + faster Neo Rebirth", "Upgraded Frost Station and Olive Citadel with 2K Poly Haven photographic snow, weathered bunker steel, limestone masonry, carved cobbles, tatreez market canopies, woven linen flags and HDR skies at 43–63 draw calls, and batched Neo Rebirth down from 139 to 81 draw calls with zero visual loss."),

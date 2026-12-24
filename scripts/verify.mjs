@@ -90,9 +90,11 @@ export function verifyApp(files) {
     }
   }
   visit("index.html");
+  visit("library.html");
+  assert(files.get("library/catalog.json")?.length, "Missing the asset library catalog");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
   const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
-  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length*2+1+previews.length);
+  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length*2+2+previews.length);
   for (const project of previews) {
     const file = "showcase-" + project.id + ".html";
     visit(file);
