@@ -27,7 +27,6 @@ const css = `
 .bk .bk-play{position:absolute;top:calc(var(--top) + 6px);left:0}
 .bk .bk-strip{position:absolute;left:50%;bottom:var(--bottom);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:6px;width:max-content;max-width:calc(100vw - 32px)}
 .bk .bk-tips{display:flex;flex-direction:column;gap:4px;padding:7px 14px;border-radius:19px;background:#312643eb;color:#fff7df;font-size:13px;font-weight:620;box-shadow:0 3px 0 #1d172a;min-width:0}
-.stage:has(.bk) #rivals .coop-seats{flex-direction:column;align-items:flex-start}
 .bk .bk-tips p{margin:0;display:flex;align-items:center;justify-content:center;gap:5px 12px;flex-wrap:wrap;line-height:1.3}
 .bk .bk-tips span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .bk .bk-tips b{font-size:12px;color:#ffca4d;min-width:19px}
