@@ -21,11 +21,18 @@ export default defineConfig({
           groups: [
             { name: "three-core", test: /three[\\/]build[\\/]three\.core/ },
             { name: "three-renderer", test: /three[\\/]build[\\/]three\.module/ },
+            // Block Zero opens as one page but ships in parts: its scenery, its sound and
+            // the rest. Take only these files. Loaders and rules they share with other
+            // pages stay where they are, or the home page would have to fetch them.
+            { name: "blockzero-world", includeDependenciesRecursively: false,
+              test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance)\.js$/ },
+            { name: "blockzero-audio", includeDependenciesRecursively: false,
+              test: /blockzero[\\/](?:audio|sfx-bank|sfx-space)\.js$/ },
           ],
         },
       },
     },
-    chunkSizeWarningLimit: 620,
+    chunkSizeWarningLimit: 550,
     target: "es2022",
   },
 });

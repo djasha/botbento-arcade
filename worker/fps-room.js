@@ -548,7 +548,7 @@ export class FpsRoom {
     const match=codePattern.exec(path);
     const policy=JSON.parse(request.headers.get("X-Fps-Policy")||"null");
     if (!match) return new Response("Invalid room",{status:404});
-    if (!this.map || (this.ended && !this.clients.size) || (this.idleSince!=null && this.now()-this.idleSince>=IDLE))
+    if (!this.map || (this.ended && !this.clients.size && !this.reserved()) || (this.idleSince!=null && this.now()-this.idleSince>=IDLE))
       this.configure({map:match[1],mode:match[2],room:match[3],targetPlayers:Number(this.env?.FPS_TARGET)||undefined,
         maxPlayers:Number(this.env?.FPS_MAX)||undefined,
         ...(policy && {...policy,targetPlayers:policy.maxPlayers})});
@@ -565,7 +565,11 @@ export class FpsRoom {
       const dt=1000/(this.rate||HZ);
       let deadline=this.now()+dt;
       const advance=()=>{
-        this.tick();
+        // Nobody could play on, or start the clock again, in a room whose timer died.
+        try { this.tick(); } catch (error) {
+          if (!this.faulty) console.error("Room tick failed",error);
+          this.faulty=true;
+        }
         if (!this.clients.size) return;
         const now=this.now();
         deadline=Math.max(deadline+dt,now-dt*(this.rate?4:1));
@@ -596,7 +600,8 @@ export class FpsRoom {
       if (p.ride) this.fleet.exit(p,true);
       p.socket=null; p.until=this.now()+(leave?0:GRACE);
       p.input.moveX=p.input.moveZ=p.input.buttons=0;
-      p.pendingButtons=0;
+      // A seat asked for just before the line broke is not wanted on the way back.
+      p.pendingButtons=p.vehicle=0;
       p.away=true;
     }
     if (leave) this.expire();
@@ -608,6 +613,17 @@ export class FpsRoom {
       if (this.env && !this.ended && this.sessions.size)
         this.graceTimer=setTimeout(()=>this.expire(),GRACE);
     }
+  }
+  // Is a place still held for somebody whose line dropped?
+  reserved() {
+    const now=this.now();
+    for (const p of this.sessions.values()) if (!p.socket && p.until>now) return true;
+    return false;
+  }
+  // Alive, but away. A room holds this place, so the squad is not beaten yet.
+  absent(test) {
+    for (const p of this.players) if (p.away && p.hp>0 && test(p)) return true;
+    return false;
   }
   expire() {
     const now=this.now();
@@ -771,6 +787,8 @@ export class FpsRoom {
     const p=c.player;
     if (!p || p.socket!==c.socket) return;
     if (data.type===wire.MSG_C2S_RESUME) { p.spare=msg.resumeToken??null; p.resumedAt=this.now(); }
+    // A reloaded page counts its inputs from one again.
+    if (held) p.seq=p.shotSeq=p.ackSeq=0;
     if (next && Object.keys(next).some(k=>next[k]!==p[k])) p.queued=next;
   }
   displayName(c,name) {
@@ -779,7 +797,11 @@ export class FpsRoom {
     return name?.includes("@")?"Operator":name;
   }
   join(c,data) {
-    if (this.ended) return this.disconnect(c.socket,4004,"Match ended");
+    // The break after a match keeps every place. Somebody new can only start the next round.
+    if (this.ended && !(this.rotation && data.type===wire.MSG_C2S_RESUME && this.sessions.has(data.resumeToken))) {
+      if (!this.rotation || this.leader()) return this.disconnect(c.socket,4004,"Match ended");
+      this.rotate();
+    }
     let p;
     if (data.type===wire.MSG_C2S_RESUME) {
       p=this.sessions.get(data.resumeToken);
@@ -821,6 +843,12 @@ export class FpsRoom {
     if (!p) while (this.peer(c.voiceId)) c.voiceId++;
     c.joined=true;
     this.welcome(c);
+    if (this.ended) {
+      this.snapshots();
+      this.send(c,wire.encodePacket({type:wire.MSG_S2C_EVENT,event:E.MATCH_END,actor:this.winner??0,
+        value:Math.max(this.alphaScore,this.bravoScore)}));
+      this.announceNext();
+    }
     this.heartbeat();
   }
   welcome(c) {
@@ -962,7 +990,7 @@ export class FpsRoom {
           (this.br && !managedRoom.test(this.room) && !isBattle(next.mode)) ||
           (!this.br && next.mode==="resurgence" && this.maxPlayers<40) ||
           this.maxPlayers>playerCap(next.map,next.mode) || (c.picks??0)>=32) return;
-      c.picks=(c.picks??0)+1;
+      c.picks=(c.picks??0)+1; c.last=now;
       if (isBattle(next.mode)) next.squadSize??=this.squadSize??defaultSquad(next.mode);
       this.rotation=next;
       if (next.now) this.rotate();
@@ -979,7 +1007,10 @@ export class FpsRoom {
       c.signalStamp=now;
       if (c.signalCredit<0) return this.disconnect(socket,4008,"Signal rate limit");
     } else {
-      c.credit=Math.min(100,c.credit+(now-c.stamp)*.075)-1; c.stamp=now;
+      // A line that stalled delivers everything at once when it recovers. Time spent
+      // silent, up to eight seconds, pays for that. The average stays the same.
+      const earned=Math.min(8000,now-c.stamp)*.075;
+      c.credit=Math.max(earned,c.credit>100?c.credit:Math.min(100,c.credit+earned))-1; c.stamp=now;
       if (c.credit<0) return this.disconnect(socket,4008,"Rate limit");
     }
     if (!c.joined) {
@@ -1043,7 +1074,13 @@ export class FpsRoom {
     const flags=kill ? (!this.first?2:0) | (p.slide?4:0) |
       (distance2(p,q)+(p.y-q.y)**2>35**2?8:0) | (!p.grounded?16:0) | ((p.streak+1)<<5) : 0;
     this.event(E.KILL,p?.id,q.id,flags|+head,seq,null,zone);
-    if (this.br) this.battle.death(q,p,this.serverTick);
+    if (this.br) {
+      // A teammate whose line dropped is still in the match and can be redeployed to.
+      const mates=this.players.filter(m=>m.away && m.hp>0 && m.team===q.team);
+      for (const m of mates) m.away=false;
+      this.battle.death(q,p,this.serverTick);
+      for (const m of mates) m.away=true;
+    }
     if (!kill) return;
     this.first=true;
     p.kills++; p.streak++; p.score+=head?125:100;
@@ -1442,7 +1479,8 @@ export class FpsRoom {
     if (this.br) {
       if (this.dropStart===null) return;
       const last=this.battle.resolve(t);
-      if (last!==undefined) this.finish(last);
+      // The last opponent may only have lost the line. Their place is held for 20 s.
+      if (last!==undefined && !this.absent(p=>p.team!==last)) this.finish(last);
       return;
     }
     if (this.timeLeftSec<=0 && !this.ended) {
@@ -1608,6 +1646,8 @@ export class FpsRoom {
     }
     if (this.ended) {
       if (this.rotation && ++this.over>=BREAK_SECONDS*HZ) this.rotate();
+      // There are no snapshots now. Something still has to keep the lines open.
+      else if (this.rotation && this.over%(2*HZ)===0) this.announceNext();
       return;
     }
     this.fleet.tick(1/HZ);
@@ -1660,6 +1700,9 @@ export class FpsRoom {
       this.map.boxes.splice(this.map.boxes.indexOf(box),1);
     }
     this.timeLeftSec=!this.br && this.terms.minutes===0?65535:this.terms.seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
+    // Wait for the only teammate left while their place is held.
+    if (this.br) for (const p of this.players) if (p.redeployAt && p.redeployAt<=this.serverTick && !p.away &&
+        !squadmate(this.players,p) && this.absent(q=>q.team===p.team)) p.redeployAt=p.respawn=this.serverTick+1;
     if (this.br && this.dropStart!==null) this.battle.clock(this.serverTick,this.serverTick-this.dropStart);
     if (this.supplies && this.dropStart!==null) this.supplies.tick(this.serverTick,this.serverTick-this.dropStart);
     this.grenades(); this.launched(); this.objectives();
