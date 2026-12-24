@@ -39,13 +39,15 @@ export async function openGame(id) {
   }
 
   const place = n => `<span class="rank">${n}</span>`;
+  let turn = 0;
   async function board() {
-    const body = $("#board .panel-body"), wanted = level;
+    const body = $("#board .panel-body"), run = ++turn;
     const scores = service && scoreBoard(id + "/" + level, storage, service, x => x, account);
     for (const b of $$("#board [data-seg]")) b.setAttribute("aria-pressed", String(b.dataset.seg === level));
     if (!body.querySelector(".row:not(.ghost)")) body.innerHTML = waiting();
-    const [data, list] = await Promise.all([scores ? scores.read().catch(() => null) : null, friends.on() ? (circle ??= await friends.read().catch(() => null)) : null]);
-    if (wanted !== level) return;
+    const [data, list] = await Promise.all([scores ? scores.read().catch(() => null) : null, circle ?? (friends.known() ? friends.read().catch(() => undefined) : undefined)]);
+    if (run !== turn) return;
+    circle = list;
     const name = scores?.name(), top = data?.rows[0];
     if (level === "standard") stat("top", top ? points(top.score) : "–", top ? esc(top.name) : data ? "Be the first" : "Offline");
     const circleRows = (list?.friends ?? []).filter(f => f.best?.[id]).sort((a, b) => b.best[id] - a.best[id]).slice(0, 5)

@@ -73,7 +73,7 @@ export function openShell({ onAccount, onFriends } = {}) {
   shell.paintFavorites = paintFavorites;
 
   // ---- Account ----
-  let connectNote = "";
+  let connectNote = "", identity = account.identityVersion();
   function face(current, size) {
     return current.avatarUrl
       ? `<img class="acct-avatar" width="${size}" height="${size}" style="--size:${size}px" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
@@ -107,6 +107,12 @@ export function openShell({ onAccount, onFriends } = {}) {
       $("#account-slot").innerHTML = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
     }
     onAccount?.(current, connectNote);
+    // Each account has its own friends. Never leave the last one's on screen.
+    if (identity !== account.identityVersion()) {
+      identity = account.identityVersion();
+      if (sheet.open && $("[data-circle]")) sheet.close();
+      onFriends?.();
+    }
   }
   function openAccount() {
     const current = account.current();
@@ -135,7 +141,7 @@ export function openShell({ onAccount, onFriends } = {}) {
     data ??= await friends.read().catch(e => { toast(e.message); return null; });
     if (!data) return;
     const link = data.code && inviteLink(data.code, new URL("./", document.baseURI));
-    modal("Friends", `<div class="arena">
+    modal("Friends", `<div class="arena" data-circle>
       <p>Friends see your recent games, best scores and play time. They know you as <b>${esc(data.name ?? "")}</b>.</p>
       ${link ? `<div class="field"><input readonly aria-label="Your invite link" value="${esc(link)}"><button type="button" class="button bright" id="copy-invite">${action("copy", "Copy")}</button>${navigator.share ? `<button type="button" class="round" id="send-invite" aria-label="Send your link" title="Send">${icon("share", 18)}</button>` : ""}</div>` : ""}
       ${data.friends.length ? `<div class="rows">${data.friends.map(f => `<div class="row" data-friend="${esc(f.id)}"><span class="acct-avatar" style="--size:38px" aria-hidden="true">${esc([...friends.nameOf(f)][0].toUpperCase())}</span>

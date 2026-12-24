@@ -12,13 +12,13 @@ const key = n => n.toString(16).padStart(48, "0");
 const play = { game: "coastline", level: "standard", score: 41230, seconds: 58 };
 
 // One small object for each player, as the Worker keeps them.
-function service() {
+function service(now) {
   const people = new Map();
   const call = async (id, message) => {
-    if (!people.has(id)) people.set(id, friendList(store(), id));
+    if (!people.has(id)) people.set(id, friendList(store(), id, now));
     return friendCall(people.get(id), message);
   };
-  return { people, ask: (n, op, extra) => friendRequest({ key: key(n), op, ...extra }, call, games) };
+  return { people, call, ask: (n, op, extra) => friendRequest({ key: key(n), op, ...extra }, call, games) };
 }
 
 test("the public feed repeats only names, scores and rounded times from the boards", async () => {
@@ -131,4 +131,48 @@ test("the browser shares nothing before an invite, and keeps nicknames to itself
   const before = sent.length;
   await friends.share(play);
   assert.equal(sent.length, before);
+});
+
+test("looking at the list while a friend is accepting does not lose them", async () => {
+  let time = 1_800_000_000_000;
+  const { ask, call } = service(() => time);
+  const { code } = await ask(1, "invite");
+  const [me, them] = (await Promise.all([1, 2].map(n => playerId(key(n), "friends")))).map(id => id.slice(0, 32));
+  // The first half of accepting: my side is written and theirs isn't yet.
+  await call(me, { op: "accept", id: them, secret: code.slice(32) });
+  assert.deepEqual((await ask(1, "read")).friends, []);
+  await call(them, { op: "link", id: me });
+  assert.equal((await ask(1, "read")).friends.length, 1);
+  // Someone who really left is dropped once that minute is over.
+  await call(them, { op: "forget" });
+  time += 60_000;
+  assert.deepEqual((await ask(1, "read")).friends, []);
+  assert.deepEqual((await call(me, { op: "self" })).ids, []);
+});
+
+test("each account keeps its own friends list, on any browser", async () => {
+  const kept = new Map(), storage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k) };
+  let seed = null, hold;
+  const account = { current: () => (seed ? { hasScoreSeed: true } : null), scopedScoreKey: async () => seed.repeat(48) };
+  const asked = [];
+  const load = async (url, init) => { asked.push(JSON.parse(init.body)); await hold; return Response.json({ name: "Coral Kite", code: "ab".repeat(24), friends: [] }); };
+  const friends = createFriends({ storage, account, base: "https://arcade.test", load });
+  assert.equal(friends.known(), false);
+  await friends.invite();
+  assert.ok(friends.on() && friends.known());
+  seed = "e";
+  assert.ok(!friends.on() && friends.known(), "The account may have friends from another browser");
+  // Signing out during a request must not switch sharing on for the wrong list.
+  let release;
+  hold = new Promise(done => { release = done; });
+  kept.delete("botbento.arcade.friends.v1.on");
+  const reading = friends.read();
+  await new Promise(done => setTimeout(done));
+  assert.equal(asked.at(-1).key, "e".repeat(48));
+  seed = null;
+  release();
+  await assert.rejects(reading, /account changed/, "The old account's list must not reach the page");
+  assert.equal(friends.on(), false);
+  seed = "e";
+  assert.equal(friends.on(), true);
 });

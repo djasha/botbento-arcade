@@ -33,11 +33,13 @@ export async function openHome() {
   }
 
   // ---- Activity ----
+  let drawn = 0;
   async function recent() {
+    const run = ++drawn;
     const panel = $("#recent"), body = panel.querySelector(".panel-body"), { runs } = readHistory(storage);
     who ??= runs.length ? "me" : "all";
     for (const b of panel.querySelectorAll("[data-seg]")) b.setAttribute("aria-pressed", String(b.dataset.seg === who));
-    const tab = who, draw = html => { if (tab === who) body.innerHTML = html; };
+    const tab = who, draw = html => { if (run === drawn) body.innerHTML = html; };
     if (tab === "me") {
       const last = gameOf(runs[0]?.game) ?? focus;
       draw(runs.length ? rows(runs.slice(0, SHOWN).map(r => runRow(r))) :
@@ -48,11 +50,16 @@ export async function openHome() {
       draw(data?.recent.length ? rows(data.recent.slice(0, SHOWN).map(r => runRow(r, r.name))) :
         data ? empty("Every board is open", "Finish a run and yours is the first score here.") : empty("Scores are taking a break", "Your own games are still saved on this device."));
     } else {
-      if (!friends.on() && !circle?.friends.length) {
+      if (!circle && friends.known()) {
+        draw(waiting());
+        let list;
+        try { list = await friends.read(); } catch (e) { draw(empty("Friends can’t load", esc(e.message))); return; }
+        if (run !== drawn) return;
+        circle = list;
+      }
+      if (!circle?.code && !circle?.friends.length) {
         draw(empty("Play with people you know", "Send one link. You’ll see each other’s games, best scores and play time.", '<button type="button" class="button cream" data-invite>Invite a friend</button>'));
       } else {
-        if (!circle) draw(waiting());
-        try { circle ??= await friends.read(); } catch (e) { draw(empty("Friends can’t load", esc(e.message))); return; }
         const plays = circle.friends.flatMap(f => (f.plays ?? []).map(p => ({ ...p, by: friends.nameOf(f) }))).sort((a, b) => b.at - a.at);
         draw((plays.length ? rows(plays.slice(0, SHOWN).map(p => runRow(p, p.by))) :
           empty(circle.friends.length ? "Nothing new yet" : "Waiting for your friend", circle.friends.length ? "Your friends’ next games appear here." : "When they open your link, their games appear here.")) +

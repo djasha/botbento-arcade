@@ -24,6 +24,7 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
   }
   async function send(op, extra = {}, { create = false, keepalive = false } = {}) {
     if (!base) throw new Error("Friends are unavailable here.");
+    const list = ON + scope(), version = account?.identityVersion?.();
     const mine = await key(create);
     if (!mine) return { name: null, code: null, friends: [] };
     let response;
@@ -36,7 +37,9 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
     } catch { throw new Error("Connection interrupted. Try again."); }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Friends are unavailable right now.");
-    if (data.friends) write(storage, ON + scope(), data.code ? "1" : null);
+    if (data.friends) write(storage, list, data.code ? "1" : null);
+    // An answer for the last account must not appear under the next one.
+    if (list !== ON + scope() || version !== account?.identityVersion?.()) throw new Error("Your account changed. Try again.");
     return data;
   }
   const names = () => { try { return JSON.parse(read(storage, NAMES) ?? "{}") ?? {}; } catch { return {}; } };
@@ -44,6 +47,8 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
     available: Boolean(base),
     /** True once an invite was made or accepted. Until then nothing is sent. */
     on: () => read(storage, ON + scope()) === "1",
+    /** Worth asking for: a connected account may have a list this browser hasn't seen. */
+    known() { return this.on() || scope() !== ""; },
     read: () => send("read"),
     invite: renew => send("invite", { renew: Boolean(renew) }, { create: true }),
     add: code => send("add", { code }, { create: true }),

@@ -68,6 +68,8 @@ export function friendList(db, self, now = Date.now) {
   return {
     ids, link,
     unlink: id => { db.exec("DELETE FROM friends WHERE id=?", id); },
+    /** Their side is missing. Wait a minute, as they may still be accepting. */
+    lapse: id => { db.exec("DELETE FROM friends WHERE id=? AND since<=?", id, now() - minute); },
     /** Sharing starts with the first invite made or accepted. */
     invite(renew = false) {
       const me = load() ?? { secret: token(), card: { plays: [], best: {}, seconds: {} } };
@@ -104,6 +106,7 @@ export function friendCall(list, { op, id, secret, play, renew }) {
     case "accept": return { result: list.accept(secret, id) };
     case "link": list.invite(); return { result: list.link(id) };
     case "unlink": list.unlink(id); return {};
+    case "lapse": list.lapse(id); return {};
     case "card": return { card: list.card(id) };
     case "play": return { saved: list.play(play) };
     case "forget": list.forget(); return {};
@@ -120,7 +123,7 @@ export async function friendRequest(data, call, games) {
     const friends = await Promise.all(ids.map(async id => {
       const found = await call(id, { op: "card", id: me }).catch(() => undefined);
       // They removed us. Drop our side too.
-      if (found?.card === null) await call(me, { op: "unlink", id });
+      if (found?.card === null) await call(me, { op: "lapse", id });
       return found?.card;
     }));
     return { name: alias(me), code: mine, friends: friends.filter(Boolean), ...extra };
