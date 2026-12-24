@@ -1,6 +1,6 @@
 import { isBattle, defaultCount, readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
-import { FINAL, MAX_ATTEMPTS, createLineMonitor, retryDelay } from "./netlink.js";
+import { FINAL, MAX_ATTEMPTS, createLineMonitor, createPulse, giveUp, onWake, retryDelay } from "./netlink.js";
 import { FpsRoom, maps, weapons, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
 
 const DT=1000/wire.TICK_RATE, INTERPOLATION=80, HISTORY=16, PENDING=128;
@@ -170,21 +170,21 @@ export function createFpsNetClient({
   const inputView=new DataView(new ArrayBuffer(wire.INPUT_BYTES)), shotView=new DataView(new ArrayBuffer(wire.SHOT_BYTES));
   const status={state:"connecting",connection:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0,attempt:0,maxAttempts:MAX_ATTEMPTS,nextRetryMs:0};
   const line=createLineMonitor({tickMs:DT,status});
-  let socket,retryTimer,inputTimer,pingTimer,watchdog,lastPacket=0,stopped=false,ready=false;
+  let socket,retryTimer=0,inputTimer,pulse=null,since=0,stopped=false,ready=false;
   let welcome=null,local=null,token="",lastTick=-1,lastTime=0,renderTick=0,lastDeath=-1;
   const listeners=new Set();
-  let typing=false,abilityReadyTick=0,waitingBuild=null;
+  let typing=false,abilityReadyTick=0,waitingBuild=null,sentBuild=null;
   function notify(name,data) {
     for (const listener of listeners) listener[name]?.(data);
   }
   // state has every detail; connection is only connecting, connected,
   // reconnecting or disconnected.
   function state(name,code) {
-    const {connection}=status;
+    const {connection,attempt}=status;
     status.state=name;
     status.connection=name==="connected" || name==="spectating"?"connected":name==="connecting" || name==="reconnecting"?(welcome?"reconnecting":"connecting"):"disconnected";
     if (name!=="reconnecting") status.attempt=status.nextRetryMs=0;
-    if (status.connection!==connection || name==="reconnecting") onConnection({state:status.connection,attempt:status.attempt,
+    if (status.connection!==connection || name==="reconnecting") onConnection({state:status.connection,attempt:name==="connected"?attempt:status.attempt,
       maxAttempts:MAX_ATTEMPTS,nextRetryMs:status.nextRetryMs,code});
     notify("onStatus",{...status}); onStatus({...status});
   }
@@ -203,17 +203,22 @@ export function createFpsNetClient({
       transmit(false);
     }
   }
-  function stopTimers() { clearInterval(inputTimer); clearInterval(pingTimer); clearInterval(watchdog); }
-  function armWatchdog() {
-    lastPacket=now();
-    watchdog=setInterval(()=>{
-      if (now()-lastPacket<5500) return;
+  function stopTimers() { clearInterval(inputTimer); pulse?.stop(); }
+  // Waiting makes no sense once the network or the player is back, and earlier
+  // failures no longer count. An open line only has to show that it still works.
+  const unwake=onWake(()=>{
+    if (stopped) return;
+    if (retryTimer) { clearTimeout(retryTimer); status.retries=0; connect(); }
+    else if (socket && !(socket.readyState>1)) pulse?.wake();
+  });
+  function watch(current) {
+    pulse?.stop();
+    pulse=createPulse({now,ping,limit:()=>ready || welcome?5500:8000,dead() {
       // A dead line never finishes the closing handshake. Do not wait for it.
-      const dead=socket;
       socket=null;
-      try { dead.close(4010,"No packets"); } catch {}
+      try { current.close(4010,"No packets"); } catch {}
       retry(4010);
-    },1000);
+    }});
   }
   function transmit(step) {
     if (!ready || socket.readyState>1 || spectate || socket.bufferedAmount>65536) return 0;
@@ -275,16 +280,17 @@ export function createFpsNetClient({
   }
   function ping() { if (ready && !(socket.readyState>1)) socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
   function receive(data) {
+    if (!data?.byteLength) return;
+    pulse.heard();
     const next=readRotation(data);
     if (next) { rotation=next; return; }
     const msg=wire.decodePacket(data);
     if (!msg) return;
-    lastPacket=now();
     if (msg.type===wire.MSG_S2C_WELCOME) {
       if (!Object.hasOwn(maps,msg.mapId)) { socket.close(4000,"Unknown arena"); return; }
       map=msg.mapId;
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
-      stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
+      clearInterval(inputTimer); status.retries=0; prediction.reset(); remotes.clear();
       rotation=null; mode=msg.mode; spectate=!msg.playerId;
       team=isBattle(mode)?0:msg.team;
       line.restart();
@@ -295,7 +301,6 @@ export function createFpsNetClient({
       lastDeath=-1; abilityReadyTick=0;
       input.moveX=input.moveZ=input.buttons=0;
       if (!spectate && !manualTicks) inputTimer=setInterval(()=>transmit(true),DT);
-      pingTimer=setInterval(ping,2000);
       state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
       if (waitingBuild) { const build=waitingBuild; waitingBuild=null; loadout(build); }
     } else if (msg.type===wire.MSG_S2C_CHAT) {
@@ -342,6 +347,7 @@ export function createFpsNetClient({
       }
       if (msg.event===wire.EVENTS.LOADOUT && msg.actor===welcome?.playerId) {
         primary=input.weaponSlot=msg.target; attachments=msg.value;
+        if (sentBuild?.primary===msg.target) sentBuild=null;
         secondary=msg.seq&255; secondaryAttachments=(msg.seq>>>8)&0xfff; operatorId=msg.operatorId;
       }
       if (msg.event===wire.EVENTS.ABILITY_EVENT) {
@@ -357,19 +363,23 @@ export function createFpsNetClient({
     }
   }
   function retry(code) {
+    if (ready || !since) since=now();
     ready=false; stopTimers(); input.buttons=input.moveX=input.moveZ=0;
     if (stopped) return;
-    if (code===4004 || FINAL.has(code)) { state(code===4004?"ended":"rejected",code); return; }
+    // The room may never have seen a choice made just before the line broke.
+    waitingBuild??=sentBuild; sentBuild=null;
+    if (code===4004 || FINAL.has(code)) { unwake(); state(code===4004?"ended":"rejected",code); return; }
     if (code===4001 && token) {
       // The room answered, but the place is gone: ask for a new one at once.
       token=""; lastDeath=-1; abilityReadyTick=0;
       retryTimer=setTimeout(connect,0); return;
     }
-    if (status.retries>=MAX_ATTEMPTS) { state("rejected",code); return; }
-    status.attempt=++status.retries; status.nextRetryMs=retryDelay(status.attempt,random);
+    if (giveUp(status.retries,since,now())) { unwake(); state("rejected",code); return; }
+    status.attempt=status.retries=Math.min(MAX_ATTEMPTS,status.retries+1); status.nextRetryMs=retryDelay(status.attempt,random);
     state("reconnecting",code); retryTimer=setTimeout(connect,status.nextRetryMs);
   }
   function connect() {
+    retryTimer=0;
     if (stopped) return;
     try {
       if (url) {
@@ -384,24 +394,27 @@ export function createFpsNetClient({
     socket.binaryType="arraybuffer";
     socket.onopen=()=>{
       if (stopped || current!==socket) return;
+      pulse.renew();
       socket.send(wire.encodePacket(token?{type:wire.MSG_C2S_RESUME,resumeToken:token}:
         {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate,
           ...(isBattle(mode) && squadSize && {squadSize,combatants:targetPlayers??(Number(rules?.botCount)+1||maxPlayers||defaultCount(mode))})}));
     };
     socket.onmessage=e=>{ if (current===socket && !stopped) receive(e.data); };
     socket.onclose=e=>{ if (current===socket) retry(e.code); };
-    armWatchdog();
+    watch(current);
   }
   function close() {
     if (stopped) return;
-    stopped=true; ready=false; stopTimers(); clearTimeout(retryTimer);
-    socket?.close(1000,"Leave match"); remotes.clear(); state("closed");
+    stopped=true; ready=false; stopTimers(); clearTimeout(retryTimer); retryTimer=0; unwake();
+    try { socket?.close(1000,"Leave match"); } catch {}
+    remotes.clear(); state("closed");
   }
   function loadout(build) {
     if (spectate || !wire.validOperator(build.operatorId??operatorId) ||
         !wire.validBuild(build.primary,build.secondary,build.attachments,build.secondaryAttachments)) return false;
     // A choice made while the line is down goes out with the next welcome.
-    if (!ready) { waitingBuild={...build}; return false; }
+    if (!ready || socket.readyState>1) { waitingBuild={...build}; return false; }
+    sentBuild={...build};
     socket.send(wire.encodePacket({...build,operatorId:build.operatorId??operatorId,type:wire.MSG_C2S_LOADOUT})); return true;
   }
   connect();

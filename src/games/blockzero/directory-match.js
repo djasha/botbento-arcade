@@ -28,14 +28,13 @@ export function createDirectorySession({ world, profile, ...options }) {
   const stride=Math.round(1/(TICK_RATE*TICK));
   let prediction, phase=0;
   const input={}, commands = {}, names = new Map();
-  let player = 0, started = false, done = false, link, voice, timeout;
+  let player = 0, seen = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
     function close() {
       if (done) return;
       done = true;
       clearTimeout(timeout);
-      voice?.destroy();
-      link?.close();
+      try { voice?.destroy(); } finally { link?.close(); }
     }
     function lost() {
       if (done) return;
@@ -100,7 +99,8 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (e.target!==BLAST.vehicle) spent(e);
       }
       if (e.event === E.ABILITY_EVENT) match.events.push({ ...e, type: "ability", id: e.actor, name: OPERATORS[e.operatorId]?.ability });
-      if (e.event === E.MATCH_END) {
+      // Whoever comes back during the break is told the result again.
+      if (e.event === E.MATCH_END && !match.finished) {
         match.finished = true;
         match.winner = match.br ? e.actor : match.rules.teams ? e.actor - 1 : e.actor;
         match.events.push({ type: "end", winner: match.winner });
@@ -147,6 +147,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       for (const r of rows) names.set(r.id, r.name);
     }
     function snapshot(s) {
+      seen = s.serverTick;
       match.score[0] = s.alphaScore; match.score[1] = s.bravoScore;
       match.seconds = match.time + s.timeLeftSec;
       match.zone = s.hardpointIdx; match.owner = s.hardpointOwner - 1;
@@ -225,7 +226,9 @@ export function createDirectorySession({ world, profile, ...options }) {
     function step(cmd) {
       const me = match.byId(player);
       const before = match.events.length;
-      if (me?.alive && !session.spectate) {
+      // A decided match stands still, and so does the phase. Without this check every
+      // view tick of the break would send an input, more than the room puts up with.
+      if (me?.alive && !session.spectate && !match.finished) {
         cmd??={yaw:me.yaw,pitch:me.pitch,buttons:0,slot:-1,streak:-1};
         commands[player]=cmd;
         Object.assign(input,cmd);
@@ -280,23 +283,32 @@ export function createDirectorySession({ world, profile, ...options }) {
       }
     }
     const session = { get observer(){return !player;}, get match(){return match;}, step, close, spectate, managed: true, id: 0,
+      onround: null, onlost: null,
+      /** Called with { state, attempt, maxAttempts, nextRetryMs, code } when the line comes or goes. */
+      onconnection: null,
+      /** Live and read-only: rttMs, jitterMs, packetLossPct, quality, reconnecting, reconnectAttempt. */
+      get telemetry() { return link.telemetry; },
       get link() { return link; }, get voice() { return voice; },
       get ping() { return link.status.rttMs; }, get status() { return link.status.state; },
       loadout(next, look) { return link.loadout(build(next, look)); },
     };
     link = createFpsNetClient({ ...options, manualTicks:true, ...build(profile.loadout, Number(profile.look) || 0),
       onWelcome(w) {
-        if (match.finished || w.mapId!==world.id || w.mode!==mode) {
-          rotating=started; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
+        // The clock of a room only ever goes back for a new round. In the same round, with
+        // the same place, the match stays as it is, even if it has just been decided.
+        const next=w.serverTick<seen || match.finished && !w.serverTick || started && w.playerId!==player;
+        if (next || w.mapId!==world.id || w.mode!==mode) {
+          rotating=started; seen=0; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
           terms=matchTerms(options.rules,mode,modes[mode]);
           match=makeMatch(); match.directoryMode=mode;
-        }
+        } else match.frags.length=0; // Nobody repeats what burst while the line was down.
         session.spectate=!w.playerId;
         player=w.playerId; roster(w.roster);
       }, onSnapshot: snapshot, onEvent: event,
+      onConnection(info) { if (!done) session.onconnection?.(info); },
       onStatus({ state }) { if (state === "rejected" || state === "ended") lost(); },
     });
     if (!spectate && options.voiceMode !== "off" && typeof window!=="undefined") voice = createVoiceController({ net: link });
-    timeout = setTimeout(lost, 20000);
+    if (!done) timeout = setTimeout(lost, 20000);
   });
 }
