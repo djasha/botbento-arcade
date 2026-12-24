@@ -1,0 +1,45 @@
+export const meta = {
+  title: "Starlight Runway",
+  creator: "Arcade Studio",
+  models: ["Claude Opus 5.6"],
+  tools: ["T3 Code", "BotBento", "Blender"],
+  tagline: "Two stylists. Forty-five seconds. One curtain.",
+  description:
+    "A 3D fashion atelier and catwalk show for two. Race around the backstage studio to cut, stitch, dye and accessorise two couture looks, then walk them down a glass runway and hit every pose on the beat. Play the Duo Couture Show together, or go head to head in Style-Off, on one screen, on two devices or with an AI co-stylist.",
+  accent: "#ff4f9a",
+  assetName: "Aurora Gown on Marble",
+  assetDescription: "Haute couture mannequin in an iridescent satin gown, posed before a golden mirror arch on a round marble plinth.",
+  primaryLabel: "Hype",
+  secondaryLabel: "Theme",
+  action: "Style / Pose",
+  alt: "Tailor / Twirl",
+  controls: [
+    { keys: "WASD / arrows / stick", label: "Move, steer into the light and match pose directions. Local P1 uses WASD and P2 uses arrows, or use two controllers." },
+    { keys: "Space / A · local F / N", label: "Style picks up, places and dresses. Hit Signature Pose or the Finale on the ring." },
+    { keys: "Shift / B · local G / M", label: "Hold to stitch and release on gold. Tap to dye, pass to a free teammate or dash. Twirl on the runway." },
+    { keys: "Touch", label: "Use the stick and Style / Pose or Tailor / Twirl. A second local player needs keys or a controller." },
+  ],
+  objective: "Dress two looks to match the marquee in 45 seconds, then land the pose beats together in the 25-second show. Three rounds.",
+  scoring:
+    "Each look scores up to 100 for silhouette, dye, tailoring and four accessories. Poses build hype and combos. Three judges give up to five stars each, and Duo Harmony, synced poses and an early curtain add bonuses.",
+  coop: {
+    kind: "coop",
+    camera: "shared",
+    triggers: "buttons",
+    onlineLockstep: true,
+    supportsVersus: true,
+    localLabel: "2P Local Show",
+    onlineLabel: "Style Online 2P",
+    stages: [
+      { id: "grand-atelier", name: "Grand Paris Atelier" },
+      { id: "shibuya-prism", name: "Shibuya Prism" },
+      { id: "riviera-terrace", name: "Riviera Sunset Gala" },
+    ],
+    characters: [
+      { id: "celine", name: "Céline", accent: "#ff4f9a" },
+      { id: "sora", name: "Sora", accent: "#7c5cff" },
+      { id: "amara", name: "Amara", accent: "#ffb703" },
+      { id: "ren", name: "Ren", accent: "#00d2c6" },
+    ],
+  },
+};
