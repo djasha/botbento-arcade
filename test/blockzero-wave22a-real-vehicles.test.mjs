@@ -16,11 +16,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createRequire } from "node:module";
-
-const TOOLS = resolve(process.env.HOME, ".cache/botbento-scratch/vehicle-tools");
-const req = createRequire(resolve(TOOLS, "package.json"));
-const { MeshoptDecoder } = req("meshoptimizer");
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const GLB_PATH = resolve("public/blockzero/tex/vehicles.glb");
 
@@ -33,15 +29,11 @@ function parseGLBJson(path) {
 
 async function loadGLB(path) {
   await MeshoptDecoder.ready;
-  // Polyfill minimal browser APIs for GLTFLoader in Node
-  if (typeof self === "undefined") globalThis.self = globalThis;
-  if (typeof createImageBitmap === "undefined")
-    globalThis.createImageBitmap = async () => ({width: 1, height: 1, close() {}});
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(() => ({ name: "EXT_texture_webp", loadTexture: async () => new THREE.Texture() }));
   const data = readFileSync(path);
   const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-  return new Promise((ok, fail) => loader.parse(ab, "", ok, fail));
+  return loader.parseAsync(ab, "");
 }
 
 function getBox(scene, nameFilter) {
