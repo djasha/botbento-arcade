@@ -26,6 +26,10 @@ export default defineConfig({
             // pages stay where they are, or the home page would have to fetch them.
             { name: "blockzero-world", includeDependenciesRecursively: false,
               test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|map-blueprint)\.js$/ },
+            // Operators read finishes when the module loads. Keep the two data
+            // modules upstream of both the arena shell and the weapon renderer.
+            { name: "blockzero-rules", includeDependenciesRecursively: false,
+              test: /blockzero[\\/](?:weapons|awards)\.js$/ },
             { name: "blockzero-arsenal", includeDependenciesRecursively: false,
               test: /blockzero[\\/](?:gunmodel|finishes|viewmodel|hands|operators|icons)\.js$/ },
             { name: "blockzero-audio", includeDependenciesRecursively: false,
