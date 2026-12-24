@@ -615,7 +615,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       hips.y -= .078*flinch;
       hips.x -= .045*flinch*a.hitX;
     }
-    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
+    const tilt = studio ? -.012 : .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
     const bank = -a.lean*.34 + impact*a.hitX*.12;
     const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = studio ? .17 : -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
@@ -646,13 +646,13 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       world[5].premultiply(qb.setFromAxisAngle(Z,a.hitX*flinch*.39));
     }
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
-    pos[5].y -= studio ? .062 : .035;
+    pos[5].y -= studio ? .020 : .035;
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
     pos[15].y += .063*cheek; pos[15].z += .041*cheek;
     const height = e.height ?? STAND+(CROUCH-STAND)*a.low+(SLIDE-STAND)*slide;
     const bob = -.033*gaitWeight*Math.cos((a.phase-.12)*Math.PI*4)+breath*.004;
     va.set(0,.12,.1).applyQuaternion(world[5]).add(pos[5]);
-    vb.set(.016*Math.sin(beat)*gaitWeight+a.lean*.29,height-.17+bob-dip*.105-.034*gaitWeight,.136-slide*.34+.032*gaitWeight).sub(va);
+    vb.set(.016*Math.sin(beat)*gaitWeight+a.lean*.29,height-.17+bob-dip*.105-.034*gaitWeight,(studio ? .052 : .136)-slide*.34+.032*gaitWeight).sub(va);
     for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].add(vb);
     // Keep the pelvis within leg reach, distributing any correction up the spine.
     const y = clamp(pos[0].y,.185,.910-.038*Math.min(1,a.speed/1.25)+bob-dip*.105-.034*gaitWeight);
@@ -661,11 +661,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
     if (studio) {
-      const shift = -.056 + .012*Math.sin(time*.69);
-      pos[0].y -= .054;
-      pos[0].z -= .048;
-      for (const b of [10,18]) { pos[b].y -= .054; pos[b].z -= .048; }
-      pos[1].y -= .037; pos[2].y -= .019;
+      const shift = -.028 + .008*Math.sin(time*.69);
+      pos[0].y -= .016;
+      pos[0].z -= .008;
+      for (const b of [10,18]) { pos[b].y -= .016; pos[b].z -= .008; }
+      pos[1].y -= .010; pos[2].y -= .005;
       for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
     }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
@@ -705,9 +705,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       gunQ.setFromAxisAngle(X,(-pitch+up*.53)*(1-tuck)-1.62*tuck).multiply(qb.setFromAxisAngle(Y,Math.PI));
     }
     if (studio) {
-      gunP.set(pistol ? -.064 : -.012, -.044 + breath*.005, pistol ? .347 : bull ? .369 : .302).add(pos[3]);
-      gunQ.setFromAxisAngle(Y, pistol ? .67 : 1.17)
-        .multiply(qb.setFromAxisAngle(X,.34 + breath*.009)).multiply(qb.setFromAxisAngle(Y,Math.PI));
+      gunP.set(pistol ? -.056 : -.018, -.062 + breath*.004, pistol ? .328 : bull ? .345 : .282).add(pos[3]);
+      gunQ.setFromAxisAngle(Y, pistol ? .64 : 1.12)
+        .multiply(qb.setFromAxisAngle(X,.28 + breath*.007)).multiply(qb.setFromAxisAngle(Y,Math.PI));
     }
     gun.compose(gunP,gunQ,one);
     const under = e.fit?.underbarrel, vertical = under === "foregrip", angled = under === "angled";

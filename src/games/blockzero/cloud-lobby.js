@@ -277,7 +277,13 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const pings={};
   const signIn=$("#account a");
   if (account.embedded) connectLink(signIn,account,text=>{notice.textContent=text;});
-  else signIn.href=account.signInHref();
+  else {
+    signIn.href=account.signInHref();
+    signIn.onclick=event=>{
+      event.preventDefault();
+      notice.textContent="Standalone BotBento sign-in is rolling out soon — keep playing as Guest, or launch Block Zero inside BotBento.";
+    };
+  }
   const sync=createLobbySync({account,url,initial,localProfile,onProfile,storage,fetchImpl,onSync(state,user) {
     onSync(state,user);
     $("#account b").textContent=user?"@"+user.handle:"";

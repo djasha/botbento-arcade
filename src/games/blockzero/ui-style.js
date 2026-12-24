@@ -209,9 +209,12 @@ const css = `
   & .model{position:relative}
   & .framing{display:flex;align-items:center;gap:.4em;position:absolute;bottom:1.1em;left:50%;transform:translateX(-50%);white-space:nowrap;color:#e5fffc;background:#0b121bd9;border:1px solid var(--line);border-radius:2px;padding:4px 6px 4px 16px;font-size:.85em}
   & .framing button{border-radius:2px;min-height:2.5em}
-  & .studio{display:flex;flex-wrap:wrap;justify-content:space-between;white-space:normal;padding:1em;font:600 14px/1.2 Arial,sans-serif;${glass}color:var(--mint)}
-  & .studio span{font:1.7em var(--num);letter-spacing:.04em;color:white}
-  & .studio small{font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+  & .studio{display:flex;align-items:center;justify-content:space-between;gap:.75em;flex-wrap:nowrap;width:100%;overflow:hidden;padding:.85em 1em;font:600 14px/1.2 Arial,sans-serif;${glass}color:var(--mint)}
+  & .studio .op-meta{min-width:0;flex:1;overflow:hidden}
+  & .studio .op-meta strong{display:block;font:1.65em/1 var(--num);letter-spacing:.04em;color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & .studio small{font-size:11px;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & .studio .op-change{flex:none;white-space:nowrap;font:600 .95em/1 var(--num);letter-spacing:.12em;text-transform:uppercase;font-style:normal;color:var(--mint);padding:.48em .78em;border:1px solid #4fe9da4a;background:#4fe9da14}
+  & .studio:enabled:hover .op-change{background:#4fe9da2c;border-color:var(--mint)}
   & .kit:has(.roster){height:100%;overflow:hidden}
   & .kit .roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;gap:.55em;flex:1;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
   & .roster button{border-radius:0;clip-path:var(--notch);overflow:hidden;justify-content:flex-start;padding:0;position:relative;gap:.7em}
@@ -226,6 +229,9 @@ const css = `
   & nav .connection.synced{background:#14383199;box-shadow:inset 0 -2px #4fe9da99}
   & .connection b{flex:none;border-radius:2px;display:grid;place-items:center;background:#2e6457;width:22px;height:22px;color:#87ffb4}
   & nav .rank{margin-left:.4em}
+  & nav .rank-btn{margin-left:.35em;gap:.55em;padding-inline:clamp(.65em,1.3vw,1.25em);border-left:1px solid var(--line)}
+  & nav .rank-btn .rank-badge{display:inline-flex;align-items:center;gap:.32em;color:var(--gold);font:1.18em/1 var(--num);padding-left:.45em;margin-left:.15em;border-left:1px solid #ffffff1c}
+  & nav .rank-btn .rank-badge svg{width:1.35em;height:1.35em}
   & .preferences.account{width:min(100%,1010px)}
   & .privacy{display:grid;grid-template-columns:1fr 1.16fr;gap:2em;padding-top:1.25em}
   & .privacy h3{margin-bottom:.5em}

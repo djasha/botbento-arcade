@@ -17,7 +17,7 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;",
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const choice = (id, name = cap(id)) => ({id, name});
 const options = ids => ids.map(id => choice(id));
-const pages = {home:"Play",loadout:"Loadout",career:"Career",settings:"Settings"};
+const pages = {home:"Play",loadout:"Loadout",settings:"Settings"};
 const groups = {
   Graphics: [
     ["graphics","Quality preset",["auto","low","medium","high","ultra"]],
@@ -107,7 +107,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function accountPill() {
     const u=state.user;
     const text=esc(connectionText(state));
-    return btn(u?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection"+(u&&state.sync==="Synced"?" synced":""),`title="${explanation}"`);
+    return btn(u||!state.embedded?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection"+(u&&state.sync==="Synced"?" synced":""),`title="${explanation}"`);
   }
   function privacyPanel() {
     const u=state.user;
@@ -119,7 +119,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const controls=Object.entries(privacyFields).map(([key,[title,values,labels]])=>
       cycle(key,title,values.map((v,i)=>choice(v,labels?.[i]??cap(String(v)))),settings()[key],v=>settings()[key]=v)).join("");
     return `<div class="privacy"><div>${card}<div class="account-actions">${actions}</div>
-      ${!u&&!state.embedded?"<small>Play as Guest anytime, or open inside BotBento for 1-click account sync.</small>":""}</div>
+      ${!u&&!state.embedded?"<small>Play as Guest anytime — your loadouts, rank and progress save automatically. BotBento standalone sign-in activates once the BotBento web release finishes rolling out.</small>":""}</div>
       <div><h3>Privacy</h3>${controls}<small>Room and voice changes apply on your next connection. BotBento manages friends and invitations.</small></div></div>`;
   }
   const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;
@@ -156,7 +156,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       changed();
     });
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio","<span>"+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+"<small>Default Lobby Operator</small></span>Change operator ›","studio")}</div>
+    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
@@ -285,8 +285,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const bare=["pause","respawn","loading"].includes(screen);
     el.dataset.screen=screen;
     el.classList.toggle("still",settings().motion===false);
+    const rank=rankOf(profile.xp).rank;
+    const careerBtn=btn("page:career",icon("career")+'<span>Career</span><b class="rank-badge">'+emblem(rank)+rank+'</b>',"rank-btn",'aria-pressed="'+(screen==="career")+'"');
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
-      ${accountPill()}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
+      ${accountPill()}${paused?`<span class="rank">${emblem(rank)}${rank}</span>`:careerBtn}</nav>`;
     const content=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     el.innerHTML=rulesOpen?'<div inert class="behind-rules">'+content+'</div>'+ruleDialog():content;
     for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);

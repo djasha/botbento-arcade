@@ -82,6 +82,9 @@ export function createLive(host) {
   }
   async function account(action) {
     const user=host.account;
+    if (action==="connect" && !user?.embedded) {
+      return lobby?.update({status:"Standalone BotBento sign-in is rolling out soon — keep playing as Guest (progress saves locally), or launch inside BotBento."});
+    }
     if (action==="chat" || action==="connect") return accountAction(user,action,status=>lobby.update({status}));
     if (action==="disconnect") { presence("idle"); user?.signOut(); lobby.update({user:null,syncedAt:null}); }
     if (action==="sync") {
