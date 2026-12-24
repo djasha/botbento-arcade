@@ -1,4 +1,4 @@
-export const FPS_MAPS = ["testsite","depot","skydeck","spiredistrict"];
+export { arenas as FPS_MAPS } from "../src/games/blockzero/maps/catalog.js";
 // Little endian. Reuse DataViews and pass an output object to decodePacket in
 // hot paths. Only cold paths use variable text. Comms use a type byte + UTF-8 JSON.
 export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,

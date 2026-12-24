@@ -50,8 +50,28 @@ const levels = {
     ["door_shutter",1400,/door$/], ["desert_trees",5600,/lucida_a_/], ["shrub",1300],
     ["passenger_cars",4800,/^Coupe Body|^Wheel_F/],
   ],
+  canyonoutpost: [
+    ["military_wagon",7600], ["sandbags",2600], ["concrete_barrier",1800],
+  ],
+  "canyonoutpost-detail": [
+    ["cliff_wall",2800], ["cliff_ledge",2300], ["rock_blocks",940], ["shrub",740],
+  ],
+  coastalmeridian: [
+    ["cargo_truck",8500], ["passenger_cars",11000,/^Sedan Body_|^Wheel_A(002)?_Wheel/,"sedan"],
+    ["container_rusted",5200], ["palm_date",2100], ["street_lamp",1250],
+  ],
+  "coastalmeridian-detail": [
+    ["overhead_crane",4600], ["cliff_ledge",2400], ["shrub",790],
+    ["window_shutter",580,/01$/], ["ac_unit",1100,/unit$/],
+  ],
   gear: [["flashbang",2600],["smoke_grenade",2200],["combat_knife",2600]],
 };
+
+// The cab, tyres and sedan need to be visible at spawn. Keep the perimeter,
+// wall dressings and practice equipment in a second, independently decoded atlas.
+const vehicle = ([id,,,key]) => ["kamaz_cab","sedan","tyre"].includes(key ?? id);
+levels["testsite-detail"]=levels.testsite.filter(part=>!vehicle(part));
+levels.testsite=levels.testsite.filter(vehicle);
 
 async function bake(name, parts, scratch) {
   const output=new Document(), buffer=output.createBuffer(), scene=output.createScene(name);
@@ -127,7 +147,8 @@ async function bake(name, parts, scratch) {
     objects.push(obj);
   }
   const cols=Math.ceil(Math.sqrt(materials.size)), rows=Math.ceil(materials.size/cols);
-  const cell=name==="depot"?448:384, border=6;
+  const split=/^(testsite|canyonoutpost|coastalmeridian)(-detail)?$/.test(name);
+  const cell=split ? Math.min(512,Math.floor(1024/cols)) : name==="depot"?448:384, border=6;
   const atlas=async normal=>{
     const side=cell-2*border, tiles=[];
     for(const [mat,i] of materials) {

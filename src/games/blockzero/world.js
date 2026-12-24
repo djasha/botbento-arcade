@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { addSkyline } from "./skyline.js";
+import { detailQueue } from "../../art.js";
 import { dressLevel } from "./dressing.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
@@ -360,6 +361,35 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         outgoingLight+=mix(vec3(.16,.082,.038),sky*vec3(.65,.83,.91),smoothstep(-.13,.04,reflected.y))*.41+vec3(2.3,1.7,.93)*glint;
       }
       #include <opaque_fragment>`).replace("#include <common>", "#include <common>\nuniform sampler2D uSky;");
+    if (m.userData.uniforms?.uTerraces) {
+      f="uniform vec3 uTerraces;\nuniform sampler2D uShade;\n"+f.replace("#include <opaque_fragment>", `
+        vec3 groundPoint=cameraPosition-vViewPosition*mat3(viewMatrix);
+        vec3 shade=texture2D(uShade,groundPoint.xz/uTerraces.xy+.5).rgb;
+        float tier=groundPoint.y/uTerraces.z;
+        float occlusion=mix(mix(shade.r,shade.g,step(.5,tier)),shade.b,step(1.5,tier));
+        float level=1.-smoothstep(.06,.34,abs(tier-floor(tier+.5))*uTerraces.z);
+        outgoingLight*=mix(1.,occlusion,level*max(0.,(normal*mat3(viewMatrix)).y));
+        #include <opaque_fragment>`);
+    }
+    if (key === "sea") {
+      // Two crossing swells perturb a single quad. Reuse the sky probe and
+      // fade the high frequencies offshore to avoid shimmer in the distance.
+      f="uniform float uWind;\nuniform sampler2D uSky;\n"+f.replace("#include <opaque_fragment>", `
+        vec3 waveRay=-vViewPosition*mat3(viewMatrix);
+        vec2 coast=(cameraPosition+waveRay).xz;
+        vec2 waves=sin(coast*vec2(.8,2.5)+coast.yx*.73+uWind*.8);
+        waves+=sin(coast.yx*vec2(5.2,3.1)+coast*2.3-uWind*1.1)*.46;
+        waves+=sin(coast*vec2(17.,11.)+waves*2.+uWind*1.7)*.38*(1.-smoothstep(12.,68.,length(waveRay)));
+        waves*=1.-smoothstep(40.,115.,length(waveRay));
+        vec3 surf=normalize(vec3(.08*waves.x,1.,.065*waves.y));
+        vec3 reflection=reflect(normalize(waveRay),surf);
+        vec2 uvSea=vec2(atan(reflection.z,reflection.x)/6.2831853+.5,.5+asin(max(.15,reflection.y))/3.14159265);
+        vec3 blue=textureLod(uSky,uvSea,1.5).rgb;
+        float sheen=pow(1.-abs(dot(surf,normalize(waveRay))),4.);
+        outgoingLight=mix(outgoingLight,blue*.65+vec3(.09,.19,.23),.22+.62*sheen);
+        outgoingLight+=vec3(.44,.65,.68)*smoothstep(.82,1.,sheen);
+        #include <opaque_fragment>`);
+    }
     if (key === "glass") f = f.replace("#include <opaque_fragment>", `
       float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
       diffuseColor.a=${kit ? ".32" : ".22"}+.54*fresnel;
@@ -438,7 +468,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
   return m;
 }
 
@@ -449,8 +479,8 @@ function skyDome(map, sunDir, manifest, clouds) {
     fragmentShader: /* glsl */`uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;
-          float skyV=${manifest.skyline ? ".37+.63*v" : "v"};
-          v=mix(${manifest.skyline ? ".395" : ".216"},1.,v);
+          float skyV=${manifest.detail ? ".44+.56*v" : manifest.skyline ? ".37+.63*v" : "v"};
+          v=mix(${manifest.detail ? ".44" : manifest.skyline ? ".395" : ".216"},1.,v);
           vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,clamp(v,.004,.998));
           c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;vec3 weather=textureGrad(clouds,vec2(uv.x,clamp(skyV,.004,.998)),vec2(.0004,0.),vec2(0.,.0008)).rgb;
           c=mix(c,weather,smoothstep(.015,.28,h)*${manifest.skyline ? ".94" : ".83"});
@@ -731,10 +761,21 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   const shadowLimit = reach < 30 ? 2560 : 4096;
   sun.castShadow = shadows; sun.shadow.mapSize.setScalar(high ? shadowLimit : 2048); sun.shadow.bias = -.00035; sun.shadow.normalBias = .022; sun.shadow.radius = 1.6;
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
-  const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.clouds); group.add(dome);
+  const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.sky); group.add(dome);
 
-  const releaseVista = art?.vista && addVista(art.vista,group,manifest,sunDir,art.facades);
-  const releaseProps = art?.props && dressLevel(group, art.props, manifest.id);
+  const releaseProps = art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
+  let releaseVista, releaseScenery, disposed = false;
+  const details = live && art ? detailQueue() : null;
+  function stream(load, apply) {
+    if (load) details?.add(async () => {
+      if (disposed) return;
+      const data = await load();
+      return () => { if (!disposed) apply(data); };
+    });
+  }
+  stream(art?.scenery, props => { releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true); });
+  stream(art?.vista, ([vista,facades]) => { releaseVista = addVista(vista,group,manifest,sunDir,facades); });
+  stream(art?.clouds, clouds => { dome.material.uniforms.clouds.value = clouds; });
   const glow = { value: 9 }, breeze = { value: 0 };
   // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
   const kit = Boolean(art?.light && high && manifest.uvScale === 32);
@@ -759,11 +800,15 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
         if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
         if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
+        if (art.shade && ["sand","road","stone","steel","timber"].includes(name)) {
+          m.userData.uniforms = { ...sunUniforms, uShade:{value:art.shade},
+            uTerraces:{value:new THREE.Vector3(...manifest.size,manifest.terrace)} };
+        }
         if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
         if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
         patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
       }
-      if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow"].includes(name)) solid.push(o);
+      if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow", "sea"].includes(name)) solid.push(o);
     });
     group.add(root);
     if (shadows) { const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; }); }
@@ -848,6 +893,31 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (!sun.shadow.map || time - lastShadow >= (sun.shadow.mapSize.x > 2048 ? 1/60 : 1/30)) { lastShadow = time; sun.shadow.needsUpdate = true; }
       breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
     setShadows(on, size = 4096) { sun.shadow.needsUpdate = true; size = Math.min(size, shadowLimit); sun.castShadow = on; if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
-    dispose() { releaseProps?.(); releaseVista?.(); relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
+    details,
+    dispose() {
+      disposed=true;
+      releaseScenery?.(); releaseProps?.(); releaseVista?.();
+      relief?.dispose(); contact?.dispose(); environment?.dispose();
+      for (const o of owned) {
+        o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.();
+      }
+      // Keep the decoded assets for rematches. Release their GPU allocations
+      // here because the stage only traverses objects still in the scene.
+      if (art) {
+        const textures=new Set([art.sky,art.shade,art.hdr,art.light,dome.material.uniforms.clouds.value]);
+        art.scene.traverse(o=>{
+          if (!o.isMesh) return;
+          o.geometry.dispose();
+          for (const t of Object.values(o.material)) if (t?.isTexture) textures.add(t);
+          o.material.dispose();
+          delete o.material.userData.ready;
+          delete o.material.userData.uniforms;
+        });
+        for (const t of textures) t?.dispose();
+        art.scene.removeFromParent();
+      }
+      dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent();
+      if (scene.environment === environment?.texture) scene.environment = null;
+    },
   };
 }

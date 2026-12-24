@@ -108,7 +108,7 @@ export function createRemoteBuffer() {
 export function createPredictor(map, interpolateView=false) {
   const pending=Array.from({length:PENDING},()=>({})), replay={};
   let start=0,end=0,ack=0;
-  const motion=["vy","grounded","previousButtons","slide","slideCooldown","grace","buffer","crouch"];
+  const motion=["vx","vy","vz","grounded","previousButtons","slide","slideCooldown","grace","buffer","crouch"];
   function remember(item,state) {
     for (const key of motion) item[key]=state[key];
   }
@@ -134,7 +134,7 @@ export function createPredictor(map, interpolateView=false) {
     replay.grounded=server.grounded??(server.y===0 || base.grounded);
     replay.stim=local.stim=!!(server.flags&wire.FLAGS.stim);
     replay.crouch=!!(server.flags&wire.FLAGS.crouch);
-    replay.slide=server.flags&wire.FLAGS.slide?base.slide||1:0;
+    replay.slide=server.slide ?? (server.flags&wire.FLAGS.slide ? base.slide||1 : 0);
     for (let i=start;i<end;i++) {
       const cmd=pending[i&(PENDING-1)];
       if (cmd.step) movePlayer(replay,cmd,map);
@@ -302,7 +302,7 @@ export function createFpsNetClient({
         if (lastDeath!==self.deaths || !self.hp) {
           if (!self.hp) input.moveX=input.moveZ=input.buttons=0;
           prediction.reset();
-          if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vy:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0});
+          if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vx:0,vy:0,vz:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0});
         } else if (local) prediction.reconcile(local,msg.ackSeq,self);
         lastDeath=self.deaths;
       }

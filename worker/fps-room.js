@@ -1,3 +1,5 @@
+import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "../src/games/blockzero/movement.js";
+import { playerCap } from "../src/games/blockzero/maps/catalog.js";
 import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
 import { BREAK_SECONDS, nextMatch, rotationPacket, readRotation, matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
 import { SKILLS } from "../src/games/blockzero/bots.js";
@@ -56,11 +58,10 @@ export function collisionMap(manifest) {
       boxes.push([cx-rx,y-h,cz-rz,cx+rx,ramp?y-h+2*h*(i+1)/n:y+h,cz+rz]);
     }
   }
-  return {id,width,depth,boxes,colliders,staticCount:boxes.length,spawns:spawns.ffa,teams:[spawns.ffa,spawns.alpha,spawns.bravo],
+  return {id,width,depth,boxes,colliders,navHeight:manifest.climb,across:spawns.alpha.every(s=>s[0]<0) && spawns.bravo.every(s=>s[0]>0),staticCount:boxes.length,spawns:spawns.ffa,teams:[spawns.ffa,spawns.alpha,spawns.bravo],
     hardpoints:hardpoints.map(point=>point.p),radii:hardpoints.map(point=>point.r)};
 }
-export const maps={testsite:collisionMap(testsiteCollision),depot:collisionMap(extraMaps.depot),
-  skydeck:collisionMap(extraMaps.skydeck),spiredistrict:collisionMap(extraMaps.spiredistrict)};
+export const maps=Object.fromEntries([testsiteCollision,...Object.values(extraMaps)].map(m=>[m.id,collisionMap(m)]));
 export function registerFpsMap(map) { maps[map.id]=collisionMap(map); }
 
 // Cover coordinates refer to the centre of its base, facing a cardinal axis.
@@ -119,14 +120,17 @@ function playerHull(map) {
 export function movePlayer(p,input,map) {
   const buttons=input.buttons|0, edges=buttons & ~(p.previousButtons|0);
   const sprint=!!(buttons&B.sprint);
-  if (edges&B.crouch && sprint && p.grounded && !p.slideCooldown) {
-    p.slide=14; p.slideCooldown=36;
+  const dx=input.moveX||0, dz=input.moveZ||0, magnitude=Math.hypot(dx,dz);
+  if (edges&B.crouch && sprint && p.grounded && !p.slideCooldown && magnitude>.4) {
+    p.slide=Math.round(SLIDE_TIME*HZ); p.slideCooldown=Math.ceil(SLIDE_COOLDOWN*HZ);
+    p.vx=dx*10.55/magnitude; p.vz=dz*10.55/magnitude;
   }
+  const sliding=p.slide|0;
   p.slide=Math.max(0,(p.slide|0)-1);
   p.slideCooldown=Math.max(0,(p.slideCooldown|0)-1);
   // Keep the same jump windows in directory rooms and client prediction.
-  p.grace=p.grounded ? .11 : Math.max(0,(p.grace||0)-1/HZ);
-  p.buffer=(edges&B.jump) ? .12 : Math.max(0,(p.buffer||0)-1/HZ);
+  p.grace=p.grounded ? COYOTE : Math.max(0,(p.grace||0)-1/HZ);
+  p.buffer=(edges&B.jump) ? BUFFER : Math.max(0,(p.buffer||0)-1/HZ);
   const hull=playerHull(map);
   const canStand=()=>hull?!hull.blocked(p.x,p.y,p.z,.36,1.8):clearance(map,p.x,p.y,p.z,1.8)>=0;
   const jump=p.buffer>0 && p.grace>0 && canStand();
@@ -137,17 +141,23 @@ export function movePlayer(p,input,map) {
   const weapon=weapons[input.weaponSlot??p.weapon];
   const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
     (sprint?7.9:5.6)*(weapon?.move??1);
-  const dx=input.moveX||0, dz=input.moveZ||0, step=speed*(p.stim?1.2:1)/HZ/Math.max(1,Math.sqrt(dx*dx+dz*dz));
+  const step=speed*(p.stim?1.2:1)/HZ/Math.max(1,magnitude);
+  p.vx??=0; p.vz??=0;
+  if (sliding && (jump || p.slide)) {
+    const drag=slideDrag(1-(sliding-1)/(SLIDE_TIME*HZ),1/HZ);
+    p.vx*=drag; p.vz*=drag;
+  } else if (p.grounded===false) steerAir(p,dx*step*HZ,dz*step*HZ,1/HZ,p.slideCooldown>0);
+  else { p.vx=dx*step*HZ; p.vz=dz*step*HZ; }
   if (hull) {
-    p.height=h; p.vx=dx*step*HZ; p.vz=dz*step*HZ;
+    p.height=h;
     if (jump) { p.vy=5.7; p.grounded=false; }
     p.vy=(p.vy||0)-17/HZ;
     hull.move(p,1/HZ);
     p.previousButtons=buttons;
     return p;
   }
-  const x=clamp(p.x+dx*step,.32-map.width/2,map.width/2-.32);
-  const z=clamp(p.z+dz*step,.32-map.depth/2,map.depth/2-.32);
+  const x=clamp(p.x+p.vx/HZ,.32-map.width/2,map.width/2-.32);
+  const z=clamp(p.z+p.vz/HZ,.32-map.depth/2,map.depth/2-.32);
   let floor=clearance(map,x,p.y,p.z,h);
   if (floor>=0) p.x=x;
   floor=clearance(map,p.x,p.y,z,h);
@@ -242,7 +252,7 @@ function navigation(map) {
   const key=(x,z)=>Math.round(x)+Math.round(z)*(w+1);
   for (let x=1-w/2;x<w/2;x++) for (let z=1-d/2;z<d/2;z++) {
     const heights=new Set([0]);
-    for (const b of map.boxes) if (b[4]<=4 && overlaps(b,x,z)) heights.add(b[4]);
+    for (const b of map.boxes) if (b[4]<=(map.navHeight??4) && overlaps(b,x,z)) heights.add(b[4]);
     const list=[];
     for (const y of heights) {
       if (map.boxes.some(b=>b[1]<y+1.8 && b[4]>y && overlaps(b,x,z))) continue;
@@ -313,7 +323,7 @@ function snapshotBuffer() {
   return {view:new DataView(data),bytes:new Uint8Array(data)};
 }
 function token() { return crypto.randomUUID().replaceAll("-",""); }
-const codePattern=/^\/v1\/fps\/(testsite|depot|skydeck|spiredistrict)\/(tdm|hardpoint|ffa|domination|br)\/([a-zA-Z0-9_-]{1,64})$/;
+const codePattern=new RegExp(`^/v1/fps/(${wire.FPS_MAPS.join("|")})/(tdm|hardpoint|ffa|domination|br)/([a-zA-Z0-9_-]{1,64})$`);
 export async function handleFps(request,env,trusted) {
   const url=new URL(request.url), path=url.pathname;
   const origin=request.headers.get("Origin") || (request.method==="GET" && !request.headers.has("Upgrade")?url.origin:null);
@@ -409,7 +419,7 @@ export class FpsRoom {
     this.covers=[];
     this.br=mode==="br"; this.solo=this.br || mode==="ffa";
     const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
-    this.maxPlayers=clamp(Math.trunc(maxPlayers??defaultMax),2,this.br?100:24);
+    this.maxPlayers=clamp(Math.trunc(maxPlayers??defaultMax),2,playerCap(this.map.id,mode));
     this.rules=rules; this.visibility=visibility;
     this.terms=matchTerms(rules,mode,modes[mode]);
     botFill=botFill && this.terms.difficulty!=="off";
@@ -577,7 +587,7 @@ export class FpsRoom {
       [p.x,p.y,p.z]=spawns[index];
       if (best<1) {
         for (const node of this.spawnGround) {
-          const side=this.map.id==="testsite"?node.x:node.z;
+          const side=this.map.across?node.x:node.z;
           if (p.team && (p.team===1?side>0:side<0)) continue;
           if (this.covers.some(({box})=>overlaps(box,node.x,node.z))) continue;
           if (this.players.some(q=>q!==p && q.hp && distance2(q,node)<2)) continue;
@@ -587,8 +597,8 @@ export class FpsRoom {
     }
     p.input.moveX=p.input.moveZ=p.input.buttons=p.pendingButtons=0;
     p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
-    p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
-    p.grounded=!this.br; p.yaw=this.map.id==="testsite"?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
+    p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vx=p.vy=p.vz=p.previousButtons=0;
+    p.grounded=!this.br; p.yaw=this.map.across?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
     p.weapon=this.terms.weapons==="knives"?wire.KNIFE:this.terms.weapons==="pistols"?4:p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
     p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.blindUntil=0; p.target=null; p.uavUntil=0;
     p.history.fill(0); savePosition(p,this.serverTick);
@@ -786,7 +796,7 @@ export class FpsRoom {
     const next=readRotation(data);
     if (next) {
       if (!this.rotation || !c.player || c!==this.leader() || (this.world && !["tdm","ffa","hardpoint"].includes(next.mode)) ||
-          (this.maxPlayers>24 && next.mode!=="br") || (c.picks??0)>=32) return;
+          this.maxPlayers>playerCap(next.map,next.mode) || (c.picks??0)>=32) return;
       c.picks=(c.picks??0)+1;
       this.rotation=next;
       if (next.now) this.rotate();
@@ -1154,6 +1164,7 @@ export class FpsRoom {
     this.over=0;
     for (const c of this.clients.values()) c.picks=0;
     this.rotation=nextMatch(this.map.id,this.mode,this.botFill?difficulty:"off");
+    if (this.maxPlayers>playerCap(this.rotation.map,this.mode)) this.rotation.map=this.map.id;
     this.announceNext();
   }
   // Retain sockets and mute lists. Re-evaluate voice permissions after a side change.

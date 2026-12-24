@@ -1,3 +1,4 @@
+import { playerCap } from "../src/games/blockzero/maps/catalog.js";
 import { FPS_MAPS as maps } from "./fps-protocol.js";
 import { cleanRules } from "../src/games/blockzero/rules.js";
 import { defaultVisibility } from "../src/games/blockzero/privacy.js";
@@ -131,7 +132,7 @@ export class FpsDirectory {
       const {humanCount,botCount,reserved,closed}=data;
       if (![humanCount,botCount,reserved].every(n=>Number.isInteger(n) && n>=0 && n<=room.maxPlayers) ||
           typeof closed!=="boolean") return error("Invalid occupancy");
-      if (!maps.includes(data.map) || !modes.includes(data.mode)) return error("Invalid rotation");
+      if (!maps.includes(data.map) || !modes.includes(data.mode) || room.maxPlayers>playerCap(data.map,data.mode)) return error("Invalid rotation");
       room.map=data.map; room.mode=data.mode;
       if (data.difficulty!==undefined && cleanRules({difficulty:data.difficulty}) && typeof data.botFill==="boolean") {
         room.rules.difficulty=data.difficulty;
@@ -158,7 +159,7 @@ export class FpsDirectory {
     const rules=cleanRules(data.rules);
     if (!rules || rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||
-        !Number.isInteger(maxPlayers) || maxPlayers<2 || maxPlayers>(mode==="br"?100:24) ||
+        !Number.isInteger(maxPlayers) || maxPlayers<2 || maxPlayers>playerCap(map,mode) ||
         typeof botFill!=="boolean" || !["team","all","off"].includes(voiceMode) ||
         !["public","open","private"].includes(visibility) || (passcode && visibility!=="private"))
       return error("Invalid settings. Passcodes require a private room.");

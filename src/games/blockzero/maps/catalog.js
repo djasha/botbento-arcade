@@ -1,0 +1,11 @@
+// Append only. Rotation packets carry the index, invites carry the slug.
+export const mapNames = {
+  testsite:"Test Site", depot:"Bento Depot", skydeck:"Skydeck", spiredistrict:"Spire District",
+  canyonoutpost:"Canyon Outpost", coastalmeridian:"Coastal Meridian",
+};
+export const arenas = Object.keys(mapNames);
+export const mapSize = id => id==="coastalmeridian" ? "Extra Large / BR" : id==="canyonoutpost" ? "Large" : "Medium";
+export function playerCap(map,mode) {
+  const teams=mode==="tdm" || mode==="domination";
+  return mode==="br" || (map==="coastalmeridian" && teams) ? 100 : 24;
+}

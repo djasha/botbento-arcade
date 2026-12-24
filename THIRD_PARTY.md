@@ -86,12 +86,24 @@ Ace uses the head and facial textures from Microsoft Rocketbox `Male_Adult_07`, 
 
 Spire District uses the kits and surfaces credited in the table below. The apartment windows, fire escape, shutters, air conditioners, lamps, Searsia trees, shrubs and Generic passenger car pack were selected, simplified, tinted and packed together. The avenue combines Asphalt 02 and a procedural paver relief. Red Brick Plaster Patch 02 and Facade 021 A through 025 A were resized for the buildings. Industrial Sunset 02 supplies the sky and reflection probe.
 
+### Block Zero · Canyon Outpost and Coastal Meridian
+
+The bridge, towers, galleries, piers, freighter and town were built for these maps. The optimized web pack supplied the following assets. See the field equipment table below for individual credits and source links. The map build downsamples the skies and material maps, simplifies and recolors meshes, separates vehicle parts, and packs textures into WebP atlases.
+
+- **Both maps** use Brushed Concrete, Gravelly Sand, Rock Face 03, Namaqualand Cliff 02, Shrub 04.
+- **Canyon Outpost** uses Military Truck, Sandbags, Concrete Road Barrier 02, Mountainside, Namaqualand Boulder 02, Goegap.
+- **Coastal Meridian** uses Kamaz 5330, Generic passenger car pack, Freight shipping container - Rusted, Arabic Palmtree, Street Lamp 01, Overhead Crane, Rollershutter Window 01, Exterior Aircon Unit, Drakensberg Solitary Mountain, Beige Wall 001, Asphalt 02.
+
 ### Block Zero field equipment and backdrops
 
 The following assets were adapted from the Arcade asset catalog at `3350d75`. Changes include selecting individual kit pieces, scaling, simplifying geometry, cropping and repacking textures, replacing markings, recoloring fabrics and adding original equipment. The character build retargets the original Rocketbox files to one shared skeleton. The Microsoft license appears below.
 
 | Asset | Author | License | Source |
 |---|---|---|---|
+| Gravelly Sand | Dario Barresi | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/gravelly_sand |
+| Rock Face 03 | Dario Barresi, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/rock_face_03 |
+| Drakensberg Solitary Mountain | Dimitrios Savva, Jarod Guest | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/drakensberg_solitary_mountain |
+| Beige Wall 001 | Dimitrios Savva, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/beige_wall_001 |
 | Generic passenger car pack | Comrade1280 | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5 |
 | Ammo Box | DanKit | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/ammo_box |
 | Namaqualand Boulder 04 | Jenelle van Heerden | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/namaqualand_boulder_04 |

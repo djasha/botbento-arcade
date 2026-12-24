@@ -44,8 +44,8 @@ export async function prepare() {
   await Promise.all([streamMap("testsite"), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]);
 }
 
-export function createGame({ scene, camera, renderer, setDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
-  const map = options.map ?? "testsite", world = mapWorld(map), settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
+export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
+  const map = options.map ?? "testsite", settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
   const high = preset === "auto" ? quality !== "low" : preset !== "low";
   filterArt(renderer, art.get(map));
   // Skip the ranked simulation, terrain, shadow atlas and PMREM until play.
@@ -53,7 +53,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     let disposed = false;
     const root = renderer.domElement.closest(".stage");
     root.dataset.hero = "loading";
-    const theatre = { lobby:true, renderer, world, map:{},
+    const theatre = { lobby:true, renderer, get world() { return mapWorld(map); }, map:{},
       configure(next) { Object.assign(settings,next); this.post?.configure(); },
       async showHero() {
         const pack = await hero;
@@ -70,7 +70,9 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
     };
     return { theatre, dispose() { disposed = true; delete root.dataset.hero; scene.background = null; setDraw(null); } };
   }
+  const world = mapWorld(map);
   const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: art.get(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
+  afterDraw?.(theatre.map.details);
   let mode = "ready", hud = null, feed = null; const voice = shared.sound, audible = options.audible ?? (() => true), root = typeof document !== "undefined" && renderer?.domElement?.closest?.(".stage");
   const sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound: voice ? () => {} : sound, map });
   const queue = [];

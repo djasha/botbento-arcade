@@ -139,11 +139,13 @@ function roof(add) {
   }
 }
 
-export function dressLevel(root, source, id) {
+export function dressLevel(root, source, id, placements, detail=false) {
   const items=[], registry=new Map();
   let vertices=0, indices=0;
   source.updateMatrixWorld(true);
-  ({testsite:site,depot,skydeck:roof,spiredistrict})[id]((key,x,y,z,yaw,size,color=0xffffff)=>{
+  const layout = placements ? add => placements.forEach(item=>add(...item)) : {testsite:site,depot,skydeck:roof,spiredistrict}[id];
+  layout((key,x,y,z,yaw,size,color=0xffffff)=>{
+    if (id==="testsite" && ["kamaz_cab","tyre","sedan"].includes(key)===detail) return;
     if (!registry.has(key)) {
       const node=source.getObjectByName(key);
       const g=node.geometry;
@@ -177,13 +179,14 @@ export function dressLevel(root, source, id) {
     if(Array.isArray(size)) scale.fromArray(size).divide(entry.dims);
     else scale.setScalar(size/entry.dims.y);
     matrix.makeRotationY(yaw).scale(scale).setPosition(x,y,z).multiply(entry.basis);
-    if (Math.abs(x)>36 || Math.abs(z)>(id==="testsite"?21:31)) distant.push(slot);
+    if (!placements && (Math.abs(x)>36 || Math.abs(z)>(id==="testsite"?21:31))) distant.push(slot);
     batch.setMatrixAt(slot,matrix);
     batch.setColorAt(slot,new THREE.Color(color));
   }
-  batch.name="Field equipment";
+  batch.name=detail?"Scenery":"Field equipment";
   batch.sortObjects=false;
-  batch.castShadow=batch.receiveShadow=true;
+  batch.castShadow=!(placements && detail);
+  batch.receiveShadow=true;
   // Distant cliffs and port scenery never cast shadows into playable lanes.
   if (distant.length) {
     batch.onBeforeShadow=function(...args) {
@@ -195,5 +198,10 @@ export function dressLevel(root, source, id) {
     };
   }
   root.add(batch);
-  return ()=>{batch.dispose();material.dispose();};
+  return ()=>{
+    batch.dispose();
+    material.map?.dispose();
+    material.normalMap?.dispose();
+    material.dispose();
+  };
 }

@@ -74,7 +74,7 @@ test("saved controls, voice preferences, graphics and presets round trip through
     assert.equal(mergeProfile(remote,{settings:invalid}),null);
 });
 test("real map indoor bounds and surface samples use the collision materials",()=>{
-  for(const id of ["testsite","depot","skydeck","spiredistrict"]){
+  for(const id of ["testsite","depot","skydeck","spiredistrict","canyonoutpost","coastalmeridian"]){
     const m=mapWorld(id).manifest,[x,y,z,a,b,c]=m.indoor[0];
     assert.equal(isIndoorsAt(id,(x+a)/2,(y+b)/2,(z+c)/2),true);
     assert.equal(isIndoorsAt(id,0,100,0),false);
@@ -126,7 +126,7 @@ test("managed LiveRoom forwards the host visibility, custom deployment rules and
 });
 test("four wind-animated flags sit on solid roofs in every map",async()=>{
   const {Group}=await import("three"), {palestine,rooftops}=await import("../src/games/blockzero/flags.js");
-  for(const id of ["testsite","depot","skydeck","spiredistrict"]) {
+  for(const id of ["testsite","depot","skydeck","spiredistrict","canyonoutpost","coastalmeridian"]) {
     const {manifest}=mapWorld(id);
     const owned=[],group=new Group(),clock={value:0};palestine(group,id,clock,owned);
     const flags=group.getObjectByName("Palestinian flags");

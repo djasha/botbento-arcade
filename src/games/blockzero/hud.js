@@ -1,3 +1,5 @@
+import { selectorStyle, styleSelectors } from "./selectors.js";
+import { mapNames, playerCap } from "./maps/catalog.js";
 import { choices, playlists } from "./rules.js";
 import { ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, STREAKS } from "./sim.js";
@@ -81,7 +83,7 @@ function radar(canvas) {
 export function nextBar() {
   const select=(key,label,items)=>'<label>'+label+'<select data-next="'+key+'">'+Object.entries(items)
     .map(([value,name])=>'<option value="'+value+'">'+name+'</option>').join("")+'</select></label>';
-  return '<div class="bz-next bz-rules">'+select("map","Next Map",{testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck",spiredistrict:"Spire District"})+
+  return '<div class="bz-next bz-rules">'+select("map","Next Map",mapNames)+
     select("mode","Mode",Object.fromEntries(playlists.map(id=>[id,MODES[id]?.name??(id==="br"?"Battle Royale":"Domination")])))+
     select("difficulty","Bot Strength",Object.fromEntries(choices.difficulty.map(id=>[id,id[0].toUpperCase()+id.slice(1)])))+
     select("swap","Teams",{keep:"Keep Teams",swap:"Swap Teams"})+'</div>';
@@ -119,10 +121,14 @@ export function createHud(root,{label,touch,on={}}) {
   let fatalZone,wasDead=false,celebrated=false;
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
+  el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
+  const refreshChoices=styleSelectors(footer);
+  let large=false;
   const pickers=footer.querySelectorAll("[data-next]");
   footer.onchange=()=>{
     const plan={};
     for (const el of pickers) plan[el.dataset.next]=el.dataset.next==="swap"?el.value==="swap":el.value;
+    if (large && playerCap(plan.map,plan.mode)<100) plan.mode="br";
     on.pick?.(plan);
   };
   let squad=false;
@@ -179,10 +185,11 @@ export function createHud(root,{label,touch,on={}}) {
       const key=el.dataset.next, val=v.end.plan[key];
       el.disabled=!v.end.editable;
       if (key==="mode") for (const o of el.options)
-        o.hidden=v.end.large?o.value!=="br":!v.end.managed && !MODES[o.value];
+        o.hidden=v.end.large?playerCap(v.end.plan.map,o.value)<100:!v.end.managed && !MODES[o.value];
       const value=key==="swap"?val?"swap":"keep":val;
       if (el.value!==value) el.value=value;
     }
+    if (v.end?.plan) { large=v.end.large; refreshChoices(); }
     text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
     const list=v.ffa?v.ranking:[...v.ranking.filter(p=>p.team===v.team),...v.ranking.filter(p=>p.team!==v.team)];
     for(let i=0;i<rows.length;i++) {

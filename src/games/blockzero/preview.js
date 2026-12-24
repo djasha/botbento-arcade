@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
-import { cleanBuild } from "./weapons.js";
+import { cleanBuild, SLOTS } from "./weapons.js";
 import { filter, gunModel, canStream, fileUrl, prepareStreet, prepareSkins } from "./assets.js";
 
 // The fast lobby has no map HDRI. Give metals a cool softbox, a warm
@@ -54,7 +54,21 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)*face;c=c*(1.-.45*seam)+vec3(.03,.045,.05)*smoothstep(w*4.,w*2.,abs(f-w*3.))*pool;
       c+=(vec3(.20,.095,.02)*lamp(p,vec2(-.55,-.35))+vec3(.01,.12,.115)*lamp(p,vec2(.6,.3)))*.34*face;
       gl_FragColor=vec4(c,1.);}` });
-  let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null, kick = 1;
+  let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null;
+  const pivot=new THREE.Vector3(), aim=new THREE.Vector3(), local=new THREE.Vector3();
+  let distance=0, magnification=1, gunTurn=0, elevation=.14, azimuth=0, pitch=.14;
+  let selected=null, focus=null, fitted=null;
+  // Accept an explicit focus from a parts grid. The cycle buttons and gamepad
+  // use the same action names and can select a socket without changing a part.
+  function selectMount(e) {
+    const button=e.target.closest?.(".smith [data-do]");
+    if (!button || !want?.weapon) return;
+    const [action,id]=button.dataset.do.split(":");
+    if (action==="pane") selected=id==="parts" ? selected || "optic" : null;
+    else if (SLOTS.includes(id)) selected=id;
+    else if (action==="slot" || action==="gun") selected=null;
+  }
+  addEventListener("click",selectMount,true);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(5,5), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { soles: { value: new THREE.Vector4() } },
@@ -105,6 +119,19 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     gun = buildGun(pack, want.weapon, cleanBuild(want.weapon, want.build), { camo: want.camo, rig }); gun.root.visible = true; stand.add(gun.root); stand.rotation.set(0, 0, 0); stand.updateMatrixWorld(true); box.setFromObject(gun.root); box.getCenter(center); box.getSize(size); gun.root.position.sub(center);
   }
   function show(next) {
+    const swapped=next?.weapon!==want?.weapon;
+    if (swapped || !next?.weapon) { distance=0; selected=null; }
+    if (next?.weapon) {
+      // Parts can also be swapped by keyboard, gamepad or a one-tap chip.
+      if (!swapped && fitted && selected) selected=SLOTS.find(k=>next.build?.[k]!==fitted[k]) || selected;
+      fitted={...next.build};
+    }
+    const mount=next && "focus" in next ? next.focus : selected;
+    if (swapped || mount!==focus) {
+      magnification=1;
+      if (swapped || !mount) { gunTurn=0; elevation=.14; drag=null; }
+      focus=mount;
+    }
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; portrait(-1); key=""; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
@@ -123,7 +150,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       portrait(-1); ops.dispose(); ops=null; key="";
     }
     const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
-    if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
+    if (id === key) return; key = id;
     scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
     // The hero stands in the evening street: sun over the shoulder, soft sky from the front.
     const [powers, colors] = next.weapon ? [[5.2, 1.9, 6, 5], [0xfff0dc, 0x6fe4dc, 0xff9a4a]] : next.hero ? [[4.35, .87, 8.2, 3.6], [0xffc68b, 0x4cdfff, 0xff973e]] : [[4.2, 1.08, 6.7, 3.9], [0xffdcaf, 0x60d9ff, 0xffab58]];
@@ -134,7 +161,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
-      gun?.dispose(); gun?.root.removeFromParent(); gun = null; if (!ops) hasStreet=!!pack?.street; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
+      gun?.dispose(); gun?.root.removeFromParent(); gun = null; distance=0; if (!ops) hasStreet=!!pack?.street; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
       portrait(next.look ?? 0);
       if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
         if(want?.gun===next.gun && pack?.[next.gun]) show(want);
@@ -143,8 +170,33 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     }
   }
   function update(dt) {
-    if (!want || !theatre.post?.overlay) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
-    if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
+    if (!want || !theatre.post?.overlay) return; time += dt; if (!drag && motion) spin += dt * .32;
+    if (gun) {
+      // Keep the selected socket under the centre of the lens as the stand turns.
+      const s=gun.sockets, mount=focus;
+      const socket=mount==="optic" ? gun.sight : mount==="muzzle" ? s.muzzle :
+        mount==="underbarrel" ? gun.beam ?? s.under ?? s.left : mount==="magazine" ? s.mag ?? s.eject : null;
+      local.set(0,0,0);
+      if (socket) {
+        local.fromArray(socket).sub(center);
+        if (mount==="muzzle") local.z+=(gun.muzzle[2]-s.muzzle[2])*.4;
+        if (mount==="underbarrel" && !gun.beam) local.y-=.03;
+      }
+      const t=motion && distance ? 1-Math.exp(-dt*10) : 1;
+      const span=Math.min(size.z*.84,mount==="magazine" ? .42 : .36);
+      const d=(socket ? fit(span,span*.64,camera.aspect) : fit(size.z*1.12,Math.max(size.y*1.35,size.z*.59),camera.aspect)) / magnification;
+      distance+=(d-distance)*t;
+      pivot.lerp(local,t);
+      const angle=Math.PI/2+(mount ? .21 : .49)+(drag?.turn??gunTurn);
+      // Follow a drag directly, take the shortest arc back to the showcase.
+      const delta=angle-azimuth;
+      azimuth=drag || t===1 ? angle : azimuth+Math.atan2(Math.sin(delta),Math.cos(delta))*t;
+      pitch=drag?.pitch ?? pitch+(elevation-pitch)*t;
+      stand.rotation.y=azimuth;
+      aim.copy(pivot).applyQuaternion(stand.quaternion);
+      camera.position.set(0,Math.sin(pitch)*distance,Math.cos(pitch)*distance).add(aim);
+      camera.lookAt(aim);
+    }
     else if (ops) {
       const { uPortrait, uBlend } = ops.portrait; if (uPortrait.value) uBlend.value = Math.min(1, uBlend.value + dt * 5);
       if (motion) mixer.update(dt);
@@ -162,13 +214,30 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   }
   let turned = 0, framing;
   const inside = e => { const r = want?.hero ?? want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
-  const down = e => { if (inside(e) && e.target.closest(".model,.champion") && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
+  const down = e => {
+    if (drag || e.button!==0 || !inside(e) || !e.target.closest(".model,.champion") || e.target.closest("button,input")) return;
+    const turn=gun ? gunTurn : turned;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,from:turn,turn,pitch:elevation};
+    e.target.setPointerCapture?.(e.pointerId);
+  };
+  const move = e => {
+    if (!drag || drag.id!==e.pointerId) return;
+    drag.turn=drag.from+(e.clientX-drag.x)*.01;
+    drag.pitch=THREE.MathUtils.clamp(elevation+(e.clientY-drag.y)*.006,-1.15,1.15);
+  };
+  const up = e => {
+    if (!drag || drag.id!==e.pointerId) return;
+    if (gun) { gunTurn=drag.turn; elevation=drag.pitch; } else turned=drag.turn;
+    drag=null;
+  };
   // Zoom about the top of the portrait so boots and face can both be inspected.
   const zoom = e => {
-    if (want?.weapon || !inside(e) || !e.target.closest(".model,.champion") || e.ctrlKey || e.target.closest("button,input")) return;
-    e.preventDefault(); framing = THREE.MathUtils.clamp((framing ?? (want?.hero?1.64:1.28)) + .001 * e.deltaY, .53, 2.08);
+    if (!inside(e) || !e.target.closest(".model,.champion") || e.ctrlKey || e.target.closest("button,input")) return;
+    e.preventDefault();
+    if (gun) { magnification=THREE.MathUtils.clamp(magnification*Math.exp(-e.deltaY*.001),.65,1.85); return; }
+    framing = THREE.MathUtils.clamp((framing ?? (want?.hero?1.64:1.28)) + .001 * e.deltaY, .53, 2.08);
   };
   addEventListener("wheel", zoom, { passive: false });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { removeEventListener("click",selectMount,true); want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

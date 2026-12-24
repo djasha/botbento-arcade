@@ -73,6 +73,22 @@ test("public and private rooms survive directory eviction, expire after 60 secon
   assert.equal((await call("servers/join",{roomId:room.roomId})).status,404);
 });
 
+test("large team rooms stay on a supported map and mode when rotating",async t=>{
+  const {call,json,beat}=fixture(t);
+  const map="coastalmeridian";
+  for(const mode of ["tdm","domination","br"]) {
+    const room=await json("servers",{map,mode,maxPlayers:100});
+    assert.equal(room.maxPlayers,100);
+    assert.equal((await call("servers/ping/"+map+"/"+mode+"/"+room.roomId)).status,204);
+    const next={roomId:room.roomId,map:"canyonoutpost",mode:"tdm"};
+    assert.equal((await beat(room,1,next)).status,422);
+    assert.equal((await beat(room,1,{...next,mode:"br"})).status,204);
+  }
+  assert.equal((await call("servers",{map,mode:"ffa",maxPlayers:25})).status,422);
+  assert.equal((await call("servers",{map:"canyonoutpost",mode:"tdm",maxPlayers:25})).status,422);
+  assert.equal((await call("servers",{map:"canyonoutpost",mode:"tdm",maxPlayers:24})).status,201);
+});
+
 test("room policy validation, bounded requests, trusted origins, preflight and internal-only routes",async t=>{
   const {call,env}=fixture(t);
   for (const body of [{maxPlayers:25},{maxPlayers:1},{maxPlayers:2.5},{mode:"br",maxPlayers:101},
