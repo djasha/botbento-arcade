@@ -56,22 +56,19 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(40.));}
     void main(){gl_FragColor=vec4((s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.125+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.0833+s(0.,0.)*.1668,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } });
   const blur = (from, to, k) => { soften.uniforms.t.value = from.texture; soften.uniforms.px.value.set(k / from.width, k / from.height); pass(soften, to); };
-  const u = { sharpness: { value: .3 }, t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 }, uSunScreen: { value: new THREE.Vector4() } }; // sun: x, y, visibility, intensity
-  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float sharpness,uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;uniform vec4 uSunScreen;varying vec2 vUv;varying float vSun;${curve}
+  const u = { sharpness: { value: .3 }, t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 }, uSunScreen: { value: new THREE.Vector4() }, uNight: { value: 0 } };
+  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float sharpness,uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed,uNight;uniform vec3 uFrom;uniform vec4 uSunScreen;varying vec2 vUv;varying float vSun;${curve}
     float h2(vec2 p){return fract(sin(dot(p,vec2(41.31,289.17)))*43758.5453);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
     void main(){
       vec2 p=(vUv-.5)*vec2(uAspect,1.);float r=length(p),edge=smoothstep(.42,1.02,r);
       vec3 c;
       if(uSpeed>.01&&edge>.01){
-        // Dithered taps along the way out give a smooth streak without copies of the image.
         vec2 d=(vUv-.5)*edge*uSpeed*.045;float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));c=vec3(0.);
         for(int i=0;i<8;i++)c+=texture2D(t,vUv-d*(float(i)+j)*.125).rgb;c*=.125;
       }
       else {
         c=texture2D(t,vUv).rgb;
-        // Contrast-adaptive four-neighbour unsharp mask in linear HDR.
-        // Clamp to the local envelope to keep railings and highlights clean.
         if(sharpness>0.){
           vec2 d=1./vec2(textureSize(t,0));
           vec3 n=texture2D(t,vUv+vec2(0.,d.y)).rgb;
@@ -80,17 +77,13 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
           vec3 w=texture2D(t,vUv-vec2(d.x,0.)).rgb;
           vec3 lo=min(c,min(min(n,s),min(e,w))),hi=max(c,max(max(n,s),max(e,w)));
           vec3 gain=sqrt(max(lo,vec3(0.))/(hi+.015));
-          // Pores and joints in shade get a little more of it than sunlit faces.
           gain*=1.+.45*(1.-smoothstep(.05,.7,hi.g));
           c=clamp(c+sharpness*gain*(c-.25*(n+s+e+w)),lo,hi);
         }
       }
-      // The view through a real scope blurs outside the tube.
       float tube=.43,scope=uScope*smoothstep(tube-.004,tube+.004,r);
       if(uBloom>0.)c+=texture2D(b,vUv).rgb*uBloom;
       if(uSunScreen.w>0.){
-        // Haze lit by a low sun. Dark shapes keep most of their contrast, a hidden
-        // disc leaves only the wide glow, and the middle of the view stays calm.
         vec2 q=(vUv-uSunScreen.xy)*vec2(uAspect,1.);float d=dot(q,q);
         float veil=.14+.86*smoothstep(.12,1.1,dot(c,vec3(.2126,.7152,.0722)));
         veil*=uSunScreen.z*uSunScreen.w*mix(.45,1.,smoothstep(.03,.22,r))*(1.-.4*uAim);
@@ -98,29 +91,34 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       }
       c*=uExposure;c=film(c);
       float l=dot(c,vec3(.2126,.7152,.0722));
-      c*=mix(vec3(.93,.985,1.05),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
+      // Filmic split-toning: night gets cool teal shadows + warm highlights,
+      // day gets warm golden highlights + cool slate shadows.
+      vec3 shadowTone=mix(vec3(.90,.95,1.08),vec3(.92,.96,1.06),uNight);
+      vec3 highTone=mix(vec3(1.04,1.0,.94),vec3(1.05,.99,.95),uNight);
+      c*=mix(shadowTone,highTone,smoothstep(.05,.6,l));
+      // Micro-contrast lift in midtones for filmic shadow depth.
+      float microContrast=mix(.12,.16,uNight);
+      c*=1.+microContrast*(l-smoothstep(.0,.52,l));
       c=mix(vec3(l),c,1.073-uLow*.55-uDead*.7);
-      // Deeper middle tones. The curve lets go of the darkest ones, so corners stay readable.
       c=mix(c,c*c*(3.-2.*c),.35*smoothstep(.0,.16,l));
       c*=1.-edge*(.20+.12*uAim);
       if(uHurt>.01||uLow>.01){
-        // Drops and smears at the rim, heavier towards the shooter. The middle of the view stays clear.
         vec2 q=abs(vUv-.5)*2.;q*=q;q*=q;float rim=sqrt(sqrt(q.x+q.y)),toward=.5+.5*dot(normalize(vUv-.5+1e-4),uFrom.xy);
         float a=max(uHurt*.5*mix(1.,.25+.75*toward*toward,uFrom.z),uLow*.42);
         vec2 s=p*vec2(5.2,5.2)+uSeed;float n=vn(s)*.55+vn(s*2.3+7.)*.3+vn(s*5.7+3.)*.15;
         float m=rim+(n-.5)*.62-(1.2-.42*a),wet=smoothstep(0.,.05,m)*min(1.,a*1.6),body=smoothstep(0.,.3,m);
         c*=1.-.35*a*smoothstep(.55,1.15,rim);
         c=mix(c,mix(c*vec3(.62,.10,.08)+vec3(.05,.002,.001),vec3(.15,.006,.005),body),wet*.86);
-        // A clean red glow along the edge that faces the shooter.
         float glow=uHurt*smoothstep(.56,1.16,rim)*mix(.55,toward*toward*toward,uFrom.z);
         c=mix(c,vec3(.58,.016,.012),min(.78,glow));
       }
       c+=vec3(.0,.16,.18)*uBoost*edge*.5;
       c=mix(c,vec3(1.,.97,.9),uFlash);
       if(uScope>.01){float ring=smoothstep(tube-.05,tube-.004,r);c*=mix(1.,.42,ring*uScope);c=mix(c,vec3(.004),scope);}
-      // Half a step of noise hides banding in the sky. It stays below visible grain.
-      float g=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
-      gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+g/170.,1.);
+      // Luma-weighted film grain: stronger in darks, animated per frame via uTime.
+      float grainSeed=fract(sin(dot(gl_FragCoord.xy+uTime*1.618,vec2(12.9898,78.233)))*43758.5453)-.5;
+      float grainWeight=.011*(1.+.6*(1.-smoothstep(.04,.35,l)));
+      gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+grainSeed*(grainWeight+1./170.),1.);
     }`, u, { vertexShader: sunQuad });
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   for (const o of [flat, tri, eye]) { o.updateMatrixWorld(true); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; }
