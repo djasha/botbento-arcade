@@ -9,7 +9,15 @@ import { icon, gunIcon, medal, skull } from "./icons.js";
 import { logo } from "./brand.js";
 import { mount } from "./ui-style.js";
 
-const zones={head:"Head",upper:"Upper body",lower:"Lower body"};
+export function deathDetails({weapon,zone,distance}) {
+  const blast=EXPLOSIVE.has(weapon), melee=weapon==="melee";
+  return {
+    name:WEAPONS[weapon]?.name??({frag:"Frag grenade",vehicle:"Vehicle",orbital:"Orbital strike",melee:"Knife"})[weapon],
+    badge:blast?"Explosive":melee?"Melee":zone==="head"?"Headshot":zone==="lower"?"Lower body":"Upper body",
+    color:blast?amber:!melee && zone==="head"?"#ffdc68":"#dae6ed",
+    range:Number.isFinite(distance)?distance+"m":""
+  };
+}
 const rewardName=id=>CAMOS.find(c=>c.need===id)?.name||ACHIEVEMENTS.find(a=>a.id===id)?.name;
 const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a";
 /** How each kind of hit is marked: [marker, its colour, size, spring peak, seconds, number colour]. */
@@ -45,9 +53,12 @@ const silhouettes = [...Object.keys(WEAPONS),"frag","melee","orbital","fall"].ma
 const key = action => `<kbd data-key="${action}"></kbd>`;
 
 const SIZE=320;
-function radar(canvas) {
+const rover="M-12 4V-5H3L8 0H12V5H9V8H5V5H-5V8H-9V5Z M-6-3V0H4L2-3Z";
+export function radar(canvas) {
   const c=canvas.getContext("2d"), half=SIZE/2;
   let walls,path;
+  const truck=new Path2D(rover);
+  const rotor=new Path2D("M-2-12H2V-4L4-2H12V2H4L2 4V9H6V12H-6V9H-2V4L-4 2H-12V-2H-4L-2-4Z");
   const beam=c.createConicGradient?.(0,0,0);
   if(beam) for(const [at,color] of [[0,"#4fe9da00"],[.8,"#4fe9da00"],[.995,"#4fe9da70"],[1,"#4fe9da00"]]) beam.addColorStop(at,color);
   const cone=c.createRadialGradient(0,0,8,0,0,118); cone.addColorStop(0,"#ffffff38"); cone.addColorStop(1,"#ffffff00");
@@ -69,25 +80,52 @@ function radar(canvas) {
     if (r.call) {
       c.strokeStyle="#ffb84a"; c.lineWidth=3; c.beginPath(); c.arc(r.call.x*s,r.call.z*s,8+4*Math.sin(clock*8),0,Math.PI*2); c.stroke();
     }
-    c.save(); c.scale(s,s); c.lineWidth=3.4/s; c.strokeStyle="#d3e4e5a8"; if(path)c.stroke(path); c.restore();
+    c.save(); c.scale(s,s); c.lineWidth=3.4/s; c.strokeStyle=r.battle?"#b2c7d275":"#d3e4e5a8"; if(path)c.stroke(path); c.restore();
     const z=r.zone;
-    if(z) {
+    if (z && r.battle) {
+      c.beginPath(); c.arc(z.x*s,z.z*s,z.r*s,0,Math.PI*2);
+      c.strokeStyle="#54efff"; c.lineWidth=3; c.stroke();
+      c.rect(r.x*s-SIZE,r.z*s-SIZE,2*SIZE,2*SIZE);
+      c.fillStyle="#ff24452b"; c.fill("evenodd");
+    } else if(z) {
       c.fillStyle=c.strokeStyle=z.contested||!(z.owner>=0)?amber:z.owner===team?teal:coral;
       c.beginPath(); c.arc((z.x??z.p?.[0])*s,(z.z??z.p?.[2])*s,(z.r||4)*s,0,Math.PI*2);
       c.globalAlpha=.26; c.fill(); c.globalAlpha=1; c.lineWidth=2.5; c.stroke();
     }
-    for(const a of r.allies) arrow(a.x*s,a.z*s,a.yaw,teal);
+    // Clamp contacts to the inner rim in world space, preserving their bearing.
+    for(const a of r.allies) {
+      const dx=(a.x-r.x)*s,dz=(a.z-r.z)*s,k=Math.min(1,136/Math.hypot(dx,dz));
+      arrow(r.x*s+dx*k,r.z*s+dz*k,a.yaw,teal,1.2);
+    }
     for(const a of r.enemies) {
       const x=a.x*s,y=a.z*s; c.fillStyle="#ff6f5c44"; c.beginPath(); c.arc(x,y,13,0,Math.PI*2); c.fill();
       c.fillStyle=coral; c.beginPath(); c.moveTo(x,y-9); c.lineTo(x+8,y); c.lineTo(x,y+9); c.lineTo(x-8,y); c.fill();
     }
+    for (const v of r.vehicles??[]) if (v.hp>0) {
+      const dx=(v.x-r.x)*s,dz=(v.z-r.z)*s,k=Math.min(1,128/Math.hypot(dx,dz));
+      const parked=v.team==null, ally=v.team===r.side;
+      c.save(); c.translate(r.x*s+dx*k,r.z*s+dz*k); c.rotate(-r.yaw);
+      c.strokeStyle=parked?"#99afc1":ally?teal:"#ff3658";
+      c.fillStyle="#06101b"; c.lineWidth=2;
+      if (!parked) { c.shadowColor=c.strokeStyle; c.shadowBlur=ally?8:10+7*Math.sin(clock*7); }
+      c.beginPath();
+      if (v.air) c.arc(0,0,16,0,Math.PI*2);
+      else { c.rotate(Math.PI/4); c.rect(-13,-13,26,26); c.rotate(-Math.PI/4); }
+      c.fill(); c.stroke(); c.shadowBlur=0; c.fillStyle=c.strokeStyle;
+      c.fill(v.air?rotor:truck,"evenodd"); c.restore();
+    }
     c.restore();
+    if(uav) {
+      const t=clock%1.6/1.6;
+      c.strokeStyle="#65fff4"; c.lineWidth=2; c.globalAlpha=.55*(1-t);
+      c.beginPath(); c.arc(0,0,t*half,0,Math.PI*2); c.stroke(); c.globalAlpha=1;
+    }
     if(uav&&beam) { c.save(); c.rotate(clock*2.6); c.fillStyle=beam; c.beginPath(); c.arc(0,0,half,0,Math.PI*2); c.fill(); c.restore(); }
     // The rim carries a compass that turns with the view.
     c.save(); c.rotate(r.yaw); c.strokeStyle="#ffffff66"; c.lineWidth=2;
     for(let i=0;i<24;i++) { c.beginPath(); c.moveTo(0,-half+4); c.lineTo(0,-half+(i%6?9:15)); c.stroke(); c.rotate(Math.PI/12); }
     c.fillStyle=amber; c.beginPath(); c.moveTo(0,-half+3); c.lineTo(7,-half+17); c.lineTo(-7,-half+17); c.fill(); c.restore();
-    arrow(0,0,0,"white",1.35);
+    arrow(0,r.ride?-27:0,0,"white",r.ride?1:1.35);
   };
 }
 
@@ -120,7 +158,7 @@ export function createHud(root,{label,touch,on={}}) {
     </div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
-    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death"><small>Eliminated by</small><h2></h2><span></span><div class="track"><i></i></div><p></p></div>
+    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p></p></div>
     <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("jump")}Play Next Match Now</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
@@ -177,6 +215,7 @@ export function createHud(root,{label,touch,on={}}) {
   }
   function round() { announced.clear(); text(earned,""); }
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
+  const [,who,details,respawn]=death.children,[art,gunName,badgeZone,range]=details.children;
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
   el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
   const refreshChoices=styleSelectors(footer);
@@ -427,7 +466,7 @@ export function createHud(root,{label,touch,on={}}) {
       }
     }
     tick(waiting.lastElementChild,dt);
-    visible(board,showing); visible(death,!showing&&!v.alive&&!r); visible(live,!showing&&v.alive);
+    visible(board,showing); visible(death,!showing&&!v.alive&&v.respawn>0); visible(live,!showing&&v.alive);
     visible(scope,live._on&&v.scoped);
     const ache=live._on?Math.max(0,1-v.hp/42)*(v.mending?.35:1):0;
     pain=Math.abs(ache-pain)<.01?ache:pain+(ache-pain)*Math.min(1,dt*(ache<pain?9:16));
@@ -457,12 +496,22 @@ export function createHud(root,{label,touch,on={}}) {
     }
     boardTime=0;
     if(!v.alive) {
-      if (r) return;
-      const k=v.killer,zoneName=zones[k?.zone??fatalZone],edit=label("reload")?.text;
-      text(death.children[1],k?.name||"Environment");
-      text(death.children[2],k?(WEAPONS[k.weapon]?.name||k.weapon)+"  ·  "+Math.ceil(k.hp)+" HP left"+(zoneName?"  ·  "+zoneName:""):"");
-      bar(death.children[3].firstElementChild,1-v.respawn/3.4);
-      text(death.children[4],"Respawn in "+Math.max(0,v.respawn).toFixed(1)+(edit&&kind!=="touch"?"   ·   "+edit+" to change loadout":"")); return;
+      if (!death._on) return;
+      const k=v.killer, id=k?.weapon, edit=label("reload")?.text;
+      text(who,k?.name||"Environment");
+      if (death._cause!==k) {
+        death._cause=k;
+        const d=deathDetails({...k,zone:k?.zone??fatalZone});
+        visible(details,d.name);
+        if (d.name) {
+          art.innerHTML=id==="orbital"?icon(id):id==="vehicle"?
+            `<svg aria-hidden="true" viewBox="-24 -7 48 16"><path fill="currentColor" fill-rule="evenodd" d="${rover}"/></svg>`:gunIcon(id);
+          text(gunName,d.name); text(badgeZone,d.badge); tint(badgeZone,d.color); text(range,d.range);
+        }
+      }
+      visible(respawn,!r);
+      if (!r) text(respawn,"Respawn in "+v.respawn.toFixed(1)+"s"+(edit&&kind!=="touch"?"   ·   "+edit+" to change loadout":""));
+      return;
     }
     const w=v.weapon,z=v.zone,s=Math.ceil(Math.max(0,v.time));
     if(s!==seconds) { seconds=s; text(timer,s>=65535?"∞":time(s)); tint(timer,s<=30?amber:"white"); }
@@ -502,10 +551,11 @@ export function createHud(root,{label,touch,on={}}) {
     }
     text(belt[3].children[2],v.frags); mark(belt[3],"spent",!v.frags);
     visible(climb,v.mantle); visible(reload,!v.mantle&&!w.reloading&&lean&&w.reserve>0);
-    visible(safe,v.onTarget==="ally"); visible(aim,!safe._on&&!v.scoped&&v.ads<1);
+    visible(safe,v.onTarget==="ally"); visible(aim,v.crosshair!=="off"&&!safe._on&&!v.scoped&&v.ads<1);
     if(aim._on) {
-      fade(aim,1-v.ads); tint(aim,v.onTarget==="enemy"?coral:"white");
-      const gap=Math.round(v.spread);
+      fade(aim,1-v.ads); tint(aim,v.crosshair==="gold"?amber:v.crosshair==="mint"?teal:"white");
+      mark(aim,"hostile",v.onTarget==="enemy");
+      const gap=Math.round(3+v.spread*.65);
       if(spread!==gap) {
         spread=gap;
         for(let i=0;i<4;i++) transform(aim.children[i],"rotate("+90*i+"deg) translateY("+gap+"px)");

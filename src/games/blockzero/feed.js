@@ -1,7 +1,7 @@
 // Translates a match and the theatre into what the HUD shows. The view object
 // and its lists are reused, so a frame allocates nothing worth collecting.
 import { STREAKS, eyeOf } from "./sim.js";
-import { FRAG, WEAPONS, spreadOf } from "./weapons.js";
+import { FRAG, MELEE, WEAPONS, spreadOf } from "./weapons.js";
 
 const TAG_RANGE = 46;
 /** Outlines of walls and vehicles for the radar, as [x0, z0, x1, z1, ...]. */
@@ -14,6 +14,14 @@ export function radarWalls(manifest) {
     else for (let i = 0; i < 4; i++) out.push(...p[i], ...p[(i + 1) % 4]);
   }
   return new Float32Array(out);
+}
+
+// Snapshot the fatal shot before the attacker moves, changes loadout or leaves.
+export function recap(e,k,p) {
+  const enemy=k && k!==p;
+  return {name:enemy?k.name:e.self && !["fall","gas"].includes(e.weapon)?"Yourself":"Environment",
+    weapon:e.weapon, zone:e.head?"head":e.zone,
+    distance:enemy?Math.round(e.far??Math.hypot(p.x-k.x,p.y-k.y,p.z-k.z)):null};
 }
 
 export function createFeed({ theatre, hud, settings, manifest }) {
@@ -34,17 +42,26 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     v.me = id; v.team = p.team; v.mode = match.directoryMode ?? match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.maxHp=p.maxHp??100; v.knife=p.knife; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
     v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.rtt = extra.ping; v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;
     Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
-    if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
+    if (v.alive) v.killer=null;
+    else if (extra.killer) v.killer=extra.killer;
+    else if (!v.killer && p.killer!=null && p.killer!==id) {
+      // Ranked runs and late joins may only have the actor snapshot.
+      const k=match.byId(p.killer);
+      if (k) v.killer=recap({weapon:k.guns[k.gun].id},k,p);
+    }
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
     const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > .06, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
     // What is under the crosshair, and which names may show: checked 12 times a second.
     if ((scan -= dt) <= 0 && p.alive) {
-      scan = 1 / 12; const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 70); v.onTarget = h.target ? "enemy" : h.ally ? "ally" : null; v.aimed = h.target?.id ?? -1; v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
+      scan = 1 / 12;
+      const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, p.knife?MELEE.range:s.falloff[1]);
+      v.onTarget = h.ally || h.target && !match.enemies(p,h.target) ? "ally" : h.target ? "enemy" : null;
+      v.aimed = h.target?.id ?? -1;
+      v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
       for (const e of match.list) if (e !== p && e.alive && e.team===p.team) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
     }
     grenadeThreats(match, p, theatre.ear, v.grenades); v.mending = theatre.mending;
-    const sight=hud.el.querySelector(".aim");
-    if (sight) {sight.style.visibility=settings.crosshair==="off"?"hidden":""; sight.style.color=({gold:"#ffb84a",mint:"#4fe9da",white:"#fff"})[settings.crosshair]??"";}
+    v.crosshair=theatre.hands.inspecting?"off":settings.crosshair;
     v.tags.length = 0;
     for (const e of match.list) {
       if (e === p || !e.alive) continue; const ally = teams && e.team === p.team; if (!ally && v.aimed !== e.id) continue;
@@ -64,9 +81,18 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       zone.x = Math.min(width - 60, Math.max(60, at.x)); zone.y = Math.min(height - 120, Math.max(90, at.y)); v.zone = zone; ring.x = h.p[0]; ring.z = h.p[2]; ring.r = h.r; ring.owner = match.owner; ring.contested = match.contested; radar.zone = ring;
     } else v.zone = radar.zone = null;
     radar.call=extra.radio;
+    radar.vehicles=match.vehicles;
+    radar.side=teams?p.team:id;
+    radar.ride=p.ride;
+    radar.battle=!!v.battle;
+    radar.scale=v.battle?3:6;
     radar.x = pose?.x ?? p.x; radar.z = pose?.z ?? p.z; radar.yaw = theatre.ear.yaw; radar.allies.length = radar.enemies.length = 0; let n = 0, m = 0;
-    if (teams) for (const e of match.list) if (e !== p && e.alive && e.team === p.team) { const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n++] ??= {}; d.x = q.x; d.z = q.z; d.yaw = q.yaw; radar.allies.push(d); }
-    for (const e of match.radar(p,contacts)) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
+    if (teams) for (const e of match.list) if (e!==p && e.team===p.team) {
+      if (e.uav>v.uav) v.uav=e.uav;
+      if (!e.alive || e.ride) continue;
+      const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n++] ??= {}; d.x = q.x; d.z = q.z; d.yaw = q.yaw; radar.allies.push(d); }
+    theatre.fx.support(v.uav>0,p);
+    for (const e of match.radar(p,contacts)) if (!e.ride) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
     hud.update(v, dt);
   }
   return { update, view, dispose() { observer?.disconnect(); } };

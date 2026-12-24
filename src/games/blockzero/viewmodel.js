@@ -2,6 +2,7 @@
 // poses, reloads with a travelling magazine, bolt and pump work, grenades, knife
 // and climbing. Drawn after the world with its own camera so it never clips.
 import * as THREE from "three";
+import { BTN } from "./sim.js";
 import { buildGun } from "./gunmodel.js";
 import { createHands, facing, SHAPES } from "./hands.js";
 import { lightRig } from "./world.js";
@@ -63,7 +64,15 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   // Weapons ------------------------------------------------------------------
   const guns = new Map(); let gun = null, held = null;
   function equip(list) { // [{id, build, camo}]
-    for (const { id, build, camo } of list) { const key = JSON.stringify([build, camo, Boolean(pack?.[id])]), old = guns.get(id); if (old?.key === key) continue; old?.dispose(); const g = buildGun(pack, id, build, { camo, rig }); g.key = key; g.root.visible = false; root.add(g.root); guns.set(id, g); if (held === id) { gun = null; held = null; } }
+    for (const { id, build, camo } of list) {
+      const key = JSON.stringify([build, camo, Boolean(pack?.[id])]), old = guns.get(id);
+      if (old?.key === key) continue;
+      old?.dispose();
+      const g = buildGun(pack, id, build, { camo, rig });
+      g.stock = new THREE.Box3().setFromObject(g.root).max.z;
+      g.key = key; g.root.visible = false; root.add(g.root); guns.set(id, g);
+      if (held === id) { gun = null; held = null; }
+    }
     for (const [id, g] of guns) if (!list.some(l => l.id === id)) { g.dispose(); guns.delete(id); }
   }
   const back = new Spring(350, 28), climb = new Spring(290, 24), roll = new Spring(245, 21), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
@@ -78,19 +87,28 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   // Mirror the solved left grip across X, preserving the blade's forward (-Z) axis.
   const grip = hands.tools.knife, wrist = {p:grip.p.clone(),q:grip.q.clone(),a:grip.a};
   wrist.p.x *= -1; wrist.q.y *= -1; wrist.q.z *= -1;
+  let inspectLeft=0;
+  const interrupt=BTN.fire|BTN.ads|BTN.sprint|BTN.reload|BTN.frag|BTN.melee;
   const KNOB = V(.055, -.032, 0);
 
   return {
     scene, camera, rig, root, equip, guns, wear: hands.wear,
     get gun() { return gun; },
     team(team, ffa) { hands.team(tintOf(team, ffa).tint); },
-    fire(quiet) { if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; if (gun.parts.drum) s.turn++; },
+    get inspecting() { return inspectLeft>0; },
+    inspect(p,cmd) {
+      if (!p?.alive || p.knife || p.ride || p.firing || p.reloading || p.ads || p.sprint || p.swap ||
+          p.throwing || p.melee || p.mantle || cmd.slot>=0 || (cmd.buttons & interrupt)) inspectLeft=0;
+      else if (cmd.inspect && !inspectLeft) inspectLeft=2.6;
+    },
+    fire(quiet) { inspectLeft=0; if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; if (gun.parts.drum) s.turn++; },
     land(drop) { dip.v -= Math.min(1.9, Math.sqrt(drop)*.76); },
     jump() { dip.v += .35; },
     /** World positions of the muzzle and ejection port, projected into the world camera's field of view. */
     point(which, out, world) { out.copy(which === "eject" ? ejectW : muzzleW).applyQuaternion(inv.copy(root.quaternion).invert()); const k = Math.tan(world.fov * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360); out.x *= k; out.y *= k; return out.applyQuaternion(root.quaternion).add(world.position); },
     /** v: {gun, ads, sprint, speed, grounded, crouch, slide, swap, reload, empty, shell, throwing, melee, mantle, blocked, lookX, lookY, shade, indoor, visible, mag, wait} */
     update(dt, view, world) {
+      if (!view.visible || view.gun!==held || view.knife || view.ads || view.reload || view.sprint || view.swap) inspectLeft=0;
       const id = view.gun; if (held !== id) { if (gun) gun.root.visible = false; gun = guns.get(id) ?? null; held = id; s.shot = 9; }
       scene.visible = Boolean(gun) && view.visible; if (!scene.visible) return; const to = (key, v, k) => s[key] += (v - s[key]) * (1 - Math.exp(-dt * k));
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
@@ -183,6 +201,24 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
         R.x += .11*wrist;
         P.y += .018*support;
         P.z += .032*wrist;
+      }
+      // Lift at the grip, roll across the receiver, then ease back to low ready.
+      // Both hands follow this transform through their normal grip solver.
+      if (inspectLeft) {
+        inspectLeft=inspectLeft>dt+1e-8?inspectLeft-dt:0;
+        const t=2.6-inspectLeft, lift=bump(t,0,.48,2.08,2.6), roll=ease((t-.82)/.88);
+        R.y+=lift*(1.25-.68*roll)*(1-.56*portrait);
+        R.x+=lift*(.23-.13*roll+.16*portrait);
+        R.z+=lift*(.45+.055*Math.sin(t*4)-1.22*roll);
+        // Fit the muzzle and stock between the side planes, backing up only
+        // when a lateral shift alone cannot frame both ends.
+        q.setFromEuler(R);
+        a.fromArray(gun.muzzle).applyQuaternion(q);
+        b.set(0,.05+.04*roll,gun.stock).applyQuaternion(q);
+        const f=.92/camera.projectionMatrix.elements[0], depth=(pistol?.31:.49)+portrait*.09+.09*roll;
+        const lo=.025-a.x-f*(depth-a.z), hi=f*(depth-b.z)-b.x-.06;
+        const x=lo>hi?(lo+hi)/2:clamp((.078-.105*roll)*(1-portrait*.6),lo,hi);
+        P.lerp(a.set(x,(pistol?-.02:arm.hold==="bullpup"?-.04:-.10)+by+.045*roll,-depth-Math.max(0,lo-hi)/(2*f)),lift);
       }
       // Rotate around the optic at eye relief. Camera recoil still moves the
       // aim point, but sway, breathing and hand springs cannot displace it.
