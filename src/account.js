@@ -12,6 +12,8 @@ import { validFavoriteKey } from "./favorites.js";
 export const APP_ORIGIN = "https://app.botbento.com";
 // Host navigation is always initiated by a click. An embedded guest stays
 // in Arcade even if the host is too old to handle the request.
+export const CONNECT_UNAVAILABLE =
+  "Sign-in isn’t available right now. Your progress is saved on this device.";
 export function accountAction(account, action, notify, win = globalThis.window) {
   if (account?.embedded) {
     const sent = account.sendHostMessage({ type: action === "chat"
@@ -19,13 +21,21 @@ export function accountAction(account, action, notify, win = globalThis.window) 
     if (sent === false) notify?.("Could not reach BotBento. You can keep playing as Guest.");
     else if (action === "connect") notify?.("Confirm account connection in BotBento…");
   } else if (action === "chat") win.open(APP_ORIGIN + "/", "_blank", "noopener,noreferrer");
-  else win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
+  else {
+    const go = () => win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
+    if (!account?.canConnect) return go();
+    // Never leave the game for a BotBento that can't finish the connection.
+    return account.canConnect().then((ready) => (ready ? go() : notify?.(CONNECT_UNAVAILABLE)));
+  }
 }
 
 export function connectLink(link, account, notify) {
-  if (!link || !account?.embedded) return;
-  link.removeAttribute("target");
-  link.href = "#";
+  if (!link || !account) return;
+  if (account.embedded) {
+    link.removeAttribute("target");
+    link.href = "#";
+  }
+  link.onpointerenter = link.onfocus = () => account.canConnect?.();
   link.onclick = event => {
     event.preventDefault();
     accountAction(account, "connect", notify);
@@ -146,6 +156,8 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   let revision = 0;
   let refreshing = null;
   let writing = null;
+  let welcomed = true;
+  let checking = null;
 
   const isNative = Boolean(
     win &&
@@ -270,7 +282,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     const decoded = decodeBase64Url(encoded);
     if (!embedded && decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
       try {
-        apply(JSON.parse(decoded));
+        welcomed = !apply(JSON.parse(decoded));
       } catch {}
     }
   }
@@ -373,6 +385,32 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       return postToHost({type,game,state,roomId,map,mode,visibility,open,humanCount,maxPlayers});
     },
     signInHref: () => signInUrl(win?.location?.href),
+    // BotBento only lets this page read an Arcade reply (a 401 without a token) while
+    // connections are switched on. Anything else is an unreadable error. Keep a yes,
+    // and ask again after a no so the button works as soon as BotBento does.
+    canConnect() {
+      if (embedded) return Promise.resolve(true);
+      return (checking ??= (async () => {
+        const wait = new AbortController();
+        const timer = setTimeout(() => wait.abort(), 4000);
+        try {
+          const { status } = await fetchImpl(APP_ORIGIN + "/api/arcade/state", {
+            credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: wait.signal,
+          });
+          if (status !== 404 && status < 500) return true;
+        } catch {} finally {
+          clearTimeout(timer);
+        }
+        checking = null;
+        return false;
+      })());
+    },
+    // True once, on the page load that finished a connection.
+    justConnected() {
+      const fresh = !welcomed;
+      welcomed = true;
+      return fresh;
+    },
     onFavorites(cb) {
       favoritesHook = typeof cb === "function" ? cb : null;
       if (profile) publishFavorites();

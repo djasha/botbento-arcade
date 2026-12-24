@@ -83,6 +83,8 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
     ["/artifacts/manifest.json","application/json"],["/covers/coastline-model.webp","image/webp"],
     ["/releases/catalog.json","application/json"],["/releases/fursan-cover.webp","image/webp"],
     ["/assets/three.module-sRd9P9T4.js","text/javascript"],["/assets/player-D9jW2CqQ.css","text/css"],
+    ["/assets/manrope-latin-B7xQ2_kd.woff2","font/woff2"],["/covers/card/coastline.webp","image/webp"],
+    ["/covers/blockzero-art.webp","image/webp"],
   ]){
     const result=await get(path);
     assert.equal(result.status,200,path);
@@ -92,6 +94,10 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
     assert.equal(await result.text(),"body");
     assert.equal((await get(path,{method:"HEAD"})).body,null);
   }
+  assert.equal((await get("/brand.svg")).headers.get("Content-Type"),"image/svg+xml");
+  assert.equal((await get("/social.jpg")).headers.get("Content-Type"),"image/jpeg");
+  for(const path of ["/covers/card/unknown.webp","/covers/card/coastline.jpg","/assets/manrope-latin.woff2"])
+    assert.equal((await get(path)).status,404,path);
   assert.equal((await get("/sources/arcade.zip")).status,404);
 });
 

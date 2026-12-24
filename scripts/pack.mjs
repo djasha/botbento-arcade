@@ -24,9 +24,10 @@ const required = [
   "scripts/pack.mjs", "scripts/verify.mjs", "scripts/capture.html", "scripts/studio.html", "scripts/share-pages.mjs", "scripts/lantern.mjs", "scripts/standalone.mjs",
   "scripts/worker.mjs", "worker/arcade.js", "worker/board.js", "worker/match.js",
   "worker/wrangler.example.jsonc", "worker/site.js",
-  "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "BOT_ARENA_API.md", "THIRD_PARTY.md",
+  "public/favicon.svg", "public/brand.svg", "public/social.jpg", "src/fonts/manrope-latin.woff2", "src/fonts/MANROPE-LICENSE.txt", "LICENSE", "README.md", "GAME_API.md", "BOT_ARENA_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
-  ...ids.flatMap(id => [...(id==="blockzero"?[gameFolder(id)+"/index.js"]:[]), assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
+  ...ids.flatMap(id => [...(id==="blockzero"?[gameFolder(id)+"/index.js"]:[]), assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp", "public/covers/card/" + id + ".webp"]),
+  "public/covers/blockzero-art.webp",
 ];
 
 export function digest(bytes) {
@@ -90,6 +91,10 @@ export async function collectSources() {
       "Invalid WebP cover: " + name);
     } else if (name.endsWith(".glb")) {
       assert.equal(bytes.toString("ascii", 0, 4), "glTF");
+    } else if (name.endsWith(".woff2")) {
+      assert.equal(bytes.toString("ascii", 0, 4), "wOF2");
+    } else if (name.endsWith(".jpg")) {
+      assert.equal(bytes.readUInt16BE(0), 0xffd8, "Invalid JPEG: " + name);
     } else if (name.endsWith(".stl")) {
       assert.equal(bytes.length, 84 + bytes.readUInt32LE(80)*50);
     } else {

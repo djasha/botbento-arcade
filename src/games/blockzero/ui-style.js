@@ -374,6 +374,11 @@ const css = `
     & .brand{position:sticky;top:1em;width:36cqw}
     & .specs{font-size:11px;padding:8px;gap:.5em}
   }
+  /* A phone on its side: the account button is its icon, not a column of letters. */
+  @container (height < 480px) {
+    & nav .connection{flex:none;width:36px}
+    & nav .connection span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  }
   @container (width < 710px) {
     & nav>.wordmark{display:none}
     & .wordmark+.rank{margin-left:auto}

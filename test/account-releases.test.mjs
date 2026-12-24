@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFavorites, validFavoriteKey } from "../src/favorites.js";
-import { accountAction, createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
+import { CONNECT_UNAVAILABLE, accountAction, connectLink, createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
 import { buildBotDraftUrl, buildStudioImportUrl, buildChatInviteUrl, openInBotBento, STUDIO_IMPORT_CONTRACT } from "../src/studio-bridge.js";
 import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } from "../src/releases.js";
 import { scoreBoard } from "../src/online.js";
@@ -73,6 +73,43 @@ test("standalone connect preserves the sign-in return URL and chat opens separat
   accountAction(account,"connect",assert.fail,win);
   accountAction(account,"chat",assert.fail,win);
   assert.deepEqual(calls,[href,[APP_ORIGIN+"/","_blank","noopener,noreferrer"]]);
+});
+
+test("connect leaves the game only while BotBento can finish the connection", async () => {
+  const calls = [], told = [], asked = [];
+  let reply = () => { throw new TypeError("Failed to fetch"); };
+  const win = { location: { origin: "https://arcade.botbento.com", href: "https://arcade.botbento.com/apexgt.html", pathname: "/apexgt.html", search: "", hash: "", assign: url => calls.push(url) }, sessionStorage: memoryStorage() };
+  const account = createAccount(memoryStorage(), win, new AbortController().signal, {
+    fetchImpl: async (url, init) => { asked.push([url, init.credentials, init.headers]); return reply(); },
+  });
+  const press = () => accountAction(account, "connect", message => told.push(message), win);
+
+  await press();                                        // switched off: the reply is unreadable
+  for (const status of [404, 503]) { reply = () => ({ status }); await press(); }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(told, Array(3).fill(CONNECT_UNAVAILABLE));
+
+  reply = () => ({ status: 401 });                      // switched on, nobody signed in here yet
+  const link = {};
+  connectLink(link, account, assert.fail);
+  await link.onpointerenter();                          // asks before the press
+  await press();
+  assert.deepEqual(calls, [signInUrl(win.location.href)]);
+  assert.equal(asked.length, 4, "a yes is kept, a no is asked again");
+  assert.ok(asked.every(([url, credentials, headers]) => url === APP_ORIGIN + "/api/arcade/state" && credentials === "omit" && !headers));
+});
+
+test("a finished connection is announced once, on the load that finished it", () => {
+  const session = memoryStorage();
+  const packet = { displayName: "Noor", handle: "noor", scoreSeed: "7".repeat(48) };
+  const open = hash => createAccount(memoryStorage(), {
+    location: { origin: "https://arcade.botbento.com", pathname: "/", search: "", hash }, sessionStorage: session,
+  }, new AbortController().signal);
+  const account = open("#bb_connect=" + Buffer.from(JSON.stringify(packet)).toString("base64url"));
+  assert.equal(account.justConnected(), true);
+  assert.equal(account.justConnected(), false);
+  assert.equal(open("").justConnected(), false);
+  assert.equal(open("#bb_connect=broken").justConnected(), false);
 });
 
 test("a host switch isolates linked scores, credentials and guest identity", async (t) => {

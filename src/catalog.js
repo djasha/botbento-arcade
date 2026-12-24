@@ -42,7 +42,7 @@ export const titles = [...collection, {
   project:"https://app.botbento.com/projects/arcade-lantern",
   source:"https://github.com/djasha/botbento-arcade/tree/main/src/lantern",
 }];
-export const featured=collection.find(game=>game.id==="frostline") ?? collection[0];
+export const featured=collection.find(game=>game.id==="apexgt") ?? collection[0];
 export const repo="https://github.com/djasha/botbento-arcade";
 export const levels = ["standard","relaxed","expert"];
 export const seed = 721;

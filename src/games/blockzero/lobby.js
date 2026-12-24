@@ -119,7 +119,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const controls=Object.entries(privacyFields).map(([key,[title,values,labels]])=>
       cycle(key,title,values.map((v,i)=>choice(v,labels?.[i]??cap(String(v)))),settings()[key],v=>settings()[key]=v)).join("");
     return `<div class="privacy"><div>${card}<div class="account-actions">${actions}</div>
-      ${!u&&!state.embedded?"<small>Play as Guest anytime — your loadouts, rank and progress save automatically. BotBento standalone sign-in activates once the BotBento web release finishes rolling out.</small>":""}</div>
+      ${!u&&!state.embedded?"<small>Play as Guest anytime — your loadouts, rank and progress save automatically on this device.</small>":""}</div>
       <div><h3>Privacy</h3>${controls}<small>Room and voice changes apply on your next connection. BotBento manages friends and invitations.</small></div></div>`;
   }
   const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;

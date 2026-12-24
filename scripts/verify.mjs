@@ -164,7 +164,8 @@ async function verify() {
   assert.equal(mount.href, base.href, "Manifest base does not point at the arcade");
   assert.deepEqual(manifest.games.map(game => game.id), ids, "Unexpected game list");
   assert.equal(manifest.source, undefined, "Bulk source ZIP must not appear in manifest");
-  assert(output("favicon.svg").equals(inputs["public/favicon.svg"]), "Stale favicon");
+  for (const name of ["favicon.svg", "brand.svg", "social.jpg", "covers/blockzero-art.webp"])
+    assert(output(name).equals(inputs["public/" + name]), "Stale artwork: " + name);
   for (const component of manifest.components) for (const file of component.files) {
     const bytes = output(localPath(file.url, mount));
     assert.equal(digest(bytes).sha256, file.sha256, "Stale model: " + file.url);
@@ -191,6 +192,7 @@ async function verify() {
     assert.equal(game.project, projectURL(id), "Wrong public project: " + id);
     const cover = output(localPath(game.cover, mount));
     assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);
+    assert(output("covers/card/" + id + ".webp").equals(inputs["public/covers/card/" + id + ".webp"]), "Stale card cover: " + id);
     const compactCover = output("covers/compact/" + id + ".webp");
     assert(compactCover.length > 30 && compactCover.toString("ascii", 0, 4) === "RIFF" && compactCover.toString("ascii", 8, 12) === "WEBP", "Invalid compact cover: " + id);
     const preview = output(localPath(asset.preview, mount));
