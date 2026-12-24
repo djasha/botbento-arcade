@@ -9,6 +9,8 @@ export const SKILLS = {
 };
 SKILLS.beginner = {...SKILLS.easy, id:"beginner"};
 SKILLS.hardened = {...SKILLS.standard, id:"hardened", react:.26, error:.027, burst:8, rest:.24, wits:.8, head:.21};
+// Not offered in the menus. A match made with this difficulty gets the sharpest bots.
+SKILLS.brutal = {...SKILLS.expert, react:.15, error:.014, settle:4.2, head:.36, wits:1};
 const FIRE = 1, ADS = 2, JUMP = 4, SPRINT = 8, CROUCH = 16, RELOAD = 32, FRAG = 64, MELEE = 128;
 /** Ticks between two looks around: ten a second. */
 const LOOK = 12;
@@ -108,7 +110,18 @@ export function createBrain(p, match, world, skill, rng) {
     cmd.buttons = 0; cmd.moveX = cmd.moveZ = 0; cmd.slot = p.gun; cmd.streak = -1; cmd.yaw = p.yaw; cmd.pitch = p.pitch;
     b.tossed += dt; b.sideFor -= dt; b.duck -= dt; b.seen += dt; b.flee -= dt; if (b.seen > 7) { b.focus = false; b.mark = null; }
     if (++b.clock % (match.br && !b.target ? 18 : LOOK) === 0) look();
-    const g = p.guns[p.gun], stats = g.stats, e = b.target; let wx = 0, wz = 0, moving = false;
+    let walk = null;
+    if (match.fleet?.list.length) {
+      // The zone can move while somebody is still on the way there.
+      if (p.ride && match.rules.id === "hardpoint" && b.zone !== match.zone) { b.zone = match.zone; b.goal = nav.near(...manifest.hardpoints[b.zone].p); }
+      const ring = match.ring, to = ring && p.x ** 2 + p.z ** 2 > ring.radius ** 2 * .49 ? ring : b.goal;
+      walk = match.fleet.crew(p, to, skill.wits, dt, b.target, ring);
+      if (p.ride) {
+        if (b.path.length) b.path = []; b.hold = 0;
+        if (!p.seat) { const c = p.ride.ai; b.target = null; cmd.moveX = c.moveX; cmd.moveZ = c.moveZ; cmd.buttons = c.buttons; return cmd; }
+      }
+    }
+    const aloft = p.eject && !p.grounded, g = p.guns[p.gun], stats = g.stats, e = b.target; let wx = 0, wz = 0, moving = false;
     if (e && e.alive) {
       const aim=e.ride??e;
       const dx = aim.x + e.vx * 0.04 - p.x, dz = aim.z + e.vz * 0.04 - p.z, d = Math.hypot(dx, dz), ty = aim.y + (e.ride?1:b.wantHead ? e.height - 0.15 : e.height * 0.66) - (p.y + eye(p.height));
@@ -136,7 +149,7 @@ export function createBrain(p, match, world, skill, rng) {
         if (n) { const l = Math.hypot(n.x - p.x, n.z - p.z) || 1; wx = wx * 0.45 + (n.x - p.x) / l; wz = wz * 0.45 + (n.z - p.z) / l; } else if (c > h.r * 0.55) { wx = wx * 0.5 + cx / c; wz = wz * 0.5 + cz / c; }
       }
       // Badly hurt or empty, the clever ones break the line of sight first.
-      if (!b.nerve && b.flee <= 0 && (p.hp < 45 || g.mag === 0 && d > 7) && role !== "rusher") { b.nerve = true; shelter(e); }
+      if (!b.nerve && !p.ride && !aloft && b.flee <= 0 && (p.hp < 45 || g.mag === 0 && d > 7) && role !== "rusher") { b.nerve = true; shelter(e); }
       if (b.flee > 0) { const n = follow(); if (n) { const l = Math.hypot(n.x - p.x, n.z - p.z) || 1; wx = (n.x - p.x) / l; wz = (n.z - p.z) / l; } }
       if (b.duck > 0 || skill.id==="expert" && p.speed>6 && !p.slideWait && b.mark) cmd.buttons |= CROUCH; if (b.hop) { cmd.buttons |= JUMP; b.hop = 0; }
       if (g.mag === 0) { const o = p.guns[1 - p.gun]; if (o.mag > 0 && d < 16 && p.gun === 0) cmd.slot = 1; else cmd.buttons |= RELOAD; }
@@ -147,8 +160,13 @@ export function createBrain(p, match, world, skill, rng) {
       b.calm += dt;
       if (b.calm > 0.7 && p.gun === 1) cmd.slot = 0;
       if (b.calm > 0.5 && g.mag < stats.mag * 0.6 && !p.reloading) cmd.buttons |= RELOAD;
-      let n = follow();
-      if (b.flee > 0 && !n) {
+      let n = p.ride || aloft ? null : follow();
+      if (p.ride) {
+        // A door gunner sweeps its own side until somebody shows up.
+        if (g.mag === 0 && g.reserve === 0 && p.gun === 0) cmd.slot = 1;
+        turn(p.ride.yaw + (p.seat & 1 ? -1 : 1) * 1.5 + Math.sin(match.time * .9 + p.id) * .8, p.ride.air && !p.ride.grounded ? -.35 : 0, dt, skill.turn * .5);
+      } else if (aloft) { if (p.bound) turn(Math.atan2(p.x - p.bound.x, p.z - p.bound.z), -.3, dt, skill.turn * .5); }
+      else if (b.flee > 0 && !n) {
         // Behind cover: heal and reload, watching where the enemy was.
         if (b.mark) turn(Math.atan2(p.x - b.mark.x, p.z - b.mark.z), 0, dt, skill.turn * 0.7); if (p.hp > 80 && !p.reloading && g.mag > stats.mag * 0.5) b.flee = 0; else if (p.hurt > 1) cmd.buttons |= CROUCH;
       } else if (!n) { if (b.hold > 0 && b.path.length) { b.hold -= dt; if (rng() < dt * 0.8) b.sweep = outlook(); } else { choose(); n = follow(); } }
@@ -161,13 +179,18 @@ export function createBrain(p, match, world, skill, rng) {
         if (p.sprint > 0.95 && b.path.length - b.at > 5 && Math.abs(n.y - p.y) < 0.1 && rng() < dt * 0.35 * skill.wits) b.duck = 0.4;
         if (b.duck > 0) cmd.buttons |= CROUCH;
       } else if (b.flee <= 0 && b.sweep != null) turn(b.sweep, 0, dt, 2.4);
-      if (b.mark && p.frags > 0 && b.tossed > 9 && b.seen > 0.5 && b.seen < 4) {
+      if (b.mark && !p.ride && !aloft && p.frags > 0 && b.tossed > 9 && b.seen > 0.5 && b.seen < 4) {
         const d = Math.hypot(b.mark.x - p.x, b.mark.z - p.z);
         if (d > 8 && d < 26 && rng() < skill.frag * dt * 3) { b.tossed = 0; b.throwYaw = Math.atan2(p.x - b.mark.x, p.z - b.mark.z); b.throwPitch = clamp(d * 0.018 - 0.08 + (b.mark.y - p.y) * 0.05, -0.1, 0.6); }
       }
       if (b.tossed < 0.5 && b.throwYaw != null) { cmd.yaw = b.throwYaw; cmd.pitch = b.throwPitch; if (b.tossed > 0.08) { cmd.buttons |= FRAG; cmd.utility = skill.id==="expert" ? (p.id%2?"smoke":"flash") : "frag"; } }
     }
     for (let i = 2; i >= 0; i--) if (p.banked[i] && (i !== 2 || b.mark) && rng() < dt * 0.8) { cmd.streak = i; break; }
+    if (p.ride) {
+      cmd.buttons &= FIRE | ADS | RELOAD;
+      if (e && cmd.buttons & FIRE && !sees(e)) cmd.buttons &= ~FIRE;
+      return cmd;
+    }
     // Climb where the route goes over something, and move off when a teammate asks.
     if (b.at > 0 && b.path[b.at - 1]?.hop?.has(b.path[b.at]?.i) && b.path[b.at].y > p.y - 0.7 && (p.bumped || !p.grounded) && match.tick % 4 < 2) cmd.buttons |= JUMP;
     if (b.aside > 0) { b.aside -= dt; wx += b.asideX; wz += b.asideZ; moving = true; }
@@ -178,9 +201,14 @@ export function createBrain(p, match, world, skill, rng) {
       wx=(n.x-p.x)/d; wz=(n.z-p.z)/d; moving=true;
       cmd.buttons=(cmd.buttons&~(CROUCH|ADS))|SPRINT;
     }
+    if (walk || aloft) {
+      // Straight to the seat, or under the chute to open ground. Nothing here may cut the chute.
+      const to = walk ?? p.bound ?? p, dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz); moving = d > 1; wx = dx / (d || 1); wz = dz / (d || 1);
+      cmd.buttons = aloft ? cmd.buttons & ~(JUMP | CROUCH | SPRINT) : cmd.buttons & ~CROUCH | (e ? 0 : SPRINT);
+    }
     if (moving && !e) { wx += b.crowdX; wz += b.crowdZ; }
     if (moving) {
-      if (match.vehicles.length && match.fleet.occupied(p.x+wx,p.y,p.z+wz)) [wx,wz]=avoid(match.vehicles,p,wx,wz);
+      if (!walk && match.vehicles.length && match.fleet.occupied(p.x+wx,p.y,p.z+wz)) [wx,wz]=avoid(match.vehicles,p,wx,wz);
       const sn = Math.sin(cmd.yaw), cs = Math.cos(cmd.yaw); cmd.moveX = wx * cs - wz * sn; cmd.moveZ = -wx * sn - wz * cs;
       if (cmd.moveZ < 0.4) cmd.buttons &= ~SPRINT;
       if (match.tick % 40 === p.id % 40) {

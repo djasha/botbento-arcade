@@ -175,7 +175,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
 
   const fleet=state.fleet=createFleet(manifest.id,()=>col,list,{
-    solo:!rules.teams, friendly:terms.friendlyFire,
+    solo:!rules.teams, friendly:terms.friendlyFire, size:manifest.size, cap:br?1:2,
     hit:passive?null:(v,p,damage)=>emit("armor",{id:p.id,damage,how:"vehicle"}),
     explode(v,p) {
       emit("explode",{x:v.x,y:v.y+1,z:v.z,owner:p.id,kind:"vehicle"});
@@ -227,6 +227,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: SECONDARIES[(i + base) % SECONDARIES.length], builds: { [g]: { optic, underbarrel: under } } } });
   }
   for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
+  if (!online) fleet.survey(nav.nodes);
 
   const enemies = (a, b) => a !== b && a.team !== b.team;
   // Spawning. Every candidate is scored on who can see it, who is close, what is
