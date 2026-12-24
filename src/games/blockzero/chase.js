@@ -1,7 +1,9 @@
 // The driver's camera. It trails the hull on springs and never leaves the line of sight, so no wall, roof or
 // hill can come between the lens and the vehicle. It runs on every frame of a drive and allocates nothing: every
 // fraction lives in an object field or a typed array, and none is handed from call to call.
-const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
+// That is why the arithmetic below is written out: a call may cost a heap number for every fraction it passes, and
+// whether it does changes with what the engine happened to inline that day.
+const TAU = Math.PI * 2;
 /** Critically damped spring. Settles as fast as possible without overshoot. */
 export class Smooth {
   constructor(speed, x = 0) { this.w = speed; this.x = x; this.v = 0; }
@@ -30,7 +32,7 @@ const X = 0, Y = 1, Z = 2, LIFT = 3, LENGTH = 4, FREE = 5, WAS = 6, DT = 7;
 export function createChase(collision) {
   const { ray, hit, cast } = collision;
   // Where every spring is, how fast it moves and where it wants to be. The same mathematics as Smooth.
-  const now = new Float64Array(8), speed = new Float64Array(8), goal = new Float64Array(8), w = Float64Array.from(SPEEDS), at = new Float64Array(8);
+  const now = new Float64Array(8), speed = new Float64Array(8), goal = new Float64Array(8), w = Float64Array.from(SPEEDS), at = new Float64Array(8), angles = new Float64Array(3);
   let target = null, id = -1;
 
   function ease(i) {
@@ -56,20 +58,21 @@ export function createChase(collision) {
     const dx = v.x - at[X], dy = pivot - at[WAS], dz = v.z - at[Z];
     // A new hull, or one that was put somewhere else, starts from rest instead of flying across the map.
     const fresh = target === null || id !== v.id || dx * dx + dy * dy + dz * dz > LEAP * LEAP;
-    const rate = !fresh && dt > 0 ? clamp(dy / dt, -8, 8) : 0, pace = clamp(Math.abs(v.speed) / kind.top);
+    const rate = !fresh && dt > 0 ? Math.max(-8, Math.min(8, dy / dt)) : 0, pace = Math.min(1, Math.abs(v.speed) / kind.top);
     target = v; id = v.id; at[X] = v.x; at[Z] = v.z; at[WAS] = pivot; at[DT] = dt;
-    goal[YAW] = fresh ? v.yaw : now[YAW] + wrap(v.yaw - now[YAW]);
+    const turn = v.yaw - now[YAW];
+    goal[YAW] = fresh ? v.yaw : now[YAW] + turn - TAU * Math.round(turn / TAU);   // the short way round
     goal[LEVEL] = pivot; goal[CLIMB] = rate; goal[PULL] = pace * kind.pull * motion;
-    goal[ROLL] = v.roll * .09 * motion; goal[NOSE] = clamp(v.pitch, -.5, .5) * kind.follow * motion;
+    goal[ROLL] = v.roll * .09 * motion; goal[NOSE] = Math.max(-.5, Math.min(.5, v.pitch)) * kind.follow * motion;
     if (fresh) rest(YAW, NOSE); else for (let i = YAW; i <= NOSE; i++) ease(i);
-    if (Math.abs(now[LEVEL] - pivot) > kind.slack) { now[LEVEL] = pivot + clamp(now[LEVEL] - pivot, -kind.slack, kind.slack); speed[LEVEL] = rate; }
+    if (Math.abs(now[LEVEL] - pivot) > kind.slack) { now[LEVEL] = now[LEVEL] > pivot ? pivot + kind.slack : pivot - kind.slack; speed[LEVEL] = rate; }
     at[Y] = now[LEVEL];
     const back = kind.back * (portrait ? 1.32 : 1) + now[PULL], reach = Math.sqrt(back * back + kind.rise * kind.rise), rise = Math.atan2(kind.rise, back);
     at[LENGTH] = at[FREE] = reach; at[LIFT] = rise;
     sweep(FEELERS);
     // With no room behind, the camera climbs and looks down on the hull instead of crawling into it.
     const side = at[FREE];
-    goal[TIP] = clamp((1 - side / reach) * 1.3) * STEEP;
+    goal[TIP] = Math.max(0, Math.min(1, (1 - side / reach) * 1.3)) * STEEP;
     if (fresh) rest(TIP, TIP); else ease(TIP);
     at[FREE] = reach; at[LIFT] = rise + now[TIP];
     sweep(LENS);
@@ -83,10 +86,14 @@ export function createChase(collision) {
     if (now[ARM] < .1) { now[ARM] = .1; speed[ARM] = 0; }
     const flat = Math.cos(at[LIFT]) * now[ARM], p = camera.position;
     p.x = v.x + Math.sin(now[YAW]) * flat; p.y = at[Y] + Math.sin(at[LIFT]) * now[ARM]; p.z = v.z + Math.cos(now[YAW]) * flat;
-    camera.rotation.set(kind.tilt - now[TIP] + now[NOSE], now[YAW], now[ROLL]);
+    angles[0] = kind.tilt - now[TIP] + now[NOSE]; angles[1] = now[YAW]; angles[2] = now[ROLL];
+    camera.rotation.fromArray(angles);
     // Turbo opens the view by 8 degrees, a fast or diving helicopter by up to as much.
-    const dive = clamp(-now[CLIMB] / 8), open = v.air ? Math.min(8, clamp((pace - .55) / .45) * 4 + dive * (2 + pace * 5)) : v.boost ? 8 : 0;
-    camera.fov = (portrait ? 83 : 56) + wide.to(open * motion, dt, 6);
+    const dive = Math.max(0, Math.min(1, -now[CLIMB] / 8)), open = v.air ? Math.min(8, Math.max(0, (pace - .55) / .45) * 4 + dive * (2 + pace * 5)) : v.boost ? 8 : 0;
+    // One step of wide.to(open * motion, dt, 6), written out: the call would hand over a fraction.
+    const d = wide.x - open * motion, k = (wide.v + 6 * d) * dt, e = Math.exp(-6 * dt);
+    wide.v = (wide.v - 6 * k) * e; wide.x = open * motion + (d + k) * e;
+    camera.fov = (portrait ? 83 : 56) + wide.x;
   }
   return { update, release() { target = null; id = -1; }, /** Length of the boom in metres, or Infinity when nobody drives. */ get boom() { return target ? now[ARM] : Infinity; } };
 }
