@@ -1,9 +1,10 @@
 // Assembles one weapon with its attachments and camo. The first-person view, the
 // Gunsmith preview and the exported model all use this builder.
 import * as THREE from "three";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { finishMaps } from "./finishes.js";
 import { CAMOS } from "./awards.js";
-import { armOf, isPistol } from "./arms.js";
+import { ARMS, armOf, isPistol } from "./arms.js";
 import { patchMaterial, lightRig } from "./world.js";
 import { launcherModel, launcherExtra } from "./ordnance.js";
 
@@ -18,6 +19,185 @@ function blockParts(id) {
   }
   return root;
 }
+
+// Kestrel-77 and Pulse-99 ----------------------------------------------------
+// Both are modelled here, like the launcher, so they need no download and look
+// the same offline. `grips` borrows the solved hands of a gun with the same
+// pistol grip, handguard and magazine position; the shapes below keep to it.
+const craft = { flash: 1, blocks: null, pivot: {}, built: true, hold: "rifle", action: "auto" };
+Object.assign(ARMS, {
+  kestrel77: { ...craft, grips: "heron", hip: [.122, -.186, -.33], kick: [.05, .062, .35], coat: 0xa9b7bf, flash: 1.15, sockets: { muzzle: [0, .082, -.8], optic: [0, .1165, -.077], iron: [0, .146, -.02], under: [0, .0405, -.356], eject: [.026, .085, -.137], laser: [.027, .07, -.356], left: [0, .042, -.356], mag: [0, -.073, -.149], grip: [0, -.025, .007] } },
+  pulse99: { ...craft, grips: "osprey", hip: [.13, -.196, -.325], kick: [.022, .022, .3], coat: 0x46505a, flash: 1.25, sockets: { muzzle: [0, .082, -.7], optic: [0, .1355, -.077], iron: [0, .162, -.01], under: [0, .0362, -.342], eject: [.03, .085, -.134], laser: [.034, .062, -.405], left: [0, .036, -.342], mag: [0, -.101, -.138], grip: [0, -.025, .007] } },
+});
+// Only `coat` takes the finish. The lit parts keep their own light under every one.
+const LOOK = {
+  dark: { color: 0x1c2025, roughness: .55, metalness: .4 }, steel: { color: 0x59626b, roughness: .32, metalness: .88 }, bore: { color: 0x07080a, roughness: .9, metalness: .2 },
+  cyan: { color: 0x06323a, roughness: .4, metalness: 0, emissive: 0x19dcff, emissiveIntensity: 1.7 }, amber: { color: 0x3a1c04, roughness: .4, metalness: 0, emissive: 0xff8a1c, emissiveIntensity: 1.9 },
+};
+const TAU = Math.PI * 2, SIDES = [-1, 1];
+/** Collects shapes by material. Profiles are [z, y] seen from the side, or [x, y] seen from the front. */
+function bench(low) {
+  const bins = new Map(), nodes = [], sides = n => low ? Math.max(6, Math.round(n * .4)) : n;
+  // Loose triangles with box-projected UVs, at the scale the streamed guns use.
+  function add(look, geometry) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry; if (g !== geometry) geometry.dispose();
+    const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) {
+      const top = Math.abs(n.getY(i)) > .7;
+      uv[i * 2] = (top ? p.getZ(i) : p.getZ(i) + p.getX(i) * n.getZ(i)) * 3.8; uv[i * 2 + 1] = (top ? .5 + p.getX(i) : .5 - p.getY(i)) * 3.8;
+    }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); g.clearGroups();
+    if (!bins.has(look)) bins.set(look, []); bins.get(look).push(g);
+  }
+  function extrude(points, depth, bevel, hole) {
+    const shape = new THREE.Shape(points.map(p => new THREE.Vector2(...p))), b = low ? 0 : bevel;
+    if (hole) shape.holes.push(new THREE.Path(hole.map(p => new THREE.Vector2(...p))));
+    return new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * b, bevelEnabled: b > 0, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 1 }).translate(0, 0, b);
+  }
+  return {
+    low, nodes,
+    box: (look, x, y, z, w, h, d, tilt = 0) => add(look, new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z)),
+    /** Side profile with a thickness across the gun. */
+    plate: (look, points, w, { x = 0, hole, bevel = .0014 } = {}) => add(look, extrude(points, w, bevel, hole).translate(0, 0, -w / 2).rotateY(-Math.PI / 2).translate(x, 0, 0)),
+    /** Front profile drawn out from z0 back to z1. */
+    prism: (look, points, z0, z1, bevel = .0014) => add(look, extrude(points, z1 - z0, bevel).translate(0, 0, z0)),
+    /** Turned part along the barrel. profile: [radius, distance forward]. */
+    lathe: (look, y, z, profile, n = 24) => add(look, new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), sides(n)).rotateX(-Math.PI / 2).translate(0, y, z)),
+    ring: (look, y, z, r, thick, n = 24) => add(look, new THREE.TorusGeometry(r, thick, low ? 3 : 6, sides(n)).translate(0, y, z)),
+    /** Disc or pin across the gun. */
+    pin: (look, x, y, z, r, w, n = 12) => add(look, new THREE.CylinderGeometry(r, r, w, sides(n)).rotateZ(Math.PI / 2).translate(x, y, z)),
+    arc: (look, x, y, z, r, thick, from, sweep) => add(look, new THREE.TorusGeometry(r, thick, 5, sides(24), sweep).rotateZ(from).rotateY(Math.PI / 2).translate(x, y, z)),
+    /** Closes the shapes so far into one moving part. */
+    part(name, pivot = [0, 0, 0]) { nodes.push({ name, pivot, bins: new Map(bins) }); bins.clear(); },
+  };
+}
+/** Rail teeth, and the pistol grip with its trigger that both guns share. */
+function rail(f, y, z0, z1) {
+  f.box("dark", 0, y - .0065, (z0 + z1) / 2, .021, .007, z1 - z0); if (f.low) return f.box("dark", 0, y - .0015, (z0 + z1) / 2, .0205, .003, z1 - z0);
+  for (let z = z0 + .005; z < z1 - .002; z += .0105) f.box("dark", 0, y - .0018, z, .0205, .0036, .0056);
+}
+function handle(f) {
+  f.box("dark", 0, .029, -.012, .030, .020, .074);
+  f.box("dark", 0, -.024, .012, .030, .098, .042, -.16); f.box("dark", 0, -.072, .020, .034, .008, .048, -.16);
+  if (!f.low) for (let i = 0; i < 6; i++) f.box("dark", 0, .010 - i * .013, .006 + i * .0021, .0325, .004, .040, -.16);
+  f.box("steel", 0, .019, -.030, .006, .024, .007, .22); f.box("dark", 0, -.002, -.036, .012, .004, .052); f.box("dark", 0, .014, -.062, .012, .034, .004);
+}
+const MODELS = {
+  kestrel77(f) {
+    const Y = .082, tube = [[-.0125, .0405], [.0125, .0405], [.0218, .051], [.0218, .092], [.012, .1075], [-.012, .1075], [-.0218, .092], [-.0218, .051]];
+    // Receiver with a raked nose, magazine well and side panels.
+    f.plate("coat", [[.064, .044], [.064, .088], [.044, .1075], [-.158, .1075], [-.19, .098], [-.19, .05], [-.176, .04], [-.098, .04], [-.086, .034], [.05, .034]], .042);
+    f.plate("dark", [[-.098, .044], [-.098, .02], [-.172, .013], [-.181, .044]], .036); handle(f); rail(f, .1165, -.455, .045);
+    for (const s of SIDES) {
+      f.plate("dark", [[.034, .054], [.044, .072], [-.058, .072], [-.08, .054]], .0024, { x: s * .0214, bevel: .0008 });
+      f.plate("cyan", [[.0275, .0615], [.029, .0645], [-.0605, .0645], [-.0635, .0615]], .0012, { x: s * .0229, bevel: 0 });
+      for (const [z, y] of [[.05, .05], [-.088, .046], [-.172, .092]]) f.pin("steel", s * .0212, y, z, .0034, .0018);
+    }
+    f.box("bore", .0212, .085, -.137, .0016, .015, .06); f.pin("steel", -.0225, .044, .02, .005, .004); f.box("steel", -.0245, .047, .013, .003, .004, .018, -.4);
+    // Handguard: angled vents over a thin accent along the rail.
+    f.prism("coat", tube, -.455, -.186); f.prism("dark", tube.map(([x, y]) => [x * 1.04, .074 + (y - .074) * 1.03]), -.466, -.455, .001);
+    for (const s of SIDES) {
+      for (let i = 0; i < 7; i++) { const z = -.44 + i * .034; f.plate("bore", [[z, .055], [z + .015, .055], [z + .024, .073], [z + .009, .073]], .0012, { x: s * .0217, bevel: 0 }); }
+      f.box("cyan", s * .022, .0835, -.322, .0012, .0022, .236);
+    }
+    f.box("dark", 0, .0385, -.436, .015, .008, .02);
+    // Free-floating barrel in an open cage.
+    f.lathe("steel", Y, -.45, [[.0112, 0], [.0112, .2], [.0094, .212], [.0094, .316], [.0128, .32], [.0128, .344], [.011, .35], [.0048, .35], [.0048, .34]]); f.lathe("bore", Y, -.79, [[.0049, 0], [0, .001]]);
+    for (let i = 0; i < 6; i++) { const a = i * TAU / 6, c = Math.cos(a), d = Math.sin(a), w = .0088, r = .0172, h = .0028; f.prism("coat", [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [c * x * .5 - d * (r + y * .5), Y + d * x * .5 + c * (r + y * .5)]), -.655, -.462, .0005); }
+    for (const z of [-.51, -.558, -.606]) f.ring("dark", Y, z, .0168, .0019);
+    f.lathe("dark", Y, -.648, [[.0112, 0], [.0192, 0], [.0192, .013], [.0165, .019], [.0112, .019]]); f.ring("cyan", Y, -.6685, .0137, .0011);
+    // Skeleton stock, damper and raised cheek rest.
+    f.plate("coat", [[.056, .092], [.12, .0965], [.33, .0965], [.33, -.024], [.306, -.028], [.246, .006], [.15, .03], [.056, .04]], .03, { hole: [[.15, .046], [.166, .078], [.298, .078], [.298, .01], [.252, .022]] });
+    f.box("steel", 0, .058, .225, .009, .009, .15, .08); f.plate("dark", [[.33, .101], [.343, .098], [.343, -.03], [.33, -.032]], .036);
+    f.plate("dark", [[.138, .1025], [.15, .118], [.286, .118], [.298, .1025]], .034, { bevel: .003 }); for (const z of [.18, .258]) f.box("steel", 0, .099, z, .012, .01, .012);
+    f.part("body");
+    f.box("steel", .0222, 0, -.027, .0018, .011, .05); f.box("dark", .03, 0, 0, .017, .008, .01); f.part("bolt", [0, .085, -.11]);
+    // Slim box magazine with a lit round window.
+    f.plate("dark", [[-.034, 0], [.034, 0], [.031, -.106], [-.039, -.102]], .026); f.plate("coat", [[-.042, -.1], [.034, -.104], [.034, -.115], [-.043, -.111]], .03);
+    f.plate("cyan", [[-.012, -.034], [-.008, -.034], [-.0115, -.09], [-.0155, -.09]], .0268, { bevel: 0 }); for (const z of [.008, .021]) f.plate("steel", [[z, -.034], [z + .004, -.034], [z + .002, -.09], [z - .002, -.09]], .0274, { bevel: 0 });
+    f.part("mag", [0, .042, -.137]);
+    f.box("dark", 0, .1195, -.02, .024, .006, .014); f.box("dark", 0, .13, -.02, .006, .018, .006); f.ring("steel", .146, -.02, .007, .0014);
+    f.box("dark", 0, .1195, -.44, .018, .006, .014); for (const s of SIDES) f.box("dark", s * .0075, .135, -.44, .0024, .029, .01); f.box("steel", 0, .1335, -.44, .0021, .025, .003); f.box("cyan", 0, .1455, -.4395, .0021, .0021, .003);
+    f.part("irons");
+  },
+  pulse99(f) {
+    const Y = .082, guard = [[-.0135, .0362], [.0135, .0362], [.0226, .046], [.0226, .089], [-.0226, .089], [-.0226, .046]];
+    // Broad receiver, feed cover and the well the drum locks into.
+    f.plate("coat", [[.07, .04], [.07, .098], [.052, .1165], [-.196, .1165], [-.24, .102], [-.24, .046], [-.206, .034], [-.19, .03], [.054, .03]], .05);
+    f.plate("coat", [[.034, .115], [.024, .1275], [-.182, .1275], [-.202, .115]], .04); f.plate("dark", [[-.084, .036], [-.084, .016], [-.192, .016], [-.192, .036]], .046); handle(f); rail(f, .1355, -.184, .028);
+    for (const s of SIDES) {
+      f.plate("dark", [[.046, .048], [.056, .07], [-.05, .07], [-.068, .048]], .0026, { x: s * .0254, bevel: .0008 });
+      for (let i = 0; i < 4; i++) { const z = .012 - i * .016; f.plate("cyan", [[z, .054], [z + .006, .054], [z + .01, .064], [z + .004, .064]], .0012, { x: s * .0271, bevel: 0 }); }
+      for (const [z, y] of [[.058, .046], [.056, .09], [-.226, .094], [-.226, .054]]) f.pin("steel", s * .0252, y, z, .0042, .002);
+    }
+    f.box("bore", .0252, .088, -.134, .0016, .017, .068); f.pin("steel", 0, .1205, -.194, .0045, .046); f.pin("steel", -.0265, .042, .02, .005, .004); f.box("steel", -.0285, .045, .013, .003, .004, .018, -.4);
+    // Handguard with amber heat slots, between two full-length side rails.
+    f.prism("coat", guard, -.425, -.236); f.prism("dark", guard.map(([x, y]) => [x * 1.04, .062 + (y - .062) * 1.03]), -.437, -.425, .001);
+    for (const s of SIDES) {
+      f.plate("coat", [[-.232, .091], [-.232, .109], [-.6, .109], [-.624, .1], [-.624, .091]], .0105, { x: s * .0252 });
+      for (let i = 0; i < 6; i++) { const z = -.413 + i * .029; f.plate("bore", [[z - .003, .063], [z + .013, .063], [z + .019, .082], [z + .003, .082]], .001, { x: s * .0226, bevel: 0 }); f.plate("amber", [[z, .0655], [z + .009, .0655], [z + .0132, .0795], [z + .0042, .0795]], .0014, { x: s * .0228, bevel: 0 }); }
+      f.box("cyan", s * .0308, .1, -.42, .0012, .0022, .33);
+    }
+    for (let i = 0; i < 8; i++) f.box("dark", 0, .1045, -.262 - i * .048, .042, .005, .012);
+    // Heavy barrel: cooling fins over a glowing sleeve, then the brake.
+    f.lathe("steel", Y, -.236, [[.0135, 0], [.0135, .39], [.0205, .397], [.0205, .455], [.018, .464], [.0078, .464], [.0078, .45]]); f.lathe("bore", Y, -.688, [[.0079, 0], [0, .001]]);
+    f.lathe("amber", Y, -.438, [[.0135, 0], [.0152, .001], [.0152, .165], [.0135, .166]]);
+    for (let i = 0; i < 12; i++) f.lathe("dark", Y, -.44 - i * .0145, [[.013, 0], [.0212, 0], [.0212, .006], [.013, .006]], 20);
+    for (const s of SIDES) for (let i = 0; i < 3; i++) f.box("bore", s * .0196, Y, -.644 - i * .015, .003, .019, .007);
+    // Bipod, folded forward under the barrel.
+    f.box("steel", 0, .046, -.446, .034, .018, .018); for (const s of SIDES) { f.box("dark", s * .0125, .0445, -.53, .0075, .0085, .165); f.box("steel", s * .0125, .0425, -.617, .0095, .013, .012); }
+    // Buffer and a deep, hollow stock.
+    f.box("dark", 0, .078, .098, .032, .034, .07); f.plate("coat", [[.112, .1], [.128, .108], [.326, .108], [.326, -.03], [.3, -.03], [.256, .032], [.112, .05]], .036, { hole: [[.168, .06], [.168, .084], [.292, .084], [.292, .022], [.27, .05]] });
+    f.box("steel", 0, .072, .23, .01, .01, .13); f.plate("dark", [[.326, .112], [.342, .107], [.342, -.036], [.326, -.038]], .042); f.plate("dark", [[.14, .1065], [.148, .114], [.296, .114], [.306, .1065]], .038, { bevel: .003 });
+    f.part("body");
+    f.box("steel", .0264, .003, -.027, .0018, .012, .056); f.box("dark", .036, .003, 0, .02, .01, .012); f.part("bolt", [0, .085, -.107]);
+    // Drum: faceted shell, side plates and a round counter. The tab is what the hand takes.
+    f.pin("dark", 0, -.066, 0, .052, .078, 14); f.pin("coat", 0, -.066, 0, .046, .086, 14); f.pin("dark", 0, -.066, 0, .0275, .0885, 14); f.pin("steel", 0, -.066, 0, .009, .0915, 6);
+    f.box("dark", 0, -.012, 0, .042, .034, .084); f.plate("dark", [[-.034, -.108], [.034, -.108], [.028, -.143], [-.034, -.143]], .026);
+    for (const s of SIDES) { f.arc("cyan", s * .0432, -.066, 0, .037, .0015, .5, 4.1); if (!f.low) for (let i = 0; i < 6; i++) { const a = i * TAU / 6; f.pin("steel", s * .0444, -.066 + Math.sin(a) * .0195, Math.cos(a) * .0195, .0028, .0014, 8); } }
+    f.part("mag", [0, .042, -.134]);
+    f.box("dark", 0, .1385, -.01, .026, .006, .014); f.box("dark", 0, .1475, -.01, .006, .016, .006); f.ring("steel", .162, -.01, .007, .0014);
+    f.box("dark", 0, .1115, -.59, .058, .006, .016); for (const s of SIDES) f.box("dark", s * .0085, .139, -.59, .0028, .053, .01); f.box("steel", 0, .1375, -.59, .0024, .047, .003); f.box("amber", 0, .1615, -.5895, .0024, .0024, .003);
+    f.part("irons");
+  },
+};
+const finished = new Map();
+/** The gun in the space every gun uses: firing hand at the origin, muzzle toward -z. Shared, so clone it. */
+function craftedModel(id) {
+  if (finished.has(id)) return finished.get(id);
+  const f = bench(false), root = new THREE.Group(), mats = {}; root.name = id; MODELS[id](f);
+  for (const { name, pivot, bins } of f.nodes) {
+    const node = new THREE.Group(); node.name = name; node.position.fromArray(pivot); root.add(node);
+    for (const [look, list] of bins) {
+      const m = mats[look] ??= new THREE.MeshStandardMaterial(LOOK[look] ?? { color: ARMS[id].coat, roughness: .42, metalness: .45 }); m.userData.bare = look !== "coat";
+      const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.name = name + "_" + look; list.forEach(g => g.dispose()); node.add(mesh);
+    }
+  }
+  finished.set(id, root); return root;
+}
+/**
+ * One light mesh with vertex colours for the operators' shared batch, in the vertex layout of `like`.
+ * Returns undefined for a gun that is not modelled here, as carriedLauncher covers the GL-40.
+ */
+export function carriedGun(id, like) {
+  if (!MODELS[id]) return;
+  const f = bench(true), all = [], c = new THREE.Color(), base = new THREE.Matrix4(); MODELS[id](f);
+  for (const { pivot, bins } of f.nodes) for (const [look, list] of bins) for (const g of list) {
+    const n = g.attributes.position.count, rgb = new Float32Array(n * 3); c.set(LOOK[look]?.emissive ?? LOOK[look]?.color ?? ARMS[id].coat);
+    for (let i = 0; i < n; i++) c.toArray(rgb, i * 3);
+    all.push(g.translate(...pivot).setAttribute("color", new THREE.BufferAttribute(rgb, 3)).deleteAttribute("uv"));
+  }
+  const joined = mergeGeometries(all), g = mergeVertices(joined, 1e-5); all.forEach(g => g.dispose()); joined.dispose(); if (!like) return { g, base };
+  const out = new THREE.BufferGeometry().setIndex(g.index), n = g.attributes.position.count;
+  for (const [name, { array, itemSize, normalized }] of Object.entries(like.attributes)) {
+    // Quantized positions hold less than a metre. The gun does too.
+    const src = g.attributes[name], to = new THREE.BufferAttribute(new array.constructor(n * itemSize), itemSize, normalized), grow = name === "position" && !normalized && !(array instanceof Float32Array) ? 1e4 : 1; if (grow > 1) base.makeScale(1 / grow, 1 / grow, 1 / grow);
+    for (let i = 0; i < n; i++) for (let k = 0; k < itemSize; k++) to.setComponent(i, k, src && k < src.itemSize ? src.getComponent(i, k) * grow : name === "color" ? 1 : 0);
+    out.setAttribute(name, to);
+  }
+  return { g: out, base };
+}
+
 const reticle = /* glsl */`
   uniform float uKind,uOn;varying vec3 vEye;varying vec2 vPos;
   void main(){float r=length(vPos),edge=uKind>.5?1.-smoothstep(.96,1.,r):1.-smoothstep(.97,1.,max(abs(vPos.x),abs(vPos.y)));if(edge<=0.)discard;
@@ -69,7 +249,7 @@ const finishMap = /* glsl */`
   diffuseColor.a = 1.;`;
 
 export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1 } = {}) {
-  const arm = armOf(id), src = pack?.[id] ?? (arm.built ? launcherModel() : null), root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
+  const arm = armOf(id), src = MODELS[id] ? craftedModel(id) : pack?.[id] ?? (arm.built ? launcherModel() : null), root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
   const paint = CAMOS.find(c => c.id === camo), pattern = finishMaps(paint,pack?.skins?.image);
   if (pattern) own.push(pattern);
   if (!src) {
@@ -80,6 +260,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   const swap = (m, mesh) => {
     const plain = m.userData.bare || m.color.getHex() === 0x22262a, tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && !plain ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
     c.userData.uniforms = { uCamo: { value: new THREE.Vector4(...(paint?.tint ?? [1, 1, 1]), tint ? 1 : 0) }, uGild: { value: paint?.metal ?? 0 } };
+    if (m.emissive.getHex() && !m.map) { c.emissive.copy(m.emissive); c.emissiveIntensity = m.emissiveIntensity; }
     if (pattern && !m.map && !plain) {
       c.color.set(0xffffff);c.map=pattern.ink;
       c.metalnessMap=c.roughnessMap=c.bumpMap=pattern.pbr;

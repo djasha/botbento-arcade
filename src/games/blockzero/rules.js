@@ -31,7 +31,7 @@ export function matchTerms(value, mode, defaults) {
     seconds:r.minutes===undefined || (isBattle(mode) && !r.minutes)?defaults.seconds:r.minutes*60 || 65535,
     goal:!r.target || isBattle(mode)?defaults.goal:Math.ceil(r.target*({ffa:.5,hardpoint:4,domination:4}[mode]??1))};
 }
-export const primaryAllowed=(mode,slot)=>mode==="snipers"?[3,7,14].includes(slot):mode==="cqc"?[1,2,11,12,13].includes(slot):true;
+export const primaryAllowed=(mode,slot)=>mode==="snipers"?[3,7,14,17].includes(slot):mode==="cqc"?[1,2,11,12,13].includes(slot):true;
 export const slotAllowed=(mode,slot)=>slot===15 || (mode!=="knives" && (slot===4?mode!=="snipers" && mode!=="cqc":mode!=="pistols" && primaryAllowed(mode,slot)));
 export function inSpawn(p,seconds) {
   return !p.engaged && (seconds<10 || Math.hypot(p.x-p.spawnX,p.z-p.spawnZ,p.y-p.spawnY)<=3);

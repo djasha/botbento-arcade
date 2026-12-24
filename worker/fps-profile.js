@@ -2,7 +2,8 @@ import { choices, screens } from "../src/games/blockzero/rules.js";
 import { privacyOf, privacyRules } from "../src/games/blockzero/privacy.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
 import { bindings, cleanKeys, controllerSettings, padChoices, padRanges } from "../src/games/blockzero/input.js";
-import { validBuild, validOperator, GL40 } from "./fps-protocol.js";
+import { WEAPON_ORDER } from "../src/games/blockzero/weapons.js";
+import { validBuild, validOperator } from "./fps-protocol.js";
 
 // Private, self-reported cloud saves. Never use these counters to award a
 // verified leaderboard score or use the cosmetic badge for authorization.
@@ -61,9 +62,9 @@ export function mergeProfile(current,patch) {
       if (!validOperator(value)) return null;
       next.operatorId=value;
     } else if (key==="skins") {
-      if (!object(value) || Object.keys(value).length>GL40+1) return null;
+      if (!object(value) || Object.keys(value).length>WEAPON_ORDER.length) return null;
       for (const [id,skin] of Object.entries(value)) {
-        if (!/^(?:[0-9]|1[0-6])$/.test(id)) return null;
+        if (!/^(?:\d|[1-9]\d)$/.test(id) || +id>=WEAPON_ORDER.length) return null;
         if (!issued.has(skin) && (!unlocks.has(skin) || !next.achievements.includes(unlocks.get(skin)))) return null;
         next.skins[id]=skin;
       }

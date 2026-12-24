@@ -29,12 +29,17 @@ export const ACHIEVEMENTS = [
 // tile is the cell in weapons/skins.webp; tint colours it. metal 1 is plated.
 // Above the brightness in inlay the finish is bare metal. glow is the strength of
 // its lit lines, scale its repeats per metre and flight its shift at a low angle.
+// detail is the size of the roughness and metal map; 512 px unless it says more.
 export const CAMOS = [
   { id: "factory", name: "Factory", note: "As issued" },
   { id: "cyber_pulse", name: "Cyber Pulse", note: "Live cyan and magenta circuits", tint: [.05,.09,.15], metal: .86, glow: 2.4 },
   { id: "chrome_carbon", name: "Chrome Carbon", note: "Twill weave, liquid chrome", tint: [.2,.22,.25], metal: .4, inlay: .5, scale: 5 },
   { id: "crimson_circuit", name: "Crimson Circuit", note: "Matte black, lit tactical lines", tint: [.13,.025,.02], metal: .12, glow: 2.2 },
   { id: "midnight_tatreez", name: "Midnight Tatreez", note: "Embroidery that glows after dark", tint: [.09,.03,.08], metal: .2, glow: .85 },
+  { id: "verdant_cyber", name: "Verdant Cyber", note: "Carbon weave, living emerald circuits", tint: [.03,.15,.12], metal: .34, inlay: .5, glow: 1.9, detail: 1024 },
+  { id: "solar_chrome", name: "Solar Chrome", note: "Liquid titanium, gold micro-hex", tint: [.72,.56,.32], metal: 1, glow: 1.1, detail: 1024 },
+  { id: "sakura_neon", name: "Sakura Neon", note: "Midnight indigo, razor-cut neon", tint: [.05,.04,.2], metal: .72, glow: 2.1, detail: 1024 },
+  { id: "alquds_gold", name: "Al-Quds Gold", note: "24K tatreez and olive on emerald", tint: [.02,.1,.07], metal: .16, inlay: .4, glow: .34, detail: 1024 },
   { id:"damascus", name:"Folded Damascus", tint:[.41,.52,.64], metal:.94 },
   { id:"titanium", name:"Smoked titanium", tint:[.49,.51,.59], metal:.9 },
   { id:"desert", name:"Dune patrol", tint:[.67,.48,.28] },
