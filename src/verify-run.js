@@ -15,9 +15,17 @@ import { createSimulation as createDemolition } from "./games/wreckforge/sim.js"
 import { createRace as createApexRace } from "./games/apexgt/sim.js";
 import { createSimulation as createProvingRun } from "./games/blockzero/proving.js";
 
-export function createSimulation({ game, seed, difficulty }, finish) {
+import { createSimulation as kitchen } from "./games/bentokitchen/sim.js";
+import { createRace as kart } from "./games/turbokart/sim.js";
+import { createSimulation as brawl } from "./games/pawsfury/sim.js";
+
+export function createSimulation({ game, seed, difficulty, picks }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
+  const options = { ...picks, difficulty, coopMode: "solo" };
   switch (game) {
+    case "bentokitchen": return kitchen({ ...config, options });
+    case "turbokart": return kart({ ...config, options });
+    case "pawsfury": return brawl({ ...config, options });
     case "sunspire": return createStory(config);
     case "ironveil": return createDuel(config);
     case "ironroad": return createIronroadRace(config);

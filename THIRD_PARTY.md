@@ -310,3 +310,47 @@ SOFTWARE.
 ## Poly Haven Scanned PBR Surfaces
 
 Block Zero's scanned architectural micro-normal and roughness detail maps (`public/blockzero/tex/detail_concrete_{nor,rough}.webp` and `public/blockzero/tex/detail_masonry_{nor,rough}.webp`) are derived from [Poly Haven](https://polyhaven.com/) assets `concrete_wall_006` and `red_brick_03`, released under the Creative Commons Zero (CC0 1.0 Universal) Public Domain Dedication.
+
+## Bento Kitchen Rush
+
+Original characters, props, icons and effects by BotBento Arcade.
+
+### Poly Haven
+
+[CC0 1.0](https://polyhaven.com/license) sources at 2K. Resized and encoded as WebP or Radiance HDR. The steel is brushed during baking.
+
+* [japanese_cedar_planks](https://polyhaven.com/a/japanese_cedar_planks) by Charlotte Baglioni, Rico Cilliers · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_rough_2k.jpg)
+* [floor_tiles_08](https://polyhaven.com/a/floor_tiles_08) by Rob Tuytel · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_rough_2k.jpg)
+* [metal_plate](https://polyhaven.com/a/metal_plate) by Rob Tuytel · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_rough_2k.jpg)
+* [stone_pavers](https://polyhaven.com/a/stone_pavers) by Amal Kumar · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_rough_2k.jpg)
+* [small_harbour_sunset](https://polyhaven.com/a/small_harbour_sunset) by Greg Zaal, Jarod Guest · CC0 1.0 · [hdri](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/small_harbour_sunset_2k.hdr)
+
+## Turbo Bento Kart art credits
+
+All third-party art comes from [Poly Haven](https://polyhaven.com/license) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Each linked ID identifies the original asset. The game ships local derivatives.
+
+| Asset ID and source | Artist | License | Local files | Bytes |
+| --- | --- | --- | --- | ---: |
+| [hinoki_planks](https://polyhaven.com/a/hinoki_planks) | Charlotte Baglioni | CC0 1.0 | `pier.webp`, `pier-n.webp` | 397,862 |
+| [asphalt_track](https://polyhaven.com/a/asphalt_track) | Dimitrios Savva | CC0 1.0 | `road.webp`, `road-n.webp` | 1,235,668 |
+| [volcanic_rock_tiles](https://polyhaven.com/a/volcanic_rock_tiles) | Charlotte Baglioni | CC0 1.0 | `basalt.webp`, `basalt-n.webp` | 860,674 |
+| [coast_sand_02](https://polyhaven.com/a/coast_sand_02) | Rob Tuytel | CC0 1.0 | `sand.webp`, `sand-n.webp` | 912,042 |
+| [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, original panorama. Jarod Guest, sky edits. | CC0 1.0 | `sky.webp` | 117,646 |
+
+The surface bake grades the 2K diffuse photographs by luminance, downsamples the corresponding OpenGL normals to 1K and tone-maps the 2K HDR panorama. The runtime adds course lighting, painted curbs, asphalt markings, timber jumps and sky gradients.
+
+The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models and HUD are original work for this game. The Blender mesh library `pepper.glb` adds 798,136 bytes. Total installed art is 4,322,028 bytes (4.12 MiB). No external models, audio samples or fonts are bundled.
+
+## Paws & Fury asset credits
+
+All three surface sets are [Poly Haven assets](https://polyhaven.com/license) released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The links below identify the exact JPG inputs to the WebP bake. The UID is the Poly Haven asset ID.
+
+| UID and source | Artist | License | 2K files | Output prefix | Bytes |
+| --- | --- | --- | --- | --- | ---: |
+| [grey_roof_tiles](https://polyhaven.com/a/grey_roof_tiles) | Rob Tuytel | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_arm_2k.jpg) | tile | 909,630 |
+| [wood_floor_deck](https://polyhaven.com/a/wood_floor_deck) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_arm_2k.jpg) | deck | 1,119,134 |
+| [oak_wood_planks](https://polyhaven.com/a/oak_wood_planks) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_arm_2k.jpg) | oak | 553,478 |
+
+The diffuse and normal maps remain at 2048 × 2048. The packed occlusion, roughness and metalness maps use 512 × 512, with roughness sampled from green. Runtime stage tinting uses the original map colors.
+
+The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects and procedural sound effects are original to this game. There are no other third-party art or sound assets. The ten shipped files total 3,026,474 bytes.

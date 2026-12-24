@@ -5,6 +5,7 @@ const ACTION = 16;
 const ALT = 32;
 const PRESSED = 64;
 const ALT_PRESSED = 128;
+const hasEdge = code => Boolean(code & (PRESSED | ALT_PRESSED));
 
 export const MAX_PVP_BATCH = 16;
 export const MAX_PVP_TICK = 18_000;
@@ -26,16 +27,16 @@ export function encodeInput(input = {}) {
   return x | (y << 2) | (action ? ACTION : 0) | (alt ? ALT : 0) | (pressed ? PRESSED : 0) | (altPressed ? ALT_PRESSED : 0);
 }
 
-export function decodeInput(code) {
+export function decodeInput(code, out) {
+  out ??= {};
   const c = isValidInputByte(code) ? code : 0;
-  return {
-    x: c & 1 ? -1 : c & 2 ? 1 : 0,
-    y: c & 4 ? -1 : c & 8 ? 1 : 0,
-    action: Boolean(c & ACTION),
-    alt: Boolean(c & ALT),
-    pressed: Boolean(c & PRESSED),
-    altPressed: Boolean(c & ALT_PRESSED),
-  };
+  out.x = c & 1 ? -1 : c & 2 ? 1 : 0;
+  out.y = c & 4 ? -1 : c & 8 ? 1 : 0;
+  out.action = Boolean(c & ACTION);
+  out.alt = Boolean(c & ALT);
+  out.pressed = Boolean(c & PRESSED);
+  out.altPressed = Boolean(c & ALT_PRESSED);
+  return out;
 }
 
 // Validate a PvP input batch message on the Worker or client.
@@ -70,6 +71,7 @@ export function createCoopLockstep({
   delay = DEFAULT_INPUT_DELAY,
   batchSize = 2,
   maxStallTicks = 180,
+  onTimeout,
   send = () => {},
 } = {}) {
   const slot = localSlot === 1 ? 1 : 0;
@@ -82,7 +84,7 @@ export function createCoopLockstep({
   let remoteLeft = false;
   let stallTicks = 0;
   let pendingStart = -1;
-  let pendingFrames = [];
+  const pendingFrames = [];
 
   function pushRun(runs, code) {
     const last = runs.length - 1;
@@ -126,27 +128,28 @@ export function createCoopLockstep({
     if (!pendingFrames.length) return;
     send({ type: "pvp", tick: pendingStart, frames: pendingFrames.slice() });
     pendingStart = -1;
-    pendingFrames = [];
+    pendingFrames.length = 0;
   }
 
-  function pushLocal(input, { defer = false } = {}) {
+  function pushLocal(input, { defer = false, out } = {}) {
     const code = encodeInput(input);
     const tick = nextLocalTick++;
     localBuf.set(tick, code);
     if (tick < MAX_PVP_TICK) pushRun(localRuns, code);
     if (pendingStart < 0) pendingStart = tick;
     pendingFrames.push(code);
-    const edge = Boolean(code & (PRESSED | ALT_PRESSED));
-    if (pendingFrames.length >= MAX_PVP_BATCH || (!defer && (edge || pendingFrames.length >= batchSize))) {
+    if (pendingFrames.length >= MAX_PVP_BATCH || (!defer && (hasEdge(code) || pendingFrames.length >= batchSize))) {
       flush();
     }
-    return { tick, code };
+    const result = out ?? {};
+    result.tick = tick;
+    result.code = code;
+    return result;
   }
 
   function flushIfReady() {
     if (!pendingFrames.length) return;
-    const hasEdge = pendingFrames.some((c) => Boolean(c & (PRESSED | ALT_PRESSED)));
-    if (hasEdge || pendingFrames.length >= batchSize) flush();
+    if (pendingFrames.length >= batchSize || pendingFrames.some(hasEdge)) flush();
   }
 
   function canPush(maxLead = 12) {
@@ -154,12 +157,12 @@ export function createCoopLockstep({
   }
 
   function receiveRemote(tick, frames) {
-    if (!validPvpPacket({ tick, frames }, 0)) return false;
+    if (remoteLeft || !validPvpPacket({ tick, frames }, 0)) return false;
     for (let i = 0; i < frames.length; i++) {
       const t = tick + i;
       if (t >= simTick && !remoteBuf.has(t)) remoteBuf.set(t, frames[i]);
     }
-    stallTicks = 0;
+    if (remoteBuf.has(simTick)) stallTicks = 0;
     return true;
   }
 
@@ -169,28 +172,28 @@ export function createCoopLockstep({
 
   // Advance one synchronized tick if both sides have input for `simTick`.
   // Returns null while waiting on the remote peer's packet.
-  function takeTick() {
+  function takeTick(out) {
     if (!localBuf.has(simTick)) return null;
-    if (!remoteBuf.has(simTick)) {
-      if (!remoteLeft) {
-        stallTicks++;
-        if (stallTicks < maxStallTicks) return null;
-        remoteLeft = true;
-      }
-      const loc = decodeInput(localBuf.get(simTick));
-      localBuf.delete(simTick);
-      const tick = simTick++;
-      return slot === 0 ? { tick, p1: loc, p2: null, aiFallback: true } : { tick, p1: null, p2: loc, aiFallback: true };
-    }
-    const loc = decodeInput(localBuf.get(simTick));
     const remote = remoteBuf.get(simTick);
-    pushRun(remoteRuns, remote);
-    const rem = decodeInput(remote);
+    if (remote === undefined && !remoteLeft) {
+      if (++stallTicks < maxStallTicks) return null;
+      remoteLeft = true;
+      onTimeout?.();
+    }
+    const pair = out ?? {};
+    const local = localBuf.get(simTick);
+    pair.tick = simTick;
+    pair.aiFallback = remote === undefined;
+    const first = slot ? remote : local, second = slot ? local : remote;
+    pair.p1 = first === undefined ? null : decodeInput(first, pair.p1);
+    pair.p2 = second === undefined ? null : decodeInput(second, pair.p2);
+    if (!pair.aiFallback) pushRun(remoteRuns, remote);
+    else if (remoteBuf.size) remoteBuf.clear(); // AI owns the seat after the first gap.
     localBuf.delete(simTick);
     remoteBuf.delete(simTick);
     stallTicks = 0;
-    const tick = simTick++;
-    return slot === 0 ? { tick, p1: loc, p2: rem, aiFallback: false } : { tick, p1: rem, p2: loc, aiFallback: false };
+    simTick++;
+    return pair;
   }
 
   return {

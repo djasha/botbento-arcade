@@ -4,7 +4,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
-import { artGames, serveSite, siteOrigin } from "../worker/site.js";
+import { coopModels, artGames, serveSite, siteOrigin } from "../worker/site.js";
+import { esc } from "../src/releases.js";
 import { shots } from "../src/shots.js";
 import { avifWidths } from "../src/brand.js";
 import {
@@ -120,7 +121,7 @@ export function verifyApp(files) {
     assert.equal(info.playMode.includes("https://schema.org/MultiPlayer"),id!=="lantern","Check multiplayer metadata for "+id);
     assert(sitemap.includes("<loc>"+info.url+"</loc>") && info.image.endsWith("/covers/"+id+".webp"));
     assert(llms.includes(info.url), "Missing game in llms.txt: " + id);
-    assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>'+info.name+'</h1>'));
+    assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>' + esc(info.name) + '</h1>'));
     assert.equal(page.match(/property="og:title"/g)?.length,1);
     assert(page.includes('property="og:image" content="'+info.image+'"'));
     const about = "games/"+id+".html";
@@ -128,7 +129,7 @@ export function verifyApp(files) {
     const story=files.get(about).toString("utf8");
     const facts=JSON.parse(story.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
     assert(facts.url.endsWith("/games/"+id) && sitemap.includes("<loc>"+facts.url+"</loc>") && llms.includes(facts.url));
-    assert(story.includes('rel="canonical" href="'+facts.url+'"') && story.includes("<h1>"+info.name+"</h1>") && story.includes('href="./'+id+'.html"'));
+    assert(story.includes('rel="canonical" href="'+facts.url+'"') && story.includes("<h1>" + esc(info.name) + "</h1>") && story.includes('href="./'+id+'.html"'));
     assert.equal(facts.screenshot.length, shots[id].length);
     assert(files.get("index.html").includes('href="./games/'+id+'"'), "The home page does not link "+id);
   }
@@ -154,6 +155,11 @@ export async function verifyServed(files) {
     }
   }
   for (const id of artGames) {
+    if (coopModels[id]) {
+      assert(files.has(id + "/" + coopModels[id]), "Missing character model: " + id);
+      assert([...files.keys()].some(name => name.startsWith(id + "/") && name.endsWith(".webp")), "Missing textures: " + id);
+      continue;
+    }
     assert(files.has(id + "/poster.webp"), "Missing poster: " + id);
     if (id === "blockzero") { for (const name of ["maps/testsite/manifest.json", "maps/testsite/world.glb", "weapons/lite.glb", "audio/manifest.json", "audio/hit_head.opus", "audio/hit_head.mp3"]) assert(files.has(id + "/" + name), "Missing " + name); continue; }
     assert(files.has(id + "/props.glb"), "Missing game art: " + id);

@@ -12,7 +12,7 @@ import { targets, tiers } from "./medals.js";
 import { aura } from "./auras.js";
 
 // The strongest key art gets the wide tiles.
-const order = ["blockzero", "ironroad", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
+const order = ["blockzero", "bentokitchen", "ironroad", "coastline", "turbokart", "pawsfury", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
 export const library = [...titles].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 export const gameOf = id => titles.find(g => g.id === id);
 export const pageLink = id => "./games/" + id;

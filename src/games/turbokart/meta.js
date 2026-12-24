@@ -2,6 +2,8 @@ export const meta = {
   title: "Turbo Bento Kart",
   creator: "Arcade Studio",
   accent: "#ff5e3a",
+  models: ["GPT-6.3 Astra"],
+  tools: ["Codex", "T3 Code", "BotBento", "Blender"],
   tagline: "Drift together. Fly past the pack.",
   description:
     "Chase a team trophy or settle a rivalry over three laps. Sling dumplings, launch off seaside piers and light up the night market with rainbow drifts.",
@@ -12,7 +14,7 @@ export const meta = {
   secondaryLabel: "Lap",
   action: "Item",
   alt: "Drift",
-  throttle: "up",
+  throttle: "both",
   controls: [
     { keys: "A D / ← →", label: "Steer with keys or left stick" },
     { keys: "W S / ↑ ↓", label: "Throttle and reverse · RT and LT on pad" },

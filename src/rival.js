@@ -25,6 +25,23 @@ export function driver({ game, difficulty }, sim, persona) {
   const fast = persona ? persona.traits.riskTolerance>.75 : difficulty === "expert";
   let lane = 0, buttons = {};
 
+  // These games supply a live policy per seat. Sample it at the driver's
+  // reaction interval, converting analog axes and one-tick taps to replay input.
+  if (typeof sim.botPolicy === "function") return tick => {
+    const before = buttons;
+    const decide = tick % reaction === 0;
+    if (decide) {
+      const b = sim.botPolicy(0);
+      buttons = {
+        x: Math.round(b.x || 0), y: Math.round(b.y || 0),
+        action: !!(b.action || b.pressed), alt: !!(b.alt || b.altPressed),
+        pressed: !!b.pressed, altPressed: !!b.altPressed,
+      };
+    }
+    return { ...buttons, pressed: decide && (buttons.pressed || buttons.action && !before.action),
+      altPressed: decide && (buttons.altPressed || buttons.alt && !before.alt) };
+  };
+
   function choose() {
     const s = sim.inspect();
     switch (game) {
@@ -126,14 +143,14 @@ function frames(log) {
   });
 }
 
-export function createRival(game, difficulty = "standard", { replay, bestReplay } = {}) {
-  let log = createReplay(game, difficulty);
-  const key = game + "/" + difficulty;
+export function createRival(game, difficulty = "standard", { replay, bestReplay, picks } = {}) {
   const candidate = read(replay ?? bestReplay, game, difficulty);
+  let log = createReplay(game, difficulty, replay != null ? candidate?.picks : picks);
+  const key = game + "/" + difficulty + "/" + JSON.stringify(log.picks);
   const verified = candidate && checkReplay(candidate);
   if (replay != null && !verified) throw new TypeError("Rival needs a completed replay for this course");
   const source = replay != null ? "replay" :
-    verified && verified.score > benchmark(log, key) ? "best" : "bot";
+    verified && JSON.stringify(candidate.picks) === JSON.stringify(log.picks) && verified.score > benchmark(log, key) ? "best" : "bot";
   const inputs = source === "bot" ? null : frames(candidate);
   let finished = false;
   const sim = createSimulation(log, end => {
@@ -154,7 +171,7 @@ export function createRival(game, difficulty = "standard", { replay, bestReplay 
     return snapshot();
   }
   function reset() {
-    log = createReplay(game, difficulty);
+    log = createReplay(game, difficulty, log.picks);
     sim.reset();
     finished = false;
     if (!inputs) sample = driver(log, sim);

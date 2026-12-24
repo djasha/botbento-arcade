@@ -1,5 +1,6 @@
 // Generate public downloads before Vite copies public/ into the release.
 // All inputs are explicit. Never archive the entire checkout or node_modules.
+import { titles } from "../src/catalog.js";
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ import { avifWidths } from "../src/brand.js";
 export { compactPage };
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", "lantern"];
+export const ids = titles.map(game => game.id);
 const gameFolder = id => id==="lantern" ? "src/lantern" : "src/games/"+id;
 // Lantern and Block Zero keep their model apart from the game code.
 const assetFile = id => gameFolder(id)+({ lantern: "/lamp.js", blockzero: "/model.js" }[id] ?? "/index.js");

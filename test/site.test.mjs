@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
-import { artGames, siteOrigin, serveSite } from "../worker/site.js";
+import { coopModels, artGames, siteOrigin, serveSite } from "../worker/site.js";
 import { collection } from "../src/catalog.js";
 import { arcadeService } from "../src/online.js";
 
@@ -103,7 +103,7 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
 
 test("every texture, sky, prop, rig and motion clip a game ships is served with its type", async () => {
   const types={jpg:"image/jpeg",webp:"image/webp",hdr:"application/octet-stream",glb:"model/gltf-binary",json:"application/json",opus:"audio/ogg",mp3:"audio/mpeg",wav:"audio/wav",woff2:"font/woff2",md:"text/plain"};
-  assert.deepEqual(artGames,["ironveil","ironroad","wreckforge","apexgt","blockzero"]);
+  assert.deepEqual(artGames,["ironveil","ironroad","wreckforge","apexgt","blockzero","bentokitchen","turbokart","pawsfury"]);
   // A new game with a folder in public/ has to be added to the Worker too.
   const shared=new Set(["artifacts","covers","library","models","offline","releases","shots","sources"]);
   const folders=(await readdir(new URL("../public/",import.meta.url),{withFileTypes:true})).filter(x=>x.isDirectory()&&!shared.has(x.name)).map(x=>x.name);
@@ -112,6 +112,7 @@ test("every texture, sky, prop, rig and motion clip a game ships is served with 
     const list=await readdir(new URL("../public/"+id+"/",import.meta.url),{recursive:true,withFileTypes:true});
     const names=list.filter(x=>x.isFile()).map(x=>(x.parentPath.replaceAll("\\","/").split("/public/"+id)[1].replace(/^\//,"").replace(/([^/])$/,"$1/"))+x.name);
     if(id==="blockzero")assert(names.includes("maps/testsite/world.glb")&&names.includes("weapons/lite.glb"),id);
+    else if(coopModels[id])assert(names.includes(coopModels[id])&&names.some(n=>n.endsWith(".webp")),id);
     else assert(names.includes("props.glb")&&names.some(n=>n.startsWith("tex/")),id);
     for(const name of names){
       const path=id+"/"+name;

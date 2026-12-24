@@ -68,6 +68,7 @@ export function createArena({
   mode = "bot-vs-bot",
   environment = "golden-bazaar",
   character = "archivist",
+  picks,
   externalAgent,
 }) {
   const relay = mode === "story-roleplay",
@@ -85,7 +86,7 @@ export function createArena({
     bots.length > (human ? 3 : 4)
   )
     throw new TypeError("Invalid arena settings");
-  const config = { game: gameId, seed, difficulty };
+  const config = { game: gameId, seed, difficulty, picks };
   const players = bots.map((b, i) => {
     const persona = BOT_PERSONALITIES.find((p) => p.id === (typeof b === "string" ? b : (b.personality ?? b.id)));
     if (!persona) throw new TypeError("Unknown personality");
@@ -105,7 +106,7 @@ export function createArena({
   });
   if (human) players.unshift({ id: "human", name: "You", role: "Player", character });
   if (new Set(players.map((p) => p.id)).size !== players.length) throw new TypeError("Duplicate participant");
-  const recorder = createSessionRecorder({ gameId, mode, seed, difficulty, environment, participants: players });
+  const recorder = createSessionRecorder({ gameId, mode, seed, difficulty, environment, picks, participants: players });
   let tick = 0,
     shared;
   for (const p of players) {

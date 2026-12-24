@@ -8,7 +8,7 @@ import {matchCourse} from '../worker/board.js';
 
 test("published games include the puzzle without making it a race",async()=>{
  const games=new Set(titles.map(g=>g.id));
- assert.equal(games.size,14);
+ assert.equal(games.size,collection.length+1);
  assert(!collection.some(g=>g.id==="lantern"));
  for(const path of ["blockzero.html","artifacts/blockzero.glb","covers/blockzero.webp","covers/blockzero-model.webp","ironroad.html","artifacts/ironroad.glb","covers/ironroad.webp","covers/ironroad-model.webp","ironveil.html","artifacts/ironveil.glb","covers/ironveil.webp","covers/ironveil-model.webp","sunspire.html","artifacts/sunspire.glb","covers/sunspire.webp","covers/sunspire-model.webp","starvault.html","artifacts/starvault.glb","lantern.html","artifacts/lantern.glb","covers/lantern.webp","covers/lantern-model.webp","wreckforge.html","artifacts/wreckforge.glb","covers/wreckforge.webp","covers/wreckforge-model.webp","apexgt.html","artifacts/apexgt.glb","covers/apexgt.webp","covers/apexgt-model.webp","apexgt/props.glb","apexgt/tex/road_diff.webp","apexgt/tex/twilight.hdr","apexgt/tex/trees.webp"]){
   let fetched="";

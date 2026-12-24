@@ -20,22 +20,28 @@ export const loadGame = async (id, lobby = false) => {
 export function resolutionScale(low) {
   const floor = low ? .65 : .7, REST = 4, LONGEST = 32, TRIAL = 4;
   let elapsed = 0, count = 0, fast = 0, scale = 1, goal = 0;
+  let highRefresh = false, slowWindows = 0;
   let stable = 0, wait = REST, trial = 0;
   const step = by => { scale = Math.min(1, Math.max(floor, Math.round((scale + by) * 100) / 100)); };
   const sample = (dt, minFrameTime = 0) => {
     if (!dt || dt >= .1) return;
     elapsed += dt;
-    if (dt < .012) fast++;
+    if (dt < .0096) fast++;
     count++;
     if (elapsed < 1.25) return;
-    const avg = elapsed / count, budget = goal || (fast > count / 4 ? 1 / 120 : 1 / 60);
+    // A busy 120 Hz panel can deliver mostly double intervals. Remember the
+    // measured cadence through those windows instead of alternating targets.
+    if (fast > count / 4) highRefresh = true;
+    if (fast) slowWindows = 0;
+    else if (++slowWindows >= 6) highRefresh = false;
+    const avg = elapsed / count, budget = goal || (highRefresh ? 1 / 120 : 1 / 60);
     elapsed = count = fast = 0;
     const before = scale;
     // With a measured refresh rate a small sustained miss can be handled earlier
     // and in half steps. Keep the wider margin for inferred targets.
-    if (avg > Math.max(minFrameTime, budget * (goal ? 1.08 : 1.18))) {
+    if (avg > Math.max(minFrameTime, budget * (goal || highRefresh ? 1.08 : 1.18))) {
       if (trial) { wait = Math.min(LONGEST, wait * 2); step(-.05); }
-      else step(goal && avg < budget * 1.26 ? -.05 : -.1);
+      else step((goal || highRefresh) && avg < budget * 1.26 ? -.05 : -.1);
       stable = trial = 0;
     } else if (avg < Math.max(minFrameTime * .9, budget * 1.04)) {
       // A trial that lasts earns some of the patience back.
@@ -73,9 +79,10 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     };
   }
   function setDraw(fn) {
+    const hadRatio = customDraw?.pixelRatio;
     if (customDraw && customDraw !== fn) customDraw.dispose?.();
     customDraw = fn || null;
-    if (customDraw?.pixelRatio) resize();
+    if (hadRatio || customDraw?.pixelRatio) resize();
   }
   const sample = resolutionScale(!high);
   let scale = 1, share = 1, preset;

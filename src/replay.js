@@ -1,3 +1,4 @@
+import { coopConfig, coopOptions } from "./coop.js";
 import { collection, levels, seed } from "./catalog.js";
 
 // The slowest route is Breakwater with the brake held (under 217 s).
@@ -7,9 +8,20 @@ export const MAX_REPLAY_BYTES = 60_000;
 const ids = new Set(collection.map(game => game.id));
 const fields = ["v", "game", "difficulty", "seed", "ticks", "runs"];
 
-export function createReplay(game, difficulty = "standard") {
+// A v1 log without picks always denotes the original default course. Store only
+// catalog IDs for solo variants. Device, local seat and room state never travel.
+const variants = new Map(collection.filter(g => g.coop && g.id !== "ironveil").map(g => [g.id, coopConfig(g)]));
+function replayPicks(game, options) {
+  const coop = variants.get(game);
+  if (!coop || !options) return;
+  const { stageId, character, partner, subMode } = coopOptions(coop, options);
+  return { stageId, character, partner, subMode };
+}
+
+export function createReplay(game, difficulty = "standard", options) {
   if (!ids.has(game) || !levels.includes(difficulty)) throw new TypeError("Unknown game or difficulty");
-  return { v: 1, game, difficulty, seed, ticks: 0, runs: [] };
+  const picks = replayPicks(game, options);
+  return { v: 1, game, difficulty, seed, ticks: 0, runs: [], ...(picks && { picks }) };
 }
 
 // Low byte: two bits per digital axis, two held buttons, two press edges.
@@ -55,13 +67,18 @@ export function read(raw, game, difficulty) {
     try { raw = JSON.parse(raw); } catch { return null; }
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
-      Object.keys(raw).length !== fields.length || !fields.every(key => Object.hasOwn(raw, key))) return null;
+      Object.keys(raw).length !== fields.length + Number(Object.hasOwn(raw, "picks")) || !fields.every(key => Object.hasOwn(raw, key))) return null;
   const { v, ticks, runs } = raw;
   if (v !== 1 || raw.seed !== seed || !ids.has(raw.game) || !levels.includes(raw.difficulty) ||
       (game !== undefined && raw.game !== game) || (difficulty !== undefined && raw.difficulty !== difficulty) ||
       !Number.isSafeInteger(ticks) || ticks < 0 || ticks > MAX_TICKS ||
       !Array.isArray(runs) || runs.length > ticks) return null;
-  const log = createReplay(raw.game, raw.difficulty);
+  const log = createReplay(raw.game, raw.difficulty, raw.picks);
+  if (Object.hasOwn(raw, "picks")) {
+    const p = raw.picks;
+    if (!log.picks || typeof p !== "object" || Array.isArray(p) ||
+        Object.keys(p).length !== 4 || !Object.keys(log.picks).every(k => p[k] === log.picks[k])) return null;
+  }
   let previous = 0;
   for (const run of runs) {
     if (!Number.isSafeInteger(run) || run < 256 || run > MAX_TICKS * 256 + 255) return null;

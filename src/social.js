@@ -69,7 +69,7 @@ export function leaderboard(edition, online, best) {
   update("read");
 }
 
-export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null) {
+export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null, prepareMatch) {
   const token = invite || randomId();
   const url = new URL(playLink(edition.game, {...edition,target:0}), document.baseURI);
   url.hash = "race=" + token;
@@ -169,7 +169,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     finishPvp(res) {
       lockstep?.flush();
       const score = Math.max(0, Math.floor(res?.score || 0));
-      const winner = subMode === "coop" ? undefined : res?.winner === 1 ? 2 : 1;
+      const winner = subMode === "coop" ? undefined : res?.winner === -1 ? 0 : res?.winner === 1 ? 2 : 1;
       pvpWinner = winner;
       results.set(number, { score, done: true });
       emit({ type: "pvpFinish", score, winner });
@@ -190,7 +190,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       }
     },
     line() {
-      if (inactive) return "Room closed · Playing locally";
+      if (inactive) return pvp ? "Room closed · AI took over" : "Room closed · Playing locally";
       if (pvp) {
         const opp = number === 1 ? 2 : 1;
         const statusText = lockstep?.remoteLeft ? "P" + opp + " left (AI took over)" : lockstep?.stalled ? "Syncing P" + opp + "…" : (subMode === "coop" ? "Co-Op with P" : "Live 1v1 vs P") + opp;
@@ -210,7 +210,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       if (inactive) return "Room closed";
       if (pvp) {
         if (subMode === "coop") return lockstep?.remoteLeft ? "Finished with an AI partner" : "Co-Op finished";
-        const winText = pvpWinner === number ? "You won the 1v1 duel" : pvpWinner ? "P" + pvpWinner + " won the 1v1 duel" : "1v1 duel finished";
+        const winText = pvpWinner === 0 ? "Draw" : pvpWinner === number ? "You won the 1v1 duel" : pvpWinner ? "P" + pvpWinner + " won the 1v1 duel" : "1v1 duel finished";
         return winText + (lockstep?.remoteLeft ? " (opponent left)" : "");
       }
       const standingsText = standings(results,joined,number);
@@ -258,7 +258,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     const left = Math.ceil((countdown-performance.now())/1000);
     if (left>0) {
       status.textContent = "Get ready · "+left;
-      timer = setTimeout(pulse,100);
+      timer = setTimeout(pulse,Math.min(100, Math.max(0, countdown - performance.now())));
     } else {
       started = true;
       sheet.close();
@@ -293,7 +293,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
         number = data.number;
         connected = true;
         canPractice = data.practiceAvailable === true;
-        if (coop && initialPick) {
+        if (coop && initialPick && (!invite || initialPick.characterChosen)) {
           const { character, stage, subMode } = initialPick;
           emit({ type: "pick", ...(coop.twoOnly ? { character, subMode } : { fighter: character }), stage });
         }
@@ -326,9 +326,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
         if (typeof data.stage === "string") startStage = data.stage;
         if (pvp) {
           if (coop.modes.includes(data.subMode)) subMode = data.subMode;
-          lockstep = createCoopLockstep({ localSlot: number === 2 ? 1 : 0, send: emit });
+          lockstep = createCoopLockstep({ localSlot: number === 2 ? 1 : 0, send: emit, onTimeout: disconnect });
         }
         countdown = performance.now()+Math.max(0,data.start-data.now);
+        if (pvp) prepareMatch?.(race);
         if (data.practice === true) companion = practice(edition.game.id,edition.difficulty,countdown);
         pulse();
         break;

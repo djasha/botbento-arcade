@@ -72,6 +72,9 @@ const own = {
     n("2026-12-24", "Hear where they are", "Recorded weapon sounds, footsteps for each surface and sound that follows walls."),
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
+  bentokitchen: [n("2026-12-25", "Open for service", "Cook together at Harbor Stall, aboard the Bamboo Express and under the Night Market lanterns.")],
+  turbokart: [n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
+  pawsfury: [n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
   lantern: [
     n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
     n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
@@ -91,5 +94,6 @@ export const latest = () => Object.entries(own)
 // How long one Standard run takes, from full runs by the pace bot.
 export const runLength = {
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
+  bentokitchen: "2 min", turbokart: ["3 laps", "Team Cup"], pawsfury: ["4 waves", "Plus a boss"],
   sunspire: "1 min", ironveil: ["Best of 3", "Short rounds"], ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: ["2 min", "Ranked run"], lantern: ["No clock", "At your pace"],
 };

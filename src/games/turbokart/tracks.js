@@ -66,7 +66,7 @@ export function createTrack(id) {
   );
   curve.arcLengthDivisions = 2048;
   const length = Math.round(curve.getLength());
-  const at = (d) => curve.getPointAt(wrap(d, length) / length);
+  const at = (d, out) => curve.getPointAt(wrap(d, length) / length, out);
   // Quantize the physics lookup once. No transcendentals in the tick loop.
   const bends = Array.from({ length }, (_, i) => {
     const a = at(i)
@@ -82,17 +82,21 @@ export function createTrack(id) {
       i = Math.floor(n);
     return bends[i] + (bends[(i + 1) % length] - bends[i]) * (n - i);
   }
-  function pose(d, x = 0, h = 0) {
-    const p = at(d),
-      f = at(d + 0.3)
-        .sub(at(d - 0.3))
+  const forward = new Vector3(), behind = new Vector3();
+  function pose(d, x = 0, h = 0, out = { p: new Vector3() }) {
+    const p = at(d, out.p),
+      f = at(d + 0.3, forward)
+        .sub(at(d - 0.3, behind))
         .normalize();
     const yaw = Math.atan2(-f.x, -f.z),
       bank = -turn(d) * (index === 1 ? 0.31 : 0.105);
     p.x += Math.cos(yaw) * x;
     p.z -= Math.sin(yaw) * x;
     p.y += Math.tan(bank) * x + h;
-    return { p, yaw, bank, pitch: Math.asin(f.y) };
+    out.yaw = yaw;
+    out.bank = bank;
+    out.pitch = Math.asin(f.y);
+    return out;
   }
   const boxes = [23, 0.29 * length, 0.54 * length, 0.79 * length].flatMap((d) =>
     [-6, -3, 0, 3, 6].map((x) => ({ d, x })),

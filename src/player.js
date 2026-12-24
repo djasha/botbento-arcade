@@ -27,7 +27,7 @@ const rumble={hit:[.55,.35,130],boost:[.12,.4,110],win:[.3,.6,320],lose:[.6,.2,2
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
   const coop=coopConfig(g);
-  const picks=coop && {character:coop.characters[0]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
+  const picks=coop && {character:coop.characters[0]?.id,partner:coop.characters[1]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
   const portable=entry.mode==="portable";
   const home=portable?"https://arcade.botbento.com/":"./";
   // A game with its own identity shows its logo instead of a plain title.
@@ -85,7 +85,7 @@ export async function run(edition, entry = {mode:"menu"}){
   let lastBest=null,arena,arenaConfig,session,factory,customBuilt=false;
   // Games with their own lobby and matches export createLive(). It runs in mode
   // "live" beside the ranked run, which keeps scores, rooms and replays.
-  let live=null;
+  let live=null,soloOptions;
   function buildGame(settings={}){
     game?.dispose?.();
     stage.clear();
@@ -93,14 +93,15 @@ export async function run(edition, entry = {mode:"menu"}){
     customBuilt=coopMode!=="solo"||settings.mode==="botvbot";
     const options=coop && coopOptions(coop,{
       coopMode,localSlot:settings.localSlot,subMode:settings.subMode??picks.subMode,
-      character:settings.character??picks.character,partner:settings.opponent,
-      stageId:settings.environment??picks.stage,
+      character:settings.character??picks.character,partner:settings.partner??settings.opponent??picks.partner,rumble:rumbleSlot,
+      stageId:settings.stageId??settings.environment??picks.stage,
     });
+    if(!customBuilt)soloOptions=options;
     game=factory.createGame({...stage,stage,seed,rumble:rumbleSlot,options:{
       difficulty,accent,...options,
       environment:options?.stageId??settings.environment,
       character:options?.character??settings.character,
-      opponent:settings.opponent,
+      opponent:options?.partner??settings.opponent,
       mode:settings.mode,localSlot:options?.localSlot??settings.localSlot,
       map:settings.map, lobby:settings.lobby,
       audible:()=>audio.enabled(),
@@ -137,7 +138,8 @@ export async function run(edition, entry = {mode:"menu"}){
   createPadMenu({root,signal,enabled:()=>mode!=="play"&&mode!=="live"&&mode!=="loading"&&performance.now()-rested>SETTLE,
     first:()=>overlay.querySelector(".bright"),leaveA:()=>!sheet.open&&mode!=="unavailable",onBack:padBack});
   const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,onPads:paintSeats,triggers:padTriggers(g)});
-  const shape=[digital(g.id),digital(g.id)];
+  const shape=[digital(g.id,true),digital(g.id,true)];
+  const deferred={defer:true,out:{}}, pair={p1:{},p2:{}};
   const move=()=>shape[0](input.sample());
   function rumbleSlot(slot,strong,weak,ms){
     if(restoring||mode!=="play"||(slot!==0&&slot!==1))return false;
@@ -153,7 +155,7 @@ export async function run(edition, entry = {mode:"menu"}){
       const slot=Number(pill.dataset.seat), index=input.padIndex(slot);
       const connected=index>=0&&index<count;
       pill.dataset.connected=String(connected);
-      pill.textContent="P"+(slot+1)+(connected?" 🎮 / ":" · ")+(slot?"Arrows":"WASD");
+      pill.textContent="P"+(slot+1)+(connected?" 🎮 "+(index+1)+" / ":" · ")+(slot?"Arrows + N/M":"WASD + F/G");
     }
   }
   function feel(kind){
@@ -270,6 +272,10 @@ export async function run(edition, entry = {mode:"menu"}){
       paintSeats();
       const paintPicks=bindPicker(overlay,(field,value)=>{
         if(picks[field]===value)return;
+        if(field==="character"){
+          picks.characterChosen=true;
+          if(picks.partner===value)picks.partner=picks.character;
+        }
         picks[field]=value;
         paintPicks(picks);
         buildGame();
@@ -311,7 +317,15 @@ export async function run(edition, entry = {mode:"menu"}){
     const {lobby}=await import("./social.js").catch(unavailable);
     if(!lobby)return;
     if(disposed||mode!=="ready"||sheet.open)return;
-    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,picks);
+    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,picks,room=>{
+      // Build and compile the selected course during the countdown. Both
+      // devices can then start ticking without waiting for a new scene.
+      buildRoom(room);
+      game.reset();
+      game.render(0,"ready");
+      stage.draw();
+      preparedRoom=room;
+    });
   }
   window.addEventListener("hashchange",()=>{
     if(!roomsEnabled||mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -328,7 +342,11 @@ export async function run(edition, entry = {mode:"menu"}){
     if(mode==="paused")activate();
     else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race,config:arenaConfig});
   }
-  let createArena,createRival,starting=0;
+  let createArena,createRival,starting=0,preparedRoom;
+  function buildRoom(room){
+    buildGame({mode:"pvp",localSlot:room.slot,subMode:room.subMode,character:room.picks?.[0],
+      partner:room.picks?.[1],environment:room.stage});
+  }
   async function startRun({resume,bot=false,room,config}){
     const attempt=++starting;
     try{
@@ -341,15 +359,22 @@ export async function run(edition, entry = {mode:"menu"}){
     race=room;
     arenaConfig=config;
     session=null;
-    if(race?.pvp)buildGame({mode:"pvp",localSlot:race.slot,subMode:race.subMode,character:race.picks?.[0],opponent:race.picks?.[1],environment:race.stage});
+    if(race?.pvp){
+      if(preparedRoom!==race)buildRoom(race);
+      preparedRoom=null;
+    }
     else if(config?.localMode)buildGame({...config,mode:config.localMode});
-    else if(customBuilt)buildGame();
+    else if(resume && coop?.twoOnly){
+      const restored=coopOptions(coop,resume.log.picks);
+      Object.assign(picks,{stage:restored.stageId,character:restored.character,partner:restored.partner,subMode:restored.subMode});
+      buildGame(restored);
+    }else if(customBuilt)buildGame();
     input.setSplit2p(config?.localMode==="local2p");
     rivals.innerHTML=config?.localMode==="local2p"?seatPills:"";
     paintSeats();
-    arena=config&&!config.localMode?createArena({...config,mode:"human-vs-bots"}):null;
-    log=resume?.log??createReplay(g.id,difficulty);
-    rival=(!isTwoPlayer()&&(bot||resume?.bot))?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
+    log=resume?.log??createReplay(g.id,difficulty,soloOptions);
+    arena=config&&!config.localMode?createArena({...config,picks:log.picks,mode:"human-vs-bots"}):null;
+    rival=(!isTwoPlayer()&&(bot||resume?.bot))?createRival(g.id,difficulty,{bestReplay:saves.top()?.log,picks:log.picks}):null;
     if(resume&&!isTwoPlayer()){
       restoring=true;
       try{
@@ -438,7 +463,7 @@ export async function run(edition, entry = {mode:"menu"}){
       const [{inspectSession},{createArena}]=modules;
       if(disposed||mode!=="ended")return;
       if(!session){
-        const match=arena??createArena({gameId:g.id,difficulty,bots:[],mode:"human-vs-bots"});
+        const match=arena??createArena({gameId:g.id,difficulty,picks:log.picks,bots:[],mode:"human-vs-bots"});
         if(!arena)playback(log,{reset(){},update(_,move){match.step(move)},status(){}});
         for(let i=0;i<MAX_TICKS&&!match.finished();i++)match.step();
         session=match.finalize();
@@ -531,19 +556,18 @@ export async function run(edition, entry = {mode:"menu"}){
     const playing=mode==="play";
     if(!playing&&mode!=="ready")return;
     if(!playing&&sheet.open){schedule();return}
-    if(!playing&&last&&now-last<1000/25){schedule();return}
-    const dt=last?Math.min(.1,(now-last)/1000):0;
+    const dt=last?Math.max(0,Math.min(.1,(now-last)/1000)):0;
     last=now;
     if(playing){
       acc+=dt;
-      const advanced=acc>=1/60;
-      while(acc>=1/60&&mode==="play") {
-        acc-=1/60;
+      const advanced=acc+1e-9>=1/60;
+      while(acc+1e-9>=1/60&&mode==="play") {
+        acc=Math.max(0,acc-1/60);
         if(race?.pvp&&race.lockstep){
-          if(race.lockstep.canPush())race.lockstep.pushLocal(move(),{defer:true});
+          if(race.lockstep.canPush())race.lockstep.pushLocal(move(),deferred);
           let steps=0;
           while(steps<4&&mode==="play"&&race.lockstep.tickDue){
-            const synced=race.lockstep.takeTick();
+            const synced=race.lockstep.takeTick(pair);
             if(!synced)break;
             game.update(1/60,synced.p1,synced.p2);
             steps++;

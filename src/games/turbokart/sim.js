@@ -250,7 +250,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
       .forEach((k, i) => (k.rank = i + 1));
     const [p, q] = s.karts;
     s.score = s.coop ? score(p) + score(q) + 100 * s.syncs : solo ? score(p) : Math.max(score(p), score(q));
-    if ((p.done && (q.done || (solo && !s.coop))) || s.tick >= 18000) {
+    if ((p.done && (q.done || (solo && !s.coop))) || s.tick >= (solo ? 14400 : 18000)) {
       s.ended = true;
       const total = p.rank + q.rank;
       s.stars = !s.coop || !p.done || !q.done ? 0 : total <= 4 ? 3 : total <= 7 ? 2 : total <= 11 ? 1 : 0;
@@ -274,5 +274,10 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
     const { track, event, ...data } = s;
     return structuredClone({ ...data, stageId: track.id, length: track.length });
   }
-  return { s, reset, step, inspect, botPolicy };
+  function status() {
+    const k = s.karts[options.localSlot === 1 ? 1 : 0];
+    const distance = s.coop ? (s.karts[0].best + s.karts[1].best) / 2 : k.best;
+    return { score: s.score, progress: s.ended ? 1 : Math.max(s.tick / 18000, distance / s.goal) };
+  }
+  return { s, reset, step, inspect, botPolicy, status, update: (_, a, b) => step(a, b) };
 }

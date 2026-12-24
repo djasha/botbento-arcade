@@ -141,7 +141,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     stockArena();
     if (!versus) spawn();
   }
-  function end(winner) {
+  function end(winner, timeout = false) {
     state.winner = winner;
     state.ended = true;
     if (winner >= 0) {
@@ -151,7 +151,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     finish({
       ...(versus ? { winner, scores: [...state.points] } : {}),
       score: score(),
-      title: versus
+      title: timeout && winner < 0 ? (versus ? "Draw" : "Time up") : versus
         ? winner < 0
           ? "Double KO"
           : "P" + (winner + 1) + " wins!"
@@ -496,6 +496,12 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
   function update(dt, first, second) {
     if (state.ended) return;
     state.tick++;
+    // End inside the solo replay budget or the final synchronized room tick.
+    if (state.tick >= (solo ? 14400 : 18000)) {
+      const [a, b] = state.players;
+      const lead = a.stocks - b.stocks || a.hp - b.hp || state.points[0] - state.points[1];
+      return end(versus && lead ? (lead > 0 ? 0 : 1) : -1, true);
+    }
     const team = state.players;
     if (solo) second = undefined;
     const inputs = [first ?? botPolicy(0), second ?? botPolicy(1)];
@@ -564,12 +570,12 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       score: score(),
       primary: versus ? a.stocks + " : " + b.stocks : state.wave === 5 ? "Boss" : state.wave + " / 4",
       secondary: a.fury + "% · " + b.fury + "%",
-      progress: versus
+      progress: state.ended ? 1 : Math.max(state.tick / 18000, versus
         ? (3 - Math.min(a.stocks, b.stocks)) / 3
         : (state.wave -
             1 +
             (state.wave === 5 ? 1 - (state.enemies[0]?.hp ?? 0) / Math.round(1100 * difficulty) : state.waveWait ? 1 : 0)) /
-          5,
+          5),
       hint:
         !versus && state.players.some((p) => !alive(p))
           ? "Stay close for a high-five!"

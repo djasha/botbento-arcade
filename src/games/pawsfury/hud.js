@@ -8,11 +8,11 @@ export function indicators(root) {
   root.add(m);
   const tmp = new T.Object3D(),
     color = new T.Color();
-  function draw(camera, state, ready) {
+  function draw(camera, state, ready, actors) {
     let count = 0;
     m.visible = !ready;
     if (ready) return;
-    for (const a of [...state.players, ...state.enemies]) {
+    for (const a of actors) {
       if (a.respawn) continue;
       const player = a.id < 2,
         boss = a.kind === "tanuki";

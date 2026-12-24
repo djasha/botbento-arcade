@@ -3,7 +3,7 @@
 import { maxBody } from "./board.js";
 import { read } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
-import { MAX_PVP_RUNS, MAX_PVP_TICK, validPvpPacket, validPvpRuns } from "../src/coop-net.js";
+import { DEFAULT_INPUT_DELAY, MAX_PVP_RUNS, MAX_PVP_TICK, validPvpPacket, validPvpRuns } from "../src/coop-net.js";
 import { collection } from "../src/catalog.js";
 import { coopConfig } from "../src/coop.js";
 
@@ -212,6 +212,9 @@ export class Match {
       if (pvpCount > 90) return;
       const minTick = p.pvpTick || 0;
       if (!validPvpPacket(m, minTick)) return;
+      // WebSocket delivery is ordered. A gap can never be repaired once
+      // pvpTick advances, so reject it before either client consumes a suffix.
+      if (m.tick !== (minTick || DEFAULT_INPUT_DELAY) && !(minTick === 0 && m.tick === 0 && !roomConfig(p.game)?.twoOnly)) return;
       if ((m.tick + m.frames.length) * 1000 / 60 > Math.max(0, now - p.start) + 3000) return;
       socket.serializeAttachment({ ...p, pvpWin, pvpCount, pvpTick: m.tick + m.frames.length });
       const relay = { type: "pvp", number: p.number, tick: m.tick, frames: m.frames };
@@ -236,7 +239,7 @@ export class Match {
     if (m.type === "pvpFinish") {
       if (!p.pvp || p.finished || raw.length > 128) return;
       if (!Number.isInteger(m.score) || m.score < 0 || m.score > 1e7) return;
-      if (m.winner !== 1 && m.winner !== 2 && !(p.subMode === "coop" && m.winner == null)) return;
+      if (m.winner !== 1 && m.winner !== 2 && !(p.subMode === "versus" && m.winner === 0) && !(p.subMode === "coop" && m.winner == null)) return;
       socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: false, score: m.score, winner: m.winner, sync: false });
       this.broadcast({ type: "finish", number: p.number, score: m.score, winner: m.winner });
       return;

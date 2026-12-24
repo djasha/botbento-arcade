@@ -25,7 +25,7 @@ Add `coop` to the game's catalog metadata to enable solo and two-player local pl
 
 ```js
 coop: {
-  kind: "coop",             // "coop" (default) or "versus"
+  kind: "coop-versus",      // "coop" (default), "versus" or both, starting in Co-Op
   camera: "dynamic",        // "shared", "split" or "dynamic", implemented by the game
   triggers: "buttons",      // "buttons" or "drive", defaults to the game's usual mapping
   onlineLockstep: true,
@@ -37,9 +37,9 @@ coop: {
 }
 ```
 
-Stage and character entries accept string IDs or objects with a unique string `id`, optional `name` (or `label`) and optional hex `accent`. The first stage and character are the defaults. Local play pairs a character with the next one, wrapping at the end. In a room each player selects their own character. The host selects the stage and mode.
+Stage and character entries accept string IDs or objects with a unique string `id`, optional `name` (or `label`) and optional hex `accent`. The first stage and character are the defaults. The local picker starts with the first two characters and lets you change either seat. In a room each player selects their own character. The host selects the stage and mode.
 
-The shell calls `createGame` with `stage`, `rumble(slot, strong, weak, ms)`, and the usual options plus `coopMode` (`solo`, `local2p`, `online2p`), `localSlot` (0 or 1), `subMode` (`coop` or `versus`), `stageId`, `character` (P1 ID) and `partner` (P2 ID). IDs are undefined without a roster. Use `localSlot` for the view, HUD and feedback only. Motor strengths range from 0 to 1. An online player feels only their own slot.
+The shell calls `createGame` with `stage`, `rumble(slot, strong, weak, ms)`, and the usual options plus `coopMode` (`solo`, `local2p`, `online2p`), `localSlot` (0 or 1), `subMode` (`coop` or `versus`), `stageId`, `character` (P1 ID) and `partner` (P2 ID). The top-level `stage` is the rendering surface with `setDraw`. The selected ID is available as both `options.stage` and `options.stageId`. The same rumble callback is available as `options.rumble`. Camera aliases `same-screen`, `split-screen` and `dynamic-split` normalize to `shared`, `split` and `dynamic`. IDs are undefined without a roster. Use `localSlot` for the view, HUD and feedback only. Motor strengths range from 0 to 1. An online player feels only their own slot.
 
 Implement `update(1 / 60, p1, p2)` in fixed slot order. Supply deterministic AI for a missing input (`p2` is omitted in solo, either slot can be `null` after a disconnect). P1 uses WASD and F/G, P2 uses arrows and N/M. Each can use a controller. Online play uses three neutral delay ticks and one-byte digital inputs. Spectators replay both streams. Two-player runs stay out of solo checkpoints and rankings. Versus games pass a zero-based `winner` to `finish`. Co-op games can omit it.
 

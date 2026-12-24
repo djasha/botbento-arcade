@@ -248,7 +248,7 @@ export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
     };
     const gameType = g => {
       if (!g.coop) return g.genre;
-      const mode = g.coop.supportsVersus ? "Co-Op / Versus" : g.coop.kind === "versus" ? "Versus" : "Co-Op";
+      const mode = g.coop.kind === "coop-versus" || g.coop.supportsVersus ? "Co-Op / Versus" : g.coop.kind === "versus" ? "Versus" : "Co-Op";
       return g.genre + " · 2P " + mode + (g.coop.onlineLockstep ? " · Online" : "");
     };
     const draw = () => {

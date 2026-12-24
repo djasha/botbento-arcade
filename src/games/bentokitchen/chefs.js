@@ -121,7 +121,7 @@ export function chef(parent, accent, id = "momo", stars = 0) {
     hat.scale.setScalar(n >= 2 ? 1.105 : 1);
   }
   dress(stars);
-  function pose(t, p, ready, reduced) {
+  function pose(t, p, ready, reduced, angle = Math.atan2(p.dx, p.dz)) {
     const wave = reduced ? 0 : Math.sin(t * 4 + p.slot);
     const walk = p.moving && !reduced ? Math.sin(t * 16) : 0;
     const chop = (p.task || ready) && !reduced ? Math.sin(t * 19) : 0;
@@ -131,20 +131,21 @@ export function chef(parent, accent, id = "momo", stars = 0) {
     head.rotation.z = wave * 0.059;
     eyes.scale.y = !reduced && (t + 0.6 + p.slot * 0.82) % 3.31 < 0.122 ? 0.095 : 1;
     hat.position.y = 0.322 + 0.031 * Math.abs(walk) + wave * 0.013;
-    hands.forEach((h, i) => {
+    for (let i = 0; i < 2; i++) {
+      const h = hands[i];
       h.position.x = ready && !i ? -0.481 - wave * 0.042 : (i ? 1 : -1) * 0.352;
       h.position.y = ready && !i ? 0.746 + wave * 0.097 : 0.49 + (i === 1 ? chop * 0.105 : 0);
       h.position.z = ready && !i ? 0.193 : p.hand ? 0.309 : 0.107;
       h.scale.y = 1 + 0.14 * chop;
       boots[i].position.z = 0.04 + (i ? 1 : -1) * walk * 0.135;
       boots[i].position.y = 0.107 + Math.max(0, (i ? 1 : -1) * walk) * 0.111;
-    });
+    }
     tool.visible = p.task === "board";
     wok.visible = ready || p.task === "wok" || p.task === "pot";
     wok.rotation.x = wave * 0.18;
-    root.rotation.y = ready ? (p.slot ? -0.28 : 0.28) : Math.atan2(p.dx, p.dz);
+    root.rotation.y = ready ? (p.slot ? -0.28 : 0.28) : angle;
   }
-  return { root, carry, pose, dress };
+  return { root, carry, pose, dress, band, tool, wok, ribbon };
 }
 
 export function createAsset(accent = "#ff6b4a") {

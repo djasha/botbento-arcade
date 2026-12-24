@@ -1,26 +1,37 @@
-// Shared by the launch menu, room clients and the Worker. Only catalog choices
-// are legal on the wire. Strings are shorthand for { id, name }.
+// The picker, room client and Worker use the same canonical IDs and modes.
 const choices = list => (list ?? []).map(item => typeof item === "string" ? { id: item, name: item } : item);
+const cameras = new Map([
+  ["shared", "shared"], ["same-screen", "shared"],
+  ["split", "split"], ["split-screen", "split"],
+  ["dynamic", "dynamic"], ["dynamic-split", "dynamic"],
+]);
 export function coopConfig(game) {
   const meta = game?.coop;
   if (!meta) return null;
-  const subMode = meta.kind === "versus" ? "versus" : "coop";
+  const kind = meta.kind === "versus" ? "versus" : "coop";
+  const supportsVersus = meta.kind === "coop-versus" || meta.supportsVersus === true;
   return {
-    ...meta, subMode,
+    ...meta, kind, supportsVersus, subMode: kind, camera: cameras.get(meta.camera) ?? "shared",
     stages: choices(meta.stages),
     characters: choices(meta.characters),
-    modes: meta.supportsVersus === true ? ["coop", "versus"] : [subMode],
+    modes: supportsVersus ? ["coop", "versus"] : [kind],
     // Ironveil also hosts legacy 3–4 player score races and practice rooms.
     twoOnly: meta.onlineLockstep === true && game.id !== "ironveil",
   };
 }
 
-export function coopOptions(coop, { coopMode = "solo", localSlot = 0, subMode, stageId, character, partner } = {}) {
-  character ??= coop.characters[0]?.id;
-  const index = coop.characters.findIndex(c => c.id === character);
+export function coopOptions(coop, picks = {}) {
+  const { characters, stages, modes } = coop;
+  const index = Math.max(0, characters.findIndex(c => c.id === picks.character));
+  const character = characters[index]?.id;
+  const partner = characters.find(c => c.id === (picks.partner ?? picks.opponent))?.id
+    ?? characters[index + 1]?.id ?? characters[0]?.id;
+  const stageId = stages.find(s => s.id === (picks.stageId ?? picks.stage ?? picks.environment))?.id ?? stages[0]?.id;
   return {
-    coopMode, localSlot, subMode: subMode ?? coop.subMode,
-    stageId: stageId ?? coop.stages[0]?.id, character,
-    partner: partner ?? coop.characters[index + 1]?.id ?? coop.characters[0]?.id,
+    coopMode: ["local2p", "online2p"].includes(picks.coopMode) ? picks.coopMode : "solo",
+    localSlot: picks.localSlot === 1 ? 1 : 0,
+    subMode: modes.includes(picks.subMode) ? picks.subMode : coop.subMode,
+    stageId, stage: stageId, character, partner,
+    ...(typeof picks.rumble === "function" && { rumble: picks.rumble }),
   };
 }

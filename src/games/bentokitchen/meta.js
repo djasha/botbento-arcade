@@ -1,5 +1,8 @@
 export const meta = {
   title: "Bento Kitchen Rush",
+  creator: "Arcade Studio",
+  models: ["GPT-6.3 Astra"],
+  tools: ["Codex", "T3 Code", "BotBento", "Blender"],
   tagline: "Two chefs, one tiny kitchen. Keep the lanterns glowing!",
   description:
     "Roll rice, slice salmon and flash-fry tempura with a friend or a sous-chef. Take your stall from the harbor to a speeding train and the cherry blossom festival.",

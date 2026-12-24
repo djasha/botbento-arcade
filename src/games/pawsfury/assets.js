@@ -109,6 +109,7 @@ export function release(root) {
       resources.add(n.material);
       for (const t of Object.values(n.material)) if (t?.isTexture) resources.add(t);
     }
+    if (n.skeleton) resources.add(n.skeleton);
     if (n.isInstancedMesh) resources.add(n);
   });
   for (const item of resources) item.dispose();

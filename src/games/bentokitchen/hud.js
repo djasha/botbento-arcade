@@ -70,12 +70,19 @@ export function createHud(renderer, camera, state, players) {
     rect(x + 11, y + 73, width - 22, 6, 4, "#ecd7b6");
     rect(x + 11, y + 73, ((width - 22) * o.ticks) / o.limit, 6, 4, o.ticks < 600 ? tray[0] : a);
   }
+  let frame = -1, lastMode = "", lastCpu = -1;
   function draw(mode, cpu) {
     const scale = Math.max(0.53, Math.min(view.clientWidth / 1032, view.clientHeight / 675, 1.48));
     w = view.clientWidth / scale;
     h = view.clientHeight / scale;
     const ratio = Math.min(2, window.devicePixelRatio || 1) * scale;
-    if (overlay.width !== Math.round(w * ratio) || overlay.height !== Math.round(h * ratio)) {
+    const resized = overlay.width !== Math.round(w * ratio) || overlay.height !== Math.round(h * ratio);
+    // The play camera is fixed. Labels and tickets change only on sim ticks.
+    if (!resized && mode === lastMode && cpu === lastCpu && (mode !== "play" || frame === state.frame)) return;
+    frame = state.frame;
+    lastMode = mode;
+    lastCpu = cpu;
+    if (resized) {
       overlay.width = Math.round(w * ratio);
       overlay.height = Math.round(h * ratio);
     }

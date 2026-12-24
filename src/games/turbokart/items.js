@@ -52,6 +52,8 @@ export function useItem(s, k) {
 export function hazards(s) {
   const length = s.track.length;
   for (const h of s.hazards) {
+    h.prevD = h.d;
+    h.prevX = h.x;
     if (h.shell) {
       h.d += 1.14;
       h.x += h.vx;

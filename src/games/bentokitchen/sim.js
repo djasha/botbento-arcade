@@ -76,8 +76,8 @@ export function nearest(state, p) {
   return best;
 }
 
-export function createSimulation({ seed = 1, stageId, stage, options = {}, difficulty = options.difficulty } = {}) {
-  const id = stageId ?? options.stageId ?? stage?.id ?? stage;
+export function createSimulation({ seed = 1, stageId, stage, finish, options = {}, difficulty = options.difficulty } = {}) {
+  const id = stageId ?? options.stageId ?? options.stage ?? stage?.id ?? stage;
   const level = Math.max(
     0,
     meta.coop.stages.findIndex((k) => k.id === id),
@@ -389,9 +389,15 @@ export function createSimulation({ seed = 1, stageId, stage, options = {}, diffi
       second = input2 ?? policy(1, true);
     move(state.chefs[0], first, input1 == null);
     move(state.chefs[1], second, input2 == null);
-    if (state.frame >= state.total) state.finished = true;
+    if (state.frame >= state.total) {
+      state.finished = true;
+      finish?.({ score: state.score, title: config.name, detail: state.served + " served · " + state.stars + "/3 stars" });
+    }
     return state;
   }
   const inspect = () => structuredClone(state);
-  return { state, reset, step, botPolicy: (slot = 1) => policy(slot, false), inspect };
+  function status() {
+    return { score: state.score, progress: state.frame / state.total };
+  }
+  return { state, reset, step, status, update: (_, first, second) => step(first, second), botPolicy: (slot = 1) => policy(slot, false), inspect };
 }

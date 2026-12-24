@@ -22,7 +22,7 @@ export function createGame({
   sound,
   rumble,
 }) {
-  const sim = createSimulation({ seed, stage, options, stageId: options.stageId ?? options.environment });
+  const sim = createSimulation({ seed, stage, options, stageId: options.stageId ?? options.stage ?? options.environment });
   const { state } = sim;
   const players = [options.character, options.partner ?? options.opponent].map((id, i) => {
     const roster = meta.coop.characters;
@@ -36,10 +36,13 @@ export function createGame({
   let cpu = 1;
   const last = [{}, {}];
   function capture() {
-    state.chefs.forEach((p, i) => {
+    last.bridge = state.bridge;
+    for (let i = 0; i < 2; i++) {
+      const p = state.chefs[i];
+      last[i].angle = Math.atan2(p.dx, p.dz);
       last[i].x = p.x;
       last[i].z = p.z;
-    });
+    }
   }
   function reset() {
     sim.reset();
@@ -102,5 +105,6 @@ export function createGame({
     world.dispose();
   }
   capture();
+  renderer?.compile?.(scene, camera);
   return { reset, update, render, status, dispose, inspect: sim.inspect, botPolicy: sim.botPolicy };
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import test from "node:test";
+import { titles } from "../src/catalog.js";
 import { createCollision } from "../src/games/blockzero/collision.js";
 import { rooftops } from "../src/games/blockzero/flags.js";
 import { readRotation, rotationPacket } from "../src/games/blockzero/rules.js";
@@ -325,9 +326,9 @@ test("the High map stays under 240k placed triangles and all three streaming bud
 });
 
 const offline = new URL("../dist/offline/",import.meta.url);
-test("all 14 built offline games stay below 2.5 MB", {skip:!existsSync(offline) && "run npm run build first"}, () => {
+test("all built offline games stay below 2.5 MB", {skip:!existsSync(offline) && "run npm run build first"}, () => {
   const files = readdirSync(offline).filter(f => f.endsWith(".html"));
-  assert.equal(files.length,14);
+  assert.deepEqual(files.sort(),titles.map(g => g.id + ".html").sort());
   assert.ok(files.includes("blockzero.html"));
   for (const name of files) assert.ok(statSync(new URL(name,offline)).size<2500000,name);
 });

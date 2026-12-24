@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Color } from "three";
+import { Color, Scene, PerspectiveCamera } from "three";
+import { createReplay, read, record } from "../src/replay.js";
+import { checkReplay } from "../src/verify-run.js";
 import { collection } from "../src/catalog.js";
 import { coopConfig, coopOptions } from "../src/coop.js";
 import { picker } from "../src/coop-picker.js";
@@ -26,7 +28,7 @@ const fixture = {
 test("metadata supplies optional picks, canonical slot order and trigger overrides", () => {
   const coop = coopConfig(fixture);
   assert.deepEqual(coopOptions(coop), {
-    coopMode: "solo", localSlot: 0, subMode: "coop", stageId: "grove", character: "fern", partner: "ash",
+    coopMode: "solo", localSlot: 0, subMode: "coop", stageId: "grove", stage: "grove", character: "fern", partner: "ash",
   });
   assert.equal(coopOptions(coop, { character: "oak" }).partner, "fern");
   const online = coopOptions(coop, { coopMode: "online2p", localSlot: 1, character: "ash", partner: "oak" });
@@ -96,12 +98,19 @@ test("disconnect drains pending inputs before AI takes over either slot", () => 
     assert.equal(link.takeTick(), null);
     assert.equal(link.receiveRemote(0, [3]), false);
     link.receiveRemote(0, [8]);
+    link.receiveRemote(2, [8]);
     link.markRemoteLeft();
     assert.equal(link.takeTick().aiFallback, false);
     const pair = link.takeTick();
     assert.ok(pair.aiFallback);
     assert.deepEqual([pair.p1, pair.p2][localSlot], decodeInput(1));
     assert.equal([pair.p1, pair.p2][1 - localSlot], null);
+    link.pushLocal({ x: 1 });
+    assert.equal(link.takeTick(pair).aiFallback, true);
+    const next = createCoopLockstep({ localSlot });
+    next.pushLocal({});
+    assert.equal(next.takeTick(pair), pair);
+    assert.deepEqual([pair.p1, pair.p2], [decodeInput(0), decodeInput(0)]);
   }
 });
 
@@ -240,8 +249,10 @@ for (const subMode of ["coop", "versus"]) test("catalog lockstep room relays val
   const packet = { type: "pvp", tick: 3, frames: [8, 1] };
   send(viewer, packet);
   send(one, { ...packet, frames: [3] });
+  send(one, { ...packet, tick: 6 });
   send(one, packet);
   send(one, packet);
+  send(one, { ...packet, tick: 6 });
   assert.deepEqual(two.out, [{ ...packet, number: 1 }]);
   assert.deepEqual(two.out, viewer.out);
   assert.deepEqual(one.out, []);
@@ -345,4 +356,176 @@ test("a viewer joining after disconnect receives both full histories across RLE 
   }
   for (let i = 0; i < 24; i++) viewer.advance(dt, true);
   assert.deepEqual(replay.slice(0, expected.length), expected);
+});
+
+test("both metadata dialects produce the same launch options", () => {
+  for (const [camera, alias] of [["shared","same-screen"],["split","split-screen"],["dynamic","dynamic-split"]]) {
+    const canonical = coopConfig({ coop: { ...fixture.coop, camera } });
+    const alternate = coopConfig({ coop: { ...fixture.coop, kind: "coop-versus", supportsVersus: false, camera: alias } });
+    assert.deepEqual(alternate, canonical);
+    const rumble = () => {};
+    const options = coopOptions(alternate, { stage: "river", character: "ash", partner: "oak", rumble });
+    assert.deepEqual([options.stageId, options.stage, options.subMode, options.rumble], ["river", "river", "coop", rumble]);
+    assert.equal(coopOptions(alternate, { subMode: "versus" }).subMode, "versus");
+  }
+  assert.equal(coopOptions(coopConfig({ coop: { kind: "versus" } }), { subMode: "coop" }).subMode, "versus");
+});
+
+const wave = collection.filter(g => ["bentokitchen", "turbokart", "pawsfury"].includes(g.id));
+async function launch(t, game, options, finish = () => {}) {
+  const { createGame } = await import("../src/games/" + game.id + "/index.js");
+  const scene = new Scene(), camera = new PerspectiveCamera(56, 16 / 9);
+  let compiled = 0, draw;
+  const renderer = { compile(world, view) { assert.equal(world,scene); assert.equal(view,camera); compiled++; } };
+  const stage = { scene, camera, renderer, setDraw(fn) { draw = fn; } };
+  const instance = createGame({ ...stage, stage, options, seed: 721, finish });
+  t.after(() => instance.dispose());
+  assert.equal(compiled, 1);
+  if (game.id === "turbokart") assert.equal(typeof draw, "function");
+  instance.reset();
+  return { instance, scene };
+}
+
+for (const game of wave) {
+  const coop = coopConfig(game);
+  const picks = { stage: coop.stages[2].id, character: coop.characters[2].id, partner: coop.characters[3].id };
+  test(game.id + " plays locally from both pads and split keys and renders between ticks", async t => {
+    const { instance, scene } = await launch(t, game, coopOptions(coop, { ...picks, coopMode: "local2p" }));
+    const win = new EventTarget(), controller = new AbortController();
+    const pads = [-1, 1].map(x => ({ axes: [x, 0], buttons: Array.from({ length: 16 }, () => ({ value: 0 })) }));
+    replace(t, "window", win);
+    replace(t, "navigator", { getGamepads: () => pads });
+    const input = controls({ pad: new EventTarget(), playing: () => true, overlay: () => false,
+      signal: controller.signal, triggers: padTriggers(game) });
+    t.after(() => controller.abort());
+    input.setSplit2p(true);
+    const one = input.sample(), two = input.sampleP2();
+    assert.deepEqual([one.x, two.x], [-1, 1]);
+    assert.notEqual(one, two);
+    for (let i = 0; i < 25; i++) instance.update(dt, input.sample(), input.sampleP2());
+    const state = instance.inspect();
+    assert.equal(state.stageId ?? state.arena, picks.stage);
+    const actors = state.chefs ?? state.players ?? state.karts;
+    assert.ok(actors[0].x < 0 && actors[1].x > 0);
+    let body;
+    scene.traverse(o => {
+      if (o.isSkinnedMesh) body ??= o.parent;
+      if (game.id === "turbokart" && o.name === "body") body ??= o.parent.parent;
+    });
+    const positions = [0, .5, 1].map(alpha => {
+      instance.render(dt / 2, "play", alpha);
+      return body.position.clone();
+    });
+    assert.ok(positions[0].distanceTo(positions[2]) > .001);
+    assert.ok(positions[1].distanceTo(positions[0].lerp(positions[2], .5)) < .001);
+    assert.deepEqual(instance.inspect(), state);
+    for (const code of ["KeyW", "KeyF", "KeyG", "ArrowDown", "KeyN", "KeyM"])
+      win.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+    assert.equal(input.sample(),one);
+    assert.equal(input.sampleP2(),two);
+    assert.deepEqual([one.y, two.y, one.pressed, one.altPressed, two.pressed, two.altPressed], [1,-1,true,true,true,true]);
+    instance.update(dt, one, two);
+    assert.equal(input.sample().pressed, false);
+    assert.equal(input.sampleP2().altPressed, false);
+  });
+
+  test(game.id + " verifies non-default solo picks and rejects forged IDs", async t => {
+    const options = coopOptions(coop, { ...picks, subMode: coop.modes.at(-1) });
+    const log = createReplay(game.id, "expert", options);
+    let result;
+    const { instance: live } = await launch(t, game, { ...options, difficulty: log.difficulty }, end => { result = end; });
+    for (let i = 0; i < 250; i++) live.update(dt, record(log, { x: 1, y: 1, action: i % 5 === 0, pressed: i % 5 === 0 }));
+    assert.equal(checkReplay(log, { finished: false })?.score, live.status().score);
+    assert.equal(live.inspect().arena ?? live.inspect().stageId, picks.stage);
+    while (!result && log.ticks < 14400) live.update(dt, record(log, { y: 1 }));
+    assert.ok(result);
+    assert.equal(checkReplay(log)?.score, result.score);
+    for (const field of ["stageId","subMode","character","partner"])
+      assert.equal(read({ ...log, picks: { ...log.picks, [field]: "unknown" } }), null);
+  });
+
+  for (const subMode of coop.modes) test(game.id + " " + subMode + " follows the Worker start and two ordered WebSocket streams", async t => {
+    const { match, sockets, send } = room(t);
+    let now = 50000;
+    t.mock.method(Date, "now", () => now);
+    for (let i = 0; i < 2; i++) assert.equal((await match.join(game.id, "standard")).status, 101);
+    const [one,two] = sockets;
+    send(one, { type: "pick", stage: picks.stage, subMode, character: picks.character });
+    send(two, { type: "pick", character: picks.partner, stage: coop.stages[0].id, subMode: "versus" });
+    send(one, { type: "pick", stage: "bad", subMode: "bad", character: "bad" });
+    send(one, { type: "start" });
+    const start = one.out.at(-1);
+    assert.deepEqual(start, two.out.at(-1));
+    assert.deepEqual([start.picks,start.stage,start.subMode,start.start], [[picks.character,picks.partner],picks.stage,subMode,53000]);
+    const links = sockets.map((socket, localSlot) => createCoopLockstep({ localSlot, send: m => send(socket, m) }));
+    const clients = [];
+    for (const link of links) {
+      const options = coopOptions(coop, { coopMode: "online2p", localSlot: link.localSlot, stage: start.stage,
+        subMode: start.subMode, character: start.picks[0], partner: start.picks[1] });
+      clients.push((await launch(t, game, options)).instance);
+    }
+    for (const socket of sockets) socket.out.length = 0;
+    const packet = { defer: true };
+    for (let tick = 0; tick < 600; tick++) {
+      now = start.start + Math.floor(tick * 1000 / 60);
+      for (const link of links) {
+        link.pushLocal({ x: (tick % 100 < 50 ? 1 : -1) * (link.localSlot ? -1 : 1), y: 1,
+          pressed: tick % 17 === 0, altPressed: tick % 83 === 0 }, packet);
+        link.flushIfReady();
+      }
+      for (const [i, link] of links.entries()) {
+        if (tick % (i + 4) === 0 || tick === 599) {
+          for (const msg of sockets[i].out.splice(0)) {
+            assert.equal(msg.number, 2 - i);
+            assert.ok(link.receiveRemote(msg.tick, msg.frames));
+          }
+        }
+        while (link.tickDue) {
+          const pair = link.takeTick();
+          if (!pair) break;
+          assert.equal(pair.aiFallback, false);
+          clients[i].update(dt, pair.p1, pair.p2);
+        }
+        if (tick % (i ? 11 : 19) === 0) clients[i].render(dt / 2, "play", .5);
+      }
+    }
+    assert.equal(links[0].simTick, 600);
+    assert.equal(links[1].simTick, 600);
+    assert.deepEqual(clients[0].inspect(), clients[1].inspect());
+    const left = subMode === "coop" ? 0 : 1;
+    sockets[left].close();
+    match.roster();
+    const live = 1 - left, active = links[live];
+    assert.deepEqual(sockets[live].out.at(-1).players, [live + 1]);
+    active.markRemoteLeft();
+    for (let i = 0; i < 60; i++) {
+      active.pushLocal({ y: 1 });
+      const pair = active.takeTick();
+      if (i >= 3) assert.equal(left ? pair.p2 : pair.p1, null);
+      clients[live].update(dt, pair.p1, pair.p2);
+    }
+    assert.equal(active.simTick, 660);
+  });
+}
+
+test("120 Hz cadence survives missed frames without alternating resolution targets", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/scene.js", import.meta.url), "utf8");
+  const plain = source.replace(/^import .* from .*;$/gm, "").replace(/import\.meta\.glob\([^)]*\)/, "{}");
+  const { resolutionScale } = await import("data:text/javascript," + encodeURIComponent(plain));
+  const sample = resolutionScale(false);
+  function run(n, cadence) {
+    const changes = [];
+    for (let i = 0; i < n; i++) {
+      const next = sample(cadence(i));
+      if (next) changes.push(next);
+    }
+    return changes;
+  }
+  assert.deepEqual(run(160, () => 1 / 120), []);
+  const drops = run(250, i => i % 6 ? 1 / 60 : 1 / 120);
+  assert.ok(drops.length >= 2 && drops.every((s, i) => !i || drops[i - 1] > s));
+  const recovery = run(6000, () => 1 / 120);
+  assert.equal(recovery.at(-1), 1);
+  assert.ok(recovery.every((s, i) => !i || recovery[i - 1] < s));
 });

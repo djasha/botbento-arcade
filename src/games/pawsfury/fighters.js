@@ -1,3 +1,4 @@
+import { batchRig } from "../../rig-batch.js";
 import * as T from "three";
 import { batch, group } from "./assets.js";
 import { characters } from "./roster.js";
@@ -101,7 +102,7 @@ function head(parent, kind, glow) {
   return face;
 }
 
-export function fighter(kind, accent) {
+export function fighter(kind, accent, batchBody = false) {
   const root = group(null, kind),
     body = group(root, "Stance");
   const boss = kind === "tanuki",
@@ -189,6 +190,8 @@ export function fighter(kind, accent) {
     f.add("drum", glow, 0, 0.102, 0, 0.193, 0.052, 0.193);
     f.build();
   }
+  if (batchBody) batchRig(root, m => m.name !== "Relic",
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.065 }));
   const materials = [];
   root.traverse((n) => {
     if (n.isMesh) materials.push(n.material);

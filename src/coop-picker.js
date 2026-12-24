@@ -9,7 +9,8 @@ export function picker(coop, lobby = false) {
       `<button type="button" class="duel-chip" data-choice="${esc(c.id)}" aria-pressed="false">${/^#[a-f0-9]{6}$/i.test(c.accent) ? `<i style="background:${c.accent}"></i>` : ""}${esc((c.name ?? c.label ?? c.id).split(" · ")[0])}</button>`
     ).join("")}</div>`;
   }
-  const rows = row("character", "Character", coop.characters)
+  const rows = row("character", lobby ? "Character" : "P1", coop.characters)
+    + (lobby ? "" : row("partner", "P2 / AI", coop.characters))
     + row("stage", "Stage", coop.stages)
     + (coop.modes.length > 1 ? row("subMode", "Mode", [{ id: "coop", name: "Co-Op" }, { id: "versus", name: "Versus" }]) : "");
   return rows ? `<div class="${lobby ? "lobby-pick" : "duel-pick"}" data-coop-picker>${rows}</div>` : "";

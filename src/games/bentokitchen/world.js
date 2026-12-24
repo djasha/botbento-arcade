@@ -1,5 +1,6 @@
 import * as T from "three";
 import { art, group, box, disc, ball, hoop, line, fuse, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
+import { batchRig } from "../../rig-batch.js";
 import { chef } from "./chefs.js";
 import { supplies, ready } from "./sim.js";
 
@@ -196,7 +197,7 @@ function surroundings(g, p, level, animated) {
     return;
   }
   if (night) {
-    box(p, surface("stone", 0x977ea4, 9), 0, -1.108, 0, 64, 0.441, 64);
+    box(p, surface("stone", 0x977ea4, 9), 0, -1.108, 0, 64, 0.441, 64).castShadow = false;
     for (const i of [-1, 1]) {
       for (let j = -2; j <= 2; j++) roof(g, i * 11.535, j * 4.562);
       tree(g, i * 8.68, -1.726, true);
@@ -366,9 +367,9 @@ function kitchen(g, p, level, stations, animated) {
     box(belt, gold, 0, 0.76, 0, 0.884, 0.093, 0.869, 0.052);
     fuse(bridge);
     fuse(belt);
-    animated.push((t, state) => {
-      bridge.position.z = state.bridge;
-      belt.position.z = -state.bridge;
+    animated.push((t, state, z) => {
+      bridge.position.z = z;
+      belt.position.z = -z;
     });
   }
   return lamps;
@@ -511,20 +512,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
   const falloff = new T.DataTexture(data, 64, 64);
   falloff.magFilter = T.LinearFilter;
   falloff.needsUpdate = true;
+  // Camera-facing quads share one instanced draw, including the moving lamps.
+  const glows = [];
   function glow(parent, x, y, z, size, opacity) {
-    const mat = new T.SpriteMaterial({
-      color: 0xff7b23,
-      transparent: true,
-      opacity,
-      map: falloff,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    });
-    const sprite = new T.Sprite(mat);
-    sprite.scale.set(size, size, 1);
-    sprite.position.set(x, y, z);
-    parent.add(sprite);
-    return sprite;
+    glows.push({ parent, offset: new T.Vector3(x, y, z), size, opacity });
   }
   for (const m of lamps) glow(m.parent, 0, 0.21, 0.174, 2.96, night ? 0.86 : 0.372);
   for (const s of state.stations) if (s.key === "wok" || s.key === "pass") glow(root, s.x, 1.53, s.z, 1.75, 0.494);
@@ -578,11 +569,21 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
   }
   for (const m of lamps) m.castShadow = false;
   const chefs = players.map((p) => chef(root, p.accent, p.id, stars));
-  // Keep the moving silhouette in the shadow pass, skip interior details.
-  for (const rig of chefs)
-    rig.root.traverse((o) => {
-      if (o.isMesh) o.castShadow = ["Head", "Hat", "Body", "Boot"].includes(o.parent.name);
-    });
+  const halos = new T.InstancedMesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({
+    transparent: true, map: falloff, blending: T.AdditiveBlending, depthWrite: false,
+  }), glows.length);
+  const quad = new T.Object3D();
+  halos.frustumCulled = false;
+  for (let i = 0; i < glows.length; i++)
+    halos.setColorAt(i, new T.Color(0xff7b23).multiplyScalar(glows[i].opacity));
+  root.add(halos);
+  for (const rig of chefs) {
+    const separate = [rig.band, rig.tool, rig.wok, rig.ribbon];
+    const skin = batchRig(rig.root, mesh => !separate.includes(mesh.parent),
+      new T.MeshStandardMaterial({ vertexColors: true }));
+    skin.castShadow = skin.receiveShadow = !low;
+    for (const part of separate) part.children[0].castShadow = false;
+  }
   const shadows = players.map(() => {
     const g = group(root);
     disc(
@@ -648,16 +649,18 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
     const idle = mode === "ready";
     const elapsed = mode === "play" || idle ? dt : 0;
     if (!reduced) time += elapsed * (state.fever ? 1.26 : 1);
-    for (const animate of animated) animate(time, state);
+    const bridge = previous.bridge + (state.bridge - previous.bridge) * alpha;
+    for (const animate of animated) animate(time, state, bridge);
     for (const bulb of lamps) bulb.material.emissive.set(state.fever ? 0xffab18 : night ? 0xb7350a : 0x4f1002);
     for (const { index, group3 } of trays) {
       const s = state.stations[index],
         o = state.orders[s.key === "a" ? 0 : 1];
-      group3.position.z = s.z;
+      group3.position.z = s.key === "belt" ? -bridge : s.z;
       if (s.key === "a" || s.key === "b") plating(group3, o);
       else held(group3, s.item);
     }
-    chefs.forEach((rig, i) => {
+    for (let i = 0; i < chefs.length; i++) {
+      const rig = chefs[i];
       const p = state.chefs[i],
         last = previous[i];
       const x = last.x + (p.x - last.x) * alpha,
@@ -668,14 +671,15 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
       rig.root.scale.setScalar(size);
       shadows[i].position.set(x, y - 0.006, z);
       shadows[i].scale.set(size, 1, size * 0.802);
-      rig.pose(time, p, idle, reduced);
+      const delta = Math.atan2(p.dx, p.dz) - last.angle;
+      rig.pose(time, p, idle, reduced, last.angle + alpha * Math.atan2(Math.sin(delta), Math.cos(delta)));
       held(rig.carry, p.task ? null : p.hand);
       if (!reduced && p.moving && Math.floor(time * 13) !== Math.floor((time - elapsed) * 13)) {
         // Dash dust uses the same fixed-size particle pool as cooking.
         if (p.dash) fx.burst(x, z, "dash");
         else fx.dust(x - p.dx * 0.264, z - p.dz * 0.264);
       }
-    });
+    }
     for (let i = flights.length - 1; i >= 0; i--) {
       const { obj, start, e } = flights[i],
         u = Math.min(1, (time - start) * 3.438);
@@ -708,6 +712,15 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
     camera.lookAt(0, aim, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    quad.quaternion.copy(camera.quaternion);
+    for (let i = 0; i < glows.length; i++) {
+      const { parent, offset, size } = glows[i];
+      quad.position.copy(offset).applyQuaternion(parent.quaternion).add(parent.position);
+      quad.scale.set(size, size, 1);
+      quad.updateMatrix();
+      halos.setMatrixAt(i, quad.matrix);
+    }
+    halos.instanceMatrix.needsUpdate = true;
   }
   function reset(n) {
     for (const rig of chefs) rig.dress(n);
@@ -722,6 +735,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
       obj.traverse((o) => {
         if (!o.material) return;
         if (o.isInstancedMesh) resources.add(o);
+        if (o.skeleton) resources.add(o.skeleton);
         resources.add(o.material);
         resources.add(o.geometry);
         for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) resources.add(o.material[k]);

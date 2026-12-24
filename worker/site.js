@@ -19,9 +19,10 @@ for (const name of ["iris", "iris-six"]) {
   files.set("models/" + name + ".sculta", "text/plain; charset=utf-8");
 }
 // Textures, skies, scanned props, rigs and motion clips streamed by the games
-// that ship art. Flat, lowercase names only, so no path can leave the folder.
-export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero"];
-const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9_]{1,40}\\.(jpg|webp|hdr|glb|json)$");
+// that ship art. Flat file names only, so no path can leave the folder.
+export const coopModels = { bentokitchen: "chef.glb", turbokart: "pepper.glb", pawsfury: "sculpts.glb" };
+export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", ...Object.keys(coopModels)];
+const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9][a-zA-Z0-9_-]{0,39}\\.(jpg|webp|hdr|glb|json)$");
 // Exactly one leaf in a pack. Never decode or forward encoded separators.
 const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
 const fpsAudio = /^blockzero\/audio\/[a-z0-9][a-z0-9_-]{0,63}\.(opus|mp3|wav|json)$/;

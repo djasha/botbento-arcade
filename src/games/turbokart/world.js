@@ -453,14 +453,18 @@ export function world(scene, track, high) {
     blending: T.AdditiveBlending,
   });
   const shellBox = new T.BoxGeometry(1.76, 1.76, 1.76);
-  const boxes = track.boxes.map((b) => {
-    const m = new T.Mesh(cube, mystery);
-    place(m, pose(b.d, b.x, 1.42));
+  // The pickup and its transparent shell share transforms across both views.
+  const pickups = new T.InstancedMesh(cube, mystery, track.boxes.length);
+  const glows = new T.InstancedMesh(shellBox, halo, track.boxes.length);
+  glows.instanceMatrix = pickups.instanceMatrix;
+  pickups.frustumCulled = glows.frustumCulled = false;
+  root.add(pickups, glows);
+  const boxes = track.boxes.map(b => {
+    const m = place(new T.Object3D(), pose(b.d, b.x, 1.42));
     m.userData.base = m.position.y;
-    m.add(new T.Mesh(shellBox, halo));
-    root.add(m);
     return m;
   });
+  const hazardPose = { p: new T.Vector3() };
   const shell = new T.SphereGeometry(0.68, 12, 8),
     soy = new T.MeshBasicMaterial({ color: 0x250e35 });
   const dumpling = new T.MeshPhongMaterial({ color: 0xffecd6, emissive: 0x9c433b });
@@ -469,15 +473,21 @@ export function world(scene, track, high) {
   const hazards = [];
   return {
     root,
-    animate(t, s) {
+    animate(t, s, alpha = 1) {
       sky(t);
       for (const f of flags) f.rotation.z = Math.sin(t * 4) * 0.12;
-      boxes.forEach((m, i) => {
-        m.visible = s.boxes[i] <= s.tick;
+      let count = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        if (s.boxes[i] > s.tick) continue;
+        const m = boxes[i];
         m.rotation.y = t * 1.7 + i;
         m.rotation.z = 0.32;
         m.position.y = m.userData.base + 0.2 * Math.sin(t * 3 + i);
-      });
+        m.updateMatrix();
+        pickups.setMatrixAt(count++, m.matrix);
+      }
+      pickups.count = glows.count = count;
+      pickups.instanceMatrix.needsUpdate = true;
       while (hazards.length < s.hazards.length) {
         const m = new T.Mesh(shell, soy);
         for (const side of [-1, 1]) {
@@ -501,7 +511,8 @@ export function world(scene, track, high) {
         m.material = h.shell ? dumpling : soy;
         for (const detail of m.children) detail.visible = h.shell;
         m.scale.set(...(h.shell ? [1, 0.92, 1] : [2.1, 0.12, 1.8]));
-        place(m, pose(h.d, h.x, h.shell ? 0.76 + Math.abs(Math.sin(t * 12)) * 0.51 : 0.11));
+        const d = T.MathUtils.lerp(h.prevD, h.d, alpha), x = T.MathUtils.lerp(h.prevX, h.x, alpha);
+        place(m, pose(d, x, h.shell ? 0.76 + Math.abs(Math.sin(t * 12)) * 0.51 : 0.11, hazardPose));
       });
     },
   };

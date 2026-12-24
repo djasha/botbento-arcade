@@ -154,19 +154,19 @@ export function effects(rig) {
       trail.push(spark);
     }
   }
-  return (k, t, motion) => {
+  return (k, t, motion, distance, steer, drift) => {
     const charge = tier(k.charge),
       wave = Math.sin(t * 19);
-    rig.body.rotation.z = -k.steer * 0.12 * motion;
+    rig.body.rotation.z = -steer * 0.12 * motion;
     rig.body.position.y = (0.013 * Math.sin(t * 43) + 0.02 * wave) * motion;
-    rig.head.rotation.z = (k.steer * 0.25 + wave * 0.043) * motion;
-    rig.head.rotation.y = -k.steer * 0.33;
+    rig.head.rotation.z = (steer * 0.25 + wave * 0.043) * motion;
+    rig.head.rotation.y = -steer * 0.33;
     rig.ears.rotation.x = (0.08 * wave - (0.18 * k.speed) / 50) * motion;
     rig.scarf.rotation.x = wave * 0.21 * motion;
     rig.pipes.position.y = 0.6 + wave * 0.026 * motion;
-    rig.bar.rotation.y = -k.steer * 0.34 + k.drift * 0.47;
+    rig.bar.rotation.y = -steer * 0.34 + drift * 0.47;
     for (const w of rig.wheels) {
-      w.rotation.x = -k.d / 0.47;
+      w.rotation.x = -distance / 0.47;
       if (w.position.z < 0) w.rotation.y = rig.bar.rotation.y;
     }
     shield.visible = !!(k.shield || k.magnet);

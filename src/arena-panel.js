@@ -2,7 +2,7 @@ import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { connectLink } from "./account.js";
 import { multiplayerLinks } from "./invite.js";
 import { buildBotDraftUrl } from "./studio-bridge.js";
-import { coopConfig } from "./coop.js";
+import { coopConfig, coopOptions } from "./coop.js";
 import { collection, playLink } from "./catalog.js";
 import { BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./arena-profiles.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
@@ -344,12 +344,13 @@ export async function inspectSession(session, autoplay = false) {
     instance?.dispose?.();
     stage.clear();
     instance = mod.createGame({
-      ...stage,
+      ...stage, stage,
       seed: session.seed,
       options: {
         difficulty: session.difficulty,
         environment: session.environment,
         character: focus.character,
+        ...(game.coop && coopOptions(coopConfig(game), session.picks ?? {character:focus.character,environment:session.environment})),
         accent: BOT_PERSONALITIES.find((p) => p.id === focus.personality)?.accent ?? game.accent,
       },
       sound() {},

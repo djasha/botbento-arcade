@@ -41,7 +41,7 @@ export function createGame({
   const slot = (mode === "online2p" || mode === "pvp") && options.localSlot === 1 ? 1 : 0;
   const slots = split ? [0, 1] : [slot];
   const audio = createAudio({ ...options, rumble: options.rumble ?? rumble }, sound, slots);
-  const { s, step, reset, inspect, botPolicy } = createRace({ seed, options, finish, event: audio.event });
+  const { s, step, reset, inspect, botPolicy, status } = createRace({ seed, options, finish, event: audio.event });
   const { track } = s;
   const course = world(scene, track, quality === "high");
   const { root } = course,
@@ -57,6 +57,7 @@ export function createGame({
       id === 0 && options.accent && options.accent !== meta.accent ? options.accent : colors[id] || driver.accent;
     const rig = kartModel(driver.id, accent, cache);
     rig.animate = effects(rig);
+    rig.pose = { p: new T.Vector3() };
     rig.shadow = new T.Mesh(plane, blob);
     rig.frame = new T.Group();
     rig.frame.add(rig.root);
@@ -73,14 +74,25 @@ export function createGame({
   let ready = true,
     t = 0,
     snap = true;
-  const up = new T.Vector3(0, 1, 0);
+  const up = new T.Vector3(0, 1, 0), direction = new T.Vector3();
+  const target = { p: new T.Vector3() }, chase = { p: new T.Vector3() };
+  const previous = rigs.map(() => ({ steer: 0, spin: 0, drift: 0, vy: 0 }));
+  function capture() {
+    for (let i = 0; i < previous.length; i++) {
+      const k = s.karts[i], last = previous[i];
+      last.steer = k.steer;
+      last.spin = k.spin;
+      last.drift = k.drift;
+      last.vy = k.vy;
+    }
+  }
   function render(dt = 0, state = "ready", alpha = 1) {
     if (ready !== (state === "ready")) snap = true;
     ready = state === "ready";
     const motion = reducedMotion ? 0 : 1;
     t += dt * motion;
     audio.update(s.karts, state === "play");
-    course.animate(t, s);
+    course.animate(t, s, alpha);
     for (const k of s.karts) {
       const rig = rigs[k.id];
       const d = T.MathUtils.lerp(k.prevD, k.d, alpha),
@@ -93,21 +105,25 @@ export function createGame({
       }
       rig.d = d;
       rig.x = x;
-      const ground = track.pose(d, x, 0.115);
+      const ground = track.pose(d, x, 0.115, rig.pose);
       place(rig.shadow, ground);
       place(rig.frame, ground);
       rig.frame.position.y += h - 0.064;
       rig.frame.visible = rig.shadow.visible = ready || !k.done || slots.includes(k.id);
-      rig.root.rotation.y = k.spin ? (Math.PI * 2 * k.spin) / 32 : -k.steer * 0.17 - k.drift * 0.32;
-      rig.root.rotation.x = h ? Math.min(0.24, k.vy * 0.016) : 0;
-      rig.animate(k, t, motion);
+      const last = previous[k.id];
+      const steer = T.MathUtils.lerp(last.steer, k.steer, alpha);
+      const drift = T.MathUtils.lerp(last.drift, k.drift, alpha);
+      const spin = k.spin > last.spin ? k.spin : T.MathUtils.lerp(last.spin, k.spin, alpha);
+      rig.root.rotation.y = spin ? (Math.PI * 2 * spin) / 32 : -steer * 0.17 - drift * 0.32;
+      rig.root.rotation.x = h ? Math.min(0.24, T.MathUtils.lerp(last.vy, k.vy, alpha) * 0.016) : 0;
+      rig.animate(k, t, motion, d, steer, drift);
     }
     const a = rigs[0].frame.position,
       b = rigs[1].frame.position;
     link.visible = s.coop && (s.link > 2 || s.sync > 98) && a.distanceTo(b) < 20;
     if (link.visible) {
       link.position.lerpVectors(a, b, 0.5).y += 0.85;
-      link.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+      link.quaternion.setFromUnitVectors(up, direction.subVectors(b, a).normalize());
       link.scale.y = a.distanceTo(b);
     }
     for (const { id, camera: cam } of eyes) {
@@ -117,17 +133,17 @@ export function createGame({
       if (ready) {
         const wide = cam.aspect > 1.15;
         cam.fov = wide ? 44 : 54;
-        cam.position.copy(track.pose(wide ? 3.46 : 4.4, -5.25 + Math.sin(t * 0.38) * 0.58, 2.44).p);
-        cam.lookAt(track.pose(-3.6, wide ? -1.06 : -2, 1.56).p);
+        cam.position.copy(track.pose(wide ? 3.46 : 4.4, -5.25 + Math.sin(t * 0.38) * 0.58, 2.44, chase).p);
+        cam.lookAt(track.pose(-3.6, wide ? -1.06 : -2, 1.56, target).p);
       } else {
         const fov = 61 + motion * (k.boost ? 10 : Math.max(0, k.speed) * 0.06);
         cam.fov = T.MathUtils.lerp(cam.fov, fov, snap ? 1 : 1 - Math.exp(-dt * 10));
         const { d, x } = rig;
-        const ground = track.pose(d, x);
-        const aim = track.pose(d + 3.1, x * 0.96, 2.02).p;
-        const lift = rig.frame.position.y - ground.p.y;
-        const back = track.pose(d - 7.85, x * 0.92, 4.45).p;
-        back.y = Math.max(back.y, ground.p.y + 4.15) + lift * 0.63;
+        const groundY = rig.pose.p.y - 0.115;
+        const aim = track.pose(d + 3.1, x * 0.96, 2.02, target).p;
+        const lift = rig.frame.position.y - groundY;
+        const back = track.pose(d - 7.85, x * 0.92, 4.45, chase).p;
+        back.y = Math.max(back.y, groundY + 4.15) + lift * 0.63;
         aim.y += lift * 0.93;
         cam.position.lerp(back, snap || cam.position.distanceToSquared(back) > 16 ? 1 : 1 - Math.exp(-dt * 24));
         cam.lookAt(aim);
@@ -171,7 +187,8 @@ export function createGame({
         // Hide trailing opponents between this camera and its driver only.
         // A rival passing the other camera must remain visible on that pass.
         const driver = rigs[eye.id];
-        for (const [i, rig] of rigs.entries()) {
+        for (let i = 0; i < rigs.length; i++) {
+          const rig = rigs[i];
           const behind = driver.d - rig.d;
           const blocking = behind > 1.6 && behind < 10 && Math.abs(rig.x - driver.x) < 3.5;
           rig.frame.visible = rig.shadow.visible = i === eye.id || (!blocking && !s.karts[i].done);
@@ -204,13 +221,16 @@ export function createGame({
     };
   if (renderer) register?.(draw);
   render();
+  renderer?.compile?.(scene, camera);
   return {
     reset() {
       reset();
+      capture();
       snap = true;
       t = 0;
     },
     update(dt, p1, p2) {
+      capture();
       step(p1, p2);
     },
     render,
@@ -219,8 +239,7 @@ export function createGame({
     status() {
       const k = s.karts[slot];
       return {
-        score: s.score,
-        progress: (s.coop ? (s.karts[0].best + s.karts[1].best) / 2 : k.best) / s.goal,
+        ...status(),
         primary: ordinal(k.rank) + "/8",
         secondary: k.lap + " / 3",
         hint: k.done
