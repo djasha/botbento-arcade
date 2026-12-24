@@ -15,7 +15,7 @@ from night_kit import (Arena, ROOT, INK, IRON, CHROME, BONE, GOLD, TEAL, RED,
                        CYAN, PINK, AMBER, ICE, SIDES, noise)
 from night_maps import ring, service_roof, vehicle, crate
 from verdant import (scan_maps, project, glazing, sky, signage_grain, display_atlas,
-                     screen, wire, lane_paint, SCANS)
+                     screen, wire, lane_paint, street_art, SCANS)
 
 MINT = (.015, 1, .43)
 BLUE = (.045, .12, .33)
@@ -75,7 +75,7 @@ def signs(path):
                 draw.line([(u+14+k,v+72+sin(k*.11+i)*12+cos(k*.19+page)*16)
                            for k in range(147)],fill=hue,width=3)
                 draw.line((u+14,v+113,u+239,v+113),fill='#429fb1',width=3)
-    signage_grain(im).save(path,quality=74)
+    signage_grain(im).save(path,quality=67)
 
 
 class Island(Arena):
@@ -119,6 +119,7 @@ class Island(Arena):
                       emissiveFactor=[1,1,1])
         lane_paint(self)
         self.dressing={k:([],[],[],[],[]) for k in self.geometry}
+        self.gantries=[]
         self.mask=np.zeros((512,512),np.uint8)
 
     def face(self,key,pts,color,uv=None,scale=4):
@@ -1014,8 +1015,8 @@ def roads(m):
 def detail_maps(m):
     """High frequency finishes stream after the first playable frame."""
     return {
-        'alloy':scan_maps(m.work,'cast',2048,73,1024,0,'armour'),
-        'wet':scan_maps(m.work,'asphalt',2048,74,1024,0,'asphalt'),
+        'alloy':scan_maps(m.work,'cast',2048,68,1024,0,'armour'),
+        'wet':scan_maps(m.work,'asphalt',2048,70,1024,0,'asphalt'),
         'towerCliffs':scan_maps(m.work,'cliff',1024,76,768,0),
     }
 
@@ -1147,16 +1148,16 @@ def hardware(m):
                     m.box(u,2+j*1.84,.16,.24,.106,.27,INK)
             m.box(-2.62,2.39,.24,.7,.87,.26,IRON,'metal')
             m.box(-2.62,2.51,.38,.58,.59,.042,CHROME,'metal')
-    # Small sodium lamps over the covered loading doors.
-    for x,z,yaw in [(61,-3.5,0),(56.5,6,-pi/2),(48,-18.5,0)]:
-        with m.frame(x,0,z,yaw):
-            m.box(0,2.82,.36,3.86,.23,.81,IRON,'metal')
-            m.glow(0,2.77,.58,1.47,.067,.28,AMBER,.67)
+    # Mount above the signs, accounting for the bunker lintel and raised terrace.
+    for x,y,z,yaw in [(61,2.82,-3.5,0),(56.5,3.41,6,-pi/2),(48,1.6+2.82,-18.5,0)]:
+        with m.frame(x,y,z,yaw):
+            m.box(0,0,.36,3.86,.23,.81,IRON,'metal')
+            m.glow(0,-.05,.58,1.47,.067,.28,AMBER,.67)
     for x,y,z,yaw,index in [(13.55,10,-10.57,0,1),(-19.55,10,-10.57,0,0),
                              (57.12,1.33,-9,-pi/2,2),(42.4,2.79,24,pi/2,0),
                              (-39.71,1.49,20,pi/2,3)]:
         with m.frame(x,y,z,yaw):
-            screen(m,0,0,0,4.6,5.48,index)
+            screen(m,0,0,0,4.6,5.48,index,framed=index==2)
             for u in (-1.99,1.99):
                 m.box(u,-.22,-.18,.16,6,.22,CHROME,'metal')
 
@@ -1228,6 +1229,7 @@ def finish(m):
         path.write_text(json.dumps(clean(m.manifest),separators=(',',':')))
         subprocess.run(['node',Path(__file__).with_suffix('.mjs'),path],check=True)
         return
+    street_art(m,island=True)
     sky(m.folder)
     maps=detail_maps(m)
     for k,(writer,mat) in m.mat.items():

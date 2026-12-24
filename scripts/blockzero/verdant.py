@@ -6,6 +6,7 @@ import os
 import random
 import subprocess
 import sys
+from io import BytesIO
 from math import ceil, cos, hypot, pi, sin, tau
 from pathlib import Path
 from zipfile import ZipFile
@@ -364,6 +365,269 @@ def sky(folder,sun=None):
     cv2.imwrite(str(folder/'probe.hdr'),probe[:,:,::-1].astype('f'))
 
 
+# Artist models from Sketchfab's Objaverse snapshot. See EXTRA_MAPS_CREDITS.md.
+# Map the source files to a single untiled draw with an independent emission atlas.
+STREET_MODELS={
+    'brutalism':('086/c9043d3066954260aef09877526f5b16',811240),
+    'terminal':('079/92a9fab2c7e64bccbc0511be0096994e',1109268),
+    'tower':('060/c271103cd2f84ed3992baeda6416bbb0',3590012),
+    'signal':('067/ab3efdd259a54d4aba5f878eacbe3f20',4289500),
+    'japan':('041/5849c107ecb7472bb1eef028f5b97f0d',7092456),
+    'shibuya':('144/f4fb7741b2a94ae3938355c1c34554a8',1604816),
+    'computer':('126/f13930bcb012407bb11360f2861b6536',936884),
+    'desk':('123/8bc4ca48b2e244ff8b5ba714a2ec1963',10317156),
+    'dumpster':('006/b0d0304c927b450d904163fa43978519',1991220),
+    'vending':('140/3f1e626ed7374579ac6aa51b37a26eae',964216),
+    'car':('102/da77a8c75ddd4d7a8391912ba35735b8',6834384),
+}
+
+
+def street_source(key):
+    """Read static, matrix-only Sketchfab exports in metres, retaining UV seams."""
+    folder=SCANS.parent/'w21c/objaverse'
+    folder.mkdir(parents=True,exist_ok=True)
+    ref,size=STREET_MODELS[key]
+    url='https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-'+ref+'.glb'
+    data=fetch(key+'.glb',url,size,folder).read_bytes()
+    end=20+int.from_bytes(data[12:16],'little')
+    doc=json.loads(data[20:end])
+    buf=memoryview(data)[end+8:]
+    credit=doc['asset']['extras']
+    assert ref[4:] in credit['source'] and credit['license'].startswith('CC-BY-4.0 ')
+    def texture(slot):
+        image=doc['images'][doc['textures'][slot['index']]['source']]
+        view=doc['bufferViews'][image['bufferView']]
+        start=view.get('byteOffset',0)
+        return Image.open(BytesIO(buf[start:start+view['byteLength']])).convert('RGB')
+    def array(i):
+        a=doc['accessors'][i]
+        view=doc['bufferViews'][a['bufferView']]
+        dtype={5126:'<f4',5123:'<u2',5125:'<u4'}[a['componentType']]
+        channels={'VEC3':3,'VEC2':2,'SCALAR':1}[a['type']]
+        offset=view.get('byteOffset',0)+a.get('byteOffset',0)
+        assert view.get('byteStride',channels*np.dtype(dtype).itemsize)==channels*np.dtype(dtype).itemsize
+        return np.frombuffer(buf,dtype,channels*a['count'],offset).reshape(-1,channels)
+    def parts(i,parent):
+        node=doc['nodes'][i]
+        transform=parent@np.asarray(node.get('matrix',np.eye(4))).reshape(4,4).T
+        for child in node.get('children',[]):
+            yield from parts(child,transform)
+        if 'mesh' not in node:
+            return
+        for p in doc['meshes'][node['mesh']]['primitives']:
+            attrs=p['attributes']
+            xyz=array(attrs['POSITION'])@transform[:3,:3].T+transform[:3,3]
+            norm=array(attrs['NORMAL'])@np.linalg.inv(transform[:3,:3])
+            norm/=np.linalg.norm(norm,axis=1,keepdims=True)
+            uv=array(attrs['TEXCOORD_0']) if 'TEXCOORD_0' in attrs else np.zeros((len(xyz),2))
+            yield node['name'],p['material'],xyz,norm,uv,array(p['indices']).reshape(-1,3)
+    return list(parts(0,np.eye(4))),doc['materials'],texture,credit
+
+
+def reduce_mesh(vertices,faces,limit):
+    # Collapse in source space. Meshoptimizer returns original indices, so the
+    # surviving corners retain their authored UVs and normals.
+    if len(faces)<=limit:
+        return faces
+    script="""
+    import { MeshoptSimplifier as mesh } from "three/addons/libs/meshopt_simplifier.module.js";
+    import { readFileSync } from "node:fs";
+    await mesh.ready;
+    const data=readFileSync(0), count=Number(process.argv[1]);
+    const xyz=new Float32Array(data.buffer,data.byteOffset,count*3);
+    const faces=new Uint32Array(data.buffer,data.byteOffset+xyz.byteLength,(data.length-xyz.byteLength)/4);
+    const [result]=mesh.simplify(faces,xyz,3,Number(process.argv[2])*3,.023,["Permissive","Prune"]);
+    process.stdout.write(Buffer.from(result.buffer,result.byteOffset,result.byteLength));
+    """
+    result=subprocess.run(['node','--input-type=module','-e',script,str(len(vertices)),str(limit)],
+                          input=vertices.astype('<f4').tobytes()+faces.astype('<u4').tobytes(),
+                          stdout=subprocess.PIPE,check=True)
+    return np.frombuffer(result.stdout,'<u4').reshape(-1,3)
+
+
+def place_city_blocks(m,island):
+    # Use the outer roofs in Verdant and the far shoreline in Neo. Both
+    # clusters share the photographed curtain walls of their neighbours.
+    parts,_,_,credit=street_source('brutalism')
+    towers=[0,1,3,4,6,12,23,24,27]
+    for i,index in enumerate(towers):
+        _,_,v,n,_,f=parts[index]
+        if island:
+            angle=(i-4)*.155-.23
+            r=173+19*(i%3)
+            x,y,z=-r*sin(angle),-6,-r*cos(angle)
+            scale=[19,66+i%4*17,20]
+        else:
+            x,z,w,d,h=m.roofs[i]
+            y=h*.88
+            angle=pi/2*(i%4)
+            scale=[min(w,d)*.69,28+i%4*8,min(w,d)*.66]
+        lo,hi=v.min(0),v.max(0)
+        rot=yaw_matrix(angle)
+        factors=scale/(hi-lo)
+        points=((v-lo)*factors-[scale[0]/2,0,scale[2]/2])@rot+[x,y,z]
+        normals=(n/factors)@rot
+        normals/=np.linalg.norm(normals,axis=1,keepdims=True)
+        key='tower' if island else 'office'+str(i%4)
+        dest,ns,faces,uv,colors=m.geometry[key]
+        faces.extend(f.astype(int)+len(dest))
+        dest.extend(points)
+        ns.extend(normals)
+        u=np.where(abs(normals[:,0])>abs(normals[:,2]),points[:,2],points[:,0])
+        uv.extend(np.column_stack((u/24,-points[:,1]/35))/32+.5)
+        colors.extend([(.55,.61,.66,1)]*len(v))
+    return credit
+
+
+def yaw_matrix(a):
+    return np.array([[cos(a),0,-sin(a)],[0,1,0],[sin(a),0,cos(a)]])
+
+
+def street_art(m,island=False):
+    """Consolidate source materials before packing. No layout or physics writes."""
+    credits=[place_city_blocks(m,island)]
+    atlas=Image.new('RGB',(1024,1024))
+    lamps=Image.new('RGB',atlas.size)
+    verts,norms,uvs,faces=[],[],[],[]
+    swatches=[('#3a3937','#000000'),('#4b3328','#000000'),('#ffeece','#ff4623'),
+              ('#f9cf94','#ffcf92'),('#242527','#000000')]
+    for i,(surface,lamp) in enumerate(swatches):
+        for sheet,fill in [(atlas,surface),(lamps,lamp)]:
+            sheet.paste(fill,(i*48,960,i*48+48,1024))
+    def swatch(i):
+        return np.array([(i*48+24)/1024,992/1024])
+
+    # Each entry is a complete object or a named module of a larger kit.
+    # Share the atlas across all instances and use small tiles for fittings.
+    def add(key,placements,limit,tiles=None):
+        parts,mats,texture,credit=street_source(key)
+        credits.append(credit)
+        for mat,(x,y,size) in (tiles or {}).items():
+            src=mats[mat]
+            for sheet,channel in [(atlas,src['pbrMetallicRoughness']['baseColorTexture']),
+                                  (lamps,src.get('emissiveTexture'))]:
+                if not channel:
+                    continue
+                im=texture(channel).resize((size-4,size-4),Image.Resampling.LANCZOS)
+                # The two ends of the skyline use different district lettering.
+                if key=='terminal':
+                    w=im.width
+                    font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',int(w*.078))
+                    for label,tint in [('EAST','#f77845'),('WEST','#4d91ae')]:
+                        banner=Image.new('RGB',(int(.3*w),int(.14*w)),'#10171c')
+                        ImageDraw.Draw(banner).text((banner.width/2,banner.height/2),label,fill=tint,
+                                                    font=font,anchor='mm')
+                        banner=banner.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                        if label=='EAST':
+                            im.paste(banner,(0,int(w*.328)))
+                        else:
+                            sheet.paste(banner,(352,960))
+                pixels=np.array(im,'f')
+                if sheet is lamps:
+                    pixels*=dict(terminal=.57,tower=.77,desk=1.45,vending=.62).get(key,1)
+                elif key in ('tower','car'):
+                    pixels*=.76
+                sheet.paste(Image.fromarray(np.uint8(np.clip(pixels,0,255))),(x+2,y+2))
+        points,norm,coords,tris=[],[],[],[]
+        for name,mat,v,n,uv,f in parts:
+            if key=='shibuya':
+                # Keep only the frame, gantry and three light fittings.
+                # The screen itself uses the original Block Zero display atlas.
+                if mat==1 or not name.startswith(('billboard','lamp')):
+                    continue
+                uv=np.tile(swatch(3 if mat==3 else 0),(len(v),1))
+            elif key=='japan':
+                # Distinguish the bent neon tubes from the oxidised backing
+                # by their material and band in the source's tiled light map.
+                uv=np.where((uv[:,1:]>.955)&(mat==1),swatch(2),swatch(1 if mat==0 else 4))
+            elif key=='vending':
+                # Keep the dispenser and its inset controls. Exclude the
+                # separate display room and the loose boxes in front of it.
+                if mat<2 or mat>7:
+                    continue
+                if mat in (2,4,5):
+                    x,y,size=tiles[4]
+                    uv=(uv*(size-5)+[x+2.5,y+2.5])/1024
+                else:
+                    uv=np.tile(swatch(4),(len(v),1))
+            elif key=='signal' and mat!=0:
+                continue
+            elif key=='car' and mat==1:
+                uv=np.tile(swatch(4),(len(v),1))
+            else:
+                x,y,size=tiles[mat]
+                uv=(np.clip(uv%1 if key=='car' else uv,0,1)*(size-5)+[x+2.5,y+2.5])/1024
+            tris.extend(f.astype(int)+len(points))
+            points.extend(v)
+            norm.extend(n)
+            coords.extend(uv)
+        points,norm,coords=map(np.asarray,(points,norm,coords))
+        tris=reduce_mesh(points,np.asarray(tris),limit)
+        for pos,yaw,scale,anchor in placements:
+            rot=yaw_matrix(yaw)
+            ns=(norm/scale)@rot
+            ns/=np.linalg.norm(ns,axis=1,keepdims=True)
+            faces.extend(tris+len(verts))
+            verts.extend(((points-anchor)*scale)@rot+pos)
+            norms.extend(ns)
+            if key=='terminal' and pos[0]<0:
+                west=coords.copy()
+                sign=(points[:,1]>608)&(points[:,1]<678)&(coords[:,0]<.31*size/1024)
+                west[sign]+=np.array([350,958-int((size-4)*.328)])/1024
+                uvs.extend(west)
+            else:
+                uvs.extend(coords)
+
+    # The sign brackets point into the wall. Keep every projection above
+    # head height and clear of the playable fire slots.
+    signs=[((57.49,3.33,-3.84),pi/2,.045,(0,-51.38,0))] if island else [
+        ((-16.04,3.94,-21.14),-pi/2,.049,(0,-51.38,0)),
+        ((16.04,4.1,21.14),pi/2,.046,(0,-51.38,0))]
+    add('japan',signs,1480)
+    add('shibuya',m.gantries,920)
+    if island:
+        add('vending',[((-8.76,3.08,14.44),pi/2,(.009,.0108,.0062),(-93,-100,0))],
+            1150,{4:(432,0,240)})
+        add('terminal',[((x,-5,-155),a,.138,(0,0,0)) for x,a in [(-51,1.91),(119,-.36)]],
+            790,{0:(0,0,384)})
+        add('computer',[((2.76,3.06,14.49),pi/2,(.31,.48,.37),(0,0,0))],
+            652,{i:(i*144,416,144) for i in range(6)})
+    else:
+        add('vending',[((9,.12,-16.09),pi/2,(.011,.0117,.0084),(-93,-100,0))],
+            1150,{4:(832,640,192)})
+        add('terminal',[((-24,68,-96),.2,.069,(0,0,0)),((35,26,-94),-1.5,.099,(0,0,0))],
+            790,{0:(0,0,320)})
+        add('tower',[((-66,65,-29),.1,.008,(0,0,0)),((63,53,34),pi,.007,(0,0,0))],
+            1480,{0:(320,0,320)})
+        add('signal',[((10.12,.06,-14.06),-pi/2,1.51,(0,0,0)),
+                      ((-10.12,.06,14.06),pi/2,1.51,(0,0,0))],1180,{0:(640,0,320)})
+        add('computer',[((-22.14,.05,-28.03),0,(.32,.53,.42),(0,0,0)),
+                        ((-9,.16,-16.04),pi/2,(.33,.59,.51),(0,0,0))],
+            652,{i:(i*160,320,160) for i in range(6)})
+        add('desk',[((-32,0,-29),pi,(.635,.425,.435),(-7.21,.612,-5.46))],
+            2350,{i:(i*144,480,144) for i in range(7)})
+        add('car',[((154,.063,-4),-1.571,(.00794,.00915,.0068),(0,0,0))],
+            3160,{0:(0,624,320),2:(320,624,160)})
+        add('dumpster',[((184+s*1.88,.032,-47),0,(.91,.985,1.23),(5.53,0,-1.38)) for s in SIDES],
+            1010,{0:(512,624,320)})
+    # Clamp the emission separately. No source image other than an explicitly
+    # selected material tile ever reaches the shipped texture.
+    def encode(name,im,q):
+        if island:
+            im=im.resize((640,640),Image.Resampling.LANCZOS)
+        path=m.work/(name+'.webp')
+        im.save(path,quality=q,method=6)
+        return str(path)
+    base=encode('streetscape',atlas,73)
+    emissive=encode('shop-lights',lamps,78)
+    writer=m.props
+    material=writer.material('props',base,rough=.51,metal=.29,doubleSided=True,
+                            emissiveTexture={'index':writer.texture(emissive)},
+                            emissiveFactor=[1,.95,.86])
+    writer.mesh('streetscape',verts,norms,faces,[material]*len(faces),uv=uvs,
+                color=[(.8,.82,.85,1)]*len(verts),extra={'sources':credits})
+
+
 def project(m,pts,size):
     """Consistent world-aligned texels across arbitrary triangulation cuts."""
     p=np.array([m.at(*point) for point in pts])
@@ -465,12 +729,20 @@ def display_atlas(work):
                 draw.arc((x+245-r,y+316-r,x+245+r,y+316+r),k*24,295+k*18,fill=hue,width=4)
         draw.text((x+22,y+459),'// 0'+str(i+1),font=font(25,True),fill='white')
     path=work/'displays.webp'
-    signage_grain(im).save(path,quality=76)
+    image=signage_grain(im)
+    if work!=WORK:
+        image=image.resize((736,736),Image.Resampling.LANCZOS)
+    image.save(path,quality=72)
     return str(path)
 
 
-def screen(m,x,y,z,width,height,index):
-    m.box(x,y-.13,z-.18,width+.26,height+.26,.32,INK)
+def screen(m,x,y,z,width,height,index,framed=False):
+    if framed:
+        # Leave space for quantisation of the screen and backplate in
+        # different batches. Otherwise the two faces cross at shallow angles.
+        m.gantries.append((m.at(x,y,z-.032),m.angle,(width/1387,height/1387,width/1387),(2013,27.33,60.98)))
+    else:
+        m.box(x,y-.13,z-.18,width+.26,height+.26,.32,INK)
     u,v=index%2*.5,index//2*.5
     m.face('tapestry',[(x+s*width/2,y+h*height,z) for s,h in [(-1,0),(1,0),(1,1),(-1,1)]],
            WHITE,[(u+.002,v+.498),(u+.498,v+.498),(u+.498,v+.002),(u+.002,v+.002)])
@@ -479,7 +751,7 @@ def screen(m,x,y,z,width,height,index):
 def lane_paint(m):
     # Break up the paint at aggregate boundaries. Alpha testing exposes the
     # underlying wet surface and leaves the opaque depth path intact.
-    worn=Image.open(scan_source('cracked_concrete_02')[0]).convert('L').resize((384,384))
+    worn=Image.open(scan_source('cracked_concrete_02')[0]).convert('L').resize((304,304))
     grain=np.asarray(worn,'f')
     rgba=np.dstack([np.repeat(np.clip(grain*2.24,51,229)[:,:,None],3,axis=2),
                     np.where(grain>70,255,0)])
@@ -551,7 +823,7 @@ def surfaces(m):
                emissiveTexture={'index':m.world.texture(road_spill()),'texCoord':1},
                emissiveFactor=[.73,.72,.68])
     m.material('alloy',*scan_maps(WORK,'rust',640,73,384))
-    m.material('far',*scan_maps(WORK,'cliff',768,75),prop=True)
+    m.material('far',*scan_maps(WORK,'cliff',704,74,448),prop=True)
     m.material('steel',*scan_maps(WORK,'freight',768,76),prop=True)
     # Untextured trim also carries the parked vehicles' vertex colours.
     m.material('towerTrim',rough=.48,metal=.56)
@@ -611,7 +883,7 @@ def signs(m):
     letter(1160,894,'·',128,'#df2d3f')
     letter(1588,883,'فلسطين حرة',116,'#9ae6b4')
     p=str(WORK/'wayfinding.webp')
-    signage_grain(im).save(p,quality=82)
+    signage_grain(im).save(p,quality=76,method=6)
     m.material('sign',p,prop=True,emissiveTexture={'index':m.props.texture(p)},emissiveFactor=[.76,.75,.74])
 
 
@@ -640,6 +912,7 @@ class Nexus(Landscape):
                           heli=[[-29,9,-28,.8],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2]]))
 
         self.hills=[]
+        self.gantries=[]
         self.ground=[]
 
         self.point('Forest Lookout',-165,6,-141,6)
@@ -778,6 +1051,7 @@ class Nexus(Landscape):
 
     def finish(self):
         self.terrain_mesh()
+        street_art(self)
         for k,(writer,mat) in self.mat.items():
             v,n,f,t,c=self.geometry[k]
             if not f:
@@ -851,6 +1125,8 @@ def monument(m,x,y,z):
                 for s in SIDES:
                     for h in (.34,.69,3.14,5.32):
                         m.box(9*s,h,0,1.74,.114,1.97,IRON,'alloy')
+                    if z==-17 and a==0:
+                        continue  # Inset terminal and dispenser on the main gate.
                     m.box(9*s,1.02,.933,.52,1.21,.16,CHROME,'alloy')
                     m.glow(9*s,2.07,1.027,.32,.067,.039,AMBER,.35)
         m.manifest['flags'].append([x,y+8.8,z,0])
@@ -916,6 +1192,8 @@ def office(m,x,z,yaw):
                     m.box(j*.79-1.98,.08,.65,.755,.89,.045,IRON,'alloy')
                 m.box(0,.065,.69,4.85,.098,.11,INK)
                 for t in SIDES:
+                    if level==0 and x==-29 and z==-32:
+                        continue  # Cisco's paired displays and keyboard occupy this counter.
                     m.box(t*1.5,1.12,0,.12,.21,.12)
                     m.box(t*1.5,1.3,0,.85,.47,.08,INK)
                     m.label(t*1.5,1.43,.051,.75,7)
@@ -982,7 +1260,7 @@ def tower(m,x,z,w,d,h,index):
                         if index%3!=0 and a==0:
                             m.label(0,h-7,front/2+.46,span*.71,(index+2)%8)
                         if index<8 and a==0 and s*z<0:
-                            screen(m,0,15,front/2+1.31,span*.54,min(h*.48,19),index%4)
+                            screen(m,0,15,front/2+1.31,span*.54,min(h*.48,19),index%4,framed=index<2)
                             for u in SIDES:
                                 m.box(u*span*.235,15,front/2+.47,.48,min(h*.48,19),1.21,IRON,'alloy')
                         if index%3==0:
@@ -1017,6 +1295,7 @@ def city(m):
             (-75,-74,29,32,45),(73,-78,27,29,62),(-72,74,26,25,39),(76,74,24,24,46),
             (-97,-32,14,21,37),(96,-25,16,19,51),(-95,37,13,24,28),(97,28,16,20,43),
             (-24,-96,26,12,72),(35,-94,20,13,29),(-37,95,24,14,29),(29,98,21,13,38)]
+    m.roofs=towers[8:16]+[towers[18]]
     for i,t in enumerate(towers):
         tower(m,*t,i)
     # Feeder pairs sag between the guideway poles. All runs clear the road.
@@ -1194,7 +1473,14 @@ def harbor(m):
     for x,z,w,d in [(147,43,62,13),(121,96,12,93),(150,-39,20,48),(194,72,14,59)]:
         m.plane(x,.027,z,w,d,STONE,'tile')
     for x,z in [(134,36),(165,35),(201,47),(126,114),(135,-38),(184,-47)]:
-        m.block(x,0,z,5.9,1.3,1.72,CHROME,'stone')
+        if x==184:
+            # Recess two refuse bins into the original retaining wall.
+            m.solid(x,0,z,5.9,1.3,1.72,0)
+            m.box(x,0,z,1.88,1.3,1.72,IRON,'stone')
+            for side in SIDES:
+                m.box(x+2.88*side,0,z,.14,1.3,1.72,IRON,'alloy')
+        else:
+            m.block(x,0,z,5.9,1.3,1.72,CHROME,'stone')
         m.fixture('fern',x,1.3,z,pi/4,.93)
     m.plane(50,.012,155,310,90,STONE,'stone')
     m.plane(160,.018,144,95,25,IRON,'tile')
@@ -1415,7 +1701,9 @@ def service_bays(m):
                     for s in SIDES:
                         m.plane(1.8*s,.08,0,.13,6.5,GOLD)
                         m.plane(0,.08,s*3.2,3.7,.14,GOLD)
-                rot=np.array([[cos(yaw),0,-sin(yaw)],[0,1,0],[sin(yaw),0,cos(yaw)]])
+                if not air and x==154:
+                    continue  # The weathered saloon occupies this same parked hull.
+                rot=yaw_matrix(yaw)
                 for mesh in assets[air]:
                     light=mesh['light']
                     v,n,f,_,c=m.geometry['glow' if light else 'towerTrim']

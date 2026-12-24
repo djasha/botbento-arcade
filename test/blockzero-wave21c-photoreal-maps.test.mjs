@@ -13,7 +13,7 @@ const views = {
     harbor: [104, 2.1, 209, 73, 11.7, 177, 65],
   },
   neorebirth: {
-    plaza: [-5.36, 2.7, 29.7, -1, 7.65, 12.7, 54],
+    plaza: [-3.62, 2.72, 29.51, -2.81, 7.55, 12.49, 54],
     street: [50.91, 1.53, 4.67, 57.6, 4.2, -11, 61],
   },
 };
@@ -51,7 +51,7 @@ function pack(path, limit) {
     assert.equal(image(pbr.metallicRoughnessTexture).name, name + "-arm");
     assert.equal(occlusionTexture.index, pbr.metallicRoughnessTexture.index);
   }
-  return { meshes, material, image, scan };
+  return { meshes, material, image, scan, nodes: doc.nodes };
 }
 
 test("Verdant Nexus binds the scans, lamp spill and glass facades to the intended UV sets", () => {
@@ -93,6 +93,35 @@ test("Neo Rebirth upgrades the initial scans at matching material slots after st
     const m = detail.material(key);
     assert.deepEqual(detail.image(m.pbrMetallicRoughness.baseColorTexture).size, [2048, 2048]);
     assert.deepEqual(detail.image(m.normalTexture).size, [1024, 1024]);
+  }
+});
+
+test("both maps batch the selected artist models and ship their attribution with the meshes", () => {
+  const credits = readFileSync(new URL("maps/EXTRA_MAPS_CREDITS.md", art), "utf8");
+  const shared = [
+    "c9043d3066954260aef09877526f5b16", "92a9fab2c7e64bccbc0511be0096994e",
+    "5849c107ecb7472bb1eef028f5b97f0d", "f4fb7741b2a94ae3938355c1c34554a8",
+    "f13930bcb012407bb11360f2861b6536", "3f1e626ed7374579ac6aa51b37a26eae",
+  ];
+  const verdant = [
+    "c271103cd2f84ed3992baeda6416bbb0", "ab3efdd259a54d4aba5f878eacbe3f20",
+    "8bc4ca48b2e244ff8b5ba714a2ec1963", "da77a8c75ddd4d7a8391912ba35735b8",
+    "b0d0304c927b450d904163fa43978519",
+  ];
+  for (const id of Object.keys(views)) {
+    const nexus = id === "verdantnexus";
+    const props = pack("tex/" + id, nexus ? 1_400_000 : 1_100_000);
+    const m = props.material("streetscape");
+    assert.equal(m.name, "props"); // Untiled in both world shaders.
+    assert.equal(props.image(m.pbrMetallicRoughness.baseColorTexture).name, "streetscape");
+    assert.equal(props.image(m.emissiveTexture).name, "shop-lights");
+    const { sources } = props.nodes.find(n => n.name === "streetscape").extras;
+    const expected = nexus ? [...shared, ...verdant] : [...shared];
+    assert.deepEqual(sources.map(s => s.source.slice(-32)).sort(), expected.sort());
+    for (const { author, source, license } of sources) {
+      assert.match(license, /^CC-BY-4\.0 /);
+      assert.ok(credits.includes(source) && credits.includes(author.split(" (")[0]), source);
+    }
   }
 });
 

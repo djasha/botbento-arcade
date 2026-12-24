@@ -38,7 +38,7 @@ The capture script uses a running Vite build. Point BASE at its loopback URL. Th
 
 ## Verdant Nexus and Neo Rebirth
 
-Block Zero supplies the layouts, architecture, industrial props, window lighting and bilingual artwork. The lettering uses DejaVu Sans and DejaVu Sans Mono. Verdant Nexus reuses the game's Cyber-Rover and Cyber-Heli for parked vehicles.
+Block Zero supplies the original layouts, window lighting, bilingual artwork and the modular buildings around the playable routes. The lettering uses DejaVu Sans and DejaVu Sans Mono. Verdant Nexus reuses the game's Cyber-Rover and Cyber-Heli for parked vehicles.
 
 ### Poly Haven sources
 
@@ -54,6 +54,24 @@ Block Zero supplies the layouts, architecture, industrial props, window lighting
 ### Facades
 
 Lennart Demes publishes [Facade021A](https://ambientcg.com/a/Facade021A), [Facade022A](https://ambientcg.com/a/Facade022A), [Facade024A](https://ambientcg.com/a/Facade024A) and [Facade025A](https://ambientcg.com/a/Facade025A) under [ambientCG's CC0 license](https://docs.ambientcg.com/license/). Verdant Nexus uses all four photographs for its office towers. Neo Rebirth uses Facade025A for its skyline and window ribbons.
+
+### Artist-made buildings and props
+
+These Sketchfab models come from the [Objaverse archive](https://huggingface.co/datasets/allenai/objaverse) under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The exports retain each source link, author and license on the `streetscape` node. We selected parts of the models, resized them, simplified meshes, adjusted materials and packed colour and emission into shared WebP textures. The new skyline uses the office facades listed above on the stepped towers.
+
+| Model | Artist | Sketchfab UID | Use |
+| --- | --- | --- | --- |
+| [Future Brutalism](https://sketchfab.com/3d-models/future-brutalism-c9043d3066954260aef09877526f5b16) | [Vishchun](https://sketchfab.com/vishchun) | `c9043d3066954260aef09877526f5b16` | Nine stepped towers and roof sections on both maps |
+| [Cyberpunk building test](https://sketchfab.com/3d-models/cyberpunk-building-test-92a9fab2c7e64bccbc0511be0096994e) | [ul1tka](https://sketchfab.com/ul1tka) | `92a9fab2c7e64bccbc0511be0096994e` | High-rises with revised rooftop artwork on both maps |
+| [Game Ready Japanese Small Vertical Neon Sign](https://sketchfab.com/3d-models/game-ready-japanese-small-vertical-neon-sign-5849c107ecb7472bb1eef028f5b97f0d) | [Alex Bes](https://sketchfab.com/alexbescg) | `5849c107ecb7472bb1eef028f5b97f0d` | Vertical shop signs with amber tubes on both maps |
+| [Neon Signs Billboard Japanese Vaporwave Shibuya](https://sketchfab.com/3d-models/neon-signs-billboard-japanese-vaporwave-shibuya-f4fb7741b2a94ae3938355c1c34554a8) | [Diego T. Yamaguchi (freshlybaked)](https://sketchfab.com/freshlybaked) | `f4fb7741b2a94ae3938355c1c34554a8` | Frames, trusses and fixtures for original advertisements on both maps |
+| [Cyberpunk WallComputer](https://sketchfab.com/3d-models/cyberpunk-wallcomputer-f13930bcb012407bb11360f2861b6536) | [ribot02](https://sketchfab.com/ribot02) | `f13930bcb012407bb11360f2861b6536` | Wall terminals at both entrances and in the Verdant lobby |
+| [noodle box vending machine](https://sketchfab.com/3d-models/noodle-box-vending-machine-3f1e626ed7374579ac6aa51b37a26eae) | [thekillinggmoon](https://sketchfab.com/denizkarincaoglu) | `3f1e626ed7374579ac6aa51b37a26eae` | Inset noodle dispensers at both entrances |
+| [Sci-Fi Tower](https://sketchfab.com/3d-models/sci-fi-tower-c271103cd2f84ed3992baeda6416bbb0) | [Jonathan](https://sketchfab.com/jonathan.leclerc96) | `c271103cd2f84ed3992baeda6416bbb0` | Verdant tower crowns |
+| [Traffic Lights (Street Assets Vol. 02)](https://sketchfab.com/3d-models/traffic-lights-street-assets-vol-02-ab3efdd259a54d4aba5f878eacbe3f20) | [Alt](https://sketchfab.com/whisper.alt) | `ab3efdd259a54d4aba5f878eacbe3f20` | Verdant junction signals, concept by Won Jun Tae |
+| [Cyberpunk Desk](https://sketchfab.com/3d-models/cyberpunk-desk-8bc4ca48b2e244ff8b5ba714a2ec1963) | [Cisco](https://sketchfab.com/Ciscow) | `8bc4ca48b2e244ff8b5ba714a2ec1963` | Verdant lobby workstation built into the security counter |
+| [Dumpster (CyberPunk) Game Assets](https://sketchfab.com/3d-models/dumpster-cyberpunk-game-assets-b0d0304c927b450d904163fa43978519) | [EXHALE](https://sketchfab.com/design.ruben) | `b0d0304c927b450d904163fa43978519` | Verdant service lane bins |
+| [Dirty car](https://sketchfab.com/3d-models/dirty-car-da77a8c75ddd4d7a8391912ba35735b8) | [3D Error 404](https://sketchfab.com/3DError404) | `da77a8c75ddd4d7a8391912ba35735b8` | Verdant parked car in an existing service bay |
 
 ### Rebuilding the art on CPU
 
