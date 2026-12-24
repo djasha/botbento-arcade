@@ -376,8 +376,13 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "e048250",
+      "latestSha": "5ed3f1a",
       "commits": [
+        {
+          "sha": "5ed3f1a",
+          "date": "2026-12-24",
+          "summary": "Open Block Zero private setup and servers from Play together and fit the narrow gallery"
+        },
         {
           "sha": "e048250",
           "date": "2026-12-24",
@@ -402,11 +407,6 @@
           "sha": "5b1d6e9",
           "date": "2026-12-24",
           "summary": "Add the Valkyrie GL-40, zone hit markers, grenade warnings and five named loadouts to Block Zero"
-        },
-        {
-          "sha": "ec54778",
-          "date": "2026-12-24",
-          "summary": "Add Neon Quay and Chrome Helix night arenas to Block Zero"
         }
       ]
     },
