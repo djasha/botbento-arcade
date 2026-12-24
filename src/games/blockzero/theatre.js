@@ -1,6 +1,7 @@
 // Everything a viewer sees of a match: map, operators, first-person gun, effects
 // and the camera. The simulation runs in ticks; the theatre draws between them.
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vehicleView } from "./vehicle-mesh.js";
 import { SLIDE_TIME } from "./movement.js";
 import { eyeOf, STAND, SLIDE, GRAVITY } from "./sim.js";
@@ -28,6 +29,121 @@ export const verticalFov = (degrees, aspect) => {
   return Math.atan(Math.min(t * 9 / 16, t * 1.12 / Math.max(.4, aspect))) * 360 / Math.PI * (aspect < 1 ? 1.18 : 1);
 };
 
+// Four batches for the entire field. The lid's local origin is the rear
+// hinge. Lines and fabric share one double-sided, self-lit canopy batch.
+export function supplyView(scene,environment=null) {
+  const steel=0x546777, carbon=0x101923, slate=0x2c3c4c, brass=0xec9820;
+  const mint=[.04,3.8,1.75], gold=[3,1.45,.06], ice=[.18,3.3,5];
+  const alloy=new THREE.MeshStandardMaterial({vertexColors:true,envMap:environment,metalness:.5,roughness:.42});
+  const light=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const parts=[], batches=[];
+  function paint(g,color) {
+    const c=Array.isArray(color)?new THREE.Color(...color):new THREE.Color(color);
+    const a=new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
+    for (let i=0;i<a.count;i++) a.setXYZ(i,c.r,c.g,c.b);
+    g.setAttribute("color",a);
+    parts.push(g);
+  }
+  function box(c,x,y,z,w,h,d,tilt=0) {
+    paint(new THREE.BoxGeometry(w,h,d).rotateZ(tilt).translate(x,y,z),c);
+  }
+  function batch(material) {
+    const mesh=new THREE.InstancedMesh(mergeGeometries(parts),material,3);
+    for (const g of parts) g.dispose();
+    parts.length=mesh.count=0;
+    mesh.visible=mesh.frustumCulled=false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    batches.push(mesh); scene.add(mesh);
+    return mesh;
+  }
+  box(carbon,0,.47,0,1.98,.82,1.26);
+  box(steel,0,.15,0,2.06,.08,1.34);
+  box(slate,0,.82,0,2.05,.09,1.34);
+  // Recessed side armour, tie-downs, vents and a central release catch.
+  for (const s of [-1,1]) {
+    box(slate,0,.47,s*.64,1.83,.49,.06);
+    box(carbon,0,.53,s*.69,.5,.48,.08);
+    box(steel,0,.74,s*.73,.41,.06,.06);
+    box(brass,0,.32,s*.73,.38,.05,.05);
+    box(slate,s*1,.48,0,.1,.48,.94);
+    for (let i=0;i<5;i++) box(carbon,s*1.055,.32+i*.08,0,.03,.042,.58);
+    for (const t of [-1,1]) {
+      box(carbon,t*.91,.46,s*.57,.29,.9,.28);
+      box(steel,t*.91,.46,s*.57,.2,.7,.305);
+      box(brass,t*.91,.71,s*.57,.16,.16,.33);
+      box(carbon,t*.49,.49,s*.67,.105,.64,.09);
+      for (let i=0;i<3;i++) box(brass,t*(.58+i*.067),.55,s*.676,.032,.18,.024,-t*.44);
+    }
+    // Spare cells inside the open case.
+    for (let i=-2;i<=2;i++) box(i?steel:brass,i*.32,.94,s*.31,.25,.13,.46);
+  }
+  const base=batch(alloy);
+  for (const s of [-1,1]) {
+    box(mint,0,.52,s*.74,.28,.075,.03);
+    box(mint,0,.52,s*.74,.075,.28,.035);
+    box(mint,s*1.04,.822,0,.04,.05,.96);
+    box(gold,s*1.04,.155,0,.04,.045,.96);
+    box(mint,0,.89,s*.565,1.65,.05,.055);
+    for (const t of [-1,1]) {
+      box(mint,t*.54,.823,s*.686,.49,.05,.04);
+      box(gold,t*.54,.155,s*.686,.48,.04,.04);
+      box(mint,t*.91,.47,s*.732,.044,.29,.03);
+    }
+  }
+  const lamps=batch(light);
+  box(carbon,0,.12,.66,2.09,.205,1.35);
+  box(slate,0,.23,.66,1.88,.05,1.22);
+  box(steel,0,.014,.66,1.78,.035,1.12);
+  box(carbon,0,-.01,.66,1.55,.025,.91);
+  for (const s of [-1,1]) {
+    box(steel,s*.91,.15,.66,.25,.24,1.4);
+    box(brass,s*.91,.16,.66,.135,.25,1.42);
+    box(carbon,s*.49,.15,.66,.102,.25,1.4);
+    box(brass,0,.27,.66+s*.14,.34,.02,.095);
+    box(brass,s*.37,-.035,.66,.52,.02,.08);
+  }
+  box(brass,0,.27,.66,.095,.025,.46);
+  const lid=batch(alloy);
+  const span=TAU/16, up=new THREE.Vector3(0,1,0);
+  for (let i=0;i<16;i++) {
+    const a=i*span, color=i%4===0?0x0b4265:i%2?[.015,.77,1.24]:[.02,1.62,2.24];
+    // Stitched radial panels with a vent at the crown and a luminous skirt.
+    for (const [lo,hi,c] of [[.08,.22,ice],[.22,1.26,color],[1.26,1.38,0x0b395b],[1.38,1.45,ice]]) {
+      paint(new THREE.SphereGeometry(1,4,5,a,span-.009,lo,hi-lo).scale(3.85,2.45,3.85).translate(0,5,0),c);
+    }
+    const foot=new THREE.Vector3(-Math.cos(a)*.92,1,Math.sin(a)*.62);
+    const line=new THREE.Vector3(-Math.cos(a)*3.81,5.31,Math.sin(a)*3.81).sub(foot);
+    const center=foot.addScaledVector(line,.5);
+    paint(new THREE.CylinderGeometry(.016,.022,line.length(),4)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,line.normalize()))
+      .translate(center.x,center.y,center.z),i%2?ice:0x143042);
+  }
+  const canopy=batch(light), body=new THREE.Matrix4(), hinge=new THREE.Matrix4(), turn=new THREE.Matrix4();
+  function update(drops) {
+    let chutes=0;
+    for (let i=0;i<drops.length;i++) {
+      const d=drops[i], falling=d.state==="falling";
+      const sway=falling?Math.min(1,d.y-d.groundY)*Math.sin(d.age*2.45)*.052:0;
+      body.makeRotationZ(sway).setPosition(d.x,d.y,d.z);
+      base.setMatrixAt(i,body); lamps.setMatrixAt(i,body);
+      const k=d.state==="claimed"?clamp(d.age/.48):0;
+      hinge.makeTranslation(0,.89,-.66).multiply(turn.makeRotationX(-1.85*(1-(1-k)**3)));
+      lid.setMatrixAt(i,hinge.premultiply(body));
+      if (falling) canopy.setMatrixAt(chutes++,body);
+    }
+    for (let i=0;i<batches.length;i++) {
+      const m=batches[i];
+      m.count=m===canopy?chutes:drops.length;
+      m.visible=!!m.count;
+      if (m.visible) m.instanceMatrix.needsUpdate=true;
+    }
+  }
+  return {update,dispose() {
+    for (const m of batches) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
+    alloy.dispose(); light.dispose();
+  }};
+}
+
 import { textureQuality } from "./assets.js";
 export function createTheatre({ stage, world, art = null, pack = null, settings = {}, lighting, high = true, reducedMotion = false }) {
   const { scene, camera, renderer } = stage, { manifest, collision } = world, rig = lightRig(), live = Boolean(renderer?.getContext);
@@ -37,6 +153,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
+  let cargo;
   const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id);
   textureQuality(renderer,scene,hands.scene,...Object.values(pack??{}),...Object.values(art??{}));
   const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
@@ -108,6 +225,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   /** Shows a match through the eyes of one combatant, or nobody (-1). */
   function attach(next, id = -1, people = []) {
+    if (next.br && !cargo) cargo=supplyView(scene,map.environment);
     match = next; pov=me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = lowGlow = mend = boost = 0; lastHp = 0; equipped = null; eye.last = null;
     for (const p of match.list) store(actor(p)); map.heads(match.mannequins); for (const s of Object.values(spring)) s.set(0);
   }
@@ -165,6 +283,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         }
         case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, "dummy"); else { fx.head(e); map.heads(match.mannequins); } break;
         case "slash": if (e.nx !== undefined) fx.impact({ ...e }, .6); break;
+        case "supplyLanded": fx.dust(e.x,e.y,e.z,12,1.5); jolt(e,9); break;
         case "smoke": fx.smoke(e.x, e.y, e.z, e.duration ? e.duration * 1.04 : undefined); break;
         case "flash": fx.flashbang(e.x, e.y, e.z); jolt(e, 7); break;
         case "clink": fx.clink(e.x, e.y, e.z, e.nx, e.ny, e.nz, e.force); break;
@@ -289,6 +408,9 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     const driver=first && p.ride && p.seat===0;
     if (!driver) following=null;
     if (driver) chase(p.ride,dt); else if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
+
+    cargo?.update(match.drops);
+    effectFrame.drops=match.drops;
     fleet.update(match.vehicles,first?p:null,dt,clock,boom,list);
     // A long job may use this moment: nobody is playing, or the player is down, or nothing can hit them yet.
     stopped = dt > 0 ? 0 : stopped + 1; const own = me >= 0 ? match.byId(me) : null;
@@ -356,7 +478,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); motion=settings.motion !== false && !reducedMotion ? 1 : 0; post?.configure(); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : settings.graphics === "high" ? 2560 : 2048); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
-    dispose() { if (post) stage.setDraw(null); detail?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
+    dispose() { if (post) stage.setDraw(null); detail?.dispose(); cargo?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };
 }
 export { STAND, SLIDE, WEAPONS };

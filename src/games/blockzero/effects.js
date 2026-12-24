@@ -14,7 +14,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember,
   // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud. Clouds keep the last
   // slots to themselves, so a firefight cannot cut a smoke screen short.
-  const M = high ? 1400 : 420, C = high ? 260 : 104, N = M + C, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
+  const M = high ? 1400 : 420, C = high ? 260 : 104, plume=24, N = M + C + 3*plume, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
   const from = dynamic(N, 4), vel = dynamic(N, 4), look = dynamic(N, 4), hue = dynamic(N, 4); for (const [k, a] of [["aFrom", from], ["aVel", vel], ["aLook", look], ["aHue", hue]]) pg.setAttribute(k, a); pg.instanceCount = N; from.array.fill(-99);
   const clock = { value: 0 }, light = { value: 1 };
   const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
@@ -89,7 +89,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   // Flight trails: short camera-facing ribbon pieces laid end to end behind anything
   // thrown or launched. Written once and faded on the GPU.
   const L = high ? 512 : 192, lg = keep(new THREE.InstancedBufferGeometry()); lg.index = quad.index; lg.setAttribute("position", quad.attributes.position);
-  const lA = dynamic(L, 4), lB = dynamic(L, 4), lC = dynamic(L, 4); lg.setAttribute("aA", lA); lg.setAttribute("aB", lB); lg.setAttribute("aC", lC); lg.instanceCount = L; lA.array.fill(-99); let trailHead = 0, trailsDirty = false;
+  const lA = dynamic(L+3, 4), lB = dynamic(L+3, 4), lC = dynamic(L+3, 4); lg.setAttribute("aA", lA); lg.setAttribute("aB", lB); lg.setAttribute("aC", lC); lg.instanceCount = L; lA.array.fill(-99); let trailHead = 0, trailsDirty = false;
   const lm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { time: clock },
     vertexShader: `attribute vec4 aA,aB,aC;uniform float time;varying vec3 vC;varying vec2 vR;
       void main(){float age=time-aA.w;if(age<0.||age>=aB.w){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -251,6 +251,32 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   // Reuse the depth-tested trail pass. Each pin lasts exactly one render,
   // so replacing or clearing a waypoint never leaves a beam behind.
   const pinLight = { move:[.08,1.8,.86], vehicle:[.12,1.35,2.3], danger:[2.7,.05,.12] };
+  // Reserved particle and trail slots disappear together on the claim
+  // frame, even when the frame time changes or the game pauses.
+  function signals(drops) {
+    let slot=M+C, beam=L;
+    for (let i=0;i<drops?.length;i++) {
+      const d=drops[i];
+      if (d.state!=="ready") continue;
+      const {x,y,z}=d, t=clock.value, pulse=.85+.15*Math.sin(t*7);
+      lA.setXYZW(beam,x,y+1.15,z,t);
+      lB.setXYZW(beam,x,y+14,z,1);
+      lC.setXYZW(beam,.014*pulse,1.74*pulse,.99*pulse,.115);
+      beam++;
+      trailsDirty=true;
+      for (let j=0;j<plume;j++,slot++) {
+        const spark=j===0, k=spark?0:(t*.28+j/(plume-1))%1;
+        const a=4.8*k+j*2.4+t, drift=k*(.75+.46*Math.sin(k*8+t));
+        from.setXYZW(slot,x+Math.cos(a)*drift,y+1.24+12.8*k,z+Math.sin(a)*drift,t-(spark?0:.1+.88*k));
+        vel.setXYZW(slot,0,0,0,0);
+        look.setXYZW(slot,1,spark?2.3*pulse:1.16+k*1.65,spark?6:1,0);
+        if (spark) hue.setXYZW(slot,.2,4,2.8,0);
+        else hue.setXYZW(slot,.035,1.15,.53+k*.8,.85);
+      }
+      dirty=true;
+    }
+    pg.instanceCount=slot; lg.instanceCount=beam;
+  }
   let pins;
   return {
     group,
@@ -363,10 +389,11 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     /** Screen shake from blasts near the viewer; decays by itself. */
     jar(power) { shake = Math.max(shake, power); },
     get shake() { return shake; },
-    update(dt, { list = [], strikes = [] } = {}) {
+    update(dt, { list = [], strikes = [], drops } = {}) {
       if (marksDirty) { dm4.needsUpdate = dInfo.needsUpdate = true; marksDirty = false; }
       if (tracesDirty) { tA.needsUpdate = tB.needsUpdate = tC.needsUpdate = true; tracesDirty = false; }
       clock.value += dt;
+      signals(drops);
       flash *= Math.exp(-dt * 22); if (flash < .02) flash = 0; rig.uFlash.value.set(flashAt.x, flashAt.y, flashAt.z, flash); shake = Math.max(0, shake - dt * 1.9);
       tumble(brass, brassMesh, dt, 4, .006); tumble(heads, headMesh, dt, 7, .1);
       if (pins && dt>0) for (const p of pins) {

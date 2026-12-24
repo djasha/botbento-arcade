@@ -7,7 +7,7 @@ import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from 
 import { rayCapsule, raySphere } from "./collision.js";
 import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, blastAt, wireId, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
 import { createBattle, squadOf, landing, WIPE_XP } from "./battle.js";
-import { isBattle, matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
+import { isBattle, matchTerms, inSpawn, primaryAllowed, slotAllowed, resurgenceMaps } from "./rules.js";
 import { createBrain, SKILLS } from "./bots.js";
 
 export const TICK = 1 / 120;
@@ -37,6 +37,81 @@ const settle = (from, to, dt) => { const d = to - from; return Math.abs(d) < 0.0
 export function random(seed) {
   let a = seed >>> 0;
   return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// Both clocks use the same landing tests and deadlines. A drop's age starts
+// over at unlock, so the lid and the six-second field bench survive a resume.
+// Bit 7 of the input's interaction byte is independent of the six seat actions.
+export const SUPPLY = { height:55, speed:9.5, range:3.2, boost:8, field:6, cut:6, xp:150, action:0x80>>2 };
+const distance2 = (a,b) => (a.x-b.x)**2+(a.z-b.z)**2;
+export function supplyInReach(p,d,col) {
+  return p?.hp>0 && !p.away && !p.ride && !(p.mantle>0) &&
+    distance2(p,d)+(p.y-d.groundY)**2<=SUPPLY.range**2 &&
+    !col.raycast(p.x,p.y+1,p.z,d.x-p.x,d.groundY-p.y-.3,d.z-p.z,1,true,true,true);
+}
+export function createSupplies(map,nodes,collision,fleet,battle,hz,rng,notify) {
+  if (!battle || !resurgenceMaps.includes(map)) return null;
+  const {ring}=battle, drops=[], pool=Array.from({length:3},()=>({}));
+  let wave=0, serial=0;
+  function site(col) {
+    // Stay clear of the closing edge through touchdown. Only accept flat,
+    // reachable ground with room for the whole pod, including glass and clips.
+    const safe=(ring.radius*.86-2)**2, start=Math.floor(rng()*nodes.length);
+    outer: for (let i=0;i<nodes.length;i++) {
+      const n=nodes[(start+i)%nodes.length], {x,y,z}=n;
+      if (distance2(n,ring)>safe || !col.inside(x,z,2)) continue;
+      for (let j=0;j<drops.length;j++) if (distance2(n,drops[j])<18**2) continue outer;
+      if (col.blocked(x,y,z,1.5,2,.01) || col.ceiling(x,y+.01,z,1.45)!==Infinity ||
+          col.raycast(x,y+.02,z,0,1,0,64,true,true,true) || fleet.occupied(x,y,z,null,2.2)) continue;
+      for (let j=0;j<4;j++) {
+        const h=col.ground(x+(j&1 ? .95 : -.95),y,z+(j&2 ? .72 : -.72),.03,.1,false);
+        if (Math.abs(h-y)>.03) continue outer;
+      }
+      return n;
+    }
+  }
+  function tick(t,elapsed=t) {
+    for (let i=drops.length-1;i>=0;i--) {
+      const d=drops[i];
+      d.age=(t-d.since)/hz;
+      if (d.state==="claimed" ? d.age>=SUPPLY.boost : distance2(d,ring)>ring.radius**2) {
+        drops[i]=drops[drops.length-1]; drops.pop(); pool.push(d);
+      } else if (d.state==="falling") {
+        d.y=d.groundY+Math.max(0,SUPPLY.height-d.age*SUPPLY.speed);
+        if (d.y===d.groundY) { d.state="ready"; notify("supplyLanded",d); }
+      }
+    }
+    if (wave>=2 || elapsed<22*hz || wave && ring.phase<2) return;
+    wave++;
+    const col=collision();
+    if (!col) return;
+    for (let i=0;i<2 && pool.length;i++) {
+      const n=site(col);
+      if (!n) break;
+      const d=pool.pop();
+      d.id=++serial; d.x=n.x; d.groundY=n.y; d.z=n.z; d.y=n.y+SUPPLY.height;
+      d.state="falling"; d.since=t; d.age=0; d.owner=null;
+      drops.push(d);
+      notify("supplyInbound",d);
+    }
+  }
+  function claim(p,t) {
+    if (!drops.length) return false;
+    const d=nearSupply(p,drops,collision());
+    if (!d) return false;
+    d.state="claimed"; d.owner=p.id; d.age=0; d.since=t;
+    p.fieldDrop=d; p.fieldUntil=t+SUPPLY.field*hz;
+    battle.reduce(p,SUPPLY.cut,t);
+    notify("supplyClaimed",d);
+    return true;
+  }
+  return {drops,tick,claim};
+}
+function nearSupply(p,drops,col) {
+  for (let i=0;i<drops.length;i++) {
+    const d=drops[i];
+    if (d.state==="ready" && supplyInReach(p,d,col)) return d;
+  }
 }
 
 /**
@@ -193,6 +268,66 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     },
   });
   if (battle) state.ring=battle.ring;
+  const supplies=createSupplies(manifest.id,nav.nodes,()=>col,fleet,battle,1/TICK,random(seed^0x51d),supplyEvent);
+  state.drops=supplies?.drops??[];
+  if (supplies) state.ring.drops=state.drops;
+  function supplyEvent(type,d) {
+    emit(type,{drop:d.id,id:d.owner??undefined,x:d.x,y:d.y,z:d.z,squad:state.ring.active && state.squadSize>1});
+  }
+  function nearDrop(p) {
+    if (p?.alive && !state.finished) return nearSupply(p,state.drops,col);
+  }
+  function fieldTime(p) {
+    return p?.alive && state.tick<p.fieldUntil && supplyInReach(p,p.fieldDrop,col) ? (p.fieldUntil-state.tick)*TICK : 0;
+  }
+  function refill(p) {
+    cancelReload(p);
+    for (const g of p.guns) { g.mag=g.stats.mag; g.reserve=g.stats.reserve; }
+  }
+  function claimSupply(p) {
+    if (state.finished || !p?.alive || !supplies?.claim(p,state.tick)) return false;
+    p.hp=terms.health; p.frags=FRAG.count;
+    p.overclock=Math.max(p.overclock,SUPPLY.boost);
+    p.shield=SUPPLY.boost;
+    refill(p);
+    award(p,SUPPLY.xp,"Supply drop");
+    return true;
+  }
+  // Directory snapshots carry the entire field even when distant operators
+  // are culled. Interpolate height only. Touchdown and ownership are authoritative.
+  const emptyDrops=[];
+  function syncDrops() {
+    const next=state.ring?.drops??emptyDrops, old=state.drops;
+    if (next!==old) {
+      for (let i=0;i<next.length;i++) {
+        const d=next[i];
+        let prev;
+        for (let j=0;j<old.length;j++) if (old[j].id===d.id) { prev=old[j]; break; }
+        if (d.state==="claimed") {
+          const p=byId(d.owner);
+          if (p?.alive && !p.remote && state.ring.fieldId===d.id) {
+            // A resumed snapshot can contain a previously opened pod.
+            // Preserve shots already fired and restore just the timers.
+            if (prev?.state!==d.state && d.age<.5) {
+              refill(p);
+              emit("score",{id:p.id,points:SUPPLY.xp,reason:"Supply drop"});
+            }
+            p.frags=state.ring.grenades;
+            p.overclock=SUPPLY.boost-d.age;
+            p.shield=state.ring.shield?SUPPLY.boost-d.age:0;
+            p.fieldDrop=d; p.fieldUntil=state.tick+Math.round((SUPPLY.field-d.age)/TICK);
+          }
+          if (prev?.state!==d.state && d.age<.5) supplyEvent("supplyClaimed",d);
+        } else if (prev?.state===d.state) continue;
+        else if (d.state==="falling") supplyEvent("supplyInbound",d);
+        else if (prev) supplyEvent("supplyLanded",d);
+      }
+      state.drops=next;
+    } else for (const d of next) {
+      d.age+=TICK;
+      if (d.state==="falling") d.y=Math.max(d.groundY,d.y-SUPPLY.speed*TICK);
+    }
+  }
   // Combatants -----------------------------------------------------------
   function arm(p, loadout) {
     p.loadout = cleanLoadout(loadout);
@@ -202,7 +337,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     });
   }
   function equip(p,loadout) {
-    if (!p.alive || !inSpawn(p,state.time-p.spawned)) { p.nextLoadout=cleanLoadout(loadout); return false; }
+    if (!p.alive || !inSpawn(p,state.time-p.spawned) && !fieldTime(p)) { p.nextLoadout=cleanLoadout(loadout); return false; }
     arm(p,loadout); p.nextLoadout=null; p.gun=+(terms.weapons==="pistols"); p.knife=terms.weapons==="knives";
     p.swap=p.burst=0; cancelReload(p); return true;
   }
@@ -276,7 +411,10 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (battle) {
       // A dispersed, deterministic starting point per squad. Subsequent
       // drops search the reachable navmesh around a living teammate.
-      const nodes=nav.nodes, lead=anchor??nodes[(p.team*137+base)%nodes.length];
+      // The large nav grids are sorted by X. A fixed stride of 137 put
+      // every Neo squad on the west bank, far outside vehicle search range.
+      const nodes=nav.nodes, stride=mode==="resurgence" && fleet.list.length ? Math.floor(nodes.length*.618034) : 137;
+      const lead=anchor??nodes[(p.team*stride+base)%nodes.length];
       const n=landing(nodes,list,state.ring,lead,null,fleet)??lead;
       s=[n.x,n.y,n.z];
     } else {
@@ -284,6 +422,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       used.set(s,state.time);
     }
     fleet.detach(p); stow(p);
+    p.fieldDrop=null; p.fieldUntil=0;
     if (p.nextLoadout) { arm(p,p.nextLoadout); p.nextLoadout=null; }
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: br ? Math.atan2(s[0],s[2]) : facing(s), redeployAt:0, eliminated:false, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
       gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
@@ -665,6 +804,8 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (state.finished) return state;
     const dt = TICK; state.tick++; state.time = state.tick * TICK;
     if (battle) battle.clock(state.tick);
+    if (supplies) supplies.tick(state.tick);
+    else if (online && br) syncDrops();
     fleet.tick(dt,online);
     for (const p of list) if (!p.remote && live(p, dt) && !p.driven) act(p, commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle), dt);
     if (!online) separate(); projectiles(dt); if (!online) { objective(dt); judge(); }
@@ -686,7 +827,10 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function act(p, cmd, dt = TICK) {
     if (cmd !== idle) { p.yaw = wrap(cmd.yaw); p.pitch = clamp(cmd.pitch, -1.5, 1.5); }
     while (clouds[0]?.end<=state.time) clouds.shift();
-    if (!online && cmd.vehicle) fleet.request(p,cmd.vehicle);
+    if (!online && cmd.vehicle) {
+      if (cmd.vehicle===SUPPLY.action) claimSupply(p);
+      else fleet.request(p,cmd.vehicle);
+    }
     if (p.ride && p.seat===0) {
       if (!online) fleet.drive(p.ride,cmd,dt);
       weapons(p,idle,dt);
@@ -725,7 +869,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     events.length=0;
     return out;
   }
-  return Object.assign(state, { step, spawn, arm, equip, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, blast, seed,
+  return Object.assign(state, { step, spawn, arm, equip, nearDrop, fieldTime, claimSupply, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, blast, seed,
     remaining: () => Math.max(0, state.seconds - state.time), drain });
 }
 export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };

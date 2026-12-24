@@ -106,6 +106,25 @@ export function createBrain(p, match, world, skill, rng) {
     while (b.at < b.path.length) { const n = b.path[b.at]; if ((n.x - p.x) ** 2 + (n.z - p.z) ** 2 < 0.3 && Math.abs(n.y - p.y) < 0.55) b.at++; else break; }
     return b.path[b.at] ?? null;
   }
+  // Give the crew solver a real cross-map destination before a bot picks
+  // its first walking route. Keep that destination while approaching a seat.
+  const transport=match.mode==="resurgence", trip={x:0,y:0,z:0};
+  function destination(ring,to,dt) {
+    if (p.ride) return !p.seat && p.ride.ai.end ? null : b.trip??to;
+    if (p.askIn>dt) return b.trip??to;
+    b.trip=null;
+    const radial=Math.hypot(p.x-ring.x,p.z-ring.z);
+    const outside=radial>ring.radius*.7;
+    if (!outside && b.target && Math.hypot(b.target.x-p.x,b.target.z-p.z)<=30) return to;
+    if (outside && radial>34) return b.trip=ring;
+    // Continue a little past centre on smaller maps so driving actually
+    // saves walking. The fleet still owns safety, seat priority and caps.
+    const reach=Math.min(ring.radius*.52,Math.min(...manifest.size)*.4);
+    if (radial+reach<=34) return to;
+    const angle=radial?Math.atan2(p.z-ring.z,p.x-ring.x):lane*6.28;
+    trip.x=ring.x-Math.cos(angle)*reach; trip.z=ring.z-Math.sin(angle)*reach;
+    return b.trip=trip;
+  }
   function think(dt) {
     cmd.buttons = 0; cmd.moveX = cmd.moveZ = 0; cmd.slot = p.gun; cmd.streak = -1; cmd.yaw = p.yaw; cmd.pitch = p.pitch;
     b.tossed += dt; b.sideFor -= dt; b.duck -= dt; b.seen += dt; b.flee -= dt; if (b.seen > 7) { b.focus = false; b.mark = null; }
@@ -115,7 +134,7 @@ export function createBrain(p, match, world, skill, rng) {
       // The zone can move while somebody is still on the way there.
       if (p.ride && match.rules.id === "hardpoint" && b.zone !== match.zone) { b.zone = match.zone; b.goal = nav.near(...manifest.hardpoints[b.zone].p); }
       const ring = match.ring, to = ring && p.x ** 2 + p.z ** 2 > ring.radius ** 2 * .49 ? ring : b.goal;
-      walk = match.fleet.crew(p, to, skill.wits, dt, b.target, ring);
+      walk = match.fleet.crew(p, transport && ring ? destination(ring,to,dt) : to, skill.wits, dt, b.target, ring);
       if (p.ride) {
         if (b.path.length) b.path = []; b.hold = 0;
         if (!p.seat) { const c = p.ride.ai; b.target = null; cmd.moveX = c.moveX; cmd.moveZ = c.moveZ; cmd.buttons = c.buttons; return cmd; }
@@ -204,6 +223,7 @@ export function createBrain(p, match, world, skill, rng) {
     if (walk || aloft) {
       // Straight to the seat, or under the chute to open ground. Nothing here may cut the chute.
       const to = walk ?? p.bound ?? p, dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz); moving = d > 1; wx = dx / (d || 1); wz = dz / (d || 1);
+      if (transport && walk && !e) turn(Math.atan2(-dx,-dz),0,dt,skill.turn);
       cmd.buttons = aloft ? cmd.buttons & ~(JUMP | CROUCH | SPRINT) : cmd.buttons & ~CROUCH | (e ? 0 : SPRINT);
     }
     if (moving && !e) { wx += b.crowdX; wz += b.crowdZ; }
@@ -220,7 +240,7 @@ export function createBrain(p, match, world, skill, rng) {
     return cmd;
   }
   return Object.assign(b, { think, role, choose,
-    reset() { b.path = []; b.at = 0; b.target = b.mark = b.goal = null; b.focus = b.hunt = false; b.flee = 0; b.shots = p.shots; b.hold = 0; b.stuck = 0; b.duck = 0; b.aside = 0; b.throwYaw = null; },
+    reset() { b.path = []; b.at = 0; b.target = b.mark = b.goal = b.trip = null; b.focus = b.hunt = false; b.flee = 0; b.shots = p.shots; b.hold = 0; b.stuck = 0; b.duck = 0; b.aside = 0; b.throwYaw = null; },
     nudge(from) { const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz) || 1; b.aside = 0.35; b.asideX = -dz / l * b.side; b.asideZ = dx / l * b.side; },
     alarm(from) { if (!b.target) { b.mark = { x: from.x, y: from.y, z: from.z }; b.focus = true; b.seen = 0; b.hunt = false; if (b.flee <= 0) b.path = []; b.clock = LOOK - 1; } },
     hear(from) { if (!b.target && !b.mark && rng() < 0.3) { b.mark = { x: from.x + (rng() - 0.5) * 4, y: from.y, z: from.z + (rng() - 0.5) * 4 }; b.seen = 0; b.hunt = false; if (rng() < 0.5 && b.flee <= 0) b.path = []; } } });
