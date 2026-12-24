@@ -212,7 +212,7 @@ export function world(scene, track, high) {
     red = 0xf22c48;
   const accent = night ? 0xff387f : lava ? 0xff6928 : 0x00aaba;
   const rainbow = [0xff4962, 0xff9220, 0xffef21, 0x53f789, 0x29dcff, 0x8465ff, 0xff59c4];
-  const plank = !index ? surface("pier") : null,
+  const plank = surface("pier"),
     road = surface(lava ? "basalt" : "road");
   const sand = !index ? surface("sand") : null;
   for (let i = 0; i < 12; i++) {

@@ -695,6 +695,13 @@ test("course, racers, paint, seat, motion and quality options all reach the race
   };
   for (const key of ["stageId", "stage", "environment"])
     for (const { id } of meta.coop.stages) assert.equal(createRace({ options: { [key]: id } }).inspect().stageId, id);
+  for (const { id } of meta.coop.stages) {
+    const { scene, game } = build({ stageId: id });
+    scene.traverse((node) => {
+      if (node.isMesh) assert.ok(node.material?.isMaterial, id + " needs a material on every mesh, including ramps");
+    });
+    game.dispose();
+  }
   const names = (scene) => {
     const found = [];
     scene.traverse((m) => m.name === "body" && found.push(m.children[0].name));
