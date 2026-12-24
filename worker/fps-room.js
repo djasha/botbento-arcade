@@ -393,7 +393,7 @@ function savePosition(p,t) {
   h[i]=p.x; h[i+1]=p.y; h[i+2]=p.z; h[i+3]=+!!p.crouch; h[i+4]=+(p.hp>0 && !p.ride);
 }
 function snapshotBuffer() {
-  const data=new ArrayBuffer(HEADER_BYTES+100*ENTITY_BYTES+wire.RING_BYTES+wire.MAX_DROP_BYTES+4*wire.VEHICLE_BYTES);
+  const data=new ArrayBuffer(HEADER_BYTES+100*ENTITY_BYTES+wire.RING_BYTES+wire.MAX_DROP_BYTES+7*wire.VEHICLE_BYTES);
   return {view:new DataView(data),bytes:new Uint8Array(data)};
 }
 function token() { return crypto.randomUUID().replaceAll("-",""); }
