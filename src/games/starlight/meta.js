@@ -14,17 +14,17 @@ export const meta = {
   action: "Style / Pose",
   alt: "Tailor / Twirl",
   controls: [
-    { keys: "WASD / Arrows / stick", label: "Dash around the atelier. On the catwalk, steer and hit pose directions" },
-    { keys: "Space / F · N for P2", label: "Pick up, place and dress. On the catwalk, Signature Pose" },
-    { keys: "Shift / G · M for P2", label: "Hold to stitch, tap to dye, toss to your partner. On the catwalk, Twirl" },
-    { keys: "Sewing machine", label: "Hold, then let go inside the gold band for a couture finish" },
+    { keys: "WASD / arrows / stick", label: "Move, steer into the light and match pose directions. Local P1 uses WASD and P2 uses arrows, or use two controllers." },
+    { keys: "Space / A · local F / N", label: "Style picks up, places and dresses. Hit Signature Pose or the Finale on the ring." },
+    { keys: "Shift / B · local G / M", label: "Hold to stitch and release on gold. Tap to dye, pass to a free teammate or dash. Twirl on the runway." },
+    { keys: "Touch", label: "Use the stick and Style / Pose or Tailor / Twirl. A second local player needs keys or a controller." },
   ],
   objective: "Dress two looks to match the marquee in 45 seconds, then land the pose beats together in the 25-second show. Three rounds.",
   scoring:
     "Each look scores up to 100 for silhouette, dye, tailoring and four accessories. Poses build hype and combos. Three judges give up to five stars each, and Duo Harmony, synced poses and an early curtain add bonuses.",
   coop: {
-    kind: "coop-versus",
-    camera: "same-screen",
+    kind: "coop",
+    camera: "shared",
     triggers: "buttons",
     onlineLockstep: true,
     supportsVersus: true,

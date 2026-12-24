@@ -3,7 +3,7 @@
 // rotation, so poses are written as limb directions and simple turns.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { DYES, PIECES } from "./wardrobe.js";
+import { DYES, PIECES, SLOTS } from "./wardrobe.js";
 import { copyTexture } from "../../art.js";
 
 const TAU = Math.PI * 2, clamp = T.MathUtils.clamp, mix = T.MathUtils.lerp, ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -50,16 +50,23 @@ for (const k of ["pose", "finale", "idle"]) POSES[k + "2"] = mirror(POSES[k]);
 export const CUE_POSE = ["left", "right", "up", "down", "pose", "twirl", "finale"];
 
 /** Catwalk stride or a studio jog, as a pose. `run` blends between the two. */
-export function stride(phase, run = 0, amount = 1) {
-  const s = Math.sin(phase), c = Math.cos(phase), a = amount * mix(.42, .72, run), leg = (k, x) => {
-    const w = Math.sin(phase + k), lift = Math.max(0, Math.cos(phase + k)) * amount;
-    return [[x * mix(.02, .10, run), -1, w * a], [x * mix(-.05, .04, run), -1, w * a * .8 - lift * mix(.55, 1.25, run) - .03]];
-  };
-  const [tl, sl] = leg(0, 1), [tr, sr] = leg(Math.PI, -1), k = amount * mix(.9, 1.5, run);
-  return {
-    thighL: tl, shinL: sl, thighR: tr, shinR: sr, hips: [mix(0, .06, run) * amount, -s * .16 * amount, c * .075 * amount * (1 - run * .6)], spine: [mix(-.02, .06, run) * amount, s * .10 * amount, -c * .05 * amount], chest: [-.03, s * .12 * amount, -c * .03 * amount], head: [0, -s * .06 * amount, 0],
-    armL: [mix(.46, .5, run), -1, -s * .42 * k], foreL: [.10, mix(-1, -.35, run), .28 + run * .9 - s * .40 * k], armR: [-mix(.46, .5, run), -1, s * .42 * k], foreR: [-.10, mix(-1, -.35, run), .28 + run * .9 + s * .40 * k],
-  };
+const vector = (a, x, y, z) => { a[0] = x; a[1] = y; a[2] = z; };
+export function stride(phase, run = 0, amount = 1, out = {}) {
+  const s = Math.sin(phase), c = Math.cos(phase), a = amount * mix(.42, .72, run), k = amount * mix(.9, 1.5, run);
+  const x = mix(.02, .10, run), y = mix(-.05, .04, run), lift = amount * mix(.55, 1.25, run);
+  vector(out.thighL ??= [], x, -1, s * a);
+  vector(out.shinL ??= [], y, -1, s * a * .8 - Math.max(0, c) * lift - .03);
+  vector(out.thighR ??= [], -x, -1, -s * a);
+  vector(out.shinR ??= [], -y, -1, -s * a * .8 - Math.max(0, -c) * lift - .03);
+  vector(out.hips ??= [], .06 * run * amount, -s * .16 * amount, c * .075 * amount * (1 - run * .6));
+  vector(out.spine ??= [], mix(-.02, .06, run) * amount, s * .10 * amount, -c * .05 * amount);
+  vector(out.chest ??= [], -.03, s * .12 * amount, -c * .03 * amount);
+  vector(out.head ??= [], 0, -s * .06 * amount, 0);
+  vector(out.armL ??= [], mix(.46, .5, run), -1, -s * .42 * k);
+  vector(out.foreL ??= [], .10, mix(-1, -.35, run), .28 + run * .9 - s * .40 * k);
+  vector(out.armR ??= [], -mix(.46, .5, run), -1, s * .42 * k);
+  vector(out.foreR ??= [], -.10, mix(-1, -.35, run), .28 + run * .9 + s * .40 * k);
+  return out;
 }
 
 const V = new T.Vector3(), W = new T.Vector3(), Q = new T.Quaternion(), E = new T.Euler(), ZERO = [0, 0, 0];
@@ -75,9 +82,9 @@ export class Rig {
     this.lift = 0;
   }
   /** Eases toward a pose. `rate` is how much of the way to go this frame. */
-  blend(pose, rate = 1) {
-    for (const n of LIMBS) { const to = pose[n], v = this.now[n]; if (to) V.set(to[0], to[1], to[2]).normalize(); else V.copy(DIR[n]); v[0] += (V.x - v[0]) * rate; v[1] += (V.y - v[1]) * rate; v[2] += (V.z - v[2]) * rate; }
-    for (const n of TURNS) { const to = pose[n] ?? ZERO, v = this.now[n]; for (let k = 0; k < 3; k++) v[k] += (to[k] - v[k]) * rate; }
+  blend(pose, rate = 1, arms = null, legs = null) {
+    for (const n of LIMBS) { const to = (arms && (n.startsWith("arm") || n.startsWith("fore")) ? arms : legs && (n.startsWith("thigh") || n.startsWith("shin")) ? legs : pose)[n], v = this.now[n]; if (to) V.set(to[0], to[1], to[2]).normalize(); else V.copy(DIR[n]); v[0] += (V.x - v[0]) * rate; v[1] += (V.y - v[1]) * rate; v[2] += (V.z - v[2]) * rate; }
+    for (const n of TURNS) { const to = (legs && n === "hips" ? legs : arms && n.startsWith("hand") ? arms : pose)[n] ?? ZERO, v = this.now[n]; for (let k = 0; k < 3; k++) v[k] += (to[k] - v[k]) * rate; }
     return this;
   }
   /** Writes bones and keeps the lowest toe on the ground. */
@@ -115,12 +122,12 @@ const FINISH = {
 const clock = { value: 0 };
 export const tickCouture = (t) => { clock.value = t; };
 export function couture(kind, assets, high) {
-  const f = FINISH[kind] ?? FINISH.studio, Base = high ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
-  const m = new Base({ roughness: f.rough, metalness: f.metal ?? 0, side: T.DoubleSide });
-  if (high) Object.assign(m, { sheen: f.sheen, sheenRoughness: .38, clearcoat: f.clear, clearcoatRoughness: .14, iridescence: f.iris, iridescenceIOR: 1.38, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 420 });
+  const f = FINISH[kind] ?? FINISH.studio;
+  const m = new T.MeshStandardMaterial({ roughness: f.rough * (1 - .18 * f.clear), metalness: f.metal ?? 0, side: T.DoubleSide });
+  m.forceSinglePass = true;
   if (f.glass) { m.transparent = true; m.opacity = f.glass; m.depthWrite = false; }
   const u = m.userData.u = {
-    uDye: { value: new T.Color("#efe6d8") }, uTrim: { value: new T.Color("#d8b36a") }, uRaw: { value: 0 }, uSparkle: { value: .4 }, uSwing: { value: new T.Vector3() }, uGlow: { value: f.glow ?? 0 }, uTime: clock,
+    uFinish: { value: new T.Vector2(f.sheen, f.iris) }, uDye: { value: new T.Color("#efe6d8") }, uTrim: { value: new T.Color("#d8b36a") }, uRaw: { value: 0 }, uSparkle: { value: .4 }, uSwing: { value: new T.Vector3() }, uGlow: { value: f.glow ?? 0 }, uTime: clock,
     uWeave: { value: assets?.textures[f.weave + "_nor"] ?? null }, uRelief: { value: new T.Vector2(f.relief ?? 0, f.scale ?? 5) }, uFlash: { value: 0 },
   };
   const weave = !!u.uWeave.value;
@@ -128,18 +135,20 @@ export function couture(kind, assets, high) {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 paint; varying vec4 vPaint; varying vec3 vRest, vRestN; uniform vec3 uSwing; uniform float uTime;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        vPaint=vec4(min(paint.x/.85,1.25),paint.yw,0.).xywz; vPaint=vec4(paint.x/.85,paint.y,paint.z/.75,paint.w); vRest=position; vRestN=normal;
+        vPaint=vec4(paint.x/.85,paint.y,paint.z/.75,paint.w); vRest=position; vRestN=normal;
         float w=vPaint.z*vPaint.z; vec3 a=vec3(position.y*3.1+uTime*2.3,position.x*4.+uTime*1.7,position.z*3.3-uTime*2.);
         transformed+=w*(uSwing+vec3(sin(a.x+a.y),.25*sin(a.y),cos(a.x-a.z))*(.010+.035*length(uSwing)));`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec4 vPaint; varying vec3 vRest, vRestN; uniform vec3 uDye, uTrim; uniform float uRaw, uSparkle, uGlow, uTime, uFlash; uniform vec2 uRelief; ${weave ? "uniform sampler2D uWeave;" : ""}
+      varying vec4 vPaint; varying vec3 vRest, vRestN; uniform vec3 uDye, uTrim; uniform float uRaw, uSparkle, uGlow, uTime, uFlash; uniform vec2 uRelief, uFinish; ${weave ? "uniform sampler2D uWeave;" : ""}
       vec3 cellHash(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }`)
       .replace("#include <color_fragment>", `
         float trim=vPaint.y*(1.-uRaw), shade=clamp(vPaint.x,0.,1.25);
         vec3 cloth=mix(uDye,uTrim,trim)*mix(.42,1.,shade)*(.86+.14*shade);
         // Basting stitches show on a piece that has not met the sewing machine yet.
-        float dash=step(.5,fract(vRest.y*26.+vRest.x*26.))*smoothstep(.012,.006,abs(fract(atan(vRest.x,vRest.z)*1.2732)-.5)*.25);
-        cloth=mix(cloth,vec3(.72,.16,.20),dash*uRaw*.8);
+        if(uRaw>0.) {
+          float dash=step(.5,fract(vRest.y*26.+vRest.x*26.))*(1.-smoothstep(.006,.012,abs(fract(atan(vRest.x,vRest.z)*1.2732)-.5)*.25));
+          cloth=mix(cloth,vec3(.72,.16,.20),dash*uRaw*.8);
+        }
         diffuseColor.rgb=cloth;
         ${f.glass ? "float rim=pow(1.-abs(normalize(vNormal).z),2.); diffuseColor.a=clamp(opacity*(.5+rim*1.5)+trim*.8,0.,1.);" : ""}`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor,.22,trim*.8),.92,uRaw);")
@@ -153,6 +162,11 @@ export function couture(kind, assets, high) {
         roughnessFactor=mix(roughnessFactor,.18,seq*.7); metalnessFactor=mix(metalnessFactor,.55,seq*.6);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         float tw=pow(max(0.,sin(uTime*(1.2+h.x*2.6)+h.y*40.+dot(normalize(vViewPosition),facet)*22.)),24.)*step(.72,h.z);
+        // Broad satin rim and a thin colour shift replace three extra physical lobes.
+        float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+        vec3 silk=mix(uDye,vec3(1.),.35)*uFinish.x;
+        vec3 film=.5+.5*cos(vec3(0.,2.1,4.2)+edge*8.+uTime*.7);
+        totalEmissiveRadiance+=edge*edge*(silk*.35+film*uFinish.y*.33)*(1.-uRaw);
         totalEmissiveRadiance+=mix(uTrim,vec3(1.),.6)*tw*seq*mix(.35,1.6,fine)+uTrim*trim*uGlow+mix(uDye,vec3(1.),.4)*uFlash*(.25+.75*tw);`);
   };
   m.customProgramCacheKey = () => "starlight" + (high ? 1 : 0) + (weave ? 1 : 0) + (f.glass ? 1 : 0);
@@ -171,7 +185,6 @@ export function tint(m, kind, item = {}, mateDye = -1, prestige = 0) {
     if (dye >= 0) { if (kind === "wings" || kind === "cape") u.uDye.value.lerp(V2.set(DYES[dye].hex), kind === "cape" ? .85 : .5); else if (kind === "heels" || kind === "boots") u.uDye.value.lerp(V2.set(DYES[dye].hex), .55); else if (kind === "hat") u.uTrim.value.set(DYES[dye].hex); else if (kind === "tiara") u.uTrim.value.set(DYES[dye].mate); }
     u.uSparkle.value = .7 + prestige * .3;
   }
-  if (m.sheenColor) m.sheenColor.copy(u.uDye.value).lerp(V2.set("#ffffff"), .45);
   return m;
 }
 const V2 = new T.Color();
@@ -180,29 +193,51 @@ const V2 = new T.Color();
 export const SKIN = { celine: [.93, .71, .60], sora: [.90, .69, .54], amara: [.42, .235, .155], ren: [.80, .575, .43] };
 const HAIR = { celine: "#e0b878", sora: "#4d3569", amara: "#2c1a13", ren: "#22333a" };
 const HIDE = { gown: ["thighs", "shins", "torso"], suit: ["thighs", "shins", "upperarms", "forearms", "torso"], cyber: ["thighs", "shins", "upperarms", "forearms", "shoulders", "torso"], mini: ["torso"], studio_a: ["thighs", "shins", "upperarms", "forearms", "torso", "shoulders"], studio_b: ["thighs", "shins", "upperarms", "forearms", "torso", "shoulders"] };
-const PARTS = ["shoulders", "upperarms", "forearms", "hands", "thighs", "shins", "feet"];
+const BODY = ["shoulders", "upperarms", "forearms", "hands", "thighs", "shins", "feet", "bodice"];
 
 /** A posable, dressable person. `stylist` wears studio clothes, otherwise a runway muse. */
 export class Figure {
   constructor(who, { assets = null, high = true, stylist = null } = {}) {
     this.who = SKIN[who] ? who : "celine"; this.assets = assets?.figure ? assets : null; this.high = high; this.group = new T.Group(); this.group.name = stylist ? "stylist" : "muse";
     this.rig = new Rig(); this.group.add(this.rig.bones[0]); this.worn = {}; this.meshes = {}; this.swing = new T.Vector3(); this.last = null; this.hidden = "";
-    const Skin = high ? T.MeshPhysicalMaterial : T.MeshStandardMaterial, tone = SKIN[this.who];
-    this.skin = new Skin({ roughness: .52 }); this.skin.color.setRGB(...tone, T.SRGBColorSpace);
-    if (high) Object.assign(this.skin, { sheen: .35, sheenRoughness: .5, clearcoat: .08, clearcoatRoughness: .5 }), this.skin.sheenColor.set("#ffb9a0");
+    this.skin = new T.MeshStandardMaterial({ roughness: .49 }); this.skin.color.setRGB(...SKIN[this.who], T.SRGBColorSpace);
+    this.walk = stride(0);
+    this.cache = Object.create(null);
     this.suit = couture("suitbody", null, high); this.suit.userData.u.uDye.value.set("#6f6480"); this.suit.userData.u.uSparkle.value = 0;
     if (this.assets) {
       const face = this.skin.clone(); face.color.set("#ffffff"); face.map = copyTexture(assets.textures[this.who + "_face"]); face.map.flipY = false;
-      const scalp = { value: new T.Color(HAIR[this.who]).multiplyScalar(.45) }; face.onBeforeCompile = (s) => { s.uniforms.uScalp = scalp; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 paint; varying float vScalp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvScalp=paint.y;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vScalp; uniform vec3 uScalp;").replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,uScalp,vScalp);").replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif(vMapUv.y>.848) roughnessFactor=.06;"); }; face.customProgramCacheKey = () => "starlightface";
-      const hair = new T.MeshStandardMaterial({ map: copyTexture(assets.textures[this.who + "_hair"]), roughness: .58, envMapIntensity: .6, side: T.DoubleSide, alphaTest: .32, alphaToCoverage: high }); hair.map.flipY = false;
-      this.add("face", assets.figure[this.who + "_head"], face); this.add("hair", assets.figure[this.who + "_hair"], hair);
-    } else for (const [k, list] of Object.entries(standIn(this.who))) this.pin(k, list, k === "suit" ? this.suit : k === "hair" ? new T.MeshStandardMaterial({ color: HAIR[this.who], roughness: .4 }) : k === "eyes" ? new T.MeshStandardMaterial({ color: "#1b1420", roughness: .1 }) : k === "lips" ? new T.MeshStandardMaterial({ color: "#c2405a", roughness: .3 }) : this.skin);
+      const scalp = { value: new T.Color(HAIR[this.who]).multiplyScalar(.45) };
+      face.onBeforeCompile = shader => {
+        shader.uniforms.uScalp = scalp;
+        shader.uniforms.uSkin = { value: this.skin.color };
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 paint; varying float vScalp;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvScalp=paint.y;");
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying float vScalp; uniform vec3 uScalp, uSkin;")
+          .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb=vMapUv.x<0.?uSkin:mix(diffuseColor.rgb,uScalp,vScalp);")
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif(vMapUv.y>.848) roughnessFactor=.06;");
+      };
+      face.customProgramCacheKey = () => "starlightface";
+      const hair = new T.MeshStandardMaterial({ map: copyTexture(assets.textures[this.who + "_hair"]), roughness: .58, envMapIntensity: .6, side: T.DoubleSide, alphaTest: .32, alphaToCoverage: false }); hair.map.flipY = false;
+      this.add("hair", assets.figure[this.who + "_hair"], hair);
+      // One skinned draw. Change only the visible index ranges on wardrobe swaps.
+      const head = assets.figure[this.who + "_head"];
+      const pieces = [head, ...BODY.map(p => assets.figure["body_" + p])];
+      const body = mergeGeometries(pieces, true);
+      for (let i = head.attributes.position.count; i < body.attributes.uv.count; i++) body.attributes.uv.setXY(i, -1, 0);
+      const indices = body.index.array.slice();
+      this.parts = body.groups.map(({ start, count }) => indices.subarray(start, start + count));
+      body.clearGroups();
+      body.index.setUsage(T.DynamicDrawUsage);
+      this.add("body", body, face);
+    } else for (const [k, list] of Object.entries(standIn(this.who))) this.pin(k, list, k === "lining" ? this.suit : k === "hair" ? new T.MeshStandardMaterial({ color: HAIR[this.who], roughness: .4 }) : k === "eyes" ? new T.MeshStandardMaterial({ color: "#1b1420", roughness: .1 }) : k === "lips" ? new T.MeshStandardMaterial({ color: "#c2405a", roughness: .3 }) : this.skin);
     if (stylist) { this.wear(stylist.outfit, { q: 1, d: -1 }); this.wear("booties", {}); const u = this.worn[stylist.outfit].userData.u; u.uDye.value.set(stylist.accent ?? "#ff4f9a").lerp(new T.Color("#2a2030"), .18); u.uTrim.value.set("#fff0dc"); this.worn.booties.userData.u.uDye.value.set("#2a2230"); this.worn.booties.userData.u.uTrim.value.set(GOLD); this.rig.bones[BONE.head].scale.setScalar(1.22); this.group.scale.setScalar(.80); }
     this.body();
   }
   add(key, geometry, material) {
     this.drop(key); if (!geometry) return null;
-    const m = new T.SkinnedMesh(geometry.clone(), material); m.name = key; m.bind(this.rig.skeleton, new T.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); this.meshes[key] = [m]; return m;
+    const m = new T.SkinnedMesh(geometry, material); m.name = key; m.bind(this.rig.skeleton, new T.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = material.transparent ? 2 : -3; this.group.add(m); this.meshes[key] = [m]; return m;
   }
   pin(key, parts, material) { // Generated parts ride single bones.
     this.drop(key); this.meshes[key] = parts.map(([bone, g]) => { const m = new T.Mesh(g, material), at = REST[BONE[bone]].at; m.position.set(-at[0], -at[1], -at[2]); m.castShadow = m.receiveShadow = true; m.name = key; this.rig.bones[BONE[bone]].add(m); return m; });
@@ -210,31 +245,50 @@ export class Figure {
   drop(key) { for (const m of this.meshes[key] ?? []) { m.removeFromParent(); m.geometry.dispose(); } delete this.meshes[key]; }
   body() {
     if (!this.assets) return;
-    const outfit = this.worn.gown ? "gown" : ["suit", "cyber", "mini", "studio_a", "studio_b"].find((k) => this.worn[k]), hide = [...(HIDE[outfit] ?? []), ...(this.worn.boots || this.worn.booties ? ["feet"] : [])], key = hide.join();
-    if (key === this.hidden && this.meshes.body) return;
-    this.hidden = key; const g = [...PARTS.filter((p) => !hide.includes(p)), ...(outfit === "gown" || outfit === "mini" ? ["bodice"] : [])].map((p) => this.assets.figure["body_" + p]);
-    const merged = mergeGeometries(g); this.add("body", merged, this.skin); merged.dispose(); if (hide.includes("torso")) this.drop("torso"); else this.add("torso", this.assets.figure.body_torso, this.suit);
+    const outfit = this.worn.gown ? "gown" : this.worn.suit ? "suit" : this.worn.cyber ? "cyber" : this.worn.mini ? "mini" : this.worn.studio_a ? "studio_a" : this.worn.studio_b ? "studio_b" : "";
+    const boots = !!(this.worn.boots || this.worn.booties);
+    if (this.hidden === outfit && this.boots === boots) return;
+    this.hidden = outfit; this.boots = boots;
+    const body = this.meshes.body[0].geometry, hide = HIDE[outfit];
+    let count = this.parts[0].length;
+    for (let i = 0; i < BODY.length; i++) {
+      const name = BODY[i], part = this.parts[i + 1];
+      if (hide?.includes(name) || (name === "feet" && boots)) continue;
+      if (name === "bodice" && outfit !== "gown" && outfit !== "mini") continue;
+      body.index.array.set(part, count);
+      count += part.length;
+    }
+    body.setDrawRange(0, count); body.index.needsUpdate = true;
+    if (!outfit && !this.meshes.torso) this.add("torso", this.assets.figure.body_torso, this.suit);
+    if (this.meshes.torso) this.meshes.torso[0].visible = !outfit;
   }
   /** Puts a garment on, or restyles it when only its dye or stitching changed. */
   wear(kind, item, dye = -1, prestige = 0) {
     let m = this.worn[kind];
+    if (!m && this.cache[kind]) {
+      m = this.worn[kind] = this.cache[kind];
+      for (const mesh of this.meshes[kind]) mesh.visible = true;
+    }
     if (!m) { m = this.worn[kind] = couture(kind.startsWith("studio") ? "studio" : kind, this.assets, this.high); if (this.assets) this.add(kind, this.assets.figure[kind], m); else this.pin(kind, garment(kind), m); if (m.transparent) for (const q of this.meshes[kind]) { q.castShadow = false; q.renderOrder = 2; } }
     if (PIECES[kind]) tint(m, kind, item, dye, prestige); return m;
   }
-  strip(kind) { if (!this.worn[kind]) return; this.drop(kind); this.worn[kind].dispose(); delete this.worn[kind]; }
+  strip(kind) { if (!this.worn[kind]) return; this.cache[kind] = this.worn[kind]; for (const mesh of this.meshes[kind]) mesh.visible = false; delete this.worn[kind]; }
   dress(look, prestige = 0) {
-    const want = new Set([look.base?.k, look.back, look.head, look.neck, look.feet].filter(Boolean));
-    for (const k of Object.keys(this.worn)) if (PIECES[k] && !want.has(k)) this.strip(k);
-    for (const k of want) this.wear(k, k === look.base?.k ? look.base : {}, look.base?.d ?? -1, prestige);
+    const base = look.base?.k, dye = look.base?.d ?? -1;
+    for (const k in this.worn) {
+      if (PIECES[k] && k !== base && look[PIECES[k].slot] !== k) this.strip(k);
+    }
+    if (base) this.wear(base, look.base, dye, prestige);
+    for (const slot of SLOTS) if (look[slot]) this.wear(look[slot], look, dye, prestige);
     this.body();
   }
   /** Cloth trails behind real movement, in the figure's own frame. */
   sway(dt, spin = 0) {
     const p = this.group.position; if (this.last && dt > 0) { V.copy(p).sub(this.last).divideScalar(dt).clampLength(0, 6).applyQuaternion(Q.copy(this.group.quaternion).invert()).multiplyScalar(-.045); V.x += clamp(-spin * .012, -.16, .16); this.swing.lerp(V, Math.min(1, dt * 7)); }
-    (this.last ??= new T.Vector3()).copy(p); for (const m of Object.values(this.worn)) m.userData.u?.uSwing.value.copy(this.swing);
+    (this.last ??= new T.Vector3()).copy(p); for (const key in this.worn) this.worn[key].userData.u.uSwing.value.copy(this.swing);
   }
   dispose() { this.rig.skeleton.dispose(); }
-  flash(v) { for (const m of Object.values(this.worn)) if (m.userData.u) m.userData.u.uFlash.value = v; }
+  flash(v) { for (const key in this.worn) this.worn[key].userData.u.uFlash.value = v; }
 }
 
 // ---- generated stand-ins: used offline, in Node and for the exported model ------
@@ -255,7 +309,7 @@ function standIn(who) {
     skin: [["head", ball(.108, H[0], H[1], H[2], .90, 1.20, .98)], ["neck", geo(new T.CylinderGeometry(.040, .055, .18, 20), 1.94, 0, .015)], ["chest", lathe(TORSO.filter((p) => p[1] > 1.45))], ["hips", lathe(TORSO.filter((p) => p[1] < 1.5))],
       ...both((S) => ["arm" + S, limb("arm" + S, "fore" + S, .046, .036)]), ...both((S) => ["fore" + S, limb("fore" + S, "hand" + S, .035, .022)]), ...both((S, k) => ["hand" + S, ball(.034, k * .56, 1.395, .25, .8, 1.3, .6)]),
       ...both((S) => ["thigh" + S, limb("thigh" + S, "shin" + S, .082, .052)]), ...both((S) => ["shin" + S, limb("shin" + S, "foot" + S, .050, .028)]), ...both((S, k) => ["foot" + S, ball(.034, k * .212, .075, .055, 1, .9, 2.2)])],
-    suit: [["chest", lathe(TORSO.filter((p) => p[1] > 1.45 && p[1] < 1.75).map(([r, y]) => [r + .008, y]))], ["hips", lathe(TORSO.filter((p) => p[1] < 1.5).map(([r, y]) => [r + .009, y - .006]))], ...both((S) => ["thigh" + S, geo(limb("thigh" + S, "shin" + S, .098, .064).scale(1, .42, 1), REST[BONE["thigh" + S]].at[1] * .58 + .012, 0, 0)])],
+    lining: [["chest", lathe(TORSO.filter((p) => p[1] > 1.45 && p[1] < 1.75).map(([r, y]) => [r + .008, y]))], ["hips", lathe(TORSO.filter((p) => p[1] < 1.5).map(([r, y]) => [r + .009, y - .006]))], ...both((S) => ["thigh" + S, geo(limb("thigh" + S, "shin" + S, .098, .064).scale(1, .42, 1), REST[BONE["thigh" + S]].at[1] * .58 + .012, 0, 0)])],
     hair: hair.map((g) => ["head", g]), eyes: both((S, k) => ["head", ball(.0125, k * .036, H[1] + .012, H[2] + .098, 1.2, .75, .5)]), lips: [["head", ball(.013, 0, H[1] - .055, H[2] + .101, 1.5, .55, .5)]],
   };
 }

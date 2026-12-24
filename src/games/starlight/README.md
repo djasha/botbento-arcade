@@ -9,10 +9,14 @@ A co-op fashion atelier and catwalk show for two. Each of three rounds gives bot
 | Solo or online | WASD, arrows or stick | Space / A | Shift / B |
 | Local player 1 | WASD | F | G |
 | Local player 2 | Arrows | N | M |
+| Controllers 1 and 2 | Left stick or D-pad | A / RT | B / LT |
+| Wave 0 touch | Stick | Style / Pose | Tailor / Twirl |
 
-**Backstage.** Action picks up, places and dresses. Alt works on what you carry: hold it at the sewing machine and let go inside the gold band for a couture finish, or tap it at the dye fountain to step through six dyes. Anywhere else, Alt tosses your garment to your partner, or dashes when your hands are empty. The styling table holds three pieces.
+The controller labels above use the Xbox layout. The in-game prompts follow the connected controller family. On a shared touchscreen, player two uses keys or a controller.
 
-**Catwalk.** Cues slide toward the ring. Tilt for the four directions, press Action for a Signature Pose and Alt for a Twirl. Steer into the drifting spotlight for extra hype. The large last cue is the Duo Finale.
+**Backstage.** Action picks up, places and dresses. Alt works on what you carry: hold it at the sewing machine and let go inside the gold band for a couture finish, or tap it at the dye fountain to step through six dyes. Elsewhere, Alt passes your garment to a free teammate in co-op. It dashes when no pass is possible. The styling table holds three pieces.
+
+**Catwalk.** Cues slide toward the ring. Tilt for the four directions, press Action for a Signature Pose and Alt for a Twirl. Steer into the drifting spotlight for extra hype. Press Action on the large last cue for the Duo Finale.
 
 ## Scoring
 
@@ -29,11 +33,16 @@ A co-op fashion atelier and catwalk show for two. Each of three rounds gives bot
 | `wardrobe.js` | Garments, dyes, themes and scoring rules |
 | `index.js` | Game entry: poses, cameras and events turned into effects |
 | `models.js` | Skeleton, poses, couture material, generated stand-ins and `createAsset` |
-| `world.js` | The three venues, crowd, reflections, lights and post-processing |
+| `world.js` | The three venues, crowd, instanced lights and particles |
+| `pipeline.js` | Atelier colour and depth cache, runway reflections, bloom and colour grade |
 | `hud.js`, `audio.js` | Overlay, and the synthesised music and effects |
 | `assets.js` | Loads the baked set from `public/starlight/` |
 
 The simulation uses only `+ - * /` and `Math.sqrt` on game values, so two devices given the same inputs stay identical to the last bit. A `null` input hands that stylist to the AI until inputs return. `coopMode`, `subMode`, `localSlot`, `stageId`, `character` and `partner` (or `opponent`) come in through `options`; the venue is only a look and never changes a score.
+
+The Wave 0 shell supplies a zero-based local slot for camera, feedback and HUD only. Both peers evaluate the same P1/P2 order and share a seed and difficulty. Style-Off reports winner 0 or 1, or null for a draw. `stageId` takes precedence over `stage`. Accent and rumble follow the local seat. Quality controls the HDR pass and effects density. Reduced motion disables camera sweeps, flashes and particles.
+
+Rendering samples the previous and current simulation ticks using the shell’s fractional `alpha`. The stationary atelier is drawn once with overscan and depth for occlusion. The stylists, models, handoffs and workstations stay live. High quality uses an approximate screen-space reflection of visible runway subjects. Both scenes within a venue and the wardrobe are warmed at game creation.
 
 Without the baked files, as in Node or the single-file offline edition, the game draws generated stand-ins and plays the same.
 
@@ -51,11 +60,19 @@ blender -b --factory-startup --python-exit-code 3 -P scripts/starlight/bake.py -
 
 ## Check
 
+[Read the fixed-resolution measurements for all three venues.](PERFORMANCE.md)
+
 ```sh
 node --test src/games/starlight/starlight.test.mjs
-node scripts/starlight/starlight-chrome.mjs --out /tmp/starlight
+node scripts/starlight/starlight-chrome.mjs --audio --check-budget --no-fps --out /tmp/starlight
+node scripts/starlight/starlight-chrome.mjs --baseline --fixed --uncapped --only atelier,dressing,strut,pose,finale --out /tmp/starlight-before
+node scripts/starlight/starlight-chrome.mjs --fixed --uncapped --audio --check-budget --out /tmp/starlight-after
 ```
 
-The browser check needs Playwright (`PLAYWRIGHT_PATH` when it is installed elsewhere). It plays a full round in each venue, saves pictures, measures frame rate, and fails on any console or WebGL error. `--venue`, `--mode`, `--versus`, `--slot`, `--size`, `--quality low` and `--touch` narrow it down.
+Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with 45 or more calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
+
+`--baseline` serves the original game from commit `170b0e4` through the same harness. `--fixed` disables adaptive resolution. `--uncapped` requests uncapped animation frames. A one-pixel GPU readback synchronizes each frame. For each nine-second sample, `settled`, `meanMs` and `p95ms` cover the last three seconds. Peaks cover the whole sample and count all passes. The transition probe measures 75 consecutive frames across the curtain cut and catwalk start.
+
+With Wave 0 integrated, run `node scripts/starlight/lockstep.mjs`. On the original game branch, pass the path to Wave 0’s `src` directory as the first argument. The script delivers delayed packets in both directions, compares equal-tick peer states and verifies final results in both modes. Set `STARLIGHT_CONTROLS` to Wave 0’s `controls.js` path to exercise that input adapter in the Node suite.
 
 See [CREDITS.md](CREDITS.md) for third-party art.

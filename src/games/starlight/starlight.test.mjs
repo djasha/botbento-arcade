@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { inspectGlb } from "../../../scripts/pack.mjs";
@@ -41,7 +42,7 @@ function press(sim, slot, where, button) {
 const settle = (sim, n) => { for (let i = 0; i < n; i++) sim.update(DT, IDLE, IDLE); };
 
 test("meta carries the co-op contract", () => {
-  assert.equal(meta.coop.kind, "coop-versus"); assert.equal(meta.coop.onlineLockstep, true); assert.equal(meta.coop.supportsVersus, true);
+  assert.equal(meta.coop.kind, "coop"); assert.equal(meta.coop.camera, "shared"); assert.equal(meta.coop.triggers, "buttons"); assert.equal(meta.coop.onlineLockstep, true); assert.equal(meta.coop.supportsVersus, true);
   assert.deepEqual(STAGES, ["grand-atelier", "shibuya-prism", "riviera-terrace"]);
   assert.deepEqual(meta.coop.characters.map((c) => c.id), ["celine", "sora", "amara", "ren"]);
 });
@@ -171,7 +172,7 @@ test("the solo co-stylist dresses and poses unaided, and carries an idle player"
 
 test("Style-Off keeps the wardrobes apart and names one winner", () => {
   const { sim, result } = show({ coopMode: "local2p", subMode: "versus" }, (s) => [pad(botPolicy(s, 1, 0), s.players[0]), pad(botPolicy(s, .1, 1), s.players[1])]);
-  assert.equal(result.winner, 1); assert.ok(result.scores[0] > result.scores[1]); assert.equal(sim.state.harmonies, 0); assert.equal(sim.state.team, 0);
+  assert.equal(result.winner, 0); assert.ok(result.scores[0] > result.scores[1]); assert.equal(sim.state.harmonies, 0); assert.equal(sim.state.team, 0);
 });
 
 test("the full game plays a scored show in all three venues without a DOM", async () => {
@@ -185,4 +186,162 @@ test("the full game plays a scored show in all three venues without a DOM", asyn
     assert.equal(game.inspect().results.length, ROUNDS); game.reset(); assert.equal(game.status().score, 0); assert.equal(game.status().progress, 0); game.dispose(); game.dispose(); return end;
   });
   assert.deepEqual(totals[1], totals[0]); assert.deepEqual(totals[2], totals[0], "the venue never changes the score"); assert.ok(totals[0].score > 5000);
+});
+
+test("half ticks move stylists, airborne garments, hips, follow lights and camera without touching lockstep", () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1.6);
+  const game = createGame({ scene, camera, options: { coopMode: "local2p" } }), s = game.inspect();
+  const stylist = scene.getObjectByName("stylist"), muse = scene.getObjectByName("muse");
+  const step = (a = IDLE, b = IDLE) => game.update(DT, a, b);
+  const draw = alpha => game.render(DT / 2, "play", alpha);
+  while (s.phase !== "atelier") step();
+  const p = s.players[0], start = p.x;
+  step({ x: -1, y: 0 }); draw(0);
+  assert.equal(stylist.position.x, start);
+  draw(.5); assert.ok(Math.abs(stylist.position.x - (start + p.x) / 2) < 1e-8);
+  const spin = muse.rotation.y;
+  draw(1); assert.equal(stylist.position.x, p.x); assert.notEqual(muse.rotation.y, spin);
+  p.item = { k: "mini", d: 1, q: 2 };
+  step({ ...IDLE, alt: true, altPressed: true }); step(); draw(0);
+  const flight = scene.children[0].children.find(o => o.visible && o.position.y > 1.25 && o.children[0]?.userData.material);
+  assert.ok(flight); const x = flight.position.x;
+  draw(.5); assert.ok(flight.position.x > x);
+  while (s.phase !== "catwalk" || s.t < 320) step();
+  step({ x: 1, y: 0 }); draw(0);
+  const z = muse.position.z, lane = muse.position.x, hip = muse.getObjectByName("hips").quaternion.clone();
+  const lights = scene.getObjectByName("Runway spots"), spot = lights.instanceMatrix.array.slice();
+  const eye = camera.position.clone(), snapshot = JSON.stringify(s);
+  draw(.5);
+  assert.ok(muse.position.z > z && muse.position.x > lane);
+  assert.ok(!hip.equals(muse.getObjectByName("hips").quaternion));
+  assert.notDeepEqual(spot, lights.instanceMatrix.array);
+  assert.ok(!eye.equals(camera.position));
+  const half = muse.position.z;
+  draw(1); assert.ok(Math.abs(half - (z + muse.position.z) / 2) < 1e-8);
+  assert.equal(JSON.stringify(s), snapshot);
+  const frozen = camera.position.clone(); game.render(.05, "paused"); assert.ok(frozen.equals(camera.position));
+  game.dispose();
+});
+
+test("stage aliases, cast, accent, difficulty, quality, reduced motion and online feedback follow options", () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1.6), buzz = [];
+  const game = createGame({ scene, camera, options: {
+    stage: { id: "shibuya-prism" }, character: { id: "ren" }, partner: "amara", accent: "#abcdef",
+    difficulty: "expert", quality: "low", reducedMotion: true, coopMode: "online2p", localSlot: 1,
+    subMode: "versus", rumble: slot => buzz.push(slot),
+  } });
+  const s = game.inspect(), [first, second] = scene.getObjectsByProperty("name", "stylist");
+  const particles = root => root.getObjectsByProperty("isMesh", true).find(m => m.geometry.attributes.born);
+  assert.equal(particles(scene).geometry.instanceCount, 360);
+  assert.equal(particles(scene).visible, false);
+  assert.equal(scene.background.getHexString(), "0b0718");
+  assert.equal(s.versus, true); assert.deepEqual(s.window, [4, 9, 15]);
+  assert.ok(first.getObjectByName("studio_b") && second.getObjectByName("studio_b"));
+  assert.ok(second.getObjectByName("studio_b").material.userData.u.uDye.value.equals(new T.Color("#abcdef").lerp(new T.Color("#2a2030"), .18)));
+  assert.equal(scene.getObjectsByProperty("name", "Runway spots")[0].isInstancedMesh, true);
+  const ready = camera.position.clone(); game.render(.05, "ready"); assert.ok(ready.equals(camera.position));
+  while (s.phase !== "catwalk") game.update(DT, IDLE, IDLE);
+  while (s.t <= s.cues[0][0].t + s.window[2] + 1) game.update(DT, IDLE, IDLE);
+  assert.deepEqual(buzz, [1]);
+  game.dispose();
+  assert.equal(createSimulation({ difficulty: "bad" }).state.difficulty, "standard");
+  const otherScene = new T.Scene();
+  const other = createGame({ scene: otherScene, camera, rumble: () => assert.fail("rumble disabled"), options: { stageId: "riviera-terrace", stage: "grand-atelier", rumble: false } });
+  assert.equal(otherScene.background.getHexString(), "e98a66");
+  assert.equal(particles(otherScene).geometry.instanceCount, 900);
+  assert.equal(particles(otherScene).visible, true);
+  const state = other.inspect();
+  while (state.phase !== "atelier") other.update(DT, IDLE);
+  assert.equal(state.players[1].ai, true);
+  while (state.phase !== "catwalk") other.update(DT, IDLE);
+  while (!state.players[0].hits.length) other.update(DT, IDLE);
+  other.dispose();
+});
+
+test("Arcade input separates split keys, touch, and two gamepads", async t => {
+  const { controls } = await import(process.env.STARLIGHT_CONTROLS
+    ? pathToFileURL(process.env.STARLIGHT_CONTROLS) : "../../controls.js");
+  const win = new EventTarget(), pad = new EventTarget(), abort = new AbortController();
+  const pads = [], original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  globalThis.window = win;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => pads } });
+  t.after(() => {
+    abort.abort(); delete globalThis.window;
+    if (original) Object.defineProperty(globalThis, "navigator", original); else delete globalThis.navigator;
+  });
+  const input = controls({ pad, signal: abort.signal, playing: () => true, overlay: () => false, triggers: meta.coop.triggers });
+  input.setSplit2p(true);
+  const sample = () => [input.sample(), input.sampleP2()].map(n => [n.x, n.y, n.pressed, n.altPressed]);
+  const press = code => win.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+  for (const k of ["KeyW", "KeyF", "ArrowLeft", "KeyM"]) press(k);
+  assert.deepEqual(sample(), [[0, 1, true, false], [-1, 0, false, true]]);
+  input.clear(); press("KeyG"); press("KeyN");
+  assert.deepEqual(sample(), [[0, 0, false, true], [0, 0, true, false]]);
+  input.clear();
+  const touch = (id, pointerId) => {
+    const el = { id, dataset: { input: id }, setPointerCapture() {}, firstElementChild: { style: {} },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 60, height: 60 }) };
+    pad.closest = () => el;
+    pad.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId, clientX: 60, clientY: 0, button: 0 }));
+  };
+  touch("stick", 1); touch("action", 2);
+  assert.deepEqual(sample(), [[1, 1, true, false], [0, 0, false, false]]);
+  pad.dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 1 }));
+  touch("alt", 3);
+  assert.deepEqual(sample(), [[0, 0, false, true], [0, 0, false, false]]);
+  input.clear();
+  for (let i = 0; i < 2; i++) pads.push({ axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) });
+  sample();
+  pads[0].axes[0] = 1; pads[1].axes[1] = -1;
+  pads[0].buttons[0].pressed = pads[1].buttons[1].pressed = true;
+  assert.deepEqual(sample(), [[1, 0, true, false], [0, 1, false, true]]);
+  assert.deepEqual(sample(), [[1, 0, false, false], [0, 1, false, false]]);
+  pads[0].buttons[0].pressed = pads[1].buttons[1].pressed = false;
+  pads[0].buttons[6].pressed = pads[1].buttons[7].pressed = true;
+  assert.deepEqual(sample(), [[1, 0, false, true], [0, 1, true, false]]);
+});
+
+test("Arcade mute, pause, resume and disposal gate the score and all effect buses", async t => {
+  const { createAudio } = await import("./audio.js");
+  const win = globalThis.window = new EventTarget();
+  t.after(() => { delete globalThis.window; });
+  let ctx, enabled = false, starts = 0, closes = 0;
+  function param() {
+    return { value: 0, cancelScheduledValues() {}, setValueAtTime(v) { this.value = v; },
+      setTargetAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  }
+  function node() {
+    return { gain: param(), threshold: param(), ratio: param(), frequency: param(), Q: param(),
+      connect(next) { return next; }, start() { starts++; }, stop() {} };
+  }
+  win.AudioContext = class {
+    constructor() { ctx = this; this.state = "suspended"; this.sampleRate = 8000; this.currentTime = 0; this.destination = {}; }
+    createDynamicsCompressor = node;
+    createWaveShaper() { return this.ceiling = node(); }
+    createGain() { const n = node(); this.main ??= n; return n; }
+    createOscillator = node;
+    createBiquadFilter = node;
+    createBufferSource = node;
+    createBuffer() { return { getChannelData: () => new Float32Array(32) }; }
+    async suspend() { this.state = "suspended"; }
+    async resume() { this.state = "running"; }
+    async close() { this.state = "closed"; closes++; }
+  };
+  const a = createAudio("grand-atelier", () => enabled);
+  const s = { phase: "catwalk", t: 0, players: [{ hype: 40 }, { hype: 90 }] };
+  a.tick(s, 0); assert.equal(ctx, undefined);
+  enabled = true; win.dispatchEvent(new Event("pointerdown")); a.tick(s, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.state, "running"); assert.ok(starts > 3);
+  assert.equal(ctx.ceiling.curve.at(-1), 1); assert.ok(ctx.main.gain.value < 1);
+  a.event({ t: "harmony" }); const before = starts;
+  s.t = 30; a.tick(s, 0); assert.ok(starts > before, "applause leaves the beat intact");
+  a.quiet(); assert.equal(ctx.state, "suspended"); assert.equal(ctx.main.gain.value, 0);
+  const paused = starts; a.event({ t: "hit", grade: 3 }); assert.equal(starts, paused);
+  a.tick(s, 0); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.state, "running");
+  enabled = false; a.tick(s, 0); assert.equal(ctx.state, "suspended");
+  a.dispose(); a.dispose(); enabled = true;
+  win.dispatchEvent(new Event("keydown")); a.tick(s, 0);
+  assert.equal(ctx.state, "closed"); assert.equal(closes, 1);
 });

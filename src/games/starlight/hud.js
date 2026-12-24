@@ -1,6 +1,7 @@
 // The show's own overlay: theme recipe, look cards, station prompts, pose track and
 // judges. It sits beside the canvas, never takes input and is removed on dispose.
-import { FINALE_AT, LENGTH, ROUNDS, STATIONS } from "./sim.js";
+import { padBadge, readPad } from "../../gamepad.js";
+import { LENGTH, ROUNDS, STATIONS } from "./sim.js";
 import { DYES, JUDGES, PIECES, SLOTS, THEMES, scoreLook } from "./wardrobe.js";
 
 const G = {
@@ -21,60 +22,137 @@ const CSS = `.slr{position:absolute;inset:0;pointer-events:none;z-index:1;font:6
 .slr .bar{height:6px;border-radius:4px;background:#ffffff22;margin:6px 0 8px;overflow:hidden}.slr .bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,var(--c),#ffe6a8);transition:transform .25s}.slr .slots{display:flex;gap:5px}.slr .slots span{flex:1;aspect-ratio:1;border-radius:9px;display:grid;place-items:center;font-size:21px;background:#ffffff12;color:#ffffff59;position:relative}.slr .slots .on{background:color-mix(in srgb,var(--c) 45%,#241630);color:#fff}.slr .slots .off{background:#6b4a2c;color:#ffe1b8}.slr .slots u{position:absolute;right:3px;bottom:3px;width:9px;height:9px;border-radius:50%;border:1.5px solid #fff}.slr .slots s{position:absolute;left:3px;top:2px;font-size:10px;text-decoration:none;color:#ffe39c}
 .slr .tip{position:absolute;left:0;top:0;padding:6px 11px 6px 7px;border-radius:12px;background:#1a1022e8;border:1.5px solid var(--c);display:flex;gap:7px;align-items:center;white-space:nowrap;will-change:transform}.slr .tip kbd{font:700 12px/1 system-ui,sans-serif;padding:5px 7px;border-radius:6px;background:var(--c);color:#170d1f;min-width:22px;text-align:center}.slr .gauge{width:118px;height:13px;border-radius:8px;background:#ffffff2b;position:relative;overflow:hidden}.slr .gauge u{position:absolute;top:0;bottom:0;background:#ffd36a}.slr .gauge i{position:absolute;top:-2px;bottom:-2px;width:4px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #1a1022}
 .slr .say{position:absolute;left:50%;top:31%;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 18px #000a,0 0 3px #000;opacity:0}.slr .say.go{animation:slr-say var(--t,1.7s) cubic-bezier(.2,.9,.3,1) both}.slr .say b{display:block;font:600 clamp(30px,5.4vw,62px)/1.02 Georgia,"Times New Roman",serif;color:#fff3d8}.slr .say small{font-size:clamp(14px,1.8vw,19px);color:#ffe9f3}@keyframes slr-say{0%{opacity:0;transform:translate(-50%,-30%) scale(.92)}12%,78%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,-62%)}}
-.slr .track{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(max(16px,env(safe-area-inset-bottom)) + var(--lift,0px));width:min(760px,94vw);padding:10px 12px;overflow:hidden}.slr .lane{position:relative;height:54px;border-radius:12px;background:#ffffff0f;overflow:hidden}.slr .lane p i{font-style:normal}.slr .lane+.lane{margin-top:7px}.slr .lane.l{--c:var(--a)}.slr .lane.r{--c:var(--b)}.slr .ring{position:absolute;left:84px;top:4px;width:46px;height:46px;margin-left:-23px;border-radius:50%;border:3px solid var(--c);background:#0006}.slr .ring.hit{animation:slr-hit .35s ease-out}@keyframes slr-hit{0%{transform:scale(1.4);background:var(--c)}100%{transform:scale(1)}}.slr .cue{position:absolute;left:0;top:7px;width:40px;height:40px;margin-left:-20px;border-radius:50%;display:grid;place-items:center;font-size:24px;background:var(--c);color:#170d1f;will-change:transform}.slr .cue.big{background:#ffe08a;box-shadow:0 0 0 3px #fff}.slr .cue.g0{background:#5a4a62;color:#ffffff80}.slr .lane p{position:absolute;right:0;top:0;height:100%;width:var(--note,196px);margin:0;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#2b2036;z-index:1;white-space:nowrap}.slr .lane p b{font-size:17px;color:#ffe7b0}
+.slr .track{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(max(16px,env(safe-area-inset-bottom)) + var(--lift,0px));width:min(760px,94vw);padding:10px 12px;overflow:hidden}.slr .lane{position:relative;height:54px;border-radius:12px;background:#ffffff0f;overflow:hidden}.slr .lane p i{font-style:normal}.slr .lane+.lane{margin-top:7px}.slr .lane.l{--c:var(--a)}.slr .lane.r{--c:var(--b)}.slr .ring{position:absolute;left:84px;top:4px;width:46px;height:46px;margin-left:-23px;border-radius:50%;border:3px solid var(--c);background:#0006}.slr .ring.due{box-shadow:0 0 14px var(--c),inset 0 0 8px var(--c);border-color:#fff}.slr .ring.hit{animation:slr-hit .35s ease-out}@keyframes slr-hit{0%{transform:scale(1.4);background:var(--c)}100%{transform:scale(1)}}.slr .cue{position:absolute;left:0;top:7px;width:40px;height:40px;margin-left:-20px;border-radius:50%;display:grid;place-items:center;font-size:24px;background:var(--c);color:#170d1f;will-change:transform}.slr .cue.big{background:#ffe08a;box-shadow:0 0 0 3px #fff}.slr .cue.g0{background:#5a4a62;color:#ffffff80}.slr .lane p{position:absolute;right:0;top:0;height:100%;width:var(--note,196px);margin:0;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#2b2036;z-index:1;white-space:nowrap}.slr .lane p b{font-size:17px;color:#ffe7b0}
 .slr .hype{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + var(--drop,58px));width:min(230px,31vw);padding:8px 12px}.slr .hype.l{left:max(14px,env(safe-area-inset-left));--c:var(--a)}.slr .hype.r{right:max(14px,env(safe-area-inset-right));--c:var(--b)}.slr .hype div:first-child{display:flex;justify-content:space-between}.slr .hype .bar{margin:6px 0 2px;height:9px}
 .slr .judges{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:14px;width:min(860px,95vw)}.slr .judges section{flex:1;padding:14px 16px;--c:var(--a)}.slr .judges section+section{--c:var(--b)}.slr .judges h3{margin:0 0 8px;font:600 20px/1.1 Georgia,serif;display:flex;justify-content:space-between}.slr .judges h3 span{font:700 17px system-ui,sans-serif;font-variant-numeric:tabular-nums}.slr .judges dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;align-items:center}.slr .judges dt{color:#f3dfeb}.slr .judges dd{margin:0;display:flex;gap:3px;font-size:21px;color:#ffffff30;justify-content:flex-end}.slr .judges dd i{animation:slr-star .4s both;animation-delay:calc(var(--n)*.09s + .25s)}.slr .judges dd i.y{color:#ffd45e}@keyframes slr-star{0%{transform:scale(0)}70%{transform:scale(1.35)}100%{transform:scale(1)}}.slr .judges em{display:block;margin-top:8px;font-style:normal;color:#ffe7b0}
 @media (max-width:760px){.slr{font-size:12px}.slr .brief{gap:9px;padding:6px 11px 6px 7px}.slr .brief strong{font-size:15px}.slr .recipe{font-size:15px;gap:4px}.slr .look{width:min(168px,46vw);padding:7px 9px}.slr .slots{gap:3px}.slr .slots span{font-size:16px;border-radius:7px}.slr .lane{height:44px}.slr .ring{width:38px;height:38px;margin-left:-19px;top:3px;left:58px}.slr .cue{width:32px;height:32px;margin-left:-16px;top:6px;font-size:18px}.slr .lane{--note:112px}.slr .lane p{padding:0 7px}.slr .lane p i{display:none}.slr .judges{gap:8px}.slr .judges section{padding:10px}.slr .judges h3{font-size:15px}.slr .judges dd{font-size:15px;gap:1px}.slr .hype{width:38vw}.slr .tip{padding:4px 8px 4px 5px}}
+@media (max-aspect-ratio:3/4){.slr .say{top:19%;width:96%}.slr .judges{bottom:calc(12px + var(--lift,0px))}}
 @media (max-height:520px){.slr{--drop:4px}.slr .look{width:190px;padding:6px 9px}.slr .slots span{font-size:16px}.slr .lane{height:38px}.slr .lane+.lane{margin-top:4px}.slr .ring{width:32px;height:32px;top:3px;margin-left:-16px}.slr .cue{width:28px;height:28px;margin-left:-14px;top:5px;font-size:16px}.slr .judges section{padding:8px 12px}}
-@media (pointer:coarse){.slr{--lift:min(24vh,190px)}}@media (pointer:coarse) and (max-height:520px){.slr{--lift:0px}.slr .lane{--note:112px}.slr .lane p i{display:none}.slr .look{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + var(--drop,58px))}.slr .track{width:min(520px,58vw)}.slr .judges{width:min(620px,66vw)}}@media (prefers-reduced-motion:reduce){.slr *{animation-duration:.01s!important;transition:none!important}.slr .say.go{animation:none;opacity:1}}`;
+@media (pointer:coarse){.slr{--lift:min(24vh,190px)}}@media (pointer:coarse) and (max-height:520px){.slr{--lift:0px}.slr .lane{--note:112px}.slr .lane p i{display:none}.slr .look{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + var(--drop,58px))}.slr .track{width:min(520px,58vw)}.slr .judges{width:min(620px,66vw)}}.slr.reduce *{animation:none!important;transition:none!important}.slr.reduce .say.go{opacity:1}`;
 
-export function createHud(canvas, { names, accents, coopMode, versus, localSlot }) {
+// Reuse transform values for the moving cues and prompts on Typed OM browsers.
+function mover(node) {
+  if (!node.attributeStyleMap || !window.CSSTranslate || !window.CSSTransformValue)
+    return (x, y = 0) => { node.style.transform = `translate(${x}px,${y}px)`; };
+  const move = new CSSTranslate(window.CSS.px(0), window.CSS.px(0));
+  const transform = new CSSTransformValue([move]);
+  return (x, y = 0) => {
+    move.x.value = x; move.y.value = y;
+    node.attributeStyleMap.set("transform", transform);
+  };
+}
+
+export function createHud(canvas, { names, accents, coopMode, versus, localSlot, reducedMotion }) {
   const parent = canvas?.parentElement; if (typeof document === "undefined" || !parent?.append) return null;
-  const el = document.createElement("div"); el.className = "slr"; el.hidden = true; el.setAttribute("aria-hidden", "true"); el.style.setProperty("--a", accents[0]); el.style.setProperty("--b", accents[1] === accents[0] ? "#19c6e6" : accents[1]);
+  const el = document.createElement("div"); el.className = reducedMotion ? "slr reduce" : "slr"; el.hidden = true; el.setAttribute("aria-hidden", "true"); el.style.setProperty("--a", accents[0]); el.style.setProperty("--b", accents[1] === accents[0] ? "#19c6e6" : accents[1]);
   const look = (s) => `<div class="look card ${s}"><header><span></span><b></b></header><div class="bar"><i></i></div><div class="slots">${["base", ...SLOTS].map(() => "<span></span>").join("")}</div></div>`, lane = (s) => `<div class="lane ${s}"><div class="ring"></div><p><span></span><b></b></p></div>`, hype = (s) => `<div class="hype card ${s}"><div><span></span><b></b></div><div class="bar"><i></i></div></div>`;
   el.innerHTML = `<style>${CSS}</style><div class="brief card"><div class="clock"><b></b></div><div><strong></strong><div class="recipe"></div></div></div><div class="back">${look("l")}${look("r")}<div class="tip" style="--c:var(--a)"></div><div class="tip" style="--c:var(--b)"></div></div><div class="show">${hype("l")}${hype("r")}<div class="track card">${lane("l")}${lane("r")}</div></div><div class="judges"></div><div class="say"><b></b><small></small></div>`; parent.append(el);
   const $ = (q) => el.querySelector(q), $$ = (q) => [...el.querySelectorAll(q)], set = (n, k, v) => { if (n[k] !== v) n[k] = v; };
   const n = { brief: $(".brief"), clock: $(".clock"), sec: $(".clock b"), title: $(".brief strong"), recipe: $(".recipe"), back: $(".back"), show: $(".show"), judges: $(".judges"), say: $(".say"), looks: $$(".look"), tips: $$(".tip"), lanes: $$(".lane"), hypes: $$(".hype") };
-  const person = (i) => names[i] + (coopMode === "solo" && i === 1 ? " (AI)" : coopMode === "online2p" && i === localSlot ? " (you)" : ""); let themeKey = "", round = -1, cueNodes = [], track = {}, judged = null, drop = "", dropAt = 0; const tipText = ["", ""], lookKey = ["", ""];
-  const keys = (slot) => { const root = document.documentElement, pad = root.dataset.inputMode === "gamepad"; if (pad) return ["A", "B"]; if (coopMode === "local2p") return slot ? ["N", "M"] : ["F", "G"]; return matchMedia("(pointer:coarse)").matches ? ["A", "B"] : ["Space", "Shift"]; };
+  const person = (i) => names[i] + (coopMode === "solo" && i === 1 ? " (AI)" : coopMode === "online2p" && i === localSlot ? " (you)" : ""); let themeKey = "", round = -1, cueNodes = [], track = {}, judged = null, drop = "", dropAt = 0;
+  const moveTips = n.tips.map(mover);
+  const tipText = ["", ""], previous = [{}, {}], lastPrompt = [{}, {}], near = [0, 0, 0];
+  const keySets = { solo: ["Space", "Shift"], p1: ["F", "G"], p2: ["N", "M"], touch: ["Style", "Tailor"] };
+  const coarse = matchMedia("(pointer:coarse)");
+  const hypes = n.hypes.map((h, i) => {
+    h.querySelector("span").textContent = person(i);
+    return { number: h.querySelector("b"), bar: h.querySelector(".bar i"), ring: n.lanes[i].querySelector(".ring") };
+  });
+  let lastSec = -1, until = 0;
+  const pads = [null, null];
+  function refreshPads() {
+    for (let i = 0; i < 2; i++) {
+      const family = readPad(i)?.family;
+      pads[i] = family ? keySets[family] ??= [padBadge("action", family), padBadge("alt", family)] : null;
+    }
+  }
+  refreshPads();
+  window.addEventListener("gamepadconnected", refreshPads);
+  window.addEventListener("gamepaddisconnected", refreshPads);
+  function keys(slot) {
+    if (document.documentElement.dataset.inputMode === "gamepad" && pads[0])
+      return coopMode === "local2p" && slot ? pads[1] ?? pads[0] : pads[0];
+    if (coarse.matches && (coopMode !== "local2p" || !slot)) return keySets.touch;
+    return coopMode === "local2p" ? slot ? keySets.p2 : keySets.p1 : keySets.solo;
+  }
   const mine = (i) => coopMode === "local2p" || i === localSlot;
-  function say(title, small = "", secs = 1.7) { n.say.querySelector("b").textContent = title; n.say.querySelector("small").textContent = small; n.say.style.setProperty("--t", secs + "s"); n.say.classList.remove("go"); void n.say.offsetWidth; n.say.classList.add("go"); }
-  function prompt(s, p) {
-    const o = STATIONS[p.focus], [A, B] = keys(p.slot), item = p.item && PIECES[p.item.k], base = item?.slot === "base"; if (p.sew) return "sew"; if (!o) return "";
+  function say(title, small = "", secs = 1.7) { until = performance.now() + secs * 1000; n.say.querySelector("b").textContent = title; n.say.querySelector("small").textContent = small; n.say.style.setProperty("--t", secs + "s"); n.say.classList.remove("go"); void n.say.offsetWidth; n.say.classList.add("go"); }
+  function prompt(s, p, labels) {
+    const o = STATIONS[p.focus], [A, B] = labels, item = p.item && PIECES[p.item.k], base = item?.slot === "base"; if (p.sew) return "sew"; if (!o) return item && !versus && !s.players[1-p.slot].item && !s.flights.length ? `<kbd>${B}</kbd>Pass ${item.name}` : "";
     const k = (key, text) => `<kbd>${key}</kbd>${text}`;
     if (o.type === "rack" || o.type === "display") return k(A, p.item?.k === o.k ? "Put back" : (item ? "Swap for " : "") + PIECES[o.k].name); if (o.type === "sew") return base ? p.item.q === 2 ? "Couture finish done" : k(B, "Hold to stitch") : item ? "" : "Bring a garment to stitch"; if (o.type === "dye") return base ? k(B, p.item.d < 0 ? "Dip in dye" : `${DYES[p.item.d].name}. Next dye`) : item ? "" : "Bring a garment to dye";
-    if (o.type === "model") { const l = s.looks[o.slot]; return item ? k(A, `Dress ${versus ? "your look" : "look " + (o.slot + 1)}`) : l.base ? k(A, "Take garment off") : ""; } return item ? k(A, "Leave on table") : s.table.some(Boolean) ? k(A, "Pick up") : "";
+    if (o.type === "model") { const l = s.looks[o.slot]; return item ? k(A, `Dress ${versus ? "your look" : "look " + (o.slot + 1)}`) : l.base ? k(A, "Take garment off") : SLOTS.some(slot => l[slot]) ? k(A, "Take accessory off") : ""; } return item ? k(A, s.table.includes(null) ? "Leave on table" : "Swap on table") : s.table.some(Boolean) ? k(A, "Pick up") : "";
   }
   return {
     el, say,
-    update(s, project, mode) {
-      const on = mode === "play" || mode === "paused"; el.hidden = !on || s.phase === "ended"; if (!on) return; const th = THEMES[s.themes[s.round]], left = Math.max(0, LENGTH[s.phase] - s.t), back = s.phase === "atelier", show = s.phase === "catwalk", end = s.phase === "judging";
+    update(s, project, mode, tick = s.t) {
+      const on = mode === "play" || mode === "paused"; set(el, "hidden", !on || s.phase === "ended"); if (reducedMotion && until && performance.now() >= until) { until = 0; n.say.classList.remove("go"); } if (!on) return; const th = THEMES[s.themes[s.round]], left = Math.max(0, LENGTH[s.phase] - s.t), back = s.phase === "atelier", show = s.phase === "catwalk", end = s.phase === "judging";
       // Clear whatever bar the shell shows above us, measured now and then.
       if (performance.now() - dropAt > 900) { dropAt = performance.now(); const bar = parent.querySelector(".hudtop,.scorebar")?.getBoundingClientRect(), top = parent.getBoundingClientRect().top, wide = parent.clientWidth, v = (bar && bar.height && wide < 1100 ? Math.max(4, bar.bottom - top - 6) : 2) + "px"; if (v !== drop) el.style.setProperty("--drop", drop = v); }
-      n.brief.hidden = !back; n.back.hidden = !back; n.show.hidden = !show; n.judges.hidden = !end;
-      if (themeKey !== th.id + s.round) { themeKey = th.id + s.round; n.title.textContent = `${th.name}, look ${s.round + 1} of ${ROUNDS}`; n.recipe.innerHTML = th.bases.map(icon).join("") + "<em></em>" + th.dyes.map((d) => `<i style="background:${DYES[d].hex}"></i>`).join("") + "<em></em>" + SLOTS.map((k) => icon(th.wants[k])).join(""); }
-      if (back || s.phase === "intro") { set(n.sec, "textContent", String(back ? Math.ceil(left / 60) : 45)); n.clock.style.setProperty("--p", (back ? left / LENGTH.atelier * 100 : 100).toFixed(1) + "%"); n.clock.classList.toggle("hot", back && left < 600); }
-      let near = null; if (back) s.players.forEach((p, i) => {
-        const l = s.looks[i], score = scoreLook(l, th), key = JSON.stringify(l) + s.harmony, box = n.looks[i];
-        if (lookKey[i] !== key) { lookKey[i] = key; box.querySelector("span").textContent = versus ? person(i) : `Look ${i + 1}`; box.querySelector("b").textContent = score.total + (s.harmony ? " + Duo" : ""); box.querySelector(".bar i").style.transform = `scaleX(${score.total / 100})`; const b = l.base, cells = box.querySelectorAll(".slots span"); cells[0].className = b ? th.bases.includes(b.k) ? "on" : "off" : ""; cells[0].innerHTML = icon(b?.k ?? th.bases[i && !versus ? 1 : 0]) + (b?.d >= 0 ? `<u style="background:${DYES[b.d].hex}"></u>` : "") + (b?.q ? `<s>${b.q === 2 ? "★★" : "★"}</s>` : ""); SLOTS.forEach((k, j) => { cells[j + 1].className = l[k] ? l[k] === th.wants[k] ? "on" : "off" : ""; cells[j + 1].innerHTML = icon(l[k] ?? th.wants[k]); }); }
-        const tip = n.tips[i], text = mine(i) && !p.ai ? prompt(s, p) : ""; tip.hidden = !text; if (!text) return;
+      set(n.brief, "hidden", !back); set(n.back, "hidden", !back); set(n.show, "hidden", !show); set(n.judges, "hidden", !end);
+      if (themeKey !== th) { themeKey = th; n.title.textContent = `${th.name}, look ${s.round + 1} of ${ROUNDS}`; n.recipe.innerHTML = th.bases.map(icon).join("") + "<em></em>" + th.dyes.map((d) => `<i style="background:${DYES[d].hex}"></i>`).join("") + "<em></em>" + SLOTS.map((k) => icon(th.wants[k])).join(""); }
+      const sec = back ? Math.ceil(left / 60) : 45;
+      if (lastSec !== sec) {
+        lastSec = sec; n.sec.textContent = String(sec);
+        n.clock.style.setProperty("--p", (sec / 45 * 100).toFixed(1) + "%");
+        n.clock.classList.toggle("hot", sec <= 10);
+      }
+      let overlap = false;
+      if (back) for (let i = 0; i < 2; i++) {
+        const p = s.players[i], l = s.looks[i], prev = previous[i], box = n.looks[i];
+        if (prev.theme !== th || prev.base !== l.base || prev.head !== l.head || prev.neck !== l.neck ||
+            prev.feet !== l.feet || prev.back !== l.back || prev.harmony !== s.harmony) {
+          Object.assign(prev, l); prev.theme = th; prev.harmony = s.harmony;
+          const score = scoreLook(l, th);
+          box.querySelector("span").textContent = versus ? person(i) : `Look ${i + 1}`; box.querySelector("b").textContent = score.total + (s.harmony ? " + Duo" : ""); box.querySelector(".bar i").style.transform = `scaleX(${score.total / 100})`; const b = l.base, cells = box.querySelectorAll(".slots span"); cells[0].className = b ? th.bases.includes(b.k) ? "on" : "off" : ""; cells[0].innerHTML = icon(b?.k ?? th.bases[i && !versus ? 1 : 0]) + (b?.d >= 0 ? `<u style="background:${DYES[b.d].hex}"></u>` : "") + (b?.q ? `<s>${b.q === 2 ? "★★" : "★"}</s>` : ""); SLOTS.forEach((k, j) => { cells[j + 1].className = l[k] ? l[k] === th.wants[k] ? "on" : "off" : ""; cells[j + 1].innerHTML = icon(l[k] ?? th.wants[k]); }); }
+        const tip = n.tips[i], cache = lastPrompt[i], labels = keys(i);
+        if (cache.dirty || cache.focus !== p.focus || cache.item !== p.item || cache.sewing !== !!p.sew ||
+            cache.ai !== p.ai || cache.labels !== labels) {
+          cache.text = mine(i) && !p.ai ? prompt(s, p, labels) : "";
+          cache.focus = p.focus; cache.item = p.item; cache.sewing = !!p.sew;
+          cache.ai = p.ai; cache.labels = labels; cache.dirty = false;
+        }
+        const text = cache.text;
+        set(tip, "hidden", !text); if (!text) continue;
         if (text === "sew") { if (tipText[i] !== "sew") tip.innerHTML = `<div class="gauge"><u style="left:${s.gold[0] * 100}%;width:${(s.gold[1] - s.gold[0]) * 100}%"></u><i></i></div>Let go on gold`; tip.querySelector("i").style.left = `calc(${Math.min(100, p.sew)}% - 2px)`; } else if (tipText[i] !== text) tip.innerHTML = text; tipText[i] = text;
-        const [x, y] = project(p.x, 2.35, p.z), w = tip.offsetWidth; let left = Math.max(6, Math.min(parent.clientWidth - w - 6, x - w / 2)), top = Math.max(60, y - 30); if (near && Math.abs(top - near[1]) < 34 && left < near[0] + near[2] + 6 && left + w + 6 > near[0]) top = near[1] > 100 ? near[1] - 36 : near[1] + 36; near = [left, top, w]; tip.style.transform = `translate(${left.toFixed(1)}px,${top.toFixed(1)}px)`;
-      });
+        const [x, y] = project(i), w = tip.offsetWidth; let left = Math.max(6, Math.min(parent.clientWidth - w - 6, x - w / 2)), top = Math.max(60, y - 30); if (overlap && Math.abs(top - near[1]) < 34 && left < near[0] + near[2] + 6 && left + w + 6 > near[0]) top = near[1] > 100 ? near[1] - 36 : near[1] + 36; overlap = true; near[0] = left; near[1] = top; near[2] = w; moveTips[i](left, top);
+      }
+      if ((show || s.phase === "change") && round !== s.round) { round = s.round; for (const l of n.lanes) l.querySelectorAll(".cue").forEach((c) => c.remove()); cueNodes = n.lanes.map((l) => s.cues[s.round].map((c) => { const d = document.createElement("div"); d.className = "cue" + (c.kind === 6 ? " big" : ""); d.innerHTML = cueIcon(c.kind); d.hidden = true; l.insertBefore(d, l.lastElementChild); return { node: d, move: mover(d) }; })); n.lanes.forEach((l) => { l.querySelector("p span").textContent = ""; l.querySelector("p b").textContent = ""; }); }
       if (show) {
-        if (round !== s.round) { round = s.round; for (const l of n.lanes) l.querySelectorAll(".cue").forEach((c) => c.remove()); cueNodes = n.lanes.map((l) => s.cues[s.round].map((c) => { const d = document.createElement("div"); d.className = "cue" + (c.kind === 6 ? " big" : ""); d.innerHTML = cueIcon(c.kind); d.hidden = true; l.insertBefore(d, l.lastElementChild); return d; })); n.lanes.forEach((l) => { l.querySelector("p span").textContent = ""; l.querySelector("p b").textContent = ""; }); }
         const wide = n.lanes[0].clientWidth; if (wide !== track.wide) { const o = n.lanes[0].querySelector(".ring"); track = { wide, ring: o.offsetLeft + o.offsetWidth / 2, end: n.lanes[0].querySelector("p").offsetLeft }; } const { ring } = track, speed = (track.end - ring) / 200;
-        s.players.forEach((p, i) => { cueNodes[i].forEach((d, k) => { const away = s.cues[s.round][k].t - s.t, g = p.hits[k], gone = away > 215 || away < -40 || g > 0; if (d.hidden !== gone) d.hidden = gone; if (!gone) { d.style.transform = `translateX(${(ring + away * speed).toFixed(1)}px)`; d.classList.toggle("g0", g === 0); } }); const h = n.hypes[i]; set(h.querySelector("span"), "textContent", person(i)); set(h.querySelector("b"), "textContent", `${Math.round(p.hype)}%`); h.querySelector(".bar i").style.transform = `scaleX(${(p.hype / 100).toFixed(3)})`; });
+        for (let i = 0; i < 2; i++) {
+          const p = s.players[i], h = hypes[i];
+          let due = false;
+          for (let k = 0; k < cueNodes[i].length; k++) {
+            const cue = cueNodes[i][k], d = cue.node, away = s.cues[s.round][k].t - tick, g = p.hits[k];
+            const gone = away > 215 || away < -40 || g > 0;
+            set(d, "hidden", gone);
+            if (gone) continue;
+            if (g === undefined && Math.abs(away) <= s.window[0]) due = true;
+            cue.move(ring + away * speed);
+            d.classList.toggle("g0", g === 0);
+          }
+          h.ring.classList.toggle("due", due);
+          const value = Math.round(p.hype);
+          if (value !== h.value) {
+            h.value = value; h.number.textContent = value + "%"; h.bar.style.transform = `scaleX(${value / 100})`;
+          }
+        }
       }
       if (end) { const r = s.results[s.round]; if (r && judged !== r) { judged = r; n.judges.innerHTML = r.cards.map((c, i) => `<section class="card"><h3>${versus ? person(i) : `Look ${i + 1}, ${person(i)}`}<span>+${c.points.toLocaleString("en-US")}</span></h3><dl>${c.stars.map((v, j) => `<dt>${j === 2 && !versus ? "Harmony" : JUDGES[j]}</dt><dd>${[1, 2, 3, 4, 5].map((q) => `<i class="${q <= v ? "y" : ""}" style="--n:${q + j * 3}">${cueIcon(4)}</i>`).join("")}</dd>`).join("")}</dl>${c.prestige ? `<em>Prestige unlocked: ${c.prestige}</em>` : ""}</section>`).join(""); } } else judged = null;
     },
     event(e, s) {
+      lastPrompt[0].dirty = lastPrompt[1].dirty = true;
       const th = THEMES[s.themes[s.round]];
       if (e.t === "phase" && e.phase === "intro") say(th.name, th.line, 2.4); if (e.t === "phase" && e.phase === "atelier") say("Backstage", versus ? "45 seconds to outdress your rival" : "45 seconds to dress both looks", 1.5); if (e.t === "phase" && e.phase === "catwalk") say("Showtime", "Hit each pose as it reaches the ring", 1.8);
       if (e.t === "harmony") say("Duo Harmony", "Two looks, one palette", 1.6); if (e.t === "early") say("Curtain early", `${e.secs} seconds banked`, 1.9); if (e.t === "stitch" && e.q === 2 && mine(e.slot) && !s.players[e.slot].ai) say("Couture stitch", "", 1); if (e.t === "hurry" && e.left <= 10) say(String(e.left), e.left === 10 ? "Seconds to curtain" : "", .95); if (e.t === "sync" && e.last) say("Duo Finale", "Perfectly together", 1.8); if (e.t === "judges") say(e.harmony ? "In harmony" : "The judges", "", 1.2);
       if (e.t === "hit" || e.t === "miss") { const l = n.lanes[e.slot], r = l.querySelector(".ring"), p = s.players[e.slot]; if (e.t === "hit") { r.classList.remove("hit"); void r.offsetWidth; r.classList.add("hit"); } l.querySelector("p span").innerHTML = GRADE[e.grade ?? 0] + (e.t === "hit" ? `<i> ${NAMES[e.kind].toLowerCase()}</i>` : ""); l.querySelector("p b").textContent = p.combo > 1 ? `×${p.combo}` : ""; }
     },
-    reset() { round = -1; themeKey = ""; judged = null; lookKey.fill(""); tipText.fill(""); n.say.classList.remove("go"); },
-    dispose() { el.remove(); },
+    reset() { round = -1; themeKey = ""; judged = null; previous[0].theme = previous[1].theme = null; lastPrompt[0].dirty = lastPrompt[1].dirty = true; tipText.fill(""); n.say.classList.remove("go"); },
+    dispose() {
+      window.removeEventListener("gamepadconnected", refreshPads);
+      window.removeEventListener("gamepaddisconnected", refreshPads);
+      el.remove();
+    },
   };
 }

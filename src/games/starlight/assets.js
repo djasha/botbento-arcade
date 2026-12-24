@@ -1,6 +1,7 @@
 // Downloads and prepares the baked set once per visit. Node and the single-file
 // offline edition get null here and use the generated stand-ins in models.js and world.js.
 import * as T from "three";
+import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
 
@@ -33,6 +34,27 @@ function plain(mesh, rest) {
   g.boundingSphere = new T.Sphere(new T.Vector3(0, 1.1, 0), 1.7); g.name = mesh.name; return g;
 }
 
+// Keep authored vertices, UVs, skin weights and paint. Only thin the index buffer,
+// once at load. Tight error bounds protect faces and garment seams in close-ups.
+function simplify(g, ratio, error, foliage = false) {
+  if (!MeshoptSimplifier.supported || !g.index || g.index.count < 3000) return;
+  const a = g.attributes.position;
+  let positions = a.array;
+  if (a.isInterleavedBufferAttribute || !(positions instanceof Float32Array)) {
+    positions = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) {
+      positions[i * 3] = a.getX(i); positions[i * 3 + 1] = a.getY(i); positions[i * 3 + 2] = a.getZ(i);
+    }
+  }
+  const target = Math.floor(g.index.count * ratio / 3) * 3;
+  // The olive trees have disconnected leaves. Collapse subpixel foliage as
+  // clusters instead of preserving every individual leaf boundary.
+  const [indices] = foliage
+    ? MeshoptSimplifier.simplifySloppy(g.index.array, positions, 3, null, target, .03)
+    : MeshoptSimplifier.simplify(g.index.array, positions, 3, target, error);
+  g.setIndex(new T.BufferAttribute(indices, 1));
+}
+
 async function load() {
   const pack = artPack("./starlight/"), { REST } = await import("./models.js"), figure = {}, textures = pack.textures;
   const people = ({ scene }) => scene.traverse((o) => { if (o.isSkinnedMesh) figure[o.name] = plain(o, REST); });
@@ -51,8 +73,16 @@ async function load() {
   await Promise.all([
     pack.model("cast").then(people), pack.model("couture").then(people), pack.model("props").then(set),
     ...CAST.flatMap((c) => [atlas(c + "_face"), atlas(c + "_hair")]),
-    ...SETS.flatMap((s) => [tile(s + "_diff", true), tile(s + "_nor", false), tile(s + "_rough", false)]), ...WEAVES.map((w) => tile(w + "_nor", false)),
+    ...SETS.map(s => tile(s + "_diff", true)), ...["marble", "parquet", "terrazzo"].map(s => tile(s + "_nor", false)), ...WEAVES.map((w) => tile(w + "_nor", false)),
     ...VENUES.map(async (v) => { const t = await new HDRLoader().loadAsync(pack.url(SKY[v] + ".hdr")); t.mapping = T.EquirectangularReflectionMapping; hdr[v] = t; }),
   ]);
+  await MeshoptSimplifier.ready;
+  for (const [name, g] of Object.entries(figure)) {
+    if (name.startsWith("guest")) simplify(g, .25, .035);
+    else if (!name.endsWith("_head")) simplify(g, .55, .003);
+  }
+  for (const [name, prop] of Object.entries(pack.props)) {
+    for (const part of prop.parts) simplify(part.geometry, name === "olive" ? .12 : .28, .012, name === "olive");
+  }
   return cache = { ...pack, figure, hdr };
 }

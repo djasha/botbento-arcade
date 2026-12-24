@@ -37,11 +37,16 @@ const at = (type, key) => STATIONS.find((s) => s.type === type && (key === undef
 export const SPOTS = [-.58, 0, .58]; // Three places on the styling table.
 const PIECE_AT = Object.fromEntries([...BASES.map((k) => [k, at("rack", k)]), ...ACCESSORIES.map((k) => [k, at("display", k)])]);
 
+function mixSeed(a) {
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return (t ^ (t >>> 14)) >>> 0;
+}
 function mulberry(seed) {
   let a = seed >>> 0;
-  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return (t ^ (t >>> 14)) >>> 0; };
+  return () => mixSeed(a = (a + 0x6D2B79F5) | 0);
 }
-const hash = (a, b, c) => mulberry(Math.imul(a ^ 0x9E3779B9, 0x85EBCA6B) ^ Math.imul(b + 17, 0xC2B2AE35) ^ Math.imul(c + 101, 0x27D4EB2F))() / 4294967296;
+const hash = (a, b, c) => mixSeed((Math.imul(a ^ 0x9E3779B9, 0x85EBCA6B) ^ Math.imul(b + 17, 0xC2B2AE35) ^ Math.imul(c + 101, 0x27D4EB2F)) + 0x6D2B79F5) / 4294967296;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /** The follow-spot drifts across each walker's half of the runway, -1 to 1. */
@@ -64,7 +69,13 @@ function writeCues(random, level) {
 }
 
 export function createSimulation({ seed = 1, difficulty = "standard", coopMode = "solo", subMode = "coop", finish = () => {}, sound = () => {} } = {}) {
-  const level = LEVELS[difficulty] ?? LEVELS.standard, versus = subMode === "versus";
+  if (!Object.hasOwn(LEVELS, difficulty)) difficulty = "standard";
+  const level = LEVELS[difficulty], versus = subMode === "versus";
+  // Keep first-use pathfinding out of an active tick, including peer dropouts.
+  if (fields.size < STATIONS.length + 2) {
+    for (const o of STATIONS) field(o.id, o.sx, o.sz);
+    field(-1, -1.2, 2.3); field(-2, 1.2, 2.3);
+  }
   const s = {}, events = [];
   const emit = (t, data) => events.push({ t, ...data });
 
@@ -195,24 +206,25 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
       s.flights.push({ item: p.item, from: p.slot, to: q.slot, x: p.x, z: p.z, t: 0 }); emit("toss", { slot: p.slot, k: p.item.k }); p.item = null; sound("jump");
     } else if (!p.cool) { p.dash = DASH_TICKS; p.cool = 55; emit("dash", { slot: p.slot }); sound("jump"); }
   }
+  const score = {};
   function atelier(inputs) {
-    s.players.forEach((p, i) => {
-      const n = inputs[i]; p.since++; if (p.cool > 0) p.cool--;
+    for (let i = 0; i < 2; i++) {
+      const p = s.players[i], n = inputs[i]; p.since++; if (p.cool > 0) p.cool--;
       move(p, n.x, n.y); focus(p);
-      if (craft(p, n.action, n.alt, n.pressed, n.altPressed)) return;
+      if (craft(p, n.action, n.alt, n.pressed, n.altPressed)) continue;
       if (n.pressed) { p.since = 0; use(p); } else if (n.altPressed) { p.since = 0; toss(p); }
-    });
+    }
     part();
     for (const f of s.flights) if (++f.t >= FLIGHT) {
       const q = s.players[f.to];
       if (!q.item) { q.item = f.item; q.since = 0; emit("catch", { slot: q.slot, k: f.item.k }); sound("coin"); }
       else { const kept = toTable(f.item); emit(kept ? "place" : "return", { slot: q.slot, k: f.item.k }); }
     }
-    s.flights = s.flights.filter((f) => f.t < FLIGHT);
+    for (let i = s.flights.length - 1; i >= 0; i--) if (s.flights[i].t >= FLIGHT) s.flights.splice(i, 1);
     const left = LENGTH.atelier - s.t;
     if (left === 600 || left === 180 || left === 120 || left === 60) { emit("hurry", { left: left / 60 }); sound("chime"); }
     // Two finished looks lift the curtain early and bank the time.
-    if (left > 90 && s.looks.every((l) => scoreLook(l, theme()).total >= 98) && (versus || s.harmony)) {
+    if (left > 90 && scoreLook(s.looks[0], theme(), score).total >= 98 && scoreLook(s.looks[1], theme(), score).total >= 98 && (versus || s.harmony)) {
       const secs = (left - left % 60) / 60; s.early += secs;
       if (versus) for (const p of s.players) credit(p, secs * 15); else { s.team += secs * 30; credit(s.players[0], 0); }
       s.t = LENGTH.atelier; emit("early", { secs }); sound("win");
@@ -232,20 +244,21 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
     }
     if (kind >= 4) { p.points += 5; p.hype = clamp(p.hype + .6, 0, 100); emit("freestyle", { slot: p.slot, kind }); }
   }
+  const posePoints = [0, 40, 70, 100];
   function land(p, i, c, grade) {
     const last = c.kind === CUE.finale; p.hits[i] = grade;
     if (!grade) { p.combo = 0; p.hype = clamp(p.hype - 5, 0, 100); emit("miss", { slot: p.slot, cue: i }); sound("hit"); return; }
     p.combo++; if (p.combo > p.best) p.best = p.combo; if (grade === 3) p.perfects++;
-    p.points += ([0, 40, 70, 100][grade] + (p.combo > 8 ? 8 : p.combo) * 5) * (last ? 3 : 1);
-    p.hype = clamp(p.hype + [0, 3, 6, 9][grade] * (last ? 2 : 1), 0, 100);
+    p.points += (posePoints[grade] + (p.combo > 8 ? 8 : p.combo) * 5) * (last ? 3 : 1);
+    p.hype = clamp(p.hype + grade * 3 * (last ? 2 : 1), 0, 100);
     emit("hit", { slot: p.slot, cue: i, kind: c.kind, grade }); sound(grade === 3 ? "win" : "coin");
     const mate = s.players[1 - p.slot].hits[i];
     if (!versus && grade >= 2 && mate >= 2) { s.sync++; s.team += last ? 300 : 50; credit(p, 0); for (const q of s.players) q.hype = clamp(q.hype + (last ? 10 : 3), 0, 100); emit("sync", { cue: i, last }); sound("chime"); }
   }
   function catwalk(inputs) {
     const list = s.cues[s.round], late = s.window[2];
-    s.players.forEach((p, i) => {
-      const n = inputs[i], ax = n.x < 0 ? -n.x : n.x, ay = n.y < 0 ? -n.y : n.y;
+    for (let i = 0; i < 2; i++) {
+      const p = s.players[i], n = inputs[i], ax = n.x < 0 ? -n.x : n.x, ay = n.y < 0 ? -n.y : n.y;
       const dir = ax < .5 && ay < .5 ? -1 : ax > ay ? (n.x < 0 ? 0 : 1) : n.y > 0 ? 2 : 3;
       p.lane = clamp(p.lane + (ax > .2 ? n.x : 0) / 42, -1, 1);
       if (s.t < FINALE_AT + late) {
@@ -256,7 +269,7 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
       const gap = p.lane - spotlight(s.t, i, s.round); p.spot = gap < .34 && gap > -.34 ? 1 : 0;
       if (p.spot) p.hype = clamp(p.hype + .018, 0, 100); else p.hype = clamp(p.hype - .006, 0, 100);
       for (let c = 0; c < list.length; c++) if (p.hits[c] === undefined && s.t > list[c].t + late) land(p, c, list[c], 0);
-    });
+    }
   }
 
   function judge() {
@@ -290,27 +303,32 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
   function end() {
     s.ended = true; const [a, b] = s.players, cards = s.results.flatMap((r) => r.cards), stars = cards.reduce((n, c) => n + c.sum, 0);
     if (versus) {
-      s.winner = a.score === b.score ? null : a.score > b.score ? 1 : 2; emit("end", { winner: s.winner }); sound(s.winner === 2 && coopMode === "solo" ? "lose" : "win");
-      finish({ score: s.score, title: s.winner === null ? "Shared spotlight" : s.winner === 1 ? "Stylist one takes the show" : "Stylist two takes the show", detail: `${a.stars} stars to ${b.stars}. ${a.score.toLocaleString("en-US")} against ${b.score.toLocaleString("en-US")} points.`, winner: s.winner, scores: [a.score, b.score] });
+      s.winner = a.score === b.score ? null : a.score > b.score ? 0 : 1; emit("end", { winner: s.winner }); sound(s.winner === 1 && coopMode === "solo" ? "lose" : "win");
+      finish({ score: s.score, title: s.winner === null ? "Shared spotlight" : s.winner === 0 ? "Stylist one takes the show" : "Stylist two takes the show", detail: `${a.stars} stars to ${b.stars}. ${a.score.toLocaleString("en-US")} against ${b.score.toLocaleString("en-US")} points.`, winner: s.winner, scores: [a.score, b.score] });
     } else {
       const share = stars / (ROUNDS * 30); emit("end", { winner: null }); sound("win");
       finish({ score: s.score, title: share >= .95 ? "Standing ovation" : share >= .8 ? "Front-row favourites" : share >= .6 ? "A stylish debut" : "The show went on", detail: `${stars} of ${ROUNDS * 30} stars, ${s.harmonies} Duo Harmony, ${s.sync} synced poses.`, winner: null, scores: [a.score, b.score] });
     }
   }
 
+  const bots = [{}, {}];
   const none = { x: 0, y: 0, action: false, alt: false, pressed: false, altPressed: false };
   /** A missing stylist, in solo play or after a peer drops, is played by the co-stylist. */
   function resolve(p, input, solo) {
     p.ai = !input || solo;
     let n = input ?? none;
-    if (p.ai) { const w = botPolicy(s, level.skill, p.slot); n = { ...none, ...w, pressed: !!w.action && !p.a, altPressed: !!w.alt && !p.b }; }
+    if (p.ai) {
+      n = botPolicy(s, level.skill, p.slot, bots[p.slot]);
+      n.pressed = n.action && !p.a; n.altPressed = n.alt && !p.b;
+    }
     p.a = !!n.action; p.b = !!n.alt;
     return n;
   }
+  const inputs = [null, null];
   function update(dt, p1, p2) {
     if (s.ended) return;
     events.length = 0;
-    const inputs = [resolve(s.players[0], p1, false), resolve(s.players[1], p2, coopMode === "solo" && !p2)];
+    inputs[0] = resolve(s.players[0], p1, false); inputs[1] = resolve(s.players[1], p2, coopMode === "solo" && !p2);
     if (s.phase === "atelier") atelier(inputs); else if (s.phase === "catwalk") catwalk(inputs);
     s.tick++; s.t++;
     if (s.t < LENGTH[s.phase]) return;
@@ -333,7 +351,7 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
 
 // ---- co-stylist -------------------------------------------------------------
 const goodBase = (look, th, skill) => look.base && th.bases.includes(look.base.k) && th.dyes.includes(look.base.d) && look.base.q > (skill > .3 ? 0 : -1);
-// Integer flow fields over a coarse floor grid, one per destination, built on first use.
+// Integer flow fields over a coarse floor grid, one per destination, shared by every show.
 const CELL = .3, GW = 43, GH = 28, STEPS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
 const cx = (i) => (i - (GW - 1) / 2) * CELL, cz = (j) => (j - (GH - 1) / 2) * CELL;
 const cell = (v, n) => clamp(Math.round(v / CELL + (n - 1) / 2), 0, n - 1);
@@ -364,72 +382,95 @@ function field(key, tx, tz) {
   fields.set(key, cost); return cost;
 }
 /** Walks downhill on the flow field as an 8-way stick. Two stylists meeting both keep right. */
-function walk(p, mate, tx, tz, key) {
+function walk(p, mate, tx, tz, key, out) {
   const cost = field(key, tx, tz), i = cell(p.x, GW), j = cell(p.z, GH);
-  let best = cost[j * GW + i], to = null;
+  let best = cost[j * GW + i], found = false;
   for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
     const u = i + a, v = j + b; if (u < 0 || v < 0 || u >= GW || v >= GH) continue;
     if (!floor[((j + v) >> 1) * GW + ((i + u) >> 1)]) continue;
-    const c = cost[v * GW + u]; if (c < best) { best = c; to = [cx(u), cz(v)]; }
+    const c = cost[v * GW + u]; if (c < best) { best = c; tx = cx(u); tz = cz(v); found = true; }
   }
-  if (!to) { const ex = tx - p.x, ez = tz - p.z; if (ex * ex + ez * ez < .04) return { x: 0, y: 0 }; to = [tx, tz]; }
-  let dx = to[0] - p.x, dz = to[1] - p.z;
+  let dx = tx - p.x, dz = tz - p.z;
+  if (!found && dx * dx + dz * dz < .04) return out;
   const mx = mate.x - p.x, mz = mate.z - p.z, near = Math.sqrt(mx * mx + mz * mz);
   if (near < 1 && mx * dx + mz * dz > 0) { const x = dx; dx = dx * .5 - dz; dz = dz * .5 + x; }
   const ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
-  return { x: az > ax * 2.414 ? 0 : dx > 0 ? 1 : -1, y: ax > az * 2.414 ? 0 : dz > 0 ? -1 : 1 };
+  out.x = az > ax * 2.414 ? 0 : dx > 0 ? 1 : -1;
+  out.y = ax > az * 2.414 ? 0 : dz > 0 ? -1 : 1;
+  return out;
 }
 
-const rest = (p, x) => { const dx = x - p.x, dz = 2.3 - p.z; return dx * dx + dz * dz < .3 ? { x: 0, y: 0 } : walk(p, { x: 99, z: 99 }, x, 2.3, -1 - (x > 0 ? 1 : 0)); };
-/** Plays either seat from the public state alone. `skill` runs from 0 to 1. */
-export function botPolicy(s, skill = .6, slot = 0) {
-  const p = s.players[slot], mate = s.players[1 - slot], th = THEMES[s.themes[s.round]], still = { x: 0, y: 0, action: false, alt: false };
+const SEWING = at("sew"), DYE = at("dye"), TABLE = at("table"), MODELS = [at("model", 0), at("model", 1)];
+const ORDERS = [["back", "feet", "head", "neck"], ["neck", "head", "feet", "back"]];
+const FAR = { x: 99, z: 99 };
+function go(p, mate, o, alt, out) {
+  if (p.focus !== o.id) return walk(p, mate, o.sx, o.sz, o.id, out);
+  out.action = !alt && !p.a; out.alt = alt && !p.b;
+  return out;
+}
+/** Plays either seat from the public state alone. The simulation reuses one pad per bot. */
+export function botPolicy(s, skill = .6, slot = 0, out = {}) {
+  const p = s.players[slot], mate = s.players[1 - slot], th = THEMES[s.themes[s.round]];
+  out.x = out.y = 0; out.action = out.alt = false;
   if (s.phase === "catwalk") {
-    const list = s.cues[s.round], i = p.hits.length < list.length ? list.findIndex((c, n) => p.hits[n] === undefined) : -1, c = list[i], steer = spotlight(s.t, slot, s.round) - p.lane;
-    const idle = { ...still, x: steer > .16 ? 1 : steer < -.16 ? -1 : 0 };
-    if (!c) return idle;
-    const h = hash(s.seed + s.round * 97, i, slot), fluff = hash(s.seed + s.round * 31, i, slot + 7) > .80 + skill * .2, off = (h - .5) * 2 * (2 + (1 - skill) * 16) + (fluff ? 40 : 0), wait = c.t + off - s.t;
-    if (wait > 16) return idle;
-    if (wait > 0) return still;
-    if (c.kind < 4) return p.dir === c.kind ? still : { ...still, x: c.kind === 0 ? -1 : c.kind === 1 ? 1 : 0, y: c.kind === 2 ? 1 : c.kind === 3 ? -1 : 0 };
-    const twirl = c.kind === CUE.twirl; return { ...still, action: !twirl && !p.a, alt: twirl && !p.b };
+    const list = s.cues[s.round], steer = spotlight(s.t, slot, s.round) - p.lane;
+    let i = 0;
+    while (i < list.length && p.hits[i] !== undefined) i++;
+    const c = list[i];
+    if (c) {
+      const h = hash(s.seed + s.round * 97, i, slot), fluff = hash(s.seed + s.round * 31, i, slot + 7) > .80 + skill * .2;
+      const off = (h - .5) * 2 * (2 + (1 - skill) * 16) + (fluff ? 40 : 0), wait = c.t + off - s.t;
+      if (wait <= 16) {
+        if (wait > 0) return out;
+        if (c.kind < 4) {
+          if (p.dir === c.kind) return out;
+          out.x = c.kind === 0 ? -1 : c.kind === 1 ? 1 : 0;
+          out.y = c.kind === 2 ? 1 : c.kind === 3 ? -1 : 0;
+        } else {
+          out.action = c.kind !== CUE.twirl && !p.a;
+          out.alt = c.kind === CUE.twirl && !p.b;
+        }
+        return out;
+      }
+    }
+    out.x = steer > .16 ? 1 : steer < -.16 ? -1 : 0;
+    return out;
   }
-  if (s.phase !== "atelier") return still;
-  if (p.sew > 0) { const aim = skill > .45 ? (s.gold[0] + s.gold[1]) / 2 : .58; return { ...still, alt: p.sew < aim * SEW }; }
-  if (p.dip > 0 || p.since < 100 * (1 - skill) + 5) return still;
-
-  const mine = s.versus ? [slot] : [slot, 1 - slot], look = (m) => s.looks[m];
-  const dyeFor = (m) => { const other = look(1 - m).base?.d; const d = th.dyes[m]; return !s.versus && other === d ? th.dyes[(m + 1) % 3] : d; };
-  const go = (o, act) => p.focus === o.id && act ? { ...still, action: act === "action" && !p.a, alt: act === "alt" && !p.b } : { ...still, ...walk(p, mate, o.sx, o.sz, o.id) };
-  const model = (m) => at("model", m);
+  if (s.phase !== "atelier") return out;
+  if (p.sew > 0) {
+    const aim = skill > .45 ? (s.gold[0] + s.gold[1]) / 2 : .58;
+    out.alt = p.sew < aim * SEW; return out;
+  }
+  if (p.dip > 0 || p.since < 100 * (1 - skill) + 5) return out;
+  const looks = s.looks;
   if (p.item) {
     const kind = PIECES[p.item.k].slot;
-    if (kind === "base") {
-      const m = mine.find((n) => !goodBase(look(n), th, skill)) ?? mine[0];
-      if (th.bases.includes(p.item.k)) {
-        if (p.item.q < (skill > .45 ? 2 : 1) && !(p.item.q === 1 && LENGTH.atelier - s.t < 600)) return go(at("sew"), "alt");
-        if (p.item.d !== dyeFor(m)) return go(at("dye"), "alt");
-        if (!goodBase(look(m), th, skill)) return go(model(m), "action");
-      }
-      return go(PIECE_AT[p.item.k], "action");
+    if (kind === "base" && th.bases.includes(p.item.k)) {
+      const m = !s.versus && goodBase(looks[slot], th, skill) && !goodBase(looks[1-slot], th, skill) ? 1-slot : slot;
+      const dye = !s.versus && looks[1-m].base?.d === th.dyes[m] ? th.dyes[(m + 1) % 3] : th.dyes[m];
+      if (p.item.q < (skill > .45 ? 2 : 1) && !(p.item.q === 1 && LENGTH.atelier - s.t < 600)) return go(p, mate, SEWING, true, out);
+      if (p.item.d !== dye) return go(p, mate, DYE, true, out);
+      if (!goodBase(looks[m], th, skill)) return go(p, mate, MODELS[m], false, out);
+    } else if (th.wants[kind] === p.item.k) {
+      if (looks[slot][kind] !== p.item.k) return go(p, mate, MODELS[slot], false, out);
+      if (!s.versus && looks[1-slot][kind] !== p.item.k) return go(p, mate, MODELS[1-slot], false, out);
     }
-    const m = mine.find((n) => look(n)[kind] !== p.item.k && th.wants[kind] === p.item.k);
-    return m === undefined ? go(PIECE_AT[p.item.k], "action") : go(model(m), "action");
+    return go(p, mate, PIECE_AT[p.item.k], false, out);
   }
-  if (s.flights.some((f) => f.to === slot)) return still;
-  for (const m of mine) {
-    // Leave work to a partner who already carries it, or who is still on their own look.
-    const helping = m !== slot, carried = helping && mate.item ? PIECES[mate.item.k].slot : null;
-    if (!goodBase(look(m), th, skill) && carried !== "base" && !(helping && s.t < 1500)) {
-      if (look(m).base) return go(model(m), "action");
-      const spare = s.table.findIndex((t) => t && th.bases.includes(t.k));
-      return spare >= 0 && !s.versus ? go(at("table"), "action") : go(PIECE_AT[th.bases[m === 0 || s.versus ? 0 : 1]], "action");
+  for (const f of s.flights) if (f.to === slot) return out;
+  for (let i = 0; i < (s.versus ? 1 : 2); i++) {
+    const m = i ? 1-slot : slot, carried = i && mate.item ? PIECES[mate.item.k].slot : null;
+    if (!goodBase(looks[m], th, skill) && carried !== "base" && !(i && s.t < 1500)) {
+      if (looks[m].base) return go(p, mate, MODELS[m], false, out);
+      if (!s.versus) for (const t of s.table) if (t && th.bases.includes(t.k)) return go(p, mate, TABLE, false, out);
+      return go(p, mate, PIECE_AT[th.bases[m === 0 || s.versus ? 0 : 1]], false, out);
     }
-    if (helping && s.t < 1100) continue;
-    const order = m === 0 ? ["back", "feet", "head", "neck"] : ["neck", "head", "feet", "back"];
-    if (skill < .25) order.length = 3;
-    const slotName = order.find((n) => look(m)[n] !== th.wants[n] && carried !== n);
-    if (slotName) return go(PIECE_AT[th.wants[slotName]], "action");
+    if (i && s.t < 1100) continue;
+    for (let j = 0; j < (skill < .25 ? 3 : 4); j++) {
+      const n = ORDERS[m][j];
+      if (looks[m][n] !== th.wants[n] && carried !== n) return go(p, mate, PIECE_AT[th.wants[n]], false, out);
+    }
   }
-  return { ...still, ...rest(p, slot ? 1.2 : -1.2) };
+  const x = slot ? 1.2 : -1.2, dx = x - p.x, dz = 2.3 - p.z;
+  return dx * dx + dz * dz < .3 ? out : walk(p, FAR, x, 2.3, slot ? -2 : -1, out);
 }

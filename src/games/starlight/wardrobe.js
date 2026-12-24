@@ -40,8 +40,9 @@ export const THEMES = [
 export const emptyLook = () => ({ base: null, back: null, head: null, neck: null, feet: null });
 
 /** Scores one look out of 100, split the way the judges talk about it. */
-export function scoreLook(look, theme) {
-  const out = { silhouette: 0, dye: 0, tailoring: 0, accessories: 0, total: 0 }, b = look.base;
+export function scoreLook(look, theme, out = {}) {
+  out.silhouette = out.dye = out.tailoring = out.accessories = 0;
+  const b = look.base;
   if (b) {
     const rank = theme.bases.indexOf(b.k);
     out.silhouette = rank === 0 ? 22 : rank === 1 ? 20 : 8;
