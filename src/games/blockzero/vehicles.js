@@ -1,13 +1,22 @@
 // Shared, metre-based simulation. Seats contain player ids (including local id 0).
 // Controls are one-shot requests: 1 toggles boarding, 2 cycles, 3..6 select a seat.
+// The place in this list is the id on the wire, so both ends know which hull stands where: the first pad is the
+// Terzo, a pad with a name is that car, and every other one is a helicopter. Only ever append.
 export const pads = {
-  neorebirth: [[-3,0,41,0],[98,5.4,18,1.34],[25,0,62,.38]],
-  coastalmeridian: [[-30,0,-2,-1.96],[34,0,29,.6]],
-  canyonoutpost: [[-17,4,0,-1.57],[29,4,-18,2]],
-  froststation: [[-24,0,28,-1.57],[37,3.6,-4,1.7]],
-  citadelruins: [[-31,0,17,-1.57],[-42,1.8,6,-1.4]],
-  verdantnexus: [[4,0,14,0],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2]],
+  neorebirth: [[-3,0,41,0],[98,5.4,18,1.34],[25,0,62,.38],[-35,0,25,-1.57,"quadra"]],
+  coastalmeridian: [[-30,0,-2,-1.96],[34,0,29,.6],[-45,0,0,2.75,"quadra"]],
+  canyonoutpost: [[-17,4,0,-1.57],[29,4,-18,2],[-32,4,18,.79,"quadra"]],
+  froststation: [[-24,0,28,-1.57],[37,3.6,-4,1.7],[-9,0,13,-1.57,"quadra"]],
+  citadelruins: [[-31,0,17,-1.57],[-42,1.8,6,-1.4],[-41,0,36,-1.96,"quadra"]],
+  verdantnexus: [[4,0,14,0],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2],[-5,0,14,0,"quadra"]],
 };
+/** Is a pad, the i-th of its map, for a helicopter? */
+export const flies = (pad,i) => i>0 && !pad[4];
+export const titleOf = v => v.air ? "MI-24 HIND" : v.style==="quadra" ? "QUADRA V-TECH" : "TERZO MILLENNIO";
+// Both cars reach the same 18 and 29 m/s. The Quadra pulls harder and brakes later, and on the handbrake its tail
+// steps out further, turns the nose faster and takes longer to come back.
+const TERZO = { pull:15, nitro:22, brake:24, turn:2.15, whip:3.4, slide:.54, grip:4, lean:.09 };
+const QUADRA = { pull:18.5, nitro:27, brake:21, turn:2.05, whip:3.9, slide:.74, grip:2.9, lean:.13 };
 const limit = n => Math.max(-1,Math.min(1,n||0));
 const wrap = n => Math.atan2(Math.sin(n),Math.cos(n));
 const empty = {};
@@ -16,9 +25,9 @@ const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const isBot = p => !!p && !!(p.bot || p.isBot);
 export const critical = v => v.hp < (v.air ? 147 : 200);
 
-function parked([x,y,z,yaw],i) {
-  const air=i>0, hp=air?420:500;
-  return {id:i+1,kind:air?"heli":"rover",air,x,y,z,yaw,padY:y,hp,maxHp:hp,
+function parked(pad,i) {
+  const [x,y,z,yaw,style=""]=pad, air=flies(pad,i), hp=air?420:500;
+  return {id:i+1,kind:air?"heli":"rover",style,air,x,y,z,yaw,padY:y,hp,maxHp:hp,
     seats:[null,null,null,null],team:null,height:air?2.95:2.1,r:air?2.65:2.2,
     grounded:true,speed:0,lift:0,side:0,roll:0,pitch:0,boost:false,wait:0,
     // What a bot in seat 0 holds down, and what it remembers of the trip.
@@ -79,23 +88,27 @@ function roll(col,a,x,z,step) {
   }
   return y;
 }
-/** Once per layout: every cell the rover can reach from its pad, and the walkable spots under open sky. */
-function surveyOf(nodes,[x,y,z],col,[w,d]) {
+/** Once per layout: every cell a car can reach from its pad, and the walkable spots under open sky. */
+function surveyOf(nodes,starts,col,[w,d]) {
   if (surveys.has(nodes)) return surveys.get(nodes);
   const wide=Math.ceil(w/CELL), deep=Math.ceil(d/CELL), grid=new Array(wide*deep).fill(null), cells=[];
+  let zone;
   const at=(x,z)=>{ const i=Math.floor((x+w/2)/CELL), j=Math.floor((z+d/2)/CELL); return i<0 || j<0 || i>=wide || j>=deep ? -1 : i+j*wide; };
   function link(a,key) {
     if (key<0) return;
     const x=(key%wide+.5)*CELL-w/2, z=(Math.floor(key/wide)+.5)*CELL-d/2, y=roll(col,a,x,z,.25);
     if (y!==y) return;
     let b=grid[key];
-    if (!b) cells.push(b=grid[key]={x,y,z,i:cells.length,to:[],from:[]});
-    if (Math.abs(b.y-y)<.3) { a.to.push(b); b.from.push(a); }
+    if (!b) cells.push(b=grid[key]={x,y,z,i:cells.length,zone,to:[],from:[]});
+    if (Math.abs(b.y-y)<.3) { a.to.push(b); if (a.i>=0) b.from.push(a); }   // a pad itself is no cell
   }
   const around=a=>{ for (let i=-1;i<2;i++) for (let j=-1;j<2;j++) if (i || j) link(a,at(a.x+i*CELL,a.z+j*CELL)); };
-  around({x,y,z,to:[]});
-  for (const c of cells) c.from.length=0;   // the pad itself is no cell
-  for (let i=0;i<cells.length;i++) around(cells[i]);
+  // Two cars need not be able to reach each other. A zone holds the cells that one of them found first.
+  for (const [x,y,z] of starts) {
+    let i=cells.length;
+    zone=[]; around({x,y,z,to:[]});
+    for (;i<cells.length;i++) { zone.push(cells[i]); around(cells[i]); }
+  }
   const sites=nodes.filter(({x,y,z})=>!col.blocked(x,y+2.72,z,4.8,45,0) && !col.blocked(x,y,z,2.65,2.95,.08));
   const s={cells,sites,cell:p=>grid[at(p.x,p.z)]??null};
   surveys.set(nodes,s);
@@ -199,9 +212,11 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
   // Bot crews ----------------------------------------------------------------
   function survey(nodes) {
     if (!list.length) return;
-    land=surveyOf(nodes,starts[0],collision(),size);
+    land=surveyOf(nodes,starts.filter((pad,i)=>!flies(pad,i)),collision(),size);
     field=new Uint16Array(land.cells.length);
   }
+  /** The places a trip can end: landing sites, or the ground this car can cover. */
+  const range=v=>v.air?land.sites:(land.cell(v)??closest(land.cells,v))?.zone??land.cells;
   /** Steps out, under a chute if need be, and stays on foot for a while. */
   function leave(p,rest,to) {
     const v=p.ride;
@@ -220,7 +235,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     }
     for (const q of players) if (q.hp && !q.ride && !q.away && !isBot(q)) person=true;
     if (mine>=cap || person && spare<2) return false;
-    const end=closest(v.air?land.sites:land.cells,to);
+    const end=closest(range(v),to);
     return !!end && gap(end,to)<gap(p,to)-20 && gap(end,p)>CREW.near;
   }
   /** The vehicle a bot on foot walks to. Gets in once it is there. */
@@ -242,7 +257,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
   }
   function route(v,to) {
     const a=v.ai;
-    a.x=to.x; a.z=to.z; a.end=land && closest(v.air?land.sites:land.cells,to);
+    a.x=to.x; a.z=to.z; a.end=land && closest(range(v),to);
     a.best=Infinity; a.time=a.slow=a.still=a.tries=a.back=0; a.ox=v.x; a.oy=v.y; a.oz=v.z;
     if (v.air || !a.end) return;
     // Every cell learns how many cells it is away, around whatever is parked in between.
@@ -358,18 +373,18 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     }
   }
   function drive(v,cmd,dt) {
-    const air=v.air, turn=limit(cmd.moveX), gas=limit(cmd.moveZ), b=cmd.buttons|0;
+    const air=v.air, feel=v.style==="quadra"?QUADRA:TERZO, turn=limit(cmd.moveX), gas=limit(cmd.moveZ), b=cmd.buttons|0;
     const brake=!air && (b&4), pilot=v.seats[0]!==null;
     v.boost=!!(!air && gas>0 && b&8 && !brake);
     const speed=gas*(air?23:v.boost?29:gas<0?9:18), old=v.speed;
-    const rate=dt*(brake?24:air?12:v.boost?22:15);
+    const rate=dt*(air?12:brake?feel.brake:v.boost?feel.nitro:feel.pull);
     v.speed+=limit(((brake?0:speed)-old)/rate)*rate;
     const steer=turn*(air?1:limit(v.speed/3));
-    const col=collision(), yaw=wrap(v.yaw-steer*dt*(air?1.48:brake?3.4:2.15));
+    const col=collision(), yaw=wrap(v.yaw-steer*dt*(air?1.48:brake?feel.whip:feel.turn));
     const tail=(x,y,z,a)=>col.blocked(x+4.4*Math.sin(a),y+1,z+4.4*Math.cos(a),.61,2.1,0);
     const blades=(x,y,z)=>air && (col.blocked(x,y+2.72,z,4.6,.4,0) || tail(x,y,z,v.yaw));
     if (!air || !steer || !tail(v.x,v.y,v.z,yaw)) v.yaw=yaw;
-    v.side+=((air?turn*4:brake?-steer*v.speed*.54:0)-v.side)*Math.min(1,dt*(brake?4:9));
+    v.side+=((air?turn*4:brake?-steer*v.speed*feel.slide:0)-v.side)*Math.min(1,dt*(brake?feel.grip:9));
     const lift=pilot?((b&4?1:0)-(b&16?1:0))*8:v.team==null?-3:0;
     if (air) v.lift+=(lift-v.lift)*Math.min(1,dt*7);
     const c=Math.cos(v.yaw), s=Math.sin(v.yaw), startY=v.y;
@@ -397,7 +412,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (air) v.grounded=v.y<=col.ground(v.x,v.y,v.z,.1,.05,false);
     const slope=air?-v.speed*.009:limit((v.y-startY)/(v.speed*dt||1))*.85+limit((v.speed-old)/dt/40)*.08;
     v.pitch+=(slope-v.pitch)*Math.min(1,dt*9);
-    v.roll+=(-steer*(air?.3:.09)-v.roll)*Math.min(1,dt*7);
+    v.roll+=(-steer*(air?.3:feel.lean)-v.roll)*Math.min(1,dt*7);
     pin(v);
   }
   // Nobody sends the chutes of others, but their height and fall give them away.

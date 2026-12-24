@@ -159,7 +159,7 @@ test("six rover bays and four helipads have clearance and active vehicles round-
     const active = fleet.list.some(v => v.x===x && v.y===y && v.z===z && v.kind===kind);
     assert.equal(collision.blocked(x,y,z,air?2.65:2.25,3,.01), !active);
   }
-  assert.equal(fleet.list.length+m.parkedColliders.length,10);
+  assert.equal(fleet.list.length+m.parkedColliders.length,11,"the ten bays of the map and the pad of the Quadra");
   assert.ok(fleet.list.some(v => v.air) && fleet.list.some(v => !v.air));
   const view = new DataView(new ArrayBuffer(fleet.list.length*VEHICLE_BYTES));
   assert.equal(writeVehicles(view,0,fleet.list),view.byteLength);
