@@ -4,7 +4,7 @@ import { connectParty } from "./party-client.js";
 import { readLink } from "./catalog.js";
 import { chatShare } from "./invite.js";
 import { arcadeService } from "./online.js";
-import { app, sheet, icon } from "./ui.js";
+import { app, sheet, icon, share } from "./ui.js";
 import { entryView, panelView, getGame } from "./party-view.js";
 
 export function openParty(firstGame, code, lantern) {
@@ -21,7 +21,7 @@ export function openParty(firstGame, code, lantern) {
   root.append(card);
   document.body.append(root,dock);
   let connection, status = !base ? "unavailable" : code ? "welcome" : "create";
-  let p, current, screen="", note="", activeHost=false, transient, lastRound;
+  let p, current, screen="", note="", transient, lastRound;
   const embedded = window !== window.parent || Boolean(chat);
   if (embedded) root.classList.add("pt-app");
   function say(text) {
@@ -50,10 +50,12 @@ export function openParty(firstGame, code, lantern) {
         (p.host===p.you ? icon("grid",16)+"Switch game" : icon("share",16)+"Invite")+'</button>';
     }
     if(root.hidden)return;
+    // Roster and visibility updates must not replace an active input or IME.
+    if(!status && screen==="name" && card.querySelector("form"))return;
     const focus=card.contains(document.activeElement)?document.activeElement.dataset.do:"";
     const hint=failedRound!==undefined && !current
       ? "The game couldn’t connect. Your seat is saved. Try again in a minute." : "";
-    const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,activeHost,note||hint);
+    const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,embedded,note||hint,!embedded && !!navigator.share);
     card.innerHTML=playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view;
     if(focus)card.querySelector('[data-do="'+focus+'"]')?.focus({preventScroll:true});
   }
@@ -118,7 +120,7 @@ export function openParty(firstGame, code, lantern) {
     status="";
     if (lastRound!==p.round) {
       note="";
-      screen="";
+      if(screen!=="name" || p.phase!=="lobby")screen="";
       // Keep the reason through the server’s return-to-lobby acknowledgement.
       if (p.phase!=="lobby" || previous?.game!==p.game || previous?.round!==failedRound) failedRound=undefined;
       lastRound=p.round;
@@ -180,6 +182,7 @@ export function openParty(firstGame, code, lantern) {
       window.open("https://app.botbento.com/?arcadeInvite=party#"+p.game+"."+code,"_blank","noopener,noreferrer");
       return;
     }
+    if(action==="share"&&!embedded)return void share(link(),"BotBento Arcade","Join my party in "+getGame(p.game).title);
     if(action==="copy"){
       const url=link();
       Promise.resolve().then(()=>navigator.clipboard.writeText(url)).then(()=>say("Invite link copied."),()=>{
@@ -236,7 +239,6 @@ export function openParty(firstGame, code, lantern) {
     render();
   });
   chat?.listen(active=>{
-    activeHost=active;
     if(active&&!connection&&base)join();
     else if(active&&p)chat.party(p.game);
     render();

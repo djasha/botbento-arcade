@@ -47,13 +47,13 @@ export function entryView(g,status,embedded) {
     ["expired","left","elsewhere"].includes(status)?btn("new","Start a new party","users","pt-main"):"")+"</footer>";
 }
 
-export function panelView(p,screen,embedded,notice) {
+export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
   if(screen==="games" && host) return heading("Choose a game",btn("close","Back to party","close","round"))+
     '<p class="pt-hint">Switch for everyone. Your group stays together.</p><div class="pt-list">'+
     titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
   if (screen==="name") return heading("Party name",btn("close","Cancel","close","round"))+
-    '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="off" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
+    '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
   const here=p.seats.filter(s=>s.online), me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;
   const playing=p.phase==="playing", loading=p.phase==="loading";
@@ -68,7 +68,7 @@ export function panelView(p,screen,embedded,notice) {
   return (embedded?"":heading("Party",leave))+
     '<div class="pt-cols">'+hero(current,host&&!loading)+
     '<div class="pt-people"><div class="pt-caption"><h3>Players <small>'+here.length+' / 4</small></h3>'+
-    '<div class="pt-tools">'+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
+    '<div class="pt-tools">'+(canShare&&!full?btn("share","Share party link","share","round"):"")+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
     '<p role="status" class="pt-hint">'+esc(notice || (loading?team.filter(s=>s.loaded).length+" of "+count+" loaded":
       alone?"One link works for every game.":playing&&!me.inRound?"You’re in for the next round.":!host&&p.phase==="lobby"?"The host starts when everyone is ready.":""))+'</p></div></div>'+
     '<footer>'+(full?"":invite)+action+'</footer>';
