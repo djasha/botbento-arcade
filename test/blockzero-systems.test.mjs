@@ -136,7 +136,13 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
     const page = await browser.newPage();
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/") return route.fulfill({ contentType: "text/html", body: "<!DOCTYPE html><canvas></canvas>" });
+      // The map registry uses the same Three.js addon as the production bundle.
+      if (path === "/") return route.fulfill({
+        contentType: "text/html",
+        body: `<!DOCTYPE html><script type="importmap">{"imports":{
+          "three/addons/libs/fflate.module.js":"/node_modules/three/examples/jsm/libs/fflate.module.js"
+        }}</script><canvas></canvas>`,
+      });
       const file = new URL(".." + (path.startsWith("/blockzero/") ? "/public" : "") + path, import.meta.url);
       return route.fulfill({ path: file.pathname });
     });
@@ -166,9 +172,15 @@ test("Chrome renders every cue and fallback without silence or clipping", { skip
           const nodes = [], make = ctx.createBufferSource.bind(ctx);
           ctx.createBufferSource = () => { const node = make(); nodes.push(node); return node; };
           for (let i=0; i<3; i++) s.event({type:"kill",id:0,target:i+1,head:i===2});
-          const rates = nodes.map(node=>node.playbackRate.value);
-          if (rates.length !== 3 || rates[0] >= rates[1] || rates[1] >= rates[2] ||
-              nodes[1].buffer === nodes[2].buffer) throw Error("Missing rising kill chime or headshot sample");
+          // Each elimination layers a short impact under a separate rising confirmation.
+          const hits = nodes.filter((_,i) => i%2 === 0);
+          const cues = nodes.filter((_,i) => i%2 === 1);
+          const rates = cues.map(node => node.playbackRate.value);
+          if (nodes.length !== 6 || !hits.every(node => node.buffer && node.buffer === hits[0].buffer) ||
+              rates[0] >= rates[1] || rates[1] >= rates[2] || !cues.every(node => node.buffer) ||
+              cues[0].buffer !== cues[1].buffer || cues[1].buffer === cues[2].buffer) {
+            throw Error("Missing rising kill chime or headshot sample: " + nodes.length + " layers");
+          }
         }
         else if (k === "burst") for (let j = 0; j < 28; j++) s.fire("longbow", { x: j-10, y: 1, z: -2, indoor: true });
         else if (shots.includes(k) || k.startsWith("fallback-")) s.fire(k.replace("fallback-", ""), { own: true });
