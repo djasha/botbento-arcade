@@ -31,6 +31,12 @@ button,a,summary{transition:background .14s ease,color .14s ease,transform .14s 
 .initial>:not(.brand){max-width:770px}
 .initial a{color:var(--acid)}
 .initial ul{display:grid;gap:13px;padding:0;list-style:none}
+/* A game's page before its script arrives: the picture its loading screen keeps. */
+.initial.cover{isolation:isolate;align-content:end;gap:10px;min-height:100svh;padding-bottom:max(6vh,calc(env(safe-area-inset-bottom) + 24px));max-width:none}
+.initial.cover .brand{position:absolute;top:0}
+.initial.cover .poster{position:fixed;z-index:-2;max-width:none;filter:brightness(.75)}
+.initial.cover:before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(0deg,#070a10e6,transparent 64%),linear-gradient(#070a10a6,transparent 140px)}
+.initial.cover p{max-width:56ch;color:#e6e8ec;font-size:16px;line-height:1.45}
 .kicker,.eyeline{font-size:14px;letter-spacing:-.01em;font-weight:600;line-height:1.5;color:var(--dim)}
 .brand img{display:block;width:auto;height:36px;max-width:100%}
 .wrap{max-width:1610px;padding-inline:var(--pad);margin:auto}

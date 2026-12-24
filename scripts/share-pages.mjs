@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { titles as collection, featured } from "../src/catalog.js";
-import { avifSet, brand, heroSizes } from "../src/brand.js";
+import { avifSet, brand, heroSizes, poster } from "../src/brand.js";
 import { gamePage, homePage, notFoundPage, pageSizes } from "../src/views.js";
 import { shots } from "../src/shots.js";
 import { added, notes } from "../src/notes.js";
@@ -85,7 +85,7 @@ for (const game of [null,...collection]) {
     tags.push('<meta name="twitter:'+key+'" content="'+esc(value)+'">');
   }
   const heading = game?.title || "BotBento Arcade";
-  const intro = '<section class="initial">'+brand+'<h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p>'+
+  const intro = '<section class="initial'+(game?' cover">'+poster(game):'">')+brand+'<h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p>'+
     (game?'<p>'+esc(game.objective)+'</p><a href="./">Back to arcade</a>':'<ul>'+links+'</ul>')+'</section>';
   const html = template.replace("</head>",()=>tags.join("\n")+"\n</head>")
     .replace("<body>", game ? "<body>" : '<body class="site">')

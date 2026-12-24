@@ -49,14 +49,16 @@ export async function openHome() {
       draw(data?.recent.length ? rows(data.recent.slice(0, SHOWN).map(r => runRow(r, r.name))) :
         data ? empty("Every board is open", "Finish a run and yours is the first score here.") : empty("Scores are taking a break", "Your own games are still saved on this device."));
     } else {
-      if (!circle && friends.known()) {
+      // Friends to move come first: that needs no answer from the account's own list.
+      const bring = friends.waiting();
+      if (!bring && !circle && friends.known()) {
         draw(waiting());
         let list;
         try { list = await friends.read(); } catch (e) { draw(empty("Friends can’t load", esc(e.message))); return; }
         if (run !== drawn) return;
         circle = list;
       }
-      if (friends.waiting()) {
+      if (bring) {
         draw(empty("Bring your friends along", "You added friends in this browser before you connected. Move them to your BotBento account to see them everywhere.", '<button type="button" class="button cream" data-move>Move them</button>'));
       } else if (!circle?.code && !circle?.friends.length) {
         draw(empty("Play with people you know", "Send one link. You’ll see each other’s games, best scores and play time.", '<button type="button" class="button cream" data-invite>Invite a friend</button>'));

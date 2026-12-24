@@ -6,3 +6,7 @@ export const coverSet = (id, full) =>
 export const avifWidths = [640, 1120, 1920];
 export const avifSet = id => avifWidths.map(w => `./covers/avif/${id}-${w}.avif ${w}w`).join(", ");
 export const heroSizes = "(max-width:1000px) 100vw, 74vw";
+const own = new Set(["ironroad", "ironveil", "wreckforge", "apexgt", "blockzero"]);
+/** Fills the screen until a game is ready. The page shows it before any script arrives. */
+export const poster = g => own.has(g.id) ? `<img class="poster" fetchpriority="high" src="./${g.id}/poster.webp" alt="">` :
+  `<picture><source type="image/avif" srcset="${avifSet(g.id)}" sizes="max(100vw,160vh)"><img class="poster" fetchpriority="high" src="${g.cover}" alt=""></picture>`;

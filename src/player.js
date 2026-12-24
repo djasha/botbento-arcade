@@ -13,7 +13,7 @@ import { createAccount, connectLink } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { playClock } from "./history.js";
 import { backLink } from "./back.js";
-import { avifSet } from "./brand.js";
+import { poster } from "./brand.js";
 import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
 import { crest, logo } from "./games/blockzero/brand.js";
@@ -28,8 +28,7 @@ export async function run(edition, entry = {mode:"menu"}){
   document.body.className="game";
   app.innerHTML=`
     <div class="stage" data-mode="loading">
-      ${portable ? `<img class="poster" src="${g.cover}" alt="">` : ["ironroad","ironveil","wreckforge","apexgt","blockzero"].includes(g.id) ? `<img class="poster" src="${g.id}/poster.webp" alt="">` :
-        `<picture><source type="image/avif" srcset="${avifSet(g.id)}" sizes="max(100vw,160vh)"><img class="poster" src="${g.cover}" alt=""></picture>`}
+      ${portable ? `<img class="poster" src="${g.cover}" alt="">` : poster(g)}
       <canvas id="world" aria-label="${g.title}, a 3D ${g.genre.toLowerCase()} game"></canvas>
       <div class="hudtop">
         <a class="round" id="leave" href="${portable ? home : "./games/" + g.id}" aria-label="Back">${icon("back")}</a>

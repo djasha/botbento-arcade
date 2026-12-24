@@ -137,6 +137,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .stage[data-mode=ready] #overlay{background:linear-gradient(0deg,#070a10ed,transparent 49%)}
   .result{width:min(100%,402px)}
   .result .button{padding-inline:15px}
+  .result .actions+.actions{gap:0 2px}
+  .result .actions .text{padding-inline:9px}
 }
 @media(max-width:440px){
   .launch{padding-inline:3px}

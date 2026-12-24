@@ -215,3 +215,40 @@ test("friends made before connecting can move into the account", async () => {
   assert.ok(!friends.waiting() && friends.on());
   assert.ok(!kept.has("botbento.arcade.friends.v1"));
 });
+
+test("a move that fails at any step loses nobody and counts nothing twice", async () => {
+  let steps = Infinity;
+  for (const late of [false, true]) for (let stop = 0; stop < steps; stop++) {
+    let time = 1_800_000_000_000, at = 0;
+    const { ask, call } = service(() => time);
+    const { code } = await ask(1, "invite");
+    for (const n of [2, 3, 4]) await ask(n, "add", { code });
+    await ask(1, "play", { play });
+    await ask(9, "invite");
+    // Friend 4 ended it earlier, and this browser has not noticed yet.
+    const [old, four] = (await Promise.all([1, 4].map(n => playerId(key(n), "friends")))).map(id => id.slice(0, 32));
+    await call(four, { op: "unlink", id: old });
+    const move = broken => friendRequest({ key: key(9), op: "move", from: key(1) }, async (id, message) => {
+      const fails = broken && at++ === stop;
+      if (fails && !late) throw new Error("busy");
+      const answer = await call(id, message);
+      if (fails) throw new Error("busy");
+      return answer;
+    }, games);
+    const first = await move(true).catch(() => null);
+    if (steps === Infinity && first && at <= stop) steps = stop;
+    // The person looks at both lists and comes back later.
+    for (let i = 0; i < 2; i++) { time += 61_000; await ask(1, "read"); await ask(9, "read"); }
+    const { friends } = await move(false), where = `step ${stop}${late ? ", answer lost" : ""}`;
+    assert.equal(friends.length, 2, where);
+    for (const n of [2, 3]) {
+      const { friends: [mine, ...more] } = await ask(n, "read");
+      assert.equal(more.length, 0, where);
+      assert.equal(mine.seconds.coastline, play.seconds, where);
+      assert.equal(mine.plays.length, 1, where);
+    }
+    assert.deepEqual((await ask(4, "read")).friends, [], "Someone who left is not brought back");
+    assert.equal((await ask(1, "read")).code, null, where);
+  }
+  assert.ok(steps > 12 && steps < 60);
+});
