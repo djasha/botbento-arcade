@@ -92,6 +92,27 @@ export function badge(node,label) {
 const extra = { ControlLeft: "crouch", ControlRight: "crouch", Enter: "chat", NumpadEnter: "chat", ShiftRight: "sprint" };
 const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Throw", melee: "Melee", utility: "Cycle", ability: "Skill", talk: "Mic", ping: "Ping" };
 const empty = {};
+/** Takes the shiver out of a resting or slowly led stick. Quick moves and strong deflections pass untouched. */
+export function steadyStick() {
+  let x=0, y=0, live=false;
+  return {
+    reset() { x=y=0; live=false; },
+    step(rx,ry,dt,rest) {
+      const d=Math.hypot(rx-x,ry-y), r=Math.hypot(rx,ry);
+      // At rest there is nothing to smooth: the first push out of the dead zone counts at once.
+      if (!live || r>.5 || d>.07) { x=rx; y=ry; live=r>rest*.8; }
+      else {
+        const k=1-Math.exp(-dt*(6+600*d));
+        x+=(rx-x)*k; y+=(ry-y)*k;
+        if (r<rest*.8 && d<.02) live=false;
+      }
+      this.x=x; this.y=y;
+    },
+    x:0, y:0,
+  };
+}
+// How long the aim leans towards a close target after the sights come up, and how much of the way it goes.
+export const SNAP={seconds:.14, share:.55, cone:.085};
 const pressed=(p,i)=>p?.buttons?.[i]?.pressed || p?.buttons?.[i]?.value>.45;
 export function readPad(nav,previous) {
   try {
@@ -317,9 +338,12 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
     }
     for (const type of ["pointerup","pointercancel","lostpointercapture"]) listen(win, type, release);
   }
+  const steady=steadyStick();
+  let snap=0, aiming=false, glideX=0, glideZ=0, gliding=false, reopen=0;
   let rim=0, pending=-1, pendingAge=0, chordHeld=false, leftAge=0, nextStreak=0, blocked=0;
   function resetPad() {
     rim=pendingAge=leftAge=0; pending=-1; chordHeld=false;
+    steady.reset(); snap=reopen=0; aiming=gliding=false;
   }
   function buttons(dt,view) {
     let current=0;
@@ -376,7 +400,8 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
       // View keeps the original voice and direct first-streak shortcuts.
       if (modifier && i===12) action="streak1";
       if (i===2 && !mode && view.canOpen) { onAction?.("supply",true); continue; }
-      if (i===0 && (view.chute || mode==="rover")) action="jump";
+      // The button that cut the chute opens it again, whatever else the layout has on it.
+      if (i===0 && (view.chute || reopen>0 || mode==="rover")) { if (view.chute) reopen=2.5; action="jump"; }
       if (view.seat===0 && (i===6 || i===7)) continue;
       press(i,action,true);
       if (!mask) return; // Opening a menu cleared gameplay during this edge.
@@ -409,7 +434,16 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
       }
     }
     pad=next;
-    const a=pad?.axes, lx=a?.[0]||0, ly=a?.[1]||0, rx=a?.[2]||0, ry=a?.[3]||0;
+    const a=pad?.axes; let lx=a?.[0]||0, ly=a?.[1]||0;
+    steady.step(a?.[2]||0,a?.[3]||0,dt,settings.deadzoneRight);
+    const rx=steady.x, ry=steady.y;
+    reopen=Math.max(0,reopen-dt);
+    // Under the canopy the body leans into a turn instead of jerking with the thumb.
+    if (view.chute && pad) {
+      const k=gliding?1-Math.exp(-9*dt):1;
+      glideX+=(lx-glideX)*k; glideZ+=(ly-glideZ)*k; gliding=true;
+      lx=glideX; ly=glideZ;
+    } else gliding=false;
     const l=Math.hypot(lx,ly), r=Math.hypot(rx,ry);
     const move=deadzone(l,settings.deadzone), look=curve(deadzone(r,settings.deadzoneRight),settings.padCurve);
     if (move>.05 || r>settings.deadzoneRight+.025) active("gamepad",move>.25 || r>.35);
@@ -437,6 +471,21 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
       const weight=gain*(1-Math.exp(-4*dt));
       cmd.look[0]+=weight*target.yaw+gain*dt*Math.max(-.32,Math.min(.32,(target.rate||0)*.24));
       cmd.look[1]+=weight*target.pitch;
+    }
+    // Raising the sights next to somebody eases them the rest of the way, once, for 140 ms. Pushing the
+    // stick away ends it, so everything after that is the player's own tracking.
+    const sights=device==="gamepad" && !!(down.ads || toggled&bits.ads) && view.seat!==0;
+    if (sights && !aiming) snap=SNAP.seconds;
+    aiming=sights;
+    if (snap>0) {
+      const t=view.target, off=t?Math.hypot(t.yaw,t.pitch):Infinity;
+      if (!sights || settings.assistMode==="off" || r>.8) snap=0;
+      else if (off<SNAP.cone && t.distance>=0 && t.distance<60) {
+        const now=smooth(snap/SNAP.seconds), share=SNAP.share*(settings.assistMode==="precision"?.6:1);
+        const k=1-Math.exp(-dt/SNAP.seconds*2.6*share*now);
+        cmd.look[0]+=t.yaw*k; cmd.look[1]+=t.pitch*k;
+      }
+      snap=Math.max(0,snap-dt);
     }
     cmd.buttons = taps | toggled;
     for (const action in bits) if (down[action] && !(toggleMask & bits[action])) cmd.buttons |= bits[action];

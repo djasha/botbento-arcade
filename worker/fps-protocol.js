@@ -155,10 +155,21 @@ function readDrops(v,i,n,r) {
   }
   return !r.fieldId || !!(ids&(1<<r.fieldId));
 }
+// The two team scores of the header mean nothing in a battle. There they carry what
+// older clients cannot know, below a marker bit: the true phase (their byte stops
+// at four), whether the gas is closing, seconds until it does or, in the warmup,
+// the number of seats. Then warmup and drop shield in tenths of a second.
+const STAGED=0x8000;
 export function writeRing(v,i,ring,p,t=0) {
   v.setFloat32(i,ring.x,true); v.setFloat32(i+4,ring.z,true); v.setFloat32(i+8,ring.radius,true);
   if (!ring.phase) return 12;
-  v.setUint8(i+12,ring.phase); v.setUint8(i+13,Number(ring.active));
+  if (ring.hold!==undefined) {
+    const more=ring.warmup>0?ring.capacity??0:ring.hold;
+    v.setUint16(11,STAGED | Math.min(2047,more)<<4 | (ring.closing?8:0) | ring.phase,true);
+    v.setUint8(13,Math.min(255,Math.ceil((ring.warmup||0)*10)));
+    v.setUint8(14,Math.min(255,Math.ceil((p ? Math.max(0,(p.dropEnd||0)-t)/TICK_RATE : ring.dropShield||0)*10)));
+  }
+  v.setUint8(i+12,Math.min(4,ring.phase)); v.setUint8(i+13,Number(ring.active));
   v.setUint8(i+14,ring.alive); v.setUint8(i+15,ring.squads);
   v.setUint16(i+16,ring.left,true);
   v.setUint16(i+18,p ? Math.max(0,p.redeployAt-t) : ring.waitTicks,true);
@@ -395,6 +406,14 @@ function snapshot(v,p,n) {
       r.score=v.getUint16(end+20,true); r.assists=v.getUint8(end+22); r.squadSize=v.getUint8(end+23);
       if (r.phase<1 || r.phase>4 || r.active && r.phase===4 || r.alive>MAX_PLAYERS ||
           r.squads>r.alive || r.waitTicks>20*TICK_RATE || r.squadSize<1 || r.squadSize>4) return null;
+      if (p.alphaScore&STAGED) {
+        const phase=p.alphaScore&7, more=p.alphaScore>>4&2047;
+        if (Math.min(4,phase)!==r.phase) return null;
+        r.phase=phase; r.closing=!!(p.alphaScore&8);
+        r.warmup=(p.bravoScore&255)/10; r.dropShield=(p.bravoScore>>8)/10;
+        r.hold=r.warmup?0:more; r.capacity=r.warmup?more:0;
+        p.alphaScore=p.bravoScore=0;
+      } else if (r.hold!==undefined) delete r.hold, delete r.closing, delete r.warmup, delete r.dropShield, delete r.capacity;
     } else if (r.phase) p.ring={x:r.x,z:r.z,radius:r.radius};
   } else p.ring=null;
   return p;

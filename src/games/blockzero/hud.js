@@ -8,6 +8,7 @@ import { MODES, STREAKS } from "./sim.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, medal, skull } from "./icons.js";
 import { logo } from "./brand.js";
+import { radio } from "./announcer.js";
 import { mount } from "./ui-style.js";
 
 export function deathDetails({weapon,zone,distance}) {
@@ -177,7 +178,7 @@ export function nextBar() {
 }
 export function createHud(root,{label,touch,on={}}) {
   const el=mount(root,"hud");
-  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div>
+  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="rim"></div>
     <div class="live">
       <div class="sweep"><canvas width="${SIZE}" height="${SIZE}"></canvas><b></b></div>
       <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
@@ -198,7 +199,25 @@ export function createHud(root,{label,touch,on={}}) {
         .bz.hud .supply-use b{color:#62ffcd;font:1.1em/1 var(--num)}
         .bz.hud .supply-field{top:64%;color:#ffda7a;font-size:clamp(14px,1.8cqmin,20px)}
         .bz.hud:has(.match-tools section:not([hidden])) .supply{display:none}
+        .bz.hud .staging{position:absolute;top:max(18px,5cqh);left:50%;translate:-50% 0;z-index:3;max-width:94%;white-space:nowrap;padding:.62em 1.3em .74em;clip-path:var(--notch);background:linear-gradient(100deg,#0c2b2df2,#07131bf2 55%,#0a1c25ea);border-top:2px solid var(--mint);color:#eafffb;font:clamp(14px,2cqmin,23px)/1.1 var(--num);letter-spacing:.09em}
+        .bz.hud .staging b{color:var(--mint);font-weight:inherit}
+        .bz.hud .staging em{font-style:normal;color:var(--pale)}
+        .bz.hud .staging i{position:absolute;inset:auto 0 0;height:3px;background:var(--mint);transform-origin:left}
+        .bz.hud .staging.soon span{color:var(--gold)}
+        .bz.hud .rim{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 9cqmin #38e8ff59,inset 0 0 1.4cqmin #a4f6ff70}
+        .bz.hud .chute.shielded{border-color:#6be9ff;color:#8cf0ff;background:linear-gradient(105deg,#0b3444ec,#091620de)}
+        .bz.hud .chute em{font-style:normal}
+        .bz.hud .radio{position:absolute;left:50%;bottom:calc(5% + 7.4em);translate:-50% 0;z-index:4;max-width:min(92%,44em);display:flex;align-items:center;gap:.7em;padding:.48em 1em;clip-path:var(--notch);background:linear-gradient(90deg,#071118ef,#0b1a22d9);border-left:3px solid var(--mint);color:#f1fbff;font:clamp(13px,1.8cqmin,20px)/1.15 var(--num);letter-spacing:.045em;pointer-events:none}
+        .bz.hud .radio b{color:var(--mint);font:.74em/1 var(--num);letter-spacing:.16em}
+        .bz.hud .radio.radioWarn,.bz.hud .radio.radioBad{border-color:var(--red)}
+        .bz.hud .radio.radioWarn b,.bz.hud .radio.radioBad b{color:var(--red)}
+        .bz.hud .ring-strip.closing{border-top-color:var(--red);background:#2a0d12ec}
+        .bz.hud:has(.match-tools section:not([hidden])) :is(.staging,.radio){display:none}
+        @media (prefers-reduced-motion:no-preference){.bz.hud .ring-strip.closing span{animation:bz-gas 1s steps(2,jump-none) infinite}}
+        @keyframes bz-gas{to{opacity:.62}}
         @container (width < 900px) {
+          .bz.hud .staging{top:max(122px,17cqh);white-space:normal;text-align:center}
+          .bz.hud .radio{bottom:auto;top:max(176px,29cqh)}
           .bz.hud .supply-toast{top:max(122px,17cqh)}
           .bz.hud .supply-use,.bz.hud .supply-field{top:28%}
           .bz.hud .supply{letter-spacing:.045em}
@@ -208,7 +227,7 @@ export function createHud(root,{label,touch,on={}}) {
       <button type="button" class="supply supply-use" hidden>${key("supply")}<div>OPEN SUPPLY DROP<small></small></div></button>
       <div class="supply supply-field" hidden>${key("quick")} FIELD LOADOUT · <span></span></div>
       <div class="telemetry" hidden><strong></strong><span></span><b></b><i></i><div><b></b><b>2</b><b>3</b><b>4</b></div><small></small></div>
-      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small>${key("cut")} CUT CHUTE</small></div>
+      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small>${key("cut")} <em>CUT CHUTE</em></small></div>
       <div class="pings"></div>
       <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
       <div class="marker"></div><div class="tags"></div>
@@ -220,6 +239,8 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
+    <div class="staging" role="status" hidden><b>PRE-GAME WARMUP</b><span></span><em></em><i></i></div>
+    <div class="radio" hidden><b>RADIO</b><span></span></div>
     <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p><span></span> · ${key("quick")} Change loadout</p></div>
     <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("select")}Play Next Match Now</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -304,6 +325,44 @@ export function createHud(root,{label,touch,on={}}) {
   // Set by the last hit taken, for the death recap.
   let fatalZone,wasDead=false,celebrated=false,timeout;
   const status=get(".ring-strip"), waiting=get(".redeploy"), announced=new Set();
+  const staging=get(".staging"), [,launch,crowd,fuse]=staging.children, rim=get(".rim"), ticker=get(".radio");
+  const [,chuteName,chuteHeight,chuteHelp]=chute.children, chuteAction=chuteHelp.lastElementChild;
+  let counted=0, longest=0, altitude=null;
+  /** Practice before the drop: the pill, and a tick for each of the last three seconds. */
+  function stage(r,showing) {
+    const left=r?.warmup>0?r.warmup:0, n=Math.ceil(left-.02);
+    visible(staging,left && !showing);
+    if (left) {
+      longest=Math.max(longest,left);
+      text(launch,r.squads<2?" · WAITING FOR ANOTHER SQUAD":" · DEPLOYING IN "+Math.max(1,n)+"s");
+      text(crowd," · "+r.alive+"/"+Math.max(r.alive,r.capacity||0)+" COMBATANTS");
+      bar(fuse,left/longest); mark(staging,"soon",n<=3);
+      if (counted && n<counted && n<=3 && n>0) on.cue?.("tick");
+      counted=Math.max(1,n);
+    } else if (counted) { counted=longest=0; on.cue?.("deploy"); }
+  }
+  /** The drop: how the shield holds, how high it still is and what the next press does. */
+  function descend(v,r) {
+    if (r?.alt!==undefined) altitude=r.alt;
+    const falling=r && altitude!=null, shield=r?.dropShield>0?r.dropShield:0;
+    visible(chute,falling || v.chute!=null);
+    fade(rim,shield?Math.round(Math.min(1,shield*1.6)*50)/50:0);
+    mark(chute,"shielded",falling && shield);
+    if (!chute._on) return;
+    text(chuteName,!falling?"GRAV-CHUTE OPEN":shield?"AIR DEPLOY · DROP SHIELD "+Math.ceil(shield)+"s":r.dive?"FAST DIVE":"GRAV-CHUTE OPEN");
+    text(chuteHeight,(falling?altitude:v.chute)+" M ALT");
+    // Close to the ground the chute opens by itself and stays open.
+    visible(chuteHelp,!falling || altitude>(r.dive?12:17));
+    text(chuteAction,!falling?"CUT CHUTE":r.dive?"OPEN CHUTE":"FAST DIVE");
+  }
+  function hearRadio(dt,showing) {
+    radio.update(dt);
+    const line=radio.line;
+    visible(ticker,line && !showing);
+    if (!line) return;
+    text(ticker.lastElementChild,line);
+    if (ticker.cue!==radio.cue) ticker.className="radio "+(ticker.cue=radio.cue);
+  }
   // The sibling layer stays alive when the HUD is hidden for the lobby.
   const layer=mount(root,"honours");
   layer.setAttribute("role","status");
@@ -342,7 +401,8 @@ export function createHud(root,{label,touch,on={}}) {
   /** Everything that belongs to one moment of one match: a prompt, a popup or a pin. Nothing of it may reach the next one. */
   function wipe() {
     chain.reset(); fatalZone=undefined; death._cause={};
-    for (const n of [...timed,death,boarding,dash,waiting,status,marker]) {
+    counted=longest=0; altitude=null; fade(rim,0); radio.clear();
+    for (const n of [...timed,death,boarding,dash,waiting,status,marker,staging,ticker]) {
       visible(n,false); n._life=0;
       for (const a of n.getAnimations?.({subtree:true})??[]) a.cancel();
     }
@@ -478,7 +538,7 @@ export function createHud(root,{label,touch,on={}}) {
       const c=n.children,ally=!v.ffa&&p.team===v.team;
       tint(n,p.id===v.me?amber:ally?teal:coral); mark(n,"mine",p.id===v.me); mark(n,"split",!v.ffa&&i>0&&p.team!==list[i-1].team&&(!v.battle||list[i-1].team===v.team));
       text(c[0],(p.id===v.me?"★ ":ally?"▲ ":"◆ ")+p.name);
-      text(c[1],p.kills); text(c[2],p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.id===v.me&&v.online&&v.rtt>0?v.rtt:"—");
+      text(c[1],p.kills); text(c[2],v.battle?.warmup>0?0:p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.id===v.me&&v.online&&v.rtt>0?v.rtt:"—");
     }
   }
   function flash(n,duration) { visible(n,true); fade(n,1); n._life=duration; }
@@ -537,6 +597,7 @@ export function createHud(root,{label,touch,on={}}) {
     // The live medal collector also reports the first three chain tiers.
     if(e.type==="medal" && ["DOUBLE KILL","TRIPLE KILL","MEGA KILL"].includes(e.name)) return;
     if(e.type==="medal") return banners.push({title:e.points?e.name:"MEDAL EARNED",detail:e.points?"Squad bonus · +"+e.points+" XP":e.name,cue:"medal"});
+    if(view) radio.event(e,view);
     if(e.type==="resurgenceDisabled") return banners.push({title:"RESURGENCE DISABLED",detail:"NO MORE REDEPLOYS",cue:"unlock"},true);
     if(e.type==="end") { winner=e.winner; boardTime=0; return; }
     if(e.type==="scoreboard") { tab=!!(e.down??e.active); return; }
@@ -617,6 +678,7 @@ export function createHud(root,{label,touch,on={}}) {
     const showing=winner!=null || !!v.finish || (v.scoreboard??tab);
     const r=v.battle;
     mark(el,"battle",r);
+    radio.watch(winner==null?r:null); stage(r,showing); hearRadio(dt,showing); if (!v.alive) fade(rim,0);
     visible(status,!showing && r);
     visible(waiting,!showing && r && !v.alive && v.respawn>0);
     if (r && !showing) {
@@ -624,12 +686,16 @@ export function createHud(root,{label,touch,on={}}) {
       if (status.alive!==r.alive) { status.alive=r.alive; text(cells[0],"ALIVE: "+r.alive); }
       if (status.squads!==r.squads) { status.squads=r.squads; text(cells[1],"SQUADS: "+r.squads); }
       visible(cells[2],v.mode==="resurgence");
-      text(cells[2],r.active?"RESURGENCE: ACTIVE":"RESURGENCE: DISABLED");
-      tint(cells[2],r.active?teal:amber);
-      if (status.left!==r.left || status.phase!==r.phase || status.outside!==v.outside) {
-        status.left=r.left; status.phase=r.phase; status.outside=v.outside;
-        text(cells[3],"RING "+r.phase+" · "+time(r.left)+(v.outside?" · "+v.outside+" m to safety":""));
-        tint(cells[3],v.outside?coral:"");
+      // The fourth ring ends all redeploys. Twenty seconds of warning come first.
+      const ending=r.active && r.phase===3 && r.left<=20;
+      text(cells[2],ending?"RESURGENCE ENDS IN "+time(r.left):r.active?"RESURGENCE: ACTIVE":"RESURGENCE: DISABLED");
+      tint(cells[2],r.active && !ending?teal:amber);
+      const closing=!!r.closing && !(r.warmup>0);
+      if (status.left!==r.left || status.hold!==r.hold || status.phase!==r.phase || status.closing!==closing || status.outside!==v.outside || status.warmup!==r.warmup>0) {
+        status.left=r.left; status.hold=r.hold; status.phase=r.phase; status.closing=closing; status.outside=v.outside; status.warmup=r.warmup>0;
+        text(cells[3],(r.hold===undefined?"RING "+r.phase+" · "+time(r.left):r.warmup>0?"RING 1/5 · AFTER THE DROP":
+          closing?"GAS CLOSING · RING "+r.phase+"/5 · "+time(r.left):"RING "+r.phase+"/5 · CLOSES IN "+time(r.hold))+(v.outside?" · "+v.outside+" m to safety":""));
+        tint(cells[3],v.outside||closing?coral:""); mark(status,"closing",closing);
       }
       if (waiting._on && waiting.seconds!==Math.ceil(v.respawn)) {
         waiting.seconds=Math.ceil(v.respawn);
@@ -709,11 +775,8 @@ export function createHud(root,{label,touch,on={}}) {
     visible(fieldHint,r?.fieldLeft && kind!=="touch");
     if (fieldHint._on) text(fieldHint.lastElementChild,Math.ceil(r.fieldLeft)+"S");
     waypoints(v.pings);
-    visible(chute,v.chute!=null);
-    if (v.chute!=null) {
-      text(chute.children[2],v.chute+" M ALT");
-    }
-    visible(coach,v.coach && !v.ride && !v.near && v.chute==null); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
+    descend(v,r);
+    visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     if(net._on) text(net,v.lost?"Reconnecting…":(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
     visible(sweep,v.radar);
     if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock,r?.drops); radarTime=1/30; }
