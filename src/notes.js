@@ -72,5 +72,5 @@ export const latest = () => Object.entries(own)
 // How long one Standard run takes, from full runs by the pace bot.
 export const runLength = {
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
-  sunspire: "1 min", ironveil: "Best of 3", ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: "2 min ranked", lantern: "At your pace",
+  sunspire: "1 min", ironveil: ["Best of 3", "Short rounds"], ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: ["2 min", "Ranked run"], lantern: ["No clock", "At your pace"],
 };

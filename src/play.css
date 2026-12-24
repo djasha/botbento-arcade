@@ -191,7 +191,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 .stage:has(#stick) #hint{white-space:normal;width:max-content;bottom:calc(var(--bottom) + 102px);max-width:88vw;border-radius:16px}
 .arena{display:grid;gap:10px;min-width:0}
 .arena label:not(.button){display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:6px}
-.arena select,.arena article{font:inherit;padding:12px;border-radius:14px;color:inherit;background:var(--stone);border:1px solid var(--line);min-width:0}
+.arena select,.arena article{font:inherit;padding:12px;border-radius:14px;color:inherit;background-color:var(--stone);border:1px solid var(--line);min-width:0}
 .arena select{max-width:65%;min-height:44px}
 .arena article{margin:8px 0;font-weight:650;overflow-wrap:anywhere}
 .arena article p,#timeline,#transcript{font-size:14px;line-height:1.5;margin-top:6px;color:#c5c8d1;white-space:pre-line;font-weight:400;overflow-wrap:anywhere}

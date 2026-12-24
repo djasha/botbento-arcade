@@ -11,6 +11,7 @@ import {designSession,undoLimit} from './design.js';
 import {playClock} from '../history.js';
 import {createAccount} from '../account.js';
 import {createFriends} from '../friends.js';
+import {backLink} from '../back.js';
 import {arcadeService} from '../online.js';
 
 const script=document.currentScript;
@@ -34,7 +35,7 @@ document.body.className='atlas';
 const small=(id,glyph,label)=>'<button type="button" id="'+id+'" class="la-round" aria-label="'+label+'" title="'+label+'">'+icon(glyph)+'</button>';
 const button=(id,glyph,label,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+icon(glyph)+'<span>'+label+'</span></button>';
 document.body.innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"></canvas><div class="la-shade"></div>'+
-'<div class="la-top"><a class="la-round" id="la-home" href="'+home+'" aria-label="Back to BotBento Arcade">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+button('share','share','Share','la-glass')+'</div></div>'+
+'<div class="la-top"><a class="la-round" id="la-home" href="'+(script.dataset.puzzle?home:'./games/lantern')+'" aria-label="Back">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+button('share','share','Share','la-glass')+'</div></div>'+
 '<div class="la-frame" id="stage"></div><div id="tiles" role="group" aria-label="Light puzzle"></div>'+
 '<div class="la-meter"><div class="la-count">'+icon("lantern")+'<strong id="count"></strong><span id="all"></span></div><div id="track"></div><div class="la-moves"><strong id="moves"></strong> <span id="noun">moves</span></div></div>'+
 '<div id="base"><div id="line" role="status" aria-live="polite"></div><div class="la-bar" id="bar"></div></div>'+
@@ -419,6 +420,7 @@ if(chat){
  });
  addEventListener('pagehide',e=>{chat.playing(false);if(!e.persisted)frameEvents.abort()});
 }else if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
+else if(!script.dataset.puzzle)backLink($('la-home'));
 grid.onkeydown=e=>{
  const bit={ArrowLeft:8,ArrowRight:2,ArrowUp:1,ArrowDown:4}[e.key];
  if(!bit)return;

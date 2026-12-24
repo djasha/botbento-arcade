@@ -95,11 +95,21 @@ export function friendList(db, self, now = Date.now) {
       return true;
     },
     forget() { db.exec("DELETE FROM me"); db.exec("DELETE FROM friends"); },
+    /** Hand everything over to another list, and keep nothing here. */
+    empty() { const me = load(); this.forget(); return me?.card ?? null; },
+    merge(card) {
+      const me = load();
+      if (!me || !card) return;
+      me.card.plays = [...me.card.plays, ...card.plays].sort((a, b) => b.at - a.at).slice(0, MAX_PLAYS);
+      for (const [game, score] of Object.entries(card.best)) me.card.best[game] = Math.max(score, me.card.best[game] ?? 0);
+      for (const [game, seconds] of Object.entries(card.seconds)) me.card.seconds[game] = Math.min(1e9, seconds + (me.card.seconds[game] ?? 0));
+      store(me);
+    },
   };
 }
 
 /** Runs inside a player's object. */
-export function friendCall(list, { op, id, secret, play, renew }) {
+export function friendCall(list, { op, id, secret, play, renew, card }) {
   switch (op) {
     case "self": return { code: list.code(), ids: list.ids() };
     case "invite": return { code: list.invite(renew === true) };
@@ -110,6 +120,8 @@ export function friendCall(list, { op, id, secret, play, renew }) {
     case "card": return { card: list.card(id) };
     case "play": return { saved: list.play(play) };
     case "forget": list.forget(); return {};
+    case "empty": return { card: list.empty() };
+    case "merge": list.merge(card); return {};
   }
   return null;
 }
@@ -153,6 +165,24 @@ export async function friendRequest(data, call, games) {
       if ((await call(me, { op: "self" })).ids.includes(data.id))
         await Promise.all([call(me, { op: "unlink", id: data.id }), call(data.id, { op: "unlink", id: me })]);
       return page();
+    // Friends made before connecting an account join the account's list.
+    case "move": {
+      const old = (await playerId(data.from, "friends"))?.slice(0, 32);
+      if (!old || old === me) return { status: 422, error: "Invalid player" };
+      const [here, there] = await Promise.all([call(me, { op: "self" }), call(old, { op: "self" })]);
+      const moving = there.ids.filter(id => id !== me);
+      if (new Set([...here.ids, ...moving]).size > MAX_FRIENDS) return { status: 409, error: "That is too many friends for one list. Remove someone first." };
+      await call(me, { op: "invite" });
+      // Their side can be full only with this friend in it, so free that place first.
+      for (const id of moving) {
+        await call(id, { op: "unlink", id: old });
+        await Promise.all([call(id, { op: "link", id: me }), call(me, { op: "link", id })]);
+      }
+      if (here.ids.includes(old)) await call(me, { op: "unlink", id: old });
+      const { card } = await call(old, { op: "empty" });
+      await call(me, { op: "merge", card });
+      return page();
+    }
     case "leave": {
       const { ids } = await call(me, { op: "self" });
       await Promise.all(ids.map(id => call(id, { op: "unlink", id: me })));

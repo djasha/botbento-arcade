@@ -54,6 +54,13 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
     add: code => send("add", { code }, { create: true }),
     remove: id => send("remove", { id }),
     leave: () => send("leave"),
+    /** Friends added in this browser before the account was connected. */
+    waiting: () => scope() !== "" && read(storage, ON) === "1" && /^[a-f0-9]{48}$/.test(read(storage, KEY) ?? ""),
+    async move() {
+      const data = await send("move", { from: read(storage, KEY) });
+      for (const key of [KEY, ON]) write(storage, key, null);
+      return data;
+    },
     share(play) { return this.on() ? send("play", { play }, { keepalive: true }).catch(() => null) : Promise.resolve(null); },
     nameOf: friend => names()[friend.id] || friend.name,
     rename(id, name) {

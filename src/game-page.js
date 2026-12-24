@@ -16,7 +16,7 @@ export async function openGame(id) {
   let level = "standard", circle;
   const shell = openShell({ onAccount: () => mine(), onFriends: data => { circle = data; board(); } });
   const { storage, account, friends } = shell;
-  const stat = (name, value, note) => { const el = $(`[data-stat="${name}"]`); el.querySelector("dd").innerHTML = value; if (note) el.querySelector("small").innerHTML = note; };
+  const stat = (name, value, note) => { const el = $(`[data-stat="${name}"]`); el.querySelector("dd").innerHTML = value; if (note) el.querySelector(".note").innerHTML = note; };
 
   function mine() {
     const score = topScore(storage, g), log = readHistory(storage).games[id], medals = medalCount(id, score);

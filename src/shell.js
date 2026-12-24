@@ -1,5 +1,6 @@
 // What the home page and every game page share: account, favorites, friends,
 // the game finder, the header and quick moves between pages.
+import { markPlace } from "./back.js";
 import { points } from "./catalog.js";
 import { $, $$, app, sheet, icon, action, modal, copy, share, toast, reduced, store } from "./ui.js";
 import { accountAction, createAccount } from "./account.js";
@@ -43,8 +44,9 @@ export const empty = (title, text, button = "") => `<div class="empty"><div><b>$
 export function openShell({ onAccount, onFriends } = {}) {
   const storage = store(), ctl = new AbortController(), { signal } = ctl;
   const favorites = createFavorites(storage), account = createAccount(storage, window, signal);
+  markPlace(window, signal);
   const friends = createFriends({ storage, account });
-  const shell = { storage, favorites, account, friends, signal, toggleFav, scrollTo, manageFriends, inviteFriend, openAccount, connect, face };
+  const shell = { storage, favorites, account, friends, signal, toggleFav, scrollTo, manageFriends, inviteFriend, moveFriends, openAccount, connect, face };
 
   // ---- Favorites ----
   function toggleFav(key, name) {
@@ -136,6 +138,14 @@ export function openShell({ onAccount, onFriends } = {}) {
       onFriends?.(data);
       manageFriends(data);
     } catch (e) { toast(e.message); } finally { button?.removeAttribute("aria-busy"); }
+  }
+  async function moveFriends(button) {
+    button.setAttribute("aria-busy", "true");
+    try {
+      const data = await friends.move();
+      toast("Your friends are in your account now");
+      onFriends?.(data);
+    } catch (e) { toast(e.message); button.removeAttribute("aria-busy"); }
   }
   async function manageFriends(data) {
     data ??= await friends.read().catch(e => { toast(e.message); return null; });

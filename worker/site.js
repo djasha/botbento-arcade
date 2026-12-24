@@ -31,6 +31,8 @@ const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
   if (fpsAudio.test(name) || fpsArt.test(name)) return artTypes[name.split(".").pop()];
+  const cover = /^covers\/avif\/([a-z]{2,20})-(?:640|1120|1920)\.avif$/.exec(name);
+  if (cover) return games.has(cover[1]) ? "image/avif" : undefined;
   const page = /^games\/([a-z]{2,20})\.html$/.exec(name) ?? /^shots\/([a-z]{2,20})-[1-9](?:-s)?\.webp$/.exec(name);
   if (page) return games.has(page[1]) ? (name.endsWith(".webp") ? "image/webp" : files.get("index.html")) : undefined;
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
@@ -50,6 +52,8 @@ const unavailable = (status, message, head) => new Response(head ? null : messag
   status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex",
     "Content-Type": "text/plain; charset=utf-8", ...(status === 405 ? { Allow: "GET, HEAD" } : {}) },
 });
+
+const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com";
 
 const day = 86400, staleWindow = 7 * day;
 const edgePolicy = `public, max-age=${day}, stale-while-revalidate=${staleWindow}`;
@@ -104,7 +108,7 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
   });
   const type = mime(name, games);
-  if (!type) return unavailable(404, "Page not found", head);
+  if (!type) return lost();
   const offline = name.startsWith("offline/");
   const html = !offline && name.endsWith(".html");
   const hashed = name.startsWith("assets/");
@@ -146,6 +150,18 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     return unavailable(503, "Arcade unavailable. Please try again shortly.", head);
   }
 
+  // Someone who follows an old link gets a page with a way on. Scripts and pictures get a short answer.
+  async function lost() {
+    const plain = unavailable(404, "Page not found", head);
+    if (request.headers.get("Sec-Fetch-Dest") !== "document" && !/\btext\/html\b/.test(request.headers.get("Accept") ?? "")) return plain;
+    try {
+      const page = await (assets ? assets.fetch(new Request(host + "404.html")) : load(upstream + "404.html", { redirect: "manual" }));
+      if (page.status !== 200 && page.status !== 404 || !/^text\/html\b/.test(page.headers.get("Content-Type") ?? "")) return plain;
+      return new Response(head ? null : (await page.text()).replaceAll(upstream, url.origin + "/"), { status: 404, headers: {
+        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex",
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": policy(url) } });
+    } catch { return plain; }
+  }
   async function readAsset() {
     const init = { method: request.method, redirect: "manual" };
     const result = assets ? await assets.fetch(new Request(host + name, init)) : await load(upstream + name, {
@@ -171,7 +187,7 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     }
     if (html) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
-      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
+      headers.set("Content-Security-Policy", policy(url));
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
     if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/"))

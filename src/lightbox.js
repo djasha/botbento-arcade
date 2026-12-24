@@ -7,7 +7,7 @@ export function lightbox(pictures, start = 0) {
   box.className = "lightbox";
   box.setAttribute("aria-label", "Pictures");
   const button = (cls, name, label) => `<button type="button" class="round ${cls}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
-  box.innerHTML = `<div class="strip" tabindex="-1">${pictures.map(p => `<figure><img alt="${esc(p.alt)}" loading="lazy" width="1600" height="900" src="${esc(p.large)}"><figcaption>${esc(p.alt)}</figcaption></figure>`).join("")}</div>
+  box.innerHTML = `<div class="strip" tabindex="0" role="group" aria-label="Pictures, side by side">${pictures.map((p, i) => `<figure><img alt="${esc(p.alt)}" loading="lazy" width="1600" height="900" src="${esc(p.large)}"><figcaption>${esc(p.alt)}${turn ? `<small>${i + 1} of ${pictures.length}</small>` : ""}</figcaption></figure>`).join("")}</div>
     ${button("shut", "close", "Close")}${turn ? button("turn left", "back", "Previous picture") + button("turn right", "next", "Next picture") : ""}`;
   document.body.append(box);
   box.showModal();
