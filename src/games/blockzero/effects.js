@@ -96,7 +96,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         float t=position.y+.5,k=age/aB.w;vec3 d=aB.xyz-aA.xyz;vec4 v=viewMatrix*vec4(aA.xyz+d*(t*1.04-.02),1.);vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
         v.xyz+=axis/max(length(axis),.00001)*position.x*max(aC.w*(1.-k*.72),-v.z*.0022);vC=aC.rgb;vR=vec2(position.x*2.,k);gl_Position=projectionMatrix*v;}`,
     fragmentShader: `varying vec3 vC;varying vec2 vR;void main(){float x=vR.x*vR.x,f=(1.-vR.y)*(1.-vR.y);gl_FragColor=vec4((vC*exp(-3.*x)+vec3(dot(vC,vec3(.4)))*exp(-26.*x)*(1.-vR.y*.6))*f*(1.-smoothstep(.7,1.,abs(vR.x))),1.);}` }));
-  const wakes = new THREE.Mesh(lg, lm); wakes.frustumCulled = false; wakes.renderOrder = 7; group.add(wakes);
+  const wakes = new THREE.Mesh(lg, lm); wakes.name = "Trails"; wakes.frustumCulled = false; wakes.renderOrder = 7; group.add(wakes);
   function wake(ax, ay, az, bx, by, bz, life, width, [r, g, b], power) { const i = trailHead; trailHead = (trailHead + 1) % L; lA.setXYZW(i, ax, ay, az, clock.value); lB.setXYZW(i, bx, by, bz, life); lC.setXYZW(i, r * power, g * power, b * power, width); trailsDirty = true; }
 
   // Grenades and rounds in the air: one instanced mesh per kind, one for all beacons.
@@ -248,8 +248,13 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, ...c, .5, 0, 3);
     if (!metal) for (let i = 0; i < 3; i++) spawn(2, x, y, z, nx * rand(1, 3) + rand(-1, 1), ny * rand(1, 3) + rand(0, 2), nz * rand(1, 3) + rand(-1, 1), rand(.3, .6), rand(.012, .03), c[0] * .5, c[1] * .5, c[2] * .5, 1, 9);
   }
+  // Reuse the depth-tested trail pass. Each pin lasts exactly one render,
+  // so replacing or clearing a waypoint never leaves a beam behind.
+  const pinLight = { move:[.08,1.8,.86], vehicle:[.12,1.35,2.3], danger:[2.7,.05,.12] };
+  let pins;
   return {
     group,
+    pins(list) { pins = list; },
     support(active,p) {
       overclock=p.alive && p.overclock>0;
       if (active && !drone.visible) { centre.set(p.x,p.y+20,p.z); orbit(); }
@@ -264,8 +269,9 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     },
     impact,
     engine(x,y,z) {
-      spawn(1,x,y,z,rand(-.6,.6),1.8,0,1.7,1.15,.04,.05,.06,.94);
-      spawn(0,x,y,z,rand(-2,2),3,rand(-2,2),.45,.024,7,2,.4,0,9);
+      // Clear the helicopter's engine cowling before the plume disperses.
+      spawn(1,x,y,z,rand(-.9,.9),3.1,.38,2,1.45,.027,.034,.043,.96);
+      spawn(0,x,y,z,rand(-3,3),rand(4,6),rand(-3,3),.58,.034,9,2.8,.42,0,9);
     },
     fall(x, y, z) {
       const floor = collision.raycast(x,y+.35,z,0,-1,0,3);
@@ -363,6 +369,9 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       clock.value += dt;
       flash *= Math.exp(-dt * 22); if (flash < .02) flash = 0; rig.uFlash.value.set(flashAt.x, flashAt.y, flashAt.z, flash); shake = Math.max(0, shake - dt * 1.9);
       tumble(brass, brassMesh, dt, 4, .006); tumble(heads, headMesh, dt, 7, .1);
+      if (pins && dt>0) for (const p of pins) {
+        wake(p.x,p.y,p.z,p.x,p.y+2.2,p.z,dt,.09,pinLight[p.kind],p.alpha*(.48+.08*Math.sin(clock.value*6)));
+      }
       rings.count=0;
       for (const s of strikes) {
         if (rings.count>=8) break;
@@ -387,7 +396,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       if (trailsDirty) { lA.needsUpdate = lB.needsUpdate = lC.needsUpdate = true; trailsDirty = false; }
     },
     clear() {
-      overclock=drone.visible=rings.visible=false; rings.count=0;
+      pins=null; overclock=drone.visible=rings.visible=false; rings.count=0;
       for (const s of shells) s.age=1;
       from.array.fill(-99); tA.array.fill(-99); lA.array.fill(-99); from.needsUpdate = tA.needsUpdate = lA.needsUpdate = true; muzzles.clear(); brass.length = heads.length = 0; marks = markHead = 0; dg.instanceCount = 0; flash = shake = 0; },
     dispose() { own.forEach(o => o.dispose()); quad.dispose(); [brassMesh, headMesh, rings, lamp, ...Object.values(air)].forEach(m => m.dispose()); group.removeFromParent(); },

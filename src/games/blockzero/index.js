@@ -13,7 +13,7 @@ import { createVramCache } from "./vram-cache.js";
 import { createSound } from "./audio.js";
 import { createProfile } from "./profile.js";
 import { createHud } from "./hud.js";
-import { createFeed, hitAngle } from "./feed.js";
+import { createFeed, createPings, hitAngle } from "./feed.js";
 import { createLive as startLive } from "./live.js";
 
 export { meta, createSimulation, botPolicy };
@@ -22,7 +22,9 @@ const shared = { settings: null, sound: null };
 
 const enhanced = preset => preset === "high" || preset === "ultra";
 async function prepareLighting(preset) {
-  if (canStream() && enhanced(preset) && !shared.lighting) {
+  // The standalone build defines __SOLO_OPTICS__ and cannot stream art.
+  // Exclude the online-only BVH, cascades and AO chunk at build time too.
+  if (typeof __SOLO_OPTICS__ === "undefined" && canStream() && enhanced(preset) && !shared.lighting) {
     shared.lighting = await Object.values(import.meta.glob("./quality.js"))[0]();
   }
 }
@@ -161,6 +163,58 @@ export function cardMap(lobby) {
   return maps().find(m => m.name === name)?.id ?? null;
 }
 
+// Live matches have a separate presentation clock. The simulation, server
+// messages and the next-round countdown continue to use their normal clocks.
+export function livePresentation(base, session, sound, now = () => performance.now()) {
+  const view = Object.create(base);
+  let kill, last;
+  view.attach = (match,id,looks) => {
+    view.pings?.dispose();
+    view.finish = kill = null;
+    base.attach(match,id,looks);
+    const net = session();
+    view.pings = id >= 0 && !net?.spectate ?
+      createPings(match,id,net?.link,kind => sound?.ui(kind),now) : null;
+  };
+  view.react = events => {
+    const match = base.match;
+    for (const e of events) {
+      if (e.type === "kill") kill = e.self ? null : { ...e, time:match.time };
+      if (e.type !== "end" || !kill || match.time-kill.time > .25) continue;
+      const shooter = match.byId(kill.id), target = match.byId(kill.target);
+      if (!shooter || !target || shooter.team !== e.winner || !match.enemies(shooter,target)) continue;
+      // Directory kill and end events can precede the last score snapshot.
+      const pending = match.passive && match.remaining()>0 ? 1 : 0;
+      const cap = match.mode === "tdm" ? match.score[e.winner] : match.mode === "ffa" ? shooter.kills : 0;
+      if (match.mode !== "resurgence" && (!(cap+pending >= match.goal) || !["tdm","ffa"].includes(match.mode))) continue;
+      const dx = target.x-shooter.x, dz = target.z-shooter.z;
+      last = now();
+      view.finish = {
+        start:last, progress:0, victory:e.winner === match.byId(base.viewer)?.team,
+        shooter, victim:target.name, weapon:kill.weapon,
+        look:{yaw:Math.atan2(-dx,-dz),pitch:Math.atan2(target.y-shooter.y-.4,Math.hypot(dx,dz))}
+      };
+    }
+    return base.react(events);
+  };
+  view.render = (dt,options) => {
+    view.activePings = view.pings?.list();
+    base.fx.pins(view.activePings);
+    const f = view.finish;
+    if (f) {
+      const time = now();
+      f.progress = (time-f.start)/1600;
+      if (f.progress < 1) {
+        dt = Math.min(.1,(time-last)/1000)*.22;
+        last = time;
+        if (f.shooter.alive) options = { ...options, watched:f.shooter, look:f.look };
+      } else view.finish = null;
+    }
+    base.render(dt,options);
+  };
+  return view;
+}
+
 /** Browser only. The shell hands over its stage; see live.js for the hooks. */
 export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, fullscreen, reducedMotion = false, audible = () => true }) {
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
@@ -191,8 +245,18 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
     if (disposed) return;
     current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
   }
+  let base, view;
+  function theatre() {
+    const next = game().theatre;
+    if (next !== base) {
+      view?.pings?.dispose();
+      base = next;
+      view = next.lobby ? next : livePresentation(next, () => live.session, sound);
+    }
+    return view;
+  }
   const live = startLive({
-    root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
+    root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre,
     useMap, ranked, fullscreen,
     /** Called once the lobby hero is on screen: what Play needs first, then everybody else's operators. */
     preload() {
@@ -204,9 +268,15 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
       if (card && !watcher && typeof MutationObserver === "function") (watcher = new MutationObserver(follow)).observe(card,{childList:true,subtree:true});
     },
   });
+  const ping = () => {
+    if (live.state === "match" && !live.session?.spectate && !live.hud?.el.querySelector(".match-tools section:not([hidden])"))
+      view?.pings?.tap();
+  };
+  canvas.addEventListener("squadping",ping);
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
   profile.subscribe(d => { shared.settings = d.settings; mute(); });
   // Tools and checks reach the running session through the stage element.
   const dispose = live.dispose;
-  return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; clearTimeout(waiting); watcher?.disconnect(); dispose(); } });
+  return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; clearTimeout(waiting); watcher?.disconnect();
+    canvas.removeEventListener("squadping",ping); view?.pings?.dispose(); dispose(); } });
 }
