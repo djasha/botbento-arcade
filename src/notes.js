@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Thousand Sunny harbor ship floating on coastal waters", "Added the Thousand Sunny moored in the ocean waters off Verdant Nexus Solar Harbor, Neo Rebirth Harbor and Coastal Meridian with warm deck lanterns and gentle wave motion."),
     n("2026-12-24", "Photorealistic Cyberpunk overhaul for Verdant Nexus & Neo Rebirth", "Upgraded Verdant Nexus and Neo Rebirth with 2K Poly Haven photographic PBR concrete, cracked wet asphalt and forest textures, real HDRI skies, weathered lobbies and 11 artist-sculpted 3D Cyberpunk skyscrapers, billboards, vertical neon signs, vending machines and wall computers."),
     n("2026-12-24", "Photorealistic Cyberpunk operators and real human street pedestrians", "Rebuilt all six Cyberpunk operators (Zara, Kade, Nyx, Riot, Tariq and Valk) with rigged human meshes, 2K leather/tactical PBR, armored LED collars, keffiyeh and tatreez rig details, and replaced city crowd silhouettes with animated human pedestrians."),
     n("2026-12-24", "Filmic Cyberpunk color grading, wet rain-puddle reflections and matte-obsidian vehicles", "Added split-toned filmic grading with luma-weighted grain, mirror-wet rain-puddle specular reflections on streets, volumetric urban smog on night city maps and a dark matte-obsidian/crimson finish on vehicles at zero extra render passes."),

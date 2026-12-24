@@ -38,6 +38,7 @@ const FILES = {
   "tex/outskirts": [800, 6, 6, 69344],
   "tex/skydeck": [540, 10, 10, 12149],
   "tex/spiredistrict": [452, 9, 9, 19114],
+  "tex/sunny": [405, 1, 2, 17784],
   "tex/testsite-detail": [1615, 35, 35, 101523],
   "tex/testsite": [291, 3, 3, 15432],
   "tex/vehicles": [370, 12, 12, 50216],
