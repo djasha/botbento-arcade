@@ -255,7 +255,7 @@ const css = `
   & .setup{position:relative;width:clamp(340px,27cqw,475px);border-top:3px solid var(--gold)}
   & .cycle,& .setting,& .room{display:flex;align-items:center;justify-content:space-between;gap:.5em}
   & .cycle span,& .setting span{color:var(--pale);font-size:.92em}
-  & .cycle strong{margin-left:auto}
+  & .cycle strong{margin-left:auto;min-width:0;text-align:right;overflow-wrap:anywhere}
   & .cycle i{font:700 1.5em/1 Arial;color:var(--mint);white-space:nowrap}
   & .cycle:disabled i{visibility:hidden}
   & .mapArt{height:clamp(92px,16cqh,164px);position:relative;overflow:hidden}
@@ -308,10 +308,16 @@ const css = `
   & .setting[aria-pressed=true] strong{color:var(--mint)}
   & .setting input{margin-left:auto;width:42%;accent-color:var(--mint);height:1.7em;touch-action:none}
   & output{width:3.5em;text-align:right}
-  & .setting kbd{width:auto;min-width:4em;padding:.3em .6em}
+  & .setting kbd,& .shortcuts kbd{flex:none;width:auto;min-width:4em;padding:.3em .6em}
+  & .shortcuts{display:grid;gap:.3em;margin:0}
+  & .shortcuts>div{display:flex;align-items:center;justify-content:space-between;gap:.8em;padding:.5em 1em;background:#ffffff08;color:var(--pale);font-size:.92em}
+  & .shortcuts dd{margin:0;text-align:right}
+  & .shortcuts kbd{max-width:100%;height:auto;min-height:1.9em;white-space:normal}
+  & .preferences>h3{margin-top:.7em}
   & .crest{gap:1em}
   & .crest svg{width:5em;height:5em}
   & .crest h2{color:white}
+  & .crest>div,& .account-id>div:last-child{min-width:0;overflow-wrap:anywhere}
   & .numbers,& .finishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6em;margin:.65em 0}
   & .numbers div,& .finishes>div{background:#ffffff0a;padding:.75em;color:var(--pale)}
   & .numbers strong{display:block;font:2.4em/1.15 var(--num);color:white}
@@ -379,6 +385,13 @@ const css = `
     & nav .connection{flex:none;width:36px}
     & nav .connection span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   }
+  /* Up to ten buttons under each other are taller than the phone: two columns, with Resume and the title across both. */
+  @container (height < 480px) and (width >= 480px) {
+    & .pause{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:min(100%,640px)}
+    & .pause>:is(h2,.cta){grid-column:1/-1}
+    & .pause>.stitch{display:none}
+    & .pause button{min-height:40px}
+  }
   @container (width < 710px) {
     & nav>.wordmark{display:none}
     & .wordmark+.rank{margin-left:auto}
@@ -436,6 +449,9 @@ const css = `
   & .home .setup{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 2.5fr repeat(3,1fr) 1.4fr 1fr;
     width:clamp(342px,30cqw,462px);height:min(100%,520px);gap:clamp(4px,1cqh,10px);padding:clamp(9px,2cqh,22px)}
   & .home .setup:has([data-do=online]){height:min(100%,650px);grid-template-rows:1fr 2.3fr repeat(6,1fr) .8fr 1.4fr}
+  @container (height >= 495px) {
+    & .home .setup:has([data-do="cycle:squadSize"]):not(:has([data-do=online])){height:min(100%,570px);grid-template-rows:1fr 2.5fr repeat(4,1fr) 1.4fr 1fr}
+  }
   & .home .setup button,& .home .room input{min-height:0;padding-block:0;border-radius:2px}
   & .home .room input{height:100%;border:1px solid var(--line);font-size:.93em}
   & .home .mapArt{height:auto;min-height:0}
@@ -443,7 +459,8 @@ const css = `
   & .home .rules-pill{border-radius:2px;font-size:.89em;background:#4fe9da0d;color:var(--mint);border:1px solid #4fe9da40}
   & .home .servers{background:transparent;color:var(--pale);justify-self:center;font-size:.9em}
   & .home .setup .cta{font-size:clamp(20px,4.3cqh,32px)}
-  & [role=status]:not(:empty){bottom:auto;top:5px;max-width:96%;width:max-content;overflow-wrap:anywhere;border-radius:2px;user-select:text;pointer-events:auto;cursor:pointer}
+  /* Under the tabs, so a notice never covers the one it sends the player to. */
+  & [role=status]:not(:empty){z-index:2;bottom:auto;top:calc(max(var(--pad),env(safe-area-inset-top)) + 54px);max-width:96%;width:max-content;overflow-wrap:anywhere;border-radius:2px;user-select:text;pointer-events:auto;cursor:pointer}
   @container (width < 710px) {
     & .home .setup{width:min(100%,450px);flex:1;min-height:0}
     & .home .champion{height:clamp(0px,100cqh - 510px,230px);margin:0}
@@ -466,7 +483,6 @@ const css = `
   }
 
 }
-.bz.lobby [data-do="bind:ping"] span:after{content:" · Middle click · Double tap for danger";color:var(--mint);font-size:.85em}
 @keyframes bz-ping{from{scale:.94;opacity:.9}to{scale:1.62;opacity:0}}
 .bz.hud{
   & .ping{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:9px;padding-bottom:27px;filter:drop-shadow(0 2px 2px #0009)}

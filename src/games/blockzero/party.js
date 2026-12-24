@@ -2,6 +2,7 @@
 // room code while the menu is open, and tells friends about every change of
 // operator, gun, name or Ready. It never opens a match; live.js does that.
 import { randomId } from "../../online.js";
+import { onWake } from "./netlink.js";
 import { PARTY_PATH, PARTY_SIZE, cleanLaunch, cleanMember, cleanPlan, partyRoom } from "../../../worker/fps-party.js";
 
 export const partyUrl = (service, room) => service.replace(/^http/, "ws") + PARTY_PATH + "?room=" + encodeURIComponent(room);
@@ -9,7 +10,9 @@ export const partyUrl = (service, room) => service.replace(/^http/, "ws") + PART
 export const RETRIES = [1000, 2000, 4000, 8000, 15000, 15000];
 // Refused, or taken over by a newer line of the same page.
 const FINAL = new Set([4000, 4002, 4003]);
-const PING = 30000, SILENT = 75000;
+// Every ping gets an answer. Without one for REPLY the line is dead, however open it looks.
+const PING = 30000, SILENT = 75000, REPLY = 7000, DIAL = 12000, LOOK = 5000;
+const hidden = () => globalThis.document?.visibilityState === "hidden";
 
 /**
  * url(): the arcade service, or null when this copy has none.
@@ -21,35 +24,55 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
   const resume = randomId();
   let want = null, socket = null, open = false, room = null, tries = 0, timer = null, beat = null, heard = 0;
   let ready = false, squad = null, sent = null, shared = null;
+  // asked: since when the line owes an answer, or 0. refused: this code will not have us.
+  let watch = null, asked = 0, looked = 0, settling = false, refused = false, unwake = null;
   const me = () => ({ ...cleanMember(self()), ready });
   const send = data => { if (open) socket.send(JSON.stringify(data)); };
 
   function publish(next) { if (next || squad) { squad = next; onChange(squad); } }
   /** Drops the line. The seat is given up at once, so friends never see a statue. */
   function leave() {
-    timers.clearTimeout(timer); timers.clearInterval(beat); timer = beat = null;
+    timers.clearTimeout(timer); timers.clearInterval(beat); timers.clearInterval(watch); timer = beat = watch = null; asked = 0; settling = false;
     const old = socket; socket = null; open = false; sent = shared = null; room = null;
     if (old) { old.onopen = old.onmessage = old.onclose = old.onerror = null; try { old.close(1000, "Leave lobby"); } catch { /* Never opened. */ } }
   }
+  /** Looks every few seconds whether the line owes an answer. */
+  function look() {
+    const at = now(), late = at - looked > LOOK * 2; looked = at;
+    // A hidden page hears nothing for reasons of its own, and a check this late slept with the device.
+    if (!asked || hidden()) return;
+    if (late) { asked = at; if (open) ping(); } else if (at - asked > (open ? REPLY : DIAL)) lost();
+  }
+  function ping() { asked ||= now(); try { socket.send("ping"); } catch { lost(); } }
+  /** The network or the player is back. Waiting makes no sense any more, and earlier failures no longer count. */
+  function wake() {
+    if (!want || settling || refused) return;
+    // What a hidden page missed says nothing about the line. The answer to this ping does.
+    if (open) { asked = looked = heard = now(); return ping(); }
+    // A line that has just been dialled may still open.
+    if (socket && now() - asked < 3000) return;
+    leave(); tries = 0; connect();
+  }
   function connect() {
-    timer = null; const service = url(), Socket = WebSocketImpl ?? globalThis.WebSocket;
+    timer = null; settling = false; const service = url(), Socket = WebSocketImpl ?? globalThis.WebSocket;
     if (!want || !service || !Socket) return;
     room = want.room; let line;
     try { line = socket = new Socket(partyUrl(service, room)); } catch { return; }
+    asked = looked = now(); watch = timers.setInterval(look, LOOK);
     line.onopen = () => {
       if (line !== socket) return;
-      open = true; heard = now(); sent = me(); send({ type: "join", resume, ...sent, ...want.plan });
+      asked = 0; open = true; heard = now(); sent = me(); send({ type: "join", resume, ...sent, ...want.plan });
       beat = timers.setInterval(() => {
-        if (now() - heard > SILENT) return lost();
-        try { line.send("ping"); } catch { lost(); }
+        if (!hidden() && now() - heard > SILENT) return lost();
+        ping();
       }, PING);
     };
-    line.onmessage = ({ data }) => { if (line === socket) { heard = now(); receive(data); } };
+    line.onmessage = ({ data }) => { if (line === socket) { heard = now(); asked = 0; receive(data); } };
     line.onclose = e => { if (line === socket) lost(e?.code); };
   }
   function lost(code) {
-    leave(); publish(null);
-    if (!want || FINAL.has(code) || tries >= RETRIES.length) return;
+    leave(); publish(null); refused = FINAL.has(code);
+    if (!want || refused || tries >= RETRIES.length) return;
     timer = timers.setTimeout(connect, RETRIES[tries++]);
   }
   function receive(text) {
@@ -87,10 +110,10 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     /** What the lobby shows now: { room, plan }, or null away from the online menu. Call it as often as you like. */
     sync(next) {
       const code = partyRoom(next?.room);
-      if (!code) { want = null; ready = false; leave(); publish(null); return; }
-      const moved = want?.room !== code; want = { room: code, plan: next.plan };
+      if (!code) { want = null; ready = false; unwake?.(); unwake = null; leave(); publish(null); return; }
+      const moved = want?.room !== code; want = { room: code, plan: next.plan }; unwake ??= onWake(wake);
       if (moved) {
-        leave(); publish(null); tries = 0;
+        leave(); publish(null); tries = 0; refused = false; settling = true;
         // A code that is still being typed is somebody else's room.
         timer = timers.setTimeout(connect, settle);
       } else { update(); share(); }
@@ -104,6 +127,6 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     leads: code => Boolean(squad?.host && room === code),
     /** Brings the friends along. Only the host is listened to. */
     launch(order) { if (squad?.host) send({ type: "launch", room, ...cleanLaunch(order, shared) }); },
-    close() { want = null; ready = false; leave(); squad = null; },
+    close() { want = null; ready = false; unwake?.(); unwake = null; leave(); squad = null; },
   };
 }

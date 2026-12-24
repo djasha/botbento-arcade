@@ -37,6 +37,23 @@ const groups = {
   "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
   "Account & Privacy": [],
 };
+// Every action with a key of its own, in the order a player looks for them.
+const actions = {
+  Movement: {forward:"Move forward",back:"Move back",left:"Move left",right:"Move right",sprint:"Sprint",walk:"Walk quietly",jump:"Jump · Climb",crouch:"Crouch · Slide"},
+  Combat: {fire:"Fire",ads:"Aim down sights",reload:"Reload",melee:"Melee",swap:"Last weapon",primary:"Primary weapon",secondary:"Secondary weapon",knife:"Knife",
+    grenade:"Throw grenade (number key)",frag:"Throw grenade",utility:"Cycle grenade type",ability:"Operator ability",inspect:"Inspect weapon",
+    streak3:"UAV · 3 eliminations",streak1:"Overclock · 5 eliminations",streak2:"Orbital Strike · 7 eliminations"},
+  "Squad & voice": {ping:"Tactical ping",talk:"Push to talk",mute:"Mute microphone",deafen:"Deafen voice chat",radio:"Tactical radio",chat:"All chat",teamChat:"Team chat"},
+  "Match & menus": {quick:"Quick loadout · Field supply loadout",scoreboard:"Scoreboard",help:"In-game help",pause:"Pause menu"},
+};
+const actionName = id => Object.values(actions).find(list=>list[id])?.[id] ?? cap(id);
+const keyName = code => ({Mouse0:"LMB",Mouse1:"MMB",Mouse2:"RMB",ShiftLeft:"Shift",ControlLeft:"Ctrl",AltLeft:"Alt",ShiftRight:"Right Shift",ControlRight:"Right Ctrl",AltRight:"Right Alt",
+  Escape:"Esc",Backquote:"`",Minus:"-",Equal:"=",BracketLeft:"[",BracketRight:"]",Backslash:"\\",Semicolon:";",Quote:"'",Comma:",",Period:".",Slash:"/"})[code]
+  ?? code.replace(/^(Key|Digit)/,"").replace(/^Mouse(\d)$/,(_,n)=>"Mouse "+(+n+1)).replace(/^Arrow/,"").replace(/^Numpad(.+)$/,"Num $1");
+// The match and the page listen for these themselves, so a binding there would do two things.
+const reserved = /^F([2-6]|11)$/;
+// Notices that only confirm something leave by themselves. Errors, links and calls to act stay until the player moves on.
+const passing = /^(Invite link copied|Spectator link copied|Cloud synced|Swapped with|All settings restored|Controls restored)/;
 const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
 // Domination runs on the directory simulation, including in private rooms.
 const onlineModes = {...MODES, domination:{id:"domination",name:"Domination",teams:true,goal:200,seconds:420}};
@@ -157,7 +174,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     }
     return rules;
   }
-  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held="", repeat=0;
+  let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held=null, repeat=0;
   el.addEventListener("change",e=>{
     if (!e.target.dataset.rule) return;
     state.rules=readRules(el);
@@ -379,16 +396,25 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
       <div class="display"><div class="model">${operator?framing():""}</div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
   }
-  function bindingName(action,code) {
-    const l=label?.(action);
-    return (!settings().keys[action]&&l?.kind==="key"&&l.text)||code.replace(/^(Key|Digit)/,"");
+  const keyOf=action=>keyName(settings().keys[action]??defaults[action]);
+  /** Keys that belong to a place or a moment, not to an action of their own. */
+  function shortcutList() {
+    const jump=keyOf("jump"), crouch=keyOf("crouch"), ping=keyOf("ping"), quick=keyOf("quick");
+    const middle=Object.values(settings().keys).includes("Mouse1")?"":" / Middle click";
+    return `<h3>Fixed shortcuts</h3><dl class="shortcuts">${Object.entries({
+      "Squad ping":ping+middle,"Danger ping":"Double-tap "+ping+middle,
+      "Enter / exit vehicle":"F","Change vehicle seat":"1–4 / Tab / "+keyOf("ability"),
+      "Helicopter climb / descend":jump+" / C or "+crouch,"Cut Grav-Chute":jump+" / "+crouch,
+      "Open supply drop":"E","Pick from field supply":quick+", then 1–9",
+      "Loadout slots 1–5":"F2–F6","Fullscreen":"F11 / Alt+Enter","Back / close window":"Esc",
+    }).map(([what,key])=>`<div><dt>${esc(what)}</dt><dd><kbd>${esc(key)}</kbd></dd></div>`).join("")}</dl>`;
   }
   function settingsPage() {
     const s=settings();
     if(group==="Account & Privacy") return `<section class="panel preferences account"><h2>Settings</h2>
       ${tabs("group",Object.keys(groups),group)}${privacyPanel()}</section>`;
-    const shortcuts=group==="Controls & shortcuts"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
-      `<span>${esc(action==="teamChat"?"Team chat":action==="talk"?"Push to talk":action==="chat"?"All chat":cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
+    const shortcuts=group==="Controls & shortcuts"?Object.entries(actions).map(([title,list])=>`<h3>${esc(title)}</h3>`+Object.keys(list).map(action=>btn("bind:"+action,
+      `<span>${esc(actionName(action))}</span><kbd>${binding===action?"Press a key…":esc(keyOf(action))}</kbd>`,"setting")).join("")).join("")+shortcutList() :
       "";
     const rows=groups[group].map(([key,title,min,max,step])=>{
         const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
@@ -473,10 +499,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if (field) { field.value=typing.value; field.focus({preventScroll:true}); field.setSelectionRange(typing.selectionStart,typing.selectionEnd); }
     muster();
   }
-  function status(text) {
+  function fade() {
     clearTimeout(toastTimer);
-    if (text?.startsWith("Invite link copied")) toastTimer=setTimeout(()=>status(""),4500);
-    state.status=text;
+    if (passing.test(state.status||"")) toastTimer=setTimeout(()=>status(""),4500);
+  }
+  function status(text) {
+    state.status=text; fade();
     if(screen) el.querySelector('[role=status]').textContent=text;
   }
   async function copy(friend=false) {
@@ -561,7 +589,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "copy": return copy();
       case "fullscreen": return on.fullscreen();
       case "friend": return copy(true);
-      case "servers": return on.servers({setup:matchRules(),setupMode:mode});
+      case "servers": return on.servers({setup:matchRules(),setupMode:mode,setupMap:map});
       case "invite": case "watch": case "call": return on.share(action);
       case "online": return on.online({mode,map,room,team:isBattle(mode)?0:state.team,rules:matchRules()});
       case "play": return on.play({mode,map,rules:matchRules()});
@@ -574,7 +602,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const field=el.querySelector("[data-slot-name]"); naming=false;
     if (field) {slotAction(profile,"slotName",field.value); changed();}
   }
+  let pressed=null;
   el.onclick=e=>{
+    // Both the press and the release have to be outside: a drag out of a select is no click on the backdrop.
+    if(rulesOpen && e.target.matches?.(".rule-shade") && pressed===e.target) return act("rulesDone");
     if(e.target.getAttribute?.("role")==="status" && !window.getSelection()?.toString()) return status("");
     const b=e.target.closest("button");
     if(b) act(b.dataset.do,e.target.closest("i")&&e.clientX<b.getBoundingClientRect().right-32?-1:1);
@@ -631,11 +662,13 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     (target||list[(list.indexOf(n)+dir+list.length)%list.length])?.focus();
   }
   function rebind(code) {
+    if(reserved.test(code)) return status(code+(code==="F11"?" is for fullscreen":" picks a loadout slot")+". Choose another key.");
     const keys={...defaults,...settings().keys}, other=Object.keys(keys).find(k=>keys[k]===code);
-    if(other&&other!==binding) { keys[other]=keys[binding]; status("Swapped with "+other); }
+    if(other&&other!==binding) { keys[other]=keys[binding]; status("Swapped with "+actionName(other)); }
     keys[binding]=code; settings().keys=keys; binding=null; changed(); render(true);
   }
   el.onpointerdown=e=>{
+    pressed=e.target;
     if(binding&&e.pointerType==="mouse"&&e.target.closest("button")?.dataset.do==="bind:"+binding) {
       e.preventDefault(); rebind("Mouse"+e.button);
     }
@@ -644,6 +677,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function keyboard(e) {
     if(!screen||e.isComposing||e.metaKey||e.ctrlKey&&!binding) return;
     e.stopPropagation();
+    // One press takes one step back. A held key would close the rules, then the page, then resume the match.
+    if(e.key==="Escape"&&e.repeat) { e.preventDefault(); return; }
     if(binding&&e.key!=="Escape") {
       e.preventDefault(); if(e.repeat||!e.code) return;
       rebind(e.code); return;
@@ -670,11 +705,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const down=i=>p.buttons[i]?.pressed;
     const key=down(1)?"Escape":down(0)?"Enter":down(12)||p.axes[1]<-.6?"ArrowUp":down(13)||p.axes[1]>.6?"ArrowDown":
       down(14)||p.axes[0]<-.6?"ArrowLeft":down(15)||p.axes[0]>.6?"ArrowRight":"";
+    // A button still down from the match, or from the last menu, is not a press here.
+    if(held===null) { held=key; return; }
     if(key&&(held!==key||key.startsWith("Arrow")&&t>=repeat)) { repeat=t+(key===held?115:360); move(key); }
     held=key;
   }
   function open(name="home") {
-    if(!screen) { window.addEventListener("keydown",keyboard,true); raf=requestAnimationFrame(pad); }
+    if(!screen) { window.addEventListener("keydown",keyboard,true); held=null; raf=requestAnimationFrame(pad); }
+    clearTimeout(toastTimer); state.status="";
     screen=name; editing=rulesOpen=naming=false; asking=0;
     if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
     paused=name==="pause"||name==="respawn"; binding=null;
@@ -696,6 +734,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       if(!Object.keys(rest).length) { if(screen) redraw?render(true):paintSquad(); return; }
     }
     Object.assign(state,patch);
+    if("status" in patch) fade();
     if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
     if(screen) {
       if(el.querySelector("input:active,input:focus")&&Object.keys(patch).every(k=>["profile","sync","user","syncedAt"].includes(k))) return;

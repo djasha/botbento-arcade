@@ -1,8 +1,8 @@
 // The squad in a Block Zero lobby: friends with the same room code see each
 // other's operator, gun and Ready light before the match. It lives in the FPS
 // namespace under its own object name, so a deployment needs no new binding.
-// Sockets hibernate. Everything the party knows is kept on them, and an idle
-// lobby costs nothing.
+// Sockets hibernate. Everything the party knows is kept on them. While friends
+// stand together, an alarm looks for lines that died without a goodbye.
 import { FPS_MAPS, FPS_MODES, OPERATORS, cleanChat } from "./fps-protocol.js";
 import { PRIMARIES, cleanBuild } from "../src/games/blockzero/weapons.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
@@ -11,7 +11,7 @@ import { choices, defaultSquad, isBattle } from "../src/games/blockzero/rules.js
 export const PARTY_PATH = "/v1/fps/party", PARTY_SIZE = 4, PARTY_SOCKETS = 8;
 const MAX_MESSAGE = 2048, BURST = 40, PER_SECOND = 10;
 // Clients ping every 30 s, a hidden tab once a minute.
-const SILENT = 180000, UNJOINED = 15000;
+const SILENT = 100000, UNJOINED = 15000;
 const LAST_LOOK = OPERATORS.length - 1;
 
 /** A room code friends can meet under, or null. "quick" is everybody's room, so it is no party. */
@@ -84,7 +84,7 @@ export class FpsParty {
     const room = partyRoom(new URL(request.url).searchParams.get("room"));
     if (!room) return new Response("Invalid room", { status: 400 });
     const [client, server] = Object.values(new WebSocketPair());
-    this.prune();
+    if (this.prune()) this.roster();
     if (this.sockets().length >= PARTY_SOCKETS) { server.accept(); server.close(4003, "Full"); }
     else {
       this.ctx.acceptWebSocket(server);
@@ -103,11 +103,14 @@ export class FpsParty {
     const now = this.now(), pace = this.pace.get(socket) ?? { credit: BURST, at: now };
     pace.credit = Math.min(BURST, pace.credit + (now - pace.at) / 1000 * PER_SECOND) - 1; pace.at = now; this.pace.set(socket, pace);
     if (pace.credit < 0) return this.drop(socket, 4008, "Rate limit");
-    if (text === "ping") return socket.send("pong");
+    if (text === "ping") {
+      if (this.prune(socket)) this.roster();
+      return this.send(socket, "pong");
+    }
     let data = null;
     if (typeof text === "string" && text.length <= MAX_MESSAGE) try { data = JSON.parse(text); } catch { /* Answered below. */ }
     if (!data || typeof data !== "object" || Array.isArray(data)) return this.drop(socket, 4000, "Invalid message");
-    this.prune(socket);
+    if (this.prune(socket)) this.roster();
     const state = { socket, ...socket.deserializeAttachment() };
     if (data.type === "join") return this.join(state, data);
     if (!state.id) return;
@@ -141,7 +144,7 @@ export class FpsParty {
       try { old.socket.close(4002, "Session moved"); } catch {}
     }
     this.save({ socket: state.socket, room: state.room, at: this.now(), id, resume, plan, me: cleanMember(data, state.me) });
-    this.roster();
+    this.roster(); this.watch();
   }
   roster(except) {
     const people = this.people(except); if (!people.length) return;
@@ -150,15 +153,27 @@ export class FpsParty {
     for (const { id, socket } of people) this.send(socket, JSON.stringify({ type: "party", selfId: id, room, hostId, plan, members }));
   }
   send(socket, text) { try { socket.send(text); } catch { /* Its close event follows. */ } }
-  /** Lines that went dead without a goodbye. Runs when something happens, so an empty lobby needs no timer. */
-  prune(except) {
-    const now = this.now();
-    for (const socket of this.sockets(except)) {
-      const { id, at = 0 } = socket.deserializeAttachment() ?? {};
-      const pinged = Number(this.ctx.getWebSocketAutoResponseTimestamp?.(socket) ?? 0);
-      if (now - Math.max(at, pinged, this.pace.get(socket)?.at ?? 0) > (id ? SILENT : UNJOINED)) try { socket.close(4009, "Heartbeat timeout"); } catch {}
-    }
+  /** When a line counts as dead unless something is heard from it. */
+  due(socket) {
+    const { id, at = 0 } = socket.deserializeAttachment() ?? {};
+    const pinged = Number(this.ctx.getWebSocketAutoResponseTimestamp?.(socket) ?? 0);
+    return Math.max(at, pinged, this.pace.get(socket)?.at ?? 0) + (id ? SILENT : UNJOINED);
   }
+  /** Closes lines that went dead without a goodbye. Returns whether a friend was among them: a dead line may never report its own end. */
+  prune(except) {
+    const now = this.now(); let gone = false;
+    for (const socket of this.sockets(except)) if (now > this.due(socket)) {
+      gone ||= Boolean(socket.deserializeAttachment()?.id);
+      try { socket.close(4009, "Heartbeat timeout"); } catch {}
+    }
+    return gone;
+  }
+  /** The runtime answers pings alone, so nothing else would notice a friend who froze. Somebody alone has nobody to miss. */
+  watch() {
+    const lines = this.sockets(); if (lines.length < 2) return;
+    try { this.ctx.storage?.setAlarm?.(Math.max(this.now() + 5000, Math.min(...lines.map(s => this.due(s))) + 1000))?.catch?.(() => {}); } catch { /* The next message prunes too. */ }
+  }
+  sweep() { if (this.prune()) this.roster(); this.watch(); }
   drop(socket, code, reason) { try { socket.close(code, reason); } catch {} this.roster(socket); }
   /** Someone left. The rest see it at once, and the next in line becomes the host. */
   closed(socket, code = 1000) {

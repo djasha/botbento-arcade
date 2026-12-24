@@ -107,12 +107,13 @@ export function createLive(host) {
     if (state==="lobby") presence("lobby");
     else if (state==="match") presence("playing",presenceRoom);
   }
+  const browse = options => servers(options).catch(error => { console.warn(error); rallying = false; if (state === "lobby") lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." }); });
   async function account(action) {
     const user=host.account;
     if (action==="chat" || action==="connect") return accountAction(user,action,status=>lobby.update({status}));
     if (action==="disconnect") { presence("idle"); user?.signOut(); lobby.update({user:null,syncedAt:null}); }
     if (action==="sync") {
-      await servers({background:true});
+      await servers({background:true}).catch(() => {});
       if (!browser) return lobby.update({status:"Cloud sync unavailable in this build."});
       await browser.sync.now();
       lobby.update({status:syncState==="Synced"?"Cloud synced":syncState});
@@ -120,7 +121,8 @@ export function createLive(host) {
   }
   // Squad -----------------------------------------------------------------
   // Friends with the same room code meet in the lobby. The host's Play takes them along.
-  let rallying = false, pendingDrop = null;
+  // browsing: the lobby makes room for the server browser. missed: what the player should read once back.
+  let rallying = false, pendingDrop = null, browsing = false, missed = "";
   const party = createParty({
     url: () => arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE),
     self: () => ({ name: data.name, look: Number(data.look) || 0, gun: data.loadout.primary, build: data.loadout.builds[data.loadout.primary], camo: data.loadout.camos[data.loadout.primary] || "factory" }),
@@ -131,11 +133,16 @@ export function createLive(host) {
   function follow({ room, map, mode, difficulty, squadSize, squad, team = 0 }) {
     if (state !== "lobby" || !lobby) return;
     const host = party.squad?.members.find(m => m.host)?.name ?? "Your squad";
+    // The lobby is closed behind the server browser, which cannot show its messages.
+    const away = !lobby.screen;
     if (!party.ready && lobby.screen !== "home") {
       pendingDrop = squad ? { room, map, mode, squad } : null;
-      lobby.update({ status: host + " started the match. Go to Play to join.", invited: true, room, map, mode, team });
+      const note = host + " started the match. Go to Play to join.";
+      lobby.update({ status: note, invited: true, room, map, mode, team });
+      if (away) { missed = note; browser?.tell(host + " started the match. Go back to the lobby to join."); }
       return;
     }
+    if (away) browser?.hide();
     lobby.update({ status: "Joining " + host + "…" });
     enterRoom({ mode, map, room, team, squad, rules: { difficulty, ...(isBattle(mode) && { squadSize }) } });
   }
@@ -145,10 +152,7 @@ export function createLive(host) {
       opts.squad ??= pendingDrop.squad;
     pendingDrop = null;
     if (!managedCode.test(opts.room)) return connect({ ...opts, rally });
-    return servers({ room: opts.room, team: opts.team, squad: opts.squad, rally }).catch(() => {
-      rallying = false;
-      lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." });
-    });
+    return browse({ room: opts.room, team: opts.team, squad: opts.squad, rally });
   }
   /** Keeps a directory room as the squad's meeting point for the next lobby, unless strangers can walk in. */
   function regroup(room, map, mode, invited = false) { lobby?.update({ queue: "online", room, map, mode, invited }); }
@@ -165,8 +169,8 @@ export function createLive(host) {
         catch { failed("Could not load Test Site. Try again."); return; }
         if (state === "loading") { close(); host.ranked(); }
       }, quit() { finishMatch(); open("home"); },
-      online: opts => opts.room ? enterRoom(opts, party.leads(opts.room)) : servers(opts), servers,
-      party: next => { if (next || !rallying) party.sync(next); }, ready: value => party.setReady(value),
+      online: opts => opts.room ? enterRoom(opts, party.leads(opts.room)) : browse(opts), servers: browse,
+      party: next => { if (next || !rallying && !browsing) party.sync(next); }, ready: value => party.setReady(value),
       share(action) {
         if (action==="invite") return browser?.invite(status=>lobby.update({status}));
         browser?.[action]();
@@ -221,13 +225,13 @@ export function createLive(host) {
     if (screen === "home" && !invited) {
       const q = new URLSearchParams(location.hash.slice(1)), room = q.get("watch") || q.get("fps");
       const asked = inviteOf(location.hash);
-      if (managedCode.test(room)) { invited = true; if (asked && !q.get("watch")) regroup(room, asked.map, asked.mode, true); void servers({ room, watch: !!q.get("watch") }); }
+      if (managedCode.test(room)) { invited = true; if (asked && !q.get("watch")) regroup(room, asked.map, asked.mode, true); void browse({ room, watch: !!q.get("watch") }); }
       else if (asked) { invited = true; lobby.update(asked); }
       else {
         const intent = serverIntent(location.hash);
         if (intent) {
           invited = true;
-          void servers(intent).catch(() => lobby?.update({status:"Couldn’t open multiplayer. Try Servers again."}));
+          void browse(intent);
         }
       }
     }
@@ -237,10 +241,11 @@ export function createLive(host) {
 
   // Match -------------------------------------------------------------------
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-  function failed(status) { state = "lobby"; lobby.open("home"); lobby.update({ status }); }
+  /** Back to a whole lobby, also after a rematch or a room that did not open: its stage, preview and music, and no half-open session. */
+  function failed(status) { net?.close?.(); net = null; dropInput(); state = "off"; open("home"); lobby.update({ status }); }
   const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 5 + 1) % LOOKS.length; return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules, swapSides=false } = {}) {
-    if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
+    if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); hud?.clear(); sound?.resume(); await painted();
     try {
       if (hasMap(map)) await host.useMap(map);
       await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
@@ -333,7 +338,8 @@ export function createLive(host) {
   function respawnScreen() {
     const p = me(); if (!p || p.alive || match.br || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
   }
-  function finishMatch() { if (match && tally && !end && !net) award(false); dropInput(); net?.close(); net = null; state = "off"; host.playing?.(false); }
+  // Unlocks are announced over the lobby. What the match itself still had to say is not.
+  function finishMatch() { hud?.clearBanners(); if (match && tally && !end && !net) award(false); dropInput(); net?.close(); net = null; state = "off"; host.playing?.(false); }
   function award(win) {
     const before=rankOf(data.xp).rank, base=Math.round((me()?.score??0)+(win?500:150));
     const unlocked=profile.award({stats:tally.stats,xp:base,win,bonus:ACHIEVEMENT_XP});
@@ -379,7 +385,7 @@ export function createLive(host) {
       if (waiting) pause();
     } catch { if (net===session) dropped(); }
   }
-  function dropped() { if (!net) return; net.close(); net = null; dropInput(); host.playing?.(false); state = "off"; open("home"); lobby.update({ status: "The connection to the match was lost." }); }
+  function dropped() { if (!net) return; net.close(); net = null; hud?.clearBanners(); dropInput(); host.playing?.(false); state = "off"; open("home"); lobby.update({ status: "The connection to the match was lost." }); }
   function leaveResults() { if (settled < 1.2) return; dropInput(); net?.close?.(); net = null; host.playing?.(false); state = "off"; open("home"); }
 
   // Events -------------------------------------------------------------------
@@ -519,7 +525,11 @@ export function createLive(host) {
       if (browser) return servers(options);
       if (state === "off") return;
       browser = createFpsLobby({ root, account: host.account, storage: host.storage, url,
-        onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => { rallying = false; lobby.open("home"); },
+        onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => {
+          rallying = false; if (state !== "lobby") return;
+          lobby.open("home"); if (missed) lobby.update({ status: missed }); missed = "";
+          lobby.el.querySelector('[data-do="servers"]')?.focus({ preventScroll: true });
+        },
         onProfile(remote) {
           const restored=fromRemote(remote,data);
           if (JSON.stringify(restored)===JSON.stringify(data)) return;
@@ -546,15 +556,24 @@ export function createLive(host) {
       });
     }
     if (options?.background) return;
+    if (state === "lobby" && lobby.screen) lobby.update({ status: "Opening multiplayer…" });
     await browser.sync.ready;
-    if (state === "off") return;
-    rallying = !!options?.rally;
-    lobby.close(); browser.show(options?.setup,options?.setupMode,options?.privateSetup);
+    // Somebody may have started a match, or left, while the profile was loading.
+    if (state !== "lobby") return;
+    rallying = !!options?.rally; missed = "";
+    // The squad stays together while one of them looks for a server.
+    browsing = true; try { lobby.close(); } finally { browsing = false; }
+    browser.show(options?.setup,options?.setupMode,options?.privateSetup,options?.setupMap);
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }
   async function connect({ mode, map, room, team, rally = false, ...options }) {
-    if (state === "loading") return; const make = options.managed ? (await Object.values(import.meta.glob("./directory-match.js"))[0]()).createDirectorySession : host.netplay ?? await netplay(); if (!make) { lobby.update({ status: "Online play is not available in this build. Play against bots instead." }); return; }
+    if (state === "loading") return; const was = state; let make;
+    try { make = options.managed ? (await Object.values(import.meta.glob("./directory-match.js"))[0]()).createDirectorySession : host.netplay ?? await netplay(); }
+    catch (error) { rallying = false; console.warn(error); if (state === was) failed("Could not load multiplayer. Check your connection and try again."); return; }
+    if (!make) { lobby.update({ status: "Online play is not available in this build. Play against bots instead." }); return; }
+    // A second click, or leaving, while the code of a session was still loading.
+    if (state !== was) return;
     // The host stays with the squad until the room is open under the chosen rules. Friends who came first would set their own.
     rallying = rally;
     state = "loading"; lobby.load({ map, mode, online: true }); sound?.resume(); await painted();
