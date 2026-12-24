@@ -287,7 +287,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;
   const abilities=["Stim Shot","Pulse Scan","Deployable Cover","Blink Dash","Cluster Charge","Blink Dash","Stim Shot","Pulse Scan",
-    "Pulse Scan","Blink Dash","Stim Shot","Cluster Charge","Deployable Cover","Pulse Scan"];
+    "Pulse Scan","Blink Dash","Stim Shot","Cluster Charge","Deployable Cover","Pulse Scan",
+    "Pulse Scan","Blink Dash","Deployable Cover","Stim Shot","Stim Shot","Pulse Scan"];
   function roster(chosen) {
     return '<div class="roster">'+looks.map(l=>btn("inspect:"+l.id,
       (canStream()?`<img alt="" loading="lazy" width="220" height="240" src="${esc(fileUrl("weapons/portrait"+l.id+".webp"))}">`:"")+
