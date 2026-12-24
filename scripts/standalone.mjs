@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { build } from "vite";
 import { offlinePolicy as policy } from "../src/game-file.js";
 import { collection, editionCode } from "../src/catalog.js";
@@ -47,8 +48,27 @@ export async function soloBundle(id, models) {
   return { js, css };
 }
 
+// Runs inside a packed page. It unpacks the game, whose checksum gzip verifies, and starts it as an
+// ordinary inline script with the same edition, so the game cannot tell that it was ever packed.
+const unpack = `(async(tag,data)=>{try{
+const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+const code=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+const game=document.createElement("script");
+Object.assign(game.dataset,tag.dataset);game.textContent=code;tag.after(game);
+}catch(error){document.getElementById("app").textContent="This game could not be unpacked. Please open it in a current browser.";throw error}
+})(document.currentScript,"`;
+
+/** The same single-file page with its script stored as gzip. Nothing about the game changes, only how it is written down. */
+export function compactPage(html) {
+  const [, head, code, tail] = /^([^]*?<script data-race="[^"]+" data-finish="[^"]+">)([^]*)(<\/script>[^]*)$/.exec(html) ?? [];
+  assert(code && !code.includes("</script"), "A portable page must hold one game script");
+  const packed = gzipSync(code, { level: 9 });
+  packed[9] = 255;   // the system that wrote it, which would make the page differ between machines
+  return head + unpack + packed.toString("base64") + '")' + tail;
+}
+
 // Each file includes only the selected game's world and poster.
-export async function standalones(files) {
+export async function standalones(files, { inspect } = {}) {
   const models = Object.fromEntries(["iris", "iris-six"].map(name =>
     [name, files["public/models/"+name+".glb"].toString("base64")]));
   const license = "<template id=\"credits\">"+safe(files.LICENSE)+"\n"+safe(files["THIRD_PARTY.md"])+"</template>";
@@ -57,13 +77,17 @@ export async function standalones(files) {
     const { js, css } = await soloBundle(game.id, models);
     const source = "data:image/webp;base64," + files["public/covers/"+game.id+".webp"].toString("base64");
     const finish = editionCode({difficulty:"standard",accent:game.accent});
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">${policy}
+    let page = `<!doctype html><html lang="en"><head><meta charset="utf-8">${policy}
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${safe(game.title)} · BotBento Arcade</title><style>${css}</style></head>
 <body>${license}<img hidden id="cover" src="${source}" alt="">
 <main id="app"></main><dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script data-race="${game.id}" data-finish="${finish}">${js}</script></body></html>`;
+    if (inspect) inspect("offline/" + game.id + ".html", page);
+    // Block Zero is by far the largest page. Compress its inline script after plaintext inspection
+    // so the 2,500,000-byte guard measures the actual shipped offline HTML.
+    if (game.id === "blockzero") page = compactPage(page);
     products[game.id] = Buffer.from(page);
   }
   const lantern = documentFor(opening, await readFile(".studio-dist/lantern.js","utf8"));
