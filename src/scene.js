@@ -1,4 +1,3 @@
-import { resolutionController } from './motion.js';
 import * as THREE from 'three';
 
 const factories = import.meta.glob('./games/*/index.js');
@@ -10,6 +9,47 @@ export const loadGame = async (id, lobby = false) => {
   else await module.prepare?.();
   return module;
 };
+
+/**
+ * Picks the render scale from measured frame times, one 1.25 s window at a time.
+ * Going down is quick. Going up is a trial: when the sharper picture does not hold,
+ * the scale returns to where it was and the next trial waits twice as long. A machine
+ * that sits between two steps therefore settles instead of resizing back and forth.
+ */
+export function resolutionScale(low) {
+  const floor = low ? .65 : .7, REST = 4, LONGEST = 32, TRIAL = 4;
+  let elapsed = 0, count = 0, fast = 0, scale = 1, goal = 0;
+  let stable = 0, wait = REST, trial = 0;
+  const step = by => { scale = Math.min(1, Math.max(floor, Math.round((scale + by) * 100) / 100)); };
+  const sample = (dt, minFrameTime = 0) => {
+    if (!dt || dt >= .1) return;
+    elapsed += dt;
+    if (dt < .012) fast++;
+    count++;
+    if (elapsed < 1.25) return;
+    const avg = elapsed / count, budget = goal || (fast > count / 4 ? 1 / 120 : 1 / 60);
+    elapsed = count = fast = 0;
+    const before = scale;
+    // With a measured refresh rate a small sustained miss can be handled earlier
+    // and in half steps. Keep the wider margin for inferred targets.
+    if (avg > Math.max(minFrameTime, budget * (goal ? 1.08 : 1.18))) {
+      if (trial) { wait = Math.min(LONGEST, wait * 2); step(-.05); }
+      else step(goal && avg < budget * 1.26 ? -.05 : -.1);
+      stable = trial = 0;
+    } else if (avg < Math.max(minFrameTime * .9, budget * 1.04)) {
+      // A trial that lasts earns some of the patience back.
+      if (trial && !--trial) wait = Math.max(REST, wait / 2);
+      if (scale < 1 && ++stable >= wait) { step(.05); stable = 0; trial = TRIAL; }
+    } else stable = Math.max(0, stable - 1); // Neither late nor early: not a reason to resize.
+    if (scale !== before) return scale;
+  };
+  /** Seconds per frame to hold, for a game that knows the display's rate. */
+  sample.aim = seconds => {
+    if (Math.abs(seconds - goal) > goal * .1) { wait = REST; stable = trial = 0; }
+    goal = seconds;
+  };
+  return sample;
+}
 
 export function createStage(canvas, quality, antialias = quality === "high") {
   const high = quality === 'high';
@@ -36,7 +76,7 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     customDraw = fn || null;
     if (customDraw?.pixelRatio) resize();
   }
-  const sample = resolutionController(!high);
+  const sample = resolutionScale(!high);
   let scale = 1, share = 1, preset;
   /** Lets a game's settings trade sharpness for speed: 0.5 to 1. */
   function limit(value, graphics) {

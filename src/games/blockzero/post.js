@@ -11,6 +11,14 @@ export function resolveAA(settings, high) {
   return high || (settings.graphics ?? "auto") === "auto" ? "msaa" : "off";
 }
 
+// How many half-size steps the glow walks down. High and Ultra keep four. Medium
+// and Auto stop at three, and the last step back up is widened and lifted so the
+// halo keeps the reach and strength of the longer chain.
+export function bloomLevels(settings, high) {
+  if (settings.bloom === false || !high) return 0;
+  return settings.graphics === "high" || settings.graphics === "ultra" ? 4 : 3;
+}
+
 const dprCaps = { low: 1, medium: 1.25, auto: 1.35, high: 1.5, ultra: 2 };
 const quad = "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
 const curve = /* glsl */`
@@ -22,15 +30,17 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   const samples = () => resolveAA(settings, high) === "msaa" ? Math.min(4, renderer.capabilities.maxSamples) : 0;
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: samples(), minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const LEVELS = 4, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
+  // The bloom chain only holds the steps in use. The soft backdrop of a menu borrows the first two.
+  // `into` and `back` keep the sample spacing of each step down and up.
+  const chain = [], into = [], back = [];
   const shader = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: quad, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
   const down = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;uniform float cut;varying vec2 vUv;
     vec3 s(vec2 o){return min(texture2D(t,vUv+o*px).rgb,vec3(24.));}
     void main(){vec3 c=s(vec2(0.))*.5+(s(vec2(1.,1.))+s(vec2(-1.,1.))+s(vec2(1.,-1.))+s(vec2(-1.,-1.)))*.125;
     if(cut>0.){float l=max(c.r,max(c.g,c.b));c*=smoothstep(cut,cut*2.4,l);}gl_FragColor=vec4(c,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() }, cut: { value: 0 } });
-  const up = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;
-    vec3 s(float x,float y){return texture2D(t,vUv+vec2(x,y)*px).rgb;}
-    void main(){vec3 c=(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.166+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.084;gl_FragColor=vec4(c*.82,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
+  const up = shader(/* glsl */`uniform sampler2D t;uniform vec3 px;varying vec2 vUv; // px.z: strength
+    vec3 s(float x,float y){return texture2D(t,vUv+vec2(x,y)*px.xy).rgb;}
+    void main(){vec3 c=(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.166+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.084;gl_FragColor=vec4(c*px.z,1.);}`, { t: { value: null }, px: { value: new THREE.Vector3() } }, { blending: THREE.AdditiveBlending, transparent: true });
   // Soft focus for scenery that stands behind a model.
   const soften = shader(/* glsl */`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;
     vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(40.));}
@@ -92,10 +102,29 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+g/170.,1.);
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
+  for (const o of [flat, tri, eye]) { o.updateMatrixWorld(true); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; }
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
   const ao = lighting?.ambientOcclusion(scenes.world,camera);
   let smaa, resolved;
+  let css = 0, tall = 0;
+  /** Holds exactly `count` half-size steps: missing ones are made, spare ones are freed. */
+  function hold(count) {
+    while (chain.length > count) chain.pop().dispose();
+    while (chain.length < count) {
+      const from = chain[chain.length - 1] ?? target;
+      chain.push(new THREE.WebGLRenderTarget(Math.max(2, from.width >> 1), Math.max(2, from.height >> 1), half));
+    }
+    space();
+  }
+  function space() {
+    for (let i = 0; i < chain.length; i++) {
+      const c = chain[i], from = chain[i - 1] ?? target, last = chain.length === 3 && i === 2, reach = last ? 1.8 : 1.4;
+      (into[i] ??= new THREE.Vector2()).set(1 / from.width, 1 / from.height);
+      (back[i] ??= new THREE.Vector3()).set(reach / c.width, reach / c.height, last ? 1.2 : .82);
+    }
+  }
   function configure() {
+    hold(bloomLevels(settings, high));
     u.sharpness.value = settings.sharpness ?? .3;
     const count = samples();
     if (target.samples !== count) { target.dispose(); target.samples = count; }
@@ -110,9 +139,13 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     }
   }
   const size = new THREE.Vector2(), view = new THREE.Vector4();
-  function resize() {
+  // Canvas and buffer sizes are read here only. Reading them while drawing makes the browser lay out the page again.
+  function resize(width, height) {
+    css = width ?? renderer.domElement?.clientWidth ?? 0; tall = height ?? renderer.domElement?.clientHeight ?? 0;
     renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
-    let w = size.x, h = size.y; for (const c of chain) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); c.setSize(w, h); }
+    let w = target.width, h = target.height;
+    for (let i = 0; i < chain.length; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); chain[i].setSize(w, h); }
+    space();
     ao?.resize(target.width,target.height);
     smaa?.setSize(target.width,target.height); resolved?.setSize(target.width,target.height);
     u.uAspect.value = size.x / Math.max(1, size.y);
@@ -136,30 +169,32 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
         shadows.needsUpdate = pending;
       }
     }
-    const o = draw.overlay;
+    const o = draw.overlay, glow = bloomLevels(settings, high), steps = Math.max(glow, o?.soft ? 2 : 0);
+    if (chain.length !== steps) hold(steps);
     if (o) {
       if (o.soft) { blur(target, chain[0], 1.5); blur(chain[0], chain[1], 2); blur(chain[1], chain[0], 1.5); blur(chain[0], target, 1.5); }
-      const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
+      const k = target.width / Math.max(1, css); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
       if (o.back) { view.copy(target.viewport); target.viewport.set(0, 0, target.width, target.height); o.back.at.value.set((view.x + view.z / 2) / target.width, (view.y + view.w / 2) / target.height, target.width / target.height); pass(o.back.material, target); target.viewport.copy(view); }
       renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(o.scene, o.camera); target.viewport.set(0, 0, target.width, target.height);
     }
-    const glow = settings.bloom !== false && high;
     if (glow) {
       down.uniforms.cut.value = 1.7;
-      let from = target;
-      for (const c of chain) { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); pass(down, c); down.uniforms.cut.value = 0; from = c; }
-      for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value.set(1.4 / chain[i].width, 1.4 / chain[i].height); pass(up, chain[i - 1]); }
+      down.uniforms.t.value = target.texture;
+      for (let i = 0; i < glow; i++) { down.uniforms.px.value = into[i]; pass(down, chain[i]); down.uniforms.cut.value = 0; down.uniforms.t.value = chain[i].texture; }
+      for (let i = glow - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value = back[i]; pass(up, chain[i - 1]); }
     }
     if (smaa) smaa.render(renderer,resolved,target);
-    u.t.value = (resolved ?? target).texture; u.b.value = chain[0].texture; u.uBloom.value = glow ? .19 : 0;
+    u.t.value = (resolved ?? target).texture; u.b.value = glow ? chain[0].texture : null; u.uBloom.value = glow ? .19 : 0;
     pass(grade, null);
   }
   resize(); configure();
+  // Canvas size in CSS pixels as of the last resize, and the bloom steps held right now.
+  Object.defineProperties(draw, { width: { get: () => css }, height: { get: () => tall }, levels: { get: () => chain.length } });
   return Object.assign(draw, { uniforms: u, target, resize, configure, overlay: null,
     minFrameTime: 1/120,
     pixelRatio(scale,share) {
       const cap = dprCaps[settings.graphics] ?? dprCaps.auto;
       return scale * share * Math.min(window.devicePixelRatio || 1,cap);
     },
-    dispose() { smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

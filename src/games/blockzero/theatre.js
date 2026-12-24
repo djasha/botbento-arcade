@@ -19,9 +19,12 @@ export class Smooth {
   to(target, dt, w = this.w) { const d = this.x - target, k = (this.v + w * d) * dt, e = Math.exp(-w * dt); this.v = (this.v - w * k) * e; this.x = target + (d + k) * e; return this.x; }
   set(x) { this.x = x; this.v = 0; return x; }
 }
-// Fields blended between two ticks. Timers that restart are not blended.
-const BLEND = ["x", "y", "z", "vx", "vz", "pitch", "height", "ads", "sprint", "speed", "kp", "ky", "react"], TIMERS = ["reload", "swap", "throwing", "melee", "mantle", "slide"];
-const ALL = [...BLEND, ...TIMERS, "yaw"], Y = ALL.length - 1, noFit = {};
+// Fields kept from the last tick, in this order. Timers that restart are not blended.
+const X = 0, H = 1, Z = 2, VX = 3, VZ = 4, PITCH = 5, HEIGHT = 6, ADS = 7, SPRINT = 8, SPEED = 9, KP = 10, KY = 11, REACT = 12, RELOAD = 13, SWAP = 14, THROWING = 15, MELEED = 16, MANTLE = 17, SLID = 18, YAW = 19, FIELDS = 20;
+const timer = (old, now, alpha) => now > old ? now : old + (now - old) * alpha, noFit = {};
+/** What is drawn of a combatant. Every field exists from the start, as a number that can hold a fraction, so that writing it each frame allocates nothing. */
+const figure = (id, look, team) => ({ id, look, team, fit: noFit, gun: "", camo: undefined, alive: false, grounded: false, crouch: false, chute: false, empty: false, shell: false, shield: 0, hp: 0,
+  x: .1, y: .1, z: .1, vx: .1, vz: .1, pitch: .1, height: .1, ads: .1, sprint: .1, speed: .1, kp: .1, ky: .1, react: .1, reload: .1, swap: .1, throwing: .1, melee: .1, mantle: .1, slide: .1, yaw: .1, climb: .1, wall: 0, blocked: 0 });
 
 /** Horizontal field of view at 16:9 to the vertical one three.js wants. */
 export const verticalFov = (degrees, aspect) => {
@@ -51,7 +54,7 @@ export function supplyView(scene,environment=null) {
     const mesh=new THREE.InstancedMesh(mergeGeometries(parts),material,3);
     for (const g of parts) g.dispose();
     parts.length=mesh.count=0;
-    mesh.visible=mesh.frustumCulled=false;
+    mesh.visible=mesh.frustumCulled=mesh.matrixAutoUpdate=false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batches.push(mesh); scene.add(mesh);
     return mesh;
@@ -148,6 +151,9 @@ import { setTextureTier, textureQuality } from "./assets.js";
 export function createTheatre({ stage, world, art = null, pack = null, settings = {}, lighting, high = true, reducedMotion = false }) {
   const { scene, camera, renderer } = stage, { manifest, collision } = world, rig = lightRig(), live = Boolean(renderer?.getContext);
   const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
+  // Nothing moves the scene itself. Left on, it would make every world matrix
+  // below it, however still, be multiplied again on each frame.
+  const loose = scene.matrixAutoUpdate; scene.updateMatrix(); scene.matrixAutoUpdate = false;
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
   const tier = !high ? "low" : settings.graphics ?? "auto";
   setTextureTier(renderer, tier);
@@ -181,22 +187,31 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     let a = actors.get(p.id);
     if (!a) {
       const look = looks[p.id] ?? p.look ?? (p.id * 5 + 1) % LOOKS.length;
-      a = { p, prev: new Float64Array(ALL.length), pose: { id: p.id, look, team: p.team, fit: noFit }, gun: "", steps: 0 };
+      a = { p, prev: new Float64Array(FIELDS), pose: figure(p.id, look, p.team), build: null, chute: undefined };
       actors.set(p.id, a); list.push(a.pose);
     }
     a.p = p; return a;
   }
-  function store(a) { const p = a.p; for (let i = 0; i < ALL.length; i++) a.prev[i] = p[ALL[i]]; if (p.fix) { a.prev[0] += p.fix.x; a.prev[1] += p.fix.y; a.prev[2] += p.fix.z; } }
+  function store(a) {
+    const { p, prev: q } = a;
+    q[X] = p.x; q[H] = p.y; q[Z] = p.z; q[VX] = p.vx; q[VZ] = p.vz; q[PITCH] = p.pitch; q[HEIGHT] = p.height; q[ADS] = p.ads; q[SPRINT] = p.sprint; q[SPEED] = p.speed; q[KP] = p.kp; q[KY] = p.ky; q[REACT] = p.react;
+    q[RELOAD] = p.reload; q[SWAP] = p.swap; q[THROWING] = p.throwing; q[MELEED] = p.melee; q[MANTLE] = p.mantle; q[SLID] = p.slide; q[YAW] = p.yaw;
+    if (p.fix) { q[X] += p.fix.x; q[H] += p.fix.y; q[Z] += p.fix.z; }
+  }
   /** Call before every simulation tick. */
   function capture() { for (const p of match.list) store(actor(p)); }
   function fitOf(id, build) { const key = id + JSON.stringify(build); let f = fits.get(key); if (!f) fits.set(key, f = { optic: build.optic, muzzle: build.muzzle, underbarrel: build.underbarrel, magazine: build.magazine }); return f; }
   function blend(a, alpha) {
     const p = a.p, o = a.pose, q = a.prev;
-    for (let i = 0; i < BLEND.length; i++) { const k = BLEND[i]; o[k] = q[i] + (p[k] - q[i]) * alpha; }
+    o.x = q[X] + (p.x - q[X]) * alpha; o.y = q[H] + (p.y - q[H]) * alpha; o.z = q[Z] + (p.z - q[Z]) * alpha;
+    o.vx = q[VX] + (p.vx - q[VX]) * alpha; o.vz = q[VZ] + (p.vz - q[VZ]) * alpha; o.pitch = q[PITCH] + (p.pitch - q[PITCH]) * alpha;
+    o.height = q[HEIGHT] + (p.height - q[HEIGHT]) * alpha; o.ads = q[ADS] + (p.ads - q[ADS]) * alpha; o.sprint = q[SPRINT] + (p.sprint - q[SPRINT]) * alpha; o.speed = q[SPEED] + (p.speed - q[SPEED]) * alpha;
+    o.kp = q[KP] + (p.kp - q[KP]) * alpha; o.ky = q[KY] + (p.ky - q[KY]) * alpha; o.react = q[REACT] + (p.react - q[REACT]) * alpha;
     // Online, a corrected position is approached instead of jumped to.
-    if (p.fix) for (let i = 0; i < 3; i++) o[BLEND[i]] += p.fix[BLEND[i]] * alpha;
-    for (let i = 0; i < TIMERS.length; i++) { const k = TIMERS[i], old = q[BLEND.length + i], now = p[k]; o[k] = now > old ? now : old + (now - old) * alpha; }
-    o.yaw = q[Y] + wrap(p.yaw - q[Y]) * alpha;
+    if (p.fix) { o.x += p.fix.x * alpha; o.y += p.fix.y * alpha; o.z += p.fix.z * alpha; }
+    o.reload = timer(q[RELOAD], p.reload, alpha); o.swap = timer(q[SWAP], p.swap, alpha); o.throwing = timer(q[THROWING], p.throwing, alpha);
+    o.melee = timer(q[MELEED], p.melee, alpha); o.mantle = timer(q[MANTLE], p.mantle, alpha); o.slide = timer(q[SLID], p.slide, alpha);
+    o.yaw = q[YAW] + wrap(p.yaw - q[YAW]) * alpha;
     const g = p.guns[p.gun];
     o.alive = p.alive && !p.ride; o.grounded = p.grounded; o.crouch = p.crouch; o.chute = p.chute; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
     if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
@@ -400,11 +415,13 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       const c = Math.cos(p.pitch), h = collision.raycast(p.x, p.y + p.height * .78, p.z, -Math.sin(p.yaw) * c, Math.sin(p.pitch), -Math.cos(p.yaw) * c, 1); o.wall = h ? clamp((.95 - h.t) / .45) : 0;
     }
   }
-  const view = { gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
+  const view = { motion: 0, knife: false, utility: undefined, gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
   /** Draws one frame. alpha places it between two ticks; look overrides the viewed yaw and pitch. */
-  const opFrame = { camera, low: !high }, effectFrame = {};
+  // Off-screen operators are skipped unless their shadow can fall into view, and
+  // distant poses are spread over frames. Every map's lowest walkable floor is 0.
+  const opFrame = { camera, low: !high, cull: true, spread: true, sunDir: null, floor: -1, hidden: -1, ffa: false, view: undefined }, effectFrame = { list: null, strikes: null, drops: null };
   function render(dt, { alpha = 1, look = null, mode = "play", still = false, place = null, watched=null } = {}) {
-    clock += dt; const p = watched ?? (me >= 0 ? match.byId(me) : null); for (const q of match.list) blend(actor(q), alpha);
+    clock += dt; const p = watched ?? (me >= 0 ? match.byId(me) : null); for (let i = 0; i < match.list.length; i++) blend(actor(match.list[i]), alpha);
     const first = !place && mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
     pov=first?p.id:-1;
     const driver=first && p.ride && p.seat===0;
@@ -424,18 +441,20 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
       sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
       scope = s.scoped ? clamp((o.ads - .82) / .18) : 0;
-      Object.assign(view, { motion, knife:p.knife, utility:p.utility, gun: o.gun, ads: o.ads, sprint: o.sprint * (o.reload > 0 ? 0 : 1), speed: o.speed, grounded: p.grounded, crouch: p.crouch && !(p.slide > 0), slide: p.slide > 0 ? o.slide : 0, swap: o.swap, reload: o.reload, empty: p.reloading && o.empty, shell: o.shell, throwing: o.throwing, melee: o.melee, mantle: o.climb,
-        blocked: spot.blocked, lookX: sway.x, lookY: sway.y, strafe: (o.vx * right.x + o.vz * right.z), shade: spot.shade, indoor: ear.indoor, visible: true, mag: p.guns[p.gun].mag, time: clock });
+      view.motion = motion; view.knife = p.knife; view.utility = p.utility; view.gun = o.gun; view.ads = o.ads; view.sprint = o.reload > 0 ? 0 : o.sprint; view.speed = o.speed; view.grounded = p.grounded;
+      view.crouch = p.crouch && !(p.slide > 0); view.slide = p.slide > 0 ? o.slide : 0; view.swap = o.swap; view.reload = o.reload; view.empty = p.reloading && o.empty; view.shell = o.shell; view.throwing = o.throwing; view.melee = o.melee; view.mantle = o.climb;
+      view.blocked = spot.blocked; view.lookX = sway.x; view.lookY = sway.y; view.strafe = o.vx * right.x + o.vz * right.z; view.shade = spot.shade; view.indoor = ear.indoor; view.visible = true; view.mag = p.guns[p.gun].mag; view.time = clock;
       if (p.slide > 0 && Math.random() < dt * 34) fx.dust(p.x, p.y, p.z, 1, .42);
     } else view.visible = false;
     if (first || hands.scene.visible) hands.update(dt, view, camera);
-    tuck(); const settle = 1 - Math.exp(-dt * 12); for (const o of list) o.blocked = (o.blocked ?? 0) + ((o.wall ?? 0) - (o.blocked ?? 0)) * settle;
+    tuck(); const settle = 1 - Math.exp(-dt * 12); for (let i = 0; i < list.length; i++) { const o = list[i]; o.blocked += (o.wall - o.blocked) * settle; }
     opFrame.hidden = first ? p.id : -1; opFrame.ffa = !match.rules.teams; opFrame.view = p?.team;
+    opFrame.sunDir = settings.shadows === false ? null : map.sunDir;
     ops.update(list, dt, clock, opFrame);
     effectFrame.list = match.frags; effectFrame.strikes = match.strikes;
     fx.update(dt, effectFrame);
     detail?.update();
-    map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
+    map.update(dt, camera, post?.height ?? renderer?.domElement?.clientHeight ?? 900, ops.mesh.visible);
     // The red leaves at once when health starts to come back.
     if (first) { mend = p.hp > lastHp + .001 ? .3 : Math.max(0, mend - dt); lastHp = p.hp; } else mend = 0;
     hurtGlow = Math.max(0, hurtGlow - dt * (mend > 0 ? 5 : 1.9)); const low = first ? clamp(1 - p.hp / 45) * (mend > 0 ? .35 : 1) : 0; lowGlow += (low - lowGlow) * (1 - Math.exp(-dt * (low < lowGlow ? 9 : 14)));
@@ -480,7 +499,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); motion=settings.motion !== false && !reducedMotion ? 1 : 0; post?.configure(); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : settings.graphics === "high" ? 2560 : 2048); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
-    dispose() { if (post) stage.setDraw(null); detail?.dispose(); cargo?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
+    dispose() { if (post) stage.setDraw(null); detail?.dispose(); cargo?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); scene.matrixAutoUpdate = loose; camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };
 }
 export { STAND, SLIDE, WEAPONS };
