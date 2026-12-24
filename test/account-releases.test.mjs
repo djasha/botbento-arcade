@@ -7,6 +7,25 @@ import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } f
 import { scoreBoard } from "../src/online.js";
 import { parseChangelog, assertPublicSafe } from "../scripts/sync-releases.mjs";
 
+test("player updates group game changes by day and hide Git bookkeeping even with an older catalog", () => {
+  const note = (summary,date="2026-12-24") => ({summary,date,sha:"1bbd118"});
+  const log = { commits: [
+    note("Merge remote-tracking branch 'origin/arcade/new'"),
+    note("Add Frost Station & Olive Citadel"),
+    note("Add Frost Station & Olive Citadel"),
+    note("Add split-screen practice <beta>"),
+    note("Update lobby squads","2026-12-23"),
+  ] };
+  const html = renderChangelogHtml({},log);
+  assert.match(html,/What’s new/);
+  assert.equal(html.split("Frost Station &amp; Olive Citadel").length,2);
+  assert.match(html,/&lt;beta&gt;/);
+  assert.equal(html.split(">2026-12-24<").length,2);
+  assert.ok(html.indexOf("Olive Citadel") < html.indexOf("Update lobby squads"));
+  assert.doesNotMatch(html,/Merge remote|1bbd118|Recent commits/);
+  assert.doesNotMatch(renderChangelogHtml({}, {commits: [note("Merge branch 'demo'")]}), /npm|sync|Merge/);
+});
+
 test("Arcade connect and chat need a click and leave embedded navigation to the host", () => {
   const posted = [], status = [];
   const win = Object.assign(new EventTarget(), {

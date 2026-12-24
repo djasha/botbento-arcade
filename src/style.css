@@ -312,9 +312,10 @@ details[open] p{margin-bottom:10px}
 .release-head time{font-size:12px;color:var(--dim)}
 .release-entry h4{margin:4px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--acid)}
 .release-list{margin:0;padding-inline-start:18px;display:grid;gap:5px;font-size:14px;line-height:1.45;color:#d6d8df}
-.release-commits{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;color:#cfd1d8}
-.release-commits li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:baseline}
-.release-commits code{background:var(--stone);padding:2px 6px;border-radius:6px;font-size:12px;color:var(--acid)}
+.release-day{display:grid;gap:8px;min-width:0;padding:6px 0;overflow-wrap:anywhere}
+.release-day+.release-day{border-top:1px solid var(--line);padding-top:14px}
+.release-day time{font-size:12px;font-weight:700;letter-spacing:.03em;font-variant-numeric:tabular-nums;color:var(--dim)}
+.release-day li::marker{color:var(--acid)}
 .shot-card{display:grid;gap:8px}
 .shot-card img{width:100%;border-radius:14px;border:1px solid #ffffff1a;display:block}
 .shot-card figcaption{font-size:13px;color:var(--dim);line-height:1.4}

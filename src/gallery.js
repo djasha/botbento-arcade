@@ -136,7 +136,7 @@ export function showGallery(spotlights = {}) {
     <section class="files">
       <div>
         <h3>Build, clone and remix any game</h3>
-        <p>Explore all ${collection.length} open-source 3D worlds, browse synced release changelogs, or add any title or 3D asset straight into BotBento Studio and Projects.</p>
+        <p>Explore ${collection.length} games, invite friends to play, or start a project in BotBento Studio with a game or 3D asset.</p>
       </div>
       <div class="actions">
         ${actionLink(repo, "Browse source", "external", "bright", 'target="_blank" rel="noopener noreferrer"')}
@@ -548,7 +548,7 @@ export function showGallery(spotlights = {}) {
       <div class="synopsis">
         <div class="kicker">Inside ${esc(g.title)}</div>
         <p>${esc(g.description)}</p>
-        <small>By ${esc(g.creator)}${log?.updatedAt ? " · Updated " + esc(log.updatedAt) : ""} · ${esc(g.models.join(" + "))}${log?.latestSha ? " · commit " + esc(log.latestSha) : ""}</small>
+        <small>By ${esc(g.creator)}${log?.updatedAt ? " · Updated " + esc(log.updatedAt) : ""} · ${esc(g.models.join(" + "))}</small>
       </div>
       <div class="facts">
         <button type="button" class="button soft" id="how">${action("help", "How to play &amp; tips")}</button>

@@ -148,18 +148,23 @@ export function renderChangelogHtml(item, gameLog) {
     }
   }
   const commits = gameLog?.commits?.length ? gameLog.commits : item.recentCommits || [];
-  if (commits.length) {
+  const days = new Map();
+  for (const { date, summary } of commits) {
+    // Cached and third-party catalogs may contain merge messages.
+    const text = summary.trim();
+    if (!text || /^Merge (?:remote-tracking branch|branch|pull request|tag)\b/i.test(text)) continue;
+    if (!days.has(date)) days.set(date, new Set());
+    days.get(date).add(text);
+  }
+  if (days.size) {
     parts.push(`<section class="release-entry">
-      <div class="release-head"><b>Recent commits</b>${commits[0]?.date ? `<time>${esc(commits[0].date)}</time>` : ""}</div>
-      <ul class="release-commits">${commits
-        .map(
-          (c) => `<li><code>${esc(c.sha)}</code><span>${esc(c.summary)}</span>${c.date ? `<time>${esc(c.date)}</time>` : ""}</li>`,
-        )
-        .join("")}</ul>
+      <div class="release-head"><b>What’s new</b></div>
+      ${[...days].map(([date, notes]) => `<div class="release-day">
+        ${date ? `<time>${esc(date)}</time>` : ""}
+        <ul class="release-list">${[...notes].map((line) => `<li>${esc(line)}</li>`).join("")}</ul>
+      </div>`).join("")}
     </section>`);
   }
-  if (!parts.length) {
-    parts.push("<p>No release notes published yet. Run <code>npm run arcade:sync</code> or <code>npm run build</code> to refresh.</p>");
-  }
+  if (!parts.length) parts.push("<p>No updates yet. New changes will appear here.</p>");
   return parts.join("");
 }
