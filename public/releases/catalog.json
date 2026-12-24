@@ -376,8 +376,18 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "b0994c4",
+      "latestSha": "921a119",
       "commits": [
+        {
+          "sha": "921a119",
+          "date": "2026-12-24",
+          "summary": "Add drivable cyber rovers and tactical helicopters to Block Zero"
+        },
+        {
+          "sha": "b87fc41",
+          "date": "2026-12-24",
+          "summary": "Fix lobby operator card clipping, upright operator stance, clickable Career+Rank nav & standalone BotBento connect guard"
+        },
         {
           "sha": "b0994c4",
           "date": "2026-12-24",
@@ -397,16 +407,6 @@
           "sha": "e048250",
           "date": "2026-12-24",
           "summary": "Add Frost Station and Olive Citadel and rebuild Block Zero terrain and skylines"
-        },
-        {
-          "sha": "0b34d50",
-          "date": "2026-12-24",
-          "summary": "Add six cyberpunk operators and the split-zero logo to Block Zero"
-        },
-        {
-          "sha": "1a93ab1",
-          "date": "2026-12-24",
-          "summary": "Add Neo Rebirth island, streamed 2K finishes and 100-player map verification"
         }
       ]
     },

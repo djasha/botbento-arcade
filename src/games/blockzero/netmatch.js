@@ -68,6 +68,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     if (Math.abs(match.tick - f.tick) > 40) { match.tick = f.tick; match.time = f.tick * TICK; }
     match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
     for (const e of f.events) if (e.type === "who") who(e);
+    match.fleet.sync(f.vehicles);
     for (const e of [...f.fires, ...f.events]) if (e.type !== "who") arrive(e, f.tick);
     if (f.hp < me.hp && me.alive) me.hurt = 0; me.hp = f.hp; own(f);
   }
@@ -81,7 +82,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
       case "spawn": return;
       case "streak": me.banked[e.index]++; break;
       case "mannequin": if (!e.body && match.mannequins[e.index]) match.mannequins[e.index].head = false; break;
-      case "explode": case "flash": case "smoke": { let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner && f.kind === e.kind ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
+      case "explode": case "flash": case "smoke": { if (e.kind==="vehicle") break; let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner && f.kind === e.kind ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
       case "activate": { const g = ghosts.get(e.id); (e.at ?? []).forEach(([x, z], k) => match.strikes.push({ owner: e.id, x, z, fuse: 1.7 + k * .42 })); if (g && e.streak === "uav") g.uav = STREAKS[0].seconds; break; }
       case "kill": down(e.target === id ? me : ghosts.get(e.target), e); break;
       case "end": match.finished = true; match.winner = e.winner; break;
@@ -115,7 +116,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     for (let n = f.ack + 1; n <= seq; n++) { const c = ring[n % RING]; if (c.seq !== n) continue; match.act(me, c.cmd); writeState(me, c.state); }
     original(); match.frags.length = Math.min(match.frags.length, frags); match.strikes.length = Math.min(match.strikes.length, strikes); me.score = score;
     // The eye keeps its place and glides to the corrected one.
-    Object.assign(me.fix, { x: x - me.x, y: y - me.y, z: z - me.z }); if (Math.hypot(me.fix.x, me.fix.y, me.fix.z) > 2.5) me.fix.x = me.fix.y = me.fix.z = 0;
+    Object.assign(me.fix, { x: x - me.x, y: y - me.y, z: z - me.z }); if (me.ride || Math.hypot(me.fix.x, me.fix.y, me.fix.z) > 2.5) me.fix.x = me.fix.y = me.fix.z = 0;
   }
 
   // Ticks -----------------------------------------------------------------------
@@ -160,7 +161,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     g.speed = Math.hypot(g.vx, g.vz); g.grounded = Boolean(bits & BIT.grounded); g.crouch = Boolean(bits & BIT.crouch); g.away = Boolean(bits & BIT.away); g.shield = bits & BIT.shield ? 1 : 0; g.overclock = bits & BIT.overclock ? 1 : 0; g.uav = bits & BIT.uav ? Math.max(1, g.uav) : 0;
     g.slide = bits & BIT.slide ? g.slide > 0 ? Math.max(.05, g.slide - TICK) : SLIDE_TIME : 0; const gun = bits & BIT.second ? 1 : 0; if (gun !== g.gun) { g.gun = gun; g.reloading = false; if (g.swap <= 0) g.swap = g.guns[gun].stats.equip; }
     if (g.reloading && !(bits & BIT.reloading) && g.reload < g.reloadFor - .15) g.reloading = false; for (const t of ["reload", "swap", "throwing", "melee", "mantle", "react", "ping"]) less(g, t);
-    if (g.grounded && !g.slide) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : g.crouch ? 1.5 : 1.85)) { g.step = 0; push({ type: "step", id: g.id, loud: g.crouch || g.ads > .6 ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
+    if (g.grounded && !g.slide && !g.ride) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : g.crouch ? 1.5 : 1.85)) { g.step = 0; push({ type: "step", id: g.id, loud: g.crouch || g.ads > .6 ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
   }
 
   link = createLink({ wire, url, access, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, rules, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame, onConnection: c => session.onconnection?.(c),

@@ -1,6 +1,7 @@
 // What an online match sends. Players send the commands of their own ticks; the
 // server runs the same simulation and answers with frames. No DOM, no Three.js:
 // the browser and the room both import this file. Little endian.
+import { readVehicles, writeVehicles, VEHICLE_BYTES } from "./vehicle-wire.js";
 import { gunAt, wireId } from "./weapons.js";
 
 export const C2S_COMMANDS = 12, C2S_ENTER = 13, S2C_FRAME = 24;
@@ -18,6 +19,7 @@ const COMMAND = 12, HEAD = 11;
 export function quantise(c, out = {}) {
   out.moveX = Math.round(clamp(c.moveX || 0, -1, 1) * 127) / 127; out.moveZ = Math.round(clamp(c.moveZ || 0, -1, 1) * 127) / 127;
   out.yaw = Math.fround(wrap(c.yaw)); out.pitch = Math.fround(clamp(c.pitch, -1.5, 1.5)); out.buttons = c.buttons & 255;
+  if (c.vehicle) out.vehicle=c.vehicle; else if (out.vehicle) delete out.vehicle;
   out.slot = c.slot === 0 || c.slot === 1 || c.slot === 2 ? c.slot : -1; out.streak = c.streak >= 0 && c.streak < 3 ? c.streak : -1; return out;
 }
 /** `first` numbers the oldest command; `view` is the server tick on screen. */
@@ -26,7 +28,7 @@ export function encodeCommands(list, { first, life, view }) {
   v.setUint8(0, C2S_COMMANDS); v.setUint8(1, list.length); v.setUint32(2, first, true); v.setUint8(6, life); v.setFloat32(7, view, true);
   for (const c of list) {
     v.setInt8(i, Math.round(c.moveX * 127)); v.setInt8(i + 1, Math.round(c.moveZ * 127)); v.setFloat32(i + 2, c.yaw, true); v.setFloat32(i + 6, c.pitch, true);
-    v.setUint8(i + 10, c.buttons); v.setUint8(i + 11, c.slot + 1 | c.streak + 1 << 2); i += COMMAND;
+    v.setUint8(i + 10, c.buttons); v.setUint8(i + 11, c.slot + 1 | c.streak + 1 << 2 | c.vehicle << 4); i += COMMAND;
   }
   return v.buffer;
 }
@@ -36,7 +38,8 @@ export function decodeCommands(v) {
   const view = v.getFloat32(7, true), list = []; if (!Number.isFinite(view)) return null;
   for (let k = 0, i = HEAD; k < n; k++, i += COMMAND) {
     const yaw = v.getFloat32(i + 2, true), pitch = v.getFloat32(i + 6, true), pick = v.getUint8(i + 11); if (!(Math.abs(yaw) <= 3.1416 && Math.abs(pitch) <= 1.5708)) return null;
-    list.push({ moveX: Math.max(-1, v.getInt8(i) / 127), moveZ: Math.max(-1, v.getInt8(i + 1) / 127), yaw, pitch, buttons: v.getUint8(i + 10), slot: (pick & 3) - 1, streak: (pick >> 2 & 3) - 1 });
+    if (pick>>4>6) return null;
+    list.push({ ...(pick>>4?{vehicle:pick>>4}:null), moveX: Math.max(-1, v.getInt8(i) / 127), moveZ: Math.max(-1, v.getInt8(i + 1) / 127), yaw, pitch, buttons: v.getUint8(i + 10), slot: (pick & 3) - 1, streak: (pick >> 2 & 3) - 1 });
   }
   return { first: v.getUint32(2, true), life: v.getUint8(6), view, list };
 }
@@ -49,7 +52,7 @@ export function decodeJson(v, at = 1) {
 
 // The complete movement and weapon state of one operator -----------------------
 const FLOATS = ["x", "y", "z", "vx", "vy", "vz", "height", "slide", "slideWait", "ads", "sprint", "speed", "step", "wait", "swap", "firing", "throwing", "melee", "reload", "reloadFor", "next", "bloom", "kp", "ky", "held", "air", "leap", "glide", "landed", "mantle", "mantleFor", "idle", "overclock", "uav", "yaw", "pitch"];
-const COUNTS = ["gun", "shells", "burst", "shot", "frags", "shots"], FLAGS = ["grounded", "bumped", "crouch", "reloading", "down", "hop", "trigger", "cook", "stab", "knife"], GRAB = ["x", "y", "z", "tx", "ty", "tz", "dx", "dz", "room"];
+const COUNTS = ["gun", "shells", "burst", "shot", "frags", "shots"], FLAGS = ["grounded", "bumped", "crouch", "reloading", "down", "hop", "trigger", "cook", "stab", "knife", "eject"], GRAB = ["x", "y", "z", "tx", "ty", "tz", "dx", "dz", "room"];
 // How far apart prediction and server may drift before the client replays.
 const SLACK = { x: .02, y: .02, z: .02, vx: .06, vy: .06, vz: .06, speed: .12, step: .12, overclock: 1e9, uav: 1e9, yaw: 1e9, pitch: 1e9 };
 const loose = FLOATS.map(k => SLACK[k] ?? .03), EXACT = COUNTS.length + 1 + 4 + 3 + 1;
@@ -107,6 +110,10 @@ export function encodeFrame(head, state, entities, fires, json = "") {
   v.setUint16(15, head.score[0], true); v.setUint16(17, head.score[1], true); v.setUint8(19, head.zone); v.setInt8(20, head.owner); v.setFloat32(21, head.zoneLeft, true); v.setUint8(25, Math.max(0, head.hp)); v.setUint8(26, head.count); v.setUint8(27, head.shots);
   if (state) for (let k = 0; k < STATE; k++, i += 4) v.setFloat32(i, state[k], true);
   bytes.set(entities, i); i += entities.length; bytes.set(fires, i); i += fires.length;
+  if (head.vehicles?.length) {
+    v.setUint8(10,v.getUint8(10) | head.vehicles.length<<2);
+    i=writeVehicles(v,i,head.vehicles);
+  }
   if (json) i += encoder.encodeInto(json, bytes.subarray(i)).written;
   return bytes.slice(0, i);
 }
@@ -125,6 +132,11 @@ export function decodeFrame(v) {
       e.rays.push({ x, y, z, nx: v.getInt8(i + 6) / 127, ny: v.getInt8(i + 7) / 127, nz: v.getInt8(i + 8) / 127, mat: tag >> 4, kind: KINDS[tag & 15], dx: (x - ox) / l, dy: (y - oy) / l, dz: (z - oz) / l });
     }
     f.fires.push(e);
+  }
+  if (flags>>2) {
+    f.vehicles=readVehicles(v,i,flags>>2);
+    if (!f.vehicles) return null;
+    i+=(flags>>2)*VEHICLE_BYTES;
   }
   if (i < v.byteLength) f.events = decodeJson(v, i) ?? []; return f;
 }

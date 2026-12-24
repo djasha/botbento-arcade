@@ -499,6 +499,22 @@ const css = `
   pointer-events:none;z-index:2;--edge:clamp(12px,2.7vmin,38px);--plate:#0a1014e0;
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000c;
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
+  &:has(.telemetry:not([hidden])) :is(.bz-strip,.bz-buy){display:none}
+  &.driving :is(.arsenal,.center,.prompt){display:none}
+  & .board,& .telemetry{position:absolute;left:50%;translate:-50% 0;font:1.18em/1.12 var(--num);background:#07121aeb;clip-path:var(--cut);border-left:3px solid currentColor;padding:.55em .8em;letter-spacing:.05em}
+  & .board{top:60%;white-space:nowrap;color:var(--mint)}
+  & .telemetry{display:grid;bottom:var(--edge);width:min(94%,25em);grid-template-columns:auto 1fr auto;align-items:center;gap:.35em .7em}
+  & .telemetry span{text-align:center;white-space:pre;color:white}
+  & .telemetry i{grid-column:1/-1;height:4px;background:currentColor;transform-origin:left}
+  & .telemetry div{display:flex;gap:3px;font-size:.72em}
+  & .telemetry div b{padding:.18em .38em;background:#ffffff1a;color:#a2b3bf}
+  & .telemetry .taken{color:var(--mint)}
+  & .telemetry .mine{background:var(--mint);color:#061521;text-shadow:none}
+  & .telemetry small{grid-column:2/4;color:white;text-align:right;letter-spacing:.02em;font-size:.74em}
+  &.coarse .telemetry{bottom:calc(258 * min(1px,.31vh,.29vw))}
+  @container (width < 700px){& .telemetry{font-size:14px;bottom:19%} &.coarse .telemetry{bottom:auto;top:18%}
+    &.coarse.driving .telemetry{top:auto;bottom:calc(7px + env(safe-area-inset-bottom,0px));font-size:min(14px,3.8cqw)}
+  }
   & .earned{color:var(--gold);margin-top:.3em}
   & .amount{position:absolute;left:24px;bottom:12px;font:22px/1 var(--num);letter-spacing:.02em;text-shadow:0 1px 2px #000,0 0 4px #000c;transform-origin:left bottom}
   & .amount.big{font-size:27px}

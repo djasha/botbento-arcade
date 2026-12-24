@@ -246,7 +246,7 @@ export function createCollision(source, size) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
     return l < 1e-6 || !raycast(ax, ay, az, dx / l, dy / l, dz / l, l, false, false, true);
   }
-  return { count: n, list, ground, ceiling, resolve, depth, shift, move, ledge, raycast, clear, blocked, material: i => mat[i] };
+  return { count: n, list, inside, ground, ceiling, resolve, depth, shift, move, ledge, raycast, clear, blocked, material: i => mat[i] };
 }
 
 // Ray against a vertical capsule (ax,az from y0 to y1). Returns distance or -1.

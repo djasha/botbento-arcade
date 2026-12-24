@@ -46,7 +46,8 @@ export function createDirectorySession({ world, profile, ...options }) {
     function event(e) {
       const p = match.byId(e.actor), t = match.byId(e.target);
       const zone = hitZoneName(e.zone);
-      const weapon = e.blast === BLAST.gl40 ? "gl40" : e.blast === BLAST.frag ? "frag" : p?.guns[p.gun]?.id ?? "frag";
+      const weapon = e.blast===BLAST.vehicle?"vehicle":e.blast === BLAST.gl40 ? "gl40" : e.blast === BLAST.frag ? "frag" : p?.guns[p.gun]?.id ?? "frag";
+      if (e.event===E.ARMOR) match.events.push({type:"armor",id:e.actor,damage:e.value,how:"vehicle"});
       if (e.event === E.ROSTER_UPDATE) roster(e.roster);
       if (e.event===E.LOADOUT) {
         const primary=gunAt(e.target), secondary=gunAt(e.seq&255);
@@ -95,8 +96,8 @@ export function createDirectorySession({ world, profile, ...options }) {
       if (e.event===E.RESURGENCE_DISABLED) match.events.push({type:"resurgenceDisabled"});
       if ([E.FRAG_EXPLODE, E.FLASH_DETONATE, E.SMOKE_DEPLOY].includes(e.event)) {
         match.events.push({ type: e.event === E.FRAG_EXPLODE ? "explode" : e.event === E.FLASH_DETONATE ? "flash" : "smoke",
-          owner: e.actor, x: e.x, y: e.y, z: e.z, kind: e.event === E.FRAG_EXPLODE && e.target === BLAST.gl40 ? "gl40" : undefined, duration: e.event === E.SMOKE_DEPLOY ? e.duration : undefined });
-        spent(e);
+          owner: e.actor, x: e.x, y: e.y, z: e.z, kind: e.target===BLAST.vehicle?"vehicle":e.event === E.FRAG_EXPLODE && e.target === BLAST.gl40 ? "gl40" : undefined, duration: e.event === E.SMOKE_DEPLOY ? e.duration : undefined });
+        if (e.target!==BLAST.vehicle) spent(e);
       }
       if (e.event === E.ABILITY_EVENT) match.events.push({ ...e, type: "ability", id: e.actor, name: OPERATORS[e.operatorId]?.ability });
       if (e.event === E.MATCH_END) {
@@ -186,6 +187,12 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (!mine) { p.gun = slot; p.knife=row.weapon===15; }
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
       }
+      match.fleet.sync(s.vehicles);
+      if (prediction) {
+        const mounted=!!match.byId(player)?.ride;
+        if (mounted!==!!prediction.mounted) phase=0;
+        prediction.mounted=mounted;
+      }
       if (link.status.state === "spectating") session.spectate = true;
       if (started && !player && session.spectate && !match.byId(session.id)?.alive) {
         session.id = match.list.find(p => p.alive)?.id ?? session.id;
@@ -225,6 +232,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         input.slot=me.knife?2:me.gun;
         if (me.knife) input.buttons=(cmd.buttons&~3)|(cmd.buttons&1?128:0);
         link.updateCommand(input,prediction,phase===0);
+        if (me.ride) phase=(phase+1)%stride;
       } else delete commands[player];
       match.step(commands);
       // The view match also throws my grenade. The room's own one replaces it.
@@ -255,7 +263,7 @@ export function createDirectorySession({ world, profile, ...options }) {
           p.reloading=false; match.events.push({type:"reload",id:p.id,weapon:p.guns[p.gun].id,phase:"end"});
         }
         if (p.alive && !p.slide && row.flags & F.slide) match.events.push({type:"slide",id:p.id});
-        if (p.alive && !p.slide && p.speed>1 && Math.abs(rise)<.15) {
+        if (p.alive && !p.ride && !p.slide && p.speed>1 && Math.abs(rise)<.15) {
           p.stride=(p.stride??0)+p.speed*TICK;
           if (p.stride>1.75) {p.stride=0;match.events.push({type:"step",id:p.id,x:p.x,y:p.y,z:p.z,loud:p.speed/8});}
         }

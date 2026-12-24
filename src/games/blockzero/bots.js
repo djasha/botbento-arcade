@@ -1,3 +1,4 @@
+import { avoid } from "./vehicles.js";
 // Bot decisions. Every bot perceives through line of sight, field of view and
 // hearing, reacts after a delay, and aims with human-like error. Bots issue the
 // same commands as a player, so they obey the same movement and weapon rules.
@@ -44,7 +45,7 @@ export function createBrain(p, match, world, skill, rng) {
       else if (role === "flanker") to = pick(n => Math.abs(n.z) * 0.4 + bias(n));
       else to = pick(n => 8 - Math.hypot(n.x, n.z) * 0.2 + bias(n) * 1.4);
     }
-    b.path = nav.path(from, to, 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1)); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
+    b.path = nav.path(from, to, 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1),match.fleet); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
     b.push = match.rules.id === "hardpoint" && Math.hypot(to.x - manifest.hardpoints[b.zone].p[0], to.z - manifest.hardpoints[b.zone].p[2]) < manifest.hardpoints[b.zone].r;
     const watch = role === "sniper" ? 3 + rng() * 5 : role === "anchor" ? 2 + rng() * 3 : rng() * 0.7;
     b.hold = manifest.maxHold == null ? watch : b.path.length > 1 ? Math.min(watch, manifest.maxHold) : 0;
@@ -76,7 +77,7 @@ export function createBrain(p, match, world, skill, rng) {
   /** Blocked: start over from the closest grid point towards the same goal. */
   function replan() { if (!b.goal) { b.path = []; return; } let from = null, low = 9;
     for (const n of nav.nodes) { const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2; if (d < low && Math.abs(n.y - p.y) < 0.6 && nav.walk(p, n)) { low = d; from = n; } }
-    b.path = nav.path(from ?? nav.near(p.x, p.y, p.z), b.goal, rng()); b.at = 0;
+    b.path = nav.path(from ?? nav.near(p.x, p.y, p.z), b.goal, rng(),match.fleet); b.at = 0;
   }
   function look() {
     space(); shorten(); if (b.zone !== undefined && b.zone !== match.zone && match.zoneLeft > 7 && b.flee <= 0) { b.path = []; b.hold = 0; }
@@ -109,7 +110,8 @@ export function createBrain(p, match, world, skill, rng) {
     if (++b.clock % (match.br && !b.target ? 18 : LOOK) === 0) look();
     const g = p.guns[p.gun], stats = g.stats, e = b.target; let wx = 0, wz = 0, moving = false;
     if (e && e.alive) {
-      const dx = e.x + e.vx * 0.04 - p.x, dz = e.z + e.vz * 0.04 - p.z, d = Math.hypot(dx, dz), ty = e.y + (b.wantHead ? e.height - 0.15 : e.height * 0.66) - (p.y + eye(p.height));
+      const aim=e.ride??e;
+      const dx = aim.x + e.vx * 0.04 - p.x, dz = aim.z + e.vz * 0.04 - p.z, d = Math.hypot(dx, dz), ty = aim.y + (e.ride?1:b.wantHead ? e.height - 0.15 : e.height * 0.66) - (p.y + eye(p.height));
       const settle = Math.exp(-skill.settle * dt), shake = Math.sqrt(dt); b.errX = b.errX * settle + (rng() - 0.5) * shake * 2.84; b.errY = b.errY * settle + (rng() - 0.5) * shake * 1.8;
       const yaw = Math.atan2(-dx, -dz) + b.errX * skill.error - p.ky * skill.wits, pitch = Math.atan2(ty, d) + b.errY * skill.error * 0.7 - p.kp * skill.wits;
       b.react -= dt; const off = turn(yaw, pitch, dt, b.react > 0 ? skill.turn * 0.6 : skill.turn), size = Math.atan2(0.34, d);
@@ -178,6 +180,7 @@ export function createBrain(p, match, world, skill, rng) {
     }
     if (moving && !e) { wx += b.crowdX; wz += b.crowdZ; }
     if (moving) {
+      if (match.vehicles.length && match.fleet.occupied(p.x+wx,p.y,p.z+wz)) [wx,wz]=avoid(match.vehicles,p,wx,wz);
       const sn = Math.sin(cmd.yaw), cs = Math.cos(cmd.yaw); cmd.moveX = wx * cs - wz * sn; cmd.moveZ = -wx * sn - wz * cs;
       if (cmd.moveZ < 0.4) cmd.buttons &= ~SPRINT;
       if (match.tick % 40 === p.id % 40) {
