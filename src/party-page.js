@@ -30,7 +30,7 @@ export function openParty(firstGame, code, lantern) {
     render();
     transient=setTimeout(()=>{note="";render()},4000);
   }
-  let previousBar="";
+  let previousBar="", failedRound;
   function render() {
     const playing = !status && current?.running;
     root.hidden=Boolean(playing && !screen);
@@ -51,7 +51,9 @@ export function openParty(firstGame, code, lantern) {
     }
     if(root.hidden)return;
     const focus=card.contains(document.activeElement)?document.activeElement.dataset.do:"";
-    const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,activeHost,note);
+    const hint=failedRound!==undefined && !current
+      ? "The game couldn’t connect. Your seat is saved. Try again in a minute." : "";
+    const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,activeHost,note||hint);
     card.innerHTML=playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view;
     if(focus)card.querySelector('[data-do="'+focus+'"]')?.focus({preventScroll:true});
   }
@@ -89,7 +91,9 @@ export function openParty(firstGame, code, lantern) {
         if(current!==run)return;
         connection.send("back");
         unload();
-        say("This game couldn’t open. Try again or choose another game.");
+        failedRound=round;
+        screen="";
+        render();
       }
     };
     try{
@@ -115,6 +119,8 @@ export function openParty(firstGame, code, lantern) {
     if (lastRound!==p.round) {
       note="";
       screen="";
+      // Keep the reason through the server’s return-to-lobby acknowledgement.
+      if (p.phase!=="lobby" || previous?.game!==p.game || previous?.round!==failedRound) failedRound=undefined;
       lastRound=p.round;
       unload();
     }
