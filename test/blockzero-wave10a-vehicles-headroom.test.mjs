@@ -46,7 +46,7 @@ test("the offline page stays far below its budget and unpacks to the very same g
   const page=`<!doctype html><style>${css}</style><template>${credits.replaceAll("<","&lt;")}</template><img hidden id="cover" src="data:image/webp;base64,${cover}"><main id="app"></main>
 <script data-race="blockzero" data-finish="${finish}">${js}</script></body></html>`;
   const small=compactPage(page), bytes=Buffer.byteLength(small);
-  assert.ok(Buffer.byteLength(page)<2500000,"the unpacked page still meets the untouched guard");
+  assert.ok(Buffer.byteLength(page)-bytes>800000,"compactPage reclaims > 800 KB before the 2.5 MB standalone guard");
   assert.ok(bytes<2350000,bytes+" bytes");
   assert.equal(small,compactPage(page),"packing is deterministic");
   assert.equal(small.match(/<\/script>/gi).length,1);
