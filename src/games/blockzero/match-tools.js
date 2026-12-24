@@ -1,19 +1,21 @@
-import { byClass, cleanLoadout, WEAPONS } from "./weapons.js";
+import { byClass, WEAPONS } from "./weapons.js";
+import { slotAction, slotBar, slotStatus } from "./loadouts.js";
 import { inSpawn } from "./rules.js";
 import { spectator,targets } from "./spectator.js";
 import { gunIcon } from "./icons.js";
 
 const calls=["Enemy Spotted","Need Backup","Push","Fall Back","Hold","Roger"];
-const classes=["ar","smg","sg","mk","side"];
-const groups=["Assault rifles","SMGs","Shotguns","Marksman","Sidearms","Utility","Operator","Save preset"];
+const classes=["ar","smg","sg","mk","hvy","side"], SIDE=5, UTILITY=6, OPERATOR=7;
+const groups=["Assault rifles","SMGs","Shotguns","Marksman","Heavy","Sidearms","Utility","Operator"];
 const utility=["Fragmentation","Flashbang","Smoke"];
-export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,gear,send,call,reset}) {
+export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,active,save,apply,gear,send,call,reset}) {
   const root=document.createElement("div"), watch=spectator(match.world.collision);
   root.className="match-tools";
   root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small>LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch</small></div><section hidden></section><meter class="bz-mic" min="0" max="1" hidden></meter>';
   hud.el.append(root);
   const [strip,buy,bar,panel,mic]=root.children;
   const stop=new AbortController(), listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:stop.signal});
+  let naming=false,asking=0;
   let menu="",group=-1,padKey="",previous="",target=null,select,radio,age=0;
   const voice=net?.voice;
   const say=text=>hud.said({name:"Squad",text});
@@ -22,7 +24,7 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
   const cycle=(step,index)=>{target=watch.pick(candidates(),step,index);};
   function dismiss(lock=true) {
     if (menu==="voice") hud.event({type:"scoreboard",down:false});
-    menu=""; panel.hidden=true; panel.replaceChildren(); input.clear(); reset();
+    menu=""; naming=false; asking=0; panel.hidden=true; panel.replaceChildren(); input.clear(); reset();
     if (lock && active() && input.device==="kbm") input.lock();
   }
   function open(kind) {
@@ -32,28 +34,48 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
   function button(text,fn,parent=panel) {
     const b=document.createElement("button"); b.textContent=text; b.onclick=fn; parent.append(b); return b;
   }
-  function preset(index) {
-    const p=data.presets?.[index];
-    if (!p) {say("Choose Save preset first");return;}
-    apply(cleanLoadout(p)); dismiss();
+  /** Runs a button of the loadout bar. Switching puts the guns in hand; the rest keeps the menu open. */
+  function slotDo(op,value) {
+    const field=panel.querySelector("[data-slot-name]");
+    if (field && op!=="slotCancel") {slotAction(data,"slotName",field.value);keep();}
+    const was=naming; naming=false;
+    if (op==="slotRename") naming=!was;
+    else if (op==="slotReset" && Date.now()>asking) {asking=Date.now()+4000;return render();}
+    else if (slotAction(data,op,value)==="wear") {
+      asking=0; apply(data.loadout);
+      if (op==="wear") return dismiss();
+    } else if (op==="slotSave") keep();
+    asking=0;
+    if (menu==="quick") {render(); panel.querySelector("[data-slot-name]")?.select();}
   }
+  const keep=()=>save({presets:data.presets,slot:data.slot});
   function render() {
     panel.replaceChildren(); panel.className="bz-"+menu;
     const h=document.createElement("h2");
     h.textContent=menu==="quick"?groups[group]??"Quick loadout":menu==="radio"?"Tactical radio":menu==="voice"?"Squad audio":"Shortcuts";
     panel.append(h); button("×",()=>dismiss()).className="bz-close";
+    if (menu==="quick") {
+      panel.insertAdjacentHTML("beforeend",slotBar(data,{account:account(),naming,asking:asking>Date.now()}));
+      const bar=panel.lastElementChild;
+      bar.onclick=e=>{const b=e.target.closest("button");if(b) slotDo(...b.dataset.do.split(":"));};
+      bar.onkeydown=e=>{
+        if (e.target.dataset.slotName===undefined) return;
+        e.stopPropagation(); if(e.isComposing) return;
+        if (e.key==="Enter") {e.preventDefault();slotDo("slotName",e.target.value);}
+        else if (e.key==="Escape") {e.preventDefault();slotDo("slotCancel");}
+      };
+    }
     const grid=document.createElement("div"); grid.className="bz-grid"; panel.append(grid);
     let items=[];
     if (menu==="quick") {
-      const guns=group>=0 && group<5?byClass(classes[group]):[];
-      items=group<0?groups:group===5?utility:group===6?looks.map(l=>l.name):group===7?Array.from({length:5},(_,i)=>"Save as F"+(i+2)):guns.map(id=>WEAPONS[id].name);
+      const guns=group>=0 && group<=SIDE?byClass(classes[group]):[];
+      items=group<0?groups:group===UTILITY?utility:group===OPERATOR?looks.map(l=>l.name):guns.map(id=>WEAPONS[id].name);
       select=i=>{
         if (!items[i]) return;
         if (group===-1) {group=i;render();return;}
-        if (group===5) gear(i);
-        else if (group===6) apply(data.loadout,i);
-        else if (group===7) {const presets=[...(data.presets??[])];presets[i]=cleanLoadout(data.loadout);save({presets});say("Preset F"+(i+2)+" saved");}
-        else apply({...data.loadout,[group===4?"secondary":"primary"]:guns[i]});
+        if (group===UTILITY) gear(i);
+        else if (group===OPERATOR) apply(data.loadout,i);
+        else apply({...data.loadout,[group===SIDE?"secondary":"primary"]:guns[i]});
         dismiss();
       };
       items.forEach((item,i)=>{
@@ -61,7 +83,6 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
         if (guns[i]) b.insertAdjacentHTML("beforeend",gunIcon(guns[i]));
       });
       if (group>=0) button("‹ Categories",()=>{group=-1;render();});
-      else for (let i=0;i<5;i++) button("F"+(i+2)+" · "+(WEAPONS[data.presets?.[i]?.primary]?.name??"Empty"),()=>preset(i));
     } else if (menu==="radio") {
       select=i=>{if (!calls[i]) return; send(calls[i]); ping(me()); dismiss();};
       calls.forEach((text,i)=>button((i+1)+"  "+text,()=>select(i),grid));
@@ -112,7 +133,7 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
     const n=Number(e.code.slice(5))-1;
     let run;
     if (menu && (e.code==="Escape" || e.code===(data.settings.keys[menu]??({quick:"KeyB",help:"F1",radio:"KeyC"})[menu]))) run=()=>dismiss();
-    else if ((!menu || menu==="quick") && /^F[2-6]$/.test(e.code) && !net?.spectate) run=()=>preset(+e.code[1]-2);
+    else if ((!menu || menu==="quick") && /^F[2-6]$/.test(e.code) && !net?.spectate) run=()=>slotDo("wear",+e.code[1]-2);
     else if (menu) {
       if (/^Digit[1-9]$/.test(e.code) && ["quick","radio"].includes(menu)) run=()=>select(n);
       else if(e.code==="Enter") run=()=>panel.querySelector("button:focus")?.click();
@@ -146,6 +167,10 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
   function update(dt) {
     const p=me(),spec=watching();
     if (input.device==="gamepad") pad();
+    if (menu==="quick") {
+      const badge=panel.querySelector(".slot-state"), [state,words]=slotStatus(data,account());
+      if (badge && badge.dataset.state!==state) {badge.dataset.state=state;badge.textContent=words;}
+    }
     const grace=p && inSpawn(p,match.time-p.spawned);
     buy.hidden=spec || !!menu || !grace && input.device!=="touch";
     if (!buy.hidden) buy.textContent=(input.device==="touch"?"Quick Loadout":input.label("quick").text+" · Quick Loadout")+(grace?"  "+(Math.ceil(10-match.time+p.spawned)>0?Math.ceil(10-match.time+p.spawned)+"s":"Spawn"):"");

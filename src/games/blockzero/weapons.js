@@ -1,12 +1,18 @@
 // Weapon and attachment data shared by the simulation, HUD, audio, Gunsmith and
 // the multiplayer server. Pure data and maths: no Three.js, no DOM.
 
-// Wire order: the index is the weapon id in C2S_LOADOUT and snapshots. Append only.
-export const GUNS = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "sunbird", "scout", "magnum", "tern", "osprey", "wasp", "nightjar", "gale12", "heron"];
-export const WEAPON_ORDER = GUNS;
+// Every gun in the game. Append only: saved spray patterns and tests index it.
+export const GUNS = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "sunbird", "scout", "magnum", "tern", "osprey", "wasp", "nightjar", "gale12", "heron", "gl40"];
+// Wire order: the index is the weapon id in C2S_LOADOUT, snapshots, shots and saved
+// builds. The combat knife has held 15 since the first release, so guns go on at 16.
+export const WEAPON_ORDER = [...GUNS.slice(0, 15), "knife", ...GUNS.slice(15)];
+export const wireId = id => WEAPON_ORDER.indexOf(id);
+/** The gun behind a wire id; undefined for the knife and for anything unknown. */
+export const gunAt = index => GUNS.includes(WEAPON_ORDER[index]) ? WEAPON_ORDER[index] : undefined;
 export const CLASSES = {
   ar: { name: "Assault rifles", short: "AR" }, smg: { name: "Submachine guns", short: "SMG" }, sg: { name: "Shotguns", short: "SG" },
-  mk: { name: "Marksman rifles", short: "MK" }, side: { name: "Sidearms", short: "Side" },
+  mk: { name: "Marksman rifles", short: "MK" },
+  hvy: { name: "Special / Heavy", short: "HVY" }, side: { name: "Sidearms", short: "Side" },
 };
 
 // Damage has three zones: head, upper body (chest, arms, belly) and lower body
@@ -32,6 +38,10 @@ export const WEAPONS = {
   longbow: gun({ name: "Longbow", class: "mk", note: "Bolt action. Head or chest, one round", rpm: 48, head: 220, damage: 105, lower: 62, auto: false, mag: 5, reserve: 30, reload: 2.6, empty: 2.95, ads: 0.34, adsFov: 0.27, hip: 5.6, aim: 0.012, bloom: 0, falloff: [80, 160], minDamage: 0.9, move: 0.93, adsMove: 0.45, sprintOut: 0.22, equip: 0.62, steady: 2.6, optic: "scope", scoped: true, recoil: { pitch: 3.4, yaw: 0.6, climb: 0.2, recover: 5, path: "dce" } }),
   scout: gun({ name: "Scout MK-II", class: "mk", note: "Light bolt action you can run with", rpm: 88, head: 190, damage: 90, lower: 54, auto: false, mag: 8, reserve: 40, reload: 2.1, empty: 2.5, ads: 0.2, adsFov: 0.36, hip: 4.2, aim: 0.02, bloom: 0, falloff: [70, 150], minDamage: 0.84, move: 1.05, adsMove: 0.78, sprintOut: 0.15, equip: 0.46, steady: 1.7, optic: "scope", scoped: true, recoil: { pitch: 2.3, yaw: 0.5, climb: 0.2, recover: 6.5, path: "ded" } }),
   heron: gun({ name: "Heron DMR", class: "mk", note: "Semi-auto. Two chest hits at midrange", rpm: 270, head: 112, damage: 52, lower: 32, auto: false, mag: 12, reserve: 72, reload: 2.2, empty: 2.6, ads: 0.26, adsFov: 0.5, hip: 4.4, aim: 0.03, bloom: 0.55, falloff: [55, 120], minDamage: 0.84, move: 0.97, adsMove: 0.58, sprintOut: 0.18, equip: 0.52, steady: 1.8, optic: "reflex", recoil: { pitch: 1.9, yaw: 0.5, climb: 0.4, recover: 7, path: "dcedf" } }),
+  // Special / Heavy. The round is a projectile, so `launcher` replaces hitscan damage:
+  // a direct hit deals `direct`, the blast falls from there to `edge` at `radius`.
+  gl40: gun({ name: "Valkyrie GL-40", class: "hvy", note: "Three 40 mm rounds. Lead the arc, mind the blast", rpm: 72, head: 145, damage: 145, lower: 145, auto: false, mag: 3, reserve: 6, reload: 0.62, empty: 0.62, reloadStart: 0.52, reloadEnd: 0.5, shellReload: true, ads: 0.27, adsFov: 0.84, hip: 1.9, aim: 0.12, bloom: 0, falloff: [200, 201], minDamage: 1, move: 0.93, adsMove: 0.6, sprintOut: 0.19, equip: 0.56, optic: "iron", recoil: { pitch: 2.6, yaw: 0.6, climb: 0.2, recover: 6, path: "dec" },
+    launcher: { speed: 34, gravity: 9.5, radius: 4.6, inner: 0, direct: 145, damage: 145, edge: 25, arm: 0.1, dud: 0.5, bounce: 0.38, life: 5 } }),
   // Sidearms
   m9: gun({ name: "M9 Bento", class: "side", note: "Always ready, instant to draw", rpm: 450, head: 70, damage: 32, lower: 20, auto: false, mag: 15, reserve: 75, reload: 1.3, empty: 1.55, ads: 0.12, adsFov: 0.88, hip: 1.8, aim: 0.24, bloom: 0.42, falloff: [16, 34], minDamage: 0.62, move: 1.06, adsMove: 0.88, sprintOut: 0.07, equip: 0.18, optic: "iron", recoil: { pitch: 1.2, yaw: 0.36, climb: 0.35, recover: 12, path: "dedc" } }),
   vectors: gun({ name: "Vector-S", class: "side", note: "Pocket burst for tight corners", rpm: 1100, head: 42, damage: 19, lower: 12, auto: false, burst: 3, burstDelay: 0.18, mag: 24, reserve: 120, reload: 1.55, empty: 1.85, ads: 0.13, adsFov: 0.86, hip: 2.1, aim: 0.44, bloom: 0.18, falloff: [11, 26], minDamage: 0.58, move: 1.05, adsMove: 0.84, sprintOut: 0.08, equip: 0.22, optic: "iron", recoil: { pitch: 0.48, yaw: 0.36, climb: 0.45, recover: 12, path: "dfedbc" } }),
@@ -39,8 +49,15 @@ export const WEAPONS = {
 };
 for (const id of GUNS) WEAPONS[id].slot = WEAPONS[id].class === "side" ? "secondary" : "primary";
 export const byClass = c => GUNS.filter(id => WEAPONS[id].class === c);
-export const PRIMARIES = ["ar", "smg", "sg", "mk"].flatMap(byClass), SECONDARIES = byClass("side");
-export const FRAG = { fuse: 2.6, speed: 17, lift: 3.4, radius: 6.4, inner: 1.6, damage: 145, bounce: 0.42, count: 2, throwTime: 0.55, release: 0.28 };
+export const PRIMARIES = ["ar", "smg", "sg", "mk", "hvy"].flatMap(byClass), SECONDARIES = byClass("side");
+export const FRAG = { fuse: 2.6, speed: 17, lift: 3.4, radius: 6.4, inner: 1.6, damage: 145, edge: 26.1, bounce: 0.42, count: 2, throwTime: 0.55, release: 0.28 };
+/** Damage of a blast `distance` metres away: full inside `inner`, `edge` at `radius`, then nothing. */
+export function blastAt({ radius, inner = 0, damage, edge }, distance) {
+  if (distance > radius) return 0;
+  return distance <= inner ? damage : damage - (damage - edge) * (distance - inner) / (radius - inner);
+}
+/** What a hit was dealt with: these get the amber marker instead of a zone. */
+export const EXPLOSIVE = new Set(["frag", "gl40", "orbital"]);
 export const MELEE = { damage: 60, back: 120, range: 2.15, time: 0.62, hit: 0.16, cone: 0.55 };
 
 // Gunsmith -----------------------------------------------------------------
@@ -59,6 +76,7 @@ export const ATTACHMENTS = {
     { id: "suppressor", name: "Suppressor", note: "Quiet, off enemy radar", quiet: true, range: 0.88 },
     { id: "compensator", name: "Compensator", note: "−25% vertical recoil", vertical: 0.75 },
     { id: "brake", name: "Muzzle brake", note: "−15% recoil", recoil: .85 },
+    { id: "heavy", name: "Heavy barrel", note: "+15% shell speed, −10% kick", velocity: 1.15, recoil: .9, only: ["gl40"] },
   ],
   underbarrel: [
     { id: "none", name: "None", note: "No change" },
@@ -75,9 +93,10 @@ export const ATTACHMENTS = {
 export const SPRINT = 7.9, WALK = 5.6;
 // Fittings a gun cannot take. A Nightjar barrel is already a suppressor.
 const shotgun = { optic: ["reflex", "scope", "acog"], muzzle: ["compensator"] }, pistol = { optic: ["scope", "reflex", "acog"], underbarrel: ["foregrip", "angled"] };
-const deny = { breach12: shotgun, gale12: shotgun, m9: pistol, magnum: pistol, vectors: { optic: ["scope", "acog"] }, longbow: { underbarrel: ["laser"] }, scout: { underbarrel: ["laser"] }, heron: { underbarrel: ["laser"] }, nightjar: { muzzle: ["suppressor", "compensator", "brake"] } };
+const deny = { breach12: shotgun, gale12: shotgun, m9: pistol, magnum: pistol, vectors: { optic: ["scope", "acog"] }, longbow: { underbarrel: ["laser"] }, scout: { underbarrel: ["laser"] }, heron: { underbarrel: ["laser"] }, nightjar: { muzzle: ["suppressor", "compensator", "brake"] },
+  gl40: { optic: ["scope", "acog"], muzzle: ["suppressor", "compensator", "brake"], magazine: ["extended"] } };
 
-export const allows = (weapon, slot, id) => !deny[weapon]?.[slot]?.includes(id) && ATTACHMENTS[slot].some(a => a.id === id);
+export const allows = (weapon, slot, id) => !deny[weapon]?.[slot]?.includes(id) && ATTACHMENTS[slot].some(a => a.id === id && (!a.only || a.only.includes(weapon)));
 export function defaultBuild(weapon) {
   return { optic: WEAPONS[weapon].optic, muzzle: "standard", underbarrel: "none", magazine: "standard" };
 }
@@ -101,7 +120,7 @@ export function cleanLoadout(value = {}) {
   if (SECONDARIES.includes(value?.secondary)) base.secondary = value.secondary;
   for (const id of Object.keys(base.builds)) {
     base.builds[id] = cleanBuild(id, value?.builds?.[id]);
-    if (typeof value?.camos?.[id] === "string" && /^[a-z]{2,16}$/.test(value.camos[id])) base.camos[id] = value.camos[id];
+    if (typeof value?.camos?.[id] === "string" && /^[a-z_]{2,24}$/.test(value.camos[id])) base.camos[id] = value.camos[id];
   }
   return base;
 }
@@ -126,6 +145,7 @@ export function tune(id, build) {
     if (a.range) s.falloff = s.falloff.map(v => v * a.range);
     if (a.quiet) s.quiet = true;
     if (a.laser) s.laser = true;
+    if (a.velocity && s.launcher) s.launcher.speed *= a.velocity;
   }
   s.interval = 60 / s.rpm;
   const deepFreeze = o => { Object.values(o).forEach(v => typeof v === "object" && v && deepFreeze(v)); return Object.freeze(o); };

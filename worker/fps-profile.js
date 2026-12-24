@@ -2,7 +2,7 @@ import { choices, screens } from "../src/games/blockzero/rules.js";
 import { privacyOf, privacyRules } from "../src/games/blockzero/privacy.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
 import { bindings } from "../src/games/blockzero/input.js";
-import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
+import { validBuild, validOperator, GL40 } from "./fps-protocol.js";
 
 // Private, self-reported cloud saves. Never use these counters to award a
 // verified leaderboard score or use the cosmetic badge for authorization.
@@ -27,6 +27,8 @@ const settingsRules={
   aa:x=>typeof x==="boolean" || ["auto","off","smaa","msaa"].includes(x),
   scale:x=>inRange(x,.5,1), sharpness:x=>inRange(x,0,1), sfx:x=>inRange(x,0,1),
   adsMouse:x=>inRange(x,.1,2), touchSens:x=>inRange(x,.1,5), autoSprint:x=>x===null || typeof x==="boolean",
+  // Which of the five named classes is in hand. The classes travel as builds.
+  loadoutSlot:x=>Number.isInteger(x) && inRange(x,0,4),
   crosshair:x=>["white","mint","gold","off"].includes(x),voiceChannel:x=>["team","all"].includes(x),
   ...Object.fromEntries("shadows bloom overlay invertY assist holdAds holdCrouch autoFire hrtf motion numbers openMic".split(" ").map(k=>[k,x=>typeof x==="boolean"])),
   graphics:x=>["auto","low","medium","high","ultra"].includes(x),
@@ -51,9 +53,9 @@ export function mergeProfile(current,patch) {
       if (!validOperator(value)) return null;
       next.operatorId=value;
     } else if (key==="skins") {
-      if (!object(value) || Object.keys(value).length>KNIFE+1) return null;
+      if (!object(value) || Object.keys(value).length>GL40+1) return null;
       for (const [id,skin] of Object.entries(value)) {
-        if (!/^(?:[0-9]|1[0-5])$/.test(id)) return null;
+        if (!/^(?:[0-9]|1[0-6])$/.test(id)) return null;
         if (!issued.has(skin) && (!unlocks.has(skin) || !next.achievements.includes(unlocks.get(skin)))) return null;
         next.skins[id]=skin;
       }
@@ -67,7 +69,7 @@ export function mergeProfile(current,patch) {
     } else if (key==="builds") {
       if (!Array.isArray(value) || value.length>12 || !value.every(b=>object(b) &&
           Object.keys(b).every(k=>["name","primary","secondary","attachments","secondaryAttachments"].includes(k)) &&
-          (b.name===undefined || label(b.name,32)) && validBuild(b.primary,b.secondary,b.attachments,b.secondaryAttachments))) return null;
+          (b.name===undefined || label(b.name,80)) && validBuild(b.primary,b.secondary,b.attachments,b.secondaryAttachments))) return null;
       next.builds=structuredClone(value);
     } else if (key==="displayName" || key==="badge") {
       if (!label(value,key==="badge"?32:20) || (key==="displayName" && !value.trim())) return null;

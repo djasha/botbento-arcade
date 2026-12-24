@@ -1,9 +1,10 @@
 // Deterministic match simulation. One 1/120 s tick moves every combatant, fires
 // weapons, resolves hits and runs the mode rules. Shared by live play, replays,
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
+import { BURST, flyRound, round } from "./ballistics.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
-import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
+import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, blastAt, wireId, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
 import { matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
 import { createBrain, SKILLS } from "./bots.js";
 
@@ -18,6 +19,7 @@ export const ZONE_SECONDS = 45;
 export const STREAKS = [
   { id: "uav", name: "UAV Sweep", need: 3, seconds: 20 }, { id: "overclock", name: "Overclock", need: 5, seconds: 12 }, { id: "orbital", name: "Orbital Strike", need: 7 },
 ];
+const ORBITAL = { radius: 5.6, inner: 2.8, damage: 190, edge: 34.2 };
 export const STAND = 1.82, CROUCH = 1.22, SLIDE = 1.02, GRAVITY = 17, JUMP = 5.7;
 export const eyeOf = h => h - 0.17;
 const NAMES = ["Vex", "Kira", "Nova", "Apex", "Rex", "Echo", "Talon", "Jade", "Drift", "Yuki", "Ember", "Jet", "Onyx", "Sora", "Flint"];
@@ -159,7 +161,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   // Combatants -----------------------------------------------------------
   function arm(p, loadout) {
     p.loadout = cleanLoadout(loadout);
-    if (!primaryAllowed(terms.weapons,WEAPON_ORDER.indexOf(p.loadout.primary))) p.loadout.primary=terms.weapons==="snipers"?"longbow":"koi9";
+    if (!primaryAllowed(terms.weapons,wireId(p.loadout.primary))) p.loadout.primary=terms.weapons==="snipers"?"longbow":"koi9";
     p.guns = [p.loadout.primary, p.loadout.secondary].map(id => {
       const stats = tune(id, p.loadout.builds[id]); return { id, stats, mag: stats.mag, reserve: stats.reserve };
     });
@@ -323,9 +325,10 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const ox = a.x, oy = a.y, oz = a.z, fx = a.dx, fy = a.dy, fz = a.dz, rl = Math.hypot(fx, fz) || 1, rx = -fz / rl, rz = fx / rl, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     const rays = [], pile = new Map();
     p.shots++; p.shield = 0;
+    if (s.launcher) launch(p, g, a);
     // Online, server and shooter roll the same dice, so a tracer shows the real shot.
     const roll = p.driven || online ? random(p.id * 7919 + p.shots * 104729) : rng, back = state.rewind?.(p);
-    for (let i = 0; i < s.pellets; i++) {
+    for (let i = 0; i < (s.launcher ? 0 : s.pellets); i++) {
       const r = cone * Math.sqrt(roll()), q = roll() * TAU, u = Math.cos(q) * r, v = Math.sin(q) * r;
       let dx = fx + rx * u + ux * v, dy = fy + uy * v, dz = fz + rz * u + uz * v; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
       const h = trace(p, ox, oy, oz, dx, dy, dz), x = ox + dx * h.t, y = oy + dy * h.t, z = oz + dz * h.t;
@@ -345,6 +348,13 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (!s.quiet) for (const e of list) if (e.brain && e.alive && enemies(p, e) && (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < 900) e.brain.hear(p);
   }
 
+  /** A launched round leaves along the sight line and flies as a projectile. */
+  function launch(p, g, a) {
+    const l = g.stats.launcher;
+    const f = { ...round(g.id, l, a.x, a.y, a.z, a.dx, a.dy, a.dz), id: state.tick * 32 + p.id, owner: p.id };
+    frags.push(f); emit("launch", { id: p.id, kind: g.id, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
+  }
+
   // Per combatant tick -----------------------------------------------------
   function cancelReload(p) { p.reloading = false; p.reload = 0; p.shells = 0; }
   function startReload(p) {
@@ -359,7 +369,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const recover = Math.exp(-s.recoil.recover * dt * (p.idle > 0.09 ? 1 : 0.35)); p.kp *= recover; p.ky *= recover;
     if (p.idle > 0.22) p.shot = 0;
     p.bloom = Math.max(0, p.bloom - dt * (p.idle > 0.1 ? 7 : 1.4));
-    if (cmd.slot>=0 && cmd.slot<=2 && slotAllowed(terms.weapons,cmd.slot===2?15:cmd.slot===1?4:WEAPON_ORDER.indexOf(p.guns[0].id))) p.queuedSlot=cmd.slot;
+    if (cmd.slot>=0 && cmd.slot<=2 && slotAllowed(terms.weapons,cmd.slot===2?15:cmd.slot===1?4:wireId(p.guns[0].id))) p.queuedSlot=cmd.slot;
     const want=p.queuedSlot;
     if (want>=0 && p.throwing<=0) {
       p.queuedSlot=-1;
@@ -421,7 +431,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function toss(p) {
     p.frags--; const a = aimOf(p), up = a.dy + 0.12, l = Math.hypot(a.dx, up, a.dz);
     frags.push({ utility: p.utility, id: state.tick * 32 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
-    const f = frags.at(-1); emit("toss", { id: p.id, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
+    const f = frags.at(-1); emit("toss", { id: p.id, utility: p.utility, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
   }
   function stab(p) {
     const a = aimOf(p), undo = state.rewind?.(p); let best = null, near = MELEE.range;
@@ -459,20 +469,52 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       for (const [p, way] of [[a, -1], [b, 1]]) { if (p.driven) continue; const r = p.mantle > 0 ? null : col.shift(p, p.x + dx * k * way, p.z + dz * k * way, 0.36, p.grounded ? 0.46 : 0.3); if (r) { p.x = r.x; p.z = r.z; } }
     }
   }
-  function blast(owner, x, y, z, radius, inner, damage, how) {
-    const p = byId(owner);
+  /** Hurts everybody in reach who is not behind cover. `struck` already took the direct hit. */
+  function blast(owner, x, y, z, spec, how, struck) {
+    const p = byId(owner), { radius } = spec, [low, high] = BURST[how] ?? BURST.frag;
     for (const e of list) {
-      if (!e.alive || !p || e !== p && !terms.friendlyFire && !enemies(p, e)) continue;
+      if (!e.alive || !p || e === struck || e !== p && !terms.friendlyFire && !enemies(p, e)) continue;
       const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z); if (d > radius) continue;
-      if (how !== "orbital" && !col.clear(x, y + 0.25, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + 0.4, z, e.x, e.y + e.height - 0.15, e.z)) continue;
+      if (how !== "orbital" && !col.clear(x, y + low, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + high, z, e.x, e.y + e.height - 0.15, e.z)) continue;
       if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;
-      hurt(e, p, Math.round(damage * (d < inner ? 1 : 1 - 0.82 * (d - inner) / (radius - inner)) * (e === p ? 0.6 : 1)), how, "upper");
+      hurt(e, p, Math.round(blastAt(spec, d) * (e === p ? 0.6 : 1)), how, "upper");
     }
     mannequins.forEach((m, i) => { if (m.head && (m.x - x) ** 2 + (m.z - z) ** 2 < 14 && Math.abs(m.y - y) < 2.5) { m.head = false; emit("mannequin", { index: i, id: owner, x: m.x, y: m.y + 1.6, z: m.z, fx: x, fz: z }); } });
+  }
+  const solid = (x, y, z, dx, dy, dz, reach) => col.raycast(x, y, z, dx, dy, dz, reach, true);
+  /** One tick of a launched round. Returns true once it is spent. */
+  function fly(f, dt) {
+    const p = byId(f.owner);
+    // Online the server alone decides who was hit; its burst ends the round here.
+    const hit = flyRound(f, dt, solid, passive || !p ? null : (x, y, z, dx, dy, dz, reach) => {
+      let best = null;
+      for (const e of list) {
+        if (!e.alive || e === p || !terms.friendlyFire && !enemies(p, e)) continue;
+        const b = bodyHit(e, x, y, z, dx, dy, dz, reach); if (b && b.t < reach) { reach = b.t; best = { t: b.t, struck: e, zone: b.zone }; }
+      }
+      return best;
+    });
+    if (!hit) return false;
+    if (hit === "bounce") { emit("clink", { x: f.x, y: f.y, z: f.z, force: 1, nx: f.nx, ny: f.ny, nz: f.nz }); return false; }
+    if (online) { f.rest = true; f.fuse = 0; return false; }
+    detonate(f, hit.struck, hit.zone); return true;
+  }
+  function detonate(f, struck, zone) {
+    const p = byId(f.owner), { x, y, z, spec } = f; emit("explode", { x, y, z, owner: f.owner, kind: f.kind });
+    // A headshots-only match still pays out for a round to the helmet.
+    if (struck && p) hurt(struck, p, spec.direct, f.kind, terms.headshots && zone === "head" ? "head" : "upper", { x, y, z });
+    blast(f.owner, x, y, z, spec, f.kind, struck);
   }
   function projectiles(dt) {
     for (let i = frags.length - 1; i >= 0; i--) {
       const f = frags[i]; f.fuse -= dt;
+      if (f.kind) {
+        if (!f.rest && fly(f, dt)) frags.splice(i, 1);
+        else if (online ? f.fuse < -1.5 : f.fuse <= 0 || f.y < -8) { frags.splice(i, 1); if (!online) detonate(f); }
+        continue;
+      }
+      // A room already knows where its grenades lie. Its session moves them there.
+      if (f.glide) { if (f.fuse < -1.5) frags.splice(i, 1); continue; }
       if (!f.rest) {
         f.vy -= GRAVITY * 0.86 * dt; let left = dt;
         for (let k = 0; k < 3 && left > 1e-5; k++) {
@@ -481,7 +523,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
           const go = Math.max(0, h.t - 0.07); f.x += dx * go; f.y += dy * go; f.z += dz * go; left -= go / v;
           const n = f.vx * h.nx + f.vy * h.ny + f.vz * h.nz, hard = -n;
           f.vx = (f.vx - n * h.nx) * 0.72 - n * h.nx * FRAG.bounce; f.vy = (f.vy - n * h.ny) * 0.72 - n * h.ny * FRAG.bounce; f.vz = (f.vz - n * h.nz) * 0.72 - n * h.nz * FRAG.bounce;
-          if (hard > 1.2) emit("clink", { x: f.x, y: f.y, z: f.z, force: Math.min(1, hard / 9) });
+          if (hard > 1.2) emit("clink", { x: f.x, y: f.y, z: f.z, force: Math.min(1, hard / 9), nx: h.nx, ny: h.ny, nz: h.nz });
           if (h.ny > 0.6 && Math.hypot(f.vx, f.vy, f.vz) < 0.7) { f.rest = true; break; }
         }
       }
@@ -491,11 +533,11 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
           if (f.utility==="smoke") clouds.push({x:f.x,y:f.y,z:f.z,end:state.time+8});
           emit(f.utility, { x: f.x, y: f.y, z: f.z, owner: f.owner }); continue;
         }
-        emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG.radius, FRAG.inner, FRAG.damage, "frag"); }
+        emit("explode", { x: f.x, y: f.y, z: f.z, owner: f.owner }); blast(f.owner, f.x, f.y, f.z, FRAG, "frag"); }
     }
     for (let i = strikes.length - 1; i >= 0; i--) {
       const s = strikes[i]; s.fuse -= dt; if (s.fuse > 0) continue;
-      strikes.splice(i, 1); const y = Math.max(0, col.ground(s.x, 9, s.z, 0.1, 0)); emit("orbital", { x: s.x, y, z: s.z, owner: s.owner }); blast(s.owner, s.x, y, s.z, 5.6, 2.8, 190, "orbital");
+      strikes.splice(i, 1); const y = Math.max(0, col.ground(s.x, 9, s.z, 0.1, 0)); emit("orbital", { x: s.x, y, z: s.z, owner: s.owner }); blast(s.owner, s.x, y, s.z, ORBITAL, "orbital");
     }
   }
   function objective(dt) {
@@ -556,7 +598,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     return list.filter(e => e.alive && enemies(p, e) && (e.ping > 0 || swept && !e.guns[e.gun].stats.quiet));
   }
   function ranking() { return [...list].sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id); }
-  return Object.assign(state, { step, spawn, arm, equip, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, seed,
+  return Object.assign(state, { step, spawn, arm, equip, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, blast, seed,
     remaining: () => Math.max(0, state.seconds - state.time), drain: () => events.splice(0) });
 }
 export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };

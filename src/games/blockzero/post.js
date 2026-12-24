@@ -75,11 +75,14 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       if(uHurt>.01||uLow>.01){
         // Drops and smears at the rim, heavier towards the shooter. The middle of the view stays clear.
         vec2 q=abs(vUv-.5)*2.;q*=q;q*=q;float rim=sqrt(sqrt(q.x+q.y)),toward=.5+.5*dot(normalize(vUv-.5+1e-4),uFrom.xy);
-        float a=max(uHurt*mix(1.,.25+.75*toward*toward,uFrom.z),uLow*.42);
+        float a=max(uHurt*.5*mix(1.,.25+.75*toward*toward,uFrom.z),uLow*.42);
         vec2 s=p*vec2(5.2,5.2)+uSeed;float n=vn(s)*.55+vn(s*2.3+7.)*.3+vn(s*5.7+3.)*.15;
         float m=rim+(n-.5)*.62-(1.2-.42*a),wet=smoothstep(0.,.05,m)*min(1.,a*1.6),body=smoothstep(0.,.3,m);
         c*=1.-.35*a*smoothstep(.55,1.15,rim);
         c=mix(c,mix(c*vec3(.62,.10,.08)+vec3(.05,.002,.001),vec3(.15,.006,.005),body),wet*.86);
+        // A clean red glow along the edge that faces the shooter.
+        float glow=uHurt*smoothstep(.56,1.16,rim)*mix(.55,toward*toward*toward,uFrom.z);
+        c=mix(c,vec3(.58,.016,.012),min(.78,glow));
       }
       c+=vec3(.0,.16,.18)*uBoost*edge*.5;
       c=mix(c,vec3(1.,.97,.9),uFlash);

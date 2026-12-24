@@ -52,11 +52,11 @@ test("binary frames have fixed little-endian offsets, reusable views, and bounde
     mapId:"depot",mode:"br",roomCode:"lobby",resumeToken:"a".repeat(32),roster};
   assert.deepEqual(w.decodePacket(w.encodePacket(welcome)),welcome);
   for (const event of Object.values(w.EVENTS)) {
-    const data=w.encodePacket({type:w.MSG_S2C_EVENT,event,actor:10,target:11,value:21,seq:17,x:1,y:2,z:3,roster});
+    const data=w.encodePacket({type:w.MSG_S2C_EVENT,event,actor:10,target:event===w.EVENTS.PROJECTILE?3:11,value:21,seq:17,x:1,y:2,z:3,roster});
     const decoded=w.decodePacket(data);
     assert.equal(decoded.event,event);
     if (event===w.EVENTS.ROSTER_UPDATE) assert.deepEqual(decoded.roster,roster);
-    else assert.equal(data.byteLength,[w.EVENTS.SMOKE_DEPLOY,w.EVENTS.ABILITY_EVENT].includes(event)?30:[w.EVENTS.FRAG_EXPLODE,w.EVENTS.FLASH_DETONATE].includes(event)?22:10);
+    else assert.equal(data.byteLength,event===w.EVENTS.PROJECTILE?34:[w.EVENTS.SMOKE_DEPLOY,w.EVENTS.ABILITY_EVENT].includes(event)?30:[w.EVENTS.FRAG_EXPLODE,w.EVENTS.FLASH_DETONATE].includes(event)?22:10);
   }
   for (const n of [2,12,24,100]) {
     const combatants=Array.from({length:n},(_,i)=>({id:i+1,team:0,flags:7,weapon:2,hp:90,
@@ -76,7 +76,7 @@ test("binary decoder safely rejects malformed, truncated, oversized and arbitrar
     assert.equal(w.decodePacket(new Uint8Array(bytes.byteLength+1).fill(0)),null);
   }
   for (const p of [{...ray,dx:NaN},{...ray,oz:Infinity},{...ray,dz:0},{...hello,team:3},
-    {...hello,attachments:0x3000},{...hello,primary:16},{...input,weaponSlot:5},{...input,pitch:2},
+    {...hello,attachments:0x3000},{...hello,primary:17},{...input,weaponSlot:5},{...input,pitch:2},
     {type:w.MSG_S2C_SNAPSHOT,combatants:[{id:2,x:1,y:0,z:1},{id:2,x:1,y:0,z:1}]}])
     assert.equal(w.decodePacket(w.encodePacket(p)),null);
   const bad=new Uint8Array(w.encodePacket(hello)); bad[11]=255;
@@ -137,7 +137,7 @@ test("movement is tick capped, climbs both staircases, collides, slides and jump
 });
 
 test("Gunsmith enforces compatible IDs, magazine, reload, suppressor and ammo/cadence",()=>{
-  assert.equal(weaponStats(16,1),null);
+  assert.equal(weaponStats(17,1),null);
   assert.equal(weaponStats(0,0x100),null);
   assert.equal(weaponStats(0,0x200).mag,41);
   assert.ok(weaponStats(0,0x400).reloadTicks<weaponStats(0).reloadTicks);
@@ -1003,7 +1003,7 @@ test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative s
     assert.ok(b.player.hp<100);
   }
   assert.equal(weaponStats(12).suppressed,true);
-  for (const [id,bits] of [[12,8],[12,16],[13,2],[14,3<<6],[15,1],[16,0]])
+  for (const [id,bits] of [[12,8],[12,16],[13,2],[14,3<<6],[15,1],[16,8],[16,1<<9],[17,0]])
     assert.equal(weaponStats(id,bits),null);
   assert.equal(w.validBuild(1.5,4,0),false);
   assert.equal(w.validBuild(9,14,0),false);
@@ -1011,15 +1011,15 @@ test("all 15 guns round-trip through Gunsmith, inputs, shots and authoritative s
 
 test("all Gunsmith zone values and falloff match the room, including suppressors",async()=>{
   const {weaponDamage}=await import("../worker/fps-room.js");
-  const {GUNS,tune,damageAt}=await import("../src/games/blockzero/weapons.js");
+  const {GUNS,wireId,tune,damageAt}=await import("../src/games/blockzero/weapons.js");
   const expected=[[60,28,17],[48,22,14],[40,20,12],[220,105,62],[70,32,20],[42,19,12],[85,34,20],
-    [190,90,54],[135,54,32],[68,31,19],[95,45,27],[64,30,18],[58,26,16],[30,14,9],[112,52,32]];
+    [190,90,54],[135,54,32],[68,31,19],[95,45,27],[64,30,18],[58,26,16],[30,14,9],[112,52,32],[145,145,145]];
   assert.equal(GUNS.length,expected.length);
-  for (const [slot,id] of GUNS.entries()) for (const bits of [0,8]) {
-    const stats=weaponStats(slot,bits);
+  for (const [n,id] of GUNS.entries()) for (const bits of [0,8]) {
+    const stats=weaponStats(wireId(id),bits);
     if (!stats) { assert.equal(bits,8); continue; }
     const gun=tune(id,bits?{muzzle:"suppressor"}:{});
-    assert.deepEqual([gun.head,gun.damage,gun.lower],expected[slot],id);
+    assert.deepEqual([gun.head,gun.damage,gun.lower],expected[n],id);
     assert.deepEqual(stats.falloff,gun.falloff);
     for (const [zone,key] of [[1,"head"],[2,"upper"],[4,"lower"]]) for (const distance of [0,11,23,42,60,89,150,201])
       assert.equal(weaponDamage(stats,zone,distance),damageAt(gun,key,distance),id+" "+key);
@@ -1079,7 +1079,7 @@ test("private profiles migrate old saves, retain earned finishes and reject malf
   assert.equal(saved.operatorId,3);
   assert.equal(saved.xp,500);
   assert.equal(first.skins[0],"olive");
-  for (const bad of [{skins:null},{skins:[]},{skins:{16:"factory"}},{skins:{"01":"olive"}},
+  for (const bad of [{skins:null},{skins:[]},{skins:{17:"factory"}},{skins:{"01":"olive"}},
     {skins:{0:"gold"}},{skins:{1:42}},{skins:{0:"unknown"}},{operatorId:8},{operatorId:"1"},
     {achievements:["stitch","stitch"]},{achievements:["unknown"]},{achievements:Array(16).fill("roots")},
     {achievements:"legend"},JSON.parse('{"skins":{"__proto__":"factory"}}')])

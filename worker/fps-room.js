@@ -3,7 +3,8 @@ import { playerCap } from "../src/games/blockzero/maps/catalog.js";
 import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
 import { BREAK_SECONDS, nextMatch, rotationPacket, readRotation, matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
 import { SKILLS } from "../src/games/blockzero/bots.js";
-import { GUNS, WEAPONS, tune, unpackBuild, damageAt } from "../src/games/blockzero/weapons.js";
+import { WEAPONS, WEAPON_ORDER, tune, unpackBuild, damageAt, blastAt } from "../src/games/blockzero/weapons.js";
+import { BURST, STEP, flyRound, round } from "../src/games/blockzero/ballistics.js";
 import * as wire from "./fps-protocol.js";
 import { extraMaps, testsiteCollision } from "../src/games/blockzero/maps/extra-maps.js";
 import { fpsIce } from "./fps-ice.js";
@@ -23,12 +24,12 @@ export const modes = {
   domination:{seconds:420,goal:200}, br:{seconds:600,goal:1},
 };
 // Wire-order Block Zero Gunsmith table. Zone damages are absolute before falloff and tier bonuses.
-export const weapons = GUNS.map(id => WEAPONS[id]);
-weapons.push({id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true});
+const knife={id:"knife", name:"Combat Knife", damage:60, back:120, range:2.15, cooldown:.62, mag:0, move:1.06, suppressed:true};
+export const weapons = WEAPON_ORDER.map(id => WEAPONS[id]??knife);
 export function weaponStats(slot,bits=0) {
   if (!wire.validAttachments(slot,bits)) return null;
   if (slot===wire.KNIFE) return {...weapons[slot]};
-  const id=GUNS[slot], w=tune(id,unpackBuild(id,bits));
+  const id=WEAPON_ORDER[slot], w=tune(id,unpackBuild(id,bits));
   return {...w, limb:w.lower, suppressed:w.quiet, recoilPitch:w.recoil.pitch,
     reloadTicks:Math.ceil(w.reload*HZ), emptyTicks:Math.ceil(w.empty*HZ),
     spread:w.laser?.7:1, spreadCone:slot===13?.122:.10, optic:bits&7};
@@ -437,9 +438,9 @@ export class FpsRoom {
     this.timeLeftSec=this.terms.seconds;
     this.ring={x:0,z:0,radius:Math.hypot(this.map.width,this.map.depth)/2};
     this.initialRadius=this.ring.radius;
-    this.zoneMask=0; this.ended=false; this.frags=[]; this.smokes=[]; this.voiceVersion=0; this.grid=new Map(); this.hit={};
+    this.zoneMask=0; this.ended=false; this.frags=[]; this.rounds=[]; this.smokes=[]; this.voiceVersion=0; this.grid=new Map(); this.hit={};
     this.full=snapshotBuffer(); this.partial=snapshotBuffer();
-    this.events=[10,22,30].map(n=>new DataView(new ArrayBuffer(n)));
+    this.events=[10,22,30,34].map(n=>new DataView(new ArrayBuffer(n)));
     this.eventData={}; this.botRay={};
     this.players.length=0; this.sessions.clear(); this.idleSince=null;
     this.fill();
@@ -523,7 +524,7 @@ export class FpsRoom {
     }
     if (changed) { this.fill(); this.roster(); this.heartbeat(); }
     if (this.idleSince!=null && now-this.idleSince>=IDLE) {
-      this.players.length=0; this.sessions.clear(); this.frags.length=this.smokes.length=0; this.grid.clear();
+      this.players.length=0; this.sessions.clear(); this.frags.length=this.rounds.length=this.smokes.length=0; this.grid.clear();
       this.ended=true;
     }
   }
@@ -534,9 +535,9 @@ export class FpsRoom {
     for (const c of this.clients.values()) if (c.joined) this.send(c,data);
   }
   event(event,actor=0,target=0,value=0,seq=0,pos=null,zone=0) {
-    const p=this.eventData, v=this.events[event===E.SMOKE_DEPLOY?2:pos?1:0];
+    const p=this.eventData, v=this.events[event===E.PROJECTILE?3:event===E.SMOKE_DEPLOY?2:pos?1:0];
     p.event=event; p.zone=zone; p.actor=actor; p.target=target; p.value=value; p.seq=seq;
-    if (pos) { p.x=pos.x; p.y=pos.y; p.z=pos.z; p.radius=pos.radius; p.duration=pos.duration; }
+    if (pos) { p.x=pos.x; p.y=pos.y; p.z=pos.z; p.radius=pos.radius; p.duration=pos.duration; p.vx=pos.vx; p.vy=pos.vy; p.vz=pos.vz; }
     wire.writeEvent(v,p);
     this.broadcast(v.buffer);
   }
@@ -948,6 +949,12 @@ export class FpsRoom {
     if (w.burstDelay && ++p.burst===3) { p.nextShot=t+Math.ceil(w.burstDelay*HZ); p.burst=0; }
     p.fireUntil=t+2;
     if (!w.suppressed) p.radar=t+HZ*2;
+    if (w.launcher) {
+      const g=round("gl40",w.launcher,p.x,y,p.z,s.dx,s.dy,s.dz);
+      g.owner=p; g.scale=1+p.tier*.08; this.rounds.push(g);
+      this.event(E.PROJECTILE,p.id,wire.BLAST.gl40,Math.round(g.fuse*HZ),s.seq,g);
+      return true;
+    }
     const rewind=clamp(s.renderTick,Math.max(0,t-HZ),t);
     const i=rewind%HISTORY*5;
     for (let k=0;k<(w.pellets||1);k++) {
@@ -976,7 +983,10 @@ export class FpsRoom {
     p.engaged=true;
     const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
     const d=Math.max(0,wallDistance(this.map,p.x,p.y+1,p.z,dx,0,dz,10)-.2);
-    this.frags.push({owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78});
+    const g={owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78};
+    this.frags.push(g);
+    // Everybody sees where it lies, so everybody can run from it.
+    this.event(E.PROJECTILE,p.id,utility||0,78,p.seq,g);
   }
   ability(p) {
     const t=this.serverTick, id=p.operatorId;
@@ -1091,7 +1101,48 @@ export class FpsRoom {
         const d=Math.sqrt(distance2(g,q)+(g.y-q.y)**2);
         const radius=g.shard?3.5:6.4;
         if (d<radius && visible(this.map,g,q,null,g.y))
-          this.damage(p,q,(g.shard?55:145)*clamp((radius-d)/(radius*.75),0,1));
+          this.damage(p,q,(g.shard?55:145)*clamp((radius-d)/(radius*.75),0,1),Z.TORSO,wire.blastSeq(wire.BLAST.frag));
+      }
+    }
+  }
+  solid=(x,y,z,dx,dy,dz,reach)=>{
+    const hull=playerHull(this.map);
+    if (hull) return hull.raycast(x,y,z,dx,dy,dz,reach,true);
+    const floor=dy<0?Math.max(0,-y/dy):Infinity, d=wallDistance(this.map,x,y,z,dx,dy,dz,reach);
+    if (floor<=d && floor<=reach) return {t:floor,nx:0,ny:1,nz:0};
+    // Plain boxes carry no normals. Send the round back the way it came.
+    return d<reach?{t:d,nx:-dx,ny:-dy,nz:-dz}:null;
+  }
+  // Launched rounds fly at the match rate inside each room tick. They meet people
+  // where they stand now: the shooter leads the target, nobody is rewound.
+  launched() {
+    for (let i=this.rounds.length-1;i>=0;i--) {
+      const g=this.rounds[i], p=g.owner;
+      let hit=null;
+      for (let n=Math.round(1/(HZ*STEP));n>0 && !hit;n--) {
+        g.fuse-=STEP;
+        const step=flyRound(g,STEP,this.solid,(x,y,z,dx,dy,dz,reach)=>{
+          let best=null;
+          for (const q of this.players) {
+            if (p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team)) continue;
+            const d=hitDistance(x-q.x,y-q.y,z-q.z,dx,dy,dz,q.crouch,this.hit);
+            if (d<reach) { reach=d; best={t:d,struck:q,zone:this.hit.zone}; }
+          }
+          return best;
+        });
+        if (step && step!=="bounce") hit=step;
+        else if (g.fuse<=0 || g.y<-8) hit={struck:null};
+      }
+      if (!hit) continue;
+      this.rounds.splice(i,1);
+      this.event(E.FRAG_EXPLODE,p.id,wire.BLAST.gl40,0,0,g);
+      const seq=wire.blastSeq(wire.BLAST.gl40), {spec,scale}=g;
+      if (hit.struck) this.damage(p,hit.struck,spec.direct*scale,this.terms.headshots && hit.zone===Z.HEAD?Z.HEAD:Z.TORSO,seq);
+      for (const q of this.players) {
+        if (!q.hp || q===hit.struck || (!this.solo && !this.terms.friendlyFire && p.team===q.team && p!==q)) continue;
+        const d=Math.hypot(g.x-q.x,g.y-q.y-.9,g.z-q.z);
+        if (d<=spec.radius && BURST.gl40.some(lift=>visible(this.map,g,q,null,g.y+lift)))
+          this.damage(p,q,blastAt(spec,d)*scale*(p===q?.6:1),Z.TORSO,seq);
       }
     }
   }
@@ -1355,7 +1406,7 @@ export class FpsRoom {
       this.map.boxes.splice(this.map.boxes.indexOf(box),1);
     }
     this.timeLeftSec=this.terms.minutes===0?65535:this.terms.seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
-    this.grenades(); this.objectives();
+    this.grenades(); this.launched(); this.objectives();
     this.snapshots();
   }
 }

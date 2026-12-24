@@ -1,7 +1,7 @@
 // What an online match sends. Players send the commands of their own ticks; the
 // server runs the same simulation and answers with frames. No DOM, no Three.js:
 // the browser and the room both import this file. Little endian.
-import { GUNS } from "./weapons.js";
+import { gunAt, wireId } from "./weapons.js";
 
 export const C2S_COMMANDS = 12, C2S_ENTER = 13, S2C_FRAME = 24;
 /** Simulation ticks per server frame, and commands per packet: 60 of each a second. */
@@ -91,7 +91,7 @@ export function encodeEntities(list, flags, life) {
 export function encodeFires(events) {
   const size = events.reduce((n, e) => n + 11 + e.rays.length * 10, 0), v = new DataView(new ArrayBuffer(size)); let i = 0;
   for (const e of events) {
-    v.setUint8(i, e.id); v.setUint8(i + 1, Math.max(0, GUNS.indexOf(e.weapon))); v.setUint8(i + 2, e.rays.length); v.setUint8(i + 3, e.quiet ? 1 : 0); v.setUint8(i + 4, part(e.ads));
+    v.setUint8(i, e.id); v.setUint8(i + 1, Math.max(0, wireId(e.weapon))); v.setUint8(i + 2, e.rays.length); v.setUint8(i + 3, e.quiet ? 1 : 0); v.setUint8(i + 4, part(e.ads));
     v.setInt16(i + 5, near(e.ox), true); v.setInt16(i + 7, near(e.oy), true); v.setInt16(i + 9, near(e.oz), true); i += 11;
     for (const r of e.rays) {
       v.setInt16(i, near(r.x), true); v.setInt16(i + 2, near(r.y), true); v.setInt16(i + 4, near(r.z), true);
@@ -119,7 +119,7 @@ export function decodeFrame(v) {
     e[o + 5] = v.getInt16(i + 9, true) / 10000; e[o + 6] = v.getInt16(i + 11, true) / 10000; e[o + 7] = v.getUint8(i + 13) / 100; e[o + 8] = v.getUint8(i + 14) / 255; e[o + 9] = v.getUint8(i + 15) / 255; e[o + 10] = v.getUint8(i + 16); e[o + 11] = v.getUint8(i + 17);
   }
   for (let n = 0; n < shots; n++) {
-    const rays = v.getUint8(i + 2), ox = v.getInt16(i + 5, true) / 200, oy = v.getInt16(i + 7, true) / 200, oz = v.getInt16(i + 9, true) / 200, e = { type: "fire", id: v.getUint8(i), weapon: GUNS[v.getUint8(i + 1)], quiet: v.getUint8(i + 3) === 1, ads: v.getUint8(i + 4) / 255, ox, oy, oz, shot: 0, rays: [] }; i += 11;
+    const rays = v.getUint8(i + 2), ox = v.getInt16(i + 5, true) / 200, oy = v.getInt16(i + 7, true) / 200, oz = v.getInt16(i + 9, true) / 200, e = { type: "fire", id: v.getUint8(i), weapon: gunAt(v.getUint8(i + 1)), quiet: v.getUint8(i + 3) === 1, ads: v.getUint8(i + 4) / 255, ox, oy, oz, shot: 0, rays: [] }; i += 11;
     for (let k = 0; k < rays; k++, i += 10) {
       const x = v.getInt16(i, true) / 200, y = v.getInt16(i + 2, true) / 200, z = v.getInt16(i + 4, true) / 200, l = Math.hypot(x - ox, y - oy, z - oz) || 1, tag = v.getUint8(i + 9);
       e.rays.push({ x, y, z, nx: v.getInt8(i + 6) / 127, ny: v.getInt8(i + 7) / 127, nz: v.getInt8(i + 8) / 127, mat: tag >> 4, kind: KINDS[tag & 15], dx: (x - ox) / l, dy: (y - oy) / l, dz: (z - oz) / l });

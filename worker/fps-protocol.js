@@ -8,13 +8,18 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
   MSG_S2C_WELCOME = 16, MSG_S2C_SNAPSHOT = 17, MSG_S2C_EVENT = 18, MSG_S2C_PONG = 19;
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
-  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14 };
+  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14, PROJECTILE:15 };
+// What burst, or what is in the air. FRAG_EXPLODE and PROJECTILE carry it as target.
+export const BLAST = {frag:0, flash:1, smoke:2, gl40:3};
+// A hit from a blast has no shot to confirm. Its sequence number names the blast instead.
+const BLAST_SEQ = 0xffffff00;
+export const blastSeq = kind => (BLAST_SEQ | kind)>>>0;
 // Bit 7 of the event byte distinguishes grazes without changing the damage
 // value, kill headshot boolean, sequence number or frame length.
 export const HIT_ZONE = { HEAD:1, TORSO:2, LIMB:4 };
 export const hitZoneName = zone => zone===true || zone===HIT_ZONE.HEAD ? "head" : zone===HIT_ZONE.LIMB ? "lower" : "upper";
 const LIMB_FLAG = 0x80;
-export const KNIFE = 15;
+export const KNIFE = 15, GL40 = 16;
 export const OPERATORS = [
   {name:"Vex",ability:"Stim Shot",cooldown:18,duration:3},
   {name:"Kira",ability:"Pulse Scan",cooldown:20,duration:4},
@@ -37,15 +42,16 @@ const angle = a => Math.round(Math.atan2(Math.sin(a),Math.cos(a))*10000);
 const axis = a => Math.round(Math.max(-1,Math.min(1,a || 0))*127);
 export const validToken = s => typeof s === "string" && /^[a-f0-9]{32}$/.test(s);
 // Matches Gunsmith packBuild: three bits each for optic, muzzle, underbarrel,
-// magazine. Wire slot 4 always selects the equipped secondary (ID 4, 5 or 8).
+// magazine. Muzzle 4, the heavy barrel, fits only the launcher. Wire slot 4 always selects the equipped secondary (ID 4, 5 or 8).
 export function validAttachments(id,bits) {
   if (!Number.isInteger(bits) || bits<0 || bits>0xfff) return false;
   const optic=bits&7, muzzle=bits>>3&7, grip=bits>>6&7, mag=bits>>9;
-  if (optic>4 || muzzle>3 || grip>3 || mag>2) return false;
+  if (optic>4 || muzzle>3+(id===GL40) || grip>3 || mag>2) return false;
   switch (id) {
     case 0: case 1: case 6: case 9: case 10: case 11: return true;
     case 12: return muzzle===0;
     case KNIFE: return bits===0;
+    case GL40: return optic<3 && (muzzle===0 || muzzle===4) && mag!==1;
     case 2: case 13: return optic<2 && muzzle!==2;
     case 3: case 7: case 14: return grip!==3;
     case 4: case 8: return optic<2 && (grip===0 || grip===3);
@@ -53,7 +59,7 @@ export function validAttachments(id,bits) {
     default: return false;
   }
 }
-const primarySlot = id => Number.isInteger(id) && ((id>=0 && id<=3) || id===6 || id===7 || (id>=9 && id<=KNIFE));
+const primarySlot = id => Number.isInteger(id) && ((id>=0 && id<=3) || id===6 || id===7 || (id>=9 && id<=GL40));
 const weaponSlot = id => primarySlot(id) || id===4;
 export function validBuild(primary,secondary,attachments,secondaryAttachments=0) {
   return primarySlot(primary) && (secondary===4 || secondary===5 || secondary===8) &&
@@ -106,13 +112,17 @@ export function writeEvent(v,p) {
     v.setFloat32(22,p.yaw??0,true); v.setFloat32(26,p.duration??OPERATORS[id]?.duration,true);
     return 30;
   }
+  if (p.event===EVENTS.PROJECTILE) {
+    v.setFloat32(22,p.vx||0,true); v.setFloat32(26,p.vy||0,true); v.setFloat32(30,p.vz||0,true);
+    return 34;
+  }
   if (p.event!==EVENTS.SMOKE_DEPLOY) return 22;
   v.setFloat32(22,p.radius??5.2,true); v.setFloat32(26,p.duration??14,true);
   return 30;
 }
 
 const positionEvent = event => event===EVENTS.FRAG_EXPLODE || event===EVENTS.FLASH_DETONATE ||
-  event===EVENTS.SMOKE_DEPLOY || event===EVENTS.ABILITY_EVENT;
+  event===EVENTS.SMOKE_DEPLOY || event===EVENTS.ABILITY_EVENT || event===EVENTS.PROJECTILE;
 const bit = n => n===0 || n===1;
 const peerId = n => Number.isInteger(n) && n>0 && n<=MAX_PLAYERS+16;
 export function cleanChat(text) {
@@ -354,8 +364,9 @@ export function decodePacket(data,p={}) {
           const head=p.event===EVENTS.HEADSHOT || (p.event===EVENTS.KILL && p.value);
           if (limb && head) return null;
           p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
-        } else if (p.zone) delete p.zone;
-        if (p.event<1 || p.event>EVENTS.RELOAD || p.actor>100 || p.target>100) return null;
+          if (p.seq>=BLAST_SEQ) p.blast=p.seq&255; else delete p.blast;
+        } else { if (p.zone) delete p.zone; delete p.blast; }
+        if (p.event<1 || p.event>EVENTS.PROJECTILE || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
           p.operatorId=p.seq>>>20;
@@ -370,6 +381,10 @@ export function decodePacket(data,p={}) {
           if (n!==30) return null;
           p.radius=v.getFloat32(22,true); p.duration=v.getFloat32(26,true);
           if (!(p.radius>0 && p.radius<=100 && p.duration>0 && p.duration<=60)) return null;
+        } else if (p.event===EVENTS.PROJECTILE) {
+          if (n!==34 || p.target>BLAST.gl40) return null;
+          p.vx=v.getFloat32(22,true); p.vy=v.getFloat32(26,true); p.vz=v.getFloat32(30,true);
+          if (!(Math.hypot(p.vx,p.vy,p.vz)<=200)) return null;
         } else if (n!==22) return null;
         p.x=v.getFloat32(10,true); p.y=v.getFloat32(14,true); p.z=v.getFloat32(18,true);
         return validXYZ(p.x,p.y,p.z)?p:null;

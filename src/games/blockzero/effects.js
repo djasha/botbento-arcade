@@ -2,6 +2,7 @@
 // decals, brass, smoke, blasts and strike markers. Nothing is allocated in play.
 import * as THREE from "three";
 import { MAT } from "./collision.js";
+import { LED, ordnance, paintedMaterial } from "./ordnance.js";
 
 const HUE = { [MAT.concrete]: [.62, .57, .50], [MAT.wood]: [.42, .26, .14], [MAT.metal]: [.5, .5, .5], [MAT.plaster]: [.74, .60, .50], [MAT.glass]: [.75, .9, .95], [MAT.dirt]: [.58, .42, .27], [MAT.fabric]: [.4, .42, .4] };
 const rand = (a, b) => a + Math.random() * (b - a), V = () => new THREE.Vector3();
@@ -10,17 +11,20 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const group = new THREE.Group(); group.name = "effects"; scene.add(group); const own = [];
   const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
-  // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember, 3 ring.
-  const N = high ? 1400 : 420, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
+  // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember,
+  // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud. Clouds keep the last
+  // slots to themselves, so a firefight cannot cut a smoke screen short.
+  const M = high ? 1400 : 420, C = high ? 260 : 104, N = M + C, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
   const from = dynamic(N, 4), vel = dynamic(N, 4), look = dynamic(N, 4), hue = dynamic(N, 4); for (const [k, a] of [["aFrom", from], ["aVel", vel], ["aLook", look], ["aHue", hue]]) pg.setAttribute(k, a); pg.instanceCount = N; from.array.fill(-99);
   const clock = { value: 0 }, light = { value: 1 };
-  const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
+  const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
     vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
       void main(){float age=time-aFrom.w,life=aLook.x,k=age/life;vKind=aLook.z;if(k<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
         float drag=aVel.w,t=drag>0.?(1.-exp(-drag*age))/drag:age;float g=aLook.w;vec3 p=aFrom.xyz+aVel.xyz*t;p.y-=.5*g*age*age;
         vec4 v=viewMatrix*vec4(p,1.);float s=aLook.y;vec2 q=position.xy;vUv=uv;
         if(vKind<.5){vec3 w=(viewMatrix*vec4(aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.),0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
-        else{float grow=vKind<1.5?mix(.55,2.3,1.-pow(1.-k,3.)):vKind<2.5?1.-k*.6:mix(.1,1.,1.-pow(1.-k,3.));float a=aFrom.x*17.+age*.6;mat2 r=mat2(cos(a),-sin(a),sin(a),cos(a));v.xy+=r*q*s*grow;}
+        else if(vKind>4.5&&vKind<5.5){vUv=uv;p.xz+=position.xy*s*mix(.08,1.,1.-pow(1.-k,3.));v=viewMatrix*vec4(p,1.);}
+        else{float out3=1.-pow(1.-k,3.),grow=vKind<1.5?mix(.55,2.3,out3):vKind<2.5?1.-k*.6:vKind<3.5?mix(.1,1.,out3):vKind<4.5?mix(.35,1.5,out3):vKind<6.5?mix(.7,1.,out3):mix(.30,1.,1.-pow(1.-min(1.,k*4.5),2.6))+.16*k;float a=vKind>5.5&&vKind<6.5?fract(aFrom.x*7.3)*.5:aFrom.x*17.+age*(vKind>6.5?.07:.6);mat2 r=mat2(cos(a),-sin(a),sin(a),cos(a));v.xy+=r*q*s*grow;}
         vHue=aHue;vLife=vec3(k,fract(aFrom.x*31.7),-v.z);gl_Position=projectionMatrix*v;}`,
     fragmentShader: /* glsl */`uniform float light;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+1.,vec2(12.9,78.2))))*43758.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
@@ -28,9 +32,17 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         if(vKind<.5){float a=(1.-smoothstep(.2,1.,abs(p.x)))*(1.-smoothstep(.3,1.,abs(p.y)));gl_FragColor=vec4(vHue.rgb*a*(1.-k*k),0.);}
         else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.)*.6+n(p*4.+vLife.y*90.)*.4,a=smoothstep(1.,.15,r+d*.55)*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.72+.4*(vUv.y+d-.5))*a,a);}
         else if(vKind<2.5){float a=smoothstep(1.,0.,r);gl_FragColor=vec4(vHue.rgb*a*a*(1.-k),vHue.a*a*(1.-k));}
-        else{float a=smoothstep(.10,.0,abs(r-.86))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}}` }));
-  const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots); let head = 0, dirty = false;
-  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = head; head = (head + 1) % N; from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); dirty = true; }
+        else if(vKind<3.5){float a=smoothstep(.10,.0,abs(r-.86))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
+        // Fire cools from white through gold to dark smoke at its ragged edge.
+        else if(vKind<4.5){float d=n(p*2.1+vLife.y*50.+k*.8)*.6+n(p*5.3+vLife.y*70.-k*1.6)*.4,body=smoothstep(1.,.35,r+d*.62),heat=clamp(1.25-k*1.55-r*.45+(d-.5)*.9,0.,1.);
+          vec3 c=mix(vec3(.055,.045,.04)*light,vec3(2.6,.62,.09),smoothstep(.10,.42,heat));c=mix(c,vec3(8.5,4.2,1.1),smoothstep(.40,.78,heat));c=mix(c,vec3(16.,13.,8.5),smoothstep(.80,1.,heat));
+          float a=body*(1.-smoothstep(.55,1.,k));gl_FragColor=vec4(c*vHue.rgb*a,a*vHue.a);}
+        else if(vKind<5.5){float w=.05+.16*k,a=smoothstep(w,0.,abs(r-.84))*(1.-k)*(1.-k*.4);gl_FragColor=vec4(vHue.rgb*a,a*vHue.a);}
+        else if(vKind<6.5){float x=abs(p.x),y=abs(p.y),e=(1.-k),ray=pow(max(0.,1.-x*y*46.),4.)*max(0.,1.-max(x,y)),dg=pow(max(0.,1.-abs(x*x-y*y)*30.),4.)*max(0.,1.-r*1.7),a=(ray+dg*.7+pow(max(0.,1.-r),4.)*2.)*e*e;gl_FragColor=vec4(vHue.rgb*a,0.);}
+        // Thick from the first second to the last two, then it thins out softly.
+        else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=smoothstep(1.,.28,r+d*.42)*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}}` }));
+  const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots); let head = 0, cloudHead = 0, dirty = false;
+  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { let i; if (kind === 7) { i = M + cloudHead; cloudHead = (cloudHead + 1) % C; } else { i = head; head = (head + 1) % M; } from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); dirty = true; }
 
   // Tracers: camera-facing ribbons travelling along the shot.
   const T = high ? 128 : 64, tg = keep(new THREE.InstancedBufferGeometry()); tg.index = quad.index; tg.setAttribute("position", quad.attributes.position); const tA = dynamic(T, 4), tB = dynamic(T, 4), tC = dynamic(T, 4); tg.setAttribute("aA", tA); tg.setAttribute("aB", tB); tg.setAttribute("aC", tC); tg.instanceCount = T; tA.array.fill(-99); let shotHead = 0;
@@ -73,6 +85,51 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     pellet:[.055,.78,.31,.06], quiet:[.09,.78,.044,.16],
   };
   const streaks = new THREE.Mesh(tg, tm); streaks.frustumCulled = false; streaks.renderOrder = 7; group.add(streaks);
+
+  // Flight trails: short camera-facing ribbon pieces laid end to end behind anything
+  // thrown or launched. Written once and faded on the GPU.
+  const L = high ? 512 : 192, lg = keep(new THREE.InstancedBufferGeometry()); lg.index = quad.index; lg.setAttribute("position", quad.attributes.position);
+  const lA = dynamic(L, 4), lB = dynamic(L, 4), lC = dynamic(L, 4); lg.setAttribute("aA", lA); lg.setAttribute("aB", lB); lg.setAttribute("aC", lC); lg.instanceCount = L; lA.array.fill(-99); let trailHead = 0, trailsDirty = false;
+  const lm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { time: clock },
+    vertexShader: `attribute vec4 aA,aB,aC;uniform float time;varying vec3 vC;varying vec2 vR;
+      void main(){float t=position.y+.5,k=(time-aA.w)/aB.w;if(k<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+        vec3 d=aB.xyz-aA.xyz;vec4 v=viewMatrix*vec4(aA.xyz+d*(t*1.04-.02),1.);vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
+        v.xyz+=axis/max(length(axis),.00001)*position.x*max(aC.w*(1.-k*.72),-v.z*.0022);vC=aC.rgb;vR=vec2(position.x*2.,k);gl_Position=projectionMatrix*v;}`,
+    fragmentShader: `varying vec3 vC;varying vec2 vR;void main(){float x=vR.x*vR.x,f=(1.-vR.y)*(1.-vR.y);gl_FragColor=vec4((vC*exp(-3.*x)+vec3(dot(vC,vec3(.4)))*exp(-26.*x)*(1.-vR.y*.6))*f*(1.-smoothstep(.7,1.,abs(vR.x))),1.);}` }));
+  const wakes = new THREE.Mesh(lg, lm); wakes.frustumCulled = false; wakes.renderOrder = 7; group.add(wakes);
+  function wake(ax, ay, az, bx, by, bz, life, width, [r, g, b], power) { const i = trailHead; trailHead = (trailHead + 1) % L; lA.setXYZW(i, ax, ay, az, clock.value); lB.setXYZW(i, bx, by, bz, life); lC.setXYZW(i, r * power, g * power, b * power, width); trailsDirty = true; }
+
+  // Grenades and rounds in the air: one instanced mesh per kind, one for all beacons.
+  const LIVE = 16, casing = keep(paintedMaterial()), air = {}, lamp = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(.0075, 10, 8)), keep(new THREE.MeshBasicMaterial({ toneMapped: false })), LIVE * 2);
+  for (const kind of ["frag", "flash", "smoke", "gl40"]) { const m = air[kind] = new THREE.InstancedMesh(ordnance(kind).geometry, casing, LIVE); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = high; group.add(m); }
+  lamp.setColorAt(0, new THREE.Color()); lamp.count = 0; lamp.visible = lamp.frustumCulled = false; group.add(lamp);
+  const flights = new WeakMap(), muzzles = new Map(), forward = V(), glow = new THREE.Color();
+  /** Draws everything in flight, with its beacon and the ribbon behind it. */
+  function ordnanceInFlight(list, dt) {
+    for (const kind in air) air[kind].count = 0; lamp.count = 0;
+    for (const f of list) {
+      const kind = f.kind === "gl40" ? "gl40" : f.utility === "flash" || f.utility === "smoke" ? f.utility : "frag", mesh = air[kind]; if (mesh.count >= LIVE || f.rest && kind === "gl40") continue;
+      let s = flights.get(f); if (!s) { const m = muzzles.get(f.owner), own = kind === "gl40" && m && clock.value - m.at < .25; flights.set(f, s = { x: f.x, y: f.y, z: f.z, ox: own ? m.x - f.x : 0, oy: own ? m.y - f.y : 0, oz: own ? m.z - f.z : 0, turn: rand(0, 6), beat: 0 }); if (own) { s.x = m.x; s.y = m.y; s.z = m.z; } }
+      // A round leaves the visible barrel and settles onto its true path.
+      const settle = Math.exp(-dt * 9); s.ox *= settle; s.oy *= settle; s.oz *= settle; const x = f.x + s.ox, y = f.y + s.oy, z = f.z + s.oz, speed = Math.hypot(f.vx, f.vy, f.vz);
+      if (kind === "gl40") { s.turn += dt * 22; q.setFromUnitVectors(Z, forward.set(-f.vx, -f.vy, -f.vz).normalize()).multiply(qz.setFromAxisAngle(Z, s.turn)); }
+      else { if (!f.rest) s.turn += dt * Math.min(11, speed * 1.1); q.setFromEuler(euler.set(f.rest ? 1.42 : s.turn, s.turn * .37, f.rest ? 0 : s.turn * .6)); }
+      mesh.setMatrixAt(mesh.count++, m4.compose(p3.set(x, y, z), q, s3.setScalar(kind === "gl40" ? 1.15 : 1.25)));
+      // The beacon beats faster as the fuse runs down.
+      const left = Math.max(0, f.fuse); s.beat += dt * (kind === "gl40" ? 9 : 2.4 + 9 * Math.max(0, 1 - left / 2.6) ** 2); const on = kind === "gl40" || s.beat % 1 < .52, c = kind === "smoke" && Math.floor(s.beat) % 2 ? LED.smokeAlt : LED[kind];
+      forward.set(0, kind === "gl40" ? 0 : ordnance(kind).lamp * 1.25, kind === "gl40" ? .06 : 0).applyQuaternion(q); const lx = x + forward.x, ly = y + forward.y, lz = z + forward.z;
+      lamp.setMatrixAt(lamp.count, m4.makeTranslation(lx, ly, lz)); lamp.setColorAt(lamp.count++, glow.setRGB(...c).multiplyScalar(on ? 1.2 : .05));
+      if (on) spawn(2, lx, ly, lz, 0, 0, 0, .045, kind === "gl40" ? .30 : .24, c[0] * .42, c[1] * .42, c[2] * .42, 0);
+      const moved = Math.hypot(x - s.x, y - s.y, z - s.z);
+      if (moved > .05 && moved < 9) {
+        wake(s.x, s.y, s.z, x, y, z, kind === "gl40" ? .34 : .42, kind === "gl40" ? .085 : .050, c, kind === "gl40" ? .30 : .16);
+        if (kind === "gl40") { wake(s.x, s.y, s.z, x, y, z, .20, .040, LED.smokeAlt, .8); if (high || Math.random() < .4) spawn(1, x, y, z, rand(-.2, .2), rand(0, .3), rand(-.2, .2), rand(.5, .9), .10, .62, .62, .64, .20, 0, 2); }
+        s.x = x; s.y = y; s.z = z;
+      } else if (moved >= 9) { s.x = x; s.y = y; s.z = z; }
+    }
+    for (const kind in air) { const m = air[kind]; m.visible = m.count > 0; if (m.count) m.instanceMatrix.needsUpdate = true; }
+    lamp.visible = lamp.count > 0; if (lamp.count) lamp.instanceMatrix.needsUpdate = lamp.instanceColor.needsUpdate = true;
+  }
 
   // Decals: bullet holes and scorch marks, drawn in one call.
   const D = high ? 160 : 64, dg = keep(new THREE.InstancedBufferGeometry());
@@ -127,7 +184,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   // Strike markers: a glowing ring with a beam.
   const ring = new THREE.Mesh(keep(new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, .5, 0)), keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { c: { value: new THREE.Color(3, .7, .25) } }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 c;varying vec2 u;void main(){gl_FragColor=vec4(c*pow(1.-u.y,3.)*.8,1.);}" })));
   const rings = new THREE.InstancedMesh(ring.geometry, ring.material, 8); rings.count = 0; rings.frustumCulled = false; group.add(rings);
-  const frags = []; let flash = 0, shake = 0; const flashAt = V();
+  let flash = 0, shake = 0; const flashAt = V();
   const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flash = Math.max(flash, power); flashAt.set(x, y, z); rig.uFlashColor.value.setRGB(r, g, b); };
 
   const tint = [0,0,0];
@@ -179,38 +236,61 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         if (ground && ground.ny > .8) decal(3,px,y-ground.t,pz,ground.nx,ground.ny,ground.nz,size*.55);
       }
     },
-    smoke(x,y,z) {
-      for (let i=0; i<32; i++) {
-        const a = i*2.39996, v = rand(.3,2.9), c = rand(.23,.39);
-        spawn(1,x,y+.18,z,Math.cos(a)*v,rand(.45,2.1),Math.sin(a)*v,rand(7,10),rand(2.4,4.8),c,c*1.04,c*1.09,1,0,1.1);
+    /** A screen you cannot see through: a low skirt, a dense heart and a rolling crown. */
+    smoke(x, y, z, seconds = 8.4) {
+      const n = high ? 64 : 26;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.39996, ring = Math.sqrt((i + .5) / n), tier = i % 3, c = rand(.36, .56), v = (tier === 2 ? 1.6 : 3.3) * ring;
+        spawn(7, x + Math.cos(a) * ring * .5, y + .25 + tier * .55, z + Math.sin(a) * ring * .5, Math.cos(a) * v, tier * rand(.42, .85), Math.sin(a) * v, seconds * rand(.90, 1.04), rand(3.1, 4.5) * (tier === 2 ? 1.12 : 1), c, c * 1.03, c * 1.07, .96, 0, 1.25);
       }
+      for (let i = 0; i < (high ? 14 : 6); i++) { const a = rand(0, 6.28), v = rand(3, 7); spawn(1, x, y + .12, z, Math.cos(a) * v, rand(.4, 2), Math.sin(a) * v, rand(.5, 1), rand(.4, .8), .62, .66, .66, .55, 0, 3); }
     },
+    /** Star burst, a white-cyan shock ring and a spray of magnesium. */
+    flashbang(x, y, z) {
+      glare(x, y + .3, z, 95, .78, .93, 1);
+      spawn(6, x, y + .25, z, 0, 0, 0, .30, 8.5, 9, 13, 17, 0); spawn(2, x, y + .25, z, 0, 0, 0, .10, 4.6, 22, 26, 30, 0);
+      spawn(3, x, y + .25, z, 0, 0, 0, .34, 9.5, 2.2, 4.4, 5.2); spawn(5, x, y + .10, z, 0, 0, 0, .46, 6.2, 1.8, 4.2, 5.4, .05);
+      for (let i = 0; i < (high ? 54 : 20); i++) { const a = rand(0, 6.28), u = rand(-.25, 1), v = rand(9, 24), w = Math.sqrt(1 - u * u); spawn(0, x, y + .15, z, Math.cos(a) * w * v, u * v, Math.sin(a) * w * v, rand(.12, .42), .016, 7, 10, 13, 0, 7, 3.2); }
+      for (let i = 0; i < (high ? 12 : 5); i++) spawn(1, x + rand(-.2, .2), y + rand(.1, .5), z + rand(-.2, .2), rand(-2.4, 2.4), rand(.4, 1.8), rand(-2.4, 2.4), rand(.7, 1.6), rand(.5, 1.0), .74, .78, .82, .42, -.2, 2.6);
+      const f = collision.ground(x, y + .2, z, .05, .3, false); if (y - f < .8) decal(2, x, f, z, 0, 1, 0, 1.1);
+    },
+    /** Metal on stone: a pinch of sparks off the surface it hit. */
+    clink(x, y, z, nx = 0, ny = 1, nz = 0, force = .5) {
+      const n = Math.round((high ? 10 : 5) * (.35 + force)); for (let i = 0; i < n; i++) spawn(0, x, y, z, nx * rand(.6, 3.4) + rand(-2.2, 2.2), ny * rand(.6, 3.4) + rand(-.4, 1.8), nz * rand(.6, 3.4) + rand(-2.2, 2.2), rand(.10, .32), .009, 8, 5, 2, 0, 9, 1.4);
+      spawn(2, x, y, z, 0, 0, 0, .05, .16 + .14 * force, 6, 4, 2, 0); if (force > .4) spawn(1, x, y, z, nx * .4, ny * .4 + .1, nz * .4, .45, .14, .55, .5, .45, .22, 0, 2);
+    },
+    /** Remembers where a round really left the barrel, so it is drawn from there. */
+    launch(owner, x, y, z) { let m = muzzles.get(owner); if (!m) muzzles.set(owner, m = {}); m.x = x; m.y = y; m.z = z; m.at = clock.value; },
     muzzle(x, y, z, power, own) { glare(x, y, z, 5 * power); if (!own) { spawn(2, x, y, z, 0, 0, 0, .05, .34 * power, 9, 5, 1.8, 0); } for (let i = 0; i < (own ? 1 : 2); i++) spawn(1, x, y, z, rand(-.3, .3), rand(.2, .7), rand(-.3, .3), rand(.4, .9), .10, .62, .58, .54, own ? .10 : .22, 0, 2); },
     shell(x, y, z, vx, vy, vz, big, own) { if (brass.length >= B) brass.shift(); brass.push({ x, y, z, vx, vy, vz, a: rand(0, 6), b: rand(0, 6), va: rand(-20, 20), vb: rand(-20, 20), age: 0, size: (big ? 1.7 : 1) * (own ? .62 : 1), rest: false, floor: undefined }); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; if (heads.length >= 6) heads.shift(); heads.push({ x: e.x, y: e.y, z: e.z, vx: (e.x - e.fx) / l * 3.6 + rand(-1, 1), vy: rand(3.2, 5), vz: (e.z - e.fz) / l * 3.6 + rand(-1, 1), a: 0, b: 0, va: rand(-9, 9), vb: rand(-9, 9), age: 0, size: 1, rest: false, floor: undefined }); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
     explode(x, y, z, size = 1, orbital = false) {
-      glare(x, y + .6, z, 60 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false); if (y - f < 1) decal(2, x, f, z, 0, 1, 0, 3.4 * size);
-      spawn(2, x, y + .5, z, 0, 0, 0, .13, 5.5 * size, 14, 8, 3, 0); spawn(3, x, y + .35, z, 0, 0, 0, .38, 9 * size, 1.4, 1, .6);
-      for (let i = 0; i < (high ? 16 : 7); i++) spawn(2, x + rand(-.3, .3), y + .3, z + rand(-.3, .3), rand(-4, 4) * size, rand(1, 6) * size, rand(-4, 4) * size, rand(.18, .42), rand(.7, 1.6) * size, 7, 2.6, .5, .25, 0, 4);
-      for (let i = 0; i < (high ? 20 : 8); i++) spawn(1, x + rand(-.6, .6), y + rand(.1, .7), z + rand(-.6, .6), rand(-3.6, 3.6) * size, rand(.8, 4.2) * size, rand(-3.6, 3.6) * size, rand(1.1, 2.8), rand(1, 2) * size, .20, .17, .145, .75, -.5, 2.3);
-      for (let i = 0; i < (high ? 46 : 16); i++) { const a = rand(0, 6.28), u = rand(.1, 1), v = rand(7, 19) * size; spawn(0, x, y + .2, z, Math.cos(a) * v * (1.1 - u), u * v * .7, Math.sin(a) * v * (1.1 - u), rand(.3, .9), .018, 9, 4.4, 1.2, 0, 11, 1.1); }
+      glare(x, y + .6, z, 78 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false), low = y - f < 1; if (low) decal(2, x, f, z, 0, 1, 0, 3.4 * size);
+      // White core and glint, then a shock front along the ground and through the air.
+      spawn(2, x, y + .4, z, 0, 0, 0, .11, 6.4 * size, 26, 20, 12, 0); spawn(6, x, y + .4, z, 0, 0, 0, .16, 7.5 * size, 12, 7.5, 3, 0);
+      spawn(3, x, y + .35, z, 0, 0, 0, .34, 10.5 * size, 2.1, 1.5, .85); if (low) spawn(5, x, f + .07, z, 0, 0, 0, .52, 7.2 * size, 1.9, 1.15, .50, .12);
+      // The fireball swells, curls upward and burns out into soot.
+      for (let i = 0; i < (high ? 18 : 8); i++) { const a = i * 2.39996, r = rand(.1, .75); spawn(4, x + Math.cos(a) * r * .5 * size, y + rand(.15, .8) * size, z + Math.sin(a) * r * .5 * size, Math.cos(a) * r * 5.4 * size, rand(1.1, 5) * size, Math.sin(a) * r * 5.4 * size, rand(.38, .82), rand(1.5, 2.5) * size, 1, 1, 1, .88, -1.4, 3.6); }
+      for (let i = 0; i < (high ? 24 : 9); i++) spawn(1, x + rand(-.6, .6) * size, y + rand(.2, 1) * size, z + rand(-.6, .6) * size, rand(-2.6, 2.6) * size, rand(1.4, 4.8) * size, rand(-2.6, 2.6) * size, rand(1.6, 3.8), rand(1, 1.9) * size, .105, .092, .084, .80, -.75, 1.7);
+      if (low) for (let i = 0; i < (high ? 14 : 5); i++) { const a = i * 2.39996; spawn(1, x, f + .15, z, Math.cos(a) * rand(4, 8) * size, rand(.2, .9), Math.sin(a) * rand(4, 8) * size, rand(.7, 1.5), rand(.7, 1.3) * size, .46, .37, .28, .46, 0, 3); }
+      for (let i = 0; i < (high ? 62 : 20); i++) { const a = rand(0, 6.28), u = rand(.1, 1), v = rand(8, 24) * size; spawn(0, x, y + .2, z, Math.cos(a) * v * (1.1 - u), u * v * .7, Math.sin(a) * v * (1.1 - u), rand(.35, 1.25), rand(.014, .024), 11, 5.2, 1.3, 0, 12, 1.2); }
+      for (let i = 0; i < (high ? 18 : 6); i++) { const a = rand(0, 6.28), v = rand(3, 9) * size; spawn(2, x, y + .2, z, Math.cos(a) * v, rand(3, 9) * size, Math.sin(a) * v, rand(.7, 1.4), rand(.04, .10), .06, .05, .045, 1, 15, .5); }
       if (orbital) for (let i = 0; i < 8; i++) spawn(2, x, y + i * 3, z, 0, 0, 0, .28, 3.4, 5, 8, 12, 0);
-      shake = Math.max(shake, size * .9);
     },
     dust(x, y, z, n = 3, size = .4) { for (let i = 0; i < n; i++) spawn(1, x + rand(-.2, .2), y + .06, z + rand(-.2, .2), rand(-.9, .9), rand(.15, .6), rand(-.9, .9), rand(.5, 1.1), size * rand(.6, 1.2), .60, .48, .36, .30, 0, 2.6); },
     /** Screen shake from blasts near the viewer; decays by itself. */
+    jar(power) { shake = Math.max(shake, power); },
     get shake() { return shake; },
-    trails: frags,
-    update(dt, { list = [], strikes = [], place } = {}) {
+    update(dt, { list = [], strikes = [] } = {}) {
       if (marksDirty) { dm4.needsUpdate = dInfo.needsUpdate = true; marksDirty = false; }
       if (tracesDirty) { tA.needsUpdate = tB.needsUpdate = tC.needsUpdate = true; tracesDirty = false; }
       clock.value += dt; if (dirty) { from.needsUpdate = vel.needsUpdate = look.needsUpdate = hue.needsUpdate = true; dirty = false; }
       flash *= Math.exp(-dt * 22); if (flash < .02) flash = 0; rig.uFlash.value.set(flashAt.x, flashAt.y, flashAt.z, flash); shake = Math.max(0, shake - dt * 1.9);
       tumble(brass, brassMesh, dt, 4, .006); tumble(heads, headMesh, dt, 7, .1);
-      for (const f of list) { q.setFromEuler(euler.set(f.spin * 5 + (f.rest ? 0 : clock.value * 9), f.spin, 0)); place?.("frag", m4.compose(p3.set(f.x, f.y, f.z), q, s3.setScalar(1.25))); if (!f.rest && Math.random() < dt * 40) spawn(1, f.x, f.y, f.z, 0, .2, 0, .5, .07, .7, .7, .7, .22); if (Math.sin(f.fuse * (30 - f.fuse * 8)) > .6) spawn(2, f.x, f.y + .05, f.z, 0, 0, 0, .06, .16, 7, .8, .3, 0); }
+      ordnanceInFlight(list, dt); if (trailsDirty) { lA.needsUpdate = lB.needsUpdate = lC.needsUpdate = true; trailsDirty = false; }
       rings.count = 0; for (const s of strikes) { if (rings.count >= 8) break; const k = Math.min(1, s.fuse / 2), y = Math.max(0, collision.ground(s.x, 9, s.z, .1, 0)); rings.setMatrixAt(rings.count++, m4.compose(p3.set(s.x, y + .02, s.z), q.setFromAxisAngle(Y, clock.value), s3.set(1.2 + k * 4, 3 + (1 - k) * 12, 1.2 + k * 4))); } rings.visible = rings.count > 0; if (rings.count) rings.instanceMatrix.needsUpdate = true;
     },
-    clear() { from.array.fill(-99); tA.array.fill(-99); from.needsUpdate = tA.needsUpdate = true; brass.length = heads.length = 0; marks = markHead = 0; dg.instanceCount = 0; flash = shake = 0; },
-    dispose() { own.forEach(o => o.dispose()); quad.dispose(); [brassMesh, headMesh, rings].forEach(m => m.dispose()); group.removeFromParent(); },
+    clear() { from.array.fill(-99); tA.array.fill(-99); lA.array.fill(-99); from.needsUpdate = tA.needsUpdate = lA.needsUpdate = true; muzzles.clear(); brass.length = heads.length = 0; marks = markHead = 0; dg.instanceCount = 0; flash = shake = 0; },
+    dispose() { own.forEach(o => o.dispose()); quad.dispose(); [brassMesh, headMesh, rings, lamp, ...Object.values(air)].forEach(m => m.dispose()); group.removeFromParent(); },
   };
 }

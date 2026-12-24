@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
+import { armOf } from "./arms.js";
+import { launcherModel } from "./ordnance.js";
 
 const pack = {};
 let anisotropy=1;
@@ -97,7 +99,8 @@ export async function loadMapArt(id, manifest) {
       Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null]),
   };
 }
-export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
+/** Streams a gun. The launcher is modelled in code, so there is nothing to fetch. */
+export const gunModel = id => once("gun:" + id, async () => { const g = armOf(id).built ? launcherModel() : await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
 // Stream the separate street atlas only when needed by the lobby, or
 // during match preload. The original operators keep their fast first frame.
 export async function prepareStreet() {

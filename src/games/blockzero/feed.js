@@ -1,7 +1,7 @@
 // Translates a match and the theatre into what the HUD shows. The view object
 // and its lists are reused, so a frame allocates nothing worth collecting.
 import { STREAKS, eyeOf } from "./sim.js";
-import { WEAPONS, spreadOf } from "./weapons.js";
+import { FRAG, WEAPONS, spreadOf } from "./weapons.js";
 
 const TAG_RANGE = 46;
 /** Outlines of walls and vehicles for the radar, as [x0, z0, x1, z1, ...]. */
@@ -20,7 +20,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const pool = [], dots = [], marks = [], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
-    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null };
+    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false,
+    bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return hitAngle({ fx: q?.x ?? x, fz: q?.z ?? z }, theatre.ear); } };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
   observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
@@ -40,6 +41,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       scan = 1 / 12; const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 70); v.onTarget = h.target ? "enemy" : h.ally ? "ally" : null; v.aimed = h.target?.id ?? -1; v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
       for (const e of match.list) if (e !== p && e.alive) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
     }
+    grenadeThreats(match, p, theatre.ear, v.grenades); v.mending = theatre.mending;
     const sight=hud.el.querySelector(".aim");
     if (sight) {sight.style.visibility=settings.crosshair==="off"?"hidden":""; sight.style.color=({gold:"#ffb84a",mint:"#4fe9da",white:"#fff"})[settings.crosshair]??"";}
     v.tags.length = 0;
@@ -71,4 +73,16 @@ export function createFeed({ theatre, hud, settings, manifest }) {
 }
 /** Bearing of a hit relative to the view, clockwise in radians. */
 export const hitAngle = (e, ear) => { const b = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)); return Math.atan2(Math.sin(ear.yaw - b), Math.cos(ear.yaw - b)); };
+/** Live enemy frags that would hurt `p` if they went off now, nearest first. Reuses the objects in `out`. */
+export function grenadeThreats(match, p, ear, out = []) {
+  const pool = out.pool ??= []; out.length = 0;
+  if (!p.alive) return out;
+  for (const f of match.frags) {
+    if (f.kind || f.utility && f.utility !== "frag" || !(f.fuse > 0) || f.owner === p.id) continue;
+    if (match.rules.teams && match.byId(f.owner)?.team === p.team) continue;
+    const distance = Math.hypot(f.x - p.x, f.y - p.y - .9, f.z - p.z); if (distance > FRAG.radius) continue;
+    const g = pool[out.length] ??= {}; g.angle = hitAngle({ fx: f.x, fz: f.z }, ear); g.distance = distance; g.fuse = f.fuse; out.push(g);
+  }
+  return out.sort((a, b) => a.distance - b.distance);
+}
 export { STREAKS, WEAPONS };

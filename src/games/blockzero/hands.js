@@ -56,7 +56,7 @@ export function createHands({ pack, rig, root }) {
   /** key: right, none, foregrip, angled, mag, rack or bolt. Falls back to the nearest pose the gun has. */
   function grip(arm, id, key) {
     const name = id + "." + key; let o = solved.get(name); if (o) return o;
-    const list = data?.grips[id]?.[key === "none" ? "left" : key];
+    const list = data?.grips[arm.grips ?? id]?.[key === "none" ? "left" : key];
     if (list) o = read(list, key === "right" || key === "bolt");
     else { const right = key === "right" || key === "bolt", base = loose[right ? "right" : "left"]; o = { p: base.p.clone().add(v.fromArray(right ? arm.sockets.grip : arm.sockets.left)), q: base.q, a: base.a }; }
     solved.set(name, o); return o;
