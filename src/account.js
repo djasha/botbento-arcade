@@ -268,6 +268,14 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     identityVersion: () => generation,
     label: () => (profile ? "@" + profile.handle : null),
     bots: () => (profile ? profile.bots.map((b) => ({ ...b })) : []),
+    publishPresence(message) {
+      if (!profile || message?.type!=="botbento.arcade.presence.v1" || message.game!=="blockzero") return false;
+      const {type,game,state,roomId,map,mode,visibility,open,humanCount,maxPlayers}=message;
+      if (!["playing","idle","lobby"].includes(state) || message.hasPasscode ||
+          (visibility!==null && !["open","public"].includes(visibility)) ||
+          (roomId && (!open || state!=="playing" || !visibility))) return false;
+      return postToHost({type,game,state,roomId,map,mode,visibility,open,humanCount,maxPlayers});
+    },
     signInHref: () => signInUrl(win?.location?.href),
     onFavorites(cb) {
       favoritesHook = cb;

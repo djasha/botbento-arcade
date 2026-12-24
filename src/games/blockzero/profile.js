@@ -1,4 +1,5 @@
 import { choices, screens } from "./rules.js";
+import { privacyOf, privacyFields } from "./privacy.js";
 import { cleanLoadout, SECONDARIES, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
@@ -20,6 +21,7 @@ function label(value, limit = 20) {
 export function cleanSettings(value) {
   const s = value ?? {};
   return {
+    ...privacyOf(s),
     touchSens:clamp(s.touchSens,.1,5,1),
     crosshair:["white","mint","gold","off"].includes(s.crosshair)?s.crosshair:"white",
     openMic:bool(s.openMic,false), voiceChannel:s.voiceChannel==="all"?"all":"team",
@@ -56,13 +58,13 @@ function clean(value) {
   const achievements=ACHIEVEMENTS.map(a=>a.id).filter(id=>awards.has(id));
   for (const id in loadout.camos) if (!owns(loadout.camos[id], {stats,achievements})) delete loadout.camos[id];
   return {
-    name: label(value?.name) || "Player", look: typeof look === "string" ? label(look, 32) || 0 : Math.min(255, count(look)),
+    name: label(value?.name) || "Player", look: Number.isInteger(+look) && +look>=0 && +look<8 ? +look : 0,
     presets:Array.from({length:5},(_,i)=>value?.presets?.[i]?cleanLoadout(value.presets[i]):null),
     loadout, achievements, xp: count(value?.xp), stats,
     settings: cleanSettings(value?.settings),
   };
 }
-const preferences=['screenSize','difficulty','botCount','scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
+const preferences=[...Object.keys(privacyFields),'screenSize','difficulty','botCount','scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
 export function toRemote(value) {
   const { name, xp, stats, settings: s, loadout: l, look, achievements } = clean(value);
   const { primary, secondary, builds } = l;
@@ -88,7 +90,7 @@ function counters(data, remote) {
 }
 export function fromRemote(remote, local) {
   const data = counters(clean(local), remote), s = remote?.settings ?? {}, b = remote?.builds?.[0];
-  if (Number.isInteger(remote?.operatorId) && remote.operatorId >= 0 && remote.operatorId < 5) data.look = remote.operatorId;
+  if (Number.isInteger(remote?.operatorId) && remote.operatorId >= 0 && remote.operatorId < 8) data.look = remote.operatorId;
   if (remote?.displayName !== "Operator") data.name = label(remote?.displayName) || data.name;
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
@@ -150,7 +152,7 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
     Object.assign(data, clean({ ...data, ...patch, name: signed || fallback,
       stats: { ...data.stats, ...patch.stats }, settings: { ...data.settings, ...patch.settings },
       loadout: { ...data.loadout, ...patch.loadout } }));
-    if (patch.loadout || patch.settings || "name" in patch) { dirty = true; revision++; }
+    if (patch.loadout || patch.settings || "name" in patch || "look" in patch) { dirty = true; revision++; }
     notify();
   }
   function award({ stats, kills, deaths, xp, win, best, streak } = {}) {

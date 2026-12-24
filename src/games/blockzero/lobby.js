@@ -3,13 +3,14 @@ import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { owns, resetSettings } from "./profile.js";
-import { assets } from "./assets.js";
+import { privacyFields } from "./privacy.js";
+import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
 import { CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
 import { screens, setupRules, readRules } from "./rules.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
-import { crest, logo } from "./brand.js";
+import { crest } from "./brand.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -32,6 +33,7 @@ const groups = {
     ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
     ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
   ],
+  "Account & Privacy": [],
   "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
 };
 const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
@@ -64,6 +66,34 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       changed();
     }
   });
+  let inspected=null;
+  const explanation="Sync controls, loadouts, default operator, career & quick-join friends";
+  function accountPill() {
+    const u=state.user;
+    const text=u?"@"+esc(u.handle)+" · BotBento Connected · "+esc(state.sync==="Synced"?"Cloud Synced":state.sync||"Local"):"Guest · Connect BotBento Account";
+    return btn(u?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection",`title="${explanation}"`);
+  }
+  function privacyPanel() {
+    const u=state.user;
+    const card=`<div class="account-id"><div class="account-avatar">${esc((u?.displayName||"G").slice(0,1))}</div>
+      <div><h3>${esc(u?.displayName||"Guest")}</h3><small>${u?"@"+esc(u.handle)+" · BotBento Connected":"Connect your BotBento account"}</small>
+      <small>${state.syncedAt?"Last cloud sync · "+esc(new Date(state.syncedAt).toLocaleString()):u?esc(state.sync||"Awaiting cloud sync"):explanation}</small></div></div>`;
+    const actions=btn("connect",u?"Switch BotBento Account":"Connect BotBento Account","primary-link")+btn("sync","Sync Now","",u?"":"disabled")+
+      btn("copyFriend","Copy Friend Join Link")+btn("chat","Open BotBento Chat")+(u?btn("disconnect","Sign Out / Disconnect","loss"):"");
+    const controls=Object.entries(privacyFields).map(([key,[title,values,labels]])=>
+      cycle(key,title,values.map((v,i)=>choice(v,labels?.[i]??cap(String(v)))),settings()[key],v=>settings()[key]=v)).join("");
+    return `<div class="privacy"><div>${card}<div class="account-actions">${actions}</div></div>
+      <div><h3>Privacy</h3>${controls}<small>Room and voice changes apply on your next connection. BotBento manages friends and invitations.</small></div></div>`;
+  }
+  const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;
+  const abilities=["Stim Shot","Pulse Scan","Deployable Cover","Blink Dash","Cluster Charge","Blink Dash","Stim Shot","Pulse Scan"];
+  function roster(chosen) {
+    return '<div class="roster">'+looks.map(l=>btn("inspect:"+l.id,
+      (canStream()?`<img alt="" src="${esc(fileUrl("weapons/portrait"+l.id+".webp"))}">`:"")+
+      `<span>${esc(l.name)}<small>${esc(l.role)}</small></span>${profile.look===l.id?"<i>✓</i>":""}`,"",
+      'aria-pressed="'+(chosen.id===l.id)+'"')).join("")+'</div>'+
+      (chosen.id===profile.look?'<div class="default-op">✓　Default Lobby Operator</div>':btn("default","Set as Default","cta"));
+  }
   const settings = () => profile.settings;
   const changed = (equipment=false) => on.change(profile,equipment);
   const cycles = new Map();
@@ -80,7 +110,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local";
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="champion"></div><div class="brand">${crest()}<div class="stitch"></div></div>
+    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio","<span>"+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+"<small>Default Lobby Operator</small></span>Change operator　›","studio")}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
@@ -108,10 +138,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     let tools="",stats="",title;
     if (operator) {
       const list=looks.map(l=>typeof l==="string"?choice(l):l);
-      const chosen=list.find(l=>l.id===profile.look)||list[0];
+      const chosen=list.find(l=>l.id===(inspected??profile.look))||list[0];
       title=chosen?.name;
-      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, press E for your ability and X to cycle grenades.</small></div>`;
-      tools=cycle("look","Default character",list,profile.look,v=>profile.look=v);
+      if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)} · ${esc(abilities[chosen.id])}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, press E for your ability and X to cycle grenades.</small></div>`;
+      tools=roster(chosen);
     } else {
       title=WEAPONS[id].name;
       const group=category||WEAPONS[id].class;
@@ -137,9 +167,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
       }).join("");
     }
-    return `<section class="smith"><div class="panel kit"><h2>Gunsmith</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
+    return `<section class="smith"><div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
       ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
-      <div class="display"><div class="model"></div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
+      <div class="display"><div class="model">${operator?framing():""}</div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
   }
   function bindingName(action,code) {
     const l=label?.(action);
@@ -147,6 +177,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function settingsPage() {
     const s=settings();
+    if(group==="Account & Privacy") return `<section class="panel preferences account"><h2>Settings</h2>
+      ${tabs("group",Object.keys(groups),group)}${privacyPanel()}</section>`;
     const shortcuts=group==="Controls & shortcuts"?Object.entries({...defaults,...s.keys}).map(([action,code])=>btn("bind:"+action,
       `<span>${esc(action==="teamChat"?"Team chat":action==="talk"?"Push to talk":action==="chat"?"All chat":cap(action))}</span><kbd>${binding===action?"Press a key…":esc(bindingName(action,code))}</kbd>`,"setting")).join("") :
       "";
@@ -185,7 +217,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
     if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
     const load=profile.loadout, weapon=load[slot];
-    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:inspected??profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
     on.preview(preview);
   }
   const observer=new ResizeObserver(syncPreview);
@@ -198,7 +230,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     el.dataset.screen=screen;
     el.classList.toggle("still",settings().motion===false);
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
-      ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
+      ${accountPill()}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
     const hole=el.querySelector(".model,.champion");
@@ -215,7 +247,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(screen) el.querySelector('[role=status]').textContent=text;
   }
   async function copy(friend=false) {
-    if(!state.room) state.room=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(6,"0").slice(-6).toUpperCase();
+    if(!state.room) state.room=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,"0")).join("").toUpperCase();
     const url=new URL(location.href);
     url.hash=new URLSearchParams({fps:state.room,map:state.map,mode:state.mode}).toString();
     try { history.replaceState(null,"",url.href); } catch { /* An embedded page keeps its address. */ }
@@ -252,9 +284,16 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "char": if(state.room.length<64) state.room+=id; break;
       case "erase": state.room=state.room.slice(0,-1); break;
       case "done": editing=false; break;
-      case "page": editing=false; screen=id; render(); return;
+      case "inspect": inspected=Number(id); break;
+      case "default": profile.look=inspected; changed(true); break;
+      case "frame": return on.frame?.({full:2.04,gear:1.105,face:.54}[id]);
+      case "studio": slot="operator"; inspected=null; screen="loadout"; break;
+      case "account": screen="settings"; group="Account & Privacy"; break;
+      case "connect": case "sync": case "disconnect": case "chat": return on.account?.(op);
+      case "copyFriend": queue="online"; return copy();
+      case "page": inspected=null; editing=false; screen=id; render(); return;
       case "queue": queue=id; break;
-      case "slot": slot=id; category=null; pane="guns"; break;
+      case "slot": inspected=null; slot=id; category=null; pane="guns"; break;
       case "pane": pane=id; break;
       case "class": slot="primary"; category=id; break;
       case "gun": profile.loadout[slot]=id; changed(true); break;
@@ -375,13 +414,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function update(patch) {
     if(patch.profile) profile=patch.profile;
+    if("user" in patch && patch.user?.handle!==state.user?.handle) {inspected=null;state.syncedAt=null;}
     if(patch.maps) maps=patch.maps;
     if(patch.looks) looks=patch.looks;
     if(patch.queue) queue=patch.queue;
     Object.assign(state,patch);
     if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
     if(screen) {
-      if(el.querySelector("input:active")&&Object.keys(patch).every(k=>k==="profile")) return;
+      if(el.querySelector("input:active,input:focus")&&Object.keys(patch).every(k=>["profile","sync","user","syncedAt"].includes(k))) return;
       if(Object.keys(patch).every(k=>k==="status")) status(state.status);
       else render(true);
     }

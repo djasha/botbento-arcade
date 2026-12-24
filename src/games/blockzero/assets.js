@@ -83,13 +83,18 @@ export async function loadMapArt(id, manifest) {
   art ??= artPack("./blockzero/");
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
   const [scene, lightmap, dome, probe, vista, props, facades, clouds] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
-    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, glb("tex/outskirts.glb"),
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, id==="spiredistrict" ? null : glb("tex/outskirts.glb"),
     glb("tex/"+id+".glb"), id==="skydeck" ? Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null,
-    picture("tex/"+id+"-clouds.webp",true)]);
+    id==="spiredistrict" ? picture(at+sky,true) : picture("tex/"+id+"-clouds.webp",true)]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   return { id, scene, light: lightmap, sky: dome, hdr: probe, vista, props, facades, clouds };
 }
 export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
+// Stream the separate street atlas only when needed by the lobby, or
+// during match preload. The original operators keep their fast first frame.
+export async function prepareStreet() {
+  if (canStream()) pack.street=await glb("weapons/street.glb");
+}
 /** The lobby renders one live operator over a map photograph. */
 export async function prepareHero(loadout = {}) {
   art ??= artPack("./blockzero/");
@@ -97,6 +102,7 @@ export async function prepareHero(loadout = {}) {
     glb("weapons/operator.glb"), json("weapons/moves.json"), glb("weapons/lite.glb"),
     glb("weapons/attachments.glb"), picture("maps/testsite/preview.webp",true),
     gunModel(loadout.primary ?? "bx14"),
+    loadout.camos?.[loadout.primary] ? prepareSkins() : null,
   ]);
   return Object.assign(pack, {operator, moves, lite, attachments, background});
 }
@@ -106,7 +112,7 @@ export async function prepareSkins() {
 export function prepareAssets(loadout = {}) {
   if (!canStream()) return Promise.resolve(null);
   return essential ??= Promise.all([
-    prepareHero(loadout), glb("weapons/hands.glb"), glb("weapons/dummy.glb"), glb("tex/gear.glb"), gunModel(loadout.secondary ?? "m9"),
+    prepareHero(loadout), glb("weapons/hands.glb"), glb("weapons/dummy.glb"), glb("tex/gear.glb"), gunModel(loadout.secondary ?? "m9"), prepareStreet(),
   ]).then(([, hands, dummy, gear]) => Object.assign(pack, { hands, dummy, gear }), error => { essential = null; throw error; });
 }
 export const assets = () => pack.operator ? pack : null;

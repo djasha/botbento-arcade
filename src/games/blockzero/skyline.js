@@ -11,7 +11,7 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
       const angle=2*Math.PI*(i+ring*.31+rand()*.19)/count;
       const r=radius+rand()*8, x=Math.cos(angle)*r, z=Math.sin(angle)*r;
       const yaw=Math.round(angle*4/Math.PI)*Math.PI/4 + (i%3===1 ? .18 : 0);
-      const c=Math.cos(yaw),s=Math.sin(yaw), variant=(i+ring*3)%5;
+      const c=Math.cos(yaw),s=Math.sin(yaw), variant=Math.floor(rand()*5);
       const width=8+rand()*5+ring*2, depth=width*(.65+rand()*.34);
       const top=-9+rand()*(ring*9+21)+(i%6===1?9+ring*4:0);
       const tint=rand(), offset=rand(), pitch=10+rand()*7;
@@ -24,7 +24,8 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
       let w=width, d=depth;
       box(0,0,-52,w,d,top+52);
       let roof=top;
-      for (let j=0;j<(i+ring)%4;j++) {
+      const setbacks=Math.floor(rand()*4);
+      for (let j=0;j<setbacks;j++) {
         const h=2+rand()*4;
         box(0,0,roof,w+.22,d+.22,.37,5);
         w*=.78; d*=.83;

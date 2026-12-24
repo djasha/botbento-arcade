@@ -5,7 +5,7 @@ import * as wire from "./fps-protocol.js";
 import { extraMaps, testsiteCollision } from "../src/games/blockzero/maps/extra-maps.js";
 import { fpsIce } from "./fps-ice.js";
 import { directory, internalDirectory, managedRoom, regionFor } from "./fps-directory.js";
-import { handleFpsProfile } from "./fps-profile.js";
+import { handleFpsProfile, matchPrivacy, readFpsJson } from "./fps-profile.js";
 export { FpsProfile } from "./fps-profile.js";
 
 const { EVENTS:E, HIT_ZONE:Z, BUTTONS:B, TICK_RATE:HZ, ENTITY_BYTES, HEADER_BYTES } = wire;
@@ -58,7 +58,7 @@ export function collisionMap(manifest) {
     hardpoints:hardpoints.map(point=>point.p),radii:hardpoints.map(point=>point.r)};
 }
 export const maps={testsite:collisionMap(testsiteCollision),depot:collisionMap(extraMaps.depot),
-  skydeck:collisionMap(extraMaps.skydeck)};
+  skydeck:collisionMap(extraMaps.skydeck),spiredistrict:collisionMap(extraMaps.spiredistrict)};
 export function registerFpsMap(map) { maps[map.id]=collisionMap(map); }
 
 // Cover coordinates refer to the centre of its base, facing a cardinal axis.
@@ -270,7 +270,7 @@ function build(p,primary,secondary,attachments,secondaryAttachments=0) {
   p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.reloadEnd=0;
 }
 function makePlayer(id,team,bot) {
-  const p={id,team,isBot:bot,operatorId:(id-1)%5,abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
+  const p={id,team,isBot:bot,operatorId:(id-1)%wire.OPERATORS.length,abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
     hp:100,kills:0,deaths:0,streak:0,tier:0,yaw:0,pitch:0,seq:0,ackSeq:0,shotSeq:0,
     input:{moveX:0,moveZ:0,buttons:0},history:new Float32Array(HISTORY*5),
     nextShot:0,lastInput:0,radar:0,fireUntil:0,grenade:1,respawn:0,life:0};
@@ -287,7 +287,7 @@ function snapshotBuffer() {
   return {view:new DataView(data),bytes:new Uint8Array(data)};
 }
 function token() { return crypto.randomUUID().replaceAll("-",""); }
-const codePattern=/^\/v1\/fps\/(testsite|depot|skydeck)\/(tdm|hardpoint|ffa|domination|br)\/([a-zA-Z0-9_-]{1,64})$/;
+const codePattern=/^\/v1\/fps\/(testsite|depot|skydeck|spiredistrict)\/(tdm|hardpoint|ffa|domination|br)\/([a-zA-Z0-9_-]{1,64})$/;
 export async function handleFps(request,env,trusted) {
   const url=new URL(request.url), path=url.pathname;
   const origin=request.headers.get("Origin") || (request.method==="GET" && !request.headers.has("Upgrade")?url.origin:null);
@@ -295,11 +295,12 @@ export async function handleFps(request,env,trusted) {
   if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
   const key=request.headers.get("CF-Connecting-IP")||"unknown";
   const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
-  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice"].includes(path)) {
+  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/access","/v1/fps/ice","/v1/fps/friends-playing"].includes(path)) {
     const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
-      "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
+      "Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
     if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
     const ice=path==="/v1/fps/ice";
+    if (path==="/v1/fps/friends-playing") return new Response(null,{status:403,headers});
     if (!(request.method==="GET"?(probe || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice))
       return new Response(null,{status:405,headers});
     const limiter=request.method==="POST" || ice?env.WRITES:env.READS;
@@ -313,6 +314,14 @@ export async function handleFps(request,env,trusted) {
     }
     const forwarded=new Request(request);
     forwarded.headers.set("X-Fps-Region",regionFor(request.cf));
+    forwarded.headers.delete("X-Fps-Privacy");
+    forwarded.headers.delete("Authorization");
+    if (request.method==="POST" && request.headers.has("Authorization")) {
+      const roomId=env.BOTBENTO_CONTACTS?(await readFpsJson(forwarded.clone()))?.roomId:null;
+      const privacy=await matchPrivacy(request.headers.get("Authorization"),env,roomId);
+      if (!privacy) return new Response(null,{status:401,headers});
+      forwarded.headers.set("X-Fps-Privacy",JSON.stringify(privacy));
+    }
     const res=ice?await fpsIce(env):await directory(env).fetch(forwarded);
     return new Response(res.body,{status:res.status,headers:{...headers,"Content-Type":"application/json"}});
   }
@@ -324,16 +333,26 @@ export async function handleFps(request,env,trusted) {
   const [,map,mode,roomId]=match;
   const forwarded=new Request(request);
   forwarded.headers.delete("X-Fps-Policy");
+  forwarded.headers.delete("X-Fps-Privacy");
+  forwarded.headers.delete("Authorization");
+  const protocols=request.headers.get("Sec-WebSocket-Protocol");
+  const parts=/^bz1(?:,\s*ticket\.([a-f0-9]{32}))?(?:,\s*access\.([a-f0-9]{32}))?$/.exec(protocols);
+  const [,ticket,access]=parts||[];
+  if (protocols && !parts) return new Response("Invalid WebSocket protocol",{status:403});
+  if (parts) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
+  if (access) {
+    const grant=await internalDirectory(env,"redeem",{roomId,access});
+    if (!grant.ok) return grant;
+    forwarded.headers.set("X-Fps-Privacy",JSON.stringify(await grant.json()));
+  }
   let placement;
   if (managedRoom.test(roomId)) {
-    const ticket=/^bz1,\s*ticket\.([a-f0-9]{32})$/.exec(request.headers.get("Sec-WebSocket-Protocol"))?.[1];
     const res=await internalDirectory(env,"authorize",{roomId,map,mode,ticket});
     if (!res.ok) return res;
     const policy=await res.json();
     placement={locationHint:policy.region};
     forwarded.headers.set("X-Fps-Policy",JSON.stringify({maxPlayers:policy.maxPlayers,
       rules:policy.rules,visibility:policy.visibility,botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
-    if (policy.hasPasscode) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
   }
   return env.FPS.get(env.FPS.idFromName(placement?roomId:path),placement).fetch(forwarded);
 }
@@ -393,7 +412,7 @@ export class FpsRoom {
     if (this.clients.size>=this.maxPlayers+16) return new Response("Full",{status:409});
     const [client,server]=Object.values(new WebSocketPair());
     server.accept();
-    this.connect(server);
+    this.connect(server,{privacy:JSON.parse(request.headers.get("X-Fps-Privacy")||"null")});
     server.addEventListener("message",e=>this.receive(server,e.data));
     server.addEventListener("close",e=>this.disconnect(server,1000,"",e.code===1000 && e.reason==="Leave match"));
     server.addEventListener("error",()=>this.disconnect(server));
@@ -411,16 +430,16 @@ export class FpsRoom {
       };
       this.timer=setTimeout(advance,dt);
     }
-    return new Response(null,{status:101,webSocket:client,headers:policy?.locked?{"Sec-WebSocket-Protocol":"bz1"}:{}});
+    return new Response(null,{status:101,webSocket:client,headers:request.headers.get("Sec-WebSocket-Protocol")==="bz1"?{"Sec-WebSocket-Protocol":"bz1"}:{}});
   }
   // allView is a trusted host grant. A public HELLO cannot grant itself team chat.
-  connect(socket,{allView=false}={}) {
+  connect(socket,{allView=false,privacy=null}={}) {
     this.expire();
     if (this.ended && !this.players.length) this.configure({map:this.layout,mode:this.mode,room:this.room,
       rules:this.rules,visibility:this.visibility,targetPlayers:this.targetPlayers,maxPlayers:this.maxPlayers,botFill:this.botFill,voiceMode:this.voiceMode,now:this.now,random:this.random});
     clearTimeout(this.graceTimer); this.graceTimer=null;
     this.idleSince=null;
-    this.clients.set(socket,{socket,joined:false,allView,enabled:0,channel:0,speaking:0,
+    this.clients.set(socket,{socket,joined:false,allView,privacy,enabled:0,channel:0,speaking:0,
       links:new Map(),muted:new Set(),stamp:this.now(),credit:100,rx:{},last:this.now()});
   }
   disconnect(socket,code=1000,reason="",leave=false) {
@@ -543,6 +562,26 @@ export class FpsRoom {
   dropClosed() {
     return this.br && this.dropStart!==null && this.serverTick-this.dropStart>20*HZ;
   }
+  // Seat policy survives reconnects, including a resume without a grant.
+  admit(c,seat,resuming) {
+    if (!seat) {
+      if (!this.players.some(p=>!p.isBot && p.privacy?.allowSpectators===false)) return true;
+      this.disconnect(c.socket,4003,"Spectating disabled");
+      return false;
+    }
+    if (resuming) c.privacy=seat.privacy;
+    else seat.privacy=c.privacy;
+    if (seat.privacy?.allowSpectators===false) {
+      for (const watcher of this.clients.values()) if (watcher.joined && !watcher.player)
+        this.disconnect(watcher.socket,4003,"Spectating disabled");
+    }
+    return true;
+  }
+  displayName(c,name) {
+    const p=c.privacy;
+    if (p?.showPublicHandle && p.handle) return "@"+p.handle;
+    return name?.includes("@")?"Operator":name;
+  }
   join(c,data) {
     if (this.ended) return this.disconnect(c.socket,4004,"Match ended");
     let p;
@@ -559,12 +598,13 @@ export class FpsRoom {
       if (this.terms.botCount!=="auto" && this.players.length<this.maxPlayers) bot=null;
       if (bot) this.players.splice(this.players.indexOf(bot),1);
       p=makePlayer(bot?.id??this.nextId(),this.team(data.team),false);
-      p.name=data.name; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
+      p.name=this.displayName(c,data.name); p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
       this.players.push(p); this.spawn(p); if (slotAllowed(this.terms.weapons,data.weaponSlot)) p.weapon=data.weaponSlot;
       if (this.players.length>=2) this.dropStart??=this.serverTick;
     } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
       return this.disconnect(c.socket,4003,"Spectators full");
     }
+    if (!this.admit(c,p,data.type===wire.MSG_C2S_RESUME)) return;
     if (p) {
       p.away=false; savePosition(p,this.serverTick); p.socket=c.socket; p.token=token(); this.sessions.set(p.token,p);
       c.player=p;
@@ -636,8 +676,17 @@ export class FpsRoom {
   }
   // Open voice is directional. A team-only opponent may answer an open
   // offer as a listener, but must never publish audio back on that connection.
+  voiceAllowed(a,b) {
+    switch (a.privacy?.voicePrivacy) {
+      case "muted": return false;
+      case "team": return !!a.player?.team && a.player.team===b.player?.team;
+      case "friends": return !!b.privacy?.peer && a.privacy.contacts?.includes(b.privacy.peer);
+      default: return true;
+    }
+  }
   canTalk(from,to) {
     return from.enabled && to.enabled && this.maySpeak(from) &&
+      this.voiceAllowed(from,to) && this.voiceAllowed(to,from) &&
       !from.muted.has(to.voiceId) && !to.muted.has(from.voiceId) &&
       (from.channel===wire.VOICE.ALL || (from.player.team && from.player.team===to.player?.team));
   }
@@ -660,8 +709,8 @@ export class FpsRoom {
     if (this.clients.has(b.socket)) this.sendVoiceState(b,a);
   }
   voiceState(c,{enabled,channel,speaking}) {
-    if (this.voiceMode==="off") enabled=speaking=0;
-    if (this.voiceMode==="team") channel=wire.VOICE.TEAM;
+    if (this.voiceMode==="off" || c.privacy?.voicePrivacy==="muted") enabled=speaking=0;
+    if (this.voiceMode==="team" || c.privacy?.voicePrivacy==="team") channel=wire.VOICE.TEAM;
     if (!this.maySpeak(c)) speaking=0;
     const changed=c.enabled!==enabled || c.channel!==channel;
     if (!changed && c.speaking===speaking) return;
@@ -850,11 +899,11 @@ export class FpsRoom {
   ability(p) {
     const t=this.serverTick, id=p.operatorId;
     if (!this.terms.abilities || !p.hp || p.away || this.ended || t<p.abilityReady) return false;
-    const {cooldown,duration}=wire.OPERATORS[id];
+    const {cooldown,duration,variant=id}=wire.OPERATORS[id];
     const event={type:wire.MSG_S2C_EVENT,event:E.ABILITY_EVENT,actor:p.id,operatorId:id,
       x:p.x,y:p.y,z:p.z,yaw:p.yaw,seq:t,duration};
     const end=t+duration*HZ;
-    switch (id) {
+    switch (variant) {
       case 0:
         p.hp=Math.min(this.terms.health,p.hp+45); p.stimEnd=end; p.stim=true;
         break;
@@ -899,7 +948,7 @@ export class FpsRoom {
         break;
     }
     p.engaged=true; p.abilityReady=t+cooldown*HZ;
-    if (id!==1) this.broadcast(wire.encodePacket(event));
+    if (variant!==1) this.broadcast(wire.encodePacket(event));
     return true;
   }
   actions(p) {
@@ -1110,7 +1159,7 @@ export class FpsRoom {
       const side=p.team?(swap?3-p.team:p.team):this.team();
       const fresh=makePlayer(p.id,this.solo?0:side,false);
       this.equip(fresh,p.queued??p,false);
-      Object.assign(fresh,{name:p.name,token:p.token,socket:p.socket,away:p.away,until:p.until,chatTimes:p.chatTimes});
+      Object.assign(fresh,{name:p.name,privacy:p.privacy,token:p.token,socket:p.socket,away:p.away,until:p.until,chatTimes:p.chatTimes});
       this.sessions.set(p.token,fresh);
       if (p.socket) this.clients.get(p.socket).player=fresh;
       this.players.push(fresh);

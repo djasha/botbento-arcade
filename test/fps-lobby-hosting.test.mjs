@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { FpsDirectory, internalDirectory, regionFor } from "../worker/fps-directory.js";
+import { presenceMessage, privacyOf } from "../src/games/blockzero/privacy.js";
 import { LiveRoom } from "../worker/fps-live.js";
 import { FpsRoom, handleFps } from "../worker/fps-room.js";
 import { fpsIce } from "../worker/fps-ice.js";
-import { mergeProfile } from "../worker/fps-profile.js";
+import { FpsProfile, mergeProfile } from "../worker/fps-profile.js";
 import * as wire from "../worker/fps-protocol.js";
 import { createAccount, deriveScopedScoreKey } from "../src/account.js";
 import { fpsChatUrl, fpsMatchCard, inviteFpsChat } from "../src/invite.js";
@@ -397,7 +398,7 @@ test("public occupancy excludes identities and unlisted rooms, probing is gone",
   for (const room of [listed,await json("servers",{visibility:"open"}),await json("servers",{visibility:"private",passcode:"hidden"})]) {
     assert.equal((await beat(room,1,{players})).status,204);
   }
-  for (const method of ["GET","POST"]) assert.equal((await call("friends-playing?handles=probe",null,{},method)).status,404);
+  for (const method of ["GET","POST"]) assert.equal((await call("friends-playing?handles=probe",null,{},method)).status,403);
   assert.doesNotMatch(JSON.stringify(sql.exec("SELECT data FROM rooms")),/players|handle|secret-id|Never/);
   const {servers}=await json("servers");
   assert.deepEqual(servers.map(s=>s.roomId),[listed.roomId]);
@@ -452,6 +453,152 @@ test("directory rotation preserves voice, admission, team choices and rule prefe
   assert.equal((await call("skydeck/hardpoint/"+info.roomId,null,{Upgrade:"websocket"})).status,204);
   assert.equal(placements.at(-1).id,info.roomId);
   room.finish(1);for(let i=0;i<239;i++)room.tick();assert.ok(room.ended);
-  room.tick();assert.equal(room.map.id,"testsite");assert.equal(room.clients.get(a).player.team,3-sides[0]);
+  room.tick();assert.equal(room.map.id,"spiredistrict");assert.equal(room.clients.get(a).player.team,3-sides[0]);
   await tick();
+});
+
+test("presence probing is forbidden and listings never expose identity or nonpublic rows",async t=>{
+  const {call,json,beat,advance,dir,sql}=fixture(t);
+  const players=[{handle:"tom",displayName:"Tom",secret:"never"},{handle:"zoe",displayName:"Zoe"}];
+  const open=await json("servers",{visibility:"open",maxPlayers:2,rules:{difficulty:"hardened",minutes:15,target:100,botCount:1}});
+  const listed=await json("servers",{visibility:"public",rules:{difficulty:"off"}});
+  const hidden=await json("servers",{visibility:"private",passcode:"invisible"});
+  await beat(open,2,{players});
+  await beat(listed,1,{players:[{handle:"aya",displayName:"Aya"}]});
+  await beat(hidden,1,{players:[{handle:"private",displayName:"Hidden"}]});
+  const path="friends-playing?handles=tom,aya,private";
+  for(const query of [path,"friends-playing","friends-playing?handles=*"]) {
+    assert.equal((await call(query)).status,403);
+    assert.equal((await call(query,{})).status,403);
+    assert.equal((await dir.fetch(new Request(origin+"/v1/fps/"+query))).status,403);
+  }
+  assert.equal(listed.botFill,false);
+  assert.equal(open.rules.difficulty,"hardened");
+  assert.equal((await json("servers/join",{roomId:open.roomId})).open,false);
+  for (const row of sql.exec("SELECT data FROM rooms")) assert.ok(!("players" in JSON.parse(row.data)));
+  // Old rows could contain a full roster or have an out-of-date listing bit.
+  sql.exec("UPDATE rooms SET listed=1, data=json_set(data,'$.accountId','account','$.players','aya','$.ticket','secret')");
+  const {servers}=await json("servers");
+  assert.deepEqual(servers.map(r=>r.roomId),[listed.roomId]);
+  assert.doesNotMatch(JSON.stringify(servers),/players|secret|accountId|aya|invisible|ticket|private|hash|salt|handle/);
+  assert.equal((await call("servers",{visibility:"open",passcode:"hidden"})).status,422);
+  assert.equal((await call("servers",{rules:{respawn:1}})).status,422);
+  advance(61000);assert.deepEqual((await json("servers")).servers,[]);
+});
+
+test("HELLO handles never reach the room heartbeat, even for open rooms",async t=>{
+  const {json,env,sql}=fixture(t);
+  const room=await json("servers",{visibility:"open"});
+  const game=new FpsRoom({visibility:room.visibility,room:room.roomId,botFill:false});
+  game.env=env;
+  const s={send(){},close(){}};
+  game.connect(s);game.receive(s,wire.encodePacket({type:wire.MSG_C2S_HELLO,name:"@fake",handle:"t.a",primary:0,secondary:4}));
+  await tick();
+  const read=()=>JSON.parse(sql.exec("SELECT data FROM rooms WHERE id=?",room.roomId)[0].data);
+  assert.equal(read().humanCount,1);
+  assert.equal(game.clients.get(s).player.name,"Operator");
+  assert.doesNotMatch(JSON.stringify(read()),/t\.a|fake|players/);
+  game.disconnect(s,1000,"",true);await tick();
+  assert.equal(read().humanCount,0);
+});
+
+test("saved privacy gates invitations and produces scoped, expiring WebSocket grants",async t=>{
+  const {env,json,call,sql,placements,advance}=fixture(t);
+  const auth={Authorization:"Device "+"b".repeat(48)};
+  const profile=new FpsProfile({storage:{sql}});
+  env.FPS_PROFILE={idFromName:key=>key,get:()=>profile};
+  const settings={presenceVisibility:"hidden",voicePrivacy:"muted",showPublicHandle:false,
+    allowSpectators:false,defaultRoomJoin:"invite_only",allowInvitesFrom:"nobody"};
+  for(const k of Object.keys(settings)) assert.equal((await call("profile",{settings:{[k]:"forged"}},auth,"PATCH")).status,422);
+  await json("profile",{operatorId:7,settings},auth,"PATCH");
+  const restored=await json("profile",null,auth);
+  assert.deepEqual(privacyOf(restored.settings),settings);
+  assert.equal(restored.operatorId,7);
+  const {roomId,visibility}=await json("servers",{map:"spiredistrict"},auth);
+  assert.equal(visibility,"private");
+  assert.deepEqual((await json("servers")).servers,[]);
+  const spoof={"X-Fps-Privacy":JSON.stringify({voicePrivacy:"everyone",invitedByFriend:true}),"X-Fps-Contact":"verified"};
+  assert.equal((await call("access",{roomId},spoof)).status,401);
+  const invitation={roomId,invitation:true,friend:true};
+  assert.equal((await call("servers/join",invitation,{...auth,...spoof})).status,409);
+  const {access}=await json("access",{roomId,privacy:{voicePrivacy:"everyone"}},{...auth,...spoof});
+  const headers={Upgrade:"websocket",...spoof,"Sec-WebSocket-Protocol":"bz1, access."+access};
+  const path="spiredistrict/tdm/"+roomId;
+  assert.equal((await call("spiredistrict/tdm/other",null,headers)).status,403);
+  assert.equal((await call(path,null,headers)).status,204);
+  const forwarded=placements.at(-1).req.headers;
+  assert.equal(forwarded.get("Sec-WebSocket-Protocol"),"bz1");
+  assert.deepEqual(JSON.parse(forwarded.get("X-Fps-Privacy")),settings);
+  assert.ok(!forwarded.has("Authorization"));
+  await call("spiredistrict/tdm/other",null,{...spoof,Upgrade:"websocket"});
+  assert.ok(!placements.at(-1).req.headers.has("X-Fps-Privacy"));
+  await json("profile",{settings:{allowInvitesFrom:"friends",defaultRoomJoin:"open_friends"}},auth,"PATCH");
+  assert.equal((await json("servers",{},auth)).visibility,"open");
+  assert.equal((await call("servers/join",invitation,{...auth,...spoof})).status,409);
+  env.BOTBENTO_CONTACTS={matchContext:async()=>({peer:"e".repeat(32),invitedByFriend:true})};
+  assert.equal((await json("servers/join",invitation,auth)).roomId,roomId);
+  await json("profile",{settings:{allowInvitesFrom:"nobody"}},auth,"PATCH");
+  assert.equal((await call("servers/join",invitation,auth)).status,409);
+  advance(3600001);
+  assert.equal((await call(path,null,headers)).status,403);
+  assert.deepEqual(sql.exec("SELECT token FROM grants"),[]);
+});
+
+test("voice, verified handles, spectators and reconnects obey both room implementations",()=>{
+  for(const Room of [FpsRoom,LiveRoom]) {
+    const room=new Room({map:"spiredistrict",voiceMode:"all",targetPlayers:6,botFill:false});
+    const join=(privacy,options={})=>{
+      const s={send(){},close(code){this.code=code;}};
+      room.connect(s,{privacy});
+      const c=room.clients.get(s);
+      room.join(c,{type:wire.MSG_C2S_HELLO,primary:0,secondary:4,name:"Test",team:1,handle:"spoof",...options});
+      return c;
+    };
+    const watch=join(null,{spectate:true});
+    const a=join({allowSpectators:false,voicePrivacy:"muted",showPublicHandle:true,handle:"host"}, {name:"@spoof"});
+    assert.equal(a.player.name,"@host");
+    assert.equal(watch.socket.code,4003);
+    assert.equal(join(null,{spectate:true}).socket.code,4003);
+    const b=join({voicePrivacy:"everyone",peer:"a".repeat(32)},{team:2});
+    const enable=c=>room.voiceState(c,{enabled:1,speaking:1,channel:wire.VOICE.ALL});
+    enable(a);enable(b);
+    assert.equal(a.enabled,0);
+    const token=a.player.token;
+    room.disconnect(a.socket);
+    const resumed=join(null,{type:wire.MSG_C2S_RESUME,resumeToken:token});
+    enable(resumed);assert.equal(resumed.enabled,0);
+    assert.equal(join(null,{spectate:true}).socket.code,4003);
+    const team=join({voicePrivacy:"team"});
+    enable(team);assert.equal(team.channel,wire.VOICE.TEAM);
+    assert.ok(!room.canTalk(b,team) && !room.canTalk(team,b));
+    const contact=join({voicePrivacy:"friends",contacts:[b.privacy.peer]});
+    enable(contact);
+    assert.ok(room.canTalk(b,contact) && room.canTalk(contact,b));
+    assert.ok(!room.canTalk(team,contact) && !room.canTalk(contact,team));
+    for (const s of room.clients.keys()) room.disconnect(s,1000,"",true);
+  }
+});
+
+test("BotBento presence allows only safe room metadata and targets the trusted host",()=>{
+  const room={roomId:"bz_me_"+"7".repeat(32),visibility:"open",map:"spiredistrict",mode:"tdm",
+    humanCount:6,maxPlayers:12,open:true,players:["never"],handle:"never",ticket:"never",accountId:"never"};
+  for(const visibility of ["private",undefined]) assert.equal(presenceMessage("playing",{}, {...room,visibility}),null);
+  assert.equal(presenceMessage("playing",{},{...room,hasPasscode:true}),null);
+  for(const state of ["idle","playing","lobby"]) assert.equal(presenceMessage(state,{presenceVisibility:"hidden"},room),null);
+  const data=presenceMessage("playing",{presenceVisibility:"friends"},room);
+  assert.deepEqual(data,{type:"botbento.arcade.presence.v1",game:"blockzero",state:"playing",roomId:room.roomId,
+    map:"spiredistrict",mode:"tdm",visibility:"open",open:true,humanCount:6,maxPlayers:12});
+  assert.equal(presenceMessage("playing",{defaultRoomJoin:"invite_only"},room).roomId,null);
+  const win=new EventTarget(),messages=[],abort=new AbortController();
+  win.location={origin,href:origin+"/blockzero.html"};
+  win.parent={postMessage:(...args)=>messages.push(args)};
+  const account=createAccount(null,win,abort.signal);
+  assert.equal(account.publishPresence(data),false);
+  win.dispatchEvent(Object.assign(new Event("message"),{origin:app,source:win.parent,
+    data:{type:"botbento.arcade.account.v1",handle:"tester",displayName:"Player",scoreSeed:"d".repeat(48)}}));
+  assert.equal(account.publishPresence({...data,visibility:"private"}),false);
+  assert.equal(account.publishPresence({...data,hasPasscode:true}),false);
+  assert.ok(account.publishPresence({...data,ticket:"never",accountId:"never",handle:"never"}));
+  assert.deepEqual(messages.at(-1),[data,app]);
+  abort.abort();
 });

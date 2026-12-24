@@ -1,8 +1,10 @@
+import { FPS_MAPS as maps } from "./fps-protocol.js";
 import { cleanRules } from "../src/games/blockzero/rules.js";
+import { defaultVisibility } from "../src/games/blockzero/privacy.js";
 import { readFpsJson } from "./fps-profile.js";
 
 const regions=["wnam","enam","weur","eeur","apac","me"];
-const maps=["testsite","depot","skydeck"], modes=["tdm","ffa","hardpoint","domination","br"];
+const modes=["tdm","ffa","hardpoint","domination","br"];
 const lifetime=60000;
 const randomId=()=>crypto.randomUUID().replaceAll("-","");
 const error=(error,status=422)=>Response.json({error},{status});
@@ -50,7 +52,8 @@ function choose(rooms,{map,mode,pings},region) {
       latency(a)-latency(b) || b.humanCount-a.humanCount)[0];
 }
 
-// Only /v1/fps/servers, /servers/join and /quickplay are forwarded by the edge.
+// Only the edge can supply X-Fps-Privacy. Grants hold a snapshot of the
+// approved settings for a single room, including short reconnects.
 // The room identity and policy are immutable for the lifetime of an invite.
 export class FpsDirectory {
   constructor(ctx) {
@@ -59,12 +62,17 @@ export class FpsDirectory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, updated INTEGER, listed INTEGER, data TEXT)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS expiry ON rooms(updated)");
     this.sql.exec("UPDATE rooms SET data=json_remove(data,'$.players') WHERE json_type(data,'$.players') IS NOT NULL");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS grants(token TEXT PRIMARY KEY, room TEXT, expires INTEGER, privacy TEXT)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS grantExpiry ON grants(expires)");
     this.now=Date.now;
   }
-  prune() { this.sql.exec("DELETE FROM rooms WHERE updated < ?",this.now()-lifetime); }
+  prune() {
+    this.sql.exec("DELETE FROM rooms WHERE updated < ?",this.now()-lifetime);
+    this.sql.exec("DELETE FROM grants WHERE expires <= ?",this.now());
+  }
   async alarm() {
     this.prune();
-    if ([...this.sql.exec("SELECT 1 FROM rooms LIMIT 1")].length)
+    if ([...this.sql.exec("SELECT 1 FROM rooms UNION ALL SELECT 1 FROM grants LIMIT 1")].length)
       await this.storage.setAlarm(this.now()+lifetime);
   }
   save(room) {
@@ -73,13 +81,28 @@ export class FpsDirectory {
       +(room.visibility==="public" && !room.hash),JSON.stringify(room));
   }
   publicRooms() {
-    return Array.from(this.sql.exec("SELECT data FROM rooms WHERE listed=1 ORDER BY updated DESC"),r=>JSON.parse(r.data));
+    return Array.from(this.sql.exec("SELECT data FROM rooms WHERE listed=1 ORDER BY updated DESC"),r=>JSON.parse(r.data))
+      .filter(r=>r.visibility==="public" && !r.hash);
   }
   async fetch(request) {
     const path=new URL(request.url).pathname;
     const data=request.method==="POST"?await readFpsJson(request):{};
     if (!data || typeof data!=="object" || Array.isArray(data)) return error("Expected JSON");
     this.prune();
+    if (path==="/v1/fps/friends-playing") return error("Presence is managed by BotBento",403);
+    const privacy=JSON.parse(request.headers.get("X-Fps-Privacy")||"null");
+    if (path==="/v1/fps/access") {
+      if (!privacy) return error("Profile required",401);
+      if (typeof data.roomId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(data.roomId)) return error("Invalid room");
+      const access=randomId();
+      this.sql.exec("INSERT INTO grants VALUES(?,?,?,?)",access,data.roomId,this.now()+60*lifetime,JSON.stringify(privacy));
+      if (await this.storage.getAlarm()===null) await this.storage.setAlarm(this.now()+lifetime);
+      return Response.json({access});
+    }
+    if (path==="/redeem") {
+      const [row]=this.sql.exec("SELECT privacy FROM grants WHERE token=? AND room=?",data.access,data.roomId);
+      return row?Response.json(JSON.parse(row.privacy)):error("Invalid match access",403);
+    }
     if (path==="/v1/fps/servers" && request.method==="GET")
       return Response.json({servers:this.publicRooms().map(view)});
     if (request.method!=="POST") return error("Method not allowed",405);
@@ -91,6 +114,11 @@ export class FpsDirectory {
       if (!row) return error("Room expired",404);
       const room=JSON.parse(row.data);
       if (path==="/v1/fps/servers/join") {
+        // An automatic invitation requires host-verified contact status for
+        // friends-only recipients. A pasted link is an explicit manual join.
+        if (data.invitation && privacy?.allowInvitesFrom!=="everyone" &&
+            !(privacy?.allowInvitesFrom==="friends" && privacy.invitedByFriend))
+          return error("Invitation blocked by privacy settings",409);
         if (room.hash && (!passcode || await hashPasscode(passcode,room.salt)!==room.hash))
           return error("Passcode required",403);
         return invite(room);
@@ -126,7 +154,7 @@ export class FpsDirectory {
       if (best) return invite(best);
     }
     const {name="Block Zero",maxPlayers=mode==="br"?100:Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
-      voiceMode=["br","ffa"].includes(mode)?"all":"team",visibility="public"}=quick?{}:data;
+      voiceMode=["br","ffa"].includes(mode)?"all":"team",visibility=quick?"public":defaultVisibility(privacy?.defaultRoomJoin)}=quick?{}:data;
     const rules=cleanRules(data.rules);
     if (!rules || rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||

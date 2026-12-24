@@ -10,6 +10,9 @@ export const ENVIRONMENTS = {
   depot: { bed: "yard",   // steel boxes: flutter between container walls and a metallic ring
     outdoors: { wet: 2.6, time: 1.7, diffuse: .32, pre: 16, from: 5200, to: 900, taps: [[42, .7, 5200], [84, .55, 4600], [126, .42, 4000], [168, .3, 3400], [290, .32, 1800]], modes: [[187, .10, .5], [311, .09, .45], [523, .07, .36], [874, .05, .26]] },
     indoors: { wet: 3.6, time: 2.3, diffuse: .75, pre: 11, from: 6200, to: 900, taps: [[23, .7, 6500], [39, .6, 5600], [57, .5, 5000], [88, .4, 3800]], modes: [[143, .09, .9], [262, .08, .8], [437, .06, .6], [961, .04, .35]] } },
+  spiredistrict: { bed: "skyline",
+    outdoors: { wet: 2.45, time: 1.55, diffuse: .3, pre: 16, from: 5800, to: 820, taps: [[51,.83,5400],[109,.62,4100],[176,.49,3200],[238,.31,2100]] },
+    indoors: { wet: 4.1, time: .9, diffuse: .71, pre: 5, from: 8800, to: 1400, taps: [[12,.9,8200],[23,.75,6400],[47,.56,5200],[96,.32,3700]] } },
   skydeck: { bed: "skyline",   // open sky: silence, then crisp separate answers from the towers across the street
     outdoors: { wet: 2.1, time: 1.4, diffuse: .05, pre: 60, from: 5200, to: 800, taps: [[236, .8, 5000], [318, .45, 4200], [471, .5, 3300], [688, .24, 2300], [930, .12, 1500]] },
     indoors: { wet: 5.5, time: .6, diffuse: .7, pre: 4, from: 11000, to: 3200, taps: [[6, .9, 11000], [12, .7, 10000], [19, .6, 9000], [34, .4, 7000]] } },

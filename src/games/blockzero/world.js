@@ -751,6 +751,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       // Draw walls first so hidden floors and the desert apron fail early Z.
       o.renderOrder = name === "far" ? 9 : !kit ? 0 : name === "sand" ? 8 : GROUND.has(name) ? 2 : 0;
       o.receiveShadow = name !== "far" && name !== "glow";
+      if (name.startsWith("tower")) o.receiveShadow = false;
       if (m.userData.ready !== glow) {
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
         if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }
@@ -762,7 +763,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
         patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
       }
-      if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!["far", "glass", "glow"].includes(name)) solid.push(o);
+      if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow"].includes(name)) solid.push(o);
     });
     group.add(root);
     if (shadows) { const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; }); }

@@ -34,7 +34,8 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const root=document.body, profile={name:"<img>",look:0,xp:0,loadout:defaultLoadout(),settings:{keys:{},graphics:"high",scale:1,fov:90},stats:{kills:4,deaths:2}};
     let preview, play, kind="key";
     const label = action => ({kind,text:kind==="key"?action:"Y"});
-    const lobby=createLobby(root,{profile,label,maps:[{id:"a",name:"<img>"}],looks:[{id:0,name:"Lina"}],
+    const looks=Array.from({length:8},(_,id)=>({id,name:"Operator "+id,role:"Recon",bio:"Test"}));
+    const lobby=createLobby(root,{profile,label,maps:[{id:"a",name:"<img>"}],looks,
       on:{preview:p=>preview=p,change:()=>{},play:p=>play=p}});
     const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
     lobby.open("home"); click("cycle:mode"); click("play");
@@ -57,7 +58,17 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===25&&root.querySelectorAll(".finish canvas").length===25,"achievement lock");
     profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
+    check(root.querySelectorAll(".roster button").length===8,"complete roster");
+    click("inspect:7"); check(preview.look===7&&profile.look===0,"inspect without equipping");
+    check(preview.gun==="bx14"&&preview.build.magazine==="extended"&&preview.camo==="carbon","operator kit");
+    click("default"); check(profile.look===7&&get(".default-op"),"default lobby operator");
     click("page:settings"); check(preview===null,"preview cleared");
+    click("group:Account & Privacy");
+    check(get(".account-actions [data-do=sync]").disabled,"guest sync disabled");
+    lobby.update({user:{handle:"river",displayName:"River"},sync:"Synced",syncedAt:Date.now()});
+    check(get(".connection").textContent.includes("@river · BotBento Connected · Cloud Synced"),"account status");
+    check(!get(".account-actions [data-do=sync]").disabled&&get(".account-id").textContent.includes("Last cloud sync"),"cloud sync");
+    click("cycle:allowSpectators");check(profile.settings.allowSpectators===false,"spectator privacy");
     click("group:Gameplay & HUD"); click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");
     click("group:Controls & shortcuts"); click("bind:jump");
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"r",code:"KeyR"}));

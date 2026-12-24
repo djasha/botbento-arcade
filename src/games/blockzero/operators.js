@@ -16,6 +16,9 @@ export const LOOKS = [
   { id: 2, name: "Brig", role: "Vanguard", bio: "Anchors the crossing in a reinforced face shield and layered shoulder plates." },
   { id: 3, name: "Nova", role: "Skirmisher", bio: "Moves between cover with a light exoshell and a wraparound tactical display." },
   { id: 4, name: "Ash", role: "Marksman", bio: "Watches the long lane from under a desert hood. Carries spare rounds across the chest." },
+  { id: 5, name: "Fang", role: "Skirmisher", bio: "Violet optics and a split urban print. Cuts through the alleys behind Spire Avenue." },
+  { id: 6, name: "Crimson", role: "Breacher", bio: "Red hood, black nylon and a gold dial. First up the fire escape." },
+  { id: 7, name: "Ace", role: "Recon", bio: "Tracks movement across the balconies. Keeps his shades tucked in at sunset." },
 ];
 export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10], css: "#ff7a3d" }, { name: "Bravo", tint: [.05, .52, .56], glow: [.10, .92, 1], css: "#2fd6e0" }];
 const RELEASE = 1-FRAG.release/FRAG.throwTime;
@@ -78,12 +81,12 @@ export function blockOperator() {
 }
 
 const skinPars = /* glsl */`
-attribute vec4 skinIndex,skinWeight;int aSlot;uniform highp sampler2D uBones;varying vec3 vTint;varying vec4 vGlow;
+attribute vec4 skinIndex,skinWeight;int aSlot;uniform highp sampler2D uBones;varying vec4 vTint;varying vec4 vGlow;
 mat4 boneAt(float i){int x=int(i)*3,y=int(aSlot);vec4 a=texelFetch(uBones,ivec2(x,y),0),b=texelFetch(uBones,ivec2(x+1,y),0),c=texelFetch(uBones,ivec2(x+2,y),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`;
 function skinShader(shader, uniforms) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + skinPars)
-    .replace("#include <skinbase_vertex>", `aSlot=int(getIndirectIndex(gl_DrawID));mat4 skin=boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y;vTint=texelFetch(uBones,ivec2(${N*3},aSlot),0).rgb;vGlow=texelFetch(uBones,ivec2(${N*3+1},aSlot),0);`)
+    .replace("#include <skinbase_vertex>", `aSlot=int(getIndirectIndex(gl_DrawID));mat4 skin=boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y;vTint=texelFetch(uBones,ivec2(${N*3},aSlot),0);vGlow=texelFetch(uBones,ivec2(${N*3+1},aSlot),0);`)
     .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
@@ -140,44 +143,54 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
   const sources = [], batches = [];
   pack?.operator?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
+  const street = pack?.street?.getObjectByName("look5")?.material;
+  pack?.street?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
   if (!sources.length) sources.push({ geometry: blockOperator() });
   const map = sources[0].material, studio = capacity === 1;
   const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
   const material = map ? new THREE.MeshStandardMaterial({ map: map.map, normalMap: map.normalMap, roughness: .76 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
-  const portrait = { uPortrait: { value: null }, uRelief: { value: null }, uBlend: { value: 0 } };
+  const portrait = Object.fromEntries(["uPortrait","uRelief","uRough","uHead","uHeadRelief","uHeadRough"].map(k=>[k,{value:null}]));
+  portrait.uBlend = {value:0};
   const expression = { value: new THREE.Vector2() };
   if (map) {
     material.alphaToCoverage = !low;
   }
-  // Keep the match atlas resident while the visible portrait streams in.
-  // Its top row holds head and body, the lower half holds accessories.
+  // The fourth component of the per-instance tint selects the resident atlas.
+  // Stream two 2K charts only for the single active studio subject.
   const sample = map ? /* glsl */`
-    vec4 texel=texture2D(map,vMapUv,-.32);
+    bool urban=vTint.a>4.5;
+    vec2 tile=fract(vMapUv*2.);
+    vec4 texel=urban?texture2D(uStreet,vMapUv,-.32):texture2D(map,vMapUv,-.32);
+    vec3 surface=urban?texture2D(uStreetRelief,vMapUv,-.22).rgb:texture2D(normalMap,vMapUv,-.22).rgb;
     float coverage=smoothstep(.075,.26,texel.a);
     if(texel.a<${low ? ".155" : ".078"})discard;
-    vec3 surface=texture2D(normalMap,vMapUv,-.22).rgb;
-    ${studio ? `vec2 tile=fract(vMapUv*2.);
-    if(uBlend>0. && tile.y<.5){
-      vec2 uv=tile*vec2(1.,2.);
-      texel.rgb=mix(texel.rgb,texture2D(uPortrait,uv,-.22).rgb,uBlend);
-      surface=mix(surface,texture2D(uRelief,uv,-.18).rgb,uBlend);
+    ${studio ? `if(uBlend>0. && (urban || tile.y<.5)){
+      vec2 uv=vec2(fract(tile.x*2.),tile.y*(urban?1.:2.));
+      bool head=tile.x<.5;
+      vec3 hd=head?texture2D(uHead,uv,-.22).rgb:texture2D(uPortrait,uv,-.22).rgb;
+      vec2 relief=head?texture2D(uHeadRelief,uv,-.18).rg:texture2D(uRelief,uv,-.18).rg;
+      float rough=head?texture2D(uHeadRough,uv).r:texture2D(uRough,uv).r;
+      texel.rgb=mix(texel.rgb,hd,uBlend);
+      surface=mix(surface,vec3(relief,rough),uBlend);
     }` : ""}
-    vec2 cell=fract(vMapUv*2.)*8.;
-    float finish=max(cell.x,cell.y)<4. ? floor(cell.x)+4.*floor(cell.y) : -1.;
+    vec2 cell=tile*8.;
+    float finish=!urban && max(cell.x,cell.y)<4. ? floor(cell.x)+4.*floor(cell.y) : -1.;
     float optic=float(finish==3. || finish==12.);
-    float display=float(finish==4. || finish==15.);
+    float display=urban?float(tile.x>.5625 && tile.x<.625 && tile.y>.9375):float(finish==4. || finish==15.);
     float eye=vDetail.b;
     float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
     float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
     float m=clamp((texel.a-.51)*2.05,0.,1.);
     diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
   ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);") });
-  material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;varying vec3 vDetail;" +
-    (studio && map ? "uniform sampler2D uPortrait,uRelief;uniform float uBlend;" : "");
+  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
+  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;uniform sampler2D uStreet,uStreetRelief;" +
+    (studio && map ? "uniform sampler2D uPortrait,uRelief,uRough,uHead,uHeadRelief,uHeadRough;uniform float uBlend;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
     if (map) {
+      shader.uniforms.uStreet = {value:street?.map ?? map.map};
+      shader.uniforms.uStreetRelief = {value:street?.normalMap ?? map.normalMap};
       if (studio) Object.assign(shader.uniforms, portrait);
       shader.uniforms.uExpression = expression;
       shader.vertexShader = "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
@@ -228,7 +241,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
-      totalEmissiveRadiance+=display*diffuseColor.rgb*3.6;
+      totalEmissiveRadiance+=display*diffuseColor.rgb*(urban?(vTint.a>5.5?2.:6.):3.6);
       float fresnel=1.-abs(dot(baseNormal,V));
       totalEmissiveRadiance+=optic*diffuseColor.rgb*(.16+.75*fresnel);
       #if NUM_DIR_LIGHTS > 0
@@ -251,7 +264,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // independently, even when all players have the same appearance.
   let bodyVertices=0, bodyIndices=0;
   for (const source of sources) {
-    const match = /^look([0-4])(_far)?/.exec(source.name);
+    const match = /^look([0-7])(_far)?/.exec(source.name);
     const geometry = source.geometry;
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
@@ -331,7 +344,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // Gunsmith has one actor and already owns the full textured weapon.
   // Keep the multi-draw path for the entire match, including close encounters.
   function showWeapon(e, camo) {
-    const key = [e.gun, !!pack?.[e.gun], camo, e.fit?.optic, e.fit?.underbarrel, e.fit?.muzzle, e.fit?.magazine].join("/");
+    const key = [e.gun, !!pack?.[e.gun], !!pack?.skins, camo, e.fit?.optic, e.fit?.underbarrel, e.fit?.muzzle, e.fit?.magazine].join("/");
     if (!showcase || showcaseKey !== key) {
       showcase?.dispose(); showcaseKey = key;
       showcase = buildGun(pack, e.gun, e.fit ?? {}, { camo, rig });
@@ -758,7 +771,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? ENEMY : TEAM[1];
     const offset = count*(N*12+8) + N*12;
-    data.set(t.tint,offset); data.set(t.glow,offset+4);
+    data.set(t.tint,offset); data[offset+3]=e.look ?? 0; data.set(t.glow,offset+4);
     data[offset+7] = hostile ? -power : power;
     write(count++, root, batch); hands(!e.alive, far, e.throwing, e.look);
   }

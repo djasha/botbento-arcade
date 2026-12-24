@@ -80,6 +80,12 @@ The Ironroad interceptor, freight train, bridges, canyon and refinery are origin
 - Weapons: `service_pistol` (M9) and [`bolt_action_rifle_7_62`](https://polyhaven.com/a/bolt_action_rifle_7_62) (Scout).
 - Environment lighting uses Goegap, Shanghai Riverside and Homecoming Center Rooftop. The visible skies also blend in [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Industrial Sunset 02](https://polyhaven.com/a/industrial_sunset_02) and [Sunset JHB Central](https://polyhaven.com/a/sunset_jhbcentral).
 
+### Block Zero street operators and Spire District
+
+Ace uses the head and facial textures from Microsoft Rocketbox `Male_Adult_07`, adapted to the shared rig with new hair, beard, skin relief and roughness. The original five uniforms were rebaked from the Rocketbox source charts. See the Microsoft license below. The street clothing, zipped masks and black sport sedan were built for Block Zero.
+
+Spire District uses the kits and surfaces credited in the table below. The apartment windows, fire escape, shutters, air conditioners, lamps, Searsia trees, shrubs and Generic passenger car pack were selected, simplified, tinted and packed together. The avenue combines Asphalt 02 and a procedural paver relief. Red Brick Plaster Patch 02 and Facade 021 A through 025 A were resized for the buildings. Industrial Sunset 02 supplies the sky and reflection probe.
+
 ### Block Zero field equipment and backdrops
 
 The following assets were adapted from the Arcade asset catalog at `3350d75`. Changes include selecting individual kit pieces, scaling, simplifying geometry, cropping and repacking textures, replacing markings, recoloring fabrics and adding original equipment. The character build retargets the original Rocketbox files to one shared skeleton. The Microsoft license appears below.
@@ -138,6 +144,8 @@ The following assets were adapted from the Arcade asset catalog at `3350d75`. Ch
 | Overhead Crane | Timothy3D | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/overhead_crane |
 | Portable Generator | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/portable_generator |
 | Quiver Tree 01 | James Ray Cock, Dario Barresi, Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/quiver_tree_01 |
+| Red Brick Plaster Patch 02 | Rob Tuytel | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/red_brick_plaster_patch_02 |
+| Rollershutter Door | MP | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/rollershutter_door |
 | Rollershutter Window 01 | MP | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/rollershutter_window_01 |
 | SLR AR-15 | AlexFinsher | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/slr-ar-15-429b6ef8516b46dca8992e78c4bf7a55 |
 | SMG-M32 | Frostoise | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/smg-m32-3a5f98f75e804e5888379cbe640cc883 |
@@ -149,6 +157,7 @@ The following assets were adapted from the Arcade asset catalog at `3350d75`. Ch
 | Service Pistol | Mateusz Sadek | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/service_pistol |
 | Shanghai Riverside | Alex Radosnov | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/shanghai_riverside |
 | Shotgun MR-133 (animated) | VITALIY MARUSEV | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) | https://sketchfab.com/3d-models/shotgun-mr-133-animated-567b79c2367e4b0d8090a1bafd7cafcc |
+| Street Lamp 01 | Josh Dean | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/street_lamp_01 |
 | Shrub 04 | Rico Cilliers | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/shrub_04 |
 | Utility Box 02 | James Ray Cock | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/utility_box_02 |
 | Wooden Military Crate | Prabhjinder Singh | [CC0-1.0](https://polyhaven.com/license) | https://polyhaven.com/a/wooden_military_crate |

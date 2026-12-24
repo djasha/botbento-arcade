@@ -7,6 +7,7 @@ import { filter } from "./assets.js";
 export const rooftops={
   testsite:[[-14.6,6.45,-1,Math.PI/2],[14.6,6.45,1,-Math.PI/2]],
   depot:[[-5,5.65,-19.8,0],[5,5.65,19.8,Math.PI]],
+  spiredistrict:[[-7.64,3.8,0,Math.PI/2],[7.64,3.8,0,-Math.PI/2]],
   skydeck:[[-14,6.25,-1.9,0],[14,6.25,1.9,Math.PI]],
 };
 export function palestine(group,id,wind,owned) {

@@ -1,12 +1,13 @@
 import { handoffFpsCall, VOICE } from "./comms.js";
 import { readRules, rulesForm, ruleTags } from "./rules.js";
+import { defaultVisibility } from "./privacy.js";
 import { createAccount } from "../../account.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
 import { testsiteCollision, extraMaps } from "./maps/extra-maps.js";
 
-const maps={testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck"};
+const maps={testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck",spiredistrict:"Spire District"};
 const modes={tdm:"Team Deathmatch",ffa:"Free for All",hardpoint:"Hardpoint",domination:"Domination",br:"Battle Royale"};
 const noop=()=>{};
 const defaults=mergeProfile(null,{});
@@ -26,8 +27,8 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
   let guest=mergeProfile(null,initial)??defaults, current, closed=false;
   const report=(session,state)=>{
     if (session!==current || closed) return;
-    onSync(state,session.user);
     onProfile(structuredClone(session.profile));
+    onSync(state,session.user);
   };
   async function flush(session=current) {
     clearTimeout(session.timer);
@@ -39,7 +40,7 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
         try {
           const saved=await session.client.save(session.profile);
           if (!session.dirty) session.profile=saved;
-          report(session,"Synced");
+          if (!session.dirty) report(session,"Synced");
         } catch {
           session.dirty=true;
           report(session,"Save pending");
@@ -73,6 +74,7 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
         seen.add(key); return true;
       }).slice(0,12);
       if (JSON.stringify(cloud.settings)===JSON.stringify(defaults.settings)) merged.settings=session.profile.settings;
+      if (JSON.stringify(cloud)===JSON.stringify(defaults)) merged.operatorId=session.profile.operatorId;
       if (user) merged.displayName=playerName(user.displayName);
       for (const patch of session.pending) Object.assign(merged,mergeProfile(merged,patch));
       session.pending=[];
@@ -113,6 +115,23 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
       }
       report(current,current.client?"Saving":"Local");
       return true;
+    },
+    async authorize(){
+      const session=current;
+      await session.ready;
+      await flush(session);
+      if (closed || session!==current || !session.client || session.dirty)
+        throw new Error("Sync your profile before joining a match.");
+      return session.client.authorize();
+    },
+    async now(){
+      const session=current;
+      await session.ready;
+      if (session!==current) return;
+      if (!session.client) {clearTimeout(session.timer);return load(session);}
+      session.dirty=true;
+      report(session,"Saving");
+      await flush(session);
     },
     flush:()=>flush(),
     destroy(){closed=true; unlisten(); return flush();}
@@ -188,7 +207,7 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 <label>Passcode<input name="passcode" type="password" maxlength="64" required></label>
 <p class="warning" role="alert"></p><button class="primary">Join</button></form></dialog>`;
 
-export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,localProfile,onBack=noop,autoJoin=true,hidden=false,
+export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,localProfile,onSync=noop,onBack=noop,autoJoin=true,hidden=false,
   fetchImpl=globalThis.fetch,win=window,storage}={}) {
   const abort=new AbortController(), {signal}=abort;
   try { storage??=win.localStorage; } catch {}
@@ -203,6 +222,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   let rooms=[], busy=false, refreshing=false, match;
   const pings={};
   const sync=createLobbySync({account,url,initial,localProfile,onProfile,storage,fetchImpl,onSync(state,user) {
+    onSync(state,user);
     $("#account b").textContent=user?.displayName??"Guest";
     $("#account a").href=account.signInHref();
     $("#account a").hidden=!!user;
@@ -210,8 +230,9 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   }});
   const endpoint=path=>new URL("/v1/fps/"+path,url);
   async function request(path,body) {
-    const response=await fetchImpl(endpoint(path),{method:body?"POST":"GET",signal,cache:"no-store",
-      headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+    const auth=body && path!=="quickplay"?await sync.authorize():{};
+    const response=await fetchImpl(endpoint(path),{method:body?"POST":"GET",signal,cache:"no-store",redirect:"error",
+      headers:body?{"Content-Type":"application/json",...auth}:{},body:body?JSON.stringify(body):undefined});
     const data=await response.json().catch(()=>({}));
     if (!response.ok) throw Object.assign(new Error(data.error||"Multiplayer unavailable ("+response.status+")"),{status:response.status});
     return data;
@@ -283,10 +304,16 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       notice.textContent="";
       const profile=sync.profile;
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
-        maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
+        presenceRoom:result,maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
     } catch (e) {
       if (signal.aborted) return;
-      if (e.status===403 && path==="servers/join" && !locked.open) {
+      if (e.status===409 && body.invitation) {
+        notice.textContent="Automatic invitations are restricted. ";
+        const accept=document.createElement("button");
+        accept.textContent="Use this link";
+        accept.onclick=()=>enter(path,{roomId:body.roomId},spectate);
+        notice.append(accept);
+      } else if (e.status===403 && path==="servers/join" && !locked.open) {
         unlock.onsubmit=event=>{
           event.preventDefault();
           enter(path,{roomId:body.roomId,passcode:unlock.elements.passcode.value},spectate);
@@ -316,6 +343,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   $("#create").onclick=()=>{
     fields.map.value=filters().map??"testsite";
     fields.mode.value=filters().mode??"tdm";
+    fields.visibility.value=defaultVisibility(sync.profile.settings.defaultRoomJoin);
+    fields.visibility.onchange();
     modeChanged(); setup.showModal();
   };
   form.onsubmit=e=>{
@@ -337,11 +366,12 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   win.addEventListener("pagehide",sync.flush,{signal});
   const params=new URLSearchParams(win.location.hash.slice(1));
   const roomId=params.get("watch")||params.get("fps");
-  if (roomId && autoJoin) void enter("servers/join",{roomId},!!params.get("watch"));
+  if (roomId && autoJoin) void enter("servers/join",{roomId,invitation:true},!!params.get("watch"));
   void refresh();
   return {sync,showMatch,refresh,
     quick:options=>enter("quickplay",{...options,pings}),
-    join:(roomId,watch)=>enter("servers/join",{roomId},watch),
+    access:async roomId=>(await request("access",{roomId})).access,
+    join:(roomId,watch)=>enter("servers/join",{roomId,invitation:true},watch),
     rotated:(map,mode)=>showMatch({...match,map,mode}),
     invite:()=>inviteFpsChat(win,match),
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),

@@ -5,11 +5,34 @@ import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
 import { cleanBuild } from "./weapons.js";
-import { filter, gunModel, canStream, fileUrl } from "./assets.js";
+import { filter, gunModel, canStream, fileUrl, prepareStreet, prepareSkins } from "./assets.js";
+
+// The fast lobby has no map HDRI. Give metals a cool softbox, a warm
+// kicker and a broad neutral ceiling reflected in the polished surfaces.
+function studioProbe() {
+  const w=256, h=128, pixels=new Uint16Array(w*h*4);
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const v=y/h, u=x/w;
+    const base=.067+.39*v, top=v>.66 && v<.84?1.28:0;
+    const cool=u>.11 && u<.29 && v>.39 && v<.68?2.1:0;
+    const warm=u>.65 && u<.79 && v>.33 && v<.79?2.5:0;
+    const i=(y*w+x)*4;
+    pixels[i]=THREE.DataUtils.toHalfFloat(base+top+.49*cool+warm);
+    pixels[i+1]=THREE.DataUtils.toHalfFloat(base+top+.77*cool+.72*warm);
+    pixels[i+2]=THREE.DataUtils.toHalfFloat(base+top+cool+.38*warm);
+    pixels[i+3]=THREE.DataUtils.toHalfFloat(1);
+  }
+  const map=new THREE.DataTexture(pixels,w,h,THREE.RGBAFormat,THREE.HalfFloatType);
+  map.mapping=THREE.EquirectangularReflectionMapping;
+  map.needsUpdate=true;
+  return map;
+}
 
 export function createPreview({ theatre, pack, canvas, motion = true }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
-  scene.add(stand); scene.environment = theatre.map.environment; scene.environmentIntensity = 1.5; if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
+  const probe = !theatre.map.environment && canStream() ? studioProbe() : null;
+  scene.add(stand); scene.environment = theatre.map.environment ?? probe; scene.environmentIntensity = 1.5;
+  if (!scene.environment) scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x6b5a48, 2.2));
   // Two independent loops keep the eyes from turning on every breath. The
   // skeleton solver consumes the channels before it locks the support hand.
   const actor = new THREE.Object3D(), mixer = new THREE.AnimationMixer(actor);
@@ -52,25 +75,29 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   floor.position.y=-.925;
   scene.add(floor);
   const loader = new THREE.TextureLoader();
-  let selection = -1;
+  let selection = -1, hasStreet=false;
   async function portrait(id) {
     if (selection === id) return;
     selection = id;
     const u = ops?.portrait;
     if (!u) return;
-    for (const slot of [u.uPortrait,u.uRelief]) { slot.value?.dispose(); slot.value=null; }
+    const slots=[u.uPortrait,u.uRelief,u.uRough,u.uHead,u.uHeadRelief,u.uHeadRough];
+    for (const slot of slots) { slot.value?.dispose(); slot.value=null; }
     u.uBlend.value=0;
     if (id<0 || !canStream() || !pack?.operator) return;
-    const pair = await Promise.allSettled(["","_surface"].map(suffix =>
-      loader.loadAsync(fileUrl("weapons/look"+id+suffix+".webp"))));
-    if (selection!==id || pair.some(t=>t.status==="rejected") || u.uPortrait.value) {
-      pair.forEach(t=>t.value?.dispose());
+    const head=id>=5?"head"+id:"kit"+[0,1,2,0,3][id];
+    const maps=await Promise.allSettled(["look"+(id===7?6:id),head].flatMap(name=>
+      ["diff","nor","rough"].map(key=>loader.loadAsync(fileUrl("weapons/"+name+"_"+key+".webp")))));
+    if (selection!==id || maps.some(t=>t.status==="rejected") || u.uPortrait.value) {
+      maps.forEach(t=>t.value?.dispose());
       return;
     }
-    for (const {value:t} of pair) { t.flipY=false; filter(t); }
-    u.uPortrait.value=pair[0].value;
-    u.uPortrait.value.colorSpace=THREE.SRGBColorSpace;
-    u.uRelief.value=pair[1].value;
+    maps.forEach(({value:t},i)=>{
+      t.flipY=false;
+      if (i%3===0) t.colorSpace=THREE.SRGBColorSpace;
+      filter(t);
+      slots[i].value=t;
+    });
   }
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {
@@ -81,7 +108,20 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; portrait(-1); key=""; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
-    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width / 2 - a.left), 0, width, height); } else camera.clearViewOffset();
+    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width * .445 - a.left), 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
+    else camera.clearViewOffset();
+    if (canStream() && pack && !next.weapon && next.look>=5 && !pack.street) {
+      // A selection can arrive while the lobby is still preloading the map.
+      prepareStreet().then(()=>{ if (want?.look>=5) show(want); },()=>{});
+      if (post.overlay) post.overlay=null;
+      return;
+    }
+    if (next.camo && next.camo!=="factory" && canStream() && pack && !pack.skins) {
+      prepareSkins().then(()=>{ if (pack.skins && want?.camo===next.camo) { key=""; show(want); } },()=>{});
+    }
+    if (next.look>=5 && pack?.street && !hasStreet && ops) {
+      portrait(-1); ops.dispose(); ops=null; key="";
+    }
     const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
     if (id === key) return; const same = next.weapon && key.startsWith(next.weapon + ","); key = id; kick = same ? .35 : 1;
     scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
@@ -94,8 +134,8 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
-      gun?.dispose(); gun?.root.removeFromParent(); gun = null; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
-      portrait([0,1,2,0,3][next.look] ?? 0);
+      gun?.dispose(); gun?.root.removeFromParent(); gun = null; if (!ops) hasStreet=!!pack?.street; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
+      portrait(next.look ?? 0);
       if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
         if(want?.gun===next.gun && pack?.[next.gun]) show(want);
       },()=>{});
@@ -103,32 +143,32 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     }
   }
   function update(dt) {
-    if (!want) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
+    if (!want || !theatre.post?.overlay) return; time += dt; kick *= Math.exp(-dt * 5); if (!drag && motion) spin += dt * .32;
     if (gun) { const yaw = Math.PI / 2 + Math.sin(spin) * .62 + (drag?.turn ?? turned) + kick * .8; stand.rotation.set(0, yaw, 0); const d = fit(size.z * 1.12, size.z * .62, camera.aspect) + .1; camera.position.set(0, size.z * .10, d * (1 - kick * .08)); camera.lookAt(0, 0, 0); }
     else if (ops) {
       const { uPortrait, uBlend } = ops.portrait; if (uPortrait.value) uBlend.value = Math.min(1, uBlend.value + dt * 5);
       if (motion) mixer.update(dt);
       pose.breath = actor.breath; pose.scan = actor.scan; pose.studioTime = motion ? time : 0;
-      pose.yaw = want.hero ? Math.PI + .27 + Math.sin(spin * .6) * .06 : Math.PI + Math.sin(spin) * .5 + (drag?.turn ?? turned);
+      pose.yaw = Math.PI + .14 + Math.sin(spin * .6) * .045 + (drag?.turn ?? turned);
       ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
       if (floor.visible) {
         const [left, right] = ops.feet; floor.rotation.order = "YXZ"; floor.rotation.y = pose.yaw + Math.PI;
         floor.material.uniforms.soles.value.set(left.x, -left.z - .068, right.x, -right.z - .068);
       }
-      const tall = want.hero ? 1.31 : framing, centerY = (want.hero ? 1.032 : .936) - tall * .5;
-      camera.position.set(0, centerY + (want.hero ? .1 : .29), fit(want.hero ? .5 : .95, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
+      const tall = framing ?? (want.hero ? 1.64 : 1.28), centerY = (want.hero ? 1.065 : .92) - tall * .5;
+      camera.position.set(0, centerY + tall*.075, fit(.46, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
     }
     camera.updateProjectionMatrix();
   }
-  let turned = 0, framing = 1.54;
-  const inside = e => { const r = want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
-  const down = e => { if (inside(e) && !want.hero && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
+  let turned = 0, framing;
+  const inside = e => { const r = want?.hero ?? want?.rect; return r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+  const down = e => { if (inside(e) && e.target.closest(".model,.champion") && !e.target.closest("button,input")) drag = { x: e.clientX, from: turned, turn: turned }; }, move = e => { if (drag) drag.turn = drag.from + (e.clientX - drag.x) * .01; }, up = () => { if (drag) { turned = drag.turn; drag = null; } };
   // Zoom about the top of the portrait so boots and face can both be inspected.
   const zoom = e => {
-    if (want?.weapon || want?.hero || !inside(e) || e.ctrlKey || e.target.closest("button,input")) return;
-    framing = THREE.MathUtils.clamp(framing + .001 * e.deltaY, .67, 2.08);
+    if (want?.weapon || !inside(e) || !e.target.closest(".model,.champion") || e.ctrlKey || e.target.closest("button,input")) return;
+    e.preventDefault(); framing = THREE.MathUtils.clamp((framing ?? (want?.hero?1.64:1.28)) + .001 * e.deltaY, .53, 2.08);
   };
-  addEventListener("wheel", zoom, { passive: true });
+  addEventListener("wheel", zoom, { passive: false });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, get active() { return Boolean(want); }, dispose() { want=null; mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

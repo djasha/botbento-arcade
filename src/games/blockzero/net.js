@@ -139,7 +139,7 @@ export function createPredictor(map) {
 }
 
 export function createFpsNetClient({
-  url,ticket,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
+  url,ticket,access,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
@@ -323,7 +323,10 @@ export function createFpsNetClient({
     try {
       if (url) {
         const address=endpoint(url,path,true);
-        socket=ticket?new WebSocketImpl(address,["bz1","ticket."+ticket]):new WebSocketImpl(address);
+        const protocols=["bz1"];
+        if (ticket) protocols.push("ticket."+ticket);
+        if (access) protocols.push("access."+access);
+        socket=protocols.length>1?new WebSocketImpl(address,protocols):new WebSocketImpl(address);
       } else socket=localSocket(path,{map,mode,room,targetPlayers,maxPlayers,voiceMode});
     } catch { retry(); return; }
     const current=socket;
@@ -400,5 +403,5 @@ export function createFpsProfileClient({url,accountToken,deviceKey,storage,fetch
     if (!response.ok) throw new Error("Profile sync failed ("+response.status+")");
     return response.json();
   }
-  return {load:()=>request(),save:patch=>request(patch)};
+  return {load:()=>request(),save:patch=>request(patch),authorize:()=>({Authorization:authorization})};
 }

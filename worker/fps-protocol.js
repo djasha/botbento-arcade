@@ -1,3 +1,4 @@
+export const FPS_MAPS = ["testsite","depot","skydeck","spiredistrict"];
 // Little endian. Reuse DataViews and pass an output object to decodePacket in
 // hot paths. Only cold paths use variable text. Comms use a type byte + UTF-8 JSON.
 export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
@@ -20,6 +21,9 @@ export const OPERATORS = [
   {name:"Brig",ability:"Deployable Cover",cooldown:22,duration:12},
   {name:"Nova",ability:"Blink Dash",cooldown:12,duration:0},
   {name:"Ash",ability:"Cluster Charge",cooldown:20,duration:3},
+  {name:"Fang",ability:"Blink Dash",cooldown:12,duration:0,variant:3},
+  {name:"Crimson",ability:"Stim Shot",cooldown:18,duration:3,variant:0},
+  {name:"Ace",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
 ];
 export const validOperator = id => Number.isInteger(id) && id>=0 && id<OPERATORS.length;
 export const UTILITY = {frag:0, flash:1, smoke:2};

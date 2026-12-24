@@ -73,6 +73,25 @@ function site(add) {
   add("bolt_rifle",22.4,1.6,6.81,0,[1.26,.21,.078]);
   add("service_pistol",22.4,1.19,6.8,0,[.34,.24,.06]);
 }
+function spiredistrict(add) {
+  for (const s of [-1,1]) {
+    const side=-s*Math.PI/2;
+    for (const z of [-16,15]) {
+      add("desert_trees",s*5.37,.52,z,s*.79,[5.1,7.9,4.6],0x92c37d);
+      add("shrub",s*5.35,.6,z,Math.PI*.5,[3,.93,1.35],0x95ab68);
+    }
+    for (const z of [-20,-9,5,18]) add("street_lamp",s*6.25,.13,z,side,4.35);
+    for (const z of [-18,18]) {
+      add("door_shutter",s*9.58,.128,z,side,[3.07,2.39,.16]);
+      add("apartments_facade",s*9.66,4.4,z+1.48,side,[1.98,2.65,.42]);
+      add("window_shutter",s*9.54,4.45,z-1.48,side,[1.57,2.32,.27]);
+      add("ac_unit",s*9.31,7.13,z+4.44,side,[1.22,.73,.58]);
+    }
+    for (let i=1;i<3;i++) add("fire_escape",s*8.31,3.8+i*3.24,0,side+Math.PI*(i%2),[4.49,4.17,.87],0x494344);
+    add("passenger_cars",s*3.15,0,-s*26.4,.35,[4.4,1.4,1.96],0x66636a);
+  }
+}
+
 function depot(add) {
   for (const s of [-1,1]) {
     const yaw=s>0?Math.PI:0;
@@ -124,7 +143,7 @@ export function dressLevel(root, source, id) {
   const items=[], registry=new Map();
   let vertices=0, indices=0;
   source.updateMatrixWorld(true);
-  ({testsite:site,depot,skydeck:roof})[id]((key,x,y,z,yaw,size,color=0xffffff)=>{
+  ({testsite:site,depot,skydeck:roof,spiredistrict})[id]((key,x,y,z,yaw,size,color=0xffffff)=>{
     if (!registry.has(key)) {
       const node=source.getObjectByName(key);
       const g=node.geometry;

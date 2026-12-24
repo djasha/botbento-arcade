@@ -11,7 +11,7 @@ const FINAL = new Set([4000, 4002, 4003, 4008]);
  * enter: { name, team, look, loadout } as the room should know this player.
  * Returns the client that createFpsComms() also accepts.
  */
-export function createLink({ wire, url, map, mode, room, enter, voiceMode, onWelcome = () => {}, onFrame = () => {}, onStatus = () => {}, WebSocketImpl = globalThis.WebSocket, now = () => performance.now() }) {
+export function createLink({ wire, url, access, map, mode, room, enter, voiceMode, onWelcome = () => {}, onFrame = () => {}, onStatus = () => {}, WebSocketImpl = globalThis.WebSocket, now = () => performance.now() }) {
   const path = "/v1/fps/" + map + "/" + mode + "/" + room, status = { state: "connecting", rttMs: 0, retries: 0 }, listeners = new Set();
   let socket = null, resume = "", welcome = null, ready = false, stopped = false, typing = false, last = 0, pinger = 0, retryTimer = 0, watchdog = 0;
   const state = (name, code) => { status.state = name; status.code = code; onStatus(status); notify("onStatus", { ...status }); };
@@ -36,7 +36,7 @@ export function createLink({ wire, url, map, mode, room, enter, voiceMode, onWel
     if (code === 4001) resume = ""; state("reconnecting", code); retryTimer = setTimeout(connect, Math.min(4000, 250 * 2 ** Math.min(status.retries++, 4)));
   }
   function connect() {
-    if (stopped) return; let current; try { current = socket = new WebSocketImpl(url.replace(/^http/, "ws") + path); } catch { lost(0); return; }
+    if (stopped) return; let current; try { current = socket = new WebSocketImpl(url.replace(/^http/, "ws") + path,access?["bz1","access."+access]:undefined); } catch { lost(0); return; }
     current.binaryType = "arraybuffer"; last = now();
     current.onopen = () => { if (current === socket) send(resume ? wire.encodePacket({ type: wire.MSG_C2S_RESUME, resumeToken: resume }) : encodeEnter(enter)); };
     current.onmessage = e => { if (current === socket && !stopped) receive(e.data); };

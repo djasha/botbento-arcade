@@ -13,7 +13,7 @@ export function mount(root, name) {
 
 const css = `
 .bz.lobby .panel,.bz.hud .results section{backdrop-filter:blur(14px) saturate(125%);border-radius:12px}
-.bz.lobby .preferences .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:sticky;top:0;z-index:1}
+.bz.lobby .preferences .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));position:sticky;top:0;z-index:1}
 .bz.lobby .bz-rules{grid-column:1/-1}
 .bz.lobby .bz-rules summary{cursor:pointer;padding:.8em;background:#ffffff0d;color:var(--mint)}
 .bz-rules>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:.75em .2em}
@@ -133,7 +133,41 @@ const css = `
   & section{margin:auto}
   & .panel{background:var(--glass);border:1px solid var(--line);padding:clamp(15px,2.8vmin,32px);display:flex;flex-direction:column;gap:.75em;box-shadow:0 12px 40px #0003;max-width:100%}
   & .home{width:100%;min-height:100%;display:flex;justify-content:space-between;align-items:center;gap:1em}
-  & .champion{position:absolute;inset:0 0 0 27%;width:42%;pointer-events:none}
+  & .champion{position:absolute;inset:12% 0 3% 27%;width:42%}
+  & .champion,& .model{cursor:grab;touch-action:none;user-select:none}
+  & .champion:active,& .model:active{cursor:grabbing}
+  & .model{position:relative}
+  & .framing{display:flex;align-items:center;gap:.4em;position:absolute;bottom:1.1em;left:50%;transform:translateX(-50%);white-space:nowrap;color:#e5fffc;background:#0b121bd9;border:1px solid var(--line);border-radius:24px;padding:4px 6px 4px 16px;font-size:.85em}
+  & .framing button{border-radius:18px;min-height:2.5em}
+  & .studio{display:flex;justify-content:space-between;padding:1em 1.35em;background:#0c161de6;border-radius:12px;color:var(--mint)}
+  & .studio span{font:1.7em var(--num);letter-spacing:.04em;color:white}
+  & .studio small{font-size:12px;letter-spacing:0}
+  & .roster{display:grid;grid-template-columns:1fr 1fr;gap:.55em}
+  & .roster button{border-radius:8px;overflow:hidden;justify-content:flex-start;padding:0;position:relative;gap:.6em}
+  & .roster img{width:46%;aspect-ratio:.92;object-fit:cover}
+  & .roster span{font:1.5em var(--num);letter-spacing:.02em}
+  & .roster small{font-size:12px;letter-spacing:0}
+  & .roster i{position:absolute;top:5px;right:7px;font-style:normal;color:var(--mint)}
+  & .default-op{border-radius:7px;color:var(--mint);border:1px solid #4fe9da50;text-align:center;padding:1em}
+  & nav .connection{margin-left:auto;display:flex;gap:.65em;font:600 .9em Arial,sans-serif;letter-spacing:0;text-transform:none;color:var(--mint);background:#14383166}
+  & .connection b{border-radius:50%;display:grid;place-items:center;background:#2e6457;width:22px;height:22px;color:#87ffb4}
+  & nav .rank{margin-left:.4em}
+  & .preferences.account{width:min(100%,1010px)}
+  & .privacy{display:grid;grid-template-columns:1fr 1.16fr;gap:2em;padding-top:1.25em}
+  & .privacy h3{margin-bottom:.5em}
+  & .privacy button{width:100%;margin-bottom:.4em;border-radius:7px}
+  & .account-id{display:flex;align-items:center;gap:1em;margin-bottom:1.5em}
+  & .account-avatar{display:grid;place-items:center;flex:none;width:2.05em;height:2.05em;border-radius:50%;font:2em var(--num);color:var(--mint);background:#224340}
+  & .account-actions .primary-link{background:var(--mint);color:#0b2523}
+  & .account-actions :disabled{opacity:.5}
+  @container (width < 850px){
+    & .privacy{grid-template-columns:1fr}
+    & nav .connection{font-size:11px;max-width:12em}
+    & .framing span{display:none}
+    & .framing{padding:2px;bottom:0}
+    & .studio{font-size:11px;flex-wrap:wrap;padding:.55em}
+    & .studio small{display:none}
+  }
   & .brand{position:relative;align-self:flex-start;margin-top:clamp(0px,5cqh,64px);width:clamp(250px,25cqw,470px);display:grid;gap:clamp(14px,2.6cqmin,30px);filter:drop-shadow(0 6px 26px #05090bcc)}
   & .brand>svg,& .loading>svg{width:100%;height:auto}
   & .stitch{height:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12'%3E%3Cpath fill='%23ff796a' fill-rule='evenodd' d='M0 5h4V3h2V1h2V0h4v1h2v2h2v2h8V3h2V1h2V0h4v1h2v2h2v2h4v2h-4v2h-2v2h-2v1h-4v-1h-2V9h-2V7h-8v2h-2v2h-2v1H8v-1H6V9H4V7H0zM6 5v2h2v2h4V7h2V5h-2V3H8v2zm20 0v2h2v2h4V7h2V5h-2V3h-4v2z'/%3E%3C/svg%3E") repeat-x}
@@ -266,9 +300,9 @@ const css = `
     & .specs{font-size:11px;gap:.65em;padding:9px}
     & .specs h2{font-size:1.55em}
     & .kit{width:100%;flex:1;gap:.6em}
-    & .smith:has([data-do="cycle:look"]) .display{height:60%}
-    & .smith:has([data-do="cycle:look"]) .kit{flex:0 1 auto}
-    & .smith:has([data-do="cycle:look"]){justify-content:center}
+    & .smith:has(.roster) .display{height:60%}
+    & .smith:has(.roster) .kit{flex:0 1 auto}
+    & .smith:has(.roster){justify-content:center}
     & .kit .gun{font-size:13px;padding:.55em}
     & .kit h2{display:none}
     & .tabs button{font-size:12px}

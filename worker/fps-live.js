@@ -105,9 +105,10 @@ export class LiveRoom extends FpsRoom {
         this.begin();
       }
       seat = this.pick(data.team); if (!seat) return this.disconnect(c.socket, 4003, "Full");
-      Object.assign(seat, { isBot: false, away: false, name: this.unique(nameOf(data.name)), look: Math.min(LOOKS - 1, Math.max(0, data.look | 0)), loadout: cleanLoadout(data.loadout), ack: 0, chatTimes: [] });
+      Object.assign(seat, { isBot: false, away: false, name: this.unique(nameOf(this.displayName(c,nameOf(data.name)))), look: Math.min(LOOKS - 1, Math.max(0, data.look | 0)), loadout: cleanLoadout(data.loadout), ack: 0, chatTimes: [] });
       this.bench(seat, false); this.seatIn(seat); this.balanceBots();
     } else if ([...this.clients.values()].filter(q => q.joined && !q.player).length >= 16) return this.disconnect(c.socket, 4003, "Spectators full");
+    if (!this.admit(c,seat,data.type===wire.MSG_C2S_RESUME)) return;
     if (seat) { seat.socket = c.socket; seat.token = token(); this.sessions.set(seat.token, seat); seat.known = 0; c.player = seat; }
     c.voiceId = seat?.id ?? wire.MAX_PLAYERS + 1; if (!seat) while (this.peer(c.voiceId)) c.voiceId++;
     c.joined = true; this.welcome(c); this.roster(); this.heartbeat(); if(this.rotation) this.announceNext();

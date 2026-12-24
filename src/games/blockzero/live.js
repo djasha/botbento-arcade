@@ -1,3 +1,4 @@
+import { presenceMessage } from "./privacy.js";
 // The live shooter: lobby, matches against bots or people, respawns, pause and
 // results. The Arcade shell gives it the stage and calls frame() while it runs.
 import { matchTools } from "./match-tools.js";
@@ -43,12 +44,43 @@ export function createLive(host) {
   const pretty = code => ({ Mouse0: "LMB", Mouse1: "MMB", Mouse2: "RMB" })[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^(Shift|Control|Alt)(Left|Right)$/, "$1");
   const label = action => input ? input.label(action) : { kind: "key", text: pretty(settings().keys[action] ?? bindings[action] ?? action) };
 
+  let presenceRoom, syncState, syncUser, syncedAt;
+  function presence(next,room) {
+    const account=host.account;
+    if (!account?.embedded || !syncUser || account.current()?.handle!==syncUser || syncState!=="Synced") return;
+    const message=presenceMessage(next,settings(),room);
+    if (message) account.publishPresence?.(message);
+  }
+  function cloudState(sync,user) {
+    if (syncUser!==user?.handle) { syncedAt=null; presenceRoom=null; }
+    syncState=sync; syncUser=user?.handle;
+    if (user && sync==="Synced") syncedAt=Date.now();
+    lobby?.update({user,sync,syncedAt});
+    if (state==="lobby") presence("lobby");
+    else if (state==="match") presence("playing",presenceRoom);
+  }
+  async function account(action) {
+    const user=host.account;
+    if (action==="chat") return window.open("https://app.botbento.com/","_blank","noopener,noreferrer");
+    if (action==="connect") {
+      const href=user?.signInHref?.()??"https://app.botbento.com/arcade/connect";
+      if (user?.embedded) window.open(href,"_blank","noopener,noreferrer");
+      else location.assign(href);
+    }
+    if (action==="disconnect") { presence("idle"); user?.signOut(); lobby.update({user:null,syncedAt:null}); }
+    if (action==="sync") {
+      await servers({background:true});
+      if (!browser) return lobby.update({status:"Cloud sync unavailable in this build."});
+      await browser.sync.now();
+      lobby.update({status:syncState==="Synced"?"Cloud synced":syncState});
+    }
+  }
   // Lobby -----------------------------------------------------------------
   const list = maps().map(m => ({ ...m, preview: null }));
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
-      play: start, resume, voice, fullscreen:host.fullscreen, async ranked() {
+      play: start, resume, voice, account, frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
         state = "loading"; lobby.load({map:"testsite",mode:"tdm"});
         try { await host.useMap("testsite"); }
@@ -70,6 +102,7 @@ export function createLive(host) {
         else if (p) p.nextLook=look;
       },
     } });
+    lobby.update({user:host.account?.current?.()});
     if (canStream()) painted().then(() => {
       if (!lobby) return;
       if (state === "lobby" && theatre.lobby) {
@@ -103,6 +136,7 @@ export function createLive(host) {
   function open(screen = "home") {
     host.playing?.(false); mountLobby(); if (state !== "paused") { match = null; backdrop(); }
     state = "lobby"; acc = 0; root.dataset.live = "lobby"; hud?.show(false); applySettings(); lobby.open(screen); if (demo) sound?.ambience(true);
+    if (screen==="home") { presenceRoom=null; presence("lobby"); }
     if (screen==="home" && canStream() && host.account && !browser) void servers({background:true}).catch(()=>{});
     if (screen === "home" && !invited) {
       const q = new URLSearchParams(location.hash.slice(1)), room = q.get("watch") || q.get("fps");
@@ -111,7 +145,7 @@ export function createLive(host) {
       else if (asked) { invited = true; lobby.update(asked); }
     }
   }
-  function close() { host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
+  function close() { presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
   function dropInput() { tools?.dispose(); tools=null; input?.dispose(); input = null; }
 
   // Match -------------------------------------------------------------------
@@ -223,7 +257,10 @@ export function createLive(host) {
       await host.useMap(map);
       if (net!==session || session.match!==next) return;
       theatre=host.theatre();
-      if (session.managed) browser?.rotated(map,mode);
+      if (session.managed) {
+        browser?.rotated(map,mode);
+        if (presenceRoom) { presenceRoom={...presenceRoom,map,mode}; presence("playing",presenceRoom); }
+      }
       begin(next,session.id,waiting);
       if (waiting) pause();
     } catch { if (net===session) dropped(); }
@@ -354,7 +391,7 @@ export function createLive(host) {
       if (browser) return servers(options);
       if (state === "off") return;
       browser = createFpsLobby({ root, account: host.account, storage: host.storage, url,
-        initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => lobby.open("home"),
+        onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => lobby.open("home"),
         onProfile(remote) {
           const restored=fromRemote(remote,data);
           if (JSON.stringify(restored)===JSON.stringify(data)) return;
@@ -377,6 +414,7 @@ export function createLive(host) {
       });
     }
     if (options?.background) return;
+    await browser.sync.ready;
     lobby.close(); browser.show(options?.setup);
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
@@ -386,13 +424,17 @@ export function createLive(host) {
     state = "loading"; lobby.load({ map, mode, online: true }); sound?.resume(); await painted();
     try {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
+      if (!host.netplay || options.managed) {
+        if (!browser) await servers({background:true});
+        if (browser) options.access=await browser.access(room || "quick");
+      }
       const session = await make({ ...options, mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
       if (session.match.world.id!==map) {
         await host.useMap(session.match.world.id);
         if (state!=="loading") {session.close();return;}
         theatre=host.theatre();
       }
-      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
+      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
         if (net===session && !end && (status==="connected" || status==="reconnecting")) host.playing?.(status==="connected");
       } });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }

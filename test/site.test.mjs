@@ -141,7 +141,7 @@ test("Block Zero publishes only the map pack assets and credits with clean paths
   const types={glb:"model/gltf-binary",webp:"image/webp",hdr:"application/octet-stream",json:"application/json",md:"text/plain"};
   const base=new URL("../public/blockzero/maps/",import.meta.url);
   const files=["EXTRA_MAPS_CREDITS.md"];
-  for(const map of ["depot","skydeck"])
+  for(const map of ["depot","skydeck","spiredistrict"])
     for(const file of await readdir(new URL(map+"/",base))) files.push(map+"/"+file);
   for(const file of files){
     const name="blockzero/maps/"+file;

@@ -1,4 +1,5 @@
 import { choices, screens } from "../src/games/blockzero/rules.js";
+import { privacyOf, privacyRules } from "../src/games/blockzero/privacy.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
 import { bindings } from "../src/games/blockzero/input.js";
 import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
@@ -8,7 +9,7 @@ import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
 const initial = {
   displayName:"Operator",badge:"",xp:0,rank:1,kills:0,deaths:0,wins:0,builds:[],
   operatorId:0,skins:{},achievements:[],
-  settings:{fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",aa:"auto",sharpness:.3,scale:1,audio:1}
+  settings:{...privacyOf(),fov:90,mouse:1,gamepad:1,touch:1,deadzone:.15,keybinds:{},graphics:"auto",aa:"auto",sharpness:.3,scale:1,audio:1}
 };
 // Lane A career IDs. A selected finish must have its achievement in the
 // merged save. Keep the wire IDs stable when display names change.
@@ -20,6 +21,7 @@ const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
 const settingsRules={
   screenSize:x=>typeof x==="string" && Object.hasOwn(screens,x),
   difficulty:x=>choices.difficulty.includes(x), botCount:x=>choices.botCount.slice(0,24).includes(x),
+  ...privacyRules,
   fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
   gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
   aa:x=>typeof x==="boolean" || ["auto","off","smaa","msaa"].includes(x),
@@ -108,19 +110,49 @@ export class FpsProfile {
   }
 }
 
+const credential=/^(?:Bearer [A-Za-z0-9._~+/-]{20,2048}={0,2}|Device [a-f0-9]{48})$/;
+async function profileKey(auth) {
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("blockzero/profile/v1/"+auth));
+  const key=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  return key;
+}
+
+// The edge reads only the saved settings. No identity, bearer token or
+// self-reported relationship crosses the boundary into a room.
+export async function matchPrivacy(auth,env,roomId) {
+  if (!credential.test(auth)) return null;
+  const key=await profileKey(auth);
+  const stub=env.FPS_PROFILE.get(env.FPS_PROFILE.idFromName(key));
+  const res=await stub.fetch(new Request("https://fps.internal/profile"));
+  if (!res.ok) return null;
+  const privacy=privacyOf((await res.json()).settings);
+  // Optional host RPC. This binding alone knows which scoped profiles are
+  // contacts. Room-scoped peer aliases expire with the access grant.
+  if (env.BOTBENTO_CONTACTS && typeof roomId==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(roomId)) {
+    const context=await env.BOTBENTO_CONTACTS.matchContext(key,roomId);
+    const alias=v=>typeof v==="string" && /^[0-9a-f]{32}$/.test(v);
+    if (alias(context?.peer)) {
+      privacy.peer=context.peer;
+      privacy.contacts=Array.isArray(context.contacts)?context.contacts.filter(alias).slice(0,100):[];
+      privacy.invitedByFriend=context.invitedByFriend===true;
+      if (privacy.showPublicHandle && /^[a-zA-Z0-9._-]{1,19}$/.test(context.handle||"")) privacy.handle=context.handle;
+    }
+  }
+  return privacy;
+}
+
 export async function handleFpsProfile(request,env,origin) {
   const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
     "Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"GET, PATCH, OPTIONS"};
   if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
   if (!["GET","PATCH"].includes(request.method)) return new Response(null,{status:405,headers});
   const auth=request.headers.get("Authorization")||"";
-  if (!/^(?:Bearer [A-Za-z0-9._~+/-]{20,2048}={0,2}|Device [a-f0-9]{48})$/.test(auth))
+  if (!credential.test(auth))
     return new Response(null,{status:401,headers});
   const limiter=request.method==="GET"?env.READS:env.WRITES;
   if (!(await limiter.limit({key:request.headers.get("CF-Connecting-IP")||"unknown"})).success)
     return new Response(null,{status:429,headers});
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("blockzero/profile/v1/"+auth));
-  const key=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  const key=await profileKey(auth);
   const stub=env.FPS_PROFILE.get(env.FPS_PROFILE.idFromName(key));
   const result=await stub.fetch(new Request("https://fps.internal/profile",{
     method:request.method,headers:{"Content-Type":request.headers.get("Content-Type")||""},

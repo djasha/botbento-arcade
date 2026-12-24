@@ -81,7 +81,7 @@ function radar(canvas) {
 export function nextBar() {
   const select=(key,label,items)=>'<label>'+label+'<select data-next="'+key+'">'+Object.entries(items)
     .map(([value,name])=>'<option value="'+value+'">'+name+'</option>').join("")+'</select></label>';
-  return '<div class="bz-next bz-rules">'+select("map","Next Map",{testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck"})+
+  return '<div class="bz-next bz-rules">'+select("map","Next Map",{testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck",spiredistrict:"Spire District"})+
     select("mode","Mode",Object.fromEntries(playlists.map(id=>[id,MODES[id]?.name??(id==="br"?"Battle Royale":"Domination")])))+
     select("difficulty","Bot Strength",Object.fromEntries(choices.difficulty.map(id=>[id,id[0].toUpperCase()+id.slice(1)])))+
     select("swap","Teams",{keep:"Keep Teams",swap:"Swap Teams"})+'</div>';

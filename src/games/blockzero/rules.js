@@ -62,7 +62,7 @@ export function readRules(root) {
 }
 
 // Intermission choices are sent as bounded indices, never arbitrary client state.
-export const arenas=["testsite","depot","skydeck"], playlists=["tdm","ffa","hardpoint","domination","br"];
+export const arenas=["testsite","depot","skydeck","spiredistrict"], playlists=["tdm","ffa","hardpoint","domination","br"];
 export const BREAK_SECONDS=8, NEXT=14;
 export function nextMatch(map,mode,difficulty) {
   return {map:arenas[(arenas.indexOf(map)+1)%arenas.length],mode,difficulty,swap:false};

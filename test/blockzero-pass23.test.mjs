@@ -74,7 +74,7 @@ test("saved controls, voice preferences, graphics and presets round trip through
     assert.equal(mergeProfile(remote,{settings:invalid}),null);
 });
 test("real map indoor bounds and surface samples use the collision materials",()=>{
-  for(const id of ["testsite","depot","skydeck"]){
+  for(const id of ["testsite","depot","skydeck","spiredistrict"]){
     const m=mapWorld(id).manifest,[x,y,z,a,b,c]=m.indoor[0];
     assert.equal(isIndoorsAt(id,(x+a)/2,(y+b)/2,(z+c)/2),true);
     assert.equal(isIndoorsAt(id,0,100,0),false);
@@ -126,7 +126,7 @@ test("managed LiveRoom forwards the host visibility, custom deployment rules and
 });
 test("four wind-animated flags sit on solid roofs in every map",async()=>{
   const {Group}=await import("three"), {palestine,rooftops}=await import("../src/games/blockzero/flags.js");
-  for(const id of ["testsite","depot","skydeck"]) {
+  for(const id of ["testsite","depot","skydeck","spiredistrict"]) {
     const {manifest}=mapWorld(id);
     const owned=[],group=new Group(),clock={value:0};palestine(group,id,clock,owned);
     const flags=group.getObjectByName("Palestinian flags");
@@ -161,5 +161,42 @@ test("close headshots retain one-hit values against standard health on both simu
   for (const [id,damage] of Object.entries({longbow:220,scout:190,heron:112,magnum:135})) {
     assert.equal(damageAt(tune(id,defaultBuild(id)),"head",5),damage,id);
     assert.equal(weaponDamage(weaponStats(GUNS.indexOf(id),0),Z.HEAD,5),damage,id);
+  }
+});
+
+test("Spire District has two reachable metal balconies, matching nav data and four floor sounds",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const {manifest,nav}=mapWorld("spiredistrict");
+  assert.equal(manifest.haze.density,.0007);
+  assert.deepEqual(JSON.parse(readFileSync("public/blockzero/maps/spiredistrict/navmesh.json")),nav.export());
+  for(const s of [-1,1]){
+    const path=nav.path(nav.near(s*8.7,0,s*12.5),nav.near(s*8.7,7.04,-s*3.98));
+    assert.ok(path.length>10 && path[0].y<.2 && path.at(-1).y>7);
+    assert.ok(path.some(n=>Math.abs(n.y-3.8)<.01));
+    assert.equal(getSurfaceAt(manifest.id,s*8.7,7.04,-s*3.98),"metal");
+  }
+  assert.equal(getSurfaceAt(manifest.id,0,0,6),"asphalt");
+  assert.equal(getSurfaceAt(manifest.id,12.4,1.482,8),"wood");
+  assert.equal(getSurfaceAt(manifest.id,5.34,.622,15),"dirt");
+});
+
+test("all eight looks round-trip and stream native 2K WebP material sets",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const {LOOKS}=await import("../src/games/blockzero/operators.js");
+  const {OPERATORS}=await import("../worker/fps-protocol.js");
+  assert.deepEqual(LOOKS.map(l=>l.name),["Vex","Kira","Brig","Nova","Ash","Fang","Crimson","Ace"]);
+  const charts=new Set();
+  for(const {id,name} of LOOKS) {
+    assert.equal(OPERATORS[id].name,name);
+    assert.equal(fromRemote(mergeProfile(null,toRemote({look:id}))).look,id);
+    charts.add("look"+(id===7?6:id));
+    charts.add(id>=5?"head"+id:"kit"+[0,1,2,0,3][id]);
+    assert.equal(readFileSync("public/blockzero/weapons/portrait"+id+".webp").toString("ascii",8,12),"WEBP");
+  }
+  for(const stem of charts) for(const key of ["diff","nor","rough"]){
+    const file=readFileSync("public/blockzero/weapons/"+stem+"_"+key+".webp");
+    assert.equal(file.toString("ascii",8,16),"WEBPVP8 ");
+    assert.equal(file.readUInt16LE(26)&16383,2048,stem);
+    assert.equal(file.readUInt16LE(28)&16383,2048,stem);
   }
 });

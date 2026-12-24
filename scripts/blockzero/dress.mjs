@@ -44,6 +44,12 @@ const levels = {
     ["ac_unit",2500,/unit$/], ["security_camera",1400], ["duct_round",650,/circular_triple$/],
     ["duct_square",600,/tripple_01$/], ["pipes",560,/pipe02$/], ["utility_box",1100], ["security_light",930],
   ],
+  spiredistrict: [
+    ["apartments_facade",1100,/^window_centered_double_01$/], ["fire_escape",1600,/stairs$/],
+    ["street_lamp",1700], ["ac_unit",1400,/unit$/], ["window_shutter",680,/01$/],
+    ["door_shutter",1400,/door$/], ["desert_trees",5600,/lucida_a_/], ["shrub",1300],
+    ["passenger_cars",4800,/^Coupe Body|^Wheel_F/],
+  ],
   gear: [["flashbang",2600],["smoke_grenade",2200],["combat_knife",2600]],
 };
 

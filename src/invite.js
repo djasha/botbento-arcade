@@ -122,7 +122,7 @@ export function viewStream(emit) {
 // admission ticket, which must never be copied to the clipboard or host.
 export function fpsMatchCard({roomId,map,mode,voiceMode="team"}) {
   if (typeof roomId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(roomId) ||
-      !["testsite","depot","skydeck"].includes(map) ||
+      !["testsite","depot","skydeck","spiredistrict"].includes(map) ||
       !["tdm","ffa","domination","hardpoint","br"].includes(mode) ||
       !["off","team","all"].includes(voiceMode)) throw new TypeError("Invalid match");
   const base="https://arcade.botbento.com/blockzero.html#";
