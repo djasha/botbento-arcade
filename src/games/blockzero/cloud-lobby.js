@@ -1,15 +1,15 @@
 import { palette, glass } from "./ui-style.js";
 import { handoffFpsCall, VOICE } from "./comms.js";
-import { readRules, rulesForm, ruleTags } from "./rules.js";
+import { isBattle, squads, defaultSquad, defaultCount, playerCap, readRules, rulesForm, ruleTags } from "./rules.js";
 import { defaultVisibility } from "./privacy.js";
 import { createAccount, connectLink } from "../../account.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
 import { testsiteCollision, extraMaps } from "./maps/extra-maps.js";
-import { mapNames as maps, playerCap } from "./maps/catalog.js";
+import { mapNames as maps } from "./maps/catalog.js";
 
-const modes={tdm:"Team Deathmatch",ffa:"Free for All",hardpoint:"Hardpoint",domination:"Domination",br:"Battle Royale"};
+const modes={tdm:"Team Deathmatch",ffa:"Free for All",hardpoint:"Hardpoint",domination:"Domination",br:"Battle Royale",resurgence:"Resurgence BR"};
 const noop=()=>{};
 const defaults=mergeProfile(null,{});
 function playerName(name) {
@@ -156,6 +156,7 @@ function drawMap(canvas,id) {
   }
 }
 
+const squadOptions=squads.map((name,i)=>`<option value="${i+1}">${name}</option>`).join("");
 const options=items=>Object.entries(items).map(([id,name])=>`<option value="${id}">${name}</option>`).join("");
 const template=`
 <style>
@@ -175,7 +176,7 @@ h1{font-size:clamp(20px,2.5cqw,32px)}h1 span,output,a{color:var(--mint)}h2{font-
 small{display:block;font:500 .9em/1.4 Arial,sans-serif;color:var(--pale)}
 button,input,select{min-height:44px;border:1px solid var(--line);border-radius:2px;background:#ffffff0c;padding:9px 14px;color:inherit;max-width:100%}
 select,input{font:inherit;min-width:0}option{color:white;background:#10171b}
-button,select{cursor:pointer}button:enabled:hover,select:hover{background:var(--blade);box-shadow:inset 0 -2px var(--mint)}
+[hidden]{display:none!important}button,select{cursor:pointer}button:enabled:hover,select:hover{background:var(--blade);box-shadow:inset 0 -2px var(--mint)}
 :focus-visible{outline:3px solid var(--gold);outline-offset:-3px}button:disabled{opacity:.5;cursor:default}
 #back{min-height:48px;background:var(--blade);box-shadow:inset 0 -2px var(--mint);color:var(--mint)}
 #account{margin-left:auto;color:var(--mint);background:#14383166;font-size:.9em;overflow-wrap:anywhere}
@@ -209,6 +210,7 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <p id="notice" role="status"></p><section>
 <nav><select id="map" aria-label="Map"><option value="">All maps</option>${options(maps)}</select>
 <select id="mode" aria-label="Mode"><option value="">All modes</option>${options(modes)}</select>
+<select id="squad" aria-label="Squad Size" hidden>${squadOptions}</select>
 <button id="quick" class="primary">Quick Play →</button><button id="create">Create server</button></nav>
 <div class="bar"><h2>Public servers</h2><button id="refresh">Refresh</button></div>
 <div id="list">Finding servers…</div></section>
@@ -218,10 +220,11 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <div class="bar"><h2>Create server</h2><button type="button" aria-label="Cancel">×</button></div>
 <fieldset><legend>Map</legend>${Object.entries(maps).map(([id,name])=>`<label><input type="radio" name="map" value="${id}"><canvas width="280" height="160"></canvas>${name}</label>`).join("")}</fieldset>
 <div class="grid"><label>Mode<select name="mode">${options(modes)}</select></label>
+<label id="squad-label" hidden>Squad Size<select id="size">${squadOptions}</select></label>
 <label>Player cap<input name="maxPlayers" type="number" required min="2" max="24" value="12"></label>
 <label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Unlisted · link only</option><option value="public">Public</option></select></label>
 <label>Voice<select name="voiceMode"><option value="team">Team</option><option value="all">Open</option><option value="off">Off</option></select></label></div>
-<div class="grid">${rulesForm({},99)}</div>
+<div id="rules" class="grid">${rulesForm({},99)}</div>
 <label>Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
 <p class="warning" role="alert"></p><button class="primary">Create &amp; join</button>
 </form></dialog>
@@ -268,7 +271,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     const {map,mode}=filters();
     list.replaceChildren();
     for (const room of rooms) {
-      if ((map && room.map!==map) || (mode && room.mode!==mode)) continue;
+      if ((map && room.map!==map) || (mode && room.mode!==mode) ||
+          (isBattle(mode) && room.squadSize!==Number($("#squad").value))) continue;
       const row=document.createElement("div");
       row.className="row";
       row.innerHTML="<div><b></b><small></small></div><span></span><output></output><button>Join</button>";
@@ -348,14 +352,35 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       } else (dialog?.open?dialog.querySelector(".warning"):notice).textContent=e.message;
     } finally { busy=false; }
   }
+  function formRules(mode) {
+    const rules=readRules(form);
+    if (isBattle(mode)) {
+      rules.squadSize=Number((setup.open?$("#size"):$("#squad")).value);
+      delete rules.friendlyFire; delete rules.target; delete rules.respawn;
+      rules.botCount="auto";
+    } else if (rules.botCount>playerCap(fields.map.value,mode)-1) rules.botCount="auto";
+    return rules;
+  }
   function modeChanged() {
-    const br=fields.mode.value==="br";
-    fields.maxPlayers.min=br?50:2;
-    fields.maxPlayers.max=br?100:24;
-    fields.maxPlayers.value=Math.max(br?50:12,Number(readRules(form).botCount)+1||0);
-    fields.voiceMode.value=br || fields.mode.value==="ffa"?"all":"team";
+    const mode=fields.mode.value, br=isBattle(mode), rules=readRules(form);
+    $("#squad-label").hidden=!br;
+    $("#size").value=filters().mode===mode?$("#squad").value:defaultSquad(mode);
+    fields.maxPlayers.min=br?40:2;
+    fields.maxPlayers.max=playerCap(fields.map.value,mode);
+    fields.maxPlayers.value=br?Math.max(40,Number(rules.botCount)+1||defaultCount(mode)):Math.min(+fields.maxPlayers.max,Math.max(12,Number(rules.botCount)+1||0));
+    fields.voiceMode.value=mode==="ffa" || br && $("#size").value==="1"?"all":"team";
+    if (br) rules.minutes=mode==="resurgence"?4:10;
+    $("#rules").innerHTML=rulesForm(rules,fields.maxPlayers.max-1,mode);
+    if (br) form.querySelector('[data-rule="botCount"]').parentElement.hidden=true;
   }
   fields.mode.onchange=modeChanged;
+  for (const map of ui.querySelectorAll("input[name=map]")) map.onchange=()=>{
+    if (isBattle(fields.mode.value)) return;
+    const cap=playerCap(fields.map.value,fields.mode.value);
+    fields.maxPlayers.max=cap;
+    fields.maxPlayers.value=Math.min(cap,Number(fields.maxPlayers.value));
+    $("#rules").innerHTML=rulesForm(readRules(form),cap-1,fields.mode.value);
+  };
   fields.visibility.onchange=()=>{
     fields.passcode.disabled=fields.visibility.value!=="private";
     if (fields.passcode.disabled) fields.passcode.value="";
@@ -374,12 +399,18 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:readRules(form),botFill:readRules(form).difficulty!=="off"});
+    enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:formRules(fields.mode.value),botFill:readRules(form).difficulty!=="off"});
   };
   $("#back").onclick=()=>{host.hidden=true; onBack();};
-  $("#quick").onclick=()=>enter("quickplay",{...filters(),pings,rules:readRules(form)});
+  $("#quick").onclick=()=>enter("quickplay",{...filters(),pings,rules:formRules(filters().mode)});
   $("#refresh").onclick=refresh;
-  $("#map").onchange=$("#mode").onchange=render;
+  $("#map").onchange=$("#squad").onchange=render;
+  $("#mode").onchange=()=>{
+    const mode=filters().mode;
+    $("#squad").hidden=!isBattle(mode);
+    $("#squad").value=defaultSquad(mode);
+    render();
+  };
   $("#chat").onclick=()=>inviteChat();
   async function copy(link) {
     try { await win.navigator.clipboard.writeText(link); notice.textContent="Link copied."; }
@@ -401,8 +432,12 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     invite:inviteChat,
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
-    hide(){host.hidden=true;},show(rules){
+    hide(){host.hidden=true;},show(rules,mode){
       if (rules) {
+        $("#mode").value=mode??"";
+        $("#mode").onchange();
+        if (rules.squadSize) $("#squad").value=rules.squadSize;
+        $("#rules").innerHTML=rulesForm(rules,99,mode);
         for (const field of form.querySelectorAll("[data-rule]")) field.value=String(rules[field.dataset.rule]);
       }
       host.hidden=false; void refresh();

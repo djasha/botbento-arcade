@@ -4,7 +4,8 @@
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
 import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
-import { matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
+import { createBattle, squadOf, landing, WIPE_XP } from "./battle.js";
+import { isBattle, matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
 import { createBrain, SKILLS } from "./bots.js";
 
 export const TICK = 1 / 120;
@@ -13,6 +14,8 @@ export const MODES = {
   tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 75 eliminations.", teams: true, size: 12, seconds: 600, goal: 75 },
   ffa: { id: "ffa", name: "Free-for-All", short: "FFA", note: "8 players. First to 30.", teams: false, size: 8, seconds: 480, goal: 30 },
   hardpoint: { id: "hardpoint", name: "Hardpoint", short: "HP", note: "6v6. Hold the moving zone to 200.", teams: true, size: 12, seconds: 480, goal: 200 },
+  br: { id: "br", name: "Battle Royale", short: "BR", note: "One life. Last squad standing.", teams: true, size: 50, seconds: 600, goal: 1 },
+  resurgence: { id: "resurgence", name: "Resurgence BR", short: "Resurgence", note: "Stay alive to bring your squad back.", teams: true, size: 48, seconds: 240, goal: 1 },
 };
 export const ZONE_SECONDS = 45;
 export const STREAKS = [
@@ -147,15 +150,28 @@ export const createBody = () => ({
   gun: 0, wait: 0, swap: 0, firing: 0, throwing: 0, melee: 0, reloading: false, overclock: 0, mantle: 0, mantleFor: 0, grab: null, air: 0, leap: 0, glide: 0, down: false, hop: false,
 });
 
-export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, capacity, size, seconds, goal, player = {}, roster, swapSides = false, passive = false, online = false, first = 0 } = {}) {
+export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, squadSize, capacity, size, seconds, goal, player = {}, roster, swapSides = false, passive = false, online = false, first = 0 } = {}) {
   const rules = MODES[mode] ?? MODES.tdm, { collision: col, nav, manifest } = world, rng = random(seed), terms = matchTerms(custom,mode,{...rules}), skill = SKILLS[custom?.difficulty ?? difficulty] ?? SKILLS.standard;
+  const br=isBattle(mode);
+  if (br && [1,2,3,4].includes(squadSize)) terms.squadSize=squadSize;
+  const seats=br ? new Map() : null;
   const list = [], events = [], frags = [], strikes = [], mannequins = manifest.mannequins.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw * Math.PI / 180, head: true, hit: 0 }));
   const state = {
-    mode: rules.id, rules, terms, tick: 0, time: 0, seconds: seconds ?? (terms.minutes===0?Infinity:terms.seconds), goal: goal ?? terms.goal, score: [0, 0], finished: false, winner: -1,
+    mode: rules.id, rules, terms, br, squadSize: terms.squadSize, tick: 0, time: 0, seconds: seconds ?? (!br && terms.minutes===0?Infinity:terms.seconds), goal: goal ?? terms.goal, score: [0, 0], finished: false, winner: -1,
     zone: 0, zoneLeft: ZONE_SECONDS, owner: -1, contested: false, sides: [0, 0], first: false, list, events, frags, strikes, mannequins, passive, damageTaken: 0,
   };
   const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
 
+  const battle = br && !online && createBattle(mode,list,terms.squadSize,state.seconds,1/TICK,Math.hypot(...manifest.size)/2,{
+    local:true, spawn, gas:(p,hp)=>hurt(p,p,hp,"gas"),
+    cut:(p,seconds)=>emit("redeployCut",{id:p.id,seconds}),
+    disable:()=>emit("resurgenceDisabled",{}),
+    wipe(killer,victim) {
+      emit("squadWipe",{id:killer.id,team:killer.team,target:victim.team,points:WIPE_XP});
+      for (const p of list) if (p.team===killer.team) award(p,WIPE_XP,"Squad wipe");
+    },
+  });
+  if (battle) state.ring=battle.ring;
   // Combatants -----------------------------------------------------------
   function arm(p, loadout) {
     p.loadout = cleanLoadout(loadout);
@@ -176,17 +192,17 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   });
   function combatant(id, o) {
     const p = {
-      ...createBody(), id, name: o.name, team: rules.teams ? o.team : id, bot: o.bot, hp: 100, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
+      ...createBody(), id, name: o.name, team: battle ? squadOf(list.length,terms.squadSize) : rules.teams ? o.team : id, bot: o.bot, hp: 0, redeployAt: 0, eliminated: false, alive: false, respawn: 0, shield: 0, hurt: 99, hurtFrom: null, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0,
       next: 0, reload: 0, reloadFor: 0, shells: 0, burst: 0, trigger: false, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, cook: false, stab: false,
       uav: 0, waiting: false, react: 0, warned: 0, rival: -1, banked: [0, 0, 0], ping: 0, noise: 0, held: 0, ledger: new Map(), brain: null, killer: null,
     };
-    arm(p, o.loadout); list.push(p); return p;
+    arm(p, o.loadout); seats?.set(id,p); list.push(p); return p;
   }
-  const count = clamp(capacity??((custom?.difficulty??difficulty)==="off"?1:terms.botCount==="auto"?size??rules.size:terms.botCount+1), 1, 24), base = Math.floor(rng() * NAMES.length);
-  if (roster) roster.forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
+  const count = battle ? clamp(Math.trunc(capacity??size??(terms.botCount==="auto"?rules.size:terms.botCount+1)),40,100) : clamp(capacity??((custom?.difficulty??difficulty)==="off"?1:terms.botCount==="auto"?size??rules.size:terms.botCount+1), 1, 24), base = Math.floor(rng() * NAMES.length);
+  if (roster) roster.slice(0,100).forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
   else for (let i = 0; i < count; i++) {
     const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i + base * 4) % LOADS.length];
-    combatant(first + i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length], team: (i + Number(swapSides)) % 2, bot: !human,
+    combatant(first + i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length]+(i>=NAMES.length?i:""), team: (i + Number(swapSides)) % 2, bot: !human,
       loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: SECONDARIES[(i + base) % SECONDARIES.length], builds: { [g]: { optic, underbarrel: under } } } });
   }
   for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
@@ -232,9 +248,20 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     let best = -1; for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, v = (open[i] * 2 + open[(i + 1) % N] + open[(i + N - 1) % N]) * (.65 + .35 * Math.cos(a - center)); if (v > best) { best = v; yaw = wrap(a); } }
     views.set(s, yaw); return yaw;
   }
-  function spawn(p) {
-    const s = spawnPoint(p); used.set(s, state.time);
-    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
+  function spawn(p,anchor) {
+    let s;
+    if (battle) {
+      // A dispersed, deterministic starting point per squad. Subsequent
+      // drops search the reachable navmesh around a living teammate.
+      const nodes=nav.nodes, lead=anchor??nodes[(p.team*137+base)%nodes.length];
+      const n=landing(nodes,list,state.ring,lead)??lead;
+      s=[n.x,n.y,n.z];
+    } else {
+      s=online && br ? pools.ffa[0] : spawnPoint(p);
+      used.set(s,state.time);
+    }
+    if (p.nextLoadout) { arm(p,p.nextLoadout); p.nextLoadout=null; }
+    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: br ? Math.atan2(s[0],s[2]) : facing(s), redeployAt:0, eliminated:false, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
       gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
@@ -244,7 +271,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   // Damage ---------------------------------------------------------------
   function hurt(victim, attacker, amount, how, zone = "upper", at) {
     if (!victim.alive || victim.shield > 0 && attacker !== victim || state.finished) return;
-    if (passive || terms.headshots && zone!=="head") return;
+    if (passive || br && victim!==attacker && !enemies(victim,attacker) || terms.headshots && zone!=="head" && how!=="gas") return;
     victim.engaged=attacker.engaged=true;
     victim.hp -= amount; victim.hurt = 0;
     if (attacker !== victim) { victim.ledger.set(attacker.id, state.time); attacker.hits++; victim.brain?.alarm(attacker); }
@@ -256,16 +283,18 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const self = attacker === victim, head = zone === "head", revenge = attacker.rival === victim.id;
     if (!self && enemies(victim,attacker)) { attacker.kills++; attacker.streak++; attacker.best = Math.max(attacker.best, attacker.streak); victim.rival = attacker.id; if (revenge) attacker.rival = -1; }
     emit("kill", { id: attacker.id, target: victim.id, weapon: how, zone, head, self, revenge, streak: attacker.streak, far: Math.hypot(victim.x - attacker.x, victim.y - attacker.y, victim.z - attacker.z), air: !attacker.grounded || attacker.slide > 0,
-      first: !self && !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
+      slide: attacker.slide>0, first: !self && !state.first, vx: victim.vx, vz: victim.vz, fx: attacker.x, fz: attacker.z });
+    if (battle) battle.death(victim,attacker,state.tick);
     if (self || !enemies(victim,attacker)) return;
+    if (battle) battle.reduce(attacker,4,state.tick);
     state.first = true;
     if (head) attacker.heads++;
     award(attacker, head ? 125 : 100, head ? "Headshot" : "Elimination");
-    for (const [id, t] of victim.ledger) { const a = byId(id); if (a && a !== attacker && state.time - t < 8) { a.assists++; award(a, 40, "Assist"); } }
+    for (const [id, t] of victim.ledger) { const a = byId(id); if (a && a !== attacker && state.time - t < 8) { a.assists++; award(a, 40, "Assist"); if (battle) battle.reduce(a,2,state.tick); } }
     if (rules.id === "tdm") state.score[attacker.team]++;
     if (terms.abilities) STREAKS.forEach((s, i) => { if (attacker.streak === s.need) { attacker.banked[i]++; emit("streak", { id: attacker.id, streak: s.id, index: i }); } });
   }
-  const byId = id => list[id]?.id === id ? list[id] : list.find(p => p.id === id);
+  const byId = id => seats ? seats.get(id) : list[id]?.id === id ? list[id] : list.find(p => p.id === id);
 
   // Body: a head sphere, an upper-body capsule from hips to shoulders with the
   // arms, and a lower-body capsule. All three follow the stance.
@@ -420,7 +449,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function toss(p) {
     p.frags--; const a = aimOf(p), up = a.dy + 0.12, l = Math.hypot(a.dx, up, a.dz);
-    frags.push({ utility: p.utility, id: state.tick * 32 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
+    frags.push({ utility: p.utility, id: state.tick * 128 + p.id, owner: p.id, x: a.x + a.dx * 0.3, y: a.y - 0.05, z: a.z + a.dz * 0.3, vx: a.dx / l * FRAG.speed + p.vx * 0.5, vy: up / l * FRAG.speed + FRAG.lift * 0.3, vz: a.dz / l * FRAG.speed + p.vz * 0.5, fuse: FRAG.fuse, spin: rng() * 6, rest: false });
     const f = frags.at(-1); emit("toss", { id: p.id, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
   }
   function stab(p) {
@@ -451,12 +480,41 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   const move = createMover(world, { emit, fall: (p, damage) => hurt(p, p, damage, "fall") });
   // Combatants never share a spot. The push is split between both of them.
+  function push(p,x,z) {
+    if (p.driven || p.mantle>0) return;
+    const r=col.shift(p,x,z,.36,p.grounded?.46:.3);
+    if (r) { p.x=r.x; p.z=r.z; }
+  }
+  function repel(a,b) {
+    if (Math.abs(a.y-b.y)>1.4) return;
+    const dx=b.x-a.x, dz=b.z-a.z, d=dx*dx+dz*dz;
+    if (d>.42 || d<1e-8) return;
+    const l=Math.sqrt(d), k=(.648-l)*(a.driven || b.driven?1:.5)/l;
+    push(a,a.x-dx*k,a.z-dz*k);
+    push(b,b.x+dx*k,b.z+dz*k);
+  }
+  // One linked list per two-metre cell. Insert after checking the prior
+  // occupants so every nearby pair is processed once without a pair list.
+  const stride=Math.ceil(manifest.size[0]/2)+4;
+  const heads=battle && new Int16Array(stride*(Math.ceil(manifest.size[1]/2)+4));
+  const links=battle && new Int16Array(100);
   function separate() {
-    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const a = list[i], b = list[j]; if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 1.4) continue;
-      const dx = b.x - a.x, dz = b.z - a.z, d = dx * dx + dz * dz; if (d > 0.42 || d < 1e-8) continue;
-      const l = Math.sqrt(d), k = (0.648 - l) * (a.driven || b.driven ? 1 : 0.5) / l;
-      for (const [p, way] of [[a, -1], [b, 1]]) { if (p.driven) continue; const r = p.mantle > 0 ? null : col.shift(p, p.x + dx * k * way, p.z + dz * k * way, 0.36, p.grounded ? 0.46 : 0.3); if (r) { p.x = r.x; p.z = r.z; } }
+    if (!battle) {
+      for (let i=0;i<list.length;i++) if (list[i].alive)
+        for (let j=i+1;j<list.length;j++) if (list[j].alive) repel(list[i],list[j]);
+      return;
+    }
+    heads.fill(-1);
+    for (let i=0;i<list.length;i++) {
+      const p=list[i];
+      if (!p.alive) continue;
+      const x=Math.floor((p.x+manifest.size[0]/2)/2)+2;
+      const z=Math.floor((p.z+manifest.size[1]/2)/2)+2;
+      const cell=x+z*stride;
+      for (let row=-stride;row<=stride;row+=stride) for (let col=-1;col<=1;col++)
+        for (let j=heads[cell+row+col];j>=0;j=links[j]) repel(list[j],p);
+      links[i]=heads[cell];
+      heads[cell]=i;
     }
   }
   function blast(owner, x, y, z, radius, inner, damage, how) {
@@ -512,6 +570,14 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   const inZone = (p, h) => (p.x - h.p[0]) ** 2 + (p.z - h.p[2]) ** 2 < h.r * h.r && p.y - h.p[1] < 2.6 && p.y - h.p[1] > -1.2;
   function judge() {
+    if (battle) {
+      const last=battle.resolve(state.tick);
+      if (last===undefined) return;
+      state.winner=last;
+      state.finished=true;
+      emit("end",{winner:state.winner});
+      return;
+    }
     const lead = rules.teams ? Math.max(...state.score) : Math.max(...list.map(p => p.kills));
     if (state.time < state.seconds - 1e-9 && lead < state.goal) return;
     state.finished = true;
@@ -522,9 +588,11 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
 
   const idle = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 };
   /** Advance one tick. `commands` maps combatant id to a command for humans. */
-  function step(commands = {}) {
+  const noCommands={};
+  function step(commands = noCommands) {
     if (state.finished) return state;
     const dt = TICK; state.tick++; state.time = state.tick * TICK;
+    if (battle) battle.clock(state.tick);
     for (const p of list) if (!p.remote && live(p, dt) && !p.driven) act(p, commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle), dt);
     if (!online) separate(); projectiles(dt); if (!online) { objective(dt); judge(); }
     return state;
@@ -532,7 +600,11 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   /** Timers on the match clock. Returns whether the combatant is up. */
   function live(p, dt) {
     p.uav = Math.max(0, p.uav - dt); p.overclock = Math.max(0, p.overclock - dt); p.ping = Math.max(0, p.ping - dt); p.noise = Math.max(0, p.noise - dt); p.react = Math.max(0, p.react - dt);
-    if (!p.alive) { p.respawn -= dt; if (p.respawn <= 0 && !p.waiting && !online) { if (p.nextLoadout) { arm(p, p.nextLoadout); p.nextLoadout = null; } spawn(p); } return false; }
+    if (!p.alive) {
+      if (battle) p.respawn=Math.max(0,(p.redeployAt-state.tick)*TICK);
+      else if ((p.respawn-=dt)<=0 && !p.waiting && !online) spawn(p);
+      return false;
+    }
     p.shield = Math.max(0, p.shield - dt); p.hurt += dt;
     if (terms.regen && p.hurt > 4.5 && p.hp < terms.health && !online) p.hp = Math.min(terms.health, p.hp + 25 * dt);
     return true;
@@ -549,14 +621,29 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     p.driven = human; p.bot = !human; p.brain = human ? null : createBrain(p, state, world, skill, rng);
   }
   for (const p of list) spawn(p);
+  if (battle) battle.count();
   events.length = 0;
   /** Enemies a viewer may see on radar: UAV sweeps and unsuppressed fire. */
-  function radar(p) {
-    const swept = list.some(a => a.uav > 0 && !enemies(p, a));
-    return list.filter(e => e.alive && enemies(p, e) && (e.ping > 0 || swept && !e.guns[e.gun].stats.quiet));
+  function radar(p,out=[]) {
+    out.length=0;
+    let swept=false;
+    for (const a of list) if (a.uav>0 && a.team===p.team) { swept=true; break; }
+    for (const e of list) if (e.alive && enemies(p,e) && (e.ping>0 || swept && !e.guns[e.gun].stats.quiet)) out.push(e);
+    return out;
   }
-  function ranking() { return [...list].sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id); }
+  const compare=(a,b)=>b.score-a.score || b.kills-a.kills || a.deaths-b.deaths || a.id-b.id;
+  function ranking(out=[]) {
+    for (let i=0;i<list.length;i++) out[i]=list[i];
+    out.length=list.length;
+    return out.sort(compare);
+  }
+  function drain(out=[]) {
+    for (let i=0;i<events.length;i++) out[i]=events[i];
+    out.length=events.length;
+    events.length=0;
+    return out;
+  }
   return Object.assign(state, { step, spawn, arm, equip, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, seed,
-    remaining: () => Math.max(0, state.seconds - state.time), drain: () => events.splice(0) });
+    remaining: () => Math.max(0, state.seconds - state.time), drain });
 }
 export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };

@@ -2,6 +2,7 @@
 // maths, shared by the lobby, the profile and the end-of-match screen.
 import { WEAPONS } from "./weapons.js";
 
+export const ACHIEVEMENT_XP = 250;
 export const STATS = ["kills", "deaths", "wins", "matches", "best", "heads", "melee", "frags", "far", "air", "revenge", "hold", "orbital", "assists", "ar", "smg", "sg", "mk", "side"];
 // Each achievement is one counter and one goal, so progress is always visible.
 export const ACHIEVEMENTS = [
@@ -68,16 +69,27 @@ export const earned = stats => ACHIEVEMENTS.filter(a => progress(a, stats) >= 1)
 export const unlocked = (camo, stats) => { const c = CAMOS.find(c => c.id === camo); if (!c) return false; const a = c.need && ACHIEVEMENTS.find(a => a.id === c.need); return !a || progress(a, stats) >= 1; };
 
 /** Counts one player's match from simulation events. Feed every event once. */
-export function createTally(id) {
+export function createTally(id,career,notify) {
+  const seen=new Set(career?.achievements);
+  function check() {
+    for (const a of ACHIEVEMENTS) {
+      if (seen.has(a.id)) continue;
+      const prev=career.stats[a.stat]??0;
+      if ((a.stat==="best"?Math.max(prev,t.best):prev+t[a.stat])>=a.goal) {
+        seen.add(a.id); notify(a.id);
+      }
+    }
+  }
   const t = Object.fromEntries(STATS.map(k => [k, 0]));
   return {
     stats: t,
     event(e) {
       if (e.type === "kill" && e.id === id && !e.self) {
-        t.kills++; if (e.head) t.heads++; if (e.far > 35) t.far++; if (e.air) t.air++; if (e.revenge) t.revenge++; t.best = Math.max(t.best, e.streak ?? 0);
+        t.kills++; if (e.head) t.heads++; if (e.long || e.far > 35) t.far++; if (e.air) t.air++; if (e.revenge) t.revenge++; t.best = Math.max(t.best, e.streak ?? 0);
         if (e.weapon === "melee") t.melee++; else if (e.weapon === "frag") t.frags++; else if (e.weapon === "orbital") t.orbital++; else if (WEAPONS[e.weapon]) t[WEAPONS[e.weapon].class]++;
       } else if (e.type === "kill" && e.target === id) t.deaths++;
       else if (e.type === "score" && e.id === id) { if (e.reason === "Holding") t.hold++; else if (e.reason === "Assist") t.assists++; }
+      if (notify && e.id===id && (e.type==="kill" || e.type==="score")) check();
     },
   };
 }

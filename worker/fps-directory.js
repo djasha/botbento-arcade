@@ -1,11 +1,9 @@
-import { playerCap } from "../src/games/blockzero/maps/catalog.js";
-import { FPS_MAPS as maps } from "./fps-protocol.js";
-import { cleanRules } from "../src/games/blockzero/rules.js";
+import { playerCap, isBattle, defaultSquad, defaultCount, cleanRules } from "../src/games/blockzero/rules.js";
+import { FPS_MAPS as maps, FPS_MODES as modes } from "./fps-protocol.js";
 import { defaultVisibility } from "../src/games/blockzero/privacy.js";
 import { readFpsJson } from "./fps-profile.js";
 
 const regions=["wnam","enam","weur","eeur","apac","me"];
-const modes=["tdm","ffa","hardpoint","domination","br"];
 const lifetime=60000;
 const randomId=()=>crypto.randomUUID().replaceAll("-","");
 const error=(error,status=422)=>Response.json({error},{status});
@@ -33,7 +31,7 @@ async function hashPasscode(passcode,salt) {
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
 }
 function view({roomId,map,mode,region,maxPlayers,rules,botFill,voiceMode,visibility,humanCount,botCount,closed,reserved,hash}) {
-  return {roomId,map,mode,region,maxPlayers,rules,botFill,voiceMode,visibility,humanCount,botCount,closed,
+  return {roomId,map,mode,region,maxPlayers,rules,...(isBattle(mode) && {squadSize:rules.squadSize??defaultSquad(mode)}),botFill,voiceMode,visibility,humanCount,botCount,closed,
     hasPasscode:!!hash,open:!closed && humanCount+reserved<maxPlayers};
 }
 function invite(room,status=200) {
@@ -133,6 +131,11 @@ export class FpsDirectory {
       if (![humanCount,botCount,reserved].every(n=>Number.isInteger(n) && n>=0 && n<=room.maxPlayers) ||
           typeof closed!=="boolean") return error("Invalid occupancy");
       if (!maps.includes(data.map) || !modes.includes(data.mode) || room.maxPlayers>playerCap(data.map,data.mode)) return error("Invalid rotation");
+      if (isBattle(data.mode)) {
+        const squadSize=data.squadSize??room.rules.squadSize??defaultSquad(data.mode);
+        if (!cleanRules({squadSize})) return error("Invalid squad size");
+        room.rules.squadSize=squadSize;
+      } else delete room.rules.squadSize;
       room.map=data.map; room.mode=data.mode;
       if (data.difficulty!==undefined && cleanRules({difficulty:data.difficulty}) && typeof data.botFill==="boolean") {
         room.rules.difficulty=data.difficulty;
@@ -148,18 +151,24 @@ export class FpsDirectory {
     const region=data.region??request.headers.get("X-Fps-Region")??"weur";
     const {map="testsite",mode="tdm"}=data;
     if (!maps.includes(map) || !modes.includes(mode) || !regions.includes(region)) return error("Invalid destination");
+    const rules=cleanRules(data.rules), battle=isBattle(mode);
+    if (!rules) return error("Invalid rules");
+    if (battle) {
+      const squadSize=data.squadSize??rules.squadSize??defaultSquad(mode);
+      if (!cleanRules({squadSize})) return error("Invalid squad size");
+      rules.squadSize=squadSize;
+      delete rules.friendlyFire;
+    }
     if (quick) {
-      const wanted=cleanRules(data.rules);
-      if (!wanted) return error("Invalid rules");
+      const wanted=rules;
       const best=choose(this.publicRooms().filter(room=>Object.entries(wanted).every(([k,v])=>room.rules?.[k]===v)),data,region);
       if (best) return invite(best);
     }
-    const {name="Block Zero",maxPlayers=mode==="br"?100:Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
-      voiceMode=["br","ffa"].includes(mode)?"all":"team",visibility=quick?"public":defaultVisibility(privacy?.defaultRoomJoin)}=quick?{}:data;
-    const rules=cleanRules(data.rules);
-    if (!rules || rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
+    const {name="Block Zero",maxPlayers=battle?(Number(rules.botCount)+1||defaultCount(mode)):Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
+      voiceMode=mode==="ffa" || battle && rules.squadSize===1?"all":"team",visibility=quick?"public":defaultVisibility(privacy?.defaultRoomJoin)}=quick?{}:data;
+    if (rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||
-        !Number.isInteger(maxPlayers) || maxPlayers<2 || maxPlayers>playerCap(map,mode) ||
+        !Number.isInteger(maxPlayers) || maxPlayers<(battle?40:2) || maxPlayers>playerCap(map,mode) ||
         typeof botFill!=="boolean" || !["team","all","off"].includes(voiceMode) ||
         !["public","open","private"].includes(visibility) || (passcode && visibility!=="private"))
       return error("Invalid settings. Passcodes require a private room.");

@@ -130,7 +130,7 @@ export function viewStream(emit) {
 export function fpsMatchCard({roomId,map,mode,voiceMode="team"}) {
   if (typeof roomId!=="string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(roomId) ||
       !arenas.includes(map) ||
-      !["tdm","ffa","domination","hardpoint","br"].includes(mode) ||
+      !["tdm","ffa","domination","hardpoint","br","resurgence"].includes(mode) ||
       !["off","team","all"].includes(voiceMode)) throw new TypeError("Invalid match");
   const base="https://arcade.botbento.com/blockzero.html#";
   const params=roomId+"&map="+map+"&mode="+mode;

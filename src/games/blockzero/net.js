@@ -1,4 +1,4 @@
-import { readRotation, rotationPacket } from "./rules.js";
+import { isBattle, defaultCount, readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
 import { FINAL, MAX_ATTEMPTS, createLineMonitor, retryDelay } from "./netlink.js";
 import { FpsRoom, maps, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
@@ -157,10 +157,10 @@ export function createFpsNetClient({
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onConnection=noop,onPredictedHit=noop,random=Math.random,
-  WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers,manualTicks=false
+  WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers,rules,squadSize=rules?.squadSize,manualTicks=false
 }={}) {
   ({room,spectate}=fpsDestination(hash,room,spectate));
-  if (!Object.hasOwn(maps,map) || !Object.hasOwn({tdm:1,ffa:1,hardpoint:1,domination:1,br:1},mode))
+  if (!Object.hasOwn(maps,map) || !wire.FPS_MODES.includes(mode))
     throw new TypeError("Invalid map or mode");
   let path="/v1/fps/"+map+"/"+mode+"/"+room, rotation=null;
   if (!wire.validOperator(operatorId)) throw new TypeError("Invalid operator");
@@ -281,7 +281,7 @@ export function createFpsNetClient({
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
       stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
       rotation=null; mode=msg.mode; spectate=!msg.playerId;
-      if (msg.team) team=msg.team;
+      team=isBattle(mode)?0:msg.team;
       line.restart();
       // The directory knows a managed room by its current map. Any other room
       // keeps the address it was opened with.
@@ -328,7 +328,7 @@ export function createFpsNetClient({
         } else if (local) prediction.reconcile(local,msg.ackSeq,self);
         lastDeath=self.deaths;
       }
-      if (self && !self.hp && mode==="br" && !spectate) { spectate=true; clearInterval(inputTimer); state("spectating"); }
+      if (self && !self.hp && isBattle(mode) && !msg.ring?.waitTicks && !spectate) { spectate=true; clearInterval(inputTimer); state("spectating"); }
       onSnapshot(msg);
     } else if (msg.type===wire.MSG_S2C_EVENT) {
       if (msg.event===wire.EVENTS.ROSTER_UPDATE && welcome) {
@@ -372,14 +372,15 @@ export function createFpsNetClient({
         if (ticket) protocols.push("ticket."+ticket);
         if (access) protocols.push("access."+access);
         socket=protocols.length>1?new WebSocketImpl(address,protocols):new WebSocketImpl(address);
-      } else socket=localSocket(path,{map,mode,room,targetPlayers,maxPlayers,voiceMode});
+      } else socket=localSocket(path,{map,mode,room,targetPlayers,maxPlayers,voiceMode,rules,squadSize});
     } catch { retry(); return; }
     const current=socket;
     socket.binaryType="arraybuffer";
     socket.onopen=()=>{
       if (stopped || current!==socket) return;
       socket.send(wire.encodePacket(token?{type:wire.MSG_C2S_RESUME,resumeToken:token}:
-        {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
+        {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate,
+          ...(isBattle(mode) && squadSize && {squadSize,combatants:targetPlayers??(Number(rules?.botCount)+1||maxPlayers||defaultCount(mode))})}));
     };
     socket.onmessage=e=>{ if (current===socket && !stopped) receive(e.data); };
     socket.onclose=e=>{ if (current===socket) retry(e.code); };

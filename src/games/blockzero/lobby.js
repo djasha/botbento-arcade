@@ -6,8 +6,8 @@ import { owns, resetSettings } from "./profile.js";
 import { privacyFields } from "./privacy.js";
 import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
-import { CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
-import { screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
+import { ACHIEVEMENT_XP, CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
+import { isBattle, squads, defaultSquad, screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
 import { crest } from "./brand.js";
@@ -70,12 +70,21 @@ function attachmentCard(weapon, key, build) {
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
+  let filter="all", battleCount="auto", squadSize;
   let confirmUntil=0, rulesOpen=false, toastTimer;
   const controlsRoot=()=>rulesOpen?el.querySelector(".rule-dialog")??el:el;
   function matchRules() {
     const {difficulty,botCount}=settings();
-    return {...Object.fromEntries(Object.entries(choices).map(([key,values])=>[key,values[0]])),
+    const rules={...Object.fromEntries(Object.entries(choices).map(([key,values])=>[key,values[0]])),
       target:75,...state.rules,difficulty,botCount};
+    if (isBattle(state.mode)) {
+      rules.difficulty=difficulty==="off"?"standard":difficulty;
+      rules.squadSize=squadSize??defaultSquad(state.mode);
+      rules.minutes=state.rules.minutes || MODES[state.mode].seconds/60;
+      rules.botCount=battleCount;
+      delete rules.friendlyFire; delete rules.respawn; delete rules.target;
+    }
+    return rules;
   }
   let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held="", repeat=0;
   el.addEventListener("change",e=>{
@@ -83,6 +92,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     state.rules=readRules(el);
     const {difficulty,botCount}=state.rules;
     if (state.rules.weapons==="knives") el.querySelector('[data-rule="headshots"]').value="false";
+    if (rulesOpen && isBattle(state.mode)) {
+      battleCount=botCount; settings().difficulty=difficulty;
+      changed(); return;
+    }
     if (difficulty!==settings().difficulty || botCount!==settings().botCount) {
       Object.assign(settings(),{difficulty,botCount});
       changed();
@@ -133,9 +146,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local", rules=matchRules();
     const {goal}=matchTerms(rules,state.mode,MODES[state.mode]);
-    const summary=["Match Rules",rules.minutes?rules.minutes+"m":"Unlimited",
+    const battle=isBattle(state.mode);
+    const summary=battle?["Match Rules",rules.minutes+"m",(rules.botCount==="auto"?MODES[state.mode].size:rules.botCount+1)+" combatants"]:["Match Rules",rules.minutes?rules.minutes+"m":"Unlimited",
       goal+(state.mode==="hardpoint"?" pts":" Kills"),rules.botCount==="auto"?"Auto":rules.botCount+" bots"];
-    const bots=cycle("difficulty","Bots",options(["off","beginner","standard","hardened","expert"]),rules.difficulty,v=>{
+    const bots=cycle("difficulty","Bots",options(battle?choices.difficulty.filter(d=>d!=="off"):["off","beginner","standard","hardened","expert"]),rules.difficulty,v=>{
       state.rules.difficulty=settings().difficulty=v;
       changed();
     });
@@ -144,28 +158,29 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
+      ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v):""}
       ${bots}
       ${btn("rules",summary.join(" · ")+" ⚙","rules-pill",'aria-haspopup="dialog"')}
       ${local ? "" : `
         <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
           <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
         <div class="bz-invites">${btn("copy",icon("copy")+" Copy invite")}${btn("friend","Invite on BotBento")}</div>
-        ${picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))}
+        ${battle?"":picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))}
         ${btn("servers","Server browser　›","servers")}`}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"):""}</div></section>`;
   }
   function ruleDialog() {
     return `<div class="rule-shade"><section class="panel rule-dialog" role="dialog" aria-modal="true" aria-label="Match Rules">
-      ${setupRules(settings(),matchRules())}${btn("rulesDone","Done","cta")}</section></div>`;
+      ${setupRules(settings(),matchRules(),state.mode)}${btn("rulesDone","Done","cta")}</section></div>`;
   }
   function reward(c,career=false) {
     const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=owns(c.id,profile);
-    const pct=a?progress(a,profile.stats):1;
+    const pct=owned?1:a?progress(a,profile.stats):1;
     const swatch='<canvas aria-hidden="true" class="swatch" width="512" height="128" data-skin="'+c.id+'"></canvas>';
     const detail=a?`<small>${a.note}</small><div class="track"><i class="gain" style="width:${100*pct}%"></i></div>
       <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>"+(c.note??"Standard collection")+"</small>";
-    if(career) return `<div>${swatch}<strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
+    if(career) return `<div class="${owned?"complete":""}">${swatch}<em>+${ACHIEVEMENT_XP} XP</em><strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
     return btn("finish:"+c.id,swatch+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
       `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
   }
@@ -232,10 +247,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function career() {
     const {rank,into,need}=rankOf(profile.xp),s=profile.stats;
+    const rewards=CAMOS.filter(c=>c.need);
+    const count=rewards.reduce((n,c)=>n+Number(owns(c.id,profile)),0);
+    const visible=rewards.filter(c=>filter==="all" || owns(c.id,profile)===(filter==="unlocked"));
     return `<section class="panel career"><div class="crest">${emblem(rank)}<div><small>Rank ${rank} · ${profile.xp} XP</small><h2>${esc(profile.name)}</h2></div></div>
       <div class="track"><i class="gain" style="width:${rank===LEVELS?100:100*into/need}%"></i></div><small>${rank===LEVELS?"Maximum rank":into+" / "+need+" XP to rank "+(rank+1)}</small>
       <div class="numbers">${Object.entries({"K/D":(s.kills/Math.max(s.deaths,1)).toFixed(2),Kills:s.kills,Deaths:s.deaths,Wins:s.wins,Matches:s.matches,Best:s.best}).map(([k,v])=>`<div>${k}<strong>${esc(v)}</strong></div>`).join("")}</div>
-      <div class="stitch"></div><h3>Achievements</h3><div class="finishes">${CAMOS.filter(c=>c.need).map(c=>reward(c,true)).join("")}</div></section>`;
+      <div class="stitch"></div><h3>Achievements <span>${count} / ${rewards.length} UNLOCKED</span></h3>
+      ${tabs("awards",["all","unlocked","in progress"],filter)}<div class="finishes">${visible.map(c=>reward(c,true)).join("") || "<small>"+(count?"All finishes unlocked":"Finish a match to earn Carbon")+"</small>"}</div></section>`;
   }
   function pause() {
     const operator=cycle("look","Default character",looks.map(l=>typeof l==="string"?choice(l):l),profile.look,v=>profile.look=v);
@@ -315,7 +334,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
           break;
         }
         confirmUntil=0;
-        if (id==="all") state.rules={};
+        if (id==="all") { state.rules={}; battleCount="auto"; squadSize=undefined; }
         profile.settings=resetSettings(profile.settings,id==="controls");changed();
         status(id==="all"?"All settings restored":"Controls restored");
         break;
@@ -345,8 +364,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "finish":
         if(!owns(id,profile)) return;
         profile.loadout.camos[profile.loadout[slot]]=id; changed(true); break;
+      case "awards": filter=id; break;
       case "group": group=id; break;
-      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
+      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team","squadSize"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "rules": rulesOpen=true; break;
@@ -355,9 +375,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "copy": return copy();
       case "fullscreen": return on.fullscreen();
       case "friend": return copy(true);
-      case "servers": return on.servers({setup:matchRules()});
+      case "servers": return on.servers({setup:matchRules(),setupMode:mode});
       case "invite": case "watch": case "call": return on.share(action);
-      case "online": return on.online({mode,map,room,team:state.team,rules:matchRules()});
+      case "online": return on.online({mode,map,room,team:isBattle(mode)?0:state.team,rules:matchRules()});
       case "play": return on.play({mode,map,rules:matchRules()});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }

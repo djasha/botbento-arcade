@@ -17,7 +17,7 @@ export function radarWalls(manifest) {
 }
 
 export function createFeed({ theatre, hud, settings, manifest }) {
-  const pool = [], dots = [], marks = [], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
+  const pool = [], dots = [], marks = [], contacts=[], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
     onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null };
@@ -33,12 +33,12 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.rtt = extra.ping; v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;
     Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
     if (!v.alive) { const k = p.killer != null && p.killer !== id ? match.byId(p.killer) : null; v.killer = k ? Object.assign(v.killer ?? {}, { name: k.name, weapon: extra.killedBy ?? k.guns[k.gun].id, hp: Math.max(0, k.hp), zone: extra.killedZone }) : null; }
-    if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(); }
+    if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
     const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > .06, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
     // What is under the crosshair, and which names may show: checked 12 times a second.
     if ((scan -= dt) <= 0 && p.alive) {
       scan = 1 / 12; const a = match.aimOf(p), h = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 70); v.onTarget = h.target ? "enemy" : h.ally ? "ally" : null; v.aimed = h.target?.id ?? -1; v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
-      for (const e of match.list) if (e !== p && e.alive) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
+      for (const e of match.list) if (e !== p && e.alive && e.team===p.team) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
     }
     const sight=hud.el.querySelector(".aim");
     if (sight) {sight.style.visibility=settings.crosshair==="off"?"hidden":""; sight.style.color=({gold:"#ffb84a",mint:"#4fe9da",white:"#fff"})[settings.crosshair]??"";}
@@ -49,11 +49,10 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       if (!theatre.project(q.x, q.y + (q.height ?? 1.8) + .28, q.z, width, height, at) || at.x < -40 || at.x > width + 40 || at.y < -20 || at.y > height + 20) continue;
       const n = v.tags.length, t = pool[n] ??= {}; t.id = e.id; t.x = at.x; t.y = at.y; t.name = e.name; t.ally = ally; t.hidden = ally && !seen.get(e.id); t.alpha = ally ? (t.hidden ? .5 : .95) * (1 - v.ads * .55) : .95; v.tags.push(t);
     }
-    if (v.mode === "br" && match.ring) {
+    v.battle=match.ring;
+    if (match.br && match.ring) {
       const { x, z, radius } = match.ring;
-      v.survivors = 0;
-      for (const e of match.list) if (e.alive) v.survivors++;
-      v.outside = Math.max(0, Math.ceil(Math.hypot(x-p.x, z-p.z) - radius));
+      v.outside = p.alive ? Math.max(0, Math.ceil(Math.hypot(x-p.x, z-p.z) - radius)) : 0;
       v.zone = null;
       ring.x = x; ring.z = z; ring.r = radius; ring.owner = -1; ring.contested = false;
       radar.zone = ring;
@@ -64,7 +63,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     radar.call=extra.radio;
     radar.x = pose?.x ?? p.x; radar.z = pose?.z ?? p.z; radar.yaw = theatre.ear.yaw; radar.allies.length = radar.enemies.length = 0; let n = 0, m = 0;
     if (teams) for (const e of match.list) if (e !== p && e.alive && e.team === p.team) { const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n++] ??= {}; d.x = q.x; d.z = q.z; d.yaw = q.yaw; radar.allies.push(d); }
-    for (const e of match.radar(p)) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
+    for (const e of match.radar(p,contacts)) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
     hud.update(v, dt);
   }
   return { update, view, dispose() { observer?.disconnect(); } };

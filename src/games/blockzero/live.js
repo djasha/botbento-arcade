@@ -7,8 +7,9 @@ import { matchTools } from "./match-tools.js";
 import { BREAK_SECONDS, nextMatch, inSpawn } from "./rules.js";
 import { TICK, MODES, createMatch, eyeOf, wrap } from "./sim.js";
 import { toRemote, fromRemote } from "./profile.js";
-import { ACHIEVEMENTS, createTally, earned } from "./awards.js";
-import { cleanLoadout } from "./weapons.js";
+import { createMedals } from "./medals.js";
+import { ACHIEVEMENT_XP, ACHIEVEMENTS, createTally, earned } from "./awards.js";
+import { rankOf, cleanLoadout } from "./weapons.js";
 import { createInput, bindings } from "./input.js";
 import { createLobby } from "./lobby.js";
 import { createHud } from "./hud.js";
@@ -36,7 +37,7 @@ export function inviteOf(hash) {
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
   const portraits = portraitCache();
-  let tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
+  let medals, tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
@@ -53,7 +54,7 @@ export function createLive(host) {
   const validAchievements = new Set(ACHIEVEMENTS.map(a => a.id));
   function publishAchievements(force = false) {
     const user = host.account;
-    if (!user?.embedded || !user?.isSignedIn?.() || net?.spectate) return;
+    if (!user?.embedded || !user?.isSignedIn?.() || net?.observer || (net?.spectate && !match?.br)) return;
     const handle = user.current?.()?.handle || "";
     const ids = [...new Set([...earned(data.stats), ...(data.achievements ?? [])])].filter(id => validAchievements.has(id)).slice(0, 48);
     const key = handle + ":" + ids.join(",");
@@ -158,7 +159,7 @@ export function createLive(host) {
       else if (asked) { invited = true; lobby.update(asked); }
     }
   }
-  function close() { presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
+  function close() { hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
   function dropInput() { tools?.dispose(); tools=null; input?.dispose(); input = null; }
 
   // Match -------------------------------------------------------------------
@@ -201,8 +202,10 @@ export function createLive(host) {
   }
   function begin(next, id, quiet = false) {
     elapsed = samples = 0; stage.pace?.(refresh);
-    hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id);
-    hud ??= createHud(root, { label, touch: coarse(), on: { again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id,data,achievement=>hud.event({type:"unlock",achievement}));
+    medals=tally && createMedals((name,points)=>hud.event({type:"medal",name,points}));
+    hud ??= createHud(root, { label, touch: coarse(), on: { cue:kind=>sound?.ui(kind), again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud.round();
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     if (p) input.spawn(p.knife?2:p.gun);
     tools=matchTools({hud,match,input,me,net,data,looks:LOOKS,active:()=>state==="match" && !end,
@@ -255,13 +258,17 @@ export function createLive(host) {
     host.playing?.(!net?.spectate && !end && net?.status!=="reconnecting"); sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
   }
   function respawnScreen() {
-    const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
+    const p = me(); if (!p || p.alive || match.br || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
   }
   function finishMatch() { if (match && tally && !end && !net) award(false); dropInput(); net?.close(); net = null; state = "off"; host.playing?.(false); }
   function award(win) {
-    const p = me(), xp = Math.round((p?.score ?? 0) + (win ? 500 : 150)), unlocked = profile.award({ stats: tally.stats, xp, win }); tally = null; profile.save?.(); profile.sync?.();
+    const before=rankOf(data.xp).rank, base=Math.round((me()?.score??0)+(win?500:150));
+    const unlocked=profile.award({stats:tally.stats,xp:base,win,bonus:ACHIEVEMENT_XP});
+    const rank=rankOf(data.xp).rank, xp=base+unlocked.length*ACHIEVEMENT_XP; tally = null; profile.save?.(); profile.sync?.();
     publishAchievements(unlocked.length > 0);
-    for (const id of unlocked) hud.event({ type: "unlock", achievement: id }); if (unlocked.length) sound?.ui("unlock"); return { xp, unlocked };
+    for (const achievement of unlocked) hud.event({type:"unlock",achievement});
+    if (rank>before) hud.event({type:"rankup",rank,xp});
+    return { xp, unlocked };
   }
   function pick(next) {
     if (!end?.editable) return;
@@ -270,10 +277,16 @@ export function createLive(host) {
   }
   function again() {
     if (!end?.editable || state!=="match") return;
-    const {map,mode,difficulty,swap}=end.plan;
+    const {map,mode,difficulty,swap,squadSize}=end.plan;
     if (net) return net.link.nextMatch(end.plan,true);
     hud.show(false); dropInput();
-    void start({mode,map,difficulty,rules:{...last.rules,difficulty},swapSides:!!last.swapSides!==swap});
+    const rules={...last.rules,difficulty};
+    if (squadSize) rules.squadSize=squadSize;
+    else {
+      delete rules.squadSize;
+      if (rules.botCount>23) rules.botCount="auto";
+    }
+    void start({mode,map,difficulty,rules,swapSides:!!last.swapSides!==!!swap});
   }
   async function nextRound() {
     const waiting=state==="paused", session=net, next=session.match;
@@ -297,7 +310,7 @@ export function createLive(host) {
   function leaveResults() { if (settled < 1.2) return; dropInput(); net?.close?.(); net = null; host.playing?.(false); state = "off"; open("home"); }
 
   // Events -------------------------------------------------------------------
-  const context = {};
+  const context = {}, tickEvents=[];
   const occlusion = soundOcclusion();
   function hear(e, id) {
     if (!sound || data.settings.master === 0 || data.settings.sfx === 0) return;
@@ -311,6 +324,9 @@ export function createLive(host) {
     const id = theatre.viewer, more = theatre.react(events); if (listening) for (const e of events) if (e.id === id && outbox.length < 256) outbox.push(e);
     for (const e of events) {
       hear(e, theatre.pov); tally?.event(e);
+      if (e.type==="resurgenceDisabled") e.survived=!!me()?.alive;
+      if (medals && (e.type==="kill" || e.type==="squadWipe" || e.type==="resurgenceDisabled"))
+        medals(e,id,me()?.team,match.time);
       if (e.type === "ability" && e.id === id) hud.said({ name: "Operator", text: e.name });
       if (e.type === "flash") {
         const ear = theatre.ear, d = Math.hypot(e.x-ear.x, e.y-ear.y, e.z-ear.z);
@@ -320,8 +336,8 @@ export function createLive(host) {
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
       else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
-      else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard"),
-          editable:!net,managed:!!net?.managed,large:net?.maxPlayers>24, winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
+      else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
+          editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24, winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       else hud.event(e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
       if (["explode", "orbital"].includes(e.type) && Math.hypot(e.x - theatre.ear.x, e.z - theatre.ear.z) < 12) input?.rumble(1, .6, 220);
@@ -352,15 +368,15 @@ export function createLive(host) {
     if (net) {
       net.step(drive && !net.spectate ? issue() : null);
 
-      return match.drain();
+      return match.drain(tickEvents);
     }
-    if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain();
+    if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain(tickEvents);
   }
   function frame(dt) {
     if (state === "off") return; theatre = host.theatre(); pace(dt); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
       if (!demo) { preview?.update(dt); return; } const still = settings().motion === false || host.reducedMotion;
-      if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 8) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain()); if (demo.finished) { backdrop(); break; } } if (n > 8) acc = 0; }
+      if (!still) { acc += dt; let n = 0; while (acc >= TICK && n++ < 8) { acc -= TICK; theatre.capture(); demo.step(); theatre.react(demo.drain(tickEvents)); if (demo.finished) { backdrop(); break; } } if (n > 8) acc = 0; }
       theatre.map.population(12); preview?.update(dt); theatre.render(dt, { alpha: still ? 1 : clamp(acc / TICK, 0, 1), mode: "menu", still }); return;
     }
     if (state === "paused") {
@@ -375,7 +391,7 @@ export function createLive(host) {
       settled+=dt;
       const rotation=net?.link?.rotation;
       if (rotation) {
-        end.editable=rotation.leader===net.id && !net.spectate;
+        end.editable=rotation.leader===net.id && !net.observer;
         if (!end.editable || !end.received) end.plan=rotation;
         end.received=true;
       }
@@ -411,8 +427,7 @@ export function createLive(host) {
   document.addEventListener("pointerlockchange", track); canvas.addEventListener("click", onClick);
 
   // Online ------------------------------------------------------------------
-  // Managed rooms are issued by the directory. A short, manually entered
-  // code still goes to the original shared-simulation room.
+  // Managed rooms are issued by the directory. Short codes connect directly.
   async function servers(options) {
     if (!options?.background) selectedTeam = options?.team;
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
@@ -447,7 +462,7 @@ export function createLive(host) {
     }
     if (options?.background) return;
     await browser.sync.ready;
-    lobby.close(); browser.show(options?.setup);
+    lobby.close(); browser.show(options?.setup,options?.setupMode);
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }
