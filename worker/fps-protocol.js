@@ -13,7 +13,8 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
   FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14, PROJECTILE:15,
-  ASSIST:16, SQUAD_WIPE:17, REDEPLOY_CUT:18, RESURGENCE_DISABLED:19, ARMOR:20 };
+  ASSIST:16, SQUAD_WIPE:17, REDEPLOY_CUT:18, RESURGENCE_DISABLED:19, ARMOR:20,
+  SUPPLY_INBOUND:21, SUPPLY_LANDED:22, SUPPLY_CLAIMED:23 };
 // What burst, or what is in the air. FRAG_EXPLODE and PROJECTILE carry it as target.
 export const BLAST = {frag:0, flash:1, smoke:2, gl40:3, vehicle:4};
 // A hit from a blast has no shot to confirm. Its sequence number names the blast instead.
@@ -111,6 +112,49 @@ export function writeEntity(v,i,p) {
 // Legacy BR frames have just XYZ. The extension keeps global counts and
 // private redeploy/award state accurate even on interest-culled frames.
 export const RING_BYTES=24;
+// Optional BR suffix before the vehicle block. The server's reachable ground
+// nodes have integral X/Z. Locations use centimetres, ages use server ticks.
+// A status byte of 0 means falling, 255 ready, otherwise the claiming seat.
+const DROP_BYTES=10;
+export const MAX_DROP_BYTES=1+3*DROP_BYTES;
+export function writeDrops(v,i,drops,p,t) {
+  if (!drops?.length) return i;
+  const field=p?.boostEnd>t ? p.fieldDrop.id | (p.shieldEnd>t?8:0) | (p.grenade<<4) :
+    p?.ring?.fieldId ? p.ring.fieldId | (p.ring.shield?8:0) | (p.ring.grenades<<4) : 0;
+  v.setUint8(i++,field);
+  for (let j=0;j<drops.length;j++,i+=DROP_BYTES) {
+    const d=drops[j];
+    v.setUint8(i,d.id);
+    v.setUint8(i+1,d.owner??(d.state==="ready"?255:0));
+    v.setInt16(i+2,Math.round(d.x*100),true);
+    v.setInt16(i+4,Math.round(d.groundY*100),true);
+    v.setInt16(i+6,Math.round(d.z*100),true);
+    v.setUint16(i+8,Math.round(d.age*TICK_RATE),true);
+  }
+  return i;
+}
+function readDrops(v,i,n,r) {
+  const count=(n-i-1)/DROP_BYTES;
+  if (!Number.isInteger(count) || count<1 || count>3) return false;
+  const flags=v.getUint8(i++);
+  if (flags>47 || flags && !(flags&7)) return false;
+  r.fieldId=flags&7; r.shield=!!(flags&8); r.grenades=flags>>4;
+  const drops=r.drops??=[];
+  drops.length=count;
+  let ids=0;
+  for (let j=0;j<count;j++,i+=DROP_BYTES) {
+    const d=drops[j]??={}, id=v.getUint8(i), status=v.getUint8(i+1);
+    if (!id || id>4 || ids&(1<<id) || status>MAX_PLAYERS && status!==255 ||
+        id===r.fieldId && (!status || status===255)) return false;
+    ids|=1<<id;
+    d.id=id; d.state=!status?"falling":status===255?"ready":"claimed";
+    d.owner=d.state==="claimed"?status:null;
+    d.x=v.getInt16(i+2,true)/100; d.groundY=v.getInt16(i+4,true)/100; d.z=v.getInt16(i+6,true)/100;
+    d.age=v.getUint16(i+8,true)/TICK_RATE;
+    d.y=d.groundY+(status?0:Math.max(0,55-9.5*d.age));
+  }
+  return !r.fieldId || !!(ids&(1<<r.fieldId));
+}
 export function writeRing(v,i,ring,p,t=0) {
   v.setFloat32(i,ring.x,true); v.setFloat32(i+4,ring.z,true); v.setFloat32(i+8,ring.radius,true);
   if (!ring.phase) return 12;
@@ -240,6 +284,9 @@ export function encodePacket(p) {
       if (p.type===MSG_C2S_HELLO && p.squadSize!==undefined) {
         v.setUint8(i++,255); v.setUint8(i++,p.squadSize); v.setUint8(i++,p.combatants);
       }
+      // New directory clients always send the operator. Legacy clients keep
+      // their original ring length unless they advertise support on entry.
+      if (p.type===MSG_C2S_HELLO && p.operatorId!==undefined && p.supplies!==false) str("SD",2);
       break;
     case MSG_S2C_WELCOME:
       v.setUint8(1,p.playerId); v.setUint8(2,p.team); v.setUint32(3,p.serverTick,true);
@@ -249,7 +296,10 @@ export function encodePacket(p) {
     case MSG_S2C_SNAPSHOT:
       writeHeader(v,p,p.ackSeq,p.combatants.length); i=HEADER_BYTES;
       for (const c of p.combatants) { writeEntity(v,i,c); i+=ENTITY_BYTES; }
-      if (p.ring) i+=writeRing(v,i,p.ring);
+      if (p.ring) {
+        i+=writeRing(v,i,p.ring);
+        i=writeDrops(v,i,p.ring.drops,p,p.serverTick);
+      }
       if (p.vehicles) i=writeVehicles(v,i,p.vehicles);
       break;
     case MSG_S2C_EVENT:
@@ -274,11 +324,13 @@ function strings(v,p,i) {
     p.name=str(20);
     p.operatorId=i<v.byteLength?v.getUint8(i++):0;
     if (!p.name.trim() || !validOperator(p.operatorId)) return null;
-    // Discard the optional trailing field sent by older clients.
     if (i<v.byteLength && v.getUint8(i)===255) {
       i++; p.squadSize=v.getUint8(i++); p.combatants=v.getUint8(i++);
       if (p.squadSize<1 || p.squadSize>4 || p.combatants<40 || p.combatants>100) return null;
-    } else if (i<v.byteLength) str(48);
+    }
+    // Recognize the supply capability and discard the optional legacy handle.
+    p.supplies=i<v.byteLength && str(48)==="SD";
+    if (p.supplies && i<v.byteLength) str(48);
   } else if (p.type===MSG_C2S_RESUME) {
     p.resumeToken=str(32);
     if (!validToken(p.resumeToken)) return null;
@@ -308,7 +360,7 @@ function snapshot(v,p,n) {
     n-=fleet*VEHICLE_BYTES;
     if (n<end || !(p.vehicles=readVehicles(v,n,fleet))) return null;
   } else if (p.vehicles) delete p.vehicles;
-  if (count>MAX_PLAYERS || (n!==end && n!==end+12 && n!==end+RING_BYTES)) return null;
+  if (count>MAX_PLAYERS || (n!==end && n!==end+12 && n<end+RING_BYTES)) return null;
   p.serverTick=v.getUint32(1,true); p.ackSeq=v.getUint32(5,true);
   p.timeLeftSec=v.getUint16(9,true); p.alphaScore=v.getUint16(11,true); p.bravoScore=v.getUint16(13,true);
   p.hardpointIdx=v.getUint8(15); p.hardpointOwner=v.getUint8(16)&15;
@@ -333,7 +385,10 @@ function snapshot(v,p,n) {
     const r=p.ring ??= {};
     r.x=v.getFloat32(end,true); r.z=v.getFloat32(end+4,true); r.radius=v.getFloat32(end+8,true);
     if (!validXYZ(r.x,r.radius,r.z) || r.radius<0) return null;
-    if (n===end+RING_BYTES) {
+    if (n>=end+RING_BYTES) {
+      if (n>end+RING_BYTES) {
+        if (!readDrops(v,end+RING_BYTES,n,r)) return null;
+      } else if (r.drops) { delete r.drops; delete r.fieldId; delete r.shield; delete r.grenades; }
       r.phase=v.getUint8(end+12); r.active=!!v.getUint8(end+13);
       r.alive=v.getUint8(end+14); r.squads=v.getUint8(end+15);
       r.left=v.getUint16(end+16,true); r.waitTicks=v.getUint16(end+18,true);
@@ -359,7 +414,8 @@ export function decodePacket(data,p={}) {
       case MSG_C2S_INPUT:
         if (n!==INPUT_BYTES) return null;
         const mode=v.getUint8(17);
-        if ((mode&3)>UTILITY.smoke || mode>>2>6) return null;
+        // High bit requests a supply. Never combine it with a seat change.
+        if ((mode&3)>UTILITY.smoke || (mode>>2>6 && (mode&252)!==128)) return null;
         if (mode>>2) p.vehicle=mode>>2;
         else if (p.vehicle) delete p.vehicle;
         if (mode&3) p.utility=mode&3;
@@ -416,7 +472,7 @@ export function decodePacket(data,p={}) {
           p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
           if (p.seq>=BLAST_SEQ) p.blast=p.seq&255; else delete p.blast;
         } else { if (p.zone) delete p.zone; delete p.blast; }
-        if (p.event<1 || p.event>EVENTS.ARMOR || p.actor>100 || p.target>100) return null;
+        if (p.event<1 || p.event>EVENTS.SUPPLY_CLAIMED || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
           p.operatorId=p.seq>>>20;

@@ -15,6 +15,7 @@ import { createProfile } from "./profile.js";
 import { createHud } from "./hud.js";
 import { createFeed, createPings, hitAngle } from "./feed.js";
 import { createLive as startLive } from "./live.js";
+import { SUPPLY } from "./sim.js";
 
 export { meta, createSimulation, botPolicy };
 const vram = createVramCache({ maxMaps: 2, maxTextures: 16, onEvict: (kind, id) => kind === "map" && forgetMapArt(id) });
@@ -198,6 +199,12 @@ export function livePresentation(base, session, sound, now = () => performance.n
     return base.react(events);
   };
   view.render = (dt,options) => {
+    const match=base.match, ring=match?.ring;
+    if (ring?.drops) {
+      const p=match.byId(base.viewer);
+      ring.canOpen=!session()?.spectate && !!match.nearDrop(p);
+      ring.fieldLeft=match.fieldTime(p);
+    }
     view.activePings = view.pings?.list();
     base.fx.pins(view.activePings);
     const f = view.finish;
@@ -273,10 +280,27 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
       view?.pings?.tap();
   };
   canvas.addEventListener("squadping",ping);
+  // E normally triggers the operator skill. Consume only an actionable
+  // crate press, before the standard input listener. F still boards/exits.
+  function openSupply(e) {
+    if (e.type==="keydown" && (e.code!=="KeyE" || e.metaKey || e.altKey || e.ctrlKey ||
+        e.target?.isContentEditable || e.target?.matches?.("input,textarea,select"))) return;
+    if (live.state!=="match" || live.session?.spectate || !live.match?.br ||
+        live.hud?.el.querySelector(".match-tools section:not([hidden])")) return;
+    const m=live.match, p=m.byId(view.viewer);
+    if (!m.nearDrop(p) || e.type!=="keydown" && m.fleet.nearby(p)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (live.session) live.session.link.updateInput({vehicle:SUPPLY.action});
+    else m.claimSupply(p);
+  }
+  window.addEventListener("keydown",openSupply,true);
+  root.addEventListener("opensupply",openSupply);
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
   profile.subscribe(d => { shared.settings = d.settings; mute(); });
   // Tools and checks reach the running session through the stage element.
   const dispose = live.dispose;
   return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; clearTimeout(waiting); watcher?.disconnect();
+    window.removeEventListener("keydown",openSupply,true); root.removeEventListener("opensupply",openSupply);
     canvas.removeEventListener("squadping",ping); view?.pings?.dispose(); dispose(); } });
 }
