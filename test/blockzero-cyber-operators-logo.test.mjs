@@ -168,10 +168,21 @@ test("a player joins a live match as any cyber operator and unknown ids are pull
 });
 
 test("the client blocks its own path with cover from Brig and from Tariq alike", async t => {
+  const wait = async (cond, ms = 1000) => {
+    const end = Date.now() + ms;
+    while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 5));
+  };
   for (const [id, walls] of [[2, 1], [12, 1], [13, 0]]) {
-    const net = createFpsNetClient({ room: privateRoomCode(), map: "depot", operatorId: id, onEvent() {} }); t.after(() => net.close());
-    await new Promise(setImmediate); const before = net.collisionMap.boxes.length;
-    assert.ok(net.useAbility()); await new Promise(setImmediate); assert.equal(net.collisionMap.boxes.length - before, walls, "operator " + id);
+    let joined = false, gotAbility = false;
+    const net = createFpsNetClient({
+      room: privateRoomCode(), map: "depot", operatorId: id,
+      onWelcome() { joined = true; },
+      onEvent(e) { if (e?.type === wire.MSG_S2C_EVENT && e.eventType === wire.EVENT_ABILITY) gotAbility = true; },
+    });
+    t.after(() => net.close());
+    await wait(() => joined); const before = net.collisionMap.boxes.length;
+    assert.ok(net.useAbility()); await wait(() => gotAbility || net.collisionMap.boxes.length - before === walls);
+    assert.equal(net.collisionMap.boxes.length - before, walls, "operator " + id);
   }
 });
 
