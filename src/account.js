@@ -14,6 +14,7 @@ export const APP_ORIGIN = "https://app.botbento.com";
 // in Arcade even if the host is too old to handle the request.
 export const CONNECT_UNAVAILABLE =
   "Couldn’t reach BotBento. Your progress stays on this device.";
+export const CONNECT_CONFIRM = "Confirm account connection in BotBento…";
 const connecting = new WeakMap();
 export function accountAction(account, action, notify, win = globalThis.window, signal) {
   if (signal?.aborted) return;
@@ -21,7 +22,7 @@ export function accountAction(account, action, notify, win = globalThis.window, 
     const sent = account.sendHostMessage({ type: action === "chat"
       ? "botbento.arcade.open-chat.v1" : "botbento.arcade.connect.v1" });
     if (sent === false) notify?.(CONNECT_UNAVAILABLE);
-    else if (action === "connect") notify?.("Confirm account connection in BotBento…");
+    else if (action === "connect") notify?.(CONNECT_CONFIRM);
   } else if (action === "chat") win.open(APP_ORIGIN + "/", "_blank", "noopener,noreferrer");
   else {
     const go = () => win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
