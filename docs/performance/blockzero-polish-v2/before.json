@@ -1,0 +1,28 @@
+{
+  "gpu": "ANGLE (Intel, Mesa Intel(R) Graphics (ARL), OpenGL ES 3.2)",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.0.0 Safari/537.36",
+  "coldLobbyMs": 5064.79999999702,
+  "additionalPlayMs": 751.3000000007451,
+  "window": [
+    1920,
+    1080
+  ],
+  "actors": 12,
+  "chromium": "161.0.8219.4",
+  "measurement": "uncapped RAF, 1px synchronous WebGL readback after draw",
+  "durationMs": 10001.60000000149,
+  "frames": 461,
+  "fps": 46.09262517996434,
+  "p50Ms": 19.599999997764826,
+  "p95Ms": 25,
+  "p99Ms": 43.19999999925494,
+  "medianCalls": 67,
+  "medianTriangles": 1131292,
+  "buffers": [
+    "1920x1080",
+    "1728x972",
+    "1536x864",
+    "1344x756"
+  ],
+  "errors": []
+}
