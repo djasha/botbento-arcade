@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Rock-solid online connections", "Fixed drops between matches, frozen inputs after reload, false squad wipes on brief disconnects, and added instant wake-reconnect with faster loading chunks."),
     n("2026-12-24", "Resurgence supply drops", "Parachuting supply crates land inside the safe zone with signal flares, refilling ammo and shield, unlocking field loadout swaps and shaving 6 seconds off downed teammates’ respawn."),
     n("2026-12-24", "Stand with your squad in the lobby", "Friends on the same room code or invite now stand beside your operator in 3D with their own operator, weapon and Ready status."),
     n("2026-12-24", "Squad pings and final-kill finish", "Mark enemies, vehicles and routes in 3D with Z or middle-click, chain multi-kill streaks and watch a slow-motion final-kill finish."),
