@@ -57,7 +57,8 @@ const tabs = `<nav class="tabs" aria-label="Quick links">${places.slice(0, 3).ma
 const footer = `<footer>${brand}<div class="links">
   <a href="https://botbento.com/" ${blank}>BotBento</a>
   <a href="https://app.botbento.com/projects" ${blank}>Projects</a>
-  <a href="https://app.botbento.com/assets" ${blank}>Asset library</a>
+  <a href="./library.html">Asset Library</a>
+  <a href="https://app.botbento.com/assets" ${blank}>BotBento assets</a>
   <a href="${repo}" ${blank}>Source</a>
   <a href="./artifacts/manifest.json" ${blank}>For bots</a>
   <a href="./llms.txt" ${blank}>LLMs guide</a>

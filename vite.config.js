@@ -16,6 +16,7 @@ export default defineConfig({
   build: {
     // Three's renderer is imported once, only on opening a game or model.
     rolldownOptions: {
+      input: { index: "index.html", library: "library.html" },
       output: {
         codeSplitting: {
           groups: [

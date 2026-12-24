@@ -10,6 +10,8 @@ const files = new Map([
   ["llms.txt", "text/plain; charset=utf-8"],
   ["artifacts/manifest.json", "application/json; charset=utf-8"],
   ["releases/catalog.json", "application/json; charset=utf-8"],
+  ["library.html", "text/html; charset=utf-8"],
+  ["library/catalog.json", "application/json; charset=utf-8"],
 ]);
 for (const name of ["iris", "iris-six"]) {
   files.set("models/" + name + ".glb", "model/gltf-binary");
@@ -55,6 +57,9 @@ const unavailable = (status, message, head) => new Response(head ? null : messag
 
 const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com";
 
+// The asset library shows previews from the hosts that hold the models.
+const libraryPolicy = url => policy(url).replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
+
 const day = 86400, staleWindow = 7 * day;
 const edgePolicy = `public, max-age=${day}, stale-while-revalidate=${staleWindow}`;
 const privateResponse = headers => headers.has("Set-Cookie") ||
@@ -96,13 +101,17 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
   const page = /^\/games(?:\/([a-z]{2,20}))?(\/|\.html)?$/.exec(url.pathname);
   if (page && (page[2] || !page[1]) && (!page[1] || games.has(page[1])))
     return new Response(null, { status: 308, headers: { Location: page[1] ? "/games/" + page[1] : "/#library", "Cache-Control": "public, max-age=300" } });
+  // The library's links are relative, so its short address takes no slash.
+  if (url.pathname === "/library/")
+    return new Response(null, { status: 308, headers: { Location: "/library" + url.search, "Cache-Control": "public, max-age=300" } });
   // Older play links name the game in the query. Go straight there, so the home page never flashes by.
   const asked = url.pathname === "/" && url.searchParams.get("game");
   if (asked && games.has(asked)) {
     url.searchParams.delete("game");
     return new Response(null, { status: 307, headers: { Location: "/" + asked + ".html" + url.search, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
   }
-  const name = page && games.has(page[1]) ? "games/" + page[1] + ".html" : url.pathname.slice(1) || "index.html";
+  const name = page && games.has(page[1]) ? "games/" + page[1] + ".html" :
+    url.pathname === "/library" ? "library.html" : url.pathname.slice(1) || "index.html";
   if (name === "robots.txt") return new Response(head ? null :
     "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n# Plain-text guide for AI agents: " + host + "llms.txt\n", {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
@@ -187,10 +196,10 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     }
     if (html) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
-      headers.set("Content-Security-Policy", policy(url));
+      headers.set("Content-Security-Policy", (name === "library.html" ? libraryPolicy : policy)(url));
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
-    if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/"))
+    if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/") || name.startsWith("library/"))
       headers.set("Access-Control-Allow-Origin", "*");
     return new Response(output, { headers });
   }
