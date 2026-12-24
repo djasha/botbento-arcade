@@ -2,7 +2,7 @@
 // the multiplayer server. Pure data and maths: no Three.js, no DOM.
 
 // Every gun in the game. Append only: saved spray patterns and tests index it.
-export const GUNS = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "sunbird", "scout", "magnum", "tern", "osprey", "wasp", "nightjar", "gale12", "heron", "gl40"];
+export const GUNS = ["bx14", "koi9", "breach12", "longbow", "m9", "vectors", "sunbird", "scout", "magnum", "tern", "osprey", "wasp", "nightjar", "gale12", "heron", "gl40", "kestrel77", "pulse99"];
 // Wire order: the index is the weapon id in C2S_LOADOUT, snapshots, shots and saved
 // builds. The combat knife has held 15 since the first release, so guns go on at 16.
 export const WEAPON_ORDER = [...GUNS.slice(0, 15), "knife", ...GUNS.slice(15)];
@@ -38,10 +38,12 @@ export const WEAPONS = {
   longbow: gun({ name: "Longbow", class: "mk", note: "Bolt action. Head or chest, one round", rpm: 48, head: 220, damage: 105, lower: 62, auto: false, mag: 5, reserve: 30, reload: 2.6, empty: 2.95, ads: 0.34, adsFov: 0.27, hip: 5.6, aim: 0.012, bloom: 0, falloff: [80, 160], minDamage: 0.9, move: 0.93, adsMove: 0.45, sprintOut: 0.22, equip: 0.62, steady: 2.6, optic: "scope", scoped: true, recoil: { pitch: 3.4, yaw: 0.6, climb: 0.2, recover: 5, path: "dce" } }),
   scout: gun({ name: "Scout MK-II", class: "mk", note: "Light bolt action you can run with", rpm: 88, head: 190, damage: 90, lower: 54, auto: false, mag: 8, reserve: 40, reload: 2.1, empty: 2.5, ads: 0.2, adsFov: 0.36, hip: 4.2, aim: 0.02, bloom: 0, falloff: [70, 150], minDamage: 0.84, move: 1.05, adsMove: 0.78, sprintOut: 0.15, equip: 0.46, steady: 1.7, optic: "scope", scoped: true, recoil: { pitch: 2.3, yaw: 0.5, climb: 0.2, recover: 6.5, path: "ded" } }),
   heron: gun({ name: "Heron DMR", class: "mk", note: "Semi-auto. Two chest hits at midrange", rpm: 270, head: 112, damage: 52, lower: 32, auto: false, mag: 12, reserve: 72, reload: 2.2, empty: 2.6, ads: 0.26, adsFov: 0.5, hip: 4.4, aim: 0.03, bloom: 0.55, falloff: [55, 120], minDamage: 0.84, move: 0.97, adsMove: 0.58, sprintOut: 0.18, equip: 0.52, steady: 1.8, optic: "reflex", recoil: { pitch: 1.9, yaw: 0.5, climb: 0.4, recover: 7, path: "dcedf" } }),
+  kestrel77: gun({ name: "Kestrel-77", class: "mk", note: "Rail-guided semi-auto. Two chest hits, flat to 70 metres", rpm: 310, head: 132, damage: 58, lower: 36, auto: false, mag: 16, reserve: 96, reload: 2.15, empty: 2.5, ads: 0.24, adsFov: 0.46, hip: 4.5, aim: 0.024, bloom: 0.48, falloff: [68, 155], minDamage: 0.86, move: 0.96, adsMove: 0.56, sprintOut: 0.18, equip: 0.52, steady: 1.8, optic: "acog", recoil: { pitch: 1.6, yaw: 0.3, climb: 0.32, recover: 8, path: "ddedcd" } }),
   // Special / Heavy. The round is a projectile, so `launcher` replaces hitscan damage:
   // a direct hit deals `direct`, the blast falls from there to `edge` at `radius`.
   gl40: gun({ name: "Valkyrie GL-40", class: "hvy", note: "Three 40 mm rounds. Lead the arc, mind the blast", rpm: 72, head: 145, damage: 145, lower: 145, auto: false, mag: 3, reserve: 6, reload: 0.62, empty: 0.62, reloadStart: 0.52, reloadEnd: 0.5, shellReload: true, ads: 0.27, adsFov: 0.84, hip: 1.9, aim: 0.12, bloom: 0, falloff: [200, 201], minDamage: 1, move: 0.93, adsMove: 0.6, sprintOut: 0.19, equip: 0.56, optic: "iron", recoil: { pitch: 2.6, yaw: 0.6, climb: 0.2, recover: 6, path: "dec" },
     launcher: { speed: 34, gravity: 9.5, radius: 4.6, inner: 0, direct: 145, damage: 145, edge: 25, arm: 0.1, dud: 0.5, bounce: 0.38, life: 5 } }),
+  pulse99: gun({ name: "Pulse-99", class: "hvy", note: "65-round drum. Pin a doorway and keep it pinned", rpm: 680, head: 62, damage: 30, lower: 19, mag: 65, reserve: 195, reload: 3.1, empty: 3.55, ads: 0.29, adsFov: 0.78, hip: 3.3, aim: 0.18, bloom: 0.24, falloff: [34, 82], minDamage: 0.76, move: 0.91, adsMove: 0.52, sprintOut: 0.21, equip: 0.64, steady: 1.2, optic: "holo", recoil: { pitch: 0.56, yaw: 0.2, climb: 0.42, recover: 9, path: "dddeeddccdd" } }),
   // Sidearms
   m9: gun({ name: "M9 Bento", class: "side", note: "Always ready, instant to draw", rpm: 450, head: 70, damage: 32, lower: 20, auto: false, mag: 15, reserve: 75, reload: 1.3, empty: 1.55, ads: 0.12, adsFov: 0.88, hip: 1.8, aim: 0.24, bloom: 0.42, falloff: [16, 34], minDamage: 0.62, move: 1.06, adsMove: 0.88, sprintOut: 0.07, equip: 0.18, optic: "iron", recoil: { pitch: 1.2, yaw: 0.36, climb: 0.35, recover: 12, path: "dedc" } }),
   vectors: gun({ name: "Vector-S", class: "side", note: "Pocket burst for tight corners", rpm: 1100, head: 42, damage: 19, lower: 12, auto: false, burst: 3, burstDelay: 0.18, mag: 24, reserve: 120, reload: 1.55, empty: 1.85, ads: 0.13, adsFov: 0.86, hip: 2.1, aim: 0.44, bloom: 0.18, falloff: [11, 26], minDamage: 0.58, move: 1.05, adsMove: 0.84, sprintOut: 0.08, equip: 0.22, optic: "iron", recoil: { pitch: 0.48, yaw: 0.36, climb: 0.45, recover: 12, path: "dfedbc" } }),
@@ -93,7 +95,7 @@ export const ATTACHMENTS = {
 export const SPRINT = 7.9, WALK = 5.6;
 // Fittings a gun cannot take. A Nightjar barrel is already a suppressor.
 const shotgun = { optic: ["reflex", "scope", "acog"], muzzle: ["compensator"] }, pistol = { optic: ["scope", "reflex", "acog"], underbarrel: ["foregrip", "angled"] };
-const deny = { breach12: shotgun, gale12: shotgun, m9: pistol, magnum: pistol, vectors: { optic: ["scope", "acog"] }, longbow: { underbarrel: ["laser"] }, scout: { underbarrel: ["laser"] }, heron: { underbarrel: ["laser"] }, nightjar: { muzzle: ["suppressor", "compensator", "brake"] },
+const deny = { breach12: shotgun, gale12: shotgun, m9: pistol, magnum: pistol, vectors: { optic: ["scope", "acog"] }, longbow: { underbarrel: ["laser"] }, scout: { underbarrel: ["laser"] }, heron: { underbarrel: ["laser"] }, kestrel77: { underbarrel: ["laser"] }, nightjar: { muzzle: ["suppressor", "compensator", "brake"] },
   gl40: { optic: ["scope", "acog"], muzzle: ["suppressor", "compensator", "brake"], magazine: ["extended"] } };
 
 export const allows = (weapon, slot, id) => !deny[weapon]?.[slot]?.includes(id) && ATTACHMENTS[slot].some(a => a.id === id && (!a.only || a.only.includes(weapon)));

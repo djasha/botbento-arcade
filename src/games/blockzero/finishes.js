@@ -45,6 +45,28 @@ function stitch(i,j) {
   if(far>=9 && far<11)return 1;
   return 0;
 }
+// Al-Quds Gold: one 64 by 28 stitch band of eight-pointed stars, with cypress
+// trees between them and a zigzag border. 1 and 2 are the two weights of gold.
+function gilt(i,j) {
+  const u=Math.abs(i%32-15.5),v=Math.abs(j-13.5),w=15.5-u,d=u+v;
+  if(v>12)return 1;
+  if(v>10)return (i+(j<14?0:2))%4<2?2:0;
+  if(d<2)return 1;
+  if(u<9 && v<9 && (Math.abs(u-v)<1.5 || Math.min(u,v)<1))return d<11?1:2;
+  if(d>=9 && d<11)return 2;
+  if(w<1 && v<9)return 1;
+  if(w<4 && v<8 && Math.abs(v-2*w)%4<1.6)return 2;
+  return 0;
+}
+// Characters that read the same from both sides of the gun: sun, middle, cart,
+// king and field. Each is a list of strokes on a 6 by 6 grid.
+const glyphs=[
+  [[1,0,5,0,5,6,1,6,1,0],[1,3,5,3]],
+  [[.5,1.5,5.5,1.5,5.5,4.5,.5,4.5,.5,1.5],[3,0,3,6]],
+  [[.5,1,5.5,1],[1,2,5,2,5,4,1,4,1,2],[1,3,5,3],[.5,5,5.5,5],[3,0,3,6]],
+  [[.5,.5,5.5,.5],[1,3,5,3],[.5,5.5,5.5,5.5],[3,.5,3,5.5]],
+  [[.5,.5,5.5,.5,5.5,5.5,.5,5.5,.5,.5],[.5,3,5.5,3],[3,.5,3,5.5]],
+];
 const patterns={
   cyber_pulse:{
     base({fade,rect,path,stroke}) {
@@ -243,6 +265,177 @@ const patterns={
       }
     },
   },
+  verdant_cyber:{
+    from:32,
+    base({ctx,fade,rect,path,stroke}) {
+      // Fine 2 by 2 twill, each tow with its own sheen.
+      rect("#050a09",0,0,512,512);
+      for(let j=0;j<32;j++)for(let i=0;i<32;i++) {
+        const x=i*16,y=j*16,warp=(i+j)%4<2,g=warp?ctx.createLinearGradient(x,y,x+16,y):ctx.createLinearGradient(x,y,x,y+16);
+        g.addColorStop(0,"#050908");g.addColorStop(.5,warp?"#26332f":"#17211f");g.addColorStop(1,"#060b0a");
+        rect(g,x+.5,y+.5,15,15);
+      }
+      // Two brushed titanium trims with a bevel on either edge.
+      const random=dice(518);
+      for(const y of [0,256]) {
+        rect("#98a5a4",0,y+4,512,22);
+        for(let k=0;k<11;k++)rect(k%2?"#dfe8e6":"#7f8d8c",0,y+4.6+k*2,512,.7+random()*.9);
+        rect("#f2fbf8",0,y+4,512,1.6);rect("#3b4745",0,y+24,512,2);
+        for(let x=32;x<512;x+=128) {path([[x,y+4],[x+12,y+26]]);stroke("#0a1211",3.4);path([[x+8,y+4],[x+20,y+26]]);stroke("#0a1211",3.4);}
+      }
+    },
+    lit({path,neon,dot,fill}) {
+      const EMERALD=["#12f59a","#e0fff2"], TEAL=["#16e0e8","#e2ffff"];
+      // Vines wind like stems and branch at right angles like traces, ending in buds.
+      for(const [row,turn,c] of [[92,0,EMERALD],[176,2.2,TEAL],[348,3.6,EMERALD],[432,5.4,TEAL]]) {
+        const at=x=>row+19*Math.sin(x*TAU/512+turn)+8*Math.sin(3*x*TAU/512+turn),stem=[];
+        for(let x=-8;x<=520;x+=8)stem.push([x,at(x)]);
+        path(stem);neon(...c,3.6);
+        for(let n=0;n<8;n++) {
+          const x=20+n*64,y=at(x),s=n%2?1:-1,w=15+n%3*7;
+          for(const dx of [0,-512]) {
+            path([[x+dx,y],[x+dx+11,y+s*13],[x+dx+11+w,y+s*13]]);neon(...c,2);
+            path([[x+dx+18,y+s*13],[x+dx+26,y+s*22],[x+dx+36,y+s*22]]);neon(...c,1.5);
+            // A bud: the outline of a leaf around a lit cell.
+            const bx=x+dx+11+w,by=y+s*13;
+            path([[bx,by],[bx+6,by-5],[bx+16,by],[bx+6,by+5],[bx,by]]);neon(...c,1.5);
+            dot(bx+7,by,1.7);fill(c[1]);
+          }
+          dot(x,y,3.2);fill(c[1]);
+        }
+      }
+    },
+  },
+  solar_chrome:{
+    from:176,
+    base({ctx,path,stroke,rect}) {
+      // Liquid metal: a tight ramp of sky, horizon and floor bent by slow waves.
+      const ramp=["#241d18","#5b4d42","#b3a797","#f6f1e8","#ffffff","#d9d5cf","#8d8a88","#443d39","#d8a64f","#fff0c9","#c9b79a","#655a52"];
+      const mix=t=>{
+        const a=(t%1+1)%1*12,i=Math.floor(a),k=a-i,hex=n=>[1,3,5].map(o=>parseInt(ramp[n%12].slice(o,o+2),16)),p=hex(i),q=hex(i+1);
+        return "rgb("+p.map((v,n)=>Math.round(v+(q[n]-v)*k)).join(",")+")";
+      };
+      rect("#b3a797",0,0,512,512);
+      for(let k=-22;k<150;k++) {
+        const pts=[];
+        for(let x=0;x<=512;x+=8) {const a=x*TAU/512;pts.push([x,k*4+34*Math.sin(a)+15*Math.sin(2*a+k*TAU/128)+6*Math.sin(3*a-k*TAU/64)]);}
+        path(pts);stroke(mix(k/64),7);
+      }
+      // Anodized micro-hex, milled into two wandering bands.
+      const w=32,h=512/18;
+      for(let j=0;j<18;j++)for(let i=0;i<16;i++) {
+        const x=i*w+j%2*w/2,y=j*h,a=x*TAU/512;
+        const off=Math.min(...[128,384].map(b=>Math.abs(y-b-18*Math.sin(a+b))));
+        if(off>62)continue;
+        const r=h*2/3*(off<44?.9:.62);
+        around(x,y,24,(cx,cy)=>{
+          const hex=q=>[0,1,2,3,4,5,0].map(n=>[cx+q*Math.sin(n*TAU/6)*w*.75/h,cy-q*Math.cos(n*TAU/6)]);
+          const g=ctx.createLinearGradient(cx,cy-r,cx,cy+r);g.addColorStop(0,"#7a4308");g.addColorStop(.55,"#d98a1c");g.addColorStop(1,"#ffd27a");
+          path(hex(r));ctx.fillStyle=g;ctx.fill();stroke("#2a1504",2.6);
+          path(hex(r*.62));stroke("#fff0bd",1.3);
+        });
+      }
+    },
+    lit({path,neon,dot,fill}) {
+      const PLASMA=["#ffab2e","#fff6d8"];
+      for(const b of [128,384])for(const s of [-1,1]) {
+        const pts=[];
+        for(let x=-8;x<=520;x+=8)pts.push([x,b+18*Math.sin(x*TAU/512+b)+s*70]);
+        path(pts);neon(...PLASMA,1.8);
+        for(let n=0;n<4;n++) {const x=64+n*128;dot(x,b+18*Math.sin(x*TAU/512+b)+s*70,3);fill("#fff6d8");}
+      }
+    },
+  },
+  sakura_neon:{
+    from:64,
+    base({fade,rect,path,stroke}) {
+      fade("#0b0a26","#1a1650","#0d0b2e","#221a5e","#0b0a26");
+      for(let k=0;k<512;k+=32) {rect("#8f86ff14",k,0,1.4,512);rect("#8f86ff14",0,k,512,1.4);}
+      // Faceted blossoms, engraved into the alloy.
+      for(const [x,y,r] of [[96,16,60],[352,16,60],[224,256,60],[480,256,60]])around(x,y,r+6,(cx,cy)=>{
+        for(let n=0;n<5;n++) {
+          const a=n*TAU/5-TAU/4,at=(q,t)=>[cx+r*q*Math.cos(a+t),cy+r*q*Math.sin(a+t)];
+          path([at(.16,0),at(.62,-.5),at(.95,-.26),at(.8,0),at(.95,.26),at(.62,.5),at(.16,0)]);stroke("#7a63e055",5);stroke("#c6b4ff8c",1.6);
+          path([at(.2,0),at(.62,0)]);stroke("#c6b4ff66",1.2);
+        }
+      });
+    },
+    lit({path,neon,dot,rect}) {
+      for(let row=0;row<2;row++) {
+        const y=row*256,s=row*128;
+        // A long blade line that steps around every character.
+        for(const [c,core,dy] of [[...MAGENTA,60],[...CYAN,196]])for(const dx of [s,s-512]) {
+          const e=dy===60?-1:1;
+          path([[dx,y+dy],[dx+150,y+dy],[dx+168,y+dy+e*18],[dx+290,y+dy+e*18],[dx+308,y+dy],[dx+512,y+dy]]);neon(c,core,3);
+          path([[dx+178,y+dy+e*28],[dx+280,y+dy+e*28]]);neon(c,core,1.6);
+          for(let n=0;n<4;n++)rect(c,dx+330+n*12,y+dy+e*10-3,7,6);
+        }
+        for(let n=0;n<4;n++) {
+          const [c,core]=(n+row)%2?CYAN:MAGENTA,x=n*128+64,cy=y+128,k=n%2?7:9;
+          around(x,cy,58,(px,py)=>{
+            for(const line of glyphs[(n+row*3)%5]) {
+              const pts=[];
+              for(let i=0;i<line.length;i+=2)pts.push([px+(line[i]-3)*k,py+(line[i+1]-3)*k]);
+              path(pts);neon(c,core,n%2?2.6:3.4);
+            }
+            // Corner brackets frame the larger characters.
+            if(n%2===0)for(const a of [-1,1])for(const b of [-1,1]) {path([[px+a*42,py+b*26],[px+a*42,py+b*38],[px+a*30,py+b*38]]);neon(...(c===CYAN[0]?MAGENTA:CYAN),1.8);}
+            else {dot(px,py,34);neon(c,core,1.5);}
+          });
+        }
+      }
+    },
+  },
+  alquds_gold:{
+    from:12,
+    base({ctx,fade,rect,path,dot,fill,stroke}) {
+      fade("#04100c","#0a2a1f","#06180f","#0b2c22","#04100c");
+      for(let k=0;k<512;k+=8) {rect("#7fe0b40b",k,0,1,512);rect("#0000004d",0,k,512,1);}
+      // Embroidery: each cross is couched on a dark thread, so the gold stands proud.
+      for(const top of [16,272]) {
+        const crosses=(c,grow)=>{
+          ctx.beginPath();
+          for(let j=0;j<28;j++)for(let i=0;i<64;i++)if(gilt(i,j)===c) {
+            const x=i*8,y=top+j*5;
+            ctx.moveTo(x+1.2-grow,y+.6);ctx.lineTo(x+6.8+grow,y+4.6);ctx.moveTo(x+6.8+grow,y+.6);ctx.lineTo(x+1.2-grow,y+4.6);
+          }
+        };
+        for(const [c,gold,shine] of [[1,"#f0b83c","#fff1b8"],[2,"#cf922a","#ffdf8e"]]) {
+          crosses(c,.6);stroke("#2a1a04",5);crosses(c,0);stroke(gold,3);stroke(shine,.8);
+        }
+      }
+      // Olive branches between the bands, leaf by leaf.
+      for(const [row,turn] of [[208,0],[464,Math.PI]]) {
+        const stem=x=>row+11*Math.sin(x*TAU/256+turn),line=[];
+        for(let x=-8;x<=520;x+=8)line.push([x,stem(x)]);
+        path(line);stroke("#2a1a04",6);path(line);stroke("#e2a631",3.2);path(line);stroke("#fff1b8",1);
+        for(let n=0;n<16;n++)for(const dx of [0,-512,512]) {
+          const x=n*32,s=n%2?1:-1;
+          if(x+dx<-60 || x+dx>560)continue;
+          ctx.save();ctx.translate(x+dx,stem(x));ctx.rotate(Math.atan(11*TAU/256*Math.cos(x*TAU/256+turn))+s*.74);
+          if(n%4===1) {path([[0,0],[13,0]]);stroke("#cf922a",1.8);dot(20,0,7);fill("#f0b83c");stroke("#2a1a04",2);dot(17.6,-2.4,2);fill("#fff6d0");}
+          else {
+            ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(17,-10,38,0);ctx.quadraticCurveTo(17,10,0,0);
+            fill(n%3?"#e2a631":"#c78b26");stroke("#2a1a04",2);path([[4,0],[33,0]]);stroke("#fff1b8",1.2);
+          }
+          ctx.restore();
+        }
+      }
+    },
+    lit({ctx,path,stroke}) {
+      // Only the heaviest thread and the stems shimmer.
+      ctx.beginPath();
+      for(const top of [16,272])for(let j=0;j<28;j++)for(let i=0;i<64;i++)if(gilt(i,j)===1) {
+        const x=i*8,y=top+j*5;ctx.moveTo(x+1.2,y+.6);ctx.lineTo(x+6.8,y+4.6);ctx.moveTo(x+6.8,y+.6);ctx.lineTo(x+1.2,y+4.6);
+      }
+      stroke("#f0b83c",2.4);stroke("#fff1b8",.8);
+      for(const [row,turn] of [[208,0],[464,Math.PI]]) {
+        const line=[];
+        for(let x=-8;x<=520;x+=8)line.push([x,row+11*Math.sin(x*TAU/256+turn)]);
+        path(line);stroke("#f0b83c",2.4);
+      }
+    },
+  },
 };
 /** The lit lines alone, on black. Returns false for a finish that gives no light. */
 export function drawGlow(canvas,paint) {
@@ -343,11 +536,11 @@ export function finishMaps(paint,atlas) {
   const hit=cache.get(key);
   if(hit) {hit.refs++;return hit;}
   const make=size=>{const c=document.createElement("canvas");c.width=c.height=size;return c;};
-  const tile=make(1024),surface=make(512);
+  const size=paint.detail??512,tile=make(1024),surface=make(size);
   drawFinish(tile,paint,atlas);
   const ctx=surface.getContext("2d");
-  ctx.drawImage(tile,0,0,512,512);
-  const image=ctx.getImageData(0,0,512,512), data=image.data;
+  ctx.drawImage(tile,0,0,size,size);
+  const image=ctx.getImageData(0,0,size,size), data=image.data;
   // R height for bump mapping, G roughness, B metalness.
   for(let i=0;i<data.length;i+=4) {
     const l=(data[i]*.29+data[i+1]*.59+data[i+2]*.12)/255;
