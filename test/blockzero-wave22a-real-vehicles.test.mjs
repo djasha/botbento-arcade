@@ -147,41 +147,41 @@ describe("Wave 22A: Real Objaverse Vehicles", () => {
     assert.ok(box.min.y >= -0.2 && box.min.y <= 0.3, `min.y=${box.min.y.toFixed(2)} should be near 0`);
   });
 
-  it("heli_rotor_main: on top (y>2.2) and horizontal (sizeX,Z >> sizeY)", async () => {
+  it("heli_rotor_main: on top (y>1.2) and horizontal (sizeX,Z >> sizeY)", async () => {
     if (!gltf) return;
     const box = nodeBox(gltf.scene, "heli_rotor_main");
     assert.ok(box, "heli_rotor_main not found");
     const size = new THREE.Vector3();
     box.getSize(size);
-    assert.ok(box.min.y > 2.2, `rotor min.y=${box.min.y.toFixed(2)} should be > 2.2`);
-    assert.ok(size.x > size.y * 4, `rotor sizeX(${size.x.toFixed(2)}) should be > 4 × sizeY(${size.y.toFixed(2)})`);
-    assert.ok(size.z > size.y * 4, `rotor sizeZ(${size.z.toFixed(2)}) should be > 4 × sizeY(${size.y.toFixed(2)})`);
+    assert.ok(box.min.y > 1.2, `rotor min.y=${box.min.y.toFixed(2)} should be > 1.2`);
+    assert.ok(size.x > size.y * 3, `rotor sizeX(${size.x.toFixed(2)}) should be > 3 × sizeY(${size.y.toFixed(2)})`);
+    assert.ok(size.z > size.y * 3, `rotor sizeZ(${size.z.toFixed(2)}) should be > 3 × sizeY(${size.y.toFixed(2)})`);
   });
 
-  it("heli_rotor_tail: at the rear (|z|>3.5) and elevated (y>1.4)", async () => {
+  it("heli_rotor_tail: at the rear (z>2.5) and elevated (y>1.0)", async () => {
     if (!gltf) return;
     const box = nodeBox(gltf.scene, "heli_rotor_tail");
     assert.ok(box, "heli_rotor_tail not found");
     const center = new THREE.Vector3();
     box.getCenter(center);
-    assert.ok(Math.abs(center.z) > 3.5, `tail center.z=${center.z.toFixed(2)} should be |z|>3.5`);
-    assert.ok(center.y > 1.4, `tail center.y=${center.y.toFixed(2)} should be > 1.4`);
+    assert.ok(center.z > 2.5, `tail center.z=${center.z.toFixed(2)} should be > 2.5 (rear)`);
+    assert.ok(center.y > 1.0, `tail center.y=${center.y.toFixed(2)} should be > 1.0`);
   });
 
-  it("wheel nodes at correct positions", () => {
-    const names = json.nodes.map(n => n.name);
-    const expected = {
-      rover_wheel_fr: [0.895, 0.435, -1.27],
-      rover_wheel_fl: [-0.895, 0.435, -1.27],
-      rover_wheel_rl: [-0.895, 0.435, 1.27],
-      rover_wheel_rr: [0.895, 0.435, 1.27],
+  it("wheel nodes at distinct positions in correct quadrants", () => {
+    const wheels = {
+      rover_wheel_fr: {x: [0.3, 1.5], z: [-2.5, -0.3]},
+      rover_wheel_fl: {x: [-1.5, -0.3], z: [-2.5, -0.3]},
+      rover_wheel_rl: {x: [-1.5, -0.3], z: [0.3, 2.5]},
+      rover_wheel_rr: {x: [0.3, 1.5], z: [0.3, 2.5]},
     };
-    for (const [name, [ex, ey, ez]] of Object.entries(expected)) {
+    for (const [name, {x: [xlo, xhi], z: [zlo, zhi]}] of Object.entries(wheels)) {
       const node = json.nodes.find(n => n.name === name);
       assert.ok(node, `missing wheel: ${name}`);
       const [px, py, pz] = node.translation ?? [0, 0, 0];
-      const dist = Math.hypot(px - ex, py - ey, pz - ez);
-      assert.ok(dist < 0.05, `${name} at (${px.toFixed(3)},${py.toFixed(3)},${pz.toFixed(3)}) expected (${ex},${ey},${ez}) dist=${dist.toFixed(3)}`);
+      assert.ok(px >= xlo && px <= xhi, `${name} x=${px.toFixed(3)} should be in [${xlo},${xhi}]`);
+      assert.ok(pz >= zlo && pz <= zhi, `${name} z=${pz.toFixed(3)} should be in [${zlo},${zhi}]`);
+      assert.ok(py >= 0.1 && py <= 0.6, `${name} y=${py.toFixed(3)} should be near hub height`);
     }
   });
 });

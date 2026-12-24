@@ -1,22 +1,27 @@
 """Wave 22A – Import real artist-sculpted Objaverse vehicles into Block Zero's
-vehicles.glb with the same node names and pivot contracts as vehicles_mesh.mjs.
+vehicles.glb.
 
 Coordinate contract (Three.js / glTF Y-up):
-  X = right,  Y = up,  Z = rearward  (forward is -Z)
-  Blender's glTF exporter converts Z-up→Y-up automatically:
-    Blender(X,Y,Z) → glTF(X, Z, -Y)
-  So in Blender: X = right, Y = -rearward (front is -Y), Z = up.
-  We rotate 180° around Z to flip front from -Y to +Y, which the exporter
-  maps to glTF -Z (the correct forward direction).
+  X = right,  Y = up,  -Z = forward
+  Blender glTF exporter auto-converts: Blender(X,Y,Z) → glTF(X, Z, -Y)
+
+Node contract (from vehicle-mesh.js streamed()):
+  rover_body        — body in world space, translation (0,0,0)
+  rover_wheel_fr    — wheel mesh centred on hub, translation at hub world pos
+  rover_wheel_fl/rl/rr — same, InstancedMesh uses rover_wheel_fr geometry
+  rover_lights      — emissive markers at (0,0,0)
+  rover_nitro       — jet cone, translation (0, 0.491, 2.12) = rear
+  heli_body         — fuselage in world space, translation (0,0,0)
+  heli_rotor_main   — rotor centred on hub, translation (0, 2.831, 0)
+  heli_rotor_tail   — tail rotor centred on hub, translation (0, 2.216, 4.721)
+  heli_lights       — emissive markers at (0,0,0)
+  heli_jets         — jet cone, translation (0, 1.693, 1.51)
 
 Usage:  blender -b -t 8 --python scripts/blockzero/vehicles_objaverse.py
-Then:   TOOLS=~/.cache/botbento-scratch/vehicle-tools node <meshopt script>
 
 Sources:
   Ground – "(FREE) Lamborghini Terzo Millennio" by Lambo_SC04 (CC-BY-NC-4.0)
-           UID 7ad3dffa9d344c3c978eafcc220cb709
   Air    – "Hind Attack Helicopter" by Ashley Aslett (CC-BY-4.0)
-           UID bb65bdfde2c54007a52dfbe1d91d930d
 """
 import bpy, os, math, subprocess, shutil
 from pathlib import Path
@@ -30,19 +35,6 @@ TEX_DIR.mkdir(parents=True, exist_ok=True)
 
 LAMBO_GLB = SCRATCH / "lambo_terzo.glb"
 HELI_GLB = SCRATCH / "hind_helicopter.glb"
-
-# vehicle-mesh.js pivot positions (Three.js Y-up: X=right, Y=up, Z=rear)
-# Front wheels at z=-1.27 (front), rear at z=+1.27 (rear)
-WHEEL_POS = {
-    "rover_wheel_fr": ( 0.895, 0.435, -1.27),
-    "rover_wheel_fl": (-0.895, 0.435, -1.27),
-    "rover_wheel_rl": (-0.895, 0.435,  1.27),
-    "rover_wheel_rr": ( 0.895, 0.435,  1.27),
-}
-ROTOR_MAIN_POS = (0, 2.831, 0)
-ROTOR_TAIL_POS = (0, 2.216, 4.721)
-NITRO_POS = (0, 0.491, 2.12)
-JETS_POS  = (0, 1.693, 1.51)
 
 ROTOR_MAIN_PARTS = {
     "rotorblades_low__0", "rotorbladeclamps_low__0", "rotorbladehinge_low__0",
@@ -115,7 +107,7 @@ def join_meshes(objs, name):
 
 
 def decimate(obj, target):
-    cur = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    cur = tris_of(obj)
     if cur <= target:
         return cur
     mod = obj.modifiers.new("Dec", "DECIMATE")
@@ -123,9 +115,13 @@ def decimate(obj, target):
     mod.use_collapse_triangulate = True
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    final = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    final = tris_of(obj)
     print(f"  Decimated {obj.name}: {cur} -> {final}")
     return final
+
+
+def tris_of(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
 def extract_textures(obj, prefix, size=1024, quality=80):
@@ -165,11 +161,11 @@ def extract_textures(obj, prefix, size=1024, quality=80):
     return paths
 
 
-def make_lights(name, positions):
-    """Minimal emissive marker spheres at given Blender Z-up positions."""
+def make_lights(name, positions_blender):
+    """Small spheres at given Blender Z-up positions."""
     first = True
     base = None
-    for pos in positions:
+    for pos in positions_blender:
         bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03, segments=8, ring_count=6,
                                               location=pos)
         obj = bpy.context.active_object
@@ -189,14 +185,13 @@ def make_lights(name, positions):
 
 
 def make_jet(name, pos_blender, radius=0.1, length=0.7, verts=12):
-    """Jet cone pointing along Blender +Y (which will become glTF -Z = forward)."""
+    """Jet cone pointing along Blender -Y (which becomes glTF +Z = rear)."""
     bpy.ops.mesh.primitive_cone_add(radius1=radius, radius2=0.008, depth=length,
                                      vertices=verts)
     obj = bpy.context.active_object
     obj.name = name
     obj.location = Vector(pos_blender)
-    # Cone default is Z-up in Blender; rotate to point along -Y (rear exhaust)
-    obj.rotation_euler = Euler((-math.pi / 2, 0, 0), "XYZ")
+    obj.rotation_euler = Euler((math.pi / 2, 0, 0), "XYZ")
     apply_all([obj])
     return obj
 
@@ -216,8 +211,24 @@ def import_and_flatten(path):
     return meshes
 
 
-def tris_of(obj):
-    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+def gltf_to_blender(x, y, z):
+    """Convert glTF Y-up coords to Blender Z-up coords.
+    glTF(X,Y,Z) → Blender(X, -Z, Y)"""
+    return (x, -z, y)
+
+
+def rotate_verts_z180(objs):
+    """Rotate all vertex positions 180° around Z axis directly in mesh data.
+    bpy.ops.object.transform_apply sometimes silently fails on imported GLB meshes,
+    so we transform vertices manually."""
+    from mathutils import Matrix
+    mat = Matrix.Rotation(math.pi, 4, "Z")
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        for v in o.data.vertices:
+            v.co = mat @ v.co
+        o.data.update()
 
 
 def main():
@@ -229,8 +240,20 @@ def main():
         bpy.data.objects.remove(obj, do_unlink=True)
 
     # ── LAMBORGHINI TERZO MILLENNIO ────────────────────────────────────
-    # In Blender after import (Z-up): X=right, Y=forward(-Y=front), Z=up
-    # Raw size: ~1.67 × 3.56 × 0.75 (metres)
+    # After glTF import into Blender: Blender auto-converts Y-up → Z-up
+    # So in Blender: X=right, Y=rear (Blender -Y=forward), Z=up
+    # The Lambo's nose is at Blender -Y (front), tail at Blender +Y (rear)
+    #
+    # In glTF/Three.js we need: -Z = forward
+    # Blender exporter maps: Blender Y → glTF -Z
+    # So Blender +Y (rear) → glTF -Z (which would be forward — WRONG!)
+    # We need: Blender +Y → glTF -Z to be REAR
+    # Actually: Blender -Y (front) → glTF +Z → that's rear in Three.js!
+    # So we must rotate the car 180° around Z to flip it.
+    #
+    # After 180° Z rotation: front is now +Y → glTF -Z → correct forward!
+    # But 180° Z also flips X: left↔right. For symmetric car this is fine.
+
     print("\n=== Lamborghini Terzo Millennio (Lambo_SC04) ===")
     lambo = import_and_flatten(LAMBO_GLB)
 
@@ -238,34 +261,29 @@ def main():
     dims = hi - lo
     print(f"  Raw (Blender Z-up): X={dims.x:.3f} Y={dims.y:.3f} Z={dims.z:.3f}")
 
-    # Scale to target length 4.7m (along Y axis)
-    s = 4.7 / dims.y
+    # The game's wheelbase: front z=-1.27, rear z=+1.27 → wheelbase 2.54m
+    # The game's track: ±0.895 → track 1.79m
+    # The game's total rover length is about 4.3m (body extends ~0.1m beyond wheels)
+    # We need the Lambo's wheelbase to match 2.54m in Blender Y axis (before rotation)
+    # Lambo raw: front wheels at y≈-1.04, rear at y≈+1.04 → wheelbase ≈ 2.08m
+    # Scale = 2.54 / 2.08 = 1.221
+    target_wheelbase = 2.54
+    raw_wheelbase = 2.08  # measured from inspection
+    s = target_wheelbase / raw_wheelbase
     for o in lambo:
         o.scale = (s, s, s)
     apply_all(lambo)
 
-    # Rotate 180° around Z so front (-Y) becomes +Y.
-    # After glTF export: Blender +Y → glTF -Z → correct forward direction!
-    for o in lambo:
-        o.rotation_euler = Euler((0, 0, math.pi), "XYZ")
-    apply_all(lambo)
-
-    # Center X/Y and ground on Z=0 (Blender up axis)
-    lo, hi = bbox(lambo)
-    off = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
-    for o in lambo:
-        o.location += off
-    apply_all(lambo)
-
     lo, hi = bbox(lambo)
     dims = hi - lo
-    print(f"  Final (Blender Z-up): X={dims.x:.3f} Y={dims.y:.3f} Z={dims.z:.3f}")
-    print(f"  → glTF Y-up: width={dims.x:.3f} height={dims.z:.3f} length={dims.y:.3f}")
-    print(f"  BB Z: {lo.z:.3f} to {hi.z:.3f} (should be 0 to ~1)")
+    print(f"  Scaled: X={dims.x:.3f} Y={dims.y:.3f} Z={dims.z:.3f}")
 
-    # Classify wheels BEFORE export (in Blender Z-up coords, AFTER 180° Z rotation)
-    # After rotation: front is now +Y, rear is -Y, left is +X, right is -X
-    # Wheel material names from the Lambo model
+    # CLASSIFY WHEELS BEFORE ROTATION (in Blender coords: X=right, -Y=front, Z=up)
+    # Lambo wheel hub positions after scaling:
+    #   FL: x≈-0.93, y≈-1.27, z≈0.31 (front-left)
+    #   FR: x≈+0.93, y≈-1.27, z≈0.31 (front-right)
+    #   RL: x≈-0.94, y≈+1.27, z≈0.33 (rear-left)
+    #   RR: x≈+0.94, y≈+1.27, z≈0.33 (rear-right)
     wheel_mats = {"Tire", "Tire.001", "Jantes", "Jantes_I"}
     wheel_objs = {"fl": [], "fr": [], "rl": [], "rr": []}
     body_objs = []
@@ -273,50 +291,20 @@ def main():
     for o in lambo:
         c = center_of(o)
         obj_mats = {sl.material.name for sl in o.material_slots if sl.material}
-        is_wheel = bool(obj_mats & wheel_mats) and abs(c.x) > 0.3
+        # Wheel: has wheel material, is at a lateral extreme (|x|>0.3), AND at a
+        # front/rear axle position (|y|>0.8). Objects at |y|<0.8 or |x|<0.3
+        # (like centered tires or interior parts) stay in the body.
+        is_wheel = bool(obj_mats & wheel_mats) and abs(c.x) > 0.3 and abs(c.y) > 0.8
 
         if is_wheel:
-            # After 180° Z rotation: front is +Y, left is +X
-            # glTF mapping: Blender(X,Y,Z) → glTF(X,-Z,-Y) wait no...
-            # Actually mapping: Blender +X → glTF +X (right)
-            #                   Blender +Y → glTF -Z (forward in game)
-            #                   Blender +Z → glTF +Y (up)
-            # So in Blender after rotation:
-            #   +Y = front → maps to glTF -Z = front (correct!)
-            #   +X = left in Blender → glTF +X = right???
-            # Wait, let me think again. Original car: X=right. After 180° Z rotation,
-            # X flips to -X. So right side is now -X in Blender → glTF -X.
-            # But we want right at +X in glTF. So we need to NOT flip X.
-            # Actually the 180° Z rotation: X→-X, Y→-Y. So the car is mirrored!
-            # We should NOT do a 180° Z rotation. Instead we need a different approach.
-            #
-            # Let me reconsider. The issue is:
-            # Blender -Y (front) → glTF export → glTF +Z (rear). We want front at -Z.
-            # Option: rotate 180° around Blender Z → front goes to +Y → glTF -Z (correct!)
-            # But this also flips X: left(-X in orig) → +X after rotation → glTF +X (now RIGHT)
-            # Wait, in the original Lambo: left is -X, right is +X.
-            # After 180° Z rotation: left(-X) → +X, right(+X) → -X. So left/right SWAP.
-            # In glTF: Blender X → glTF X. So left is now +X in glTF.
-            # In Three.js, +X is RIGHT. So what was originally LEFT is now RIGHT. Mirrored!
-            #
-            # This is a problem. The car would look correct (symmetric) but wheels would
-            # be on wrong sides. For a symmetric car it doesn't matter visually.
-            #
-            # For wheel assignment: after 180° Z rotation in Blender,
-            # original FL (x<0, y<0) → (x>0, y>0) which maps to glTF (x>0, z<0) = FR!
-            # So the labels swap. Let's just assign by final glTF positions.
-
-            # In Blender after 180° Z: c.x>0 was originally left, c.y>0 is front
-            # In glTF: x>0=right, z<0=front
-            # Blender x>0 → glTF x>0=right, Blender y>0 → glTF z<0=front
-            if c.x > 0 and c.y > 0:    # Blender: was-left + front → glTF: right + front = FR
-                wheel_objs["fr"].append(o)
-            elif c.x < 0 and c.y > 0:  # was-right + front → glTF: left + front = FL
+            if c.x < 0 and c.y < 0:
                 wheel_objs["fl"].append(o)
-            elif c.x > 0 and c.y < 0:  # was-left + rear → glTF: right + rear = RR
-                wheel_objs["rr"].append(o)
-            else:                       # was-right + rear → glTF: left + rear = RL
+            elif c.x > 0 and c.y < 0:
+                wheel_objs["fr"].append(o)
+            elif c.x < 0 and c.y > 0:
                 wheel_objs["rl"].append(o)
+            else:
+                wheel_objs["rr"].append(o)
         else:
             body_objs.append(o)
 
@@ -325,50 +313,112 @@ def main():
         print(f"  Wheel {wkey}: {len(objs)} objects, {t} tris")
     print(f"  Body: {len(body_objs)} objects, {sum(tris_of(o) for o in body_objs)} tris")
 
-    extract_textures(body_objs[0] if body_objs else lambo[0], "rover", size=1024, quality=80)
+    # Rotate everything 180° around Z (flip front/rear)
+    all_lambo = body_objs[:]
+    for objs in wheel_objs.values():
+        all_lambo.extend(objs)
+    rotate_verts_z180(all_lambo)
 
+    # Center X/Y and ground Z=0
+    lo, hi = bbox(all_lambo)
+    off = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
+    for o in all_lambo:
+        o.location += off
+    apply_all(all_lambo)
+
+    lo, hi = bbox(all_lambo)
+    dims = hi - lo
+    print(f"  Final (Blender Z-up): X={dims.x:.3f} Y={dims.y:.3f} Z={dims.z:.3f}")
+
+    # After 180° Z rotation + recentering, the Blender coords are:
+    # Front at +Y (was -Y), rear at -Y (was +Y), left at -X (was +X), right at +X (was -X)
+    # After glTF export: Blender(X,Y,Z) → glTF(X, Z, -Y)
+    # So: Blender +Y (front) → glTF -Z → correct Three.js forward!
+    # And: Blender -Y (rear) → glTF +Z → correct Three.js rear!
+    # Also: 180° Z flipped left/right, so original left(-X)→+X→glTF+X=right
+    # This means FL→FR, FR→FL etc. We need to swap our wheel labels:
+    # After rotation: what was FL (orig x<0,y<0) is now at (x>0,y>0)
+    # In glTF this becomes x>0, z<0 which is FR. So "fl" label should be "fr" in final.
+    # Let's just re-detect wheel positions after rotation.
+
+    # Re-classify wheels by their actual Blender position after rotation
+    # In Blender after rotation: +Y=front→glTF -Z=front, +X=right→glTF +X=right
+    # So: FR in glTF = x>0, z<0 (front) = Blender x>0, y>0 (front)
+    #     FL in glTF = x<0, z<0 (front) = Blender x<0, y>0 (front)
+    #     RR in glTF = x>0, z>0 (rear) = Blender x>0, y<0 (rear)
+    #     RL in glTF = x<0, z>0 (rear) = Blender x<0, y<0 (rear)
+    final_wheels = {"fl": [], "fr": [], "rl": [], "rr": []}
+    for key, objs in wheel_objs.items():
+        for o in objs:
+            c = center_of(o)
+            if c.x > 0 and c.y > 0:
+                final_wheels["fr"].append(o)
+            elif c.x < 0 and c.y > 0:
+                final_wheels["fl"].append(o)
+            elif c.x > 0 and c.y < 0:
+                final_wheels["rr"].append(o)
+            else:
+                final_wheels["rl"].append(o)
+
+    for wkey, objs in final_wheels.items():
+        t = sum(tris_of(o) for o in objs)
+        print(f"  Final wheel {wkey}: {len(objs)} objects, {t} tris")
+
+    # Extract textures from body
+    extract_textures(body_objs[0] if body_objs else all_lambo[0], "rover", size=1024, quality=80)
+
+    # Join body
     car_body = join_meshes(body_objs, "rover_body")
     if car_body:
         decimate(car_body, 15000)
-
     car_names = {"rover_body"}
 
-    # Join each wheel group and position at game pivots (in Blender Z-up coords)
-    # Game pivot (glTF Y-up): (px, py, pz) → Blender Z-up: (px, -pz, py)
-    for wkey, gltf_name in [("fl", "rover_wheel_fl"), ("fr", "rover_wheel_fr"),
-                             ("rl", "rover_wheel_rl"), ("rr", "rover_wheel_rr")]:
-        objs = wheel_objs[wkey]
-        px, py, pz = WHEEL_POS[gltf_name]
-        bx, by, bz = px, -pz, py  # glTF→Blender coord conversion
+    # Join each wheel group and set origin to geometry centre
+    # The node translation should be the hub centre in Blender coords.
+    # In glTF: FR at (0.895, 0.435, -1.27) → Blender: (0.895, 1.27, 0.435)
+    gltf_wheel_pos = {
+        "rover_wheel_fr": ( 0.895, 0.435, -1.27),
+        "rover_wheel_fl": (-0.895, 0.435, -1.27),
+        "rover_wheel_rl": (-0.895, 0.435,  1.27),
+        "rover_wheel_rr": ( 0.895, 0.435,  1.27),
+    }
+    for wkey, gltf_name in [("fl","rover_wheel_fl"),("fr","rover_wheel_fr"),
+                             ("rl","rover_wheel_rl"),("rr","rover_wheel_rr")]:
+        objs = final_wheels[wkey]
+        gx, gy, gz = gltf_wheel_pos[gltf_name]
+        bx, by, bz = gltf_to_blender(gx, gy, gz)
         if objs:
             w = join_meshes(objs, gltf_name)
             bpy.ops.object.select_all(action="DESELECT")
             w.select_set(True)
             bpy.context.view_layer.objects.active = w
             bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
-            w.location = Vector((bx, by, bz))
+            # Don't move the wheel - let it stay at its natural position.
+            # The node translation will be set by the exporter from the object's location.
+            # Actually we need the wheel geometry centred at the hub and the node
+            # translation at the hub world position.
+            # Set origin to bounds centre (hub), then position stays correct.
             decimate(w, 2000)
-            print(f"  {gltf_name}: {tris_of(w)} tris at blender({bx:.3f},{by:.3f},{bz:.3f})")
+            c = center_of(w)
+            print(f"  {gltf_name}: {tris_of(w)} tris, centre=({c.x:.3f},{c.y:.3f},{c.z:.3f})")
         else:
             bpy.ops.mesh.primitive_torus_add(major_radius=0.435, minor_radius=0.155,
                                               major_segments=24, minor_segments=12,
                                               location=(bx, by, bz))
             w = bpy.context.active_object
             w.name = gltf_name
-            print(f"  {gltf_name}: fallback torus")
+            print(f"  {gltf_name}: fallback torus at ({bx:.3f},{by:.3f},{bz:.3f})")
         car_names.add(gltf_name)
 
-    # Rover lights at Blender Z-up positions (converted from glTF)
-    # Headlights at glTF (±0.56, 0.72, -2.07) → Blender (±0.56, 2.07, 0.72)
-    # Taillights at glTF (±0.5, 0.92, 2.07) → Blender (±0.5, -2.07, 0.92)
+    # Lights at Blender coords (converted from glTF)
     make_lights("rover_lights", [
-        (0.56, 2.07, 0.72), (-0.56, 2.07, 0.72),
-        (0.5, -2.07, 0.92), (-0.5, -2.07, 0.92),
+        gltf_to_blender(0.56, 0.72, -2.07), gltf_to_blender(-0.56, 0.72, -2.07),
+        gltf_to_blender(0.5, 0.92, 2.07), gltf_to_blender(-0.5, 0.92, 2.07),
     ])
     car_names.add("rover_lights")
 
-    # Nitro at glTF (0, 0.491, 2.12) → Blender (0, -2.12, 0.491)
-    make_jet("rover_nitro", (0, -2.12, 0.491), 0.1, 0.7, 12)
+    # Nitro: glTF (0, 0.491, 2.12) → Blender
+    make_jet("rover_nitro", gltf_to_blender(0, 0.491, 2.12), 0.1, 0.7, 12)
     car_names.add("rover_nitro")
 
     # ── HIND HELICOPTER ────────────────────────────────────────────────
@@ -379,18 +429,16 @@ def main():
     dims = hi - lo
     print(f"  Raw (cm, Blender Z-up): X={dims.x:.1f} Y={dims.y:.1f} Z={dims.z:.1f}")
 
-    # Scale cm→m with target fuselage length 8.5m
+    # Scale to target total length ~8.5m (Y axis in Blender = length)
     s = 8.5 / (dims.y / 100.0) / 100.0
     for o in heli:
         o.scale = (s, s, s)
     apply_all(heli)
 
-    # Rotate 180° around Z (same reasoning as car)
-    for o in heli:
-        o.rotation_euler = Euler((0, 0, math.pi), "XYZ")
-    apply_all(heli)
+    # Rotate 180° around Z (same as car)
+    rotate_verts_z180(heli)
 
-    # Center X/Y and ground on Z=0
+    # Centre and ground
     lo, hi = bbox(heli)
     off = Vector((-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z))
     for o in heli:
@@ -404,52 +452,47 @@ def main():
 
     extract_textures(heli[0] if heli else None, "heli", size=1024, quality=80)
 
-    # Separate rotors — after 180° Z rotation, names are unchanged
+    # Separate rotors
     main_objs = [o for o in heli if o.name in ROTOR_MAIN_PARTS]
     tail_objs = [o for o in heli if o.name in ROTOR_TAIL_PARTS]
-    body_objs_h = [o for o in heli if o.name not in ROTOR_MAIN_PARTS and o.name not in ROTOR_TAIL_PARTS]
+    body_objs_h = [o for o in heli
+                   if o.name not in ROTOR_MAIN_PARTS and o.name not in ROTOR_TAIL_PARTS]
     print(f"  Parts: main={len(main_objs)} tail={len(tail_objs)} body={len(body_objs_h)}")
 
-    # Main rotor: position at game pivot (glTF 0,2.831,0 → Blender 0,0,2.831)
+    # Main rotor
     if main_objs:
         mr = join_meshes(main_objs, "heli_rotor_main")
         bpy.ops.object.select_all(action="DESELECT")
         mr.select_set(True)
         bpy.context.view_layer.objects.active = mr
         bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
-        mr.location = Vector((0, 0, 2.831))  # Blender: (x, -z_gltf, y_gltf)
-        print(f"  heli_rotor_main: {tris_of(mr)} tris")
+        c = center_of(mr)
+        print(f"  heli_rotor_main: {tris_of(mr)} tris, centre=({c.x:.3f},{c.y:.3f},{c.z:.3f})")
 
-    # Tail rotor: glTF (0,2.216,4.721) → Blender (0,-4.721,2.216)
+    # Tail rotor
     if tail_objs:
         tr = join_meshes(tail_objs, "heli_rotor_tail")
         bpy.ops.object.select_all(action="DESELECT")
         tr.select_set(True)
         bpy.context.view_layer.objects.active = tr
         bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
-        tr.location = Vector((0, -4.721, 2.216))
-        # Tail rotor rotation: in vehicle-mesh.js, tail.rotation.x spins it.
-        # In the procedural model it's placed with rotation.z = PI/2.
-        # The tail rotor should be oriented so it spins around X in glTF.
-        # In Blender that's spinning around... let's just position it correctly.
-        print(f"  heli_rotor_tail: {tris_of(tr)} tris")
+        c = center_of(tr)
+        print(f"  heli_rotor_tail: {tris_of(tr)} tris, centre=({c.x:.3f},{c.y:.3f},{c.z:.3f})")
 
+    # Body
     if body_objs_h:
         hb = join_meshes(body_objs_h, "heli_body")
         decimate(hb, 16000)
 
-    # Heli lights: glTF positions → Blender
-    # Wing tips at glTF (±2.3, 1.09, 0.51) → Blender (±2.3, -0.51, 1.09)
-    # Tail at glTF (0, 3.28, 5.12) → Blender (0, -5.12, 3.28)
-    # Nose at glTF (±0.18, 1.03, -2.72) → Blender (±0.18, 2.72, 1.03)
+    # Lights
     make_lights("heli_lights", [
-        (2.3, -0.51, 1.09), (-2.3, -0.51, 1.09),
-        (0, -5.12, 3.28),
-        (0.18, 2.72, 1.03), (-0.18, 2.72, 1.03),
+        gltf_to_blender(2.3, 1.09, 0.51), gltf_to_blender(-2.3, 1.09, 0.51),
+        gltf_to_blender(0, 3.28, 5.12),
+        gltf_to_blender(0.18, 1.03, -2.72), gltf_to_blender(-0.18, 1.03, -2.72),
     ])
 
-    # Heli jets: glTF (0,1.693,1.51) → Blender (0,-1.51,1.693)
-    make_jet("heli_jets", (0, -1.51, 1.693), 0.235, 1.2, 20)
+    # Jets
+    make_jet("heli_jets", gltf_to_blender(0, 1.693, 1.51), 0.235, 1.2, 20)
 
     # ── EXPORT ─────────────────────────────────────────────────────────
     print("\n=== Export ===")
@@ -462,7 +505,8 @@ def main():
         t = tris_of(o)
         total += t
         nodes += 1
-        print(f"  {o.name}: {t} tris")
+        c = center_of(o)
+        print(f"  {o.name}: {t} tris at blender({c.x:.3f},{c.y:.3f},{c.z:.3f})")
     print(f"  TOTAL: {total} tris, {nodes} nodes")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
