@@ -264,10 +264,10 @@ test("chase camera pulls in before a wall, passenger view restores the weapon",(
   const t=createTheatre({stage:{scene,camera},world:neo,high:false}),m=fixture(),p=m.list[0],[v]=m.vehicles;
   near(p,v);advance(m,1,{vehicle:1});t.attach(m,p.id);t.render(.1);
   const far=camera.position.z-v.z;
-  v.z=-27;v.y=3;v.yaw=Math.PI;
+  v.z=-27;v.y=3;v.yaw=0;   // a roof hangs seven metres behind the hull
   t.render(1);
   assert.ok(neo.collision.clear(v.x,v.y+1.3,v.z,camera.position.x,camera.position.y,camera.position.z));
-  assert.ok(Math.abs(camera.position.z-v.z)<far);
+  assert.ok(Math.abs(camera.position.z-v.z)<far-.5);
   assert.equal(t.hands.scene.visible,false);
   advance(m,1,{vehicle:4});t.capture();t.render(.1);assert.equal(t.hands.scene.visible,true);
   t.dispose();

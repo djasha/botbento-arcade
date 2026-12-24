@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createCivilians } from "./civilians.js";
 import { vehicleView } from "./vehicle-mesh.js";
+import { createChase, Smooth } from "./chase.js";
 import { SLIDE_TIME } from "./movement.js";
 import { eyeOf, STAND, SLIDE, GRAVITY } from "./sim.js";
 import { FRAG, MELEE, WEAPONS } from "./weapons.js";
@@ -14,12 +15,7 @@ import { createEffects } from "./effects.js";
 import { createPost } from "./post.js";
 
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
-/** Critically damped spring. Settles as fast as possible without overshoot. */
-export class Smooth {
-  constructor(speed, x = 0) { this.w = speed; this.x = x; this.v = 0; }
-  to(target, dt, w = this.w) { const d = this.x - target, k = (this.v + w * d) * dt, e = Math.exp(-w * dt); this.v = (this.v - w * k) * e; this.x = target + (d + k) * e; return this.x; }
-  set(x) { this.x = x; this.v = 0; return x; }
-}
+export { Smooth };
 // Fields kept from the last tick, in this order. Timers that restart are not blended.
 const X = 0, H = 1, Z = 2, VX = 3, VZ = 4, PITCH = 5, HEIGHT = 6, ADS = 7, SPRINT = 8, SPEED = 9, KP = 10, KY = 11, REACT = 12, RELOAD = 13, SWAP = 14, THROWING = 15, MELEED = 16, MANTLE = 17, SLID = 18, YAW = 19, FIELDS = 20;
 const timer = (old, now, alpha) => now > old ? now : old + (now - old) * alpha, noFit = {};
@@ -185,7 +181,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
   const from = new THREE.Vector3(); let seed = 0;
   let stopped = 0, quiet = true;
-  let hurtGlow = 0, hurtYaw = 0, lowGlow = 0, lastHp = 100, mend = 0, boost = 0, grave = null, tilt = 1, stride = 0;
+  let hurtGlow = 0, hurtYaw = 0, lowGlow = 0, lastHp = 100, mend = 0, boost = 0, grave = null, tilt = 1, stride = 0, practice = false;
 
   function actor(p) {
     let a = actors.get(p.id);
@@ -203,7 +199,25 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     if (p.fix) { q[X] += p.fix.x; q[H] += p.fix.y; q[Z] += p.fix.z; }
   }
   /** Call before every simulation tick. */
-  function capture() { for (const p of match.list) store(actor(p)); }
+  function capture() { for (const p of match.list) store(actor(p)); park(); }
+  // Hulls are drawn between two ticks as well, from copies that carry only what is seen of them.
+  const chase = createChase(collision), hulls = [], parked = [];
+  const PARTS = ["x", "y", "z", "pitch", "roll", "yaw"];
+  function park() {
+    const fleet = match.vehicles, n = fleet?.length ?? 0;
+    hulls.length = parked.length = n;
+    for (let i = 0; i < n; i++) { const v = fleet[i], q = parked[i] ??= new Float64Array(PARTS.length); for (let k = 0; k < PARTS.length; k++) q[k] = v[PARTS[k]]; }
+  }
+  function hull(i, alpha) {
+    const v = match.vehicles[i], q = parked[i], o = hulls[i] ??= { id: v.id, air: v.air, hp: 0, maxHp: 1, padY: .1, team: null, boost: false, speed: .1, x: .1, y: .1, z: .1, pitch: .1, roll: .1, yaw: .1 };
+    // A hull that came back to its pad, or was corrected far away, is simply there.
+    const k = !q || Math.hypot(v.x - q[0], v.y - q[1], v.z - q[2]) > 4 ? 1 : alpha;
+    o.id = v.id; o.air = v.air; o.hp = v.hp; o.maxHp = v.maxHp; o.padY = v.padY; o.team = v.team; o.boost = v.boost; o.speed = v.speed;
+    if (k === 1) { o.x = v.x; o.y = v.y; o.z = v.z; o.pitch = v.pitch; o.roll = v.roll; o.yaw = v.yaw; return o; }
+    o.x = q[0] + (v.x - q[0]) * k; o.y = q[1] + (v.y - q[1]) * k; o.z = q[2] + (v.z - q[2]) * k;
+    o.pitch = q[3] + (v.pitch - q[3]) * k; o.roll = q[4] + (v.roll - q[4]) * k; o.yaw = q[5] + wrap(v.yaw - q[5]) * k;
+    return o;
+  }
   function fitOf(id, build) { const key = id + JSON.stringify(build); let f = fits.get(key); if (!f) fits.set(key, f = { optic: build.optic, muzzle: build.muzzle, underbarrel: build.underbarrel, magazine: build.magazine }); return f; }
   function blend(a, alpha) {
     const p = a.p, o = a.pose, q = a.prev;
@@ -319,8 +333,9 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     if (subject) subject.group.visible=false;
     match = next; pov=me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = lowGlow = mend = boost = 0; lastHp = 0; equipped = null; eye.last = null;
     for (const p of match.list) store(actor(p)); map.heads(match.mannequins); for (const s of Object.values(spring)) s.set(0);
+    hulls.length = parked.length = 0; park(); chase.release(); practice = match.ring?.warmup > 0;
   }
-  function watch(id) { if (id === me) return; pov=me = id; eye.last = null; equipped = null; }
+  function watch(id) { if (id === me) return; pov=me = id; eye.last = null; equipped = null; chase.release(); }
 
   // Events ----------------------------------------------------------------
   const near = (x, y, z) => (x - ear.x) ** 2 + (y - ear.y) ** 2 + (z - ear.z) ** 2;
@@ -350,6 +365,13 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     else if (!far && e.weapon !== "melee") { const s = crowdFor(e.id).actors.get(e.id)?.eject; if (s) fx.shell(s.x, s.y, s.z, Math.random() - .5, 1.7, Math.random() - .5, e.rays.length > 1); }
   }
   function material(x, y, z) { const h = collision.raycast(x, y + .3, z, 0, -1, 0, .8); return h ? h.mat : 5; }
+  /** The warmup is over. Its smoke, holes, bodies and pain stay behind, and so does the camera of whoever was driving. */
+  function scrub() {
+    fx.clear(); ops.clear(); fallen.length = 0; map.heads(match.mannequins);
+    grave = null; hurtGlow = lowGlow = 0; eye.last = null; chase.release();
+    for (const s of Object.values(spring)) s.set(0);
+    for (const p of match.list) store(actor(p)); park();
+  }
   // Consumed immediately by the sound pass, before the next simulation tick.
   const extra = [];
   function react(events) {
@@ -399,6 +421,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         
       }
     }
+    // Every kind of match counts its warmup down in the ring, so this needs no event of its own.
+    const warming = match.ring?.warmup > 0;
+    if (practice && !warming) scrub();
+    practice = warming;
     for (const p of match.list) parachute(p);
     civilians?.drain(extra);
     return extra;
@@ -438,29 +464,6 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     // Speed opens the view, aiming closes it.
     const wide = verticalFov(settings.fov ?? 90, camera.aspect), burst = spring.fov.to((slide * (2.6 + 2.1 * clamp(o.slide / SLIDE_TIME)) + o.sprint * 2.8 * (o.speed > 6 ? 1 : 0) + (p.overclock > 0 ? 3 : 0)) * motion, dt);
     camera.fov = (wide + burst * (1 - aim)) * (1 - (1 - s.adsFov) * aim);
-  }
-  // The driver's camera trails the hull on springs. Two feelers beside the line of sight see a wall coming, so the
-  // boom is already short when the line itself is blocked; only then does it have to follow at once.
-  let following, heading, boom;
-  const trail = { yaw: new Smooth(13), pull: new Smooth(4), climb: new Smooth(6), roll: new Smooth(9), y: 0 };
-  function chase(v,dt) {
-    const air=v.air, portrait=camera.aspect<1, fresh=following!==v;
-    if (fresh) { trail.yaw.set(v.yaw); trail.pull.set(0); trail.climb.set(0); trail.roll.set(0); following=v; }
-    const rate=!fresh && dt>0 ? clamp((v.y-trail.y)/dt,-8,8) : 0;
-    trail.y=v.y;
-    heading=trail.yaw.to(trail.yaw.x+wrap(v.yaw-trail.yaw.x),dt);
-    const pace=clamp(Math.abs(v.speed)/(air?23:29)), dive=clamp(-trail.climb.to(rate,dt)/8);
-    const back=(air?10:7.9)*(portrait?1.32:1)+trail.pull.to(pace*(air?1:.6)*motion,dt), rise=air?5.2:2.38;
-    const reach=Math.hypot(back,rise), y=rise/reach;
-    const free=turn=>{ const h=collision.raycast(v.x,v.y+1.3,v.z,Math.sin(heading+turn)*back/reach,y,Math.cos(heading+turn)*back/reach,reach+.4,true); return h?h.t:Infinity; };
-    const line=free(0), near=Math.max(reach*.6,Math.min(free(-.2),free(.2))), want=Math.max(.1,Math.min(reach,line-.4,near));
-    boom=fresh?want:boom+(want-boom)*(1-Math.exp(-dt*(want<boom?12:3.4)));
-    boom=Math.min(boom,Math.max(.1,line-.2));   // easing in must never leave the lens inside the wall
-    camera.position.set(v.x+Math.sin(heading)*back/reach*boom,v.y+1.3+y*boom,v.z+Math.cos(heading)*back/reach*boom);
-    camera.rotation.set(air?-.385:-.32,heading,trail.roll.to(v.roll*.09*motion,dt));
-    // Turbo opens the view by 8 degrees, a fast or diving helicopter by up to as much.
-    camera.fov=(portrait?83:56)+spring.fov.to((air?Math.min(8,clamp((pace-.55)/.45)*4+dive*(2+pace*5)):v.boost?8:0)*motion,dt,6);
-    eye.last=null;
   }
   /** After a hit that ends it: step back from the body and find who did it. */
   function thirdPerson(dt) {
@@ -502,12 +505,16 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     const first = !place && mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
     pov=first?p.id:-1;
     const driver=first && p.ride && p.seat===0;
-    if (!driver) following=null;
-    if (driver) chase(p.ride,dt); else if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
+    const drawn=match.vehicles?.length ?? 0;
+    hulls.length=drawn;
+    let seat=driver?p.ride:null;
+    for (let i=0;i<drawn;i++) { const v=hull(i,alpha); if (seat && v.id===seat.id) seat=v; }
+    if (!driver) chase.release();
+    if (driver) { chase.update(camera,seat,dt,motion,spring.fov); eye.last=null; } else if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
 
     cargo?.update(match.drops);
     effectFrame.drops=match.drops;
-    fleet.update(match.vehicles,first?p:null,dt,clock,boom,list);
+    fleet.update(hulls,first?p:null,dt,clock,chase.boom,list);
     // A long job may use this moment: nobody is playing, or the player is down, or nothing can hit them yet.
     stopped = dt > 0 ? 0 : stopped + 1; const own = me >= 0 ? match.byId(me) : null;
     quiet = stopped > 2 || mode !== "play" || match.finished || !own || (own.alive ? own.shield > .2 && !own.engaged : !grave || grave.age > .6);

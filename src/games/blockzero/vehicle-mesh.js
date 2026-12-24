@@ -204,7 +204,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     }
     const alarm=new T.Mesh(new T.CapsuleGeometry(.048,1.02,3,10).rotateZ(half),new T.MeshBasicMaterial({color:0}));
     alarm.position.set(0,air?2.294:1.668,air?-1.1:.096); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
-    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,smoke:0,spark:0,dust:0};
+    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -223,19 +223,27 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     if (m[key]<1) return false;
     m[key]--; return true;
   }
+  // Nose down into speed, bank into the turn and lean with the sideways drift.
+  const lean=(x,to,k)=>x+(to-x)*k;
+  // The hull steps aside before the lens would look through its roof, and comes back only with room to spare.
+  const SHORT={rover:2.6,heli:5.3}, SPARE=.4;
+  function hidden(m,v,p,boom) {
+    if (!p?.ride || p.ride!==v && p.ride.id!==v.id) return m.near=false;
+    m.near=boom<(v.air?SHORT.heli:SHORT.rover)+(m.near?SPARE:0);
+    return !!p.seat || m.near;
+  }
   function update(list,p,dt,time,boom,people=[]) {
     parachutes(people,dt,time);
-    list.forEach((v,i)=>{
-      const m=models[i]??=build(v.air), ease=1-Math.exp(-dt*8);
+    for (let i=0;i<list.length;i++) {
+      const v=list[i], m=models[i]??=build(v.air), ease=1-Math.exp(-dt*8);
       const {root,shell,main,tail,flare,wheels,jets,wash,alarm}=m, hurt=wounds(v);
       measure(m,v,dt);
       // A door gunner can pan freely without seeing the inside of the shell.
-      root.visible=!!v.hp && !(p?.ride===v && (p.seat || boom<(v.air?5.3:2.6)));
+      root.visible=!hidden(m,v,p,boom) && !!v.hp;
       root.position.set(v.x,v.y,v.z); root.rotation.y=v.yaw;
       if (main) {
-        // Nose down into speed, bank into the turn and lean with the sideways drift.
-        const lean=(x,to)=>x+(to-x)*(dt>0?1-Math.exp(-dt*7):0), aloft=v.y>v.padY+.1, on=v.hp>0 && (v.team!=null || aloft);
-        shell.rotation.set(lean(shell.rotation.x,v.pitch*1.25+clamp(m.climb,-8,8)*.007),0,lean(shell.rotation.z,v.roll-clamp(m.slip,-6,6)*.022));
+        const bend=dt>0?1-Math.exp(-dt*7):0, aloft=v.y>v.padY+.1, on=v.hp>0 && (v.team!=null || aloft);
+        shell.rotation.set(lean(shell.rotation.x,v.pitch*1.25+clamp(m.climb,-8,8)*.007,bend),0,lean(shell.rotation.z,v.roll-clamp(m.slip,-6,6)*.022,bend));
         m.rpm+=((on?29:.6)-m.rpm)*(1-Math.exp(-dt*3));
         main.rotation.y+=dt*m.rpm; tail.rotation.x+=dt*m.rpm*3;
         flare.visible=time%1<.16;
@@ -277,7 +285,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
       if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+1.5,v.z+(Math.random()-.5)*1.4,0,1,0,.6);
       alarm.visible=hurt>1;
       if (hurt>1) alarm.material.color.setRGB(.4+4.8*(.5+.5*Math.sin(time*9)),.02,.01);
-    });
+    }
   }
   function dispose() {
     pad?.removeFromParent();
