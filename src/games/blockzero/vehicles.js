@@ -51,6 +51,11 @@ function detach(p) {
   p.ride=null; p.seat=-1;
 }
 
+// Where to step out, in sixteenths of a turn from the rider's own door: that door, the other one, over the
+// tail, over the nose, then whatever is left. `ledge` is the tallest step down that still counts as level
+// ground. Anything lower is only used when no side of the hull offers better.
+const DOORS = [0,-1,1,-2,2,8,-7,7,-6,6,-4,-3,-5,4,3,5], GAPS = [.55,1.25], LEDGE = 1.6;
+
 // Bots and vehicles, in metres and seconds. A trip must be longer than `far`; bots walk up to `walk` for a
 // free vehicle and `board` to join a friend. Below the share `critical` of its armour everybody bails out.
 export const CREW = { far:34, near:18, walk:32, board:9, critical:.25, stuck:1.2 };
@@ -125,28 +130,44 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       && (v.x-p.x)**2+(v.y-p.y)**2+(v.z-p.z)**2<=4.2**2
       && clear(v,p.x,p.y,p.z));
   }
+  const crowded=(p,x,y,z)=>players.some(q=>q!==p && q.hp && Math.abs(q.y-y)<1.82 && (x-q.x)**2+(z-q.z)**2<.6);
+  /** The height somebody can stand, or start to fall, at x,z beside the hull. NaN when there is no room or no ground. */
+  function footing(p,v,x,z,level) {
+    const col=collision(), floor=col.ground(x,v.y,z,.2,.4,false);
+    // Below zero there is only water or nothing at all.
+    if (!(floor>=0) || level && v.y-floor>LEDGE || !col.inside(x,z,.38)) return NaN;
+    const y=v.y-floor<.6 && !col.blocked(x,floor,z,.38,1.82,.01)?floor:Math.max(floor,v.y);
+    return col.blocked(x,y,z,.38,1.82,.01) || !clear(v,x,y+.05,z) || occupied(x,y,z,v) || crowded(p,x,y,z)?NaN:y;
+  }
+  function settle(p,x,y,z) {
+    const col=collision();
+    detach(p);
+    const grounded=y-col.ground(x,y,z,.2,.4,false)<.01;
+    // Keys still held from flying do not count as a wish to cut the chute.
+    Object.assign(p,{x,y,z,grounded,eject:!grounded,chute:false,hop:true,down:true});
+    bail(p,col);
+    return true;
+  }
+  /** Steps out beside the hull, or climbs over its roof when it is hemmed in. Refuses only above the water,
+      unless `force` is set: a wreck keeps nobody. */
   function exit(p,force=false) {
     const v=p.ride;
     if (!v) return false;
-    const col=collision();
-    for (let n=0;n<16;n++) {
-      const a=v.yaw+(p.seat%2?0:Math.PI)+n*Math.PI/8;
-      const x=v.x+Math.cos(a)*(v.r+.55), z=v.z-Math.sin(a)*(v.r+.55);
-      const floor=col.ground(x,v.y,z,.2,.4,false), y=Math.max(floor,v.y);
-      if (floor<0 || !col.inside(x,z,.38) || col.blocked(x,y,z,.38,1.82,.01) || !clear(v,x,y,z)
-        || occupied(x,y,z,v) || players.some(q=>q!==p && q.hp && Math.abs(q.y-y)<1.82 && (x-q.x)**2+(z-q.z)**2<.6)) continue;
-      detach(p);
-      // Keys still held from flying do not count as a wish to cut the chute.
-      Object.assign(p,{x,y,z,grounded:y===floor,eject:y>floor,hop:true,down:true});
-      bail(p,col);
-      return true;
+    const side=p.seat%2?1:-1, door=v.yaw+(p.seat%2?0:Math.PI);
+    for (let level=1;level>=0;level--) for (const gap of GAPS) for (const n of DOORS) {
+      const a=door+n*side*Math.PI/8, x=v.x+Math.cos(a)*(v.r+gap), z=v.z-Math.sin(a)*(v.r+gap), y=footing(p,v,x,z,level);
+      if (y===y) return settle(p,x,y,z);
     }
-    if (force) { detach(p); p.eject=p.hop=p.down=true; p.grounded=false; bail(p,col); }
-    return false;
+    const col=collision(), floor=col.ground(v.x,v.y,v.z,.24,.48,false), roof=v.y+v.height+.02;
+    if (!force && !(floor>=0)) return false;
+    if (v.hp && !col.blocked(v.x,roof,v.z,.38,1.82,.01) && !crowded(p,v.x,roof,v.z)) return settle(p,v.x,roof,v.z);
+    // The hull itself fits here, so whoever steps out in its place cannot be inside a wall. separate() does the rest.
+    return settle(p,v.x,Math.max(v.y,floor),v.z);
   }
   function request(p,action) {
-    if (!p.hp || p.away || p.throwing>0 || p.melee>0) return false;
+    if (!p.hp || p.away) return false;
     if (action===1 && p.ride) return exit(p);
+    if (p.throwing>0 || p.melee>0) return false;
     const v=p.ride || action===1 && nearby(p);
     if (!v) return false;
     let i=action-3;
@@ -411,7 +432,8 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       if (!t) continue;
       for (const p of players) if (p.ride===v && t.seats[p.seat]!==p.id) {
         detach(p);
-        if (v.air) { p.eject=true; p.fellFrom=p.y; }
+        // Whoever only changed seats is pinned again below and leaves nothing behind.
+        if (v.air && !t.seats.includes(p.id)) { p.eject=true; p.fellFrom=p.y; }
       }
       if (!v.goal || !v.hp || Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z)>4) Object.assign(v,t);
       v.goal=t; v.seats=t.seats.slice(); v.hp=t.hp; v.speed=t.speed; v.boost=t.boost;
@@ -466,8 +488,11 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (n<=0) return;
     v.hp-=n; hit(v,p,n);
     if (v.hp) return;
-    v.wait=35; v.speed=0;
+    v.wait=35;
     for (const q of players) if (q.ride===v) exit(q,true);
+    // Nothing of the drive may outlive the hull: no jets, no crew and no bot at the controls.
+    Object.assign(v,{speed:0,side:0,lift:0,roll:0,pitch:0,boost:false,team:null,seats:[null,null,null,null]});
+    Object.assign(v.ai,{moveX:0,moveZ:0,buttons:0,x:Infinity,end:null,wait:0,back:0,last:null});
     explode(v,p);
   }
   function splash(p,x,y,z,r,power,skip) {
