@@ -1,12 +1,8 @@
-"""Build Neo Rebirth with the CPU night kit, gltf-transform and Node.
-python scripts/blockzero/neorebirth.py WEB SCRATCH
-WEB is the verified CC0 pack's fresh/web directory. SCRATCH holds intermediate
-meshes only. The preview is cropped from the checked-in aerial capture.
-"""
+"""CPU art export for Neo Rebirth. See EXTRA_MAPS_CREDITS.md."""
 from contextlib import contextmanager
-from math import cos, sin, pi, atan2, ceil
-from pathlib import Path
+from math import cos, sin, pi, atan2, ceil, hypot
 import json
+import random
 import subprocess
 import sys
 
@@ -16,8 +12,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 import glb
 from night_kit import (Arena, ROOT, INK, IRON, CHROME, BONE, GOLD, TEAL, RED,
-                       CYAN, PINK, AMBER, ICE, SIDES, noise, surfaces)
+                       CYAN, PINK, AMBER, ICE, SIDES, noise)
 from night_maps import ring, service_roof, vehicle, crate
+from verdant import (scan_maps, project, glazing, sky, signage_grain, display_atlas,
+                     screen, wire, lane_paint, street_art, SCANS)
 
 MINT = (.015, 1, .43)
 BLUE = (.045, .12, .33)
@@ -45,12 +43,12 @@ def signs(path):
             ('BIO LAB','05   /   RESEARCH'), ('CONTROL','06   /   FLIGHT DECK'),
             ('PELAGIC','07   /   DEEP SEA FREIGHT'), ('N9','NEO REBIRTH   //   PORT')]):
         x,y = i%2*512, i//2*256
-        draw.rectangle((x+3,y+3,x+508,y+124),outline='#48697a',width=2)
-        for j in range(3):
-            a = x+16+25*j
-            draw.polygon([(a,y+84),(a+21,y+32),(a+38,y+32),(a+17,y+84)],fill='white')
-        draw.text((x+121,y+45),title,font=ImageFont.truetype(font+'-Bold.ttf',68),anchor='lm',fill='white')
-        draw.text((x+126,y+98),sub,font=ImageFont.truetype(font+'Mono-Bold.ttf',22),anchor='lm',fill='#b2cce4')
+        c=['#fa4735','#f69f45','#a0e2db','#ff367e','#70cfdd','#edb757','#d9bea3','#f94a51'][i]
+        draw.text((x+21,y+47),title,font=ImageFont.truetype(font+'-Bold.ttf',62),anchor='lm',fill=c)
+        draw.text((x+23,y+99),sub,font=ImageFont.truetype(font+'Mono-Bold.ttf',20),anchor='lm',fill='#c9c0a9')
+        for j in range(16):
+            u=x+431+j*4
+            draw.line((u,y+27,u,y+100),fill=c,width=1+(j*i+j*j)%3)
         for j in range(6):
             u=x+85*j
             draw.rectangle((u+1,y+132,u+82,y+251),fill='#1b2c45',outline='#638392',width=2)
@@ -77,37 +75,85 @@ def signs(path):
                 draw.line([(u+14+k,v+72+sin(k*.11+i)*12+cos(k*.19+page)*16)
                            for k in range(147)],fill=hue,width=3)
                 draw.line((u+14,v+113,u+239,v+113),fill='#429fb1',width=3)
-    im.save(path,quality=91)
+    signage_grain(im).save(path,quality=67)
 
 
 class Island(Arena):
-    def material(self,key,*maps,**options):
-        # Replace the stock night tiles and signs before their bytes are
-        # appended to the kit's GLB writers.
-        if key=='wet':
-            paths=next(surfaces(self.work,True,self.web))[1]
-            for p in paths:
-                with Image.open(p) as im:
-                    im.resize((384,384),Image.Resampling.LANCZOS).save(p,quality=72)
-        if key=='billboard':
-            signs(maps[0])
-        if key=='tower':
-            with Image.open(maps[0]) as im:
-                im.resize((768,768),Image.Resampling.LANCZOS).save(maps[0],quality=79)
-        super().material(key,*maps,**options)
-
-    def __init__(self, work, web):
-        self.web = web
-        super().__init__(work,web,'neorebirth','Neo Rebirth',[220,150],
-                         'Storm the ridge above the freighter, from Synth-Chem to the eastern flight deck.')
-        self.manifest.update(detail=True,climb=9,exposure=1.18,
-                             haze=dict(color=[.073,.14,.26],density=.0006),
-                             sun=dict(dir=[.41,.82,.39],color=[.88,.9,1],intensity=2.95))
-        self.manifest['bounds'][1][1]=62
+    def __init__(self,work):
+        # Initialise the island directly. Arena's constructor also overwrites
+        # the published sky and builds the generic procedural night surfaces.
+        self.work=work
+        work.mkdir(parents=True,exist_ok=True)
+        self.folder=ROOT/'maps/neorebirth'
+        self.size=[220,150]
+        self.origin,self.angle=(0,0,0),0
+        self.mat,self.geometry,self.lights={},{},[]
+        self.world,self.props,self.detail=glb.Writer(),glb.Writer(),glb.Writer()
+        self.rng=random.Random(847)
+        self.manifest=dict(id='neorebirth',name='Neo Rebirth',version=1,
+            blurb='Storm the ridge above the freighter, from Synth-Chem to the eastern flight deck.',
+            size=self.size,bounds=[[-110,0,-75],[110,62,75]],night=True,climb=9,minDrop=.55,
+            preview='preview.webp',uvScale=32,exposure=1.18,detail=True,
+            sun=dict(dir=[.41,.82,.39],color=[.88,.9,1],intensity=2.95),
+            haze=dict(color=[.073,.14,.26],density=.0006),
+            sky=dict(top=[.018,.027,.11]),colliders=[],hardpoints=[],indoor=[],zones=[],
+            ring=dict(center=[0,0],radius=hypot(110,75)),
+            files=dict(world='world.glb',sky='sky.webp',hdr='probe.hdr',shade='shade.webp',navmesh='navmesh.json'))
+        self.material('wet',*scan_maps(work,'asphalt',448,72,256))
+        self.material('alloy',*scan_maps(work,'cast',448,73,256))
+        self.material('freight',*scan_maps(work,'freight',512,76,256))
+        self.material('trim',rough=.48,metal=.57)
+        self.material('metal',*scan_maps(work,'rust',384,69,256,128))
+        self.material('glow')
+        self.material('hologram',alphaMode='BLEND',doubleSided=True)
         self.material('visor',rough=.15,metal=.64)
-        self.detail = glb.Writer()
-        self.dressing = {k:([],[],[],[],[]) for k in self.geometry}
-        self.mask = np.zeros((512,512),np.uint8)
+        self.material('tower',*glazing(work,3,864),prop=True)
+        self.material('towerLights',prop=True)
+        self.material('towerTrim',prop=True)
+        self.material('towerCliffs',*scan_maps(work,'cliff',384,72,256),prop=True,doubleSided=True)
+        path=work/'signs.webp'
+        signs(path)
+        self.material('billboard',str(path),prop=True)
+        ads=display_atlas(work)
+        self.material('tapestry',ads,prop=True,emissiveTexture={'index':self.props.texture(ads)},
+                      emissiveFactor=[1,1,1])
+        lane_paint(self)
+        self.dressing={k:([],[],[],[],[]) for k in self.geometry}
+        self.gantries=[]
+        self.mask=np.zeros((512,512),np.uint8)
+
+    def face(self,key,pts,color,uv=None,scale=4):
+        if key in ('trim','alloy','freight','wet','metal'):
+            # Desaturate old painted housings, leaving their cool/warm ID
+            # visible under the oxidised surface.
+            l=sum(color[:3])/3
+            if key=='wet':
+                color=tuple(.21*a+.73*l+.21 for a in color[:3])
+            elif key=='trim':
+                color=tuple(.27*a+.26*l for a in color[:3])
+            else:
+                color=tuple(.58*a+.5*l+.035 for a in color[:3])
+        if key=='lane':
+            color=tuple(.56*v for v in color[:3])
+        if key=='glow':
+            color=(*color[:3],color[3]*.5)
+        if key=='tower':
+            if scale==65:
+                scale=(24,38)
+            color=(.84,.85,.88)
+        if uv is None and key in ('alloy','freight','wet','tower','lane','metal'):
+            uv=project(self,pts,3 if key=='freight' else scale)
+        super().face(key,pts,color,uv,scale)
+
+    def window(self,x,y,z,w,h):
+        self.face('tower',[(x-w/2,y,z),(x+w/2,y,z),(x+w/2,y+h,z),(x-w/2,y+h,z)],CHROME,
+                  scale=(24,20))
+
+    def glow(self,x,y,z,w,h,d,tint,power=.62):
+        # Shared night-kit vehicles and props also use long LED strips.
+        # Keep their status lamps and the overhead light sources.
+        if max(w,h,d)<=1.6 or (tint==ICE and d>=.21) or power>.94:
+            self.box(x,y,z,w,h,d,(*tint,power),'glow')
 
     def box(self,x,y,z,w,h,d,color=IRON,key='trim',solid=False):
         # Mask strips and light panels have two visible faces. Omit their
@@ -140,9 +186,6 @@ class Island(Arena):
 
     def deck(self,x,y,z,w,d,tint=CYAN,h=.4):
         self.box(x,y-h,z,w,h,d,IRON,'alloy',True)
-        for side in SIDES:
-            self.glow(x,y-.24,z+side*d/2,w-.04,.061,.055,tint,.52)
-            self.glow(x+side*w/2,y-.24,z,.055,.061,d-.04,tint,.52)
 
     def steps(self,x,y,z,angle,rise,width=4):
         with self.frame(x,y,z,angle):
@@ -151,15 +194,16 @@ class Island(Arena):
                 top = rise*(j+1)/n
                 self.box(.5*j+.25,0,0,.5,top,width,IRON,'alloy',True)
                 self.box(.5*j+.056,top,0,.105,.008,width-.05,CHROME)
-                for s in SIDES:
-                    self.glow(.5*j+.022,top-.112,s*(width/2-.28),.06,.044,.38,CYAN,.4)
+                if j%3==0:
+                    for s in SIDES:
+                        self.glow(.5*j+.022,top-.112,s*(width/2-.28),.06,.029,.38,AMBER,.29)
             self.cheeks(n/2,rise,width)
             for j in range(n):
                 self.manifest.setdefault('waypoints',[]).append(self.at(.5*j+.25,rise*(j+1)/n,0))
 
     def cheeks(self,length,rise,width):
         # Keep the server's 1 m path field off the tall side of each flight.
-        # Each edge is a row of steel parapets with recessed LED strips.
+        # Each edge has a steel coping above the concrete parapet.
         count=ceil(rise/.6)
         run=length/count
         for s in SIDES:
@@ -167,8 +211,7 @@ class Island(Arena):
             for i in range(count):
                 h=1.33+rise*(i+.5)/count
                 self.box((i+.5)*run,0,z,run,h,.45,IRON,'alloy',True)
-                self.box((i+.5)*run,h-.14,z,run,.15,.46,CHROME)
-                self.glow((i+.5)*run,h-.21,z,run*.81,.07,.47,CYAN,.38)
+                self.box((i+.5)*run,h-.14,z,run,.15,.46,CHROME,'metal')
 
     def ramp(self,x,y,z,angle,rise,length,width):
         with self.frame(x,y,z,angle):
@@ -177,11 +220,14 @@ class Island(Arena):
             d=width/2
             self.cheeks(length,rise,width)
             self.face('wet',[(0,0,d),(length,rise,d),(length,rise,-d),(0,0,-d)],CHROME)
+            def stripe(start,end,z,paint):
+                self.face('lane',[(u,rise*u/length+.012,z+v) for u,v in
+                                  [(start,.06),(end,.06),(end,-.06),(start,-.06)]],paint)
             for s in SIDES:
                 self.face('alloy',[(0,0,d*s),(length,0,d*s),(length,rise,d*s)][::s],IRON)
-                self.beam((0,.04,(d-.25)*s),(length,rise+.04,(d-.25)*s),.05,AMBER)
+                stripe(0,length,(d-.37)*s,AMBER)
             for i in range(0,length,3):
-                self.beam((i,rise*i/length+.02,0),(i+1.4,rise*(i+1.4)/length+.02,0),.045,BONE)
+                stripe(i,min(i+1.4,length),0,BONE)
 
     def ship(self):
         # A separate keel lets the prow taper beyond the last playable column.
@@ -192,7 +238,6 @@ class Island(Arena):
             self.beam((30,0,7*s),(41,0,0),.1,CHROME)
             self.beam((30,-.32,6.93*s),(40.8,-.32,0),.061,(*AMBER,.8),'glow')
             self.box(-4,-1.62,6.28*s,66,1.63,1.43,INK,'alloy')
-            self.glow(-4,-.47,s*7,66,.1,.1,AMBER)
             for i in range(-34,29,4):
                 if i in (-22,-18,18,22):
                     continue
@@ -204,11 +249,8 @@ class Island(Arena):
         self.box(-4,0,-7.11,68,.04,1.4,INK,'alloy')
         for a,b in [(-37,-22),(-16,-5),(1,11),(17,29)]:
             self.box((a+b)/2,0,-6.8,b-a,.81,.28,RED,'alloy',True)
-            self.glow((a+b)/2,.63,-6.8,b-a,.075,.31,AMBER)
         for x in [-19,-2,14]:
             self.box(x,.04,-7.12,5,.08,2.3,CHROME,'alloy',True)
-            for s in SIDES:
-                self.glow(x+s*2.4,.125,-7.12,.12,.037,2.3,CYAN)
         # Bow rail, mooring winch and forward navigation lamp.
         for s in SIDES:
             self.beam((30,.81,7*s),(41,.81,0),.065,CHROME)
@@ -217,7 +259,6 @@ class Island(Arena):
         self.box(36,0,0,.19,2.13,.19,CHROME)
         self.glow(36,2.13,0,.23,.34,.23,PINK)
         self.box(34,0,0,1.82,.91,1.49,IRON,'alloy')
-        self.glow(34,.74,0,1.86,.09,1.53,CYAN)
         for x in [-25,-10,4,25]:
             for k in range(4):
                 self.box(x+k*.3,.03,-5.7,.14,.01,.64,GOLD)
@@ -232,7 +273,6 @@ class Island(Arena):
         self.box(-30,6.26,0,11.7,.32,11.7,BONE,'alloy',True)
         for i in range(4):
             with self.frame(-30,0,0,i*pi/2):
-                self.glow(0,6,5.52,10.94,.094,.07,CYAN)
                 for j in range(-5,6):
                     self.box(j,4.55,5.61,.088,1.28,.08,CHROME)
         with self.frame(-32,6.58,0):
@@ -293,17 +333,16 @@ def pad(m,x,y,z,r,drone=False):
 
 def freight(m,x,y,z,color):
     with m.frame(x,y,z):
-        m.box(0,0,0,7.6,2.5,3,color,'alloy',True)
+        m.box(0,0,0,7.6,2.5,3,color,'freight',True)
         for s in SIDES:
             m.box(0,.12,s*1.51,7.28,2.25,.059,INK)
-            m.box(0,.17,s*1.54,7.17,2.16,.044,color,'alloy')
+            m.box(0,.17,s*1.54,7.17,2.16,.044,color,'freight')
             with m.fine():
-                for i in range(-9,10):
-                    m.box(i*.36,.25,s*1.59,.11,1.99,.075,color)
+                for i in (-3.41,3.41):
+                    m.box(i,.25,s*1.59,.11,1.99,.075,IRON)
                 for i in SIDES:
                     m.box(s*3.81,.13,.72*i,.035,2.24,1.33,IRON,'alloy')
                     m.box(s*3.86,.19,.85*i,.082,2.12,.065,CHROME)
-            m.glow(0,2.28,s*1.59,6.92,.07,.06,AMBER if color==RED else CYAN,.55)
             m.box(s*3.66,.01,0,.22,2.48,3.13,IRON)
         m.sign(-1,.81,1.64,3.4,.85,6,ICE)
 
@@ -347,7 +386,6 @@ def coast(m):
             m.box(0,.82,-.18,length,.076,.39,CHROME)
             for i in range(ceil(length/6)):
                 w=length/ceil(length/6)
-                m.glow((i+.5)*w-length/2,.56,-.185,w*.71,.067,.39,AMBER if dock else CYAN,.31)
                 if not dock:
                     for k in range(2):
                         a,b,c=m.at((i+.25+.5*k)*w-length/2,0,3.62+k*2.4+m.rng.uniform(-.6,.6))
@@ -379,7 +417,6 @@ def coast(m):
         else:
             m.box(-4,0,71.81,68,.86,.38,RED,'alloy',True)
             m.box(-4,.86,71.81,68,.07,.4,CHROME)
-            m.glow(-4,.49,72.005,68,.071,.038,AMBER)
     for x,z,r,h in outcrops:
         rock(m,x,z,r,h)
     # The ocean samples shoreline distance in red and two scrolling bands of
@@ -412,7 +449,7 @@ def mainland(m):
     # The skyline grows from a continuous seawall, above a recessed arcade.
     with m.frame(0,-7,0):
         ring(m,0,352,122,8.6,IRON,'towerTrim',72)
-        ring(m,7.82,230.1,.28,.24,(*CYAN,.42),'towerLights',96)
+        ring(m,7.82,230.1,.28,.24,IRON,'towerTrim',96)
     for i in range(123):
         a=i*2*pi/123
         r=rng.uniform(245,323)
@@ -422,10 +459,11 @@ def mainland(m):
         with m.frame(-sin(a)*r,0,-cos(a)*r,a):
             m.box(0,-9,0,w,h+9,15,CHROME,'tower')
             m.box(0,h-.41,0,w+.4,.41,15.5,INK,'towerTrim')
-            m.box(0,h-1,7.56,w,.39,.12,(*tint,.65),'towerLights')
+            if i%7==0:
+                m.box(0,h-1,7.56,w*.31,.27,.12,(*tint,.51),'towerLights')
             if i%3:
                 m.box(0,h,0,w*.68,6,11,IRON,'tower')
-                m.box(w*.45,h*.22,7.63,.29,h*.78,.26,(*tint,.62),'towerLights')
+                m.box(w*.45,h*.22,7.63,.29,h*.78,.26,IRON,'towerTrim')
                 m.box(0,h+6,0,.31,12,.31,IRON,'towerTrim')
                 m.box(0,h+17,0,.39,1.33,.39,(*PINK,.87),'towerLights')
 
@@ -434,7 +472,7 @@ def module(m,x,y,z,w,h,d,color,tint,idx=-1):
     """Armoured facade with inset ribbon glazing and projecting steel fins."""
     with m.frame(x,y,z):
         m.box(0,0,0,w,h,d,color,'alloy',True)
-        m.box(0,h-.38,0,w+.24,.38,d+.24,INK)
+        m.box(0,h-.38,0,w+.24,.38,d+.24,IRON,'metal')
         m.box(0,.08,0,w+.13,.38,d+.13,IRON)
         for k in range(4):
             with m.frame(0,0,0,k*pi/2):
@@ -446,23 +484,19 @@ def module(m,x,y,z,w,h,d,color,tint,idx=-1):
                     n=max(2,round(a/2.5))
                     for j in range(n):
                         u=(j+.5-n/2)*(a-.68)/n
-                        m.glow(u,v+.18,b+.062,(a-.68)/n-.19,.59,.021,
-                               tint if (i+j)%4 else ICE,.32 if (i+j+k)%3 else .07)
+                        m.window(u,v+.052,b+.059,(a-.68)/n-.14,.99)
                         with m.fine():
                             m.box(u,v+.59,b+.11,(a-.68)/n-.14,.096,.15,INK)
                             m.box(u,v+.1,b+.078,.083,.91,.16,IRON)
-                    m.box(0,v-.14,b+.064,a-.42,.15,.28,CHROME)
+                    m.box(0,v-.14,b+.064,a-.42,.15,.28,CHROME,'metal')
                 for s in SIDES:
                     m.box(s*(a/2-.29),.27,b,.44,h-.5,.46,INK)
-                    m.glow(s*(a/2-.29),h*.54,b+.25,.1,h*.37,.047,tint,.54)
-                m.glow(0,h-.36,b+.13,a-.34,.087,.054,tint,.61)
                 if h>4 and k%2:
                     v=min(h*.35,1.95)
                     m.box(0,.31,b+.08,a*.65,v,.14,INK,'alloy')
                     m.sign(0,.39,b+.17,a*.63,v-.18,0,tint,True)
-                    m.glow(0,.39+v,b+.12,a*.66,.073,.24,tint,.4)
                     for u in SIDES:
-                        m.box(a*.35*u,.35,b+.1,.15,h-.57,.24,CHROME)
+                        m.box(a*.35*u,.35,b+.1,.15,h-.57,.24,CHROME,'metal')
                 if idx>=0 and k%2==0:
                     sw=min(a-.95,6.36)
                     m.box(0,.66,b+.11,sw+.14,sw*.25+.13,.24,INK)
@@ -473,7 +507,6 @@ def terminal(m,x,y,z,angle=0,tint=CYAN):
     with m.frame(x,y,z,angle):
         m.box(0,0,0,1.87,2.66,1.06,IRON,'alloy',True)
         m.box(0,2.66,0,2.04,.15,1.22,INK)
-        m.glow(0,2.55,.53,1.79,.064,.053,tint)
         m.sign(0,.38,.55,1.62,1.91,0,tint,True)
         m.box(0,.74,.64,1.57,.14,.37,CHROME)
         m.glow(-.22,.88,.64,.71,.017,.24,tint)
@@ -492,7 +525,6 @@ def plasma(m,x,y,z,tint):
         for i in range(6):
             with m.frame(0,0,0,i*pi/3):
                 m.box(0,.53,1.32,.46,2.73,.48,IRON,'alloy')
-                m.glow(0,1.34,1.57,.12,1.32,.039,ICE)
         for a in (.67,1.24,2.58,3.07):
             ring(m,a,1.59,.44,.14,CHROME,'trim',12)
         with m.fine():
@@ -506,8 +538,7 @@ def lamp(m,x,y,z,angle,tint):
         m.box(0,0,0,.48,.72,.48,INK)
         m.beam((0,4.33,0),(0,5.7,1.34),.065,CHROME)
         m.box(0,5.69,1.18,.42,.22,2.67,IRON)
-        m.glow(0,5.64,1.57,.36,.065,1.83,tint,.97)
-        m.glow(0,1.34,.16,.092,3.12,.033,tint,.47)
+        m.glow(0,5.64,1.57,.36,.065,1.83,(1,.43,.11),.98)
 
 
 def dish(m,x,y,z,size,angle):
@@ -522,14 +553,14 @@ def dish(m,x,y,z,size,angle):
             face=[p(i,1),p(i+1,1),p(i,.05)]
             m.face('alloy',face,CHROME if i%2 else BONE)
             m.face('alloy',face[::-1],IRON)
-            m.beam(p(i,1),p(i+1,1),.055,(*CYAN,.63),'glow')
+            m.beam(p(i,1),p(i+1,1),.045,IRON)
             if i%5==0:
                 m.beam(p(i,1),(0,size*1.51,size*1.03),.041,IRON)
         m.glow(0,size*1.47,size*1.03,.34,.22,.29,PINK)
 
 
 def citadel(m):
-    m.slab(-33,-28,27,22,0,3,'alloy')
+    m.slab(-33,-28,27,22,0,3,'wet')
     m.ramp(-3,0,37,pi/2,3,15,8)
     m.ramp(42,0,-3,pi,3,15,8)
     m.ramp(-48,0,-3,0,3,15,8)
@@ -565,7 +596,6 @@ def citadel(m):
                                 m.box(0,0,0,2*opening,.91,.5,IRON,'alloy',True)
                                 m.box(0,2.11,0,2*opening,.54,.5,IRON,'alloy',True)
                                 m.box(0,.88,0,2*opening,.06,.75,CHROME)
-                                m.glow(0,2.11,.27,opening*1.97,.061,.13,ICE,.39)
                             else:
                                 m.box(0,0,0,b-a,2.65,.5,BONE if not inner else CHROME,'alloy',True)
                                 m.box(0,.76,.26,b-a-.52,1.27,.1,INK,'visor')
@@ -573,18 +603,14 @@ def citadel(m):
                                 u=(j+.5-n/2)*(b-a-.68)/n
                                 if abs(u)<opening:
                                     continue
-                                m.glow(u,.93,.319,(b-a-.68)/n-.12,.87,.033,
-                                       CYAN if k%2 else AMBER,.26 if j%3 else .105)
+                                m.window(u,.791,.317,(b-a-.68)/n-.12,1.18)
                                 with m.fine():
                                     m.box(u,1.41,.35,(b-a-.68)/n-.11,.13,.11,INK)
                                     m.box(u,1.01,.35,.088,.8,.11,INK)
                             m.box(0,.58,.32,b-a-.27,.17,.3,IRON)
-                            m.glow(0,2.37,.28,b-a-.18,.083,.096,CYAN,.47)
                     m.box(s*2.82,y,z-.18,.47,2.65,.86,INK,'alloy',True)
-                    m.glow(s*2.82,y+.12,z+.265,.11,2.34,.053,AMBER)
                 # Portal lintels and court-side roof parapets.
                 m.box(0,y+2.39,z-.23,5.32,.26,.46,INK,'alloy',True)
-                m.glow(0,y+2.4,z+.018,4.98,.09,.052,ICE)
                 top=3 if storey==0 else 5.9
                 h=top-y-2.65
                 if long:
@@ -598,23 +624,41 @@ def citadel(m):
                 m.box(0,y+2.59,z-4.5,3.83,.06,.24,(*ICE,.68),'glow')
             if long:
                 m.box(0,3.33,z+.39,7.16,1.94,.34,INK,'alloy',True)
-                m.sign(0,3.42,z+.578,6.99,1.75,0,AMBER)
+                m.sign(0,3.42,z+.578,6.99,1.75,0,ICE)
+                m.box(0,2.51,z+.39,5.12,.19,1.27,IRON,'metal')
+                for u in (-1.32,1.32):
+                    m.glow(u,2.478,z+.68,2.29,.048,.27,ICE,.63)
+                    m.box(u*2,.16,z+.25,.24,2.29,.42,IRON,'metal')
+                    for j in range(3):
+                        m.box(u*2,.29+j*.24,z+.46,.25,.12,.047,GOLD)
+                for j in range(2):
+                    m.beam((-20.1,5.42+j*.18,z+.24),(20.1,5.42+j*.18,z+.24),.069,IRON,'metal')
+                for side in SIDES:
+                    # Conduit racks, insulated verticals and couplings sit
+                    # against the solid pilasters, clear of the firing slots.
+                    for dx in (-.21,.16):
+                        m.beam((side*(14.16+dx),.11,z+.58),(side*(14.16+dx),6.36,z+.58),
+                               .091 if dx<0 else .127,CHROME if dx<0 else GOLD)
+                    for y in (.32,2.77,4.66,6):
+                        m.box(side*14.16,y,z+.57,.71,.121,.39,IRON,'metal')
+                    for u in (4.3,10,17.6):
+                        m.box(side*u,5.27,z+.23,2.32,.32,.79,IRON)
+                        m.glow(side*u,5.24,z+.46,2,.05,.23,ICE,.43)
+                    m.box(side*8.24,5.99,z+.05,4.23,.12,.17,CHROME)
+                    for u in (6.44,8.24,10.04):
+                        m.box(side*u,5.7,z+.05,.086,.64,.1,IRON)
                 for s in SIDES:
                     for u in (5.76,14.15,19.77):
                         m.box(s*u,0,z+.06,.67,6.52,.74,IRON,'alloy',True)
-                        m.glow(s*u,.57,z+.45,.16,5.48,.05,CYAN,.69)
                     m.box(s*15,5.9,z-.42,7.6,.77,.73,IRON,'alloy',True)
-                    m.glow(s*15,6.42,z-.039,7.28,.091,.037,AMBER)
                 # Inner armoured shutters and luminous service racks.
                 for side in SIDES:
                     for height in (0,3):
                         m.box(side*16,height,z-1,3.27,2.58,1.01,INK,'alloy',True)
                         with m.frame(side*16,height,z-1.52,pi):
                             m.sign(0,.33,0,2.89,1.95,0,ICE,True)
-                            m.glow(0,2.33,.023,3.17,.067,.08,CYAN,.62)
                             for u in SIDES:
                                 m.box(1.55*u,.09,0,.083,2.48,.12,CHROME)
-                        m.glow(side*9.52,height+.21,z-.52,11,.061,.079,AMBER,.31)
                         m.box(side*6,height+2.51,z-4.3,2.2,.14,.32,IRON)
                         m.glow(side*6,height+2.48,z-4.3,2.11,.06,.24,ICE,.54)
                 m.steps(-10.15,0,4.94,0,3,3.35)
@@ -649,12 +693,10 @@ def citadel(m):
         for k in SIDES:
             with m.frame(-3,3,-3,0 if k==1 else pi):
                 m.box(s*15.5,0,24.44,15,.85,.92,IRON,'alloy',True)
-                m.glow(s*15.5,.58,24.91,14.74,.091,.04,CYAN,.64)
                 for u in (8.3,15.5,22.7):
                     m.box(s*u,-3,25,.58,4.11,.5,CHROME,'alloy',True)
                 for u in (11.5,19.15):
                     m.box(s*u,-2.74,25,6.69,2.51,.13,IRON,'alloy')
-                    m.glow(s*u,-.67,25.08,6.46,.089,.046,AMBER)
                     with m.fine():
                         for j in range(8):
                             m.box(s*u+j*.73-2.55,-2.42,25.15,.34,1.47,.17,INK)
@@ -686,7 +728,7 @@ def spire(m):
             with m.frame(0,0,0,j*pi/2):
                 m.box(4.71,0,4.71,.77,5,.77,IRON,'alloy',True)
                 m.beam((4.71,5,4.71),(.74,39,.74),.26,CHROME,'alloy')
-                m.beam((4.91,5,4.91),(.94,39,.94),.069,(*PINK,.81),'glow')
+                m.beam((4.91,5,4.91),(.94,39,.94),.069,IRON)
                 m.solid(4.48,5,4.48,.84,2.89,.84)
                 for k in range(8):
                     y=5+4*k
@@ -696,14 +738,12 @@ def spire(m):
                         m.beam((s*r,y,r),(-s*(r-.47),y+4,r-.47),.093,CHROME)
                 if j!=1:
                     m.box(0,5,6.22,10,.79,.36,IRON,'alloy',True)
-                    m.glow(0,5.74,6.22,9.94,.071,.39,AMBER)
                 m.box(0,26,2.11,1.05,4.66,.47,CHROME,'alloy')
-                m.glow(0,26.4,2.36,.34,3.88,.047,CYAN)
         cylinder(m,0,41,.58,INK)
         m.solid(0,0,0,1.1,41,1.1)
         for h,r in [(13,4.64),(25,3.52),(36,2.38)]:
             cylinder(m,h,.71,r,IRON)
-            ring(m,h+.18,r+.04,.11,.17,(*CYAN,.83),'glow',16)
+            ring(m,h+.18,r+.04,.11,.17,IRON,'trim',16)
         cylinder(m,41,9,.27,CHROME)
         cylinder(m,49.24,1.74,.29,(*PINK,.92),'glow')
         dish(m,0,13.6,3.31,2.79,.28)
@@ -723,18 +763,18 @@ def synth(m):
         with m.frame(x,0,z):
             m.box(0,0,0,9,4.2,9,IRON,'alloy',True)
             m.solid(0,4.2,0,5.9,h-4.2,5.9)
-            cylinder(m,4.2,h-4.2,3.95,TEAL,top=2.27,count=24)
+            cylinder(m,4.2,h-4.2,3.95,CHROME,'freight',top=2.27,count=24)
             for f in [0,.12,.21,.51,.81,.95]:
                 a=4.2+f*(h-4.2)
                 r=4.21-f*1.68
                 cylinder(m,a,.86,r,CHROME if f<.9 else INK,count=24)
-                ring(m,a+.21,r+.046,.1,.31,(*MINT,.88),'glow',24)
+                ring(m,a+.21,r+.046,.1,.31,IRON,'trim',24)
             for i in range(12):
                 with m.frame(0,0,0,i*pi/6):
                     m.beam((0,4.2,4),(0,h,2.29),.087,IRON)
                     if i%3==0:
-                        m.beam((0,9.28,3.72),(0,h-5,2.74),.066,(*MINT,.68),'glow')
-            cylinder(m,h-.09,.12,2.28,(*MINT,.95),'glow')
+                        m.beam((0,9.28,3.72),(0,h-5,2.74),.066,CHROME)
+            cylinder(m,h-.09,.12,2.28,(*AMBER,.26),'glow')
             m.sign(0,1.74,4.52,6.28,1.57,2,MINT)
     m.deck(-74,3.6,-3,4,30,MINT)
     m.deck(-81.25,3.6,-9,10.5,4,MINT)
@@ -787,7 +827,6 @@ def harbor(m):
                 m.beam((s*.68,23,0),(s*.68,14,20),.067,CHROME)
                 m.beam((s*.68,23,0),(s*.68,14,-9),.067,CHROME)
                 m.box(s*.85,13,5,1.29,1.17,31,GOLD,'alloy',True)
-                m.glow(s*1.52,13.32,5,.059,.14,30,AMBER)
                 for i in range(-8,21,3):
                     m.box(0,13,i,3,.46,.24,IRON)
                 for j in range(7):
@@ -799,8 +838,7 @@ def harbor(m):
             m.box(0,12,-1,7,1,8,IRON,'alloy',True)
             m.box(0,22.7,0,1.8,.43,.56,IRON)
             m.box(0,6.7,12,2.36,.42,1.23,GOLD,'alloy',True)
-            m.glow(0,6.72,12,2.4,.11,1.26,AMBER)
-            m.glow(0,23,0,1.56,.31,.46,PINK)
+            m.glow(0,23,0,.48,.31,.46,PINK)
             m.box(0,14,-8,4,2.29,4.93,IRON,'alloy')
             m.box(0,10,4,2.3,3,2.77,GOLD,'alloy',True)
             m.box(0,10.74,4,2.41,1.78,2.89,INK,'visor')
@@ -919,13 +957,11 @@ def hovertruck(m):
         m.box(.59,1.34,s*1.18,1.49,.83,.08,INK,'visor')
         for i in range(3):
             m.box(-2.62+i*.87,1.23,s*1.18,.69,.94,.16,IRON,'alloy')
-        m.glow(-.31,1.08,s*1.26,4.2,.079,.083,CYAN)
         m.glow(3.18,.85,s*.68,.036,.094,.84,ICE)
         for i in SIDES:
             x,z=i*2.01,s*1.24
             m.box(x,.19,z,1.68,.82,.71,IRON,'alloy')
             m.solid(x,0,z,1.68,1.01,.71)
-            m.glow(x,.21,z,1.41,.091,.76,CYAN,.91)
             m.box(x,.46,z,1.31,.31,.75,INK)
             with m.fine():
                 for j in range(6):
@@ -968,75 +1004,20 @@ def roads(m):
             length=np.linalg.norm(delta)
             with m.frame(a[0],0,a[1],atan2(-delta[1],delta[0])):
                 for s in SIDES:
-                    m.face('trim',[(u,.013,2.66*s+v) for u,v in [(0,.059),(length,.059),(length,-.059),(0,-.059)]],SAND)
+                    m.face('lane',[(u,.013,2.66*s+v) for u,v in [(0,.059),(length,.059),(length,-.059),(0,-.059)]],SAND)
                 for i in range(ceil(length*2)):
                     if (dist+i/2)%3<1.5:
                         end=min(length,(i+1)/2)
-                        m.face('trim',[(u,.016,v) for u,v in [(i/2,.086),(end,.086),(end,-.086),(i/2,-.086)]],BONE)
+                        m.face('lane',[(u,.016,v) for u,v in [(i/2,.086),(end,.086),(end,-.086),(i/2,-.086)]],BONE)
             dist+=length
 
 
 def detail_maps(m):
     """High frequency finishes stream after the first playable frame."""
-    rng=np.random.default_rng(315)
-    n=2048
-    def image(name,pixels,q=80):
-        path=m.work/(name+'.webp')
-        Image.fromarray(np.clip(pixels,0,255).astype('uint8')).save(path,quality=q)
-        return str(path)
-    def tile(name):
-        return np.asarray(Image.open(m.web/'tex'/(name+'_color.webp')).convert('L'),dtype='f')
-    def normals(name,height):
-        height=cv2.resize(height,(1024,1024),interpolation=cv2.INTER_AREA)
-        dx,dy=[np.roll(height,1,axis=i)-np.roll(height,-1,axis=i) for i in (1,0)]
-        a=np.stack([dx,dy,np.ones_like(dx)],axis=-1)
-        a/=np.linalg.norm(a,axis=-1,keepdims=True)
-        return image(name+'-norm',128+127*a,79)
-    # Worn, bolted ceramic armour plate. Chamfered inspection covers,
-    # countersunk fasteners, stencils and milled cable slots share one tile.
-    panel=Image.new('L',(n,n),168)
-    draw=ImageDraw.Draw(panel)
-    for i in range(4):
-        for j in range(4):
-            x,y=i*512,j*512
-            shade=int(rng.integers(165,194))
-            draw.rectangle((x,y,x+511,y+511),fill=68)
-            draw.polygon([(x+4,y+22),(x+22,y+4),(x+507,y+4),(x+507,y+483),
-                          (x+482,y+507),(x+4,y+507)],fill=shade,outline=224,width=2)
-            for a,b in [(30,29),(480,29),(30,480),(473,473)]:
-                draw.ellipse((x+a-6,y+b-6,x+a+6,y+b+6),fill=85,outline=231,width=2)
-                draw.line((x+a-3,y+b+2,x+a+3,y+b-2),fill=179,width=2)
-            if (i+j)%3==0:
-                for k in range(8):
-                    u=x+64+k*19
-                    draw.polygon([(u,y+446),(u+8,y+446),(u+21,y+422),(u+13,y+422)],fill=98)
-                # Orientation-independent asset markings on opposing faces.
-                for k in range(24):
-                    u=x+232+k*4
-                    draw.line((u,y+428,u,y+446),fill=101,width=1+(k*k+3*i+j)%3)
-            if (i+j*3)%4==1:
-                draw.rounded_rectangle((x+282,y+34,x+461,y+137),8,fill=126,outline=103,width=3)
-                for k in range(6):
-                    v=y+46+k*14
-                    draw.rectangle((x+296,v,x+447,v+7),fill=62)
-                    draw.line((x+296,v+8,x+447,v+8),fill=192,width=2)
-            if i%2:
-                draw.line((x+6,y+83,x+66,y+83,x+101,y+48,x+505,y+48),fill=112,width=4)
-    plate=np.asarray(panel,dtype='f')
-    concrete=tile('brushed_concrete')
-    plate+=np.tile(concrete-concrete.mean(),(2,2))*.54
-    plate+=noise(rng,n,12)*5+rng.normal(0,2.7,(n,1))
-    # Blend different aggregate scales into Asphalt 02 and break up specular
-    # puddles with native-resolution chips and cracks.
-    road=tile('asphalt_02')
-    grit=tile('aerial_ground_rock')
-    aggregate=np.tile(road-road.mean(),(2,2))*.87+cv2.resize(grit-grit.mean(),(n,n))*.38
-    wet=np.clip(.41+noise(rng,n,6)*.64+noise(rng,n,58)*.17,0,1)
-    asphalt=144+aggregate+noise(rng,n,265)*5+noise(rng,n,n)*6-23*wet
     return {
-        'alloy':(image('armour',plate,77),normals('armour',plate*.007)),
-        'wet':(image('asphalt',asphalt,62),normals('asphalt',asphalt*.007*(1-wet*.84))),
-        'towerCliffs':tuple(str(m.web/'tex'/('rock_face_03_'+k+'.webp')) for k in ('color','normal')),
+        'alloy':scan_maps(m.work,'cast',2048,68,1024,0,'armour'),
+        'wet':scan_maps(m.work,'asphalt',2048,70,1024,0,'asphalt'),
+        'towerCliffs':scan_maps(m.work,'cliff',1024,76,768,0),
     }
 
 
@@ -1046,7 +1027,7 @@ def metro(m):
     m.material('towerTransit',prop=True)
     with m.frame(0,0,-99):
         m.box(0,10,0,500,1.39,5,IRON,'towerTrim')
-        m.box(0,10.94,2.54,500,.14,.18,(*CYAN,.51),'towerLights')
+        m.box(0,10.94,2.54,500,.14,.18,CHROME,'towerTrim')
         for i in range(-10,11):
             u=i*22
             m.box(u,-7,0,2.47,17,3.68,IRON,'towerTrim')
@@ -1079,7 +1060,7 @@ def skyline_caps(m):
         with m.frame(-245*sin(a),1.6,-245*cos(a),a):
             height=8+4*sin(i*8.17)
             m.box(0,0,0,20,height,22,CHROME,'tower')
-            m.box(0,height-.39,11.04,19.72,.26,.14,(*(AMBER if i%3 else CYAN),.57),'towerLights')
+            m.box(0,height-.39,11.04,19.72,.26,.14,IRON,'towerTrim')
             if i%5:
                 continue
             h=116+32*sin(i*4.35)
@@ -1088,7 +1069,7 @@ def skyline_caps(m):
             m.box(0,h+12,-5,.64,26,.62,IRON,'towerTrim')
             for s in SIDES:
                 m.box(s*10.9,16,6.6,1.7,h-13,1.7,IRON,'towerTrim')
-                m.box(s*10.89,17,7.51,.41,h-14,.21,(*(PINK if i%2 else CYAN),.84),'towerLights')
+                m.box(s*10.89,17,7.51,.41,h-14,.21,INK,'towerTrim')
             m.box(0,h+37,-5,.84,1.62,.84,(*PINK,.94),'towerLights')
 
 
@@ -1106,11 +1087,9 @@ def bunker(m,x,y,z,w,h,d,tint,idx):
                 for s in SIDES:
                     m.box(s*(a+1.55)/2,0,b-.26,a-1.55,3.36,.52,CHROME,'alloy',True)
                     m.box(s*1.71,0,b-.27,.36,2.83,.78,INK,'alloy',True)
-                    m.glow(s*1.7,.14,b+.13,.092,2.13,.056,tint)
                     m.box(s*(a+1.75)/2,.26,b+.039,a-1.75,.49,.12,IRON)
                     with m.frame(s*(a+1.89)/2,0,b-.55,pi):
                         m.sign(0,.69,0,a-2.15,1.53,1,ICE,True)
-                        m.glow(0,2.31,.03,a-2,.051,.032,tint,.45)
                 m.box(0,2.45,b-.26,3.15,.91,.52,IRON,'alloy',True)
                 m.sign(0,2.49,b+.046,3.24,.81,idx,tint)
                 m.box(0,3.19,b*.63,3,.17,.42,IRON)
@@ -1121,7 +1100,6 @@ def bunker(m,x,y,z,w,h,d,tint,idx):
                         m.box(-1.28+j*.32,.012,b-1.56,.15,.02,.33,CHROME)
         m.box(0,0,0,2.82,1.04,1.26,INK,'alloy',True)
         m.box(0,1.04,0,2.96,.06,1.34,CHROME,'alloy',True)
-        m.glow(0,.89,0,2.87,.11,1.32,tint,.57)
         for s in SIDES:
             m.box(s*.84,1.1,0,.33,.16,.21,IRON)
             m.box(s*.84,1.21,0,.89,.48,.14,INK,'alloy',True)
@@ -1139,6 +1117,50 @@ def bunker(m,x,y,z,w,h,d,tint,idx):
 
 
 def hardware(m):
+    # Suspended utilities follow the lamp line and the upper court cornice.
+    for a,b in [((48,5.7,7),(56,5.7,18)),((56,5.7,18),(47,5.7,28)),
+                ((44,8.7,9),(57.5,7.9,-6)),((44,8.6,11),(56.5,6.1,7)),
+                ((-27,8.7,17),(-16,9.27,13.6)),((21,8.7,17),(11,9.27,13.6)),
+                ((-27,8.7,-23),(-16,9.27,-19.6)),((21,8.7,-23),(11,9.27,-19.6))]:
+        for d in (0,.27):
+            wire(m,(a[0],a[1],a[2]+d),(b[0],b[1],b[2]+d),.93+d)
+    # Banks of slatted condensers and drain pipes on the service elevations.
+    # Reserve the full open sightline of all the playable windows and doors.
+    for x,y,z,angle in [(61,4.08,-3.5,0),(56.5,3.76,6,-pi/2),(44,5.7,11,pi/2),
+                        (48,5,-18.5,0),(-47,3.52,25,0),(37,4.63,19.99,pi)]:
+        with m.frame(x,y,z,angle):
+            for u in (-2.12,0,2.12):
+                m.box(u,0,.12,1.97,.96,.39,CHROME,'metal')
+                m.box(u-.18,.12,.34,1.36,.71,.066,INK)
+                with m.fine():
+                    for k in range(7):
+                        m.box(u-.18,.18+.093*k,.39,1.32,.043,.095,IRON)
+                    for k in SIDES:
+                        m.box(u+.71,.46+k*.12,.34,.094,.091,.083,IRON)
+            for d in (.12,.29):
+                m.beam((-3.23,1.23,d),(3.23,1.23,d),.058,CHROME,'metal')
+    # Droppers and wall-mounted isolators above the east market street.
+    for x,z,angle in [(56.5,6,-pi/2),(44,11,pi/2),(57,26,-pi/2)]:
+        with m.frame(x,0,z,angle):
+            for u,r in [(-2.8,.085),(-2.53,.052)]:
+                m.beam((u,1.7,.16),(u,6,.16),r,CHROME)
+                for j in range(3):
+                    m.box(u,2+j*1.84,.16,.24,.106,.27,INK)
+            m.box(-2.62,2.39,.24,.7,.87,.26,IRON,'metal')
+            m.box(-2.62,2.51,.38,.58,.59,.042,CHROME,'metal')
+    # Mount above the signs, accounting for the bunker lintel and raised terrace.
+    for x,y,z,yaw in [(61,2.82,-3.5,0),(56.5,3.41,6,-pi/2),(48,1.6+2.82,-18.5,0)]:
+        with m.frame(x,y,z,yaw):
+            m.box(0,0,.36,3.86,.23,.81,IRON,'metal')
+            m.glow(0,-.05,.58,1.47,.067,.28,AMBER,.67)
+    for x,y,z,yaw,index in [(13.55,10,-10.57,0,1),(-19.55,10,-10.57,0,0),
+                             (57.12,1.33,-9,-pi/2,2),(42.4,2.79,24,pi/2,0),
+                             (-39.71,1.49,20,pi/2,3)]:
+        with m.frame(x,y,z,yaw):
+            screen(m,0,0,0,4.6,5.48,index,framed=index==2)
+            for u in (-1.99,1.99):
+                m.box(u,-.22,-.18,.16,6,.22,CHROME,'metal')
+
     # Recessed power rails and cable trays run around the two cell blocks.
     for side in SIDES:
         with m.frame(-3,3,-3,0 if side==1 else pi):
@@ -1146,7 +1168,6 @@ def hardware(m):
                 for s in SIDES:
                     for z in (7.58,16.38):
                         m.box(s*7.52,y+.15,z,9.26,.27,.14,INK,'alloy')
-                        m.glow(s*7.52,y+.32,z,8.88,.047,.16,CYAN,.34)
                         for u in (4,7.63,9.84 if z>16 else 11):
                             m.box(s*u,y+.44,z,.13,2.12,.24,IRON)
                             m.box(s*u,y+2.25,z,.46,.24,.31,CHROME)
@@ -1164,7 +1185,6 @@ def hardware(m):
                 # Rooftop communications lockers and conduit trunk.
                 m.box(s*14.51,5.9,15,2.24,2.01,1.1,IRON,'alloy',True)
                 m.sign(s*14.51,6.27,15.59,1.95,1.43,0,CYAN,True)
-                m.glow(s*14.51,7.78,15.59,2.05,.096,.09,AMBER)
                 m.box(s*14.51,7.91,15,2.36,.14,1.24,INK)
     # Ground-mounted ventilation grates. The inner castings use the same
     # rough asphalt atlas as the port, with oil-darkened vertex tint.
@@ -1204,14 +1224,13 @@ def finish(m):
         if isinstance(v,float):
             return round(v,6) if abs(v-round(v))>1e-6 else round(v)
         return v
-    path=m.work/'layout.json'
-    path.write_text(json.dumps(clean(m.manifest),separators=(',',':')))
-    subprocess.run(['node',Path(__file__).with_suffix('.mjs'),path],check=True)
     if "--layout" in sys.argv:
+        path=m.work/'layout.json'
+        path.write_text(json.dumps(clean(m.manifest),separators=(',',':')))
+        subprocess.run(['node',Path(__file__).with_suffix('.mjs'),path],check=True)
         return
-    m.bake()
-    with Image.open(m.folder/'shade.webp') as light:
-        light.resize((1024,696),Image.Resampling.LANCZOS).save(m.folder/'shade.webp',quality=86)
+    street_art(m,island=True)
+    sky(m.folder)
     maps=detail_maps(m)
     for k,(writer,mat) in m.mat.items():
         for detail,geo in [(False,m.geometry),(True,m.dressing)]:
@@ -1225,7 +1244,7 @@ def finish(m):
             assert np.isfinite(n).all(), k
             if k in ('glow','towerLights'):
                 n=[(0,1,0)]*len(v)  # emissive surfaces need no distinct face normals
-            textured=k in ('wet','alloy','billboard','tower','towerCliffs','ocean')
+            textured=k in ('wet','alloy','billboard','tower','towerCliffs','ocean','freight','tapestry','lane','metal')
             dest.mesh(k,v,n,f,[material]*len(f),uv=t if textured else None,color=c)
     for writer,dest in [(m.world,m.folder/'world.glb'),(m.props,ROOT/'tex/neorebirth.glb'),
                         (m.detail,ROOT/'tex/neorebirth-detail.glb')]:
@@ -1233,14 +1252,11 @@ def finish(m):
         writer.save(tmp)
         subprocess.run(['gltf-transform','meshopt',tmp,dest,'--level','high',
                         '--quantize-position','16','--quantize-normal','8','--quantize-texcoord','15'],check=True)
-    shot=ROOT.parents[1]/'docs/performance/blockzero-neorebirth/neorebirth-aerial.webp'
-    if shot.exists():
-        with Image.open(shot) as im:
-            im.resize((864,486),Image.Resampling.LANCZOS).crop((0,94,864,362)).save(m.folder/'preview.webp',quality=85)
+
 
 
 if __name__=='__main__':
-    island=Island(Path(sys.argv[2]),Path(sys.argv[1]))
+    island=Island(SCANS.parent/'neo21c')
     if "--layout" in sys.argv:
         island.face=lambda *args,**kwargs: None
     for stage in (coast,mainland,metro,skyline_caps,citadel,spire,synth,harbor,control,terraces,roads,hardware,finish):

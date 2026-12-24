@@ -36,28 +36,55 @@ node scripts/blockzero-chrome.mjs --previews --covers
 
 The capture script uses a running Vite build. Point BASE at its loopback URL. The catalog's original Rocketbox files go under `av/` in the operator build directory. The two additional cloud and model rendering passes are independent of gameplay collision.
 
-## Verdant Nexus
+## Verdant Nexus and Neo Rebirth
 
-The city plan, buildings, mountain layout, signage and highway are original to Block Zero. The parked vehicles use the same Cyber-Rover and Cyber-Heli models as the game. The signs use DejaVu Sans.
+Block Zero supplies the original layouts, window lighting, bilingual artwork and the modular buildings around the playable routes. The lettering uses DejaVu Sans and DejaVu Sans Mono. Verdant Nexus reuses the game's Cyber-Rover and Cyber-Heli for parked vehicles.
 
-[Poly Haven](https://polyhaven.com/license) publishes the following models, materials and panorama under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+### Poly Haven sources
 
-- Rob Tuytel and Rico Cilliers made [Pine Tree 01](https://polyhaven.com/a/pine_tree_01), [Fir Tree 01](https://polyhaven.com/a/fir_tree_01), [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) and [Fern 02](https://polyhaven.com/a/fern_02). The builder renders the source meshes from two directions and packs their silhouettes into a shared atlas.
-- Jenelle van Heerden and Dario Barresi made [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03). The forest uses a simplified version with the original UVs.
-- Greg Zaal and Jarod Guest made [Qwantani Sunset](https://polyhaven.com/a/qwantani_sunset). The background and reflection probe share the same rotated sunset.
-- Charlotte Baglioni made [Leafy Grass](https://polyhaven.com/a/leafy_grass). Dario Barresi and Dimitrios Savva made [Brushed Concrete](https://polyhaven.com/a/brushed_concrete). Rob Tuytel made [Large Grey Tiles](https://polyhaven.com/a/large_grey_tiles). The map uses color, normal and packed surface maps.
-- Iron Road supplies the Arcade conversions of [Asphalt 02](https://polyhaven.com/a/asphalt_02) by Rob Tuytel, [Cliff Side](https://polyhaven.com/a/cliff_side) by James Ray Cock, Jenelle van Heerden and Dario Barresi, and [Container Side](https://polyhaven.com/a/container_side) by Dimitrios Savva. The Apex GT pack supplies [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) by Rob Tuytel.
+[Poly Haven](https://polyhaven.com/license) distributes these scans, panoramas and models under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The builders start from 2K colour, OpenGL normal and packed occlusion, roughness and metalness maps. They grade and downsample each surface for its streaming budget.
 
-Lennart Demes publishes [Facade 021A](https://ambientcg.com/a/Facade021A), [022A](https://ambientcg.com/a/Facade022A), [024A](https://ambientcg.com/a/Facade024A) and [025A](https://ambientcg.com/a/Facade025A) under [ambientCG's CC0 license](https://docs.ambientcg.com/license/). These provide the tower glazing and relief, with new illuminated window patterns.
+- Both maps combine [asphalt_pit_lane](https://polyhaven.com/a/asphalt_pit_lane) by Dimitrios Savva with fractures from [cracked_concrete_02](https://polyhaven.com/a/cracked_concrete_02) by Charlotte Baglioni. The latter also supplies wear on the lane markings.
+- The cast walls use [concrete_wall_006](https://polyhaven.com/a/concrete_wall_006) by Dario Barresi and Charlotte Baglioni. Rob Tuytel's [dirty_concrete](https://polyhaven.com/a/dirty_concrete) supplies the lobby slabs and the weathering on signs.
+- Stairs, housings and freight use [rusty_metal_02](https://polyhaven.com/a/rusty_metal_02) by Rob Tuytel and [rusty_corrugated_iron](https://polyhaven.com/a/rusty_corrugated_iron) by Charlotte Baglioni. Verdant Nexus also reuses the Apex GT conversion of [metal_plate_02](https://polyhaven.com/a/metal_plate_02) by Rob Tuytel.
+- The mountains and coastline use [cliff_side](https://polyhaven.com/a/cliff_side) by James Ray Cock, Jenelle van Heerden and Dario Barresi. Verdant Nexus uses [brown_mud_leaves_01](https://polyhaven.com/a/brown_mud_leaves_01) by Rob Tuytel for its forest floor and [pine_bark](https://polyhaven.com/a/pine_bark) by Dimitrios Savva for its trunks.
+- Verdant Nexus uses [evening_road_01_puresky](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda and Jarod Guest. Neo Rebirth uses [shanghai_bund](https://polyhaven.com/a/shanghai_bund) by Greg Zaal. Each 2K HDR panorama supplies its map's sky and reflection probe. Both appear in the billboard artwork.
+- The woodland atlas uses [pine_tree_01](https://polyhaven.com/a/pine_tree_01), [fir_tree_01](https://polyhaven.com/a/fir_tree_01), [jacaranda_tree](https://polyhaven.com/a/jacaranda_tree), [fern_02](https://polyhaven.com/a/fern_02), [grass_medium_01](https://polyhaven.com/a/grass_medium_01) and [pine_sapling_small](https://polyhaven.com/a/pine_sapling_small) by Rob Tuytel and Rico Cilliers. The simplified [namaqualand_boulder_03](https://polyhaven.com/a/namaqualand_boulder_03) by Jenelle van Heerden and Dario Barresi retains its original UVs.
 
-### Rebuilding Verdant Nexus on CPU
+### Facades
 
-Install the project dependencies, glTF Transform CLI, DejaVu Sans, curl and a Playwright Chromium installation. Make Playwright available to Node. The Python baker needs NumPy, Pillow with RAQM, OpenCV, Numba, fast-simplification, SciPy and Shapely 2.1 or later. It caches the original downloads and intermediate files in `~/.cache/botbento-scratch/verdant18b`. The capture command uses SwiftShader and writes the five gallery images and the map card.
+Lennart Demes publishes [Facade021A](https://ambientcg.com/a/Facade021A), [Facade022A](https://ambientcg.com/a/Facade022A), [Facade024A](https://ambientcg.com/a/Facade024A) and [Facade025A](https://ambientcg.com/a/Facade025A) under [ambientCG's CC0 license](https://docs.ambientcg.com/license/). Verdant Nexus uses all four photographs for its office towers. Neo Rebirth uses Facade025A for its skyline and window ribbons.
+
+### Artist-made buildings and props
+
+These Sketchfab models come from the [Objaverse archive](https://huggingface.co/datasets/allenai/objaverse) under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The exports retain each source link, author and license on the `streetscape` node. We selected parts of the models, resized them, simplified meshes, adjusted materials and packed colour and emission into shared WebP textures. The new skyline uses the office facades listed above on the stepped towers.
+
+| Model | Artist | Sketchfab UID | Use |
+| --- | --- | --- | --- |
+| [Future Brutalism](https://sketchfab.com/3d-models/future-brutalism-c9043d3066954260aef09877526f5b16) | [Vishchun](https://sketchfab.com/vishchun) | `c9043d3066954260aef09877526f5b16` | Nine stepped towers and roof sections on both maps |
+| [Cyberpunk building test](https://sketchfab.com/3d-models/cyberpunk-building-test-92a9fab2c7e64bccbc0511be0096994e) | [ul1tka](https://sketchfab.com/ul1tka) | `92a9fab2c7e64bccbc0511be0096994e` | High-rises with revised rooftop artwork on both maps |
+| [Game Ready Japanese Small Vertical Neon Sign](https://sketchfab.com/3d-models/game-ready-japanese-small-vertical-neon-sign-5849c107ecb7472bb1eef028f5b97f0d) | [Alex Bes](https://sketchfab.com/alexbescg) | `5849c107ecb7472bb1eef028f5b97f0d` | Vertical shop signs with amber tubes on both maps |
+| [Neon Signs Billboard Japanese Vaporwave Shibuya](https://sketchfab.com/3d-models/neon-signs-billboard-japanese-vaporwave-shibuya-f4fb7741b2a94ae3938355c1c34554a8) | [Diego T. Yamaguchi (freshlybaked)](https://sketchfab.com/freshlybaked) | `f4fb7741b2a94ae3938355c1c34554a8` | Frames, trusses and fixtures for original advertisements on both maps |
+| [Cyberpunk WallComputer](https://sketchfab.com/3d-models/cyberpunk-wallcomputer-f13930bcb012407bb11360f2861b6536) | [ribot02](https://sketchfab.com/ribot02) | `f13930bcb012407bb11360f2861b6536` | Wall terminals at both entrances and in the Verdant lobby |
+| [noodle box vending machine](https://sketchfab.com/3d-models/noodle-box-vending-machine-3f1e626ed7374579ac6aa51b37a26eae) | [thekillinggmoon](https://sketchfab.com/denizkarincaoglu) | `3f1e626ed7374579ac6aa51b37a26eae` | Inset noodle dispensers at both entrances |
+| [Sci-Fi Tower](https://sketchfab.com/3d-models/sci-fi-tower-c271103cd2f84ed3992baeda6416bbb0) | [Jonathan](https://sketchfab.com/jonathan.leclerc96) | `c271103cd2f84ed3992baeda6416bbb0` | Verdant tower crowns |
+| [Traffic Lights (Street Assets Vol. 02)](https://sketchfab.com/3d-models/traffic-lights-street-assets-vol-02-ab3efdd259a54d4aba5f878eacbe3f20) | [Alt](https://sketchfab.com/whisper.alt) | `ab3efdd259a54d4aba5f878eacbe3f20` | Verdant junction signals, concept by Won Jun Tae |
+| [Cyberpunk Desk](https://sketchfab.com/3d-models/cyberpunk-desk-8bc4ca48b2e244ff8b5ba714a2ec1963) | [Cisco](https://sketchfab.com/Ciscow) | `8bc4ca48b2e244ff8b5ba714a2ec1963` | Verdant lobby workstation built into the security counter |
+| [Dumpster (CyberPunk) Game Assets](https://sketchfab.com/3d-models/dumpster-cyberpunk-game-assets-b0d0304c927b450d904163fa43978519) | [EXHALE](https://sketchfab.com/design.ruben) | `b0d0304c927b450d904163fa43978519` | Verdant service lane bins |
+| [Dirty car](https://sketchfab.com/3d-models/dirty-car-da77a8c75ddd4d7a8391912ba35735b8) | [3D Error 404](https://sketchfab.com/3DError404) | `da77a8c75ddd4d7a8391912ba35735b8` | Verdant parked car in an existing service bay |
+
+### Rebuilding the art on CPU
+
+Install the project dependencies, glTF Transform CLI, DejaVu fonts, curl, Chromium and Playwright. Set `CHROMIUM` to the browser executable and `BZ_PLAYWRIGHT` to the Playwright module entry point if using external installations. Python needs NumPy, Pillow with RAQM, OpenCV, Numba, fast-simplification, SciPy and Shapely 2.1 or later.
+
+The default exports leave the game layout, collision data and navigation meshes untouched. Downloads and intermediate files stay under the scratch directory. The optional capture run verifies SwiftShader and writes six 1080p views and both map cards.
 
 ```sh
-export LIBGL_ALWAYS_SOFTWARE=1
-export TMPDIR="$HOME/.cache/botbento-scratch/verdant18b"
+export TMPDIR="$HOME/.cache/botbento-scratch"
 mkdir -p "$TMPDIR"
+export LIBGL_ALWAYS_SOFTWARE=1 CUDA_VISIBLE_DEVICES=""
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
 python3 scripts/blockzero/verdant.py
-node scripts/blockzero/verdant.mjs --capture
+python3 scripts/blockzero/neorebirth.py
+BZ_WAVE21C_CAPTURE=1 node --test test/blockzero-wave21c-photoreal-maps.test.mjs
 ```
