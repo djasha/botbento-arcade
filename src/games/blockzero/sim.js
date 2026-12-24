@@ -553,7 +553,8 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     p.fieldDrop=null; p.fieldUntil=0;
     if (p.nextLoadout) { arm(p,p.nextLoadout); p.nextLoadout=null; }
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: br ? Math.atan2(s[0],s[2]) : facing(s), redeployAt:0, eliminated:false, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
-      gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
+      gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0,
+      held: 0, shells: 0, reloadFor: 0, step: 0, grab: null });
     // Keys still held from before are no wish to dive.
     if (high) Object.assign(p,{grounded:false,vy:-SKY.fall,shield:SKY.shield,hop:true,down:true});
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
@@ -582,7 +583,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   // Damage ---------------------------------------------------------------
   function hurt(victim, attacker, amount, how, zone = "upper", at) {
     if (!victim.alive || victim.shield > 0 && attacker !== victim || state.finished) return;
-    if (passive || br && victim!==attacker && !enemies(victim,attacker) || terms.headshots && zone!=="head" && how!=="gas") return;
+    if (passive || br && victim!==attacker && !enemies(victim,attacker) || terms.headshots && zone!=="head" && how!=="gas" && !(how==="fall" && amount>=999)) return;
     if (victim.shield > 0 && victim.dropShield > 0 && how !== "fall") return;
     if (state.warmup > 0) {
       // Practice: it stings and it shows, but it neither kills nor counts.

@@ -751,6 +751,12 @@ export class FpsRoom {
     this.warmupEnd=people>=(this.targetPlayers||this.maxPlayers) ? Math.min(this.warmupEnd,this.serverTick+WARMUP_FULL*HZ) :
       people>1 ? Math.max(this.warmupEnd,Math.min(WARMUP_MAX*HZ,this.warmupEnd+1.5*HZ)) : this.warmupEnd;
   }
+  // Past the shore there is no ground to land on. Nothing protects from that, not even a drop shield.
+  drown(p) {
+    if (this.warmupEnd) return this.spawn(p);
+    p.shieldEnd=p.dropEnd=0;
+    this.damage(null,p,p.hp);
+  }
   // Whoever attacks gives up what protected the drop.
   expose(p) { if (p.dropEnd>this.serverTick) p.dropEnd=p.shieldEnd=0; }
   spawn(p,anchor) {
@@ -1781,6 +1787,7 @@ export class FpsRoom {
           if (!p.ride) {
             movePlayer(p,p.input,this.map);
             if (this.vehicles.length) this.fleet.separate(p);
+            if (p.y<-12) this.drown(p);
           }
         }
         p.input.buttons=held; p.ackSeq=p.seq;
