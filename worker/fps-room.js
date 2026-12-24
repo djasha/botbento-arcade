@@ -516,7 +516,7 @@ export class FpsRoom {
     this.eventData={}; this.botRay={};
     this.players.length=0; this.sessions.clear(); this.idleSince=null;
     this.fleet=createFleet(this.map.id,()=>playerHull(this.map),this.players,{
-      solo:this.solo, friendly:this.terms.friendlyFire,
+      solo:this.solo, friendly:this.terms.friendlyFire, size:[this.map.width,this.map.depth], cap:this.br?1:2,
       hit:(v,p,n)=>this.event(E.ARMOR,p.id,v.id,n),
       explode:(v,p)=>{
         const at={x:v.x,y:v.y+1,z:v.z};
@@ -532,6 +532,8 @@ export class FpsRoom {
       },
     });
     this.vehicles=this.fleet.list;
+    this.fleet.survey(this.nav.nodes);
+    this.points=this.map.hardpoints.map(([x,y,z])=>({x,y,z}));
     this.fill();
   }
   fetch(request) {
@@ -1284,14 +1286,25 @@ export class FpsRoom {
       }
     }
   }
+  // Where a vehicle should take this bot. A driver without an objective finishes the trip it began.
+  bound(p) {
+    if (this.br && distance2(p,this.ring)>this.ring.radius**2*.49) return this.ring;
+    const n=this.points.length, objective=this.mode==="hardpoint" || this.mode==="domination";
+    if (p.ride?.ai.end && !p.seat && !objective) return null;
+    const point=this.points[(this.mode==="hardpoint"?this.hardpointIdx:this.mode==="domination"?p.id%3:
+      (p.team+Math.floor(this.serverTick/(HZ*28)))%n)%n];
+    return this.br && point && distance2(point,this.ring)>this.ring.radius**2*.49?this.ring:point;
+  }
   think(p) {
     const t=this.serverTick;
+    const walk=this.vehicles.length?this.fleet.crew(p,this.bound(p),this.skill.wits,1/HZ,p.target,this.br?this.ring:null):null;
+    if (p.ride && !p.seat) { p.target=null; p.input.buttons=p.input.moveX=p.input.moveZ=0; return; }
     if (t<p.blindUntil) {p.target=null; p.input.buttons=0; return;}
     if (this.br && !p.grounded && !p.engaged) return;
     const large=this.players.length>32;
     if (p.target && (!p.target.hp || p.target.away || (!large && !visible(this.map,p,p.target,this.smokes)))) p.target=null;
     if ((p.id+t)%6===0 || !large && !p.target) {
-      let target, best=p.role==="Sniper"?45**2:26**2;
+      let target, best=p.role==="Sniper" || p.ride?45**2:26**2;
       for (const q of this.players) {
         if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
         const d=distance2(p,q);
@@ -1302,6 +1315,8 @@ export class FpsRoom {
       }
     }
     const q=p.target, input=p.input;
+    if (!q && p.weapon===4 && slotAllowed(this.terms.weapons,p.primary)) { p.weapon=p.primary; p.reloadEnd=0; }
+    if (p.ride) return this.gunner(p,q);
     const zone=this.mode==="domination" ? p.id%3 : this.mode==="hardpoint" || this.br ? this.hardpointIdx :
       (Math.floor(t/180)+(p.role==="Flanker"?1:0))%3;
     // Hold different sectors until gas forces a rotation. A single
@@ -1331,20 +1346,48 @@ export class FpsRoom {
       if (this.skill.id==="expert" && p.grenade && t>=p.react && d>8 && d<14 && t%90===p.id%90 && this.terms.weapons!=="knives" && visible(this.map,p,q,this.smokes)) {
         p.grenade--; this.throwGrenade(p,p.id%2?wire.UTILITY.flash:wire.UTILITY.smoke);
       }
-      const high=this.terms.headshots || (p.id+t)%100<this.skill.head*100;
-      const dy=aim.y+(q.ride?1:high?(q.crouch?1.04:1.64):(q.crouch?.75:1.21))-p.y-(p.crouch?1.1:1.62);
+      const dy=this.lift(p,q);
       p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(dy,d);
-      if (t>=p.react && t>=p.nextShot && !p.reloadEnd && visible(this.map,p,q,this.smokes)) {
-        const s=this.botRay, spread=(p.role==="Sniper"?1.1:2.55)*this.skill.error*p.stats.spread;
-        s.ox=p.x; s.oy=p.y+(p.crouch?1.1:1.62); s.oz=p.z;
-        s.dx=x/d+(this.random()-.5)*spread; s.dy=dy/d+(this.random()-.5)*spread;
-        s.dz=z/d+(this.random()-.5)*spread; s.weaponSlot=p.weapon;
-        s.renderTick=t; s.seq=t;
-        if (this.shoot(p,s) && ++p.rounds>=this.skill.burst) { p.rounds=0; p.react=t+Math.ceil(this.skill.rest*HZ); }
-      }
+      if (t>=p.react && t>=p.nextShot && !p.reloadEnd && visible(this.map,p,q,this.smokes)) this.botShot(p,x,dy,z,d);
     } else { p.yaw=Math.atan2(-dx,-dz); p.pitch=0; }
-    if (this.vehicles.length && this.fleet.occupied(p.x+dx,p.y,p.z+dz)) [dx,dz]=avoid(this.vehicles,p,dx,dz);
+    if (walk || p.chute) {
+      // Straight to the seat, or under the chute to open ground. Jump and Crouch would cut the chute.
+      const to=walk??p.bound??p;
+      dx=to.x-p.x; dz=to.z-p.z;
+      if (Math.abs(dx)+Math.abs(dz)<1) dx=dz=0;
+      input.buttons=q?input.buttons&~(B.jump|B.crouch):B.sprint;
+    } else if (this.vehicles.length && this.fleet.occupied(p.x+dx,p.y,p.z+dz)) [dx,dz]=avoid(this.vehicles,p,dx,dz);
     input.moveX=dx; input.moveZ=dz;
+  }
+  lift(p,q) {
+    const high=this.terms.headshots || (p.id+this.serverTick)%100<this.skill.head*100;
+    return (q.ride??q).y+(q.ride?1:high?(q.crouch?1.04:1.64):(q.crouch?.75:1.21))-p.y-(p.crouch?1.1:1.62);
+  }
+  botShot(p,x,dy,z,d) {
+    const t=this.serverTick, s=this.botRay, spread=(p.role==="Sniper"?1.1:2.55)*this.skill.error*p.stats.spread;
+    s.ox=p.x; s.oy=p.y+(p.crouch?1.1:1.62); s.oz=p.z;
+    s.dx=x/d+(this.random()-.5)*spread; s.dy=dy/d+(this.random()-.5)*spread;
+    s.dz=z/d+(this.random()-.5)*spread; s.weaponSlot=p.weapon;
+    s.renderTick=t; s.seq=t;
+    if (this.shoot(p,s) && ++p.rounds>=this.skill.burst) { p.rounds=0; p.react=t+Math.ceil(this.skill.rest*HZ); }
+  }
+  // A bot in a passenger seat: sweep the own side, swing onto a target, fire, reload, change weapon.
+  gunner(p,q) {
+    const t=this.serverTick, v=p.ride, aim=q && (q.ride??q);
+    let yaw=v.yaw+(p.seat&1?-1:1)*1.5+Math.sin(t*.03+p.id)*.8, pitch=v.air && !v.grounded?-.35:0, x=0, z=0, d=1, dy=0;
+    if (q) {
+      x=aim.x-p.x; z=aim.z-p.z; d=Math.sqrt(x*x+z*z)||1; dy=this.lift(p,q);
+      yaw=Math.atan2(-x,-z); pitch=Math.atan2(dy,d);
+    }
+    const off=Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw)), top=this.skill.turn/HZ;
+    p.yaw+=clamp(off,-top,top); p.pitch+=clamp(pitch-p.pitch,-top,top);
+    p.input.moveX=p.input.moveZ=0; p.input.buttons=q?B.ads:0;
+    if (p.weapon===wire.KNIFE) return;
+    if (p.weapon!==4 && !p.mag && p.pistol && q && d<22 && slotAllowed(this.terms.weapons,4)) { p.weapon=4; p.reloadEnd=0; }
+    if (!q && !p.reloadEnd && (p.weapon===4?p.pistol<p.sidearm.mag*.6:p.mag<p.stats.mag*.6)) this.reload(p);
+    // Fire once the gun has come round, never before.
+    if (q && Math.abs(off)<top+.03 && Math.abs(pitch-p.pitch)<.05 && t>=p.react && t>=p.nextShot && !p.reloadEnd &&
+        visible(this.map,p,q,this.smokes)) this.botShot(p,x,dy,z,d);
   }
   objectives() {
     const t=this.serverTick;
@@ -1564,7 +1607,8 @@ export class FpsRoom {
         if (!p.isBot && t-p.lastInput>8) p.input.moveX=p.input.moveZ=p.input.buttons=0;
         const held=p.input.buttons;
         p.input.buttons|=p.pendingButtons&(B.jump|B.crouch);
-        if (p.ride && !p.seat) {
+        if (p.ride && !p.seat && p.isBot) this.fleet.drive(p.ride,p.ride.ai,1/HZ);
+        else if (p.ride && !p.seat) {
           // The directory protocol supplies world-space movement axes.
           const c=Math.cos(p.yaw),s=Math.sin(p.yaw),{moveX:x,moveZ:z,buttons}=p.input;
           this.fleet.drive(p.ride,{moveX:c*x-s*z,moveZ:-s*x-c*z,buttons},1/HZ);
