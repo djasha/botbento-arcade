@@ -18,6 +18,13 @@ export const SFX_BASE = "./blockzero/audio/", OCCLUDED_HZ = 850;
 // [onset s, length s, level, start Hz, end Hz]. Negative Hz is low-passed noise.
 const shot = (f, tail, crack = -9000) => [[0, .06, .6, crack], [0, .12, .5, f * 1.9, f * .5], [.01, tail, .55, -1400], [.05, tail * .8, .3, -3600]];
 const quiet = (f, hiss) => [[0, .05, .3, -5200], [0, .16, .2, -hiss], [0, .08, .16, f, 90], [.03, .04, .16, -7200]];
+// The launcher's three moves, for when gl40_reload has not loaded.
+const DRUM = {
+  open: [[0, .03, .32, -6900], [.01, .08, .2, 880, 420], [.07, .2, .26, -1500], [.2, .05, .36, -5400], [.2, .13, .3, 210, 96]],
+  round: [[0, .05, .16, -2800], [.06, .12, .36, 176, 82], [.06, .03, .32, -6100], [.075, .1, .09, 1240, 1010]],
+  close: [[0, .1, .18, -1900], [.1, .035, .5, -7200], [.1, .15, .44, 188, 70], [.108, .09, .2, 930, 520], [.17, .03, .22, -6400]],
+};
+const later = (layers, by) => layers.map(([at, ...rest]) => [at + by, ...rest]);
 const RECORDED = {
   ar_fire: shot(118, .4), heavy_ar_fire: shot(92, .5, -5200), battle_rifle_fire: shot(80, .7, -7000), burst_fire: shot(190, .16, -11000), smg_fire: shot(165, .2), smg45_fire: shot(120, .26, -3600),
   machine_pistol_fire: shot(230, .13, -11500), shotgun_fire: shot(80, .75, -6000), auto_shotgun_fire: shot(105, .45, -8000), sniper_fire: shot(74, .95, -11500), scout_fire: shot(130, .5, -11500), dmr_fire: shot(108, .55, -9500),
@@ -39,25 +46,31 @@ const RECORDED = {
   bullet_whiz: [[0, .1, .13, 3600, 480], [.01, .22, .4, -3100]], bullet_snap: [[0, .03, .6, -11000], [.004, .1, .14, -2600]], ricochet: [[0, .4, .14, 3200, 700]],
   impact_concrete: [[0, .05, .4, -7000], [0, .12, .3, -2400]], impact_metal: [[0, .3, .22, 1740], [0, .2, .12, 2910], [0, .03, .3, -9000]], impact_dirt: [[0, .16, .4, -1100], [0, .09, .2, 130, 52]],
   impact_wood: [[0, .09, .36, -1900], [0, .07, .22, 300, 160]], impact_glass: [[0, .2, .34, -9500], [.02, .2, .1, 5200, 4900]],
-};
-// Cues built from layers alone, with no recording behind them: the launcher's hollow thump and
-// steel action, the blast tick, what being shot sounds like, and the weight under a kill.
-const BUILT = {
   gl40_fire: [[0, .016, .34, -8200], [0, .085, .62, 236, 92], [.004, .36, .72, 98, 31], [.012, .24, .5, -780], [.03, .26, .16, 171, 118], [.07, .55, .24, -2100]],
+  gl40_reload: [...DRUM.open, ...later(DRUM.round, .34), ...later(DRUM.close, .68)],
+  hit_explosive: [[0, .018, .4, -8800], [.003, .055, .24, 1320, 940], [.005, .13, .44, 148, 58], [.02, .16, .4, -2600], [.055, .12, .2, -4200]],
+  frag_bounce: [[0, .1, .2, 2140, 2100], [0, .06, .28, -5200], [0, .05, .16, 230, 120], [.092, .05, .06, 2210]],
+  cod_medal: [[0, .3, .4, 150, 55], [0, .05, .3, -5200], [.004, .7, .16, 164.8], [.01, .7, .13, 247.2], [.02, .6, .1, 329.6], [.07, .6, .07, 1318.5], [.12, .6, .05, 1975.5]],
+  cod_unlock: [[0, .14, .16, -9500], [.12, .4, .42, 155, 46], [.12, .05, .3, -5200], [.12, .24, .17, 196], [.12, .24, .13, 293.7], [.32, .9, .17, 220], [.32, .9, .13, 329.6], [.36, .8, .07, 1760], [.41, .7, .05, 2637]],
+  cod_rankup: [[0, .22, .16, -9500], [.2, .45, .42, 160, 46], [.2, .05, .3, -5200], [.2, .24, .16, 164.8], [.4, .24, .16, 196], [.62, 1.2, .17, 246.9], [.62, 1.2, .13, 370], [.62, .4, .34, 120, 62], [.66, 1, .07, 1975.5], [.72, .9, .05, 2960]],
+};
+// Cues built from layers alone, with no recording of their own: the drum indexing after a shot, what
+// being shot sounds like, and the weight under a kill. The launcher's moves are cut from gl40_reload.
+const BUILT = {
   gl40_index: [[0, .02, .3, -7600], [.004, .06, .22, 640, 300], [.05, .025, .26, -5200], [.054, .09, .2, 265, 130]],
-  gl40_open: [[0, .03, .32, -6900], [.01, .08, .2, 880, 420], [.07, .2, .26, -1500], [.2, .05, .36, -5400], [.2, .13, .3, 210, 96]],
-  gl40_round: [[0, .05, .16, -2800], [.06, .12, .36, 176, 82], [.06, .03, .32, -6100], [.075, .1, .09, 1240, 1010]],
-  gl40_close: [[0, .1, .18, -1900], [.1, .035, .5, -7200], [.1, .15, .44, 188, 70], [.108, .09, .2, 930, 520], [.17, .03, .22, -6400]],
-  hit_blast: [[0, .018, .4, -8800], [.003, .055, .24, 1320, 940], [.005, .13, .44, 148, 58], [.032, .04, .2, -5200]],
+  gl40_open: DRUM.open, gl40_round: DRUM.round, gl40_close: DRUM.close,
   hit_taken: [[0, .11, .52, 134, 52], [0, .05, .34, -1900], [.003, .025, .2, -6400]],
   armor_crack: [[0, .016, .5, -11000], [.003, .06, .28, -4200], [.004, .1, .12, 1860, 1240]],
   kill_snap: [[0, .17, .6, 94, 33], [0, .011, .3, -9000]],
 };
 export const FALLBACK = { ...RECORDED, ...BUILT };
-/** Clips with a file on disk; the rest of FALLBACK is only ever synthesised. */
+// Cues that are one stretch of a longer recording: [clip, start s, length s]. Silence sits either side
+// of each stretch, so the 23 ms an MP3 decoder adds up front never clips a move or leaks the next one.
+export const CUTS = { gl40_open: ["gl40_reload", 0, .385], gl40_round: ["gl40_reload", .385, .335], gl40_close: ["gl40_reload", .72, .3] };
+/** Clips with a file on disk; the rest of FALLBACK is synthesised, or cut from one of these. */
 export const SFX_NAMES = Object.freeze(Object.keys(RECORDED));
 /** Other names the same clips answer to. */
-export const ALIAS = { impact_body: "body_impact", impact_plaster: "impact_concrete", impact_fabric: "impact_dirt", slide_asphalt: "slide_scrape" };
+export const ALIAS = { impact_body: "body_impact", impact_plaster: "impact_concrete", impact_fabric: "impact_dirt", hit_blast: "hit_explosive", slide_asphalt: "slide_scrape" };
 
 // Every gun has its own recording; [clip, retune, tail that rolls in from range].
 const R = "distant_rifle_tail", H = "distant_heavy_tail";
@@ -68,7 +81,7 @@ export const GUN_SFX = {
 };
 // The action a player hears working after the shot: [clip, delay s, retune].
 const ACTION = { gl40: ["gl40_index", .2, 1], longbow: ["bolt_cycle", .46, 1], precision: ["bolt_cycle", .46, 1], scout: ["bolt_cycle", .26, 1.4], bolt762: ["bolt_cycle", .3, 1.15], breach12: ["shotgun_pump", .31, 1], mp133: ["shotgun_pump", .31, 1], spas: ["shotgun_pump", .31, 1.05] };
-const ZONE = { head: "hit_head", upper: "hit_upper", lower: "hit_lower", blast: "hit_blast" }, FEEL = { hit_lower: .8, hit_upper: 1, hit_head: 1.1, hit_blast: .95 };
+const ZONE = { head: "hit_head", upper: "hit_upper", lower: "hit_lower", blast: "hit_explosive" }, FEEL = { hit_lower: .8, hit_upper: 1, hit_head: 1.1, hit_explosive: 1.05 };
 // Semitones a kill climbs for a double, a triple, and four or more inside CHAIN seconds of each other.
 const CLIMB = [0, 2, 4, 7], CHAIN = 4.5;
 // A suppressor on a big gun still moves a lot of gas.
@@ -76,13 +89,15 @@ const LIGHT = new Set(["m9", "service", "koi9", "wasp", "vectors", "nightjar", "
 const GROUND = { asphalt: "asphalt", concrete: "asphalt", plaster: "asphalt", glass: "asphalt", metal: "metal", wood: "wood", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt" };
 /** Any map material as one of the four recorded grounds. */
 export const ground = surface => Object.hasOwn(GROUND, surface ?? "") ? GROUND[surface] : "asphalt";
+// frag_bounce has one take per kind of floor.
+const BOUNCE = { metal: "frag_bounce_b", wood: "frag_bounce_c" };
 const struck = surface => ({ metal: "metal", wood: "wood", glass: "glass", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt", body: "body" })[surface] ?? "concrete";
 /** How each stance sounds: level, brightness Hz, how far it carries m, pitch. */
 export const STANCES = { crouch: [.2, 1900, 11, .93], ads: [.24, 2400, 13, .95], walk: [.55, 6500, 25, 1], run: [.8, 11000, 36, 1.02], sprint: [1, 19000, 46, 1.05] };
-const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7 };
+const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7, cod_medal: .8, cod_unlock: .9 };
 // Loud, open sounds excite a space; mechanical ones barely do.
 const WET = { gunfire: .55, combat: .4, movement: .22, reload: .16 };
-const dry = new Set(["hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_blast", "hit_taken", "armor_crack", "kill_snap"]);
+const dry = new Set(["hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_explosive", "hit_taken", "armor_crack", "kill_snap", "cod_medal", "cod_unlock", "cod_rankup"]);
 const kindOf = name => /_fire$|tail$/.test(name) && name !== "dry_fire" ? "gunfire" : /^(step|slide|gear|jump|land)_/.test(name) ? "movement" : /^(mag_|bolt|shotgun|dry|shell|gl40_)/.test(name) ? "reload" : "combat";
 const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 const inverse = d => d > REF ? REF / (REF + ROLL * (d - REF)) : 1;
@@ -196,7 +211,10 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     }).catch(() => stats());
     return loading;
   }
-  function pick(name) {
+  /** True once a clip has a decoded recording, so a caller can prefer it to a stand-in of its own. */
+  const has = name => (info?.clips?.[name]?.variants ?? [name]).some(file => buffers.has(file));
+  function pick(name, take) {
+    if (take && buffers.has(take)) return buffers.get(take);
     const all = (info?.clips?.[name]?.variants ?? [name]).filter(file => buffers.has(file));
     if (all.length) {   // never the same take twice in a row
       let i = Math.floor(random() * all.length) % all.length;
@@ -255,7 +273,8 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       if (!(gain > .002)) return false;
       const rank = gain * keep * (minor ? .35 : 1);
       if (!makeRoom(rank)) return false;
-      const src = ctx.createBufferSource(), amp = ctx.createGain(), nodes = [src, amp]; src.buffer = pick(name);
+      const cut = CUTS[name], whole = cut && buffers.get(cut[0]);
+      const src = ctx.createBufferSource(), amp = ctx.createGain(), nodes = [src, amp]; src.buffer = whole || pick(name, p.take);
       src.playbackRate.value = clamp(pitch * (1 + (random() * 2 - 1) * spread), .25, 4); src.connect(amp);
       let tail = amp, hz = Math.min(bright, cutoff(d, wall));
       // The outer ear shades what is behind you. HRTF alone leaves front and back easy to confuse.
@@ -281,7 +300,9 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       live.add(voice);
       if (hrtf) hrtfCount++;
       src.onended = () => release(voice);
-      src.start(ctx.currentTime + Math.max(0, delay)); return true;
+      const when = ctx.currentTime + Math.max(0, delay);
+      if (whole) src.start(when, cut[1], cut[2]); else src.start(when);
+      return true;
     } catch { if (voice) release(voice); return false; }
   }
 
@@ -326,7 +347,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     if (supersonic) play("bullet_snap", { ...at, volume: .4 + .6 * near, spread: .1 });
     return play("bullet_whiz", { ...at, volume: .55 + .45 * near, spread: .16, delay: supersonic ? .004 : 0 });
   }
-  /** Your shot landed. zone: "lower" thuds, "upper" cracks, "head" rings the helmet, "blast" thumps. Always first person. */
+  /** Your shot landed. zone: "lower" thuds, "upper" ticks, "head" rings the helmet, "blast" crunches armour. Always first person. */
   function playHitConfirm(zone = "upper", { volume = 1 } = {}) {
     const name = Object.hasOwn(ZONE, zone ?? "") ? ZONE[zone] : ZONE.upper;
     return play(name, { self: true, volume: volume * FEEL[name], spread: .015, keep: 5 });
@@ -335,8 +356,13 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   function playKillConfirm({ headshot = false, streak, delay = .04 } = {}) {
     const now = ctx?.currentTime ?? 0; chain = streak ?? (now - lastKill < CHAIN ? chain + 1 : 1); lastKill = now;
     const step = CLIMB[clamp(Math.floor(chain) || 1, 1, CLIMB.length) - 1];
-    play("kill_snap", { self: true, spread: 0, delay, volume: .85, keep: 5 });
+    play("kill_snap", { self: true, spread: 0, delay, volume: headshot ? .85 : .5, keep: 5 });   // kill_confirm brings a punch of its own
     return play(headshot ? "kill_headshot" : "kill_confirm", { self: true, pitch: 2 ** (step / 12), spread: 0, delay, keep: 6 });   // just behind the hit, so both read
+  }
+  /** A medal, an unlock or a promotion. False until its recording is in, so the caller can play its own. */
+  function playAward(kind) {
+    const name = "cod_" + kind;
+    return Object.hasOwn(RECORDED, name) && has(name) && play(name, { self: true, spread: 0, keep: 6 });
   }
   /** You were hit: a dull thud from the shooter's side, with the crack of armour on top when it was heavy. */
   function playIncoming({ x, z, damage = 25 } = {}) {
@@ -365,7 +391,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       case "step": return step(surface, { ...p, loud: e.loud ?? .6, stance: e.stance });
       case "whizz": return playFlyby({ x: p.x, y: p.y, z: p.z, supersonic: !e.quiet });
       case "impact": return playImpact({ ...p, own: false, surface });
-      case "clink": return play("grenade_bounce", { ...p, own: false, volume: clamp(e.force ?? 1, .15, 1), range: 40, spread: .12, keep: 3 });
+      case "clink": return play("frag_bounce", { ...p, own: false, take: BOUNCE[struck(surface)] ?? "frag_bounce", volume: clamp(e.force ?? 1, .15, 1), range: 40, spread: .12, keep: 3 });
       case "hit": case "mannequin": {
         if (e.target !== undefined && e.target === me) return playIncoming({ x: e.fx, z: e.fz, damage: e.damage });
         if (own) return playHitConfirm(EXPLOSIVE.has(e.how) ? "blast" : e.zone === "head" || e.head ? "head" : e.zone);
@@ -373,7 +399,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       }
       case "kill": return own && !e.self ? playKillConfirm({ headshot: !!(e.head || e.zone === "head"), streak: e.multi }) : false;
       case "reload":
-        if (e.weapon === "gl40") return play(e.phase === "start" ? "gl40_open" : e.phase === "stop" ? "gl40_close" : "gl40_round", { ...p, range: 34, keep: 3 });
+        if (e.weapon === "gl40") return play(e.phase === "start" ? "gl40_open" : e.phase === "shell" ? "gl40_round" : "gl40_close", { ...p, range: 34, keep: 3 });
         return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3 });
       case "dry": return play("dry_fire", { ...p, range: 20 });
       case "swap": play("gear_rustle", { ...p, range: 18 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
@@ -383,6 +409,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       case "mantle": play("jump_cloth", { ...p, range: 28 }); return play("land_thud", { ...p, volume: .5, delay: .12, range: 30 });
       case "slash": case "melee": return play("knife_slash", { ...p, range: 30 });
       case "explode": return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
+      case "unlock": case "medal": case "rankup": return own ? playAward(e.type) : false;
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
       default: return false;
     }
@@ -454,7 +481,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     for (const v of [...live]) release(v); hrtfPool.length = 0; try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
-  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playAward, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**

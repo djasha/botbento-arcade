@@ -289,7 +289,10 @@ export function createSound({ settings = {}, music = true } = {}) {
     const mat = typeof e.mat === "string" ? MAT[e.mat] : e.mat;
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
-  function ui(kind) { play(awards.includes(kind) || Object.hasOwn(cues,kind) ? kind : "click"); }
+  function ui(kind) {
+    if (awards.includes(kind) && bank?.playAward(kind)) return;   // the baked impact covers offline play and the first seconds
+    play(awards.includes(kind) || Object.hasOwn(cues,kind) ? kind : "click");
+  }
   let lastKill = -Infinity, chain = 0;
   function event(e, context = empty) {
     if (!ctx || disposed) return;
@@ -309,6 +312,8 @@ export function createSound({ settings = {}, music = true } = {}) {
       let cue=e;
       if (mapId && actor && ["land","step","slide"].includes(e.type)) cue={...e,mat:getSurfaceAt(mapId,actor.x,actor.y,actor.z),
         stance:actor.crouch?"crouch":actor.ads>.6?"ads":actor.sprint>.5?"sprint":actor.speed>4?"run":"walk"};
+      // A grenade skips on whatever is under it; the event only says where.
+      if (e.type==="clink" && mapId && e.mat==null) cue={...e,mat:getSurfaceAt(mapId,e.x,e.y,e.z)};
       if (e.type==="flash" || e.type==="smoke") cue={...e,type:"explode",kind:e.type};
       if (e.type==="kill") cue={...e,multi:chain+1};
       const at={...context,player:actor,list:null,surfaces:MAT_NAMES,shell:WEAPONS[e.weapon]?.shellReload};

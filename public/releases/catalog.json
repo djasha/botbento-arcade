@@ -376,8 +376,13 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "5ed3f1a",
+      "latestSha": "36fac06",
       "commits": [
+        {
+          "sha": "36fac06",
+          "date": "2026-12-24",
+          "summary": "Block Zero: punchier combat audio, own-operator-first loading and large-map Resurgence"
+        },
         {
           "sha": "5ed3f1a",
           "date": "2026-12-24",
@@ -402,11 +407,6 @@
           "sha": "7522af3",
           "date": "2026-12-24",
           "summary": "Add squad Resurgence BR and queued combat awards to Block Zero"
-        },
-        {
-          "sha": "5b1d6e9",
-          "date": "2026-12-24",
-          "summary": "Add the Valkyrie GL-40, zone hit markers, grenade warnings and five named loadouts to Block Zero"
         }
       ]
     },

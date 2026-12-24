@@ -1,7 +1,6 @@
-import { arenas, playerCap as mapCap } from "./maps/catalog.js";
+import { arenas, playerCap, resurgenceMaps } from "./maps/catalog.js";
 
 export const isBattle = mode => mode==="br" || mode==="resurgence";
-export const playerCap = (map,mode) => mapCap(map,isBattle(mode)?"br":mode);
 export const squads = ["Solo (1)","Duo (2)","Trio (3)","Quads (4)"];
 export const defaultCount = mode => mode==="resurgence"?48:50;
 export const defaultSquad = mode => mode==="resurgence"?4:1;
@@ -73,11 +72,13 @@ export function readRules(root) {
 }
 
 // Intermission choices are sent as bounded indices, never arbitrary client state.
-export { arenas };
+export { arenas, playerCap, resurgenceMaps };
 export const playlists=["tdm","ffa","hardpoint","domination","br","resurgence"];
 export const BREAK_SECONDS=8, NEXT=14;
 export function nextMatch(map,mode,difficulty,squadSize=defaultSquad(mode)) {
-  return {map:arenas[(arenas.indexOf(map)+1)%arenas.length],mode,difficulty,swap:false,...(isBattle(mode) && {squadSize})};
+  // Resurgence stays on the arenas that seat a full lobby.
+  const pool=mode==="resurgence"?resurgenceMaps:arenas;
+  return {map:pool[(pool.indexOf(map)+1)%pool.length],mode,difficulty,swap:false,...(isBattle(mode) && {squadSize})};
 }
 export function rotationPacket({map,mode,difficulty,swap,squadSize},now=false,leader=0) {
   // BR has no side swap. Keep the original 7-byte packet and reserve

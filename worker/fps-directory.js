@@ -1,4 +1,4 @@
-import { playerCap, isBattle, defaultSquad, defaultCount, cleanRules } from "../src/games/blockzero/rules.js";
+import { playerCap, resurgenceMaps, isBattle, defaultSquad, defaultCount, cleanRules } from "../src/games/blockzero/rules.js";
 import { FPS_MAPS as maps, FPS_MODES as modes } from "./fps-protocol.js";
 import { defaultVisibility } from "../src/games/blockzero/privacy.js";
 import { readFpsJson } from "./fps-profile.js";
@@ -49,6 +49,12 @@ function choose(rooms,{map,mode,pings},region) {
   return rooms.filter(r=>(!map || r.map===map) && (!mode || r.mode===mode) && view(r).open)
     .sort((a,b)=>Number(!!b.humanCount)-Number(!!a.humanCount) ||
       latency(a)-latency(b) || b.humanCount-a.humanCount)[0];
+}
+// Resurgence without a chosen arena goes to a large one, starting with the
+// first and spreading out as more lobbies open.
+function dropZone(rooms) {
+  const used=map=>rooms.filter(r=>r.mode==="resurgence" && r.map===map).length;
+  return resurgenceMaps.reduce((best,map)=>used(map)<used(best)?map:best);
 }
 
 // Only the edge can supply X-Fps-Privacy. Grants hold a snapshot of the
@@ -149,7 +155,8 @@ export class FpsDirectory {
     const quick=path==="/v1/fps/quickplay";
     if (!quick && path!=="/v1/fps/servers") return error("Unknown route",404);
     const region=data.region??request.headers.get("X-Fps-Region")??"weur";
-    const {map="testsite",mode="tdm"}=data;
+    const {mode="tdm"}=data, resurgence=mode==="resurgence";
+    const {map=resurgence?dropZone(this.publicRooms()):"testsite"}=data;
     if (!maps.includes(map) || !modes.includes(mode) || !regions.includes(region)) return error("Invalid destination");
     const rules=cleanRules(data.rules), battle=isBattle(mode);
     if (!rules) return error("Invalid rules");
@@ -159,16 +166,25 @@ export class FpsDirectory {
       rules.squadSize=squadSize;
       delete rules.friendlyFire;
     }
+    const cap=playerCap(map,mode);
+    if (resurgence && rules.botCount>=cap) rules.botCount=cap-1;
     if (quick) {
-      const wanted=rules;
-      const best=choose(this.publicRooms().filter(room=>Object.entries(wanted).every(([k,v])=>room.rules?.[k]===v)),data,region);
+      const {...wanted}=rules;
+      // "Auto" asks for no particular number of bots.
+      if (resurgence && wanted.botCount==="auto") delete wanted.botCount;
+      const best=choose(this.publicRooms().filter(room=>Object.entries(wanted).every(([k,v])=>room.rules?.[k]===v) &&
+        (!resurgence || data.map || room.humanCount || resurgenceMaps.includes(room.map))),data,region);
       if (best) return invite(best);
+      // Every seat stays open to people, while bots fill the drop to its usual size.
+      if (resurgence && !Number(rules.botCount)) rules.botCount=Math.min(defaultCount(mode),cap)-1;
     }
-    const {name="Block Zero",maxPlayers=battle?(Number(rules.botCount)+1||defaultCount(mode)):Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
+    const {name="Block Zero",maxPlayers:seats=quick && resurgence && !Number(data.rules?.botCount)?cap:battle?(Number(rules.botCount)+1||defaultCount(mode)):Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
       voiceMode=mode==="ffa" || battle && rules.squadSize===1?"all":"team",visibility=quick?"public":defaultVisibility(privacy?.defaultRoomJoin)}=quick?{}:data;
+    // The setup form can still hold a large arena's seats when a smaller one is picked.
+    const maxPlayers=resurgence && Number.isInteger(seats) && seats<=100?Math.min(seats,cap):seats;
     if (rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||
-        !Number.isInteger(maxPlayers) || maxPlayers<(battle?40:2) || maxPlayers>playerCap(map,mode) ||
+        !Number.isInteger(maxPlayers) || maxPlayers<(battle?40:2) || maxPlayers>cap ||
         typeof botFill!=="boolean" || !["team","all","off"].includes(voiceMode) ||
         !["public","open","private"].includes(visibility) || (passcode && visibility!=="private"))
       return error("Invalid settings. Passcodes require a private room.");

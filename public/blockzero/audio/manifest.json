@@ -7,7 +7,7 @@
  "sampleRate": 48000,
  "channels": 1,
  "loudness": "LUFS-style K-weighted level of the loudest 100 ms; clips are too short for the 400 ms loudnorm gate",
- "totalBytes": 997873,
+ "totalBytes": 1119366,
  "clips": {
   "ar_fire": {
    "category": "gunfire",
@@ -803,15 +803,15 @@
    "variants": [
     "hit_lower"
    ],
-   "duration": 0.075,
-   "loudness": -24.5,
+   "duration": 0.095,
+   "loudness": -23.5,
    "bytes": {
-    "opus": 1175,
+    "opus": 1683,
     "mp3": 960
    },
    "sources": [
     "original:synth",
-    "sfx1:plop_01.ogg"
+    "sfx1:hit_04.ogg"
    ]
   },
   "hit_upper": {
@@ -819,15 +819,14 @@
    "variants": [
     "hit_upper"
    ],
-   "duration": 0.094,
+   "duration": 0.059,
    "loudness": -18.5,
    "bytes": {
-    "opus": 2174,
-    "mp3": 1200
+    "opus": 1817,
+    "mp3": 768
    },
    "sources": [
     "original:synth",
-    "sfx1:hit_04.ogg",
     "sfx1:switch_02.ogg",
     "sfx2:sfx100v2_metal_hit_02.ogg"
    ]
@@ -837,11 +836,11 @@
    "variants": [
     "hit_head"
    ],
-   "duration": 0.34,
+   "duration": 0.28,
    "loudness": -15.5,
    "bytes": {
-    "opus": 6494,
-    "mp3": 4608
+    "opus": 5685,
+    "mp3": 2496
    },
    "sources": [
     "original:synth",
@@ -893,15 +892,14 @@
    "variants": [
     "kill_confirm"
    ],
-   "duration": 0.68,
-   "loudness": -15.0,
+   "duration": 0.626,
+   "loudness": -14.5,
    "bytes": {
-    "opus": 12952,
-    "mp3": 8640
+    "opus": 10917,
+    "mp3": 5376
    },
    "sources": [
     "original:synth",
-    "sfx1:metal_10.ogg",
     "sfx1:switch_02.ogg"
    ]
   },
@@ -1107,6 +1105,141 @@
     "original:synth",
     "sfx1:metal_11.ogg",
     "sfx2:sfx100v2_metal_hit_01.ogg"
+   ]
+  },
+  "gl40_fire": {
+   "category": "gunfire",
+   "variants": [
+    "gl40_fire"
+   ],
+   "duration": 0.583,
+   "loudness": -11.6,
+   "bytes": {
+    "opus": 5672,
+    "mp3": 4992
+   },
+   "sources": [
+    "firearm:N_30P.wav",
+    "original:synth",
+    "sfx1:plop_01.ogg",
+    "sfx2:sfx100v2_air_01.ogg",
+    "sfx2:sfx100v2_metal_06.ogg"
+   ]
+  },
+  "gl40_reload": {
+   "category": "reload",
+   "variants": [
+    "gl40_reload"
+   ],
+   "duration": 0.955,
+   "loudness": -18.5,
+   "bytes": {
+    "opus": 13747,
+    "mp3": 7872
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:metal_03.ogg",
+    "sfx1:plop_01.ogg",
+    "sfx1:slam_03.ogg",
+    "sfx1:slam_05.ogg",
+    "sfx2:sfx100v2_metal_03.ogg",
+    "sfx2:sfx100v2_metal_04.ogg",
+    "sfx2:sfx100v2_metal_06.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg",
+    "sfx2:sfx100v2_switch_01.ogg",
+    "sfx2:sfx100v2_switch_02.ogg",
+    "shotgunreload:First Shell.mp3"
+   ]
+  },
+  "hit_explosive": {
+   "category": "combat",
+   "variants": [
+    "hit_explosive"
+   ],
+   "duration": 0.419,
+   "loudness": -14.5,
+   "bytes": {
+    "opus": 5596,
+    "mp3": 3648
+   },
+   "sources": [
+    "firearm:N_30P.wav",
+    "original:synth",
+    "sfx1:metal_03.ogg",
+    "sfx1:slam_01.ogg",
+    "sfx2:sfx100v2_stones_01.ogg",
+    "sfx2:sfx100v2_stones_02.ogg"
+   ]
+  },
+  "cod_medal": {
+   "category": "combat",
+   "variants": [
+    "cod_medal"
+   ],
+   "duration": 0.853,
+   "loudness": -15.0,
+   "bytes": {
+    "opus": 10180,
+    "mp3": 6216
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:slam_01.ogg"
+   ]
+  },
+  "cod_unlock": {
+   "category": "combat",
+   "variants": [
+    "cod_unlock"
+   ],
+   "duration": 1.254,
+   "loudness": -14.5,
+   "bytes": {
+    "opus": 14470,
+    "mp3": 9072
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:slam_02.ogg"
+   ]
+  },
+  "cod_rankup": {
+   "category": "combat",
+   "variants": [
+    "cod_rankup"
+   ],
+   "duration": 1.817,
+   "loudness": -14.0,
+   "bytes": {
+    "opus": 20845,
+    "mp3": 12936
+   },
+   "sources": [
+    "original:synth",
+    "sfx1:gong_01.ogg",
+    "sfx1:slam_02.ogg"
+   ]
+  },
+  "frag_bounce": {
+   "category": "combat",
+   "variants": [
+    "frag_bounce",
+    "frag_bounce_b",
+    "frag_bounce_c"
+   ],
+   "duration": 0.294,
+   "loudness": -20.5,
+   "bytes": {
+    "opus": 9180,
+    "mp3": 5568
+   },
+   "sources": [
+    "original:synth",
+    "sfx2:sfx100v2_metal_hit_01.ogg",
+    "sfx2:sfx100v2_metal_hit_02.ogg",
+    "sfx2:sfx100v2_stones_02.ogg",
+    "sfx2:sfx100v2_wood_hit_03.ogg"
    ]
   }
  },

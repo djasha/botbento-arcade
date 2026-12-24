@@ -60,9 +60,10 @@ test("the grenade warning lists live enemy frags in reach, nearest first",()=>{
   assert.equal(grenadeThreats(match,{...p,alive:false},ear).length,0);
 });
 test("launcher and hit sounds are built in, so no recording has to load",()=>{
-  for (const name of ["gl40_fire","gl40_open","gl40_round","gl40_close","hit_blast","hit_taken","kill_snap"]) {
+  for (const name of ["gl40_open","gl40_round","gl40_close","hit_taken","kill_snap"]) {
     assert.ok(FALLBACK[name],name); assert.equal(SFX_NAMES.includes(name),false);
   }
+  for (const name of ["gl40_fire","gl40_reload","hit_explosive"]) assert.ok(FALLBACK[name] && SFX_NAMES.includes(name),name);
   assert.ok(GUN_SFX.gl40);
 });
 
