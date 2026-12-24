@@ -110,11 +110,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       <div><h3>Privacy</h3>${controls}<small>Room and voice changes apply on your next connection. BotBento manages friends and invitations.</small></div></div>`;
   }
   const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;
-  const abilities=["Stim Shot","Pulse Scan","Deployable Cover","Blink Dash","Cluster Charge","Blink Dash","Stim Shot","Pulse Scan"];
+  const abilities=["Stim Shot","Pulse Scan","Deployable Cover","Blink Dash","Cluster Charge","Blink Dash","Stim Shot","Pulse Scan",
+    "Pulse Scan","Blink Dash","Stim Shot","Cluster Charge","Deployable Cover","Pulse Scan"];
   function roster(chosen) {
     return '<div class="roster">'+looks.map(l=>btn("inspect:"+l.id,
-      (canStream()?`<img alt="" src="${esc(fileUrl("weapons/portrait"+l.id+".webp"))}">`:"")+
-      `<span>${esc(l.name)}<small>${esc(l.role)}</small></span>${profile.look===l.id?"<i>✓</i>":""}`,"",
+      (canStream()?`<img alt="" loading="lazy" width="220" height="240" src="${esc(fileUrl("weapons/portrait"+l.id+".webp"))}">`:"")+
+      `<span>${esc(l.name)}<small>${esc(l.role)}</small>${l.id>=8?"<em>Cyber</em>":""}</span>${profile.look===l.id?"<i>✓</i>":""}`,"",
       'aria-pressed="'+(chosen.id===l.id)+'"')).join("")+'</div>'+
       (chosen.id===profile.look?'<div class="default-op">✓　Default Lobby Operator</div>':btn("default","Set as Default","cta"));
   }

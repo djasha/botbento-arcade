@@ -29,6 +29,12 @@ export const OPERATORS = [
   {name:"Fang",ability:"Blink Dash",cooldown:12,duration:0,variant:3},
   {name:"Crimson",ability:"Stim Shot",cooldown:18,duration:3,variant:0},
   {name:"Ace",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
+  {name:"Zara",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
+  {name:"Kade",ability:"Blink Dash",cooldown:12,duration:0,variant:3},
+  {name:"Nyx",ability:"Stim Shot",cooldown:18,duration:3,variant:0},
+  {name:"Riot",ability:"Cluster Charge",cooldown:20,duration:3,variant:4},
+  {name:"Tariq",ability:"Deployable Cover",cooldown:22,duration:12,variant:2},
+  {name:"Valk",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
 ];
 export const validOperator = id => Number.isInteger(id) && id>=0 && id<OPERATORS.length;
 export const UTILITY = {frag:0, flash:1, smoke:2};

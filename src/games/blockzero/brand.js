@@ -1,17 +1,73 @@
-// The Block Zero wordmark: type only. Letterforms come from Saira Black (OFL 1.1),
-// fitted so both words share one width, with the last letter cut into a zero.
-const STACK = "M189.3 209V109H251.5Q262.5 109 269.2 111.1Q275.9 113.2 279.4 117.4Q282.9 121.5 284 127.7Q285.2 134 285.2 142.4Q285.2 149.4 284.2 155.1Q283.3 160.7 280.5 165Q277.8 169.2 272 171.8L287.2 209H247.6L236.3 175.5Q235.8 175.6 235.4 175.6H228.1V209ZM191.4 101.2Q179.5 101.2 171.9 99.7Q164.2 98.3 159.8 94.9Q155.5 91.6 153.4 85.7Q151.4 79.8 150.9 71.1Q150.4 62.3 150.4 50Q150.4 37.7 150.9 28.9Q151.4 20.2 153.4 14.3Q155.5 8.4 159.8 5.1Q164.2 1.7 171.9 0.3Q179.5 -1.2 191.4 -1.2Q203.3 -1.2 211 0.3Q218.7 1.7 223.1 5.1Q227.5 8.4 229.5 14.3Q231.5 20.2 232.1 28.9Q232.6 37.7 232.6 50Q232.6 62.3 232.1 71.1Q231.5 79.8 229.5 85.7Q227.5 91.6 223.1 94.9Q218.7 98.3 211 99.7Q203.3 101.2 191.4 101.2ZM97.6 209V109H183.8V134.9H135.9V145.9H175.2V171.1H135.9V183.1H183.8V209ZM0 0H49Q57.8 0 64.1 2.7Q70.4 5.4 73.6 10.9Q76.9 16.4 76.9 25.1Q76.9 32.4 75.1 37.2Q73.3 41.9 69.6 44.6Q65.9 47.3 60.3 48.7V49.3Q65.8 50.5 69.5 53Q73.3 55.5 75.3 60.2Q77.3 64.9 77.3 73.2Q77.3 79.9 75.7 85Q74 90 70.5 93.3Q67.1 96.7 61.6 98.3Q56.2 100 48.8 100H0ZM0 183.7 43.9 134.9H2V109H92.1V133.3L47.5 183.1H91.9V209H0ZM309 100V0H340.9V37.6H342.4L361.5 0H395.2L368.2 47.2L395.5 100H361.1L342.4 60.8H340.9V100ZM278.5 101.2Q267.7 101.2 260.4 99.5Q253.1 97.9 248.6 94.3Q244.2 90.7 241.9 84.8Q239.7 78.9 238.9 70.3Q238.1 61.7 238.1 50Q238.1 38.3 238.9 29.7Q239.7 21.1 242 15.2Q244.2 9.3 248.7 5.7Q253.2 2.1 260.5 0.5Q267.8 -1.2 278.5 -1.2Q282.8 -1.2 287.4 -0.8Q291.9 -0.4 296 0.1Q300.1 0.7 303 1.5V23.4Q298 23 294.7 22.8Q291.3 22.5 289.2 22.4Q287.2 22.3 285.8 22.3Q281.1 22.3 278.2 22.8Q275.3 23.2 273.6 24.7Q271.9 26.1 271.1 29.1Q270.4 32.1 270.2 37.2Q270.1 42.2 270.1 50Q270.1 57.8 270.2 62.9Q270.4 67.9 271.1 70.9Q271.8 74 273.5 75.4Q275.2 76.9 278.2 77.3Q281.1 77.7 285.8 77.7Q290 77.7 294.8 77.4Q299.7 77.1 303.5 76.6V98.8Q300.6 99.4 296.4 100Q292.1 100.6 287.5 100.9Q282.8 101.2 278.5 101.2ZM82.8 100V0H114.6V75.4H144.9V100ZM349 107.9 340.5 133.6Q338 133.7 336.1 133.8Q332.9 134.1 331 135.4Q329.2 136.7 328.4 139.5Q327.6 142.2 327.4 146.9Q327.2 151.7 327.2 159.1Q327.2 166.5 327.4 171.3Q327.4 172.2 327.5 173L316 208Q308.6 206.5 304.1 203.6Q298.7 200.1 296.3 194.3Q293.9 188.5 293.3 179.8Q292.7 171.1 292.7 159.1Q292.7 147.2 293.3 138.5Q293.9 129.8 296.3 123.9Q298.7 118 304.1 114.5Q309.6 110.9 319.2 109.4Q328.9 107.8 344.1 107.8Q346.6 107.8 349 107.9ZM344.1 210.2Q341.6 210.2 339.3 210.1L347.7 184.4Q350.4 184.3 352.3 184.2Q355.4 183.9 357.3 182.7Q359.1 181.5 359.9 178.8Q360.7 176.1 360.9 171.3Q361.1 166.5 361.1 159.1Q361.1 151.7 360.9 146.9Q360.8 145.9 360.8 145L372.3 110Q379.7 111.5 384.1 114.5Q389.6 118 392 123.9Q394.4 129.8 395 138.5Q395.5 147.2 395.5 159.1Q395.5 171.1 395 179.8Q394.4 188.5 392 194.3Q389.6 200.1 384.1 203.6Q378.7 207.1 369 208.6Q359.4 210.2 344.1 210.2ZM191.4 77.7Q194.1 77.7 195.9 77.4Q197.6 77 198.6 75.7Q199.6 74.4 200 71.5Q200.4 68.6 200.5 63.3Q200.6 58.1 200.6 50Q200.6 41.9 200.5 36.7Q200.4 31.4 200 28.5Q199.6 25.6 198.6 24.3Q197.6 23 195.9 22.6Q194.1 22.3 191.4 22.3Q188.7 22.3 187 22.6Q185.2 23 184.3 24.3Q183.4 25.6 182.9 28.5Q182.5 31.4 182.4 36.7Q182.3 41.9 182.3 50Q182.3 58.1 182.4 63.3Q182.5 68.6 182.9 71.5Q183.4 74.4 184.3 75.7Q185.2 77 187 77.4Q188.7 77.7 191.4 77.7ZM228.1 151.9H234.2Q238.4 151.9 240.9 151.6Q243.4 151.3 244.6 150.4Q245.8 149.6 246.2 147.8Q246.6 146.1 246.6 143Q246.6 140 246.2 138.1Q245.8 136.3 244.6 135.5Q243.4 134.7 240.9 134.4Q238.4 134.1 234.2 134.1H228.1ZM31.3 77.2H37.4Q41.2 77.2 42.9 76.7Q44.6 76.1 45 74.2Q45.5 72.3 45.5 68.4Q45.5 64.5 45 62.6Q44.6 60.7 42.9 60Q41.2 59.4 37.4 59.4H31.3ZM31.3 39.6H37.4Q41.2 39.6 42.9 39Q44.6 38.5 45 36.7Q45.5 34.8 45.5 31.3Q45.5 27.4 45 25.6Q44.6 23.9 42.9 23.3Q41.2 22.8 37.4 22.8H31.3Z";
-const STACK_CUT = "M355.5 105H368.5L330.8 219H317.8Z";
-const ROW = "M220.8 101.2Q206.6 101.2 197.6 99.6Q188.6 98 183.6 94.5Q178.5 91.1 176.3 85.2Q174 79.3 173.5 70.6Q173 61.9 173 50.1Q173 38.2 173.5 29.5Q174 20.9 176.3 14.9Q178.5 9 183.6 5.5Q188.6 2 197.6 0.4Q206.6 -1.2 220.8 -1.2Q235 -1.2 244 0.4Q252.9 2 258 5.5Q263.1 9 265.3 14.9Q267.5 20.9 268.1 29.5Q268.6 38.2 268.6 50.1Q268.6 61.9 268.1 70.6Q267.5 79.3 265.3 85.2Q263.1 91.1 258 94.5Q252.9 98 244 99.6Q235 101.2 220.8 101.2ZM0 0H58.1Q67.7 0 74.6 2.6Q81.5 5.2 85.2 10.8Q88.9 16.3 88.9 25.1Q88.9 32.4 86.8 37.1Q84.7 41.9 80.4 44.5Q76.2 47.2 69.8 48.7V49.3Q75.8 50.7 80.1 53Q84.4 55.4 86.7 60.2Q89.1 64.9 89.1 73.3Q89.1 79.9 87.3 85Q85.4 90 81.6 93.3Q77.8 96.7 71.9 98.3Q65.9 100 57.7 100H0ZM672.1 100V0H729.3Q739.9 0 746.3 2.1Q752.7 4.1 756 8.3Q759.4 12.4 760.5 18.7Q761.6 25 761.6 33.4Q761.6 40.3 760.8 46Q759.9 51.6 757.3 55.8Q754.7 60 749.3 62.7L763.7 100H726.6L715.9 66.6Q715.6 66.6 715.3 66.6H708.4V100ZM356.7 100V0H393V37.1H394.3L418.6 0H457.5L424.6 46.7L458.2 100H418.2L394.3 61.3H393V100ZM587.1 100V0H666.6V25H623.1V37.3H658.9V61.7H623.1V75H666.6V100ZM496.2 75.7 537 25H498.1V0H581.6V23.4L540.2 75H581.4V100H496.2ZM321.1 101.2Q308.5 101.2 300.1 99.6Q291.6 98 286.4 94.5Q281.2 91 278.6 85.1Q276 79.2 275 70.5Q274.1 61.8 274.1 50Q274.1 38.2 275 29.5Q275.9 20.9 278.5 15Q281.1 9.1 286.3 5.5Q291.6 2 300 0.4Q308.4 -1.2 321.1 -1.2Q326 -1.2 331.4 -0.8Q336.8 -0.4 341.8 0.2Q346.8 0.8 350.6 1.7V25.5Q343.9 25 339.9 24.7Q335.8 24.4 333.5 24.3Q331.2 24.2 329.7 24.2Q324 24.2 320.4 24.6Q316.8 25 314.8 26.5Q312.7 27.9 311.8 30.8Q310.9 33.6 310.7 38.3Q310.6 42.9 310.6 50Q310.6 57.1 310.7 61.8Q310.9 66.5 311.8 69.3Q312.7 72.1 314.8 73.6Q316.8 75 320.4 75.4Q324 75.8 329.7 75.8Q334.5 75.8 340.5 75.5Q346.6 75.1 351.2 74.5V98.9Q347.7 99.5 342.6 100Q337.5 100.6 331.9 100.9Q326.3 101.2 321.1 101.2ZM94.6 100V0H130.8V73.4H167.5V100ZM821.9 -1.1 813.8 23.4Q811.4 23.5 809.6 23.7Q806.7 24 805.1 25.3Q803.5 26.6 802.8 29.5Q802 32.3 801.9 37.3Q801.8 42.3 801.8 50.1Q801.8 55.6 801.8 59.7L789 98.6Q783.4 97 779.8 94.5Q774.7 91.1 772.5 85.2Q770.3 79.3 769.7 70.6Q769.2 61.9 769.2 50.1Q769.2 38.2 769.7 29.5Q770.3 20.9 772.5 14.9Q774.7 9 779.8 5.5Q784.8 2 793.8 0.4Q802.8 -1.2 817 -1.2Q819.5 -1.2 821.9 -1.1ZM817 101.2Q814.5 101.2 812.2 101.1L820.3 76.6Q822.6 76.5 824.4 76.3Q827.3 76 828.9 74.7Q830.6 73.5 831.2 70.7Q831.9 67.8 832.1 62.8Q832.3 57.8 832.3 50.1Q832.3 44.5 832.2 40.4L845 1.5Q850.6 3 854.2 5.5Q859.3 9 861.5 14.9Q863.7 20.9 864.3 29.5Q864.8 38.2 864.8 50.1Q864.8 61.9 864.3 70.6Q863.7 79.3 861.5 85.2Q859.3 91.1 854.2 94.5Q849.2 98 840.2 99.6Q831.2 101.2 817 101.2ZM220.8 75.8Q224.2 75.8 226.3 75.6Q228.4 75.3 229.7 74Q230.9 72.8 231.4 70.1Q231.9 67.3 232.1 62.4Q232.2 57.6 232.2 50.1Q232.2 42.5 232.1 37.7Q231.9 32.8 231.4 30Q230.9 27.3 229.7 26Q228.4 24.7 226.3 24.4Q224.2 24.2 220.8 24.2Q217.4 24.2 215.3 24.4Q213.1 24.7 211.9 26Q210.7 27.3 210.2 30Q209.6 32.8 209.5 37.7Q209.4 42.5 209.4 50.1Q209.4 57.6 209.5 62.4Q209.6 67.3 210.2 70.1Q210.7 72.8 211.9 74Q213.1 75.3 215.3 75.6Q217.4 75.8 220.8 75.8ZM708.4 43.6H714.5Q718.2 43.6 720.3 43.3Q722.5 43.1 723.6 42.1Q724.7 41.2 725.1 39.3Q725.4 37.4 725.4 34Q725.4 30.7 725.1 28.8Q724.9 26.9 723.8 26Q722.8 25 720.6 24.7Q718.4 24.4 714.5 24.4H708.4ZM35.6 76H43.4Q47.6 76 49.6 75.5Q51.7 75 52.3 73.2Q52.9 71.5 52.9 67.9Q52.9 64.2 52.3 62.4Q51.7 60.7 49.7 60.1Q47.7 59.5 43.4 59.5H35.6ZM35.6 39.5H43.4Q47.7 39.5 49.7 39Q51.7 38.4 52.3 36.8Q52.9 35.2 52.9 31.8Q52.9 28.2 52.3 26.6Q51.7 25 49.7 24.5Q47.7 24 43.4 24H35.6Z";
-const ROW_CUT = "M829.7 -8H842.7L804.4 108H791.4Z";
-let uses = 0;
-
-const mark = (box, name, x, y, letters, cut, depth) => {
-  const id = "bz" + ++uses, body = letters + cut;
-  const sides = depth ? `<g fill="#0b1013">${[...Array(depth)].map((_, i) => `<path fill-opacity="${i ? .5 : .9}" transform="translate(${(depth - i) * .7} ${depth - i})" d="${body}"/>`).join("")}</g>` : "";
-  return `<svg class="wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${name ? `role="img" aria-label="${name}"` : 'aria-hidden="true"'}><defs><linearGradient id="${id}a" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#f1efe8"/><stop offset="1" stop-color="#c3cbcd"/></linearGradient><linearGradient id="${id}b" x1="1" x2="0" y1="0" y2="1"><stop stop-color="#ffb84a"/><stop offset="1" stop-color="#ff4a34"/></linearGradient></defs><g transform="translate(${x} ${y}) skewX(-10)">${sides}<path fill="url(#${id}a)" d="${letters}"/><path fill="url(#${id}b)" d="${cut}"/></g></svg>`;
+// The Block Zero wordmark: straight cuts only, drawn from code, so it stays
+// sharp at any size. A cyan and an amber blade split the last zero.
+const CUT = 16, BAR = 22, STEM = 27;
+/** Outlines on a grid 100 units tall. The even-odd rule turns inner loops into counters. */
+const LETTERS = {
+  B: w => [[0,0, w-CUT,0, w,CUT, w,41, w-9,50, w,59, w,100-CUT, w-CUT,100, 0,100], [STEM,20, w-25,20, w-25,41, STEM,41], [STEM,59, w-25,59, w-25,80, STEM,80]],
+  L: w => [[0,0, STEM,0, STEM,100-BAR, w,100-BAR, w-13,100, 0,100]],
+  O: w => [[CUT,0, w,0, w,100-CUT, w-CUT,100, 0,100, 0,CUT], [STEM+5,BAR, w-STEM,BAR, w-STEM,95-BAR, w-STEM-5,100-BAR, STEM,100-BAR, STEM,BAR+5]],
+  C: w => [[CUT,0, w,0, w-13,BAR, STEM+5,BAR, STEM,BAR+5, STEM,100-BAR, w,100-BAR, w-13,100, 0,100, 0,CUT]],
+  K: w => [[0,0, STEM,0, STEM,100, 0,100], [STEM+6,38, w-33,0, w,0, w-37,50, w,100, w-33,100, STEM+6,62]],
+  Z: w => [[13,0, w,0, w,25, 44,100-BAR, w,100-BAR, w-13,100, 0,100, 0,75, w-44,BAR, 0,BAR]],
+  E: w => [[CUT,0, w,0, w-13,BAR, STEM,BAR, STEM,100-BAR, w,100-BAR, w-13,100, 0,100, 0,CUT], [STEM+6,40, w-8,40, w-19,60, STEM+6,60]],
+  R: w => [[0,0, w-CUT,0, w,CUT, w,49, w-CUT,65, STEM,65, STEM,100, 0,100], [STEM,21, w-26,21, w-26,44, STEM,44], [STEM+9,71, w-29,71, w,100, w-34,100]],
+  0: w => [[20,0, w-20,0, w,20, w,80, w-20,100, 20,100, 0,80, 0,20], [36,BAR, w-36,BAR, w-29,BAR+7, w-29,93-BAR, w-36,100-BAR, 36,100-BAR, 29,93-BAR, 29,BAR+7]],
 };
-/** One line, for bars and headers. */
-export const logo = (name = "Block Zero") => mark("0 0 880 120", name, 21, 10, ROW, ROW_CUT, 0);
-/** Two lines with a little depth, for the lobby, loading card, posters and covers. */
-export const crest = (name = "Block Zero") => mark("0 0 442 229", name, 40, 3, STACK, STACK_CUT, 5);
+/** Technical lettering for the bar under the crest: strokes on a 4 by 6 grid. */
+const TECH = { A: "0602204246 0444", B: "00304142334445360600 0333", C: "4010010646", E: "40000646 0333", I: "2026", K: "0006 400346", L: "000646", O: "0040460600", P: "0600404303", R: "0600404303 2346", S: "400003434606", T: "0040 2026", Y: "002340 2326", 0: "0040460600 3115", "-": "1333", "/": "4006" };
+
+const fix = n => +n.toFixed(1);
+const draw = points => { let d = ""; for (let i = 0; i < points.length; i += 2) d += (i ? "L" : "M") + fix(points[i]) + " " + fix(points[i + 1]); return d + "Z"; };
+const place = (loop, x, y, k) => loop.map((v, i) => i % 2 ? y + v * k : x + v);
+/** Keep the part of a loop on one side of a slanted line. `side` is 1 for the right half. */
+function halve(loop, edge, side) {
+  const out = [], gap = (x, y) => (x - edge(y)) * side;
+  for (let i = 0; i < loop.length; i += 2) {
+    const [a, b, c, d] = [loop[i], loop[i + 1], loop[(i + 2) % loop.length], loop[(i + 3) % loop.length]], p = gap(a, b), q = gap(c, d);
+    if (p >= 0) out.push(a, b);
+    if (p * q < 0) { const t = p / (p - q); out.push(a + (c - a) * t, b + (d - b) * t); }
+  }
+  return out;
+}
+const area = l => Math.abs(l.reduce((sum, v, i) => sum + (i % 2 ? 0 : v * l[(i + 3) % l.length] - l[(i + 2) % l.length] * l[i + 1]), 0)) / 2;
+/** One word as path data, plus the two blades when it ends in a zero. */
+function word(text, widths, x, y, k, gap) {
+  let path = "", blades = null;
+  [...text].forEach((c, i) => {
+    const w = widths[i], loops = LETTERS[c](w).map(l => place(l, x, y, k)), last = text === "ZERO" && i === 3;
+    if (!last) path += loops.map(draw).join("");
+    else {
+      const mid = x + w / 2, lean = .46, centre = y + 50 * k, at = off => v => mid + off - (v - centre) * lean;
+      for (const side of [-1, 1]) path += loops.map(l => halve(l, at(side * 12.5), side)).filter(l => area(l) > 20).map(draw).join("");
+      const blade = (from, to, top, foot) => draw([at(from)(top), top, at(to)(top), top, at(to)(foot), foot, at(from)(foot), foot]);
+      blades = [blade(-7.5, -.8, y - 7 * k, y + 100 * k), blade(.8, 7.5, y, y + 107 * k)];
+    }
+    x += w + gap;
+  });
+  return { path, blades };
+}
+function tech(text, x, y, s, step) {
+  let d = ""; for (const c of text) { for (const path of (TECH[c] ?? "").split(" ")) for (let i = 0; i < path.length; i += 2) d += (i ? "L" : "M") + fix(x + path[i] * s) + " " + fix(y + path[i + 1] * s); x += c === " " ? step * .6 : step; }
+  return d;
+}
+const frame = (box, name, body) => `<svg class="wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${name ? `role="img" aria-label="${name}"` : 'aria-hidden="true"'}>${body}</svg>`;
+const CYAN = "#2ff3e4", AMBER = "#ffa62e", WHITE = "#f7faf9";
+const letters = (id, d, fill = WHITE) => `<path data-word="${id}" fill="${fill}" fill-rule="evenodd" d="${d}"/>`;
+const slash = ([a, b]) => `<path fill="${CYAN}" d="${a}"/><path fill="${AMBER}" d="${b}"/>`;
+const bracket = (x, y, sx, sy, fill) => `<path fill="${fill}" d="${draw([0,0, 30,0, 26,4, 7,4, 4,7, 4,26, 0,30].map((v, i) => i % 2 ? y + v * sy : x + v * sx))}"/>`;
+
+/** One line, for bars and headers: flat colour and heavy strokes only. */
+export const logo = (name = "Block Zero") => {
+  const a = word("BLOCK", [84, 68, 88, 80, 88], 14, 10, 1, 8), b = word("ZERO", [92, 78, 90, 104], 486, 10, 1, 8);
+  return frame("0 0 880 120", name, letters("BLOCK", a.path) + letters("ZERO", b.path) + slash(b.blades));
+};
+export const wordmark = logo;
+/** Two lines in a targeting frame, for the lobby, loading card, posters and covers. */
+export const crest = (name = "Block Zero") => {
+  const a = word("BLOCK", [78, 62, 82, 74, 80], 19, 13, .84, 7), b = word("ZERO", [96, 82, 94, 111], 19, 107, .84, 7), all = a.path + b.path;
+  const ghost = (x, y, fill) => `<path fill="${fill}" fill-rule="evenodd" transform="translate(${x} ${y})" d="${all}"/>`;
+  const ticks = [0, 1, 2, 3].map(i => draw([393 + i * 9, 218, 397 + i * 9, 218, 393 + i * 9, 206, 389 + i * 9, 206].map((v, k) => k % 2 ? 424 - v : v))).join("");
+  return frame("0 0 442 229", name, bracket(3, 1, 1, 1, CYAN) + bracket(439, 227, -1, -1, AMBER) +
+    ghost(-2.2, 1.4, CYAN) + ghost(2.2, -1.4, "#ff5a3c") + letters("BLOCK", a.path) + letters("ZERO", b.path) + slash(b.blades) +
+    `<g class="sub"><path fill="${AMBER}" d="${draw([19,206, 31,206, 27,218, 19,218])}"/><path fill="${CYAN}" d="${ticks}"/><path fill="none" stroke="#d5e2e4" stroke-width="2" stroke-linejoin="bevel" d="${tech("BLK-00 // TACTICAL CYBER OPS", 42, 206.5, 1.85, 12.6)}"/></g>`);
+};

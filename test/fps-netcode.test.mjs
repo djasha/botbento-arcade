@@ -789,7 +789,7 @@ function operators(operatorId,options={}) {
 
 test("operator byte is optional on old joins, validated on loadout and packed beside loot tier",()=>{
   assert.equal(w.decodePacket(w.encodePacket(hello)).operatorId,0);
-  assert.equal(w.decodePacket(w.encodePacket({...hello,operatorId:8})),null);
+  assert.equal(w.decodePacket(w.encodePacket({...hello,operatorId:14})),null);
   assert.equal(w.decodePacket(w.encodePacket({...hello,type:w.MSG_C2S_LOADOUT,operatorId:255})),null);
   assert.equal(w.decodePacket(new Uint8Array([w.MSG_C2S_ABILITY,1])),null);
   const {room,a,b}=operators(3);
@@ -823,8 +823,8 @@ test("regen waits 4.5 seconds from the latest damage, heals 25 per second and ca
   assert.equal(p.hp,100);
 });
 
-test("all eight operator kits enforce server cooldowns, Vex heals and boosts speed for 3 seconds",()=>{
-  for (const [id,seconds] of [18,20,22,12,20,12,18,20].entries()) {
+test("all fourteen operator kits enforce server cooldowns, Vex heals and boosts speed for 3 seconds",()=>{
+  for (const [id,seconds] of [18,20,22,12,20,12,18,20,20,12,18,20,22,20].entries()) {
     const {room,a,b}=operators(id), p=a.player, start=room.serverTick;
     room.damage(b.player,p,60);
     activate(room,a); activate(room,a);
@@ -1080,7 +1080,7 @@ test("private profiles migrate old saves, retain earned finishes and reject malf
   assert.equal(saved.xp,500);
   assert.equal(first.skins[0],"olive");
   for (const bad of [{skins:null},{skins:[]},{skins:{17:"factory"}},{skins:{"01":"olive"}},
-    {skins:{0:"gold"}},{skins:{1:42}},{skins:{0:"unknown"}},{operatorId:8},{operatorId:"1"},
+    {skins:{0:"gold"}},{skins:{1:42}},{skins:{0:"unknown"}},{operatorId:14},{operatorId:-1},{operatorId:"1"},
     {achievements:["stitch","stitch"]},{achievements:["unknown"]},{achievements:Array(16).fill("roots")},
     {achievements:"legend"},JSON.parse('{"skins":{"__proto__":"factory"}}')])
     assert.equal(mergeProfile(first,bad),null);

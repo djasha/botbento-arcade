@@ -20,7 +20,17 @@ export const LOOKS = [
   { id: 5, name: "Fang", role: "Skirmisher", bio: "Violet optics and a split urban print. Cuts through the alleys behind Spire Avenue." },
   { id: 6, name: "Crimson", role: "Breacher", bio: "Red hood, black nylon and a gold dial. First up the fire escape." },
   { id: 7, name: "Ace", role: "Recon", bio: "Tracks movement across the balconies. Keeps his shades tucked in at sunset." },
+  // The cyber cast. accent colours the picker, glow drives the offline stand-in,
+  // cloth and plate its two materials.
+  { id: 8, name: "Zara", role: "Netrunner", bio: "Reads a building through its wiring. The collar traces light up when she is inside your network.", accent: "#2df4ff", glow: [.03, .90, 1], glove: 3, cloth: [.012, .013, .016], plate: [.03, .034, .04] },
+  { id: 9, name: "Kade", role: "Neon Ronin", bio: "One blade, one mask, no crew. Blinks through the gap before the embers fade.", accent: "#ff8a1e", glow: [1, .25, .012], glove: 2, cloth: [.017, .019, .083], plate: [.022, .022, .026] },
+  { id: 10, name: "Nyx", role: "Ghost Synth", bio: "White shell, no heartbeat on the scanners. Runs on stims and a magenta sightline.", accent: "#ff2fae", glow: [1, .028, .42], glove: 3, cloth: [.008, .009, .011], plate: [.72, .75, .78] },
+  { id: 11, name: "Riot", role: "Cyber Enforcer", bio: "Tagged visor, hazard plates, heaviest vest on the block. Clears a room in clusters.", accent: "#ff6a10", glow: [1, .145, .005], glove: 3, cloth: [.015, .016, .017], plate: [.84, .40, .008] },
+  { id: 12, name: "Tariq", role: "Cyber Sentinel", bio: "Keffiyeh over olive plate, amber glass over steady eyes. Holds the line he sets down.", accent: "#ffa21a", glow: [1, .36, .01], glove: 0, cloth: [.034, .037, .015], plate: [.83, .82, .78] },
+  { id: 13, name: "Valk", role: "Exo Recon", bio: "Cold-weather exoshell with a thermal core. Spots a pulse through snow, smoke or steel.", accent: "#7fe9ff", glow: [.21, .81, 1], glove: 2, cloth: [.65, .71, .76], plate: [.006, .025, .19] },
 ];
+/** Looks from here on use the cyber atlas, which also carries light. */
+const CYBER = 8;
 export const TEAM = [{ name: "Alpha", tint: [1.0, .30, .13], glow: [1, .42, .10], css: "#ff7a3d" }, { name: "Bravo", tint: [.05, .52, .56], glow: [.10, .92, 1], css: "#2fd6e0" }];
 const RELEASE = 1-FRAG.release/FRAG.throwTime;
 const ENEMY = { tint: [1,.095,.065], glow: [1,.105,.065] };
@@ -64,16 +74,28 @@ function decodeMoves(moves) {
   return { order, clips, stride: N * 4 + 3 };
 }
 
-/** Stand-in soldier built from boxes with the same bones, for offline play and exports. */
-export function blockOperator() {
+/** Stand-in soldier built from boxes with the same bones, for offline play and exports.
+ *  Vertex alpha: 1 takes the team tint, 2 is a visor, 3 gives off light. */
+export function blockOperator(look) {
   const parts = [], add = (bone, w, h, d, x, y, z, color, mask = 0) => {
     const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), n = g.attributes.position.count; g.deleteAttribute("uv");
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 === 3 ? mask : color[i % 4]), 4));
     g.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint16Array(n * 4).map((_, i) => i % 4 ? 0 : B[bone]), 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 ? 0 : 1), 4)); parts.push(g);
   };
-  const cloth = [.09, .10, .10], pants = [.16, .14, .11], dark = [.04, .042, .046], plate = [.5, .5, .5];
+  const { glow, name } = look ?? {}, cloth = look?.cloth ?? [.09, .10, .10], pants = [.16, .14, .11], dark = [.04, .042, .046], plate = [.5, .5, .5];
   add("pelvis", .30, .17, .21, 0, .95, -.03, pants); add("spine_01", .28, .14, .20, 0, 1.08, -.02, dark); add("spine_02", .32, .15, .22, 0, 1.2, -.01, dark); add("spine_03", .37, .22, .24, 0, 1.36, -.02, cloth); add("spine_03", .30, .26, .06, 0, 1.30, .12, plate, 1); add("spine_03", .26, .30, .10, 0, 1.30, -.17, dark);
-  add("neck_01", .12, .10, .12, 0, 1.49, -.03, dark); add("head", .20, .24, .23, 0, 1.68, .0, dark); add("head", .23, .13, .26, 0, 1.755, -.01, plate, 1); add("head", .205, .075, .05, 0, 1.68, .105, [1, 1, 1], 2);
+  add("neck_01", .12, .10, .12, 0, 1.49, -.03, dark); add("head", .20, .24, .23, 0, 1.68, .0, dark); add("head", .23, .13, .26, 0, 1.755, -.01, plate, 1); add("head", .205, .075, .05, 0, 1.68, .105, glow ?? [1, 1, 1], glow ? 3 : 2);
+  if (glow) {
+    // One silhouette cue each, plus a lit chest and back.
+    const kit = look.plate, bar = (bone, w, h, d, x, y, z) => add(bone, w, h, d, x, y, z, glow, 3);
+    bar("spine_03", .11, .02, .02, .07, 1.36, .152); bar("spine_03", .02, .19, .02, 0, 1.30, -.222);
+    if (name === "Zara") { add("spine_03", .27, .11, .21, 0, 1.52, -.03, kit); add("pelvis", .40, .42, .30, 0, .72, -.05, cloth); bar("pelvis", .41, .015, .31, 0, .52, -.05); }
+    if (name === "Kade") { for (const k of [1, -1]) { add("upperarm_" + (k > 0 ? "l" : "r"), .20, .06, .21, k * .26, 1.525, -.068, kit); add("head", .02, .06, .03, k * .045, 1.625, .135, [.7, .62, .46]); } add("head", .21, .085, .06, 0, 1.60, .10, kit); add("spine_03", .05, .72, .05, .04, 1.30, -.25, kit); }
+    if (name === "Nyx") { add("head", .235, .26, .25, 0, 1.70, -.015, kit); bar("head", .24, .035, .02, 0, 1.69, .118); add("spine_03", .32, .16, .05, 0, 1.36, .13, kit); }
+    if (name === "Riot") { add("head", .27, .30, .22, 0, 1.70, -.03, cloth); add("spine_03", .42, .30, .10, 0, 1.29, .13, cloth); add("spine_03", .40, .035, .02, 0, 1.17, .185, kit); for (const k of [1, -1]) add("upperarm_" + (k > 0 ? "l" : "r"), .19, .08, .22, k * .24, 1.525, -.068, kit); }
+    if (name === "Tariq") { add("head", .235, .20, .25, 0, 1.76, -.015, kit); add("neck_01", .30, .13, .28, 0, 1.51, -.01, kit); add("spine_03", .24, .24, .03, .02, 1.36, .165, kit); add("spine_03", .05, .24, .034, .02, 1.36, .166, [.01, .01, .012]); }
+    if (name === "Valk") { add("head", .27, .30, .23, 0, 1.70, -.045, cloth); add("pelvis", .36, .17, .28, 0, .90, -.03, cloth); add("spine_03", .20, .18, .07, 0, 1.24, .16, kit); bar("spine_03", .13, .10, .02, 0, 1.24, .197); }
+  }
   for (const [s, k] of [["l", 1], ["r", -1]]) {
     add("upperarm_" + s, .30, .115, .125, k * .32, 1.445, -.068, cloth); add("upperarm_" + s, .13, .05, .16, k * .23, 1.51, -.068, plate, 1); add("lowerarm_" + s, .27, .095, .10, k * .61, 1.442, -.07, cloth); add("hand_" + s, .17, .05, .09, k * .83, 1.436, -.05, dark);
     add("thigh_" + s, .15, .41, .17, k * .092, .73, .01, pants); add("calf_" + s, .12, .42, .13, k * .09, .32, -.02, pants); add("calf_" + s, .12, .12, .05, k * .09, .52, .07, plate, 1); add("foot_" + s, .10, .09, .26, k * .09, .046, .035, dark);
@@ -146,7 +168,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   pack?.operator?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
   const street = pack?.street?.getObjectByName("look5")?.material;
   pack?.street?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
-  if (!sources.length) sources.push({ geometry: blockOperator() });
+  const cyber = pack?.cyber?.getObjectByName("look8")?.material;
+  pack?.cyber?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
+  if (!sources.length) sources.push({ geometry: blockOperator() }, ...LOOKS.slice(CYBER).map(look => ({ name: "look" + look.id, geometry: blockOperator(look) })));
   const map = sources[0].material, studio = capacity === 1;
   const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
   const material = map ? new THREE.MeshStandardMaterial({ map: map.map, normalMap: map.normalMap, roughness: .76 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
@@ -157,12 +181,15 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     material.alphaToCoverage = !low;
   }
   // The fourth component of the per-instance tint selects the resident atlas.
+  // The studio is short of texture units, so its one subject shares two slots.
   // Stream two 2K charts only for the single active studio subject.
+  const atlas = { uStreet: { value: street?.map ?? map?.map }, uStreetRelief: { value: street?.normalMap ?? map?.normalMap },
+    uCyber: { value: cyber?.map ?? map?.map }, uCyberRelief: { value: cyber?.normalMap ?? map?.normalMap } };
   const sample = map ? /* glsl */`
-    bool urban=vTint.a>4.5;
-    vec2 tile=fract(vMapUv*2.);
-    vec4 texel=urban?texture2D(uStreet,vMapUv,-.32):texture2D(map,vMapUv,-.32);
-    vec3 surface=urban?texture2D(uStreetRelief,vMapUv,-.22).rgb:texture2D(normalMap,vMapUv,-.22).rgb;
+    bool urban=vTint.a>4.5, synth=vTint.a>${CYBER - .5};
+    vec2 tile=fract(vMapUv*vec2(2.,synth?3.:2.));
+    vec4 texel=urban?${studio ? "" : "synth?texture2D(uCyber,vMapUv,-.32):"}texture2D(uStreet,vMapUv,-.32):texture2D(map,vMapUv,-.32);
+    vec3 surface=(urban?${studio ? "" : "synth?texture2D(uCyberRelief,vMapUv,-.22):"}texture2D(uStreetRelief,vMapUv,-.22):texture2D(normalMap,vMapUv,-.22)).rgb;
     float coverage=smoothstep(.075,.26,texel.a);
     if(texel.a<${low ? ".155" : ".078"})discard;
     ${studio ? `if(uBlend>0. && (urban || tile.y<.5)){
@@ -176,22 +203,23 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     }` : ""}
     vec2 cell=tile*8.;
     float finish=!urban && max(cell.x,cell.y)<4. ? floor(cell.x)+4.*floor(cell.y) : -1.;
-    float optic=float(finish==3. || finish==12.);
-    float display=urban?float(tile.x>.5625 && tile.x<.625 && tile.y>.9375):float(finish==4. || finish==15.);
+    // Cyber charts mark smoked glass in alpha and light with roughness near zero.
+    float optic=synth?1.-smoothstep(.03,.07,abs(texel.a-.627)):float(finish==3. || finish==12.);
+    float lamp=synth?1.-smoothstep(.08,.25,surface.b):0.;
+    float display=synth?0.:urban?float(tile.x>.5625 && tile.x<.625 && tile.y>.9375):float(finish==4. || finish==15.);
     float eye=vDetail.b;
     float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
     float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
-    float m=clamp((texel.a-.51)*2.05,0.,1.);
+    float m=synth?smoothstep(.72,.82,texel.a):clamp((texel.a-.51)*2.05,0.,1.);
     diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
   ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
   patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
-  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;uniform sampler2D uStreet,uStreetRelief;" +
+  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;uniform sampler2D uStreet,uStreetRelief" + (studio ? ";" : ",uCyber,uCyberRelief;") +
     (studio && map ? "uniform sampler2D uPortrait,uRelief,uRough,uHead,uHeadRelief,uHeadRough;uniform float uBlend;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
     if (map) {
-      shader.uniforms.uStreet = {value:street?.map ?? map.map};
-      shader.uniforms.uStreetRelief = {value:street?.normalMap ?? map.normalMap};
+      Object.assign(shader.uniforms, atlas);
       if (studio) Object.assign(shader.uniforms, portrait);
       shader.uniforms.uExpression = expression;
       shader.vertexShader = "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
@@ -259,13 +287,17 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         float sheen=.028*exp(-35.*th*th)+.016*exp(-119.*(th-.21)*(th-.21));
         totalEmissiveRadiance+=hair*sheen*max(0.,nl)*vec3(.92,.79,.68);
       #endif`);
+    // Light stays lit at any range and in shadow, in the match as in the studio.
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_fragment>", `
+      totalEmissiveRadiance+=diffuseColor.rgb*${map ? "lamp*3.4" : "step(2.5,vColor.a)*2.2"};
+      #include <lights_physical_fragment>`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
   // Multi-draw lets the three closest actors select a detailed body
   // independently, even when all players have the same appearance.
   let bodyVertices=0, bodyIndices=0;
   for (const source of sources) {
-    const match = /^look([0-7])(_far)?/.exec(source.name);
+    const match = /^look(\d+)(_far)?/.exec(source.name);
     const geometry = source.geometry;
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
@@ -277,9 +309,16 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   mesh.castShadow = mesh.receiveShadow = true;
   if (map) mesh.renderOrder = 1;
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: map?.map ?? null, alphaTest: map ? .2 : 0 });
-  mesh.customDepthMaterial.onBeforeCompile = shader => skinShader(shader,uniforms);
+  mesh.customDepthMaterial.onBeforeCompile = shader => {
+    skinShader(shader,uniforms);
+    // Only the field operators have cut-out cards. The other atlases are solid.
+    if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vTint;")
+      .replace("#include <alphatest_fragment>", "if(vTint.a>4.5)diffuseColor.a=1.;\n#include <alphatest_fragment>");
+  };
   mesh.customDepthMaterial.customProgramCacheKey = () => "bzdepth";
-  for (const batch of batches) batch.index = mesh.addGeometry(batch.geometry);
+  batches.forEach(batch => { batch.index = mesh.addGeometry(batch.geometry); });
+  // A look whose pack has not arrived borrows a field operator, with its atlas.
+  const drawn = look => batches[look*2] ? look : batches[look%5*2] ? look%5 : 0;
   const bodySlots = new Int16Array(total).fill(-1);
   // Guns and attachments share a multi-draw batch, including dropped items.
   const held = new Map(), local = new THREE.Matrix4();
@@ -540,7 +579,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     if (!gloves.length) return;
     for (const b of [9,17]) {
       const pose = dead ? b === 9 ? "open" : "openR" : b === 9 ? leftPose : rightPose;
-      place("glove_" + pose + (far ? "_far" : ""), ma.compose(pos[b],world[b],one).premultiply(root), null, swatch[look & 3]);
+      place("glove_" + pose + (far ? "_far" : ""), ma.compose(pos[b],world[b],one).premultiply(root), null, swatch[LOOKS[look]?.glove ?? look & 3]);
       if (b===9 && !dead && throwing>RELEASE && throwing<.92) place("frag",ma);
     }
   }
@@ -783,7 +822,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const far = !nearest.includes(e);
     if (e.alive) actors.get(e.id).detailed = !far;
     else e.detailed = !far;
-    const batch = batches[(e.look ?? 0)*2 + Number(far)] ?? batches[0];
+    const look = drawn(e.look ?? 0), batch = batches[look*2 + Number(far)] ?? batches[look*2];
+    if (studio && cyber) {
+      const from = look >= CYBER ? cyber : street ?? map;
+      atlas.uStreet.value = from.map; atlas.uStreetRelief.value = from.normalMap;
+    }
     if (bodySlots[count]!==batch.index) {
       if (bodySlots[count]<0) mesh.addInstance(batch.index); else mesh.setGeometryIdAt(count,batch.index);
       bodySlots[count] = batch.index;
@@ -792,9 +835,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? ENEMY : TEAM[1];
     const offset = count*(N*12+8) + N*12;
-    data.set(t.tint,offset); data[offset+3]=e.look ?? 0; data.set(t.glow,offset+4);
+    data.set(t.tint,offset); data[offset+3]=look; data.set(t.glow,offset+4);
     data[offset+7] = hostile ? -power : power;
-    write(count++, root, batch); hands(!e.alive, far, e.throwing, e.look);
+    write(count++, root, batch); hands(!e.alive, far, e.throwing, look);
   }
 
   return {
@@ -894,7 +937,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     dispose() {
       showcase?.dispose(); texture.dispose(); gunMaterial.dispose(); guns.dispose();
       mesh.customDepthMaterial.dispose(); mesh.material.dispose(); mesh.dispose();
-      if (!map) sources[0].geometry.dispose();
+      if (!map) for (const source of sources) source.geometry.dispose();
       made.forEach(g => g.dispose());
       if (!pack?.lite) for (const [id,h] of held) if (!id.startsWith("glove_")) h.g.dispose();
       group.removeFromParent();

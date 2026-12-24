@@ -4,6 +4,7 @@ import { cleanLoadout, SECONDARIES, WEAPON_ORDER, gunAt, wireId, packBuild, unpa
 import { readSlots, saved, settle, slotTag, slotsFromBuilds, slotsToBuilds, storeSlot } from "./loadouts.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
+import { validOperator } from "../../../worker/fps-protocol.js";
 
 export const PROFILE_KEY = "blockzero.profile.v1";
 const clamp = (n, min, max, fallback) => Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -59,7 +60,7 @@ function clean(value) {
   const achievements=ACHIEVEMENTS.map(a=>a.id).filter(id=>awards.has(id));
   for (const id in loadout.camos) if (!owns(loadout.camos[id], {stats,achievements})) delete loadout.camos[id];
   return {
-    name: label(value?.name) || "Player", look: Number.isInteger(+look) && +look>=0 && +look<8 ? +look : 0,
+    name: label(value?.name) || "Player", look: validOperator(+look) ? +look : 0,
     ...readSlots(value,loadout),
     loadout, achievements, xp: count(value?.xp), stats,
     settings: cleanSettings(value?.settings),
@@ -85,7 +86,7 @@ function counters(data, remote) {
 }
 export function fromRemote(remote, local) {
   const data = counters(clean(local), remote), s = remote?.settings ?? {}, b = remote?.builds?.[0];
-  if (Number.isInteger(remote?.operatorId) && remote.operatorId >= 0 && remote.operatorId < 8) data.look = remote.operatorId;
+  if (validOperator(remote?.operatorId)) data.look = remote.operatorId;
   if (remote?.displayName !== "Operator") data.name = label(remote?.displayName) || data.name;
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };

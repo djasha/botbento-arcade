@@ -343,10 +343,11 @@ export function createFpsNetClient({
       }
       if (msg.event===wire.EVENTS.ABILITY_EVENT) {
         if (msg.actor===welcome?.playerId) abilityReadyTick=msg.seq+msg.cooldown*wire.TICK_RATE;
-        if (msg.operatorId===2) {
+        const {variant=msg.operatorId,duration}=wire.OPERATORS[msg.operatorId];
+        if (variant===2) {
           const box=coverBox(msg);
           collision.boxes.push(box);
-          covers.push({box,end:msg.seq+wire.OPERATORS[2].duration*wire.TICK_RATE});
+          covers.push({box,end:msg.seq+duration*wire.TICK_RATE});
         }
       }
       onEvent(msg);

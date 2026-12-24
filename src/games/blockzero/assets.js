@@ -110,6 +110,10 @@ export const gunModel = id => once("gun:" + id, async () => { const g = armOf(id
 export async function prepareStreet() {
   if (canStream()) pack.street=await glb("weapons/street.glb");
 }
+// The six cyber operators share one mesh and atlas file.
+export async function prepareCyber() {
+  if (canStream()) pack.cyber=await glb("weapons/cyber.glb");
+}
 /** The lobby renders one live operator over a map photograph. */
 export async function prepareHero(loadout = {}) {
   art ??= artPack("./blockzero/");
@@ -127,7 +131,7 @@ export async function prepareSkins() {
 export function prepareAssets(loadout = {}) {
   if (!canStream()) return Promise.resolve(null);
   return essential ??= Promise.all([
-    prepareHero(loadout), glb("weapons/hands.glb"), glb("weapons/dummy.glb"), glb("tex/gear.glb"), gunModel(loadout.secondary ?? "m9"), prepareStreet(),
+    prepareHero(loadout), glb("weapons/hands.glb"), glb("weapons/dummy.glb"), glb("tex/gear.glb"), gunModel(loadout.secondary ?? "m9"), prepareStreet(), prepareCyber(),
   ]).then(([, hands, dummy, gear]) => Object.assign(pack, { hands, dummy, gear }), error => { essential = null; throw error; });
 }
 export const assets = () => pack.operator ? pack : null;
