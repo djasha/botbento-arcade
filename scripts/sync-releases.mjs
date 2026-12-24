@@ -89,7 +89,7 @@ export function parseChangelog(markdown, maxVersions = 12) {
 
 function gitLogEntries(repoDir, paths = [], limit = 6) {
   try {
-    const args = ["-C", repoDir, "log", `-n`, String(limit), "--date=short", "--format=%h%x1f%ad%x1f%s"];
+    const args = ["-C", repoDir, "log", "--no-merges", `-n`, String(limit), "--date=short", "--format=%h%x1f%ad%x1f%s"];
     if (paths.length) args.push("--", ...paths);
     const out = execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (!out) return [];
