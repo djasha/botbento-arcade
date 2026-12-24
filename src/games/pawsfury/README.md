@@ -4,19 +4,37 @@ The arcade shell loads the choices in `meta.js`, awaits `prepare()` and calls `c
 
 ## Playing
 
-Move with a stick, WASD or arrows. The closest threat gets soft lock. Tap A, Space, F or N for a light hit, or hold to chain through the launcher. A fresh press near a crate or bomb lifts it. Tap again to throw. Launch pads enable aerial attacks.
+| | Move | Strike | Special |
+| --- | --- | --- | --- |
+| Alone or online | WASD or arrows | Space, F, N, J | Shift, G, M, K |
+| Shared keyboard, P1 | WASD | F, Space, J | G, Left Shift, K |
+| Shared keyboard, P2 | Arrows | N, /, Numpad 1 | M, ., Numpad 2, Right Shift |
+| Each controller | Stick or D-pad | A, X, RB, RT | B, Y, LB, LT |
+| Touch | On-screen stick | Strike | Special |
 
-Tap B, Shift, G or M with neutral or forward input for a signature move. Sideways or backward input rolls through damage. Full Fury takes priority and spends the meter on a finisher.
+The closest threat gets soft lock. Tap Strike for a light hit, or hold it to chain through the launcher. A strike just out of reach steps in. A fresh press near a crate or bomb lifts it unless a rival is within reach. Tap again to throw. Launch pads enable aerial attacks. Presses are remembered for 12 ticks on Strike and 10 on Special.
 
-- **Co-op** has four minion waves and Mecha-Tanuki. Alternate hits on one enemy within 40 action ticks for a volley. Stand beside a downed ally for 60 action ticks to revive them. With both meters full, press Special on the same tick for Twin Dragon.
-- **Versus** starts with three stocks each. Empty HP or crossing the rim from knockback costs a stock. Stars restore 45 Fury and dumplings restore 32 HP.
-- The floating bars show health above Fury. Orange is P1 and cyan is P2. The small squares count stocks in versus. Red circles warn of incoming attacks.
+Special with neutral or forward input casts a signature move. Sideways or backward input rolls through damage, even with full Fury, and cancels the end of a strike. A second roll within 46 ticks has a shorter safe window. Full Fury spends the meter on a finisher.
+
+- **Co-op** has four minion waves and Mecha-Tanuki. Alternate hits on one enemy within 40 action ticks for a volley. Unbroken swaps pay 75, 100, 125 and then 150 points and hit harder. Three in a row staggers the boss. Stand beside a downed ally for 60 action ticks to revive them. That gives both of you 25 Fury and knocks nearby minions back.
+- **Twin Dragon** needs both meters full. The first Special calls the partner for 30 ticks. If the second arrives in time, both cast it. Otherwise the caller casts a solo finisher.
+- **Mecha-Tanuki** slams inside a red circle. Below 60% health, marked on its bar, it also charges down a marked lane. A charge that meets a rail stuns it for 70 ticks.
+- **Versus** starts with three stocks each. Empty HP or crossing the rim from knockback costs a stock. Fighters fly further as their health drops. Stars restore 45 Fury and dumplings restore 32 HP.
+- The floating bars show health above Fury. Orange is P1 and cyan is P2. The small squares count stocks in versus. The pale strip behind health is damage just taken.
 
 ## Integration
 
 Pass `options.coopMode` as `solo`, `local2p` or `online2p`, `subMode` as `coop` or `versus`, and the selected IDs as `stageId`, `character` and `partner`. Send inputs in P1, P2 order to `update(1/60, p1, p2)` on both devices. A missing or null slot invokes the deterministic bot. Use an empty object for a connected idle player. The shell handles digital input encoding and transport. The local slot only selects the status hint. The shell routes rumble by slot. Versus results include zero-based winner and both scores.
 
-Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `arenas.js` for stage art, and `vfx.js`, `hud.js` and `audio.js` for feedback. The Blender bank contains separate head, ear, coat, glove and boot surfaces. Three.js merges the detail pieces per rigid joint. Offline and synchronous model export use the same rig with primitive fallback forms when the bank is unavailable. No external assets are fetched at play time.
+`difficulty` is `relaxed`, `standard` or `expert`. It scales enemy health, damage, speed and warning time in co-op, and how often the CPU commits in solo versus. It does not change a two-player duel. `accent` recolors P1. The stock accent keeps the fighter's own color. `quality` and `reducedMotion` only affect the view.
+
+## Sound
+
+`score.js` holds the three songs, the effects and their synth voices. `audio.js` paints them into buffers off the main thread once per page and plays them. Each song has a second layer, a semitone up, for the boss and for a last stock. The shell passes `options.audible`. Without it, the game uses the shell's own `sound`.
+
+The shell stops calling `render` when it pauses or the tab hides, and sends no other signal. Each drawn frame therefore keeps the sound gate open for 0.2 seconds. When frames stop, the gate closes and the audio context suspends. The music resumes from the same beat. Events from a restored save are dropped unless they happened in the last eight ticks.
+
+Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `arenas.js` for stage art, `vfx.js` and `hud.js` for feedback, and `score.js` for music and effects. The Blender bank contains separate head, ear, coat, glove and boot surfaces. Three.js merges the detail pieces per rigid joint. Offline and synchronous model export use the same rig with primitive fallback forms when the bank is unavailable. No external assets are fetched at play time.
 
 ## Rebuild and check
 

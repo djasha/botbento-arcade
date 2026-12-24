@@ -43,9 +43,8 @@ function pagoda(b, x, y, z, r, levels) {
   b.add("spike", gold, x, y + r * (levels * 0.85 + 0.25), z, 0.086 * r, 1.1 * r, 0.086 * r);
 }
 
-function lantern(root, x, y, z, neon) {
-  const g = group(root, "Silk lantern", x, y, z);
-  const l = batch(g, "Paper", true);
+function lantern(root, neon) {
+  const l = batch(root, "Silk lanterns", true);
   l.add("orb", neon ? 0x3bfffe : 0xff4024, 0, -0.42, 0, 0.235, 0.361, 0.235);
   l.add("orb", neon ? 0xffffff : 0xffcb54, 0, -0.42, 0, 0.241, 0.267, 0.241);
   for (let j = -3; j <= 3; j++) {
@@ -54,8 +53,16 @@ function lantern(root, x, y, z, neon) {
   }
   l.add("drum", navy, 0, -0.416, 0, 0.1, 0.83, 0.1);
   l.add("spike", gold, 0, -0.94, 0, 0.057, 0.32, 0.057);
-  l.build();
-  return g;
+  return l.build();
+}
+// One draw for a row of identical pieces.
+function copies(source, count) {
+  const m = new T.InstancedMesh(source.geometry, source.material, count);
+  m.name = source.name;
+  m.frustumCulled = false;
+  source.parent.add(m);
+  source.removeFromParent();
+  return m;
 }
 
 export function arena(root, id, high) {
@@ -158,8 +165,7 @@ export function arena(root, id, high) {
         for (let k = 0; k < 4; k++) b.add("gem", accent, x, 1.18 + k, -6.77, 0.39, 0.443, 0.111);
       }
     for (const [x, z] of tiles) {
-      const t = mesh(floor, new T.BoxGeometry(2.5, 0.019, 2.5), new T.MeshBasicMaterial({ color: accent }), x, 0.029, z);
-      shocks.push(t);
+      shocks.push([x, 0.029, z]);
       for (const i of sides) f.add("cube", trim, x + i * 1.23, 0.053, z, 0.043, 0.016, 2.5);
     }
   }
@@ -167,7 +173,14 @@ export function arena(root, id, high) {
   for (let j = -8; j <= 8; j++) {
     const h = 2.87 + 0.024 * j * j;
     b.add("cube", navy, j, h, -5.64, 1.04, 0.032, 0.034, 0, 0, j * 0.048);
-    if (j % 2 === 0 && j !== 0) lamps.push(lantern(root, j, h, -5.64, neon));
+    if (j % 2 === 0 && j !== 0) lamps.push(new T.Vector3(j, h, -5.64));
+  }
+  const silk = copies(lantern(root, neon), lamps.length),
+    peg = new T.Object3D();
+  let panels;
+  if (shocks.length) {
+    panels = copies(mesh(floor, new T.BoxGeometry(2.5, 0.019, 2.5), new T.MeshBasicMaterial({ color: accent }), 0, 0, 0), shocks.length);
+    shocks.forEach((at, i) => panels.setMatrixAt(i, new T.Matrix4().makeTranslation(...at)));
   }
   b.build();
   const deck = surface(ship ? "deck" : "oak", 3.4, 2.22, neon ? 0x544382 : ship ? 0xffca9a : 0xf7b184);
@@ -228,9 +241,18 @@ export function arena(root, id, high) {
     animate(t, s) {
       floor.rotation.z = s.tilt;
       cloud.position.x = 2 * Math.sin(t * 0.13);
-      lamps.forEach((g, i) => (g.rotation.z = 0.107 * Math.sin(t * 1.9 + i)));
-      for (const tile of shocks)
-        tile.material.color.setHex(s.time % 210 > 160 ? (s.time % 12 > 6 ? 0xff3732 : 0xffbc41) : 0x4d2584);
+      for (let i = 0; i < lamps.length; i++) {
+        peg.position.copy(lamps[i]);
+        peg.rotation.z = 0.107 * Math.sin(t * 1.9 + i);
+        peg.updateMatrix();
+        silk.setMatrixAt(i, peg.matrix);
+      }
+      silk.instanceMatrix.needsUpdate = true;
+      // Shock tiles warn for fifty ticks, faster near the end, and flash white as they fire.
+      const beat = s.time % 210;
+      panels?.material.color.setHex(
+        s.time > 60 && beat < 7 ? 0xffffff : beat > 160 ? (beat % (beat > 190 ? 6 : 12) > (beat > 190 ? 2 : 6) ? 0xff3732 : 0xffbc41) : 0x4d2584,
+      );
     },
   };
 }

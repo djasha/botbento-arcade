@@ -16,13 +16,16 @@ export const meta = {
   action: "Strike",
   alt: "Special",
   controls: [
-    { keys: "Stick / WASD / Arrows", label: "Move. Face the closest threat automatically." },
-    { keys: "A / Space / F / N", label: "Chain three strikes, or tap to lift and throw a crate or bomb." },
-    { keys: "B / Shift / G / M", label: "Cast a special, or move sideways or back to dodge. Full Fury unleashes a finisher." },
+    { keys: "Stick / D-pad / WASD / Arrows", label: "Move. You face the closest threat automatically." },
+    { keys: "A / X / Space / F / N", label: "Strike. Tap or hold for a three-hit combo. Tap by a crate or bomb to lift it, then again to throw." },
+    { keys: "B / Y / Shift / G / M", label: "Special. Hold away or sideways to dodge instead. Full Fury turns it into a finisher." },
+    { keys: "Two on one keyboard", label: "P1 uses WASD with F and G. P2 uses arrows with N and M." },
+    { keys: "Touch", label: "Drag the on-screen stick and tap Strike or Special." },
   ],
   objective:
-    "Stay beside a fallen partner to revive them. Alternate hits for a volley and trigger full Fury together for Twin Dragon. In versus, take all three stocks by knockout or ring-out.",
-  scoring: "Earn points for damage, volleys, rescues, knockouts and wave clears. Finish with stocks or health to spare.",
+    "Stay beside a fallen partner to revive them. Swap hits on one enemy to build a volley. With both Fury bars full, press Special within half a second of each other for Twin Dragon. Lure the boss into a rail to stun it. In versus, take all three stocks by knockout or ring-out.",
+  scoring:
+    "Earn points for damage, rescues, knockouts and wave clears. Each volley in a row pays more, from 75 up to 150. Finish with health or stocks to spare.",
   coop: {
     kind: "coop-versus",
     camera: "same-screen",

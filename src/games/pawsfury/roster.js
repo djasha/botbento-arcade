@@ -12,9 +12,9 @@ export const stages = [
 
 export const styles = {
   bao: { hp: 120, speed: 0.105, power: 10, reach: 2.35, skill: "Bamboo Blaze" },
-  shiba: { hp: 105, speed: 0.132, power: 9, reach: 2.2, skill: "Plasma Rush" },
-  kitsune: { hp: 108, speed: 0.119, power: 9, reach: 2.65, skill: "Foxfire" },
-  mochi: { hp: 148, speed: 0.087, power: 13, reach: 2.32, skill: "Star Quake" },
+  shiba: { hp: 112, speed: 0.132, power: 10, reach: 2.3, skill: "Plasma Rush" },
+  kitsune: { hp: 114, speed: 0.119, power: 10, reach: 2.65, skill: "Foxfire" },
+  mochi: { hp: 134, speed: 0.09, power: 11, reach: 2.32, skill: "Star Quake" },
 };
 
 export const pads = [

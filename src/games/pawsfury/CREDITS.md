@@ -10,4 +10,4 @@ All three surface sets are [Poly Haven assets](https://polyhaven.com/license) re
 
 The diffuse and normal maps remain at 2048 × 2048. The packed occlusion, roughness and metalness maps use 512 × 512, with roughness sampled from green. Runtime stage tinting uses the original map colors.
 
-The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects and procedural sound effects are original to this game. There are no other third-party art or sound assets. The ten shipped files total 3,026,474 bytes.
+The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects, music and procedural sound effects are original to this game. There are no other third-party art or sound assets. The ten shipped files total 3,026,474 bytes.
