@@ -69,7 +69,7 @@ export function createLive(host) {
   const portraits = portraitCache();
   let medals, tools, browser, currentPreview, directoryJoin, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
-  let acc = 0, held = REST, latch = 0, vehicle=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
+  let acc = 0, held = REST, latch = 0, vehicle=0, leaving=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
   // Keep the display estimate separate from transient GPU/CPU stalls.
   const recent = new Float32Array(320);
@@ -435,7 +435,7 @@ export function createLive(host) {
       if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) input?.rumble(.6, .4, 90); hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) extra.killer = recap(e,match.byId(e.id),me()); hud.event(e); if (e.id === id && !e.self) e.head?input?.rumble(.45,1,145):input?.rumble(.3,.7,120); }
-      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; extra.killer = null; if (state === "respawn") resume(); }
+      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); latch=vehicle=0; slot=streak=-1; leaving=0; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; extra.killer = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { resultsPad.reset(); host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
           winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
@@ -468,6 +468,10 @@ export function createLive(host) {
     const g = p.guns[p.gun].stats; hint.ads = p.ads; hint.scoped = g.scoped && p.ads > .6; hint.slot = slot>=0?slot:p.knife?2:p.gun; hint.target = input.device === "kbm" ? null : assistTarget(p);
     held = input.sample(dt, hint);
     vehicle=held.vehicle||vehicle;
+    // Leaving is refused only above open water. Say so, instead of letting the key look broken.
+    if (!p.ride) leaving=0;
+    else if (held.vehicle===1) leaving=.6;
+    else if (leaving>0 && (leaving-=dt)<=0) hud.event({type:"noExit"});
     if (p.ride && !p.seat) { look.yaw=p.ride.yaw; look.pitch=0; }
     look.yaw = wrap(look.yaw + held.look[0]); look.pitch = clamp(look.pitch + held.look[1], -1.5, 1.5); latch |= held.buttons; if (held.slot >= 0) slot = held.slot; if (held.streak >= 0) streak = held.streak;
   }

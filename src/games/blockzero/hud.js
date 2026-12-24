@@ -260,14 +260,14 @@ export function createHud(root,{label,touch,on={}}) {
   let vehicleHelp;
   function vehicle(v) {
     const a=v.ride, near=v.near, touch=kind==="touch";
-    visible(boarding,near && v.chute==null); visible(dash,a); mark(el,"driving",a && !v.seat);
+    visible(boarding,near && v.chute==null && !v.end); visible(dash,a && !v.end); mark(el,"driving",a && !v.seat);
     if (near) text(boarding.lastElementChild,near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"BOARD CYBER-ROVER");
     if (!a) return;
     const f=a.hp/a.maxHp;
     tint(dash,f<.2?coral:f<.4?amber:teal);
     text(model,a.air?"CYBER-HELI":"CYBER-ROVER");
     text(armor,a.hp+" HP"); bar(gauge,f);
-    text(pace,Math.round(Math.abs(a.speed)*3.6)+" KM/H"+(a.air?"   ALT "+Math.round(a.y)+" M":""));
+    text(pace,Math.round(Math.abs(a.speed)*3.6)+" KM/H"+(a.boost?"   TURBO":"")+(a.air?"   ALT "+Math.round(a.y)+" M":""));
     text(crew.children[0],a.air?"1 PILOT":"1 DRIVER");
     a.seats.forEach((id,i)=>{mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
     const role=v.seat?"passenger":a.air?"pilot":"driver";
@@ -660,6 +660,7 @@ export function createHud(root,{label,touch,on={}}) {
       case "capture": msg=e.team===view.team?"Hardpoint secured":"Hardpoint lost"; break;
       case "zone": msg="Hardpoint moved"; break;
       case "flip": msg="Spawns switched"; break;
+      case "noExit": msg="No ground to step out on"; break;
       case "dry": if(own) msg=view.weapon.reserve?"Magazine empty":"Out of ammo"; break;
     }
     if(msg) { text(notice,msg); flash(notice,1.6); }
