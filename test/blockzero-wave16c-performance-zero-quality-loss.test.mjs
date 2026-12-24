@@ -387,8 +387,8 @@ test("the grade pass only samples what it needs and keeps its effects", t => {
 // ---- Render scale.
 async function controller() {
   const source = readFileSync(new URL("../src/scene.js", import.meta.url), "utf8");
-  // Vite resolves the glob and three. The controller needs neither.
-  const plain = source.replace("import * as THREE from 'three';", "").replace(/import\.meta\.glob\([^)]*\)/, "{}");
+  // The controller has no imports. Strip the renderer imports and Vite glob.
+  const plain = source.replace(/^import .* from .*;$/gm, "").replace(/import\.meta\.glob\([^)]*\)/, "{}");
   return (await import("data:text/javascript," + encodeURIComponent(plain))).resolutionScale;
 }
 /** A machine whose frame takes `load(scale)` seconds of work on a 60 Hz display. */
