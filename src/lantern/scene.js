@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { resizeBuffer, watchDensity } from '../display.js';
 import { sea } from './sea.js';
 import { garden } from './garden.js';
 import { island } from './island.js';
@@ -52,8 +53,7 @@ export function mount(canvas,frame,grid){
    const width=Math.max(.1,Math.min(bounds.width*.95,bounds.height*1.04));
    const units=width/(n*1.17+.38);
    const dpr=Math.min(devicePixelRatio||1,high?2.25:1.9,Math.sqrt(2700000/(w*h)));
-   if(Math.abs(renderer.getPixelRatio()-dpr)>.01)renderer.setPixelRatio(dpr);
-   renderer.setSize(w,h,false);
+   resizeBuffer(renderer,w,h,dpr);
    Object.assign(camera,{left:-cx/units,right:(w-cx)/units,top:cy/units,bottom:(cy-h)/units});
    camera.updateProjectionMatrix();
    const project=(x,z)=>{
@@ -69,10 +69,12 @@ export function mount(canvas,frame,grid){
    renderId=requestAnimationFrame(draw);
    if(!board||document.hidden||now-last<(reduced?110:high?15:28))return;
    const delta=Math.min((now-last)*.001,.08);last=now;elapsed+=delta;
+   density.check(now);
    board.tick(delta);water(elapsed,ratio);surround(elapsed,ratio);
    renderer.render(scene,camera);
  }
  const observer=new ResizeObserver(fit);observer.observe(frame);observer.observe(canvas);
+ const density=watchDensity(fit);
  addEventListener('resize',fit);
  canvas.addEventListener('webglcontextrestored',fit);
  renderId=requestAnimationFrame(draw);
@@ -98,7 +100,8 @@ export function mount(canvas,frame,grid){
      board.update(positions,lit,animate&&!reduced);
    },
    destroy(){
-     cancelAnimationFrame(renderId);observer.disconnect();removeEventListener('resize',fit);
+     cancelAnimationFrame(renderId);observer.disconnect();density.dispose();removeEventListener('resize',fit);
+     canvas.removeEventListener('webglcontextrestored',fit);
      release(scene);sun.shadow.dispose();renderer.dispose();
    }
  };

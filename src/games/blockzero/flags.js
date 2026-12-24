@@ -19,9 +19,9 @@ export const rooftops={
   verdantnexus:[[0,8.8,-17,0],[-165,14.8,-133,0]],
 };
 
-// Night district cloth. Deform the tangents along with the free edge so
+// Woven cloth. Deform the tangents along with the free edge so
 // light travels across each fold, including when viewed from the reverse.
-function wovenFlag(wind,atlas) {
+function wovenFlag(wind,atlas,daylight) {
   return new THREE.ShaderMaterial({
     side:THREE.DoubleSide,uniforms:{clock:wind,linen:{value:atlas}},
     vertexShader:`attribute vec3 wind;uniform float clock;
@@ -62,19 +62,24 @@ function wovenFlag(wind,atlas) {
       dye=mix(vec3(.345,.023,.031),dye,smoothstep(-edge,edge,wedge));
       // The offline edition has no atlas. Keep the same folds and lighting
       // and use the mean fibre reflectance of the Rough Linen sample.
-      ${atlas ? `
+      ${atlas && daylight ? `
+      float thread=.34*textureLod(linen,tex*vec2(2.,1.),clamp(log2(px*512.),0.,4.)).r;` : atlas ? `
       vec2 uv=vec2(.629,.879)+tex*vec2(.242,.117);
       float thread=textureLod(linen,uv,clamp(log2(px*120.),0.,3.)).r;` : "float thread=.22;"}
       float hem=min(2.*min(tex.x,1.-tex.x),min(tex.y,1.-tex.y));
       float seam=min(wedge>0.?abs(stripe):1.,min(abs(wedge)*.69,abs(hem-.016)));
       float stitch=1.-smoothstep(.001,.002+px,seam);
+      ${daylight ? `
+      float key=dot(n,normalize(vec3(.62,.59,.52)));
+      vec3 sky=vec3(.43,.52,.64);
+      vec3 uplight=vec3(1.,.82,.55)*(.26+1.36*max(0.,key)+.66*abs(key));` : `
       float key=dot(n,normalize(vec3(-.67,.67,.32)));
       vec3 sky=vec3(.34,.445,.62)*(.42+1.24*max(0.,key)+.29*abs(key));
       // The warm lamp grazes the cloth. Folds facing away transmit a
       // fraction of the incident light through the weave.
       float incidence=dot(n,normalize(toLamp));
       float lamp=(.43+2.48*max(incidence,0.)+.91*abs(incidence))/(.57+.37*dot(toLamp,toLamp));
-      vec3 uplight=vec3(.95,.58,.32)*lamp;
+      vec3 uplight=vec3(.95,.58,.32)*lamp;`}
       float sheen=pow(1.-clamp(abs(dot(n,normalize(viewDir))),0.,1.),3.);
       vec3 fibre=dye*(sky+uplight)*(.66+.54*crease+1.35*thread)*(1.-.31*stitch);
       vec3 fuzz=vec3(.1,.14,.19)*(.025+.68*sheen+.05*stitch)+.023*uplight;
@@ -86,6 +91,7 @@ function wovenFlag(wind,atlas) {
 export function palestine(group,id,wind,owned,props) {
   if(!rooftops[id]) return;
   const district=id==="neonquay" || id==="chromehelix";
+  const citadel=id==="citadelruins", woven=district || citadel;
   const night=district || id==="froststation" || id==="neorebirth";
   const cloth=[], steel=[], signs=[], lamps=[];
   function batch(parts,material,name) {
@@ -98,14 +104,14 @@ export function palestine(group,id,wind,owned,props) {
   for (const [x,y,z,a] of rooftops[id]) {
     const seat=g=>g.rotateY(a).translate(x,y,z);
     signs.push(seat(new THREE.PlaneGeometry(5.84,1.46).translate(0,.97,0)));
-    if(district) for(const h of [.23,1.71])
+    if(woven) for(const h of [.23,1.71])
       steel.push(seat(new THREE.BoxGeometry(5.96,.065,.12).translate(0,h,0)));
     for (const side of [-1,1]) {
       const u=side*size;
       steel.push(seat(new THREE.CylinderGeometry(.034,.057,4.74,12).translate(u,2.37,0)),
         seat(new THREE.SphereGeometry(.073,12,8).translate(u,4.74,0)),
         seat(new THREE.CylinderGeometry(.108,.13,.23,10).translate(u,.115,0)));
-      if(district) for(const h of [2.93,4.53])
+      if(woven) for(const h of [2.93,4.53])
         steel.push(seat(new THREE.CylinderGeometry(.062,.062,.071,8).translate(u,h,0)));
       if(night) {
         steel.push(seat(new THREE.BoxGeometry(.44,.14,.29).translate(u,1.89,0)));
@@ -120,8 +126,10 @@ export function palestine(group,id,wind,owned,props) {
   }
   batch(steel,new THREE.MeshStandardMaterial({color:0xa8a59c,metalness:.76,roughness:.31}),"Roof poles");
   if(night) batch(lamps,new THREE.MeshBasicMaterial({color:new THREE.Color(4,1.6,.35)}),"Flag uplights");
-  // Both district packs reserve a swatch in the billboard texture.
-  batch(cloth,district ? wovenFlag(wind,props?.getObjectByName("billboard")?.material.map) : new THREE.ShaderMaterial({
+  // The highland awnings carry the full linen tile. Night markets reserve a
+  // smaller swatch inside their billboard texture.
+  const linen=woven && props?.getObjectByName(citadel?"cloth":"billboard")?.material.map;
+  batch(cloth,woven ? wovenFlag(wind,linen,citadel) : new THREE.ShaderMaterial({
     side:THREE.DoubleSide,uniforms:{clock:wind},
     vertexShader:`attribute vec3 wind;uniform float clock;varying vec2 tex;varying float light;
     void main(){
@@ -173,7 +181,7 @@ export function palestine(group,id,wind,owned,props) {
     for(let i=0;i<512;i+=6) c.fillRect(0,i,2048,2);
   }
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;filter(map);
-  const panel=district
+  const panel=citadel ? new THREE.MeshStandardMaterial({map,roughness:.92,side:THREE.DoubleSide}) : district
     ? new THREE.MeshStandardMaterial({map,roughness:.51,metalness:.21,emissiveMap:map,emissive:0xffead4,emissiveIntensity:.84})
     : new THREE.MeshBasicMaterial({map,color:night?new THREE.Color(3,2.7,2.4):0xffffff});
   batch(signs,panel,"Free Palestine · فلسطين حرة");

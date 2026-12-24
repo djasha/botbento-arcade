@@ -108,8 +108,13 @@ export function createLive(host) {
     else if (state==="match") presence("playing",presenceRoom);
   }
   const browse = options => servers(options).catch(error => { console.warn(error); rallying = false; if (state === "lobby") lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." }); });
-  async function account(action) {
+  async function account(action, signal) {
     const user=host.account;
+    if (action==="connect" && !user?.embedded) {
+      let unavailable=false;
+      await accountAction(user,action,()=>{unavailable=true;},undefined,signal);
+      return !unavailable;
+    }
     if (action==="chat" || action==="connect") return accountAction(user,action,status=>lobby.update({status}));
     if (action==="disconnect") { presence("idle"); user?.signOut(); lobby.update({user:null,syncedAt:null}); }
     if (action==="sync") {

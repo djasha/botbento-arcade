@@ -30,7 +30,7 @@ export default defineConfig({
               test: /blockzero[\\/](?:input|ui-style|privacy|loadouts|netcode|netlink|awards|map-blueprint)\.js$|worker[\\/]fps-protocol\.js$/ },
             // Leave shared loaders and rules out of the scenery and sound chunks.
             { name: "blockzero-world", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:world|harbor-ship|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
+              test: /blockzero[\\/](?:world|harbor-ship|dressing|rigid-batches|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
             { name: "blockzero-audio", includeDependenciesRecursively: false,
               test: /blockzero[\\/](?:audio|sfx-bank|sfx-space|announcer)\.js$/ },
           ],

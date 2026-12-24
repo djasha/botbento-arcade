@@ -239,10 +239,38 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   });
   let inspected=null, naming=false, asking=0;
   const explanation="Sync controls, loadouts, default operator, career & quick-join friends";
+  let signIn;
+  function clearSignIn() {
+    signIn?.abort();
+    signIn=null;
+  }
+  async function connect() {
+    if(state.embedded) return on.account?.("connect");
+    if(signIn && !signIn.signal.aborted) return;
+    const attempt=signIn=new AbortController();
+    render(true);
+    try {
+      if(await on.account?.("connect",attempt.signal)) return;
+    } catch {}
+    if(signIn!==attempt) return;
+    attempt.abort();
+    render(true);
+    el.querySelector('[data-do="connect:retry"]')?.focus({preventScroll:true});
+  }
+  function connectionNotice() {
+    if (!signIn) return "";
+    const retry=signIn.signal.aborted;
+    const title=!retry?"Connecting to BotBento…":navigator.onLine===false?"You’re offline":"Sign-in unavailable";
+    return `<section class="link-notice" aria-label="BotBento sign-in">
+      <div aria-live="polite"><strong>${title}</strong>${retry?"<small>Progress stays on this device.</small>":""}</div>
+      ${retry?btn("connect:retry","Try again","again"):""}
+      ${btn("cancelLink",retry?(state.user?"Close":"Keep playing"):"Cancel")}</section>`;
+  }
   function accountPill() {
     const u=state.user;
     const text=esc(connectionText(state));
-    return btn(u||!state.embedded?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection"+(u&&state.sync==="Synced"?" synced":""),`title="${explanation}"`);
+    if (!u) return btn("connect:nav",'<span>'+text+'</span><em>Sign in</em>',"connection guest",'aria-label="Connect BotBento" title="'+explanation+'"');
+    return btn("account",`<b>●</b><span>${text}</span>`,"connection"+(state.sync==="Synced"?" synced":""),`title="${explanation}"`);
   }
   function privacyPanel() {
     const u=state.user;
@@ -620,7 +648,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const careerBtn=btn("page:career",icon("career")+'<span>Career</span><b class="rank-badge">'+emblem(rank)+rank+'</b>',"rank-btn",'aria-pressed="'+(screen==="career")+'"');
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${accountPill()}${paused?`<span class="rank">${emblem(rank)}${rank}</span>`:careerBtn}</nav>`;
-    const content=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    const content=nav+(bare?'':connectionNotice())+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     el.innerHTML=selector || rulesOpen?'<div inert class="behind-rules">'+content+'</div>'+(selector?selectorDialog():ruleDialog()):content;
     if (!selector && screen!=="loading") el.insertAdjacentHTML?.("beforeend",legend());
     paintPad();
@@ -670,6 +698,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function act(action,dir=1) {
     const [op,id,option]=action.split(":"), {mode,map,room}=state;
     status(""); binding=null;
+    if(signIn && op!=="connect") { clearSignIn(); el.querySelector(".link-notice")?.remove(); }
     if (action!=="reset:all") confirmUntil=0;
     const wasNaming=naming;
     if (naming) keepName();
@@ -707,7 +736,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "slotName": break;
       case "studio": slot="operator"; inspected=null; screen="loadout"; break;
       case "account": screen="settings"; group="Account & Privacy"; break;
-      case "connect": case "sync": case "disconnect": case "chat": return on.account?.(op);
+      case "connect": return connect();
+      case "cancelLink": el.querySelector('[data-do="connect:nav"],[data-do="connect"]')?.focus({preventScroll:true}); return;
+      case "sync": case "disconnect": case "chat": return on.account?.(op);
       case "copyFriend": queue="online"; return copy();
       case "page": inspected=null; editing=false; screen=id; if (id==="settings" && group===controlGroup) control=device; render(); return;
       case "queue": queue=id; if(queue==="local" && !MODES[state.mode]) state.mode="tdm"; break;
@@ -782,6 +813,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(selector) return navigate(controlsRoot(),key,()=>dismissSelector());
     if(key==="Escape") {
       if(rulesOpen) return act("rulesDone");
+      if(signIn) return act("cancelLink");
       if(editing) { editing=false; render(); }
       else if(binding) { binding=null; render(true); }
       else if(screen==="pause"||screen==="respawn") on.resume();
@@ -907,6 +939,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if (screen!=="loading") poll(t);
   }
   function open(name="home") {
+    clearSignIn();
     if(!screen) { window.addEventListener("keydown",keyboard,true); poll.reset(); raf=requestAnimationFrame(pad); }
     clearTimeout(toastTimer); state.status="";
     screen=name; selector=null; editing=rulesOpen=naming=false; asking=0;
@@ -916,13 +949,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     el.hidden=false; render();
   }
   function close() {
+    clearSignIn();
     window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect(); blueprints.disconnect();
     clearTimeout(toastTimer); state.status="";
     screen=null; selector=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview(); muster();
   }
   function update(patch) {
     if(patch.profile) profile=patch.profile;
-    if("user" in patch && patch.user?.handle!==state.user?.handle) {inspected=null;state.syncedAt=null;}
+    if("user" in patch && patch.user?.handle!==state.user?.handle) {clearSignIn();inspected=null;state.syncedAt=null;}
     if(patch.maps) maps=patch.maps;
     if(patch.looks) looks=patch.looks;
     if(patch.queue) queue=patch.queue;

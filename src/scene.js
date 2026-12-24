@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resizeBuffer } from './display.js';
 
 const factories = import.meta.glob('./games/*/index.js');
 export const loadGame = async (id, lobby = false) => {
@@ -94,8 +95,7 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     const dpr = customDraw?.pixelRatio?.(scale, share) ?? scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(width, height, false);
+    resizeBuffer(renderer, width, height, dpr);
     customDraw?.resize?.(width, height, dpr);
   }
   function draw() {

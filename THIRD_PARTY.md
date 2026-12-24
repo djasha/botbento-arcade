@@ -108,6 +108,10 @@ The drivable vehicles (`public/blockzero/tex/vehicles.glb`) are adapted via `scr
 - *(FREE) Lamborghini Terzo Millennio* by [Lambo_SC04](https://sketchfab.com/Lambo_SC04) (`7ad3dffa9d344c3c978eafcc220cb709`, [CC-BY-NC-4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
 - *Hind Attack Helicopter* by [Ashley Aslett](https://sketchfab.com/AshleyAslett) (`bb65bdfde2c54007a52dfbe1d91d930d`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
 
+### Block Zero · Frost Station and Olive Citadel (2K Poly Haven CC0)
+
+Both highland arenas use 2K [Poly Haven](https://polyhaven.com/license) CC0 1.0 surfaces, HDR panoramas, vegetation and equipment (authors: Rob Tuytel, Charlotte Baglioni, Dario Barresi, James Ray Cock, Jenelle van Heerden, Dimitrios Savva, Rico Cilliers, colormass, Sergej Majboroda, Jarod Guest, Serhii Khromov, Amal Kumar, Aron Łyczek and Kuutti Siitonen), sharing the photographed woven linen flag cloth. Full source URLs and adaptations are listed in [public/blockzero/maps/EXTRA_MAPS_CREDITS.md](public/blockzero/maps/EXTRA_MAPS_CREDITS.md).
+
 ### Block Zero · Canyon Outpost and Coastal Meridian
 
 The bridge, towers, galleries, piers, freighter and town were built for these maps. The optimized web pack supplied the following assets. See the field equipment table below for individual credits and source links. The map build downsamples the skies and material maps, simplifies and recolors meshes, separates vehicle parts, and packs textures into WebP atlases.
