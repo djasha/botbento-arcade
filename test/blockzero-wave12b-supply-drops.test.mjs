@@ -10,6 +10,7 @@ import { createEffects } from "../src/games/blockzero/effects.js";
 import { lightRig } from "../src/games/blockzero/world.js";
 import { FpsRoom } from "../worker/fps-room.js";
 import * as wire from "../worker/fps-protocol.js";
+import { cpuNow } from "./support/cpu-clock.mjs";
 
 const map="neorebirth", mode="resurgence", hz=wire.TICK_RATE;
 const roster=Array.from({length:8},(_,id)=>({id,bot:false,name:"Pilot "+id,loadout:{primary:"bx14",secondary:"m9"}}));
@@ -292,13 +293,13 @@ test("100-player Resurgence with authoritative supplies and a receiving client a
     const socket={send(bytes){if (bytes[0]===wire.MSG_S2C_SNAPSHOT) frames++;},close(){}};
     room.connect(socket); room.receive(socket,wire.encodePacket(hello));
     assert.equal(room.players.length,100);
-    const start=performance.now();
+    const start=cpuNow();
     for (let i=0;i<3600 && !room.ended;i++) {
       room.tick(); ticks++;
       if (room.drops.length) active++;
       for (const d of room.drops) if (!Number.isFinite(d.x+d.y+d.z+d.age)) assert.fail("invalid drop");
     }
-    ms+=performance.now()-start;
+    ms+=cpuNow()-start;
     for (const p of room.players) assert.ok(Number.isFinite(p.x+p.y+p.z+p.hp+p.pitch+p.yaw));
   }
   t.diagnostic(`${(ms/ticks).toFixed(5)} ms/tick over ${ticks} ticks, ${active} with drops, ${frames} snapshots`);

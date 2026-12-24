@@ -11,6 +11,7 @@ import { encodeEnter } from "../src/games/blockzero/netcode.js";
 import { FpsRoom } from "../worker/fps-room.js";
 import { LiveRoom } from "../worker/fps-live.js";
 import * as wire from "../worker/fps-protocol.js";
+import { cpuNow } from "./support/cpu-clock.mjs";
 
 const HZ=wire.TICK_RATE, E=wire.EVENTS, TOKEN="a".repeat(32), MANAGED="bz_me_"+"a".repeat(32);
 const settle=()=>new Promise(setImmediate);
@@ -425,7 +426,7 @@ test("100-player Resurgence with people dropping and returning stays under 0.12 
   for (let i=0;i<5400;i++) {
     now+=1000/HZ; if (i%90===0) room.disconnect(s,1006); if (i%90===45) {const next=person(room,back(s.token));assert.ok(next.player);s=next;} s.got.length=0;
     if (i%30===0) room.receive(frame,PING);
-    const start=performance.now(); room.tick(); spent+=performance.now()-start; n++;
+    const start=cpuNow(); room.tick(); spent+=cpuNow()-start; n++;
     if (n===900) {blocks.push(spent/n);spent=n=0;}
   }
   // The first block is still being compiled.

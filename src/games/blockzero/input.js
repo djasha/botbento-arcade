@@ -162,7 +162,8 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
     onDevice?.(next);
   }
   let inspect=false, lastGun=1, wheelAt=-Infinity;
-  function spawn(i) { inspect=false; gun=i; lastGun=i===0?1:0; slot=-1; wheelAt=-Infinity; }
+  /** A new life. Nothing pressed, latched or queued in the last one may act in this one. */
+  function spawn(i) { inspect=false; toggled=taps=vehicle=0; streak=-1; gun=i; lastGun=i===0?1:0; slot=-1; wheelAt=-Infinity; }
   function select(i) { if (i!==gun) lastGun=gun; slot = gun = i; }
   function press(source, action, state) {
     if (state) {

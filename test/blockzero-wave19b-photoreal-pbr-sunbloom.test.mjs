@@ -179,10 +179,12 @@ function notebook() {
 }
 test("in a live view the swap compiles nothing and a map switch frees every scan", async t => {
   const before = Object.fromEntries(["window", "document", "requestAnimationFrame", "__ART_VERSION__"].map(k => [k, globalThis[k]]));
-  const { loadAsync } = THREE.TextureLoader.prototype, asked = [], warn = console.warn; console.warn = () => {};
-  t.after(() => { console.warn = warn; THREE.TextureLoader.prototype.loadAsync = loadAsync; for (const k in before) if (before[k] === undefined) delete globalThis[k]; else globalThis[k] = before[k]; });
-  Object.assign(globalThis, { window: { devicePixelRatio: 1 }, document: { baseURI: "https://arcade.botbento.com/", createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => new Proxy({}, { get: (o, k) => o[k] ?? (() => ({ addColorStop() {}, width: 1 })) }) }) }, requestAnimationFrame: run => setImmediate(run), __ART_VERSION__: "test" });
+  const { loadAsync } = THREE.TextureLoader.prototype, loadModel = GLTFLoader.prototype.loadAsync, asked = [], models = [], warn = console.warn; console.warn = () => {};
+  t.after(() => { console.warn = warn; THREE.TextureLoader.prototype.loadAsync = loadAsync; GLTFLoader.prototype.loadAsync = loadModel; for (const k in before) if (before[k] === undefined) delete globalThis[k]; else globalThis[k] = before[k]; });
+  Object.assign(globalThis, { window: { devicePixelRatio: 1 }, document: { baseURI: "https://arcade.botbento.com/", querySelector: () => null, createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => new Proxy({}, { get: (o, k) => o[k] ?? (() => ({ addColorStop() {}, width: 1 })) }) }) }, requestAnimationFrame: run => setImmediate(run), __ART_VERSION__: "test" });
   THREE.TextureLoader.prototype.loadAsync = async url => { asked.push(url); const t = pixels(); t.image.decode = async () => {}; return t; };
+  // This harbor also streams its ship, which has tests of its own. A missing file must not hold up the scans.
+  GLTFLoader.prototype.loadAsync = async url => { models.push(url); throw new Error("no ship"); };
 
   const { manifest } = mapWorld("coastalmeridian"), seen = [];
   for (let round = 0; round < 2; round++) {
@@ -198,6 +200,7 @@ test("in a live view the swap compiles nothing and a map switch frees every scan
     assert.equal(asked.length, round ? 4 : 0, "the first frame waits for no file");
     await map.details.start();
     assert.equal(asked.length, 4, "decoded files are kept for a rematch");
+    assert.equal(models.length, round + 1, "the ship was asked for beside them");
     for (const name of SCANS) assert.ok(asked.some(url => url.includes(`/blockzero/tex/${name}.webp?v=test`)), name);
     for (let i = 0; i < 90; i++) map.update(1 / 60, camera, 900);
     assert.deepEqual([mix.x, mix.y], [1, 1]);

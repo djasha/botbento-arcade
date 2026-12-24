@@ -167,21 +167,18 @@ test("a player joins a live match as any cyber operator and unknown ids are pull
   }
 });
 
-test("the client blocks its own path with cover from Brig and from Tariq alike", async t => {
-  const wait = async (cond, ms = 1000) => {
-    const end = Date.now() + ms;
-    while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 5));
-  };
+test("the client blocks its own path with cover from Brig and from Tariq alike", { timeout: 30000 }, async t => {
+  // The client reports an event after it has applied it, so these two settle exactly when there is something to look at.
   for (const [id, walls] of [[2, 1], [12, 1], [13, 0]]) {
-    let joined = false, gotAbility = false;
+    const welcome = Promise.withResolvers(), cast = Promise.withResolvers(); let me;
     const net = createFpsNetClient({
       room: privateRoomCode(), map: "depot", operatorId: id,
-      onWelcome() { joined = true; },
-      onEvent(e) { if (e?.type === wire.MSG_S2C_EVENT && e.eventType === wire.EVENT_ABILITY) gotAbility = true; },
+      onWelcome(w) { me = w.playerId; welcome.resolve(); },
+      onEvent(e) { if (e.event === wire.EVENTS.ABILITY_EVENT && e.actor === me) cast.resolve(e.operatorId); },
     });
     t.after(() => net.close());
-    await wait(() => joined); const before = net.collisionMap.boxes.length;
-    assert.ok(net.useAbility()); await wait(() => gotAbility || net.collisionMap.boxes.length - before === walls);
+    await welcome.promise; const before = net.collisionMap.boxes.length;
+    assert.ok(net.useAbility()); assert.equal(await cast.promise, id);
     assert.equal(net.collisionMap.boxes.length - before, walls, "operator " + id);
   }
 });

@@ -722,7 +722,7 @@ const css = `
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000c;
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
   &:has(.telemetry:not([hidden])) :is(.bz-strip,.bz-buy){display:none}
-  &.driving :is(.arsenal,.center,.prompt){display:none}
+  &.driving :is(.arsenal,.center,.prompt>:not(:last-child)){display:none}   /* a notice still gets through */
   & .board,& .telemetry{position:absolute;left:50%;translate:-50% 0;font:1.18em/1.12 var(--num);background:#07121aeb;clip-path:var(--cut);border-left:3px solid currentColor;padding:.55em .8em;letter-spacing:.05em}
   & .board{top:60%;white-space:nowrap;color:var(--mint)}
   & .telemetry{display:grid;bottom:var(--edge);width:min(94%,25em);grid-template-columns:auto 1fr auto;align-items:center;gap:.35em .7em}

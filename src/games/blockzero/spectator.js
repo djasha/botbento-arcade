@@ -22,9 +22,11 @@ export function armLength(collision,origin,dir,distance) {
   return safe;
 }
 export function spectator(collision) {
+  // Metres behind the subject: on foot, in the rover and in the helicopter.
+  const ON_FOOT=3.1, ROVER=7.5, HELI=11;
   const origin=new Vector3(),offset=new Vector3(),free=new Vector3();
   const modes=["1P","3P","Free"];
-  let mode=0, id=null, yaw=0, pitch=0, arm=0, start=true, step=.016;
+  let mode=0, id=null, yaw=0, pitch=0, arm=0, span=ON_FOOT, goal=ON_FOOT, start=true, step=.016;
   function switchTo(p) {
     if (!p || p.id===id) return;
     id=p.id; yaw=p.yaw; pitch=p.pitch-.09; arm=.3; start=true;
@@ -34,8 +36,8 @@ export function spectator(collision) {
     if (mode===2) camera.position.copy(free);
     else {
       origin.set(o.x,o.y+o.height*.78,o.z);
-      const s=Math.sin(yaw),c=Math.cos(yaw),r=3.1*Math.cos(pitch);
-      offset.set(s*r+c*.55,.25-3.1*Math.sin(pitch),c*r-s*.55);
+      const s=Math.sin(yaw),c=Math.cos(yaw),r=span*Math.cos(pitch), side=.55*ON_FOOT/span;
+      offset.set(s*r+c*side,.25-span*Math.sin(pitch),c*r-s*side);
       const distance=offset.length(),max=armLength(collision,origin,offset.normalize(),distance);
       arm=Math.min(max,arm+(max-arm)*(1-Math.exp(-step*10)));
       camera.position.copy(origin).addScaledVector(offset,arm);
@@ -50,6 +52,8 @@ export function spectator(collision) {
     update(p,input,dt) {
       if (!p || !mode) return null;
       step=dt;
+      goal=p.ride ? p.ride.air ? HELI : ROVER : ON_FOOT;
+      span=start ? goal : span+(goal-span)*(1-Math.exp(-dt*5));
       if (start) { free.set(p.x,p.y+p.height-.15,p.z); yaw=p.yaw; pitch=p.pitch-.09; start=false; }
       yaw+=input.look[0]; pitch=Math.max(-1.35,Math.min(1.35,pitch+input.look[1]));
       if (mode===2) {

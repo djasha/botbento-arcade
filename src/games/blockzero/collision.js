@@ -194,35 +194,41 @@ export function createCollision(source, size) {
     return null;
   }
   // Ray against every collider. `glass` and `clip` choose whether those stop it.
-  const hit = { t: 0, nx: 0, ny: 0, nz: 0, index: -1, mat: 0 };
-  function test(i, ox, oy, oz, dx, dy, dz, max) {
-    const rx = ox - cx[i], ry = oy - cy[i], rz = oz - cz[i];
+  // The ray lies in one buffer, `ray`: origin, unit direction and reach. Passing seven fractions from call to call
+  // would cost the engine a heap number each, which a camera that casts twenty rays a frame cannot afford.
+  const hit = { t: .1, nx: .1, ny: .1, nz: .1, index: -1, mat: 0 }, ray = new Float64Array(7);
+  /** Shortens hit.t to collider i when that is closer. */
+  function test(i) {
+    const dx = ray[3], dy = ray[4], dz = ray[5], rx = ray[0] - cx[i], ry = ray[1] - cy[i], rz = ray[2] - cz[i];
     const lx = rx * co[i] - rz * si[i], lz = rx * si[i] + rz * co[i], vx = dx * co[i] - dz * si[i], vz = dx * si[i] + dz * co[i];
-    let a = 0, b = max, axis = -1, sign = 0;
-    const P = [lx, ry, lz], V = [vx, dy, vz], H = [hx[i], hy[i], hz[i]];
+    let a = 0, b = hit.t, axis = -1, sign = 0;
     for (let k = 0; k < 3; k++) {
-      if (Math.abs(V[k]) < 1e-12) { if (Math.abs(P[k]) > H[k]) return -1; continue; }
-      const inv = 1 / V[k]; let t0 = (-H[k] - P[k]) * inv, t1 = (H[k] - P[k]) * inv, s = -1;
+      const p = k === 0 ? lx : k === 1 ? ry : lz, v = k === 0 ? vx : k === 1 ? dy : vz, h = k === 0 ? hx[i] : k === 1 ? hy[i] : hz[i];
+      if (Math.abs(v) < 1e-12) { if (Math.abs(p) > h) return false; continue; }
+      const inv = 1 / v; let t0 = (-h - p) * inv, t1 = (h - p) * inv, s = -1;
       if (t0 > t1) { const q = t0; t0 = t1; t1 = q; s = 1; }
       if (t0 > a) { a = t0; axis = k; sign = s; } if (t1 < b) b = t1;
-      if (a > b) return -1;
+      if (a > b) return false;
     }
     let nx = axis === 0 ? sign : 0, ny = axis === 1 ? sign : 0, nz = axis === 2 ? sign : 0;
     if (kind[i] === 1) {
-      const k = hy[i] / hx[i], f = P[1] - k * P[0], g = V[1] - k * V[0]; // below the slope when f <= 0
+      const k = hy[i] / hx[i], f = ry - k * lx, g = dy - k * vx; // below the slope when f <= 0
       if (f + g * a > 0) {
-        if (g >= 0) return -1;
-        const t = -f / g; if (t > b) return -1;
+        if (g >= 0) return false;
+        const t = -f / g; if (t > b) return false;
         a = t; const l = Math.sqrt(1 + k * k); nx = -k / l; ny = 1 / l; nz = 0; axis = 1;
       }
     }
-    if (axis < 0) return -1; // started inside
+    if (axis < 0 || !(a < hit.t)) return false; // started inside, or no closer
     hit.nx = nx * co[i] + nz * si[i]; hit.ny = ny; hit.nz = -nx * si[i] + nz * co[i];
-    return a;
+    hit.t = a; hit.index = i;
+    return true;
   }
-  function raycast(ox, oy, oz, dx, dy, dz, max = 200, glass = false, clip = false, any = false) {
-    mark++; hit.index = -1; hit.t = max;
-    let nx = 0, ny = 0, nz = 0, c = col(ox), r = row(oz);
+  /** Casts whatever lies in `ray`. True when something is in the way, with the details in `hit`. */
+  function cast(glass = false, clip = false, any = false) {
+    const ox = ray[0], oz = ray[2], dx = ray[3], dz = ray[5];
+    mark++; hit.index = -1; hit.t = ray[6];
+    let c = col(ox), r = row(oz);
     const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
     const ix = Math.abs(dx) > 1e-12 ? 1 / Math.abs(dx) : Infinity, iz = Math.abs(dz) > 1e-12 ? 1 / Math.abs(dz) : Infinity;
     let tx = ix === Infinity ? Infinity : (sx > 0 ? x0 + (c + 1) * CELL - ox : ox - x0 - c * CELL) * ix, tz = iz === Infinity ? Infinity : (sz > 0 ? z0 + (r + 1) * CELL - oz : oz - z0 - r * CELL) * iz;
@@ -231,22 +237,25 @@ export function createCollision(source, size) {
       for (let k = 0; k < cell.length; k++) {
         const i = cell[k]; if (stamp[i] === mark) continue; stamp[i] = mark;
         if (mat[i] === 4 && !glass || mat[i] === 7 && !clip) continue;
-        const t = test(i, ox, oy, oz, dx, dy, dz, hit.t);
-        if (t >= 0 && t < hit.t) { hit.t = t; hit.index = i; nx = hit.nx; ny = hit.ny; nz = hit.nz; if (any) return hit; }
+        if (test(i) && any) return true;
       }
       const next = Math.min(tx, tz);
       if (next > hit.t) break;
       if (tx < tz) { c += sx; tx += CELL * ix; if (c < 0 || c >= w) break; } else { r += sz; tz += CELL * iz; if (r < 0 || r >= d) break; }
     }
-    if (hit.index < 0) return null;
-    hit.nx = nx; hit.ny = ny; hit.nz = nz; hit.mat = mat[hit.index];
-    return hit;
+    if (hit.index < 0) return false;
+    hit.mat = mat[hit.index];
+    return true;
+  }
+  function raycast(ox, oy, oz, dx, dy, dz, max = 200, glass = false, clip = false, any = false) {
+    ray[0] = ox; ray[1] = oy; ray[2] = oz; ray[3] = dx; ray[4] = dy; ray[5] = dz; ray[6] = max;
+    return cast(glass, clip, any) ? hit : null;
   }
   function clear(ax, ay, az, bx, by, bz) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
     return l < 1e-6 || !raycast(ax, ay, az, dx / l, dy / l, dz / l, l, false, false, true);
   }
-  return { count: n, list, inside, ground, ceiling, resolve, depth, shift, move, ledge, raycast, clear, blocked, material: i => mat[i] };
+  return { count: n, list, inside, ground, ceiling, resolve, depth, shift, move, ledge, raycast, ray, cast, hit, clear, blocked, material: i => mat[i] };
 }
 
 // Ray against a vertical capsule (ax,az from y0 to y1). Returns distance or -1.
