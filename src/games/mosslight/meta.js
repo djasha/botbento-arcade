@@ -13,13 +13,12 @@ export const meta = {
   secondaryLabel: "Lanterns",
   action: "Hop",
   alt: "Glow",
-  throttle: "both",
   controls: [
     { keys: "Solo or online", label: "Move with WASD or arrows. Space or J to hop, Shift or K to glow." },
     { keys: "Local P1", label: "WASD to move, F or Space to hop, G or left Shift to glow." },
     { keys: "Local P2", label: "Arrows to move, N to hop, M or right Shift to glow." },
     { keys: "Gamepads", label: "One per player. Left stick or D-pad to move, A to hop, B to glow." },
-    { keys: "Touch", label: "Use the direction buttons, Hop and Glow." },
+    { keys: "Touch", label: "Move with the stick. Tap Hop or hold Glow." },
     { keys: "Hop", label: "Press again in the air to flutter, then hold to glide." },
     { keys: "Glow", label: "Hold near amber crystals as Pip or mint buds as Lumi. Tap as Lumi to turn a mirror." },
     { keys: "Both glow together", label: "Link your lights to open seals and wake relay crystals." },
@@ -30,6 +29,7 @@ export const meta = {
     "500 per lantern lit plus up to 300 for a quick solve, 40 per firefly, 200 per memory stone, 1,500 for finishing a chapter, 10 per second saved, and up to 500 for staying on your feet.",
   coop: {
     kind: "coop",
+    distinctCharacters: true,
     camera: "dynamic-split",
     triggers: "buttons",
     onlineLockstep: true,

@@ -21,6 +21,8 @@ export const targets = {
   bentokitchen: [1500, 5200, 10500],
   turbokart: [3500, 8000, 11000],
   pawsfury: [5000, 14500, 20500],
+  mosslight: [1500, 4500, 8700],
+  starlight: [13000, 17000, 21000],
   lantern: [1600, 2300, 2800],
 };
 

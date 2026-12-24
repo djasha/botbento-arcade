@@ -18,6 +18,8 @@ import { createSimulation as createProvingRun } from "./games/blockzero/proving.
 import { createSimulation as kitchen } from "./games/bentokitchen/sim.js";
 import { createRace as kart } from "./games/turbokart/sim.js";
 import { createSimulation as brawl } from "./games/pawsfury/sim.js";
+import { createSimulation as mosslight } from "./games/mosslight/sim.js";
+import { createSimulation as starlight } from "./games/starlight/sim.js";
 
 export function createSimulation({ game, seed, difficulty, picks }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
@@ -26,6 +28,8 @@ export function createSimulation({ game, seed, difficulty, picks }, finish) {
     case "bentokitchen": return kitchen({ ...config, options });
     case "turbokart": return kart({ ...config, options });
     case "pawsfury": return brawl({ ...config, options });
+    case "mosslight": return mosslight({ ...config, options });
+    case "starlight": return starlight({ ...config, ...options });
     case "sunspire": return createStory(config);
     case "ironveil": return createDuel(config);
     case "ironroad": return createIronroadRace(config);

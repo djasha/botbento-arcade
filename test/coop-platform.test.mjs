@@ -529,3 +529,16 @@ test("120 Hz cadence survives missed frames without alternating resolution targe
   assert.equal(recovery.at(-1), 1);
   assert.ok(recovery.every((s, i) => !i || recovery[i - 1] < s));
 });
+
+test("Mosslight always pairs Pip with Lumi, including a late join and a seat swap", async t => {
+  const coop = coopConfig(collection.find(g => g.id === "mosslight"));
+  assert.equal(coopOptions(coop, { character: "lumi", partner: "lumi" }).partner, "pip");
+  const { match, sockets, send } = room(t);
+  await match.join("mosslight", "standard");
+  send(sockets[0], { type: "pick", character: "lumi" });
+  await match.join("mosslight", "standard");
+  assert.deepEqual(sockets[0].out.at(-1).picks, { 1: "lumi", 2: "pip" });
+  send(sockets[1], { type: "pick", character: "lumi" });
+  send(sockets[0], { type: "start" });
+  assert.deepEqual(sockets[1].out.at(-1).picks, ["pip", "lumi"]);
+});

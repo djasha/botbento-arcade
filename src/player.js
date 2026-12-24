@@ -47,8 +47,10 @@ export async function run(edition, entry = {mode:"menu"}){
         </div>
         <div class="tools">${portable?"":iconBtn("star","Favorite game","fav-game")}${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
-      <div id="progress" hidden><i></i></div><div id="hint" hidden></div>
-      <div id="rivals" hidden></div>
+      <div id="progress" hidden><i></i></div>
+      ${coop?.twoOnly ? '<div class="coop-rail">' : ""}
+      <div id="rivals" hidden></div><div id="hint" hidden></div>
+      ${coop?.twoOnly ? "</div>" : ""}
       <div id="overlay">${splash}</div>
       <div id="pad" hidden>
         ${g.id==="sunspire"||coop?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
@@ -155,7 +157,10 @@ export async function run(edition, entry = {mode:"menu"}){
       const slot=Number(pill.dataset.seat), index=input.padIndex(slot);
       const connected=index>=0&&index<count;
       pill.dataset.connected=String(connected);
-      pill.textContent="P"+(slot+1)+(connected?" 🎮 "+(index+1)+" / ":" · ")+(slot?"Arrows + N/M":"WASD + F/G");
+      const keys=slot?"Arrows + N/M":"WASD + F/G";
+      const pad=connected?"Pad "+(index+1):"Keys";
+      pill.textContent="P"+(slot+1)+" · "+(pill.closest(".coop-rail")?pad:(connected?pad+" / ":"")+keys);
+      pill.title=keys;
     }
   }
   function feel(kind){
@@ -276,6 +281,7 @@ export async function run(edition, entry = {mode:"menu"}){
           picks.characterChosen=true;
           if(picks.partner===value)picks.partner=picks.character;
         }
+        if(coop.distinctCharacters&&field==="partner"&&value===picks.character)picks.character=picks.partner;
         picks[field]=value;
         paintPicks(picks);
         buildGame();

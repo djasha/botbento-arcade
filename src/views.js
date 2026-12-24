@@ -10,9 +10,10 @@ import { shots } from "./shots.js";
 import { notes, latest, added, runLength } from "./notes.js";
 import { targets, tiers } from "./medals.js";
 import { aura } from "./auras.js";
+import { coopConfig } from "./coop.js";
 
 // The strongest key art gets the wide tiles.
-const order = ["blockzero", "bentokitchen", "ironroad", "coastline", "turbokart", "pawsfury", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
+const order = ["blockzero", "bentokitchen", "mosslight", "turbokart", "starlight", "pawsfury", "ironroad", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
 export const library = [...titles].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 export const gameOf = id => titles.find(g => g.id === id);
 export const pageLink = id => "./games/" + id;
@@ -242,7 +243,7 @@ const related = g => {
 export function gamePage(g, { awards = [] } = {}) {
   const pictures = shots[g.id], log = notes[g.id], at = library.indexOf(g);
   const before = library[(at || library.length) - 1], after = library[(at + 1) % library.length];
-  const multi = hasMultiplayer(g), [length, how = "On Standard"] = [runLength[g.id]].flat();
+  const multi = hasMultiplayer(g), twoOnly = coopConfig(g)?.twoOnly, [length, how = "On Standard"] = [runLength[g.id]].flat();
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
   const stat = (id, name, value, note = "") => `<div data-stat="${id}"><dt>${name}</dt><dd>${value}</dd><dd class="note">${note}</dd></div>`;
   return `${glow(g)}${header()}<div class="wrap" data-game-page="${g.id}">
@@ -277,7 +278,7 @@ export function gamePage(g, { awards = [] } = {}) {
       <section class="panel" id="medals"><div class="panel-head"><h2>Medals</h2></div><ul class="medal-list">${medalRows(g.id)}</ul></section>
       ${awards.length ? `<section class="panel" id="awards"><div class="panel-head"><h2>Career</h2><small data-awards>0 of ${awards.length}</small></div><ul class="awards" tabindex="0" aria-label="Career achievements">${awards.map(a => `<li data-count="${esc(a.stat)}" data-goal="${a.goal}">${icon("star", 15)}<span><b>${esc(a.name)}</b><small>${esc(a.note)}</small></span></li>`).join("")}</ul></section>` : ""}
       <section class="panel facts"><div class="panel-head"><h2>Details</h2></div><dl>
-        ${fact("Players", g.id === "blockzero" ? "Solo, private matches and servers" : multi ? "Solo, or up to 4 in a room" : "Solo")}
+        ${fact("Players", g.id === "blockzero" ? "Solo, private matches and servers" : twoOnly ? "Solo or two players, local or online" : multi ? "Solo, or up to 4 in a room" : "Solo")}
         ${fact("Released", day(added(g.id)))}${fact("Updated", day(log[0].date))}
         ${fact("Made with", esc(g.models.join(" and ")))}${fact("License", "MIT, open source")}</dl></section>
     </aside></div>
@@ -285,7 +286,8 @@ export function gamePage(g, { awards = [] } = {}) {
       <button type="button" class="part" data-model="${g.id}"><span class="model-art">${modelArt(g.id)}</span><span><h2>${esc(g.assetName)}</h2><p>${esc(g.assetDescription)}</p><b class="link">View in 3D</b></span></button>
       <div class="part make"><h2>Make your own ${nameOf(g)}</h2><p>${multi ? "Pick a finish and a difficulty, or give the whole project to your bot." : "Draw a garden of your own and send it as a puzzle."}</p>
         <div class="actions"><button type="button" class="button ink" data-remix>${action("mix", multi ? "Remix" : "Create a garden")}</button>${multi ? '<button type="button" class="button plain" data-bot>Invite a bot</button>' : ""}
-          <a class="button plain" ${blank} href="${esc(g.source)}">Source</a><a class="button plain" href="./offline/${g.id}.html" download>Offline copy</a></div></div>
+          <a class="button plain" ${blank} href="${esc(g.source)}">Source</a><a class="button plain" href="./offline/${g.id}.html" download>Offline copy</a>
+          ${twoOnly ? `<a class="button plain" href="./artifacts/${g.id}.zip" download>Game + model ZIP</a>` : ""}</div></div>
     </section>
     <section aria-labelledby="more-title"><h2 id="more-title">More games</h2><div class="rail four">${related(g).map(x => tile(x)).join("")}</div></section>
     ${footer}</div>${tabs}`;

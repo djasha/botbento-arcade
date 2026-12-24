@@ -4,6 +4,7 @@ const n = (date, title, text) => ({ date, title, text });
 
 // These arrived for every game at once.
 const everywhere = [
+  n("2026-12-25", "Five new 3D games for two", "Share a keyboard, plug in two controllers or invite a friend online. Cook in Bento Kitchen Rush, explore Mosslight, race in Turbo Bento Kart, style a show in Starlight Runway or brawl in Paws & Fury."),
   n("2026-12-24", "A page of its own", "Screenshots, medals, high scores and your play time now live together here."),
   n("2026-12-15", "Favorites and sign-in", "Star a game to keep it close, connect BotBento and invite a bot to play."),
 ];
@@ -75,6 +76,8 @@ const own = {
   bentokitchen: [n("2026-12-25", "Open for service", "Cook together at Harbor Stall, aboard the Bamboo Express and under the Night Market lanterns.")],
   turbokart: [n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
   pawsfury: [n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
+  mosslight: [n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
+  starlight: [n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],
   lantern: [
     n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
     n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
@@ -94,6 +97,7 @@ export const latest = () => Object.entries(own)
 // How long one Standard run takes, from full runs by the pace bot.
 export const runLength = {
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
+  mosslight: ["3 chapters", "Choose a starting point"], starlight: ["3–4 min", "Three rounds"],
   bentokitchen: "2 min", turbokart: ["3 laps", "Team Cup"], pawsfury: ["4 waves", "Plus a boss"],
   sunspire: "1 min", ironveil: ["Best of 3", "Short rounds"], ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: ["2 min", "Ranked run"], lantern: ["No clock", "At your pace"],
 };

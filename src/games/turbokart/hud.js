@@ -317,7 +317,7 @@ export function shellEdges(canvas) {
     edges.top = edges.bottom = 0;
     for (const id of ["stats", "progress", "rivals", "audio", "pad"]) {
       const box = stage.querySelector("#" + id)?.getBoundingClientRect();
-      if (!box?.height) continue;
+      if (!box?.height || box.top >= frame.bottom) continue;
       if (id === "pad") edges.bottom = Math.max(0, frame.bottom - box.top);
       else edges.top = Math.max(edges.top, box.bottom - frame.top);
     }

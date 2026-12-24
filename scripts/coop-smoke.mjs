@@ -90,7 +90,19 @@ try {
     await page.waitForSelector("#rivals [data-connected=true]");
     await page.keyboard.down("f");
     await page.keyboard.down("m");
-    await page.waitForFunction(() => document.querySelector("#progress i").style.transform !== "scaleX(0)");
+    // The first lantern takes a puzzle to light. Its opening chapter card
+    // appears on the first simulated frame, before progress leaves zero.
+    if (game.id === "mosslight") await page.waitForSelector("[data-mosslight] #card.on");
+    else await page.waitForFunction(() => document.querySelector("#progress i").style.transform !== "scaleX(0)");
+    for (const [width, height] of [[1100, 720], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const world = await page.locator("#world").boundingBox();
+      for (const element of ["#rivals", "#hint"]) {
+        const box = await page.locator(element).boundingBox();
+        if (box) assert.ok(box.y >= world.y + world.height && box.y + box.height <= height,
+          game.id + " " + element + " must fit below the canvas at " + width);
+      }
+    }
     console.log(game.id, "local", await page.locator("#rivals").innerText());
     await page.close();
   }

@@ -93,7 +93,9 @@ export class Match {
       start: 0, stamp: 0, progress: 0, finished: false,
       viewStamp: 0, viewTicks: 0, sync: false, practice,
       pvp: false, pvpWin: 0, pvpCount: 0, pvpTick: 0,
-      ...(coop ? { character: character(coop, null, number), ...roomPicks(coop, current[0]) } : {}),
+      ...(coop ? { character: coop.distinctCharacters && current.length
+        ? coop.characters.find(c => c.id !== current[0].character).id
+        : character(coop, null, number), ...roomPicks(coop, current[0]) } : {}),
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
     this.tell(server, { type: "welcome", number, practiceAvailable: !coop?.twoOnly });
@@ -174,8 +176,12 @@ export class Match {
         const changed = Object.keys(shared).length > 0;
         if (!personal && !changed) return;
         for (const s of players) {
-          if (s !== socket && !changed) continue;
-          s.serializeAttachment({ ...s.deserializeAttachment(), ...shared, ...(s === socket && personal ? { character: id } : {}) });
+          const seat = s.deserializeAttachment();
+          const swap = personal && coop.distinctCharacters && seat.character === id;
+          if (s !== socket && !changed && !swap) continue;
+          if (swap) seat.character = p.character;
+          if (s === socket && personal) seat.character = id;
+          s.serializeAttachment({ ...seat, ...shared });
         }
         this.roster();
         return;

@@ -20,7 +20,7 @@ for (const name of ["iris", "iris-six"]) {
 }
 // Textures, skies, scanned props, rigs and motion clips streamed by the games
 // that ship art. Flat file names only, so no path can leave the folder.
-export const coopModels = { bentokitchen: "chef.glb", turbokart: "pepper.glb", pawsfury: "sculpts.glb" };
+export const coopModels = { bentokitchen: "chef.glb", turbokart: "pepper.glb", pawsfury: "sculpts.glb", mosslight: "props.glb", starlight: "cast.glb" };
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", ...Object.keys(coopModels)];
 const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9][a-zA-Z0-9_-]{0,39}\\.(jpg|webp|hdr|glb|json)$");
 // Exactly one leaf in a pack. Never decode or forward encoded separators.
@@ -42,6 +42,7 @@ const mime = (name, games) => {
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
+    if (coopModels[id] && name === "artifacts/" + id + ".zip") return "application/zip";
     if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp" || name === "covers/" + id + "-art.webp" ||
         name === "covers/card/" + id + ".webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
   }

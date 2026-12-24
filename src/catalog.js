@@ -17,6 +17,8 @@ import { meta as block } from "./games/blockzero/meta.js";
 import { meta as bentokitchen } from "./games/bentokitchen/meta.js";
 import { meta as turbokart } from "./games/turbokart/meta.js";
 import { meta as pawsfury } from "./games/pawsfury/meta.js";
+import { meta as mosslight } from "./games/mosslight/meta.js";
+import { meta as starlight } from "./games/starlight/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
@@ -35,6 +37,8 @@ export const collection = [
   [bentokitchen, "bentokitchen", "Cooking", "Persimmon", "Run a bento stall with a friend."],
   [turbokart, "turbokart", "Kart racing", "Pepper red", "Drift for a Team Cup or race head-to-head."],
   [pawsfury, "pawsfury", "Brawler", "Fire orange", "Fight a clockwork army or duel a friend."],
+  [mosslight, "mosslight", "Puzzle adventure", "Lantern gold", "Link two lanterns to wake a stone giant."],
+  [starlight, "starlight", "Fashion & rhythm", "Runway pink", "Tailor two looks and strike a pose on the beat."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

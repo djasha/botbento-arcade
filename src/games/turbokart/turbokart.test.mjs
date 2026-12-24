@@ -887,6 +887,8 @@ test("the overlay reads how far the shell reaches into the canvas", () => {
   assert.equal(reads, once, "layout is not read every frame");
   for (let i = 0; i < 60; i++) edges(1440, 810);
   assert.equal(edges(1440, 810).top, 137);
+  boxes["#rivals"] = [820, 850];
+  assert.equal(edges(1100, 810).top, 112, "a controller rail below the canvas does not push the HUD down");
   boxes["#pad"] = [0, 0];
   assert.equal(edges(900, 810).bottom, 0, "a resize reads at once");
   assert.deepEqual({ ...shellEdges(undefined)(800, 600) }, { top: 0, bottom: 0 });

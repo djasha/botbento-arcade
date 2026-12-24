@@ -17,10 +17,12 @@ import { pilot as ironroadInput } from "./games/ironroad/sim.js";
 import { botPolicy as siegeInput } from "./games/wreckforge/sim.js";
 import { botPolicy as apexInput } from "./games/apexgt/sim.js";
 import { botPolicy as blockInput } from "./games/blockzero/proving.js";
+import { botPolicy as stylistInput } from "./games/starlight/sim.js";
 
 export function driver({ game, difficulty }, sim, persona) {
   const { gate, buoy } = skills[difficulty];
-  const reaction=persona?.weights.reaction ?? skills[difficulty].reaction;
+  // The lantern sprites need a second jump inside a short flutter window.
+  const reaction = Math.min(game === "mosslight" ? 9 : Infinity, persona?.weights.reaction ?? skills[difficulty].reaction);
   const easy = persona ? persona.traits.riskTolerance<.25 : difficulty === "relaxed";
   const fast = persona ? persona.traits.riskTolerance>.75 : difficulty === "expert";
   let lane = 0, buttons = {};
@@ -45,6 +47,7 @@ export function driver({ game, difficulty }, sim, persona) {
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "starlight": return stylistInput(s, easy ? .25 : fast ? 1 : .6);
       case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
       case "ironveil": return duelInput(s, persona?.traits.aggression ?? 0.6, false);
       case "ironroad": return ironroadInput(s, { easy, fast });

@@ -1,6 +1,8 @@
 // Generate public downloads before Vite copies public/ into the release.
 // All inputs are explicit. Never archive the entire checkout or node_modules.
 import { titles } from "../src/catalog.js";
+import { coopConfig } from "../src/coop.js";
+import { zipSync } from "three/addons/libs/fflate.module.js";
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -195,6 +197,14 @@ export async function exportAsset(id) {
   }
 }
 
+// One playable edition and its editable model, never the whole checkout.
+export function portableZip(id, files, model, html) {
+  return zipSync({
+    [id + ".html"]: html, [id + ".glb"]: model,
+    LICENSE: files.LICENSE, "THIRD_PARTY.md": files["THIRD_PARTY.md"],
+  }, { level: 6, mtime: new Date(2000, 0, 1) });
+}
+
 export async function createManifest(files, assets, playable) {
   const pkg = JSON.parse(files["package.json"]);
   const lock = JSON.parse(files["package-lock.json"]);
@@ -218,12 +228,14 @@ export async function createManifest(files, assets, playable) {
     assert(meta.controls?.length && /^#[\da-f]{6}$/i.test(meta.accent), id + ": incomplete controls or accent");
     const { bytes, geometry } = assets[id];
     const folder = gameFolder(id);
+    const twoOnly = coopConfig({ id, ...meta })?.twoOnly;
     games.push({
       ...meta, id, play: "?game=" + id, sharePath: id + ".html", cover: "covers/" + id + ".webp",
       offline: { url: "offline/" + id + ".html", mediaType:"text/html", mode:"solo", ...digest(playable[id]) },
+      ...(twoOnly && { bundle: { url: "artifacts/" + id + ".zip", mediaType: "application/zip", ...digest(portableZip(id, files, bytes, playable[id])) } }),
       features: id==="lantern"
         ? {saves:"local",publicScores:"automatic",touch:true,editor:true,offlineExport:"html",room:"solo"}
-        : { saves:"local", rivals:"adaptive", publicScores:"automatic", touch:true, offlineExport:"html", room:"2–4 players", spectators:8 },
+        : { saves:"local", rivals:"adaptive", publicScores:"automatic", touch:true, offlineExport:"html", room:twoOnly ? "2 players" : "2–4 players", spectators:8 },
       project: projectURL(id), source: repository + "/tree/main/" + folder,
       stack, license: pkg.license,
       customize: id==="lantern"?"Use Create in the game to draw new paths. Pick a setting and island size and share the resulting link. Edit src/lantern/board.js for game rules.":"Open " + folder + "/meta.js to change the default accent. Edit the game in " + folder + " and run npm run dev.",
@@ -267,6 +279,7 @@ async function pack() {
   for (const game of manifest.games) {
     await writeFile(resolve(root,"public",game.offline.url),playable[game.id]);
     await writeFile(resolve(root, "public", game.asset.url), assets[game.id].bytes);
+    if (game.bundle) await writeFile(resolve(root, "public", game.bundle.url), portableZip(game.id, files, assets[game.id].bytes, playable[game.id]));
     console.log(game.title, game.asset.bytes, "bytes,", game.asset.triangles, "triangles");
   }
   await writeFile(resolve(root, "public/artifacts/manifest.json"), JSON.stringify(manifest, null, 2) + "\n");

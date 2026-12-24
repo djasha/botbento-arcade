@@ -103,7 +103,7 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
 
 test("every texture, sky, prop, rig and motion clip a game ships is served with its type", async () => {
   const types={jpg:"image/jpeg",webp:"image/webp",hdr:"application/octet-stream",glb:"model/gltf-binary",json:"application/json",opus:"audio/ogg",mp3:"audio/mpeg",wav:"audio/wav",woff2:"font/woff2",md:"text/plain"};
-  assert.deepEqual(artGames,["ironveil","ironroad","wreckforge","apexgt","blockzero","bentokitchen","turbokart","pawsfury"]);
+  assert.deepEqual(artGames,["ironveil","ironroad","wreckforge","apexgt","blockzero","bentokitchen","turbokart","pawsfury","mosslight","starlight"]);
   // A new game with a folder in public/ has to be added to the Worker too.
   const shared=new Set(["artifacts","covers","library","models","offline","releases","shots","sources"]);
   const folders=(await readdir(new URL("../public/",import.meta.url),{withFileTypes:true})).filter(x=>x.isDirectory()&&!shared.has(x.name)).map(x=>x.name);

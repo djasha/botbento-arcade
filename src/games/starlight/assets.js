@@ -1,8 +1,8 @@
 // Downloads and prepares the baked set once per visit. Node and the single-file
 // offline edition get null here and use the generated stand-ins in models.js and world.js.
 import * as T from "three";
-import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { REST } from "./models.js";
 import { artPack, offline } from "../../art.js";
 
 const SETS = ["marble", "parquet", "velvet", "plaster", "terrazzo"], WEAVES = ["satin", "jacquard", "wool", "leather"];
@@ -36,8 +36,8 @@ function plain(mesh, rest) {
 
 // Keep authored vertices, UVs, skin weights and paint. Only thin the index buffer,
 // once at load. Tight error bounds protect faces and garment seams in close-ups.
-function simplify(g, ratio, error, foliage = false) {
-  if (!MeshoptSimplifier.supported || !g.index || g.index.count < 3000) return;
+function queueMesh(jobs, g, ratio, error, foliage = false) {
+  if (!g.index || g.index.count < 3000 || jobs.has(g)) return;
   const a = g.attributes.position;
   let positions = a.array;
   if (a.isInterleavedBufferAttribute || !(positions instanceof Float32Array)) {
@@ -47,16 +47,29 @@ function simplify(g, ratio, error, foliage = false) {
     }
   }
   const target = Math.floor(g.index.count * ratio / 3) * 3;
-  // The olive trees have disconnected leaves. Collapse subpixel foliage as
-  // clusters instead of preserving every individual leaf boundary.
-  const [indices] = foliage
-    ? MeshoptSimplifier.simplifySloppy(g.index.array, positions, 3, null, target, .03)
-    : MeshoptSimplifier.simplify(g.index.array, positions, 3, target, error);
-  g.setIndex(new T.BufferAttribute(indices, 1));
+  jobs.set(g, { indices: g.index.array, positions, target, error, foliage });
+}
+
+async function optimize(jobs) {
+  if (!jobs.size || typeof Worker === "undefined") return;
+  const worker = new Worker(new URL("./simplify.worker.js", import.meta.url), { type: "module" });
+  try {
+    const results = await new Promise(resolve => {
+      worker.onmessage = event => resolve(event.data);
+      worker.onerror = () => resolve(null);
+      worker.postMessage([...jobs.values()]);
+    });
+    if (results) {
+      let i = 0;
+      for (const geometry of jobs.keys()) geometry.setIndex(new T.BufferAttribute(results[i++], 1));
+    }
+  } finally {
+    worker.terminate();
+  }
 }
 
 async function load() {
-  const pack = artPack("./starlight/"), { REST } = await import("./models.js"), figure = {}, textures = pack.textures;
+  const pack = artPack("./starlight/"), figure = {}, textures = pack.textures;
   const people = ({ scene }) => scene.traverse((o) => { if (o.isSkinnedMesh) figure[o.name] = plain(o, REST); });
   const set = ({ scene }) => {
     scene.updateMatrixWorld(true);
@@ -76,13 +89,14 @@ async function load() {
     ...SETS.map(s => tile(s + "_diff", true)), ...["marble", "parquet", "terrazzo"].map(s => tile(s + "_nor", false)), ...WEAVES.map((w) => tile(w + "_nor", false)),
     ...VENUES.map(async (v) => { const t = await new HDRLoader().loadAsync(pack.url(SKY[v] + ".hdr")); t.mapping = T.EquirectangularReflectionMapping; hdr[v] = t; }),
   ]);
-  await MeshoptSimplifier.ready;
+  const jobs = new Map();
   for (const [name, g] of Object.entries(figure)) {
-    if (name.startsWith("guest")) simplify(g, .25, .035);
-    else if (!name.endsWith("_head")) simplify(g, .55, .003);
+    if (name.startsWith("guest")) queueMesh(jobs, g, .25, .035);
+    else if (!name.endsWith("_head")) queueMesh(jobs, g, .55, .003);
   }
   for (const [name, prop] of Object.entries(pack.props)) {
-    for (const part of prop.parts) simplify(part.geometry, name === "olive" ? .12 : .28, .012, name === "olive");
+    for (const part of prop.parts) queueMesh(jobs, part.geometry, name === "olive" ? .12 : .28, .012, name === "olive");
   }
+  await optimize(jobs);
   return cache = { ...pack, figure, hdr };
 }

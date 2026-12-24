@@ -6,7 +6,7 @@ export function picker(coop, lobby = false) {
   function row(field, label, choices) {
     if (!choices.length) return "";
     return `<div class="duel-pick-row" data-field="${field}"><span class="duel-pick-label">${label}</span>${choices.map(c =>
-      `<button type="button" class="duel-chip" data-choice="${esc(c.id)}" aria-pressed="false">${/^#[a-f0-9]{6}$/i.test(c.accent) ? `<i style="background:${c.accent}"></i>` : ""}${esc((c.name ?? c.label ?? c.id).split(" · ")[0])}</button>`
+      `<button type="button" class="duel-chip" data-choice="${esc(c.id)}" aria-pressed="false">${/^#[a-f0-9]{6}$/i.test(c.accent) ? `<i style="background:${c.accent}"></i>` : ""}${esc(field === "stage" ? c.name ?? c.label ?? c.id : (c.name ?? c.label ?? c.id).split(" · ")[0])}</button>`
     ).join("")}</div>`;
   }
   const rows = row("character", lobby ? "Character" : "P1", coop.characters)

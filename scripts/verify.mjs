@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
+import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { coopModels, artGames, serveSite, siteOrigin } from "../worker/site.js";
 import { esc } from "../src/releases.js";
 import { shots } from "../src/shots.js";
@@ -231,6 +232,13 @@ async function verify() {
     const geometry = await inspectGlb(bytes, id);
     assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
     assets[id] = { bytes, geometry };
+    if (coopModels[id]) {
+      const zip = output(localPath(game.bundle.url, mount));
+      assert.equal(digest(zip).sha256, game.bundle.sha256, "Stale portable ZIP: " + id);
+      const entries = unzipSync(zip);
+      assert.deepEqual(Object.keys(entries).sort(), ["LICENSE", "THIRD_PARTY.md", id + ".glb", id + ".html"].sort());
+      assert(bytes.equals(entries[id + ".glb"]) && portable.equals(entries[id + ".html"]), "Mismatched ZIP: " + id);
+    }
   }
   const expected = await createManifest(inputs, assets, playable);
   assert.deepEqual(manifest, expected, "Manifest has stale metadata, links, versions or asset counts");

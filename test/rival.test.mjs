@@ -31,7 +31,7 @@ function challenger(id) {
   function submit(input) {
     if (!result) sim.update(1 / 60, record(log, input));
   }
-  if (["bentokitchen", "turbokart", "pawsfury"].includes(id)) {
+  if (["bentokitchen", "turbokart", "pawsfury", "mosslight", "starlight"].includes(id)) {
     const quick = driver(log, sim, { weights: { reaction: 4 }, traits: { riskTolerance: .8 } });
     while (!result && log.ticks < MAX_TICKS) submit(quick(log.ticks));
   } else if (id === "coastline") {
@@ -137,7 +137,9 @@ for (const { id } of collection) {
       assert.equal(bot.source, "bot");
       assert.deepEqual(bot.snapshot(), initial);
       const first = bot.step();
-      assert.ok(first.progress > 0);
+      // Mosslight advances by lit lanterns, with no distance credit before the first one.
+      if (id === "mosslight") assert.equal(first.progress, 0);
+      else assert.ok(first.progress > 0);
       assert.deepEqual(bot.reset(), initial);
       assert.equal(bot.exportReplay().ticks, 0);
       const final = complete(bot);

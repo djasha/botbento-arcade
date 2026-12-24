@@ -321,6 +321,8 @@ export function createSimulation({ seed = 1, difficulty = "standard", coopMode =
       n = botPolicy(s, level.skill, p.slot, bots[p.slot]);
       n.pressed = n.action && !p.a; n.altPressed = n.alt && !p.b;
     }
+    // Sparse replay input (including an idle {}) has neutral axes.
+    if (n.x == null || n.y == null) n = { ...none, ...n };
     p.a = !!n.action; p.b = !!n.alt;
     return n;
   }

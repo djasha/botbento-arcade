@@ -16,7 +16,7 @@ export const meta = {
   alt: "Drift",
   throttle: "both",
   controls: [
-    { keys: "WASD / Arrows · Left stick", label: "Steer, accelerate and brake. RT and LT also work as pedals." },
+    { keys: "WASD / Arrows ↑ ↓ · Left stick", label: "Steer left or right. Use up to accelerate and down to brake. RT and LT also work as pedals." },
     { keys: "Space / F / N · A", label: "Use your item." },
     { keys: "Shift / G / M · B", label: "Hop, then hold it through a turn to drift. Let go on blue, orange or rainbow sparks for turbo." },
     { keys: "2P keyboard", label: "P1 uses WASD + F/G. P2 uses arrows + N/M." },

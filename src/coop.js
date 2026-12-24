@@ -24,7 +24,7 @@ export function coopOptions(coop, picks = {}) {
   const { characters, stages, modes } = coop;
   const index = Math.max(0, characters.findIndex(c => c.id === picks.character));
   const character = characters[index]?.id;
-  const partner = characters.find(c => c.id === (picks.partner ?? picks.opponent))?.id
+  const partner = characters.find(c => c.id === (picks.partner ?? picks.opponent) && (!coop.distinctCharacters || c.id !== character))?.id
     ?? characters[index + 1]?.id ?? characters[0]?.id;
   const stageId = stages.find(s => s.id === (picks.stageId ?? picks.stage ?? picks.environment))?.id ?? stages[0]?.id;
   return {

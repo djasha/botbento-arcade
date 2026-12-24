@@ -88,7 +88,13 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     update(s, project, mode, tick = s.t) {
       const on = mode === "play" || mode === "paused"; set(el, "hidden", !on || s.phase === "ended"); if (reducedMotion && until && performance.now() >= until) { until = 0; n.say.classList.remove("go"); } if (!on) return; const th = THEMES[s.themes[s.round]], left = Math.max(0, LENGTH[s.phase] - s.t), back = s.phase === "atelier", show = s.phase === "catwalk", end = s.phase === "judging";
       // Clear whatever bar the shell shows above us, measured now and then.
-      if (performance.now() - dropAt > 900) { dropAt = performance.now(); const bar = parent.querySelector(".hudtop,.scorebar")?.getBoundingClientRect(), top = parent.getBoundingClientRect().top, wide = parent.clientWidth, v = (bar && bar.height && wide < 1100 ? Math.max(4, bar.bottom - top - 6) : 2) + "px"; if (v !== drop) el.style.setProperty("--drop", drop = v); }
+      if (!drop || performance.now() - dropAt > 900) {
+        dropAt = performance.now();
+        const top = parent.getBoundingClientRect().top;
+        const edge = selector => parent.querySelector(selector)?.getBoundingClientRect().bottom ?? top;
+        const v = Math.max(2, Math.max(edge(".hudtop,.scorebar"), edge("#progress"), edge("#audio")) - top - 4) + "px";
+        if (v !== drop) el.style.setProperty("--drop", drop = v);
+      }
       set(n.brief, "hidden", !back); set(n.back, "hidden", !back); set(n.show, "hidden", !show); set(n.judges, "hidden", !end);
       if (themeKey !== th) { themeKey = th; n.title.textContent = `${th.name}, look ${s.round + 1} of ${ROUNDS}`; n.recipe.innerHTML = th.bases.map(icon).join("") + "<em></em>" + th.dyes.map((d) => `<i style="background:${DYES[d].hex}"></i>`).join("") + "<em></em>" + SLOTS.map((k) => icon(th.wants[k])).join(""); }
       const sec = back ? Math.ceil(left / 60) : 45;
