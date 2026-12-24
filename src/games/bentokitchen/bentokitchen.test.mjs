@@ -1555,6 +1555,7 @@ test("one saved kitchen continues in solo, on a shared screen and online, and on
     assert.equal(box.map.get(KEY), text, "a guest never writes");
     host.game.update(1 / 60, one, two);
     host.game.render(1 / 60, "play", 1);
+    if (f < 300) assert.deepEqual(host.game.inspect(), guest.game.inspect(), "online tick " + (f + 1));
   }
   assert.deepEqual(host.game.inspect(), guest.game.inspect());
   assert.equal(host.game.inspect().camp.day, saved.day);

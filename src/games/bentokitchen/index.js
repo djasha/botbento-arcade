@@ -47,13 +47,14 @@ export function createGame({
   const { state } = sim;
   const grand = isBistro(state.stageId),
     keys = createKeys(live && !shared ? undefined : null);
-  // Until the link completes, show the saved bistro instead of an empty stall.
-  const preview = () => grand && host && !shared && stored && sim.load(stored);
+  // Only solo can preview a private save. Both online seats must start with
+  // the same stall until the host's campaign arrives through lockstep input.
+  const online = options.coopMode === "online2p";
+  const preview = () => grand && host && !shared && !online && stored && sim.load(stored);
   preview();
   // The chosen accent dresses the player's own chef: seat one here and on a
   // shared screen, and whichever seat this device holds in an online room.
-  const online = options.coopMode === "online2p",
-    mine = online && options.localSlot === 1 ? 1 : 0;
+  const mine = online && options.localSlot === 1 ? 1 : 0;
   const custom = /^#[\da-f]{6}$/i.test(options.accent ?? "") && options.accent.toLowerCase() !== meta.accent;
   const players = [options.character, options.partner ?? options.opponent].map((id, i) => {
     const entry = meta.coop.characters.find((c) => c.id === id) ?? meta.coop.characters[i];
