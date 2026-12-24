@@ -267,10 +267,12 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
     };
     if (mobile) {
       try {
-        await show([{...cast[1],look:3},cast[2]]);
-        await page.waitForFunction(()=>models().batches[1]?.looks.length===2);
+        // Both initial outfits must be in the field pack. Look 6 belongs to
+        // the street pack, which is deliberately held until after the swap.
+        await show([{...cast[1],look:3},{...cast[2],look:4}]);
+        await page.waitForFunction(()=>models().batches[1]?.looks.join()==="3,4");
         await show(cast.slice(1,3));
-        assert.equal((await page.evaluate(()=>models())).batches[1].looks.length,2);
+        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3,4]);
       } finally { gate.resolve(); }
       await wait(cast.slice(1,3));
       for (const action of ["studio","inspect:12","default","page:home"])

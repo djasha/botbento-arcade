@@ -192,7 +192,12 @@ test("live lobby and selectors fit desktop and touch with clean WebGL, console a
         const scroll=[...document.querySelectorAll(".lobby main,.setup,.selector,.selection,.arena-tile,.mode-tile")].filter(n=>n.scrollHeight>n.clientHeight+1).map(n=>n.className);
         const canvas=document.querySelector(".intel canvas")??document.querySelector(".arena canvas");
         const ctx=canvas.getContext("2d");
-        const ink=canvas.clientWidth>0 && ctx.getImageData(canvas.width/2,canvas.height/2,1,1).data[3]===255;
+        // The compact online setup makes room for the invite controls by
+        // showing the arena photo alone. Verify that image in this layout.
+        const photo=document.querySelector(".home:has([data-do=online]) .arena img");
+        const ink=innerWidth<710 && photo
+          ? canvas.clientWidth===0 && photo.clientWidth>0 && photo.naturalWidth>0
+          : canvas.clientWidth>0 && ctx.getImageData(canvas.width/2,canvas.height/2,1,1).data[3]===255;
         return {overflow,scroll,ink,gl:document.querySelector(".stage").blockzero.theatre.renderer.getContext().getError()};
       });
       assert.deepEqual(result,{overflow:[],scroll:[],ink:true,gl:0},width+" "+name);
