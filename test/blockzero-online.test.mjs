@@ -178,3 +178,42 @@ test("directory client follows the deployed room through a map change without re
   assert.equal(session.match.world.id,"depot");assert.equal(session.match.mode,"ffa");
   assert.equal(session.match.byId(id).guns[0].id,"scout");
 });
+
+test("first directory welcome replaces the lobby arena, mode and prediction geometry",async t=>{
+  const {createDirectorySession}=await import("../src/games/blockzero/directory-match.js");
+  const room="bz_me_"+"c".repeat(32);
+  const server=new LiveRoom({room,map:"skydeck",mode:"ffa",botFill:false});
+  class Link {
+    constructor(){
+      this.peer={send:bytes=>{
+        const data=bytes.slice();
+        queueMicrotask(()=>this.onmessage({data:data.buffer??data}));
+      },close(){}};
+      server.connect(this.peer);
+      queueMicrotask(()=>{this.onopen();server.tick();});
+    }
+    send(bytes){server.receive(this.peer,bytes);}
+    close(){server.disconnect(this.peer,1000,"",true);}
+  }
+  const session=await createDirectorySession({url:"https://arcade.test",WebSocketImpl:Link,
+    world,profile:{look:1,loadout:{primary:"scout"}},mode:"tdm",map:"testsite",room,voiceMode:"off",hash:""});
+  t.after(()=>session.close());
+  assert.equal(session.match.world,mapWorld("skydeck"));
+  assert.equal(session.match.mode,"ffa");
+  assert.equal(session.link.collisionMap.id,"skydeck");
+  const p=session.match.byId(session.id);
+  assert.ok(Math.abs(p.z)>18 && Math.abs(p.z)<22);
+  const actor=server.players.find(q=>q.id===session.id);
+  const direction=-Math.sign(p.z);
+  // Walk the clear side lane, injecting snapshots mid-interpolation.
+  const distances=[];
+  for(let tick=0;tick<48;tick++){
+    const z=p.z;
+    session.step(command(p.yaw,0,{moveZ:1}));
+    if(tick%4===1){server.tick();await new Promise(setImmediate);}
+    distances.push(direction*(p.z-z));
+  }
+  assert.ok(Math.min(...distances)>.03 && Math.max(...distances)-Math.min(...distances)<.001);
+  assert.ok(Math.abs(actor.z-p.z)<.001);
+  assert.equal(actor.seq,12);
+});

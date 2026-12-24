@@ -99,6 +99,12 @@ export function chatShare(win, signal) {
   };
 }
 
+// Ranked and solo runs, races and the Lantern board share the same host
+// signal. Watch pages never enter play, and live FPS owns its own lifecycle.
+export function reportPlay(chat,mode,{spectator=false,disconnected=false,hidden=false}={}) {
+  chat?.playing(mode==="play" && !spectator && !disconnected && !hidden && !chat.hidden);
+}
+
 // Keep only a reference to the current player's log. No view data leaves
 // the game until a watcher connects, and an idle room costs no extra traffic.
 export function viewStream(emit) {
@@ -136,10 +142,19 @@ export function fpsChatUrl(room) {
   url.searchParams.set("voice",card.voiceMode);
   return url.href;
 }
-export function inviteFpsChat(win,room) {
+export async function inviteFpsChat(win,room,notice=()=>{}) {
   if (nativeBridge(win)) {
     win.ReactNativeWebView.postMessage(JSON.stringify({type:"botbento.arcade.match.v1",card:fpsMatchCard(room)}));
   } else if (win.parent && win.parent!==win) {
     win.parent.postMessage({type:"botbento.arcade.match.v1",card:fpsMatchCard(room)},appOrigin);
-  } else win.open(fpsChatUrl(room),"_blank","noopener,noreferrer");
+  } else {
+    const {joinUrl}=fpsMatchCard(room);
+    try {
+      await win.navigator.clipboard.writeText(joinUrl);
+      notice("Invite link copied — paste in BotBento Chat or open BotBento");
+    } catch {
+      notice("Copy this invite link: "+joinUrl);
+    }
+    win.open(fpsChatUrl(room),"_blank","noopener,noreferrer");
+  }
 }

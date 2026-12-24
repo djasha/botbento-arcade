@@ -66,6 +66,16 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     // The gun comes up while the sprint winds down, so aiming never waits for it.
     if (!wantSprint && p.sprint > 0 && b & BTN.fire) p.wait = Math.max(p.wait, p.sprint * s.sprintOut * 0.7);
     p.ads = clamp(p.ads + (wantAds ? dt / s.ads * (1 - p.sprint * 0.55) : -dt / (s.ads * 0.75)), 0, 1);
+    if (p.networkMotion) {
+      const grounded=p.grounded, vy=p.vy, sliding=p.slide;
+      p.networkMotion(p,dt);
+      if (grounded && !p.grounded && p.vy>0) emit("jump",{id:p.id});
+      if (!grounded && p.grounded && vy < -1.5) emit("land",{id:p.id,force:-vy});
+      if (!sliding && p.slide) emit("slide",{id:p.id});
+      if (sliding && !p.slide) emit("slideEnd",{id:p.id});
+      stride(p,p.speed*dt,l);
+      return;
+    }
     p.slideWait = Math.max(0, p.slideWait - dt);
     // Crouch at speed to slide. Pressed in the air, it slides on touchdown.
     p.glide = pressed ? 0.28 : Math.max(0, p.glide - dt);
@@ -111,11 +121,14 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     const ox = p.x, oz = p.z; col.move(p, dt);
     const gone = Math.hypot(p.x - ox, p.z - oz); p.speed = gone / dt;
     if (p.landed > 1.5) { emit("land", { id: p.id, force: p.landed }); if (p.landed > 11) fall(p, Math.round((p.landed - 11) * 12)); }
+    stride(p,gone,l);
+    if (p.y < -12) fall(p, 999);
+  }
+  function stride(p,gone,l) {
     if (p.grounded && p.slide <= 0) {
       p.step += gone; const stride = p.sprint > 0.5 ? 2.35 : p.crouch ? 1.5 : 1.85;
       if (p.step > stride) { p.step = 0; emit("step", { id: p.id, loud: l < .48 ? .09 : p.crouch || p.ads > 0.6 ? 0.25 : p.sprint > 0.5 ? 1 : 0.6, x: p.x, y: p.y, z: p.z }); }
     }
-    if (p.y < -12) fall(p, 999);
   }
   return move;
 }

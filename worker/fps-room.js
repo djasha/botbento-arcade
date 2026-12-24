@@ -1,3 +1,4 @@
+import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
 import { BREAK_SECONDS, nextMatch, rotationPacket, readRotation, matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
 import { SKILLS } from "../src/games/blockzero/bots.js";
 import { GUNS, WEAPONS, tune, unpackBuild, damageAt } from "../src/games/blockzero/weapons.js";
@@ -38,7 +39,8 @@ export function weaponDamage(w,zone,distance) {
 // Ramps rise along local +X. Slice long rotated pieces to keep corners tight.
 export function collisionMap(manifest) {
   if (manifest.boxes) return manifest;
-  const {id,size:[width,depth],colliders,hardpoints,spawns}=manifest;
+  const {id,size:[width,depth],colliders,hardpoints}=manifest;
+  const spawns=playableSpawns(id,manifest.spawns);
   const boxes=[];
   for (const [x,y,z,w,h,d,angle,kind] of colliders) {
     if (y+h<=0) continue;
@@ -54,7 +56,7 @@ export function collisionMap(manifest) {
       boxes.push([cx-rx,y-h,cz-rz,cx+rx,ramp?y-h+2*h*(i+1)/n:y+h,cz+rz]);
     }
   }
-  return {id,width,depth,boxes,spawns:spawns.ffa,teams:[spawns.ffa,spawns.alpha,spawns.bravo],
+  return {id,width,depth,boxes,colliders,staticCount:boxes.length,spawns:spawns.ffa,teams:[spawns.ffa,spawns.alpha,spawns.bravo],
     hardpoints:hardpoints.map(point=>point.p),radii:hardpoints.map(point=>point.r)};
 }
 export const maps={testsite:collisionMap(testsiteCollision),depot:collisionMap(extraMaps.depot),
@@ -98,6 +100,20 @@ function clearance(map,x,y,z,h) {
   }
   return floor;
 }
+// Use the same oriented walls and continuous slopes as local and short-code
+// matches. Keep the sliced boxes for navigation, raycasts and legacy layouts.
+const hulls=new WeakMap();
+function playerHull(map) {
+  if (!map.colliders) return null;
+  const old=hulls.get(map), count=map.boxes.length-map.staticCount;
+  if (old && old.source===map.colliders && old.extra.length===count &&
+      old.extra.every((box,i)=>box===map.boxes[map.staticCount+i])) return old.hull;
+  const extra=map.boxes.slice(map.staticCount);
+  const cover=extra.map(b=>[b.slice(0,3),b.slice(3)]);
+  const hull=createCollision([...map.colliders,...cover],[map.width,map.depth]);
+  hulls.set(map,{source:map.colliders,extra,hull});
+  return hull;
+}
 // Shared fixed-step predictor. Axes are world-space, normalized to [-1,1].
 // Positions refer to feet. Each server tick consumes at most one movement step.
 export function movePlayer(p,input,map) {
@@ -111,15 +127,25 @@ export function movePlayer(p,input,map) {
   // Keep the same jump windows in directory rooms and client prediction.
   p.grace=p.grounded ? .11 : Math.max(0,(p.grace||0)-1/HZ);
   p.buffer=(edges&B.jump) ? .12 : Math.max(0,(p.buffer||0)-1/HZ);
-  const jump=p.buffer>0 && p.grace>0 && clearance(map,p.x,p.y,p.z,1.8)>=0;
+  const hull=playerHull(map);
+  const canStand=()=>hull?!hull.blocked(p.x,p.y,p.z,.36,1.8):clearance(map,p.x,p.y,p.z,1.8)>=0;
+  const jump=p.buffer>0 && p.grace>0 && canStand();
   if (jump) p.slide=p.grace=p.buffer=0;
   p.crouch=!jump && (!!(buttons&B.crouch || p.slide) ||
-    (p.crouch && clearance(map,p.x,p.y,p.z,1.8)<0));
+    (p.crouch && !canStand()));
   const h=p.crouch?1.2:1.8;
   const weapon=weapons[input.weaponSlot??p.weapon];
   const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
     (sprint?7.9:5.6)*(weapon?.move??1);
   const dx=input.moveX||0, dz=input.moveZ||0, step=speed*(p.stim?1.2:1)/HZ/Math.max(1,Math.sqrt(dx*dx+dz*dz));
+  if (hull) {
+    p.height=h; p.vx=dx*step*HZ; p.vz=dz*step*HZ;
+    if (jump) { p.vy=5.7; p.grounded=false; }
+    p.vy=(p.vy||0)-17/HZ;
+    hull.move(p,1/HZ);
+    p.previousButtons=buttons;
+    return p;
+  }
   const x=clamp(p.x+dx*step,.32-map.width/2,map.width/2-.32);
   const z=clamp(p.z+dz*step,.32-map.depth/2,map.depth/2-.32);
   let floor=clearance(map,x,p.y,p.z,h);
@@ -375,6 +401,11 @@ export class FpsRoom {
     this.nav=navigation(this.map);
     this.layout=this.map;
     this.map={...this.layout,boxes:this.layout.boxes.slice(),movement:movementGrid(this.layout.boxes)};
+    // Overflow seats need a clear walk out. A drop also needs open sky.
+    const hull=playerHull(this.map);
+    this.spawnGround=this.nav.ground.filter(({x,z})=>!hull ||
+      !hull.blocked(x,0,z,1.25,1.82,.01) && (mode!=="br" || hull.ceiling(x,.01,z,.36)===Infinity));
+    if (!this.spawnGround.length) this.spawnGround=this.nav.ground;
     this.covers=[];
     this.br=mode==="br"; this.solo=this.br || mode==="ffa";
     const defaultMax=this.br?100:Math.max(12,targetPlayers||0);
@@ -531,12 +562,13 @@ export class FpsRoom {
     else if (this.terms.weapons) this.equip(p,p,false);
     const spawns=this.map.teams?.[p.team]??this.map.spawns;
     if (this.br) {
-      const ground=this.nav.ground, node=ground[(p.id*137)%ground.length];
+      const ground=this.spawnGround, node=ground[(p.id*137)%ground.length];
       p.x=node.x; p.z=node.z; p.y=9+(p.id%5);
     } else {
       let best=-1, index=0;
       for (let j=0;j<spawns.length;j++) {
-        const [x,,z]=spawns[j];
+        const [x,y,z]=spawns[j];
+        if (this.covers.some(({box})=>overlaps(box,x,z) && y<box[4] && y+1.8>box[1])) continue;
         if (!this.map.teams && p.team && (p.team===1?z>0:z<0)) continue;
         let dist=Infinity;
         for (const q of this.players) if (q!==p && q.hp>0) dist=Math.min(dist,(x-q.x)**2+(z-q.z)**2);
@@ -544,14 +576,16 @@ export class FpsRoom {
       }
       [p.x,p.y,p.z]=spawns[index];
       if (best<1) {
-        for (const node of this.nav.ground) {
+        for (const node of this.spawnGround) {
           const side=this.map.id==="testsite"?node.x:node.z;
           if (p.team && (p.team===1?side>0:side<0)) continue;
+          if (this.covers.some(({box})=>overlaps(box,node.x,node.z))) continue;
           if (this.players.some(q=>q!==p && q.hp && distance2(q,node)<2)) continue;
-          p.x=node.x; p.z=node.z; break;
+          p.x=node.x; p.y=node.y; p.z=node.z; break;
         }
       }
     }
+    p.input.moveX=p.input.moveZ=p.input.buttons=p.pendingButtons=0;
     p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
     p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vy=p.previousButtons=0;
     p.grounded=!this.br; p.yaw=this.map.id==="testsite"?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;

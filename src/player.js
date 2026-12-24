@@ -3,7 +3,7 @@ import "./play.css";
 import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
-import { chatShare } from "./invite.js";
+import { chatShare, reportPlay } from "./invite.js";
 import { controls, makeAudio } from "./controls.js";
 import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
@@ -131,6 +131,8 @@ export async function run(edition, entry = {mode:"menu"}){
     mode=next;
     root.dataset.mode=next;
     const playing=mode==="play";
+    reportPlay(chat,mode,{spectator:arenaConfig?.localMode==="botvbot" || race?.spectate,
+      disconnected:race?.disconnected,hidden:document.hidden});
     input.clear();
     overlay.hidden=playing||mode==="live";
     pad.hidden=fields.stats.hidden=fields.progress.hidden=!playing;

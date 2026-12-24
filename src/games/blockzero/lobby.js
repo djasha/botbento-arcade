@@ -7,7 +7,7 @@ import { privacyFields } from "./privacy.js";
 import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
 import { CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
-import { screens, setupRules, readRules } from "./rules.js";
+import { screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
 import { crest } from "./brand.js";
@@ -55,12 +55,19 @@ const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
-  let confirmUntil=0;
+  let confirmUntil=0, rulesOpen=false, toastTimer;
+  const controlsRoot=()=>rulesOpen?el.querySelector(".rule-dialog")??el:el;
+  function matchRules() {
+    const {difficulty,botCount}=settings();
+    return {...Object.fromEntries(Object.entries(choices).map(([key,values])=>[key,values[0]])),
+      target:75,...state.rules,difficulty,botCount};
+  }
   let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held="", repeat=0;
   el.addEventListener("change",e=>{
     if (!e.target.dataset.rule) return;
-    const {difficulty,botCount,...rules}=readRules(el);
-    state.rules=rules;
+    state.rules=readRules(el);
+    const {difficulty,botCount}=state.rules;
+    if (state.rules.weapons==="knives") el.querySelector('[data-rule="headshots"]').value="false";
     if (difficulty!==settings().difficulty || botCount!==settings().botCount) {
       Object.assign(settings(),{difficulty,botCount});
       changed();
@@ -108,19 +115,33 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${btn("erase","Delete")}${btn("done","Done","cta")}</section>`;
     const map = maps.find(m=>m.id===state.map) || maps[0];
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
-    const local = queue==="local";
+    const local = queue==="local", rules=matchRules();
+    const {goal}=matchTerms(rules,state.mode,MODES[state.mode]);
+    const summary=["Match Rules",rules.minutes?rules.minutes+"m":"Unlimited",
+      goal+(state.mode==="hardpoint"?" pts":" Kills"),rules.botCount==="auto"?"Auto":rules.botCount+" bots"];
+    const bots=cycle("difficulty","Bots",options(["off","beginner","standard","hardened","expert"]),rules.difficulty,v=>{
+      state.rules.difficulty=settings().difficulty=v;
+      changed();
+    });
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
     return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio","<span>"+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+"<small>Default Lobby Operator</small></span>Change operator　›","studio")}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
+      ${bots}
+      ${btn("rules",summary.join(" · ")+" ⚙","rules-pill",'aria-haspopup="dialog"')}
       ${local ? "" : `
-        <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
-        <div class="bz-invites">${btn("copy",icon("copy")+" Copy invite")}${btn("friend","Invite Friend on BotBento")}</div>`}
-      ${setupRules(settings(),state.rules)}
-      ${local ? "" : picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>`+btn("servers","Server browser","ranked")}
+        <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
+          <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
+        <div class="bz-invites">${btn("copy",icon("copy")+" Copy invite")}${btn("friend","Invite on BotBento")}</div>
+        ${picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))}
+        ${btn("servers","Server browser　›","servers")}`}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
-      ${local?btn("ranked",icon("career")+" Ranked run","ranked"): `<small>${state.invited?"You were invited to room "+esc(state.room)+". Enter a name and join.":"Copy an invite and send it to a friend, or leave the code blank for a quick match."}</small>`}</div></section>`;
+      ${local?btn("ranked",icon("career")+" Ranked run","ranked"):""}</div></section>`;
+  }
+  function ruleDialog() {
+    return `<div class="rule-shade"><section class="panel rule-dialog" role="dialog" aria-modal="true" aria-label="Match Rules">
+      ${setupRules(settings(),matchRules())}${btn("rulesDone","Done","cta")}</section></div>`;
   }
   function reward(c,career=false) {
     const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=owns(c.id,profile);
@@ -194,7 +215,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const resets='<div class="bz-resets">'+(shortcuts?btn("reset:controls","Reset Controls to Default"):"")+
       btn("reset:all",confirmUntil>Date.now()?"Confirm reset of all settings":"Reset All Settings to Default","loss")+"</div>";
     return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
-      ${group==="Gameplay & HUD"?setupRules(s,state.rules):group==="Graphics"?btn("fullscreen","Fullscreen · Alt+Enter","setting")+cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v):""}
+      ${group==="Gameplay & HUD"?setupRules(s,matchRules()):group==="Graphics"?btn("fullscreen","Fullscreen · Alt+Enter","setting")+cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v):""}
       ${resets}${shortcuts?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}${shortcuts}</section>`;
   }
   function career() {
@@ -223,7 +244,6 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   const observer=new ResizeObserver(syncPreview);
   function render(keep=false) {
     const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
-    const setupScroll=keep?el.querySelector(".setup")?.scrollTop:0;
     const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
     cycles.clear(); observer.disconnect();
     const bare=["pause","respawn","loading"].includes(screen);
@@ -231,18 +251,20 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     el.classList.toggle("still",settings().motion===false);
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${accountPill()}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
-    el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    const content=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    el.innerHTML=rulesOpen?'<div inert class="behind-rules">'+content+'</div>'+ruleDialog():content;
     for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
     const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
-    if(setupScroll && el.querySelector(".setup")) el.querySelector(".setup").scrollTop=setupScroll;
     syncPreview();
-    const focus=key&&[...el.querySelectorAll(controls)].find(n=>n.dataset.do===key);
-    (focus||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
+    const focus=key&&[...controlsRoot().querySelectorAll(controls)].find(n=>n.dataset.do===key);
+    (focus||el.querySelector(".rule-dialog select")||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
   }
   function status(text) {
+    clearTimeout(toastTimer);
+    if (text?.startsWith("Invite link copied")) toastTimer=setTimeout(()=>status(""),4500);
     state.status=text;
     if(screen) el.querySelector('[role=status]').textContent=text;
   }
@@ -253,8 +275,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     try { history.replaceState(null,"",url.href); } catch { /* An embedded page keeps its address. */ }
     render(true);
     if (friend) {
-      inviteFpsChat(window,{roomId:state.room,map:state.map,mode:state.mode,voiceMode:MODES[state.mode].teams?"team":"all"});
-      return;
+      return inviteFpsChat(window,{roomId:state.room,map:state.map,mode:state.mode,voiceMode:MODES[state.mode].teams?"team":"all"},status);
     }
     try { await navigator.clipboard.writeText(url.href); status("Invite link copied. Send it to your friend, then start the match."); }
     catch { status(url.href); }
@@ -304,18 +325,22 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
+      case "rules": rulesOpen=true; break;
+      case "rulesDone":
+        rulesOpen=false; render(true); el.querySelector('[data-do="rules"]')?.focus({preventScroll:true}); return;
       case "copy": return copy();
       case "fullscreen": return on.fullscreen();
       case "friend": return copy(true);
-      case "servers": return on.servers({setup:readRules(el)});
+      case "servers": return on.servers({setup:matchRules()});
       case "invite": case "watch": case "call": return on.share(action);
-      case "online": return on.online({mode,map,room,team:state.team,rules:readRules(el)});
-      case "play": return on.play({mode,map,rules:readRules(el)});
+      case "online": return on.online({mode,map,room,team:state.team,rules:matchRules()});
+      case "play": return on.play({mode,map,rules:matchRules()});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }
     if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
   }
   el.onclick=e=>{
+    if(e.target.getAttribute?.("role")==="status" && !window.getSelection()?.toString()) return status("");
     const b=e.target.closest("button");
     if(b) act(b.dataset.do,e.target.closest("i")&&e.clientX<b.getBoundingClientRect().right-32?-1:1);
   };
@@ -333,6 +358,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const n=document.activeElement, left=key==="ArrowLeft", horizontal=left||key==="ArrowRight";
     if(screen==="loading") return;
     if(key==="Escape") {
+      if(rulesOpen) return act("rulesDone");
       if(editing) { editing=false; render(); }
       else if(binding) { binding=null; render(true); }
       else if(screen==="pause"||screen==="respawn") on.resume();
@@ -352,7 +378,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         area.scrollBy(0,key==="ArrowDown"?100:-100); return;
       }
     }
-    const list=[...el.querySelectorAll(controls)], dir=left||key==="ArrowUp"?-1:1;
+    const list=[...controlsRoot().querySelectorAll(controls)], dir=left||key==="ArrowUp"?-1:1;
     const pos=o=>{const r=o.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]};
     const [x,y]=pos(n);
     let best=Infinity,target;
@@ -380,10 +406,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       e.preventDefault(); if(e.repeat||!e.code) return;
       rebind(e.code); return;
     }
-    if (e.target.tagName==="SELECT") return;
+    if (e.target.tagName==="SELECT" && e.key!=="Escape" && e.key!=="Tab") return;
     if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
     if(e.key==="Tab") {
-      const list=[...el.querySelectorAll(controls)],i=list.indexOf(document.activeElement);
+      const list=[...controlsRoot().querySelectorAll(controls)],i=list.indexOf(document.activeElement);
       e.preventDefault(); list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus(); return;
     }
     if(e.key==="Escape"||e.key.startsWith("Arrow")&&document.activeElement.type!=="text") {
@@ -403,14 +429,15 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function open(name="home") {
     if(!screen) { window.addEventListener("keydown",keyboard,true); raf=requestAnimationFrame(pad); }
-    screen=name; editing=false;
+    screen=name; editing=rulesOpen=false;
     if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
     paused=name==="pause"||name==="respawn"; binding=null;
     el.hidden=false; render();
   }
   function close() {
     window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect();
-    screen=null; editing=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
+    clearTimeout(toastTimer); state.status="";
+    screen=null; editing=rulesOpen=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
   }
   function update(patch) {
     if(patch.profile) profile=patch.profile;

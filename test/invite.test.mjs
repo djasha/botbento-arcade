@@ -167,3 +167,37 @@ test("playing lifecycle is a boolean only, including disposal in a match",async(
       {type:"botbento.arcade.match.v1",card:fpsMatchCard(room)},playing(true),playing(false)]);
   }
 });
+
+test("solo, multiplayer and Lantern report only active player time to the host",async()=>{
+  const {reportPlay}=await import("../src/invite.js");
+  const sent=[],ctl=new AbortController(),win=Object.assign(new EventTarget(),{
+    parent:{postMessage:m=>sent.push(m)},location:{origin:"https://arcade.botbento.com"}});
+  const bridge=chatShare(win,ctl.signal);
+  for (const mode of ["loading","ready","menu"]) reportPlay(bridge,mode);
+  reportPlay(bridge,"play",{spectator:true});
+  reportPlay(bridge,"play",{hidden:true});
+  assert.equal(sent.length,1);
+  for (const end of ["paused","ended","menu","disconnected"]) {
+    reportPlay(bridge,"play");
+    reportPlay(bridge,"play");
+    if (end==="disconnected") reportPlay(bridge,"play",{disconnected:true});
+    else reportPlay(bridge,end);
+  }
+  reportPlay(bridge,"play");ctl.abort();
+  assert.deepEqual(sent.slice(1),Array.from({length:10},(_,i)=>({type:"botbento.arcade.playing.v1",active:i%2===0})));
+});
+
+test("standalone BotBento invite copies only the direct join link before opening chat",async()=>{
+  const {inviteFpsChat,fpsMatchCard,fpsChatUrl}=await import("../src/invite.js");
+  const room={roomId:"HELLO",map:"skydeck",mode:"tdm",ticket:"secret"};
+  const calls=[],win={navigator:{clipboard:{async writeText(value){await null;calls.push(value);}}},
+    open:(...args)=>calls.push(args)};
+  win.parent=win;
+  await inviteFpsChat(win,room,text=>calls.push(text));
+  assert.deepEqual(calls,[fpsMatchCard(room).joinUrl,"Invite link copied — paste in BotBento Chat or open BotBento",
+    [fpsChatUrl(room),"_blank","noopener,noreferrer"]]);
+  win.navigator.clipboard.writeText=async()=>{throw new Error("permission denied");};
+  await inviteFpsChat(win,room,text=>calls.push(text));
+  assert.equal(calls[3],"Copy this invite link: "+fpsMatchCard(room).joinUrl);
+  assert.deepEqual(calls[4],calls[2]);
+});

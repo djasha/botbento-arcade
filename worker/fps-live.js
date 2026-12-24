@@ -28,7 +28,7 @@ const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround
 export class LiveRoom extends FpsRoom {
   configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
     if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, rules, visibility, random, now }); }
-    this.rules=cleanRules(rules)??{}; this.difficulty=this.rules.difficulty??"standard"; this.rotation=null; this.swapSides=false;
+    this.rules=cleanRules(rules)??{}; this.difficulty=this.rules.difficulty??"standard"; botFill=botFill && this.difficulty!=="off"; this.rotation=null; this.swapSides=false;
     this.world = mapWorld(typeof map === "string" ? map : map.id);
     Object.assign(this, { rate: FPS, map: { id: this.world.id }, layout: { id: this.world.id }, mode, room, random, now, botFill, voiceMode, br: false, solo: !MODES[mode].teams, covers: [], smokes: [], frags: [], voiceVersion: 0, ended: false, idleSince: null, serverTick: 0, round: 0 });
     this.seats = Math.min(24, Math.max(2, Math.trunc(targetPlayers ?? maxPlayers ?? MODES[mode].size))); this.maxPlayers = this.seats; this.targetPlayers = this.seats;

@@ -151,6 +151,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
   };
   const race = {
     stop,
+    get disconnected() { return inactive; },
     get pvp() { return pvp; },
     get slot() { return number === 2 ? 1 : 0; },
     get lockstep() { return lockstep; },
@@ -294,6 +295,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       status.textContent = "Can’t join. The race may have started or filled up. Close to play locally or start another room.";
       actions.hidden = true;
     } else {
+      chat?.playing(false);
       refresh();
       toast("Room closed. Your local game is still available.");
     }

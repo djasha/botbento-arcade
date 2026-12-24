@@ -5,7 +5,7 @@ import { matchTerms } from "./rules.js";
 import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
-import { EVENTS as E, FLAGS as F, hitZoneName, OPERATORS } from "../../../worker/fps-protocol.js";
+import { TICK_RATE, EVENTS as E, FLAGS as F, hitZoneName, OPERATORS } from "../../../worker/fps-protocol.js";
 import { createMatch, STAND, CROUCH, SLIDE, TICK } from "./sim.js";
 import { GUNS, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
 
@@ -22,7 +22,9 @@ export function createDirectorySession({ world, profile, ...options }) {
     online: true, passive: true, roster: [], rules:options.rules, goal: terms.goal });
   let match=makeMatch(), rotating=false;
   match.directoryMode = mode;
-  const prediction = {}, commands = {}, names = new Map();
+  const stride=Math.round(1/(TICK_RATE*TICK));
+  let prediction, phase=0;
+  const commands = {}, names = new Map();
   let player = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
     function close() {
@@ -107,7 +109,11 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (alive && (!p.alive || p.deaths !== row.deaths)) {
           match.spawn(p);
           Object.assign(p, { x: row.x, y: row.y, z: row.z, spawnX:row.x,spawnY:row.y,spawnZ:row.z,yaw: row.yaw, pitch: row.pitch, shield: 0 });
-          if (mine) Object.assign(prediction, { x: row.x, y: row.y, z: row.z, vy: 0, grounded: true });
+          if (mine) {
+            phase=0;
+            prediction={x:row.x,y:row.y,z:row.z,vy:0,grounded:mode!=="br"};
+            p.networkMotion=interpolate;
+          }
         }
         p.alive = alive; p.hp = row.hp; p.kills = row.kills; p.deaths = row.deaths;
         p.streak = row.streak; p.score = row.kills * 100; p.ping = row.flags & F.uav ? .2 : 0;
@@ -128,18 +134,35 @@ export function createDirectorySession({ world, profile, ...options }) {
         else { started = true; clearTimeout(timeout); resolve(session); }
       }
     }
+    // The room and predictor integrate once at 30 Hz. Only interpolate the
+    // displayed body at 120 Hz, keeping aim and weapon handling at view rate.
+    const target={};
+    function interpolate(p,dt) {
+      // Latch one destination per input tick. Snapshot arrivals between view
+      // frames must not restart the interpolation or change the walking speed.
+      if (!phase) Object.assign(target,prediction);
+      const {x,y,z}=target;
+      const k=Math.hypot(x-p.x,y-p.y,z-p.z)>1.5?1:1/(stride-phase);
+      phase=(phase+1)%stride;
+      p.vx=(x-p.x)*k/dt; p.vz=(z-p.z)*k/dt;
+      p.speed=Math.hypot(p.vx,p.vz); p.vy=target.vy;
+      p.x+=(x-p.x)*k; p.y+=(y-p.y)*k; p.z+=(z-p.z)*k;
+      p.grounded=target.grounded; p.crouch=!!target.crouch;
+      p.slide=(target.slide||0)/TICK_RATE;
+      p.height=p.slide?SLIDE:p.crouch?CROUCH:STAND;
+    }
     function step(cmd) {
       const me = match.byId(player);
       const before = match.events.length;
-      if (me && cmd) commands[player] = cmd;
-      else delete commands[player];
+      if (me?.alive && !session.spectate) {
+        cmd??={yaw:me.yaw,pitch:me.pitch,buttons:0,slot:-1,streak:-1};
+        commands[player]=cmd;
+        link.updateCommand({...cmd,slot:me.knife?2:me.gun,
+          buttons:me.knife?(cmd.buttons&~3)|(cmd.buttons&1?128:0):cmd.buttons},prediction,phase===0);
+      } else delete commands[player];
       match.step(commands);
       match.frags.length = 0;
       if (me?.alive && cmd) {
-        link.updateCommand({...cmd,slot:me.knife?2:me.gun,buttons:me.knife?(cmd.buttons&~3)|(cmd.buttons&1?128:0):cmd.buttons},prediction);
-        const d = (me.x-prediction.x)**2 + (me.y-prediction.y)**2 + (me.z-prediction.z)**2;
-        const weight = d > 2.25 ? 1 : .065;
-        me.x += (prediction.x-me.x)*weight; me.y += (prediction.y-me.y)*weight; me.z += (prediction.z-me.z)*weight;
         for (let i = before; i < match.events.length; i++) {
           const e = match.events[i];
           if (e.type === "fire" && e.id === player) {
@@ -180,14 +203,14 @@ export function createDirectorySession({ world, profile, ...options }) {
       get ping() { return link.status.rttMs; }, get status() { return link.status.state; },
       loadout(next, look) { return link.loadout(build(next, look)); },
     };
-    link = createFpsNetClient({ ...options, ...build(profile.loadout, Number(profile.look) || 0),
+    link = createFpsNetClient({ ...options, manualTicks:true, ...build(profile.loadout, Number(profile.look) || 0),
       onWelcome(w) {
-        if (started && (match.finished || w.mapId!==world.id || w.mode!==mode)) {
-          rotating=true; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
+        if (match.finished || w.mapId!==world.id || w.mode!==mode) {
+          rotating=started; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
           terms=matchTerms(options.rules,mode,modes[mode]);
           match=makeMatch(); match.directoryMode=mode;
-          session.spectate=!w.playerId;
         }
+        session.spectate=!w.playerId;
         player=w.playerId; roster(w.roster);
       }, onSnapshot: snapshot, onEvent: event,
       onStatus({ state }) { if (state === "rejected" || state === "ended") lost(); },

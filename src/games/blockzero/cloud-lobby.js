@@ -289,6 +289,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     $("footer").hidden=!match;
     if (match) $("footer b").textContent=maps[match.map]+" · "+modes[match.mode];
   }
+  const inviteChat=(notify=text=>{notice.textContent=text;})=>inviteFpsChat(win,match,notify);
   async function enter(path,body,spectate=false,invite=false) {
     if (busy || signal.aborted) return;
     busy=true; notice.textContent="Connecting…";
@@ -300,8 +301,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       dialog?.close();
       fields.passcode.value=unlock.elements.passcode.value="";
       showMatch(result);
-      if(invite) inviteFpsChat(win,match);
       notice.textContent="";
+      if(invite) void inviteChat();
       const profile=sync.profile;
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
         presenceRoom:result,maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
@@ -355,7 +356,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   $("#quick").onclick=()=>enter("quickplay",{...filters(),pings,rules:readRules(form)});
   $("#refresh").onclick=refresh;
   $("#map").onchange=$("#mode").onchange=render;
-  $("#chat").onclick=()=>inviteFpsChat(win,match);
+  $("#chat").onclick=()=>inviteChat();
   async function copy(link) {
     try { await win.navigator.clipboard.writeText(link); notice.textContent="Link copied."; }
     catch { notice.textContent=link; }
@@ -373,7 +374,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     access:async roomId=>(await request("access",{roomId})).access,
     join:(roomId,watch)=>enter("servers/join",{roomId,invitation:true},watch),
     rotated:(map,mode)=>showMatch({...match,map,mode}),
-    invite:()=>inviteFpsChat(win,match),
+    invite:inviteChat,
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
     hide(){host.hidden=true;},show(rules){

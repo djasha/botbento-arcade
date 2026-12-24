@@ -105,34 +105,47 @@ export function createRemoteBuffer() {
   return {push,sample,clear:()=>tracks.clear(),remove:id=>tracks.delete(id)};
 }
 
-export function createPredictor(map) {
+export function createPredictor(map, interpolateView=false) {
   const pending=Array.from({length:PENDING},()=>({})), replay={};
   let start=0,end=0,ack=0;
+  const motion=["vy","grounded","previousButtons","slide","slideCooldown","grace","buffer","crouch"];
+  function remember(item,state) {
+    for (const key of motion) item[key]=state[key];
+  }
   function predict(state,input,step=true) {
     const item=pending[end++&(PENDING-1)];
     item.seq=input.seq; item.moveX=input.moveX; item.moveZ=input.moveZ;
     item.weaponSlot=input.weaponSlot; item.buttons=input.buttons; item.step=step;
     if (end-start>PENDING) start++;
-    if (step && state) movePlayer(state,item,map);
+    if (state) {
+      if (step) movePlayer(state,item,map);
+      remember(item,state);
+    }
   }
   function reconcile(local,ackSeq,server) {
     if (ackSeq<ack) return local;
     ack=ackSeq;
     while (start<end && pending[start&(PENDING-1)].seq<=ackSeq) start++;
     replay.x=server.x; replay.y=server.y; replay.z=server.z;
-    replay.vy=server.vy??local.vy??0; replay.grounded=server.grounded??(server.y===0 || local.grounded);
+    // Replay from the acknowledged jump/slide state, not the end of the queue.
+    const base=start?pending[(start-1)&(PENDING-1)]:local;
+    remember(replay,base);
+    replay.vy=server.vy??base.vy??0;
+    replay.grounded=server.grounded??(server.y===0 || base.grounded);
     replay.stim=local.stim=!!(server.flags&wire.FLAGS.stim);
-    replay.crouch=!!(server.flags&4); replay.slide=server.flags&8?local.slide||1:0;
-    replay.grace=local.grace||0; replay.buffer=local.buffer||0;
-    replay.previousButtons=local.previousButtons||0; replay.slideCooldown=local.slideCooldown||0;
+    replay.crouch=!!(server.flags&wire.FLAGS.crouch);
+    replay.slide=server.flags&wire.FLAGS.slide?base.slide||1:0;
     for (let i=start;i<end;i++) {
       const cmd=pending[i&(PENDING-1)];
       if (cmd.step) movePlayer(replay,cmd,map);
+      remember(cmd,replay);
     }
+    remember(local,replay);
     const dx=replay.x-local.x, dy=replay.y-local.y, dz=replay.z-local.z;
-    const weight=dx*dx+dy*dy+dz*dz>2.25?1:.28;
+    // The directory view interpolates separately. Never feed a blended
+    // position back into its next physics tick (it can be inside a wall).
+    const weight=interpolateView || dx*dx+dy*dy+dz*dz>2.25?1:.28;
     local.x+=dx*weight; local.y+=dy*weight; local.z+=dz*weight;
-    if (weight===1) { local.vy=replay.vy; local.grounded=replay.grounded; }
     return local;
   }
   return {predict,reconcile,reset(){start=end=ack=0;},get pending(){return end-start;}};
@@ -143,7 +156,7 @@ export function createFpsNetClient({
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
-  WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers
+  WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers,manualTicks=false
 }={}) {
   ({room,spectate}=fpsDestination(hash,room,spectate));
   if (!Object.hasOwn(maps,map) || !Object.hasOwn({tdm:1,ffa:1,hardpoint:1,domination:1,br:1},mode))
@@ -151,7 +164,7 @@ export function createFpsNetClient({
   let path="/v1/fps/"+map+"/"+mode+"/"+room, rotation=null;
   if (!wire.validOperator(operatorId)) throw new TypeError("Invalid operator");
   const collision={...maps[map],boxes:maps[map].boxes.slice()}, covers=[];
-  const remotes=createRemoteBuffer(), prediction=createPredictor(collision);
+  const remotes=createRemoteBuffer(), prediction=createPredictor(collision,manualTicks);
   const input={seq:0,clientTick:0,moveX:0,moveZ:0,yaw:0,pitch:0,buttons:0,weaponSlot:primary};
   const inputView=new DataView(new ArrayBuffer(wire.INPUT_BYTES)), shotView=new DataView(new ArrayBuffer(wire.SHOT_BYTES));
   const status={state:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0};
@@ -191,12 +204,14 @@ export function createFpsNetClient({
     input.seq++;
     if (step) input.clientTick++;
     wire.writeInput(inputView,input);
+    // Predict the same signed bytes the room receives.
+    input.moveX=inputView.getInt8(9)/127; input.moveZ=inputView.getInt8(10)/127;
     prediction.predict(local,input,step);
     socket.send(inputView.buffer);
     return input.seq;
   }
-  function updateInput(next,localState) {
-    if (typing) return;
+  function updateInput(next,localState,step=false) {
+    if (typing) { if (step) transmit(true); return; }
     const utility=typeof next.utility==="string"?wire.UTILITY[next.utility]:next.utility;
     if (Number.isInteger(utility) && utility>=0 && utility<=2) input.utility=utility;
     const edge=(next.buttons!=null && next.buttons!==input.buttons) ||
@@ -204,11 +219,11 @@ export function createFpsNetClient({
     for (const key of ["moveX","moveZ","yaw","pitch","buttons","weaponSlot"])
       if (Number.isFinite(next[key])) input[key]=next[key];
     if (localState) local=localState;
-    if (edge) transmit(false);
+    if (step || edge) transmit(step);
   }
   // Lane A commands use positive local forward and gun indices 0 / 1.
   const worldInput={};
-  function updateCommand(cmd,localState) {
+  function updateCommand(cmd,localState,step=false) {
     const sn=Math.sin(cmd.yaw), cs=Math.cos(cmd.yaw);
     const x=cmd.moveX||0, z=cmd.moveZ||0, length=Math.max(1,Math.hypot(x,z));
     worldInput.moveX=(cs*x-sn*z)/length;
@@ -216,7 +231,7 @@ export function createFpsNetClient({
     worldInput.utility=cmd.utility;
     worldInput.yaw=cmd.yaw; worldInput.pitch=cmd.pitch; worldInput.buttons=cmd.buttons;
     worldInput.weaponSlot=cmd.slot===2?wire.KNIFE:cmd.slot===1?4:cmd.slot===0?primary:input.weaponSlot;
-    updateInput(worldInput,localState);
+    updateInput(worldInput,localState,step);
   }
   function shoot(ray) {
     if (typing) return 0;
@@ -245,7 +260,8 @@ export function createFpsNetClient({
     if (!msg) return;
     lastPacket=now();
     if (msg.type===wire.MSG_S2C_WELCOME) {
-      if (welcome) map=msg.mapId;
+      if (!Object.hasOwn(maps,msg.mapId)) { socket.close(4000,"Unknown arena"); return; }
+      map=msg.mapId;
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
       stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
       rotation=null; mode=msg.mode; spectate=!msg.playerId;
@@ -253,7 +269,7 @@ export function createFpsNetClient({
       covers.length=0; Object.assign(collision,maps[map],{boxes:maps[map].boxes.slice()});
       lastDeath=-1; abilityReadyTick=0;
       input.moveX=input.moveZ=input.buttons=0;
-      if (!spectate) inputTimer=setInterval(()=>transmit(true),DT);
+      if (!spectate && !manualTicks) inputTimer=setInterval(()=>transmit(true),DT);
       pingTimer=setInterval(ping,2000);
       state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
     } else if (msg.type===wire.MSG_S2C_CHAT) {
@@ -282,10 +298,12 @@ export function createFpsNetClient({
       remotes.push(msg,lastTime,welcome.playerId);
       const self=msg.combatants.find(p=>p.id===welcome.playerId);
       if (self) operatorId=self.operatorId;
-      if (self && local) {
+      if (self) {
         if (lastDeath!==self.deaths || !self.hp) {
-          prediction.reset(); local.x=self.x; local.y=self.y; local.z=self.z; local.vy=local.buffer=local.grace=local.slide=local.slideCooldown=local.previousButtons=0;
-        } else prediction.reconcile(local,msg.ackSeq,self);
+          if (!self.hp) input.moveX=input.moveZ=input.buttons=0;
+          prediction.reset();
+          if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vy:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0});
+        } else if (local) prediction.reconcile(local,msg.ackSeq,self);
         lastDeath=self.deaths;
       }
       if (self && !self.hp && mode==="br" && !spectate) { spectate=true; clearInterval(inputTimer); state("spectating"); }

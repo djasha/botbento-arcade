@@ -17,7 +17,25 @@ export function toCollider(c) {
   return [...p, ...h, c.yaw || 0, kind, mat];
 }
 
-export function createCollision(source) {
+// Keep spawn corrections shared by both room protocols and the local arena.
+// Leave a full stride between the player and nearby props, even when strafing.
+export function playableSpawns(id, pools) {
+  function adjust([x,y,z,yaw]) {
+    if (id==="testsite") {
+      if (x===-31 && z===4) z=3.4;
+      if (x===31.6) y=0;
+      if (x===-22.4 && z===4) z=3.4;
+      if (x===23.8 && z===-3.6) x=23.4;
+    } else if (id==="spiredistrict") {
+      if (Math.abs(z)===18.5) z=Math.sign(z)*18;
+      if (Math.abs(x)===12 && y===.1) y=.09;
+    }
+    return [x,y,z,yaw];
+  }
+  return Object.fromEntries(Object.entries(pools).map(([key,list])=>[key,list.map(adjust)]));
+}
+
+export function createCollision(source, size) {
   const list = source.map(toCollider), n = list.length;
   const cx = new Float64Array(n), cy = new Float64Array(n), cz = new Float64Array(n);
   const hx = new Float64Array(n), hy = new Float64Array(n), hz = new Float64Array(n);
@@ -118,9 +136,18 @@ export function createCollision(source) {
     return most;
   }
   const blocked = (x, y, z, r, height, step = STEP) => depth(x, y, z, r, height, step) > 0;
+  // The clip walls can be lower than a rooftop. Bound feet even in midair.
+  function inside(x,z,r) {
+    return !size || (Math.abs(x)<=size[0]/2-r && Math.abs(z)<=size[1]/2-r);
+  }
   /** Slides a body to x,z. The spot is only taken when it is free, or freer than now. */
   function shift(body, x, z, r, step) {
+    if (size) {
+      x=Math.max(r-size[0]/2,Math.min(size[0]/2-r,x));
+      z=Math.max(r-size[1]/2,Math.min(size[1]/2-r,z));
+    }
     const p = resolve(x, body.y, z, r, body.height, step), left = p.hit ? depth(p.x, body.y, p.z, r - 0.004, body.height, step) : 0;
+    if (!inside(p.x,p.z,r)) return null;
     if (left > 0 && left >= depth(body.x, body.y, body.z, r - 0.004, body.height, step)) return null;
     return p;
   }
@@ -159,6 +186,7 @@ export function createCollision(source) {
       if (depth(x, y + 0.5, z, 0.24, top - y - 0.5 + lowest, 0) > 0) return null; // no room to rise
       for (const k of [0.34, 0.5, 0.16]) {
         const qx = px + dx * k, qz = pz + dz * k;
+        if (!inside(qx,qz,.36)) continue;
         if (depth(qx, top + 0.01, qz, 0.362, lowest, 0) > 0 || depth((x + qx) / 2, top + 0.01, (z + qz) / 2, 0.24, lowest, 0) > 0) continue;
         grip.x = qx; grip.y = top; grip.z = qz; grip.edge = d; grip.room = ceiling(qx, top + 0.5, qz, 0.33) - top; return grip;
       }

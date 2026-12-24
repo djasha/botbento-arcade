@@ -89,6 +89,7 @@ export function createLive(host) {
       }, quit() { finishMatch(); open("home"); },
       online: opts => opts.room ? connect(opts) : servers(opts), servers,
       share(action) {
+        if (action==="invite") return browser?.invite(status=>lobby.update({status}));
         browser?.[action]();
         if (action === "watch") lobby.update({ status: "Spectator link copied" });
       }, preview: p => { currentPreview = p; preview?.show(p); },
@@ -194,7 +195,7 @@ export function createLive(host) {
       gear(i){utility=i;hud.said({name:"Gear",text:["Fragmentation","Flashbang","Smoke"][i]});},
       send(text){if(net) say(text,match.rules.teams);else hud.said({name:"Radio",text});},
       call:()=>browser?.call()});
-    lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.setPaused?.(false); sound?.ambience(false); sound?.resume(); host.playing?.(true); if (input.device === "kbm" && !quiet) input.lock();
+    lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.setPaused?.(false); sound?.ambience(false); sound?.resume(); host.playing?.(!net?.spectate); if (input.device === "kbm" && !quiet) input.lock();
   }
   function action(name, down) {
     if (state !== "match" && name !== "pause" && !(name === "talk" && !down)) return;
@@ -213,7 +214,7 @@ export function createLive(host) {
   }
   function pause(auto = false) {
     if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
-    sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
+    host.playing?.(false); sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
   }
   // Chat and voice ------------------------------------------------------------
   const colour = e => e === me() ? "#ffb84a" : match.rules.teams && e?.team === me()?.team ? "#4fe9da" : "#ff6f5c";
@@ -225,7 +226,7 @@ export function createLive(host) {
   function voiceLine() { const v = net?.voice; if (!v?.enabled) return null; const who = [...v.speakers.keys()].map(i => match.byId(i)?.name).filter(Boolean); return v.state.speaking ? "You are talking" : who.length ? who.join(", ") + (who.length > 1 ? " are" : " is") + " talking" : "Hold " + label("talk").text + " to talk"; }
   function resume() {
     if (state !== "paused" && state !== "respawn") return; lobby.close(); preview?.dispose(); preview = null; const p = me(); if (p) p.waiting = false;
-    sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
+    host.playing?.(!net?.spectate && !end && net?.status!=="reconnecting"); sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
   }
   function respawnScreen() {
     const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
@@ -429,13 +430,13 @@ export function createLive(host) {
         if (browser) options.access=await browser.access(room || "quick");
       }
       const session = await make({ ...options, mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
-      if (session.match.world.id!==map) {
+      if (session.match.world.id!==theatre.world.id) {
         await host.useMap(session.match.world.id);
         if (state!=="loading") {session.close();return;}
         theatre=host.theatre();
       }
       await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
-        if (net===session && !end && (status==="connected" || status==="reconnecting")) host.playing?.(status==="connected");
+        if (net===session && !end) host.playing?.(status==="connected" && state==="match" && !session.spectate);
       } });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }

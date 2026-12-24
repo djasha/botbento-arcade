@@ -3,7 +3,7 @@ import {opening,openingTip,worlds,encode,decode,lit,start,spin,readSave,hint,sco
 import {mount} from './scene.js';
 import {icon,tile} from './icons.js';
 import {chimes} from './sound.js';
-import {chatShare} from '../invite.js';
+import {chatShare,reportPlay} from '../invite.js';
 import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
 import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
@@ -108,6 +108,7 @@ function loadBoard(){
 function paint(animate=false){
  const masks=editable?layout.solved:state.positions;
  litNow=lit(layout,masks);
+ syncPlaying();
  if(scene)scene.update(masks,litNow,animate);
  $('count').textContent=litNow.size;
  $('all').textContent=' / '+count()+' lit';
@@ -167,6 +168,7 @@ function ask(title,note,content){
  dialog.innerHTML='<div class="la-dialog">'+small('close','close','Close')+'<h2 id="question">'+title+'</h2><p>'+note+'</p>'+content+'<div id="response" role="status"></div></div>';
  $('close').onclick=()=>dialog.close();
  if(!dialog.open)dialog.showModal();
+ syncPlaying();
  dialog.querySelector('button:not(#close):not([disabled])')?.focus({preventScroll:true});
 }
 dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
@@ -386,14 +388,22 @@ $('info').onclick=instructions;
 $('share').onclick=share;
 const frameEvents = new AbortController();
 const chat = chatShare(window,frameEvents.signal);
+let ready=false;
+function syncPlaying(){
+ if(ready)reportPlay(chat,editable||dialog.open?'menu':win()?'ended':'play',{hidden:document.hidden});
+}
 if(chat){
+ dialog.addEventListener('close',syncPlaying);
+ document.addEventListener('visibilitychange',syncPlaying);
+ addEventListener('pageshow',syncPlaying);
  $('la-home').style.visibility='hidden';
  chat.listen(active=>{inChat=active});
  chat.onVisibility(visible=>{
+   syncPlaying();
    scene?.visible(visible);
    audio.enable(visible&&!muted);
  });
- addEventListener('pagehide',e=>{if(!e.persisted)frameEvents.abort()});
+ addEventListener('pagehide',e=>{chat.playing(false);if(!e.persisted)frameEvents.abort()});
 }else if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
 grid.onkeydown=e=>{
  const bit={ArrowLeft:8,ArrowRight:2,ArrowUp:1,ArrowDown:4}[e.key];
@@ -413,3 +423,4 @@ controls();loadBoard();
 if(location.hash==='#create')begin();
 else if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');
 else if(state.moves)notice(win()?'You already lit this garden.':'Welcome back. Your progress is saved.');
+ready=true;syncPlaying();

@@ -137,22 +137,39 @@ test("local, online and Settings expose shared bot preferences and reuse the inv
     t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
   }
   const profile={name:"Player",settings:cleanSettings(),xp:0};
-  let online;
+  let online,local;
   const lobby=createLobby({ownerDocument:doc,append(){}},{profile,maps:[{id:"testsite",name:"Test Site"}],
-    on:{change(){},online:args=>online=args}});
+    on:{change(){},online:args=>online=args,play:args=>local=args}});
   const click=action=>el.onclick({target:{closest:s=>s==="button"?{dataset:{do:action}}:null}});
   function bots() {
     assert.doesNotMatch(el.innerHTML,/Save handles|data-friends|<details/);
     for(const label of ["Bot Strength","Bot Count","Off","Beginner","Standard","Hardened","Expert","Auto"])assert.ok(el.innerHTML.includes(label),label);
     assert.match(el.innerHTML,/value="23"/);assert.doesNotMatch(el.innerHTML,/value="24"/);
   }
-  lobby.open();bots();
+  lobby.open();
+  assert.doesNotMatch(el.innerHTML,/<select/);
+  assert.match(el.innerHTML,/Match Rules · 7m · 75 Kills · Auto/);
+  for (const difficulty of ["hardened","expert","off","beginner","standard"]) {
+    click("cycle:difficulty");click("play");assert.equal(local.rules.difficulty,difficulty);
+  }
+  click("rules");bots();
+  assert.match(el.innerHTML,/role="dialog"/);
+  assert.equal(el.innerHTML.match(/<select/g).length,11);
   for(const label of ["Time limit","Score limit","Health","Respawn","Weapon mode"])assert.ok(el.innerHTML.includes(label));
-  click("queue:online");bots();
-  assert.match(el.innerHTML,/Copy invite.*Invite Friend on BotBento/);
+  click("rulesDone");click("queue:online");
+  assert.doesNotMatch(el.innerHTML,/<select/);
+  assert.match(el.innerHTML,/Copy invite.*Invite on BotBento/);
+  click("cycle:difficulty");assert.equal(profile.settings.difficulty,"hardened");
+  click("rules");bots();
+  const select=new EventTarget();
+  Object.assign(select,{dataset:{rule:"difficulty"}});
+  el.dispatchEvent(Object.defineProperty(new Event("change"),"target",{value:select}));
+  click("rulesDone");
+  assert.match(el.innerHTML,/Bots<\/span><strong>Expert/);
   click("friend");click("friend");click("online");
   assert.ok(online.room);assert.deepEqual(sent.map(m=>m.card.roomId),[online.room,online.room]);
-  assert.deepEqual(online.rules,{difficulty:"expert",botCount:23});
+  assert.equal(online.rules.difficulty,"expert");assert.equal(online.rules.botCount,23);
+  click("queue:local");click("play");assert.deepEqual(local.rules,online.rules);
   click("page:settings");assert.match(el.innerHTML,/Screen Size.*Full \(100%\)/s);
   for (const id of ["wide","cinema","compact","full"]) {click("cycle:screenSize");assert.equal(profile.settings.screenSize,id);}
   click("group:Gameplay & HUD");bots();

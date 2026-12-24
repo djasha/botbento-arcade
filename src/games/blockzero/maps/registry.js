@@ -4,7 +4,7 @@
 //   registerMap({ id: "depot", name: "Bento Depot" }) fetched on first use
 import testsite from "../../../../public/blockzero/maps/testsite/manifest.json" with { type: "json" };
 import { extraMaps } from "./extra-maps.js";
-import { MAT, createCollision, toCollider } from "../collision.js";
+import { MAT, createCollision, toCollider, playableSpawns } from "../collision.js";
 import { buildNav } from "../nav.js";
 
 const entries = new Map(), built = new Map();
@@ -22,7 +22,7 @@ export function normalizeManifest(raw) {
   if (!spawns.alpha.length || !spawns.bravo.length) throw new TypeError("Map " + raw.id + " needs alpha and bravo spawns");
   return {
     version: 1, blurb: "", exposure: 1, mannequins: [], zones: [], indoor: [], sign: null, preview: null, ...raw,
-    name: raw.name ?? raw.id, size, colliders: colliders.map(toCollider), spawns,
+    name: raw.name ?? raw.id, size, colliders: colliders.map(toCollider), spawns: playableSpawns(raw.id,spawns),
     bounds: raw.bounds ?? [[-w / 2, 0, -d / 2], [w / 2, 14, d / 2]],
     hardpoints: (raw.hardpoints ?? []).map((h, i) => ({ id: String(h.id ?? i), name: h.name ?? "Zone " + (i + 1), p: vec(h.p ?? h.pos, [0, 0, 0]).slice(0, 3), r: h.r ?? 4 })),
     sun: { dir: [0.56, 0.5, 0.66], color: [1, 0.8, 0.56], intensity: 4.6, ...raw.sun },
@@ -46,7 +46,7 @@ export function mapWorld(id = "testsite") {
   if (built.has(id)) return built.get(id);
   const manifest = entries.get(id)?.manifest;
   if (!manifest) throw new Error("Map " + id + " is not loaded");
-  const collision = createCollision(manifest.colliders);
+  const collision = createCollision(manifest.colliders,manifest.size);
   const world = { id, manifest, collision, nav: buildNav(manifest, collision) };
   built.set(id, world); return world;
 }

@@ -514,13 +514,15 @@ test("client predicts a hit before confirmation, reports skipped ticks and ignor
   t.after(()=>client.close());
   await new Promise(resolve=>setImmediate(resolve));
   const b=socket(room), a=room.clients.get(peer).player;
-  Object.assign(a,{x:0,y:0,z:0}); Object.assign(b.player,{x:0,y:0,z:2});
+  // The welcome selects Test Site. Its bus blocks this ray at x=0.
+  assert.equal(client.collisionMap.id,"testsite");
+  Object.assign(a,{x:7,y:0,z:0}); Object.assign(b.player,{x:7,y:0,z:2});
   room.tick();
   await new Promise(resolve=>setImmediate(resolve));
   client.updateCommand({yaw:Math.PI/2,pitch:0,moveX:0,moveZ:1,buttons:2,slot:1});
   assert.equal(a.input.moveX,-1); assert.equal(a.weapon,4);
   client.updateCommand({yaw:Math.PI,pitch:0,moveX:0,moveZ:0,buttons:1,slot:0});
-  const seq=client.shoot({...ray,renderTick:room.serverTick});
+  const seq=client.shoot({...ray,ox:7,renderTick:room.serverTick});
   assert.deepEqual(phases,[["prediction",seq]]);
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(phases[1],["confirmed",seq]);
