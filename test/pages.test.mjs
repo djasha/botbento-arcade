@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { best, levels, titles } from "../src/catalog.js";
+import { backLink, markPlace } from "../src/back.js";
+import { avifSet } from "../src/brand.js";
 import { ago, playClock, playtime, readHistory } from "../src/history.js";
 import { career, goals, lanternKey, medalCount, nextMedal, standing, targets, topScore } from "../src/medals.js";
 import { added, latest, notes, runLength } from "../src/notes.js";
 import { shots } from "../src/shots.js";
-import { gamePage, headlines, homePage, library } from "../src/views.js";
+import { gamePage, headlines, homePage, library, notFoundPage } from "../src/views.js";
 import { ACHIEVEMENTS } from "../src/games/blockzero/awards.js";
 import { encode, opening } from "../src/lantern/board.js";
 import { serveSite, siteOrigin } from "../worker/site.js";
@@ -125,4 +127,62 @@ test("each game's page has one address, and old play links go straight to the ga
   for (const path of ["/games/missing", "/games/coastline/more", "/shots/missing-1.webp", "/shots/coastline-0.webp", "/shots/coastline-1.png", "/shots/"])
     assert.equal((await get(path)).status, 404, path);
   assert.equal((await get("/?game=missing")).status, 200);
+});
+
+test("a wrong address shows people a page and answers everything else briefly", async () => {
+  const games = new Set(ids), upstream = "https://djasha.github.io/botbento-arcade/";
+  const get = (path, headers, source) => serveSite(new Request(siteOrigin + path, { headers }), games, source ?? (async url => {
+    assert.equal(url, upstream + "404.html");
+    return new Response(`<base href="${upstream}"><h1>`, { headers: { "Content-Type": "text/html" } });
+  }));
+  for (const headers of [{ "Sec-Fetch-Dest": "document" }, { Accept: "text/html,*/*" }]) {
+    const page = await get("/games/missing", headers);
+    assert.equal(page.status, 404);
+    assert.equal(page.headers.get("X-Robots-Tag"), "noindex");
+    assert.match(page.headers.get("Content-Security-Policy"), /default-src 'self'/);
+    assert.equal(await page.text(), `<base href="${siteOrigin}/"><h1>`);
+  }
+  const brief = await get("/assets/gone.js", { Accept: "*/*" }, () => { throw new Error("No read"); });
+  assert.equal(brief.status, 404);
+  assert.equal(await brief.text(), "Page not found");
+  assert.equal(await (await get("/nope", { Accept: "text/html" }, async () => { throw new Error("offline"); })).text(), "Page not found");
+  const page = notFoundPage();
+  assert.ok(!/data-fav|undefined/.test(page) && page.includes('href="./#library"'));
+});
+
+test("Back returns to the page before only when that page is ours", () => {
+  const sessionStorage = memory();
+  const tab = (keys, index = keys.length - 1) => {
+    const win = { sessionStorage, went: 0, history: { back() { win.went++; } }, addEventListener() {},
+      navigation: { entries: () => keys.map((key, index) => ({ key, index, url: null })), currentEntry: { key: keys[index], index }, addEventListener() {} } };
+    return Object.assign(win, { top: win });
+  };
+  const press = (win, extra = {}) => {
+    let follow = true, click;
+    backLink({ addEventListener: (_, fn) => { click = fn; } }, win);
+    click({ button: 0, preventDefault() { follow = false; }, ...extra });
+    assert.equal(win.went, follow ? 0 : 1);
+    return follow ? "link" : "back";
+  };
+  assert.equal(press(tab(["play"])), "link"); // a shared link
+  markPlace(tab(["home"]));
+  assert.equal(press(tab(["home", "play"])), "back");
+  assert.equal(press(tab(["home", "play"]), { metaKey: true }), "link"); // a new tab
+  assert.equal(press(Object.assign(tab(["home", "play"]), { top: {} })), "link"); // inside another page
+  assert.equal(press(tab(["home", "play", "another"])), "link");
+  markPlace(tab(["home", "game", "play"], 1));
+  assert.equal(press(tab(["home", "game", "play"])), "back");
+  assert.equal(press({ ...tab(["game", "play"]), navigation: undefined, went: 0 }), "link"); // an older browser
+});
+
+test("every cover has its AVIF copies, and only those are served", async () => {
+  const games = new Set(ids), seen = new Set(readdirSync(new URL("../public/covers/avif/", import.meta.url)));
+  const get = path => serveSite(new Request(siteOrigin + path), games, async () => new Response("x", { headers: { "Content-Type": "image/avif" } }));
+  for (const id of ids) for (const [, path, width] of avifSet(id).matchAll(/\.(\/covers\/avif\/\S+) (\d+)w/g)) {
+    assert.ok(seen.delete(path.split("/").pop()), path);
+    assert.equal((await get(path)).headers.get("Content-Type"), "image/avif", path + width);
+  }
+  assert.deepEqual([...seen], []);
+  for (const path of ["/covers/avif/missing-640.avif", "/covers/avif/coastline-800.avif", "/covers/avif/coastline-640.webp"])
+    assert.equal((await get(path)).status, 404, path);
 });

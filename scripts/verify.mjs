@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 import { artGames, serveSite, siteOrigin } from "../worker/site.js";
 import { shots } from "../src/shots.js";
+import { avifWidths } from "../src/brand.js";
 import {
   checkPublicText, collectSources, createManifest, digest, exportAsset,
   ids, inspectGlb, projectURL, root,
@@ -140,9 +141,11 @@ export async function verifyServed(files) {
   const games = new Set(ids);
   for (const [name, bytes] of files) {
     // The public address of a game's page has no ending.
-    const result = await serveSite(new Request(siteOrigin + "/" + name.replace(/^(games\/[a-z]+)\.html$/, "$1")), games,
+    const result = await serveSite(new Request(siteOrigin + "/" + name.replace(/^(games\/[a-z]+)\.html$/, "$1"), { headers: { Accept: "text/html" } }), games,
       async () => new Response(bytes, { headers: { "content-type": name.endsWith(".html") ? "text/html" : "application/octet-stream" } }));
-    assert.equal(result.status, 200, "The Worker does not serve " + name);
+    // The page for a lost link says so in its status too.
+    assert.equal(result.status, name === "404.html" ? 404 : 200, "The Worker does not serve " + name);
+    if (name === "404.html") assert.match(await result.text(), /<h1>This page isn’t here<\/h1>/);
     if (name.endsWith(".webp")) {
       assert.equal(result.headers.get("content-type"), "image/webp");
       assert.equal(bytes.toString("ascii", 8, 12), "WEBP", name);
@@ -205,6 +208,10 @@ async function verify() {
     const cover = output(localPath(game.cover, mount));
     assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);
     assert(output("covers/card/" + id + ".webp").equals(inputs["public/covers/card/" + id + ".webp"]), "Stale card cover: " + id);
+    for (const width of avifWidths) {
+      const file = "covers/avif/" + id + "-" + width + ".avif", bytes = output(file);
+      assert(bytes.equals(inputs["public/" + file]) && bytes.toString("ascii", 4, 12) === "ftypavif", "Invalid AVIF cover: " + file);
+    }
     const compactCover = output("covers/compact/" + id + ".webp");
     assert(compactCover.length > 30 && compactCover.toString("ascii", 0, 4) === "RIFF" && compactCover.toString("ascii", 8, 12) === "WEBP", "Invalid compact cover: " + id);
     for (const { small, large } of shots[id]) for (const path of [small, large])

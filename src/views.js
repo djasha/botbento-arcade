@@ -2,7 +2,7 @@
 // the HTML files, so people see the page before any script runs. No browser
 // globals here. home.js and game-page.js bring the pages to life.
 import { titles, featured, points, repo } from "./catalog.js";
-import { brand, coverSet, heroSizes } from "./brand.js";
+import { avifSet, brand, coverSet, heroSizes } from "./brand.js";
 import { icon, action } from "./icons.js";
 import { bentoRows, categories, hasMultiplayer } from "./gallery-filters.js";
 import { esc, repoLabel } from "./releases.js";
@@ -27,6 +27,11 @@ export const day = (value, year = true) => {
   const date = new Date(value + "T12:00:00Z");
   return isNaN(date) ? esc(value) : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
 };
+const picture = (id, sizes, img) => `<picture><source type="image/avif" srcset="${avifSet(id)}" sizes="${sizes}">${img}</picture>`;
+/** The large picture behind a game's name. */
+export const vista = (g, sizes = heroSizes) => picture(g.id, sizes,
+  `<img class="vista" data-game="${g.id}" fetchpriority="high" alt="${esc(g.assetName)} in ${nameOf(g)}" src="${artOf(g)}" srcset="${coverSet(g.id, artOf(g))}" sizes="${sizes}">`);
+export const pageSizes = "(max-width:1560px) 100vw, 1464px";
 export const thumb = (id, size = 52) =>
   `<img class="thumb" loading="lazy" alt="" width="${size}" height="${Math.round(size * .72)}" src="./covers/compact/${esc(id)}.webp">`;
 
@@ -69,14 +74,14 @@ export const spotlight = (g, best = 0) => `<p class="genre">${esc(g.genre)}${bes
   </div>`;
 
 /** One tile. It opens the game's page, and its round button starts the game. */
-export function tile(g, { wide = false, saved = false, best = 0 } = {}) {
+export function tile(g, { wide = false, saved = false, best = 0, plain = false } = {}) {
   return `<div class="game${wide ? " wide" : ""}" data-game="${g.id}">
     <a class="game-open" href="${pageLink(g.id)}" data-game-link="${g.id}">
-      <img loading="lazy" alt="" src="./covers/card/${g.id}.webp" srcset="${coverSet(g.id)}" sizes="${wide ? "(max-width:1000px) 96vw, 48vw" : "(max-width:1000px) 48vw, 24vw"}">
+      ${picture(g.id, wide ? "(max-width:1000px) 96vw, 48vw" : "(max-width:1000px) 48vw, 24vw", `<img loading="lazy" alt="" src="./covers/card/${g.id}.webp">`)}
       <span class="game-name"><b>${nameOf(g)}</b><small>${best ? `<span class="kind">${esc(g.genre)} · </span>Best ${points(best)}` : esc(g.genre)}</small></span>
     </a>
     <a class="go" href="${playPage(g.id)}" aria-label="Play ${nameOf(g)}" title="Play">${icon("play", 18)}</a>
-    ${pin("game:" + g.id, g.title, saved)}
+    ${plain ? "" : pin("game:" + g.id, g.title, saved)}
   </div>`;
 }
 export function rail(list, favorites, scores = {}) {
@@ -170,7 +175,7 @@ export function homePage(projects = []) {
   return `${glow(g)}${header()}<div class="wrap">
     <section id="games" class="box" aria-label="Featured game">
       <div class="hero">
-        <div class="art"><img class="vista" data-game="${g.id}" fetchpriority="high" alt="${esc(g.assetName)} in ${nameOf(g)}" src="${artOf(g)}" srcset="${coverSet(g.id, artOf(g))}" sizes="${heroSizes}"></div>
+        <div class="art">${vista(g)}</div>
         <div class="hero-text" aria-live="polite">${spotlight(g)}</div>
         <div class="hero-nav"><button id="previous" type="button" class="round" title="Previous game" aria-label="Previous game">${icon("back")}</button><button id="next" type="button" class="round" title="Next game" aria-label="Next game">${icon("next")}</button></div>
       </div>
@@ -219,6 +224,12 @@ export const medalRows = (id, best = 0) => targets[id].map((goal, i) => {
     ${share === 1 ? `<em>Earned</em>` : `<span class="bar" role="img" aria-label="${Math.floor(share * 100)}% of the way"><i style="--share:${share.toFixed(3)}"></i></span>`}</li>`;
 }).join("");
 
+/** For an address that leads nowhere. It works without scripts. */
+export const notFoundPage = () => `${glow(featured)}<div class="wrap lost">${brand}
+    <section><h1>This page isn’t here</h1><p>The link may be old or have a typo. The games are all still in place.</p>
+      <div class="actions"><a class="button bright" href="./#library">See all games</a><a class="button soft" href="./">Arcade home</a></div></section>
+    <div class="rail four">${library.slice(0, 4).map(g => tile(g, { plain: true })).join("")}</div>${footer}</div>`;
+
 const related = g => {
   const kind = Object.values(categories).find(c => c.matches(g));
   const rest = library.filter(x => x !== g);
@@ -229,14 +240,14 @@ const related = g => {
 export function gamePage(g, { awards = [] } = {}) {
   const pictures = shots[g.id], log = notes[g.id], at = library.indexOf(g);
   const before = library[(at || library.length) - 1], after = library[(at + 1) % library.length];
-  const multi = hasMultiplayer(g);
+  const multi = hasMultiplayer(g), [length, how = "On Standard"] = [runLength[g.id]].flat();
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
-  const stat = (id, name, value, note = "") => `<div data-stat="${id}"><dt>${name}</dt><dd>${value}</dd><small>${note}</small></div>`;
+  const stat = (id, name, value, note = "") => `<div data-stat="${id}"><dt>${name}</dt><dd>${value}</dd><dd class="note">${note}</dd></div>`;
   return `${glow(g)}${header()}<div class="wrap" data-game-page="${g.id}">
     <div class="crumbs"><a href="./#library">${icon("back", 17)}<span>All games</span></a>
       <span><a href="${pageLink(before.id)}" rel="prev" aria-label="Previous game, ${nameOf(before)}" title="${nameOf(before)}">${icon("back", 17)}</a><a href="${pageLink(after.id)}" rel="next" aria-label="Next game, ${nameOf(after)}" title="${nameOf(after)}">${icon("next", 17)}</a></span></div>
     <section class="hero stage" aria-label="${nameOf(g)}">
-      <div class="art"><img class="vista" data-game="${g.id}" fetchpriority="high" alt="${esc(g.assetName)} in ${nameOf(g)}" src="${artOf(g)}" srcset="${coverSet(g.id, artOf(g))}" sizes="(max-width:1560px) 100vw, 1464px"></div>
+      <div class="art">${vista(g, pageSizes)}</div>
       <div class="hero-text"><p class="genre">${esc(g.genre)}</p><h1>${nameOf(g)}</h1><p>${esc(g.tagline)}</p>
         <div class="actions"><a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
           ${multi ? `<button type="button" class="button glass" data-together>${action("users", "Play together")}</button>` : ""}
@@ -249,7 +260,7 @@ export function gamePage(g, { awards = [] } = {}) {
       ${stat("runs", "Runs finished", "0", "&nbsp;")}
       ${stat("medals", "Medals", `<span class="discs">${tiers.map(t => disc(t, false)).join("")}</span>`, "0 of 3")}
       ${stat("top", "High score", "–", "&nbsp;")}
-      ${stat("length", "One run", runLength[g.id], multi ? "On Standard" : "No timer")}
+      ${stat("length", "One run", length, how)}
     </dl>
     <section id="screenshots" aria-labelledby="shots-title"><h2 id="shots-title">Screenshots</h2>
       <div class="shots n${pictures.length}">${pictures.map((s, i) => `<a href="${s.large}" data-shot="${i}"><img loading="${i ? "lazy" : "eager"}" alt="${esc(s.alt)}" width="640" height="360" src="${s.small}"${i ? "" : ` srcset="${s.small} 640w, ${s.large} 1600w" sizes="(max-width:760px) 88vw, 50vw"`}></a>`).join("")}</div></section>
@@ -262,7 +273,7 @@ export function gamePage(g, { awards = [] } = {}) {
     </div><aside>
       <section class="panel" id="board"><div class="panel-head"><h2>Leaderboard</h2>${g.id === "lantern" ? "" : segments("Difficulty", [["relaxed", "Relaxed"], ["standard", "Standard"], ["expert", "Expert"]], "standard")}</div><div class="panel-body" aria-live="polite">${waiting()}</div></section>
       <section class="panel" id="medals"><div class="panel-head"><h2>Medals</h2></div><ul class="medal-list">${medalRows(g.id)}</ul></section>
-      ${awards.length ? `<section class="panel" id="awards"><div class="panel-head"><h2>Career</h2><small data-awards>0 of ${awards.length}</small></div><ul class="awards">${awards.map(a => `<li data-count="${esc(a.stat)}" data-goal="${a.goal}">${icon("star", 15)}<span><b>${esc(a.name)}</b><small>${esc(a.note)}</small></span></li>`).join("")}</ul></section>` : ""}
+      ${awards.length ? `<section class="panel" id="awards"><div class="panel-head"><h2>Career</h2><small data-awards>0 of ${awards.length}</small></div><ul class="awards" tabindex="0" aria-label="Career achievements">${awards.map(a => `<li data-count="${esc(a.stat)}" data-goal="${a.goal}">${icon("star", 15)}<span><b>${esc(a.name)}</b><small>${esc(a.note)}</small></span></li>`).join("")}</ul></section>` : ""}
       <section class="panel facts"><div class="panel-head"><h2>Details</h2></div><dl>
         ${fact("Players", g.id === "blockzero" ? "Solo, private matches and servers" : multi ? "Solo, or up to 4 in a room" : "Solo")}
         ${fact("Released", day(added(g.id)))}${fact("Updated", day(log[0].date))}

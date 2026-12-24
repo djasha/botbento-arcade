@@ -2,13 +2,12 @@
 // public scores, filters and the featured game.
 import { titles as collection, best, featured, points } from "./catalog.js";
 import { $, app, icon, modal, reduced, toast } from "./ui.js";
-import { coverSet, heroSizes } from "./brand.js";
 import { aura } from "./auras.js";
 import { categories } from "./gallery-filters.js";
 import { esc, loadReleases, renderChangelogHtml, repoLabel } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
 import { goals, nextMedal, standing, targets, tiers, topScore } from "./medals.js";
-import { artOf, chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, waiting } from "./views.js";
+import { chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, vista, waiting } from "./views.js";
 import { empty, openShell, publicFeed, row, rows, runRow } from "./shell.js";
 
 const SHOWN = 5;
@@ -50,14 +49,18 @@ export async function openHome() {
       draw(data?.recent.length ? rows(data.recent.slice(0, SHOWN).map(r => runRow(r, r.name))) :
         data ? empty("Every board is open", "Finish a run and yours is the first score here.") : empty("Scores are taking a break", "Your own games are still saved on this device."));
     } else {
-      if (!circle && friends.known()) {
+      // Friends to move come first: that needs no answer from the account's own list.
+      const bring = friends.waiting();
+      if (!bring && !circle && friends.known()) {
         draw(waiting());
         let list;
         try { list = await friends.read(); } catch (e) { draw(empty("Friends can’t load", esc(e.message))); return; }
         if (run !== drawn) return;
         circle = list;
       }
-      if (!circle?.code && !circle?.friends.length) {
+      if (bring) {
+        draw(empty("Bring your friends along", "You added friends in this browser before you connected. Move them to your BotBento account to see them everywhere.", '<button type="button" class="button cream" data-move>Move them</button>'));
+      } else if (!circle?.code && !circle?.friends.length) {
         draw(empty("Play with people you know", "Send one link. You’ll see each other’s games, best scores and play time.", '<button type="button" class="button cream" data-invite>Invite a friend</button>'));
       } else {
         const plays = circle.friends.flatMap(f => (f.plays ?? []).map(p => ({ ...p, by: friends.nameOf(f) }))).sort((a, b) => b.at - a.at);
@@ -66,6 +69,8 @@ export async function openHome() {
           `<div class="panel-foot"><span>${circle.friends.length} ${circle.friends.length === 1 ? "friend" : "friends"}</span><button type="button" class="link" data-friends>Manage</button></div>`);
       }
       const invite = body.querySelector("[data-invite]"), manage = body.querySelector("[data-friends]");
+      const move = body.querySelector("[data-move]");
+      if (move) move.onclick = () => shell.moveFriends(move);
       if (invite) invite.onclick = () => shell.inviteFriend(invite);
       if (manage) manage.onclick = () => shell.manageFriends(circle);
     }
@@ -83,7 +88,7 @@ export async function openHome() {
     const played = readHistory(storage).games;
     const list = [...library].sort((a, b) => Boolean(feed.tops[b.id]) - Boolean(feed.tops[a.id]) || (played[b.id]?.last ?? 0) - (played[a.id]?.last ?? 0) || (feed.tops[b.id]?.at ?? 0) - (feed.tops[a.id]?.at ?? 0));
     body.innerHTML = rows(list.slice(0, SHOWN).map(g => scoreRow(g, feed.tops[g.id])));
-    $("[data-all-scores]").onclick = () => modal("High scores", rows(library.map(g => scoreRow(g, feed.tops[g.id]))), "On Standard");
+    $("[data-all-scores]").onclick = () => modal("High scores", rows(list.map(g => scoreRow(g, feed.tops[g.id]))), "On Standard");
   }
   const goalRow = g => `<div class="goal${g.done >= g.goal ? " won" : ""}"><span class="disc${g.done >= g.goal ? " check" : " off"}">${icon(g.done >= g.goal ? "check" : "trophy", 18)}</span><b>${g.name}<small>${g.note}</small></b><em>${g.done >= g.goal ? "Done" : g.done + " of " + g.goal}</em><span class="bar"><i style="--share:${(g.done / g.goal).toFixed(3)}"></i></span></div>`;
   const medalRow = ({ game, score }) => {
@@ -144,13 +149,11 @@ export async function openHome() {
   function select(g) {
     if (focus === g) return;
     focus = g;
-    const art = $(".art"), next = new Image();
-    Object.assign(next, { alt: g.assetName + " in " + g.title, className: "vista", sizes: heroSizes });
-    next.dataset.game = g.id;
-    next.srcset = coverSet(g.id, artOf(g));
-    next.src = artOf(g);
+    const art = $(".art"), holder = document.createElement("div");
+    holder.innerHTML = vista(g);
+    const next = holder.querySelector("img");
     const fade = (box, img, ms) => {
-      box.append(img);
+      box.append(img.closest("picture") ?? img);
       const old = [...box.children].slice(0, -1);
       if (reduced) return old.forEach(x => x.remove());
       img.animate({ opacity: [0, getComputedStyle(img).opacity] }, { duration: ms, easing: "ease-out" }).finished.then(() => old.forEach(x => x.remove()), () => {});

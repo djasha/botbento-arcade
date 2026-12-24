@@ -176,3 +176,79 @@ test("each account keeps its own friends list, on any browser", async () => {
   seed = "e";
   assert.equal(friends.on(), true);
 });
+
+test("friends made before connecting can move into the account", async () => {
+  const { ask, people } = service();
+  const { code } = await ask(1, "invite");
+  await ask(2, "add", { code });
+  await ask(3, "add", { code });
+  await ask(1, "play", { play });
+  // Player 9 is the account. It already has friend 3 and some runs.
+  await ask(3, "add", { code: (await ask(9, "invite")).code });
+  await ask(9, "play", { play: { ...play, score: 50000, seconds: 10 } });
+  const moved = await ask(9, "move", { from: key(1) });
+  assert.equal(moved.friends.length, 2);
+  const [two, three] = [await ask(2, "read"), await ask(3, "read")];
+  for (const list of [two, three]) {
+    assert.equal(list.friends.length, 1, "The old name is gone and the account is there once");
+    assert.equal(list.friends[0].name, moved.name);
+    assert.equal(list.friends[0].best.coastline, 50000);
+    assert.equal(list.friends[0].seconds.coastline, play.seconds + 10);
+    assert.equal(list.friends[0].plays.length, 2);
+  }
+  assert.equal((await ask(4, "add", { code })).status, 404, "The old invite link has ended");
+  assert.equal((await ask(1, "read")).code, null);
+  assert.equal((await ask(9, "move", { from: key(9) })).status, 422);
+  assert.equal((await ask(9, "move", { from: "x" })).status, 422);
+  assert.equal((await ask(9, "move", { from: key(1) })).friends.length, 2, "Moving an empty list changes nothing");
+  assert.ok(people.size >= 4);
+
+  const kept = new Map([["botbento.arcade.friends.v1", key(1)], ["botbento.arcade.friends.v1.on", "1"]]);
+  const storage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k) };
+  let account = null;
+  const friends = createFriends({ storage, base: "https://arcade.test", account: { current: () => account, scopedScoreKey: async () => key(9) },
+    load: async (url, init) => { assert.equal(JSON.parse(init.body).from, key(1)); return Response.json({ name: "Jade Fox", code, friends: [] }); } });
+  assert.equal(friends.waiting(), false, "Without an account there is nowhere to move them");
+  account = { hasScoreSeed: true };
+  assert.equal(friends.waiting(), true);
+  await friends.move();
+  assert.ok(!friends.waiting() && friends.on());
+  assert.ok(!kept.has("botbento.arcade.friends.v1"));
+});
+
+test("a move that fails at any step loses nobody and counts nothing twice", async () => {
+  let steps = Infinity;
+  for (const late of [false, true]) for (let stop = 0; stop < steps; stop++) {
+    let time = 1_800_000_000_000, at = 0;
+    const { ask, call } = service(() => time);
+    const { code } = await ask(1, "invite");
+    for (const n of [2, 3, 4]) await ask(n, "add", { code });
+    await ask(1, "play", { play });
+    await ask(9, "invite");
+    // Friend 4 ended it earlier, and this browser has not noticed yet.
+    const [old, four] = (await Promise.all([1, 4].map(n => playerId(key(n), "friends")))).map(id => id.slice(0, 32));
+    await call(four, { op: "unlink", id: old });
+    const move = broken => friendRequest({ key: key(9), op: "move", from: key(1) }, async (id, message) => {
+      const fails = broken && at++ === stop;
+      if (fails && !late) throw new Error("busy");
+      const answer = await call(id, message);
+      if (fails) throw new Error("busy");
+      return answer;
+    }, games);
+    const first = await move(true).catch(() => null);
+    if (steps === Infinity && first && at <= stop) steps = stop;
+    // The person looks at both lists and comes back later.
+    for (let i = 0; i < 2; i++) { time += 61_000; await ask(1, "read"); await ask(9, "read"); }
+    const { friends } = await move(false), where = `step ${stop}${late ? ", answer lost" : ""}`;
+    assert.equal(friends.length, 2, where);
+    for (const n of [2, 3]) {
+      const { friends: [mine, ...more] } = await ask(n, "read");
+      assert.equal(more.length, 0, where);
+      assert.equal(mine.seconds.coastline, play.seconds, where);
+      assert.equal(mine.plays.length, 1, where);
+    }
+    assert.deepEqual((await ask(4, "read")).friends, [], "Someone who left is not brought back");
+    assert.equal((await ask(1, "read")).code, null, where);
+  }
+  assert.ok(steps > 12 && steps < 60);
+});

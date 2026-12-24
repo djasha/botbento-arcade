@@ -42,7 +42,7 @@ export const goals = [
   { id: "first", name: "First run", note: "Finish a game", goal: 1, of: s => s.plays },
   { id: "tour", name: "Grand tour", note: "Play 7 different games", goal: 7, of: s => s.played },
   { id: "all", name: "Full house", note: "Play all " + titles.length + " games", goal: titles.length, of: s => s.played },
-  { id: "hour", name: "Hour of play", note: "Spend an hour in the Arcade", goal: 60, of: s => Math.floor(s.seconds / 60) },
+  { id: "hour", name: "Hour of play", note: "Play for an hour", goal: 60, of: s => Math.floor(s.seconds / 60) },
   { id: "expert", name: "Sharp end", note: "Finish 5 runs on Expert", goal: 5, of: s => s.expert },
   { id: "gold", name: "Gold standard", note: "Earn 5 gold medals", goal: 5, of: s => s.gold },
 ];

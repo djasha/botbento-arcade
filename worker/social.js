@@ -51,6 +51,7 @@ export function validPlay(p, games) {
 export function friendList(db, self, now = Date.now) {
   db.exec("CREATE TABLE IF NOT EXISTS me(id INTEGER PRIMARY KEY, secret TEXT NOT NULL, card TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS friends(id TEXT PRIMARY KEY, since INTEGER NOT NULL)");
+  db.exec("CREATE TABLE IF NOT EXISTS moved(id TEXT PRIMARY KEY)");
   const load = () => {
     const [row] = db.exec("SELECT secret,card FROM me WHERE id=1");
     return row ? { secret: row.secret, card: JSON.parse(row.card) } : null;
@@ -94,12 +95,31 @@ export function friendList(db, self, now = Date.now) {
       store(me);
       return true;
     },
-    forget() { db.exec("DELETE FROM me"); db.exec("DELETE FROM friends"); },
+    forget() { for (const table of ["me", "friends", "moved"]) db.exec("DELETE FROM " + table); },
+    /** A friend moved to another list. One step, so the friendship is never missing in between. */
+    swap(from, to) {
+      if (has(from)) {
+        db.exec("INSERT OR IGNORE INTO friends SELECT ?,since FROM friends WHERE id=?", to, from);
+        db.exec("DELETE FROM friends WHERE id=?", from);
+      }
+      return has(to) ? "ok" : "gone";
+    },
+    own: () => load()?.card ?? null,
+    /** Add another list's games to this one, once. */
+    merge(from, card) {
+      const me = load();
+      if (!me || !card || [...db.exec("SELECT 1 AS n FROM moved WHERE id=?", from)].length) return;
+      db.exec("INSERT INTO moved VALUES(?)", from);
+      me.card.plays = [...me.card.plays, ...card.plays].sort((a, b) => b.at - a.at).slice(0, MAX_PLAYS);
+      for (const [game, score] of Object.entries(card.best)) me.card.best[game] = Math.max(score, me.card.best[game] ?? 0);
+      for (const [game, seconds] of Object.entries(card.seconds)) me.card.seconds[game] = Math.min(1e9, seconds + (me.card.seconds[game] ?? 0));
+      store(me);
+    },
   };
 }
 
 /** Runs inside a player's object. */
-export function friendCall(list, { op, id, secret, play, renew }) {
+export function friendCall(list, { op, id, from, secret, play, renew, card }) {
   switch (op) {
     case "self": return { code: list.code(), ids: list.ids() };
     case "invite": return { code: list.invite(renew === true) };
@@ -110,6 +130,9 @@ export function friendCall(list, { op, id, secret, play, renew }) {
     case "card": return { card: list.card(id) };
     case "play": return { saved: list.play(play) };
     case "forget": list.forget(); return {};
+    case "swap": return { result: list.swap(from, id) };
+    case "own": return { card: list.own() };
+    case "merge": list.merge(from, card); return {};
   }
   return null;
 }
@@ -153,6 +176,28 @@ export async function friendRequest(data, call, games) {
       if ((await call(me, { op: "self" })).ids.includes(data.id))
         await Promise.all([call(me, { op: "unlink", id: data.id }), call(data.id, { op: "unlink", id: me })]);
       return page();
+    // Friends made before connecting an account join the account's list. Every
+    // step can run again, so a call that fails halfway loses nobody.
+    case "move": {
+      const old = (await playerId(data.from, "friends"))?.slice(0, 32);
+      if (!old || old === me) return { status: 422, error: "Invalid player" };
+      const [here, there] = await Promise.all([call(me, { op: "self" }), call(old, { op: "self" })]);
+      const moving = there.ids.filter(id => id !== me), full = { status: 409, error: "That is too many friends for one list. Remove someone first." };
+      if (new Set([...here.ids, ...moving]).size > MAX_FRIENDS) return full;
+      await call(me, { op: "invite" });
+      const moved = await Promise.all(moving.map(async id => {
+        if ((await call(me, { op: "link", id })).result !== "ok") return false;
+        // They removed the old list earlier. That stays so.
+        if ((await call(id, { op: "swap", from: old, id: me })).result !== "ok") await call(me, { op: "unlink", id });
+        await call(old, { op: "unlink", id });
+        return true;
+      }));
+      if (moved.includes(false)) return full;
+      if (here.ids.includes(old)) await call(me, { op: "unlink", id: old });
+      await call(me, { op: "merge", from: old, card: (await call(old, { op: "own" })).card });
+      await call(old, { op: "forget" });
+      return page();
+    }
     case "leave": {
       const { ids } = await call(me, { op: "self" });
       await Promise.all(ids.map(id => call(id, { op: "unlink", id: me })));
