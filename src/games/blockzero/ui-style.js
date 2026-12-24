@@ -249,6 +249,8 @@ const css = `
   & .privacy button{width:100%;margin-bottom:.4em;border-radius:2px}
   & .account-id{display:flex;align-items:center;gap:1em;margin-bottom:1.5em}
   & .account-avatar{display:grid;place-items:center;flex:none;width:2.05em;height:2.05em;border-radius:2px;font:2em var(--num);color:var(--mint);background:#224340}
+  & nav .connection.portable{width:auto;color:var(--mint)}
+  & .account-actions a.primary-link{display:inline-flex;align-items:center;min-height:44px;margin-top:1em;padding:0 1em;text-decoration:none;border-radius:2px}
   & .account-actions .primary-link{background:var(--mint);color:#0b2523}
   & .account-actions .primary-link:enabled:hover{background:#91fff6}
   & .account-actions :disabled{opacity:.5}
@@ -638,7 +640,12 @@ const css = `
     & .home:not(.squadded) .studio .op-change{padding:5px;letter-spacing:.05em}
     & .home .setup{grid-template-rows:1fr 2.65fr 1.75fr repeat(2,1fr) 1.3fr 1fr;min-height:390px}
     & .home .setup:has([data-do=online]){grid-template-rows:1fr 2fr 1.5fr repeat(6,1fr) 1.3fr;min-height:483px}
+  }
+  @container lobby (width < 360px) {
     & .home:has([data-do=online]) .arena canvas{display:none}
+  }
+  @container lobby (360px <= width < 710px) and (height >= 665px) {
+    & .home:has([data-do=online]) .arena canvas{top:7%;right:34px;width:20%;height:42%}
   }
   @container lobby (width >= 480px) and (height < 335px) {
     & nav:has(+ .link-notice){display:none}
@@ -653,6 +660,18 @@ const css = `
     & .home .arena .feature-main{padding-bottom:6px}
     & .home .arena canvas{display:none}
     & nav button{min-height:44px}
+  }
+  /* On a short phone put the bot level next to Rules so Quick Play stays in view. */
+  @container lobby (width < 480px) and (height < 570px) {
+    & .home .setup:has([data-do=online]){
+      min-height:424px;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);
+      grid-template-rows:1fr 2fr 1.8fr repeat(5,1fr) 1.3fr;
+      & > *{grid-column:1/-1}
+      & > [data-do="cycle:difficulty"],& > .rules-pill{grid-column:auto;gap:5px;padding-inline:6px;font-size:12px}
+      & > [data-do="cycle:difficulty"] span:after{content:none}
+      & > [data-do="cycle:difficulty"] i{padding-left:5px;font-size:16px}
+      & > .rules-pill .details{display:none}
+    }
   }
   @container lobby (height < 495px) and (width >= 480px) {
     & .home .brand,& .home .champion{display:none}

@@ -180,7 +180,7 @@ const squadCss = `
   }
 }`;
 
-export function createLobby(root,{profile,maps,looks,label,on}) {
+export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
   let filter="all", battleCount="auto", squadSize;
@@ -268,12 +268,21 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${btn("cancelLink",retry?(state.user?"Close":"Keep playing"):"Cancel")}</section>`;
   }
   function accountPill() {
+    if (portable) return btn("account","Offline","connection portable",'aria-label="Offline copy · How to play online"');
     const u=state.user;
     const text=esc(connectionText(state));
     if (!u) return btn("connect:nav",'<span>'+text+'</span><em>Sign in</em>',"connection guest",'aria-label="Connect BotBento" title="'+explanation+'"');
     return btn("account",`<b>●</b><span>${text}</span>`,"connection"+(state.sync==="Synced"?" synced":""),`title="${explanation}"`);
   }
   function privacyPanel() {
+    if (portable) return `<div class="privacy"><div>
+      <h3>Offline copy</h3>
+      <p>Play solo here. This file keeps progress on this device and doesn’t sync with your BotBento account.</p>
+      </div><div class="account-actions">
+      <h3>Play online</h3>
+      <p>Open the web game to sign in and invite friends.</p>
+      <a class="primary-link" href="https://arcade.botbento.com/blockzero.html" target="_blank" rel="noopener noreferrer">Open Block Zero online ↗</a>
+      </div></div>`;
     const u=state.user;
     const card=`<div class="account-id"><div class="account-avatar">${esc((u?.displayName||"G").slice(0,1))}</div>
       <div><h3>${esc(u?.displayName||"Guest")}</h3><small>${u?"@"+esc(u.handle)+" · BotBento Connected":"Connect your BotBento account"}</small>
@@ -410,7 +419,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${mapCard(map)}${modeCard(rules,goal)}
       ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v,guest()):""}
       ${bots}
-      ${btn("rules",icon("settings")+summary.join(" · "),"rules-pill",'aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
+      ${btn("rules",icon("settings")+summary[0]+'<span class="details"> · '+esc(summary.slice(1).join(" · "))+'</span>',"rules-pill",'aria-label="'+esc(summary.join(" · "))+'" aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
       ${local ? "" : `
         <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
           <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
@@ -636,6 +645,27 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   const blueprints=new ResizeObserver(entries=>{
     for(const {target} of entries) drawMapBlueprint(target,target.dataset.blueprint);
   });
+  // Background downloads must not rebuild the lobby, reset focus or restart
+  // the operator preview. Hovered and selected arenas can be different.
+  function previewReady(map) {
+    if (screen!=="home") return;
+    const image=photo(map);
+    if (!image) return;
+    if (map.id===state.map) {
+      const art=el.querySelector(".arena .feature-main > svg");
+      if (art) art.outerHTML=image;
+    }
+    if (selector!=="map") return;
+    if (el.querySelector(".intel canvas")?.dataset.blueprint===map.id) {
+      const art=el.querySelector(".intel-head > svg");
+      if (art) art.outerHTML=image;
+    }
+    for (const tile of el.querySelectorAll(".arena-tile canvas[data-blueprint]")) {
+      if (tile.dataset.blueprint!==map.id) continue;
+      blueprints.unobserve(tile);
+      tile.outerHTML=image;
+    }
+  }
   function render(keep=false) {
     // A friend's change may redraw the menu while the player types.
     const typing=keep&&document.activeElement?.matches?.(".room input")?document.activeElement:null;
@@ -743,7 +773,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "sync": case "disconnect": case "chat": return on.account?.(op);
       case "copyFriend": queue="online"; return copy();
       case "page": inspected=null; editing=false; screen=id; if (id==="settings" && group===controlGroup) control=device; render(); return;
-      case "queue": queue=id; if(queue==="local" && !MODES[state.mode]) state.mode="tdm"; break;
+      case "queue":
+        if (portable && id==="online") return act("account");
+        queue=id; if(queue==="local" && !MODES[state.mode]) state.mode="tdm"; break;
       case "slot": inspected=null; slot=id; category=null; pane="guns"; break;
       case "pane": pane=id; break;
       case "class": slot="primary"; category=id; break;
@@ -812,7 +844,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function move(key) {
     const n=document.activeElement, left=key==="ArrowLeft", horizontal=left||key==="ArrowRight";
     if(screen==="loading") return;
-    if(selector) return navigate(controlsRoot(),key,()=>dismissSelector());
+    if(selector) {
+      navigate(controlsRoot(),key,()=>dismissSelector());
+      syncArenaPreview();
+      return;
+    }
     if(key==="Escape") {
       if(rulesOpen) return act("rulesDone");
       if(signIn) return act("cancelLink");
@@ -851,12 +887,19 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(other&&other!==binding) { keys[other]=keys[binding]; status("Swapped with "+actionName(other)); }
     keys[binding]=code; settings().keys=keys; binding=null; changed(); render(true);
   }
-  el.addEventListener("focusin",e=>{
-    if (selector==="map" && e.target.matches(".arena-tile")) previewArena(e.target);
-  });
+  // In an inactive frame, focus() can move activeElement without firing focusin.
+  function syncArenaPreview() {
+    if (selector!=="map") return;
+    const tile=document.activeElement;
+    if (tile?.matches(".arena-tile") && el.contains(tile)) previewArena(tile);
+  }
+  el.addEventListener("focusin",syncArenaPreview);
   el.onpointerover=e=>{
     const tile=selector==="map" && e.target.closest(".arena-tile");
-    if (tile && e.pointerType==="mouse" && tile!==document.activeElement) tile.focus({preventScroll:true});
+    if (tile && e.pointerType==="mouse" && tile!==document.activeElement) {
+      tile.focus({preventScroll:true});
+      syncArenaPreview();
+    }
   };
   el.onpointermove=e=>{if (e.pointerType==="mouse" && (e.movementX || e.movementY)) useDevice("kbm");};
   el.onpointerdown=e=>{
@@ -885,7 +928,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
     if(e.key==="Tab") {
       const list=[...controlsRoot().querySelectorAll(controls)],i=list.indexOf(document.activeElement);
-      e.preventDefault(); list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus(); return;
+      e.preventDefault(); list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus();
+      syncArenaPreview(); return;
     }
     if(e.key==="Escape"||e.key.startsWith("Arrow")&&document.activeElement.type!=="text") {
       e.preventDefault(); move(e.key);
@@ -962,7 +1006,6 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if("user" in patch && state.status===CONNECT_CONFIRM) status("");
     if(patch.profile) profile=patch.profile;
     if("user" in patch && patch.user?.handle!==state.user?.handle) {clearSignIn();inspected=null;state.syncedAt=null;}
-    if(patch.maps) maps=patch.maps;
     if(patch.looks) looks=patch.looks;
     if(patch.queue) queue=patch.queue;
     if("party" in patch) {
@@ -980,7 +1023,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   /** Full-screen card while a match is prepared: { map, mode }. */
   function load(next) { trip=next; open("loading"); }
-  return {el,open,close,update,load,useDevice,get device(){return device;},get family(){return family;},
+  return {el,open,close,update,previewReady,load,useDevice,get device(){return device;},get family(){return family;},
     get screen() { return screen; }, get team() { return isBattle(state.mode)?0:state.team; },
     dispose(){close(); el.remove();}};
 }

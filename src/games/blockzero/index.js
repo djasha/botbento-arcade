@@ -114,7 +114,7 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
         if (!this.post) {
           filterArt(renderer);
           scene.background = pack.background;
-          this.post = createPost({ renderer, camera, settings, high, scenes: { world: scene, hands: {visible:false} } });
+          this.post = createPost({ renderer, camera, settings, high, pacePreview: !reducedMotion, scenes: { world: scene, hands: {visible:false} } });
           setDraw(this.post);
         }
         delete root.dataset.hero;

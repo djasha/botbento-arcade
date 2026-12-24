@@ -268,9 +268,14 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
     if (mobile) {
       try {
         await show([{...cast[1],look:3},cast[2]]);
-        await page.waitForFunction(()=>models().batches[1]?.looks.length===2);
+        await page.waitForFunction(()=>models().batches[1]?.looks[0]===3);
+        // A new friend waits for their own mesh. Never show an unrelated placeholder.
+        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3]);
+        await show([{...cast[1],look:3},{...cast[2],look:1}]);
+        await page.waitForFunction(()=>models().batches[1]?.looks.join()==="3,1");
         await show(cast.slice(1,3));
-        assert.equal((await page.evaluate(()=>models())).batches[1].looks.length,2);
+        // Both stay visible in their previous outfits until the held packs arrive.
+        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3,1]);
       } finally { gate.resolve(); }
       await wait(cast.slice(1,3));
       for (const action of ["studio","inspect:12","default","page:home"])
