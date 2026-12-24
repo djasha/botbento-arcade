@@ -226,7 +226,14 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
       name:"Atlas",look,loadout:{primary:"bx14",camos:{bx14:"cyber_pulse"}},settings:{motion:false},
     })),mobile?2:12);
     await page.goto(server.resolvedUrls.local[0]+"?game=blockzero",{waitUntil:"domcontentloaded"});
-    await page.waitForFunction(()=>document.querySelector(".stage")?.blockzero?.theatre?.post?.overlay);
+    // On software rendering the solo cover is ready before the 3D squad.
+    await page.waitForFunction(()=>document.querySelector(".stage")?.blockzero?.lobby);
+    assert.equal(await page.evaluate(()=>document.querySelector(".stage").blockzero.theatre.cover),true);
+    await page.locator(".poster").evaluate(img=>img.decode());
+    assert.match(await page.locator(".poster").getAttribute("src"),/\/blockzero-art\.webp$/);
+    assert.equal(await page.locator(".framing").isVisible(),false);
+    assert.equal(await page.locator("nav .connection.guest").isVisible(),true);
+    assert.ok(await page.locator("nav").evaluate(nav=>nav.scrollWidth<=nav.clientWidth+1));
     const driver=await page.evaluate(async()=>{
       await document.fonts.ready;
       const bz=window.game=document.querySelector(".stage").blockzero, gl=bz.theatre.renderer.getContext();
@@ -249,10 +256,13 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
       return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
     });
     assert.match(driver,/SwiftShader/);
-    const show=async members=>page.evaluate(members=>{
-      game.lobby.update({party:{selfId:1,host:true,hostId:1,ready:true,count:members.length+1,
-        members:members.map((m,i)=>({...m,id:i+2})),plan:{mode:"tdm",map:"testsite"}}});
-    },members);
+    const show=async members=>{
+      await page.evaluate(members=>{
+        game.lobby.update({party:{selfId:1,host:true,hostId:1,ready:true,count:members.length+1,
+          members:members.map((m,i)=>({...m,id:i+2})),plan:{mode:"tdm",map:"testsite"}}});
+      },members);
+      await page.waitForFunction(()=>game.theatre.post?.overlay && !document.querySelector(".stage").dataset.hero);
+    };
     const wait=async members=>{
       await page.waitForFunction(looks=>{
         const {batches,rifles}=models();
@@ -267,12 +277,15 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
     };
     if (mobile) {
       try {
-        // Both initial outfits must be in the field pack. Look 6 belongs to
-        // the street pack, which is deliberately held until after the swap.
-        await show([{...cast[1],look:3},{...cast[2],look:4}]);
-        await page.waitForFunction(()=>models().batches[1]?.looks.join()==="3,4");
+        await show([{...cast[1],look:3},cast[2]]);
+        await page.waitForFunction(()=>models().batches[1]?.looks[0]===3);
+        // A new friend waits for their own mesh. Never show an unrelated placeholder.
+        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3]);
+        await show([{...cast[1],look:3},{...cast[2],look:1}]);
+        await page.waitForFunction(()=>models().batches[1]?.looks.join()==="3,1");
         await show(cast.slice(1,3));
-        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3,4]);
+        // Both stay visible in their previous outfits until the held packs arrive.
+        assert.deepEqual((await page.evaluate(()=>models())).batches[1].looks,[3,1]);
       } finally { gate.resolve(); }
       await wait(cast.slice(1,3));
       for (const action of ["studio","inspect:12","default","page:home"])

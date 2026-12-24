@@ -7,8 +7,8 @@ import { filter } from "./assets.js";
 export const rooftops={
   testsite:[[-14.6,6.45,-1,Math.PI/2],[14.6,6.45,1,-Math.PI/2]],
   depot:[[-5,5.65,-19.8,0],[5,5.65,19.8,Math.PI]],
-  spiredistrict:[[-7.64,3.8,0,Math.PI/2],[7.64,3.8,0,-Math.PI/2]],
-  canyonoutpost:[[-31,11.28,9,Math.PI/2],[31,11.28,-9,-Math.PI/2]],
+  spiredistrict:[[-7.47,3.8,0,Math.PI/2],[7.47,3.8,0,-Math.PI/2]],
+  canyonoutpost:[[-27.63,11.28,9,Math.PI/2],[27.63,11.28,-9,-Math.PI/2]],
   coastalmeridian:[[-12,12.56,-14.5,0],[12,12.56,-14.5,0]],
   neonquay:[[-8,4.64,-7.43,0],[8,4.64,-7.43,0],[-8,4.64,7.43,Math.PI],[8,4.64,7.43,Math.PI]],
   chromehelix:[[0,7.2,-12.5,0],[0,7.2,12.5,Math.PI],[-32.62,7.72,0,Math.PI/2],[32.62,7.72,0,-Math.PI/2]],
@@ -91,7 +91,8 @@ function wovenFlag(wind,atlas,daylight) {
 export function palestine(group,id,wind,owned,props) {
   if(!rooftops[id]) return;
   const district=id==="neonquay" || id==="chromehelix";
-  const citadel=id==="citadelruins", woven=district || citadel;
+  const daylight=["citadelruins","canyonoutpost","coastalmeridian","spiredistrict"].includes(id);
+  const woven=district || daylight;
   const night=district || id==="froststation" || id==="neorebirth";
   const cloth=[], steel=[], signs=[], lamps=[];
   function batch(parts,material,name) {
@@ -117,19 +118,21 @@ export function palestine(group,id,wind,owned,props) {
         steel.push(seat(new THREE.BoxGeometry(.44,.14,.29).translate(u,1.89,0)));
         lamps.push(seat(new THREE.BoxGeometry(.39,.052,.254).translate(u,1.982,0)));
       }
-      const flag=seat(new THREE.PlaneGeometry(3.32,1.66,32,10).translate(u+1.685,3.73,0));
+      // Carry the fabric out over the avenue, clear of the stairs above it.
+      const angle=id==="spiredistrict"?-.34:0;
+      const flag=seat(new THREE.PlaneGeometry(3.32,1.66,32,10).translate(1.685,3.73,0).rotateY(angle).translate(u,0,0));
       const attr=new THREE.BufferAttribute(new Float32Array(flag.attributes.position.count*3),3);
-      for(let i=0;i<attr.count;i++) attr.setXYZ(i,Math.sin(a),Math.cos(a),x*.43+u*.61);
+      for(let i=0;i<attr.count;i++) attr.setXYZ(i,Math.sin(a+angle),Math.cos(a+angle),x*.43+u*.61);
       flag.setAttribute("wind",attr);
       cloth.push(flag);
     }
   }
   batch(steel,new THREE.MeshStandardMaterial({color:0xa8a59c,metalness:.76,roughness:.31}),"Roof poles");
   if(night) batch(lamps,new THREE.MeshBasicMaterial({color:new THREE.Color(4,1.6,.35)}),"Flag uplights");
-  // The highland awnings carry the full linen tile. Night markets reserve a
+  // The daylight awnings carry the full linen tile. Night markets reserve a
   // smaller swatch inside their billboard texture.
-  const linen=woven && props?.getObjectByName(citadel?"cloth":"billboard")?.material.map;
-  batch(cloth,woven ? wovenFlag(wind,linen,citadel) : new THREE.ShaderMaterial({
+  const linen=woven && props?.getObjectByName(daylight?"cloth":"billboard")?.material.map;
+  batch(cloth,woven ? wovenFlag(wind,linen,daylight) : new THREE.ShaderMaterial({
     side:THREE.DoubleSide,uniforms:{clock:wind},
     vertexShader:`attribute vec3 wind;uniform float clock;varying vec2 tex;varying float light;
     void main(){
@@ -181,7 +184,7 @@ export function palestine(group,id,wind,owned,props) {
     for(let i=0;i<512;i+=6) c.fillRect(0,i,2048,2);
   }
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;filter(map);
-  const panel=citadel ? new THREE.MeshStandardMaterial({map,roughness:.92,side:THREE.DoubleSide}) : district
+  const panel=daylight ? new THREE.MeshStandardMaterial({map,roughness:.92,side:THREE.DoubleSide}) : district
     ? new THREE.MeshStandardMaterial({map,roughness:.51,metalness:.21,emissiveMap:map,emissive:0xffead4,emissiveIntensity:.84})
     : new THREE.MeshBasicMaterial({map,color:night?new THREE.Color(3,2.7,2.4):0xffffff});
   batch(signs,panel,"Free Palestine · فلسطين حرة");

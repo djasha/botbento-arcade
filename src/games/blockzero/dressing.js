@@ -1,7 +1,7 @@
 // The perimeter is outside the movement bounds. Inside, decorations follow the
 // authored collision surfaces. These meshes never decide a competitive hit.
 import * as THREE from "three";
-import { pads } from "./vehicles.js";
+import { flies, pads } from "./vehicles.js";
 
 function site(add) {
   const rust = 0xe3a16c, sand = 0xffce96;
@@ -471,7 +471,7 @@ export function dressingPlan(manifest, tier) {
     const dx=(w*c+d*s)/2, dz=(d*c+w*s)/2;
     const blocks=([u,v,t],radius,height)=>y+h>v && y<v+height &&
       Math.max(0,Math.abs(x-u)-dx)**2+Math.max(0,Math.abs(z-t)-dz)**2 < radius**2;
-    if (starts.some(p=>blocks(p,1.36,2)) || vehicles.some((p,i)=>blocks(p,i?4.8:2.25,i?45:2.3))) return;
+    if (starts.some(p=>blocks(p,1.36,2)) || vehicles.some((p,i)=>flies(p,i)?blocks(p,4.8,45):blocks(p,2.25,2.3))) return;
     if (!packs.has(pack)) packs.set(pack,new Map());
     const models=packs.get(pack);
     if (!models.has(key)) models.set(key,[]);

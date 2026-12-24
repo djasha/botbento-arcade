@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pads } from "./vehicles.js";
 
 // Bake the panels of each moving part into two batches, alloy and lights.
-const black=0x0d1117, steel=0x2a3340, plate=0x111418, glass=0x0a1c24, gold=0xff3a0a;
+const black=0x0d1117, steel=0x2a3340, bronze=0x8a5a24, plate=0x111418, glass=0x0a1c24, gold=0xff3a0a;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at which the downdraft fades out
 /** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
 export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
@@ -112,7 +112,7 @@ function fitArt(art) {
 }
 /** Reflections of the hulls, a little above the walls around them: dark carbon and olive drab have little else to show at night. */
 export const SHINE={rover:1.35,heli:1.2};
-export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
+export function vehicleView(scene,environment,fx,collision,map,vehicles=null,quadra=null) {
   const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment});
   const light=new T.MeshBasicMaterial({vertexColors:true});
   const body=[],lamps=[],owned=[],models=[];
@@ -184,6 +184,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   if (vehicles) fitArt(vehicles);
   // Each theatre wears its own copy of the paint, bound to the sky of its own map. The textures stay shared.
   const coats=new Map();
+  // The Quadra came later and has a file of its own. Its parts are named after it.
+  const find=name=>(name.startsWith("quadra")?quadra:vehicles)?.getObjectByName(name);
   function coat(m,shine) {
     if (!m.isMeshStandardMaterial) return m;
     let own=coats.get(m);
@@ -195,7 +197,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     return own;
   }
   function mount(parent,name,x=0,y=0,z=0,material) {
-    const joint=new T.Group(), art=vehicles.getObjectByName(name), mesh=art.clone(), shine=SHINE[name.startsWith("heli")?"heli":"rover"];
+    const joint=new T.Group(), art=find(name), mesh=art.clone(), shine=SHINE[name.startsWith("heli")?"heli":"rover"];
     joint.position.set(x,y,z); mesh.position.sub(joint.position);
     mesh.traverse(o=>{
       if (!o.isMesh) return;
@@ -214,7 +216,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   }
   const pivotBox=new T.Box3(), mid=new T.Vector3();
   function pivotOf(name,dx,dy,dz) {
-    const obj=vehicles.getObjectByName(name);
+    const obj=find(name);
     if (!obj) return [dx,dy,dz];
     if (obj.userData.hub) return obj.userData.hub;
     pivotBox.setFromObject(obj);
@@ -234,8 +236,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     }
     g.computeVertexNormals(); part(g,color,0,0,0);
   }
-  function fallback(root,air) {
-    const half=Math.PI/2,wheels=[];
+  function fallback(root,air,muscle) {
+    const half=Math.PI/2,wheels=[],trim=muscle?bronze:steel;
     if (air) {
       fairing(plate,[[-2.68,.04,.91,.05],[-2.26,.69,1,.52],[-1,.97,1.14,.79],[.67,.98,1.24,.91],[1.89,.55,1.4,.5],[4.81,.1,1.98,.149]]);
       fairing(glass,[[-2.53,.29,1.12,.11],[-2,.81,1.43,.49],[-1,.96,1.6,.61],[-.3,.87,1.66,.57]]);
@@ -257,7 +259,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
       for(const s of [-1,1]) {
         tube(white,s*.56,.72,-2.072,.028,.624,0,half);
         tube(black,s*.771,1.275,.093,.044,.497,0,s*.337);
-        for(const z of [-1.27,1.27]) part(new T.TorusGeometry(.459,.069,6,24,Math.PI),steel,s*.975,.436,z,0,half);
+        for(const z of [-1.27,1.27]) part(new T.TorusGeometry(.459,.069,6,24,Math.PI),trim,s*.975,.436,z,0,half);
+        if (muscle) box(bronze,s*1.0,.44,0,.05,.13,1.62);
       }
     }
     const shell=bake(root);
@@ -319,20 +322,50 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
       }
       return {shell,wheels,tyres,flare:mount(shell,"rover_nitro",...np,plume)};
     }
-    // Multi-material artist wheel path (e.g. Lamborghini Terzo Millennio turbine wheels):
-    // mount each wheel cleanly at its exact hub center so all materials render flush in-arch.
-    for (const name of ["rover_wheel_fl","rover_wheel_fr","rover_wheel_rl","rover_wheel_rr"]) {
-      const [wx,wy,wz]=pivotOf(name,name.endsWith("l")?-.895:.895,.32,name.includes("_f")?-1.27:1.27);
+    // Multi-material artist wheel path (e.g. Lamborghini Terzo Millennio turbine wheels).
+    return {shell,wheels:axles(root,"rover"),flare:mount(shell,"rover_nitro",...np,plume)};
+  }
+  /** Mounts each wheel at its exact hub, so that tyre and rim turn as one and sit flush in the arch. */
+  function axles(root,car) {
+    return CORNERS.map(c=>{
+      const name=car+"_wheel_"+c, [wx,wy,wz]=pivotOf(name,name.endsWith("l")?-.895:.895,.32,name.includes("_f")?-1.27:1.27);
       const wheel=mount(root,name,wx,wy,wz);
       wheel.baseY=wy; wheel.name=name;
-      wheels.push(wheel);
-    }
-    return {shell,wheels,flare:mount(shell,"rover_nitro",...np,plume)};
+      return wheel;
+    });
   }
-  function build(air) {
+  // The body and tyres share one atlas. At the spawn pose they can be drawn together.
+  function parkedCar(root,joints) {
+    const parts=joints.map(j=>j.children[0]), paint=parts[0].material;
+    if (!parts.every(o=>o.isMesh && o.material===paint && !o.children.length)) return;
+    const geometry=mergeGeometries(parts.map((part,i)=>{
+      // Each part has its own quantization scale. Decode before applying the hub transform.
+      const g=new T.BufferGeometry().setIndex(part.geometry.index);
+      for (const [name,a] of Object.entries(part.geometry.attributes)) {
+        const values=new Float32Array(a.count*a.itemSize);
+        for (let j=0,k=0;j<a.count;j++) for (let c=0;c<a.itemSize;c++) values[k++]=a.getComponent(j,c);
+        g.setAttribute(name,new T.BufferAttribute(values,a.itemSize));
+      }
+      joints[i].updateMatrix();
+      return g.applyMatrix4(new T.Matrix4().multiplyMatrices(joints[i].matrix,part.matrix));
+    }));
+    if (!geometry) return;
+    const parked=new T.Mesh(geometry,paint);
+    parked.name="quadra_parked"; parked.receiveShadow=true; parked.visible=false;
+    root.add(parked); owned.push(geometry);
+    return parked;
+  }
+  function muscle(root) {
+    const shell=new T.Group();
+    root.add(shell);
+    const body=mount(shell,"quadra_body"), wheels=axles(root,"quadra");
+    return {shell,body,wheels,parked:parkedCar(root,[body,...wheels]),flare:mount(shell,"quadra_nitro",...pivotOf("quadra_nitro",0,.515,2.27),plume)};
+  }
+  function build({air,style}) {
+    const own=style==="quadra" && !!quadra;
     const root=new T.Group(),half=Math.PI/2;
     scene.add(root);
-    const {shell,wheels,tyres,main,tail,flare,jets}=vehicles?streamed(root,air):fallback(root,air);
+    const {shell,body,parked,wheels,tyres,main,tail,flare,jets}=own?muscle(root):vehicles?streamed(root,air):fallback(root,air,style==="quadra");
     let shadow,wash;
     if (!air) {
       // Feathered contact shadow on the plane through the wheel hubs.
@@ -361,9 +394,9 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     const alarm=new T.Mesh(new T.CapsuleGeometry(.048,1.02,3,10).rotateZ(half),new T.MeshBasicMaterial({color:0}));
     alarm.position.set(0,air?2.294:1.668,air?-1.1:.096); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
     // The artists' hulls sit lower than the first ones: seat the alarm on the roof and let a hit smoke from the engine deck.
-    const low=vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=low?(air?1.25:.8):1.8;
-    if (low) { alarm.position.y=air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
-    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
+    const low=own || vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=own?1.05:low?(air?1.25:.8):1.8;
+    if (low) { alarm.position.y=own?1.17:air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
+    return {root,shell,body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -394,7 +427,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   function update(list,p,dt,time,boom,people=[]) {
     parachutes(people,dt,time);
     for (let i=0;i<list.length;i++) {
-      const v=list[i], m=models[i]??=build(v.air), ease=1-Math.exp(-dt*8);
+      const v=list[i], m=models[i]??=build(v), ease=1-Math.exp(-dt*8);
       const {root,shell,main,tail,flare,wheels,jets,wash,alarm}=m, hurt=wounds(v);
       measure(m,v,dt);
       // A door gunner can pan freely without seeing the inside of the shell.
@@ -434,6 +467,14 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
             m.tyres.setMatrixAt(index++,pose.multiplyMatrices(wheel.matrix,wheel.bind));
           }
           rise-=offset/z/4; bank+=offset/x/4;
+        }
+        if (m.parked) {
+          const flat=!v.pitch && !v.roll && !v.speed && !m.steer &&
+            wheels.every(w=>w.position.y===w.baseY && w.rotation.x===0);
+          if (m.parked.visible!==flat) {
+            m.parked.visible=flat; m.body.visible=!flat;
+            for (const w of wheels) w.visible=!flat;
+          }
         }
         if (m.tyres) m.tyres.instanceMatrix.needsUpdate=true;
         m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");

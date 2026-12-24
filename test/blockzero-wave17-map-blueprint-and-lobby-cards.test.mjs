@@ -86,7 +86,8 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     window.requestAnimationFrame=cb=>{tick=cb;return 1;};
     const frame=()=>tick(now+=17),tap=i=>{pad.buttons[i].pressed=true;frame();pad.buttons[i].pressed=false;frame();};
     const profile=createProfile({storage:{getItem:()=>null,setItem(){}}});
-    const lobby=createLobby(document.body,{profile:profile.data,maps:maps(),looks:[],on:{
+    const catalog=maps();
+    const lobby=createLobby(document.body,{profile:profile.data,maps:catalog,looks:[],on:{
       preview(){},change(){},party:p=>plan=p?.plan,play:p=>started=p,online:p=>started=p
     }});
     const $=q=>lobby.el.querySelector(q), all=q=>[...lobby.el.querySelectorAll(q)];
@@ -100,10 +101,22 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     click("cycle:map");check($(".arena canvas").dataset.blueprint==="depot","next map");
     click("previous:map");click("select:map");
     check(maps().length===12 && all(".arena-tile").length===12 && all(".arena-tile canvas").length===12 && focus("pick:testsite"),"offline maps");
+    // An embedded game can change activeElement before its window receives focusin.
+    const delayFocus=e=>e.stopPropagation();
+    lobby.el.addEventListener("focusin",delayFocus,true);
     key("ArrowRight");check(preview()==="depot" && $(".intel-head h2").textContent==="Bento Depot","arrow preview");
     button("pick:citadelruins").dispatchEvent(new PointerEvent("pointerover",{pointerType:"mouse",bubbles:true}));
     check(preview()==="citadelruins" && $(".intel-copy").textContent.includes("Limestone Fortress"),"hover preview");
+    lobby.el.removeEventListener("focusin",delayFocus,true);
     check($(".arena canvas").dataset.blueprint==="testsite","preview does not select");
+    const focusBefore=document.activeElement, nav=$("nav"), hero=$(".champion");
+    for(const m of catalog) {
+      m.preview="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+      lobby.previewReady(m);
+    }
+    check(document.activeElement===focusBefore&&nav===$("nav")&&hero===$(".champion"),"images keep focus and the menu intact");
+    check($(".arena img")?.dataset.arena==="testsite" && $(".intel-head img")?.dataset.arena==="citadelruins","selected and hovered images");
+    check(all(".arena-tile img").length===catalog.length && $(".arena canvas") && $(".intel canvas"),"only fallback images are replaced");
     key("Escape");key("Escape",true);
     check(!$(".selector") && lobby.screen==="home" && focus("select:map"),"single back");
     tap(0);tap(15);check(preview()==="depot","A and D-pad");
@@ -227,6 +240,17 @@ test("live lobby and selectors fit desktop and touch with clean WebGL, console a
     await page.keyboard.press("Escape");
     await press("queue:online");
     await check();
+    if (mobile) {
+      await page.setViewportSize({width:320,height:568});
+      const fit=await control("online").evaluate(cta=>{
+        const rect=cta.getBoundingClientRect(), setup=cta.closest(".setup");
+        const clipped=[...setup.querySelectorAll("button,input")].filter(n=>
+          n.scrollWidth>n.clientWidth+1 || n.scrollHeight>n.clientHeight+1);
+        return {visible:rect.height>=42 && rect.bottom<=Math.min(innerHeight,setup.closest(".home").getBoundingClientRect().bottom+1),
+          clipped:clipped.map(n=>n.dataset.do||n.dataset.field)};
+      });
+      assert.deepEqual(fit,{visible:true,clipped:[]},"Quick Play and squad settings fit a short phone");
+    }
     assert.deepEqual(errors,[]);
     t.diagnostic(width+"×"+height+" · SwiftShader · zero overflow or browser errors");
     await cdp.detach();await page.close();

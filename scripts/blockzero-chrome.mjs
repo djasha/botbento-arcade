@@ -127,7 +127,7 @@ async function shots(folder) {
 
 /** Cover, poster and model picture: the lobby's own hero scene with only the wordmark over it, and the shared GLB on nothing. */
 async function covers() {
-  const browser = await launch(), page = await lobby(browser, { name: "covers", size: { width: 2176, height: 1360 } }), root = "public/";
+  const browser = await launch(), page = await lobby(browser, { name: "covers", size: { width: 2176, height: 1360 }, profile: { settings: { graphics: "high" } } }), root = "public/";
   await page.addStyleTag({ content: `body *{visibility:hidden}.stage>canvas,.stage .brand,.stage .brand *{visibility:visible}.stage .champion{left:44%!important;width:52%!important}
     .stage .home::before,.stage .home::after,.stage .bz::before,.stage .bz::after{display:none!important}.stage .brand{position:fixed!important;left:116px!important;top:372px!important;width:930px!important;max-width:none!important;margin:0!important;filter:drop-shadow(0 12px 40px #0009)}.stage .brand .wordmark{width:100%!important;height:auto!important}.stage .brand .stitch{width:100%!important}` });
   // The street stays empty: the operators and names of the backdrop match are left out.
@@ -383,7 +383,7 @@ async function checkUI(folder) {
     for (const touch of [true,false]) {
       const name = touch ? "touch" : "desktop";
       const size = touch ? {width:390,height:844} : {width:1920,height:1080};
-      const page = await lobby(browser,{name,size,context:{isMobile:touch,hasTouch:touch}});
+      const page = await lobby(browser,{name,size,context:{isMobile:touch,hasTouch:touch},profile:{settings:{graphics:"medium"}}});
       const press = selector => page.locator(selector).first()[touch?"tap":"click"]();
       const shot = async part => {
         await page.waitForTimeout(500);

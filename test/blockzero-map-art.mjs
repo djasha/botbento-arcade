@@ -75,6 +75,15 @@ export async function captureMaps(t, views, gallery, version, cache, budgets = {
         throw Error("Missing woven cloth atlas");
       if (id==="citadelruins" && flags.material.uniforms.linen?.value !== art.props.getObjectByName("cloth").material.map)
         throw Error("Missing woven cloth on the ramparts");
+      if (["canyonoutpost","coastalmeridian","spiredistrict"].includes(id)) {
+        const cloth = stage.scene.getObjectByName("cloth")?.material.map;
+        if (!cloth || flags.material.uniforms.linen?.value !== cloth || !stage.scene.getObjectByName("streetscape"))
+          throw Error("Missing woven cloth or artist props on "+id);
+        if (world.manifest.detail && !Object.keys(art.dressing).length)
+          throw Error("Missing streamed details on "+id);
+        if (id==="coastalmeridian" && !stage.scene.getObjectByName("Thousand Sunny"))
+          throw Error("Missing ship at the mooring");
+      }
       if (["froststation","citadelruins","neorebirth"].includes(id) &&
           (!art.vehicles?.getObjectByName("rover_body") || !Object.keys(art.dressing).length))
         throw Error("Missing vehicle or streamed fixtures on "+id);

@@ -228,7 +228,7 @@ const css = `
   & nav .connection{margin-left:auto;flex-shrink:1;display:flex;max-width:33%;white-space:normal;overflow-wrap:anywhere;gap:.65em;font:600 .9em Arial,sans-serif;letter-spacing:0;text-transform:none;color:var(--mint);background:#14383166}
   /* The rotating character's drag area extends above the stage on short windows. */
   & nav,& .link-notice{position:relative;z-index:1}
-  & nav .connection.guest{background:#12312fc9;color:var(--mint)}
+  & nav .connection.guest{background:#12312fc9;color:var(--mint);box-shadow:inset 0 0 0 1px #45efcd63}
   ${canStream() ? '& nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}' : ""}
   & nav .connection em{display:none}
   & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
@@ -249,6 +249,8 @@ const css = `
   & .privacy button{width:100%;margin-bottom:.4em;border-radius:2px}
   & .account-id{display:flex;align-items:center;gap:1em;margin-bottom:1.5em}
   & .account-avatar{display:grid;place-items:center;flex:none;width:2.05em;height:2.05em;border-radius:2px;font:2em var(--num);color:var(--mint);background:#224340}
+  & nav .connection.portable{width:auto;color:var(--mint)}
+  & .account-actions a.primary-link{display:inline-flex;align-items:center;min-height:44px;margin-top:1em;padding:0 1em;text-decoration:none;border-radius:2px}
   & .account-actions .primary-link{background:var(--mint);color:#0b2523}
   & .account-actions .primary-link:enabled:hover{background:#91fff6}
   & .account-actions :disabled{opacity:.5}
@@ -490,7 +492,7 @@ const css = `
   & .feature-main:disabled .kicker em{color:var(--gold)}
   & .feature-main strong,& .arena-tile strong,& .mode-tile strong{font:clamp(21px,7.3cqw,34px)/1 var(--num);text-transform:uppercase;letter-spacing:.04em}
   & .arena strong{font-size:clamp(24px,8.6cqw,39px)}
-  & .feature-meta{font:500 clamp(11px,3.2cqw,14px)/1.15 Arial;color:#d6e4ec}
+  & .feature-meta{font:500 clamp(11px,3.2cqw,14px)/1.15 Arial;color:#d6e4ec;text-wrap:pretty}
   & .insignia{color:var(--mint);filter:drop-shadow(0 0 8px #4fe9da44);width:clamp(30px,12cqw,56px);height:auto}
   @container (width < 380px) {
     & .feature-main strong{font-size:6.3cqw}
@@ -606,6 +608,13 @@ const css = `
     & .mode-tile strong{font-size:22px}
     & .pitch{font-size:12px}
   }
+  @container lobby (710px <= width < 1180px) {
+    & nav button{flex:1 0 auto;min-height:44px;flex-direction:column;gap:3px;letter-spacing:0;font-size:15px;padding:.28em}
+    & nav .rank-btn{display:grid;grid-template-columns:auto auto;justify-items:center;gap:2px}
+    & nav .rank-btn .rank-badge{grid-area:1/2/3}
+    & nav .connection{flex:1 1 auto;width:auto;min-width:48px;padding:.28em .55em;font-size:12px;flex-direction:row;gap:.5em}
+    & nav .connection span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  }
   /* Under the tabs, so a notice never covers the one it sends the player to. */
   @container (width < 480px) or (height < 480px) {
     & nav .connection.guest{width:auto;min-width:48px;flex-direction:column;gap:2px;padding:.25em}
@@ -638,7 +647,12 @@ const css = `
     & .home:not(.squadded) .studio .op-change{padding:5px;letter-spacing:.05em}
     & .home .setup{grid-template-rows:1fr 2.65fr 1.75fr repeat(2,1fr) 1.3fr 1fr;min-height:390px}
     & .home .setup:has([data-do=online]){grid-template-rows:1fr 2fr 1.5fr repeat(6,1fr) 1.3fr;min-height:483px}
+  }
+  @container lobby (width < 360px) {
     & .home:has([data-do=online]) .arena canvas{display:none}
+  }
+  @container lobby (360px <= width < 710px) and (height >= 665px) {
+    & .home:has([data-do=online]) .arena canvas{top:7%;right:34px;width:20%;height:42%}
   }
   @container lobby (width >= 480px) and (height < 335px) {
     & nav:has(+ .link-notice){display:none}
@@ -653,6 +667,18 @@ const css = `
     & .home .arena .feature-main{padding-bottom:6px}
     & .home .arena canvas{display:none}
     & nav button{min-height:44px}
+  }
+  /* On a short phone put the bot level next to Rules so Quick Play stays in view. */
+  @container lobby (width < 480px) and (height < 570px) {
+    & .home .setup:has([data-do=online]){
+      min-height:424px;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);
+      grid-template-rows:1fr 2fr 1.8fr repeat(5,1fr) 1.3fr;
+      & > *{grid-column:1/-1}
+      & > [data-do="cycle:difficulty"],& > .rules-pill{grid-column:auto;gap:5px;padding-inline:6px;font-size:12px}
+      & > [data-do="cycle:difficulty"] span:after{content:none}
+      & > [data-do="cycle:difficulty"] i{padding-left:5px;font-size:16px}
+      & > .rules-pill .details{display:none}
+    }
   }
   @container lobby (height < 495px) and (width >= 480px) {
     & .home .brand,& .home .champion{display:none}

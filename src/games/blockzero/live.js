@@ -170,10 +170,24 @@ export function createLive(host) {
   function regroup(room, map, mode, invited = false) { lobby?.update({ queue: "online", room, map, mode, invited }); }
 
   // Lobby -----------------------------------------------------------------
-  const list = maps().map(m => ({ ...m, preview: null }));
+  const list = maps().map(({preview: file, ...m}) => ({...m, file, preview: null}));
   function mountLobby() {
     if (lobby) return;
-    lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
+    let pendingHero;
+    function reveal() {
+      if (!pendingHero || state!=="lobby") return;
+      // Solo browsing can use the cover. Never defer a loadout, operator or squad.
+      if (pendingHero.cover && settings().graphics==="auto" && (!currentPreview || (currentPreview.hero && !currentPreview.squad?.length))) return;
+      const initial=pendingHero;
+      pendingHero=null;
+      initial.showHero().then(ready=>{
+        if (!ready || state!=="lobby" || initial!==host.theatre()) return;
+        backdrop();
+        preview.show(currentPreview);
+        painted().then(()=>{if (state==="lobby") host.preload?.();});
+      });
+    }
+    lobby = createLobby(root, { profile: data, portable: !canStream(), maps: list, looks: LOOKS, label, on: {
       play: start, resume, voice, account, stick:(x,y)=>preview?.stick(x,y),
       device:(next,family)=>input?.active(next,true,family), frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
@@ -188,10 +202,11 @@ export function createLive(host) {
         if (action==="invite") return browser?.invite(status=>lobby.update({status}));
         browser?.[action]();
         if (action === "watch") lobby.update({ status: "Spectator link copied" });
-      }, preview: p => { currentPreview = p; preview?.show(p); },
+      }, preview: p => { currentPreview = p; preview?.show(p); reveal(); },
       change(_,equipment) {
         profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look,presets:data.presets,slot:data.slot});
         applySettings(); party.update();
+        reveal();
         if (!equipment || !match || net?.spectate) return;
         const look=Number(data.look)||0,p=me();
         if (net) net.loadout(data.loadout,look);
@@ -203,15 +218,17 @@ export function createLive(host) {
     if (canStream()) painted().then(() => {
       if (!lobby) return;
       if (state === "lobby" && theatre.lobby) {
-        const initial = theatre;
-        initial.showHero().then(ready => {
-          if (!ready || state !== "lobby" || initial !== host.theatre()) return;
-          backdrop();
-          preview.show(currentPreview);
-          painted().then(() => { if (state === "lobby") host.preload?.(); });
-        });
+        pendingHero=theatre;
+        reveal();
       }
-      for (const m of list) { const file = maps().find(x => x.id === m.id)?.preview; if (file) fetch(fileUrl("maps/" + m.id + "/" + file)).then(r => r.ok ? r.blob() : null).then(b => { if (b && lobby) { m.preview = URL.createObjectURL(b); lobby.update({ maps: list }); } }, () => {}); }
+      for (const m of list) {
+        if (!m.file) continue;
+        fetch(fileUrl("maps/" + m.id + "/" + m.file)).then(r => r.ok ? r.blob() : null).then(blob => {
+          if (!blob || !lobby) return;
+          m.preview = URL.createObjectURL(blob);
+          lobby.previewReady(m);
+        }, () => {});
+      }
     });
   }
   let preset;
@@ -501,6 +518,8 @@ export function createLive(host) {
     }
     if (drive) commands[theatre.viewer] = issue(); else delete commands[theatre.viewer]; match.step(commands); return match.drain(tickEvents);
   }
+  const aimHint = { key: "Click", text: "to aim" };
+  const dragHint = { key: "Right button", text: "Drag to aim" };
   function frame(dt) {
     if (state === "off") return; theatre = host.theatre(); pace(dt); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
@@ -552,7 +571,8 @@ export function createLive(host) {
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera);
     if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
-      if (coach && !net?.spectate && me()?.alive) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }
+      if (!end && !tools?.busy && input.device === "kbm" && input.showAimHint) extra.coach = input.dragAim ? dragHint : aimHint;
+      else if (coach && !net?.spectate && me()?.alive) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }
       feed.update(dt, extra); }
   }
   // Losing the pointer means the player wants out, unless a pad or touch drives.

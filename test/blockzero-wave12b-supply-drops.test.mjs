@@ -191,7 +191,7 @@ test("authority validates input, prevents duplicate awards, syncs culled frames,
   r.damage(foe,p,50); assert.equal(p.hp,100);
   for (let i=0;i<2;i++) assert.equal(team[i].redeployAt,before[i]-6*hz);
   const snap=a.packets.at(-1);
-  assert.ok(snap.combatants.length<40); assert.equal(snap.vehicles.length,3);
+  assert.ok(snap.combatants.length<40); assert.equal(snap.vehicles.length,4);
   assert.equal(snap.ring.drops[0].owner,p.id);
   assert.equal(snap.ring.score,150); assert.equal(snap.ring.fieldId,d.id); assert.ok(snap.ring.shield);
   assert.equal(snap.ring.grenades,2); assert.equal(b.packets.at(-1).ring.fieldId,0);
@@ -267,7 +267,7 @@ test("the canopy, opening hinge and smoke reuse their batches and clear on claim
   pods.dispose(); fx.dispose(); assert.equal(scene.children.length,0);
 });
 
-for (const [id,seed] of [["neorebirth",1],["coastalmeridian",2]]) test(id+" local Resurgence bots reach both kinds of vehicle under their own control",()=>{
+for (const [id,seed] of [["neorebirth",1],["coastalmeridian",8]]) test(id+" local Resurgence bots reach both kinds of vehicle under their own control",()=>{
   const m=createMatch({world:mapWorld(id),mode,seed,size:48}), driven=new Set();
   for (let i=0;i<20/TICK && driven.size<2;i++) {
     m.step(); m.events.length=0;

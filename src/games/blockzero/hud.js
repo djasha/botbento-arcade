@@ -9,7 +9,7 @@ import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, medal, skull } from "./icons.js";
 import { logo } from "./brand.js";
 import { radio } from "./announcer.js";
-import { CHUTE } from "./vehicles.js";
+import { CHUTE, titleOf } from "./vehicles.js";
 import { mount } from "./ui-style.js";
 
 export function deathDetails({weapon,zone,distance}) {
@@ -71,7 +71,7 @@ const rail = cls => `<div class="rail ${cls}"><span></span><i><u></u></i><em></e
 /** What the vehicle card shows. Speeds in metres a second: the engine alone reaches 18, nitro 29. The rotor climbs and sinks at up to 8. */
 export function rideReadout(a,above=a.y,climb=a.lift??0) {
   const hull=Math.max(0,a.hp/a.maxHp), kmh=Math.round(Math.abs(a.speed)*3.6), high=!!a.air && above>CHUTE.height;
-  const base={name:a.air?"MI-24 HIND":"TERZO MILLENNIO",kmh,hull,hp:Math.ceil(Math.max(0,a.hp)),bail:high,
+  const base={name:titleOf(a),kmh,hull,hp:Math.ceil(Math.max(0,a.hp)),bail:high,
     alert:hull<=.25?(a.air && !high?"HULL CRITICAL · LAND":a.air?"BAIL OUT · CHUTE READY":"HULL CRITICAL · EXIT"):high?"GRAV-CHUTE READY":""};
   if (!a.air) return {...base,label:"NITRO",from:0,to:Math.min(1,Math.abs(a.speed)/29),state:a.boost?"ON":"READY",hot:!!a.boost};
   const up=Math.round(climb)||0, k=Math.max(-1,Math.min(1,climb/8));
@@ -279,7 +279,7 @@ export function createHud(root,{label,touch,on={}}) {
   function vehicle(v) {
     const a=v.ride, near=v.near, touch=kind==="touch";
     visible(boarding,near && v.chute==null && !v.end); visible(dash,a && !v.end); mark(el,"driving",a && !v.seat);
-    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"RIDE AS PASSENGER":near.air?"PILOT MI-24 HIND":"DRIVE TERZO MILLENNIO");
+    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"RIDE AS PASSENGER":(near.air?"PILOT ":"DRIVE ")+titleOf(near));
     if (!a) return;
     const q=rideReadout(a,v.above,v.climb), [caption,track,state]=power.children, fill=track.firstElementChild;
     tint(dash,q.hull<=.25?coral:q.hull<.45?amber:teal);

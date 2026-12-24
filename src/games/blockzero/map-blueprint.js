@@ -2,7 +2,7 @@
 import { testsiteCollision, extraMaps } from "./maps/extra-maps.js";
 import { playerCap, resurgenceMaps } from "./maps/catalog.js";
 import { MAT } from "./collision.js";
-import { pads } from "./vehicles.js";
+import { flies, pads } from "./vehicles.js";
 
 const terrain = {
   testsite: ["Desert Range","#544337","Flank the bus through Coral House or Teal House."],
@@ -154,7 +154,8 @@ export function drawMapBlueprint(canvas,id) {
     rect(-7,-7,14,14,"#07131df2");ctx.strokeStyle=amber;ctx.lineWidth=2;ctx.strokeRect(-6,-6,12,12);
     rect(-2.5,-2.5,5,5,amber);ctx.restore();
   }
-  for (const [i,[x,,z]] of vehicles.entries()) {
+  for (const [i,pad] of vehicles.entries()) {
+    const [x,,z]=pad;
     // Some helipads share the objective. Keep both symbols legible at thumbnail scale.
     let px=x*scale,py=z*scale;
     for (const {p:[u,,v]} of map.hardpoints) {
@@ -164,7 +165,7 @@ export function drawMapBlueprint(canvas,id) {
     ctx.save();ctx.translate(px,py);ctx.scale(k,k);
     ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fillStyle="#06202c";ctx.fill();
     ctx.strokeStyle=cyan;ctx.lineWidth=1.5;ctx.stroke();
-    if (i) {
+    if (flies(pad,i)) {
       for (const d of [-3,3]) rect(d-1,-5,2,10,cyan);
       rect(-3,-1,6,2,cyan);
     } else {
