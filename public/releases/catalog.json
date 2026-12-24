@@ -413,8 +413,13 @@
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "99d10ca",
+      "latestSha": "5599b1b",
       "commits": [
+        {
+          "sha": "5599b1b",
+          "date": "2026-12-25",
+          "summary": "Polish Bento Kitchen Rush with original music, livelier chefs, forgiving controls and real difficulty"
+        },
         {
           "sha": "99d10ca",
           "date": "2026-12-25",
@@ -430,8 +435,18 @@
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "99d10ca",
+      "latestSha": "de2658d",
       "commits": [
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "b4d09e8",
+          "date": "2026-12-25",
+          "summary": "Polish Turbo Bento Kart music, animation, HUD and rivalry"
+        },
         {
           "sha": "99d10ca",
           "date": "2026-12-25",
@@ -447,8 +462,13 @@
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "99d10ca",
+      "latestSha": "1857ff8",
       "commits": [
+        {
+          "sha": "1857ff8",
+          "date": "2026-12-25",
+          "summary": "Polish Paws & Fury with arena music, richer animation and tighter combat"
+        },
         {
           "sha": "99d10ca",
           "date": "2026-12-25",
@@ -458,6 +478,55 @@
           "sha": "5c7aa18",
           "date": "2026-12-24",
           "summary": "Build Paws & Fury co-op gauntlet and three-stock arena brawler"
+        }
+      ]
+    },
+    "mosslight": {
+      "id": "mosslight",
+      "updatedAt": "2026-12-25",
+      "latestSha": "de2658d",
+      "commits": [
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "8be1ad0",
+          "date": "2026-12-25",
+          "summary": "Batch Mosslight scenery and interpolate co-op animation at display rate"
+        },
+        {
+          "sha": "069c179",
+          "date": "2026-12-25",
+          "summary": "Add Mosslight: Two Lanterns, a three-chapter co-op adventure"
+        }
+      ]
+    },
+    "starlight": {
+      "id": "starlight",
+      "updatedAt": "2026-12-25",
+      "latestSha": "134f40e",
+      "commits": [
+        {
+          "sha": "134f40e",
+          "date": "2026-12-25",
+          "summary": "Clear the recipe and hype meters during Starlight announcements on narrow screens"
+        },
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "3a51531",
+          "date": "2026-12-25",
+          "summary": "Optimize Starlight Runway rendering and interpolate two-player shows at display rate"
+        },
+        {
+          "sha": "170b0e4",
+          "date": "2026-12-25",
+          "summary": "Add Starlight Runway: 3D fashion atelier and catwalk showdown for two"
         }
       ]
     },

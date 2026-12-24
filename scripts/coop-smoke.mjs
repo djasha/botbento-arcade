@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { Match } from "../worker/match.js";
 import { collection } from "../src/catalog.js";
 import { coopConfig } from "../src/coop.js";
@@ -72,11 +73,14 @@ await context.routeWebSocket("**/*", async route => {
   match.ctx.acceptWebSocket = accept;
   assert.equal((await joining).status, 101);
 });
+function monitor(page) {
+  page.setDefaultTimeout(30000);
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error" || /THREE\..*error|WebGL: INVALID|shader error/i.test(m.text())) errors.push(m.text()); });
+}
 async function open(id, hash = "") {
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
-  page.on("pageerror", e => errors.push(e.message));
-  page.on("console", m => { if (/THREE\..*error|WebGL: INVALID|shader error/i.test(m.text())) errors.push(m.text()); });
+  monitor(page);
   await page.goto(origin + "/" + id + ".html" + hash);
   await page.waitForSelector(".stage[data-mode=ready]");
   return page;
@@ -105,6 +109,17 @@ try {
     }
     console.log(game.id, "local", await page.locator("#rivals").innerText());
     await page.close();
+    // Boot the downloaded file with its own CSP and no asset server. This
+    // catches inline WASM and startup errors that a checksum cannot detect.
+    const offline = await browser.newPage({ offline: true, viewport: { width: 800, height: 540 } });
+    monitor(offline);
+    await offline.addInitScript(() => localStorage.setItem("arcade.sound", "off"));
+    await offline.goto(pathToFileURL("dist/offline/" + game.id + ".html").href);
+    await offline.click("#start");
+    await offline.waitForSelector(".stage[data-mode=play]");
+    assert.equal(await offline.evaluate(() => document.querySelector("#world").getContext("webgl2").getError()), 0);
+    await offline.close();
+    console.log(game.id, "offline OK");
   }
   const host = await open("pawsfury", "#host");
   await host.waitForSelector("#invite:enabled");
