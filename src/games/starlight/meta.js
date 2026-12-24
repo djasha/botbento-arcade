@@ -1,0 +1,45 @@
+export const meta = {
+  title: "Starlight Runway",
+  creator: "Arcade Studio",
+  models: ["Claude Opus 5.6"],
+  tools: ["T3 Code", "BotBento", "Blender"],
+  tagline: "Two stylists. Forty-five seconds. One curtain.",
+  description:
+    "A 3D fashion atelier and catwalk show for two. Race around the backstage studio to cut, stitch, dye and accessorise two couture looks, then walk them down a glass runway and hit every pose on the beat. Play the Duo Couture Show together, or go head to head in Style-Off, on one screen, on two devices or with an AI co-stylist.",
+  accent: "#ff4f9a",
+  assetName: "Aurora Gown on Marble",
+  assetDescription: "Haute couture mannequin in an iridescent satin gown, posed before a golden mirror arch on a round marble plinth.",
+  primaryLabel: "Hype",
+  secondaryLabel: "Theme",
+  action: "Style / Pose",
+  alt: "Tailor / Twirl",
+  controls: [
+    { keys: "WASD / Arrows / stick", label: "Dash around the atelier. On the catwalk, steer and hit pose directions" },
+    { keys: "Space / F · N for P2", label: "Pick up, place and dress. On the catwalk, Signature Pose" },
+    { keys: "Shift / G · M for P2", label: "Hold to stitch, tap to dye, toss to your partner. On the catwalk, Twirl" },
+    { keys: "Sewing machine", label: "Hold, then let go inside the gold band for a couture finish" },
+  ],
+  objective: "Dress two looks to match the marquee in 45 seconds, then land the pose beats together in the 25-second show. Three rounds.",
+  scoring:
+    "Each look scores up to 100 for silhouette, dye, tailoring and four accessories. Poses build hype and combos. Three judges give up to five stars each, and Duo Harmony, synced poses and an early curtain add bonuses.",
+  coop: {
+    kind: "coop-versus",
+    camera: "same-screen",
+    triggers: "buttons",
+    onlineLockstep: true,
+    supportsVersus: true,
+    localLabel: "2P Local Show",
+    onlineLabel: "Style Online 2P",
+    stages: [
+      { id: "grand-atelier", name: "Grand Paris Atelier" },
+      { id: "shibuya-prism", name: "Shibuya Prism" },
+      { id: "riviera-terrace", name: "Riviera Sunset Gala" },
+    ],
+    characters: [
+      { id: "celine", name: "Céline", accent: "#ff4f9a" },
+      { id: "sora", name: "Sora", accent: "#7c5cff" },
+      { id: "amara", name: "Amara", accent: "#ffb703" },
+      { id: "ren", name: "Ren", accent: "#00d2c6" },
+    ],
+  },
+};
