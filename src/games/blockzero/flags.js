@@ -16,6 +16,7 @@ export const rooftops={
   froststation:[[0,6.4,10.35,0],[0,6.4,-10.35,Math.PI],[28.6,7.2,-15.2,0],[-32,5.4,12.3,Math.PI]],
   citadelruins:[[0,10.8,-22.4,0],[-18,13.2,-21.95,0],[18,13.2,-21.95,0],[-16,7.2,8,Math.PI/2],[16,7.2,8,-Math.PI/2]],
   skydeck:[[-14,6.25,-1.9,0],[14,6.25,1.9,Math.PI]],
+  verdantnexus:[[0,8.8,-17,0],[-165,14.8,-133,0]],
 };
 export function palestine(group,id,wind,owned) {
   if(!rooftops[id]) return;

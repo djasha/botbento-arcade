@@ -60,6 +60,7 @@ const EXPECT = {
   spiredistrict: { concrete: ["brick", "limestone", "pavers"], masonry: [] }, canyonoutpost: { concrete: ["stone"], masonry: [] },
   coastalmeridian: { concrete: ["road", "stone"], masonry: ["wall"] }, citadelruins: { concrete: ["road", "stone"], masonry: [] },
   neonquay: { concrete: ["wet"], masonry: [] }, chromehelix: { concrete: ["wet"], masonry: [] }, neorebirth: { concrete: ["wet"], masonry: [] }, froststation: { concrete: [], masonry: [] },
+  verdantnexus: { concrete: ["road", "stone"], masonry: [] },
 };
 for (const { id } of maps()) test(id + " puts the scans on the right materials, with one stable program each", async () => {
   const { manifest } = mapWorld(id), scene = new THREE.Scene(), map = createWorldView({ scene, manifest, art: await artOf(id), rig: lightRig(), high: true });

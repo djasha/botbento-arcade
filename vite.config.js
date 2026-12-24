@@ -25,9 +25,7 @@ export default defineConfig({
             // the rest. Take only these files. Loaders and rules they share with other
             // pages stay where they are, or the home page would have to fetch them.
             { name: "blockzero-world", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|map-blueprint)\.js$/ },
-            { name: "blockzero-arsenal", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:gunmodel|finishes|viewmodel|hands|operators|icons)\.js$/ },
+              test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
             { name: "blockzero-audio", includeDependenciesRecursively: false,
               test: /blockzero[\\/](?:audio|sfx-bank|sfx-space)\.js$/ },
           ],

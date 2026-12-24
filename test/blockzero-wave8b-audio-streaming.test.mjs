@@ -152,7 +152,7 @@ test("all twelve arenas have acoustics and air of their own",()=>{
     assert.ok(Math.abs(Math.sqrt(sum/a.length)-.014)<1e-4 && peak<.15,id); assert.ok(Math.abs(a[0]-a.at(-1))<.03,id);
     beds.set(space.bed,high/sum);
   }
-  assert.equal(specs.size,22); assert.equal(shapes.size,22); assert.equal(beds.size,11);
+  assert.equal(specs.size,24); assert.equal(shapes.size,24); assert.equal(beds.size,12);
   const {froststation:frost,citadelruins:citadel,neorebirth:neo,testsite}=ENVIRONMENTS;
   assert.deepEqual([frost.bed,citadel.bed,neo.bed],["ice","courtyard","harbour"]);
   assert.ok(frost.outdoors.from<testsite.outdoors.from,"snow takes the top end");

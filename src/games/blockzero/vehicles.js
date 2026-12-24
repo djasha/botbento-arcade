@@ -6,6 +6,7 @@ export const pads = {
   canyonoutpost: [[-17,4,0,-1.57],[29,4,-18,2]],
   froststation: [[-24,0,28,-1.57],[37,3.6,-4,1.7]],
   citadelruins: [[-31,0,17,-1.57],[-42,1.8,6,-1.4]],
+  verdantnexus: [[4,0,14,0],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2]],
 };
 const limit = n => Math.max(-1,Math.min(1,n||0));
 const wrap = n => Math.atan2(Math.sin(n),Math.cos(n));

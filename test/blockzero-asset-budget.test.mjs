@@ -39,6 +39,7 @@ const FILES = {
   "tex/spiredistrict": [452, 9, 9, 19114],
   "tex/testsite-detail": [1615, 35, 35, 101523],
   "tex/testsite": [291, 3, 3, 15432],
+  "tex/vehicles": [370, 12, 12, 50216],
   "tex/verdantnexus-detail": [740, 6, 6, 291],
   "tex/verdantnexus": [1150, 9, 9, 24026],
   "weapons/attachments": [241, 23, 11, 7044],
@@ -64,7 +65,7 @@ const FILES = {
   "weapons/vectors": [276, 9, 4, 6103],
   "weapons/wasp": [365, 9, 4, 10676],
 };
-const TOTAL = 43_000_000;
+const TOTAL = 43_500_000;
 // Mesh names the game looks up, and the maps whose baked light is sampled through TEXCOORD_1.
 const NAMES = {
   "maps/testsite/world": ["world", "props", "far"], "maps/depot/world": ["world", "props"], "maps/skydeck/world": ["world", "props", "far"],
