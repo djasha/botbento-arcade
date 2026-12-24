@@ -1,4 +1,4 @@
-/* The Arcade home page. Every rule starts at .gallery, because game pages load this file for the remix sheet. */
+/* The Arcade home page. main.js loads this only there. */
 .gallery{--raised:#262119;--cream:#f3eee3;--cream-ink:#20241d;--soft:#c6bcae;--gap:clamp(10px,1.1vw,16px);--round:clamp(18px,1.9vw,28px);--out:cubic-bezier(.23,1,.32,1);overflow-x:clip}
 .gallery .wrap{max-width:1560px;padding-inline:clamp(16px,3.3vw,48px)}
 .gallery h1,.gallery h2,.gallery h3{font-weight:700;letter-spacing:-.052em;line-height:1}

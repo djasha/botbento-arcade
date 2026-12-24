@@ -1,7 +1,6 @@
 import { titles as collection, featured, pretty, points, playLink, choicePrompt, best, repo, editionCode } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
 import { coverSet, heroSizes } from "./brand.js";
-import "./gallery.css";
 import { bentoRows, categories, hasMultiplayer } from "./gallery-filters.js";
 import { offerFiles } from "./exports.js";
 import { inviteBotModal, quickMultiplayerModal, buildBotInvitePrompt } from "./arena-panel.js";

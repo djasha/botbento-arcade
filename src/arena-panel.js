@@ -3,8 +3,7 @@ import { connectLink } from "./account.js";
 import { multiplayerLinks } from "./invite.js";
 import { buildBotDraftUrl } from "./studio-bridge.js";
 import { collection, playLink } from "./catalog.js";
-import { createStage, loadGame } from "./scene.js";
-import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
+import { BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./arena-profiles.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
 import { esc } from "./releases.js";
 import { FIGHTERS, DUEL_STAGES } from "./games/ironveil/roster.js";
@@ -202,6 +201,8 @@ export function arenaPanel(game, difficulty, play, account = null) {
     const button = $("#watch-bots");
     button.disabled = true;
     try {
+      // The home page opens invites from this file. Only a match needs the games and the 3D engine.
+      const { runBotArenaMatch } = await import("./bot-arena.js");
       const session = await runBotArenaMatch({ ...settings(), mode });
       if (button.isConnected && sheet.open) await inspectSession(session, true);
     } catch {
@@ -230,6 +231,7 @@ export async function inspectSession(session, autoplay = false) {
   if (!game) throw Error("Unknown game");
   const summary = summarizeSessionRecording(session),
     player = createSessionPlayback(session);
+  const { createStage, loadGame } = await import("./scene.js");
   const mod = await loadGame(game.id);
   if (autoplay && !sheet.open) return;
   let stage,

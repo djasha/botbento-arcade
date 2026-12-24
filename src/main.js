@@ -27,7 +27,8 @@ async function openArcade() {
       await run(edition,entry);
     }
   }else{
-    const {showGallery}=await import("./gallery.js");
+    // Its styles load here: games also import gallery.js, for the remix sheet.
+    const [{showGallery}]=await Promise.all([import("./gallery.js"),import("./gallery.css")]);
     // The page prints the title itself, so use the same art without its wordmark.
     showGallery({ blockzero: "./covers/blockzero-art.webp" });
   }
