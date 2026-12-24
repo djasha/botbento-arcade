@@ -9,6 +9,8 @@ const image = g => "./covers/compact/" + g.id + ".webp";
 const btn = (key, text, glyph, cls="", disabled=false) => '<button data-do="'+key+'" class="'+cls+'"'+
   (disabled ? " disabled" : "")+' aria-label="'+esc(text)+'">'+icon(glyph,18)+(cls.includes("round")?"":esc(text))+'</button>';
 const heading = (title, button) => '<header><img width="36" height="36" alt="" src="./favicon.svg"><h1>'+title+'</h1>'+button+'</header>';
+const subheading = (title,action,label=action) => '<header class="pt-sub"><h1>'+title+'</h1>'+
+  '<button data-do="close" aria-label="'+action+'">'+icon("back",16)+label+'</button></header>';
 const hero = (g,choose) => '<div class="pt-art"><img alt="" fetchpriority="high" srcset="'+image(g)+' 480w, ./covers/card/'+g.id+'.webp 1120w" sizes="(max-width:600px) 100vw, 500px" src="'+image(g)+'">'+
   (choose ? btn("pick","Switch game","grid","pt-switch") : "")+'<div><h2>'+esc(g.title)+'</h2><p>'+esc(typeOf(g))+'</p></div></div>';
 export const getGame = id => titles.find(g => g.id === id);
@@ -49,10 +51,10 @@ export function entryView(g,status,embedded) {
 
 export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
-  if(screen==="games" && host) return heading("Choose a game",btn("close","Back to party","close","round"))+
-    '<p class="pt-hint">Switch for everyone. Your group stays together.</p><div class="pt-list">'+
+  if(screen==="games" && host) return '<div>'+subheading("Choose a game","Back to party","Party")+
+    '<p class="pt-hint">Everyone switches together.</p></div><div class="pt-list">'+
     titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
-  if (screen==="name") return heading("Party name",btn("close","Cancel","close","round"))+
+  if (screen==="name") return subheading("Party name","Cancel")+
     '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
   const here=p.seats.filter(s=>s.online), me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;

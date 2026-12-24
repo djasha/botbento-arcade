@@ -10,6 +10,8 @@
 #party-panel header,#party-panel .pt-caption,#party-panel li,#party-panel footer{display:flex;align-items:center;gap:10px}
 #party-panel header h1{font-size:clamp(23px,3vw,32px);flex:1;letter-spacing:-.055em}
 #party-panel header img{height:34px;width:34px}
+#party-panel .pt-sub button{padding:0 13px;gap:6px;border-radius:24px;font-size:13px;flex:none}
+#party-panel .pt-sub+.pt-hint:not(:empty){margin-top:2px}
 #party-panel .pt-leave{color:#dbdadf;background:transparent}
 #party-panel .pt-cols{display:grid;grid-template-columns:1.2fr 1fr;align-items:stretch;gap:clamp(16px,3vw,32px)}
 #party-panel .pt-art{position:relative;isolation:isolate;min-height:clamp(208px,35vh,318px);border-radius:22px;overflow:hidden;display:flex;align-items:end;padding:clamp(16px,3vw,26px);background:#252938;box-shadow:inset 0 0 0 1px #ffffff14}
