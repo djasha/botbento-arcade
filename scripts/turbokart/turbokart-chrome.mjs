@@ -1,4 +1,4 @@
-// Launch the unregistered game directly, using intercepted local files only.
+// Launch the game directly, using intercepted local files only.
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,12 +38,19 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,16/9,.08,900);
 let draw,game;
 await prepare();
 window.gallerySize=(await new GLTFExporter().parseAsync(createAsset(),{binary:true})).byteLength;
-window.setup=async(stageId,coopMode="local2p",localSlot=0)=>{
+window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
   game?.dispose();
   const stage={setDraw:fn=>draw=fn};
-  const done=new Promise(r=>T.DefaultLoadingManager.onLoad=r);
   game=createGame({scene,camera,renderer,stage,seed:845,options:{stageId,coopMode,localSlot,audible:()=>false}});
-  await done;
+  // A cold pair of road maps used to stall the first bend for over 100 ms.
+  // Check uploads directly so slower hardware can run this test too.
+  scene.traverse(({material})=>{
+    if(!material?.normalMap)return;
+    for(const map of [material.map,material.normalMap]){
+      if(!map?.image)throw Error("Missing track texture");
+      map.onUpdate=()=>{throw Error("Late texture upload: "+map.image.src)};
+    }
+  });
 };
 window.frame=(n,ready=false)=>{
   const w=innerWidth,h=innerHeight;
@@ -65,7 +72,7 @@ window.bench=async count=>{
     const now=await raf();stats=window.frame(1);
     times.push(now-t);t=now;
   }
-  return {fps:(count*1000/(t-start)).toFixed(1),p95ms:times.sort((a,b)=>a-b)[Math.floor(count*.95)].toFixed(1),stats};
+  return {fps:(count*1000/(t-start)).toFixed(1),p95ms:times.sort((a,b)=>a-b)[Math.floor(count*.95)].toFixed(1),maxMs:times.at(-1).toFixed(1),stats};
 };
 </script>`;
 const errors = [];

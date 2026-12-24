@@ -1,13 +1,14 @@
 import * as T from "three";
 import { meta } from "./meta.js";
 import { createRace, ordinal } from "./sim.js";
-import { kartModel, animate, garage, kick, motionState, slipstream } from "./karts.js";
+import { kartModel, animate, garage, kick, motionState, slipstream, prepare as prepareKarts } from "./karts.js";
 import { createHud, hudArt, shellEdges } from "./hud.js";
 import { ITEMS } from "./items.js";
 import { clamp, LAPS, wrap } from "./tracks.js";
-import { world, place } from "./world.js";
+import { world, place, prepareTrackArt } from "./world.js";
 import { createAudio } from "./audio.js";
-export { createAsset, prepare } from "./karts.js";
+export { createAsset } from "./karts.js";
+export const prepare = () => Promise.all([prepareKarts(), prepareTrackArt()]);
 
 function shadow() {
   const size = 64,
@@ -288,6 +289,20 @@ export function createGame({
   // Scenery never moves, so its matrices are final here.
   root.updateMatrixWorld(true);
   renderer?.compile?.(scene, camera);
+  // compile() links programs but leaves culled road and sand maps untouched.
+  // Upload them before the first bend, including the normal maps and HUD.
+  if (renderer?.initTexture) {
+    const maps = new Set();
+    root.traverse(({ material }) => {
+      if (!material) return;
+      maps.add(material.map);
+      maps.add(material.normalMap);
+      maps.add(material.uniforms?.panorama?.value);
+    });
+    maps.add(art?.material.uniforms.sheet.value);
+    for (const map of maps) if (map?.image) renderer.initTexture(map);
+  }
+  eyes[0].hud?.compile(renderer);
   return {
     reset() {
       reset();

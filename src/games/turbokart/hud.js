@@ -511,5 +511,5 @@ export function createHud(art, track, slot, split) {
     material.uniformsNeedUpdate = true;
     renderer.render(scene, camera);
   }
-  return { draw, dispose: () => geometry.dispose() };
+  return { draw, compile: (renderer) => renderer.compile?.(scene, camera), dispose: () => geometry.dispose() };
 }

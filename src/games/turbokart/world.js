@@ -8,9 +8,31 @@ export function place(node, pose) {
   return node;
 }
 
+// Keep decoded images across the preview / race transition. Each world owns
+// its own textures, so disposing the preview cannot invalidate the new race.
+const images = new Map();
+let preparing;
+export function prepareTrackArt() {
+  if (!hasArtPack()) return;
+  const loader = new T.ImageLoader();
+  const names = ["sky", ...["pier", "road", "sand", "basalt"].flatMap((id) => [id, id + "-n"])];
+  return (preparing ??= Promise.all(names.map(async (name) => {
+    try {
+      const image = await loader.loadAsync("./turbokart/" + name + ".webp");
+      await image.decode?.();
+      images.set(name, image);
+    } catch {
+      // Missing track art still has the same solid colours as the offline game.
+    }
+  })));
+}
+
 function texture(name, normal = false) {
   if (!hasArtPack()) return null;
-  const map = new T.TextureLoader().load("./turbokart/" + name + ".webp");
+  const image = images.get(name);
+  if (preparing && !image) return null;
+  const map = image ? new T.Texture(image) : new T.TextureLoader().load("./turbokart/" + name + ".webp");
+  if (image) map.needsUpdate = true;
   if (!normal) map.colorSpace = T.SRGBColorSpace;
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.anisotropy = 4;
@@ -190,7 +212,7 @@ export function world(scene, track, high) {
     red = 0xf22c48;
   const accent = night ? 0xff387f : lava ? 0xff6928 : 0x00aaba;
   const rainbow = [0xff4962, 0xff9220, 0xffef21, 0x53f789, 0x29dcff, 0x8465ff, 0xff59c4];
-  const plank = surface("pier"),
+  const plank = !index ? surface("pier") : null,
     road = surface(lava ? "basalt" : "road");
   const sand = !index ? surface("sand") : null;
   for (let i = 0; i < 12; i++) {
