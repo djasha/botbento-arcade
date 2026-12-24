@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Photorealistic Frost Station & Olive Citadel + faster Neo Rebirth", "Upgraded Frost Station and Olive Citadel with 2K Poly Haven photographic snow, weathered bunker steel, limestone masonry, carved cobbles, tatreez market canopies, woven linen flags and HDR skies at 43–63 draw calls, and batched Neo Rebirth down from 139 to 81 draw calls with zero visual loss."),
     n("2026-12-24", "Smoother vehicle chase camera, safe exits and cleaner respawns", "Rebuilt the driving and flying chase camera with sub-tick vehicle smoothing and zero per-frame allocations, added 16-angle safe vehicle exits that avoid walls and kill-water, fixed Neo Rebirth shore water hazards and tightened sky-drop, wreck and spectator transitions."),
     n("2026-12-24", "Photorealistic Neon Quay & Chrome Helix + woven linen flags", "Rebuilt Neon Quay and Chrome Helix with 2K Poly Haven weathered concrete, rusted cranes and mirror-wet rain streets, real artist-sculpted storefronts, vertical neon signs and vending machines at 50 draw calls, and upgraded waving flags across arenas to photographed linen cloth with animated folds."),
     n("2026-12-24", "Lamborghini Terzo Millennio hypercar & Hind Attack Helicopter", "Replaced procedural vehicles with real artist-sculpted 3D models: a carbon-fiber Lamborghini Terzo Millennio with glowing orange turbine wheels and an armed Hind Attack Helicopter with spinning main and tail rotors."),
