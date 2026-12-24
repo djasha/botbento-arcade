@@ -226,7 +226,14 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
       name:"Atlas",look,loadout:{primary:"bx14",camos:{bx14:"cyber_pulse"}},settings:{motion:false},
     })),mobile?2:12);
     await page.goto(server.resolvedUrls.local[0]+"?game=blockzero",{waitUntil:"domcontentloaded"});
-    await page.waitForFunction(()=>document.querySelector(".stage")?.blockzero?.theatre?.post?.overlay);
+    // On software rendering the solo cover is ready before the 3D squad.
+    await page.waitForFunction(()=>document.querySelector(".stage")?.blockzero?.lobby);
+    assert.equal(await page.evaluate(()=>document.querySelector(".stage").blockzero.theatre.cover),true);
+    await page.locator(".poster").evaluate(img=>img.decode());
+    assert.match(await page.locator(".poster").getAttribute("src"),/\/blockzero-art\.webp$/);
+    assert.equal(await page.locator(".framing").isVisible(),false);
+    assert.equal(await page.locator("nav .connection.guest").isVisible(),true);
+    assert.ok(await page.locator("nav").evaluate(nav=>nav.scrollWidth<=nav.clientWidth+1));
     const driver=await page.evaluate(async()=>{
       await document.fonts.ready;
       const bz=window.game=document.querySelector(".stage").blockzero, gl=bz.theatre.renderer.getContext();
@@ -249,10 +256,13 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
       return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
     });
     assert.match(driver,/SwiftShader/);
-    const show=async members=>page.evaluate(members=>{
-      game.lobby.update({party:{selfId:1,host:true,hostId:1,ready:true,count:members.length+1,
-        members:members.map((m,i)=>({...m,id:i+2})),plan:{mode:"tdm",map:"testsite"}}});
-    },members);
+    const show=async members=>{
+      await page.evaluate(members=>{
+        game.lobby.update({party:{selfId:1,host:true,hostId:1,ready:true,count:members.length+1,
+          members:members.map((m,i)=>({...m,id:i+2})),plan:{mode:"tdm",map:"testsite"}}});
+      },members);
+      await page.waitForFunction(()=>game.theatre.post?.overlay && !document.querySelector(".stage").dataset.hero);
+    };
     const wait=async members=>{
       await page.waitForFunction(looks=>{
         const {batches,rifles}=models();
