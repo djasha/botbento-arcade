@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
+import { batchRigidFinishes } from "./rigid-batches.js";
 import { pads } from "./vehicles.js";
 import { armOf } from "./arms.js";
 import { launcherModel } from "./ordnance.js";
@@ -96,6 +97,7 @@ const glb = path => once(path, async () => {
     });
     await Promise.all([...sources].map(source => resizeSource(source,1024)));
   }
+  if (path==="tex/vehicles.glb") batchRigidFinishes(model);
   model.traverse(({material:m})=>{
     if (m) for (const t of Object.values(m)) if (t?.isTexture) filter(t);
   });

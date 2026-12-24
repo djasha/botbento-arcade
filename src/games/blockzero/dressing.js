@@ -524,7 +524,7 @@ function fixtureMaterial(base, manifest, key, bounds, cascades) {
 // GLB positions are normalized Int16. Scale the node basis, never the source
 // attributes. Atlas geometry and textures belong to the map cache. Only the
 // material overrides and instance buffers belong to this view.
-export function instanceDressing(root, source, manifest, models, shadows = false, cascades = false) {
+export function instanceDressing(root, source, manifest, models, shadows = false, cascades = false, multiDraw = false) {
   source.updateMatrixWorld(true);
   const meshes=[], materials=new Map(), runs=[];
   const matrix=new THREE.Matrix4(), scale=new THREE.Vector3();
@@ -540,7 +540,8 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     const g=node.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     const dims=g.boundingBox.clone().applyMatrix4(node.matrixWorld).getSize(new THREE.Vector3());
-    const variant = /light|lamp|cliff|rock/.test(key) ? key : "standard";
+    const variant = /light|lamp/.test(key) ? key :
+      manifest.id==="froststation" && /^(cliff|rock)/.test(key) ? "snow" : "standard";
     if (!materials.has(variant)) materials.set(variant,fixtureMaterial(node.material,manifest,key,g.boundingBox,cascades));
     const mesh=new THREE.InstancedMesh(g,materials.get(variant),items.length);
     mesh.name=key;
@@ -560,13 +561,47 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     // cascades follow the camera: there only a shadow that can be seen counts.
     if ((!mesh.castShadow || cascades) && items.length>1) {
       if (mesh.castShadow) bounds.forEach(swept);
-      runs.push({mesh,bounds,visible:bounds.map(()=>true),matrices:mesh.instanceMatrix.clone(),colors:mesh.instanceColor.clone()});
+      runs.push({mesh,bounds});
     }
     root.add(mesh); meshes.push(mesh);
   }
+  // Many different fixtures use the same atlas and shader. Keep the
+  // named source instances for placement queries and use one multi-draw
+  // per shadow setting. BatchedMesh culls each item for each camera.
+  const batches=[];
+  if (multiDraw) for (const variant of ["standard","snow"]) for (const cast of [true,false]) {
+    const material=materials.get(variant);
+    const parts=meshes.filter(m=>m.material===material && m.castShadow===cast);
+    if (parts.length<2) continue;
+    const batch=new THREE.BatchedMesh(parts.reduce((n,m)=>n+m.count,0),
+      parts.reduce((n,m)=>n+m.geometry.attributes.position.count,0),
+      parts.reduce((n,m)=>n+m.geometry.index.count,0),material);
+    const color=new THREE.Color();
+    batch.sortObjects=false;
+    batch.castShadow=cast;
+    batch.receiveShadow=true;
+    for (const mesh of parts) {
+      const key=batch.addGeometry(mesh.geometry);
+      for (let i=0;i<mesh.count;i++) {
+        const slot=batch.addInstance(key);
+        mesh.getMatrixAt(i,matrix);
+        mesh.getColorAt(i,color);
+        batch.setMatrixAt(slot,matrix);
+        batch.setColorAt(slot,color);
+      }
+      mesh.visible=false;
+      batch.add(mesh);
+    }
+    still(batch);
+    root.add(batch);
+    batches.push(batch);
+  }
+  const culled=runs.filter(({mesh})=>!mesh.parent.isBatchedMesh).map(({mesh,bounds})=>({
+    mesh,bounds,visible:bounds.map(()=>true),matrices:mesh.instanceMatrix.clone(),colors:mesh.instanceColor.clone(),
+  }));
   return {
     update(frustum) {
-      for (const {mesh,bounds,visible,matrices,colors} of runs) {
+      for (const {mesh,bounds,visible,matrices,colors} of culled) {
         let changed=false;
         for (let i=0;i<bounds.length;i++) {
           const show=frustum.intersectsBox(bounds[i]);
@@ -584,6 +619,7 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     },
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.dispose(); }
+      for (const batch of batches) { batch.removeFromParent(); batch.dispose(); }
       for (const material of materials.values()) material.dispose();
     },
   };

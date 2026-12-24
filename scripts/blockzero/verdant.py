@@ -72,14 +72,14 @@ def save_webp(name,pixels,q=80,folder=WORK):
     return str(p)
 
 
-def model(name,variant=0):
-    doc=json.loads((WORK/(name+'.gltf')).read_text())
+def model(name,variant=0,folder=WORK):
+    doc=json.loads((folder/(name+'.gltf')).read_text())
     def data(i):
         a=doc['accessors'][i]
         view=doc['bufferViews'][a['bufferView']]
         offset=view.get('byteOffset',0)+a.get('byteOffset',0)
         dtype={5126:'<f4',5123:'<u2',5125:'<u4'}[a['componentType']]
-        return np.memmap(WORK/(name+'.bin'),dtype,mode='r',offset=offset,
+        return np.memmap(folder/(name+'.bin'),dtype,mode='r',offset=offset,
                          shape=(a['count'],{'VEC3':3,'VEC2':2,'SCALAR':1}[a['type']]))
     for p in doc['meshes'][variant]['primitives']:
         pos,n,uv=[data(p['attributes'][k]) for k in ('POSITION','NORMAL','TEXCOORD_0')]
@@ -89,7 +89,7 @@ def model(name,variant=0):
         trans=tex.get('extensions',{}).get('KHR_texture_transform',{})
         if trans:
             uv=uv*np.float32(trans['scale'])+np.float32(trans['offset'])
-        yield pos,n,uv,data(p['indices']).reshape(-1,3),Image.open(WORK/Path(img).name),mat['name']
+        yield pos,n,uv,data(p['indices']).reshape(-1,3),Image.open(folder/Path(img).name),mat['name']
 
 
 @njit(cache=True)
@@ -121,13 +121,13 @@ def raster(target,depth,points,normals,uv,indices,tex,green):
                 target[j,i,3]=255
 
 
-def foliage(name,angle,w,h,width,height):
-    path=WORK/(name+str(angle)+'.png')
+def foliage(name,angle,w,h,width,height,folder=WORK):
+    path=folder/(name+str(angle)+'.png')
     if path.exists():
         return Image.open(path)
     pic=np.zeros((2*h,2*w,4),'uint8')
     depth=np.full(pic.shape[:2],-100,'f')
-    for pos,n,uv,idx,image,material in model(name):
+    for pos,n,uv,idx,image,material in model(name,folder=folder):
         p=np.array(pos)
         p[:,0]=w+(pos[:,0]*cos(angle)+pos[:,2]*sin(angle))*(2*w-8)/width
         p[:,1]=2*h-4-pos[:,1]*(2*h-8)/height

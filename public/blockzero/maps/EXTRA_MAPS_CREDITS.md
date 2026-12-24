@@ -122,3 +122,38 @@ export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
 python3 scripts/blockzero/night_maps.py
 BZ_WAVE22C_CAPTURE=1 node --test test/blockzero-wave22c-neonquay-chromehelix.test.mjs
 ```
+
+## Frost Station and Olive Citadel
+
+Wave 23A uses [Poly Haven](https://polyhaven.com/license) assets released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The exporter grades the 2K scans and filters the normal and packed occlusion, roughness and metalness maps separately. Snow, slush, bunker walls, rusty steel, cobbles and both masonry finishes retain 2048 × 2048 colour. Smaller details use reduced tiles.
+
+### Frost Station
+
+- Rob Tuytel made [Snow 02](https://polyhaven.com/a/snow_02), [Snow 03](https://polyhaven.com/a/snow_03), [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02), [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) and [Dirty Concrete](https://polyhaven.com/a/dirty_concrete). The last two use the existing metal plate conversion and added deck wear respectively.
+- Charlotte Baglioni made [Cracked Concrete 02](https://polyhaven.com/a/cracked_concrete_02) and [Rusty Corrugated Iron](https://polyhaven.com/a/rusty_corrugated_iron). She photographed [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006), processed by Dario Barresi.
+- [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel (photography) and Rico Cilliers (modeling) supplies the snow-dusted tree silhouettes. The station lettering uses DejaVu Sans and DejaVu Sans Mono.
+- The equipment atlas combines [Portable Generator](https://polyhaven.com/a/portable_generator) by James Ray Cock, [Barrel 03](https://polyhaven.com/a/barrel_03) by Serhii Khromov and [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) by Amal Kumar.
+
+### Olive Citadel
+
+- Rob Tuytel made [Sandstone Blocks 05](https://polyhaven.com/a/sandstone_blocks_05), [Castle Brick 01](https://polyhaven.com/a/castle_brick_01), [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) and [Brown Mud Leaves 01](https://polyhaven.com/a/brown_mud_leaves_01).
+- [Bark Willow](https://polyhaven.com/a/bark_willow) by Dimitrios Savva (photography) and Dario Barresi (processing) supplies the bark and wood grain. The olive trees combine original leaf sprays with a recoloured crown rendered from [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) by Rico Cilliers with guidance from Rob Tuytel.
+- The awnings and animated flags share a tile from [Rough Linen](https://polyhaven.com/a/rough_linen) by colormass (photography) and Rico Cilliers (processing).
+- The market atlas combines [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01) and [Antique Ceramic Vase 01](https://polyhaven.com/a/antique_ceramic_vase_01) by James Ray Cock, [Ceramic Pot](https://polyhaven.com/a/ceramic_pot) by Aron Łyczek and [Jug 01](https://polyhaven.com/a/jug_01) by Kuutti Siitonen.
+
+### Shared highland sources and rebuild
+
+[Cliff Side](https://polyhaven.com/a/cliff_side) by James Ray Cock and Dario Barresi (photography) and Jenelle van Heerden (processing) covers the outcrops and three distant ridges on both maps. [Snow Field (Pure Sky)](https://polyhaven.com/a/snow_field_puresky) and [Evening Road 01 (Pure Sky)](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda (originals) and Jarod Guest (sky edits) supply the respective 2048 × 1024 skies and 256 × 128 linear HDR reflection probes.
+
+The exporter simplifies and resizes the prop meshes, omits the generator dial cover, tints the jug and vase, and batches each map's props into one indexed mesh with colour, normal and packed material atlases. Each `streetscape` node records the source links, authors and license. The normal art build checks the published layout and leaves the manifests and navigation files intact.
+
+Use the [CPU build dependencies](#rebuilding-the-art-on-cpu) above. The optional Playwright step regenerates both cards and four full-HD views and measures the Neo Rebirth port camera on SwiftShader.
+
+```sh
+export TMPDIR="$HOME/.cache/botbento-scratch/wave23a"
+mkdir -p "$TMPDIR"
+export LIBGL_ALWAYS_SOFTWARE=1 CUDA_VISIBLE_DEVICES=""
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
+python3 scripts/blockzero/highlands.py
+BZ_WAVE23A_CAPTURE=1 node --test test/blockzero-wave23a-frost-citadel-perf.test.mjs
+```

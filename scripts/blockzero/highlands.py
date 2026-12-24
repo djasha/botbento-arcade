@@ -1,10 +1,12 @@
-"""Build Frost Station and Olive Citadel. See the capture directory for commands."""
+"""Build Frost Station and Olive Citadel. See EXTRA_MAPS_CREDITS.md for CPU build commands."""
+import os
 import sys
 from math import cos, sin, pi, tau, sqrt
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-from landscape import (Landscape, WHITE, SNOW, LIME, SAND, DARK, IRON, RUST, STEEL,
+from highland_art import Highlands, artist_props, orchard, surface
+from landscape import (WHITE, SNOW, LIME, SAND, DARK, IRON, RUST, STEEL,
                        SEA, WOOD, SIDES)
 from night_kit import AMBER, CYAN, ICE, RED, GOLD
 
@@ -23,7 +25,7 @@ def labels(m):
         draw.text((x+55,y+65),str(i+1).zfill(2),anchor='mm',fill='white',font=ImageFont.truetype(font+'-Bold.ttf',49))
         draw.text((x+114,y+47),title,anchor='lm',fill='white',font=ImageFont.truetype(font+'-Bold.ttf',68))
         draw.text((x+117,y+96),'POLAR RESEARCH   /   FS 10',anchor='lm',fill='#80e8ff',font=ImageFont.truetype(font+'Mono-Bold.ttf',22))
-    im.save(path,quality=92)
+    im.save(path,quality=79,method=6)
     m.material('sign',str(path),prop=True)
 
 
@@ -40,7 +42,7 @@ def thermal(m):
     for i in range(8):
         with m.frame(0,0,0,i*pi/4):
             if i%2:
-                m.block(0,0,9.66,2*a-.2,6.4,.67,RUST,'steel',2)
+                m.block(0,0,9.66,2*a-.2,6.4,.67,WHITE,'bunker',2)
                 for k in SIDES:
                     m.box(0,1.5,9.66+k*.35,7,2.65,.08,DARK)
                     for j in range(4):
@@ -52,21 +54,32 @@ def thermal(m):
                 for k in SIDES:
                     m.box(k*3.65,.1,10.07,.31,5.9,.45,STEEL)
                     m.beam((k*3.6,5.7,10.12),(k*2.43,4.54,10.12),.12,STEEL)
-                m.block(0,0,8.2,4.4,1.16,1.48,IRON,'steel',2)
-                m.glow(0,1.17,8.2,4.28,.01,1.25,AMBER,.25)
+                # The counter is a walkable ledge. Recess the machinery
+                # below its cap so the top remains usable from either side.
+                m.solid(0,0,8.2,4.4,1.16,1.48,2)
+                m.box(0,1.085,8.2,4.4,.075,1.48,STEEL)
+                m.generators.append((*m.at(0,.01,8.2),m.angle+pi,[2.15,1.07,1.23]))
+                for s in SIDES:
+                    m.drums.append((*m.at(1.62*s,.01,8.2),m.angle,[.89,1.07,.89]))
+                    m.box(s*2.13,0,8.2,.14,1.09,1.44,IRON)
+                m.glow(0,1.036,7.46,2.12,.045,.036,AMBER,.32)
             else:
-                m.block(0,3.75,9.6,2*a,2.65,.8,RUST,'steel',2)
+                m.block(0,3.75,9.6,2*a,2.65,.8,WHITE,'bunker',2)
                 for s in SIDES:
                     m.block(s*(a+1.98)/2,0,9.6,a-1.98,3.75,.8,IRON,'steel',2)
                     m.box(s*3.12,0,10.1,1.39,5.98,.27,RUST,'steel')
                     m.box(s*2.18,0,10.11,.35,3.81,.34,STEEL)
-                    m.glow(s*2.18,.47,10.3,.09,2.87,.055,CYAN)
+                    for y in [.51,2.91]:
+                        m.glow(s*2.18,y,10.3,.098,.42,.055,AMBER)
                     m.box(s*3.16,.18,10.27,1.22,1.53,.04,DARK)
                     for j in range(6):
                         m.box(s*3.16,.3+j*.21,10.3,1.18,.066,.09,STEEL)
                     m.glow(s*3.37,4.42,10.3,.18,.8,.03,AMBER)
                 label(m,0,4.17,10.29,4.73,0)
-                m.glow(0,3.77,10.12,4,.098,.19,AMBER)
+                m.box(0,3.79,10.16,3.96,.26,.55,DARK)
+                for side in SIDES:
+                    m.glow(side*.99,3.79,10.45,1.74,.134,.068,AMBER,.96)
+                    m.glow(side*.99,3.755,10.2,1.74,.035,.32,AMBER,.91)
                 m.box(0,.006,14,4,.02,9,IRON,'steel')
                 for j in range(22):
                     m.box(0,.029,10+j*.4,3.84,.008,.058,STEEL)
@@ -89,8 +102,16 @@ def thermal(m):
                 for k in [-1,0]:
                     m.beam(roof(j,k),roof(j+1,k),.124,IRON)
                 if j in (1,2,5):
-                    m.beam(roof(j,-1),roof(j,1),.06,ICE if j==5 else (*CYAN,.47),'trim' if j==5 else 'glow')
-            m.glow(0,5.47,9.14,6.6,.18,.22,AMBER)
+                    m.beam(roof(j,-1),roof(j,1),.06,ICE if j==5 else (*CYAN,.13),'trim' if j==5 else 'glow')
+            m.box(0,5.37,9.14,6.82,.36,.32,IRON)
+            for pole in (-1,1):
+                m.glow(pole*1.65,5.44,8.96,3.1,.14,.05,AMBER,.79)
+                for duct in (.52,.74):
+                    m.beam((pole*duct,5.76,8.95),(pole*duct,5.76,1.56),.074,STEEL)
+                for j in range(-2,3):
+                    m.box(pole*1.62+.57*j,5.4,8.92,.047,.23,.09,DARK)
+            for along in [2.3,4.4,6.5,8.67]:
+                m.box(0,5.63,along,1.83,.13,.086,IRON)
             m.beam((0,5.86,9.12),(0,5.86,1.19),.16,IRON)
     # Octagonal, horizontal underside and a solid bearing ring.
     m.column(0,6,0,10,.4,IRON,'steel',8)
@@ -99,31 +120,39 @@ def thermal(m):
         m.solid(0,6,s*6.75,8.3,.4,5.3,2)
     m.solid(0,6,0,20,.4,8.3,2)
     for j,(y,r,h,c) in enumerate([(12.54,3.74,.52,IRON),(13.06,3.2,.5,STEEL),(13.56,3.37,.24,SNOW),
-                                   (13.8,1.84,.6,IRON),(14.4,1.96,.16,(*CYAN,.52)),(14.56,1.73,.25,STEEL)]):
+                                   (13.8,1.84,.6,IRON),(14.4,1.96,.16,(*CYAN,.19)),(14.56,1.73,.25,STEEL)]):
         m.column(0,y,0,r,h,c,'glow' if j==4 else 'trim',16)
     for j in range(3):
         x=j*.91-.91
         m.column(x,14.79,0,.08,3+j*1.42,IRON)
         m.column(x,17.79+j*1.42,0,.105,.17,(*AMBER,.88),'glow')
+    m.column(0,-.05,0,10,.063,WHITE,'slab',16)
     m.solid(0,0,0,3.4,6,3.4)
-    for y,r,h,c in [(0,2,.34,STEEL),(.34,1.55,5.4,(*AMBER,.54)),(5.74,1.9,.26,IRON)]:
+    for y,r,h,c in [(0,2,.34,STEEL),(.34,1.55,5.4,(*AMBER,.14)),(5.74,1.9,.26,IRON)]:
         m.column(0,y,0,r,h,c,'glow' if len(c)==4 else 'trim',16)
     for j in range(12):
         with m.frame(0,0,0,j*pi/6):
             m.box(0,.34,1.55,.33,5.38,.29,IRON)
+            for h in [.52,2.38,4.24]:
+                m.box(0,h,1.71,.2,1.42,.08,DARK)
+                m.glow(0,h+.09,1.755,.068,1.17,.025,AMBER,.48)
+            m.box(0,.022,2.66,.33,.018,.92,RUST)
+            m.box(0,.026,2.75,.34,.016,.072,IRON)
+            m.beam((-1.04,.018,3.89),(1.04,.018,3.89),.022,STEEL)
     for j in range(6):
-        m.column(0,.55+j*.93,0,1.7,.145,IRON,'trim',16)
+        m.column(0,.55+j*.93,0,1.77,.175,IRON,'trim',16)
+        m.column(0,.58+j*.93,0,1.78,.049,DARK,'trim',16)
     m.manifest['indoor']+=[[-7,0,-7,7,6,7],[-4,0,-10,4,6,10],[-10,0,-4,10,6,4]]
 
 
 def container(m,x,z,yaw=0,c=RUST,y=0):
     with m.frame(x,y,z,yaw):
-        m.block(0,0,0,6.4,2.72,2.68,c,'steel',2)
+        m.block(0,0,0,6.4,2.72,2.68,c,'freight',2)
         m.box(0,2.72,0,6.46,.09,2.73,SNOW,'sand')
         for s in SIDES:
             with m.frame(0,0,0,0 if s==1 else pi):
-                for k in range(15):
-                    m.box((k-7)*.415,.14,1.36,.106,2.44,.073,tuple(a*.73 for a in c))
+                for y in [.07,2.53]:
+                    m.box(0,y,1.36,6.28,.13,.08,IRON)
                 for k in SIDES:
                     m.box(k*3.08,0,1.37,.18,2.72,.16,IRON)
                     m.box(3.21,.13,k*.66,.058,2.44,1.23,IRON)
@@ -177,7 +206,7 @@ def radar(m,x,y,z):
                 m.face('steel',pts[::-1],WHITE)
                 m.face('steel',pts,IRON)
                 if i%3==0: m.beam(p(j,a),p(j+1,a),.051,STEEL)
-            m.beam(p(4,a),p(4,b),.076,(*CYAN,.47),'glow')
+            m.beam(p(4,a),p(4,b),.076,(*CYAN,.13),'glow')
             if i%8==0: m.beam(p(4,a),(0,4.05,3.36),.045,STEEL)
         m.box(0,3.77,3.36,.58,.58,.54,RUST)
 
@@ -186,7 +215,7 @@ def polar(m):
     labels(m)
     thermal(m)
     # North communications apron and south glacier traverse.
-    m.block(32,0,-6,20,3.6,18,STEEL,'steel',2)
+    m.block(32,0,-6,20,3.6,18,WHITE,'bunker',2)
     m.block(32,0,-18,15,7.2,6,IRON,'steel',2)
     radar(m,35.6,7.2,-19)
     label(m,32,4.74,-14.96,4.5,1)
@@ -219,7 +248,7 @@ def polar(m):
             m.glow(x,3.27,3.23,1.83,.073,.09,AMBER,.43)
     m.box(32,6.94,-14.94,15.15,.26,.42,SNOW,'sand')
     m.block(-32,0,16,16,5.4,7.8,RUST,'steel',2)
-    m.block(-32,0,6.1,16,3.6,12,STEEL,'steel',2)
+    m.block(-32,0,6.1,16,3.6,12,WHITE,'bunker',2)
     m.steps(-32,-8.9,-pi/2,5)
     m.steps(-15,6,pi,4)
     label(m,-32,3.88,19.93,5.55,2)
@@ -267,10 +296,10 @@ def polar(m):
             m.solid(x,0,-24,4.1,3.28+1.56*cos(j),3.2,5)
     for x,z in [(-32,-14),(31,19),(-8,22),(7,-16),(-17,25),(39,-29),(-40,28),(1,18)]:
         for j in range(2):
-            m.block(x+j*2.1,0,z,2,1.5,1.72,IRON,'steel',2)
-            m.box(x+j*2.1,1.5,z,2,.074,1.72,SNOW)
-            for s in SIDES:
-                m.box(x+j*2.1+s*.72,0,z,.14,1.54,1.76,RUST)
+            m.solid(x+j*2.1,0,z,2,1.5,1.72,2)
+        m.barriers.append((x+.1,0,z,pi if z<0 else 0,[2.14,1.5,1.39]))
+        for side in SIDES:
+            m.drums.append((x+2.13,0,z+side*.41,side*.89,[.8,1.49,.8]))
     # Ribs, safety markers and supply runs at the base of the drum.
     for i in range(8):
         with m.frame(0,0,0,i*pi/4):
@@ -291,8 +320,8 @@ def polar(m):
         m.point(name,x,y,z)
 
 
-def build_frost(web,work,layout):
-    m=Landscape(web,work,'froststation','Frost Station',(112,84),
+def build_frost(work,layout):
+    m=Highlands(work,'froststation','Frost Station',(112,84),
         'Cross the glacier and breach the heated research dome.',
         dict(dir=[.54,.48,.69],color=[1,.74,.57],intensity=3.05),
         dict(color=[.34,.49,.69],density=.0035))
@@ -300,6 +329,9 @@ def build_frost(web,work,layout):
     m.terrain()
     polar(m)
     m.finish_map([[18,6,28],[0,6,0]],[[42,72,63],[0,2,0]],layout)
+    if not layout:
+        artist_props(m)
+        m.write_art()
 
 
 def leaves(m):
@@ -327,7 +359,7 @@ def leaves(m):
                 draw.line([(u,v),(u+dx*1.66,v+dy*1.66)],fill='#b7b778')
     for j in range(10):
         spray(256,256,j*tau/10,m.rng.uniform(86,115),3)
-    im.save(path,quality=87)
+    orchard(im).save(path,quality=59,method=6)
     m.material('foliage',str(path),prop=True,doubleSided=True,alphaMode='MASK',alphaCutoff=.43)
 
 
@@ -413,7 +445,7 @@ def embroidery(m):
                 a,b=i*6,j*6
                 draw.line((a,b,a+5,b+5),fill=thread,width=2)
                 draw.line((a+5,b,a,b+5),fill=thread,width=2)
-    im.save(path,quality=92)
+    im.save(path,quality=79,method=6)
     m.material('tapestry',str(path),prop=True,doubleSided=True)
     for s in SIDES:
         with m.frame(s*18,0,-20.93):
@@ -428,12 +460,12 @@ def embroidery(m):
 
 
 def keep(m):
-    m.block(0,0,-30,54,3.6,18,SAND)
+    m.block(0,0,-30,54,3.6,18,SAND,'ashlar')
     m.steps(0,-12,pi/2,7)
     for s in SIDES:
         m.steps(s*36,-29,pi if s==1 else 0,5)
         m.steps(s*11,-12,pi/2,4)
-        m.block(s*18,3.6,-26,9.6,9.6,9.6,LIME)
+        m.block(s*18,3.6,-26,9.6,9.6,9.6,LIME,'ashlar')
         # Embrasures, cornices, machicolations and a stone-framed banner bay.
         for j in range(4):
             with m.frame(s*18,3.6,-26,j*pi/2):
@@ -453,7 +485,7 @@ def keep(m):
     for z in [-24,-33]:
         for j in range(-2,3):
             arch(m,j*5.4,3.6,z,2.33,2.76,2.18)
-        m.block(0,9.23,z,26.4,1.57,3.62,LIME)
+        m.block(0,9.23,z,26.4,1.57,3.62,LIME,'ashlar')
         m.box(0,10.51,z,26.7,.29,3.93,SAND,'stone')
         for j in range(-7,8):
             m.box(j*1.68,9.72,z+1.84,.49,.79,.53,SAND,'stone')
@@ -467,14 +499,19 @@ def keep(m):
 
 
 def shutter(m,x,y,z,w,h,c):
-    m.box(x,y,z,w,h,.09,DARK)
-    m.box(x,y+.08,z+.054,w-.18,h-.17,.06,c,'timber')
+    # The reveals are let into the wall. Emit the exposed faces of the
+    # slats and cut-stone jambs, leaving the buried sides out of the pack.
+    def panel(u,v,width,height,depth,tint,key):
+        m.face(key,[(u-width/2,v,z+depth),(u+width/2,v,z+depth),
+                    (u+width/2,v+height,z+depth),(u-width/2,v+height,z+depth)],tint)
+    panel(x,y,w,h,.051,DARK,'trim')
+    panel(x,y+.08,w-.18,h-.17,.088,c,'timber')
     for j in range(9):
-        m.box(x,y+.17+(h-.28)*j/9,z+.1,w-.22,.083,.06,tuple(v*.69 for v in c),'timber')
+        panel(x,y+.17+(h-.28)*j/9,w-.22,.083,.134,tuple(v*.69 for v in c),'timber')
     for k in [-1,0,1]:
-        m.box(x+(w/2-.06)*k,y,z+.12,.111,h,.13,c,'timber')
+        panel(x+(w/2-.06)*k,y,.111,h,.18,c,'timber')
     for k in SIDES:
-        m.box(x+k*(w/2+.11),y-.02,z+.09,.22,h+.08,.24,LIME,'stone')
+        panel(x+k*(w/2+.11),y-.02,.22,h+.08,.203,LIME,'stone')
     m.box(x,y-.16,z+.08,w+.72,.17,.47,SAND,'stone')
     m.box(x,y+h,z+.1,w+.54,.23,.28,LIME,'stone')
 
@@ -504,7 +541,11 @@ def house(m,x,z,yaw,color,h=7.2):
                     for s in SIDES: shutter(m,s*2.66,.98,d+.01,1.61,1.83,SEA)
                 for s in SIDES:
                     for k in range(10):
-                        m.box(s*(w/2-.28),k*.69,d,.68 if k%2 else .94,.655,.22,SAND,'stone')
+                        u=s*(w/2-.28)
+                        a=.34 if k%2 else .47
+                        y=k*.69
+                        m.face('stone',[(u-a,y,d+.11),(u+a,y,d+.11),
+                                        (u+a,y+.655,d+.11),(u-a,y+.655,d+.11)],SAND)
         m.box(-2,h,-2,3.6,1.47,3.1,SAND,'stone')
         m.box(-2,h+1.47,-2,3.87,.23,3.42,LIME,'stone')
         for j in range(3):
@@ -528,14 +569,14 @@ def awning(m,x,z,yaw,c):
                 p,q=pt(a,s*2.3),pt(b,s*2.3)
                 m.face('cloth',[p,q,(b,q[1]-.31,q[2]),((a+b)/2,q[1]-.41,q[2]),(a,p[1]-.31,p[2])],tint)
         m.solid(0,3.1,0,7,.5,4.6,6)
-        m.block(0,0,1.37,5.7,1.02,1.26,WOOD,'timber',1)
-        for j in range(5):
-            u=(j-2)*1.1
-            m.box(u,1.02,1.37,1,.21,.97,SAND,'timber')
-            for k in range(4):
-                for t in range(3):
-                    m.column(u+(k-1.5)*.214,1.2,1.37+(t-1)*.25,.112,.14,
-                             [RED,GOLD,SEA,RUST,SAND][j],'trim',6,.065)
+        m.solid(0,0,1.37,5.7,1.02,1.26,1)
+        m.box(0,.96,1.37,5.7,.06,1.26,WOOD,'timber')
+        m.box(0,0,1.37,2.43,.97,1.23,WOOD,'timber')
+        for side in SIDES:
+            m.box(side*2.78,0,1.37,.14,.97,1.23,WOOD,'timber')
+        for j,(u,items,size) in enumerate([(-2.34,m.vases,[.55,.95,.55]),(-1.66,m.pots,[.71,.59,.61]),
+                                          (1.61,m.jugs,[.69,.62,.47]),(2.32,m.vases,[.59,.95,.59])]):
+            items.append((*m.at(u,0,1.46),m.angle+j*.62,size))
 
 
 def fountain(m):
@@ -548,11 +589,15 @@ def fountain(m):
         for i in range(28):
             with m.frame(0,0,0,tau*i/28):
                 m.box(0,.97,2.98,.669,.26,.46,LIME,'stone')
-                m.box(0,.45,3.01,.57,.22,.047,SEA)
+                m.box(0,.45,3.01,.57,.22,.047,(.023,.087,.075),'stone')
         for i in range(10):
             with m.frame(0,0,0,tau*i/10):
-                m.beam((0,2.62,1.56),(0,.99,1.8),.021,(.32,.65,.76),'water')
-                m.beam((0,3.85,.77),(0,2.62,.96),.013,(.39,.74,.86),'water')
+                for y,r,drop in [(2.64,1.55,1.62),(3.89,.77,1.21)]:
+                    def stream(t):
+                        return (0,y-drop*t*t,r+t*.38)
+                    for k in range(4):
+                        m.beam(stream(k/4),stream((k+1)/4),.012,(.12,.17,.19),'water')
+
         for j in range(-3,4):
             m.solid(j*.92,0,0,.92,1,2*sqrt(3.25**2-(j*.92)**2),0)
         m.solid(0,1,0,1.1,3.4,1.1,0)
@@ -562,7 +607,7 @@ def fountain(m):
 def village(m):
     leaves(m)
     m.material('water',rough=.13,metal=.49)
-    m.material('cloth',rough=.95,doubleSided=True)
+    m.material('cloth',*surface(m.work,'rough_linen',[213,206,183],1.3,52,512,256),prop=True,doubleSided=True)
     keep(m)
     embroidery(m)
     fountain(m)
@@ -579,7 +624,7 @@ def village(m):
         for j in range(2):
             # Each orchard terrace has two stair approaches and a lower alley.
             z=-32+j*34
-            m.block(s*46,0,z,12,1.8,14,SAND)
+            m.block(s*46,0,z,12,1.8,14,WHITE,'earth')
             for k in SIDES:
                 m.steps(s*46,z+k*11.5,k*pi/2,4,1.8)
                 tree(m,s*(46+3*k),1.8,z+3.3*k,1.16)
@@ -588,12 +633,9 @@ def village(m):
         for x,z in [(32,12),(38,32),(7,28),(23,-15),(52,-17),(32,-36),(51,36)]:
             with m.frame(s*x,0,z):
                 for j in range(2):
-                    u=j*1.95
-                    m.block(u,0,0,1.91,1.48,1.86,WOOD,'timber',1)
-                    for i in SIDES:
-                        for y in [.08,1.24]:
-                            m.box(u,y,i*.94,1.88,.16,.12,SAND,'timber')
-                        m.beam((u-.83,.23,i*.95),(u+.83,1.25,i*.95),.088,SAND,'timber')
+                    m.solid(j*1.95,0,0,1.91,1.48,1.86,1)
+                # Both square cover hulls fit one long, hinged wooden chest.
+                m.crates.append((*m.at(.975,0,0),0,[3.82,1.48,1.83]))
         for x,z in [(31,4),(4,36),(49,32),(27,29),(49,-16),(34,-19)]:
             tree(m,s*x,0,z,1.16)
         for x,z,w in [(26,-1,8),(7,22,5),(5,-7,4),(37,22,5),(33,35,6),(22,-41,11)]:
@@ -602,8 +644,8 @@ def village(m):
     # Woven hangings over the market arcades and between the lantern posts.
     for s in SIDES:
         with m.frame(10.5*s,0,6,-s*pi/2):
-            for j in range(7):
-                u=(j-3)*.79
+            for j in range(3):
+                u=(j-1)*.79
                 m.face('tapestry',[(u-.39,.075,2.015),(u+.39,.075,2.015),
                                    (u+.39,.98,2.015),(u-.39,.98,2.015)],WHITE,
                        [(0,.72),(1,.72),(1,.29),(0,.29)])
@@ -614,7 +656,10 @@ def village(m):
             for j in range(3):
                 x=2.16*(j-1)
                 m.column(x,2.47,1.96,.019,.94,DARK,'trim',5)
-                m.column(x,2.19,1.96,.125,.29,(*AMBER,.36),'glow',8,.165)
+                m.column(x,2.19,1.96,.125,.29,(*AMBER,.21),'glow',8,.165)
+                m.column(x,2.14,1.96,.072,.058,IRON,'trim',8,.142)
+                for side in SIDES:
+                    m.beam((x+side*.1,2.19,2.018),(x+side*.12,2.48,2.056),.014,DARK)
                 m.column(x,2.48,1.96,.208,.17,GOLD,'trim',8,.044)
     m.manifest['zones']=[['Upper Keep',-37,37,-46,-20],['West Groves',-59,-37,-46,46],
                          ['East Groves',37,59,-46,46],['Market Square',-37,37,-20,21],['Lower Village',-37,37,21,46]]
@@ -623,8 +668,8 @@ def village(m):
         m.point(name,x,y,z)
 
 
-def build_citadel(web,work,layout):
-    m=Landscape(web,work,'citadelruins','Olive Citadel',(118,92),
+def build_citadel(work,layout):
+    m=Highlands(work,'citadelruins','Olive Citadel',(118,92),
         'Climb the old limestone fortress above a terraced olive market.',
         dict(dir=[.62,.59,.52],color=[1,.82,.55],intensity=4.16),
         dict(color=[.67,.67,.73],density=.0038))
@@ -632,9 +677,14 @@ def build_citadel(web,work,layout):
     m.terrain()
     village(m)
     m.finish_map([[8,5,20],[0,5,-11]],[[43,77,76],[0,0,0]],layout)
+    if not layout:
+        artist_props(m)
+        m.write_art()
 
 
 if __name__=='__main__':
-    web,work=map(Path,sys.argv[1:3])
-    if '--citadel' not in sys.argv: build_frost(web,work,'--layout' in sys.argv)
-    if '--frost' not in sys.argv: build_citadel(web,work,'--layout' in sys.argv)
+    work=Path.home()/'.cache/botbento-scratch/wave23a'
+    work.mkdir(parents=True,exist_ok=True)
+    os.environ.update(TMPDIR=str(work),BZ_SOURCE_CACHE=str(work))
+    if '--citadel' not in sys.argv: build_frost(work,'--layout' in sys.argv)
+    if '--frost' not in sys.argv: build_citadel(work,'--layout' in sys.argv)
