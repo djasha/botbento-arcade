@@ -214,7 +214,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
-      totalEmissiveRadiance+=diffuseColor.rgb*.24+vec3(.14,.18,.19)*edge+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.16+range*.81));`);
+      totalEmissiveRadiance+=diffuseColor.rgb*.24+vec3(.14,.18,.19)*edge+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.16+range*.81+.82*step(.01,vGlow.a)));`);
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       vec2 xy=(surface.rg*2.-1.)*mix(.86,.53,skin);
       vec3 V=normalize(vViewPosition);

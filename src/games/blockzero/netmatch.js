@@ -1,4 +1,5 @@
-import { round } from "./ballistics.js";
+import { round as makeRound } from "./ballistics.js";
+import { isBattle } from "./rules.js";
 import { mapWorld } from "./maps/registry.js";
 // An online match, seen from one player. The own operator moves and shoots at
 // once through the normal simulation; the server repeats the same commands and
@@ -22,6 +23,11 @@ const carried = value => { const l = cleanLoadout(value), pick = from => Object.
 
 /** Resolves once the own operator stands on the map. */
 export function createNetSession({ wire, url, access, comms, map = "testsite", mode = "tdm", room = "quick", team = 0, rules, profile, world, WebSocketImpl, now = () => performance.now() }) {
+  // Short codes and directory rooms share the 30 Hz BR protocol. Keep
+  // regular short-code games on the existing 120 Hz prediction path.
+  if (isBattle(mode)) return import("./directory-match.js").then(({createDirectorySession})=>
+    createDirectorySession({url,access,map,mode,room,rules,profile,world,WebSocketImpl,now,
+      team:0,playerName:profile.name,voiceMode:rules?.squadSize===1?"all":"team",hash:""}));
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
   let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, resumeLife = -1, returning = false, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
@@ -138,7 +144,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     else if (e.type === "reload") { if (e.phase === "start") { g.reloading = true; g.reload = g.reloadFor = e.seconds; } else if (e.phase !== "shell") g.reloading = false; }
     else if (e.type === "throw") g.throwing = FRAG.throwTime; else if (e.type === "melee") g.melee = MELEE.time; else if (e.type === "mantle") g.mantle = g.mantleFor = e.seconds;
     else if (e.type === "swap") g.swap = e.seconds;
-    else if (e.type === "launch") { const [x, y, z, vx, vy, vz] = e.frag, spec = WEAPONS[e.kind]?.launcher; if (!spec) return; match.frags.push({ ...round(e.kind, spec, x, y, z, 0, 0, 0), vx, vy, vz, id: e.id * 1000 + match.tick % 1000, owner: e.id }); }
+    else if (e.type === "launch") { const [x, y, z, vx, vy, vz] = e.frag, spec = WEAPONS[e.kind]?.launcher; if (!spec) return; match.frags.push({ ...makeRound(e.kind, spec, x, y, z, 0, 0, 0), vx, vy, vz, id: e.id * 1000 + match.tick % 1000, owner: e.id }); }
     else if (e.type === "toss") { const [x, y, z, vx, vy, vz] = e.frag; match.frags.push({ utility: e.utility, id: e.id * 1000 + match.tick % 1000, owner: e.id, x, y, z, vx, vy, vz, fuse: FRAG.fuse, spin: Math.random() * 6, rest: false }); }
     push(e);
   }

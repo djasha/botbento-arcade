@@ -1,3 +1,5 @@
+import { playlists, isBattle } from "../src/games/blockzero/rules.js";
+export { playlists as FPS_MODES };
 export { arenas as FPS_MAPS } from "../src/games/blockzero/maps/catalog.js";
 // Little endian. Reuse DataViews and pass an output object to decodePacket in
 // hot paths. Only cold paths use variable text. Comms use a type byte + UTF-8 JSON.
@@ -8,7 +10,8 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
   MSG_S2C_WELCOME = 16, MSG_S2C_SNAPSHOT = 17, MSG_S2C_EVENT = 18, MSG_S2C_PONG = 19;
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
-  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14, PROJECTILE:15 };
+  FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14, PROJECTILE:15,
+  ASSIST:16, SQUAD_WIPE:17, REDEPLOY_CUT:18, RESURGENCE_DISABLED:19 };
 // What burst, or what is in the air. FRAG_EXPLODE and PROJECTILE carry it as target.
 export const BLAST = {frag:0, flash:1, smoke:2, gl40:3};
 // A hit from a blast has no shot to confirm. Its sequence number names the blast instead.
@@ -97,8 +100,19 @@ export function writeEntity(v,i,p) {
   v.setUint16(i+21,p.kills,true); v.setUint16(i+23,p.deaths,true);
   v.setUint8(i+25,p.streak); v.setUint8(i+26,p.tier | (p.operatorId<<2)); v.setUint8(i+27,p.ammo);
 }
-export function writeRing(v,i,ring) {
+// Legacy BR frames have just XYZ. The extension keeps global counts and
+// private redeploy/award state accurate even on interest-culled frames.
+export const RING_BYTES=24;
+export function writeRing(v,i,ring,p,t=0) {
   v.setFloat32(i,ring.x,true); v.setFloat32(i+4,ring.z,true); v.setFloat32(i+8,ring.radius,true);
+  if (!ring.phase) return 12;
+  v.setUint8(i+12,ring.phase); v.setUint8(i+13,Number(ring.active));
+  v.setUint8(i+14,ring.alive); v.setUint8(i+15,ring.squads);
+  v.setUint16(i+16,ring.left,true);
+  v.setUint16(i+18,p ? Math.max(0,p.redeployAt-t) : ring.waitTicks,true);
+  v.setUint16(i+20,p?.score??ring.score,true);
+  v.setUint8(i+22,p?.assists??ring.assists); v.setUint8(i+23,ring.squadSize);
+  return RING_BYTES;
 }
 export function writeEvent(v,p) {
   v.setUint8(0,MSG_S2C_EVENT); v.setUint8(1,p.event | (p.zone===HIT_ZONE.LIMB ? LIMB_FLAG : 0));
@@ -140,7 +154,7 @@ function commsPacket(type,v) {
       if (!bit(channel) || typeof data.text!=="string") return null;
       const text=cleanChat(data.text);
       if (type===MSG_C2S_CHAT) return {type,channel,text};
-      if (!peerId(senderId) || !(bit(senderTeam)||senderTeam===2) || !Number.isSafeInteger(data.ts)) return null;
+      if (!peerId(senderId) || !(Number.isInteger(senderTeam) && senderTeam>=0 && senderTeam<=MAX_PLAYERS) || !Number.isSafeInteger(data.ts)) return null;
       return {type,channel,text,senderId,senderTeam,senderName:cleanChat(data.senderName),ts:data.ts};
     }
     case MSG_C2S_VOICE_STATE: case MSG_S2C_VOICE_STATE: {
@@ -214,7 +228,10 @@ export function encodePacket(p) {
         str(p.name || "Player",20);
       }
       // Missing trailing operator on legacy packets means Vex.
-      if (p.operatorId!==undefined) v.setUint8(i++,p.operatorId);
+      if (p.operatorId!==undefined || p.squadSize!==undefined) v.setUint8(i++,p.operatorId??0);
+      if (p.type===MSG_C2S_HELLO && p.squadSize!==undefined) {
+        v.setUint8(i++,255); v.setUint8(i++,p.squadSize); v.setUint8(i++,p.combatants);
+      }
       break;
     case MSG_S2C_WELCOME:
       v.setUint8(1,p.playerId); v.setUint8(2,p.team); v.setUint32(3,p.serverTick,true);
@@ -224,7 +241,7 @@ export function encodePacket(p) {
     case MSG_S2C_SNAPSHOT:
       writeHeader(v,p,p.ackSeq,p.combatants.length); i=HEADER_BYTES;
       for (const c of p.combatants) { writeEntity(v,i,c); i+=ENTITY_BYTES; }
-      if (p.ring) { writeRing(v,i,p.ring); i+=12; }
+      if (p.ring) i+=writeRing(v,i,p.ring);
       break;
     case MSG_S2C_EVENT:
       i=writeEvent(v,p);
@@ -249,14 +266,17 @@ function strings(v,p,i) {
     p.operatorId=i<v.byteLength?v.getUint8(i++):0;
     if (!p.name.trim() || !validOperator(p.operatorId)) return null;
     // Discard the optional trailing field sent by older clients.
-    if (i<v.byteLength) str(48);
+    if (i<v.byteLength && v.getUint8(i)===255) {
+      i++; p.squadSize=v.getUint8(i++); p.combatants=v.getUint8(i++);
+      if (p.squadSize<1 || p.squadSize>4 || p.combatants<40 || p.combatants>100) return null;
+    } else if (i<v.byteLength) str(48);
   } else if (p.type===MSG_C2S_RESUME) {
     p.resumeToken=str(32);
     if (!validToken(p.resumeToken)) return null;
   } else {
     if (p.type===MSG_S2C_WELCOME) {
       p.mapId=str(16); p.mode=str(12); p.roomCode=str(64); p.resumeToken=str(32);
-      if (!p.mapId || !p.mode || !p.roomCode || (p.playerId ? !validToken(p.resumeToken) : p.resumeToken)) return null;
+      if (!p.mapId || !playlists.includes(p.mode) || p.team>(isBattle(p.mode)?MAX_PLAYERS:2) || !p.roomCode || (p.playerId ? !validToken(p.resumeToken) : p.resumeToken)) return null;
     }
     const count=v.getUint8(i++);
     if (count>MAX_PLAYERS) return null;
@@ -274,7 +294,7 @@ const validXYZ = (x,y,z) => Math.abs(x)<=10000 && Math.abs(y)<=10000 && Math.abs
 function snapshot(v,p,n) {
   if (n<HEADER_BYTES) return null;
   const count=v.getUint8(17), end=HEADER_BYTES+ENTITY_BYTES*count;
-  if (count>MAX_PLAYERS || (n!==end && n!==end+12)) return null;
+  if (count>MAX_PLAYERS || (n!==end && n!==end+12 && n!==end+RING_BYTES)) return null;
   p.serverTick=v.getUint32(1,true); p.ackSeq=v.getUint32(5,true);
   p.timeLeftSec=v.getUint16(9,true); p.alphaScore=v.getUint16(11,true); p.bravoScore=v.getUint16(13,true);
   p.hardpointIdx=v.getUint8(15); p.hardpointOwner=v.getUint8(16);
@@ -289,7 +309,7 @@ function snapshot(v,p,n) {
     e.yaw=v.getInt16(i+17,true)/10000; e.pitch=v.getInt16(i+19,true)/10000;
     e.kills=v.getUint16(i+21,true); e.deaths=v.getUint16(i+23,true);
     e.streak=v.getUint8(i+25); e.tier=v.getUint8(i+26)&3; e.operatorId=v.getUint8(i+26)>>2; e.ammo=v.getUint8(i+27);
-    if (!e.id || e.id>MAX_PLAYERS || e.team>2 || !weaponSlot(e.weapon) || e.hp>150 ||
+    if (!e.id || e.id>MAX_PLAYERS || e.team>(n>end?MAX_PLAYERS:2) || !weaponSlot(e.weapon) || e.hp>150 ||
         !validOperator(e.operatorId) || Math.abs(e.yaw)>3.1416 || Math.abs(e.pitch)>1.5708 || !validXYZ(e.x,e.y,e.z)) return null;
     const mask=1<<e.id, group=e.id>>5;
     if ((group===0?a:group===1?b:group===2?c:d)&mask) return null;
@@ -299,6 +319,14 @@ function snapshot(v,p,n) {
     const r=p.ring ??= {};
     r.x=v.getFloat32(end,true); r.z=v.getFloat32(end+4,true); r.radius=v.getFloat32(end+8,true);
     if (!validXYZ(r.x,r.radius,r.z) || r.radius<0) return null;
+    if (n===end+RING_BYTES) {
+      r.phase=v.getUint8(end+12); r.active=!!v.getUint8(end+13);
+      r.alive=v.getUint8(end+14); r.squads=v.getUint8(end+15);
+      r.left=v.getUint16(end+16,true); r.waitTicks=v.getUint16(end+18,true);
+      r.score=v.getUint16(end+20,true); r.assists=v.getUint8(end+22); r.squadSize=v.getUint8(end+23);
+      if (r.phase<1 || r.phase>4 || r.active && r.phase===4 || r.alive>MAX_PLAYERS ||
+          r.squads>r.alive || r.waitTicks>20*TICK_RATE || r.squadSize<1 || r.squadSize>4) return null;
+    } else if (r.phase) p.ring={x:r.x,z:r.z,radius:r.radius};
   } else p.ring=null;
   return p;
 }
@@ -351,7 +379,7 @@ export function decodePacket(data,p={}) {
       case MSG_S2C_WELCOME:
         if (n<8) return null;
         p.playerId=v.getUint8(1); p.team=v.getUint8(2); p.serverTick=v.getUint32(3,true); p.tickRate=v.getUint8(7);
-        return p.playerId<=100 && p.team<=2 && p.tickRate===TICK_RATE ? strings(v,p,8) : null;
+        return p.playerId<=100 && p.tickRate===TICK_RATE ? strings(v,p,8) : null;
       case MSG_S2C_SNAPSHOT: return snapshot(v,p,n);
       case MSG_S2C_EVENT:
         if (n<10) return null;
@@ -360,13 +388,17 @@ export function decodePacket(data,p={}) {
         const limb=(p.event & LIMB_FLAG)!==0;
         p.event&=~LIMB_FLAG;
         if (limb && p.event!==EVENTS.HIT_CONFIRM && p.event!==EVENTS.KILL) return null;
+        if (p.event===EVENTS.KILL) {
+          p.first=!!(p.value&2); p.slide=!!(p.value&4); p.long=!!(p.value&8); p.air=!!(p.value&16);
+          p.streak=p.value>>>5; p.value&=1;
+        }
         if (p.event===EVENTS.HIT_CONFIRM || p.event===EVENTS.HEADSHOT || p.event===EVENTS.KILL) {
           const head=p.event===EVENTS.HEADSHOT || (p.event===EVENTS.KILL && p.value);
           if (limb && head) return null;
           p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
           if (p.seq>=BLAST_SEQ) p.blast=p.seq&255; else delete p.blast;
         } else { if (p.zone) delete p.zone; delete p.blast; }
-        if (p.event<1 || p.event>EVENTS.PROJECTILE || p.actor>100 || p.target>100) return null;
+        if (p.event<1 || p.event>EVENTS.RESURGENCE_DISABLED || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
           p.operatorId=p.seq>>>20;

@@ -307,8 +307,10 @@ for (const mode of Object.keys(modes)) test("complete bot exhibition and win con
   assert.ok(room.ended);
   assert.ok(room.serverTick<=modes[mode].seconds*30);
   if (mode==="ffa") assert.equal(Math.max(...room.players.map(p=>p.kills)),25);
-  else if (mode==="br") {
-    assert.ok(room.players.filter(p=>p.hp>0).length<=1);
+  else if (mode==="br" || mode==="resurgence") {
+    const alive=room.players.filter(p=>p.hp>0);
+    assert.ok(alive.length>=1 && alive.length<=room.squadSize);
+    assert.ok(alive.every(p=>p.team===room.winner));
     assert.ok(room.ring.radius<room.initialRadius);
     assert.ok(room.players.some(p=>p.tier>0));
   } else {

@@ -117,11 +117,24 @@ function pluck(a,t,n,level) {
       + Math.exp(-5*u) * (.74*Math.sin(2*p) + .4*Math.sin(3*p) + .2*Math.sin(5*p)) + Math.exp(-180*u)*(Math.random()-.5));
   }
 }
-function unlockPhrase(ctx) {
-  const b = ctx.createBuffer(1, 3*rate, rate);
-  for (const [t,n] of [[0,0],[.105,1],[.21,4],[.38,7],[.52,8],[.72,12]]) pluck(b.getChannelData(0),t,n,.085);
+// A single metallic impact per award. Inharmonic upper partials ring
+// over a saturated power chord and a fast falling sub transient.
+export function awardImpact(ctx,kind) {
+  const short=kind==="medal", rank=kind==="rankup";
+  const duration=short?.72:rank?1.58:1.24;
+  const b=ctx.createBuffer(1,Math.ceil(duration*rate),rate), samples=b.getChannelData(0);
+  const hz=short?123:rank?165:147;
+  for (let i=0;i<samples.length;i++) {
+    const t=i/rate, phase=t*tau*hz;
+    const sub=.52*Math.exp(-18*t)*Math.sin(tau*(49*t+2.35*(1-Math.exp(-48*t))));
+    const body=Math.sin(phase)+.68*Math.sin(phase*1.5)+.42*Math.sin(phase*2.004);
+    const strike=.29*Math.tanh(2*body)*Math.exp(-6*t/duration)+.26*(Math.random()*2-1)*Math.exp(-65*t);
+    const sheen=.115*(Math.sin(phase*11.13)+.68*Math.sin(phase*16.84)+.35*Math.sin(phase*24.07));
+    samples[i]=Math.tanh(sub+strike+sheen*Math.exp(-3*t/duration))*Math.min(1,i/20,(samples.length-i)/700);
+  }
   return b;
 }
+const awards=["unlock","medal","rankup"];
 const empty = {};
 export function createSound({ settings = {}, music = true } = {}) {
   let bank, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
@@ -193,6 +206,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       bank.setAmbience(!lobby); void bank.preload();
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = load().catch(() => {});
+      for (const kind of awards) buffers.set(kind,awardImpact(ctx,kind));
       for (const kind of ["lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
         buffers.set(kind,bake(ctx,cues[kind]));
     }
@@ -232,7 +246,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     const src = ctx.createBufferSource(), occ = Math.min(1,Math.max(0,p.occlusion ?? 0));
     if (slice) src.buffer = sprite;
     else {
-      if (!buffers.has(kind)) buffers.set(kind, kind === "unlock" ? unlockPhrase(ctx) : bake(ctx, cues[kind]));
+      if (!buffers.has(kind)) buffers.set(kind, bake(ctx, cues[kind]));
       src.buffer = buffers.get(kind);
     }
     src.playbackRate.value = speed;
@@ -275,7 +289,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     const mat = typeof e.mat === "string" ? MAT[e.mat] : e.mat;
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
-  function ui(kind) { play(kind === "unlock" || Object.hasOwn(cues,kind) ? kind : "click"); }
+  function ui(kind) { play(awards.includes(kind) || Object.hasOwn(cues,kind) ? kind : "click"); }
   let lastKill = -Infinity, chain = 0;
   function event(e, context = empty) {
     if (!ctx || disposed) return;

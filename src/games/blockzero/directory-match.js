@@ -21,13 +21,13 @@ function build(loadout, operatorId) {
 export function createDirectorySession({ world, profile, ...options }) {
   let { mode, spectate } = options;
   let terms=matchTerms(options.rules,mode,modes[mode]), kits=new Map();
-  const makeMatch = () => createMatch({ world, mode: mode === "br" ? "ffa" : mode === "domination" ? "hardpoint" : mode,
+  const makeMatch = () => createMatch({ world, mode: mode === "domination" ? "hardpoint" : mode,
     online: true, passive: true, roster: [], rules:options.rules, goal: terms.goal });
   let match=makeMatch(), rotating=false;
   match.directoryMode = mode;
   const stride=Math.round(1/(TICK_RATE*TICK));
   let prediction, phase=0;
-  const commands = {}, names = new Map();
+  const input={}, commands = {}, names = new Map();
   let player = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
     function close() {
@@ -69,12 +69,30 @@ export function createDirectorySession({ world, profile, ...options }) {
           x: t.x, y: t.y + t.height * (zone === "head" ? .93 : zone==="lower"?.3:.62), z: t.z, fx: p?.x ?? t.x, fz: p?.z ?? t.z });
       }
       if (e.event === E.KILL && t) {
-        t.respawn = terms.respawn; t.killer = p?.id;
+        t.respawn = match.br ? 0 : terms.respawn; t.killer = p?.id;
         match.events.push({ type: "kill", id: p?.id ?? t.id, target: t.id, weapon, zone, head: !!e.value, vx:t.vx,vz:t.vz,fx:p?.x??t.x,fz:p?.z??t.z,
-          self: !p || p === t, streak: (p?.streak ?? 0) + 1 });
-        if (p && p !== t) match.events.push({ type: "score", id: p.id, points: e.value ? 125 : 100, reason: e.value ? "Headshot" : "Elimination" });
+          first:e.first, slide:e.slide, air:e.air || e.slide, long:e.long,
+          self: !p || p === t, streak: e.streak || (p?.streak ?? 0) + 1 });
+        t.alive=false; t.hp=0;
+        if (p && p!==t) {
+          const points=e.value?125:100;
+          // MATCH_END can arrive before the snapshot with the final XP.
+          p.score+=points;
+          match.events.push({type:"score",id:p.id,points,reason:e.value?"Headshot":"Elimination"});
+        }
       }
       if (e.event === E.PROJECTILE) projectile(e, p);
+      if (e.event===E.ASSIST && p) {
+        p.assists++; p.score+=e.value;
+        match.events.push({type:"score",id:e.actor,points:e.value,reason:"Assist"});
+      }
+      if (e.event===E.SQUAD_WIPE) {
+        for (const q of match.list) if (q.team===e.seq) q.score+=e.value;
+        match.events.push({type:"squadWipe",id:e.actor,team:e.seq,target:e.target,points:e.value});
+        if (match.byId(player)?.team===e.seq) match.events.push({type:"score",id:player,reason:"Squad wipe",points:e.value});
+      }
+      if (e.event===E.REDEPLOY_CUT && e.actor===player) match.events.push({type:"redeployCut",id:player,seconds:e.value});
+      if (e.event===E.RESURGENCE_DISABLED) match.events.push({type:"resurgenceDisabled"});
       if ([E.FRAG_EXPLODE, E.FLASH_DETONATE, E.SMOKE_DEPLOY].includes(e.event)) {
         match.events.push({ type: e.event === E.FRAG_EXPLODE ? "explode" : e.event === E.FLASH_DETONATE ? "flash" : "smoke",
           owner: e.actor, x: e.x, y: e.y, z: e.z, kind: e.event === E.FRAG_EXPLODE && e.target === BLAST.gl40 ? "gl40" : undefined, duration: e.event === E.SMOKE_DEPLOY ? e.duration : undefined });
@@ -83,7 +101,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       if (e.event === E.ABILITY_EVENT) match.events.push({ ...e, type: "ability", id: e.actor, name: OPERATORS[e.operatorId]?.ability });
       if (e.event === E.MATCH_END) {
         match.finished = true;
-        match.winner = match.rules.teams ? e.actor - 1 : e.actor;
+        match.winner = match.br ? e.actor : match.rules.teams ? e.actor - 1 : e.actor;
         match.events.push({ type: "end", winner: match.winner });
       }
     }
@@ -132,6 +150,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       match.seconds = match.time + s.timeLeftSec;
       match.zone = s.hardpointIdx; match.owner = s.hardpointOwner - 1;
       match.ring = s.ring;
+      if (s.ring?.squadSize) match.squadSize=s.ring.squadSize;
       match.zoneLeft = 45 - (terms.seconds - s.timeLeftSec) % 45;
       for (const row of s.combatants) {
         let p = match.byId(row.id);
@@ -143,7 +162,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         }
         p.bot = !!(row.flags & F.isBot);
         p.name = names.get(row.id) ?? "Operator " + row.id;
-        p.team = match.rules.teams ? row.team - 1 : row.id;
+        p.team = match.br ? row.team || row.id : match.rules.teams ? row.team - 1 : row.id;
         p.look = row.operatorId;
         const alive = !!(row.flags & F.alive);
         if (alive && (!p.alive || p.deaths !== row.deaths)) {
@@ -151,23 +170,28 @@ export function createDirectorySession({ world, profile, ...options }) {
           Object.assign(p, { x: row.x, y: row.y, z: row.z, spawnX:row.x,spawnY:row.y,spawnZ:row.z,yaw: row.yaw, pitch: row.pitch, shield: 0 });
           if (mine) {
             phase=0;
-            prediction={x:row.x,y:row.y,z:row.z,vy:0,grounded:mode!=="br"};
+            prediction={x:row.x,y:row.y,z:row.z,vy:0,grounded:!match.br || row.y<1};
             p.networkMotion=interpolate;
           }
         }
         p.alive = alive; p.hp = row.hp; p.kills = row.kills; p.deaths = row.deaths;
-        p.streak = row.streak; p.score = row.kills * 100; p.ping = row.flags & F.uav ? .2 : 0;
+        p.streak = row.streak; p.score = Math.max(p.score,row.kills*100); p.ping = row.flags & F.uav ? .2 : 0;
+        if (mine && s.ring?.phase) {
+          p.respawn=s.ring.waitTicks/TICK_RATE;
+          p.eliminated=!alive && !s.ring.waitTicks;
+          p.score=s.ring.score; p.assists=s.ring.assists;
+        }
         if (!mine && row.weapon !== 4 && gunAt(row.weapon) && gunAt(row.weapon) !== p.guns[0].id) match.arm(p, { primary: gunAt(row.weapon) });
         const slot = +(row.weapon === 4);
         if (!mine) { p.gun = slot; p.knife=row.weapon===15; }
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
       }
       if (link.status.state === "spectating") session.spectate = true;
-      if (started && session.spectate && !match.byId(session.id)?.alive) {
+      if (started && !player && session.spectate && !match.byId(session.id)?.alive) {
         session.id = match.list.find(p => p.alive)?.id ?? session.id;
       }
       if ((!started || rotating) && match.list.length) {
-        session.id = session.spectate ? (match.list.find(p => p.alive) ?? match.list[0]).id : player;
+        session.id = !player ? (match.list.find(p => p.alive) ?? match.list[0]).id : player;
         if (!match.byId(session.id)) return;
         match.drain();
         if (rotating) { rotating=false; session.onround?.(); }
@@ -197,8 +221,10 @@ export function createDirectorySession({ world, profile, ...options }) {
       if (me?.alive && !session.spectate) {
         cmd??={yaw:me.yaw,pitch:me.pitch,buttons:0,slot:-1,streak:-1};
         commands[player]=cmd;
-        link.updateCommand({...cmd,slot:me.knife?2:me.gun,
-          buttons:me.knife?(cmd.buttons&~3)|(cmd.buttons&1?128:0):cmd.buttons},prediction,phase===0);
+        Object.assign(input,cmd);
+        input.slot=me.knife?2:me.gun;
+        if (me.knife) input.buttons=(cmd.buttons&~3)|(cmd.buttons&1?128:0);
+        link.updateCommand(input,prediction,phase===0);
       } else delete commands[player];
       match.step(commands);
       // The view match also throws my grenade. The room's own one replaces it.
@@ -245,7 +271,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         p.firing = row.flags & F.firing ? .08 : 0;
       }
     }
-    const session = { get match(){return match;}, step, close, spectate, managed: true, id: 0,
+    const session = { get observer(){return !player;}, get match(){return match;}, step, close, spectate, managed: true, id: 0,
       get link() { return link; }, get voice() { return voice; },
       get ping() { return link.status.rttMs; }, get status() { return link.status.state; },
       loadout(next, look) { return link.loadout(build(next, look)); },
@@ -262,7 +288,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       }, onSnapshot: snapshot, onEvent: event,
       onStatus({ state }) { if (state === "rejected" || state === "ended") lost(); },
     });
-    if (!spectate && options.voiceMode !== "off") voice = createVoiceController({ net: link });
+    if (!spectate && options.voiceMode !== "off" && typeof window!=="undefined") voice = createVoiceController({ net: link });
     timeout = setTimeout(lost, 20000);
   });
 }

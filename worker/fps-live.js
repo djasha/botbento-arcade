@@ -1,4 +1,4 @@
-import { BREAK_SECONDS, cleanRules } from "../src/games/blockzero/rules.js";
+import { isBattle, BREAK_SECONDS, cleanRules } from "../src/games/blockzero/rules.js";
 // A Block Zero room. It runs the game's own match simulation, so people online
 // get the same guns, movement, bots, streaks and spawns as in a match against
 // bots. Players send commands; the room carries them out and sends frames.
@@ -26,8 +26,8 @@ const nameOf = text => Array.from(wire.cleanChat(text)).slice(0, 16).join("").tr
 const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround(p[k]); };
 
 export class LiveRoom extends FpsRoom {
-  configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
-    if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, rules, visibility, random, now }); }
+  configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, squadSize, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
+    if (isBattle(mode) || managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, squadSize, botFill, voiceMode, rules, visibility, random, now }); }
     this.rules=cleanRules(rules)??{}; this.difficulty=this.rules.difficulty??"standard"; botFill=botFill && this.difficulty!=="off"; this.rotation=null; this.swapSides=false;
     this.world = mapWorld(typeof map === "string" ? map : map.id);
     Object.assign(this, { rate: FPS, map: { id: this.world.id }, layout: { id: this.world.id }, mode, room, random, now, botFill, voiceMode, br: false, solo: !MODES[mode].teams, covers: [], smokes: [], frags: [], voiceVersion: 0, ended: false, idleSince: null, serverTick: 0, round: 0 });

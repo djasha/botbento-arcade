@@ -26,7 +26,9 @@ export function createBrain(p, match, world, skill, rng) {
     const taken = match.list.filter(q => q !== p && q.alive && q.team === p.team && q.brain?.goal).map(q => q.brain.goal), crowd = n => { let v = 0; for (const t of taken) { const d = Math.hypot(n.x - t.x, n.z - t.z); if (d < 7) v += 7 - d; } return v; };
     const goals = nav.nodes, pick = f => { let best = null, s = -Infinity; for (let i = 0; i < 14; i++) { const n = goals[Math.floor(rng() * goals.length)], v = f(n) + rng() * 3 - crowd(n); if (v > s) { s = v; best = n; } } return best; };
     const from = nav.near(p.x, p.y, p.z); let to = null;
-    if (match.rules.id === "hardpoint") {
+    if (match.ring && (p.x**2+p.z**2>match.ring.radius**2*.55 || match.ring.phase===4)) {
+      to=nav.near(match.ring.x,0,match.ring.z)??from;
+    } else if (match.rules.id === "hardpoint") {
       // Somebody has to stand in the zone: only when it is held do others watch it from outside.
       // Near the end of a zone the clever ones already walk to the next.
       b.zone = match.zoneLeft < 7 && role !== "anchor" && rng() < skill.wits ? (match.zone + 1) % manifest.hardpoints.length : match.zone;
@@ -83,9 +85,9 @@ export function createBrain(p, match, world, skill, rng) {
       if (!e.alive || !match.enemies(p, e)) continue;
       const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 0.01, front = (dx * fx + dz * fz) / d;
       if (front < skill.fov && d > 5 && e.noise <= 0 && e !== b.target) continue;
-      if (d > 62 || !sees(e)) continue;
+      if (d > 62) continue;
       const s = d * (1.35 - front * 0.35) * (e === b.target ? 0.65 : 1) * (e.shield > 0 ? 3 : 1) * (0.6 + e.hp / 250);
-      if (s < score) { score = s; best = e; }
+      if (s < score && sees(e)) { score = s; best = e; }
     }
     if (best !== b.target) { if (best) { b.react = skill.react * (0.75 + rng() * 0.6) * (b.focus ? 0.55 : 1); b.wantHead = match.terms?.headshots || rng() < skill.head; b.errX = (rng() - 0.5) * 6; b.errY = (rng() - 0.5) * 4; b.rounds = 0; b.rest = 0; b.nerve = rng() > skill.wits * 0.85; } else if (b.target) { b.mark = { x: b.target.x, y: b.target.y, z: b.target.z }; if (b.flee <= 0) b.path = []; b.focus = true; b.hunt = false; } b.target = best; }
     if (best) { b.seen = 0; b.mark = { x: best.x, y: best.y, z: best.z }; }
@@ -104,7 +106,7 @@ export function createBrain(p, match, world, skill, rng) {
   function think(dt) {
     cmd.buttons = 0; cmd.moveX = cmd.moveZ = 0; cmd.slot = p.gun; cmd.streak = -1; cmd.yaw = p.yaw; cmd.pitch = p.pitch;
     b.tossed += dt; b.sideFor -= dt; b.duck -= dt; b.seen += dt; b.flee -= dt; if (b.seen > 7) { b.focus = false; b.mark = null; }
-    if (++b.clock % LOOK === 0) look();
+    if (++b.clock % (match.br && !b.target ? 18 : LOOK) === 0) look();
     const g = p.guns[p.gun], stats = g.stats, e = b.target; let wx = 0, wz = 0, moving = false;
     if (e && e.alive) {
       const dx = e.x + e.vx * 0.04 - p.x, dz = e.z + e.vz * 0.04 - p.z, d = Math.hypot(dx, dz), ty = e.y + (b.wantHead ? e.height - 0.15 : e.height * 0.66) - (p.y + eye(p.height));
@@ -167,6 +169,13 @@ export function createBrain(p, match, world, skill, rng) {
     // Climb where the route goes over something, and move off when a teammate asks.
     if (b.at > 0 && b.path[b.at - 1]?.hop?.has(b.path[b.at]?.i) && b.path[b.at].y > p.y - 0.7 && (p.bumped || !p.grounded) && match.tick % 4 < 2) cmd.buttons |= JUMP;
     if (b.aside > 0) { b.aside -= dt; wx += b.asideX; wz += b.asideZ; moving = true; }
+    if (match.ring && p.x**2+p.z**2>match.ring.radius**2*.85) {
+      if (b.clock%LOOK===0 && (!b.goal || b.goal.x**2+b.goal.z**2>match.ring.radius**2*.55)) choose();
+      const n=follow()??match.ring;
+      const d=Math.hypot(n.x-p.x,n.z-p.z)||1;
+      wx=(n.x-p.x)/d; wz=(n.z-p.z)/d; moving=true;
+      cmd.buttons=(cmd.buttons&~(CROUCH|ADS))|SPRINT;
+    }
     if (moving && !e) { wx += b.crowdX; wz += b.crowdZ; }
     if (moving) {
       const sn = Math.sin(cmd.yaw), cs = Math.cos(cmd.yaw); cmd.moveX = wx * cs - wz * sn; cmd.moveZ = -wx * sn - wz * cs;
@@ -176,7 +185,7 @@ export function createBrain(p, match, world, skill, rng) {
         if (b.stuck === 1 && !e) replan(); if (b.stuck === 2) cmd.buttons |= JUMP; if (b.stuck > 3) { b.stuck = 0; b.flee = 0; b.path = []; b.hold = 0; b.side = -b.side; }
       }
     }
-    if (b.target && !sees(b.target)) cmd.buttons &= ~(FIRE|MELEE);
+    if (b.target && (cmd.buttons & (FIRE|MELEE)) && !sees(b.target)) cmd.buttons &= ~(FIRE|MELEE);
     return cmd;
   }
   return Object.assign(b, { think, role, choose,

@@ -20,7 +20,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   const voice=net?.voice;
   const say=text=>hud.said({name:"Squad",text});
   const watching=()=>net?.spectate || !me()?.alive;
-  const candidates=()=>targets(match.list,net?.spectate?null:me(),match.rules.teams);
+  const candidates=()=>targets(match.list,net?.spectate && (!match.br || net.observer)?null:me(),match.rules.teams);
   const cycle=(step,index)=>{target=watch.pick(candidates(),step,index);};
   function dismiss(lock=true) {
     if (menu==="voice") hud.event({type:"scoreboard",down:false});
@@ -187,13 +187,13 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
     }
     mic.hidden=!voice?.enabled; if(!mic.hidden) mic.value=voice.level;
     if (!spec) {age=0; watch.reset();target=null;}
-    else if (net?.spectate || (age+=dt)>.42 || target) cycle(0);
+    else if (!target?.alive && (net?.spectate || (age+=dt)>.42 || target)) cycle(0);
     bar.hidden=!target; hud.el.classList.toggle("watching",!!target);
     if (!target) return {};
     const [name,mode,stats,hp]=bar.children,g=target.guns[target.gun];
     name.textContent=target.name+" · "+(looks[target.look??watchLook(target)]?.name??"Operator");
     mode.textContent=watch.mode;
-    stats.textContent=(match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
+    stats.textContent=(match.br?"SQUAD "+target.team:match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
     hp.max=target.maxHp??100;hp.value=target.hp;
     return {watched:target,place:watch.update(target,input.sample(dt),dt)};
   }

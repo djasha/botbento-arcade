@@ -153,12 +153,14 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
     if (kit || patch.settings || "name" in patch || "look" in patch) { dirty = true; revision++; }
     notify(); if (kit) save();
   }
-  function award({ stats, kills, deaths, xp, win, best, streak } = {}) {
-    const before = earned(data.stats);
+  function award({ stats, kills, deaths, xp, win, best, streak, bonus=0 } = {}) {
+    const before = data.achievements;
     const match = cleanStats(stats?.stats ?? stats ?? { kills, deaths, best: Math.max(count(best), count(streak)) });
     match.matches = 1; match.wins = Number(win === true);
-    change({ xp: data.xp + count(xp), stats: addStats(data.stats, match) });
-    return earned(data.stats).filter(id => !before.includes(id));
+    const total=addStats(data.stats,match);
+    const fresh=earned(total).filter(id=>!before.includes(id));
+    change({xp:data.xp+count(xp)+count(bonus)*fresh.length,stats:total});
+    return fresh;
   }
   async function transfer() {
     try {

@@ -28,6 +28,7 @@ const chrome = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chro
 test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrome}, async () => {
   const entry = `
     import { createHud } from "/src/games/blockzero/hud.js";
+    import { CAMOS } from "/src/games/blockzero/awards.js";
     import { createLobby } from "/src/games/blockzero/lobby.js";
     import { defaultLoadout, WEAPONS } from "/src/games/blockzero/weapons.js";
     const check = (ok, name) => { if (!ok) throw Error(name); };
@@ -58,7 +59,8 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(get('[data-do="part:magazine:extended"]').getAttribute("aria-pressed")==="true","direct choice");
     check(preview.weapon==="bx14"&&preview.build.magazine==="extended"&&preview.rect.width>0,"weapon preview");
     click("pane:finishes"); click("finish:carbon");
-    check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===25&&root.querySelectorAll(".finish canvas").length===25,"achievement lock");
+    check(!profile.loadout.camos.bx14,"achievement lock");
+    check(CAMOS.length>=33&&root.querySelectorAll(".finish").length===CAMOS.length&&root.querySelectorAll(".finish canvas").length===CAMOS.length,"all finishes have previews");
     profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
     check(root.querySelectorAll(".roster button").length===8,"complete roster");
