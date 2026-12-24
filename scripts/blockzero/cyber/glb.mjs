@@ -97,7 +97,9 @@ export async function writeGlb(path, { meshes, bones, parents, bind, material, i
       weights[o * 4] += 255 - sum;
     });
     const attribute = (array, stride, componentType, type, normalized, extra) => accessor({ bufferView: packed(array, n, stride, "ATTRIBUTES"), componentType, count: n, type, ...(normalized ? { normalized } : {}), ...extra });
-    const bounds = { min: [0, 1, 2].map(k => Math.min(...order.map((_, o) => position[o * 4 + k]))), max: [0, 1, 2].map(k => Math.max(...order.map((_, o) => position[o * 4 + k]))) };
+    const bMin = [32767, 32767, 32767], bMax = [-32768, -32768, -32768];
+    for (let o = 0; o < n; o++) for (let k = 0; k < 3; k++) { const v = position[o * 4 + k]; if (v < bMin[k]) bMin[k] = v; if (v > bMax[k]) bMax[k] = v; }
+    const bounds = { min: bMin, max: bMax };
     const primitive = { attributes: {
       POSITION: attribute(position, 8, 5122, "VEC3", true, bounds), NORMAL: attribute(normal, 4, 5120, "VEC3", true), TEXCOORD_0: attribute(uv, 4, 5123, "VEC2", true),
       JOINTS_0: attribute(joints, 4, 5121, "VEC4"), WEIGHTS_0: attribute(weights, 4, 5121, "VEC4", true), _DETAIL: attribute(detail, 4, 5121, "VEC3", true) }, material: 0 };
