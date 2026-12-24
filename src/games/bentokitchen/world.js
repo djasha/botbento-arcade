@@ -2,13 +2,14 @@ import * as T from "three";
 import { art, group, box, disc, ball, hoop, line, fuse, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
 import { chef } from "./chefs.js";
-import { supplies, ready } from "./sim.js";
+import { supplies, ready, recipes, nearest, guides } from "./sim.js";
 
 const dark = 0x392538,
   wood = 0x9d4625,
   light = 0xffbd65,
   navy = 0x143950;
-const tau = Math.PI * 2;
+const tau = Math.PI * 2,
+  white = new T.Color(0xffffff);
 function surface(name, color, repeat = 1) {
   const maps = art()?.maps[name];
   const m = new T.MeshStandardMaterial({
@@ -375,95 +376,172 @@ function kitchen(g, p, level, stations, animated) {
   return lamps;
 }
 
-function particles(parent, night, low) {
-  const count = low ? 70 : 170;
+// One draw for every spark, puff, petal and splash. Each particle has its own
+// size, color and fade. Nothing is allocated after setup.
+const tints = [red, teal, gold, cream, 0xff7cb3, 0xffd98a, 0xffffff, 0x79be3e, 0xb7a9b8, 0xff9bbb].map((c) => new T.Color(c));
+const GOLD = 2,
+  CREAM = 3,
+  PINK = 4,
+  SPARK = 5,
+  STEAM = 6,
+  LEAF = 7,
+  SMOKE = 8,
+  PETAL = 9;
+function particles(parent, night, low, map) {
+  const count = low ? 90 : 220;
   const geo = new T.BufferGeometry(),
-    positions = new T.BufferAttribute(new Float32Array(count * 3), 3);
+    positions = new T.BufferAttribute(new Float32Array(count * 3), 3),
+    colors = new T.BufferAttribute(new Float32Array(count * 4), 4),
+    sizes = new T.BufferAttribute(new Float32Array(count), 1);
   geo.setAttribute("position", positions);
-  const colors = new T.BufferAttribute(new Float32Array(count * 3), 3);
   geo.setAttribute("color", colors);
-  const mat = new T.PointsMaterial({
-    size: 0.186,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.87,
-    depthWrite: false,
-  });
+  geo.setAttribute("aSize", sizes);
+  const mat = new T.PointsMaterial({ size: 1, map, vertexColors: true, transparent: true, depthWrite: false });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "attribute float aSize;\n" + shader.vertexShader.replace("gl_PointSize = size;", "gl_PointSize = size * aSize;");
+  };
   const points = new T.Points(geo, mat);
   points.frustumCulled = false;
   parent.add(points);
-  const parts = Array.from({ length: count }, () => ({ life: 0 }));
-  let cursor = 0;
-  const rgb = new T.Color();
-  function spawn(x, y, z, dx, dy, dz, life, c, gravity = 0) {
-    const i = cursor++ % count;
-    Object.assign(parts[i], { x, y, z, dx, dy, dz, life, gravity });
-    rgb.set(c);
-    colors.setXYZ(i, rgb.r, rgb.g, rgb.b);
-    colors.needsUpdate = true;
+  const parts = Array.from({ length: count }, () => ({
+    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, life: 0, span: 1, gravity: 0, size: 0, grow: 0, alpha: 1,
+  }));
+  let cursor = 0,
+    last = -1;
+  function spawn(x, y, z, dx, dy, dz, life, tint, gravity, size, grow, alpha) {
+    const i = cursor++ % count,
+      a = parts[i],
+      c = tints[tint];
+    a.x = x;
+    a.y = y;
+    a.z = z;
+    a.dx = dx;
+    a.dy = dy;
+    a.dz = dz;
+    a.life = a.span = life;
+    a.gravity = gravity;
+    a.size = size;
+    a.grow = grow;
+    a.alpha = alpha;
+    colors.setXYZ(i, c.r, c.g, c.b);
   }
-  function burst(x, z, type) {
-    const n = type === "fever" ? 54 : type === "serve" ? 21 : 6;
-    for (let i = 0; i < n; i++) {
-      const a = i * 2.4,
-        v = 0.6 + (i % 7) * 0.38;
-      spawn(
-        x,
-        type === "dash" ? 0.116 : type === "sizzle" ? 0.866 : 1.22,
-        z,
-        v * Math.sin(a),
-        1 + (i % 5),
-        v * Math.cos(a),
-        0.57 + (i % 3) * 0.104,
-        n > 6 ? [red, teal, gold, cream, 0xff7cb3][i % 5] : gold,
-        8,
-      );
+  /** `turn` is the way the chef faces, so effects leave the counter side. */
+  function burst(x, z, kind, turn = 0) {
+    const fx = Math.sin(turn),
+      fz = Math.cos(turn);
+    if (kind === "chop") {
+      for (let i = 0; i < 6; i++) {
+        const a = turn + (i - 2.5) * 0.55;
+        spawn(x + fx * 0.72, 1.14, z + fz * 0.72, 1.3 * Math.sin(a), 1.7 + (i % 3) * 0.6, 1.3 * Math.cos(a), 0.36, i % 2 ? CREAM : LEAF, 9, 0.17, 0, 1);
+      }
+    } else if (kind === "wok") {
+      // Three pieces leave the pan and fall back in, over a spit of sparks.
+      for (let i = 0; i < 3; i++)
+        spawn(x + fx * 0.7 + (i - 1) * 0.13, 1.08, z + fz * 0.7, (1 - i) * 0.22, 3.3 + i * 0.3, 0, 0.6, [0, GOLD, LEAF][i], 11, 0.3, 0, 1);
+      for (let i = 0; i < 4; i++) {
+        const a = i * 2.4 + cursor;
+        spawn(x + fx * 0.72, 1, z + fz * 0.72, 1.1 * Math.sin(a), 1.4 + (i % 3) * 0.5, 1.1 * Math.cos(a), 0.34, SPARK, 5, 0.13, 0, 1);
+      }
+    } else if (kind === "pot") {
+      for (let i = 0; i < 3; i++)
+        spawn(x + fx * 0.72 + (i - 1) * 0.16, 1.24, z + fz * 0.72, (i - 1) * 0.14, 0.85, 0, 0.8, STEAM, 0, 0.34, 0.6, 0.42);
+    } else if (kind === "dash" || kind === "land") {
+      for (let i = 0; i < 6; i++) {
+        const a = turn + Math.PI + (i - 2.5) * (kind === "dash" ? 0.3 : 1.05);
+        spawn(x, 0.16, z, 1.6 * Math.sin(a), 0.5 + (i % 3) * 0.2, 1.6 * Math.cos(a), 0.4, CREAM, 0, 0.26, 0.5, 0.62);
+      }
+    } else if (kind === "expire") {
+      for (let i = 0; i < 9; i++) spawn(x, 1.2, z, 0.8 * Math.sin(i * 2.4), 0.8 + (i % 3) * 0.25, 0.8 * Math.cos(i * 2.4), 0.85, SMOKE, 0, 0.4, 0.7, 0.6);
+    } else {
+      const n = kind === "fever" ? 48 : kind === "star" ? 30 : kind === "serve" ? 22 : 8;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4,
+          v = 0.6 + (i % 7) * 0.38;
+        spawn(x, 1.22, z, v * Math.sin(a), 1.4 + (i % 5) * 0.9, v * Math.cos(a), 0.62 + (i % 3) * 0.12, n < 9 || kind === "star" ? (i % 3 ? GOLD : STEAM) : i % 5, 8, n < 9 ? 0.18 : 0.24, 0, 1);
+      }
     }
   }
   function dust(x, z) {
-    spawn(x, 0.13, z, 0.048, 0.312, 0.12, 0.339, cream);
+    spawn(x, 0.13, z, 0.05, 0.34, 0.12, 0.4, CREAM, 0, 0.17, 0.35, 0.55);
+  }
+  function sweat(x, z, i) {
+    spawn(x + (i % 2 ? 0.34 : -0.34), 1.52, z, i % 2 ? 0.7 : -0.7, 1.1, 0.1, 0.42, STEAM, 6, 0.14, 0, 0.9);
   }
   function clear() {
     for (const a of parts) a.life = 0;
     last = -1;
   }
-  let last = -1;
   function update(dt, t, state) {
-    if (Math.floor(t * 9) !== last) {
-      last = Math.floor(t * 9);
-      if (night) spawn(8 * Math.sin(last * 2.399), 5, 5 * Math.cos(last * 1.27), 0.45, -1.43, 0.125, 3.55, 0xff9bbb);
-      for (const s of state.stations) {
-        if (!["rice", "wok", "pot"].includes(s.key)) continue;
-        spawn(
-          s.x + Math.cos(t * 29) * 0.258,
-          1.48,
-          s.z + Math.sin(t * 29) * 0.242,
-          0.103,
-          0.68,
-          0.016,
-          0.63,
-          s.key === "wok" ? gold : cream,
-        );
+    const beat = Math.floor(t * 9);
+    if (beat !== last && dt) {
+      last = beat;
+      if (night) spawn(8 * Math.sin(last * 2.399), 5, 5 * Math.cos(last * 1.27), 0.45, -1.43, 0.125, 3.55, PETAL, 0, 0.17, 0, 1);
+      for (let i = 0; i < state.stations.length; i++) {
+        const s = state.stations[i],
+          wok = s.key === "wok";
+        if (!wok && s.key !== "rice" && s.key !== "pot") continue;
+        // Steam widens and thins as it climbs. The wok adds an ember.
+        const a = last * 2.4 + i;
+        if ((last + i) % 2) spawn(s.x + Math.cos(a) * 0.2, 1.42, s.z + Math.sin(a) * 0.16, 0.12, 0.66, 0.02, 1.25, STEAM, 0, 0.3, 0.52, 0.3);
+        else if (wok) spawn(s.x + Math.cos(a) * 0.3, 1.36, s.z + Math.sin(a) * 0.26, 0.1, 0.9, 0, 0.6, SPARK, 0, 0.11, 0, 1);
       }
+      if (state.fever) spawn(5.6 * Math.sin(last * 1.9), 0.4, 3.4 * Math.cos(last * 2.7), 0, 1.5, 0, 1.7, last % 2 ? GOLD : PINK, 0, 0.19, 0, 0.9);
     }
-    parts.forEach((a, i) => {
+    for (let i = 0; i < count; i++) {
+      const a = parts[i];
       if (a.life <= 0) {
         positions.setXYZ(i, 0, -40, 0);
-        return;
+        continue;
       }
       a.life -= dt;
+      a.dy -= a.gravity * dt;
       a.x += a.dx * dt;
       a.y += a.dy * dt;
       a.z += a.dz * dt;
-      a.dy -= a.gravity * dt;
+      const u = Math.max(0, a.life / a.span);
       positions.setXYZ(i, a.x, a.y, a.z);
-    });
-    positions.needsUpdate = true;
+      sizes.setX(i, a.size + a.grow * (1 - u));
+      colors.setW(i, a.alpha * Math.min(1, u * 2.4));
+    }
+    positions.needsUpdate = sizes.needsUpdate = colors.needsUpdate = true;
   }
-  return { burst, update, dust, clear };
+  return { burst, update, dust, sweat, clear };
 }
 
-export function buildWorld(scene, camera, state, players, stars, low, reduced) {
+// Square frames around counters, drawn as one instanced mesh: one per chef for
+// the counter in reach, and a pulsing gold one on each useful next step.
+const FRAMES = 8;
+function highlights(parent) {
+  const geometry = new T.TorusGeometry(Math.SQRT1_2, 0.021, 4, 4).rotateZ(Math.PI / 4).rotateX(Math.PI / 2);
+  const mesh = new T.InstancedMesh(geometry, new T.MeshBasicMaterial({ color: 0xffffff }), FRAMES);
+  mesh.frustumCulled = false;
+  const obj = new T.Object3D();
+  for (let i = 0; i < FRAMES; i++) mesh.setColorAt(i, white);
+  parent.add(mesh);
+  let n = 0;
+  return {
+    mesh,
+    add(s, z, grow, color) {
+      if (n >= FRAMES) return;
+      const belt = s.key === "belt",
+        side = Math.abs(s.x) > 5;
+      obj.position.set(s.x, belt ? 0.82 : 0.945, z);
+      obj.scale.set((belt ? 0.93 : side ? 1.42 : 1.52) + grow, 2.2, (belt ? 0.92 : 1.43) + grow);
+      obj.updateMatrix();
+      mesh.setMatrixAt(n, obj.matrix);
+      mesh.setColorAt(n++, color);
+    },
+    done() {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+      n = 0;
+    },
+  };
+}
+
+export function buildWorld(scene, camera, state, players, stars, low, reduced, you = -1) {
   const level = state.level,
     night = level === 2;
   const root = group(scene),
@@ -500,9 +578,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
   backdrop.castShadow = false;
   backdrop.receiveShadow = false;
   const lamps = kitchen(fixed, root, level, state.stations, animated);
-  const pass = hoop(root, new T.MeshBasicMaterial({ color: 0xffe064 }), 0, 1.018, -3, 0.48, 0.032);
-  pass.castShadow = false;
-  animated.push((t) => pass.scale.setScalar(0.97 + 0.09 * Math.sin(4.2 * t)));
+  const frames = highlights(root);
   // A shared radial falloff softens the light around paper shades and flames.
   const data = new Uint8Array(64 * 64 * 4);
   for (let j = 0; j < 64 * 64; j++) {
@@ -578,131 +654,260 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
     halos.setColorAt(i, new T.Color(0xff7b23).multiplyScalar(glows[i].opacity));
   root.add(halos);
   for (const rig of chefs) {
-    const separate = [rig.band, rig.tool, rig.wok, rig.ribbon];
-    const skin = batchRig(rig.root, mesh => !separate.includes(mesh.parent),
-      new T.MeshStandardMaterial({ vertexColors: true }));
+    // Tools, trims and accessories share the skin. Hidden ones have no size.
+    const skin = batchRig(rig.root, () => true, new T.MeshStandardMaterial({ vertexColors: true }));
     skin.castShadow = skin.receiveShadow = !low;
-    for (const part of separate) part.children[0].castShadow = false;
   }
-  const shadows = players.map(() => {
-    const g = group(root);
-    disc(
-      g,
-      new T.MeshBasicMaterial({ color: wine, transparent: true, opacity: 0.247, depthWrite: false }),
-      0,
-      0,
-      0,
-      0.478,
-      0.003,
-    ).castShadow = false;
-    return g;
-  });
-  const fx = particles(root, night, low);
-  const props = new Map();
-  function prop(key) {
-    if (!props.has(key)) {
-      const g = food(null, key);
-      fuse(g).castShadow = false;
-      props.set(key, g);
-    }
-    return props.get(key);
-  }
-  function held(g, key) {
-    if (g.userData.item === key) return;
-    g.userData.item = key;
-    g.clear();
-    if (key) g.add(prop(key).clone());
-  }
-  function plating(g, o) {
-    if (o.taken || ready(o) || o.parts.length < 2) {
-      held(g, o.taken ? null : ready(o) ? o.dish : o.parts[0]);
-      return;
-    }
-    const key = o.parts.join("+");
-    if (g.userData.item === key) return;
-    g.userData.item = key;
-    g.clear();
-    o.parts.forEach((item, i) => {
-      const mesh = prop(item).clone();
-      mesh.position.x = i ? 0.189 : -0.189;
-      mesh.scale.setScalar(0.621);
-      g.add(mesh);
+  const shadows = new T.InstancedMesh(
+    new T.CylinderGeometry(0.478, 0.478, 0.003, 20),
+    new T.MeshBasicMaterial({ color: wine, transparent: true, opacity: 0.247, depthWrite: false }),
+    2,
+  );
+  shadows.frustumCulled = false;
+  root.add(shadows);
+  const fx = particles(root, night, low, falloff);
+  // Every food is built before the shift, so no first use drops a frame.
+  const dishes = Object.keys(recipes);
+  const foods = new Map(),
+    edible = new T.MeshStandardMaterial({ vertexColors: true });
+  for (const key of [...supplies, "salmon", "peeled", "tempura", "broth", ...dishes])
+    foods.set(key, fuse(food(null, key), edible).geometry);
+  // A slot shows up to two foods by swapping geometry on the same two meshes.
+  function slot(parent, x, y, z) {
+    const g = group(parent, x, y, z);
+    const meshes = [0, 1].map(() => {
+      const m = new T.Mesh(foods.get("rice"), edible);
+      m.receiveShadow = true;
+      m.visible = false;
+      g.add(m);
+      return m;
     });
+    return { group: g, meshes, code: null, born: -10 };
+  }
+  function fill(s, one, two) {
+    s.born = one || two ? clock : -10;
+    for (let i = 0; i < 2; i++) {
+      const key = i ? two : one,
+        m = s.meshes[i];
+      m.visible = !!key;
+      if (!key) continue;
+      m.geometry = foods.get(key);
+      m.position.x = two ? (i ? 0.189 : -0.189) : 0;
+      m.scale.setScalar(two ? 0.621 : 1);
+    }
+  }
+  function held(s, key) {
+    if (s.code === key) return;
+    s.code = key;
+    fill(s, key);
+  }
+  function plating(s, o) {
+    const code = o.id * 8 + (o.taken ? 7 : o.parts.length);
+    if (s.code === code) return;
+    s.code = code;
+    if (o.taken) fill(s);
+    else if (ready(o)) fill(s, o.dish);
+    else fill(s, o.parts[0], o.parts[1]);
+  }
+  // Food lands with a small plop.
+  function settle(s) {
+    const u = clock - s.born;
+    s.group.scale.setScalar(reduced || u > 0.5 ? 1 : 1 + 0.3 * Math.exp(-9 * u) * Math.cos(19 * u));
   }
   const trays = state.stations
-    .filter((s) => ["shelf", "a", "b", "belt"].includes(s.key))
-    .map((s) => {
-      const group3 = group(root, s.x, s.key === "belt" ? 0.815 : 1.133, s.z);
-      return { index: state.stations.indexOf(s), group3 };
-    });
-  const flights = [];
-  let time = 0;
+    .map((s, index) => ({ s, index }))
+    .filter(({ s }) => ["shelf", "a", "b", "belt"].includes(s.key))
+    .map(({ s, index }) => ({ index, busy: false, slot: slot(root, s.x, s.key === "belt" ? 0.815 : 1.133, s.z) }));
+  const hands = chefs.map((rig) => slot(rig.carry, 0, 0, 0));
+  const flights = [0, 1, 2, 3].map(() => {
+    const mesh = new T.Mesh(foods.get("rice"), edible);
+    mesh.visible = false;
+    root.add(mesh);
+    return { mesh, live: false, start: 0, x: 0, z: 0, tx: 0, tz: 0, chef: -1, tray: null };
+  });
+  const FLIGHT = 0.27;
+  const views = [0, 1].map(() => ({ x: 0, z: 0, angle: 0 }));
+  const aims = [0, 1].map((i) => ({ station: null, born: 0, color: new T.Color(players[i].accent) }));
+  const lit = new T.Color(),
+    guide = new T.Color(0xffd23f),
+    spot = new T.Vector3();
+  // `time` drives scenery and quickens in fever. `clock` is plain seconds.
+  let time = 0,
+    clock = 0;
+  /** Called on the first frame drawn after the event. */
   function react(e) {
     if (reduced) return;
-    if (e.kind === "toss") {
-      const obj = prop(e.item).clone();
-      root.add(obj);
-      flights.push({ obj, e, start: time });
-    } else if (["fever", "serve", "chop", "sizzle", "dash", "done"].includes(e.kind)) fx.burst(e.x, e.z, e.kind);
+    const rig = chefs[e.slot],
+      turn = rig ? Math.atan2(state.chefs[e.slot].dx, state.chefs[e.slot].dz) : 0;
+    switch (e.kind) {
+      case "toss": {
+        const f = flights.find((q) => !q.live);
+        rig.bump(-2.4);
+        if (!f) return;
+        f.live = f.mesh.visible = true;
+        f.mesh.geometry = foods.get(e.item);
+        f.start = clock;
+        f.x = e.x;
+        f.z = e.z;
+        f.tx = e.tx;
+        f.tz = e.tz;
+        f.chef = e.to ?? -1;
+        f.tray = f.chef < 0 ? trays.find((q) => state.stations[q.index].x === e.tx && state.stations[q.index].key === e.at) : null;
+        if (f.tray) f.tray.busy = true;
+        return;
+      }
+      case "chop":
+        return fx.burst(e.x, e.z, "chop", turn);
+      case "sizzle":
+        return fx.burst(e.x, e.z, e.at, turn);
+      case "dash":
+        rig.bump(-3);
+        return fx.burst(e.x, e.z, "dash", turn);
+      case "pick":
+      case "plate":
+      case "swap":
+        return rig.bump(1.9);
+      case "done":
+        rig.bump(-2.2);
+        return fx.burst(e.x, e.z, "done");
+      case "miss":
+        return rig.bump(1.2);
+      case "serve":
+        rig.cheer(0.72);
+        return fx.burst(e.x, e.z, "serve");
+      case "star":
+        for (const c of chefs) c.cheer(1.1);
+        return fx.burst(e.x, e.z, "star");
+      case "fever":
+        for (const c of chefs) c.cheer(1.1);
+        return fx.burst(e.x, e.z, "fever");
+      case "expire":
+        return fx.burst(e.x, e.z, "expire");
+    }
   }
-  function render(dt, mode, alpha, previous) {
+  const lens = { lift: 0 };
+  function render(dt, mode, alpha, previous, cpu = -1) {
     const idle = mode === "ready";
     const elapsed = mode === "play" || idle ? dt : 0;
+    clock += elapsed;
     if (!reduced) time += elapsed * (state.fever ? 1.26 : 1);
     const bridge = previous.bridge + (state.bridge - previous.bridge) * alpha;
-    for (const animate of animated) animate(time, state, bridge);
-    for (const bulb of lamps) bulb.material.emissive.set(state.fever ? 0xffab18 : night ? 0xb7350a : 0x4f1002);
-    for (const { index, group3 } of trays) {
-      const s = state.stations[index],
-        o = state.orders[s.key === "a" ? 0 : 1];
-      group3.position.z = s.key === "belt" ? -bridge : s.z;
-      if (s.key === "a" || s.key === "b") plating(group3, o);
-      else held(group3, s.item);
+    for (let i = 0; i < animated.length; i++) animated[i](time, state, bridge);
+    for (let i = 0; i < lamps.length; i++) lamps[i].material.emissive.set(state.fever ? 0xffab18 : night ? 0xb7350a : 0x4f1002);
+    for (let i = 0; i < trays.length; i++) {
+      const tray = trays[i],
+        s = state.stations[tray.index];
+      tray.slot.group.position.z = s.key === "belt" ? -bridge : s.z;
+      // The counter keeps its old look until a thrown item touches down.
+      if (!tray.busy) {
+        if (s.key === "a" || s.key === "b") plating(tray.slot, state.orders[s.key === "a" ? 0 : 1]);
+        else held(tray.slot, s.item);
+      }
+      settle(tray.slot);
     }
-    for (let i = 0; i < chefs.length; i++) {
-      const rig = chefs[i];
+    for (let i = 0; i < 2; i++) {
       const p = state.chefs[i],
-        last = previous[i];
-      const x = last.x + (p.x - last.x) * alpha,
-        z = last.z + (p.z - last.z) * alpha;
+        last = previous[i],
+        v = views[i];
+      v.x = last.x + (p.x - last.x) * alpha;
+      v.z = last.z + (p.z - last.z) * alpha;
+      // Turning takes a few frames instead of one tick.
+      const goal = Math.atan2(p.dx, p.dz) - v.angle;
+      v.angle += Math.atan2(Math.sin(goal), Math.cos(goal)) * (reduced || !dt ? 1 : 1 - Math.exp(-dt * 19));
+    }
+    // Chefs pass through each other in the rules. Draw them side by side.
+    const near = idle ? 0 : Math.max(0, 0.62 - Math.sqrt((views[0].x - views[1].x) ** 2 + (views[0].z - views[1].z) ** 2)) / 2;
+    if (near) {
+      views[0].z -= near;
+      views[1].z += near;
+    }
+    const late = state.orders[0].ticks < 600 || state.orders[1].ticks < 600;
+    for (let i = 0; i < 2; i++) {
+      const rig = chefs[i],
+        p = state.chefs[i],
+        { x, z, angle } = views[i];
       const y = level === 1 && Math.abs(x) < 0.644 ? 0.237 : 0.048;
-      rig.root.position.set(x, y, z);
       const size = idle ? 1.41 : 1;
+      rig.root.position.set(x, y, z);
       rig.root.scale.setScalar(size);
-      shadows[i].position.set(x, y - 0.006, z);
-      shadows[i].scale.set(size, 1, size * 0.802);
-      const delta = Math.atan2(p.dx, p.dz) - last.angle;
-      rig.pose(time, p, idle, reduced, last.angle + alpha * Math.atan2(Math.sin(delta), Math.cos(delta)));
-      held(rig.carry, p.task ? null : p.hand);
-      if (!reduced && p.moving && Math.floor(time * 13) !== Math.floor((time - elapsed) * 13)) {
-        // Dash dust uses the same fixed-size particle pool as cooking.
-        if (p.dash) fx.burst(x, z, "dash");
-        else fx.dust(x - p.dx * 0.264, z - p.dz * 0.264);
+      quad.position.set(x, y - 0.006, z);
+      quad.quaternion.identity();
+      quad.scale.set(size, 1, size * 0.802);
+      quad.updateMatrix();
+      shadows.setMatrixAt(i, quad.matrix);
+      // Glance at the other chef, more openly while standing still.
+      const mate = views[1 - i],
+        away = Math.atan2(mate.x - x, mate.z - z) - angle;
+      const look = idle || reduced ? 0 : Math.sin(away) * (Math.cos(away) > -0.3 ? 1 : 0) * (p.moving ? 0.4 : 1);
+      rig.pose(time, p, idle, reduced, angle, elapsed, alpha, state.fever ? 2 : 1, late && !idle ? 1 : 0, look);
+      let coming = false;
+      for (let j = 0; j < flights.length; j++) coming ||= flights[j].live && flights[j].chef === i;
+      held(hands[i], p.task || coming ? null : p.hand);
+      settle(hands[i]);
+      if (reduced) continue;
+      if (p.moving && !idle && Math.floor(time * 13) !== Math.floor((time - elapsed) * 13)) fx.dust(x - p.dx * 0.264, z - p.dz * 0.264);
+      if (late && !idle && Math.floor(time * 2.6 + i * 0.5) !== Math.floor((time - elapsed) * 2.6 + i * 0.5))
+        fx.sweat(x, z, Math.floor(time * 2.6) + i);
+    }
+    shadows.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < flights.length; i++) {
+      const f = flights[i];
+      if (!f.live) continue;
+      const u = Math.min(1, (clock - f.start) / FLIGHT);
+      // Home in on a walking teammate or the moving belt.
+      const tx = f.chef < 0 ? f.tx : views[f.chef].x,
+        tz = f.chef < 0 ? (state.stations[f.tray?.index]?.key === "belt" ? -bridge : f.tz) : views[f.chef].z;
+      f.mesh.position.set(f.x + (tx - f.x) * u, 0.95 + 5.6 * u * (1 - u), f.z + (tz - f.z) * u);
+      f.mesh.rotation.set(0, u * 2.2, u * tau);
+      if (u < 1) continue;
+      f.live = f.mesh.visible = false;
+      if (f.tray) f.tray.busy = false;
+      else {
+        chefs[f.chef].bump(3.1);
+        fx.burst(tx, tz, "land");
       }
     }
-    for (let i = flights.length - 1; i >= 0; i--) {
-      const { obj, start, e } = flights[i],
-        u = Math.min(1, (time - start) * 3.438);
-      obj.position.set(e.x + (e.tx - e.x) * u, 1 + 6 * u * (1 - u), e.z + (e.tz - e.z) * u);
-      obj.rotation.z = u * tau;
-      if (u === 1) {
-        root.remove(obj);
-        flights.splice(i, 1);
+    // Counter frames. The assistant never lights one up.
+    if (mode === "play" && !state.finished) {
+      const beat = reduced ? 0 : 0.5 + 0.5 * Math.sin(clock * 5.5);
+      for (let i = 0; i < 2; i++) {
+        const p = state.chefs[i];
+        if (i === cpu || (you >= 0 && i !== you)) continue;
+        for (let j = 0; j < state.stations.length; j++) {
+          const s = state.stations[j];
+          if (guides(state, p, s)) frames.add(s, s.key === "belt" ? -bridge : s.z, 0.1 + 0.07 * beat, guide);
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        if (i === cpu) continue;
+        const aim = aims[i],
+          s = nearest(state, state.chefs[i]) ?? null;
+        if (s !== aim.station) {
+          aim.station = s;
+          aim.born = clock;
+        }
+        if (!s) continue;
+        const pop = reduced ? 0 : 0.22 * Math.exp(-(clock - aim.born) * 14);
+        frames.add(s, s.key === "belt" ? -bridge : s.z, pop - (i && aims[0].station === s && cpu !== 0 ? 0.13 : 0), lit.copy(aim.color).lerp(white, pop * 2));
       }
     }
-    if (idle && !reduced && Math.floor(time * 14) !== Math.floor((time - elapsed) * 14)) {
+    frames.done();
+    if (idle && !reduced && Math.floor(time * 5) !== Math.floor((time - elapsed) * 5)) {
       for (const rig of chefs) {
-        const point = rig.root.localToWorld(new T.Vector3(0.35, 0.542, 0.92));
-        fx.burst(point.x, point.z, "sizzle");
+        rig.root.localToWorld(spot.set(0.35, 0.542, 0.2));
+        fx.burst(spot.x, spot.z, "wok", 0);
       }
     }
-    if (!reduced) fx.update(elapsed, time, state);
-    else fx.update(0, 0, state);
+    fx.update(reduced ? 0 : elapsed, time, state);
     const tilt = idle ? 0.65 : 0.93;
     const orbit = idle ? 0.129 + 0.089 * Math.sin(time * 0.325) : 0;
-    const height = Math.max(idle ? 8.82 : 10.9, (idle ? 15.47 : 14.68) / camera.aspect);
+    // Step back and look higher when tickets sit lower. The front counter stays
+    // where it was on screen.
+    const across = (idle ? 15.47 : 14.68) / camera.aspect,
+      close = Math.max(idle ? 8.82 : 10.9, across);
+    const height = idle ? close : Math.max(10.9 * (1 + 1.15 * lens.lift), across);
     const distance = height / (2 * Math.tan(0.266));
-    const aim = idle ? 0.86 : 0.98;
+    const aim = idle ? 0.86 : 0.98 + ((height - close) * 0.41) / Math.cos(tilt);
     camera.fov = (0.532 * 180) / Math.PI;
     camera.position.set(
       Math.sin(orbit) * distance * Math.cos(tilt),
@@ -723,27 +928,32 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced) {
     halos.instanceMatrix.needsUpdate = true;
   }
   function reset(n) {
-    for (const rig of chefs) rig.dress(n);
-    for (const f of flights) root.remove(f.obj);
-    flights.length = 0;
-    time = 0;
+    chefs.forEach((rig, i) => {
+      rig.dress(n, players[i].custom);
+      rig.rest();
+      views[i].angle = Math.atan2(state.chefs[i].dx, state.chefs[i].dz);
+      aims[i].station = null;
+    });
+    for (const f of flights) f.live = f.mesh.visible = false;
+    for (const tray of trays) tray.busy = false;
+    time = clock = 0;
     fx.clear();
   }
   function dispose() {
     const resources = new Set();
-    for (const obj of [root, ...props.values()])
-      obj.traverse((o) => {
+    for (const g of foods.values()) resources.add(g);
+    root.traverse((o) => {
         if (!o.material) return;
         if (o.isInstancedMesh) resources.add(o);
         if (o.skeleton) resources.add(o.skeleton);
         resources.add(o.material);
         resources.add(o.geometry);
         for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) resources.add(o.material[k]);
-      });
+    });
     for (const obj of resources) obj.dispose();
     key.shadow.dispose();
     scene.remove(root);
     scene.environment = null;
   }
-  return { render, react, reset, dispose };
+  return { render, react, reset, dispose, views, lens };
 }
