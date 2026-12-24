@@ -10,7 +10,7 @@ import { drawFinish } from "./finishes.js";
 import { ACHIEVEMENT_XP, CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
 import { isBattle, squads, defaultSquad, screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
 import { bindings as defaults } from "./input.js";
-import { mount } from "./ui-style.js";
+import { glass, mount } from "./ui-style.js";
 import { crest } from "./brand.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -68,14 +68,66 @@ function attachmentCard(weapon, key, build) {
     <strong>${esc(list[index].name)}</strong><div class="parts">${chips}</div><small>${esc(list[index].note)}</small></div>`;
 }
 
+// Friends in the lobby. The bar lives in the brand column, under the operator card,
+// where nothing else can reach it. Phones have no such column: it moves to the
+// free corner of the portrait, and to a row of its own where the portrait is hidden.
+const squadCss = `
+.bz.lobby{
+  & .squad-bar{display:flex;align-items:stretch;gap:.4em;width:100%;min-width:0;${glass}padding:.35em;font:1.2em/1 var(--num);letter-spacing:.08em}
+  & .squad-bar>strong{display:flex;align-items:center;gap:.4em;flex:1;min-width:0;padding-left:.55em;font-weight:400;color:white;white-space:nowrap}
+  & .squad-bar>strong b{color:var(--mint);font-weight:400}
+  & .squad-names{display:none;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--pale);font:12px/1.2 Arial,sans-serif;letter-spacing:0}
+  & .squad-bar button{flex:none;justify-content:center;min-height:36px;padding:.3em .8em;border-radius:0;font:inherit;letter-spacing:inherit;color:var(--pale);border:1px solid var(--line)}
+  & .squad-bar button[aria-pressed=true]{color:#071519;background:var(--mint);border-color:var(--mint)}
+  & .squad-tags{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-end;gap:6px;padding-bottom:4em;pointer-events:none}
+  & .squad-tag{box-sizing:border-box;min-width:0;max-width:11em;padding:4px 8px 4px 7px;background:#0a1117c9;border-left:2px solid #4fe9da80;color:white;text-align:left;white-space:nowrap}
+  & .squad-tag.placed{position:absolute;transform:translate(-50%,-100%)}
+  & .squad-tag.away{visibility:hidden}
+  & .squad-tag.host{border-color:var(--gold)}
+  & .squad-tag b{display:flex;align-items:center;gap:5px;font:17px/1 var(--num);letter-spacing:.04em}
+  & .squad-tag b span,& .squad-tag small{overflow:hidden;text-overflow:ellipsis}
+  & .squad-tag small{display:block;margin-top:2px;font:600 10px/1.1 Arial,sans-serif;letter-spacing:.12em;color:var(--pale)}
+  & .squad-tag i{flex:none;font:600 9px/1 Arial,sans-serif;letter-spacing:.08em}
+  & .squad-tag .lit{width:7px;height:7px;background:var(--mint);box-shadow:0 0 8px var(--mint)}
+  & .squad-tag .crown{color:var(--gold)}
+  @container (width < 710px){
+    /* The brand is 32% of the row, so its right edge plus 212.5% is the far side. */
+    & .home .squad-bar{position:absolute;top:0;right:-212.5%;width:max-content;font-size:14px;padding:3px}
+    & .squad-tag{padding:2px 5px}
+    & .squad-tag b{font-size:13px}
+    & .squad-tag small{display:none}
+  }
+  @container (width < 710px) and (height < 665px){
+    & .home.squadded{gap:6px}
+    & .home.squadded .brand{display:contents}
+    & .home.squadded .brand>:not(.squad-bar){display:none}
+    & .home .squad-bar{position:static;flex:none;width:min(100%,450px)}
+    & .squad-names{display:block}
+  }
+  @container (height < 495px){
+    & .home.squadded{flex-direction:column;gap:4px}
+    & .home.squadded .brand{display:contents}
+    & .home.squadded .brand>:not(.squad-bar){display:none}
+    & .home .squad-bar{position:static;flex:none;width:min(100%,740px);font-size:14px;padding:2px}
+    & .home .squad-bar button{min-height:28px}
+    & .home.squadded .setup,& .home.squadded .setup:has([data-do=online]){flex:1;min-height:0;margin:0 auto}
+    & .squad-names{display:block}
+  }
+}`;
+
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
   let filter="all", battleCount="auto", squadSize;
+  // Everyone else in the lobby of this room code. The host picks the match for all.
+  const friends=()=>queue==="online" && state.party?.members || [];
+  const guest=()=>friends().length>0 && !state.party.host;
+  let lent=null;   // the host's bot strength; the player's own setting stays as it is
+  const strength=()=>lent ?? settings().difficulty;
   let confirmUntil=0, rulesOpen=false, toastTimer;
   const controlsRoot=()=>rulesOpen?el.querySelector(".rule-dialog")??el:el;
   function matchRules() {
-    const {difficulty,botCount}=settings();
+    const {botCount}=settings(), difficulty=strength();
     const rules={...Object.fromEntries(Object.entries(choices).map(([key,values])=>[key,values[0]])),
       target:75,...state.rules,difficulty,botCount};
     if (isBattle(state.mode)) {
@@ -92,6 +144,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if (!e.target.dataset.rule) return;
     state.rules=readRules(el);
     const {difficulty,botCount}=state.rules;
+    lent=null;
     if (state.rules.weapons==="knives") el.querySelector('[data-rule="headshots"]').value="false";
     if (rulesOpen && isBattle(state.mode)) {
       battleCount=botCount; settings().difficulty=difficulty;
@@ -135,34 +188,35 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   const settings = () => profile.settings;
   const changed = (equipment=false) => on.change(profile,equipment);
   const cycles = new Map();
-  function cycle(key,title,items,value,set) {
+  function cycle(key,title,items,value,set,locked=false) {
     const index = Math.max(0,items.findIndex(o=>o.id===value));
     cycles.set(key,dir => set(items[(index+dir+items.length)%items.length].id));
-    return btn("cycle:"+key,`<span>${esc(title)}</span><strong>${esc(items[index]?.name)}</strong><i aria-hidden="true">‹　›</i>`,"cycle",items.length<2?"disabled":"");
+    return btn("cycle:"+key,`<span>${esc(title)}</span><strong>${esc(items[index]?.name)}</strong><i aria-hidden="true">‹　›</i>`,"cycle",locked?'disabled title="The host picks the match"':items.length<2?"disabled":"");
   }
   function home() {
     if(editing) return `<section class="panel code"><h2>Private room</h2><output>${esc(state.room)||"Enter a code"}</output>
       <div>${Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",c=>btn("char:"+c,c)).join("")}</div>
       ${btn("erase","Delete")}${btn("done","Done","cta")}</section>`;
     const map = maps.find(m=>m.id===state.map) || maps[0];
-    const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
+    const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v,guest() && key!=="team");
     const local = queue==="local", rules=matchRules();
     const {goal}=matchTerms(rules,state.mode,MODES[state.mode]);
     const battle=isBattle(state.mode);
     const summary=battle?["Match Rules",rules.minutes+"m",(rules.botCount==="auto"?MODES[state.mode].size:rules.botCount+1)+" combatants"]:["Match Rules",rules.minutes?rules.minutes+"m":"Unlimited",
       goal+(state.mode==="hardpoint"?" pts":" Kills"),rules.botCount==="auto"?"Auto":rules.botCount+" bots"];
     const bots=cycle("difficulty","Bots",options(battle?choices.difficulty.filter(d=>d!=="off"):["off","beginner","standard","hardened","expert"]),rules.difficulty,v=>{
-      state.rules.difficulty=settings().difficulty=v;
+      lent=null; state.rules.difficulty=settings().difficulty=v;
       changed();
-    });
+    },guest());
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}</div>
+    const squad=friends().length>0;
+    return `<section class="home${squad?" squadded":""}"><div class="champion">${framing()}${squad?squadTags():""}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}${squad?squadBar():""}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
-      ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v):""}
+      ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v,guest()):""}
       ${bots}
-      ${btn("rules",summary.join(" · ")+" ⚙","rules-pill",'aria-haspopup="dialog"')}
+      ${btn("rules",summary.join(" · ")+" ⚙","rules-pill",'aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
       ${local ? "" : `
         <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
           <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
@@ -171,6 +225,75 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         ${btn("servers","Server browser　›","servers")}`}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"):""}</div></section>`;
+  }
+  // Squad -----------------------------------------------------------------------
+  function squadBar() {
+    const {ready}=state.party, list=friends();
+    return `<div class="squad-bar" role="group" aria-label="Squad"><strong>SQUAD <b>${list.length+1}/4</b><span class="squad-names">${esc(list.map(m=>m.name).join(" · "))}</span></strong>${
+      btn("ready",ready?"READY":"NOT READY","ready",'aria-pressed="'+Boolean(ready)+'"')}</div>`;
+  }
+  function squadTags() {
+    return '<div class="squad-tags">'+friends().map(m=>`<div class="squad-tag${m.host?" host":""}" data-member="${m.id}"><b><span>${esc(m.name)}</span>${
+      m.host?'<i class="crown">HOST</i>':""}${m.ready?'<i class="lit" role="img" aria-label="Ready"></i>':""}</b><small>${esc((looks?.find(l=>l.id===m.look)?.name??"Vex").toUpperCase())}</small></div>`).join("")+"</div>";
+  }
+  /** Friends come, go and change while the player types a name, so only their own elements are replaced. */
+  function paintSquad() {
+    const home=el.querySelector(".home"), brand=home?.querySelector(".brand"), champion=home?.querySelector(".champion");
+    if (!brand || !champion) return;
+    const squad=friends().length>0, focused=document.activeElement?.dataset?.do==="ready";
+    home.classList.toggle("squadded",squad);
+    brand.querySelector(".squad-bar")?.remove(); champion.querySelector(".squad-tags")?.remove();
+    if (squad) { brand.insertAdjacentHTML("beforeend",squadBar()); champion.insertAdjacentHTML("beforeend",squadTags()); }
+    if (focused) (brand.querySelector("[data-do=ready]")||home.querySelector(".cta"))?.focus({preventScroll:true});
+    syncPreview();
+  }
+  /** Takes in the party. True when the match setup on screen is no longer right. */
+  function seat(party) {
+    const was=guest(), before=[state.map,state.mode,squadSize,strength()].join();
+    state.party=party;
+    if (!party) lent=null;
+    if (friends().length && !document.querySelector("style[data-bz-party]")) {
+      const sheet=document.createElement("style"); sheet.dataset.bzParty=""; sheet.textContent=squadCss; document.head.append(sheet);
+    }
+    if (guest()) {
+      const {map,mode,difficulty,squadSize:size}=party.plan;
+      if (maps.some(m=>m.id===map)) state.map=map;
+      if (MODES[mode]) state.mode=mode;
+      if (isBattle(mode)) squadSize=size;
+      lent=difficulty;
+      if (rulesOpen) rulesOpen=false;
+    }
+    return was!==guest() || before!==[state.map,state.mode,squadSize,strength()].join();
+  }
+  /** Tells the game which room the squad meets in: only in the online menus, never in a match. */
+  function muster() {
+    const away=queue!=="online" || paused || !screen || !(screen in pages || screen==="career");
+    on.party?.(away?null:{room:state.room,plan:{map:state.map,mode:state.mode,difficulty:matchRules().difficulty,squadSize:isBattle(state.mode)?squadSize??defaultSquad(state.mode):undefined}});
+  }
+  // Areas of the home screen where people can stand: beside the brand, or below it.
+  function stages(hero) {
+    const box=q=>{ const r=el.querySelector(q)?.getBoundingClientRect(); return r?.width?r:null; };
+    const setup=box(".setup"), brand=box(".brand"), bar=box(".squad-bar"), frame=box(".framing"), whole=el.getBoundingClientRect();
+    const right=setup && setup.top<hero.bottom && setup.left>hero.left?Math.min(hero.right,setup.left-8):hero.right;
+    const corner=bar && brand && bar.left>=brand.right?bar.bottom+4:hero.top;
+    const top=Math.max(hero.top,corner), bottom=Math.min(hero.bottom,frame?frame.top-4:hero.bottom);
+    if (!brand) return [{left:hero.left,right,top,bottom}];
+    return [{left:Math.max(hero.left,brand.right+6),right,top,bottom},{left:Math.min(hero.left,whole.left+12),right,top:Math.max(top,brand.bottom+8),bottom}];
+  }
+  /** Puts each nameplate over its friend, inside the free area and never over the next one. */
+  function placeTags(anchors) {
+    const tags=el.querySelector(".squad-tags"), hero=preview?.hero;
+    if (!tags || !hero) return;
+    const columns=anchors.map(a=>a.x).sort((a,b)=>a-b);
+    const gap=Math.min(180,...columns.slice(1).map((x,i)=>x-columns[i]-4));
+    const limits=preview.stages??[hero], left=Math.min(...limits.map(s=>s.left)), right=Math.max(...limits.map(s=>s.right));
+    for (const a of anchors) {
+      const tag=tags.querySelector(`[data-member="${a.id}"]`); if (!tag) continue;
+      tag.classList.add("placed"); tag.classList.toggle("away",!a.visible);
+      tag.style.maxWidth=Math.max(44,gap)+"px";
+      const half=tag.offsetWidth/2, x=Math.max(left+half,Math.min(right-half,a.x));
+      tag.style.left=((x-hero.left)/hero.width*100).toFixed(2)+"%"; tag.style.top=(a.v*100).toFixed(2)+"%";
+    }
   }
   function ruleDialog() {
     return `<div class="rule-shade"><section class="panel rule-dialog" role="dialog" aria-modal="true" aria-label="Match Rules">
@@ -274,10 +397,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
     const load=profile.loadout, weapon=load[slot];
     preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:inspected??profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    const squad=preview.hero?friends():[];
+    if (squad.length) Object.assign(preview,{squad,stages:stages(rect),onAnchors:placeTags});
     on.preview(preview);
   }
   const observer=new ResizeObserver(syncPreview);
   function render(keep=false) {
+    // A friend's change may redraw the menu while the player types.
+    const typing=keep&&document.activeElement?.matches?.(".room input")?document.activeElement:null;
     const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
     const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
     const rosterScroll=keep?el.querySelector(".roster")?.scrollTop:null;
@@ -309,6 +436,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     }
     const focus=key&&[...controlsRoot().querySelectorAll(controls)].find(n=>n.dataset.do===key);
     (focus||el.querySelector(".rule-dialog select")||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
+    const field=typing&&el.querySelector('[data-field="'+typing.dataset.field+'"]');
+    if (field) { field.value=typing.value; field.focus({preventScroll:true}); field.setSelectionRange(typing.selectionStart,typing.selectionEnd); }
+    muster();
   }
   function status(text) {
     clearTimeout(toastTimer);
@@ -394,6 +524,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "rules": rulesOpen=true; break;
       case "rulesDone":
         rulesOpen=false; render(true); el.querySelector('[data-do="rules"]')?.focus({preventScroll:true}); return;
+      case "ready": return on.ready?.(!state.party?.ready);
       case "copy": return copy();
       case "fullscreen": return on.fullscreen();
       case "friend": return copy(true);
@@ -423,6 +554,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       if(n.dataset.rule||n.dataset.slotName!==undefined) return;
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
       state.room=n.value.replace(/[^\w-]/g,""); n.value=state.room; state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
+      muster();
     }
   };
   function move(key) {
@@ -518,7 +650,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function close() {
     window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect();
     clearTimeout(toastTimer); state.status="";
-    screen=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
+    screen=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview(); muster();
   }
   function update(patch) {
     if(patch.profile) profile=patch.profile;
@@ -526,6 +658,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(patch.maps) maps=patch.maps;
     if(patch.looks) looks=patch.looks;
     if(patch.queue) queue=patch.queue;
+    if("party" in patch) {
+      const {party,...rest}=patch, redraw=seat(party);
+      if(!Object.keys(rest).length) { if(screen) redraw?render(true):paintSquad(); return; }
+    }
     Object.assign(state,patch);
     if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
     if(screen) {
@@ -537,5 +673,6 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   /** Full-screen card while a match is prepared: { map, mode }. */
   function load(next) { trip=next; open("loading"); }
   return {el,open,close,update,load,
+    get screen() { return screen; }, get team() { return isBattle(state.mode)?0:state.team; },
     dispose(){close(); el.remove();}};
 }

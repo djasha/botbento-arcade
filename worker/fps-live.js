@@ -5,6 +5,7 @@ import { isBattle, BREAK_SECONDS, cleanRules } from "../src/games/blockzero/rule
 // Sessions, chat, voice and the directory come from FpsRoom.
 import { managedRoom } from "./fps-directory.js";
 import { FpsRoom } from "./fps-room.js";
+import { FpsParty, PARTY_PATH } from "./fps-party.js";
 import * as wire from "./fps-protocol.js";
 import { extraMaps } from "../src/games/blockzero/maps/extra-maps.js";
 import { mapWorld, registerMap, hasMap } from "../src/games/blockzero/maps/registry.js";
@@ -26,6 +27,14 @@ const nameOf = text => Array.from(wire.cleanChat(text)).slice(0, 16).join("").tr
 const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround(p[k]); };
 
 export class LiveRoom extends FpsRoom {
+  constructor(options, env) { super(options, env); if (env) this.ctx = options; }
+  // A lobby party is an object of its own in the same namespace. It never runs a match.
+  get party() { return this.staging ??= new FpsParty(this.ctx); }
+  fetch(request) { return new URL(request.url).pathname === PARTY_PATH ? this.party.fetch(request) : super.fetch(request); }
+  webSocketMessage(socket, message) { this.party.receive(socket, message); }
+  webSocketClose(socket, code) { this.party.closed(socket, code); }
+  webSocketError(socket) { this.party.closed(socket, 1011); }
+
   configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, squadSize, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
     if (isBattle(mode) || managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, squadSize, botFill, voiceMode, rules, visibility, random, now }); }
     this.rules=cleanRules(rules)??{}; this.difficulty=this.rules.difficulty??"standard"; botFill=botFill && this.difficulty!=="off"; this.rotation=null; this.swapSides=false;
