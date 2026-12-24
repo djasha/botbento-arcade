@@ -35,7 +35,7 @@ const mime = (name, games) => {
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
-    if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp") return "image/webp";
+    if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
   const streamed = art.exec(name);

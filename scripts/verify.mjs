@@ -191,6 +191,8 @@ async function verify() {
     assert.equal(game.project, projectURL(id), "Wrong public project: " + id);
     const cover = output(localPath(game.cover, mount));
     assert(cover.equals(inputs["public/covers/" + id + ".webp"]), "Stale cover: " + id);
+    const compactCover = output("covers/compact/" + id + ".webp");
+    assert(compactCover.length > 30 && compactCover.toString("ascii", 0, 4) === "RIFF" && compactCover.toString("ascii", 8, 12) === "WEBP", "Invalid compact cover: " + id);
     const preview = output(localPath(asset.preview, mount));
     assert(preview.equals(inputs["public/covers/" + id + "-model.webp"]) && !preview.equals(cover), "Stale model image: " + id);
     const bytes = output(localPath(asset.url, mount));
