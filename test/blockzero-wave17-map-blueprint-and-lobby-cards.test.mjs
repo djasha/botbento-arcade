@@ -99,7 +99,8 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     check($(".playlist .insignia") && $(".playlist").textContent.includes("6v6 · First to 75 kills"),"mode details");
     click("cycle:map");check($(".arena canvas").dataset.blueprint==="depot","next map");
     click("previous:map");click("select:map");
-    check(all(".arena-tile").length===11 && all(".arena-tile canvas").length===11 && focus("pick:testsite"),"offline maps");
+    const expectedMaps=${JSON.stringify(arenas)};
+    check(all(".arena-tile").length===expectedMaps.length && expectedMaps.every(id=>button("pick:"+id)?.querySelector("canvas")) && focus("pick:testsite"),"offline maps");
     key("ArrowRight");check(preview()==="depot" && $(".intel-head h2").textContent==="Bento Depot","arrow preview");
     button("pick:citadelruins").dispatchEvent(new PointerEvent("pointerover",{pointerType:"mouse",bubbles:true}));
     check(preview()==="citadelruins" && $(".intel-copy").textContent.includes("Limestone Fortress"),"hover preview");
@@ -118,7 +119,7 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     tap(0);tap(15);tap(0);click("play");
     check(started.mode==="resurgence" && started.map==="neorebirth" && started.rules.squadSize===4,"auto-compatible map");
     click("cycle:map");click("play");check(started.map==="froststation","compatible cycling");
-    click("select:map");check(all(".arena-tile.switches").length===6,"marked small maps");
+    click("select:map");check(all(".arena-tile.switches").length===${arenas.length-resurgenceMaps.length},"marked small maps");
     click("pick:depot");click("play");check(started.mode==="tdm" && started.map==="depot","announced TDM switch");
     click("select:mode");key("Tab");check($(".selector").contains(document.activeElement),"tab stays inside");
     const shade=$(".selector-shade");shade.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));shade.click();
