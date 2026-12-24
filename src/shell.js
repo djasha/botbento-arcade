@@ -246,10 +246,20 @@ export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
       at = Math.max(0, Math.min(hits.length - 1, next));
       [...list.children].forEach((el, i) => { el.setAttribute("aria-selected", String(i === at)); if (i === at) { el.scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", el.id); } });
     };
+    const gameType = g => {
+      if (!g.coop) return g.genre;
+      const mode = g.coop.supportsVersus ? "Co-Op / Versus" : g.coop.kind === "versus" ? "Versus" : "Co-Op";
+      return g.genre + " · 2P " + mode + (g.coop.onlineLockstep ? " · Online" : "");
+    };
     const draw = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      hits = byLast.filter(g => { const text = [g.title, g.genre, g.tagline, g.assetName].join(" ").toLowerCase(); return words.every(w => text.includes(w)); });
-      list.innerHTML = hits.map(g => { const score = topScore(storage, g); return row({ id: g.id, title: g.title, note: g.genre, value: score ? points(score) : "", side: score ? "Your best" : "" }); }).join("") || '<p class="fine" style="padding:14px 10px">No game with that name.</p>';
+      hits = byLast.filter(g => {
+        const fields = [g.title, gameType(g), g.tagline, g.assetName];
+        if (g.coop) fields.push("2 player local", g.coop.localLabel, g.coop.onlineLabel, g.coop.camera);
+        const text = fields.join(" ").toLowerCase().replaceAll("co-op", "co-op coop");
+        return words.every(w => text.includes(w));
+      });
+      list.innerHTML = hits.map(g => { const score = topScore(storage, g); return row({ id: g.id, title: g.title, note: gameType(g), value: score ? points(score) : "", side: score ? "Your best" : "" }); }).join("") || '<p class="fine" style="padding:14px 10px">No game with that name.</p>';
       [...list.querySelectorAll("a")].forEach((el, i) => { el.setAttribute("role", "option"); el.id = "hit-" + i; el.tabIndex = -1; });
       mark(0);
     };

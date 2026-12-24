@@ -8,7 +8,8 @@ import { createStage, loadGame } from "./scene.js";
 import { arcadeService } from "./online.js";
 import { backLink } from "./back.js";
 import { choose, createFeed, createPlayback, parse, status, watchUrl } from "./watch-playback.js";
-import { createPvpSpectator } from "./games/ironveil/pvp.js";
+import { createPvpSpectator } from "./coop-net.js";
+import { coopConfig, coopOptions } from "./coop.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
 
 const RETRIES = 5;
@@ -55,15 +56,21 @@ export async function watch(edition, watchKey) {
   let bot;
   let mod, game, stage, playback, phase = "empty", phaseOf = null, shown = "";
   let pvpMode = false, pvpPlay = null, pvpAt = 0, pvpResult = null, pvpQueued = [];
-  let pvpPicks = ["kaelen", "nadia"], pvpStage = "lantern-courtyard";
+  const coop = g.coop?.onlineLockstep === true ? coopConfig(g) : null;
+  let matchOptions;
+  function syncRoster() {
+    if (!pvpPlay) return;
+    if (!roster.includes(1)) pvpPlay.markLeft(0);
+    if (!roster.includes(2)) pvpPlay.markLeft(1);
+  }
 
   function initPvpView() {
     if (!mod || !stage || pvpPlay) return;
     game?.dispose?.();
     stage.clear();
     game = mod.createGame({
-      ...stage, seed,
-      options: { difficulty, accent, mode: "pvp", localSlot: 0, character: pvpPicks[0], opponent: pvpPicks[1], environment: pvpStage },
+      ...stage, stage, seed, rumble() {},
+      options: { difficulty, accent, mode: "pvp", ...matchOptions, opponent: matchOptions.partner, environment: matchOptions.stageId },
       reducedMotion: reduced,
       finish: () => pvpPlay?.end(),
       sound() {},
@@ -72,9 +79,10 @@ export async function watch(edition, watchKey) {
     game.reset();
     for (const q of pvpQueued) {
       if (q.type === "pvp") pvpPlay.push(q.number - 1, q.tick, q.frames);
-      else if (q.type === "pvpSync") pvpPlay.loadRuns(q.number - 1, q.runs);
+      else if (q.type === "pvpSync") pvpPlay.loadRuns(q.number - 1, q.runs, q.tick);
     }
     pvpQueued = [];
+    syncRoster();
   }
 
   const set = (element, value) => { if (element.textContent !== value) element.textContent = value; };
@@ -128,40 +136,28 @@ export async function watch(edition, watchKey) {
       ({ players: roster, host } = m);
       if (m.practice) roster.push(companion);
       else if (picked === companion) picked = null;
-      if (pvpMode && pvpPlay) {
-        if (!roster.includes(1)) pvpPlay.markLeft(0);
-        if (!roster.includes(2)) pvpPlay.markLeft(1);
-      }
+      syncRoster();
       set(count, m.watchers ? " · " + m.watchers + " watching" : "");
     } else if (m.type === "start") {
       if (startedAt !== null && startedAt !== m.start) restart();
       startedAt = m.start;
       started = true;
       since = performance.now();
-      if (m.pvp === true && g.id === "ironveil") {
+      if (m.pvp === true && coop) {
         pvpMode = true;
-        if (Array.isArray(m.picks) && m.picks.length === 2) pvpPicks = m.picks;
-        if (typeof m.stage === "string") pvpStage = m.stage;
+        matchOptions = coopOptions(coop, {
+          coopMode: "online2p", character: m.picks?.[0], partner: m.picks?.[1],
+          stageId: m.stage, subMode: m.subMode,
+        });
         initPvpView();
       } else if (m.practice === true && Number.isFinite(m.now) && !bot) {
         bot = practice(g.id, difficulty, since + m.start - m.now);
       }
-    } else if (m.type === "pvp") {
-      if (g.id === "ironveil") {
-        pvpMode = true;
-        started = true;
-        pvpAt = performance.now();
-        if (pvpPlay) pvpPlay.push(m.number - 1, m.tick, m.frames);
-        else { initPvpView(); if (pvpPlay) pvpPlay.push(m.number - 1, m.tick, m.frames); else pvpQueued.push(m); }
-      }
-    } else if (m.type === "pvpSync") {
-      if (g.id === "ironveil") {
-        pvpMode = true;
-        started = true;
-        pvpAt = performance.now();
-        if (pvpPlay) pvpPlay.loadRuns(m.number - 1, m.runs);
-        else { initPvpView(); if (pvpPlay) pvpPlay.loadRuns(m.number - 1, m.runs); else pvpQueued.push(m); }
-      }
+    } else if (pvpMode && (m.type === "pvp" || m.type === "pvpSync")) {
+      pvpAt = performance.now();
+      if (!pvpPlay) pvpQueued.push(m);
+      else if (m.type === "pvp") pvpPlay.push(m.number - 1, m.tick, m.frames);
+      else pvpPlay.loadRuns(m.number - 1, m.runs, m.tick);
     } else if (m.type === "view") {
       if (feed.view(m.number, m.run, performance.now()) !== "invalid") started = true;
     } else if (m.type === "finish") {
@@ -178,7 +174,7 @@ export async function watch(edition, watchKey) {
       shown = next;
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "Live 1v1 · P1 vs P2";
+      b.textContent = matchOptions.subMode === "coop" ? "Live Co-Op · P1 + P2" : "Live 1v1 · P1 vs P2";
       b.setAttribute("aria-pressed", "true");
       players.replaceChildren(b);
       return;
@@ -210,7 +206,7 @@ export async function watch(edition, watchKey) {
     const view = status({
       link, started,
       number: pvpMode ? (pvpResult?.winner ?? 1) : current,
-      result,
+      result, subMode: pvpMode ? matchOptions.subMode : undefined,
       practice: !pvpMode && current === companion,
       phase: pvpMode ? phase : (current === phaseOf ? phase : "buffering"), // Not yet rendered.
       quiet: performance.now() - Math.max(since, pvpMode ? pvpAt : (entry?.at ?? 0)),
@@ -342,7 +338,7 @@ export async function watch(edition, watchKey) {
     mod = await loadGame(g.id);
     if (disposed) return stop;
     stage = createStage(canvas, quality);
-    game = mod.createGame({ ...stage, seed, options: { difficulty, accent }, reducedMotion: reduced, finish: () => playback.end(), sound() {} });
+    game = mod.createGame({ ...stage, stage, seed, rumble() {}, options: { difficulty, accent, ...(coop && coopOptions(coop)) }, reducedMotion: reduced, finish: () => playback.end(), sound() {} });
     playback = createPlayback(game, () => performance.now());
     if (pvpMode) initPvpView();
     game.reset();

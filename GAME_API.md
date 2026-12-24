@@ -19,6 +19,40 @@ For a custom policy, use `createReplay`, `record` and `createSimulation` from th
 
 The player explicitly joins a room on the approved site. The WebSocket route is `/v1/race/{game}/{difficulty}/{room}` with a random 128-bit invite in lowercase hex. The service returns `welcome` with a seat number, then `roster` with seats and host. The host sends `{"type":"start"}` after at least two players join. All drivers wait for the difference between `start` and `now` in milliseconds. Send at most one `tick` every 400 ms with integer `score` and nondecreasing `progress` from 0 to 1000. On the last tick send `{"type":"finish","run":...}` with the recorded input log, in real time. Room scores are independent of voluntary public leaderboard posts.
 
+## Two-player games
+
+Add `coop` to the game's catalog metadata to enable solo and two-player local play. Only `onlineLockstep: true` enables live two-player rooms. All fields are optional. An example for a game with two modes follows.
+
+```js
+coop: {
+  kind: "coop",             // "coop" (default) or "versus"
+  camera: "dynamic",        // "shared", "split" or "dynamic", implemented by the game
+  triggers: "buttons",      // "buttons" or "drive", defaults to the game's usual mapping
+  onlineLockstep: true,
+  localLabel: "2P Local",
+  onlineLabel: "Play Co-Op Online",
+  stages: [{ id: "hill", name: "Hill" }, "grove"],
+  characters: [{ id: "fern", name: "Fern", accent: "#71e490" }, "ash"],
+  supportsVersus: true,     // show both modes, initially selecting kind
+}
+```
+
+Stage and character entries accept string IDs or objects with a unique string `id`, optional `name` (or `label`) and optional hex `accent`. The first stage and character are the defaults. Local play pairs a character with the next one, wrapping at the end. In a room each player selects their own character. The host selects the stage and mode.
+
+The shell calls `createGame` with `stage`, `rumble(slot, strong, weak, ms)`, and the usual options plus `coopMode` (`solo`, `local2p`, `online2p`), `localSlot` (0 or 1), `subMode` (`coop` or `versus`), `stageId`, `character` (P1 ID) and `partner` (P2 ID). IDs are undefined without a roster. Use `localSlot` for the view, HUD and feedback only. Motor strengths range from 0 to 1. An online player feels only their own slot.
+
+Implement `update(1 / 60, p1, p2)` in fixed slot order. Supply deterministic AI for a missing input (`p2` is omitted in solo, either slot can be `null` after a disconnect). P1 uses WASD and F/G, P2 uses arrows and N/M. Each can use a controller. Online play uses three neutral delay ticks and one-byte digital inputs. Spectators replay both streams. Two-player runs stay out of solo checkpoints and rankings. Versus games pass a zero-based `winner` to `finish`. Co-op games can omit it.
+
+For two cameras, import `createSplitScreen` from `../../split-screen.js`. The game positions both cameras in `render`. The stage owns drawing, resolution changes and disposal.
+
+```js
+const draw = createSplitScreen({ renderer, scene, camera1: camera, camera2: camera.clone() });
+draw.setSplit(options.coopMode === "local2p", options.localSlot);
+stage.setDraw(draw);
+```
+
+Call `draw.setSplit(enabled, activeSlot)` as the players move together or apart. The active slot chooses the full-screen camera. The default orientation uses a vertical divider in landscape and a horizontal divider in portrait. Override with `orientation` set to `"vertical"` or `"horizontal"`. Optional `onBeforePass(slot, camera)` and `postPass(slot, camera)` run around each render. The divider defaults to four CSS pixels and `#111624`.
+
 ## Rendering
 
 Each game owns only src/games/<slug>/ and exports two functions from index.js. The shared shell owns the renderer, DOM, inputs, audio, pauses, run storage and route. Write vanilla ES modules importing * as THREE from "three" (r187). Use relative imports within the folder and three/addons as needed. All original, editable geometry and materials. Ship offline, no CDN, no remote requests. No source outside this project. No branding from other games.

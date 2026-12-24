@@ -79,6 +79,10 @@ export function padCount() {
   for (let i = 0; i < (pads?.length ?? 0); i++) if (usable(pads[i])) n++;
   return n;
 }
+// Keep controller prompts and both input seats on the same trigger mapping.
+export function padTriggers(game) {
+  return game.coop?.triggers ?? (game.throttle && game.id !== "blockzero" ? "drive" : "buttons");
+}
 const value = (p, i) => { const b = p.buttons[i]; return b ? Math.max(b.value || 0, b.pressed && !b.value ? 1 : 0) : 0; };
 const down = (p, i) => { const b = p.buttons[i]; return Boolean(b && (b.pressed || b.value > .5)); };
 
