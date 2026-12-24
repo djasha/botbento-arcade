@@ -224,6 +224,7 @@ fieldset label:has(:checked){color:var(--mint);background:var(--blade);box-shado
 fieldset input{position:absolute;opacity:0}fieldset label:focus-within{outline:3px solid var(--gold)}
 canvas{width:100%;display:block}label.check{display:flex;align-items:center}input[type=checkbox]{width:20px;accent-color:var(--mint)}
 footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
+#terms{padding-bottom:18px;overflow-wrap:anywhere}#terms b{color:var(--mint)}
 #notice:empty{display:none}#notice:not(:empty){padding:12px;background:#0b121bf5;overflow-wrap:anywhere}
 @container (width < 720px){
   header{padding:0;gap:6px}h1{order:3;flex-basis:100%;padding:8px 12px 12px}
@@ -240,6 +241,7 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <select id="mode" aria-label="Mode"><option value="">All modes</option>${options(modes)}</select>
 <select id="squad" aria-label="Squad Size" hidden>${squadOptions}</select>
 <button id="quick" class="primary">Quick Play →</button><button id="create">Create server</button></nav>
+<small id="terms"></small>
 <div class="bar"><h2>Public servers</h2><button id="refresh">Refresh</button></div>
 <div id="list">Finding servers…</div></section>
 <footer hidden><b></b><button id="chat">Invite in BotBento Chat</button><button id="copy">Copy invite link</button><button id="watch">Copy spectate link</button></footer>
@@ -273,7 +275,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const $=selector=>ui.querySelector(selector);
   const list=$("#list"), notice=$("#notice"), setup=$("#setup"), locked=$("#locked");
   const form=$("#setup form"), fields=form.elements, unlock=$("#locked form");
-  let rooms=[], busy=false, refreshing=false, match;
+  // attempt: the join in progress. chosen: the setup the lobby came with.
+  let rooms=[], busy=false, refreshing=false, match, attempt=0, chosen={};
   const pings={};
   const signIn=$("#account a");
   if (!account.embedded) signIn.href=account.signInHref();
@@ -283,7 +286,18 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     $("#account b").textContent=user?"@"+user.handle:"";
     signIn.hidden=!!user;
     $("#account small").textContent=user?" · "+state:"";
+    describe();
   }});
+  /** What Quick Play and a new server will use, in the words of the lobby. */
+  function describe() {
+    if (!chosen.rules) return;
+    const mode=filters().mode, access={private:"Private",open:"Unlisted · link only",public:"Public"};
+    $("#terms").innerHTML="<b>Your setup</b> · "+ruleTags(formRules(mode))+" · New servers: "+access[defaultVisibility(settings().defaultRoomJoin)];
+  }
+  const settings=()=>sync?.profile.settings??{};
+  /** Nobody waits for this join any more. Its answer, if one still comes, opens nothing. */
+  function cancel() { attempt++; busy=false; notice.textContent=""; }
+  function dismiss(dialog) { if (busy) cancel(); dialog.close(); }
   const endpoint=path=>new URL("/v1/fps/"+path,url);
   async function request(path,body) {
     const auth=body && path!=="quickplay"?await sync.authorize():{};
@@ -350,12 +364,13 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const inviteChat=(notify=text=>{notice.textContent=text;})=>inviteFpsChat(win,match,notify);
   async function enter(path,body,spectate=false,invite=false) {
     if (busy || signal.aborted) return;
+    const mine=++attempt;
     busy=true; notice.textContent="Connecting…";
     const dialog=ui.querySelector("dialog[open]");
     if (dialog) dialog.querySelector(".warning").textContent="";
     try {
       const result=await request(path,body);
-      if (signal.aborted) return;
+      if (signal.aborted || mine!==attempt) return;
       dialog?.close();
       fields.passcode.value=unlock.elements.passcode.value="";
       showMatch(result);
@@ -365,7 +380,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
         presenceRoom:result,maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
     } catch (e) {
-      if (signal.aborted) return;
+      if (signal.aborted || mine!==attempt) return;
       if (e.status===409 && body.invitation) {
         notice.textContent="Automatic invitations are restricted. ";
         const accept=document.createElement("button");
@@ -377,10 +392,14 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
           event.preventDefault();
           enter(path,{roomId:body.roomId,passcode:unlock.elements.passcode.value},spectate);
         };
+        locked.querySelector(".warning").textContent="";
         locked.showModal();
         notice.textContent="";
-      } else (dialog?.open?dialog.querySelector(".warning"):notice).textContent=e.message;
-    } finally { busy=false; }
+      } else {
+        notice.textContent="";
+        (dialog?.open?dialog.querySelector(".warning"):notice).textContent=e.message;
+      }
+    } finally { if (mine===attempt) busy=false; }
   }
   function formRules(mode) {
     const rules=readRules(form);
@@ -400,7 +419,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     const count=Number(rules.botCount)+1;
     fields.maxPlayers.value=Math.min(+fields.maxPlayers.max,br?Math.max(40,count||defaultCount(mode)):Math.max(12,count||0));
     fields.voiceMode.value=mode==="ffa" || br && $("#size").value==="1"?"all":"team";
-    if (br) rules.minutes=mode==="resurgence"?4:10;
+    if (br) rules.minutes=chosen.mode===mode && chosen.rules?.minutes || (mode==="resurgence"?4:10);
     $("#rules").innerHTML=rulesForm(rules,fields.maxPlayers.max-1,mode);
     if (br) form.querySelector('[data-rule="botCount"]').parentElement.hidden=true;
   }
@@ -426,17 +445,26 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   };
   for (const canvas of ui.querySelectorAll("fieldset canvas")) drawMap(canvas,canvas.previousElementSibling.value);
   for (const dialog of [setup,locked]) {
-    dialog.querySelector("button").onclick=()=>dialog.close();
+    dialog.querySelector("button").onclick=()=>dismiss(dialog);
+    dialog.oncancel=()=>{ if (busy) cancel(); };
+    // A press beside the dialog closes it. The dialog's own padding is the same target, so compare places.
+    const beside=e=>{
+      const r=dialog.getBoundingClientRect();
+      return e.target===dialog && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom);
+    };
+    let pressed=false;
+    dialog.onpointerdown=e=>{pressed=beside(e);};
+    dialog.onclick=e=>{ if (pressed && beside(e)) dismiss(dialog); pressed=false; };
     dialog.onclose=()=>{dialog.querySelector("input[type=password]").value="";};
   }
   function openSetup(privateMatch) {
-    fields.map.value=filters().map??"testsite";
+    fields.map.value=filters().map??(maps[chosen.map]?chosen.map:"testsite");
     mapPreview();
     $("#map-picker").open=false;
     $("#match-options").open=false;
     setup.querySelector(".warning").textContent="";
     fields.mode.value=filters().mode??"tdm";
-    fields.visibility.value=privateMatch ? "private" : defaultVisibility(sync.profile.settings.defaultRoomJoin);
+    fields.visibility.value=privateMatch ? "private" : defaultVisibility(settings().defaultRoomJoin);
     fields.visibility.onchange();
     modeChanged(); setup.showModal(); setup.scrollTop=0;
   }
@@ -445,15 +473,36 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     e.preventDefault();
     enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:formRules(fields.mode.value),botFill:readRules(form).difficulty!=="off"});
   };
-  $("#back").onclick=()=>{host.hidden=true; onBack();};
+  // Bot settings are one preference, wherever they are changed. The lobby hears of it through the profile.
+  form.onchange=e=>{
+    const key=e.target.dataset?.rule;
+    if (key==="difficulty" || key==="botCount" && !isBattle(fields.mode.value)) sync.save({settings:{[key]:readRules(form)[key]}});
+    describe();
+  };
+  function hide() {
+    host.hidden=true; cancel();
+    for (const dialog of [setup,locked]) if (dialog.open) dialog.close();
+  }
+  function back() { hide(); onBack(); }
+  $("#back").onclick=back;
+  // Escape leaves one thing at a time: a dialog first, then the browser. Holding it down leaves only one.
+  win.addEventListener("keydown",e=>{
+    if (host.hidden || e.key!=="Escape" || e.isComposing) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    const dialog=[setup,locked].find(d=>d.open);
+    if (dialog) dismiss(dialog); else back();
+  },{signal,capture:true});
   $("#quick").onclick=()=>enter("quickplay",{...filters(),pings,rules:formRules(filters().mode)});
-  $("#refresh").onclick=refresh;
-  $("#map").onchange=$("#squad").onchange=render;
+  // A message about the last try says nothing about the next one.
+  function changed() { if (!busy) notice.textContent=""; describe(); render(); }
+  $("#refresh").onclick=()=>{ if (!busy) notice.textContent=""; void refresh(); };
+  $("#map").onchange=$("#squad").onchange=changed;
   $("#mode").onchange=()=>{
     const mode=filters().mode;
     $("#squad").hidden=!isBattle(mode);
     $("#squad").value=defaultSquad(mode);
-    render();
+    changed();
   };
   $("#chat").onclick=()=>inviteChat();
   async function copy(link) {
@@ -476,15 +525,26 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     invite:inviteChat,
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
-    hide(){host.hidden=true;},show(rules,mode,privateMatch=false){
+    tell(text){notice.textContent=text;},
+    hide,show(rules,mode,privateMatch=false,map){
+      notice.textContent="";
       if (rules) {
+        chosen={rules,mode,map};
         $("#mode").value=mode??"";
         $("#mode").onchange();
         if (rules.squadSize) $("#squad").value=rules.squadSize;
         $("#rules").innerHTML=rulesForm(rules,99,mode);
-        for (const field of form.querySelectorAll("[data-rule]")) field.value=String(rules[field.dataset.rule]);
+        for (const field of form.querySelectorAll("[data-rule]")) {
+          const value=rules[field.dataset.rule];
+          if (value!==undefined) field.value=String(value);
+        }
+      } else {
+        // Opened by a link: at least the bots are as the player likes them.
+        for (const field of form.querySelectorAll('[data-rule="difficulty"],[data-rule="botCount"]')) field.value=String(settings()[field.dataset.rule]??field.value);
+        chosen={...chosen,rules:readRules(form)};
       }
-      host.hidden=false; void refresh();
+      describe();
+      host.hidden=false; $("#back").focus({preventScroll:true}); void refresh();
       if (privateMatch) openSetup(true);
     },
     destroy(){abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};

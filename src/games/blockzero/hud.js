@@ -290,6 +290,7 @@ export function createHud(root,{label,touch,on={}}) {
     text(line,f.shooter.name+"  /  "+(WEAPONS[f.weapon]?.name??f.weapon)+"  /  "+f.victim);
     bar(progress,1-f.progress);
   }
+  // Set by the last hit taken, for the death recap.
   let fatalZone,wasDead=false,celebrated=false,timeout;
   const status=get(".ring-strip"), waiting=get(".redeploy"), announced=new Set();
   // The sibling layer stays alive when the HUD is hidden for the lobby.
@@ -327,7 +328,19 @@ export function createHud(root,{label,touch,on={}}) {
     text(earned,"Unlocked · "+name);
     banners.push({title:"ACHIEVEMENT UNLOCKED",detail:name+" camo · +"+ACHIEVEMENT_XP+" XP",cue:"unlock"});
   }
-  function round() { chain.reset(); announced.clear(); text(earned,""); }
+  /** Everything that belongs to one moment of one match: a prompt, a popup or a pin. Nothing of it may reach the next one. */
+  function wipe() {
+    chain.reset(); fatalZone=undefined; death._cause={};
+    for (const n of [...timed,death,boarding,dash,waiting,status,marker]) {
+      visible(n,false); n._life=0;
+      for (const a of n.getAnimations?.({subtree:true})??[]) a.cancel();
+    }
+    for (const n of arcs) n._from=null;
+    text(banner.querySelector("span"),""); mark(el,"driving",false);
+    pinLayer.replaceChildren(); pins.length=0;
+  }
+  function round() { wipe(); banners.clear(); announced.clear(); text(earned,""); }
+  function clearBanners() { wipe(); holdBanners(false); banners.clear(); }
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
   const [,who,details,respawn]=death.children,[art,gunName,badgeZone,range]=details.children;
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
@@ -742,13 +755,12 @@ export function createHud(root,{label,touch,on={}}) {
   function show(on) {
     el.hidden=!on;
     if(!on) {
-      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); holdBanners(false); waypoints(); shown=trail=100;
-      for(const n of timed) visible(n,false);
+      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); wipe(); holdBanners(false); shown=trail=100;
       type(false);
     }
   }
   show(false);
-  return {el,update,event,device,show,said,type,round,clearBanners:banners.clear,clear(){log.replaceChildren();},dispose(){
+  return {el,update,event,device,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
     banners.clear(); layer.remove(); observer.disconnect(); window.removeEventListener("keydown",keydown); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
   }};
 }

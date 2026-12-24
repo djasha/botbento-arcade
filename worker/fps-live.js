@@ -50,6 +50,8 @@ export class LiveRoom extends FpsRoom {
   webSocketMessage(socket, message) { this.party.receive(socket, message); }
   webSocketClose(socket, code) { this.party.closed(socket, code); }
   webSocketError(socket) { this.party.closed(socket, 1011); }
+  // Only a party ever sets one.
+  alarm() { this.party.sweep(); }
 
   configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, squadSize, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
     if (isBattle(mode) || managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, squadSize, botFill, voiceMode, rules, visibility, random, now }); }
@@ -74,8 +76,11 @@ export class LiveRoom extends FpsRoom {
     this.resumeSquad(before);
   }
   begin() {
+    // Build the match first: if that fails, everybody still has a place.
+    const match = createMatch({ world: this.world, mode: this.mode, rules:{...this.rules,difficulty:this.difficulty}, swapSides:this.swapSides, seed: Math.floor(this.random() * 2 ** 31), capacity: this.seats, first: 1, player: { bot: true } });
     const seats = this.players.splice(0), people = seats.filter(s => !s.isBot);
-    const match = this.match = createMatch({ world: this.world, mode: this.mode, rules:{...this.rules,difficulty:this.difficulty}, swapSides:this.swapSides, seed: Math.floor(this.random() * 2 ** 31), capacity: this.seats, first: 1, player: { bot: true } });
+    // A newcomer to an empty room may start this round in the middle of a break. That break is over.
+    this.match = match; this.rotation = null;
     match.rewind = p => this.rewind(p); this.round++; this.over = 0; this.frame = 0;
     for (const p of match.list) {
       const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 5 + 1) % LOOKS };
@@ -202,7 +207,9 @@ export class LiveRoom extends FpsRoom {
     const c = this.clients.get(socket); if (!c) return; if (!this.world || typeof data === "string" || !data?.byteLength || data.byteLength > wire.MAX_FRAME) return super.receive(socket, data);
     const v = data instanceof ArrayBuffer ? new DataView(data) : new DataView(data.buffer, data.byteOffset, data.byteLength), type = v.getUint8(0);
     if (type !== C2S_COMMANDS && type !== C2S_ENTER) { if (type === wire.MSG_C2S_HELLO || type === wire.MSG_C2S_INPUT || type === wire.MSG_C2S_SHOT || type === wire.MSG_C2S_LOADOUT || type === wire.MSG_C2S_ABILITY) return this.disconnect(socket, 4000, "Reload the page to update the game"); return super.receive(socket, data); }
-    const now = this.now(); c.credit = Math.min(200, c.credit + (now - c.stamp) * .15) - 1; c.stamp = now; if (c.credit < 0) return this.disconnect(socket, 4008, "Rate limit");
+    // As in FpsRoom: up to eight silent seconds pay for the burst that ends a stall. The average stays the same.
+    const now = this.now(), earned = Math.min(8000, now - c.stamp) * .15;
+    c.credit = Math.max(earned, c.credit > 200 ? c.credit : Math.min(200, c.credit + earned)) - 1; c.stamp = now; if (c.credit < 0) return this.disconnect(socket, 4008, "Rate limit");
     c.last = now; const seat = c.player;
     if (type === C2S_ENTER) {
       const info = decodeJson(v); if (!info) return this.disconnect(socket, 4000, "Invalid packet");
@@ -236,19 +243,44 @@ export class LiveRoom extends FpsRoom {
   trail() { const o = this.frame % HISTORY * 6; for (const { p, trail: t, life } of this.players) { t[o] = p.x; t[o + 1] = p.y; t[o + 2] = p.z; t[o + 3] = p.yaw; t[o + 4] = p.height; t[o + 5] = p.alive && !p.ride ? life : 0; } }
 
   // Output ----------------------------------------------------------------------
+  /** Something in a tick failed. It costs that part of the tick; the clock, the break and everybody else go on. */
+  fault(error) { if (!this.faulty) console.error("Room tick failed", error); this.faulty = true; }
   tick() {
-    if (!this.world) return super.tick();
+    if (!this.world) {
+      const at = this.serverTick;
+      // The same tick again would most likely fail again.
+      try { super.tick(); } catch (error) { this.fault(error); if (this.serverTick === at) this.serverTick++; }
+      return;
+    }
     const { match } = this;
-    if (this.frame % FPS === 0) { this.expire(); const now = this.now(); for (const c of this.clients.values()) if (now - c.last > (c.joined ? 15000 : 5000)) this.disconnect(c.socket, 4009, "Heartbeat timeout"); }
-    for (let i = 0; i < STRIDE; i++) { match.step(); if (!match.finished) for (const seat of this.players) if (!seat.isBot && !seat.away) this.drive(seat); }
-    this.frame++; this.serverTick++; const events = match.drain();
-    for (const e of events) if (e.type === "spawn") { const seat = this.players.find(s => s.id === e.id); seat.life = seat.life % 250 + 1; settle(seat.p); }
-    match.fleet.record(this.frame); this.trail(); this.publish(events);
-    if (match.finished) {
+    if (this.frame % FPS === 0) try { this.expire(); const now = this.now(); for (const c of this.clients.values()) if (now - c.last > (c.joined ? 15000 : 5000)) this.disconnect(c.socket, 4009, "Heartbeat timeout"); } catch (error) { this.fault(error); }
+    for (let i = 0; i < STRIDE; i++) {
+      try { match.step(); } catch (error) { this.fault(error); this.judge(); }
+      if (!match.finished) for (const seat of this.players) if (!seat.isBot && !seat.away) try { this.drive(seat); } catch (error) { this.fault(error); seat.queue.length = 0; }
+    }
+    this.frame++; this.serverTick++;
+    try {
+      const events = match.drain();
+      for (const e of events) if (e.type === "spawn") { const seat = this.players.find(s => s.id === e.id); seat.life = seat.life % 250 + 1; settle(seat.p); }
+      match.fleet.record(this.frame); this.trail(); this.publish(events);
+    } catch (error) {
+      // These events are lost. The next frame tells everybody everything again.
+      this.fault(error); for (const c of this.clients.values()) c.full = true;
+    }
+    if (match.finished) try {
       if (!this.rotation) this.intermission(this.difficulty);
       if (++this.over>=BREAK_SECONDS*FPS) this.rotate();
+    } catch (error) {
+      // This next match cannot be opened. Offer another one after a new break.
+      this.fault(error); this.rotation = null;
     }
     if (this.serverTick % (FPS * 20) === 1) this.heartbeat();
+  }
+  /** A step that fails never reaches the end of match.step(), where a match is decided. Time still has to run out. */
+  judge() {
+    const { match } = this; if (match.finished || match.remaining() > 0) return;
+    const [a, b] = match.score; match.finished = true; match.winner = this.solo ? match.ranking()[0].team : a === b ? -1 : a > b ? 0 : 1;
+    match.events.push({ type: "end", winner: match.winner });
   }
   identity(s) { const { primary, secondary, builds, camos } = s.p.loadout; return { type: "who", id: s.id, name: s.name, team: s.p.team, look: s.look, bot: s.isBot, gone: Boolean(s.benched), loadout: { primary, secondary, builds: { [primary]: builds[primary], [secondary]: builds[secondary] }, camos: { [primary]: camos?.[primary], [secondary]: camos?.[secondary] } } }; }
   row(s) { const p = s.p; return [s.id, p.kills, p.deaths, p.assists, p.score, p.streak, p.best, p.heads]; }
