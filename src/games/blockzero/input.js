@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "ControlLeft", reload: "KeyR", melee: "KeyF", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", knife:"Digit3", grenade:"Digit4", streak1: "Digit6", streak2: "Digit7", streak3: "Digit5",
-  inspect: "KeyI", walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "KeyT", teamChat: "KeyY", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
+  inspect: "KeyI", ping: "KeyZ", walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "KeyT", teamChat: "KeyY", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -27,7 +27,7 @@ const padNames = {
   pad: ["1","2","3","4","L1","R1","L2","R2","Select","Start","L3","R3"],
 };
 const extra = { ControlLeft: "crouch", ControlRight: "crouch", Enter: "chat", NumpadEnter: "chat", ShiftRight: "sprint" };
-const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Throw", melee: "Melee", utility: "Cycle", ability: "Skill", talk: "Mic" };
+const touchNames = { fire: "Fire", ads: "Aim", jump: "Jump", crouch: "Slide", reload: "Load", swap: "Swap", frag: "Throw", melee: "Melee", utility: "Cycle", ability: "Skill", talk: "Mic", ping: "Ping" };
 const empty = {};
 const padFamily = id => /054c|sony|playstation|dualsense|dualshock/i.test(id) ? "ps" : /xbox|xinput|045e/i.test(id) ? "xbox" : "pad";
 export function createInput({ element, settings = {}, onDevice, onAction }) {
@@ -84,6 +84,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       else taps |= bits[action] || 0;
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
       else if (action === "inspect") inspect=true;
+      else if (action === "ping") element.dispatchEvent(new Event("squadping"));
       else if (action === "swap") select(lastGun);
       else if (action === "knife") select(2);
       else if (action === "grenade") taps |= bits.frag;
@@ -110,6 +111,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     const custom = cleanKeys(settings.keys);
     keys = { ...bindings, ...custom };
     reverse = Object.create(null);
+    reverse.Mouse1 = "ping"; // An explicit mouse rebind still wins.
     for (const code in extra) if (keys[extra[code]] === bindings[extra[code]]) reverse[code] = extra[code];
     for (const action in keys) reverse[keys[action]] = action;
     for (const action in custom) reverse[keys[action]] = action;
@@ -138,6 +140,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   listen(element, "contextmenu", e => e.preventDefault());
   listen(element, "mousedown", e => {
     if (e.sourceCapabilities?.firesTouchEvents) return;
+    if (e.button === 1) e.preventDefault();
     active("kbm", true); press("Mouse" + e.button, reverse["Mouse" + e.button], true);
   });
   listen(win, "mouseup", e => press("Mouse" + e.button, null, false));
@@ -168,16 +171,17 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
 .bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:min(var(--bz-unit,1px),.31vh,.29vw);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
 .bz-touch button,.bz-touch i,.bz-touch b{position:absolute;box-sizing:border-box;border-radius:50%;border:1px solid #fff8;background:#10192080;color:white}
 .bz-touch button[data-action]{display:grid;place-items:center;text-align:center;pointer-events:auto;touch-action:none;width:calc(54*var(--u));aspect-ratio:1;font:calc(16*var(--u))/1 "Block Zero",Impact,sans-serif;letter-spacing:.05em;padding:.12em 0 0;border:1.5px solid #ffffff66;background:radial-gradient(circle at 50% 35%,#2a383fb8,#0c1418b8);text-shadow:0 1px 2px #000}
+.bz-touch button[data-action=ping]{width:calc(46*var(--u));color:#6fffd4;border-color:currentColor;clip-path:polygon(0 14%,14% 0,100% 0,100% 86%,86% 100%,0 100%);border-radius:0}
 .bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
 .bz-touch button[data-action]:active,.bz-touch b{background:#ed9942aa}
-[data-live=paused] .bz-touch,.bz-touch:has(~.hud :is(.results,.death):not([hidden])),.hud:has(:is(.results,.death):not([hidden]))~.bz-touch{display:none}
+[data-live=paused] .bz-touch,.bz-touch:has(~.hud :is(.results,.death,.final-kill):not([hidden])),.hud:has(:is(.results,.death,.final-kill):not([hidden]))~.bz-touch{display:none}
 .bz-touch:is([data-ride=rover],[data-ride=heli]) button:is([data-action=fire],[data-action=ads],[data-action=frag],[data-action=utility],[data-action=swap],[data-action=reload]){display:none}
 .bz-touch[data-ride]:not([data-ride=""]) button[data-action=melee]{color:#4fe9da;border-color:currentColor}
 .bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
 .bz-touch b{inset:29%}
 </style><i hidden><b></b></i>`;
     ring = root.querySelector("i"); nub = root.querySelector("b");
-    const layout = [[84,84],[158,19],[16,139],[16,76],[89,16],[16,13],[158,153],[89,184],[166,85],[16,202],[220,151]];
+    const layout = [[84,84],[158,19],[16,139],[16,76],[89,16],[16,13],[158,153],[89,184],[166,85],[16,202],[220,151],[231,89]];
     let i = 0;
     for (const action in touchNames) {
       const b = doc.createElement("button"), [x,y] = layout[i++];

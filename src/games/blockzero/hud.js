@@ -30,8 +30,21 @@ export const MARKS={
 export const markOf=(e,fatal=false)=>MARKS[fatal?"kill":EXPLOSIVE.has(e.how)?"blast":e.zone==="head"||e.zone==="lower"?e.zone:"upper"];
 /** Weight of an incoming hit from 0 to 1: how thick, wide and strong its arc is. */
 export const arcPower=damage=>Math.min(1,Math.max(.18,(damage||0)/75));
-/** Eliminations this close together make a double, triple and so on. */
-const CHAIN=4.5, chains=[,,["double","Double kill"],["triple","Triple kill"],["quad","Quad kill"],["rampage","Rampage"]];
+const tiers = ["DOUBLE KILL","TRIPLE KILL","QUAD FEED","FURY KILL","UNSTOPPABLE"];
+export function createKillChain() {
+  let last = -Infinity, count = 0;
+  return {
+    reset() { last = -Infinity; count = 0; },
+    kill(seconds) {
+      count = seconds >= last && seconds-last <= 4.5 ? Math.min(6,count+1) : 1;
+      last = seconds;
+      return count > 1 ? {count,title:tiers[count-2],xp:(count-1)*50} : null;
+    },
+  };
+}
+const pingKinds = {
+  move: ["MOVE HERE","#5effb9","◇"], vehicle: ["VEHICLE","#53eaff","◆"], danger: ["ENEMY SPOTTED","#ff385a","!"]
+};
 const time = s => Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
 // Writes reach the page only when the value changed.
 const text = (n,v) => { if(n._text!==v) { n._text=v; n.textContent=v; } };
@@ -114,6 +127,17 @@ export function radar(canvas) {
       c.fill(); c.stroke(); c.shadowBlur=0; c.fillStyle=c.strokeStyle;
       c.fill(v.air?rotor:truck,"evenodd"); c.restore();
     }
+    if (r.pings) for (const p of r.pings) {
+      const dx=(p.x-r.x)*s, dz=(p.z-r.z)*s, k=Math.min(1,130/Math.hypot(dx,dz));
+      c.save(); c.translate(r.x*s+dx*k,r.z*s+dz*k); c.rotate(-r.yaw);
+      c.strokeStyle=pingKinds[p.kind][1]; c.lineWidth=3; c.globalAlpha=p.alpha;
+      c.beginPath(); c.arc(0,0,23+5*Math.sin(clock*6),0,2*Math.PI); c.stroke();
+      c.rotate(Math.PI/4); c.fillStyle="#07131a"; c.fillRect(-11,-11,22,22); c.strokeRect(-11,-11,22,22);
+      c.fillStyle=c.strokeStyle;
+      if (p.kind==="vehicle") c.fillRect(-6,-6,12,12);
+      if (p.kind==="danger") { c.rotate(-Math.PI/4); c.fillRect(-2,-9,4,11); c.fillRect(-2,5,4,4); }
+      c.restore();
+    }
     c.restore();
     if(uav) {
       const t=clock%1.6/1.6;
@@ -150,12 +174,16 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="ammo"><b></b><span></span></div><div class="rounds"><i></i></div></div></div>
       <div class="board" hidden></div>
       <div class="telemetry" hidden><strong></strong><span></span><b></b><i></i><div><b></b><b>2</b><b>3</b><b>4</b></div><small></small></div>
+      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small></small></div>
+      <div class="pings"></div>
+      <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
       <div class="marker"></div><div class="tags"></div>
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
       <div class="hit"><i></i><i></i><i></i><i></i><u></u></div><div class="badge">${skull}</div></div>
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
       <div class="xp"></div><div class="medals"></div><div class="coach"><kbd></kbd><span></span></div>
     </div>
+    <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
     <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p></p></div>
@@ -169,7 +197,7 @@ export function createHud(root,{label,touch,on={}}) {
   const boarding=get(".board"),dash=get(".telemetry"),[model,pace,armor,gauge,crew,help]=dash.children;
   function vehicle(v) {
     const a=v.ride, near=v.near, pad=kind==="gamepad", touch=kind==="touch";
-    visible(boarding,near); visible(dash,a); mark(el,"driving",a && !v.seat);
+    visible(boarding,near && v.chute==null); visible(dash,a); mark(el,"driving",a && !v.seat);
     if (near) text(boarding,(touch?"":pad?"[X] ":"[F] ")+(near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"DRIVE CYBER-ROVER"));
     if (!a) return;
     const f=a.hp/a.maxHp;
@@ -186,16 +214,62 @@ export function createHud(root,{label,touch,on={}}) {
   const buff=get(".buff"),hp=get(".hp b"),vitals=get(".vitals"),life=get(".life"),[ghost,health]=life.children, [mag,reserve]=get(".ammo").children,rounds=get(".rounds");
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
   const aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),halo=hit.lastElementChild,badge=get(".badge"),[climb,reload,notice]=get(".prompt").children;
-  const earned=get(".earned");
+  const earned=get(".earned"), chain=createKillChain(), multi=get(".multi"), final=get(".final-kill"), chute=get(".chute");
+  const pins=[], pinLayer=get(".pings");
+  function waypoints(pings) {
+    const count=pings?.length??0;
+    for (let i=0;i<Math.max(count,pins.length);i++) {
+      const n=pins[i]??=pool(pinLayer,"ping",1,"<span><b></b><em></em></span><i></i>")[0];
+      const p=pings?.[i];
+      visible(n,p);
+      if (!p) continue;
+      const {screen:s,kind}=p,[label,colour,symbol]=pingKinds[kind];
+      const [plate,dot]=n.children;
+      text(plate.firstElementChild,label); text(plate.lastElementChild,p.distance+"m");
+      tint(n,colour); fade(n,p.alpha); place(n,s); mark(n,"edge",s.edge); mark(n,"danger",kind==="danger");
+      text(dot,s.edge?"":symbol);
+      transform(dot,s.edge?"rotate("+s.angle+"rad)":"");
+    }
+  }
+  function multiKill(tier) {
+    if (!tier) return;
+    text(multi.children[2],tier.title); text(multi.lastElementChild,"+"+tier.xp+" XP");
+    flash(multi,2.05);
+    on.cue?.("chain"+tier.count);
+    if (!calm()) {
+      for (const a of multi.getAnimations({subtree:true})) a.cancel();
+      multi.animate([{opacity:.3,scale:.85},{opacity:1,scale:1.05,offset:.55},{scale:1}],{duration:220});
+      multi.children[1].animate([{filter:"brightness(3)"},{filter:"none"}],{duration:450});
+      multi.firstElementChild.animate([{transform:"translateX(-100%)"},{transform:"translateX(100%)"}],{duration:680});
+    }
+  }
+  function finish(f) {
+    visible(final,f);
+    if (!f) return;
+    tint(final,f.victory?teal:coral);
+    const [,result,line,progress]=final.firstElementChild.children;
+    text(result,f.victory?"VICTORY":"DEFEAT");
+    text(line,f.shooter.name+"  /  "+(WEAPONS[f.weapon]?.name??f.weapon)+"  /  "+f.victim);
+    bar(progress,1-f.progress);
+  }
   let fatalZone,wasDead=false,celebrated=false,timeout;
   const status=get(".ring-strip"), waiting=get(".redeploy"), announced=new Set();
   // The sibling layer stays alive when the HUD is hidden for the lobby.
   const layer=mount(root,"honours");
   layer.setAttribute("role","status");
-  const banners=createBannerQueue(card=>{
+  let held=false;
+  function holdBanners(value) {
+    if (held===value) return;
+    held=value;
+    if (!banners.current) return;
+    if (held) { clearTimeout(timeout); layer.hidden=true; }
+    else showBanner(banners.current);
+  }
+  function showBanner(card) {
     clearTimeout(timeout);
-    layer.hidden=!card;
+    layer.hidden=!card||held;
     if (!card) { layer.replaceChildren(); return; }
+    if (held) return;
     const {title,detail,cue}=card;
     const length=cue==="medal"?1480:2380;
     layer.classList.toggle("calm",!!calm());
@@ -203,9 +277,11 @@ export function createHud(root,{label,touch,on={}}) {
     layer.innerHTML='<div class="ribbon">'+crest+'<div><b></b><span></span></div></div>';
     text(layer.querySelector("b"),title);
     text(layer.querySelector("span"),detail);
-    on.cue?.(cue);
+    if (!card.heard) on.cue?.(cue);
+    card.heard=true;
     timeout=setTimeout(banners.next,length);
-  });
+  }
+  const banners=createBannerQueue(showBanner);
   function unlock(id) {
     const name=rewardName(id);
     if (!name || announced.has(id)) return;
@@ -213,7 +289,7 @@ export function createHud(root,{label,touch,on={}}) {
     text(earned,"Unlocked · "+name);
     banners.push({title:"ACHIEVEMENT UNLOCKED",detail:name+" camo · +"+ACHIEVEMENT_XP+" XP",cue:"unlock"});
   }
-  function round() { announced.clear(); text(earned,""); }
+  function round() { chain.reset(); announced.clear(); text(earned,""); }
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
   const [,who,details,respawn]=death.children,[art,gunName,badgeZone,range]=details.children;
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
@@ -251,6 +327,7 @@ export function createHud(root,{label,touch,on={}}) {
     if(b) { e.preventDefault(); on.streak?.(+b.dataset.streak); } else if(e.target.closest(".match")||tab&&winner==null) { e.preventDefault(); tab=!tab; }
   });
   function said({name,text:words,side,team}) {
+    if (team && words.startsWith("BZ1/")) return; // Rendered by the tactical ping layer.
     const line=document.createElement("div"), who=document.createElement("b");
     who.textContent=(team?"Team · ":"")+name; who.style.color=side; line.append(who," "+words); log.append(line);
     while(log.childElementCount>6) log.firstChild.remove();
@@ -273,10 +350,19 @@ export function createHud(root,{label,touch,on={}}) {
   const arcs=pool(get(".center"),"arc",8),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
   const medals=pool(get(".medals"),"medal",4,"<div></div><b></b>");
   table.append(footer);
-  let cx=0,cy=0;
-  const observer=new ResizeObserver(([entry])=>{ cx=entry.contentRect.width/2; cy=entry.contentRect.height/2; });
+  let cx=0,cy=0,panels=[];
+  const equipment=[vitals,get(".arsenal")];
+  // Cache the actual panel boundaries on resize, never measure per actor.
+  const observer=new ResizeObserver(()=>{
+    const box=el.getBoundingClientRect();
+    cx=box.width/2; cy=box.height/2;
+    panels=equipment.map(n=>n.getBoundingClientRect()).filter(r=>r.width).map(r=>({
+      left:r.left-box.left-42, right:r.right-box.left+42, top:r.top-box.top, bottom:r.bottom-box.top+36
+    }));
+  });
   observer.observe(el);
-  let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1,clock=0,shown=100,trail=100,wait=0,chain=0,last=-99;
+  for(const panel of equipment) observer.observe(panel);
+  let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1,clock=0,shown=100,trail=100,wait=0;
   function device(next) {
     kind=next;
     el.classList.toggle("coarse",kind==="touch");
@@ -376,6 +462,8 @@ export function createHud(root,{label,touch,on={}}) {
   function event(e) {
     if(e.type==="unlock") return unlock(e.achievement?.id??e.achievement);
     if(e.type==="rankup") return banners.push({title:"RANK UP",detail:"Rank "+e.rank+" · +"+e.xp+" XP",cue:"rankup"});
+    // The live medal collector also reports the first three chain tiers.
+    if(e.type==="medal" && ["DOUBLE KILL","TRIPLE KILL","MEGA KILL"].includes(e.name)) return;
     if(e.type==="medal") return banners.push({title:e.points?e.name:"MEDAL EARNED",detail:e.points?"Squad bonus · +"+e.points+" XP":e.name,cue:"medal"});
     if(e.type==="resurgenceDisabled") return banners.push({title:"RESURGENCE DISABLED",detail:"NO MORE REDEPLOYS",cue:"unlock"},true);
     if(e.type==="end") { winner=e.winner; boardTime=0; return; }
@@ -410,14 +498,14 @@ export function createHud(root,{label,touch,on={}}) {
           text(c,p?.name??"—"); tint(c,p?.id===view.me?amber:!view.ffa&&p?.team===view.team?teal:coral);
         }
         gun(n.children[1],e.weapon); visible(n.children[2],e.head); mark(n,"own",own||e.target===view.me);
-        if(own&&!e.self) {
+        const ally=!view.ffa && view.ranking.find(p=>p.id===e.target)?.team===view.team;
+        if(own&&!e.self&&!ally) {
           confirm({zone:e.head?"head":e.zone,how:e.weapon},true);
-          chain=clock-last<CHAIN?chain+1:1; last=clock;
+          multiKill(chain.kill(view.matchTime??clock));
           if(e.first) award("first","First strike");
           if(e.head) award("head","Headshot");
-          if(chain>1) award(...chains[Math.min(5,chain)]);
         }
-        if(e.target===view.me) chain=0;
+        if(e.target===view.me) { chain.reset(); visible(multi,false); }
         break;
       }
       case "score":
@@ -443,7 +531,10 @@ export function createHud(root,{label,touch,on={}}) {
     if(v.end?.winner!=null) winner=v.end.winner;
     view=v;
     if(v.device&&v.device!==kind) device(v.device);
-    const showing=winner!=null||(v.scoreboard??tab);
+    finish(v.finish);
+    tick(multi,dt);
+    holdBanners(!!v.finish || !!(multi._on && v.alive && winner==null));
+    const showing=winner!=null || !!v.finish || (v.scoreboard??tab);
     const r=v.battle;
     mark(el,"battle",r);
     visible(status,!showing && r);
@@ -466,7 +557,7 @@ export function createHud(root,{label,touch,on={}}) {
       }
     }
     tick(waiting.lastElementChild,dt);
-    visible(board,showing); visible(death,!showing&&!v.alive&&v.respawn>0); visible(live,!showing&&v.alive);
+    visible(board,showing && !v.finish); visible(death,!showing&&!v.alive&&v.respawn>0); visible(live,!showing&&v.alive);
     visible(scope,live._on&&v.scoped);
     const ache=live._on?Math.max(0,1-v.hp/42)*(v.mending?.35:1):0;
     pain=Math.abs(ache-pain)<.01?ache:pain+(ache-pain)*Math.min(1,dt*(ache<pain?9:16));
@@ -490,6 +581,7 @@ export function createHud(root,{label,touch,on={}}) {
     tick(badge,dt); tick(hit,dt); tick(notice,dt);
     visible(tools,kind==="touch"&&winner==null); visible(tools.firstElementChild,v.online);
     visible(voices,v.voice&&!showing); if(v.voice) text(voices,v.voice);
+    if(v.finish) return;
     if(showing) {
       if((boardTime-=dt)<=0) { scoreboard(v); boardTime=.15; }
       return;
@@ -530,7 +622,13 @@ export function createHud(root,{label,touch,on={}}) {
     }
     visible(net,v.lost||v.fps!=null||v.ping!=null); tint(net,v.lost?coral:"");
     vehicle(v);
-    visible(coach,v.coach && !v.ride && !v.near); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
+    waypoints(v.pings);
+    visible(chute,v.chute!=null);
+    if (v.chute!=null) {
+      text(chute.children[2],v.chute+" M ALT");
+      text(chute.lastElementChild,label("jump").text+" · CUT CHUTE");
+    }
+    visible(coach,v.coach && !v.ride && !v.near && v.chute==null); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     if(net._on) text(net,v.lost?"Reconnecting…":(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
     visible(sweep,v.radar);
     if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock); radarTime=1/30; }
@@ -569,7 +667,9 @@ export function createHud(root,{label,touch,on={}}) {
     }
     for(let i=0;i<tags.length;i++) {
       const n=tags[i],p=v.tags[i];
-      visible(n,p&&p.alpha>0&&(p.ally||p===target)&&p.x>=8&&p.x<=2*cx-8&&p.y>=12&&p.y<=2*cy);
+      const covered=p && (panels.some(r=>p.x>r.left && p.x<r.right && p.y>r.top && p.y<r.bottom) ||
+        v.pings?.some(m=>!m.screen.edge && Math.abs(m.screen.x-p.x)<78 && Math.abs(m.screen.y-45-p.y)<45));
+      visible(n,p&&!covered&&p.alpha>0&&(p.ally||p===target)&&p.x>=8&&p.x<=2*cx-8&&p.y>=12&&p.y<=2*cy);
       if(!n._on) continue;
       mark(n,"ally",p.ally); place(n,p); fade(n,p.alpha); tint(n,p.ally?teal:coral); text(n.firstElementChild,p.name);
       // Slide only the name at the edges. Keep the chevron over the player.
@@ -584,11 +684,11 @@ export function createHud(root,{label,touch,on={}}) {
   function keydown(e) { if(!view?.ride&&!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[waiting.lastElementChild,hit,badge,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];
+  const timed=[multi,final,chute,waiting.lastElementChild,hit,badge,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];
   function show(on) {
     el.hidden=!on;
     if(!on) {
-      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=chain=pain=0; last=-99; shown=trail=100;
+      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); holdBanners(false); waypoints(); shown=trail=100;
       for(const n of timed) visible(n,false);
       type(false);
     }

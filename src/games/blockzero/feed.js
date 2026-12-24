@@ -1,7 +1,81 @@
 // Translates a match and the theatre into what the HUD shows. The view object
 // and its lists are reused, so a frame allocates nothing worth collecting.
+import { Vector4 } from "three";
 import { STREAKS, eyeOf } from "./sim.js";
 import { FRAG, MELEE, WEAPONS, spreadOf } from "./weapons.js";
+import { drop } from "./vehicles.js";
+
+// Positions are snapshots, never tracking tags on an enemy behind cover.
+export function createPings(match, viewer, link, cue, now = () => performance.now()) {
+  const marks = new Map(), active = [];
+  let last = -Infinity;
+  function put(owner, point) {
+    if (!point) return marks.delete(owner);
+    marks.set(owner, { ...point, owner, until: match.time + 12, screen: {} });
+    cue?.(point.kind);
+  }
+  // Keep voice and network code out of the initial local game. An online
+  // session normally already has this module loaded when it attaches.
+  let relay, disposed = false;
+  const ready = link && import("./comms.js").then(({pingRelay}) => {
+    if (!disposed) relay = pingRelay(link,match,viewer,put);
+  }).catch(() => {}); // Local pins also work during a disconnect.
+  function tap() {
+    const p = match.byId(viewer);
+    if (!p?.alive || match.finished) return;
+    const t = now(), danger = t - last <= 350;
+    last = danger ? -Infinity : t;
+    const a = match.aimOf(p);
+    const hit = match.trace(p, a.x, a.y, a.z, a.dx, a.dy, a.dz, 300);
+    const kind = danger || hit.target && match.enemies(p,hit.target) ? "danger" : hit.vehicle ? "vehicle" : "move";
+    // A sky tap still gives a direction, with a waypoint on the ground.
+    const miss = !hit.wall && !hit.target && hit.mannequin === -1;
+    const d = miss ? 40 : Math.max(0,hit.t - .035);
+    const x = a.x + a.dx*d, z = a.z + a.dz*d;
+    const y = miss ? Math.max(0,match.world.collision.ground(x,100,z)) : a.y + a.dy*d;
+    const old = marks.get(viewer);
+    const clear = !danger && old?.until > match.time && Math.hypot(x-old.x,y-old.y,z-old.z) < .85;
+    const point = clear ? null : { x,y,z,kind };
+    put(viewer, point);
+    if (relay) relay.send(point);
+    else ready?.then(() => relay?.send(point));
+  }
+  function list() {
+    active.length = 0;
+    const me = match.byId(viewer);
+    for (const [id,p] of marks) {
+      const left = p.until - match.time;
+      if (left <= 0 || match.finished || !me || match.byId(id)?.team !== me.team) { marks.delete(id); continue; }
+      p.alpha = Math.min(1,left);
+      p.distance = Math.round(Math.hypot(p.x-me.x, p.y-me.y-eyeOf(me.height), p.z-me.z));
+      active.push(p);
+    }
+    return active;
+  }
+  return { tap, list, ready, dispose() { disposed = true; relay?.dispose(); relay = null; marks.clear(); } };
+}
+
+// Use clip coordinates before dividing by w so points behind the camera
+// keep their bearing, including the instant they cross the camera plane.
+const clip = new Vector4();
+export function projectPing(p, camera, width, height, out = {}) {
+  clip.set(p.x,p.y,p.z,1).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+  const cx = width/2, cy = height/2, w = Math.max(.0001,Math.abs(clip.w));
+  const x = clip.x*cx/w;
+  let y = -clip.y*cy/w;
+  const behind = clip.w <= 0;
+  if (behind && Math.abs(x)+Math.abs(y)<.01) y = cy;
+  const limitX = Math.max(1,cx-(width<700?78:110));
+  // The portrait HUD reserves the lower third for weapons and touch input.
+  const bottom = width<700 && height>width && y>0 ? height*.4 : height*.19;
+  const limitY = Math.max(1,cy-(height<520?84:bottom));
+  const scale = Math.min(limitX/Math.abs(x), limitY/Math.abs(y));
+  out.edge = behind || scale < 1;
+  out.angle = out.edge ? Math.atan2(y,x) : 0;
+  out.x = cx + x*(out.edge?scale:1);
+  out.y = cy + y*(out.edge?scale:1);
+  return out;
+}
 
 const TAG_RANGE = 46;
 /** Outlines of walls and vehicles for the radar, as [x0, z0, x1, z1, ...]. */
@@ -29,6 +103,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
     onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false,
+    get matchTime() { return theatre.match.time; },
     bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return hitAngle({ fx: q?.x ?? x, fz: q?.z ?? z }, theatre.ear); } };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
@@ -38,6 +113,10 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     const match = theatre.match, id = theatre.viewer, p = match.byId(id); if (!p) return;
     const g = p.guns[p.gun], s = g.stats, o = p.guns[1 - p.gun], teams = match.rules.teams, pose = theatre.actors.get(id)?.pose, camera = extra.camera, v = view;
     frames++; elapsed += dt; if (elapsed > .5) { fps = frames / elapsed; frames = elapsed = 0; }
+    v.chute = p.chute ? Math.max(0,Math.round(drop(p,match.world.collision))) : null;
+    v.finish = theatre.finish;
+    v.pings = radar.pings = theatre.activePings;
+    if (v.pings?.length) for (const ping of v.pings) projectPing(ping,camera,width,height,ping.screen);
     v.ride=p.ride; v.seat=p.seat; v.near=match.fleet.nearby(p);
     v.me = id; v.team = p.team; v.mode = match.directoryMode ?? match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.maxHp=p.maxHp??100; v.knife=p.knife; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
     v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.rtt = extra.ping; v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;

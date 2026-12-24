@@ -1,6 +1,35 @@
 import { CHAT, VOICE, cleanChat } from "../../../worker/fps-protocol.js";
 export { CHAT, VOICE };
 
+// Versioned, team-only quick callout. The room supplies the identity and
+// routes the message. No client-provided player id, label, HTML or lifetime.
+const prefix = "BZ1/";
+const isPingCall = text => typeof text === "string" && text.startsWith(prefix);
+const validPoint = p => ["move","vehicle","danger"].includes(p.kind) &&
+  [p.x,p.y,p.z].every(n => Number.isFinite(n) && Math.abs(n) <= 512);
+
+export function pingRelay(link, match, viewer, receive) {
+  if (!link?.subscribeComms || !link.sendChat || !match.rules.teams || (match.br && match.squadSize === 1)) return;
+  const unsubscribe = link.subscribeComms({ onChat({ channel, senderId, text }) {
+    if (channel !== CHAT.TEAM || !isPingCall(text) || senderId === viewer || match.finished) return;
+    const sender = match.byId(senderId), me = match.byId(viewer);
+    if (!sender || !me || sender.team !== me.team) return;
+    if (text === prefix+"clear") return receive(senderId, null);
+    const parts = /^BZ1\/(move|vehicle|danger)\/(-?\d{1,4})\/(-?\d{1,4})\/(-?\d{1,4})$/.exec(text);
+    if (!parts) return;
+    const [,kind,x,y,z] = parts, point = {kind,x:x/10,y:y/10,z:z/10};
+    if (validPoint(point)) receive(senderId, point);
+  } });
+  return {
+    send(p) {
+      if (p === null) return link.sendChat(prefix+"clear", CHAT.TEAM);
+      if (!validPoint(p)) return false;
+      return link.sendChat(prefix+p.kind+"/"+[p.x,p.y,p.z].map(n=>Math.round(n*10)).join("/"), CHAT.TEAM);
+    },
+    dispose: unsubscribe,
+  };
+}
+
 const noop=()=>{};
 const stopTracks=stream=>stream?.getTracks().forEach(track=>track.stop());
 

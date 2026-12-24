@@ -141,6 +141,14 @@ export function awardImpact(ctx,kind) {
   }
   return b;
 }
+// Short metallic UI hit (Sound), mono 16 kHz unsigned PCM. Embedded so
+// tactical cues work in a packed game without decoding or network access.
+function pingBuffer(ctx) {
+  const pcm = atob("gH+AgH9/gIB/f4CAf39/gIB/gICAf3+AgH9/gH+Af3+AgH9/gX+Af4F9gYB/fYKAfn9/hXmCgIF9gIJ/f31/gYB+foOAfX+Agn58goCCfn2AgYF7gn+Ee3+BgIF8g3+Ce4R/f32Dg31+f4KBfn+EgIF9hYGBfoOFfoGDhIF/g4SEgISFgoGDhICDhYOBg36AeYZ7hIB0hXeGdnWYaXxuio5pepFwhXlpdIyDdpd4k2CLeZRqeHmle4BrlJd1ZYKTdntsooeGZZyXf2OMk5tqjoundnmhk55kl5GrfX+Ik4uHfIqKkIGQlJSIeo6cloOGl5eQgZKQloSGkZSLfouPk3qKiJaAhI2QjX6JipeDgYKVi4CAkpCIeouVkIN4nIyPeIuXhYt4nImHfoyYhIKJlpJ8i4+Zg36OlpF2i5OUfnmXhop2jYyAhIKReYKClH55go2Jc4CHjnt6hIiGeX+Fh4B/hYGFeoZ/hXuChYB8foaDfHqEgn98f4KAfn1/gIB+fn5+gHx/fYF9fn9/fn1/gX5+foGAfH9+g3x+foKAeoB+hHt+gICBeYCAgH17g39+e36DfH56gn98fnyDfH98f4J6f3qDfXt+fYN5fnyBgHp+fYR8e3yAgnl8foJ9eX5+gXh9fYB8en5+fnh9foB6en99f3d+fX98en59f3l8fn58e358fnt+fH18fX18fX1+e318fnx8fnx9e359fHt8f3x8e399fHt9f318fH9+fHx9fn18fX59fXx+fn19fX59fX1+fn19fn5+fX1+fn18fn5+fX1/fn59fn9+fX1/fn59fX9+fX1/f359fX9+fX1/f359fn9+fX1/f359fn9+fX1/f35+foB+fn1/f35+fX9+f35+f35/fX9+f35+f35/foB+fn5/gH1/foB/fn5/gH5+foF/fn6AgH5/f4B/f3+Af39/f4B+f3+Af35/f4B/f39/gH9/f4B/f39/gH9/f4CAf39/gH9+f4CAf3+AgH9+gIB/f3+Af39/gIB/f3+Bf39/gIB+f3+Af39/gIB+f3+Af39/gIB/f3+Af39/f4B/f4CAf3+AgIB/f3+AgH9/gIB/f4CAgH5/gIB/f4CAf3+AgH9/f4B/f3+AgH9/gIB/f3+Af39/gIB/f3+Af39/f4B/gH9/f4B/f4B/gH9/f4B/f3+AgH9/gIB/f4CAf39/gH9/f4CAf3+AgIB/f4CAf3+AgH9/gIB/f3+Af39/f39/f39/f39/f39/f39/f39/f3+Af39/gIB/f4CAf3+AgH9/f4CAf3+AgH9/f4CAf3+AgH9/gICAf3+AgH9/gICAf4B/gH+Af3+Af4B/gH+Af39/gH9/gH9/f4B/f39/gH9/f4B/f3+AgH9/f4B/f3+AgH9/f4B/f3+Af3+AgIB/f4CAf3+AgIB/f3+Af39/gIB/f3+Af39/gICAf3+AgH9/gIB/f4CAf39/gIB/f4CAf39/gIB/f3+AgH9/gIB/f4CAf39/gIB/f4CAf39/gICAf4CAf3+AgH9/f4CAf4CAgH+AgICAgH+AgICAf4CAgH9/gIB/f4CAgH+AgICAf4CAgH+AgH9/gICAf3+AgH9/gIB/f3+AgIB/gICAgH+AgIB/gICAgH+AgIB/gICAf3+AgIB/gICAf3+AgIB/gICAf4CAgH+AgICAgICAgICAgICAgICAgICAgICAf4CAgH+AgIB/gICAgICAgICAf4CAgH9/gICAf4CAgH+AgICAgICAgH+AgICAf3+AgH9/gIB/f4CAgH9/gICAf3+AgH9/gICAf4CAgH+AgICAgICAgICAf4CAgH+AgIB/gICAf3+AgH9/gICAf4CAgH9/gICAf4CAgH+AgIB/gICAf4CAgIB/gICAgIB/gICAf4CAgIB/gICAf4CAgH+AgICAgICAgH+AgICAf4CAgH+AgICAf4CAgH+AgICAf4CAgH9/gICAf4CAgH+AgIB/gICAgH+AgIB/gICAgH+AgIB/f4CAgH9/gICAf4CAgH9/gICAf3+AgH9/gIB/f4CAgH+AgIB/gICAgICAgICAgICAgICAgICAgICAgIB/gICAgH+AgIB/gICAf4CAgH+AgIB/gICAf3+AgIB/f4CAgH+AgIB/f4CAgH+AgIB/gICAgH+AgICAf4CAgH+AgICAf4CAgH+AgICAgICAgICAgICAgH+AgIB/gICAf4CAgH+AgIB/gICAf4CAgIB/gICAf3+AgIB/gICAf4CAgICAgICAgICAgICAf4CAgH+AgICAf4CAgICAgICAgICAgICAgICAgICAgICAgIB/gICAf4CAgH+AgICAf4CAgH9/gICAf4CAgH+AgICAf4CAgH+AgICAgICAgIB/gICAf3+AgIB/gICAgICAgICAgICAgICAgIB/gICAf4CAgH+AgIB/gICAf4CAgIB/gICAgICAgIB/gICAgICAgICAgICAgICAgICAgICAgIB/gICAf4CAgH9/gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgH+AgICAgICAgH+AgIB/gICAf3+AgIB/gICAf4CAgIB/gICAf3+AgIB/gICAf4CAgH9/gICAf4CAgICAgICAgH+AgICAgICAgH+AgIB/gICAgICAgICAgICAgICAgICAgICAf4CAgH+AgICAf4CAgH+AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgH+AgICAgICAgICAgIB/gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA");
+  const buffer = ctx.createBuffer(1,pcm.length,16000), data = buffer.getChannelData(0);
+  for (let i=0;i<pcm.length;i++) data[i] = (pcm.charCodeAt(i)-128)/128;
+  return buffer;
+}
 const awards=["unlock","medal","rankup"];
 const empty = {};
 export function createSound({ settings = {}, music = true } = {}) {
@@ -213,6 +221,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       bank.setAmbience(!lobby); void bank.preload();
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = load().catch(() => {});
+      buffers.set("ping",pingBuffer(ctx));
       for (const kind of awards) buffers.set(kind,awardImpact(ctx,kind));
       for (const kind of ["chute","touchdown","crunch","lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
         buffers.set(kind,bake(ctx,cues[kind]));
@@ -297,6 +306,12 @@ export function createSound({ settings = {}, music = true } = {}) {
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
   function ui(kind) {
+    if (kind==="move" || kind==="vehicle") return play("ping",empty,.82,0,kind==="move"?1.14:1.26);
+    if (kind==="danger") {
+      play("ping",empty,.84,0,.92);
+      return play("ping",empty,.78,.115,1.08);
+    }
+    if (/^chain[2-6]$/.test(kind)) return play("ping",empty,.59,.07,.9+.09*Number(kind[5]));
     if (awards.includes(kind) && bank?.playAward(kind)) return;   // the baked impact covers offline play and the first seconds
     play(awards.includes(kind) || Object.hasOwn(cues,kind) ? kind : "click");
   }
