@@ -100,9 +100,13 @@ Spire District uses the kits and surfaces credited in the table below. The apart
 
 Both arenas use 2K [Poly Haven](https://polyhaven.com/license) CC0 1.0 surfaces, skies and vegetation (`asphalt_pit_lane`, `cracked_concrete_02`, `concrete_wall_006`, `dirty_concrete`, `rusty_metal_02`, `rusty_corrugated_iron`, `brown_mud_leaves_01`, `pine_bark`, `cliff_side`, `evening_road_01_puresky`, `shanghai_bund`, `grass_medium_01`, `pine_sapling_small`, `pine_tree_01`, `fir_tree_01`, `jacaranda_tree`, `fern_02`, `namaqualand_boulder_03`, `metal_plate_02`), ambientCG CC0 facades (`Facade021A`–`025A`), and 11 artist-made [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) Sketchfab models from the Objaverse archive: *Future Brutalism* (Vishchun), *Cyberpunk building test* (ul1tka), *Game Ready Japanese Small Vertical Neon Sign* (Alex Bes), *Neon Signs Billboard Japanese Vaporwave Shibuya* (Diego T. Yamaguchi / freshlybaked), *Cyberpunk WallComputer* (ribot02), *noodle box vending machine* (thekillinggmoon), *Sci-Fi Tower* (Jonathan), *Traffic Lights (Street Assets Vol. 02)* (Alt), *Cyberpunk Desk* (Cisco), *Dumpster (CyberPunk) Game Assets* (EXHALE), and *Dirty car* (3D Error 404). Full source links and Sketchfab UIDs are listed in [public/blockzero/maps/EXTRA_MAPS_CREDITS.md](public/blockzero/maps/EXTRA_MAPS_CREDITS.md).
 
-### Block Zero · Harbor Ship Landmark
+### Block Zero · Harbor Ship Landmark & Drivable Vehicles
 
 The Thousand Sunny ocean landmark (`public/blockzero/tex/sunny.glb`) floating off Verdant Nexus Solar Harbor, Neo Rebirth Harbor and Coastal Meridian is adapted from *Thusand Sunny* by [hobianimasi](https://sketchfab.com/hobianimasi) (`be2b9a66969a4dc694c7cc1628d64009`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) via the Objaverse archive, repacked with meshopt, graded maritime PBR and deck lanterns by `scripts/blockzero/sunny_ship.py`.
+
+The drivable vehicles (`public/blockzero/tex/vehicles.glb`) are adapted via `scripts/blockzero/vehicles_objaverse.py` from Objaverse Sketchfab models:
+- *(FREE) Lamborghini Terzo Millennio* by [Lambo_SC04](https://sketchfab.com/Lambo_SC04) (`7ad3dffa9d344c3c978eafcc220cb709`, [CC-BY-NC-4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
+- *Hind Attack Helicopter* by [Ashley Aslett](https://sketchfab.com/AshleyAslett) (`bb65bdfde2c54007a52dfbe1d91d930d`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 ### Block Zero · Canyon Outpost and Coastal Meridian
 
