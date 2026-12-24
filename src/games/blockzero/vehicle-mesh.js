@@ -8,6 +8,110 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at
 /** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
 export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
 const cyan=[5,.04,.02], amber=[5,1.3,.05], red=[5,.06,.015], white=[3.5,4,4.5];
+
+// The streamed hulls are sculpted by artists, one mesh per paint. Before the first theatre shows them they are
+// fitted once, in place, so that the cache still owns and frees everything:
+//  · tyres, glowing rings and hub caps move from the body to their wheel, or only the bare rim would turn;
+//  · every plain paint moves into one small swatch, which draws forty meshes as one with the same colours;
+//  · the rotors learn where their mast stands. The middle of a five-blade disc's box is not its axle.
+const CORNERS=["fl","fr","rl","rr"], ROLLS=/^(Tire|Tire\.001|Lumire_Orange|Material\.044|Material\.049|material)$/;
+/** How much brighter than their paint the lamps are, so that they pass the bloom threshold like the neon around them. */
+const GLOW={Lumire_Orange:2.6,Lumire_rouge:3.6,"Material.041":3.2,Lumire_blanche:4.4}, PEAK=4.4, LIFT=2.9;
+/** Centre [a,b] of the smallest circle around the points [a,b][]. For blades of one length that is the axle. */
+export function axle(points) {
+  let a=0,b=0;
+  for (const p of points) { a+=p[0]/points.length; b+=p[1]/points.length; }
+  for (let i=0,step=.5;i<700;i++,step*=.982) {
+    let far=-1,to=points[0];
+    for (const p of points) { const d=(p[0]-a)**2+(p[1]-b)**2; if (d>far) { far=d; to=p; } }
+    a+=(to[0]-a)*step; b+=(to[1]-b)*step;
+  }
+  return [a,b];
+}
+function fitRotor(art,name,tail) {
+  const disc=art.getObjectByName(name), p=new T.Vector3(), all=[];
+  if (!disc) return;
+  disc.traverse(o=>{ const at=o.geometry?.attributes.position; for (let i=0;i<at?.count;i++) { p.fromBufferAttribute(at,i).applyMatrix4(o.matrixWorld); all.push(tail?[p.y,p.z,p.x]:[p.x,p.z,p.y]); } });
+  const box=new T.Box3().setFromObject(disc).getCenter(new T.Vector3()), [u,w]=tail?[box.y,box.z]:[box.x,box.z];
+  const reach=q=>Math.hypot(q[0]-u,q[1]-w), most=all.reduce((m,q)=>Math.max(m,reach(q)),0), rim=all.filter(q=>reach(q)>most*.5), [a,b]=axle(rim);
+  // The plane through the blade tips, height = level + sa·a + sb·b. Its normal is the mast.
+  const radius=rim.reduce((m,q)=>Math.max(m,Math.hypot(q[0]-a,q[1]-b)),0);
+  let aa=0,ab=0,bb=0,ah=0,bh=0,h=0,n=0;
+  const tips=rim.filter(q=>Math.hypot(q[0]-a,q[1]-b)>radius*.97);
+  for (const q of tips) h+=q[2]/tips.length;
+  for (const q of tips) { const x=q[0]-a,y=q[1]-b,z=q[2]-h; aa+=x*x; ab+=x*y; bb+=y*y; ah+=x*z; bh+=y*z; n++; }
+  const det=aa*bb-ab*ab, sa=n&&det?(ah*bb-bh*ab)/det:0, sb=n&&det?(bh*aa-ah*ab)/det:0;
+  disc.userData.hub=tail?[box.x,a,b]:[a,h,b];
+  disc.userData.mast=tail?[1,-sa,-sb]:[-sa,1,-sb];
+}
+function fitArt(art) {
+  const body=art.getObjectByName("rover_body");
+  if (art.userData.fitted) return;
+  art.userData.fitted=true; art.updateMatrixWorld(true);
+  if (!body || body.isMesh) return;   // earlier hulls were modelled around the pivots of the game
+  fitRotor(art,"heli_rotor_main",false); fitRotor(art,"heli_rotor_tail",true);
+  const p=new T.Vector3(), parts=[], hubs={}, corner=(x,z)=>(z<0?"f":"r")+(x<0?"l":"r");
+  for (const name of ["body",...CORNERS]) (name==="body"?body:art.getObjectByName("rover_wheel_"+name)).traverse(o=>{
+    if (!o.isMesh) return;
+    const at=o.geometry.attributes.position, xyz=new Float32Array(at.count*3);
+    for (let i=0;i<at.count;i++) p.fromBufferAttribute(at,i).applyMatrix4(o.matrixWorld).toArray(xyz,i*3);
+    parts.push({name,mesh:o,xyz,index:o.geometry.index?.array ?? Array.from({length:at.count},(_,i)=>i)});
+    if (/^Tire/.test(o.material.name)) for (let i=0;i<xyz.length;i+=3) (hubs[corner(xyz[i],xyz[i+2])]??=new T.Box3()).expandByPoint(p.fromArray(xyz,i));
+  });
+  if (CORNERS.some(c=>!hubs[c])) return;
+  const paints=[...new Set(parts.map(q=>q.mesh.material))], plain=m=>m.isMeshStandardMaterial && !m.transparent && !["map","normalMap","roughnessMap","metalnessMap","emissiveMap","aoMap","alphaMap"].some(k=>m[k]);
+  const swatches=paints.filter(plain), base=[],orm=[],lamp=[], ink=new T.Color(), byte=n=>Math.round(clamp(n,0,1)*255);
+  for (const m of swatches) {
+    // The shell is bare metal of barely 7% reflectance, black at night whatever it mirrors. Graphite, a little less
+    // metallic so that the light of the sky counts too, stays matte and dark but shows its panels.
+    const shell=m.metalness>.9 && m.color.r>.03 && m.color.r<.12;
+    ink.copy(m.color); if (shell) ink.multiplyScalar(LIFT);
+    ink.convertLinearToSRGB(); base.push(byte(ink.r),byte(ink.g),byte(ink.b),255);
+    orm.push(255,byte(m.roughness),byte(m.metalness*(shell?.8:1)),255);
+    ink.copy(m.emissive).multiplyScalar(m.emissiveIntensity*(GLOW[m.name]??1)/PEAK).convertLinearToSRGB(); lamp.push(byte(ink.r),byte(ink.g),byte(ink.b),255);
+  }
+  const strip=(data,space)=>{ const t=new T.DataTexture(new Uint8Array(data),swatches.length,1); if (space) t.colorSpace=space; t.needsUpdate=true; return t; };
+  const surface=strip(orm), paint=new T.MeshStandardMaterial({name:"rover_paint",map:strip(base,T.SRGBColorSpace),roughnessMap:surface,metalnessMap:surface,
+    emissiveMap:strip(lamp,T.SRGBColorSpace),emissive:0xffffff,emissiveIntensity:PEAK,roughness:1,metalness:1,side:T.DoubleSide});
+  const batches=new Map(), n=new T.Vector3(), turn=new T.Matrix3();
+  for (const {name,mesh,xyz,index} of parts) {
+    const {normal,uv}=mesh.geometry.attributes, m=mesh.material, slot=swatches.indexOf(m), rolls=name==="body" && ROLLS.test(m.name), made=new Map();
+    turn.getNormalMatrix(mesh.matrixWorld);
+    for (let t=0;t<index.length;t+=3) {
+      let home=name;
+      if (rolls) {
+        const c=corner(xyz[index[t]*3],xyz[index[t]*3+2]), b=hubs[c], y=(b.min.y+b.max.y)/2, z=(b.min.z+b.max.z)/2, r=(b.max.y-b.min.y)/2*1.09, inside=k=>{
+          const i=index[t+k]*3; return Math.hypot(xyz[i+1]-y,xyz[i+2]-z)<r && xyz[i]>b.min.x-.12 && xyz[i]<b.max.x+.12; };
+        if (inside(0) && inside(1) && inside(2)) home=c;
+      }
+      const key=home+(slot<0?m.uuid:""); let batch=batches.get(key);
+      if (!batch) batches.set(key,batch={home,material:slot<0?m:paint,position:[],normal:[],uv:[],index:[]});
+      for (let k=0;k<3;k++) {
+        const i=index[t+k], id=home+i; let to=made.get(id);
+        if (to===undefined) {
+          made.set(id,to=batch.position.length/3); batch.position.push(xyz[i*3],xyz[i*3+1],xyz[i*3+2]);
+          if (normal) n.fromBufferAttribute(normal,i).applyMatrix3(turn).normalize(); else n.set(0,1,0);
+          batch.normal.push(n.x,n.y,n.z); batch.uv.push(slot<0?uv?.getX(i)??0:(slot+.5)/swatches.length,slot<0?uv?.getY(i)??0:.5);
+        }
+        batch.index.push(to);
+      }
+    }
+  }
+  const nodes={};
+  for (const name of ["body",...CORNERS]) {
+    const old=name==="body"?body:art.getObjectByName("rover_wheel_"+name), node=nodes[name]=new T.Group();
+    node.name=old.name; old.parent.add(node); old.removeFromParent();
+    if (hubs[name]) node.userData.hub=hubs[name].getCenter(new T.Vector3()).toArray();
+  }
+  for (const {home,material,position,normal,uv,index} of batches.values()) {
+    const g=new T.BufferGeometry(); g.setIndex(index);
+    for (const [key,list,size] of [["position",position,3],["normal",normal,3],["uv",uv,2]]) g.setAttribute(key,new T.BufferAttribute(new Float32Array(list),size));
+    const mesh=new T.Mesh(g,material); mesh.name=nodes[home].name+"_"+(material.name||"art"); nodes[home].add(mesh);
+  }
+  art.updateMatrixWorld(true);
+}
+/** Reflections of the hulls, a little above the walls around them: dark carbon and olive drab have little else to show at night. */
+export const SHINE={rover:1.35,heli:1.2};
 export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment});
   const light=new T.MeshBasicMaterial({vertexColors:true});
@@ -77,15 +181,34 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   const plume=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,2,1),
     transparent:true,opacity:.68,blending:T.AdditiveBlending,depthWrite:false});
   owned.push(diode,plume);
+  if (vehicles) fitArt(vehicles);
+  // Each theatre wears its own copy of the paint, bound to the sky of its own map. The textures stay shared.
+  const coats=new Map();
+  function coat(m,shine) {
+    if (!m.isMeshStandardMaterial) return m;
+    let own=coats.get(m);
+    if (!own) {
+      coats.set(m,own=m.clone());
+      if (environment) { own.envMap=environment; own.envMapIntensity=shine; }
+      own.needsUpdate=true;
+    }
+    return own;
+  }
   function mount(parent,name,x=0,y=0,z=0,material) {
-    const joint=new T.Group(), mesh=vehicles.getObjectByName(name).clone();
+    const joint=new T.Group(), art=vehicles.getObjectByName(name), mesh=art.clone(), shine=SHINE[name.startsWith("heli")?"heli":"rover"];
     joint.position.set(x,y,z); mesh.position.sub(joint.position);
     mesh.traverse(o=>{
       if (!o.isMesh) return;
       if (material) o.material=material;
-      else o.receiveShadow=true;
+      else { o.receiveShadow=true; o.material=coat(o.material,shine); }
     });
     mesh.matrixAutoUpdate=false; mesh.updateMatrix();
+    // Spin about the mast itself. It leans by half a degree, enough to make the tips of an eight-metre disc wobble.
+    if (art.userData.mast) {
+      const lean=new T.Quaternion().setFromUnitVectors(new T.Vector3(...(name.endsWith("tail")?[1,0,0]:[0,1,0])),new T.Vector3(...art.userData.mast).normalize());
+      const mast=new T.Group(); mast.position.copy(joint.position); mast.quaternion.copy(lean); parent.add(mast); parent=mast;
+      joint.position.set(0,0,0); mesh.matrix.premultiply(new T.Matrix4().makeRotationFromQuaternion(lean.invert()));
+    }
     joint.add(mesh); parent.add(joint);
     return joint;
   }
@@ -93,6 +216,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   function pivotOf(name,dx,dy,dz) {
     const obj=vehicles.getObjectByName(name);
     if (!obj) return [dx,dy,dz];
+    if (obj.userData.hub) return obj.userData.hub;
     pivotBox.setFromObject(obj);
     if (pivotBox.isEmpty()) return [dx,dy,dz];
     pivotBox.getCenter(mid);
@@ -182,7 +306,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     const np=pivotOf("rover_nitro",0,.491,2.12);
     if (rim?.isMesh) {
       // Single-mesh wheel fast path: share one InstancedMesh across all four axles.
-      const tyres=new T.InstancedMesh(rim.geometry,rim.material,4);
+      const tyres=new T.InstancedMesh(rim.geometry,coat(rim.material,SHINE.rover),4);
       tyres.instanceMatrix.setUsage(T.DynamicDrawUsage); tyres.receiveShadow=true;
       tyres.boundingSphere=new T.Sphere(new T.Vector3(0,.45,0),2.5);
       tyres.matrixAutoUpdate=false; root.add(tyres); owned.push(tyres);
@@ -236,7 +360,10 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     }
     const alarm=new T.Mesh(new T.CapsuleGeometry(.048,1.02,3,10).rotateZ(half),new T.MeshBasicMaterial({color:0}));
     alarm.position.set(0,air?2.294:1.668,air?-1.1:.096); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
-    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
+    // The artists' hulls sit lower than the first ones: seat the alarm on the roof and let a hit smoke from the engine deck.
+    const low=vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=low?(air?1.25:.8):1.8;
+    if (low) { alarm.position.y=air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
+    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -291,7 +418,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
         shell.rotation.set(v.pitch,0,v.roll);
         const s=Math.sin(v.yaw),c=Math.cos(v.yaw);
         // The bicycle model: the angle the front wheels need for this turn at this speed.
-        const angle=Math.abs(v.speed)>.6?clamp(Math.atan(2.54*m.rate/v.speed)*1.5,-.55,.55):0;
+        const angle=Math.abs(v.speed)>.6?clamp(Math.atan(2.54*m.rate/v.speed)*1.5,-m.lock,m.lock):0;
         m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
         let rise=0,bank=0;
         let index=0;
@@ -313,8 +440,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
         m.power+=((v.boost?1:0)-m.power)*ease;
         flare.visible=m.power>.04; flare.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
       }
-      if (every(m,"smoke",hurt && 4+hurt*4,dt)) fx.engine(v.x,v.y+1.8,v.z);
-      if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+1.5,v.z+(Math.random()-.5)*1.4,0,1,0,.6);
+      if (every(m,"smoke",hurt && 4+hurt*4,dt)) fx.engine(v.x,v.y+m.deck,v.z);
+      if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+m.deck-.3,v.z+(Math.random()-.5)*1.4,0,1,0,.6);
       alarm.visible=hurt>1;
       if (hurt>1) alarm.material.color.setRGB(.4+4.8*(.5+.5*Math.sin(time*9)),.02,.01);
     }
@@ -323,7 +450,10 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
     pad?.removeFromParent();
     scene.remove(chutes);
     models.forEach(m=>{ scene.remove(m.root); if (m.wash) scene.remove(m.wash); });
+    // The cached art must not keep the sky of a map that is gone.
+    for (const m of coats.values()) { m.envMap=null; m.dispose(); }
+    coats.clear();
     for (const item of [...owned,metal,light]) item.dispose();
   }
-  return {update,dispose,models,chutes};
+  return {update,dispose,models,chutes,coats};
 }
