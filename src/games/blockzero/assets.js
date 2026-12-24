@@ -7,10 +7,15 @@ import { armOf } from "./arms.js";
 import { launcherModel } from "./ordnance.js";
 
 const pack = {};
-let anisotropy=1;
+let anisotropy=1, graphics="auto";
+export function setTextureTier(renderer, tier) {
+  graphics = tier;
+  const limit = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
+  anisotropy = Math.max(1, Math.min(limit, tier === "low" ? 2 : tier === "medium" ? 4 : 8));
+}
 export function textureQuality(renderer,...sources) {
   if (!renderer?.capabilities?.getMaxAnisotropy) return;
-  anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());
+  setTextureTier(renderer, graphics);
   for (const source of sources) {
     if (source?.isTexture) filter(source);
     else source?.traverse?.(m=>{
@@ -34,19 +39,38 @@ let art, rest = null;
 const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, document.baseURI).href;
 export const fileUrl = file;
 const loads = new Map();
-const once = (key, make) => { if (!loads.has(key)) loads.set(key, make().catch(error => { loads.delete(key); throw error; })); return loads.get(key); };
+const once = (key, make) => {
+  if (!loads.has(key)) {
+    const job = make().catch(error => { if (loads.get(key) === job) loads.delete(key); throw error; });
+    loads.set(key, job);
+  }
+  return loads.get(key);
+};
+// A depot rematch and a harbour can hold the same decoded atlas. Keep it in
+// both map bundles for the VRAM cache's shared-resource traversal.
+const owners = new Map();
+function atlas(id, name) {
+  const path = "tex/" + name + ".glb";
+  if (!owners.has(path)) owners.set(path, new Set());
+  owners.get(path).add(id);
+  return glb(path);
+}
 export function forgetMapArt(id) {
-  for (const k of [...loads.keys()])
-    if (k.startsWith("maps/" + id + "/") || k.startsWith("tex/" + id)) loads.delete(k);
+  for (const [path, maps] of owners) {
+    if (maps.delete(id) && !maps.size) { owners.delete(path); loads.delete(path); }
+  }
+  for (const k of loads.keys())
+    if (k.startsWith("maps/" + id + "/") || k === "tex/" + id + "-clouds.webp") loads.delete(k);
 }
 // Limit decoded texture memory on phones and Low. Cloned glTF materials
 // share image sources, so downsample each source just once before upload.
 let compact = false;
-export function setArtBudget(graphics = "auto") {
-  const next = graphics === "low" || graphics === "auto" && matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+export function setArtBudget(tier = "auto") {
+  const next = tier === "low" || tier === "auto" && matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+  graphics = next ? "low" : tier;
   if (next === compact) return false;
   compact = next;
-  loads.clear(); rest = null;
+  owners.clear(); loads.clear(); rest = null;
   return true;
 }
 async function resizeSource(source, limit) {
@@ -91,15 +115,17 @@ export async function loadMapArt(id, manifest) {
   const ownSky = id==="spiredistrict" || manifest.detail;
   const [scene, lightmap, dome, probe, props, shade] = await Promise.all([
     glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
-    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, glb("tex/"+id+".glb"),
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, atlas(id,id),
     manifest.files.shade ? picture(at+manifest.files.shade,false,false) : null,
   ]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   // These closures only start fetching when the first playable frame is submitted.
-  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade,
-    scenery: id==="testsite" || manifest.detail ? () => glb("tex/"+id+"-detail.glb") : null,
+  const dressing = {};
+  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade, dressing,
+    loadDressing: async name => dressing[name] ??= await atlas(id,name),
+    scenery: id==="testsite" || manifest.detail ? () => atlas(id,id+"-detail") : null,
     clouds: ownSky ? null : () => picture("tex/"+id+"-clouds.webp",true),
-    vista: ownSky ? null : () => Promise.all([glb("tex/outskirts.glb"), id==="skydeck" ?
+    vista: ownSky ? null : () => Promise.all([atlas(id,"outskirts"), id==="skydeck" ?
       Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null]),
   };
 }

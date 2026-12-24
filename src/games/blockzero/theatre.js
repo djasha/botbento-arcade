@@ -144,12 +144,14 @@ export function supplyView(scene,environment=null) {
   }};
 }
 
-import { textureQuality } from "./assets.js";
+import { setTextureTier, textureQuality } from "./assets.js";
 export function createTheatre({ stage, world, art = null, pack = null, settings = {}, lighting, high = true, reducedMotion = false }) {
   const { scene, camera, renderer } = stage, { manifest, collision } = world, rig = lightRig(), live = Boolean(renderer?.getContext);
   const before = { fov: camera.fov, near: camera.near, far: camera.far, order: camera.rotation.order };
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
-  const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
+  const tier = !high ? "low" : settings.graphics ?? "auto";
+  setTextureTier(renderer, tier);
+  const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, tier, shadows: settings.shadows !== false });
   const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
