@@ -6,7 +6,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { addSkyline } from "./skyline.js";
 import { detailQueue } from "../../art.js";
 import { dressLevel, dressingPlan, instanceDressing } from "./dressing.js";
-import { textureQuality } from "./assets.js";
+import { fileUrl, textureQuality } from "./assets.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
@@ -72,17 +72,18 @@ function reliefTexture() {
 
 // The ground and upper storey share one two-channel footprint map. Rasterise
 // the yawed boxes once. The light bake handles smaller, non-solid details.
+const CONTACT = .72; // metres of shade around the foot of a solid
 function contactTexture(manifest) {
   const w = 1088, h = 736, pixels = new Uint8Array(w*h*2);
   for (const [x,y,z,a,b,c,yaw,,mat] of manifest.colliders) {
     const floor = y - b >= 2.8 ? (manifest.deckHeight ?? 3.2) : 0;
     if (mat === MAT.clip || y + b < floor + .14 || Math.abs(y - b - floor) > .14) continue;
-    const co = Math.cos(yaw), si = Math.sin(yaw), rx = (Math.abs(a*co)+Math.abs(c*si)+.5)*16, rz = (Math.abs(a*si)+Math.abs(c*co)+.5)*16;
+    const co = Math.cos(yaw), si = Math.sin(yaw), rx = (Math.abs(a*co)+Math.abs(c*si)+CONTACT)*16, rz = (Math.abs(a*si)+Math.abs(c*co)+CONTACT)*16;
     const u = x*16+w/2, v = z*16+h/2;
     for (let j = Math.max(0,Math.floor(v-rz)); j < Math.min(h,v+rz); j++) for (let i = Math.max(0,Math.floor(u-rx)); i < Math.min(w,u+rx); i++) {
       const dx = (i+.5-u)/16, dz = (j+.5-v)/16;
       const du = Math.max(0,Math.abs(dx*co-dz*si)-a), dv = Math.max(0,Math.abs(dx*si+dz*co)-c);
-      const s = Math.max(0,1-Math.sqrt(du*du+dv*dv)*2), k = (j*w+i)*2 + (floor ? 1 : 0);
+      const s = Math.max(0,1-Math.sqrt(du*du+dv*dv)/CONTACT), k = (j*w+i)*2 + (floor ? 1 : 0);
       // A narrow contact core with a softer penumbra under the sill.
       pixels[k] = Math.max(pixels[k],(mat === MAT.fabric ? 149 : 227)*s*s*(.51+.49*s*s));
     }
@@ -91,6 +92,133 @@ function contactTexture(manifest) {
   t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
   return t;
 }
+
+// Two scanned Poly Haven surfaces (CC0) give walls and slabs their close-up
+// relief: Concrete Wall 006 and Red Brick 03. The normal map is
+// centred so a tile never leans. In the second file red is ambient occlusion
+// and green is roughness. They stream after the first frame; until then, and
+// in the standalone HTML, uScanMix is zero and the procedural relief stands alone.
+const SCAN_FILES = {
+  concrete: ["detail_concrete_nor", "detail_concrete_rough"],
+  masonry: ["detail_masonry_nor", "detail_masonry_rough"],
+};
+// Tiles per metre, normal strength, cavity strength and the distance it fades out at.
+// Masonry only lies on upright faces, so sand and floors never show courses.
+const KIT_SCANS = {
+  concrete: ["concrete", .5, .95, .36, 30], paving: ["concrete", .5, .8, .32, 26],
+  asphalt: ["concrete", .8, .9, .3, 22], patio: ["concrete", .7, .5, .24, 20],
+  stucco: ["masonry", 1, .8, .4, 46], siding: ["masonry", 1, .3, .2, 26],
+  sand: ["masonry", 1, .7, .34, 26], print: ["masonry", 1, .42, .24, 26],
+};
+// Road, paver, ashlar and Spire brick kits already show their own courses. A second
+// bond over them would read as a mistake, so they take the grit alone, and the
+// brick finds its mortar in its own roughness map (see `joints`).
+const REGION_SCANS = {
+  road: ["concrete", .8, .8, .28, 24], wet: ["concrete", .6, .55, .24, 22], pavers: ["concrete", .7, .6, .26, 24],
+  stone: ["concrete", .5, .8, .32, 30], limestone: ["concrete", .5, .75, .3, 30],
+  wall: ["masonry", 1, .85, .4, 46], brick: ["concrete", .8, .5, .2, 24],
+};
+const scanOf = (name, kit) => (kit ? KIT_SCANS : REGION_SCANS)[name];
+
+const decoded = new Map();
+/** Decoded once per page and kept for rematches. A failed file is asked for again by the next map. */
+function loadScan(name) {
+  if (!decoded.has(name)) {
+    const job = new THREE.TextureLoader().loadAsync(fileUrl("tex/" + name + ".webp")).then(async t => { await t.image.decode?.(); return t; });
+    decoded.set(name, job);
+    job.catch(() => { if (decoded.get(name) === job) decoded.delete(name); });
+  }
+  return decoded.get(name);
+}
+/** The scan uniforms of one map view. `stream(load, apply)` queues a file for after the first frame. */
+export function surfaceScans(renderer, load = loadScan) {
+  const mix = new THREE.Vector2(), goal = new THREE.Vector2(), held = [];
+  const uniforms = { uScanMix: { value: mix }, uConcreteNor: { value: null }, uConcreteArm: { value: null }, uMasonryNor: { value: null }, uMasonryArm: { value: null } };
+  return {
+    uniforms,
+    request(families, stream) {
+      for (const family of families) {
+        const name = family === "masonry" ? "uMasonry" : "uConcrete", pair = [uniforms[name + "Nor"], uniforms[name + "Arm"]];
+        SCAN_FILES[family].forEach((file, i) => stream(() => load(file), source => {
+          const t = source.clone();
+          t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.needsUpdate = true;
+          textureQuality(renderer, t);
+          // One upload per frame. The surface changes only when both halves are on the card.
+          renderer?.initTexture?.(t);
+          held.push(t); pair[i].value = t;
+          if (pair[0].value && pair[1].value) goal[family === "masonry" ? "y" : "x"] = 1;
+        }));
+      }
+    },
+    /** Eases a finished pair in over most of a second. No program changes, so nothing compiles. */
+    update(dt) {
+      if (mix.x < goal.x) mix.x = Math.min(goal.x, mix.x + dt * 1.5);
+      if (mix.y < goal.y) mix.y = Math.min(goal.y, mix.y + dt * 1.5);
+    },
+    dispose() {
+      for (const t of held) t.dispose();
+      held.length = 0; mix.set(0, 0); goal.set(0, 0);
+      for (const key in uniforms) if (key !== "uScanMix") uniforms[key].value = null;
+    },
+  };
+}
+
+const scanPars = ([family]) => family === "masonry" ? "uniform sampler2D uMasonryNor,uMasonryArm;uniform vec2 uScanMix;\n" : "uniform sampler2D uConcreteNor,uConcreteArm;uniform vec2 uScanMix;\n";
+/**
+ * Reads the scan on the dominant world plane. Explicit gradients keep the seam between
+ * planes and the distance test free of mip errors. Every row of tiles is shifted by its
+ * own amount, cut along a pour line or a bed joint, so no stain repeats in a grid, and
+ * slow `noise` lets the finish cover the relief here and there. Leaves the world-space
+ * `scanSlope`, and `scanOpen`: 1 on open faces, lower inside a pore or joint.
+ */
+function scanSurface([family, scale, depth, cavity, far], wn, noise) {
+  const masonry = family === "masonry", name = masonry ? "uMasonry" : "uConcrete", on = "uScanMix." + (masonry ? "y" : "x"), k = scale.toFixed(2);
+  return `
+    vec3 scanSlope=vec3(0.);
+    float scanOpen=1.;
+    if(${on}>0.){
+      vec3 scanRay=-vViewPosition*mat3(viewMatrix), scanAxis=abs(${wn});
+      vec3 scanDx=dFdx(scanRay)*${k}, scanDy=dFdy(scanRay)*${k}, scanAt=(cameraPosition+scanRay)*${k};
+      float scanFade=${on}*(1.-smoothstep(${(far * .45).toFixed(1)},${far.toFixed(1)},length(scanRay)))${masonry ? "*(1.-smoothstep(.4,.7,scanAxis.y))" : ""};
+      scanFade*=${masonry ? ".45+.55" : ".6+.4"}*smoothstep(-.17,.09,${noise});
+      if(scanFade>.004){
+        bool scanTop=scanAxis.y>.6, scanSide=scanAxis.x>scanAxis.z;
+        vec2 scanUv=scanTop?scanAt.xz:vec2(scanSide?scanAt.z:scanAt.x,-scanAt.y);
+        vec2 scanUvx=scanTop?scanDx.xz:vec2(scanSide?scanDx.z:scanDx.x,-scanDx.y);
+        vec2 scanUvy=scanTop?scanDy.xz:vec2(scanSide?scanDy.z:scanDy.x,-scanDy.y);
+        scanUv.x+=fract(sin(floor(scanUv.y${masonry ? "-.0151" : ""})*12.9898)*43.7585);
+        vec3 scanN=textureGrad(${name}Nor,scanUv,scanUvx,scanUvy).xyz*2.-1.;
+        vec2 scanArm=textureGrad(${name}Arm,scanUv,scanUvx,scanUvy).rg;
+        vec2 scanTilt=scanN.xy/max(.4,scanN.z)*(${depth.toFixed(3)}*scanFade);
+        scanSlope=scanTop?vec3(scanTilt.x,0.,-scanTilt.y):scanSide?vec3(0.,scanTilt.y,scanTilt.x):vec3(scanTilt,0.);
+        float scanPit=1.-smoothstep(${masonry ? ".48,.80" : ".50,.70"},scanArm.r);
+        float scanWorn=smoothstep(${masonry ? ".82,.90" : ".74,.84"},scanArm.r);
+        scanOpen=1.-${masonry ? ".62" : ".5"}*scanPit*scanFade;
+        diffuseColor.rgb*=1.+scanFade*(.05+.07*scanWorn-${cavity.toFixed(3)}*scanPit);
+        // Dust sits in the pits, the raised faces are rubbed smooth. Relief that a
+        // mip has averaged away comes back as roughness, so it doesn't sparkle.
+        roughnessFactor=clamp(roughnessFactor+scanFade*(1.6*(scanArm.g-${masonry ? ".532" : ".772"})+.24*scanPit-.13*scanWorn+.45*max(0.,.96-length(scanN))),.055,1.);
+      }
+    }`;
+}
+// A joint is lit fully only by a sun that reaches into it, and gets less of the sky.
+const scanLight = sun => `#include <aomap_fragment>
+  if(scanOpen<1.){
+    float scanLit=${sun ? ".24+.76*clamp(abs(dot(normal,(viewMatrix*vec4(uSunDir,0.)).xyz))+2.*scanOpen*scanOpen-1.,0.,1.)" : ".45+.55*scanOpen"};
+    reflectedLight.directDiffuse*=scanLit; reflectedLight.directSpecular*=scanLit;
+    reflectedLight.indirectDiffuse*=.5+.5*scanOpen; reflectedLight.indirectSpecular*=.25+.75*scanOpen*scanOpen;
+  }`;
+// Rising damp on the lowest 90 cm of a wall, a dark line where it meets the
+// ground, and pale dust on ledges. `broad` and `fine` are noise around zero.
+const weathered = (at, wn, broad, fine, strength) => `
+    float standing=1.-smoothstep(.3,.7,abs(${wn}.y));
+    float rising=standing*(1.-smoothstep(.0,.9,max(0.,${at}.y)+.62*${broad}+.17*${fine}));
+    float footing=standing*(1.-smoothstep(.0,.13,abs(${at}.y)));
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.70,.69,.63),rising*${strength})*(1.-.3*footing);
+    roughnessFactor=mix(roughnessFactor,max(.42,roughnessFactor*.74),rising*.6);
+    float settled=smoothstep(.74,.96,${wn}.y)*smoothstep(.14,.36,${at}.y)*smoothstep(-.16,.2,${broad}+.45*${fine});
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.34,.265),.2*settled);
+    roughnessFactor=mix(roughnessFactor,.96,.45*settled);`;
 
 const GROUND = new Set(["asphalt", "sand", "grass", "paving", "concrete", "patio", "laminate", "herring", "tile", "print"]);
 const RELIEF = {
@@ -103,7 +231,7 @@ const RELIEF = {
   patio: [2.6,2.6,.31,.4], tile: [3,3,.2,.18],
 };
 
-function finishSurface(m, key, v, f, industrial) {
+function finishSurface(m, key, v, f, industrial, scan) {
   const [u, w, contrast, depth] = RELIEF[key];
   const wood = key === "planks" || key === "oak", siding = key === "siding", metal = key === "paint";
   const panel = wood || siding || metal, ground = GROUND.has(key);
@@ -112,7 +240,7 @@ function finishSurface(m, key, v, f, industrial) {
       vec2 offsetUV=(${metal ? "uv" : "uv2"}-.5)*72.;
       board=vec4(offsetUV,abs(offsetUV));`);
   }
-  f = "uniform sampler2D uRelief,uContact;\n" + (panel ? "varying vec4 board;\n" : "") + f;
+  f = "uniform sampler2D uRelief,uContact;\n" + (scan ? scanPars(scan) : "") + (panel ? "varying vec4 board;\n" : "") + f;
   f = f.replace("#include <normal_fragment_begin>", /* glsl */`#include <normal_fragment_begin>
     vec3 wn=normal*mat3(viewMatrix);
     vec2 plane=abs(wn.y)>.6?place.xz:vec2(place.x+place.z,place.y);
@@ -129,6 +257,7 @@ function finishSurface(m, key, v, f, industrial) {
     float wash=cloud.b-.5, fleck=chips.b-.5;
     diffuseColor.rgb*=1.+pore*${contrast}+wash*${metal ? ".12" : ground ? ".36" : ".23"}+fleck*.16;
     roughnessFactor=clamp(roughnessFactor-.27*pore-.095*fleck,.055,1.);
+    ${scan ? scanSurface(scan, "wn", "wash+.3*fleck") : ""}
     ${panel ? `
       vec2 side=board.zw-abs(board.xy);
       float edge=min(side.x,side.y);
@@ -224,7 +353,8 @@ function finishSurface(m, key, v, f, industrial) {
       diffuseColor.rgb*=1.-.56*joint*max(0.,wn.y);
       diffuseColor.rgb*=1.-.49*split-.28*damp;
       roughnessFactor=mix(roughnessFactor,.17,damp);
-      bump*=1.-damp;` : ""}
+      bump*=1.-damp;
+      ${scan ? "scanSlope*=1.-damp; scanOpen=mix(scanOpen,1.,damp);" : ""}` : ""}
     ${ground ? `
       vec2 contact=texture2D(uContact,place.xz/vec2(68.,46.)+.5).rg;
       float ao=(place.y>2.75?contact.g:contact.r)*max(0.,wn.y);
@@ -234,21 +364,26 @@ function finishSurface(m, key, v, f, industrial) {
     ${panel || key === "props" || key === "stucco" || key === "corrugated" ? `
       float soil=(1.-smoothstep(.02,.44,place.y+.14*fleck+.11*pore+.14*wash))*(1.-abs(wn.y));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.075,.033),soil*.31)*(1.-soil*.49);` : ""}
+    ${["concrete", "stucco", "siding", "corrugated"].includes(key) ? weathered("place", "wn", "wash", "fleck", key === "concrete" ? ".85" : ".5") : ""}
   `);
   const maps = THREE.ShaderChunk.normal_fragment_maps;
   f = f.replace("#include <normal_fragment_maps>", m.normalMap ?
     maps.replace("mapN.xy *= normalScale;", `mapN.xy=mapN.xy*normalScale+bump;${key === "asphalt" ? "mapN.xy*=1.-wet*.87;" : ""}`) :
     `normal=normalize(normal+mat3(viewMatrix)*vec3(bump.x,bump.y,bump.x));`);
+  if (scan) f = f.replace("#include <lights_physical_fragment>", `normal=normalize(normal+mat3(viewMatrix)*scanSlope${key === "asphalt" ? "*(1.-wet*.87)" : ""});
+    #include <lights_physical_fragment>`).replace("#include <aomap_fragment>", scanLight(true));
   if (ground) f = f.replace("#include <opaque_fragment>", "outgoingLight*=1.-.58*ao;\n#include <opaque_fragment>");
   return [v,f];
 }
 
 // The regional kits already carry tiled material normals and baked contact
 // fields. Work in metres for the aggregate so it doesn't repeat with the UVs.
-const granular = new Set(["wet","road","alloy","brick","pavers","stone","cliff","wall","steel","sand"]);
-function aggregate(f, key, coast = false, mapped = true) {
+const granular = new Set(["wet","road","alloy","brick","pavers","stone","cliff","wall","steel","sand","limestone"]);
+function aggregate(f, key, coast = false, mapped = true, scan = null, sun = false) {
   const road = key==="wet" || coast, metal = key==="steel" || key==="alloy";
-  f = "uniform sampler2D uRelief;\n" + f.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
+  // Rough lime mortar between smoother bricks.
+  const joints = scan && key==="brick" && mapped;
+  f = "uniform sampler2D uRelief;\n" + (scan ? scanPars(scan) : "") + f.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
     vec3 surfacePoint=cameraPosition-vViewPosition*mat3(viewMatrix);
     vec3 axis=normal*mat3(viewMatrix);
     vec2 metres=abs(axis.y)>.65?surfacePoint.xz:vec2(surfacePoint.x+surfacePoint.z,surfacePoint.y);
@@ -260,9 +395,17 @@ function aggregate(f, key, coast = false, mapped = true) {
     diffuseColor.rgb*=1.+textureHeight*${metal?".17":".39"};
     vec2 slope=(gritSample.rg*detailWeight+aggregate.rg*.24)*${metal?".19":".42"};
     roughnessFactor=clamp(roughnessFactor-.16*textureHeight,.075,1.);
-    ${key==="stone" || key==="wall" || key==="brick" ? `
+    ${scan ? scanSurface(scan, "axis", "aggregate.b+.2*gritSample.b") : ""}
+    ${joints ? `
+      #ifdef USE_ROUGHNESSMAP
+        float mortar=smoothstep(.53,.66,texelRoughness.g)*uScanMix.x*(1.-smoothstep(20.,56.,length(vViewPosition)));
+        diffuseColor.rgb*=1.-.36*mortar;
+        scanOpen*=1.-.5*mortar;
+      #endif` : ""}
+    ${["stone","wall","brick","limestone"].includes(key) ? `
+      ${weathered("surfacePoint", "axis", "aggregate.b", "gritSample.b", ".7")}
       float wallBase=(1.-abs(axis.y))*(1.-smoothstep(.06,.64,surfacePoint.y+.14*textureHeight));
-      diffuseColor.rgb*=1.-.24*wallBase-.29*(aggregate.a+.5)*detailWeight;
+      diffuseColor.rgb*=1.-.14*wallBase-.29*(aggregate.a+.5)*detailWeight;
       slope*=1.+.34*wallBase;` : ""}
     ${metal ? `
       float patina=smoothstep(.12,.4,-aggregate.b+.26*gritSample.b);
@@ -271,13 +414,18 @@ function aggregate(f, key, coast = false, mapped = true) {
     ${road ? `
       float puddle=smoothstep(.036,.22,aggregate.b+.21*gritSample.b)*smoothstep(.82,.99,axis.y);
       diffuseColor.rgb*=1.-.29*puddle;
-      roughnessFactor=mix(roughnessFactor,.095,puddle);` : ""}
+      roughnessFactor=mix(roughnessFactor,.095,puddle);
+      ${scan ? "scanSlope*=1.-.92*puddle; scanOpen=mix(scanOpen,1.,puddle);" : ""}` : ""}
   `);
+  if (scan) {
+    f = f.replace("#include <aomap_fragment>", scanLight(sun));
+    f = f.replace("#include <lights_physical_fragment>", "normal=normalize(normal+mat3(viewMatrix)*scanSlope);\n#include <lights_physical_fragment>");
+  }
   if (!mapped) return f.replace("#include <normal_fragment_maps>",`
     vec3 perturb=abs(axis.y)>.65?vec3(slope.x,0.,slope.y):vec3(slope.x,slope.y,slope.x);
     normal=normalize(normal+mat3(viewMatrix)*perturb);`);
   return f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace(
-    "mapN.xy *= normalScale;",`mapN.xy=(mapN.xy*normalScale+slope)${road?"*(1.-.92*puddle)":""};`));
+    "mapN.xy *= normalScale;",`mapN.xy=(mapN.xy*normalScale${joints ? "*(1.+.45*uScanMix.x)" : ""}+slope)${road?"*(1.-.92*puddle)":""};`));
 }
 
 // Analytic sky reflection for the dock road and depot yard. The harbour sky
@@ -319,7 +467,7 @@ function mannequin(rig, up) {
   };
   return m;
 }
-export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, coast = false } = {}) {
+export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, coast = false, scan = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
@@ -484,8 +632,8 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
       #ifdef USE_FOG
         gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,aerialFog(length(vViewPosition)));
       #endif`);
-    if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite);
-    if (!kit && detail && granular.has(key)) f=aggregate(f,key,coast,!!m.normalMap);
+    if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite, scan ? scanOf(key, true) : null);
+    if (!kit && detail && granular.has(key)) f=aggregate(f,key,coast,!!m.normalMap,scan ? scanOf(key, false) : null,atmosphere);
     if (kit && !testSite && key==="asphalt" && wear) f=wetPavement(f,true);
     if (key==="road" && detail && m.normalMap && coast) f=wetPavement(f,false);
     if (testSite && ["paint","fabric","glow"].includes(key)) {
@@ -506,7 +654,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("") + (scan ? "-scan" : "");
   return m;
 }
 
@@ -611,9 +759,9 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
     m.normalScale.setScalar(.59);
   }
   if ((detailed && name === "wet") || name === "visor" || name === "harbour" || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
-  patchMaterial(m, rig, { key: manifest.id + "-" + name, detail:detailed });
+  patchMaterial(m, rig, { key: manifest.id + "-" + name, detail:detailed, scan:detailed && name === "wet" });
   m.userData.after = shader => {
-    if (detailed && (name==="wet" || name==="alloy")) shader.fragmentShader=aggregate(shader.fragmentShader,name);
+    if (detailed && (name==="wet" || name==="alloy")) shader.fragmentShader=aggregate(shader.fragmentShader,name,false,!!m.normalMap,scanOf(name,false));
     if (island && name==="towerTransit") {
       shader.vertexShader="uniform float uWind;\n"+shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
@@ -1102,6 +1250,14 @@ function freeze(root) {
   });
 }
 
+/** How strongly a sun scatters in the haze: 1 for a low golden one, 0 after dark. */
+export function sunGlow({ night, sun: { intensity, dir, color: [r, , b] } }) {
+  if (night) return 0;
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const height = dir[1] / Math.hypot(...dir), warm = clamp((1 - b / r) * 1.75);
+  return clamp((intensity - 2.2) / 2.2) * (.4 + .6 * warm) * (.5 + .5 * clamp((.86 - height) / .4));
+}
+
 export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, tier = high ? "high" : "low", shadows = true }) {
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
   const live = Boolean(renderer?.getContext), sunDir = new THREE.Vector3(...manifest.sun.dir).normalize(), owned = [];
@@ -1113,6 +1269,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   const shadowLimit = reach < 30 ? 2560 : 4096;
   sun.castShadow = shadows; sun.shadow.mapSize.setScalar(high ? shadowLimit : 2048); sun.shadow.bias = -.00035; sun.shadow.normalBias = .022; sun.shadow.radius = 1.6;
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
+  // The grade pass reads this for its halo. `open` falls to 0 inside a building.
+  const scatter = scene.userData.sunScatter = { dir: sunDir, strength: sunGlow(manifest), open: 1 };
   const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.sky); group.add(dome);
 
   // Self-contained environments have world-space scenery and a matching sky.
@@ -1133,6 +1291,14 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       const data = await load();
       return () => { if (!disposed) apply(data); };
     });
+  }
+  // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
+  const kit = Boolean(art?.light && high && manifest.uvScale === 32);
+  const scans = art && high ? surfaceScans(renderer) : null;
+  if (scans) {
+    const families = new Set();
+    art.scene.traverse(o => { const scan = scanOf(o.material?.name, kit); if (scan) families.add(scan[0]); });
+    scans.request(families, stream);
   }
   if (manifest.id === "neorebirth" && art?.scenery) {
     // The second batch brings full resolution finishes for the first one.
@@ -1197,12 +1363,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     }
   }
   const glow = { value: 9 }, breeze = { value: 0 };
-  // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
-  const kit = Boolean(art?.light && high && manifest.uvScale === 32);
   const relief = art && high ? reliefTexture() : null, contact = kit ? contactTexture(manifest) : null;
   if (art) {
     const root = art.scene; root.updateMatrixWorld(true); const solid = [], leaf = [];
-    const sunUniforms = { uWind: breeze, uSky: { value: art.sky }, uRelief: { value: relief }, uContact: { value: contact }, uSunDir: { value: sunDir }, uStone: { value: null } };
+    const sunUniforms = { uWind: breeze, uSky: { value: art.sky }, uRelief: { value: relief }, uContact: { value: contact }, uSunDir: { value: sunDir }, uStone: { value: null }, ...scans?.uniforms };
     root.traverse(o => { if (o.material?.name === "sand") sunUniforms.uStone.value = o.material.map; });
     root.traverse(o => {
       if (!o.isMesh) return;
@@ -1243,7 +1407,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           }
           if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
           if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast: name === "road" && manifest.id === "coastalmeridian" });
+          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast: name === "road" && manifest.id === "coastalmeridian", scan: high && Boolean(scanOf(name, kit)) });
         }
       }
       if (manifest.id === "neorebirth" && name === "ocean") {
@@ -1388,6 +1552,15 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     /** `crowd`: whether any operator was drawn. Their shadow map is cleared once, then left alone while nobody is there. */
     update(dt, camera, height, crowd = true) {
       time += dt;
+      scans?.update(dt);
+      if (scatter.strength > 0) {
+        const { x, y, z } = camera.position, rooms = manifest.indoor; let deep = 0;
+        for (let i = 0; i < rooms.length; i++) {
+          const r = rooms[i];
+          if (x > r[0] && x < r[3] && y > r[1] && y < r[4] && z > r[2] && z < r[5]) deep = Math.max(deep, Math.min(1, Math.min(x - r[0], r[3] - x, z - r[2], r[5] - z) / 1.6));
+        }
+        scatter.open += (1 - deep - scatter.open) * Math.min(1, dt * 7);
+      }
       if (moving) { moving.shadow.autoUpdate = crowd; if (!crowd && peopled) moving.shadow.needsUpdate = true; peopled = crowd; }
       if (dressing.length) {
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -1414,7 +1587,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       releaseFixtures?.(); releaseScenery?.(); releaseProps?.(); releaseVista?.();
       for (const pack of dressing) pack.dispose();
       dressing.length=0;
-      relief?.dispose(); contact?.dispose(); environment?.dispose();
+      relief?.dispose(); contact?.dispose(); scans?.dispose(); environment?.dispose();
+      if (scene.userData.sunScatter === scatter) delete scene.userData.sunScatter;
       for (const o of owned) {
         o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.();
       }
