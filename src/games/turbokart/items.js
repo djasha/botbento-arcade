@@ -21,7 +21,7 @@ export function useItem(s, k) {
       break;
     case 1:
       k.shield = 300;
-      s.event(k, "chime");
+      s.event(k, "shield");
       break;
     case 2:
     case 4: {
@@ -34,12 +34,12 @@ export function useItem(s, k) {
         vx: k.steer * 0.24 || 0.075,
         ttl: shell ? 240 : 630,
       });
-      s.event(k, "jump");
+      s.event(k, shell ? "throw" : "drop");
       break;
     }
     case 3:
       k.magnet = 270;
-      s.event(k, "chime");
+      s.event(k, "magnet");
       break;
     case 5:
       boost(s, k, 110);
@@ -63,20 +63,26 @@ export function hazards(s) {
       }
     }
     for (const k of s.karts) {
-      if (k.done || k.id === h.owner || (s.coop && h.owner < 2 && k.id < 2) || k.h > 1.25 || k.spin) continue;
+      if (k.done || k.id === h.owner || (s.coop && h.owner < 2 && k.id < 2) || k.h > 1.25 || k.spin || k.grace) continue;
       const delta = wrap(k.d - h.d + length / 2, length) - length / 2;
       if (Math.abs(delta) > 1.5 || Math.abs(k.x - h.x) > 1.6) continue;
-      if (k.shield) k.shield = 0;
-      else {
+      if (k.shield) {
+        k.shield = 0;
+        s.event(k, "block");
+      } else {
         k.spin = h.shell ? 38 : 27;
-        k.speed *= 0.46;
+        // A moment to recover before the next hit can land.
+        k.grace = k.spin + 75;
+        k.speed *= 0.5;
         k.charge = k.boost = 0;
-        s.event(k, "hit");
+        s.event(k, h.shell ? "bonk" : "slip");
       }
       h.ttl = 0;
       break;
     }
     h.ttl--;
   }
-  s.hazards = s.hazards.filter((h) => h.ttl > 0);
+  let live = 0;
+  for (const h of s.hazards) if (h.ttl > 0) s.hazards[live++] = h;
+  s.hazards.length = live;
 }

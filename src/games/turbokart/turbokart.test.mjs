@@ -6,6 +6,11 @@ import { meta } from "./meta.js";
 import { createRace, tier } from "./sim.js";
 import { EDGE, createTrack } from "./tracks.js";
 import { useItem, hazards } from "./items.js";
+import { createAudio, HOLD } from "./audio.js";
+import { SONGS, FINAL_RATE, chord, phrase, pitch, seal } from "./music.js";
+import { hudArt, shellEdges } from "./hud.js";
+import { controls } from "../../controls.js";
+import { padTriggers } from "../../gamepad.js";
 
 test("Kibo and podium export as finite independent meshes without a browser", () => {
   const hero = createAsset("#19dcec"),
@@ -330,4 +335,559 @@ test("volcano cave line shortens the bend and the finish ramp clears the road", 
   assert.ok(a.vy >= 16 && a.boost);
   for (let i = 0; i < 30; i++) r.step();
   assert.ok(a.h > 5);
+});
+
+// ---- Audio ----
+
+/** Enough of Web Audio to follow every gain, source and context change. */
+function fakeAudio(t) {
+  class Param {
+    constructor(value = 0) {
+      this.value = value;
+      this.events = [];
+    }
+    note(value, time) {
+      assert.ok(Number.isFinite(value) && Number.isFinite(time), "audio parameters stay finite");
+      this.events.push({ value, time });
+      return this;
+    }
+    setValueAtTime(v, time) {
+      return this.note(v, time);
+    }
+    linearRampToValueAtTime(v, time) {
+      return this.note(v, time);
+    }
+    exponentialRampToValueAtTime(v, time) {
+      assert.ok(v > 0, "an exponential ramp cannot reach zero");
+      return this.note(v, time);
+    }
+    setTargetAtTime(v, time) {
+      return this.note(v, time);
+    }
+    cancelScheduledValues(time) {
+      this.events = this.events.filter((e) => e.time < time);
+    }
+    /** Where the gain is heading at a moment. */
+    at(time) {
+      return this.events.filter((e) => e.time <= time).at(-1)?.value ?? this.value;
+    }
+  }
+  const params = ["gain", "frequency", "Q", "detune", "pan", "playbackRate", "delayTime", "threshold", "knee", "ratio", "attack", "release"];
+  class Base {
+    constructor(rate) {
+      this.sampleRate = rate;
+      this.currentTime = 0;
+      this.state = "running";
+      this.sources = [];
+      this.destination = this.node("destination");
+    }
+    node(kind) {
+      const node = { kind, context: this, outputs: [], connect: (to) => (node.outputs.push(to), to), disconnect: () => (node.outputs.length = 0) };
+      for (const name of params) node[name] = new Param(name === "playbackRate" || name === "gain" ? 1 : 0);
+      return node;
+    }
+    source(kind) {
+      const node = this.node(kind);
+      node.start = (time = 0) => (node.started = time);
+      node.stop = (time = 0) => (node.stopped = time);
+      this.sources.push(node);
+      return node;
+    }
+    createBuffer(channels, length, rate) {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return { numberOfChannels: channels, length, duration: length / rate, getChannelData: (c) => data[c], copyToChannel: (d, c) => data[c].set(d) };
+    }
+  }
+  for (const kind of ["Gain", "BiquadFilter", "WaveShaper", "DynamicsCompressor", "StereoPanner", "Delay"])
+    Base.prototype["create" + kind] = function () {
+      return this.node(kind);
+    };
+  Base.prototype.createOscillator = function () {
+    return this.source("Oscillator");
+  };
+  Base.prototype.createBufferSource = function () {
+    return this.source("BufferSource");
+  };
+  const contexts = [],
+    offline = [];
+  class Live extends Base {
+    constructor() {
+      super(200);
+      contexts.push(this);
+    }
+    async resume() {
+      this.state = "running";
+    }
+    async suspend() {
+      this.state = "suspended";
+    }
+    async close() {
+      this.state = "closed";
+    }
+  }
+  class Offline extends Base {
+    constructor(channels, length, rate) {
+      super(rate);
+      this.length = length;
+      offline.push(this);
+    }
+    async startRendering() {
+      return this.createBuffer(2, this.length, this.sampleRate);
+    }
+  }
+  const before = [globalThis.AudioContext, globalThis.OfflineAudioContext];
+  globalThis.AudioContext = Live;
+  globalThis.OfflineAudioContext = Offline;
+  t.after(() => ([globalThis.AudioContext, globalThis.OfflineAudioContext] = before));
+  return { contexts, offline };
+}
+const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (check) => {
+  for (let i = 0; i < 400 && !check(); i++) await nap(5);
+  assert.ok(check(), "timed out");
+};
+const loops = (ctx) => ctx.sources.filter((n) => n.kind === "BufferSource" && n.buffer?.numberOfChannels === 2);
+
+test("three full-length tunes with their own tempo, band and key", () => {
+  assert.deepEqual(SONGS.map((s) => s.id), meta.coop.stages.map((s) => s.id));
+  assert.equal(new Set(SONGS.map((s) => s.bpm)).size, 3);
+  assert.equal(new Set(SONGS.map((s) => s.voices.call + s.voices.bass)).size, 3);
+  for (const song of SONGS) {
+    const chords = song.chords.split(" ");
+    assert.equal(chords.length, 16);
+    assert.equal(song.call.length, 16);
+    assert.equal(song.answer.length, 16);
+    for (const line of [...song.call, ...song.answer, song.bass, song.comp, song.kick, song.snare, song.hat, song.clave])
+      if (line) assert.equal(line.split(" ").length, 16, song.id + ": " + line);
+    let onChord = 0,
+      long = 0;
+    song.call.forEach((line, bar) => {
+      const { root, notes } = chord(chords[bar]);
+      for (const { length, token } of phrase(line)) {
+        const n = pitch(token);
+        assert.ok(n >= 60 && n <= 100, token);
+        if (length < 3) continue;
+        long++;
+        if (notes.includes((((n - root) % 12) + 12) % 12)) onChord++;
+      }
+    });
+    assert.ok(!long || onChord / long > 0.7, song.id + " holds its long notes on the chord");
+  }
+  assert.ok(FINAL_RATE > 1.1 && FINAL_RATE < 1.15);
+});
+
+test("a rendered loop keeps its tail, its level and its headroom", () => {
+  const data = new Float32Array(1200).fill(0.02);
+  data[10] = 9;
+  data[1005] = -4;
+  const { channels } = seal({ numberOfChannels: 1, getChannelData: () => data }, 1000, 0.15);
+  assert.equal(channels[0].length, 1000);
+  assert.ok(channels[0][5] < -0.5, "the ringing tail folds into the start");
+  assert.ok(channels[0].every((v) => Math.abs(v) <= 0.8501));
+});
+
+test("music, pause, mute, last lap, restart and dispose follow the shell", async (t) => {
+  const { contexts, offline } = fakeAudio(t);
+  let audible = true;
+  const race = createRace({ options: { coopMode: "local2p" } }),
+    { s } = race;
+  const audio = createAudio({ audible: () => audible }, () => assert.fail("no shell beeps beside the synth"), [0, 1], 0);
+  audio.event(s.karts[0], "boost");
+  audio.update(s, "ready");
+  assert.equal(contexts.length, 0, "nothing opens before play");
+  audio.update(s, "play");
+  const [ctx] = contexts;
+  const master = () => ctx.sources[0] && limiter.inputs[0].gain;
+  const limiter = { inputs: [] };
+  // Find the master gain: the only gain feeding the compressor.
+  (function walk(node, seen = new Set()) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    for (const out of node.outputs ?? []) {
+      if (out.kind === "DynamicsCompressor") limiter.inputs.push(node);
+      walk(out, seen);
+    }
+  })(ctx.sources[0]);
+  assert.equal(limiter.inputs.length, 1);
+  // Two oscillators and one noise loop per seat, plus the slipstream pad.
+  assert.equal(ctx.sources.filter((n) => n.kind === "Oscillator").length, 8);
+  await until(() => offline.length === 2);
+  await nap(60);
+
+  const frame = (seconds = 1 / 40) => {
+    ctx.currentTime += seconds;
+    audio.update(s, "play");
+  };
+  frame();
+  const [main, drive] = loops(ctx);
+  assert.ok(main.loop && drive.loop && main.started === drive.started);
+  assert.equal(master().at(ctx.currentTime), 1);
+  // Dead-man switch: with no more frames the gain is already booked to close.
+  assert.equal(master().at(ctx.currentTime + HOLD + 0.01), 0);
+  await nap(700);
+  assert.equal(ctx.state, "suspended", "a paused race parks its context");
+  frame();
+  assert.equal(ctx.state, "running", "resuming play wakes it");
+  frame();
+  assert.equal(master().at(ctx.currentTime), 1);
+  assert.equal(loops(ctx).length, 2, "the tune carries on, not a second copy");
+
+  audible = false;
+  frame();
+  assert.equal(master().at(ctx.currentTime + 1), 0);
+  const quiet = ctx.sources.length;
+  audio.event(s.karts[0], "bonk");
+  frame();
+  audible = true;
+  frame();
+  assert.equal(ctx.sources.length, quiet, "a cue from a muted moment never plays late");
+  audio.event(s.karts[1], "bonk");
+  audio.event(s.karts[4], "bonk");
+  frame();
+  const one = ctx.sources.length - quiet;
+  assert.ok(one > 0);
+  for (let i = 0; i < 500; i++) audio.event(s.karts[1], "bonk");
+  frame();
+  assert.equal(ctx.sources.length - quiet, one * 2, "a burst of ticks is one cue");
+
+  s.karts[1].lap = 3;
+  audio.event(s.karts[1], "final");
+  frame();
+  assert.equal(main.playbackRate.at(ctx.currentTime + 2), FINAL_RATE);
+  assert.equal(drive.playbackRate.at(ctx.currentTime + 2), FINAL_RATE);
+
+  audio.reset();
+  s.karts[1].lap = 1;
+  assert.ok(main.stopped !== undefined && drive.stopped !== undefined);
+  frame();
+  const again = loops(ctx).slice(2);
+  assert.equal(again.length, 2);
+  assert.equal(again[0].playbackRate.value, 1, "a restart is back at race tempo");
+
+  audio.update(s, "ended");
+  assert.equal(master().at(ctx.currentTime + 1), 1, "the fanfare plays after the last frame");
+  assert.equal(master().at(ctx.currentTime + 5), 0);
+  audible = false;
+  await until(() => ctx.state === "suspended");
+  assert.equal(master().at(ctx.currentTime + 1), 0, "mute works during the fanfare");
+
+  audio.dispose();
+  audio.dispose();
+  assert.equal(ctx.state, "closed");
+  for (const node of ctx.sources) assert.ok(node.stopped !== undefined, node.kind + " was left running");
+  audio.update(s, "play");
+  assert.equal(contexts.length, 1);
+});
+
+test("a restored race fires no sound and no tune until it is played", (t) => {
+  const { contexts } = fakeAudio(t);
+  const shell = [];
+  const scene = new T.Scene();
+  const game = createGame({ scene, camera: new T.PerspectiveCamera(), sound: (k) => shell.push(k), options: { coopMode: "local2p" } });
+  for (let i = 0; i < 1500; i++) game.update(1 / 60, { y: 1, action: true, pressed: true }, { y: 1, alt: true, x: 1 });
+  assert.equal(contexts.length, 0);
+  game.render(1 / 60, "play");
+  const steady = contexts[0].sources.length;
+  assert.equal(steady, 8 + 3, "only the standing voices exist");
+  assert.deepEqual(shell, []);
+  game.dispose();
+  assert.equal(contexts[0].state, "closed");
+});
+
+test("every race event has a cue and each seat rumbles alone", (t) => {
+  fakeAudio(t);
+  const heard = new Set();
+  for (const { id: stageId } of meta.coop.stages) {
+    const felt = [],
+      audio = createAudio({ rumble: (slot) => felt.push(slot) }, () => {}, [0, 1]);
+    const r = createRace({
+      options: { stageId, coopMode: "local2p", difficulty: "expert" },
+      event(k, kind, value) {
+        heard.add(kind);
+        const count = felt.length;
+        audio.event(k, kind, value);
+        if (k.id > 1) assert.equal(felt.length, count);
+        else if (kind !== "touch") assert.deepEqual(felt.slice(count), [k.id], kind);
+      },
+    });
+    for (let i = 0; i < 9000 && !r.s.ended; i++) r.step({ ...r.botPolicy(0), x: i % 900 < 90 ? 1 : r.botPolicy(0).x }, r.botPolicy(1));
+    audio.dispose();
+  }
+  for (const kind of ["hop", "jump", "land", "boost", "chime", "coin", "shield", "magnet", "throw", "drop", "bonk", "slip", "wall", "lap", "final", "finish", "sync"])
+    assert.ok(heard.has(kind), kind + " never happened");
+});
+
+// ---- Settings ----
+
+function spread(difficulty, subMode = "coop") {
+  let behind = 0,
+    finish = 0;
+  const seeds = [3, 77, 4242];
+  for (const seed of seeds) {
+    const r = createRace({ seed, options: { difficulty, subMode, coopMode: "local2p" } });
+    for (let i = 0; i < 18000 && !r.s.karts.slice(0, 2).some((k) => k.done); i++) r.step(r.botPolicy(0), r.botPolicy(1));
+    const front = Math.max(r.s.karts[0].d, r.s.karts[1].d);
+    for (const k of r.s.karts.slice(2)) behind += (front - k.d) / 6 / seeds.length;
+    finish += r.s.tick / seeds.length;
+  }
+  return { behind, finish };
+}
+
+test("difficulty moves the pack, and even relaxed rivals stay in the race", () => {
+  const [relaxed, standard, expert] = ["relaxed", "standard", "expert"].map((d) => spread(d));
+  assert.ok(relaxed.behind > standard.behind && standard.behind > expert.behind, JSON.stringify([relaxed, standard, expert]));
+  assert.ok(relaxed.behind < 330 && standard.behind < 160, "nobody races alone");
+  assert.ok(expert.behind > -40, "expert can be won");
+  assert.ok(spread("standard", "versus").behind < 160);
+});
+
+test("catch-up never touches a driven kart, and only relaxed holds the throttle", () => {
+  for (const difficulty of ["relaxed", "standard", "expert"]) {
+    const r = createRace({ options: { difficulty, coopMode: "local2p", subMode: "versus" } });
+    for (let i = 0; i < 200; i++) {
+      // A stone's throw behind and miles behind must drive alike.
+      Object.assign(r.s.karts[0], { d: 40 + i * 0.5, x: 0, vx: 0, boost: 0, item: -1, spin: 0, h: 0, vy: 0 });
+      Object.assign(r.s.karts[1], { d: 900 + i * 0.5, x: 0, vx: 0, boost: 0, item: -1, spin: 0, h: 0, vy: 0 });
+      r.step({}, {});
+    }
+    const [a, b] = r.s.karts;
+    assert.ok(Math.abs(a.speed - b.speed) < 0.3, difficulty);
+    assert.ok(difficulty === "relaxed" ? a.speed > 33 : a.speed < 26, difficulty + " " + a.speed);
+  }
+  const override = createRace({ options: { difficulty: "expert", autoAccelerate: true } });
+  for (let i = 0; i < 160; i++) override.step({});
+  assert.ok(override.s.karts[0].speed > 30);
+});
+
+test("every mode, course and difficulty is a pure function of seed and input", () => {
+  for (const difficulty of ["relaxed", "standard", "expert"])
+    for (const subMode of ["coop", "versus"])
+      for (const coopMode of ["solo", "local2p", "online2p"]) {
+        const make = (localSlot, event) =>
+          createRace({ seed: 90210, options: { difficulty, subMode, coopMode, localSlot, stageId: "lantern-skyway" }, event });
+        const a = make(0),
+          b = make(1, () => Math.random());
+        for (let i = 0; i < 1400; i++) {
+          const p = { x: Math.sign(Math.sin(i / 31)), y: 1, alt: i % 160 < 90, action: i % 70 === 0 },
+            q = { x: Math.sign(Math.cos(i / 47)), y: i % 300 < 260 ? 1 : -1, alt: i % 210 < 60, action: i % 50 === 0 };
+          a.step(p, q);
+          b.step({ ...p }, { ...q });
+        }
+        assert.deepEqual(a.inspect(), b.inspect(), [difficulty, subMode, coopMode].join(" "));
+      }
+});
+
+test("solo versus names a place, and the team title belongs to Team Cup", () => {
+  for (const [subMode, pattern] of [["versus", /^(Race won!|[2-8](nd|rd|th) place)$/], ["coop", /Team Cup$/]]) {
+    let result;
+    const r = createRace({ options: { subMode, coopMode: "solo" }, finish: (v) => (result = v) });
+    for (let i = 0; i < 14400 && !r.s.ended; i++) r.step(r.botPolicy(0));
+    assert.match(result.title, pattern);
+    assert.equal("winner" in result, subMode === "versus");
+  }
+});
+
+test("course, racers, paint, seat, motion and quality options all reach the race", () => {
+  const build = (options, extra = {}) => {
+    const scene = new T.Scene(),
+      camera = new T.PerspectiveCamera(61, 16 / 9);
+    return { scene, camera, game: createGame({ scene, camera, options, ...extra }) };
+  };
+  for (const key of ["stageId", "stage", "environment"])
+    for (const { id } of meta.coop.stages) assert.equal(createRace({ options: { [key]: id } }).inspect().stageId, id);
+  const names = (scene) => {
+    const found = [];
+    scene.traverse((m) => m.name === "body" && found.push(m.children[0].name));
+    return found;
+  };
+  const a = build({ character: "saki", partner: "mochi", accent: "#19dcec" });
+  assert.deepEqual(names(a.scene).slice(0, 2), ["saki", "mochi"]);
+  const paints = [];
+  a.scene.traverse((m) => m.material?.uniforms?.tintA && paints.push(m.material.uniforms.tintA.value.getHexString()));
+  assert.deepEqual(paints, ["19dcec"]);
+  a.game.dispose();
+  const b = build({ character: "nori", opponent: "kibo" });
+  assert.deepEqual(names(b.scene).slice(0, 2), ["nori", "kibo"]);
+  b.game.dispose();
+
+  // An online second seat reads its own kart.
+  const c = build({ coopMode: "online2p", localSlot: 1 });
+  for (let i = 0; i < 200; i++) c.game.update(1 / 60, {}, { y: 1 });
+  c.game.render(1 / 60, "play", 1);
+  const [k0, k1] = c.game.inspect().karts;
+  assert.ok(k1.rank < k0.rank);
+  assert.equal(c.game.status().primary.startsWith(String(k1.rank)), true);
+  c.game.dispose();
+
+  // Reduced motion holds the lens still through a turbo.
+  for (const reducedMotion of [false, true]) {
+    const { game, camera } = build({ difficulty: "relaxed" }, { reducedMotion });
+    let widest = 0;
+    for (let i = 0; i < 500; i++) {
+      game.update(1 / 60, {});
+      game.render(1 / 60, "play", 1);
+      widest = Math.max(widest, camera.fov);
+    }
+    assert.equal(widest > 63, !reducedMotion, "fov " + widest);
+    game.dispose();
+  }
+  const count = (scene) => {
+    let n = 0;
+    scene.traverse((m) => m.isBatchedMesh && (n += m.maxInstanceCount));
+    return n;
+  };
+  const high = build({}),
+    low = build({}, { quality: "low" });
+  assert.ok(count(low.scene) < count(high.scene));
+  high.game.dispose();
+  low.game.dispose();
+});
+
+test("the help text lists the keys, buttons and touch pads that really work", (t) => {
+  const win = new EventTarget(),
+    controller = new AbortController();
+  const saved = globalThis.window,
+    nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const pads = [];
+  globalThis.window = win;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => pads } });
+  t.after(() => {
+    controller.abort();
+    if (saved === undefined) delete globalThis.window;
+    else globalThis.window = saved;
+    Object.defineProperty(globalThis, "navigator", nav);
+  });
+  assert.equal(padTriggers({ ...meta, id: "turbokart" }), "drive");
+  const input = controls({ pad: new EventTarget(), playing: () => true, overlay: () => false, signal: controller.signal, triggers: meta.coop.triggers });
+  const press = (code) => {
+    win.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+    const pair = [input.sample(), input.sampleP2()].map((v) => ({ ...v }));
+    win.dispatchEvent(Object.assign(new Event("keyup"), { code }));
+    input.clear();
+    return pair;
+  };
+  const [drive, item, drift, shared, touch] = meta.controls;
+  const codes = { Space: "Space", Shift: "ShiftLeft", F: "KeyF", G: "KeyG", N: "KeyN", M: "KeyM" };
+  for (const [entry, field] of [[item, "pressed"], [drift, "altPressed"]])
+    for (const key of entry.keys.split(" · ")[0].split(" / ")) assert.equal(press(codes[key])[0][field], true, key);
+  assert.match(drive.keys, /WASD \/ Arrows/);
+  const ways = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+  for (const [code, [x, y]] of Object.entries(ways)) assert.deepEqual([press(code)[0].x, press(code)[0].y], [x, y], code);
+
+  input.setSplit2p(true);
+  assert.match(shared.label, /P1 uses WASD \+ F\/G\. P2 uses arrows \+ N\/M\./);
+  for (const [code, [x, y]] of Object.entries(ways)) {
+    const seat = code.startsWith("Arrow") ? 1 : 0,
+      pair = press(code);
+    assert.deepEqual([pair[seat].x, pair[seat].y, pair[1 - seat].x, pair[1 - seat].y], [x, y, 0, 0], code);
+  }
+  for (const [code, seat, field] of [["KeyF", 0, "pressed"], ["KeyG", 0, "altPressed"], ["KeyN", 1, "pressed"], ["KeyM", 1, "altPressed"]]) {
+    const pair = press(code);
+    assert.deepEqual([pair[seat][field], pair[1 - seat][field]], [true, false], code);
+  }
+
+  // Two controllers: A item, B drift, RT and LT or the stick for the pedals.
+  assert.match(item.keys, /· A$/);
+  assert.match(drift.keys, /· B$/);
+  assert.match(drive.label, /RT and LT/);
+  for (let i = 0; i < 2; i++) pads.push({ id: "pad", index: i, connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ value: 0, pressed: false })) });
+  win.dispatchEvent(new Event("gamepadconnected"));
+  const seats = () => [input.sample(), input.sampleP2()].map((v) => ({ ...v }));
+  seats();
+  pads[0].buttons[7].value = 1;
+  pads[1].buttons[6].value = 1;
+  pads[0].axes[0] = 1;
+  pads[0].buttons[0].pressed = pads[1].buttons[1].pressed = true;
+  const [one, two] = seats();
+  assert.deepEqual([one.x, one.y, one.pressed, one.altPressed], [1, 1, true, false]);
+  assert.deepEqual([two.y, two.pressed, two.altPressed], [-1, false, true]);
+  pads[0].buttons[7].value = 0;
+  pads[0].axes = [0, -1];
+  pads[1].buttons[6].value = 0;
+  pads[1].axes = [0, 1];
+  assert.deepEqual(seats().map((v) => v.y), [1, -1]);
+
+  // The touch pad gets its two pedals and button names from the metadata.
+  assert.equal(meta.throttle, "both");
+  assert.ok(touch.label.includes(meta.action) && touch.label.includes(meta.alt));
+});
+
+// ---- Feel ----
+
+test("a rail is a glance, an early hop is kept and a hit is followed by grace", () => {
+  const { s, step } = createRace({ options: { coopMode: "local2p", subMode: "versus" } });
+  const [k] = s.karts;
+  const still = () => s.karts.slice(1).forEach((o) => Object.assign(o, { d: -28, speed: 0 }));
+  Object.assign(k, { d: 30, x: EDGE - 0.1, vx: 5, speed: 34 });
+  let slowest = 99;
+  for (let i = 0; i < 90; i++) {
+    still();
+    step({ x: 1, y: 1 });
+    slowest = Math.min(slowest, k.speed);
+  }
+  assert.ok(slowest > 22, "leaning on the rail keeps rolling: " + slowest);
+
+  Object.assign(k, { x: 0, vx: 0, h: 0.12, vy: -2, speed: 30 });
+  step({ y: 1, alt: true });
+  assert.ok(k.vy < 0, "still falling");
+  step({ y: 1, alt: true });
+  step({ y: 1, alt: true });
+  step({ y: 1, alt: true });
+  assert.ok(k.vy > 3 && k.h > 0, "the press just before landing hops");
+
+  Object.assign(k, { x: 0, h: 0, vy: 0, spin: 0, shield: 0, grace: 0 });
+  const drop = () => s.hazards.push({ owner: 5, shell: false, x: k.x, d: k.d, vx: 0, ttl: 90 });
+  drop();
+  hazards(s);
+  assert.ok(k.spin > 0);
+  k.spin = 0;
+  drop();
+  hazards(s);
+  assert.equal(k.spin, 0, "no second hit while recovering");
+});
+
+test("every HUD label fits its texture, even in a wide system font", (t) => {
+  const before = globalThis.document;
+  const words = [];
+  const context = new Proxy(
+    { font: "" },
+    {
+      get(target, key) {
+        if (key === "measureText") return (text) => ({ width: text.length * Number(/(\d+)px/.exec(target.font)[1]) * 0.7 });
+        if (key === "fillText") return (text) => words.push(text);
+        return key in target ? target[key] : () => {};
+      },
+    },
+  );
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  t.after(() => (before === undefined ? delete globalThis.document : (globalThis.document = before)));
+  for (const { id } of meta.coop.stages) {
+    const art = hudArt(createTrack(id)),
+      cells = Object.entries(art.cells);
+    for (const [name, c] of cells) assert.ok(c.u + c.du <= 1 && c.v + c.dv <= 1, name + " runs off the sheet");
+    for (const [i, [name, a]] of cells.entries())
+      for (const [other, b] of cells.slice(i + 1))
+        assert.ok(a.u + a.du <= b.u || b.u + b.du <= a.u || a.v + a.dv <= b.v || b.v + b.dv <= a.v, name + " overlaps " + other);
+    art.dispose();
+  }
+  assert.ok(words.includes("FINISH!") && words.includes("Team Nitro"));
+});
+
+test("the overlay reads how far the shell reaches into the canvas", () => {
+  let reads = 0;
+  const boxes = { "#stats": [32, 102], "#progress": [108, 112], "#rivals": [0, 0], "#audio": [32, 78], "#pad": [672, 768] };
+  const box = ([top, bottom]) => (reads++, { top, bottom, height: bottom - top });
+  const stage = { querySelector: (id) => ({ getBoundingClientRect: () => box(boxes[id]) }) };
+  const canvas = { closest: () => stage, getBoundingClientRect: () => box([0, 810]) };
+  const edges = shellEdges(canvas);
+  assert.deepEqual({ ...edges(1440, 810) }, { top: 112, bottom: 138 });
+  const once = reads;
+  boxes["#rivals"] = [108, 137];
+  for (let i = 0; i < 60; i++) edges(1440, 810);
+  assert.equal(reads, once, "layout is not read every frame");
+  for (let i = 0; i < 60; i++) edges(1440, 810);
+  assert.equal(edges(1440, 810).top, 137);
+  boxes["#pad"] = [0, 0];
+  assert.equal(edges(900, 810).bottom, 0, "a resize reads at once");
+  assert.deepEqual({ ...shellEdges(undefined)(800, 600) }, { top: 0, bottom: 0 });
 });

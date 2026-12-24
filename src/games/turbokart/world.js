@@ -1,4 +1,5 @@
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { hasArtPack } from "./karts.js";
 
 export function place(node, pose) {
@@ -464,56 +465,91 @@ export function world(scene, track, high) {
     m.userData.base = m.position.y;
     return m;
   });
-  const hazardPose = { p: new T.Vector3() };
-  const shell = new T.SphereGeometry(0.68, 12, 8),
-    soy = new T.MeshBasicMaterial({ color: 0x250e35 });
-  const dumpling = new T.MeshPhongMaterial({ color: 0xffecd6, emissive: 0x9c433b });
-  const eye = new T.MeshBasicMaterial({ color: ink }),
-    cheek = new T.MeshBasicMaterial({ color: 0xff618e });
-  const hazards = [];
+  // Hazards share two instanced shapes, dumplings with their faces and puddles.
+  const MOST = 40,
+    hazardPose = { p: new T.Vector3() },
+    hazard = new T.Object3D();
+  function tinted(g, hex, x = 0, y = 0, z = 0, w = 1, h = 1, d = 1) {
+    const c = new T.Color(hex),
+      n = g.attributes.position.count,
+      rgb = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) rgb.set([c.r, c.g, c.b], i * 3);
+    g.deleteAttribute("uv");
+    return g.setAttribute("color", new T.BufferAttribute(rgb, 3)).scale(w, h, d).translate(x, y, z);
+  }
+  const face = [tinted(new T.SphereGeometry(0.68, 16, 11), 0xfff0dc, 0, 0, 0, 1, 0.92, 1)];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    face.push(tinted(new T.SphereGeometry(0.2, 7, 5), 0xffd9b0, Math.cos(a) * 0.27, 0.53, Math.sin(a) * 0.27));
+  }
+  for (const front of [-1, 1])
+    for (const side of [-1, 1]) {
+      face.push(tinted(new T.SphereGeometry(0.075, 8, 6), ink, 0.22 * side, 0.02, 0.64 * front, 1, 1.6, 0.8));
+      face.push(tinted(new T.SphereGeometry(0.1, 8, 6), 0xff618e, 0.38 * side, -0.12, 0.555 * front, 1, 0.55, 0.7));
+    }
+  const oil = [
+    [0, 0, 1.36, 0x241030],
+    [0.8, 0.5, 0.66, 0x241030],
+    [-0.9, -0.42, 0.6, 0x241030],
+    [0.3, -0.35, 0.42, 0x7a4cc4],
+    [-0.42, 0.34, 0.26, 0xc29bff],
+  ].map(([x, z, r, hex], i) => tinted(new T.CylinderGeometry(1, 1, 1, 18), hex, x, 0.03 + i * 0.012, z, r, 0.04, r));
+  function troop(shapes, material) {
+    const mesh = new T.InstancedMesh(mergeGeometries(shapes), material, MOST);
+    for (const g of shapes) g.dispose();
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    root.add(mesh);
+    return mesh;
+  }
+  const dumplings = troop(face, new T.MeshPhongMaterial({ vertexColors: true, emissive: 0x4a2018, shininess: 40 }));
+  const puddles = troop(oil, new T.MeshPhongMaterial({ vertexColors: true, shininess: 120, specular: 0x9a86c8 }));
   return {
     root,
     animate(t, s, alpha = 1) {
       sky(t);
-      for (const f of flags) f.rotation.z = Math.sin(t * 4) * 0.12;
+      for (const f of flags) {
+        f.rotation.z = Math.sin(t * 4) * 0.12;
+        f.updateMatrixWorld();
+      }
       let count = 0;
       for (let i = 0; i < boxes.length; i++) {
-        if (s.boxes[i] > s.tick) continue;
+        // A taken box pops back in over its last few ticks.
+        const wait = s.boxes[i] - s.tick - alpha;
+        if (wait > 9) continue;
         const m = boxes[i];
         m.rotation.y = t * 1.7 + i;
         m.rotation.z = 0.32;
         m.position.y = m.userData.base + 0.2 * Math.sin(t * 3 + i);
+        m.scale.setScalar(wait > 0 ? 1 - wait / 9 : 1);
         m.updateMatrix();
         pickups.setMatrixAt(count++, m.matrix);
       }
       pickups.count = glows.count = count;
       pickups.instanceMatrix.needsUpdate = true;
-      while (hazards.length < s.hazards.length) {
-        const m = new T.Mesh(shell, soy);
-        for (const side of [-1, 1]) {
-          for (const front of [-1, 1]) {
-            const dot = new T.Mesh(shell, eye);
-            dot.scale.set(0.09, 0.16, 0.09);
-            dot.position.set(0.22 * side, 0.02, 0.63 * front);
-            const blush = new T.Mesh(shell, cheek);
-            blush.scale.set(0.14, 0.07, 0.09);
-            blush.position.set(0.37 * side, -0.12, 0.56 * front);
-            m.add(dot, blush);
-          }
-        }
-        root.add(m);
-        hazards.push(m);
+      let balls = 0,
+        spills = 0;
+      for (let i = 0; i < s.hazards.length; i++) {
+        const h = s.hazards[i],
+          set = h.shell ? dumplings : puddles;
+        if ((h.shell ? balls : spills) === MOST) continue;
+        const d = T.MathUtils.lerp(h.prevD, h.d, alpha),
+          x = T.MathUtils.lerp(h.prevX, h.x, alpha),
+          hop = h.shell ? Math.abs(Math.sin(t * 12 + i)) : 0;
+        place(hazard, pose(d, x, h.shell ? 0.7 + hop * 0.51 : 0.1, hazardPose));
+        // Dumplings squash on the bounce. Puddles spread when they land.
+        const age = h.shell ? 1 : Math.min(1, (630 - h.ttl + alpha) / 14);
+        if (h.shell) hazard.scale.set(1.09 - hop * 0.13, 0.86 + hop * 0.2, 1.09 - hop * 0.13);
+        else hazard.scale.set(age, 1, age);
+        if (h.shell) hazard.rotation.x += Math.sin(t * 9 + i) * 0.22;
+        hazard.updateMatrix();
+        set.setMatrixAt(h.shell ? balls++ : spills++, hazard.matrix);
       }
-      hazards.forEach((m, i) => {
-        const h = s.hazards[i];
-        m.visible = !!h;
-        if (!h) return;
-        m.material = h.shell ? dumpling : soy;
-        for (const detail of m.children) detail.visible = h.shell;
-        m.scale.set(...(h.shell ? [1, 0.92, 1] : [2.1, 0.12, 1.8]));
-        const d = T.MathUtils.lerp(h.prevD, h.d, alpha), x = T.MathUtils.lerp(h.prevX, h.x, alpha);
-        place(m, pose(d, x, h.shell ? 0.76 + Math.abs(Math.sin(t * 12)) * 0.51 : 0.11, hazardPose));
-      });
+      dumplings.count = balls;
+      puddles.count = spills;
+      if (balls) dumplings.instanceMatrix.needsUpdate = true;
+      if (spills) puddles.instanceMatrix.needsUpdate = true;
     },
   };
 }

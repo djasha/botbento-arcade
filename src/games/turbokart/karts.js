@@ -51,13 +51,21 @@ function buildPart(recipe) {
   return mergeGeometries(meshes);
 }
 
+// Beyond 27 m the baked wheel's tread is smaller than a pixel.
+const farWheel = [
+  ["cyl", "17203b", 0, 0, 0, 0.94, 0.56, 0.94, 90, 0, 0],
+  ["cyl", "ffbd25", 0, 0, 0, 0.5, 0.62, 0.5, 90, 0, 0],
+  ["cyl", "fff4db", 0, 0, 0, 0.2, 0.66, 0.2, 90, 0, 0],
+];
+
 export function kartModel(animal, accent, cache = {}, gallery = false) {
   const root = new T.Group(),
     paint = new T.Color(accent);
-  const mat = gallery
-    ? new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.46 })
-    : new T.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x252331 });
-  const local = {};
+  // The gallery exports real meshes. In a race every part is a bare pivot whose
+  // geometry goes into the shared batch.
+  const mat = gallery && new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.46 });
+  const local = {},
+    pieces = [];
   function part(name, parent, x, y, z) {
     let g = (cache[name] ??= !gallery && library?.[name] ? library[name].clone() : buildPart(parts[name]));
     if (name === "body" || name === "wheel") {
@@ -69,7 +77,8 @@ export function kartModel(animal, accent, cache = {}, gallery = false) {
       }
       g = local[name];
     }
-    const mesh = new T.Mesh(g, mat);
+    const mesh = gallery ? new T.Mesh(g, mat) : new T.Object3D();
+    pieces.push({ node: mesh, shape: g, wheel: name === "wheel" });
     mesh.name = name;
     mesh.position.set(x, y, z);
     parent.add(mesh);
@@ -88,7 +97,7 @@ export function kartModel(animal, accent, cache = {}, gallery = false) {
       wheel.rotation.order = "YXZ";
       wheels.push(wheel);
     }
-  return { root, body, head, ears, pipes, scarf, wheels, bar };
+  return { root, body, head, ears, pipes, scarf, wheels, bar, parts: pieces, motion: motionState() };
 }
 
 export function createAsset(accent = "#ff5e3a") {
@@ -123,70 +132,389 @@ export function createAsset(accent = "#ff5e3a") {
   return podium;
 }
 
-export function effects(rig) {
-  const { root } = rig;
-  const sphere = new T.SphereGeometry(1, 16, 10);
-  const shield = new T.Mesh(
-    sphere,
-    new T.MeshBasicMaterial({ color: 0x8fffff, transparent: true, opacity: 0.23, depthWrite: false }),
+// Smooth, render-only follow-through. The simulation never reads any of it.
+const STIFF = 230,
+  DAMP = 13.5;
+export function motionState() {
+  return { squash: 0, squashV: 0, pitch: 0, pitchV: 0, drift: 0, turbo: 0, pulse: 0, dust: 0, tier: 0, spinFrom: 0 };
+}
+
+/** Feed a race event into the springs of the kart it happened to. */
+export function kick(rig, kind, strength = 0) {
+  const m = rig.motion;
+  switch (kind) {
+    case "hop":
+      m.squashV += 5.2;
+      break;
+    case "jump":
+      m.squashV += 6.5;
+      m.pitchV += 1.6;
+      break;
+    case "touch":
+      m.squashV -= 4.6;
+      m.dust = 0.7;
+      break;
+    case "land":
+      m.squashV -= Math.min(8, strength * 0.62);
+      m.pitchV -= 1.5;
+      m.dust = 1;
+      break;
+    case "boost":
+      m.pitchV += 2.3;
+      m.squashV -= 1.6;
+      break;
+    case "chime":
+      m.pulse = 1;
+      break;
+    case "bonk":
+    case "slip":
+      m.squashV += 6;
+      break;
+    case "wall":
+      m.squashV -= 1.4 + strength * 0.1;
+      break;
+  }
+}
+
+const soft = (rate, dt) => (dt ? 1 - Math.exp(-dt * rate) : 1);
+
+/** Pose one driver and kart. `spin` counts down to zero through whole turns. */
+export function animate(rig, k, t, dt, motion, steer, h, spin) {
+  const m = rig.motion,
+    { body, head, ears, scarf, pipes, bar, wheels, root } = rig;
+  m.drift += (k.drift - m.drift) * soft(13, dt);
+  m.turbo += ((k.boost ? 1 : 0) - m.turbo) * soft(k.boost ? 20 : 8, dt);
+  if (motion && dt) {
+    const step = Math.min(dt, 0.033);
+    m.squashV += (-STIFF * m.squash - DAMP * m.squashV) * step;
+    m.squash = T.MathUtils.clamp(m.squash + m.squashV * step, -0.32, 0.28);
+    m.pitchV += (-150 * m.pitch - 13 * m.pitchV) * step;
+    m.pitch = T.MathUtils.clamp(m.pitch + m.pitchV * step, -0.2, 0.2);
+    m.pulse = Math.max(0, m.pulse - step * 3.2);
+    m.dust = Math.max(0, m.dust - step * 2.6);
+  } else if (!motion) m.squash = m.squashV = m.pitch = m.pitchV = m.pulse = m.dust = 0;
+  const { squash, drift, turbo } = m,
+    pace = Math.min(1.4, Math.abs(k.speed) / 36),
+    wave = Math.sin(t * (13 + 11 * pace) + k.id * 1.9),
+    flap = Math.sin(t * (17 + 15 * pace) + k.id),
+    air = Math.min(1, h);
+  if (spin) m.spinFrom = Math.max(m.spinFrom, spin);
+  else m.spinFrom = 0;
+  // Two whole turns that slow into the driving line, whatever the hit.
+  const left = m.spinFrom ? spin / m.spinFrom : 0;
+  root.rotation.y = left ? Math.PI * 4 * left * left : -steer * 0.17 - drift * 0.34;
+  root.rotation.x = m.pitch;
+  root.rotation.z = motion * drift * 0.045;
+  // Weight rolls to the outside wheels while the driver leans for the apex.
+  body.rotation.z = (steer * 0.075 + drift * 0.05) * motion;
+  body.position.y = (squash * 0.42 + 0.011 * Math.sin(t * 47 + k.id) * (1 + turbo) + air * 0.07) * motion;
+  body.scale.set(1 - squash * 0.48, 1 + squash, 1 - squash * 0.48);
+  head.rotation.z = (-steer * 0.2 - drift * 0.2 + wave * 0.022) * motion;
+  head.rotation.y = -steer * 0.36 - drift * 0.2;
+  head.rotation.x = (air * -0.12 + turbo * 0.09 - squash * 0.5) * motion;
+  head.position.y = 2.16 + squash * 0.24 * motion;
+  ears.rotation.x = (flap * (0.03 + pace * 0.055) - 0.2 * pace - turbo * 0.16 + squash * 1.1) * motion;
+  ears.rotation.z = (steer + drift) * 0.09 * motion;
+  scarf.rotation.x = (0.1 * pace + flap * (0.06 + pace * 0.15) + squash * 0.8) * motion;
+  scarf.rotation.y = (steer * 0.24 + drift * 0.22 + wave * 0.1 * pace) * motion;
+  scarf.scale.z = 1 + (0.16 * pace + 0.28 * turbo) * motion;
+  pipes.position.y = 0.6 + (Math.sin(t * 59 + k.id) * 0.012 * (1 + turbo) + squash * 0.1) * motion;
+  bar.rotation.y = -steer * 0.38 + drift * 0.5;
+  for (let i = 0; i < 4; i++) {
+    const w = wheels[i];
+    w.rotation.x = -rig.d / 0.47;
+    if (w.position.z < 0) w.rotation.y = bar.rotation.y * 0.86;
+    w.position.y = 0.48 - air * 0.12 * motion;
+  }
+  // A small celebration for drivers waiting at the line.
+  if (k.done) root.position.y = motion * Math.abs(Math.sin(t * 5.2 + k.id)) * 0.34;
+  else root.position.y = 0;
+}
+
+const TIERS = [0xffffff, 0x25b4ff, 0xff8420, 0xff5ce0];
+const PARTS = 10;
+
+function plain(geometry) {
+  // One attribute layout for every source: baked glTF or the inline recipe.
+  const { position, normal, color } = geometry.attributes,
+    out = new T.BufferGeometry(),
+    rgb = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    rgb[i * 3] = color.getX(i);
+    rgb[i * 3 + 1] = color.getY(i);
+    rgb[i * 3 + 2] = color.getZ(i);
+  }
+  out.setAttribute("position", position.clone());
+  out.setAttribute("normal", normal.clone());
+  out.setAttribute("color", new T.BufferAttribute(rgb, 3));
+  out.setIndex(geometry.index ? geometry.index.clone() : Array.from({ length: position.count }, (_, i) => i));
+  return out;
+}
+
+function shaded(geometry, light) {
+  const { position } = geometry.attributes,
+    rgb = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) rgb.fill(light(position.getX(i), position.getY(i), position.getZ(i)), i * 3, i * 3 + 3);
+  return geometry.setAttribute("color", new T.BufferAttribute(rgb, 3));
+}
+
+function batch(root, instances, geometries, material) {
+  let vertices = 0,
+    indices = 0;
+  for (const g of geometries) {
+    vertices += g.attributes.position.count;
+    indices += g.index.count;
+  }
+  const mesh = new T.BatchedMesh(instances, vertices, indices, material);
+  mesh.sortObjects = false;
+  mesh.frustumCulled = false; // Every instance is culled for each view instead.
+  const ids = geometries.map((g) => {
+    const id = mesh.addGeometry(g);
+    g.dispose();
+    return id;
+  });
+  root.add(mesh);
+  return { mesh, ids };
+}
+
+/**
+ * Draws the whole field in four calls a view: bodywork, solid effects, glow and
+ * contact shadows. The pivots stay ordinary nodes, so poses are easy to edit.
+ */
+export function garage(root, rigs, shadowMap, high = true) {
+  const SPARKS = high ? 16 : 10,
+    PUFFS = high ? 6 : 4;
+  const owners = [];
+  const all = [...new Set(rigs.flatMap((r) => r.parts.map((p) => p.shape)))];
+  const wheel = plain(buildPart(farWheel));
+  const paint = batch(
+    root,
+    rigs.length * PARTS,
+    [...all.map(plain), wheel],
+    new T.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x252331 }),
   );
-  shield.scale.set(1.88, 2, 2.05);
-  shield.position.y = 1.33;
-  root.add(shield);
-  const flame = new T.MeshBasicMaterial({ color: 0xff942d }),
-    sparks = new T.MeshBasicMaterial({ color: 0x27ccff });
-  const cone = new T.ConeGeometry(1, 1, 7);
-  const jets = [],
-    trail = [];
-  for (const i of [-1, 1]) {
-    for (const j of [0, 1]) {
-      const m = new T.Mesh(cone, j ? new T.MeshBasicMaterial({ color: 0xfff7a7 }) : flame);
-      m.rotation.x = Math.PI / 2;
-      m.position.set(i * 0.64, 0.58, 1.8);
-      root.add(m);
-      jets.push(m);
+  const far = paint.ids.at(-1);
+  // Keep the instance colour channel off here. Paint is in the vertices.
+  for (const rig of rigs)
+    for (const p of rig.parts) {
+      p.near = paint.ids[all.indexOf(p.shape)];
+      p.id = paint.mesh.addInstance(p.near);
+      p.far = false;
     }
-    for (let j = 0; j < 5; j++) {
-      const spark = new T.Mesh(cone, sparks);
-      spark.rotation.x = Math.PI / 2;
-      spark.position.x = i * (1 + j * 0.091);
-      root.add(spark);
-      trail.push(spark);
+  const cone = new T.ConeGeometry(1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5),
+    puff = new T.IcosahedronGeometry(1, 1);
+  puff.setIndex(Array.from({ length: puff.attributes.position.count }, (_, i) => i));
+  const solid = batch(root, rigs.length * (4 + SPARKS + PUFFS), [cone, puff], new T.MeshBasicMaterial());
+  // Vertex colours shape the light: rims for the bubble, a soft pool on the road.
+  const ball = shaded(new T.SphereGeometry(1, 20, 12), (x, y) => 0.45 + 0.55 * Math.abs(y)),
+    ring = shaded(new T.TorusGeometry(1, 0.11, 6, 28).rotateX(Math.PI / 2), () => 1),
+    pool = shaded(new T.RingGeometry(0.02, 1, 18, 3).rotateX(-Math.PI / 2), (x, y, z) => (1 - Math.min(1, Math.hypot(x, z))) ** 2.1 * 2.2);
+  const glow = batch(
+    root,
+    rigs.length * 4,
+    [ball, ring, pool],
+    new T.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  );
+  const floor = batch(
+    root,
+    rigs.length,
+    [new T.PlaneGeometry(3.9, 4.4).rotateX(-Math.PI / 2)],
+    new T.MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false }),
+  );
+  glow.mesh.renderOrder = 2;
+  const color = new T.Color(),
+    local = new T.Matrix4(),
+    at = new T.Vector3(),
+    size = new T.Vector3(),
+    turn = new T.Quaternion(),
+    level = new T.Quaternion(),
+    euler = new T.Euler();
+  function add(set, shape, tint) {
+    const id = set.mesh.addInstance(set.ids[shape]);
+    set.mesh.setColorAt(id, color.setHex(tint));
+    set.mesh.setVisibleAt(id, false);
+    return { mesh: set.mesh, id, on: false, tint };
+  }
+  for (const rig of rigs) {
+    rig.shade = floor.mesh.addInstance(floor.ids[0]);
+    rig.flames = [0, 1, 2, 3].map((i) => add(solid, 0, i % 2 ? 0xfff3a0 : 0xff7a1c));
+    rig.sparks = Array.from({ length: SPARKS }, () => add(solid, 0, TIERS[1]));
+    rig.puffs = Array.from({ length: PUFFS }, () => add(solid, 1, 0xfff1de));
+    rig.shield = add(glow, 0, 0xffe64e);
+    rig.embers = [0, 1].map(() => add(glow, 2, TIERS[1]));
+    rig.ring = add(glow, 1, TIERS[1]);
+    rig.effects = [...rig.flames, ...rig.sparks, ...rig.puffs, rig.shield, ...rig.embers, rig.ring];
+    owners.push(rig);
+  }
+  function paintTo(fx, hex) {
+    if (fx.tint === hex) return;
+    fx.tint = hex;
+    fx.mesh.setColorAt(fx.id, color.setHex(hex));
+  }
+  function set(fx, rig, x, y, z, sx, sy, sz, q = level) {
+    fx.on = true;
+    local.compose(at.set(x, y, z), q, size.set(sx, sy, sz)).premultiply(rig.root.matrixWorld);
+    fx.mesh.setMatrixAt(fx.id, local);
+  }
+  /** After animate() and placement. `distance` is to the nearest camera. */
+  function place(rig, k, t, motion, h, distance) {
+    const m = rig.motion;
+    rig.frame.updateMatrixWorld(true);
+    const lod = distance > 27;
+    for (let i = 0; i < PARTS; i++) {
+      const p = rig.parts[i];
+      if (p.wheel && p.far !== lod) paint.mesh.setGeometryIdAt(p.id, (p.far = lod) ? far : p.near);
+      paint.mesh.setMatrixAt(p.id, p.node.matrixWorld);
+    }
+    const shade = Math.max(0.42, 1 - Math.max(0, h) * 0.085);
+    local.compose(rig.pose.p, turn.setFromEuler(euler.set(rig.pose.pitch, rig.pose.yaw, rig.pose.bank, "YXZ")), size.setScalar(shade));
+    floor.mesh.setMatrixAt(rig.shade, local);
+
+    for (const fx of rig.effects) fx.on = false;
+    const { turbo, pulse, dust } = m,
+      charge = k.drift ? tier(k.charge) : 0;
+    if (turbo > 0.03) {
+      for (let i = 0; i < 4; i++) {
+        const inner = i % 2,
+          side = i < 2 ? -0.64 : 0.64,
+          flick = 1 + motion * (0.14 * Math.sin(t * 51 + i * 2.2) + 0.09 * Math.sin(t * 83 + k.id)),
+          wide = (inner ? 0.18 : 0.27) * (0.6 + turbo * 0.4);
+        // The hot core rides high, where a chase camera can see it.
+        set(rig.flames[i], rig, side, inner ? 0.73 : 0.6, 1.56, wide, wide, (inner ? 1.25 : 1.9) * turbo * flick);
+      }
+    }
+    if (charge) {
+      const hex = TIERS[charge],
+        grow = 0.78 + charge * 0.24;
+      for (let i = 0; i < SPARKS; i++) {
+        const side = i % 2 ? 1 : -1,
+          u = (t * (2.5 + charge * 0.4) + i * 0.618) % 1,
+          fan = ((i * 0.37) % 1) - 0.2;
+        const fx = rig.sparks[i];
+        if (charge === 3) {
+          fx.tint = -1;
+          fx.mesh.setColorAt(fx.id, color.setHSL((t * 0.9 + i / SPARKS) % 1, 1, 0.6));
+        } else paintTo(fx, i % 5 === 4 ? 0xffffff : hex);
+        // A cone out of the contact patch: up, out and back, then falling.
+        turn.setFromEuler(euler.set(-0.5 + u * 0.95 - fan * 0.4, side * (0.24 + fan * 0.6), 0, "YXZ"));
+        const thick = 0.135 * grow * (1 - u * u);
+        set(
+          fx,
+          rig,
+          side * (1.02 + u * (0.3 + fan * 0.9)),
+          0.12 + u * (1.5 - u * 1.35) * (0.55 + fan * 0.7) * grow,
+          1.22 + u * 1.65,
+          thick,
+          thick,
+          (0.34 + 0.5 * u) * grow,
+          turn,
+        );
+      }
+      for (let i = 0; i < 2; i++) {
+        paintTo(rig.embers[i], hex);
+        const r = (0.9 + charge * 0.24) * (1 + pulse * 0.6 + motion * 0.09 * Math.sin(t * 40 + i));
+        set(rig.embers[i], rig, i ? 1.05 : -1.05, 0.07, 1.45, r, 1, r * 1.35);
+      }
+    }
+    if (pulse > 0.02 && charge) {
+      paintTo(rig.ring, TIERS[charge]);
+      const r = 1.2 + (1 - pulse) * 2.1;
+      set(rig.ring, rig, 0, 0.32, 0.6, r, pulse * 1.6, r);
+    }
+    // Tyre smoke before the first spark, and a burst of dust on touchdown.
+    const smoke = k.drift && !charge && h < 0.1;
+    if (motion && (smoke || dust > 0.02))
+      for (let i = 0; i < PUFFS; i++) {
+        const side = i % 2 ? 1 : -1,
+          u = dust > 0.02 ? 1 - dust : (t * 2.6 + i * 0.37) % 1,
+          r = Math.sin(Math.min(1, u * 1.1 + 0.08) * Math.PI) * (dust > 0.02 ? 0.27 : 0.19);
+        if (r > 0.02)
+          set(rig.puffs[i], rig, side * (0.95 + u * 0.8), 0.14 + u * 0.45, (dust > 0.02 ? (i >> 1) - 1 : 1.25) + u * 1.3, r, r, r);
+      }
+    if (k.shield || k.magnet) {
+      paintTo(rig.shield, k.shield ? 0xffd83a : 0x33d6ff);
+      // Blink through the last second so the end is never a surprise.
+      const last = Math.max(k.shield, k.magnet),
+        beat = last < 60 && motion ? 0.9 + 0.1 * Math.sin(last * 0.7) : 1 + 0.025 * motion * Math.sin(t * 9);
+      set(rig.shield, rig, 0, 1.33, 0, 1.88 * beat, 2 * beat, 2.05 * beat);
     }
   }
-  return (k, t, motion, distance, steer, drift) => {
-    const charge = tier(k.charge),
-      wave = Math.sin(t * 19);
-    rig.body.rotation.z = -steer * 0.12 * motion;
-    rig.body.position.y = (0.013 * Math.sin(t * 43) + 0.02 * wave) * motion;
-    rig.head.rotation.z = (steer * 0.25 + wave * 0.043) * motion;
-    rig.head.rotation.y = -steer * 0.33;
-    rig.ears.rotation.x = (0.08 * wave - (0.18 * k.speed) / 50) * motion;
-    rig.scarf.rotation.x = wave * 0.21 * motion;
-    rig.pipes.position.y = 0.6 + wave * 0.026 * motion;
-    rig.bar.rotation.y = -steer * 0.34 + drift * 0.47;
-    for (const w of rig.wheels) {
-      w.rotation.x = -distance / 0.47;
-      if (w.position.z < 0) w.rotation.y = rig.bar.rotation.y;
+  /** Apply visibility for the next view. `hidden` is a bit per kart. */
+  function show(hidden) {
+    for (let i = 0; i < owners.length; i++) {
+      const rig = owners[i],
+        on = !(hidden & (1 << i));
+      for (let j = 0; j < PARTS; j++) paint.mesh.setVisibleAt(rig.parts[j].id, on);
+      floor.mesh.setVisibleAt(rig.shade, on);
+      const { effects } = rig;
+      for (let j = 0; j < effects.length; j++) effects[j].mesh.setVisibleAt(effects[j].id, on && effects[j].on);
     }
-    shield.visible = !!(k.shield || k.magnet);
-    shield.material.color.setHex(k.shield ? 0xffe64e : 0x33ecff);
-    sparks.color.setHex(charge === 2 ? 0xff842b : 0x26e5ff);
-    if (charge === 3) sparks.color.setHSL((t * 2) % 1, 1, 0.61);
-    jets.forEach((jet, i) => {
-      jet.visible = !!k.boost;
-      const size = i % 2 ? 0.16 : 0.25,
-        length = (1.64 + 0.35 * wave) * (i % 2 ? 0.76 : 1);
-      jet.scale.set(size, length, size);
-      jet.position.z = 1.54 + length / 2;
-      jet.position.y = i % 2 ? 0.71 : 0.57;
-    });
-    trail.forEach((m, i) => {
-      m.visible = !!charge;
-      const u = (t * 3 + i * 0.214) % 1;
-      m.scale.set(0.09 * (1 - u), 0.4 + charge * 0.21, 0.09);
-      m.position.y = 0.16 + u * (0.2 + (i % 5) * 0.17);
-      m.position.z = 1.2 + u * 1.5;
-    });
+  }
+  return { place, show, meshes: [paint.mesh, solid.mesh, glow.mesh, floor.mesh] };
+}
+
+/** The Team Slipstream: one camera-facing strip bent in the vertex shader. */
+export function slipstream(root, colors) {
+  const STEPS = 30,
+    along = new Float32Array((STEPS + 1) * 6),
+    index = [];
+  for (let i = 0; i <= STEPS; i++) {
+    along.set([i / STEPS, -1, 0, i / STEPS, 1, 0], i * 6);
+    const n = i * 2;
+    if (i < STEPS) index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.BufferAttribute(along, 3));
+  geometry.setIndex(index);
+  const uniforms = {
+    a: { value: new T.Vector3() },
+    b: { value: new T.Vector3() },
+    c: { value: new T.Vector3() },
+    tintA: { value: new T.Color(colors[0]) },
+    tintB: { value: new T.Color(colors[1]) },
+    power: { value: 0 },
+    flare: { value: 0 },
+    time: { value: 0 },
   };
+  const mesh = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      vertexShader: `uniform vec3 a,b,c;uniform float power,flare,time;varying vec2 v;varying float near;
+    void main(){
+      float t=position.x,r=1.-t;v=vec2(t,position.y);
+      vec3 p=r*r*a+2.*r*t*c+t*t*b,way=2.*r*(c-a)+2.*t*(b-c);
+      p.y+=sin(t*3.14159)*.2*sin(time*7.+t*9.);
+      near=smoothstep(2.5,7.,distance(cameraPosition,p));
+      vec3 side=normalize(cross(way+vec3(0.,.0001,0.),cameraPosition-p));
+      float w=(.26+.4*power+.4*flare)*(.38+.62*sin(t*3.14159));
+      gl_Position=projectionMatrix*viewMatrix*vec4(p+side*position.y*w,1.);}`,
+      fragmentShader: `uniform vec3 tintA,tintB;uniform float power,flare,time;varying vec2 v;varying float near;
+    void main(){
+      float edge=abs(v.y),core=1.-smoothstep(.08,.42,edge),body=1.-smoothstep(.3,1.,edge);
+      float flow=smoothstep(.45,.95,sin((v.x*4.-edge*.35)*6.283-time*13.)*.5+.5);
+      vec3 rainbow=.6+.4*cos(6.283*(v.x*1.4-time*1.6+vec3(0.,.33,.67)));
+      vec3 mint=vec3(.05,1.,.62),c=v.x<.5?mix(tintA,mint,smoothstep(.0,.42,v.x)):mix(mint,tintB,smoothstep(.58,1.,v.x));
+      c=mix(c,rainbow,flare);
+      c=mix(c,vec3(1.),core*.26+flow*core*.3);
+      float ends=smoothstep(0.,.1,v.x)*smoothstep(0.,.1,1.-v.x);
+      gl_FragColor=vec4(c,(body*(.62+.3*flow)+core*.4)*ends*near*clamp(power*1.6+.25+flare,0.,1.));
+      #include <colorspace_fragment>
+    }`,
+    }),
+  );
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 3;
+  root.add(mesh);
+  return { mesh, uniforms };
 }
