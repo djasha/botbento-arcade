@@ -375,46 +375,56 @@
     },
     "blockzero": {
       "id": "blockzero",
-      "updatedAt": "2026-12-24",
-      "latestSha": "9330ee8",
+      "updatedAt": "2026-12-25",
+      "latestSha": "d5e0d5d",
       "commits": [
         {
-          "sha": "9330ee8",
-          "date": "2026-12-24",
-          "summary": "Skip the network-only Block Zero guest icon in standalone exports"
+          "sha": "d5e0d5d",
+          "date": "2026-12-25",
+          "summary": "Fit the Block Zero account strip and keep a single lobby title"
         },
         {
-          "sha": "66dbf2f",
-          "date": "2026-12-24",
-          "summary": "Polish Block Zero vehicles, ride HUD and match transitions (Wave 23B)"
+          "sha": "d8519d0",
+          "date": "2026-12-25",
+          "summary": "Reveal the squad on arrival and respect restored graphics preferences"
         },
         {
-          "sha": "78521d2",
-          "date": "2026-12-24",
-          "summary": "Clear stale host confirmation when Block Zero receives the account"
+          "sha": "de8533c",
+          "date": "2026-12-25",
+          "summary": "Keep Block Zero sign-in responsive when the GPU is unavailable"
         },
         {
-          "sha": "00df38f",
-          "date": "2026-12-24",
-          "summary": "Finalize Wave 23C 20-operator ability labels, Vanguard GLB budget, credits and connect-1224 integration"
+          "sha": "a60e23d",
+          "date": "2026-12-25",
+          "summary": "Draw the parked Quadra in one pass and preserve independent moving wheels"
         },
         {
-          "sha": "aae73c0",
-          "date": "2026-12-24",
-          "summary": "Connect directly from the Block Zero lobby and keep guest controls usable on short screens"
+          "sha": "954170d",
+          "date": "2026-12-25",
+          "summary": "Show how to aim after a slow load and support mouse drag when capture is unavailable"
         },
         {
-          "sha": "7db8ec1",
-          "date": "2026-12-24",
-          "summary": "Stream six Vanguard specialists, match operator portraits to their meshes and limit pedestrians to BR"
+          "sha": "d37a2c8",
+          "date": "2026-12-25",
+          "summary": "Add the Quadra V-Tech as Block Zero's second drivable car (Wave 24B)"
         }
       ]
     },
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "5599b1b",
+      "latestSha": "375fd27",
       "commits": [
+        {
+          "sha": "375fd27",
+          "date": "2026-12-25",
+          "summary": "Keep online bistros in sync from tick one and feature the expanded kitchen"
+        },
+        {
+          "sha": "e0e5b85",
+          "date": "2026-12-25",
+          "summary": "Grow Bento Kitchen Rush into a saved bistro with story, cozy mode, garden, wings and machines"
+        },
         {
           "sha": "5599b1b",
           "date": "2026-12-25",
@@ -435,8 +445,13 @@
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "de2658d",
+      "latestSha": "b3accc1",
       "commits": [
+        {
+          "sha": "b3accc1",
+          "date": "2026-12-25",
+          "summary": "Upload track textures and warm the Kart HUD before the first bend"
+        },
         {
           "sha": "de2658d",
           "date": "2026-12-25",
