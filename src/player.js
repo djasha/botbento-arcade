@@ -506,13 +506,18 @@ export async function run(edition, entry = {mode:"menu"}){
     favBtn.setAttribute("aria-pressed",String(saved));
     favBtn.innerHTML=icon(saved?"starFill":"star");
   }
-  account?.onFavorites(favs=>{ if(favorites?.merge(favs)) favLabel(); });
+  account?.onFavorites((favs,connected)=>{ if(favorites?.setAccount(connected?favs:null)) favLabel(); });
   if(favBtn&&favorites){
     favLabel();
     favBtn.onclick=()=>{
       const saved=favorites.toggle("game:"+g.id);
       favLabel();
-      account?.syncFavorite("game:"+g.id,saved);
+      const version=account?.identityVersion();
+      account?.syncFavorite("game:"+g.id,saved).then(({synced})=>{
+        if(!synced&&account?.isSignedIn()&&version===account.identityVersion()&&favorites.has("game:"+g.id)===saved){
+          toast("Favorites couldn't sync. Check your connection.");
+        }
+      });
       toast(saved?"Added to favorites":"Removed from favorites");
     };
   }
