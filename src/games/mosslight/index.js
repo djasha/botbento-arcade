@@ -1,0 +1,129 @@
+import * as THREE from "three";
+import { createActors } from "./actors.js";
+import { prepareMosslight } from "./assets.js";
+import { createAudio } from "./audio.js";
+import { createEffects, MOON, PEARL, ROSE, SUN } from "./effects.js";
+import { createHud } from "./hud.js";
+import { meta } from "./meta.js";
+import { createUniforms } from "./shaders.js";
+import { createSimulation, modeOf, STEP } from "./sim.js";
+import { createAsset } from "./sprites.js";
+import { createView } from "./view.js";
+import { createWorld } from "./world.js";
+
+export { createAsset, createSimulation, meta };
+export const prepare = prepareMosslight;
+
+const FIELDS = ["x", "y", "z", "vx", "vy", "vz", "fx", "fz", "cast"], SOLID = ["x", "y", "z", "t"];
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function createGame({ scene, camera, renderer, stage, setDraw = stage?.setDraw, options = {}, quality = "high", reducedMotion = false, finish = () => {}, sound = () => {}, rumble }) {
+  const high = quality === "high", mode = modeOf(options), buzz = rumble ?? options.rumble;
+  // The shell's beeps stand in only until the game's own synth is running.
+  const audio = createAudio({ audible: options.audible ?? (() => false) }), sim = createSimulation({ options, finish, sound: name => { if (!audio.live) sound(name); } }), U = createUniforms(high), root = new THREE.Group();
+  root.name = "Mosslight"; scene.add(root);
+  const fx = createEffects(root, U, { high, reducedMotion }), actors = createActors({ root, U, fx, accent: options.accent, reducedMotion });
+  const world = createWorld({ scene, renderer, U, fx, sim, high });
+  // Slot 0 plays Pip unless its player picked Lumi.
+  const swap = options.character === "lumi" ? 1 : 0, localHero = (options.localSlot === 1 ? 1 : 0) ^ swap;
+  const view = createView({ renderer, scene, camera, U, high, mode, localHero, reducedMotion });
+  const hud = createHud({ canvas: renderer.domElement, mode, swap }), scratch = new THREE.Vector3();
+  setDraw?.(view.draw);
+
+  let time = 0, loaded = -1, live = false, tickAt = -1;
+  const queue = [], pose = { heroes: [{}, {}], solids: {}, devices: {} }, was = { heroes: [{}, {}], solids: {}, devices: {} };
+  const slotOf = hero => mode === "solo" ? (hero === sim.active ? 0 : -1) : hero ^ swap;
+  const shakePad = (hero, strong, weak, ms) => { const slot = slotOf(hero); if (slot >= 0) buzz?.(slot, strong, weak, ms); };
+
+  // Keep the last tick's poses, so drawing can glide between two ticks.
+  function remember() {
+    sim.heroes.forEach((h, i) => { for (const f of FIELDS) was.heroes[i][f] = h[f]; });
+    for (const s of sim.solids) { const o = was.solids[s.id] ??= {}; for (const f of SOLID) o[f] = s[f]; }
+    for (const d of sim.devices) { const o = was.devices[d.id] ??= {}; o.x = d.x; o.z = d.z; }
+  }
+  function blend(a) {
+    sim.heroes.forEach((h, i) => {
+      const p = pose.heroes[i], q = was.heroes[i], jump = Math.abs(h.x - q.x) + Math.abs(h.z - q.z) + Math.abs(h.y - q.y) > 2;
+      Object.assign(p, h); if (!jump) for (const f of FIELDS) p[f] = lerp(q[f], h[f], a);
+    });
+    for (const s of sim.solids) { const p = pose.solids[s.id] ??= {}, q = was.solids[s.id]; for (const f of SOLID) p[f] = q ? lerp(q[f], s[f], a) : s[f]; }
+    for (const d of sim.devices) { const p = pose.devices[d.id] ??= {}, q = was.devices[d.id]; Object.assign(p, d); if (q) { p.x = lerp(q.x, d.x, a); p.z = lerp(q.z, d.z, a); } }
+  }
+  function enter() {
+    if (loaded === sim.chapter) return;
+    loaded = sim.chapter; world.load(sim.def); pose.solids = {}; pose.devices = {}; was.solids = {}; was.devices = {};
+    remember(); view.cut(); for (const a of actors) a.reset();
+  }
+
+  function react(e) {
+    const c = e.hero === undefined ? PEARL : e.hero ? MOON : SUN, actor = actors[e.hero];
+    switch (e.kind) {
+      case "hop": actor.kick.hop(); fx.ring(e.x, e.y, e.z, .95, c, .5, .7); fx.burst(e.x, e.y + .1, e.z, 5, { color: c, speed: 1.6, up: 1, life: .45, size: .12 }); break;
+      case "flutter": actor.kick.flutter(); fx.burst(e.x, e.y, e.z, 10, { color: c, speed: 2.4, up: -.6, life: .6, size: .15 }); fx.ring(e.x, e.y - .1, e.z, .8, c, .4, .8); break;
+      case "land": actor.kick.land(e.force); fx.ring(e.x, e.y, e.z, .8 + e.force, c, .6, .5 + e.force * .5); fx.burst(e.x, e.y + .05, e.z, 4 + e.force * 8, { color: [.6, .62, .45], speed: 2.4, up: .8, life: .5, size: .16 }); if (e.force > .4) shakePad(e.hero, .1 + e.force * .2, .15, 60); break;
+      case "ledge": actor.kick.hop(); break;
+      case "launch": actor.kick.launch(); fx.ring(e.x, e.y, e.z, 2.6, PEARL, .7, 1.2); fx.burst(e.x, e.y, e.z, 26, { color: PEARL, speed: 3.6, up: 6, life: .9 }); view.shake(.35); shakePad(e.hero, .5, .6, 220); break;
+      case "cast": actor.kick.cast(); fx.ring(e.x, e.y, e.z, 3.4, c, .75, .9); shakePad(e.hero, .06, .16, 70); break;
+      case "turn": fx.burst(e.x, e.y, e.z, 12, { color: PEARL, speed: 2, up: 1.4, life: .5, size: .12 }); break;
+      case "light": { const tint = e.type === "sun" ? SUN : e.type === "tide" ? MOON : PEARL; fx.burst(e.x, e.y + 1.2, e.z, 34, { color: tint, speed: 3.6, up: 4, life: 1.1, size: .2 }); fx.ring(e.x, e.y, e.z, 5, tint, 1.1, 1.2); for (const h of [0, 1]) shakePad(h, .25, .4, 160); break; }
+      case "link": fx.burst(e.x, e.y, e.z, 26, { color: ROSE, speed: 2.6, up: 2.6, life: 1 }); for (const h of [0, 1]) shakePad(h, .12, .5, 200); break;
+      case "plate": fx.ring(e.x, e.y + .1, e.z, 2, PEARL, .6, .9); break;
+      case "splash": if (e.water) { fx.ripple(e.x, e.z, 1.5); fx.burst(e.x, e.y + .1, e.z, 34, { color: [.6, .85, .85], speed: 2.6, up: 5.4, fall: 11, life: .9, size: .2 }); } shakePad(e.hero, .35, .3, 160); break;
+      case "bubble": fx.ring(e.x, e.y, e.z, 1.6, c, .7, 1); fx.burst(e.x, e.y + .5, e.z, 18, { color: c, speed: 2, up: 2.6, life: .7 }); break;
+      case "bump": actor.kick.bump(); fx.burst(e.x, e.y + .5, e.z, 14, { color: [.7, .8, 1], speed: 3, up: 2, life: .6 }); shakePad(e.hero, .55, .3, 200); break;
+      case "snore": view.shake(.12); break;
+      case "firefly": fx.burst(e.x, e.y, e.z, 14, { color: PEARL, speed: 2.2, up: 2, fall: -.4, life: .8, size: .14 }); shakePad(e.hero, 0, .2, 40); break;
+      case "memory": fx.ring(e.x, e.y, e.z, 3, PEARL, 1, 1); fx.burst(e.x, e.y + 1, e.z, 24, { color: PEARL, speed: 1.4, up: 3, fall: -.5, life: 1.4 }); break;
+      case "beat": case "chapterEnd": for (const a of actors) a.kick.cheer(); for (const h of sim.heroes) fx.burst(h.x, h.y + .8, h.z, e.kind === "beat" ? 14 : 40, { color: h.hero ? MOON : SUN, speed: 2.6, up: 5, life: 1.2 }); break;
+      case "swap": { const h = sim.heroes[e.hero]; fx.ring(h.x, h.y, h.z, 2.4, c, .7, 1.3); fx.burst(h.x, h.y + .6, h.z, 20, { color: c, speed: 2, up: 3, life: .8 }); break; }
+    }
+    audio.event(e); hud.event(e, sim);
+  }
+
+  function update(dt = STEP, input1, input2) {
+    remember(); sim.update(STEP, input1, input2); live = true; tickAt = sim.tick;
+    for (const e of sim.events) queue.push({ ...e });
+  }
+  function render(dt, state = "play", alpha = 1) {
+    if (state === "paused") dt = 0;
+    const ready = state === "ready" || !live, step = reducedMotion && ready ? dt * .25 : dt;
+    time += step; U.uTime.value = time;
+    enter();
+    for (const e of queue) react(e);
+    queue.length = 0;
+    blend(ready ? 1 : alpha);
+    const [pip, lumi] = pose.heroes, joy = !ready && sim.phase !== "play", mood = sim.def.mood;
+    fx.begin();
+    const floors = pose.heroes.map(h => sim.floorAt(h.x, h.z, h.y + .4, .12)?.y ?? (sim.def.water ?? -99));
+    actors.forEach((a, i) => a.update(pose.heroes[i], {
+      time, dt: Math.max(1e-4, step), floor: floors[i], mate: pose.heroes[1 - i], ready, link: sim.link.on, joy,
+      face: ready ? (i ? -.42 : .42) : joy && mood === "sanctuary" ? Math.PI + (i ? .3 : -.3) : i ? -.3 : .3, night: mood === "sanctuary" ? -.45 : 0,
+    }));
+    world.update({ pose: id => pose.solids[id], dev: id => { const d = pose.devices[id]; if (d.type === "mirror") d.hot = sim.beams.some(b => b.points.some(([x, z]) => x === d.x && z === d.z)); return d; }, time, dt: step, ended: sim.phase !== "play", pip, lumi, chapter: sim.chapter });
+    // Hidden fireflies wander on their own small loops.
+    sim.fireflies.forEach((f, i) => { if (f.got) return; const p = i * 1.7, w = reducedMotion ? .3 : 1; fx.halo(f.x + Math.sin(time * 1.3 + p) * .22 * w, f.y + Math.sin(time * 1.9 + p * 2) * .16 * w, f.z + Math.cos(time * 1.1 + p) * .22 * w, .62, [1, .68, .16], 1.1, (i * .37) % 1); });
+    fx.link({ x: pip.x, y: pip.y + .72, z: pip.z }, { x: lumi.x, y: lumi.y + .72, z: lumi.z }, sim.link.v, time);
+    if (sim.link.v > .5 && Math.random() < step * 40) { const t = Math.random(); fx.spark(lerp(pip.x, lumi.x, t), lerp(pip.y, lumi.y, t) + .8, lerp(pip.z, lumi.z, t), { color: t < .5 ? SUN : MOON, speed: .5, up: 1.4, fall: -.4, life: .9, size: .14 }); }
+    fx.beams(sim.beams); if (sim.def.guardian) { const g = sim.def.guardian.ring; fx.snores(sim.rings, g, 6.06, 25); }
+    fx.end(step);
+    // Two more moving lights for whatever glows brightest nearby.
+    const lit = sim.devices.filter(d => (d.v > .15 || d.on) && d.type !== "plate" && d.type !== "gate" && d.type !== "crew").sort((a, b) => near(a) - near(b));
+    for (let i = 0; i < 2; i++) { const d = lit[i], g = U.uGlow.value[2 + i], c = U.uGlowColor.value[2 + i]; if (d) { g.set(d.x, d.y + 1.3, d.z, 7.5); c.setRGB(...(d.type === "sun" ? SUN : d.type === "tide" ? MOON : PEARL)).multiplyScalar((mood === "sanctuary" ? .8 : 1.7) * Math.max(d.v, d.on ? 1 : 0)); } else if (i === 0 && sim.def.exit && joy) { g.set(sim.def.exit.x, sim.def.exit.y + 1.6, sim.def.exit.z, 11); c.setRGB(...SUN).multiplyScalar(3); } else c.setRGB(0, 0, 0); }
+    U.uFeet.value.forEach((f, i) => f.set(pose.heroes[i].x, pose.heroes[i].y, pose.heroes[i].z, 1));
+    view.update({ pip, lumi, active: sim.active, dt: step, time, ready, ended: state === "ended", mood, chapter: sim.chapter, phase: sim.phase, beat: sim.beat });
+    fx.dust.material.uniforms.uMid.value.set((pip.x + lumi.x) / 2, (pip.y + lumi.y) / 2 + 3, (pip.z + lumi.z) / 2 - 8); fx.dust.material.uniforms.uPixel.value = view.pixels();
+    hud.render({ sim, state: ready ? "ready" : state, view, dt, vector: scratch }); audio.frame({ state: ready ? "ready" : state, sim });
+  }
+  const near = d => { let q = 1e9; for (const h of sim.heroes) q = Math.min(q, (d.x - h.x) ** 2 + (d.z - h.z) ** 2); return q; };
+
+  function reset() { sim.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { remember(); view.cut(); for (const a of actors) a.reset(); fx.clear(); } hud.reset(sim); }
+  remember(); hud.reset(sim);
+  return {
+    reset, update, render, status: () => sim.status(), inspect: () => ({ ...sim.inspect(), split: view.split }), botPolicy: slot => sim.botPolicy(slot), digest: () => sim.digest(),
+    dispose() {
+      setDraw?.(null); hud.dispose(); audio.dispose(); world.dispose(); view.draw.dispose();
+      root.traverse(o => { o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m?.dispose?.(); });
+      scene.remove(root);
+    },
+  };
+}
