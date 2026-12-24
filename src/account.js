@@ -7,6 +7,8 @@
 // - When signed in with a server-issued scoreSeed (48-128 hex chars), derives a
 //   deterministic 48-hex per-course key so verified scores follow the account.
 
+import { validFavoriteKey } from "./favorites.js";
+
 export const APP_ORIGIN = "https://app.botbento.com";
 // Host navigation is always initiated by a click. An embedded guest stays
 // in Arcade even if the host is too old to handle the request.
@@ -80,7 +82,7 @@ function sanitizeProfile(raw) {
     displayName,
     avatarUrl,
     bots: sanitizeBots(raw.bots),
-    favorites: Array.isArray(raw.favorites) ? raw.favorites.filter((k) => typeof k === "string").slice(0, 200) : [],
+    favorites: Array.isArray(raw.favorites) ? raw.favorites.filter(validFavoriteKey).slice(0, 200) : [],
     scoreSeed: typeof raw.scoreSeed === "string" && /^[a-f0-9]{48,128}$/i.test(raw.scoreSeed) ? raw.scoreSeed.toLowerCase() : null,
     accessToken:
       typeof raw.accessToken === "string" && /^[A-Za-z0-9._~+/-]{20,2048}=*$/.test(raw.accessToken)
@@ -140,7 +142,10 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   let accessToken = null;
   let generation = 0;
   let favoritesHook = null;
-  let pendingFavorites = [];
+  let favorites = [];
+  let revision = 0;
+  let refreshing = null;
+  let writing = null;
 
   const isNative = Boolean(
     win &&
@@ -188,38 +193,56 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     }
   }
 
-  function apply(raw, { persist = true, onFavorites } = {}) {
+  function saveSession() {
+    if (!profile) return;
+    try {
+      session?.removeItem(identityKey);
+      session?.setItem(identityKey, JSON.stringify({ ...profile, scoreSeed, accessToken, favorites }));
+    } catch {}
+  }
+
+  function publishFavorites() {
+    favoritesHook?.(favorites.slice(), Boolean(profile));
+  }
+
+  function apply(raw, { persist = true } = {}) {
     if (!raw || raw.connected === false) {
       profile = null;
       scoreSeed = null;
       accessToken = null;
       generation++;
-      pendingFavorites = [];
+      writing = null;
+      revision++;
+      favorites = [];
       try { session?.removeItem(identityKey); } catch {}
+      publishFavorites();
       notify();
       return false;
     }
     const clean = sanitizeProfile(raw);
     if (!clean) return false;
-    profile = {
+    const previous = profile;
+    const next = {
       handle: clean.handle,
       displayName: clean.displayName,
       avatarUrl: clean.avatarUrl,
       bots: clean.bots,
     };
-    // A host update is a complete identity. A missing field must clear its old value.
-    generation++;
-    pendingFavorites = [];
+    // A favorites-only host update must not reset score identity or restart a live lobby.
+    const changed = scoreSeed !== clean.scoreSeed || accessToken !== clean.accessToken ||
+      JSON.stringify(previous) !== JSON.stringify(next);
+    profile = next;
+    if (changed) {
+      generation++;
+      writing = null;
+    }
+    revision++;
     scoreSeed = clean.scoreSeed;
     accessToken = clean.accessToken;
-    if (persist) {
-      try {
-        session?.removeItem(identityKey);
-        session?.setItem(identityKey, JSON.stringify({ ...profile, scoreSeed, accessToken }));
-      } catch {}
-    }
-    if (clean.favorites.length && typeof onFavorites === "function") onFavorites(clean.favorites);
-    notify();
+    favorites = clean.favorites;
+    if (persist) saveSession();
+    publishFavorites();
+    if (changed) notify();
     return true;
   }
 
@@ -247,12 +270,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     const decoded = decodeBase64Url(encoded);
     if (!embedded && decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
       try {
-        apply(JSON.parse(decoded), {
-          onFavorites: (favs) => {
-            if (favoritesHook) favoritesHook(favs);
-            else pendingFavorites = favs;
-          },
-        });
+        apply(JSON.parse(decoded));
       } catch {}
     }
   }
@@ -271,15 +289,71 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
         return;
       }
       if (data?.type !== "botbento.arcade.account.v1") return;
-      apply(data, { onFavorites: (favs) => {
-        if (favoritesHook) favoritesHook(favs);
-        else pendingFavorites = favs;
-      } });
+      apply(data);
     };
     win.addEventListener("message", onMessage, { signal });
+    win.addEventListener("pageshow", (event) => {
+      if (!event.persisted) return;
+      // A restored frame must receive a fresh account from its current host.
+      apply(null);
+      postToHost({ type: "botbento.arcade.ready.v1" });
+    }, { signal });
     if (isNative) win.document?.addEventListener?.("message", onMessage, { signal });
     postToHost({ type: "botbento.arcade.ready.v1" });
   }
+  function requestOptions(method) {
+    return {
+      method,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      headers: {
+        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+        Authorization: "Bearer " + accessToken,
+      },
+    };
+  }
+
+  // Pull the full set on return to Arcade. The redirect can only fit part of the list.
+  async function refreshStars() {
+    if (!accessToken || signal?.aborted || win.document?.hidden || refreshing === revision || writing ||
+      typeof fetchImpl !== "function") return;
+    const start = revision;
+    refreshing = start;
+    try {
+      const response = await fetchImpl(APP_ORIGIN + "/api/arcade/state", { ...requestOptions("GET"), signal });
+      if (signal?.aborted || start !== revision) return;
+      if (response.status === 401) return apply(null);
+      if (!response.ok) return;
+      const data = await response.json();
+      if (signal?.aborted || start !== revision || !Array.isArray(data?.favorites)) return;
+      favorites = data.favorites.filter(validFavoriteKey).slice(0, 200);
+      saveSession();
+      publishFavorites();
+    } catch {
+      // A transient network error must not clear the tab's account.
+    } finally {
+      if (refreshing === start) refreshing = null;
+    }
+  }
+
+  if (!embedded && win?.addEventListener) {
+    win.addEventListener("pageshow", (event) => {
+      // A cached page can outlive a sign-out or a subsequent login in the same tab.
+      if (event.persisted && session) {
+        try {
+          apply(JSON.parse(session.getItem(identityKey) || "null"), { persist: false });
+        } catch {
+          apply(null);
+        }
+      }
+      void refreshStars();
+    }, { signal });
+    win.addEventListener("focus", refreshStars, { signal });
+    win.document?.addEventListener?.("visibilitychange", refreshStars, { signal });
+    if (win.document?.readyState === "complete") void refreshStars();
+  }
+
 
   return {
     get embedded() {
@@ -300,12 +374,8 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     },
     signInHref: () => signInUrl(win?.location?.href),
     onFavorites(cb) {
-      favoritesHook = cb;
-      if (pendingFavorites.length && typeof cb === "function") {
-        const queued = pendingFavorites;
-        pendingFavorites = [];
-        cb(queued);
-      }
+      favoritesHook = typeof cb === "function" ? cb : null;
+      if (profile) publishFavorites();
     },
     listen(cb) {
       listeners.add(cb);
@@ -331,26 +401,36 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       }
     },
     async syncFavorite(key, saved) {
-      if (!profile) return { synced: false };
-      if (postToHost({ type: "botbento.arcade.favorite.v1", key, saved: Boolean(saved) })) {
-        return { synced: true };
+      if (!profile || !validFavoriteKey(key) || signal?.aborted) return { synced: false };
+      const version = generation;
+      revision++;
+      favorites = favorites.filter((entry) => entry !== key);
+      if (saved) favorites = [key, ...favorites].slice(0, 200);
+      saveSession();
+      if (embedded) {
+        return { synced: postToHost({ type: "botbento.arcade.favorite.v1", key, saved: Boolean(saved) }) };
       }
       if (!accessToken || typeof fetchImpl !== "function") return { synced: false };
-      try {
-        const res = await fetchImpl(APP_ORIGIN + "/api/arcade/favorites", {
-          method: "POST",
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + accessToken,
-          },
-          body: JSON.stringify({ key, saved: Boolean(saved) }),
-        });
-        return { synced: res.ok };
-      } catch {
-        return { synced: false };
-      }
+      // Keep the UI optimistic but submit the user's edits in tap order.
+      const write = async () => {
+        if (version !== generation || signal?.aborted) return false;
+        try {
+          const res = await fetchImpl(APP_ORIGIN + "/api/arcade/favorites", {
+            ...requestOptions("POST"),
+            keepalive: true,
+            body: JSON.stringify({ key, saved: Boolean(saved) }),
+          });
+          if (version !== generation || signal?.aborted) return false;
+          if (res.status === 401) apply(null);
+          return res.ok;
+        } catch {
+          return false;
+        }
+      };
+      const pending = writing = writing ? writing.then(write) : write();
+      const synced = await pending;
+      if (writing === pending) writing = null;
+      return { synced };
     },
     async syncScore({ gameId, difficulty, score, rank, boardName }) {
       const rounded = Math.floor(score);
@@ -364,17 +444,14 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       };
       if (postToHost({ type: "botbento.arcade.score.v1", ...scoreBody })) return { synced: true };
       if (!accessToken || typeof fetchImpl !== "function") return { synced: false };
+      const version = generation;
       try {
         const res = await fetchImpl(APP_ORIGIN + "/api/arcade/scores", {
-          method: "POST",
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + accessToken,
-          },
+          ...requestOptions("POST"),
           body: JSON.stringify(scoreBody),
         });
+        if (version !== generation || signal?.aborted) return { synced: false };
+        if (res.status === 401) apply(null);
         return { synced: res.ok };
       } catch {
         return { synced: false };

@@ -10,7 +10,9 @@ export function validFavoriteKey(key) {
 }
 
 export function createFavorites(storage) {
-  const items = new Set();
+  // Only guest stars belong to the device. Account stars belong to the current tab or host.
+  const guest = new Set();
+  let items = guest;
   try {
     const raw = storage?.getItem(FAVORITES_KEY);
     if (raw) {
@@ -26,12 +28,20 @@ export function createFavorites(storage) {
   }
 
   function persist() {
+    if (items !== guest) return;
     try {
       storage?.setItem(FAVORITES_KEY, JSON.stringify([...items]));
     } catch {}
   }
 
   return {
+    setAccount(keys) {
+      // The host sends newest first. Keep insertion order oldest first for eviction.
+      const next = keys === null ? guest : new Set(keys.filter(validFavoriteKey).slice(0, MAX_ITEMS).reverse());
+      const changed = items.size !== next.size || [...items].some((key) => !next.has(key));
+      items = next;
+      return changed;
+    },
     has: (key) => validFavoriteKey(key) && items.has(key),
     list: () => [...items],
     count(prefix = "") {

@@ -162,10 +162,13 @@ export function showGallery(spotlights = {}) {
   }
 
   function toggleFav(key, name) {
+    const accountVersion = account.identityVersion();
     const saved = favorites.toggle(key);
     refreshFavoritesUi();
     account.syncFavorite(key, saved).then(({ synced }) => {
-      if (saved) toast(synced ? `Saved "${name}" to BotBento favorites` : `Saved "${name}" on this device`);
+      if (accountVersion !== account.identityVersion() || saved !== favorites.has(key)) return;
+      if (account.isSignedIn() && !synced) toast("Favorites couldn't sync. Check your connection.");
+      else if (saved) toast(synced ? `Saved "${name}" to BotBento favorites` : `Saved "${name}" on this device`);
       else toast(`Removed "${name}" from favorites`);
     });
   }
@@ -576,8 +579,8 @@ export function showGallery(spotlights = {}) {
     }
   }
 
-  account.onFavorites((favs) => {
-    if (favorites.merge(favs)) refreshFavoritesUi();
+  account.onFavorites((favs, connected) => {
+    if (favorites.setAccount(connected ? favs : null)) refreshFavoritesUi();
   });
   account.listen(renderAccount);
 
