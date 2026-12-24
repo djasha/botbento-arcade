@@ -99,6 +99,22 @@ test("connect leaves the game only while BotBento can finish the connection", as
   assert.ok(asked.every(([url, credentials, headers]) => url === APP_ORIGIN + "/api/arcade/state" && credentials === "omit" && !headers));
 });
 
+test("leaving the sign-in prompt before a slow response does not interrupt a game", async () => {
+  const changes = [];
+  const win = {location:{assign:href=>changes.push(href)}};
+  let ready;
+  const response = new Promise(resolve => { ready = resolve; });
+  const account = {canConnect:()=>response,signInHref:()=>"/account"};
+  const cancelled = new AbortController();
+  const start = accountAction(account,"connect",assert.fail,win,cancelled.signal);
+  cancelled.abort();
+  ready(true);
+  await start;
+  assert.deepEqual(changes,[]);
+  await accountAction(account,"connect",assert.fail,win);
+  assert.deepEqual(changes,["/account"]);
+});
+
 test("connection checks recover from a blocked request and never leave a game for a dead end", async () => {
   const changes = [], messages = [];
   const win = { location: { origin:"https://arcade.botbento.com", href:"https://arcade.botbento.com/blockzero.html#private", assign: url => changes.push(url) }, sessionStorage:memoryStorage() };

@@ -226,6 +226,17 @@ const css = `
   & .roster i{position:absolute;top:5px;right:7px;font-style:normal;color:var(--mint)}
   & .default-op{border-radius:2px;color:var(--mint);border:1px solid #4fe9da50;text-align:center;padding:1em}
   & nav .connection{margin-left:auto;flex-shrink:1;display:flex;max-width:33%;white-space:normal;overflow-wrap:anywhere;gap:.65em;font:600 .9em Arial,sans-serif;letter-spacing:0;text-transform:none;color:var(--mint);background:#14383166}
+  /* The rotating character's drag area extends above the stage on short windows. */
+  & nav,& .link-notice{position:relative;z-index:1}
+  & nav .connection.guest{background:#12312fc9;color:var(--mint)}
+  & nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}
+  & nav .connection em{display:none}
+  & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
+  & .link-notice div{min-width:0;padding-inline-end:8px}
+  & .link-notice small{display:block;font-size:.9em;color:#c6d4d8;font-weight:400;margin-top:2px}
+  & .link-notice button{flex:none;padding:0 .9em;min-height:44px}
+  & .link-notice .again{color:#0a201f;background:var(--mint)}
+  & .link-notice .again:enabled:hover{background:#abfff4}
   & nav .connection.synced{background:#14383199;box-shadow:inset 0 -2px #4fe9da99}
   & .connection b{flex:none;border-radius:2px;display:grid;place-items:center;background:#2e6457;width:22px;height:22px;color:#87ffb4}
   & nav .rank{margin-left:.4em}
@@ -595,6 +606,14 @@ const css = `
     & .pitch{font-size:12px}
   }
   /* Under the tabs, so a notice never covers the one it sends the player to. */
+  @container (width < 480px) or (height < 480px) {
+    & nav .connection.guest{width:auto;min-width:48px;flex-direction:column;gap:2px;padding:.25em}
+    & nav .connection em{display:block;color:inherit;text-transform:uppercase;font:12px/1 var(--num)}
+    & nav .connection.guest::before{height:17px;width:17px}
+    & .link-notice{font-size:12px;gap:4px;padding:4px 5px 4px 10px}
+    & .link-notice button{padding:0 .55em}
+    & .link-notice div{padding-inline-end:0}
+  }
   & [role=status]:not(:empty){z-index:2;bottom:auto;top:calc(max(var(--pad),env(safe-area-inset-top)) + 54px);max-width:96%;width:max-content;overflow-wrap:anywhere;border-radius:2px;user-select:text;pointer-events:auto;cursor:pointer}
   @container (width < 710px) {
     & .home .setup{width:min(100%,450px);flex:1;min-height:0;gap:6px;padding:10px}
@@ -610,7 +629,31 @@ const css = `
   @container (width < 710px) and (height < 665px) {
     & .home .champion,& .home .brand{display:none}
   }
-  @container lobby (height < 495px) {
+  @container lobby (width < 710px) and (height >= 495px) {
+    & .home:not(.squadded) .brand{max-width:106px}
+    & .home:not(.squadded) .studio{flex-direction:row;padding:5px;min-height:40px;gap:4px}
+    & .home:not(.squadded) .studio small{display:none}
+    & .home:not(.squadded) .studio .op-meta{flex:1}
+    & .home:not(.squadded) .studio .op-change{padding:5px;letter-spacing:.05em}
+    & .home .setup{grid-template-rows:1fr 2.65fr 1.75fr repeat(2,1fr) 1.3fr 1fr;min-height:390px}
+    & .home .setup:has([data-do=online]){grid-template-rows:1fr 2fr 1.5fr repeat(6,1fr) 1.3fr;min-height:483px}
+    & .home:has([data-do=online]) .arena canvas{display:none}
+  }
+  @container lobby (width >= 480px) and (height < 335px) {
+    & nav:has(+ .link-notice){display:none}
+    & .link-notice{margin-top:0;align-self:stretch;margin-left:0;justify-content:center}
+  }
+  /* A short portrait window is still a phone. Keep each choice readable. */
+  @container lobby (width < 480px) and (height < 665px) {
+    & .home .setup{padding:6px;gap:4px;min-height:350px;grid-template-rows:1fr 2fr 1.4fr repeat(2,1fr) 1.25fr 1fr}
+    & .home .setup:has([data-do="cycle:squadSize"]){min-height:396px;grid-template-rows:1fr 2fr 1.4fr repeat(3,1fr) 1.25fr 1fr}
+    & .home .setup:has([data-do=online]){min-height:474px;grid-template-rows:1fr 2fr 1.4fr repeat(6,1fr) 1.25fr}
+    & .home .feature{grid-template-columns:36px minmax(0,1fr) 36px}
+    & .home .arena .feature-main{padding-bottom:6px}
+    & .home .arena canvas{display:none}
+    & nav button{min-height:44px}
+  }
+  @container lobby (height < 495px) and (width >= 480px) {
     & .home .brand,& .home .champion{display:none}
     & .home .setup,& .home .setup:has([data-do=online]){width:min(100%,740px);margin:auto;
       grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));font-size:clamp(11px,2.3cqw,14px);gap:4px;padding:6px}
