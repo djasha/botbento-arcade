@@ -3,13 +3,13 @@
 import { markPlace } from "./back.js";
 import { points } from "./catalog.js";
 import { $, $$, app, sheet, icon, action, modal, copy, share, toast, reduced, store } from "./ui.js";
-import { accountAction, createAccount } from "./account.js";
+import { accountAction, CONNECT_UNAVAILABLE, createAccount } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { createFriends, inviteCode, inviteLink } from "./friends.js";
 import { arcadeService, autoScoreEnabled, setAutoScore } from "./online.js";
 import { esc } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
-import { gameOf, library, pageLink, playPage, thumb } from "./views.js";
+import { connectButton, gameOf, library, pageLink, playPage, thumb } from "./views.js";
 import { topScore } from "./medals.js";
 import { createPadMenu, padBadge } from "./gamepad.js";
 
@@ -83,32 +83,73 @@ export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
       ? `<img class="acct-avatar" width="${size}" height="${size}" style="--size:${size}px" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
       : `<span class="acct-avatar" style="--size:${size}px" aria-hidden="true">${esc([...current.displayName][0].toUpperCase())}</span>`;
   }
-  // One press goes straight to BotBento, with no explainer in between.
-  function connect(button) {
+  const help = $("#connect-help");
+  function dismissHelp(restore = false) {
+    help.replaceChildren();
+    if (restore) $("#account-slot button")?.focus({ preventScroll: true });
+  }
+  document.addEventListener("pointerdown", event => {
+    if (help.firstChild && !event.target.closest?.(".header-actions")) dismissHelp();
+  }, { signal });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && help.firstChild && !sheet.open) {
+      event.preventDefault();
+      dismissHelp(true);
+    }
+  }, { signal });
+  help.addEventListener("click", event => {
+    if (event.target.closest("[data-dismiss]")) dismissHelp(true);
+  }, { signal });
+
+  // A failed sign-in stays actionable without taking the player out of the game.
+  async function connect(button) {
+    if (button.hasAttribute("aria-busy")) return;
     const label = button.innerHTML;
     button.setAttribute("aria-busy", "true");
-    button.textContent = "Connecting…";
-    connectNote = "";
-    const settled = accountAction(account, "connect", message => {
-      connectNote = message;
-      if (!$("#account-tile")) toast(message);
-      renderAccount();
-    });
-    // A blocked or embedded connection leaves this page in place.
-    Promise.resolve(settled).finally(() => setTimeout(() => {
-      if (!button.isConnected) return;
-      button.removeAttribute("aria-busy");
-      button.innerHTML = label;
-    }, 2500));
+    button.textContent = "Checking…";
+    if (!button.closest("#connect-help")) dismissHelp();
+    const showStatus = message => {
+      if (signal.aborted || account.current() || !button.isConnected) return;
+      if (button.closest("#account-tile")) {
+        const focused = document.activeElement === button;
+        connectNote = message;
+        renderAccount();
+        if (focused) $("#account-tile [data-connect]")?.focus({ preventScroll: true });
+      } else if (message === CONNECT_UNAVAILABLE) {
+        const focused = document.activeElement === button;
+        help.innerHTML = `<div class="connect-panel">
+          <img src="./favicon.svg" alt="" width="36" height="36">
+          <div><strong>${navigator.onLine === false ? "You’re offline" : "Can’t reach BotBento"}</strong>
+          <p>Your progress is saved on this device.</p></div>
+          <div class="connect-options"><button type="button" class="button soft" data-dismiss>Keep playing</button>
+            <button type="button" class="button bright" data-connect>Try again</button></div>
+        </div>`;
+        if (focused) $("#connect-help [data-connect]").focus({ preventScroll: true });
+      } else {
+        dismissHelp();
+        toast(message);
+      }
+    };
+    try {
+      await accountAction(account, "connect", showStatus);
+    } catch {
+      showStatus(CONNECT_UNAVAILABLE);
+    } finally {
+      if (button.isConnected) {
+        button.removeAttribute("aria-busy");
+        button.innerHTML = label;
+      }
+    }
   }
   function renderAccount() {
     const current = account.current();
     if (current) {
+      dismissHelp();
       connectNote = "";
       $("#account-slot").innerHTML = `<button type="button" class="button soft account-btn" aria-label="BotBento account, ${esc(current.displayName)}">${face(current, 26)}<span>${esc(current.displayName)}</span></button>`;
       $(".account-btn").onclick = openAccount;
     } else if (!$("#account-slot [data-connect]")) {
-      $("#account-slot").innerHTML = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
+      $("#account-slot").innerHTML = connectButton;
     }
     onAccount?.(current, connectNote);
     // Each account has its own friends. Never leave the last one's on screen.
