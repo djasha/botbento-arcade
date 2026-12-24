@@ -102,10 +102,11 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const pool = [], dots = [], marks = [], contacts=[], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
-    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false,
+    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false, above: 0, climb: 0,
     get matchTime() { return theatre.match.time; },
     bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return bearing(q?.x ?? x, q?.z ?? z, theatre.ear); } };
   const stance = { ads: 0, bloom: 0, speed: 0, air: false, crouch: false };
+  const flight = { id: null, y: 0 };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
   observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
@@ -118,6 +119,12 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     v.finish = theatre.finish;
     v.pings = radar.pings = theatre.activePings;
     if (v.pings?.length) for (const ping of v.pings) projectPing(ping,camera,width,height,ping.screen);
+    // Online only the pose of a vehicle arrives, so the climb is read from its height, whoever flies it.
+    if (p.ride?.air) {
+      const {id:hull,x,y,z}=p.ride, rate=dt>0 && flight.id===hull?Math.max(-8,Math.min(8,(y-flight.y)/dt)):0;
+      v.climb=flight.id===hull?v.climb+(rate-v.climb)*(1-Math.exp(-dt*6)):0; flight.id=hull; flight.y=y;
+      v.above=Math.max(0,y-Math.max(0,match.world.collision.ground(x,y,z,.24,.3,false)));
+    } else flight.id=null;
     v.ride=p.ride; v.seat=p.seat; v.near=match.fleet.nearby(p);
     v.me = id; v.team = p.team; v.mode = match.directoryMode ?? match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.maxHp=p.maxHp??100; v.knife=p.knife; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
     v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.rtt = extra.ping; v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;

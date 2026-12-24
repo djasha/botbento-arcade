@@ -71,6 +71,13 @@ export function createLive(host) {
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, vehicle=0, leaving=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
+  // Every cut between lobby, match and respawn opens out of the dark. Only a flashbang may turn the picture white.
+  const veil = document.createElement("div"); veil.className = "bz-veil"; veil.hidden = true; veil.setAttribute("aria-hidden","true"); root.append(veil);
+  function lift(from, ms) {
+    for (const a of veil.getAnimations?.() ?? []) a.cancel();
+    veil.hidden = !veil.animate || settings().motion === false || Boolean(host.reducedMotion);
+    if (!veil.hidden) veil.animate([{ opacity: from }, { opacity: 0 }], { duration: ms, easing: "ease-out" }).onfinish = () => { veil.hidden = true; };
+  }
   // Keep the display estimate separate from transient GPU/CPU stalls.
   const recent = new Float32Array(320);
   let refresh = 1 / 60, samples = 0, elapsed = 0;
@@ -224,6 +231,7 @@ export function createLive(host) {
     demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); theatre.attach(demo, -1);
   }
   function open(screen = "home") {
+    if (state !== "lobby" && state !== "paused") lift(1,420);
     host.playing?.(false); mountLobby(); if (state !== "paused") { match = null; backdrop(); }
     state = "lobby"; acc = 0; root.dataset.live = "lobby"; hud?.show(false); applySettings(); lobby.open(screen); if (demo) sound?.ambience(true);
     if (screen==="home") { presenceRoom=null; presence("lobby"); }
@@ -255,7 +263,7 @@ export function createLive(host) {
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   /** Back to a whole lobby, also after a rematch or a room that did not open: its stage, preview and music, and no half-open session. */
   function failed(status) { net?.close?.(); net = null; dropInput(); state = "off"; open("home"); lobby.update({ status }); }
-  const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 5 + 1) % LOOKS.length; return out; };
+  const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : wire.botLook(p.id); return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules, swapSides=false } = {}) {
     if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); hud?.clear(); sound?.resume(); await painted();
     try {
@@ -320,7 +328,7 @@ export function createLive(host) {
       gear(i){utility=i;hud.said({name:"Gear",text:["Fragmentation","Flashbang","Smoke"][i]});},
       send(text){if(net) say(text,match.rules.teams);else hud.said({name:"Radio",text});},
       call:()=>browser?.call()});
-    lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 1; applySettings(); sound?.setPaused?.(false); sound?.ambience(false); sound?.resume(); host.playing?.(!net?.spectate); if (input.device === "kbm" && !quiet) input.lock();
+    lobby.close(); hud.show(true); hud.device(input.device); root.dataset.live = "match"; state = "match"; fade = 0; lift(1,460); applySettings(); sound?.setPaused?.(false); sound?.ambience(false); sound?.resume(); host.playing?.(!net?.spectate); if (input.device === "kbm" && !quiet) input.lock();
   }
   function action(name, down) {
     if (state !== "match" && name !== "pause" && !(name === "talk" && !down)) return;
@@ -440,7 +448,7 @@ export function createLive(host) {
       if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) input?.rumble(.6, .4, 90); hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) extra.killer = recap(e,match.byId(e.id),me()); hud.event(e); if (e.id === id && !e.self) e.head?input?.rumble(.45,1,145):input?.rumble(.3,.7,120); }
-      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); latch=vehicle=0; slot=streak=-1; leaving=0; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; extra.killer = null; if (state === "respawn") resume(); }
+      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); latch=vehicle=0; slot=streak=-1; leaving=0; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 0; if (veil.hidden) lift(.8,280); extra.killer = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { resultsPad.reset(); host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
           winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
@@ -678,7 +686,7 @@ export function createLive(host) {
     /** Lane B hooks: see README, "Multiplayer". */
     setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents() { listening = true; return outbox.splice(0); }, applyServerSnapshot: snapshot => net?.applyServerSnapshot(snapshot), connect,
     rebuilt() { if (state === "lobby") backdrop(); },
-    dispose() { close(); party.close(); portraits.dispose(); browser?.destroy(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; removeEventListener("beforeunload", guard); document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
+    dispose() { close(); party.close(); portraits.dispose(); browser?.destroy(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; veil.remove(); removeEventListener("beforeunload", guard); document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
   };
 }
 export { MODES, eyeOf };

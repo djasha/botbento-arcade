@@ -377,7 +377,7 @@ function build(p,primary,secondary,attachments,secondaryAttachments=0) {
   p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.reloadEnd=0;
 }
 function makePlayer(id,team,bot) {
-  const p={id,team,isBot:bot,operatorId:(id-1)%wire.OPERATORS.length,abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
+  const p={id,team,isBot:bot,operatorId:wire.botLook(id),abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
     hp:100,kills:0,deaths:0,streak:0,assists:0,score:0,redeployAt:0,eliminated:false,ledger:new Int32Array(101),tier:0,yaw:0,pitch:0,seq:0,ackSeq:0,shotSeq:0,
     input:{moveX:0,moveZ:0,buttons:0},history:new Float32Array(HISTORY*5),
     nextShot:0,lastInput:0,radar:0,fireUntil:0,grenade:1,respawn:0,life:0,

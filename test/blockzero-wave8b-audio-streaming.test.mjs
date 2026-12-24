@@ -191,14 +191,14 @@ function browser(t) {
   t.after(()=>names.forEach((name,i)=>before[i]?Object.defineProperty(globalThis,name,before[i]):delete globalThis[name]));
   return {asked,failing,take:()=>asked.splice(0)};
 }
-const loadout={primary:"bx14",secondary:"m9"}, packs=["weapons/street.glb","weapons/cyber.glb"];
+const loadout={primary:"bx14",secondary:"m9"}, packs=["weapons/street.glb","weapons/cyber.glb","weapons/vanguard.glb"];
 const person=(id,look)=>({id,look,team:id%2,alive:true,x:id*2,y:0,z:-5,yaw:0,pitch:0,vx:0,vz:0,height:1.8,ads:0,sprint:0,speed:0,grounded:true,
   gun:"bx14",reload:0,swap:0,throwing:0,melee:0,mantle:0,slide:0,climb:0,kp:0,ky:0,react:0,fit:{},shield:0,hp:100});
 
 test("operator families load on demand and a running crowd upgrades in place",async t=>{
   assert.equal(await art.prepareAssets(loadout,9),null,"no browser, no streaming"); assert.equal(await art.prepareLooks(),false);
   const {take,failing}=browser(t);
-  assert.deepEqual([0,4,5,7,8,13].map(art.familyOf),[null,null,"street","street","cyber","cyber"]);
+  assert.deepEqual([0,4,5,7,8,13,14,19].map(art.familyOf),[null,null,"street","street","cyber","cyber","vanguard","vanguard"]);
 
   // The menu: the field operators and nobody else's atlas.
   await art.prepareHero(loadout,2);
@@ -211,6 +211,8 @@ test("operator families load on demand and a running crowd upgrades in place",as
   await art.prepareAssets({primary:"koi9",secondary:"m9"},9); assert.deepEqual(take(),["weapons/koi9.glb"],"a new loadout adds just its gun");
   assert.equal(art.looksReady(),false);
 
+  await art.prepareHero(loadout,19); assert.deepEqual(take(),["weapons/vanguard.glb"]);
+  await art.prepareHero(loadout,14); assert.deepEqual(take(),[]);
   // A match begins now. The street operator is not here yet and borrows a body.
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera();
   const crowd=()=>createOperators({scene,pack:art.assets(),rig:lightRig(),camera,capacity:100});

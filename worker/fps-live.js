@@ -83,7 +83,7 @@ export class LiveRoom extends FpsRoom {
     this.match = match; this.rotation = null;
     match.rewind = p => this.rewind(p); this.round++; this.over = 0; this.frame = 0;
     for (const p of match.list) {
-      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 5 + 1) % LOOKS };
+      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: wire.botLook(p.id) };
       Object.assign(seat, { p, benched:false, team: this.solo ? 0 : p.team + 1, life: 1, sent: null, board: "", trail: new Float32Array(HISTORY * 6), queue: [], ack: 0, credit: SPARE, stall: 0, low: 0, known: 0, since: 0 });
       this.players.push(seat); if (old) { this.seatIn(seat); if (old.away) match.control(p, false); } else { seat.name = p.name; if (!this.botFill) this.bench(seat, true); }
     }
@@ -214,7 +214,7 @@ export class LiveRoom extends FpsRoom {
     if (type === C2S_ENTER) {
       const info = decodeJson(v); if (!info) return this.disconnect(socket, 4000, "Invalid packet");
       if (!c.joined) return this.join(c, { ...info, type: C2S_ENTER, team: info.team === 1 || info.team === 2 ? info.team : 0 });
-      if (!seat) return; seat.loadout = cleanLoadout(info.loadout); this.match.equip(seat.p,seat.loadout); if (Number.isInteger(info.look) && info.look >= 0 && info.look < LOOKS && info.look !== seat.look) { seat.look = info.look; seat.sent = null; } return;
+      if (!seat) return; seat.loadout = cleanLoadout(info.loadout); this.match.equip(seat.p,seat.loadout); if (wire.validOperator(info.look) && info.look !== seat.look) { seat.look = info.look; seat.sent = null; } return;
     }
     const batch = decodeCommands(v); if (!batch || !c.joined) return this.disconnect(socket, 4000, "Invalid packet"); if (!seat) return;
     batch.list.forEach((cmd, i) => { const seq = batch.first + i; if (seq > (seat.queue.at(-1)?.seq ?? seat.ack) && seat.queue.length < HZ * 1.5) seat.queue.push({ seq, cmd, life: batch.life, view: batch.view + i }); });

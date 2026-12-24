@@ -2,7 +2,7 @@
 // with the game's own createOperators and repeats the preview's lights, backdrop
 // and grade, so portraits need neither a GPU nor a browser.
 //   node scripts/blockzero/cyber/render.mjs OUT.png LOOKS [portrait|full|back|head] [atlas] [far]
-//   node scripts/blockzero/cyber/render.mjs WORK portraits     writes portrait8..13.webp
+//   node scripts/blockzero/cyber/render.mjs WORK portraits     writes portrait8..19.webp
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -33,7 +33,7 @@ export async function group(path) {
 }
 let pack;
 async function assets(gun) {
-  pack ??= { moves: JSON.parse(readFileSync(join(dir, "moves.json"))), operator: await group(join(dir, "operator.glb")), street: await group(join(dir, "street.glb")), cyber: await group(join(dir, "cyber.glb")), lite: await group(join(dir, "lite.glb")) };
+  pack ??= { moves: JSON.parse(readFileSync(join(dir, "moves.json"))), operator: await group(join(dir, "operator.glb")), street: await group(join(dir, "street.glb")), cyber: await group(join(dir, "cyber.glb")), vanguard: await group(join(dir, "vanguard.glb")), lite: await group(join(dir, "lite.glb")) };
   pack.guns ??= {}; pack.guns[gun] ??= await readGlb(join(dir, gun + ".glb")); return pack;
 }
 /** World-space triangles of one studio subject, its hands and its weapon. */
@@ -42,7 +42,7 @@ export async function scene(look, { yaw = 0, gun = "sunbird", far = false } = {}
   const e = { id: 0, look, team: 1, x: 0, y: -.92, z: 0, yaw: PI + .14 + yaw, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun, fit: {}, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100, breath: 0, scan: 0, studioTime: 0 };
   for (let i = 0; i < 30; i++) ops.update([e], .05, i * .05, { hidden: -1, view: 1, camera: { position: new THREE.Vector3(0, 0, 3) }, low: far });
   // Skin the body from the same bone rows the vertex shader reads.
-  const source = (look >= 8 ? p.cyber : look >= 5 ? p.street : p.operator).getObjectByName("look" + look + (far ? "_far" : "")), g = source.geometry, uniform = bones(ops), row = i => uniform.subarray(i * 12, i * 12 + 12), P = g.attributes.position, N = g.attributes.normal, J = g.attributes.skinIndex, W = g.attributes.skinWeight, n = P.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  const source = (look >= 14 ? p.vanguard : look >= 8 ? p.cyber : look >= 5 ? p.street : p.operator).getObjectByName("look" + look + (far ? "_far" : "")), g = source.geometry, uniform = bones(ops), row = i => uniform.subarray(i * 12, i * 12 + 12), P = g.attributes.position, N = g.attributes.normal, J = g.attributes.skinIndex, W = g.attributes.skinWeight, n = P.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) for (let q = 0; q < 2; q++) { const m = row(J.getComponent(i, q)), w = W.getComponent(i, q), x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = N.getX(i), b = N.getY(i), c = N.getZ(i); for (let k = 0; k < 3; k++) { pos[i * 3 + k] += w * (m[k * 4] * x + m[k * 4 + 1] * y + m[k * 4 + 2] * z + m[k * 4 + 3]); nor[i * 3 + k] += w * (m[k * 4] * a + m[k * 4 + 1] * b + m[k * 4 + 2] * c); } }
   soup.push({ kind: "body", index: g.index.array, pos, nor, uv: g.attributes.uv.array, detail: g.attributes._detail.array, art: source.material.userData.art });
   const guns = ops.group.children.find(c => c.isBatchedMesh && c !== ops.mesh), M = new THREE.Matrix4(), v = new THREE.Vector3();
@@ -79,7 +79,7 @@ export async function render(look, { width = 220, height = 240, eye = [0, .58, 1
   const L = LAMPS[0].d, sr = [L[2], 0, -L[0]], sl = hypot(...sr); sr[0] /= sl; sr[2] /= sl; const su = [L[1] * sr[2] - L[2] * sr[1], L[2] * sr[0] - L[0] * sr[2], L[0] * sr[1] - L[1] * sr[0]], SM = 1024, SS = SM / 2.6, shadow = new Float32Array(SM * SM).fill(-1e9), project = (x, y, z) => [(x * sr[0] + z * sr[2]) * SS + SM / 2, (x * su[0] + y * su[1] + z * su[2]) * SS + SM / 2, x * L[0] + y * L[1] + z * L[2]];
   for (const m of soup) for (let t = 0; t < m.index.length; t += 3) { const v = [0, 1, 2].map(k => { const i = m.index[t + k] * 3; return project(m.pos[i], m.pos[i + 1], m.pos[i + 2]); }), [a, b, c] = v, area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (!area) continue; for (let y = max(0, Math.ceil(min(a[1], b[1], c[1]))); y <= min(SM - 1, max(a[1], b[1], c[1])); y++) for (let x = max(0, Math.ceil(min(a[0], b[0], c[0]))); x <= min(SM - 1, max(a[0], b[0], c[0])); x++) { const B = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area, C = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area; if (B < 0 || C < 0 || B + C > 1) continue; const d = a[2] + B * (b[2] - a[2]) + C * (c[2] - a[2]); if (d > shadow[y * SM + x]) shadow[y * SM + x] = d; } }
   const lit = (x, y, z) => { const [a, b, d] = project(x, y, z); let s = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) s += shadow[clamp(floor(b + j * 1.5), 0, SM - 1) * SM + clamp(floor(a + i * 1.5), 0, SM - 1)] < d + .012 ? 1 : 0; return s / 25; };
-  const T = [0, 0, 0, 0], S = [0, 0, 0, 0], D = [0, 0, 0, 0], Q = [0, 0, 0, 0], E = [0, 0, 0], G = [0, 0, 0], street = look >= 5, synth = look >= 8, stem = look === 7 ? 6 : look, kit = look >= 5 ? "head" + look : "kit" + [0, 1, 2, 0, 3][look], hd = atlas ? null : ["look" + stem, kit].map(n => ["diff", "nor", "rough"].map(k => image(join(dir, n + "_" + k + ".webp"))));
+  const T = [0, 0, 0, 0], S = [0, 0, 0, 0], D = [0, 0, 0, 0], Q = [0, 0, 0, 0], E = [0, 0, 0], G = [0, 0, 0], street = look >= 5, synth = look >= 8, hd = atlas ? null : ["diff", "nor", "rough"].map(k => image(join(dir, "op" + look + "_" + k + ".webp")));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const q = y * w + x, o = q * 3; if (id[q] < 0) { back((x + .5) / w, 1 - (y + .5) / h, width / height, centre, hdr, o, exposure); continue; }
     const m = soup[owner[q]], t = id[q], a = m.index[t], b = m.index[t + 1], c = m.index[t + 2], B = bary[q * 2], C = bary[q * 2 + 1], A = 1 - B - C, get = (arr, n, k) => arr[a * n + k] * A + arr[b * n + k] * B + arr[c * n + k] * C;
@@ -90,7 +90,7 @@ export async function render(look, { width = 220, height = 240, eye = [0, .58, 1
     let rough, metal, ao = 1, glow = 0, optic = 0, skin = 0, nx, ny, r, g, bl, eyeball = 0, display = 0;
     if (m.kind === "body") {
       tap(image(m.art.diff), u, v, T, true); tap(image(m.art.nor), u, v, S, false); r = T[0]; g = T[1]; bl = T[2]; nx = S[0]; ny = S[1]; rough = S[2]; const fx = u * 2 - floor(u * 2), rows = synth ? 3 : 2, fy = v * rows - floor(v * rows);
-      if (hd && (street || fy < .5)) { const head = fx < .5, s = hd[head ? 1 : 0], hu = fx * 2 % 1, hv = fy * (street ? 1 : 2); tap(s[0], hu, hv, D, true); r = D[0]; g = D[1]; bl = D[2]; tap(s[1], hu, hv, Q, false); nx = Q[0]; ny = Q[1]; tap(s[2], hu, hv, Q, false); rough = Q[0]; }
+      if (hd && (street || fy < .5)) { const s = hd, hu = synth ? fx * 2 % 1 : fx, hv = fy * (street ? 1 : 2); tap(s[0], hu, hv, D, true); r = D[0]; g = D[1]; bl = D[2]; tap(s[1], hu, hv, Q, false); nx = Q[0]; ny = Q[1]; tap(s[2], hu, hv, Q, false); rough = Q[0]; }
       ao = get(m.detail, 3, 0); eyeball = get(m.detail, 3, 2); skin = (1 - smooth(.015, .049, abs(T[3] - .353))) * (1 - eyeball); if (synth) { optic = 1 - smooth(.03, .07, abs(T[3] - .627)); glow = 1 - smooth(.08, .25, rough); } else if (street) display = fx > .5625 && fx < .625 && fy > .9375 ? look > 5 ? 2 : 6 : 0;
       ao = mix(ao, 1, .54 * max(eyeball, skin)); r *= ao; g *= ao; bl *= ao; metal = mix((T[3] > .46 ? 1 : 0) * (1 - smooth(.38, .51, rough)) * .55, .76, optic); rough = mix(mix(clamp(rough, .36, .91), .245, eyeball), .145, optic); const k = mix(.86, .53, skin); nx = (nx * 2 - 1) * k; ny = (ny * 2 - 1) * k;
     } else { tap(image(m.art.diff), u, v, T, true); r = T[0]; g = T[1]; bl = T[2]; tap(image(m.art.nor), u, v, S, false); nx = S[0] * 2 - 1; ny = S[1] * 2 - 1; tap(image(m.art.arm), u, v, S, false); ao = S[0]; rough = max(.1, S[1]); metal = S[2]; r *= ao; g *= ao; bl *= ao; }

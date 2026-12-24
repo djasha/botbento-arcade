@@ -64,10 +64,11 @@ const FILES = {
   "weapons/street": [637, 28, 6, 53509],
   "weapons/sunbird": [346, 9, 4, 9442],
   "weapons/tern": [391, 9, 4, 11808],
+  "weapons/vanguard": [1238, 34, 12, 106424],
   "weapons/vectors": [276, 9, 4, 6103],
   "weapons/wasp": [365, 9, 4, 10676],
 };
-const TOTAL = 48_000_000;
+const TOTAL = 49_000_000;
 // Mesh names the game looks up, and the maps whose baked light is sampled through TEXCOORD_1.
 const NAMES = {
   "maps/testsite/world": ["world", "props", "far"], "maps/depot/world": ["world", "props"], "maps/skydeck/world": ["world", "props", "far"],
@@ -83,6 +84,7 @@ const NAMES = {
   "weapons/operator": ["glove_open", ...[0, 1, 2, 3, 4].flatMap(n => ["look" + n, "look" + n + "_far"])],
   "weapons/street": [5, 6, 7].flatMap(n => ["look" + n, "look" + n + "_far"]),
   "weapons/cyber": [8, 9, 10, 11, 12, 13].flatMap(n => ["look" + n, "look" + n + "_far"]),
+  "weapons/vanguard": [14, 15, 16, 17, 18, 19].flatMap(n => ["look" + n, "look" + n + "_far"]),
 };
 const BAKED = ["maps/testsite/world", "maps/depot/world", "maps/skydeck/world"];
 
@@ -153,5 +155,5 @@ for (const [id, [, nodes, primitives, triangles]] of Object.entries(FILES)) test
   }
   assert.equal(count, triangles);
   for (const name of NAMES[id] ?? []) assert.ok(scene.getObjectByName(name), "missing " + name);
-  assert.equal(meshes.some(m => m.isSkinnedMesh), ["operator", "street", "cyber", "hands"].some(n => id === "weapons/" + n));
+  assert.equal(meshes.some(m => m.isSkinnedMesh), ["operator", "street", "cyber", "vanguard", "hands"].some(n => id === "weapons/" + n));
 });
