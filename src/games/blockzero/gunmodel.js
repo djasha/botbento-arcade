@@ -20,11 +20,11 @@ function blockParts(id) {
 }
 const reticle = /* glsl */`
   uniform float uKind,uOn;varying vec3 vEye;varying vec2 vPos;
-  void main(){float r=length(vPos),edge=uKind>.5?smoothstep(1.,.96,r):smoothstep(1.,.97,max(abs(vPos.x),abs(vPos.y)));if(edge<=0.)discard;
+  void main(){float r=length(vPos),edge=uKind>.5?1.-smoothstep(.96,1.,r):1.-smoothstep(.97,1.,max(abs(vPos.x),abs(vPos.y)));if(edge<=0.)discard;
     // Collimated: the mark follows the line of sight, not the glass.
     vec2 a=vEye.xy/-vEye.z*57.29578;float d=length(a),w=max(fwidth(d),.012);
-    float size=uKind>.5?.17:.13,dot0=smoothstep(size+w,size-w,d),halo=exp(-d*d*9.)*.35,ring=uKind>.5?0.:smoothstep(w*1.4+.035,.02,abs(d-1.12))*step(.12,min(abs(a.x),abs(a.y))+step(.9,d)*.12);
-    float ticks=uKind>.5?smoothstep(w+.03,.0,abs(a.x))*step(a.y,-.35)*step(-1.5,a.y):0.;
+    float size=uKind>.5?.17:.13,dot0=1.-smoothstep(size-w,size+w,d),halo=exp(-d*d*9.)*.35,ring=uKind>.5?0.:(1.-smoothstep(.02,w*1.4+.035,abs(d-1.12)))*step(.12,min(abs(a.x),abs(a.y))+step(.9,d)*.12);
+    float ticks=uKind>.5?(1.-smoothstep(0.,w+.03,abs(a.x)))*step(a.y,-.35)*step(-1.5,a.y):0.;
     vec3 c=vec3(1.,.045,.03)*(dot0*7.+ring*4.+ticks*3.+halo)*uOn;
     gl_FragColor=vec4(c+vec3(.02,.05,.055),clamp(max(c.r,c.g),0.,1.)*edge+.10*edge);}`;
 

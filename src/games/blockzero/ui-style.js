@@ -34,6 +34,9 @@ const css = `
 .bz.lobby .preferences .tabs{display:flex;flex-wrap:nowrap;position:sticky;top:0;z-index:1;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;background:#091117f5}
 .bz.lobby .preferences .tabs::-webkit-scrollbar{display:none}
 .bz.lobby .preferences .tabs button{white-space:nowrap;flex:1 0 auto;padding:.55em .9em;min-height:42px;font-size:clamp(15px,1.65cqw,19px)}
+@container (width<480px){
+ .bz.lobby .preferences .tabs button{padding-inline:.25em;letter-spacing:.035em;font-size:clamp(13px,3.7cqw,15px)}
+}
 .bz.lobby .bz-rules{grid-column:1/-1}
 .bz.lobby .bz-rules summary{cursor:pointer;padding:.8em;background:#ffffff0d;color:var(--mint)}
 .bz-rules>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:.75em .2em}
@@ -76,7 +79,7 @@ const css = `
 .bz .bz-strip .current{background:#4fe9da29;color:var(--mint);box-shadow:inset 0 -2px var(--mint)}
 .bz .match-tools .bz-radio .bz-grid button{text-align:center;justify-content:center;border-radius:2px}
 /* The loadout bar: one strip of dark glass, the slot in hand lit from below. */
-.bz .slots{display:flex;gap:10px;align-items:stretch;min-width:0}
+.bz .slots{container:slots / inline-size;display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;min-width:0}
 .bz .slot-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;flex:1;min-width:0}
 .bz .slots .slot{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;align-items:center;gap:5px 10px;min-height:60px;padding:9px 13px;text-align:left;color:#dbe6e8;${glass}box-shadow:none;transition:border-color .15s,box-shadow .15s}
 .bz .slots .slot:is(:hover,:focus-visible){color:white;background:var(--glint) top/100% 1px no-repeat,#1b2a31d9}
@@ -101,15 +104,26 @@ const css = `
 .bz .slot-state[data-state=unsaved]{color:var(--gold)}
 .bz .match-tools .bz-quick{width:min(94%,900px)}
 .bz .bz-quick .slots{margin-top:1.1em}
-@container (width<960px){
- .bz .slots{flex-wrap:wrap;gap:6px}
- .bz .slot-row{flex:1 0 100%;grid-template-columns:repeat(5,minmax(112px,1fr));overflow-x:auto;scrollbar-width:none}
+@container slots (width<1140px){
+ .bz .slots .slot{grid-template-columns:minmax(0,1fr);padding-inline:7px}
+ .bz .slots .slot svg{display:none}
+ .bz .slot b{font-size:17px}
+}
+@container slots (width<960px){
+ .bz .slot-row{flex:1 0 100%}
  .bz .slots .slot{min-height:44px;padding:7px 9px;grid-template-columns:minmax(0,1fr)}
  .bz .slots .slot svg,.bz .slot small{display:none}
  .bz .slots .naming small{display:block}
  .bz .slot b{font-size:17px}
  .bz .slot-tools{width:100%;grid-template-columns:1fr repeat(3,44px)}
  .bz .slot-state{grid-column:auto;justify-content:flex-start}
+}
+@container slots (width<580px){
+ .bz .slots .slot{padding:5px 2px;text-align:center}
+ .bz .slot b{font-size:clamp(13px,4.1cqw,16px);letter-spacing:.015em}
+ .bz .slot em{display:block;margin:0 0 3px}
+ .bz .slots .slot-row:has(.naming) button{display:none}
+ .bz .slots .naming{grid-column:1/-1;padding-inline:10px}
 }
 @container (height<520px){
  .bz .slots .slot{min-height:38px;padding-block:5px}
@@ -195,16 +209,16 @@ const css = `
   & .model{position:relative}
   & .framing{display:flex;align-items:center;gap:.4em;position:absolute;bottom:1.1em;left:50%;transform:translateX(-50%);white-space:nowrap;color:#e5fffc;background:#0b121bd9;border:1px solid var(--line);border-radius:2px;padding:4px 6px 4px 16px;font-size:.85em}
   & .framing button{border-radius:2px;min-height:2.5em}
-  & .studio{display:flex;justify-content:space-between;padding:1em 1.35em;${glass}color:var(--mint)}
+  & .studio{display:flex;flex-wrap:wrap;justify-content:space-between;white-space:normal;padding:1em;font:600 14px/1.2 Arial,sans-serif;${glass}color:var(--mint)}
   & .studio span{font:1.7em var(--num);letter-spacing:.04em;color:white}
   & .studio small{font-size:11px;letter-spacing:.14em;text-transform:uppercase}
-  & .roster{display:grid;grid-template-columns:1fr 1fr;gap:.55em}
+  & .kit:has(.roster){height:100%;overflow:hidden}
+  & .kit .roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;gap:.55em;flex:1;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
   & .roster button{border-radius:0;clip-path:var(--notch);overflow:hidden;justify-content:flex-start;padding:0;position:relative;gap:.7em}
   & .roster img{width:40%;height:auto;aspect-ratio:.92;object-fit:cover}
   & .roster span{font:1.5em/1.05 var(--num);letter-spacing:.03em;min-width:0}
   & .roster small{font-size:12px;letter-spacing:0}
   & .roster em{display:inline-block;margin-top:.5em;padding:.22em .5em .2em .55em;font:600 9.5px/1 Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--mint);background:#4fe9da17;border-left:2px solid var(--mint)}
-  & .kit>.roster~*{position:sticky;bottom:0;z-index:1;flex:none}
   & .kit>.roster~.default-op{background:#0f2424}
   & .roster i{position:absolute;top:5px;right:7px;font-style:normal;color:var(--mint)}
   & .default-op{border-radius:2px;color:var(--mint);border:1px solid #4fe9da50;text-align:center;padding:1em}
@@ -219,13 +233,14 @@ const css = `
   & .account-id{display:flex;align-items:center;gap:1em;margin-bottom:1.5em}
   & .account-avatar{display:grid;place-items:center;flex:none;width:2.05em;height:2.05em;border-radius:2px;font:2em var(--num);color:var(--mint);background:#224340}
   & .account-actions .primary-link{background:var(--mint);color:#0b2523}
+  & .account-actions .primary-link:enabled:hover{background:#91fff6}
   & .account-actions :disabled{opacity:.5}
   @container (width < 850px){
     & .privacy{grid-template-columns:1fr}
     & nav .connection{font-size:11px;max-width:12em}
     & .framing span{display:none}
     & .framing{padding:2px;bottom:0}
-    & .studio{font-size:11px;flex-wrap:wrap;padding:.55em}
+    & .studio{font-size:11px;padding:.55em}
     & .studio small{display:none}
   }
   & .brand{position:relative;align-self:flex-start;margin-top:clamp(0px,5cqh,64px);width:clamp(250px,25cqw,470px);display:grid;gap:clamp(14px,2.6cqmin,30px);filter:drop-shadow(0 6px 26px #05090bcc)}
@@ -363,18 +378,19 @@ const css = `
     & .home{position:relative;flex-direction:column;gap:1.2em}
     & .champion{display:block;position:relative;inset:auto;width:100%;height:clamp(152px,27cqh,290px);flex:none;margin-bottom:-1.2em}
     & .brand .sub{display:none}
-    & .brand{position:absolute;left:2%;top:10%;align-self:center;margin:0;width:26%;gap:5px}
+    & .brand{position:absolute;left:2%;top:10%;align-self:center;margin:0;width:32%;gap:5px}
     & .setup{width:min(100%,450px)}
     & .home .brand{top:6px;left:0}
     & .panel{font-size:14px;padding:13px}
     & .smith{display:flex;flex-direction:column-reverse;gap:.7em}
     & .smith>.slots{order:1;flex:none}
-    & .display{height:38%;flex:none}
+    & .display{height:42%;flex:none}
     & .specs{font-size:11px;gap:.65em;padding:9px}
     & .specs h2{font-size:1.55em}
     & .kit{width:100%;flex:1;gap:.6em}
-    & .smith:has(.roster) .display{height:60%}
-    & .smith:has(.roster) .kit{flex:0 1 auto}
+    & .smith:has(.roster) .display{height:55%}
+    & .kit:has(.roster){min-height:0}
+    & .kit>.roster~*{font-size:17px;padding:.55em;min-height:40px}
     & .smith:has(.roster){justify-content:center}
     & .kit .gun{font-size:13px;padding:.55em}
     & .kit h2{display:none}
@@ -390,6 +406,9 @@ const css = `
     & .privacy{grid-template-columns:minmax(0,1fr);gap:1em}
     & .account-id{overflow-wrap:anywhere}
     & .parts .part{min-height:40px}
+    & .roster span{font-size:18px}
+    & .roster small{font-size:11px}
+    & .roster button{gap:6px}
   }
   & .behind-rules{display:contents}
   & .rule-shade{position:absolute;inset:0;display:flex;background:#03090dbd;backdrop-filter:blur(7px);padding:12px;z-index:3}
@@ -665,13 +684,26 @@ const css = `
     &.coarse .match-tools .bz-buy{bottom:calc(32% + 60px);left:var(--edge);translate:none;min-height:42px}
     &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
     &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
-    &.coarse .feed{top:21%;width:44%}
+    &.coarse .feed{top:21%;width:50%}
+    &.coarse .frag{gap:.35em;padding-inline:.45em}
+    &.coarse .frag>span{width:2.6em}
     &.coarse .talk.open{width:calc(100% - 2*var(--edge));z-index:4}
     &.coarse .talk.open form{min-height:44px}
     &.coarse .talk.open input{font-size:16px}
     & .xp{left:54%;font-size:10px}
     & .results section{font-size:11px}
     & .results header{padding:0 .3em .6em}
+  }
+  /* One row above the touch buttons leaves the sight and fuse visible. */
+  @container (360px <= width < 600px) and (height >= 810px) {
+    &.coarse .vitals{width:21cqw;font-size:9px}
+    &.coarse .arsenal{grid-template-columns:auto auto;align-items:center}
+    &.coarse .belt{gap:3px}
+    &.coarse .belt>span{width:8.8cqw;max-width:44px}
+    &.coarse .weapons{grid-template-columns:auto auto;padding:.5em;gap:3px}
+    &.coarse .equipped svg{width:5em}
+    &.coarse .equipped{max-width:7em}
+    &.coarse .match-tools .bz-buy{bottom:calc(32% - 48px)}
   }
   @container (height < 520px) {
     & .results section{margin-top:5cqh}

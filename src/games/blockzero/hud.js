@@ -163,7 +163,7 @@ export function createHud(root,{label,touch,on={}}) {
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
   el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
   const refreshChoices=styleSelectors(footer);
-  let large=false;
+  let seats=0;
   const pickers=[...footer.querySelectorAll("[data-next]")];
   const swap=pickers[3], holder=document.createElement("div");
   holder.innerHTML=select("squadSize","Squad Size",Object.fromEntries(squads.map((name,i)=>[i+1,name])));
@@ -177,7 +177,7 @@ export function createHud(root,{label,touch,on={}}) {
   footer.onchange=()=>{
     const plan={};
     for (const el of pickers) plan[el.dataset.next]=el.dataset.next==="swap"?el.value==="swap":el.value;
-    if (large && playerCap(plan.map,plan.mode)<100) plan.mode="br";
+    if (seats>playerCap(plan.map,plan.mode)) plan.mode="br";
     if (isBattle(plan.mode)) {
       plan.squadSize=Number(plan.squadSize)||defaultSquad(plan.mode);
       plan.swap=false;
@@ -235,18 +235,22 @@ export function createHud(root,{label,touch,on={}}) {
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
     text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":"")+(v.end?.next!=null?"  ·  Next round in "+v.end.next+" s":""));
     visible(footer,winner!=null); visible(footer.lastElementChild,v.end?.editable);
-    if (v.end?.plan) showTeamChoice(isBattle(v.end.plan.mode));
+    if (v.end?.plan) {
+      // A legacy large-room flag guarantees only that the room exceeds 24 seats.
+      seats=v.end.maxPlayers??(v.end.large?25:0);
+      showTeamChoice(isBattle(v.end.plan.mode));
+    }
     if (v.end?.plan) for (const el of pickers) {
       const key=el.dataset.next, val=v.end.plan[key];
       el.disabled=!v.end.editable;
       if (key==="mode") for (const o of el.options)
         o.hidden=v.end.short ? !MODES[o.value] || isBattle(o.value)!==!!v.battle :
-          v.end.large ? playerCap(v.end.plan.map,o.value)<100 :
-          !v.end.managed && !MODES[o.value] || v.end.small && o.value==="resurgence";
+          (seats>24 ? playerCap(v.end.plan.map,o.value)<seats : !v.end.managed && !MODES[o.value]) ||
+          v.end.small && o.value==="resurgence";
       const value=key==="swap"?val?"swap":"keep":key==="squadSize"?String(val??defaultSquad(v.end.plan.mode)):val;
       if (el.value!==value) el.value=value;
     }
-    if (v.end?.plan) { large=v.end.large; refreshChoices(); if (pickers[3]===size) refreshSize(); }
+    if (v.end?.plan) { refreshChoices(); if (pickers[3]===size) refreshSize(); }
     text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
     const list=v.ffa?v.ranking:grouped;
     if (!v.ffa) {
@@ -496,11 +500,16 @@ export function createHud(root,{label,touch,on={}}) {
     }
     for(let i=0;i<tags.length;i++) {
       const n=tags[i],p=v.tags[i];
-      visible(n,p&&p.alpha>0&&(p.ally||p===target));
+      visible(n,p&&p.alpha>0&&(p.ally||p===target)&&p.x>=8&&p.x<=2*cx-8&&p.y>=12&&p.y<=2*cy);
       if(!n._on) continue;
       mark(n,"ally",p.ally); place(n,p); fade(n,p.alpha); tint(n,p.ally?teal:coral); text(n.firstElementChild,p.name);
-      // Squadmates behind cover keep only their chevron, so names never pile up.
-      visible(n.firstElementChild,!p.hidden); visible(n.lastElementChild,p.ally);
+      // Slide only the name at the edges. Keep the chevron over the player.
+      const name=n.firstElementChild;
+      visible(name,!p.hidden); visible(n.lastElementChild,p.ally);
+      if(!p.hidden) {
+        const x=Math.round(p.x);
+        transform(name,`translateX(clamp(calc(50% - ${x}px),0px,calc(100cqw - ${x}px - 50%)))`);
+      }
     }
   }
   function keydown(e) { if(!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }

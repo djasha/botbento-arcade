@@ -19,8 +19,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const clock = { value: 0 }, light = { value: 1 };
   const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
     vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
-      void main(){float age=time-aFrom.w,life=aLook.x,k=age/life;vKind=aLook.z;if(k<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
-        float drag=aVel.w,t=drag>0.?(1.-exp(-drag*age))/drag:age;float g=aLook.w;vec3 p=aFrom.xyz+aVel.xyz*t;p.y-=.5*g*age*age;
+      void main(){float age=time-aFrom.w,life=aLook.x;vKind=aLook.z;if(age<0.||age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
+        float k=age/life,drag=aVel.w,t=drag>0.?(1.-exp(-drag*age))/drag:age;float g=aLook.w;vec3 p=aFrom.xyz+aVel.xyz*t;p.y-=.5*g*age*age;
         vec4 v=viewMatrix*vec4(p,1.);float s=aLook.y;vec2 q=position.xy;vUv=uv;
         if(vKind<.5){vec3 w=(viewMatrix*vec4(aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.),0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
         else if(vKind>4.5&&vKind<5.5){vUv=uv;p.xz+=position.xy*s*mix(.08,1.,1.-pow(1.-k,3.));v=viewMatrix*vec4(p,1.);}
@@ -30,17 +30,17 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+1.,vec2(12.9,78.2))))*43758.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
       void main(){vec2 p=vUv*2.-1.;float r=length(p),k=vLife.x;
         if(vKind<.5){float a=(1.-smoothstep(.2,1.,abs(p.x)))*(1.-smoothstep(.3,1.,abs(p.y)));gl_FragColor=vec4(vHue.rgb*a*(1.-k*k),0.);}
-        else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.)*.6+n(p*4.+vLife.y*90.)*.4,a=smoothstep(1.,.15,r+d*.55)*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.72+.4*(vUv.y+d-.5))*a,a);}
-        else if(vKind<2.5){float a=smoothstep(1.,0.,r);gl_FragColor=vec4(vHue.rgb*a*a*(1.-k),vHue.a*a*(1.-k));}
-        else if(vKind<3.5){float a=smoothstep(.10,.0,abs(r-.86))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
+        else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.)*.6+n(p*4.+vLife.y*90.)*.4,a=(1.-smoothstep(.15,1.,r+d*.55))*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.72+.4*(vUv.y+d-.5))*a,a);}
+        else if(vKind<2.5){float a=1.-smoothstep(0.,1.,r);gl_FragColor=vec4(vHue.rgb*a*a*(1.-k),vHue.a*a*(1.-k));}
+        else if(vKind<3.5){float a=(1.-smoothstep(0.,.10,abs(r-.86)))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
         // Fire cools from white through gold to dark smoke at its ragged edge.
-        else if(vKind<4.5){float d=n(p*2.1+vLife.y*50.+k*.8)*.6+n(p*5.3+vLife.y*70.-k*1.6)*.4,body=smoothstep(1.,.35,r+d*.62),heat=clamp(1.25-k*1.55-r*.45+(d-.5)*.9,0.,1.);
+        else if(vKind<4.5){float d=n(p*2.1+vLife.y*50.+k*.8)*.6+n(p*5.3+vLife.y*70.-k*1.6)*.4,body=1.-smoothstep(.35,1.,r+d*.62),heat=clamp(1.25-k*1.55-r*.45+(d-.5)*.9,0.,1.);
           vec3 c=mix(vec3(.055,.045,.04)*light,vec3(2.6,.62,.09),smoothstep(.10,.42,heat));c=mix(c,vec3(8.5,4.2,1.1),smoothstep(.40,.78,heat));c=mix(c,vec3(16.,13.,8.5),smoothstep(.80,1.,heat));
           float a=body*(1.-smoothstep(.55,1.,k));gl_FragColor=vec4(c*vHue.rgb*a,a*vHue.a);}
-        else if(vKind<5.5){float w=.05+.16*k,a=smoothstep(w,0.,abs(r-.84))*(1.-k)*(1.-k*.4);gl_FragColor=vec4(vHue.rgb*a,a*vHue.a);}
+        else if(vKind<5.5){float w=.05+.16*k,a=(1.-smoothstep(0.,w,abs(r-.84)))*(1.-k)*(1.-k*.4);gl_FragColor=vec4(vHue.rgb*a,a*vHue.a);}
         else if(vKind<6.5){float x=abs(p.x),y=abs(p.y),e=(1.-k),ray=pow(max(0.,1.-x*y*46.),4.)*max(0.,1.-max(x,y)),dg=pow(max(0.,1.-abs(x*x-y*y)*30.),4.)*max(0.,1.-r*1.7),a=(ray+dg*.7+pow(max(0.,1.-r),4.)*2.)*e*e;gl_FragColor=vec4(vHue.rgb*a,0.);}
         // Thick from the first second to the last two, then it thins out softly.
-        else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=smoothstep(1.,.28,r+d*.42)*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}}` }));
+        else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=(1.-smoothstep(.28,1.,r+d*.42))*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}}` }));
   const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots); let head = 0, cloudHead = 0, dirty = false;
   function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { let i; if (kind === 7) { i = M + cloudHead; cloudHead = (cloudHead + 1) % C; } else { i = head; head = (head + 1) % M; } from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); dirty = true; }
 
@@ -56,7 +56,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       void main(){
         float age=time-aA.w, len=length(aB.xyz-aA.xyz);
         float h=age*aB.w, life=aC.x;
-        if(age<0.||age>life+len/aB.w||len<.001){gl_Position=vec4(2.,2.,2.,1.);return;}
+        if(age<0.||len<.001||aB.w<=0.||age>life+len/aB.w){gl_Position=vec4(2.,2.,2.,1.);return;}
         vec3 d=(aB.xyz-aA.xyz)/len;
         float tip=min(len,h), t=position.y+.5;
         vec4 v=viewMatrix*vec4(aA.xyz+d*tip*t,1.);
@@ -92,8 +92,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const lA = dynamic(L, 4), lB = dynamic(L, 4), lC = dynamic(L, 4); lg.setAttribute("aA", lA); lg.setAttribute("aB", lB); lg.setAttribute("aC", lC); lg.instanceCount = L; lA.array.fill(-99); let trailHead = 0, trailsDirty = false;
   const lm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { time: clock },
     vertexShader: `attribute vec4 aA,aB,aC;uniform float time;varying vec3 vC;varying vec2 vR;
-      void main(){float t=position.y+.5,k=(time-aA.w)/aB.w;if(k<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
-        vec3 d=aB.xyz-aA.xyz;vec4 v=viewMatrix*vec4(aA.xyz+d*(t*1.04-.02),1.);vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
+      void main(){float age=time-aA.w;if(age<0.||age>=aB.w){gl_Position=vec4(2.,2.,2.,1.);return;}
+        float t=position.y+.5,k=age/aB.w;vec3 d=aB.xyz-aA.xyz;vec4 v=viewMatrix*vec4(aA.xyz+d*(t*1.04-.02),1.);vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
         v.xyz+=axis/max(length(axis),.00001)*position.x*max(aC.w*(1.-k*.72),-v.z*.0022);vC=aC.rgb;vR=vec2(position.x*2.,k);gl_Position=projectionMatrix*v;}`,
     fragmentShader: `varying vec3 vC;varying vec2 vR;void main(){float x=vR.x*vR.x,f=(1.-vR.y)*(1.-vR.y);gl_FragColor=vec4((vC*exp(-3.*x)+vec3(dot(vC,vec3(.4)))*exp(-26.*x)*(1.-vR.y*.6))*f*(1.-smoothstep(.7,1.,abs(vR.x))),1.);}` }));
   const wakes = new THREE.Mesh(lg, lm); wakes.frustumCulled = false; wakes.renderOrder = 7; group.add(wakes);
@@ -149,8 +149,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
           float fleck=h(floor(t*7.)+floor(r*21.)*15.);
           float blot=1.-smoothstep(.29,.7,r+s*.28+fleck*.08);
           c=vec4(.32,.023,.016,max(blot,.69*step(.88,fleck)*(1.-smoothstep(.6,1.,r))));}
-        else if(i.x>1.5){float a=smoothstep(1.,.1,r+s*.35);c=vec4(vec3(.03),a*.9);}
-        else{float metal=step(.5,i.x),hole=smoothstep(.27,.17,r+s*.05),lip=smoothstep(.40+s*.12,.26,r),chip=smoothstep(.72+s*.26,.34,r);
+        else if(i.x>1.5){float a=1.-smoothstep(.1,1.,r+s*.35);c=vec4(vec3(.03),a*.9);}
+        else{float metal=step(.5,i.x),hole=1.-smoothstep(.17,.27,r+s*.05),lip=1.-smoothstep(.26,.40+s*.12,r),chip=1.-smoothstep(.34,.72+s*.26,r);
           float edge=mix(.44+.20*u.y,.74+.30*u.y,metal);c=vec4(mix(vec3(mix(.30,edge,lip)),vec3(.02),hole),max(hole,chip*mix(.62,.5,metal)+lip*.3));}
         c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);

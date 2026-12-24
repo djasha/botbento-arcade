@@ -1,5 +1,6 @@
 import { accountAction } from "../../account.js";
 import { serverIntent } from "../../invite.js";
+import * as wire from "../../../worker/fps-protocol.js";
 import { soundOcclusion } from "./sfx-bank.js";
 import { presenceMessage } from "./privacy.js";
 // The live shooter: lobby, matches against bots or people, respawns, pause and
@@ -346,7 +347,8 @@ export function createLive(host) {
       else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
       else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
-          editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24, winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
+          editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
+          winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       else hud.event(e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
       if (["explode", "orbital"].includes(e.type) && Math.hypot(e.x - theatre.ear.x, e.z - theatre.ear.z) < 12) input?.rumble(1, .6, 220);
@@ -502,7 +504,12 @@ export function createLive(host) {
       } });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }
-  async function netplay() { const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE); if (!url) return null; const codec = Object.values(import.meta.glob("../../../worker/fps-protocol.js"))[0]; if (!codec) return null; const [wire, { createNetSession }, comms] = await Promise.all([codec(), import("./netmatch.js"), Object.values(import.meta.glob("./comms.js"))[0]?.()]); return options => createNetSession({ wire, url, comms, ...options }); }
+  async function netplay() {
+    const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
+    if (!url) return null;
+    const [{ createNetSession }, comms] = await Promise.all([import("./netmatch.js"), Object.values(import.meta.glob("./comms.js"))[0]?.()]);
+    return options => createNetSession({ wire, url, comms, ...options });
+  }
 
   return {
     open, close, frame, pause, resume, start, look,

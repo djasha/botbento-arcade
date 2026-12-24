@@ -156,7 +156,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       changed();
     });
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio","<span>"+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+"<small>Default Lobby Operator</small></span>Change operator　›","studio")}</div>
+    return `<section class="home"><div class="champion">${framing()}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio","<span>"+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+"<small>Default Lobby Operator</small></span>Change operator ›","studio")}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}
@@ -280,6 +280,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function render(keep=false) {
     const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
     const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
+    const rosterScroll=keep?el.querySelector(".roster")?.scrollTop:null;
     cycles.clear(); observer.disconnect();
     const bare=["pause","respawn","loading"].includes(screen);
     el.dataset.screen=screen;
@@ -293,6 +294,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
+    const roster=el.querySelector(".roster");
+    if(roster) {
+      if(rosterScroll!=null) roster.scrollTop=rosterScroll;
+      else roster.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+    }
     syncPreview();
     const activeTab=el.querySelector(".preferences .tabs [aria-pressed=true]");
     if (activeTab) {

@@ -207,6 +207,9 @@ details>.grid{margin:0;padding:4px 10px 12px}
 #setup .basics{grid-template-columns:repeat(2,minmax(0,1fr))}
 #setup .basics label:first-child,#setup .basics:has(#squad-label[hidden]) label:last-child{grid-column:1/-1}
 #setup .basics select{padding-inline:8px}
+@media(max-width:480px){
+  #setup .basics label:last-child,#setup .basics:has(#squad-label:not([hidden])) label:nth-last-child(2){grid-column:1/-1}
+}
 @media(max-width:355px){#setup fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-height:650px){
   #setup{padding:12px;max-height:calc(100dvh - 16px)}
@@ -394,7 +397,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     $("#size").value=filters().mode===mode?$("#squad").value:defaultSquad(mode);
     fields.maxPlayers.min=br?40:2;
     fields.maxPlayers.max=playerCap(fields.map.value,mode);
-    fields.maxPlayers.value=br?Math.max(40,Number(rules.botCount)+1||defaultCount(mode)):Math.min(+fields.maxPlayers.max,Math.max(12,Number(rules.botCount)+1||0));
+    const count=Number(rules.botCount)+1;
+    fields.maxPlayers.value=Math.min(+fields.maxPlayers.max,br?Math.max(40,count||defaultCount(mode)):Math.max(12,count||0));
     fields.voiceMode.value=mode==="ffa" || br && $("#size").value==="1"?"all":"team";
     if (br) rules.minutes=mode==="resurgence"?4:10;
     $("#rules").innerHTML=rulesForm(rules,fields.maxPlayers.max-1,mode);
@@ -410,11 +414,10 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   }
   for (const map of ui.querySelectorAll("input[name=map]")) map.onchange=()=>{
     mapPreview();
-    if (isBattle(fields.mode.value)) return;
     const cap=playerCap(fields.map.value,fields.mode.value);
     fields.maxPlayers.max=cap;
     fields.maxPlayers.value=Math.min(cap,Number(fields.maxPlayers.value));
-    $("#rules").innerHTML=rulesForm(readRules(form),cap-1,fields.mode.value);
+    if (!isBattle(fields.mode.value)) $("#rules").innerHTML=rulesForm(readRules(form),cap-1,fields.mode.value);
   };
   fields.visibility.onchange=()=>{
     fields.passcode.disabled=fields.visibility.value!=="private";
