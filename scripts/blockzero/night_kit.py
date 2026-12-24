@@ -1,7 +1,6 @@
 """CPU-only mesh and material baker for the two night arenas. Y up, metres."""
 import json
 import random
-import subprocess
 from contextlib import contextmanager
 from math import cos, sin, pi, hypot
 from pathlib import Path
@@ -35,89 +34,7 @@ def noise(rng, size, n):
     return cv2.remap(a, *np.meshgrid(x, x), cv2.INTER_CUBIC)
 
 
-def surfaces(work, quay, web):
-    rng = np.random.default_rng(243 if quay else 571)
-    def save(name, pixels, quality=84):
-        path = work / (name + '.webp')
-        Image.fromarray(np.clip(pixels, 0, 255).astype('uint8')).save(path, quality=quality)
-        return str(path)
-    y, x = np.mgrid[:512, :512]
-    grit = noise(rng, 512, 512)
-    stain = noise(rng, 512, 5)*.6 + noise(rng, 512, 16)*.3 + noise(rng, 512, 61)*.15
-    # Brushed alloy, recessed panel gaps, captive screws and an inset rim.
-    for floor in (True, False):
-        rough = floor and quay
-        tile = 256 if floor else 128
-        seam = np.minimum(x % tile, y % (tile if floor else 256))
-        pin = np.hypot(np.abs((x+tile//2) % tile-tile//2)-8, np.abs((y+128) % 256-128)-8)
-        height = grit*(.13 if rough else .018) + stain*.08
-        albedo = (154 if floor else 178) + stain*9 + grit*(19 if rough else 6)
-        if not rough:
-            height -= (seam < 2)*.6 + (pin < 2.8)*.48
-            albedo -= (seam < 2)*67 + (pin < 2.8)*83
-            albedo += (seam == 2)*32 + rng.normal(0, 3, (512,1))
-        else:
-            albedo += noise(rng, 512, 167)*9
-        wet = np.clip((stain+grit*.07)*1.25+.48, 0, 1) if quay else np.clip(.54+stain*.24+grit*.04,0,1)
-        if floor:
-            height *= 1-.84*wet
-            albedo *= 1-.19*wet
-        dx, dy = [np.roll(height, 1, axis=i)-np.roll(height, -1, axis=i) for i in (1, 0)]
-        normal = np.stack([dx, dy, np.ones_like(dx)], axis=-1)
-        normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
-        arm = np.stack([albedo*.39+178, (134-91*wet if floor else 90+stain*24)+grit*5,
-                        np.full_like(grit, 48 if rough else 105)], axis=-1)
-        if rough:
-            # Poly Haven Asphalt 02 from the verified Arcade CC0 pack.
-            road = np.asarray(Image.open(web/'tex/asphalt_02_color.webp').convert('L').resize((512,512)))
-            albedo = albedo*.8+32+(road-road.mean())*1.22
-        key = 'wet' if floor else 'alloy'
-        yield key, (save(key, np.repeat(albedo[:, :, None], 3, axis=2), 78),
-                    save(key+'-normal', normal*127+128, 78), save(key+'-arm', arm, 75))
-
-
-def skyline_textures(work, folder, quay):
-    rng = np.random.default_rng(284 if quay else 740)
-    # Lit offices and service floors. Use a single repeating facade for all towers.
-    a = np.zeros((1024, 1024, 3), dtype='uint8')
-    a[:] = (18, 26, 47)
-    for j in range(32):
-        tint = rng.choice([[89,208,255],[137,160,246],[252,179,116],[224,250,255]])
-        y = j*32
-        for i in range(64):
-            x = i*16
-            if i%3==0 or rng.random()<.28:
-                k = rng.choice([.06, .19, .38, .64, .92], p=[.4,.24,.16,.14,.06])
-            c = np.clip(tint*(k+rng.uniform(-.05,.05))+[6,11,22],0,255)
-            a[y:y+21,x:x+14] = c
-            a[y+1:y+4,x:x+14] = np.minimum(255,c*1.43)
-            a[y+6:y+7,x:x+14] = c*.31
-            a[y+18:y+21,x:x+14] = c*.53
-            a[y+7:y+18,x+6:x+8] = c*.52
-            if i%4==0:
-                a[y:y+32,x:x+2] = (6,12,22)
-        if j%8==5:
-            a[y:y+24] //= 3
-            a[y+19:y+21] = [43,89,136]
-    Image.fromarray(a).save(work/'facade.webp',quality=85)
-    # Seamless latitude-longitude sky. The playable skyline itself is geometry.
-    h = np.linspace(1,-1,512)[:,None,None]
-    az = np.arange(1024)[None,:,None]*pi/512
-    sky = np.array([22,26,67]) + np.exp(-abs(h)*3.7)*[30,67,79]
-    sky = sky + np.exp(-abs(h-.06)*4)*(.5+.5*np.cos(az*4+quay))*[66,4,44]
-    clouds = sum(noise(rng, 1024, n)[:512]*(8/(i+1)) for i,n in enumerate([8,17,32,64,128,256]))
-    sky += clouds[:,:,None]*np.exp(-abs(h)*2)
-    Image.fromarray(np.clip(sky,0,255).astype('uint8')).save(folder/'sky.webp',quality=89)
-    # Linear HDR strip lighting for metal edges and character fill.
-    probe = cv2.resize((sky/255)**2.2, (256,128))*1.7 + [.115,.145,.20]
-    for i in range(26):
-        x, y = rng.integers(0,246), rng.integers(36,69)
-        probe[y:y+int(rng.integers(2,16)),x:x+int(rng.integers(1,6))] += np.array(
-            [ICE,AMBER,CYAN,PINK if quay else ICE][i%4])*rng.uniform(1,6)
-    cv2.imwrite(str(folder/'probe.hdr'), probe[:,:,::-1].astype('f'))
-
-
-def signage(path, quay):
+def signage(quay):
     # Eight 4:1 panels in one atlas. Font outlines are rasterised only at build time.
     im = Image.new('RGB', (1024,1024), '#071123')
     draw = ImageDraw.Draw(im)
@@ -143,6 +60,10 @@ def signage(path, quay):
         font = ImageFont.truetype(bold, min(68, int(548/len(name))))
         draw.text((x+123,y+46), name, font=font, anchor='lm', fill='white')
         draw.text((x+128,y+97), sub, font=ImageFont.truetype(mono,22), anchor='lm', fill='#9fc4d8')
+        if quay and i==6:
+            draw.rectangle((x,y,x+511,y+127),fill='#201f1c')
+            draw.text((x+12,y+23),'NQCU  482 790  3',font=ImageFont.truetype(mono,48),fill='#fff2ce')
+            draw.text((x+16,y+83),'22G1    /   MAX GR  30 480 KG',font=ImageFont.truetype(mono,22),fill='#d8ccb6')
         # Electronic shutters with narrow slats, servers and status indicators.
         for j in range(8):
             u = x+64*j
@@ -165,11 +86,11 @@ def signage(path, quay):
                 draw.ellipse((u+78,y+157,u+131,y+212),outline='#e0faff',width=4)
                 draw.text((u+106,y+185), str((j+1)*2+i),font=ImageFont.truetype(mono,28),anchor='mm',fill='white')
                 draw.rectangle((u+12,y+222,u+133,y+227),fill='#5c7895')
-    im.save(path,quality=94)
+    return im
 
 
 class Arena:
-    def __init__(self, work, web, name, title, size, blurb):
+    def __init__(self, work, name, title, size, blurb):
         self.work, self.size = work, size
         work.mkdir(parents=True, exist_ok=True)
         self.folder = ROOT/'maps'/name
@@ -189,29 +110,6 @@ class Arena:
             ring=dict(center=[0,0],radius=hypot(w,d)/2),
             files=dict(world='world.glb',sky='sky.webp',hdr='probe.hdr',shade='shade.webp',navmesh='navmesh.json'))
         self.lights = []
-        for key, maps in surfaces(work,self.quay,web):
-            self.material(key,*maps)
-        self.material('trim',rough=.32,metal=.55)
-        self.material('glow')
-        if self.quay:
-            self.material('visor',rough=.14,metal=.68)
-            self.material('harbour',rough=.18,metal=.51)
-        else:
-            self.material('rainGlass',rough=.12,metal=.22,alphaMode='BLEND',doubleSided=True)
-            self.material('hologram',alphaMode='BLEND',doubleSided=True)
-        skyline_textures(work,self.folder,self.quay)
-        signage(work/'signs.webp',self.quay)
-        self.material('tower',str(work/'facade.webp'),prop=True)
-        self.material('towerLights',prop=True)
-        self.material('towerTrim',prop=True)
-        relief = []
-        for channel in ('color','normal'):
-            src = ('cliff_side' if self.quay else 'rock_face_03')+'_'+channel+'.webp'
-            path = work/src
-            Image.open(web/'tex'/src).resize((512,512),Image.Resampling.LANCZOS).save(path,quality=76)
-            relief.append(str(path))
-        self.material('towerCliffs',*relief,prop=True,doubleSided=True)
-        self.material('billboard',str(work/'signs.webp'),prop=True)
 
     def material(self, key, *maps, prop=False, **options):
         writer = self.props if prop else self.world
@@ -284,7 +182,7 @@ class Arena:
         uv = [(u+.003,v+.122),(u+.497,v+.122),(u+.497,v+.003),(u+.003,v+.003)]
         self.face('billboard',[(x-w/2,y,z),(x+w/2,y,z),(x+w/2,y+h,z),(x-w/2,y+h,z)],
                   (*tint,.11 if shutter else .73),uv)
-        if not shutter and self.origin[1]+y<8:
+        if not shutter and self.origin[1]+y<8 and idx!=6:
             self.lights.append((self.at(x,y+h/2,z),w,.05,self.angle,tint,.78))
 
     def point(self,name,x,y,z,r=3.5):
@@ -311,7 +209,6 @@ class Arena:
                     h = 1.42 + .6*i
                     self.box(.75+1.5*i,0,s*(width/2+.15),1.5,h,.3,IRON,'alloy',True)
                     self.box(.75+1.5*i,h-.12,s*(width/2+.15),1.498,.13,.32,CHROME)
-                    self.glow(.75+1.5*i,h-.11,s*(width/2+.15),1.38,.052,.33,CYAN,.36)
 
     def perimeter(self):
         w,d = self.size
@@ -325,120 +222,11 @@ class Arena:
                 self.box(0,1.25,z,length,.06,.37,CHROME)
                 self.solid(0,1.25,z,length,18,.34,7)
                 for j in range(-length//2+3,length//2,6):
-                    self.glow(j,1.09,z+.18,4.8,.044,.03,CYAN,.26)
-                    self.box(j,.18,z+.18,4.9,.63,.04,INK)
+                    self.glow(j,1.09,z+.18,.86,.044,.03,AMBER,.49)
+                    self.box(j,.18,z+.18,4.9,.63,.04,IRON,'plate')
         self.city()
 
-    def mountains(self):
-        # Broken ridges frame the gaps between adjacent towers. Planar UVs wrap
-        # seamlessly in azimuth so the cliff striations continue across facets.
-        rng = random.Random(803 if self.quay else 249)
-        for layer in range(2):
-            count = 224
-            ridge = []
-            for i in range(count):
-                angle = i*2*pi/count
-                h = 43 + 23*layer + 20*sin(angle*8+layer) + 8*sin(angle*19) + rng.uniform(-6,7)
-                r = 137+layer*99+7*cos(angle*11)+rng.uniform(-4,4)
-                ridge.append([(-(r-38+38*t)*sin(angle),-8+h*t,-(r-38+38*t)*cos(angle))
-                              for t in (0,.26+rng.uniform(-.07,.07),.71+rng.uniform(-.1,.1),1)])
-            for i in range(count):
-                for j in range(3):
-                    for tri in [[(i,j),(i,j+1),(i+1,j+1)],[(i+1,j+1),(i+1,j),(i,j)]]:
-                        points = [ridge[k%count][l] for k,l in tri]
-                        uv = [(.5+(k%count)/count*.75,.64-p[1]/960) for (k,l),p in zip(tri,points)]
-                        if i==count-1:
-                            uv = [(.5+(k-count)/count*.75,v) for (k,l),(_,v) in zip(tri,uv)]
-                        self.face('towerCliffs',points,(.25,.39,.64) if not layer else (.18,.26,.53),uv)
-
-    def city(self):
-        self.mountains()
-        rng = self.rng
-        for ring, count in enumerate([32,43,56]):
-            for i in range(count):
-                angle = (i+rng.uniform(-.16,.16))*2*pi/count
-                radius = [76,112,174][ring]+rng.uniform(-4,7)
-                x,z = -radius*sin(angle),-radius*cos(angle)
-                height = rng.uniform(14,49)+ring*10
-                if i%5==1:
-                    height *= 1.74
-                w,d = rng.uniform(8,13),rng.uniform(6,11)
-                tint = rng.choice([CYAN,PINK,AMBER,ICE])
-                # Keep the harbour mouth and bridge approaches open to the ridgeline.
-                if (self.quay and z>0 and abs(x)<z*.58) or (not self.quay and abs(z)<abs(x)*.25):
-                    height *= .22
-                with self.frame(x,0,z,angle+rng.uniform(-.38,.38)):
-                    wall = rng.choice([(.27,.37,.48),(.33,.58,.68),(.65,.63,.73)])
-                    self.box(0,-18,0,w,height+18,d,wall,'tower')
-                    if ring==2:
-                        continue
-                    def rib(x,y,z,w,h,d):
-                        self.box(x,y,z,w,h,d,IRON,'towerTrim')
-                    def strip(x,y,z,w,h,d):
-                        self.box(x,y,z,w,h,d,(*tint,.73),'towerLights')
-                    rib(0,height-.34,0,w+.5,.42,d+.5)
-                    self.box(0,height,0,w*.71,2,d*.7,(.28,.32,.53),'tower')
-                    strip(0,height-.26,d/2+.28,w,.18,.1)
-                    if i%4==0:
-                        self.box(0,height+2,0,w*.45,5,d*.42,(.24,.42,.59),'tower')
-                        strip(0,height+6.7,d*.21,w*.45,.3,.12)
-                    if i%2:
-                        rib(0,height+2,0,.35,6,.35)
-                        strip(0,height+3,.18,.08,5,.1)
-                        strip(0,height+8,0,.25,1.4,.25)
-                    if ring:
-                        continue
-                    # Set-back bay windows between exposed vertical structural
-                    # ribs, alternating service decks and rooftop cooling banks.
-                    for s in SIDES:
-                        rib(s*w*.47,-6,d/2,.68,height+6,.88)
-                        rib(s*w*.49,height*.23,0,1.28,height*.75,d*.31)
-                        if i%3:
-                            strip(s*w*.47,height*.33,d/2+.46,.11,height*.67,.08)
-                        rib(s*w*.23,height+2,.6,1.64,1.22,1.5)
-                    for j in range(1,int(height/7.5)+1):
-                        y = j*7.5-2
-                        rib(0,y,d/2,w,.24,1.36)
-                        if (j+i)%3==0:
-                            rib(0,y+.25,d/2+.63,w,.6,.12)
-                            strip(0,y+.72,d/2+.71,w*.83,.095,.05)
-                    if i%3==1:
-                        self.box(w*.52,-6,0,w*.41,height*.65+6,d*.6,wall,'tower')
-                        rib(w*.52,height*.65,0,w*.44,.51,d*.68)
-                        strip(w*.52,height*.65,d*.35,w*.42,.11,.14)
-
-    def bake(self):
-        # RGB carries bounced light, alpha stores contact shadows. The renderer
-        # reprojects this same field for broken highlights on the wet surfaces.
-        w,d = self.size
-        scale = 10
-        shape = (d*scale,w*scale)
-        ao = np.zeros(shape,dtype='uint8')
-        upper = np.zeros_like(ao)
-        def pixel(x,z):
-            return round((x+w/2)*scale), round((z+d/2)*scale)
-        for x,y,z,a,b,c,_,_,mat in self.manifest['colliders']:
-            if y+b>.18 and y-b<.1 and mat!=7:
-                cv2.rectangle(ao,pixel(x-a,z-c),pixel(x+a,z+c),255,-1)
-            if y+b>3.75 and abs(y-b-3.6)<.01:
-                cv2.rectangle(upper,pixel(x-a,z-c),pixel(x+a,z+c),255,-1)
-        soft = cv2.GaussianBlur(ao,(0,0),6)*.53+cv2.GaussianBlur(ao,(0,0),2)*.45
-        deck = cv2.GaussianBlur(upper,(0,0),5)
-        src = np.zeros((*shape,3),dtype='f')
-        for (x,y,z),width,depth,angle,tint,power in self.lights:
-            dx,dz = (width/2,0) if width>depth else (0,depth/2)
-            a,b = dx*cos(angle)+dz*sin(angle), -dx*sin(angle)+dz*cos(angle)
-            color = tuple(float(k)*power for k in tint)
-            cv2.line(src,pixel(x-a,z-b),pixel(x+a,z+b),color,3)
-        light = cv2.GaussianBlur(src,(0,0),1.5)*.65 + cv2.GaussianBlur(src,(0,0),6)*1.9
-        reduced = cv2.resize(src,(w*2,d*2),interpolation=cv2.INTER_AREA)
-        light += cv2.resize(cv2.GaussianBlur(reduced,(0,0),3.8),(w*scale,d*scale))*4
-        shadows = cv2.resize(np.vstack([soft,deck]),shape[::-1],interpolation=cv2.INTER_AREA)
-        Image.fromarray(np.dstack([np.clip(light*255,0,255),255-shadows]).astype('uint8')).save(
-            self.folder/'shade.webp', quality=93)
-
-    def finish(self,team,neutral,views):
-        self.bake()
+    def check_layout(self,team,neutral,views):
         spawns = [[(s*x,y,z,s*90) for x,y,z in team] for s in SIDES]
         ffa = [(s*x,y,z,s*90) for x,y,z in neutral for s in (SIDES if x else (1,))]
         self.manifest.update(spawns=dict(alpha=spawns[0],bravo=spawns[1],ffa=ffa+spawns[0]+spawns[1]),
@@ -451,15 +239,8 @@ class Arena:
             if isinstance(v,float):
                 return round(v,6) if abs(v-round(v))>1e-6 else round(v)
             return v
-        (self.folder/'manifest.json').write_text(json.dumps(clean(self.manifest),separators=(',',':'))+'\n')
-        for key,(writer,mat) in self.mat.items():
-            v,n,f,t,c = self.geometry[key]
-            assert f, key
-            if key in ('wet','alloy','tower'):
-                assert np.min(t)>=0 and np.max(t)<=1, key
-            writer.mesh(key,v,n,f,[mat]*len(f),uv=t,color=c)
-        for writer,dest in [(self.world,self.folder/'world.glb'),(self.props,ROOT/'tex'/(self.manifest['id']+'.glb'))]:
-            tmp = self.work / dest.name
-            writer.save(tmp)
-            subprocess.run(['gltf-transform','meshopt',tmp,dest,'--level','high',
-                            '--quantize-position','16','--quantize-texcoord','16'],check=True)
+        # The playable layout belongs to the simulation. Never regenerate it
+        # as a side effect of exporting materials or dressing the two maps.
+        expected = json.loads((self.folder/'manifest.json').read_text())
+        if clean(self.manifest) != expected:
+            raise ValueError(f"Art diverged from the shipped layout for {self.folder.name}")

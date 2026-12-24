@@ -99,6 +99,33 @@ test("connect leaves the game only while BotBento can finish the connection", as
   assert.ok(asked.every(([url, credentials, headers]) => url === APP_ORIGIN + "/api/arcade/state" && credentials === "omit" && !headers));
 });
 
+test("connection checks recover from a blocked request and never leave a game for a dead end", async () => {
+  const changes = [], messages = [];
+  const win = { location: { origin:"https://arcade.botbento.com", href:"https://arcade.botbento.com/blockzero.html#private", assign: url => changes.push(url) }, sessionStorage:memoryStorage() };
+  const ctl = new AbortController();
+  let response = () => { throw new Error("network unavailable"); };
+  const account = createAccount(memoryStorage(), win, ctl.signal, { fetchImpl: () => response() });
+  const connect = () => accountAction(account, "connect", message => messages.push(message), win);
+  await connect();
+  for (const status of [200, 403, 429, 502]) {
+    response = () => Promise.resolve({ status });
+    await connect();
+  }
+  assert.equal(messages.length, 5);
+  assert.deepEqual(changes, []);
+  let ready;
+  response = () => new Promise(resolve => { ready = resolve; });
+  const first = connect(), second = connect();
+  await Promise.resolve();
+  ready({status:401});
+  await Promise.all([first, second]);
+  assert.deepEqual(changes, [signInUrl(win.location.href)]);
+  assert.ok(!changes[0].includes("private"));
+  ctl.abort();
+  await connect();
+  assert.equal(changes.length, 1);
+});
+
 test("a finished connection is announced once, on the load that finished it", () => {
   const session = memoryStorage();
   const packet = { displayName: "Noor", handle: "noor", scoreSeed: "7".repeat(48) };

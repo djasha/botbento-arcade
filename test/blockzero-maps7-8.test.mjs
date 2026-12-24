@@ -40,7 +40,8 @@ function checkMesh(bytes, seen) {
   }
   for (const [i, image] of gltf.images.entries()) {
     const view = gltf.bufferViews[image.bufferView], start = end + 8 + (view.byteOffset ?? 0);
-    checkWebP(bytes.subarray(start, start + view.byteLength), seen, dataMaps.has(i) ? 512 : 1024);
+    const full = ["asphalt_pit_lane", "concrete_wall_006", "rusty_corrugated_iron"].includes(image.name);
+    checkWebP(bytes.subarray(start, start + view.byteLength), seen, dataMaps.has(i) ? 512 : full ? 2048 : 1024);
   }
 }
 
@@ -81,7 +82,7 @@ for (const [map, name, size] of [["neonquay", "Neon Quay", [86,68]], ["chromehel
     const seen = [];
     for (const file of Object.values(extraMaps[map].files)) assert.ok(statSync(new URL(file,folder)).size > 0);
     for (const file of [manifest.preview, manifest.files.sky, manifest.files.shade])
-      checkWebP(readFileSync(new URL(file,folder)), seen);
+      checkWebP(readFileSync(new URL(file,folder)), seen, file === manifest.files.sky ? 2048 : 1024);
     const mesh = readFileSync(new URL(manifest.files.world,folder));
     const props = readFileSync(new URL("tex/" + map + ".glb",root));
     assert.ok(mesh.length <= 1_200_000);

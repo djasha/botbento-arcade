@@ -41,13 +41,14 @@ export function pin(key, name, saved, classes = "tool") {
 
 const places = [["library", "Games", "grid"], ["activity", "Activity", "activity"], ["updates", "Updates", "news"], ["models", "3D models", "box"]];
 const glow = g => `<div class="aura" aria-hidden="true"><img src="${aura(g.id)}" alt=""></div>`;
-const connectButton = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
+export const connectButton = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
 
 const header = () => `<header class="top"><div class="wrap">${brand}
   <nav aria-label="Arcade">${places.map(([id, label]) => `<a href="./#${id}" data-place="${id}">${label}</a>`).join("")}</nav>
   <div class="header-actions">
     <button type="button" class="find" data-find aria-label="Find a game">${icon("search", 18)}<span>Find a game</span><kbd aria-hidden="true">/</kbd></button>
     <div id="account-slot">${connectButton}</div>
+    <div id="connect-help" aria-live="polite"></div>
   </div></div></header>`;
 
 const tabs = `<nav class="tabs" aria-label="Quick links">${places.slice(0, 3).map(([id, label, glyph]) =>
@@ -167,7 +168,7 @@ export const modelChips = n => [["all", "All", models.length], ["fav", "Favorite
 
 export const connectTile = (note = "") => `<img src="./favicon.svg" width="48" height="48" alt="">
   <h2>Take your scores with you</h2>
-  <p role="status">${note || "Connect BotBento and your best scores and favorites follow you to any device."}</p>
+  <p role="status">${note ? esc(note) : "Connect BotBento and your best scores and favorites follow you to any device."}</p>
   <button type="button" class="button ink" data-connect>${note ? "Try again" : "Connect BotBento"}</button>`;
 
 export function homePage(projects = []) {

@@ -759,6 +759,25 @@ const oceanSurface = /* glsl */`
   outgoingLight=mix(water,vec3(.096,.19,.32),.82*smoothstep(140.,480.,length(vViewPosition)));
 `;
 
+// Neon Quay and Chrome Helix share one atlas for contact shadows, mirror
+// projections and eight slices of baked local lighting. See District.bake.
+const districtLighting = /* glsl */`
+  vec3 lightSlice(vec2 uv,float layer){
+    vec2 tile=vec2(mod(layer,4.),floor(layer*.25)+2.);
+    return textureLod(uField,(tile+clamp(uv,.003,.997))*.25,0.).rgb;
+  }
+  vec3 bounce(vec3 p){
+    vec2 uv=p.xz/uSpan+.5;
+    float level=clamp(p.y*.8,0.,7.);
+    vec3 energy=mix(lightSlice(uv,floor(level)),lightSlice(uv,ceil(level)),fract(level));
+    vec2 edge=abs(uv-.5);
+    return energy*energy*(1.-smoothstep(.49,.53,max(edge.x,edge.y)))*(1.-smoothstep(9.,14.,p.y));
+  }
+  vec3 lightImage(vec2 uv){
+    return textureLod(uField,vec2(uv.x,clamp(uv.y,.002,.998)*.5),0.).rgb;
+  }
+`;
+
 // The night packs include a separate skyline and a light field in map XZ.
 // Project the view ray through two heights of that field for wet highlights.
 // No scene copy, extra render pass or per-lamp light loop is needed.
@@ -772,11 +791,10 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
     if (hologram) m.blending = THREE.AdditiveBlending;
   }
   m.userData.uniforms = { ...uniforms, uField:{value:art.shade}, uSpan:{value:new THREE.Vector2(...manifest.size)} };
-  if (name === "wet") {
-    if (manifest.id === "neonquay") m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
-    m.normalScale.setScalar(.59);
-  }
-  if ((detailed && name === "wet") || name === "visor" || name === "harbour" || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
+  if (name === "wet") m.normalScale.setScalar(.59);
+  if (manifest.id === "neonquay" && (name === "wet" || name === "visor"))
+    m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
+  if ((detailed && name === "wet") || name === "visor" || name === "harbour" || glass || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
   patchMaterial(m, rig, { key: manifest.id + "-" + name, detail:detailed, scan:detailed && name === "wet" });
   m.userData.after = shader => {
     if (detailed && (name==="wet" || name==="alloy")) shader.fragmentShader=aggregate(shader.fragmentShader,name,false,!!m.normalMap,scanOf(name,false));
@@ -792,7 +810,11 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         float light=vColor.a*(4.6+.25*sin(p.x*.11+uWind*2.));
         vec2 cell=vec2((p.x+p.z)*.008,-p.y*.015);
         vec3 offices=texture2D(uFacade,cell).rgb;
-        outgoingLight=vColor.rgb*light*mix(vec3(.64)+offices*1.52,vec3(1.),smoothstep(.32,.47,vColor.a));` : "outgoingLight=vColor.rgb*vColor.a*5.2;",
+        outgoingLight=vColor.rgb*light*mix(vec3(.64)+offices*1.52,vec3(1.),smoothstep(.32,.47,vColor.a));` : `
+        // Give recessed lamps enough HDR headroom for the bloom threshold.
+        // The projection helix is lit independently of the lamp housings.
+        float filament=${manifest.id === "chromehelix" ? "smoothstep(2.58,2.8,length(p.xz))" : "1."};
+        outgoingLight=vColor.rgb*vColor.a*mix(7.,16.,filament);`,
       towerLights: "outgoingLight=vColor.rgb*vColor.a*2.7;",
       towerTrim: "outgoingLight=diffuseColor.rgb*.12+vec3(.002,.004,.011);",
       towerCliffs: `
@@ -806,43 +828,118 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         float face=1.-abs((normal*mat3(viewMatrix)).y);
         vec3 facade=diffuseColor.rgb*(2.48-.91*sill*face)+vec3(.004,.008,.026);
         facade+=face*sill*vec3(.012,.025,.047);
+        ${island ? "" : `
+        // Stagger occupied floors and light temperatures by building bay.
+        vec2 bay=floor(vec2((p.x+p.z)*.31,p.y*.31));
+        float room=fract(52.982*fract(dot(bay,vec2(.06711,.00584))));
+        vec3 tint=mix(vec3(.65,.84,1.2),vec3(1.32,.94,.63),room);
+        facade*=mix(vec3(.76),tint*1.85,smoothstep(.04,.28,diffuseColor.g));
+        facade+=pow(max(0.,diffuseColor.g),2.)*tint*1.32;
+        haze=mix(vec3(.027,.071,.139),vec3(.14,.083,.11),smoothstep(.1,.95,sin(.031*p.z+.046*p.x)));
+        mist+=.18*(1.-smoothstep(0.,33.,p.y));`}
         outgoingLight=mix(facade,haze,mist);`,
       billboard: island ? "outgoingLight=diffuseColor.rgb*(.15+vColor.a*(3.7+.28*sin(uWind*2.2)));" : "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
+      tapestry: island ? null : "outgoingLight=diffuseColor.rgb*2.58;",
       harbour: `
-        float chop=sin(p.x*5.2+p.z*2.9+uWind)+.67*sin(p.z*8.7-p.x*1.3-uWind*.71);
-        vec3 mirror=reflect(normalize(p-cameraPosition),normalize(vec3(chop*.024,1.,chop*.066)));
-        vec2 surface=vec2(atan(mirror.x,mirror.z),-mirror.y)*.038;
-        vec3 windows=texture2D(uFacade,surface).rgb;
-        outgoingLight=vec3(.008,.031,.075)+windows*vec3(.48,.68,1.1)
-          +vec3(.48,.14,.034)*pow(max(0.,cos(p.x*1.047+chop*.57)),5.)*max(0.,chop);`,
+        // Mirror the same equirectangular waterfront as the sky dome.
+        // Two drifting scales of the existing relief break up distant lamps.
+        vec2 drift=uWind*vec2(.011,-.019);
+        vec2 slope=${detailed ? `
+          texture2D(uRelief,p.xz*vec2(.063,.18)+drift).rg-.5
+          +.49*(texture2D(uRelief,p.zx*vec2(.51,.24)-drift*1.3).gr-.5)` :
+          "vec2(sin(p.x*3.4+p.z+uWind),cos(p.z*6.3-p.x*2.1-uWind))*.32"};
+        vec3 ray=reflect(normalize(p-cameraPosition),normalize(vec3(slope.x*.18,1.,slope.y*.42)));
+        vec2 sphere=vec2(atan(ray.z,ray.x)/6.2831853+.5,asin(clamp(abs(ray.y),0.,1.))/3.14159265+.5);
+        vec3 city=textureLod(uSky,sphere-vec2(0.,.054),.51).rgb;
+        vec2 quay=vec2(atan(ray.z,ray.x)*.159155+.5,ray.y);
+        city+=textureLod(uFacade,quay*vec2(15.,3.),1.42).rgb*.93;
+        // Elongate the warm pier lights along the wavelets.
+        float farBank=(83.-p.z)/max(.01,ray.z);
+        float quayX=p.x+ray.x*farBank;
+        float lamps=pow(max(0.,cos(quayX*1.0472)),12.)*exp(-14.*abs(ray.y-.041));
+        outgoingLight=vec3(.004,.015,.029)+city*(.73-.44*abs(ray.y));
+        outgoingLight+=vec3(.49,.23,.061)*lamps*smoothstep(.12,.5,ray.z);`,
       visor: `
         vec3 mirror=reflect(normalize(p-cameraPosition),normal*mat3(viewMatrix));
         vec2 pane=vec2(atan(mirror.x,mirror.z),-mirror.y)*.044+p.xy*.00038;
         vec3 windows=texture2D(uFacade,pane).rgb;
         float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-        outgoingLight=outgoingLight*.37+windows*vec3(.22,.42,.62)+rim*vec3(.07,.16,.25);`,
+        outgoingLight=outgoingLight*.37+windows*vec3(.22,.42,.62)+rim*vec3(.07,.16,.25);
+        ${island ? "" : `
+          vec2 street=vec2(atan(mirror.z,mirror.x)*.159155+.5,.5+abs(mirror.y)*.19);
+          outgoingLight=outgoingLight*.44+textureLod(uSky,street,1.4).rgb*(.15+.47*rim);
+          // Glazing on the shop fronts reflects the lamp rail and reveals
+          // lit stock behind the glass. Parallax follows the eye, so racks
+          // and the outer mullions separate when moving down the street.
+          vec3 spill=bounce(p);
+          outgoingLight+=spill*vec3(.085,.134,.18);
+          if(abs(abs(p.z)-6.96)<.055 && p.y<2.79){
+            vec3 sight=normalize(p-cameraPosition);
+            vec2 back=p.xy+sight.xy*(1.27/max(.22,abs(sight.z)));
+            vec2 rack=fract(back*vec2(.29,-.59));
+            vec2 tile=vec2(.5,.625)+vec2(.496,.121)*rack+.002;
+            vec3 stock=textureLod(uSigns,tile,1.).rgb;
+            float slat=smoothstep(.34,.38,abs(rack.y-.5));
+            vec3 cellar=stock*vec3(.52,.85,1.24)+spill*(.092+.45*slat);
+            outgoingLight+=cellar*(1.-rim)*.71;
+            vec2 rail=vec2(p.x+mirror.x*1.65,p.y+mirror.y*1.65);
+            float fixture=abs(fract(rail.x*.19)-.5);
+            outgoingLight+=vec3(.63,.35,.13)*exp(-36.*abs(rail.y-2.61))*smoothstep(.21,.24,fixture);
+          }`}`,
       hologram: `
         float scan=.5+.5*sin(p.y*112.-uWind*3.);
         float pulse=pow(max(0.,cos(p.y*2.-uWind*1.8)),18.);
         outgoingLight=vColor.rgb*(.5+scan*.8+1.5*pulse);
-        diffuseColor.a=.19+.18*scan+.14*pulse;`,
+        diffuseColor.a=.19+.18*scan+.14*pulse;
+        ${island ? "" : `
+        // A slowly revolving reticle and calibration marks on the emitter.
+        float sector=(atan(p.z,p.x)+uWind*.19)*7.63944;
+        float marks=1.-smoothstep(.05,.12+fwidth(sector),abs(fract(sector)-.5));
+        float band=abs(fract((p.y+.18)*.25)-.5);
+        float tick=marks*(1.-smoothstep(.022,.023+fwidth(band),band));
+        float shaft=pow(abs(dot(normal,normalize(vViewPosition))),3.);
+        outgoingLight*=.68+.39*shaft+.52*smoothstep(8.,12.,p.y);
+        outgoingLight+=vec3(.29,.74,1.)*tick*2.;
+        diffuseColor.a*=.65+.43*shaft+tick;`}`,
       rainGlass: `
         vec2 uv=vec2((p.x+p.z)*117.,p.y*1.2);
         float seed=fract(sin(floor(uv.x)*73.1)*734.6);
         float streak=step(.91,seed)*pow(max(0.,sin(uv.y+seed*56.)),8.);
-        outgoingLight+=vec3(.09,.25,.38)+streak*.3;
-        diffuseColor.a=.17+.25*streak;`,
+        vec3 ray=reflect(normalize(p-cameraPosition),normal*mat3(viewMatrix));
+        vec2 pane=vec2(atan(ray.x,ray.z)*.19,-ray.y*.31+streak*.005);
+        float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
+        vec3 windows=textureLod(uFacade,pane,.96).rgb;
+        outgoingLight=vec3(.014,.043,.067)+windows*(.64+rim)+streak*.13+bounce(p)*.35;
+        diffuseColor.a=.15+.36*rim+.18*streak;`,
     }[name] ?? `
       vec2 uv=p.xz/uSpan+.5;
-      vec4 field=texture2D(uField,uv);
-      outgoingLight+=field.rgb*(.095+diffuseColor.rgb*.54);
+      ${island ? "outgoingLight+=texture2D(uField,uv).rgb*(.095+diffuseColor.rgb*.54);" : `
+      vec3 incident=bounce(p);
+      float lift=1.-smoothstep(1.,9.,p.y);
+      outgoingLight+=incident*(.021+diffuseColor.rgb*2.56);
+      ${detailed && name === "trim" ? `
+        // Break up the specular lobe on chipped railings and window frames.
+        vec3 axis=abs(normal*mat3(viewMatrix));
+        vec2 metres=axis.y>.72?p.xz:vec2(axis.z>axis.x?p.x:p.z,p.y);
+        vec4 wear=texture2D(uRelief,metres*vec2(.54,1.64));
+        outgoingLight*=.55+.49*wear.r+.24*wear.g;
+        outgoingLight+=max(0.,wear.b-.57)*vec3(.08,.1,.11);` : ""}
+      outgoingLight+=diffuseColor.rgb*vec3(.052,.109,.187)*(.8+.4*lift);
+      ${name === "props" ? "outgoingLight+=totalEmissiveRadiance*1.25;" : ""}
+      ${manifest.id === "chromehelix" ? `
+        float arc=1.-smoothstep(2.3,14.,length(p.xz));
+        outgoingLight+=vec3(.045,.51,.72)*arc*(diffuseColor.rgb*1.46+.028);` : ""}
+      `}
       ${name === "wet" ? `
         vec3 wn=normal*mat3(viewMatrix);
         vec3 ray=reflect(normalize(p-cameraPosition),wn);
         vec2 delta=ray.xz/(max(.17,ray.y)*uSpan);
         float pool=1.-smoothstep(.17,.58,roughnessFactor);
+        ${island ? `
         vec3 reflected=texture2D(uField,uv+delta*2.95).rgb
-                     +texture2D(uField,uv+delta*.82).rgb*.48;
+                     +texture2D(uField,uv+delta*.82).rgb*.48;` : `
+        vec3 reflected=lightImage(uv+delta*2.95)*1.57+lightImage(uv+delta*.82)*.81;
+        reflected+=incident*.38;`}
         // Mirror the storefront atlas at its two actual facade planes. The
         // core instead intersects the reflected ray with its projection tube.
         ${manifest.id === "neonquay" ? `
@@ -855,7 +952,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
             float id=mod(step(-16.5,wall.x)+step(0.,wall.x)+step(16.5,wall.x)+step(0.,side),4.);
             vec2 tile=vec2(mod(id,2.)*.5,floor(id/2.)*.25);
             reflected+=textureLod(uSigns,tile+(local+.5)*vec2(.5,.125),2.).rgb
-              *texture2D(uField,vec2(wall.x,side*7.)/uSpan+.5).rgb*1.9;
+              *lightImage(vec2(wall.x,side*7.)/uSpan+.5)*3.26;
           }
         }` : island ? "" : `
         if(length(p.xz)<12. && p.y<.1){
@@ -873,7 +970,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
         vec2 pane=vec2(atan(ray.x,ray.z)*.145,-ray.y*.32)+p.xz*.00073;
         vec3 city=textureLod(uFacade,pane,1.2+roughnessFactor*3.1).rgb;
-        reflected+=city*vec3(.47,.71,1.1)*grazing;
+        reflected+=city*${island ? "vec3(.47,.71,1.1)" : "vec3(.98,1.5,2.4)"}*grazing;
         outgoingLight+=reflected*(.054+.21*pool+puddle*(.14+.65*grazing))*max(0.,wn.y);` :
           "outgoingLight+=reflected*(.056+.48*pool)*max(0.,wn.y);"}
 
@@ -881,8 +978,11 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         float occlusion=texture2D(uField,vec2(uv.x,(uv.y+upper)*.5)).a;
         outgoingLight*=mix(.17+.83*occlusion,1.,smoothstep(0.,.14,abs(p.y-upper*3.6)));` : ""}
     `;
-    shader.fragmentShader = "uniform sampler2D uField,uSigns,uFacade; uniform vec2 uSpan; uniform float uWind;\n" +
-      shader.fragmentShader.replace("#include <opaque_fragment>", `
+    const reflections = name === "harbour" || (!island && name === "visor");
+    const relief = detailed && (name === "harbour" || (!island && name === "trim"));
+    shader.fragmentShader = (reflections ? "uniform sampler2D uSky;\n" : "") + (relief ? "uniform sampler2D uRelief;\n" : "") +
+      "uniform sampler2D uField,uSigns,uFacade; uniform vec2 uSpan; uniform float uWind;\n" +
+      (island ? "" : districtLighting) + shader.fragmentShader.replace("#include <opaque_fragment>", `
         vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
         ${finish}
         ${island && name.startsWith("tower") ? `
@@ -899,11 +999,11 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
 }
 
 // The standalone HTML uses collider geometry and has no downloadable art.
-// Keep the night colours, luminous ledges, skyline and the walk-through core.
+// Keep the street lighting, skyline and the walk-through core.
 function nightBlocks(manifest, group, owned, rig, wind) {
   const material = patchMaterial(new THREE.MeshStandardMaterial({
     vertexColors:true, roughness:.31, metalness:.24,
-  }), rig, {key:"nightBlocks"});
+  }), rig, {key:"nightBlocks" + manifest.id});
   material.userData.after = shader => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
       vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
@@ -911,7 +1011,9 @@ function nightBlocks(manifest, group, owned, rig, wind) {
       float side=1.-abs((normal*mat3(viewMatrix)).y);
       float strip=step(.965,fract((p.y-.04)/1.1))*side;
       float pool=pow(.5+.5*sin(p.x*.56+sin(p.z*.74)),5.);
-      outgoingLight+=accent*(strip*1.92+.06+pool*.18*(1.-side));
+      ${manifest.id === "neorebirth" ? "outgoingLight+=accent*(strip*1.92+.06+pool*.18*(1.-side));" : `
+      float lamp=step(.88,fract((p.x+p.z)*.17))*strip;
+      outgoingLight=outgoingLight*.61+vec3(1.,.52,.2)*(lamp*1.38+.11*pool*(1.-side));`}
       #include <opaque_fragment>`);
   };
   const blocks = new THREE.Mesh(blockGeometry(manifest), material);
@@ -1515,7 +1617,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       fragmentShader: kit ? airFragment : "varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.5,1.12,.74),a*.34*smoothstep(.5,.12,d));}" }));
     dust.frustumCulled = false; group.add(dust); owned.push(dust);
   }
-  palestine(group,manifest.id,breeze,owned);
+  palestine(group,manifest.id,breeze,owned,art?.props);
   if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
   freeze(group);
   // Bake the fixed sun once. Only geometry and shadow settings invalidate it.

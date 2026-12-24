@@ -13,19 +13,26 @@ export const APP_ORIGIN = "https://app.botbento.com";
 // Host navigation is always initiated by a click. An embedded guest stays
 // in Arcade even if the host is too old to handle the request.
 export const CONNECT_UNAVAILABLE =
-  "Sign-in isn’t available right now. Your progress is saved on this device.";
+  "Couldn’t reach BotBento. Your progress stays on this device.";
+const connecting = new WeakMap();
 export function accountAction(account, action, notify, win = globalThis.window) {
   if (account?.embedded) {
     const sent = account.sendHostMessage({ type: action === "chat"
       ? "botbento.arcade.open-chat.v1" : "botbento.arcade.connect.v1" });
-    if (sent === false) notify?.("Could not reach BotBento. You can keep playing as Guest.");
+    if (sent === false) notify?.(CONNECT_UNAVAILABLE);
     else if (action === "connect") notify?.("Confirm account connection in BotBento…");
   } else if (action === "chat") win.open(APP_ORIGIN + "/", "_blank", "noopener,noreferrer");
   else {
     const go = () => win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
     if (!account?.canConnect) return go();
     // Never leave the game for a BotBento that can't finish the connection.
-    return account.canConnect().then((ready) => (ready ? go() : notify?.(CONNECT_UNAVAILABLE)));
+    if (connecting.has(account)) return connecting.get(account);
+    const task = account.canConnect().then(ready => {
+      if (ready) go();
+      else notify?.(CONNECT_UNAVAILABLE);
+    }).finally(() => connecting.delete(account));
+    connecting.set(account, task);
+    return task;
   }
 }
 
@@ -157,7 +164,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   let refreshing = null;
   let writing = null;
   let welcomed = true;
-  let checking = null;
+  let checking = null, readyUntil = 0;
 
   const isNative = Boolean(
     win &&
@@ -385,25 +392,29 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       return postToHost({type,game,state,roomId,map,mode,visibility,open,humanCount,maxPlayers});
     },
     signInHref: () => signInUrl(win?.location?.href),
-    // BotBento only lets this page read an Arcade reply (a 401 without a token) while
-    // connections are switched on. Anything else is an unreadable error. Keep a yes,
-    // and ask again after a no so the button works as soon as BotBento does.
+    // Only a readable token challenge means the account service is ready.
+    // An HTML fallback, a throttled request or a stale hover must not leave the game.
     canConnect() {
-      if (embedded) return Promise.resolve(true);
-      return (checking ??= (async () => {
+      if (signal?.aborted) return Promise.resolve(false);
+      if (embedded || readyUntil > Date.now()) return Promise.resolve(true);
+      if (checking) return checking;
+      checking = (async () => {
         const wait = new AbortController();
         const timer = setTimeout(() => wait.abort(), 4000);
         try {
           const { status } = await fetchImpl(APP_ORIGIN + "/api/arcade/state", {
             credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: wait.signal,
           });
-          if (status !== 404 && status < 500) return true;
+          if (status === 401 && !signal?.aborted) {
+            readyUntil = Date.now() + 30000;
+            return true;
+          }
         } catch {} finally {
           clearTimeout(timer);
         }
-        checking = null;
         return false;
-      })());
+      })().finally(() => { checking = null; });
+      return checking;
     },
     // True once, on the page load that finished a connection.
     justConnected() {
