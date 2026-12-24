@@ -25,7 +25,7 @@ export const blastSeq = kind => (BLAST_SEQ | kind)>>>0;
 export const HIT_ZONE = { HEAD:1, TORSO:2, LIMB:4 };
 export const hitZoneName = zone => zone===true || zone===HIT_ZONE.HEAD ? "head" : zone===HIT_ZONE.LIMB ? "lower" : "upper";
 const LIMB_FLAG = 0x80;
-export const KNIFE = 15, GL40 = 16;
+export const KNIFE = 15, GL40 = 16, KESTREL77 = 17, PULSE99 = 18;
 export const OPERATORS = [
   {name:"Vex",ability:"Stim Shot",cooldown:18,duration:3},
   {name:"Kira",ability:"Pulse Scan",cooldown:20,duration:4},
@@ -60,18 +60,18 @@ export function validAttachments(id,bits) {
   const optic=bits&7, muzzle=bits>>3&7, grip=bits>>6&7, mag=bits>>9;
   if (optic>4 || muzzle>3+(id===GL40) || grip>3 || mag>2) return false;
   switch (id) {
-    case 0: case 1: case 6: case 9: case 10: case 11: return true;
+    case 0: case 1: case 6: case 9: case 10: case 11: case PULSE99: return true;
     case 12: return muzzle===0;
     case KNIFE: return bits===0;
     case GL40: return optic<3 && (muzzle===0 || muzzle===4) && mag!==1;
     case 2: case 13: return optic<2 && muzzle!==2;
-    case 3: case 7: case 14: return grip!==3;
+    case 3: case 7: case 14: case KESTREL77: return grip!==3;
     case 4: case 8: return optic<2 && (grip===0 || grip===3);
     case 5: return optic<3;
     default: return false;
   }
 }
-const primarySlot = id => Number.isInteger(id) && ((id>=0 && id<=3) || id===6 || id===7 || (id>=9 && id<=GL40));
+const primarySlot = id => Number.isInteger(id) && ((id>=0 && id<=3) || id===6 || id===7 || (id>=9 && id<=PULSE99));
 const weaponSlot = id => primarySlot(id) || id===4;
 export function validBuild(primary,secondary,attachments,secondaryAttachments=0) {
   return primarySlot(primary) && (secondary===4 || secondary===5 || secondary===8) &&

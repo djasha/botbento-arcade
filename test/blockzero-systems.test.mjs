@@ -117,8 +117,8 @@ test("in-flight sync preserves edits and merges save response",async()=>{
 test("mono sprite bounds and headless sound lifecycle",async()=>{
   const read=name=>readFileSync(new URL("../public/blockzero/audio/shots."+name,import.meta.url));
   const data=read("wav"), index=JSON.parse(read("json"));
-  // The launcher has no recorded shot: its thump is synthesised like the other effects.
-  assert.ok(data.length<450000);assert.equal(data.readUInt16LE(22),1); assert.deepEqual(Object.keys(index).sort(),[...GUNS.filter(id=>id!=="gl40"),"suppressed"].sort());
+  // The launcher and newer rail/LMG weapons use the recorded sfx-bank or synthesised cues.
+  assert.ok(data.length<450000);assert.equal(data.readUInt16LE(22),1); assert.deepEqual(Object.keys(index).sort(),[...GUNS.filter(id=>!["gl40","kestrel77","pulse99"].includes(id)),"suppressed"].sort());
   let end=0;
   for(const [at,d] of Object.values(index)){
     assert.ok(at>=end&&d>0);end=at+d;assert.ok(end*48000<=data.length);

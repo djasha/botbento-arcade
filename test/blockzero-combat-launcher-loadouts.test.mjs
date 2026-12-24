@@ -69,9 +69,9 @@ test("launcher and hit sounds are built in, so no recording has to load",()=>{
 
 // Valkyrie GL-40 ---------------------------------------------------------
 test("the GL-40 takes the next free id and leaves every older id alone",()=>{
-  assert.deepEqual(WEAPON_ORDER,["bx14","koi9","breach12","longbow","m9","vectors","sunbird","scout","magnum","tern","osprey","wasp","nightjar","gale12","heron","knife","gl40"]);
+  assert.deepEqual(WEAPON_ORDER,["bx14","koi9","breach12","longbow","m9","vectors","sunbird","scout","magnum","tern","osprey","wasp","nightjar","gale12","heron","knife","gl40","kestrel77","pulse99"]);
   assert.equal(wireId("gl40"),16); assert.equal(w.GL40,16); assert.equal(gunAt(16),"gl40"); assert.equal(gunAt(15),undefined);
-  assert.deepEqual(byClass("hvy"),["gl40"]); assert.ok(PRIMARIES.includes("gl40"));
+  assert.deepEqual(byClass("hvy"),["gl40","pulse99"]); assert.ok(PRIMARIES.includes("gl40"));
   const {speed,direct,radius,edge}=launcher, g=WEAPONS.gl40;
   assert.deepEqual([g.name,speed,direct,radius,edge,g.mag,g.reserve],["Valkyrie GL-40",34,145,4.6,25,3,6]);
   assert.equal(new Set(GUNS.map(gunIcon)).size,GUNS.length,"every gun has its own silhouette");
@@ -167,7 +167,7 @@ test("a projectile event survives the wire and broken ones are refused",()=>{
   const p={type:w.MSG_S2C_EVENT,event:w.EVENTS.PROJECTILE,actor:7,target:w.BLAST.gl40,value:150,seq:9,x:1,y:2,z:3,vx:0,vy:4,vz:-34};
   const data=w.encodePacket(p), back=w.decodePacket(data); for (const k in p) assert.equal(back[k],p[k],k);
   for (let n=0;n<data.byteLength;n++) assert.equal(w.decodePacket(data.slice(0,n)),null);
-  assert.equal(weaponStats(17,0),null);
+  assert.equal(weaponStats(19,0),null);
 });
 
 // Named loadout slots ----------------------------------------------------

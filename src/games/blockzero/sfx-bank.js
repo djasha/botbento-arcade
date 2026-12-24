@@ -76,7 +76,7 @@ export const ALIAS = { impact_body: "body_impact", impact_plaster: "impact_concr
 const R = "distant_rifle_tail", H = "distant_heavy_tail";
 export const GUN_SFX = {
   bx14: ["ar_fire", 1, R], sunbird: ["heavy_ar_fire", 1, H], osprey: ["battle_rifle_fire", 1, H], tern: ["burst_fire", 1, R], koi9: ["smg_fire", 1, R], wasp: ["smg45_fire", 1, R], nightjar: ["suppressed_fire", 1],
-  vectors: ["machine_pistol_fire", 1, R], breach12: ["shotgun_fire", 1, H], gale12: ["auto_shotgun_fire", 1, H], longbow: ["sniper_fire", 1, H], scout: ["scout_fire", 1, R], heron: ["dmr_fire", 1, H], m9: ["pistol_fire", 1, R], magnum: ["magnum_fire", 1, H], gl40: ["gl40_fire", 1, H],
+  vectors: ["machine_pistol_fire", 1, R], breach12: ["shotgun_fire", 1, H], gale12: ["auto_shotgun_fire", 1, H], longbow: ["sniper_fire", 1, H], scout: ["scout_fire", 1, R], heron: ["dmr_fire", 1, H], m9: ["pistol_fire", 1, R], magnum: ["magnum_fire", 1, H], gl40: ["gl40_fire", 1, H], kestrel77: ["dmr_fire", 1.06, H], pulse99: ["heavy_ar_fire", 1.04, H],
   ar15: ["ar_fire", 1, R], m32: ["smg_fire", 1, R], smg9: ["smg_fire", 1.06, R], spas: ["shotgun_fire", 1, H], mp133: ["shotgun_fire", .95, H], precision: ["sniper_fire", 1, H], bolt762: ["scout_fire", .94, H], service: ["pistol_fire", 1, R], talon: ["magnum_fire", 1, H],
 };
 // The action a player hears working after the shot: [clip, delay s, retune].

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { patchMaterial } from "./world.js";
-import { buildGun } from "./gunmodel.js";
+import { buildGun, carriedGun } from "./gunmodel.js";
 import { CAMOS } from "./awards.js";
 import { FRAG, GUNS } from "./weapons.js";
 import { carriedLauncher } from "./ordnance.js";
@@ -380,7 +380,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base.copy(src.matrixWorld); }
     else if (armOf(id).built && GUNS.includes(id)) {
       // Same vertex layout as the streamed guns, so it joins their one draw call.
-      ({ g, base } = carriedLauncher(pack?.lite?.getObjectByName("bx14")?.geometry)); if (!pack?.lite) for (const name of Object.keys(g.attributes)) if (!["position", "normal"].includes(name)) g.deleteAttribute(name);
+      const like = pack?.lite?.getObjectByName("bx14")?.geometry;
+      ({ g, base } = carriedGun(id, like) ?? carriedLauncher(like)); if (!pack?.lite) for (const name of Object.keys(g.attributes)) if (!["position", "normal"].includes(name)) g.deleteAttribute(name);
       made.push(g);
     } else {
       if (pack?.lite || ["foregrip", "angled", "holo", "scope", "suppressor", "knife"].includes(id)) continue;

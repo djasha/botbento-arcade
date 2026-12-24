@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Kestrel-77 rail marksman, Pulse-99 LMG and four prestige finishes", "Added the Kestrel-77 16-round rail marksman rifle, the Pulse-99 65-round drum LMG, and four 1024px prestige finishes: Verdant Cyber, Solar Chrome, Sakura Neon and Al-Quds Gold."),
     n("2026-12-24", "Top-down map blueprints and clear mode cards", "Added interactive overhead tactical blueprints with size, player cap and vehicle tags across all arenas, plus visual mode playlist cards in the lobby."),
     n("2026-12-24", "3–4× faster frame pacing with full visuals", "Added frustum culling, distant operator pose LOD, shared shader caching, frozen static matrices and zero-allocation render loops while keeping every shadow, reflection and 3D prop."),
     n("2026-12-24", "Pro controller feel and live button prompts", "Added Call of Duty aim curves, target-friction aim assist, four controller presets, categorized Mouse/Controller/Touch settings, full LB/RB lobby navigation and live Xbox/PlayStation/KBM button badges across the HUD."),

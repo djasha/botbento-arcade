@@ -12,7 +12,7 @@ import {weaponStats,weaponDamage,FpsRoom} from "../worker/fps-room.js";
 import {HIT_ZONE as Z} from "../worker/fps-protocol.js";
 
 test("every gun and fitting shares all three damage curves and timing on both sides",()=>{
-  assert.equal(GUNS.length,16);
+  assert.equal(GUNS.length,18);
   for (const [slot,id] of GUNS.map(id=>[wireId(id),id])) for(const [key,values] of Object.entries(ATTACHMENTS)) for(const v of values){
     if(!allows(id,key,v.id))continue;
     const build={...defaultBuild(id),[key]:v.id}, local=tune(id,build),server=weaponStats(slot,packBuild(build));
