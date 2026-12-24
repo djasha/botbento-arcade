@@ -4,9 +4,11 @@ import { offline } from "../../art.js";
 import { meta } from "./meta.js";
 import { createSimulation, botPolicy } from "./proving.js";
 import { createTheatre } from "./theatre.js";
-import { mapWorld, loadMap } from "./maps/registry.js";
+import { mapWorld, loadMap, maps, hasMap } from "./maps/registry.js";
+import { createOperators } from "./operators.js";
+import { lightRig } from "./world.js";
 import { createPost } from "./post.js";
-import { setArtBudget, prepareHero, prepareSkins, filterArt, assets, canStream, fileUrl, loadMapArt, forgetMapArt, prepareAssets } from "./assets.js";
+import { setArtBudget, prepareHero, prepareSkins, filterArt, assets, canStream, fileUrl, loadMapArt, forgetMapArt, prepareAssets, prepareLooks, looksReady, upgradeOperators } from "./assets.js";
 import { createVramCache } from "./vram-cache.js";
 import { createSound } from "./audio.js";
 import { createProfile } from "./profile.js";
@@ -32,7 +34,7 @@ export function prepareLobby() {
   if (!canStream()) return;
   const saved = savedProfile();
   if (setArtBudget(saved?.settings?.graphics)) vram.clear();
-  hero = prepareHero(saved?.loadout).catch(() => null);
+  hero = prepareHero(saved?.loadout,Number(saved?.look) || 0).catch(() => null);
 }
 async function streamMap(id) {
   if (!canStream() || vram.getMap(id)) return;
@@ -46,7 +48,35 @@ export async function prepare() {
   if (offline()) return;
   const saved = savedProfile();
   if (setArtBudget(saved?.settings?.graphics)) vram.clear();
-  await Promise.all([streamMap("testsite"), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]);
+  await Promise.all([streamMap("testsite"), prepareAssets(saved?.loadout,Number(saved?.look) || 0), prepareLighting(saved?.settings?.graphics)]);
+}
+
+const idle = () => new Promise(done => globalThis.requestIdleCallback ? requestIdleCallback(done,{timeout:1200}) : setTimeout(done,60));
+const frame = () => new Promise(done => requestAnimationFrame(done));
+/**
+ * A match may start with only the player's own operator family. The rest streams behind it, and everyone who
+ * borrowed a field operator changes into their own the moment it is ready. Returns a function that calls it off.
+ */
+function followArt({ theatre, scene, camera, renderer, collision, high }) {
+  const pack = assets();
+  if (!canStream() || !pack) return () => {};
+  let gone = false;
+  if (!looksReady()) {
+    const { ops } = theatre, { fall } = ops, fallen = [];
+    ops.fall = (...args) => { const body = fall(...args); fallen.push(body); if (fallen.length > 8) fallen.shift(); return body; };
+    void (async () => {
+      await prepareLooks();
+      if (!pack.street && !pack.cyber) return;
+      // One atlas a frame, then the meshes when the browser has a moment.
+      for (const [family, look] of [["street","look5"],["cyber","look8"]]) {
+        const m = pack[family]?.getObjectByName(look)?.material;
+        for (const t of [m?.map,m?.normalMap]) if (t) { await frame(); if (gone) return; renderer?.initTexture?.(t); }
+      }
+      await idle();
+      if (!gone) upgradeOperators(ops, createOperators({ scene, pack, rig: lightRig(), camera, collision, capacity: 100, low: !high }), fallen);
+    })().catch(error => console.warn(error));   // the borrowed operators stay
+  }
+  return () => { gone = true; };
 }
 
 export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
@@ -79,6 +109,7 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
   const world = mapWorld(map);
   const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: vram.getMap(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
   afterDraw?.(theatre.map.details);
+  const settle = followArt({ theatre, scene, camera, renderer, collision: world.collision, high });
   let mode = "ready", hud = null, feed = null; const voice = shared.sound, audible = options.audible ?? (() => true), root = typeof document !== "undefined" && renderer?.domElement?.closest?.(".stage");
   const sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound: voice ? () => {} : sound, map });
   const queue = [];
@@ -102,33 +133,66 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
     if (next === "play" && voice) voice.listener(theatre.ear.x, theatre.ear.y, theatre.ear.z, theatre.ear.yaw, theatre.ear.pitch, map, camera);
   }
   reset();
-  return { reset, update, render, status: sim.status, inspect: sim.inspect, theatre, sim, dispose() { feed?.dispose(); hud?.dispose(); theatre.dispose(); }, hideHud() { hud?.show(false); } };
+  return { reset, update, render, status: sim.status, inspect: sim.inspect, theatre, sim, dispose() { settle(); feed?.dispose(); hud?.dispose(); theatre.dispose(); }, hideHud() { hud?.show(false); } };
+}
+
+/** The arena an invite link names, or null. */
+export function invitedMap(hash = "") {
+  const id = new URLSearchParams(hash.replace(/^#/,"")).get("map");
+  return hasMap(id) ? id : null;
+}
+/** The arena showing on the lobby card, or null while another screen is up. */
+export function cardMap(lobby) {
+  const name = lobby?.querySelector('[data-do="cycle:map"] strong')?.textContent;
+  return maps().find(m => m.name === name)?.id ?? null;
 }
 
 /** Browser only. The shell hands over its stage; see live.js for the hooks. */
 export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, fullscreen, reducedMotion = false, audible = () => true }) {
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
   let current = "testsite", graphics = profile.data.settings.graphics, disposed = false;
+  const warmMap = id => loadMap(id,fileUrl).then(() => streamMap(id));
   const preload = async id => {
-    const {loadout,settings} = profile.data;
+    const {loadout,settings,look} = profile.data;
     if (canStream() && setArtBudget(settings.graphics)) vram.clear();
-    await Promise.all([loadMap(id,fileUrl).then(()=>streamMap(id)), prepareAssets(loadout),
-      prepareLighting(settings.graphics), prepareSkins()]);
+    void prepareSkins();   // awaited by prepareAssets only when the player wears a finish
+    await Promise.all([warmMap(id), prepareAssets(loadout,Number(look) || 0), prepareLighting(settings.graphics)]);
   };
+  // The arena on the lobby card, which is the one Play will load. An invite names its own.
+  let wanted = null, waiting = 0, watcher = null;
+  function follow() {
+    clearTimeout(waiting);
+    // Flicking through the list should not fetch every arena on the way.
+    waiting = setTimeout(() => {
+      const id = cardMap(live.lobby?.el);
+      if (disposed || live.state !== "lobby" || !id || id === wanted) return;
+      wanted = id; void warmMap(id).catch(() => { if (wanted === id) wanted = null; });
+    }, 350);
+  }
   async function useMap(id) {
     if (id === current && graphics === profile.data.settings.graphics && !game().theatre.lobby) return;
     await preload(id);
+    // Another arena warmed from the lobby may have pushed this one out while the kit was loading.
+    await streamMap(id);
     if (disposed) return;
     current = id; graphics = profile.data.settings.graphics; rebuild({ map: id });
   }
   const live = startLive({
     root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
     useMap, ranked, fullscreen,
-    preload() { if (!disposed) void preload("testsite").catch(() => {}); },
+    /** Called once the lobby hero is on screen: what Play needs first, then everybody else's operators. */
+    preload() {
+      if (disposed || !canStream()) return;
+      wanted = invitedMap(globalThis.location?.hash) ?? cardMap(live.lobby?.el) ?? "testsite";
+      const first = wanted;
+      void preload(first).catch(() => { if (wanted === first) wanted = null; }).then(() => { if (!disposed) return prepareSkins().then(prepareLooks); });
+      const card = live.lobby?.el;
+      if (card && !watcher && typeof MutationObserver === "function") (watcher = new MutationObserver(follow)).observe(card,{childList:true,subtree:true});
+    },
   });
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });
   profile.subscribe(d => { shared.settings = d.settings; mute(); });
   // Tools and checks reach the running session through the stage element.
   const dispose = live.dispose;
-  return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; dispose(); } });
+  return root.blockzero = Object.assign(live, { mute, dispose() { disposed = true; clearTimeout(waiting); watcher?.disconnect(); dispose(); } });
 }

@@ -46,7 +46,7 @@ const advance=(n,step)=>{ for (let i=0;i<n;i++) step(); };
 
 for (const size of [40,100]) for (const squadSize of [1,2,3,4]) test(size+" seats, squad size "+squadSize+" in both simulations",()=>{
   const m=createMatch({world,mode,size,rules:{squadSize}});
-  const room=new FpsRoom({mode,squadSize,targetPlayers:size});
+  const room=new FpsRoom({map:size>48?"neorebirth":"testsite",mode,squadSize,targetPlayers:size});
   const a=join(room), b=join(room,{name:"Bravo",team:2});
   for (const players of [m.list,room.players]) {
     assert.equal(players.length,size);
@@ -423,7 +423,7 @@ test("grid ray distances match exact collision scans, including cover and axial 
 });
 
 test("100-combatant server tick budget under live combat and sustained targeting",t=>{
-  const config={map:"testsite",mode,squadSize:4,targetPlayers:100};
+  const config={map:"neorebirth",mode,squadSize:4,targetPlayers:100};
   for (const sustained of [false,true]) {
     const room=new FpsRoom({...config,random:random(77)});
     let frames=0;

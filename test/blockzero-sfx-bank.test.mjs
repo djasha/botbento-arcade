@@ -150,7 +150,7 @@ test("slides, jumps, landings, impacts and near misses follow the surface and th
 test("each map has its own acoustics, and a doorway crossfades instead of cutting", () => {
   const ctx = fakeContext(), shapes = new Set();
   for (const spec of Object.values(ENVIRONMENTS)) for (const side of ["outdoors", "indoors"]) { const ir = impulse(ctx, spec[side], seeded()); assert.equal(ir.sampleRate, ctx.sampleRate); assert.equal(ir.numberOfChannels, 2); let sum = 0; for (const v of ir.getChannelData(0)) { assert.ok(Number.isFinite(v)); sum += v * v; } assert.ok(sum > 0); shapes.add(ir.length); }
-  assert.equal(shapes.size, 8); assert.ok(ENVIRONMENTS.testsite.indoors.time < ENVIRONMENTS.testsite.outdoors.time);
+  assert.equal(shapes.size, 22, "eleven maps, indoors and out"); assert.ok(ENVIRONMENTS.testsite.indoors.time < ENVIRONMENTS.testsite.outdoors.time);
   const bank = createSfxBank({ context: ctx, random: seeded() }); bank.setEnvironment("testsite", false); assert.equal(ctx.log.rooms.length, 2); const gate = room => ctx.log.gains.find(g => g.to.includes(room)).gain.value, [open, shut] = ctx.log.rooms;
   assert.ok(gate(open) === 1 && gate(shut) === 0); bank.setEnvironment(undefined, .5); assert.ok(Math.abs(gate(open) - Math.SQRT1_2) < 1e-9 && Math.abs(gate(shut) - Math.SQRT1_2) < 1e-9, "equal power half way"); bank.setEnvironment(undefined, true); assert.ok(gate(open) < 1e-9 && gate(shut) === 1);
   bank.setEnvironment("skydeck", 0); assert.equal(ctx.log.rooms.length, 4); assert.ok(gate(open) === 0 && gate(shut) === 0 && gate(ctx.log.rooms[2]) === 1); bank.setEnvironment("testsite"); assert.equal(ctx.log.rooms.length, 4, "spaces are built once"); assert.equal(bank.stats().map, "testsite");

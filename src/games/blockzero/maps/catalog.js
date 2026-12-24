@@ -9,9 +9,10 @@ export const arenas = Object.keys(mapNames);
 export const mapSize = id => id==="neorebirth" ? "Extra Large / Resurgence BR" :
   id==="coastalmeridian" ? "Extra Large / BR" : ["canyonoutpost","froststation","citadelruins"].includes(id) ? "Large" :
   id==="neonquay" || id==="chromehelix" ? "Medium-Large" : "Medium";
+// Room for a hundred and their redeploys. Quick Play and the rotation use these, in this order.
+export const resurgenceMaps = ["neorebirth","coastalmeridian","froststation","citadelruins","canyonoutpost"];
 export function playerCap(map,mode) {
-  const teams=mode==="tdm" || mode==="domination";
-  if (map==="neorebirth" && (teams || mode==="resurgence")) return 100;
-  if ((map==="froststation" || map==="citadelruins") && mode==="resurgence") return 100;
-  return mode==="br" || (map==="coastalmeridian" && teams) ? 100 : 24;
+  if (mode==="br") return 100;
+  if (mode==="resurgence") return resurgenceMaps.includes(map) ? 100 : 48;
+  return (mode==="tdm" || mode==="domination") && (map==="neorebirth" || map==="coastalmeridian") ? 100 : 24;
 }
