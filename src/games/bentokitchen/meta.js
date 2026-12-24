@@ -14,14 +14,17 @@ export const meta = {
   action: "Pick / Plate",
   alt: "Prep / Toss",
   controls: [
-    { keys: "WASD / Arrows · Left stick", label: "Move to a station" },
-    { keys: "A · Space / F / N", label: "Take food, add to A or B, collect a finished dish, then serve" },
-    { keys: "B · Shift / G / M", label: "Stand still and hold to chop or cook. Move and tap to toss or dash." },
-    { keys: "2P Local", label: "P1 uses WASD + F/G. P2 uses arrows + N/M." },
+    { keys: "WASD / Arrows · Left stick", label: "Walk. The nearest counter lights up, and your next step wins a tie." },
+    { keys: "Space / F / J / N · A / X / RB / RT", label: "Take food, add it to tray A or B, collect a finished dish and serve it" },
+    { keys: "Hold Shift / G / K / M · B / Y / LB / LT", label: "Chop, fry or simmer at the marked counter. Your chef stays put until it is done." },
+    { keys: "Tap the same button", label: "Holding food: toss it the way you face. Empty hands on the move: dash." },
+    { keys: "2P Local", label: "P1: WASD + F/G. P2: arrows + N/M. Or one controller each." },
+    { keys: "P / Esc · Start", label: "Pause" },
   ],
   objective:
-    "Fill the two matching trays before tickets expire. On the train, toss across the belt and cross the moving bridge empty-handed.",
-  scoring: "Serve fast for time tips. Chain three deliveries for double points and earn stars to dress up your chefs.",
+    "Fill the two matching trays before tickets expire. On the train, toss food across the belt and cross the moving bridge empty-handed.",
+  scoring:
+    "Serve fast for time tips. Every third chained delivery starts a double-points fever. Expert shortens tickets and pays more. Earn stars to dress up your chefs.",
   coop: {
     kind: "coop",
     camera: "same-screen",
