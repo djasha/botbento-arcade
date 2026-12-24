@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Pro controller feel and live button prompts", "Added Call of Duty aim curves, target-friction aim assist, four controller presets, categorized Mouse/Controller/Touch settings, full LB/RB lobby navigation and live Xbox/PlayStation/KBM button badges across the HUD."),
     n("2026-12-24", "Polished menus, controls and party stability", "Hardened 120 Hz rooms and lobby parties against drops, synced Server Browser settings both ways, refined Escape navigation and updated every control shortcut."),
     n("2026-12-24", "Upgraded map graphics across all 11 arenas", "Added 460+ artist-crafted 3D props, sharper anisotropic textures, wet-road reflections, illuminated fixtures and high-resolution skies across every map."),
     n("2026-12-24", "Rock-solid online connections", "Fixed drops between matches, frozen inputs after reload, false squad wipes on brief disconnects, and added instant wake-reconnect with faster loading chunks."),
