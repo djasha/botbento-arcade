@@ -1,6 +1,7 @@
 // The perimeter is outside the movement bounds. Inside, decorations follow the
 // authored collision surfaces. These meshes never decide a competitive hit.
 import * as THREE from "three";
+import { pads } from "./vehicles.js";
 
 function site(add) {
   const rust = 0xe3a16c, sand = 0xffce96;
@@ -199,9 +200,363 @@ export function dressLevel(root, source, id, placements, detail=false) {
   }
   root.add(batch);
   return ()=>{
+    batch.removeFromParent();
     batch.dispose();
-    material.map?.dispose();
-    material.normalMap?.dispose();
+    // Its textures can also be in use by another cached map's instanced props.
     material.dispose();
+  };
+}
+
+// Extra placements are in metres, centred at the base of each model. The first
+// argument selects the cheapest tier that shows the placement. A pack with no
+// surviving placements isn't requested at all.
+const port = "depot", plant = "skydeck", street = "spiredistrict", field = "testsite-detail";
+const sides = [-1, 1], halfTurn = Math.PI, quarter = Math.PI / 2;
+const ice = 0xcfe4f4, slate = 0x9bb7cc, steel = 0x7e94a8, ochre = 0xffca8a;
+
+function command(add) {
+  // The two gantries already have solid masts and a trolley beam at 13 m.
+  for (const [x,z] of [[-36,45],[18,50]]) {
+    add(0,port,"overhead_crane",x,11.5,z+5,29,5.35,4.18,quarter,ochre);
+    for (const s of sides) add(1,port,"flood_light",x+s*2.7,13,z-2,1.4,1.32,.8,halfTurn);
+  }
+  // Leave the central stair-accessible stacks and helicopter apron bare.
+  for (const [x,z,y] of [[-19,61.8,2.5],[-10,61.8,5],[-1,68.2,5],[23,40,2.5],[-32,40,2.5]]) {
+    add(0,port,"container_rusted",x,y,z,7.36,2.48,2.94,0,x<0?ice:ochre);
+  }
+  add(1,port,"container_open",33,2.5,47,7.3,2.58,2.96,halfTurn);
+  add(1,port,"container_open",-19,2.5,68.2,7.3,2.58,2.96);
+  add(1,port,"forklift",7,2.5,48,1.94,2.76,4.32,-quarter);
+  add(1,port,"forklift",8,2.5,61.8,1.94,2.76,4.32,quarter);
+  for (const i of [-1,0,1]) add(2,port,"barrel",4.28,2.5,48+i*.81,.72,1.09,.72,i);
+  for (const s of sides) {
+    const x=-3+16.55*s;
+    // Bolt maintenance runs to the solid upper command towers, away from
+    // the firing slits and rooftop routes at 8.9 m.
+    add(0,plant,"ac_unit",x,14.6,-10.59,3.3,1.81,.92,0,ice);
+    add(1,plant,"duct_square",x+2.82*s,11.6,-10.59,.89,5.54,.83,0,slate);
+    for (const j of [-1,1]) add(1,plant,"duct_round",x,16.55+j*.25,-10.76,.46,.46,6.68,quarter,ice);
+    add(1,port,"fire_escape",x+4.48*s,11.6,-15,6.45,5.77,1.03,s*quarter,steel);
+    add(2,plant,"power_box",x-2.65*s,12.2,-10.8,.94,1.49,.45);
+    add(2,plant,"wall_cables",x-3.34*s,11,-10.89,.29,6.04,.25);
+    add(2,plant,"security_camera",x,13.66,-10.73,.61,.62,.65);
+    add(2,plant,"security_light",x,19.65,-11.29,1.48,.68,.59);
+    // Service lockers already stand above both south roof parapets.
+    add(1,port,"generator",-3+14.51*s,11.05,12,1.91,1.37,1.08,0,ice);
+    add(1,field,"sandbags",x,17.3,-11.29,4.82,.76,.56,0,slate);
+    add(2,field,"military_crate",-30+s*3,6.58,61.5,2.5,1.23,1.82,s*.12);
+    for (const k of sides) {
+      const sign=k>0?0:halfTurn;
+      add(1,port,"concrete_barrier",-3+s*15.5,3.01,-3+k*24.44,14.98,.83,.93,sign,slate);
+      add(2,street,"street_lamp",-3+s*24,3,-3+20*k,.43,5.88,.47,sign,ice);
+      add(2,port,"flood_light",-3+s*24,8.88,-3+20*k,.82,.91,.51,sign);
+    }
+  }
+}
+
+function quay(add) {
+  for (const s of sides) {
+    const yaw=s>0?halfTurn:0;
+    add(0,port,"overhead_crane",s*22,8.4,41,27,3.6,4.2,yaw,ochre);
+    add(0,port,"container_rusted",s*23,2.48,18,6.94,2.52,3.08,yaw,ice);
+    add(1,port,"container_open",s*15,2.48,25,6.94,2.52,3.08,yaw,ochre);
+    add(1,port,"concrete_barrier",s*22,.02,39.02,8.6,1.04,.55);
+    for (const x of [4,19,34]) add(1,street,"street_lamp",s*x,3.87,32,.87,4.25,.69,halfTurn,ice);
+    for (let i=0;i<4;i++) add(2,port,"barrel",s*(3.5+i*.93),2.48,29,.79,1.16,.79,i);
+    for (const k of sides) {
+      const x=k*25, z=s*10, top=9.64+1.8*(((k>0?3:0)+(s>0?1:0))%4);
+      add(0,plant,"ac_unit",k*8,4.64,z,2.87,1.72,1.63,yaw,ice);
+      add(1,plant,"duct_square",k*8,4.64,z+s*1.54,1.18,.96,8.25,quarter,slate);
+      add(1,street,"fire_escape",x+5.21*k,4.64,z,4.83,top-4.64,.97,quarter*k,slate);
+      add(2,plant,"wall_cables",x+4*k,4.7,z-s*2.44,.41,top-4.7,.28,yaw);
+      add(2,plant,"security_camera",x-4*k,4.98,z-s*2.79,.65,.56,.79,yaw);
+      add(2,plant,"duct_round",x,top,z-s*1.94,.69,.69,8.57,quarter,ice);
+    }
+  }
+}
+
+function helix(add) {
+  for (const s of sides) {
+    const yaw=-s*quarter;
+    // Two utility runs link the gallery piers below the crown, leaving the
+    // view from the mezzanine through to the helix unobstructed.
+    add(0,plant,"duct_square",s*10.18,8.71,0,.85,.76,19.21,0,slate);
+    add(1,plant,"duct_round",s*9.58,8.03,0,.52,.52,19.19,0,ice);
+    for (const k of sides) {
+      add(1,plant,"ac_unit",s*9.48,8.56,k*6.75,2.61,1.37,.82,yaw,ice);
+      // The inside faces of the 13 m corner piers, above the gallery.
+      const x=10.16*s, z=10.16*k;
+      add(0,plant,"utility_box",x-s*.94,6.71,z,1.2,1.86,.63,yaw,ice);
+      add(1,plant,"wall_cables",x-s*.72,8.57,z,.85,4.23,.24,yaw);
+      add(1,plant,"security_camera",x,6.77,z-k*.98,.59,.59,.79,k<0?0:halfTurn);
+      add(1,plant,"pipes",x+s*.75,5.88,z,.32,6.96,.32,yaw,slate);
+      add(2,plant,"security_light",x,8.42,z-k*.9,1.02,.53,.57,k>0?halfTurn:0);
+      // Underslung ducts follow the bridge fascias, clear of the underpass.
+      add(0,plant,"duct_square",s*24.75,2.53,3.51*k,.91,.64,18.32,quarter,slate);
+      add(1,plant,"duct_round",s*24.75,2.68,2.71*k,.49,.49,18.32,quarter,ice);
+      // Mount to the outer faces of the piers below the flag crossbar.
+      add(1,plant,"ac_unit",s*32.62,6.8,k*4.12,1.5,.92,.84,k>0?0:halfTurn);
+      add(2,plant,"power_box",s*32.03,5.99,k*3.3,.76,1.14,.42,yaw,ice);
+      add(2,street,"fire_escape",s*20.87,3.6,k*30,5.5,2.9,.87,-yaw,steel);
+      add(2,plant,"utility_box",s*14,6.51,k*24.5,3.4,2.34,1.25,k<0?0:halfTurn,steel);
+    }
+  }
+}
+
+function ridge(add, polar) {
+  const edge=polar?42:46, width=polar?56:59;
+  for (const s of sides) {
+    for (let i=-3;i<=3;i++) {
+      const x=i*17, h=9+5*Math.cos(i*4.2+s);
+      add(i%2?0:1,field,"cliff_boulders",x,-1.7,s*(edge+6.8),20,h,12,s>0?halfTurn:0,polar?ice:0xffe5be);
+      if (i%2) add(2,field,"rock_blocks",x+6,-.7,s*(edge+3.5),8,h*.6,6,0,polar?slate:ochre);
+    }
+    for (let i=-2;i<=2;i++) add(1,field,"cliff_ledge",s*(width+6),-2,i*19,21,10+3*Math.sin(i+s),10,-s*quarter,polar?slate:0xffeac7);
+  }
+}
+
+function frost(add) {
+  ridge(add,true);
+  for (const s of sides) {
+    const yaw=s<0?0:halfTurn;
+    for (const [x,z] of [[18,16],[16,-20],[6,34.8]]) {
+      if (x===6 && s<0) continue; // The trench steps reach the northern stack.
+      // Top of the welded snow cap on the sealed cargo stacks.
+      add(0,field,"military_crate",s*(x-1.86),2.81,s*z,2.24,1.27,1.61,yaw,ice);
+      add(1,field,"generator",s*(x+1.28),2.81,s*z,2.78,1.84,1.77,yaw,slate);
+      add(2,field,"ammo_box",s*(x-1.63),4.08,s*z,1.12,.45,.55,yaw+.13,ice);
+      add(1,port,"flood_light",s*(x+1.22),4.65,s*z,1.13,1.17,.75,yaw+halfTurn);
+    }
+    for (const z of [-31,-6,26]) {
+      add(1,field,"sandbags",47*s,2.81,z+2*s,5.86,1.12,1.46,quarter,ice);
+      add(2,port,"power_box",45.63*s,1.96,z+2*s,.73,.72,.29,-s*quarter,steel);
+    }
+    for (const x of [26,31.1,36.2]) {
+      add(1,port,"pipes",s*(x-1.63),.03,s*26,.31,5.34,.26,0,slate);
+      for (const k of sides) add(2,field,"barrel",s*x+k*.48,5.39,s*26,.82,1.24,.82,0,ice);
+    }
+    add(1,port,"concrete_barrier",32+4.3*s,7.2,-18,5.65,1.07,.84,0,ice);
+    add(2,port,"flood_light",32+6.97*s,7.2,-15.88,.97,1.2,.75);
+  }
+}
+
+function olive(add) {
+  ridge(add,false);
+  for (const s of sides) {
+    const yaw=-s*quarter;
+    // Add crowns to the solid orchard trunks, leaving the paths below open.
+    for (const [x,z] of [[11,16],[15,-8],[39,-21],[31,4],[27,29],[34,-19]]) {
+      add(0,street,"desert_trees",x*s,x===39?3.72:2.41,z,4.54,5.39,4.41,0,0xbacc80);
+      add(1,street,"shrub",x*s,0,z,.77,1.41,.77,0,0xa5bf76);
+    }
+    for (const [x,z] of [[20.96,8],[46,22]]) {
+      for (const k of [-1,0,1]) add(1,street,"window_shutter",s*(x-5.23),4.52,z+k*3.69,1.61,1.89,.17,yaw,0x87ad98);
+      add(1,street,"street_lamp",s*(x-4.49),7.2,z+4.76,.7,3.52,.68,yaw,ochre);
+      add(2,field,"barrel",s*(x+2),7.2,z+3,.81,1.16,.81);
+      add(2,field,"military_crate",s*x,7.2,z+3,2.46,1.31,1.6,.09,ochre);
+    }
+    add(0,field,"sandbags",s*18,13.2,-23.9,6.93,1.25,1.72,0,0xffe4b3);
+    add(2,field,"concrete_barrier",s*8,10.8,-24,5.05,1.04,.83,0,0xffe4b3);
+    for (const z of [-16,16]) add(2,street,"shrub",s*60.6,0,z,3.02,2.58,4.96,0,0xaac261);
+  }
+}
+
+function canyon(add) {
+  for (const s of sides) {
+    const x=29*s, z=15*s, yaw=s>0?halfTurn:0;
+    for (const k of sides) {
+      add(0,field,"military_crate",x+k*4,7.66,z,2.95,1.57,2.18,yaw,ochre);
+      add(1,field,"rock_blocks",49.1*s,3.4,16*k,8,4,2,-s*quarter,ochre);
+      add(1,port,"flood_light",s*15,7.42,3.6*k,1.44,1.32,.76,k>0?halfTurn:0);
+      add(2,field,"power_poles",s*21,5.9,28.9*k,5.2,10.6,2.5,0,ochre);
+      add(2,field,"ac_unit",31*s+k*2.29,11.28,-9*s+1.94*s,1.74,1.36,1.2,yaw);
+      for (let j=0;j<3;j++) add(1,field,"barrel",x+(2.47+j)*k,7.66,z-2.25*s,.84,1.26,.84,j);
+    }
+    add(0,field,"generator",x,7.66,z,3.5,2.38,2.13,yaw);
+    for (const k of sides) {
+      add(2,port,"pipes",x+k*5.28,4,z-s*3.93,.21,3.61,.21,yaw,steel);
+      add(2,port,"security_light",x+k*2.92,6.85,z-s*4.15,.7,.48,.33,yaw);
+    }
+    add(2,field,"fire_escape",x,6.34,s*19.34,3.22,1.32,.68,yaw);
+    add(2,field,"sandbags",x,7.66,z-3.24*s,5.63,.94,1.46,yaw,ochre);
+  }
+}
+
+function meridian(add) {
+  for (const s of sides) {
+    const yaw=s>0?halfTurn:0;
+    // The forklift rides the crane's suspended 5 × 2.5 m platform.
+    add(0,port,"forklift",26*s,8.43,29,2.08,2.84,4.82,-quarter*s);
+    add(1,port,"container_rusted",25*s,2.88,17,8.93,2.87,3.4,yaw,0xdca976);
+    add(0,port,"container_open",42*s,2.88,18,8.64,2.92,3.36,yaw,ice);
+    add(1,port,"generator",22*s,2.88,30,3.38,2.24,2.27,yaw);
+    for (const k of sides) {
+      add(1,port,"flood_light",26*s+8.9*k,15.5,23.68,1.74,1.54,1,halfTurn);
+      add(1,field,"military_crate",45*s+2.14*k,2.88,28,3.43,1.78,2.3,0,ochre);
+      add(2,field,"rock_blocks",s*61,-1,18*k,13,7.4,8,-s*quarter,0xeac595);
+      add(2,field,"power_poles",s*(34+10*k),6,-38.8,6.48,11.42,2.47);
+      for (let i=0;i<3;i++) add(2,port,"barrel",22*s+k*3.1,2.88,29+i,.82,1.23,.82,i);
+    }
+    for (const [x,z,h] of [[12,-18,12.56],[37,-18,15.56],[37,-32,15.56]]) {
+      add(1,port,"fire_escape",x*s+7.47*s,h-6.25,z,6.77,6.15,1.04,quarter*s,steel);
+      add(2,port,"ac_unit",x*s,h,z+2.37,2.74,1.76,1.8);
+    }
+  }
+}
+
+// Keep the original combined field batches on the four smaller maps. Their
+// additional roof hardware reuses that same file, including on a cold start.
+const layouts = {
+  neorebirth:command, neonquay:quay, chromehelix:helix, froststation:frost,
+  citadelruins:olive, canyonoutpost:canyon, coastalmeridian:meridian,
+  testsite(add) {
+    for (const s of sides) {
+      add(0,field,"ac_unit",s*23.4,6.45,s*2,2.17,1.22,1.43,-s*quarter);
+      add(1,field,"duct_square",s*23.4,6.45,-s*2,.74,.59,6.6);
+      add(2,field,"security_light",s*24.7,6.45,s*2,.53,.52,.41,s*quarter);
+    }
+  },
+  depot(add) {
+    for (const s of sides) {
+      add(0,port,"ac_unit",s*11,5.65,21*s,2.15,1.55,1.7,s>0?halfTurn:0);
+      add(1,port,"duct_square",s*14.6,5.65,21.33*s,.85,.85,5.36,quarter);
+      add(2,port,"power_box",s*11,3.16,s*18.96,.95,1.21,.32,s>0?halfTurn:0);
+    }
+  },
+  skydeck(add) {
+    for (const s of sides) {
+      add(0,plant,"ac_unit",s*21.72,6.25,0,2.41,1.7,1.81,-s*quarter);
+      add(1,plant,"utility_box",s*8.2,6.25,0,1.52,1.74,1.32,-s*quarter);
+      add(2,plant,"security_light",s*21.66,6.25,2.12,.76,.56,.48);
+    }
+  },
+  spiredistrict(add) {
+    for (const s of sides) for (const z of [-16,-6,6,16]) {
+      add(0,street,"ac_unit",s*9.53,10.26,z,1.93,1.23,.68,-s*quarter);
+      add(1,street,"apartments_facade",s*9.67,12.06,z,3.71,3.62,.36,-s*quarter);
+      add(2,street,"window_shutter",s*9.59,12.25,z+2.93,1.39,2.7,.29,-s*quarter,slate);
+    }
+  },
+};
+
+export function dressingPlan(manifest, tier) {
+  const {id,spawns}=manifest;
+  const starts=Object.values(spawns).flat(), vehicles=pads[id] ?? [];
+  const level = tier==="low" ? 0 : tier==="medium" ? 1 : 2, packs = new Map();
+  layouts[id]?.((cost,pack,key,x,y,z,w,h,d,yaw=0,tint=0xffffff) => {
+    if (cost>level) return;
+    // Also protect custom starts if a layout is updated without rebaking the
+    // artwork. Use the entire yawed footprint and the vehicle's takeoff space.
+    const c=Math.abs(Math.cos(yaw)), s=Math.abs(Math.sin(yaw));
+    const dx=(w*c+d*s)/2, dz=(d*c+w*s)/2;
+    const blocks=([u,v,t],radius,height)=>y+h>v && y<v+height &&
+      Math.max(0,Math.abs(x-u)-dx)**2+Math.max(0,Math.abs(z-t)-dz)**2 < radius**2;
+    if (starts.some(p=>blocks(p,1.36,2)) || vehicles.some((p,i)=>blocks(p,i?4.8:2.25,i?45:2.3))) return;
+    if (!packs.has(pack)) packs.set(pack,new Map());
+    const models=packs.get(pack);
+    if (!models.has(key)) models.set(key,[]);
+    models.get(key).push({x,y,z,w,h,d,yaw,tint});
+  });
+  return packs;
+}
+
+function fixtureMaterial(base, manifest, key, bounds, cascades) {
+  const material=base.clone(), frost=manifest.id==="froststation";
+  // Mask the lantern panes and the pair of floodlight lenses in model space.
+  // Preserve dark metal brackets and hoods even on a heavily tinted atlas.
+  const bulb={
+    street_lamp:"smoothstep(.812,.83,lamp.y)*(1.-smoothstep(.891,.907,lamp.y))",
+    flood_light:"smoothstep(.76,.83,lamp.z)*(1.-smoothstep(.09,.137,abs(lamp.y-.48)))*(1.-smoothstep(.091,.134,abs(abs(lamp.x-.5)-.29)))",
+    security_light:"smoothstep(.46,.71,lamp.y)*smoothstep(.08,.44,diffuseColor.g)",
+  }[key];
+  const night=!!manifest.night, snow=frost && (key.startsWith("cliff") || key.startsWith("rock"));
+  material.normalScale.setScalar(.91);
+  material.customProgramCacheKey=()=>"fixture-"+[night,snow,cascades].map(Number).join("")+(bulb?key:"");
+  material.onBeforeCompile=shader=>{
+    if (bulb) {
+      shader.uniforms.uLampMin={value:bounds.min};
+      shader.uniforms.uLampSize={value:bounds.getSize(new THREE.Vector3())};
+      shader.vertexShader="uniform vec3 uLampMin,uLampSize; varying vec3 lamp;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+        #include <begin_vertex>
+        lamp=(position-uLampMin)/uLampSize;`);
+      shader.fragmentShader="varying vec3 lamp;\n"+shader.fragmentShader;
+    }
+    // The cascade plugin sets up the initial scene only. Its two directional
+    // lights otherwise double the sunlight on materials streamed afterwards.
+    if (cascades) {
+      shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_end>",`
+        #include <lights_fragment_end>
+        reflectedLight.directDiffuse*=.5;
+        reflectedLight.directSpecular*=.5;`);
+    }
+    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+      ${night ? "outgoingLight+=diffuseColor.rgb*vec3(.12,.28,.47);" : ""}
+      ${snow ? `
+        float powder=smoothstep(.16,.78,(normal*mat3(viewMatrix)).y);
+        vec3 cold=vec3(.50,.69,.91)*(.12+dot(outgoingLight,vec3(.3,.59,.11)));
+        outgoingLight=mix(cold,vec3(.58,.76,.96)+cold*.55,powder);` : ""}
+      ${bulb ? `outgoingLight+=vec3(3.2,1.86,.78)*(${bulb});` : ""}
+      #include <opaque_fragment>`);
+  };
+  return material;
+}
+
+// GLB positions are normalized Int16. Scale the node basis, never the source
+// attributes. Atlas geometry and textures belong to the map cache. Only the
+// material overrides and instance buffers belong to this view.
+export function instanceDressing(root, source, manifest, models, shadows = false, cascades = false) {
+  source.updateMatrixWorld(true);
+  const meshes=[], materials=new Map(), runs=[];
+  const matrix=new THREE.Matrix4(), scale=new THREE.Vector3();
+  for (const [key,items] of models) {
+    const node=source.getObjectByName(key);
+    if (!node?.geometry) continue; // Old cached atlases may lack newer props.
+    const g=node.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const dims=g.boundingBox.clone().applyMatrix4(node.matrixWorld).getSize(new THREE.Vector3());
+    const variant = /light|lamp|cliff|rock/.test(key) ? key : "standard";
+    if (!materials.has(variant)) materials.set(variant,fixtureMaterial(node.material,manifest,key,g.boundingBox,cascades));
+    const mesh=new THREE.InstancedMesh(g,materials.get(variant),items.length);
+    mesh.name=key;
+    mesh.receiveShadow=true;
+    mesh.castShadow=shadows && ["container_rusted","container_open","forklift","generator","military_crate"].includes(key);
+    const bounds=[];
+    items.forEach(({x,y,z,w,h,d,yaw,tint},i)=>{
+      scale.set(w,h,d).divide(dims);
+      matrix.makeRotationY(yaw).scale(scale).setPosition(x,y,z).multiply(node.matrixWorld);
+      mesh.setMatrixAt(i,matrix);
+      mesh.setColorAt(i,new THREE.Color(tint));
+      bounds.push(g.boundingBox.clone().applyMatrix4(matrix));
+    });
+    // A single batch can span the entire island. Cull individual instances
+    // before submitting, keeping off-camera shadow casters in the sun pass.
+    if (!mesh.castShadow && items.length>1) {
+      mesh.frustumCulled=false;
+      runs.push({mesh,bounds,visible:bounds.map(()=>true),matrices:mesh.instanceMatrix.clone(),colors:mesh.instanceColor.clone()});
+    }
+    root.add(mesh); meshes.push(mesh);
+  }
+  return {
+    update(frustum) {
+      for (const {mesh,bounds,visible,matrices,colors} of runs) {
+        let changed=false;
+        for (let i=0;i<bounds.length;i++) {
+          const show=frustum.intersectsBox(bounds[i]);
+          if (visible[i]!==show) { visible[i]=show; changed=true; }
+        }
+        if (!changed) continue;
+        let n=0;
+        for (let i=0;i<visible.length;i++) if (visible[i]) {
+          mesh.instanceMatrix.copyAt(n,matrices,i);
+          mesh.instanceColor.copyAt(n++,colors,i);
+        }
+        mesh.count=n; mesh.visible=n>0;
+        mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true;
+      }
+    },
+    dispose() {
+      for (const mesh of meshes) { mesh.removeFromParent(); mesh.dispose(); }
+      for (const material of materials.values()) material.dispose();
+    },
   };
 }

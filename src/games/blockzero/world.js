@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { addSkyline } from "./skyline.js";
 import { detailQueue } from "../../art.js";
-import { dressLevel } from "./dressing.js";
+import { dressLevel, dressingPlan, instanceDressing } from "./dressing.js";
+import { textureQuality } from "./assets.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
@@ -25,8 +26,10 @@ const flashLight = /* glsl */`
     reflectedLight.directDiffuse+=diffuseColor.rgb*uFlashColor*uFlash.w*max(dot(normal,fl/max(fd,.01))*.75+.25,0.)/(1.+fd*fd*.55);}`;
 
 // One seamless tile. RG are slopes, B is the same relief for colour and
-// roughness, A is a sparse network of fractures. Generated once per map.
-function reliefTexture() {
+// roughness, A is a sparse network of fractures. Retain only the 256 KiB of
+// CPU pixels across map changes. Each view owns and releases its GL texture.
+let reliefPixels;
+function makeRelief() {
   const n = 256, field = new Float32Array(n * n), data = new Uint8ClampedArray(n * n * 4);
   let seed = 817;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -57,7 +60,10 @@ function reliefTexture() {
     }
   }
   fissure(42,32,1.18,142); fissure(163,199,.4,83);
-  const t = new THREE.DataTexture(new Uint8Array(data.buffer), n, n);
+  return new Uint8Array(data.buffer);
+}
+function reliefTexture() {
+  const t = new THREE.DataTexture(reliefPixels ??= makeRelief(), 256, 256);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = t.needsUpdate = true;
@@ -76,8 +82,9 @@ function contactTexture(manifest) {
     for (let j = Math.max(0,Math.floor(v-rz)); j < Math.min(h,v+rz); j++) for (let i = Math.max(0,Math.floor(u-rx)); i < Math.min(w,u+rx); i++) {
       const dx = (i+.5-u)/16, dz = (j+.5-v)/16;
       const du = Math.max(0,Math.abs(dx*co-dz*si)-a), dv = Math.max(0,Math.abs(dx*si+dz*co)-c);
-      const s = Math.max(0,1-Math.sqrt(du*du+dv*dv)*2.55), k = (j*w+i)*2 + (floor ? 1 : 0);
-      pixels[k] = Math.max(pixels[k],(mat === MAT.fabric ? 149 : 227)*s*s*s);
+      const s = Math.max(0,1-Math.sqrt(du*du+dv*dv)*2), k = (j*w+i)*2 + (floor ? 1 : 0);
+      // A narrow contact core with a softer penumbra under the sill.
+      pixels[k] = Math.max(pixels[k],(mat === MAT.fabric ? 149 : 227)*s*s*(.51+.49*s*s));
     }
   }
   const t = new THREE.DataTexture(pixels, w, h, THREE.RGFormat);
@@ -117,6 +124,7 @@ function finishSurface(m, key, v, f, industrial) {
     float closeUp=(1.-smoothstep(2.,6.7,length(ray)))*(1.-smoothstep(.006,.024,pixel));
     vec4 relief=texture2D(uRelief,microUV)-.5;
     vec2 bump=relief.rg*(${depth}*closeUp);
+    bump+=(chips.rg-.5)*${depth}*.32*(1.-smoothstep(.02,.085,pixel));
     float pore=relief.b*closeUp;
     float wash=cloud.b-.5, fleck=chips.b-.5;
     diffuseColor.rgb*=1.+pore*${contrast}+wash*${metal ? ".12" : ground ? ".36" : ".23"}+fleck*.16;
@@ -157,7 +165,8 @@ function finishSurface(m, key, v, f, industrial) {
       vec3 pick=textureLod(uRelief,tileID*.317+.135,0.).rgb;
       vec2 fractureUV=(fract(cell)-.5)*sign(pick.xy-.5)+.5;
       float crack=textureGrad(uRelief,fractureUV,dFdx(cell),dFdy(cell)).a*smoothstep(.36,.73,pick.z);
-      diffuseColor.rgb*=1.-.47*crack+.125*run+.06*fleck;
+      diffuseColor.rgb*=1.-.47*crack+.125*run+.09*fleck;
+      roughnessFactor=mix(roughnessFactor,.94,.64*crack);
       ${siding ? `
         float sill=step(board.w,.62)*step(.39,board.w)*step(.64,board.z);
         sill*=step(1.4,abs(place.y-2.52));
@@ -234,6 +243,57 @@ function finishSurface(m, key, v, f, industrial) {
   return [v,f];
 }
 
+// The regional kits already carry tiled material normals and baked contact
+// fields. Work in metres for the aggregate so it doesn't repeat with the UVs.
+const granular = new Set(["wet","road","alloy","brick","pavers","stone","cliff","wall","steel","sand"]);
+function aggregate(f, key, coast = false, mapped = true) {
+  const road = key==="wet" || coast, metal = key==="steel" || key==="alloy";
+  f = "uniform sampler2D uRelief;\n" + f.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
+    vec3 surfacePoint=cameraPosition-vViewPosition*mat3(viewMatrix);
+    vec3 axis=normal*mat3(viewMatrix);
+    vec2 metres=abs(axis.y)>.65?surfacePoint.xz:vec2(surfacePoint.x+surfacePoint.z,surfacePoint.y);
+    float footprint=max(fwidth(metres.x),fwidth(metres.y));
+    float detailWeight=1.-smoothstep(.008,.046,footprint);
+    vec4 aggregate=texture2D(uRelief,metres*${road?".091":".29"})-.5;
+    vec3 gritSample=texture2D(uRelief,metres*1.84+aggregate.rg*.009).rgb-.5;
+    float textureHeight=gritSample.b*detailWeight+.47*aggregate.b;
+    diffuseColor.rgb*=1.+textureHeight*${metal?".17":".39"};
+    vec2 slope=(gritSample.rg*detailWeight+aggregate.rg*.24)*${metal?".19":".42"};
+    roughnessFactor=clamp(roughnessFactor-.16*textureHeight,.075,1.);
+    ${key==="stone" || key==="wall" || key==="brick" ? `
+      float wallBase=(1.-abs(axis.y))*(1.-smoothstep(.06,.64,surfacePoint.y+.14*textureHeight));
+      diffuseColor.rgb*=1.-.24*wallBase-.29*(aggregate.a+.5)*detailWeight;
+      slope*=1.+.34*wallBase;` : ""}
+    ${metal ? `
+      float patina=smoothstep(.12,.4,-aggregate.b+.26*gritSample.b);
+      diffuseColor.rgb*=1.-.17*patina;
+      roughnessFactor=mix(roughnessFactor,.76,.37*patina);` : ""}
+    ${road ? `
+      float puddle=smoothstep(.036,.22,aggregate.b+.21*gritSample.b)*smoothstep(.82,.99,axis.y);
+      diffuseColor.rgb*=1.-.29*puddle;
+      roughnessFactor=mix(roughnessFactor,.095,puddle);` : ""}
+  `);
+  if (!mapped) return f.replace("#include <normal_fragment_maps>",`
+    vec3 perturb=abs(axis.y)>.65?vec3(slope.x,0.,slope.y):vec3(slope.x,slope.y,slope.x);
+    normal=normalize(normal+mat3(viewMatrix)*perturb);`);
+  return f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace(
+    "mapN.xy *= normalScale;",`mapN.xy=(mapN.xy*normalScale+slope)${road?"*(1.-.92*puddle)":""};`));
+}
+
+// Analytic sky reflection for the dock road and depot yard. The harbour sky
+// covers the sphere, whereas the warehouse dome stores the upper half only.
+function wetPavement(f, depot) {
+  return "uniform sampler2D uSky;\n"+f.replace("#include <opaque_fragment>",`
+    vec3 mirror=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+    float latitude=asin(clamp(mirror.y,0.,1.))/3.14159265;
+    vec2 skyUV=vec2(atan(mirror.z,mirror.x)/6.2831853+.5,${depot?"latitude*2.":"latitude+.5"});
+    float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
+    float film=${depot?"wet":"puddle"}*(.055+.56*fresnel);
+    vec3 skyLight=textureLod(uSky,skyUV,1.1+roughnessFactor*3.).rgb;
+    outgoingLight=mix(outgoingLight,skyLight,film);
+    #include <opaque_fragment>`);
+}
+
 /** Cream crash-test plastic with rubber joints, a colored vest and measuring targets, all drawn in the shader. */
 function mannequin(rig, up) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .5 }); m.userData.pars = `
@@ -259,7 +319,7 @@ function mannequin(rig, up) {
   };
   return m;
 }
-export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false } = {}) {
+export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, coast = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
@@ -328,7 +388,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
             roughnessFactor=.55;
           }` : ""}
         `);
-      if (!kit && detail && m.normalMap) f = f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", `
+      if (!kit && detail && m.normalMap && !granular.has(key)) f = f.replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", `
         mapN.xy += (texture2D(normalMap,vNormalMapUv*3.71).xy-.5)*.73*(1.-smoothstep(2.,11.,vFogDepth));
         mapN.xy *= normalScale${road ? "*(1.-wet*.87)" : ""};`));
     }
@@ -425,6 +485,9 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,aerialFog(length(vViewPosition)));
       #endif`);
     if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite);
+    if (!kit && detail && granular.has(key)) f=aggregate(f,key,coast,!!m.normalMap);
+    if (kit && !testSite && key==="asphalt" && wear) f=wetPavement(f,true);
+    if (key==="road" && detail && m.normalMap && coast) f=wetPavement(f,false);
     if (testSite && ["paint","fabric","glow"].includes(key)) {
       v = "uniform float uWind;\n" + v.replace("#include <begin_vertex>", `#include <begin_vertex>
         vec3 wp=(modelMatrix*vec4(position,1.)).xyz;
@@ -443,7 +506,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
   return m;
 }
 
@@ -535,6 +598,7 @@ const oceanSurface = /* glsl */`
 // No scene copy, extra render pass or per-lamp light loop is needed.
 function nightMaterial(m, rig, uniforms, art, manifest) {
   const island = manifest.id === "neorebirth";
+  const detailed = !!uniforms.uRelief.value;
   const name = m.name, glass = name === "rainGlass", hologram = name === "hologram";
   if (glass || hologram) {
     m.depthWrite = false;
@@ -546,9 +610,10 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
     if (manifest.id === "neonquay") m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
     m.normalScale.setScalar(.59);
   }
-  if (name === "visor" || name === "harbour" || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
-  patchMaterial(m, rig, { key: manifest.id + "-" + name });
+  if ((detailed && name === "wet") || name === "visor" || name === "harbour" || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
+  patchMaterial(m, rig, { key: manifest.id + "-" + name, detail:detailed });
   m.userData.after = shader => {
+    if (detailed && (name==="wet" || name==="alloy")) shader.fragmentShader=aggregate(shader.fragmentShader,name);
     if (island && name==="towerTransit") {
       shader.vertexShader="uniform float uWind;\n"+shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
@@ -570,7 +635,12 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
       tower: `
         float mist=smoothstep(28.,128.,length(vViewPosition))*.23+.16*(1.-smoothstep(-4.,32.,p.y));
         vec3 haze=mix(vec3(.023,.082,.142),vec3(.092,.047,.16),.5+.5*sin(p.x*.04+p.z*.024));
-        outgoingLight=mix(diffuseColor.rgb*2.35+vec3(.004,.008,.026),haze,mist);`,
+        float floorLine=p.y*.292;
+        float sill=1.-smoothstep(.025,.072+fwidth(floorLine)*.42,abs(fract(floorLine)-.5));
+        float face=1.-abs((normal*mat3(viewMatrix)).y);
+        vec3 facade=diffuseColor.rgb*(2.48-.91*sill*face)+vec3(.004,.008,.026);
+        facade+=face*sill*vec3(.012,.025,.047);
+        outgoingLight=mix(facade,haze,mist);`,
       billboard: island ? "outgoingLight=diffuseColor.rgb*(.15+vColor.a*(3.7+.28*sin(uWind*2.2)));" : "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
       harbour: `
         float chop=sin(p.x*5.2+p.z*2.9+uWind)+.67*sin(p.z*8.7-p.x*1.3-uWind*.71);
@@ -632,7 +702,15 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
             reflected+=vec3(.006,.41,.52)+band*mix(vec3(.01,1.,1.),vec3(1.,.46,.04),step(.5,cos(phase-2.094)));
           }
         }`}
-        outgoingLight+=reflected*(.056+.48*pool)*max(0.,wn.y);
+        ${detailed ? `
+        // A rough reflection cone keeps subpixel window bands from flickering.
+        float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
+        vec2 pane=vec2(atan(ray.x,ray.z)*.145,-ray.y*.32)+p.xz*.00073;
+        vec3 city=textureLod(uFacade,pane,1.2+roughnessFactor*3.1).rgb;
+        reflected+=city*vec3(.47,.71,1.1)*grazing;
+        outgoingLight+=reflected*(.054+.21*pool+puddle*(.14+.65*grazing))*max(0.,wn.y);` :
+          "outgoingLight+=reflected*(.056+.48*pool)*max(0.,wn.y);"}
+
         float upper=step(2.,p.y);
         float occlusion=texture2D(uField,vec2(uv.x,(uv.y+upper)*.5)).a;
         outgoingLight*=mix(.17+.83*occlusion,1.,smoothstep(0.,.14,abs(p.y-upper*3.6)));` : ""}
@@ -695,6 +773,8 @@ function nightBlocks(manifest, group, owned, rig, wind) {
   }
 }
 
+// The two new latitude/longitude plates reuse Poly Haven CC0 skies from
+// Wreckforge (Belfast Sunset Pure Sky, Neo) and Apex GT (The Sky Is On Fire, Spire).
 function skyDome(map, sunDir, manifest, clouds) {
   const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
@@ -722,6 +802,11 @@ function skyDome(map, sunDir, manifest, clouds) {
             if(h>roof-.004)c=vec3(.18,.77,1.);
           }`}
           gl_FragColor=vec4(c,1.);return;` : ""}
+        ${map && manifest.id==="spiredistrict" ? `
+          vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
+          c=textureLod(map,sphere,0.).rgb;
+          c=mix(haze,c,smoothstep(-.07,.14,h));
+        ` : `
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;
           float skyV=${manifest.detail ? ".44+.56*v" : manifest.skyline ? ".37+.63*v" : "v"};
           v=mix(${manifest.detail ? ".44" : manifest.skyline ? ".395" : ".216"},1.,v);
@@ -729,7 +814,7 @@ function skyDome(map, sunDir, manifest, clouds) {
           c=textureGrad(map,uv,vec2(.0004,0.),vec2(0.,.0008)).rgb;vec3 weather=textureGrad(clouds,vec2(uv.x,clamp(skyV,.004,.998)),vec2(.0004,0.),vec2(0.,.0008)).rgb;
           c=mix(c,weather,smoothstep(.015,.28,h)*${manifest.skyline ? ".94" : ".83"});
           float m=dot(c,vec3(.333));c=c/(1.27-.34*m)*1.08;c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.18);}
-        else{c=mix(vec3(.95,.72,.50),top*1.5,pow(clamp(h*1.5+.05,0.,1.),.55));}
+        else{c=mix(vec3(.95,.72,.50),top*1.5,pow(clamp(h*1.5+.05,0.,1.),.55));}`}
         float s=max(dot(n,sun),0.);
         c*=mix(vec3(.82,.93,1.06),vec3(1.05,.62,.32),pow(s,4.));
         c+=vec3(1.,.47,.12)*(pow(s,1450.)*1.12+pow(s,62.)*.25+pow(s,7.)*.17)*disc+vec3(8.,5.,2.)*smoothstep(.99977,.999825,s)*disc;
@@ -909,10 +994,10 @@ const airFragment = /* glsl */`
 
 // Terrain, towers and power lines are shared by the three arenas. Keep these
 // nodes out of the collision map, contact pass and dynamic shadow map.
-function addVista(source, group, manifest, sunDir, facades) {
+function addVista(source, group, manifest, sunDir, facades, breeze) {
   const id = manifest.id, city = id === "skydeck", yard = id === "depot";
   const ridge = new THREE.Group(), buildings = source.getObjectByName(id).clone();
-  const releaseCity = city ? addSkyline(group,facades,sunDir) : null;
+  const releaseCity = city ? addSkyline(group,facades,sunDir,breeze) : null;
   buildings.renderOrder = 7;
   buildings.material = new THREE.ShaderMaterial({
     uniforms: { sunDir: { value: sunDir } },
@@ -935,11 +1020,15 @@ function addVista(source, group, manifest, sunDir, facades) {
         vec2 bay=vec2((p.x+p.z)*.54,p.y*.31);
         vec2 panes=fract(bay);
         float interior=fract(sin(dot(floor(bay),vec2(64.1,35.4)))*817.33);
-        float frame=step(.075,panes.x)*step(.15,panes.y);
+        vec2 footprint=min(vec2(.21),fwidth(bay)*.45);
+        vec2 trim=smoothstep(vec2(.075,.15)-footprint,vec2(.076,.151)+footprint,panes);
+        float frame=trim.x*trim.y;
+        float recess=smoothstep(.14,.36,panes.y);
+        windowColor*=.74+.26*recess;
         windowColor*=.29+frame*(.22+.42*interior);
         windowColor+=frame*step(.926,interior)*vec3(.73,.41,.15);
         vec3 c=mix(wall,windowColor,glass);
-        float haze=aerialFog(length(p-cameraPosition));
+        float haze=aerialFog(length(p-cameraPosition))+.15*smoothstep(50.,242.,length(p-cameraPosition));
         gl_FragColor=vec4(mix(c,vec3(.69,.49,.31),haze),1.);
       }`,
   });
@@ -984,7 +1073,7 @@ function addVista(source, group, manifest, sunDir, facades) {
         vec3 albedo=(mix(base,vec3(stoneValue),.43)*1.46+.043)*tint*wash;
         vec3 lit=albedo*(vec3(.36,.42,.61)+vec3(1.4,1.12,.76)*face)*(.24+mask.r*.76);
         lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-normalize(ray)))),10.)*(1.-mask.g);
-        float fog=aerialFog(dist)+.08*(1.-smoothstep(1.,13.,p.y));
+        float fog=min(.83,aerialFog(dist)+.14*smoothstep(92.,300.,dist)+.13*(1.-smoothstep(1.,20.,p.y)));
         vec3 air=mix(mist,vec3(.31,.39,.65),smoothstep(80.,274.,dist));
         lit*=mix(vec3(1.),vec3(.68,.81,.99),smoothstep(112.,290.,dist));
         gl_FragColor=vec4(mix(lit,air+vec3(.51,.29,.09)*pow(sun,5.),fog),1.);
@@ -1000,7 +1089,7 @@ function addVista(source, group, manifest, sunDir, facades) {
   return () => { releaseCity?.(); rock.dispose(); buildings.material.dispose(); };
 }
 
-export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, shadows = true }) {
+export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, tier = high ? "high" : "low", shadows = true }) {
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
   const live = Boolean(renderer?.getContext), sunDir = new THREE.Vector3(...manifest.sun.dir).normalize(), owned = [];
   const [[x0, , z0], [x1, y1, z1]] = manifest.bounds, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, reach = Math.hypot(x1 - x0, z1 - z0) / 2 + 2;
@@ -1026,7 +1115,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   if (art?.props && manifest.id !== "testsite") fixtures(art.props);
   const details = live && art ? detailQueue() : null;
   function stream(load, apply) {
-    if (load && !batched) details?.add(async () => {
+    if (load) details?.add(async () => {
       if (disposed) return;
       const data = await load();
       return () => { if (!disposed) apply(data); };
@@ -1040,6 +1129,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       const source=await art.scenery();
       return () => {
         if (disposed) return;
+        textureQuality(renderer,source);
         const scenery=source.clone(), restore=[];
         scenery.traverse(o=>{
           if (!o.isMesh) return;
@@ -1066,15 +1156,35 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       };
     });
   } else stream(art?.scenery, props => {
+    textureQuality(renderer,props);
     releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true);
     if (manifest.id === "testsite") fixtures(props);
   });
-  stream(art?.vista, ([vista,facades]) => { releaseVista = addVista(vista,group,manifest,sunDir,facades); });
-  if (!manifest.sky?.hemisphere) stream(art?.clouds, clouds => { dome.material.uniforms.clouds.value = clouds; });
+  if (!batched) {
+    stream(art?.vista, ([vista,facades]) => {
+      textureQuality(renderer,vista,...(facades ?? []));
+      releaseVista = addVista(vista,group,manifest,sunDir,facades,breeze);
+    });
+    if (!manifest.sky?.hemisphere) stream(art?.clouds, clouds => {
+      textureQuality(renderer,clouds);
+      dome.material.uniforms.clouds.value = clouds;
+    });
+  }
+  const dressing=[], frustum=new THREE.Frustum(), clip=new THREE.Matrix4();
+  if (typeof __SOLO_OPTICS__ === "undefined" && art?.loadDressing) {
+    for (const [name,models] of dressingPlan(manifest,tier)) {
+      stream(()=>art.loadDressing(name), source=>{
+        textureQuality(renderer,source);
+        // detailLighting hides the original sun when the cascades take over.
+        dressing.push(instanceDressing(group,source,manifest,models,tier==="high" || tier==="ultra",!sun.visible));
+        if (sun.visible && sun.castShadow) sun.shadow.needsUpdate=true;
+      });
+    }
+  }
   const glow = { value: 9 }, breeze = { value: 0 };
   // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
   const kit = Boolean(art?.light && high && manifest.uvScale === 32);
-  const relief = kit ? reliefTexture() : null, contact = kit ? contactTexture(manifest) : null;
+  const relief = art && high ? reliefTexture() : null, contact = kit ? contactTexture(manifest) : null;
   if (art) {
     const root = art.scene; root.updateMatrixWorld(true); const solid = [], leaf = [];
     const sunUniforms = { uWind: breeze, uSky: { value: art.sky }, uRelief: { value: relief }, uContact: { value: contact }, uSunDir: { value: sunDir }, uStone: { value: null } };
@@ -1118,7 +1228,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           }
           if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
           if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
+          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast: name === "road" && manifest.id === "coastalmeridian" });
         }
       }
       if (manifest.id === "neorebirth" && name === "ocean") {
@@ -1261,6 +1371,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
     update(dt, camera, height) {
       time += dt;
+      if (dressing.length) {
+        frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        for (const pack of dressing) pack.update(frustum);
+      }
       breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
     setShadows(on, size = 4096) {
       size = Math.min(size, shadowLimit);
@@ -1274,11 +1388,14 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     },
     details,
     dispose() {
+      if (disposed) return;
       disposed=true;
       if (viewer) viewer.layers.mask = originalLayers;
       moving?.shadow.dispose();
       for (const [m,[compile,key]] of patched) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; }
       releaseFixtures?.(); releaseScenery?.(); releaseProps?.(); releaseVista?.();
+      for (const pack of dressing) pack.dispose();
+      dressing.length=0;
       relief?.dispose(); contact?.dispose(); environment?.dispose();
       for (const o of owned) {
         o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.();

@@ -2,7 +2,7 @@
 // lights. Each setback shares its tower's coordinates and facade variant.
 import * as THREE from "three";
 
-export function addSkyline(group, [colour, normal, surface], sunDir) {
+export function addSkyline(group, [colour, normal, surface], sunDir, clock = {value:0}) {
   let seed=781;
   const rand=()=> (seed=seed*16807%2147483647)/2147483647;
   const matrices=[], attributes=[];
@@ -34,6 +34,11 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
       }
       box(0,0,roof,w+.32,d+.32,.29,5);
       box(0,0,roof+.29,w*.56,d*.46,1.37,6);
+      if (ring<3 && top>7) {
+        // Shadow reveal under a projecting cornice, with a recessed plant floor.
+        box(0,0,top-.93,width+.24,depth+.24,.72,6);
+        box(0,0,top-1.08,width+.48,depth+.48,.15,5);
+      }
       if (ring<2) {
         for (const side of [-1,1]) {
           box(side*w*.32,0,roof+.28,w*.15,d*.63,.83,5);
@@ -53,7 +58,7 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
   const g=new THREE.BoxGeometry();
   g.setAttribute("tower",new THREE.InstancedBufferAttribute(new Float32Array(attributes),4));
   const m=new THREE.ShaderMaterial({
-    uniforms:{colour:{value:colour},relief:{value:normal},surface:{value:surface},sun:{value:sunDir}},
+    uniforms:{colour:{value:colour},relief:{value:normal},surface:{value:surface},sun:{value:sunDir},clock},
     vertexShader:`
       attribute vec4 tower;
       varying vec4 info; varying vec3 p, n, tangent; varying vec2 metres;
@@ -69,7 +74,7 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
       }`,
     fragmentShader:`
       uniform sampler2D colour,relief,surface;
-      uniform vec3 sun;
+      uniform vec3 sun; uniform float clock;
       varying vec4 info; varying vec3 p,n,tangent; varying vec2 metres;
       void main(){
         vec3 ray=p-cameraPosition, v=normalize(ray);
@@ -93,12 +98,23 @@ export function addSkyline(group, [colour, normal, surface], sunDir) {
           vec3 tint=mix(vec3(.5,.81,1.16),vec3(1.04,.76,.57),info.y);
           col=albedo*tint*(.64+sunFace*1.45);
           col=mix(col,glass*tint,(.17+mask.g*.38)*(1.-rough*.7));
-          col+=mix(vec3(1.42,.61,.21),vec3(.59,.83,1.15),step(.78,info.z))*mask.b;
-        } else if (info.x>6.5) col=vec3(5.,.18,.06);
+          vec2 room=metres*vec2(.49,.31)+info.zy;
+          vec2 cell=fract(room), aa=min(vec2(.24),fwidth(room)*.46);
+          vec2 reveal=smoothstep(vec2(.053,.097)-aa,vec2(.054,.098)+aa,min(cell,1.-cell));
+          float pane=reveal.x*reveal.y;
+          float lit=fract(dot(floor(room),vec2(.749,.423))+info.z);
+          float facing=1.-smoothstep(.08,.39,max(aa.x,aa.y));
+          col*=1.-.35*(1.-pane)*facing;
+          vec3 glow=mix(vec3(1.42,.61,.21),vec3(.59,.83,1.15),step(.78,info.z));
+          col+=glow*(mask.b+pane*step(.86,lit)*mask.g*.32*facing);
+        } else if (info.x>6.5) {
+          float pulse=smoothstep(.76,.99,sin(clock*3.3+info.z*6.28));
+          col=vec3(1.8,.062,.021)*(.4+2.9*pulse);
+        }
         else if (info.x>5.5) col*=.52+.26*sin(metres.y*15.);
         float warm=pow(max(dot(v,sun),0.),3.);
         vec3 air=mix(vec3(.30,.34,.53),vec3(.92,.47,.29),warm);
-        float haze=.035+.65*smoothstep(31.,223.,distanceToEye)+.18*(1.-smoothstep(-28.,4.,p.y));
+        float haze=.026+.61*smoothstep(24.,240.,distanceToEye)+.24*(1.-smoothstep(-32.,11.,p.y));
         gl_FragColor=vec4(mix(col,air,haze),1.);
       }`
   });
