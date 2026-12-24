@@ -3,7 +3,7 @@ import { privacyOf, privacyFields } from "./privacy.js";
 import { cleanLoadout, SECONDARIES, WEAPON_ORDER, gunAt, wireId, packBuild, unpackBuild, rankOf } from "./weapons.js";
 import { readSlots, saved, settle, slotTag, slotsFromBuilds, slotsToBuilds, storeSlot } from "./loadouts.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
-import { cleanKeys } from "./input.js";
+import { cleanKeys, controllerSettings } from "./input.js";
 import { validOperator } from "../../../worker/fps-protocol.js";
 
 export const PROFILE_KEY = "blockzero.profile.v1";
@@ -36,7 +36,7 @@ export function cleanSettings(value) {
     scale: clamp(s.scale, .5, 1, 1), shadows: bool(s.shadows, true), bloom: bool(s.bloom, true),
     fov: clamp(s.fov, 75, 115, 90), overlay: bool(s.overlay),
     mouse: clamp(s.mouse, .01, 20, 1), adsMouse: clamp(s.adsMouse, .1, 2, .72), invertY: bool(s.invertY),
-    padSens: clamp(s.padSens, .01, 20, 1), deadzone: clamp(s.deadzone, 0, .95, .15), assist: bool(s.assist, true),
+    ...controllerSettings(s),
     autoSprint: bool(s.autoSprint, null), holdAds: bool(s.holdAds, true), holdCrouch: bool(s.holdCrouch, true),
     autoFire: bool(s.autoFire), touchScale: clamp(s.touchScale, .6, 1.6, 1), keys: cleanKeys(s.keys),
     master: clamp(s.master, 0, 1, .8), sfx: clamp(s.sfx, 0, 1, 1), hrtf: bool(s.hrtf, true), motion: bool(s.motion, true), numbers: bool(s.numbers, true),
@@ -47,7 +47,10 @@ export function resetSettings(settings, controlsOnly=false) {
   const defaults=cleanSettings();
   if (!controlsOnly) return defaults;
   const result=cleanSettings(settings);
-  for (const key of ["keys","mouse","adsMouse","invertY","padSens","deadzone","assist","autoSprint","holdAds","holdCrouch","autoFire","touchScale","touchSens"]) result[key]=defaults[key];
+  const pad=Object.keys(controllerSettings());
+  const fields=controlsOnly==="controller"?pad:controlsOnly==="keys"?["keys"]:controlsOnly==="touch"?["autoFire","touchScale","touchSens"]:
+    [...pad,"keys","mouse","adsMouse","invertY","autoSprint","holdAds","holdCrouch","autoFire","touchScale","touchSens"];
+  for (const key of fields) result[key]=defaults[key];
   return result;
 }
 export function owns(camo,data) {
@@ -67,6 +70,7 @@ function clean(value) {
   };
 }
 const preferences=[...Object.keys(privacyFields),'screenSize','difficulty','botCount','scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
+const padFields=Object.keys(controllerSettings()).filter(k=>!["padSens","deadzone","assist"].includes(k));
 export function toRemote(value) {
   const { name, xp, stats, settings: s, loadout: l, look, achievements, presets, slot } = clean(value);
   const { primary, secondary, builds } = l;
@@ -76,7 +80,10 @@ export function toRemote(value) {
     builds: [{ primary: wireId(primary), secondary: wireId(secondary),
       attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }, ...slotsToBuilds(presets)],
     settings: { fov: s.fov, mouse: s.mouse, touch: s.touchScale, gamepad: s.padSens, deadzone: s.deadzone,
-      keybinds: s.keys, graphics: s.graphics, audio: s.master, ...Object.fromEntries(preferences.map(k=>[k,s[k]])), loadoutSlot: slot },
+      keybinds: s.keys, graphics: s.graphics, audio: s.master, ...Object.fromEntries(preferences.map(k=>[k,s[k]])), loadoutSlot: slot,
+      // Legacy partial profiles keep their original patch shape. Full profiles
+      // also send defaults, so resetting a controller clears old cloud values.
+      ...Object.fromEntries(padFields.filter(k=>value?.settings?.[k]!==undefined).map(k=>[k,s[k]])) },
   };
 }
 function counters(data, remote) {
@@ -90,7 +97,9 @@ export function fromRemote(remote, local) {
   if (remote?.displayName !== "Operator") data.name = label(remote?.displayName) || data.name;
   const r = { fov: s.fov, mouse: s.mouse, touchScale: s.touch, padSens: s.gamepad, deadzone: s.deadzone,
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
-  for (const k of preferences) if (s[k]!==undefined) data.settings[k]=s[k];
+  if (s.assistMode==null && s.assist!=null) data.settings.assistMode=s.assist?"dynamic":"off";
+  if (s.padCurve==null && s.deadzone===.15 && Number.isFinite(s.gamepad)) r.padSens=s.gamepad*5;
+  for (const k of [...preferences,...padFields]) if (s[k]!==undefined) data.settings[k]=s[k];
   for (const k in r) if (r[k] != null) data.settings[k] = r[k];
   if (remote?.builds) data.presets=slotsFromBuilds(remote.builds.slice(1),data.presets);
   if (Number.isInteger(s.loadoutSlot) && data.presets[s.loadoutSlot]) data.slot=s.loadoutSlot;
@@ -109,10 +118,20 @@ export function fromRemote(remote, local) {
   return clean(Number.isInteger(s.loadoutSlot) ? data : settle(data, i => remote?.builds?.some(b => slotTag(b?.name) === String(i + 2))));
 }
 
+function fromStorage(value) {
+  // Old saves used 1× = 4 rad/s. The new scale reaches that rate at 5.
+  const s=value?.settings;
+  if (s && typeof s==="object" && s.padCurve==null) {
+    if (Number.isFinite(s.padSens)) s.padSens*=5;
+    s.keys=cleanKeys(s.keys,true);
+  }
+  return clean(value);
+}
+
 export function createProfile({ storage, account, sync: client, name } = {}) {
   let storageKey=PROFILE_KEY, stored, timer, pending, disposed = false, revision = 0;
   try { storage ??= globalThis.localStorage; stored = JSON.parse(storage?.getItem(PROFILE_KEY) || "null"); } catch {}
-  const data = clean(stored), listeners = new Set();
+  const data = fromStorage(stored), listeners = new Set();
   let dirty = stored?.pending === true, tidy = saved(data);
   let fallback = label(stored?.name) || label(name) || "Player", signed = "";
   function save() {
@@ -131,7 +150,7 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
       storageKey=key;
       let next;
       try { next=JSON.parse(storage?.getItem(key) || "null"); } catch {}
-      Object.assign(data,clean(next));
+      Object.assign(data,fromStorage(next));
       dirty=!!next?.pending; tidy=saved(data); revision++;
       fallback=label(next?.name) || label(name) || "Player";
     }
@@ -144,6 +163,8 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
   function change(patch, adopt=false) {
     if (disposed || !patch) return;
     if ("name" in patch) fallback = label(patch.name) || "Player";
+    if (patch.settings?.assistMode==null && typeof patch.settings?.assist==="boolean")
+      data.settings.assistMode=patch.settings.assist?"dynamic":"off";
     Object.assign(data, clean({ ...data, ...patch, name: signed || fallback,
       stats: { ...data.stats, ...patch.stats }, settings: { ...data.settings, ...patch.settings },
       loadout: { ...data.loadout, ...patch.loadout } }));

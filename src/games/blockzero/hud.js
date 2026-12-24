@@ -1,3 +1,4 @@
+import { badge as paintBadge, navigate } from "./input.js";
 import { selectorStyle, styleSelectors } from "./selectors.js";
 import { mapNames } from "./maps/catalog.js";
 import { playerCap, choices, playlists, squads, isBattle, defaultSquad } from "./rules.js";
@@ -182,10 +183,12 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
       <div class="net"></div><div class="feed"></div>
       <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small></div><div class="life"><u></u><i></i></div></div>
-      <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span><i></i>${icon("frag")}<b></b>${key("frag")}</span></div>
+      <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span class="throw"><i></i>${icon("frag")}<b></b><u>${key("frag")}${key("utility")}</u></span>
+        <span class="skill" title="Operator ability"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M7 12h3l2-5 2 10 1-5h3"/></svg>${key("ability")}</span>
+        <span class="pin-hint" title="Tactical ping"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 11l9 10 9-10Z"/><circle cx="12" cy="11" r="2"/></svg>${key("ping")}</span></div>
       <div class="weapons"><div class="reserve">${key("swap")}<div>${silhouettes}</div></div><div class="equipped"><div>${silhouettes}</div><span></span></div>
       <div class="ammo"><b></b><span></span></div><div class="rounds"><i></i></div></div></div>
-      <div class="board" hidden></div>
+      <div class="board" hidden>${key("interact")} <span></span></div>
       <style>
         .bz.hud .supply{position:absolute;left:50%;translate:-50% 0;max-width:94%;width:max-content;display:flex;align-items:center;gap:.68em;padding:.55em 1.1em .55em .9em;clip-path:var(--notch);background:linear-gradient(110deg,#093c37f5,#05161cf5 48%,#091c24eb);color:#f4fff9;border-radius:0;border:0;border-block:1px solid #56ffc6;box-shadow:inset 4px 0 #50ffbe;font:clamp(16px,2.25cqmin,26px)/1.05 var(--num);letter-spacing:.075em;text-align:left}
         .bz.hud .supply svg{width:1.6em;height:1.6em;flex:none;color:#6bffd2;filter:drop-shadow(0 0 6px #26ffc673)}
@@ -202,10 +205,10 @@ export function createHud(root,{label,touch,on={}}) {
         }
       </style>
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
-      <button type="button" class="supply supply-use" hidden><b></b><div>OPEN SUPPLY DROP<small></small></div></button>
-      <div class="supply supply-field" hidden></div>
+      <button type="button" class="supply supply-use" hidden>${key("supply")}<div>OPEN SUPPLY DROP<small></small></div></button>
+      <div class="supply supply-field" hidden>${key("quick")} FIELD LOADOUT · <span></span></div>
       <div class="telemetry" hidden><strong></strong><span></span><b></b><i></i><div><b></b><b>2</b><b>3</b><b>4</b></div><small></small></div>
-      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small></small></div>
+      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small>${key("cut")} CUT CHUTE</small></div>
       <div class="pings"></div>
       <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
       <div class="marker"></div><div class="tags"></div>
@@ -217,8 +220,8 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
-    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p></p></div>
-    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("jump")}Play Next Match Now</button></footer></section></div>`;
+    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p><span></span> · ${key("quick")} Change loadout</p></div>
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("select")}Play Next Match Now</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -233,10 +236,11 @@ export function createHud(root,{label,touch,on={}}) {
     flash(banner,seconds);
   }
   const boarding=get(".board"),dash=get(".telemetry"),[model,pace,armor,gauge,crew,help]=dash.children;
+  let vehicleHelp;
   function vehicle(v) {
-    const a=v.ride, near=v.near, pad=kind==="gamepad", touch=kind==="touch";
+    const a=v.ride, near=v.near, touch=kind==="touch";
     visible(boarding,near && v.chute==null); visible(dash,a); mark(el,"driving",a && !v.seat);
-    if (near) text(boarding,(touch?"":pad?"[X] ":"[F] ")+(near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"DRIVE CYBER-ROVER"));
+    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"BOARD CYBER-ROVER");
     if (!a) return;
     const f=a.hp/a.maxHp;
     tint(dash,f<.2?coral:f<.4?amber:teal);
@@ -245,7 +249,14 @@ export function createHud(root,{label,touch,on={}}) {
     text(pace,Math.round(Math.abs(a.speed)*3.6)+" KM/H"+(a.air?"   ALT "+Math.round(a.y)+" M":""));
     text(crew.children[0],a.air?"1 PILOT":"1 DRIVER");
     a.seats.forEach((id,i)=>{mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
-    text(help,touch?v.seat?"Passenger":"Left thumb to steer":(pad?"X Exit · View Seat":"F Exit · 1–4 Seat")+" · "+(v.seat?pad?"↓ Load":"Q Swap":a.air?pad?"A Up · B Down":"Space Up · Ctrl Down":pad?"LS Boost · A Drift":"Shift Boost · Space Drift"));
+    const role=v.seat?"passenger":a.air?"pilot":"driver";
+    if (vehicleHelp===role) return;
+    vehicleHelp=role;
+    if (touch) { text(help,v.seat?"Passenger":"Left thumb to steer"); return; }
+    const hints={interact:"Exit",seat:"Seat",...(v.seat?{swap:"Swap"}:a.air?{ascend:"Up",descend:"Down"}:
+      {accelerate:"Gas",reverse:"Brake",drift:"Drift",turbo:"Boost"})};
+    help.innerHTML=Object.entries(hints).map(([action,title])=>`<u>${key(action)} ${title}</u>`).join(" ");
+    for (const n of help.querySelectorAll("kbd")) paintBadge(n,label(n.dataset.key));
   }
   const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),net=get(".net");
   const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
@@ -374,6 +385,7 @@ export function createHud(root,{label,touch,on={}}) {
   tools.onclick=e=>{ const b=e.target.closest("button"); if(b) b.dataset.tool==="chat"?type(true):on.pause?.(); };
   el.addEventListener("pointerdown",e=>{
     if(kind!=="touch") return;
+    if(e.target.closest(".death p")) { e.preventDefault(); on.quick?.(); return; }
     const b=e.target.closest("[data-streak]");
     if(b) { e.preventDefault(); on.streak?.(+b.dataset.streak); } else if(e.target.closest(".match")||tab&&winner==null) { e.preventDefault(); tab=!tab; }
   });
@@ -416,15 +428,21 @@ export function createHud(root,{label,touch,on={}}) {
   for(const panel of equipment) observer.observe(panel);
   let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1,clock=0,shown=100,trail=100,wait=0;
   function device(next) {
-    kind=next;
+    kind=next; vehicleHelp=null; el.dataset.device=kind;
     el.classList.toggle("coarse",kind==="touch");
     for(const n of keys) {
-      const action=n.dataset.key, l=label(action), name=l?.kind==="touch"&&action.startsWith("streak")?action.slice(-1):l?.text||"";
-      text(n,name); visible(n,name&&(kind==="gamepad"||!n.closest("footer")));
+      const l=label(n.dataset.key);
+      paintBadge(n,l??{text:""}); visible(n,l?.text&&(kind==="gamepad"||!n.closest("footer")));
     }
   }
   device(touch?"touch":"kbm");
   const grouped=[];
+  function resultsKey(key) {
+    if (!board._on || footer.hidden) return;
+    if (key==="Escape" && !document.activeElement?.closest(".bz-options")) return on.leave?.();
+    if (!footer.contains(document.activeElement)) (footer.querySelector(".go:not([hidden])")??footer.firstElementChild).focus();
+    navigate(footer,key,on.leave);
+  }
   function scoreboard(v) {
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
     text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":"")+(v.end?.next!=null?"  ·  Next round in "+v.end.next+" s":""));
@@ -445,6 +463,8 @@ export function createHud(root,{label,touch,on={}}) {
       if (el.value!==value) el.value=value;
     }
     if (v.end?.plan) { refreshChoices(); if (pickers[3]===size) refreshSize(); }
+    if (kind==="gamepad" && winner!=null && !footer.contains(document.activeElement))
+      (v.end?.editable?footer.lastElementChild:footer.firstElementChild).focus({preventScroll:true});
     text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
     const list=v.ffa?v.ranking:grouped;
     if (!v.ffa) {
@@ -649,7 +669,7 @@ export function createHud(root,{label,touch,on={}}) {
     boardTime=0;
     if(!v.alive) {
       if (!death._on) return;
-      const k=v.killer, id=k?.weapon, edit=label("reload")?.text;
+      const k=v.killer, id=k?.weapon;
       text(who,k?.name||"Environment");
       if (death._cause!==k) {
         death._cause=k;
@@ -662,7 +682,7 @@ export function createHud(root,{label,touch,on={}}) {
         }
       }
       visible(respawn,!r);
-      if (!r) text(respawn,"Respawn in "+v.respawn.toFixed(1)+"s"+(edit&&kind!=="touch"?"   ·   "+edit+" to change loadout":""));
+      if (!r) text(respawn.firstElementChild,"Respawn in "+v.respawn.toFixed(1)+"s");
       return;
     }
     const w=v.weapon,z=v.zone,s=Math.ceil(Math.max(0,v.time));
@@ -682,18 +702,16 @@ export function createHud(root,{label,touch,on={}}) {
     }
     visible(net,v.lost||v.fps!=null||v.ping!=null); tint(net,v.lost?coral:"");
     vehicle(v);
-    visible(supply,r?.canOpen && !(kind==="touch" && v.near));
+    visible(supply,r?.canOpen && !(kind!=="kbm" && v.near));
     if (supply._on) {
-      text(supply.firstElementChild,kind==="touch"?"TAP":"[E]");
       text(supply.querySelector("small"),"AMMO · SHIELD"+(r.active && r.squadSize>1?" · SQUAD -6S":""));
     }
     visible(fieldHint,r?.fieldLeft && kind!=="touch");
-    if (fieldHint._on) text(fieldHint,"["+label("quick").text+"] FIELD LOADOUT · "+Math.ceil(r.fieldLeft)+"S");
+    if (fieldHint._on) text(fieldHint.lastElementChild,Math.ceil(r.fieldLeft)+"S");
     waypoints(v.pings);
     visible(chute,v.chute!=null);
     if (v.chute!=null) {
       text(chute.children[2],v.chute+" M ALT");
-      text(chute.lastElementChild,label("jump").text+" · CUT CHUTE");
     }
     visible(coach,v.coach && !v.ride && !v.near && v.chute==null); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     if(net._on) text(net,v.lost?"Reconnecting…":(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
@@ -715,7 +733,9 @@ export function createHud(root,{label,touch,on={}}) {
       rise(n.firstElementChild,count?1:v.streak/need); text(n.children[2],count>1?"×"+count:count?"":Math.max(0,need-v.streak));
     }
     text(belt[3].children[2],v.frags); mark(belt[3],"spent",!v.frags);
-    visible(climb,v.mantle); visible(reload,!v.mantle&&!w.reloading&&lean&&w.reserve>0);
+    const using=boarding._on || supply._on;
+    visible(climb,v.mantle && !using);
+    visible(reload,!v.mantle && !(using && kind==="gamepad") && !w.reloading && lean && w.reserve>0);
     visible(safe,v.onTarget==="ally"); visible(aim,v.crosshair!=="off"&&!safe._on&&!v.scoped&&v.ads<1);
     if(aim._on) {
       fade(aim,1-v.ads); tint(aim,v.crosshair==="gold"?amber:v.crosshair==="mint"?teal:"white");
@@ -760,7 +780,7 @@ export function createHud(root,{label,touch,on={}}) {
     }
   }
   show(false);
-  return {el,update,event,device,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
+  return {el,update,event,device,resultsKey,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
     banners.clear(); layer.remove(); observer.disconnect(); window.removeEventListener("keydown",keydown); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
   }};
 }

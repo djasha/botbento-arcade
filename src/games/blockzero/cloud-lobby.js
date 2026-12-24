@@ -1,3 +1,4 @@
+import { menuPad, navigate } from "./input.js";
 import { palette, glass } from "./ui-style.js";
 import { handoffFpsCall, VOICE } from "./comms.js";
 import { isBattle, squads, defaultSquad, defaultCount, playerCap, readRules, rulesForm, ruleTags } from "./rules.js";
@@ -179,7 +180,7 @@ small{display:block;font:500 .9em/1.4 Arial,sans-serif;color:var(--pale)}
 button,input,select{min-height:44px;border:1px solid var(--line);border-radius:2px;background:#ffffff0c;padding:9px 14px;color:inherit;max-width:100%}
 select,input{font:inherit;min-width:0}option{color:white;background:#10171b}
 [hidden]{display:none!important}button,select{cursor:pointer}button:enabled:hover,select:hover{background:var(--blade);box-shadow:inset 0 -2px var(--mint)}
-:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}button:disabled{opacity:.5;cursor:default}
+:host([data-pad]) :focus,:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}button:disabled{opacity:.5;cursor:default}
 #back{min-height:48px;background:var(--blade);box-shadow:inset 0 -2px var(--mint);color:var(--mint)}
 #account{margin-left:auto;color:var(--mint);background:#14383166;font-size:.9em;overflow-wrap:anywhere}
 #account a,#account b:not(:empty){display:inline-block;padding:12px;text-decoration:none}
@@ -264,7 +265,7 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <p class="warning" role="alert"></p><button class="primary">Join</button></form></dialog>`;
 
 export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,localProfile,onSync=noop,onBack=noop,autoJoin=true,hidden=false,
-  fetchImpl=globalThis.fetch,win=window,storage}={}) {
+  fetchImpl=globalThis.fetch,win=window,storage,onDevice=noop}={}) {
   const abort=new AbortController(), {signal}=abort;
   try { storage??=win.localStorage; } catch {}
   account??=createAccount(storage,win,signal,{fetchImpl});
@@ -479,7 +480,25 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     if (key==="difficulty" || key==="botCount" && !isBattle(fields.mode.value)) sync.save({settings:{[key]:readRules(form)[key]}});
     describe();
   };
+  const pad=menuPad(key=>{
+    const dialog=[setup,locked].find(d=>d.open);
+    navigate(dialog??ui,key,()=>dialog?dismiss(dialog):back(),ui.activeElement);
+  },family=>{
+    host.toggleAttribute("data-pad",!!family);
+    onDevice(family?"gamepad":"kbm",family??undefined);
+  });
+  host.onpointerdown=host.onpointermove=host.onkeydown=e=>{
+    host.removeAttribute("data-pad");
+    onDevice(e.pointerType==="touch"?"touch":"kbm");
+  };
+  let animation;
+  function poll(t) {
+    if (host.hidden) return;
+    animation=requestAnimationFrame(poll);
+    pad(t);
+  }
   function hide() {
+    globalThis.cancelAnimationFrame?.(animation);
     host.hidden=true; cancel();
     for (const dialog of [setup,locked]) if (dialog.open) dialog.close();
   }
@@ -517,6 +536,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const roomId=params.get("watch")||params.get("fps");
   if (roomId && autoJoin) void enter("servers/join",{roomId,invitation:true},!!params.get("watch"));
   void refresh();
+  if (!hidden) animation=requestAnimationFrame(poll);
   return {sync,showMatch,refresh,
     quick:options=>enter("quickplay",{...options,pings}),
     access:async roomId=>(await request("access",{roomId})).access,
@@ -544,8 +564,9 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
         chosen={...chosen,rules:readRules(form)};
       }
       describe();
+      globalThis.cancelAnimationFrame?.(animation); pad.reset(); animation=requestAnimationFrame(poll);
       host.hidden=false; $("#back").focus({preventScroll:true}); void refresh();
       if (privateMatch) openSetup(true);
     },
-    destroy(){abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
+    destroy(){globalThis.cancelAnimationFrame?.(animation); abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
 }

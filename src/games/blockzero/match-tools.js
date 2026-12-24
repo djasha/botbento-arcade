@@ -1,3 +1,4 @@
+import { badge, menuPad, navigate } from "./input.js";
 import { byClass, WEAPONS } from "./weapons.js";
 import { slotAction, slotBar, slotStatus } from "./loadouts.js";
 import { inSpawn } from "./rules.js";
@@ -11,12 +12,12 @@ const utility=["Fragmentation","Flashbang","Smoke"];
 export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,active,save,apply,gear,send,call,reset}) {
   const root=document.createElement("div"), watch=spectator(match.world.collision);
   root.className="match-tools";
-  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small>LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch</small></div><section hidden></section><meter class="bz-mic" min="0" max="1" hidden></meter>';
+  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small></small></div><section hidden></section><meter class="bz-mic" min="0" max="1" hidden></meter>';
   hud.el.append(root);
   const [strip,buy,bar,panel,mic]=root.children;
   const stop=new AbortController(), listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:stop.signal});
   let naming=false,asking=0;
-  let menu="",group=-1,padKey="",previous="",target=null,select,radio,age=0;
+  let menu="",group=-1,previous="",target=null,select,radio,age=0;
   const voice=net?.voice;
   const say=text=>hud.said({name:"Squad",text});
   const watching=()=>net?.spectate || !me()?.alive;
@@ -24,11 +25,11 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   const cycle=(step,index)=>{target=watch.pick(candidates(),step,index);};
   function dismiss(lock=true) {
     if (menu==="voice") hud.event({type:"scoreboard",down:false});
-    menu=""; naming=false; asking=0; panel.hidden=true; panel.replaceChildren(); input.clear(); reset();
+    menu=""; naming=false; asking=0; panel.hidden=true; panel.replaceChildren(); input.suppressHeld(); reset();
     if (lock && active() && input.device==="kbm") input.lock();
   }
   function open(kind) {
-    menu=kind; group=-1; panel.hidden=false;
+    pad.reset(); menu=kind; group=-1; panel.hidden=false;
     input.clear(); reset(); input.unlock(); render();
   }
   function button(text,fn,parent=panel) {
@@ -114,6 +115,8 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       open("voice");hud.event({type:"scoreboard",down:true});return true;
     }
     if (!down) return false;
+    if (name==="camera") { watch.toggle(); return true; }
+    if (name==="watchNext" || name==="watchPrev") { cycle(name==="watchNext"?1:-1); return true; }
     if (["quick","help","radio"].includes(name)) {
       if (!watching() || name==="help" || name==="quick" && !net?.spectate) open(name);
       return true;
@@ -151,30 +154,40 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       e.preventDefault();e.stopImmediatePropagation();cycle(e.button===0?1:-1);
     }
   });
-  function pad() {
-    const p=navigator.getGamepads?.().find(Boolean); if(!p)return;
-    const key=[0,1,12,13,14,15,16,17].find(i=>p.buttons[i]?.pressed)??"";
-    if (key!==padKey && key!=="") {
-      if (!menu && (key===16 || key===17 || key===15 && p.buttons[8]?.pressed) && !watching()) open("quick");
-      else if (menu) {
-        const buttons=[...panel.querySelectorAll("button")], i=buttons.indexOf(document.activeElement);
-        if (key===0) buttons[i]?.click(); else if(key===1)dismiss();
-        else buttons[(i+buttons.length+([12,14].includes(key)?-1:1))%buttons.length]?.focus();
-      }
-    }
-    padKey=key;
-  }
+  const pad=menuPad(key=>{
+    if (key==="Start") return dismiss();
+    navigate(panel,key,()=>{
+      if (menu==="quick" && group>=0) { group=-1;render(); }
+      else dismiss();
+    });
+  },family=>input.active(family?"gamepad":"kbm",true,family??input.family));
+  const quickBadge=document.createElement("kbd"), quickText=document.createElement("span");
+  buy.append(quickBadge,quickText);
+  const spectatorView={watching:true};
+  let lastIcon, lastWatch;
   function update(dt) {
     const p=me(),spec=watching();
-    if (input.device==="gamepad") pad();
+    if (menu) pad();
+    // The death recap also accepts Change Loadout before a spectator
+    // target exists. Sampling is suspended while the panel has focus.
+    const watched=spec && !menu ? input.sample(dt,spectatorView) : null;
     if (menu==="quick") {
       const badge=panel.querySelector(".slot-state"), [state,words]=slotStatus(data,account());
       if (badge && badge.dataset.state!==state) {badge.dataset.state=state;badge.textContent=words;}
     }
     const grace=p && inSpawn(p,match.time-p.spawned);
     buy.hidden=spec || !!menu || !grace && input.device!=="touch";
-    if (!buy.hidden) buy.textContent=(input.device==="touch"?"Quick Loadout":input.label("quick").text+" · Quick Loadout")+(grace?"  "+(Math.ceil(10-match.time+p.spawned)>0?Math.ceil(10-match.time+p.spawned)+"s":"Spawn"):"");
-    strip.hidden=spec || !!menu;
+    if (!buy.hidden) {
+      const key=input.label("quick");
+      const icon=(key.family??key.kind)+key.text;
+      if (lastIcon!==icon) {
+        badge(quickBadge,key); quickBadge.hidden=input.device==="touch"; lastIcon=icon;
+      }
+      const left=Math.ceil(10-match.time+p.spawned);
+      const text="Quick Loadout"+(grace?" · "+(left>0?left+"s":"Spawn"):"");
+      if (quickText.textContent!==text) quickText.textContent=text;
+    }
+    strip.hidden=spec || !!menu || input.device!=="kbm";
     if (!strip.hidden) {
       const key=(p.knife?2:p.gun)+"-"+p.guns[0].id+"-"+p.guns[1].id;
       if (previous!==key) {
@@ -190,12 +203,21 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
     else if (!target?.alive && (net?.spectate || (age+=dt)>.42 || target)) cycle(0);
     bar.hidden=!target; hud.el.classList.toggle("watching",!!target);
     if (!target) return {};
-    const [name,mode,stats,hp]=bar.children,g=target.guns[target.gun];
+    const [name,mode,stats,hp,hint]=bar.children,g=target.guns[target.gun];
+    const device=input.device+input.family+data.settings.padGlyphs;
+    if (lastWatch!==device) {
+      lastWatch=device;
+      hint.hidden=input.device==="touch";
+      if (input.device==="gamepad") {
+        hint.innerHTML="<kbd></kbd> / <kbd></kbd> Next / Prev · <kbd></kbd> 1P / 3P / Free";
+        ["fire","ads","swap"].forEach((action,i)=>badge(hint.children[i],input.label(action)));
+      } else hint.textContent="LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch";
+    }
     name.textContent=target.name+" · "+(looks[target.look??watchLook(target)]?.name??"Operator");
     mode.textContent=watch.mode;
     stats.textContent=(match.br?"SQUAD "+target.team:match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
     hp.max=target.maxHp??100;hp.value=target.hp;
-    return {watched:target,place:watch.update(target,input.sample(dt),dt)};
+    return watched?{watched:target,place:watch.update(target,watched,dt)}:{};
   }
   const watchLook=p=>(p.id*5+1)%looks.length;
   return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu;},
