@@ -16,7 +16,7 @@ import { slotTag } from "./loadouts.js";
 import { createInput, bindings } from "./input.js";
 import { createLobby } from "./lobby.js";
 import { createHud } from "./hud.js";
-import { createFeed, hitAngle } from "./feed.js";
+import { createFeed, hitAngle, recap } from "./feed.js";
 import { createPreview, portraitCache } from "./preview.js";
 import { LOOKS } from "./operators.js";
 import { createCoach } from "./coach.js";
@@ -42,7 +42,7 @@ export function createLive(host) {
   const portraits = portraitCache();
   let medals, tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
-  let acc = 0, held = REST, latch = 0, vehicle=0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
+  let acc = 0, held = REST, latch = 0, vehicle=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
   // Keep the display estimate separate from transient GPU/CPU stalls.
   const recent = new Float32Array(320);
@@ -212,7 +212,7 @@ export function createLive(host) {
   }
   function begin(next, id, quiet = false) {
     elapsed = samples = 0; stage.pace?.(refresh);
-    hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id,data,achievement=>hud.event({type:"unlock",achievement}));
+    hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); extra.killer = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id,data,achievement=>hud.event({type:"unlock",achievement}));
     medals=tally && createMedals((name,points)=>hud.event({type:"medal",name,points}));
     hud ??= createHud(root, { label, touch: coarse(), on: { cue:kind=>sound?.ui(kind), again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     hud.round();
@@ -342,10 +342,10 @@ export function createLive(host) {
         const ear = theatre.ear, d = Math.hypot(e.x-ear.x, e.y-ear.y, e.z-ear.z);
         if (d < 18 && theatre.world.collision.clear(ear.x, ear.y, ear.z, e.x,e.y,e.z)) fade = Math.max(fade, 3.7 - d*.17);
       }
-      if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
+      if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) input?.rumble(.6, .4, 90); hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
-      else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
-      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
+      else if (e.type === "kill") { if (e.target === id) extra.killer = recap(e,match.byId(e.id),me()); hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
+      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; extra.killer = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
           winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
@@ -402,6 +402,7 @@ export function createLive(host) {
     const p = me(), playing = state === "match";
     if (playing && input && p?.alive && !net?.spectate && !tools?.busy) sample(dt,p);
     else { held=REST; latch=vehicle=0; slot=streak=-1; }
+    theatre.hands.inspect(playing && !end && !net?.spectate && p,held);
     // The last moment plays out in slow motion, then the board stays up.
     if (end) {
       settled+=dt;
@@ -431,7 +432,7 @@ export function createLive(host) {
     const spectating=playing && !end ? tools?.update(dt) : null;
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera);
-    if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.killedBy = killedBy; extra.killedZone = killedZone; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
+    if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
       if (coach && !net?.spectate && me()?.alive) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }
       feed.update(dt, extra); }
   }

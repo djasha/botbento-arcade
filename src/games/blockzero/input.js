@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "ControlLeft", reload: "KeyR", melee: "KeyF", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", knife:"Digit3", grenade:"Digit4", streak1: "Digit6", streak2: "Digit7", streak3: "Digit5",
-  walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "KeyT", teamChat: "KeyY", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
+  inspect: "KeyI", walk: "AltLeft", ability: "KeyE", utility: "KeyX", swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "KeyT", teamChat: "KeyY", talk: "KeyV", radio:"KeyC", mute:"KeyM", deafen:"KeyN", quick:"KeyB", help:"F1",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -62,8 +62,8 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     if (root) root.hidden = next !== "touch";
     onDevice?.(next);
   }
-  let lastGun=1, wheelAt=-Infinity;
-  function spawn(i) { gun=i; lastGun=i===0?1:0; slot=-1; wheelAt=-Infinity; }
+  let inspect=false, lastGun=1, wheelAt=-Infinity;
+  function spawn(i) { inspect=false; gun=i; lastGun=i===0?1:0; slot=-1; wheelAt=-Infinity; }
   function select(i) { if (i!==gun) lastGun=gun; slot = gun = i; }
   function press(source, action, state) {
     if (state) {
@@ -83,6 +83,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (toggleMask & bits[action]) toggled ^= bits[action];
       else taps |= bits[action] || 0;
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
+      else if (action === "inspect") inspect=true;
       else if (action === "swap") select(lastGun);
       else if (action === "knife") select(2);
       else if (action === "grenade") taps |= bits.frag;
@@ -99,7 +100,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     for (const source of held.keys()) press(source, null, false);
     fingers.clear(); stick = drag = undefined;
     if (ring) ring.hidden = true;
-    vehicle=0;
+    vehicle=0; inspect=false;
     dx = dy = tx = tz = taps = mask = toggled = 0; slot = streak = -1;
   }
   function configure(next) {
@@ -169,7 +170,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
 .bz-touch button[data-action]{display:grid;place-items:center;text-align:center;pointer-events:auto;touch-action:none;width:calc(54*var(--u));aspect-ratio:1;font:calc(16*var(--u))/1 "Block Zero",Impact,sans-serif;letter-spacing:.05em;padding:.12em 0 0;border:1.5px solid #ffffff66;background:radial-gradient(circle at 50% 35%,#2a383fb8,#0c1418b8);text-shadow:0 1px 2px #000}
 .bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
 .bz-touch button[data-action]:active,.bz-touch b{background:#ed9942aa}
-[data-live=paused] .bz-touch,.bz-touch:has(~.hud .results:not([hidden])),.hud:has(.results:not([hidden]))~.bz-touch{display:none}
+[data-live=paused] .bz-touch,.bz-touch:has(~.hud :is(.results,.death):not([hidden])),.hud:has(:is(.results,.death):not([hidden]))~.bz-touch{display:none}
 .bz-touch:is([data-ride=rover],[data-ride=heli]) button:is([data-action=fire],[data-action=ads],[data-action=frag],[data-action=utility],[data-action=swap],[data-action=reload]){display:none}
 .bz-touch[data-ride]:not([data-ride=""]) button[data-action=melee]{color:#4fe9da;border-color:currentColor}
 .bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
@@ -280,6 +281,8 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     if (view.seat!==0 && (settings.autoSprint ?? (device === "touch")) && cmd.moveZ > .65) cmd.buttons |= bits.sprint;
     if (!blurred && !doc.hidden && device === "touch" && settings.autoFire && view.target && Math.hypot(view.target.yaw, view.target.pitch) < .025) cmd.buttons |= bits.fire;
     cmd.vehicle=vehicle; vehicle=0;
+    // A local, one-frame request. Gameplay always takes priority.
+    cmd.inspect = inspect; inspect=false;
     cmd.slot = slot; cmd.streak = streak;
     dx = dy = taps = 0; slot = streak = -1;
     return cmd;

@@ -154,7 +154,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
           float edge=mix(.44+.20*u.y,.74+.30*u.y,metal);c=vec4(mix(vec3(mix(.30,edge,lip)),vec3(.02),hole),max(hole,chip*mix(.62,.5,metal)+lip*.3));}
         c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1);
   function decal(kind, x, y, z, nx, ny, nz, size, shade = .5) { const i = markHead; markHead = (markHead + 1) % D; marks = Math.min(D, marks + 1); q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28)); m4.compose(p3.set(x + nx * .006, y + ny * .006, z + nz * .006), q, s3.setScalar(size)).toArray(dm4.array, i * 16); dInfo.setXYZW(i, kind, Math.random(), clock.value, shade); marksDirty = true; dg.instanceCount = marks; }
 
   // Loose bodies: brass and mannequin heads.
@@ -181,9 +181,61 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     }
     mesh.count = n; mesh.visible = n > 0; if (changed) mesh.instanceMatrix.needsUpdate = true;
   }
-  // Strike markers: a glowing ring with a beam.
-  const ring = new THREE.Mesh(keep(new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, .5, 0)), keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { c: { value: new THREE.Color(3, .7, .25) } }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 c;varying vec2 u;void main(){gl_FragColor=vec4(c*pow(1.-u.y,3.)*.8,1.);}" })));
-  const rings = new THREE.InstancedMesh(ring.geometry, ring.material, 8); rings.count = 0; rings.frustumCulled = false; group.add(rings);
+  // One instanced surface for both phases. Before impact the bottom rows
+  // form a disc and the top row rises into the beam. Afterwards the same
+  // vertices describe a hemisphere with a bright, grazing-angle rim.
+  const phase=dynamic(16,1), shells=Array.from({length:8},()=>({age:1})); let nextShell=0, overclock=false;
+  const surface=keep(new THREE.CylinderGeometry(1,1,1,56,16,true));
+  surface.setAttribute("phase",phase);
+  const rings=new THREE.InstancedMesh(surface,keep(new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false,
+    vertexShader:`attribute float phase;varying vec3 v;
+      void main(){
+        float t=uv.y,a=t*1.571;
+        vec3 n=vec3(position.x*cos(a),sin(a),position.z*cos(a));
+        float h=step(.99,t),r=.085+5.52*max(0.,1.-t*1.067);
+        vec3 p=phase>0.?n*(1.-pow(1.-phase,3.))*7.:vec3(position.x*r,h*90.,position.z*r);
+        vec4 q=modelViewMatrix*instanceMatrix*vec4(p,1.);
+        v=vec3(phase,r,phase>0.?abs(dot(mat3(viewMatrix)*n,normalize(q.xyz))):h);
+        gl_Position=projectionMatrix*q;
+      }`,
+    fragmentShader:`varying vec3 v;
+      void main(){
+        float t=v.x,r=v.y;
+        vec3 c;
+        if(t>0.){
+          float f=max(0.,1.-v.z);
+          c=(vec3(.04,.65,1.)*(.18+3.*pow(f,4.))+vec3(7.,3.,.4)*pow(f,18.))*(1.-t);
+        }else{
+          float d=abs(fract(r*.41-t*1.5)-.5);
+          c=v.z>0.?vec3(10.,2.4,.62):vec3(3.,.32,.06)*(.05+exp(-r*2.)+1.-smoothstep(.004,.035,d)+step(5.5,r));
+        }
+        gl_FragColor=vec4(c,1.);
+      }`
+  })),16);
+  rings.name="Orbital"; rings.count=0; rings.visible=rings.frustumCulled=false; group.add(rings);
+  function strike(x,y,z,t) {
+    phase.setX(rings.count,t);
+    rings.setMatrixAt(rings.count++,m4.makeTranslation(x,y+.045,z));
+  }
+  // Swept wings, sensor pod and a raised V-tail in one draw.
+  const wing=keep(new THREE.BufferGeometry()), centre=V(), hull=[], lights=[];
+  for (const s of [-1,1]) {
+    const tip=[3*s,.2,.42], nose=[0,0,-2], pod=[0,-.32,-.8], tail=[0,0,1.9], side=[.34*s,0,-.88];
+    hull.push(...nose,...pod,...side, ...side,...pod,...tail,
+      0,0,-1.24,...tip,2.88*s,.2,.82, 0,0,-1.24,2.88*s,.2,.82,0,0,.06,
+      0,0,.86,1.04*s,.7,2.04,...tail);
+    for (const v of [2,1,.35,.4,.22,.9,1,3,.6,.55,.32,.18,.8,2,.5]) lights.push(.03*v,v,1.6*v);
+  }
+  wing.setAttribute("position",new THREE.Float32BufferAttribute(hull,3));
+  wing.setAttribute("color",new THREE.Float32BufferAttribute(lights,3));
+  const drone=new THREE.Mesh(wing,keep(new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false})));
+  drone.name="UAV"; drone.visible=false; group.add(drone);
+  function orbit() {
+    const a=clock.value*.56;
+    drone.position.set(Math.cos(a)*32,0,-Math.sin(a)*32).add(centre);
+    drone.rotation.set(0,a,-.25);
+  }
   let flash = 0, shake = 0; const flashAt = V();
   const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flash = Math.max(flash, power); flashAt.set(x, y, z); rig.uFlashColor.value.setRGB(r, g, b); };
 
@@ -198,6 +250,11 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   }
   return {
     group,
+    support(active,p) {
+      overclock=p.alive && p.overclock>0;
+      if (active && !drone.visible) { centre.set(p.x,p.y+20,p.z); orbit(); }
+      drone.visible=active;
+    },
     tracer(ax,ay,az,bx,by,bz,kind="rifle") {
       const i=shotHead;shotHead=(shotHead+1)%T;
       tA.setXYZW(i,ax,ay,az,clock.value);
@@ -265,7 +322,14 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     },
     /** Remembers where a round really left the barrel, so it is drawn from there. */
     launch(owner, x, y, z) { let m = muzzles.get(owner); if (!m) muzzles.set(owner, m = {}); m.x = x; m.y = y; m.z = z; m.at = clock.value; },
-    muzzle(x, y, z, power, own) { glare(x, y, z, 5 * power); if (!own) { spawn(2, x, y, z, 0, 0, 0, .05, .34 * power, 9, 5, 1.8, 0); } for (let i = 0; i < (own ? 1 : 2); i++) spawn(1, x, y, z, rand(-.3, .3), rand(.2, .7), rand(-.3, .3), rand(.4, .9), .10, .62, .58, .54, own ? .10 : .22, 0, 2); },
+    muzzle(x, y, z, power, own) {
+      if (own && overclock) {
+        glare(x,y,z,7*power,.25,.9,1);
+        for (let i=0;i<5;i++) spawn(0,x,y,z,rand(-2,2),rand(0,3),rand(-2,2),.14,.012,.6,6,9,0,9);
+      } else glare(x, y, z, 5 * power);
+      if (!own) spawn(2, x, y, z, 0, 0, 0, .05, .34 * power, 9, 5, 1.8, 0);
+      for (let i = 0; i < (own ? 1 : 2); i++) spawn(1, x, y, z, rand(-.3, .3), rand(.2, .7), rand(-.3, .3), rand(.4, .9), .10, .62, .58, .54, own ? .10 : .22, 0, 2);
+    },
     shell(x, y, z, vx, vy, vz, big, own) { if (brass.length >= B) brass.shift(); brass.push({ x, y, z, vx, vy, vz, a: rand(0, 6), b: rand(0, 6), va: rand(-20, 20), vb: rand(-20, 20), age: 0, size: (big ? 1.7 : 1) * (own ? .62 : 1), rest: false, floor: undefined }); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; if (heads.length >= 6) heads.shift(); heads.push({ x: e.x, y: e.y, z: e.z, vx: (e.x - e.fx) / l * 3.6 + rand(-1, 1), vy: rand(3.2, 5), vz: (e.z - e.fz) / l * 3.6 + rand(-1, 1), a: 0, b: 0, va: rand(-9, 9), vb: rand(-9, 9), age: 0, size: 1, rest: false, floor: undefined }); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
     explode(x, y, z, size = 1, orbital = false) {
@@ -279,7 +343,15 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       if (low) for (let i = 0; i < (high ? 14 : 5); i++) { const a = i * 2.39996; spawn(1, x, f + .15, z, Math.cos(a) * rand(4, 8) * size, rand(.2, .9), Math.sin(a) * rand(4, 8) * size, rand(.7, 1.5), rand(.7, 1.3) * size, .46, .37, .28, .46, 0, 3); }
       for (let i = 0; i < (high ? 62 : 20); i++) { const a = rand(0, 6.28), u = rand(.1, 1), v = rand(8, 24) * size; spawn(0, x, y + .2, z, Math.cos(a) * v * (1.1 - u), u * v * .7, Math.sin(a) * v * (1.1 - u), rand(.35, 1.25), rand(.014, .024), 11, 5.2, 1.3, 0, 12, 1.2); }
       for (let i = 0; i < (high ? 18 : 6); i++) { const a = rand(0, 6.28), v = rand(3, 9) * size; spawn(2, x, y + .2, z, Math.cos(a) * v, rand(3, 9) * size, Math.sin(a) * v, rand(.7, 1.4), rand(.04, .10), .06, .05, .045, 1, 15, .5); }
-      if (orbital) for (let i = 0; i < 8; i++) spawn(2, x, y + i * 3, z, 0, 0, 0, .28, 3.4, 5, 8, 12, 0);
+      if (orbital) {
+        const shell=shells[nextShell++%shells.length];
+        shell.x=x; shell.y=y; shell.z=z; shell.age=0;
+        spawn(5,x,y+.1,z,0,0,0,.76,20,1,5,8);
+        for (let i=0;i<(high?76:32);i++) {
+          const a=i*2.4,v=rand(2,14);
+          spawn(0,x,y+.3,z,v*Math.cos(a),rand(12,38),v*Math.sin(a),rand(.5,1.2),.036,4,10,16,0,20,1.5);
+        }
+      }
     },
     dust(x, y, z, n = 3, size = .4) { for (let i = 0; i < n; i++) spawn(1, x + rand(-.2, .2), y + .06, z + rand(-.2, .2), rand(-.9, .9), rand(.15, .6), rand(-.9, .9), rand(.5, 1.1), size * rand(.6, 1.2), .60, .48, .36, .30, 0, 2.6); },
     /** Screen shake from blasts near the viewer; decays by itself. */
@@ -288,13 +360,36 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     update(dt, { list = [], strikes = [] } = {}) {
       if (marksDirty) { dm4.needsUpdate = dInfo.needsUpdate = true; marksDirty = false; }
       if (tracesDirty) { tA.needsUpdate = tB.needsUpdate = tC.needsUpdate = true; tracesDirty = false; }
-      clock.value += dt; if (dirty) { from.needsUpdate = vel.needsUpdate = look.needsUpdate = hue.needsUpdate = true; dirty = false; }
+      clock.value += dt;
       flash *= Math.exp(-dt * 22); if (flash < .02) flash = 0; rig.uFlash.value.set(flashAt.x, flashAt.y, flashAt.z, flash); shake = Math.max(0, shake - dt * 1.9);
       tumble(brass, brassMesh, dt, 4, .006); tumble(heads, headMesh, dt, 7, .1);
-      ordnanceInFlight(list, dt); if (trailsDirty) { lA.needsUpdate = lB.needsUpdate = lC.needsUpdate = true; trailsDirty = false; }
-      rings.count = 0; for (const s of strikes) { if (rings.count >= 8) break; const k = Math.min(1, s.fuse / 2), y = Math.max(0, collision.ground(s.x, 9, s.z, .1, 0)); rings.setMatrixAt(rings.count++, m4.compose(p3.set(s.x, y + .02, s.z), q.setFromAxisAngle(Y, clock.value), s3.set(1.2 + k * 4, 3 + (1 - k) * 12, 1.2 + k * 4))); } rings.visible = rings.count > 0; if (rings.count) rings.instanceMatrix.needsUpdate = true;
+      rings.count=0;
+      for (const s of strikes) {
+        if (rings.count>=8) break;
+        if (s.fuse>1.1 || s.fuse<=0) continue;
+        const y=Math.max(0,collision.ground(s.x,9,s.z,.1,0));
+        strike(s.x,y,s.z,-s.fuse/1.1);
+        if (dt>0) wake(s.x,y,s.z,s.x,y+90,s.z,Math.max(.001,dt),1.1,LED.frag,.24);
+      }
+      for (const s of shells) if (s.age<1) {
+        s.age+=dt/.78;
+        if (s.age<1) strike(s.x,s.y,s.z,Math.max(.001,s.age));
+      }
+      rings.visible=rings.count>0;
+      if (rings.visible) phase.needsUpdate=rings.instanceMatrix.needsUpdate=true;
+      if (drone.visible && dt>0) {
+        orbit();
+        const {x,y,z}=drone.position;
+        spawn(2,x,y-.25,z,0,0,0,.13,2,.05,1.6,2,0);
+      }
+      ordnanceInFlight(list, dt);
+      if (dirty) { from.needsUpdate = vel.needsUpdate = look.needsUpdate = hue.needsUpdate = true; dirty = false; }
+      if (trailsDirty) { lA.needsUpdate = lB.needsUpdate = lC.needsUpdate = true; trailsDirty = false; }
     },
-    clear() { from.array.fill(-99); tA.array.fill(-99); lA.array.fill(-99); from.needsUpdate = tA.needsUpdate = lA.needsUpdate = true; muzzles.clear(); brass.length = heads.length = 0; marks = markHead = 0; dg.instanceCount = 0; flash = shake = 0; },
+    clear() {
+      overclock=drone.visible=rings.visible=false; rings.count=0;
+      for (const s of shells) s.age=1;
+      from.array.fill(-99); tA.array.fill(-99); lA.array.fill(-99); from.needsUpdate = tA.needsUpdate = lA.needsUpdate = true; muzzles.clear(); brass.length = heads.length = 0; marks = markHead = 0; dg.instanceCount = 0; flash = shake = 0; },
     dispose() { own.forEach(o => o.dispose()); quad.dispose(); [brassMesh, headMesh, rings, lamp, ...Object.values(air)].forEach(m => m.dispose()); group.removeFromParent(); },
   };
 }
