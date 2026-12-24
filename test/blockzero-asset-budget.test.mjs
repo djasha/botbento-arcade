@@ -36,6 +36,7 @@ const FILES = {
   "tex/neorebirth-detail": [2020, 5, 5, 20856],
   "tex/neorebirth": [835, 9, 9, 33809],
   "tex/outskirts": [800, 6, 6, 69344],
+  "tex/quadra": [416, 6, 6, 10502],
   "tex/skydeck": [540, 10, 10, 12149],
   "tex/spiredistrict": [589, 11, 11, 28428],
   "tex/sunny": [405, 1, 2, 17784],

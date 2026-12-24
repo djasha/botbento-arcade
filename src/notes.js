@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-25", "Drivable Cyberpunk Quadra V-Tech + multi-car fleet", "Added the artist-sculpted Quadra V-Tech muscle coupe across all six vehicle arenas alongside the Lamborghini Terzo Millennio and Mi-24 Hind, with twin exhaust nitro plumes, glowing crimson tailbar, sharper drift handling, bot driver routing, and its own QUADRA V-TECH glass HUD."),
     n("2026-12-25", "Photorealistic Canyon Outpost, Coastal Meridian & Spire District", "Overhauled the final three outdoor arenas with 2K Poly Haven photographic concrete, brick, stucco, desert stone and wet asphalt, sculpted sandbags, crates, traffic lights and vending machines, HDR skies and golden-hour puddle reflections—all running at 45–57 draw calls."),
     n("2026-12-24", "A quicker lobby", "Connect to BotBento while the arenas load. Map previews keep your selection in place, and Quick Play fits on smaller phones."),
     n("2026-12-24", "Tactical vehicle HUD, sky-reflected hypercar/gunship lighting and smooth transitions", "Added a sharp glass HUD for the Terzo Millennio (km/h, nitro, hull, seats) and Mi-24 Hind (altitude, climb, grav-chute bailout), tuned sky-reflection lighting and full-wheel spinning on both vehicles while halving Lamborghini draw calls, replaced lobby/match white flashes with smooth dark fades, and brightened lobby arena cards."),
