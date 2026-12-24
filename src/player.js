@@ -11,6 +11,7 @@ import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
 import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
 import { createAccount, connectLink } from "./account.js";
 import { createFavorites } from "./favorites.js";
+import { playClock } from "./history.js";
 import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
 import { crest, logo } from "./games/blockzero/brand.js";
@@ -61,6 +62,12 @@ export async function run(edition, entry = {mode:"menu"}){
   const account=portable?null:createAccount(storage,window,signal);
   const favorites=portable?null:createFavorites(storage);
   const saves=checkpoints(storage,edition);
+  // Your minutes and finished runs, kept on this device. A downloaded game keeps none.
+  const clock=portable?null:playClock(storage,g.id,{signal});
+  function played(score){
+    const play=clock?.finish({level:difficulty,score});
+    if(play)import("./friends.js").then(({createFriends})=>createFriends({storage,account}).share(play)).catch(()=>{});
+  }
   const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
@@ -131,6 +138,7 @@ export async function run(edition, entry = {mode:"menu"}){
     mode=next;
     root.dataset.mode=next;
     const playing=mode==="play";
+    clock?.active(playing);
     reportPlay(chat,mode,{spectator:arenaConfig?.localMode==="botvbot" || race?.spectate,
       disconnected:race?.disconnected,hidden:document.hidden});
     input.clear();
@@ -295,6 +303,7 @@ export async function run(edition, entry = {mode:"menu"}){
         if(rival)for(let i=0;i<log.ticks;i++)rival.step();
       }finally{restoring=false}
     }else game.reset();
+    clock?.start();
     if(!race&&!localDuel)saved=null;
     activate();
   }
@@ -345,6 +354,7 @@ export async function run(edition, entry = {mode:"menu"}){
     const improved=!custom&&score>highScore;
     if(!custom)highScore=Math.max(score,highScore,best(storage,g,difficulty,score));
     state("ended");
+    played(custom?0:score);
     set(fields.score,points(score));
     const checkpoint = race ? saves.resume() : null;
     const caption=custom?(race?.pvp?"Live 1v1 Head-to-Head":arenaConfig?.localMode==="local2p"?"Local 2P Versus · P1 WASD+F/G · P2 Arrows+N/M":"Bot vs Bot Exhibition"):target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
@@ -548,7 +558,7 @@ export async function run(edition, entry = {mode:"menu"}){
     stage=createStage(canvas,quality,g.id==="blockzero"?false:undefined);
     factory=await loading;
     if(disposed)return;
-    live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,playing:chat?.playing,fullscreen,
+    live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,playing:on=>{clock?.active(on);chat?.playing?.(on)},fullscreen,
       audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
     buildGame({lobby});
     $("#arena").onclick=openArena;

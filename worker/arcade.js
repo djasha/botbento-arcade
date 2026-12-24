@@ -7,6 +7,7 @@ export { LiveRoom as FpsRoom, FpsProfile };
 export { FpsDirectory } from "./fps-directory.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
+import { collectFeed, digest, friendCall, friendList, friendRequest, inside } from "./social.js";
 
 const siteGames=new Set(titles.map(g=>g.id));
 const games=new Set(collection.map(g=>g.id));
@@ -37,6 +38,7 @@ export default {
       try { return await handleFps(request, env, local ? new Set(trusted).add(source) : trusted); }
       catch { return cors(error("Multiplayer unavailable",503),origin); }
     }
+    if(url.pathname==="/v1/feed" || url.pathname==="/v1/friends")return social(request,env,url,origin);
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const room=course.room;
@@ -62,10 +64,59 @@ export default {
   },
 };
 
+// The home page: what everyone scored lately, and a player's own friends.
+async function social(request,env,url,origin){
+  const feed=url.pathname==="/v1/feed", method=feed?"GET":"POST";
+  const own=origin && URL.canParse(origin) && new URL(origin).host===url.host;
+  if(origin ? !own && !trusted.has(origin) : !feed)return error("Open this from the arcade",403);
+  if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
+  if(request.method!==method)return cors(error("Invalid request",405),origin);
+  try{
+    const data=feed?null:await body(request);
+    if(!feed && !data)return cors(error("Invalid request"),origin);
+    const limit=feed||data.op==="read"?env.READS:env.WRITES;
+    if(!(await limit.limit({key:request.headers.get("CF-Connecting-IP") || "unknown"})).success)return cors(error("Try again in a minute",429),origin);
+    const call=async(name,message)=>{
+      const res=await env.ARCADE.get(env.ARCADE.idFromName(name)).fetch(new Request(inside+name,{method:"POST",body:JSON.stringify(message)}));
+      if(!res.ok)throw new Error("Unavailable");
+      return res.json();
+    };
+    if(feed){
+      const res=cors(response(await call("/feed",{})),origin);
+      res.headers.set("Cache-Control","public, max-age=30");
+      return res;
+    }
+    const {status,error:message,...result}=await friendRequest(data,(id,m)=>call("/friends/"+id,m),siteGames);
+    return cors(message?error(message,status):response(result),origin);
+  }catch{return cors(error("The arcade service is taking a break",503),origin)}
+}
+
 export class Arena extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.match=new Match(ctx)}
+  // Calls from this Worker only. A visitor's request always keeps its own host.
+  async internal(url,request){
+    if(url.pathname==="/feed"){
+      if(!this.feed || Date.now()-this.feed.at>60000){
+        this.feed={at:Date.now(),data:collectFeed([...siteGames],async(game,level)=>{
+          const name="/v1/board/"+game+"/"+level;
+          return (await this.env.ARCADE.get(this.env.ARCADE.idFromName(name)).fetch(new Request(inside+name))).json();
+        })};
+        this.feed.data.catch(()=>{this.feed=null});
+      }
+      return response(await this.feed.data);
+    }
+    if(url.pathname.startsWith("/v1/board/")){
+      this.board??=table(this.ctx.storage.sql);
+      return response(digest(this.ctx.storage.sql));
+    }
+    this.friends??=friendList(this.ctx.storage.sql,url.pathname.slice("/friends/".length));
+    const result=friendCall(this.friends,await request.json());
+    return result?response(result):error("Unknown request");
+  }
   async fetch(request){
-    const course=matchCourse(new URL(request.url).pathname,games,levels);
+    const url=new URL(request.url);
+    if(url.origin===inside)return this.internal(url,request);
+    const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const {kind,game,difficulty}=course;
     if(kind==="race")return this.match.join(game,difficulty);

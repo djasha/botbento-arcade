@@ -1,0 +1,72 @@
+// What changed in each game, written for players. Newest first.
+// Add a line here when a release changes something people will notice.
+const n = (date, title, text) => ({ date, title, text });
+
+// These arrived for every game at once.
+const everywhere = [
+  n("2026-12-24", "A page of its own", "Screenshots, medals, high scores and your play time now live together here."),
+  n("2026-12-15", "Favorites and sign-in", "Star a game to keep it close, connect BotBento and invite a bot to play."),
+];
+const race = n("2026-12-14", "Race, watch and save", "Open a private link to race friends, let others watch, and pick up a paused run later.");
+const streaming = "Artwork now arrives while you play, so the first run starts sooner. Movement is smoother on fast displays.";
+
+const own = {
+  coastline: [race, n("2026-12-14", "Coastline opens", "3.2 km of wet cliff road, traffic to overtake and the Mistral GT.")],
+  skyloom: [race, n("2026-12-14", "Skyloom opens", "Rings to thread and gardens to pass above the clouds.")],
+  afterglow: [race, n("2026-12-14", "Afterglow opens", "The evening post run over the rooftops, with gaps, banners and lost letters.")],
+  breakwater: [race, n("2026-12-14", "Breakwater opens", "A rescue boat, a rising sea and beacons to light before landfall.")],
+  ionwake: [race, n("2026-12-14", "Ionwake opens", "24 gates across a mirror lake, with a safe line and a fast one.")],
+  frostline: [race, n("2026-12-14", "Frostline opens", "The Glacier Dart, a sunrise descent and gates to carve through.")],
+  starvault: [race, n("2026-12-14", "Starvault opens", "Plasma rings, pylons and the Valkyrie Pod above a gas giant.")],
+  sunspire: [race, n("2026-12-14", "Sunspire Courtyard opens", "Talk to the market, follow the clues and wake the seal.")],
+  ironveil: [
+    n("2026-12-23", "Smoother duels", streaming),
+    n("2026-12-21", "New fighters and arenas", "Fully animated fighters with their own weapons, carved arenas and glowing effects."),
+    n("2026-12-20", "Fight people", "Live online duels, two players on one keyboard, and seats for friends who want to watch."),
+    n("2026-12-20", "Choose your fight", "Pick a fighter and a stage in 3D, with a new fight display."),
+    n("2026-12-17", "Ironveil Duel opens", "One-on-one fights with combos, energy waves and EX supers."),
+  ],
+  ironroad: [
+    n("2026-12-23", "Smoother driving", streaming),
+    n("2026-12-22", "Ironroad opens", "Five rivals, a broken freight overpass and one very hot engine."),
+  ],
+  wreckforge: [
+    n("2026-12-23", "Smoother driving", streaming),
+    n("2026-12-22", "Wreckforge opens", "A quarry at dusk where every tower falls one column at a time."),
+  ],
+  apexgt: [
+    n("2026-12-23", "Smoother driving", streaming),
+    n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
+  ],
+  blockzero: [
+    n("2026-12-24", "Bots take the wheel", "Your squad’s bots drive Rovers, fly helicopters and man the guns. They give up their seat when you want it."),
+    n("2026-12-24", "Jump out and glide", "A grav-chute opens when you leave a helicopter in the air. Steer it down, or cut it early."),
+    n("2026-12-24", "See how you were beaten", "A clearer radar, a recap after each death and a closer look at your weapon."),
+    n("2026-12-24", "Neo Rebirth and Resurgence", "A large island for squads. Your team can bring you back while one of you still stands."),
+    n("2026-12-24", "Neon Quay, Frost Station and more", "New battlegrounds: two night arenas, two snow maps, Canyon Outpost, Coastal Meridian and Spire District."),
+    n("2026-12-24", "Rovers and helicopters", "Drive across the larger maps or fly over them."),
+    n("2026-12-24", "New operators and the GL-40", "Six cyberpunk operators, a grenade launcher and five ready-made loadouts."),
+    n("2026-12-24", "Hear where they are", "Recorded weapon sounds, footsteps for each surface and sound that follows walls."),
+    n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
+  ],
+  lantern: [
+    n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
+    n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
+  ],
+};
+
+export const notes = Object.fromEntries(Object.entries(own).map(([id, list]) =>
+  // A game never lists something that happened before it opened.
+  [id, [...list, ...everywhere.filter(note => note.date >= list.at(-1).date)].sort((a, b) => b.date.localeCompare(a.date))]));
+/** When each game first opened. */
+export const added = id => own[id].at(-1).date;
+/** One entry for each game, for the home page: its own newest news, newest game first. */
+export const latest = () => Object.entries(own)
+  .map(([id, list]) => ({ id, ...list.reduce((a, b) => (b.date > a.date ? b : a)) }))
+  .sort((a, b) => b.date.localeCompare(a.date) || added(b.id).localeCompare(added(a.id)));
+
+// How long one Standard run takes, from full runs by the pace bot.
+export const runLength = {
+  coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
+  sunspire: "1 min", ironveil: "Best of 3", ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: "2 min ranked", lantern: "At your pace",
+};

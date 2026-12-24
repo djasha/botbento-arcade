@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { playerId } from "../worker/board.js";
+import { collectFeed, digest, friendCall, friendList, friendRequest, validPlay, MAX_FRIENDS, MAX_PLAYS } from "../worker/social.js";
+import { titles } from "../src/catalog.js";
+import { createFriends, inviteCode, inviteLink } from "../src/friends.js";
+
+const games = new Set(titles.map(g => g.id));
+const store = () => { const db = new DatabaseSync(":memory:"); return { exec: (sql, ...v) => db.prepare(sql).all(...v) }; };
+const key = n => n.toString(16).padStart(48, "0");
+const play = { game: "coastline", level: "standard", score: 41230, seconds: 58 };
+
+// One small object for each player, as the Worker keeps them.
+function service() {
+  const people = new Map();
+  const call = async (id, message) => {
+    if (!people.has(id)) people.set(id, friendList(store(), id));
+    return friendCall(people.get(id), message);
+  };
+  return { people, ask: (n, op, extra) => friendRequest({ key: key(n), op, ...extra }, call, games) };
+}
+
+test("the public feed repeats only names, scores and rounded times from the boards", async () => {
+  const db = store();
+  db.exec("CREATE TABLE runs(player TEXT PRIMARY KEY,score INTEGER,recorded INTEGER)");
+  assert.deepEqual(digest(db), { top: null, recent: [], players: 0 });
+  const ids = await Promise.all([1, 2].map(n => playerId(key(n), "coastline/standard")));
+  db.exec("INSERT INTO runs VALUES(?,?,?)", ids[0], 900, 1_800_000_012_345);
+  db.exec("INSERT INTO runs VALUES(?,?,?)", ids[1], 1200, 1_800_000_099_999);
+  const board = digest(db);
+  assert.equal(board.players, 2);
+  assert.equal(board.top.score, 1200);
+  assert.deepEqual(Object.keys(board.recent[0]).sort(), ["at", "name", "score"]);
+  assert.ok(board.recent.every(r => r.at % 60000 === 0));
+  assert.ok(!ids.some(id => JSON.stringify(board).includes(id)));
+
+  const asked = [];
+  const feed = await collectFeed(["coastline", "skyloom", "lantern"], async (game, level) => {
+    asked.push(game + "/" + level);
+    if (game === "skyloom") throw new Error("busy");
+    return game === "coastline" && level !== "relaxed" ? board : digest(db) && { top: null, recent: [], players: 0 };
+  }, 5);
+  assert.equal(asked.length, 7, "Lantern Atlas has one board");
+  assert.equal(feed.at, 5);
+  assert.deepEqual(Object.keys(feed.tops), ["coastline"]);
+  assert.equal(feed.recent.length, 4);
+  assert.ok(feed.recent[0].at >= feed.recent.at(-1).at);
+  assert.deepEqual(feed.recent.map(r => r.first), feed.recent.map(r => r.score === 1200));
+});
+
+test("friends see each other only after an invite is accepted, and either side can end it", async () => {
+  const { ask } = service();
+  assert.deepEqual((await ask(1, "read")).friends, []);
+  assert.equal((await ask(1, "read")).code, null, "Reading must not start sharing");
+  const { code } = await ask(1, "invite");
+  assert.match(code, /^[a-f0-9]{48}$/);
+  assert.equal((await ask(1, "invite")).code, code);
+  const joined = await ask(2, "add", { code });
+  assert.equal(joined.friends.length, 1);
+  assert.equal(joined.added, joined.friends[0].name);
+  assert.equal((await ask(1, "read")).friends.length, 1, "Both sides see the friendship");
+  assert.equal((await ask(3, "read")).friends.length, 0);
+
+  assert.deepEqual(await ask(1, "play", { play }), { saved: true });
+  const [card] = (await ask(2, "read")).friends;
+  assert.deepEqual(Object.keys(card).sort(), ["best", "id", "name", "plays", "seconds"]);
+  assert.equal(card.best.coastline, 41230);
+  assert.equal(card.seconds.coastline, 58);
+  assert.equal(card.plays[0].at % 60000, 0);
+  for (let i = 0; i < 20; i++) await ask(1, "play", { play: { ...play, score: i } });
+  assert.equal((await ask(2, "read")).friends[0].plays.length, MAX_PLAYS);
+  assert.equal((await ask(2, "read")).friends[0].best.coastline, 41230);
+
+  const text = JSON.stringify(await ask(2, "read"));
+  assert.ok(!text.includes(key(1)) && !text.includes(code), "A friend never receives a key or an invite");
+  await ask(2, "remove", { id: card.id });
+  assert.equal((await ask(1, "read")).friends.length, 0);
+  assert.equal((await ask(2, "read")).friends.length, 0);
+});
+
+test("old, own and broken invites are refused, and leaving forgets everything", async () => {
+  const { ask, people } = service();
+  const { code } = await ask(1, "invite");
+  assert.equal((await ask(1, "add", { code })).status, 409);
+  assert.equal((await ask(2, "add", { code: "nope" })).status, 422);
+  assert.equal((await ask(2, "add", { code: code.slice(0, 32) + "0".repeat(16) })).status, 404);
+  const renewed = (await ask(1, "invite", { renew: true })).code;
+  assert.notEqual(renewed, code);
+  assert.equal((await ask(2, "add", { code })).status, 404);
+  await ask(2, "add", { code: renewed });
+  await ask(1, "play", { play });
+  assert.deepEqual((await ask(1, "leave")).friends, []);
+  assert.deepEqual((await ask(2, "read")).friends, []);
+  assert.equal([...people.values()][0].code(), null);
+  assert.deepEqual(await ask(1, "play", { play }), { saved: false }, "Nothing is kept after leaving");
+  assert.equal((await friendRequest({ key: "short", op: "read" }, null, games)).status, 400);
+  assert.equal((await ask(1, "other")).status, 422);
+});
+
+test("a friends list stays bounded and a play must be a possible one", async () => {
+  const { ask } = service();
+  const { code } = await ask(1, "invite");
+  for (let i = 0; i < MAX_FRIENDS; i++) assert.equal((await ask(100 + i, "add", { code })).friends.length, 1);
+  assert.equal((await ask(99, "add", { code })).status, 409);
+  assert.equal((await ask(1, "read")).friends.length, MAX_FRIENDS);
+  assert.ok(validPlay(play, games));
+  for (const bad of [null, {}, { ...play, game: "nope" }, { ...play, level: "easy" }, { ...play, score: -1 }, { ...play, score: 1.5 }, { ...play, seconds: 1e9 }, { ...play, score: "9" }])
+    assert.equal(validPlay(bad, games), false);
+  assert.equal((await ask(1, "play", { play: { ...play, game: "nope" } })).status, 422);
+});
+
+test("the browser shares nothing before an invite, and keeps nicknames to itself", async () => {
+  const kept = new Map(), storage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k) };
+  const sent = [];
+  const load = async (url, init) => { const body = JSON.parse(init.body); sent.push(body); assert.equal(init.credentials, "omit"); return Response.json({ name: "Coral Kite", code: body.op === "leave" ? null : "ab".repeat(24), friends: [{ id: "c".repeat(32), name: "Jade Fox" }] }); };
+  const friends = createFriends({ storage, base: "https://arcade.test", load });
+  assert.equal(await friends.share(play), null);
+  assert.deepEqual(await friends.read(), { name: null, code: null, friends: [] });
+  assert.equal(sent.length, 0, "No request without a friends list");
+  const { code, friends: [friend] } = await friends.invite();
+  assert.equal(inviteCode(new URL(inviteLink(code, "https://arcade.test/")).hash), code);
+  assert.equal(inviteCode("#friend=xyz"), null);
+  await friends.share(play);
+  assert.deepEqual(sent.at(-1).play, play);
+  friends.rename(friend.id, "  Sam  ");
+  assert.equal(friends.nameOf(friend), "Sam");
+  await friends.read();
+  assert.ok(!JSON.stringify(sent).includes("Sam"));
+  await friends.leave();
+  const before = sent.length;
+  await friends.share(play);
+  assert.equal(sent.length, before);
+});

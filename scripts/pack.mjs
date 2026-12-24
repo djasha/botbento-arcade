@@ -9,6 +9,7 @@ import { Box3, Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { compactPage, standalones } from "./standalone.mjs";
+import { shots } from "../src/shots.js";
 export { compactPage };
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
@@ -29,6 +30,7 @@ const required = [
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
   ...ids.flatMap(id => [...(id==="blockzero"?[gameFolder(id)+"/index.js"]:[]), assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp", "public/covers/card/" + id + ".webp"]),
   "public/covers/blockzero-art.webp",
+  ...Object.values(shots).flat().flatMap(s => [s.small, s.large]).map(path => path.replace("./", "public/")),
 ];
 
 export function digest(bytes) {

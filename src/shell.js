@@ -1,0 +1,271 @@
+// What the home page and every game page share: account, favorites, friends,
+// the game finder, the header and quick moves between pages.
+import { points } from "./catalog.js";
+import { $, $$, app, sheet, icon, action, modal, copy, share, toast, reduced, store } from "./ui.js";
+import { accountAction, createAccount } from "./account.js";
+import { createFavorites } from "./favorites.js";
+import { createFriends, inviteCode, inviteLink } from "./friends.js";
+import { arcadeService, autoScoreEnabled, setAutoScore } from "./online.js";
+import { esc } from "./releases.js";
+import { ago, playtime, readHistory } from "./history.js";
+import { gameOf, library, pageLink, playPage, thumb } from "./views.js";
+import { topScore } from "./medals.js";
+
+const levelName = { relaxed: "Relaxed", standard: "Standard", expert: "Expert" };
+export const service = arcadeService(location.origin, import.meta.env.VITE_ARCADE_SERVICE);
+
+let feed;
+/** Scores from the public leaderboards, joined by the Arcade service. */
+export const publicFeed = () => (feed ??= !service ? Promise.resolve(null) :
+  fetch(service + "/v1/feed", { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10000) })
+    .then(r => (r.ok ? r.json() : null)).catch(() => null)
+    .then(data => (Array.isArray(data?.recent) && data.tops ? data : null)));
+
+/** A line in a list. Everything a stranger's browser sent is escaped here. */
+export function row({ id, title, note, value, side = "", mine = false, href, lead }) {
+  const inner = `${lead ?? thumb(id)}<span><b>${esc(title)}</b><small>${esc(note)}</small></span><span class="value"><b>${esc(value)}</b><small>${side}</small></span>`;
+  return href === null ? `<div class="row${mine ? " mine" : ""}">${inner}</div>` :
+    `<a class="row${mine ? " mine" : ""}" href="${esc(href ?? pageLink(id))}" data-game-link="${esc(id)}">${inner}</a>`;
+}
+const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " min";
+export function runRow(run, who = "") {
+  const g = gameOf(run.game);
+  if (!g) return "";
+  return row({
+    id: run.game, title: g.title, note: [who, run.game === "lantern" ? "" : levelName[run.level], run.seconds ? clock(run.seconds) : ""].filter(Boolean).join(" · ") || g.genre,
+    value: run.score ? points(run.score) : "Finished",
+    side: (run.first ? `<span class="top-run">High score</span> · ` : "") + ago(run.at),
+  });
+}
+export const rows = list => `<div class="rows">${list.join("")}</div>`;
+export const empty = (title, text, button = "") => `<div class="empty"><div><b>${title}</b><p>${text}</p></div>${button}</div>`;
+
+export function openShell({ onAccount, onFriends } = {}) {
+  const storage = store(), ctl = new AbortController(), { signal } = ctl;
+  const favorites = createFavorites(storage), account = createAccount(storage, window, signal);
+  const friends = createFriends({ storage, account });
+  const shell = { storage, favorites, account, friends, signal, toggleFav, scrollTo, manageFriends, inviteFriend, openAccount, connect, face };
+
+  // ---- Favorites ----
+  function toggleFav(key, name) {
+    const version = account.identityVersion(), saved = favorites.toggle(key);
+    paintFavorites();
+    account.syncFavorite(key, saved).then(({ synced }) => {
+      if (version !== account.identityVersion() || saved !== favorites.has(key)) return;
+      if (account.isSignedIn() && !synced) toast("Favorites couldn't sync. Check your connection.");
+      else if (saved) toast(synced ? `Saved ${name} to BotBento favorites` : `Saved ${name} on this device`);
+      else toast(`Removed ${name} from favorites`);
+    });
+  }
+  // Update stars where they are, so focus and pictures stay put.
+  function paintFavorites() {
+    for (const btn of app.querySelectorAll("[data-fav]")) {
+      const saved = favorites.has(btn.dataset.fav);
+      if (btn.classList.contains("saved") === saved) continue;
+      btn.classList.toggle("saved", saved);
+      btn.setAttribute("aria-pressed", String(saved));
+      btn.setAttribute("aria-label", `${saved ? "Remove" : "Save"} ${btn.dataset.favName} ${saved ? "from" : "to"} favorites`);
+      btn.title = saved ? "Remove from favorites" : "Save to favorites";
+      btn.innerHTML = icon(saved ? "starFill" : "star", 18);
+    }
+    shell.onFavorites?.();
+  }
+  shell.paintFavorites = paintFavorites;
+
+  // ---- Account ----
+  let connectNote = "";
+  function face(current, size) {
+    return current.avatarUrl
+      ? `<img class="acct-avatar" width="${size}" height="${size}" style="--size:${size}px" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
+      : `<span class="acct-avatar" style="--size:${size}px" aria-hidden="true">${esc([...current.displayName][0].toUpperCase())}</span>`;
+  }
+  // One press goes straight to BotBento, with no explainer in between.
+  function connect(button) {
+    const label = button.innerHTML;
+    button.setAttribute("aria-busy", "true");
+    button.textContent = "Connecting…";
+    connectNote = "";
+    const settled = accountAction(account, "connect", message => {
+      connectNote = message;
+      if (!$("#account-tile")) toast(message);
+      renderAccount();
+    });
+    // A blocked or embedded connection leaves this page in place.
+    Promise.resolve(settled).finally(() => setTimeout(() => {
+      if (!button.isConnected) return;
+      button.removeAttribute("aria-busy");
+      button.innerHTML = label;
+    }, 2500));
+  }
+  function renderAccount() {
+    const current = account.current();
+    if (current) {
+      connectNote = "";
+      $("#account-slot").innerHTML = `<button type="button" class="button soft account-btn" aria-label="BotBento account, ${esc(current.displayName)}">${face(current, 26)}<span>${esc(current.displayName)}</span></button>`;
+      $(".account-btn").onclick = openAccount;
+    } else if (!$("#account-slot [data-connect]")) {
+      $("#account-slot").innerHTML = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
+    }
+    onAccount?.(current, connectNote);
+  }
+  function openAccount() {
+    const current = account.current();
+    if (!current) return;
+    modal(esc(current.displayName), `<div class="arena">
+      <p class="eyeline">@${esc(current.handle)} · ${current.embedded ? "Connected in BotBento" : current.canSync ? "Connected" : "Signed in on this browser"}</p>
+      <div class="acct-stats"><div><b>${favorites.count()}</b><small>Favorites</small></div><div><b>${current.bots.length}</b><small>Linked bots</small></div><div><b>${current.hasScoreSeed ? "Synced" : "Local"}</b><small>Score ID</small></div></div>
+      <label class="toggle-row"><input type="checkbox" id="auto-score" ${autoScoreEnabled(storage) ? "checked" : ""}> Automatically submit verified best scores</label>
+      <div class="actions"><a class="button bright" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/projects">${action("folder", "My projects")}</a>
+        <a class="button soft" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/?intent=studio">${action("sparkles", "Open Studio")}</a></div>
+      <div class="actions"><button type="button" class="button text" id="sign-out">Sign out</button></div></div>`, "BotBento account");
+    $("#auto-score").onchange = e => toast(setAutoScore(storage, e.target.checked) ? "Scores are saved automatically" : "Automatic scores are paused");
+    $("#sign-out").onclick = () => { account.signOut(); sheet.close(); toast("Signed out. Favorites on this device stay here."); };
+  }
+
+  // ---- Friends ----
+  async function inviteFriend(button) {
+    button?.setAttribute("aria-busy", "true");
+    try {
+      const data = await friends.invite();
+      onFriends?.(data);
+      manageFriends(data);
+    } catch (e) { toast(e.message); } finally { button?.removeAttribute("aria-busy"); }
+  }
+  async function manageFriends(data) {
+    data ??= await friends.read().catch(e => { toast(e.message); return null; });
+    if (!data) return;
+    const link = data.code && inviteLink(data.code, new URL("./", document.baseURI));
+    modal("Friends", `<div class="arena">
+      <p>Friends see your recent games, best scores and play time. They know you as <b>${esc(data.name ?? "")}</b>.</p>
+      ${link ? `<div class="field"><input readonly aria-label="Your invite link" value="${esc(link)}"><button type="button" class="button bright" id="copy-invite">${action("copy", "Copy")}</button>${navigator.share ? `<button type="button" class="round" id="send-invite" aria-label="Send your link" title="Send">${icon("share", 18)}</button>` : ""}</div>` : ""}
+      ${data.friends.length ? `<div class="rows">${data.friends.map(f => `<div class="row" data-friend="${esc(f.id)}"><span class="acct-avatar" style="--size:38px" aria-hidden="true">${esc([...friends.nameOf(f)][0].toUpperCase())}</span>
+        <span><b>${esc(friends.nameOf(f))}</b><small>${playtime(Object.values(f.seconds ?? {}).reduce((a, b) => a + b, 0))} played</small></span>
+        <button type="button" class="link" data-rename>Rename</button><button type="button" class="link" data-remove>Remove</button></div>`).join("")}</div>` : `<p class="fine">Nobody here yet. Send your link to a friend. When they open it, you both appear on each other’s list.</p>`}
+      ${link ? `<div class="actions"><button type="button" class="button text" id="new-link">Make a new link</button><button type="button" class="button text" id="stop-sharing">Stop sharing</button></div>` : ""}</div>`, "BotBento Arcade");
+    const redo = async (work, done) => {
+      try { const next = await work(); if (done) toast(done); onFriends?.(next); if (sheet.open) manageFriends(next); } catch (e) { toast(e.message); }
+    };
+    if ($("#copy-invite")) $("#copy-invite").onclick = () => copy(link, "Link copied. Send it to a friend.");
+    if ($("#send-invite")) $("#send-invite").onclick = () => share(link, "BotBento Arcade", "Add me in BotBento Arcade and we’ll see each other’s scores.");
+    if ($("#new-link")) $("#new-link").onclick = () => redo(() => friends.invite(true), "New link ready. The old one no longer works.");
+    if ($("#stop-sharing")) $("#stop-sharing").onclick = () => redo(async () => { const next = await friends.leave(); sheet.close(); return next; }, "Your friends list is closed");
+    for (const el of $$("[data-friend]")) {
+      const f = data.friends.find(x => x.id === el.dataset.friend);
+      el.querySelector("[data-remove]").onclick = () => redo(() => friends.remove(f.id), "Removed");
+      el.querySelector("[data-rename]").onclick = () => {
+        el.innerHTML = `<form class="field" style="flex:1"><input maxlength="24" aria-label="Name for this friend" value="${esc(friends.nameOf(f))}"><button class="button soft">Save</button></form>`;
+        const form = el.firstElementChild;
+        form.firstElementChild.select();
+        form.onsubmit = e => { e.preventDefault(); friends.rename(f.id, form.firstElementChild.value); onFriends?.(data); manageFriends(data); };
+      };
+    }
+  }
+  function openInvite() {
+    const code = inviteCode(location.hash);
+    if (!code) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    modal("Add a friend", `<div class="arena"><p>You’ll see each other’s recent games, best scores and play time. Names are made up by the Arcade, and you can stop at any time.</p>
+      <div class="actions"><button type="button" class="button bright" id="add-friend">${action("users", "Add friend")}</button><button type="button" class="button text" id="not-now">Not now</button></div></div>`, "Invitation");
+    $("#not-now").onclick = () => sheet.close();
+    $("#add-friend").onclick = async e => {
+      const button = e.currentTarget;
+      button.setAttribute("aria-busy", "true");
+      try { const data = await friends.add(code); sheet.close(); toast(`${data.added} is now your friend`); onFriends?.(data, true); }
+      catch (err) { toast(err.message); button.removeAttribute("aria-busy"); }
+    };
+  }
+
+  // ---- Finder ----
+  function find() {
+    if (sheet.open) return;
+    const played = readHistory(storage).games;
+    const byLast = [...library].sort((a, b) => (played[b.id]?.last ?? 0) - (played[a.id]?.last ?? 0));
+    modal("Find a game", `<div class="finder"><input type="text" id="finder" role="combobox" aria-expanded="true" aria-controls="found" aria-label="Game name or type" placeholder="Name or type" autocomplete="off" spellcheck="false" enterkeyhint="go"><div class="rows" id="found" role="listbox"></div></div>`);
+    const input = $("#finder"), list = $("#found");
+    let at = 0, hits = [];
+    const mark = next => {
+      at = Math.max(0, Math.min(hits.length - 1, next));
+      [...list.children].forEach((el, i) => { el.setAttribute("aria-selected", String(i === at)); if (i === at) { el.scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", el.id); } });
+    };
+    const draw = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      hits = byLast.filter(g => { const text = [g.title, g.genre, g.tagline, g.assetName].join(" ").toLowerCase(); return words.every(w => text.includes(w)); });
+      list.innerHTML = hits.map(g => { const score = topScore(storage, g); return row({ id: g.id, title: g.title, note: g.genre, value: score ? points(score) : "", side: score ? "Your best" : "" }); }).join("") || '<p class="fine" style="padding:14px 10px">No game with that name.</p>';
+      [...list.querySelectorAll("a")].forEach((el, i) => { el.setAttribute("role", "option"); el.id = "hit-" + i; el.tabIndex = -1; });
+      mark(0);
+    };
+    input.oninput = draw;
+    input.onkeydown = e => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); mark(at + (e.key === "ArrowDown" ? 1 : -1)); }
+      if (e.key === "Enter" && hits[at]) { e.preventDefault(); list.children[at].click(); }
+    };
+    draw();
+    input.focus({ preventScroll: true });
+  }
+
+  // ---- Moves between places ----
+  function scrollTo(id, smooth = true) {
+    const target = document.getElementById(id);
+    if (!target) return false;
+    target.scrollIntoView({ block: "start", behavior: smooth && !reduced ? "smooth" : "auto" });
+    return true;
+  }
+  const fetched = new Set();
+  function prefetch(link) {
+    const href = link?.href.split("#")[0];
+    if (!href || fetched.has(href) || navigator.connection?.saveData) return;
+    fetched.add(href);
+    document.head.append(Object.assign(document.createElement("link"), { rel: "prefetch", href }));
+  }
+  for (const type of ["pointerover", "focusin", "touchstart"])
+    document.addEventListener(type, e => prefetch(e.target.closest?.("a[data-game-link],.crumbs a")), { signal, passive: true });
+  document.addEventListener("click", e => {
+    const el = e.target.closest?.("[data-find],[data-connect],[data-fav],a[data-place],a[data-game-link]");
+    if (!el || e.defaultPrevented) return;
+    if ("find" in el.dataset) return find();
+    if ("connect" in el.dataset) return connect(el);
+    if (el.dataset.fav) return toggleFav(el.dataset.fav, el.dataset.favName);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    if (el.dataset.place && scrollTo(el.dataset.place)) { e.preventDefault(); history.replaceState(null, "", "./#" + el.dataset.place); }
+    // The picture that was pressed grows into the cover of the next page.
+    if (el.dataset.gameLink) {
+      const picture = el.closest(".game")?.querySelector("img") ?? (el.closest(".box") && $(".vista"));
+      if (picture) picture.style.viewTransitionName = "cover";
+    }
+  }, { signal });
+  document.addEventListener("pointerover", e => { if (e.target.closest?.("[data-connect]")) void account.canConnect(); }, { signal, passive: true });
+  document.addEventListener("keydown", e => {
+    if (e.target.closest?.("input,textarea,select,[contenteditable]") || e.altKey) return;
+    if ((e.key === "/" && !e.metaKey && !e.ctrlKey) || (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))) { e.preventDefault(); find(); }
+  }, { signal });
+  addEventListener("pageshow", e => {
+    if (!e.persisted) return;
+    for (const img of app.querySelectorAll('img[style*="view-transition-name"]')) img.style.viewTransitionName = "";
+    feed = undefined;
+    shell.refresh?.();
+  }, { signal });
+  addEventListener("hashchange", openInvite, { signal });
+  const top = $(".top"), stick = () => top.classList.toggle("stuck", scrollY > 8);
+  addEventListener("scroll", stick, { signal, passive: true });
+  stick();
+  if (document.querySelectorAll(".tabs,.top nav").length && $("#library")) {
+    const seen = new Map();
+    const spy = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) seen.set(target.id, isIntersecting);
+      const here = ["models", "updates", "library", "activity"].find(id => seen.get(id));
+      for (const a of $$("[data-place]")) a.dataset.place === here ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
+    }, { rootMargin: "-35% 0px -55%" });
+    for (const id of ["activity", "library", "updates", "models"]) spy.observe(document.getElementById(id));
+  }
+
+  shell.start = () => {
+    account.onFavorites((list, connected) => { if (favorites.setAccount(connected ? list : null)) paintFavorites(); });
+    account.listen(renderAccount);
+    renderAccount();
+    paintFavorites();
+    if (account.justConnected()) toast("Connected as " + account.current().displayName);
+    openInvite();
+  };
+  return shell;
+}
+export { playPage };
