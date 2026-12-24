@@ -18,6 +18,7 @@ import { LOOKS } from "./operators.js";
 import { createCoach } from "./coach.js";
 import { maps, hasMap } from "./maps/registry.js";
 import { fileUrl, canStream, gunModel, assets } from "./assets.js";
+import { scheduleStagedWork } from "./transitions.js";
 import { arcadeService } from "../../online.js";
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, REST = { moveX: 0, moveZ: 0, buttons: 0 };
@@ -174,10 +175,16 @@ export function createLive(host) {
     theatre = host.theatre(); const loadout = cleanLoadout(data.loadout);
     const next = createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, rules, swapSides, player: { name: data.name, loadout } }); await warm(next, 0); if (state === "loading") begin(next, 0);
   }
-  /** Shaders and textures of a match are prepared behind the loading screen, so the first frame is a smooth one. */
+  /** Shaders and textures of a match are prepared behind the loading screen in frame-budgeted slices so the first frame never hitches. */
   async function warm(next, id) {
     const p = next.byId(id), first = () => { theatre.attach(next, id, []); theatre.render(1 / 60, { alpha: 1, look: { yaw: p?.yaw ?? 0, pitch: 0 }, mode: "play" }); };
-    demo = null; first(); await theatre.warm(); if (state !== "loading") return; first(); stage.draw(); await painted();
+    demo = null;
+    await scheduleStagedWork([
+      { label: "attach", run: first },
+      { label: "shaders", run: () => theatre.warm() },
+      { label: "draw", run: () => { if (state === "loading") { first(); stage.draw(); } } },
+    ], { budgetMs: 6 });
+    if (state === "loading") await painted();
   }
   function pace(dt) {
     if (state !== "match" || dt < .003 || dt >= .1) return;
@@ -459,7 +466,13 @@ export function createLive(host) {
         if (state!=="loading") {session.close();return;}
         theatre=host.theatre();
       }
-      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
+      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped;
+      session.onconnection = info => {
+        if (net !== session) return;
+        if (info.state === "reconnecting") hud?.said({ name: "Network", text: `Reconnecting (${info.attempt}/${info.maxAttempts})…`, side: "#ffb84a" });
+        else if (info.state === "connected" && info.attempt > 0) hud?.said({ name: "Network", text: "Connection restored", side: "#4fe9da" });
+      };
+      hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
         if (net===session && !end) host.playing?.(status==="connected" && state==="match" && !session.spectate);
       } });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }

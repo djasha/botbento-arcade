@@ -95,9 +95,7 @@ test("the cloud profile accepts the new finishes under the same rules", () => {
   assert.equal(mergeProfile(null, { skins: { 0: "cyber_pulsar" } }), null); assert.ok(mergeProfile(null, { achievements: ACHIEVEMENTS.map(a => a.id) }));
 });
 
-// weapons.js cleans finish ids with /^[a-z]{2,16}$/ and drops these. It belongs to
-// another lane; delete the todo together with that fix.
-test("the new finishes can be equipped and survive saving", { todo: "weapons.js cleanLoadout() must allow /^[a-z_]{2,24}$/" }, () => {
+test("the new finishes can be equipped and survive saving", () => {
   for (const id of Object.keys(NEW)) assert.equal(cleanLoadout({ camos: { bx14: id } }).camos.bx14, id);
   const p = createProfile({ storage: { getItem: () => null, setItem() {} } }); p.change({ loadout: { camos: { bx14: "cyber_pulse" } } }); p.dispose(); assert.equal(p.data.loadout.camos.bx14, "cyber_pulse");
 });

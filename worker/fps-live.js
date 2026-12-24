@@ -90,6 +90,8 @@ export class LiveRoom extends FpsRoom {
   join(c, data) {
     if (!this.world) return super.join(c, data);
     let seat = null;
+    const held = data.type === C2S_ENTER && !data.spectate && this.held(c);
+    if (held) data = { type: wire.MSG_C2S_RESUME, resumeToken: held.token };
     if (data.type === wire.MSG_C2S_RESUME) {
       seat = this.sessions.get(data.resumeToken); if (!seat) return this.disconnect(c.socket, 4001, "Session expired");
       if (seat.socket) this.disconnect(seat.socket, 4002, "Session moved"); this.sessions.delete(seat.token);

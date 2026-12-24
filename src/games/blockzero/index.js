@@ -6,7 +6,8 @@ import { createSimulation, botPolicy } from "./proving.js";
 import { createTheatre } from "./theatre.js";
 import { mapWorld, loadMap } from "./maps/registry.js";
 import { createPost } from "./post.js";
-import { setArtBudget, prepareHero, prepareSkins, filterArt, assets, canStream, fileUrl, loadMapArt, prepareAssets } from "./assets.js";
+import { setArtBudget, prepareHero, prepareSkins, filterArt, assets, canStream, fileUrl, loadMapArt, forgetMapArt, prepareAssets } from "./assets.js";
+import { createVramCache } from "./vram-cache.js";
 import { createSound } from "./audio.js";
 import { createProfile } from "./profile.js";
 import { createHud } from "./hud.js";
@@ -14,7 +15,8 @@ import { createFeed, hitAngle } from "./feed.js";
 import { createLive as startLive } from "./live.js";
 
 export { meta, createSimulation, botPolicy };
-const art = new Map(), shared = { settings: null, sound: null };
+const vram = createVramCache({ maxMaps: 2, maxTextures: 16, onEvict: (kind, id) => kind === "map" && forgetMapArt(id) });
+const shared = { settings: null, sound: null };
 
 const enhanced = preset => preset === "high" || preset === "ultra";
 async function prepareLighting(preset) {
@@ -29,25 +31,29 @@ let hero;
 export function prepareLobby() {
   if (!canStream()) return;
   const saved = savedProfile();
-  if (setArtBudget(saved?.settings?.graphics)) art.clear();
+  if (setArtBudget(saved?.settings?.graphics)) vram.clear();
   hero = prepareHero(saved?.loadout).catch(() => null);
 }
 async function streamMap(id) {
-  if (!canStream() || art.has(id)) return;
-  const level = await loadMapArt(id, mapWorld(id).manifest);
-  art.set(id,level);
+  if (!canStream() || vram.getMap(id)) return;
+  const level = await vram.loadMap(id, () => loadMapArt(id, mapWorld(id).manifest));
+  for (const k of ["scenery", "vista", "clouds"]) {
+    const load = level?.[k];
+    if (load) level[k] = async () => { const a = await load(); vram.addToMap(id, a); return a; };
+  }
 }
 export async function prepare() {
   if (offline()) return;
   const saved = savedProfile();
-  if (setArtBudget(saved?.settings?.graphics)) art.clear();
+  if (setArtBudget(saved?.settings?.graphics)) vram.clear();
   await Promise.all([streamMap("testsite"), prepareAssets(saved?.loadout), prepareLighting(saved?.settings?.graphics)]);
 }
 
 export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
   const map = options.map ?? "testsite", settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
   const high = preset === "auto" ? quality !== "low" : preset !== "low";
-  filterArt(renderer, art.get(map));
+  vram.pinMap(map);
+  filterArt(renderer, vram.getMap(map));
   // Skip the ranked simulation, terrain, shadow atlas and PMREM until play.
   if (options.lobby && hero) {
     let disposed = false;
@@ -71,7 +77,7 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
     return { theatre, dispose() { disposed = true; delete root.dataset.hero; scene.background = null; setDraw(null); } };
   }
   const world = mapWorld(map);
-  const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: art.get(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
+  const stage = { scene, camera, renderer, setDraw: setDraw ?? (() => {}) }, theatre = createTheatre({ stage, world, art: vram.getMap(map) ?? null, pack: assets(), settings, lighting: enhanced(preset) ? shared.lighting : null, high, reducedMotion });
   afterDraw?.(theatre.map.details);
   let mode = "ready", hud = null, feed = null; const voice = shared.sound, audible = options.audible ?? (() => true), root = typeof document !== "undefined" && renderer?.domElement?.closest?.(".stage");
   const sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound: voice ? () => {} : sound, map });
@@ -105,7 +111,7 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
   let current = "testsite", graphics = profile.data.settings.graphics, disposed = false;
   const preload = async id => {
     const {loadout,settings} = profile.data;
-    if (canStream() && setArtBudget(settings.graphics)) art.clear();
+    if (canStream() && setArtBudget(settings.graphics)) vram.clear();
     await Promise.all([loadMap(id,fileUrl).then(()=>streamMap(id)), prepareAssets(loadout),
       prepareLighting(settings.graphics), prepareSkins()]);
   };

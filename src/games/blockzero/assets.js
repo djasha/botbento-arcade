@@ -33,6 +33,10 @@ const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, docu
 export const fileUrl = file;
 const loads = new Map();
 const once = (key, make) => { if (!loads.has(key)) loads.set(key, make().catch(error => { loads.delete(key); throw error; })); return loads.get(key); };
+export function forgetMapArt(id) {
+  for (const k of [...loads.keys()])
+    if (k.startsWith("maps/" + id + "/") || k.startsWith("tex/" + id)) loads.delete(k);
+}
 // Limit decoded texture memory on phones and Low. Cloned glTF materials
 // share image sources, so downsample each source just once before upload.
 let compact = false;

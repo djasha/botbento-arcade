@@ -162,7 +162,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function reward(c,career=false) {
     const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=owns(c.id,profile);
     const pct=a?progress(a,profile.stats):1;
-    const swatch='<canvas aria-hidden="true" class="swatch" width="256" height="64" data-skin="'+c.id+'"></canvas>';
+    const swatch='<canvas aria-hidden="true" class="swatch" width="512" height="128" data-skin="'+c.id+'"></canvas>';
     const detail=a?`<small>${a.note}</small><div class="track"><i class="gain" style="width:${100*pct}%"></i></div>
       <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>"+(c.note??"Standard collection")+"</small>";
     if(career) return `<div>${swatch}<strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
