@@ -1,6 +1,7 @@
 import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { connectLink } from "./account.js";
 import { multiplayerLinks } from "./invite.js";
+import { buildBotDraftUrl } from "./studio-bridge.js";
 import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
@@ -46,16 +47,6 @@ export function inviteBotModal(game, defaults = {}) {
   const account = defaults.account || null;
   const myBots = account?.bots?.() || [];
   let selectedBot = "";
-  const buildAppHref = (prompt) => {
-    const params = new URLSearchParams({
-      project: showcase ? game.id : `arcade-${game.id}`,
-      intent: "bot-play",
-      title: game.title,
-      prompt,
-    });
-    if (selectedBot) params.set("bot", selectedBot);
-    return `https://app.botbento.com/?${params.toString()}`;
-  };
   const botRosterHtml = myBots.length
     ? `<div class="bot-roster"><span class="kicker">Your BotBento bots</span><div class="chip-row" id="my-bots">
         <button type="button" class="pill active" data-bot="">Any bot / group</button>
@@ -91,17 +82,18 @@ export function inviteBotModal(game, defaults = {}) {
   connectLink($("#invite-connect"), account, toast);
   if (defaults.mode && $("#bot-task")) $("#bot-task").value = defaults.mode;
   const refresh = () => {
-    const prompt = buildBotInvitePrompt(game, {
+    const options = {
       mode: $("#bot-task").value,
       bots: ($("#bot-pair")?.value || "tactician,trailblazer").split(","),
       environment: $("#bot-env")?.value ?? defaults.environment,
       record: $("#bot-record") ? $("#bot-record").checked : true,
       targetBot: selectedBot,
       roomUrl: defaults.roomUrl,
-    });
+    };
+    const prompt = buildBotInvitePrompt(game, options);
     $("#bot-msg").textContent = prompt;
     const link = $("#send-bot-app");
-    if (link) link.href = buildAppHref(prompt);
+    if (link) link.href = buildBotDraftUrl(game, options);
     return prompt;
   };
   for (const btn of $$("#my-bots .pill")) {

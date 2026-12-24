@@ -79,6 +79,23 @@ export function buildStudioImportUrl(rawItem, { target = "studio", edition = nul
   return APP_ORIGIN + "/?" + params.toString();
 }
 
+// Only pass choices, never an arbitrary instruction, room invite or repository.
+// A draft carries no authority. The signed-in app resolves the destination.
+export function buildBotDraftUrl(game, options = {}) {
+  const draft = new URLSearchParams({
+    kind: game.isShowcase ? "showcase" : "game",
+    id: game.id,
+    task: options.mode || "play-together",
+  });
+  if (!game.isShowcase) {
+    if (options.bots?.length) draft.set("styles", options.bots.join(","));
+    if (game.id === "sunspire" && options.environment) draft.set("environment", options.environment);
+    if (options.record === true) draft.set("record", "1");
+  }
+  if (options.targetBot) draft.set("bot", options.targetBot);
+  return APP_ORIGIN + "/?intent=bot-play#" + draft.toString();
+}
+
 export function buildChatInviteUrl({ gameId, title, inviteUrl, mode = "race" }) {
   const safeInvite = safeHttps(inviteUrl, ARCADE_BASE);
   if (!safeInvite) throw new TypeError("Invalid invite URL");
