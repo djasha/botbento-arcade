@@ -376,10 +376,30 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "1a38396",
+      "latestSha": "2200a08",
       "commits": [
         {
-          "sha": "1a38396",
+          "sha": "2200a08",
+          "date": "2026-12-24",
+          "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-map9-neorebirth-island'"
+        },
+        {
+          "sha": "ab95d73",
+          "date": "2026-12-24",
+          "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-resurgence-and-cod-achievements'"
+        },
+        {
+          "sha": "1a93ab1",
+          "date": "2026-12-24",
+          "summary": "Add Neo Rebirth island, streamed 2K finishes and 100-player map verification"
+        },
+        {
+          "sha": "7522af3",
+          "date": "2026-12-24",
+          "summary": "Add squad Resurgence BR and queued combat awards to Block Zero"
+        },
+        {
+          "sha": "cd89768",
           "date": "2026-12-24",
           "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-damage-grenades-launcher-loadouts'"
         },
@@ -387,26 +407,6 @@
           "sha": "5b1d6e9",
           "date": "2026-12-24",
           "summary": "Add the Valkyrie GL-40, zone hit markers, grenade warnings and five named loadouts to Block Zero"
-        },
-        {
-          "sha": "cc8026d",
-          "date": "2026-12-24",
-          "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-maps7-8-cyberpunk'"
-        },
-        {
-          "sha": "ec54778",
-          "date": "2026-12-24",
-          "summary": "Add Neon Quay and Chrome Helix night arenas to Block Zero"
-        },
-        {
-          "sha": "514220b",
-          "date": "2026-12-24",
-          "summary": "Wire Wave 6A: 8 Cyberpunk/Prestige skins, resilient 20s reconnect, staged warm-up & multi-map VRAM LRU"
-        },
-        {
-          "sha": "e5f0aa3",
-          "date": "2026-12-24",
-          "summary": "Add eight Block Zero finishes, steadier reconnects and staged screen loading"
         }
       ]
     },
