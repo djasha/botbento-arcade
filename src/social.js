@@ -68,13 +68,14 @@ export function leaderboard(edition, online, best) {
   update("read");
 }
 
-export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null) {
+export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null, party = null) {
   const token = invite || randomId();
   const url = new URL(playLink(edition.game, {...edition,target:0}), document.baseURI);
   url.hash = "race=" + token;
   const isDuel = edition.game.id === "ironveil";
   let socket, timer, started = false, inactive = false, leave, watchUrl, inChat = false;
   let connected = false;
+  if (party) party.signal.addEventListener("abort",stop,{once:true});
   let canPractice = false, withBento = false, companion, scoreTimer;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
   let pvp = false, lockstep = null, pvpWinner = 0;
@@ -112,7 +113,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       <button class="button glass" id="watch-link" disabled>Share watch link</button>
       <button class="button text" id="copy-invite" disabled>Copy race link</button>
     </div>
-    <p class="fine">Anyone with the race link can join before the start. Up to 8 viewers can follow your run. Rooms close after 10 minutes. Posting a score is optional.</p>`, label(edition), () => { leave?.(); if (!started) stop(); });
+    <p class="fine">Anyone with the race link can join before the start. Up to 8 viewers can follow your run. Rooms close after 10 minutes. Posting a score is optional.</p>`, label(edition), () => {
+    leave?.();
+    if (!started) { stop(); if (party && !party.signal.aborted) party.back(); }
+  });
   const status = $("#room-status"), seats = $(".race-seats"), start = $("#start-race");
   const send = $("#invite"), copyButton = $("#copy-invite"), actions = $("#room-actions");
   copyButton.onclick = () => copy(url.href,"Invite link copied");
@@ -134,6 +138,12 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     watchUrl = href;
     if (connected && !inactive && !started) watchButton.disabled = stream.count >= 8;
   }).catch(() => { watchButton.hidden = true; });
+  if (party) {
+    actions.hidden = true;
+    botRow.hidden = true;
+    sheet.classList.add("party-race");
+    sheet.addEventListener("close",()=>sheet.classList.remove("party-race"),{once:true});
+  }
   const emit = message => {
     if (inactive || socket.readyState !== 1) return;
     if (message.type === "view" && socket.bufferedAmount > 65536) return;
@@ -265,6 +275,15 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     botButton.textContent = host !== number ? "Racing" : withBento ? "Remove" : "Add";
     botButton.setAttribute("aria-pressed", String(withBento));
     botButton.setAttribute("aria-label", host !== number ? "Bento is racing" : withBento ? "Remove Bento" : "Add Bento");
+    if (party) {
+      botRow.hidden = true;
+      status.textContent = "Joining your party · " + joined.length + " / " + party.size;
+      if (number === host && joined.length === party.size && !start.disabled) {
+        start.disabled = true;
+        emit({type:"start"});
+      }
+      return;
+    }
     const ready = joined.length > 1 || stream.count > 0 || withBento;
     start.hidden = host !== number || !ready;
     start.disabled = false;
@@ -292,6 +311,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     if (inactive) return;
     stop();
     if (!started) {
+      if (party) { party.failed(); return; }
       status.textContent = "Can’t join. The race may have started or filled up. Close to play locally or start another room.";
       actions.hidden = true;
     } else {
@@ -303,6 +323,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
   try { socket = online.socket(token); }
   catch { disconnect(); return; }
   timer = setTimeout(disconnect,12000);
+  if (party) {
+    const wait = setTimeout(()=>{ if (!inactive && !started && !countdown) disconnect(); }, 30000);
+    party.signal.addEventListener("abort",()=>clearTimeout(wait),{once:true});
+  }
   socket.onclose = socket.onerror = disconnect;
   socket.onmessage = event => {
     if (inactive) return;

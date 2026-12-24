@@ -6,6 +6,7 @@ import { LiveRoom } from "./fps-live.js";
 import { PARTY_PATH, handleFpsParty } from "./fps-party.js";
 export { LiveRoom as FpsRoom, FpsProfile };
 export { FpsDirectory } from "./fps-directory.js";
+import { handleParty, ArcadeParty, partyPath } from "./party.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
 import { collectFeed, digest, friendCall, friendList, friendRequest, inside } from "./social.js";
@@ -32,6 +33,10 @@ export default {
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
     if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames,fetch,ctx,env.ASSETS);
+    if(url.pathname===partyPath) {
+      try { return await handleParty(request,env,siteOrigin,siteGames); }
+      catch { return error("Party unavailable",503); }
+    }
     if(url.pathname.startsWith("/v1/fps/")) {
       // A page may always talk to the server it came from. A proxy may end TLS, so compare the host only.
       const source = origin || (request.method === "GET" && !request.headers.has("Upgrade") ? url.origin : null);
@@ -117,6 +122,7 @@ export class Arena extends DurableObject {
   }
   async fetch(request){
     const url=new URL(request.url);
+    if(url.origin===inside && url.pathname===partyPath)return this.party.fetch(request);
     if(url.origin===inside)return this.internal(url,request);
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
@@ -137,11 +143,21 @@ export class Arena extends DurableObject {
     const result=this.board.submit(player,data.run,game,difficulty);
     return result?response(result):error("Play to the end to submit a score",422);
   }
-  webSocketMessage(socket,message){this.match.receive(socket,message)}
+  get party(){return this.lobby ??= new ArcadeParty(this.ctx,siteGames)}
+  isParty(socket){return this.lobby || (this.group ??= this.ctx.getTags(socket).includes("party"))}
+  webSocketMessage(socket,message){
+    if(this.isParty(socket))return this.party.receive(socket,message);
+    this.match.receive(socket,message)
+  }
   webSocketClose(socket,code){
+    if(this.isParty(socket))return this.party.closed(socket,code);
     try{socket.close(code===1000?1000:1001)}catch{}
     this.match.roster();
   }
-  webSocketError(socket){try{socket.close(1011,"Connection lost")}catch{}this.match.roster()}
-  alarm(){this.match.expire()}
+  webSocketError(socket){if(this.isParty(socket))return this.party.closed(socket);try{socket.close(1011,"Connection lost")}catch{}this.match.roster()}
+  alarm(){
+    if(this.lobby || this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='party'").toArray().length)
+      return this.party.sweep();
+    this.match.expire()
+  }
 }
