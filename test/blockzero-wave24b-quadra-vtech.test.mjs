@@ -68,6 +68,24 @@ const stage=async(sky=null,own=true,shared=true)=>{
 };
 const meshes=root=>{ const out=[]; root.traverse(o=>{ if(o.isMesh) out.push(o); }); return out; };
 
+test("parked car batches the exact resting pose, then releases each wheel when it moves",async()=>{
+  const {v,car,fleet,step}=await stage();
+  const {parked,body,wheels}=car, joints=[body,...wheels];
+  assert.ok(parked.visible && joints.every(j=>!j.visible));
+  car.root.updateMatrixWorld(true);
+  const original=new T.Box3();
+  for (const j of joints) original.union(boxOf(j));
+  const baked=boxOf(parked);
+  for (const side of ["min","max"]) assert.ok(original[side].distanceTo(baked[side])<1e-5);
+  assert.equal(parked.geometry.index.count,joints.reduce((sum,j)=>sum+j.children[0].geometry.index.count,0));
+  v.roll=.1; step(); assert.ok(!parked.visible && joints.every(j=>j.visible));
+  v.roll=0; step(); assert.ok(parked.visible);
+  v.speed=5; step(); v.speed=0; step();
+  assert.ok(!parked.visible && joints.every(j=>j.visible),"keep the wheels at their last angle");
+  let freed=0; parked.geometry.addEventListener("dispose",()=>freed++);
+  fleet.dispose(); assert.equal(freed,1);
+});
+
 test("tyre and rim of all four wheels spin as one about the hub, and only the front ones steer",async()=>{
   const {v,car,fleet,step}=await stage();
   assert.deepEqual(car.wheels.map(w=>w.name),WHEELS);
