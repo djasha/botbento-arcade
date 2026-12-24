@@ -600,7 +600,7 @@ export function createLive(host) {
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }
-  async function connect({ mode, map, room, team, rally = false, ...options }) {
+  async function connect({ mode, map, room, team, rally = false, waitForParty, ...options }) {
     if (state === "loading") return; const was = state; let make;
     try { make = options.managed ? (await Object.values(import.meta.glob("./directory-match.js"))[0]()).createDirectorySession : host.netplay ?? await netplay(); }
     catch (error) { rallying = false; console.warn(error); if (state === was) failed("Could not load multiplayer. Check your connection and try again."); return; }
@@ -612,6 +612,18 @@ export function createLive(host) {
     state = "loading"; lobby.load({ map, mode, online: true }); sound?.resume(); await painted();
     try {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
+      // Don't open the match socket or start its clock while a friend is
+      // downloading the world. Prepare a local frame before reporting ready.
+      if (waitForParty) {
+        if (state !== "loading") return;
+        const scene = createMatch({ world: theatre.world, mode, seed: 1, difficulty: "standard",
+          player: { name: data.name, loadout: cleanLoadout(data.loadout) } });
+        await warm(scene, 0);
+        if (state !== "loading") return;
+        const launch = await waitForParty();
+        if (!launch || state !== "loading") return;
+        room = launch.room;
+      }
       if (!host.netplay || options.managed) {
         if (!browser) await servers({background:true});
         if (browser) options.access=await browser.access(room || "quick");
@@ -636,7 +648,7 @@ export function createLive(host) {
       hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
         if (net===session && !end) host.playing?.(status==="connected" && state==="match" && !session.spectate);
       } });
-    } catch (error) { rallying = false; console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
+    } catch (error) { if (waitForParty && state === "off") return; rallying = false; console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }
   async function netplay() {
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);

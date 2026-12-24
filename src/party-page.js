@@ -114,7 +114,8 @@ export function openParty(firstGame, code, lantern) {
     }catch{ party.failed(); }
   }
   function update(next) {
-    if(!getGame(next.game))return;
+    const game=getGame(next.game);
+    if(!game)return;
     const previous=p;
     p=next;
     status="";
@@ -126,7 +127,15 @@ export function openParty(firstGame, code, lantern) {
       lastRound=p.round;
       unload();
     }
-    if (!previous || previous.game!==p.game) chat?.party(p.game);
+    if (!previous || previous.game!==p.game) {
+      document.title=game.title+" · BotBento Arcade";
+      // Update standalone bookmarks in place. Embedded players keep the
+      // same WebView and pass the new title through the host bridge.
+      if(!embedded && code && base===location.origin && location.pathname!=="/"+p.game+".html") {
+        try{window.history.replaceState(window.history.state,"","/"+p.game+".html#party="+code)}catch{}
+      }
+      chat?.party(p.game);
+    }
     const here=p.seats.find(s=>s.n===p.you);
     if(!here.inRound)unload();
     else if(!current && p.phase==="playing" && !["blockzero","lantern"].includes(p.game)){

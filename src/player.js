@@ -612,14 +612,17 @@ export async function run(edition, entry = {mode:"menu"}){
     buildGame({lobby});
     $("#arena").onclick=openArena;
     if(party){
+      if(lobby) {
+        observer.observe(canvas);
+        openLive();
+        await live.connect({mode:"tdm",map:"testsite",waitForParty:party.loaded});
+        if(!disposed&&!live.session)party.failed();
+        return;
+      }
       const launch=await party.loaded();
       if(disposed||!launch)return;
       observer.observe(canvas);
-      if(lobby) {
-        openLive();
-        await live.connect({mode:"tdm",map:"testsite",room:launch.room});
-        if(!disposed&&!live.session)party.failed();
-      } else if(online) {
+      if(online) {
         game.reset();
         showIntro();
         await openRoom(launch.room);
