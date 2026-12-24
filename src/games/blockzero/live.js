@@ -173,6 +173,20 @@ export function createLive(host) {
   const list = maps().map(({preview: file, ...m}) => ({...m, file, preview: null}));
   function mountLobby() {
     if (lobby) return;
+    let pendingHero;
+    function reveal(force=false) {
+      if (!pendingHero || state!=="lobby") return;
+      // Solo browsing can use the cover. Never defer a loadout, operator or squad.
+      if (!force && pendingHero.cover && (!currentPreview || (currentPreview.hero && !currentPreview.squad?.length))) return;
+      const initial=pendingHero;
+      pendingHero=null;
+      initial.showHero().then(ready=>{
+        if (!ready || state!=="lobby" || initial!==host.theatre()) return;
+        backdrop();
+        preview.show(currentPreview);
+        painted().then(()=>{if (state==="lobby") host.preload?.();});
+      });
+    }
     lobby = createLobby(root, { profile: data, portable: !canStream(), maps: list, looks: LOOKS, label, on: {
       play: start, resume, voice, account, stick:(x,y)=>preview?.stick(x,y),
       device:(next,family)=>input?.active(next,true,family), frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
@@ -188,10 +202,11 @@ export function createLive(host) {
         if (action==="invite") return browser?.invite(status=>lobby.update({status}));
         browser?.[action]();
         if (action === "watch") lobby.update({ status: "Spectator link copied" });
-      }, preview: p => { currentPreview = p; preview?.show(p); },
+      }, preview: p => { currentPreview = p; preview?.show(p); reveal(); },
       change(_,equipment) {
         profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look,presets:data.presets,slot:data.slot});
         applySettings(); party.update();
+        if (settings().graphics!=="auto") reveal(true);
         if (!equipment || !match || net?.spectate) return;
         const look=Number(data.look)||0,p=me();
         if (net) net.loadout(data.loadout,look);
@@ -203,13 +218,8 @@ export function createLive(host) {
     if (canStream()) painted().then(() => {
       if (!lobby) return;
       if (state === "lobby" && theatre.lobby) {
-        const initial = theatre;
-        initial.showHero().then(ready => {
-          if (!ready || state !== "lobby" || initial !== host.theatre()) return;
-          backdrop();
-          preview.show(currentPreview);
-          painted().then(() => { if (state === "lobby") host.preload?.(); });
-        });
+        pendingHero=theatre;
+        reveal();
       }
       for (const m of list) {
         if (!m.file) continue;

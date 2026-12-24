@@ -17,6 +17,21 @@ import { createWorldView, lightRig } from "../src/games/blockzero/world.js";
 import { dressLevel, dressingPlan, instanceDressing } from "../src/games/blockzero/dressing.js";
 import { bloomLevels, createPost } from "../src/games/blockzero/post.js";
 
+test("only automatic software rendering defers the solo home preview",async()=>{
+  const { useLobbyCover }=await import("../src/games/blockzero/index.js");
+  const gpu=name=>({ getContext:()=>({
+    getExtension:key=>key==="WEBGL_debug_renderer_info" && { UNMASKED_RENDERER_WEBGL:1 },
+    getParameter:key=>key===1?name:null
+  }) });
+  for (const name of ["ANGLE (Google, Vulkan SwiftShader Device (Subzero))","llvmpipe (LLVM 17.0)","Microsoft Basic Render Driver"]) {
+    assert.equal(useLobbyCover(gpu(name),"auto"),true);
+    assert.equal(useLobbyCover(gpu(name),"high"),false);
+  }
+  assert.equal(useLobbyCover(gpu("Apple M2 Pro"),"auto"),false);
+  assert.equal(useLobbyCover({getContext:()=>({getExtension:()=>null})},"auto"),false);
+  assert.equal(useLobbyCover({getContext:()=>{throw Error("unavailable");}},"auto"),false);
+});
+
 const collect = (() => { setFlagsFromString("--expose-gc"); return runInNewContext("gc"); })();
 const at = path => new URL("../public/blockzero/" + path, import.meta.url);
 const median = list => [...list].sort((a, b) => a - b)[list.length >> 1];
