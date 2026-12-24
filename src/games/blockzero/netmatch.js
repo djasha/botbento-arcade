@@ -1,3 +1,4 @@
+import { round } from "./ballistics.js";
 import { mapWorld } from "./maps/registry.js";
 // An online match, seen from one player. The own operator moves and shoots at
 // once through the normal simulation; the server repeats the same commands and
@@ -5,17 +6,17 @@ import { mapWorld } from "./maps/registry.js";
 // is shown a moment in the past, between two server frames. To the rest of the
 // game this looks like a local match: step(), drain(), list, score, frags.
 import { createMatch, TICK, wrap, STREAKS } from "./sim.js";
-import { FRAG, MELEE, cleanLoadout } from "./weapons.js";
+import { FRAG, MELEE, WEAPONS, cleanLoadout } from "./weapons.js";
 import { BIT, ENTITY, STRIDE, encodeCommands, quantise, readState, sameState, writeState } from "./netcode.js";
 import { createLink } from "./netlink.js";
 
 const RING = 512, KEEP = 80, RATE = 1 / (TICK * 1000), SLIDE_TIME = .8, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // The own operator already showed these; the copy from the server is dropped.
-const MINE = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "jump", "land", "slide", "mantle", "activate", "slash", "mannequin"]);
+const MINE = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "launch", "jump", "land", "slide", "mantle", "activate", "slash", "mannequin"]);
 // Shown together with the operator they belong to, a moment later. All others at once.
-const LATER = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "jump", "land", "slide", "mantle", "slash", "spawn"]);
+const LATER = new Set(["fire", "reload", "swap", "throw", "melee", "toss", "launch", "jump", "land", "slide", "mantle", "slash", "spawn"]);
 // Only the server decides these.
-const SERVER = new Set(["explode", "orbital", "spawn", "score", "hit", "kill", "streak"]);
+const SERVER = new Set(["explode", "flash", "smoke", "orbital", "spawn", "score", "hit", "kill", "streak"]);
 /** What the room may know about a loadout: the two guns that are carried. */
 const carried = value => { const l = cleanLoadout(value), pick = from => Object.fromEntries([l.primary, l.secondary].map(id => [id, from?.[id]])); return { primary: l.primary, secondary: l.secondary, builds: pick(l.builds), camos: pick(l.camos) }; };
 
@@ -74,7 +75,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
       case "spawn": return;
       case "streak": me.banked[e.index]++; break;
       case "mannequin": if (!e.body && match.mannequins[e.index]) match.mannequins[e.index].head = false; break;
-      case "explode": { let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
+      case "explode": case "flash": case "smoke": { let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner && f.kind === e.kind ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
       case "activate": { const g = ghosts.get(e.id); (e.at ?? []).forEach(([x, z], k) => match.strikes.push({ owner: e.id, x, z, fuse: 1.7 + k * .42 })); if (g && e.streak === "uav") g.uav = STREAKS[0].seconds; break; }
       case "kill": down(e.target === id ? me : ghosts.get(e.target), e); break;
       case "end": match.finished = true; match.winner = e.winner; break;
@@ -137,7 +138,8 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     else if (e.type === "reload") { if (e.phase === "start") { g.reloading = true; g.reload = g.reloadFor = e.seconds; } else if (e.phase !== "shell") g.reloading = false; }
     else if (e.type === "throw") g.throwing = FRAG.throwTime; else if (e.type === "melee") g.melee = MELEE.time; else if (e.type === "mantle") g.mantle = g.mantleFor = e.seconds;
     else if (e.type === "swap") g.swap = e.seconds;
-    else if (e.type === "toss") { const [x, y, z, vx, vy, vz] = e.frag; match.frags.push({ id: e.id * 1000 + match.tick % 1000, owner: e.id, x, y, z, vx, vy, vz, fuse: FRAG.fuse, spin: Math.random() * 6, rest: false }); }
+    else if (e.type === "launch") { const [x, y, z, vx, vy, vz] = e.frag, spec = WEAPONS[e.kind]?.launcher; if (!spec) return; match.frags.push({ ...round(e.kind, spec, x, y, z, 0, 0, 0), vx, vy, vz, id: e.id * 1000 + match.tick % 1000, owner: e.id }); }
+    else if (e.type === "toss") { const [x, y, z, vx, vy, vz] = e.frag; match.frags.push({ utility: e.utility, id: e.id * 1000 + match.tick % 1000, owner: e.id, x, y, z, vx, vy, vz, fuse: FRAG.fuse, spin: Math.random() * 6, rest: false }); }
     push(e);
   }
   const less = (g, k) => { g[k] = Math.max(0, g[k] - TICK); };

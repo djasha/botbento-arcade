@@ -5,13 +5,16 @@ import { matchTerms } from "./rules.js";
 import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
-import { TICK_RATE, EVENTS as E, FLAGS as F, hitZoneName, OPERATORS } from "../../../worker/fps-protocol.js";
+import { TICK_RATE, EVENTS as E, FLAGS as F, BLAST, hitZoneName, OPERATORS } from "../../../worker/fps-protocol.js";
 import { createMatch, STAND, CROUCH, SLIDE, TICK } from "./sim.js";
-import { GUNS, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
+import { WEAPONS, wireId, gunAt, cleanLoadout, packBuild, unpackBuild } from "./weapons.js";
+import { round } from "./ballistics.js";
+
+const FLIGHT = .7, LOB = 1.5; // seconds a thrown grenade is shown in the air, and how high it arcs
 
 function build(loadout, operatorId) {
   const { primary, secondary, builds } = cleanLoadout(loadout);
-  return { primary: GUNS.indexOf(primary), secondary: GUNS.indexOf(secondary),
+  return { primary: wireId(primary), secondary: wireId(secondary),
     attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]), operatorId };
 }
 
@@ -43,10 +46,10 @@ export function createDirectorySession({ world, profile, ...options }) {
     function event(e) {
       const p = match.byId(e.actor), t = match.byId(e.target);
       const zone = hitZoneName(e.zone);
-      const weapon = p?.guns[p.gun]?.id ?? "frag";
+      const weapon = e.blast === BLAST.gl40 ? "gl40" : e.blast === BLAST.frag ? "frag" : p?.guns[p.gun]?.id ?? "frag";
       if (e.event === E.ROSTER_UPDATE) roster(e.roster);
       if (e.event===E.LOADOUT) {
-        const primary=GUNS[e.target], secondary=GUNS[e.seq&255];
+        const primary=gunAt(e.target), secondary=gunAt(e.seq&255);
         if (!primary || !secondary) return;
         const kit={primary,secondary,builds:{[primary]:unpackBuild(primary,e.value),[secondary]:unpackBuild(secondary,(e.seq>>>8)&4095)},
           camos:e.actor===player?profile.loadout.camos:{}};
@@ -71,9 +74,11 @@ export function createDirectorySession({ world, profile, ...options }) {
           self: !p || p === t, streak: (p?.streak ?? 0) + 1 });
         if (p && p !== t) match.events.push({ type: "score", id: p.id, points: e.value ? 125 : 100, reason: e.value ? "Headshot" : "Elimination" });
       }
+      if (e.event === E.PROJECTILE) projectile(e, p);
       if ([E.FRAG_EXPLODE, E.FLASH_DETONATE, E.SMOKE_DEPLOY].includes(e.event)) {
         match.events.push({ type: e.event === E.FRAG_EXPLODE ? "explode" : e.event === E.FLASH_DETONATE ? "flash" : "smoke",
-          owner: e.actor, x: e.x, y: e.y, z: e.z });
+          owner: e.actor, x: e.x, y: e.y, z: e.z, kind: e.event === E.FRAG_EXPLODE && e.target === BLAST.gl40 ? "gl40" : undefined, duration: e.event === E.SMOKE_DEPLOY ? e.duration : undefined });
+        spent(e);
       }
       if (e.event === E.ABILITY_EVENT) match.events.push({ ...e, type: "ability", id: e.actor, name: OPERATORS[e.operatorId]?.ability });
       if (e.event === E.MATCH_END) {
@@ -81,6 +86,41 @@ export function createDirectorySession({ world, profile, ...options }) {
         match.winner = match.rules.teams ? e.actor - 1 : e.actor;
         match.events.push({ type: "end", winner: match.winner });
       }
+    }
+    // The room owns every round and grenade. These are only what they look like.
+    function projectile(e, p) {
+      if (e.target === BLAST.gl40) {
+        // My own round is already flying: it left the barrel when I pulled the trigger.
+        if (e.actor === player && !session.spectate) return;
+        match.frags.push({ ...round("gl40", WEAPONS.gl40.launcher, e.x, e.y, e.z, 0, 0, 0), vx: e.vx, vy: e.vy, vz: e.vz, id: e.seq, owner: e.actor });
+        match.events.push({ type: "launch", id: e.actor, kind: "gl40", frag: [e.x, e.y, e.z, e.vx, e.vy, e.vz] });
+        return;
+      }
+      const from = p ? { x: p.x, y: p.y + p.height - .2, z: p.z } : e;
+      match.frags.push({ utility: ["frag", "flash", "smoke"][e.target], id: e.seq, owner: e.actor, x: from.x, y: from.y, z: from.z, vx: 0, vy: 0, vz: 0,
+        fuse: e.value / TICK_RATE, age: 0, rest: false, glide: { x: from.x, y: from.y, z: from.z, tx: e.x, ty: world.collision.ground(e.x, e.y, e.z, .1, .2, false), tz: e.z } });
+      const g = match.frags.at(-1).glide; if (!Number.isFinite(g.ty)) g.ty = e.y;
+    }
+    function glide() {
+      for (const f of match.frags) {
+        const g = f.glide; if (!g || f.rest) continue;
+        f.age = Math.min(FLIGHT, f.age + TICK);
+        const k = f.age / FLIGHT, y = g.ty + .07;
+        f.vx = (g.tx - g.x) / FLIGHT; f.vz = (g.tz - g.z) / FLIGHT; f.vy = (y - g.y + LOB * 4 * (1 - 2 * k)) / FLIGHT;
+        f.x = g.x + (g.tx - g.x) * k; f.z = g.z + (g.tz - g.z) * k; f.y = g.y + (y - g.y) * k + LOB * 4 * k * (1 - k);
+        if (k < 1) continue;
+        f.rest = true; f.vx = f.vy = f.vz = 0;
+        match.events.push({ type: "clink", x: f.x, y: f.y, z: f.z, force: .7, nx: 0, ny: 1, nz: 0 });
+      }
+    }
+    function spent(e) {
+      const kind = e.event === E.FLASH_DETONATE ? "flash" : e.event === E.SMOKE_DEPLOY ? "smoke" : e.target === BLAST.gl40 ? "gl40" : "frag";
+      let n = -1, low = kind === "gl40" ? Infinity : 9;
+      match.frags.forEach((f, i) => {
+        const d = f.owner === e.actor && (f.kind ?? f.utility) === kind ? ((f.glide?.tx ?? f.x) - e.x) ** 2 + ((f.glide?.tz ?? f.z) - e.z) ** 2 : Infinity;
+        if (d < low) { low = d; n = i; }
+      });
+      if (n >= 0) match.frags.splice(n, 1);
     }
     function roster(rows) {
       names.clear();
@@ -98,7 +138,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         const mine = row.id === player;
         if (!p) {
           p = match.combatant(row.id, { name: names.get(row.id), team: row.team - 1, bot: !!(row.flags & F.isBot),
-            loadout: kits.get(row.id) ?? (mine ? profile.loadout : { primary: GUNS[row.weapon] }) });
+            loadout: kits.get(row.id) ?? (mine ? profile.loadout : { primary: gunAt(row.weapon) }) });
           p.remote = !mine;
         }
         p.bot = !!(row.flags & F.isBot);
@@ -117,7 +157,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         }
         p.alive = alive; p.hp = row.hp; p.kills = row.kills; p.deaths = row.deaths;
         p.streak = row.streak; p.score = row.kills * 100; p.ping = row.flags & F.uav ? .2 : 0;
-        if (!mine && row.weapon !== 4 && GUNS[row.weapon] && GUNS[row.weapon] !== p.guns[0].id) match.arm(p, { primary: GUNS[row.weapon] });
+        if (!mine && row.weapon !== 4 && gunAt(row.weapon) && gunAt(row.weapon) !== p.guns[0].id) match.arm(p, { primary: gunAt(row.weapon) });
         const slot = +(row.weapon === 4);
         if (!mine) { p.gun = slot; p.knife=row.weapon===15; }
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
@@ -161,12 +201,19 @@ export function createDirectorySession({ world, profile, ...options }) {
           buttons:me.knife?(cmd.buttons&~3)|(cmd.buttons&1?128:0):cmd.buttons},prediction,phase===0);
       } else delete commands[player];
       match.step(commands);
-      match.frags.length = 0;
+      // The view match also throws my grenade. The room's own one replaces it.
+      for (let i = match.frags.length - 1; i >= 0; i--) if (!match.frags[i].kind && !match.frags[i].glide) match.frags.splice(i, 1);
+      glide();
       if (me?.alive && cmd) {
+        let ray;
         for (let i = before; i < match.events.length; i++) {
           const e = match.events[i];
+          if (e.type === "launch" && e.id === player) {
+            const [,,, x, y, z] = e.frag, v = Math.hypot(x, y, z);
+            ray = { dx: x / v, dy: y / v, dz: z / v };
+          }
           if (e.type === "fire" && e.id === player) {
-            const ray = e.rays[0];
+            ray = e.rays[0] ?? ray;
             link.shoot({ ox: e.ox, oy: e.oy, oz: e.oz, dx: ray.dx, dy: ray.dy, dz: ray.dz });
           }
         }
@@ -193,7 +240,7 @@ export function createDirectorySession({ world, profile, ...options }) {
           const a=match.aimOf(p),hit=world.collision.raycast(a.x,a.y,a.z,a.dx,a.dy,a.dz,150),d=hit?.t??150;
           const ray={...a,...hit,kind:hit?"wall":"sky",t:d,x:a.x+d*a.dx,y:a.y+d*a.dy,z:a.z+d*a.dz};
           match.events.push({ type: "fire", id: p.id, weapon: p.guns[p.gun].id, ox: p.x, oy: p.y+p.height-.17,
-            oz: p.z, rays: [ray], quiet:p.guns[p.gun].stats.quiet, shot: 0, ads: p.ads, mag: row.ammo });
+            oz: p.z, rays: p.guns[p.gun].stats.launcher ? [] : [ray], quiet:p.guns[p.gun].stats.quiet, shot: 0, ads: p.ads, mag: row.ammo });
         }
         p.firing = row.flags & F.firing ? .08 : 0;
       }

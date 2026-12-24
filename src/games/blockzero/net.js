@@ -1,7 +1,7 @@
 import { readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
 import { FINAL, MAX_ATTEMPTS, createLineMonitor, retryDelay } from "./netlink.js";
-import { FpsRoom, maps, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
+import { FpsRoom, maps, weapons, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
 
 const DT=1000/wire.TICK_RATE, INTERPOLATION=80, HISTORY=16, PENDING=128;
 const noop=()=>{};
@@ -257,6 +257,8 @@ export function createFpsNetClient({
       dx:ray.dx,dy:ray.dy,dz:ray.dz,seq,weaponSlot:input.weaponSlot,renderTick:ray.renderTick??renderTick};
     wire.writeShot(shotView,shot);
     socket.send(shotView.buffer);
+    // A launched round takes its time. Only the room knows whom it meets.
+    if (weapons[shot.weaponSlot]?.launcher) return seq;
     const {ox,oy,oz,dx,dy,dz}=shot;
     let best=wallDistance(collision,ox,oy,oz,dx,dy,dz),target,head;
     const hit={};

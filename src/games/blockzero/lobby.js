@@ -1,6 +1,7 @@
 import { inviteFpsChat } from "../../invite.js";
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
+import { connectionText, slotAction, slotBar } from "./loadouts.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { owns, resetSettings } from "./profile.js";
 import { privacyFields } from "./privacy.js";
@@ -44,7 +45,7 @@ const TIPS = [
   "The olive, watermelon and tatreez finishes are earned with achievements. See Career.", "Crouch behind cover: your hitbox drops with your view.",
 ];
 const metrics = [
-  ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Aim time",w=>w.ads*1000,420,"ms",true],
+  ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Shell speed",w=>w.launcher?.speed,45," m/s"],["Aim time",w=>w.ads*1000,420,"ms",true],
   ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
 ];
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
@@ -88,12 +89,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       changed();
     }
   });
-  let inspected=null;
+  let inspected=null, naming=false, asking=0;
   const explanation="Sync controls, loadouts, default operator, career & quick-join friends";
   function accountPill() {
     const u=state.user;
-    const text=u?"@"+esc(u.handle)+" · BotBento Connected · "+esc(state.sync==="Synced"?"Cloud Synced":state.sync||"Local"):"Guest · Connect BotBento Account";
-    return btn(u?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection",`title="${explanation}"`);
+    const text=esc(connectionText(state));
+    return btn(u?"account":"connect",`<b>${u?"●":"+"}</b><span>${text}</span>`,"connection"+(u&&state.sync==="Synced"?" synced":""),`title="${explanation}"`);
   }
   function privacyPanel() {
     const u=state.user;
@@ -184,23 +185,25 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       const group=category||WEAPONS[id].class;
       tools=tabs("pane",["guns","parts","finishes"],pane);
       if(pane==="guns") {
-        tools+='<div class="tabs">'+Object.keys(CLASSES).filter(k=>k!=="side").map(k=>
+        if(slot==="primary") tools+='<div class="tabs">'+Object.keys(CLASSES).filter(k=>k!=="side").map(k=>
           btn("class:"+k,CLASSES[k].short,"",`title="${CLASSES[k].name}" aria-pressed="${group===k}"`)).join("")+'</div>';
         tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
       } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
       else tools+=SLOTS.map(key=>attachmentCard(id,key,build)).join("");
       const base=tune(id), current=tune(id,build);
       const pellets=current.pellets;
-      stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper body",current.damage],["Lower body",current.lower]].map(([name,value])=>{
+      const shell=current.launcher;
+      stats=shell?`<div class="damage"><span>${current.rpm} RPM<br>40 mm high explosive</span>${[["Direct hit",shell.direct,"1 shot to kill"],["Blast",shell.damage+"–"+shell.edge,"centre to edge"],["Radius",shell.radius+" m","walls stop it"]].map(([name,value,note])=>
+        `<span class="zone-stat"><i style="width:100%"></i>${name} <strong>${value}</strong><br>${note}</span>`).join("")}</div>`:`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper body",current.damage],["Lower body",current.lower]].map(([name,value])=>{
         const shots=Math.ceil(100/(value*pellets));
         return `<span class="zone-stat"><i style="width:${value/current.head*100}%"></i>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
       }).join("")}</div>`;
-      stats+=metrics.map(([name,get,max,unit="",lower])=>{
+      stats+=metrics.filter(([name])=>name!==(shell?"Range":"Shell speed")).map(([name,get,max,unit="",lower])=>{
         const a=get(base),b=get(current); max=Math.max(max,a,b); const start=Math.min(a,b)/max*100;
         return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
       }).join("");
     }
-    return `<section class="smith"><div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
+    return `<section class="smith">${operator?"":slotBar(profile,{account:state,naming,asking:asking>Date.now()})}<div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
       ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
       <div class="display"><div class="model">${operator?framing():""}</div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
   }
@@ -301,6 +304,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const [op,id,option]=action.split(":"), {mode,map,room}=state;
     status(""); binding=null;
     if (action!=="reset:all") confirmUntil=0;
+    const wasNaming=naming;
+    if (naming) keepName();
     switch(op) {
       case "reset":
         if (id==="all" && Date.now()>=confirmUntil) {
@@ -325,6 +330,14 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "inspect": inspected=Number(id); break;
       case "default": profile.look=inspected; changed(true); break;
       case "frame": return on.frame?.({full:2.04,gear:1.105,face:.54}[id]);
+      case "wear": if(slotAction(profile,op,id)) {category=null; changed(true);} break;
+      case "slotSave": slotAction(profile,op); changed(); break;
+      case "slotRename":
+        naming=!wasNaming; render(true); el.querySelector("[data-slot-name]")?.select(); return;
+      case "slotReset":
+        if (Date.now()>asking) {asking=Date.now()+4000; break;}
+        asking=0; slotAction(profile,op); category=null; changed(true); break;
+      case "slotName": break;
       case "studio": slot="operator"; inspected=null; screen="loadout"; break;
       case "account": screen="settings"; group="Account & Privacy"; break;
       case "connect": case "sync": case "disconnect": case "chat": return on.account?.(op);
@@ -363,6 +376,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     }
     if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
   }
+  /** Takes over whatever is typed in the name field. */
+  function keepName() {
+    const field=el.querySelector("[data-slot-name]"); naming=false;
+    if (field) {slotAction(profile,"slotName",field.value); changed();}
+  }
   el.onclick=e=>{
     if(e.target.getAttribute?.("role")==="status" && !window.getSelection()?.toString()) return status("");
     const b=e.target.closest("button");
@@ -373,7 +391,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(key) {
       settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
     } else {
-      if(n.dataset.rule) return;
+      if(n.dataset.rule||n.dataset.slotName!==undefined) return;
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
       state.room=n.value.replace(/[^\w-]/g,""); n.value=state.room; state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
     }
@@ -437,6 +455,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       rebind(e.code); return;
     }
     if (e.target.tagName==="SELECT" && e.key!=="Escape" && e.key!=="Tab") return;
+    if(naming&&e.target.dataset?.slotName!==undefined&&["Enter","Escape"].includes(e.key)) {
+      e.preventDefault(); if(e.key==="Enter") act("slotName"); else {naming=false; render(true);}
+      return;
+    }
     if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
     if(e.key==="Tab") {
       const list=[...controlsRoot().querySelectorAll(controls)],i=list.indexOf(document.activeElement);
@@ -459,7 +481,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function open(name="home") {
     if(!screen) { window.addEventListener("keydown",keyboard,true); raf=requestAnimationFrame(pad); }
-    screen=name; editing=rulesOpen=false;
+    screen=name; editing=rulesOpen=naming=false; asking=0;
     if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
     paused=name==="pause"||name==="respawn"; binding=null;
     el.hidden=false; render();
@@ -467,7 +489,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   function close() {
     window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect();
     clearTimeout(toastTimer); state.status="";
-    screen=null; editing=rulesOpen=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
+    screen=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview();
   }
   function update(patch) {
     if(patch.profile) profile=patch.profile;

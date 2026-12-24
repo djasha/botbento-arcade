@@ -1,6 +1,7 @@
 import { choices, screens } from "./rules.js";
 import { privacyOf, privacyFields } from "./privacy.js";
-import { cleanLoadout, SECONDARIES, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
+import { cleanLoadout, SECONDARIES, WEAPON_ORDER, gunAt, wireId, packBuild, unpackBuild, rankOf } from "./weapons.js";
+import { readSlots, saved, settle, slotTag, slotsFromBuilds, slotsToBuilds, storeSlot } from "./loadouts.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
 
@@ -59,28 +60,22 @@ function clean(value) {
   for (const id in loadout.camos) if (!owns(loadout.camos[id], {stats,achievements})) delete loadout.camos[id];
   return {
     name: label(value?.name) || "Player", look: Number.isInteger(+look) && +look>=0 && +look<8 ? +look : 0,
-    presets:Array.from({length:5},(_,i)=>value?.presets?.[i]?cleanLoadout(value.presets[i]):null),
+    ...readSlots(value,loadout),
     loadout, achievements, xp: count(value?.xp), stats,
     settings: cleanSettings(value?.settings),
   };
 }
 const preferences=[...Object.keys(privacyFields),'screenSize','difficulty','botCount','scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
 export function toRemote(value) {
-  const { name, xp, stats, settings: s, loadout: l, look, achievements } = clean(value);
+  const { name, xp, stats, settings: s, loadout: l, look, achievements, presets, slot } = clean(value);
   const { primary, secondary, builds } = l;
   return {
     displayName: name, operatorId: Number(look) || 0, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
-    achievements, skins:Object.fromEntries(Object.entries(l.camos).map(([id,skin])=>[WEAPON_ORDER.indexOf(id),skin])),
-    builds: [{ primary: WEAPON_ORDER.indexOf(primary), secondary: WEAPON_ORDER.indexOf(secondary),
-      attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) },
-      ...Array.from({length:5},(_,i)=>{
-        if (!value?.presets?.[i]) return null;
-        const l=cleanLoadout(value.presets[i]);
-        return {name:"F"+(i+2),primary:WEAPON_ORDER.indexOf(l.primary),secondary:WEAPON_ORDER.indexOf(l.secondary),
-          attachments:packBuild(l.builds[l.primary]),secondaryAttachments:packBuild(l.builds[l.secondary])};
-      }).filter(Boolean)],
+    achievements, skins:Object.fromEntries(Object.entries(l.camos).map(([id,skin])=>[wireId(id),skin])),
+    builds: [{ primary: wireId(primary), secondary: wireId(secondary),
+      attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }, ...slotsToBuilds(presets)],
     settings: { fov: s.fov, mouse: s.mouse, touch: s.touchScale, gamepad: s.padSens, deadzone: s.deadzone,
-      keybinds: s.keys, graphics: s.graphics, audio: s.master, ...Object.fromEntries(preferences.map(k=>[k,s[k]])) },
+      keybinds: s.keys, graphics: s.graphics, audio: s.master, ...Object.fromEntries(preferences.map(k=>[k,s[k]])), loadoutSlot: slot },
   };
 }
 function counters(data, remote) {
@@ -96,30 +91,28 @@ export function fromRemote(remote, local) {
     keys: s.keybinds, graphics: s.graphics, master: s.audio };
   for (const k of preferences) if (s[k]!==undefined) data.settings[k]=s[k];
   for (const k in r) if (r[k] != null) data.settings[k] = r[k];
-  if (remote?.builds) {
-    data.presets.fill(null);
-    for (const build of remote.builds.slice(1)) if (/^F[2-6]$/.test(build.name))
-      data.presets[+build.name[1]-2]=fromRemote({builds:[build]}).loadout;
-  }
+  if (remote?.builds) data.presets=slotsFromBuilds(remote.builds.slice(1),data.presets);
+  if (Number.isInteger(s.loadoutSlot) && data.presets[s.loadoutSlot]) data.slot=s.loadoutSlot;
   const l = data.loadout;
   data.achievements=[...new Set([...data.achievements,...(remote?.achievements??[])])];
-  for (const [i,skin] of Object.entries(remote?.skins??{})) if (WEAPON_ORDER[i] && owns(skin,data)) l.camos[WEAPON_ORDER[i]]=skin;
+  for (const [i,skin] of Object.entries(remote?.skins??{})) if (gunAt(i) && owns(skin,data)) l.camos[gunAt(i)]=skin;
   for (const slot of ["primary", "secondary"]) {
-    const id = WEAPON_ORDER[b?.[slot]];
+    const id = gunAt(b?.[slot]);
     if (!Number.isInteger(b?.[slot]) || !id) continue;
     const fit = slot === "primary" ? b.attachments : b.secondaryAttachments;
     if ((slot === "secondary") !== SECONDARIES.includes(id)) continue;
     l[slot] = id;
     l.builds[id] = unpackBuild(id, count(fit));
   }
-  return clean(data);
+  // Saves from before the slots say nothing about which one is in hand.
+  return clean(Number.isInteger(s.loadoutSlot) ? data : settle(data, i => remote?.builds?.some(b => slotTag(b?.name) === String(i + 2))));
 }
 
 export function createProfile({ storage, account, sync: client, name } = {}) {
   let storageKey=PROFILE_KEY, stored, timer, pending, disposed = false, revision = 0;
   try { storage ??= globalThis.localStorage; stored = JSON.parse(storage?.getItem(PROFILE_KEY) || "null"); } catch {}
   const data = clean(stored), listeners = new Set();
-  let dirty = stored?.pending === true;
+  let dirty = stored?.pending === true, tidy = saved(data);
   let fallback = label(stored?.name) || label(name) || "Player", signed = "";
   function save() {
     clearTimeout(timer);
@@ -138,7 +131,7 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
       let next;
       try { next=JSON.parse(storage?.getItem(key) || "null"); } catch {}
       Object.assign(data,clean(next));
-      dirty=!!next?.pending; revision++;
+      dirty=!!next?.pending; tidy=saved(data); revision++;
       fallback=label(next?.name) || label(name) || "Player";
     }
     signed = label(user?.displayName);
@@ -146,14 +139,19 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
   }
   identity(account?.current?.() ?? account);
   const unsubscribe = account?.listen?.(identity);
-  function change(patch) {
+  /** Takes an edit. adopt marks one that came from the cloud, which already says what each slot holds. */
+  function change(patch, adopt=false) {
     if (disposed || !patch) return;
     if ("name" in patch) fallback = label(patch.name) || "Player";
     Object.assign(data, clean({ ...data, ...patch, name: signed || fallback,
       stats: { ...data.stats, ...patch.stats }, settings: { ...data.settings, ...patch.settings },
       loadout: { ...data.loadout, ...patch.loadout } }));
-    if (patch.loadout || patch.settings || "name" in patch || "look" in patch) { dirty = true; revision++; }
-    notify();
+    // An edit lands in the active slot at once. Guns that never came from a slot wait for Save.
+    const kit = Boolean(patch.loadout || patch.presets || "slot" in patch);
+    if (!adopt && patch.loadout && tidy && !saved(data)) storeSlot(data);
+    tidy = saved(data);
+    if (kit || patch.settings || "name" in patch || "look" in patch) { dirty = true; revision++; }
+    notify(); if (kit) save();
   }
   function award({ stats, kills, deaths, xp, win, best, streak } = {}) {
     const before = earned(data.stats);
@@ -170,15 +168,15 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
       if (!dirty && (remote?.builds?.length || remote?.displayName !== "Operator" || remote?.xp)) {
         Object.assign(data, fromRemote(remote, data));
         if (!signed && fallback === "Player") fallback = data.name;
-        data.name = signed || fallback;
+        data.name = signed || fallback; tidy = saved(data);
       } else counters(data, remote);
       const patch = toRemote(data), sent = revision;
       // The worker replaces the whole list. Keep other saved presets intact.
       if (Array.isArray(remote?.builds)) {
-        for (const [i,b] of remote.builds.slice(0,12).entries()) {
-          if (i) patch.builds.push(toRemote(fromRemote({ builds: [b] })).builds[0]);
-          if (b?.name) patch.builds[i].name = label(b.name, 32);
-        }
+        const [first,...rest]=remote.builds, others=rest.filter(b=>!slotTag(b?.name)).slice(0,12-patch.builds.length)
+          .map(b=>({...toRemote(fromRemote({ builds: [b] })).builds[0],...(b?.name?{name:label(b.name,80)}:{})}));
+        if (first?.name) patch.builds[0].name=label(first.name,80);
+        patch.builds.splice(1,0,...others);
       }
       notify();
       const result = await client.save(patch);

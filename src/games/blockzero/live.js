@@ -9,6 +9,7 @@ import { TICK, MODES, createMatch, eyeOf, wrap } from "./sim.js";
 import { toRemote, fromRemote } from "./profile.js";
 import { ACHIEVEMENTS, createTally, earned } from "./awards.js";
 import { cleanLoadout } from "./weapons.js";
+import { slotTag } from "./loadouts.js";
 import { createInput, bindings } from "./input.js";
 import { createLobby } from "./lobby.js";
 import { createHud } from "./hud.js";
@@ -106,7 +107,7 @@ export function createLive(host) {
         if (action === "watch") lobby.update({ status: "Spectator link copied" });
       }, preview: p => { currentPreview = p; preview?.show(p); },
       change(_,equipment) {
-        profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look});
+        profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look,presets:data.presets,slot:data.slot});
         applySettings();
         if (!equipment || !match || net?.spectate) return;
         const look=Number(data.look)||0,p=me();
@@ -205,18 +206,18 @@ export function createLive(host) {
     hud ??= createHud(root, { label, touch: coarse(), on: { again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
     if (p) input.spawn(p.knife?2:p.gun);
-    tools=matchTools({hud,match,input,me,net,data,looks:LOOKS,active:()=>state==="match" && !end,
+    tools=matchTools({hud,match,input,me,net,data,account:()=>({user:host.account?.current?.(),sync:syncState}),looks:LOOKS,active:()=>state==="match" && !end,
       reset(){held=REST;latch=0;slot=streak=-1;},
       save(patch){profile.change(patch);applySettings();},
       apply(loadout,look=Number(data.look)||0) {
         const p=me(); if (!p || net?.spectate) return;
-        profile.change({loadout,look});
+        profile.change({loadout,look,presets:data.presets,slot:data.slot});
         if (canStream()) for (const id of [loadout.primary,loadout.secondary]) gunModel(id).catch(()=>{});
         const immediate=p.alive && inSpawn(p,match.time-p.spawned);
         if (net) net.loadout(loadout,look);
         else if (match.equip(p,loadout)) {theatre.outfit?.(p,look);theatre.refresh();}
         else p.nextLook=look;
-        hud.said({name:"Loadout",text:immediate?"Loadout selected":"Equipped on next spawn"});
+        hud.said({name:data.presets[data.slot].name,text:immediate?"Loadout ready":"Equipped on next spawn"});
       },
       gear(i){utility=i;hud.said({name:"Gear",text:["Fragmentation","Flashbang","Smoke"][i]});},
       send(text){if(net) say(text,match.rules.teams);else hud.said({name:"Radio",text});},
@@ -316,7 +317,7 @@ export function createLive(host) {
         const ear = theatre.ear, d = Math.hypot(e.x-ear.x, e.y-ear.y, e.z-ear.z);
         if (d < 18 && theatre.world.collision.clear(ear.x, ear.y, ear.z, e.x,e.y,e.z)) fade = Math.max(fade, 3.7 - d*.17);
       }
-      if (e.type === "hit") { if (e.target === id && e.how !== "fall") hud.event({ type: "damage", angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
+      if (e.type === "hit") { if (e.target === id && e.id !== id && e.how !== "fall") hud.event({ type: "damage", id: e.id, x: e.fx, z: e.fz, angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
       else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
@@ -428,7 +429,7 @@ export function createLive(host) {
           const restored=fromRemote(remote,data);
           if (JSON.stringify(restored)===JSON.stringify(data)) return;
           applying = true;
-          try { profile.change(restored); applySettings(); lobby?.update({profile:data}); publishAchievements(); }
+          try { profile.change(restored,true); applySettings(); lobby?.update({profile:data}); publishAchievements(); }
           finally { applying = false; }
         },
         onJoin: opts => { browser.hide(); return connect({ ...opts, managed: true, team: selectedTeam }); },
@@ -441,7 +442,7 @@ export function createLive(host) {
         if (switched) {applySettings();lobby?.update({profile:data});return;}
         if (applying) return;
         const patch = toRemote(d);
-        patch.builds.push(...browser.sync.profile.builds.slice(1).filter(b=>!/^F[2-6]$/.test(b.name)).slice(0,12-patch.builds.length));
+        patch.builds.push(...browser.sync.profile.builds.slice(1).filter(b=>!slotTag(b.name)).slice(0,12-patch.builds.length));
         browser.sync.save(patch);
       });
     }

@@ -5,6 +5,7 @@ import { finishMaps } from "./finishes.js";
 import { CAMOS } from "./awards.js";
 import { armOf, isPistol } from "./arms.js";
 import { patchMaterial, lightRig } from "./world.js";
+import { launcherModel, launcherExtra } from "./ordnance.js";
 
 // Eye point of each optic above its mount, and where the lens sits.
 const GLASS = { acog:{eye:[0,.04,.05],lens:[0,.04,-.046],size:[.038,.038],round:1}, holo: { eye: [0, .036, -.016], lens: [0, .036, -.022], size: [.040, .036], round: 0 }, reflex: { eye: [0, .040, .046], lens: [0, .040, -.044], size: [.044, .044], round: 1 }, scope: { eye: [0, .0365, .08] } };
@@ -68,7 +69,7 @@ const finishMap = /* glsl */`
   diffuseColor.a = 1.;`;
 
 export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1 } = {}) {
-  const arm = armOf(id), src = pack?.[id], root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
+  const arm = armOf(id), src = pack?.[id] ?? (arm.built ? launcherModel() : null), root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
   const paint = CAMOS.find(c => c.id === camo), pattern = finishMaps(paint,pack?.skins?.image);
   if (pattern) own.push(pattern);
   if (!src) {
@@ -77,9 +78,9 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     own.push(...mats);
   }
   const swap = (m, mesh) => {
-    const tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && m.color.getHex() !== 0x22262a ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
+    const plain = m.userData.bare || m.color.getHex() === 0x22262a, tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && !plain ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
     c.userData.uniforms = { uCamo: { value: new THREE.Vector4(...(paint?.tint ?? [1, 1, 1]), tint ? 1 : 0) }, uGild: { value: paint?.metal ?? 0 } };
-    if (pattern && !m.map && m.color.getHex()!==0x22262a) {
+    if (pattern && !m.map && !plain) {
       c.color.set(0xffffff);c.map=pattern.ink;
       c.metalnessMap=c.roughnessMap=c.bumpMap=pattern.pbr;
       c.metalness=c.roughness=1;c.bumpScale=.00021;
@@ -132,7 +133,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     m.material = cache.get(key); m.frustumCulled = false;
   });
   dress(root);
-  for (const c of [...root.children, ...(root.children[0]?.children ?? [])]) if (["body", "bolt", "irons", "mag", "slide", "native"].includes(c.name)) parts[c.name] = c;
+  for (const c of [...root.children, ...(root.children[0]?.children ?? [])]) if (["body", "bolt", "irons", "mag", "slide", "native", "drum", "barrel"].includes(c.name)) parts[c.name] = c;
   // Socket-space geometry also works when the streamed accessory pack is unavailable.
   function accessory(name) {
     const g=new THREE.Group();
@@ -178,7 +179,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     }
     return g;
   }
-  const mount = (name, at, parent = root) => { const part = kit?.getObjectByName(name); const g = part?part.clone(true):accessory(name); g.position.fromArray(at); parent.add(g); if(part) dress(g); parts[name] = g; return g; };
+  const mount = (name, at, parent = root) => { const made = arm.built && launcherExtra(name), part = !made && kit?.getObjectByName(name); const g = made || (part?part.clone(true):accessory(name)); if (made) made.traverse(m => { if (m.isMesh) { m.frustumCulled = false; own.push(m.geometry); } }); g.position.fromArray(at); parent.add(g); if(part) dress(g); parts[name] = g; return g; };
   const optic = build.optic, scoped = optic === "scope", own_ = scoped && Boolean(s.native); let sight = [...s.iron], relief = .15, lens = null;
   if (parts.native) parts.native.visible = own_ || !kit && scoped;
   if (parts.irons) parts.irons.visible = optic === "iron";
@@ -193,7 +194,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     }
   } else relief = arm.relief ?? .15;
   const muzzle = [...s.muzzle];
-  if (build.muzzle==="brake") { mount("brake",s.muzzle); muzzle[2]-=.059; } else if (build.muzzle === "suppressor") { mount("suppressor", s.muzzle); muzzle[2] -= .134; } else if (build.muzzle === "compensator") { mount("compensator", s.muzzle); muzzle[2] -= .0585; }
+  if (build.muzzle==="brake") { mount("brake",s.muzzle); muzzle[2]-=.059; } else if (build.muzzle === "suppressor") { mount("suppressor", s.muzzle); muzzle[2] -= .134; } else if (build.muzzle === "compensator") { mount("compensator", s.muzzle); muzzle[2] -= .0585; } else if (build.muzzle === "heavy") { mount("heavy", s.muzzle); muzzle[2] -= .062; }
   let left = [...s.left], grip = 0, beam = null;
   if (["foregrip", "angled"].includes(build.underbarrel)) { mount(build.underbarrel, s.under); left = [s.under[0], s.under[1] - (build.underbarrel === "foregrip" ? .055 : .03), s.under[2]]; grip = build.underbarrel === "foregrip" ? 1 : .35; }
   if (build.underbarrel === "laser") { mount("laser", s.laser); beam = [s.laser[0] + .01, s.laser[1] + .005, s.laser[2] - .04]; }
@@ -209,7 +210,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     }
   }
   if (!parts.mag && build.magazine==="extended") mount("tube",[0,s.muzzle[1]-.032,s.muzzle[2]+.014]);
-  if (!parts.mag && build.magazine==="fast") mount("carrier",[-.029,s.muzzle[1]-.016,s.eject[2]]);
+  if (!parts.mag && build.magazine==="fast") mount("carrier",arm.built ? [-.024, .087, .182] : [-.029,s.muzzle[1]-.016,s.eject[2]]);
   const rest = Object.fromEntries(Object.entries(parts).map(([k, o]) => [k, o.position.clone()]));
   return { id, arm, build, root, parts, rest, sockets: s, sight, relief, muzzle, eject: s.eject, left, grip, beam, lens, scoped, dispose() { own.forEach(o => o.dispose()); root.removeFromParent(); } };
 }

@@ -7,6 +7,7 @@ import { patchMaterial } from "./world.js";
 import { buildGun } from "./gunmodel.js";
 import { CAMOS } from "./awards.js";
 import { FRAG, GUNS } from "./weapons.js";
+import { carriedLauncher } from "./ordnance.js";
 import { armOf, isPistol } from "./arms.js";
 import { STAND, CROUCH, SLIDE } from "./sim.js";
 
@@ -310,13 +311,17 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         }`);
     };
   }
-  let vertices = 0, indices = 0;
+  let vertices = 0, indices = 0; const made = [];
   const gloves = [];
   pack?.operator?.traverse(o => { if (o.isMesh && o.name.startsWith("glove_")) gloves.push(o.name); });
   for (const id of [...GUNS, ...gloves, "frag", "knife", "foregrip", "angled", "holo", "scope", "suppressor"]) {
     const src = (id.startsWith("glove_") ? pack.operator : pack?.lite)?.getObjectByName(id); let g, base = new THREE.Matrix4();
     if (src) { g = src.geometry; src.updateMatrixWorld(true); base.copy(src.matrixWorld); }
-    else {
+    else if (armOf(id).built && GUNS.includes(id)) {
+      // Same vertex layout as the streamed guns, so it joins their one draw call.
+      ({ g, base } = carriedLauncher(pack?.lite?.getObjectByName("bx14")?.geometry)); if (!pack?.lite) for (const name of Object.keys(g.attributes)) if (!["position", "normal"].includes(name)) g.deleteAttribute(name);
+      made.push(g);
+    } else {
       if (pack?.lite || ["foregrip", "angled", "holo", "scope", "suppressor", "knife"].includes(id)) continue;
       const long = id === "frag" ? .07 : isPistol(id) ? .24 : .74;
       g = new THREE.BoxGeometry(.045, .07, long).translate(0, .05, -long * .28); g.deleteAttribute("uv");
@@ -886,11 +891,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       guns.visible = gunCount > 0;
       for (let i = gunCount; i < previous; i++) guns.setVisibleAt(i, false);
     },
-    extra: place,
     dispose() {
       showcase?.dispose(); texture.dispose(); gunMaterial.dispose(); guns.dispose();
       mesh.customDepthMaterial.dispose(); mesh.material.dispose(); mesh.dispose();
       if (!map) sources[0].geometry.dispose();
+      made.forEach(g => g.dispose());
       if (!pack?.lite) for (const [id,h] of held) if (!id.startsWith("glove_")) h.g.dispose();
       group.removeFromParent();
     },

@@ -8,6 +8,7 @@ import { lightRig } from "./world.js";
 import { tintOf } from "./operators.js";
 import { armMotion } from "./arm-motion.js";
 import { armOf, isPistol } from "./arms.js";
+import { CHAMBERS, LED, ordnance, paintedMaterial, roundModel } from "./ordnance.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = t => { t = clamp(t); return t * t * (3 - 2 * t); }, bump = (t, a, b, c, d) => ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c)));
 function armAngle(track, phase) {
@@ -40,10 +41,19 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     own.push(shape);
     return new THREE.Mesh(shape,part.material);
   }
-  const stun=tool("flashbang",.149,"y",0), smoke=tool("smoke_grenade",.151,"z",-Math.PI/2);
-  const grenade = pack?.attachments?.getObjectByName("frag")?.clone(true) ?? new THREE.Mesh(new THREE.SphereGeometry(.032, 12, 10), new THREE.MeshStandardMaterial({ color: 0x4c5a50 })), knife = tool("combat_knife",.282,"x",Math.PI/2,-.072) ?? pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
+  // Procedural grenades stand in for the streamed ones, and every kind carries a live beacon.
+  const casing = paintedMaterial(), lens = new THREE.SphereGeometry(.0036, 10, 8); own.push(casing, lens);
+  const live = (kind, model) => {
+    const node = new THREE.Group(), { geometry, lamp } = ordnance(kind), m = model ?? new THREE.Mesh(geometry, casing); node.add(m);
+    let y = lamp; if (model) { node.updateMatrixWorld(true); y = new THREE.Box3().setFromObject(model).max.y; }
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(...LED[kind]), toneMapped: false }), led = new THREE.Mesh(lens, glow); led.position.y = y; node.add(led); own.push(glow);
+    node.userData.blink = t => glow.color.setRGB(...(kind === "smoke" && Math.floor(t * 3) % 2 ? LED.smokeAlt : LED[kind])).multiplyScalar(Math.sin(t * 19) > -.2 ? 1 : .06); return node;
+  };
+  const stun = live("flash", tool("flashbang",.149,"y",0)), smoke = live("smoke", tool("smoke_grenade",.151,"z",-Math.PI/2)), grenade = live("frag");
+  const round40 = roundModel(); round40.traverse(m => { if (m.isMesh) own.push(m.geometry); });
+  const knife = tool("combat_knife",.282,"x",Math.PI/2,-.072) ?? pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
   const shell = new THREE.Group(); for (const [r, len, z, look] of [[.0092, .046, -.008, { color: 0xb5392b, roughness: .55 }], [.0098, .014, .022, { color: 0xc79a4a, roughness: .3, metalness: .9 }]]) { const g = new THREE.CylinderGeometry(r, r, len, 18).rotateX(Math.PI / 2).translate(0, 0, z), mat = new THREE.MeshStandardMaterial(look); own.push(g, mat); shell.add(new THREE.Mesh(g, mat)); }
-  for (const o of [grenade, stun, smoke, knife, shell].filter(Boolean)) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
+  for (const o of [grenade, stun, smoke, knife, shell, round40]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
   // Muzzle flash: crossed star cards that share one additive material.
   const flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { a: { value: 0 }, s: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=smoothstep(1.,.0,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
@@ -57,7 +67,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     for (const [id, g] of guns) if (!list.some(l => l.id === id)) { g.dispose(); guns.delete(id); }
   }
   const back = new Spring(350, 28), climb = new Spring(290, 24), roll = new Spring(245, 21), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
-  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0 };
+  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0, drum: 0, turn: 0, fed: 0 };
   const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), inv = new THREE.Quaternion(), Z = V(0, 0, 1), tl = V(), shift = V(), elbow = V(), away = { p: V(), q: new THREE.Quaternion(), a: SHAPES.open }, taps = new Map(), turn = new THREE.Quaternion(), muzzleW = V(), ejectW = V();
   // Free-hand poses in view space, given by where the palm goes.
   const REACH = { throw: facing([.12, .97, -.2], [.86, 0, -.5]), stab: facing([.62, -.30, -.52], [.54, .60, .29]), ledgeL: facing([.12, .25, -1], [.15, -1, -.2]), ledgeR: facing([.12, -.25, 1], [-.15, -1, -.2]), tap: facing([.12, .06, -1], [1, 0, .15]) };
@@ -74,7 +84,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     scene, camera, rig, root, equip, guns, wear: hands.wear,
     get gun() { return gun; },
     team(team, ffa) { hands.team(tintOf(team, ffa).tint); },
-    fire(quiet) { if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; },
+    fire(quiet) { if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; if (gun.parts.drum) s.turn++; },
     land(drop) { dip.v -= Math.min(1.9, Math.sqrt(drop)*.76); },
     jump() { dip.v += .35; },
     /** World positions of the muzzle and ejection port, projected into the world camera's field of view. */
@@ -93,9 +103,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const motion=view.motion??1, w = motion * clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = motion * dip.step(view.grounded ? 0 : .012, dt), ln = motion * lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
       if (view.knife && !view.throwing && !view.mantle) {
-        gun.root.visible = flash.visible = beam.visible = grenade.visible = shell.visible = false;
-        if (smoke) smoke.visible=false;
-        if (stun) stun.visible=false;
+        gun.root.visible = flash.visible = beam.visible = grenade.visible = shell.visible = round40.visible = false;
+        smoke.visible=stun.visible=false;
         rig.uFlash.value.w=0;
         hands.show(true); knife.visible=true;
         const draw=ease(view.swap), f=view.melee>0?1-view.melee:0;
@@ -147,10 +156,23 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       if (arm.action === "pump" && bolt && s.shot < .72 && !(k > 0)) { pump = bump(s.shot, .20, .33, .38, .52); bolt.position.z += pump * .085; R.x += pump * .06; R.z -= pump * .05; P.y -= pump * .008; }
       let work = 0; if (arm.action === "bolt" && bolt && s.shot < 1.1 && !(k > 0) && view.mag > 0) { work = bump(s.shot, .28, .42, .78, .94); const pull = bump(s.shot, .42, .54, .58, .72); bolt.rotation.z = work * 1.0; bolt.position.z += pull * .075; R.z += work * .16 * (1 - ads * .4); P.y -= work * .010; }
 
+      const drum = gun.parts.drum;
+      if (drum) {
+        // The drum swings out of the frame to be fed, and turns to the next chamber
+        // after every shot and every round. The chambers show what is really left.
+        const feeding = s.load > .5 && view.shell; let top;
+        if (feeding) s.fed += (view.mag + ease((k - .60) / .16) * (k > .02 ? 1 : 0) - s.fed) * (1 - Math.exp(-dt * 26));
+        s.drum += (s.turn - s.drum) * (1 - Math.exp(-dt * (s.shot < .16 ? 0 : 15)));
+        if (s.shot > 5 && s.turn > 900) { s.turn -= 900; s.drum -= 900; }
+        drum.position.x -= .062 * s.load; drum.position.y -= .026 * s.load;
+        drum.rotation.z = -(s.drum + s.fed) * Math.PI * 2 / CHAMBERS; top = s.turn + Math.round(s.fed);
+        const count = Math.max(0, view.mag) + (feeding && k > .55 ? 1 : 0);
+        for (let i = 0; i < CHAMBERS; i++) { const r = drum.getObjectByName("round" + i); if (r) r.visible = (((feeding ? top - 1 - i : i - top) % CHAMBERS) + CHAMBERS) % CHAMBERS < count; }
+      }
       // The source clips drive wrist roll and lift. Apply the offsets
       // before solving both hands so the fingers stay on the weapon.
       if (k > 0) {
-        const clip = armMotion[arm.action === "bolt" ? "sniper" : arm.action === "pump" ? "shotgun" : pistol ? "pistol" : "smg"];
+        const clip = armMotion[arm.action === "bolt" ? "sniper" : arm.action === "pump" || drum ? "shotgun" : pistol ? "pistol" : "smg"];
         const support = armAngle(clip[0], k), wrist = armAngle(clip[1], k);
         R.z += .16*wrist - .079*support;
         R.x += .11*wrist;
@@ -180,12 +202,11 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       const reach = (o, w, by) => left.flex(-22 * 4 * w * (1 - w)).mix(o, w, by);
       if (handMag > .001 && mag) reach(hands.grip(arm, id, "mag"), handMag, shift.copy(mag.position).sub(gun.rest.mag));
       if (handBolt > .001) { const o = slide ?? bolt; if (o) reach(slide ? hands.grip(arm, id, "rack") : tap(id, gun.rest.bolt), handBolt, shift.copy(o.position).sub(gun.rest[slide ? "slide" : "bolt"])); }
-      if (stun) stun.visible = false;
-      if (smoke) smoke.visible = false;
-      grenade.visible = knife.visible = shell.visible = false;
-      const frag = (view.utility === "flash" ? stun : view.utility === "smoke" ? smoke : null) ?? grenade;
+      stun.visible = smoke.visible = grenade.visible = knife.visible = shell.visible = round40.visible = false;
+      const frag = view.utility === "flash" ? stun : view.utility === "smoke" ? smoke : grenade, loose = gun.parts.drum ? round40 : shell;
+      frag.userData.blink(view.time);
       // Shells come up from the belt one at a time and are thumbed into the tube.
-      if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); shell.visible = view.shell && k > .02 && k < .56; }
+      if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, gun.parts.drum ? shift.set(-.075, .030 - .20 * (1 - up) + .006 * push, .010 + .04 * (1 - up) - .055 * push) : shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); loose.visible = view.shell && k > .02 && k < .56; }
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
       if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind + .053 * Math.sin(go*Math.PI) - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
@@ -195,7 +216,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
         left.mix(hover(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(hover(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);
       }
       elbow.copy(left.p).sub(b).multiplyScalar(.36).add(a.set(pistol ? -.25 : -.30, (pistol ? -.40 : -.50) + raise - .22 * ads * pistol, pistol ? .34 : .18)); left.write(elbow); right.write(elbowR);
-      if (frag.visible) left.bear(frag, hands.tools.frag); if (knife.visible) left.bear(knife, hands.tools.knife); if (shell.visible) left.bear(shell, hands.tools.shell);
+      if (frag.visible) left.bear(frag, hands.tools.frag); if (knife.visible) left.bear(knife, hands.tools.knife); if (loose.visible) left.bear(loose, hands.tools.shell);
       // Muzzle, light and laser.
       at(a, gun.muzzle); flash.position.copy(a); flash.quaternion.copy(gq); muzzleW.copy(a).applyQuaternion(root.quaternion); ejectW.copy(at(b, gun.eject)).applyQuaternion(root.quaternion);
       const life = s.shot < .045 && !s.quiet ? 1 - s.shot / .045 : 0; flash.visible = life > 0; if (life) { flame.uniforms.a.value = life; flame.uniforms.s.value = s.seed; flash.scale.setScalar(arm.flash * (.8 + life * .35)); }

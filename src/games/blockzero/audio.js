@@ -1,4 +1,4 @@
-import { WEAPONS } from "./weapons.js";
+import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { createSfxBank, recorded, soundOcclusion } from "./sfx-bank.js";
 import { mapWorld, getSurfaceAt, isIndoorsAt } from "./maps/registry.js";
 export { getSurfaceAt, isIndoorsAt };
@@ -31,6 +31,9 @@ const cues = {
   mantle: [[0,.12,.34,-1900],[.015,.13,.14,204,88],[.11,.16,.29,-1080],[.26,.3,.18,-460]],
   melee: [[0,.25,.3,-550],[.06,.16,.32,-2200]],
   slash: [[0,.11,.3,-5300],[.01,.14,.21,215,70]],
+  thoomp: [[0,.016,.3,-8200],[0,.085,.5,236,92],[.004,.36,.6,98,31],[.012,.24,.42,-780],[.07,.5,.2,-2100]],
+  drum: [[0,.02,.3,-7600],[.004,.06,.22,640,300],[.054,.09,.24,265,130]],
+  hitBlast: [[0,.018,.36,-8800],[.003,.055,.22,1320,940],[.005,.13,.4,148,58]],
   clink: [[0,.11,.18,1670,1580],[0,.13,.11,3380],[.004,.07,.24,-4400]],
   explode: [[0,.29,.55,-5600],[0,.79,.46,119,32],[.04,1.4,.82,-420],[.16,.83,.39,-1400]],
   orbital: [[0,.29,.18,1900,93],[.18,.48,.54,-3600],[.18,1.25,.52,158,31],[.26,1.75,.89,-550],[.51,.97,.51,-760]],
@@ -246,6 +249,11 @@ export function createSound({ settings = {}, music = true } = {}) {
     src.connect(v.gain); src.start(start, slice?.[0] ?? 0, duration);
   }
   function fire(id, p = empty) {
+    if (id === "gl40") {
+      play("thoomp",p,1,0,.98+Math.random()*.04);
+      if (p.own) play("drum",p,.6,.2);
+      return;
+    }
     const key = id === "nightjar" ? id : p.quiet ? "suppressed" : Object.hasOwn(shots,id) ? id : "bx14";
     const level = key === "nightjar" ? .31 : key === "suppressed" ? .43 : 1;
     const speed = (.97 + Math.random()*.06) * (tuning[key] ?? 1);
@@ -302,7 +310,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     switch (e.type) {
       case "fire": fire(e.weapon,p); break;
       case "step": step(p); break;
-      case "mannequin": case "hit": if (own) ui(e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
+      case "mannequin": case "hit": if (own) ui(EXPLOSIVE.has(e.how) ? "hitBlast" : e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
       case "kill":
         if (own && !e.self) {
           const pitch = 2 ** ([0,3,5,7,12][chain]/12);

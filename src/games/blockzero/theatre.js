@@ -53,7 +53,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   let motion = settings.motion !== false && !reducedMotion ? 1 : 0;
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
   const from = new THREE.Vector3(); let seed = 0;
-  let hurtGlow = 0, boost = 0, grave = null, tilt = 1, stride = 0;
+  let hurtGlow = 0, hurtYaw = 0, lowGlow = 0, lastHp = 100, mend = 0, boost = 0, grave = null, tilt = 1, stride = 0;
 
   function actor(p) {
     let a = actors.get(p.id);
@@ -105,7 +105,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   /** Shows a match through the eyes of one combatant, or nobody (-1). */
   function attach(next, id = -1, people = []) {
-    match = next; pov=me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = boost = 0; equipped = null; eye.last = null;
+    match = next; pov=me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = lowGlow = mend = boost = 0; lastHp = 0; equipped = null; eye.last = null;
     for (const p of match.list) store(actor(p)); map.heads(match.mannequins); for (const s of Object.values(spring)) s.set(0);
   }
   function watch(id) { if (id === me) return; pov=me = id; eye.last = null; equipped = null; }
@@ -124,6 +124,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     else { ops.fire(e.id); from = ops.muzzle(e.id, v3); }
     if (!from) from = v3.set(e.ox, e.oy - .12, e.oz);
     const x = from.x, y = from.y, z = from.z; fx.muzzle(x, y, z, power, own);
+    const launcher = WEAPONS[e.weapon]?.launcher; if (launcher) fx.launch(e.id, x, y, z);
     const foe = p && (match.rules.teams ? p.team !== match.byId(me)?.team : !own), far = near(x, y, z) > 1600; let marks = far ? 2 : 9, whizz = null;
     for (let i = 0; i < e.rays.length; i++) {
       const r = e.rays[i];
@@ -132,6 +133,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       if (foe && !own && !whizz) whizz = passage(e, r);
     }
     if (whizz) extra.push(whizz);
+    if (launcher) return; // the empty case stays in the drum
     if (own) { right.set(1, 0, 0).applyQuaternion(camera.quaternion); const s = hands.point("eject", a3, camera), k = 2.3 + Math.random(); fx.shell(s.x, s.y, s.z, right.x * k + (p?.vx ?? 0), 1.5 + Math.random(), right.z * k + (p?.vz ?? 0), e.rays.length > 1, true); }
     else if (!far && e.weapon !== "melee") { const s = ops.actors.get(e.id)?.eject; if (s) fx.shell(s.x, s.y, s.z, Math.random() - .5, 1.7, Math.random() - .5, e.rays.length > 1); }
   }
@@ -146,7 +148,8 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "spawn": { const a = actor(p); store(a); if (e.id === me) { eye.last = null; grave = null; hurtGlow = 0; spring.dip.set(-.05*motion); } break; }
         case "fire": fired(e, extra); break;
         case "hit": {
-          if (e.target === me) { hurtGlow = Math.min(1, hurtGlow + .25 + e.damage / 90); const side = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)) - ear.yaw; from.set(-Math.sin(side), Math.cos(side) * .7, 1); seed = (seed + 3.7) % 40; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
+          if (e.target === me) { // Only a heavy hit lights the edge of the view; the arcs cover the rest.
+            const self = e.id === me, heavy = clamp((e.damage - 28) / 60); hurtGlow = Math.max(hurtGlow, e.damage >= 28 ? .5 + .5 * heavy : .10); hurtYaw = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)); from.z = self ? 0 : 1; const side = self ? 0 : hurtYaw - ear.yaw; seed = (seed + 3.7) % 40; spring.kick.v += .5 * motion; spring.side.v += Math.sin(side) * .9 * motion; }
           else { const t = match.byId(e.target); ops.hurt(e.target, e.x - e.fx, e.z - e.fz, e.zone); if (t && e.how !== "fall") fx.body(e.x, e.y, e.z, e.fx, e.fz, e.zone); }
           break;
         }
@@ -159,8 +162,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         }
         case "mannequin": if (e.body) fx.body(e.x, e.y, e.z, ear.x, ear.z, "dummy"); else { fx.head(e); map.heads(match.mannequins); } break;
         case "slash": if (e.nx !== undefined) fx.impact({ ...e }, .6); break;
-        case "smoke": fx.smoke(e.x, e.y, e.z); break;
-        case "explode": fx.explode(e.x, e.y, e.z, 1); jolt(e, 11); break;
+        case "smoke": fx.smoke(e.x, e.y, e.z, e.duration ? e.duration * 1.04 : undefined); break;
+        case "flash": fx.flashbang(e.x, e.y, e.z); jolt(e, 7); break;
+        case "clink": fx.clink(e.x, e.y, e.z, e.nx, e.ny, e.nz, e.force); break;
+        case "explode": fx.explode(e.x, e.y, e.z, e.kind === "gl40" ? .84 : 1); jolt(e, e.kind === "gl40" ? 14 : 17); break;
         case "orbital": fx.explode(e.x, e.y, e.z, 2.1, true); jolt(e, 26); break;
         case "land":
           e.mat = material(p.x,p.y,p.z);
@@ -181,7 +186,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     }
     return extra;
   }
-  function jolt(e, reach) { const d = Math.sqrt(near(e.x, e.y, e.z)); if (d < reach) { const k = 1 - d / reach; spring.kick.v += k * 1.6 * motion; spring.side.v += (Math.random() - .5) * k * 3 * motion; } }
+  function jolt(e, reach) { const d = Math.sqrt(near(e.x, e.y, e.z)); if (d < reach) { const k = 1 - d / reach; fx.jar(Math.min(1.15, k * 1.25)); spring.kick.v += k * 1.6 * motion; spring.side.v += (Math.random() - .5) * k * 3 * motion; } }
 
   // Camera ------------------------------------------------------------------
   function surroundings(p, o, dt) {
@@ -240,7 +245,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   }
   const view = { gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
   /** Draws one frame. alpha places it between two ticks; look overrides the viewed yaw and pitch. */
-  const opFrame = { camera, low: !high }, effectFrame = { place: ops.extra };
+  const opFrame = { camera, low: !high }, effectFrame = {};
   function render(dt, { alpha = 1, look = null, mode = "play", still = false, place = null, watched=null } = {}) {
     clock += dt; const p = watched ?? (me >= 0 ? match.byId(me) : null); for (const q of match.list) blend(actor(q), alpha);
     const first = !place && mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
@@ -265,14 +270,18 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     fx.update(dt, effectFrame);
     detail?.update();
     map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
-    hurtGlow = Math.max(0, hurtGlow - dt * 1.7); boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
-    if (post) { const u = post.uniforms, low = p?.alive ? clamp(1 - p.hp / 45) : 0; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? low : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
+    // The red leaves at once when health starts to come back.
+    if (first) { mend = p.hp > lastHp + .001 ? .3 : Math.max(0, mend - dt); lastHp = p.hp; } else mend = 0;
+    hurtGlow = Math.max(0, hurtGlow - dt * (mend > 0 ? 5 : 1.9)); const low = first ? clamp(1 - p.hp / 45) * (mend > 0 ? .35 : 1) : 0; lowGlow += (low - lowGlow) * (1 - Math.exp(-dt * (low < lowGlow ? 9 : 14)));
+    { const side = hurtYaw - ear.yaw; from.x = -Math.sin(side); from.y = Math.cos(side) * .7; }
+     boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
+    if (post) { const u = post.uniforms; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? lowGlow : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
   }
 
   return {
     world, map, ops, hands, fx, post, ear, renderer, attach, watch, capture, react, render, actors,
     outfit(p,look){looks[p.id]=look; p.look=look; equipped=null;},
-    get match() { return match; }, get viewer() { return me; }, get pov(){return pov;}, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
+    get match() { return match; }, get viewer() { return me; }, get pov(){return pov;}, get mending() { return mend > 0; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
     /** Screen position of a world point in CSS pixels, or null when behind. */
     project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },
     /** Compiles everything a match can show, without holding up the page. */

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {GUNS,ATTACHMENTS,allows,packBuild,defaultBuild,tune,damageAt} from "../src/games/blockzero/weapons.js";
+import {GUNS,wireId,ATTACHMENTS,allows,packBuild,defaultBuild,tune,damageAt} from "../src/games/blockzero/weapons.js";
 import {buildGun} from "../src/games/blockzero/gunmodel.js";
 import {createMatch} from "../src/games/blockzero/sim.js";
 import {mapWorld} from "../src/games/blockzero/maps/registry.js";
@@ -12,13 +12,14 @@ import {weaponStats,weaponDamage,FpsRoom} from "../worker/fps-room.js";
 import {HIT_ZONE as Z} from "../worker/fps-protocol.js";
 
 test("every gun and fitting shares all three damage curves and timing on both sides",()=>{
-  assert.equal(GUNS.length,15);
-  for (const [slot,id] of GUNS.entries()) for(const [key,values] of Object.entries(ATTACHMENTS)) for(const v of values){
+  assert.equal(GUNS.length,16);
+  for (const [slot,id] of GUNS.map(id=>[wireId(id),id])) for(const [key,values] of Object.entries(ATTACHMENTS)) for(const v of values){
     if(!allows(id,key,v.id))continue;
     const build={...defaultBuild(id),[key]:v.id}, local=tune(id,build),server=weaponStats(slot,packBuild(build));
     assert.ok(server,id+" "+v.id);
-    assert.ok(local.head>=local.damage*2 && local.head<=local.damage*2.5);
-    assert.ok(local.lower>=local.damage*.58 && local.lower<=local.damage*.65);
+    // A 40 mm round pays the same wherever it strikes.
+    assert.ok(local.launcher || local.head>=local.damage*2 && local.head<=local.damage*2.5);
+    assert.ok(local.launcher || local.lower>=local.damage*.58 && local.lower<=local.damage*.65);
     for(const [zone,code] of [["head",Z.HEAD],["upper",Z.TORSO],["lower",Z.LIMB]]) for(const d of [0,15,40,65,180])
       assert.equal(weaponDamage(server,code,d),damageAt(local,zone,d));
     for(const k of ["ads","mag","reload","empty","rpm"])assert.equal(server[k],local[k]);
@@ -160,7 +161,7 @@ test("rapid draws interrupt reloads, slash on either trigger and draw the same p
 test("close headshots retain one-hit values against standard health on both simulations",()=>{
   for (const [id,damage] of Object.entries({longbow:220,scout:190,heron:112,magnum:135})) {
     assert.equal(damageAt(tune(id,defaultBuild(id)),"head",5),damage,id);
-    assert.equal(weaponDamage(weaponStats(GUNS.indexOf(id),0),Z.HEAD,5),damage,id);
+    assert.equal(weaponDamage(weaponStats(wireId(id),0),Z.HEAD,5),damage,id);
   }
 });
 

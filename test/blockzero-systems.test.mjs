@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assist, bindings, cleanKeys, createInput, curve, deadzone } from "../src/games/blockzero/input.js";
 import { cleanSettings, createProfile, fromRemote, PROFILE_KEY, toRemote } from "../src/games/blockzero/profile.js";
-import { GUNS, PRIMARIES, SECONDARIES } from "../src/games/blockzero/weapons.js";
+import { GUNS, PRIMARIES, SECONDARIES, wireId } from "../src/games/blockzero/weapons.js";
 import { STATS, createTally } from "../src/games/blockzero/awards.js";
 import { createSound } from "../src/games/blockzero/audio.js";
 
@@ -100,7 +100,7 @@ test("strict wire schema, packed builds, local preferences and counter maxima",(
     loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
   assert.ok(Buffer.byteLength(patch.displayName)<=20);
   assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","achievements","skins","builds","settings"]);
-  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","presenceVisibility","defaultRoomJoin","allowInvitesFrom","voicePrivacy","showPublicHandle","allowSpectators","screenSize","difficulty","botCount","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel"]);
+  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","presenceVisibility","defaultRoomJoin","allowInvitesFrom","voicePrivacy","showPublicHandle","allowSpectators","screenSize","difficulty","botCount","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel","loadoutSlot"]);
   assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
   const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
   assert.equal(data.settings.aa,"smaa"); assert.equal(data.settings.sharpness,.25); assert.equal(data.settings.scale,.85);
@@ -117,7 +117,8 @@ test("in-flight sync preserves edits and merges save response",async()=>{
 test("mono sprite bounds and headless sound lifecycle",async()=>{
   const read=name=>readFileSync(new URL("../public/blockzero/audio/shots."+name,import.meta.url));
   const data=read("wav"), index=JSON.parse(read("json"));
-  assert.ok(data.length<450000);assert.equal(data.readUInt16LE(22),1); assert.deepEqual(Object.keys(index).sort(),[...GUNS,"suppressed"].sort());
+  // The launcher has no recorded shot: its thump is synthesised like the other effects.
+  assert.ok(data.length<450000);assert.equal(data.readUInt16LE(22),1); assert.deepEqual(Object.keys(index).sort(),[...GUNS.filter(id=>id!=="gl40"),"suppressed"].sort());
   let end=0;
   for(const [at,d] of Object.values(index)){
     assert.ok(at>=end&&d>0);end=at+d;assert.ok(end*48000<=data.length);
@@ -239,14 +240,14 @@ test("career tallies grant achievements once and gate finishes", () => {
   p.dispose();
 });
 
-test("all fifteen choices survive repeated worker-compatible round trips", async () => {
+test("every primary and secondary pair survive repeated worker-compatible round trips", async () => {
   for (const primary of PRIMARIES) for (const secondary of SECONDARIES) {
     let remote = null;
     const p = createProfile({ sync: { load: async () => remote, save: async v => remote = v } });
     p.change({ loadout: { primary, secondary, builds: { [primary]: { magazine: "fast" } } }, stats: { air:4, kills:11 } });
     assert.ok(await p.sync());
     const b = remote.builds[0];
-    assert.equal(b.primary, GUNS.indexOf(primary)); assert.equal(b.secondary, GUNS.indexOf(secondary));
+    assert.equal(b.primary, wireId(primary)); assert.equal(b.secondary, wireId(secondary));
     assert.equal(remote.air,undefined); remote.kills = 13;
     assert.ok(await p.sync());
     assert.equal(p.data.stats.air,4); assert.equal(p.data.stats.kills,13);

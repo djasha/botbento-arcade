@@ -376,37 +376,37 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "e5f0aa3",
+      "latestSha": "1a38396",
       "commits": [
+        {
+          "sha": "1a38396",
+          "date": "2026-12-24",
+          "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-damage-grenades-launcher-loadouts'"
+        },
+        {
+          "sha": "5b1d6e9",
+          "date": "2026-12-24",
+          "summary": "Add the Valkyrie GL-40, zone hit markers, grenade warnings and five named loadouts to Block Zero"
+        },
+        {
+          "sha": "cc8026d",
+          "date": "2026-12-24",
+          "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-maps7-8-cyberpunk'"
+        },
+        {
+          "sha": "ec54778",
+          "date": "2026-12-24",
+          "summary": "Add Neon Quay and Chrome Helix night arenas to Block Zero"
+        },
+        {
+          "sha": "514220b",
+          "date": "2026-12-24",
+          "summary": "Wire Wave 6A: 8 Cyberpunk/Prestige skins, resilient 20s reconnect, staged warm-up & multi-map VRAM LRU"
+        },
         {
           "sha": "e5f0aa3",
           "date": "2026-12-24",
           "summary": "Add eight Block Zero finishes, steadier reconnects and staged screen loading"
-        },
-        {
-          "sha": "ec54931",
-          "date": "2026-12-24",
-          "summary": "Merge Pass 5 (Canyon Outpost, Coastal Meridian, 3D Gunsmith, CoD movement) & wire botbento.arcade.achievements.v1"
-        },
-        {
-          "sha": "4f1a12d",
-          "date": "2026-12-24",
-          "summary": "Bound Block Zero audio and rendering work, shrink textures and unify tactical menus"
-        },
-        {
-          "sha": "1901952",
-          "date": "2026-12-24",
-          "summary": "Add Canyon Outpost and Coastal Meridian, stream scenery and refine movement and Gunsmith focus"
-        },
-        {
-          "sha": "c11c454",
-          "date": "2026-12-24",
-          "summary": "Align Block Zero movement and spawns with the room, simplify setup and sync Arcade play status"
-        },
-        {
-          "sha": "29ba527",
-          "date": "2026-12-24",
-          "summary": "Add street operators, Spire District and account-scoped multiplayer privacy"
         }
       ]
     },

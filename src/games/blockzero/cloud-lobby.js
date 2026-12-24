@@ -3,6 +3,7 @@ import { handoffFpsCall, VOICE } from "./comms.js";
 import { readRules, rulesForm, ruleTags } from "./rules.js";
 import { defaultVisibility } from "./privacy.js";
 import { createAccount, connectLink } from "../../account.js";
+import { slotTag } from "./loadouts.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
@@ -70,7 +71,8 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
       if (!merged) throw new Error("Invalid save");
       const seen=new Set();
       merged.builds=[...cloud.builds,...session.profile.builds].filter(b=>{
-        const key=b.name || JSON.stringify(b);
+        // A named slot counts once, whatever it is called on either side.
+        const tag=slotTag(b.name), key=tag?"F"+tag:b.name || JSON.stringify(b);
         if (seen.has(key)) return false;
         seen.add(key); return true;
       }).slice(0,12);

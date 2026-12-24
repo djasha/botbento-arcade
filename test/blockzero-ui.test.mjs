@@ -51,7 +51,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
       }
     }
     click("slot:secondary"); click("gun:magnum"); check(preview.weapon==="magnum","sidearm");
-    click("class:smg"); click("gun:wasp"); check(preview.weapon==="wasp","class picker");
+    click("slot:primary"); click("class:smg"); click("gun:wasp"); check(preview.weapon==="wasp","class picker");
     click("class:ar"); click("gun:bx14"); click("pane:parts");
     check(get(".attachment .pips .lit") && get('[data-do="part:optic:holo"]').getAttribute("aria-pressed")==="true","selected part and pips");
     click("part:magazine:extended");
@@ -69,7 +69,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     click("group:Account & Privacy");
     check(get(".account-actions [data-do=sync]").disabled,"guest sync disabled");
     lobby.update({user:{handle:"river",displayName:"River"},sync:"Synced",syncedAt:Date.now()});
-    check(get(".connection").textContent.includes("@river · BotBento Connected · Cloud Synced"),"account status");
+    check(get(".connection").textContent.includes("Connected · @river · Synced"),"account status");
     check(!get(".account-actions [data-do=sync]").disabled&&get(".account-id").textContent.includes("Last cloud sync"),"cloud sync");
     click("cycle:allowSpectators");check(profile.settings.allowSpectators===false,"spectator privacy");
     click("group:Gameplay & HUD"); click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");
@@ -95,7 +95,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(get(".amount").textContent==="17"&&get(".hit").style.transform.includes("0.68"),"lower hit");
     hud.update(v,.6); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
     check(get(".amount").hidden,"damage disabled");
-    check(get(".hit").style.color==="white","upper body hit");
+    check(get(".hit").style.color==="rgb(220, 255, 246)","upper body hit");
     hud.event({type:"hit",zone:"head",id:1,target:2,damage:60});
     check(get(".hit.head:not(.fatal)"),"nonfatal headshot");
     hud.event({type:"kill",zone:"head",head:true,weapon:"bx14",id:1,target:2});
