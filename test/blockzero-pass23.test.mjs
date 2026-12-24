@@ -180,7 +180,7 @@ test("Spire District has two reachable metal balconies, matching nav data and fo
   assert.equal(getSurfaceAt(manifest.id,5.34,.622,15),"dirt");
 });
 
-test("all eight looks round-trip and stream native 2K WebP material sets",async()=>{
+test("all eight looks round-trip and stream budgeted WebP diffuse, normal and roughness maps",async()=>{
   const {readFileSync}=await import("node:fs");
   const {LOOKS}=await import("../src/games/blockzero/operators.js");
   const {OPERATORS}=await import("../worker/fps-protocol.js");
@@ -196,7 +196,8 @@ test("all eight looks round-trip and stream native 2K WebP material sets",async(
   for(const stem of charts) for(const key of ["diff","nor","rough"]){
     const file=readFileSync("public/blockzero/weapons/"+stem+"_"+key+".webp");
     assert.equal(file.toString("ascii",8,16),"WEBPVP8 ");
-    assert.equal(file.readUInt16LE(26)&16383,2048,stem);
-    assert.equal(file.readUInt16LE(28)&16383,2048,stem);
+    const size=key==="diff"?1024:stem.startsWith("head")?768:512;
+    assert.equal(file.readUInt16LE(26)&16383,size,stem);
+    assert.equal(file.readUInt16LE(28)&16383,size,stem);
   }
 });

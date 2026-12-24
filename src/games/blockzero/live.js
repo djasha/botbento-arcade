@@ -1,3 +1,5 @@
+import { accountAction } from "../../account.js";
+import { soundOcclusion } from "./sfx-bank.js";
 import { presenceMessage } from "./privacy.js";
 // The live shooter: lobby, matches against bots or people, respawns, pause and
 // results. The Arcade shell gives it the stage and calls frame() while it runs.
@@ -11,7 +13,7 @@ import { createInput, bindings } from "./input.js";
 import { createLobby } from "./lobby.js";
 import { createHud } from "./hud.js";
 import { createFeed, hitAngle } from "./feed.js";
-import { createPreview } from "./preview.js";
+import { createPreview, portraitCache } from "./preview.js";
 import { LOOKS } from "./operators.js";
 import { createCoach } from "./coach.js";
 import { maps, hasMap } from "./maps/registry.js";
@@ -32,12 +34,14 @@ export function inviteOf(hash) {
  */
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
+  const portraits = portraitCache();
   let tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
-  // The display's own rate, learned from the quickest frames, and how long this device has been behind it.
-  const recent = []; let refresh = 1 / 60, behind = 0, ease = 0;
+  // Keep the display estimate separate from transient GPU/CPU stalls.
+  const recent = new Float32Array(320);
+  let refresh = 1 / 60, samples = 0, elapsed = 0;
   const me = () => match?.byId(theatre.viewer), settings = () => data.settings, coarse = () => matchMedia("(pointer: coarse)").matches;
 
   // Labels follow the active device; before a match they come from the bindings.
@@ -61,12 +65,7 @@ export function createLive(host) {
   }
   async function account(action) {
     const user=host.account;
-    if (action==="chat") return window.open("https://app.botbento.com/","_blank","noopener,noreferrer");
-    if (action==="connect") {
-      const href=user?.signInHref?.()??"https://app.botbento.com/arcade/connect";
-      if (user?.embedded) window.open(href,"_blank","noopener,noreferrer");
-      else location.assign(href);
-    }
+    if (action==="chat" || action==="connect") return accountAction(user,action,status=>lobby.update({status}));
     if (action==="disconnect") { presence("idle"); user?.signOut(); lobby.update({user:null,syncedAt:null}); }
     if (action==="sync") {
       await servers({background:true});
@@ -103,7 +102,7 @@ export function createLive(host) {
         else if (p) p.nextLook=look;
       },
     } });
-    lobby.update({user:host.account?.current?.()});
+    lobby.update({user:host.account?.current?.(),embedded:!!host.account?.embedded});
     if (canStream()) painted().then(() => {
       if (!lobby) return;
       if (state === "lobby" && theatre.lobby) {
@@ -130,7 +129,7 @@ export function createLive(host) {
   function backdrop() {
     theatre = host.theatre();
     if (theatre.lobby && !theatre.post) return;
-    preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion });
+    preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion });
     if (theatre.lobby) { demo = null; return; }
     demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); theatre.attach(demo, -1);
   }
@@ -168,13 +167,21 @@ export function createLive(host) {
     const p = next.byId(id), first = () => { theatre.attach(next, id, []); theatre.render(1 / 60, { alpha: 1, look: { yaw: p?.yaw ?? 0, pitch: 0 }, mode: "play" }); };
     demo = null; first(); await theatre.warm(); if (state !== "loading") return; first(); stage.draw(); await painted();
   }
-  /** Holds the display's rate: sharpness gives way first (stage.adapt), then shadows and bloom. */
   function pace(dt) {
-    if (dt > .003) { recent.push(dt); if (recent.length === 60) { refresh = Math.max(1 / 240, Math.min(refresh, recent.sort((a, b) => a - b)[4])); recent.length = 0; stage.pace?.(Math.max(1 / 120, refresh)); } }
-    if (state !== "match" || dt >= .1 || (settings().graphics ?? "auto") !== "auto" || ease > 1) return;
-    behind = Math.max(0, behind + (dt > Math.max(1 / 120, refresh) * 1.35 ? dt : -dt * .5)); if (behind > 7) { behind = 0; theatre.ease(++ease); }
+    if (state !== "match" || dt < .003 || dt >= .1) return;
+    recent[samples++] = dt;
+    elapsed += dt;
+    if (elapsed < 2.5 && samples < recent.length) return;
+    // The stage already eases render scale twice per window. Feed it the
+    // fastest sustained rate, never a lone outlier or a loading frame.
+    recent.fill(Infinity, samples);
+    recent.sort();
+    refresh = Math.max(1 / 120, Math.min(refresh, recent[Math.floor(samples * .1)]));
+    stage.pace?.(refresh);
+    elapsed = samples = 0;
   }
   function begin(next, id, quiet = false) {
+    elapsed = samples = 0; stage.pace?.(refresh);
     hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id);
     hud ??= createHud(root, { label, touch: coarse(), on: { again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
@@ -214,7 +221,7 @@ export function createLive(host) {
   }
   function pause(auto = false) {
     if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
-    host.playing?.(false); sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
+    host.playing?.(false); sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
   }
   // Chat and voice ------------------------------------------------------------
   const colour = e => e === me() ? "#ffb84a" : match.rules.teams && e?.team === me()?.team ? "#4fe9da" : "#ff6f5c";
@@ -229,7 +236,7 @@ export function createLive(host) {
     host.playing?.(!net?.spectate && !end && net?.status!=="reconnecting"); sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
   }
   function respawnScreen() {
-    const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
+    const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, portraits, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
   }
   function finishMatch() { if (match && tally && !end && !net) award(false); dropInput(); net?.close(); net = null; state = "off"; host.playing?.(false); }
   function award(win) {
@@ -271,11 +278,14 @@ export function createLive(host) {
 
   // Events -------------------------------------------------------------------
   const context = {};
-  function occlusion(e) { const x = e.ox ?? e.x, y = e.oy ?? e.y, z = e.oz ?? e.z; return x === undefined ? 0 : theatre.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, x, y + .1, z) ? 0 : 1; }
+  const occlusion = soundOcclusion();
   function hear(e, id) {
+    if (!sound || data.settings.master === 0 || data.settings.sfx === 0) return;
     const p = e.id != null ? match.byId(e.id) : null; let n = e;
     if (e.x === undefined && e.ox === undefined && p) n = { ...e, x: p.x, y: p.y + .9, z: p.z };
-    context.localId = id; context.list = match.list; context.indoor = theatre.ear.indoor > .3; context.occlusion = e.id === id || !["fire", "step", "explode", "reload", "slide", "land"].includes(e.type) ? 0 : occlusion(n); sound?.event(n, context);
+    context.localId = id; context.player = p; context.list = match.list; context.indoor = theatre.ear.indoor > .3;
+    context.occlusion = e.id === id ? 0 : occlusion(n, theatre.ear, theatre.world.collision);
+    sound?.event(n, context);
   }
   function process(events) {
     const id = theatre.viewer, more = theatre.react(events); if (listening) for (const e of events) if (e.id === id && outbox.length < 256) outbox.push(e);
@@ -363,7 +373,8 @@ export function createLive(host) {
       if (n > 13) acc = 0;
     }
     if (p?.alive && p.hp < 36 && playing) { if ((beat -= dt) <= 0) { beat = .55 + p.hp / 70; sound?.event({ type: "heartbeat" }); } } else beat = 0;
-    theatre.map.population(match.list.filter(x => x.alive).length); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = Math.min(1, fade * fade * .55); preview?.update(dt);
+    let alive=0; for (const player of match.list) if (player.alive) alive++;
+    theatre.map.population(alive); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = Math.min(1, fade * fade * .55); preview?.update(dt);
     const spectating=playing && !end ? tools?.update(dt) : null;
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera);
@@ -448,7 +459,7 @@ export function createLive(host) {
     /** Lane B hooks: see README, "Multiplayer". */
     setNetClient(factory) { host.netplay = factory; }, getMapManifest: () => host.theatre().world.manifest, consumeLocalEvents() { listening = true; return outbox.splice(0); }, applyServerSnapshot: snapshot => net?.applyServerSnapshot(snapshot), connect,
     rebuilt() { if (state === "lobby") backdrop(); },
-    dispose() { close(); browser?.destroy(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; removeEventListener("beforeunload", guard); document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
+    dispose() { close(); portraits.dispose(); browser?.destroy(); lobby?.dispose(); hud?.dispose(); feed?.dispose(); lobby = hud = null; removeEventListener("beforeunload", guard); document.removeEventListener("pointerlockchange", track); canvas.removeEventListener("click", onClick); clearTimeout(tilt); for (const m of list) if (m.preview) URL.revokeObjectURL(m.preview); profile.dispose(); sound?.dispose(); },
   };
 }
 export { MODES, eyeOf };

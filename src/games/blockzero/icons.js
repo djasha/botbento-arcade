@@ -20,6 +20,10 @@ const guns = {
 };
 export const gunIcon = id => `<svg aria-hidden="true" viewBox="0 0 96 32"><path fill="currentColor" fill-rule="evenodd" d="${guns[id] || guns.melee}"/></svg>`;
 const lines = {
+  optic:"M12 1v6m0 10v6M1 12h6m10 0h6M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0",
+  muzzle:"M2 9h6v6H2M8 7h12v10H8zM12 7v6m4-6v6m5-3h2m-2 4h2",
+  underbarrel:"M2 5h20v4H2zM9 9 6 20h7l3-11m-8 5h6",
+  magazine:"M5 4h13l1 16H8L5 4Zm4 4 2 8m2-8 2 8",
   play:"M6 3 20 12 6 21Z", loadout:"M2 7h20v13H2zM8 7V4h8v3M2 12h20M7 11v4m10-4v4",
   settings:"M3 6h4m5 0h9M3 12h11m5 0h2M3 18h6m5 0h7M8 4h3v4H8zM15 10h3v4h-3zM10 16h3v4h-3z",
   career:"M5 3h14v7l-7 5-7-5zM9 4v7m6-7v7M8 21l4-3 4 3",

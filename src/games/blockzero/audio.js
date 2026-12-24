@@ -1,5 +1,5 @@
 import { WEAPONS } from "./weapons.js";
-import { createSfxBank } from "./sfx-bank.js";
+import { createSfxBank, recorded, soundOcclusion } from "./sfx-bank.js";
 import { mapWorld, getSurfaceAt, isIndoorsAt } from "./maps/registry.js";
 export { getSurfaceAt, isIndoorsAt };
 import { MAT_NAMES, MAT } from "./collision.js";
@@ -123,13 +123,13 @@ const empty = {};
 export function createSound({ settings = {}, music = true } = {}) {
   let bank, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
-  const voices = [], buffers = new Map();
+  const voices = [], buffers = new Map(), occlusion = soundOcclusion();
+  const ear = {}, forward = {}, up = {};
   function configure(next) {
     settings = { ...settings, ...next }; bank?.configure(settings);
     if (!ctx) return;
     master.gain.setTargetAtTime(settings.master ?? .8, ctx.currentTime, .012);
     effects.gain.setTargetAtTime(settings.sfx ?? 1, ctx.currentTime, .012);
-    for (const v of voices) if (v.pan) v.pan.panningModel = settings.hrtf === false ? "equalpower" : "HRTF";
   }
   function listener(px, py, pz, heading = 0, tilt = 0, map, camera) {
     x = px; y = py; z = pz; yaw = heading; pitch = tilt;
@@ -141,8 +141,10 @@ export function createSound({ settings = {}, music = true } = {}) {
         bank.setEnvironment(map,isIndoorsAt(map,px,py,pz));
       }
       const m=camera?.matrixWorld?.elements;
-      bank.updateListener(camera?.position??{x,y,z},m?{x:-m[8],y:-m[9],z:-m[10]}:{x:-a*c,y:s,z:-b*c},
-        m?{x:m[4],y:m[5],z:m[6]}:{x:a*s,y:c,z:b*s});
+      ear.x=x; ear.y=y; ear.z=z;
+      forward.x=m?-m[8]:-a*c; forward.y=m?-m[9]:s; forward.z=m?-m[10]:-b*c;
+      up.x=m?m[4]:a*s; up.y=m?m[5]:c; up.z=m?m[6]:b*s;
+      bank.updateListener(camera?.position??ear,forward,up);
       return;
     }
     if (l.positionX) {
@@ -202,28 +204,28 @@ export function createSound({ settings = {}, music = true } = {}) {
       if (v.until <= ctx.currentTime) return v;
       if (!oldest || v.priority < oldest.priority || (v.priority === oldest.priority && v.until < oldest.until)) oldest = v;
     }
-    if (count >= (spatial ? 20 : 12)) {
+    if (count >= (spatial ? 4 : 8)) {
       return oldest?.priority <= priority ? oldest : null;
     }
     const gain = ctx.createGain(), filter = ctx.createBiquadFilter(), wet = ctx.createGain();
     const pan = spatial ? ctx.createPanner() : null;
     gain.connect(filter); filter.Q.value = -.5;
     if (pan) {
-      pan.rolloffFactor = 0; pan.panningModel = settings.hrtf === false ? "equalpower" : "HRTF";
+      pan.rolloffFactor = 0; pan.panningModel = "equalpower"; // Only the recorded bank owns HRTF voices.
       filter.connect(pan);
     }
     (pan || filter).connect(effects); filter.connect(wet).connect(room);
-    const v = { gain, pan, filter, wet, spatial };
+    const v = { gain, pan, filter, wet, spatial, until: 0 };
     voices.push(v); return v;
   }
   function play(kind, p = empty, volume = 1, delay = 0, speed = 1, slice = null) {
     if (!ctx || disposed || settings.master === 0 || settings.sfx === 0) return;
     const spatial = !p.own && Number.isFinite(p.x) && Number.isFinite(p.z);
     const d = p.own ? 0 : p.distance ?? (spatial ? Math.hypot(x-p.x,y-(p.y ?? y),z-p.z) : 0);
-    if (d > 120) return;
+    if (d > 120 || (d > 28 && kind.startsWith("step"))) return;
     const v = voice(spatial, spatial ? volume / (1+d*.1) : volume);
     if (!v) return;
-    if (v.source) { v.source.stop(); v.source.disconnect(); }
+    v.release?.();
     const src = ctx.createBufferSource(), occ = Math.min(1,Math.max(0,p.occlusion ?? 0));
     if (slice) src.buffer = sprite;
     else {
@@ -231,7 +233,10 @@ export function createSound({ settings = {}, music = true } = {}) {
       src.buffer = buffers.get(kind);
     }
     src.playbackRate.value = speed;
-    v.source = src; v.priority = spatial ? volume / (1+d*.1) : volume;
+    v.priority = spatial ? volume / (1+d*.1) : volume;
+    // The auxiliary cue pool shares the same priority budget as the bank.
+    v.release = bank.track(src, v.priority, () => { v.until = 0; v.release = null; });
+    if (!v.release) return;
     v.gain.gain.value = .62 * volume * (1-.62*occ) / (1+.089*d);
     v.filter.frequency.value = Math.min(ctx.sampleRate*.48, 17500 / (1+.055*d+9*occ));
     v.wet.gain.value = p.indoor ? .34 : 0;
@@ -275,6 +280,10 @@ export function createSound({ settings = {}, music = true } = {}) {
       } else if (e.target === (context.localId ?? context.me?.id ?? 0)) lastKill = -Infinity;
     }
     if (bank) {
+      if (!own && e.type === "step") {
+        const dx = (e.x ?? actor?.x) - x, dz = (e.z ?? actor?.z) - z;
+        if (dx*dx + dz*dz > 28*28 || e.distance > 28) return;
+      }
       let cue=e;
       if (mapId && actor && ["land","step","slide"].includes(e.type)) cue={...e,mat:getSurfaceAt(mapId,actor.x,actor.y,actor.z),
         stance:actor.crouch?"crouch":actor.ads>.6?"ads":actor.sprint>.5?"sprint":actor.speed>4?"run":"walk"};
@@ -282,8 +291,10 @@ export function createSound({ settings = {}, music = true } = {}) {
       if (e.type==="kill") cue={...e,multi:chain+1};
       const at={...context,player:actor,list:null,surfaces:MAT_NAMES,shell:WEAPONS[e.weapon]?.shellReload};
       if (mapId && !own && at.occlusion==null && Number.isFinite(e.ox??e.x))
-        at.occlusion=+!mapWorld(mapId).collision.clear(x,y,z,e.ox??e.x,(e.oy??e.y)+.1,e.oz??e.z);
-      if (bank.event(cue,at)) return;
+        at.occlusion=occlusion(cue,ear,mapWorld(mapId).collision);
+      // A culled or stolen bank voice is intentional. Don't replay it through
+      // the legacy pool, which would bypass the distance and priority limits.
+      if (bank.event(cue,at) || recorded.has(cue.type)) return;
     }
     const p = { own, x: e.ox ?? e.x ?? actor?.x ?? context.x, y: e.oy ?? e.y ?? actor?.y ?? context.y, z: e.oz ?? e.z ?? actor?.z ?? context.z,
       distance: e.distance ?? context.distance, occlusion: e.occlusion ?? context.occlusion, indoor: e.indoor ?? context.indoor,
@@ -332,7 +343,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   function dispose() {
     if (disposed) return;
     bank?.dispose(); bank=null; ambience(false); disposed = true;
-    for (const v of voices) { v.source.stop(); v.source.disconnect(); }
+    for (const v of voices) v.release?.();
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});
   }

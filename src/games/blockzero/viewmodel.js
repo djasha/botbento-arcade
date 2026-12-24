@@ -16,11 +16,11 @@ function armAngle(track, phase) {
 }
 class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = this.v = 0; } step(to, dt) { const n = Math.max(1, Math.ceil(dt / .008)); dt /= n; for (let i = 0; i < n; i++) { this.v += ((to - this.x) * this.k - this.v * this.c) * dt; this.x += this.v * dt; } return this.x; } }
 
-export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
+export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1.6, .008, 6), root = new THREE.Group(), rig = lightRig(); scene.add(root); scene.environment = environment ?? null;
   const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0xfff1de, 2.1), rim = new THREE.DirectionalLight(0xffd9ae, 1.1); scene.add(fill, fill.target, rim, rim.target);
-  // A small shadow map of its own: fingers shade the gun and the gun shades the hands.
-  if (high) { const c = sun.shadow.camera; sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .0012; sun.shadow.radius = 2.5; c.left = c.bottom = -.52; c.right = c.top = .52; c.near = .1; c.far = 3; c.updateProjectionMatrix(); }
+  // This camera is composited after world shadows. Do not bind an
+  // uninitialised depth texture to the weapon shader.
   if (!environment) scene.add(new THREE.HemisphereLight(0xbfd6ff, 0xb08a60, 1.4));
   const own = [], hands = createHands({ pack, rig, root }), { left, right } = hands;
   function tool(name, length, axis, turn, offset=0) {

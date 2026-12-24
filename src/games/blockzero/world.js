@@ -754,7 +754,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (name.startsWith("tower")) o.receiveShadow = false;
       if (m.userData.ready !== glow) {
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
-        if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }
+        if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) {
+          t.repeat.set(32, 32);
+          if (t.wrapS !== THREE.RepeatWrapping || t.wrapT !== THREE.RepeatWrapping) {
+            t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
+          }
+        }
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
         if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
         if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
@@ -766,7 +771,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow"].includes(name)) solid.push(o);
     });
     group.add(root);
-    if (shadows) { const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; }); }
+    const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; });
   } else {
     const m = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82 }), rig, { key: "block" }), mesh = new THREE.Mesh(blockGeometry(manifest), m);
     mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); owned.push(mesh);
@@ -832,22 +837,80 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   }
   palestine(group,manifest.id,breeze,owned);
   if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
-  // The light is fixed. Refresh moving shadows at 60 Hz independently of
-  // camera speed. Force a new pass whenever the map or shadow size changes.
+  // Bake the fixed sun once. Only geometry and shadow settings invalidate it.
   sun.shadow.autoUpdate = false;
-  let time = 0, lastShadow = -1;
+  let moving, viewer, originalLayers;
+  const patched = new Map();
+  function trackOperators(mesh, camera) {
+    viewer = camera;
+    originalLayers = camera.layers.mask;
+    mesh.layers.set(1);
+    camera.layers.enable(1);
+    // Three uses the viewer mask for a default shadow camera. An explicit
+    // non-default mask keeps the fixed camera on scenery (layer 0) alone.
+    sun.shadow.camera.layers.enable(2);
+    moving = new THREE.DirectionalLight(0xffffff, 0);
+    moving.position.copy(sun.position);
+    moving.target = sun.target;
+    moving.castShadow = sun.castShadow;
+    moving.shadow.copy(sun.shadow);
+    moving.shadow.camera.layers.set(1);
+    moving.shadow.mapSize.setScalar(1024);
+    moving.shadow.autoUpdate = true;
+    group.add(moving);
+    // The second light contributes depth only. Apply its mask to the first
+    // light and skip a redundant BRDF evaluation for the zero-power light.
+    const lighting = THREE.ShaderChunk.lights_fragment_begin
+      .replace("i < NUM_DIR_LIGHTS;", "i < 1;")
+      .replace(
+      "getDirectionalLightInfo( directionalLight, directLight );",
+      `getDirectionalLightInfo( directionalLight, directLight );
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
+        if (receiveShadow) {
+          directionalLightShadow = directionalLightShadows[1];
+          directLight.color *= getShadow(directionalShadowMap[1], directionalLightShadow.shadowMapSize,
+            directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias,
+            directionalLightShadow.shadowRadius, vDirectionalShadowCoord[1]);
+        }
+      #endif`);
+    group.traverse(o => {
+      const m = o.material;
+      if (!m?.isMeshStandardMaterial || !o.receiveShadow || patched.has(m)) return;
+      patched.set(m, [m.onBeforeCompile, m.customProgramCacheKey]);
+      const patch = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = function(shader, renderer) {
+        patch.call(this, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", lighting);
+      };
+      m.customProgramCacheKey = () => key + "-moving";
+    });
+  }
+  sun.shadow.needsUpdate = true;
+  let time = 0;
   return {
-    group, sun, sunDir, environment: environment?.texture ?? null, glow, bodies,
-    heads(list) { list.forEach((m, i) => { if (m.head === headState[i] || !bodies[1]) return; headState[i] = m.head; bodies[1].setMatrixAt(i, m.head ? m4.compose(at.set(m.x, m.y + 1.55, m.z), q.setFromAxisAngle(up, m.yaw + Math.PI), one) : gone); bodies[1].instanceMatrix.needsUpdate = true; }); },
+    group, sun, sunDir, trackOperators, environment: environment?.texture ?? null, glow, bodies,
+    heads(list) { list.forEach((m, i) => { if (m.head === headState[i] || !bodies[1]) return; headState[i] = m.head; bodies[1].setMatrixAt(i, m.head ? m4.compose(at.set(m.x, m.y + 1.55, m.z), q.setFromAxisAngle(up, m.yaw + Math.PI), one) : gone); bodies[1].instanceMatrix.needsUpdate = sun.shadow.needsUpdate = true; }); },
     population(n) { sign?.(n); },
     /** 0 in the open, up to 1 deep inside a building. */
     indoor(x, y, z) { let k = 0; for (const [a, b, c, d, e, f] of manifest.indoor) if (x > a && x < d && y > b && y < e && z > c && z < f) k = Math.max(k, Math.min(1, Math.min(x - a, d - x, z - c, f - z) / 1.6)); return k; },
-    zone(x, z) { return manifest.zones.find(([, a, b, c, d]) => x >= a && x <= b && z >= c && z <= d)?.[0] ?? ""; },
+    zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
     update(dt, camera, height) {
       time += dt;
-      if (!sun.shadow.map || time - lastShadow >= (sun.shadow.mapSize.x > 2048 ? 1/60 : 1/30)) { lastShadow = time; sun.shadow.needsUpdate = true; }
       breeze.value = time; if (dust) { const u = dust.material.uniforms; u.eye.value.copy(camera.position); u.px.value = (height ?? 900) / 900 * 2.2; } glow.value = 9 * (1 + (Math.sin(time * 41) > .985 ? -.3 : 0) + Math.sin(time * 7) * .015); },
-    setShadows(on, size = 4096) { sun.shadow.needsUpdate = true; size = Math.min(size, shadowLimit); sun.castShadow = on; if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
-    dispose() { releaseProps?.(); releaseVista?.(); relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
+    setShadows(on, size = 4096) {
+      size = Math.min(size, shadowLimit);
+      if (sun.castShadow === on && sun.shadow.mapSize.x === size) return;
+      sun.castShadow = on;
+      if (moving) moving.castShadow = on;
+      sun.shadow.needsUpdate = on;
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null;
+      }
+    },
+    dispose() {
+      if (viewer) viewer.layers.mask = originalLayers;
+      moving?.shadow.dispose();
+      for (const [m,[compile,key]] of patched) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; }
+      releaseProps?.(); releaseVista?.(); relief?.dispose(); contact?.dispose(); environment?.dispose(); for (const o of owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.(); } dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent(); if (scene.environment === environment?.texture) scene.environment = null; },
   };
 }

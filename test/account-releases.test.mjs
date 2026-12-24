@@ -1,11 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFavorites, validFavoriteKey } from "../src/favorites.js";
-import { createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
+import { accountAction, createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
 import { buildStudioImportUrl, buildChatInviteUrl, openInBotBento, STUDIO_IMPORT_CONTRACT } from "../src/studio-bridge.js";
 import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } from "../src/releases.js";
 import { scoreBoard } from "../src/online.js";
 import { parseChangelog, assertPublicSafe } from "../scripts/sync-releases.mjs";
+
+test("Arcade connect and chat need a click and leave embedded navigation to the host", () => {
+  const posted = [], status = [];
+  const win = Object.assign(new EventTarget(), {
+    location: { origin:"https://arcade.botbento.com", assign:assert.fail }, open:assert.fail,
+    parent: { postMessage(data,origin) { assert.equal(origin,APP_ORIGIN); posted.push(data); } },
+    sessionStorage: memoryStorage(),
+  });
+  const account = createAccount(memoryStorage(),win,new AbortController().signal);
+  assert.deepEqual(posted,[{type:"botbento.arcade.ready.v1"}]);
+  accountAction(account,"connect",message=>status.push(message),win);
+  accountAction(account,"chat",message=>status.push(message),win);
+  assert.deepEqual(posted.slice(1),[{type:"botbento.arcade.connect.v1"},{type:"botbento.arcade.open-chat.v1"}]);
+  assert.deepEqual(status,["Confirm account connection in BotBento…"]);
+  assert.equal(account.isSignedIn(),false);
+});
+
+test("standalone connect preserves the sign-in return URL and chat opens separately", () => {
+  const href=signInUrl("https://arcade.botbento.com/blockzero.html"), calls=[];
+  const account={embedded:false,signInHref:()=>href,sendHostMessage:assert.fail};
+  const win={location:{assign:url=>calls.push(url)},open:(...args)=>calls.push(args)};
+  accountAction(account,"connect",assert.fail,win);
+  accountAction(account,"chat",assert.fail,win);
+  assert.deepEqual(calls,[href,[APP_ORIGIN+"/","_blank","noopener,noreferrer"]]);
+});
 
 test("a host switch isolates linked scores, credentials and guest identity", async (t) => {
   const local = memoryStorage(), session = memoryStorage();

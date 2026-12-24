@@ -8,6 +8,28 @@
 //   deterministic 48-hex per-course key so verified scores follow the account.
 
 export const APP_ORIGIN = "https://app.botbento.com";
+// Host navigation is always initiated by a click. An embedded guest stays
+// in Arcade even if the host is too old to handle the request.
+export function accountAction(account, action, notify, win = globalThis.window) {
+  if (account?.embedded) {
+    const sent = account.sendHostMessage({ type: action === "chat"
+      ? "botbento.arcade.open-chat.v1" : "botbento.arcade.connect.v1" });
+    if (sent === false) notify?.("Could not reach BotBento. You can keep playing as Guest.");
+    else if (action === "connect") notify?.("Confirm account connection in BotBento…");
+  } else if (action === "chat") win.open(APP_ORIGIN + "/", "_blank", "noopener,noreferrer");
+  else win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
+}
+
+export function connectLink(link, account, notify) {
+  if (!link || !account?.embedded) return;
+  link.removeAttribute("target");
+  link.href = "#";
+  link.onclick = event => {
+    event.preventDefault();
+    accountAction(account, "connect", notify);
+  };
+}
+
 const PROFILE_KEY = "botbento.arcade.account.v1";
 const SEED_KEY = "botbento.arcade.scoreSeed.v1";
 const TOKEN_KEY = "botbento.arcade.sessionToken.v1";

@@ -9,7 +9,7 @@ import { build } from "vite";
 import { createLobby } from "../src/games/blockzero/lobby.js";
 import { createHud } from "../src/games/blockzero/hud.js";
 import { gunIcon, emblem, postcard } from "../src/games/blockzero/icons.js";
-import { WEAPONS } from "../src/games/blockzero/weapons.js";
+import { defaultLoadout, WEAPONS } from "../src/games/blockzero/weapons.js";
 
 test("Block Zero UI imports without a DOM and ships distinct offline artwork", () => {
   assert.equal(typeof createHud, "function");
@@ -52,7 +52,10 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     }
     click("slot:secondary"); click("gun:magnum"); check(preview.weapon==="magnum","sidearm");
     click("class:smg"); click("gun:wasp"); check(preview.weapon==="wasp","class picker");
-    click("class:ar"); click("gun:bx14"); click("pane:parts"); click("cycle:magazine");
+    click("class:ar"); click("gun:bx14"); click("pane:parts");
+    check(get(".attachment .pips .lit") && get('[data-do="part:optic:holo"]').getAttribute("aria-pressed")==="true","selected part and pips");
+    click("part:magazine:extended");
+    check(get('[data-do="part:magazine:extended"]').getAttribute("aria-pressed")==="true","direct choice");
     check(preview.weapon==="bx14"&&preview.build.magazine==="extended"&&preview.rect.width>0,"weapon preview");
     click("pane:finishes"); click("finish:carbon");
     check(!profile.loadout.camos.bx14&&root.querySelectorAll(".finish").length===25&&root.querySelectorAll(".finish canvas").length===25,"achievement lock");
@@ -127,7 +130,7 @@ test("local, online and Settings expose shared bot preferences and reuse the inv
   const {nextBar}=await import("../src/games/blockzero/hud.js");
   const sent=[],win=Object.assign(new EventTarget(),{parent:{postMessage:m=>sent.push(m)}});
   const el=Object.assign(new EventTarget(),{dataset:{},classList:{toggle(){}},replaceChildren(){},remove(){},
-    querySelector:q=>q==="[role=status]"?{}:null,
+    querySelector:q=>q==="[role=status]"||q===".kit"?{}:null,
     querySelectorAll:q=>q==="[data-rule]"?[{dataset:{rule:"difficulty"},value:"expert"},{dataset:{rule:"botCount"},value:"23"}]:[]});
   const doc={querySelector:()=>true,createElement:()=>el};
   for (const [name,value] of Object.entries({document:doc,window:win,location:new URL("https://arcade.botbento.com/blockzero.html"),
@@ -136,7 +139,7 @@ test("local, online and Settings expose shared bot preferences and reuse the inv
     globalThis[name]=value;
     t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
   }
-  const profile={name:"Player",settings:cleanSettings(),xp:0};
+  const profile={name:"Player",settings:cleanSettings(),xp:0,loadout:defaultLoadout()};
   let online,local;
   const lobby=createLobby({ownerDocument:doc,append(){}},{profile,maps:[{id:"testsite",name:"Test Site"}],
     on:{change(){},online:args=>online=args,play:args=>local=args}});
@@ -172,7 +175,24 @@ test("local, online and Settings expose shared bot preferences and reuse the inv
   click("queue:local");click("play");assert.deepEqual(local.rules,online.rules);
   click("page:settings");assert.match(el.innerHTML,/Screen Size.*Full \(100%\)/s);
   for (const id of ["wide","cinema","compact","full"]) {click("cycle:screenSize");assert.equal(profile.settings.screenSize,id);}
+  assert.deepEqual([...el.innerHTML.matchAll(/data-do="group:[^"]+"[^>]*>([^<]+)/g)].map(m=>m[1]),["Graphics","Gameplay","Controls","Audio","Account"]);
+  click("group:Account & Privacy");
+  assert.match(el.innerHTML,/Play as Guest anytime/);
+  lobby.update({embedded:true});
+  assert.doesNotMatch(el.innerHTML,/Play as Guest anytime/);
   click("group:Gameplay & HUD");bots();
+  click("page:loadout");click("pane:parts");
+  assert.equal(el.innerHTML.match(/class="attachment"/g).length,4);
+  assert.equal(el.innerHTML.match(/class="lit"/g).length,4);
+  assert.match(el.innerHTML,/data-do="part:optic:holo"[^>]*aria-pressed="true"/);
+  click("part:optic:iron");click("part:muzzle:compensator");
+  assert.equal(profile.loadout.builds.bx14.optic,"iron");
+  assert.equal(profile.loadout.builds.bx14.muzzle,"compensator");
+  assert.match(el.innerHTML,/data-do="part:optic:iron"[^>]*aria-pressed="true"/);
+  assert.match(el.innerHTML,/1 \/ 5/);
+  assert.match(el.innerHTML,/−25% vertical recoil/);
+  click("pane:guns");click("gun:nightjar");click("pane:parts");
+  assert.doesNotMatch(el.innerHTML,/data-do="part:muzzle:compensator"/);
   assert.match(nextBar(),/Next Map.*Bot Strength.*Keep Teams.*Swap Teams/);
   lobby.dispose();
 });
@@ -191,4 +211,73 @@ test("fullscreen button and both keyboard shortcuts toggle the document and resi
     assert.equal(!!doc.fullscreenElement,!altKey);
   }
   assert.equal(resized,3);ctl.abort();
+});
+
+test("AA modes are exclusive, DPR is capped and the hands pass never spends a shadow update",async t=>{
+  const {createPost}=await import("../src/games/blockzero/post.js");
+  globalThis.window={devicePixelRatio:3};
+  globalThis.Image=class {};
+  t.after(()=>{delete globalThis.window;delete globalThis.Image;});
+  const scenes={world:{},hands:{visible:true},handsCamera:{}}, frames=[];
+  const renderer={getContext(){},info:{reset(){}},getDrawingBufferSize:v=>v.set(100,60),capabilities:{maxSamples:8},
+    setRenderTarget(){},clear(){},clearDepth(){},shadowMap:{autoUpdate:true,needsUpdate:true},
+    render(scene){frames.push(scene);if(scene===scenes.hands) assert.deepEqual(this.shadowMap,{autoUpdate:false,needsUpdate:false});}};
+  const settings={graphics:"auto",aa:"auto",bloom:false};
+  const post=createPost({renderer,scenes,settings,high:true});
+  for(const [preset,dpr] of Object.entries({low:1,medium:1.25,auto:1.35,high:1.5,ultra:2})){
+    settings.graphics=preset;
+    assert.equal(post.pixelRatio(1,1),dpr);
+    for(const mode of ["auto","msaa","smaa","off"]){
+      settings.aa=mode;post.configure();frames.length=0;post();
+      const smaa=mode==="smaa" || (mode==="auto" && ["high","ultra"].includes(preset));
+      assert.equal(post.target.samples,smaa||mode==="off"?0:4);
+      assert.equal(frames.length,smaa?6:3);
+      assert.deepEqual(renderer.shadowMap,{autoUpdate:true,needsUpdate:true});
+    }
+  }
+  renderer.capabilities.maxSamples=2;settings.aa="msaa";post.configure();
+  assert.equal(post.target.samples,2);post.dispose();
+});
+
+test("portrait requests coalesce and only the two most recently used sets stay resident",async()=>{
+  const {portraitCache}=await import("../src/games/blockzero/preview.js");
+  let loads=0,uploads=0,closed=0,disposed=0;
+  const cache=portraitCache(async()=>{loads++;return {dispose(){disposed++;},image:{close(){closed++;}}};},resolve=>resolve());
+  const renderer={initTexture(){uploads++;}};
+  const first=cache.get(0,renderer);
+  assert.equal(cache.get(0,renderer),first);
+  await first;await cache.get(1,renderer);await cache.get(0,renderer);await cache.get(2,renderer);
+  assert.deepEqual([loads,uploads,closed,disposed],[18,18,6,6]);
+  assert.equal(cache.get(0,renderer),first);
+  const pending=cache.get(3,renderer);
+  cache.dispose();
+  assert.equal(await pending,null);
+  assert.deepEqual([loads,closed,disposed],[24,24,24]);
+});
+
+test("fixed scenery is baked once while operator shadows stay out of the bake",async()=>{
+  const THREE=await import("three");
+  const {createWorldView,lightRig}=await import("../src/games/blockzero/world.js");
+  const {mapWorld}=await import("../src/games/blockzero/maps/registry.js");
+  const camera=new THREE.PerspectiveCamera(), actor=new THREE.Object3D(), scene=new THREE.Scene();
+  const map=createWorldView({scene,manifest:mapWorld("testsite").manifest,rig:lightRig(),high:true});
+  map.trackOperators(actor,camera);
+  const sun=map.sun, moving=map.group.children.find(o=>o.isDirectionalLight && o!==sun);
+  assert.equal(sun.shadow.autoUpdate,false);
+  assert.equal(sun.shadow.needsUpdate,true);
+  assert.equal(sun.shadow.camera.layers.test(actor.layers),false);
+  assert.equal(moving.shadow.camera.layers.test(actor.layers),true);
+  assert.ok(camera.layers.test(actor.layers));
+  const material=map.group.children.find(o=>o.receiveShadow && o.material?.isMeshStandardMaterial).material;
+  const shader={uniforms:{},fragmentShader:THREE.ShaderLib.standard.fragmentShader,vertexShader:THREE.ShaderLib.standard.vertexShader};
+  material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader,/getShadow\(directionalShadowMap\[1\]/);
+  sun.shadow.needsUpdate=false;
+  for(let i=0;i<120;i++) map.update(1/60,camera,720);
+  map.setShadows(true,sun.shadow.mapSize.x);
+  assert.equal(sun.shadow.needsUpdate,false);
+  map.setShadows(true,1024);
+  assert.equal(sun.shadow.needsUpdate,true);
+  map.dispose();
+  assert.equal(camera.layers.mask,1);
 });

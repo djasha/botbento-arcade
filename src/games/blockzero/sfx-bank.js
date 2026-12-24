@@ -94,12 +94,40 @@ export function synth(ctx, name, random = Math.random) {
   return buffer;
 }
 
-export function createSfxBank({ base = SFX_BASE, manifest, context, destination, fetch: get = globalThis.fetch?.bind(globalThis), random = Math.random, voices: limit = 40, settings = {}, occlude } = {}) {
+// A recognized cue may be intentionally inaudible or lose a priority tie.
+export const recorded = new Set(["fire","step","whizz","impact","clink","hit","mannequin","kill","reload","dry","swap","slide","jump","land","mantle","slash","melee","explode","flashed"]);
+// A player's footsteps, reload and gunfire share a wall check. A grenade
+// explodes away from its thrower, so it must never borrow that result.
+const wallEvents = new Set(["fire", "step", "explode", "reload", "slide", "land"]);
+export function soundOcclusion() {
+  const cache = new Map();
+  let world;
+  return (event, ear, collision, now = performance.now()) => {
+    if (!wallEvents.has(event.type) || event.distance > 65 || (event.type === "step" && event.distance > 28)) return 0;
+    const x = event.ox ?? event.x, y = event.oy ?? event.y, z = event.oz ?? event.z;
+    const d2 = (x-ear.x)**2 + (y-ear.y)**2 + (z-ear.z)**2;
+    if (!(d2 <= 65**2) || (event.type === "step" && d2 > 28**2)) return 0;
+    if (world !== collision) { world = collision; cache.clear(); }
+    const id = event.type === "explode" ? null : event.id;
+    const last = id != null && cache.get(id);
+    if (last && now - last.time < 100) return last.wall;
+    const wall = +!collision.clear(ear.x, ear.y, ear.z, x, y+.1, z);
+    if (id != null) {
+      if (last) { last.time = now; last.wall = wall; }
+      else cache.set(id, { time: now, wall });
+    }
+    return wall;
+  };
+}
+
+export function createSfxBank({ base = SFX_BASE, manifest, context, destination, fetch: get = globalThis.fetch?.bind(globalThis), random = Math.random, voices: limit = 18, settings = {}, occlude } = {}) {
   let ctx = null, out = null, owned = false, disposed = false, info = manifest ?? null, loading = null, foot = 1, chain = 0, lastKill = -99;
-  let ear = { x: 0, y: 0, z: 0 }, look = { x: 0, y: 0, z: -1 }, head = { x: 0, y: 1, z: 0 };
+  const ear = { x: 0, y: 0, z: 0 }, look = { x: 0, y: 0, z: -1 }, head = { x: 0, y: 1, z: 0 };
   let level = { master: .8, sfx: 1, ambience: 1, hrtf: true, ...settings };
   const buffers = new Map(), stand = new Map(), live = new Set(), failed = new Set(), last = new Map();
   const place = { map: null, indoors: 0, playing: true, paused: false, hidden: false }, rooms = new Map();
+  let hrtfCount = 0;
+  const hrtfPool = [];
   let space = null, air = null;   // reverb input; the running ambient bed
 
   function connect() {
@@ -162,7 +190,28 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     if (!stand.has(name)) stand.set(name, synth(ctx, name, random));
     return stand.get(name);
   }
-  function release(v) { if (!live.delete(v)) return; try { v.src.onended = null; v.src.stop(); } catch { /* already over */ } for (const n of v.nodes) try { n.disconnect(); } catch { /* gone */ } }
+  function release(v) {
+    if (!live.delete(v)) return;
+    try { v.src.onended = null; v.src.stop(); } catch { /* already over */ }
+    for (const n of v.nodes) try { n.disconnect(); } catch { /* gone */ }
+    if (v.hrtf) { hrtfCount--; hrtfPool.push(v.hrtf); }
+    v.onRelease?.();
+  }
+  function makeRoom(rank) {
+    if (live.size < limit) return true;
+    let low;
+    for (const v of live) if (!low || v.rank < low.rank) low = v;
+    if (!low || low.rank > rank) return false;
+    release(low);
+    return true;
+  }
+  function track(src, rank, onRelease) {
+    if (disposed || !makeRoom(rank)) return null;
+    const voice = { src, rank, nodes:[src], onRelease };
+    live.add(voice);
+    src.onended = () => release(voice);
+    return src.onended;
+  }
   const far = p => { const at = p.pos ?? p; return Number.isFinite(at.x) && Number.isFinite(at.z) ? Math.hypot(at.x - ear.x, (Number.isFinite(at.y) ? at.y : ear.y) - ear.y, at.z - ear.z) : 0; };
   /** 0 in the open, 1 behind a wall. An explicit value wins over the `occlude` ray test. */
   function blocked(p, x, y, z, d) {
@@ -179,13 +228,17 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     name = ALIAS[name] ?? name;
     if (disposed || !Object.hasOwn(FALLBACK, name) || level.master * level.sfx <= 0) return false;
     const { volume = 1, pitch = 1, spread = .04, delay = 0, range = 140, bright = 20000, pan = 0, keep = 1 } = p, own = !!(p.self ?? p.own), { x, y, z } = p.pos ?? p;
-    if (!connect()) return false;
+    let voice;
     try {
       const spatial = !own && Number.isFinite(x) && Number.isFinite(z), py = Number.isFinite(y) ? y : ear.y;
-      const real = spatial ? far({ x, y: py, z }) : 0, d = own ? 0 : Number.isFinite(p.distance) ? p.distance : real, wall = own ? 0 : blocked(p, x, py, z, d);
+      const real = spatial ? far(p) : 0, d = own ? 0 : Number.isFinite(p.distance) ? p.distance : real;
+      const step = name.startsWith("step_"), minor = name === "gear_rustle" || name === "shell_casing" || name.endsWith("_tail");
+      if ((name === "gear_rustle" && d > 18) || (step && d > 28) || d >= range || !connect()) return false;
+      const wall = own || minor || d > 65 ? 0 : blocked(p, x, py, z, d);
       const strength = volume * (LEVEL[name] ?? 1) * (1 - .42 * wall), gain = strength * attenuation(d, range);
       if (!(gain > .002)) return false;
-      if (live.size >= limit) { let low = null; for (const v of live) if (!low || v.rank < low.rank) low = v; if (low.rank > gain * keep) return false; release(low); }
+      const rank = gain * keep * (minor ? .35 : 1);
+      if (!makeRoom(rank)) return false;
       const src = ctx.createBufferSource(), amp = ctx.createGain(), nodes = [src, amp]; src.buffer = pick(name);
       src.playbackRate.value = clamp(pitch * (1 + (random() * 2 - 1) * spread), .25, 4); src.connect(amp);
       let tail = amp, hz = Math.min(bright, cutoff(d, wall));
@@ -194,8 +247,13 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       if (d > 4 || hz < 15000) { const low = ctx.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = Math.min(hz, (ctx.sampleRate || 48000) * .48); low.Q.value = .4; tail.connect(low); tail = low; nodes.push(low); }
       const wet = dry.has(name) || !space ? 0 : (p.wet ?? 1) * WET[kindOf(name)] * Math.sqrt(attenuation(d, range)) * (own || d < REF ? .8 : 1);
       if (wet > .01) { const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(space); nodes.push(send); }   // before the panner: a room answers from everywhere
+      let hrtf;
       if (spatial) {
-        const at = ctx.createPanner(); at.panningModel = level.hrtf === false ? "equalpower" : "HRTF"; at.distanceModel = "inverse"; at.refDistance = REF; at.rolloffFactor = ROLL; at.maxDistance = 10000;
+        const important = step || name.endsWith("_fire") || name.startsWith("bullet_") || name === "frag_explode" || keep >= 2;
+        const binaural = level.hrtf !== false && important && !minor && hrtfCount < 6 && Math.max(d, real) <= (step ? 18 : 32);
+        const at = (binaural && hrtfPool.pop()) || ctx.createPanner();
+        if (binaural) hrtf = at;
+        at.panningModel = binaural ? "HRTF" : "equalpower"; at.distanceModel = "inverse"; at.refDistance = REF; at.rolloffFactor = ROLL; at.maxDistance = 10000;
         if (at.positionX) { at.positionX.value = x; at.positionY.value = py; at.positionZ.value = z; } else at.setPosition(x, py, z);
         tail.connect(at); tail = at; nodes.push(at); amp.gain.value = gain / inverse(real);   // the panner supplies the inverse part
       } else {
@@ -203,9 +261,12 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         if (pan && ctx.createStereoPanner) { const side = ctx.createStereoPanner(); side.pan.value = pan; tail.connect(side); tail = side; nodes.push(side); }
       }
       tail.connect(out);
-      const v = { src, nodes, rank: gain * keep }; live.add(v); src.onended = () => release(v);
+      voice = { src, nodes, rank, hrtf };
+      live.add(voice);
+      if (hrtf) hrtfCount++;
+      src.onended = () => release(voice);
       src.start(ctx.currentTime + Math.max(0, delay)); return true;
-    } catch { return false; }
+    } catch { if (voice) release(voice); return false; }
   }
 
   /** A gunshot: a dry crack close up that gives way to a low rolling boom with range, then the action working. */
@@ -308,9 +369,9 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   /** Three.js vectors or plain {x, y, z}. Call once a frame with the camera. */
   function updateListener(pos, forward, up) {
     const good = v => v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
-    if (good(pos)) ear = { x: pos.x, y: pos.y, z: pos.z };
-    if (good(forward)) { const n = Math.hypot(forward.x, forward.y, forward.z) || 1; look = { x: forward.x / n, y: forward.y / n, z: forward.z / n }; }
-    if (good(up)) head = { x: up.x, y: up.y, z: up.z };
+    if (good(pos)) { ear.x = pos.x; ear.y = pos.y; ear.z = pos.z; }
+    if (good(forward)) { const n = Math.hypot(forward.x, forward.y, forward.z) || 1; look.x = forward.x / n; look.y = forward.y / n; look.z = forward.z / n; }
+    if (good(up)) { head.x = up.x; head.y = up.y; head.z = up.z; }
     aim();
   }
   function listener(x, y, z, yaw = 0, pitch = 0) {
@@ -357,14 +418,14 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
 
   function configure(next = {}) { level = { ...level, ...next }; if (out) { glide(out.gain, level.master * level.sfx, .012); breeze(); } }
   async function resume() { if (connect()?.state === "suspended") await ctx.resume().catch(() => {}); }
-  const stats = () => ({ loaded: buffers.size, failed: [...failed], voices: live.size, ready: buffers.size > 0, map: place.map, indoors: place.indoors });
+  const stats = () => ({ loaded: buffers.size, failed: [...failed], voices: live.size, hrtf: hrtfCount, ready: buffers.size > 0, map: place.map, indoors: place.indoors });
   function dispose() {
     if (disposed) return; disposed = true;
     for (const [target, type, fn] of watch) target.removeEventListener?.(type, fn);
-    for (const v of [...live]) release(v); try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
+    for (const v of [...live]) release(v); hrtfPool.length = 0; try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
-  return { preload, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playHitConfirm, playKillConfirm, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playHitConfirm, playKillConfirm, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**
@@ -380,9 +441,9 @@ export function withSfxBank(sound, bank, { surfaces, shellReload } = {}) {
     configure(next) { sound.configure(next); bank.configure(next); },
     ambience(lobby) { sound.ambience(lobby); bank.setAmbience(!lobby); },   // the menu has its own music
     async resume() { await Promise.all([sound.resume(), bank.resume()]); if (!bank.ready) bank.preload(); },
-    event(e, at) { if (at?.indoor !== undefined) bank.setEnvironment(undefined, at.indoor); if (!(bank.ready && bank.event(e, context(e, at)))) sound.event(e, at); },
-    fire(id, p) { if (!(bank.ready && bank.fire(id, p))) sound.fire(id, p); },
-    step(e = {}) { if (!(bank.ready && bank.step(surfaces?.[e.mat] ?? e.mat, e))) sound.step(e); },
+    event(e, at) { if (at?.indoor !== undefined) bank.setEnvironment(undefined, at.indoor); if (!bank.ready || (!bank.event(e, context(e, at)) && !recorded.has(e.type))) sound.event(e, at); },
+    fire(id, p) { if (bank.ready) bank.fire(id, p); else sound.fire(id, p); },
+    step(e = {}) { if (bank.ready) bank.step(surfaces?.[e.mat] ?? e.mat, e); else sound.step(e); },
     dispose() { sound.dispose(); bank.dispose(); },
   };
 }

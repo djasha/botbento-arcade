@@ -33,10 +33,13 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   camera.near = .05; camera.far = 900; camera.rotation.order = "YXZ";
   const map = createWorldView({ scene, renderer, manifest, art, dummy: pack?.dummy, rig, high, shadows: settings.shadows !== false });
   const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
-  const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color, high });
+  const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
   textureQuality(renderer,scene,hands.scene,...Object.values(pack??{}),...Object.values(art??{}));
   const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
+  // Cascades already track moving casters. A baked sun needs a separate
+  // operator layer so the initial frame can never imprint a frozen player.
+  if (live && !detail?.cascades) map.trackOperators(ops.mesh, camera);
   const post = createPost({ renderer, lighting, camera, scenes: { world: scene, hands: hands.scene, handsCamera: hands.camera }, high, settings });
   camera.sunDir = map.sunDir; if (post) { post.uniforms.uExposure.value = .5 * manifest.exposure; stage.setDraw(post); }
   if (live) { renderer.shadowMap.enabled = settings.shadows !== false; renderer.shadowMap.autoUpdate = true; }
@@ -83,9 +86,19 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   // First-person equipment follows the viewed combatant.
   function dress(p) {
-    const key = p.id + ":"+actor(p).pose.look+":"+p.guns.map(g => g.id + JSON.stringify(g.stats.build) + (p.loadout?.camos?.[g.id] ?? "") + Boolean(pack?.[g.id])).join();
-    if (key === equipped && !dirty) return; equipped = key; dirty = false;
-    hands.equip(p.guns.map(g => ({ id: g.id, build: g.stats.build, camo: p.loadout?.camos?.[g.id] })));
+    const look = actor(p).pose.look;
+    let changed = dirty || equipped?.id !== p.id || equipped.look !== look || equipped.guns.length !== p.guns.length;
+    for (let i = 0; !changed && i < p.guns.length; i++) {
+      const g = p.guns[i], old = equipped.guns[i], build = g.stats.build;
+      changed = old.id !== g.id || old.model !== pack?.[g.id] || old.camo !== p.loadout?.camos?.[g.id] ||
+        old.build.optic !== build.optic || old.build.muzzle !== build.muzzle ||
+        old.build.underbarrel !== build.underbarrel || old.build.magazine !== build.magazine;
+    }
+    if (!changed) return;
+    dirty = false;
+    const guns = p.guns.map(g => ({ id: g.id, model: pack?.[g.id], build: fitOf(g.id,g.stats.build), camo: p.loadout?.camos?.[g.id] }));
+    equipped = { id: p.id, look, guns };
+    hands.equip(guns);
     hands.wear(actor(p).pose.look); hands.team(match.rules.teams ? 1 : p.team, !match.rules.teams);
   }
 
@@ -122,9 +135,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     else if (!far && e.weapon !== "melee") { const s = ops.actors.get(e.id)?.eject; if (s) fx.shell(s.x, s.y, s.z, Math.random() - .5, 1.7, Math.random() - .5, e.rays.length > 1); }
   }
   function material(x, y, z) { const h = collision.raycast(x, y + .3, z, 0, -1, 0, .8); return h ? h.mat : 5; }
-  /** Turns simulation events into spectacle. Returns extra events for sound. */
+  // Consumed immediately by the sound pass, before the next simulation tick.
+  const extra = [];
   function react(events) {
-    const extra = [];
+    extra.length = 0;
     for (const e of events) {
       const p = e.id != null ? match.byId(e.id) : null;
       switch (e.type) {
@@ -216,6 +230,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   }
   const view = { gun: "bx14", ads: 0, sprint: 0, speed: 0, grounded: true, crouch: false, slide: 0, swap: 0, reload: 0, empty: false, shell: false, throwing: 0, melee: 0, mantle: 0, blocked: 0, lookX: 0, lookY: 0, strafe: 0, shade: 1, indoor: 0, visible: true, mag: 1, time: 0 };
   /** Draws one frame. alpha places it between two ticks; look overrides the viewed yaw and pitch. */
+  const opFrame = { camera, low: !high }, effectFrame = { place: ops.extra };
   function render(dt, { alpha = 1, look = null, mode = "play", still = false, place = null, watched=null } = {}) {
     clock += dt; const p = watched ?? (me >= 0 ? match.byId(me) : null); for (const q of match.list) blend(actor(q), alpha);
     const first = !place && mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
@@ -234,8 +249,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     } else view.visible = false;
     if (first || hands.scene.visible) hands.update(dt, view, camera);
     tuck(); const settle = 1 - Math.exp(-dt * 12); for (const o of list) o.blocked = (o.blocked ?? 0) + ((o.wall ?? 0) - (o.blocked ?? 0)) * settle;
-    ops.update(list, dt, clock, { hidden: first ? p.id : -1, ffa: !match.rules.teams, view: p?.team, camera, low: !high });
-    fx.update(dt, { list: match.frags, strikes: match.strikes, place: ops.extra });
+    opFrame.hidden = first ? p.id : -1; opFrame.ffa = !match.rules.teams; opFrame.view = p?.team;
+    ops.update(list, dt, clock, opFrame);
+    effectFrame.list = match.frags; effectFrame.strikes = match.strikes;
+    fx.update(dt, effectFrame);
     detail?.update();
     map.update(dt, camera, renderer?.domElement?.clientHeight ?? 900);
     hurtGlow = Math.max(0, hurtGlow - dt * 1.7); boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
@@ -274,8 +291,6 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         } finally { post.warming = false; }
       }
     },
-    /** For devices that cannot keep up: 1 calms the shadows, 2 gives up bloom and edge smoothing. */
-    ease(level) { if (live) { map.setShadows(settings.shadows !== false, 2048); if (level > 1) post?.lighten(); } },
     /** New guns or skins arrived, or the loadout changed. */
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); post?.configure(); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : settings.graphics === "high" ? 2560 : 2048); } },

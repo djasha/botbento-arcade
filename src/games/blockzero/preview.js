@@ -28,7 +28,68 @@ function studioProbe() {
   return map;
 }
 
-export function createPreview({ theatre, pack, canvas, motion = true }) {
+async function decodePortrait(path) {
+  const url=fileUrl("weapons/"+path+".webp");
+  if (typeof createImageBitmap === "function") {
+    const response=await fetch(url);
+    if (!response.ok) throw Error("Missing portrait");
+    const blob=await response.blob();
+    try {
+      const image=await createImageBitmap(blob,{imageOrientation:"none",colorSpaceConversion:"none",premultiplyAlpha:"none"});
+      const t=new THREE.Texture(image);
+      t.needsUpdate=true;
+      return t;
+    } catch { /* Some Safari versions can't decode WebP bitmaps. */ }
+  }
+  return new THREE.TextureLoader().loadAsync(url);
+}
+
+// A live session can rebuild the turntable when a map loads or a match pauses.
+// Keep its last two outfits, including in-flight requests, across those rebuilds.
+export function portraitCache(decode=decodePortrait, frame=requestAnimationFrame) {
+  const cache=new Map();
+  const discard=t=>{t.dispose(); t.image?.close?.();};
+  function evict(id) {
+    const entry=cache.get(id);
+    cache.delete(id);
+    entry.maps?.forEach(discard);
+  }
+  async function load(id,entry,renderer) {
+    const head=id>=5?"head"+id:"kit"+[0,1,2,0,3][id];
+    const jobs=["look"+(id===7?6:id),head].flatMap(name=>["diff","nor","rough"].map(key=>decode(name+"_"+key)));
+    const result=await Promise.allSettled(jobs);
+    if (cache.get(id)!==entry || result.some(t=>t.status==="rejected")) {
+      for (const t of result) if (t.value) discard(t.value);
+      if (cache.get(id)===entry) cache.delete(id);
+      return null;
+    }
+    entry.maps=result.map(t=>t.value);
+    for (const [i,t] of entry.maps.entries()) {
+      t.flipY=false;
+      if (i%3===0) t.colorSpace=THREE.SRGBColorSpace;
+      filter(t);
+      await new Promise(frame);
+      if (cache.get(id)!==entry) return null;
+      renderer?.initTexture?.(t);
+    }
+    return entry.maps;
+  }
+  return {
+    get(id,renderer) {
+      const entry=cache.get(id)??{};
+      cache.delete(id); cache.set(id,entry);
+      if (cache.size>2) evict(cache.keys().next().value);
+      return entry.ready??=load(id,entry,renderer).catch(()=>{
+        if (cache.get(id)===entry) evict(id);
+        return null;
+      });
+    },
+    dispose() { for (const id of cache.keys()) evict(id); },
+  };
+}
+
+export function createPreview({ theatre, pack, canvas, motion = true, portraits }) {
+  const cache = portraits ?? portraitCache();
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
   const probe = !theatre.map.environment && canStream() ? studioProbe() : null;
   scene.add(stand); scene.environment = theatre.map.environment ?? probe; scene.environmentIntensity = 1.5;
@@ -74,7 +135,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   floor.rotation.x=-Math.PI/2;
   floor.position.y=-.925;
   scene.add(floor);
-  const loader = new THREE.TextureLoader();
+  const actors = [null], frame = { hidden: -1, view: 1, camera };
   let selection = -1, hasStreet=false;
   async function portrait(id) {
     if (selection === id) return;
@@ -82,22 +143,11 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
     const u = ops?.portrait;
     if (!u) return;
     const slots=[u.uPortrait,u.uRelief,u.uRough,u.uHead,u.uHeadRelief,u.uHeadRough];
-    for (const slot of slots) { slot.value?.dispose(); slot.value=null; }
+    for (const slot of slots) slot.value=null;
     u.uBlend.value=0;
     if (id<0 || !canStream() || !pack?.operator) return;
-    const head=id>=5?"head"+id:"kit"+[0,1,2,0,3][id];
-    const maps=await Promise.allSettled(["look"+(id===7?6:id),head].flatMap(name=>
-      ["diff","nor","rough"].map(key=>loader.loadAsync(fileUrl("weapons/"+name+"_"+key+".webp")))));
-    if (selection!==id || maps.some(t=>t.status==="rejected") || u.uPortrait.value) {
-      maps.forEach(t=>t.value?.dispose());
-      return;
-    }
-    maps.forEach(({value:t},i)=>{
-      t.flipY=false;
-      if (i%3===0) t.colorSpace=THREE.SRGBColorSpace;
-      filter(t);
-      slots[i].value=t;
-    });
+    const maps=await cache.get(id,theatre.renderer);
+    if (maps && selection===id && u===ops?.portrait) maps.forEach((t,i)=>{slots[i].value=t;});
   }
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {
@@ -150,7 +200,7 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
       if (motion) mixer.update(dt);
       pose.breath = actor.breath; pose.scan = actor.scan; pose.studioTime = motion ? time : 0;
       pose.yaw = Math.PI + .14 + Math.sin(spin * .6) * .045 + (drag?.turn ?? turned);
-      ops.update([pose], dt, time, { hidden: -1, view: 1, camera });
+      actors[0]=pose; ops.update(actors,dt,time,frame);
       if (floor.visible) {
         const [left, right] = ops.feet; floor.rotation.order = "YXZ"; floor.rotation.y = pose.yaw + Math.PI;
         floor.material.uniforms.soles.value.set(left.x, -left.z - .068, right.x, -right.z - .068);
@@ -170,5 +220,5 @@ export function createPreview({ theatre, pack, canvas, motion = true }) {
   };
   addEventListener("wheel", zoom, { passive: false });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); if (!portraits) cache.dispose(); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

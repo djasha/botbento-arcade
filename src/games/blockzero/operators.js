@@ -341,12 +341,15 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns,mesh);
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0, showcase, showcaseKey;
+  const colors = [];
   // Gunsmith has one actor and already owns the full textured weapon.
   // Keep the multi-draw path for the entire match, including close encounters.
   function showWeapon(e, camo) {
-    const key = [e.gun, !!pack?.[e.gun], !!pack?.skins, camo, e.fit?.optic, e.fit?.underbarrel, e.fit?.muzzle, e.fit?.magazine].join("/");
-    if (!showcase || showcaseKey !== key) {
-      showcase?.dispose(); showcaseKey = key;
+    const key = showcaseKey, model = pack?.[e.gun], skins = pack?.skins;
+    if (!key || e.gun !== key.gun || key.model !== model || key.skins !== skins || key.camo !== camo ||
+        key.optic !== e.fit?.optic || key.underbarrel !== e.fit?.underbarrel ||
+        key.muzzle !== e.fit?.muzzle || key.magazine !== e.fit?.magazine) {
+      showcase?.dispose(); showcaseKey = {gun:e.gun, model, skins, camo, ...e.fit};
       showcase = buildGun(pack, e.gun, e.fit ?? {}, { camo, rig });
       showcase.root.matrixAutoUpdate = false; group.add(showcase.root);
     }
@@ -361,8 +364,12 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   function place(id, matrix, camo, skin = null) {
     const h = held.get(id) ?? held.get(armOf(id).like); if (!h || gunCount >= total * 7) return;
     if (gunCount === allocated) { guns.addInstance(h.index); allocated++; }
-    else { guns.setGeometryIdAt(gunCount, h.index); guns.setVisibleAt(gunCount, true); }
-    guns.setColorAt(gunCount, skin ?? finishes.get(camo) ?? white);
+    else {
+      if (guns.getGeometryIdAt(gunCount) !== h.index) guns.setGeometryIdAt(gunCount, h.index);
+      guns.setVisibleAt(gunCount, true);
+    }
+    const color = skin ?? finishes.get(camo) ?? white;
+    if (colors[gunCount] !== color) { colors[gunCount] = color; guns.setColorAt(gunCount, color); }
     guns.setMatrixAt(gunCount++, local.multiplyMatrices(matrix, h.base)); guns.visible = true;
   }
 
@@ -431,19 +438,28 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     a.rate[key] = (v - omega*u)*decay;
     return state[key] = target + (d + u)*decay;
   }
+  // Each call consumes the targets immediately. Only the interpolated
+  // weights belong to an actor.
+  const targets = {};
   function weigh(a, e, dt) {
     const sp = Math.hypot(e.vx, e.vz), s = Math.sin(e.yaw), c = Math.cos(e.yaw), f = -(e.vx*s + e.vz*c), r = e.vx*c - e.vz*s;
     const move = clamp(sp/1.4,0,1), total = Math.abs(f) + Math.abs(r) || 1;
     const fw = Math.max(0,f)/total*move, mid = clamp((sp-2.6)/1.4,0,1), fast = clamp(sp-6.3,0,1);
-    const t = e.slide > 0 ? { slide: 1 } : !e.grounded ? { air: 1 } : e.crouch ? { crouch: 1-move, sneak: move } :
-      { idle: 1-move, walk: fw*(1-fast)*(1-mid), run: fw*(1-fast)*mid, sprint: fw*fast,
-        back: Math.max(0,-f)/total*move, left: Math.max(0,-r)/total*move, right: Math.max(0,r)/total*move };
+    const t = targets;
+    t.slide = t.air = t.crouch = t.sneak = t.idle = t.walk = t.run = t.sprint = t.back = t.left = t.right = 0;
+    if (e.slide > 0) t.slide = 1;
+    else if (!e.grounded) t.air = 1;
+    else if (e.crouch) { t.crouch = 1-move; t.sneak = move; }
+    else {
+      t.idle = 1-move; t.walk = fw*(1-fast)*(1-mid); t.run = fw*(1-fast)*mid; t.sprint = fw*fast;
+      t.back = Math.max(0,-f)/total*move; t.left = Math.max(0,-r)/total*move; t.right = Math.max(0,r)/total*move;
+    }
     const state = e.slide > 0 ? "slide" : !e.grounded ? "air" : e.crouch ? "crouch" :
       sp < .4 ? "idle" : sp < 3.3 ? "walk" : sp < 6.8 ? "run" : "sprint";
     if (a.yaw === null) {
       a.state = state;
       a.forward = f; if (sp > .01) { a.dx = -r/sp; a.dz = f/sp; }
-      a.speed = sp; a.w = t; a.ads = studio ? 0 : e.ads || 0; a.rush = e.sprint || 0;
+      a.speed = sp; for (const n in t) if (t[n]) a.w[n] = t[n]; a.ads = studio ? 0 : e.ads || 0; a.rush = e.sprint || 0;
       a.low = e.crouch && !e.slide ? 1 : 0; a.air = t.air || 0;
     }
     const blend = transition(a,state,dt);
@@ -866,7 +882,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       }
       for (let i=count;i<previousBodies;i++) mesh.setVisibleAt(i,false);
       mesh.visible=count>0;
-      texture.needsUpdate = true; guns.visible = gunCount > 0;
+      if (count) texture.needsUpdate = true;
+      guns.visible = gunCount > 0;
       for (let i = gunCount; i < previous; i++) guns.setVisibleAt(i, false);
     },
     extra: place,

@@ -31,8 +31,11 @@ export function resolutionController(low) {
     const avg = elapsed / count, budget = goal || (fast > count / 4 ? 1 / 120 : 1 / 60);
     elapsed = count = fast = 0;
     const before = scale;
-    if (avg > Math.max(minFrameTime, budget * 1.18)) {
-      scale = Math.max(low ? .65 : .7, scale - .1);
+    // With a measured refresh rate a small sustained miss can be handled
+    // earlier and in half steps. Keep the wider margin for inferred targets.
+    if (avg > Math.max(minFrameTime, budget * (goal ? 1.08 : 1.18))) {
+      const step = goal && avg < budget * 1.26 ? .05 : .1;
+      scale = Math.max(low ? .65 : .7, scale - step);
       stable = 0;
     } else if (avg < Math.max(minFrameTime * .9, budget * 1.04) && ++stable >= 4) {
       scale = Math.min(1, scale + .05);

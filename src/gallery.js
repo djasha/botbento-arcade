@@ -3,7 +3,7 @@ import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced,
 import { categories, hasMultiplayer } from "./gallery-filters.js";
 import { offerFiles } from "./exports.js";
 import { inviteBotModal, quickMultiplayerModal, buildBotInvitePrompt } from "./arena-panel.js";
-import { createAccount } from "./account.js";
+import { createAccount, connectLink } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { autoScoreEnabled, setAutoScore } from "./online.js";
 import { loadReleases, renderChangelogHtml, esc, repoLabel } from "./releases.js";
@@ -221,10 +221,11 @@ export function showGallery(spotlights = {}) {
           <a class="button bright" href="${esc(href)}" id="continue-botbento">${action("user", "Continue with BotBento")}</a>
           <button type="button" class="button soft" id="stay-guest">Keep playing as guest</button>
         </div>
-        <p class="fine">When you open Arcade inside BotBento, your account connects automatically. As a guest, best scores and favorites stay saved on this device.</p>
+        <p class="fine">Connect only when you’re ready. As a guest, best scores and favorites stay saved on this device.</p>
       </div>`,
       "BotBento Account",
     );
+    connectLink($("#continue-botbento"), account, toast);
     $("#stay-guest").onclick = () => sheet.close();
   }
 

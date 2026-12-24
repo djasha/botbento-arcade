@@ -63,3 +63,13 @@ test("compressed fighters retain their skin, weight and animation channels", asy
     }
   }
 });
+
+test("a measured display budget corrects modest sustained misses in half steps",()=>{
+  const adjust=resolutionController(false);
+  adjust.aim(1/60);
+  let scale=1;
+  for(let i=0;i<75;i++) scale=adjust(1/54,1/120)??scale;
+  assert.equal(scale,.95);
+  for(let i=0;i<320;i++) scale=adjust(1/60,1/120)??scale;
+  assert.equal(scale,1);
+});

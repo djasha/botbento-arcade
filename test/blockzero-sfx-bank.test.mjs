@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat, readdir } from "node:fs/promises";
 import test from "node:test";
-import { ALIAS, attenuation, bed, createSfxBank, cutoff, ENVIRONMENTS, FALLBACK, ground, GUN_SFX, impulse, SFX_NAMES, STANCES, synth, withSfxBank } from "../src/games/blockzero/sfx-bank.js";
+import { ALIAS, attenuation, bed, createSfxBank, cutoff, ENVIRONMENTS, FALLBACK, ground, GUN_SFX, impulse, SFX_NAMES, STANCES, synth, soundOcclusion, withSfxBank } from "../src/games/blockzero/sfx-bank.js";
 
 const folder = new URL("../public/blockzero/audio/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("manifest.json", folder)));
@@ -135,7 +135,11 @@ test("four grounds, four takes each, and a stance changes how a step sounds and 
   n = ctx.log.panners.length; bank.step("wood", { own: true }); assert.equal(ctx.log.panners.length, n, "own feet stay in the head"); bank.dispose();
 });
 test("slides, jumps, landings, impacts and near misses follow the surface and the speed", () => {
-  const ctx = fakeContext(), names = []; const bank = createSfxBank({ context: ctx, random: () => .5 }), take = fn => { const n = ctx.log.started.length; fn(); return ctx.log.started.slice(n); };
+  const ctx = fakeContext(), names = []; const bank = createSfxBank({ context: ctx, random: () => .5 }), take = fn => {
+    // The mock clock never advances. Finish each separate take before the next.
+    for (const src of ctx.log.started) src.onended?.();
+    const n = ctx.log.started.length; fn(); return ctx.log.started.slice(n);
+  };
   const slides = ["asphalt", "dirt", "metal", "wood"].map(surface => take(() => bank.playSlide({ self: true, surface })).at(-1).buffer); assert.equal(new Set(slides).size, 4);
   const thud = velocity => take(() => bank.playLand({ self: true, surface: "metal", velocity })).at(-1).to[0].gain.value; assert.ok(thud(2) < thud(6) && thud(6) < thud(12)); assert.ok(take(() => bank.playJump({ self: true })).length === 2);
   const hits = ["concrete", "metal", "dirt", "wood", "glass", "body"].map(surface => take(() => bank.playImpact({ pos: { x: 2, y: 1, z: 0 }, surface })).at(-1).buffer); assert.equal(new Set(hits).size, 6);
@@ -175,4 +179,44 @@ test("a hit tells you the zone, and a kill tells you it was a headshot and how m
     const say = (type, more) => bank.event({ type, id: 0, ...more }, { localId: 0 }); ctx.currentTime = 100; say("kill", {}); assert.equal(rate(), 1); ctx.currentTime = 102; say("kill", { head: true }); assert.equal(rate(), climb[1]); ctx.currentTime = 104; say("kill", {}); assert.equal(rate(), climb[2]); ctx.currentTime = 120; say("kill", {}); assert.equal(rate(), 1);
     for (const [i, zone] of ["lower", "upper", "head"].entries()) { say("hit", { zone, target: 4 }); assert.equal(last().buffer, zones[i][0], zone); } const n = ctx.log.started.length; say("kill", { self: true }); bank.event({ type: "kill", id: 3 }, { localId: 0 }); assert.equal(ctx.log.started.length, n, "no chime for a fall or for someone else"); bank.dispose();
   }
+});
+
+test("six reusable HRTF slots, eighteen voices and early distance rejection", () => {
+  const ctx=fakeContext(), bank=createSfxBank({context:ctx}), near={x:3,z:1};
+  for (const name of ["gear_rustle","shell_casing","distant_rifle_tail","impact_dirt"]) bank.play(name,near);
+  bank.play("step_metal",{x:19,z:0});
+  bank.play("ar_fire",{x:39,z:0});
+  assert.ok(ctx.log.panners.every(p=>p.panningModel==="equalpower"));
+  const before=[ctx.log.gains.length,ctx.log.filters.length,ctx.log.panners.length];
+  assert.equal(bank.play("gear_rustle",{x:19,z:0}),false);
+  assert.equal(bank.playFootstep({x:29,z:0,stance:"sprint"}),false);
+  assert.deepEqual([ctx.log.gains.length,ctx.log.filters.length,ctx.log.panners.length],before);
+  for(let i=0;i<7;i++) bank.play("ar_fire",near);
+  assert.equal(ctx.log.panners.filter(p=>p.panningModel==="HRTF").length,6);
+  assert.equal(ctx.log.panners.at(-1).panningModel,"equalpower");
+  ctx.log.started.at(-2).onended();
+  assert.equal(bank.stats().hrtf,5);
+  bank.play("step_wood",near);
+  assert.equal(bank.stats().hrtf,6);
+  for(let i=0;i<40;i++) bank.play("ar_fire",near);
+  assert.equal(bank.stats().voices,18);
+  assert.ok(bank.playKillConfirm());
+  assert.equal(bank.stats().voices,18);
+  assert.ok(bank.stats().hrtf<=6);
+  bank.dispose(); assert.equal(bank.stats().hrtf,0);
+});
+
+test("occlusion checks are shared per emitter for 100 ms, never across maps or grenade impacts", () => {
+  let rays=0;
+  const wall=soundOcclusion(),ear={x:0,y:0,z:0},collision={clear(){rays++;return false;}};
+  const e={type:"fire",id:0,x:5,y:1,z:3};
+  assert.equal(wall(e,ear,collision,1),1);
+  assert.equal(wall({...e,type:"step"},ear,collision,100),1);
+  for (const patch of [{type:"gear_rustle"},{type:"step",x:29},{x:66}]) assert.equal(wall({...e,...patch},ear,collision,100),0);
+  assert.equal(rays,1);
+  wall({...e,type:"explode"},ear,collision,100);
+  wall({...e,id:1},ear,collision,100);
+  wall(e,ear,collision,101);
+  wall(e,ear,{...collision},102);
+  assert.equal(rays,5);
 });

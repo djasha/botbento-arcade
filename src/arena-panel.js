@@ -1,4 +1,5 @@
 import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
+import { connectLink } from "./account.js";
 import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
@@ -60,7 +61,7 @@ export function inviteBotModal(game, defaults = {}) {
         <button type="button" class="pill active" data-bot="">Any bot / group</button>
         ${myBots.map((b) => `<button type="button" class="pill" data-bot="${esc(b.id)}">${esc(b.name)}${myBots.some(other => other.name === b.name && other.id !== b.id) ? " · " + esc(b.id) : ""}</button>`).join("")}
       </div></div>`
-    : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento — choose a personal bot or group after clicking Send." : `<a class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to pick directly from your bots.`}</p>`;
+    : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento — choose a personal bot or group after clicking Send." : `<a id="invite-connect" class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to pick directly from your bots.`}</p>`;
   modal(
     "Invite BotBento bots",
     `<div class="arena">
@@ -90,6 +91,7 @@ export function inviteBotModal(game, defaults = {}) {
     </div>`,
     esc(game.title),
   );
+  connectLink($("#invite-connect"), account, toast);
   if (defaults.mode && $("#bot-task")) $("#bot-task").value = defaults.mode;
   const refresh = () => {
     const prompt = buildBotInvitePrompt(game, {

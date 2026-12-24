@@ -3,15 +3,15 @@
 import * as THREE from "three";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 
-// Auto keeps the second resolve for explicit high-end presets. A manual
-// override always wins, including on a phone with a low default preset.
+// Select a single resolve. Explicit settings take precedence over the preset.
 export function resolveAA(settings, high) {
   if (settings.aa === false) return "off";
   if (typeof settings.aa === "string" && settings.aa !== "auto") return settings.aa;
   if (["high","ultra"].includes(settings.graphics)) return "smaa";
-  return high ? "msaa" : "off";
+  return high || (settings.graphics ?? "auto") === "auto" ? "msaa" : "off";
 }
 
+const dprCaps = { low: 1, medium: 1.25, auto: 1.35, high: 1.5, ultra: 2 };
 const quad = "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
 const curve = /* glsl */`
   // Fitted filmic curve with a neutral shoulder that keeps coral and teal saturated.
@@ -20,12 +20,7 @@ const curve = /* glsl */`
 export function createPost({ renderer, camera, scenes, high, settings, lighting }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  let constrained = false;
-  const samples = () => {
-    const automatic = (settings.graphics ?? "auto") === "auto" && (settings.aa === true || (settings.aa ?? "auto") === "auto");
-    if (constrained && automatic || resolveAA(settings,high) === "off") return 0;
-    return Math.min(4,renderer.capabilities.maxSamples);
-  };
+  const samples = () => resolveAA(settings, high) === "msaa" ? Math.min(4, renderer.capabilities.maxSamples) : 0;
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: samples(), minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const LEVELS = 4, chain = Array.from({ length: LEVELS }, () => new THREE.WebGLRenderTarget(4, 4, half));
   const shader = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: quad, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
@@ -95,14 +90,12 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     }`, u);
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
-  const ao = lighting?.ambientOcclusion(scenes.world,camera,target.samples);
+  const ao = lighting?.ambientOcclusion(scenes.world,camera);
   let smaa, resolved;
   function configure() {
     u.sharpness.value = settings.sharpness ?? .3;
-    // N8AO reads the world from its own depth target. Both passes need MSAA.
-    for (const rt of [target,ao?.source]) if (rt && rt.samples !== samples()) {
-      rt.dispose(); rt.samples = samples();
-    }
+    const count = samples();
+    if (target.samples !== count) { target.dispose(); target.samples = count; }
     if (resolveAA(settings,high) === "smaa") {
       if (smaa) return;
       smaa = new SMAAPass();
@@ -113,7 +106,7 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       smaa.dispose(); resolved.dispose(); smaa = resolved = null;
     }
   }
-  const size = new THREE.Vector2();
+  const size = new THREE.Vector2(), view = new THREE.Vector4();
   function resize() {
     renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
     let w = size.x, h = size.y; for (const c of chain) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); c.setSize(w, h); }
@@ -129,15 +122,25 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     renderer.setRenderTarget(ao?.source ?? target); renderer.clear();
     renderer.render(scenes.world, camera);
     ao?.render(renderer,target);
-    if (scenes.hands.visible) { const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = high; renderer.clearDepth(); renderer.render(scenes.hands, scenes.handsCamera); renderer.shadowMap.autoUpdate = auto; }
+    if (scenes.hands.visible) {
+      const shadows = renderer.shadowMap, auto = shadows.autoUpdate, pending = shadows.needsUpdate;
+      shadows.autoUpdate = shadows.needsUpdate = false;
+      try {
+        renderer.clearDepth();
+        renderer.render(scenes.hands, scenes.handsCamera);
+      } finally {
+        shadows.autoUpdate = auto;
+        shadows.needsUpdate = pending;
+      }
+    }
     const o = draw.overlay;
     if (o) {
       if (o.soft) { blur(target, chain[0], 1.5); blur(chain[0], chain[1], 2); blur(chain[1], chain[0], 1.5); blur(chain[0], target, 1.5); }
       const k = target.width / Math.max(1, renderer.domElement.clientWidth); target.viewport.set(o.x * k, target.height - (o.y + o.height) * k, o.width * k, o.height * k);
-      if (o.back) { const view = target.viewport.clone(); target.viewport.set(0, 0, target.width, target.height); o.back.at.value.set((view.x + view.z / 2) / target.width, (view.y + view.w / 2) / target.height, target.width / target.height); pass(o.back.material, target); target.viewport.copy(view); }
+      if (o.back) { view.copy(target.viewport); target.viewport.set(0, 0, target.width, target.height); o.back.at.value.set((view.x + view.z / 2) / target.width, (view.y + view.w / 2) / target.height, target.width / target.height); pass(o.back.material, target); target.viewport.copy(view); }
       renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(o.scene, o.camera); target.viewport.set(0, 0, target.width, target.height);
     }
-    const glow = settings.bloom !== false && high && !(constrained && settings.graphics === "auto");
+    const glow = settings.bloom !== false && high;
     if (glow) {
       down.uniforms.cut.value = 1.7;
       let from = target;
@@ -150,16 +153,10 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
   }
   resize(); configure();
   return Object.assign(draw, { uniforms: u, target, resize, configure, overlay: null,
-    minFrameTime: 1/50,
+    minFrameTime: 1/120,
     pixelRatio(scale,share) {
-      // Only the adaptive controller can lower scale. Respect explicit AA
-      // and use separate thresholds to avoid reallocating near the boundary.
-      if (scale <= .81 && !constrained || scale >= .95 && constrained) {
-        constrained = !constrained; configure();
-      }
-      const cap = ["high","ultra"].includes(settings.graphics) ? 2 : settings.graphics === "low" ? 1 : 1.5;
+      const cap = dprCaps[settings.graphics] ?? dprCaps.auto;
       return scale * share * Math.min(window.devicePixelRatio || 1,cap);
     },
-    lighten() { high = false; configure(); },
     dispose() { smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); chain.forEach(c => c.dispose()); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

@@ -1,7 +1,8 @@
+import { palette, glass } from "./ui-style.js";
 import { handoffFpsCall, VOICE } from "./comms.js";
 import { readRules, rulesForm, ruleTags } from "./rules.js";
 import { defaultVisibility } from "./privacy.js";
-import { createAccount } from "../../account.js";
+import { createAccount, connectLink } from "../../account.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
@@ -158,39 +159,60 @@ function drawMap(canvas,id) {
 const options=items=>Object.entries(items).map(([id,name])=>`<option value="${id}">${name}</option>`).join("");
 const template=`
 <style>
-:host{display:block;position:absolute;inset:0;overflow:auto;z-index:30;background:radial-gradient(ellipse at 85% 0,#1a3946,#09131e 65%);color:#edf6fa;font:500 15px/1.45 system-ui;color-scheme:dark}
+:host{${palette}display:block;position:absolute;inset:0;overflow:auto;z-index:30;color:#faffff;color-scheme:dark;
+  background:radial-gradient(ellipse at 80% 0,#4fe9da0d,transparent 55%),linear-gradient(115deg,#070b0eda,#070b0e66);
+  font:600 15px/1.35 Arial,sans-serif;container-type:inline-size;scrollbar-width:thin}
 [hidden],:host([hidden]){display:none!important}
-*{box-sizing:border-box}main{max-width:940px;margin:auto;padding:clamp(16px,5vw,62px) 18px}
-header,nav,footer,.row,.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header,.row,.bar{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:clamp(30px,6vw,60px);letter-spacing:-.05em;line-height:1.1}
-small,output{color:#a8c2cf}small{display:block}strong,a{color:#6ff1ca}strong{letter-spacing:.14em;font-size:12px}
-button,input,select{min-height:42px;border:1px solid #486472;border-radius:7px;background:#132635;padding:9px 14px;color:inherit;font:inherit;max-width:100%}
-button,select{cursor:pointer}button{font-weight:700}button:hover,select:hover{border-color:#6ff1ca}
-:focus-visible{outline:3px solid #ffcc62}button:disabled{opacity:.5;cursor:default}
-.primary{background:#6ff1ca;color:#072123;border:0;padding-inline:26px}.primary:hover{background:#9effdf}
-nav{margin:28px 0 36px}nav select{flex:1}#account{text-align:right}
-.row{border-top:1px solid #2d4353;padding:14px 0}.row b{display:block;overflow-wrap:anywhere}
-.row>div:first-child{flex:1;min-width:160px}.row output{min-width:64px}#list{margin:12px 0 24px}
-dialog{background:#0d1c2a;color:inherit;border:1px solid #486472;border-radius:16px;padding:22px;width:min(570px,96vw)}
-dialog::backdrop{background:#030910bc}form{display:grid;gap:16px}label{display:grid;gap:4px;min-width:0}input{min-width:0}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-fieldset{border:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0;margin:0;min-width:0}
-fieldset label{cursor:pointer;text-align:center;background:#132635;border-radius:6px;padding:7px;font-size:13px}
-fieldset label:has(:checked){outline:2px solid #6ff1ca}fieldset input{position:absolute;opacity:0}fieldset label:focus-within{outline:3px solid #ffcc62}
-canvas{width:100%;display:block}label.check{display:flex;align-items:center}input[type=checkbox]{width:20px}
-footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc62}
-@media(max-width:560px){#account{text-align:left}nav>*{flex:1 0 42%!important}button,select,input{font-size:14px;padding:8px}.row{gap:7px}.row>div:first-child{flex-basis:100%}.grid{grid-template-columns:1fr}}
+*{box-sizing:border-box}
+main{padding:clamp(14px,3.6vmin,48px);display:grid;gap:clamp(14px,2.4vh,26px);grid-template-columns:minmax(0,1fr)}
+header,nav,footer,.row,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,section,dialog{${glass}}
+header{gap:clamp(8px,2cqw,24px);padding-right:12px;box-shadow:inset 0 -1px #4fe9da50}
+section,footer{width:min(100%,1050px);margin:auto;padding:clamp(12px,2.8vmin,32px)}
+.row,.bar{justify-content:space-between}
+h1,h2,p{margin:0}h1,h2,button,legend{font:1.3em/1 var(--num);letter-spacing:.055em;text-transform:uppercase}
+h1{font-size:clamp(20px,2.5cqw,32px)}h1 span,output,a{color:var(--mint)}h2{font-size:2em}
+small{display:block;font:500 .9em/1.4 Arial,sans-serif;color:var(--pale)}
+button,input,select{min-height:44px;border:1px solid var(--line);border-radius:2px;background:#ffffff0c;padding:9px 14px;color:inherit;max-width:100%}
+select,input{font:inherit;min-width:0}option{color:white;background:#10171b}
+button,select{cursor:pointer}button:enabled:hover,select:hover{background:var(--blade);box-shadow:inset 0 -2px var(--mint)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}button:disabled{opacity:.5;cursor:default}
+#back{min-height:48px;background:var(--blade);box-shadow:inset 0 -2px var(--mint);color:var(--mint)}
+#account{margin-left:auto;color:var(--mint);background:#14383166;font-size:.9em;overflow-wrap:anywhere}
+#account a,#account b:not(:empty){display:inline-block;padding:12px;text-decoration:none}
+#account small:not(:empty){display:inline;padding-right:12px;color:inherit}
+.primary{background:var(--amber);clip-path:var(--cut);color:#17120a;border:0;font-size:1.6em;padding-inline:24px}
+.primary:enabled:hover{background:#ffcf6b;box-shadow:none}
+nav{margin-bottom:28px;gap:8px}nav select{flex:1 1 150px}
+.row{border-top:1px solid var(--line);padding:14px 0}.row b{display:block;overflow-wrap:anywhere}
+.row>div:first-child{flex:1;min-width:160px}.row output{min-width:64px}#list{margin-top:12px}
+dialog{color:inherit;width:min(570px,96vw);max-height:94dvh;overflow:auto;padding:clamp(14px,3vw,24px);clip-path:var(--cut)}
+dialog::backdrop{background:#03090dbd}form,label{display:grid;gap:16px}label{gap:5px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+fieldset{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0;margin:0;min-width:0}
+fieldset label{cursor:pointer;text-align:center;background:#ffffff0c;padding:7px;font-size:13px;position:relative}
+fieldset label:has(:checked){color:var(--mint);background:var(--blade);box-shadow:inset 0 -2px var(--mint)}
+fieldset input{position:absolute;opacity:0}fieldset label:focus-within{outline:3px solid var(--gold)}
+canvas{width:100%;display:block}label.check{display:flex;align-items:center}input[type=checkbox]{width:20px;accent-color:var(--mint)}
+footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
+#notice:empty{display:none}#notice:not(:empty){padding:12px;background:#0b121bf5;overflow-wrap:anywhere}
+@container (width < 720px){
+  header{padding:0;gap:6px}h1{order:3;flex-basis:100%;padding:8px 12px 12px}
+  #account{font-size:12px}#account a{padding-inline:6px}#back{font-size:16px}
+  nav>*{flex:1 0 43%!important}button,select,input,.primary{font-size:15px;padding:8px}
+  .row{gap:7px}.row>div:first-child{flex-basis:100%}.grid{grid-template-columns:1fr}
+}
 </style>
 <main>
-<header><div><button id="back">‹ Back</button> <strong>BLOCK ZERO / ONLINE</strong><h1>Multiplayer</h1></div>
-<div id="account"><b></b> <a target="_top">Sign in with BotBento</a><small></small></div></header>
+<header><button id="back">‹ Back to lobby</button><h1><span>Block Zero</span> · Server Browser</h1>
+<div id="account"><b></b><a target="_top">+ Guest · Connect BotBento</a><small></small></div></header>
+<p id="notice" role="status"></p><section>
 <nav><select id="map" aria-label="Map"><option value="">All maps</option>${options(maps)}</select>
 <select id="mode" aria-label="Mode"><option value="">All modes</option>${options(modes)}</select>
 <button id="quick" class="primary">Quick Play →</button><button id="create">Create server</button></nav>
 <div class="bar"><h2>Public servers</h2><button id="refresh">Refresh</button></div>
-<div id="list">Finding servers…</div>
+<div id="list">Finding servers…</div></section>
 <footer hidden><b></b><button id="chat">Invite in BotBento Chat</button><button id="copy">Copy invite link</button><button id="watch">Copy spectate link</button></footer>
-<p id="notice" role="status"></p>
 </main>
 <dialog id="setup"><form>
 <div class="bar"><h2>Create server</h2><button type="button" aria-label="Cancel">×</button></div>
@@ -221,12 +243,14 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const form=$("#setup form"), fields=form.elements, unlock=$("#locked form");
   let rooms=[], busy=false, refreshing=false, match;
   const pings={};
+  const signIn=$("#account a");
+  if (account.embedded) connectLink(signIn,account,text=>{notice.textContent=text;});
+  else signIn.href=account.signInHref();
   const sync=createLobbySync({account,url,initial,localProfile,onProfile,storage,fetchImpl,onSync(state,user) {
     onSync(state,user);
-    $("#account b").textContent=user?.displayName??"Guest";
-    $("#account a").href=account.signInHref();
-    $("#account a").hidden=!!user;
-    $("#account small").textContent=(user?"BotBento":"Device")+" · "+state;
+    $("#account b").textContent=user?"@"+user.handle:"";
+    signIn.hidden=!!user;
+    $("#account small").textContent=user?" · "+state:"";
   }});
   const endpoint=path=>new URL("/v1/fps/"+path,url);
   async function request(path,body) {

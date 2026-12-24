@@ -33,8 +33,8 @@ const groups = {
     ["padSens","Gamepad sensitivity",.01,20,.01], ["deadzone","Stick deadzone",0,.95,.01], ["assist","Aim assist"],
     ["autoFire","Touch auto-fire"], ["touchScale","Touch size",.6,1.6,.05],
   ],
-  "Account & Privacy": [],
   "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
+  "Account & Privacy": [],
 };
 const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
 const TIPS = [
@@ -48,9 +48,24 @@ const metrics = [
   ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
 ];
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
-const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
+const groupLabel = {Graphics:"Graphics","Gameplay & HUD":"Gameplay","Controls & shortcuts":"Controls","Audio & voice":"Audio","Account & Privacy":"Account"};
+const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(key==="group"?groupLabel[s]:cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
 const pretty = (key,v) => ["scale","sharpness","master","sfx","touchScale","deadzone","assist"].includes(key) ? Math.round(v*100)+"%" : String(v);
 const controls = "button:not(:disabled),input:not(:disabled),select,summary";
+
+const shortPart = { iron:"Iron", holo:"Red dot", reflex:"2×", scope:"Scope", acog:"ACOG",
+  standard:"Stock", compensator:"Comp", brake:"Brake", foregrip:"Vertical", angled:"Angled", laser:"Laser" };
+
+function attachmentCard(weapon, key, build) {
+  const list=ATTACHMENTS[key].filter(o=>allows(weapon,key,o.id));
+  const index=Math.max(0,list.findIndex(o=>o.id===build[key]));
+  const pips=list.map((_,i)=>`<i class="${i===index?"lit":""}"></i>`).join("");
+  const chips=list.map((o,i)=>btn("part:"+key+":"+o.id,esc(shortPart[o.id]??o.name),"part",
+    `aria-label="${esc(o.name)}" title="${esc(o.name+" · "+o.note)}" aria-pressed="${i===index}"`)).join("");
+  return `<div class="attachment" role="group" aria-label="${cap(key)}">
+    <div class="part-title">${icon(key)}<b>${cap(key)}</b><span>${index+1} / ${list.length}</span><span class="pips" aria-hidden="true">${pips}</span></div>
+    <strong>${esc(list[index].name)}</strong><div class="parts">${chips}</div><small>${esc(list[index].note)}</small></div>`;
+}
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
@@ -89,7 +104,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       btn("copyFriend","Copy Friend Join Link")+btn("chat","Open BotBento Chat")+(u?btn("disconnect","Sign Out / Disconnect","loss"):"");
     const controls=Object.entries(privacyFields).map(([key,[title,values,labels]])=>
       cycle(key,title,values.map((v,i)=>choice(v,labels?.[i]??cap(String(v)))),settings()[key],v=>settings()[key]=v)).join("");
-    return `<div class="privacy"><div>${card}<div class="account-actions">${actions}</div></div>
+    return `<div class="privacy"><div>${card}<div class="account-actions">${actions}</div>
+      ${!u&&!state.embedded?"<small>Play as Guest anytime, or open inside BotBento for 1-click account sync.</small>":""}</div>
       <div><h3>Privacy</h3>${controls}<small>Room and voice changes apply on your next connection. BotBento manages friends and invitations.</small></div></div>`;
   }
   const framing=()=>`<div class="framing"><span>Drag to rotate</span>${btn("frame:full","Full body")}${btn("frame:gear","Gear")}${btn("frame:face","Face")}</div>`;
@@ -172,11 +188,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
           btn("class:"+k,CLASSES[k].short,"",`title="${CLASSES[k].name}" aria-pressed="${group===k}"`)).join("")+'</div>';
         tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
       } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
-      else for (const key of SLOTS) {
-        const list=ATTACHMENTS[key].filter(o=>allows(id,key,o.id));
-        tools+=cycle(key,({optic:"◎ ",muzzle:"◉ ",underbarrel:"◩ ",magazine:"▥ "})[key]+cap(key),list,build[key],v=>build[key]=v);
-        tools+='<small>'+esc(list.find(o=>o.id===build[key])?.note)+'</small>';
-      }
+      else tools+=SLOTS.map(key=>attachmentCard(id,key,build)).join("");
       const base=tune(id), current=tune(id,build);
       const pellets=current.pellets;
       stats=`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper body",current.damage],["Lower body",current.lower]].map(([name,value])=>{
@@ -206,7 +218,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const rows=groups[group].map(([key,title,min,max,step])=>{
         const val=key==="motion"?!s.motion:key==="numbers"?s.numbers!==false:s[key];
         if(Array.isArray(min)) {
-          const choices=key==="aa"?min.map(id=>choice(id,({smaa:"MSAA 4× + SMAA",msaa:"MSAA 4×"})[id])):options(min);
+          const choices=key==="aa"?min.map(id=>choice(id,({smaa:"SMAA",msaa:"MSAA 4×"})[id])):options(min);
           return cycle(key,title,choices,key==="aa" && typeof val==="boolean" ? (val?"auto":"off") : val,v=>s[key]=v);
         }
         if(min==null && typeof val!=="number") return btn("toggle:"+key,title+"<strong>"+(val?"On":"Off")+"</strong>","setting",'aria-pressed="'+!!val+'"');
@@ -259,6 +271,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
     syncPreview();
+    const activeTab=el.querySelector(".preferences .tabs [aria-pressed=true]");
+    if (activeTab) {
+      const strip=activeTab.parentElement;
+      strip.scrollLeft=activeTab.offsetLeft+(activeTab.offsetWidth-strip.clientWidth)/2;
+    }
     const focus=key&&[...controlsRoot().querySelectorAll(controls)].find(n=>n.dataset.do===key);
     (focus||el.querySelector(".rule-dialog select")||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
   }
@@ -281,7 +298,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     catch { status(url.href); }
   }
   function act(action,dir=1) {
-    const [op,id]=action.split(":"), {mode,map,room}=state;
+    const [op,id,option]=action.split(":"), {mode,map,room}=state;
     status(""); binding=null;
     if (action!=="reset:all") confirmUntil=0;
     switch(op) {
@@ -317,6 +334,13 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "slot": inspected=null; slot=id; category=null; pane="guns"; break;
       case "pane": pane=id; break;
       case "class": slot="primary"; category=id; break;
+      case "part": {
+        const load=profile.loadout, weapon=load[slot];
+        if (!SLOTS.includes(id) || !allows(weapon,id,option)) return;
+        load.builds[weapon][id]=option;
+        changed(true);
+        break;
+      }
       case "gun": profile.loadout[slot]=id; changed(true); break;
       case "finish":
         if(!owns(id,profile)) return;
@@ -369,6 +393,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       if(n.matches("[data-field=room]")) { editing=true; render(); }
       else if(el.contains(n)) n.click();
       return;
+    }
+    if(horizontal&&n.dataset.do?.startsWith("part:")) {
+      const chips=[...n.parentElement.children], i=chips.indexOf(n);
+      const next=chips[(i+(left?-1:1)+chips.length)%chips.length];
+      next.focus({preventScroll:true});
+      return next.click();
     }
     if(horizontal&&n.dataset.do?.startsWith("cycle:")) return act(n.dataset.do,left?-1:1);
     if(horizontal&&n.type==="range") { left?n.stepDown():n.stepUp(); n.dispatchEvent(new Event("input",{bubbles:true})); return; }

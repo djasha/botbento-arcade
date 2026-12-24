@@ -9,7 +9,7 @@ import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
 import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
-import { createAccount } from "./account.js";
+import { createAccount, connectLink } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
@@ -352,12 +352,13 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
       ${online&&!custom&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
-      ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
+      ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a id="score-connect" class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
       ${race?'<section class="room-result"><b>'+(race.pvp?'Duel result':'Room standings')+'</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
       <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button>${custom?'':'<button class="button text" id="recording">Replay</button>'}<button id="modes" class="button text">Menu</button></div>
     </div>`;
+    connectLink($("#score-connect"), account, toast);
     if(race)set($("#race-summary"),race.outcome());
     if($("#scores"))$("#scores").onclick=showScores;
     if($("#recording"))$("#recording").onclick=async()=>{

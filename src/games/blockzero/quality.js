@@ -16,7 +16,7 @@ export function detailLighting(scene, camera, map, ultra) {
   const {lights_fragment_begin,lights_pars_begin}=THREE.ShaderChunk;
   if(light.castShadow) {
     light.visible=false;
-    csm=new CSM({camera,parent:map.group,maxFar:84,cascades:2,shadowMapSize:ultra?3072:2048,
+    csm=new CSM({camera,parent:map.group,maxFar:84,cascades:2,shadowMapSize:ultra?2048:1536,
       lightDirection:map.sunDir.clone().negate(),lightIntensity:light.intensity,shadowBias:-.00032,
       lightNear:1,lightFar:185,lightMargin:50,mode:"practical"});
     for (const sun of csm.lights) {
@@ -35,6 +35,7 @@ export function detailLighting(scene, camera, map, ultra) {
     });
   }
   return {
+    cascades: !!csm,
     update() {
       if(!csm) return;
       if(previousAspect!==camera.aspect || previousFov!==camera.fov) {
@@ -66,9 +67,9 @@ export function detailLighting(scene, camera, map, ultra) {
 
 // N8AO consumes linear HDR colour and world depth before the first-person layer.
 // Its output goes straight to the existing bloom and grading chain.
-export function ambientOcclusion(scene,camera,samples=0) {
+export function ambientOcclusion(scene,camera) {
   const depthTexture=new THREE.DepthTexture(4,4);
-  const source=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture,samples});
+  const source=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture,samples:0});
   const ao=new N8AOPostPass(scene,camera,4,4);
   ao.setQualityMode("Low");
   Object.assign(ao.configuration,{halfRes:true,aoRadius:.58,distanceFalloff:.47,intensity:1.55,gammaCorrection:false,

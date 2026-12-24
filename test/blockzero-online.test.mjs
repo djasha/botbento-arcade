@@ -217,3 +217,38 @@ test("first directory welcome replaces the lobby arena, mode and prediction geom
   assert.ok(Math.abs(actor.z-p.z)<.001);
   assert.equal(actor.seq,12);
 });
+
+test("server browser routes embedded guest clicks to BotBento and keeps standalone links",async t=>{
+  const {createFpsLobby}=await import("../src/games/blockzero/cloud-lobby.js");
+  const original=globalThis.document;
+  t.after(()=>{if(original) globalThis.document=original;else delete globalThis.document;});
+  for (const embedded of [true,false]) {
+    const elements=new Map(), sent=[];
+    const select=q=>{
+      if(!elements.has(q)) elements.set(q,{elements:{mode:{},visibility:{}},target:"_top",
+        querySelector:()=>({}),removeAttribute(k){delete this[k];}});
+      return elements.get(q);
+    };
+    const ui={querySelector:select,querySelectorAll:()=>[]};
+    globalThis.document={createElement:()=>({attachShadow:()=>ui,remove(){}})};
+    const win=Object.assign(new EventTarget(),{location:{hash:""},open:assert.fail});
+    const account={embedded,listen(cb){cb(null);return ()=>{};},sendHostMessage:m=>sent.push(m),
+      signInHref:()=>{assert.ok(!embedded);return "https://app.botbento.com/arcade/connect?returnTo=test";}};
+    const lobby=createFpsLobby({root:{append(){}},win,account,hidden:true,url:"https://arcade.botbento.com",
+      fetchImpl:async()=>Response.json({},{status:503})});
+    try {
+      const link=select("#account a");
+      assert.equal(sent.length,0);
+      if (embedded) {
+        const event=new Event("click",{cancelable:true});
+        link.onclick(event);
+        assert.ok(event.defaultPrevented);
+        assert.deepEqual(sent,[{type:"botbento.arcade.connect.v1"}]);
+        assert.equal(select("#notice").textContent,"Confirm account connection in BotBento…");
+      } else {
+        assert.equal(link.href,account.signInHref());
+        assert.equal(link.target,"_top");
+      }
+    } finally {await lobby.destroy();}
+  }
+});
