@@ -506,8 +506,13 @@
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "134f40e",
+      "latestSha": "0766fb0",
       "commits": [
+        {
+          "sha": "0766fb0",
+          "date": "2026-12-25",
+          "summary": "Refresh Starlight HUD clearance on phase changes and resume"
+        },
         {
           "sha": "134f40e",
           "date": "2026-12-25",

@@ -16,11 +16,15 @@ The host chose the second stage. The guest picked a character. Both clients chec
 | Starlight Runway | Shibuya Prism | Céline / Ren | 59.94 | 60.07 | 300 |
 | Paws & Fury | Floating Toy-Ship | Bao / Mochi | 59.85 | 60.00 | 300 |
 
+In three additional rooms, Turbo Bento Kart, Starlight Runway and Paws & Fury each started in versus mode on the third stage. All 300 input pairs and simulation snapshots matched in each room.
+
 ## Local play and offline files
 
 The launch checks compared both play buttons and the available stage, character and mode choices against game metadata. Two virtual gamepads sent opposing steering inputs and different buttons. After the pads went neutral, each keyboard seat moved and used an action in the same tick. Turbo Bento Kart rendered two scissored views. Moving Lumi away from Pip took Mosslight from a shared camera to a full split.
 
 The hint and controller indicators stayed below the canvas at 1440×900, 1100×720 and 390×844. A separate touch-enabled browser run started in portrait and covered 390×844, 360×780 and 844×390. A follow-up Starlight check confirmed that Backstage clears the recipe on portrait screens. All five downloaded HTML files reached gameplay with networking disabled. No console or WebGL errors occurred in the passing runs.
+
+For the later HUDs, both local seats used the games' bot inputs to advance to the Paws & Fury boss fight and the Starlight catwalk and judging phases. The rail stayed outside the canvas at 390, 1100 and 1440 pixels wide.
 
 ## Local two-player rendering
 
