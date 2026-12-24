@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Polished menus, controls and party stability", "Hardened 120 Hz rooms and lobby parties against drops, synced Server Browser settings both ways, refined Escape navigation and updated every control shortcut."),
     n("2026-12-24", "Upgraded map graphics across all 11 arenas", "Added 460+ artist-crafted 3D props, sharper anisotropic textures, wet-road reflections, illuminated fixtures and high-resolution skies across every map."),
     n("2026-12-24", "Rock-solid online connections", "Fixed drops between matches, frozen inputs after reload, false squad wipes on brief disconnects, and added instant wake-reconnect with faster loading chunks."),
     n("2026-12-24", "Resurgence supply drops", "Parachuting supply crates land inside the safe zone with signal flares, refilling ammo and shield, unlocking field loadout swaps and shaving 6 seconds off downed teammates’ respawn."),
