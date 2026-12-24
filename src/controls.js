@@ -54,7 +54,7 @@ export function digital(game) {
   };
 }
 
-export function controls({pad,playing,begin,pause,overlay,signal,onDevice,triggers="drive"}) {
+export function controls({pad,playing,begin,pause,overlay,signal,onDevice,onPads,triggers="drive"}) {
   const held = new Map();
   const held2 = new Map();
   const pointerTargets = new Map();
@@ -74,12 +74,19 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
   function give(seat) {
     if (lone === seat) return;
     lone = seat;
-    for (const s of seats) s.fresh = true;
+    if (padCount() < 2) padsChanged();
+  }
+  function padsChanged() {
+    for (const s of seats) { s.fresh = true; s.down = 0; }
+    onPads?.();
+  }
+  function padIndex(player) {
+    return !split2p || padCount() > 1 ? player : player === lone ? 0 : -1;
   }
   /** Add this seat's controller to what the keys and the touch pad say. */
   function blend(state,player) {
     const seat = seats[player];
-    const own = !split2p ? player : padCount() > 1 ? player : player === lone ? 0 : -1;
+    const own = padIndex(player);
     const p = own < 0 ? null : readPad(own,options);
     if (!p) { seat.down = 0; seat.fresh = true; return state; }
     const bits = Number(p.action) | Number(p.alt) << 1;
@@ -138,7 +145,7 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
       return;
     }
     if(event.code==="Space"&&button&&button.matches(":focus-visible"))return;
-    if(keys.has(event.code)||split2p&&p2Keys.has(event.code))setDevice("keyboard");
+    if(split2p ? p1Keys.has(event.code)||p2Keys.has(event.code) : keys.has(event.code))setDevice("keyboard");
     if(split2p){
       const w2=p2Keys.get(event.code);
       if(w2){
@@ -194,13 +201,15 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
     // The last blows of a round must not skip its result.
     if(!playing()&&e.now-played>SETTLE&&e.take(PAD.A))begin();
   },{signal});
+  window.addEventListener("gamepadconnected",padsChanged,{signal});
   window.addEventListener("gamepaddisconnected",()=>{
+    padsChanged();
     if(device!=="gamepad"||split2p&&padCount())return;
     setDevice("keyboard");
     if(playing())pause();
   },{signal});
   return {
-    clear,
+    clear, padIndex,
     device:()=>device,
     family:()=>family,
     setSplit2p(on){ split2p = Boolean(on); lone = 0; clear(); },

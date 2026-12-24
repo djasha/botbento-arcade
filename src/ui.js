@@ -1,5 +1,5 @@
 import { iconBtn } from "./icons.js";
-import { padBadge } from "./gamepad.js";
+import { padBadge, padTriggers } from "./gamepad.js";
 export const app = document.getElementById("app");
 export const sheet = document.getElementById("sheet");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -59,7 +59,7 @@ export function modal(title,body,eyebrow="BotBento Arcade",onClose) {
 sheet.addEventListener("close",()=>{dispose?.();dispose=null;sheet.innerHTML=""});
 sheet.addEventListener("click",e=>{if(e.target===sheet)sheet.close()});
 // These games steer with the left stick alone, so their triggers are free to act.
-export const padTriggers = g => g.throttle && g.id!=="blockzero" ? "drive" : "buttons";
+export { padTriggers };
 const padKey = (name,family) => '<kbd style="padding:3px 8px;font-size:12px">'+padBadge(name,family)+'</kbd>';
 /** What each controller button does in this game, as [buttons, label]. */
 export function padControls(g) {

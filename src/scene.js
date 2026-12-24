@@ -99,6 +99,7 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     customDraw?.resize?.(width, height, dpr);
   }
   function draw() {
+    if (customDraw?.needsResize) resize();
     if (customDraw) customDraw();
     else renderer.render(scene, camera);
     if (stream) {

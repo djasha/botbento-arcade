@@ -278,3 +278,12 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 .stage[data-live][data-screen-size=compact]{width:82%;height:82%}
 .stage[data-live][data-screen-size=cinema]{width:min(100vw,177.7778dvh);height:min(100dvh,56.25vw)}
 .stage[data-live=lobby] #full{color:#ffcf6b;border:1px solid #ffcf6b88}
+
+.coop-seats{display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.coop-seats span{padding:5px 10px;border:1px solid #ffffff35;border-radius:18px;font-size:12px;font-weight:650;background:#101522db;color:#ebedf5}
+.coop-seats [data-connected=true]{border-color:var(--acid);color:var(--acid)}
+#rivals:has(.coop-seats){padding:0;background:none}
+.race-seats:has(>span:nth-child(2):last-child){grid-template-columns:repeat(2,1fr)}
+.lobby-pick .duel-chip:disabled{cursor:default}
+.launch:has(.coop-seats){max-height:calc(100% - 52px);overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+@media(min-width:711px),(max-height:510px) and (orientation:landscape){.launch:has(.coop-seats){align-items:safe end}}

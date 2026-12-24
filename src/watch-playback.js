@@ -1,7 +1,7 @@
 // Read-only spectating: validated feed, jitter buffer and fixed-step playback.
 // No DOM, storage, audio or socket writes belong here.
 import { read, MAX_REPLAY_BYTES } from "./replay.js";
-import { validPvpPacket, validPvpRuns } from "./games/ironveil/pvp.js";
+import { MAX_PVP_TICK, validPvpPacket, validPvpRuns } from "./coop-net.js";
 
 const STEP = 1 / 60;
 export const BUFFER = 45;       // 0.75 s covers one late ~400 ms update.
@@ -34,7 +34,11 @@ export function parse(raw) {
     case "start": return Number.isFinite(m.start) ? m : null;
     case "view": return seat(m.number) ? m : null;
     case "pvp": return (m.number === 1 || m.number === 2) && validPvpPacket(m, 0) ? m : null;
-    case "pvpSync": return (m.number === 1 || m.number === 2) && validPvpRuns(m.runs) ? m : null;
+    case "pvpSync": {
+      const tick = m.tick ?? 0;
+      return (m.number === 1 || m.number === 2) && Number.isInteger(tick) && tick >= 0 &&
+        validPvpRuns(m.runs, MAX_PVP_TICK - tick) ? m : null;
+    }
     case "finish": return seat(m.number) && Number.isSafeInteger(m.score) && m.score >= 0 ? m : null;
     case "unranked": return seat(m.number) ? m : null;
     default: return null;
@@ -152,14 +156,14 @@ export function createPlayback(game, clock = () => 0) {
 }
 
 // One truthful label for what the viewer is seeing.
-export function status({ link, started, phase, number, result, quiet = 0, practice = false }) {
-  const who = practice ? "Bento" : number ? "P" + number : "the player";
+export function status({ link, started, phase, number, result, quiet = 0, practice = false, subMode }) {
+  const who = subMode === "coop" ? "Team" : practice ? "Bento" : number ? "P" + number : "the player";
   const card = (id, badge, title, detail = "", retry = false) => ({ id, badge, title, detail, retry });
   // No result spoiler while buffered moves are still being played.
   if (result && !["playing", "catching", "buffering"].includes(phase)) {
     return result.score === null
       ? card("unranked", "Finished", "Run not ranked", "The finish could not be verified.")
-      : card("finished", "Finished", practice ? "Practice finish" : "Verified finish", who + " · " + result.score.toLocaleString("en-US") + " points");
+      : card("finished", "Finished", subMode ? "Match finished" : practice ? "Practice finish" : "Verified finish", who + " · " + result.score.toLocaleString("en-US") + " points");
   }
   if (link === "expired") return card("expired", "Ended", "Watch link expired", "This race is no longer available to watch.");
   if (link === "failed") return card("failed", "Offline", "Can’t connect", "Check your connection. The link may have expired.", true);
@@ -167,7 +171,7 @@ export function status({ link, started, phase, number, result, quiet = 0, practi
   if (link === "connecting") return card("connecting", "Connecting", "Connecting…");
   if (!started) return card("waiting", "Waiting", "Waiting for the start", "The race has not begun yet.");
   if (phase === "empty") return card("norun", "Waiting", "Waiting for " + who, "No moves have arrived yet.", quiet > STALL_MS);
-  if (phase === "catching") return card("catching", "Catching up", "Catching up…", "Replaying " + who + "’s race so far.");
+  if (phase === "catching") return card("catching", "Catching up", "Catching up…", subMode ? "Replaying both players’ moves." : "Replaying " + who + "’s race so far.");
   if (phase === "ended") return card("verifying", "Verifying", "Finish reached", "Waiting for verification.", quiet > STALL_MS);
   if (phase !== "playing" && quiet > STALL_MS)
     return card("stalled", "Interrupted", "Signal interrupted", "Waiting for " + who + "’s next moves.", true);

@@ -5,7 +5,7 @@ import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, padControls, padHint, padTriggers, $, toast, share, store } from "./ui.js";
 import { chatShare, reportPlay } from "./invite.js";
 import { controls, digital, makeAudio, SETTLE } from "./controls.js";
-import { createPadMenu, rumblePad } from "./gamepad.js";
+import { createPadMenu, padCount, rumblePad } from "./gamepad.js";
 import { createStage, loadGame } from "./scene.js";
 import { watchDensity } from "./display.js";
 import { checkpoints } from "./checkpoint.js";
@@ -16,7 +16,9 @@ import { createFavorites } from "./favorites.js";
 import { playClock } from "./history.js";
 import { backLink } from "./back.js";
 import { poster } from "./brand.js";
-import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
+import { coopConfig, coopOptions } from "./coop.js";
+import { bindPicker, picker } from "./coop-picker.js";
+import { esc } from "./releases.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
 import { crest, logo } from "./games/blockzero/brand.js";
 
@@ -24,6 +26,8 @@ import { crest, logo } from "./games/blockzero/brand.js";
 const rumble={hit:[.55,.35,130],boost:[.12,.4,110],win:[.3,.6,320],lose:[.6,.2,280]};
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
+  const coop=coopConfig(g);
+  const picks=coop && {character:coop.characters[0]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
   const portable=entry.mode==="portable";
   const home=portable?"https://arcade.botbento.com/":"./";
   // A game with its own identity shows its logo instead of a plain title.
@@ -47,7 +51,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <div id="rivals" hidden></div>
       <div id="overlay">${splash}</div>
       <div id="pad" hidden>
-        ${g.id==="sunspire"||g.id==="ironveil"?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
+        ${g.id==="sunspire"||coop?'<button id="stick" aria-label="Move" data-input="stick"><i></i></button>':`<div class="steer"><button data-input="left" aria-label="Steer left">${icon("back",25)}</button><button data-input="right" aria-label="Steer right">${icon("next",25)}</button></div>`}
         <div class="pedals">
           ${g.throttle ? `<div class="throttle">
             <button data-input="up" aria-label="Accelerate">${icon("next",23)}</button>
@@ -61,7 +65,6 @@ export async function run(edition, entry = {mode:"menu"}){
   const root=$(".stage"),canvas=$("#world"),overlay=$("#overlay"),pad=$("#pad");
   const fightHud = g.id === "ironveil" ? mountFightHud(root) : null;
   if (g.id === "ironveil") root.dataset.fighter = "1";
-  let duelFighter = "kaelen", duelStage = "lantern-courtyard";
   const storage=store();
   const listener=new AbortController();
   if(!portable)backLink($("#leave"));
@@ -76,30 +79,36 @@ export async function run(edition, entry = {mode:"menu"}){
     if(play)import("./friends.js").then(({createFriends})=>createFriends({storage,account}).share(play)).catch(()=>{});
   }
   const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
+  const roomsEnabled=online&&(!coop||coop.onlineLockstep===true);
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
-  let lastBest=null,arena,arenaConfig,session,factory,customDuelBuilt=false;
+  let lastBest=null,arena,arenaConfig,session,factory,customBuilt=false;
   // Games with their own lobby and matches export createLive(). It runs in mode
   // "live" beside the ranked run, which keeps scores, rooms and replays.
   let live=null;
   function buildGame(settings={}){
     game?.dispose?.();
     stage.clear();
-    customDuelBuilt=g.id==="ironveil"&&(settings.mode==="pvp"||settings.mode==="local2p"||settings.mode==="botvbot");
-    game=factory.createGame({...stage,seed,options:{
-      difficulty,accent,
-      environment:settings.environment,
-      character:settings.character,
+    const coopMode=settings.mode==="pvp"?"online2p":settings.mode==="local2p"?"local2p":"solo";
+    customBuilt=coopMode!=="solo"||settings.mode==="botvbot";
+    const options=coop && coopOptions(coop,{
+      coopMode,localSlot:settings.localSlot,subMode:settings.subMode??picks.subMode,
+      character:settings.character??picks.character,partner:settings.opponent,
+      stageId:settings.environment??picks.stage,
+    });
+    game=factory.createGame({...stage,stage,seed,rumble:rumbleSlot,options:{
+      difficulty,accent,...options,
+      environment:options?.stageId??settings.environment,
+      character:options?.character??settings.character,
       opponent:settings.opponent,
-      mode:settings.mode,
-      localSlot:settings.localSlot,
+      mode:settings.mode,localSlot:options?.localSlot??settings.localSlot,
       map:settings.map, lobby:settings.lobby,
       audible:()=>audio.enabled(),
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring){audio.sound(kind);feel(kind)}}});
   }
-  function isCustomDuel(){
-    return g.id==="ironveil"&&(Boolean(race?.pvp)||arenaConfig?.localMode==="local2p"||arenaConfig?.localMode==="botvbot");
+  function isTwoPlayer(){
+    return Boolean(race?.pvp)||arenaConfig?.localMode==="local2p"||arenaConfig?.localMode==="botvbot";
   }
   function unavailable(){
     if(!disposed)toast("Couldn’t load this feature. Please try again.");
@@ -110,7 +119,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(!arenaPanel)return;
     if(disposed||mode!=="ready"||sheet.open)return;
     arenaPanel(g,difficulty,config=>{
-      if(g.id==="sunspire"||g.id==="ironveil")buildGame(config);
+      if(!config.localMode&&(g.id==="sunspire"||coop))buildGame(config);
       startRun({config});
     },account);
   }
@@ -127,13 +136,30 @@ export async function run(edition, entry = {mode:"menu"}){
   root.append(marked);
   createPadMenu({root,signal,enabled:()=>mode!=="play"&&mode!=="live"&&mode!=="loading"&&performance.now()-rested>SETTLE,
     first:()=>overlay.querySelector(".bright"),leaveA:()=>!sheet.open&&mode!=="unavailable",onBack:padBack});
-  const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,triggers:padTriggers(g)});
+  const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,onPads:paintSeats,triggers:padTriggers(g)});
   const shape=[digital(g.id),digital(g.id)];
   const move=()=>shape[0](input.sample());
+  function rumbleSlot(slot,strong,weak,ms){
+    if(restoring||mode!=="play"||(slot!==0&&slot!==1))return false;
+    if(race?.pvp&&slot!==race.slot)return false;
+    if(!race?.pvp&&arenaConfig?.localMode!=="local2p"&&slot!==0)return false;
+    const index=input.padIndex(race?.pvp?0:slot);
+    return index>=0&&rumblePad(index,strong,weak,ms);
+  }
+  function paintSeats(){
+    if(!coop)return;
+    const count=padCount();
+    for(const pill of root.querySelectorAll("[data-seat]")){
+      const slot=Number(pill.dataset.seat), index=input.padIndex(slot);
+      const connected=index>=0&&index<count;
+      pill.dataset.connected=String(connected);
+      pill.textContent="P"+(slot+1)+(connected?" 🎮 / ":" · ")+(slot?"Arrows":"WASD");
+    }
+  }
   function feel(kind){
     if(!rumble[kind]||input.device()!=="gamepad")return;
-    rumblePad(0,...rumble[kind]);
-    if(arenaConfig?.localMode==="local2p")rumblePad(1,...rumble[kind]);
+    rumbleSlot(race?.pvp?race.slot:0,...rumble[kind]);
+    if(arenaConfig?.localMode==="local2p")rumbleSlot(1,...rumble[kind]);
   }
   function padBack(){
     if(mode==="paused")begin();
@@ -165,7 +191,7 @@ export async function run(edition, entry = {mode:"menu"}){
     bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
     fightHud?.update(game.fightHud?.(), mode==="play");
     if(race)race.send(status, log);
-    rivals.hidden=!rival&&!race&&!arena;
+    rivals.hidden=!rival&&!race&&!arena&&arenaConfig?.localMode!=="local2p";
     if(arena)set(rivals,arena.snapshot().slice(1).map(p=>p.name+' '+points(p.score)).join(' · '));
     if(race)set(rivals,race.line());
     else if(rival){
@@ -218,62 +244,49 @@ export async function run(edition, entry = {mode:"menu"}){
       }finally{button.disabled=false}
     };
   }
+  const seatPills='<div class="coop-seats" role="status"><span data-seat="0"></span><span data-seat="1"></span></div>';
   function showIntro(){
-    invite=portable?null:fromInvite(location.hash);
+    invite=roomsEnabled?fromInvite(location.hash):null;
     saved=saves.resume();
     state("ready");
     const intro=saved?"Continue your "+points(saved.score)+"-point run on this device.":target?"Score more than "+points(target)+" to win this challenge.":g.objective;
-    const duelSelector = g.id === "ironveil" ? `<div class="duel-pick" aria-label="Fighter and arena">
-      <div class="duel-pick-row"><span class="duel-pick-label">Fighter</span>${FIGHTERS.map(f => `<button type="button" class="duel-chip" data-fighter="${f.id}" aria-pressed="${f.id === duelFighter}"><i style="background:${f.accent}"></i>${f.name.split(" · ")[0]}</button>`).join("")}</div>
-      <div class="duel-pick-row"><span class="duel-pick-label">Arena</span>${DUEL_STAGES.map(s => `<button type="button" class="duel-chip" data-stage="${s.id}" aria-pressed="${s.id === duelStage}">${s.name}</button>`).join("")}</div>
-    </div>` : "";
     overlay.innerHTML=`<div class="launch">
       <div><div class="eyeline"><i style="background:${accent}"></i>${pretty(difficulty)} ${highScore?'<span>Best '+points(highScore)+'</span>':''}</div>
-      <h1>${g.id==="blockzero"?logo():g.title}</h1><p>${intro}</p>${duelSelector}</div>
+      <h1>${g.id==="blockzero"?logo():g.title}</h1><p>${intro}</p>${picker(coop)}</div>
       <div class="launch-menu">
-        <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?"Join race":saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
+        <div class="launch-actions"><button class="button bright" id="start">${action("play",online&&invite?(coop?"Join match":"Join race"):saved?"Continue":target?"Take challenge":"Play solo")}</button>${iconBtn("share","Share game","send-game")}</div>
         <div class="race-links">
           ${live?'<button id="full-game">Lobby and matches</button>':''}
           ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
-          ${g.id==="ironveil"?'<button id="local-2p">2P Local</button>':''}
+          ${coop?'<button id="local-2p">'+esc(coop.localLabel??"2P Local")+'</button>':''}
           <button id="bot">Race a bot</button>
-          ${online&&!invite?'<button id="friends">'+(g.id==="ironveil"?'Duel online':'Play together')+'</button>':''}
+          ${roomsEnabled&&!invite?'<button id="friends">'+(coop?esc(coop.onlineLabel??"Play Co-Op Online"):'Play together')+'</button>':''}
           ${online?'<button id="scores">Leaderboard</button>':''}
         </div>
+        ${coop?seatPills:""}
       </div></div>`;
     paintPad();
-    if (g.id === "ironveil") {
-      const applyPick = () => {
-        buildGame({ character: duelFighter, environment: duelStage });
+    if(coop){
+      paintSeats();
+      const paintPicks=bindPicker(overlay,(field,value)=>{
+        if(picks[field]===value)return;
+        picks[field]=value;
+        paintPicks(picks);
+        buildGame();
         game.reset();
-        game.render(0, "ready");
+        game.render(0,"ready");
         stage.draw();
-      };
-      for (const btn of overlay.querySelectorAll("[data-fighter]")) {
-        btn.onclick = () => {
-          duelFighter = btn.dataset.fighter;
-          for (const b of overlay.querySelectorAll("[data-fighter]")) b.setAttribute("aria-pressed", String(b === btn));
-          applyPick();
-        };
-      }
-      for (const btn of overlay.querySelectorAll("[data-stage]")) {
-        btn.onclick = () => {
-          duelStage = btn.dataset.stage;
-          for (const b of overlay.querySelectorAll("[data-stage]")) b.setAttribute("aria-pressed", String(b === btn));
-          applyPick();
-        };
-      }
+      });
+      paintPicks(picks);
     }
     if($("#full-game"))$("#full-game").onclick=openLive;
     $("#send-game").onclick=()=>shareRun();
     $("#start").onclick=begin;
     $("#bot").onclick=()=>startRun({bot:true});
-    if($("#local-2p"))$("#local-2p").onclick=()=>{
-      const opp = FIGHTERS[(FIGHTERS.findIndex(f => f.id === duelFighter) + 1) % FIGHTERS.length].id;
-      const cfg={gameId:"ironveil",difficulty,character:duelFighter,opponent:opp,environment:duelStage,localMode:"local2p"};
-      buildGame({...cfg,mode:"local2p"});
-      startRun({config:cfg});
-    };
+    if($("#local-2p"))$("#local-2p").onclick=()=>startRun({config:{
+      gameId:g.id,difficulty,localMode:"local2p",subMode:picks.subMode,
+      character:picks.character,environment:picks.stage,opponent:coopOptions(coop,picks).partner,
+    }});
     if($("#fresh"))$("#fresh").onclick=()=>startRun(invite&&saved?{resume:saved}:{});
     if($("#friends"))$("#friends").onclick=()=>openRoom(null);
     if($("#scores"))$("#scores").onclick=showScores;
@@ -298,15 +311,15 @@ export async function run(edition, entry = {mode:"menu"}){
     const {lobby}=await import("./social.js").catch(unavailable);
     if(!lobby)return;
     if(disposed||mode!=="ready"||sheet.open)return;
-    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,g.id==="ironveil"?{fighter:duelFighter,stage:duelStage}:null);
+    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,picks);
   }
   window.addEventListener("hashchange",()=>{
-    if(mode!=="ready"||fromInvite(location.hash)===invite)return;
+    if(!roomsEnabled||mode!=="ready"||fromInvite(location.hash)===invite)return;
     if(sheet.open)sheet.close();
     showIntro();
   },{signal});
   function snapshot(){
-    if(!log||race||restoring||mode!=="play"||isCustomDuel())return "empty";
+    if(!log||race||restoring||mode!=="play"||isTwoPlayer())return "empty";
     return saves.save(log,!!rival);
   }
   function begin(){
@@ -319,7 +332,7 @@ export async function run(edition, entry = {mode:"menu"}){
   async function startRun({resume,bot=false,room,config}){
     const attempt=++starting;
     try{
-      if(config && !createArena)({createArena}=await import("./bot-arena.js"));
+      if(config && !config.localMode && !createArena)({createArena}=await import("./bot-arena.js"));
       if((bot||resume?.bot) && !createRival)({createRival}=await import("./rival.js"));
     }catch{unavailable();return}
     if(disposed||attempt!==starting)return;
@@ -328,16 +341,16 @@ export async function run(edition, entry = {mode:"menu"}){
     race=room;
     arenaConfig=config;
     session=null;
-    const pvpDuel=g.id==="ironveil"&&Boolean(race?.pvp);
-    const localDuel=g.id==="ironveil"&&(config?.localMode==="local2p"||config?.localMode==="botvbot");
-    if(pvpDuel)buildGame({mode:"pvp",localSlot:race.slot,character:race.picks?.[0],opponent:race.picks?.[1],environment:race.stage});
-    else if(localDuel)buildGame({...config,mode:config.localMode});
-    else if(customDuelBuilt)buildGame(g.id==="ironveil"?{character:duelFighter,environment:duelStage}:(config||{}));
-    input.setSplit2p(g.id==="ironveil"&&config?.localMode==="local2p");
-    arena=config&&!localDuel?createArena({...config,mode:"human-vs-bots"}):null;
+    if(race?.pvp)buildGame({mode:"pvp",localSlot:race.slot,subMode:race.subMode,character:race.picks?.[0],opponent:race.picks?.[1],environment:race.stage});
+    else if(config?.localMode)buildGame({...config,mode:config.localMode});
+    else if(customBuilt)buildGame();
+    input.setSplit2p(config?.localMode==="local2p");
+    rivals.innerHTML=config?.localMode==="local2p"?seatPills:"";
+    paintSeats();
+    arena=config&&!config.localMode?createArena({...config,mode:"human-vs-bots"}):null;
     log=resume?.log??createReplay(g.id,difficulty);
-    rival=(!pvpDuel&&!localDuel&&(bot||resume?.bot))?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
-    if(resume&&!pvpDuel&&!localDuel){
+    rival=(!isTwoPlayer()&&(bot||resume?.bot))?createRival(g.id,difficulty,{bestReplay:saves.top()?.log}):null;
+    if(resume&&!isTwoPlayer()){
       restoring=true;
       try{
         playback(log,game);
@@ -345,7 +358,7 @@ export async function run(edition, entry = {mode:"menu"}){
       }finally{restoring=false}
     }else game.reset();
     clock?.start();
-    if(!race&&!localDuel)saved=null;
+    if(!race&&!isTwoPlayer())saved=null;
     activate();
   }
   function activate(){
@@ -379,7 +392,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function finish({score,title,detail,winner,scores}){
     if(mode!=="play"||restoring)return;
-    const custom=isCustomDuel();
+    const custom=isTwoPlayer();
     if(race?.pvp)race.finishPvp({score,winner,scores});
     else if(race)race.finish(log);
     else if(!custom)saves.clear();
@@ -399,14 +412,20 @@ export async function run(edition, entry = {mode:"menu"}){
     played(custom?0:score);
     set(fields.score,points(score));
     const checkpoint = race ? saves.resume() : null;
-    const caption=custom?(race?.pvp?"Live 1v1 Head-to-Head":arenaConfig?.localMode==="local2p"?"Local 2P Versus · P1 WASD+F/G · P2 Arrows+N/M":"Bot vs Bot Exhibition"):target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
+    let caption=target?(score>target?"Challenge won":"Target "+points(target)):improved?"New personal best":"Personal best "+points(highScore);
+    if(custom){
+      const team=(race?.subMode??arenaConfig?.subMode??coop?.subMode)==="coop";
+      if(team)caption=race?"Online Co-Op":"Local Co-Op";
+      else if(race)caption="Live 1v1 Head-to-Head";
+      else caption=arenaConfig.localMode==="local2p"?"Local 2P Versus · P1 WASD+F/G · P2 Arrows+N/M":"Bot vs Bot Exhibition";
+    }
     overlay.innerHTML=`<div class="result" role="status">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2></h2>
       <strong>${points(score)}</strong><div class="best">${caption}</div><p></p>
       ${online&&!custom&&score>0?'<small class="save-note" id="score-sync" role="status"></small>':''}
       ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a id="score-connect" class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
-      ${race?'<section class="room-result"><b>'+(race.pvp?'Duel result':'Room standings')+'</b><small id="race-summary" role="status"></small></section>':''}
+      ${race?'<section class="room-result"><b>'+(race.pvp?'Match result':'Room standings')+'</b><small id="race-summary" role="status"></small></section>':''}
       <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
       <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button>${custom?'':'<button class="button text" id="recording">Replay</button>'}<button id="modes" class="button text">Menu</button></div>
     </div>`;
@@ -428,7 +447,8 @@ export async function run(edition, entry = {mode:"menu"}){
     };
     $("#modes").onclick=()=>{
       input.setSplit2p(false);
-      if((arenaConfig||race?.pvp)&&(g.id==="sunspire"||g.id==="ironveil"))buildGame();
+      if((arenaConfig||race?.pvp)&&(g.id==="sunspire"||coop))buildGame();
+      rivals.replaceChildren();
       arena=arenaConfig=null;race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
     set($(".result h2"),race&&!race.pvp?"Race complete":title);
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
@@ -522,16 +542,16 @@ export async function run(edition, entry = {mode:"menu"}){
         if(race?.pvp&&race.lockstep){
           if(race.lockstep.canPush())race.lockstep.pushLocal(move(),{defer:true});
           let steps=0;
-          while(steps<4&&mode==="play"){
+          while(steps<4&&mode==="play"&&race.lockstep.tickDue){
             const synced=race.lockstep.takeTick();
             if(!synced)break;
             game.update(1/60,synced.p1,synced.p2);
             steps++;
           }
           waitingForPeer=steps===0;
-        } else if(g.id==="ironveil"&&arenaConfig?.localMode==="local2p"){
+        } else if(arenaConfig?.localMode==="local2p"){
           game.update(1/60,move(),shape[1](input.sampleP2()));
-        } else if(g.id==="ironveil"&&arenaConfig?.localMode==="botvbot"&&game.botPolicy){
+        } else if(arenaConfig?.localMode==="botvbot"&&game.botPolicy){
           const b1=game.botPolicy(0,arenaConfig.bots?.[0]);
           const b2=game.botPolicy(1,arenaConfig.bots?.[1]);
           game.update(1/60,b1,b2);
@@ -616,7 +636,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(entry.mode==="menu"&&new URLSearchParams(location.search).get("arena")==="1")openArena();
     if (entry.mode === "solo") begin();
     if (entry.mode === "host" || entry.mode === "join") {
-      if (online) openRoom(entry.mode === "join" ? entry.key : null);
+      if (roomsEnabled) openRoom(entry.mode === "join" ? entry.key : null);
       else toast("Multiplayer is unavailable here. You can play solo.");
     }
     schedule();
