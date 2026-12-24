@@ -10,11 +10,14 @@ export const rooftops={
   spiredistrict:[[-7.64,3.8,0,Math.PI/2],[7.64,3.8,0,-Math.PI/2]],
   canyonoutpost:[[-31,11.28,9,Math.PI/2],[31,11.28,-9,-Math.PI/2]],
   coastalmeridian:[[-12,12.56,-14.5,0],[12,12.56,-14.5,0]],
+  neonquay:[[-8,4.64,-7.43,0],[8,4.64,-7.43,0],[-8,4.64,7.43,Math.PI],[8,4.64,7.43,Math.PI]],
+  chromehelix:[[0,7.2,-12.5,0],[0,7.2,12.5,Math.PI],[-32.62,7.72,0,Math.PI/2],[32.62,7.72,0,-Math.PI/2]],
   skydeck:[[-14,6.25,-1.9,0],[14,6.25,1.9,Math.PI]],
 };
 export function palestine(group,id,wind,owned) {
   if(!rooftops[id]) return;
-  const cloth=[], steel=[], signs=[];
+  const night=id==="neonquay" || id==="chromehelix";
+  const cloth=[], steel=[], signs=[], lamps=[];
   function batch(parts,material,name) {
     const geo=mergeGeometries(parts);
     parts.forEach(p=>p.dispose());
@@ -30,6 +33,10 @@ export function palestine(group,id,wind,owned) {
       steel.push(seat(new THREE.CylinderGeometry(.034,.057,4.74,12).translate(u,2.37,0)),
         seat(new THREE.SphereGeometry(.073,12,8).translate(u,4.74,0)),
         seat(new THREE.CylinderGeometry(.108,.13,.23,10).translate(u,.115,0)));
+      if(night) {
+        steel.push(seat(new THREE.BoxGeometry(.44,.14,.29).translate(u,1.89,0)));
+        lamps.push(seat(new THREE.BoxGeometry(.39,.052,.254).translate(u,1.982,0)));
+      }
       const flag=seat(new THREE.PlaneGeometry(3.32,1.66,32,10).translate(u+1.685,3.73,0));
       const attr=new THREE.BufferAttribute(new Float32Array(flag.attributes.position.count*3),3);
       for(let i=0;i<attr.count;i++) attr.setXYZ(i,Math.sin(a),Math.cos(a),x*.43+u*.61);
@@ -38,6 +45,7 @@ export function palestine(group,id,wind,owned) {
     }
   }
   batch(steel,new THREE.MeshStandardMaterial({color:0xa8a59c,metalness:.76,roughness:.31}),"Roof poles");
+  if(night) batch(lamps,new THREE.MeshBasicMaterial({color:new THREE.Color(4,1.6,.35)}),"Flag uplights");
   batch(cloth,new THREE.ShaderMaterial({
     side:THREE.DoubleSide,uniforms:{clock:wind},
     vertexShader:`attribute vec3 wind;uniform float clock;varying vec2 tex;varying float light;
@@ -59,6 +67,7 @@ export function palestine(group,id,wind,owned) {
       float aa=max(.0001,fwidth(d));
       c=mix(vec3(.89,.009,.035),c,smoothstep(-aa,aa,d));
       float hem=min(min(tex.y,1.-tex.y),1.-tex.x);
+      ${night ? "c+=vec3(.12,.069,.018)*pow(1.-tex.y,3.)+.013;c*=1.57;" : ""}
       gl_FragColor=vec4(c*light*(.86+.14*smoothstep(.0,.011,hem)),1.);
     }`,
   }),"Palestinian flags");
@@ -75,9 +84,13 @@ export function palestine(group,id,wind,owned) {
     }
     c.fillStyle="#fff2d5";c.fillRect(x-5,y-5,10,10);
   }
+  if(night) {
+    c.shadowBlur=19; c.shadowColor="#38efff";
+    c.strokeStyle="#62ebff"; c.lineWidth=12; c.strokeRect(7,7,2034,498);
+  }
   c.textAlign="center";c.textBaseline="middle";c.fillStyle="#fff6e2";
   c.font="bold 148px Arial, sans-serif";c.fillText("FREE PALESTINE",1024,170);
   c.direction="rtl";c.font="bold 146px Arial, sans-serif";c.fillText("فلسطين حرة",1024,350);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;filter(map);
-  batch(signs,new THREE.MeshBasicMaterial({map}),"Free Palestine · فلسطين حرة");
+  batch(signs,new THREE.MeshBasicMaterial({map,color:night?new THREE.Color(3,2.7,2.4):0xffffff}),"Free Palestine · فلسطين حرة");
 }

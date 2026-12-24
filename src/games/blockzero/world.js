@@ -10,7 +10,7 @@ import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
 const lum = "dot(%,vec3(.2126,.7152,.0722))";
-const UNTILED = new Set(["print", "props", "foliage", "far", "paint", "glow", "glass"]);
+const UNTILED = new Set(["print", "props", "foliage", "far", "paint", "glow", "glass", "billboard"]);
 const WEAR = new Set(["sand", "asphalt", "grass", "paving", "concrete", "stucco", "siding", "roof"]);
 
 /** Shared uniforms so mode changes and flashes reach every map material. */
@@ -472,12 +472,157 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
   return m;
 }
 
+// The night packs include a separate skyline and a light field in map XZ.
+// Project the view ray through two heights of that field for wet highlights.
+// No scene copy, extra render pass or per-lamp light loop is needed.
+function nightMaterial(m, rig, uniforms, art, manifest) {
+  const name = m.name, glass = name === "rainGlass", hologram = name === "hologram";
+  if (glass || hologram) {
+    m.depthWrite = false;
+    m.forceSinglePass = true;
+    if (hologram) m.blending = THREE.AdditiveBlending;
+  }
+  m.userData.uniforms = { ...uniforms, uField:{value:art.shade}, uSpan:{value:new THREE.Vector2(...manifest.size)} };
+  if (name === "wet") {
+    if (manifest.id === "neonquay") m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
+    m.normalScale.setScalar(.59);
+  }
+  if (name === "visor" || name === "harbour") m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
+  patchMaterial(m, rig, { key: manifest.id + "-" + name });
+  m.userData.after = shader => {
+    const finish = {
+      glow: "outgoingLight=vColor.rgb*vColor.a*5.2;",
+      towerLights: "outgoingLight=vColor.rgb*vColor.a*2.7;",
+      towerTrim: "outgoingLight=diffuseColor.rgb*.12+vec3(.002,.004,.011);",
+      towerCliffs: `
+        vec3 rock=diffuseColor.rgb*(.56+1.75*max(0.,dot(normal*mat3(viewMatrix),vec3(.62,.68,-.37))));
+        outgoingLight=rock+mix(vec3(.046,.087,.17),vec3(.012,.018,.06),smoothstep(-6.,61.,p.y));`,
+      tower: `
+        float mist=smoothstep(28.,128.,length(vViewPosition))*.23+.16*(1.-smoothstep(-4.,32.,p.y));
+        vec3 haze=mix(vec3(.023,.082,.142),vec3(.092,.047,.16),.5+.5*sin(p.x*.04+p.z*.024));
+        outgoingLight=mix(diffuseColor.rgb*2.35+vec3(.004,.008,.026),haze,mist);`,
+      billboard: "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
+      harbour: `
+        float chop=sin(p.x*5.2+p.z*2.9+uWind)+.67*sin(p.z*8.7-p.x*1.3-uWind*.71);
+        vec3 mirror=reflect(normalize(p-cameraPosition),normalize(vec3(chop*.024,1.,chop*.066)));
+        vec2 surface=vec2(atan(mirror.x,mirror.z),-mirror.y)*.038;
+        vec3 windows=texture2D(uFacade,surface).rgb;
+        outgoingLight=vec3(.008,.031,.075)+windows*vec3(.48,.68,1.1)
+          +vec3(.48,.14,.034)*pow(max(0.,cos(p.x*1.047+chop*.57)),5.)*max(0.,chop);`,
+      visor: `
+        vec3 mirror=reflect(normalize(p-cameraPosition),normal*mat3(viewMatrix));
+        vec2 pane=vec2(atan(mirror.x,mirror.z),-mirror.y)*.044+p.xy*.00038;
+        vec3 windows=texture2D(uFacade,pane).rgb;
+        float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+        outgoingLight=outgoingLight*.37+windows*vec3(.22,.42,.62)+rim*vec3(.07,.16,.25);`,
+      hologram: `
+        float scan=.5+.5*sin(p.y*112.-uWind*3.);
+        float pulse=pow(max(0.,cos(p.y*2.-uWind*1.8)),18.);
+        outgoingLight=vColor.rgb*(.5+scan*.8+1.5*pulse);
+        diffuseColor.a=.19+.18*scan+.14*pulse;`,
+      rainGlass: `
+        vec2 uv=vec2((p.x+p.z)*117.,p.y*1.2);
+        float seed=fract(sin(floor(uv.x)*73.1)*734.6);
+        float streak=step(.91,seed)*pow(max(0.,sin(uv.y+seed*56.)),8.);
+        outgoingLight+=vec3(.09,.25,.38)+streak*.3;
+        diffuseColor.a=.17+.25*streak;`,
+    }[name] ?? `
+      vec2 uv=p.xz/uSpan+.5;
+      vec4 field=texture2D(uField,uv);
+      outgoingLight+=field.rgb*(.095+diffuseColor.rgb*.54);
+      ${name === "wet" ? `
+        vec3 wn=normal*mat3(viewMatrix);
+        vec3 ray=reflect(normalize(p-cameraPosition),wn);
+        vec2 delta=ray.xz/(max(.17,ray.y)*uSpan);
+        float pool=1.-smoothstep(.17,.58,roughnessFactor);
+        vec3 reflected=texture2D(uField,uv+delta*2.95).rgb
+                     +texture2D(uField,uv+delta*.82).rgb*.48;
+        // Mirror the storefront atlas at its two actual facade planes. The
+        // core instead intersects the reflected ray with its projection tube.
+        ${manifest.id === "neonquay" ? `
+        if(abs(p.z)<7. && abs(p.y)<.09 && abs(ray.z)>.001){
+          float side=sign(ray.z);
+          vec3 wall=p+ray*((6.96*side-p.z)/ray.z);
+          float x=wall.x-sign(wall.x)*(abs(wall.x)<16.5?8.:25.);
+          vec2 local=vec2(-side*x/5.35,(3.695-wall.y)/1.31);
+          if(max(abs(local.x),abs(local.y))<.5){
+            float id=mod(step(-16.5,wall.x)+step(0.,wall.x)+step(16.5,wall.x)+step(0.,side),4.);
+            vec2 tile=vec2(mod(id,2.)*.5,floor(id/2.)*.25);
+            reflected+=textureLod(uSigns,tile+(local+.5)*vec2(.5,.125),2.).rgb
+              *texture2D(uField,vec2(wall.x,side*7.)/uSpan+.5).rgb*1.9;
+          }
+        }` : `
+        if(length(p.xz)<12. && p.y<.1){
+          float d=dot(ray.xz,ray.xz), b=dot(ray.xz,p.xz);
+          float hit=b*b-d*(dot(p.xz,p.xz)-4.8);
+          if(hit>0. && b<0.){
+            vec3 tube=p+ray*((-b-sqrt(hit))/max(.001,d));
+            float phase=atan(tube.z,tube.x)-tube.y*1.017;
+            float band=pow(max(0.,cos(3.*phase)),15.);
+            reflected+=vec3(.006,.41,.52)+band*mix(vec3(.01,1.,1.),vec3(1.,.46,.04),step(.5,cos(phase-2.094)));
+          }
+        }`}
+        outgoingLight+=reflected*(.056+.48*pool)*max(0.,wn.y);
+        float upper=step(2.,p.y);
+        float occlusion=texture2D(uField,vec2(uv.x,(uv.y+upper)*.5)).a;
+        outgoingLight*=mix(.17+.83*occlusion,1.,smoothstep(0.,.14,abs(p.y-upper*3.6)));` : ""}
+    `;
+    shader.fragmentShader = "uniform sampler2D uField,uSigns,uFacade; uniform vec2 uSpan; uniform float uWind;\n" +
+      shader.fragmentShader.replace("#include <opaque_fragment>", `
+        vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
+        ${finish}
+        #include <opaque_fragment>`);
+  };
+}
+
+// The standalone HTML uses collider geometry and has no downloadable art.
+// Keep the night colours, luminous ledges, skyline and the walk-through core.
+function nightBlocks(manifest, group, owned, rig) {
+  const material = patchMaterial(new THREE.MeshStandardMaterial({
+    vertexColors:true, roughness:.31, metalness:.24,
+  }), rig, {key:"nightBlocks"});
+  material.userData.after = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
+      vec3 accent=mix(vec3(.01,.75,1.),vec3(1.,.41,.055),step(0.,p.z));
+      float side=1.-abs((normal*mat3(viewMatrix)).y);
+      float strip=step(.965,fract((p.y-.04)/1.1))*side;
+      float pool=pow(.5+.5*sin(p.x*.56+sin(p.z*.74)),5.);
+      outgoingLight+=accent*(strip*1.92+.06+pool*.18*(1.-side));
+      #include <opaque_fragment>`);
+  };
+  const blocks = new THREE.Mesh(blockGeometry(manifest), material);
+  blocks.castShadow = blocks.receiveShadow = true;
+  group.add(blocks); owned.push(blocks);
+  if (manifest.id === "chromehelix") for (const sign of [-1,1]) {
+    const points = Array.from({length:96}, (_,i) => new THREE.Vector3(
+      sign*2.19*Math.cos(i*.138), .04+i*.136, sign*2.19*Math.sin(i*.138)));
+    const helix = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),96,.09,6),
+      new THREE.MeshBasicMaterial({color:sign<0 ? new THREE.Color(.01,3,4) : new THREE.Color(4,1.5,.03)}));
+    group.add(helix); owned.push(helix);
+  }
+}
+
 function skyDome(map, sunDir, manifest, clouds) {
   const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
     vertexShader: "varying vec3 d;void main(){d=normalize((modelMatrix*vec4(position,0.)).xyz);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(d*10.,1.);gl_Position=p.xyww;}",
     fragmentShader: /* glsl */`uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
+        ${manifest.night ? `
+          vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
+          ${map ? "c=textureLod(map,sphere,0.).rgb;" : `
+          c=mix(haze,top,smoothstep(0.,.72,h));
+          float b=sphere.x*64.;
+          float roof=.12+.42*fract(sin(floor(b)*17.)*314.15);
+          if(h<roof && fract(b)>.034){
+            vec2 cell=vec2(b*8.,h*57.);
+            float lit=step(.76,fract(sin(dot(floor(cell),vec2(3.27,7.1)))*732.));
+            vec2 pane=step(vec2(.21,.38),fract(cell));
+            c=vec3(.014,.025,.061)+vec3(.29,.59,.92)*lit*pane.x*pane.y;
+            if(h>roof-.004)c=vec3(.18,.77,1.);
+          }`}
+          gl_FragColor=vec4(c,1.);return;` : ""}
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;
           float skyV=${manifest.detail ? ".44+.56*v" : manifest.skyline ? ".37+.63*v" : "v"};
           v=mix(${manifest.detail ? ".44" : manifest.skyline ? ".395" : ".216"},1.,v);
@@ -504,7 +649,8 @@ export function blockGeometry(manifest) {
     let g = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2);
     if (kind === 1) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getX(i) < 0 && p.getY(i) > 0) p.setY(i, -hy); g.computeVertexNormals(); }
     g.applyMatrix4(m4.compose(new THREE.Vector3(cx, cy, cz), q.setFromAxisAngle(up, yaw), new THREE.Vector3(1, 1, 1)));
-    c.setHex(PALETTE[mat] ?? 0xaaaaaa); if (mat === MAT.plaster && cx > 0) c.copy(teal);
+    if (manifest.night) c.setHex(cy<0 ? 0x738198 : hy<.5 ? 0x879db2 : 0x425572);
+    else { c.setHex(PALETTE[mat] ?? 0xaaaaaa); if (mat === MAT.plaster && cx > 0) c.copy(teal); }
     const p = g.attributes.position, n = g.attributes.normal, color = new Float32Array(p.count * 3), grain = .94 + Math.abs(Math.sin(cx * 12.9 + cz * 7.7)) * .1;
     for (let i = 0; i < p.count; i++) { const k = grain * (.72 + .28 * Math.min(1, Math.max(0, p.getY(i)) / 2.2)) * (n.getY(i) > .5 ? 1.05 : 1); color.set([c.r * k, c.g * k, c.b * k], i * 3); }
     g.setAttribute("color", new THREE.BufferAttribute(color, 3)); g.deleteAttribute("uv"); parts.push(g);
@@ -763,11 +909,15 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
   const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.sky); group.add(dome);
 
-  const releaseProps = art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
+  // Night scenery is already batched in world coordinates, including its own
+  // city and sky. Skip the daylight vista and its deferred cloud downloads.
+  if (manifest.night) group.add(new THREE.HemisphereLight(0xd2e6ff, 0xab8cb3, .64));
+  if (manifest.night && art?.props) art.scene.add(art.props);
+  const releaseProps = manifest.night ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
   let releaseVista, releaseScenery, disposed = false;
   const details = live && art ? detailQueue() : null;
   function stream(load, apply) {
-    if (load) details?.add(async () => {
+    if (load && !manifest.night) details?.add(async () => {
       if (disposed) return;
       const data = await load();
       return () => { if (!disposed) apply(data); };
@@ -797,21 +947,27 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
         if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) { t.repeat.set(32, 32); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
-        if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
-        if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
-        if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
-        if (art.shade && ["sand","road","stone","steel","timber"].includes(name)) {
-          m.userData.uniforms = { ...sunUniforms, uShade:{value:art.shade},
-            uTerraces:{value:new THREE.Vector3(...manifest.size,manifest.terrace)} };
+        if (manifest.night) nightMaterial(m, rig, sunUniforms, art, manifest);
+        else {
+          if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
+          if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
+          if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
+          if (art.shade && ["sand","road","stone","steel","timber"].includes(name)) {
+            m.userData.uniforms = { ...sunUniforms, uShade:{value:art.shade},
+              uTerraces:{value:new THREE.Vector3(...manifest.size,manifest.terrace)} };
+          }
+          if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
+          if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
+          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
         }
-        if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
-        if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-        patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
       }
+      if (manifest.night && ["billboard", "hologram", "rainGlass", "harbour"].includes(name)) return;
       if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow", "sea"].includes(name)) solid.push(o);
     });
     group.add(root);
     if (shadows) { const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; }); }
+  } else if (manifest.night) {
+    nightBlocks(manifest, group, owned, rig);
   } else {
     const m = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82 }), rig, { key: "block" }), mesh = new THREE.Mesh(blockGeometry(manifest), m);
     mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); owned.push(mesh);
@@ -867,7 +1023,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
 
   // Drifting dust near the viewer.
   let dust = null;
-  if (live) {
+  if (live && !manifest.night) {
     const n = kit ? 430 : high ? 260 : 90, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random() * 14 - 7;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
     dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: breeze, eye: { value: new THREE.Vector3() }, px: { value: 1 } },
@@ -910,10 +1066,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           o.geometry.dispose();
           for (const t of Object.values(o.material)) if (t?.isTexture) textures.add(t);
           o.material.dispose();
+          if (manifest.night) delete o.material.userData.after;
           delete o.material.userData.ready;
           delete o.material.userData.uniforms;
         });
         for (const t of textures) t?.dispose();
+        if (manifest.night) art.props?.removeFromParent();
         art.scene.removeFromParent();
       }
       dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent();
