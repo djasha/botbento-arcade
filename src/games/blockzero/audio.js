@@ -4,6 +4,7 @@ import { createSfxBank, recorded, soundOcclusion } from "./sfx-bank.js";
 import { mapWorld, getSurfaceAt, isIndoorsAt } from "./maps/registry.js";
 export { getSurfaceAt, isIndoorsAt };
 import { MAT_NAMES, MAT } from "./collision.js";
+import { radio } from "./announcer.js";
 
 // Layers are [onset, duration, peak, start Hz, end Hz]. Negative Hz denotes
 // low-passed noise. Bake once at 24 kHz so bursts only schedule buffer sources.
@@ -50,6 +51,14 @@ const cues = {
   hover: [[0,.045,.055,1180,890]],
   confirm: [[0,.12,.12,590],[.068,.19,.11,880]],
   back: [[0,.13,.13,630,310]],
+  // Countdown, drop, and the tactical radio: key-up noise, then one earcon for each kind of news.
+  tick: [[0,.05,.16,1320,1180],[0,.03,.1,-6200]],
+  deploy: [[0,.5,.3,-900],[0,.62,.26,98,46],[.05,.3,.14,440,880],[.12,.42,.12,660,990]],
+  squelch: [[0,.045,.2,-7400],[.03,.12,.11,-3900],[.05,.05,.09,1730,1690],[.11,.05,.08,2210,2180]],
+  radioInfo: [[0,.1,.13,880],[.12,.16,.13,1175]],
+  radioGood: [[0,.09,.13,784],[.1,.09,.13,988],[.2,.2,.14,1318]],
+  radioWarn: [[0,.12,.15,932],[.15,.12,.15,932],[.3,.2,.15,698]],
+  radioBad: [[0,.17,.15,587],[.17,.17,.15,466],[.34,.34,.16,349]],
 };
 for (const id in shots) {
   const f = shots[id], tail = { longbow: .85, breach12: .85, sunbird: .54, tern: .13, osprey: 1.06,
@@ -162,15 +171,23 @@ export function createSound({ settings = {}, music = true } = {}) {
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   const voices = [], buffers = new Map(), occlusion = soundOcclusion();
   const ear = {}, forward = {}, up = {};
+  let paused = false;
+  const level = () => (settings.master ?? .8) * (settings.sfx ?? 1);
+  // The announcer talks through this. It stays silent in menus, while paused and when muted.
+  const line = { ready: () => !!ctx && ctx.state === "running" && !disposed && !paused && !lobby, volume: level,
+    cue: (kind, delay = 0) => play(kind, empty, .8, delay) };
   function configure(next) {
     settings = { ...settings, ...next }; bank?.configure(settings);
+    if (!level()) radio.hush();
     if (!ctx) return;
     master.gain.setTargetAtTime(settings.master ?? .8, ctx.currentTime, .012);
     effects.gain.setTargetAtTime(settings.sfx ?? 1, ctx.currentTime, .012);
   }
   function listener(px, py, pz, heading = 0, tilt = 0, map, camera) {
+    const fell = y - py, drift = Math.hypot(px-x, pz-z);
     x = px; y = py; z = pz; yaw = heading; pitch = tilt;
     if (!ctx) return;
+    fall(fell, drift);
     const l = ctx.listener, c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
     if (bank) {
       if (map) {
@@ -224,7 +241,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       room.buffer = ir; room.connect(effects);
       master.gain.value = settings.master ?? .8; effects.gain.value = settings.sfx ?? 1;
       bank=createSfxBank({context:ctx,destination:limiter,settings});
-      bank.setAmbience(!lobby); void bank.preload();
+      bank.setAmbience(!lobby); void bank.preload(); radio.attach(line);
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = Promise.all([load().catch(() => {}), ...Object.keys(cargo).map(async kind=>{
         try {
@@ -330,6 +347,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   let lastKill = -Infinity, chain = 0;
   function event(e, context = empty) {
     if (!ctx || disposed) return;
+    if (e.type === "land" || e.type === "chute" && e.phase === "land") { if (e.own ?? e.id === (context.localId ?? context.me?.id ?? 0)) calm(); }
     const own = e.own ?? context.own ?? (e.id === (context.localId ?? context.me?.id ?? 0));
     const actor = context.player ?? context.list?.find(q=>q.id===e.id);
     if (e.type === "kill") {
@@ -397,6 +415,49 @@ export function createSound({ settings = {}, music = true } = {}) {
       case "dry": case "slide": case "jump": case "mantle": case "melee": case "slash": case "explode": case "orbital": play(e.type,p); break;
     }
   }
+  // Air rushing past on the way down. It follows the ear, so a glide whispers, a dive roars and a watched
+  // player sounds the same. One loop, made for the drop and gone with it.
+  let rush, fellFor = 0, fellBy = 0, slid = 0, fellAt = -1;
+  function calm(now = false) {
+    const w = rush; rush = null; fellFor = 0;
+    if (!w) return;
+    const cut = () => { for (const n of w.nodes) n.disconnect(); };
+    if (now) { w.air.stop(); cut(); return; }
+    w.gain.gain.setTargetAtTime(0, ctx.currentTime, .035);
+    w.air.onended = cut; w.air.stop(ctx.currentTime + .25);
+  }
+  function fall(down, side) {
+    const now = ctx.currentTime;
+    fellBy += down; slid += side;
+    const dt = now - fellAt;
+    if (dt < .03) return;
+    const speed = fellBy / dt, across = Math.min(20, slid / dt), jump = speed > 60 || across >= 20 || dt > .5;
+    fellAt = now; fellBy = slid = 0;
+    if (jump) return;   // a respawn or another camera, not a fall
+    if (paused || lobby || motor || speed < 3) { calm(); return; }
+    fellFor += dt;
+    if (!rush) {
+      if (speed < 5.5 || fellFor < .4) return;   // hops and ledges stay quiet
+      const air = ctx.createBufferSource(), low = ctx.createBiquadFilter(), gain = ctx.createGain();
+      air.buffer = noise(); air.loop = true;
+      low.type = "bandpass"; low.Q.value = .55; low.frequency.value = 380; gain.gain.value = 0;
+      air.connect(low).connect(gain).connect(effects); air.start();
+      rush = { air, low, gain, nodes: [air, low, gain] };
+    }
+    const force = Math.min(1, Math.max(0, speed - 4) / 22 + across * .006);
+    rush.gain.gain.setTargetAtTime(.05 + .4 * force ** 1.3, now, .12);
+    rush.low.frequency.setTargetAtTime(380 + 1250 * force, now, .16);
+    rush.air.playbackRate.setTargetAtTime?.(.85 + .4 * force, now, .2);
+  }
+  // White noise has no seam to hear, so one short loop feeds the blades, the wind and the tyres.
+  function noise() {
+    if (!hiss) {
+      hiss=ctx.createBuffer(1,rate*2,rate);
+      const a=hiss.getChannelData(0);
+      for (let i=0;i<a.length;i++) a[i]=Math.random()*2-1;
+    }
+    return hiss;
+  }
   // The vehicle the listener sits in. Every layer hangs on one bus, which fades in and out, so nothing clicks.
   let motor, hiss;
   function still(now=false) {
@@ -413,13 +474,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     function gain(x) { const n=ctx.createGain(); n.gain.value=x; nodes.push(n); return n; }
     function tone(type,hz) { const n=ctx.createOscillator(); n.type=type; n.frequency.value=hz; nodes.push(n); sources.push(n); return n; }
     function band(hz,q,type="bandpass") { const n=ctx.createBiquadFilter(); n.type=type; n.frequency.value=hz; n.Q.value=q; nodes.push(n); return n; }
-    // White noise has no seam to hear, so one short loop feeds the blades, the wind and the tyres.
-    if (!hiss) {
-      hiss=ctx.createBuffer(1,rate*2,rate);
-      const a=hiss.getChannelData(0);
-      for (let i=0;i<a.length;i++) a[i]=Math.random()*2-1;
-    }
-    const air=ctx.createBufferSource(); air.buffer=hiss; air.loop=true; nodes.push(air); sources.push(air);
+    const air=ctx.createBufferSource(); air.buffer=noise(); air.loop=true; nodes.push(air); sources.push(air);
     const alarm=tone("sine",770), warning=gain(0), m={v,nodes,sources,bus,warning,at:-1,yaw:v.yaw,speed:v.speed,crash:-1};
     alarm.connect(warning).connect(bus); bus.connect(effects);
     if (v.air) {
@@ -472,6 +527,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   function ambience(on) {
     bank?.setAmbience(!on);
     lobby = !!on;
+    if (lobby && ctx) { calm(); radio.hush(); }
     if (!ctx || disposed || lobby === !!loop) return;
     if (!on) { loop.stop(); loop.disconnect(); loop = null; return; }
     bed ??= desert(ctx, !!music);
@@ -479,10 +535,10 @@ export function createSound({ settings = {}, music = true } = {}) {
   }
   function dispose() {
     if (disposed) return;
-    still(true); bank?.dispose(); bank=null; ambience(false); disposed = true;
+    still(true); calm(true); radio.detach(line); bank?.dispose(); bank=null; ambience(false); disposed = true;
     for (const v of voices) v.release?.();
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});
   }
-  return { engine, listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){if (on) engine(); bank?.setPaused(on);} };
+  return { engine, listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){paused=!!on; if (on) { engine(); calm(); radio.hush(); } bank?.setPaused(on);} };
 }

@@ -4,7 +4,7 @@ import { createBattle, squadOf, squadmate, landing, WIPE_XP } from "../src/games
 import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
 import { playerCap, isBattle, defaultSquad, defaultCount, BREAK_SECONDS, nextMatch, rotationPacket, readRotation, matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
 import { SKILLS } from "../src/games/blockzero/bots.js";
-import { createSupplies, SUPPLY, supplyInReach } from "../src/games/blockzero/sim.js";
+import { createSupplies, createStorm, stormSeconds, gasDamage, squadDrop, airRedeploy, diving, skyFall, SKY, SUPPLY, supplyInReach } from "../src/games/blockzero/sim.js";
 import { WEAPONS, WEAPON_ORDER, tune, unpackBuild, damageAt, blastAt } from "../src/games/blockzero/weapons.js";
 import { BURST, STEP, flyRound, round } from "../src/games/blockzero/ballistics.js";
 import * as wire from "./fps-protocol.js";
@@ -121,7 +121,12 @@ function playerHull(map) {
 }
 // An open grav-chute is kept as bit 8 of previousButtons, above the eight buttons, because that
 // value already travels with every remembered and replayed step of the client's prediction.
-const OPEN=256;
+// Bits 9 to 11 do the same for the drop from the sky: diving, dropping, and cut for good.
+const OPEN=256, DIVE=512, DROP=1024, CUT=2048;
+// Practice before a battle, in seconds: at first, at most, and once every seat has a person.
+const WARMUP=8, WARMUP_MAX=12, WARMUP_FULL=3;
+// Scratch for the enemies in range of the bot that is looking.
+const nearby=[], gaps=new Float64Array(128);
 // Shared fixed-step predictor. Axes are world-space, normalized to [-1,1].
 // Positions refer to feet. Each server tick consumes at most one movement step.
 export function movePlayer(p,input,map) {
@@ -139,8 +144,15 @@ export function movePlayer(p,input,map) {
   p.grace=p.grounded ? COYOTE : Math.max(0,(p.grace||0)-1/HZ);
   p.buffer=(edges&B.jump) ? BUFFER : Math.max(0,(p.buffer||0)-1/HZ);
   const hull=playerHull(map);
-  let open=!!(p.previousButtons&OPEN);
-  if (open && edges&(B.jump|B.crouch)) { open=false; p.eject=false; p.buffer=0; }
+  let open=!!(p.previousButtons&OPEN), sky=!!(p.previousButtons&DROP), dive=!!(p.previousButtons&DIVE), cut=!!(p.previousButtons&CUT), high=0;
+  let press=!!(edges&(B.jump|B.crouch));
+  // Nobody sends the drop. Far above the ground with nothing open is where it begins, on both sides.
+  if (hull && !sky && !open && !cut && !p.grounded && !p.eject && p.y>SKY.enter && drop(p,hull)>SKY.enter) {
+    sky=true; press=false; p.vy=Math.min(p.vy||0,-SKY.fall);
+  }
+  if (sky) {
+    high=drop(p,hull); dive=diving(dive,high,press); open=!dive; p.eject=false; p.buffer=0;
+  } else if (open && press) { open=false; cut=true; p.eject=false; p.buffer=0; }
   // The room says who was ejected. The client's prediction stands still in the seat until it is let go.
   else if (!open && hull && (p.eject || p.grounded && p.mounted===false))
     open=drop(p,hull)>CHUTE.height;
@@ -153,22 +165,23 @@ export function movePlayer(p,input,map) {
   const weapon=weapons[input.weaponSlot??p.weapon];
   const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
     (sprint?7.9:5.6)*(weapon?.move??1);
-  const step=(open?CHUTE.speed:speed*(p.stim?1.2:1))/HZ/Math.max(1,magnitude);
+  const step=(sky?dive?SKY.steer:SKY.speed:open?CHUTE.speed:speed*(p.stim?1.2:1))/HZ/Math.max(1,magnitude);
   p.vx??=0; p.vz??=0;
   if (sliding && (jump || p.slide)) {
     const drag=slideDrag(1-(sliding-1)/(SLIDE_TIME*HZ),1/HZ);
     p.vx*=drag; p.vz*=drag;
-  } else if (p.grounded===false || open) steerAir(p,dx*step*HZ,dz*step*HZ,1/HZ,!open && p.slideCooldown>0);
+  } else if (p.grounded===false || open) steerAir(p,dx*step*HZ,dz*step*HZ,1/HZ,!open && !sky && p.slideCooldown>0);
   else { p.vx=dx*step*HZ; p.vz=dz*step*HZ; }
   if (hull) {
     p.height=h;
     if (jump) { p.vy=5.7; p.grounded=false; }
     p.vy=(p.vy||0)-17/HZ;
-    if (open) p.vy=Math.max(-CHUTE.fall,p.vy);
+    if (sky) p.vy=skyFall(p.vy,high,dive,1/HZ);
+    else if (open) p.vy=Math.max(-CHUTE.fall,p.vy);
     hull.move(p,1/HZ);
-    if (p.grounded) stow(p);
+    if (p.grounded) { stow(p); sky=dive=cut=false; }
     else { p.eject=false; p.chute=open; }
-    p.previousButtons=buttons|(p.chute?OPEN:0);
+    p.previousButtons=buttons|(p.chute?OPEN:0)|(sky?DROP:0)|(dive?DIVE:0)|(cut?CUT:0);
     return p;
   }
   const x=clamp(p.x+p.vx/HZ,.32-map.width/2,map.width/2-.32);
@@ -312,22 +325,26 @@ function navigation(map) {
   }
   for (const n of connected) n.reachable=true;
   for (const [k,list] of columns) columns.set(k,list.filter(n=>n.reachable));
+  // Asked for every bot that moved, so the columns lie in one flat list for it.
+  const flat=[], base=key(-w/2,-d/2);
+  let top=0;
+  for (const [k,list] of columns) if (list.length) { flat[k-base]=list; for (const n of list) top=Math.max(top,n.y); }
+  for (let i=0;i<flat.length;i++) flat[i]??=null;
   function nearest(p) {
     let best, cost=Infinity;
-    const k=key(p.x,p.z), cell=columns.get(k);
+    const k=key(p.x,p.z)-base, above=Math.max(0,p.y-top)**2;
     // A rounded position can land just inside a wall. Search neighbouring
     // columns until even their nearest possible point cannot improve cost.
     for (let r=0;r<=Math.max(w,d);r++) {
-      for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++) {
-        if (Math.abs(i)!==r && Math.abs(j)!==r) continue;
-        const list=columns.get(k+i+j*(w+1));
+      for (let i=-r;i<=r;i++) for (let j=-r, step=i===-r || i===r?1:2*r;j<=r;j+=step) {
+        const at=k+i+j*(w+1), list=at>=0 && at<flat.length?flat[at]:null;
         if (!list) continue;
         for (const n of list) {
           const s=distance2(n,p)+(n.y-p.y)**2;
           if (s<cost) { best=n; cost=s; }
         }
       }
-      if (cell?.length || cost<=(r+.5)**2) break;
+      if (r?cost<=(r+.5)**2+above:best) break;
     }
     return best;
   }
@@ -363,7 +380,10 @@ function makePlayer(id,team,bot) {
   const p={id,team,isBot:bot,operatorId:(id-1)%wire.OPERATORS.length,abilityReady:0,role:roles[(id-1)%4],name:"Bento-"+names[(id-1)%12]+(id>12?id:""),
     hp:100,kills:0,deaths:0,streak:0,assists:0,score:0,redeployAt:0,eliminated:false,ledger:new Int32Array(101),tier:0,yaw:0,pitch:0,seq:0,ackSeq:0,shotSeq:0,
     input:{moveX:0,moveZ:0,buttons:0},history:new Float32Array(HISTORY*5),
-    nextShot:0,lastInput:0,radar:0,fireUntil:0,grenade:1,respawn:0,life:0};
+    nextShot:0,lastInput:0,radar:0,fireUntil:0,grenade:1,respawn:0,life:0,
+    // What moving, thinking and healing add later. Named here, every player keeps one shape, which the tick reads fastest.
+    height:1.8,bumped:false,landed:0,askIn:0,asks:0,hail:null,near:null,nearX:NaN,nearY:NaN,nearZ:NaN,
+    react:Infinity,regenAt:Infinity,healUnits:0,bound:null,dropEnd:0};
   build(p,[1,3,0,2][(id-1)%4],4,0);
   p.weapon=p.primary;
   return p;
@@ -461,7 +481,7 @@ export class FpsRoom {
     this.env=env;
     if (!env) this.configure(options);
   }
-  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,rules={},squadSize,visibility="private",random=Math.random,now=Date.now}={}) {
+  configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,rules={},squadSize,visibility="private",random=Math.random,now=Date.now,warmup=this.warmupSeconds}={}) {
     this.map=typeof map==="string"?maps[map]:collisionMap(map);
     if (!this.map || !Object.hasOwn(modes,mode)) throw new TypeError("Unknown FPS map or mode");
     this.rotation=null; this.mode=mode; this.room=room; this.random=random; this.now=now;
@@ -469,6 +489,7 @@ export class FpsRoom {
     if (this.br && squadSize!==undefined) rules={...rules,squadSize};
     this.terms=matchTerms(rules,mode,modes[mode]);
     this.squadSize=this.terms.squadSize;
+    if (this.br && this.terms.minutes===undefined) this.terms.seconds=stormSeconds(this.terms.seconds,this.map.width,this.map.depth);
     this.solo=mode==="ffa" || this.br && this.squadSize===1;
     this.nav=navigation(this.map);
     this.layout=this.map;
@@ -492,7 +513,11 @@ export class FpsRoom {
     if (botFill && this.terms.botCount!=="auto") this.targetPlayers=Math.min(this.maxPlayers-1,this.terms.botCount);
     if (this.br && botFill && this.terms.botCount!=="auto") this.targetPlayers=Math.min(this.maxPlayers,this.targetPlayers+1);
     if (mode==="resurgence" && botFill) this.targetPlayers=Math.min(this.maxPlayers,Math.max(40,this.targetPlayers));
-    this.dropStart=this.br && !botFill?null:0;
+    // Rooms opened over the network warm up. dropStart stays null until the drop.
+    // A room built without a warmup has neither that nor the protected drops, only the plain start.
+    this.warmupSeconds=warmup; this.staged=this.br && warmup!==undefined;
+    this.warmupEnd=this.br && warmup>0?Math.round(warmup*HZ):0;
+    this.dropStart=this.warmupEnd || this.br && !botFill?null:0;
     this.serverTick=0; this.alphaScore=0; this.bravoScore=0;
     this.hardpointIdx=0; this.hardpointOwner=0; this.owners=[0,0,0];
     this.timeLeftSec=this.terms.seconds;
@@ -500,7 +525,7 @@ export class FpsRoom {
     this.initialRadius=this.ring.radius;
     this.first=false; this.dropConfigured=false;
     this.battle=this.br && createBattle(mode,this.players,this.squadSize,this.terms.seconds,HZ,this.initialRadius,{
-      spawn:(p,anchor)=>this.spawn(p,anchor), gas:(p,hp)=>this.damage(null,p,hp),
+      spawn:(p,anchor)=>this.spawn(p,anchor), gas:(p,hp)=>this.damage(null,p,gasDamage(this.ring,hp)),
       cut:(p,seconds)=>this.event(E.REDEPLOY_CUT,p.id,0,seconds),
       disable:()=>this.event(E.RESURGENCE_DISABLED),
       wipe:(killer,victim)=>{
@@ -510,7 +535,12 @@ export class FpsRoom {
     });
     this.scanners=new Uint8Array(101);
     this.entities=new Array(101);
-    if (this.br) this.ring=this.battle.ring;
+    if (this.br) {
+      this.ring=this.battle.ring;
+      this.storm=createStorm(this.ring,this.terms.seconds*HZ,HZ,this.initialRadius);
+      this.storm(0);
+      this.ring.warmup=this.warmupEnd/HZ; this.ring.capacity=this.targetPlayers||this.maxPlayers;
+    }
     this.zoneMask=0; this.ended=false; this.frags=[]; this.rounds=[]; this.smokes=[]; this.voiceVersion=0; this.grid=new Map(); this.hit={};
     this.full=snapshotBuffer(); this.partial=snapshotBuffer();
     this.events=[10,22,30,34].map(n=>new DataView(new ArrayBuffer(n)));
@@ -539,6 +569,7 @@ export class FpsRoom {
     });
     this.drops=this.supplies?.drops??[];
     this.fleet.survey(this.nav.nodes);
+    this.pads=this.warmupEnd?this.vehicles.map(v=>({...v,ai:{...v.ai}})):null;
     this.points=this.map.hardpoints.map(([x,y,z])=>({x,y,z}));
     this.fill();
   }
@@ -548,6 +579,7 @@ export class FpsRoom {
     const match=codePattern.exec(path);
     const policy=JSON.parse(request.headers.get("X-Fps-Policy")||"null");
     if (!match) return new Response("Invalid room",{status:404});
+    this.warmupSeconds??=WARMUP;
     if (!this.map || (this.ended && !this.clients.size && !this.reserved()) || (this.idleSince!=null && this.now()-this.idleSince>=IDLE))
       this.configure({map:match[1],mode:match[2],room:match[3],targetPlayers:Number(this.env?.FPS_TARGET)||undefined,
         maxPlayers:Number(this.env?.FPS_MAX)||undefined,
@@ -697,14 +729,44 @@ export class FpsRoom {
     p.shieldEnd=p.boostEnd=t+SUPPLY.boost*HZ;
     return true;
   }
+  // Practice is over. Everybody starts from nothing, high above the map.
+  deploy() {
+    const t=this.serverTick;
+    this.warmupEnd=this.ring.warmup=0; this.dropStart=t; this.first=false;
+    this.frags.length=this.rounds.length=0;
+    for (const p of this.players) {
+      this.fleet.detach(p);
+      p.kills=p.deaths=p.streak=p.assists=p.score=p.tier=p.abilityReady=p.hp=0;
+    }
+    this.vehicles.forEach((v,i)=>Object.assign(v,this.pads[i],{ai:{...this.pads[i].ai},seats:[null,null,null,null]}));
+    this.storm(0);
+    for (const p of this.players) this.spawn(p);
+    this.battle.count(); this.heartbeat();
+    for (const c of this.clients.values()) c.full=true;
+  }
+  // A person came in: a little longer for whoever follows, but no waiting in a full room.
+  hurry() {
+    let people=0;
+    for (const p of this.players) if (!p.isBot) people++;
+    this.warmupEnd=people>=(this.targetPlayers||this.maxPlayers) ? Math.min(this.warmupEnd,this.serverTick+WARMUP_FULL*HZ) :
+      people>1 ? Math.max(this.warmupEnd,Math.min(WARMUP_MAX*HZ,this.warmupEnd+1.5*HZ)) : this.warmupEnd;
+  }
+  // Whoever attacks gives up what protected the drop.
+  expose(p) { if (p.dropEnd>this.serverTick) p.dropEnd=p.shieldEnd=0; }
   spawn(p,anchor) {
+    let high=null;
+    if (this.br) this.storm();   // the battle's own clock may just have run
+    const hull=playerHull(this.map), sky=this.br && hull && (anchor || this.staged && !this.warmupEnd);
+    if (sky) high=anchor?airRedeploy(this.spawnGround,this.ring,anchor,p.id):
+      squadDrop(this.spawnGround,[this.map.width,this.map.depth],p.team-1,Math.ceil(this.players.length/this.squadSize),(p.id-1)%this.squadSize,this.squadSize,hull);
     if (p.queued) this.equip(p,p.queued);
     else if (this.terms.weapons) this.equip(p,p,false);
     const spawns=this.map.teams?.[p.team]??this.map.spawns;
-    if (this.br) {
+    if (high) { p.x=high.x; p.y=high.y; p.z=high.z; p.bound=high.site; }
+    else if (this.br) {
       const ground=this.spawnGround, lead=anchor??ground[(p.team*137)%ground.length];
       const node=landing(anchor?this.landings:ground,this.players,this.ring,lead,this.covers,this.fleet)??lead;
-      p.x=node.x; p.z=node.z; p.y=anchor?node.y:9+(p.id%5);
+      p.x=node.x; p.z=node.z; p.y=anchor || this.warmupEnd?node.y:9+(p.id%5);
     } else {
       let best=-1, index=0;
       for (let j=0;j<spawns.length;j++) {
@@ -729,11 +791,11 @@ export class FpsRoom {
     }
     p.input.moveX=p.input.moveZ=p.input.buttons=p.pendingButtons=0;
     stow(p); p.vehicle=0;
-    p.fieldDrop=null; p.fieldUntil=p.shieldEnd=p.boostEnd=0;
+    p.fieldDrop=null; p.fieldUntil=p.boostEnd=0; p.shieldEnd=p.dropEnd=high && this.staged?this.serverTick+Math.round(SKY.shield*HZ):0;
     p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
     p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vx=p.vy=p.vz=p.previousButtons=0;
     p.ledger.fill(0); p.respawn=p.redeployAt=0; p.eliminated=false;
-    p.grounded=!this.br || !!anchor; p.yaw=this.map.across?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
+    p.grounded=!high && (!this.br || !!anchor || !!this.warmupEnd); p.yaw=this.map.across?(p.x<0?-Math.PI/2:Math.PI/2):p.z<0?Math.PI:0; p.pitch=0;
     p.weapon=this.terms.weapons==="knives"?wire.KNIFE:this.terms.weapons==="pistols"?4:p.primary; p.mag=p.stats.mag; p.pistol=p.sidearm.mag; p.grenade=2; p.burst=0;
     p.reloadEnd=p.radar=p.fireUntil=p.nextShot=0; p.life=this.serverTick; p.blindUntil=0; p.target=null; p.uavUntil=0;
     p.history.fill(0); savePosition(p,this.serverTick);
@@ -827,7 +889,9 @@ export class FpsRoom {
       p=makePlayer(id,this.br?squadOf(id-1,this.squadSize):this.team(data.team),false);
       p.name=this.displayName(c,data.name); p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
       this.players.push(p); this.spawn(p); if (slotAllowed(this.terms.weapons,data.weaponSlot)) p.weapon=data.weaponSlot;
-      if (this.br ? this.players.some(q=>q.team!==p.team) : this.players.length>=2) this.dropStart??=this.serverTick;
+      if (this.br ? this.players.some(q=>q.team!==p.team) : this.players.length>=2) {
+        if (this.warmupEnd) this.hurry(); else this.dropStart??=this.serverTick;
+      }
     } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
       return this.disconnect(c.socket,4003,"Spectators full");
     }
@@ -1056,6 +1120,14 @@ export class FpsRoom {
   damage(p,q,amount,zone=Z.TORSO,seq=0) {
     const head=zone===Z.HEAD || zone===true;
     if (this.ended || !q.hp || q.away || p && p!==q && (q.shieldEnd>this.serverTick || this.br && p.team===q.team) || (this.terms.headshots && p && !head)) return;
+    if (p!==q && q.dropEnd>this.serverTick && q.shieldEnd>this.serverTick) return;
+    // In the warmup it stings and it shows, but it neither kills nor counts.
+    if (this.warmupEnd) {
+      amount=Math.min(amount,q.hp-1);
+      q.hp-=Math.round(amount); q.regenAt=this.serverTick+HZ; q.healUnits=0;
+      if (p) this.event(head?E.HEADSHOT:E.HIT_CONFIRM,p.id,q.id,Math.round(amount),seq,null,zone);
+      return;
+    }
     q.engaged=true; if (p) p.engaged=true;
     const hp=Math.min(q.hp,Math.round(amount));
     if (!hp) return;
@@ -1126,7 +1198,7 @@ export class FpsRoom {
     const w=p.weapon===4?p.sidearm:p.stats;
     if (p.weapon===wire.KNIFE) { this.melee(p); return true; }
     if (!(p.weapon===4?p.pistol:p.mag)) { this.reload(p); return false; }
-    p.shieldEnd=0;
+    p.shieldEnd=p.dropEnd=0;
     p.engaged=true;
     if (p.weapon===4) p.pistol--; else p.mag--;
     const interval=60*HZ/w.rpm;
@@ -1167,7 +1239,7 @@ export class FpsRoom {
     return true;
   }
   throwGrenade(p,utility,cluster=false) {
-    p.engaged=true;
+    p.engaged=true; this.expose(p);
     const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
     const d=Math.max(0,wallDistance(this.map,p.x,p.y+1,p.z,dx,0,dz,10)-.2);
     const g={owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78};
@@ -1251,7 +1323,7 @@ export class FpsRoom {
     if (edges&B.melee && this.serverTick>=p.nextShot) this.melee(p);
   }
   melee(p) {
-    p.shieldEnd=0;
+    p.shieldEnd=p.dropEnd=0;
     p.engaged=true;
     const knife=weapons[wire.KNIFE];
     p.nextShot=this.serverTick+Math.ceil(knife.cooldown*HZ);
@@ -1359,18 +1431,36 @@ export class FpsRoom {
   }
   think(p) {
     const t=this.serverTick;
+    if (p.previousButtons&DROP || !p.grounded && p.dropEnd>t && !p.engaged) {
+      // Fly first, fight on the ground.
+      const {input,bound}=p, dx=(bound??p).x-p.x, dz=(bound??p).z-p.z, far=Math.abs(dx)+Math.abs(dz)>1;
+      input.moveX=far?dx:0; input.moveZ=far?dz:0; input.buttons=0; p.target=null;
+      return;
+    }
+    // Nobody leaves a practice fight, so it is the most crowded one. Ten decisions a second do for it,
+    // and every other bot only runs about.
+    const calm=this.warmupEnd && p.id&1;
+    if (this.warmupEnd && (p.id+t)%3) return;
     const walk=this.vehicles.length?this.fleet.crew(p,this.bound(p),this.skill.wits,1/HZ,p.target,this.br?this.ring:null):null;
     if (p.ride && !p.seat) { p.target=null; p.input.buttons=p.input.moveX=p.input.moveZ=0; return; }
     if (t<p.blindUntil) {p.target=null; p.input.buttons=0; return;}
     if (this.br && !p.grounded && !p.engaged) return;
     const large=this.players.length>32;
     if (p.target && (!p.target.hp || p.target.away || (!large && !visible(this.map,p,p.target,this.smokes)))) p.target=null;
-    if ((p.id+t)%6===0 || !large && !p.target) {
+    if (!calm && ((p.id+t)%6===0 || !large && !p.target)) {
       let target, best=p.role==="Sniper" || p.ride?45**2:26**2;
+      let n=0;
       for (const q of this.players) {
         if (!q.hp || q.away || p===q || (!this.solo && p.team===q.team)) continue;
         const d=distance2(p,q);
-        if (d<best && visible(this.map,p,q,this.smokes)) { best=d; target=q; }
+        if (d<best) { nearby[n]=q; gaps[n++]=d; }
+      }
+      // Whoever is nearest is looked at first, and the first one in sight is the target.
+      while (n) {
+        let i=0;
+        for (let k=1;k<n;k++) if (gaps[k]<gaps[i]) i=k;
+        if (visible(this.map,p,nearby[i],this.smokes)) { target=nearby[i]; break; }
+        for (n--;i<n;i++) { nearby[i]=nearby[i+1]; gaps[i]=gaps[i+1]; }
       }
       if (target!==p.target) {
         p.target=target; p.react=t+Math.round(this.skill.react*HZ*(.7+this.random()*.6));
@@ -1386,7 +1476,10 @@ export class FpsRoom {
     const gas=this.br && distance2(p,this.ring)>this.ring.radius**2*.7;
     const lane=this.br ? (p.team+Math.floor(t/(HZ*28)))%this.nav.paths.length : zone;
     const path=gas?this.nav.center:this.nav.paths[lane];
-    const node=this.nav.nearest(p), waypoint=path[node.id]||node;
+    if (p.nearX!==p.x || p.nearZ!==p.z || p.nearY!==p.y) {
+      p.near=this.nav.nearest(p); p.nearX=p.x; p.nearY=p.y; p.nearZ=p.z;
+    }
+    const node=p.near, waypoint=path[node.id]||node;
     let dx=waypoint.x-p.x, dz=waypoint.z-p.z;
     if (this.br && !gas && !q && p.role==="Anchor") dx=dz=0;
     input.buttons=B.sprint;
@@ -1477,7 +1570,7 @@ export class FpsRoom {
         this.finish(this.alphaScore===this.bravoScore?0:this.alphaScore>this.bravoScore?1:2);
     }
     if (this.br) {
-      if (this.dropStart===null) return;
+      if (this.dropStart===null) { this.battle.count(); return; }
       const last=this.battle.resolve(t);
       // The last opponent may only have lost the line. Their place is held for 20 s.
       if (last!==undefined && !this.absent(p=>p.team!==last)) this.finish(last);
@@ -1552,7 +1645,7 @@ export class FpsRoom {
       this.spawn(fresh);
     }
     this.fill();
-    if (this.br ? this.ring.squads>1 : this.players.length>=2) this.dropStart??=0;
+    if (this.br ? this.ring.squads>1 && !this.warmupEnd : this.players.length>=2) this.dropStart??=0;
     this.resumeSquad(before);
     this.snapshots();
   }
@@ -1582,6 +1675,8 @@ export class FpsRoom {
       p.ammo=p.weapon===4?p.pistol:p.mag;
       p.offset=HEADER_BYTES+i*ENTITY_BYTES;
       wire.writeEntity(all.view,p.offset,p);
+      // Practice is a life of its own on the wire, so the drop reaches every client as a new one.
+      if (this.warmupEnd) all.view.setUint16(p.offset+23,1,true);
       if (large) {
         p.cell=Math.floor(p.x/CELL)+Math.floor(p.z/CELL)*1024;
         let list=this.grid.get(p.cell);
@@ -1665,8 +1760,8 @@ export class FpsRoom {
       if (p.hp) {
         p.stim=p.stimEnd>t || p.boostEnd>t;
         if (this.terms.regen && p.hp<this.terms.health && t>=p.regenAt) {
-          p.healUnits+=25;
-          if (p.healUnits>=HZ) { p.hp++; p.healUnits-=HZ; }
+          p.healUnits+=this.warmupEnd?60:25;
+          while (p.healUnits>=HZ && p.hp<this.terms.health) { p.hp++; p.healUnits-=HZ; }
         }
         if (p.reloadEnd && t>=p.reloadEnd) {
           if (p.weapon===4) p.pistol=p.sidearm.mag; else p.mag=p.stats.mag;
@@ -1699,11 +1794,20 @@ export class FpsRoom {
       const {box}=this.covers.shift();
       this.map.boxes.splice(this.map.boxes.indexOf(box),1);
     }
+    if (this.warmupEnd) {
+      // Nobody drops alone.
+      if (this.ring.squads<2) this.warmupEnd=Math.max(this.warmupEnd,this.serverTick+WARMUP_FULL*HZ);
+      this.ring.warmup=Math.max(0,this.warmupEnd-this.serverTick)/HZ;
+      if (this.serverTick>=this.warmupEnd) this.deploy();
+    }
     this.timeLeftSec=!this.br && this.terms.minutes===0?65535:this.terms.seconds-Math.floor((this.serverTick-(this.dropStart??this.serverTick))/HZ);
     // Wait for the only teammate left while their place is held.
     if (this.br) for (const p of this.players) if (p.redeployAt && p.redeployAt<=this.serverTick && !p.away &&
         !squadmate(this.players,p) && this.absent(q=>q.team===p.team)) p.redeployAt=p.respawn=this.serverTick+1;
-    if (this.br && this.dropStart!==null) this.battle.clock(this.serverTick,this.serverTick-this.dropStart);
+    if (this.br && this.dropStart!==null) {
+      const elapsed=this.serverTick-this.dropStart;
+      this.storm(elapsed); this.battle.clock(this.serverTick,elapsed); this.storm(elapsed);
+    }
     if (this.supplies && this.dropStart!==null) this.supplies.tick(this.serverTick,this.serverTick-this.dropStart);
     this.grenades(); this.launched(); this.objectives();
     this.snapshots();

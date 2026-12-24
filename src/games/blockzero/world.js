@@ -7,6 +7,7 @@ import { addSkyline } from "./skyline.js";
 import { detailQueue } from "../../art.js";
 import { dressLevel, dressingPlan, instanceDressing } from "./dressing.js";
 import { fileUrl, textureQuality } from "./assets.js";
+import { harborShip } from "./harbor-ship.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
@@ -412,9 +413,22 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
       diffuseColor.rgb*=1.-.17*patina;
       roughnessFactor=mix(roughnessFactor,.76,.37*patina);` : ""}
     ${road ? `
-      float puddle=smoothstep(.036,.22,aggregate.b+.21*gritSample.b)*smoothstep(.82,.99,axis.y);
-      diffuseColor.rgb*=1.-.29*puddle;
-      roughnessFactor=mix(roughnessFactor,.095,puddle);
+      // Multi-octave rain-puddle mask: low-freq pools + fine ripple breakup.
+      float puddleBase=aggregate.b+.21*gritSample.b;
+      float puddleFine=texture2D(uRelief,metres*1.17+aggregate.rg*.006).b-.5;
+      float puddleMask=smoothstep(.02,.19,puddleBase+.14*puddleFine)*smoothstep(.82,.99,axis.y);
+      float puddleEdge=smoothstep(.02,.28,puddleBase+.09*puddleFine)*smoothstep(.80,.99,axis.y);
+      float puddle=puddleMask;
+      // Inside puddle: mirror-wet roughness + darkened albedo.
+      diffuseColor.rgb*=1.-.44*puddle;
+      roughnessFactor=mix(roughnessFactor,mix(.08,.05,puddle),puddle);
+      // Fresnel specular bounce for wet urban reflections.
+      float puddleFresnel=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),5.);
+      diffuseColor.rgb+=vec3(.016,.011,.006)*puddle*puddleFresnel;
+      // Outside puddle: gritty damp concrete weathering.
+      float dryGrime=(1.-puddleEdge)*smoothstep(.3,.7,1.-axis.y)*.18;
+      diffuseColor.rgb*=1.-dryGrime;
+      roughnessFactor=mix(roughnessFactor,mix(roughnessFactor,mix(.68,.90,gritSample.b*.5+.5),1.-puddleEdge),1.-puddle);
       ${scan ? "scanSlope*=1.-.92*puddle; scanOpen=mix(scanOpen,1.,puddle);" : ""}` : ""}
   `);
   if (scan) {
@@ -493,6 +507,10 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           #endif
           float veil = (1.-exp(-max(0.,vFogDepth-5.)*fogDensity*.56)) * (1.-.64*smoothstep(0.,9.,place.y));
           gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.43,.31)+vec3(1.3,.66,.21)*forwardGlow,veil);
+          // Height-attenuated urban smog: warm amber at street level, fades above 14 m.
+          float smogHt=1.-smoothstep(0.,14.,max(0.,place.y));
+          float smogDst=smoothstep(45.,120.,vFogDepth)*smogHt;
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.58,.42,.28)+vec3(.34,.18,.06)*forwardGlow,smogDst*.16);
         #endif`);
     }
     if (wear && (!kit || key === "asphalt" || key === "roof")) {
@@ -870,6 +888,12 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         ${island && name.startsWith("tower") ? `
           float distanceFog=smoothstep(115.,490.,length(vViewPosition));
           outgoingLight=mix(outgoingLight,vec3(.094,.145,.273),distanceFog*.69);` : ""}
+        // Height-attenuated urban smog: concentrated at street level, fades above 12 m.
+        {float smogDist=length(vViewPosition);
+        float smogHeight=1.-smoothstep(0.,12.,max(0.,p.y));
+        float smogFade=smoothstep(35.,90.,smogDist)*smogHeight;
+        vec3 smogColor=mix(vec3(.04,.035,.07),vec3(.07,.045,.03),smoothstep(0.,8.,p.y));
+        outgoingLight=mix(outgoingLight,smogColor,smogFade*.38);}
         #include <opaque_fragment>`);
   };
 }
@@ -1275,7 +1299,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
 
   // Self-contained environments have world-space scenery and a matching sky.
   // Their props join the shadow and material passes before the first frame.
-  if (manifest.night) group.add(new THREE.HemisphereLight(0xd2e6ff, 0xab8cb3, .64));
+  if (manifest.night) group.add(new THREE.HemisphereLight(0xd2e6ff, 0xab8cb3, .52));
   const batched = manifest.night || manifest.landscape;
   if (batched && art?.props) art.scene.add(art.props);
   const releaseProps = batched ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
@@ -1285,6 +1309,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   }
   if (art?.props && manifest.id !== "testsite") fixtures(art.props);
   const details = live && art ? detailQueue() : null;
+  const ship = typeof __SOLO_OPTICS__ === "undefined" && details
+    ? harborShip({ id: manifest.id, group, details, renderer, sun, tier }) : null;
   function stream(load, apply) {
     if (load) details?.add(async () => {
       if (disposed) return;
@@ -1550,8 +1576,9 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     indoor(x, y, z) { let k = 0; for (const [a, b, c, d, e, f] of manifest.indoor) if (x > a && x < d && y > b && y < e && z > c && z < f) k = Math.max(k, Math.min(1, Math.min(x - a, d - x, z - c, f - z) / 1.6)); return k; },
     zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
     /** `crowd`: whether any operator was drawn. Their shadow map is cleared once, then left alone while nobody is there. */
-    update(dt, camera, height, crowd = true) {
+    update(dt, camera, height, crowd = true, motion = 1) {
       time += dt;
+      ship?.tick(time, motion);
       scans?.update(dt);
       if (scatter.strength > 0) {
         const { x, y, z } = camera.position, rooms = manifest.indoor; let deep = 0;
@@ -1578,9 +1605,11 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       }
     },
     details,
+    setTier(next) { ship?.configure(next); },
     dispose() {
       if (disposed) return;
       disposed=true;
+      ship?.dispose();
       if (viewer) viewer.layers.mask = originalLayers;
       moving?.shadow.dispose();
       for (const [m,[compile,key]] of patched) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; }

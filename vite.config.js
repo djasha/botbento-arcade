@@ -21,13 +21,18 @@ export default defineConfig({
           groups: [
             { name: "three-core", test: /three[\\/]build[\\/]three\.core/ },
             { name: "three-renderer", test: /three[\\/]build[\\/]three\.module/ },
-            // Block Zero opens as one page but ships in parts: its scenery, its sound and
-            // the rest. Take only these files. Loaders and rules they share with other
-            // pages stay where they are, or the home page would have to fetch them.
+            // Lazy pages also import the catalog, UI and preload helper. Keeping those
+            // dependencies outside the entry avoids an import back to the page router.
+            { name: "arcade-shared", test: /src[\\/](?:catalog|invite|ui)\.js$|vite[\\/]preload-helper\.js$/ },
+            // The game and its lazy multiplayer screens use the same controls and
+            // protocol. Keep them independent of the module that opens those screens.
+            { name: "blockzero-shared", includeDependenciesRecursively: false,
+              test: /blockzero[\\/](?:input|ui-style|privacy|loadouts|netcode|netlink|awards|map-blueprint)\.js$|worker[\\/]fps-protocol\.js$/ },
+            // Leave shared loaders and rules out of the scenery and sound chunks.
             { name: "blockzero-world", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
+              test: /blockzero[\\/](?:world|harbor-ship|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
             { name: "blockzero-audio", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:audio|sfx-bank|sfx-space)\.js$/ },
+              test: /blockzero[\\/](?:audio|sfx-bank|sfx-space|announcer)\.js$/ },
           ],
         },
       },

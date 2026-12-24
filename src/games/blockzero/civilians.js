@@ -1,7 +1,7 @@
 // Scenery only. These figures never enter a match, its collision index, or
 // the event feed. All world queries are reads and the route seed is local.
 import * as T from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { loadCivilians } from "./assets.js";
 
 const cities=new Set(["neorebirth","neonquay","spiredistrict","coastalmeridian","citadelruins","verdantnexus"]);
 const disturbances=new Set(["fire","explode","orbital","flash","vehicle"]);
@@ -67,65 +67,58 @@ function routes({manifest,nav,collision:col}) {
     d:(w.d+2.4)%w.length,phase:w.phase+2,size:1.9-w.size,gap:.96})));
 }
 
-// One coat, sleeve and trouser leg, each pivoted at its own joint. A loose
-// hood, luminous visor, messenger bag and trainers read differently from
-// armour, helmets and the combatants' two-handed firing silhouette.
-function wardrobe() {
-  const pieces=[], dark=0x25273b, cloth=0xe1e4ea, trim=0xffffff;
-  function part(g,c,x,y,z) {
-    const rgb=new T.Color(c), a=new Float32Array(g.attributes.position.count*3);
-    for(let i=0;i<a.length;i+=3) rgb.toArray(a,i);
-    g.setAttribute("color",new T.BufferAttribute(a,3));
-    pieces.push(g.translate(x,y,z));
-  }
-  const oval=(c,x,y,z,w,h,d)=>part(new T.SphereGeometry(1,9,6).scale(w,h,d),c,x,y,z);
-  const cuff=(c,y,top,bottom,h,d=1)=>part(new T.CylinderGeometry(top,bottom,h,9).scale(1,1,d),c,0,y,0);
-  function finish() {
-    const g=mergeGeometries(pieces);
-    for(const p of pieces) p.dispose();
-    pieces.length=0; return g;
-  }
-  cuff(cloth,.216,.204,.212,.526,.733);
-  cuff(dark,-.047,.215,.211,.066,.746);
-  cuff(dark,.442,.225,.199,.125,.74);
-  cuff(trim,.362,.207,.206,.035,.744);
-  oval(cloth,0,.501,0,.209,.103,.143);
-  oval(cloth,0,.666,-.031,.157,.2,.175);
-  oval(dark,0,.66,.061,.132,.158,.116);
-  oval(0xa9ffff,0,.694,.146,.127,.024,.039);
-  for(const side of [-1,1]) {
-    oval(dark,side*.143,.664,.008,.026,.063,.06);
-    oval(trim,side*.158,.664,.009,.015,.049,.043);
-    part(new T.CylinderGeometry(.007,.006,.16,5).rotateZ(side*.08),trim,side*.074,.394,.151);
-  }
-  oval(dark,0,.294,-.149,.171,.226,.082);
-  oval(cloth,0,.265,-.206,.122,.111,.033);
-  part(new T.CylinderGeometry(.022,.022,.597,6).rotateZ(.61),dark,0,.233,.141);
-  const body=finish();
-  cuff(cloth,-.153,.088,.068,.311);
-  oval(cloth,0,0,0,.09,.097,.092);
-  oval(dark,0,-.304,.002,.068,.072,.068);
-  part(new T.CylinderGeometry(.07,.057,.215,8).rotateX(-.47),dark,0,-.397,.047);
-  part(new T.CylinderGeometry(.067,.064,.035,8).rotateX(-.47),trim,0,-.438,.069);
-  oval(dark,0,-.527,.121,.052,.083,.062);
-  const arm=finish();
-  cuff(dark,-.199,.105,.078,.406);
-  cuff(0x373c56,-.569,.079,.057,.354);
-  cuff(trim,-.677,.064,.064,.042);
-  oval(dark,0,-.767,.05,.069,.082,.148);
-  oval(trim,0,-.819,.049,.074,.036,.149);
-  // A soft contact patch rides each shoe in the same instance. Shear the
-  // leg for stride instead of tipping the sole into the pavement.
-  const leg=finish(), shadow=new T.CircleGeometry(.23,10).rotateX(-Math.PI/2).translate(0,-.834,.05);
-  const colors=new Float32Array(shadow.attributes.position.count*4);
-  colors[3]=.72;
-  shadow.setAttribute("color",new T.BufferAttribute(colors,4));
-  const rgb=leg.attributes.color, rgba=new T.BufferAttribute(new Float32Array(rgb.count*4),4);
-  for(let i=0;i<rgb.count;i++) rgba.setXYZW(i,rgb.getX(i),rgb.getY(i),rgb.getZ(i),1);
-  leg.setAttribute("color",rgba);
-  const feet=mergeGeometries([leg,shadow]);
-  leg.dispose(); shadow.dispose();
-  return [body,arm,feet];
+// Four weights per vertex come from the FBX armature. Walkers share one
+// shader and three indexed meshes. Keep the planted sole level and lift the
+// passing foot while the opposite arm swings forward.
+function walk(shader) {
+  shader.vertexShader = `attribute vec4 _limb, gait;
+  mat2 bend(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+  ` + shader.vertexShader.replace("#include <beginnormal_vertex>", `
+    #include <beginnormal_vertex>
+    float arm=_limb.x+_limb.y, leg=_limb.z+_limb.w;
+    float stride=gait.x*(_limb.w-_limb.z);
+    float passing=max(0.,gait.y*(_limb.w-_limb.z));
+    float reach=gait.x*(_limb.y-_limb.x)-arm*(.09+gait.z*.96);
+    float lean=(1.-leg)*gait.w;
+    objectNormal.yz=bend(lean+reach-stride*smoothstep(.1,.3,position.y))*objectNormal.yz;
+  `).replace("#include <begin_vertex>", `
+    #include <begin_vertex>
+    float calf=1.-smoothstep(.08,.90,position.y);
+    float knee=1.-abs(2.*calf-1.);
+    transformed.z+=stride*max(0.,.9-position.y)+knee*(.65*passing+.22*gait.z*leg);
+    transformed.y+=passing*calf-gait.z*.26*(1.-leg*calf);
+    vec2 shoulder=vec2(1.42,-.04),hip=vec2(.9-gait.z*.26,0.);
+    transformed.yz=shoulder+bend(reach)*(transformed.yz-shoulder);
+    transformed.yz=hip+bend(lean)*(transformed.yz-hip);
+  `);
+}
+
+// A fourth, shared draw grounds the shoes even on streets with baked light.
+// Each instance follows the stance and the passing foot fades as it lifts.
+function contact(count) {
+  const geometry=new T.PlaneGeometry(1,1.6).rotateX(-Math.PI/2);
+  geometry.setAttribute("stepXY",new T.InstancedBufferAttribute(new Float32Array(count*2),2)
+    .setUsage(T.DynamicDrawUsage));
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`attribute vec2 stepXY;
+      varying vec2 p, feet;
+      void main(){
+        p=position.xz; feet=stepXY;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position+vec3(0.,.012,0.),1.);
+      }`,
+    fragmentShader:`varying vec2 p, feet;
+      void main(){
+        float s=sign(p.x);
+        vec2 d=(p-vec2(.104*s,.03-.87*s*feet.x))*vec2(10.,5.4);
+        float shadow=.57*exp(-dot(d,d))*(1.-clamp(-s*feet.y*7.,0.,.9));
+        gl_FragColor=vec4(0.,0.,0.,shadow+.19*exp(-16.*dot(p,p)));
+      }`,
+  });
+  const m=new T.InstancedMesh(geometry,material,count);
+  m.raycast=()=>{}; m.matrixAutoUpdate=false; m.visible=false;
+  m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  return m;
 }
 
 function locate(w) {
@@ -138,20 +131,41 @@ function locate(w) {
 
 export function createCivilians({scene,world,tier,reducedMotion}) {
   if (tier==="low" || reducedMotion || !cities.has(world.manifest.id)) return null;
-  const walkers=routes(world), palette=[0xfca474,0x97e6c7,0xffdc69,0xbf9cff,0x76d6ff,0xe59ba5].map(c=>new T.Color(c));
+  const walkers=routes(world);
   if (!walkers.length) return null;
   for (const w of walkers) w.yaw=locate(w);
-  const cloth=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
-  const soles=cloth.clone(); soles.transparent=true;
-  const batches=wardrobe().map((geometry,i)=>{
-    const m=new T.InstancedMesh(geometry,i===2?soles:cloth,walkers.length*(i?2:1));
-    m.name=["coats","sleeves","trainers"][i]; m.matrixAutoUpdate=false;
+  const cloth=new T.MeshStandardMaterial();
+  cloth.onBeforeCompile=walk;
+  const batches=Array.from({length:3},(_,i)=>{
+    const m=new T.InstancedMesh(new T.BufferGeometry(),cloth,Math.ceil(walkers.length/3));
+    m.name="walker"+i; m.matrixAutoUpdate=false;
     m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.count=0; m.visible=false;
-    m.raycast=()=>{}; m.frustumCulled=true;
-    scene.add(m); return m;
+    m.raycast=()=>{}; scene.add(m); return m;
+  });
+  // Never attach late arrivals to a disposed scene. Only the cached source
+  // owns the textures. Each crowd has its own geometry and instance data.
+  let shade;
+  const ready=loadCivilians().then(model=>{
+    if (!model || !walkers.length) return false;
+    const sources=batches.map(m=>model.getObjectByName(m.name));
+    if (sources.some(m=>!m?.geometry.attributes._limb)) return false;
+    cloth.copy(sources[0].material);
+    cloth.needsUpdate=true;
+    for (const [i,m] of batches.entries()) {
+      const src=sources[i],g=m.geometry.copy(src.geometry);
+      // Decode the GLB's normalized shorts before moving pivots to metres.
+      const a=g.attributes.position;
+      const pos=new T.BufferAttribute(new Float32Array(a.count*3),3);
+      for (let j=0;j<a.count;j++) pos.setXYZ(j,a.getX(j),a.getY(j),a.getZ(j));
+      g.setAttribute("position",pos); g.applyMatrix4(src.matrix);
+      g.setAttribute("gait",new T.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count*4),4)
+        .setUsage(T.DynamicDrawUsage));
+    }
+    shade=contact(walkers.length); scene.add(shade);
+    return true;
   });
   const frustum=new T.Frustum(), sphere=new T.Sphere(new T.Vector3(),1.07), clip=new T.Matrix4();
-  const root=new T.Matrix4(), limb=new T.Matrix4(), torso=new T.Matrix4(), point=new T.Vector3();
+  const root=new T.Matrix4(), point=new T.Vector3();
   let cue=null, cooldown=0;
   function react(e) {
     if (disturbances.has(e.type)) fleeFrom(e.ox??e.x,e.oy??e.y??0,e.oz??e.z);
@@ -182,7 +196,8 @@ export function createCivilians({scene,world,tier,reducedMotion}) {
     cooldown=Math.max(0,cooldown-dt);
     for (const v of vehicles) if (v.hp && Math.abs(v.speed)>8) fleeFrom(v.x,v.y,v.z);
     frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    let n=0;
+    for (const m of batches) m.count=0;
+    if (shade) shade.count=0;
     for (let i=0;i<walkers.length;i++) {
       const w=walkers[i];
       w.panic=Math.max(0,w.panic-dt);
@@ -192,7 +207,7 @@ export function createCivilians({scene,world,tier,reducedMotion}) {
       w.d=(w.d+w.dir*step+w.length)%w.length;
       const turn=locate(w)-w.yaw;
       w.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*13));
-      w.phase+=step*(flee?4.9:5.65);
+      w.phase+=step*(flee?3.45:5.1);
       w.duck+=((w.panic?(flee?.23:1):0)-w.duck)*(1-Math.exp(-dt*16));
       sphere.center.set(w.x,w.y+.86,w.z);
       const distance=camera.position.distanceToSquared(sphere.center);
@@ -200,31 +215,36 @@ export function createCivilians({scene,world,tier,reducedMotion}) {
       // Keep a clear line through the reticle when aiming past pedestrians.
       point.copy(sphere.center).applyMatrix4(camera.matrixWorldInverse);
       if (Math.abs(point.x)<.44 && Math.abs(point.y)<1.02) continue;
+      const m=batches[i%3],gait=m.geometry.attributes.gait;
+      if (!gait) continue;
       const swing=Math.sin(w.phase)*(flee?.62:.324)*(1-w.duck);
-      const hip=.851-w.duck*.29-Math.abs(swing)*.13;
-      root.makeRotationY(w.yaw).scale(point.setScalar(w.size)).setPosition(w.x,w.y+hip*w.size,w.z);
-      torso.makeRotationX(.063+w.duck*.71+(flee?.24:0)).premultiply(root);
-      const color=palette[i%palette.length];
-      batches[0].setMatrixAt(n,torso); batches[0].setColorAt(n,color);
-      for(let side=0;side<2;side++) {
-        const sign=side*2-1, j=2*n+side;
-        limb.makeRotationX(-sign*swing-.16-w.duck*.79).setPosition(sign*.223,.464,0).premultiply(torso);
-        batches[1].setMatrixAt(j,limb); batches[1].setColorAt(j,color);
-        const lift=Math.max(0,sign*Math.cos(w.phase))*(flee?.142:.056)*(1-w.duck);
-        limb.makeScale(1,(hip-lift)/.85,1);
-        limb.elements[6]=sign*swing;
-        limb.setPosition(sign*.101,0,0).premultiply(root);
-        batches[2].setMatrixAt(j,limb); batches[2].setColorAt(j,color);
+      const lift=Math.cos(w.phase)*(flee?.16:.068)*(1-w.duck);
+      const lean=.047+w.duck*.65+(flee?.24:0);
+      const n=m.count++;
+      gait.setXYZW(n,swing,lift,w.duck,lean);
+      root.makeRotationY(w.yaw).scale(point.setScalar(w.size)).setPosition(w.x,w.y,w.z);
+      m.setMatrixAt(n,root);
+      shade.geometry.attributes.stepXY.setXY(shade.count,swing,lift);
+      shade.setMatrixAt(shade.count++,root);
+    }
+    if (shade) {
+      shade.visible=shade.count>0;
+      if (shade.visible) {
+        shade.instanceMatrix.needsUpdate=shade.geometry.attributes.stepXY.needsUpdate=true;
+        shade.computeBoundingSphere();
       }
-      n++;
     }
     for(const m of batches) {
-      m.count=n*(m===batches[0]?1:2); m.visible=n>0;
-      if (n) { m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true; m.computeBoundingSphere(); }
+      m.visible=m.count>0;
+      if (m.visible) {
+        m.instanceMatrix.needsUpdate=m.geometry.attributes.gait.needsUpdate=true;
+        m.computeBoundingSphere();
+      }
     }
   }
-  return {walkers,batches,react,update,drain(out){ if(cue) out.push(cue); cue=null; },dispose(){
+  return {walkers,batches,ready,react,update,drain(out){ if(cue) out.push(cue); cue=null; },dispose(){
     for (const m of batches) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
-    soles.dispose(); cloth.dispose(); walkers.length=0; cue=null;
+    if (shade) { shade.removeFromParent(); shade.geometry.dispose(); shade.material.dispose(); shade.dispose(); }
+    cloth.dispose(); walkers.length=0; cue=null;
   }};
 }

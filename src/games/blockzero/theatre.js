@@ -538,7 +538,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     effectFrame.list = match.frags; effectFrame.strikes = match.strikes;
     fx.update(dt, effectFrame);
     detail?.update();
-    map.update(dt, camera, post?.height ?? renderer?.domElement?.clientHeight ?? 900, ops.mesh.visible || subjectId>=0 && subject.mesh.visible);
+    map.update(dt, camera, post?.height ?? renderer?.domElement?.clientHeight ?? 900, ops.mesh.visible || subjectId>=0 && subject.mesh.visible, motion);
     // The red leaves at once when health starts to come back.
     if (first) { mend = p.hp > lastHp + .001 ? .3 : Math.max(0, mend - dt); lastHp = p.hp; } else mend = 0;
     hurtGlow = Math.max(0, hurtGlow - dt * (mend > 0 ? 5 : 1.9)); const low = first ? clamp(1 - p.hp / 45) * (mend > 0 ? .35 : 1) : 0; lowGlow += (low - lowGlow) * (1 - Math.exp(-dt * (low < lowGlow ? 9 : 14)));
@@ -584,6 +584,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     configure(next) {
       settings = Object.assign(settings, next);
       motion=settings.motion !== false && !reducedMotion ? 1 : 0;
+      map.setTier(settings.graphics ?? "auto");
       if (!motion || settings.graphics==="low") { civilians?.dispose(); civilians=null; }
       else civilians??=streetLife();
       post?.configure();

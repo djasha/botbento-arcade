@@ -109,6 +109,8 @@ const picture = (path, color, flip = true) => once(path, async () => {
 const json = path => once(path, async () => { const r = await fetch(file(path)); if (!r.ok) throw new Error(path + " " + r.status); return r.json(); });
 
 export const canStream = () => !offline();
+// Shared by the street scenes. Only an enabled urban crowd requests this file.
+export const loadCivilians = () => canStream() ? glb("tex/civilians.glb").catch(()=>null) : Promise.resolve(null);
 /** Map meshes, lightmap and sky for one map id. */
 export async function loadMapArt(id, manifest) {
   if (!canStream()) return null;
