@@ -73,7 +73,7 @@ export function openShell({ onAccount, onFriends } = {}) {
   shell.paintFavorites = paintFavorites;
 
   // ---- Account ----
-  let connectNote = "";
+  let connectNote = "", identity = account.identityVersion();
   function face(current, size) {
     return current.avatarUrl
       ? `<img class="acct-avatar" width="${size}" height="${size}" style="--size:${size}px" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
@@ -107,6 +107,8 @@ export function openShell({ onAccount, onFriends } = {}) {
       $("#account-slot").innerHTML = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
     }
     onAccount?.(current, connectNote);
+    // Each account has its own friends. Never leave the last one's on screen.
+    if (identity !== account.identityVersion()) { identity = account.identityVersion(); onFriends?.(); }
   }
   function openAccount() {
     const current = account.current();

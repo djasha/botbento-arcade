@@ -67,7 +67,7 @@ npm run build
 npm run dev
 ```
 
-The build reopens each exported model, creates a portable project ZIP, bundles the games and verifies the result. Build once before development so downloads work. Use `npm run preview` to check the production build. Play requires WebGL 2. For your own host, set `ARCADE_SITE_URL` to its full HTTPS address ending in a slash before the build. Publish just `dist/` to GitHub Pages or another static host. Share a game's HTML page and cover in BotBento. Each game has its own search description and link preview.
+The build reopens each exported model, creates a portable project ZIP, bundles the games and verifies the result. Build once before development so downloads work. Use `npm run preview` to check the production build. Play requires WebGL 2. For your own host, set `ARCADE_SITE_URL` to its full HTTPS address ending in a slash before the build. Publish just `dist/` to GitHub Pages or another static host. The host must serve `/games/coastline` from `games/coastline.html`, as GitHub Pages does. Share a game's HTML page and cover in BotBento. Each game has its own search description and link preview.
 
 ### Save one game or host a copy
 
