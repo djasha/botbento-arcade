@@ -1,5 +1,8 @@
 import { Vector3 } from "three";
-import { guides, label, nearest, prep, recipes, ready, source, supplies } from "./sim.js";
+import { guides, label, nearest, prep, recipes, ready } from "./sim.js";
+import { base, bins, DAY, goal, isFresh, steps, thirsty, zone } from "./bistro.js";
+import { crops, herbs } from "./campaign.js";
+import { plated } from "./assets.js";
 import { icon } from "./icons.js";
 
 const ink = "#272035",
@@ -10,15 +13,20 @@ const ink = "#272035",
 const tray = ["#d94732", "#008578"];
 const fonts = new Map();
 const font = (size) => fonts.get(size) ?? fonts.set(size, "900 " + size + "px system-ui,sans-serif").get(size);
-// Icons for the steps each ingredient still needs, in cooking order.
-const steps = Object.fromEntries(
-  Object.entries(source).map(([made, raw]) => {
-    const path = [];
-    for (let k = raw; prep[k]; k = prep[k][1]) path.push(prep[k][0]);
-    return [made, path];
-  }),
-);
-const short = { salmon: "Salmon", tempura: "Shrimp", broth: "Stock" };
+// Where each finished part starts, and the tools it passes on the way.
+const before = Object.fromEntries(Object.entries(steps).map(([raw, [tool, made]]) => [made, [raw, tool]]));
+const paths = new Map();
+export function path(part) {
+  if (!paths.has(part)) {
+    const tools = [];
+    let raw = part;
+    for (; before[raw]; raw = before[raw][0]) tools.unshift(before[raw][1]);
+    paths.set(part, { raw, tools });
+  }
+  return paths.get(part);
+}
+const garden = [...herbs, "matcha", "tea"];
+const TICKET = 72;
 
 // Two transparent layers. The board holds tickets and counter labels and is
 // repainted only when something on it changes. The live layer holds what moves
@@ -51,6 +59,16 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     at.y = ((1 - at.y) * h) / 2;
     return at;
   }
+  const grand = !!state.camp,
+    cozy = state.mode === "cozy";
+  /** [tool, result, ticks] when the food in hand still needs cooking. */
+  function task(p) {
+    if (!p.hand || p.orderId) return null;
+    if (!grand) return prep[p.hand];
+    const part = base(p.hand),
+      want = goal(state, part);
+    return want === part ? null : steps[part];
+  }
   function rect(x, y, width, height, r, c) {
     ctx.fillStyle = c;
     ctx.beginPath();
@@ -76,39 +94,60 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     if (mark) icon(ctx, mark, x - a / 2 + size * 1.05, y, size * 1.5);
     text(t, x + gap / 2, y, size, fg);
   }
+  // A lacquer tab says which tray, the dish shows what to make, and one chip
+  // per part shows where to start and every tool on the way.
   function ticket(o, i, x, y, width) {
     const dish = recipes[o.dish],
-      late = o.ticks < 600,
-      a = late ? tray[0] : tray[i];
+      late = !cozy && o.ticks < 600,
+      tone = late ? tray[0] : tray[i],
+      done = ready(o);
     const flash = late && !reduced && o.ticks % 60 > 40;
-    rect(x, y + 4, width, 88, 15, ink);
-    rect(x, y, width, 88, 15, flash ? "#ffe0c9" : paper);
-    rect(x + 8, y + 7, 26, 26, 9, tray[i]);
-    text(i ? "B" : "A", x + 21, y + 20.5, 17, paper);
-    icon(ctx, o.dish, x + 51, y + 20, 28);
-    text(dish.name, x + 70, y + 20, 16, ink, "left", width - 122);
-    text(Math.ceil(o.ticks / 60) + "s", x + width - 12, y + 21, 15, a, "right");
-    if (ready(o)) {
-      rect(x + 9, y + 37, width - 18, 30, 9, o.taken ? "#f3e1c1" : yellow);
-      text(o.taken ? "On its way to Serve" : "Ready · Pick up tray " + (i ? "B" : "A"), x + width / 2, y + 52.5, 15, ink);
-    } else {
-      let total = 0;
-      for (const k of dish.needs) total += 1 + 0.42 * (steps[k]?.length ?? 0);
-      let start = x + 9;
-      for (const k of dish.needs) {
-        const path = steps[k],
-          done = o.parts.includes(k);
-        const size = ((width - 18) * (1 + 0.42 * (path?.length ?? 0))) / total - 3;
-        rect(start, y + 37, size, 30, 9, done ? mint : "#f3e1c1");
-        icon(ctx, done ? k : (source[k] ?? k), start + 17, y + 52, 25);
-        const tools = done || !path ? 0 : path.length * 19;
-        text(done ? "✓" : (short[k] ?? label(k)), start + 31, y + 52.5, done ? 17 : 13, ink, "left", size - 36 - tools);
-        for (let j = 0; j < path?.length && !done; j++) icon(ctx, path[j], start + size - tools + j * 19 + 8, y + 52, 18);
-        start += size + 3;
-      }
+    rect(x, y + 4, width, TICKET, 16, "#1d172acc");
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, TICKET, 16);
+    ctx.clip();
+    rect(x, y, width, TICKET, 0, flash ? "#ffe0c9" : done && !o.taken ? "#fff0b8" : paper);
+    rect(x, y, 30, TICKET, 0, tray[i]);
+    rect(x + 30, y + TICKET - 6, width - 30, 6, 0, "#ecd7b6");
+    rect(x + 30, y + TICKET - 6, cozy ? width - 30 : ((width - 30) * o.ticks) / o.limit, 6, 0, cozy ? mint : tone);
+    ctx.restore();
+    text(i ? "B" : "A", x + 15, y + TICKET / 2, 20, paper);
+    ctx.fillStyle = o.fresh ? "#ffe07a" : "#f6e6c5";
+    ctx.beginPath();
+    ctx.arc(x + 58, y + 33, 23, 0, Math.PI * 2);
+    ctx.fill();
+    icon(ctx, plated(o.dish), x + 58, y + 33, 37);
+    if (o.fresh) icon(ctx, "star", x + 76, y + 15, 15);
+    const left = x + 87,
+      right = x + width - 9;
+    text(dish.name, left, y + 16.5, 15, ink, "left", right - left - (cozy ? 0 : 42));
+    if (!cozy) text(Math.ceil(o.ticks / 60) + "s", right, y + 16.5, 14, tone, "right");
+    if (done) {
+      rect(left, y + 30, right - left, 28, 10, o.taken ? "#f0dfbb" : yellow);
+      icon(ctx, "pass", left + 17, y + 44, 21);
+      text(o.taken ? "On its way" : "Ready! Pick it up", left + 33, y + 44.5, 14, ink, "left", right - left - 40);
+      return;
     }
-    rect(x + 11, y + 74, width - 22, 6, 4, "#ecd7b6");
-    rect(x + 11, y + 74, Math.max(6, ((width - 22) * o.ticks) / o.limit), 6, 4, a);
+    let units = 0;
+    for (const k of dish.needs) units += o.parts.includes(k) ? 1.25 : 1.25 + 0.86 * path(k).tools.length;
+    const gap = 4,
+      unit = Math.min(29, (right - left - gap * (dish.needs.length - 1)) / units);
+    let at = left;
+    for (const k of dish.needs) {
+      const { raw, tools } = path(k),
+        have = o.parts.includes(k);
+      const wide = unit * (have ? 1.25 : 1.25 + 0.86 * tools.length);
+      let busy = false;
+      if (!have) for (const p of state.chefs) if (p.hand && !p.orderId && (grand ? goal(state, p.hand) : (prep[p.hand]?.[1] ?? p.hand)) === k) busy = true;
+      if (busy) rect(at - 1.5, y + 28.5, wide + 3, 31, 11, "#e79a1d");
+      rect(at, y + 30, wide, 28, 10, have ? mint : garden.includes(k) ? "#dcefb9" : "#f0dfbb");
+      const size = Math.min(27, unit * 1.04);
+      icon(ctx, have ? k : raw, at + unit * 0.625, y + 44, size, have ? 0.5 : 1);
+      if (have) text("✓", at + wide / 2, y + 44.5, 19, "#0a5f50");
+      else for (let j = 0; j < tools.length; j++) icon(ctx, tools[j], at + unit * (1.6 + 0.86 * j), y + 45, size * 0.72);
+      at += wide + gap;
+    }
   }
   // What a tray still needs, floating in front of it.
   function missing(o, x, y) {
@@ -142,18 +181,28 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     mark(state.fever > 0);
     mark(state.fever >> 3);
     mark(state.chain >> 3);
-    mark(Math.ceil((state.total - state.frame) / 60));
+    if (!grand) mark(Math.ceil((state.total - state.frame) / 60));
+    else {
+      mark(state.stations);
+      mark(state.today.coins);
+      mark(state.today.served);
+      for (const p of state.camp.plots) mark(p.stage * 16 + p.water * 8 + p.crop);
+    }
+    // Labels follow the camera when it glides to show a new wing.
+    mark(Math.round(camera.position.x * 60));
+    mark(Math.round(camera.position.y * 60));
     for (let i = 0; i < 2; i++) {
       const p = state.chefs[i],
         o = state.orders[i];
       mark(nearest(state, p));
       mark(p.hand);
-      mark(p.x < 0);
+      mark(zone(p.x) * 2 + (p.x < 0));
       mark(o.id);
       mark(o.parts.length);
       mark(o.taken);
       mark(o.ticks >> 3);
       mark(o.ticks < 600 && o.ticks % 60 > 40);
+      mark(o.fresh);
     }
     for (let i = 0; i < state.stations.length; i++) mark(state.stations[i].item);
   }
@@ -189,59 +238,72 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
   }
   const demanded = (key) => {
     for (const o of state.orders)
-      if (!o.taken) for (const k of recipes[o.dish].needs) if ((source[k] ?? k) === key && !o.parts.includes(k)) return true;
+      if (!o.taken) for (const k of recipes[o.dish].needs) if (!o.parts.includes(k)) {
+        const { raw } = path(k);
+        if (raw === key || (key === "crate" && herbs.includes(raw))) return true;
+      }
     return false;
   };
+  function bed(s) {
+    const plot = state.camp.plots[s.plot],
+      name = label(crops[plot.crop].item === "leaf" ? "matcha" : crops[plot.crop].item);
+    return !plot.stage ? "Plant " + name : plot.stage === 4 ? "Pick " + name : thirsty(plot) ? "Water" : "Growing";
+  }
   function paint(cpu) {
     ctx = board;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const scale = css / w,
       small = w < 890,
-      top = shell ? Math.max(bar / scale, 65) : 17,
-      compact = shell && h < 890;
-    const width = Math.min(304, (w - 38) / 2);
+      top = shell ? Math.max(bar / scale, 65) : 17;
+    const width = Math.min(312, (w - 38) / 2);
     const one = nearest(state, state.chefs[0]),
       two = nearest(state, state.chefs[1]);
     for (const s of state.stations) {
-      if (s.key === "belt") continue;
+      if (s.key === "belt" || s.off) continue;
       const i = s === one && cpu !== 0 ? 0 : s === two && cpu !== 1 ? 1 : -1;
       const serve = s.key === "pass",
         a = s.key === "a",
         b = s.key === "b";
       let next = false;
       for (const p of state.chefs) if (p.slot !== cpu && (you < 0 || p.slot === you) && guides(state, p, s)) next = true;
-      const { x, y } = project(s.x, serve ? 1.598 : s.z > 2 ? 0.596 : 1.72, s.z);
-      const needed = supplies.includes(s.key) && demanded(s.key);
+      const plot = s.key === "plot";
+      // Beds speak up when a chef is close. Their drops and stars do the rest.
+      if (plot && i === -1 && !next) continue;
+      const { x, y } = project(s.x, serve ? 1.598 : s.z > 2 ? (plot ? 0.3 : 0.596) : 1.72, s.z);
+      const needed = (bins.includes(s.key) || s.key === "crate") && demanded(s.key);
       const emphasis = i !== -1 || next || serve || a || b;
       if (small && !emphasis && !needed && !["wok", "board", "pot"].includes(s.key)) continue;
-      const nearTop = s.z < -2 && y < top + (compact ? 66 : 93);
-      const ty = nearTop ? top + (compact ? 82 : 110) : y;
+      // In the wings, name a counter only when it matters.
+      if (s.zone && !emphasis && !needed && zone(state.chefs[you < 0 ? 0 : you].x) !== s.zone) continue;
+      const ty = s.z < -2 && y < top + TICKET + 18 ? top + TICKET + 22 : y;
       const bg = next ? yellow : i !== -1 ? players[i].accent : serve ? yellow : a || b ? tray[+b] : needed ? paper : ink;
       const fg = next || serve || (needed && i === -1) ? ink : i !== -1 ? contrast(players[i].accent) : paper;
       if (a || b) missing(state.orders[+b], x, ty + 32);
       if (!emphasis && !needed) ctx.globalAlpha = 0.8;
-      tag((next && !serve ? "▼ " : "") + (serve ? "▲ SERVE" : s.item ? label(s.item) : label(s.key)), x, ty, bg, fg, emphasis ? 15 : 13);
+      const words = plot ? bed(s) : serve ? (s.vip ? "▲ VIP +25%" : "▲ SERVE") : s.stock === 0 ? "Steaming…" : s.item ? label(s.item) : label(s.key);
+      tag((next && !serve ? "▼ " : "") + words, x, ty, bg, fg, emphasis ? 15 : 13, needed && !next ? s.key : undefined);
       ctx.globalAlpha = 1;
     }
-    ctx.save();
-    if (compact) {
-      ctx.translate(0, top);
-      ctx.scale(1, 0.738);
-    }
-    ticket(state.orders[0], 0, w / 2 - width - 6, compact ? 0 : top, width);
-    ticket(state.orders[1], 1, w / 2 + 6, compact ? 0 : top, width);
-    ctx.restore();
-    const f = state.fever;
-    const bonus = f ? (state.level === 2 ? "FESTIVAL RUSH" : "FEVER") + " ×2" : state.combo % 3 ? 3 - (state.combo % 3) + " MORE TO FEVER" : state.combo ? state.combo + " COMBO" : shell && state.stars < 3 ? "NEXT ★  " + state.goals[state.stars].toLocaleString("en-US") : "COMBO";
-    const cx = small ? w / 2 : w / 2 + width + 94,
-      cy = small ? top + 122 : top + 35;
-    rect(cx - 78, cy - 31, 156, 70, 14, f ? yellow : ink);
-    text(bonus, cx, cy - 12, 13, f ? ink : paper, "center", 142);
-    for (let i = 0; i < 3; i++)
-      text("★", cx + (i - 1) * 24, cy + 11, 22, state.score >= state.goals[i] ? (f ? ink : yellow) : f ? "#d29424" : "#75687c");
-    rect(cx - 65, cy + 26, 130, 5, 3, "#635565");
-    rect(cx - 65, cy + 26, 130 * (f ? f / state.feverLimit : state.chain / state.chainLimit), 5, 3, f ? coral : mint);
+    ticket(state.orders[0], 0, w / 2 - width - 5, top, width);
+    ticket(state.orders[1], 1, w / 2 + 5, top, width);
+    const f = state.fever,
+      stars = grand && !cozy ? state.today.coins : state.score;
+    const goals = state.goals;
+    const next = cozy ? "★ in " + (6 - (state.today.served % 6)) + " dishes" : state.stars < 3 ? "Next ★ " + (goals[state.stars] - stars).toLocaleString("en-US") : "All stars!";
+    const bonus = f ? (state.level === 2 ? "Festival Rush" : "Fever") + (grand ? " ×1.5" : " ×2") : state.combo % 3 ? 3 - (state.combo % 3) + " more to fever" : state.combo ? state.combo + " combo!" : next;
+    const cx = small ? w / 2 : w / 2 + width + 91,
+      cy = small ? top + TICKET + 34 : top + 32;
+    rect(cx - 78, cy - 28, 156, TICKET - 4, 16, "#1d172acc");
+    rect(cx - 78, cy - 32, 156, TICKET, 16, f ? yellow : "#312643");
+    text(bonus, cx, cy - 14, 14, f ? ink : paper, "center", 142);
+    if (cozy) {
+      // Six guests make a star here, and nobody is counting seconds.
+      const served = state.today.served % 6;
+      for (let i = 0; i < 6; i++) icon(ctx, "pass", cx + (i - 2.5) * 21, cy + 9, 20, i < served ? 1 : 0.24);
+    } else for (let i = 0; i < 3; i++) icon(ctx, "star", cx + (i - 1) * 28, cy + 9, 26, stars >= goals[i] ? 1 : 0.24);
+    rect(cx - 62, cy + 27, 124, 5, 3, f ? "#d29424" : "#5b4a72");
+    rect(cx - 62, cy + 27, 124 * (f ? f / state.feverLimit : state.chain / state.chainLimit), 5, 3, f ? coral : mint);
     // The arcade already shows the score.
     if (!small && !shell) {
       const left = w / 2 - width - 94;
@@ -250,7 +312,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       text(state.stars < 3 ? "NEXT ★  " + state.goals[state.stars].toLocaleString("en-US") : "ALL STARS", left, top + 57, 13, paper);
     }
     if (!shell) {
-      const left = Math.ceil((state.total - state.frame) / 60);
+      const left = grand ? (cozy ? 0 : Math.ceil((DAY - state.dayTick) / 60)) : Math.ceil((state.total - state.frame) / 60);
       tag(Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + "   ·   " + state.served + " served", w / 2, h - 33, ink, paper);
     }
   }
@@ -273,14 +335,15 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
   function name(i, cpu) {
     const s = sprites[i],
       p = state.chefs[i];
-    if (s.code === (p.hand ?? "") && s.cpu === (i === cpu)) return s;
-    s.code = p.hand ?? "";
+    const tool = task(p)?.[0],
+      code = (p.hand ?? "") + (tool ?? "") + (p.orderId ? "!" : "");
+    if (s.code === code && s.cpu === (i === cpu)) return s;
+    s.code = code;
     s.cpu = i === cpu;
-    const task = prep[p.hand];
     const who = i === cpu ? "CPU" : i === you ? "You" : "P" + (i + 1);
-    const words = p.hand ? "  " + label(p.hand) + (task ? "  ›" : p.orderId ? "  › Serve" : "") : "";
+    const words = p.hand ? "  " + label(p.hand) + (isFresh(p.hand) ? " ✦" : "") + (tool ? "  ›" : p.orderId ? "  › Serve" : "") : "";
     ctx = s.ctx;
-    const a = wide(who + words, 15) + 22 + (p.hand ? 24 : 0) + (task ? 22 : 0);
+    const a = wide(who + words, 15) + 22 + (p.hand ? 24 : 0) + (tool ? 22 : 0);
     s.w = a;
     s.canvas.width = Math.ceil((a + 4) * ratio);
     s.canvas.height = Math.ceil(36 * ratio);
@@ -292,10 +355,10 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     text(who, 12, 17.5, 15, lighten(c), "left");
     let x = 12 + wide(who, 15);
     if (p.hand) {
-      icon(ctx, p.hand, x + 20, 17, 24);
+      icon(ctx, p.orderId ? plated(p.hand) : base(p.hand), x + 20, 17, 24);
       x += 24;
       text(words, x, 17.5, 15, paper, "left");
-      if (task) icon(ctx, task[0], x + wide(words, 15) + 13, 17, 20);
+      if (tool) icon(ctx, tool, x + wide(words, 15) + 13, 17, 20);
     }
     return s;
   }
@@ -321,16 +384,21 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     p.size = size;
   }
   function react(e) {
-    if (e.kind === "serve") pop(e.x, e.z, "+" + e.points, yellow, 27);
+    if (e.kind === "serve") {
+      pop(e.x, e.z, "+" + e.points + (grand ? " coins" : ""), yellow, 27);
+      if (e.fresh) pop(e.x, e.z - 0.75, "Garden Fresh +50%", "#b8f07a", 21);
+    } else if (e.kind === "harvest") pop(e.x, e.z, crops[e.crop].name + "!", "#b8f07a", 23);
+    else if (e.kind === "wait") pop(e.x, e.z, "Almost ready…", "#ffe9b8", 18);
+    else if (e.kind === "star" && cozy) pop(0, -0.4, "★ Star earned", yellow, 30);
     else if (e.kind === "star") pop(0, -0.4, "★ " + e.stars + " of 3", yellow, 32);
-    else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : "Fever ×2", coral, 34);
+    else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : grand ? "Fever ×1.5" : "Fever ×2", coral, 34);
     else if (e.kind === "expire") pop(e.x, e.z - 0.4, "Too late!", "#ffb09a", 22);
   }
   let empty = true;
   function draw(mode, cpu, alpha = 1, dt = 0, bridge = state.bridge) {
     const resized = measure();
     dirty ||= resized;
-    if (mode !== "play" || !w) {
+    if (mode !== "play" || !w || (grand && state.phase !== "play")) {
       age = 99;
       if (empty && !resized) return;
       for (const c of [board, live]) {
@@ -382,10 +450,11 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const x = Math.max(s.w / 2 + 4, Math.min(w - s.w / 2 - 4, s.x)),
         y = s.y;
       ctx.drawImage(s.canvas, x - s.w / 2 - 1, y - 17, s.canvas.width / ratio, s.canvas.height / ratio);
-      const task = prep[p.hand];
-      if (p.work && task) {
-        const rate = p.task ? (state.fever ? 2 : 1) : 0,
-          part = Math.min(1, Math.max(0, p.work + (alpha - 1) * rate) / task[2]);
+      const job = task(p);
+      if (p.work && job) {
+        const quick = p.task === "board" && grand && state.camp.machines.includes("turbo") ? 2 : 1;
+        const rate = p.task ? (state.fever ? 2 : 1) * quick : 0,
+          part = Math.min(1, Math.max(0, p.work + (alpha - 1) * rate) / job[2]);
         const cy = y + (above ? 37 : -37);
         ctx.beginPath();
         ctx.arc(x, cy, 17, 0, Math.PI * 2);
@@ -396,6 +465,27 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
         ctx.arc(x, cy, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part);
         ctx.lineWidth = 6;
         ctx.strokeStyle = p.task ? yellow : "#a99a86";
+        ctx.stroke();
+      }
+    }
+    // Hands-free pans carry their own timers.
+    const pans = grand && state.stations.find((s) => s.slots);
+    for (let i = 0; pans && i < 2; i++) {
+      const pan = pans.slots[i];
+      if (!pan) continue;
+      project(pans.x + (i ? 0.36 : -0.36), 1.42, pans.z + 0.5);
+      const { x, y } = at,
+        ticks = steps[base(pan.item)]?.[2] ?? 1;
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = pan.done ? mint : ink;
+      ctx.fill();
+      if (pan.done) text("✓", x, y + 1, 16, ink);
+      else {
+        ctx.beginPath();
+        ctx.arc(x, y, 8.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, (pan.work + alpha) / ticks));
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = yellow;
         ctx.stroke();
       }
     }

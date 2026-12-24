@@ -1,5 +1,6 @@
 import { RATE, samples } from "./synth.js";
 import { createSequencer, note, scores } from "./music.js";
+import { DAY } from "./bistro.js";
 
 // Output trims, set by measuring the rendered mix. Percussion sits well under
 // the tune so a long session stays comfortable.
@@ -10,7 +11,7 @@ const MUSIC = 0.31,
   FLIGHT = 0.27;
 
 /** The mixer, voices and cues for one context. Works offline for measurement. */
-export function createEngine(ctx, { level = 0, low = false } = {}) {
+export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   const buffers = {};
   for (const [name, { data }] of Object.entries(samples())) {
     buffers[name] = ctx.createBuffer(1, data.length, RATE);
@@ -96,7 +97,7 @@ export function createEngine(ctx, { level = 0, low = false } = {}) {
   }
   const tune = (name, midi, loudness, time) =>
     play(music, name, midi ? 2 ** ((midi - samples()[name].midi) / 12) : 1, loudness * trim[name], place[name] ?? 0, time);
-  const sequencer = createSequencer(scores[level], tune);
+  const sequencer = createSequencer(scores[song], tune);
 
   // Two continuous beds follow the pans. They start on first use.
   const beds = {};
@@ -160,7 +161,69 @@ export function createEngine(ctx, { level = 0, low = false } = {}) {
         ring("C6", 0.36, 0);
         ring("E6", 0.26, 0.055);
         ring("G6", 0.26, 0.11);
+        if (e.fresh) ring("C7", 0.2, 0.18);
+        if (e.vip !== undefined) hit("coin", 0.2, vary, 0.16);
         return hit("plate", 0.26, 0.92);
+      case "plant":
+        hit("soil", 0.4, vary);
+        return hit("pick", 0.18, 0.8, 0.07);
+      case "seed":
+        return hit("pick", 0.26, 1 + (e.crop ?? 0) * 0.12);
+      case "water":
+        return hit("splash", 0.42, vary);
+      case "sprout":
+        return ring("E6", 0.07, 0, "marimba");
+      case "ripe":
+        ring("A5", 0.15, 0);
+        return ring("E6", 0.15, 0.1);
+      case "sway":
+        return hit("soil", 0.12, 1.5);
+      case "harvest":
+        hit("soil", 0.22, 1.3);
+        for (const [i, k] of ["F5", "A5", "C6", "F6"].entries()) ring(k, 0.26, 0.03 + i * 0.065, "marimba");
+        return ring("A6", 0.15, 0.3);
+      case "steam":
+        return hit("puff", 0.055, vary);
+      case "fry":
+        return hit("sear", 0.3, vary);
+      case "ding":
+        ring("D6", 0.17, 0);
+        return ring("A6", 0.15, 0.09);
+      case "wait":
+        return hit("tick", 0.16, 0.8);
+      case "card":
+        hit("page", 0.2);
+        return ring("G5", 0.17, 0.08, "marimba");
+      case "open":
+        ring("C6", 0.2, 0);
+        return ring("G6", 0.17, 0.1);
+      case "nav":
+        return hit("tick", 0.17, 1.12);
+      case "ask":
+      case "deny":
+        return hit("miss", 0.26);
+      case "shop":
+        return hit("page", 0.26, 0.9, 0.05);
+      case "linked":
+        return hit("coin", 0.12);
+      case "closed":
+        for (const [i, k] of ["C5", "E5", "G5", "C6"].entries()) ring(k, 0.3, i * 0.11, "marimba");
+        for (let i = 0; i < (e.stars ?? 0); i++) ring(["G5", "B5", "D6"][i], 0.24, 0.55 + i * 0.16);
+        return hit("coin", 0.32, 1, 0.5 + 0.16 * (e.stars ?? 0));
+      case "fresh":
+        hit("page", 0.24, 0.8);
+        return hit("shimmer", 0.2, 0.9, 0.1);
+      case "buy":
+        hit("coin", 0.4);
+        for (const [i, k] of ["C5", "G5", "C6", "E6"].entries()) ring(k, 0.26, 0.14 + i * 0.075, "marimba");
+        return ring("G6", 0.2, 0.46);
+      case "wing":
+        // A small parade: coins, a drum, a rising chord and bells on top.
+        hit("coin", 0.4);
+        for (const at of [0.16, 0.46, 0.76]) hit("taiko", 0.4, 1, at);
+        for (const [i, k] of ["C5", "E5", "G5", "C6", "E6", "G6"].entries()) ring(k, 0.28, 0.16 + i * 0.1, "marimba");
+        for (const [i, k] of ["C6", "E6", "G6", "C7"].entries()) ring(k, 0.18, 0.78 + i * 0.05);
+        return hit("shimmer", 0.24, 1, 0.5);
       case "expire":
         return hit("expire", 0.23);
       case "tick":
@@ -173,7 +236,7 @@ export function createEngine(ctx, { level = 0, low = false } = {}) {
         for (const [i, k] of ["G5", "D6", "G6", "B6"].entries()) ring(k, 0.24, 0.24 + i * 0.09);
         return;
       case "finish":
-        return fanfare(e.stars, t);
+        return fanfare(Math.min(3, e.stars), t);
     }
   }
   function fanfare(stars, t) {
@@ -217,14 +280,14 @@ export function createEngine(ctx, { level = 0, low = false } = {}) {
   return { ctx, master, music, sequencer, cue, bed, hush, fever };
 }
 
-const fallback = { pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit" };
+const fallback = { pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", buy: "coin", wing: "win" };
 const LEVEL = 0.86;
 /**
  * Owns the context. Sound exists only while a shift is being drawn in play
  * mode with the shell's sound switch on. The arcade stops drawing a paused
  * game without telling it, so a light timer watches for that while audible.
  */
-export function createAudio(audible, sound, { level = 0, low = false, view } = {}) {
+export function createAudio(audible, sound, { tune = 0, low = false, view } = {}) {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   const allowed = () => audible?.() !== false;
   const events = ["pointerup", "touchend", "keydown"];
@@ -248,7 +311,7 @@ export function createAudio(audible, sound, { level = 0, low = false, view } = {
     if (on || closed || !Context) return on;
     try {
       if (!engine) {
-        engine = createEngine(new Context(), { level, low });
+        engine = createEngine(new Context(), { tune, low });
         // Browsers may hold a context until the next touch or key.
         for (const type of events) globalThis.addEventListener?.(type, resume, { passive: true });
       }
@@ -310,19 +373,23 @@ export function createAudio(audible, sound, { level = 0, low = false, view } = {
       boil = false;
     for (const p of state.chefs) {
       fry ||= p.task === "wok";
-      boil ||= p.task === "pot";
+      boil ||= p.task === "pot" || p.task === "brew";
     }
+    if (state.phase === "play") for (const s of state.stations) if (s.slots) fry ||= s.slots.some((k) => k && !k.done);
     engine.bed("sizzle", fry ? 0.2 : 0);
     engine.bed("simmer", boil ? 0.24 : 0);
-    engine.fever(state.fever > 0);
-    sequencer.fill(ctx.currentTime, ctx.currentTime + LOOKAHEAD, state.fever > 0, state.total - state.frame < 1200);
+    engine.fever(state.fever > 0 && (!state.camp || state.phase === "play"));
+    sequencer.fill(ctx.currentTime, ctx.currentTime + LOOKAHEAD, state.fever > 0 && state.mode !== "cozy", remaining(state) < 1200);
   }
+  // Ticks on the clock, if anyone is watching one.
+  const remaining = (state) => (!state.camp ? state.total - state.frame : state.mode === "story" && state.phase === "play" ? DAY - state.dayTick : Infinity);
   // One tick a second for the last ten seconds of a ticket or the shift.
   function warn(state) {
     let due = false;
     tick.last = false;
     for (let i = 0; i < 3; i++) {
-      const left = i < 2 ? state.orders[i].ticks : state.total - state.frame;
+      const calm = state.camp && (state.mode === "cozy" || state.phase !== "play");
+      const left = calm ? Infinity : i < 2 ? state.orders[i].ticks : remaining(state);
       const second = left < 600 ? Math.ceil(left / 60) : 0;
       if (second && second !== urgent[i]) {
         due = true;

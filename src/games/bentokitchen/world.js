@@ -1,13 +1,12 @@
 import * as T from "three";
-import { art, group, box, disc, ball, hoop, line, fuse, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
+import { art, group, box, disc, ball, hoop, line, fuse, lantern, food, plated, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
 import { chef } from "./chefs.js";
-import { supplies, ready, recipes, nearest, guides } from "./sim.js";
+import { counter, station, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
+import { buildKit } from "./wings.js";
+import { ready, recipes, nearest, guides } from "./sim.js";
+import { base, bins, isFresh, steps } from "./bistro.js";
 
-const dark = 0x392538,
-  wood = 0x9d4625,
-  light = 0xffbd65,
-  navy = 0x143950;
 const tau = Math.PI * 2,
   white = new T.Color(0xffffff);
 function surface(name, color, repeat = 1) {
@@ -26,68 +25,6 @@ function surface(name, color, repeat = 1) {
       m[key].needsUpdate = true;
     }
   return m;
-}
-function range(p, key) {
-  const pot = key === "pot";
-  box(p, navy, 0, 0.079, 0, 1.13, 0.152, 1.048, 0.078);
-  disc(p, 0xff5423, 0, 0.165, 0, 0.406, 0.133);
-  hoop(p, 0xffce26, 0, 0.231, 0, 0.394, 0.051);
-  disc(p, pot ? 0x9dbac6 : 0x292433, 0, 0.367, 0, 0.523, pot ? 0.384 : 0.254, pot ? 0.49 : 0.31);
-  const rim = pot ? 0.56 : 0.498;
-  hoop(p, 0xe6e1ce, 0, rim, 0, 0.521, 0.025);
-  disc(p, pot ? 0xe58737 : 0x873721, 0, rim, 0, 0.469, 0.015);
-  for (const s of [-1, 1]) box(p, dark, s * 0.555, 0.43, 0, 0.216, 0.09, 0.141, 0.036);
-  for (let j = 0; j < 8; j++)
-    ball(
-      p,
-      [0x82be4e, cream, 0xff5a18][j % 3],
-      0.309 * Math.sin(j * 2.4),
-      rim + 0.021,
-      0.28 * Math.cos(j * 2.4),
-      0.078,
-      0.048,
-      0.062,
-    );
-}
-function station(p, s) {
-  if (supplies.includes(s.key)) {
-    if (s.key === "rice") {
-      disc(p, navy, 0, 0.123, 0, 0.53, 0.218, 0.434);
-      for (let i = 0; i < 3; i++) hoop(p, light, 0, 0.132 + i * 0.074, 0, 0.486, 0.052);
-      food(p, s.key, 0, 0.224, 0).scale.setScalar(1.4);
-    } else {
-      box(p, wine, 0, 0.079, 0, 1.105, 0.152, 1.019, 0.07);
-      box(p, 0xc15d32, 0, 0.153, 0, 1.003, 0.036, 0.916, 0.04);
-      for (let j = 0; j < 3; j++) {
-        const g = food(p, s.key, (j - 1) * 0.226, 0.169 + (j === 1 ? 0.103 : 0), ((j % 2) - 0.5) * 0.215);
-        g.rotation.y = 0.347 + j * 0.36;
-        g.scale.setScalar(s.key === "stock" ? 0.831 : 0.922);
-      }
-    }
-  } else if (s.key === "pot" || s.key === "wok") range(p, s.key);
-  else if (s.key === "board") {
-    box(p, wood, 0, 0.048, 0, 1.244, 0.095, 1.017, 0.07);
-    box(p, light, 0, 0.112, 0, 1.244, 0.062, 1.017, 0.063);
-    for (const i of [-1, 1]) box(p, wood, 0.49 * i, 0.145, 0, 0.037, 0.005, 0.91);
-    const knife = group(p);
-    knife.rotation.y = 0.646;
-    box(knife, navy, 0, 0.177, 0.282, 0.103, 0.085, 0.365, 0.027);
-    box(knife, 0xd1e5eb, 0, 0.18, -0.183, 0.237, 0.063, 0.555, 0.033);
-    box(knife, 0xffffff, 0.105, 0.213, -0.18, 0.035, 0.008, 0.478);
-  } else if (s.key === "pass") {
-    box(p, teal, 0, 0.03, 0, 1.328, 0.062, 1.054, 0.047);
-    for (let j = 0; j < 4; j++) box(p, 0x125568, 0, 0.071, (j - 1.5) * 0.25, 1.204, 0.018, 0.037);
-    for (const i of [-1, 1]) box(p, gold, 0.681 * i, 0.069, 0, 0.039, 0.057, 1.16);
-    disc(p, gold, 0, 0.172, -0.331, 0.162, 0.156, 0.239);
-    ball(p, 0xffeb76, 0, 0.29, -0.331, 0.062);
-  } else {
-    const tray = s.key === "a" || s.key === "b";
-    box(p, tray ? (s.key === "a" ? red : teal) : wood, 0, 0.055, 0, 1.292, 0.118, 1.155, 0.075);
-    if (tray) {
-      disc(p, cream, 0, 0.154, 0, 0.523, 0.091, 0.448);
-      hoop(p, 0xe4a163, 0, 0.203, 0, 0.45, 0.021);
-    }
-  }
 }
 function tree(p, x, z, night) {
   const g = group(p, x, -0.8, z);
@@ -167,7 +104,7 @@ function island(g, x, z, w, color) {
     ball(g, 0x59b890, x + Math.sin(i * 2.4) * w * 0.611, 0.088, z + Math.cos(i * 2.4) * w * 0.478, 0.892, 0.615, 0.862);
 }
 
-function surroundings(g, p, level, animated) {
+function surroundings(g, p, level, animated, grand, dusk) {
   const night = level === 2;
   if (level === 1) {
     box(g, 0x498e63, 0, -1.1, 0, 80, 0.25, 100);
@@ -207,8 +144,8 @@ function surroundings(g, p, level, animated) {
     for (let j = -2; j <= 2; j++) roof(g, j * 4.596, -9.361);
     return;
   }
-  box(g, 0x0bafbc, 0, -1.237, 0, 89, 0.451, 89);
-  const sparkle = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xdbfff4 }), 100);
+  box(g, dusk ? 0x3c86ae : 0x0bafbc, 0, -1.237, 0, 89, 0.451, 89);
+  const sparkle = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: dusk ? 0xffe0a8 : 0xdbfff4 }), 100);
   sparkle.frustumCulled = false;
   p.add(sparkle);
   const blink = new T.Object3D();
@@ -228,7 +165,7 @@ function surroundings(g, p, level, animated) {
       z = ((i * 29) % 283) / 12 - 12;
     box(
       water,
-      [0x60e0d3, 0x128ba8, 0xb1ffef, 0x079aaa][i % 4],
+      (dusk ? [0xffb58a, 0x2f6f9c, 0xffd9a8, 0x5a7fb8] : [0x60e0d3, 0x128ba8, 0xb1ffef, 0x079aaa])[i % 4],
       x,
       -0.993,
       z,
@@ -243,8 +180,11 @@ function surroundings(g, p, level, animated) {
     water.position.z = Math.sin(t) * 0.13;
   });
   for (const i of [-1, 1]) {
-    island(g, i * 12.66, -4.1, 3.364, 0x459a92);
-    tree(g, i * 11, -3.54, false);
+    // The bistro grows out over the water, so its shores stand further back.
+    const far = grand ? 4.2 : 0;
+    island(g, i * (12.66 + far), -4.1 - far * 0.6, 3.364, 0x459a92);
+    tree(g, i * (11 + far), -3.54 - far * 0.6, false);
+    if (grand) continue;
     const b = boat(p, i * 8.162, i * 1.927);
     animated.push((t) => {
       b.position.y = -0.883 + Math.sin(t * 1.677 + i) * 0.085;
@@ -271,7 +211,7 @@ function surroundings(g, p, level, animated) {
   for (let i = -2; i <= 2; i++) island(g, i * 6.483, -12.382, 3.632, 0x408f91);
 }
 
-function kitchen(g, p, level, stations, animated) {
+function kitchen(g, p, level, stations, animated, grand) {
   box(g, wine, 0, -0.392, 0, 12.63, 0.652, 8.233, 0.143);
   box(g, wood, 0, -0.124, 0, 12.512, 0.279, 8.144, 0.075);
   const floor = box(
@@ -299,29 +239,16 @@ function kitchen(g, p, level, stations, animated) {
   for (const s of stations) {
     if (s.key === "belt") continue;
     const { x, z } = s;
-    const side = Math.abs(x) > 5;
-    const w = side ? 1.378 : 1.49,
-      d = side ? 1.382 : 1.38;
+    if (s.key === "plot" || Math.abs(x) > 6) continue;
     const unit = group(g, x, 0, z);
-    box(unit, wine, 0, 0.369, 0, w - 0.021, 0.714, d - 0.012, 0.069);
-    box(unit, level === 2 ? 0xa93141 : teal, 0, 0.394, 0, w - 0.096, 0.526, d + 0.017, 0.065);
-    box(unit, 0x0d4251, 0, 0.396, d * 0.5 + 0.023, w - 0.261, 0.303, 0.042, 0.037);
-    box(unit, gold, 0, 0.479, d * 0.5 + 0.057, 0.314, 0.053, 0.069, 0.012);
-    box(unit, light, 0, 0.702, 0, w, 0.078, d, 0.031);
-    box(unit, wood, 0, 0.784, 0, w - 0.01, 0.15, d, 0.038);
-    if (["wok", "pot"].includes(s.key)) box(steel, cream, x, 0.875, z, w - 0.03, 0.104, d - 0.02, 0.037);
-    else box(unit, 0xffcf80, 0, 0.87, 0, w - 0.033, 0.102, d - 0.039, 0.045);
-    station(group(unit, 0, 0.922, 0), s);
+    counter(unit, s, level === 2 ? 0xa93141 : teal, steel);
+    // The bistro's machines and herbs change, so its kit dresses those counters.
+    if (!grand || SET.includes(s.key)) station(group(unit, 0, 0.922, 0), s);
   }
-  const chrome = fuse(steel, surface("steel", 0xced6de));
-  chrome.receiveShadow = true;
+  if (steel.children.length) fuse(steel, surface("steel", 0xced6de)).receiveShadow = true;
   pavilion(g, level);
   for (const i of [-1, 1]) {
-    for (const [x, z, y] of [
-      [5.953, -3.189, 2.136],
-      [0.946, -3.565, 2.213],
-      [6.023, 2.958, 1.97],
-    ]) {
+    for (const [x, z, y] of LANTERNS) {
       if (z > 0) {
         box(g, wood, x * i, 0.998, z + 0.177, 0.173, 2.348, 0.173);
         line(
@@ -335,6 +262,7 @@ function kitchen(g, p, level, stations, animated) {
           0.055,
         );
       }
+      if (grand) continue;
       const lamp = lantern(p, x * i, y, z);
       const bulb = fuse(lamp);
       lamps.push(bulb);
@@ -378,7 +306,7 @@ function kitchen(g, p, level, stations, animated) {
 
 // One draw for every spark, puff, petal and splash. Each particle has its own
 // size, color and fade. Nothing is allocated after setup.
-const tints = [red, teal, gold, cream, 0xff7cb3, 0xffd98a, 0xffffff, 0x79be3e, 0xb7a9b8, 0xff9bbb].map((c) => new T.Color(c));
+const tints = [red, teal, gold, cream, 0xff7cb3, 0xffd98a, 0xffffff, 0x79be3e, 0xb7a9b8, 0xff9bbb, 0x4cc3f7].map((c) => new T.Color(c));
 const GOLD = 2,
   CREAM = 3,
   PINK = 4,
@@ -386,7 +314,8 @@ const GOLD = 2,
   STEAM = 6,
   LEAF = 7,
   SMOKE = 8,
-  PETAL = 9;
+  PETAL = 9,
+  WATER = 10;
 function particles(parent, night, low, map) {
   const count = low ? 90 : 220;
   const geo = new T.BufferGeometry(),
@@ -451,6 +380,22 @@ function particles(parent, night, low, map) {
         const a = turn + Math.PI + (i - 2.5) * (kind === "dash" ? 0.3 : 1.05);
         spawn(x, 0.16, z, 1.6 * Math.sin(a), 0.5 + (i % 3) * 0.2, 1.6 * Math.cos(a), 0.4, CREAM, 0, 0.26, 0.5, 0.62);
       }
+    } else if (kind === "splash") {
+      // A sprinkle from the can, then a crown of drops off the soil.
+      for (let i = 0; i < 9; i++) spawn(x + ((i % 3) - 1) * 0.28, 1.75 + (i % 2) * 0.12, z + (Math.floor(i / 3) - 1) * 0.24, 0, -1.2, 0, 0.36, WATER, 6, 0.17, 0, 0.95);
+      for (let i = 0; i < 14; i++) {
+        const a = i * 0.449;
+        spawn(x + Math.sin(a) * 0.2, 0.8, z + Math.cos(a) * 0.18, 1.2 * Math.sin(a), 2.3 + (i % 3) * 0.5, 1.1 * Math.cos(a), 0.6, i % 4 ? WATER : STEAM, 9, 0.19, 0, 1);
+      }
+    } else if (kind === "harvest" || kind === "glory") {
+      const n = kind === "glory" ? 40 : 20;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4,
+          v = 0.5 + (i % 5) * 0.34;
+        spawn(x, 0.95, z, v * Math.sin(a), 2.2 + (i % 4) * 0.7, v * Math.cos(a), 0.75 + (i % 3) * 0.14, i % 3 ? GOLD : i % 2 ? LEAF : CREAM, 6.5, 0.22, 0, 1);
+      }
+    } else if (kind === "glint") {
+      for (let i = 0; i < 5; i++) spawn(x + Math.sin(i * 2.4) * 0.45, 1 + (i % 3) * 0.3, z + Math.cos(i * 2.4) * 0.35, 0, 0.55, 0, 0.8, GOLD, 0, 0.2, -0.1, 1);
     } else if (kind === "expire") {
       for (let i = 0; i < 9; i++) spawn(x, 1.2, z, 0.8 * Math.sin(i * 2.4), 0.8 + (i % 3) * 0.25, 0.8 * Math.cos(i * 2.4), 0.85, SMOKE, 0, 0.4, 0.7, 0.6);
     } else {
@@ -468,6 +413,9 @@ function particles(parent, night, low, map) {
   function sweat(x, z, i) {
     spawn(x + (i % 2 ? 0.34 : -0.34), 1.52, z, i % 2 ? 0.7 : -0.7, 1.1, 0.1, 0.42, STEAM, 6, 0.14, 0, 0.9);
   }
+  function twinkle(x, y, z, i) {
+    spawn(x + Math.sin(i * 2.4) * 0.34, y + (i % 3) * 0.1, z + Math.cos(i * 2.4) * 0.3, 0, 0.42, 0, 0.62, i % 3 ? GOLD : CREAM, 0, 0.17, -0.08, 1);
+  }
   function clear() {
     for (const a of parts) a.life = 0;
     last = -1;
@@ -480,7 +428,7 @@ function particles(parent, night, low, map) {
       for (let i = 0; i < state.stations.length; i++) {
         const s = state.stations[i],
           wok = s.key === "wok";
-        if (!wok && s.key !== "rice" && s.key !== "pot") continue;
+        if (s.off || (!wok && s.key !== "rice" && s.key !== "pot" && s.key !== "brew")) continue;
         // Steam widens and thins as it climbs. The wok adds an ember.
         const a = last * 2.4 + i;
         if ((last + i) % 2) spawn(s.x + Math.cos(a) * 0.2, 1.42, s.z + Math.sin(a) * 0.16, 0.12, 0.66, 0.02, 1.25, STEAM, 0, 0.3, 0.52, 0.3);
@@ -506,12 +454,12 @@ function particles(parent, night, low, map) {
     }
     positions.needsUpdate = sizes.needsUpdate = colors.needsUpdate = true;
   }
-  return { burst, update, dust, sweat, clear };
+  return { burst, update, dust, sweat, twinkle, clear };
 }
 
 // Square frames around counters, drawn as one instanced mesh: one per chef for
 // the counter in reach, and a pulsing gold one on each useful next step.
-const FRAMES = 8;
+const FRAMES = 14;
 function highlights(parent) {
   const geometry = new T.TorusGeometry(Math.SQRT1_2, 0.021, 4, 4).rotateZ(Math.PI / 4).rotateX(Math.PI / 2);
   const mesh = new T.InstancedMesh(geometry, new T.MeshBasicMaterial({ color: 0xffffff }), FRAMES);
@@ -525,7 +473,7 @@ function highlights(parent) {
     add(s, z, grow, color) {
       if (n >= FRAMES) return;
       const belt = s.key === "belt",
-        side = Math.abs(s.x) > 5;
+        side = Math.abs(s.x) > 5 && Math.abs(s.z) < 2.5;
       obj.position.set(s.x, belt ? 0.82 : 0.945, z);
       obj.scale.set((belt ? 0.93 : side ? 1.42 : 1.52) + grow, 2.2, (belt ? 0.92 : 1.43) + grow);
       obj.updateMatrix();
@@ -543,22 +491,25 @@ function highlights(parent) {
 
 export function buildWorld(scene, camera, state, players, stars, low, reduced, you = -1) {
   const level = state.level,
-    night = level === 2;
+    night = level === 2,
+    grand = !!state.camp,
+    dusk = state.mode === "cozy";
   const root = group(scene),
     fixed = group(root),
     animated = [];
-  scene.background = new T.Color(night ? 0x2e234a : level === 1 ? 0x99d08c : 0x78dfec);
+  scene.background = new T.Color(night ? 0x2e234a : dusk ? 0xffc39a : level === 1 ? 0x99d08c : 0x78dfec);
   if (art()) {
     scene.environment = art().sky;
     scene.environmentIntensity = night ? 0.183 : 0.257;
   }
-  root.add(new T.HemisphereLight(night ? 0xc9bbff : 0xe0f3ff, night ? 0x8665aa : 0xf9b08c, night ? 0.957 : 1.217));
-  const key = new T.DirectionalLight(night ? 0xffb075 : 0xffe4bf, night ? 1.322 : 1.546);
+  root.add(new T.HemisphereLight(night ? 0xc9bbff : dusk ? 0xffe3d6 : 0xe0f3ff, night ? 0x8665aa : 0xf9b08c, night ? 0.957 : 1.217));
+  const key = new T.DirectionalLight(night ? 0xffb075 : dusk ? 0xffc27d : 0xffe4bf, night ? 1.322 : 1.546);
   key.position.set(-6, 10, 4);
   root.add(key);
   key.castShadow = !low;
   Object.assign(key.shadow.camera, { left: -8, right: 8, bottom: -6, top: 6, near: 0.5, far: 27 });
-  key.shadow.mapSize.set(1024, 1024);
+  if (grand) Object.assign(key.shadow.camera, { left: -11.5, right: 11.5, bottom: -7.5, top: 7.5, far: 32 });
+  key.shadow.mapSize.set(grand ? 2048 : 1024, 1024);
   key.shadow.normalBias = 0.021;
   key.shadow.bias = -0.00038;
   key.shadow.radius = 2.2;
@@ -573,11 +524,12 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     root.add(bounce);
   }
   const scenery = group(root);
-  surroundings(scenery, root, level, animated);
+  surroundings(scenery, root, level, animated, grand, dusk);
   const backdrop = fuse(scenery, new T.MeshLambertMaterial({ vertexColors: true }));
   backdrop.castShadow = false;
   backdrop.receiveShadow = false;
-  const lamps = kitchen(fixed, root, level, state.stations, animated);
+  const lamps = kitchen(fixed, root, level, state.stations, animated, grand);
+  const kit = grand ? buildKit(root, state) : null;
   const frames = highlights(root);
   // A shared radial falloff softens the light around paper shades and flames.
   const data = new Uint8Array(64 * 64 * 4);
@@ -594,6 +546,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     glows.push({ parent, offset: new T.Vector3(x, y, z), size, opacity });
   }
   for (const m of lamps) glow(m.parent, 0, 0.21, 0.174, 2.96, night ? 0.86 : 0.372);
+  if (kit) {
+    lamps.push(kit.glow);
+    for (const { g, size } of kit.lamps) glow(g, 0, 0.21, 0.174, 2.96 * size ** 0.4, dusk ? 0.62 : 0.42);
+  }
   for (const s of state.stations) if (s.key === "wok" || s.key === "pass") glow(root, s.x, 1.53, s.z, 1.75, 0.494);
   if (night) {
     const canopy = group(root);
@@ -667,10 +623,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   root.add(shadows);
   const fx = particles(root, night, low, falloff);
   // Every food is built before the shift, so no first use drops a frame.
-  const dishes = Object.keys(recipes);
+  const dishes = Object.keys(recipes).map(plated);
   const foods = new Map(),
     edible = new T.MeshStandardMaterial({ vertexColors: true });
-  for (const key of [...supplies, "salmon", "peeled", "tempura", "broth", ...dishes])
+  for (const key of new Set([...bins, "salmon", "peeled", "tempura", "broth", ...Object.values(steps).map((s) => s[1]), "shiso", "scallion", "leaf", "yuzu", ...dishes]))
     foods.set(key, fuse(food(null, key), edible).geometry);
   // A slot shows up to two foods by swapping geometry on the same two meshes.
   function slot(parent, x, y, z) {
@@ -706,18 +662,27 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     if (s.code === code) return;
     s.code = code;
     if (o.taken) fill(s);
-    else if (ready(o)) fill(s, o.dish);
+    else if (ready(o)) fill(s, plated(o.dish));
     else fill(s, o.parts[0], o.parts[1]);
   }
   // Food lands with a small plop.
-  function settle(s) {
+  function settle(s, size = 1) {
     const u = clock - s.born;
-    s.group.scale.setScalar(reduced || u > 0.5 ? 1 : 1 + 0.3 * Math.exp(-9 * u) * Math.cos(19 * u));
+    s.group.scale.setScalar(size * (reduced || u > 0.5 ? 1 : 1 + 0.3 * Math.exp(-9 * u) * Math.cos(19 * u)));
   }
-  const trays = state.stations
-    .map((s, index) => ({ s, index }))
-    .filter(({ s }) => ["shelf", "a", "b", "belt"].includes(s.key))
-    .map(({ s, index }) => ({ index, busy: false, slot: slot(root, s.x, s.key === "belt" ? 0.815 : 1.133, s.z) }));
+  const holders = grand
+    ? [["shelf", -2.4, 3], ["a", 1.55, 3], ["b", 3.15, 3], ["shelf", 9.2, 1.7]]
+    : state.stations.filter((s) => ["shelf", "a", "b", "belt"].includes(s.key)).map((s) => [s.key, s.x, s.z]);
+  const trays = holders.map(([key, x, z]) => ({ key, x, station: null, busy: false, slot: slot(root, x, key === "belt" ? 0.815 : 1.133, z) }));
+  const pans = kit ? kit.pans.map((at) => slot(root, ...at)) : [];
+  let bound = null,
+    burners = null;
+  // A purchase or a new shift lays the counters out again.
+  function bind() {
+    bound = state.stations;
+    for (const t of trays) t.station = bound.find((s) => s.key === t.key && s.x === t.x) ?? null;
+    burners = bound.find((s) => s.slots) ?? null;
+  }
   const hands = chefs.map((rig) => slot(rig.carry, 0, 0, 0));
   const flights = [0, 1, 2, 3].map(() => {
     const mesh = new T.Mesh(foods.get("rice"), edible);
@@ -736,7 +701,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     clock = 0;
   /** Called on the first frame drawn after the event. */
   function react(e) {
+    if (kit && e.kind === "water") kit.spray(e.plot);
+    if (kit && e.kind === "steam") kit.steam();
     if (reduced) return;
+    const bed = e.plot === undefined ? null : state.stations.find((s) => s.plot === e.plot);
     const rig = chefs[e.slot],
       turn = rig ? Math.atan2(state.chefs[e.slot].dx, state.chefs[e.slot].dz) : 0;
     switch (e.kind) {
@@ -745,14 +713,14 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         rig.bump(-2.4);
         if (!f) return;
         f.live = f.mesh.visible = true;
-        f.mesh.geometry = foods.get(e.item);
+        f.mesh.geometry = foods.get(e.to !== undefined && state.chefs[e.to].orderId ? plated(e.item) : base(e.item));
         f.start = clock;
         f.x = e.x;
         f.z = e.z;
         f.tx = e.tx;
         f.tz = e.tz;
         f.chef = e.to ?? -1;
-        f.tray = f.chef < 0 ? trays.find((q) => state.stations[q.index].x === e.tx && state.stations[q.index].key === e.at) : null;
+        f.tray = f.chef < 0 ? trays.find((q) => q.x === e.tx && q.key === e.at) : null;
         if (f.tray) f.tray.busy = true;
         return;
       }
@@ -772,8 +740,28 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         return fx.burst(e.x, e.z, "done");
       case "miss":
         return rig.bump(1.2);
+      case "fry":
+        rig.bump(1.9);
+        return fx.burst(e.x, e.z, "wok", turn);
+      case "steam":
+        return fx.burst(e.x, e.z, "pot", Math.PI);
+      case "ding":
+        return fx.burst(e.x, e.z, "glint");
+      case "plant":
+        rig.bump(1.9);
+        return fx.burst(bed.x, bed.z, "land");
+      case "water":
+        rig.bump(-1.6);
+        return fx.burst(bed.x, bed.z, "splash");
+      case "sprout":
+      case "ripe":
+        return fx.burst(e.x, e.z, "glint");
+      case "harvest":
+        rig.cheer(0.4);
+        return fx.burst(bed.x, bed.z, "harvest");
       case "serve":
         rig.cheer(0.72);
+        if (e.fresh || e.vip) fx.burst(e.x, e.z, "glory");
         return fx.burst(e.x, e.z, "serve");
       case "star":
         for (const c of chefs) c.cheer(1.1);
@@ -786,22 +774,72 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     }
   }
   const lens = { lift: 0 };
+  // How much world to show: the stall, the stall and its terrace, or all of it.
+  const FRAMING = [null, { x: 0, w: 14.68 }, { x: -1.72, w: 18.1 }, { x: 0, w: 21.5 }];
+  const shot = { x: 0, w: 14.68, pan: 0, tier: 0 };
+  let party = 0,
+    seen = 0,
+    span = 0,
+    side = 0;
+  function frameShot(dt, idle, cpu) {
+    if (state.phase !== "shop" || !seen) seen = state.camp.tier;
+    const target = FRAMING[seen];
+    const ease = shot.tier && !reduced ? 1 - Math.exp(-dt * 2.1) : 1;
+    shot.tier = seen;
+    shot.x += (target.x - shot.x) * ease;
+    shot.w += (target.w - shot.w) * ease;
+    // A tall screen keeps the stall's scale and follows its chefs instead.
+    // On a shared screen it widens until both fit.
+    const apart = you < 0 && cpu < 0 && !idle ? Math.abs(views[0].x - views[1].x) + 6.2 : 0;
+    const fit = Math.max(12.8 * camera.aspect, apart, 14.68);
+    span += (fit - span) * (ease === 1 || !span ? 1 : 1 - Math.exp(-dt * 3.4));
+    const wide = Math.min(shot.w, span);
+    const slack = (shot.w - wide) / 2;
+    const lead = you >= 0 ? views[you].x : cpu === 1 ? views[0].x : cpu === 0 ? views[1].x : (views[0].x + views[1].x) / 2;
+    const goal = slack > 0.05 ? Math.max(-slack, Math.min(slack, (idle ? 0 : lead) - shot.x)) : 0;
+    shot.pan += (goal - shot.pan) * (ease === 1 ? 1 : 1 - Math.exp(-dt * 4.2));
+    return wide;
+  }
   function render(dt, mode, alpha, previous, cpu = -1) {
     const idle = mode === "ready";
     const elapsed = mode === "play" || idle ? dt : 0;
     clock += elapsed;
     if (!reduced) time += elapsed * (state.fever ? 1.26 : 1);
     const bridge = previous.bridge + (state.bridge - previous.bridge) * alpha;
+    if (bound !== state.stations) bind();
+    if (kit) {
+      // New wings wait for the panel to close, then arrive piece by piece.
+      if (state.phase !== "shop" && kit.sync(clock, reduced || clock <= 0.2) && clock > 0.2) {
+        side = state.camp.tier === seen ? 0 : state.camp.tier === 2 ? -8 : 8;
+        party = clock + 0.35;
+      }
+      if (party && clock > party) {
+        party = 0;
+        if (!reduced) {
+          for (const c of chefs) c.cheer(1.1);
+          for (let i = -1; i <= 1; i++) fx.burst(side + i * 1.4, i, "glory");
+        }
+      }
+      kit.update(time, clock, mode === "play" ? alpha : 1, reduced);
+      for (let i = 0; i < pans.length; i++) {
+        held(pans[i], base(burners?.slots[i]?.item) ?? null);
+        settle(pans[i], 0.52);
+      }
+    }
     for (let i = 0; i < animated.length; i++) animated[i](time, state, bridge);
     for (let i = 0; i < lamps.length; i++) lamps[i].material.emissive.set(state.fever ? 0xffab18 : night ? 0xb7350a : 0x4f1002);
     for (let i = 0; i < trays.length; i++) {
       const tray = trays[i],
-        s = state.stations[tray.index];
+        s = tray.station;
+      if (!s) {
+        held(tray.slot, null);
+        continue;
+      }
       tray.slot.group.position.z = s.key === "belt" ? -bridge : s.z;
       // The counter keeps its old look until a thrown item touches down.
       if (!tray.busy) {
         if (s.key === "a" || s.key === "b") plating(tray.slot, state.orders[s.key === "a" ? 0 : 1]);
-        else held(tray.slot, s.item);
+        else held(tray.slot, base(s.item));
       }
       settle(tray.slot);
     }
@@ -826,7 +864,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       const rig = chefs[i],
         p = state.chefs[i],
         { x, z, angle } = views[i];
-      const y = level === 1 && Math.abs(x) < 0.644 ? 0.237 : 0.048;
+      const y = level === 1 && Math.abs(x) < 0.644 ? 0.237 : 0.048 + (x > 5.9 ? 0.055 * Math.min(1, (x - 5.9) * 2) : 0);
       const size = idle ? 1.41 : 1;
       rig.root.position.set(x, y, z);
       rig.root.scale.setScalar(size);
@@ -842,9 +880,13 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       rig.pose(time, p, idle, reduced, angle, elapsed, alpha, state.fever ? 2 : 1, late && !idle ? 1 : 0, look);
       let coming = false;
       for (let j = 0; j < flights.length; j++) coming ||= flights[j].live && flights[j].chef === i;
-      held(hands[i], p.task || coming ? null : p.hand);
+      held(hands[i], p.task || coming ? null : p.orderId ? plated(p.hand) : base(p.hand));
       settle(hands[i]);
       if (reduced) continue;
+      // Garden food shimmers in the hand and on the way to the pass.
+      if (kit && p.hand && Math.floor(time * 7) !== Math.floor((time - elapsed) * 7))
+        if (isFresh(p.hand) || (p.orderId && state.orders.find((o) => o.id === p.orderId)?.fresh))
+          fx.twinkle(x + Math.sin(angle) * 0.42, 1.05, z + Math.cos(angle) * 0.42, Math.floor(time * 7));
       if (p.moving && !idle && Math.floor(time * 13) !== Math.floor((time - elapsed) * 13)) fx.dust(x - p.dx * 0.264, z - p.dz * 0.264);
       if (late && !idle && Math.floor(time * 2.6 + i * 0.5) !== Math.floor((time - elapsed) * 2.6 + i * 0.5))
         fx.sweat(x, z, Math.floor(time * 2.6) + i);
@@ -856,7 +898,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       const u = Math.min(1, (clock - f.start) / FLIGHT);
       // Home in on a walking teammate or the moving belt.
       const tx = f.chef < 0 ? f.tx : views[f.chef].x,
-        tz = f.chef < 0 ? (state.stations[f.tray?.index]?.key === "belt" ? -bridge : f.tz) : views[f.chef].z;
+        tz = f.chef < 0 ? (f.tray?.key === "belt" ? -bridge : f.tz) : views[f.chef].z;
       f.mesh.position.set(f.x + (tx - f.x) * u, 0.95 + 5.6 * u * (1 - u), f.z + (tz - f.z) * u);
       f.mesh.rotation.set(0, u * 2.2, u * tau);
       if (u < 1) continue;
@@ -868,7 +910,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       }
     }
     // Counter frames. The assistant never lights one up.
-    if (mode === "play" && !state.finished) {
+    if (mode === "play" && !state.finished && (!kit || state.phase === "play")) {
       const beat = reduced ? 0 : 0.5 + 0.5 * Math.sin(clock * 5.5);
       for (let i = 0; i < 2; i++) {
         const p = state.chefs[i];
@@ -903,25 +945,27 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     const orbit = idle ? 0.129 + 0.089 * Math.sin(time * 0.325) : 0;
     // Step back and look higher when tickets sit lower. The front counter stays
     // where it was on screen.
-    const across = (idle ? 15.47 : 14.68) / camera.aspect,
+    const wide = kit ? frameShot(elapsed, idle, cpu) : 14.68,
+      cx = shot.x + shot.pan;
+    const across = (idle ? Math.max(15.47, wide * 0.94) : wide) / camera.aspect,
       close = Math.max(idle ? 8.82 : 10.9, across);
     const height = idle ? close : Math.max(10.9 * (1 + 1.15 * lens.lift), across);
     const distance = height / (2 * Math.tan(0.266));
     const aim = idle ? 0.86 : 0.98 + ((height - close) * 0.41) / Math.cos(tilt);
     camera.fov = (0.532 * 180) / Math.PI;
     camera.position.set(
-      Math.sin(orbit) * distance * Math.cos(tilt),
+      cx + Math.sin(orbit) * distance * Math.cos(tilt),
       aim + distance * Math.sin(tilt),
       Math.cos(orbit) * distance * Math.cos(tilt),
     );
-    camera.lookAt(0, aim, 0);
+    camera.lookAt(cx, aim, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     quad.quaternion.copy(camera.quaternion);
     for (let i = 0; i < glows.length; i++) {
       const { parent, offset, size } = glows[i];
       quad.position.copy(offset).applyQuaternion(parent.quaternion).add(parent.position);
-      quad.scale.set(size, size, 1);
+      quad.scale.set(size * parent.scale.x, size * parent.scale.x, 1);
       quad.updateMatrix();
       halos.setMatrixAt(i, quad.matrix);
     }
@@ -936,9 +980,13 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     });
     for (const f of flights) f.live = f.mesh.visible = false;
     for (const tray of trays) tray.busy = false;
-    time = clock = 0;
+    for (const s of [...pans, ...hands, ...trays.map((t) => t.slot)]) s.code = undefined;
+    time = clock = party = shot.tier = seen = span = 0;
+    bound = null;
+    kit?.reset();
     fx.clear();
   }
+  const dress = (n) => chefs.forEach((rig, i) => rig.dress(n, players[i].custom));
   function dispose() {
     const resources = new Set();
     for (const g of foods.values()) resources.add(g);
@@ -955,5 +1003,5 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     scene.remove(root);
     scene.environment = null;
   }
-  return { render, react, reset, dispose, views, lens };
+  return { render, react, reset, dress, dispose, views, lens };
 }

@@ -1,12 +1,7 @@
 import { meta } from "./meta.js";
-
-export const recipes = {
-  onigiri: { name: "Onigiri", needs: ["rice", "nori"], value: 100 },
-  sashimi: { name: "Salmon Sashimi Bento", needs: ["salmon", "rice", "garnish"], value: 175 },
-  ramen: { name: "Tonkotsu Ramen", needs: ["noodles", "broth", "egg"], value: 185 },
-  tempura: { name: "Tempura Set", needs: ["tempura", "rice"], value: 210 },
-  golden: { name: "Golden Festival Bento", needs: ["salmon", "tempura", "garnish"], value: 300 },
-};
+import { recipes } from "./campaign.js";
+import * as bistro from "./bistro.js";
+export { recipes };
 
 // Each carried ingredient is its own state machine. No hidden station timers.
 export const prep = {
@@ -21,6 +16,8 @@ export const stages = [
   { name: "Bamboo Express Train", menu: ["ramen", "tempura", "sashimi", "onigiri"], stars: [300, 1250, 2900] },
   { name: "Sakura Night Market", menu: ["golden", "ramen", "tempura", "sashimi", "onigiri"], stars: [500, 1800, 4200] },
 ];
+// The two stages after the classic three open the growing bistro instead.
+export const isBistro = (id) => id === "story" || id === "cozy";
 // Difficulty sets the ticket clock, the combo window, the tip pool, the payout
 // and the star goals together. Prep times never change, so a rhythm learned on
 // Relaxed still holds on Expert.
@@ -41,8 +38,17 @@ export const labels = {
   belt: "Belt",
   a: "Tray A",
   b: "Tray B",
+  seared: "Seared salmon",
+  dumpling: "Dumplings",
+  potsticker: "Crispy gyoza",
+  leaf: "Tea leaf",
+  tea: "Yuzu tea",
+  brew: "Brew",
+  crate: "Herb crate",
+  desk: "Bistro book",
+  plot: "Garden bed",
 };
-export const label = (key) => labels[key] ?? recipes[key]?.name ?? key[0].toUpperCase() + key.slice(1);
+export const label = (item, key = bistro.base(item)) => labels[key] ?? recipes[key]?.name ?? key[0].toUpperCase() + key.slice(1);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const sq = (x, z) => x * x + z * z;
 const distance = (a, b) => sq(a.x - b.x, a.z - b.z);
@@ -74,6 +80,7 @@ function layout(level) {
 
 // Is this counter the next step for whatever the chef is holding?
 export function wants(state, p, s) {
+  if (state.camp) return bistro.wants(state, p, s);
   if (p.orderId) return s.key === "pass";
   if (plate(s)) {
     const o = ticket(state, s);
@@ -101,6 +108,7 @@ const REACH = 1.42,
   PULL = 0.35,
   FACE = 0.15;
 export function nearest(state, p) {
+  if (state.camp) return bistro.nearest(state, p);
   let best,
     min = REACH;
   for (const s of state.stations) {
@@ -123,9 +131,10 @@ export function createSimulation({ seed = 1, stageId, stage, finish, options = {
     0,
     meta.coop.stages.findIndex((k) => k.id === id),
   );
+  const tune = Object.hasOwn(tuning, difficulty ?? "") ? tuning[difficulty] : tuning.standard;
+  if (isBistro(id)) return bistro.createBistro({ seed, level, stageId: id, finish, options, tune });
   const config = stages[level],
     train = level === 1;
-  const tune = Object.hasOwn(tuning, difficulty ?? "") ? tuning[difficulty] : tuning.standard;
   const goals = config.stars.map((n) => Math.round(n * tune.goal));
   const chainLimit = Math.round(60 * (level === 2 ? 18 : 24) * tune.chain),
     feverLimit = 60 * (level === 2 ? 24 : 16);
@@ -145,6 +154,7 @@ export function createSimulation({ seed = 1, stageId, stage, finish, options = {
     rng = seed >>> 0;
     sequence = 0;
     Object.assign(state, {
+      mode: "rush",
       level,
       stageId: meta.coop.stages[level].id,
       frame: 0,

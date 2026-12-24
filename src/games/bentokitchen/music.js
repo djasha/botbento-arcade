@@ -1,4 +1,4 @@
-// Three original sixteen-bar tunes, written as "step:note" tokens on a
+// Four original sixteen-bar tunes, written as "step:note" tokens on a
 // sixteenth-note grid. The sequencer only picks notes. audio.js plays them.
 const names = { C: 0, "C#": 1, D: 2, "D#": 3, E: 4, F: 5, "F#": 6, G: 7, "G#": 8, A: 9, "A#": 10, B: 11 };
 export function note(name) {
@@ -116,6 +116,39 @@ export const scores = [
     fifth: beat("....1... ....1..."),
     compBeat: beat("..6...6. ..6...6."),
     drums: { taiko: beat("9...6.5. 8...6.4."), rim: beat("..5..... ..5...5."), kane: beat("..3...3. ..3..23.") },
+  },
+  {
+    // Cozy Bistro. A slow lullaby in F for rain on the terrace and warm tea.
+    name: "Tea on the Terrace",
+    bpm: 76,
+    swing: 0.1,
+    lead: "marimba",
+    second: "flute",
+    comp: "marimba",
+    level: { lead: 0.42, second: 0.19, comp: 0.13, bass: 0.44 },
+    chords: ["F2 A3 C4 E4", "D3 F4 A4 C5", "G2 F4 A#4 D5", "C3 E4 G4 A#4", "F2 A4 C5 E5", "A2 E4 G4 C5", "A#2 F4 A4 D5", "C3 F4 G4 C5", "A#2 D4 F4 A4", "C3 E4 G4 C5", "A2 E4 G4 C5", "D3 F4 A4 C5", "G2 D4 F4 A#4", "C3 E4 G4 A#4", "F2 A4 C5 E5", "C3 E4 G4 A#4"].map(chord),
+    melody: [
+      "0:A5 6:G5 8:E5 12:C5",
+      "0:F5 6:E5 8:D5",
+      "0:D5 4:F5 8:A5 12:G5",
+      "0:G5 6:E5 8:C5",
+      "0:A5 6:C6 8:A5 12:G5",
+      "0:E5 4:G5 8:C5",
+      "0:D5 4:F5 8:A5 14:G5",
+      "0:G5 8:C5",
+      "0:F5 6:D5 8:F5 12:A5",
+      "0:G5 6:E5 8:G5",
+      "0:C6 6:A5 8:G5 12:E5",
+      "0:F5 8:A5",
+      "0:A#5 4:A5 8:G5 12:F5",
+      "0:E5 6:G5 8:A#5",
+      "0:A5 8:F5",
+      "8:C5 12:E5",
+    ].map(bar),
+    bass: beat("7....... 4......."),
+    fifth: beat("........ 1......."),
+    compBeat: beat("....5... ....4..."),
+    drums: { shaker: beat("..3...2. ..3...3."), rim: beat("........ ....1...") },
   },
 ];
 
