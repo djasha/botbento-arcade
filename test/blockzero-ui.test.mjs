@@ -41,6 +41,16 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
     lobby.open("home"); click("cycle:mode"); click("play");
     check(play.mode==="ffa"&&play.map==="a"&&!get("img"),"home selection");
+    check(get("nav .connection").dataset.do==="connect:nav","guest goes straight to BotBento");
+    lobby.update({user:{handle:"test-player",displayName:"Test player"}});
+    {
+      // The operator's drag area can extend behind the account control in short windows.
+      const button=get("nav .connection"), box=button.getBoundingClientRect(), hero=get(".champion");
+      hero.style.cssText="position:absolute;inset:0;width:100%;height:100%";
+      const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+      check(hit?.closest("button")===button && button.dataset.do==="account","account button above operator");
+    }
+    lobby.update({user:null});
     click("page:loadout");
     for(const k of ["ar","smg","sg","mk"]) {
       click("class:"+k);

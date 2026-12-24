@@ -15,7 +15,8 @@ export const APP_ORIGIN = "https://app.botbento.com";
 export const CONNECT_UNAVAILABLE =
   "Couldn’t reach BotBento. Your progress stays on this device.";
 const connecting = new WeakMap();
-export function accountAction(account, action, notify, win = globalThis.window) {
+export function accountAction(account, action, notify, win = globalThis.window, signal) {
+  if (signal?.aborted) return;
   if (account?.embedded) {
     const sent = account.sendHostMessage({ type: action === "chat"
       ? "botbento.arcade.open-chat.v1" : "botbento.arcade.connect.v1" });
@@ -26,12 +27,17 @@ export function accountAction(account, action, notify, win = globalThis.window) 
     const go = () => win.location.assign(account?.signInHref?.() ?? APP_ORIGIN + "/arcade/connect");
     if (!account?.canConnect) return go();
     // Never leave the game for a BotBento that can't finish the connection.
-    if (connecting.has(account)) return connecting.get(account);
+    const pending = connecting.get(account);
+    if (pending && !pending.signal?.aborted) return pending.task;
     const task = account.canConnect().then(ready => {
+      // A guest may already have closed the prompt or started the match.
+      if (signal?.aborted) return;
       if (ready) go();
       else notify?.(CONNECT_UNAVAILABLE);
-    }).finally(() => connecting.delete(account));
-    connecting.set(account, task);
+    }).finally(() => {
+      if (connecting.get(account)?.task === task) connecting.delete(account);
+    });
+    connecting.set(account, { task, signal });
     return task;
   }
 }
