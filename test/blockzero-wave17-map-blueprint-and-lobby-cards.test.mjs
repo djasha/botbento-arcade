@@ -99,7 +99,7 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     check($(".playlist .insignia") && $(".playlist").textContent.includes("6v6 · First to 75 kills"),"mode details");
     click("cycle:map");check($(".arena canvas").dataset.blueprint==="depot","next map");
     click("previous:map");click("select:map");
-    check(all(".arena-tile").length===11 && all(".arena-tile canvas").length===11 && focus("pick:testsite"),"offline maps");
+    check(maps().length===12 && all(".arena-tile").length===12 && all(".arena-tile canvas").length===12 && focus("pick:testsite"),"offline maps");
     key("ArrowRight");check(preview()==="depot" && $(".intel-head h2").textContent==="Bento Depot","arrow preview");
     button("pick:citadelruins").dispatchEvent(new PointerEvent("pointerover",{pointerType:"mouse",bubbles:true}));
     check(preview()==="citadelruins" && $(".intel-copy").textContent.includes("Limestone Fortress"),"hover preview");

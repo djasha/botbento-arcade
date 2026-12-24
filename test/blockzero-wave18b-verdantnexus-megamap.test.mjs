@@ -12,6 +12,7 @@ import { createFleet } from "../src/games/blockzero/vehicles.js";
 import { readVehicles, VEHICLE_BYTES, writeVehicles } from "../src/games/blockzero/vehicle-wire.js";
 import { FPS_MAPS } from "../worker/fps-protocol.js";
 import { FpsRoom, movePlayer } from "../worker/fps-room.js";
+import { cpuNow } from "./support/cpu-clock.mjs";
 
 const id = "verdantnexus";
 const root = new URL("../public/blockzero/", import.meta.url);
@@ -249,9 +250,9 @@ for (const mode of ["br","resurgence"]) test("100-player "+mode+" insertions and
   const count = mode==="br"?300:3600;
   let elapsed = 0;
   for (let k=0;k<count && !room.ended;k++) {
-    const start = performance.now();
+    const start = cpuNow();
     room.tick();
-    elapsed += performance.now()-start;
+    elapsed += cpuNow()-start;
     for (const p of room.players) {
       assert.ok(Number.isFinite(p.x+p.y+p.z+p.vx+p.vy+p.vz+p.hp+p.yaw+p.pitch));
       assert.ok(Math.max(Math.abs(p.x),Math.abs(p.z)) <= 280);
@@ -274,7 +275,7 @@ test("100 active input-driven Resurgence players stay under 0.15 ms per simulati
     p.spawnZ = p.z;
   }
   function run(ticks) {
-    const start = performance.now();
+    const start = cpuNow();
     for (let k=0;k<ticks;k++) {
       for (const p of room.players) {
         p.lastInput = room.serverTick;
@@ -283,7 +284,7 @@ test("100 active input-driven Resurgence players stay under 0.15 ms per simulati
       }
       room.tick();
     }
-    return (performance.now()-start)/ticks;
+    return (cpuNow()-start)/ticks;
   }
   run(450);
   const average = run(1350);

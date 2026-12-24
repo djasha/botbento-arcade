@@ -15,6 +15,7 @@ import {defaultLoadout} from "../src/games/blockzero/weapons.js";
 import {FpsRoom, movePlayer, registerFpsMap} from "../worker/fps-room.js";
 import {LiveRoom} from "../worker/fps-live.js";
 import * as wire from "../worker/fps-protocol.js";
+import { cpuNow } from "./support/cpu-clock.mjs";
 
 const HZ=wire.TICK_RATE, B=wire.BUTTONS, neo=mapWorld("neorebirth"), site=mapWorld("testsite");
 const near=(a,b,e,why)=>assert.ok(Math.abs(a-b)<=e,(why??"")+" "+a+" ≠ "+b);
@@ -482,7 +483,7 @@ test("100-player Resurgence with warmup, sky drop and air redeploys stays under 
     for (let i=0;i<180*HZ && !room.ended;i++) {
       // Somebody is always on the way back down.
       if (!room.warmupEnd && i>16*HZ && i%HZ===0) {const p=room.players[(i/HZ*7)%100|0], foe=room.players.find(q=>q.team!==p.team && q.hp); if (p!==mine && p.hp && p.grounded && foe) {room.damage(foe,p,200); if (p.redeployAt) p.redeployAt=p.respawn=room.serverTick+2;}}
-      const part=room.warmupEnd?0:i<16*HZ?1:2, start=performance.now(); room.tick(); spent[part]+=performance.now()-start; n[part]++;
+      const part=room.warmupEnd?0:i<16*HZ?1:2, start=cpuNow(); room.tick(); spent[part]+=cpuNow()-start; n[part]++;
       if (part===2 && room.players.some(p=>p.previousButtons&1024)) back++;
     }
     assert.ok(back>10*HZ,"redeploys in the air for "+back+" ticks"); if (!round) continue;
