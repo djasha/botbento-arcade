@@ -7,6 +7,7 @@ import { chatShare, reportPlay } from "./invite.js";
 import { controls, digital, makeAudio, SETTLE } from "./controls.js";
 import { createPadMenu, rumblePad } from "./gamepad.js";
 import { createStage, loadGame } from "./scene.js";
+import { watchDensity } from "./display.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
 import { arcadeService, connect, fromInvite, submitAutomaticScore } from "./online.js";
@@ -479,12 +480,15 @@ export async function run(edition, entry = {mode:"menu"}){
     overlay.innerHTML='<div class="result">'+brand+'<h2>3D is unavailable</h2><p>Try reloading in a browser with WebGL 2 and hardware acceleration enabled.</p><div class="actions"><button class="button bright" id="reload">Reload</button><a href="'+home+'" class="button glass">Back to arcade</a></div></div>';
     $("#reload").onclick=()=>location.reload();
   }
-  const observer=new ResizeObserver(()=>{
+  function redrawSurface(){
     if(!game||disposed)return;
     stage.resize();
     if(mode==="live")live.frame(0);else game.render(0,mode);
     stage.draw();
-  });
+  }
+  const observer=new ResizeObserver(redrawSurface);
+  const density=watchDensity(redrawSurface);
+  signal.addEventListener("abort",density.dispose,{once:true});
   let waitingForPeer=false;
   function schedule(){
     if(!pendingFrame&&!disposed&&!document.hidden&&!chat?.hidden)pendingFrame=requestAnimationFrame(frame);
@@ -492,6 +496,7 @@ export async function run(edition, entry = {mode:"menu"}){
   function frame(now){
     pendingFrame=0;
     if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
+    density.check(now);
     if(mode==="live"){
       const step=last?Math.min(.1,(now-last)/1000):0;
       last=now;

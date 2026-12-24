@@ -1,4 +1,5 @@
 import * as T from "three";
+import { resizeBuffer, watchDensity } from "./display.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -171,7 +172,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false, vie
   scene.add(model);
   const camera = new T.PerspectiveCamera(32, 1, .02, 100);
   const { touchAction, cursor } = canvas.style;
-  let renderer, environment, controls, resize, visibility;
+  let renderer, environment, controls, resize, visibility, density;
   let disposed = false, visible = true, sized = false, spinning = !reducedMotion, held = false;
   let frame = 0, previous = 0, distance = 0;
   const drawable = () => !disposed && visible && sized && !document.hidden;
@@ -182,6 +183,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false, vie
   function draw(now) {
     frame = 0;
     if (!drawable()) return;
+    density?.check(now);
     const dt = previous ? Math.min(.05, (now - previous) * .001) : 0;
     previous = now;
     // Keep the turntable independent of drag inertia so Stop is immediate.
@@ -202,6 +204,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false, vie
     disposed = true;
     cancelAnimationFrame(frame);
     resize?.disconnect();
+    density?.dispose();
     visibility?.disconnect();
     window.removeEventListener("resize", measure);
     document.removeEventListener("visibilitychange", refresh);
@@ -230,8 +233,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false, vie
     controls.minDistance = Math.max(1.5, distance * .33);
     controls.maxDistance = distance * 2.5;
     controls.update(0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2_000_000 / (w * h))));
-    renderer.setSize(w, h, false);
+    resizeBuffer(renderer, w, h, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2_000_000 / (w * h))));
     refresh();
   }
   function reset() {
@@ -281,6 +283,7 @@ export async function mountViewer(canvas, assetURL, { reducedMotion = false, vie
     controls.addEventListener("change", invalidate);
     controls.addEventListener("start", () => { held = true; });
     controls.addEventListener("end", () => { held = false; refresh(); });
+    density = watchDensity(measure);
     resize = new ResizeObserver(measure);
     resize.observe(canvas);
     if (typeof IntersectionObserver !== "undefined") {
