@@ -10,6 +10,14 @@ OPERATORS = {
     12: ("Military_Male_01", "Male_Adult_15"),
     13: ("Military_Female_02", "Military_Female_02"),
 }
+VANGUARD = {
+    14: ("Female_Adult_05", "Female_Adult_02"),
+    15: ("Police_Male_01", "Male_Adult_09"),
+    16: ("Military_Male_02", "Male_Adult_19"),
+    17: ("Medical_Female_03", "Medical_Female_03"),
+    18: ("Male_Adult_04", "Male_Adult_12"),
+    19: ("Security_Female_01", "Female_Adult_14"),
+}
 PEOPLE = ["Male_Adult_07", "Female_Adult_07", "Male_Adult_17"]
 RECT = {
     "head": (0, 0, 1152, 1152),

@@ -369,6 +369,7 @@ def three(v):
 
 def avatar(src, i, portrait, bind, expression):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.cycles.device = "CPU"
     path = src / "av" / CAST[i][portrait]
     bpy.ops.import_scene.fbx(filepath=str(next(path.glob("*.fbx"))), use_image_search=False, use_anim=False)
     obj = next(o for o in bpy.data.objects if o.type == "MESH" and "hipoly" in o.name)
@@ -445,7 +446,7 @@ def avatar(src, i, portrait, bind, expression):
         key = material.name.split("_", 1)[1].split(".")[0]
         if portrait and key not in ("head", "opacity"):
             continue
-        if not portrait and (key in ("head","helmet","opacity")):
+        if not portrait and key in ("head", "helmet", "hat", "opacity"):
             continue
         tris = [t for t in mesh.loop_triangles if t.material_index == m]
         f = np.array([t.vertices[:] for t in tris])

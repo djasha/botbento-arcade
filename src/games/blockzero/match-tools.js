@@ -3,6 +3,7 @@ import { byClass, WEAPONS } from "./weapons.js";
 import { slotAction, slotBar, slotStatus } from "./loadouts.js";
 import { inSpawn } from "./rules.js";
 import { spectator,targets } from "./spectator.js";
+import { botLook } from "../../../worker/fps-protocol.js";
 import { gunIcon } from "./icons.js";
 
 const calls=["Enemy Spotted","Need Backup","Push","Fall Back","Hold","Roger"];
@@ -213,13 +214,12 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
         ["fire","ads","swap"].forEach((action,i)=>badge(hint.children[i],input.label(action)));
       } else hint.textContent="LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch";
     }
-    name.textContent=target.name+" · "+(looks[target.look??watchLook(target)]?.name??"Operator");
+    name.textContent=target.name+" · "+(looks[target.look??botLook(target.id)]?.name??"Operator");
     mode.textContent=watch.mode;
     stats.textContent=(match.br?"SQUAD "+target.team:match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
     hp.max=target.maxHp??100;hp.value=target.hp;
     return watched?{watched:target,place:watch.update(target,watched,dt)}:{};
   }
-  const watchLook=p=>(p.id*5+1)%looks.length;
   return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu;},
     dispose(){stop.abort();root.remove();hud.el.classList.remove("watching");}};
 }

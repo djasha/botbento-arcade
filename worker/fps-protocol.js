@@ -41,7 +41,15 @@ export const OPERATORS = [
   {name:"Riot",ability:"Cluster Charge",cooldown:20,duration:3,variant:4},
   {name:"Tariq",ability:"Deployable Cover",cooldown:22,duration:12,variant:2},
   {name:"Valk",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
+  {name:"Layla",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
+  {name:"Ghost",ability:"Blink Dash",cooldown:12,duration:0,variant:3},
+  {name:"Karim",ability:"Deployable Cover",cooldown:22,duration:12,variant:2},
+  {name:"Sora",ability:"Stim Shot",cooldown:18,duration:3,variant:0},
+  {name:"Dante",ability:"Stim Shot",cooldown:18,duration:3,variant:0},
+  {name:"Maya",ability:"Pulse Scan",cooldown:20,duration:4,variant:1},
 ];
+// Seven is coprime to twenty. A full rotation visits every look exactly once.
+export const botLook = id => (id * 7 + 1) % OPERATORS.length;
 export const validOperator = id => Number.isInteger(id) && id>=0 && id<OPERATORS.length;
 export const UTILITY = {frag:0, flash:1, smoke:2};
 export const CHAT = {ALL:0, TEAM:1}, VOICE = {TEAM:0, ALL:1};

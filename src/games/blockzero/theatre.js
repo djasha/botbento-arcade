@@ -9,6 +9,7 @@ import { SLIDE_TIME } from "./movement.js";
 import { eyeOf, STAND, SLIDE, GRAVITY } from "./sim.js";
 import { FRAG, MELEE, WEAPONS } from "./weapons.js";
 import { createWorldView, lightRig } from "./world.js";
+import { botLook } from "../../../worker/fps-protocol.js";
 import { createOperators, LOOKS } from "./operators.js";
 import { createViewmodel } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
@@ -176,8 +177,13 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const spring = { drop: new Smooth(17), dip: new Smooth(17), roll: new Smooth(16), lean: new Smooth(12), fov: new Smooth(15), kick: new Smooth(20), side: new Smooth(20), dead: new Smooth(5) };
   const v3 = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
   let motion = settings.motion !== false && !reducedMotion ? 1 : 0;
-  const streetLife=()=>createCivilians({scene,world,tier:high?settings.graphics:"low",reducedMotion:!motion});
-  let civilians=streetLife();
+  let civilians=null;
+  function syncCivilians() {
+    if (match?.br !== true || !high || !motion || settings.graphics==="low") {
+      civilians?.dispose();
+      civilians=null;
+    } else civilians ??= createCivilians({scene,world,tier:settings.graphics});
+  }
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
   const from = new THREE.Vector3(); let seed = 0;
   let stopped = 0, quiet = true;
@@ -186,7 +192,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   function actor(p) {
     let a = actors.get(p.id);
     if (!a) {
-      const look = looks[p.id] ?? p.look ?? (p.id * 5 + 1) % LOOKS.length;
+      const look = looks[p.id] ?? p.look ?? botLook(p.id);
       a = { p, prev: new Float64Array(FIELDS), pose: figure(p.id, look, p.team), build: null, chute: undefined };
       actors.set(p.id, a); list.push(a.pose);
     }
@@ -242,7 +248,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   // The full crowd keeps its two multi-draw batches. Only the subject of a
   // close third-person camera gets the single-actor textured weapon path.
-  let stream, subject, subjectId=-1, loadedStreet=pack?.street, loadedCyber=pack?.cyber;
+  let stream, subject, subjectId=-1, loadedStreet=pack?.street, loadedCyber=pack?.cyber, loadedVanguard=pack?.vanguard;
   const crowdFor=id=>subjectId>=0 && id===subjectId ? subject : ops;
   const fallen=[], single=[], visible=new THREE.Frustum(), clip=new THREE.Matrix4(), sphere=new THREE.Sphere(undefined,1.5);
   function refresh(key) {
@@ -276,8 +282,8 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     }
     // Includes packs resolved by a lobby preload or a previous match. Delay
     // the exchange to this frame boundary so simultaneous downloads coalesce.
-    if (loadedStreet!==pack.street || loadedCyber!==pack.cyber) {
-      loadedStreet=pack.street; loadedCyber=pack.cyber;
+    if (loadedStreet!==pack.street || loadedCyber!==pack.cyber || loadedVanguard!==pack.vanguard) {
+      loadedStreet=pack.street; loadedCyber=pack.cyber; loadedVanguard=pack.vanguard;
       upgradeOperators(ops,createOperators({scene,pack,rig,camera,collision,capacity:100,low:!high}),fallen);
       subject?.dispose(); subject=null;
     }
@@ -322,7 +328,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       const body=hands.guns.get(id).parts.body;
       if (body) body.material.vertexColors=true;
     }
-    hands.wear(actor(p).pose.look); hands.team(match.rules.teams ? 1 : p.team, !match.rules.teams);
+    hands.wear(LOOKS[actor(p).pose.look]?.glove); hands.team(match.rules.teams ? 1 : p.team, !match.rules.teams);
   }
 
   /** Shows a match through the eyes of one combatant, or nobody (-1). */
@@ -332,6 +338,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     fallen.length=0; subjectId=-1; subject?.clear();
     if (subject) subject.group.visible=false;
     match = next; pov=me = id; looks = people; actors.clear(); list.length = 0; ops.clear(); fx.clear(); grave = null; hurtGlow = lowGlow = mend = boost = 0; lastHp = 0; equipped = null; eye.last = null;
+    syncCivilians();
     for (const p of match.list) store(actor(p)); map.heads(match.mannequins); for (const s of Object.values(spring)) s.set(0);
     hulls.length = parked.length = 0; park(); chase.release(); practice = match.ring?.warmup > 0;
   }
@@ -592,8 +599,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       settings = Object.assign(settings, next);
       motion=settings.motion !== false && !reducedMotion ? 1 : 0;
       map.setTier(settings.graphics ?? "auto");
-      if (!motion || settings.graphics==="low") { civilians?.dispose(); civilians=null; }
-      else civilians??=streetLife();
+      syncCivilians();
       post?.configure();
       if (live) {
         renderer.shadowMap.enabled = settings.shadows !== false;

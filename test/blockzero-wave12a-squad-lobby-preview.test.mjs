@@ -82,10 +82,10 @@ test("a member is projected onto the fields friends may see",()=>{
   const clean=cleanMember({name:"  A very long callsign indeed ",look:99,gun:"m9",build,camo:"nope",ready:"yes",
     id:77,host:true,accountId:"acc_1",token:"tok_1",email:"a@b.c",passcode:"1234",__proto__:{evil:1}});
   assert.deepEqual(Object.keys(clean).sort(),["build","camo","gun","look","name","ready"]);
-  assert.ok(Array.from(clean.name).length<=16); assert.equal(clean.look,LOOKS.length-1); assert.equal(clean.look,13);
+  assert.ok(Array.from(clean.name).length<=16); assert.equal(clean.look,LOOKS.length-1); assert.equal(clean.look,19);
   assert.equal(clean.gun,"bx14","a pistol is no primary"); assert.equal(clean.camo,"factory"); assert.equal(clean.ready,false);
   assert.deepEqual(clean.build,cleanBuild("bx14",build)); assert.doesNotMatch(JSON.stringify(clean),/tok_1|acc_1|a@b|1234|evil/);
-  for (const [look,want] of [[-3,0],[0,0],[6.9,6],[13,13],[14,13],[NaN,0],[Infinity,0],["5",0],[null,0]]) assert.equal(cleanMember({look}).look,want,String(look));
+  for (const [look,want] of [[-3,0],[0,0],[6.9,6],[13,13],[14,14],[19,19],[20,19],[NaN,0],[Infinity,0],["5",0],[null,0]]) assert.equal(cleanMember({look}).look,want,String(look));
   for (const gun of PRIMARIES) assert.equal(cleanMember({gun}).gun,gun);
   for (const junk of [null,undefined,3,"x",[]]) assert.equal(cleanMember(junk).name,"Operator");
   assert.equal(Array.from(cleanMember({name:"😀".repeat(30)}).name).length,16,"no emoji is cut in half");
@@ -165,7 +165,7 @@ test("a dropped line takes its place back, silent ones are cleared, floods are c
   b.say({type:"update",ready:true}); assert.equal(again.socket.closed.code,4009);
   assert.deepEqual(people(b.socket.last),["Ben"]); assert.equal(b.socket.last.hostId,2);
   for (const bad of ["{","[]","null","7","x".repeat(3000)]) { const p=await s.enter("ALPHA",{name:"Bad"}); p.say(bad); assert.equal(p.socket.closed.code,4000); assert.deepEqual(people(b.socket.last),["Ben"]); }
-  const flood=await s.enter("ALPHA",{name:"Flood"}); for (let i=0;i<60 && !flood.socket.closed;i++) flood.say({type:"update",look:i%14});
+  const flood=await s.enter("ALPHA",{name:"Flood"}); for (let i=0;i<60 && !flood.socket.closed;i++) flood.say({type:"update",look:i%LOOKS.length});
   assert.equal(flood.socket.closed.code,4008); assert.deepEqual(people(b.socket.last),["Ben"]);
   // After hibernation a new object reads everything back from the sockets.
   const woken=new FpsParty(s.at("ALPHA").ctx); woken.receive(b.socket,JSON.stringify({type:"update",name:"Benny"}));
@@ -306,7 +306,7 @@ test("friends stand beside the player in their own looks, guns and poses",async 
   // Solo: no crowd, and the camera of old.
   preview.show(hero()); run(preview,2); const solo=preview.camera.position.clone(), lens=preview.camera.projectionMatrix.clone();
   assert.equal(preview.squad,null); assert.deepEqual(preview.anchors,[]); const alone=preview.scene.children.length;
-  const seen=[], onAnchors=a=>seen.push(a), team=[friend(4,9,{gun:"koi9",build:cleanBuild("koi9")}),friend(5,6),friend(7,3,{camo:"gold"})];
+  const seen=[], onAnchors=a=>seen.push(a), team=[friend(4,9,{gun:"koi9",build:cleanBuild("koi9")}),friend(5,6),friend(7,19,{camo:"gold"})];
   preview.show(hero(team.slice(0,1),{onAnchors})); run(preview,1);
   assert.ok(preview.squad); assert.ok(preview.camera.position.z-solo.z<.5,"the camera eases out"); const ops=preview.squad;
   assert.equal(ops.portrait?.uPortrait?.value??null,null,"the player's 2K portrait stays on the player");
@@ -320,12 +320,13 @@ test("friends stand beside the player in their own looks, guns and poses",async 
   }
   assert.ok(preview.camera.position.z>solo.z+1,"wide enough for four");
   const [one,two,three]=preview.anchors; assert.ok(three.x<one.x && one.x<two.x,"left, right, far left");
-  // The street, cyber, rifle and finish files came by themselves, each once.
-  for (let i=0;i<400 && !(pack.street && pack.cyber && pack.koi9 && pack.skins);i++) await later(10);
+  assert.equal(ops.mesh.instanceCount,0,"no substitute faces while all three families stream");
+  // The street, cyber, vanguard, rifle and finish files came by themselves, each once.
+  for (let i=0;i<400 && !(pack.street && pack.cyber && pack.vanguard && pack.koi9 && pack.skins);i++) await later(10);
   await later(20); run(preview,30);
-  for (const file of ["weapons/street.glb","weapons/cyber.glb","weapons/koi9.glb"]) assert.equal(asked.filter(f=>f===file).length,1,file);
+  for (const file of ["weapons/street.glb","weapons/cyber.glb","weapons/vanguard.glb","weapons/koi9.glb"]) assert.equal(asked.filter(f=>f===file).length,1,file);
   const crowd=preview.squad, rows=[0,1,2].map(i=>bones(crowd,i));
-  assert.deepEqual(rows.map(r=>r.look),[9,6,3]); assert.equal(new Set(rows.map(r=>r.bones.map(v=>v.toFixed(4)).join())).size,3,"nobody mirrors anybody");
+  assert.deepEqual(rows.map(r=>r.look),[9,6,19]); assert.equal(new Set(rows.map(r=>r.bones.map(v=>v.toFixed(4)).join())).size,3,"nobody mirrors anybody");
   for (const r of rows) assert.ok(r.bones.every(Number.isFinite));
   // Each holds the full gun with its finish, exactly where the light one was.
   const guns=preview.scene.children.filter(o=>o.visible && o.matrixAutoUpdate===false && o!==crowd.group);

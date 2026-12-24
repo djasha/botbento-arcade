@@ -250,7 +250,7 @@ export function createLive(host) {
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   /** Back to a whole lobby, also after a rematch or a room that did not open: its stage, preview and music, and no half-open session. */
   function failed(status) { net?.close?.(); net = null; dropInput(); state = "off"; open("home"); lobby.update({ status }); }
-  const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 5 + 1) % LOOKS.length; return out; };
+  const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : wire.botLook(p.id); return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules, swapSides=false } = {}) {
     if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); hud?.clear(); sound?.resume(); await painted();
     try {

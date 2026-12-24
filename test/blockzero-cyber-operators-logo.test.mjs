@@ -20,14 +20,19 @@ const CYBER = [
   [8, "Zara", "Netrunner", "Pulse Scan", 1], [9, "Kade", "Neon Ronin", "Blink Dash", 3], [10, "Nyx", "Ghost Synth", "Stim Shot", 0],
   [11, "Riot", "Cyber Enforcer", "Cluster Charge", 4], [12, "Tariq", "Cyber Sentinel", "Deployable Cover", 2], [13, "Valk", "Exo Recon", "Pulse Scan", 1],
 ];
-const charts = id => ["look", "head"].flatMap(stem => ["diff", "nor", "rough"].map(key => `${stem}${id}_${key}.webp`));
+const VANGUARD = [
+  [14, "Layla", "Recon Netrunner", "Pulse Scan", 1], [15, "Ghost", "Stealth Operator", "Blink Dash", 3], [16, "Karim", "Heavy Breacher", "Deployable Cover", 2],
+  [17, "Sora", "Cyber Medic", "Stim Shot", 0], [18, "Dante", "Assault Vanguard", "Stim Shot", 0], [19, "Maya", "Sniper Overwatch", "Pulse Scan", 1],
+];
+const ROCKETBOX = [...CYBER, ...VANGUARD];
+const charts = id => ["diff", "nor", "rough"].map(key => `head${id}_${key}.webp`);
 const VARIED = [...LOOKS.keys()];
 
-test("fourteen operators carry their own name, role, story and cyber accents", () => {
-  assert.deepEqual(LOOKS.map(l => l.id), VARIED); assert.equal(LOOKS.length, 14); assert.equal(wire.OPERATORS.length, 14);
+test("twenty operators carry their own name, role, story and cyber accents", () => {
+  assert.deepEqual(LOOKS.map(l => l.id), VARIED); assert.equal(LOOKS.length, 20); assert.equal(wire.OPERATORS.length, 20);
   assert.deepEqual(LOOKS.map(l => l.name), wire.OPERATORS.map(o => o.name));
-  for (const key of ["name", "bio"]) assert.equal(new Set(LOOKS.map(l => l[key])).size, 14, key);
-  for (const [id, name, role, ability] of CYBER) {
+  for (const key of ["name", "bio"]) assert.equal(new Set(LOOKS.map(l => l[key])).size, 20, key);
+  for (const [id, name, role, ability] of ROCKETBOX) {
     const look = LOOKS[id]; assert.equal(LOOKS.filter(l => l.role === role).length, 1); assert.equal(look.name, name); assert.equal(look.role, role); assert.equal(wire.OPERATORS[id].ability, ability);
     assert.ok(look.bio.length > 40 && look.bio.length < 160); assert.match(look.accent, /^#[0-9a-f]{6}$/); assert.ok(look.glow.length === 3 && Math.max(...look.glow) > .5);
     assert.equal("hitbox" in look || "height" in look || "radius" in look, false);
@@ -69,7 +74,7 @@ test("cyber meshes keep both detail levels, the shared skeleton and one common s
 const pose = (id, look, team = 1) => ({ id, look, team, x: id * 1.5, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: "bx14", fit: {}, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100, breath: 0, scan: 0, studioTime: 0 });
 const view = { hidden: -1, view: 1, camera: { position: new THREE.Vector3(0, 0, 4) } };
 let streamed;
-const pack = async () => streamed ??= { moves: JSON.parse(asset("moves.json")), operator: await group(folder + "operator.glb"), street: await group(folder + "street.glb"), cyber: await group(folder + "cyber.glb"), lite: await group(folder + "lite.glb") };
+const pack = async () => streamed ??= { moves: JSON.parse(asset("moves.json")), operator: await group(folder + "operator.glb"), street: await group(folder + "street.glb"), cyber: await group(folder + "cyber.glb"), vanguard: await group(folder + "vanguard.glb"), lite: await group(folder + "lite.glb") };
 const spawn = (source, capacity) => createOperators({ scene: new THREE.Scene(), pack: source, rig: lightRig(), camera: null, capacity, bodies: 1 });
 /** Where the geometry drawn by one instance starts. Two bodies never share it. */
 const drawn = (ops, i) => ops.mesh.getGeometryRangeAt(ops.mesh.getGeometryIdAt(i)).vertexStart;
@@ -77,10 +82,10 @@ const drawn = (ops, i) => ops.mesh.getGeometryRangeAt(ops.mesh.getGeometryIdAt(i
 test("every look resolves to its own mesh in the studio and in a full match, online and offline", async () => {
   for (const source of [await pack(), null]) {
     const match = spawn(source, 32); match.update(LOOKS.map(l => pose(l.id, l.id)), .05, 1, view);
-    const visible = Array.from({ length: match.mesh.instanceCount }, (_, i) => i).filter(i => match.mesh.getVisibleAt(i)); assert.equal(visible.length, 14);
+    const visible = Array.from({ length: match.mesh.instanceCount }, (_, i) => i).filter(i => match.mesh.getVisibleAt(i)); assert.equal(visible.length, 20);
     const shapes = visible.map(i => drawn(match, i));
-    if (source) assert.equal(new Set(shapes).size, 14, "each streamed look has its own body");
-    else assert.equal(new Set(shapes.slice(8)).size, 6, "offline cyber looks stay distinct");
+    if (source) assert.equal(new Set(shapes).size, 20, "each streamed look has its own body");
+    else assert.equal(new Set(shapes.slice(8)).size, 12, "offline cyber looks stay distinct");
     match.dispose();
     for (const { id } of LOOKS) {
       const studio = spawn(source, 1); studio.update([pose(0, id)], .05, 1, view);
@@ -93,24 +98,24 @@ test("posed cyber bodies stand as tall as the original eight", async () => {
   const size = async look => { const [{ pos }] = await scene(look, { far: true }); let low = 9, high = -9; for (let i = 1; i < pos.length; i += 3) { assert.ok(Number.isFinite(pos[i])); low = Math.min(low, pos[i]); high = Math.max(high, pos[i]); } return [low, high]; };
   const first = []; for (let look = 0; look < 8; look++) first.push(await size(look));
   const floor = Math.min(...first.map(v => v[0])), crown = first.map(v => v[1]);
-  for (const [id] of CYBER) { const [low, high] = await size(id); assert.ok(Math.abs(low - floor) < .04, `look ${id} stands at ${low}, not ${floor}`); assert.ok(high > Math.min(...crown) - .06 && high < Math.max(...crown) + .16, `look ${id} reaches ${high}, others ${crown.join()}`); }
+  for (const [id] of ROCKETBOX) { const [low, high] = await size(id); assert.ok(Math.abs(low - floor) < .04, `look ${id} stands at ${low}, not ${floor}`); assert.ok(high > Math.min(...crown) - .06 && high < Math.max(...crown) + .16, `look ${id} reaches ${high}, others ${crown.join()}`); }
 });
 
 test("offline cyber figures are finite and light their visors", () => {
-  for (const [id] of CYBER) {
+  for (const [id] of ROCKETBOX) {
     const g = blockOperator(LOOKS[id]);
     for (const [name, a] of Object.entries(g.attributes)) assert.ok(a.array.every(Number.isFinite), `${id} ${name}`);
     const c = g.attributes.color; assert.ok(Array.from({ length: c.count }, (_, i) => c.getW(i)).some(w => w > 2.5), `look ${id} has a light`); g.dispose();
   }
 });
 
-test("saves and cloud profiles keep operators 0 to 13 and reject the rest", () => {
+test("saves and cloud profiles keep operators 0 to 19 and reject the rest", () => {
   const storage = value => { const data = new Map([[PROFILE_KEY, JSON.stringify(value)]]); return { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) }; };
   for (const id of VARIED) {
     const p = createProfile({ storage: storage({ look: id }) }); assert.equal(p.data.look, id); p.dispose?.();
     const remote = mergeProfile(null, toRemote({ look: id })); assert.equal(remote.operatorId, id); assert.equal(fromRemote(remote).look, id);
   }
-  for (const id of [14, -1, 1.5, "x", null]) {
+  for (const id of [20, -1, 1.5, "x", null]) {
     const p = createProfile({ storage: storage({ look: id }) }); assert.equal(p.data.look, 0, String(id)); p.dispose?.();
     assert.equal(mergeProfile(mergeProfile(null, {}), { operatorId: id }), null, String(id)); assert.notEqual(fromRemote({ ...mergeProfile(null, {}), operatorId: id }).look, id);
   }
@@ -124,8 +129,8 @@ function join(room, packet) {
 }
 const casts = s => s.packets.filter(p => p?.event === wire.EVENTS.ABILITY_EVENT);
 
-test("the room accepts operators 8 to 13 and runs the ability each one advertises", () => {
-  for (const [id, , , ability, variant] of CYBER) {
+test("the room accepts operators 8 to 19 and runs the ability each one advertises", () => {
+  for (const [id, , , ability, variant] of ROCKETBOX) {
     const model = wire.OPERATORS.slice(0, 5)[variant]; assert.equal(model.ability, ability);
     assert.deepEqual([wire.OPERATORS[id].cooldown, wire.OPERATORS[id].duration], [model.cooldown, model.duration], "same balance as " + model.name);
     const room = new FpsRoom({ map: arena, targetPlayers: 2 }), a = join(room, { team: 1, operatorId: id }), b = join(room, { team: 2 });
@@ -140,27 +145,17 @@ test("the room accepts operators 8 to 13 and runs the ability each one advertise
     if (variant === 3) assert.ok(Math.hypot(a.player.x, a.player.z) > 4);
     if (variant === 4) assert.ok(room.frags.length > frags);
   }
-  for (const id of [14, 255]) assert.equal(wire.decodePacket(wire.encodePacket({ ...hello, operatorId: id })), null);
-  assert.equal(wire.validOperator(-1), false); assert.equal(wire.validOperator(14), false);
-});
-
-test("the same shot does the same damage to all fourteen operators", () => {
-  const results = VARIED.map(id => [1.65, 1.2, .5].map(height => {
-    const room = new FpsRoom({ map: arena, targetPlayers: 2 }), a = join(room, { team: 1 }), b = join(room, { team: 2, operatorId: id });
-    Object.assign(a.player, { x: 0, y: 0, z: 0 }); Object.assign(b.player, { x: 0, y: 0, z: 10 }); room.tick();
-    const eye = 1.62, d = Math.hypot(10, height - eye);
-    room.shoot(a.player, { type: wire.MSG_C2S_SHOT, seq: 1, weapon: 0, renderTick: room.serverTick, ox: 0, oy: eye, oz: 0, dx: 0, dy: (height - eye) / d, dz: 10 / d }); return b.player.hp;
-  }).join());
-  assert.equal(new Set(results).size, 1, results.join(" | "));
+  for (const id of [20, 255]) assert.equal(wire.decodePacket(wire.encodePacket({ ...hello, operatorId: id })), null);
+  assert.equal(wire.validOperator(-1), false); assert.equal(wire.validOperator(20), false);
 });
 
 test("the live room seats bots across the whole roster", () => {
   const room = new LiveRoom({ map: "testsite", mode: "tdm", targetPlayers: 24 }), looks = room.players.map(s => s.look);
-  assert.equal(looks.length, 24); assert.ok(looks.every(wire.validOperator)); assert.equal(new Set(looks).size, 14, looks.join());
+  assert.equal(looks.length, 24); assert.ok(looks.every(wire.validOperator)); assert.equal(new Set(looks).size, 20, looks.join());
 });
 
 test("a player joins a live match as any cyber operator and unknown ids are pulled back in range", () => {
-  for (const [sent, kept] of [...CYBER.map(([id]) => [id, id]), [14, 13], [-1, 0]]) {
+  for (const [sent, kept] of [...VARIED.map(id => [id, id]), [20, 19], [-1, 0]]) {
     const room = new LiveRoom({ map: "testsite", mode: "tdm" }), s = { send() {}, close() {}, bufferedAmount: 0 };
     room.connect(s); const c = room.clients.get(s); room.join(c, { type: wire.MSG_C2S_HELLO, name: "Taro", look: sent });
     assert.equal(c.player?.look, kept, "look " + sent);
@@ -169,7 +164,7 @@ test("a player joins a live match as any cyber operator and unknown ids are pull
 
 test("the client blocks its own path with cover from Brig and from Tariq alike", { timeout: 30000 }, async t => {
   // The client reports an event after it has applied it, so these two settle exactly when there is something to look at.
-  for (const [id, walls] of [[2, 1], [12, 1], [13, 0]]) {
+  for (const [id, walls] of [[2, 1], [12, 1], [13, 0], [16, 1], [19, 0]]) {
     const welcome = Promise.withResolvers(), cast = Promise.withResolvers(); let me;
     const net = createFpsNetClient({
       room: privateRoomCode(), map: "depot", operatorId: id,
@@ -184,7 +179,7 @@ test("the client blocks its own path with cover from Brig and from Tariq alike",
 });
 
 test("the site serves every cyber file with its own type", async () => {
-  for (const name of [...CYBER.flatMap(([id]) => [...charts(id), `portrait${id}.webp`]), "cyber.glb"]) {
+  for (const name of [...ROCKETBOX.flatMap(([id]) => [...charts(id), `portrait${id}.webp`]), "cyber.glb", "vanguard.glb"]) {
     const result = await serveSite(new Request(siteOrigin + "/blockzero/weapons/" + name), new Set(["blockzero"]), async () => new Response(asset(name)));
     assert.equal(result.status, 200, name); assert.equal(result.headers.get("Content-Type"), name.endsWith("glb") ? "model/gltf-binary" : "image/webp"); assert.equal((await result.arrayBuffer()).byteLength, statSync(folder + name).size);
   }

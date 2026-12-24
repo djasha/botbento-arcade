@@ -43,6 +43,7 @@ const label=(x,max)=>typeof x==="string" && !/[<>\x00-\x1f\x7f]/.test(x) && new 
 export function mergeProfile(current,patch) {
   if (!object(patch)) return null;
   const next=structuredClone({...initial,...current,settings:{...initial.settings,...current?.settings}});
+  if (!validOperator(next.operatorId)) next.operatorId=initial.operatorId;
   const old=current?.settings;
   if (old && old.padCurve==null) {
     const {padSens,...rest}=controllerSettings({...old,padSens:old.gamepad*5});

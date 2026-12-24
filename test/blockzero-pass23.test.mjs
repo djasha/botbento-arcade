@@ -181,16 +181,16 @@ test("Spire District has two reachable metal balconies, matching nav data and fo
   assert.equal(getSurfaceAt(manifest.id,5.34,.622,15),"dirt");
 });
 
-test("all fourteen looks round-trip and stream budgeted WebP diffuse, normal and roughness maps",async()=>{
+test("all twenty looks round-trip and stream budgeted WebP diffuse, normal and roughness maps",async()=>{
   const {readFileSync}=await import("node:fs");
   const {LOOKS}=await import("../src/games/blockzero/operators.js");
   const {OPERATORS}=await import("../worker/fps-protocol.js");
-  assert.deepEqual(LOOKS.map(l=>l.name),["Vex","Kira","Brig","Nova","Ash","Fang","Crimson","Ace","Zara","Kade","Nyx","Riot","Tariq","Valk"]);
+  assert.deepEqual(LOOKS.map(l=>l.name),["Vex","Kira","Brig","Nova","Ash","Fang","Crimson","Ace","Zara","Kade","Nyx","Riot","Tariq","Valk","Layla","Ghost","Karim","Sora","Dante","Maya"]);
   const charts=new Set();
   for(const {id,name} of LOOKS) {
     assert.equal(OPERATORS[id].name,name);
     assert.equal(fromRemote(mergeProfile(null,toRemote({look:id}))).look,id);
-    charts.add("look"+(id===7?6:id));
+    if(id<8) charts.add("look"+(id===7?6:id));
     charts.add(id>=5?"head"+id:"kit"+[0,1,2,0,3][id]);
     assert.equal(readFileSync("public/blockzero/weapons/portrait"+id+".webp").toString("ascii",8,12),"WEBP");
   }
