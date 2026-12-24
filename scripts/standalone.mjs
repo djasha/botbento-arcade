@@ -69,7 +69,7 @@ export async function standalones(files) {
   const lantern = documentFor(opening, await readFile(".studio-dist/lantern.js","utf8"));
   products.lantern = Buffer.from(lantern);
   for(const [id,file] of Object.entries(products)) {
-    assert(file.length < 2500000, id + " exceeds the single-file size budget");
+    assert(file.length < 2500000, id + " exceeds the single-file size budget: " + file.length + " bytes");
     assert.equal(file.toString().match(/<\/script>/gi)?.length, 1);
   }
   return products;

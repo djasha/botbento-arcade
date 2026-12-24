@@ -5,7 +5,7 @@ const upstream = "https://djasha.github.io/botbento-arcade/";
 export const siteOrigin = "https://arcade.botbento.com";
 const host = siteOrigin + "/";
 const files = new Map([
-  ["index.html", "text/html; charset=utf-8"], ["favicon.svg", "image/svg+xml"],
+  ["index.html", "text/html; charset=utf-8"], ["favicon.svg", "image/svg+xml"], ["brand.svg", "image/svg+xml"], ["social.jpg", "image/jpeg"],
   ["sitemap.xml", "application/xml; charset=utf-8"],
   ["llms.txt", "text/plain; charset=utf-8"],
   ["artifacts/manifest.json", "application/json; charset=utf-8"],
@@ -35,13 +35,14 @@ const mime = (name, games) => {
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
-    if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
+    if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp" || name === "covers/" + id + "-art.webp" ||
+        name === "covers/card/" + id + ".webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
   const streamed = art.exec(name);
   if (streamed && games.has(streamed[1])) return artTypes[streamed[2]];
-  const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css)$/.exec(name);
-  if (chunk) return chunk[1] === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8";
+  const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css|woff2)$/.exec(name);
+  if (chunk) return { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", woff2: "font/woff2" }[chunk[1]];
 };
 const unavailable = (status, message, head) => new Response(head ? null : message, {
   status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex",

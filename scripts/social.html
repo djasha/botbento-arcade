@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- The link preview for the home page. Run `npx vite`, open this file at 1200 x 630 and save it as public/social.jpg. -->
+<html lang="en"><head><meta charset="utf-8"><title>Arcade link preview</title>
+<style>
+@import "../src/fonts/manrope.css";
+*{box-sizing:border-box}
+body{margin:0;width:1200px;height:630px;overflow:hidden;display:grid;grid-template:630px / 520px 1fr;background:#12100e;color:#f6f1e9;font-family:Manrope}
+div{display:flex;flex-direction:column;justify-content:space-between;padding:56px 0 56px 56px}
+div img{display:block;width:400px}
+h1{margin:0;font-size:78px;font-weight:700;line-height:.98;letter-spacing:-.052em}
+section{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:290px 210px 210px;gap:14px;margin:-34px -30px 0 40px}
+section img{width:100%;height:100%;object-fit:cover;border-radius:28px}
+section :first-child{grid-column:1/3}
+</style></head><body>
+<div><img src="/brand.svg" alt=""><h1>Play it.<br>Remix it.<br>Bring a bot.</h1></div>
+<section><img src="/covers/apexgt.webp" alt=""><img src="/covers/card/blockzero.webp" alt="" style="object-position:62% 40%"><img src="/covers/card/ironroad.webp" alt=""><img src="/covers/card/breakwater.webp" alt=""><img src="/covers/card/skyloom.webp" alt=""></section>
+</body></html>

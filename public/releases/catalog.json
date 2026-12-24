@@ -376,8 +376,13 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "921a119",
+      "latestSha": "0aa85f9",
       "commits": [
+        {
+          "sha": "0aa85f9",
+          "date": "2026-12-24",
+          "summary": "Give Arcade the BotBento identity and one-press account connection"
+        },
         {
           "sha": "921a119",
           "date": "2026-12-24",
@@ -402,11 +407,6 @@
           "sha": "5ed3f1a",
           "date": "2026-12-24",
           "summary": "Open Block Zero private setup and servers from Play together and fit the narrow gallery"
-        },
-        {
-          "sha": "e048250",
-          "date": "2026-12-24",
-          "summary": "Add Frost Station and Olive Citadel and rebuild Block Zero terrain and skylines"
         }
       ]
     },

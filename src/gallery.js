@@ -1,9 +1,10 @@
 import { titles as collection, featured, pretty, points, playLink, choicePrompt, best, repo, editionCode } from "./catalog.js";
 import { app, sheet, icon, iconBtn, brand, action, modal, instructions, reduced, share, copy, toast, $, $$, store } from "./ui.js";
-import { categories, hasMultiplayer } from "./gallery-filters.js";
+import { coverSet, heroSizes } from "./brand.js";
+import { bentoRows, categories, hasMultiplayer } from "./gallery-filters.js";
 import { offerFiles } from "./exports.js";
 import { inviteBotModal, quickMultiplayerModal, buildBotInvitePrompt } from "./arena-panel.js";
-import { createAccount, connectLink } from "./account.js";
+import { accountAction, createAccount } from "./account.js";
 import { createFavorites } from "./favorites.js";
 import { autoScoreEnabled, setAutoScore } from "./online.js";
 import { loadReleases, renderChangelogHtml, esc, repoLabel } from "./releases.js";
@@ -18,16 +19,28 @@ const choices = [
   ["#7061ff", "Iris"],
   ["#f267aa", "Rose"],
 ];
+const day = (value) => {
+  const date = new Date(value + "T12:00:00Z");
+  return isNaN(date) ? esc(value) : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+};
 const actionLink = (url, what, glyph, classes = "soft", extra = "") =>
   '<a class="button ' + classes + '" href="' + esc(url) + '"' + (extra ? " " + extra : "") + ">" + action(glyph, what) + "</a>";
 
-function assetCard(src, name, subtitle, key, href, isFav) {
-  return `<div class="assetwrap" data-asset-key="${esc(key)}">
-    <button type="button" class="assetcard" data-model="${esc(href)}">
-      <div class="assetimg"><img loading="lazy" alt="" src="${esc(src)}">${icon("box", 22)}</div>
-      <b>${esc(name)}</b><small>${esc(subtitle)}</small>
+// The strongest key art gets the wide tiles.
+const order = ["blockzero", "ironroad", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
+const library = [...collection].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+
+function pin(key, name, isFav, classes = "") {
+  return `<button type="button" class="tool ${classes}${isFav ? " saved" : ""}" data-fav="${esc(key)}" data-fav-name="${esc(name)}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove" : "Save"} ${esc(name)} ${isFav ? "from" : "to"} favorites" title="${isFav ? "Remove from favorites" : "Save to favorites"}">${icon(isFav ? "starFill" : "star", 17)}</button>`;
+}
+
+function assetCard({ key, name, from, href, art }, isFav) {
+  return `<div class="model" data-asset-key="${esc(key)}">
+    <button type="button" class="model-open" data-model="${esc(href)}">
+      <span class="model-art">${art}</span>
+      <b>${esc(name)}</b><small>${esc(from)}</small>
     </button>
-    <button type="button" class="fav-pin${isFav ? " saved" : ""}" data-fav="${esc(key)}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove " : "Save "}${esc(name)} to favorites">${icon(isFav ? "starFill" : "star", 16)}</button>
+    ${pin(key, name, isFav)}
   </div>`;
 }
 
@@ -85,71 +98,63 @@ export function showGallery(spotlights = {}) {
   document.body.className = "gallery";
   app.innerHTML = `
   <div class="wrap">
-    <header>${brand}
+    <header class="top">${brand}
       <nav aria-label="Arcade">
-        <a href="#games">Games</a>
-        <a href="#featured" id="nav-featured" hidden>Featured</a>
-        <a href="#models">Models</a>
-        <a class="nav-source" href="${repo}" target="_blank" rel="noopener noreferrer">Source ${icon("external", 15)}</a>
+        <a href="#library">Games</a>
+        <a href="#featured" id="nav-featured" hidden>In development</a>
+        <a href="#models">3D models</a>
+        <a href="${repo}" target="_blank" rel="noopener noreferrer">Source</a>
       </nav>
       <div class="header-actions">
+        <button type="button" class="round soft" id="share" aria-label="Share Arcade" title="Share Arcade">${icon("share", 18)}</button>
         <div id="account-slot"></div>
-        <button type="button" class="button soft share-page" id="share" aria-label="Share Arcade">${action("share", "Share")}</button>
       </div>
     </header>
-    <section id="games" aria-label="Featured game" tabindex="-1">
+    <section id="games" class="box" aria-label="Featured game" tabindex="-1">
       <div class="hero">
-        <img class="vista" fetchpriority="high" alt="" src="${spotlights[focus.id] ?? focus.cover}">
-        <div class="spotlight">Spotlight</div>
+        <div class="art"></div>
         <div class="hero-text" aria-live="polite"></div>
-        <div class="hero-nav"><span class="position"></span>${iconBtn("back", "Previous game", "previous")}${iconBtn("next", "Next game", "next")}</div>
+        <div class="hero-nav">${iconBtn("back", "Previous game", "previous")}${iconBtn("next", "Next game", "next")}</div>
       </div>
-      <div class="library-head"><h2>Game library</h2><span class="sync-hint" id="fav-status"></span></div>
-      <div class="filterbar" aria-label="Filter games">
-        <div class="chip-row" id="game-filters"></div>
+      <div id="account-tile"></div>
+      <div class="party">
+        <img loading="lazy" alt="" src="./covers/afterglow-model.webp" width="1060" height="750">
+        <h2>Play with your bot</h2>
+        <p>Ask it to join you, test a game or rebuild it.</p>
+        <button type="button" class="button cream" id="party">Invite a bot</button>
       </div>
-      <div class="rail" id="game-rail" aria-label="Choose a game"></div>
     </section>
     <div id="about"></div>
-    <section id="featured" hidden aria-label="Flagship projects and live updates"></section>
-    <section id="models">
-      <div class="sectionhead">
-        <div>
-          <div class="kicker">Asset library</div>
-          <h2>Take a closer look</h2>
-          <div class="chip-row" id="asset-filters"></div>
-        </div>
-        <p>Rotate a model, favorite it, download the GLB, or send it straight into BotBento Studio and Projects.</p>
+    <section id="library" aria-labelledby="library-title">
+      <div class="section-head"><h2 id="library-title">All games</h2>
+        <div class="chip-row" id="game-filters" role="group" aria-label="Filter games"></div>
       </div>
-      <div class="assetgrid" id="asset-grid"></div>
-      <div class="native">
-        <div>
-          <div class="kicker">From Breakwater</div>
-          <h3>Signal lenses</h3>
-          <p>Compare two cuts of the same Sculta model. Each fits the same light and opens in Studio in one click.</p>
-        </div>
-        <div class="lenses">${[8, 6]
-          .map((n) => '<button type="button" class="lens" data-model="' + (n === 8 ? "iris" : "iris-six") + '">' + lens(n) + "<span>" + n + " openings</span></button>")
-          .join("")}</div>
-      </div>
+      <div class="rail" id="game-rail"></div>
     </section>
-    <section class="files">
-      <div>
-        <h3>Build, clone and remix any game</h3>
-        <p>Explore ${collection.length} games, invite friends to play, or start a project in BotBento Studio with a game or 3D asset.</p>
+    <section id="featured" hidden aria-label="In development"></section>
+    <section id="models" aria-labelledby="models-title">
+      <div class="section-head"><h2 id="models-title">3D models</h2>
+        <p>Turn one around, download the GLB or open it in Studio.</p>
+        <div class="chip-row" id="asset-filters" role="group" aria-label="Filter models"></div>
       </div>
+      <div class="model-grid" id="asset-grid"></div>
+    </section>
+    <section class="make">
+      <h2>Make your own edition</h2>
+      <p>Every game here is open source. Change the finish, swap a model or hand the whole project to your bot.</p>
       <div class="actions">
-        ${actionLink(repo, "Browse source", "external", "bright", 'target="_blank" rel="noopener noreferrer"')}
-        ${actionLink(releasesURL, "Changelog feed", "history", "soft", 'target="_blank" rel="noopener noreferrer"')}
-        ${actionLink(assetURL, "For bots", "external", "soft", 'target="_blank" rel="noopener noreferrer"')}
-        ${actionLink(llmsURL, "LLMs guide", "external", "soft", 'target="_blank" rel="noopener noreferrer"')}
+        <button type="button" class="button bright" id="make-remix">${action("mix", "Remix a game")}</button>
+        ${actionLink(repo, "Browse source", "external", "soft", 'target="_blank" rel="noopener noreferrer"')}
       </div>
     </section>
     <footer>
       ${brand}
       <div class="actions">
-        <a href="https://app.botbento.com/projects" target="_blank" rel="noopener noreferrer">BotBento projects ${icon("external", 16)}</a>
-        <a href="https://app.botbento.com/assets" target="_blank" rel="noopener noreferrer">Asset library ${icon("external", 16)}</a>
+        <a href="https://app.botbento.com/projects" target="_blank" rel="noopener noreferrer">BotBento projects</a>
+        <a href="https://app.botbento.com/assets" target="_blank" rel="noopener noreferrer">Asset library</a>
+        <a href="${releasesURL}" target="_blank" rel="noopener noreferrer">Changelog feed</a>
+        <a href="${assetURL}" target="_blank" rel="noopener noreferrer">For bots</a>
+        <a href="${llmsURL}" target="_blank" rel="noopener noreferrer">LLMs guide</a>
         <a href="${repo}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
       </div>
     </footer>
@@ -184,62 +189,66 @@ export function showGallery(spotlights = {}) {
     }
   }
 
-  function renderAccount() {
-    const slot = $("#account-slot");
-    if (!slot) return;
-    const current = account.current();
-    if (!current) {
-      slot.innerHTML = `<button type="button" class="button soft account-btn" id="sign-in-btn">${action("user", "Sign in")}</button>`;
-      $("#sign-in-btn").onclick = openSignInModal;
-    } else {
-      const avatar = current.avatarUrl
-        ? `<img class="acct-avatar" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
-        : icon("user", 16);
-      slot.innerHTML = `<button type="button" class="button soft account-btn signed-in" id="account-btn" title="BotBento account @${esc(current.handle)}">${avatar}<span>@${esc(current.handle)}</span></button>`;
-      $("#account-btn").onclick = openAccountModal;
-    }
-    const hint = $("#fav-status");
-    if (hint) {
-      hint.textContent = current
-        ? current.canSync
-          ? `Connected as @${current.handle} · Scores & favorites sync`
-          : `Signed in as @${current.handle}`
-        : "";
-    }
+  let connectNote = "";
+  const face = (current, size) => current.avatarUrl
+    ? `<img class="acct-avatar" width="${size}" height="${size}" src="${esc(current.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
+    : `<span class="acct-avatar" style="--size:${size}px" aria-hidden="true">${esc([...current.displayName][0].toUpperCase())}</span>`;
+
+  // One press goes straight to BotBento, with no explainer in between.
+  function connect(button) {
+    const label = button.innerHTML;
+    button.setAttribute("aria-busy", "true");
+    button.textContent = "Connecting…";
+    connectNote = "";
+    const settled = accountAction(account, "connect", (message) => {
+      connectNote = message;
+      renderAccount();
+    });
+    // A blocked or embedded connection leaves this page in place.
+    Promise.resolve(settled).finally(() => setTimeout(() => {
+      if (!button.isConnected) return;
+      button.removeAttribute("aria-busy");
+      button.innerHTML = label;
+    }, 2500));
   }
 
-  function openSignInModal() {
-    const href = account.signInHref();
-    modal(
-      "Sign in with BotBento",
-      `<div class="arena">
-        <p>Connect your BotBento account to automatically link your Arcade progress:</p>
-        <ul class="recreate-tips">
-          <li><b>Save scores automatically</b> under your BotBento account across browsers and devices.</li>
-          <li><b>Sync favorites</b> across games, featured releases, and 3D models.</li>
-          <li><b>Invite multiplayer friends &amp; your own bots</b> directly from any game card.</li>
-          <li><b>One-click clone &amp; add</b> games and assets straight into Studio and Projects.</li>
-        </ul>
-        <div class="actions">
-          <a class="button bright" href="${esc(href)}" id="continue-botbento">${action("user", "Continue with BotBento")}</a>
-          <button type="button" class="button soft" id="stay-guest">Keep playing as guest</button>
-        </div>
-        <p class="fine">Connect only when you’re ready. As a guest, best scores and favorites stay saved on this device.</p>
-      </div>`,
-      "BotBento Account",
-    );
-    connectLink($("#continue-botbento"), account, toast);
-    $("#stay-guest").onclick = () => sheet.close();
+  function renderAccount() {
+    const slot = $("#account-slot"), tile = $("#account-tile");
+    if (!slot || !tile) return;
+    const current = account.current();
+    if (current) {
+      connectNote = "";
+      slot.innerHTML = `<button type="button" class="button soft account-btn" id="account-btn" aria-label="BotBento account, ${esc(current.displayName)}">${face(current, 26)}<span>${esc(current.displayName)}</span></button>`;
+      tile.className = "account joined";
+      tile.innerHTML = `${face(current, 52)}
+        <h2>${esc(current.displayName)}</h2>
+        <p>${current.canSync ? "Scores and favorites sync with BotBento." : "Signed in to BotBento on this browser."}</p>
+        <div class="actions"><a class="button cream" href="https://app.botbento.com/" target="_blank" rel="noopener noreferrer">Open BotBento</a>
+          <button type="button" class="button text" id="tile-account">Account</button></div>`;
+      $("#account-btn").onclick = $("#tile-account").onclick = openAccountModal;
+    } else {
+      slot.innerHTML = '<button type="button" class="button cream" data-connect><span>Connect<span class="wide-only"> BotBento</span></span></button>';
+      tile.className = "account";
+      tile.innerHTML = `<img src="./favicon.svg" width="56" height="56" alt="">
+        <h2>Take your scores with you</h2>
+        <p role="status">${connectNote || "Connect BotBento and your best scores and favorites follow you to any device."}</p>
+        <div class="actions"><button type="button" class="button ink" data-connect>${connectNote ? "Try again" : "Connect BotBento"}</button></div>`;
+      for (const button of $$("[data-connect]")) {
+        // Ask before the press lands, so the press itself is instant.
+        button.onpointerenter = button.onfocus = () => void account.canConnect();
+        button.onclick = () => connect(button);
+      }
+    }
   }
 
   function openAccountModal() {
     const current = account.current();
-    if (!current) return openSignInModal();
+    if (!current) return;
     const autoOn = autoScoreEnabled(storage);
     modal(
       esc(current.displayName),
       `<div class="arena">
-        <p class="eyeline"><i></i>@${esc(current.handle)} · ${current.embedded ? "Auto-connected in BotBento" : current.canSync ? "Connected" : "Signed in on this browser"}</p>
+        <p class="eyeline">@${esc(current.handle)} · ${current.embedded ? "Auto-connected in BotBento" : current.canSync ? "Connected" : "Signed in on this browser"}</p>
         <div class="acct-stats">
           <div><b>${favorites.count()}</b><small>Favorites</small></div>
           <div><b>${current.bots.length}</b><small>Linked bots</small></div>
@@ -277,7 +286,7 @@ export function showGallery(spotlights = {}) {
         <div class="meta-pills">
           ${item.version ? `<span class="badge accent">v${esc(item.version)}</span>` : ""}
           ${item.status ? `<span class="badge">${esc(item.status)}</span>` : ""}
-          ${item.releasedAt || gameLog?.updatedAt ? `<span class="badge">Updated ${esc(item.releasedAt || gameLog.updatedAt)}</span>` : ""}
+          ${item.releasedAt || gameLog?.updatedAt ? `<span class="badge">Updated ${day(item.releasedAt || gameLog.updatedAt)}</span>` : ""}
           ${repoName ? `<span class="badge">${isPrivate ? icon("lock", 12) + " Private repo" : icon("code", 12) + " " + esc(item.license || "MIT")}</span>` : ""}
         </div>
         <div class="changelog-body">${renderChangelogHtml(item, gameLog)}</div>
@@ -316,14 +325,13 @@ export function showGallery(spotlights = {}) {
     if (!el) return;
     const favCount = favorites.count("game:");
     const filters = [
-      ["all", "All games", collection.length],
+      ["all", "All", collection.length],
       ...Object.entries(categories).map(([key, category]) => [key, category.label]),
       ["fav", "Favorites", favCount],
     ];
-    el.innerHTML = filters.map(([key, label, count]) => {
-      const glyph = key === "fav" ? icon("star", 15) : key === "multiplayer" ? icon("users", 15) : "";
-      return `<button type="button" class="pill${gameFilter === key ? " active" : ""}" data-gf="${key}" aria-pressed="${gameFilter === key}">${glyph}${label}${count == null ? "" : `<span>${count}</span>`}</button>`;
-    }).join("");
+    el.innerHTML = filters.map(([key, label, count]) =>
+      `<button type="button" class="pill${gameFilter === key ? " active" : ""}" data-gf="${key}" aria-pressed="${gameFilter === key}">${label}${count ? `<span>${count}</span>` : ""}</button>`,
+    ).join("");
     for (const btn of el.querySelectorAll("[data-gf]")) {
       btn.onclick = () => {
         gameFilter = btn.dataset.gf;
@@ -335,20 +343,16 @@ export function showGallery(spotlights = {}) {
   }
 
   function visibleGames() {
-    if (categories[gameFilter]) return collection.filter(categories[gameFilter].matches);
-    return gameFilter === "fav" ? collection.filter((g) => favorites.has("game:" + g.id)) : collection;
+    if (categories[gameFilter]) return library.filter(categories[gameFilter].matches);
+    return gameFilter === "fav" ? library.filter((g) => favorites.has("game:" + g.id)) : library;
   }
 
   function renderRail() {
     const rail = $("#game-rail");
     if (!rail) return;
     const visible = visibleGames();
-    $(".hero").hidden = $("#about").hidden = !visible.length;
-    $(".hero-nav").hidden = visible.length < 2;
-    if (visible.length && !visible.includes(focus)) select(visible[0]);
-    updatePosition(visible);
     if (!visible.length) {
-      rail.innerHTML = `<div class="empty-filter"><p>No favorite games yet. Click the star on any game to pin it here.</p><button type="button" class="button soft" id="show-all-games">Show all games</button></div>`;
+      rail.innerHTML = `<div class="empty-filter"><p>No favorites yet. Press the star on a game to keep it here.</p><button type="button" class="button soft" id="show-all-games">Show all games</button></div>`;
       $("#show-all-games").onclick = () => {
         gameFilter = "all";
         renderGameFilters();
@@ -356,46 +360,56 @@ export function showGallery(spotlights = {}) {
       };
       return;
     }
+    const wide = bentoRows(visible.length);
     rail.innerHTML = visible
-      .map((g) => {
-        const isFav = favorites.has("game:" + g.id);
-        return `<div class="railwrap">
-          <button type="button" class="railitem" aria-label="Feature ${esc(g.title)}" aria-pressed="${g.id === focus.id}" data-world="${esc(g.id)}">
-            <img loading="lazy" src="${esc(g.cover)}" alt=""><div><b>${esc(g.title)}</b><small>${esc(g.genre)}</small></div>
-          </button>
-          <a class="quick-play" href="${esc(playLink(g))}" aria-label="Quick play ${esc(g.title)}" title="Quick play">${icon("play", 16)}</a>
-          <button type="button" class="fav-pin rail-fav${isFav ? " saved" : ""}" data-fav="game:${esc(g.id)}" data-fav-name="${esc(g.title)}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove " : "Save "}${esc(g.title)} to favorites">${icon(isFav ? "starFill" : "star", 14)}</button>
+      .map((g, i) => {
+        const score = best(storage, g, "standard");
+        return `<div class="game${wide[i] ? " wide" : ""}">
+          <a class="game-play" href="${esc(playLink(g))}">
+            <img loading="lazy" alt="" src="./covers/card/${esc(g.id)}.webp" srcset="${coverSet(g.id)}" sizes="${wide[i] ? "(max-width:1000px) 96vw, 48vw" : "(max-width:1000px) 48vw, 24vw"}">
+            <span class="game-name"><b>${esc(g.title)}</b><small>${esc(g.genre)}${score ? " · Best " + points(score) : ""}</small></span>
+            <span class="go" aria-hidden="true">${icon("play", 18)}</span>
+          </a>
+          <div class="tools-row">
+            <button type="button" class="tool" data-about="${esc(g.id)}" aria-label="About ${esc(g.title)}" title="About this game">${icon("info", 17)}</button>
+            ${pin("game:" + g.id, g.title, favorites.has("game:" + g.id))}
+          </div>
         </div>`;
       })
       .join("");
-    for (const btn of rail.querySelectorAll(".railitem")) {
+    for (const btn of rail.querySelectorAll("[data-about]")) {
       btn.onclick = () => {
-        const picked = collection.find((g) => g.id === btn.dataset.world);
-        if (!picked) return;
-        select(picked);
-        const hero = $(".hero");
-        const bounds = hero.getBoundingClientRect();
-        if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
-          $("#games").focus({ preventScroll: true });
-          hero.scrollIntoView({ block: "start" });
-        }
+        select(collection.find((g) => g.id === btn.dataset.about));
+        $("#games").focus({ preventScroll: true });
+        $("#games").scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
       };
     }
     bindFavButtons(rail);
   }
 
+  const modelCards = [
+    ...library.map((g) => ({
+      key: "asset:" + g.id, name: g.assetName, from: g.title, href: g.id,
+      art: `<img loading="lazy" alt="" width="1060" height="750" src="./covers/${esc(g.id)}-model.webp">`,
+    })),
+    ...[["iris", 8], ["iris-six", 6]].map(([id, n]) => ({
+      key: "component:" + id, name: "Signal lens, " + n + " openings", from: "Breakwater", href: id, art: lens(n),
+    })),
+  ];
+
   function renderAssetFilters() {
     const el = $("#asset-filters");
     if (!el) return;
     const favCount = favorites.count("asset:") + favorites.count("component:");
-    el.innerHTML = `
-      <button type="button" class="pill${assetFilter === "all" ? " active" : ""}" data-af="all">All models (${collection.length + 2})</button>
-      <button type="button" class="pill${assetFilter === "fav" ? " active" : ""}" data-af="fav">${icon("starFill", 13)} Favorites (${favCount})</button>`;
+    el.innerHTML = [["all", "All", modelCards.length], ["fav", "Favorites", favCount]].map(([key, label, count]) =>
+      `<button type="button" class="pill${assetFilter === key ? " active" : ""}" data-af="${key}" aria-pressed="${assetFilter === key}">${label}${count ? `<span>${count}</span>` : ""}</button>`,
+    ).join("");
     for (const btn of el.querySelectorAll("[data-af]")) {
       btn.onclick = () => {
         assetFilter = btn.dataset.af;
         renderAssetFilters();
         renderAssets();
+        el.querySelector(`[data-af="${assetFilter}"]`).focus({ preventScroll: true });
       };
     }
   }
@@ -403,16 +417,9 @@ export function showGallery(spotlights = {}) {
   function renderAssets() {
     const grid = $("#asset-grid");
     if (!grid) return;
-    const visible = assetFilter === "fav" ? collection.filter((g) => favorites.has("asset:" + g.id)) : collection;
-    let lensCount = 0;
-    for (const button of $$(".native [data-model]")) {
-      button.hidden = assetFilter === "fav" && !favorites.has("component:" + button.dataset.model);
-      if (!button.hidden) lensCount++;
-    }
-    $(".native").hidden = !lensCount;
-    grid.hidden = !visible.length && lensCount > 0;
+    const visible = assetFilter === "fav" ? modelCards.filter((m) => favorites.has(m.key)) : modelCards;
     if (!visible.length) {
-      grid.innerHTML = `<div class="empty-filter"><p>No favorite 3D models yet. Star any model to save it for Studio or your next project.</p><button type="button" class="button soft" id="show-all-assets">Show all models</button></div>`;
+      grid.innerHTML = `<div class="empty-filter"><p>No favorite models yet. Press the star on a model to keep it here.</p><button type="button" class="button soft" id="show-all-assets">Show all models</button></div>`;
       $("#show-all-assets").onclick = () => {
         assetFilter = "all";
         renderAssetFilters();
@@ -420,16 +427,9 @@ export function showGallery(spotlights = {}) {
       };
       return;
     }
-    grid.innerHTML = visible
-      .map((g) => assetCard("./covers/" + g.id + "-model.webp", g.assetName, g.title + " · View in 3D", "asset:" + g.id, g.id, favorites.has("asset:" + g.id)))
-      .join("");
+    grid.innerHTML = visible.map((m) => assetCard(m, favorites.has(m.key))).join("");
     for (const el of grid.querySelectorAll("[data-model]")) {
       el.onclick = () => model(el.dataset.model, { account, favorites, onFav: toggleFav, onSend: handleSend });
-    }
-    for (const btn of grid.querySelectorAll("[data-fav]")) {
-      const id = btn.dataset.fav.split(":")[1];
-      const g = collection.find((x) => x.id === id);
-      if (g) btn.dataset.favName = g.assetName;
     }
     bindFavButtons(grid);
   }
@@ -446,61 +446,38 @@ export function showGallery(spotlights = {}) {
     section.hidden = false;
     if (navLink) navLink.hidden = false;
     section.innerHTML = `
-      <div class="sectionhead">
-        <div>
-          <div class="kicker">Flagship studio projects · Live updates</div>
-          <h2>In active development</h2>
-        </div>
-        <p>Explore the latest builds through screenshots and notes from the people making them.</p>
-      </div>
-      <div class="showcase-list">
-        ${releases.external
-          .map((item) => {
-            const isFav = favorites.has("showcase:" + item.id);
-            const isPrivate = item.repoVisibility === "private";
-            const repoName = repoLabel(item.repository);
-            const latestNote = item.changelog?.[0]?.sections?.[0]?.items?.[0] || item.recentCommits?.[0]?.summary || "";
-            return `<article class="showcase-card" data-showcase="${esc(item.id)}" style="--tone:${esc(item.accent)}">
-              <div class="showcase-media">
-                <button type="button" class="showcase-cover-btn" data-shots="${esc(item.id)}" aria-label="View ${esc(item.title)} screenshots">
-                  <img src="${esc(item.cover)}" alt="${esc(item.coverAlt)}" loading="lazy">
-                </button>
-                ${item.gallery?.[0] ? `<button type="button" class="showcase-thumb" data-shots="${esc(item.id)}" aria-label="Open screenshots"><img src="${esc(item.gallery[0].url)}" alt="${esc(item.gallery[0].caption)}" loading="lazy"><span>${icon("image", 13)} ${item.gallery.length + 1} views</span></button>` : ""}
+      <div class="section-head"><h2>In development</h2></div>
+      ${releases.external
+        .map((item) => {
+          const isPrivate = item.repoVisibility === "private";
+          const latest = item.changelog?.[0]?.sections?.[0]?.items?.[0] || item.recentCommits?.[0]?.summary || "";
+          return `<article class="showcase" data-showcase="${esc(item.id)}">
+            <button type="button" class="showcase-cover" data-shots="${esc(item.id)}" aria-label="View ${esc(item.title)} screenshots">
+              <img src="${esc(item.cover)}" alt="${esc(item.coverAlt)}" loading="lazy">
+              ${item.gallery?.length ? `<span>${icon("image", 15)} ${item.gallery.length + 1} pictures</span>` : ""}
+            </button>
+            <div class="showcase-body">
+              <h3>${esc(item.title).replaceAll("-", "&#8209;")}${item.titleAr ? ` <span class="title-ar" lang="ar" dir="rtl">${esc(item.titleAr)}</span>` : ""}</h3>
+              <p class="lead">${esc(item.tagline)}</p>
+              <p>${esc(item.description)}</p>
+              <small>${[item.genre, item.engine?.split(" · ")[0], "v" + item.version, item.releasedAt && "updated " + day(item.releasedAt)].filter(Boolean).map(esc).join(" · ")}</small>
+              ${latest ? `<p class="latest"><b>New in this version</b> ${esc(latest)}</p>` : ""}
+              <div class="actions">
+                ${item.playUrl ? `<a class="button bright" target="_blank" rel="noopener noreferrer" href="${esc(item.playUrl)}">${action("play", "Play build")}</a>` : ""}
+                <a class="button cream" href="./showcase-${esc(item.id)}.html">View project</a>
+                <button type="button" class="button soft" data-changelog="${esc(item.id)}">Changelog</button>
+                ${isPrivate ? "" : `<button type="button" class="button soft" data-sc-studio="${esc(item.id)}">Add to Studio</button>
+                <button type="button" class="button soft" data-sc-project="${esc(item.id)}">Add to Project</button>
+                <button type="button" class="button soft" data-sc-bot="${esc(item.id)}">Invite a bot</button>
+                ${item.repository ? `<a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(item.repository)}">${action("code", repoLabel(item.repository) || "Source")}</a>` : ""}`}
+                ${item.project ? `<a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(item.project)}">BotBento project</a>` : ""}
+                <button type="button" class="tool" data-sc-share="${esc(item.id)}" aria-label="Share ${esc(item.title)}" title="Share">${icon("share", 17)}</button>
+                ${pin("showcase:" + item.id, item.title, favorites.has("showcase:" + item.id))}
               </div>
-              <div class="showcase-body">
-                <div class="showcase-top">
-                  <div class="meta-pills">
-                    <span class="badge accent">v${esc(item.version)}</span>
-                    <span class="badge">${esc(item.status)}</span>
-                    <span class="badge">${esc(item.genre)}</span>
-                    ${item.releasedAt ? `<span class="badge">Updated ${esc(item.releasedAt)}</span>` : ""}
-                  </div>
-                  <button type="button" class="fav-inline${isFav ? " saved" : ""}" data-fav="showcase:${esc(item.id)}" data-fav-name="${esc(item.title)}" aria-pressed="${isFav}">${icon(isFav ? "starFill" : "star", 16)}<span>${isFav ? "Favorited" : "Favorite"}</span></button>
-                </div>
-                <h3>${esc(item.title)}${item.titleAr ? ` <span class="title-ar" dir="rtl">${esc(item.titleAr)}</span>` : ""}</h3>
-                <p class="showcase-tagline">${esc(item.tagline)}</p>
-                <p>${esc(item.description)}</p>
-                ${item.engine ? `<small class="showcase-meta">${esc(item.engine)}${item.platforms.length ? " · " + esc(item.platforms.join(", ")) : ""}</small>` : ""}
-                ${latestNote ? `<div class="latest-note"><span class="kicker">Latest in v${esc(item.version)}</span><p>${esc(latestNote)}</p></div>` : ""}
-                <div class="actions">
-                  ${item.playUrl ? `<a class="button bright" target="_blank" rel="noopener noreferrer" href="${esc(item.playUrl)}">${action("play", "Play build")}</a>` : ""}
-                  <button type="button" class="button ${item.playUrl ? "soft" : "bright"}" data-changelog="${esc(item.id)}">${action("history", "Changelog & updates")}</button>
-                  <button type="button" class="button soft" data-shots="${esc(item.id)}">${action("image", "Screenshots")}</button>
-                  <a class="button soft" href="./showcase-${esc(item.id)}.html">View project</a>
-                  <button type="button" class="button soft" data-sc-share="${esc(item.id)}">${action("share", "Share")}</button>
-                  ${isPrivate ? "" : `<button type="button" class="button soft" data-sc-studio="${esc(item.id)}">${action("sparkles", "Add to Studio")}</button>
-                  <button type="button" class="button soft" data-sc-project="${esc(item.id)}">${action("folder", "Add to Project")}</button>
-                  <button type="button" class="button soft" data-sc-bot="${esc(item.id)}">${action("users", "Invite Bots")}</button>`}
-                </div>
-                <div class="actions showcase-links">
-                  ${item.repository && !isPrivate ? `<a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(item.repository)}">${action(isPrivate ? "lock" : "code", (repoName || "GitHub repo") + (isPrivate ? " · Private" : ""))}</a>` : ""}
-                  ${item.project ? `<a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(item.project)}">BotBento project ${icon("external", 15)}</a>` : ""}
-                </div>
-              </div>
-            </article>`;
-          })
-          .join("")}
-      </div>`;
+            </div>
+          </article>`;
+        })
+        .join("")}`;
     for (const item of releases.external) {
       for (const btn of section.querySelectorAll(`[data-changelog="${item.id}"]`)) {
         btn.onclick = () => openChangelogModal(item, null);
@@ -520,62 +497,90 @@ export function showGallery(spotlights = {}) {
     bindFavButtons(section);
   }
 
-  function updatePosition(games) {
-    const index = games.indexOf(focus);
-    $(".position").textContent = index < 0 ? "" : String(index + 1).padStart(2, "0") + " / " + String(games.length).padStart(2, "0");
+  // Fade the next picture in over the last one, once it is ready to draw.
+  function showArt(g) {
+    const art = $(".art");
+    const next = new Image();
+    next.alt = g.assetName + " in " + g.title;
+    next.className = "vista";
+    next.dataset.game = g.id;
+    next.sizes = heroSizes;
+    if (!art.childElementCount) next.fetchPriority = "high";
+    const full = spotlights[g.id] ?? g.cover;
+    next.srcset = coverSet(g.id, full);
+    next.src = full;
+    const place = () => {
+      if (focus !== g) return;
+      art.append(next);
+      const old = [...art.children].slice(0, -1);
+      if (reduced || !old.length) return old.forEach((img) => img.remove());
+      next.animate({ opacity: [0, 1] }, { duration: 320, easing: "ease-out" }).finished.then(() => old.forEach((img) => img.remove()), () => {});
+    };
+    if (art.childElementCount) next.decode().then(place, place);
+    else place();
   }
 
   function select(g) {
+    const changed = focus !== g || !$(".vista");
     focus = g;
-    updatePosition(visibleGames());
-    const img = $(".vista");
-    img.src = spotlights[g.id] ?? g.cover;
-    img.alt = g.assetName + " in " + g.title;
+    if (changed) showArt(g);
     const saved = best(storage, g, "standard");
     const isFav = favorites.has("game:" + g.id);
     const log = releases.games?.[g.id];
     const cloneUrl = buildStudioImportUrl(gameImportPayload(g), { target: "clone" });
-    document.documentElement.style.setProperty("--tone", g.accent);
+    const external = 'target="_blank" rel="noopener noreferrer"';
     $(".hero-text").innerHTML = `
-      <div class="eyeline">${esc(g.genre)}${hasMultiplayer(g) ? `<span>${icon("users", 15)} Multiplayer</span>` : ""}${saved ? "<span>Best " + points(saved) + "</span>" : ""}</div>
+      <p class="genre">${esc(g.genre)}${saved ? " · Your best " + points(saved) : ""}</p>
       <h1>${esc(g.title)}</h1><p>${esc(g.intro)}</p>
       <div class="actions">
         ${actionLink(playLink(g), "Play now", "play", "bright")}
         ${!hasMultiplayer(g) ? "" : '<button type="button" class="button glass" id="hero-multi">' + action("users", "Play together") + "</button>"}
-        <button type="button" class="button glass" id="remix">${action("mix", "Remix")}</button>
-        <button type="button" class="button glass" id="hero-studio">${action("sparkles", "Add to Studio")}</button>
-        <button type="button" class="round glass hero-fav${isFav ? " saved" : ""}" id="hero-fav" aria-pressed="${isFav}" aria-label="${isFav ? "Remove from favorites" : "Add to favorites"}" title="${isFav ? "Favorited" : "Add to favorites"}">${icon(isFav ? "starFill" : "star", 20)}</button>
+        <button type="button" class="round glass${isFav ? " saved" : ""}" id="hero-fav" aria-pressed="${isFav}" aria-label="${isFav ? "Remove from favorites" : "Add to favorites"}" title="${isFav ? "Remove from favorites" : "Add to favorites"}">${icon(isFav ? "starFill" : "star", 20)}</button>
+      </div>`;
+    $("#hero-fav").onclick = () => toggleFav("game:" + g.id, g.title);
+    if ($("#hero-multi")) $("#hero-multi").onclick = () => quickMultiplayerModal(g, { account });
+    $("#about").innerHTML = `
+      <div class="synopsis">
+        <p>${esc(g.description)}</p>
+        <small>By ${esc(g.creator)}${log?.updatedAt ? ", updated " + day(log.updatedAt) : ""}. Made with ${esc(g.models.join(" and "))}.</small>
+      </div>
+      <div class="actions">
+        <button type="button" class="button soft" id="how">${action("help", "How to play")}</button>
+        <button type="button" class="button soft" id="remix">${action("mix", "Remix")}</button>
+        <details class="more"><summary class="button soft">${action("more", "More")}</summary>
+          <div class="menu">
+            ${!hasMultiplayer(g) ? "" : `<a href="${playLink(g)}${playLink(g).includes("?") ? "&" : "?"}arena=1">Bot Arena</a><button type="button" id="invite-bots">Invite a bot</button>`}
+            <button type="button" id="hero-studio">Add to Studio</button>
+            <a ${external} href="${esc(cloneUrl)}" id="clone-project">Clone to Project</a>
+            <button type="button" id="game-updates">What’s new</button>
+            <a ${external} href="${esc(g.project)}">Project in BotBento</a>
+            <a ${external} href="${esc(g.source)}">Source on GitHub</a>
+          </div>
+        </details>
       </div>`;
     $("#remix").onclick = () => remix(g, {}, null, account);
     $("#hero-studio").onclick = () => handleSend(gameImportPayload(g), "studio");
-    $("#hero-fav").onclick = () => toggleFav("game:" + g.id, g.title);
-    if ($("#hero-multi")) $("#hero-multi").onclick = () => quickMultiplayerModal(g, { account });
-    $$(".railitem").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.world === g.id)));
-    $("#about").innerHTML = `
-      <div class="synopsis">
-        <div class="kicker">Inside ${esc(g.title)}</div>
-        <p>${esc(g.description)}</p>
-        <small>By ${esc(g.creator)}${log?.updatedAt ? " · Updated " + esc(log.updatedAt) : ""} · ${esc(g.models.join(" + "))}</small>
-      </div>
-      <div class="facts">
-        <button type="button" class="button soft" id="how">${action("help", "How to play &amp; tips")}</button>
-        ${!hasMultiplayer(g) ? "" : '<a class="button soft" href="' + playLink(g) + (playLink(g).includes("?") ? "&" : "?") + 'arena=1">Bot Arena</a><button type="button" class="button soft" id="invite-bots">Invite Bots</button>'}
-        <button type="button" class="button soft" id="game-updates">${action("history", "Updates")}</button>
-        <a class="button soft" target="_blank" rel="noopener noreferrer" href="${esc(cloneUrl)}" id="clone-project">${action("folder", "Clone to Project")}</a>
-        <a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(g.source)}">GitHub ${icon("external", 16)}</a>
-        <a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(g.project)}">Project in BotBento ${icon("external", 16)}</a>
-      </div>`;
     $("#how").onclick = () => showInstructions(g, account);
     $("#game-updates").onclick = () => openChangelogModal(g, log);
     if ($("#invite-bots")) $("#invite-bots").onclick = () => inviteBotModal(g, { account });
+    const more = $(".more");
+    $(".menu").onclick = () => { more.open = false; };
   }
 
+  // Update stars where they are, so focus and pictures stay put.
   function refreshFavoritesUi() {
     renderGameFilters();
-    renderRail();
     renderAssetFilters();
-    renderAssets();
-    renderFeatured();
+    if (gameFilter === "fav") renderRail();
+    if (assetFilter === "fav") renderAssets();
+    for (const btn of app.querySelectorAll("[data-fav]")) {
+      const isFav = favorites.has(btn.dataset.fav);
+      btn.classList.toggle("saved", isFav);
+      btn.setAttribute("aria-pressed", String(isFav));
+      btn.setAttribute("aria-label", `${isFav ? "Remove" : "Save"} ${btn.dataset.favName} ${isFav ? "from" : "to"} favorites`);
+      btn.title = isFav ? "Remove from favorites" : "Save to favorites";
+      btn.innerHTML = icon(isFav ? "starFill" : "star", 17);
+    }
     const heroFav = $("#hero-fav");
     if (heroFav) {
       const isFav = favorites.has("game:" + focus.id);
@@ -590,6 +595,7 @@ export function showGallery(spotlights = {}) {
     if (favorites.setAccount(connected ? favs : null)) refreshFavoritesUi();
   });
   account.listen(renderAccount);
+  if (account.justConnected()) toast("Connected as " + account.current().displayName);
 
   renderGameFilters();
   renderRail();
@@ -601,18 +607,24 @@ export function showGallery(spotlights = {}) {
     releases = data;
     renderFeatured();
     select(focus);
+    // The page grew after the browser first looked for this section.
+    if (location.hash === "#featured") $("#featured").scrollIntoView();
   });
 
-  const turn = (amount) => {
-    const games = visibleGames();
-    if (games.length) select(games[(games.indexOf(focus) + amount + games.length) % games.length]);
-  };
+  const turn = (amount) => select(library[(library.indexOf(focus) + amount + library.length) % library.length]);
   $("#previous").onclick = () => turn(-1);
   $("#next").onclick = () => turn(1);
+  $("#party").onclick = () => inviteBotModal(focus.id === "lantern" ? featured : focus, { account });
+  $("#make-remix").onclick = () => remix(focus, {}, null, account);
   $("#share").onclick = () => share("./", "BotBento Arcade", "Play " + collection.length + " 3D games and remix the models.");
-  for (const el of $$(".native [data-model]")) {
-    el.onclick = () => model(el.dataset.model, { account, favorites, onFav: toggleFav, onSend: handleSend });
-  }
+  const closeMore = (event) => {
+    const more = $(".more[open]");
+    if (!more || (event.type === "keydown" ? event.key !== "Escape" : more.contains(event.target))) return;
+    more.open = false;
+    if (event.type === "keydown") more.querySelector("summary").focus();
+  };
+  document.addEventListener("pointerdown", closeMore, { signal: ctl.signal });
+  document.addEventListener("keydown", closeMore, { signal: ctl.signal });
   function openHash() {
     const asset = location.hash.match(/^#asset-([a-z-]+)$/)?.[1];
     if (asset && (collection.some((g) => g.id === asset) || ["iris", "iris-six"].includes(asset))) {
@@ -630,7 +642,7 @@ function lens(n) {
     const a = (i / n) * Math.PI * 2;
     return '<circle cx="' + (50 + 34 * Math.cos(a)) + '" cy="' + (50 + 34 * Math.sin(a)) + '" r="' + (n === 8 ? 9 : 10.5) + '"/>';
   }).join("");
-  return '<svg viewBox="0 0 100 100" width="64" height="64" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#e9b568"/><g fill="#232428"><circle cx="50" cy="50" r="17"/>' + cuts + "</g></svg>";
+  return '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#e9b568"/><g fill="var(--panel)"><circle cx="50" cy="50" r="17"/>' + cuts + "</g></svg>";
 }
 
 export function showInstructions(g, account = null) {

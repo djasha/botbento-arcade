@@ -1,3 +1,4 @@
+import "./fonts/manrope.css";
 import { entryMode } from "./invite.js";
 import { readLink } from "./catalog.js";
 import { app, brand } from "./ui.js";
@@ -26,9 +27,10 @@ async function openArcade() {
       await run(edition,entry);
     }
   }else{
-    const {showGallery}=await import("./gallery.js");
-    // The spotlight supplies a title, so use artwork without the cover wordmark.
-    showGallery({ blockzero: "./blockzero/poster.webp" });
+    // Its styles load here: games also import gallery.js, for the remix sheet.
+    const [{showGallery}]=await Promise.all([import("./gallery.js"),import("./gallery.css")]);
+    // The page prints the title itself, so use the same art without its wordmark.
+    showGallery({ blockzero: "./covers/blockzero-art.webp" });
   }
 }
 openArcade().catch(error=>{
