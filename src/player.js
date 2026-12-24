@@ -2,9 +2,10 @@ import { fullscreenControls } from "./fullscreen.js";
 import "./play.css";
 import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
-import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, $, toast, share, store } from "./ui.js";
+import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, padControls, padHint, padTriggers, $, toast, share, store } from "./ui.js";
 import { chatShare, reportPlay } from "./invite.js";
-import { controls, makeAudio } from "./controls.js";
+import { controls, digital, makeAudio, SETTLE } from "./controls.js";
+import { createPadMenu, rumblePad } from "./gamepad.js";
 import { createStage, loadGame } from "./scene.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
@@ -18,6 +19,8 @@ import { DUEL_STAGES, FIGHTERS } from "./games/ironveil/roster.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
 import { crest, logo } from "./games/blockzero/brand.js";
 
+// Strong motor, weak motor, milliseconds.
+const rumble={hit:[.55,.35,130],boost:[.12,.4,110],win:[.3,.6,320],lose:[.6,.2,280]};
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
   const portable=entry.mode==="portable";
@@ -92,7 +95,7 @@ export async function run(edition, entry = {mode:"menu"}){
       map:settings.map, lobby:settings.lobby,
       audible:()=>audio.enabled(),
     },
-      reducedMotion:reduced,finish,sound:kind=>{if(!restoring)audio.sound(kind)}});
+      reducedMotion:reduced,finish,sound:kind=>{if(!restoring){audio.sound(kind);feel(kind)}}});
   }
   function isCustomDuel(){
     return g.id==="ironveil"&&(Boolean(race?.pvp)||arenaConfig?.localMode==="local2p"||arenaConfig?.localMode==="botvbot");
@@ -115,7 +118,39 @@ export async function run(edition, entry = {mode:"menu"}){
   const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
   const audio=makeAudio(storage);
-  const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal});
+  // The menu comes first: a press it uses must not also start a run. Block Zero's
+  // lobby and matches read the controller themselves.
+  let rested=-Infinity;
+  const marked=document.createElement("style");
+  marked.textContent='html[data-input-mode=gamepad] :is(.stage:not([data-live]),dialog) :focus{outline:3px solid var(--acid);outline-offset:4px}.pad-hint{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#d8dbe2}.result .pad-hint{justify-content:center;margin-top:20px}';
+  root.append(marked);
+  createPadMenu({root,signal,enabled:()=>mode!=="play"&&mode!=="live"&&mode!=="loading"&&performance.now()-rested>SETTLE,
+    first:()=>overlay.querySelector(".bright"),leaveA:()=>!sheet.open&&mode!=="unavailable",onBack:padBack});
+  const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,triggers:padTriggers(g)});
+  const shape=[digital(g.id),digital(g.id)];
+  const move=()=>shape[0](input.sample());
+  function feel(kind){
+    if(!rumble[kind]||input.device()!=="gamepad")return;
+    rumblePad(0,...rumble[kind]);
+    if(arenaConfig?.localMode==="local2p")rumblePad(1,...rumble[kind]);
+  }
+  function padBack(){
+    if(mode==="paused")begin();
+    else if(mode==="ended")$("#modes")?.click();
+    else if(!chat)$("#leave").click();
+  }
+  // Button names appear once a controller is in use, and leave with it.
+  function paintPad(){
+    overlay.querySelector(".pad-hint")?.remove();
+    const card=overlay.querySelector(".launch>div,.result");
+    if(!card||mode==="unavailable"||input.device()!=="gamepad")return;
+    const line=document.createElement("div");
+    line.className="pad-hint";
+    line.innerHTML=padHint(mode==="ready"?[[["a"],"Start"],...padControls(g).slice(0,-1)]
+      :mode==="paused"?[[["move"],"Choose"],[["a"],"Select"],[["start"],"Resume"]]
+      :[[["move"],"Choose"],[["a"],"Play again"],[["b"],"Menu"]],input.family());
+    card.append(line);
+  }
   const fields=Object.fromEntries(["score","primary","secondary","hint","progress","stats","pause","controls"].map(k=>[k,$("#"+k)]));
   const bar=$("#progress i");
   const set=(element,value)=>{if(element.textContent!==value)element.textContent=value};
@@ -138,6 +173,7 @@ export async function run(edition, entry = {mode:"menu"}){
     }
   }
   function state(next){
+    if(mode==="play"&&next!=="play")rested=performance.now();
     mode=next;
     root.dataset.mode=next;
     const playing=mode==="play";
@@ -204,6 +240,7 @@ export async function run(edition, entry = {mode:"menu"}){
           ${online?'<button id="scores">Leaderboard</button>':''}
         </div>
       </div></div>`;
+    paintPad();
     if (g.id === "ironveil") {
       const applyPick = () => {
         buildGame({ character: duelFighter, environment: duelStage });
@@ -330,6 +367,7 @@ export async function run(edition, entry = {mode:"menu"}){
       <button id="again" class="button glass">${action("replay","Restart")}</button></div>
       <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
     bindRemix();
+    paintPad();
     $("#resume").onclick=begin;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race,config:arenaConfig});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
@@ -396,6 +434,7 @@ export async function run(edition, entry = {mode:"menu"}){
     $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):arenaConfig?.localMode?startRun({config:arenaConfig}):begin();
     $("#challenge").onclick=()=>shareRun(score);
     bindRemix();
+    paintPad();
     const syncNote=$("#score-sync");
     if(online&&!custom&&score>0&&syncNote){
       const runLog=log;
@@ -416,7 +455,7 @@ export async function run(edition, entry = {mode:"menu"}){
     b.innerHTML=icon(audio.enabled()?"sound":"muted");
   }
   function help(){
-    modal("How to play",instructions(g)+'<button class="button bright" id="got-it">'+action("check","Got it")+'</button>',g.title);
+    modal("How to play",instructions(g,input.device()==="gamepad"?input.family():"")+'<button class="button bright" id="got-it">'+action("check","Got it")+'</button>',g.title);
     $("#got-it").onclick=()=>sheet.close();
     if(!portable&&!chat)offerFiles(g,{difficulty,accent});
   }
@@ -476,7 +515,7 @@ export async function run(edition, entry = {mode:"menu"}){
       while(acc>=1/60&&mode==="play") {
         acc-=1/60;
         if(race?.pvp&&race.lockstep){
-          if(race.lockstep.canPush())race.lockstep.pushLocal(input.sample(),{defer:true});
+          if(race.lockstep.canPush())race.lockstep.pushLocal(move(),{defer:true});
           let steps=0;
           while(steps<4&&mode==="play"){
             const synced=race.lockstep.takeTick();
@@ -486,16 +525,16 @@ export async function run(edition, entry = {mode:"menu"}){
           }
           waitingForPeer=steps===0;
         } else if(g.id==="ironveil"&&arenaConfig?.localMode==="local2p"){
-          game.update(1/60,input.sample(),input.sampleP2());
+          game.update(1/60,move(),shape[1](input.sampleP2()));
         } else if(g.id==="ironveil"&&arenaConfig?.localMode==="botvbot"&&game.botPolicy){
           const b1=game.botPolicy(0,arenaConfig.bots?.[0]);
           const b2=game.botPolicy(1,arenaConfig.bots?.[1]);
           game.update(1/60,b1,b2);
         } else {
           rival?.step();
-          const move=record(log,input.sample());
-          arena?.step(move);
-          game.update(1/60,move);
+          const taken=record(log,move());
+          arena?.step(taken);
+          game.update(1/60,taken);
           if(mode==="play"&&log.ticks%300===0)snapshot();
         }
       }

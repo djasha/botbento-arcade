@@ -12,6 +12,7 @@ import {playClock} from '../history.js';
 import {createAccount} from '../account.js';
 import {createFriends} from '../friends.js';
 import {backLink} from '../back.js';
+import {createPadMenu,padBadge} from '../gamepad.js';
 import {arcadeService} from '../online.js';
 
 const script=document.currentScript;
@@ -28,7 +29,7 @@ const requested=script.dataset.puzzle||new URLSearchParams(location.search).get(
 const initial=decode(requested)||opening;
 const home='https://arcade.botbento.com/';
 const style=document.createElement('style');
-style.textContent=css;
+style.textContent=css+'html[data-input-mode=gamepad] #atlas :focus{outline:3px solid #fff5bb;outline-offset:3px}';
 document.head.append(style);
 document.title='Lantern Atlas · BotBento Arcade';
 document.body.className='atlas';
@@ -50,7 +51,7 @@ let litNow,editable=false,selected=-1,edits=[],history=[],previous,scene,slot=0,
 history=records.open(layout,state);
 let muted=true;
 let design, designState, inChat=false;
-let saveWarning=false;
+let saveWarning=false,pads='';
 function notice(value){
  clearTimeout(timeout);$('notice').hidden=false;$('notice').textContent=value;
  timeout=setTimeout(()=>$('notice').hidden=true,2600);
@@ -378,7 +379,9 @@ function leaderboard(){
 }
 function instructions(){
  ask('Follow the light','Rotate tiles clockwise to join the golden paths. The tall spring lantern stays lit. Connect every tile to it. There is no timer.',
- '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+button('go','play','Back to the board','la-main')+boardButton()+button('import','link','Open a puzzle code')+
+ '<p>Hint turns one tile for you. Each hint costs 150 points. Undo keeps the cost of earlier turns.</p>'+
+ (pads?'<p>Controller: the left stick moves between tiles, '+padBadge('a',pads)+' turns one, '+padBadge('b',pads)+' goes back and '+padBadge('start',pads)+' opens this page.</p>':'')+
+ button('go','play','Back to the board','la-main')+boardButton()+button('import','link','Open a puzzle code')+
  '<a class="la-source" href="https://github.com/djasha/botbento-arcade/tree/main/src/lantern" target="_blank" rel="noopener noreferrer">View source &amp; 3D models</a>');
  if($('board'))$('board').onclick=leaderboard;
  $('go').onclick=()=>dialog.close();
@@ -431,6 +434,32 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&editable){if(selected!==-1){selected=-1;paint()}else cancel()}
  if(e.key==='z')undo();
  if(e.key==='h'&&!editable&&!e.repeat)$('hint').click();
+});
+// Controller: the stick walks the tiles and leaves the board at its edges.
+const padSteps={up:1,right:2,down:4,left:8};
+createPadMenu({
+ root:atlas,
+ onFamily(family){pads=family},
+ first:()=>grid.children[slot],
+ onMove(way,active){
+  if(active&&!grid.contains(active)){
+   // From the bars, the board is one step up or down.
+   if(way!==(bar.contains(active)?'up':'down'))return false;
+   grid.children[slot].focus({preventScroll:true,focusVisible:true});return true;
+  }
+  if(!active)return false;
+  const to=adjacent(slot,padSteps[way],layout.size);
+  if(to<0){
+   const edge=way==='down'?bar:way==='up'?atlas.querySelector('.la-top'):null;
+   edge?.querySelector(edge===bar?'button:not(:disabled)':'#info')?.focus({preventScroll:true,focusVisible:true});
+  }else grid.children[to].focus({preventScroll:true,focusVisible:true});
+  return true;
+ },
+ onBack(){
+  if(!editable){if(!chat)$('la-home').click();return}
+  if(selected>=0){selected=-1;paint()}else cancel();
+ },
+ onStart(){if(dialog.open)dialog.close();else instructions()},
 });
 function warnBeforeLeaving(event){
  if(pendingDesign()){event.preventDefault();event.returnValue=true}

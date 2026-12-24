@@ -1,4 +1,5 @@
 import { iconBtn } from "./icons.js";
+import { padBadge } from "./gamepad.js";
 export const app = document.getElementById("app");
 export const sheet = document.getElementById("sheet");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -57,8 +58,23 @@ export function modal(title,body,eyebrow="BotBento Arcade",onClose) {
 }
 sheet.addEventListener("close",()=>{dispose?.();dispose=null;sheet.innerHTML=""});
 sheet.addEventListener("click",e=>{if(e.target===sheet)sheet.close()});
-export function instructions(g) {
-  return '<p>'+g.objective+'</p><div class="controls">'+g.controls.map(c=>'<div><kbd>'+c.keys+'</kbd><span>'+c.label+'</span></div>').join("")+'</div><h3>Scoring</h3><p>'+g.scoring+'</p>';
+// These games steer with the left stick alone, so their triggers are free to act.
+export const padTriggers = g => g.throttle && g.id!=="blockzero" ? "drive" : "buttons";
+const padKey = (name,family) => '<kbd style="padding:3px 8px;font-size:12px">'+padBadge(name,family)+'</kbd>';
+/** What each controller button does in this game, as [buttons, label]. */
+export function padControls(g) {
+  const drive=padTriggers(g)==="drive";
+  return [[["move","dpad"],"Move"],...(drive?[[["rt"],"Speed up"],[["lt"],"Slow down"]]:[]),
+    [drive?["a","rb"]:["a","rt"],g.action],[drive?["b","lb"]:["b","lt"],g.alt],[["start"],"Pause"]];
+}
+/** One quiet line for the launch and pause screens. */
+export function padHint(list,family) {
+  return list.map(([names,label])=>'<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">'+names.map(n=>padKey(n,family)).join("")+label+'</span>').join(" ");
+}
+export function instructions(g,family) {
+  const pad=family?'<h3>Controller</h3><div class="controls">'+padControls(g).map(([names,label])=>
+    '<div><span style="display:flex;gap:5px">'+names.map(n=>padKey(n,family)).join("")+'</span><span>'+label+'</span></div>').join("")+'</div><h3>Keyboard</h3>':"";
+  return '<p>'+g.objective+'</p>'+pad+'<div class="controls">'+g.controls.map(c=>'<div><kbd>'+c.keys+'</kbd><span>'+c.label+'</span></div>').join("")+'</div><h3>Scoring</h3><p>'+g.scoring+'</p>';
 }
 export function store(){
   try{return window.localStorage}catch{return null}

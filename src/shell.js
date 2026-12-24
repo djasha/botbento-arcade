@@ -11,6 +11,7 @@ import { esc } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
 import { gameOf, library, pageLink, playPage, thumb } from "./views.js";
 import { topScore } from "./medals.js";
+import { createPadMenu, padBadge } from "./gamepad.js";
 
 const levelName = { relaxed: "Relaxed", standard: "Standard", expert: "Expert" };
 export const service = arcadeService(location.origin, import.meta.env.VITE_ARCADE_SERVICE);
@@ -41,7 +42,8 @@ export function runRow(run, who = "") {
 export const rows = list => `<div class="rows">${list.join("")}</div>`;
 export const empty = (title, text, button = "") => `<div class="empty"><div><b>${title}</b><p>${text}</p></div>${button}</div>`;
 
-export function openShell({ onAccount, onFriends } = {}) {
+/** places: the page's sections in order, each as [selector, what to mark there]. */
+export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
   const storage = store(), ctl = new AbortController(), { signal } = ctl;
   const favorites = createFavorites(storage), account = createAccount(storage, window, signal);
   markPlace(window, signal);
@@ -273,6 +275,34 @@ export function openShell({ onAccount, onFriends } = {}) {
     }, { rootMargin: "-35% 0px -55%" });
     for (const id of ["activity", "library", "updates", "models"]) spy.observe(document.getElementById(id));
   }
+
+  // ---- Controller ----
+  // The shoulder buttons step through the sections. The bar at the bottom names
+  // the buttons, and the page's styles show it only while a controller is in use.
+  function section(step) {
+    const line = Math.min(innerHeight * .5, 420);
+    const here = places.map(([where, what = "a[href],button"]) => ({ el: app.querySelector(where), what })).filter(p => p.el);
+    const inside = here.findIndex(p => p.el.contains(document.activeElement));
+    const next = here[(inside >= 0 ? inside : here.findLastIndex(p => p.el.getBoundingClientRect().top <= line)) + step];
+    if (!next) return;
+    next.el.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    (next.el.querySelector(next.what) ?? next.el.querySelector("a[href],button"))?.focus({ preventScroll: true, focusVisible: true });
+  }
+  function legend(family) {
+    let bar = $(".pad-legend");
+    if (!bar) {
+      bar = Object.assign(document.createElement("div"), { className: "pad-legend" });
+      bar.setAttribute("aria-hidden", "true");
+      document.body.append(bar);
+    }
+    const key = name => `<kbd>${padBadge(name, family)}</kbd>`;
+    bar.innerHTML = `<span>${key("a")}Select</span><span>${key("b")}Back</span>${places.length ? `<span>${key("lb")}${key("rb")}Sections</span>` : ""}`;
+  }
+  shell.pad = createPadMenu({
+    root: app, signal, onFamily: legend, onTab: section,
+    first: () => $(".hero .bright"),
+    onBack: onBack ?? (() => { if (scrollY > 8) { window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); $(".hero .bright")?.focus({ preventScroll: true, focusVisible: true }); } }),
+  });
 
   shell.start = () => {
     account.onFavorites((list, connected) => { if (favorites.setAccount(connected ? list : null)) paintFavorites(); });

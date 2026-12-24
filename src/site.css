@@ -419,6 +419,21 @@
   .site .stats>div:nth-child(n){border-left:1px solid var(--line)}
   .site .stats>div:nth-child(odd){border-left:0}
 }
+/* Controller. The attribute is there only while one is in use, so a mouse or a
+   finger never sees any of this. The bar stands clear of the phone tabs. */
+.pad-legend{display:none}
+html[data-input-mode=gamepad]{
+  .site :focus,.lightbox :focus,.sheetinner :focus{outline:3px solid var(--acid);outline-offset:4px}
+  .site #account-tile:not(.joined) :focus{outline-color:var(--ink)}
+  .site .make :focus{outline-color:var(--cream-ink)}
+  .site :is(.row,.segments button,.awards,.top nav a):focus{outline-offset:-2px}
+  .site .go:focus{background:var(--acid);color:var(--ink)}
+  .site :is(.game,.model) .tool{opacity:1}
+  .pad-legend{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));z-index:19;display:flex;gap:16px;padding:7px 16px 7px 8px;border:1px solid var(--line);border-radius:99px;background:#16181ce6;backdrop-filter:blur(18px);transform:translateX(-50%);pointer-events:none;font-size:13px;font-weight:620;color:var(--soft);white-space:nowrap}
+  .pad-legend span{display:flex;align-items:center;gap:6px}
+  .pad-legend kbd{display:grid;place-items:center;min-width:26px;height:26px;padding:0 7px;border-radius:99px;background:#ffffff1a;font:680 12px Manrope,system-ui,sans-serif;color:var(--paper)}
+}
+@media(max-width:760px){html[data-input-mode=gamepad] .pad-legend{bottom:calc(82px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }

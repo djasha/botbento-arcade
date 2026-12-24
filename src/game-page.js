@@ -14,7 +14,8 @@ export async function openGame(id) {
   const g = gameOf(id);
   if (!$(".stats")) app.innerHTML = gamePage(g);
   let level = "standard", circle;
-  const shell = openShell({ onAccount: () => mine(), onFriends: data => { circle = data; board(); } });
+  const shell = openShell({ places: [[".hero", ".bright"], ["#screenshots"], ["#board"], ["#updates"], [".parts"], [".rail"]], onBack: () => $(".crumbs a").click(),
+    onAccount: () => mine(), onFriends: data => { circle = data; board(); } });
   const { storage, account, friends } = shell;
   const stat = (name, value, note) => { const el = $(`[data-stat="${name}"]`); el.querySelector("dd").innerHTML = value; if (note) el.querySelector(".note").innerHTML = note; };
 

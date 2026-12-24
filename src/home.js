@@ -15,7 +15,8 @@ const SHOWN = 5;
 export async function openHome() {
   if (!$("#game-rail")) app.innerHTML = homePage((await loadReleases()).external);
   let focus = featured, gameFilter = "all", modelFilter = "all", who = null, circle = null, feed;
-  const shell = openShell({ onAccount: accountTile, onFriends: (data, show) => { circle = data ?? null; if (show) who = "friends"; recent(); } });
+  const shell = openShell({ places: [["#games", ".bright"], ["#activity"], ["#library", ".game-open"], ["#updates"], ["#featured"], ["#models", ".model-open"]],
+    onAccount: accountTile, onFriends: (data, show) => { circle = data ?? null; if (show) who = "friends"; recent(); } });
   const { storage, favorites, account, friends } = shell;
   const mine = () => standing(storage, readHistory(storage));
 
