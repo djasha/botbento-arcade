@@ -148,6 +148,8 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
   let keys, reverse, dx = 0, dy = 0, tx = 0, tz = 0, taps = 0, slot = -1, gun = 0, streak = -1;
   let padId, pad, family = initialFamily??"pad", mask = 0, stick, drag, root, ring, nub, blurred = false, disposed = false;
   const locked = () => doc.pointerLockElement === element;
+  let captureDenied = false, practicedDrag = false;
+  const dragAim = () => captureDenied || !element.requestPointerLock;
   function listen(node, type, fn) {
     node.addEventListener(type, fn, { passive: false });
     off.push(() => node.removeEventListener(type, fn));
@@ -199,7 +201,7 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
   }
   function clear() {
     for (const source of held.keys()) press(source, null, false);
-    fingers.clear(); stick = drag = undefined;
+    fingers.clear(); stick = drag = aimDrag = undefined;
     if (ring) ring.hidden = true;
     vehicle=0; inspect=false; resetPad(); blocked=0;
     dx = dy = tx = tz = taps = mask = toggled = 0; slot = streak = -1;
@@ -234,7 +236,7 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
   listen(win, "focus", () => { blurred = false; });
   listen(doc, "visibilitychange", () => { if (doc.hidden) clear(); });
   // The first moves after a lock, and rare driver glitches, carry a huge jump.
-  let lockedAt = 0;
+  let lockedAt = 0, aimDrag;
   listen(doc, "pointerlockchange", () => {
     if (!locked()) { clear(); return; } lockedAt = performance.now();
     // In full screen, Ctrl+W and its kin stay in the game: crouching must not close the tab.
@@ -244,9 +246,28 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
   listen(element, "mousedown", e => {
     if (e.sourceCapabilities?.firesTouchEvents) return;
     if (e.button === 1) e.preventDefault();
-    active("kbm", true); press("Mouse" + e.button, reverse["Mouse" + e.button], true);
+    active("kbm", true);
+    // The click that gives the canvas mouse aim must not also fire a weapon.
+    if (e.button === 0 && !locked() && !dragAim()) return;
+    if (e.button === 2 && dragAim() && !locked() && !blurred) aimDrag = { x: e.clientX, y: e.clientY };
+    press("Mouse" + e.button, reverse["Mouse" + e.button], true);
   });
-  listen(win, "mouseup", e => press("Mouse" + e.button, null, false));
+  listen(win, "mouseup", e => {
+    if (e.button === 2) aimDrag = undefined;
+    press("Mouse" + e.button, null, false);
+  });
+  // With capture unavailable, only an ordinary right-button drag over the canvas moves the view.
+  listen(element, "mousemove", e => {
+    if (!aimDrag || locked() || blurred) return;
+    if (!(e.buttons & 2)) { aimDrag = undefined; return; }
+    // Embedded Chromium can report zero movement even while the cursor travels.
+    const x = e.clientX - aimDrag.x, y = e.clientY - aimDrag.y;
+    aimDrag.x = e.clientX; aimDrag.y = e.clientY;
+    const distance = Math.abs(x) + Math.abs(y);
+    if (!(distance > 0 && distance <= 600)) return;
+    practicedDrag = true;
+    dx -= x; dy -= y;
+  });
   listen(doc, "mousemove", e => {
     if (!locked() || performance.now() - lockedAt < 70 || Math.abs(e.movementX) + Math.abs(e.movementY) > 600) return;
     if (Math.abs(e.movementX) + Math.abs(e.movementY) > 1) active("kbm",true);
@@ -258,10 +279,24 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
     const now=performance.now(); if (now-wheelAt<75) return; wheelAt=now;
     select((gun+(e.deltaY>0?1:2))%3);
   });
+  let rawMouse = true;
   async function lock() {
-    if (disposed || locked() || !element.requestPointerLock) return locked();
-    try { await element.requestPointerLock({ unadjustedMovement: true }); }
-    catch { try { if (!disposed) await element.requestPointerLock(); } catch { return false; } }
+    if (disposed || locked() || dragAim()) return locked();
+    // Loading a map can outlast the browser's activation from Play. Wait for a canvas click.
+    if (!lockedAt && win.navigator?.userActivation?.isActive === false) return false;
+    try {
+      if (rawMouse) {
+        try { await element.requestPointerLock({ unadjustedMovement: true }); }
+        catch (error) {
+          if (disposed || error?.name === "NotAllowedError" || error?.name === "SecurityError") throw error;
+          rawMouse = false;
+          await element.requestPointerLock();
+        }
+      } else await element.requestPointerLock();
+    } catch {
+      captureDenied = true;
+      return false;
+    }
     if (disposed && locked()) doc.exitPointerLock();
     return locked();
   }
@@ -518,7 +553,7 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
     if (!settings.vibration || device!=="gamepad") return;
     try { pad?.vibrationActuator?.playEffect("dual-rumble", { strongMagnitude: strong, weakMagnitude: weak, duration: ms })?.catch(() => {}); } catch {}
   }
-  return { get device() { return device; }, get family() { return family; }, suppressHeld, active, get locked() { return locked(); }, sample, spawn, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
+  return { get device() { return device; }, get family() { return family; }, suppressHeld, active, get locked() { return locked(); }, get dragAim() { return dragAim(); }, get showAimHint() { return !practicedDrag && !locked(); }, sample, spawn, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
     dispose() { disposed = true; unlock(); for (const fn of off.splice(0)) fn(); } };
 }
 

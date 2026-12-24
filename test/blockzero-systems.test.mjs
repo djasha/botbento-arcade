@@ -34,6 +34,57 @@ test("radial deadzone, signed curve, limited assist, allowlisted bindings", () =
   assert.deepEqual(cleanKeys({ jump: "KeyK", crouch: "<x>", bad: "A" }), { jump: "KeyK" });
   assert.equal(bindings.jump, "Space");
 });
+test("after a slow map load, click to aim without firing or repeating a denied request", async () => {
+  const { input, element, doc, win } = inputFixture({});
+  const activation = win.navigator.userActivation = { isActive: false };
+  const requests = [];
+  element.requestPointerLock = async opts => {
+    requests.push(Boolean(opts));
+    if (opts) throw new DOMException("Raw movement unavailable", "NotSupportedError");
+    doc.pointerLockElement = element;
+  };
+  doc.exitPointerLock = () => { doc.pointerLockElement = null; };
+  assert.equal(await input.lock(), false);
+  assert.deepEqual(requests, []);
+  activation.isActive = true;
+  element.send("mousedown", { button: 0 });
+  assert.equal(input.sample(.016).buttons & 1, 0);
+  win.send("mouseup", { button: 0 });
+  assert.ok(await input.lock());
+  assert.deepEqual(requests, [true, false]);
+  element.send("mousedown", { button: 0 });
+  assert.equal(input.sample(.016).buttons & 1, 1);
+  win.send("mouseup", { button: 0 });
+  input.unlock();
+  assert.ok(await input.lock());
+  assert.deepEqual(requests, [true, false, false]);
+  input.dispose();
+
+  const denied = inputFixture({});
+  let count = 0;
+  denied.element.requestPointerLock = async () => { count++; throw new DOMException("Permission denied", "NotAllowedError"); };
+  assert.equal(await denied.input.lock(), false);
+  assert.equal(denied.input.dragAim, true);
+  assert.equal(denied.input.showAimHint, true);
+  assert.equal(await denied.input.lock(), false);
+  assert.equal(count, 1);
+  const drag = { buttons: 2, clientX: 124, clientY: 86, movementX: 0, movementY: 0 };
+  denied.element.send("mousemove", drag);
+  assert.equal(denied.input.sample(.016).look[0], 0);
+  denied.element.send("mousedown", { button: 2, clientX: 100, clientY: 100 });
+  denied.doc.send("mousemove", drag);
+  assert.equal(denied.input.sample(.016).look[0], 0);
+  denied.element.send("mousemove", drag);
+  const look = denied.input.sample(.016).look;
+  assert.ok(look[0] < 0 && look[1] > 0);
+  assert.equal(denied.input.showAimHint, false);
+  denied.win.send("mouseup", { button: 2 });
+  denied.element.send("mousemove", drag);
+  assert.equal(denied.input.sample(.016).look[0], 0);
+  denied.element.send("mousedown", { button: 0 });
+  assert.equal(denied.input.sample(.016).buttons & 1, 1);
+  denied.input.dispose();
+});
 test("keyboard, pointer fallback, edge latching, wheel, labels and blur", async () => {
   const { input, element, doc, win, actions, root } = inputFixture({ keys: { reload: "KeyH" } });
   element.requestPointerLock = async opts => { if (opts) throw Error("unsupported"); doc.pointerLockElement = element; };

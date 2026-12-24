@@ -119,18 +119,19 @@ export async function loadMapArt(id, manifest) {
   art ??= artPack("./blockzero/");
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
   const ownSky = id==="spiredistrict" || manifest.detail;
-  const [scene, lightmap, dome, probe, props, vehicles, shade] = await Promise.all([
+  const [scene, lightmap, dome, probe, props, vehicles, quadra, shade] = await Promise.all([
     glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
     // World lighting can use the scene if the optional reflection probe
     // fails to load. Keep geometry and the prop atlas required.
     hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))).catch(() => null) : null, atlas(id,id),
     pads[id] || manifest.vehicles ? atlas(id,"vehicles").catch(()=>null) : null,
+    pads[id]?.some(p=>p[4]==="quadra") ? atlas(id,"quadra").catch(()=>null) : null,
     manifest.files.shade ? picture(at+manifest.files.shade,false,false) : null,
   ]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   // These closures only start fetching when the first playable frame is submitted.
   const dressing = {};
-  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade, vehicles, dressing,
+  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade, vehicles, quadra, dressing,
     loadDressing: async name => dressing[name] ??= await atlas(id,name),
     scenery: id==="testsite" || manifest.detail ? () => atlas(id,id+"-detail") : null,
     clouds: ownSky ? null : () => picture("tex/"+id+"-clouds.webp",true),

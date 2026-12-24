@@ -124,7 +124,7 @@ test("squad UAV, heading, vehicles and shrinking safe zone reach the same radar 
   const v=feed.view,r=v.radar;
   assert.equal(r.zone.r,18);
   assert.equal(r.side,p.team);
-  assert.equal(r.vehicles.length,3);
+  assert.equal(r.vehicles.length,4);
   assert.equal(r.yaw,.42);
   assert.equal(r.allies[0].yaw,1.25);
   assert.equal(v.uav,12);
