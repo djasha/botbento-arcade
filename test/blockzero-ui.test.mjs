@@ -42,7 +42,9 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     lobby.open("home"); click("cycle:mode"); click("play");
     check(play.mode==="ffa"&&play.map==="a"&&!get("img"),"home selection");
     check(get("nav .connection").dataset.do==="connect:nav","guest goes straight to BotBento");
+    lobby.update({status:"Confirm account connection in BotBento…"});
     lobby.update({user:{handle:"test-player",displayName:"Test player"}});
+    check(!get("[role=status]").textContent,"host confirmation clears on connect");
     {
       // The operator's drag area can extend behind the account control in short windows.
       const button=get("nav .connection"), box=button.getBoundingClientRect(), hero=get(".champion");

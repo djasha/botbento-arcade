@@ -1,3 +1,4 @@
+import { CONNECT_CONFIRM } from "../../account.js";
 import { inviteFpsChat } from "../../invite.js";
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
@@ -678,7 +679,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function fade() {
     clearTimeout(toastTimer);
-    if (passing.test(state.status||"")) toastTimer=setTimeout(()=>status(""),4500);
+    if (state.status===CONNECT_CONFIRM || passing.test(state.status||"")) toastTimer=setTimeout(()=>status(""),4500);
   }
   function status(text) {
     state.status=text; fade();
@@ -956,6 +957,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     screen=null; selector=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview(); muster();
   }
   function update(patch) {
+    // The app handles consent over the game. Retire only its prompt on return, even
+    // if the host returns a guest or the same profile after a cancelled switch.
+    if("user" in patch && state.status===CONNECT_CONFIRM) status("");
     if(patch.profile) profile=patch.profile;
     if("user" in patch && patch.user?.handle!==state.user?.handle) {clearSignIn();inspected=null;state.syncedAt=null;}
     if(patch.maps) maps=patch.maps;
