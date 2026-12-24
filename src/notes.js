@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "BR & Resurgence sky-drop, pre-game warmup and tactical voice announcer", "Added an 8-second pre-game combat warmup, high-altitude sky-drop with grav-chute steering, 4.5-second drop shield on air redeploys, 5-stage storm pacing, a tactical voice announcer and snappier movement/aim assist."),
     n("2026-12-24", "Sculpted cyber vehicles, photoreal weapons and scanned PBR surfaces", "Replaced vehicles with a sculpted Cyber-Interceptor and Cyber-Valkyrie gunship, fixed real weapon/skin streaming in spectator and killcam views, added ambient citizens across city maps, upgraded all 18 weapons with battle-worn micro-metal PBR, sharper holo reticles and glowing tritium iron sights, and added scanned concrete/brick deep-normal PBR with golden-hour sun-scatter bloom."),
     n("2026-12-24", "Verdant Nexus — 560×560m Cyberpunk City & Forest BR Mega-Map", "Added Block Zero's twelfth and largest arena: 9.5× the area of Neo Rebirth with downtown cyberpunk skyscrapers, 11 enterable multi-story buildings, geodesic Bio-Domes, Solar Harbor, pine forest ridges and 128 sky-drop zones."),
     n("2026-12-24", "Kestrel-77 rail marksman, Pulse-99 LMG and four prestige finishes", "Added the Kestrel-77 16-round rail marksman rifle, the Pulse-99 65-round drum LMG, and four 1024px prestige finishes: Verdant Cyber, Solar Chrome, Sakura Neon and Al-Quds Gold."),

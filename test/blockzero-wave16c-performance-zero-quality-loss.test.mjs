@@ -120,7 +120,7 @@ function round(players, seconds) {
 }
 
 for (const players of [48, 100]) test(players + "-player Resurgence on Neo Rebirth poses its operators in a fraction of the time with the same picture", t => {
-  const { cost, near, far, stat, theatre, scene } = round(players, 17);
+  const { cost, near, far, stat, theatre, scene } = round(players, 24);
   const full = median(cost.full), tuned = median(cost.tuned), rest = median(cost.feed) + median(cost.fx), pick = (l, f) => l[Math.floor(l.length * f)] ?? 0;
   t.diagnostic(`${players} players: operators ${full.toFixed(3)} -> ${tuned.toFixed(3)} ms per frame (${(full / tuned).toFixed(1)}x), feed + effects ${rest.toFixed(3)} ms`);
   t.diagnostic(`picture at 1080p: <=${CROWDED} m p99 ${pick(near, .99).toFixed(4)} px of ${near.length}; farther p50 ${pick(far, .5).toFixed(2)}, p95 ${pick(far, .95).toFixed(2)} px of ${far.length}; ${stat.skipped} bodies outside the view were skipped`);

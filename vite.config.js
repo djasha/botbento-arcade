@@ -27,7 +27,7 @@ export default defineConfig({
             { name: "blockzero-world", includeDependenciesRecursively: false,
               test: /blockzero[\\/](?:world|dressing|skyline|flags|vehicle-mesh|assets|arms|arm-motion|ordnance|finishes|hands|icons|civilians)\.js$/ },
             { name: "blockzero-audio", includeDependenciesRecursively: false,
-              test: /blockzero[\\/](?:audio|sfx-bank|sfx-space)\.js$/ },
+              test: /blockzero[\\/](?:audio|sfx-bank|sfx-space|announcer)\.js$/ },
           ],
         },
       },
