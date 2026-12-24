@@ -8,6 +8,8 @@ export const rooftops={
   testsite:[[-14.6,6.45,-1,Math.PI/2],[14.6,6.45,1,-Math.PI/2]],
   depot:[[-5,5.65,-19.8,0],[5,5.65,19.8,Math.PI]],
   spiredistrict:[[-7.64,3.8,0,Math.PI/2],[7.64,3.8,0,-Math.PI/2]],
+  canyonoutpost:[[-31,11.28,9,Math.PI/2],[31,11.28,-9,-Math.PI/2]],
+  coastalmeridian:[[-12,12.56,-14.5,0],[12,12.56,-14.5,0]],
   skydeck:[[-14,6.25,-1.9,0],[14,6.25,1.9,Math.PI]],
 };
 export function palestine(group,id,wind,owned) {
@@ -61,8 +63,9 @@ export function palestine(group,id,wind,owned) {
     }`,
   }),"Palestinian flags");
   if(typeof document==="undefined") {signs.forEach(s=>s.dispose());return;}
-  const canvas=document.createElement("canvas");canvas.width=2048;canvas.height=512;
+  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=256;
   const c=canvas.getContext("2d");
+  c.scale(.5,.5);
   c.fillStyle="#101618";c.fillRect(0,0,2048,512);
   for (const y of [40,472]) for(let x=0;x<=2048;x+=64) {
     for(let k=-3;k<=3;k++) {

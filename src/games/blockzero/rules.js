@@ -1,3 +1,5 @@
+import { arenas } from "./maps/catalog.js";
+
 // Shared by setup forms, offline simulation and the directory room policy.
 export const choices = {
   difficulty: ["standard", "off", "beginner", "hardened", "expert"],
@@ -62,7 +64,8 @@ export function readRules(root) {
 }
 
 // Intermission choices are sent as bounded indices, never arbitrary client state.
-export const arenas=["testsite","depot","skydeck","spiredistrict"], playlists=["tdm","ffa","hardpoint","domination","br"];
+export { arenas };
+export const playlists=["tdm","ffa","hardpoint","domination","br"];
 export const BREAK_SECONDS=8, NEXT=14;
 export function nextMatch(map,mode,difficulty) {
   return {map:arenas[(arenas.indexOf(map)+1)%arenas.length],mode,difficulty,swap:false};

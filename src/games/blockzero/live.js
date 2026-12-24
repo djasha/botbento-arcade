@@ -7,7 +7,7 @@ import { matchTools } from "./match-tools.js";
 import { BREAK_SECONDS, nextMatch, inSpawn } from "./rules.js";
 import { TICK, MODES, createMatch, eyeOf, wrap } from "./sim.js";
 import { toRemote, fromRemote } from "./profile.js";
-import { createTally } from "./awards.js";
+import { ACHIEVEMENTS, createTally, earned } from "./awards.js";
 import { cleanLoadout } from "./weapons.js";
 import { createInput, bindings } from "./input.js";
 import { createLobby } from "./lobby.js";
@@ -48,7 +48,18 @@ export function createLive(host) {
   const pretty = code => ({ Mouse0: "LMB", Mouse1: "MMB", Mouse2: "RMB" })[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^(Shift|Control|Alt)(Left|Right)$/, "$1");
   const label = action => input ? input.label(action) : { kind: "key", text: pretty(settings().keys[action] ?? bindings[action] ?? action) };
 
-  let presenceRoom, syncState, syncUser, syncedAt;
+  let presenceRoom, syncState, syncUser, syncedAt, sentAchievements = "";
+  const validAchievements = new Set(ACHIEVEMENTS.map(a => a.id));
+  function publishAchievements(force = false) {
+    const user = host.account;
+    if (!user?.embedded || !user?.isSignedIn?.() || net?.spectate) return;
+    const handle = user.current?.()?.handle || "";
+    const ids = [...new Set([...earned(data.stats), ...(data.achievements ?? [])])].filter(id => validAchievements.has(id)).slice(0, 48);
+    const key = handle + ":" + ids.join(",");
+    if (!force && key === sentAchievements) return;
+    sentAchievements = key;
+    user.sendHostMessage?.({ type: "botbento.arcade.achievements.v1", gameId: "blockzero", ids });
+  }
   function presence(next,room) {
     const account=host.account;
     if (!account?.embedded || !syncUser || account.current()?.handle!==syncUser || syncState!=="Synced") return;
@@ -56,10 +67,11 @@ export function createLive(host) {
     if (message) account.publishPresence?.(message);
   }
   function cloudState(sync,user) {
-    if (syncUser!==user?.handle) { syncedAt=null; presenceRoom=null; }
+    if (syncUser!==user?.handle) { syncedAt=null; presenceRoom=null; sentAchievements=""; }
     syncState=sync; syncUser=user?.handle;
     if (user && sync==="Synced") syncedAt=Date.now();
     lobby?.update({user,sync,syncedAt});
+    if (user) publishAchievements();
     if (state==="lobby") presence("lobby");
     else if (state==="match") presence("playing",presenceRoom);
   }
@@ -241,6 +253,7 @@ export function createLive(host) {
   function finishMatch() { if (match && tally && !end && !net) award(false); dropInput(); net?.close(); net = null; state = "off"; host.playing?.(false); }
   function award(win) {
     const p = me(), xp = Math.round((p?.score ?? 0) + (win ? 500 : 150)), unlocked = profile.award({ stats: tally.stats, xp, win }); tally = null; profile.save?.(); profile.sync?.();
+    publishAchievements(unlocked.length > 0);
     for (const id of unlocked) hud.event({ type: "unlock", achievement: id }); if (unlocked.length) sound?.ui("unlock"); return { xp, unlocked };
   }
   function pick(next) {
@@ -408,7 +421,7 @@ export function createLive(host) {
           const restored=fromRemote(remote,data);
           if (JSON.stringify(restored)===JSON.stringify(data)) return;
           applying = true;
-          try { profile.change(restored); applySettings(); lobby?.update({profile:data}); }
+          try { profile.change(restored); applySettings(); lobby?.update({profile:data}); publishAchievements(); }
           finally { applying = false; }
         },
         onJoin: opts => { browser.hide(); return connect({ ...opts, managed: true, team: selectedTeam }); },

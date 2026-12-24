@@ -445,7 +445,9 @@ export async function run(edition, entry = {mode:"menu"}){
       last=now;
       if(live.playing)stage.adapt(step);
       live.frame(step);
-      stage.draw();
+      // The loading card is DOM-only. Avoid drawing the outgoing lobby or
+      // submitting hidden world frames while the match shaders compile.
+      if (live.state!=="loading") stage.draw();
       schedule();
       return;
     }

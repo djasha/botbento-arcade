@@ -75,7 +75,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     get gun() { return gun; },
     team(team, ffa) { hands.team(tintOf(team, ffa).tint); },
     fire(quiet) { if (!gun) return; const k = gun.arm.kick, j = s.ads * .45; back.v += k[0] * 34 * (1 - j); climb.v += k[1] * 26 * (1 - j * 1.35); s.seed = Math.random() * 6.28; roll.v += (Math.random() - .5) * k[2] * 3.2; side.v += (Math.random() - .5) * .22; s.shot = 0; s.quiet = quiet; },
-    land(force) { dip.v -= Math.min(1.5, force * .11); },
+    land(drop) { dip.v -= Math.min(1.9, Math.sqrt(drop)*.76); },
     jump() { dip.v += .35; },
     /** World positions of the muzzle and ejection port, projected into the world camera's field of view. */
     point(which, out, world) { out.copy(which === "eject" ? ejectW : muzzleW).applyQuaternion(inv.copy(root.quaternion).invert()); const k = Math.tan(world.fov * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360); out.x *= k; out.y *= k; return out.applyQuaternion(root.quaternion).add(world.position); },
@@ -84,14 +84,14 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       const id = view.gun; if (held !== id) { if (gun) gun.root.visible = false; gun = guns.get(id) ?? null; held = id; s.shot = 9; }
       scene.visible = Boolean(gun) && view.visible; if (!scene.visible) return; const to = (key, v, k) => s[key] += (v - s[key]) * (1 - Math.exp(-dt * k));
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
-      to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, 12); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
+      to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, view.slide > 0 ? 16 : 10); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
       const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; to("load", view.reload > 0 && view.shell ? 1 : 0, 13);
       camera.fov = 56 - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
       // The gun stays readable in shade: a soft key from behind the shoulder and a warm edge.
       sun.intensity = .2 + 3.4 * s.shade; sun.target.position.set(.02, -.12, -.42).applyQuaternion(root.quaternion); sun.position.copy(world.sunDir).multiplyScalar(1.5).add(sun.target.position); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); fill.intensity = 1.5 + .6 * (1 - view.indoor); scene.environmentIntensity = (.50 + .26 * (1 - view.indoor)) * (.8 + .2 * s.shade);
       // Walk cycle, breathing and drag behind the view.
-      s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
-      const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
+      s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const motion=view.motion??1, w = motion * clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
+      const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = motion * dip.step(view.grounded ? 0 : .012, dt), ln = motion * lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
       if (view.knife && !view.throwing && !view.mantle) {
         gun.root.visible = flash.visible = beam.visible = grenade.visible = shell.visible = false;
         if (smoke) smoke.visible=false;
@@ -122,7 +122,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       P.x += bx + sx * .10 + rs * .10 * free; P.y += by + dp * free + sy * .07 - rc * .02 * free - s.crouch * .006 * free; P.z += rb * (.75 + .25 * free) + Math.cos(s.step * 2) * .002 * w;
       // Poses that take the gun off target.
       if (sp > .001) { const k = pistol ? .55 : 1; P.x += -.027 * sp + Math.sin(s.step) * .020 * sp; P.y += (pistol ? -.03 : .012) * sp - Math.abs(Math.cos(s.step)) * .015 * sp; P.z += (pistol ? .05 : -.06) * sp; R.y += (.86 * k + Math.sin(s.step) * .05) * sp; R.x += (pistol ? .5 : -.20) * sp; R.z += (.31 + Math.sin(s.step) * .065) * sp; }
-      if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .36 * s.slide * free; R.y += .10 * s.slide * free; }
+      if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .29 * s.slide * free * motion; R.y += .10 * s.slide * free; }
       // Against a wall the gun drops to a low ready. Aiming or firing brings it back up.
       const wall = s.blocked * free * clamp((s.shot - .25) * 4); if (wall > .001) { P.y -= .055 * wall; P.x -= .02 * wall; R.x -= (pistol ? .30 : .26) * wall; R.y += .38 * wall; R.z += .14 * wall; }
       const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); const arc = Math.sin(swap*Math.PI); P.y -= .26 * k; P.x += .03 * k + .042 * arc; P.z += .065 * arc; R.y -= .24 * arc; R.x -= .85 * k; R.z += .42 * k; }

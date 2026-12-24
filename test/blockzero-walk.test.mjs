@@ -6,7 +6,7 @@ import { FpsRoom, maps, movePlayer } from "../worker/fps-room.js";
 import { LiveRoom } from "../worker/fps-live.js";
 import { createPredictor } from "../src/games/blockzero/net.js";
 
-for (const id of ["testsite","depot","skydeck","spiredistrict"]) {
+for (const id of ["testsite","depot","skydeck","spiredistrict","canyonoutpost","coastalmeridian"]) {
   const world=mapWorld(id), {manifest,collision}=world;
   function clear(p,info) {
     assert.ok(Math.abs(p.x)<manifest.size[0]/2-.36 && Math.abs(p.z)<manifest.size[1]/2-.36,info);
@@ -86,7 +86,7 @@ for (const id of ["testsite","depot","skydeck","spiredistrict"]) {
 }
 
 test("elevated rooftop movement stays inside even above low perimeter walls",()=>{
-  for (const id of ["skydeck","spiredistrict"]) {
+  for (const id of ["skydeck","spiredistrict","canyonoutpost","coastalmeridian"]) {
     const {collision,manifest}=mapWorld(id);
     for(const sign of [-1,1]) {
       const p={x:sign*(manifest.size[0]/2-.5),z:0,y:10,grounded:false,vy:0};

@@ -17,6 +17,9 @@ export const ENVIRONMENTS = {
     outdoors: { wet: 2.1, time: 1.4, diffuse: .05, pre: 60, from: 5200, to: 800, taps: [[236, .8, 5000], [318, .45, 4200], [471, .5, 3300], [688, .24, 2300], [930, .12, 1500]] },
     indoors: { wet: 5.5, time: .6, diffuse: .7, pre: 4, from: 11000, to: 3200, taps: [[6, .9, 11000], [12, .7, 10000], [19, .6, 9000], [34, .4, 7000]] } },
 };
+// Reuse the dry mountain reflections and the open metallic dockyard space.
+ENVIRONMENTS.canyonoutpost = ENVIRONMENTS.testsite;
+ENVIRONMENTS.coastalmeridian = { ...ENVIRONMENTS.depot, indoors: ENVIRONMENTS.spiredistrict.indoors };
 const smooth = hz => rate => 1 - Math.exp(-TAU * hz / rate);
 
 /** A stereo impulse response at the context's own rate, as a ConvolverNode needs. */

@@ -1,6 +1,7 @@
 // Deterministic match simulation. One 1/120 s tick moves every combatant, fires
 // weapons, resolves hits and runs the mode rules. Shared by live play, replays,
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
+import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
 import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
 import { matchTerms, inSpawn, primaryAllowed, slotAllowed } from "./rules.js";
@@ -18,8 +19,6 @@ export const STREAKS = [
   { id: "uav", name: "UAV Sweep", need: 3, seconds: 20 }, { id: "overclock", name: "Overclock", need: 5, seconds: 12 }, { id: "orbital", name: "Orbital Strike", need: 7 },
 ];
 export const STAND = 1.82, CROUCH = 1.22, SLIDE = 1.02, GRAVITY = 17, JUMP = 5.7;
-// Forgiveness: a jump still counts this long after an edge or before landing.
-const COYOTE = 0.11, BUFFER = 0.12, SLIDE_TIME = 0.8;
 export const eyeOf = h => h - 0.17;
 const NAMES = ["Vex", "Kira", "Nova", "Apex", "Rex", "Echo", "Talon", "Jade", "Drift", "Yuki", "Ember", "Jet", "Onyx", "Sora", "Flint"];
 // Bots bring the whole arsenal; the order spreads classes over both teams.
@@ -48,9 +47,15 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     emit("mantle", { id: p.id, seconds: p.mantle, height: g.y - p.y, x: g.x, y: g.y, z: g.z }); return true;
   }
   function pull(p, dt) {
-    const g = p.grab; p.mantle = Math.max(0, p.mantle - dt); const k = 1 - p.mantle / p.mantleFor, ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rise = ease(k / .68), over = ease((k - .41) / .59);
+    const g = p.grab;
+    p.mantle = Math.max(0, p.mantle - dt);
+    const k = 1 - p.mantle / p.mantleFor;
+    // Zero acceleration at both ends of the pull. Reach the sill before
+    // transferring weight forward, and ease the stance down with the lift.
+    const ease = x => { const t=clamp(x,0,1); return t*t*t*(10+t*(6*t-15)); };
+    const rise = ease(k/.76), over = ease((k-.34)/.66);
     p.y = g.y + (g.ty - g.y) * rise; p.x = g.x + (g.tx - g.x) * over; p.z = g.z + (g.tz - g.z) * over;
-    p.height = settle(p.height, Math.min(CROUCH, g.room - 0.02), dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
+    p.height = settle(p.height, Math.min(STAND-(STAND-CROUCH)*rise, g.room - 0.02), dt); p.crouch = true; p.ads = 0; p.speed = 0; p.landed = 0;
     if (p.mantle > 0) return;
     const exit = g.ty - g.y < 1.35 ? 4.1 : 2.6;
     p.vx = g.dx * exit; p.vz = g.dz * exit; p.y = g.ty; p.height = Math.min(p.height, g.room - 0.02); p.grounded = col.ground(p.x, p.y, p.z, 0.24, 0.05) > p.y - 0.05;
@@ -79,15 +84,15 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     p.slideWait = Math.max(0, p.slideWait - dt);
     // Crouch at speed to slide. Pressed in the air, it slides on touchdown.
     p.glide = pressed ? 0.28 : Math.max(0, p.glide - dt);
-    if (p.glide > 0 && down && p.speed > WALK * 0.98 && p.grounded && p.slideWait <= 0 && l > 0.4) {
-      p.glide = 0; p.slide = SLIDE_TIME; p.slideWait = 1.05; const k = Math.max(10.2, Math.min(11, p.speed + 2)) / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
+    if (p.glide > 0 && down && p.speed > WALK * 1.06 && p.grounded && p.slideWait <= 0 && l > 0.4) {
+      p.glide = 0; p.slide = SLIDE_TIME; p.slideWait = SLIDE_COOLDOWN; const k = Math.max(10.55, Math.min(11.25, p.speed + 2.8)) / Math.max(1, Math.hypot(p.vx, p.vz)); p.vx *= k; p.vz *= k; emit("slide", { id: p.id });
     }
     const boost = (p.overclock > 0 ? 1.16 : 1) * s.move;
     if (p.slide > 0) {
       p.slide -= dt;
       // A strong initial glide, then increasing drag. Steering turns the velocity
       // without adding energy when the player turns the camera.
-      const phase = 1 - p.slide / SLIDE_TIME, k = Math.exp(-(.42 + 2.7 * phase * phase) * dt);
+      const phase = 1 - p.slide / SLIDE_TIME, k = slideDrag(phase,dt);
       const angle = mx * (.74 + .47 * phase) * dt, cos = Math.cos(angle), sin = Math.sin(angle);
       const x = p.vx*cos - p.vz*sin;
       p.vz = (p.vz*cos + p.vx*sin)*k; p.vx = x*k;
@@ -101,19 +106,23 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     if (p.slide <= 0) {
       const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
       const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, reversing = tx*p.vx + tz*p.vz < 0;
-      const carry = !reversing && p.speed > top ? clamp((p.slideWait - .28) * 2, 0, 1) : 0;
-      const rate = (p.grounded ? reversing ? 103 : l > .05 ? 74 : 66 : 19 - carry * 16) * dt;
-      const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz); if (d <= rate) { p.vx = tx; p.vz = tz; } else { p.vx += dx / d * rate; p.vz += dz / d * rate; }
+      if (!p.grounded) steerAir(p,tx,tz,dt,p.slideWait>0);
+      else {
+        const rate = (reversing ? 103 : l > .05 ? 74 : 66)*dt;
+        const dx=tx-p.vx, dz=tz-p.vz, d=Math.hypot(dx,dz);
+        if (d<=rate) { p.vx=tx; p.vz=tz; }
+        else { p.vx+=dx/d*rate; p.vz+=dz/d*rate; }
+      }
     }
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
     // A jump pressed just before landing or just after an edge still counts.
     p.air = p.grounded ? 0 : p.air + dt; p.leap = b & BTN.jump && !p.hop ? BUFFER : Math.max(0, p.leap - dt);
     const hop = p.leap > 0, stands = p.grounded || p.air < COYOTE && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
-    if (hop && stands || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump) {
+    if (!p.slide && (hop && stands || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump)) {
       const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
       if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; return; }
     }
-    if (hop && stands && p.height > CROUCH - 0.1 - (p.slide > 0 ? 1 : 0)) {
+    if (hop && stands && (p.slide>0 || p.height>CROUCH-.1)) {
       if (p.slide > 0) emit("slideEnd", { id: p.id });
       p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
@@ -226,7 +235,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function spawn(p) {
     const s = spawnPoint(p); used.set(s, state.time);
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
-      gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
+      gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
   }

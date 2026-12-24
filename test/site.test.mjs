@@ -141,7 +141,7 @@ test("Block Zero publishes only the map pack assets and credits with clean paths
   const types={glb:"model/gltf-binary",webp:"image/webp",hdr:"application/octet-stream",json:"application/json",md:"text/plain"};
   const base=new URL("../public/blockzero/maps/",import.meta.url);
   const files=["EXTRA_MAPS_CREDITS.md"];
-  for(const map of ["depot","skydeck","spiredistrict"])
+  for(const map of ["depot","skydeck","spiredistrict","canyonoutpost","coastalmeridian"])
     for(const file of await readdir(new URL(map+"/",base))) files.push(map+"/"+file);
   for(const file of files){
     const name="blockzero/maps/"+file;
@@ -161,6 +161,7 @@ test("Block Zero serves typed leaves in known pack layouts only",async()=>{
   for (const [leaf,type] of [
     ["maps/new-map/extra_1.json","application/json"],["maps/other/world.glb","model/gltf-binary"],
     ["weapons/tern-5.glb","model/gltf-binary"],["tex/glass.ktx2","image/ktx2"],
+    ["tex/canyonoutpost-detail.glb","model/gltf-binary"],["tex/coastalmeridian.glb","model/gltf-binary"],
     ["tex/tiles.jpg","image/jpeg"],["night.hdr","application/octet-stream"],["decal.webp","image/webp"],
     ["audio/report.opus","audio/ogg"],["audio/wind.mp3","audio/mpeg"],["decoder.wasm","application/wasm"],
   ]) {

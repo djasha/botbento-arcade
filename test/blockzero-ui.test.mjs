@@ -81,7 +81,8 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     click("reset:all");check(profile.settings.numbers,"settings reset");
     click("page:home");check(preview.gun==="bx14"&&preview.camo==="carbon"&&preview.build.magazine==="extended","hero kit");
     lobby.close();
-    const hud=createHud(root,{label,touch:false});
+    let plan;
+    const hud=createHud(root,{label,touch:false,on:{pick:value=>plan=value}});
     const v={alive:true,hp:85,team:1,me:1,mode:"tdm",time:65,score:[8,9],goal:50,ranking:[{id:1,name:"<img>",team:1,kills:2,deaths:1,assists:0,score:200}],
       weapon:{id:"bx14",mag:23,size:30,reserve:90,name:"BX-14"},other:{id:"m9"},frags:1,streak:1,banked:[0,0,0],tags:[],spread:8,ads:0,onTarget:"ally"};
     hud.show(true); hud.update(v,.01);
@@ -109,6 +110,16 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     v.end={unlocked:["legend"]}; hud.event({type:"end",winner:1}); hud.update(v,.01);
     check(!get(".results").hidden&&get(".results h2").textContent==="Victory"&&!get("img"),"result");
     check(get(".earned").textContent.includes("Gold leaf"),"end reward");
+    v.end={...v.end,editable:true,managed:true,large:true,
+      plan:{map:"coastalmeridian",mode:"tdm",difficulty:"expert",swap:false}};
+    hud.update(v,.2);
+    const choices=root.querySelectorAll(".bz-next .bz-choice");
+    check(choices.length===4 && get("[data-next=map]").hidden,"post-match choices");
+    choices[3].querySelector("button:last-child").click();
+    check(plan.swap && plan.map==="coastalmeridian" && plan.mode==="tdm","swap in a large team game");
+    choices[0].querySelector("button").click();
+    choices[0].querySelectorAll("[role=option]")[4].click();
+    check(plan.map==="canyonoutpost" && plan.mode==="br","large map change");
     hud.dispose(); lobby.dispose(); check(!get(".bz"),"cleanup");
   `;
   const bundle = await build({configFile:false,logLevel:"silent",define:{__ART_VERSION__:'"test"'},plugins:[{
@@ -119,7 +130,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const file=join(dir,"check.html");
     writeFileSync(file,`<!doctype html><body><script>try { ${bundle[0].output[0].code}
       document.body.textContent="PASS"; } catch(e) { document.body.textContent=e.stack; }</script>`);
-    const result=execFileSync(chrome,["--headless","--disable-gpu","--disable-background-networking","--user-data-dir="+dir,"--dump-dom",pathToFileURL(file).href],
+    const result=execFileSync(chrome,["--headless","--window-size=1280,800","--disable-gpu","--disable-background-networking","--user-data-dir="+dir,"--dump-dom",pathToFileURL(file).href],
       {encoding:"utf8",timeout:20000,stdio:["ignore","pipe","pipe"]});
     assert.match(result.slice(-450),/<body>PASS<\/body>/);
   } finally { rmSync(dir,{recursive:true,force:true,maxRetries:3}); }

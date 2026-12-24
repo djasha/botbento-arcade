@@ -7,8 +7,8 @@ import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
 import { testsiteCollision, extraMaps } from "./maps/extra-maps.js";
+import { mapNames as maps, playerCap } from "./maps/catalog.js";
 
-const maps={testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck",spiredistrict:"Spire District"};
 const modes={tdm:"Team Deathmatch",ffa:"Free for All",hardpoint:"Hardpoint",domination:"Domination",br:"Battle Royale"};
 const noop=()=>{};
 const defaults=mergeProfile(null,{});

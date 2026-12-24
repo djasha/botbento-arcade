@@ -26,7 +26,7 @@ export function filter(t) {
   t.minFilter=THREE.LinearMipmapLinearFilter; t.needsUpdate=true;
 }
 export function filterArt(renderer,level) {
-  textureQuality(renderer,...Object.values(pack),level?.scene,level?.vista,level?.props,...(level?.facades ?? []));
+  textureQuality(renderer,...Object.values(pack),level?.scene,level?.props);
 }
 let art, essential;
 const file = path => new URL("blockzero/" + path + "?v=" + __ART_VERSION__, document.baseURI).href;
@@ -82,12 +82,20 @@ export async function loadMapArt(id, manifest) {
   if (!canStream()) return null;
   art ??= artPack("./blockzero/");
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
-  const [scene, lightmap, dome, probe, vista, props, facades, clouds] = await Promise.all([glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
-    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, id==="spiredistrict" ? null : glb("tex/outskirts.glb"),
-    glb("tex/"+id+".glb"), id==="skydeck" ? Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null,
-    id==="spiredistrict" ? picture(at+sky,true) : picture("tex/"+id+"-clouds.webp",true)]);
+  const ownSky = id==="spiredistrict" || manifest.detail;
+  const [scene, lightmap, dome, probe, props, shade] = await Promise.all([
+    glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, glb("tex/"+id+".glb"),
+    manifest.files.shade ? picture(at+manifest.files.shade,false,false) : null,
+  ]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
-  return { id, scene, light: lightmap, sky: dome, hdr: probe, vista, props, facades, clouds };
+  // These closures only start fetching when the first playable frame is submitted.
+  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade,
+    scenery: id==="testsite" || manifest.detail ? () => glb("tex/"+id+"-detail.glb") : null,
+    clouds: ownSky ? null : () => picture("tex/"+id+"-clouds.webp",true),
+    vista: ownSky ? null : () => Promise.all([glb("tex/outskirts.glb"), id==="skydeck" ?
+      Promise.all(["facades","facades-normal","facades-surface"].map((name,i)=>picture("tex/"+name+".webp",!i))) : null]),
+  };
 }
 export const gunModel = id => once("gun:" + id, async () => { const g = await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
 // Stream the separate street atlas only when needed by the lobby, or
