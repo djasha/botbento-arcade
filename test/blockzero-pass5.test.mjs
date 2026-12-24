@@ -26,13 +26,13 @@ test("the two larger arenas append to the wire rotation and accept join and watc
   }
 });
 
-function checkTexture(bytes,seen) {
+function checkTexture(bytes,seen,limit=1024) {
   assert.equal(bytes.toString("ascii",8,12),"WEBP");
   const format=bytes.toString("ascii",12,16);
   assert.ok(format==="VP8 " || format==="VP8X");
   const dimensions=format==="VP8X" ? [24,27].map(i=>bytes.readUIntLE(i,3)+1) :
     [26,28].map(i=>bytes.readUInt16LE(i)&0x3fff);
-  assert.ok(dimensions.every(n=>n>0 && n<=1024),"texture size "+dimensions);
+  assert.ok(dimensions.every(n=>n>0 && n<=limit),"texture size "+dimensions);
   assert.ok(!seen.some(t=>t.equals(bytes)),"duplicate texture in map pack");
   seen.push(bytes);
 }
@@ -44,7 +44,7 @@ for(const map of [canyon,coast]) {
     let bytes=readdirSync(folder).reduce((n,file)=>n+statSync(new URL(file,folder)).size,0);
     assert.ok(bytes<=2_800_000);
     const seen=[];
-    for(const file of ["preview.webp","sky.webp","shade.webp"]) checkTexture(readFileSync(new URL(file,folder)),seen);
+    for(const file of ["preview.webp","sky.webp","shade.webp"]) checkTexture(readFileSync(new URL(file,folder)),seen,file==="sky.webp"?2048:1024);
     for(const file of ["maps/"+map+"/world.glb","tex/"+map+".glb","tex/"+map+"-detail.glb"]) {
       const b=readFileSync(new URL(file,base));
       if(file.startsWith("maps/")) assert.ok(b.length<=2_200_000);
@@ -53,7 +53,10 @@ for(const map of [canyon,coast]) {
       for(const ext of ["EXT_meshopt_compression","EXT_texture_webp"]) assert.ok(gltf.extensionsUsed.includes(ext));
       for(const image of gltf.images) {
         const view=gltf.bufferViews[image.bufferView], start=end+8+(view.byteOffset??0);
-        checkTexture(b.subarray(start,start+view.byteLength),seen);
+        // Only the photographic world tiles use 2K. Retain the original
+        // cap on atlases, signage, packed material channels and normals.
+        const tile=file.startsWith("maps/") && /^(concrete_wall_006|dirty_concrete|gravelly_sand|rock_face_03|rusty_metal_02|rusty_corrugated_iron|asphalt_pit_lane|white_stucco)$/.test(image.name);
+        checkTexture(b.subarray(start,start+view.byteLength),seen,tile?2048:1024);
       }
     }
     assert.ok(bytes<=2_800_000,"complete pack "+bytes);

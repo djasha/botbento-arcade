@@ -379,9 +379,9 @@ function finishSurface(m, key, v, f, industrial, scan) {
 
 // The regional kits already carry tiled material normals and baked contact
 // fields. Work in metres for the aggregate so it doesn't repeat with the UVs.
-const granular = new Set(["wet","road","alloy","brick","pavers","stone","cliff","wall","steel","sand","limestone"]);
+const granular = new Set(["wet","avenue","road","alloy","brick","pavers","stone","cliff","wall","steel","sand","limestone"]);
 function aggregate(f, key, coast = false, mapped = true, scan = null, sun = false) {
-  const road = key==="wet" || coast, metal = key==="steel" || key==="alloy";
+  const road = key==="wet" || key==="avenue" || (key==="road" && coast), metal = key==="steel" || key==="alloy";
   // Rough lime mortar between smoother bricks.
   const joints = scan && key==="brick" && mapped;
   f = "uniform sampler2D uRelief;\n" + (scan ? scanPars(scan) : "") + f.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
@@ -404,6 +404,7 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
         scanOpen*=1.-.5*mortar;
       #endif` : ""}
     ${["stone","wall","brick","limestone"].includes(key) ? `
+      ${coast && key==="wall" ? "surfacePoint.y-=surfacePoint.z < -25.5 ? 6. : 3.;" : ""}
       ${weathered("surfacePoint", "axis", "aggregate.b", "gritSample.b", ".7")}
       float wallBase=(1.-abs(axis.y))*(1.-smoothstep(.06,.64,surfacePoint.y+.14*textureHeight));
       diffuseColor.rgb*=1.-.14*wallBase-.29*(aggregate.a+.5)*detailWeight;
@@ -672,7 +673,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("") + (scan ? "-scan" : "");
+  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("") + (scan ? "-scan" : "") + (m.userData.after === desertTracks ? "-tracks" : "");
   return m;
 }
 
@@ -1047,8 +1048,7 @@ function nightBlocks(manifest, group, owned, rig, wind) {
   }
 }
 
-// The two new latitude/longitude plates reuse Poly Haven CC0 skies from
-// Wreckforge (Belfast Sunset Pure Sky, Neo) and Apex GT (The Sky Is On Fire, Spire).
+// The three street and regional arenas use full-sphere latitude/longitude plates.
 function skyDome(map, sunDir, manifest, clouds) {
   const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
@@ -1406,6 +1406,23 @@ function frostSurface(shader, name) {
       roughnessFactor=mix(roughnessFactor,.89,drift);`);
 }
 
+// Two pairs of worn tracks follow the bridge approaches and the lower
+// gallery. The gravel itself breaks up the shoulders of each tread.
+function desertTracks(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>", `
+    #include <roughnessmap_fragment>
+    vec3 lane=cameraPosition-vViewPosition*mat3(viewMatrix);
+    float turn=smoothstep(17.,31.,abs(lane.x));
+    float centre=lane.y>2.?sign(lane.x)*mix(6.5,8.2,turn):13.*sign(lane.z);
+    float tyre=abs(lane.z-centre+.14*sin(lane.x*.41))-.94;
+    float gravel=texture2D(map,lane.xz*.26).r;
+    float tread=1.-smoothstep(.145,.25,abs(tyre)+.078*(gravel-.5));
+    float chevron=smoothstep(.2,.72,sin(44.*lane.x+abs(tyre)*19.));
+    float mark=tread*mix(.58,1.,chevron)*(1.-smoothstep(12.,38.,length(vViewPosition)));
+    diffuseColor.rgb*=1.-.38*mark;
+    roughnessFactor*=1.-.21*mark;`);
+}
+
 // Light travels down each jet and spreads into the pool below it.
 function fountainSurface(shader) {
   shader.fragmentShader = "uniform float uWind;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
@@ -1462,6 +1479,14 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   if (manifest.night) group.add(new THREE.HemisphereLight(0xd2e6ff, 0xab8cb3, .52));
   const batched = manifest.night || manifest.landscape;
   if (batched && art?.props) art.scene.add(art.props);
+  // Field atlases also contain two world-space meshes. Clone their nodes
+  // so the atlas keeps its local templates and can be reused on a rematch.
+  const mounted = [];
+  if (!batched && art?.props) for (const name of ["streetscape","cloth"]) {
+    const mesh = art.props.getObjectByName(name);
+    if (mesh) mounted.push(mesh.clone());
+  }
+  if (mounted.length) art.scene.add(...mounted);
   const releaseProps = batched ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
   let releaseVista, releaseScenery, releaseFixtures, disposed = false;
   function fixtures(source) {
@@ -1544,7 +1569,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         textureQuality(renderer,source);
         // detailLighting hides the original sun when the cascades take over.
         dressing.push(instanceDressing(group,source,manifest,models,tier==="high" || tier==="ultra",!sun.visible,
-          ["neorebirth","citadelruins","froststation"].includes(manifest.id) && renderer.extensions?.has("WEBGL_multi_draw")));
+          ["neorebirth","citadelruins","froststation","canyonoutpost","coastalmeridian","spiredistrict"].includes(manifest.id) && renderer.extensions?.has("WEBGL_multi_draw")));
         if (sun.visible && sun.castShadow) sun.shadow.needsUpdate=true;
       });
     }
@@ -1575,6 +1600,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
         if (manifest.night) nightMaterial(m, rig, sunUniforms, art, manifest);
         else {
+          if (high && manifest.id === "canyonoutpost" && name === "sand") m.userData.after = desertTracks;
           if (polar && !["far","rock","foliage","sign"].includes(name)) m.userData.after = shader => frostSurface(shader, name);
           if (manifest.id === "citadelruins" && name === "water") m.userData.after = fountainSurface;
           if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
@@ -1586,7 +1612,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           }
           if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
           if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
-          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast: name === "road" && manifest.id === "coastalmeridian", scan: high && Boolean(scanOf(name, kit)) });
+          const coast = (name === "road" || name === "wall") && manifest.id === "coastalmeridian";
+          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast, scan: high && Boolean(scanOf(name, kit)) });
         }
       }
       if (manifest.id === "neorebirth" && name === "ocean") {
@@ -1783,11 +1810,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           o.geometry.dispose();
           for (const t of Object.values(o.material)) if (t?.isTexture) textures.add(t);
           o.material.dispose();
-          if (batched) delete o.material.userData.after;
+          delete o.material.userData.after;
           delete o.material.userData.ready;
           delete o.material.userData.uniforms;
         });
         for (const t of textures) t?.dispose();
+        for (const mesh of mounted) mesh.removeFromParent();
         if (batched) art.props?.removeFromParent();
         art.scene.removeFromParent();
       }

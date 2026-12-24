@@ -157,3 +157,45 @@ export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
 python3 scripts/blockzero/highlands.py
 BZ_WAVE23A_CAPTURE=1 node --test test/blockzero-wave23a-frost-citadel-perf.test.mjs
 ```
+
+## Wave 24A · Canyon Outpost, Coastal Meridian and Spire District
+
+These three editions retain the published terrain, collision, spawns, objectives and routes. The visual exporter reads the original meshes and catalog atlases at `b2495d0`. The [catalog credits](../../../THIRD_PARTY.md) still apply to the retained field equipment, vehicles, buildings, plants and street furniture. The sources below cover the new surface treatments, skies and props and supersede the earlier sky and material selections for these maps.
+
+### Poly Haven materials, models and light
+
+[Poly Haven](https://polyhaven.com/license) publishes these assets under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The primary tiles use 2048 × 2048 colour, 512 × 512 tangent normals and 256 × 256 packed occlusion, roughness and metalness. Smaller samples cover secondary trim and model atlases. The exporter adjusts colour, contrast, normal strength and roughness, blends the gravel and fracture masks, and resizes the results for WebP.
+
+- All three arenas use [Weathered Planks](https://polyhaven.com/a/weathered_planks) by Dimitrios Savva (photography) and Dario Barresi (processing), [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02) by Rob Tuytel and [Cracked Concrete 02](https://polyhaven.com/a/cracked_concrete_02) by Charlotte Baglioni. The awnings and animated flags share [Rough Linen](https://polyhaven.com/a/rough_linen) by colormass (photography) and Rico Cilliers (processing).
+- Canyon Outpost and Coastal Meridian use [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) by Charlotte Baglioni (photography) and Dario Barresi (processing), [Dirty Concrete](https://polyhaven.com/a/dirty_concrete) by Rob Tuytel and [Rusty Corrugated Iron](https://polyhaven.com/a/rusty_corrugated_iron) by Charlotte Baglioni. [Gravelly Sand](https://polyhaven.com/a/gravelly_sand) and [Sandy Gravel 02](https://polyhaven.com/a/sandy_gravel_02) are by Dario Barresi. [Cliff Side](https://polyhaven.com/a/cliff_side) is by James Ray Cock and Dario Barresi (photography) and Jenelle van Heerden (processing). Canyon also uses [Rock Face 03](https://polyhaven.com/a/rock_face_03) by Dario Barresi (photography) and Rico Cilliers (processing).
+- Coastal Meridian and Spire District use [Asphalt Pit Lane](https://polyhaven.com/a/asphalt_pit_lane) by Dimitrios Savva and [White Stucco](https://polyhaven.com/a/white_stucco) by Amal Kumar. Spire also uses [Red Brick 03](https://polyhaven.com/a/red_brick_03) by Rob Tuytel and [Concrete Pavers 02](https://polyhaven.com/a/concrete_pavers_02) by Amal Kumar.
+- The bunker and harbor stacks combine [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01) by James Ray Cock and [Barrel 03](https://polyhaven.com/a/barrel_03) by Serhii Khromov. The bunker kit also includes [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) by Amal Kumar.
+- Canyon uses [Goegap](https://polyhaven.com/a/goegap) by Greg Zaal. Coastal uses [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal (original) and Jarod Guest (sky edits). Spire uses [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal (photography) and Jarod Guest (processing). Each panorama is aligned to the existing sun, tinted and converted to a 2048 × 1024 display sky and a 256 × 128 linear HDR reflection probe.
+
+Spire's five tower photographs are [Facade021A](https://ambientcg.com/a/Facade021A), [Facade022A](https://ambientcg.com/a/Facade022A), [Facade023A](https://ambientcg.com/a/Facade023A), [Facade024A](https://ambientcg.com/a/Facade024A) and [Facade025A](https://ambientcg.com/a/Facade025A) by Lennart Demes, published under [ambientCG's CC0 license](https://docs.ambientcg.com/license/). The exporter derives window and masonry masks from their luminance. Original station signs and storefront lettering use DejaVu Sans Bold.
+
+### Artist models
+
+The following Sketchfab models come from the Objaverse archive under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). The source links include the individual model IDs. The GLB nodes also retain the source, creator and license.
+
+| Model | Artist | Adaptation |
+| --- | --- | --- |
+| [Sandbags](https://sketchfab.com/3d-models/sandbags-8cda4370170746d393aa311a7c080c50) | [Evan](https://sketchfab.com/Evanz) | Canyon's existing simplified sandbag mesh now uses resampled original normals and roughness in the field atlas. |
+| [noodle box vending machine](https://sketchfab.com/3d-models/noodle-box-vending-machine-3f1e626ed7374579ac6aa51b37a26eae) | [thekillinggmoon](https://sketchfab.com/denizkarincaoglu) | Selected dispenser parts with illuminated fronts inset into the Spire arcades. |
+| [Dumpster (CyberPunk) Game Assets](https://sketchfab.com/3d-models/dumpster-cyberpunk-game-assets-b0d0304c927b450d904163fa43978519) | [EXHALE](https://sketchfab.com/design.ruben) | Reduced and resized street bins along the Spire service walls. |
+| [Traffic Lights (Street Assets Vol. 02)](https://sketchfab.com/3d-models/traffic-lights-street-assets-vol-02-ab3efdd259a54d4aba5f878eacbe3f20) | [Alt](https://sketchfab.com/whisper.alt), concept by Won Jun Tae | Signal heads and arms suspended from custom brackets above the avenue. |
+
+The exporter simplifies and fits the selected models to the architecture, rescales their UVs and batches them into one indexed `streetscape` mesh per map with colour, normal and packed material atlases. Spire also uses an emissive atlas.
+
+### Rebuilding the three arenas
+
+Use the [CPU build dependencies](#rebuilding-the-art-on-cpu) and a checkout with `b2495d0` available in its Git history. The optional capture step uses Playwright and Chromium with SwiftShader to regenerate the cards and six full-HD views.
+
+```sh
+export TMPDIR="$HOME/.cache/botbento-scratch/wave24a"
+mkdir -p "$TMPDIR"
+export LIBGL_ALWAYS_SOFTWARE=1 CUDA_VISIBLE_DEVICES=""
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
+python3 scripts/blockzero/frontiers.py
+BZ_WAVE24A_CAPTURE=1 node --test test/blockzero-wave24a-canyon-coastal-spire.test.mjs
+```
