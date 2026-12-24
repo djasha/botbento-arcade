@@ -16,6 +16,15 @@ const meta=(await import('/src/games/'+id+'/meta.js')).meta;
 const game=mod.createGame({...stage,seed:721,options:{accent:meta.accent,difficulty:params.get('level')||'standard'},reducedMotion:false,sound:()=>{},finish:event=>{ended=event}});
 const info=()=>{stage.draw();result.draw={...stage.renderer.info.render};result.state=game.inspect?.();result.status=game.status();result.end=ended;};
 result.advance=(frames,input={})=>{for(let i=0;i<frames&&!ended;i++){game.update(1/60,{x:0,y:0,action:false,alt:false,pressed:false,altPressed:false,...input});game.render(1/60,'play')}info()};
+// Plays a full run with the built-in pace bot and keeps a picture at each share of the way.
+result.tour=async(marks,quality=.92)=>{
+ const [{createSimulation},{driver},{createReplay}]=await Promise.all([import('/src/verify-run.js'),import('/src/rival.js'),import('/src/replay.js')]);
+ const level=params.get('level')||'standard',play=(each)=>{const log=createReplay(id,level);let end=false;const sim=createSimulation(log,()=>end=true),bot=driver(log,sim);let i=0;for(;!end&&i<36000;i++){const input=bot(i);sim.update(1/60,input);if(each?.(input,i)===false)break}return i};
+ const total=play(),stops=marks.map(m=>Math.round(m*total)),shots=[];
+ game.reset();ended=false;
+ play((input,i)=>{game.update(1/60,input);game.render(1/60,'play');const near=stops.find(s=>i<=s&&s-i<40);if(near!==undefined&&i%2===0)stage.draw();if(stops.includes(i)){stage.draw();shots.push(canvas.toDataURL('image/webp',quality))}return !ended});
+ return {total,shots,score:game.status().score};
+};
 result.frame=(time=1)=>{game.reset();ended=false;for(let i=0;i<time*60;i++)game.render(1/60,'ready');game.render(0,'ready');info()};
 result.image=(format='image/webp',q=.93)=>{stage.draw();return canvas.toDataURL(format,q)};
 result.frame(Number(params.get('time')??1));

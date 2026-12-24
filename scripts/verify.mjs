@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 import { artGames, serveSite, siteOrigin } from "../worker/site.js";
+import { shots } from "../src/shots.js";
 import {
   checkPublicText, collectSources, createManifest, digest, exportAsset,
   ids, inspectGlb, projectURL, root,
@@ -54,7 +55,9 @@ export function verifyApp(files) {
     const data = files.get(name);
     assert(data?.length, "Missing release resource: " + name);
     visited.add(name);
-    const src = new URL(name, base);
+    // The game pages sit one folder down and set their base to the root.
+    const root = name.endsWith(".html") && /<base href="([^"]+)">/.exec(data.toString("utf8"))?.[1];
+    const src = new URL(root || "", new URL(name, base));
     function follow(ref) {
       if (!ref || ref.startsWith("#") || ref.startsWith("data:")) return;
       visit(localPath(ref, src));
@@ -88,7 +91,7 @@ export function verifyApp(files) {
   visit("index.html");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
   const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
-  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length+1+previews.length);
+  assert.equal(sitemap?.match(/<loc>/g)?.length,ids.length*2+1+previews.length);
   for (const project of previews) {
     const file = "showcase-" + project.id + ".html";
     visit(file);
@@ -117,6 +120,14 @@ export function verifyApp(files) {
     assert(page.includes('rel="canonical" href="'+info.url+'"') && page.includes('<h1>'+info.name+'</h1>'));
     assert.equal(page.match(/property="og:title"/g)?.length,1);
     assert(page.includes('property="og:image" content="'+info.image+'"'));
+    const about = "games/"+id+".html";
+    visit(about);
+    const story=files.get(about).toString("utf8");
+    const facts=JSON.parse(story.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+    assert(facts.url.endsWith("/games/"+id) && sitemap.includes("<loc>"+facts.url+"</loc>") && llms.includes(facts.url));
+    assert(story.includes('rel="canonical" href="'+facts.url+'"') && story.includes("<h1>"+info.name+"</h1>") && story.includes('href="./'+id+'.html"'));
+    assert.equal(facts.screenshot.length, shots[id].length);
+    assert(files.get("index.html").includes('href="./games/'+id+'"'), "The home page does not link "+id);
   }
   assert(scripts.length, "No browser bundle reachable from index.html");
   for (const id of ids) assert(scripts.some(js => js.includes(id)), "Missing game in browser bundle: " + id);
@@ -128,7 +139,8 @@ export function verifyApp(files) {
 export async function verifyServed(files) {
   const games = new Set(ids);
   for (const [name, bytes] of files) {
-    const result = await serveSite(new Request(siteOrigin + "/" + name), games,
+    // The public address of a game's page has no ending.
+    const result = await serveSite(new Request(siteOrigin + "/" + name.replace(/^(games\/[a-z]+)\.html$/, "$1")), games,
       async () => new Response(bytes, { headers: { "content-type": name.endsWith(".html") ? "text/html" : "application/octet-stream" } }));
     assert.equal(result.status, 200, "The Worker does not serve " + name);
     if (name.endsWith(".webp")) {
@@ -195,6 +207,8 @@ async function verify() {
     assert(output("covers/card/" + id + ".webp").equals(inputs["public/covers/card/" + id + ".webp"]), "Stale card cover: " + id);
     const compactCover = output("covers/compact/" + id + ".webp");
     assert(compactCover.length > 30 && compactCover.toString("ascii", 0, 4) === "RIFF" && compactCover.toString("ascii", 8, 12) === "WEBP", "Invalid compact cover: " + id);
+    for (const { small, large } of shots[id]) for (const path of [small, large])
+      assert(output(path.slice(2)).equals(inputs["public/" + path.slice(2)]), "Stale screenshot: " + path);
     const preview = output(localPath(asset.preview, mount));
     assert(preview.equals(inputs["public/covers/" + id + "-model.webp"]) && !preview.equals(cover), "Stale model image: " + id);
     const bytes = output(localPath(asset.url, mount));
@@ -219,7 +233,7 @@ async function verify() {
     }
   }
   for (const name of files.keys()) {
-    if (/^(?:artifacts|covers|sources|models|offline|releases)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
+    if (/^(?:artifacts|covers|shots|sources|models|offline|releases)\//.test(name)) assert(products.has(name), "Unexpected public download: " + name);
   }
   console.log("Verified", resources, "web resources,", ids.length, "play links and GLBs,",
     Object.keys(inputs).length, "source files and their checksums.");

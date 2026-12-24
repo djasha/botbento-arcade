@@ -8,11 +8,16 @@ import {recordBook} from './records.js';
 import {HINT,UNDO} from './replay.js';
 import {get,save,safeStore,readCode,publicLink,download} from './portable.js';
 import {designSession,undoLimit} from './design.js';
+import {playClock} from '../history.js';
 
 const script=document.currentScript;
 const store=safeStore();
 const audio=chimes();
 const records=script.dataset.puzzle ? recordBook(store,"","") : recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
+// Minutes count while tiles turn, and stop after a minute without a move.
+const clock=script.dataset.puzzle?null:playClock((()=>{try{return localStorage}catch{return null}})(),'lantern');
+let idle,counted=false;
+function moved(){clock?.active(true);clearTimeout(idle);idle=setTimeout(()=>clock?.active(false),60000)}
 const requested=script.dataset.puzzle||new URLSearchParams(location.search).get('lantern');
 const initial=decode(requested)||opening;
 const home='https://arcade.botbento.com/';
@@ -140,12 +145,16 @@ function rotate(i,help=false){
  }
  const before=litNow.size;
  history.push(state);if(history.length>60)history.shift();
+ if(!state.moves){counted=false;clock?.start()}
+ moved();
  state=next;paint(true);records.add(help?HINT:i,win());remember();
  const b=grid.children[i];b.classList.remove('helped');void b.offsetWidth;b.classList.add('helped');
  audio.turn(litNow.size-before,layout.world);
  if(win()){
    const points=score(layout,state);
    if(points>best())save(store,bestKey(layout),String(points));
+   if(!counted)clock?.finish({score:encode(layout)===encode(opening)?points:0});
+   counted=true;clock?.active(false);
    audio.finish(layout.world);
    clearTimeout(wonTimeout);wonTimeout=setTimeout(()=>{if(win()&&!dialog.open)results()},900);
  }

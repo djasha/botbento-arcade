@@ -1,6 +1,6 @@
 /* Core controls */
 /* BotBento's own palette and face, the same as botbento.com. */
-:root{color-scheme:dark;--bg:#12100e;--panel:#1b1815;--stone:#2a251f;--dim:#aca194;--paper:#f6f1e9;--line:#f6e6ce24;--acid:#cf0;--ink:#17181c;--r:22px;--pad:clamp(16px,4.4vw,72px);font-family:Manrope,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--paper);background:var(--bg);-webkit-font-smoothing:antialiased;font-synthesis:none}
+:root{color-scheme:dark;--bg:#0d0e11;--panel:#16181c;--stone:#262a30;--dim:#8f939a;--paper:#f4f3ee;--line:#ffffff17;--acid:#cf0;--ink:#17181c;--r:22px;--pad:clamp(16px,4.4vw,72px);font-family:Manrope,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--paper);background:var(--bg);-webkit-font-smoothing:antialiased;font-synthesis:none}
 *{box-sizing:border-box}
 body,h1,h2,h3,p,figure{margin:0}
 button,.button,.round,input,textarea,summary{font:inherit}
@@ -14,7 +14,7 @@ h1,h2,h3,.result strong{font-weight:680;letter-spacing:-.055em;line-height:1.04;
 h1{font-size:clamp(50px,7.2vw,120px)}
 h2{font-size:clamp(32px,3.9vw,62px)}
 h3{font-size:clamp(21px,2.05vw,32px);letter-spacing:-.034em}
-p{font-size:16px;line-height:1.5;letter-spacing:-.01em;color:#c6bcae;text-wrap:pretty}
+p{font-size:16px;line-height:1.5;letter-spacing:-.01em;color:#b7bac0;text-wrap:pretty}
 small{display:block;color:var(--dim);font-weight:470;font-size:13px;line-height:1.42;letter-spacing:0}
 button,a,summary{transition:background .14s ease,color .14s ease,transform .14s ease,border-color .14s ease,opacity .14s}
 .button,.round{display:inline-flex;justify-content:center;align-items:center;line-height:1.1;gap:9px;border-radius:99px;min-height:46px;min-width:46px;font-weight:610;letter-spacing:-.018em;font-size:15px;padding:0 20px;white-space:nowrap}
@@ -22,7 +22,7 @@ button,a,summary{transition:background .14s ease,color .14s ease,transform .14s 
 .round{padding:0;width:46px;height:46px;flex-shrink:0}
 .bright{background:var(--acid);color:var(--ink)}
 .soft,.round{background:var(--stone)}
-.glass,.hudtop .round,.launch .round{background:#1b1815b8;backdrop-filter:blur(17px);border:1px solid #f6e6ce2e;color:var(--paper)}
+.glass,.hudtop .round,.launch .round{background:#16181cb8;backdrop-filter:blur(17px);border:1px solid #ffffff26;color:var(--paper)}
 .text{padding:0 6px;color:var(--paper)}
 .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 /* Shown while the page loads. The logo sits where the finished header puts it. */
@@ -52,7 +52,7 @@ dialog{border:1px solid var(--line);max-width:min(558px,calc(100vw - 28px));widt
 .play-together .button{min-height:46px;padding-inline:12px}
 .play-together .text{grid-column:1/-1}
 @media(max-width:560px){.play-together .actions{grid-template-columns:1fr}}
-dialog::backdrop{background:#0b0908c4;backdrop-filter:blur(8px)}
+dialog::backdrop{background:#07080ac4;backdrop-filter:blur(8px)}
 body:has(dialog[open]){overflow:hidden}
 .sheetinner{padding:26px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .sheetinner .button{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:center}
@@ -91,7 +91,7 @@ details[open] p{margin-bottom:10px}
 #toast,#dialog-toast{position:fixed;z-index:6;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:13px 18px;font-size:14px;font-weight:620;border-radius:30px;background:var(--paper);box-shadow:0 4px 30px #0005;color:var(--bg);width:max-content;max-width:90vw;pointer-events:none}
 @media(hover:hover){
   .bright:hover{background:#d9ff40}
-  .soft:hover,.round:hover,.glass:hover,.pick:hover{background:#383129;color:var(--paper)}
+  .soft:hover,.round:hover,.glass:hover,.pick:hover{background:#32373f;color:var(--paper)}
   .text:hover{color:var(--acid)}
   .pill:not(.active):hover{border-color:var(--dim)}
 }
@@ -123,7 +123,7 @@ details[open] p{margin-bottom:10px}
 .bot-invite .actions>*{flex:1 0 auto;padding-inline:14px}
 .bot-invite .chip-row{display:flex;flex-wrap:wrap;gap:8px}
 .bot-invite .pill{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.bot-invite-msg{white-space:pre-wrap;font-size:.86rem;line-height:1.5;margin-top:8px;color:#c6bcae;overflow-wrap:anywhere}
+.bot-invite-msg{white-space:pre-wrap;font-size:.86rem;line-height:1.5;margin-top:8px;color:#b7bac0;overflow-wrap:anywhere}
 .recreate-tips{padding-inline-start:1.25rem;margin:.5rem 0;display:grid;gap:.45rem;line-height:1.5}
 .acct-avatar{width:22px;height:22px;border-radius:99px;object-fit:cover}
 .acct-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
@@ -138,7 +138,7 @@ details[open] p{margin-bottom:10px}
 .sync-hint{font-size:12px;color:var(--dim)}
 .saved{color:var(--acid)!important}
 .meta-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;background:var(--stone);font-size:12px;font-weight:600;color:#c6bcae}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;background:var(--stone);font-size:12px;font-weight:600;color:#b7bac0}
 .badge.accent{background:#ccff001c;color:var(--acid)}
 .changelog-body{display:grid;gap:16px;max-height:50vh;overflow:auto;padding-right:4px}
 .release-entry{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px}
@@ -147,7 +147,7 @@ details[open] p{margin-bottom:10px}
 .release-head b{font-size:17px;color:var(--paper)}
 .release-head time{font-size:12px;color:var(--dim)}
 .release-entry h4{margin:4px 0 0;font-size:14px;color:var(--acid)}
-.release-list{margin:0;padding-inline-start:18px;display:grid;gap:5px;font-size:14px;line-height:1.45;color:#c6bcae}
+.release-list{margin:0;padding-inline-start:18px;display:grid;gap:5px;font-size:14px;line-height:1.45;color:#b7bac0}
 .release-day{display:grid;gap:8px;min-width:0;padding:6px 0;overflow-wrap:anywhere}
 .release-day+.release-day{border-top:1px solid var(--line);padding-top:14px}
 .release-day time{font-size:12px;font-weight:700;letter-spacing:.03em;font-variant-numeric:tabular-nums;color:var(--dim)}

@@ -31,6 +31,8 @@ const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
   if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
   if (fpsAudio.test(name) || fpsArt.test(name)) return artTypes[name.split(".").pop()];
+  const page = /^games\/([a-z]{2,20})\.html$/.exec(name) ?? /^shots\/([a-z]{2,20})-[1-9](?:-s)?\.webp$/.exec(name);
+  if (page) return games.has(page[1]) ? (name.endsWith(".webp") ? "image/webp" : files.get("index.html")) : undefined;
   if (/^showcase-[a-z0-9][a-z0-9-]{1,31}\.html$/.test(name)) return files.get("index.html");
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
@@ -86,7 +88,17 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
         "Referrer-Policy": "no-referrer",
       },
     });
-  const name = url.pathname.slice(1) || "index.html";
+  // Each game's page is /games/<game>. Its links start from the Arcade root.
+  const page = /^\/games(?:\/([a-z]{2,20}))?(\/|\.html)?$/.exec(url.pathname);
+  if (page && (page[2] || !page[1]) && (!page[1] || games.has(page[1])))
+    return new Response(null, { status: 308, headers: { Location: page[1] ? "/games/" + page[1] : "/#library", "Cache-Control": "public, max-age=300" } });
+  // Older play links name the game in the query. Go straight there, so the home page never flashes by.
+  const asked = url.pathname === "/" && url.searchParams.get("game");
+  if (asked && games.has(asked)) {
+    url.searchParams.delete("game");
+    return new Response(null, { status: 307, headers: { Location: "/" + asked + ".html" + url.search, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  }
+  const name = page && games.has(page[1]) ? "games/" + page[1] + ".html" : url.pathname.slice(1) || "index.html";
   if (name === "robots.txt") return new Response(head ? null :
     "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n# Plain-text guide for AI agents: " + host + "llms.txt\n", {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
@@ -99,7 +111,7 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
   // The build hashes the art pack. Only extend browser caching for versioned URLs.
   // The upstream ignores query strings, so keep its short refresh interval.
-  const media = isArt(name) || name.startsWith("covers/") || name.startsWith("artifacts/");
+  const media = isArt(name) || /^(?:covers|shots|artifacts)\//.test(name);
   const versioned = media && /^\?v=[a-f0-9]{16}$/.test(url.search);
   const ttl = hashed ? 31536000 : isArt(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
   const browserPolicy = "public, max-age=" + (versioned ? 2592000 : ttl) + (hashed ? ", immutable" : "");
@@ -159,7 +171,7 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     }
     if (html) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
-      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
+      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com");
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
     }
     if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/"))

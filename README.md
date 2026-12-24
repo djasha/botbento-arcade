@@ -32,6 +32,15 @@ Choose a thumbnail and press **Play now**. For every game except Lantern Atlas, 
 - A viewer can switch players or go full screen. Your browser recreates the 3D action from game moves with a short buffer. It never captures a screen, microphone or chat. Treat both links as private. The service forwards moves only to active viewers and verifies final scores separately.
 - **Leaderboard** shows the top 50 for this game and difficulty. Posting is optional. The service receives a random player key and the recorded controls to recompute your score. It keeps a scoped hash, best score and timestamp. The public rows show a random nickname, rank and score. **Remove my score** uses the same browser to delete it. Other players can still share a friendly target via a challenge link.
 
+### Home and game pages
+
+- **Recent games** has three views. *You* reads the runs and play time kept in this browser. *Everyone* and **High scores** read the public leaderboards. *Friends* shows people you exchanged an invite link with.
+- **Friends** starts when you create or open an invite link. From then on the service keeps a made-up name, your latest runs, best scores and play time for each game, and shows them only to those friends. **Stop sharing** deletes them. No run is sent before you use a link.
+- **Achievements** are counted on this device: three medals for each game, plus goals across the Arcade.
+- Each game has its own page at `/games/<id>` with screenshots, controls, medals, a leaderboard and its updates. Press **/** or **⌘K** to find a game.
+
+The pages are printed at build time from `src/views.js`, so they read without scripts. After a release that players will notice, add a line to `src/notes.js`. It feeds **Latest updates** and the game's page. `scripts/screenshots.mjs` takes the pictures from real runs and `scripts/auras.mjs` refreshes the background light after a cover changes.
+
 ## Lantern Atlas
 
 Tap or click tiles to carry light from the spring across the island. Use **Create** to choose a setting, connect adjacent tiles and play a new puzzle. Share a link, send a puzzle code or download the complete game as a single offline HTML file. The link encodes the board. Your progress stays private. Each original garden keeps a separate draft in this browser, with up to 48 edits to undo. Reopen the same link and choose **Create → Resume saved design** to pick up where you left off. If a different tab saved first or storage is unavailable, use **Share → Save offline game** to keep your copy.

@@ -1,13 +1,25 @@
 import "./fonts/manrope.css";
 import { entryMode } from "./invite.js";
-import { readLink } from "./catalog.js";
+import { readLink, titles } from "./catalog.js";
 import { app, brand } from "./ui.js";
 import lantern from "../.studio-dist/lantern.js?url&no-inline";
 const edition=readLink(location.search,location.pathname);
+const page=/\/games\/([a-z]+)(?:\.html)?\/?$/.exec(location.pathname)?.[1];
+// The home page and the game pages arrive printed. Clear that for a game.
+function clearPage() {
+  document.body.classList.remove("site");
+  document.querySelector("link[data-site]")?.remove();
+  if(app.querySelector(".wrap,.aura"))app.innerHTML="";
+}
 
 async function openArcade() {
   const puzzle = new URLSearchParams(location.search).get("lantern");
-  if(puzzle !== null || location.pathname.endsWith("/lantern.html") || new URLSearchParams(location.search).get("game")==="lantern"){
+  if(page && titles.some(g => g.id === page)) {
+    document.body.classList.add("site");
+    const [{openGame}]=await Promise.all([import("./game-page.js"),import("./site.css")]);
+    await openGame(page);
+  }else if(puzzle !== null || location.pathname.endsWith("/lantern.html") || new URLSearchParams(location.search).get("game")==="lantern"){
+    clearPage();
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = lantern;
@@ -16,6 +28,7 @@ async function openArcade() {
       document.body.append(script);
     });
   }else if(edition.game){
+    clearPage();
     const entry = entryMode(location.hash, edition.game.id);
     if (entry.mode === "invalid") {
       app.innerHTML = '<div class="wrap error">'+brand+'<h1>Incomplete invite</h1><p>Ask the host for a new play or watch link.</p><a class="button bright" href="./">Back to Arcade</a></div>';
@@ -27,13 +40,15 @@ async function openArcade() {
       await run(edition,entry);
     }
   }else{
-    // Its styles load here: games also import gallery.js, for the remix sheet.
-    const [{showGallery}]=await Promise.all([import("./gallery.js"),import("./gallery.css")]);
-    // The page prints the title itself, so use the same art without its wordmark.
-    showGallery({ blockzero: "./covers/blockzero-art.webp" });
+    // These styles load here and never reach a game or a downloaded copy.
+    document.body.classList.add("site");
+    const [{openHome}]=await Promise.all([import("./home.js"),import("./site.css")]);
+    await openHome();
   }
 }
 openArcade().catch(error=>{
   console.error(error);
-  app.innerHTML='<div class="wrap error">'+brand+'<h1>Couldn’t open the arcade.</h1><p>Check your connection and reload.</p><a class="button bright" href="./">Go to the gallery</a></div>';
+  // A printed page still reads well and its links work.
+  if(document.body.classList.contains("site") && app.querySelector(".top"))return;
+  app.innerHTML='<div class="wrap error">'+brand+'<h1>Couldn’t open the arcade.</h1><p>Check your connection and reload.</p><a class="button bright" href="./">Open the Arcade</a></div>';
 });
