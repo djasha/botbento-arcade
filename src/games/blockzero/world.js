@@ -1089,6 +1089,19 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
   return () => { releaseCity?.(); rock.dispose(); buildings.material.dispose(); };
 }
 
+// Vertex shaders move these well away from where their geometry says they are.
+const ROVING = new Set(["foliage","towerTransit","paint","fabric","glow","ocean","sea","far"]);
+/** Nothing in a map moves as an object. Final matrices and measured bounds keep the renderer from working them out again. */
+function freeze(root) {
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (o.isLight || o.isCamera) return;
+    o.matrixAutoUpdate = false;
+    if (o.isInstancedMesh || o.isBatchedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); }
+    else if (o.geometry && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+  });
+}
+
 export function createWorldView({ scene, renderer, manifest, art, dummy, rig, high, tier = high ? "high" : "low", shadows = true }) {
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
   const live = Boolean(renderer?.getContext), sunDir = new THREE.Vector3(...manifest.sun.dir).normalize(), owned = [];
@@ -1147,7 +1160,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           o.material=base;
           o.receiveShadow=o.name!=="glow" && !o.name.startsWith("tower");
         });
-        art.scene.add(scenery);
+        art.scene.add(scenery); freeze(scenery);
         releaseScenery=()=>{
           restore.forEach(reset=>reset());
           scenery.traverse(o=>o.geometry?.dispose());
@@ -1163,7 +1176,9 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   if (!batched) {
     stream(art?.vista, ([vista,facades]) => {
       textureQuality(renderer,vista,...(facades ?? []));
+      const before = group.children.length;
       releaseVista = addVista(vista,group,manifest,sunDir,facades,breeze);
+      for (let i = before; i < group.children.length; i++) freeze(group.children[i]);
     });
     if (!manifest.sky?.hemisphere) stream(art?.clouds, clouds => {
       textureQuality(renderer,clouds);
@@ -1193,7 +1208,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (!o.isMesh) return;
       const m = o.material, name = m.name, baked = Boolean(art.light) && o.geometry.attributes.uv1 !== undefined;
       if (manifest.skyline && name === "far") { o.visible = false; return; }
-      o.frustumCulled = false; o.matrixAutoUpdate = false;
+      o.frustumCulled = !ROVING.has(name); o.matrixAutoUpdate = false;
       // Draw walls first so hidden floors and the desert apron fail early Z.
       o.renderOrder = name === "far" ? 9 : !kit ? 0 : name === "sand" ? 8 : GROUND.has(name) ? 2 : 0;
       o.receiveShadow = name !== "far" && name !== "glow";
@@ -1252,7 +1267,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); owned.push(mesh);
     const mesa = new THREE.InstancedMesh(new THREE.CylinderGeometry(.62, 1, 1, 9).translate(0, .5, 0), patchMaterial(new THREE.MeshStandardMaterial({ color: 0xb5714a, roughness: 1, flatShading: true }), rig, { key: "mesa" }), 18), m4 = new THREE.Matrix4();
     for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, d = 210 + Math.abs(Math.sin(i * 7.3)) * 170, s = 26 + Math.abs(Math.sin(i * 3.1)) * 46; mesa.setMatrixAt(i, m4.makeScale(s, 14 + Math.abs(Math.cos(i * 5.7)) * 40, s).setPosition(Math.cos(a) * d, -3, Math.sin(a) * d)); }
-    mesa.frustumCulled = false; group.add(mesa); owned.push(mesa);
+    group.add(mesa); owned.push(mesa);
   }
 
   // Image-based light from the same sky.
@@ -1295,7 +1310,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     const headY = 1.55, bodyG = find("dummy_body") ?? new THREE.CapsuleGeometry(.19, 1.1, 4, 10).translate(0, .78, 0), headG = find("dummy_head") ?? new THREE.SphereGeometry(.13, 12, 10).translate(0, .11, 0), painted = Boolean(dummy);
     if (painted) headG.computeBoundingBox();
     const lift = painted && headG.boundingBox.min.y > .8 ? 0 : headY;
-    for (const [g, up] of [[bodyG, 0], [headG, lift]]) { const mat = mannequin(rig, up), mesh = new THREE.InstancedMesh(g, mat, spots.length); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); bodies.push(mesh); owned.push(mesh); }
+    for (const [g, up] of [[bodyG, 0], [headG, lift]]) { const mat = mannequin(rig, up), mesh = new THREE.InstancedMesh(g, mat, spots.length); mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); bodies.push(mesh); owned.push(mesh); }
     spots.forEach(([x, y, z, yaw], i) => { q.setFromAxisAngle(up, yaw * Math.PI / 180 + Math.PI); bodies[0].setMatrixAt(i, m4.compose(at.set(x, y, z), q, one)); bodies[1].setMatrixAt(i, m4.compose(at.set(x, y + lift, z), q, one)); for (const b of bodies) b.setColorAt(i, new THREE.Color(coats[i % coats.length])); });
   }
   const headState = spots.map(() => true);
@@ -1312,9 +1327,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   }
   palestine(group,manifest.id,breeze,owned);
   if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
+  freeze(group);
   // Bake the fixed sun once. Only geometry and shadow settings invalidate it.
   sun.shadow.autoUpdate = false;
-  let moving, viewer, originalLayers;
+  let moving, viewer, peopled = true, originalLayers;
   const patched = new Map();
   function trackOperators(mesh, camera) {
     viewer = camera;
@@ -1369,8 +1385,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     /** 0 in the open, up to 1 deep inside a building. */
     indoor(x, y, z) { let k = 0; for (const [a, b, c, d, e, f] of manifest.indoor) if (x > a && x < d && y > b && y < e && z > c && z < f) k = Math.max(k, Math.min(1, Math.min(x - a, d - x, z - c, f - z) / 1.6)); return k; },
     zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
-    update(dt, camera, height) {
+    /** `crowd`: whether any operator was drawn. Their shadow map is cleared once, then left alone while nobody is there. */
+    update(dt, camera, height, crowd = true) {
       time += dt;
+      if (moving) { moving.shadow.autoUpdate = crowd; if (!crowd && peopled) moving.shadow.needsUpdate = true; peopled = crowd; }
       if (dressing.length) {
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         for (const pack of dressing) pack.update(frustum);

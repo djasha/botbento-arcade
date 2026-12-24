@@ -77,7 +77,7 @@ export function projectPing(p, camera, width, height, out = {}) {
   return out;
 }
 
-const TAG_RANGE = 46;
+const TAG_RANGE = 46, ALLY_RANGE = 80, SIGHT = ALLY_RANGE + 16;
 /** Outlines of walls and vehicles for the radar, as [x0, z0, x1, z1, ...]. */
 export function radarWalls(manifest) {
   const out = [];
@@ -104,7 +104,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
     onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false,
     get matchTime() { return theatre.match.time; },
-    bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return hitAngle({ fx: q?.x ?? x, fz: q?.z ?? z }, theatre.ear); } };
+    bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return bearing(q?.x ?? x, q?.z ?? z, theatre.ear); } };
+  const stance = { ads: 0, bloom: 0, speed: 0, air: false, crouch: false };
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
   observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
@@ -120,7 +121,7 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     v.ride=p.ride; v.seat=p.seat; v.near=match.fleet.nearby(p);
     v.me = id; v.team = p.team; v.mode = match.directoryMode ?? match.mode; v.ffa = !teams; v.time = match.remaining(); v.score = match.score; v.goal = match.goal; v.alive = p.alive; v.hp = p.hp; v.maxHp=p.maxHp??100; v.knife=p.knife; v.frags = p.frags; v.streak = p.streak; v.banked = p.banked; v.ads = pose?.ads ?? p.ads; v.scoped = theatre.scope > .5;
     v.uav = p.uav; v.shield = p.shield; v.overclock = p.overclock; v.respawn = Math.max(0, p.respawn); v.fps = settings.overlay ? fps : null; v.ping = settings.overlay && extra.ping != null ? extra.ping : null; v.device = extra.device ?? null; v.numbers = settings.numbers !== false; v.still = settings.motion === false; v.end = extra.end ?? null; v.online = Boolean(extra.online); v.rtt = extra.ping; v.lost = Boolean(extra.lost); v.voice = extra.voice ?? null; v.coach = extra.coach ?? null; v.scoreboard = extra.scoreboard;
-    Object.assign(v.weapon, { id: g.id, name: s.name, mag: g.mag, size: s.mag, reserve: g.reserve, reloading: pose?.reload ?? 0 }); v.other.id = o.id;
+    const w = v.weapon; w.id = g.id; w.name = s.name; w.mag = g.mag; w.size = s.mag; w.reserve = g.reserve; w.reloading = pose?.reload ?? 0; v.other.id = o.id;
     if (v.alive) v.killer=null;
     else if (extra.killer) v.killer=extra.killer;
     else if (!v.killer && p.killer!=null && p.killer!==id) {
@@ -129,7 +130,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       if (k) v.killer=recap({weapon:k.guns[k.gun].id},k,p);
     }
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
-    const cone = spreadOf(s, { ads: p.ads, bloom: p.bloom, speed: p.slide > 0 ? 0 : p.speed, air: !p.grounded && p.air > .06, crouch: p.crouch }); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
+    stance.ads = p.ads; stance.bloom = p.bloom; stance.speed = p.slide > 0 ? 0 : p.speed; stance.air = !p.grounded && p.air > .06; stance.crouch = p.crouch;
+    const cone = spreadOf(s, stance); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
     // What is under the crosshair, and which names may show: checked 12 times a second.
     if ((scan -= dt) <= 0 && p.alive) {
       scan = 1 / 12;
@@ -137,14 +139,19 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       v.onTarget = h.ally || h.target && !match.enemies(p,h.target) ? "ally" : h.target ? "enemy" : null;
       v.aimed = h.target?.id ?? -1;
       v.mantle = p.grounded && !p.mantle && a.dy > -.5 && Boolean(match.world.collision.ledge(p.x, p.y, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), .6));
-      for (const e of match.list) if (e !== p && e.alive && e.team===p.team) seen.set(e.id, match.world.collision.clear(theatre.ear.x, theatre.ear.y, theatre.ear.z, e.x, e.y + eyeOf(e.height), e.z));
+      // Only names that can show need a sight line. The margin covers a scan's worth of movement at any speed.
+      const ear = theatre.ear;
+      for (const e of match.list) if (e !== p && e.alive && e.team===p.team) {
+        const dx = e.x - ear.x, dz = e.z - ear.z;
+        seen.set(e.id, dx*dx + dz*dz < SIGHT*SIGHT && match.world.collision.clear(ear.x, ear.y, ear.z, e.x, e.y + eyeOf(e.height), e.z));
+      }
     }
     grenadeThreats(match, p, theatre.ear, v.grenades); v.mending = theatre.mending;
     v.crosshair=theatre.hands.inspecting?"off":settings.crosshair;
     v.tags.length = 0;
     for (const e of match.list) {
       if (e === p || !e.alive) continue; const ally = teams && e.team === p.team; if (!ally && v.aimed !== e.id) continue;
-      const q = theatre.actors.get(e.id)?.pose; if (!q) continue; const d = Math.hypot(q.x - theatre.ear.x, q.z - theatre.ear.z); if (d > TAG_RANGE && !ally || d > 80) continue;
+      const q = theatre.actors.get(e.id)?.pose; if (!q) continue; const d = Math.hypot(q.x - theatre.ear.x, q.z - theatre.ear.z); if (d > TAG_RANGE && !ally || d > ALLY_RANGE) continue;
       if (!theatre.project(q.x, q.y + (q.height ?? 1.8) + .28, q.z, width, height, at) || at.x < -40 || at.x > width + 40 || at.y < -20 || at.y > height + 20) continue;
       const n = v.tags.length, t = pool[n] ??= {}; t.id = e.id; t.x = at.x; t.y = at.y; t.name = e.name; t.ally = ally; t.hidden = ally && !seen.get(e.id); t.alpha = ally ? (t.hidden ? .5 : .95) * (1 - v.ads * .55) : .95; v.tags.push(t);
     }
@@ -156,7 +163,9 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       ring.x = x; ring.z = z; ring.r = radius; ring.owner = -1; ring.contested = false;
       radar.zone = ring;
     } else if (v.mode === "hardpoint" && manifest.hardpoints[match.zone]) {
-      const h = manifest.hardpoints[match.zone]; Object.assign(zone, { name: h.name, left: match.zoneLeft, owner: match.owner, contested: match.contested, distance: Math.hypot(h.p[0] - p.x, h.p[2] - p.z), visible: Boolean(theatre.project(h.p[0], h.p[1] + 2.4, h.p[2], width, height, at)) });
+      const h = manifest.hardpoints[match.zone];
+      zone.name = h.name; zone.left = match.zoneLeft; zone.owner = match.owner; zone.contested = match.contested; zone.distance = Math.hypot(h.p[0] - p.x, h.p[2] - p.z);
+      zone.visible = Boolean(theatre.project(h.p[0], h.p[1] + 2.4, h.p[2], width, height, at));
       zone.x = Math.min(width - 60, Math.max(60, at.x)); zone.y = Math.min(height - 120, Math.max(90, at.y)); v.zone = zone; ring.x = h.p[0]; ring.z = h.p[2]; ring.r = h.r; ring.owner = match.owner; ring.contested = match.contested; radar.zone = ring;
     } else v.zone = radar.zone = null;
     radar.call=extra.radio;
@@ -177,7 +186,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   return { update, view, dispose() { observer?.disconnect(); } };
 }
 /** Bearing of a hit relative to the view, clockwise in radians. */
-export const hitAngle = (e, ear) => { const b = Math.atan2(-(e.fx - ear.x), -(e.fz - ear.z)); return Math.atan2(Math.sin(ear.yaw - b), Math.cos(ear.yaw - b)); };
+function bearing(x, z, ear) { const b = Math.atan2(-(x - ear.x), -(z - ear.z)); return Math.atan2(Math.sin(ear.yaw - b), Math.cos(ear.yaw - b)); }
+export const hitAngle = (e, ear) => bearing(e.fx, e.fz, ear);
 /** Live enemy frags that would hurt `p` if they went off now, nearest first. Reuses the objects in `out`. */
 export function grenadeThreats(match, p, ear, out = []) {
   const pool = out.pool ??= []; out.length = 0;
@@ -186,8 +196,10 @@ export function grenadeThreats(match, p, ear, out = []) {
     if (f.kind || f.utility && f.utility !== "frag" || !(f.fuse > 0) || f.owner === p.id) continue;
     if (match.rules.teams && match.byId(f.owner)?.team === p.team) continue;
     const distance = Math.hypot(f.x - p.x, f.y - p.y - .9, f.z - p.z); if (distance > FRAG.radius) continue;
-    const g = pool[out.length] ??= {}; g.angle = hitAngle({ fx: f.x, fz: f.z }, ear); g.distance = distance; g.fuse = f.fuse; out.push(g);
+    const g = pool[out.length] ??= {}; g.angle = bearing(f.x, f.z, ear); g.distance = distance; g.fuse = f.fuse; out.push(g);
   }
-  return out.sort((a, b) => a.distance - b.distance);
+  // A handful at most, in place.
+  for (let i = 1; i < out.length; i++) { const g = out[i]; let j = i; for (; j && out[j - 1].distance > g.distance; j--) out[j] = out[j - 1]; out[j] = g; }
+  return out;
 }
 export { STREAKS, WEAPONS };

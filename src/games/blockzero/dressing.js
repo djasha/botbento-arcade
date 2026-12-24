@@ -140,6 +140,12 @@ function roof(add) {
   }
 }
 
+/** Props never move: their matrix is final, and the sphere around all instances is measured once. */
+function still(mesh) {
+  mesh.updateMatrix(); mesh.matrixAutoUpdate=false;
+  mesh.computeBoundingSphere();
+}
+
 export function dressLevel(root, source, id, placements, detail=false) {
   const items=[], registry=new Map();
   let vertices=0, indices=0;
@@ -164,6 +170,8 @@ export function dressLevel(root, source, id, placements, detail=false) {
   material.fog=false;
   material.normalScale.setScalar(.78);
   // Match the separate terrain pass. Preserve contrast in the midground.
+  // One key for all of them: every level then shares the one program.
+  material.customProgramCacheKey=()=>"dressing";
   material.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
       float range=length(vViewPosition);
@@ -198,6 +206,7 @@ export function dressLevel(root, source, id, placements, detail=false) {
       for (const slot of distant) this.setVisibleAt(slot,true);
     };
   }
+  still(batch);
   root.add(batch);
   return ()=>{
     batch.removeFromParent();
@@ -508,6 +517,12 @@ export function instanceDressing(root, source, manifest, models, shadows = false
   source.updateMatrixWorld(true);
   const meshes=[], materials=new Map(), runs=[];
   const matrix=new THREE.Matrix4(), scale=new THREE.Vector3();
+  const sun=new THREE.Vector3(...manifest.sun.dir).normalize(), corner=new THREE.Vector3();
+  // The space a prop and its shadow take up, down to the lowest floor.
+  function swept(box) {
+    const reach=Math.max(0,box.max.y+4)/Math.max(.15,sun.y), low=box.min.clone(), high=box.max.clone();
+    return box.expandByPoint(corner.copy(low).addScaledVector(sun,-reach)).expandByPoint(corner.copy(high).addScaledVector(sun,-reach));
+  }
   for (const [key,items] of models) {
     const node=source.getObjectByName(key);
     if (!node?.geometry) continue; // Old cached atlases may lack newer props.
@@ -528,10 +543,12 @@ export function instanceDressing(root, source, manifest, models, shadows = false
       mesh.setColorAt(i,new THREE.Color(tint));
       bounds.push(g.boundingBox.clone().applyMatrix4(matrix));
     });
+    still(mesh);
     // A single batch can span the entire island. Cull individual instances
-    // before submitting, keeping off-camera shadow casters in the sun pass.
-    if (!mesh.castShadow && items.length>1) {
-      mesh.frustumCulled=false;
+    // before submitting. A sun baked once needs every shadow caster, but the
+    // cascades follow the camera: there only a shadow that can be seen counts.
+    if ((!mesh.castShadow || cascades) && items.length>1) {
+      if (mesh.castShadow) bounds.forEach(swept);
       runs.push({mesh,bounds,visible:bounds.map(()=>true),matrices:mesh.instanceMatrix.clone(),colors:mesh.instanceColor.clone()});
     }
     root.add(mesh); meshes.push(mesh);
