@@ -229,6 +229,11 @@ test("the staged squad renders in CPU Chromium at all nine sizes and counts",
     // On software rendering the solo cover is ready before the 3D squad.
     await page.waitForFunction(()=>document.querySelector(".stage")?.blockzero?.lobby);
     assert.equal(await page.evaluate(()=>document.querySelector(".stage").blockzero.theatre.cover),true);
+    await page.locator(".poster").evaluate(img=>img.decode());
+    assert.match(await page.locator(".poster").getAttribute("src"),/\/blockzero-art\.webp$/);
+    assert.equal(await page.locator(".framing").isVisible(),false);
+    assert.equal(await page.locator("nav .connection.guest").isVisible(),true);
+    assert.ok(await page.locator("nav").evaluate(nav=>nav.scrollWidth<=nav.clientWidth+1));
     const driver=await page.evaluate(async()=>{
       await document.fonts.ready;
       const bz=window.game=document.querySelector(".stage").blockzero, gl=bz.theatre.renderer.getContext();

@@ -115,9 +115,14 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
   if (options.lobby && hero) {
     let disposed = false;
     const root = renderer.domElement.closest(".stage");
-    root.dataset.hero = "loading";
-    const cover=useLobbyCover(renderer,preset);
-    if (cover) setDraw(()=>{}); // The game's poster is already visible above this canvas.
+    const cover = useLobbyCover(renderer, preset);
+    root.dataset.hero = cover ? "cover" : "loading";
+    if (cover) {
+      // Keep the lobby's own logo, with the unlettered artwork behind it.
+      const poster = root.querySelector(".poster");
+      if (poster) poster.src = "./covers/blockzero-art.webp";
+      setDraw(() => {});
+    }
     const theatre = { lobby:true, cover, renderer, get world() { return mapWorld(map); }, map:{},
       configure(next) { Object.assign(settings,next); this.post?.configure(); },
       async showHero() {
