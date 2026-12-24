@@ -9,6 +9,16 @@ const ink = 0x211934,
   white = 0xfffafa;
 const sides = [-1, 1];
 const coats = { bao: 0xd94016, shiba: 0xf88a28, kitsune: 0xffe9ee, mochi: 0xdff6ff, tanuki: 0x9d5545 };
+const TAU = Math.PI * 2,
+  MIDDLE = 0.78;
+const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+// Ticks each move lasts in sim.js.
+const spans = { roll: 20, throw: 16, lift: 10, special: 26, ultimate: 35, twin: 44, rush: 36 };
+const [LEAN, TURN, ROLL, LIFT, PUSH, NOD, TILT, LEFT, RIGHT, REACHL, REACHR, SPREAD, STEP, TUCK, CHANNELS] = Array.from(
+  { length: 15 },
+  (_, i) => i,
+);
 const gear = { bao: 0x262240, shiba: 0x193350, kitsune: 0x762886, mochi: 0x4476b5, tanuki: 0x322940 };
 
 function weapon(parent, kind, glow) {
@@ -196,52 +206,297 @@ export function fighter(kind, accent, batchBody = false) {
   root.traverse((n) => {
     if (n.isMesh) materials.push(n.material);
   });
-  function animate(a, t, ready = false) {
-    const attack = ["light", "aerial", "pound", "throw"].includes(a.anim);
-    const cast = ["special", "ultimate", "twin"].includes(a.anim);
-    const punch = attack ? Math.sin(Math.PI * Math.min(1, a.pose / (a.streak === 3 ? 24 : 14))) : 0;
-    const scale = boss ? 1.64 : mob ? 0.8 : kind === "mochi" ? 1.06 : 1;
-    const stride = a.running ? Math.sin(t * 17) : 0,
-      breath = Math.sin(t * 3 + a.id) * 0.025;
-    const stretch = a.flash ? -0.14 : a.wind ? -0.11 : a.y > 0.1 ? 0.075 : breath + 0.055 * Math.abs(stride);
-    root.scale.setScalar(scale);
-    body.scale.set(1 - stretch * 0.6, 1 + stretch, 1 - stretch * 0.6);
-    body.rotation.x = a.anim === "roll" ? a.pose * 0.314 : a.flash ? -0.23 : 0.08 * punch;
-    body.rotation.z = !a.hp ? 1.35 : a.stun ? 0.16 : 0.041 * stride;
-    body.rotation.y =
-      cast && kind !== "kitsune"
-        ? (a.pose / 26) * 2 * Math.PI
-        : attack && a.streak === 3
-          ? (a.pose / 24) * 2 * Math.PI
-          : 0.22 * punch;
+  const scale = boss ? 1.64 : mob ? 0.8 : kind === "mochi" ? 1.06 : 1;
+  root.scale.setScalar(scale);
+  // Each frame writes a target pose, then the joints chase it. Blows snap, recoveries ease.
+  const pose = new Float64Array(CHANNELS),
+    goal = new Float64Array(CHANNELS);
+  let fresh = true,
+    squash = 0,
+    recoil = 0,
+    lastY = 0,
+    lastFlash = 0,
+    lastAnim = "",
+    tumbleX = 1,
+    tumbleZ = 0;
+  function settle() {
+    fresh = true;
+    squash = recoil = lastY = lastFlash = 0;
+    lastAnim = "";
+  }
+  /** Returns the landing speed on the frame the feet touch down, otherwise 0. */
+  function animate(a, t, dt = 0, ready = false) {
+    const anim = a.pose > 0 ? a.anim : "",
+      heavy = a.streak === 3,
+      span = anim === "light" || anim === "aerial" ? (heavy ? 24 : 14) : anim === "pound" ? (boss ? 38 : 52) : (spans[anim] ?? 20);
+    const p = anim ? clamp01(1 - a.pose / span) : 1;
+    // Full extension on contact, a short hold, then follow-through.
+    const blow = p < 0.3 ? 1 + 0.16 * Math.sin((p / 0.3) * Math.PI) : 1 - smooth((p - 0.3) / 0.55);
+    const load = a.chain > 0 ? smooth((p - 0.72) / 0.28) : 0;
+    const vy = a.vy || 0,
+      air = a.y > 0.12,
+      run = a.running && !anim ? 1 : a.running ? 0.45 : 0;
+    const stride = run * Math.sin(t * 17 + (a.id || 0)),
+      breath = Math.sin(t * 3 + (a.id || 0) * 1.7);
+    let spinX = 0,
+      spinY = 0,
+      spinZ = 0,
+      stretch = air ? Math.max(-0.12, Math.min(0.2, vy * 0.9)) : 0.02 * breath + 0.05 * Math.abs(stride);
+    let armed = false,
+      twirl = 0;
+    goal.fill(0);
+    goal[LEAN] = 0.15 * run;
+    goal[ROLL] = 0.05 * stride;
+    goal[LIFT] = 0.05 * Math.abs(stride) + (ready ? 0.03 * Math.abs(Math.sin(t * 3.4 + (a.id || 0))) : 0);
+    goal[NOD] = 0.03 + 0.03 * breath - (air ? vy * 1.1 : 0);
+    goal[TILT] = 0.04 * Math.sin(t * 2 + (a.id || 0));
+    goal[LEFT] = -0.25 - 0.55 * stride - 0.06 * breath;
+    goal[RIGHT] = -0.25 + 0.55 * stride - 0.06 * breath;
+    goal[STEP] = 0.119 + 0.21 * stride;
+    goal[TUCK] = air ? 0.16 : 0;
+    if (a.carry) goal[LEFT] = goal[RIGHT] = -1.65;
+    switch (anim) {
+      case "light":
+      case "aerial": {
+        const near = a.streak === 2 ? LEFT : RIGHT,
+          far = near === LEFT ? RIGHT : LEFT,
+          side = near === LEFT ? 1 : -1;
+        if (heavy) {
+          armed = true;
+          goal[PUSH] = 0.24 * blow;
+          stretch = 0.16 * blow;
+          if (kind === "mochi") {
+            goal[LEAN] = 0.52 * blow;
+            goal[LEFT] = goal[RIGHT] = 0.3 - 2.5 * smooth((p - 0.4) / 0.5) * (1 - smooth((p - 0.85) / 0.15));
+            stretch = -0.2 * blow;
+          } else {
+            spinY = TAU * (1 - (1 - Math.min(1, p / 0.62)) ** 3);
+            goal[LEFT] = goal[RIGHT] = kind === "shiba" ? -1.5 * blow : -0.1;
+            goal[SPREAD] = 1.05 * blow;
+            goal[LIFT] = 0.34 * Math.sin(Math.PI * Math.min(1, p / 0.62));
+          }
+        } else {
+          armed = kind === "kitsune";
+          goal[near] = -0.12 - 0.32 * blow;
+          goal[near === LEFT ? REACHL : REACHR] = 0.6 * blow;
+          // Drop the back shoulder and cock the other paw for the next beat.
+          goal[far] = 0.35 * blow - 0.3 * load;
+          goal[near === LEFT ? REACHR : REACHL] = -0.16 * blow - 0.2 * load;
+          goal[TURN] = side * (0.62 * blow - 0.3 * load);
+          goal[ROLL] = side * 0.12 * blow;
+          goal[LEAN] = 0.2 * blow;
+          goal[PUSH] = 0.2 * blow - 0.07 * load;
+          stretch = 0.09 * blow;
+        }
+        if (anim === "aerial") {
+          goal[LEAN] = 0.62 * blow;
+          goal[TUCK] = 0.3;
+        }
+        break;
+      }
+      case "throw":
+        goal[LEFT] = goal[RIGHT] = -1.9 + 2 * smooth(p / 0.25);
+        goal[LEAN] = 0.42 * blow;
+        goal[PUSH] = 0.16 * blow;
+        break;
+      case "lift":
+        goal[LEAN] = 0.5 * (1 - p);
+        goal[LEFT] = goal[RIGHT] = 0.4 - 2.05 * p;
+        break;
+      case "special":
+        armed = true;
+        if (kind === "shiba") {
+          goal[LEAN] = 0.72 * blow;
+          goal[LEFT] = goal[RIGHT] = -0.05 - 0.75 * blow;
+          goal[REACHL] = goal[REACHR] = 0.42 * blow;
+          goal[STEP] = 0.42 * blow;
+          twirl = p * 30;
+          stretch = 0.14 * blow;
+        } else if (kind === "kitsune") {
+          spinX = -TAU * smooth(p / 0.7);
+          goal[SPREAD] = 1.2 * blow;
+          goal[LEFT] = goal[RIGHT] = -0.7 * blow;
+          goal[TUCK] = 0.3;
+        } else if (kind === "mochi") {
+          goal[LEFT] = goal[RIGHT] = 0.42 - 2.7 * smooth((p - 0.3) / 0.3) * (1 - smooth((p - 0.72) / 0.28));
+          goal[LEAN] = 0.6 * blow;
+          stretch = -0.24 * blow + 0.2 * smooth((p - 0.3) / 0.3) * (1 - p);
+        } else {
+          spinY = TAU * 2 * (1 - (1 - p) ** 2);
+          goal[SPREAD] = 0.8 * blow;
+          goal[LEFT] = goal[RIGHT] = -0.2;
+          twirl = p * 26;
+          goal[LIFT] = 0.22 * Math.sin(Math.PI * p);
+        }
+        break;
+      case "ultimate":
+        armed = true;
+        spinY = TAU * 3 * (1 - (1 - p) ** 2.2);
+        goal[LEFT] = goal[RIGHT] = -2.3 + 1.7 * smooth((p - 0.55) / 0.35);
+        goal[SPREAD] = 0.7;
+        goal[LIFT] = 0.85 * Math.sin(Math.PI * Math.min(1, p * 1.12));
+        stretch = 0.2 * Math.sin(Math.PI * p);
+        twirl = p * 34;
+        break;
+      case "twin":
+        // Both partners rise back to back with their arms to the sky.
+        armed = true;
+        spinY = TAU * 2 * smooth(p);
+        goal[LEFT] = goal[RIGHT] = -2.75 + 0.12 * Math.sin(t * 40);
+        goal[SPREAD] = 0.42;
+        goal[NOD] = -0.42;
+        goal[LIFT] = 1.35 * Math.sin(Math.PI * p);
+        goal[TUCK] = 0.22;
+        stretch = 0.18 * Math.sin(Math.PI * p);
+        twirl = p * 20;
+        break;
+      case "roll": {
+        if (lastAnim !== "roll") {
+          const s = Math.sin(a.angle || 0),
+            c = Math.cos(a.angle || 0),
+            ahead = (a.vx || 0) * s + (a.vz || 0) * c,
+            across = (a.vx || 0) * c - (a.vz || 0) * s;
+          tumbleX = Math.abs(across) > Math.abs(ahead) ? 0 : ahead < 0 ? -1 : 1;
+          tumbleZ = tumbleX ? 0 : across < 0 ? 1 : -1;
+        }
+        const turn = TAU * (1 - (1 - p) ** 1.7);
+        spinX = tumbleX * turn;
+        spinZ = tumbleZ * turn;
+        goal[LEFT] = goal[RIGHT] = -1.2;
+        goal[TUCK] = 0.42;
+        goal[NOD] = 0.5;
+        stretch = -0.2 * Math.sin(Math.PI * p);
+        break;
+      }
+      case "pound":
+        goal[LEFT] = goal[RIGHT] = 0.55 * blow - 0.3;
+        goal[LEAN] = (boss ? 0.5 : 0.62) * blow;
+        goal[PUSH] = 0.18 * blow;
+        stretch = -0.24 * blow;
+        break;
+      case "rush":
+        goal[LEAN] = 0.62;
+        goal[LEFT] = goal[RIGHT] = -0.12;
+        goal[REACHL] = goal[REACHR] = 0.35;
+        goal[STEP] = 0.4 * Math.sin(t * 34);
+        goal[NOD] = -0.4;
+        break;
+    }
+    if (a.wind > 0) {
+      // The wind-up is the only warning a player gets, so it reads from across the room.
+      const k = smooth(1 - a.wind / (a.windup || 20)),
+        tremble = k * k * 0.05 * Math.sin(t * 74);
+      if (a.move === "rush") {
+        goal[LEAN] = 0.42 * k;
+        goal[LEFT] = goal[RIGHT] = 1.05 * k;
+        goal[PUSH] = -0.3 * k;
+        goal[STEP] = 0.24 + 0.16 * Math.sin(t * 38) * k;
+        stretch = -0.16 * k;
+      } else {
+        goal[LEFT] = goal[RIGHT] = -0.4 - 2.35 * k;
+        goal[LEAN] = -0.34 * k;
+        goal[LIFT] = (boss ? 0.16 : 0.24) * k;
+        stretch = 0.13 * k;
+      }
+      goal[ROLL] = tremble;
+      goal[TURN] = tremble * 2;
+    } else if (a.stun > 0 && !anim) {
+      if (boss) {
+        goal[ROLL] = 0.2 * Math.sin(t * 7);
+        goal[LEAN] = 0.22 + 0.08 * Math.sin(t * 9);
+        goal[TILT] = 0.38 * Math.sin(t * 7 + 1);
+        goal[LEFT] = goal[RIGHT] = 0.35;
+      } else {
+        goal[LEAN] = air ? -0.85 : -0.38;
+        goal[NOD] = -0.35;
+        goal[LEFT] = goal[RIGHT] = -1.35;
+        goal[SPREAD] = 0.6;
+        goal[TUCK] = 0.12;
+      }
+    }
+    if (a.assist > 0) {
+      goal[RIGHT] = -2.35 + 0.1 * Math.sin(t * 18);
+      goal[LEAN] = 0.3;
+      goal[TURN] = -0.3;
+    }
+    if (a.hp <= 0) {
+      // Down but reaching up, higher as the high-five charges.
+      const k = (a.revive || 0) / 60;
+      goal.fill(0);
+      goal[ROLL] = 1.32 - 1.05 * k;
+      goal[LIFT] = 0.22;
+      goal[RIGHT] = -1.2 - 1.2 * k + 0.12 * Math.sin(t * 9);
+      goal[LEFT] = -0.6;
+      goal[STEP] = 0.1;
+      goal[NOD] = 0.2 - 0.4 * k;
+      stretch = 0.02 * breath;
+    }
+    const step = Math.min(dt, 1 / 30),
+      snap = fresh ? 1 : 1 - Math.exp(-dt * (anim && p < 0.34 ? 72 : anim ? 30 : 20));
+    for (let i = 0; i < CHANNELS; i++) pose[i] += (goal[i] - pose[i]) * snap;
+    // A small spring carries jumps, landings and hits past their target and back.
+    let landed = 0;
+    if (!ready && !fresh) {
+      if (lastY > 0.05 && a.y <= 0.02) {
+        landed = 0.3 + Math.min(0.7, Math.abs(vy) + lastY);
+        recoil -= 4.4 * landed;
+      } else if (lastY <= 0.02 && a.y > 0.02) recoil += 2.6;
+      if (a.flash > lastFlash) recoil -= boss ? 0.9 : 3.2;
+    }
+    lastY = a.y || 0;
+    lastFlash = a.flash || 0;
+    lastAnim = anim;
+    // Reduced motion passes a whole second: take the pose, skip the bounce.
+    if (dt >= 1) squash = recoil = 0;
+    else if (fresh || !dt) squash = fresh ? stretch : squash;
+    else {
+      recoil += ((stretch - squash) * 560 - recoil * 25) * step;
+      squash = Math.max(-0.36, Math.min(0.34, squash + recoil * step));
+    }
+    fresh = false;
+    body.scale.set(1 - squash * 0.62, 1 + squash, 1 - squash * 0.62);
+    body.rotation.set(pose[LEAN] + spinX, pose[TURN] + spinY, pose[ROLL] + spinZ);
+    // Somersaults turn about the belly. The body group pivots at the feet.
+    body.position.set(
+      MIDDLE * Math.sin(spinZ),
+      pose[LIFT] + MIDDLE * (2 - Math.cos(spinX) - Math.cos(spinZ)),
+      pose[PUSH] - MIDDLE * Math.sin(spinX),
+    );
     if (face) {
-      face.rotation.z = 0.038 * Math.sin(t * 2 + a.id) - 0.064 * punch;
-      face.rotation.x = 0.025 + breath + (a.wind ? 0.2 : 0);
-      tail.rotation.y = 0.45 * Math.sin(t * 3 + a.id);
+      face.rotation.set(pose[NOD], -0.45 * pose[TURN], pose[TILT]);
+      tail.rotation.y = (0.45 + 0.25 * run) * Math.sin(t * (3 + 6 * run) + (a.id || 0));
+      tail.rotation.x = -0.9 * squash - (air ? vy * 1.6 : 0);
     }
     for (let i = 0; i < 2; i++) {
-      const sign = i ? 1 : -1;
-      const swing = a.streak % 2 === i || a.streak === 3 ? punch : 0;
-      arms[i].rotation.x = a.carry || a.wind ? -1.65 : -0.25 - 0.45 * swing + sign * (0.28 * stride + breath * 3);
-      arms[i].position.z = swing * 0.51;
-      arms[i].position.y = 0.805 + breath + sign * 0.052;
-      boots[i].position.z = sign * (0.119 + 0.159 * stride);
-      boots[i].position.y = 0.186 + Math.max(0, sign * stride * 0.16);
+      const sign = i ? 1 : -1,
+        arm = arms[i],
+        boot = boots[i];
+      arm.rotation.x = pose[i ? RIGHT : LEFT];
+      arm.rotation.y = sign * pose[SPREAD];
+      arm.position.z = pose[i ? REACHR : REACHL];
+      arm.position.y = 0.805 + 0.02 * breath + sign * 0.03;
+      boot.position.z = sign * pose[STEP];
+      boot.position.y = 0.186 + Math.max(0, sign * stride * 0.18) + pose[TUCK] * (i ? 1 : 0.55);
+      boot.rotation.x = pose[TUCK] * 1.4 - sign * 0.5 * stride;
     }
     for (const w of weapons) {
-      w.visible = cast || (ready && kind === "bao") || (kind === "kitsune" && attack);
-      w.rotation.x = cast ? 1.38 - a.pose * 0.066 : 0.19;
+      w.visible = armed || (ready && kind === "bao");
+      w.rotation.x = armed ? 0.72 : 0.19;
+      w.rotation.y = kind === "shiba" ? twirl : 0;
+      if (kind === "bao") w.rotation.z = -0.28 + twirl;
     }
-    const flash = a.flash > 3 ? 0.34 : a.fury === 100 ? 0.13 + 0.09 * Math.sin(t * 8) : 0;
-    for (const m of materials) m.emissive.setRGB(flash, flash * 0.54, flash * 0.21);
+    const pulse = a.flash > 3 ? 0.34 : a.fury === 100 ? 0.14 + 0.09 * Math.sin(t * 8) : a.inv > 20 ? 0.1 + 0.1 * Math.sin(t * 34) : 0;
+    const danger = a.wind > 0 ? 0.34 * smooth(1 - a.wind / (a.windup || 20)) * (0.6 + 0.4 * Math.sin(t * 30)) : 0;
+    for (const m of materials) m.emissive.setRGB(pulse + danger, pulse * (a.flash > 3 ? 0.82 : 0.54), pulse * (a.flash > 3 ? 0.62 : 0.21));
+    return landed;
   }
-  return { root, animate, arms, weapons, glow };
+  return { root, animate, settle, arms, weapons, glow: new T.Color(glow).getHex(), owner: -1, seen: -1 };
 }
 
 export function createAsset(accent = "#ff5a36") {
   const root = group(null, "Bao · Guardian of the flame"),
     bao = fighter("bao", accent);
-  bao.animate({ hp: 1, id: 0 }, 0, true);
+  bao.animate({ hp: 1, id: 0 }, 0, 0, true);
   root.add(bao.root);
   const { add, build } = batch(root, "Carved lantern");
   const stone = 0x4b4660;

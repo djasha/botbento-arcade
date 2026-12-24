@@ -7,6 +7,10 @@ import { readFile } from "node:fs/promises";
 import { createGame, createAsset } from "./index.js";
 import { createSimulation } from "./sim.js";
 import { meta } from "./meta.js";
+import { styles } from "./roster.js";
+import { audio, intense } from "./audio.js";
+import { cueNames, cues, layout, notes, songLength, songs } from "./score.js";
+import { controls } from "../../controls.js";
 
 const dt = 1 / 60;
 function match(options = {}, hooks = {}) {
@@ -295,4 +299,530 @@ test("a chest grants Fury and a dumpling restores health after the pickup delay"
   sim.state.drops.push({ x: a.x, z: a.z, kind: "dumpling", life: 60 });
   advance(sim, 1);
   assert.equal(a.hp, a.max - 8);
+});
+
+function stage(options = {}, extra = {}) {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(56, 1.6, 0.08, 1800);
+  const game = createGame({ scene, camera, seed: 5, options: { coopMode: "local2p", subMode: "coop", ...options }, ...extra });
+  return { game, scene, camera };
+}
+
+test("the caller of Twin Dragon waits thirty ticks, then falls back to a solo finisher", () => {
+  for (const delay of [1, 25, 45]) {
+    const seen = [],
+      sim = match({ subMode: "coop" }, { event: (e) => seen.push(e.type) });
+    const [a, b] = sim.state.players;
+    a.fury = b.fury = 100;
+    advance(sim, 1, { altPressed: true });
+    assert(a.call > 0 && seen.includes("call"));
+    assert.equal(sim.status().hint, "Calling your partner…");
+    advance(sim, delay);
+    advance(sim, 1, {}, { altPressed: true });
+    advance(sim, 2);
+    const together = delay < 30;
+    assert.equal(seen.includes("twin"), together, "delay " + delay);
+    // Too late means one finisher each.
+    assert.equal(seen.filter((e) => e === "ultimate").length, together ? 0 : 2, "delay " + delay);
+    if (together) assert.equal(a.fury + b.fury, 0);
+  }
+});
+
+test("full Fury still dodges, a roll cancels recovery and a second roll is less safe", () => {
+  const sim = match(),
+    [a, b] = sim.state.players;
+  b.x = 6;
+  a.fury = 100;
+  advance(sim, 1, { x: -1, altPressed: true });
+  assert.equal(a.anim, "roll");
+  assert.equal(a.fury, 100);
+  const first = a.inv;
+  advance(sim, 24);
+  a.inv = 0;
+  advance(sim, 1, { x: -1, altPressed: true });
+  assert.equal(a.anim, "roll");
+  assert(a.inv < first);
+  advance(sim, 80);
+  a.streak = a.chain = 0;
+  advance(sim, 1, { pressed: true });
+  assert.equal(a.anim, "light");
+  advance(sim, 5);
+  advance(sim, 1, { x: -1, altPressed: true });
+  assert.equal(a.anim, "roll");
+});
+
+test("a Strike pressed during recovery is remembered and lands as the next hit", () => {
+  const sim = match(),
+    [a, b] = sim.state.players;
+  b.x = 6;
+  advance(sim, 1, { pressed: true });
+  advance(sim, 6);
+  advance(sim, 1, { pressed: true });
+  assert.equal(a.streak, 1);
+  advance(sim, 9);
+  assert.equal(a.streak, 2);
+});
+
+test("unbroken volleys pay more each time and a rally of three staggers the boss", () => {
+  const paid = [],
+    seen = [];
+  const sim = match({ subMode: "coop" }, { event: (e) => (seen.push(e.type), e.type === "volley" && paid.push(e.count)) });
+  const [a, b] = sim.state.players,
+    foe = sim.state.enemies[0];
+  sim.state.enemies.length = 1;
+  Object.assign(foe, { kind: "tanuki", hp: 9000, max: 9000, x: 0, z: 0, cooldown: 9999 });
+  for (let i = 0; i < 6; i++) {
+    const hitter = i % 2 ? b : a;
+    a.x = i % 2 ? -6 : -1.7;
+    b.x = i % 2 ? 1.7 : 6;
+    a.z = b.z = hitter.streak = hitter.chain = hitter.cooldown = 0;
+    advance(sim, 1, { pressed: hitter === a }, { pressed: hitter === b });
+    advance(sim, 10);
+  }
+  assert.deepEqual(paid, [1, 2, 3, 4, 4]);
+  assert.equal(seen.filter((e) => e === "stagger").length, 1);
+});
+
+test("Mecha-Tanuki warns before a charge, and a rail stuns it", () => {
+  const seen = [];
+  const sim = match({ subMode: "coop" }, { event: (e) => seen.push(e) });
+  const [a, b] = sim.state.players,
+    boss = sim.state.enemies[0];
+  sim.state.enemies.length = 1;
+  sim.state.wave = 5;
+  Object.assign(boss, { kind: "tanuki", hp: 500, max: 1100, x: 3, z: 0, cooldown: 0 });
+  a.x = b.x = 7;
+  a.z = 0.6;
+  b.z = -0.6;
+  advance(sim, 1);
+  assert.equal(boss.move, "rush");
+  assert.equal(boss.windup, 44);
+  assert.equal(sim.status().hint, "Charge! Step aside");
+  a.z = 4.5;
+  b.z = 4.5;
+  a.x = b.x = 3;
+  // The lane locks for the last quarter second, which is the time to step aside.
+  while (boss.wind > 12) advance(sim, 1);
+  a.x = b.x = -3;
+  for (let i = 0; i < 60 && !boss.stun; i++) advance(sim, 1);
+  assert(boss.stun > 0);
+  assert(a.hp === a.max && b.hp === b.max);
+  const order = seen.filter((e) => e.id === boss.id && ["windup", "rush", "stagger"].includes(e.type)).map((e) => e.type);
+  assert.deepEqual(order, ["windup", "rush", "stagger"]);
+});
+
+test("difficulty scales co-op foes and the solo rival, never a two-player duel", () => {
+  const health = [],
+    warning = [];
+  for (const difficulty of ["relaxed", "standard", "expert"]) {
+    const sim = match({ subMode: "coop", difficulty }),
+      foe = sim.state.enemies[0];
+    health.push(foe.max);
+    Object.assign(foe, { x: -1, z: 0, cooldown: 0 });
+    advance(sim, 1);
+    warning.push(foe.windup);
+  }
+  assert(health[0] < health[1] && health[1] < health[2]);
+  assert(warning[0] > warning[1] && warning[1] > warning[2]);
+  const play = (options) => {
+    const sim = match(options);
+    for (let i = 0; i < 900; i++) sim.update(dt, sim.botPolicy(0), sim.botPolicy(1));
+    return sim.inspect();
+  };
+  assert.deepEqual(play({ difficulty: "relaxed" }), play({ difficulty: "expert" }));
+  const solo = { coopMode: "solo" };
+  assert.notDeepEqual(play({ ...solo, difficulty: "relaxed" }), play({ ...solo, difficulty: "expert" }));
+});
+
+test("menu choices reach the match, with safe fallbacks", () => {
+  for (const { id } of meta.coop.stages) {
+    assert.equal(match({ stageId: id }).state.arena, id);
+    assert.equal(match({ stage: id }).state.arena, id);
+  }
+  assert.equal(match({ stageId: "moon" }).state.arena, meta.coop.stages[0].id);
+  for (const { id } of meta.coop.characters) {
+    const [a, b] = match({ character: id, partner: id }).state.players;
+    assert.deepEqual([a.kind, b.kind, a.max], [id, id, styles[id].hp]);
+  }
+  assert.deepEqual(match({ character: "toString" }).state.players.map((a) => a.kind), ["bao", "shiba"]);
+  for (const subMode of ["coop", "versus"]) {
+    const { state } = match({ subMode });
+    assert.equal(state.versus, subMode === "versus");
+    assert.equal(state.enemies.length > 0, subMode === "coop");
+    assert(state.players.every((a) => a.stocks === 3));
+  }
+  // Solo ignores a second pad, local two-player obeys it.
+  for (const [coopMode, idle] of [["solo", false], ["local2p", true]]) {
+    const sim = match({ coopMode });
+    advance(sim, 40);
+    assert.equal(sim.state.players[1].x === 2, idle, coopMode);
+  }
+  // The seat changes only the hint.
+  const seats = [0, 1].map((localSlot) => match({ localSlot, coopMode: "online2p" }));
+  for (const sim of seats) {
+    sim.state.players[1].fury = 100;
+    advance(sim, 300);
+  }
+  assert.deepEqual(seats[0].inspect(), seats[1].inspect());
+  assert.notEqual(seats[0].status().hint, seats[1].status().hint);
+});
+
+test("accent recolors P1 only, and the stock accent keeps the fighter's own color", () => {
+  const colors = (accent) => {
+    const { game, scene } = stage({ character: "kitsune", partner: "mochi", accent });
+    const heroes = ["kitsune", "mochi"].map((name) => {
+      const out = [];
+      scene.getObjectByName(name).traverse((n) => {
+        const c = n.geometry?.attributes.color;
+        if (c) for (let i = 0; i < c.count; i += 37) out.push(c.getX(i).toFixed(3), c.getY(i).toFixed(3), c.getZ(i).toFixed(3));
+        if (n.material?.color) out.push(n.material.color.getHexString(), n.material.emissive?.getHexString());
+      });
+      return out.join();
+    });
+    game.dispose();
+    return heroes;
+  };
+  const plain = colors(),
+    stock = colors(meta.accent),
+    custom = colors("#00ff88");
+  assert.deepEqual(plain, stock);
+  assert.notEqual(custom[0], plain[0]);
+  assert.equal(custom[1], plain[1]);
+});
+
+test("reduced motion holds the camera still through a hit, and rendering never moves the match", () => {
+  const shake = (reducedMotion, quality) => {
+    const { game, camera } = stage({ subMode: "versus" }, { reducedMotion, quality });
+    for (let i = 0; i < 14; i++) game.update(dt, { x: 1 }, { x: -1 });
+    game.update(dt, { altPressed: true }, {});
+    let wobble = 0;
+    for (let i = 0; i < 6; i++) {
+      game.update(dt, {}, {});
+      const before = JSON.stringify(game.inspect()),
+        spots = [];
+      for (const alpha of [0.25, 0.5, 0.75]) {
+        game.render(1 / 240, "play", alpha);
+        spots.push(camera.rotation.z + camera.rotation.y);
+        assert(camera.position.toArray().every(Number.isFinite));
+      }
+      assert.equal(JSON.stringify(game.inspect()), before);
+      wobble = Math.max(wobble, Math.abs(spots[2] - spots[0]));
+    }
+    game.dispose();
+    return wobble;
+  };
+  assert(shake(true, "low") < 1e-6);
+  assert(shake(false, "high") > 1e-6);
+});
+
+test("a recorded match replays bit for bit on every arena, mode and difficulty", () => {
+  for (const { id } of meta.coop.stages)
+    for (const subMode of ["coop", "versus"])
+      for (const difficulty of ["relaxed", "expert"]) {
+        const options = { stageId: id, subMode, difficulty, character: "mochi", partner: "kitsune" };
+        const events = [[], []],
+          log = [];
+        const run = (n) => createSimulation({ seed: 99, options: { coopMode: "local2p", ...options }, event: (e) => events[n].push(e) });
+        const live = run(0);
+        for (let i = 0; i < 2400 && !live.state.ended; i++) {
+          const inputs = [0, 1].map((slot) => {
+            const p = live.botPolicy(slot);
+            return { x: Math.sign(p.x || 0), y: Math.sign(p.y || 0), pressed: !!p.pressed, altPressed: !!p.altPressed || i % 97 === slot };
+          });
+          log.push(inputs);
+          live.update(dt, ...inputs);
+        }
+        const again = run(1);
+        for (const inputs of log) again.update(dt, ...inputs);
+        assert.deepEqual(again.inspect(), live.inspect(), id + " " + subMode);
+        assert.deepEqual(events[1], events[0]);
+      }
+});
+
+test("control help names real bindings for one player, a shared keyboard, pads and touch", (t) => {
+  const win = new EventTarget(),
+    pads = [];
+  Object.assign(win, { navigator: { getGamepads: () => pads }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, performance });
+  const keep = ["window", "navigator"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "navigator", { value: win.navigator, configurable: true, writable: true });
+  const stop = new AbortController();
+  t.after(() => {
+    stop.abort();
+    for (const [name, old] of keep) old ? Object.defineProperty(globalThis, name, old) : delete globalThis[name];
+  });
+  const input = controls({
+    pad: new EventTarget(), playing: () => true, overlay: () => false, begin() {}, pause() {},
+    signal: stop.signal, triggers: meta.coop.triggers,
+  });
+  const key = (type, code) => {
+    const e = new Event(type, { cancelable: true });
+    Object.defineProperty(e, "code", { value: code });
+    Object.defineProperty(e, "target", { value: {} });
+    win.dispatchEvent(e);
+  };
+  const tap = (code, seat = 0) => {
+    key("keydown", code);
+    const read = [input.sample, input.sampleP2].map((f) => ({ ...f() }));
+    key("keyup", code);
+    input.sample();
+    input.sampleP2();
+    assert(!read[1 - seat].pressed && !read[1 - seat].altPressed && !read[1 - seat].x, code + " leaks to the other seat");
+    return read[seat];
+  };
+  const help = meta.controls.map((c) => c.keys + " " + c.label).join("\n");
+  const [move, strike, special, shared, touch] = meta.controls;
+  assert.match(move.keys, /WASD.*Arrows/);
+  assert.equal(tap("KeyD").x, 1);
+  assert.equal(tap("ArrowRight").x, 1);
+  const codes = { Space: ["Space"], Shift: ["ShiftLeft", "ShiftRight"], F: ["KeyF"], N: ["KeyN"], G: ["KeyG"], M: ["KeyM"] };
+  for (const [row, edge] of [[strike, "pressed"], [special, "altPressed"]])
+    for (const label of row.keys.split(" / "))
+      if (codes[label]) for (const code of codes[label]) assert(tap(code)[edge], label);
+  input.setSplit2p(true);
+  assert.match(shared.label, /P1 uses WASD with F and G\. P2 uses arrows with N and M/);
+  assert(tap("KeyF").pressed && tap("KeyG").altPressed && tap("KeyD").x === 1);
+  assert(tap("KeyN", 1).pressed && tap("KeyM", 1).altPressed && tap("ArrowRight", 1).x === 1);
+  input.setSplit2p(false);
+  const device = { id: "Xbox", index: 0, connected: true, mapping: "standard", axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  pads.push(device);
+  input.sample();
+  const order = ["A", "B", "X", "Y"];
+  for (const [row, edge] of [[strike, "pressed"], [special, "altPressed"]])
+    for (const label of row.keys.split(" / ")) {
+      const i = order.indexOf(label);
+      if (i < 0) continue;
+      device.buttons[i] = { pressed: true, value: 1 };
+      assert(input.sample()[edge], "pad " + label);
+      device.buttons[i] = { pressed: false, value: 0 };
+      input.sample();
+    }
+  assert.equal(touch.keys, "Touch");
+  assert(touch.label.includes(meta.action) && touch.label.includes(meta.alt));
+  assert.match(help, /Twin Dragon|finisher/);
+});
+
+test("every song fills its grid and every effect has a home in the bank", () => {
+  assert.deepEqual(Object.keys(songs).sort(), meta.coop.stages.map((a) => a.id).sort());
+  for (const [id, song] of Object.entries(songs)) {
+    assert.equal(song.lead.length, 8);
+    assert.equal(song.roots.length, 8);
+    for (const line of [...song.lead, song.bass, ...song.drum, song.tick]) assert.equal(line.length, song.steps, id + " " + line);
+    for (const line of song.lead) for (const n of notes(line, song.scale)) assert(Number.isFinite(n.midi) && n.step + n.length <= song.steps);
+    assert(songLength(song) > 12);
+  }
+  const { table, seconds } = layout();
+  let end = 0;
+  for (const name of cueNames) {
+    assert(table[name].start >= end, name);
+    end = table[name].start + table[name].length;
+    assert(cues[name][1] > 0 && cues[name][1] <= 1, name);
+  }
+  assert(end < seconds);
+});
+
+/** Web Audio with a clock the test turns by hand. */
+function speakers(t) {
+  const made = [],
+    keep = ["AudioContext", "OfflineAudioContext"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  let clock = 0;
+  const param = () => ({
+    value: 1,
+    to: 1,
+    setTargetAtTime(v, at) { if (at <= clock / 1000 + 1e-9) this.to = v; },
+    setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setValueCurveAtTime() {}, cancelScheduledValues() {},
+  });
+  const node = (extra) => {
+    const params = {};
+    return new Proxy({ connect: (to) => to, disconnect() {}, start() {}, stop() {}, setPeriodicWave() {}, ...extra }, {
+      get: (o, k) => (k in o ? o[k] : (params[k] ??= param())),
+    });
+  };
+  class Base {
+    destination = node();
+    sampleRate = 32000;
+    createBuffer(channels, length, sampleRate) {
+      const data = Array.from({ length: channels }, () => new Float32Array(Math.ceil(length)));
+      return { numberOfChannels: channels, length: Math.ceil(length), sampleRate, duration: length / sampleRate, getChannelData: (c) => data[c] };
+    }
+    createBufferSource() {
+      const ctx = this;
+      return node({
+        start(at, offset, length) { ctx.started?.push({ src: this, offset, length }); },
+        stop() { this.stopped = true; },
+      });
+    }
+  }
+  for (const name of ["Gain", "Oscillator", "BiquadFilter", "StereoPanner", "WaveShaper", "DynamicsCompressor", "ConstantSource"])
+    Base.prototype["create" + name] = () => node();
+  class Offline extends Base {
+    constructor(channels, length, rate) {
+      super();
+      this.shape = [channels, length, rate];
+    }
+    async startRendering() {
+      const buffer = this.createBuffer(...this.shape);
+      buffer.getChannelData(0).fill(0.25);
+      return buffer;
+    }
+  }
+  class Live extends Base {
+    state = "suspended";
+    started = [];
+    constructor() {
+      super();
+      made.push(this);
+    }
+    get currentTime() { return clock / 1000; }
+    async resume() { this.state = "running"; }
+    async suspend() { this.state = "suspended"; }
+    async close() { this.state = "closed"; }
+  }
+  Object.defineProperty(globalThis, "AudioContext", { value: Live, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "OfflineAudioContext", { value: Offline, configurable: true, writable: true });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(performance, "now", () => clock);
+  t.after(() => {
+    for (const [name, old] of keep) old ? Object.defineProperty(globalThis, name, old) : delete globalThis[name];
+  });
+  const { table } = layout();
+  return {
+    made,
+    async pass(ms) {
+      clock += ms;
+      t.mock.timers.tick(ms);
+      // Let finished renders and context promises land.
+      for (let i = 0; i < 12; i++) await null;
+      await new Promise((r) => setImmediate(r));
+    },
+    heard: (ctx) => ctx.started.filter((s) => s.length).map((s) => cueNames.find((name) => table[name].start === s.offset)),
+    songs: (ctx) => ctx.started.filter((s) => s.src.loop === true),
+  };
+}
+const quiet = { versus: false, wave: 1, players: [{ stocks: 3 }, { stocks: 3 }] };
+
+test("sound waits for play, honors mute, sleeps when frames stop and wakes on the same music", async (t) => {
+  const rig = speakers(t);
+  let on = false;
+  const bus = audio({ audible: () => on }, () => assert.fail("shell sound"), undefined, "sky-galleon");
+  let tick = 0;
+  const frames = async (n, s = quiet, mode = "play") => {
+    for (let i = 0; i < n; i++) {
+      bus.frame(mode, { ...s, tick: ++tick });
+      await rig.pass(16);
+    }
+  };
+  // Muted, or still on the ready screen: no audio context at all.
+  bus.play({ type: "gong", x: 0 }, tick);
+  await frames(4);
+  on = true;
+  await frames(4, quiet, "ready");
+  assert.equal(rig.made.length, 0);
+
+  bus.prime();
+  await frames(12);
+  const [ctx] = rig.made;
+  assert.equal(rig.made.length, 1);
+  assert.equal(ctx.state, "running");
+  assert.equal(rig.songs(ctx).length, 2);
+  assert.equal(rig.songs(ctx)[0].src.buffer.length, Math.round(songLength(songs["sky-galleon"]) * 32000));
+  bus.play({ type: "hit", id: 5, owner: 0, force: 0.05, x: 1 }, tick);
+  bus.play({ type: "ko", id: 0, kind: "bao", x: 0 }, tick);
+  await frames(1);
+  assert.deepEqual(rig.heard(ctx), ["jab", "gong"]);
+
+  // Pausing and hiding the tab both just stop the frames.
+  await rig.pass(100);
+  assert.equal(ctx.state, "running");
+  await rig.pass(400);
+  assert.equal(ctx.state, "suspended");
+  await frames(3);
+  assert.equal(ctx.state, "running");
+  assert.equal(rig.songs(ctx).length, 2, "the band carries on instead of starting over");
+
+  // Mute closes it within a tenth of a second, and stays shut to new events.
+  on = false;
+  await frames(8);
+  assert.equal(ctx.state, "suspended");
+  bus.play({ type: "revive", id: 1, owner: 0 }, tick);
+  on = true;
+  await frames(3);
+  assert.equal(ctx.state, "running");
+  assert(!rig.heard(ctx).includes("revive"));
+
+  // A restored save sends its whole past before the next frame.
+  const before = rig.heard(ctx).length;
+  for (let i = 0; i < 3000; i += 10) bus.play({ type: "volley", id: 4, count: 1, x: 0 }, (tick += 10));
+  bus.frame("play", { ...quiet, tick });
+  assert.equal(rig.heard(ctx).length, before + 1);
+
+  // The last frame of a round leaves room for the fanfare, then sleeps.
+  bus.play({ type: "win" }, tick);
+  bus.frame("ended", { ...quiet, tick });
+  await rig.pass(1500);
+  assert.equal(ctx.state, "running");
+  assert.equal(rig.heard(ctx).at(-1), "win");
+  await rig.pass(2500);
+  assert.equal(ctx.state, "suspended");
+
+  bus.prime();
+  assert(rig.songs(ctx).every((s) => s.src.stopped));
+  await frames(3);
+  assert.equal(rig.songs(ctx).length, 4);
+  bus.dispose();
+  assert.equal(ctx.state, "closed");
+  await frames(3);
+  assert.equal(rig.made.length, 1);
+});
+
+test("the second band joins for the boss and for a last stock", async (t) => {
+  assert.equal(intense(quiet), false);
+  assert.equal(intense({ ...quiet, wave: 5 }), true);
+  assert.equal(intense({ ...quiet, versus: true, wave: 0 }), false);
+  assert.equal(intense({ versus: true, players: [{ stocks: 3 }, { stocks: 1 }] }), true);
+  const rig = speakers(t),
+    bus = audio({ audible: () => true }, undefined, undefined, "neon-dojo");
+  bus.prime();
+  let tick = 0;
+  const frames = async (n, s) => {
+    for (let i = 0; i < n; i++) {
+      bus.frame("play", { ...s, tick: ++tick });
+      await rig.pass(16);
+    }
+  };
+  await frames(10, quiet);
+  const loops = rig.songs(rig.made[0]).map((s) => s.src);
+  assert.equal(loops[0].playbackRate.to, 1);
+  await frames(2, { ...quiet, wave: 5 });
+  for (const loop of loops) assert(Math.abs(loop.playbackRate.to - 2 ** (1 / 12)) < 1e-9);
+  await frames(2, quiet);
+  for (const loop of loops) assert.equal(loop.playbackRate.to, 1);
+  bus.dispose();
+});
+
+test("every sound a real match asks for exists, and a shell without audio still gets its own", async (t) => {
+  const shell = new Set(),
+    plain = stage({}, { sound: (name) => shell.add(name) });
+  for (let i = 0; i < 1500; i++) plain.game.update(dt, plain.game.botPolicy(0), plain.game.botPolicy(1));
+  assert(shell.has("hit") && shell.has("boost"));
+  plain.game.dispose();
+
+  const rig = speakers(t),
+    names = new Set();
+  for (const [subMode, character, partner] of [["coop", "bao", "shiba"], ["versus", "mochi", "kitsune"]]) {
+    let done = false;
+    const { game } = stage({ subMode, character, partner, stageId: "tea-pagoda", audible: () => true }, { finish: () => (done = true) });
+    game.reset();
+    for (let i = 0; i < 9000 && !done; i++) {
+      game.update(dt, game.botPolicy(0), game.botPolicy(1));
+      game.render(dt, done ? "ended" : "play");
+      await rig.pass(17);
+    }
+    assert(done);
+    for (const name of rig.heard(rig.made.at(-1))) names.add(name);
+    game.dispose();
+    assert.equal(rig.made.at(-1).state, "closed");
+  }
+  assert(!names.has(undefined));
+  for (const name of ["swing", "jab", "punch", "gong", "volley", "boss", "warning", "wave", "win", "bao", "shiba", "mochi", "kitsune"]) assert(names.has(name), name);
 });
