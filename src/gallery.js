@@ -273,7 +273,7 @@ export function showGallery(spotlights = {}) {
     const repoName = repoLabel(repoUrl);
     modal(
       esc(item.title),
-      `<div class="arena">
+      `<div class="arena release-sheet">
         <div class="meta-pills">
           ${item.version ? `<span class="badge accent">v${esc(item.version)}</span>` : ""}
           ${item.status ? `<span class="badge">${esc(item.status)}</span>` : ""}
@@ -282,7 +282,7 @@ export function showGallery(spotlights = {}) {
         </div>
         <div class="changelog-body">${renderChangelogHtml(item, gameLog)}</div>
         <div class="actions">
-          ${repoUrl ? `<a class="button soft" target="_blank" rel="noopener noreferrer" href="${esc(repoUrl)}">${action(isPrivate ? "lock" : "external", repoName ? "GitHub · " + repoName : "View GitHub repo")}</a>` : ""}
+          ${repoUrl ? `<a class="button soft" target="_blank" rel="noopener noreferrer" href="${esc(repoUrl)}" title="${esc(repoName || "GitHub")}">${action(isPrivate ? "lock" : "external", "View source")}</a>` : ""}
           ${isPrivate ? '<a class="button soft" href="./showcase-' + esc(item.id) + '.html">View project</a>' : '<button type="button" class="button soft" id="cl-studio">Add to Studio</button>'}
         </div>
         ${isPrivate ? '<p class="fine">The studio has shared artwork and updates. The source stays private.</p>' : ""}
@@ -371,7 +371,14 @@ export function showGallery(spotlights = {}) {
     for (const btn of rail.querySelectorAll(".railitem")) {
       btn.onclick = () => {
         const picked = collection.find((g) => g.id === btn.dataset.world);
-        if (picked) select(picked);
+        if (!picked) return;
+        select(picked);
+        const hero = $(".hero");
+        const bounds = hero.getBoundingClientRect();
+        if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+          $("#games").focus({ preventScroll: true });
+          hero.scrollIntoView({ block: "start" });
+        }
       };
     }
     bindFavButtons(rail);

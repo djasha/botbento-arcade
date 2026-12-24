@@ -1,5 +1,6 @@
 import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { connectLink } from "./account.js";
+import { multiplayerLinks } from "./invite.js";
 import { collection, playLink } from "./catalog.js";
 import { createStage, loadGame } from "./scene.js";
 import { runBotArenaMatch, BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./bot-arena.js";
@@ -8,11 +9,11 @@ import { esc } from "./releases.js";
 import { FIGHTERS, DUEL_STAGES } from "./games/ironveil/roster.js";
 
 const BOT_TASKS = [
-  ["play-together", "Play together (co-op / rivals)"],
-  ["bot-vs-bot", "Bot vs Bot experiment & feedback"],
-  ["story-roleplay", "Story & Roleplay NPCs"],
-  ["qa-record", "QA playtest + session recording"],
-  ["recreate-edit", "Recreate, remix & edit this game"],
+  ["play-together", "Play together"],
+  ["bot-vs-bot", "Compare two bots"],
+  ["story-roleplay", "Play a character"],
+  ["qa-record", "Test the game"],
+  ["recreate-edit", "Remix this game"],
 ];
 
 export function buildBotInvitePrompt(game, opts = {}) {
@@ -42,7 +43,6 @@ export function buildBotInvitePrompt(game, opts = {}) {
 export function inviteBotModal(game, defaults = {}) {
   const story = game.id === "sunspire";
   const showcase = Boolean(game.isShowcase);
-  const projectHref = game.project ? `${game.project}?intent=bot-play` : "https://app.botbento.com/projects";
   const account = defaults.account || null;
   const myBots = account?.bots?.() || [];
   let selectedBot = "";
@@ -61,33 +61,30 @@ export function inviteBotModal(game, defaults = {}) {
         <button type="button" class="pill active" data-bot="">Any bot / group</button>
         ${myBots.map((b) => `<button type="button" class="pill" data-bot="${esc(b.id)}">${esc(b.name)}${myBots.some(other => other.name === b.name && other.id !== b.id) ? " · " + esc(b.id) : ""}</button>`).join("")}
       </div></div>`
-    : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento — choose a personal bot or group after clicking Send." : `<a id="invite-connect" class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to pick directly from your bots.`}</p>`;
+    : `<p class="fine">${account?.isSignedIn?.() ? "Connected to BotBento. Choose a conversation there." : `<a id="invite-connect" class="inline-link" href="${esc(account?.signInHref?.() || "https://app.botbento.com/arcade/connect")}">Sign in with BotBento</a> to see your bots.`}</p>`;
   modal(
-    "Invite BotBento bots",
-    `<div class="arena">
-      <p>Send <b>${esc(game.title)}</b> straight to any personal bot or group chat so it joins, configures players/NPCs, records the run, or helps you remix it.</p>
+    "Invite a bot",
+    `<div class="arena bot-invite">
+      <p>Prepare a message for your bot or group. Review it in BotBento before sending.</p>
       ${botRosterHtml}
-      <label>What should your bot do?<select id="bot-task">${BOT_TASKS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      <label>Task<select id="bot-task">${BOT_TASKS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
       ${
         showcase
           ? ""
-          : `<label>Bot personalities<select id="bot-pair">
-        <option value="tactician,trailblazer">Tactician + Trailblazer (competitive)</option>
-        <option value="chronicler,guardian,scholar">Chronicler + Guardian + Scholar (story / co-op)</option>
-        <option value="trickster,tactician,trailblazer">Trickster + Tactician + Trailblazer (chaos test)</option>
+          : `<label>Play styles<select id="bot-pair">
+        <option value="tactician,trailblazer">Competitive duo</option>
+        <option value="chronicler,guardian,scholar">Story team</option>
+        <option value="trickster,tactician,trailblazer">Chaos team</option>
       </select></label>`
       }
       ${story ? `<label>Environment<select id="bot-env">${choices(ENVIRONMENTS.slice(0, 3))}</select></label>` : ""}
-      ${showcase ? "" : '<label><input type="checkbox" id="bot-record" checked> Auto-enable Session Recording &amp; Bot Feedback</label>'}
-      <details open><summary>Ready-to-send bot message</summary><p id="bot-msg" class="bot-invite-msg"></p></details>
+      ${showcase ? "" : '<label class="bot-option"><input type="checkbox" id="bot-record"> Ask for a session recording and feedback</label>'}
+      <details><summary>Preview message</summary><p id="bot-msg" class="bot-invite-msg"></p></details>
       <div class="actions">
-        <a class="button bright" id="send-bot-app" target="_blank" rel="noopener noreferrer" href="#">${action("external", "Send to BotBento")}</a>
-        <button class="button soft" id="copy-bot-msg">${action("copy", "Copy bot invite")}</button>
+        <a class="button bright" id="send-bot-app" target="_blank" rel="noopener noreferrer" href="#">${action("external", "Open in BotBento")}</a>
+        <button class="button soft" id="copy-bot-msg">${action("copy", "Copy message")}</button>
       </div>
-      <div class="actions">
-        <a class="button text" target="_blank" rel="noopener noreferrer" href="${esc(projectHref)}">Open project blueprint</a>
-        <a class="button text" target="_blank" rel="noopener noreferrer" href="https://app.botbento.com/assets">Browse 3D assets</a>
-      </div>
+
     </div>`,
     esc(game.title),
   );
@@ -122,15 +119,15 @@ export function inviteBotModal(game, defaults = {}) {
 }
 
 export function quickMultiplayerModal(game, { account = null } = {}) {
-  const hostUrl = new URL(playLink(game), document.baseURI);
-  hostUrl.hash = "host";
+  const links = multiplayerLinks(game, new URL(playLink(game), document.baseURI));
   modal(
     "Play together",
-    `<div class="arena">
-      <p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators.</p>
-      <p>Once the lobby opens, send a player invite or a read-only watch link. You can also race against Bento in practice mode.</p>
+    `<div class="arena play-together">
+      ${links.servers ? `<p><b>${esc(game.title)}</b> · Share an invite from your private match, or join a public server.</p>` :
+        `<p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators. Share a player invite or a watch link from the room.</p>`}
       <div class="actions">
-        <a class="button bright" id="enter-room" href="${esc(hostUrl.href)}">${action("play", "Host a room")}</a>
+        <a class="button bright" id="enter-room" href="${esc(links.room)}">${action("play", links.servers ? "Set up private match" : "Host a room")}</a>
+        ${links.servers ? `<a class="button soft" id="browse-servers" href="${esc(links.servers)}">${action("users", "Browse servers")}</a>` : ""}
         <button class="button text" id="quick-add-bot">${action("users", "Invite a BotBento bot")}</button>
       </div>
     </div>`,

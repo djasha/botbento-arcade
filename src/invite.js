@@ -2,6 +2,23 @@ import { arenas } from "./games/blockzero/maps/catalog.js";
 import { watchKey } from "./watch-key.js";
 
 const key = /^[0-9a-f]{32}$/;
+// Game metadata controls where Play together leads. Only a click in the game can host.
+const PRIVATE_SETUP = "#private-match";
+const SERVER_LIST = "#servers";
+
+export function multiplayerLinks(game, url) {
+  const base = new URL(url);
+  base.hash = "";
+  if (game.matchmaking === "servers") return { room: base.href + PRIVATE_SETUP, servers: base.href + SERVER_LIST };
+  return { room: base.href + "#host" };
+}
+
+export function serverIntent(hash) {
+  if (hash === PRIVATE_SETUP) return { privateSetup: true };
+  if (hash === SERVER_LIST) return { privateSetup: false };
+  return null;
+}
+
 export function entryMode(hash, game) {
   if (game === "blockzero" && /^#watch=bz_(wnam|enam|weur|eeur|apac|me)_[a-f0-9]{32}(?:&|$)/.test(hash)) return { mode: "menu" };
   if (hash === "#solo" || hash === "#host") return { mode: hash.slice(1) };
