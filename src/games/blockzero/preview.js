@@ -91,6 +91,31 @@ export function portraitCache(decode=decodePortrait, frame=requestAnimationFrame
   };
 }
 
+// Friends stand beside and behind the player, turned inwards.
+export const FORMATION = [{ x: -.94, z: -.58, yaw: .2 }, { x: .94, z: -.62, yaw: -.2 }, { x: -1.72, z: -1.16, yaw: .28 }];
+const HALF = .36, SOLE = -.97, TAG = 1.04;   // half a body with its gun, the ground, and where a nameplate sits
+/**
+ * The shot that holds the player and their friends. stages are the free areas of the menu, in pixels
+ * of the view; the one that shows people largest wins. anchor is where the player would stand alone.
+ * Returns the camera distance, the height it looks at and the pixel column of the player.
+ */
+export function frameSquad(friends, stages, view, fov = 24, anchor = view.width / 2) {
+  const scale = view.height / 2 / Math.tan(fov * Math.PI / 360), bodies = [{ x: 0, z: 0 }, ...FORMATION.slice(0, friends)];
+  const reach = d => [Math.min(...bodies.map(b => (b.x - HALF) / (d - b.z))) * scale, Math.max(...bodies.map(b => (b.x + HALF) / (d - b.z))) * scale];
+  let best = null;
+  for (const s of stages) {
+    const width = s.right - s.left, height = s.bottom - s.top, plate = Math.min(42, height * .2); if (!(width > 0 && height > 0)) continue;
+    let near = (TAG - SOLE) * scale / (height - plate), far = 17;
+    if (reach(near)[1] - reach(near)[0] > width) for (let i = 0; i < 24; i++) { const d = (near + far) / 2, [l, r] = reach(d); if (r - l > width) near = d; else far = d; } else far = near;
+    const distance = Math.min(17, far); if (best && best.distance <= distance) continue;
+    const [l, r] = reach(distance), low = s.left - l, high = s.right - r;
+    const x = low > high ? (low + high) / 2 : Math.min(high, Math.max(low, anchor));
+    const slack = Math.max(0, height - plate - (TAG - SOLE) * scale / distance), ground = s.bottom - slack * .35;
+    best = { distance, x, y: SOLE - (view.height / 2 - ground) * distance / scale };
+  }
+  return best;
+}
+
 export function createPreview({ theatre, pack, canvas, motion = true, portraits }) {
   const cache = portraits ?? portraitCache();
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, .05, 20), rig = lightRig(), stand = new THREE.Group(), size = new THREE.Vector3(), box = new THREE.Box3(), center = new THREE.Vector3();
@@ -153,6 +178,88 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   floor.position.y=-.925;
   scene.add(floor);
   const actors = [null], frame = { hidden: -1, view: 1, camera };
+  const stance = (id, who, { x, z }) => ({ id, camo: who.camo, look: who.look, team: 1, x, y: -.92, z, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: who.gun ?? "bx14", fit: who.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 });
+  // Friends in the lobby. A crowd of their own: the player's 2K portrait belongs to one body only.
+  let squadOps = null, squadKits = {}, friends = [], rifles = [], view = null, shot = null, goal = null, widen = 0, anchors = [], told = "";
+  const asked = new Map(), spot = new THREE.Vector3(), end = new THREE.Vector3(), grip = new THREE.Matrix4();
+  function standDown() {
+    for (const r of rifles) r?.gun?.dispose();
+    squadOps?.dispose(); squadOps = null; rifles = []; friends = []; anchors = [];
+  }
+  /** Fetches what friends wear, each file once. A failed one leaves them in borrowed kit. */
+  function request(id, load) {
+    if (asked.has(id)) return; asked.set(id, "loading");
+    load().catch(() => {}).then(() => { asked.set(id, "done"); if (want?.squad?.length) show(want); });
+  }
+  function muster(next) {
+    const squad = next.hero ? (next.squad ?? []).slice(0, FORMATION.length) : [];
+    if (next.hero && !squad.length) { standDown(); goal = null; return; }
+    if (!squad.length) { if (squadOps) squadOps.group.visible = false; for (const r of rifles) if (r?.gun) r.gun.root.visible = false; return; }
+    if (canStream() && pack) for (const f of squad) {
+      const late = latePack(f.look);
+      if (late && !pack[late[0]]) request(late[0], late[1]);
+      if (f.gun && !pack[f.gun]) request(f.gun, () => gunModel(f.gun));
+      if (f.camo && f.camo !== "factory" && !pack.skins) request("skins", prepareSkins);
+    }
+    // A family that has arrived since needs its meshes in the batch.
+    if (squadOps && squad.some(f => { const late = latePack(f.look)?.[0]; return late && pack?.[late] && !squadKits[late]; })) { squadOps.dispose(); squadOps = null; }
+    if (!squadOps) {
+      squadKits = { street: !!pack?.street, cyber: !!pack?.cyber };
+      squadOps = createOperators({ scene, pack, rig, camera, capacity: FORMATION.length, bodies: FORMATION.length });
+    }
+    squadOps.group.visible = true;
+    friends = squad.map((f, i) => ({ id: f.id, spot: FORMATION[i], pose: stance(i + 1, f, FORMATION[i]) }));
+    for (const r of rifles.splice(friends.length)) r?.gun?.dispose();
+    const left = view.left, top = view.top, stages = (next.stages ?? [next.hero]).map(s => ({ left: s.left - left, right: s.right - left, top: s.top - top, bottom: s.bottom - top }));
+    goal = frameSquad(friends.length, stages, view, camera.fov, view.anchor) ??
+      frameSquad(friends.length, [{ left: 0, top: 0, right: view.width, bottom: view.height }], view, camera.fov, view.anchor);
+  }
+  // The crowd carries light guns. Close up, each friend holds the full model with their parts and finish.
+  function arm(i, { pose: p }) {
+    const model = pack?.[p.gun], light = pack?.lite?.getObjectByName(p.gun), actor = squadOps.actors.get(p.id), batch = squadOps.group.children[0];
+    let r = rifles[i]; if (r?.gun) r.gun.root.visible = false;
+    if (!model || !light || !actor?.seen) return;
+    const key = [p.gun, p.camo, JSON.stringify(p.fit), !!pack.skins].join();
+    if (r?.key !== key || r.model !== model) {
+      r?.gun.dispose(); r = rifles[i] = { key, model, gun: buildGun(pack, p.gun, cleanBuild(p.gun, p.fit), { camo: p.camo, rig }), base: light.matrixWorld.clone().invert() };
+      r.gun.root.matrixAutoUpdate = false; scene.add(r.gun.root);
+    }
+    // Find the light gun by where its muzzle and ejection port are, then take its place.
+    const { muzzle, eject } = r.gun.sockets;
+    for (let n = 0; n < batch.instanceCount; n++) {
+      if (!batch.getVisibleAt(n)) continue;
+      batch.getMatrixAt(n, grip); grip.multiply(r.base);
+      if (spot.fromArray(muzzle).applyMatrix4(grip).distanceTo(actor.muzzle) > .002 || spot.fromArray(eject).applyMatrix4(grip).distanceTo(actor.eject) > .002) continue;
+      r.gun.root.matrix.copy(grip); r.gun.root.matrixWorldNeedsUpdate = true; r.gun.root.visible = true; batch.setVisibleAt(n, false);
+      // Its parts follow it in the batch; the next friend stands further away.
+      spot.setFromMatrixPosition(grip);
+      for (n++; n < batch.instanceCount && batch.getVisibleAt(n); n++) { batch.getMatrixAt(n, grip); if (end.setFromMatrixPosition(grip).distanceTo(spot) > .8) break; batch.setVisibleAt(n, false); }
+      return;
+    }
+  }
+  function animate(dt) {
+    friends.forEach(({ pose: p, spot: s }, i) => {
+      // Everybody breathes and looks around at a pace of their own.
+      const t = (motion ? time : 0) * (1 + i * .083) + 1.9 + i * 2.7;
+      p.breath = Math.sin(t * 1.93); p.pitch = .045 * Math.sin(t * .61);
+      p.yaw = Math.PI + s.yaw + .15 * Math.sin(t * .47) ** 3;
+    });
+    // While their pack is on the way a friend is a nameplate, not somebody else's face.
+    const here = friends.filter(f => asked.get(latePack(f.pose.look)?.[0]) !== "loading");
+    squadOps.update(here.map(f => f.pose), dt, motion ? time : 0, frame);
+    friends.forEach((f, i) => arm(i, f));
+  }
+  /** Where the nameplates go: client pixels, and u, v inside the hero area. */
+  function tag(visible) {
+    camera.updateMatrixWorld();
+    anchors = friends.map(({ id, spot: s }) => {
+      spot.set(s.x, TAG, s.z).project(camera);
+      const x = view.left + (spot.x + 1) / 2 * view.width, y = view.top + (1 - spot.y) / 2 * view.height, h = want.hero;
+      return { id, x, y, u: (x - h.left) / h.width, v: (y - h.top) / h.height, visible };
+    });
+    const now = anchors.map(a => [a.id, a.x.toFixed(1), a.y.toFixed(1), visible]).join(";");
+    if (now !== told) { told = now; want.onAnchors?.(anchors); }
+  }
   let selection = -1, kits={};
   async function portrait(id) {
     if (selection === id) return;
@@ -189,7 +296,8 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; portrait(-1); key=""; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
-    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width * (a === h ? .56 : .445) - a.left), 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
+    view = { left: r.left + post.overlay.x, top: r.top + post.overlay.y, width, height, anchor: width / 2 }; told = "";
+    if (next.hero) { const h = next.hero; view.anchor = h.left + h.width * (a === h ? .56 : .445) - a.left; camera.setViewOffset(width, height, width / 2 - view.anchor, 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
     else camera.clearViewOffset();
     const late = next.weapon ? null : latePack(next.look);
     if (canStream() && pack && late && !pack[late[0]]) {
@@ -204,6 +312,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     if (late && pack?.[late[0]] && !kits[late[0]] && ops) {
       portrait(-1); ops.dispose(); ops=null; key="";
     }
+    muster(next);
     const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
     if (id === key) return; key = id;
     scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
@@ -221,7 +330,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
         if(want?.gun===next.gun && pack?.[next.gun]) show(want);
       },()=>{});
-      pose = { id: 0, camo:next.camo, look: next.look, team: 1, x: 0, y: -.92, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: next.gun ?? "bx14", fit: next.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 };
+      pose = stance(0, next, { x: 0, z: 0 });
     }
   }
   function update(dt) {
@@ -267,7 +376,23 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       const pad = THREE.MathUtils.smoothstep(span,1.64,2.04) * (want.hero ? 64 : 46);
       const tall = span / Math.max(.65,1 - pad / theatre.post.overlay.height);
       const centerY = (want.hero ? .92 + .09 * span : .92) - tall * .5;
-      camera.position.set(0, centerY + tall*.075, fit(.46, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
+      const depth = fit(.46, tall, camera.aspect), squad = want.hero && friends.length > 0 && goal;
+      if (squad) animate(dt);
+      // Friends widen the shot. Without any it is exactly the portrait above.
+      const ease = motion ? 1 - Math.exp(-dt * 4.5) : 1, k = squad ? 1 : 0;
+      widen += (k - widen) * ease; if (Math.abs(k - widen) < .002) widen = k;
+      if (!want.hero || !widen) {
+        if (want.hero && shot) camera.setViewOffset(view.width, view.height, view.width / 2 - view.anchor, 0, view.width, view.height);
+        widen = 0; shot = null; camera.position.set(0, centerY + tall*.075, depth); camera.lookAt(0, centerY, 0);
+      } else {
+        if (goal) { if (shot) for (const n in goal) shot[n] += (goal[n] - shot[n]) * ease; else shot = { ...goal }; }
+        // Gear and Face still go up to the player alone.
+        const w = widen * THREE.MathUtils.smoothstep(framing ?? 1.64, 1.105, 1.64), mix = THREE.MathUtils.lerp;
+        const d = mix(depth, shot.distance, w), y = mix(centerY, shot.y, w), x = mix(view.anchor, shot.x, w);
+        camera.setViewOffset(view.width, view.height, view.width / 2 - x, 0, view.width, view.height);
+        camera.position.set(0, y + mix(tall, d * 2 * Math.tan(camera.fov * Math.PI / 360), w) * .075, d); camera.lookAt(0, y, 0);
+        if (squad) tag(w > .5);
+      }
     }
     camera.updateProjectionMatrix();
   }
@@ -298,5 +423,5 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   };
   addEventListener("wheel", zoom, { passive: false });
   addEventListener("pointerdown", down); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, dispose() { removeEventListener("click",selectMount,true); want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); if (!portraits) cache.dispose(); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
+  return { show, update, frame(value) { framing=value; }, get active() { return Boolean(want); }, get anchors() { return anchors; }, get squad() { return squadOps; }, camera, scene, dispose() { standDown(); removeEventListener("click",selectMount,true); want=null; probe?.dispose(); mixer.stopAllAction(); mixer.uncacheRoot(actor); if (theatre.post) theatre.post.overlay = null; removeEventListener("wheel", zoom); removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); gun?.dispose(); portrait(-1); if (!portraits) cache.dispose(); ops?.dispose(); floor.geometry.dispose(); floor.material.dispose(); backdrop.dispose(); } };
 }

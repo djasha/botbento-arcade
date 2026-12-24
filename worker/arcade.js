@@ -3,6 +3,7 @@ import { collection, titles, levels } from "../src/catalog.js";
 import { body, table, playerId, matchCourse, objectName } from "./board.js";
 import { handleFps, FpsProfile } from "./fps-room.js";
 import { LiveRoom } from "./fps-live.js";
+import { PARTY_PATH, handleFpsParty } from "./fps-party.js";
 export { LiveRoom as FpsRoom, FpsProfile };
 export { FpsDirectory } from "./fps-directory.js";
 import { Match } from "./match.js";
@@ -35,7 +36,8 @@ export default {
       // A page may always talk to the server it came from. A proxy may end TLS, so compare the host only.
       const source = origin || (request.method === "GET" && !request.headers.has("Upgrade") ? url.origin : null);
       const local = source && URL.canParse(source) && new URL(source).host === url.host;
-      try { return await handleFps(request, env, local ? new Set(trusted).add(source) : trusted); }
+      const pages = local ? new Set(trusted).add(source) : trusted;
+      try { return await (url.pathname === PARTY_PATH ? handleFpsParty : handleFps)(request, env, pages); }
       catch { return cors(error("Multiplayer unavailable",503),origin); }
     }
     if(url.pathname==="/v1/feed" || url.pathname==="/v1/friends")return social(request,env,url,origin);
