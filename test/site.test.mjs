@@ -11,6 +11,26 @@ const load = async () => new Response("body");
 const get = (path, init, source=load) =>
   serveSite(new Request(siteOrigin+path,init),games,source);
 
+test("short game links open the canonical page without contacting the asset host",async()=>{
+  let calls = 0;
+  const noSource = () => { calls++; throw new Error("unexpected asset request"); };
+  for (const id of games) {
+    for (const [end,method] of [["","GET"],["/","HEAD"]]) {
+      const result = await get("/"+id+end+"?level=expert&paint=11aabb", {method,headers:end?{"Sec-Fetch-Mode":"navigate"}:{}}, noSource);
+      assert.equal(result.status,307,id);
+      assert.equal(result.headers.get("Location"),"/"+id+".html?level=expert&paint=11aabb");
+      assert.equal(result.headers.get("Cache-Control"),"no-store");
+      assert.equal(result.headers.get("Referrer-Policy"),"no-referrer");
+      assert.equal(await result.text(),"");
+    }
+  }
+  assert.equal((await get("/blockzero#private-match",{},noSource)).headers.get("Location"),"/blockzero.html");
+  assert.equal((await get("/blockzero",{method:"POST"},noSource)).status,405);
+  for (const path of ["/missing", "/blockzero/", "/blockzero//", "/blockzero/extra", "/blockzero%2F", "/v1/", "/assets/"])
+    assert.equal((await get(path,{},noSource)).status,404,path);
+  assert.equal(calls,0);
+});
+
 test("a public game edition keeps its settings in the browser and shares a clean canonical link", async()=>{
   assert.equal(arcadeService(siteOrigin),siteOrigin);
   for(const id of games) {

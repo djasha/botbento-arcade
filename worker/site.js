@@ -69,6 +69,22 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
   const url = new URL(request.url);
   const head = request.method === "HEAD";
   if (request.method !== "GET" && !head) return unavailable(405, "Read only", head);
+  // The game documents resolve art and modules relative to the root. Redirect
+  // both /game and /game/ there. Browsers carry the original fragment (private
+  // lobby or spectator ticket) through without sending it to this worker.
+  const short = /^\/([a-z0-9][a-z0-9-]{0,47})\/?$/.exec(url.pathname);
+  // A bare asset directory is still not a file. Only redirect its trailing
+  // slash form for a document navigation, never an art or API request.
+  if (short && games.has(short[1]) &&
+      (!url.pathname.endsWith("/") || request.headers.get("Sec-Fetch-Mode") === "navigate"))
+    return new Response(null, {
+      status: 307,
+      headers: {
+        "Location": "/" + short[1] + ".html" + url.search,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
   const name = url.pathname.slice(1) || "index.html";
   if (name === "robots.txt") return new Response(head ? null :
     "User-agent: *\nDisallow: /v1/\nSitemap: " + host + "sitemap.xml\n# Plain-text guide for AI agents: " + host + "llms.txt\n", {
