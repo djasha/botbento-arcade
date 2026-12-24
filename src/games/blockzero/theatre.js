@@ -55,6 +55,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   let motion = settings.motion !== false && !reducedMotion ? 1 : 0;
   const ear = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, indoor: 0 }, spot = { shade: 1, blocked: 0, wait: 0 };
   const from = new THREE.Vector3(); let seed = 0;
+  let stopped = 0, quiet = true;
   let hurtGlow = 0, hurtYaw = 0, lowGlow = 0, lastHp = 100, mend = 0, boost = 0, grave = null, tilt = 1, stride = 0;
 
   function actor(p) {
@@ -78,7 +79,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     for (let i = 0; i < TIMERS.length; i++) { const k = TIMERS[i], old = q[BLEND.length + i], now = p[k]; o[k] = now > old ? now : old + (now - old) * alpha; }
     o.yaw = q[Y] + wrap(p.yaw - q[Y]) * alpha;
     const g = p.guns[p.gun];
-    o.alive = p.alive && !p.ride; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
+    o.alive = p.alive && !p.ride; o.grounded = p.grounded; o.crouch = p.crouch; o.chute = p.chute; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
     if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
     o.camo = p.loadout?.camos?.[g.id]; o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
     o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
@@ -186,7 +187,17 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         
       }
     }
+    for (const p of match.list) parachute(p);
     return extra;
+  }
+  // The chute is a state of the body, not an event, so that every kind of match shows and sounds the same.
+  function parachute(p) {
+    const a = actors.get(p.id), open = Boolean(p.chute); if (!a || a.chute === open) return;
+    const first = a.chute === undefined; a.chute = open; if (first && !open || !p.alive) return;
+    const landed = !open && !p.ride && p.y - collision.ground(p.x, p.y, p.z, .24, .3) < .35;
+    if (landed) fx.dust(p.x, p.y, p.z, 5, .5);
+    if (p.id === me) spring.dip.v += (open ? -1.1 : landed ? -.3 : .5) * motion;
+    extra.push({ type: "chute", id: p.id, phase: open ? "open" : landed ? "land" : "cut", x: p.x, y: p.y, z: p.z });
   }
   function jolt(e, reach) { const d = Math.sqrt(near(e.x, e.y, e.z)); if (d < reach) { const k = 1 - d / reach; fx.jar(Math.min(1.15, k * 1.25)); spring.kick.v += k * 1.6 * motion; spring.side.v += (Math.random() - .5) * k * 3 * motion; } }
 
@@ -215,17 +226,27 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     const wide = verticalFov(settings.fov ?? 90, camera.aspect), burst = spring.fov.to((slide * (2.6 + 2.1 * clamp(o.slide / SLIDE_TIME)) + o.sprint * 2.8 * (o.speed > 6 ? 1 : 0) + (p.overclock > 0 ? 3 : 0)) * motion, dt);
     camera.fov = (wide + burst * (1 - aim)) * (1 - (1 - s.adsFov) * aim);
   }
-  let following,heading,boom;
+  // The driver's camera trails the hull on springs. Two feelers beside the line of sight see a wall coming, so the
+  // boom is already short when the line itself is blocked; only then does it have to follow at once.
+  let following, heading, boom;
+  const trail = { yaw: new Smooth(13), pull: new Smooth(4), climb: new Smooth(6), roll: new Smooth(9), y: 0 };
   function chase(v,dt) {
-    if (following!==v) { heading=v.yaw; boom=20; following=v; }
-    heading+=wrap(v.yaw-heading)*(1-Math.exp(-dt*9));
-    const air=v.air, portrait=camera.aspect<1, back=(air?10:7.9)*(portrait?1.32:1), rise=air?5.2:2.38;
-    const reach=Math.hypot(back,rise), x=Math.sin(heading)*back/reach, z=Math.cos(heading)*back/reach, y=rise/reach;
-    const h=collision.raycast(v.x,v.y+1.3,v.z,x,y,z,reach+.4,true);
-    boom=Math.min(boom+dt*11,h?Math.max(.1,h.t-.4):reach);
-    camera.position.set(v.x+x*boom,v.y+1.3+y*boom,v.z+z*boom);
-    camera.rotation.set(air?-.385:-.32,heading,v.roll*.09*motion);
-    camera.fov=(portrait?83:56)+spring.fov.to(v.boost?7:0,dt);
+    const air=v.air, portrait=camera.aspect<1, fresh=following!==v;
+    if (fresh) { trail.yaw.set(v.yaw); trail.pull.set(0); trail.climb.set(0); trail.roll.set(0); following=v; }
+    const rate=!fresh && dt>0 ? clamp((v.y-trail.y)/dt,-8,8) : 0;
+    trail.y=v.y;
+    heading=trail.yaw.to(trail.yaw.x+wrap(v.yaw-trail.yaw.x),dt);
+    const pace=clamp(Math.abs(v.speed)/(air?23:29)), dive=clamp(-trail.climb.to(rate,dt)/8);
+    const back=(air?10:7.9)*(portrait?1.32:1)+trail.pull.to(pace*(air?1:.6)*motion,dt), rise=air?5.2:2.38;
+    const reach=Math.hypot(back,rise), y=rise/reach;
+    const free=turn=>{ const h=collision.raycast(v.x,v.y+1.3,v.z,Math.sin(heading+turn)*back/reach,y,Math.cos(heading+turn)*back/reach,reach+.4,true); return h?h.t:Infinity; };
+    const line=free(0), near=Math.max(reach*.6,Math.min(free(-.2),free(.2))), want=Math.max(.1,Math.min(reach,line-.4,near));
+    boom=fresh?want:boom+(want-boom)*(1-Math.exp(-dt*(want<boom?12:3.4)));
+    boom=Math.min(boom,Math.max(.1,line-.2));   // easing in must never leave the lens inside the wall
+    camera.position.set(v.x+Math.sin(heading)*back/reach*boom,v.y+1.3+y*boom,v.z+Math.cos(heading)*back/reach*boom);
+    camera.rotation.set(air?-.385:-.32,heading,trail.roll.to(v.roll*.09*motion,dt));
+    // Turbo opens the view by 8 degrees, a fast or diving helicopter by up to as much.
+    camera.fov=(portrait?83:56)+spring.fov.to((air?Math.min(8,clamp((pace-.55)/.45)*4+dive*(2+pace*5)):v.boost?8:0)*motion,dt,6);
     eye.last=null;
   }
   /** After a hit that ends it: step back from the body and find who did it. */
@@ -268,7 +289,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     const driver=first && p.ride && p.seat===0;
     if (!driver) following=null;
     if (driver) chase(p.ride,dt); else if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
-    fleet.update(match.vehicles,first?p:null,dt,clock,boom);
+    fleet.update(match.vehicles,first?p:null,dt,clock,boom,list);
+    // A long job may use this moment: nobody is playing, or the player is down, or nothing can hit them yet.
+    stopped = dt > 0 ? 0 : stopped + 1; const own = me >= 0 ? match.byId(me) : null;
+    quiet = stopped > 2 || mode !== "play" || match.finished || !own || (own.alive ? own.shield > .2 && !own.engaged : !grave || grave.age > .6);
     if (place || driver) { eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; }
     camera.updateProjectionMatrix(); camera.updateMatrixWorld(); forward.set(0, 0, -1).applyQuaternion(camera.quaternion); right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     ear.x = eye.x; ear.y = eye.y; ear.z = eye.z; ear.yaw = Math.atan2(-forward.x, -forward.z); ear.pitch = Math.asin(clamp(forward.y, -1, 1)); ear.indoor = map.indoor(eye.x, eye.y, eye.z);
@@ -299,7 +323,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   return {
     world, map, ops, hands, fx, post, ear, renderer, attach, watch, capture, react, render, actors,
     outfit(p,look){looks[p.id]=look; p.look=look; equipped=null;},
-    get match() { return match; }, get viewer() { return me; }, get pov(){return pov;}, get mending() { return mend > 0; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
+    get match() { return match; }, get viewer() { return me; }, get pov(){return pov;}, get quiet() { return quiet; }, fleet, get mending() { return mend > 0; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
     /** Screen position of a world point in CSS pixels, or null when behind. */
     project(x, y, z, width, height, out) { v3.set(x, y, z).project(camera); if (v3.z > 1) return null; out.x = (v3.x * .5 + .5) * width; out.y = (.5 - v3.y * .5) * height; return out; },
     /** Compiles everything a match can show, without holding up the page. */

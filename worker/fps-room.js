@@ -1,4 +1,4 @@
-import { avoid, createFleet } from "../src/games/blockzero/vehicles.js";
+import { avoid, createFleet, drop, stow, CHUTE } from "../src/games/blockzero/vehicles.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "../src/games/blockzero/movement.js";
 import { createBattle, squadOf, squadmate, landing, WIPE_XP } from "../src/games/blockzero/battle.js";
 import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
@@ -118,6 +118,9 @@ function playerHull(map) {
   hulls.set(map,{source:map.colliders,extra,hull});
   return hull;
 }
+// An open grav-chute is kept as bit 8 of previousButtons, above the eight buttons, because that
+// value already travels with every remembered and replayed step of the client's prediction.
+const OPEN=256;
 // Shared fixed-step predictor. Axes are world-space, normalized to [-1,1].
 // Positions refer to feet. Each server tick consumes at most one movement step.
 export function movePlayer(p,input,map) {
@@ -135,6 +138,11 @@ export function movePlayer(p,input,map) {
   p.grace=p.grounded ? COYOTE : Math.max(0,(p.grace||0)-1/HZ);
   p.buffer=(edges&B.jump) ? BUFFER : Math.max(0,(p.buffer||0)-1/HZ);
   const hull=playerHull(map);
+  let open=!!(p.previousButtons&OPEN);
+  if (open && edges&(B.jump|B.crouch)) { open=false; p.eject=false; p.buffer=0; }
+  // The room says who was ejected. The client's prediction stands still in the seat until it is let go.
+  else if (!open && hull && (p.eject || p.grounded && p.mounted===false))
+    open=drop(p,hull)>CHUTE.height;
   const canStand=()=>hull?!hull.blocked(p.x,p.y,p.z,.36,1.8):clearance(map,p.x,p.y,p.z,1.8)>=0;
   const jump=p.buffer>0 && p.grace>0 && canStand();
   if (jump) p.slide=p.grace=p.buffer=0;
@@ -144,19 +152,22 @@ export function movePlayer(p,input,map) {
   const weapon=weapons[input.weaponSlot??p.weapon];
   const speed=p.slide?9:p.crouch?2.9:buttons&B.ads?(weapon?.adsMove?5.6*weapon.adsMove:3.47):
     (sprint?7.9:5.6)*(weapon?.move??1);
-  const step=speed*(p.stim?1.2:1)/HZ/Math.max(1,magnitude);
+  const step=(open?CHUTE.speed:speed*(p.stim?1.2:1))/HZ/Math.max(1,magnitude);
   p.vx??=0; p.vz??=0;
   if (sliding && (jump || p.slide)) {
     const drag=slideDrag(1-(sliding-1)/(SLIDE_TIME*HZ),1/HZ);
     p.vx*=drag; p.vz*=drag;
-  } else if (p.grounded===false) steerAir(p,dx*step*HZ,dz*step*HZ,1/HZ,p.slideCooldown>0);
+  } else if (p.grounded===false || open) steerAir(p,dx*step*HZ,dz*step*HZ,1/HZ,!open && p.slideCooldown>0);
   else { p.vx=dx*step*HZ; p.vz=dz*step*HZ; }
   if (hull) {
     p.height=h;
     if (jump) { p.vy=5.7; p.grounded=false; }
     p.vy=(p.vy||0)-17/HZ;
+    if (open) p.vy=Math.max(-CHUTE.fall,p.vy);
     hull.move(p,1/HZ);
-    p.previousButtons=buttons;
+    if (p.grounded) stow(p);
+    else { p.eject=false; p.chute=open; }
+    p.previousButtons=buttons|(p.chute?OPEN:0);
     return p;
   }
   const x=clamp(p.x+p.vx/HZ,.32-map.width/2,map.width/2-.32);
@@ -511,7 +522,8 @@ export class FpsRoom {
         const at={x:v.x,y:v.y+1,z:v.z};
         this.event(E.FRAG_EXPLODE,p.id,wire.BLAST.vehicle,0,0,at);
         for (const q of this.players) {
-          if (!q.hp || !this.solo && !this.terms.friendlyFire && p!==q && p.team===q.team) continue;
+          // Whoever leaves under a grav-chute was thrown clear of the wreck.
+          if (!q.hp || q.chute || !this.solo && !this.terms.friendlyFire && p!==q && p.team===q.team) continue;
           const d=Math.hypot(q.x-v.x,q.y-v.y,q.z-v.z);
           if (d<5.6 && visible(this.map,at,q,null,at.y))
             this.damage(p,q,Math.min(190,(5.6-d)*65)*(q===p?.6:1),Z.TORSO,wire.blastSeq(wire.BLAST.vehicle));
@@ -682,7 +694,7 @@ export class FpsRoom {
       }
     }
     p.input.moveX=p.input.moveZ=p.input.buttons=p.pendingButtons=0;
-    p.eject=false; p.vehicle=0;
+    stow(p); p.vehicle=0;
     p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
     p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vx=p.vy=p.vz=p.previousButtons=0;
     p.ledger.fill(0); p.respawn=p.redeployAt=0; p.eliminated=false;

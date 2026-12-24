@@ -1,9 +1,12 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { critical, pads } from "./vehicles.js";
+import { pads } from "./vehicles.js";
 
 // Bake the panels of each moving part into two batches, alloy and lights.
 const black=0x151c26, steel=0x637883, plate=0x344653, glass=0x123644, gold=0xd87b22;
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at which the downdraft fades out
+/** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
+export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
 const cyan=[.08,3.5,5], amber=[5,1.3,.05], red=[5,.06,.015], white=[4,5,6];
 export function vehicleView(scene,environment,fx,collision,map) {
   const metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,metalness:.52,envMap:environment});
@@ -55,6 +58,25 @@ export function vehicleView(scene,environment,fx,collision,map) {
     }
     pad=bake(scene,x,y+.034,z);
   }
+  // A grav-chute is a bright lift ring over the shoulders, held by three struts, with two jets below it.
+  for (const [r,h] of [[.64,.05],[.4,.03]]) part(new T.TorusGeometry(r,h,6,30),cyan,0,2.35,0,Math.PI/2);
+  for (let i=0;i<3;i++) box(steel,0,2.32,0,1.22,.03,.05,0,i*Math.PI/3);
+  for (const s of [-1,1]) part(new T.CylinderGeometry(.05,.004,.7,8),white,s*.2,.92,.2);
+  const canopy=mergeGeometries([...body,...lamps]), chutes=new T.InstancedMesh(canopy,light,16);
+  for (const list of [body,lamps]) { list.forEach(g=>g.dispose()); list.length=0; }
+  chutes.frustumCulled=false; chutes.count=0; scene.add(chutes); owned.push(canopy,chutes);
+  const pose=new T.Matrix4(), at=new T.Vector3(), grow=new T.Vector3(), turn=new T.Quaternion(), up=new T.Vector3(0,1,0);
+  function parachutes(people,dt,time) {
+    let n=0;
+    for (const o of people) {
+      o.unfold=clamp((o.unfold??0)+(o.chute && o.alive?dt*5:-dt*7),0,1);
+      if (!o.unfold || n>15) continue;
+      const k=o.unfold*(2-o.unfold);
+      chutes.setMatrixAt(n++,pose.compose(at.set(o.x,o.y,o.z),turn.setFromAxisAngle(up,o.yaw+time*.7),grow.set(k,.9+k*.1+Math.sin(time*31)*.02,k)));
+    }
+    chutes.count=n; chutes.visible=n>0;
+    if (n) chutes.instanceMatrix.needsUpdate=true;
+  }
   function build(air) {
     const root=new T.Group(),wheels=[],half=Math.PI/2;
     scene.add(root);
@@ -95,7 +117,7 @@ export function vehicleView(scene,environment,fx,collision,map) {
         tube(cyan,s*.67,.53,2.06,.13,.035,half);
       }
     }
-    let main,tail,flare,shadow;
+    let main,tail,flare,shadow,jets,wash;
     if (air) {
       tube(steel,0,2.57,0,.12,.73);
       box(plate,0,1.56,2.79,.46,.5,3.73,-.18);
@@ -147,22 +169,70 @@ export function vehicleView(scene,environment,fx,collision,map) {
       root.add(shadow); owned.push(g,shadow.material);
     }
     flare=bake(shell,0,air?0:.53,air?0:2);
-    return {root,shell,main,tail,wheels,flare,shadow};
+    if (air) {
+      // Twin exhaust jets, and the dust the rotor presses out along the ground.
+      for (const s of [-1,1]) part(new T.CylinderGeometry(.008,.17,1.2,12),cyan,s*.62,0,.6,half);
+      jets=bake(shell,0,2.22,1.7);
+      const g=new T.RingGeometry(.35,1,40,3), p=g.attributes.position, colors=new Float32Array(p.count*4);
+      for (let i=0;i<p.count;i++) {
+        const u=(Math.hypot(p.getX(i),p.getY(i))-.35)/.65;
+        colors.set([.74,.64,.5,Math.sin(Math.PI*clamp(u,0,1))],i*4);
+      }
+      g.setAttribute("color",new T.BufferAttribute(colors,4));
+      wash=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false}));
+      wash.rotation.x=-half; wash.visible=false; scene.add(wash); owned.push(g,wash.material);
+    }
+    const alarm=new T.Mesh(new T.BoxGeometry(1.1,.09,.2),new T.MeshBasicMaterial({color:0}));
+    alarm.position.set(0,h+.24,air?-1.1:.2); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
+    return {root,shell,main,tail,wheels,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,smoke:0,spark:0,dust:0};
   }
-  function update(list,p,dt,time,boom) {
+  // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
+  function measure(m,v,dt) {
+    const x=v.x-m.x, y=v.y-m.y, z=v.z-m.z, turn=v.yaw-m.yaw, jump=!(x*x+y*y+z*z<64);
+    m.x=v.x; m.y=v.y; m.z=v.z; m.yaw=v.yaw;
+    if (jump) { m.climb=m.slip=m.rate=m.steer=0; return; }
+    if (!(dt>0)) return;
+    const k=1-Math.exp(-dt*9);
+    m.climb+=(y/dt-m.climb)*k;
+    m.slip+=((x*Math.cos(v.yaw)-z*Math.sin(v.yaw))/dt-m.slip)*k;
+    m.rate+=(Math.atan2(Math.sin(turn),Math.cos(turn))/dt-m.rate)*k;
+  }
+  /** Emits `rate` puffs a second whatever the frame rate, at most one a frame. */
+  function every(m,key,rate,dt) {
+    m[key]=rate?Math.min(1.5,m[key]+rate*dt):0;
+    if (m[key]<1) return false;
+    m[key]--; return true;
+  }
+  function update(list,p,dt,time,boom,people=[]) {
+    parachutes(people,dt,time);
     list.forEach((v,i)=>{
-      const m=models[i]??=build(v.air);
-      const {root,shell,main,tail,flare,wheels}=m;
+      const m=models[i]??=build(v.air), ease=1-Math.exp(-dt*8);
+      const {root,shell,main,tail,flare,wheels,jets,wash,alarm}=m, hurt=wounds(v);
+      measure(m,v,dt);
       // A door gunner can pan freely without seeing the inside of the shell.
       root.visible=!!v.hp && !(p?.ride===v && (p.seat || boom<(v.air?5.3:2.6)));
       root.position.set(v.x,v.y,v.z); root.rotation.y=v.yaw;
-      shell.rotation.set(v.pitch,0,v.roll);
       if (main) {
-        const rpm=v.team!=null || v.y>v.padY+.1 ? 29 : .6;
-        main.rotation.y+=dt*rpm; tail.rotation.x+=dt*rpm*3;
+        // Nose down into speed, bank into the turn and lean with the sideways drift.
+        const lean=(x,to)=>x+(to-x)*(dt>0?1-Math.exp(-dt*7):0), aloft=v.y>v.padY+.1, on=v.hp>0 && (v.team!=null || aloft);
+        shell.rotation.set(lean(shell.rotation.x,v.pitch*1.25+clamp(m.climb,-8,8)*.007),0,lean(shell.rotation.z,v.roll-clamp(m.slip,-6,6)*.022));
+        m.rpm+=((on?29:.6)-m.rpm)*(1-Math.exp(-dt*3));
+        main.rotation.y+=dt*m.rpm; tail.rotation.x+=dt*m.rpm*3;
         flare.visible=time%1<.16;
+        m.power+=((on?clamp(.22+Math.abs(v.speed)/23*.5+Math.max(0,m.climb)/8*.6,0,1.25):0)-m.power)*ease;
+        jets.visible=m.power>.04; jets.scale.set(.7+m.power*.4,.7+m.power*.4,Math.max(.01,m.power*(1+Math.sin(time*43)*.12)));
+        const floor=collision.ground(v.x,v.y+.2,v.z,.1,.05,false), near=on?clamp(1-(v.y-floor)/WASH,0,1):0, wave=time*1.3%1;
+        wash.visible=near>0;
+        if (near) {
+          wash.position.set(v.x,floor+.07,v.z); wash.scale.setScalar(2.6+wave*4.4); wash.material.opacity=near*(1-wave)*.42;
+          if (every(m,"dust",26*near,dt)) { const a=Math.random()*Math.PI*2; fx.dust(v.x+Math.cos(a)*4.2,floor,v.z+Math.sin(a)*4.2,1,.5+near*.5); }
+        }
       } else {
+        shell.rotation.set(v.pitch,0,v.roll);
         const s=Math.sin(v.yaw),c=Math.cos(v.yaw);
+        // The bicycle model: the angle the front wheels need for this turn at this speed.
+        const angle=Math.abs(v.speed)>.6?clamp(Math.atan(2.54*m.rate/v.speed)*1.5,-.55,.55):0;
+        m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
         let rise=0,bank=0;
         for (const wheel of wheels) {
           const {x,z}=wheel.position;
@@ -170,18 +240,24 @@ export function vehicleView(scene,environment,fx,collision,map) {
           const offset=Math.max(-.42,h);
           wheel.position.y=.48+offset;
           wheel.rotation.x-=v.speed*dt*2.08;
+          if (z<0) { wheel.rotation.order="YXZ"; wheel.rotation.y=m.steer; }
           rise-=offset/z/4; bank+=offset/x/4;
         }
         m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");
-        flare.visible=v.boost; flare.scale.z=1+Math.sin(time*49)*.22;
+        m.power+=((v.boost?1:0)-m.power)*ease;
+        flare.visible=m.power>.04; flare.scale.set(.6+m.power*.4,.6+m.power*.4,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
       }
-      if (v.hp && critical(v) && Math.random()<dt*12) fx.engine(v.x,v.y+1.8,v.z);
+      if (every(m,"smoke",hurt && 4+hurt*4,dt)) fx.engine(v.x,v.y+1.8,v.z);
+      if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+1.5,v.z+(Math.random()-.5)*1.4,0,1,0,.6);
+      alarm.visible=hurt>1;
+      if (hurt>1) alarm.material.color.setRGB(.4+4.8*(.5+.5*Math.sin(time*9)),.02,.01);
     });
   }
   function dispose() {
     pad?.removeFromParent();
-    models.forEach(m=>scene.remove(m.root));
+    scene.remove(chutes);
+    models.forEach(m=>{ scene.remove(m.root); if (m.wash) scene.remove(m.wash); });
     for (const item of [...owned,metal,light]) item.dispose();
   }
-  return {update,dispose};
+  return {update,dispose,models,chutes};
 }

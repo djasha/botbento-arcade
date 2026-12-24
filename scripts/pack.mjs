@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { Box3, Vector3 } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -247,11 +248,33 @@ export async function createManifest(files, assets, playable) {
   };
 }
 
+// Runs inside a packed page. It unpacks the game, whose checksum gzip verifies, and starts it as an
+// ordinary inline script with the same edition, so the game cannot tell that it was ever packed.
+const unpack = `(async(tag,data)=>{try{
+const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+const code=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+const game=document.createElement("script");
+Object.assign(game.dataset,tag.dataset);game.textContent=code;tag.after(game);
+}catch(error){document.getElementById("app").textContent="This game could not be unpacked. Please open it in a current browser.";throw error}
+})(document.currentScript,"`;
+
+/** The same single-file page with its script stored as gzip. Nothing about the game changes, only how it is written down. */
+export function compactPage(html) {
+  const [, head, code, tail] = /^([^]*?<script data-race="[^"]+" data-finish="[^"]+">)([^]*)(<\/script>[^]*)$/.exec(html) ?? [];
+  assert(code && !code.includes("</script"), "A portable page must hold one game script");
+  const packed = gzipSync(code, { level: 9 });
+  packed[9] = 255;   // the system that wrote it, which would make the page differ between machines
+  return head + unpack + packed.toString("base64") + '")' + tail;
+}
+
 async function pack() {
   const files = await collectSources();
   const assets = {};
   for (const id of ids) assets[id] = await exportAsset(id);
   const playable = await standalones(files);
+  // Block Zero is by far the largest page. Its text is checked here because a reader cannot search it once packed.
+  checkPublicText("offline/blockzero.html", playable.blockzero.toString());
+  playable.blockzero = Buffer.from(compactPage(playable.blockzero.toString()));
   const manifest = await createManifest(files, assets, playable);
   await rm(resolve(root, "public", "sources"), { recursive: true, force: true });
   for (const name of ["artifacts", "offline"]) {

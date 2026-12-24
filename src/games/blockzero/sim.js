@@ -1,7 +1,7 @@
 // Deterministic match simulation. One 1/120 s tick moves every combatant, fires
 // weapons, resolves hits and runs the mode rules. Shared by live play, replays,
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
-import { createFleet } from "./vehicles.js";
+import { createFleet, bail, stow, CHUTE } from "./vehicles.js";
 import { BURST, flyRound, round } from "./ballistics.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
@@ -81,6 +81,8 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     if (p.networkMotion) {
       const grounded=p.grounded, vy=p.vy, sliding=p.slide;
       p.networkMotion(p,dt);
+      // The predictor flies the chute. Falling faster than it allows means it was cut.
+      if (p.eject) { if (p.grounded || p.vy < -CHUTE.fall - .3) stow(p); else bail(p,col); }
       if (grounded && !p.grounded && p.vy>0) emit("jump",{id:p.id});
       if (!grounded && p.grounded && vy < -1.5) emit("land",{id:p.id,force:-vy});
       if (!sliding && p.slide) emit("slide",{id:p.id});
@@ -88,6 +90,8 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
       stride(p,p.speed*dt,l);
       return;
     }
+    const open = p.chute && p.eject;   // before this tick: the press that leaves the vehicle never cuts it
+    bail(p,col);
     p.slideWait = Math.max(0, p.slideWait - dt);
     // Crouch at speed to slide. Pressed in the air, it slides on touchdown.
     p.glide = pressed ? 0.28 : Math.max(0, p.glide - dt);
@@ -111,9 +115,9 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     p.crouch = low || height < STAND - 0.2;
     p.height = settle(p.height, height, dt);
     if (p.slide <= 0) {
-      const top = (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
+      const top = p.chute ? CHUTE.speed : (p.crouch ? 2.9 : WALK + (SPRINT - WALK) * p.sprint) * (1 + (s.adsMove - 1) * p.ads) * boost * (mz < -0.2 ? 0.86 : 1);
       const tx = (fx * mz + rx * mx) * top, tz = (fz * mz + rz * mx) * top, reversing = tx*p.vx + tz*p.vz < 0;
-      if (!p.grounded) steerAir(p,tx,tz,dt,p.slideWait>0);
+      if (!p.grounded) steerAir(p,tx,tz,dt,!p.chute && p.slideWait>0);
       else {
         const rate = (reversing ? 103 : l > .05 ? 74 : 66)*dt;
         const dx=tx-p.vx, dz=tz-p.vz, d=Math.hypot(dx,dz);
@@ -124,19 +128,21 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     // Jump at an obstacle to vault or climb it; in the air, pushing on grabs the edge.
     // A jump pressed just before landing or just after an edge still counts.
     p.air = p.grounded ? 0 : p.air + dt; p.leap = b & BTN.jump && !p.hop ? BUFFER : Math.max(0, p.leap - dt);
-    const hop = p.leap > 0, stands = p.grounded || p.air < COYOTE && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
+    const hop = p.leap > 0 && !open, stands = p.grounded || p.air < COYOTE && p.vy <= 0, along = Math.hypot(rx * mx + fx * mz, rz * mx + fz * mz);
     if (!p.slide && (hop && stands || !p.grounded && p.vy < 3.4 && mz > 0.3 && b & BTN.jump)) {
       const ux = along > 0.2 ? (rx * mx + fx * mz) / along : fx, uz = along > 0.2 ? (rz * mx + fz * mz) / along : fz;
-      if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; return; }
+      if (p.throwing <= 0 && p.melee <= 0 && climb(p, ux, uz, p.grounded ? 0.6 : 0.34)) { p.hop = true; p.leap = 0; stow(p); return; }
     }
+    // A fresh Jump or Crouch cuts the chute for a fast drop, with the usual price for landing hard.
+    if (open && !p.bot && (pressed || b & BTN.jump && !p.hop)) { stow(p); p.leap = 0; }
     if (hop && stands && (p.slide>0 || p.height>CROUCH-.1)) {
       if (p.slide > 0) emit("slideEnd", { id: p.id });
       p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
-    if (p.eject) p.vy=Math.max(-8,p.vy);
+    if (p.eject) p.vy=Math.max(p.chute?-CHUTE.fall:-8,p.vy);
     const ox = p.x, oz = p.z; col.move(p, dt);
-    if (p.grounded) p.eject=false;
+    if (p.grounded) stow(p);
     const gone = Math.hypot(p.x - ox, p.z - oz); p.speed = gone / dt;
     if (p.landed > 1.5) { emit("land", { id: p.id, force: p.landed }); if (p.landed > 11) fall(p, Math.round((p.landed - 11) * 12)); }
     stride(p,gone,l);
@@ -153,7 +159,7 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
 /** The state createMover() works on. `guns` supplies speed and aim times. */
 export const createBody = () => ({
   x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, landed: 0, bumped: false, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, speed: 0, step: 0,
-  gun: 0, wait: 0, swap: 0, firing: 0, throwing: 0, melee: 0, reloading: false, overclock: 0, mantle: 0, mantleFor: 0, grab: null, air: 0, leap: 0, glide: 0, down: false, hop: false,
+  gun: 0, wait: 0, swap: 0, firing: 0, throwing: 0, melee: 0, reloading: false, overclock: 0, mantle: 0, mantleFor: 0, grab: null, air: 0, leap: 0, glide: 0, down: false, hop: false, eject: false, chute: false,
 });
 
 export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, squadSize, capacity, size, seconds, goal, player = {}, roster, swapSides = false, passive = false, online = false, first = 0 } = {}) {
@@ -276,7 +282,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       s=online && br ? pools.ffa[0] : spawnPoint(p);
       used.set(s,state.time);
     }
-    fleet.detach(p); p.eject=false;
+    fleet.detach(p); stow(p);
     if (p.nextLoadout) { arm(p,p.nextLoadout); p.nextLoadout=null; }
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: br ? Math.atan2(s[0],s[2]) : facing(s), redeployAt:0, eliminated:false, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
       gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
@@ -551,6 +557,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const p = byId(owner), { radius } = spec, [low, high] = BURST[how] ?? BURST.frag;
     for (const e of list) {
       if (!e.alive || !p || e === struck || e !== p && !terms.friendlyFire && !enemies(p, e)) continue;
+      if (how === "vehicle" && e.chute) continue;   // thrown clear of the wreck
       const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z); if (d > radius) continue;
       if (how !== "orbital" && !col.clear(x, y + low, z, e.x, e.y + e.height * 0.6, e.z) && !col.clear(x, y + high, z, e.x, e.y + e.height - 0.15, e.z)) continue;
       if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;

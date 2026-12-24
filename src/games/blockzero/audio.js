@@ -62,6 +62,12 @@ for (const id in shots) {
   if (id === "scout" || id === "heron") cues[id].push([0,.056,.38,-8800]);
   cues[id + "Synth"] = [[0,.084,.63,-9900],[0,.064,.25,f * 7,f], ...cues[id]];
 }
+Object.assign(cues,{
+  chute: [[0,.09,.3,-1300],[.02,.62,.34,-2700],[.05,.95,.15,-6400],[.03,.5,.1,170,430]],
+  chuteCut: [[0,.07,.26,-4700],[0,.13,.12,940,310]],
+  touchdown: [[0,.19,.46,88,44],[0,.13,.24,-720],[.03,.3,.1,-2500]],
+  crunch: [[0,.46,.75,-880],[0,.34,.6,72,37],[.02,.25,.36,-3900],[.05,.2,.13,1240,610],[.11,.3,.1,830,420]],
+});
 const surfaces = [1650,790,3500,1950,5200,2950,560,1450];
 surfaces.forEach((hz, i) => {
   const layers = [[0,.13,.18,134,58],[0,.105,.36,-hz],[.036,.11,.24,-hz * .68]];
@@ -208,7 +214,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       listener(x,y,z,yaw,pitch); ambience(lobby);
       loading = load().catch(() => {});
       for (const kind of awards) buffers.set(kind,awardImpact(ctx,kind));
-      for (const kind of ["lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
+      for (const kind of ["chute","touchdown","crunch","lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
         buffers.set(kind,bake(ctx,cues[kind]));
     }
     if (ctx.state === "suspended" && !ctx.startRendering) await ctx.resume().catch(() => {});
@@ -355,36 +361,83 @@ export function createSound({ settings = {}, music = true } = {}) {
       case "throw": case "swap": play("bolt",p); break;
       case "toss": play("melee",p,.6); break;
       case "grab": play("mantle",p); break;
+      case "chute": play(e.phase === "open" ? "chute" : e.phase === "land" ? "touchdown" : "chuteCut",p,.8); break;
       case "clink": play("clink",p,e.force ?? 1); break;
       case "land": play("land",p,Math.min(1,(e.force ?? 7)/7)); break;
       case "dry": case "slide": case "jump": case "mantle": case "melee": case "slash": case "explode": case "orbital": play(e.type,p); break;
     }
   }
-  // One speed-controlled motor, amplitude modulated at blade-pass frequency.
-  let motor;
+  // The vehicle the listener sits in. Every layer hangs on one bus, which fades in and out, so nothing clicks.
+  let motor, hiss;
+  function still(now=false) {
+    const m=motor; motor=null;
+    if (!m) return;
+    const cut=()=>{ for (const n of m.nodes) n.disconnect(); };
+    if (now) { for (const s of m.sources) s.stop(); cut(); return; }
+    m.bus.gain.setTargetAtTime(0,ctx.currentTime,.03);
+    m.sources[0].onended=cut;
+    for (const s of m.sources) s.stop(ctx.currentTime+.2);
+  }
+  function ignite(v) {
+    const nodes=[], sources=[], bus=gain(0);
+    function gain(x) { const n=ctx.createGain(); n.gain.value=x; nodes.push(n); return n; }
+    function tone(type,hz) { const n=ctx.createOscillator(); n.type=type; n.frequency.value=hz; nodes.push(n); sources.push(n); return n; }
+    function band(hz,q,type="bandpass") { const n=ctx.createBiquadFilter(); n.type=type; n.frequency.value=hz; n.Q.value=q; nodes.push(n); return n; }
+    // White noise has no seam to hear, so one short loop feeds the blades, the wind and the tyres.
+    if (!hiss) {
+      hiss=ctx.createBuffer(1,rate*2,rate);
+      const a=hiss.getChannelData(0);
+      for (let i=0;i<a.length;i++) a[i]=Math.random()*2-1;
+    }
+    const air=ctx.createBufferSource(); air.buffer=hiss; air.loop=true; nodes.push(air); sources.push(air);
+    const alarm=tone("sine",770), warning=gain(0), m={v,nodes,sources,bus,warning,at:-1,yaw:v.yaw,speed:v.speed,crash:-1};
+    alarm.connect(warning).connect(bus); bus.connect(effects);
+    if (v.air) {
+      // Each passing blade slaps the air: the same slow wave opens the noise and a low thud.
+      const slap=gain(.07), thud=gain(.05), beat=tone("sine",14), swing=gain(.07), low=tone("triangle",47);
+      m.wind=band(560,.7); air.connect(m.wind).connect(slap).connect(bus); low.connect(thud).connect(bus);
+      beat.connect(swing); swing.connect(slap.gain); swing.connect(thud.gain);
+      const whine=band(1500,.6,"lowpass"), level=gain(.016); m.whine=level;
+      m.turbines=[tone("sawtooth",318),tone("sawtooth",323)];
+      for (const t of m.turbines) t.connect(whine);
+      whine.connect(level).connect(bus);
+      Object.assign(m,{slap,swing,beat,low});
+    } else {
+      const rumble=gain(.085), shake=gain(.03), hum=gain(.016);
+      m.drive=tone("triangle",41); m.wobble=tone("sine",5); m.coil=tone("sawtooth",164);
+      m.drive.connect(rumble).connect(bus); m.wobble.connect(shake).connect(rumble.gain);
+      const soft=band(700,.6,"lowpass"); m.coil.connect(soft).connect(hum).connect(bus);
+      m.gust=band(700,.8); m.rush=gain(0); air.connect(m.gust).connect(m.rush).connect(bus);
+      const rubber=band(2350,8); m.screech=gain(0); air.connect(rubber).connect(m.screech).connect(bus);
+    }
+    for (const s of sources) s.start();
+    bus.gain.setTargetAtTime(1,ctx.currentTime,.09);
+    return m;
+  }
   function engine(v) {
     if (!ctx || disposed) return;
-    if (motor && motor.v!==v) {
-      for (const o of motor.sources) { o.stop(); o.disconnect(); }
-      motor.bus.disconnect(); motor.mod.disconnect(); motor.warning.disconnect(); motor=null;
-    }
+    if (motor && motor.v!==v) still();
     if (!v) return;
-    const now=ctx.currentTime;
-    if (!motor) {
-      const bus=ctx.createGain(),mod=ctx.createGain(),warning=ctx.createGain();
-      const sources=[ctx.createOscillator(),ctx.createOscillator(),ctx.createOscillator()];
-      const [tone,rotor,alarm]=sources;
-      tone.type="triangle"; tone.connect(bus); bus.gain.value=.092;
-      mod.gain.value=v.air?.078:.024; rotor.connect(mod).connect(bus.gain);
-      alarm.frequency.value=770; warning.gain.value=0; alarm.connect(warning).connect(effects);
-      bus.connect(effects);
-      for (const o of sources) o.start();
-      motor={v,bus,mod,sources,warning};
+    const m=motor??=ignite(v), now=ctx.currentTime, dt=now-m.at;
+    if (dt<.03) return;   // thirty changes a second are plenty for smooth glides
+    const set=(param,x,k=.09)=>param.setTargetAtTime(x,now,k), speed=Math.abs(v.speed);
+    const turn=Math.abs(Math.atan2(Math.sin(v.yaw-m.yaw),Math.cos(v.yaw-m.yaw)))/dt, lost=Math.abs(m.speed)-speed;
+    // Brakes take 24 m/s each second. Losing speed far quicker than that means something was in the way.
+    if (m.at>=0 && lost>4 && lost>70*dt && now-m.crash>.4) { m.crash=now; play("crunch",empty,Math.min(1,.35+lost/20)); }
+    m.at=now; m.yaw=v.yaw; m.speed=v.speed;
+    if (v.air) {
+      const pace=Math.min(1,speed/23), high=Math.min(1,Math.max(0,v.y)/42);
+      set(m.beat.frequency,14+pace*5); set(m.low.frequency,47+pace*10);
+      set(m.slap.gain,.07+pace*.035); set(m.swing.gain,(.07+pace*.035)*(1-high*.35)); set(m.wind.frequency,560+pace*420+high*260);
+      m.turbines.forEach((t,i)=>set(t.frequency,(318+i*5)*(1+pace*.34+high*.16))); set(m.whine.gain,.016+pace*.008);
+    } else {
+      // Online the drift itself is not sent, but a hull that turns this hard at this speed is sliding.
+      const slip=Math.min(1,Math.max(0,Math.abs(v.side||0)-2.5,(turn*speed-34)/6)/9);
+      set(m.drive.frequency,41+speed*4); set(m.wobble.frequency,5+speed*.42); set(m.coil.frequency,164+speed*13);
+      set(m.rush.gain,speed*.0008+(v.boost?.12:0),v.boost?.06:.2); set(m.gust.frequency,620+speed*34+(v.boost?420:0),.16);
+      set(m.screech.gain,speed>4?slip*.2:0,.05);
     }
-    const speed=Math.abs(v.speed);
-    motor.sources[0].frequency.setTargetAtTime((v.air?93:41)+speed*4,now,.1);
-    motor.sources[1].frequency.setTargetAtTime((v.air?14:5)+speed*.42,now,.1);
-    motor.warning.gain.setTargetAtTime(v.air && critical(v) && now%1<.19?.042:0,now,.016);
+    set(m.warning.gain,v.air && critical(v) && now%1<.19?.042:0,.016);
   }
   function ambience(on) {
     bank?.setAmbience(!on);
@@ -396,7 +449,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   }
   function dispose() {
     if (disposed) return;
-    engine(); bank?.dispose(); bank=null; ambience(false); disposed = true;
+    still(true); bank?.dispose(); bank=null; ambience(false); disposed = true;
     for (const v of voices) v.release?.();
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});

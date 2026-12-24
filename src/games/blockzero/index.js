@@ -52,31 +52,45 @@ export async function prepare() {
 }
 
 const idle = () => new Promise(done => globalThis.requestIdleCallback ? requestIdleCallback(done,{timeout:1200}) : setTimeout(done,60));
-const frame = () => new Promise(done => requestAnimationFrame(done));
+/**
+ * Runs long jobs one per idle moment, and only while quiet() says that a pause would cost nobody a fight:
+ * the game is paused, the player is down or has just come back. Otherwise it waits for as long as it takes.
+ */
+export async function whenQuiet(jobs, { quiet, gone = () => false, turn = idle }) {
+  for (const job of jobs) {
+    do { await turn(); if (gone()) return false; } while (!quiet());
+    job();
+  }
+  return true;
+}
 /**
  * A match may start with only the player's own operator family. The rest streams behind it, and everyone who
- * borrowed a field operator changes into their own the moment it is ready. Returns a function that calls it off.
+ * borrowed a field operator changes into their own in the first quiet moment after. Returns a function that calls it off.
  */
 function followArt({ theatre, scene, camera, renderer, collision, high }) {
   const pack = assets();
   if (!canStream() || !pack) return () => {};
-  let gone = false;
+  let gone = false, fresh = null;
   if (!looksReady()) {
     const { ops } = theatre, { fall } = ops, fallen = [];
     ops.fall = (...args) => { const body = fall(...args); fallen.push(body); if (fallen.length > 8) fallen.shift(); return body; };
     void (async () => {
       await prepareLooks();
       if (!pack.street && !pack.cyber) return;
-      // One atlas a frame, then the meshes when the browser has a moment.
+      // One atlas at a time, then the meshes, then the exchange. Building a crowd alone takes about three frames.
+      const jobs = [];
       for (const [family, look] of [["street","look5"],["cyber","look8"]]) {
         const m = pack[family]?.getObjectByName(look)?.material;
-        for (const t of [m?.map,m?.normalMap]) if (t) { await frame(); if (gone) return; renderer?.initTexture?.(t); }
+        for (const t of [m?.map,m?.normalMap]) if (t) jobs.push(() => renderer?.initTexture?.(t));
       }
-      await idle();
-      if (!gone) upgradeOperators(ops, createOperators({ scene, pack, rig: lightRig(), camera, collision, capacity: 100, low: !high }), fallen);
+      jobs.push(() => {
+        fresh = createOperators({ scene, pack, rig: lightRig(), camera, collision, capacity: 100, low: !high });
+        fresh.group.visible = false;
+      }, () => { fresh.group.visible = true; upgradeOperators(ops, fresh, fallen); fresh = null; });
+      await whenQuiet(jobs, { quiet: () => theatre.quiet, gone: () => gone });
     })().catch(error => console.warn(error));   // the borrowed operators stay
   }
-  return () => { gone = true; };
+  return () => { gone = true; fresh?.dispose(); fresh = null; };
 }
 
 export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {

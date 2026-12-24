@@ -18,6 +18,14 @@ function parked([x,y,z,yaw],i) {
     seats:[null,null,null,null],team:null,height:air?2.95:2.1,r:air?2.65:2.2,
     grounded:true,speed:0,lift:0,side:0,roll:0,pitch:0,boost:false,wait:0};
 }
+
+// The grav-chute. Leaving a vehicle sets p.eject. More than `height` metres up that opens p.chute, which
+// holds the fall to `fall` and steers at up to `speed`, all in metres and seconds. No chute without p.eject.
+export const CHUTE = { height:4.5, fall:5.8, speed:8.5 };
+export const drop = (p,col) => p.y-col.ground(p.x,p.y,p.z,.24,.3);
+export const bail = (p,col) => p.chute=!!p.eject && !p.grounded && (!!p.chute || drop(p,col)>CHUTE.height);
+export const stow = p => { p.chute=p.eject=false; };
+
 function place(p,v,i) {
   const side=(i%2?1:-1)*(i?1.03:.52), along=i<2?.53:-.64;
   const c=Math.cos(v.yaw), s=Math.sin(v.yaw);
@@ -29,6 +37,8 @@ function place(p,v,i) {
 }
 function detach(p) {
   const v=p.ride;
+  p.chute=false;
+  if (p.previousButtons) p.previousButtons&=255;   // movePlayer() keeps the chute above the buttons
   if (!v) return;
   v.seats[p.seat]=null;
   if (v.seats.every(id=>id===null)) v.team=null;
@@ -70,10 +80,12 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,hit,
       if (floor<0 || !col.inside(x,z,.38) || col.blocked(x,y,z,.38,1.82,.01) || !clear(v,x,y,z)
         || occupied(x,y,z,v) || players.some(q=>q!==p && q.hp && Math.abs(q.y-y)<1.82 && (x-q.x)**2+(z-q.z)**2<.6)) continue;
       detach(p);
-      Object.assign(p,{x,y,z,grounded:y===floor,eject:y>floor,hop:true});
+      // Keys still held from flying do not count as a wish to cut the chute.
+      Object.assign(p,{x,y,z,grounded:y===floor,eject:y>floor,hop:true,down:true});
+      bail(p,col);
       return true;
     }
-    if (force) { detach(p); p.eject=true; p.grounded=false; }
+    if (force) { detach(p); p.eject=p.hop=p.down=true; p.grounded=false; bail(p,col); }
     return false;
   }
   function request(p,action) {
@@ -145,7 +157,15 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,hit,
     v.roll+=(-steer*(air?.3:.09)-v.roll)*Math.min(1,dt*7);
     pin(v);
   }
+  // Nobody sends the chutes of others, but their height and fall give them away.
+  function descend(p,dt) {
+    const h=drop(p,collision()), fall=(p.fellFrom-p.y)/dt;
+    p.fellFrom=p.y;
+    if (h<.2 || fall>CHUTE.fall+4 || !p.alive) stow(p);
+    else if (h>CHUTE.height) p.chute=true;
+  }
   function tick(dt,remote=false) {
+    if (remote) for (const p of players) if (p.remote && p.eject && !p.ride) descend(p,dt);
     for (const v of list) {
       if (remote) {
         const t=v.goal;
@@ -166,7 +186,10 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,hit,
     for (const v of list) {
       const t=rows.find(q=>q.id===v.id);
       if (!t) continue;
-      for (const p of players) if (p.ride===v && t.seats[p.seat]!==p.id) detach(p);
+      for (const p of players) if (p.ride===v && t.seats[p.seat]!==p.id) {
+        detach(p);
+        if (v.air) { p.eject=true; p.fellFrom=p.y; }
+      }
       if (!v.goal || !v.hp || Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z)>4) Object.assign(v,t);
       v.goal=t; v.seats=t.seats.slice(); v.hp=t.hp; v.speed=t.speed; v.boost=t.boost;
       const crew=players.find(p=>v.seats.includes(p.id));
