@@ -27,6 +27,7 @@ const CSS = `.slr{position:absolute;inset:0;pointer-events:none;z-index:1;font:6
 .slr .judges{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:14px;width:min(860px,95vw)}.slr .judges section{flex:1;padding:14px 16px;--c:var(--a)}.slr .judges section+section{--c:var(--b)}.slr .judges h3{margin:0 0 8px;font:600 20px/1.1 Georgia,serif;display:flex;justify-content:space-between}.slr .judges h3 span{font:700 17px system-ui,sans-serif;font-variant-numeric:tabular-nums}.slr .judges dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;align-items:center}.slr .judges dt{color:#f3dfeb}.slr .judges dd{margin:0;display:flex;gap:3px;font-size:21px;color:#ffffff30;justify-content:flex-end}.slr .judges dd i{animation:slr-star .4s both;animation-delay:calc(var(--n)*.09s + .25s)}.slr .judges dd i.y{color:#ffd45e}@keyframes slr-star{0%{transform:scale(0)}70%{transform:scale(1.35)}100%{transform:scale(1)}}.slr .judges em{display:block;margin-top:8px;font-style:normal;color:#ffe7b0}
 @media (max-width:760px){.slr{font-size:12px}.slr .brief{gap:9px;padding:6px 11px 6px 7px}.slr .brief strong{font-size:15px}.slr .recipe{font-size:15px;gap:4px}.slr .look{width:min(168px,46vw);padding:7px 9px}.slr .slots{gap:3px}.slr .slots span{font-size:16px;border-radius:7px}.slr .lane{height:44px}.slr .ring{width:38px;height:38px;margin-left:-19px;top:3px;left:58px}.slr .cue{width:32px;height:32px;margin-left:-16px;top:6px;font-size:18px}.slr .lane{--note:112px}.slr .lane p{padding:0 7px}.slr .lane p i{display:none}.slr .judges{gap:8px}.slr .judges section{padding:10px}.slr .judges h3{font-size:15px}.slr .judges dd{font-size:15px;gap:1px}.slr .hype{width:38vw}.slr .tip{padding:4px 8px 4px 5px}}
 @media (max-aspect-ratio:3/4){.slr .say{top:19%;width:96%}.slr .judges{bottom:calc(12px + var(--lift,0px))}}
+.slr :is(.brief,.show):not([hidden])~.say{top:max(31%,calc(var(--drop,58px) + 144px))}
 @media (max-height:520px){.slr{--drop:4px}.slr .look{width:190px;padding:6px 9px}.slr .slots span{font-size:16px}.slr .lane{height:38px}.slr .lane+.lane{margin-top:4px}.slr .ring{width:32px;height:32px;top:3px;margin-left:-16px}.slr .cue{width:28px;height:28px;margin-left:-14px;top:5px;font-size:16px}.slr .judges section{padding:8px 12px}}
 @media (pointer:coarse){.slr{--lift:min(24vh,190px)}}@media (pointer:coarse) and (max-height:520px){.slr{--lift:0px}.slr .lane{--note:112px}.slr .lane p i{display:none}.slr .look{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + var(--drop,58px))}.slr .track{width:min(520px,58vw)}.slr .judges{width:min(620px,66vw)}}.slr.reduce *{animation:none!important;transition:none!important}.slr.reduce .say.go{opacity:1}`;
 
@@ -67,6 +68,8 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     }
   }
   refreshPads();
+  const remeasure = () => { drop = ""; };
+  window.addEventListener("resize", remeasure);
   window.addEventListener("gamepadconnected", refreshPads);
   window.addEventListener("gamepaddisconnected", refreshPads);
   function keys(slot) {
@@ -156,6 +159,7 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     },
     reset() { round = -1; themeKey = ""; judged = null; previous[0].theme = previous[1].theme = null; lastPrompt[0].dirty = lastPrompt[1].dirty = true; tipText.fill(""); n.say.classList.remove("go"); },
     dispose() {
+      window.removeEventListener("resize", remeasure);
       window.removeEventListener("gamepadconnected", refreshPads);
       window.removeEventListener("gamepaddisconnected", refreshPads);
       el.remove();
