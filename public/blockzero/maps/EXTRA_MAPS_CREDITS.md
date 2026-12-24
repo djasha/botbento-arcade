@@ -35,3 +35,29 @@ node scripts/blockzero-chrome.mjs --previews --covers
 ```
 
 The capture script uses a running Vite build. Point BASE at its loopback URL. The catalog's original Rocketbox files go under `av/` in the operator build directory. The two additional cloud and model rendering passes are independent of gameplay collision.
+
+## Verdant Nexus
+
+The city plan, buildings, mountain layout, signage and highway are original to Block Zero. The parked vehicles use the same Cyber-Rover and Cyber-Heli models as the game. The signs use DejaVu Sans.
+
+[Poly Haven](https://polyhaven.com/license) publishes the following models, materials and panorama under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- Rob Tuytel and Rico Cilliers made [Pine Tree 01](https://polyhaven.com/a/pine_tree_01), [Fir Tree 01](https://polyhaven.com/a/fir_tree_01), [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) and [Fern 02](https://polyhaven.com/a/fern_02). The builder renders the source meshes from two directions and packs their silhouettes into a shared atlas.
+- Jenelle van Heerden and Dario Barresi made [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03). The forest uses a simplified version with the original UVs.
+- Greg Zaal and Jarod Guest made [Qwantani Sunset](https://polyhaven.com/a/qwantani_sunset). The background and reflection probe share the same rotated sunset.
+- Charlotte Baglioni made [Leafy Grass](https://polyhaven.com/a/leafy_grass). Dario Barresi and Dimitrios Savva made [Brushed Concrete](https://polyhaven.com/a/brushed_concrete). Rob Tuytel made [Large Grey Tiles](https://polyhaven.com/a/large_grey_tiles). The map uses color, normal and packed surface maps.
+- Iron Road supplies the Arcade conversions of [Asphalt 02](https://polyhaven.com/a/asphalt_02) by Rob Tuytel, [Cliff Side](https://polyhaven.com/a/cliff_side) by James Ray Cock, Jenelle van Heerden and Dario Barresi, and [Container Side](https://polyhaven.com/a/container_side) by Dimitrios Savva. The Apex GT pack supplies [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) by Rob Tuytel.
+
+Lennart Demes publishes [Facade 021A](https://ambientcg.com/a/Facade021A), [022A](https://ambientcg.com/a/Facade022A), [024A](https://ambientcg.com/a/Facade024A) and [025A](https://ambientcg.com/a/Facade025A) under [ambientCG's CC0 license](https://docs.ambientcg.com/license/). These provide the tower glazing and relief, with new illuminated window patterns.
+
+### Rebuilding Verdant Nexus on CPU
+
+Install the project dependencies, glTF Transform CLI, DejaVu Sans, curl and a Playwright Chromium installation. Make Playwright available to Node. The Python baker needs NumPy, Pillow with RAQM, OpenCV, Numba, fast-simplification, SciPy and Shapely 2.1 or later. It caches the original downloads and intermediate files in `~/.cache/botbento-scratch/verdant18b`. The capture command uses SwiftShader and writes the five gallery images and the map card.
+
+```sh
+export LIBGL_ALWAYS_SOFTWARE=1
+export TMPDIR="$HOME/.cache/botbento-scratch/verdant18b"
+mkdir -p "$TMPDIR"
+python3 scripts/blockzero/verdant.py
+node scripts/blockzero/verdant.mjs --capture
+```
