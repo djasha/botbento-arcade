@@ -20,20 +20,30 @@ export const ACHIEVEMENTS = [
   { id: "horizon", name: "Over the horizon", note: "25 eliminations from beyond 35 metres", stat: "far", goal: 25 },
   { id: "raise", name: "Raise it high", note: "Reach a 7 streak", stat: "best", goal: 7 },
   { id: "legend", name: "Block legend", note: "500 eliminations", stat: "kills", goal: 500 },
+  { id: "signal", name: "Signal found", note: "10 eliminations", stat: "kills", goal: 10 },
+  { id: "cold", name: "Cold hands", note: "20 eliminations with sidearms", stat: "side", goal: 20 },
+  { id: "forged", name: "Forged in fire", note: "20 eliminations with frag grenades", stat: "frags", goal: 20 },
+  { id: "wreath", name: "Olive wreath", note: "Win 25 matches", stat: "wins", goal: 25 },
 ];
 // tile is the cell in weapons/skins.webp; tint colours it. metal 1 is plated.
+// Above the brightness in inlay the finish is bare metal. glow is the strength of
+// its lit lines, scale its repeats per metre and flight its shift at a low angle.
 export const CAMOS = [
   { id: "factory", name: "Factory", note: "As issued" },
+  { id: "cyber_pulse", name: "Cyber Pulse", note: "Live cyan and magenta circuits", tint: [.05,.09,.15], metal: .86, glow: 2.4 },
+  { id: "chrome_carbon", name: "Chrome Carbon", note: "Twill weave, liquid chrome", tint: [.2,.22,.25], metal: .4, inlay: .5, scale: 5 },
+  { id: "crimson_circuit", name: "Crimson Circuit", note: "Matte black, lit tactical lines", tint: [.13,.025,.02], metal: .12, glow: 2.2 },
+  { id: "midnight_tatreez", name: "Midnight Tatreez", note: "Embroidery that glows after dark", tint: [.09,.03,.08], metal: .2, glow: .85 },
   { id:"damascus", name:"Folded Damascus", tint:[.41,.52,.64], metal:.94 },
   { id:"titanium", name:"Smoked titanium", tint:[.49,.51,.59], metal:.9 },
   { id:"desert", name:"Dune patrol", tint:[.67,.48,.28] },
   { id:"urban", name:"Urban fragments", tint:[.24,.27,.31] },
   { id:"tiger", name:"Tiger stripe", tint:[.77,.32,.08] },
-  { id:"obsidian", name:"Obsidian inlay", tint:[.11,.11,.13], metal:.84 },
+  { id:"obsidian", name:"Obsidian inlay", tint:[.11,.11,.13], metal:.84, inlay:.48 },
   { id:"cobalt", name:"Cobalt anodized", tint:[.04,.24,.9], metal:.78 },
   { id:"crimson", name:"Crimson anodized", tint:[.75,.03,.09], metal:.8 },
   { id:"emerald", name:"Emerald anodized", tint:[.025,.61,.31], metal:.78 },
-  { id: "carbon", name: "Carbon", need: "arrival", tile: 0, tint: [0.14, 0.15, 0.17] },
+  { id: "carbon", name: "Carbon", need: "arrival", tile: 0, tint: [0.14, 0.15, 0.17], metal: .42, scale: 6 },
   { id: "mesa", name: "Mesa contour", need: "rifle", tile: 1, tint: [0.72, 0.52, 0.3] },
   { id: "tide", name: "Gaza tide", need: "breeze", tile: 2, tint: [0.05, 0.42, 0.5] },
   { id: "terrace", name: "Terraces", need: "terrace", tile: 3, tint: [0.45, 0.4, 0.22] },
@@ -44,10 +54,14 @@ export const CAMOS = [
   { id: "watermelon", name: "Watermelon", need: "slice", tile: 8, tint: [0.8, 0.12, 0.14] },
   { id: "key", name: "Key of return", need: "return", tile: 9, tint: [0.36, 0.22, 0.12] },
   { id: "mosaic", name: "Jericho mosaic", need: "tree", tile: 10, tint: [0.76, 0.6, 0.36] },
-  { id: "sunbird", name: "Sunbird", need: "flight", tile: 11, tint: [0.05, 0.24, 0.5], metal: 0.6 },
+  { id: "sunbird", name: "Sunbird", need: "flight", tile: 11, tint: [0.05, 0.24, 0.5], metal: 0.6, flight: 1 },
   { id: "dusk", name: "Dusk", need: "horizon", tile: 12, tint: [0.9, 0.36, 0.2] },
   { id: "flag", name: "Palestine Flag", need: "raise", tile: 13, tint: [0.95, 0.51, 0.1] },
   { id: "gold", name: "Gold leaf", need: "legend", tile: 14, tint: [1, 0.68, 0.18], metal: 1 },
+  { id: "sakura_glitch", name: "Neon Glitch", need: "signal", tint: [.62,.06,.46], metal: .45, glow: 1.5, flight: .6 },
+  { id: "arctic_frost", name: "Arctic Frost", need: "cold", tint: [.58,.78,.9], metal: .55 },
+  { id: "damascus_obsidian", name: "Obsidian Damascus", need: "forged", tint: [.1,.1,.12], metal: .92 },
+  { id: "golden_olive", name: "Golden Olive", need: "wreath", tint: [.86,.66,.36], metal: 1 },
 ];
 export const progress = (a, stats) => Math.min(1, (stats?.[a.stat] ?? 0) / a.goal);
 export const earned = stats => ACHIEVEMENTS.filter(a => progress(a, stats) >= 1).map(a => a.id);

@@ -1,5 +1,6 @@
 import { readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
+import { FINAL, MAX_ATTEMPTS, createLineMonitor, retryDelay } from "./netlink.js";
 import { FpsRoom, maps, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
 
 const DT=1000/wire.TICK_RATE, INTERPOLATION=80, HISTORY=16, PENDING=128;
@@ -79,8 +80,8 @@ export function createRemoteBuffer() {
       Object.assign(slot,p); slot.ms=ms;
     }
   }
-  function sample(time) {
-    const at=time-INTERPOLATION;
+  function sample(time,delay=INTERPOLATION) {
+    const at=time-delay;
     let size=0;
     for (const track of tracks.values()) {
       const {samples,count,output}=track;
@@ -155,7 +156,7 @@ export function createFpsNetClient({
   url,ticket,access,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
-  onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
+  onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onConnection=noop,onPredictedHit=noop,random=Math.random,
   WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers,manualTicks=false
 }={}) {
   ({room,spectate}=fpsDestination(hash,room,spectate));
@@ -167,16 +168,24 @@ export function createFpsNetClient({
   const remotes=createRemoteBuffer(), prediction=createPredictor(collision,manualTicks);
   const input={seq:0,clientTick:0,moveX:0,moveZ:0,yaw:0,pitch:0,buttons:0,weaponSlot:primary};
   const inputView=new DataView(new ArrayBuffer(wire.INPUT_BYTES)), shotView=new DataView(new ArrayBuffer(wire.SHOT_BYTES));
-  const status={state:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0};
+  const status={state:"connecting",connection:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0,attempt:0,maxAttempts:MAX_ATTEMPTS,nextRetryMs:0};
+  const line=createLineMonitor({tickMs:DT,status});
   let socket,retryTimer,inputTimer,pingTimer,watchdog,lastPacket=0,stopped=false,ready=false;
   let welcome=null,local=null,token="",lastTick=-1,lastTime=0,renderTick=0,lastDeath=-1;
   const listeners=new Set();
-  let typing=false,abilityReadyTick=0;
+  let typing=false,abilityReadyTick=0,waitingBuild=null;
   function notify(name,data) {
     for (const listener of listeners) listener[name]?.(data);
   }
-  function state(name) {
+  // state has every detail; connection is only connecting, connected,
+  // reconnecting or disconnected.
+  function state(name,code) {
+    const {connection}=status;
     status.state=name;
+    status.connection=name==="connected" || name==="spectating"?"connected":name==="connecting" || name==="reconnecting"?(welcome?"reconnecting":"connecting"):"disconnected";
+    if (name!=="reconnecting") status.attempt=status.nextRetryMs=0;
+    if (status.connection!==connection || name==="reconnecting") onConnection({state:status.connection,attempt:status.attempt,
+      maxAttempts:MAX_ATTEMPTS,nextRetryMs:status.nextRetryMs,code});
     notify("onStatus",{...status}); onStatus({...status});
   }
   function sendComms(packet) {
@@ -197,7 +206,14 @@ export function createFpsNetClient({
   function stopTimers() { clearInterval(inputTimer); clearInterval(pingTimer); clearInterval(watchdog); }
   function armWatchdog() {
     lastPacket=now();
-    watchdog=setInterval(()=>{ if (now()-lastPacket>=5500) socket.close(4010,"No packets"); },1000);
+    watchdog=setInterval(()=>{
+      if (now()-lastPacket<5500) return;
+      // A dead line never finishes the closing handshake. Do not wait for it.
+      const dead=socket;
+      socket=null;
+      try { dead.close(4010,"No packets"); } catch {}
+      retry(4010);
+    },1000);
   }
   function transmit(step) {
     if (!ready || socket.readyState>1 || spectate || socket.bufferedAmount>65536) return 0;
@@ -244,7 +260,7 @@ export function createFpsNetClient({
     const {ox,oy,oz,dx,dy,dz}=shot;
     let best=wallDistance(collision,ox,oy,oz,dx,dy,dz),target,head;
     const hit={};
-    for (const p of remotes.sample(now())) {
+    for (const p of remotes.sample(now(),line.delayMs)) {
       if (!p.hp || (welcome.team && p.team===welcome.team)) continue;
       const d=hitDistance(ox-p.x,oy-p.y,oz-p.z,dx,dy,dz,p.flags&4,hit);
       if (d<best) { target=p; best=d; head=hit.head; }
@@ -265,13 +281,18 @@ export function createFpsNetClient({
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
       stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
       rotation=null; mode=msg.mode; spectate=!msg.playerId;
-      path="/v1/fps/"+map+"/"+mode+"/"+room;
+      if (msg.team) team=msg.team;
+      line.restart();
+      // The directory knows a managed room by its current map. Any other room
+      // keeps the address it was opened with.
+      if (/^bz_/.test(room)) path="/v1/fps/"+map+"/"+mode+"/"+room;
       covers.length=0; Object.assign(collision,maps[map],{boxes:maps[map].boxes.slice()});
       lastDeath=-1; abilityReadyTick=0;
       input.moveX=input.moveZ=input.buttons=0;
       if (!spectate && !manualTicks) inputTimer=setInterval(()=>transmit(true),DT);
       pingTimer=setInterval(ping,2000);
       state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
+      if (waitingBuild) { const build=waitingBuild; waitingBuild=null; loadout(build); }
     } else if (msg.type===wire.MSG_S2C_CHAT) {
       notify("onChat",msg); onChat(msg);
     } else if (msg.type===wire.MSG_S2C_VOICE_STATE) {
@@ -283,6 +304,7 @@ export function createFpsNetClient({
       state(status.state);
     } else if (msg.type===wire.MSG_S2C_SNAPSHOT && welcome && msg.serverTick>lastTick) {
       const time=now();
+      line.arrive(msg.serverTick,time);
       status.received++;
       if (lastTick>=0) status.dropped+=msg.serverTick-lastTick-1;
       status.dropRate=status.dropped/(status.dropped+status.received);
@@ -294,7 +316,7 @@ export function createFpsNetClient({
         const {box}=covers.shift();
         collision.boxes.splice(collision.boxes.indexOf(box),1);
       }
-      renderTick=Math.max(0,Math.round(lastTick-INTERPOLATION/DT));
+      renderTick=Math.max(0,Math.round(lastTick-line.delayMs/DT));
       remotes.push(msg,lastTime,welcome.playerId);
       const self=msg.combatants.find(p=>p.id===welcome.playerId);
       if (self) operatorId=self.operatorId;
@@ -331,10 +353,15 @@ export function createFpsNetClient({
   function retry(code) {
     ready=false; stopTimers(); input.buttons=input.moveX=input.moveZ=0;
     if (stopped) return;
-    if ([4000,4002,4003,4004,4008].includes(code)) { state(code===4004?"ended":"rejected"); return; }
-    if (code===4001) { token=""; lastDeath=-1; abilityReadyTick=0; }
-    const delay=Math.min(4000,200*2**Math.min(status.retries++,5));
-    state("reconnecting"); retryTimer=setTimeout(connect,delay);
+    if (code===4004 || FINAL.has(code)) { state(code===4004?"ended":"rejected",code); return; }
+    if (code===4001 && token) {
+      // The room answered, but the place is gone: ask for a new one at once.
+      token=""; lastDeath=-1; abilityReadyTick=0;
+      retryTimer=setTimeout(connect,0); return;
+    }
+    if (status.retries>=MAX_ATTEMPTS) { state("rejected",code); return; }
+    status.attempt=++status.retries; status.nextRetryMs=retryDelay(status.attempt,random);
+    state("reconnecting",code); retryTimer=setTimeout(connect,status.nextRetryMs);
   }
   function connect() {
     if (stopped) return;
@@ -363,8 +390,15 @@ export function createFpsNetClient({
     stopped=true; ready=false; stopTimers(); clearTimeout(retryTimer);
     socket?.close(1000,"Leave match"); remotes.clear(); state("closed");
   }
+  function loadout(build) {
+    if (spectate || !wire.validOperator(build.operatorId??operatorId) ||
+        !wire.validBuild(build.primary,build.secondary,build.attachments,build.secondaryAttachments)) return false;
+    // A choice made while the line is down goes out with the next welcome.
+    if (!ready) { waitingBuild={...build}; return false; }
+    socket.send(wire.encodePacket({...build,operatorId:build.operatorId??operatorId,type:wire.MSG_C2S_LOADOUT})); return true;
+  }
   connect();
-  return {iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
+  return {telemetry:line.telemetry,iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
     get rotation(){return rotation;},
     nextMatch(next,now){if (ready) socket.send(rotationPacket(next,now));},
     useAbility() {
@@ -392,14 +426,10 @@ export function createFpsNetClient({
       return sendComms({type:wire.MSG_C2S_VOICE_MUTE,targetId,muted:+muted});
     },
     sampleRemoteCombatants(time=now()) {
-      if (lastTick>=0) renderTick=Math.max(0,Math.min(lastTick,Math.round(lastTick+(time-lastTime-INTERPOLATION)/DT)));
-      return remotes.sample(time);
+      if (lastTick>=0) renderTick=Math.max(0,Math.min(lastTick,Math.round(lastTick+(time-lastTime-line.delayMs)/DT)));
+      return remotes.sample(time,line.delayMs);
     },
-    loadout(build) {
-      if (!ready || spectate || !wire.validOperator(build.operatorId??operatorId) ||
-          !wire.validBuild(build.primary,build.secondary,build.attachments,build.secondaryAttachments)) return false;
-      socket.send(wire.encodePacket({...build,operatorId:build.operatorId??operatorId,type:wire.MSG_C2S_LOADOUT})); return true;
-    },
+    loadout,
     get welcome(){return welcome;},get status(){return {...status};},get renderTick(){return renderTick;},
     invite:(watch=false)=>fpsInvite(room,watch)};
 }

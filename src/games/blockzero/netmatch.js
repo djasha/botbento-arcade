@@ -22,19 +22,29 @@ const carried = value => { const l = cleanLoadout(value), pick = from => Object.
 /** Resolves once the own operator stands on the map. */
 export function createNetSession({ wire, url, access, comms, map = "testsite", mode = "tdm", room = "quick", team = 0, rules, profile, world, WebSocketImpl, now = () => performance.now() }) {
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
-  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 4, lastTick = -1, repairs = 0;
+  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, resumeLife = -1, returning = false, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
   const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
   const session = {
-    step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, voice: null, get repairs() { return repairs; }, get delay() { return jitter; }, room, map, mode,
+    step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, voice: null, get repairs() { return repairs; }, get delay() { return link.telemetry.delayMs; },
+    /** Live and read-only: rttMs, jitterMs, packetLossPct, quality, reconnecting, reconnectAttempt. */
+    get telemetry() { return link.telemetry; }, room, map, mode,
     onround: null, onlost: null,
+    /** Called with { state, attempt, maxAttempts, nextRetryMs } when the line comes or goes. */
+    onconnection: null,
     loadout(next, look) { return link.update({ loadout: carried(next), ...look === undefined ? null : { look } }); },
     close() { if (closed) return; closed = true; clearTimeout(timer); session.voice?.destroy(); link.close(); },
   };
   const teamOf = t => match.rules.teams ? t - 1 : id, push = e => queue.push(e);
 
   function welcome(w) {
-    const again = match !== null; id = w.playerId; round++; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
+    const again = match !== null;
+    // Back in the same round: keep the match, its people and the screen as they are.
+    if (again && w.playerId === id && w.mapId === world.id && w.mode === mode && !match.finished && w.serverTick >= lastTick) {
+      frames = []; later = []; outgoing = []; seq = acked = 0; best = -Infinity; resumeLife = life; life = -1; returning = true; for (const r of ring) r.seq = -1;
+      match.frags.length = match.strikes.length = 0; me.team = teamOf(w.team); return;
+    }
+    id = w.playerId; round++; resumeLife = -1; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
     if (w.mapId!==world.id) world=mapWorld(w.mapId);
     session.map=w.mapId; session.mode=mode=w.mode;
     match = createMatch({ world, mode, online: true, passive: true, size: 1, first: id, seed: 1, player: { name: profile.name, loadout: cleanLoadout(profile.loadout) } }); me = match.list[0];
@@ -45,8 +55,9 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
   // Frames ----------------------------------------------------------------------
   function frame(f) {
     if (!match) return; const at = now() * RATE, lead = f.tick - at;
-    // The least delayed frame of late sets the clock, the spread sets the safety margin.
-    best = Math.max(lead, best - .004); jitter = Math.max(best - lead, jitter * .9925); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
+    // The least delayed frame of late sets the clock, the line monitor the safety margin.
+    // A line that got slower for good moves the clock within seconds.
+    best = best === -Infinity ? lead : Math.max(lead, best - .004 - (best - lead) * .004); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
     if (Math.abs(match.tick - f.tick) > 40) { match.tick = f.tick; match.time = f.tick * TICK; }
     match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
     for (const e of f.events) if (e.type === "who") who(e);
@@ -82,9 +93,13 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
 
   /** The server's word on the own operator. */
   function own(f) {
+    // The first frame after a drop says whether the operator fell in the meantime.
+    if (returning) { returning = false; if (!f.state && !f.hp && me.alive) down(me, { id: null }); }
     if (!f.state) return;
     if (f.life !== life) {
-      life = f.life; readState(me, f.state); Object.assign(me, { alive: true, hp: f.hp, shield: 2, hurt: 99, respawn: 0, killer: null, react: 0 }); me.fix.x = me.fix.y = me.fix.z = 0; for (const r of ring) r.seq = -1; outgoing = []; acked = f.ack; push({ type: "spawn", id });
+      const same = me.alive && f.life === resumeLife; life = f.life; resumeLife = -1;
+      if (same) { readState(me, f.state); me.fix.x = me.fix.y = me.fix.z = 0; acked = f.ack; return; }
+      readState(me, f.state); Object.assign(me, { alive: true, hp: f.hp, shield: 2, hurt: 99, respawn: 0, killer: null, react: 0 }); me.fix.x = me.fix.y = me.fix.z = 0; for (const r of ring) r.seq = -1; outgoing = []; acked = f.ack; push({ type: "spawn", id });
       if (done) { clearTimeout(timer); done(session); done = null; } return;
     }
     if (!me.alive || f.ack <= acked) return; acked = f.ack; const r = ring[f.ack % RING]; if (r.seq !== f.ack || sameState(r.state, f.state)) return;
@@ -108,7 +123,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     others();
   }
   function others() {
-    if (!frames.length) return; const target = now() * RATE + best - STRIDE - 1 - Math.min(jitter, 28), gap = target - view;
+    if (!frames.length) return; const target = now() * RATE + best - link.telemetry.delayMs * RATE, gap = target - view;
     view += Math.abs(gap) > 50 ? gap : 1 + clamp(gap * .03, -.35, .35); view = Math.min(view, lastTick);
     let i = frames.length - 1; while (i > 0 && frames[i].tick > view) i--; const a = frames[i], b = frames[i + 1] ?? a, span = b.tick - a.tick, k = span ? clamp((view - a.tick) / span, 0, 1) : 0; if (i > 2) frames.splice(0, i - 2);
     while (later.length && later[0].tick <= view + .01) { const { e } = later.shift(); follow(e); }
@@ -140,8 +155,8 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     if (g.grounded && !g.slide) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : g.crouch ? 1.5 : 1.85)) { g.step = 0; push({ type: "step", id: g.id, loud: g.crouch || g.ads > .6 ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
   }
 
-  link = createLink({ wire, url, access, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, rules, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame,
-    onStatus(s) { if (s.state === "rejected") { fail(new Error(s.code === 4003 ? "This match is full" : "The match server refused the connection")); if (!done) session.onlost?.(s); } } });
+  link = createLink({ wire, url, access, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, rules, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame, onConnection: c => session.onconnection?.(c),
+    onStatus(s) { if (s.state === "rejected") { fail(new Error(s.code === 4003 || s.code === 4409 ? "This match is full" : s.retries >= s.maxAttempts ? "The match server did not answer" : "The match server refused the connection")); if (!done) session.onlost?.(s); } } });
   // A private room is a group of friends: they hear each other across teams.
   session.voice = comms?.createVoiceController({ net: link }) ?? null; if (room !== "quick") session.voice?.setChannel(wire.VOICE.ALL);
   return started.catch(error => { clearTimeout(timer); link.close(); throw error; });

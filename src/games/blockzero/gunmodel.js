@@ -38,6 +38,11 @@ const finishPars = /* glsl */`
     uniform float uScale, uFlight;
     varying vec3 vGun, vFlank;
     vec3 finishPBR;
+    #ifdef NEON
+      uniform sampler2D uNeon;
+      uniform float uNeonPower;
+      vec3 neon;
+    #endif
   #endif`;
 const finishMap = /* glsl */`
   vec4 basePaint = texture2D(map,vMapUv);
@@ -55,6 +60,9 @@ const finishMap = /* glsl */`
     float wear=smoothstep(.08,.38,length(fwidth(normalize(vFlank))))*.33+pow(grazing,5.)*.09;
     ink=mix(ink,vec3(.68,.65,.59),wear);
     finishPBR.b=mix(finishPBR.b,.91,wear);
+    #ifdef NEON
+      neon=mix(texture2D(uNeon,flank).rgb,texture2D(uNeon,crown).rgb,top)*uNeonPower*(1.-wear);
+    #endif
   #endif
   diffuseColor.rgb *= mix(basePaint.rgb,ink*shade,coat*.96);
   diffuseColor.a = 1.;`;
@@ -75,15 +83,20 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
       c.color.set(0xffffff);c.map=pattern.ink;
       c.metalnessMap=c.roughnessMap=c.bumpMap=pattern.pbr;
       c.metalness=c.roughness=1;c.bumpScale=.00021;
+      if (pattern.glow) {c.emissiveMap=pattern.glow;c.emissive.set(0xffffff);c.emissiveIntensity=paint.glow;}
     }
     if (pattern && m.map) {
       c.defines.PATTERN = 1;
       mesh.updateWorldMatrix(true, false);
       Object.assign(c.userData.uniforms, {
         uBind: { value: mesh.matrixWorld.clone() }, uSkins: { value: pattern.ink },uSurface:{value:pattern.pbr},
-        uFlight: { value: Number(paint.id==="sunbird") },
-        uScale: { value: paint.id==="carbon"?6:3.8 },
+        uFlight: { value: paint.flight ?? 0 },
+        uScale: { value: paint.scale ?? 3.8 },
       });
+      if (pattern.glow) {
+        c.defines.NEON = 1;
+        Object.assign(c.userData.uniforms, { uNeon: { value: pattern.glow }, uNeonPower: { value: paint.glow } });
+      }
     }
     if (rig || tint) {
       c.userData.pars = finishPars;
@@ -99,6 +112,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
           vec3 grad=(rx*dFdx(finishPBR.r)+ry*dFdy(finishPBR.r))*sign(det);
           normal=normalize(normal-clamp(.00022*coat/max(abs(det),1.e-10),0.,1.e5)*grad);
         `);
+        if (pattern?.glow) shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>","#include <emissivemap_fragment>\ntotalEmissiveRadiance+=neon*coat;");
         shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
           #ifdef PATTERN
             metalnessFactor=mix(metalnessFactor,finishPBR.b,coat);
