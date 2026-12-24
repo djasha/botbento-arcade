@@ -114,8 +114,8 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   const at = { value: new THREE.Vector3(.5, .5, 1.6) }, backdrop = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { at, softness: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: `uniform vec3 at;uniform float softness;varying vec2 u;
     float lamp(vec2 p,vec2 c){p-=c;return exp(-dot(p,p)*6.);}
     void main(){vec2 p=(u-at.xy)*vec2(at.z,1.);float r=length(p*vec2(.62,1.)),pool=exp(-r*r*7.),s=(p.x-p.y*.51)*3.4,f=fract(s),w=fwidth(s)+softness;
-      float seam=smoothstep(w*2.,w*.5,min(f,1.-f)),face=mix(.88,1.12,f)*(1.+.07*sin(floor(s)*2.4));
-      vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)*face;c=c*(1.-.45*seam)+vec3(.03,.045,.05)*smoothstep(w*4.,w*2.,abs(f-w*3.))*pool;
+      float seam=1.-smoothstep(w*.5,w*2.,min(f,1.-f)),face=mix(.88,1.12,f)*(1.+.07*sin(floor(s)*2.4));
+      vec3 c=mix(vec3(.010,.014,.018),vec3(.105,.135,.155),pool)*face;c=c*(1.-.45*seam)+vec3(.03,.045,.05)*(1.-smoothstep(w*2.,w*4.,abs(f-w*3.)))*pool;
       c+=(vec3(.20,.095,.02)*lamp(p,vec2(-.55,-.35))+vec3(.01,.12,.115)*lamp(p,vec2(.6,.3)))*.34*face;
       gl_FragColor=vec4(c,1.);}` });
   let gun = null, ops = null, key = "", spin = .5, drag = null, want = null, time = 0, pose = null;
@@ -173,6 +173,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   }
   function show(next) {
     const swapped=next?.weapon!==want?.weapon;
+    if (Boolean(next?.hero)!==Boolean(want?.hero)) framing=undefined;
     if (swapped || !next?.weapon) { distance=0; selected=null; }
     if (next?.weapon) {
       // Parts can also be swapped by keyboard, gamepad or a one-tap chip.
@@ -188,7 +189,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     want = next; const post = theatre.post; if (!next || !post) { if (post) post.overlay = null; portrait(-1); key=""; return; }
     const r = canvas.getBoundingClientRect(), a = next.rect, width = Math.max(1, Math.min(a.right, r.right) - Math.max(a.left, r.left)), height = Math.max(1, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top)); camera.aspect = width / height;
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
-    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width * .445 - a.left), 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
+    if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width * (a === h ? .56 : .445) - a.left), 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
     else camera.clearViewOffset();
     const late = next.weapon ? null : latePack(next.look);
     if (canStream() && pack && late && !pack[late[0]]) {
@@ -261,7 +262,11 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
         const [left, right] = ops.feet; floor.rotation.order = "YXZ"; floor.rotation.y = pose.yaw + Math.PI;
         floor.material.uniforms.soles.value.set(left.x, -left.z - .068, right.x, -right.z - .068);
       }
-      const tall = framing ?? (want.hero ? 1.64 : 1.28), centerY = (want.hero ? 1.065 : .92) - tall * .5;
+      // Leave space for the framing controls as the boots enter the frame.
+      const span = framing ?? (want.hero ? 1.64 : 1.28);
+      const pad = THREE.MathUtils.smoothstep(span,1.64,2.04) * (want.hero ? 64 : 46);
+      const tall = span / Math.max(.65,1 - pad / theatre.post.overlay.height);
+      const centerY = (want.hero ? .92 + .09 * span : .92) - tall * .5;
       camera.position.set(0, centerY + tall*.075, fit(.46, tall, camera.aspect)); camera.lookAt(0, centerY, 0);
     }
     camera.updateProjectionMatrix();

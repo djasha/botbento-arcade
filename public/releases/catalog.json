@@ -376,10 +376,15 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "36fac06",
+      "latestSha": "b0994c4",
       "commits": [
         {
-          "sha": "36fac06",
+          "sha": "b0994c4",
+          "date": "2026-12-24",
+          "summary": "Block Zero: fix mobile combat and studio framing, honor room caps and refresh cyber key art"
+        },
+        {
+          "sha": "a801b52",
           "date": "2026-12-24",
           "summary": "Block Zero: punchier combat audio, own-operator-first loading and large-map Resurgence"
         },
@@ -402,11 +407,6 @@
           "sha": "1a93ab1",
           "date": "2026-12-24",
           "summary": "Add Neo Rebirth island, streamed 2K finishes and 100-player map verification"
-        },
-        {
-          "sha": "7522af3",
-          "date": "2026-12-24",
-          "summary": "Add squad Resurgence BR and queued combat awards to Block Zero"
         }
       ]
     },

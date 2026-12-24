@@ -56,7 +56,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   for (const o of [grenade, stun, smoke, knife, shell, round40]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
   // Muzzle flash: crossed star cards that share one additive material.
   const flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { a: { value: 0 }, s: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=smoothstep(1.,.0,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
+    fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=1.-smoothstep(0.,1.,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
   const flash = new THREE.Group(), card = new THREE.PlaneGeometry(.26, .26); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(card, flame); if (i) { m.rotation.y = Math.PI / 2; m.rotation.order = "YXZ"; m.scale.set(1.5, .55, 1); m.position.z = -.08; if (i === 2) m.rotation.x = Math.PI / 2; } m.frustumCulled = false; flash.add(m); } flash.visible = false; root.add(flash);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.0009, .0016, 5, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, -2.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(.3, 2.4, .7), transparent: true, opacity: .20, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); beam.visible = false; beam.frustumCulled = false; root.add(beam);
 
@@ -96,7 +96,10 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
       to("sprint", view.reload > 0 ? 0 : view.sprint, view.reload > 0 ? 26 : 13); to("slide", view.slide > 0 ? 1 : 0, view.slide > 0 ? 16 : 10); to("crouch", view.crouch ? 1 : 0, 10); to("blocked", view.blocked, 14); to("shade", view.shade, 9); to("low", view.throwing > 0 ? 1 : view.mantle > 0 ? (1 - view.ads) * clamp((s.shot - .08) * 7) : 0, 22);
       const ads = s.ads = ease(view.ads), free = 1 - ads, arm = armOf(id), pistol = isPistol(id) ? 1 : 0, sp = s.sprint * free; s.shot += dt; to("load", view.reload > 0 && view.shell ? 1 : 0, 13);
-      camera.fov = 56 - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
+      // Keep the receiver and the throwing hand in a portrait viewport. The
+      // sighted camera and its eye relief stay identical on every screen.
+      const portrait = clamp((1 - world.aspect) / .55);
+      camera.fov = 56 + 18 * portrait * free - 14 * ads * (gun.scoped ? .4 : 1); camera.updateProjectionMatrix();
       // The gun stays readable in shade: a soft key from behind the shoulder and a warm edge.
       sun.intensity = .2 + 3.4 * s.shade; sun.target.position.set(.02, -.12, -.42).applyQuaternion(root.quaternion); sun.position.copy(world.sunDir).multiplyScalar(1.5).add(sun.target.position); fill.position.set(-.7, .9, 1).applyQuaternion(root.quaternion); rim.position.set(.9, .5, -.5).applyQuaternion(root.quaternion); fill.intensity = 1.5 + .6 * (1 - view.indoor); scene.environmentIntensity = (.50 + .26 * (1 - view.indoor)) * (.8 + .2 * s.shade);
       // Walk cycle, breathing and drag behind the view.
@@ -124,7 +127,9 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
         left.write(elbow.set(-.32,-.42,.13));
         return;
       }
-      hip.fromArray(arm.hip); aim.set(-gun.sight[0], -gun.sight[1], -gun.sight[2] - gun.relief); P.copy(hip).lerp(aim, ads);
+      hip.fromArray(arm.hip);
+      hip.x *= 1 - .47 * portrait;
+      aim.set(-gun.sight[0], -gun.sight[1], -gun.sight[2] - gun.relief); P.copy(hip).lerp(aim, ads);
       const arc = 4 * ads * free;
       P.y += .009 * arc; P.z += .015 * arc;
       R.set(rc * .85 + sy * .5, sx * .7, rr * .35 - ln + sx * .25 + .048 * arc);
@@ -209,7 +214,13 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       if (s.load > .001) { const up = view.shell ? ease(k / .40) * (1 - ease((k - .68) / .30)) : 0, push = bump(k, .42, .54, .60, .72); left.mix(hands.tools.shell, s.load, gun.parts.drum ? shift.set(-.075, .030 - .20 * (1 - up) + .006 * push, .010 + .04 * (1 - up) - .055 * push) : shift.set(0, .006 - .20 * (1 - up) + .012 * push, -.075 + .05 * (1 - up) - .03 * push)); loose.visible = view.shell && k > .02 && k < .56; }
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
-      if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind + .053 * Math.sin(go*Math.PI) - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
+      if (view.throwing > 0) {
+        const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08);
+        const x = -.24 + .06 * wind + .16 * go + .115 * portrait * (1 - go);
+        const y = -.36 + (.29 + .043 * portrait * (1 - go)) * wind + .053 * Math.sin(go*Math.PI) - .5 * rest;
+        left.mix(hover(REACH.throw, hands.tools.frag.a, x, y, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone);
+        frag.visible = f < .48; raise = .14;
+      }
       else if (mel && !view.knife) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .08 * Math.sin(Math.PI*x) - .03*x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
         const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
