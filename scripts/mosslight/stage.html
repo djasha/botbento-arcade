@@ -1,0 +1,97 @@
+<!doctype html><meta charset="utf-8"><base href="../../"><link rel="icon" href="data:,"><title>Mosslight · QA stage</title>
+<style>*{margin:0}body{background:#101018}main{position:relative;width:100vw;height:100dvh;--bottom:26px}canvas{display:block;width:100%;height:100%}</style><main><canvas></canvas></main>
+<script type="module">
+// Runs the game without the arcade shell, in any co-op mode, for screenshots.
+//   ?stage=clockwork-aqueduct&mode=local2p&quality=low
+import { createStage, loadGame } from "/src/scene.js";
+import { pack } from "/src/games/mosslight/assets.js";
+const q = new URL(location.href).searchParams, qa = window.qa = { errors: [], ready: false, end: null };
+addEventListener("error", e => qa.errors.push(e.message)); addEventListener("unhandledrejection", e => qa.errors.push(String(e.reason?.stack ?? e.reason)));
+const mod = await loadGame("mosslight"), stage = createStage(document.querySelector("canvas"), q.get("quality") === "low" ? "low" : "high");
+const make = () => mod.createGame({ ...stage, stage, seed: 721, quality: stage.quality, reducedMotion: q.has("still"), finish: e => qa.end = e, sound() {}, options: { accent: "#ff9f43", difficulty: "standard", coopMode: q.get("mode") ?? "solo", stageId: q.get("stage") ?? undefined, localSlot: +(q.get("slot") ?? 0), character: q.get("character") ?? undefined, audible: () => q.has("sound") } });
+let game = qa.game = make();
+const still = { x: 0, y: 0, action: false, alt: false, pressed: false, altPressed: false };
+stage.resize(); game.render(1 / 60, "ready"); stage.draw();
+qa.warmed = stage.renderer.info.programs.length;
+qa.info = () => ({ painted: pack.ready, ...stage.renderer.info.render, programs: stage.renderer.info.programs.length, warmed: qa.warmed, geometries: stage.renderer.info.memory.geometries, textures: stage.renderer.info.memory.textures, ...game.inspect(), status: game.status() });
+qa.shot = (state = "play") => { game.render(1 / 60, state); stage.draw(); return qa.info(); };
+qa.ready_ = (seconds = 1) => { for (let i = 0; i < seconds * 60; i++) game.render(1 / 60, "ready"); stage.draw(); return qa.info(); };
+/** Plays with bots (or given inputs) until the test passes, drawing nothing on the way. */
+qa.play = (until, limit = 20000, drive = null, interval = 0) => {
+  const test = typeof until === "number" ? i => i >= until : new Function("s", "i", "return " + until), last = [{}, {}];
+  for (let i = 0; i < limit && !qa.end; i++) {
+    const s = game.inspect(); if (test(typeof until === "number" ? i : s, i)) break;
+    const two = (q.get("mode") ?? "solo") === "local2p" || q.get("mode") === "online2p", ins = [0, 1].map(k => { const b = { ...still, ...(drive?.[k] ?? game.botPolicy(k)) }; b.pressed = b.action && !last[k].action; b.altPressed = b.alt && !last[k].alt; last[k] = b; return b; });
+    game.update(1 / 60, ins[0], two ? ins[1] : undefined); game.render(1 / 60, "play");
+    if (interval && !(i % interval)) {
+      stage.draw();
+      const { calls, triangles, tick, split, beat, chapter } = qa.info();
+      qa.samples.push({ calls, triangles, tick, split, beat, chapter });
+    }
+  }
+  stage.draw(); return qa.info();
+};
+/** Script time per frame for rules plus scene, before anything is drawn. */
+qa.budget = frames => {
+  const ms = [], two = q.get("mode") !== "solo";
+  for (let i = 0; i < frames && !qa.end; i++) { const t = performance.now(), a = { ...still, ...game.botPolicy(0) }, b = { ...still, ...game.botPolicy(1) }; game.update(1 / 60, a, two ? b : undefined); game.render(1 / 60, "play"); ms.push(performance.now() - t); }
+  ms.sort((x, y) => x - y);
+  return { median: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * .95)] };
+};
+// Wait for GPU completion, including the post passes. No vsync or screenshot time.
+qa.measure = async (frames, batch) => {
+  const gl = stage.renderer.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info");
+  // Yield to the GPU process without the nested setTimeout 4 ms clamp.
+  const channel = new MessageChannel();
+  const yieldToGPU = () => new Promise(resolve => {
+    channel.port1.onmessage = resolve; channel.port2.postMessage(0);
+  });
+  const done = async () => {
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    let status;
+    while ((status = gl.clientWaitSync(sync, 0, 0)) === gl.TIMEOUT_EXPIRED) await yieldToGPU();
+    if (status === gl.WAIT_FAILED) qa.errors.push("GPU fence failed");
+    gl.deleteSync(sync);
+    const error = gl.getError();
+    if (error) qa.errors.push("WebGL error " + error);
+  };
+  await done();
+  let worst = 0, submit = 0, calls = 0, triangles = 0;
+  const samples = [];
+  const times = [];
+  for (let i = 0; i < frames; i++) {
+    const playing = game.inspect().tick > 0, start = performance.now();
+    if (!(i % 2) && playing) game.update(1 / 60, still, still);
+    game.render(1 / 120, playing ? "play" : "ready", (i % 2) * .5);
+    stage.draw();
+    submit = Math.max(submit, performance.now() - start);
+    await done();
+    times.push(performance.now() - start);
+    worst = Math.max(worst, times[i]);
+    const draw = stage.renderer.info.render;
+    samples.push({ split: game.inspect().split, calls: draw.calls, triangles: draw.triangles });
+    calls = Math.max(calls, stage.renderer.info.render.calls);
+    triangles = Math.max(triangles, stage.renderer.info.render.triangles);
+  }
+  // For throughput, allow CPU submissions and GPU work to overlap. Drain
+  // the queue once at the end. This is independent of the latency samples.
+  let batchMs;
+  if (batch) {
+    const playing = game.inspect().tick > 0, start = performance.now();
+    for (let i = 0; i < batch; i++) {
+      if (!(i % 2) && playing) game.update(1 / 60, still, still);
+      game.render(1 / 120, playing ? "play" : "ready", (i % 2) * .5);
+      stage.draw();
+    }
+    await done();
+    batchMs = +((performance.now() - start) / batch).toFixed(2);
+  }
+  channel.port1.close(); channel.port2.close();
+  times.sort((a, b) => a - b);
+  return { samples, frames, calls, triangles, batchMs, median: +times[frames >> 1].toFixed(2), worst: +worst.toFixed(2), submit: +submit.toFixed(2), gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+};
+qa.remake = () => { game.dispose(); stage.clear(); game = qa.game = make(); stage.resize(); game.render(1 / 60, "ready"); stage.draw(); return qa.info(); };
+if (!pack.ready && !q.has("bare")) qa.errors.push("The painted art did not load");
+qa.stage = stage; qa.ready = true;
+</script>
