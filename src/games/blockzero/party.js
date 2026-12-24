@@ -2,7 +2,7 @@
 // room code while the menu is open, and tells friends about every change of
 // operator, gun, name or Ready. It never opens a match; live.js does that.
 import { randomId } from "../../online.js";
-import { PARTY_PATH, PARTY_SIZE, cleanMember, cleanPlan, partyRoom } from "../../../worker/fps-party.js";
+import { PARTY_PATH, PARTY_SIZE, cleanLaunch, cleanMember, cleanPlan, partyRoom } from "../../../worker/fps-party.js";
 
 export const partyUrl = (service, room) => service.replace(/^http/, "ws") + PARTY_PATH + "?room=" + encodeURIComponent(room);
 /** Waits before each new attempt. A party nobody can reach is given up until the code changes. */
@@ -57,7 +57,7 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     let data; try { data = JSON.parse(text); } catch { return; }
     if (data?.type === "launch") {
       const target = partyRoom(data.room);
-      if (target && data.by !== squad?.selfId) onLaunch({ room: target, ...cleanPlan(data) });
+      if (target && squad && data.by === squad.hostId && !squad.host) onLaunch({ room: target, ...cleanLaunch(data, shared) });
       return;
     }
     if (data?.type !== "party" || !Array.isArray(data.members)) return;
@@ -80,7 +80,7 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
   function share() {
     if (!squad?.host || !want?.plan) return;
     const plan = cleanPlan(want.plan, shared);
-    if (JSON.stringify(plan) !== JSON.stringify(shared)) { shared = plan; send({ type: "plan", ...plan }); }
+    if (JSON.stringify(plan) !== JSON.stringify(shared)) { shared = plan; send({ type: "plan", team: 0, ...plan }); }
   }
   return {
     get squad() { return squad; }, get ready() { return ready; }, get connected() { return open; }, get room() { return room; },
@@ -103,7 +103,7 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     /** Whether this player opens the match for the lobby of this code. */
     leads: code => Boolean(squad?.host && room === code),
     /** Brings the friends along. Only the host is listened to. */
-    launch(order) { if (squad?.host) send({ type: "launch", room, ...cleanPlan(order, shared ?? undefined) }); },
+    launch(order) { if (squad?.host) send({ type: "launch", room, ...cleanLaunch(order, shared) }); },
     close() { want = null; ready = false; leave(); squad = null; },
   };
 }

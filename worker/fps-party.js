@@ -6,7 +6,7 @@
 import { FPS_MAPS, FPS_MODES, OPERATORS, cleanChat } from "./fps-protocol.js";
 import { PRIMARIES, cleanBuild } from "../src/games/blockzero/weapons.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
-import { choices, defaultSquad } from "../src/games/blockzero/rules.js";
+import { choices, defaultSquad, isBattle } from "../src/games/blockzero/rules.js";
 
 export const PARTY_PATH = "/v1/fps/party", PARTY_SIZE = 4, PARTY_SOCKETS = 8;
 const MAX_MESSAGE = 2048, BURST = 40, PER_SECOND = 10;
@@ -36,11 +36,24 @@ export function cleanMember(data, base = {}) {
 export function cleanPlan(data, base = {}) {
   const mode = FPS_MODES.includes(data?.mode) ? data.mode : base.mode ?? "tdm";
   const size = data?.squadSize;
+  const team = data?.team ?? base.team;
   return {
     map: FPS_MAPS.includes(data?.map) ? data.map : base.map ?? "testsite", mode,
+    ...(!isBattle(mode) && mode !== "ffa" && (team === 1 || team === 2) && { team }),
     difficulty: choices.difficulty.includes(data?.difficulty) ? data.difficulty : base.difficulty ?? "standard",
     squadSize: Number.isInteger(size) && size >= 1 && size <= 4 ? size : mode === base.mode ? base.squadSize : defaultSquad(mode),
   };
+}
+
+// Balance is resolved once, for the host. The assigned side (or BR squad)
+// travels only with this launch, without changing the next lobby's defaults.
+export function cleanLaunch(data, base) {
+  const plan = cleanPlan(data, base);
+  if (isBattle(plan.mode)) {
+    if (plan.squadSize > 1 && Number.isInteger(data.squad) && data.squad > 0 && data.squad <= Math.ceil(100 / plan.squadSize))
+      plan.squad = data.squad;
+  } else if (plan.mode !== "ffa") plan.team ??= 1;
+  return plan;
 }
 
 /** The public side: checks the page, the code and the rate, then hands the socket to the party's own object. */
@@ -111,8 +124,8 @@ export class FpsParty {
       for (const p of people) this.save({ ...p, plan });
       this.roster();
     } else if (data.type === "launch") {
-      const order = JSON.stringify({ type: "launch", room: partyRoom(data.room) ?? state.room, ...cleanPlan(data, state.plan), by: state.id });
-      for (const p of people) if (p.id !== state.id) this.send(p.socket, order);
+      const order = JSON.stringify({ type: "launch", room: partyRoom(data.room) ?? state.room, ...cleanLaunch(data, state.plan), by: state.id });
+      for (const p of people.slice(1, PARTY_SIZE)) this.send(p.socket, order);
     }
   }
   join(state, data) {

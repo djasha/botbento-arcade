@@ -34,7 +34,30 @@ const managedCode = /^bz_[a-z]+_[a-f0-9]{32}$/;
 /** #fps=CODE&map=testsite&mode=tdm opens the lobby with that room filled in. */
 export function inviteOf(hash) {
   const q = new URLSearchParams(String(hash).replace(/^#/, "")), room = q.get("fps"); if (!/^[a-zA-Z0-9_-]{1,64}$/.test(room ?? "")) return null;
-  return { queue: "online", invited: true, room, map: hasMap(q.get("map")) ? q.get("map") : "testsite", mode: MODES[q.get("mode")] ? q.get("mode") : "tdm" };
+  return { queue: "online", invited: true, room, map: hasMap(q.get("map")) ? q.get("map") : "testsite", mode: wire.FPS_MODES.includes(q.get("mode")) ? q.get("mode") : "tdm" };
+}
+
+// The match uses zero-based team indices, except for BR's one-based squads.
+// Ask for the host's actual seat even if the requested side was full.
+export function launchOrder(session, {map, mode, team, rules}) {
+  const assigned = session.match.byId(session.id)?.team;
+  const plan = {map, mode, ...rules};
+  if (isBattle(mode)) return {...plan, squad:assigned, squadSize:session.match.squadSize ?? rules?.squadSize};
+  if (mode !== "ffa") plan.team = assigned === 0 || assigned === 1 ? assigned + 1 : team || 1;
+  return plan;
+}
+
+// BR squad numbers can exceed the HELLO packet's two legal sides. Carry
+// seating hints on the upgrade, leaving tickets and resume packets intact.
+export function dropSocket({squad, partySize}, Socket = globalThis.WebSocket) {
+  return class extends Socket {
+    constructor(address, protocols) {
+      const url = new URL(address);
+      if (squad) url.searchParams.set("squad", squad);
+      else url.searchParams.set("partySize", partySize);
+      super(url.href, protocols);
+    }
+  };
 }
 
 /**
@@ -44,7 +67,7 @@ export function inviteOf(hash) {
 export function createLive(host) {
   const { root, canvas, profile, sound, stage } = host, data = profile.data;
   const portraits = portraitCache();
-  let medals, tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
+  let medals, tools, browser, currentPreview, directoryJoin, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
   let acc = 0, held = REST, latch = 0, vehicle=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
@@ -97,7 +120,7 @@ export function createLive(host) {
   }
   // Squad -----------------------------------------------------------------
   // Friends with the same room code meet in the lobby. The host's Play takes them along.
-  let rallying = false;
+  let rallying = false, pendingDrop = null;
   const party = createParty({
     url: () => arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE),
     self: () => ({ name: data.name, look: Number(data.look) || 0, gun: data.loadout.primary, build: data.loadout.builds[data.loadout.primary], camo: data.loadout.camos[data.loadout.primary] || "factory" }),
@@ -105,18 +128,27 @@ export function createLive(host) {
     onLaunch: order => follow(order),
   });
   /** The host has opened the match. Whoever is ready, or just waits on the home screen, goes too. */
-  function follow({ room, map, mode, difficulty, squadSize }) {
+  function follow({ room, map, mode, difficulty, squadSize, squad, team = 0 }) {
     if (state !== "lobby" || !lobby) return;
     const host = party.squad?.members.find(m => m.host)?.name ?? "Your squad";
-    if (!party.ready && lobby.screen !== "home") { lobby.update({ status: host + " started the match. Go to Play to join.", invited: true, room, map, mode }); return; }
+    if (!party.ready && lobby.screen !== "home") {
+      pendingDrop = squad ? { room, map, mode, squad } : null;
+      lobby.update({ status: host + " started the match. Go to Play to join.", invited: true, room, map, mode, team });
+      return;
+    }
     lobby.update({ status: "Joining " + host + "…" });
-    enterRoom({ mode, map, room, team: isBattle(mode) ? 0 : lobby.team, rules: { difficulty, ...(isBattle(mode) && { squadSize }) } });
+    enterRoom({ mode, map, room, team, squad, rules: { difficulty, ...(isBattle(mode) && { squadSize }) } });
   }
   /** Joins by code. The directory has to admit people to its own rooms. */
   function enterRoom(opts, rally = false) {
+    if (pendingDrop && pendingDrop.room === opts.room && pendingDrop.map === opts.map && pendingDrop.mode === opts.mode)
+      opts.squad ??= pendingDrop.squad;
+    pendingDrop = null;
     if (!managedCode.test(opts.room)) return connect({ ...opts, rally });
-    if (rally) party.launch({ ...opts, ...opts.rules });
-    return servers({ room: opts.room }).catch(() => lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." }));
+    return servers({ room: opts.room, team: opts.team, squad: opts.squad, rally }).catch(() => {
+      rallying = false;
+      lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." });
+    });
   }
   /** Keeps a directory room as the squad's meeting point for the next lobby, unless strangers can walk in. */
   function regroup(room, map, mode, invited = false) { lobby?.update({ queue: "online", room, map, mode, invited }); }
@@ -189,7 +221,7 @@ export function createLive(host) {
     if (screen === "home" && !invited) {
       const q = new URLSearchParams(location.hash.slice(1)), room = q.get("watch") || q.get("fps");
       const asked = inviteOf(location.hash);
-      if (managedCode.test(room)) { invited = true; if (!q.get("watch")) regroup(room, hasMap(q.get("map")) ? q.get("map") : "testsite", MODES[q.get("mode")] ? q.get("mode") : "tdm", true); void servers({ room, watch: !!q.get("watch") }); }
+      if (managedCode.test(room)) { invited = true; if (asked && !q.get("watch")) regroup(room, asked.map, asked.mode, true); void servers({ room, watch: !!q.get("watch") }); }
       else if (asked) { invited = true; lobby.update(asked); }
       else {
         const intent = serverIntent(location.hash);
@@ -478,7 +510,7 @@ export function createLive(host) {
   // Online ------------------------------------------------------------------
   // Managed rooms are issued by the directory. Short codes connect directly.
   async function servers(options) {
-    if (!options?.background) selectedTeam = options?.team;
+    if (!options?.background) directoryJoin = options;
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
     const load = Object.values(import.meta.glob("./cloud-lobby.js"))[0];
     if (!load || !url) { if (!options?.background) lobby.update({ status: "Server browser unavailable in this build." }); return; }
@@ -487,7 +519,7 @@ export function createLive(host) {
       if (browser) return servers(options);
       if (state === "off") return;
       browser = createFpsLobby({ root, account: host.account, storage: host.storage, url,
-        onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => lobby.open("home"),
+        onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => { rallying = false; lobby.open("home"); },
         onProfile(remote) {
           const restored=fromRemote(remote,data);
           if (JSON.stringify(restored)===JSON.stringify(data)) return;
@@ -495,7 +527,11 @@ export function createLive(host) {
           try { profile.change(restored,true); applySettings(); lobby?.update({profile:data}); party.update(); publishAchievements(); }
           finally { applying = false; }
         },
-        onJoin: opts => { browser.hide(); return connect({ ...opts, managed: true, team: selectedTeam }); },
+        onJoin: opts => {
+          const join = directoryJoin?.room && directoryJoin.room !== opts.room ? null : directoryJoin;
+          browser.hide();
+          return connect({ ...opts, managed: true, team: join?.team, squad: join?.squad, rally: !!join?.rally && !opts.spectate });
+        },
       });
       // subscribe immediately publishes local defaults. Wait for an actual
       // edit before sending a patch, or those defaults overwrite the cloud.
@@ -512,6 +548,7 @@ export function createLive(host) {
     if (options?.background) return;
     await browser.sync.ready;
     if (state === "off") return;
+    rallying = !!options?.rally;
     lobby.close(); browser.show(options?.setup,options?.setupMode,options?.privateSetup);
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
@@ -527,6 +564,9 @@ export function createLive(host) {
         if (!browser) await servers({background:true});
         if (browser) options.access=await browser.access(room || "quick");
       }
+      const partySize = rally && party.squad?.count;
+      if (isBattle(mode) && (options.squad || partySize > 1))
+        options.WebSocketImpl = dropSocket({squad:options.squad, partySize});
       const session = await make({ ...options, mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
       if (session.match.world.id!==theatre.world.id) {
         await host.useMap(session.match.world.id);
@@ -539,7 +579,7 @@ export function createLive(host) {
         if (info.state === "reconnecting") hud?.said({ name: "Network", text: `Reconnecting (${info.attempt}/${info.maxAttempts})…`, side: "#ffb84a" });
         else if (info.state === "connected" && info.attempt > 0) hud?.said({ name: "Network", text: "Connection restored", side: "#4fe9da" });
       };
-      if (rallying) { rallying = false; party.launch({ map, mode, ...options.rules }); }
+      if (rallying) { rallying = false; party.launch(launchOrder(session, {map, mode, team, rules:options.rules})); }
       if (options.managed && !options.spectate && ["private","open"].includes(options.presenceRoom?.visibility)) regroup(room, map, mode);
       hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
         if (net===session && !end) host.playing?.(status==="connected" && state==="match" && !session.spectate);
@@ -550,7 +590,13 @@ export function createLive(host) {
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
     if (!url) return null;
     const [{ createNetSession }, comms] = await Promise.all([import("./netmatch.js"), Object.values(import.meta.glob("./comms.js"))[0]?.()]);
-    return options => createNetSession({ wire, url, comms, ...options });
+    return async options => {
+      if (options.mode === "domination") {
+        const {createDirectorySession} = await Object.values(import.meta.glob("./directory-match.js"))[0]();
+        return createDirectorySession({ url, ...options, playerName:options.profile.name, voiceMode:"team", hash:"" });
+      }
+      return createNetSession({ wire, url, comms, ...options });
+    };
   }
 
   return {

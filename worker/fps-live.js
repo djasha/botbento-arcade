@@ -5,11 +5,12 @@ import { isBattle, BREAK_SECONDS, cleanRules } from "../src/games/blockzero/rule
 // Sessions, chat, voice and the directory come from FpsRoom.
 import { managedRoom } from "./fps-directory.js";
 import { FpsRoom } from "./fps-room.js";
-import { FpsParty, PARTY_PATH } from "./fps-party.js";
+import { FpsParty, PARTY_PATH, PARTY_SIZE } from "./fps-party.js";
 import * as wire from "./fps-protocol.js";
 import { extraMaps } from "../src/games/blockzero/maps/extra-maps.js";
 import { mapWorld, registerMap, hasMap } from "../src/games/blockzero/maps/registry.js";
 import { createMatch, MODES, TICK } from "../src/games/blockzero/sim.js";
+import { squadOf } from "../src/games/blockzero/battle.js";
 import { cleanLoadout } from "../src/games/blockzero/weapons.js";
 import { BIT, C2S_COMMANDS, C2S_ENTER, STRIDE, decodeCommands, decodeJson, encodeEntities, encodeFires, encodeFrame, lean, writeState } from "../src/games/blockzero/netcode.js";
 
@@ -30,7 +31,22 @@ export class LiveRoom extends FpsRoom {
   constructor(options, env) { super(options, env); if (env) this.ctx = options; }
   // A lobby party is an object of its own in the same namespace. It never runs a match.
   get party() { return this.staging ??= new FpsParty(this.ctx); }
-  fetch(request) { return new URL(request.url).pathname === PARTY_PATH ? this.party.fetch(request) : super.fetch(request); }
+  fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === PARTY_PATH) return this.party.fetch(request);
+    // FpsRoom.fetch accepts the socket synchronously. Keep this preference
+    // on that client only, even when several HELLOs arrive out of order.
+    this.arrival = url.searchParams;
+    try { return super.fetch(request); } finally { this.arrival = null; }
+  }
+  connect(socket, options) {
+    super.connect(socket, options);
+    if (!this.br || !this.arrival) return;
+    const c = this.clients.get(socket);
+    const squad = Number(this.arrival.get("squad")), size = Number(this.arrival.get("partySize"));
+    if (Number.isInteger(squad) && squad > 0 && squad <= this.maxPlayers) c.squad = squad;
+    if (Number.isInteger(size) && size >= 2 && size <= PARTY_SIZE) c.partySize = size;
+  }
   webSocketMessage(socket, message) { this.party.receive(socket, message); }
   webSocketClose(socket, code) { this.party.closed(socket, code); }
   webSocketError(socket) { this.party.closed(socket, 1011); }
@@ -93,11 +109,49 @@ export class LiveRoom extends FpsRoom {
   // People ----------------------------------------------------------------------
   /** The smaller side, unless someone asks for a side that still has room. */
   pick(team) {
-    const free = this.players.filter(s => s.isBot), count = t => this.players.filter(s => !s.isBot && s.team === t).length;
-    const side = this.solo ? 0 : team && free.some(s => s.team === team) ? team : count(1) <= count(2) ? 1 : 2; return free.find(s => s.team === side) ?? free[0];
+    if (this.solo) return this.players.find(s => s.isBot);
+    const free = [], count = [0, 0, 0];
+    for (const seat of this.players) {
+      if (!seat.isBot) count[seat.team]++;
+      else if (seat.team === team) return seat;
+      else free[seat.team] ??= seat;
+    }
+    return free[count[1] <= count[2] ? 1 : 2] ?? free[1] ?? free[2];
   }
+  /** FpsRoom derives squad membership from the seat number. Prefer a group
+   * large enough for a host, then target that exact squad for followers. */
+  seatDrop({squad, partySize}) {
+    const open = new Map();
+    const seats = new Map(this.players.map(p => [p.id,p]));
+    for (let id = 1; id <= this.maxPlayers; id++) {
+      const p = seats.get(id);
+      if (p ? !p.isBot || p.hp <= 0 : this.botFill) continue;
+      const team = squadOf(id - 1, this.squadSize);
+      if (!open.has(team)) open.set(team, []);
+      open.get(team).push(id);
+    }
+    let group = open.get(squad);
+    if (!group && partySize) {
+      for (const seats of open.values()) {
+        if (!group || seats.length > group.length) group = seats;
+        if (group.length >= partySize) break;
+      }
+    }
+    if (!group) return;
+    const first = seats.get(group[0]);
+    if (!first) return group[0];
+    // The base room replaces the first live bot. Keep all other seats in order.
+    this.players.splice(this.players.indexOf(first), 1);
+    this.players.unshift(first);
+  }
+  nextId() { return this.vacancy ?? super.nextId(); }
   join(c, data) {
-    if (!this.world) return super.join(c, data);
+    if (!this.world) {
+      if (!this.br || this.solo || data.spectate || data.type !== wire.MSG_C2S_HELLO || !(c.squad || c.partySize) || this.dropClosed())
+        return super.join(c, data);
+      this.vacancy = this.seatDrop(c);
+      try { return super.join(c, data); } finally { this.vacancy = undefined; }
+    }
     let seat = null;
     const held = data.type === C2S_ENTER && !data.spectate && this.held(c);
     if (held) data = { type: wire.MSG_C2S_RESUME, resumeToken: held.token };

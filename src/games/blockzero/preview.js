@@ -92,26 +92,28 @@ export function portraitCache(decode=decodePortrait, frame=requestAnimationFrame
 }
 
 // Friends stand beside and behind the player, turned inwards.
-export const FORMATION = [{ x: -.94, z: -.58, yaw: .2 }, { x: .94, z: -.62, yaw: -.2 }, { x: -1.72, z: -1.16, yaw: .28 }];
-const HALF = .36, SOLE = -.97, TAG = 1.04;   // half a body with its gun, the ground, and where a nameplate sits
+export const FORMATION = [{ x: -.96, z: -.72, yaw: .42 }, { x: 1.19, z: -.74, yaw: -.31 }, { x: -1.94, z: -1.44, yaw: .48 }];
+const HALF = .4, SOLE = -.99, TAG = .98;
 /**
  * The shot that holds the player and their friends. stages are the free areas of the menu, in pixels
- * of the view; the one that shows people largest wins. anchor is where the player would stand alone.
+ * of the view. The one that shows people largest wins.
  * Returns the camera distance, the height it looks at and the pixel column of the player.
  */
-export function frameSquad(friends, stages, view, fov = 24, anchor = view.width / 2) {
+export function frameSquad(friends, stages, view, fov = 24) {
   const scale = view.height / 2 / Math.tan(fov * Math.PI / 360), bodies = [{ x: 0, z: 0 }, ...FORMATION.slice(0, friends)];
-  const reach = d => [Math.min(...bodies.map(b => (b.x - HALF) / (d - b.z))) * scale, Math.max(...bodies.map(b => (b.x + HALF) / (d - b.z))) * scale];
+  // The hero carries the rifle across their chest. Allow for its barrel even
+  // when there isn't a right flank (a duo).
+  const reach = d => [Math.min(...bodies.map(b => (b.x - HALF) / (d - b.z))) * scale, Math.max(.72 / d,...bodies.map(b => (b.x + HALF) / (d - b.z))) * scale];
   let best = null;
   for (const s of stages) {
-    const width = s.right - s.left, height = s.bottom - s.top, plate = Math.min(42, height * .2); if (!(width > 0 && height > 0)) continue;
-    let near = (TAG - SOLE) * scale / (height - plate), far = 17;
+    const width = s.right - s.left, height = s.bottom - s.top, plate = Math.min(view.width<710?38:50, height * .42); if (!(width > 0 && height > 0)) continue;
+    let near = (TAG - SOLE) * scale / (height - plate), far = Math.max(near, 4 * scale / width);
     if (reach(near)[1] - reach(near)[0] > width) for (let i = 0; i < 24; i++) { const d = (near + far) / 2, [l, r] = reach(d); if (r - l > width) near = d; else far = d; } else far = near;
-    const distance = Math.min(17, far); if (best && best.distance <= distance) continue;
+    const distance = far; if (best && best.distance <= distance) continue;
     const [l, r] = reach(distance), low = s.left - l, high = s.right - r;
-    const x = low > high ? (low + high) / 2 : Math.min(high, Math.max(low, anchor));
-    const slack = Math.max(0, height - plate - (TAG - SOLE) * scale / distance), ground = s.bottom - slack * .35;
-    best = { distance, x, y: SOLE - (view.height / 2 - ground) * distance / scale };
+    const x = (low + high) / 2;
+    const slack = Math.max(0, height - plate - (TAG - SOLE) * scale / distance), ground = s.bottom - slack * .48;
+    best = { distance, x, y: SOLE - (view.height / 2 - ground) * distance / scale, left:s.left, right:s.right };
   }
   return best;
 }
@@ -158,17 +160,28 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     else if (action==="slot" || action==="gun") selected=null;
   }
   addEventListener("click",selectMount,true);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(5,5), new THREE.ShaderMaterial({
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6,6), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { soles: { value: new THREE.Vector4() } },
+    uniforms: { soles: { value: new THREE.Vector4() }, count:{value:0},
+      flanks:{value:FORMATION.map(s=>new THREE.Vector2(s.x,-s.z))} },
     vertexShader: `varying vec2 p;void main(){ p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `varying vec2 p;uniform vec4 soles;
+    fragmentShader: `varying vec2 p;uniform vec4 soles;uniform int count;uniform vec2 flanks[3];
+      float shade(vec2 q){
+        q*=vec2(2.6,3.7);
+        return .65*exp(-dot(q,q));
+      }
       float contact(vec2 q){
         q.y=sign(q.y)*max(abs(q.y)-.061,0.);
         q*=vec2(14.,10.);
         return .78*exp(-dot(q,q))+.35*exp(-dot(q,q)*.27);
       }
       void main(){
+        if(count>0){
+          float a=shade(p);
+          for(int i=0;i<3;i++)if(i<count)a+=shade(p-flanks[i]);
+          gl_FragColor=vec4(0.,0.,0.,a);
+          return;
+        }
         float pool=exp(-dot(p,p)*.69);
         float shadow=min(.96,contact(p-soles.xy)+contact(p-soles.zw)+.22*exp(-dot(p,p)*5.));
         gl_FragColor=vec4(vec3(.103,.123,.139)*(1.-shadow),max(pool,shadow));
@@ -208,11 +221,19 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       squadOps = createOperators({ scene, pack, rig, camera, capacity: FORMATION.length, bodies: FORMATION.length });
     }
     squadOps.group.visible = true;
-    friends = squad.map((f, i) => ({ id: f.id, spot: FORMATION[i], pose: stance(i + 1, f, FORMATION[i]) }));
+    friends = squad.map((f, i) => {
+      const previous = friends.find(p => p.id === f.id);
+      const loading = asked.get(latePack(f.look)?.[0]) === "loading";
+      // Keep the current outfit until its replacement can be drawn. A new
+      // arrival can already stand in the field kit while their pack streams.
+      const pose = stance(i + 1, f, FORMATION[i]);
+      if (loading && previous) pose.look = previous.pose.look;
+      return { id: f.id, spot: FORMATION[i], pose };
+    });
     for (const r of rifles.splice(friends.length)) r?.gun?.dispose();
     const left = view.left, top = view.top, stages = (next.stages ?? [next.hero]).map(s => ({ left: s.left - left, right: s.right - left, top: s.top - top, bottom: s.bottom - top }));
-    goal = frameSquad(friends.length, stages, view, camera.fov, view.anchor) ??
-      frameSquad(friends.length, [{ left: 0, top: 0, right: view.width, bottom: view.height }], view, camera.fov, view.anchor);
+    goal = frameSquad(friends.length, stages, view, camera.fov) ??
+      frameSquad(friends.length, [{ left: 0, top: 0, right: view.width, bottom: view.height }], view, camera.fov);
   }
   // The crowd carries light guns. Close up, each friend holds the full model with their parts and finish.
   function arm(i, { pose: p }) {
@@ -241,12 +262,10 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     friends.forEach(({ pose: p, spot: s }, i) => {
       // Everybody breathes and looks around at a pace of their own.
       const t = (motion ? time : 0) * (1 + i * .083) + 1.9 + i * 2.7;
-      p.breath = Math.sin(t * 1.93); p.pitch = .045 * Math.sin(t * .61);
-      p.yaw = Math.PI + s.yaw + .15 * Math.sin(t * .47) ** 3;
+      p.breath = Math.sin(t * 1.93); p.pitch = -.12 + .035 * Math.sin(t * .61);
+      p.yaw = Math.PI + s.yaw + .06 * Math.sin(t * .47) ** 3;
     });
-    // While their pack is on the way a friend is a nameplate, not somebody else's face.
-    const here = friends.filter(f => asked.get(latePack(f.pose.look)?.[0]) !== "loading");
-    squadOps.update(here.map(f => f.pose), dt, motion ? time : 0, frame);
+    squadOps.update(friends.map(f => f.pose), dt, motion ? time : 0, frame);
     friends.forEach((f, i) => arm(i, f));
   }
   /** Where the nameplates go: client pixels, and u, v inside the hero area. */
@@ -255,7 +274,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     anchors = friends.map(({ id, spot: s }) => {
       spot.set(s.x, TAG, s.z).project(camera);
       const x = view.left + (spot.x + 1) / 2 * view.width, y = view.top + (1 - spot.y) / 2 * view.height, h = want.hero;
-      return { id, x, y, u: (x - h.left) / h.width, v: (y - h.top) / h.height, visible };
+      return { id, x, y, u: (x - h.left) / h.width, v: (y - h.top) / h.height, visible, left:view.left+goal.left, right:view.left+goal.right };
     });
     const now = anchors.map(a => [a.id, a.x.toFixed(1), a.y.toFixed(1), visible]).join(";");
     if (now !== told) { told = now; want.onAnchors?.(anchors); }
@@ -367,7 +386,8 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       pose.breath = actor.breath; pose.scan = actor.scan; pose.studioTime = motion ? time : 0;
       pose.yaw = Math.PI + .14 + Math.sin(spin * .6) * .045 + (drag?.turn ?? turned);
       actors[0]=pose; ops.update(actors,dt,time,frame);
-      if (floor.visible) {
+      if (!want.hero) {
+        floor.material.uniforms.count.value = 0;
         const [left, right] = ops.feet; floor.rotation.order = "YXZ"; floor.rotation.y = pose.yaw + Math.PI;
         floor.material.uniforms.soles.value.set(left.x, -left.z - .068, right.x, -right.z - .068);
       }
@@ -377,7 +397,11 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       const tall = span / Math.max(.65,1 - pad / theatre.post.overlay.height);
       const centerY = (want.hero ? .92 + .09 * span : .92) - tall * .5;
       const depth = fit(.46, tall, camera.aspect), squad = want.hero && friends.length > 0 && goal;
-      if (squad) animate(dt);
+      if (want.hero) {
+        floor.visible = Boolean(squad);
+        floor.rotation.y = 0;
+        floor.material.uniforms.count.value = friends.length;
+      }
       // Friends widen the shot. Without any it is exactly the portrait above.
       const ease = motion ? 1 - Math.exp(-dt * 4.5) : 1, k = squad ? 1 : 0;
       widen += (k - widen) * ease; if (Math.abs(k - widen) < .002) widen = k;
@@ -391,7 +415,13 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
         const d = mix(depth, shot.distance, w), y = mix(centerY, shot.y, w), x = mix(view.anchor, shot.x, w);
         camera.setViewOffset(view.width, view.height, view.width / 2 - x, 0, view.width, view.height);
         camera.position.set(0, y + mix(tall, d * 2 * Math.tan(camera.fov * Math.PI / 360), w) * .075, d); camera.lookAt(0, y, 0);
-        if (squad) tag(w > .5);
+        camera.far = Math.max(20,d+4);
+        if (squad) {
+          squadOps.group.visible = w > .5;
+          if (squadOps.group.visible) animate(dt);
+          else for (const rifle of rifles) if (rifle) rifle.gun.root.visible = false;
+          tag(squadOps.group.visible);
+        }
       }
     }
     camera.updateProjectionMatrix();
