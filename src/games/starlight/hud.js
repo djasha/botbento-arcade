@@ -68,6 +68,7 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     }
   }
   refreshPads();
+  let lastMode, lastPhase;
   const remeasure = () => { drop = ""; };
   window.addEventListener("resize", remeasure);
   window.addEventListener("gamepadconnected", refreshPads);
@@ -90,8 +91,11 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     el, say,
     update(s, project, mode, tick = s.t) {
       const on = mode === "play" || mode === "paused"; set(el, "hidden", !on || s.phase === "ended"); if (reducedMotion && until && performance.now() >= until) { until = 0; n.say.classList.remove("go"); } if (!on) return; const th = THEMES[s.themes[s.round]], left = Math.max(0, LENGTH[s.phase] - s.t), back = s.phase === "atelier", show = s.phase === "catwalk", end = s.phase === "judging";
-      // Clear whatever bar the shell shows above us, measured now and then.
-      if (!drop || performance.now() - dropAt > 900) {
+      // Measure before a new card appears, including the first frame after
+      // resuming. The shell moves audio to a second row on narrow screens.
+      if (!drop || mode !== lastMode || s.phase !== lastPhase || performance.now() - dropAt > 900) {
+        lastMode = mode;
+        lastPhase = s.phase;
         dropAt = performance.now();
         const top = parent.getBoundingClientRect().top;
         const edge = selector => parent.querySelector(selector)?.getBoundingClientRect().bottom ?? top;
