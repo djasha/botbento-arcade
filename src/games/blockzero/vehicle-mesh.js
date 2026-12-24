@@ -8,8 +8,8 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at
 /** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
 export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
 const cyan=[.08,3.5,5], amber=[5,1.3,.05], red=[5,.06,.015], white=[4,5,6];
-export function vehicleView(scene,environment,fx,collision,map) {
-  const metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,metalness:.52,envMap:environment});
+export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
+  const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.36,metalness:.52,envMap:environment});
   const light=new T.MeshBasicMaterial({vertexColors:true});
   const body=[],lamps=[],owned=[],models=[];
   function part(g,color,x,y,z,rx=0,ry=0,rz=0) {
@@ -20,15 +20,8 @@ export function vehicleView(scene,environment,fx,collision,map) {
     g.setAttribute("color",attr);
     (Array.isArray(color)?lamps:body).push(g);
   }
-  function box(color,x,y,z,w,h,d,rx=0,ry=0,rz=0,taper=1) {
-    const g=new T.BoxGeometry(w,h,d),p=g.attributes.position;
-    if (taper!==1) {
-      for (let i=0;i<p.count;i++) if (p.getY(i)>0) {
-        p.setX(i,p.getX(i)*taper); p.setZ(i,p.getZ(i)*taper);
-      }
-      g.computeVertexNormals();
-    }
-    part(g,color,x,y,z,rx,ry,rz);
+  function box(color,x,y,z,w,h,d,rx=0,ry=0) {
+    part(new T.BoxGeometry(w,h,d),color,x,y,z,rx,ry);
   }
   function tube(color,x,y,z,r,h,rx=0,rz=0) {
     part(new T.CylinderGeometry(r,r,h,16),color,x,y,z,rx,0,rz);
@@ -77,102 +70,129 @@ export function vehicleView(scene,environment,fx,collision,map) {
     chutes.count=n; chutes.visible=n>0;
     if (n) chutes.instanceMatrix.needsUpdate=true;
   }
-  function build(air) {
-    const root=new T.Group(),wheels=[],half=Math.PI/2;
-    scene.add(root);
-    // Armoured sill, inset canopy, roof cap and split windscreen.
-    const h=air?2.16:1.77;
-    box(black,0,.59,0,1.73,.5,3.7);
-    box(plate,0,.98,-.1,2.03,.66,3.78,0,0,0,.91);
-    box(glass,0,(h+1.2)/2,-.22,1.85,h-1.12,air?3.75:3,0,0,0,.7);
-    box(steel,0,h,-.19,1.47,.15,air?2.93:2.18,0,0,0,.91);
-    box(black,0,h-.27,-(air?1.83:1.55),.076,h-.93,.09,.57);
-    for (const s of [-1,1]) {
-      box(black,s*.81,(h+1.2)/2,0,.09,h-1.1,.13,0,0,s*.36);
-      box(steel,s*.98,.95,0,.14,.53,1.58,0,0,s*.14);
-      box(cyan,s*1.06,1.06,0,.025,.038,1.46);
-      box(white,s*.7,.98,-2,.48,.077,.055);
-      if (air) {
-        // Skids, nacelles, exhausts, stabilisers and door rails.
-        tube(black,s*1.07,.105,0,.095,3.6,half);
-        for (const z of [-1,1]) box(steel,s*.92,.48,z,.1,.87,.14,0,0,s*.39);
-        tube(plate,s*.62,2.22,.34,.36,2.18,half);
-        tube(steel,s*.62,2.22,1.47,.31,.31,half);
-        tube(black,s*.62,2.22,1.64,.26,.08,half);
-        tube(cyan,s*.62,2.22,1.69,.174,.03,half);
-        box(steel,s*1.25,1.08,.83,1.35,.12,.58,0,-s*.22,-s*.15);
-        box(gold,s*1.86,.99,.98,.19,.19,.57);
-        box(black,s*1.04,.61,0,.2,.11,2.44);
-      } else {
-        box(black,s*.91,.89,-.04,.51,.19,3.64);
-        for (const z of [-1.27,1.27]) {
-          box(plate,s*.97,1,z,.53,.28,1.29,0,0,0,.8);
-          box(amber,s*1.18,1.02,z,.04,.054,.77);
-        }
-        box(plate,s*.94,.52,0,.22,.2,1.52);
-        box(steel,s*.9,1.37,1.37,.22,.2,1.06,.17);
-        box(red,s*.78,.98,1.86,.42,.13,.085);
-        box(amber,s*.5,h+.14,.55,.4,.08,.16);
-        tube(black,s*.67,.53,1.94,.2,.22,half);
-        tube(cyan,s*.67,.53,2.06,.13,.035,half);
-      }
+  // The cache owns the GLB, its textures and geometry. Each theatre owns only
+  // its transforms and effects. Preserve the decoder's quantisation transform
+  // *inside* the pivot so that rotations stay centred on the physical axle.
+  const diode=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,4,4)});
+  const plume=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(2,3,4),
+    transparent:true,opacity:.68,blending:T.AdditiveBlending,depthWrite:false});
+  owned.push(diode,plume);
+  function mount(parent,name,x=0,y=0,z=0,material) {
+    const joint=new T.Group(), mesh=vehicles.getObjectByName(name).clone();
+    joint.position.set(x,y,z); mesh.position.sub(joint.position);
+    if (material) mesh.material=material;
+    else mesh.receiveShadow=true;
+    mesh.matrixAutoUpdate=false; mesh.updateMatrix();
+    joint.add(mesh); parent.add(joint);
+    return joint;
+  }
+
+  // Offline hulls use swept, rounded cross sections, with the same animated
+  // joints as the streamed model. All stationary surfaces share one draw.
+  function fairing(color,sections) {
+    const g=new T.CylinderGeometry(1,1,1,16,sections.length-1,true),p=g.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const [z,w,b,h]=sections[Math.floor(i/17)], angle=(i%17)*Math.PI/8;
+      const curve=x=>Math.sign(x)*Math.pow(Math.abs(x),.59);
+      p.setXYZ(i,w*curve(Math.sin(angle)),b+h*curve(Math.cos(angle)),z);
     }
-    let main,tail,flare,shadow,jets,wash;
+    g.computeVertexNormals(); part(g,color,0,0,0);
+  }
+  function fallback(root,air) {
+    const half=Math.PI/2,wheels=[];
     if (air) {
-      tube(steel,0,2.57,0,.12,.73);
-      box(plate,0,1.56,2.79,.46,.5,3.73,-.18);
-      box(cyan,0,1.87,3.49,.47,.04,1.65,-.18);
-      box(steel,0,2.12,4.51,.17,1.94,.68,.36,0,0,.68);
-      box(gold,0,2.93,4.82,.18,.26,.55,.36);
-      box(plate,0,1.71,3.93,2.18,.12,.49);
-      tube(black,0,.53,-1.8,.31,.5);
+      fairing(plate,[[-2.68,.04,.91,.05],[-2.26,.69,1,.52],[-1,.97,1.14,.79],[.67,.98,1.24,.91],[1.89,.55,1.4,.5],[4.81,.1,1.98,.149]]);
+      fairing(glass,[[-2.53,.29,1.12,.11],[-2,.81,1.43,.49],[-1,.96,1.6,.61],[-.3,.87,1.66,.57]]);
+      tube(steel,0,2.46,0,.12,.74);
+      part(new T.TorusGeometry(.51,.095,8,32),steel,0,2.216,4.721,0,half);
+      for (const s of [-1,1]) {
+        tube(black,s*1.1,.076,0,.076,3.55,half);
+        for(const z of [-1,1]) tube(steel,s*.927,.435,z,.06,.814,0,s*.46);
+        tube(plate,s*1.499,1.693,.4,.503,2.21,half);
+        part(new T.TorusGeometry(.432,.075,8,24),steel,s*1.499,1.693,-.7);
+        for(const z of [-.714,1.509]) tube(cyan,s*1.499,1.693,z,.269,.025,half);
+      }
     } else {
-      box(steel,0,1.25,-1.56,1.8,.14,1,-.17);
-      box(black,0,.63,1.88,2.04,.35,.21);
-      box(black,0,1.23,1.4,1.63,.11,.93);
-      for (let i=0;i<6;i++) box(steel,0,1.3,.99+i*.15,1.48,.055,.07);
-      box(red,0,1.08,1.84,1.71,.048,.08);
-      box(cyan,0,h+.14,.55,.57,.08,.16);
-      box(black,0,h+.08,.53,1.46,.089,.25);
-      for (let i=-2;i<=2;i++) box(steel,i*.2,.59,2,.06,.22,.12,.28);
+      fairing(plate,[[-2.12,.06,.569,.02],[-2.03,.87,.574,.28],[-1.61,1.008,.635,.36],[-.82,.955,.665,.4],[.75,.969,.69,.42],[1.69,1.012,.694,.39],[2.04,.93,.688,.339],[2.09,.1,.64,.04]]);
+      fairing(glass,[[-1.2,.8,.99,.018],[-.28,.777,1.255,.282],[.57,.754,1.279,.297],[1.75,.838,1.044,.023]]);
+      fairing(black,[[-.33,.56,1.477,.018],[-.08,.68,1.53,.043],[.62,.63,1.529,.05],[.86,.52,1.462,.017]]);
+      tube(cyan,0,1.598,.11,.038,1,0,half);
+      tube(red,0,.91,2.067,.024,1.68,0,half);
+      for(const s of [-1,1]) {
+        tube(white,s*.56,.72,-2.072,.028,.624,0,half);
+        tube(black,s*.771,1.275,.093,.044,.497,0,s*.337);
+        for(const z of [-1.27,1.27]) part(new T.TorusGeometry(.459,.069,6,24,Math.PI),steel,s*.975,.436,z,0,half);
+      }
     }
     const shell=bake(root);
+    let main,tail,flare,jets;
     if (air) {
-      for (let i=0;i<2;i++) {
-        for (let k=0;k<4;k++) {
-          const a=k*half;
-          box(black,2.28*Math.cos(a),0,-2.28*Math.sin(a),4.58,.053,.2,0,a);
-          box(gold,4.33*Math.cos(a),.005,-4.33*Math.sin(a),.29,.063,.21,0,a);
-        }
-        tube(steel,0,0,0,.31,.18);
-        if (!i) main=bake(shell,0,2.89,0);
-        else { tail=bake(shell,.17,2.17,4.56); tail.rotation.z=half; tail.scale.setScalar(.16); }
+      for (const size of [1,.097]) {
+        for(let k=0;k<2;k++) box(black,0,0,0,9*size,.06,.189,0,k*half);
+        if (size===1) main=bake(shell,0,2.831,0);
+        else { tail=bake(shell,0,2.216,4.721); tail.rotation.z=half; }
       }
-      box(red,-1.95,.99,.98,.04,.16,.46); box(cyan,1.95,.99,.98,.04,.16,.46);
-    } else {
-      for (const s of [-1,1]) for (const z of [-1.27,1.27]) {
-        tube(black,0,0,0,.48,.44,0,half);
-        tube(steel,s*.22,0,0,.33,.04,0,half);
-        tube(black,s*.25,0,0,.28,.04,0,half);
-        tube(gold,s*.28,0,0,.12,.03,0,half);
-        for (let j=0;j<4;j++) box(plate,s*.28,0,0,.028,.55,.04,j*.785);
-        wheels.push(bake(root,s*.99,.48,z));
-      }
-      for (const s of [-1,1]) part(new T.CylinderGeometry(.008,.134,.97,12),cyan,s*.67,0,.48,half);
+      for(const s of [-1,1]) tube(s<0?red:cyan,s*1.976,1.693,0,.065,.23,half);
+      flare=bake(shell);
+    } else for(const s of [-1,1]) for(const z of [-1.27,1.27]) {
+      tube(black,0,0,0,.435,.322,0,half);
+      tube(steel,s*.163,0,0,.292,.017,0,half);
+      tube(black,s*.176,0,0,.257,.015,0,half);
+      tube(gold,s*.191,0,0,.081,.022,0,half);
+      for(let i=0;i<5;i++) box(steel,s*.19,0,0,.022,.56,.028,i*Math.PI/5);
+      wheels.push(bake(root,s*.895,.435,z));
+    }
+    for(const s of [-1,1]) part(new T.CylinderGeometry(.008,air?.21:.1,1,12),cyan,s*(air?1.499:.655),0,.5,half);
+    if(air) jets=bake(shell,0,1.693,1.51);
+    else flare=bake(shell,0,.491,2.12);
+    return {shell,wheels,main,tail,flare,jets};
+  }
+  function streamed(root,air) {
+    const shell=new T.Group(),wheels=[];
+    root.add(shell);
+    mount(shell,air?"heli_body":"rover_body");
+    if(air) return {shell,wheels,
+      main:mount(shell,"heli_rotor_main",0,2.831,0),
+      tail:mount(shell,"heli_rotor_tail",0,2.216,4.721),
+      flare:mount(shell,"heli_lights",0,0,0,diode),
+      jets:mount(shell,"heli_jets",0,1.693,1.51,plume)};
+    mount(shell,"rover_lights",0,0,0,diode);
+    // The four nodes share one welded wheel. The left pair is turned
+    // round in the GLB, so include the node transform after steering/roll.
+    const rim=vehicles.getObjectByName("rover_wheel_fr");
+    const tyres=new T.InstancedMesh(rim.geometry,rim.material,4);
+    tyres.instanceMatrix.setUsage(T.DynamicDrawUsage); tyres.receiveShadow=true;
+    tyres.boundingSphere=new T.Sphere(new T.Vector3(0,.45,0),2.5);
+    tyres.matrixAutoUpdate=false; root.add(tyres); owned.push(tyres);
+    for(const s of [-1,1]) for(const z of [-1.27,1.27]) {
+      const name="rover_wheel_"+(z<0?"f":"r")+(s<0?"l":"r");
+      const wheel=new T.Object3D();
+      wheel.position.set(s*.895,.435,z); wheel.name=name;
+      wheel.bind=new T.Matrix4().makeTranslation(-s*.895,-.435,-z).multiply(vehicles.getObjectByName(name).matrix);
+      wheels.push(wheel);
+    }
+    return {shell,wheels,tyres,flare:mount(shell,"rover_nitro",0,.491,2.12,plume)};
+  }
+  function build(air) {
+    const root=new T.Group(),half=Math.PI/2;
+    scene.add(root);
+    const {shell,wheels,tyres,main,tail,flare,jets}=vehicles?streamed(root,air):fallback(root,air);
+    let shadow,wash;
+    if (!air) {
       // Feathered contact shadow on the plane through the wheel hubs.
-      const g=new T.CircleGeometry(1,24);
-      const colors=new Float32Array(g.attributes.position.count*4);
-      colors[3]=.91;
-      g.setAttribute("color",new T.BufferAttribute(colors,4));
+      const patches=[[0,0,1.81,2.81],...wheels.map(w=>[w.position.x,-w.position.z,.41,.59])].map(([x,y,w,h])=>{
+        const circle=new T.CircleGeometry(1,24).scale(w,h,1).translate(x,y,0);
+        const colors=new Float32Array(circle.attributes.position.count*4);
+        colors[3]=.94;
+        return circle.setAttribute("color",new T.BufferAttribute(colors,4));
+      });
+      const g=mergeGeometries(patches);
+      for(const circle of patches) circle.dispose();
       shadow=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}));
-      shadow.scale.set(1.94,2.85,1); shadow.position.y=.04;
+      shadow.position.y=.035;
       root.add(shadow); owned.push(g,shadow.material);
     }
-    flare=bake(shell,0,air?0:.53,air?0:2);
     if (air) {
-      // Twin exhaust jets, and the dust the rotor presses out along the ground.
-      for (const s of [-1,1]) part(new T.CylinderGeometry(.008,.17,1.2,12),cyan,s*.62,0,.6,half);
-      jets=bake(shell,0,2.22,1.7);
       const g=new T.RingGeometry(.35,1,40,3), p=g.attributes.position, colors=new Float32Array(p.count*4);
       for (let i=0;i<p.count;i++) {
         const u=(Math.hypot(p.getX(i),p.getY(i))-.35)/.65;
@@ -182,9 +202,9 @@ export function vehicleView(scene,environment,fx,collision,map) {
       wash=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false}));
       wash.rotation.x=-half; wash.visible=false; scene.add(wash); owned.push(g,wash.material);
     }
-    const alarm=new T.Mesh(new T.BoxGeometry(1.1,.09,.2),new T.MeshBasicMaterial({color:0}));
-    alarm.position.set(0,h+.24,air?-1.1:.2); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
-    return {root,shell,main,tail,wheels,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,smoke:0,spark:0,dust:0};
+    const alarm=new T.Mesh(new T.CapsuleGeometry(.048,1.02,3,10).rotateZ(half),new T.MeshBasicMaterial({color:0}));
+    alarm.position.set(0,air?2.294:1.668,air?-1.1:.096); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
+    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -220,7 +240,7 @@ export function vehicleView(scene,environment,fx,collision,map) {
         main.rotation.y+=dt*m.rpm; tail.rotation.x+=dt*m.rpm*3;
         flare.visible=time%1<.16;
         m.power+=((on?clamp(.22+Math.abs(v.speed)/23*.5+Math.max(0,m.climb)/8*.6,0,1.25):0)-m.power)*ease;
-        jets.visible=m.power>.04; jets.scale.set(.7+m.power*.4,.7+m.power*.4,Math.max(.01,m.power*(1+Math.sin(time*43)*.12)));
+        jets.visible=m.power>.04; jets.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*43)*.12)));
         const floor=collision.ground(v.x,v.y+.2,v.z,.1,.05,false), near=on?clamp(1-(v.y-floor)/WASH,0,1):0, wave=time*1.3%1;
         wash.visible=near>0;
         if (near) {
@@ -234,18 +254,24 @@ export function vehicleView(scene,environment,fx,collision,map) {
         const angle=Math.abs(v.speed)>.6?clamp(Math.atan(2.54*m.rate/v.speed)*1.5,-.55,.55):0;
         m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
         let rise=0,bank=0;
+        let index=0;
         for (const wheel of wheels) {
           const {x,z}=wheel.position;
           const h=collision.ground(v.x+x*c+z*s,v.y,v.z+z*c-x*s,.12,.5,false)-v.y;
           const offset=Math.max(-.42,h);
-          wheel.position.y=.48+offset;
-          wheel.rotation.x-=v.speed*dt*2.08;
+          wheel.position.y=.435+offset;
+          wheel.rotation.x-=v.speed*dt/.435;
           if (z<0) { wheel.rotation.order="YXZ"; wheel.rotation.y=m.steer; }
+          if (m.tyres) {
+            wheel.updateMatrix();
+            m.tyres.setMatrixAt(index++,pose.multiplyMatrices(wheel.matrix,wheel.bind));
+          }
           rise-=offset/z/4; bank+=offset/x/4;
         }
+        if (m.tyres) m.tyres.instanceMatrix.needsUpdate=true;
         m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");
         m.power+=((v.boost?1:0)-m.power)*ease;
-        flare.visible=m.power>.04; flare.scale.set(.6+m.power*.4,.6+m.power*.4,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
+        flare.visible=m.power>.04; flare.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
       }
       if (every(m,"smoke",hurt && 4+hurt*4,dt)) fx.engine(v.x,v.y+1.8,v.z);
       if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+1.5,v.z+(Math.random()-.5)*1.4,0,1,0,.6);

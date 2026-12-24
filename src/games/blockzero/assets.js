@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, offline } from "../../art.js";
+import { pads } from "./vehicles.js";
 import { armOf } from "./arms.js";
 import { launcherModel } from "./ordnance.js";
 
@@ -84,6 +85,7 @@ async function resizeSource(source, limit) {
   } catch { /* Keep the original on browsers without bitmap resizing. */ }
 }
 const glb = path => once(path, async () => {
+  art ??= artPack("./blockzero/");
   const small = compact;
   const model = (await art.model(path.slice(0, -4))).scene;
   if (small && typeof createImageBitmap === "function") {
@@ -113,15 +115,16 @@ export async function loadMapArt(id, manifest) {
   art ??= artPack("./blockzero/");
   const at = "maps/" + id + "/", { world, light, sky, hdr } = manifest.files;
   const ownSky = id==="spiredistrict" || manifest.detail;
-  const [scene, lightmap, dome, probe, props, shade] = await Promise.all([
+  const [scene, lightmap, dome, probe, props, vehicles, shade] = await Promise.all([
     glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
     hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, atlas(id,id),
+    pads[id] || manifest.vehicles ? atlas(id,"vehicles").catch(()=>null) : null,
     manifest.files.shade ? picture(at+manifest.files.shade,false,false) : null,
   ]);
   if (lightmap) { lightmap.channel = 1; lightmap.generateMipmaps = false; lightmap.minFilter = THREE.LinearFilter; }
   // These closures only start fetching when the first playable frame is submitted.
   const dressing = {};
-  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade, dressing,
+  return { id, scene, light: lightmap, sky: dome, hdr: probe, props, shade, vehicles, dressing,
     loadDressing: async name => dressing[name] ??= await atlas(id,name),
     scenery: id==="testsite" || manifest.detail ? () => atlas(id,id+"-detail") : null,
     clouds: ownSky ? null : () => picture("tex/"+id+"-clouds.webp",true),
@@ -182,6 +185,75 @@ export async function prepareAssets(loadout = {}, look = 0) {
 }
 export const assets = () => pack.operator ? pack : null;
 
+// A queue belongs to a single attachment. The global file cache coalesces
+// fetches, while this set also coalesces callbacks across players and frames.
+export function matchArt(match, refresh) {
+  if (!canStream()) return null;
+  const pending=new Set(), retry=new Map();
+  let frames=0, closed=false, busy=false, idle=null, active=true;
+  const missing=key=>!pack[key] && !pending.has(key) && (!retry.has(key) || Date.now()>=retry.get(key));
+  function request(key,load) {
+    if (!missing(key)) return;
+    pending.add(key);
+    return load(key).catch(()=>{}).then(()=>{
+      pending.delete(key);
+      if (!pack[key]) retry.set(key,Date.now()+10000);
+      else if (!closed) refresh(key);
+    });
+  }
+  function observe(p,look,both=false) {
+    if (!p || closed) return;
+    const family=familyOf(look);
+    if (family) request(family,families[family]);
+    for (let i=0;i<p.guns.length;i++) if (both || i===p.gun) {
+      const id=p.guns[i].id, camo=p.loadout?.camos?.[id];
+      request(id,gunModel);
+      if (camo && camo!=="factory") request("skins",prepareSkins);
+    }
+  }
+  // Re-read the current inventory in the idle turn. A player may have left,
+  // picked up a different gun or switched into first person since scheduling.
+  function next() {
+    for (const p of match.list) for (const g of p.guns) if (missing(g.id)) return g.id;
+  }
+  function warm() {
+    idle=null;
+    if (closed || !active || match.finished || !canStream()) return;
+    const id=next();
+    if (!id) return;
+    busy=true;
+    request(id,gunModel).finally(()=>{ busy=false; });
+  }
+  function frame(playing) {
+    active=playing && !match.finished;
+    if (closed || !active || ++frames<=30 || busy || idle!==null) return;
+    // Once warm, sample for new loadouts occasionally instead of scanning
+    // every inventory at display rate.
+    if ((frames-31)%12 || !next() || !canStream()) return;
+    idle=globalThis.requestIdleCallback ? requestIdleCallback(warm,{timeout:1200}) : setTimeout(warm,65);
+  }
+  return {observe,frame,dispose(){
+    closed=true;
+    if (idle!==null) (globalThis.cancelIdleCallback ?? clearTimeout)(idle);
+  }};
+}
+
+// While a full gun is in flight the *same gun* from the carried-weapon atlas
+// is already resident. Keep this proxy local to the hands, never in pack or
+// the stream cache. The extra root preserves the export's quantisation pivot.
+export function carriedModel(pack,id) {
+  const mesh=pack.lite?.getObjectByName(id);
+  if (!mesh) return;
+  const root=new THREE.Group(), body=mesh.clone();
+  body.name="body"; root.add(body);
+  if (armOf(id).action==="bolt") {
+    const bolt=new THREE.Group();
+    bolt.name="bolt"; bolt.position.fromArray(armOf(id).pivot.bolt);
+    root.add(bolt);
+  }
+  return root;
+}
+
 /** The uniforms a skinned material was compiled with. Changing a value here changes it on the graphics card. */
 function uniformsOf(material) {
   const shader = { uniforms: {}, vertexShader: "", fragmentShader: "" };
@@ -195,11 +267,20 @@ function uniformsOf(material) {
 export function upgradeOperators(ops, fresh, fallen = []) {
   const [guns, body] = ops.group.children, [newGuns, newBody] = fresh.group.children;
   const was = uniformsOf(body.material), now = uniformsOf(newBody.material), bones = was.uBones.value;
+  // The lobby can finish its quiet-time upgrade after a spectator has
+  // already requested the same atlases. Keep the newer live crowd in place.
+  if (was.uStreet?.value===now.uStreet?.value && was.uCyber?.value===now.uCyber?.value) {
+    fresh.dispose();
+    return ops;
+  }
   for (const [key, uniform] of Object.entries(now)) if (key in was) was[key].value = uniform.value;
   const unused = [newBody.material, newBody.customDepthMaterial, newGuns.material];
   newBody.material = body.material; newBody.customDepthMaterial = body.customDepthMaterial; newGuns.material = guns.material;
   newBody.layers.mask = body.layers.mask; newGuns.layers.mask = guns.layers.mask;
-  for (const c of fallen) if (c.age < 9) Object.assign(fresh.fall({ ...c, vx: 0, vz: 0 }, c.team, c.ffa, c), c);
+  for (let i=0;i<fallen.length;i++) {
+    const c=fallen[i];
+    if (c.age < 9) fallen[i]=Object.assign(fresh.fall({ ...c, vx: 0, vz: 0 }, c.team, c.ffa, c), c);
+  }
   for (const [id, state] of ops.actors) fresh.actors.set(id, state);
   ops.group.removeFromParent(); body.dispose(); guns.dispose(); bones.dispose(); for (const m of unused) m.dispose();
   const { dispose } = fresh, { material } = newGuns;

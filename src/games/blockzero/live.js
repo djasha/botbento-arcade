@@ -493,7 +493,7 @@ export function createLive(host) {
     }
     if (state === "paused") {
       if (net) { acc = Math.min(.2, acc + dt); while (acc >= TICK) { acc -= TICK; theatre.capture(); held = REST; process(advance(true)); } }
-      preview?.update(dt); theatre.render(net ? dt : 0, { alpha: 1, look, mode: "play" }); return;
+      preview?.update(dt); theatre.render(net ? dt : 0, { alpha: 1, look, mode: "play", active:false }); return;
     }
     const p = me(), playing = state === "match";
     if (playing && !end && input && p?.alive && !net?.spectate && !tools?.busy) {
@@ -531,6 +531,7 @@ export function createLive(host) {
     let alive=0; for (const player of match.list) if (player.alive) alive++;
     theatre.map.population(alive); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = Math.min(1, fade * fade * .55); preview?.update(dt);
     const spectating=playing && !end ? tools?.update(dt) : null;
+    if (spectating?.watched) theatre.focus?.(spectating.watched);
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera);
     if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
