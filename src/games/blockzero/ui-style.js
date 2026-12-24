@@ -716,6 +716,8 @@ const css = `
   .bz .redeploy{max-width:95%;white-space:normal;text-align:center}
 }
 .bz.hud {
+  --pad-top:calc(env(safe-area-inset-bottom,0px) + 264 * min(1.6px,.31vh,.29vw));
+  --info-top:calc(var(--edge) + min(19cqw,92px) + 22px);
   pointer-events:none;z-index:2;--edge:clamp(12px,2.7vmin,38px);--plate:#0a1014e0;
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000c;
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
@@ -927,9 +929,6 @@ const css = `
     & .arsenal{font-size:9px}
     & .vitals{width:10em}
     & .reserve{display:none}
-    &.coarse .arsenal{bottom:32%;right:var(--edge);transform:none;font-size:9px;justify-items:end}
-    &.coarse .vitals{bottom:32%}
-    &.coarse .match-tools .bz-buy{bottom:calc(32% + 60px);left:var(--edge);translate:none;min-height:42px}
     &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
     &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
     &.coarse .feed{top:21%;width:50%}
@@ -942,16 +941,55 @@ const css = `
     & .results section{font-size:11px}
     & .results header{padding:0 .3em .6em}
   }
-  /* One row above the touch buttons leaves the sight and fuse visible. */
-  @container (360px <= width < 600px) and (height >= 810px) {
-    &.coarse .vitals{width:21cqw;font-size:9px}
-    &.coarse .arsenal{grid-template-columns:auto auto;align-items:center}
-    &.coarse .belt{gap:3px}
-    &.coarse .belt>span{width:8.8cqw;max-width:44px}
-    &.coarse .weapons{grid-template-columns:auto auto;padding:.5em;gap:3px}
-    &.coarse .equipped svg{width:5em}
-    &.coarse .equipped{max-width:7em}
-    &.coarse .match-tools .bz-buy{bottom:calc(32% - 48px)}
+    /* Keep combat information in one strip, outside the right thumb's reach.
+     The highest touch button ends 256 units above its bottom safe area. */
+  @container (width < 1080px) {
+    &.coarse {
+      & .vitals,& .arsenal{bottom:var(--pad-top);font-size:9px}
+      & .vitals{width:clamp(60px,19cqw,70px);padding:.4em .5em .6em}
+      & .arsenal{grid-template-columns:auto auto;align-items:center;gap:5px;right:var(--edge);transform:none}
+      & .hp b,& .ammo b{font-size:2.8em}
+      & .ammo{min-width:0}
+      & .belt{gap:3px}
+      & .belt>span{width:clamp(27px,8.8cqw,40px)}
+      & .weapons{grid-template-columns:auto auto;padding:.45em;gap:3px}
+      & .equipped svg{width:4.6em;height:2.1em}
+      & .equipped{max-width:5em}
+      & .match-tools .bz-buy{bottom:calc(var(--pad-top) - 48px);left:var(--edge);translate:none;min-height:42px;max-width:125px}
+      & .feed{max-height:4.35em;overflow:hidden}
+    }
+  }
+  @container (width < 440px) {
+    &.coarse .match{left:47%;width:min(39cqw,174px);font-size:clamp(9px,2.8cqw,11px)}
+    &.coarse .match b{width:2em}
+    &.coarse .sweep{width:19cqw}
+    &.coarse .match .race{max-width:100%}
+  }
+  @container (orientation:portrait) and (height < 744px) {
+    &.coarse {
+      & .vitals,& .arsenal{top:var(--info-top);bottom:auto}
+      & .match-tools .bz-buy{bottom:auto;top:calc(var(--info-top) + 50px);padding:.4em .6em}
+      & .feed{top:calc(var(--info-top) + 51px);width:50%;margin-top:0}
+      & .coach{top:39%}
+    }
+  }
+  @container (orientation:landscape) and (width < 1080px) {
+    &.coarse {
+      & .vitals,& .arsenal{bottom:var(--edge)}
+      & .arsenal{left:calc(var(--edge) + 76px);right:auto}
+      & .belt>span{width:29px}
+      & .match-tools .bz-buy{bottom:calc(var(--edge) + 49px)}
+      & .feed{top:var(--edge);right:calc(var(--edge) + 100px);width:min(21cqw,186px);margin:0}
+    }
+  }
+  @container (orientation:landscape) and (width < 740px) {
+    &.coarse {
+      & .sweep{width:min(14cqw,29cqh)}
+      & .arsenal{grid-template-columns:auto;justify-items:start;left:calc(var(--edge) + 112px)}
+      & .belt{margin-left:10px}
+      & .match-tools .bz-buy{font-size:11px;padding:.4em .55em;max-width:108px;white-space:normal}
+      & .feed{top:calc(var(--edge) + 52px);right:auto;left:calc(var(--edge) + 15cqw);width:24cqw;max-height:2em}
+    }
   }
   @container (height < 520px) {
     & .results section{margin-top:5cqh}
