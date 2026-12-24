@@ -7,6 +7,7 @@ import { addSkyline } from "./skyline.js";
 import { detailQueue } from "../../art.js";
 import { dressLevel, dressingPlan, instanceDressing } from "./dressing.js";
 import { fileUrl, textureQuality } from "./assets.js";
+import { harborShip } from "./harbor-ship.js";
 import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
@@ -1308,6 +1309,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   }
   if (art?.props && manifest.id !== "testsite") fixtures(art.props);
   const details = live && art ? detailQueue() : null;
+  const ship = typeof __SOLO_OPTICS__ === "undefined" && details
+    ? harborShip({ id: manifest.id, group, details, renderer, sun, tier }) : null;
   function stream(load, apply) {
     if (load) details?.add(async () => {
       if (disposed) return;
@@ -1573,8 +1576,9 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     indoor(x, y, z) { let k = 0; for (const [a, b, c, d, e, f] of manifest.indoor) if (x > a && x < d && y > b && y < e && z > c && z < f) k = Math.max(k, Math.min(1, Math.min(x - a, d - x, z - c, f - z) / 1.6)); return k; },
     zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
     /** `crowd`: whether any operator was drawn. Their shadow map is cleared once, then left alone while nobody is there. */
-    update(dt, camera, height, crowd = true) {
+    update(dt, camera, height, crowd = true, motion = 1) {
       time += dt;
+      ship?.tick(time, motion);
       scans?.update(dt);
       if (scatter.strength > 0) {
         const { x, y, z } = camera.position, rooms = manifest.indoor; let deep = 0;
@@ -1601,9 +1605,11 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       }
     },
     details,
+    setTier(next) { ship?.configure(next); },
     dispose() {
       if (disposed) return;
       disposed=true;
+      ship?.dispose();
       if (viewer) viewer.layers.mask = originalLayers;
       moving?.shadow.dispose();
       for (const [m,[compile,key]] of patched) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; }
