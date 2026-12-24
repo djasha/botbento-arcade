@@ -23,6 +23,8 @@ import os from "node:os";
 await MeshoptSimplifier.ready;
 const levels = {
   testsite: [
+    ["window_shutter_painted",480,/02 $/], ["ac_unit",1300,/unit$/], ["duct_square",510,/tripple_01$/],
+    ["security_light",510], ["power_box",640], ["rock_ledge",1300],
     ["cliff_wall",4200], ["cliff_ledge",4400], ["rock_blocks",1800], ["cliff_boulders",2100],
     ["palm_date",1800], ["desert_trees",4500,/lucida_a_/], ["shrub",1100],
     ["power_poles",3200,/^preset_01/], ["gutter",320,/_section$/], ["window_shutter",400,/01$/],
@@ -35,12 +37,15 @@ const levels = {
     ["rifle_ar",1500], ["rifle_bullpup",1050], ["shotgun_pump",1300], ["bolt_rifle",1200], ["service_pistol",950],
   ],
   depot: [
+    ["door_shutter",700,/door$/], ["ac_unit",1300,/unit$/], ["rock_boulder",800],
+    ["shrub",620], ["power_box",550], ["security_light",530],
     ["container_open",2800], ["container_rusted",5600], ["forklift",4800], ["overhead_crane",5700],
     ["chainlink_fence",900,/_double$/], ["duct_square",600,/tripple_01$/],
     ["pipes",560,/pipe02$/], ["fire_escape",1100,/stairs$/], ["factory_facade",800,/^door_window_small_03$/],
     ["barrel",1050], ["generator",2100], ["concrete_barrier",900], ["flood_light",1900,/floor_double_a_/],
   ],
   skydeck: [
+    ["wall_cables",330,/straight_medium$/], ["power_box",750], ["window_shutter",480,/01$/],
     ["ac_unit",2500,/unit$/], ["security_camera",1400], ["duct_round",650,/circular_triple$/],
     ["duct_square",600,/tripple_01$/], ["pipes",560,/pipe02$/], ["utility_box",1100], ["security_light",930],
   ],
@@ -148,24 +153,27 @@ async function bake(name, parts, scratch) {
   }
   const cols=Math.ceil(Math.sqrt(materials.size)), rows=Math.ceil(materials.size/cols);
   const split=/^(testsite|canyonoutpost|coastalmeridian)(-detail)?$/.test(name);
-  const cell=split ? Math.min(512,Math.floor(1024/cols)) : name==="depot"?448:384, border=6;
-  const atlas=async normal=>{
+  const cell=split ? Math.min(512,Math.floor(1024/cols)) : name==="depot"?336:name==="skydeck"?320:384, border=6;
+  const atlas=async (normal,rough=false)=>{
     const side=cell-2*border, tiles=[];
     for(const [mat,i] of materials) {
-      const tex=normal?mat?.getNormalTexture():mat?.getBaseColorTexture();
+      const tex=rough?mat?.getMetallicRoughnessTexture():normal?mat?.getNormalTexture():mat?.getBaseColorTexture();
       const raw=tex?.getImage();
       if(!raw) continue;
       let image=sharp(raw).resize(side,side,{fit:"fill"});
-      if (normal || mat.getAlphaMode()==="OPAQUE" || /glass/i.test(mat.getName())) image=image.removeAlpha();
+      if (normal || rough || mat.getAlphaMode()==="OPAQUE" || /glass/i.test(mat.getName())) image=image.removeAlpha();
       const input=await image.extend({top:border,bottom:border,left:border,right:border,extendWith:"copy"}).png().toBuffer();
       tiles.push({left:i%cols*cell,top:Math.floor(i/cols)*cell,input});
     }
-    const bytes=await sharp({create:{width:cols*cell,height:rows*cell,channels:4,background:normal?"#8080ff":"#dddddd"}})
-      .composite(tiles).webp({quality:normal?66:84,alphaQuality:76}).toBuffer();
+    const bytes=await sharp({create:{width:cols*cell,height:rows*cell,channels:4,background:rough?"#ffbf19":normal?"#8080ff":"#dddddd"}})
+      .composite(tiles).webp({quality:rough?55:normal?66:84,alphaQuality:76}).toBuffer();
     return output.createTexture().setImage(bytes).setMimeType("image/webp");
   };
   const mat=output.createMaterial("field").setBaseColorTexture(await atlas(false)).setNormalTexture(await atlas(true))
     .setDoubleSided(true).setAlphaMode("MASK").setAlphaCutoff(.39).setRoughnessFactor(.73).setMetallicFactor(.1);
+  if (["testsite-detail","depot","skydeck"].includes(name)) {
+    mat.setMetallicRoughnessTexture(await atlas(false,true)).setRoughnessFactor(1).setMetallicFactor(1);
+  }
   const attr=(kind,values)=>output.createAccessor().setBuffer(buffer).setType(kind).setArray(new Float32Array(values));
   for(const o of objects) {
     for (let i=0;i<o.cells.length;i++) {
@@ -194,7 +202,7 @@ try {
 
 // A matching triplet of atlases keeps all five ambientCG sets in one draw.
 // Pack roughness, metalness and lit interiors into RGB of the third atlas.
-if (!process.argv[3] || process.argv[3]==="skydeck") {
+if (!process.argv[3] || (process.argv[3]==="skydeck" && !process.argv.includes("--props-only"))) {
   for (const kind of ["color","normal","surface"]) {
     const plates=[];
     for (let i=1;i<=5;i++) {

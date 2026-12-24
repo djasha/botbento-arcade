@@ -7,7 +7,6 @@ from math import cos, sin, pi, tau
 import numpy as np
 import glb
 import layout as L
-import world
 
 def watershed(writer, layer, material):
     # Continuous radial sections. The first shelf is cut into the toes of the
@@ -170,6 +169,7 @@ def rooftop(m):
             if i%3: m.cyl(1,h+4,0,.087,5,'y','paint',iron,8)
 
 def build(source, out, work, pack):
+    import world
     os.makedirs(out,exist_ok=True)
     writer=glb.Writer()
     paths=[]

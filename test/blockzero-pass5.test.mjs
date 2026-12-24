@@ -13,9 +13,9 @@ import { FpsRoom, movePlayer, maps as layouts } from "../worker/fps-room.js";
 
 const canyon="canyonoutpost", coast="coastalmeridian";
 test("the two larger arenas append to the wire rotation and accept join and watch cards",()=>{
-  assert.deepEqual(FPS_MAPS,["testsite","depot","skydeck","spiredistrict",canyon,coast,"neonquay","chromehelix","neorebirth"]);
+  assert.deepEqual(FPS_MAPS,["testsite","depot","skydeck","spiredistrict",canyon,coast,"neonquay","chromehelix","neorebirth","froststation","citadelruins"]);
   assert.deepEqual(maps().map(m=>m.id),FPS_MAPS);
-  assert.deepEqual(maps().map(m=>m.sizeLabel),[...Array(4).fill("Medium"),"Large","Extra Large / BR","Medium-Large","Medium-Large","Extra Large / Resurgence BR"]);
+  assert.deepEqual(maps().map(m=>m.sizeLabel),[...Array(4).fill("Medium"),"Large","Extra Large / BR","Medium-Large","Medium-Large","Extra Large / Resurgence BR","Large","Large"]);
   for(const [index,map] of FPS_MAPS.entries()) {
     const plan={map,mode:"tdm",difficulty:"standard",swap:false};
     const packet=rotationPacket(plan);

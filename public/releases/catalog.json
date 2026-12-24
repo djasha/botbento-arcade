@@ -376,10 +376,10 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-24",
-      "latestSha": "91f9354",
+      "latestSha": "f7adfa8",
       "commits": [
         {
-          "sha": "91f9354",
+          "sha": "f7adfa8",
           "date": "2026-12-24",
           "summary": "Merge remote-tracking branch 'origin/arcade/blockzero-cyber-operators-and-logo'"
         },

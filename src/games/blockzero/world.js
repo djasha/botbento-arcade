@@ -10,7 +10,10 @@ import { palestine } from "./flags.js";
 import { MAT } from "./collision.js";
 
 const lum = "dot(%,vec3(.2126,.7152,.0722))";
-const UNTILED = new Set(["print", "props", "foliage", "far", "paint", "glow", "glass", "billboard"]);
+const UNTILED = new Set(["print", "props", "foliage", "far", "paint", "glow", "glass", "billboard", "sign", "tapestry"]);
+// Distant geometry has its own optical depth. It must not inherit arena fog.
+export const AERIAL_DENSITY = .00072;
+const aerial = `float aerialFog(float metres){return 1.-exp(-${AERIAL_DENSITY}*metres);}`;
 const WEAR = new Set(["sand", "asphalt", "grass", "paving", "concrete", "stucco", "siding", "roof"]);
 
 /** Shared uniforms so mode changes and flashes reach every map material. */
@@ -261,13 +264,13 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
     f = f.replace("#include <common>", "#include <common>\n" + flashPars + "uniform float uAmbient;" + (m.userData.pars ?? ""));
-    if (atmosphere || wear) {
+    if (!far && (atmosphere || wear)) {
       f = f.replace("#include <common>", "#include <common>\nuniform vec3 uSunDir;\n#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0\nuniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];\n#endif\n")
         .replace("#include <color_fragment>", `#include <color_fragment>
           vec3 ray = -vViewPosition * mat3(viewMatrix);
           vec3 place = cameraPosition + ray;
           float alignment = max(0.,dot(normalize(ray),uSunDir));`)
-        .replace("#include <fog_fragment>", far ? "" : `#ifdef USE_FOG
+        .replace("#include <fog_fragment>", `#ifdef USE_FOG
           float forwardGlow = pow(alignment, 10.);
           // Jittered samples along the view ray reuse the orthographic sun map.
           #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
@@ -417,38 +420,10 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         vec2 surface=vec2(place.x+place.z,place.y+place.z*.3);
         float scuff=texture2D(uStone,surface*1.85).r;
         diffuseColor.rgb*=.79+scuff*.72;`);
-    if (far && atmosphere) f = f.replace("#include <common>", `#include <common>
-      float rockHash(vec2 p){
-        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
-        q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
-      }
-      float rockNoise(vec2 p){
-        vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
-        return mix(mix(rockHash(i),rockHash(i+vec2(1,0)),u.x),
-          mix(rockHash(i+vec2(0,1)),rockHash(i+1.),u.x),u.y);
-      }`)
-      .replace("#include <opaque_fragment>", `
-        // Wind-cut flutes run down through the horizontally deposited strata.
-        float az=atan(place.z,place.x)*96., y=place.y;
-        vec2 p=mix(place.xz*.23,vec2(az,y),smoothstep(-.1,4.,y));
-        float coarse=rockNoise(p*vec2(.23,.049)), flutes=rockNoise(p*vec2(1.4,.11)+coarse);
-        float grit=rockNoise(p*vec2(5.,1.9)), strata=rockNoise(p*vec2(.13,.94));
-        float level=y+.94*coarse+1.31*sin(az*.109)+.12*grit;
-        float clay=rockNoise(vec2(az*.036,level*.165));
-        vec3 rock=mix(vec3(.37,.096,.054),vec3(.72,.315,.131),clay);
-        float lime=smoothstep(.72,.93,rockNoise(vec2(az*.022,level*.43)));
-        rock=mix(rock,vec3(.87,.54,.28),lime*.84);
-        float sunFace=dot(normal,mat3(viewMatrix)*uSunDir)+.34*(flutes-.5)+.18*(grit-.5);
-        float crevice=smoothstep(.15,.63,flutes+.21*strata);
-        float erosion=(.19+.43*coarse+.58*flutes+.41*grit+.39*strata)*(.52+.48*crevice);
-        vec3 shade=vec3(.096,.057,.093)+rock*.12;
-        vec3 cliff=mix(shade,rock*(.51+max(0.,sunFace)*.88),smoothstep(-.3,.36,sunFace))*erosion;
-        cliff=mix(vec3(.51,.27,.136)*(.79+.32*coarse+.11*grit),cliff,smoothstep(.1,4.,y));
-        float horizon=smoothstep(90.,350.,length(ray));
-        outgoingLight=mix(cliff,mix(vec3(.51,.278,.199),vec3(.381,.237,.264),horizon),
-          .06+.38*horizon+.19*(1.-smoothstep(0.,23.,y)));
-        #include <opaque_fragment>`);
-    else if (far) f = f.replace("#include <fog_fragment>", "gl_FragColor.rgb=mix(gl_FragColor.rgb*vec3(.56,.28,.23),vec3(.36,.19,.2),smoothstep(60.,375.,vFogDepth)*.65);");
+    if (far) f = aerial + "\n" + f.replace("#include <fog_fragment>", `
+      #ifdef USE_FOG
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,aerialFog(length(vViewPosition)));
+      #endif`);
     if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite);
     if (testSite && ["paint","fabric","glow"].includes(key)) {
       v = "uniform float uWind;\n" + v.replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -468,7 +443,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
   };
-  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
+  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("");
   return m;
 }
 
@@ -726,6 +701,13 @@ function skyDome(map, sunDir, manifest, clouds) {
     vertexShader: "varying vec3 d;void main(){d=normalize((modelMatrix*vec4(position,0.)).xyz);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(d*10.,1.);gl_Position=p.xyww;}",
     fragmentShader: /* glsl */`uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
+        ${map && (manifest.landscape || manifest.sky?.hemisphere) ? `
+          vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,0.,1.))*.63661977);
+          c=textureLod(map,uv,0.).rgb;
+          float alignment=max(0.,dot(n,sun));
+          c+=vec3(1.,.61,.32)*(pow(alignment,68.)*.31+pow(alignment,1920.)*1.8)*disc;
+          c=mix(haze,c,smoothstep(-.035,.135,h));
+          gl_FragColor=vec4(c,1.);return;` : ""}
         ${manifest.night ? `
           vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
           ${map ? "c=textureLod(map,sphere,0.).rgb;" : `
@@ -938,10 +920,10 @@ function addVista(source, group, manifest, sunDir, facades) {
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(mat3(modelMatrix)*normal);tint=color.rgb;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 tint,p,n;uniform vec3 sunDir;
+    fragmentShader: `${aerial} varying vec3 tint,p,n;uniform vec3 sunDir;
       void main(){
         vec3 v=normalize(p-cameraPosition);
-        float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r);
+        float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r)*(1.-step(.2,tint.r));
         vec3 reflection=reflect(v,n);
         float fresnel=pow(1.-abs(dot(v,n)),3.);
         float streak=fract(sin(floor((p.x+p.z)*4.17))*285.81);
@@ -949,14 +931,21 @@ function addVista(source, group, manifest, sunDir, facades) {
         wall*=.71+.29*smoothstep(1.,8.,p.y);
         vec3 windowColor=mix(vec3(.024,.052,.089),vec3(.36,.48,.62),smoothstep(-.2,.66,reflection.y));
         windowColor+=vec3(.95,.63,.42)*(fresnel*.4+pow(max(dot(reflection,sunDir),0.),42.)*.8);
+        // Recessed spandrels, lit offices and fine mullions on the skyline.
+        vec2 bay=vec2((p.x+p.z)*.54,p.y*.31);
+        vec2 panes=fract(bay);
+        float interior=fract(sin(dot(floor(bay),vec2(64.1,35.4)))*817.33);
+        float frame=step(.075,panes.x)*step(.15,panes.y);
+        windowColor*=.29+frame*(.22+.42*interior);
+        windowColor+=frame*step(.926,interior)*vec3(.73,.41,.15);
         vec3 c=mix(wall,windowColor,glass);
-        float haze=.04+.26*smoothstep(28.,95.,length(p-cameraPosition));
+        float haze=aerialFog(length(p-cameraPosition));
         gl_FragColor=vec4(mix(c,vec3(.69,.49,.31),haze),1.);
       }`,
   });
-  if (!city) group.add(buildings);
+  group.add(buildings);
   group.add(ridge);
-  ridge.scale.y = city ? .46 : yard ? .66 : 1.13;
+  ridge.scale.y = city ? .88 : yard ? 1.2 : 1.03;
   if (city) ridge.scale.x = ridge.scale.z = 1.42;
   ridge.rotation.y = city ? .36 : yard ? -1.13 : 0;
   const {map,normalMap,roughnessMap} = source.getObjectByName("ridge0").material;
@@ -972,7 +961,7 @@ function addVista(source, group, manifest, sunDir, facades) {
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(normal*inverse(mat3(modelMatrix)));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 p,n;uniform vec3 sunDir,tint,mist;
+    fragmentShader: `${aerial} varying vec3 p,n;uniform vec3 sunDir,tint,mist;
       uniform sampler2D stone,relief,arm;
       vec3 projectRock(sampler2D tex,vec3 q,vec3 w){
         return texture2D(tex,q.zy).rgb*w.x+texture2D(tex,q.xz).rgb*w.y+texture2D(tex,q.xy).rgb*w.z;
@@ -980,7 +969,7 @@ function addVista(source, group, manifest, sunDir, facades) {
       void main(){
         vec3 N=normalize(n),w=pow(abs(N),vec3(5.));
         w/=max(.0001,w.x+w.y+w.z);
-        vec3 q=p*vec3(.067,.083,.067);
+        vec3 q=p*vec3(.046,.042,.046);
         q.y+=sin(.084*p.x)*.11+cos(p.z*.18)*.082;
         vec3 base=projectRock(stone,q,w);
         vec2 dn=projectRock(relief,q,w).xy*2.-1.;
@@ -989,28 +978,24 @@ function addVista(source, group, manifest, sunDir, facades) {
         N=normalize(N+bump*.87);
         vec3 ray=p-cameraPosition;
         float dist=length(ray),face=max(0.,dot(N,sunDir)),sun=max(0.,dot(normalize(ray),sunDir));
-        float shelf=sin(p.y*1.65+.82*sin(p.x*.18)+.28*cos(p.z*.35));
-        float wash=mix(.72,1.15,smoothstep(-.68,.3,shelf));
-        vec3 albedo=(base*1.52+.064)*tint*wash;
+        float shelf=sin(p.y*.52+.82*sin(p.x*.18)+.28*cos(p.z*.35));
+        float wash=mix(.82,1.06,smoothstep(-.68,.3,shelf));
+        float stoneValue=dot(base,vec3(.31,.56,.13));
+        vec3 albedo=(mix(base,vec3(stoneValue),.43)*1.46+.043)*tint*wash;
         vec3 lit=albedo*(vec3(.36,.42,.61)+vec3(1.4,1.12,.76)*face)*(.24+mask.r*.76);
         lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-normalize(ray)))),10.)*(1.-mask.g);
-        float fog=.12+.66*smoothstep(67.,327.,dist)+.16*(1.-smoothstep(1.,13.,p.y));
-        vec3 air=mix(mist,vec3(.46,.38,.48),smoothstep(89.,297.,dist));
+        float fog=aerialFog(dist)+.08*(1.-smoothstep(1.,13.,p.y));
+        vec3 air=mix(mist,vec3(.31,.39,.65),smoothstep(80.,274.,dist));
+        lit*=mix(vec3(1.),vec3(.68,.81,.99),smoothstep(112.,290.,dist));
         gl_FragColor=vec4(mix(lit,air+vec3(.51,.29,.09)*pow(sun,5.),fog),1.);
       }`,
   });
-  for (const key of ["ridge0","ridge1"]) {
-    const layer=source.getObjectByName(key).clone();
+  for (const key of ["ridge0","ridge1","ridge2"]) {
+    const mesh=source.getObjectByName(key);
+    if (!mesh) continue; // Older cached outskirts have two ridges.
+    const layer=mesh.clone();
     layer.renderOrder=key==="ridge0"?8:9; layer.material=rock;
     ridge.add(layer);
-  }
-  if (!city && !yard) {
-    const foothills=source.getObjectByName("ridge0").clone();
-    foothills.material=rock;
-    const mid=new THREE.Group();
-    mid.rotation.y=1.54;
-    mid.scale.set(1.51,1.4,1.51);
-    mid.add(foothills); ridge.add(mid);
   }
   return () => { releaseCity?.(); rock.dispose(); buildings.material.dispose(); };
 }
@@ -1028,15 +1013,20 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
   const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.sky); group.add(dome);
 
-  // Night scenery is already batched in world coordinates, including its own
-  // city and sky. Skip the daylight vista and its deferred cloud downloads.
+  // Self-contained environments have world-space scenery and a matching sky.
+  // Their props join the shadow and material passes before the first frame.
   if (manifest.night) group.add(new THREE.HemisphereLight(0xd2e6ff, 0xab8cb3, .64));
-  if (manifest.night && art?.props) art.scene.add(art.props);
-  const releaseProps = manifest.night ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
-  let releaseVista, releaseScenery, disposed = false;
+  const batched = manifest.night || manifest.landscape;
+  if (batched && art?.props) art.scene.add(art.props);
+  const releaseProps = batched ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
+  let releaseVista, releaseScenery, releaseFixtures, disposed = false;
+  function fixtures(source) {
+    if (manifest.fixtures) releaseFixtures = dressLevel(group, source, manifest.id, manifest.fixtures, true);
+  }
+  if (art?.props && manifest.id !== "testsite") fixtures(art.props);
   const details = live && art ? detailQueue() : null;
   function stream(load, apply) {
-    if (load && !manifest.night) details?.add(async () => {
+    if (load && !batched) details?.add(async () => {
       if (disposed) return;
       const data = await load();
       return () => { if (!disposed) apply(data); };
@@ -1075,9 +1065,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         };
       };
     });
-  } else stream(art?.scenery, props => { releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true); });
+  } else stream(art?.scenery, props => {
+    releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true);
+    if (manifest.id === "testsite") fixtures(props);
+  });
   stream(art?.vista, ([vista,facades]) => { releaseVista = addVista(vista,group,manifest,sunDir,facades); });
-  stream(art?.clouds, clouds => { dome.material.uniforms.clouds.value = clouds; });
+  if (!manifest.sky?.hemisphere) stream(art?.clouds, clouds => { dome.material.uniforms.clouds.value = clouds; });
   const glow = { value: 9 }, breeze = { value: 0 };
   // Only layouts from the shared kit encode panel extents and finishes in UVs and vertex alpha.
   const kit = Boolean(art?.light && high && manifest.uvScale === 32);
@@ -1097,7 +1090,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (name.startsWith("tower")) o.receiveShadow = false;
       if (m.userData.ready !== glow) {
         m.userData.ready = glow; m.needsUpdate = true; m.userData.uniforms = sunUniforms;
-        if (manifest.uvScale === 32 && !UNTILED.has(name)) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) {
+        if (manifest.uvScale === 32 && (!UNTILED.has(name) || (name === "far" && manifest.landscape))) for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])) if (t) {
           t.repeat.set(32, 32);
           if (t.wrapS !== THREE.RepeatWrapping || t.wrapT !== THREE.RepeatWrapping) {
             t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
@@ -1106,6 +1099,16 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
         if (manifest.night) nightMaterial(m, rig, sunUniforms, art, manifest);
         else {
+          if (manifest.id === "froststation" && name !== "far") {
+            // Warm spill falls off within the octagonal drum.
+            m.userData.after = shader => {
+              shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+                vec3 core=cameraPosition-vViewPosition*mat3(viewMatrix);
+                float heat=(1.-smoothstep(6.,10.,length(core.xz)))*(1.-smoothstep(5.,6.1,core.y));
+                outgoingLight+=diffuseColor.rgb*heat*vec3(2.5,.59,.12);
+                #include <opaque_fragment>`);
+            };
+          }
           if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
           if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
           if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
@@ -1189,7 +1192,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
 
   // Drifting dust near the viewer.
   let dust = null;
-  if (live && !manifest.night) {
+  if (live && !manifest.night && manifest.id !== "froststation") {
     const n = kit ? 430 : high ? 260 : 90, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random() * 14 - 7;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
     dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: breeze, eye: { value: new THREE.Vector3() }, px: { value: 1 } },
@@ -1275,7 +1278,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       if (viewer) viewer.layers.mask = originalLayers;
       moving?.shadow.dispose();
       for (const [m,[compile,key]] of patched) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; }
-      releaseScenery?.(); releaseProps?.(); releaseVista?.();
+      releaseFixtures?.(); releaseScenery?.(); releaseProps?.(); releaseVista?.();
       relief?.dispose(); contact?.dispose(); environment?.dispose();
       for (const o of owned) {
         o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose?.(); o.dispose?.();
@@ -1289,12 +1292,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           o.geometry.dispose();
           for (const t of Object.values(o.material)) if (t?.isTexture) textures.add(t);
           o.material.dispose();
-          if (manifest.night) delete o.material.userData.after;
+          if (batched) delete o.material.userData.after;
           delete o.material.userData.ready;
           delete o.material.userData.uniforms;
         });
         for (const t of textures) t?.dispose();
-        if (manifest.night) art.props?.removeFromParent();
+        if (batched) art.props?.removeFromParent();
         art.scene.removeFromParent();
       }
       dome.geometry.dispose(); dome.material.dispose(); sun.shadow.dispose(); group.removeFromParent();
