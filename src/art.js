@@ -2,9 +2,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 export function offline() {
-  if (typeof document === "undefined" || typeof window === "undefined") return true;
+  if (typeof document === "undefined" || typeof window === "undefined" || typeof document.querySelector !== "function") return true;
   const policy = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
-  return policy?.content.includes("connect-src 'none'");
+  return !!policy?.content.includes("connect-src 'none'");
 }
 
 let worker, sequence = 0;
