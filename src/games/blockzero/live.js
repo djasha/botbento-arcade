@@ -174,10 +174,10 @@ export function createLive(host) {
   function mountLobby() {
     if (lobby) return;
     let pendingHero;
-    function reveal(force=false) {
+    function reveal() {
       if (!pendingHero || state!=="lobby") return;
       // Solo browsing can use the cover. Never defer a loadout, operator or squad.
-      if (!force && pendingHero.cover && (!currentPreview || (currentPreview.hero && !currentPreview.squad?.length))) return;
+      if (pendingHero.cover && settings().graphics==="auto" && (!currentPreview || (currentPreview.hero && !currentPreview.squad?.length))) return;
       const initial=pendingHero;
       pendingHero=null;
       initial.showHero().then(ready=>{
@@ -206,7 +206,7 @@ export function createLive(host) {
       change(_,equipment) {
         profile.change({name:data.name,loadout:data.loadout,settings:data.settings,look:data.look,presets:data.presets,slot:data.slot});
         applySettings(); party.update();
-        if (settings().graphics!=="auto") reveal(true);
+        reveal();
         if (!equipment || !match || net?.spectate) return;
         const look=Number(data.look)||0,p=me();
         if (net) net.loadout(data.loadout,look);
