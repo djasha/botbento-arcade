@@ -9,6 +9,7 @@ import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, medal, skull } from "./icons.js";
 import { logo } from "./brand.js";
 import { radio } from "./announcer.js";
+import { CHUTE } from "./vehicles.js";
 import { mount } from "./ui-style.js";
 
 export function deathDetails({weapon,zone,distance}) {
@@ -66,6 +67,17 @@ const rise = (n,v) => { v=Math.min(1,Math.max(0,v)); if(n._pct!==v) { n._pct=v; 
 const gun = (n,id) => { if(n._gun!==id) { n._gun=id; for(const c of n.children) visible(c,c.dataset.id===id); } };
 const silhouettes = [...Object.keys(WEAPONS),"frag","melee","orbital","fall"].map(id=>`<span data-id="${id}" hidden>${id==="orbital"?icon(id):id==="fall"?"↓":gunIcon(id)}</span>`).join("");
 const key = action => `<kbd data-key="${action}"></kbd>`;
+const rail = cls => `<div class="rail ${cls}"><span></span><i><u></u></i><em></em></div>`;
+/** What the vehicle card shows. Speeds in metres a second: the engine alone reaches 18, nitro 29. The rotor climbs and sinks at up to 8. */
+export function rideReadout(a,above=a.y,climb=a.lift??0) {
+  const hull=Math.max(0,a.hp/a.maxHp), kmh=Math.round(Math.abs(a.speed)*3.6), high=!!a.air && above>CHUTE.height;
+  const base={name:a.air?"MI-24 HIND":"TERZO MILLENNIO",kmh,hull,hp:Math.ceil(Math.max(0,a.hp)),bail:high,
+    alert:hull<=.25?(a.air && !high?"HULL CRITICAL · LAND":a.air?"BAIL OUT · CHUTE READY":"HULL CRITICAL · EXIT"):high?"GRAV-CHUTE READY":""};
+  if (!a.air) return {...base,label:"NITRO",from:0,to:Math.min(1,Math.abs(a.speed)/29),state:a.boost?"ON":"READY",hot:!!a.boost};
+  const up=Math.round(climb)||0, k=Math.max(-1,Math.min(1,climb/8));
+  // The climb bar grows out of its middle, to the right while climbing and to the left while sinking.
+  return {...base,altitude:Math.max(0,Math.round(above)),label:"CLIMB",from:.5+Math.min(0,k)/2,to:.5+Math.max(0,k)/2,state:(up>0?"+":"")+up+" M/S",hot:false};
+}
 
 const SIZE=320;
 const rover="M-12 4V-5H3L8 0H12V5H9V8H5V5H-5V8H-9V5Z M-6-3V0H4L2-3Z";
@@ -226,7 +238,12 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
       <button type="button" class="supply supply-use" hidden>${key("supply")}<div>OPEN SUPPLY DROP<small></small></div></button>
       <div class="supply supply-field" hidden>${key("quick")} FIELD LOADOUT · <span></span></div>
-      <div class="telemetry" hidden><strong></strong><span></span><b></b><i></i><div><b></b><b>2</b><b>3</b><b>4</b></div><small></small></div>
+      <div class="telemetry" hidden>
+        <header><strong></strong><em hidden></em><div><b>1</b><b>2</b><b>3</b><b>4</b></div></header>
+        <p class="speed"><b></b><span>KM/H</span></p>
+        <section>${rail("power")}${rail("hull")}</section>
+        <p class="height" hidden><b></b><span>M ALT</span></p>
+        <small></small></div>
       <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small>${key("cut")} <em>CUT CHUTE</em></small></div>
       <div class="pings"></div>
       <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
@@ -256,26 +273,29 @@ export function createHud(root,{label,touch,on={}}) {
     text(banner.querySelector("small"),detail);
     flash(banner,seconds);
   }
-  const boarding=get(".board"),dash=get(".telemetry"),[model,pace,armor,gauge,crew,help]=dash.children;
+  const boarding=get(".board"),dash=get(".telemetry"),[model,alert,crew]=dash.firstElementChild.children;
+  const pace=get(".speed b"),height=get(".height"),[power,armor]=dash.querySelectorAll(".rail"),help=dash.lastElementChild;
   let vehicleHelp;
   function vehicle(v) {
     const a=v.ride, near=v.near, touch=kind==="touch";
     visible(boarding,near && v.chute==null && !v.end); visible(dash,a && !v.end); mark(el,"driving",a && !v.seat);
-    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"BOARD CYBER-ROVER");
+    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"RIDE AS PASSENGER":near.air?"PILOT MI-24 HIND":"DRIVE TERZO MILLENNIO");
     if (!a) return;
-    const f=a.hp/a.maxHp;
-    tint(dash,f<.2?coral:f<.4?amber:teal);
-    text(model,a.air?"CYBER-HELI":"CYBER-ROVER");
-    text(armor,a.hp+" HP"); bar(gauge,f);
-    text(pace,Math.round(Math.abs(a.speed)*3.6)+" KM/H"+(a.boost?"   TURBO":"")+(a.air?"   ALT "+Math.round(a.y)+" M":""));
-    text(crew.children[0],a.air?"1 PILOT":"1 DRIVER");
+    const q=rideReadout(a,v.above,v.climb), [caption,track,state]=power.children, fill=track.firstElementChild;
+    tint(dash,q.hull<=.25?coral:q.hull<.45?amber:teal);
+    mark(dash,"air",a.air); mark(dash,"critical",q.hull<=.25);
+    text(model,q.name); text(pace,q.kmh);
+    visible(alert,q.alert); text(alert,q.alert);
+    visible(height,a.air); if (a.air) text(height.firstElementChild,q.altitude);
+    text(caption,q.label); text(state,q.state); mark(power,"hot",q.hot);
+    transform(fill,`translateX(${(q.from*100).toFixed(1)}%) scaleX(${(q.to-q.from).toFixed(3)})`);
+    text(armor.firstElementChild,"HULL"); bar(armor.children[1].firstElementChild,q.hull); text(armor.lastElementChild,q.hp);
     a.seats.forEach((id,i)=>{mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
-    const role=v.seat?"passenger":a.air?"pilot":"driver";
+    const role=(v.seat?"passenger":a.air?"pilot":"driver")+(q.bail?"+":"");
     if (vehicleHelp===role) return;
     vehicleHelp=role;
-    if (touch) { text(help,v.seat?"Passenger":"Left thumb to steer"); return; }
-    const hints={interact:"Exit",seat:"Seat",...(v.seat?{swap:"Swap"}:a.air?{ascend:"Up",descend:"Down"}:
-      {accelerate:"Gas",reverse:"Brake",drift:"Drift",turbo:"Boost"})};
+    // The touch buttons carry these names themselves.
+    const hints=touch?{}:{interact:q.bail?"Bail out":"Exit",seat:"Seat",...(v.seat?{swap:"Swap"}:a.air?{ascend:"Up",descend:"Down"}:{turbo:"Boost",drift:"Drift"})};
     help.innerHTML=Object.entries(hints).map(([action,title])=>`<u>${key(action)} ${title}</u>`).join(" ");
     for (const n of help.querySelectorAll("kbd")) paintBadge(n,label(n.dataset.key));
   }

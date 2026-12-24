@@ -469,8 +469,9 @@ const css = `
   & .feature .feature-main{justify-content:flex-start;padding-inline:4%;gap:4%}
   & .feature.arena .feature-main{align-items:flex-end;padding-bottom:min(4cqw,10cqh)}
   & .feature-main>img,& .feature-main>svg:not(.insignia),& .arena-tile>:is(img,svg,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;pointer-events:none}
+  & .feature.arena img{filter:brightness(1.32) saturate(1.08)}   /* most arenas are photographed at night */
   & .feature-main>svg g,& .intel-head svg g{display:none}
-  & .arena:after,& .arena-tile:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#050e17 0%,#08141bbd 37%,#08141b1a 87%);z-index:-1;pointer-events:none}
+  & .arena:after,& .arena-tile:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#050e17f0 0%,#07131bb0 30%,#07131b29 62%,transparent 84%),linear-gradient(90deg,#0610199e,#06101966 36%,transparent 64%);z-index:-1;pointer-events:none}
   & .feature-main>canvas{position:absolute;top:6%;right:39px;width:30%;height:43%;border:1px solid #c1fffa80;box-shadow:0 4px 14px #04101980;pointer-events:none}
   & .feature-text{display:grid;gap:clamp(2px,3cqh,6px);min-width:0;text-shadow:0 2px 6px #020a10}
   & .kicker{color:var(--mint);text-transform:uppercase;font-size:clamp(10px,2.55cqw,12px);letter-spacing:.14em}
@@ -524,8 +525,8 @@ const css = `
   & .selection button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
   & .selection button[aria-pressed=true]:focus-visible{outline-color:var(--mint)}
   & .selector .arena-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:0;padding:clamp(7px,1cqmin,12px);text-shadow:0 1px 5px #000}
-  /* Four existing photos have a size label baked into the left edge. */
-  & img:is([data-arena=canyonoutpost],[data-arena=coastalmeridian],[data-arena=neonquay],[data-arena=chromehelix]){
+  /* Two existing photos have a size label baked into the left edge. */
+  & img:is([data-arena=canyonoutpost],[data-arena=coastalmeridian]){
     object-view-box:inset(0 0 0 35%);
     @supports not (object-view-box:inset(0)){object-position:right}
   }
@@ -626,6 +627,8 @@ const css = `
   }
 
 }
+.bz-veil{position:absolute;inset:0;z-index:11;pointer-events:none;background:#05090b}
+.bz-veil[hidden]{display:none}
 @keyframes bz-ping{from{scale:.94;opacity:.9}to{scale:1.62;opacity:0}}
 .bz.hud{
   & .ping{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:9px;padding-bottom:27px;filter:drop-shadow(0 2px 2px #0009)}
@@ -721,19 +724,50 @@ const css = `
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
   &:has(.telemetry:not([hidden])) :is(.bz-strip,.bz-buy){display:none}
   &.driving :is(.arsenal,.center,.prompt>:not(:last-child)){display:none}   /* a notice still gets through */
-  & .board,& .telemetry{position:absolute;left:50%;translate:-50% 0;font:1.18em/1.12 var(--num);background:#07121aeb;clip-path:var(--cut);border-left:3px solid currentColor;padding:.55em .8em;letter-spacing:.05em}
-  & .board{top:60%;white-space:nowrap;color:var(--mint)}
-  & .telemetry{display:grid;bottom:var(--edge);width:min(94%,25em);grid-template-columns:auto 1fr auto;align-items:center;gap:.35em .7em}
-  & .telemetry span{text-align:center;white-space:pre;color:white}
-  & .telemetry i{grid-column:1/-1;height:4px;background:currentColor;transform-origin:left}
-  & .telemetry div{display:flex;gap:3px;font-size:.72em}
-  & .telemetry div b{padding:.18em .38em;background:#ffffff1a;color:#a2b3bf}
-  & .telemetry .taken{color:var(--mint)}
+  & .board,& .telemetry{position:absolute;left:50%;translate:-50% 0;font:1.18em/1.12 var(--num);letter-spacing:.05em}
+  & .board{top:60%;white-space:nowrap;color:var(--mint);background:linear-gradient(100deg,#0a1a23d9,#07121a9c);clip-path:var(--cut);border-left:3px solid currentColor;padding:.55em .8em}
+  /* The vehicle card: clear glass with a lit rim. No backdrop blur, the match behind it moves on every frame. */
+  & .telemetry{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.4em .95em;bottom:var(--edge);width:min(94%,24.5em);padding:.55em .9em .6em;
+    background:linear-gradient(180deg,#ffffff14,#ffffff05 34%,transparent),linear-gradient(100deg,#0a1a23c9,#07121a8f);clip-path:var(--cut);
+    border-left:3px solid currentColor;box-shadow:inset 0 1px #ffffff3d,inset -1px 0 #ffffff1f,inset 0 -1px #ffffff1f}
+  & .telemetry.air{grid-template-columns:auto 1fr auto}
+  & .telemetry :is(p,section){margin:0;min-width:0}
+  & .telemetry header{grid-column:1/-1;display:flex;align-items:center;gap:.7em;font-size:.86em;white-space:nowrap}
+  & .telemetry strong{font-weight:inherit;color:white}
+  & .telemetry em{font-style:normal}
+  & .telemetry header em{color:var(--mint);font-size:.9em}
+  & .telemetry.critical header em{color:currentColor}
+  @media (prefers-reduced-motion:no-preference){& .telemetry.critical header em{animation:bz-alert .9s ease-in-out infinite}}
+  & .telemetry header div{display:flex;gap:3px;margin-left:auto;font-size:.86em}
+  & .telemetry header b{min-width:1.55em;padding:.2em 0 .12em;text-align:center;background:#ffffff1c;color:#a2b3bf;font-weight:inherit}
+  & .telemetry .taken{color:var(--mint);background:#4fe9da33}
   & .telemetry .mine{background:var(--mint);color:#061521;text-shadow:none}
-  & .telemetry small{grid-column:2/4;color:white;text-align:right;letter-spacing:.02em;font-size:.74em}
-  &.coarse .telemetry{bottom:calc(258 * min(1px,.31vh,.29vw))}
-  @container (width < 700px){& .telemetry{font-size:14px;bottom:19%} &.coarse .telemetry{bottom:auto;top:18%}
-    &.coarse.driving .telemetry{top:auto;bottom:calc(7px + env(safe-area-inset-bottom,0px));font-size:min(14px,3.8cqw)}
+  & .telemetry p{display:flex;align-items:baseline;gap:.35em;color:white;white-space:nowrap}
+  & .telemetry p b{min-width:1.32em;text-align:right;font:2.55em/.86 var(--num);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+  & .telemetry p span{color:var(--pale);font-size:.8em}
+  & .telemetry .height b{min-width:.95em}
+  & .telemetry section{display:grid;gap:.42em}
+  & .telemetry .rail{display:grid;grid-template-columns:3.3em 1fr 3.9em;align-items:center;gap:.5em;font-size:.74em;line-height:1}
+  & .telemetry .rail span{color:var(--pale)}
+  & .telemetry .rail em{text-align:right;color:white;white-space:nowrap}
+  & .telemetry i{position:relative;height:6px;overflow:hidden;background:#ffffff26}
+  & .telemetry i u{position:absolute;inset:0;background:currentColor;transform-origin:left}
+  & .telemetry .power{color:#dff8ff}
+  & .telemetry .power.hot,& .telemetry .power.hot em{color:var(--gold)}
+  & .telemetry .power.hot u{box-shadow:0 0 9px var(--gold)}
+  & .telemetry .power i:after{content:"";position:absolute;inset:0 auto 0 62%;width:2px;background:#061521}   /* where nitro takes over */
+  & .telemetry.air .power i:after{left:calc(50% - 1px);background:#ffffffa8}
+  & .telemetry small{grid-column:1/-1;display:flex;gap:.9em;padding-top:.45em;border-top:1px solid #ffffff1f;color:white;font-size:.72em;letter-spacing:.02em}
+  & .telemetry small:empty{display:none}
+  & .telemetry small u{display:flex;align-items:center;gap:.4em;white-space:nowrap;text-decoration:none}
+  & .telemetry kbd[data-glyph]{font-size:12px}
+  /* Phones: a slim strip in the free space below the driving buttons, the same upright and sideways. */
+  &.coarse .telemetry{font-size:13px;gap:.25em .8em;width:min(100% - 14px,27em);padding:.4em .8em .45em;bottom:calc(6px + env(safe-area-inset-bottom,0px))}
+  &.coarse .telemetry p b{font-size:2.1em}
+  &.coarse .telemetry .rail{font-size:.84em}
+  &.coarse:not(.driving) .telemetry{left:max(var(--edge),env(safe-area-inset-left,0px));translate:none;width:max-content;min-width:24.5em;bottom:calc(var(--edge) + 5.4em)}
+  @container (width < 700px){& .telemetry{font-size:14px;bottom:19%}
+    &.coarse:not(.driving) .telemetry{bottom:auto;top:18%;left:50%;translate:-50% 0;width:min(100% - 14px,27em);min-width:0}
   }
   & .earned{color:var(--gold);margin-top:.3em}
   & .amount{position:absolute;left:24px;bottom:12px;font:22px/1 var(--num);letter-spacing:.02em;text-shadow:0 1px 2px #000,0 0 4px #000c;transform-origin:left bottom}
@@ -1034,16 +1068,12 @@ const css = `
   & .belt .skill{width:4.8em;color:var(--mint)}
   & .belt .pin-hint{color:var(--mint)}
   & .belt :is(.pin-hint,.skill) svg{margin-right:0}
-  & .belt .throw u,& .telemetry u,& .match-tools .bz-buy{display:flex;align-items:center;gap:.35em;text-decoration:none}
+  & .belt .throw u,& .match-tools .bz-buy{display:flex;align-items:center;gap:.35em;text-decoration:none}
   & .belt kbd[data-glyph]{justify-self:center;font-size:max(10px,.76em)}
   & .belt [data-key=ping],& .belt [data-key^=streak]{font-family:"DejaVu Sans",Arial,sans-serif}
   &:has(.board:not([hidden]),.supply-use:not([hidden]),.supply-field:not([hidden])) .prompt{top:53%}
   & .belt .throw [data-key=utility]{color:var(--pale);border-color:#ffffff50}
   & .belt .spent{opacity:.68}
-  & .telemetry small{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.6em}
-  & .telemetry div{grid-column:1/-1}
-  & .telemetry kbd[data-glyph]{font-size:12px}
-  & .telemetry u{white-space:nowrap}
   & .results .go kbd[data-glyph]{color:#fff}
   & .results .bz-option:focus{outline-color:var(--gold)}
   &.coarse .belt :is(.skill,.pin-hint),&[data-ranked] .belt :is(.skill,.pin-hint){display:none}
@@ -1066,6 +1096,7 @@ const css = `
 @keyframes bz-beat{50%{scale:1.09}}
 @keyframes bz-nade{50%{filter:brightness(1.6)}}
 @keyframes bz-mend{from{background-position:-60% 0}to{background-position:160% 0}}
+@keyframes bz-alert{50%{opacity:.45}}
 @keyframes bz-ready{50%{filter:brightness(1.45)}}
 @keyframes bz-load{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 `;

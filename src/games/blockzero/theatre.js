@@ -551,7 +551,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     hurtGlow = Math.max(0, hurtGlow - dt * (mend > 0 ? 5 : 1.9)); const low = first ? clamp(1 - p.hp / 45) * (mend > 0 ? .35 : 1) : 0; lowGlow += (low - lowGlow) * (1 - Math.exp(-dt * (low < lowGlow ? 9 : 14)));
     { const side = hurtYaw - ear.yaw; from.x = -Math.sin(side); from.y = Math.cos(side) * .7; }
      boost += ((p?.overclock > 0 ? 1 : 0) - boost) * (1 - Math.exp(-dt * 6));
-    if (post) { const u = post.uniforms; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? lowGlow : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
+    if (post) { const u = post.uniforms; u.uHurt.value = first ? hurtGlow * .85 : 0; u.uFrom.value.copy(from); u.uSeed.value = seed; u.uLow.value = first ? lowGlow : 0; u.uScope.value = scope; u.uSpeed.value = first && motion === 1 ? clamp(spring.fov.x / 9) * (1 - scope) * (driver ? clamp(Math.abs(seat.speed) / 12) : 1) : 0; u.uDead.value = grave && mode === "play" && !p?.alive ? spring.dead.x * .75 : 0; u.uTime.value = clock; u.uBoost.value = boost; u.uAim.value = first ? o.ads : 0; }
   }
 
   return {
