@@ -396,8 +396,30 @@ test("SQLite cloud sync isolates profiles, strips credentials, bounds body and r
   assert.deepEqual((await device.load()).skins,{});
   assert.equal((await device.load()).xp,0);
   await assert.rejects(account.save({displayName:"a".repeat(9000)}),/422/);
+  // My Arcade reads one account's unlocked IDs, never the profile or a write.
+  const shelf=(headers,method="GET")=>fetchImpl(url+"/v1/fps/achievements",{headers,method});
+  assert.equal((await shelf({},"OPTIONS")).status,204);
+  assert.equal((await shelf({})).status,401);
+  assert.equal((await shelf(device.authorize(),"PATCH")).status,405);
+  assert.equal((await handleFps(new Request(url+"/v1/fps/achievements",
+    {headers:{...device.authorize(),Origin:"https://other.test"}}),env,trusted)).status,403);
+  assert.deepEqual(await (await shelf(device.authorize())).json(),{achievements:[]});
+  await device.save({xp:900,settings:{mouse:3},achievements:["arrival","rifle"]});
+  const response=await shelf(device.authorize());
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"),origin);
+  assert.match(response.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual(await response.json(),{achievements:["arrival","rifle"]});
+  assert.deepEqual(await (await shelf({Authorization:"Device "+"a".repeat(48)})).json(),{achievements:[]});
+  assert.equal((await device.load()).xp,900);
+  const future={...env,FPS_PROFILE:{idFromName:key=>key,get:()=>({fetch:()=>Response.json({
+    achievements:["arrival","other","arrival",{name:"private"}],settings:{},displayName:"private"
+  })})}};
+  const narrow=await handleFps(new Request(url+"/v1/fps/achievements",
+    {headers:{Origin:origin,...device.authorize()}}),future,trusted);
+  assert.deepEqual(await narrow.json(),{achievements:["arrival"]});
   allowed=false;
   await assert.rejects(device.load(),/429/);
+  assert.equal((await shelf(device.authorize())).status,429);
 });
 
 for (const n of [12,24,100]) test(n+" simultaneous binary WebSocket clients / CPU and bandwidth",t=>{

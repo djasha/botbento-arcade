@@ -144,10 +144,11 @@ export async function matchPrivacy(auth,env,roomId) {
 }
 
 export async function handleFpsProfile(request,env,origin) {
+  const shelf=new URL(request.url).pathname==="/v1/fps/achievements";
   const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
-    "Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"GET, PATCH, OPTIONS"};
+    "Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":shelf?"GET, OPTIONS":"GET, PATCH, OPTIONS"};
   if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
-  if (!["GET","PATCH"].includes(request.method)) return new Response(null,{status:405,headers});
+  if (request.method!=="GET" && (shelf || request.method!=="PATCH")) return new Response(null,{status:405,headers});
   const auth=request.headers.get("Authorization")||"";
   if (!credential.test(auth))
     return new Response(null,{status:401,headers});
@@ -160,5 +161,13 @@ export async function handleFpsProfile(request,env,origin) {
     method:request.method,headers:{"Content-Type":request.headers.get("Content-Type")||""},
     body:request.body,duplex:"half"
   }));
+  // Only the public award vocabulary crosses into the private player shelf.
+  // Never forward profile fields, provider errors or unknown identifiers.
+  if (shelf) {
+    if (!result.ok) return new Response(null,{status:result.status,headers});
+    const {achievements}=await result.json();
+    const unlocked=new Set(Array.isArray(achievements)?achievements:[]);
+    return Response.json({achievements:[...awards].filter(id=>unlocked.has(id))},{headers});
+  }
   return new Response(result.body,{status:result.status,headers:{...headers,"Content-Type":"application/json"}});
 }

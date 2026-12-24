@@ -361,7 +361,7 @@ export async function handleFps(request,env,trusted) {
   const url=new URL(request.url), path=url.pathname;
   const origin=request.headers.get("Origin") || (request.method==="GET" && !request.headers.has("Upgrade")?url.origin:null);
   if (!trusted?.has(origin)) return new Response("Play from the arcade",{status:403});
-  if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
+  if (path==="/v1/fps/profile" || path==="/v1/fps/achievements") return handleFpsProfile(request,env,origin);
   const key=request.headers.get("CF-Connecting-IP")||"unknown";
   const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
   if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/access","/v1/fps/ice","/v1/fps/friends-playing"].includes(path)) {
