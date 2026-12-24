@@ -39,6 +39,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Squad pings and final-kill finish", "Mark enemies, vehicles and routes in 3D with Z or middle-click, chain multi-kill streaks and watch a slow-motion final-kill finish."),
     n("2026-12-24", "Bots take the wheel", "Your squad’s bots drive Rovers, fly helicopters and man the guns. They give up their seat when you want it."),
     n("2026-12-24", "Jump out and glide", "A grav-chute opens when you leave a helicopter in the air. Steer it down, or cut it early."),
     n("2026-12-24", "See how you were beaten", "A clearer radar, a recap after each death and a closer look at your weapon."),
