@@ -1,3 +1,5 @@
+import { readVehicles, writeVehicles, VEHICLE_BYTES } from "../src/games/blockzero/vehicle-wire.js";
+export { writeVehicles, VEHICLE_BYTES };
 import { playlists, isBattle } from "../src/games/blockzero/rules.js";
 export { playlists as FPS_MODES };
 export { arenas as FPS_MAPS } from "../src/games/blockzero/maps/catalog.js";
@@ -11,9 +13,9 @@ export const MSG_C2S_HELLO = 1, MSG_C2S_INPUT = 2, MSG_C2S_SHOT = 3,
 export const EVENTS = { HIT_CONFIRM:1, HEADSHOT:2, KILL:3, FRAG_EXPLODE:4,
   KILLSTREAK:5, MATCH_END:6, ROSTER_UPDATE:7, LOOT:8, LOADOUT:9, ZONES:10,
   FLASH_DETONATE:11, SMOKE_DEPLOY:12, ABILITY_EVENT:13, RELOAD:14, PROJECTILE:15,
-  ASSIST:16, SQUAD_WIPE:17, REDEPLOY_CUT:18, RESURGENCE_DISABLED:19 };
+  ASSIST:16, SQUAD_WIPE:17, REDEPLOY_CUT:18, RESURGENCE_DISABLED:19, ARMOR:20 };
 // What burst, or what is in the air. FRAG_EXPLODE and PROJECTILE carry it as target.
-export const BLAST = {frag:0, flash:1, smoke:2, gl40:3};
+export const BLAST = {frag:0, flash:1, smoke:2, gl40:3, vehicle:4};
 // A hit from a blast has no shot to confirm. Its sequence number names the blast instead.
 const BLAST_SEQ = 0xffffff00;
 export const blastSeq = kind => (BLAST_SEQ | kind)>>>0;
@@ -79,7 +81,7 @@ export function writeInput(v,p) {
   v.setUint32(1,p.seq,true); v.setUint32(5,p.clientTick,true);
   v.setInt8(9,axis(p.moveX)); v.setInt8(10,axis(p.moveZ));
   v.setInt16(11,angle(p.yaw),true); v.setInt16(13,angle(p.pitch),true);
-  v.setUint8(15,p.buttons); v.setUint8(16,p.weaponSlot); v.setUint8(17,p.utility??0);
+  v.setUint8(15,p.buttons); v.setUint8(16,p.weaponSlot); v.setUint8(17,(p.utility??0) | (p.vehicle<<2));
   return INPUT_BYTES;
 }
 export function writeShot(v,p) {
@@ -95,7 +97,7 @@ export function writeHeader(v,p,ackSeq,count) {
   v.setUint32(1,p.serverTick,true); v.setUint32(5,ackSeq,true);
   v.setUint16(9,p.timeLeftSec,true); v.setUint16(11,p.alphaScore,true);
   v.setUint16(13,p.bravoScore,true); v.setUint8(15,p.hardpointIdx);
-  v.setUint8(16,p.hardpointOwner); v.setUint8(17,count);
+  v.setUint8(16,p.hardpointOwner | (p.vehicles?.length<<4)); v.setUint8(17,count);
 }
 // Byte 26 packs loot tier (bits 0–1) and operator (bits 2–4). Byte 27 is ammo.
 export function writeEntity(v,i,p) {
@@ -248,6 +250,7 @@ export function encodePacket(p) {
       writeHeader(v,p,p.ackSeq,p.combatants.length); i=HEADER_BYTES;
       for (const c of p.combatants) { writeEntity(v,i,c); i+=ENTITY_BYTES; }
       if (p.ring) i+=writeRing(v,i,p.ring);
+      if (p.vehicles) i=writeVehicles(v,i,p.vehicles);
       break;
     case MSG_S2C_EVENT:
       i=writeEvent(v,p);
@@ -300,10 +303,15 @@ const validXYZ = (x,y,z) => Math.abs(x)<=10000 && Math.abs(y)<=10000 && Math.abs
 function snapshot(v,p,n) {
   if (n<HEADER_BYTES) return null;
   const count=v.getUint8(17), end=HEADER_BYTES+ENTITY_BYTES*count;
+  const fleet=v.getUint8(16)>>4;
+  if (fleet) {
+    n-=fleet*VEHICLE_BYTES;
+    if (n<end || !(p.vehicles=readVehicles(v,n,fleet))) return null;
+  } else if (p.vehicles) delete p.vehicles;
   if (count>MAX_PLAYERS || (n!==end && n!==end+12 && n!==end+RING_BYTES)) return null;
   p.serverTick=v.getUint32(1,true); p.ackSeq=v.getUint32(5,true);
   p.timeLeftSec=v.getUint16(9,true); p.alphaScore=v.getUint16(11,true); p.bravoScore=v.getUint16(13,true);
-  p.hardpointIdx=v.getUint8(15); p.hardpointOwner=v.getUint8(16);
+  p.hardpointIdx=v.getUint8(15); p.hardpointOwner=v.getUint8(16)&15;
   if (p.hardpointOwner>2 || p.hardpointIdx>4) return null;
   p.combatants ??= [];
   p.combatants.length=count;
@@ -349,8 +357,12 @@ export function decodePacket(data,p={}) {
         return commsPacket(p.type,v);
       case MSG_C2S_ABILITY: return n===1?p:null;
       case MSG_C2S_INPUT:
-        if (n!==INPUT_BYTES || v.getUint8(17)>UTILITY.smoke) return null;
-        if (v.getUint8(17)) p.utility=v.getUint8(17);
+        if (n!==INPUT_BYTES) return null;
+        const mode=v.getUint8(17);
+        if ((mode&3)>UTILITY.smoke || mode>>2>6) return null;
+        if (mode>>2) p.vehicle=mode>>2;
+        else if (p.vehicle) delete p.vehicle;
+        if (mode&3) p.utility=mode&3;
         else if (p.utility) delete p.utility;
         p.seq=v.getUint32(1,true); p.clientTick=v.getUint32(5,true);
         p.moveX=v.getInt8(9)/127; p.moveZ=v.getInt8(10)/127;
@@ -404,7 +416,7 @@ export function decodePacket(data,p={}) {
           p.zone=limb?HIT_ZONE.LIMB:head?HIT_ZONE.HEAD:HIT_ZONE.TORSO;
           if (p.seq>=BLAST_SEQ) p.blast=p.seq&255; else delete p.blast;
         } else { if (p.zone) delete p.zone; delete p.blast; }
-        if (p.event<1 || p.event>EVENTS.RESURGENCE_DISABLED || p.actor>100 || p.target>100) return null;
+        if (p.event<1 || p.event>EVENTS.ARMOR || p.actor>100 || p.target>100) return null;
         if (p.event===EVENTS.ROSTER_UPDATE) return strings(v,p,10);
         if (p.event===EVENTS.LOADOUT) {
           p.operatorId=p.seq>>>20;

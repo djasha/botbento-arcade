@@ -110,6 +110,8 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span><i></i>${icon("frag")}<b></b>${key("frag")}</span></div>
       <div class="weapons"><div class="reserve">${key("swap")}<div>${silhouettes}</div></div><div class="equipped"><div>${silhouettes}</div><span></span></div>
       <div class="ammo"><b></b><span></span></div><div class="rounds"><i></i></div></div></div>
+      <div class="board" hidden></div>
+      <div class="telemetry" hidden><strong></strong><span></span><b></b><i></i><div><b></b><b>2</b><b>3</b><b>4</b></div><small></small></div>
       <div class="marker"></div><div class="tags"></div>
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
       <div class="hit"><i></i><i></i><i></i><i></i><u></u></div><div class="badge">${skull}</div></div>
@@ -125,6 +127,21 @@ export function createHud(root,{label,touch,on={}}) {
     return Array.from({length:count},()=>{
       const n=document.createElement("div"); n.className=cls; n.innerHTML=html; parent.append(n); visible(n,false); return n;
     });
+  }
+  const boarding=get(".board"),dash=get(".telemetry"),[model,pace,armor,gauge,crew,help]=dash.children;
+  function vehicle(v) {
+    const a=v.ride, near=v.near, pad=kind==="gamepad", touch=kind==="touch";
+    visible(boarding,near); visible(dash,a); mark(el,"driving",a && !v.seat);
+    if (near) text(boarding,(touch?"":pad?"[X] ":"[F] ")+(near.seats[0]!=null?"BOARD PASSENGER":near.air?"PILOT CYBER-HELI":"DRIVE CYBER-ROVER"));
+    if (!a) return;
+    const f=a.hp/a.maxHp;
+    tint(dash,f<.2?coral:f<.4?amber:teal);
+    text(model,a.air?"CYBER-HELI":"CYBER-ROVER");
+    text(armor,a.hp+" HP"); bar(gauge,f);
+    text(pace,Math.round(Math.abs(a.speed)*3.6)+" KM/H"+(a.air?"   ALT "+Math.round(a.y)+" M":""));
+    text(crew.children[0],a.air?"1 PILOT":"1 DRIVER");
+    a.seats.forEach((id,i)=>{mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
+    text(help,touch?v.seat?"Passenger":"Left thumb to steer":(pad?"X Exit · View Seat":"F Exit · 1–4 Seat")+" · "+(v.seat?pad?"↓ Load":"Q Swap":a.air?pad?"A Up · B Down":"Space Up · Ctrl Down":pad?"LS Boost · A Drift":"Shift Boost · Space Drift"));
   }
   const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),net=get(".net");
   const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
@@ -337,6 +354,7 @@ export function createHud(root,{label,touch,on={}}) {
           if(!calm()) waiting.animate([{filter:"brightness(2.4)"},{filter:"none"}],{duration:460});
         }
         break;
+      case "armor": if (own) { confirm(e,false); if (view.numbers!==false) number(e); } break;
       case "hit":
         if(e.target===view.me&&e.dead) fatalZone=e.zone;
         if(own&&e.target!==view.me) {
@@ -462,7 +480,8 @@ export function createHud(root,{label,touch,on={}}) {
       if(z.visible) { place(marker,z); tint(marker,color); text(marker,"◆ "+Math.round(z.distance)+" m"); }
     }
     visible(net,v.lost||v.fps!=null||v.ping!=null); tint(net,v.lost?coral:"");
-    visible(coach,v.coach); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
+    vehicle(v);
+    visible(coach,v.coach && !v.ride && !v.near); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     if(net._on) text(net,v.lost?"Reconnecting…":(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
     visible(sweep,v.radar);
     if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock); radarTime=1/30; }
@@ -512,7 +531,7 @@ export function createHud(root,{label,touch,on={}}) {
       }
     }
   }
-  function keydown(e) { if(!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
+  function keydown(e) { if(!view?.ride&&!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
   const timed=[waiting.lastElementChild,hit,badge,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];

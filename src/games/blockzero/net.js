@@ -222,7 +222,8 @@ export function createFpsNetClient({
     wire.writeInput(inputView,input);
     // Predict the same signed bytes the room receives.
     input.moveX=inputView.getInt8(9)/127; input.moveZ=inputView.getInt8(10)/127;
-    prediction.predict(local,input,step);
+    input.vehicle=0;
+    if (!local?.mounted) prediction.predict(local,input,step);
     socket.send(inputView.buffer);
     return input.seq;
   }
@@ -230,7 +231,8 @@ export function createFpsNetClient({
     if (typing) { if (step) transmit(true); return; }
     const utility=typeof next.utility==="string"?wire.UTILITY[next.utility]:next.utility;
     if (Number.isInteger(utility) && utility>=0 && utility<=2) input.utility=utility;
-    const edge=(next.buttons!=null && next.buttons!==input.buttons) ||
+    input.vehicle=next.vehicle||0;
+    const edge=input.vehicle || (next.buttons!=null && next.buttons!==input.buttons) ||
       (next.weaponSlot!=null && next.weaponSlot!==input.weaponSlot);
     for (const key of ["moveX","moveZ","yaw","pitch","buttons","weaponSlot"])
       if (Number.isFinite(next[key])) input[key]=next[key];
@@ -244,6 +246,7 @@ export function createFpsNetClient({
     const x=cmd.moveX||0, z=cmd.moveZ||0, length=Math.max(1,Math.hypot(x,z));
     worldInput.moveX=(cs*x-sn*z)/length;
     worldInput.moveZ=(-sn*x-cs*z)/length;
+    worldInput.vehicle=cmd.vehicle;
     worldInput.utility=cmd.utility;
     worldInput.yaw=cmd.yaw; worldInput.pitch=cmd.pitch; worldInput.buttons=cmd.buttons;
     worldInput.weaponSlot=cmd.slot===2?wire.KNIFE:cmd.slot===1?4:cmd.slot===0?primary:input.weaponSlot;
@@ -323,7 +326,7 @@ export function createFpsNetClient({
       const self=msg.combatants.find(p=>p.id===welcome.playerId);
       if (self) operatorId=self.operatorId;
       if (self) {
-        if (lastDeath!==self.deaths || !self.hp) {
+        if (lastDeath!==self.deaths || !self.hp || local?.mounted) {
           if (!self.hp) input.moveX=input.moveZ=input.buttons=0;
           prediction.reset();
           if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vx:0,vy:0,vz:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0});

@@ -99,7 +99,7 @@ export function buildNav(manifest, col) {
     return top;
   };
   /** A* from a to b. `lane` (0..1) biases the route so squads spread out. */
-  function path(a, b, lane = 0.5) {
+  function path(a, b, lane = 0.5, fleet) {
     if (!a || !b) return [];
     run++; heapN.length = heapF.length = 0;
     const h = n => Math.hypot(n.x - b.x, n.z - b.z), side = (lane - 0.5) * (z1 - z0) * 0.8;
@@ -110,7 +110,7 @@ export function buildNav(manifest, col) {
       const n = nodes[i];
       for (let k = 0; k < n.to.length; k++) {
         const t = n.to[k], m = nodes[t]; if (done[t] === run) continue;
-        const c = g[i] + n.cost[k] * (1 + Math.abs(m.z - side) * 0.012) + (m.cover > 5 ? 0.6 : 0);
+        const c = g[i] + n.cost[k] * (1 + Math.abs(m.z - side) * 0.012) + (m.cover > 5 ? 0.6 : 0) + (fleet?.occupied(m.x,m.y,m.z,null,.7)?15:0);
         if (seen[t] !== run || c < g[t]) { seen[t] = run; g[t] = c; from[t] = i; push(t, c + h(m)); }
       }
     }

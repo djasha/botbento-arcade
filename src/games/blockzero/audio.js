@@ -1,3 +1,4 @@
+import { critical } from "./vehicles.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { createSfxBank, recorded, soundOcclusion } from "./sfx-bank.js";
 import { mapWorld, getSurfaceAt, isIndoorsAt } from "./maps/registry.js";
@@ -329,7 +330,7 @@ export function createSound({ settings = {}, music = true } = {}) {
     switch (e.type) {
       case "fire": fire(e.weapon,p); break;
       case "step": step(p); break;
-      case "mannequin": case "hit": if (own) ui(EXPLOSIVE.has(e.how) ? "hitBlast" : e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
+      case "armor": case "mannequin": case "hit": if (own) ui(e.type==="armor" || EXPLOSIVE.has(e.how) ? "hitBlast" : e.zone === "head" || e.head ? "headshot" : e.zone === "lower" ? "lower" : "hit"); break;
       case "kill":
         if (own && !e.self) {
           const pitch = 2 ** ([0,3,5,7,12][chain]/12);
@@ -359,6 +360,32 @@ export function createSound({ settings = {}, music = true } = {}) {
       case "dry": case "slide": case "jump": case "mantle": case "melee": case "slash": case "explode": case "orbital": play(e.type,p); break;
     }
   }
+  // One speed-controlled motor, amplitude modulated at blade-pass frequency.
+  let motor;
+  function engine(v) {
+    if (!ctx || disposed) return;
+    if (motor && motor.v!==v) {
+      for (const o of motor.sources) { o.stop(); o.disconnect(); }
+      motor.bus.disconnect(); motor.mod.disconnect(); motor.warning.disconnect(); motor=null;
+    }
+    if (!v) return;
+    const now=ctx.currentTime;
+    if (!motor) {
+      const bus=ctx.createGain(),mod=ctx.createGain(),warning=ctx.createGain();
+      const sources=[ctx.createOscillator(),ctx.createOscillator(),ctx.createOscillator()];
+      const [tone,rotor,alarm]=sources;
+      tone.type="triangle"; tone.connect(bus); bus.gain.value=.092;
+      mod.gain.value=v.air?.078:.024; rotor.connect(mod).connect(bus.gain);
+      alarm.frequency.value=770; warning.gain.value=0; alarm.connect(warning).connect(effects);
+      bus.connect(effects);
+      for (const o of sources) o.start();
+      motor={v,bus,mod,sources,warning};
+    }
+    const speed=Math.abs(v.speed);
+    motor.sources[0].frequency.setTargetAtTime((v.air?93:41)+speed*4,now,.1);
+    motor.sources[1].frequency.setTargetAtTime((v.air?14:5)+speed*.42,now,.1);
+    motor.warning.gain.setTargetAtTime(v.air && critical(v) && now%1<.19?.042:0,now,.016);
+  }
   function ambience(on) {
     bank?.setAmbience(!on);
     lobby = !!on;
@@ -369,10 +396,10 @@ export function createSound({ settings = {}, music = true } = {}) {
   }
   function dispose() {
     if (disposed) return;
-    bank?.dispose(); bank=null; ambience(false); disposed = true;
+    engine(); bank?.dispose(); bank=null; ambience(false); disposed = true;
     for (const v of voices) v.release?.();
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});
   }
-  return { listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){bank?.setPaused(on);} };
+  return { engine, listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){if (on) engine(); bank?.setPaused(on);} };
 }

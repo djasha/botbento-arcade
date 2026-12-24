@@ -11,7 +11,7 @@ export function squadmate(players,p) {
 
 // Choose from the walkable component, inside the ring even when the last
 // surviving teammate is in gas. Prefer space and avoid temporary cover.
-export function landing(nodes,players,ring,anchor,covers) {
+export function landing(nodes,players,ring,anchor,covers,fleet) {
   let best, cost = Infinity;
   const safe = (ring.radius-.45)**2;
   for (let i=0;i<nodes.length;i++) {
@@ -19,6 +19,7 @@ export function landing(nodes,players,ring,anchor,covers) {
     if (distance2(n,ring)>safe) continue;
     let d=distance2(anchor,n);
     if (d>=cost) continue;
+    if (fleet?.occupied(n.x,n.y,n.z)) continue;
     if (covers) for (const {box} of covers)
       if (n.x>box[0]-.4 && n.x<box[3]+.4 && n.z>box[2]-.4 && n.z<box[5]+.4) d=Infinity;
     if (d>=cost) continue;

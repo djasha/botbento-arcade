@@ -206,6 +206,10 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       tracesDirty = true;
     },
     impact,
+    engine(x,y,z) {
+      spawn(1,x,y,z,rand(-.6,.6),1.8,0,1.7,1.15,.04,.05,.06,.94);
+      spawn(0,x,y,z,rand(-2,2),3,rand(-2,2),.45,.024,7,2,.4,0,9);
+    },
     fall(x, y, z) {
       const floor = collision.raycast(x,y+.35,z,0,-1,0,3);
       if (floor && floor.ny > .8) decal(3,x,y+.35-floor.t,z,floor.nx,floor.ny,floor.nz,.95);

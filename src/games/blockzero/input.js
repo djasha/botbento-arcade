@@ -35,7 +35,18 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   const off = [], held = new Map(), down = Object.create(null), fingers = new Map();
   const cmd = { moveX: 0, moveZ: 0, look: [0, 0], buttons: 0, slot: -1, streak: -1 };
   let device = win.matchMedia?.("(pointer: coarse)").matches ? "touch" : "kbm", since = -Infinity;
-  let toggled = 0, toggleMask = 0;
+  let toggled = 0, toggleMask = 0, vehicle=0, mode="";
+  function context(v,seat) {
+    const next=!v?"":seat===0?v.kind:seat>0?"rider":"board";
+    if (next===mode) return;
+    mode=next; toggled=0;
+    if (!root) return;
+    root.dataset.ride=mode;
+    const driver=mode==="rover" || mode==="heli";
+    const labels={melee:!mode?"Melee":mode==="board"?"Board":"Exit",ability:seat>=0?"Seat":"Skill",
+      jump:driver?v.air?"Up":"Drift":"Jump",crouch:driver?v.air?"Down":"Boost":"Slide"};
+    for (const action in labels) root.querySelector('[data-action='+action+']').textContent=labels[action];
+  }
   let keys, reverse, dx = 0, dy = 0, tx = 0, tz = 0, taps = 0, slot = -1, gun = 0, streak = -1;
   let padId, pad, family = "pad", mask = 0, stick, drag, root, ring, nub, blurred = false, disposed = false;
   const locked = () => doc.pointerLockElement === element;
@@ -56,7 +67,17 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   function select(i) { if (i!==gun) lastGun=gun; slot = gun = i; }
   function press(source, action, state) {
     if (state) {
-      if (!action || held.has(source)) return;
+      if (held.has(source)) return;
+      const seated=mode && mode!=="board";
+      let request=0;
+      if (mode && (source==="KeyF" || source===2 || action==="melee" && String(source).startsWith("touch"))) request=1;
+      else if (seated && /^Digit[1-4]$/.test(source)) request=+source[5]+2;
+      else if (seated && source==="KeyC" && mode==="heli") action="crouch";
+      else if (seated && (source==="KeyC" || source==="Tab" || source===8 || action==="ability")) request=2;
+      else if (seated && source===13) action="reload";
+      if (request) { vehicle=request; action="seat"; }
+      if (!action) return;
+      if (action==="crouch" && mode==="rover" && String(source).startsWith("touch")) action="sprint";
       held.set(source, action); down[action] = (down[action] || 0) + 1;
       if (down[action] > 1) return;
       if (toggleMask & bits[action]) toggled ^= bits[action];
@@ -78,6 +99,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     for (const source of held.keys()) press(source, null, false);
     fingers.clear(); stick = drag = undefined;
     if (ring) ring.hidden = true;
+    vehicle=0;
     dx = dy = tx = tz = taps = mask = toggled = 0; slot = streak = -1;
   }
   function configure(next) {
@@ -94,7 +116,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   }
   function keyboard(e) {
     const isDown = e.type === "keydown", action = reverse[e.code];
-    if (!action && !held.has(e.code)) return;
+    if (!action && !held.has(e.code) && !(mode && e.code==="KeyF")) return;
     if (isDown && (e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.metaKey || e.altKey)) return;
     e.preventDefault();
     if (e.repeat || blurred) return;
@@ -148,6 +170,8 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
 .bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
 .bz-touch button[data-action]:active,.bz-touch b{background:#ed9942aa}
 [data-live=paused] .bz-touch,.bz-touch:has(~.hud .results:not([hidden])),.hud:has(.results:not([hidden]))~.bz-touch{display:none}
+.bz-touch:is([data-ride=rover],[data-ride=heli]) button:is([data-action=fire],[data-action=ads],[data-action=frag],[data-action=utility],[data-action=swap],[data-action=reload]){display:none}
+.bz-touch[data-ride]:not([data-ride=""]) button[data-action=melee]{color:#4fe9da;border-color:currentColor}
 .bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
 .bz-touch b{inset:29%}
 </style><i hidden><b></b></i>`;
@@ -209,6 +233,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   }
   configure(settings);
   function sample(dt, view = empty) {
+    context(view.vehicle,view.seat);
     if (slot<0 && view.slot>=0 && view.slot<=2 && view.slot!==gun) {
       lastGun=gun; gun=view.slot;
     }
@@ -251,8 +276,10 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     }
     cmd.buttons = taps | toggled;
     for (const action in bits) if (down[action] && !(toggleMask & bits[action])) cmd.buttons |= bits[action];
-    if ((settings.autoSprint ?? (device === "touch")) && cmd.moveZ > .65) cmd.buttons |= bits.sprint;
+    if (mode==="heli") cmd.buttons=(cmd.buttons&~bits.crouch)|(down.crouch?bits.crouch:0);
+    if (view.seat!==0 && (settings.autoSprint ?? (device === "touch")) && cmd.moveZ > .65) cmd.buttons |= bits.sprint;
     if (!blurred && !doc.hidden && device === "touch" && settings.autoFire && view.target && Math.hypot(view.target.yaw, view.target.pitch) < .025) cmd.buttons |= bits.fire;
+    cmd.vehicle=vehicle; vehicle=0;
     cmd.slot = slot; cmd.streak = streak;
     dx = dy = taps = 0; slot = streak = -1;
     return cmd;

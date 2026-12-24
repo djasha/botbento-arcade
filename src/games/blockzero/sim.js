@@ -1,6 +1,7 @@
 // Deterministic match simulation. One 1/120 s tick moves every combatant, fires
 // weapons, resolves hits and runs the mode rules. Shared by live play, replays,
 // bots and tests. No DOM, no Three.js, no wall clock, seeded randomness only.
+import { createFleet } from "./vehicles.js";
 import { BURST, flyRound, round } from "./ballistics.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
@@ -71,11 +72,12 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     const b = cmd.buttons, s = p.guns[p.gun].stats, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), fx = -sn, fz = -cs, rx = cs, rz = -sn, down = Boolean(b & BTN.crouch), pressed = down && !p.down;
     p.down = down;
     const busy = p.firing > 0 || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.knife && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0;
-    const wantSprint = b & BTN.sprint && mz > 0.35 && !wantAds && !busy && !(b & BTN.fire) && !p.crouch;
+    const wantSprint = !p.ride && b & BTN.sprint && mz > 0.35 && !wantAds && !busy && !(b & BTN.fire) && !p.crouch;
     p.sprint = clamp(p.sprint + (wantSprint ? dt / 0.16 : -dt / Math.max(0.05, s.sprintOut)), 0, 1);
     // The gun comes up while the sprint winds down, so aiming never waits for it.
     if (!wantSprint && p.sprint > 0 && b & BTN.fire) p.wait = Math.max(p.wait, p.sprint * s.sprintOut * 0.7);
     p.ads = clamp(p.ads + (wantAds ? dt / s.ads * (1 - p.sprint * 0.55) : -dt / (s.ads * 0.75)), 0, 1);
+    if (p.ride) return;
     if (p.networkMotion) {
       const grounded=p.grounded, vy=p.vy, sliding=p.slide;
       p.networkMotion(p,dt);
@@ -132,7 +134,9 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
       p.vy = JUMP; p.grounded = false; p.slide = 0; p.leap = 0; p.air = COYOTE; emit("jump", { id: p.id }); }
     p.hop = Boolean(b & BTN.jump);
     p.vy -= GRAVITY * dt;
+    if (p.eject) p.vy=Math.max(-8,p.vy);
     const ox = p.x, oz = p.z; col.move(p, dt);
+    if (p.grounded) p.eject=false;
     const gone = Math.hypot(p.x - ox, p.z - oz); p.speed = gone / dt;
     if (p.landed > 1.5) { emit("land", { id: p.id, force: p.landed }); if (p.landed > 11) fall(p, Math.round((p.landed - 11) * 12)); }
     stride(p,gone,l);
@@ -164,6 +168,15 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   };
   const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
 
+  const fleet=state.fleet=createFleet(manifest.id,()=>col,list,{
+    solo:!rules.teams, friendly:terms.friendlyFire,
+    hit:passive?null:(v,p,damage)=>emit("armor",{id:p.id,damage,how:"vehicle"}),
+    explode(v,p) {
+      emit("explode",{x:v.x,y:v.y+1,z:v.z,owner:p.id,kind:"vehicle"});
+      blast(p.id,v.x,v.y+1,v.z,ORBITAL,"vehicle");
+    },
+  });
+  state.vehicles=fleet.list;
   const battle = br && !online && createBattle(mode,list,terms.squadSize,state.seconds,1/TICK,Math.hypot(...manifest.size)/2,{
     local:true, spawn, gas:(p,hp)=>hurt(p,p,hp,"gas"),
     cut:(p,seconds)=>emit("redeployCut",{id:p.id,seconds}),
@@ -215,6 +228,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   const pools = { alpha: manifest.spawns.alpha, bravo: manifest.spawns.bravo, ffa: manifest.spawns.ffa }, heat = [], used = new Map();
   function danger(s, p) {
     let v = 0; const [x, y, z] = s;
+    if (fleet.occupied(x,y,z)) return 1e6;
     for (const e of list) {
       if (!e.alive || e === p) continue;
       const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
@@ -256,12 +270,13 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       // A dispersed, deterministic starting point per squad. Subsequent
       // drops search the reachable navmesh around a living teammate.
       const nodes=nav.nodes, lead=anchor??nodes[(p.team*137+base)%nodes.length];
-      const n=landing(nodes,list,state.ring,lead)??lead;
+      const n=landing(nodes,list,state.ring,lead,null,fleet)??lead;
       s=[n.x,n.y,n.z];
     } else {
       s=online && br ? pools.ffa[0] : spawnPoint(p);
       used.set(s,state.time);
     }
+    fleet.detach(p); p.eject=false;
     if (p.nextLoadout) { arm(p,p.nextLoadout); p.nextLoadout=null; }
     Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: br ? Math.atan2(s[0],s[2]) : facing(s), redeployAt:0, eliminated:false, pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
       gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, down: false, hop: false, speed: 0, bumped: false, noise: 0, killer: null, firing: 0 });
@@ -280,6 +295,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const dead = victim.hp <= 0;
     emit("hit", { id: attacker.id, target: victim.id, damage: amount, zone, dead, how, x: at?.x ?? victim.x, y: at?.y ?? victim.y + 1.2, z: at?.z ?? victim.z, fx: attacker.x, fz: attacker.z });
     if (!dead) return;
+    fleet.detach(victim);
     victim.hp = 0; victim.alive = false; victim.deaths++; victim.respawn = custom?.respawn ?? 3.4; victim.streak = 0; victim.killer = attacker.id; victim.ads = 0; victim.slide = 0;
     heat.push({ x: victim.x, z: victim.z, t: state.time, team: victim.team }); if (heat.length > 16) heat.shift();
     const self = attacker === victim, head = zone === "head", revenge = attacker.rival === victim.id;
@@ -314,13 +330,15 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function trace(p, ox, oy, oz, dx, dy, dz, max = 160) {
     const wall = col.raycast(ox, oy, oz, dx, dy, dz, max), end = wall ? wall.t : max;
     const result = { t: end, wall: Boolean(wall), nx: wall?.nx ?? 0, ny: wall?.ny ?? 0, nz: wall?.nz ?? 0, mat: wall?.mat ?? 0, target: null, zone: null, mannequin: -1, ally: null };
+    const hull=fleet.trace(p.ride,ox,oy,oz,dx,dy,dz,end,p.viewFrame);
+    if (hull) Object.assign(result,{t:hull.t,wall:true,mat:2,nx:-dx,ny:-dy,nz:-dz,vehicle:hull.struck,zone:"upper"});
     let near = Infinity;
     for (const e of list) {
-      if (!e.alive || e === p) continue;
+      if (!e.alive || e === p || e.ride) continue;
       // Rounds pass through teammates, but the teammate notices.
       if (!terms.friendlyFire && !enemies(p, e)) { const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t); if (h && h.t < near) { near = h.t; result.ally = e; } continue; }
       const h = bodyHit(e, ox, oy, oz, dx, dy, dz, result.t);
-      if (h && h.t < result.t) { result.t = h.t; result.target = e; result.zone = h.zone; result.wall = false; result.mannequin = -1; }
+      if (h && h.t < result.t) { result.t = h.t; result.target = e; result.vehicle=null; result.zone = h.zone; result.wall = false; result.mannequin = -1; }
     }
     for (let i = 0; i < mannequins.length; i++) {
       const m = mannequins[i]; if ((m.x - ox) ** 2 + (m.z - oz) ** 2 > (result.t + 1) ** 2) continue;
@@ -363,14 +381,15 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       const h = trace(p, ox, oy, oz, dx, dy, dz), x = ox + dx * h.t, y = oy + dy * h.t, z = oz + dz * h.t;
       rays.push({ x, y, z, nx: h.nx, ny: h.ny, nz: h.nz, mat: h.mat, kind: h.target ? "body" : h.mannequin >= 0 ? "mannequin" : h.wall ? "wall" : "sky", dx, dy, dz });
       if (h.ally) friendly(p, h.ally);
-      if (h.target) {
-        const dmg = damageAt(s, h.zone, h.t), old = pile.get(h.target);
-        if (old) { old.dmg += dmg; if (dmg > old.top) { old.top = dmg; old.zone = h.zone; } } else pile.set(h.target, { dmg, top: dmg, zone: h.zone, x, y, z });
+      const target=h.target??h.vehicle;
+      if (target) {
+        const dmg = damageAt(s, h.zone, h.t), old = pile.get(target);
+        if (old) { old.dmg += dmg; if (dmg > old.top) { old.top = dmg; old.zone = h.zone; } } else pile.set(target, { dmg, top: dmg, zone: h.zone, x, y, z });
       } else if (h.mannequin >= 0) hitMannequin(p, h.mannequin, h.zone, x, y, z);
     }
     back?.();
     emit("fire", { id: p.id, weapon: g.id, quiet: s.quiet, ox, oy, oz, rays, shot: p.shot, ads: p.ads, mag: g.mag });
-    if (!passive) for (const [t, o] of pile) hurt(t, p, Math.round(o.dmg), g.id, o.zone, o);
+    if (!passive) for (const [t, o] of pile) if (t.seats) fleet.damage(t,p,o.dmg); else hurt(t, p, Math.round(o.dmg), g.id, o.zone, o);
     const [kp, ky] = kick(s, p.shot, p.ads); p.kp += kp * Math.PI / 180; p.ky += ky * Math.PI / 180;
     p.shot++; p.idle = 0; p.firing = 0.12; p.bloom = Math.min(3, p.bloom + s.bloom); p.noise = s.quiet ? 0.25 : 1.6;
     if (!s.quiet) p.ping = 1.6;
@@ -380,7 +399,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   /** A launched round leaves along the sight line and flies as a projectile. */
   function launch(p, g, a) {
     const l = g.stats.launcher;
-    const f = { ...round(g.id, l, a.x, a.y, a.z, a.dx, a.dy, a.dz), id: state.tick * 128 + p.id, owner: p.id };
+    const f = { ...round(g.id, l, a.x, a.y, a.z, a.dx, a.dy, a.dz), hull:p.ride, id: state.tick * 128 + p.id, owner: p.id };
     frags.push(f); emit("launch", { id: p.id, kind: g.id, frag: [f.x, f.y, f.z, f.vx, f.vy, f.vz] });
   }
 
@@ -491,7 +510,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   const move = createMover(world, { emit, fall: (p, damage) => hurt(p, p, damage, "fall") });
   // Combatants never share a spot. The push is split between both of them.
   function push(p,x,z) {
-    if (p.driven || p.mantle>0) return;
+    if (p.driven || p.ride || p.mantle>0) return;
     const r=col.shift(p,x,z,.36,p.grounded?.46:.3);
     if (r) { p.x=r.x; p.z=r.z; }
   }
@@ -537,6 +556,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (how === "orbital" && col.ceiling(e.x, e.y + e.height, e.z, 0.1) < 12) continue;
       hurt(e, p, Math.round(blastAt(spec, d) * (e === p ? 0.6 : 1)), how, "upper");
     }
+    if (!passive) fleet.splash(p,x,y,z,radius,spec.damage,struck);
     mannequins.forEach((m, i) => { if (m.head && (m.x - x) ** 2 + (m.z - z) ** 2 < 14 && Math.abs(m.y - y) < 2.5) { m.head = false; emit("mannequin", { index: i, id: owner, x: m.x, y: m.y + 1.6, z: m.z, fx: x, fz: z }); } });
   }
   const solid = (x, y, z, dx, dy, dz, reach) => col.raycast(x, y, z, dx, dy, dz, reach, true);
@@ -545,9 +565,10 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const p = byId(f.owner);
     // Online the server alone decides who was hit; its burst ends the round here.
     const hit = flyRound(f, dt, solid, passive || !p ? null : (x, y, z, dx, dy, dz, reach) => {
-      let best = null;
+      let best = fleet.trace(f.hull,x,y,z,dx,dy,dz,reach);
+      if (best) reach=best.t;
       for (const e of list) {
-        if (!e.alive || e === p || !terms.friendlyFire && !enemies(p, e)) continue;
+        if (!e.alive || e === p || e.ride || !terms.friendlyFire && !enemies(p, e)) continue;
         const b = bodyHit(e, x, y, z, dx, dy, dz, reach); if (b && b.t < reach) { reach = b.t; best = { t: b.t, struck: e, zone: b.zone }; }
       }
       return best;
@@ -560,7 +581,8 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function detonate(f, struck, zone) {
     const p = byId(f.owner), { x, y, z, spec } = f; emit("explode", { x, y, z, owner: f.owner, kind: f.kind });
     // A headshots-only match still pays out for a round to the helmet.
-    if (struck && p) hurt(struck, p, spec.direct, f.kind, terms.headshots && zone === "head" ? "head" : "upper", { x, y, z });
+    if (struck?.seats) fleet.damage(struck,p,spec.direct);
+    else if (struck && p) hurt(struck, p, spec.direct, f.kind, terms.headshots && zone === "head" ? "head" : "upper", { x, y, z });
     blast(f.owner, x, y, z, spec, f.kind, struck);
   }
   function projectiles(dt) {
@@ -635,6 +657,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     if (state.finished) return state;
     const dt = TICK; state.tick++; state.time = state.tick * TICK;
     if (battle) battle.clock(state.tick);
+    fleet.tick(dt,online);
     for (const p of list) if (!p.remote && live(p, dt) && !p.driven) act(p, commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle), dt);
     if (!online) separate(); projectiles(dt); if (!online) { objective(dt); judge(); }
     return state;
@@ -655,11 +678,20 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function act(p, cmd, dt = TICK) {
     if (cmd !== idle) { p.yaw = wrap(cmd.yaw); p.pitch = clamp(cmd.pitch, -1.5, 1.5); }
     while (clouds[0]?.end<=state.time) clouds.shift();
+    if (!online && cmd.vehicle) fleet.request(p,cmd.vehicle);
+    if (p.ride && p.seat===0) {
+      if (!online) fleet.drive(p.ride,cmd,dt);
+      weapons(p,idle,dt);
+      return;
+    }
     if (terms.abilities && cmd.streak >= 0) useStreak(p, cmd.streak);
-    move(p, cmd, dt); if (p.alive) weapons(p, cmd, dt);
+    move(p, cmd, dt);
+    if (!online && fleet.list.length) fleet.separate(p);
+    if (p.alive) weapons(p, cmd, dt);
   }
   /** Hands a combatant to a person (moved only by act) or to a bot. */
   function control(p, human) {
+    if (!human) fleet.exit(p,true);
     p.driven = human; p.bot = !human; p.brain = human ? null : createBrain(p, state, world, skill, rng);
   }
   for (const p of list) spawn(p);

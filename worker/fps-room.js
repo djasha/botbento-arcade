@@ -1,3 +1,4 @@
+import { avoid, createFleet } from "../src/games/blockzero/vehicles.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "../src/games/blockzero/movement.js";
 import { createBattle, squadOf, squadmate, landing, WIPE_XP } from "../src/games/blockzero/battle.js";
 import { createCollision, playableSpawns } from "../src/games/blockzero/collision.js";
@@ -318,9 +319,17 @@ function navigation(map) {
     }
     return best;
   }
+  // Reserve parked hulls in the cached objective field. Keep the underlying
+  // nodes available for navigation if a vehicle later leaves the pad.
+  const parking=createFleet(map.id);
+  for (const n of connected) n.pad=parking.occupied(n.x,n.y,n.z,null,.65);
   const paths=[...map.hardpoints,[0,0,0]].map(([x,y,z])=>{
     const root=nearest({x,y,z}), path=[], q=[root];
     path[root.id]=root;
+    for (let i=0;i<q.length;i++) for (const n of q[i].links) {
+      if (!path[n.id] && !n.pad) { path[n.id]=q[i]; q.push(n); }
+    }
+    // Fill from the perimeter inward so anyone on a vacated pad can leave.
     for (let i=0;i<q.length;i++) for (const n of q[i].links) {
       if (!path[n.id]) { path[n.id]=q[i]; q.push(n); }
     }
@@ -349,10 +358,10 @@ function makePlayer(id,team,bot) {
 }
 function savePosition(p,t) {
   const h=p.history, i=t%HISTORY*5;
-  h[i]=p.x; h[i+1]=p.y; h[i+2]=p.z; h[i+3]=+!!p.crouch; h[i+4]=+(p.hp>0);
+  h[i]=p.x; h[i+1]=p.y; h[i+2]=p.z; h[i+3]=+!!p.crouch; h[i+4]=+(p.hp>0 && !p.ride);
 }
 function snapshotBuffer() {
-  const data=new ArrayBuffer(HEADER_BYTES+100*ENTITY_BYTES+wire.RING_BYTES);
+  const data=new ArrayBuffer(HEADER_BYTES+100*ENTITY_BYTES+wire.RING_BYTES+4*wire.VEHICLE_BYTES);
   return {view:new DataView(data),bytes:new Uint8Array(data)};
 }
 function token() { return crypto.randomUUID().replaceAll("-",""); }
@@ -495,6 +504,22 @@ export class FpsRoom {
     this.events=[10,22,30,34].map(n=>new DataView(new ArrayBuffer(n)));
     this.eventData={}; this.botRay={};
     this.players.length=0; this.sessions.clear(); this.idleSince=null;
+    this.fleet=createFleet(this.map.id,()=>playerHull(this.map),this.players,{
+      solo:this.solo, friendly:this.terms.friendlyFire,
+      hit:(v,p,n)=>this.event(E.ARMOR,p.id,v.id,n),
+      explode:(v,p)=>{
+        const at={x:v.x,y:v.y+1,z:v.z};
+        this.event(E.FRAG_EXPLODE,p.id,wire.BLAST.vehicle,0,0,at);
+        for (const q of this.players) {
+          if (!q.hp || !this.solo && !this.terms.friendlyFire && p!==q && p.team===q.team) continue;
+          const d=Math.hypot(q.x-v.x,q.y-v.y,q.z-v.z);
+          if (d<5.6 && visible(this.map,at,q,null,at.y))
+            this.damage(p,q,Math.min(190,(5.6-d)*65)*(q===p?.6:1),Z.TORSO,wire.blastSeq(wire.BLAST.vehicle));
+        }
+        this.fleet.splash(p,v.x,at.y,v.z,5.6,190);
+      },
+    });
+    this.vehicles=this.fleet.list;
     this.fill();
   }
   fetch(request) {
@@ -548,6 +573,7 @@ export class FpsRoom {
     for (const other of this.clients.values()) other.muted.delete(c.voiceId);
     if (c.player && c.player.socket===socket) {
       const p=c.player;
+      if (p.ride) this.fleet.exit(p,true);
       p.socket=null; p.until=this.now()+(leave?0:GRACE);
       p.input.moveX=p.input.moveZ=p.input.buttons=0;
       p.pendingButtons=0;
@@ -631,12 +657,13 @@ export class FpsRoom {
     const spawns=this.map.teams?.[p.team]??this.map.spawns;
     if (this.br) {
       const ground=this.spawnGround, lead=anchor??ground[(p.team*137)%ground.length];
-      const node=landing(anchor?this.landings:ground,this.players,this.ring,lead,this.covers)??lead;
+      const node=landing(anchor?this.landings:ground,this.players,this.ring,lead,this.covers,this.fleet)??lead;
       p.x=node.x; p.z=node.z; p.y=anchor?node.y:9+(p.id%5);
     } else {
       let best=-1, index=0;
       for (let j=0;j<spawns.length;j++) {
         const [x,y,z]=spawns[j];
+        if (this.fleet.occupied(x,y,z)) continue;
         if (this.covers.some(({box})=>overlaps(box,x,z) && y<box[4] && y+1.8>box[1])) continue;
         if (!this.map.teams && p.team && (p.team===1?z>0:z<0)) continue;
         let dist=Infinity;
@@ -648,13 +675,14 @@ export class FpsRoom {
         for (const node of this.spawnGround) {
           const side=this.map.across?node.x:node.z;
           if (p.team && (p.team===1?side>0:side<0)) continue;
-          if (this.covers.some(({box})=>overlaps(box,node.x,node.z))) continue;
+          if (this.fleet.occupied(node.x,node.y,node.z) || this.covers.some(({box})=>overlaps(box,node.x,node.z))) continue;
           if (this.players.some(q=>q!==p && q.hp && distance2(q,node)<2)) continue;
           p.x=node.x; p.y=node.y; p.z=node.z; break;
         }
       }
     }
     p.input.moveX=p.input.moveZ=p.input.buttons=p.pendingButtons=0;
+    p.eject=false; p.vehicle=0;
     p.spawnX=p.x; p.spawnZ=p.z; p.spawnY=p.y; p.engaged=false; p.rounds=0;
     p.hp=this.terms.health; p.stimEnd=0; p.stim=false; p.crouch=false; p.grace=p.buffer=p.slide=p.slideCooldown=p.vx=p.vy=p.vz=p.previousButtons=0;
     p.ledger.fill(0); p.respawn=p.redeployAt=0; p.eliminated=false;
@@ -950,6 +978,7 @@ export class FpsRoom {
     if (msg.type===wire.MSG_C2S_INPUT && msg.seq>p.seq) {
       p.seq=msg.seq; p.lastInput=this.serverTick;
       p.yaw=msg.yaw; p.pitch=msg.pitch;
+      if (msg.vehicle) p.vehicle=msg.vehicle;
       if (msg.buttons&B.frag && !(p.input.buttons&B.frag)) p.utility=msg.utility??wire.UTILITY.frag;
       p.pendingButtons|=msg.buttons & ~p.input.buttons;
       p.input.moveX=msg.moveX; p.input.moveZ=msg.moveZ; p.input.buttons=msg.buttons;
@@ -969,6 +998,7 @@ export class FpsRoom {
     if (p && p!==q) q.ledger[p.id]=this.serverTick+1;
     if (p) this.event(head?E.HEADSHOT:E.HIT_CONFIRM,p.id,q.id,hp,seq,null,zone);
     if (q.hp) return;
+    this.fleet.detach(q);
     const listener=this.br && this.clients.get(q.socket);
     // Revoke live senders now. On the elimination snapshot the controller
     // releases its mic and can rejoin with listener permissions only.
@@ -1017,10 +1047,10 @@ export class FpsRoom {
   }
   shoot(p,s) {
     const t=this.serverTick;
-    if (this.ended || p.away || !p.hp || p.weapon!==s.weaponSlot || t<p.nextShot || p.reloadEnd) return false;
+    if (p.ride && !p.seat || this.ended || p.away || !p.hp || p.weapon!==s.weaponSlot || t<p.nextShot || p.reloadEnd) return false;
     const y=p.y+(p.crouch?1.1:1.62);
     // Authoritative muzzle prevents peeking through thin cover with a forged origin.
-    if ((s.ox-p.x)**2+(s.oy-y)**2+(s.oz-p.z)**2>.8**2) return false;
+    if ((s.ox-p.x)**2+(s.oy-y)**2+(s.oz-p.z)**2>(p.ride?8:.8)**2) return false;
     const w=p.weapon===4?p.sidearm:p.stats;
     if (p.weapon===wire.KNIFE) { this.melee(p); return true; }
     if (!(p.weapon===4?p.pistol:p.mag)) { this.reload(p); return false; }
@@ -1033,7 +1063,7 @@ export class FpsRoom {
     if (!w.suppressed) p.radar=t+HZ*2;
     if (w.launcher) {
       const g=round("gl40",w.launcher,p.x,y,p.z,s.dx,s.dy,s.dz);
-      g.owner=p; g.scale=1+p.tier*.08; this.rounds.push(g);
+      g.hull=p.ride; g.owner=p; g.scale=1+p.tier*.08; this.rounds.push(g);
       this.event(E.PROJECTILE,p.id,wire.BLAST.gl40,Math.round(g.fuse*HZ),s.seq,g);
       return true;
     }
@@ -1048,8 +1078,10 @@ export class FpsRoom {
       const length=Math.sqrt(dx*dx+dy*dy+dz*dz);
       dx/=length; dy/=length; dz/=length;
       let limit=wallDistance(this.map,p.x,y,p.z,dx,dy,dz,180), target, zone;
+      const hull=this.fleet.trace(p.ride,p.x,y,p.z,dx,dy,dz,limit,rewind<t?rewind:null);
+      if (hull) limit=hull.t;
       for (const q of this.players) {
-        if (p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team) || rewind<q.life) continue;
+        if (q.ride || p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team) || rewind<q.life) continue;
         const h=q.history;
         if (!h[i+4]) continue;
         const d=hitDistance(p.x-h[i],y-h[i+1],p.z-h[i+2],dx,dy,dz,h[i+3],this.hit);
@@ -1057,7 +1089,7 @@ export class FpsRoom {
       }
       if (target) {
         this.damage(p,target,weaponDamage(w,zone,limit)*(1+p.tier*.08),zone,s.seq);
-      }
+      } else if (hull) this.fleet.damage(hull.struck,p,weaponDamage(w,Z.TORSO,limit)*(1+p.tier*.08));
     }
     return true;
   }
@@ -1066,13 +1098,21 @@ export class FpsRoom {
     const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
     const d=Math.max(0,wallDistance(this.map,p.x,p.y+1,p.z,dx,0,dz,10)-.2);
     const g={owner:p,utility,cluster,x:p.x+dx*d,y:p.y+.5,z:p.z+dz*d,tick:this.serverTick+78};
+    if (p.ride) {
+      // Keep the room's grenade arc, projecting the landing point down from a door seat.
+      const hull=playerHull(this.map), drop=Math.max(0,-Math.tan(p.pitch));
+      const hit=hull.raycast(p.x,p.y+1,p.z,dx,-drop,dz,d,true);
+      const range=hit?Math.max(0,hit.t-.1):d;
+      g.x=p.x+dx*range; g.z=p.z+dz*range;
+      g.y=Math.max(0,hull.ground(g.x,p.y+1,g.z,.1,.1,false))+.1;
+    }
     this.frags.push(g);
     // Everybody sees where it lies, so everybody can run from it.
     this.event(E.PROJECTILE,p.id,utility||0,78,p.seq,g);
   }
   ability(p) {
     const t=this.serverTick, id=p.operatorId;
-    if (!this.terms.abilities || !p.hp || p.away || this.ended || t<p.abilityReady) return false;
+    if (p.ride || !this.terms.abilities || !p.hp || p.away || this.ended || t<p.abilityReady) return false;
     const {cooldown,duration,variant=id}=wire.OPERATORS[id];
     const event={type:wire.MSG_S2C_EVENT,event:E.ABILITY_EVENT,actor:p.id,operatorId:id,
       x:p.x,y:p.y,z:p.z,yaw:p.yaw,seq:t,duration};
@@ -1095,7 +1135,7 @@ export class FpsRoom {
         event.yaw=Math.round(p.yaw/(Math.PI/2))*Math.PI/2;
         event.x-=Math.sin(event.yaw)*2; event.z-=Math.cos(event.yaw)*2;
         const b=coverBox(event);
-        if (Math.abs(event.x)+(b[3]-b[0])/2>this.map.width/2 ||
+        if (this.fleet.occupied(event.x,event.y,event.z,null,1.5) || Math.abs(event.x)+(b[3]-b[0])/2>this.map.width/2 ||
             Math.abs(event.z)+(b[5]-b[2])/2>this.map.depth/2 ||
             this.map.boxes.some(a=>a[3]>b[0] && a[0]<b[3] && a[4]>b[1] && a[1]<b[4] && a[5]>b[2] && a[2]<b[5]) ||
             this.players.some(q=>q.hp && q.y<b[4] && q.y+1.8>b[1] && overlaps(b,q.x,q.z))) return false;
@@ -1170,6 +1210,7 @@ export class FpsRoom {
         continue;
       }
       this.event(E.FRAG_EXPLODE,p.id,0,0,0,g);
+      this.fleet.splash(p,g.x,g.y,g.z,g.shard?3.5:6.4,g.shard?55:145);
       if (g.cluster) {
         for (let i=0;i<4;i++) {
           const dx=Math.sin(i*Math.PI/2), dz=Math.cos(i*Math.PI/2);
@@ -1204,9 +1245,10 @@ export class FpsRoom {
       for (let n=Math.round(1/(HZ*STEP));n>0 && !hit;n--) {
         g.fuse-=STEP;
         const step=flyRound(g,STEP,this.solid,(x,y,z,dx,dy,dz,reach)=>{
-          let best=null;
+          let best=this.fleet.trace(g.hull,x,y,z,dx,dy,dz,reach);
+          if (best) reach=best.t;
           for (const q of this.players) {
-            if (p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team)) continue;
+            if (q.ride || p===q || q.away || !q.hp || (!this.solo && !this.terms.friendlyFire && p.team===q.team)) continue;
             const d=hitDistance(x-q.x,y-q.y,z-q.z,dx,dy,dz,q.crouch,this.hit);
             if (d<reach) { reach=d; best={t:d,struck:q,zone:this.hit.zone}; }
           }
@@ -1219,7 +1261,9 @@ export class FpsRoom {
       this.rounds.splice(i,1);
       this.event(E.FRAG_EXPLODE,p.id,wire.BLAST.gl40,0,0,g);
       const seq=wire.blastSeq(wire.BLAST.gl40), {spec,scale}=g;
-      if (hit.struck) this.damage(p,hit.struck,spec.direct*scale,this.terms.headshots && hit.zone===Z.HEAD?Z.HEAD:Z.TORSO,seq);
+      this.fleet.splash(p,g.x,g.y,g.z,spec.radius,spec.damage*scale,hit.struck);
+      if (hit.struck?.seats) this.fleet.damage(hit.struck,p,spec.direct*scale);
+      else if (hit.struck) this.damage(p,hit.struck,spec.direct*scale,this.terms.headshots && hit.zone===Z.HEAD?Z.HEAD:Z.TORSO,seq);
       for (const q of this.players) {
         if (!q.hp || q===hit.struck || (!this.solo && !this.terms.friendlyFire && p.team===q.team && p!==q)) continue;
         const d=Math.hypot(g.x-q.x,g.y-q.y-.9,g.z-q.z);
@@ -1258,7 +1302,7 @@ export class FpsRoom {
     if (this.br && !gas && !q && p.role==="Anchor") dx=dz=0;
     input.buttons=B.sprint;
     if (q?.hp && !q.away) {
-      const x=q.x-p.x,z=q.z-p.z,d=Math.sqrt(x*x+z*z)||1;
+      const aim=q.ride??q,x=aim.x-p.x,z=aim.z-p.z,d=Math.sqrt(x*x+z*z)||1;
       const strafe=Math.sin(t*.09+p.id);
       const range=p.weapon===wire.KNIFE?.8:p.role==="Rusher"?3:p.role==="Sniper"?18:p.role==="Anchor"?10:6;
       if (this.mode!=="hardpoint" && this.mode!=="domination" && !gas) {
@@ -1276,7 +1320,7 @@ export class FpsRoom {
         p.grenade--; this.throwGrenade(p,p.id%2?wire.UTILITY.flash:wire.UTILITY.smoke);
       }
       const high=this.terms.headshots || (p.id+t)%100<this.skill.head*100;
-      const dy=q.y+(high?(q.crouch?1.04:1.64):(q.crouch?.75:1.21))-p.y-(p.crouch?1.1:1.62);
+      const dy=aim.y+(q.ride?1:high?(q.crouch?1.04:1.64):(q.crouch?.75:1.21))-p.y-(p.crouch?1.1:1.62);
       p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(dy,d);
       if (t>=p.react && t>=p.nextShot && !p.reloadEnd && visible(this.map,p,q,this.smokes)) {
         const s=this.botRay, spread=(p.role==="Sniper"?1.1:2.55)*this.skill.error*p.stats.spread;
@@ -1287,6 +1331,7 @@ export class FpsRoom {
         if (this.shoot(p,s) && ++p.rounds>=this.skill.burst) { p.rounds=0; p.react=t+Math.ceil(this.skill.rest*HZ); }
       }
     } else { p.yaw=Math.atan2(-dx,-dz); p.pitch=0; }
+    if (this.vehicles.length && this.fleet.occupied(p.x+dx,p.y,p.z+dz)) [dx,dz]=avoid(this.vehicles,p,dx,dz);
     input.moveX=dx; input.moveZ=dz;
   }
   objectives() {
@@ -1466,6 +1511,7 @@ export class FpsRoom {
       wire.writeHeader(packet.view,this,p?.ackSeq||0,count);
       let size=HEADER_BYTES+count*ENTITY_BYTES;
       if (this.br) size+=wire.writeRing(packet.view,size,this.ring,p,t);
+      if (this.vehicles.length) size=wire.writeVehicles(packet.view,size,this.vehicles);
       // WebSocket.send copies the bytes synchronously. Views are cached by length.
       packet.frames??=[];
       this.send(c,packet.frames[size]??=packet.bytes.subarray(0,size));
@@ -1482,6 +1528,11 @@ export class FpsRoom {
     if (this.ended) {
       if (this.rotation && ++this.over>=BREAK_SECONDS*HZ) this.rotate();
       return;
+    }
+    this.fleet.tick(1/HZ);
+    // Consume each seat request once, before moving anyone or taking shots.
+    for (const p of this.players) if (p.vehicle) {
+      this.fleet.request(p,p.vehicle); p.vehicle=0;
     }
     // All bot shots observe the same completed physics tick.
     for (const p of this.players) if (p.hp && p.isBot) this.think(p);
@@ -1501,13 +1552,24 @@ export class FpsRoom {
         if (!p.isBot && t-p.lastInput>8) p.input.moveX=p.input.moveZ=p.input.buttons=0;
         const held=p.input.buttons;
         p.input.buttons|=p.pendingButtons&(B.jump|B.crouch);
-        this.actions(p);
-        movePlayer(p,p.input,this.map);
+        if (p.ride && !p.seat) {
+          // The directory protocol supplies world-space movement axes.
+          const c=Math.cos(p.yaw),s=Math.sin(p.yaw),{moveX:x,moveZ:z,buttons}=p.input;
+          this.fleet.drive(p.ride,{moveX:c*x-s*z,moveZ:-s*x-c*z,buttons},1/HZ);
+          p.pendingButtons=0;
+        } else {
+          this.actions(p);
+          if (!p.ride) {
+            movePlayer(p,p.input,this.map);
+            if (this.vehicles.length) this.fleet.separate(p);
+          }
+        }
         p.input.buttons=held; p.ackSeq=p.seq;
       }
       savePosition(p,t+1);
     }
     this.serverTick++;
+    this.fleet.record(this.serverTick);
     if (this.serverTick%(20*HZ)===1 || (this.br && this.serverTick===this.dropStart+20*HZ+1)) this.heartbeat();
     while (this.covers.length && this.covers[0].end<=this.serverTick) {
       const {box}=this.covers.shift();

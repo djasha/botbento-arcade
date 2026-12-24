@@ -57,7 +57,7 @@ export function blastAt({ radius, inner = 0, damage, edge }, distance) {
   return distance <= inner ? damage : damage - (damage - edge) * (distance - inner) / (radius - inner);
 }
 /** What a hit was dealt with: these get the amber marker instead of a zone. */
-export const EXPLOSIVE = new Set(["frag", "gl40", "orbital"]);
+export const EXPLOSIVE = new Set(["frag", "gl40", "orbital", "vehicle"]);
 export const MELEE = { damage: 60, back: 120, range: 2.15, time: 0.62, hit: 0.16, cone: 0.55 };
 
 // Gunsmith -----------------------------------------------------------------

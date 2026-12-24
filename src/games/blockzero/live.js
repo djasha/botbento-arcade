@@ -42,7 +42,7 @@ export function createLive(host) {
   const portraits = portraitCache();
   let medals, tools, browser, currentPreview, selectedTeam, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
-  let acc = 0, held = REST, latch = 0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
+  let acc = 0, held = REST, latch = 0, vehicle=0, slot = -1, streak = -1, fade = 0, beat = 0, killedBy = null, killedZone = null, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
   // Keep the display estimate separate from transient GPU/CPU stalls.
   const recent = new Float32Array(320);
@@ -170,7 +170,7 @@ export function createLive(host) {
     }
   }
   function close() { hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
-  function dropInput() { tools?.dispose(); tools=null; input?.dispose(); input = null; }
+  function dropInput() { sound?.engine?.(); vehicle=0; tools?.dispose(); tools=null; input?.dispose(); input = null; }
 
   // Match -------------------------------------------------------------------
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -368,10 +368,15 @@ export function createLive(host) {
 
   // Frame -------------------------------------------------------------------
   function sample(dt, p) {
+    hint.vehicle=p.ride??match.fleet.nearby(p); hint.seat=p.ride?p.seat:-1;
     const g = p.guns[p.gun].stats; hint.ads = p.ads; hint.scoped = g.scoped && p.ads > .6; hint.slot = slot>=0?slot:p.knife?2:p.gun; hint.target = input.device === "kbm" ? null : assistTarget(p);
-    held = input.sample(dt, hint); look.yaw = wrap(look.yaw + held.look[0]); look.pitch = clamp(look.pitch + held.look[1], -1.5, 1.5); latch |= held.buttons; if (held.slot >= 0) slot = held.slot; if (held.streak >= 0) streak = held.streak;
+    held = input.sample(dt, hint);
+    vehicle=held.vehicle||vehicle;
+    if (p.ride && !p.seat) { look.yaw=p.ride.yaw; look.pitch=0; }
+    look.yaw = wrap(look.yaw + held.look[0]); look.pitch = clamp(look.pitch + held.look[1], -1.5, 1.5); latch |= held.buttons; if (held.slot >= 0) slot = held.slot; if (held.streak >= 0) streak = held.streak;
   }
   function issue() {
+    command.vehicle=vehicle; vehicle=0;
     command.utility = ["frag", "flash", "smoke"][utility]; command.moveX = held.moveX; command.moveZ = held.moveZ; command.yaw = look.yaw; command.pitch = look.pitch; command.buttons = held.buttons | latch; command.slot = slot; command.streak = streak; latch = 0; slot = streak = -1; return command;
   }
   /** One tick of whichever match runs. Returns its events. */
@@ -396,7 +401,7 @@ export function createLive(host) {
     }
     const p = me(), playing = state === "match";
     if (playing && input && p?.alive && !net?.spectate && !tools?.busy) sample(dt,p);
-    else { held=REST; latch=0; slot=streak=-1; }
+    else { held=REST; latch=vehicle=0; slot=streak=-1; }
     // The last moment plays out in slow motion, then the board stays up.
     if (end) {
       settled+=dt;
@@ -419,6 +424,7 @@ export function createLive(host) {
       }
       if (n > 13) acc = 0;
     }
+    sound?.engine?.(playing && !end && p?.alive && p.ride);
     if (p?.alive && p.hp < 36 && playing) { if ((beat -= dt) <= 0) { beat = .55 + p.hp / 70; sound?.event({ type: "heartbeat" }); } } else beat = 0;
     let alive=0; for (const player of match.list) if (player.alive) alive++;
     theatre.map.population(alive); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = Math.min(1, fade * fade * .55); preview?.update(dt);

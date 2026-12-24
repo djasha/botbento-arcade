@@ -1,6 +1,7 @@
 // Everything a viewer sees of a match: map, operators, first-person gun, effects
 // and the camera. The simulation runs in ticks; the theatre draws between them.
 import * as THREE from "three";
+import { vehicleView } from "./vehicle-mesh.js";
 import { SLIDE_TIME } from "./movement.js";
 import { eyeOf, STAND, SLIDE, GRAVITY } from "./sim.js";
 import { FRAG, MELEE, WEAPONS } from "./weapons.js";
@@ -36,6 +37,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const ops = createOperators({ scene, pack, rig, camera, collision, capacity: 100, low: !high });
   const hands = createViewmodel({ pack, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
+  const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id);
   textureQuality(renderer,scene,hands.scene,...Object.values(pack??{}),...Object.values(art??{}));
   const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
   // Cascades already track moving casters. A baked sun needs a separate
@@ -76,7 +78,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     for (let i = 0; i < TIMERS.length; i++) { const k = TIMERS[i], old = q[BLEND.length + i], now = p[k]; o[k] = now > old ? now : old + (now - old) * alpha; }
     o.yaw = q[Y] + wrap(p.yaw - q[Y]) * alpha;
     const g = p.guns[p.gun];
-    o.alive = p.alive; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
+    o.alive = p.alive && !p.ride; o.grounded = p.grounded; o.crouch = p.crouch; o.shield = p.shield; o.team = p.team; o.hp = p.hp; o.look = looks[p.id] ?? p.look ?? o.look;
     if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
     o.camo = p.loadout?.camos?.[g.id]; o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
     o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
@@ -165,7 +167,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
         case "smoke": fx.smoke(e.x, e.y, e.z, e.duration ? e.duration * 1.04 : undefined); break;
         case "flash": fx.flashbang(e.x, e.y, e.z); jolt(e, 7); break;
         case "clink": fx.clink(e.x, e.y, e.z, e.nx, e.ny, e.nz, e.force); break;
-        case "explode": fx.explode(e.x, e.y, e.z, e.kind === "gl40" ? .84 : 1); jolt(e, e.kind === "gl40" ? 14 : 17); break;
+        case "explode": fx.explode(e.x, e.y, e.z, e.kind === "vehicle" ? 2 : e.kind === "gl40" ? .84 : 1); jolt(e, e.kind === "gl40" ? 14 : 17); break;
         case "orbital": fx.explode(e.x, e.y, e.z, 2.1, true); jolt(e, 26); break;
         case "land":
           e.mat = material(p.x,p.y,p.z);
@@ -213,6 +215,19 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     const wide = verticalFov(settings.fov ?? 90, camera.aspect), burst = spring.fov.to((slide * (2.6 + 2.1 * clamp(o.slide / SLIDE_TIME)) + o.sprint * 2.8 * (o.speed > 6 ? 1 : 0) + (p.overclock > 0 ? 3 : 0)) * motion, dt);
     camera.fov = (wide + burst * (1 - aim)) * (1 - (1 - s.adsFov) * aim);
   }
+  let following,heading,boom;
+  function chase(v,dt) {
+    if (following!==v) { heading=v.yaw; boom=20; following=v; }
+    heading+=wrap(v.yaw-heading)*(1-Math.exp(-dt*9));
+    const air=v.air, portrait=camera.aspect<1, back=(air?10:7.9)*(portrait?1.32:1), rise=air?5.2:2.38;
+    const reach=Math.hypot(back,rise), x=Math.sin(heading)*back/reach, z=Math.cos(heading)*back/reach, y=rise/reach;
+    const h=collision.raycast(v.x,v.y+1.3,v.z,x,y,z,reach+.4,true);
+    boom=Math.min(boom+dt*11,h?Math.max(.1,h.t-.4):reach);
+    camera.position.set(v.x+x*boom,v.y+1.3+y*boom,v.z+z*boom);
+    camera.rotation.set(air?-.385:-.32,heading,v.roll*.09*motion);
+    camera.fov=(portrait?83:56)+spring.fov.to(v.boost?7:0,dt);
+    eye.last=null;
+  }
   /** After a hit that ends it: step back from the body and find who did it. */
   function thirdPerson(dt) {
     const g = grave, k = spring.dead.to(1, dt); g.age += dt; const foe = g.killer >= 0 ? match.byId(g.killer) : null;
@@ -250,11 +265,14 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     clock += dt; const p = watched ?? (me >= 0 ? match.byId(me) : null); for (const q of match.list) blend(actor(q), alpha);
     const first = !place && mode === "play" && p?.alive, o = p ? actor(p).pose : null, angles = look ?? o; let scope = 0;
     pov=first?p.id:-1;
-    if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
-    if (place) { eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; }
+    const driver=first && p.ride && p.seat===0;
+    if (!driver) following=null;
+    if (driver) chase(p.ride,dt); else if (place) place(camera, o); else if (first) firstPerson(p, o, dt, angles); else if (mode === "play" && grave) thirdPerson(dt); else beauty(dt, 46, still);
+    fleet.update(match.vehicles,first?p:null,dt,clock,boom);
+    if (place || driver) { eye.x = camera.position.x; eye.y = camera.position.y; eye.z = camera.position.z; }
     camera.updateProjectionMatrix(); camera.updateMatrixWorld(); forward.set(0, 0, -1).applyQuaternion(camera.quaternion); right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     ear.x = eye.x; ear.y = eye.y; ear.z = eye.z; ear.yaw = Math.atan2(-forward.x, -forward.z); ear.pitch = Math.asin(clamp(forward.y, -1, 1)); ear.indoor = map.indoor(eye.x, eye.y, eye.z);
-    if (first) {
+    if (first && !driver) {
       dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
       sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
       scope = s.scoped ? clamp((o.ads - .82) / .18) : 0;
@@ -314,7 +332,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     refresh() { dirty = true; },
     configure(next) { settings = Object.assign(settings, next); motion=settings.motion !== false && !reducedMotion ? 1 : 0; post?.configure(); if (live) { renderer.shadowMap.enabled = settings.shadows !== false; map.setShadows(settings.shadows !== false, settings.graphics === "ultra" ? 4096 : settings.graphics === "high" ? 2560 : 2048); } },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
-    dispose() { if (post) stage.setDraw(null); detail?.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
+    dispose() { if (post) stage.setDraw(null); detail?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose(); camera.fov = before.fov; camera.near = before.near; camera.far = before.far; camera.rotation.order = before.order; delete camera.sunDir; camera.updateProjectionMatrix(); },
   };
 }
 export { STAND, SLIDE, WEAPONS };

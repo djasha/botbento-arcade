@@ -167,9 +167,10 @@ export class LiveRoom extends FpsRoom {
       const e = seat.p, t = seat.trail, a = i % HISTORY * 6, b = (i + (f > 0 ? 1 : 0)) % HISTORY * 6; if (e === p || !e.alive || !this.match.enemies(p, e) || t[a + 5] !== seat.life || t[b + 5] !== seat.life) continue;
       back.push([e, e.x, e.y, e.z, e.yaw, e.height]); e.x = t[a] + (t[b] - t[a]) * f; e.y = t[a + 1] + (t[b + 1] - t[a + 1]) * f; e.z = t[a + 2] + (t[b + 2] - t[a + 2]) * f; e.yaw = t[b + 3]; e.height = t[b + 4];
     }
-    return () => { for (const [e, x, y, z, yaw, height] of back) Object.assign(e, { x, y, z, yaw, height }); };
+    p.viewFrame=Math.round(at);
+    return () => { p.viewFrame=null; for (const [e, x, y, z, yaw, height] of back) Object.assign(e, { x, y, z, yaw, height }); };
   }
-  trail() { const o = this.frame % HISTORY * 6; for (const { p, trail: t, life } of this.players) { t[o] = p.x; t[o + 1] = p.y; t[o + 2] = p.z; t[o + 3] = p.yaw; t[o + 4] = p.height; t[o + 5] = p.alive ? life : 0; } }
+  trail() { const o = this.frame % HISTORY * 6; for (const { p, trail: t, life } of this.players) { t[o] = p.x; t[o + 1] = p.y; t[o + 2] = p.z; t[o + 3] = p.yaw; t[o + 4] = p.height; t[o + 5] = p.alive && !p.ride ? life : 0; } }
 
   // Output ----------------------------------------------------------------------
   tick() {
@@ -179,7 +180,7 @@ export class LiveRoom extends FpsRoom {
     for (let i = 0; i < STRIDE; i++) { match.step(); if (!match.finished) for (const seat of this.players) if (!seat.isBot && !seat.away) this.drive(seat); }
     this.frame++; this.serverTick++; const events = match.drain();
     for (const e of events) if (e.type === "spawn") { const seat = this.players.find(s => s.id === e.id); seat.life = seat.life % 250 + 1; settle(seat.p); }
-    this.trail(); this.publish(events);
+    match.fleet.record(this.frame); this.trail(); this.publish(events);
     if (match.finished) {
       if (!this.rotation) this.intermission(this.difficulty);
       if (++this.over>=BREAK_SECONDS*FPS) this.rotate();
@@ -203,9 +204,11 @@ export class LiveRoom extends FpsRoom {
     let all = null; const everything = () => all ??= [...this.players.map(s => lean(this.identity(s))), JSON.stringify({ type: "board", rows: this.players.map(s => this.row(s)) }), JSON.stringify({ type: "heads", up: match.mannequins.map(m => m.head) }), JSON.stringify({ type: "clock", terms:match.terms, seconds: match.seconds, goal: match.goal, winner: match.finished ? match.winner : undefined })].join();
     for (const c of this.clients.values()) {
       if (!c.joined || c.socket.bufferedAmount > 262144) continue; const seat = c.player, p = seat?.p;
-      const fresh = p?.alive && seat.known !== seat.life, state = p?.alive && (fresh || this.frame % 6 === 0) ? writeState(p) : null; if (fresh) seat.known = seat.life;
+      const fresh = p?.alive && seat.known !== seat.life, state = p?.alive && (fresh || seat.riding!==p.ride || this.frame % 6 === 0) ? writeState(p) : null;
+      if (seat) seat.riding=p.ride;
+      if (fresh) seat.known = seat.life;
       const json = [c.full ? everything() : "", text, ...own.get(seat?.id) ?? []].filter(Boolean).join(); c.full = false;
-      this.send(c, encodeFrame({ tick: match.tick, ack: seat?.ack ?? 0, life: seat?.life ?? 0, hp: p?.hp ?? 0, left: match.finished ? Math.max(0, BREAK_SECONDS - this.over / FPS) : match.remaining(), score: match.score, zone: match.zone, owner: match.owner, zoneLeft: match.zoneLeft, contested: match.contested, count: list.length, shots: fires.length }, state, entities, shots, json && "[" + json + "]"));
+      this.send(c, encodeFrame({ vehicles:match.vehicles, tick: match.tick, ack: seat?.ack ?? 0, life: seat?.life ?? 0, hp: p?.hp ?? 0, left: match.finished ? Math.max(0, BREAK_SECONDS - this.over / FPS) : match.remaining(), score: match.score, zone: match.zone, owner: match.owner, zoneLeft: match.zoneLeft, contested: match.contested, count: list.length, shots: fires.length }, state, entities, shots, json && "[" + json + "]"));
     }
   }
 }
