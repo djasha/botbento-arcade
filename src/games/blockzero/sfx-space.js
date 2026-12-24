@@ -20,6 +20,14 @@ export const ENVIRONMENTS = {
 // Reuse the dry mountain reflections and the open metallic dockyard space.
 ENVIRONMENTS.canyonoutpost = ENVIRONMENTS.testsite;
 ENVIRONMENTS.coastalmeridian = { ...ENVIRONMENTS.depot, indoors: ENVIRONMENTS.spiredistrict.indoors };
+// Quay freight walls return a short slap before the wider harbour echo.
+// The glass atrium has a longer, brighter tail than its exposed bridges.
+ENVIRONMENTS.neonquay = { bed: "yard",
+  outdoors: { ...ENVIRONMENTS.depot.outdoors, diffuse: .19, taps: [[39,.72,6300],[93,.51,5100],[202,.4,3600],[349,.19,2000]] },
+  indoors: { ...ENVIRONMENTS.spiredistrict.indoors, wet: 3.1, pre: 9, taps: [[17,.81,6500],[44,.65,5300],[72,.39,3900],[121,.3,2100]] } };
+ENVIRONMENTS.chromehelix = { bed: "skyline",
+  outdoors: { ...ENVIRONMENTS.skydeck.outdoors, pre: 38, diffuse: .11, taps: [[108,.6,6100],[204,.55,4700],[385,.37,3100]] },
+  indoors: { ...ENVIRONMENTS.depot.indoors, from: 8900, to: 1400, pre: 11, taps: [[32,.82,9400],[61,.68,7400],[99,.51,6100],[174,.28,4600]] } };
 const smooth = hz => rate => 1 - Math.exp(-TAU * hz / rate);
 
 /** A stereo impulse response at the context's own rate, as a ConvolverNode needs. */
