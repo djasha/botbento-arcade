@@ -413,8 +413,13 @@
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "375fd27",
+      "latestSha": "6e9ad3b",
       "commits": [
+        {
+          "sha": "6e9ad3b",
+          "date": "2026-12-25",
+          "summary": "Fit both chefs’ controller badges inside the shared co-op rail"
+        },
         {
           "sha": "375fd27",
           "date": "2026-12-25",
@@ -445,8 +450,13 @@
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "b3accc1",
+      "latestSha": "772fbc3",
       "commits": [
+        {
+          "sha": "772fbc3",
+          "date": "2026-12-25",
+          "summary": "Keep the pier surface on every course for wooden ramps"
+        },
         {
           "sha": "b3accc1",
           "date": "2026-12-25",
