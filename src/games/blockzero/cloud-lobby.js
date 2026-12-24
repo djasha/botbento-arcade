@@ -8,7 +8,7 @@ import { slotTag } from "./loadouts.js";
 import { fpsMatchCard, inviteFpsChat } from "../../invite.js";
 import { createFpsProfileClient } from "./net.js";
 import { mergeProfile } from "../../../worker/fps-profile.js";
-import { testsiteCollision, extraMaps } from "./maps/extra-maps.js";
+import { drawMapBlueprint } from "./map-blueprint.js";
 import { mapNames as maps } from "./maps/catalog.js";
 
 const modes={tdm:"Team Deathmatch",ffa:"Free for All",hardpoint:"Hardpoint",domination:"Domination",br:"Battle Royale",resurgence:"Resurgence BR"};
@@ -140,23 +140,6 @@ export function createLobbySync({account,url,initial={},localProfile,onProfile=n
     flush:()=>flush(),
     destroy(){closed=true; unlisten(); return flush();}
   };
-}
-
-// Collision data keeps the previews accurate even in offline builds without art.
-function drawMap(canvas,id) {
-  const {colliders,size:[w,h],hardpoints}=id==="testsite"?testsiteCollision:extraMaps[id];
-  const ctx=canvas.getContext("2d");
-  const scale=Math.min(264/w,146/h);
-  ctx.translate(140,80); ctx.scale(scale,scale);
-  ctx.fillStyle="#163640"; ctx.fillRect(-w/2,-h/2,w,h);
-  for (const [x,y,z,a,b,c,angle] of colliders) {
-    if (y+b<=0) continue;
-    ctx.save(); ctx.translate(x,z); ctx.rotate(-angle);
-    ctx.fillStyle=y>2?"#80acb9":"#487480"; ctx.fillRect(-a,-c,2*a,2*c); ctx.restore();
-  }
-  for (const {p:[x,,z]} of hardpoints) {
-    ctx.fillStyle="#ffcc62"; ctx.beginPath(); ctx.arc(x,z,1,0,Math.PI*2); ctx.fill();
-  }
 }
 
 const squadOptions=squads.map((name,i)=>`<option value="${i+1}">${name}</option>`).join("");
@@ -428,8 +411,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   function mapPreview() {
     const selected=fields.map.value;
     const canvas=$("#map-preview");
-    canvas.width=280;
-    drawMap(canvas,selected);
+    drawMapBlueprint(canvas,selected);
     $("#map-name").textContent=maps[selected];
   }
   for (const map of ui.querySelectorAll("input[name=map]")) map.onchange=()=>{
@@ -444,7 +426,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     $("#code-field").hidden=fields.passcode.disabled;
     if (fields.passcode.disabled) fields.passcode.value="";
   };
-  for (const canvas of ui.querySelectorAll("fieldset canvas")) drawMap(canvas,canvas.previousElementSibling.value);
+  for (const canvas of ui.querySelectorAll("fieldset canvas")) drawMapBlueprint(canvas,canvas.previousElementSibling.value);
   for (const dialog of [setup,locked]) {
     dialog.querySelector("button").onclick=()=>dismiss(dialog);
     dialog.oncancel=()=>{ if (busy) cancel(); };
