@@ -229,7 +229,7 @@ const css = `
   /* The rotating character's drag area extends above the stage on short windows. */
   & nav,& .link-notice{position:relative;z-index:1}
   & nav .connection.guest{background:#12312fc9;color:var(--mint)}
-  & nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}
+  ${canStream() ? '& nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}' : ""}
   & nav .connection em{display:none}
   & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
   & .link-notice div{min-width:0;padding-inline-end:8px}
