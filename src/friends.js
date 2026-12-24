@@ -24,7 +24,7 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
   }
   async function send(op, extra = {}, { create = false, keepalive = false } = {}) {
     if (!base) throw new Error("Friends are unavailable here.");
-    const list = ON + scope();
+    const list = ON + scope(), version = account?.identityVersion?.();
     const mine = await key(create);
     if (!mine) return { name: null, code: null, friends: [] };
     let response;
@@ -38,6 +38,8 @@ export function createFriends({ storage, account, base = arcadeService(globalThi
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Friends are unavailable right now.");
     if (data.friends) write(storage, list, data.code ? "1" : null);
+    // An answer for the last account must not appear under the next one.
+    if (list !== ON + scope() || version !== account?.identityVersion?.()) throw new Error("Your account changed. Try again.");
     return data;
   }
   const names = () => { try { return JSON.parse(read(storage, NAMES) ?? "{}") ?? {}; } catch { return {}; } };

@@ -171,7 +171,7 @@ test("each account keeps its own friends list, on any browser", async () => {
   assert.equal(asked.at(-1).key, "e".repeat(48));
   seed = null;
   release();
-  await reading;
+  await assert.rejects(reading, /account changed/, "The old account's list must not reach the page");
   assert.equal(friends.on(), false);
   seed = "e";
   assert.equal(friends.on(), true);
