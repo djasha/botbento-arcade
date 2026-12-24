@@ -200,8 +200,7 @@ export function encodePacket(p) {
         str(p.name || "Player",20);
       }
       // Missing trailing operator on legacy packets means Vex.
-      if (p.operatorId!==undefined || p.handle) v.setUint8(i++,p.operatorId??0);
-      if (p.type===MSG_C2S_HELLO && p.handle) str(p.handle,48);
+      if (p.operatorId!==undefined) v.setUint8(i++,p.operatorId);
       break;
     case MSG_S2C_WELCOME:
       v.setUint8(1,p.playerId); v.setUint8(2,p.team); v.setUint32(3,p.serverTick,true);
@@ -235,10 +234,8 @@ function strings(v,p,i) {
     p.name=str(20);
     p.operatorId=i<v.byteLength?v.getUint8(i++):0;
     if (!p.name.trim() || !validOperator(p.operatorId)) return null;
-    if (i<v.byteLength) {
-      p.handle=str(48);
-      if (!/^[a-z0-9._-]{1,48}$/.test(p.handle)) return null;
-    } else delete p.handle;
+    // Discard the optional trailing field sent by older clients.
+    if (i<v.byteLength) str(48);
   } else if (p.type===MSG_C2S_RESUME) {
     p.resumeToken=str(32);
     if (!validToken(p.resumeToken)) return null;

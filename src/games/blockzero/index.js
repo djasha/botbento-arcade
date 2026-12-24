@@ -98,7 +98,7 @@ export function createGame({ scene, camera, renderer, setDraw, options = {}, qua
 }
 
 /** Browser only. The shell hands over its stage; see live.js for the hooks. */
-export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, reducedMotion = false, audible = () => true }) {
+export function createLive({ root, canvas, stage, account, storage, game, rebuild, ranked, playing, fullscreen, reducedMotion = false, audible = () => true }) {
   const profile = createProfile({ storage: storage ?? undefined, account }), sound = createSound({ settings: profile.data.settings }); shared.settings = profile.data.settings; shared.sound = sound;
   let current = "testsite", graphics = profile.data.settings.graphics, disposed = false;
   const preload = async id => {
@@ -115,7 +115,7 @@ export function createLive({ root, canvas, stage, account, storage, game, rebuil
   }
   const live = startLive({
     root, canvas, stage, profile, account, storage, sound, reducedMotion, playing, theatre: () => game().theatre,
-    useMap, ranked,
+    useMap, ranked, fullscreen,
     preload() { if (!disposed) void preload("testsite").catch(() => {}); },
   });
   const mute = () => sound.configure(audible() ? profile.data.settings : { ...profile.data.settings, master: 0 });

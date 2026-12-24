@@ -1,3 +1,4 @@
+import { fullscreenControls } from "./fullscreen.js";
 import "./play.css";
 import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
@@ -515,19 +516,9 @@ export async function run(edition, entry = {mode:"menu"}){
   $("#controls").onclick=help;
   $("#pause").onclick=pause;
   const full=$("#full");
-  if(chat||!document.fullscreenEnabled)full.hidden=true;
-  else {
-    full.onclick=async()=>{
-      try{
-        if(document.fullscreenElement)await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      }catch{toast("Fullscreen is unavailable in this view.")}
-    };
-    document.addEventListener("fullscreenchange",()=>{
-      full.title=document.fullscreenElement?"Exit full screen":"Full screen";
-      full.setAttribute("aria-label",full.title);
-    },{signal});
-  }
+  full.hidden=(!document.fullscreenEnabled || (!!chat && g.id!=="blockzero"));
+  const fullscreen=fullscreenControls(document,window,full,signal,()=>stage?.resize(),()=>mode==="live",
+    ()=>toast("Fullscreen is unavailable in this view."));
   chat?.onVisibility(visible=>{
     if(!visible){pause();cancelAnimationFrame(pendingFrame);pendingFrame=0}
     else if(mode==="ready"||mode==="live"){last=0;schedule()}
@@ -547,7 +538,7 @@ export async function run(edition, entry = {mode:"menu"}){
     stage=createStage(canvas,quality,g.id==="blockzero"?false:undefined);
     factory=await loading;
     if(disposed)return;
-    live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,
+    live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,playing:chat?.playing,fullscreen,
       audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
     buildGame({lobby});
     $("#arena").onclick=openArena;

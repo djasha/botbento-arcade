@@ -52,6 +52,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     onDevice?.(next);
   }
   let lastGun=1, wheelAt=-Infinity;
+  function spawn(i) { gun=i; lastGun=i===0?1:0; slot=-1; wheelAt=-Infinity; }
   function select(i) { if (i!==gun) lastGun=gun; slot = gun = i; }
   function press(source, action, state) {
     if (state) {
@@ -125,7 +126,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   listen(element, "wheel", e => {
     if (!e.deltaY) return;
     e.preventDefault(); active("kbm", true);
-    const now=performance.now(); if (now-wheelAt<110) return; wheelAt=now;
+    const now=performance.now(); if (now-wheelAt<75) return; wheelAt=now;
     select((gun+(e.deltaY>0?1:2))%3);
   });
   async function lock() {
@@ -208,7 +209,9 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   }
   configure(settings);
   function sample(dt, view = empty) {
-    if (view.slot === 0 || view.slot === 1 || view.slot===2) gun = slot < 0 ? view.slot : slot;
+    if (slot<0 && view.slot>=0 && view.slot<=2 && view.slot!==gun) {
+      lastGun=gun; gun=view.slot;
+    }
     let pads;
     try { if (!blurred && !doc.hidden) pads = win.navigator?.getGamepads?.(); } catch {}
     let next;
@@ -266,6 +269,6 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   function rumble(strong, weak, ms) {
     try { pad?.vibrationActuator?.playEffect("dual-rumble", { strongMagnitude: strong, weakMagnitude: weak, duration: ms })?.catch(() => {}); } catch {}
   }
-  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
+  return { get device() { return device; }, get locked() { return locked(); }, sample, spawn, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
     dispose() { disposed = true; unlock(); for (const fn of off.splice(0)) fn(); } };
 }

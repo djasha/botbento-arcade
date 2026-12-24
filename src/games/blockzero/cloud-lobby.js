@@ -175,11 +175,10 @@ footer{border-top:1px solid #2d4353;padding:16px 0}#notice,.warning{color:#ffcc6
 </main>
 <dialog id="setup"><form>
 <div class="bar"><h2>Create server</h2><button type="button" aria-label="Cancel">×</button></div>
-<label>Server name<input name="name" value="Block Zero" required maxlength="48"></label>
 <fieldset><legend>Map</legend>${Object.entries(maps).map(([id,name])=>`<label><input type="radio" name="map" value="${id}"><canvas width="280" height="160"></canvas>${name}</label>`).join("")}</fieldset>
 <div class="grid"><label>Mode<select name="mode">${options(modes)}</select></label>
 <label>Player cap<input name="maxPlayers" type="number" required min="2" max="24" value="12"></label>
-<label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Open · friends</option><option value="public">Public</option></select></label>
+<label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Unlisted · link only</option><option value="public">Public</option></select></label>
 <label>Voice<select name="voiceMode"><option value="team">Team</option><option value="all">Open</option><option value="off">Off</option></select></label></div>
 <div class="grid">${rulesForm({},99)}</div>
 <label>Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
@@ -228,8 +227,8 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       const row=document.createElement("div");
       row.className="row";
       row.innerHTML="<div><b></b><small></small></div><span></span><output></output><button>Join</button>";
-      row.querySelector("b").textContent=room.name;
-      row.querySelector("small").textContent=[maps[room.map],modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice",ruleTags(room.rules)].join(" · ");
+      row.querySelector("b").textContent=maps[room.map];
+      row.querySelector("small").textContent=[modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice",ruleTags(room.rules)].join(" · ");
       row.querySelector("span").textContent=room.humanCount+" humans + "+room.botCount+" bots / "+room.maxPlayers;
       const ping=row.querySelector("output");
       ping.dataset.region=room.region;
@@ -284,7 +283,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       notice.textContent="";
       const profile=sync.profile;
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
-        rules:result.rules,handle:result.visibility==="private"?undefined:account.current()?.handle?.toLowerCase(),ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
+        maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
     } catch (e) {
       if (signal.aborted) return;
       if (e.status===403 && path==="servers/join" && !locked.open) {
@@ -301,7 +300,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     const br=fields.mode.value==="br";
     fields.maxPlayers.min=br?50:2;
     fields.maxPlayers.max=br?100:24;
-    fields.maxPlayers.value=br?50:12;
+    fields.maxPlayers.value=Math.max(br?50:12,Number(readRules(form).botCount)+1||0);
     fields.voiceMode.value=br || fields.mode.value==="ffa"?"all":"team";
   }
   fields.mode.onchange=modeChanged;
@@ -324,7 +323,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:readRules(form),botFill:readRules(form).difficulty!=="off"});
   };
   $("#back").onclick=()=>{host.hidden=true; onBack();};
-  $("#quick").onclick=()=>enter("quickplay",{...filters(),pings});
+  $("#quick").onclick=()=>enter("quickplay",{...filters(),pings,rules:readRules(form)});
   $("#refresh").onclick=refresh;
   $("#map").onchange=$("#mode").onchange=render;
   $("#chat").onclick=()=>inviteFpsChat(win,match);
@@ -341,12 +340,17 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   if (roomId && autoJoin) void enter("servers/join",{roomId},!!params.get("watch"));
   void refresh();
   return {sync,showMatch,refresh,
-    direct:({map,mode})=>enter("servers",{map,mode,name:"Squad",visibility:"private"},false,true),
     quick:options=>enter("quickplay",{...options,pings}),
     join:(roomId,watch)=>enter("servers/join",{roomId},watch),
+    rotated:(map,mode)=>showMatch({...match,map,mode}),
     invite:()=>inviteFpsChat(win,match),
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
-    hide(){host.hidden=true;},show(){host.hidden=false; void refresh();},
+    hide(){host.hidden=true;},show(rules){
+      if (rules) {
+        for (const field of form.querySelectorAll("[data-rule]")) field.value=String(rules[field.dataset.rule]);
+      }
+      host.hidden=false; void refresh();
+    },
     destroy(){abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
 }

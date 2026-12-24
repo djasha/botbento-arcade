@@ -1,3 +1,4 @@
+import { mapWorld } from "./maps/registry.js";
 // Directory rooms use the 30 Hz snapshot protocol. The renderer still runs its
 // 120 Hz view weapon, movement and effects. Only the room awards hits and kills.
 import { matchTerms } from "./rules.js";
@@ -15,10 +16,11 @@ function build(loadout, operatorId) {
 }
 
 export function createDirectorySession({ world, profile, ...options }) {
-  const { mode, spectate } = options;
-  const terms=matchTerms(options.rules,mode,modes[mode]), kits=new Map();
-  const match = createMatch({ world, mode: mode === "br" ? "ffa" : mode === "domination" ? "hardpoint" : mode,
+  let { mode, spectate } = options;
+  let terms=matchTerms(options.rules,mode,modes[mode]), kits=new Map();
+  const makeMatch = () => createMatch({ world, mode: mode === "br" ? "ffa" : mode === "domination" ? "hardpoint" : mode,
     online: true, passive: true, roster: [], rules:options.rules, goal: terms.goal });
+  let match=makeMatch(), rotating=false;
   match.directoryMode = mode;
   const prediction = {}, commands = {}, names = new Map();
   let player = 0, started = false, done = false, link, voice, timeout;
@@ -31,7 +33,7 @@ export function createDirectorySession({ world, profile, ...options }) {
       link?.close();
     }
     function lost() {
-      if (done || match.finished) return;
+      if (done) return;
       close();
       if (!started) reject(new Error("Could not join the match"));
       else session.onlost?.();
@@ -118,10 +120,12 @@ export function createDirectorySession({ world, profile, ...options }) {
       if (started && session.spectate && !match.byId(session.id)?.alive) {
         session.id = match.list.find(p => p.alive)?.id ?? session.id;
       }
-      if (!started && match.list.length) {
+      if ((!started || rotating) && match.list.length) {
         session.id = session.spectate ? (match.list.find(p => p.alive) ?? match.list[0]).id : player;
         if (!match.byId(session.id)) return;
-        started = true; clearTimeout(timeout); match.drain(); resolve(session);
+        match.drain();
+        if (rotating) { rotating=false; session.onround?.(); }
+        else { started = true; clearTimeout(timeout); resolve(session); }
       }
     }
     function step(cmd) {
@@ -171,13 +175,21 @@ export function createDirectorySession({ world, profile, ...options }) {
         p.firing = row.flags & F.firing ? .08 : 0;
       }
     }
-    const session = { match, step, close, spectate, managed: true, id: 0,
+    const session = { get match(){return match;}, step, close, spectate, managed: true, id: 0,
       get link() { return link; }, get voice() { return voice; },
       get ping() { return link.status.rttMs; }, get status() { return link.status.state; },
       loadout(next, look) { return link.loadout(build(next, look)); },
     };
     link = createFpsNetClient({ ...options, ...build(profile.loadout, Number(profile.look) || 0),
-      onWelcome(w) { player = w.playerId; roster(w.roster); }, onSnapshot: snapshot, onEvent: event,
+      onWelcome(w) {
+        if (started && (match.finished || w.mapId!==world.id || w.mode!==mode)) {
+          rotating=true; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
+          terms=matchTerms(options.rules,mode,modes[mode]);
+          match=makeMatch(); match.directoryMode=mode;
+          session.spectate=!w.playerId;
+        }
+        player=w.playerId; roster(w.roster);
+      }, onSnapshot: snapshot, onEvent: event,
       onStatus({ state }) { if (state === "rejected" || state === "ended") lost(); },
     });
     if (!spectate && options.voiceMode !== "off") voice = createVoiceController({ net: link });

@@ -1,3 +1,4 @@
+import { mapWorld } from "./maps/registry.js";
 // An online match, seen from one player. The own operator moves and shoots at
 // once through the normal simulation; the server repeats the same commands and
 // its answer replaces the prediction whenever the two disagree. Everybody else
@@ -19,7 +20,7 @@ const SERVER = new Set(["explode", "orbital", "spawn", "score", "hit", "kill", "
 const carried = value => { const l = cleanLoadout(value), pick = from => Object.fromEntries([l.primary, l.secondary].map(id => [id, from?.[id]])); return { primary: l.primary, secondary: l.secondary, builds: pick(l.builds), camos: pick(l.camos) }; };
 
 /** Resolves once the own operator stands on the map. */
-export function createNetSession({ wire, url, comms, map = "testsite", mode = "tdm", room = "quick", team = 0, profile, world, WebSocketImpl, now = () => performance.now() }) {
+export function createNetSession({ wire, url, comms, map = "testsite", mode = "tdm", room = "quick", team = 0, rules, profile, world, WebSocketImpl, now = () => performance.now() }) {
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
   let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 4, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
@@ -34,6 +35,8 @@ export function createNetSession({ wire, url, comms, map = "testsite", mode = "t
 
   function welcome(w) {
     const again = match !== null; id = w.playerId; round++; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
+    if (w.mapId!==world.id) world=mapWorld(w.mapId);
+    session.map=w.mapId; session.mode=mode=w.mode;
     match = createMatch({ world, mode, online: true, passive: true, size: 1, first: id, seed: 1, player: { name: profile.name, loadout: cleanLoadout(profile.loadout) } }); me = match.list[0];
     Object.assign(me, { alive: false, team: teamOf(w.team), look: Number(profile.look) || 0, respawn: 0, fix: { x: 0, y: 0, z: 0 } }); original = match.drain; original(); match.drain = () => queue.splice(0); match.events.length = 0; commands[id] = null;
     if (again) session.onround?.();
@@ -55,7 +58,7 @@ export function createNetSession({ wire, url, comms, map = "testsite", mode = "t
     if (LATER.has(e.type) && e.id !== id) { later.push({ tick, e }); return; }
     switch (e.type) {
       case "board": for (const [who, kills, deaths, assists, score, streak, top, heads] of e.rows) { const p = who === id ? me : ghosts.get(who); if (p) Object.assign(p, { kills, deaths, assists, score, streak, best: top, heads }); } return;
-      case "clock": match.seconds = e.seconds; match.goal = e.goal; return;
+      case "clock": Object.assign(match.terms,e.terms); match.seconds = e.seconds??Infinity; match.goal = e.goal; return;
       case "heads": e.up.forEach((up, i) => { if (match.mannequins[i]) match.mannequins[i].head = up; }); return;
       case "spawn": return;
       case "streak": me.banked[e.index]++; break;
@@ -67,7 +70,7 @@ export function createNetSession({ wire, url, comms, map = "testsite", mode = "t
     }
     push(e);
   }
-  function down(p, e) { if (!p) return; p.alive = false; p.hp = 0; p.killer = e.id; p.ads = p.slide = p.mantle = 0; p.reloading = false; p.fallen = p.life; if (p === me) { me.respawn = 3.4; me.streak = 0; } }
+  function down(p, e) { if (!p) return; p.alive = false; p.hp = 0; p.killer = e.id; p.ads = p.slide = p.mantle = 0; p.reloading = false; p.fallen = p.life; if (p === me) { me.respawn = match.terms.respawn; me.streak = 0; } }
   function who(e) {
     info.set(e.id, e); const p = e.id === id ? me : ghosts.get(e.id);
     if (e.gone) { if (p && p !== me) { ghosts.delete(e.id); match.list.splice(match.list.indexOf(p), 1); } return; }
@@ -137,7 +140,7 @@ export function createNetSession({ wire, url, comms, map = "testsite", mode = "t
     if (g.grounded && !g.slide) { g.step += g.speed * TICK; if (g.step > (g.sprint > .5 ? 2.35 : g.crouch ? 1.5 : 1.85)) { g.step = 0; push({ type: "step", id: g.id, loud: g.crouch || g.ads > .6 ? .25 : g.sprint > .5 ? 1 : .6, x: g.x, y: g.y, z: g.z }); } }
   }
 
-  link = createLink({ wire, url, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame,
+  link = createLink({ wire, url, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, rules, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame,
     onStatus(s) { if (s.state === "rejected") { fail(new Error(s.code === 4003 ? "This match is full" : "The match server refused the connection")); if (!done) session.onlost?.(s); } } });
   // A private room is a group of friends: they hear each other across teams.
   session.voice = comms?.createVoiceController({ net: link }) ?? null; if (room !== "quick") session.voice?.setChannel(wire.VOICE.ALL);

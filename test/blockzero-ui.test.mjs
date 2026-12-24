@@ -110,3 +110,57 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     assert.match(result.slice(-450),/<body>PASS<\/body>/);
   } finally { rmSync(dir,{recursive:true,force:true,maxRetries:3}); }
 });
+
+test("local, online and Settings expose shared bot preferences and reuse the invite code",async t=>{
+  const {cleanSettings}=await import("../src/games/blockzero/profile.js");
+  const {nextBar}=await import("../src/games/blockzero/hud.js");
+  const sent=[],win=Object.assign(new EventTarget(),{parent:{postMessage:m=>sent.push(m)}});
+  const el=Object.assign(new EventTarget(),{dataset:{},classList:{toggle(){}},replaceChildren(){},remove(){},
+    querySelector:q=>q==="[role=status]"?{}:null,
+    querySelectorAll:q=>q==="[data-rule]"?[{dataset:{rule:"difficulty"},value:"expert"},{dataset:{rule:"botCount"},value:"23"}]:[]});
+  const doc={querySelector:()=>true,createElement:()=>el};
+  for (const [name,value] of Object.entries({document:doc,window:win,location:new URL("https://arcade.botbento.com/blockzero.html"),
+    ResizeObserver:class{disconnect(){}},requestAnimationFrame:()=>1,cancelAnimationFrame(){}})) {
+    const old=Object.getOwnPropertyDescriptor(globalThis,name);
+    globalThis[name]=value;
+    t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
+  }
+  const profile={name:"Player",settings:cleanSettings(),xp:0};
+  let online;
+  const lobby=createLobby({ownerDocument:doc,append(){}},{profile,maps:[{id:"testsite",name:"Test Site"}],
+    on:{change(){},online:args=>online=args}});
+  const click=action=>el.onclick({target:{closest:s=>s==="button"?{dataset:{do:action}}:null}});
+  function bots() {
+    assert.doesNotMatch(el.innerHTML,/Save handles|data-friends|<details/);
+    for(const label of ["Bot Strength","Bot Count","Off","Beginner","Standard","Hardened","Expert","Auto"])assert.ok(el.innerHTML.includes(label),label);
+    assert.match(el.innerHTML,/value="23"/);assert.doesNotMatch(el.innerHTML,/value="24"/);
+  }
+  lobby.open();bots();
+  for(const label of ["Time limit","Score limit","Health","Respawn","Weapon mode"])assert.ok(el.innerHTML.includes(label));
+  click("queue:online");bots();
+  assert.match(el.innerHTML,/Copy invite.*Invite Friend on BotBento/);
+  click("friend");click("friend");click("online");
+  assert.ok(online.room);assert.deepEqual(sent.map(m=>m.card.roomId),[online.room,online.room]);
+  assert.deepEqual(online.rules,{difficulty:"expert",botCount:23});
+  click("page:settings");assert.match(el.innerHTML,/Screen Size.*Full \(100%\)/s);
+  for (const id of ["wide","cinema","compact","full"]) {click("cycle:screenSize");assert.equal(profile.settings.screenSize,id);}
+  click("group:Gameplay & HUD");bots();
+  assert.match(nextBar(),/Next Map.*Bot Strength.*Keep Teams.*Swap Teams/);
+  lobby.dispose();
+});
+
+test("fullscreen button and both keyboard shortcuts toggle the document and resize",async()=>{
+  const {fullscreenControls}=await import("../src/fullscreen.js");
+  const ctl=new AbortController(),doc=new EventTarget(),win=new EventTarget(),button={setAttribute(){}};
+  let resized=0;
+  doc.documentElement={requestFullscreen:()=>doc.fullscreenElement=doc.documentElement};
+  doc.exitFullscreen=()=>doc.fullscreenElement=null;
+  fullscreenControls(doc,win,button,ctl.signal,()=>resized++,()=>true,assert.fail);
+  await button.onclick();assert.ok(doc.fullscreenElement);
+  for(const [key,altKey] of [["Enter",true],["F11",false]]) {
+    const e=Object.assign(new Event("keydown",{cancelable:true}),{key,altKey});
+    win.dispatchEvent(e);await Promise.resolve();assert.ok(e.defaultPrevented);
+    assert.equal(!!doc.fullscreenElement,!altKey);
+  }
+  assert.equal(resized,3);ctl.abort();
+});

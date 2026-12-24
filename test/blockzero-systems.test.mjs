@@ -100,7 +100,7 @@ test("strict wire schema, packed builds, local preferences and counter maxima",(
     loadout:{primary:"longbow",secondary:"vectors",builds:{vectors:{muzzle:"suppressor"}}}});
   assert.ok(Buffer.byteLength(patch.displayName)<=20);
   assert.deepEqual(Object.keys(patch),["displayName","operatorId","xp","rank","kills","deaths","wins","achievements","skins","builds","settings"]);
-  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel"]);
+  assert.deepEqual(Object.keys(patch.settings),["fov","mouse","touch","gamepad","deadzone","keybinds","graphics","audio","screenSize","difficulty","botCount","scale","sharpness","aa","shadows","bloom","overlay","adsMouse","invertY","assist","autoSprint","holdAds","holdCrouch","autoFire","touchSens","sfx","hrtf","motion","numbers","crosshair","openMic","voiceChannel"]);
   assert.deepEqual(patch.settings.keybinds,{jump:"KeyP"});
   const data=fromRemote(patch,{xp:2500,stats:{wins:9,best:3},settings:{hrtf:false}});
   assert.equal(data.settings.aa,"smaa"); assert.equal(data.settings.sharpness,.25); assert.equal(data.settings.scale,.85);
@@ -385,4 +385,33 @@ test("jump-cancelling a slide preserves momentum and releases the slide once", a
   for (let i=0;i<16;i++) tick(0);
   assert.ok(!p.grounded && p.speed>SPRINT && p.speed<entering);
   assert.deepEqual(events.filter(e=>["slide","slideEnd","jump"].includes(e)),["slide","slideEnd","jump"]);
+});
+
+test("Q remembers the last distinct slot across rapid draws and resets at spawn",()=>{
+  const {win,input}=inputFixture({});
+  const press=code=>{win.send("keydown",{code});win.send("keyup",{code});return input.sample(.008).slot;};
+  assert.deepEqual(["Digit2","Digit3","Digit3","KeyQ","KeyQ"].map(press),[1,2,2,1,2]);
+  input.spawn(0);assert.equal(press("KeyQ"),1);
+  input.spawn(1);assert.equal(press("KeyQ"),0);
+  input.dispose();
+});
+
+test("the mirrored knife grip draws up, travels across the view and settles back",async t=>{
+  const {PerspectiveCamera,Vector3}=await import("three");
+  const {createViewmodel}=await import("../src/games/blockzero/viewmodel.js");
+  const camera=new PerspectiveCamera(); camera.sunDir=new Vector3(0,1,0);
+  const model=createViewmodel({sunDir:camera.sunDir,sunColor:[1,1,1]});t.after(()=>model.dispose());
+  model.equip([{id:"bx14",build:{}}]);
+  const view={gun:"bx14",knife:true,visible:true,grounded:true,ads:0,sprint:0,speed:0,slide:0,throwing:0,melee:0,
+    mantle:0,blocked:0,lookX:0,lookY:0,shade:1,indoor:0,strafe:0,time:0,reload:0,swap:1};
+  const update=()=>model.update(1/60,view,camera);
+  update();
+  const blade=model.root.children.find(o=>o.isMesh && o.visible && o.scale.x<0);
+  assert.ok(blade);assert.equal(model.gun.root.visible,false);
+  const down=blade.position.y;view.swap=0;update();const ready=blade.position.clone();
+  assert.ok(ready.y>down+.2 && ready.x>0 && new Vector3(0,0,-1).applyQuaternion(blade.quaternion).z<0);
+  view.melee=.55;update();assert.ok(blade.position.x<0);
+  view.melee=0;update();assert.ok(blade.position.distanceTo(ready)<.001);
+  Object.assign(view,{speed:7,sprint:1,lookX:.02,slide:1});update();
+  assert.ok(blade.position.distanceTo(ready)>.001);
 });

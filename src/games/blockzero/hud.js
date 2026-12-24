@@ -1,3 +1,4 @@
+import { choices, playlists } from "./rules.js";
 import { ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, STREAKS } from "./sim.js";
 import { WEAPONS } from "./weapons.js";
@@ -77,6 +78,14 @@ function radar(canvas) {
   };
 }
 
+export function nextBar() {
+  const select=(key,label,items)=>'<label>'+label+'<select data-next="'+key+'">'+Object.entries(items)
+    .map(([value,name])=>'<option value="'+value+'">'+name+'</option>').join("")+'</select></label>';
+  return '<div class="bz-next bz-rules">'+select("map","Next Map",{testsite:"Test Site",depot:"Bento Depot",skydeck:"Skydeck"})+
+    select("mode","Mode",Object.fromEntries(playlists.map(id=>[id,MODES[id]?.name??(id==="br"?"Battle Royale":"Domination")])))+
+    select("difficulty","Bot Strength",Object.fromEntries(choices.difficulty.map(id=>[id,id[0].toUpperCase()+id.slice(1)])))+
+    select("swap","Teams",{keep:"Keep Teams",swap:"Swap Teams"})+'</div>';
+}
 export function createHud(root,{label,touch,on={}}) {
   const el=mount(root,"hud");
   el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div>
@@ -94,7 +103,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
       <div class="xp"></div><div class="medals"></div><div class="coach"><kbd></kbd><span></span></div>
     </div><div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death"><small>Eliminated by</small><h2></h2><span></span><div class="track"><i></i></div><p></p></div>
-    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="earned" role="status"></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button><button type="button" data-end="again" class="go">${key("jump")}Play again</button></footer></section></div>`;
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="earned" role="status"></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("crouch")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("jump")}Play Next Match Now</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -110,6 +119,12 @@ export function createHud(root,{label,touch,on={}}) {
   let fatalZone,wasDead=false,celebrated=false;
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
+  const pickers=footer.querySelectorAll("[data-next]");
+  footer.onchange=()=>{
+    const plan={};
+    for (const el of pickers) plan[el.dataset.next]=el.dataset.next==="swap"?el.value==="swap":el.value;
+    on.pick?.(plan);
+  };
   let squad=false;
   footer.onclick=e=>{ const b=e.target.closest("button"); if(b) on[b.dataset.end]?.(); };
   // Touch players tap a ready ability, the score for the table, and two corner buttons.
@@ -159,7 +174,16 @@ export function createHud(root,{label,touch,on={}}) {
   function scoreboard(v) {
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
     text(summary,(MODES[v.mode]?.name||v.mode)+(v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":"")+(v.end?.next!=null?"  ·  Next round in "+v.end.next+" s":""));
-    visible(footer,winner!=null); visible(footer.lastElementChild,!v.online); text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
+    visible(footer,winner!=null); visible(footer.lastElementChild,v.end?.editable);
+    if (v.end?.plan) for (const el of pickers) {
+      const key=el.dataset.next, val=v.end.plan[key];
+      el.disabled=!v.end.editable;
+      if (key==="mode") for (const o of el.options)
+        o.hidden=v.end.large?o.value!=="br":!v.end.managed && !MODES[o.value];
+      const value=key==="swap"?val?"swap":"keep":val;
+      if (el.value!==value) el.value=value;
+    }
+    text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
     const list=v.ffa?v.ranking:[...v.ranking.filter(p=>p.team===v.team),...v.ranking.filter(p=>p.team!==v.team)];
     for(let i=0;i<rows.length;i++) {
       const n=rows[i],p=list[i]; visible(n,p);
@@ -353,7 +377,7 @@ export function createHud(root,{label,touch,on={}}) {
       visible(n.firstElementChild,!p.hidden); visible(n.lastElementChild,p.ally);
     }
   }
-  function keydown(e) { if(!el.hidden&&e.code==="Tab") { e.preventDefault(); tab=true; } }
+  function keydown(e) { if(!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
   const timed=[amount,earned,hit,notice,...arcs,...feed,...xp,...medals];

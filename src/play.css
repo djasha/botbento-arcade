@@ -270,3 +270,9 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 @media(max-width:440px){
   .stage[data-fighter="1"][data-mode="play"] .hudtop #audio{position:static}
 }
+
+.stage[data-live][data-screen-size]{margin:auto}
+.stage[data-live][data-screen-size=wide]{width:92%;height:92%}
+.stage[data-live][data-screen-size=compact]{width:82%;height:82%}
+.stage[data-live][data-screen-size=cinema]{width:min(100vw,177.7778dvh);height:min(100dvh,56.25vw)}
+.stage[data-live=lobby] #full{color:#ffcf6b;border:1px solid #ffcf6b88}

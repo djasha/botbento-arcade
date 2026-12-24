@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { FpsDirectory, internalDirectory, regionFor } from "../worker/fps-directory.js";
+import { LiveRoom } from "../worker/fps-live.js";
 import { FpsRoom, handleFps } from "../worker/fps-room.js";
 import { fpsIce } from "../worker/fps-ice.js";
 import { mergeProfile } from "../worker/fps-profile.js";
@@ -389,41 +390,68 @@ test("voice waits for ICE, restarts from the offerer, accepts a second answer an
   assert.ok(voice.isMuted(2));
 });
 
-test("friends-playing filters handles, visibility, secrets and stale entries at the edge",async t=>{
-  const {call,json,beat,advance}=fixture(t);
-  const players=[{handle:"tom",displayName:"Tom",secret:"never"},{handle:"zoe",displayName:"Zoe"}];
-  const open=await json("servers",{visibility:"open",maxPlayers:2,rules:{difficulty:"hardened",minutes:15,target:100,botCount:1}});
-  const listed=await json("servers",{visibility:"public",rules:{difficulty:"off"}});
-  const hidden=await json("servers",{visibility:"private",passcode:"invisible"});
-  await beat(open,2,{players});
-  await beat(listed,1,{players:[{handle:"aya",displayName:"Aya"}]});
-  await beat(hidden,1,{players:[{handle:"private",displayName:"Hidden"}]});
-  const path="friends-playing?handles=tom,aya,private";
-  const {friends}=await json(path);
-  assert.equal(friends.length,2);
-  assert.deepEqual(friends.map(f=>f.handle).sort(),["aya","tom"]);
-  const full=friends.find(f=>f.handle==="tom").room;
-  assert.equal(full.roomId,open.roomId);assert.equal(full.open,false);
-  assert.equal(full.rules.difficulty,"hardened");
-  assert.equal(listed.botFill,false);
-  assert.doesNotMatch(JSON.stringify(friends),/never|zoe|invisible|ticket|passcode|private|hash|salt/);
-  assert.deepEqual((await json("servers")).servers.map(r=>r.roomId),[listed.roomId]);
-  assert.equal((await call("friends-playing?handles=*")).status,422);
-  assert.equal((await call(path,{})).status,405);
+test("public occupancy excludes identities and unlisted rooms, probing is gone",async t=>{
+  const {call,json,beat,sql}=fixture(t);
+  const players=[{handle:"probe",displayName:"Never",accountId:"secret-id"}];
+  const listed=await json("servers",{name:"@probe",visibility:"public"});
+  for (const room of [listed,await json("servers",{visibility:"open"}),await json("servers",{visibility:"private",passcode:"hidden"})]) {
+    assert.equal((await beat(room,1,{players})).status,204);
+  }
+  for (const method of ["GET","POST"]) assert.equal((await call("friends-playing?handles=probe",null,{},method)).status,404);
+  assert.doesNotMatch(JSON.stringify(sql.exec("SELECT data FROM rooms")),/players|handle|secret-id|Never/);
+  const {servers}=await json("servers");
+  assert.deepEqual(servers.map(s=>s.roomId),[listed.roomId]);
+  assert.doesNotMatch(JSON.stringify([servers,await json("quickplay",{})]),/probe|Never|secret-id|handle|accountId|private|ticket/);
   assert.equal((await call("servers",{visibility:"open",passcode:"hidden"})).status,422);
   assert.equal((await call("servers",{rules:{respawn:1}})).status,422);
-  advance(61000);assert.deepEqual((await json(path)).friends,[]);
 });
 
-test("open player summaries originate in validated HELLOs and disappear on disconnect",async t=>{
-  const {json,env}=fixture(t);
-  const room=await json("servers",{visibility:"open"});
-  const game=new FpsRoom({visibility:room.visibility,room:room.roomId,botFill:false});
-  game.env=env;
+test("room heartbeats contain anonymous counts even for legacy clients",async t=>{
+  const {json,env}=fixture(t), room=await json("servers",{});
+  const game=new FpsRoom({visibility:"public",room:room.roomId,botFill:false});
+  const beats=[];
+  game.env={FPS_DIRECTORY:{...env.FPS_DIRECTORY,get:()=>({fetch:async req=>beats.push(await req.json())})}};
   const s={send(){},close(){}};
-  game.connect(s);game.receive(s,wire.encodePacket({type:wire.MSG_C2S_HELLO,name:"T",handle:"t.a",primary:0,secondary:4}));
+  const hello=wire.encodePacket({type:wire.MSG_C2S_HELLO,name:"Never",operatorId:0,handle:"t.a",primary:0,secondary:4});
+  assert.equal(Buffer.from(hello).includes("t.a"),false);
+  const legacy=Uint8Array.from([...new Uint8Array(hello),3,116,46,97]);
+  assert.equal(wire.decodePacket(legacy).handle,undefined);
+  game.connect(s);game.receive(s,legacy);
   await tick();
-  assert.equal((await json("friends-playing?handles=t.a")).friends[0].displayName,"T");
   game.disconnect(s,1000,"",true);await tick();
-  assert.deepEqual((await json("friends-playing?handles=t.a")).friends,[]);
+  assert.equal(beats[0].humanCount,1); assert.equal(beats.at(-1).humanCount,0);
+  assert.doesNotMatch(JSON.stringify(beats),/players|handle|accountId|Never|t\.a/);
+});
+
+test("directory rotation preserves voice, admission, team choices and rule preferences",async t=>{
+  const {rotationPacket}=await import("../src/games/blockzero/rules.js");
+  const {json,env,call,placements}=fixture(t);
+  const rules={difficulty:"beginner",botCount:3,health:60,minutes:5,respawn:4,weapons:"snipers",target:75};
+  const info=await json("quickplay",{rules});
+  assert.deepEqual(info.rules,rules);
+  assert.equal((await json("quickplay",{rules})).roomId,info.roomId);
+  const room=new LiveRoom({room:info.roomId,rules,maxPlayers:12,voiceMode:"team"});
+  room.env=env;
+  const a=join(room,{...hello,team:1}),b=join(room,{...hello,team:1}),watch=join(room,{...hello,spectate:true});
+  const clients=[a,b].map(s=>room.clients.get(s)),tokens=clients.map(c=>c.player.token),sides=clients.map(c=>c.player.team);
+  for (const c of clients) room.voiceState(c,{enabled:1,channel:wire.VOICE.TEAM,speaking:0});
+  const version=clients[0].links.get(clients[1].voiceId);
+  assert.ok(version);
+  const change=rotationPacket({map:"skydeck",mode:"hardpoint",difficulty:"expert",swap:true},true);
+  room.finish(1);room.receive(watch,change);room.receive(b,change);assert.ok(room.ended);
+  room.receive(a,change);await tick();
+  assert.equal(room.ended,false);assert.equal(room.map.id,"skydeck");assert.equal(room.mode,"hardpoint");
+  for (const [i,c] of clients.entries()) {
+    assert.equal(c.player.team,3-sides[i]);assert.equal(c.enabled,1);assert.equal(c.player.token,tokens[i]);
+    assert.equal(room.sessions.get(tokens[i]),c.player);assert.equal(c.player.hp,60);
+  }
+  assert.equal(room.players.length,5);assert.equal(room.clients.size,3);
+  assert.equal(clients[0].links.get(clients[1].voiceId),version);
+  const listed=(await json("servers")).servers[0];
+  assert.equal(listed.map,"skydeck");assert.equal(listed.rules.difficulty,"expert");
+  assert.equal((await call("skydeck/hardpoint/"+info.roomId,null,{Upgrade:"websocket"})).status,204);
+  assert.equal(placements.at(-1).id,info.roomId);
+  room.finish(1);for(let i=0;i<239;i++)room.tick();assert.ok(room.ended);
+  room.tick();assert.equal(room.map.id,"testsite");assert.equal(room.clients.get(a).player.team,3-sides[0]);
+  await tick();
 });

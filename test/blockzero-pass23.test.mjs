@@ -140,3 +140,26 @@ test("four wind-animated flags sit on solid roofs in every map",async()=>{
     for (const o of owned) {o.geometry.dispose();o.material.dispose();}
   }
 });
+
+test("rapid draws interrupt reloads, slash on either trigger and draw the same primary again",()=>{
+  const m=createMatch({world:mapWorld(),size:1}), p=m.byId(0);
+  const act=(slot,buttons=0)=>m.act(p,{slot,buttons,yaw:0,pitch:0,moveX:0,moveZ:0});
+  p.guns[0].mag--; m.startReload(p); assert.ok(p.reloading);
+  act(1); assert.equal(p.gun,1); assert.equal(p.reloading,false);
+  act(0); assert.equal(p.gun,0); assert.equal(p.swap,p.guns[0].stats.equip*.72);
+  for (const button of [1,128]) {
+    act(2); assert.ok(p.knife); assert.equal(p.swap,.22);
+    for(let i=0;i<60;i++) act(-1,2);
+    assert.equal(p.ads,0);
+    act(-1,button); assert.ok(p.melee>0);
+    act(0); assert.equal(p.knife,false); assert.equal(p.swap,p.guns[0].stats.equip*.72);
+  }
+  assert.equal(m.drain().filter(e=>e.type==="melee").length,2);
+});
+
+test("close headshots retain one-hit values against standard health on both simulations",()=>{
+  for (const [id,damage] of Object.entries({longbow:220,scout:190,heron:112,magnum:135})) {
+    assert.equal(damageAt(tune(id,defaultBuild(id)),"head",5),damage,id);
+    assert.equal(weaponDamage(weaponStats(GUNS.indexOf(id),0),Z.HEAD,5),damage,id);
+  }
+});

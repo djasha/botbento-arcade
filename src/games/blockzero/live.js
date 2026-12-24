@@ -1,7 +1,7 @@
 // The live shooter: lobby, matches against bots or people, respawns, pause and
 // results. The Arcade shell gives it the stage and calls frame() while it runs.
 import { matchTools } from "./match-tools.js";
-import { inSpawn } from "./rules.js";
+import { BREAK_SECONDS, nextMatch, inSpawn } from "./rules.js";
 import { TICK, MODES, createMatch, eyeOf, wrap } from "./sim.js";
 import { toRemote, fromRemote } from "./profile.js";
 import { createTally } from "./awards.js";
@@ -43,31 +43,12 @@ export function createLive(host) {
   const pretty = code => ({ Mouse0: "LMB", Mouse1: "MMB", Mouse2: "RMB" })[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^(Shift|Control|Alt)(Left|Right)$/, "$1");
   const label = action => input ? input.label(action) : { kind: "key", text: pretty(settings().keys[action] ?? bindings[action] ?? action) };
 
-  // Handles stay on this device and are scoped to the signed-in account.
-  let friendTimer,friendFetch;
-  const friendKey=()=>"blockzero.friends."+(host.account?.current?.()?.handle??"guest");
-  async function contacts(value) {
-    const key=friendKey();
-    friendFetch?.abort();friendFetch=new AbortController();
-    let raw=value;
-    try { raw??=(host.storage??localStorage).getItem(key); } catch {}
-    const handles=[...new Set(String(raw??"").toLowerCase().split(/[\s,]+/).map(v=>v.replace(/^@/,"")).filter(v=>/^[a-z0-9._-]{1,48}$/.test(v)))].slice(0,50).join(",");
-    if (value!==undefined) try {(host.storage??localStorage).setItem(key,handles);} catch {}
-    const url=arcadeService(location.origin,import.meta.env?.VITE_ARCADE_SERVICE);
-    if (!handles || !url || !canStream()) return lobby?.friends([],handles);
-    try {
-      const res=await fetch(new URL("/v1/fps/friends-playing?handles="+encodeURIComponent(handles),url),{signal:friendFetch.signal,cache:"no-store"});
-      if (!res.ok) throw Error();
-      const {friends}=await res.json();
-      if (key===friendKey()) lobby?.friends(friends,handles);
-    } catch(e) {if(e.name!=="AbortError" && key===friendKey()) lobby?.friends([],handles);}
-  }
   // Lobby -----------------------------------------------------------------
   const list = maps().map(m => ({ ...m, preview: null }));
   function mountLobby() {
     if (lobby) return;
     lobby = createLobby(root, { profile: data, maps: list, looks: LOOKS, label, on: {
-      play: start, resume, voice, contacts, async ranked() {
+      play: start, resume, voice, fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
         state = "loading"; lobby.load({map:"testsite",mode:"tdm"});
         try { await host.useMap("testsite"); }
@@ -108,7 +89,8 @@ export function createLive(host) {
     const s = settings();
     net?.voice?.setOpenMic(s.openMic); net?.voice?.setChannel(s.voiceChannel==="all"?1:0);
     sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale);
-    if (preset !== s.graphics) { preset = s.graphics; stage.resize(); }
+    if (preset !== s.graphics || root.dataset.screenSize!==s.screenSize) {
+      root.dataset.screenSize=s.screenSize; preset = s.graphics; stage.resize(); }
   }
   /** The scenery behind the menus is a real bot match seen from fixed cameras. */
   function backdrop() {
@@ -119,12 +101,8 @@ export function createLive(host) {
     demo = createMatch({ world: theatre.world, mode: "tdm", seed: 1 + Math.floor(Math.random() * 1e6), size: 12, player: { bot: true } }); theatre.attach(demo, -1);
   }
   function open(screen = "home") {
-    mountLobby(); if (state !== "paused") { match = null; backdrop(); }
+    host.playing?.(false); mountLobby(); if (state !== "paused") { match = null; backdrop(); }
     state = "lobby"; acc = 0; root.dataset.live = "lobby"; hud?.show(false); applySettings(); lobby.open(screen); if (demo) sound?.ambience(true);
-    if (screen==="home" && canStream()) {
-      void contacts(); clearInterval(friendTimer);
-      friendTimer=setInterval(()=>{if(state==="lobby" && !document.hidden)void contacts();},15000);
-    }
     if (screen==="home" && canStream() && host.account && !browser) void servers({background:true}).catch(()=>{});
     if (screen === "home" && !invited) {
       const q = new URLSearchParams(location.hash.slice(1)), room = q.get("watch") || q.get("fps");
@@ -133,22 +111,22 @@ export function createLive(host) {
       else if (asked) { invited = true; lobby.update(asked); }
     }
   }
-  function close() { clearInterval(friendTimer);friendFetch?.abort();browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
+  function close() { host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
   function dropInput() { tools?.dispose(); tools=null; input?.dispose(); input = null; }
 
   // Match -------------------------------------------------------------------
   const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   function failed(status) { state = "lobby"; lobby.open("home"); lobby.update({ status }); }
   const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : (p.id * 7 + 1) % LOOKS.length; return out; };
-  async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules } = {}) {
-    if (state === "loading") return; last = { mode, map, difficulty, rules }; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
+  async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules, swapSides=false } = {}) {
+    if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); sound?.resume(); await painted();
     try {
       if (hasMap(map)) await host.useMap(map);
       await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
     } catch (error) { console.warn(error); failed("This map could not be loaded. Try again."); return; }
     if (state !== "loading") return;
     theatre = host.theatre(); const loadout = cleanLoadout(data.loadout);
-    const next = createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, rules, player: { name: data.name, loadout } }); await warm(next, 0); if (state === "loading") begin(next, 0);
+    const next = createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, rules, swapSides, player: { name: data.name, loadout } }); await warm(next, 0); if (state === "loading") begin(next, 0);
   }
   /** Shaders and textures of a match are prepared behind the loading screen, so the first frame is a smooth one. */
   async function warm(next, id) {
@@ -163,8 +141,9 @@ export function createLive(host) {
   }
   function begin(next, id, quiet = false) {
     hud?.show(false); match = next; demo = null; end = null; coach = data.stats.matches ? null : createCoach(); killedBy = killedZone = null; settled = 0; preview?.dispose(); preview = null; theatre.attach(match, id, net ? [] : looks(match.list)); const p = me(); look.yaw = p?.yaw ?? 0; look.pitch = 0; acc = 0; latch = 0; slot = streak = -1; tally = net?.spectate ? null : createTally(id);
-    hud ??= createHud(root, { label, touch: coarse(), on: { again, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
+    hud ??= createHud(root, { label, touch: coarse(), on: { again, pick, leave: leaveResults, pause: () => pause(), say, typing: value => { if (value) input?.clear(); net?.link?.setTyping?.(value); }, streak: i => input?.use(i) } }); feed?.dispose(); feed = createFeed({ theatre, hud, settings: settings(), manifest: theatre.world.manifest });
     dropInput(); input = createInput({ element: canvas, settings: settings(), onDevice: k => { hud.device(k); host.device?.(k); }, onAction: action });
+    if (p) input.spawn(p.knife?2:p.gun);
     tools=matchTools({hud,match,input,me,net,data,looks:LOOKS,active:()=>state==="match" && !end,
       reset(){held=REST;latch=0;slot=streak=-1;},
       save(patch){profile.change(patch);applySettings();},
@@ -200,7 +179,7 @@ export function createLive(host) {
   }
   function pause(auto = false) {
     if (state !== "match") return; if (end) { if (!auto) leaveResults(); return; }
-    sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; host.playing?.(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
+    sound?.setPaused?.(true); state = "paused"; root.dataset.live = "paused"; input.unlock(); hud.show(false); theatre.hands.scene.visible = false; preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.update({ voice: voiceState(), share: !!net?.managed, calls: window.parent !== window }); lobby.open("pause");
   }
   // Chat and voice ------------------------------------------------------------
   const colour = e => e === me() ? "#ffb84a" : match.rules.teams && e?.team === me()?.team ? "#4fe9da" : "#ff6f5c";
@@ -212,7 +191,7 @@ export function createLive(host) {
   function voiceLine() { const v = net?.voice; if (!v?.enabled) return null; const who = [...v.speakers.keys()].map(i => match.byId(i)?.name).filter(Boolean); return v.state.speaking ? "You are talking" : who.length ? who.join(", ") + (who.length > 1 ? " are" : " is") + " talking" : "Hold " + label("talk").text + " to talk"; }
   function resume() {
     if (state !== "paused" && state !== "respawn") return; lobby.close(); preview?.dispose(); preview = null; const p = me(); if (p) p.waiting = false;
-    sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; host.playing?.(true); if (input.device === "kbm") input.lock();
+    sound?.setPaused?.(false); state = "match"; root.dataset.live = "match"; hud.show(true); hud.device(input.device); input.clear(); acc = 0; if (input.device === "kbm") input.lock();
   }
   function respawnScreen() {
     const p = me(); if (!p || p.alive || state !== "match") return; p.waiting = !net; state = "respawn"; root.dataset.live = "paused"; input.unlock(); hud.show(false); preview?.dispose(); preview = createPreview({ theatre, pack: assets(), canvas, motion: settings().motion }); lobby.open("respawn");
@@ -222,9 +201,33 @@ export function createLive(host) {
     const p = me(), xp = Math.round((p?.score ?? 0) + (win ? 500 : 150)), unlocked = profile.award({ stats: tally.stats, xp, win }); tally = null; profile.save?.(); profile.sync?.();
     for (const id of unlocked) hud.event({ type: "unlock", achievement: id }); if (unlocked.length) sound?.ui("unlock"); return { xp, unlocked };
   }
-  function again() { if (settled < 1.2 || net || state !== "match") return; hud.show(false); dropInput(); start(last); }
-  /** Online, everybody stays for the next round. */
-  function nextRound() { const waiting = state === "paused"; if (state !== "match" && !waiting) return; begin(net.match, net.id, waiting); if (waiting) pause(); }
+  function pick(next) {
+    if (!end?.editable) return;
+    end.plan=next;
+    net?.link.nextMatch(next,false);
+  }
+  function again() {
+    if (!end?.editable || state!=="match") return;
+    const {map,mode,difficulty,swap}=end.plan;
+    if (net) return net.link.nextMatch(end.plan,true);
+    hud.show(false); dropInput();
+    void start({mode,map,difficulty,rules:{...last.rules,difficulty},swapSides:!!last.swapSides!==swap});
+  }
+  async function nextRound() {
+    const waiting=state==="paused", session=net, next=session.match;
+    if (!["match","paused","respawn","loading"].includes(state)) return;
+    state="loading"; dropInput(); hud.show(false);
+    const map=next.world.id, mode=next.directoryMode??next.mode;
+    lobby.load({map,mode,online:true});
+    try {
+      await host.useMap(map);
+      if (net!==session || session.match!==next) return;
+      theatre=host.theatre();
+      if (session.managed) browser?.rotated(map,mode);
+      begin(next,session.id,waiting);
+      if (waiting) pause();
+    } catch { if (net===session) dropped(); }
+  }
   function dropped() { if (!net) return; net.close(); net = null; dropInput(); host.playing?.(false); state = "off"; open("home"); lobby.update({ status: "The connection to the match was lost." }); }
   function leaveResults() { if (settled < 1.2) return; dropInput(); net?.close?.(); net = null; host.playing?.(false); state = "off"; open("home"); }
 
@@ -248,8 +251,9 @@ export function createLive(host) {
       if (e.type === "hit") { if (e.target === id && e.how !== "fall") hud.event({ type: "damage", angle: hitAngle(e, theatre.ear), damage: e.damage }); if (e.target === id) { killedZone = e.zone; input?.rumble(.6, .4, 90); } hud.event(e); }
       else if (["friendly"].includes(e.type)) { if (e.id === id) hud.event(e); }
       else if (e.type === "kill") { if (e.target === id) killedBy = e.weapon; hud.event(e); if (e.id === id && !e.self) input?.rumble(.3, .7, 120); }
-      else if (e.type === "spawn" && e.id === id) { const p = me(); if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
-      else if (e.type === "end") { tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
+      else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); slot=-1; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 1; killedBy = killedZone = null; if (state === "respawn") resume(); }
+      else if (e.type === "end") { host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard"),
+          editable:!net,managed:!!net?.managed,large:net?.maxPlayers>24, winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       else hud.event(e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
       if (["explode", "orbital"].includes(e.type) && Math.hypot(e.x - theatre.ear.x, e.z - theatre.ear.z) < 12) input?.rumble(1, .6, 220);
@@ -269,7 +273,7 @@ export function createLive(host) {
 
   // Frame -------------------------------------------------------------------
   function sample(dt, p) {
-    const g = p.guns[p.gun].stats; hint.ads = p.ads; hint.scoped = g.scoped && p.ads > .6; hint.slot = p.knife?2:p.gun; hint.target = input.device === "kbm" ? null : assistTarget(p);
+    const g = p.guns[p.gun].stats; hint.ads = p.ads; hint.scoped = g.scoped && p.ads > .6; hint.slot = slot>=0?slot:p.knife?2:p.gun; hint.target = input.device === "kbm" ? null : assistTarget(p);
     held = input.sample(dt, hint); look.yaw = wrap(look.yaw + held.look[0]); look.pitch = clamp(look.pitch + held.look[1], -1.5, 1.5); latch |= held.buttons; if (held.slot >= 0) slot = held.slot; if (held.streak >= 0) streak = held.streak;
   }
   function issue() {
@@ -299,7 +303,19 @@ export function createLive(host) {
     if (playing && input && p?.alive && !net?.spectate && !tools?.busy) sample(dt,p);
     else { held=REST; latch=0; slot=streak=-1; }
     // The last moment plays out in slow motion, then the board stays up.
-    if (end) { settled += dt; if (net) end.next = Math.max(0, Math.ceil(net.match.left ?? 0)); else if (settled > 2.5 && latch & 4 && input?.device === "gamepad") { again(); return; } if (settled > 2.5 && latch & 16 && input?.device === "gamepad" || !net && settled > 60) { leaveResults(); return; } latch = 0; }
+    if (end) {
+      settled+=dt;
+      const rotation=net?.link?.rotation;
+      if (rotation) {
+        end.editable=rotation.leader===net.id && !net.spectate;
+        if (!end.editable || !end.received) end.plan=rotation;
+        end.received=true;
+      }
+      end.next=Math.max(0,Math.ceil(BREAK_SECONDS-settled));
+      if (end.editable && ((!net && !end.next) || (settled>1 && latch&4 && input?.device==="gamepad"))) { again(); return; }
+      if (settled>1 && latch&16 && input?.device==="gamepad") { leaveResults(); return; }
+      latch=0;
+    }
     if (!end) {
       acc += dt; let n = 0;
       while (acc >= TICK && n++ < 13) {
@@ -353,7 +369,7 @@ export function createLive(host) {
       let initial = true;
       profile.subscribe((d,switched) => {
         if (initial) { initial = false; return; }
-        if (switched) {applySettings();lobby?.update({profile:data});void contacts();return;}
+        if (switched) {applySettings();lobby?.update({profile:data});return;}
         if (applying) return;
         const patch = toRemote(d);
         patch.builds.push(...browser.sync.profile.builds.slice(1).filter(b=>!/^F[2-6]$/.test(b.name)).slice(0,12-patch.builds.length));
@@ -361,10 +377,9 @@ export function createLive(host) {
       });
     }
     if (options?.background) return;
-    lobby.close(); browser.show();
-    if (options?.direct) return browser.direct(options);
+    lobby.close(); browser.show(options?.setup);
     if (options?.room) return browser.join(options.room, options.watch);
-    if (options?.map) return browser.quick({ mode: options.mode, map: options.map });
+    if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }
   async function connect({ mode, map, room, team, ...options }) {
     if (state === "loading") return; const make = options.managed ? (await Object.values(import.meta.glob("./directory-match.js"))[0]()).createDirectorySession : host.netplay ?? await netplay(); if (!make) { lobby.update({ status: "Online play is not available in this build. Play against bots instead." }); return; }
@@ -372,7 +387,14 @@ export function createLive(host) {
     try {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
       const session = await make({ ...options, mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
-      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); session.link?.subscribeComms({ onChat: heard });
+      if (session.match.world.id!==map) {
+        await host.useMap(session.match.world.id);
+        if (state!=="loading") {session.close();return;}
+        theatre=host.theatre();
+      }
+      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped; hud?.clear(); begin(net.match, net.id); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
+        if (net===session && !end && (status==="connected" || status==="reconnecting")) host.playing?.(status==="connected");
+      } });
     } catch (error) { console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
   }
   async function netplay() { const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE); if (!url) return null; const codec = Object.values(import.meta.glob("../../../worker/fps-protocol.js"))[0]; if (!codec) return null; const [wire, { createNetSession }, comms] = await Promise.all([codec(), import("./netmatch.js"), Object.values(import.meta.glob("./comms.js"))[0]?.()]); return options => createNetSession({ wire, url, comms, ...options }); }

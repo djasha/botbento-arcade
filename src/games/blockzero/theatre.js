@@ -76,7 +76,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     if (o.gun !== g.id || !o.fit || a.build !== g.stats.build) { o.gun = g.id; a.build = g.stats.build; o.fit = fitOf(g.id, g.stats.build); }
     o.camo = p.loadout?.camos?.[g.id]; o.empty = g.mag === 0; o.shell = Boolean(g.stats.shellReload);
     o.reload = p.reloading ? clamp(1 - o.reload / (p.reloadFor || 1), .001, 1) : 0;
-    o.swap = p.swap > 0 ? clamp(o.swap / g.stats.equip) : 0;
+    o.swap = p.swap > 0 ? clamp(o.swap / (p.knife ? .22 : g.stats.equip * .72)) : 0;
     o.throwing = o.throwing / FRAG.throwTime; o.melee = o.melee / MELEE.time; o.climb = p.mantle > 0 ? clamp(o.mantle / p.mantleFor, .001, 1) : 0; o.mantle = p.mantle > 0 ? Math.max(.001, 1 - o.climb) : 0;
     return o;
   }

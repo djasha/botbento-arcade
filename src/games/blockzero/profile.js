@@ -1,3 +1,4 @@
+import { choices, screens } from "./rules.js";
 import { cleanLoadout, SECONDARIES, WEAPON_ORDER, packBuild, unpackBuild, rankOf } from "./weapons.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys } from "./input.js";
@@ -22,6 +23,9 @@ export function cleanSettings(value) {
     touchSens:clamp(s.touchSens,.1,5,1),
     crosshair:["white","mint","gold","off"].includes(s.crosshair)?s.crosshair:"white",
     openMic:bool(s.openMic,false), voiceChannel:s.voiceChannel==="all"?"all":"team",
+    screenSize: Object.hasOwn(screens,s.screenSize)?s.screenSize:"full",
+    difficulty: choices.difficulty.includes(s.difficulty)?s.difficulty:"standard",
+    botCount: choices.botCount.slice(0,24).includes(s.botCount)?s.botCount:"auto",
     graphics: ["auto","low","medium","high","ultra"].includes(s.graphics) ? s.graphics : "auto",
     aa: typeof s.aa === "boolean" || ["auto","smaa","msaa","off"].includes(s.aa) ? s.aa : "auto",
     sharpness: clamp(s.sharpness,0,1,.3),
@@ -58,7 +62,7 @@ function clean(value) {
     settings: cleanSettings(value?.settings),
   };
 }
-const preferences=['scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
+const preferences=['screenSize','difficulty','botCount','scale', 'sharpness', 'aa', 'shadows', 'bloom', 'overlay', 'adsMouse', 'invertY', 'assist', 'autoSprint', 'holdAds', 'holdCrouch', 'autoFire', 'touchSens', 'sfx', 'hrtf', 'motion', 'numbers', 'crosshair', 'openMic', 'voiceChannel'];
 export function toRemote(value) {
   const { name, xp, stats, settings: s, loadout: l, look, achievements } = clean(value);
   const { primary, secondary, builds } = l;
@@ -135,7 +139,7 @@ export function createProfile({ storage, account, sync: client, name } = {}) {
       dirty=!!next?.pending; revision++;
       fallback=label(next?.name) || label(name) || "Player";
     }
-    signed = label(user?.displayName) || label(user?.handle);
+    signed = label(user?.displayName);
     if (switched || data.name !== (signed || fallback)) { data.name = signed || fallback; notify(true); }
   }
   identity(account?.current?.() ?? account);

@@ -149,3 +149,21 @@ test("managed watch links belong to the shooter only",()=>{
   assert.equal(entryMode(hash,"blockzero").mode,"menu");
   assert.equal(entryMode(hash,"ironroad").mode,"invalid");
 });
+
+test("playing lifecycle is a boolean only, including disposal in a match",async()=>{
+  const {inviteFpsChat,fpsMatchCard}=await import("../src/invite.js");
+  const room={roomId:"private",map:"depot",mode:"tdm",ticket:"secret",handle:"secret"};
+  for (const native of [true,false]) {
+    const sent=[],ctl=new AbortController(),win=Object.assign(new EventTarget(),{
+      document:new EventTarget(),location:{origin:"https://arcade.botbento.com"},
+      navigator:{userAgent:"BotBentoArcade/1"},ReactNativeWebView:{postMessage:s=>sent.push(JSON.parse(s))}});
+    win.parent=native?win:{postMessage(m,o){assert.equal(o,"https://app.botbento.com");sent.push(m);}};
+    const bridge=chatShare(win,ctl.signal);
+    bridge.playing(1);bridge.playing(false);
+    inviteFpsChat(win,room);
+    bridge.playing(true);ctl.abort();bridge.playing(true);
+    const playing=active=>({type:"botbento.arcade.playing.v1",active});
+    assert.deepEqual(sent,[{type:"botbento.arcade.ready.v1"},playing(true),playing(false),
+      {type:"botbento.arcade.match.v1",card:fpsMatchCard(room)},playing(true),playing(false)]);
+  }
+});

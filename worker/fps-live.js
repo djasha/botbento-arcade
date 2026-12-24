@@ -1,3 +1,4 @@
+import { BREAK_SECONDS, cleanRules } from "../src/games/blockzero/rules.js";
 // A Block Zero room. It runs the game's own match simulation, so people online
 // get the same guns, movement, bots, streaks and spawns as in a match against
 // bots. Players send commands; the room carries them out and sends frames.
@@ -14,7 +15,7 @@ import { BIT, C2S_COMMANDS, C2S_ENTER, STRIDE, decodeCommands, decodeJson, encod
 for (const [id, manifest] of Object.entries(extraMaps)) if (!hasMap(id)) registerMap({ id, manifest });
 
 // The match runs at 120 Hz; the room wakes 60 times a second and sends a frame each time.
-const HZ = Math.round(1 / TICK), FPS = HZ / STRIDE, IDLE = 900000, BREAK = 12, HISTORY = 48, REWIND = HZ * .4, SPARE = HZ / 2, LOOKS = wire.OPERATORS.length;
+const HZ = Math.round(1 / TICK), FPS = HZ / STRIDE, IDLE = 900000, HISTORY = 48, REWIND = HZ * .4, SPARE = HZ / 2, LOOKS = wire.OPERATORS.length;
 const REST = { moveX: 0, moveZ: 0, buttons: 0, slot: -1, streak: -1 };
 // Clients work these out themselves; sending them would only cost bandwidth.
 const LOCAL = new Set(["step", "clink", "dry", "slideEnd"]), PRIVATE = new Set(["score", "streak"]);
@@ -27,24 +28,47 @@ const settle = p => { for (const k of ["x", "y", "z", "yaw"]) p[k] = Math.fround
 export class LiveRoom extends FpsRoom {
   configure({ map = "testsite", mode = "tdm", room = "quick", targetPlayers, maxPlayers, botFill = true, voiceMode, rules, visibility, random = Math.random, now = Date.now } = {}) {
     if (managedRoom.test(room) || !MODES[mode] || typeof map !== "string" && !hasMap(map?.id)) { this.world = null; this.rate = 0; return super.configure({ map, mode, room, targetPlayers, maxPlayers, botFill, voiceMode, rules, visibility, random, now }); }
+    this.rules=cleanRules(rules)??{}; this.difficulty=this.rules.difficulty??"standard"; this.rotation=null; this.swapSides=false;
     this.world = mapWorld(typeof map === "string" ? map : map.id);
     Object.assign(this, { rate: FPS, map: { id: this.world.id }, layout: { id: this.world.id }, mode, room, random, now, botFill, voiceMode, br: false, solo: !MODES[mode].teams, covers: [], smokes: [], frags: [], voiceVersion: 0, ended: false, idleSince: null, serverTick: 0, round: 0 });
     this.seats = Math.min(24, Math.max(2, Math.trunc(targetPlayers ?? maxPlayers ?? MODES[mode].size))); this.maxPlayers = this.seats; this.targetPlayers = this.seats;
+    this.baseSeats=this.seats; this.limit=Math.min(24,maxPlayers??24);
     this.players.length = 0; this.sessions.clear(); this.begin();
   }
 
   // Rounds ---------------------------------------------------------------------
   /** A fresh match with the same people in the same places. */
+  rotate() {
+    if (!this.world) return super.rotate();
+    const {map,mode,swap,difficulty}=this.rotation, before=this.voicePermissions();
+    this.world=mapWorld(map); this.map=this.layout={id:map};
+    this.mode=mode; this.solo=!MODES[mode].teams;
+    this.difficulty=difficulty; this.botFill=difficulty!=="off";
+    if (swap) this.swapSides=!this.swapSides;
+    this.begin();
+    this.resumeSquad(before);
+  }
   begin() {
     const seats = this.players.splice(0), people = seats.filter(s => !s.isBot);
-    const match = this.match = createMatch({ world: this.world, mode: this.mode, seed: Math.floor(this.random() * 2 ** 31), size: this.seats, first: 1, player: { bot: true } });
+    const match = this.match = createMatch({ world: this.world, mode: this.mode, rules:{...this.rules,difficulty:this.difficulty}, swapSides:this.swapSides, seed: Math.floor(this.random() * 2 ** 31), capacity: this.seats, first: 1, player: { bot: true } });
     match.rewind = p => this.rewind(p); this.round++; this.over = 0; this.frame = 0;
     for (const p of match.list) {
       const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 7 + (p.team & 1)) % LOOKS };
-      Object.assign(seat, { p, team: this.solo ? 0 : p.team + 1, life: 1, sent: null, board: "", trail: new Float32Array(HISTORY * 6), queue: [], ack: 0, credit: SPARE, stall: 0, low: 0, known: 0, since: 0 });
+      Object.assign(seat, { p, benched:false, team: this.solo ? 0 : p.team + 1, life: 1, sent: null, board: "", trail: new Float32Array(HISTORY * 6), queue: [], ack: 0, credit: SPARE, stall: 0, low: 0, known: 0, since: 0 });
       this.players.push(seat); if (old) { this.seatIn(seat); if (old.away) match.control(p, false); } else { seat.name = p.name; if (!this.botFill) this.bench(seat, true); }
     }
+    this.balanceBots();
     match.drain(); for (const p of match.list) settle(p); this.trail();
+  }
+  balanceBots() {
+    let remaining=this.botFill?this.rules.botCount??"auto":0;
+    if (remaining==="auto") return;
+    for (const seat of this.players) if (seat.isBot) {
+      const out=remaining--<=0;
+      if (!!seat.benched===out) continue;
+      this.bench(seat,out); seat.sent=null;
+      if (!out) this.match.spawn(seat.p);
+    }
   }
   seatIn(seat) {
     const { match } = this, p = seat.p; match.control(p, true); Object.assign(p, { name: seat.name, kills: 0, deaths: 0, assists: 0, heads: 0, streak: 0, best: 0, score: 0, shots: 0, hits: 0, rival: -1, banked: [0, 0, 0], waiting: false, nextLoadout: null, shield: 0 });
@@ -71,17 +95,26 @@ export class LiveRoom extends FpsRoom {
       if (seat.socket) this.disconnect(seat.socket, 4002, "Session moved"); this.sessions.delete(seat.token);
       if (seat.away) { this.match.control(seat.p, true); seat.away = false; } seat.queue.length = 0; seat.ack = 0;
     } else if (!data.spectate) {
-      if (!this.players.some(s => !s.isBot)) this.begin();
+      if (!this.players.some(s => !s.isBot)) {
+        const setup=cleanRules(data.rules);
+        if (data.rules && setup) {
+          this.rules=setup;
+          this.difficulty=setup.difficulty??"standard"; this.botFill=this.difficulty!=="off";
+          this.seats=this.maxPlayers=Math.min(this.limit,Math.max(this.baseSeats,Number(setup.botCount)+1||0));
+        }
+        this.begin();
+      }
       seat = this.pick(data.team); if (!seat) return this.disconnect(c.socket, 4003, "Full");
       Object.assign(seat, { isBot: false, away: false, name: this.unique(nameOf(data.name)), look: Math.min(LOOKS - 1, Math.max(0, data.look | 0)), loadout: cleanLoadout(data.loadout), ack: 0, chatTimes: [] });
-      this.bench(seat, false); this.seatIn(seat);
+      this.bench(seat, false); this.seatIn(seat); this.balanceBots();
     } else if ([...this.clients.values()].filter(q => q.joined && !q.player).length >= 16) return this.disconnect(c.socket, 4003, "Spectators full");
     if (seat) { seat.socket = c.socket; seat.token = token(); this.sessions.set(seat.token, seat); seat.known = 0; c.player = seat; }
     c.voiceId = seat?.id ?? wire.MAX_PLAYERS + 1; if (!seat) while (this.peer(c.voiceId)) c.voiceId++;
-    c.joined = true; this.welcome(c); this.roster(); this.heartbeat();
+    c.joined = true; this.welcome(c); this.roster(); this.heartbeat(); if(this.rotation) this.announceNext();
   }
   unique(name) { let out = name, n = 2; while (this.players.some(s => !s.isBot && s.name === out)) out = name.slice(0, 13) + " " + n++; return out; }
   welcome(c) {
+    if (!this.world) return super.welcome(c);
     const seat = c.player; this.names = this.players.filter(s => !s.benched).map(({ id, name }) => ({ id, name })); c.full = true; if (seat) seat.known = 0;
     this.send(c, wire.encodePacket({ type: wire.MSG_S2C_WELCOME, playerId: seat?.id ?? 0, team: seat?.team ?? 0, serverTick: this.match.tick, mapId: this.world.id, mode: this.mode, roomCode: this.room, resumeToken: seat?.token, roster: this.names }));
   }
@@ -94,7 +127,7 @@ export class LiveRoom extends FpsRoom {
     if (!this.world) return super.expire();
     const now = this.now(); let changed = false;
     for (const seat of this.sessions.values()) if (!seat.socket && seat.until <= now) { this.release(seat); changed = true; }
-    if (changed) { this.roster(); this.heartbeat(); }
+    if (changed) { this.balanceBots(); this.roster(); this.heartbeat(); }
     if (this.idleSince != null && now - this.idleSince >= IDLE) { for (const seat of this.players) if (!seat.isBot) this.release(seat); this.ended = true; }
   }
 
@@ -144,7 +177,10 @@ export class LiveRoom extends FpsRoom {
     this.frame++; this.serverTick++; const events = match.drain();
     for (const e of events) if (e.type === "spawn") { const seat = this.players.find(s => s.id === e.id); seat.life = seat.life % 250 + 1; settle(seat.p); }
     this.trail(); this.publish(events);
-    if (match.finished && ++this.over > BREAK * FPS) { this.begin(); for (const c of this.clients.values()) if (c.joined) this.welcome(c); }
+    if (match.finished) {
+      if (!this.rotation) this.intermission(this.difficulty);
+      if (++this.over>=BREAK_SECONDS*FPS) this.rotate();
+    }
     if (this.serverTick % (FPS * 20) === 1) this.heartbeat();
   }
   identity(s) { const { primary, secondary, builds, camos } = s.p.loadout; return { type: "who", id: s.id, name: s.name, team: s.p.team, look: s.look, bot: s.isBot, gone: Boolean(s.benched), loadout: { primary, secondary, builds: { [primary]: builds[primary], [secondary]: builds[secondary] }, camos: { [primary]: camos?.[primary], [secondary]: camos?.[secondary] } } }; }
@@ -161,12 +197,12 @@ export class LiveRoom extends FpsRoom {
     }
     const life = new Map(field.map(s => [s.p, s.life])), away = new Set(field.filter(s => s.away).map(s => s.p)), list = field.map(s => s.p);
     const entities = encodeEntities(list, p => (p.alive ? BIT.alive : 0) | (p.grounded ? BIT.grounded : 0) | (p.crouch ? BIT.crouch : 0) | (p.slide > 0 ? BIT.slide : 0) | (p.gun ? BIT.second : 0) | (p.reloading ? BIT.reloading : 0) | (p.overclock > 0 ? BIT.overclock : 0) | (p.uav > 0 ? BIT.uav : 0) | (p.shield > 0 ? BIT.shield : 0) | (away.has(p) ? BIT.away : 0), p => life.get(p)), shots = encodeFires(fires), text = shared.join();
-    let all = null; const everything = () => all ??= [...this.players.map(s => lean(this.identity(s))), JSON.stringify({ type: "board", rows: this.players.map(s => this.row(s)) }), JSON.stringify({ type: "heads", up: match.mannequins.map(m => m.head) }), JSON.stringify({ type: "clock", seconds: match.seconds, goal: match.goal, winner: match.finished ? match.winner : undefined })].join();
+    let all = null; const everything = () => all ??= [...this.players.map(s => lean(this.identity(s))), JSON.stringify({ type: "board", rows: this.players.map(s => this.row(s)) }), JSON.stringify({ type: "heads", up: match.mannequins.map(m => m.head) }), JSON.stringify({ type: "clock", terms:match.terms, seconds: match.seconds, goal: match.goal, winner: match.finished ? match.winner : undefined })].join();
     for (const c of this.clients.values()) {
       if (!c.joined || c.socket.bufferedAmount > 262144) continue; const seat = c.player, p = seat?.p;
       const fresh = p?.alive && seat.known !== seat.life, state = p?.alive && (fresh || this.frame % 6 === 0) ? writeState(p) : null; if (fresh) seat.known = seat.life;
       const json = [c.full ? everything() : "", text, ...own.get(seat?.id) ?? []].filter(Boolean).join(); c.full = false;
-      this.send(c, encodeFrame({ tick: match.tick, ack: seat?.ack ?? 0, life: seat?.life ?? 0, hp: p?.hp ?? 0, left: match.finished ? Math.max(0, BREAK - this.over / FPS) : match.remaining(), score: match.score, zone: match.zone, owner: match.owner, zoneLeft: match.zoneLeft, contested: match.contested, count: list.length, shots: fires.length }, state, entities, shots, json && "[" + json + "]"));
+      this.send(c, encodeFrame({ tick: match.tick, ack: seat?.ack ?? 0, life: seat?.life ?? 0, hp: p?.hp ?? 0, left: match.finished ? Math.max(0, BREAK_SECONDS - this.over / FPS) : match.remaining(), score: match.score, zone: match.zone, owner: match.owner, zoneLeft: match.zoneLeft, contested: match.contested, count: list.length, shots: fires.length }, state, entities, shots, json && "[" + json + "]"));
     }
   }
 }

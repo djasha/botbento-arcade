@@ -49,7 +49,7 @@ export function decodeJson(v, at = 1) {
 
 // The complete movement and weapon state of one operator -----------------------
 const FLOATS = ["x", "y", "z", "vx", "vy", "vz", "height", "slide", "slideWait", "ads", "sprint", "speed", "step", "wait", "swap", "firing", "throwing", "melee", "reload", "reloadFor", "next", "bloom", "kp", "ky", "held", "air", "leap", "glide", "landed", "mantle", "mantleFor", "idle", "overclock", "uav", "yaw", "pitch"];
-const COUNTS = ["gun", "shells", "burst", "shot", "frags", "shots"], FLAGS = ["grounded", "bumped", "crouch", "reloading", "down", "hop", "trigger", "cook", "stab"], GRAB = ["x", "y", "z", "tx", "ty", "tz", "dx", "dz", "room"];
+const COUNTS = ["gun", "shells", "burst", "shot", "frags", "shots"], FLAGS = ["grounded", "bumped", "crouch", "reloading", "down", "hop", "trigger", "cook", "stab", "knife"], GRAB = ["x", "y", "z", "tx", "ty", "tz", "dx", "dz", "room"];
 // How far apart prediction and server may drift before the client replays.
 const SLACK = { x: .02, y: .02, z: .02, vx: .06, vy: .06, vz: .06, speed: .12, step: .12, overclock: 1e9, uav: 1e9, yaw: 1e9, pitch: 1e9 };
 const loose = FLOATS.map(k => SLACK[k] ?? .03), EXACT = COUNTS.length + 1 + 4 + 3 + 1;

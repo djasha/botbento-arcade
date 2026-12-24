@@ -21,15 +21,26 @@ export async function viewerLink(race) {
 // The app resolves the current conversation locally. No room information
 // enters the game, and no links are sent until a player presses Share.
 const appOrigin = "https://app.botbento.com";
+function nativeBridge(win) {
+  return win.parent===win && win.location?.origin==="https://arcade.botbento.com" &&
+    /\bBotBentoArcade\/1\b/.test(win.navigator?.userAgent || "") &&
+    typeof win.ReactNativeWebView?.postMessage==="function";
+}
 export function chatShare(win, signal) {
   if (!win.parent || win.location.origin !== "https://arcade.botbento.com") return null;
-  const native = win.parent === win && /\bBotBentoArcade\/1\b/.test(win.navigator?.userAgent || "") &&
-    typeof win.ReactNativeWebView?.postMessage === "function";
+  const native = nativeBridge(win);
   if (win.parent === win && !native) return null;
   const send = data => native
     ? win.ReactNativeWebView.postMessage(JSON.stringify(data))
     : win.parent.postMessage(data, appOrigin);
   let active = false, visible = true, editions = false;
+  let inMatch=false;
+  function playing(active) {
+    if (signal.aborted || inMatch===Boolean(active)) return;
+    inMatch=Boolean(active);
+    send({type:"botbento.arcade.playing.v1",active:inMatch});
+  }
+  signal.addEventListener("abort",()=>{ if(inMatch) send({type:"botbento.arcade.playing.v1",active:false}); },{once:true});
   const visibility = new Set();
   const listeners = new Set();
   function receive(e) {
@@ -53,6 +64,7 @@ export function chatShare(win, signal) {
   if (native) win.document.addEventListener("message", receive, {signal});
   send({type: "botbento.arcade.ready.v1"});
   return {
+    playing,
     get hidden() { return !visible; },
     get canEdit() { return active && editions && !signal.aborted; },
     edition(code) {
@@ -125,7 +137,9 @@ export function fpsChatUrl(room) {
   return url.href;
 }
 export function inviteFpsChat(win,room) {
-  if (win.parent && win.parent!==win) {
+  if (nativeBridge(win)) {
+    win.ReactNativeWebView.postMessage(JSON.stringify({type:"botbento.arcade.match.v1",card:fpsMatchCard(room)}));
+  } else if (win.parent && win.parent!==win) {
     win.parent.postMessage({type:"botbento.arcade.match.v1",card:fpsMatchCard(room)},appOrigin);
   } else win.open(fpsChatUrl(room),"_blank","noopener,noreferrer");
 }

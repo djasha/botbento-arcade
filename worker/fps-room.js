@@ -1,4 +1,4 @@
-import { matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
+import { BREAK_SECONDS, nextMatch, rotationPacket, readRotation, matchTerms, inSpawn, slotAllowed, primaryAllowed } from "../src/games/blockzero/rules.js";
 import { SKILLS } from "../src/games/blockzero/bots.js";
 import { GUNS, WEAPONS, tune, unpackBuild, damageAt } from "../src/games/blockzero/weapons.js";
 import * as wire from "./fps-protocol.js";
@@ -295,20 +295,19 @@ export async function handleFps(request,env,trusted) {
   if (path==="/v1/fps/profile") return handleFpsProfile(request,env,origin);
   const key=request.headers.get("CF-Connecting-IP")||"unknown";
   const probe=path.startsWith("/v1/fps/servers/ping/") && codePattern.exec(path.replace("/servers/ping",""));
-  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice","/v1/fps/friends-playing"].includes(path)) {
+  if (probe || ["/v1/fps/servers","/v1/fps/servers/join","/v1/fps/quickplay","/v1/fps/ice"].includes(path)) {
     const headers={"Access-Control-Allow-Origin":origin,"Vary":"Origin","Cache-Control":"private, no-store",
       "Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
     if (request.method==="OPTIONS") return new Response(null,{status:204,headers});
     const ice=path==="/v1/fps/ice";
-    const friends=path==="/v1/fps/friends-playing";
-    if (!(request.method==="GET"?(probe || friends || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice && !friends))
+    if (!(request.method==="GET"?(probe || ice || path==="/v1/fps/servers"):request.method==="POST" && !probe && !ice))
       return new Response(null,{status:405,headers});
     const limiter=request.method==="POST" || ice?env.WRITES:env.READS;
     if (!(await limiter.limit({key})).success) return new Response(null,{status:429,headers});
     if (probe) {
       const region=managedRoom.exec(probe[3])?.[1];
       if (!region) return new Response(null,{status:404,headers});
-      const stub=env.FPS.get(env.FPS.idFromName(probe[0]),{locationHint:region});
+      const stub=env.FPS.get(env.FPS.idFromName(probe[3]),{locationHint:region});
       const res=await stub.fetch("https://fps.internal/ping");
       return new Response(null,{status:res.status,headers});
     }
@@ -336,7 +335,7 @@ export async function handleFps(request,env,trusted) {
       rules:policy.rules,visibility:policy.visibility,botFill:policy.botFill,voiceMode:policy.voiceMode,locked:policy.hasPasscode}));
     if (policy.hasPasscode) forwarded.headers.set("Sec-WebSocket-Protocol","bz1");
   }
-  return env.FPS.get(env.FPS.idFromName(path),placement).fetch(forwarded);
+  return env.FPS.get(env.FPS.idFromName(placement?roomId:path),placement).fetch(forwarded);
 }
 
 // Uses standard accepted sockets (continuous tick while clients are connected).
@@ -353,7 +352,7 @@ export class FpsRoom {
   configure({map="testsite",mode="tdm",room="quick",targetPlayers,maxPlayers,botFill=true,voiceMode,rules={},visibility="private",random=Math.random,now=Date.now}={}) {
     this.map=typeof map==="string"?maps[map]:collisionMap(map);
     if (!this.map || !Object.hasOwn(modes,mode)) throw new TypeError("Unknown FPS map or mode");
-    this.mode=mode; this.room=room; this.random=random; this.now=now;
+    this.rotation=null; this.mode=mode; this.room=room; this.random=random; this.now=now;
     this.nav=navigation(this.map);
     this.layout=this.map;
     this.map={...this.layout,boxes:this.layout.boxes.slice(),movement:movementGrid(this.layout.boxes)};
@@ -439,6 +438,7 @@ export class FpsRoom {
     }
     if (leave) this.expire();
     if (c.joined) this.heartbeat();
+    if (this.rotation) this.announceNext();
     try { socket.close(code,reason); } catch {}
     if (!this.clients.size) {
       clearTimeout(this.timer); this.timer=null; this.idleSince=this.now();
@@ -559,7 +559,7 @@ export class FpsRoom {
       if (this.terms.botCount!=="auto" && this.players.length<this.maxPlayers) bot=null;
       if (bot) this.players.splice(this.players.indexOf(bot),1);
       p=makePlayer(bot?.id??this.nextId(),this.team(data.team),false);
-      p.name=data.name; p.handle=this.visibility==="private"?null:data.handle; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
+      p.name=data.name; p.operatorId=data.operatorId; build(p,data.primary,data.secondary,data.attachments,data.secondaryAttachments);
       this.players.push(p); this.spawn(p); if (slotAllowed(this.terms.weapons,data.weaponSlot)) p.weapon=data.weaponSlot;
       if (this.players.length>=2) this.dropStart??=this.serverTick;
     } else if ([...this.clients.values()].filter(q=>q.joined&&!q.player).length>=16) {
@@ -573,6 +573,11 @@ export class FpsRoom {
     c.voiceId=p?.id??wire.MAX_PLAYERS+1;
     if (!p) while (this.peer(c.voiceId)) c.voiceId++;
     c.joined=true;
+    this.welcome(c);
+    this.heartbeat();
+  }
+  welcome(c) {
+    const p=c.player;
     this.send(c,wire.encodePacket({type:wire.MSG_S2C_WELCOME,playerId:p?.id??0,team:p?.team??0,
       serverTick:this.serverTick,mapId:this.map.id,mode:this.mode,roomCode:this.room,resumeToken:p?.token,roster:this.names}));
     // Cold-path build sync lets a new spectator render both weapons and every fitting.
@@ -588,14 +593,12 @@ export class FpsRoom {
       event:E.SMOKE_DEPLOY,actor:cloud.actor,x:cloud.x,y:cloud.y,z:cloud.z,radius:cloud.radius,
       duration:(cloud.end-this.serverTick)/HZ}));
     c.full=true;
-    this.heartbeat();
   }
   heartbeat() {
     if (!this.env?.FPS_DIRECTORY || !managedRoom.test(this.room)) return;
     const botCount=this.players.filter(p=>p.isBot).length;
     const reserved=this.players.filter(p=>!p.isBot && !p.socket).length;
-    const data={roomId:this.room,map:this.map.id,mode:this.mode,botCount,reserved,
-      players:this.visibility==="private"?[]:this.players.filter(p=>p.socket && !p.isBot && p.handle).map(p=>({handle:p.handle,displayName:p.name})),
+    const data={roomId:this.room,map:this.map.id,mode:this.mode,botCount,reserved,difficulty:this.terms.difficulty,botFill:this.botFill,
       humanCount:this.players.length-botCount-reserved,closed:this.ended || this.dropClosed()};
     // Coalesce bursts and serialize updates so older counts cannot arrive last.
     this.pendingBeat=data;
@@ -697,6 +700,16 @@ export class FpsRoom {
     if (!c) return;
     const now=this.now();
     if (typeof data==="string" || !data || data.byteLength>wire.MAX_FRAME) return this.disconnect(socket,4000,"Invalid packet");
+    const next=readRotation(data);
+    if (next) {
+      if (!this.rotation || !c.player || c!==this.leader() || (this.world && !["tdm","ffa","hardpoint"].includes(next.mode)) ||
+          (this.maxPlayers>24 && next.mode!=="br") || (c.picks??0)>=32) return;
+      c.picks=(c.picks??0)+1;
+      this.rotation=next;
+      if (next.now) this.rotate();
+      else this.announceNext();
+      return;
+    }
     const msg=wire.decodePacket(data,c.rx);
     if (!msg || msg.type>wire.MSG_C2S_ABILITY) return this.disconnect(socket,4000,"Invalid packet");
     // Mesh setup can produce several ICE candidates per peer in one tick.
@@ -720,13 +733,12 @@ export class FpsRoom {
       pong.setUint8(0,wire.MSG_S2C_PONG); pong.setUint32(1,msg.timestamp,true);
       return this.send(c,pong.buffer);
     }
-    if (this.ended) return;
     if (msg.type===wire.MSG_C2S_CHAT) return this.chat(c,msg,now);
     if (msg.type===wire.MSG_C2S_VOICE_STATE) return this.voiceState(c,msg);
     if (msg.type===wire.MSG_C2S_VOICE_SIGNAL || msg.type===wire.MSG_C2S_VOICE_MUTE)
       return this.voiceRoute(c,msg);
     const p=c.player;
-    if (!p) return;
+    if (!p || this.ended) return;
     if (msg.type===wire.MSG_C2S_ABILITY) return this.ability(p);
     if (msg.type===wire.MSG_C2S_LOADOUT) {
       const next={primary:msg.primary,secondary:msg.secondary,attachments:msg.attachments,
@@ -1049,10 +1061,71 @@ export class FpsRoom {
       }
     }
   }
+  leader() {
+    for (const c of this.clients.values()) if (c.joined && c.player) return c;
+  }
+  announceNext() {
+    this.broadcast(rotationPacket(this.rotation,false,this.leader()?.player.id??0));
+  }
+  intermission(difficulty) {
+    this.over=0;
+    for (const c of this.clients.values()) c.picks=0;
+    this.rotation=nextMatch(this.map.id,this.mode,this.botFill?difficulty:"off");
+    this.announceNext();
+  }
+  // Retain sockets and mute lists. Re-evaluate voice permissions after a side change.
+  voicePermissions() {
+    const allowed=new Set();
+    for (const a of this.clients.values()) if (a.enabled) {
+      for (const b of this.clients.values()) if (a!==b && this.canTalk(a,b)) allowed.add(a.voiceId*256+b.voiceId);
+    }
+    return allowed;
+  }
+  resumeSquad(before) {
+    this.rotation=null;
+    this.roster();
+    const voice=[];
+    for (const c of this.clients.values()) if (c.joined) {
+      this.welcome(c);
+      if (c.enabled) {
+        this.sendVoiceState(c,c);
+        for (const other of voice) {
+          if (before.has(c.voiceId*256+other.voiceId)!==!!this.canTalk(c,other) ||
+              before.has(other.voiceId*256+c.voiceId)!==!!this.canTalk(other,c)) this.syncPair(c,other);
+        }
+        voice.push(c);
+      }
+    }
+    this.heartbeat();
+  }
+  rotate() {
+    const {map,mode,difficulty,swap}=this.rotation;
+    const people=this.players.filter(p=>!p.isBot), version=this.voiceVersion, before=this.voicePermissions();
+    this.configure({map,mode,room:this.room,rules:{...this.rules,difficulty},maxPlayers:this.maxPlayers,
+      targetPlayers:this.maxPlayers,botFill:difficulty!=="off",voiceMode:this.voiceMode,visibility:this.visibility,
+      now:this.now,random:this.random});
+    this.voiceVersion=version;
+    this.players.length=0;
+    for (const p of people) {
+      const side=p.team?(swap?3-p.team:p.team):this.team();
+      const fresh=makePlayer(p.id,this.solo?0:side,false);
+      this.equip(fresh,p.queued??p,false);
+      Object.assign(fresh,{name:p.name,token:p.token,socket:p.socket,away:p.away,until:p.until,chatTimes:p.chatTimes});
+      this.sessions.set(p.token,fresh);
+      if (p.socket) this.clients.get(p.socket).player=fresh;
+      this.players.push(fresh);
+      this.spawn(fresh);
+    }
+    this.fill();
+    if (this.players.length>=2) this.dropStart??=0;
+    this.resumeSquad(before);
+    this.snapshots();
+  }
   finish(winner) {
     if (this.ended) return;
     this.ended=true; this.winner=winner; this.heartbeat();
     this.event(E.MATCH_END,winner,0,Math.max(this.alphaScore,this.bravoScore));
+    this.intermission(this.terms.difficulty);
   }
   snapshots() {
     if (!this.clients.size) return;
@@ -1116,8 +1189,7 @@ export class FpsRoom {
         this.disconnect(c.socket,4009,"Heartbeat timeout");
     }
     if (this.ended) {
-      this.snapshots();
-      for (const c of this.clients.values()) this.disconnect(c.socket,4004,"Match ended");
+      if (this.rotation && ++this.over>=BREAK_SECONDS*HZ) this.rotate();
       return;
     }
     // All bot shots observe the same completed physics tick.

@@ -29,8 +29,9 @@ async function hashPasscode(passcode,salt) {
     iterations:100000,hash:"SHA-256"},key,256);
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
 }
-function view({salt,hash,ticket,reserved,players,...room}) {
-  return {...room,hasPasscode:!!hash,open:!room.closed && room.humanCount+reserved<room.maxPlayers};
+function view({roomId,map,mode,region,maxPlayers,rules,botFill,voiceMode,visibility,humanCount,botCount,closed,reserved,hash}) {
+  return {roomId,map,mode,region,maxPlayers,rules,botFill,voiceMode,visibility,humanCount,botCount,closed,
+    hasPasscode:!!hash,open:!closed && humanCount+reserved<maxPlayers};
 }
 function invite(room,status=200) {
   const base="https://arcade.botbento.com/blockzero.html#";
@@ -57,6 +58,7 @@ export class FpsDirectory {
     this.sql=ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, updated INTEGER, listed INTEGER, data TEXT)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS expiry ON rooms(updated)");
+    this.sql.exec("UPDATE rooms SET data=json_remove(data,'$.players') WHERE json_type(data,'$.players') IS NOT NULL");
     this.now=Date.now;
   }
   prune() { this.sql.exec("DELETE FROM rooms WHERE updated < ?",this.now()-lifetime); }
@@ -78,18 +80,6 @@ export class FpsDirectory {
     const data=request.method==="POST"?await readFpsJson(request):{};
     if (!data || typeof data!=="object" || Array.isArray(data)) return error("Expected JSON");
     this.prune();
-    if (path==="/v1/fps/friends-playing" && request.method==="GET") {
-      const requested=new URL(request.url).searchParams.get("handles")?.toLowerCase().split(",")??[];
-      if (!requested.length || requested.length>50 || !requested.every(h=>/^[a-z0-9._-]{1,48}$/.test(h))) return error("Invalid handles");
-      const wanted=new Set(requested), friends=[];
-      for (const row of this.sql.exec("SELECT data FROM rooms WHERE json_extract(data,'$.visibility') IN ('open','public') ORDER BY updated DESC")) {
-        const room=JSON.parse(row.data);
-        if (room.hash || !["open","public"].includes(room.visibility)) continue;
-        for (const player of room.players??[]) if (wanted.delete(player.handle)) friends.push({...player,room:view(room)});
-        if (!wanted.size) break;
-      }
-      return Response.json({friends});
-    }
     if (path==="/v1/fps/servers" && request.method==="GET")
       return Response.json({servers:this.publicRooms().map(view)});
     if (request.method!=="POST") return error("Method not allowed",405);
@@ -105,17 +95,21 @@ export class FpsDirectory {
           return error("Passcode required",403);
         return invite(room);
       }
-      if (room.map!==data.map || room.mode!==data.mode) return error("Wrong room",404);
       if (path==="/authorize") {
+        if (room.map!==data.map || room.mode!==data.mode) return error("Wrong room",404);
         if (room.hash && room.ticket!==data.ticket) return error("Passcode required",403);
         return Response.json(view(room));
       }
       const {humanCount,botCount,reserved,closed}=data;
-      if (["public","open"].includes(room.visibility) && !room.hash) {
-        room.players=(Array.isArray(data.players)?data.players:[]).slice(0,room.maxPlayers)
-          .filter(p=>typeof p?.handle==="string" && /^[a-z0-9._-]{1,48}$/.test(p.handle) && typeof p.displayName==="string")
-          .map(({handle,displayName})=>({handle,displayName:displayName.replace(/[<>\x00-\x1f]/g,"").slice(0,32)}));
+      if (![humanCount,botCount,reserved].every(n=>Number.isInteger(n) && n>=0 && n<=room.maxPlayers) ||
+          typeof closed!=="boolean") return error("Invalid occupancy");
+      if (!maps.includes(data.map) || !modes.includes(data.mode)) return error("Invalid rotation");
+      room.map=data.map; room.mode=data.mode;
+      if (data.difficulty!==undefined && cleanRules({difficulty:data.difficulty}) && typeof data.botFill==="boolean") {
+        room.rules.difficulty=data.difficulty;
+        room.botFill=data.botFill;
       }
+      delete room.players;
       Object.assign(room,{humanCount,botCount,reserved,closed});
       this.save(room);
       return new Response(null,{status:204});
@@ -126,12 +120,14 @@ export class FpsDirectory {
     const {map="testsite",mode="tdm"}=data;
     if (!maps.includes(map) || !modes.includes(mode) || !regions.includes(region)) return error("Invalid destination");
     if (quick) {
-      const best=choose(this.publicRooms(),data,region);
+      const wanted=cleanRules(data.rules);
+      if (!wanted) return error("Invalid rules");
+      const best=choose(this.publicRooms().filter(room=>Object.entries(wanted).every(([k,v])=>room.rules?.[k]===v)),data,region);
       if (best) return invite(best);
     }
-    const {name="Block Zero",maxPlayers=mode==="br"?100:12,botFill=true,
+    const {name="Block Zero",maxPlayers=mode==="br"?100:Math.max(12,Number(data.rules?.botCount)+1||0),botFill=true,
       voiceMode=["br","ffa"].includes(mode)?"all":"team",visibility="public"}=quick?{}:data;
-    const rules=cleanRules(quick?{}:data.rules);
+    const rules=cleanRules(data.rules);
     if (!rules || rules.botCount>=maxPlayers) return error("Invalid match rules or bot count");
     if (typeof name!=="string" || !name.trim() || name.length>48 || /[<>\x00-\x1f]/.test(name) ||
         !Number.isInteger(maxPlayers) || maxPlayers<2 || maxPlayers>(mode==="br"?100:24) ||

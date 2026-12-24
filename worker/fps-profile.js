@@ -1,3 +1,4 @@
+import { choices, screens } from "../src/games/blockzero/rules.js";
 import { CAMOS } from "../src/games/blockzero/awards.js";
 import { bindings } from "../src/games/blockzero/input.js";
 import { validBuild, validOperator, KNIFE } from "./fps-protocol.js";
@@ -17,6 +18,8 @@ const awards = new Set(unlocks.values());
 const object=x=>x && typeof x==="object" && !Array.isArray(x);
 const inRange=(x,min,max)=>Number.isFinite(x) && x>=min && x<=max;
 const settingsRules={
+  screenSize:x=>typeof x==="string" && Object.hasOwn(screens,x),
+  difficulty:x=>choices.difficulty.includes(x), botCount:x=>choices.botCount.slice(0,24).includes(x),
   fov:x=>inRange(x,55,130),mouse:x=>inRange(x,.01,20),touch:x=>inRange(x,.01,20),
   gamepad:x=>inRange(x,.01,20),deadzone:x=>inRange(x,0,.95),audio:x=>inRange(x,0,1),
   aa:x=>typeof x==="boolean" || ["auto","off","smaa","msaa"].includes(x),

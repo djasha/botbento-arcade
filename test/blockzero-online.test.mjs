@@ -99,7 +99,9 @@ test("a dropped line resumes, a bot covers, and leaving frees the place", async 
 
 test("the next round starts with the same people", async () => {
   const net = network({ delay: 10, mode: "ffa" }), [a, b] = await joined(net, "Ana", "Ana"); let rounds = 0, ends = 0; a.onround = () => rounds++; assert.deepEqual(net.room.players.filter(s => !s.isBot).map(s => s.name).sort(), ["Ana", "Ana 2"]);
-  const run = s => net.run(s, () => { a.step(command(0)); b.step(command(0)); ends += a.match.drain().filter(e => e.type === "end").length; b.match.drain(); }); await run(1); net.room.match.goal = 0; await run(1); assert.equal(ends, 1); assert.ok(a.match.finished); await run(13);
+  const run = s => net.run(s, () => { a.step(command(0)); b.step(command(0)); ends += a.match.drain().filter(e => e.type === "end").length; b.match.drain(); }); await run(1); net.room.match.goal = 0; await run(1); assert.equal(ends, 1); assert.ok(a.match.finished); await run(6.8);
+  assert.equal(rounds,0); await run(.5);
+  assert.equal(a.match.world.id,"depot"); assert.equal(b.match.world.id,"depot");
   assert.equal(rounds, 1); assert.ok(!a.match.finished); assert.ok(a.match.byId(a.id).alive); assert.equal(a.match.byId(a.id).name, "Ana"); a.close(); b.close();
 });
 
@@ -124,4 +126,55 @@ test("directory codes use the snapshot room and carry the operator and full gun 
   assert.equal(p.guns[0].id,"heron");
   assert.equal(p.guns[1].id,"magnum");
   assert.equal(p.name,"Archer");
+});
+
+test("short code owner sets rules, switches map and swaps both players on the same sockets",async t=>{
+  const net=network({delay:5,room:"squad"});
+  const rules={difficulty:"expert",botCount:2,minutes:3,health:60,respawn:4,weapons:"pistols",target:25};
+  const [a,b]=await joined(net,["Ana",{rules,team:1}],["Ben",{team:2}]);
+  t.after(()=>{a.close();b.close();});
+  assert.equal(net.room.players.filter(s=>s.isBot&&!s.benched).length,2);
+  assert.equal(a.match.seconds,180);assert.equal(b.match.goal,25);
+  assert.equal(a.match.byId(a.id).hp,60);assert.equal(b.match.byId(b.id).gun,1);
+  const tokens=[...net.room.sessions.keys()];
+  const run=s=>net.run(s,()=>{a.step(command(0));b.step(command(0));});
+  net.room.match.goal=0; await run(.2);
+  assert.equal(a.link.rotation.leader,a.id);
+  const pick={map:"skydeck",mode:"hardpoint",difficulty:"off",swap:true};
+  b.link.nextMatch(pick,true); await run(.1); assert.ok(a.match.finished);
+  a.link.nextMatch(pick,true); await run(.2);
+  assert.equal(a.match.world.id,"skydeck");assert.equal(b.match.mode,"hardpoint");
+  assert.equal(a.match.byId(a.id).team,1);assert.equal(b.match.byId(b.id).team,0);
+  assert.equal(a.match.list.length,2);assert.deepEqual([...net.room.sessions.keys()],tokens);
+});
+
+test("directory client follows the deployed room through a map change without reconnecting",async t=>{
+  const {createDirectorySession}=await import("../src/games/blockzero/directory-match.js");
+  const room="bz_me_"+"b".repeat(32), server=new LiveRoom({room,mode:"tdm",targetPlayers:4});
+  let connects=0;
+  class Link {
+    constructor() {
+      connects++;
+      this.peer={send:bytes=>{
+        const data=bytes.slice();
+        queueMicrotask(()=>this.onmessage({data:data.buffer??data}));
+      },close(){}};
+      server.connect(this.peer);
+      queueMicrotask(()=>{this.onopen();server.tick();});
+    }
+    send(bytes){server.receive(this.peer,bytes);}
+    close(){server.disconnect(this.peer,1000,"",true);}
+  }
+  const session=await createDirectorySession({url:"https://arcade.test",WebSocketImpl:Link,
+    world,profile:{look:1,loadout:{primary:"scout"}},mode:"tdm",map:"testsite",room,voiceMode:"off",hash:""});
+  t.after(()=>session.close());
+  const id=session.id, first=session.match;
+  let rounds=0; session.onround=()=>rounds++;
+  server.finish(1);await new Promise(setImmediate);
+  assert.ok(first.finished); assert.equal(session.link.rotation.leader,id);
+  session.link.nextMatch({...session.link.rotation,mode:"ffa"},true);
+  await new Promise(setImmediate);
+  assert.equal(connects,1);assert.equal(rounds,1);assert.equal(session.id,id);
+  assert.equal(session.match.world.id,"depot");assert.equal(session.match.mode,"ffa");
+  assert.equal(session.match.byId(id).guns[0].id,"scout");
 });

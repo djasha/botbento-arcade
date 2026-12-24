@@ -1,3 +1,4 @@
+import { readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
 import { FpsRoom, maps, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
 
@@ -138,7 +139,7 @@ export function createPredictor(map) {
 }
 
 export function createFpsNetClient({
-  url,ticket,voiceMode,handle,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
+  url,ticket,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
   operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
   onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
   onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
@@ -147,7 +148,7 @@ export function createFpsNetClient({
   ({room,spectate}=fpsDestination(hash,room,spectate));
   if (!Object.hasOwn(maps,map) || !Object.hasOwn({tdm:1,ffa:1,hardpoint:1,domination:1,br:1},mode))
     throw new TypeError("Invalid map or mode");
-  const path="/v1/fps/"+map+"/"+mode+"/"+room;
+  let path="/v1/fps/"+map+"/"+mode+"/"+room, rotation=null;
   if (!wire.validOperator(operatorId)) throw new TypeError("Invalid operator");
   const collision={...maps[map],boxes:maps[map].boxes.slice()}, covers=[];
   const remotes=createRemoteBuffer(), prediction=createPredictor(collision);
@@ -238,13 +239,20 @@ export function createFpsNetClient({
   }
   function ping() { if (ready && !(socket.readyState>1)) socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
   function receive(data) {
+    const next=readRotation(data);
+    if (next) { rotation=next; return; }
     const msg=wire.decodePacket(data);
     if (!msg) return;
     lastPacket=now();
     if (msg.type===wire.MSG_S2C_WELCOME) {
+      if (welcome) map=msg.mapId;
       welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
       stopTimers(); armWatchdog(); status.retries=0; prediction.reset(); remotes.clear();
-      covers.length=0; collision.boxes.length=maps[map].boxes.length;
+      rotation=null; mode=msg.mode; spectate=!msg.playerId;
+      path="/v1/fps/"+map+"/"+mode+"/"+room;
+      covers.length=0; Object.assign(collision,maps[map],{boxes:maps[map].boxes.slice()});
+      lastDeath=-1; abilityReadyTick=0;
+      input.moveX=input.moveZ=input.buttons=0;
       if (!spectate) inputTimer=setInterval(()=>transmit(true),DT);
       pingTimer=setInterval(ping,2000);
       state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
@@ -323,7 +331,7 @@ export function createFpsNetClient({
     socket.onopen=()=>{
       if (stopped || current!==socket) return;
       socket.send(wire.encodePacket(token?{type:wire.MSG_C2S_RESUME,resumeToken:token}:
-        {type:wire.MSG_C2S_HELLO,handle,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
+        {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
     };
     socket.onmessage=e=>{ if (current===socket && !stopped) receive(e.data); };
     socket.onclose=e=>{ if (current===socket) retry(e.code); };
@@ -336,6 +344,8 @@ export function createFpsNetClient({
   }
   connect();
   return {iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
+    get rotation(){return rotation;},
+    nextMatch(next,now){if (ready) socket.send(rotationPacket(next,now));},
     useAbility() {
       if (typing || !ready || spectate || socket.bufferedAmount>65536) return false;
       socket.send(wire.encodePacket({type:wire.MSG_C2S_ABILITY})); return true;

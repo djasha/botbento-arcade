@@ -1,3 +1,4 @@
+import { readRotation, rotationPacket } from "./rules.js";
 // The connection to a room: join, resume after a drop, ping, chat and voice
 // packets. It knows nothing about the match; netmatch.js does.
 import { C2S_ENTER, S2C_FRAME, decodeFrame, encodeEnter } from "./netcode.js";
@@ -19,10 +20,13 @@ export function createLink({ wire, url, map, mode, room, enter, voiceMode, onWel
   const ping = () => send(wire.encodePacket({ type: wire.MSG_C2S_PING, timestamp: Math.floor(now()) >>> 0 }));
   function stop() { ready = false; clearInterval(pinger); clearInterval(watchdog); clearTimeout(retryTimer); }
 
+  let rotation=null;
   function receive(data) {
+    const next=readRotation(data);
+    if (next) { rotation=next; return; }
     const v = new DataView(data); last = now(); if (v.getUint8(0) === S2C_FRAME) { const f = ready && decodeFrame(v); if (f) onFrame(f); return; }
     const m = wire.decodePacket(data); if (!m) return;
-    if (m.type === wire.MSG_S2C_WELCOME) { welcome = m; resume = m.resumeToken; ready = true; status.retries = 0; clearInterval(pinger); pinger = setInterval(ping, 2000); onWelcome(m); state("connected"); ping(); notify("onWelcome", m); }
+    if (m.type === wire.MSG_S2C_WELCOME) { rotation=null; welcome = m; resume = m.resumeToken; ready = true; status.retries = 0; clearInterval(pinger); pinger = setInterval(ping, 2000); onWelcome(m); state("connected"); ping(); notify("onWelcome", m); }
     else if (m.type === wire.MSG_S2C_PONG) { const rtt = (Math.floor(now()) - m.timestamp) >>> 0; if (rtt < 60000) status.rttMs = status.rttMs ? Math.round(status.rttMs * .6 + rtt * .4) : rtt; onStatus(status); }
     else if (m.type === wire.MSG_S2C_CHAT) notify("onChat", m); else if (m.type === wire.MSG_S2C_VOICE_STATE) notify("onVoiceState", m); else if (m.type === wire.MSG_S2C_VOICE_SIGNAL) notify("onVoiceSignal", m);
     else if (m.type === wire.MSG_S2C_EVENT && m.event === wire.EVENTS.ROSTER_UPDATE && welcome) { welcome.roster = m.roster; notify("onRoster", m.roster); }
@@ -43,6 +47,8 @@ export function createLink({ wire, url, map, mode, room, enter, voiceMode, onWel
   const packet = p => { try { return ready && send(wire.encodePacket(p)); } catch { return false; } };
   return {
     status, voiceMode, path, iceUrl: url + "/v1/fps/ice", send: data => ready && send(data),
+    get rotation(){return rotation;},
+    nextMatch:(next,now)=>ready && send(rotationPacket(next,now)),
     get welcome() { return welcome; }, get ready() { return ready; }, get buffered() { return socket?.bufferedAmount ?? 0; },
     /** Name, look or loadout for the next life. */
     update(next) { Object.assign(enter, next); return ready && send(encodeEnter(enter)); },

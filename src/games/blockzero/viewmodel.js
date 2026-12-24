@@ -64,6 +64,10 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
   const hover = (q0, a0, x, y, z, side = 1) => { away.q.copy(q0); away.a = a0; away.p.set(-.085 * side, 0, -.02).applyQuaternion(q0).add(a.set(x, y, z)); return away; };
   /** The left hand flat on the receiver, thumb on the bolt catch. */
   function tap(id, bolt) { let o = taps.get(id); if (!o) taps.set(id, o = { p: V(-.040, -.020, .088).add(bolt), q: REACH.tap, a: SHAPES.tap }); return o; }
+  const guard = facing([.58,.23,-1],[.8,.5,.2]);
+  // Mirror the solved left grip across X, preserving the blade's forward (-Z) axis.
+  const grip = hands.tools.knife, wrist = {p:grip.p.clone(),q:grip.q.clone(),a:grip.a};
+  wrist.p.x *= -1; wrist.q.y *= -1; wrist.q.z *= -1;
   const KNOB = V(.055, -.032, 0);
 
   return {
@@ -88,6 +92,29 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       // Walk cycle, breathing and drag behind the view.
       s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const w = clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = dip.step(view.grounded ? 0 : .012, dt), ln = lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
+      if (view.knife && !view.throwing && !view.mantle) {
+        gun.root.visible = flash.visible = beam.visible = grenade.visible = shell.visible = false;
+        if (smoke) smoke.visible=false;
+        if (stun) stun.visible=false;
+        rig.uFlash.value.w=0;
+        hands.show(true); knife.visible=true;
+        const draw=ease(view.swap), f=view.melee>0?1-view.melee:0;
+        const wind=bump(f,0,.12,.14,.32), cut=bump(f,.14,.43,.51,1), reach=Math.sin(Math.PI*cut);
+        const bob=bx*(1+1.6*sp), lift=by*(1+sp)+dp+sy*.14-.012*s.crouch;
+        P.set(.19+bob+sx*.18+.06*wind-.36*cut-.04*s.slide,
+          -.145+lift-.23*draw+.105*wind+.072*reach-.045*cut-.02*sp,
+          -.38+.09*draw-.16*reach-.04*cut+.028*Math.cos(s.step)*sp);
+        R.set(.35+sy-.93*draw+.38*wind-.56*cut,
+          .57+sx+.23*sp-.55*wind+.68*reach-.32*cut,
+          -.32-ln+.42*s.slide+.24*draw-.48*wind+1.25*cut+bob*3);
+        right.set(wrist).carry(P,q.setFromEuler(R));
+        right.write(elbow.set(.31-.18*cut,-.43,.14));
+        right.bear(knife,grip);
+        left.set(hover(guard,SHAPES.open,-.2-bob+sx*.13,-.16+lift-.09*draw-.12*cut,
+          -.44-.03*sp+.06*cut)).flex(13+sp*7);
+        left.write(elbow.set(-.32,-.42,.13));
+        return;
+      }
       hip.fromArray(arm.hip); aim.set(-gun.sight[0], -gun.sight[1], -gun.sight[2] - gun.relief); P.copy(hip).lerp(aim, ads);
       const arc = 4 * ads * free;
       P.y += .009 * arc; P.z += .015 * arc;
@@ -162,7 +189,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor, high }) {
       left.carry(gp, gq); let raise = 0;
       // Off-hand work that leaves the gun: frag, knife and ledges.
       if (view.throwing > 0) { const f = 1 - view.throwing, wind = ease(f / .34), go = ease((f - .42) / .16), rest = ease((f - .66) / .34), gone = ease((f - .44) / .08); left.mix(hover(REACH.throw, hands.tools.frag.a, -.24 + .06 * wind + .16 * go, -.36 + .29 * wind + .053 * Math.sin(go*Math.PI) - .5 * rest, -.50 + .06 * wind - .24 * go), ease(f * 9) * (1 - ease((f - .86) / .14))).fingers(SHAPES.open, gone); frag.visible = f < .48; raise = .14; }
-      else if (mel || view.knife) { const f = mel || .105, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .08 * Math.sin(Math.PI*x) - .03*x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
+      else if (mel && !view.knife) { const f = mel, x = ease((f - .08) / .22), out = ease((f - .5) / .5); left.mix(hover(REACH.stab, hands.tools.knife.a, -.27 + .40 * x, -.12 + .08 * Math.sin(Math.PI*x) - .03*x - .32 * out, -.42 - .14 * Math.sin(clamp(f / .55) * Math.PI)), ease(f * 12) * (1 - ease((f - .84) / .16))); left.q.premultiply(turn.setFromAxisAngle(Z, .55 - x * .95)); knife.visible = f < .86; raise = .10; }
       else if (view.mantle > 0) {
         const f = clamp(1 - view.mantle), down = ease((f - .1) / .75), hold = ease(clamp(Math.min(f, 1 - f) * 9));
         left.mix(hover(REACH.ledgeL, SHAPES.ledge, -.19, .02 - .34 * down, -.44 + .1 * down), hold); right.mix(hover(REACH.ledgeR, SHAPES.ledge, .19, .02 - .34 * down, -.44 + .1 * down, -1), hold * low);

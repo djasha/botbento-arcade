@@ -60,7 +60,7 @@ export function createMover({ collision: col, manifest }, { emit = () => {}, fal
     let mx = clamp(cmd.moveX || 0, -1, 1), mz = clamp(cmd.moveZ || 0, -1, 1); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const b = cmd.buttons, s = p.guns[p.gun].stats, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), fx = -sn, fz = -cs, rx = cs, rz = -sn, down = Boolean(b & BTN.crouch), pressed = down && !p.down;
     p.down = down;
-    const busy = p.firing > 0 || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0;
+    const busy = p.firing > 0 || p.throwing > 0 || p.melee > 0, wantAds = b & BTN.ads && !p.knife && !p.reloading && p.throwing <= 0 && p.melee <= 0 && p.swap <= 0;
     const wantSprint = b & BTN.sprint && mz > 0.35 && !wantAds && !busy && !(b & BTN.fire) && !p.crouch;
     p.sprint = clamp(p.sprint + (wantSprint ? dt / 0.16 : -dt / Math.max(0.05, s.sprintOut)), 0, 1);
     // The gun comes up while the sprint winds down, so aiming never waits for it.
@@ -125,7 +125,7 @@ export const createBody = () => ({
   gun: 0, wait: 0, swap: 0, firing: 0, throwing: 0, melee: 0, reloading: false, overclock: 0, mantle: 0, mantleFor: 0, grab: null, air: 0, leap: 0, glide: 0, down: false, hop: false,
 });
 
-export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, size, seconds, goal, player = {}, roster, passive = false, online = false, first = 0 } = {}) {
+export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "standard", rules: custom, capacity, size, seconds, goal, player = {}, roster, swapSides = false, passive = false, online = false, first = 0 } = {}) {
   const rules = MODES[mode] ?? MODES.tdm, { collision: col, nav, manifest } = world, rng = random(seed), terms = matchTerms(custom,mode,{...rules}), skill = SKILLS[custom?.difficulty ?? difficulty] ?? SKILLS.standard;
   const list = [], events = [], frags = [], strikes = [], mannequins = manifest.mannequins.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw * Math.PI / 180, head: true, hit: 0 }));
   const state = {
@@ -160,11 +160,11 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     };
     arm(p, o.loadout); list.push(p); return p;
   }
-  const count = clamp((custom?.difficulty??difficulty)==="off"?1:terms.botCount==="auto"?size??rules.size:terms.botCount+1, 1, 24), base = Math.floor(rng() * NAMES.length);
+  const count = clamp(capacity??((custom?.difficulty??difficulty)==="off"?1:terms.botCount==="auto"?size??rules.size:terms.botCount+1), 1, 24), base = Math.floor(rng() * NAMES.length);
   if (roster) roster.forEach((r, i) => combatant(r.id ?? i, { bot: true, team: i % 2, name: "Bento-" + NAMES[i % NAMES.length], ...r }));
   else for (let i = 0; i < count; i++) {
     const human = i === 0 && !player.bot, [g, optic, under] = LOADS[(i + base * 4) % LOADS.length];
-    combatant(first + i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length], team: i % 2, bot: !human,
+    combatant(first + i, { name: i === 0 ? player.name || "You" : "Bento-" + NAMES[(base + i) % NAMES.length], team: (i + Number(swapSides)) % 2, bot: !human,
       loadout: i === 0 && player.loadout ? player.loadout : { primary: g, secondary: SECONDARIES[(i + base) % SECONDARIES.length], builds: { [g]: { optic, underbarrel: under } } } });
   }
   for (const p of list) if (p.bot) p.brain = createBrain(p, state, world, skill, rng);
@@ -212,7 +212,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   }
   function spawn(p) {
     const s = spawnPoint(p); used.set(s, state.time);
-    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
+    Object.assign(p, { x: s[0], y: s[1], z: s[2], yaw: facing(s), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: STAND, crouch: false, slide: 0, slideWait: 0, ads: 0, sprint: 0, hp: terms.health, maxHp: terms.health, alive: true, spawned:state.time, spawnX:s[0], spawnY:s[1], spawnZ:s[2], engaged:false, knife:terms.weapons==="knives", stab:false, queuedSlot:-1, respawn: 0, shield: 2, hurt: 99,
       gun: +(terms.weapons==="pistols"), next: 0, swap: 0, wait: 0.15, reload: 0, reloading: false, burst: 0, trigger: true, shot: 0, idle: 9, bloom: 0, kp: 0, ky: 0, frags: FRAG.count, throwing: 0, cook: false, melee: 0, overclock: 0, mantle: 0, react: 0, air: 0, leap: 0, glide: 0, noise: 0, killer: null, firing: 0 });
     for (const g of p.guns) { g.mag = g.stats.mag; g.reserve = g.stats.reserve; }
     p.ledger.clear(); p.brain?.reset(); emit("spawn", { id: p.id });
@@ -337,13 +337,22 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     const recover = Math.exp(-s.recoil.recover * dt * (p.idle > 0.09 ? 1 : 0.35)); p.kp *= recover; p.ky *= recover;
     if (p.idle > 0.22) p.shot = 0;
     p.bloom = Math.max(0, p.bloom - dt * (p.idle > 0.1 ? 7 : 1.4));
-    if (cmd.slot>=0 && slotAllowed(terms.weapons,cmd.slot===2?15:cmd.slot===1?4:WEAPON_ORDER.indexOf(p.guns[0].id))) p.queuedSlot=cmd.slot;
+    if (cmd.slot>=0 && cmd.slot<=2 && slotAllowed(terms.weapons,cmd.slot===2?15:cmd.slot===1?4:WEAPON_ORDER.indexOf(p.guns[0].id))) p.queuedSlot=cmd.slot;
     const want=p.queuedSlot;
-    if (want>=0 && p.swap<=0 && p.throwing<=0) {
+    if (want>=0 && p.throwing<=0) {
       p.queuedSlot=-1;
-      if (p.knife !== (want===2)) { p.knife=want===2; cancelReload(p); p.burst=0; p.wait=.18; }
+      if (want!==(p.knife?2:p.gun)) {
+        cancelReload(p);
+        p.knife=want===2;
+        if (!p.knife) p.gun=want;
+        p.ads=p.burst=p.shot=p.melee=p.firing=0;
+        p.stab=false;
+        p.wait=p.swap=p.knife?.22:p.guns[want].stats.equip*.72;
+        emit("swap",{id:p.id,weapon:p.knife?"knife":p.guns[want].id,seconds:p.swap});
+        return;
+      }
+      if (p.reloading) cancelReload(p);
     }
-    if (want >= 0 && want < 2 && want !== p.gun && p.swap <= 0 && p.throwing <= 0) { cancelReload(p); p.burst = 0; p.swap = p.guns[want].stats.equip * .76; p.gun = want; p.wait = p.swap; p.shot = 0; emit("swap", { id: p.id, weapon: p.guns[want].id, seconds: p.swap }); return; }
     p.swap = Math.max(0, p.swap - dt); p.wait = Math.max(p.mantle > 0 ? 0.12 : 0, p.wait - dt);
     // Grenade: hold to cook, throw on release.
     if (p.throwing > 0) {
@@ -352,11 +361,12 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
       if (before > mark && p.throwing <= mark) toss(p);
     } else if (terms.weapons!=="knives" && b & BTN.frag && !p.cook && p.frags > 0 && p.melee <= 0) { p.engaged=true; cancelReload(p); p.utility = cmd.utility === "smoke" || cmd.utility === "flash" ? cmd.utility : "frag"; p.throwing = FRAG.throwTime; p.wait = FRAG.throwTime; emit("throw", { id: p.id }); }
     p.cook = Boolean(b & BTN.frag);
+    const slash=Boolean(b & BTN.melee || p.knife && b & BTN.fire);
     if (p.melee > 0) {
       const before = p.melee; p.melee = Math.max(0, p.melee - dt);
       if (before > MELEE.time - MELEE.hit && p.melee <= MELEE.time - MELEE.hit) stab(p);
-    } else if (b & BTN.melee && !p.stab && p.throwing <= 0) { p.engaged=true; cancelReload(p); p.melee = MELEE.time; p.wait = Math.max(p.wait, MELEE.time * 0.85); p.shield = 0; emit("melee", { id: p.id }); }
-    p.stab = Boolean(b & BTN.melee);
+    } else if (slash && !p.stab && p.throwing <= 0) { p.engaged=true; cancelReload(p); p.melee = MELEE.time; p.wait = Math.max(p.wait, MELEE.time * 0.85); p.shield = 0; emit("melee", { id: p.id }); }
+    p.stab = slash;
     if (p.knife) return;
     if (b & BTN.reload) startReload(p);
     const pull = Boolean(b & BTN.fire), fresh = pull && !p.trigger;
@@ -509,7 +519,6 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   function act(p, cmd, dt = TICK) {
     if (cmd !== idle) { p.yaw = wrap(cmd.yaw); p.pitch = clamp(cmd.pitch, -1.5, 1.5); }
     while (clouds[0]?.end<=state.time) clouds.shift();
-    if (p.knife) cmd={...cmd,buttons:(cmd.buttons&~3)|(cmd.buttons&1?BTN.melee:0)};
     if (terms.abilities && cmd.streak >= 0) useStreak(p, cmd.streak);
     move(p, cmd, dt); if (p.alive) weapons(p, cmd, dt);
   }

@@ -1,3 +1,4 @@
+import { inviteFpsChat } from "../../invite.js";
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
@@ -5,7 +6,7 @@ import { owns, resetSettings } from "./profile.js";
 import { assets } from "./assets.js";
 import { drawFinish } from "./finishes.js";
 import { CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
-import { rulesForm, readRules } from "./rules.js";
+import { screens, setupRules, readRules } from "./rules.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
 import { crest, logo } from "./brand.js";
@@ -51,21 +52,18 @@ const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
-  const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",team:0,status:"",online:true,invited:false};
+  const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
   let confirmUntil=0;
   let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Graphics", queue="local", binding, raf, preview, held="", repeat=0;
-  el.addEventListener("change",e=>{ if(e.target.dataset.rule) state.rules=readRules(el); });
-  let friends=[],handles="",friendsOpen=false;
-  function presence() {
-    const list=el.querySelector(".bz-friends");
-    if (!list) return;
-    list.replaceChildren();
-    if (!friends.length) {list.textContent=handles?"No friends in open rooms":"Save handles to see open rooms"; return;}
-    for (const {handle,displayName,room} of friends) {
-      const b=document.createElement("button");b.dataset.do="friend:"+room.roomId;
-      b.textContent=displayName+" · @"+handle+" · "+(room.open?"Join":"Watch");list.append(b);
+  el.addEventListener("change",e=>{
+    if (!e.target.dataset.rule) return;
+    const {difficulty,botCount,...rules}=readRules(el);
+    state.rules=rules;
+    if (difficulty!==settings().difficulty || botCount!==settings().botCount) {
+      Object.assign(settings(),{difficulty,botCount});
+      changed();
     }
-  }
+  });
   const settings = () => profile.settings;
   const changed = (equipment=false) => on.change(profile,equipment);
   const cycles = new Map();
@@ -85,13 +83,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     return `<section class="home"><div class="champion"></div><div class="brand">${crest()}<div class="stitch"></div></div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
-      ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
-      ${local ? `<details class="bz-rules"><summary>Match rules · Bots</summary><div>${rulesForm(state.rules)}</div></details>` :
-        btn("servers","Server browser","ranked")+picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>
-        <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
-      ${!local?`<details class="bz-rules bz-party" ${friendsOpen?"open":""}><summary>Friends Playing Now · ${friends.length}</summary>
-        <section class="bz-friends"></section><input data-friends="1" placeholder="alice, jo, sky" aria-label="Friends’ handles" value="${esc(handles)}">
-        ${btn("contacts","Save handles")}${btn("direct","Direct Invite · New party")}</details>`:""}
+      ${picker("mode","Mode",Object.values(MODES))}
+      ${local ? "" : `
+        <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
+        <div class="bz-invites">${btn("copy",icon("copy")+" Copy invite")}${btn("friend","Invite Friend on BotBento")}</div>`}
+      ${setupRules(settings(),state.rules)}
+      ${local ? "" : picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>`+btn("servers","Server browser","ranked")}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
       ${local?btn("ranked",icon("career")+" Ranked run","ranked"): `<small>${state.invited?"You were invited to room "+esc(state.room)+". Enter a name and join.":"Copy an invite and send it to a friend, or leave the code blank for a quick match."}</small>`}</div></section>`;
   }
@@ -165,6 +162,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const resets='<div class="bz-resets">'+(shortcuts?btn("reset:controls","Reset Controls to Default"):"")+
       btn("reset:all",confirmUntil>Date.now()?"Confirm reset of all settings":"Reset All Settings to Default","loss")+"</div>";
     return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
+      ${group==="Gameplay & HUD"?setupRules(s,state.rules):group==="Graphics"?btn("fullscreen","Fullscreen · Alt+Enter","setting")+cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v):""}
       ${resets}${shortcuts?"<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small>":""}${rows}${shortcuts}</section>`;
   }
   function career() {
@@ -176,7 +174,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   }
   function pause() {
     const operator=cycle("look","Default character",looks.map(l=>typeof l==="string"?choice(l):l),profile.look,v=>profile.look=v);
-    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${state.share?btn("invite","Invite in BotBento Chat")+btn("watch","Copy spectator link")+(state.calls?btn("call","Start BotBento call"):""):""}${operator}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("quit","Leave match","loss")}</section>`;
+    return `<section class="panel pause"><h2>Paused</h2><div class="stitch"></div>${btn("resume","Resume"+icon("play"),"cta")}${state.voice?btn("voice","Voice chat<strong>"+esc(state.voice)+"</strong>","setting"):""}${state.share?btn("invite","Invite in BotBento Chat")+btn("watch","Copy spectator link")+(state.calls?btn("call","Start BotBento call"):""):""}${operator}${btn("page:loadout","Loadout")}${btn("page:settings","Settings")}${btn("fullscreen","Fullscreen")}${btn("quit","Leave match","loss")}</section>`;
   }
   let trip=null;
   function loading() {
@@ -193,6 +191,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   const observer=new ResizeObserver(syncPreview);
   function render(keep=false) {
     const key=keep&&document.activeElement?.dataset.do, scroll=keep?el.querySelector("main")?.scrollTop:0;
+    const setupScroll=keep?el.querySelector(".setup")?.scrollTop:0;
     const kitScroll=keep?el.querySelector(".kit")?.scrollTop:0;
     cycles.clear(); observer.disconnect();
     const bare=["pause","respawn","loading"].includes(screen);
@@ -202,12 +201,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
     for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
-    const party=el.querySelector(".bz-party");
-    if (party) {party.ontoggle=()=>{friendsOpen=party.open;};presence();}
     const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
+    if(setupScroll && el.querySelector(".setup")) el.querySelector(".setup").scrollTop=setupScroll;
     syncPreview();
     const focus=key&&[...el.querySelectorAll(controls)].find(n=>n.dataset.do===key);
     (focus||el.querySelector(".code div button")||el.querySelector(".cta:not(:disabled)")||el.querySelector("main button:not(:disabled)")||el.querySelector("nav [aria-pressed=true]"))?.focus({preventScroll:true});
@@ -216,17 +214,21 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     state.status=text;
     if(screen) el.querySelector('[role=status]').textContent=text;
   }
-  async function copy() {
+  async function copy(friend=false) {
     if(!state.room) state.room=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(6,"0").slice(-6).toUpperCase();
     const url=new URL(location.href);
     url.hash=new URLSearchParams({fps:state.room,map:state.map,mode:state.mode}).toString();
     try { history.replaceState(null,"",url.href); } catch { /* An embedded page keeps its address. */ }
     render(true);
+    if (friend) {
+      inviteFpsChat(window,{roomId:state.room,map:state.map,mode:state.mode,voiceMode:MODES[state.mode].teams?"team":"all"});
+      return;
+    }
     try { await navigator.clipboard.writeText(url.href); status("Invite link copied. Send it to your friend, then start the match."); }
     catch { status(url.href); }
   }
   function act(action,dir=1) {
-    const [op,id]=action.split(":"), {mode,map,difficulty,room}=state;
+    const [op,id]=action.split(":"), {mode,map,room}=state;
     status(""); binding=null;
     if (action!=="reset:all") confirmUntil=0;
     switch(op) {
@@ -243,10 +245,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
           break;
         }
         confirmUntil=0;
+        if (id==="all") state.rules={};
         profile.settings=resetSettings(profile.settings,id==="controls");changed();
         status(id==="all"?"All settings restored":"Controls restored");
         break;
-      case "char": if(state.room.length<24) state.room+=id; break;
+      case "char": if(state.room.length<64) state.room+=id; break;
       case "erase": state.room=state.room.slice(0,-1); break;
       case "done": editing=false; break;
       case "page": editing=false; screen=id; render(); return;
@@ -263,13 +266,12 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "copy": return copy();
-      case "contacts": return on.contacts(el.querySelector("[data-friends]").value);
-      case "direct": return on.servers({direct:true,map,mode});
-      case "friend": return on.servers({room:id,watch:!friends.find(f=>f.room.roomId===id)?.room.open});
-      case "servers": return on.servers();
+      case "fullscreen": return on.fullscreen();
+      case "friend": return copy(true);
+      case "servers": return on.servers({setup:readRules(el)});
       case "invite": case "watch": case "call": return on.share(action);
-      case "online": return on.online({mode,map,room,team:state.team});
-      case "play": return on.play({mode,map,difficulty,rules:readRules(el)});
+      case "online": return on.online({mode,map,room,team:state.team,rules:readRules(el)});
+      case "play": return on.play({mode,map,rules:readRules(el)});
       case "ranked": case "resume": case "quit": case "voice": return on[op]();
     }
     if(screen) { render(true); if(["slot","pane","class"].includes(op)) el.querySelector(".kit").scrollTop=0; }
@@ -283,9 +285,9 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(key) {
       settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
     } else {
-      if(n.dataset.rule || n.dataset.friends) return;
+      if(n.dataset.rule) return;
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
-      state.room=n.value.replace(/[^\w-]/g,""); state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
+      state.room=n.value.replace(/[^\w-]/g,""); n.value=state.room; state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick Play";
     }
   };
   function move(key) {
@@ -340,7 +342,6 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       rebind(e.code); return;
     }
     if (e.target.tagName==="SELECT") return;
-    if (e.key==="Enter" && e.target.dataset?.friends) {e.preventDefault();act("contacts");return;}
     if(e.key==="Enter"&&document.activeElement.matches(".room input")) { e.preventDefault(); el.querySelector(".cta").click(); return; }
     if(e.key==="Tab") {
       const list=[...el.querySelectorAll(controls)],i=list.indexOf(document.activeElement);
@@ -388,11 +389,5 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   /** Full-screen card while a match is prepared: { map, mode }. */
   function load(next) { trip=next; open("loading"); }
   return {el,open,close,update,load,
-    friends(list,value){
-      friends=list;handles=value;
-      const header=el.querySelector(".bz-party summary"), field=el.querySelector("[data-friends]");
-      if(header) header.textContent="Friends Playing Now · "+list.length;
-      if(field && document.activeElement!==field)field.value=value;
-      presence();
-    },dispose(){close(); el.remove();}};
+    dispose(){close(); el.remove();}};
 }
