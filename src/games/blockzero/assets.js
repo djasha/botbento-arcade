@@ -138,7 +138,7 @@ export async function loadMapArt(id, manifest) {
 }
 /** Streams a gun. The launcher is modelled in code, so there is nothing to fetch. */
 export const gunModel = id => once("gun:" + id, async () => { const g = armOf(id).built ? launcherModel() : await glb("weapons/" + id + ".glb"); pack[id] = g; return g; });
-// Three operator families, one mesh and atlas file each. The field operators also carry every
+// Four operator families, one mesh and atlas file each. The field operators also carry every
 // pair of hands and the glove atlas, so that file is always needed; the others are not.
 export async function prepareStreet() {
   if (canStream()) pack.street=await glb("weapons/street.glb");
@@ -146,12 +146,16 @@ export async function prepareStreet() {
 export async function prepareCyber() {
   if (canStream()) pack.cyber=await glb("weapons/cyber.glb");
 }
+async function prepareVanguard() {
+  if (canStream()) pack.vanguard=await glb("weapons/vanguard.glb");
+}
 /** The extra pack a look is drawn from, or null for the field operators (0 to 4). */
-export const familyOf = look => look >= 8 ? "cyber" : look >= 5 ? "street" : null;
-const families = { street: prepareStreet, cyber: prepareCyber };
+export const familyOf = look => look >= 14 ? "vanguard" : look >= 8 ? "cyber" : look >= 5 ? "street" : null;
+export const families = { street: prepareStreet, cyber: prepareCyber, vanguard: prepareVanguard };
+export const compactArt = () => compact;
 // Without its pack a look borrows a field operator, so a failure here never blocks a match.
 const family = look => families[familyOf(look)]?.().catch(() => {});
-export const looksReady = () => Boolean(pack.street && pack.cyber);
+export const looksReady = () => Boolean(pack.street && pack.cyber && pack.vanguard);
 /** Streams the families nobody has asked for yet, one at a time. Call it once the match has what it needs. Never rejects. */
 export function prepareLooks() {
   if (!canStream()) return Promise.resolve(false);
@@ -273,7 +277,7 @@ export function upgradeOperators(ops, fresh, fallen = []) {
   const was = uniformsOf(body.material), now = uniformsOf(newBody.material), bones = was.uBones.value;
   // The lobby can finish its quiet-time upgrade after a spectator has
   // already requested the same atlases. Keep the newer live crowd in place.
-  if (was.uStreet?.value===now.uStreet?.value && was.uCyber?.value===now.uCyber?.value) {
+  if (was.uStreet?.value===now.uStreet?.value && was.uCyber?.value===now.uCyber?.value && was.uVanguard?.value===now.uVanguard?.value) {
     fresh.dispose();
     return ops;
   }

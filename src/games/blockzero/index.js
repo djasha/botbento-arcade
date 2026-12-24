@@ -79,10 +79,10 @@ function followArt({ theatre, scene, camera, renderer, collision, high }) {
     ops.fall = (...args) => { const body = fall(...args); fallen.push(body); if (fallen.length > 8) fallen.shift(); return body; };
     void (async () => {
       await prepareLooks();
-      if (!pack.street && !pack.cyber) return;
+      if (!pack.street && !pack.cyber && !pack.vanguard) return;
       // One atlas at a time, then the meshes, then the exchange. Building a crowd alone takes about three frames.
       const jobs = [];
-      for (const [family, look] of [["street","look5"],["cyber","look8"]]) {
+      for (const [family, look] of [["street","look5"],["cyber","look8"],["vanguard","look14"]]) {
         const m = pack[family]?.getObjectByName(look)?.material;
         for (const t of [m?.map,m?.normalMap]) if (t) jobs.push(() => renderer?.initTexture?.(t));
       }

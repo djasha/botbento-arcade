@@ -5,10 +5,14 @@ import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
 import { cleanBuild, SLOTS } from "./weapons.js";
-import { filter, gunModel, canStream, fileUrl, prepareStreet, prepareCyber, prepareSkins } from "./assets.js";
+import { filter, gunModel, canStream, fileUrl, familyOf, families, compactArt, prepareSkins } from "./assets.js";
 
 // Looks that stream in their own pack, after the operators of the first frame.
-const latePack = look => look>=8 ? ["cyber",prepareCyber] : look>=5 ? ["street",prepareStreet] : null;
+const latePack = look => {
+  const key=familyOf(look);
+  return key && [key,families[key]];
+};
+const loadedKits = pack => Object.fromEntries(Object.keys(families).map(key=>[key,!!pack?.[key]]));
 
 // The fast lobby has no map HDRI. Give metals a cool softbox, a warm
 // kicker and a broad neutral ceiling reflected in the polished surfaces.
@@ -58,8 +62,9 @@ export function portraitCache(decode=decodePortrait, frame=requestAnimationFrame
     entry.maps?.forEach(discard);
   }
   async function load(id,entry,renderer) {
-    const head=id>=5?"head"+id:"kit"+[0,1,2,0,3][id];
-    const jobs=["look"+(id===7?6:id),head].flatMap(name=>["diff","nor","rough"].map(key=>decode(name+"_"+key)));
+    const names=!entry.compact ? ["op"+id] : id>=8 ? ["head"+id] :
+      ["look"+(id===7?6:id), id>=5?"head"+id:"kit"+[0,1,2,0,3][id]];
+    const jobs=names.flatMap(name=>["diff","nor","rough"].map(key=>decode(name+"_"+key)));
     const result=await Promise.allSettled(jobs);
     if (cache.get(id)!==entry || result.some(t=>t.status==="rejected")) {
       for (const t of result) if (t.value) discard(t.value);
@@ -79,7 +84,9 @@ export function portraitCache(decode=decodePortrait, frame=requestAnimationFrame
   }
   return {
     get(id,renderer) {
-      const entry=cache.get(id)??{};
+      const compact=compactArt();
+      if (cache.has(id) && cache.get(id).compact!==compact) evict(id);
+      const entry=cache.get(id)??{compact};
       cache.delete(id); cache.set(id,entry);
       if (cache.size>2) evict(cache.keys().next().value);
       return entry.ready??=load(id,entry,renderer).catch(()=>{
@@ -217,17 +224,20 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     // A family that has arrived since needs its meshes in the batch.
     if (squadOps && squad.some(f => { const late = latePack(f.look)?.[0]; return late && pack?.[late] && !squadKits[late]; })) { squadOps.dispose(); squadOps = null; }
     if (!squadOps) {
-      squadKits = { street: !!pack?.street, cyber: !!pack?.cyber };
+      squadKits = loadedKits(pack);
       squadOps = createOperators({ scene, pack, rig, camera, capacity: FORMATION.length, bodies: FORMATION.length });
     }
     squadOps.group.visible = true;
     friends = squad.map((f, i) => {
       const previous = friends.find(p => p.id === f.id);
       const loading = asked.get(latePack(f.look)?.[0]) === "loading";
-      // Keep the current outfit until its replacement can be drawn. A new
-      // arrival can already stand in the field kit while their pack streams.
+      // Reserve a new arrival's spot until their own mesh is ready.
+      // A player changing outfits can keep their current one in the meantime.
       const pose = stance(i + 1, f, FORMATION[i]);
-      if (loading && previous) pose.look = previous.pose.look;
+      if (loading) {
+        if (previous?.pose.alive) pose.look = previous.pose.look;
+        else pose.alive = false;
+      }
       return { id: f.id, spot: FORMATION[i], pose };
     });
     for (const r of rifles.splice(friends.length)) r?.gun?.dispose();
@@ -290,7 +300,10 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     u.uBlend.value=0;
     if (id<0 || !canStream() || !pack?.operator) return;
     const maps=await cache.get(id,theatre.renderer);
-    if (maps && selection===id && u===ops?.portrait) maps.forEach((t,i)=>{slots[i].value=t;});
+    if (maps && selection===id && u===ops?.portrait) {
+      u.uSplit.value=maps.length===6;
+      maps.forEach((t,i)=>{slots[i].value=t;});
+    }
   }
   function fit(w, h, aspect) { const t = Math.tan(camera.fov * Math.PI / 360); return Math.max(h / 2 / t, w / 2 / t / aspect); }
   function build() {
@@ -344,7 +357,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
-      gun?.dispose(); gun?.root.removeFromParent(); gun = null; distance=0; if (!ops) kits={street:!!pack?.street,cyber:!!pack?.cyber}; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
+      gun?.dispose(); gun?.root.removeFromParent(); gun = null; distance=0; if (!ops) kits=loadedKits(pack); ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
       portrait(next.look ?? 0);
       if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
         if(want?.gun===next.gun && pack?.[next.gun]) show(want);

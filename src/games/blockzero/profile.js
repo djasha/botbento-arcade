@@ -75,7 +75,7 @@ export function toRemote(value) {
   const { name, xp, stats, settings: s, loadout: l, look, achievements, presets, slot } = clean(value);
   const { primary, secondary, builds } = l;
   return {
-    displayName: name, operatorId: Number(look) || 0, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
+    displayName: name, operatorId: look, xp, rank: rankOf(xp).rank, kills: stats.kills, deaths: stats.deaths, wins: stats.wins,
     achievements, skins:Object.fromEntries(Object.entries(l.camos).map(([id,skin])=>[wireId(id),skin])),
     builds: [{ primary: wireId(primary), secondary: wireId(secondary),
       attachments: packBuild(builds[primary]), secondaryAttachments: packBuild(builds[secondary]) }, ...slotsToBuilds(presets)],

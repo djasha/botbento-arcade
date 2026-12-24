@@ -28,7 +28,8 @@ const model = async path => (await loader.parseAsync(new Uint8Array(readFileSync
 const weapons = {
   moves: JSON.parse(readFileSync(at("weapons/moves.json"))),
   operator: await pack3d(at("weapons/operator.glb").pathname), street: await pack3d(at("weapons/street.glb").pathname),
-  cyber: await pack3d(at("weapons/cyber.glb").pathname), lite: await pack3d(at("weapons/lite.glb").pathname),
+  cyber: await pack3d(at("weapons/cyber.glb").pathname), vanguard: await pack3d(at("weapons/vanguard.glb").pathname),
+  lite: await pack3d(at("weapons/lite.glb").pathname),
 };
 const BONES = weapons.moves.bones, ROW = BONES.length * 12 + 8;
 const palette = ops => {
@@ -148,7 +149,7 @@ test("poses run at full rate up close and never below 30 Hz far away", () => {
 });
 
 test("the full roster keeps its looks and the bone buffer is reused", () => {
-  assert.equal(LOOKS.length, 14);
+  assert.equal(LOOKS.length, 20);
   const world = mapWorld("neorebirth"), camera = new THREE.PerspectiveCamera(60, 16 / 9, .05, 900);
   const theatre = createTheatre({ stage: { scene: new THREE.Scene(), camera }, world, pack: weapons, high: true, settings: {} });
   const data = palette(theatre.ops);

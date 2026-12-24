@@ -39,8 +39,8 @@ export function createHands({ pack, rig, root }) {
     if (fabric.map) { fabric.userData.after = shader => { shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nif(skin>0.){float turn=dot(normal,directionalLights[0].direction);reflectedLight.directDiffuse+=skin*diffuseColor.rgb*vec3(.20,.06,.03)*directionalLights[0].color*smoothstep(-.42,.06,turn)*smoothstep(.62,.02,turn);}\n#endif"); }; }
     standard = fabric.map; filterTexture(standard);
   }
-  function wear(index = 0) {
-    look = [0, 1, 2, 0, 3, 0, 0, 0, 3, 2, 3, 3, 0, 2][index] ?? 0; if (!standard) return; fabric.map = standard; if (!look) return;
+  function wear(skin = 0) {
+    look = skin; if (!standard) return; fabric.map = standard; if (!look) return;
     if (skins[look]?.image) fabric.map = skins[look];
     else if (!skins[look]) {
       const chosen = look, map = new THREE.TextureLoader().load(fileUrl("weapons/hands_" + chosen + ".webp"), t => { if (chosen === look) fabric.map = t; }, undefined, () => { skins[chosen] = null; });

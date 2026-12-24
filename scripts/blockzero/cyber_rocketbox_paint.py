@@ -12,7 +12,7 @@ import sys
 import cv2
 import numpy as np
 from PIL import Image
-from cyber.wardrobe import ROOT, OPERATORS, PEOPLE, RECT
+from cyber.wardrobe import ROOT, OPERATORS, VANGUARD, PEOPLE, RECT
 from rocketbox_paint import woven
 
 source, work = map(Path, sys.argv[1:3])
@@ -53,7 +53,7 @@ def face(name, size, look):
     # Preserve the original eyebrow, iris and lip colours. Lift shadows in
     # the eye sockets just enough for the studio key and baked occlusion.
     rgb += .78 * (rgb - cv2.GaussianBlur(rgb, (0, 0), 1.8))
-    if look < 14:
+    if look < 20:
         rgb = .86*rgb + .14*lum[:, :, None]
         rgb *= [.94, .96, 1.065]
         n = 128 + 1.36*(n-128)
@@ -67,7 +67,7 @@ def face(name, size, look):
         dye = [.19, .095, .108] + crest[:, :, None]*[.25, -.022, .023]
         rgb += mask[:, :, None] * (lum[:, :, None] * dye - rgb)
         alpha[hair] = 70
-    elif look in (9, 10, 13):
+    elif look in (9, 10, 13, 14, 15, 16, 17, 18, 19):
         hair = (lum < 72) & ((abs(x - .5) > .18) | (y < .134) | ((x > .35) & (y > .68)))
         alpha[hair] = 70
         if look == 10:
@@ -80,13 +80,21 @@ def face(name, size, look):
     return np.dstack([rgb, alpha, n, np.clip(198 - .55 * spec, 102, 200)])
 
 
+def camouflage(size):
+    # Three scales of angular city blocks, printed across the collar and coat.
+    rng = np.random.default_rng(219)
+    field = sum(cv2.resize(rng.normal(size=(n, n)), size, interpolation=cv2.INTER_NEAREST) * weight
+                for n, weight in ((9, .54), (23, .32), (57, .14)))
+    return np.array([[27,32,39], [46,54,60], [75,84,86], [102,108,103]])[np.digitize(field, [-.52,.14,.72])]
+
+
 def garment(name, key, size, look, dye):
     rgb, n, spec = photograph(name, key, size)
     gray = rgb.mean(2)
     original = rgb
     y, x = np.indices(gray.shape, np.float32) / size[0]
     trouser = (y > .55) & (abs(x-.5) > .18) if name.startswith("Female") else (y < .43) & (abs(x-.5) > .19)
-    if name.startswith(("Military", "Police")):
+    if name.startswith(("Military", "Police", "Medical", "Security")):
         # Remove agency patches and name tapes from the field uniforms.
         emblem = (rgb.max(2) - rgb.min(2) > (24 if look == 11 else 52)) & (y < .7)
         mask = cv2.dilate(np.uint8(emblem), np.ones((9, 9), np.uint8))
@@ -106,12 +114,12 @@ def garment(name, key, size, look, dye):
     base = np.median(gray[gray > 10])
     value = np.power(np.maximum(0, gray / base), .68) + .54*(gray-soft)/(soft+18)
     value *= np.clip(1 + .74 * (grain-1), .5, 1.48)
-    if look in (9, 16):
+    if look in (9, 22):
         value = .5 + .42*value
     if look in (8, 9, 10):
         # Fine grain rides the photographed wrinkles in the lining.
         value += .32*(leather[0]-1)
-    if look < 14 and key == "body":
+    if look < 20 and key == "body":
         # Broad, irregular compression folds survive the match mip levels.
         # Keep the photographed high frequencies on top of this relief.
         offset = cv2.GaussianBlur(n[:, :, 1], (0,0), 8) - 128
@@ -121,10 +129,14 @@ def garment(name, key, size, look, dye):
         value *= 1 + .086*fold
         n[:, :, 0] -= 118*dx
         n[:, :, 1] += 105*dy
+    if look == 19:
+        dye = camouflage(size)
+    if look in (14, 15, 16, 17, 18, 19):
+        value = .19 + .78*value
     pigment = np.where(trouser[:, :, None], [39, 48, 57], dye)
     rgb = pigment * np.clip(value[:, :, None], .17, 2.1)
-    if look >= 14:
-        hands = (y > .82) & (abs(x-.5) > .22) if look != 15 else (y < .27) & (abs(x-.5) > .30)
+    if look >= 20:
+        hands = (y > .82) & (abs(x-.5) > .22) if look != 21 else (y < .27) & (abs(x-.5) > .30)
         hands &= (original[:, :, 0] - original[:, :, 2] > 37) & (original[:, :, 0] > 115)
         rgb[hands] = original[hands] * .81
     rough = np.clip(157 + 37*trouser - spec*.36 + gloss*.43, 110, 209)
@@ -136,7 +148,7 @@ def trim(key, size, look, dye):
     y, x = np.indices(size[::-1], np.float32)
     a = np.full((*x.shape, 7), [32, 33, 38, 128, 128, 128, 166], np.float32)
     if key in ("scarf", "tatreez"):
-        if look == 12:
+        if look == 12 or look == 16 and key == "tatreez":
             cotton = np.zeros((640, 640, 9), np.float32)
             woven(cotton, key, np.random.default_rng(901 + look))
             if key == "tatreez":
@@ -144,16 +156,22 @@ def trim(key, size, look, dye):
             a[:, :, :3] = cotton[:, :, :3] * (172 if key == "scarf" else 206)
             a[:, :, 4:6] = cotton[:, :, 4:6] * 255
             a[:, :, 6] = 206
-        elif key == "scarf" and look in (8, 10):
-            folder = source / "av" / OPERATORS[look][1]
+        elif key == "scarf" and look in (8, 10, 14, 17, 19):
+            folder = source / "av" / (VANGUARD if look>=14 else OPERATORS)[look][1]
             hair = read(next(folder.glob("*_opacity_color.tga")), size, "RGBA")
-            a[:, :, :3] = hair[:, :, :3] * ([.49, .098, .168] if look == 8 else [.63, .66, .94])
+            a[:, :, :3] = hair[:, :, :3] * ([.49, .098, .168] if look == 8 else [.63, .66, .94] if look == 10 else [.82, .78, .74])
             a[:, :, 3] = hair[:, :, 3] * .28
         return a
-    leds = [[38, 191, 207], [241, 140, 42], [215, 45, 147], [215, 93, 20], [187, 137, 63], [103, 158, 191]]
+    leds = [[38, 191, 207], [241, 140, 42], [215, 45, 147], [215, 93, 20], [187, 137, 63], [103, 158, 191],
+            [27, 215, 225], [86, 189, 108], [236, 136, 45], [255, 122, 15], [229, 89, 36], [90, 176, 232]]
     colors = dict(steel=[131, 142, 145], vent=[12, 14, 17], rubber=[24, 27, 30], optic=[19, 40, 49],
                   seam=[53, 55, 57], led=leds[look-8], paint=[196, 126, 41], leather=dye,
                   plate=[65, 75, 80] if look == 11 else [52, 58, 62], strap=[42, 46, 47])
+    if look >= 14:
+        colors["plate"] = [[32,52,52],[32,36,42],[89,87,64],[47,55,68],[33,32,33],[49,57,61]][look-14]
+        colors["paint"] = [[42,103,96],[44,51,48],[122,103,69],[174,27,47],[134,66,39],[93,111,116]][look-14]
+        if look == 19 and key == "leather":
+            colors[key] = camouflage(size)
     a[:, :, :3] = colors[key]
     if key == "led":
         a[:, :, 6] = 9
@@ -211,19 +229,18 @@ def save_maps(tile, stem, sizes, quality):
     return total
 
 
-def operators():
-    # The studio's existing loader requests headN and legacy lookN. Keep all
-    # surfaces on the head half so there is never a transition to an old outfit.
-    # opN is the 2K production master. Bake the resident match atlas from it.
-    side = 672
+def operators(cast, pack):
+    # Both studio tiers and the resident match atlas share the same chart.
+    side = 640 if pack == "vanguard" else 672
     match = np.zeros((3*side, 4*side, 7), np.uint8)
-    for look, (body, head) in OPERATORS.items():
-        dye = [[37,40,46], [52,61,51], [40,43,54], [50,55,63], [53,62,48], [32,36,45]][look-8]
+    for look, (body, head) in cast.items():
+        dye = [[37,40,46], [52,61,51], [40,43,54], [50,55,63], [53,62,48], [32,36,45],
+               [23,64,54], [27,31,35], [91,86,58], [44,52,68], [93,55,37], [58,69,76]][look-8]
         master = np.zeros((2048, 2048, 7), np.float32)
         for key, (x,y,w,h) in RECT.items():
             if key == "head":
                 a = face(head, (w,h), look)
-            elif key == "body" or key == "equipment" and look in (11,12,13):
+            elif key == "body" or key == "equipment" and look in (11,12,13,15):
                 a = garment(body, key, (w,h), look, dye)
             elif key == "equipment":
                 continue
@@ -231,20 +248,20 @@ def operators():
                 a = trim(key, (w,h), look, dye)
             master[y:y+h, x:x+w] = a
         save_maps(master, f"op{look}", [2048]*3, [90, 85, 85])
-        total = sum(f.stat().st_size for f in [*out.glob(f"look{look}_*.webp"), out / f"portrait{look}.webp"])
+        total = 15000  # reserve the thumbnail budget before rendering
         for q in range(84, 17, -5):
             size = save_maps(master, f"head{look}", (1024, 768, 768), (q, q-8, q-12))
             if size + total <= 150000:
                 break
         print(look, "studio", q, size, size+total, flush=True)
-        x, y = (look % 2)*2*side, (look-8)//2*side
+        x, y = (look % 2)*2*side, (look-min(cast))//2*side
         atlas = np.dstack([np.asarray(Image.open(out / f"op{look}_diff.webp")), byte(master[:, :, 3]),
                            np.asarray(Image.open(out / f"op{look}_nor.webp"))[:, :, :2],
                            np.asarray(Image.open(out / f"op{look}_rough.webp"))[:, :, 0]])
         for channels in (slice(0, 4), slice(4, 7)):
             match[y:y+side, x:x+side, channels] = cv2.resize(atlas[:, :, channels], (side, side), interpolation=cv2.INTER_AREA)
-    Image.fromarray(match[:, :, :4]).save(work / "cyber.webp", quality=79, method=6)
-    Image.fromarray(match[:, :, 4:]).save(work / "cyber_surface.webp", quality=72, method=6)
+    Image.fromarray(match[:, :, :4]).save(work / f"{pack}.webp", quality=79, method=6)
+    Image.fromarray(match[:, :, 4:]).save(work / f"{pack}_surface.webp", quality=72, method=6)
 
 
 def pedestrians():
@@ -252,8 +269,8 @@ def pedestrians():
     for i, name in enumerate(PEOPLE):
         color = [[67, 72, 66], [92, 61, 49], [52, 62, 78]][i]
         x = i * 512
-        atlas[:512,x:x+512] = byte(face(name, (512,512), 14+i))
-        atlas[512:,x:x+512] = byte(garment(name, "body", (512,512), 14+i, color))
+        atlas[:512,x:x+512] = byte(face(name, (512,512), 20+i))
+        atlas[512:,x:x+512] = byte(garment(name, "body", (512,512), 20+i, color))
     Image.fromarray(atlas[:, :, :3]).save(work / "pedestrians.webp", quality=86, method=5)
     atlas[:, :, 3] = 255
     normal = np.dstack([atlas[:, :, 4:6], atlas[:, :, 3]])
@@ -263,7 +280,10 @@ def pedestrians():
 
 
 if __name__ == "__main__":
+    if "vanguard" in sys.argv:
+        operators(VANGUARD, "vanguard")
+        sys.exit()
     if "operators" not in sys.argv:
         pedestrians()
     if "pedestrians" not in sys.argv:
-        operators()
+        operators(OPERATORS, "cyber")

@@ -35,7 +35,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const root=document.body, profile={name:"<img>",look:0,xp:0,loadout:defaultLoadout(),settings:{keys:{},graphics:"high",scale:1,fov:90},stats:{kills:4,deaths:2}};
     let preview, play, kind="key";
     const label = action => ({kind,text:kind==="key"?action:"Y"});
-    const looks=Array.from({length:14},(_,id)=>({id,name:"Operator "+id,role:"Recon",bio:"Test"}));
+    const looks=Array.from({length:20},(_,id)=>({id,name:"Operator "+id,role:"Recon",bio:"Test"}));
     const lobby=createLobby(root,{profile,label,maps:[{id:"a",name:"<img>"}],looks,
       on:{preview:p=>preview=p,change:()=>{},play:p=>play=p}});
     const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
@@ -73,7 +73,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(CAMOS.length>=33&&root.querySelectorAll(".finish").length===CAMOS.length&&root.querySelectorAll(".finish canvas").length===CAMOS.length,"all finishes have previews");
     profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
-    check(root.querySelectorAll(".roster button").length===14,"complete roster"); check(root.querySelectorAll(".roster em").length===6,"cyber badges");
+    check(root.querySelectorAll(".roster button").length===20,"complete roster"); check(root.querySelectorAll(".roster em").length===12,"cyber badges");
     click("inspect:7"); check(preview.look===7&&profile.look===0,"inspect without equipping");
     check(preview.gun==="bx14"&&preview.build.magazine==="extended"&&preview.camo==="carbon","operator kit");
     click("default"); check(profile.look===7&&get(".default-op"),"default lobby operator");
@@ -270,12 +270,12 @@ test("portrait requests coalesce and only the two most recently used sets stay r
   const first=cache.get(0,renderer);
   assert.equal(cache.get(0,renderer),first);
   await first;await cache.get(1,renderer);await cache.get(0,renderer);await cache.get(2,renderer);
-  assert.deepEqual([loads,uploads,closed,disposed],[18,18,6,6]);
+  assert.deepEqual([loads,uploads,closed,disposed],[9,9,3,3]);
   assert.equal(cache.get(0,renderer),first);
   const pending=cache.get(3,renderer);
   cache.dispose();
   assert.equal(await pending,null);
-  assert.deepEqual([loads,closed,disposed],[24,24,24]);
+  assert.deepEqual([loads,closed,disposed],[12,12,12]);
 });
 
 test("fixed scenery is baked once while operator shadows stay out of the bake",async()=>{

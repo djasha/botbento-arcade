@@ -169,6 +169,8 @@ test("low, motion reduction and non-urban maps allocate no pedestrians, includin
     assert.equal(createCivilians({scene,world,...options}),null);
   }
   const theatre=createTheatre({stage:{scene,camera},world});
+  assert.equal(theatre.civilians,null);
+  theatre.attach(createMatch({world,mode:"br",size:2}));
   assert.ok(theatre.civilians);
   theatre.configure({graphics:"low"}); assert.equal(theatre.civilians,null);
   theatre.configure({graphics:"high"}); assert.ok(theatre.civilians);
