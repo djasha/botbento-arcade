@@ -334,16 +334,38 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       return wheel;
     });
   }
+  // The body and tyres share one atlas. At the spawn pose they can be drawn together.
+  function parkedCar(root,joints) {
+    const parts=joints.map(j=>j.children[0]), paint=parts[0].material;
+    if (!parts.every(o=>o.isMesh && o.material===paint && !o.children.length)) return;
+    const geometry=mergeGeometries(parts.map((part,i)=>{
+      // Each part has its own quantization scale. Decode before applying the hub transform.
+      const g=new T.BufferGeometry().setIndex(part.geometry.index);
+      for (const [name,a] of Object.entries(part.geometry.attributes)) {
+        const values=new Float32Array(a.count*a.itemSize);
+        for (let j=0,k=0;j<a.count;j++) for (let c=0;c<a.itemSize;c++) values[k++]=a.getComponent(j,c);
+        g.setAttribute(name,new T.BufferAttribute(values,a.itemSize));
+      }
+      joints[i].updateMatrix();
+      return g.applyMatrix4(new T.Matrix4().multiplyMatrices(joints[i].matrix,part.matrix));
+    }));
+    if (!geometry) return;
+    const parked=new T.Mesh(geometry,paint);
+    parked.name="quadra_parked"; parked.receiveShadow=true; parked.visible=false;
+    root.add(parked); owned.push(geometry);
+    return parked;
+  }
   function muscle(root) {
     const shell=new T.Group();
-    root.add(shell); mount(shell,"quadra_body");
-    return {shell,wheels:axles(root,"quadra"),flare:mount(shell,"quadra_nitro",...pivotOf("quadra_nitro",0,.515,2.27),plume)};
+    root.add(shell);
+    const body=mount(shell,"quadra_body"), wheels=axles(root,"quadra");
+    return {shell,body,wheels,parked:parkedCar(root,[body,...wheels]),flare:mount(shell,"quadra_nitro",...pivotOf("quadra_nitro",0,.515,2.27),plume)};
   }
   function build({air,style}) {
     const own=style==="quadra" && !!quadra;
     const root=new T.Group(),half=Math.PI/2;
     scene.add(root);
-    const {shell,wheels,tyres,main,tail,flare,jets}=own?muscle(root):vehicles?streamed(root,air):fallback(root,air,style==="quadra");
+    const {shell,body,parked,wheels,tyres,main,tail,flare,jets}=own?muscle(root):vehicles?streamed(root,air):fallback(root,air,style==="quadra");
     let shadow,wash;
     if (!air) {
       // Feathered contact shadow on the plane through the wheel hubs.
@@ -374,7 +396,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     // The artists' hulls sit lower than the first ones: seat the alarm on the roof and let a hit smoke from the engine deck.
     const low=own || vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=own?1.05:low?(air?1.25:.8):1.8;
     if (low) { alarm.position.y=own?1.17:air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
-    return {root,shell,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
+    return {root,shell,body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -445,6 +467,14 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
             m.tyres.setMatrixAt(index++,pose.multiplyMatrices(wheel.matrix,wheel.bind));
           }
           rise-=offset/z/4; bank+=offset/x/4;
+        }
+        if (m.parked) {
+          const flat=!v.pitch && !v.roll && !v.speed && !m.steer &&
+            wheels.every(w=>w.position.y===w.baseY && w.rotation.x===0);
+          if (m.parked.visible!==flat) {
+            m.parked.visible=flat; m.body.visible=!flat;
+            for (const w of wheels) w.visible=!flat;
+          }
         }
         if (m.tyres) m.tyres.instanceMatrix.needsUpdate=true;
         m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");

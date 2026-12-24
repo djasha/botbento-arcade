@@ -96,6 +96,16 @@ function followArt({ theatre, scene, camera, renderer, collision, high }) {
   return () => { gone = true; fresh?.dispose(); fresh = null; };
 }
 
+// A single software-rendered hero can occupy the graphics queue for seconds,
+// delaying even a navigation away to sign in. This hint never leaves the device.
+export function useLobbyCover(renderer,preset) {
+  if (preset!=="auto") return false;
+  try {
+    const gl=renderer.getContext(), info=gl.getExtension("WEBGL_debug_renderer_info");
+    return !!info && /SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  } catch { return false; }
+}
+
 export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {
   const map = options.map ?? "testsite", settings = shared.settings ?? { fov: 90, shadows: true, bloom: true, motion: true }, preset = settings.graphics ?? "auto";
   const high = preset === "auto" ? quality !== "low" : preset !== "low";
@@ -105,8 +115,15 @@ export function createGame({ scene, camera, renderer, setDraw, afterDraw, option
   if (options.lobby && hero) {
     let disposed = false;
     const root = renderer.domElement.closest(".stage");
-    root.dataset.hero = "loading";
-    const theatre = { lobby:true, renderer, get world() { return mapWorld(map); }, map:{},
+    const cover = useLobbyCover(renderer, preset);
+    root.dataset.hero = cover ? "cover" : "loading";
+    if (cover) {
+      // Keep the lobby's own logo, with the unlettered artwork behind it.
+      const poster = root.querySelector(".poster");
+      if (poster) poster.src = "./covers/blockzero-art.webp";
+      setDraw(() => {});
+    }
+    const theatre = { lobby:true, cover, renderer, get world() { return mapWorld(map); }, map:{},
       configure(next) { Object.assign(settings,next); this.post?.configure(); },
       async showHero() {
         const pack = await hero;

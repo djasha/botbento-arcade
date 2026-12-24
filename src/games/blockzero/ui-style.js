@@ -228,7 +228,7 @@ const css = `
   & nav .connection{margin-left:auto;flex-shrink:1;display:flex;max-width:33%;white-space:normal;overflow-wrap:anywhere;gap:.65em;font:600 .9em Arial,sans-serif;letter-spacing:0;text-transform:none;color:var(--mint);background:#14383166}
   /* The rotating character's drag area extends above the stage on short windows. */
   & nav,& .link-notice{position:relative;z-index:1}
-  & nav .connection.guest{background:#12312fc9;color:var(--mint)}
+  & nav .connection.guest{background:#12312fc9;color:var(--mint);box-shadow:inset 0 0 0 1px #45efcd63}
   & nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}
   & nav .connection em{display:none}
   & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
@@ -492,7 +492,7 @@ const css = `
   & .feature-main:disabled .kicker em{color:var(--gold)}
   & .feature-main strong,& .arena-tile strong,& .mode-tile strong{font:clamp(21px,7.3cqw,34px)/1 var(--num);text-transform:uppercase;letter-spacing:.04em}
   & .arena strong{font-size:clamp(24px,8.6cqw,39px)}
-  & .feature-meta{font:500 clamp(11px,3.2cqw,14px)/1.15 Arial;color:#d6e4ec}
+  & .feature-meta{font:500 clamp(11px,3.2cqw,14px)/1.15 Arial;color:#d6e4ec;text-wrap:pretty}
   & .insignia{color:var(--mint);filter:drop-shadow(0 0 8px #4fe9da44);width:clamp(30px,12cqw,56px);height:auto}
   @container (width < 380px) {
     & .feature-main strong{font-size:6.3cqw}
@@ -607,6 +607,13 @@ const css = `
     & .selector .mode-tile{padding:7px 8px;gap:9px}
     & .mode-tile strong{font-size:22px}
     & .pitch{font-size:12px}
+  }
+  @container lobby (710px <= width < 1180px) {
+    & nav button{flex:1 0 auto;min-height:44px;flex-direction:column;gap:3px;letter-spacing:0;font-size:15px;padding:.28em}
+    & nav .rank-btn{display:grid;grid-template-columns:auto auto;justify-items:center;gap:2px}
+    & nav .rank-btn .rank-badge{grid-area:1/2/3}
+    & nav .connection{flex:1 1 auto;width:auto;min-width:48px;padding:.28em .55em;font-size:12px;flex-direction:row;gap:.5em}
+    & nav .connection span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   }
   /* Under the tabs, so a notice never covers the one it sends the player to. */
   @container (width < 480px) or (height < 480px) {
