@@ -70,7 +70,7 @@ const grove = {
     {
       id: "ravine", name: "Vine and sunbeam", done: { past: -54.4 },
       story: ["“You hold it, I'll cross,” said Pip. “Then I'll come back for you.”"],
-      hint: ["Lumi: hold Glow by the lotus so the vines keep growing. Pip: run across.", "Pip: warm the sun crystal so the lift can fetch Lumi."],
+      hint: ["Lumi: hold Glow by the lotus so the vines keep growing. Pip: run across.", "Pip, warm the sun crystal so the lift can fetch Lumi.", "Lumi, ride the sun lift on the right across the gap."],
       hintAt: s => s.on("sunseed") ? 2 : s.pip.z < -53 ? 1 : 0,
       pip: s => s.on("sunseed") ? { x: 1, z: -57.5 } : s.me.z < -53.4 ? at(5, -58.4, { alt: true }) : s.on("lotus") ? { x: -5, z: -56 } : { x: -5, z: -41.4 },
       lumi: s => s.me.z < -53.4 ? { x: -1, z: -57.5 } : s.on("sunseed") ? { x: 2, z: -57 } : at(-5, -37.6, { alt: s.near(-5, -37.6, 1.4) && s.mate.z > -53.6 }),

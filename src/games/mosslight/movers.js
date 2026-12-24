@@ -16,11 +16,12 @@ export function lamp(U, name, color, idle) {
   const b = new Batch(0);
   b.kit(name, M());
   const mesh = b.bake(gem(U, color, idle), { cast: false }).children[0];
-  mesh.matrixAutoUpdate = true; mesh.receiveShadow = false;
+  mesh.userData.lamp = name; mesh.matrixAutoUpdate = true; mesh.receiveShadow = false;
   return mesh;
 }
 export function createMovers({ root, U, stone, def, look, high, fx }) {
-  const poses = [], wake = [];
+  const poses = [];
+  let easeSlow, easeMedium, easeFast;
   const group = (x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); root.add(g); return g; };
   const add = (parent, batch, cast = true) => { const g = batch.bake(stone, { cast }); parent.add(g); return g; };
   const leaves = foliage(U, "canopy");
@@ -72,7 +73,7 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
       const ends = new Array(n + 1).fill(0);
       for (const [i, tri] of order) { c.idx.push(...tri); ends[min(n, i)] = c.idx.length; }
       const mesh = add(group(), b).children[0];
-      mesh.frustumCulled = false;
+      mesh.userData.growing = true;
       let last = 0;
       return (o, t) => {
         const k = Math.round(clamp(t * 1.02) * n);
@@ -87,7 +88,7 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
       add(g, b); g.add(core); g.scale.setScalar(k);
       return (o, t, time) => {
         const on = def.live(s.loop.by) ? 1 : 0;
-        core.material.uniforms.uPower.value += (on - core.material.uniforms.uPower.value) * .06;
+        core.material.uniforms.uPower.value += (on - core.material.uniforms.uPower.value) * easeSlow;
         g.position.set(o.x, o.y, o.z); core.rotation.y = time;
         if (on) fx.halo(o.x, o.y - .7, o.z, 2.2, SUN, .55, .1);
       };
@@ -164,7 +165,7 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
       const eyes = [["eyeS", -2.2, "#ffb14a"], ["eyeM", 2.2, "#5df0dc"]].map(([id, x, c]) => { const m = lamp(U, "eye_glow", c, .12); m.position.set(x, 1.55, .62); m.userData.id = id; g.add(m); return m; });
       return (o, t) => {
         g.position.y = s.y - s.h - ease(clamp(t)) * 5.6; g.visible = t < .99;
-        for (const e of eyes) { const on = def.dev(e.userData.id).on || t > 0, u = e.material.uniforms.uPower; u.value += ((on ? 1 : 0) - u.value) * .2; if (u.value > .1) fx.halo(s.x + e.position.x, g.position.y + 1.55, s.z + .9, 1.5, e.userData.id === "eyeS" ? SUN : MOON, u.value * .8); }
+        for (const e of eyes) { const on = def.dev(e.userData.id).on || t > 0, u = e.material.uniforms.uPower; u.value += ((on ? 1 : 0) - u.value) * easeFast; if (u.value > .1) fx.halo(s.x + e.position.x, g.position.y + 1.55, s.z + .9, 1.5, e.userData.id === "eyeS" ? SUN : MOON, u.value * .8); }
       };
     },
   };
@@ -174,7 +175,7 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
   }
 
   // -- devices ---------------------------------------------------------------
-  const base = new Batch(26), petals = [];
+  const base = new Batch(26);
   function sunny(d) {
     const kind = d.look ?? "sunseed";
     if (kind === "palm") {
@@ -186,12 +187,12 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
     const m = lamp(U, kind + "_glow", COLD.sun, .16); m.position.set(d.x, d.y, d.z); root.add(m);
     return (o, time, dt) => {
       glowing(m, o);
-      if (kind === "sunseed") m.rotation.y = time * .2 * o.v;
+      if (kind === "sunseed") m.rotation.y += dt * .2 * o.v;
       else if (o.v > .4 && Math.random() < dt * 26) fx.spark(d.x, d.y + 1.2, d.z, { color: [1, .5, .14], speed: .5, up: 2.4, fall: -1.2, life: .8, size: .28, ring: .3 });
       fx.halo(d.x, d.y + 1.4, d.z, 1.2 + o.v * 1.9, SUN, .16 + o.v * .75, .3);
     };
   }
-  function glowing(m, o) { const u = m.material.uniforms.uPower, goal = o.on ? 1 : o.v * .8; u.value += (goal - u.value) * .18; return u.value; }
+  function glowing(m, o) { const u = m.material.uniforms.uPower, goal = o.on ? 1 : o.v * .8; u.value += (goal - u.value) * easeFast; return u.value; }
   function emitter(d, kind) {
     base.kit("emitter", M(d.x, d.y, d.z), { moss: .4 }); base.kit("emitter_metal", M(d.x, d.y, d.z)); base.kit("emitter_gold", M(d.x, d.y, d.z));
     const m = lamp(U, "emitter_glow", COLD[kind], .14); m.position.set(d.x, d.y, d.z); root.add(m);
@@ -202,17 +203,17 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
     const palm = d.look === "palm", x = palm ? 6.2 : d.x, y = palm ? 5.95 : d.y, z = palm ? -86.7 : d.z, k = palm ? 1.35 : 1;
     if (!palm) { base.kit("bud", M(x, y, z), { moss: .5 }); base.kit("bud_leaf", M(x, y, z)); }
     const m = lamp(U, "bud_glow", COLD.tide, .12); m.position.set(x, y, z); m.scale.setScalar(k); root.add(m);
-    const g = petalGeometry(), set = new THREE.InstancedMesh(g, stone, 13), mat = new THREE.Matrix4(), q = new THREE.Matrix4();
-    set.castShadow = set.receiveShadow = true; set.position.set(x, y + .52 * k, z); set.scale.setScalar(k); root.add(set); petals.push(set);
+    const g = petalGeometry(), set = new THREE.InstancedMesh(g, stone, 13), mat = new THREE.Matrix4(), q = new THREE.Matrix4(), scale = new THREE.Vector3();
+    set.castShadow = set.receiveShadow = true; set.position.set(x, y + .52 * k, z); set.scale.setScalar(k); root.add(set);
     let open = -1;
     return (o, time) => {
       glowing(m, o);
-      const goal = o.on ? 1 : o.v * .7, next = open < 0 ? goal : open + (goal - open) * .1;
+      const goal = o.on ? 1 : o.v * .7, next = open < 0 ? goal : open + (goal - open) * easeMedium;
       if (abs(next - open) > .001) {
         open = next;
         for (let i = 0; i < 13; i++) {
           const inner = i < 5, lift = (inner ? 1.42 : 1.3) - open * (inner ? .72 : 1.12), s = inner ? .8 : 1;
-          mat.makeRotationY(i * TAU / (inner ? 5 : 8) + (inner ? .4 : 0)).multiply(q.makeRotationX(-lift)); mat.multiply(q.makeTranslation(0, 0, .1 + open * .1)); mat.scale(new THREE.Vector3(s, s, s)); set.setMatrixAt(i, mat);
+          mat.makeRotationY(i * TAU / (inner ? 5 : 8) + (inner ? .4 : 0)).multiply(q.makeRotationX(-lift)); mat.multiply(q.makeTranslation(0, 0, .1 + open * .1)); mat.scale(scale.setScalar(s)); set.setMatrixAt(i, mat);
         }
         set.instanceMatrix.needsUpdate = true;
       }
@@ -239,8 +240,8 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
     relay(d) {
       const g = group(), m = lamp(U, "relay_glow", COLD.relay, .3), hoops = group(); g.add(m, hoops); add(hoops, piece("relay"));
       return (o, time, dt, ended) => {
-        const show = o.idle || ended ? 0 : 1, k = glowing(m, o), s = g.userData.s = (g.userData.s ?? show) + (show - (g.userData.s ?? show)) * .05;
-        g.visible = s > .02; g.scale.setScalar(max(.01, s)); g.position.set(o.x, o.y + .55 + sin(time * 1.4 + d.x) * .1, o.z); m.rotation.y = time * (.6 + k); hoops.rotation.set(sin(time * .5) * .4, time * (.4 + k * 2), 0);
+        const show = o.idle || ended ? 0 : 1, k = glowing(m, o), s = g.userData.s = (g.userData.s ?? show) + (show - (g.userData.s ?? show)) * easeSlow;
+        g.visible = s > .02; g.scale.setScalar(max(.01, s)); g.position.set(o.x, o.y + .55 + sin(time * 1.4 + d.x) * .1, o.z); m.rotation.y += dt * (.6 + k); hoops.rotation.set(sin(time * .5) * .4, hoops.rotation.y + dt * (.4 + k * 2), 0);
         if (g.visible) fx.halo(o.x, g.position.y, o.z, 1.5 + k * 1.3, [1, .8, .95], s * (.35 + k * .7), .4);
       };
     },
@@ -251,14 +252,17 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
       return (o, time) => {
         if (turn === null) { turn = o.state; shown = o.state; }
         if (o.state !== shown) { turn += (o.state - shown + 4) % 4; shown = o.state; }
-        const goal = turn * PI / 4; g.rotation.y += (goal - g.rotation.y) * (g.userData.set ? .2 : 1); g.userData.set = true;
-        glass.material.uniforms.uPower.value *= .9; if (o.hot) glass.material.uniforms.uPower.value = .7;
+        const goal = turn * PI / 4; g.rotation.y += (goal - g.rotation.y) * (g.userData.set ? easeFast : 1); g.userData.set = true;
+        glass.material.uniforms.uPower.value *= 1 - easeMedium; if (o.hot) glass.material.uniforms.uPower.value = .7;
       };
     },
     seesaw(d) {
       base.kit("fulcrum", M(d.x, d.y - .25, d.z), { moss: .4 });
       const g = group(d.x, d.y + .42, d.z); add(g, piece(["seesaw", { moss: .1 }]));
-      return o => { g.rotation.z = o.tilt * -.2 * -1; };
+      return (o, time, dt, ended, pose) => {
+        const left = pose(d.pans[0]), right = pose(d.pans[1]);
+        g.rotation.z = Math.atan2(right.y - left.y, right.x - left.x);
+      };
     },
   };
   const live = [];
@@ -281,8 +285,11 @@ export function createMovers({ root, U, stone, def, look, high, fx }) {
     giant,
     /** pose(id) gives an interpolated solid, dev(id) a device. */
     update({ pose, dev, time, dt, ended }) {
+      easeSlow = 1 - Math.exp(-3.5 * dt);
+      easeMedium = 1 - Math.exp(-6.3 * dt);
+      easeFast = 1 - Math.exp(-13 * dt);
       for (const [id, fn] of poses) { const o = pose(id); fn(o, o.t, time, dt); }
-      for (const [id, fn] of live) fn(dev(id), time, dt, ended);
+      for (const [id, fn] of live) fn(dev(id), time, dt, ended, pose);
       exit?.(ended, time, dt);
     },
   };
@@ -302,7 +309,7 @@ function petalGeometry() { const b = new Batch(0); b.kit("bud_petal", M()); retu
 
 function buildGuardian({ root, U, stone, def, fx, high }) {
   const { x, y, z } = def.guardian, body = new THREE.Group(), parts = kit();
-  body.position.set(x, y, z); root.add(body);
+  body.name = "Guardian"; body.position.set(x, y, z); root.add(body);
   const nodes = {}, group = (name, parent) => { const g = new THREE.Group(), p = parts[name].pivot, q = parent ? parts[parent].pivot : [0, 0, 0]; g.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); (parent ? nodes[parent] : body).add(g); return nodes[name] = g; };
   const fill = (g, origin, names) => { const b = new Batch(0); for (const n of names) { const p = parts[n].pivot; b.kit(n, M(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]), { moss: /gold|crown|cuff|smile|halo/.test(n) ? 0 : /head|hand/.test(n) ? .42 : .74 }); } g.add(b.bake(stone)); };
   const torso = group("guardian");
@@ -310,23 +317,32 @@ function buildGuardian({ root, U, stone, def, fx, high }) {
   const head = group("guardian_head"); fill(head, parts.guardian_head.pivot, ["guardian_head", "guardian_crown", "guardian_smile"]);
   const halo = group("guardian_halo"); fill(halo, parts.guardian_halo.pivot, ["guardian_halo"]);
   const heart = lamp(U, "guardian_heart", "#ffc46a", .08); heart.position.set(...parts.guardian_heart.pivot); torso.add(heart);
-  const lids = [], eyes = [];
+  const lids = [], eyes = [], pupils = new Batch(0);
   for (const k of ["L", "R"]) {
     const lid = group("guardian_lid" + k, "guardian_head"); fill(lid, parts["guardian_lid" + k].pivot, ["guardian_lid" + k]); lids.push(lid);
     const eye = lamp(U, "guardian_eye" + k, "#bff8ff", .3), p = parts["guardian_eye" + k].pivot, q = parts.guardian_head.pivot; eye.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); head.add(eye); eyes.push(eye);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(.34, 18, 12).scale(1, 1.18, .4), new THREE.MeshStandardMaterial({ color: "#1d2b33", roughness: .15 })), glint = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
-    pupil.position.copy(eye.position); pupil.position.y -= .06; pupil.position.z += .55; glint.position.copy(pupil.position).add(new THREE.Vector3(.12, .17, .13)); head.add(pupil, glint);
+    // Both pupils and their glints follow the head as one rigid piece.
+    const at = eye.position;
+    for (const highlight of [false, true]) {
+      const geo = highlight ? new THREE.SphereGeometry(.1, 8, 6) : new THREE.SphereGeometry(.34, 12, 8).scale(1, 1.18, .4);
+      const { position, normal } = geo.attributes, col = [], color = srgb(highlight ? "#ffffff" : "#1d2b33");
+      for (let i = 0; i < position.count; i++) col.push(...color);
+      pupils.kit({ pos: position.array, nor: normal.array, col, index: geo.index.array, kind: highlight ? "glow" : "paint" },
+        M(at.x + (highlight ? .12 : 0), at.y + (highlight ? .11 : -.06), at.z + (highlight ? .68 : .55)));
+      geo.dispose();
+    }
   }
+  head.add(pupils.bake(stone));
   // Little trees took root on its shoulders while it slept.
   const puffs = new THREE.InstancedMesh(leafGeometry("leafball"), foliage(U, "canopy"), 20), r = random(8);
   for (let i = 0; i < 20; i++) { const s = i % 2 ? 1 : -1, hat = i > 14; puffs.setMatrixAt(i, hat ? M(r(-2, 2), 19.9 + r(0, .5), r(-1.6, .8), i, r(.5, .9)) : M(s * r(5.4, 8), 12.6 + r(-.2, 1.3), r(-1.6, 1.4), i, r(.6, 1.35))); puffs.setColorAt(i, new THREE.Color().setHSL(r(.2, .3), .45, r(.36, .52))); }
   puffs.castShadow = true; torso.add(puffs);
-  let wakeUp = 0, warm = 0;
+  let wakeUp = 0;
   return {
     get awake() { return wakeUp; },
-    update({ time, dt, beat, awake }) {
-      wakeUp += ((awake ? 1 : 0) - wakeUp) * min(1, dt * .75); warm += (min(1, beat / 5) - warm) * min(1, dt * 1.2);
-      const breath = sin(time * (awake ? 1.3 : .75)), k = ease(clamp(wakeUp));
+    update({ clock: time, dt, wake, warm, breath: angle }) {
+      wakeUp = wake;
+      const breath = sin(angle), k = ease(clamp(wakeUp));
       torso.scale.set(1 + breath * .006, 1 + breath * .008, 1 + breath * .012);
       head.position.y = parts.guardian_head.pivot[1] + breath * .12 + k * .3;
       head.rotation.set(.42 * (1 - k) + breath * .025 - k * .02 + k * .1, k * sin(time * .5) * .14, (1 - k) * .07 + k * sin(time * .7) * .05);
@@ -338,7 +354,7 @@ function buildGuardian({ root, U, stone, def, fx, high }) {
       U.uAwake.value = k;
       fx.halo(x, y + 7.4, z + 4.6, 3 + warm * 2.4 + k * 4, SUN, .12 + warm * .4 + k * .5);
       if (k > .05) fx.halo(x, y + 16.5, z - 3, 13, PEARL, k * .38);
-      if (awake && Math.random() < dt * 40) fx.spark(x + r(-14, 14), y + r(2, 16), z + r(0, 16), { color: r() < .5 ? SUN : MOON, speed: .6, up: 1.4, fall: -.5, life: 2.2, size: .3 });
+      if (k > .05 && Math.random() < dt * 40) fx.spark(x + r(-14, 14), y + r(2, 16), z + r(0, 16), { color: r() < .5 ? SUN : MOON, speed: .6, up: 1.4, fall: -.5, life: 2.2, size: .3 });
     },
   };
 }

@@ -12,24 +12,24 @@ const OFFSET = [0, 5.1, 9.4], AHEAD = [0, .9, -3.1];
 const FULL = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }";
 const pass = (uniforms, fragmentShader, more) => new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more });
 
-export function createView({ renderer, scene, camera, U, high, mode, localHero, reducedMotion }) {
+export function createView({ renderer, scene, camera, U, high, mode, localHero, swap = 0, reducedMotion, prepareEye }) {
   const saved = { tone: renderer.toneMapping, exposure: renderer.toneMappingExposure, auto: renderer.shadowMap.autoUpdate, fov: camera.fov, near: camera.near, far: camera.far };
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.autoUpdate = false;
   const rigs = { shared: rig(), own: [rig(), rig()] }, eyes = [new THREE.PerspectiveCamera(FOV, 1, .1, 900), new THREE.PerspectiveCamera(FOV, 1, .1, 900)];
   function rig() { return { pos: new THREE.Vector3(), at: new THREE.Vector3(), fresh: true, zoom: 1 }; }
   const v = new THREE.Vector3(), w = new THREE.Vector3(), readyPos = new THREE.Vector3(), readyAt = new THREE.Vector3();
-  let width = 1, height = 1, ratio = 1, k = 0, wide = true, parted = false, intro = 1, awe = 0, finale = 0, shake = 0, heroes = null, local = localHero;
+  let width = 1, height = 1, ratio = 1, k = 0, wide = true, parted = false, intro = 1, awe = 0, finale = 0, shake = 0, heroes = [null, null], local = localHero;
   const single = mode !== "local2p" && mode !== "botvbot";
 
   // -- post ------------------------------------------------------------------
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), stage = new THREE.Scene();
   quad.frustumCulled = false; stage.add(quad);
   const makeTarget = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
-  const hdr = high ? makeTarget({ depthBuffer: true, samples: 4 }) : null, mips = high ? Array.from({ length: 5 }, () => [makeTarget(), makeTarget()]) : [];
+  const hdr = high ? makeTarget({ depthBuffer: true, samples: 0 }) : null, mips = high ? Array.from({ length: 2 }, () => [makeTarget(), makeTarget()]) : [];
   const down = high && pass({ uMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } }, `varying vec2 vUv; uniform sampler2D uMap; uniform vec2 uTexel; uniform float uFirst;
-    void main() { vec3 c = vec3(0.); float sum = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float w = (2. - abs(float(x))) * (2. - abs(float(y))); vec3 s = min(texture2D(uMap, vUv + vec2(x, y) * uTexel).rgb, vec3(24.)); if (uFirst > .5) { float l = max(s.r, max(s.g, s.b)); w /= 1. + l; s *= smoothstep(.85, 2.2, l); } c += s * w; sum += (2. - abs(float(x))) * (2. - abs(float(y))); } gl_FragColor = vec4(c / sum, 1.); }`);
+    void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y+=2) for (int x = -1; x <= 1; x+=2) { float w = .25; vec3 s = min(texture2D(uMap, vUv + vec2(x, y) * (.5 * uTexel)).rgb, vec3(24.)); if (uFirst > .5) { float l = max(s.r, max(s.g, s.b)); w /= 1. + l; s *= smoothstep(.85, 2.2, l); } c += s * w; } gl_FragColor = vec4(c, 1.); }`);
   const up = high && pass({ uMap: { value: null }, uUnder: { value: null }, uTexel: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D uMap, uUnder; uniform vec2 uTexel;
-    void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += texture2D(uMap, vUv + vec2(x, y) * uTexel).rgb * (2. - abs(float(x))) * (2. - abs(float(y))); gl_FragColor = vec4(c / 16. * .85 + texture2D(uUnder, vUv).rgb, 1.); }`);
+    void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y+=2) for (int x = -1; x <= 1; x+=2) c += texture2D(uMap, vUv + vec2(x, y) * (.5 * uTexel)).rgb; gl_FragColor = vec4(c * .2125 + texture2D(uUnder, vUv).rgb, 1.); }`);
   const grade = high && pass({ uMap: { value: null }, uBloom: { value: null }, uTime: U.uTime, uGlowAmount: { value: .3 }, uWarm: { value: 0 } }, `varying vec2 vUv; uniform sampler2D uMap, uBloom; uniform float uTime, uGlowAmount, uWarm;
     void main() {
       vec3 c = texture2D(uMap, vUv).rgb + texture2D(uBloom, vUv).rgb * uGlowAmount;
@@ -59,15 +59,15 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
     if (r.fresh) { r.pos.copy(v); r.at.copy(w); r.fresh = false; return; }
     r.pos.set(damp(r.pos.x, v.x, 4.2, dt), damp(r.pos.y, v.y, 3.1, dt), damp(r.pos.z, v.z, 4.6, dt)); r.at.set(damp(r.at.x, w.x, 5, dt), damp(r.at.y, w.y, 3.4, dt), damp(r.at.z, w.z, 5.2, dt));
   }
-  const frameAspect = () => single || k < .5 ? width / height : wide ? width / 2 / height : width / (height / 2);
+  const frameAspect = () => width / height * (single ? 1 : 1 + ease(k) * (wide ? -.5 : 1));
 
   function update({ pip, lumi, active, dt, time, ready, ended, mood, chapter, phase, beat }) {
-    heroes = [pip, lumi]; local = mode === "solo" ? active : localHero;
+    heroes[0] = pip; heroes[1] = lumi; local = mode === "solo" ? active : localHero;
     renderer.toneMappingExposure = MOODS[mood].exposure;
     const giant = mood === "sanctuary", near = z => giant ? clamp((-62 - z) / 12) : 0, dx = pip.x - lumi.x, dy = pip.y - lumi.y, dz = pip.z - lumi.z, gap = sqrt(dx * dx * .8 + dy * dy * 1.3 + dz * dz);
     awe = damp(awe, giant && phase !== "play" ? 1 : 0, .9, dt);
     follow(rigs.shared, (pip.x + lumi.x) / 2, (pip.y + lumi.y) / 2, (pip.z + lumi.z) / 2 + abs(dz) * .1, .98 + max(0, gap - 3.5) * .062, dt, near((pip.z + lumi.z) / 2));
-    [pip, lumi].forEach((h, i) => {
+    heroes.forEach((h, i) => {
       const m = i ? pip : lumi, lean = single ? clamp(1.35 - gap / 11, 0, .3) : 0;
       follow(rigs.own[i], h.x + (m.x - h.x) * lean, h.y + clamp(m.y - h.y, -2, 2) * lean, h.z + clamp(m.z - h.z, -5, 5) * lean, 1, dt, near(h.z));
     });
@@ -83,7 +83,11 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
     else if (mood === "aqueduct") { readyPos.set(sin(time * .11) * .9 * sway, 1.45, 5 + 5.4 * portrait); readyAt.set(0, 1.95, -4); }
     else { readyPos.set(.35 + sin(time * .13) * .75 * sway, 1.42 + sin(time * .17) * .12 * sway, .4 + 6.5 * portrait); readyAt.set(0, 1.62, -1.6); }
     finale = damp(finale, ended ? 1 : 0, 1, dt); shake = max(0, shake - dt * 1.8);
-    void chapter; void beat;
+    // HUD projection uses this frame's interpolated focus, even before draw().
+    if (single || k <= .001) {
+      aim(eyes[0], single ? local : 0, 0, time);
+      eyes[0].clearViewOffset(); eyes[0].updateProjectionMatrix(); eyes[0].updateMatrixWorld();
+    }
   }
 
   const target = new THREE.Vector3(), from = new THREE.Vector3();
@@ -102,13 +106,14 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
   };
   const box = new THREE.Vector4();
   function frame(eye, i, whole) {
-    U.uPeek.value.forEach((p, n) => { const h = heroes?.[n], show = h && !h.down && intro < .5 && awe < .3 && (whole && !single || n === (single ? local : i)); if (h) p.set(h.x, h.y + .7, h.z, show ? 1.45 : 0); });
-    if (whole) { eye.clearViewOffset(); eye.updateProjectionMatrix(); view(0, 0, width, height); }
+    U.uPeek.value.forEach((p, n) => { const h = heroes?.[n], show = h && !h.down && intro < .5 && awe < .3 && (whole && !single || n === (single ? local : (i ^ swap))); if (h) p.set(h.x, h.y + .7, h.z, show ? 1.45 : 0); });
+    if (whole) view(0, 0, width, height);
     else {
       const a = areaOf(i, box), t = ease(k), cx = (width - a.z) / 2, cy = (height - a.w) / 2;
       eye.setViewOffset(width, height, a.x + (cx - a.x) * t, a.y + (cy - a.y) * t, a.z, a.w);
       view(a.x, height - a.y - a.w, a.z, a.w);
     }
+    eye.updateMatrixWorld(); prepareEye(eye);
     renderer.render(scene, eye);
   }
   function view(x, y, w2, h2) {
@@ -116,13 +121,13 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
     else { renderer.setRenderTarget(null); renderer.setScissorTest(true); renderer.setViewport(x, y, w2, h2); renderer.setScissor(x, y, w2, h2); }
   }
   function draw() {
-    if (!heroes) return;
+    if (!heroes[0]) return;
     const time = U.uTime.value, split = !single && k > .001;
     renderer.shadowMap.needsUpdate = true;
     const info = renderer.info, auto = info.autoReset; info.autoReset = false; info.reset();
     try {
-      if (split) for (const i of [0, 1]) { aim(eyes[i], i, k, time); frame(eyes[i], i, false); }
-      else { aim(eyes[0], single ? local : 0, 0, time); frame(eyes[0], 0, true); }
+      if (split) for (const i of [0, 1]) { aim(eyes[i], i ^ swap, k, time); frame(eyes[i], i, false); }
+      else frame(eyes[0], 0, true);
       camera.position.copy(eyes[0].position); camera.quaternion.copy(eyes[0].quaternion);
       if (hdr) {
         hdr.scissorTest = false;
@@ -147,19 +152,36 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
     if (!hdr) return;
     const pw = max(2, Math.floor(width * ratio)), ph = max(2, Math.floor(height * ratio));
     if (hdr.width === pw && hdr.height === ph) return;
-    hdr.setSize(pw, ph); mips.forEach(([a, b], i) => { const s = 2 ** (i + 1), mw = max(2, pw / s | 0), mh = max(2, ph / s | 0); a.setSize(mw, mh); b.setSize(mw, mh); });
+    hdr.setSize(pw, ph); mips.forEach(([a, b], i) => { const s = 2 ** (i + 2), mw = max(2, pw / s | 0), mh = max(2, ph / s | 0); a.setSize(mw, mh); b.setSize(mw, mh); });
   };
-  draw.pixelRatio = (scale = 1, share = 1) => { const c = renderer.domElement, area = max(1, (c.clientWidth || width) * (c.clientHeight || height)); return scale * share * min(globalThis.devicePixelRatio || 1, high ? 1.6 : 1.1, sqrt((high ? 2_700_000 : 1_250_000) / area)); };
+  draw.pixelRatio = (scale = 1, share = 1) => { const c = renderer.domElement, area = max(1, (c.clientWidth || width) * (c.clientHeight || height)); return scale * share * min(globalThis.devicePixelRatio || 1, high ? 1.6 : 1.1, sqrt((high ? 1_800_000 : 1_000_000) / area)); };
+  let disposed = false;
   draw.dispose = () => {
+    if (disposed) return;
+    disposed = true;
     renderer.toneMapping = saved.tone; renderer.toneMappingExposure = saved.exposure; renderer.shadowMap.autoUpdate = saved.auto; renderer.setScissorTest(false);
     camera.fov = saved.fov; camera.near = saved.near; camera.far = saved.far; camera.clearViewOffset(); camera.updateProjectionMatrix();
     hdr?.dispose(); for (const m of mips) for (const t of m) t.dispose(); for (const m of [down, up, grade, seam]) m && m.dispose(); quad.geometry.dispose();
   };
 
   /** Where a world point lands in a hero's view: -1..1, y up, z < 1 in front. */
-  function project(x, y, z, out) { const eye = eyes[0]; eye.updateMatrixWorld(); return out.set(x, y, z).project(eye); }
+  function project(x, y, z, out) { const eye = eyes[0]; return out.set(x, y, z).project(eye); }
   return {
     draw, update, project, eyes,
+    warm() {
+      // Tone mapping and output colour space depend on the bound target.
+      // Both eyes share programs. Compile the divider even while still unified.
+      const savedTarget = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(hdr);
+        renderer.compile(scene, camera);
+        if (hdr) {
+          for (const material of [down, up]) { quad.material = material; renderer.compile(stage, flat); }
+          renderer.setRenderTarget(null); quad.material = grade; renderer.compile(stage, flat);
+        }
+        if (!single) { quad.material = seam; renderer.compile(stage, flat); }
+      } finally { renderer.setRenderTarget(savedTarget); }
+    },
     get split() { return k; }, get wide() { return wide; }, get local() { return local; },
     shake(p) { if (!reducedMotion) shake = min(1, shake + p); },
     cut() { rigs.shared.fresh = rigs.own[0].fresh = rigs.own[1].fresh = true; k = 0; parted = false; awe = 0; },

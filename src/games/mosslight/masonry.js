@@ -19,7 +19,7 @@ export const fbm = (x, y) => noise(x, y) * .53 + noise(x * 2.1 + 5, y * 2.1) * .
 
 const v = new THREE.Vector3(), nm = new THREE.Matrix3();
 export class Batch {
-  constructor(span = 26) { this.span = span; this.chunks = new Map(); }
+  constructor(span = 26, pillars = null) { this.pillars = pillars; this.span = span; this.chunks = new Map(); }
   chunk(z) {
     const key = this.span ? round(z / this.span) : 0;
     let c = this.chunks.get(key);
@@ -28,6 +28,7 @@ export class Batch {
   }
   /** Adds one kit piece. `o`: kind, moss 0..1, seed, tint multiplier, shade(y). */
   kit(name, matrix, o = {}) {
+    if (this.pillars && /^(archway|column|vault)/.test(name)) return this.pillars.kit(name, matrix, o);
     const p = typeof name === "string" ? kit()[name] : name;
     if (!p) return;
     const c = this.chunk(matrix.elements[14]), base = c.pos.length / 3, kind = o.kind ?? KIND[p.kind], t = o.tint ?? [1, 1, 1], seed = o.seed ?? 0, moss = o.moss ?? 0, thin = o.thin ?? (/^(post|column|memory|emitter|mirror)/.test(p.name) ? 1 : 0);
@@ -71,7 +72,8 @@ export class Batch {
     }
     const q = (a, e, f, g) => c.idx.push(base + a, base + e, base + f, base + a, base + f, base + g);
     q(0, 3, 2, 1);
-    sides.forEach(([i, j], s) => { const m = 4 + s * 4; q(i, j, m + 2, m); q(m, m + 2, m + 3, m + 1); });
+    sides.forEach(([i, j], s) => { if (o.face != null && o.face !== s) return; const m = 4 + s * 4; q(i, j, m + 2, m); q(m, m + 2, m + 3, m + 1); });
+    if (o.face != null) return;
     for (let s = 0; s < 4; s++) { // close the four corner slits
       const m = 4 + s * 4, n = 4 + (s + 1) % 4 * 4, top = sides[s][1];
       c.idx.push(base + top, base + n, base + m + 2); q(m + 2, n, n + 1, m + 3);
@@ -98,7 +100,7 @@ export class Batch {
   }
   bake(material, { cast = true } = {}) {
     const group = new THREE.Group();
-    for (const c of this.chunks.values()) {
+    for (const [key, c] of this.chunks) {
       if (!c.idx.length) continue;
       wind(c);
       const g = new THREE.BufferGeometry();
@@ -109,7 +111,7 @@ export class Batch {
       g.setIndex(c.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(c.idx, 1) : new THREE.Uint16BufferAttribute(c.idx, 1));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, material);
-      m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false;
+      m.userData.depth = key * this.span; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false;
       group.add(m);
     }
     return group;
@@ -163,7 +165,9 @@ export function ashlar(batch, { x, z, w, d }, { L, r, top, bottom, moss, inset =
   while (y > bottom + .05) {
     const h = min(course * r(.86, 1.16), y - bottom), fade = max(.42, 1 - max(0, top - y) * .055), t = L.dark.map(c => c * fade), o = { random: r, tint: t, kind: L.kind, moss, bevel: .06, low: .74 };
     for (const side of [-1, 1]) {
+      o.face = side < 0 ? 0 : 2;
       for (const [a, len] of rowOf(W, 1.35, r)) batch.block(x + a, y, z + side * (D / 2 - depth / 2) + r(-.03, .03), len - .035, h - .03, depth, o);
+      o.face = side < 0 ? 3 : 1;
       for (const [a, len] of rowOf(D - depth * 1.2, 1.35, r)) batch.block(x + side * (W / 2 - depth / 2) + r(-.03, .03), y, z + a, depth, h - .03, len - .035, o);
     }
     y -= h; k++;

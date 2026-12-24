@@ -9,6 +9,7 @@ import { kit, KIND } from "./assets.js";
 import { createAudio } from "./audio.js";
 import { chapters } from "./chapters.js";
 import { createHud } from "./hud.js";
+import { createMotion } from "./motion.js";
 import { meta } from "./meta.js";
 import { LIMITS, LINK, STEP, createSimulation, modeOf, reflect } from "./sim.js";
 
@@ -315,6 +316,14 @@ test("the painted kit covers every piece, with stand-ins for offline play", () =
   const loader = readFileSync(new URL("assets.js", import.meta.url), "utf8");
   assert.match(loader, /art\.model\("props"\)/, "the loader asks for props.glb");
   const glb = readFileSync(new URL("props.glb", dir)), json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  for (const [prefix, limit] of [["rock", 140], ["stump", 550], ["bust", 1100]]) {
+    const meshes = json.meshes.filter(m => m.name.startsWith(prefix));
+    assert.ok(meshes.length, prefix);
+    for (const mesh of meshes) {
+      const triangles = mesh.primitives.reduce((n, p) => n + json.accessors[p.indices].count / 3, 0);
+      assert.ok(triangles <= limit, mesh.name + " has " + triangles + " triangles");
+    }
+  }
   const baked = new Set(Object.keys(json.scenes[0].extras.pivots));
   for (const name of Object.keys(kit())) assert.ok(baked.has(name), `${name} is missing from props.glb`);
 });
@@ -332,4 +341,138 @@ test("credits name every third-party source and publish no private path", () => 
   for (const id of new Set(used)) if (id !== "nor_gl") assert.ok(credits.includes("https://polyhaven.com/a/" + id), id);
   for (const dir of ["./", "../../../scripts/mosslight/"]) for (const f of readdirSync(new URL(dir, import.meta.url))) if (/\.(m?js|md|py|sh|html)$/.test(f)) assert.doesNotMatch(read(dir + f), /\/(?:home|Users)\/[a-z]/, f);
   assert.ok(existsSync(new URL("README.md", import.meta.url)));
+});
+
+test("alpha samples fixed ticks for both heroes, link, pan, lift, seesaw, wheel and Guardian", () => {
+  const s = start(STAGES[1]), motion = createMotion(s);
+  const digest = s.digest();
+  motion.remember();
+  s.heroes[0].x += .4; s.heroes[1].z -= .2;
+  s.byId.liftA.y += .4; s.byId.panB.y += .2; s.dev.seesaw.tilt = 0;
+  s.link.v = .6; s.dev.works.on = true;
+  motion.advance();
+  const end = s.digest();
+  const read = t => {
+    const p = motion.sample(t);
+    return [p.heroes[0].x, p.heroes[1].z, p.solids.liftA.y, p.solids.panB.y,
+      p.devices.seesaw.tilt, p.link, p.wheel, p.gear];
+  };
+  const a = read(0), b = read(1), middle = read(.5);
+  for (let i = 0; i < a.length; i++) {
+    assert.notEqual(a[i], b[i]);
+    assert.ok(Math.abs(middle[i] - (a[i] + b[i]) / 2) < 1e-10);
+  }
+  assert.notEqual(digest, end); assert.equal(s.digest(), end);
+  motion.remember(); s.heroes[0].x += 10; motion.advance();
+  assert.equal(motion.sample(0).heroes[0].x, s.heroes[0].x, "respawns cut instead of sliding through walls");
+  const sky = start(STAGES[2]), giant = createMotion(sky);
+  giant.remember(); sky.dev.awake.on = true; sky.beat = 5; giant.advance();
+  const awake = giant.sample(1).wake, half = giant.sample(.5);
+  assert.equal(half.wake, awake / 2); assert.equal(half.clock, STEP / 2);
+  assert.ok(half.breath > 0 && half.warm > 0);
+  sky.reset(); giant.reset(); assert.equal(giant.sample(.5).wake, 0);
+});
+
+test("stage, character, partner, difficulty and mode aliases share one slot order", () => {
+  const s = createSimulation({ options: { stage: STAGES[1], partner: "pip", difficulty: "expert", coopMode: "local2p" } });
+  assert.equal(s.chapter, 1); assert.equal(s.active, 1); assert.equal(s.difficulty, "expert");
+  const x = s.heroes[1].x;
+  hold(s, .2, { ...IDLE, x: 1 });
+  assert.ok(s.heroes[1].x > x);
+  assert.equal(s.heroes[0].vx, 0);
+  const a = start(STAGES[2], "pvp", { stage: STAGES[1], localSlot: 1, character: "lumi" });
+  const b = start(STAGES[2], "online2p", { localSlot: 0, partner: "pip" });
+  assert.equal(a.chapter, 2);
+  for (let i = 0; i < 300; i++) {
+    a.update(STEP, null, IDLE); b.update(STEP, null, IDLE);
+    assert.equal(a.digest(), b.digest());
+  }
+  const timers = ["relaxed", "standard", "expert"].map(difficulty => {
+    const sim = start(STAGES[1], "solo", { difficulty });
+    put(sim, 0, 6.4, -1.7); hold(sim, 1.1, GLOW);
+    return sim.dev.forge.timer;
+  });
+  assert.ok(timers[0] > timers[1] && timers[1] > timers[2]);
+});
+
+test("the game warms programs, honours reduced motion, rumble and quality, and releases the scene", () => {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), buzz = [], programs = [];
+  const renderer = {
+    domElement: {}, shadowMap: { enabled: false, autoUpdate: true },
+    setRenderTarget() {}, getRenderTarget() { return null; }, setScissorTest() {},
+    compile(s) { programs.push(s); },
+  };
+  const run = game.createGame({ scene, camera, renderer, options: {
+    stage: STAGES[1], character: "lumi", localSlot: 1, coopMode: "online2p",
+    quality: "low", reducedMotion: true, rumble: (...args) => buzz.push(args),
+  } });
+  assert.deepEqual(programs, [scene], "low quality online has no post or split pass");
+  run.render(STEP, "ready");
+  const uniforms = {};
+  scene.getObjectByName("tuft").material.onBeforeCompile({ uniforms, vertexShader: "", fragmentShader: "" });
+  assert.equal(uniforms.uWind.value, .3);
+  run.update(STEP, { ...GLOW, altPressed: true }, IDLE); run.render(STEP);
+  assert.deepEqual(buzz, [], "a remote cast does not vibrate our pad");
+  run.update(STEP, IDLE, { ...GLOW, altPressed: true }); run.render(STEP);
+  assert.equal(buzz.length, 1); assert.equal(buzz[0][0], 0);
+  run.update(STEP, IDLE, { ...IDLE, x: 1 });
+  const before = run.digest();
+  const pos = a => { run.render(STEP / 2, "play", a); return scene.getObjectByName("pip").position.x; };
+  const x0 = pos(0), x1 = pos(.5), x2 = pos(1);
+  assert.ok(x0 < x1 && x1 < x2); assert.equal(run.digest(), before);
+  run.dispose(); assert.equal(scene.children.length, 0); assert.equal(renderer.shadowMap.autoUpdate, true);
+  const disabled = game.createGame({ scene, camera, renderer, rumble: () => assert.fail("rumble disabled"),
+    options: { coopMode: "local2p", rumble: false, accent: "#1199ff" } });
+  assert.equal(programs.length, 6, "high quality warms the scene, three post shaders and seam");
+  disabled.update(STEP, { ...GLOW, altPressed: true }, IDLE); disabled.render(STEP);
+  disabled.dispose();
+});
+
+test("audio follows the Arcade toggle, pause, resume, chapter changes and disposal", async t => {
+  const saved = globalThis.AudioContext;
+  t.after(() => { if (saved) globalThis.AudioContext = saved; else delete globalThis.AudioContext; });
+  let ctx, sources = 0, count = 0, audible = false;
+  const param = () => ({
+    value: 0, cancelScheduledValues() {},
+    setValueAtTime(value) { assert.ok(Number.isFinite(value)); this.value = value; },
+    setTargetAtTime(value) { this.setValueAtTime(value); },
+    linearRampToValueAtTime(value) { this.setValueAtTime(value); },
+    exponentialRampToValueAtTime(value) { assert.ok(value > 0); this.setValueAtTime(value); },
+  });
+  const node = () => ({
+    threshold: param(), ratio: param(), gain: param(), frequency: param(), detune: param(), Q: param(),
+    connect(to) { return to; }, disconnect() {}, addEventListener() {},
+    start(at = 0) { assert.ok(at >= 0); sources++; }, stop() {},
+  });
+  globalThis.AudioContext = class {
+    constructor() { ctx = this; count++; }
+    sampleRate = 8000; state = "suspended"; currentTime = 0;
+    createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+    createOscillator = node; createGain = node; createDynamicsCompressor = node;
+    createBiquadFilter = node; createConvolver = node; createBufferSource = node;
+    resume() { this.state = "running"; }
+    suspend() { this.state = "suspended"; }
+    close() { this.state = "closed"; }
+  };
+  const audio = createAudio({ audible: () => audible }), sim = start(STAGES[0]);
+  const frame = (state = "play") => audio.frame({ state, sim });
+  frame(); audible = true; frame("ready"); assert.equal(count, 0);
+  frame(); assert.ok(audio.live);
+  const first = sources;
+  audio.event({ kind: "hop", hero: 0 }); assert.ok(sources > first);
+  audible = false; frame(); const muted = sources;
+  audio.event({ kind: "cast", hero: 1 }); assert.equal(sources, muted);
+  assert.equal(audio.live, false);
+  audible = true; frame(); frame("paused");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(ctx.state, "suspended");
+  for (const stageId of STAGES) {
+    ctx.currentTime += 15;
+    audio.frame({ state: "play", sim: start(stageId) });
+    assert.ok(audio.live);
+  }
+  assert.equal(count, 1);
+  audio.dispose(); audio.dispose(); frame();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(ctx.state, "closed"); assert.equal(audio.live, false); assert.equal(count, 1);
 });

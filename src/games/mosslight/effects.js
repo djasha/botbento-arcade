@@ -8,15 +8,13 @@ const { sin, cos, min, max, sqrt, PI } = Math, TAU = PI * 2;
 export const SUN = [1, .52, .13], MOON = [.3, .95, .85], PEARL = [1, .8, .5], ROSE = [1, .5, .66];
 
 export function createEffects(root, U, { high, reducedMotion }) {
-  const COUNT = high ? 420 : 260, FIXED = 120, quad = new THREE.PlaneGeometry(2, 2);
-  const g = new THREE.InstancedBufferGeometry();
-  g.index = quad.index; g.setAttribute("position", quad.attributes.position);
+  const COUNT = high ? 420 : 260, FIXED = 120, g = new THREE.PlaneGeometry(2, 2);
   const spot = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage), hue = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute("spot", spot); g.setAttribute("hue", hue); g.instanceCount = COUNT;
-  const glow = new THREE.Mesh(g, halos(U));
+  g.setAttribute("spot", spot); g.setAttribute("hue", hue);
+  const glow = new THREE.InstancedMesh(g, halos(U), COUNT);
   glow.frustumCulled = false; glow.renderOrder = 8; root.add(glow);
 
-  // Slots 0..FIXED are placed by name each frame, the rest are sparks.
+  // Pack active fireflies, haloes and sparks into one contiguous draw.
   let used = 0;
   const put = (i, x, y, z, size, c, k, phase) => { spot.setXYZW(i, x, y, z, size); hue.setXYZW(i, c[0] * k, c[1] * k, c[2] * k, phase); };
   const sparks = Array.from({ length: COUNT - FIXED }, () => ({ life: 0, span: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 1, fall: 0, size: .1, c: SUN }));
@@ -58,26 +56,37 @@ export function createEffects(root, U, { high, reducedMotion }) {
   }
   const lay = { a: new THREE.Vector3(), b: new THREE.Vector3() };
   const link = strip(28, ribbon(U, "#ffb045", "#3fe6d2"));
-  const beams = Array.from({ length: 10 }, () => strip(1, ribbon(U, "#ffb045", "#ffd890")));
-  for (const b of beams) b.material.uniforms.uTwist.value = .35;
+  // All reflected segments use the same pair of crossed sheets, aligned
+  // along local +Z. UVs follow the length of each segment independently.
+  const beamGeo = new THREE.BufferGeometry();
+  beamGeo.setAttribute("position", new THREE.Float32BufferAttribute([
+    0,-.2,0, 0,.2,0, 0,-.2,1, 0,.2,1, -.2,0,0, .2,0,0, -.2,0,1, .2,0,1,
+  ], 3));
+  beamGeo.setAttribute("uv", new THREE.Float32BufferAttribute([0,0, 0,1, 1,0, 1,1, 0,0, 0,1, 1,0, 1,1], 2));
+  beamGeo.setIndex([0,1,2, 1,3,2, 4,5,6, 5,7,6]);
+  const beams = new THREE.InstancedMesh(beamGeo, ribbon(U, "#ffa02e", "#ffd37a"), 12);
+  const lengths = new THREE.InstancedBufferAttribute(new Float32Array(24), 2);
+  beamGeo.setAttribute("segment", lengths);
+  beams.frustumCulled = false; beams.count = 0; beams.renderOrder = 7; root.add(beams);
+  beams.material.uniforms.uTwist.value = .35; beams.material.uniforms.uPower.value = .95;
 
   // -- rings on the ground ----------------------------------------------------
-  const plane = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2), rings = Array.from({ length: 12 }, () => {
-    const m = new THREE.Mesh(plane, decal(U, "ring", "#ffffff"));
-    m.visible = false; m.renderOrder = 6; m.userData = { life: 0, span: 1, size: 1 }; root.add(m);
-    return m;
-  });
+  const plane = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2);
+  const waves = new THREE.InstancedMesh(plane, decal(U, "ring", "#ffffff"), 17);
+  const rings = Array.from({ length: 12 }, () => ({ life: 0 }));
+  const matrix = new THREE.Matrix4(), tint = new THREE.Color(), blue = new THREE.Color("#bcd9ff");
+  waves.frustumCulled = false; waves.renderOrder = 6; waves.count = 0; waves.setColorAt(0, blue); root.add(waves);
   let ringAt = 0;
   function ring(x, y, z, size, color, span = .7, power = 1) {
     const m = rings[ringAt]; ringAt = (ringAt + 1) % rings.length;
-    m.position.set(x, y + .04, z); m.userData.life = m.userData.span = span; m.userData.size = size; m.userData.power = power;
-    m.material.uniforms.uColor.value.setRGB(...color); m.visible = true;
+    m.x = x; m.y = y + .04; m.z = z; m.size = size; m.color = color;
+    m.life = m.span = span; m.power = power;
   }
-  const snores = Array.from({ length: 5 }, () => {
-    const m = new THREE.Mesh(plane, decal(U, "ring", "#bcd9ff"));
-    m.visible = false; m.renderOrder = 6; root.add(m);
-    return m;
-  });
+  function wave(x, y, z, size, color, strength) {
+    if (waves.count >= 17) return;
+    waves.setMatrixAt(waves.count, matrix.makeScale(size, 1, size).setPosition(x, y, z));
+    waves.setColorAt(waves.count++, tint.copy(color).multiplyScalar(strength));
+  }
 
   // -- air --------------------------------------------------------------------
   const dust = new THREE.Points(new THREE.BufferGeometry(), motes(U, "#ffe9b0")), n = high ? 260 : 120, seeds = new Float32Array(n * 3);
@@ -91,28 +100,27 @@ export function createEffects(root, U, { high, reducedMotion }) {
 
   return {
     ripples, dust, spark, burst, ring, ripple,
-    begin() { used = 0; },
+    begin() { used = waves.count = 0; },
     /** A soft light for this frame only. */
     halo(x, y, z, size, color, k = 1, phase = 0) { if (used < FIXED && k > .01) put(used++, x, y, z, size, color, k, phase); },
     end(dt) {
-      for (let i = used; i < FIXED; i++) spot.setW(i, 0);
       for (let i = 0; i < sparks.length; i++) {
         const p = sparks[i];
-        if (p.life <= 0) { spot.setW(FIXED + i, 0); continue; }
+        if (p.life <= 0) continue;
         p.life -= dt;
         const d = max(0, 1 - p.drag * dt);
         p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.fall * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         const k = max(0, p.life / p.span);
-        put(FIXED + i, p.x, p.y, p.z, p.size * (.4 + .6 * k), p.c, min(1, k * 2.2), .3);
+        put(used++, p.x, p.y, p.z, p.size * (.4 + .6 * k), p.c, min(1, k * 2.2), .3);
       }
+      glow.count = used;
       spot.needsUpdate = hue.needsUpdate = true;
       for (const m of rings) {
-        if (!m.visible) continue;
-        m.userData.life -= dt;
-        const t = 1 - m.userData.life / m.userData.span;
-        if (t >= 1) { m.visible = false; continue; }
-        m.scale.setScalar(m.userData.size * (.25 + .75 * (1 - (1 - t) ** 3))); m.material.uniforms.uPower.value = (1 - t) ** 1.6 * m.userData.power;
+        if (m.life <= 0 || (m.life -= dt) <= 0) continue;
+        const left = m.life / m.span;
+        wave(m.x, m.y, m.z, m.size * (1 - .75 * left ** 3), tint.setRGB(...m.color), left ** 1.6 * m.power);
       }
+      waves.instanceMatrix.needsUpdate = waves.instanceColor.needsUpdate = true;
       for (const r of ripples) if (r.w > 0) r.w = max(0, r.w - dt * .55);
     },
     link(a, b, power, time) {
@@ -120,25 +128,23 @@ export function createEffects(root, U, { high, reducedMotion }) {
       if (!link.visible) return;
       const dx = b.x - a.x, dz = b.z - a.z, l = sqrt(dx * dx + dz * dz), u = link.material.uniforms;
       u.uPower.value = power; u.uLength.value = l;
-      link.userData.lay((t, p) => { const w = sin(t * PI); p.set(a.x + dx * t, a.y + (b.y - a.y) * t + w * (.18 + .1 * sin(time * 2.3 + t * 5)), a.z + dz * t); }, .34);
+      link.userData.lay((t, p) => { const w = sin(t * PI); p.set(a.x + dx * t, a.y + .72 + (b.y - a.y) * t + w * (.18 + .1 * sin(time * 2.3 + t * 5)), a.z + dz * t); }, .34);
     },
     beams(list) {
       let i = 0;
-      for (const beam of list) for (let k = 1; k < beam.points.length && i < beams.length; k++) {
-        const m = beams[i++], [x0, z0] = beam.points[k - 1], [x1, z1] = beam.points[k], u = m.material.uniforms, l = Math.abs(x1 - x0) + Math.abs(z1 - z0);
-        m.visible = true; u.uLength.value = l * .6; u.uPower.value = .95;
-        if (beam.kind === "sun") { u.uA.value.set("#ffa02e"); u.uB.value.set("#ffd37a"); } else { u.uA.value.set("#2fdcc8"); u.uB.value.set("#b8fff2"); }
-        m.userData.lay((t, p) => p.set(x0 + (x1 - x0) * t, beam.y, z0 + (z1 - z0) * t), .2);
+      for (const beam of list) for (let k = 1; k < beam.points.length && i < 12; k++) {
+        const [x, z] = beam.points[k - 1], dx = beam.points[k][0] - x, dz = beam.points[k][1] - z;
+        const length = Math.abs(dx) + Math.abs(dz);
+        if (!length) continue;
+        matrix.set(dz / length, 0, dx, x, 0, 1, 0, beam.y, -dx / length, 0, dz, z, 0, 0, 0, 1);
+        beams.setMatrixAt(i, matrix);
+        lengths.setXY(i++, length * .6, +(beam.kind === "tide"));
       }
-      for (; i < beams.length; i++) beams[i].visible = false;
+      beams.count = i;
+      if (i) beams.instanceMatrix.needsUpdate = lengths.needsUpdate = true;
     },
     snores(list, centre, y, reach) {
-      snores.forEach((m, i) => {
-        const r = list[i];
-        m.visible = Boolean(r);
-        if (!r) return;
-        m.position.set(centre.x, y, centre.z); m.scale.setScalar(r.r / .93); m.material.uniforms.uPower.value = 1.5 * min(1, max(0, reach - r.r) / 5);
-      });
+      for (const r of list) wave(centre.x, y, centre.z, r.r / .93, blue, 1.5 * min(1, max(0, reach - r.r) / 5));
     },
     /** Fixed sun shafts for a chapter. list: [x, y, z, length, width]. */
     shafts(list, sun, strength) {
@@ -155,6 +161,6 @@ export function createEffects(root, U, { high, reducedMotion }) {
       m.renderOrder = 10; m.frustumCulled = false;
       return m;
     },
-    clear() { for (const p of sparks) p.life = 0; for (const m of rings) m.visible = false; for (const r of ripples) r.w = 0; link.visible = false; for (const b of beams) b.visible = false; for (const s of snores) s.visible = false; },
+    clear() { for (const p of sparks) p.life = 0; for (const m of rings) m.life = 0; waves.count = 0; for (const r of ripples) r.w = 0; link.visible = false; beams.count = 0; },
   };
 }

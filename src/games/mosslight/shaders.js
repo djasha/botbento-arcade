@@ -24,6 +24,7 @@ uniform vec4 uGlow[${GLOWS}]; uniform vec3 uGlowColor[${GLOWS}]; uniform vec4 uP
 // Whatever stands between the camera and a sprite dissolves: a soft circle in
 // low walls, and the whole of an arch or gate once the sprite has walked through.
 void peek(vec3 p, float whole) {
+  if (p.z < min(uPeek[0].z, uPeek[1].z) - 2.) return;
   float dither = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
   for (int i = 0; i < 2; i++) {
     float r = uPeek[i].w; if (r <= 0.) continue;
@@ -45,7 +46,8 @@ vec3 glows(vec3 p, vec3 n) {
   vec3 sum = vec3(0.);
   for (int i = 0; i < ${GLOWS}; i++) {
     vec3 d = uGlow[i].xyz - p; float q = dot(d, d), r = uGlow[i].w;
-    float a = max(0., 1. - q / (r * r));
+    if (q >= r * r) continue;
+    float a = 1. - q / (r * r);
     sum += uGlowColor[i] * a * a / (1. + q * .55) * (.35 + .65 * max(0., dot(n, d / sqrt(q + .001))));
   }
   return sum * (.5 + .5 * uAdd);
@@ -76,7 +78,7 @@ export function terra(U) {
   return hook(m, "terra", U, ["uWaterLine", "uMoss", "uMoss2", "uDiff", "uNormal", "uMeans"], shader => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 tint; attribute vec4 aux; varying vec3 vTint, vPlace, vFacing, vWorld; varying vec4 vAux;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvTint = tint * tint; vAux = aux; vPlace = position; vFacing = normal; vWorld = (modelMatrix * vec4(transformed, 1.)).xyz;");
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvTint = tint * tint; vAux = aux; vPlace = position; vFacing = normal; vWorld = cameraPosition + mvPosition.xyz * mat3(viewMatrix);\n#if defined(USE_INSTANCING) || defined(USE_BATCHING)\nvFacing = transformedNormal * mat3(viewMatrix); vPlace = vWorld;\n#endif");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
 precision highp sampler2DArray;
@@ -94,7 +96,7 @@ vec3 kitNormal; float kitRough, kitMetal; vec3 kitGlow;`)
   float contrast = kind < 2 ? .8 : kind == 2 ? .62 : kind < 5 ? .85 : kind == 5 ? .5 : .16;
   float bump = kind < 5 ? 1. : kind == 5 ? .6 : .25;
   kitMetal = kind == 7 ? .92 : kind == 8 ? .8 : 0.;
-  vec3 n = normalize(vFacing), w = pow(abs(n), vec3(6.)); w /= w.x + w.y + w.z;
+  vec3 n = normalize(vFacing), w = n * n; w *= w * w; w /= w.x + w.y + w.z;
   vec3 p = vPlace * scale + vec3(seed * 7.3, seed * 3.1, seed * 5.7), dx = dFdx(p), dy = dFdy(p);
   vec3 tex = vec3(0.), dn = vec3(0.); float rough = 0.;
   float l = float(layer);
@@ -183,15 +185,34 @@ outgoingLight += glows(vWorld, inverseTransformDirection(normal, viewMatrix)) * 
   return material;
 }
 
-const flat = (U, o) => new THREE.ShaderMaterial({ ...o, uniforms: { ...pick(U, ...COMMON), ...o.uniforms }, fragmentShader: SHARED + NOISE + (o.blending === THREE.AdditiveBlending ? o.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb *= uAdd;\n#include <tonemapping_fragment>") : o.fragmentShader) });
+const flat = (U, o) => new THREE.ShaderMaterial({ forceSinglePass: true, ...o, uniforms: { ...pick(U, ...COMMON), ...o.uniforms }, fragmentShader: SHARED + NOISE + (o.blending === THREE.AdditiveBlending ? o.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb *= uAdd;\n#include <tonemapping_fragment>") : o.fragmentShader) });
 const OUT = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 const WORLD = "vec4 wp = modelMatrix * vec4(position, 1.); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp;";
 
 /** Crystals, lamps and eyes: a hot core with a coloured edge. power 0..1 */
 export const gem = (U, color, idle = .22) => flat(U, {
   uniforms: { uColor: { value: new THREE.Color(color) }, uPower: { value: 0 }, uIdle: { value: idle } },
-  vertexShader: "varying vec3 vWorld, vN; varying vec3 vC;\n#ifdef USE_COLOR\n#endif\nattribute vec3 tint; void main() { vC = tint * tint; vN = normalize(mat3(modelMatrix) * normal); " + WORLD + " }",
-  fragmentShader: `varying vec3 vWorld, vN, vC; uniform vec3 uColor; uniform float uPower, uIdle;
+  vertexShader: `varying vec3 vWorld, vN, lampColor; varying vec2 energy;
+#ifdef USE_INSTANCING
+  attribute vec2 heat;
+#else
+  uniform vec3 uColor; uniform float uPower, uIdle;
+#endif
+void main() {
+  mat4 transform = modelMatrix;
+#ifdef USE_INSTANCING
+  transform *= instanceMatrix; lampColor = instanceColor; energy = heat;
+#else
+  lampColor = uColor; energy = vec2(uIdle, uPower);
+#endif
+  vN = normalize(mat3(transform) * normal);
+  vec4 wp = transform * vec4(position, 1.); vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
+  fragmentShader: `varying vec3 vWorld, vN, lampColor; varying vec2 energy;
+#define uColor lampColor
+#define uIdle energy.x
+#define uPower energy.y
 void main() {
   peek(vWorld, 1.);
   vec3 n = normalize(vN), v = normalize(cameraPosition - vWorld);
@@ -253,13 +274,26 @@ void main() {
 
 /** Falling water and running channels, on any strip with uv.y along the fall. */
 export const cascade = (U, o = {}) => flat(U, {
-  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  transparent: true, forceSinglePass: true, depthWrite: false, side: THREE.DoubleSide,
   uniforms: { uSpeed: { value: o.speed ?? 1.5 }, uAmount: { value: o.amount ?? 1 }, uTint: { value: new THREE.Color(o.tint ?? "#8fd6de") }, uScale: { value: new THREE.Vector2(...(o.scale ?? [6, 2])) }, uSolid: { value: o.solid ?? 0 } },
-  vertexShader: "varying vec3 vWorld; varying vec2 vUv; void main() { vUv = uv; " + WORLD + " }",
-  fragmentShader: `varying vec3 vWorld; varying vec2 vUv; uniform float uSpeed, uAmount, uSolid; uniform vec3 uTint; uniform vec2 uScale;
+  vertexShader: `varying vec3 vWorld; varying vec2 vUv, vScale;
+#ifdef MERGED_FALL
+  attribute vec2 waterScale;
+#else
+  uniform vec2 uScale;
+#endif
+void main() {
+#ifdef MERGED_FALL
+  vScale = waterScale;
+#else
+  vScale = uScale;
+#endif
+  vUv = uv; ${WORLD}
+}`,
+  fragmentShader: `varying vec3 vWorld; varying vec2 vUv, vScale; uniform float uSpeed, uAmount, uSolid; uniform vec3 uTint;
 void main() {
   if (uAmount < .01) discard;
-  vec2 p = vec2(vUv.x * uScale.x, vUv.y * uScale.y + uTime * uSpeed);
+  vec2 p = vec2(vUv.x * vScale.x, vUv.y * vScale.y + uTime * uSpeed);
   float a = noise(p * vec2(2.2, 1.)), b = noise(p * vec2(5.5, 1.9) + vec2(4., uTime * uSpeed * .5)), c = noise(p * vec2(13., 3.) + vec2(1., uTime * uSpeed * .9));
   float streak = a * .5 + b * .32 + c * .22;
   float side = smoothstep(0., .1, vUv.x) * smoothstep(1., .9, vUv.x);
@@ -311,7 +345,7 @@ export const shafts = (U, strength = .15) => flat(U, {
   vertexShader: "attribute float seed; varying float vSeed; varying vec3 vWorld; varying vec2 vUv; void main() { vUv = uv; vSeed = seed; " + WORLD + " }",
   fragmentShader: `varying vec3 vWorld; varying vec2 vUv; varying float vSeed; uniform float uStrength;
 void main() {
-  float x = abs(vUv.x * 2. - 1.), beam = pow(1. - x, 1.6);
+  float x = abs(vUv.x * 2. - 1.), beam = pow(max(0., 1. - x), 1.6);
   float streak = .55 + .45 * noise(vec2(vUv.x * 7. + vSeed * 30., uTime * .12 + vSeed * 9.));
   float a = beam * streak * smoothstep(0., .3, vUv.y) * smoothstep(1., .72, vUv.y) * (.6 + .4 * sin(uTime * .35 + vSeed * 20.));
   a *= smoothstep(3., 11., distance(vWorld, cameraPosition));
@@ -356,14 +390,27 @@ void main() {
 export const ribbon = (U, a, b) => flat(U, {
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   uniforms: { uA: { value: new THREE.Color(a) }, uB: { value: new THREE.Color(b) }, uPower: { value: 1 }, uTwist: { value: 1 }, uLength: { value: 8 } },
-  vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-  fragmentShader: `varying vec2 vUv; uniform vec3 uA, uB; uniform float uPower, uTwist, uLength;
+  vertexShader: `varying vec2 vUv, vSegment; uniform float uLength;
+#ifdef USE_INSTANCING
+  attribute vec2 segment;
+#endif
 void main() {
-  float y = vUv.y * 2. - 1., x = vUv.x * uLength, t = uTime * 3.;
+  vUv = uv; vec4 p = vec4(position, 1.);
+#ifdef USE_INSTANCING
+  p = instanceMatrix * p; vSegment = segment;
+#else
+  vSegment = vec2(uLength, 0.);
+#endif
+  gl_Position = projectionMatrix * modelViewMatrix * p;
+}`,
+  fragmentShader: `varying vec2 vUv, vSegment; uniform vec3 uA, uB; uniform float uPower, uTwist;
+void main() {
+  float y = vUv.y * 2. - 1., x = vUv.x * vSegment.x, t = uTime * 3.;
+  vec3 start = mix(uA, vec3(.028, .716, .578), vSegment.y), end = mix(uB, vec3(.48, 1., .88), vSegment.y);
   float s1 = y - .42 * uTwist * sin(x * 1.7 - t), s2 = y + .42 * uTwist * sin(x * 1.7 - t);
   float g = exp(-s1 * s1 * 26.), h = exp(-s2 * s2 * 26.), body = exp(-y * y * 5.) * .32;
   float spark = pow(noise(vec2(x * 3. - t * 2.2, y * 3.)), 5.) * 2.2 * exp(-y * y * 4.);
-  vec3 c = (uA * g + uB * h) * .8 + mix(uA, uB, vUv.x) * (body + g * h * .5) + vec3(1.) * (g * h * .35 + spark * .4);
+  vec3 c = (start * g + end * h) * .8 + mix(start, end, vUv.x) * (body + g * h * .5) + vec3(1.) * (g * h * .35 + spark * .4);
   c *= smoothstep(0., .03, vUv.x) * smoothstep(1., .97, vUv.x);
   gl_FragColor = vec4(c * uPower * 1.5, 1.);${OUT}}`,
 });
@@ -372,8 +419,19 @@ void main() {
 export const decal = (U, kind, color) => flat(U, {
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide,
   uniforms: { uColor: { value: new THREE.Color(color) }, uColor2: { value: new THREE.Color("#7ff5e2") }, uPower: { value: .2 }, uFill: { value: 0 } },
-  vertexShader: "varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv * 2. - 1.; " + WORLD + " }",
-  fragmentShader: `varying vec2 vUv; varying vec3 vWorld; uniform vec3 uColor, uColor2; uniform float uPower, uFill;
+  vertexShader: `varying vec2 vUv; varying vec3 vWorld; varying vec3 ringTint; uniform vec3 uColor; uniform float uPower;
+void main() {
+  vUv = uv * 2. - 1.;
+#ifdef USE_INSTANCING
+  ringTint = instanceColor;
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.);
+  vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp;
+#else
+  ringTint = uColor * uPower;
+  ${WORLD}
+#endif
+}`,
+  fragmentShader: `varying vec2 vUv; varying vec3 vWorld; varying vec3 ringTint; uniform vec3 uColor, uColor2; uniform float uPower, uFill;
 float line(float d, float w) { return smoothstep(w, w * .25, abs(d)) + .35 * smoothstep(w * 5., 0., abs(d)); }
 void main() {
   float r = length(vUv), a = atan(vUv.x, vUv.y); if (r > 1.) discard;
@@ -384,21 +442,23 @@ void main() {
   g += line(length(vUv - vec2(-.14, 0.)) - .12, .012) + line(length(vUv - vec2(.14, 0.)) - .12, .012);
   float sweep = smoothstep(.02, 0., fract(a / 6.2832 + .5) - uFill); vec3 c = mix(uColor, uColor2, smoothstep(-.35, .35, vUv.x));
   c = c * c * g * (uPower + uFill * .7) + c * c * sweep * smoothstep(.98, .8, r) * smoothstep(.7, .86, r) * uFill * .6;` : kind === "ring" ? `
-  float g = exp(-pow((r - .93) * 34., 2.)) + .3 * smoothstep(.55, .93, r) * step(r, .93); vec3 c = uColor * g * uPower;` : `
-  float g = pow(1. - r, 2.); vec3 c = uColor * g * uPower;`}
+  float delta = (r - .93) * 34.; float g = exp(-delta * delta) + .3 * smoothstep(.55, .93, r) * step(r, .93); vec3 c = ringTint * g;
+` : `
+  float g = pow(1. - r, 2.); vec3 c = ringTint * g;
+`}
   gl_FragColor = vec4(c, 1.);${OUT}}`,
 });
 
 /** A dark, soft contact shadow under each sprite. */
 export const contact = () => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, uniforms: { uPower: { value: .5 } },
-  vertexShader: "varying vec2 vUv; void main() { vUv = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-  fragmentShader: "varying vec2 vUv; uniform float uPower; void main() { float r = length(vUv); gl_FragColor = vec4(.03, .05, .07, uPower * pow(max(0., 1. - r), 1.5)); }",
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  vertexShader: "attribute float power; varying float vPower; varying vec2 vUv; void main() { vPower = power; vUv = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }",
+  fragmentShader: "varying vec2 vUv; varying float vPower; void main() { float r = length(vUv); gl_FragColor = vec4(.03, .05, .07, vPower * pow(max(0., 1. - r), 1.5)); }",
 });
 
 /** A bridge made of light: dawn colours running across it, edges like silk. */
 export const lightway = U => flat(U, {
-  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  transparent: true, forceSinglePass: true, depthWrite: false, side: THREE.DoubleSide,
   uniforms: { uGrow: { value: 0 }, uLength: { value: 18 } },
   vertexShader: "varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; " + WORLD + " }",
   fragmentShader: `varying vec2 vUv; varying vec3 vWorld; uniform float uGrow, uLength;

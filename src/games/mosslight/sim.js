@@ -43,14 +43,18 @@ export function modeOf(options = {}) {
   return m === "local2p" || m === "online2p" || m === "botvbot" ? m : m === "pvp" ? "online2p" : "solo";
 }
 
+export function firstHero(options) {
+  return options.character === "lumi" || (options.character !== "pip" && (options.partner ?? options.opponent) === "pip") ? 1 : 0;
+}
+
 export function createSimulation({ options = {}, difficulty = options.difficulty ?? "standard", finish = () => {}, sound = () => {} } = {}) {
   const level = LEVELS[difficulty] ?? LEVELS.standard, mode = modeOf(options);
-  const first = chapterIndex(options.stageId ?? options.environment);
+  const first = chapterIndex(options.stageId ?? options.stage ?? options.environment);
   // One sofa, one sitting: the story runs on through every chapter from the one picked.
   const journey = options.journey ?? mode === "local2p";
   const limit = options.limit ?? LIMITS[mode] ?? LIMITS.solo;
   // Slot 0 may pick either sprite. The partner gets the other one.
-  const swap = options.character === "lumi" ? 1 : 0;
+  const swap = firstHero(options);
   const s = { mode, difficulty, events: [] };
   let def, solids, devices, byId, dev, brains;
 

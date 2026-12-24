@@ -4,12 +4,13 @@ A co-op story in three chapters. **Pip** carries the last ember of the sun and *
 
 ## Play
 
-| | Keyboard | Gamepad |
-| --- | --- | --- |
-| Walk | WASD or arrows (2P: P1 WASD, P2 arrows) | Left stick |
-| Hop, flutter in the air, hold to glide | Space, F or N | A |
-| Glow (hold) | Shift, G or M | B |
-| Swap sprite, solo only | Hop and Glow together | A and B together |
+| Action | Solo or online | Local P1 | Local P2 | Gamepad |
+| --- | --- | --- | --- | --- |
+| Walk | WASD or arrows | WASD | Arrows | Left stick or D-pad |
+| Hop, flutter in the air, hold to glide | Space or J | Space or F | N | A |
+| Glow | Shift or K | Left Shift or G | Right Shift or M | B |
+
+Touch uses the direction buttons, Hop and Glow. Press Hop and Glow together in solo play to swap sprites.
 
 Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow grows vines, raises lilies, turns wheels and mirrors. When both glow within reach of each other, a **Harmony Link** opens seals and wakes relay crystals. Falling costs a moment, never the run.
 
@@ -27,6 +28,8 @@ Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow 
 
 - `sim.js` holds every rule at a fixed 60 ticks per second, using only `+ − × ÷ √`, so two devices never drift. `digest()` sums up its state.
 - `chapters.js` is the level data: ground, devices, lanterns, story and hints. `companion.js` plans routes for the companion and for `botPolicy`.
+- `motion.js` samples the previous and current ticks at display time. The interpolated pose never feeds back into simulation.
+- `batches.js` combines static geometry and rigid character parts, instances repeated props and selects draw ranges per eye.
 - `world.js`, `masonry.js`, `movers.js` and `effects.js` build the scene; `shaders.js` holds its materials; `view.js` owns cameras, split, bloom and grade.
 - `actors.js` animates the sprites. `sprites.js` holds their rig, and `createAsset(accent)`, which needs no DOM or renderer. `rig-data.js` is baked by Blender.
 - `hud.js` and `audio.js` hold the words and the synthesized sound. Both do nothing without a browser.
@@ -34,7 +37,7 @@ Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow 
 
 ## Rebuild the art
 
-`scripts/mosslight/build.sh` downloads the CC0 sources and rebuilds everything in `public/mosslight/`. It needs Node 22, Blender 5, ffmpeg, cwebp and gltf-transform. Sources and authors are in [CREDITS.md](CREDITS.md).
+`scripts/mosslight/build.sh` downloads the CC0 sources and rebuilds everything in `public/mosslight/`. It needs Node 22, Blender 5, ffmpeg, cwebp and gltf-transform. The script installs pinned mesh simplification tools in its cache folder. Sources and authors are in [CREDITS.md](CREDITS.md).
 
 ## Verify
 
@@ -43,7 +46,9 @@ node --test src/games/mosslight/mosslight.test.mjs
 node scripts/mosslight/mosslight-chrome.mjs <output folder>
 ```
 
-The second command needs Playwright. It checks all three chapters, the split and both online views for console errors and saves a picture of each. It draws in software, so it does not measure frame rate on a real graphics card.
+The second command needs Playwright. It checks inputs, all chapters, split and merged views, both online slots and missing art. It saves screenshots and fails on unexpected console errors, WebGL errors or a missed rendering budget. On browsers with `WEBGL_multi_draw`, the targets are under 45 calls and 200,000 triangles for a single view, and under 80 calls and 350,000 triangles for two views. Three.js falls back to individual draws on browsers without that extension.
+
+SwiftShader is the default. On Linux with Vulkan, use `MOSS_GPU=1 FRAMES=30` to time the detected GPU. Timings include the browser round trip to a GPU fence after each draw and exclude screenshot capture and vsync. They measure serialized frame latency. Add `BATCH=60` to measure mean throughput with a single GPU fence after 60 more frames. To sample bot routes every ten ticks through the three chapter endings, run the same command with `SHOTS=ready SWEEP=10`.
 
 ## Add it to the arcade
 

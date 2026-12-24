@@ -59,7 +59,7 @@ export function createHud({ canvas, mode, swap = 0 }) {
       if (e.kind === "beat") { const b = sim.def.beats.find(b => b.id === e.id); if (b) { lit.textContent = b.name; litFor = 2.6; } }
       if (e.kind === "swap") tagsFor = 2.2;
     },
-    render({ sim, state, view, dt, vector }) {
+    render({ sim, heroes, state, view, dt, vector }) {
       const play = state === "play";
       host.hidden = !play;
       if (!play) return;
@@ -72,7 +72,7 @@ export function createHud({ canvas, mode, swap = 0 }) {
       // Names over the lanterns for the first moments, while one camera shows both.
       const show = tagsFor > 0 && view.split < .01 && cardFor < 2.4;
       tags.forEach((t, i) => {
-        const h = sim.heroes[i];
+        const h = heroes[i];
         set(t, show && !h.down);
         if (!show) return;
         const slot = i ^ swap, who = mode === "local2p" ? `${NAMES[i]} · P${slot + 1}` : i === view.local ? `${NAMES[i]} · you` : NAMES[i];
@@ -82,8 +82,8 @@ export function createHud({ canvas, mode, swap = 0 }) {
 
       // One camera per device: point to the friend when they leave the picture.
       let away = false;
-      if (mode !== "local2p") {
-        const i = 1 - view.local, h = sim.heroes[i], p = view.project(h.x, h.y + .7, h.z, vector), behind = p.z > 1;
+      if (mode === "online2p" || mode === "solo") {
+        const i = 1 - view.local, h = heroes[i], p = view.project(h.x, h.y + .7, h.z, vector), behind = p.z > 1;
         const x = behind ? -p.x : p.x, y = behind ? -Math.abs(p.y) - 1 : p.y;
         away = behind || Math.abs(x) > .97 || Math.abs(y) > .97;
         if (away) {

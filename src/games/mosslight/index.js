@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { rumblePad } from "../../gamepad.js";
 import { createActors } from "./actors.js";
 import { prepareMosslight } from "./assets.js";
 import { createAudio } from "./audio.js";
@@ -6,7 +7,8 @@ import { createEffects, MOON, PEARL, ROSE, SUN } from "./effects.js";
 import { createHud } from "./hud.js";
 import { meta } from "./meta.js";
 import { createUniforms } from "./shaders.js";
-import { createSimulation, modeOf, STEP } from "./sim.js";
+import { createMotion } from "./motion.js";
+import { createSimulation, firstHero, modeOf, STEP } from "./sim.js";
 import { createAsset } from "./sprites.js";
 import { createView } from "./view.js";
 import { createWorld } from "./world.js";
@@ -14,45 +16,37 @@ import { createWorld } from "./world.js";
 export { createAsset, createSimulation, meta };
 export const prepare = prepareMosslight;
 
-const FIELDS = ["x", "y", "z", "vx", "vy", "vz", "fx", "fz", "cast"], SOLID = ["x", "y", "z", "t"];
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function createGame({ scene, camera, renderer, stage, setDraw = stage?.setDraw, options = {}, quality = "high", reducedMotion = false, finish = () => {}, sound = () => {}, rumble }) {
-  const high = quality === "high", mode = modeOf(options), buzz = rumble ?? options.rumble;
-  // The shell's beeps stand in only until the game's own synth is running.
-  const audio = createAudio({ audible: options.audible ?? (() => false) }), sim = createSimulation({ options, finish, sound: name => { if (!audio.live) sound(name); } }), U = createUniforms(high), root = new THREE.Group();
+export function createGame({ scene, camera, renderer, stage, setDraw = stage?.setDraw, options = {}, quality = options.quality ?? "high", reducedMotion = options.reducedMotion ?? false, finish = () => {}, sound = () => {}, rumble }) {
+  const high = quality === "high", mode = modeOf(options), buzz = options.rumble === false ? null : rumble ?? (options.rumble === true ? rumblePad : options.rumble);
+  // The shell supplies fallback cues on browsers without Web Audio.
+  const audible = typeof options.audible === "function" ? options.audible : () => Boolean(options.audible);
+  const audio = createAudio({ audible, canvas: renderer.domElement });
+  const sim = createSimulation({ options, finish, sound: name => { if (!audio.live && audible() && !(globalThis.AudioContext || globalThis.webkitAudioContext)) sound(name); } });
+  const U = createUniforms(high), root = new THREE.Group();
   root.name = "Mosslight"; scene.add(root);
+  if (reducedMotion) U.uWind.value = .3;
   const fx = createEffects(root, U, { high, reducedMotion }), actors = createActors({ root, U, fx, accent: options.accent, reducedMotion });
   const world = createWorld({ scene, renderer, U, fx, sim, high });
   // Slot 0 plays Pip unless its player picked Lumi.
-  const swap = options.character === "lumi" ? 1 : 0, localHero = (options.localSlot === 1 ? 1 : 0) ^ swap;
-  const view = createView({ renderer, scene, camera, U, high, mode, localHero, reducedMotion });
+  const swap = firstHero(options), localHero = (options.localSlot === 1 ? 1 : 0) ^ swap;
+  const view = createView({ renderer, scene, camera, U, high, mode, localHero, swap, reducedMotion, prepareEye: world.prepareEye });
   const hud = createHud({ canvas: renderer.domElement, mode, swap }), scratch = new THREE.Vector3();
   setDraw?.(view.draw);
 
-  let time = 0, loaded = -1, live = false, tickAt = -1;
-  const queue = [], pose = { heroes: [{}, {}], solids: {}, devices: {} }, was = { heroes: [{}, {}], solids: {}, devices: {} };
-  const slotOf = hero => mode === "solo" ? (hero === sim.active ? 0 : -1) : hero ^ swap;
-  const shakePad = (hero, strong, weak, ms) => { const slot = slotOf(hero); if (slot >= 0) buzz?.(slot, strong, weak, ms); };
+  let time = 0, loaded = -1, live = false;
+  const queue = [], motion = createMotion(sim), lit = [null, null];
+  const slotOf = hero => mode === "solo" ? (hero === sim.active ? 0 : -1) : mode === "online2p" ? (hero === localHero ? 0 : -1) : hero ^ swap;
+  const shakePad = (hero, strong, weak, ms) => {
+    const slot = slotOf(hero);
+    if (slot >= 0 && typeof buzz === "function") buzz(slot, strong, weak, ms);
+  };
 
-  // Keep the last tick's poses, so drawing can glide between two ticks.
-  function remember() {
-    sim.heroes.forEach((h, i) => { for (const f of FIELDS) was.heroes[i][f] = h[f]; });
-    for (const s of sim.solids) { const o = was.solids[s.id] ??= {}; for (const f of SOLID) o[f] = s[f]; }
-    for (const d of sim.devices) { const o = was.devices[d.id] ??= {}; o.x = d.x; o.z = d.z; }
-  }
-  function blend(a) {
-    sim.heroes.forEach((h, i) => {
-      const p = pose.heroes[i], q = was.heroes[i], jump = Math.abs(h.x - q.x) + Math.abs(h.z - q.z) + Math.abs(h.y - q.y) > 2;
-      Object.assign(p, h); if (!jump) for (const f of FIELDS) p[f] = lerp(q[f], h[f], a);
-    });
-    for (const s of sim.solids) { const p = pose.solids[s.id] ??= {}, q = was.solids[s.id]; for (const f of SOLID) p[f] = q ? lerp(q[f], s[f], a) : s[f]; }
-    for (const d of sim.devices) { const p = pose.devices[d.id] ??= {}, q = was.devices[d.id]; Object.assign(p, d); if (q) { p.x = lerp(q.x, d.x, a); p.z = lerp(q.z, d.z, a); } }
-  }
   function enter() {
     if (loaded === sim.chapter) return;
-    loaded = sim.chapter; world.load(sim.def); pose.solids = {}; pose.devices = {}; was.solids = {}; was.devices = {};
-    remember(); view.cut(); for (const a of actors) a.reset();
+    loaded = sim.chapter; world.load(sim.def); view.warm();
+    view.cut(); for (const a of actors) a.reset();
   }
 
   function react(e) {
@@ -81,48 +75,70 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   }
 
   function update(dt = STEP, input1, input2) {
-    remember(); sim.update(STEP, input1, input2); live = true; tickAt = sim.tick;
-    for (const e of sim.events) queue.push({ ...e });
+    if (sim.finished) return;
+    motion.remember(); sim.update(STEP, input1, input2); motion.advance(); live = true;
+    for (const e of sim.events) queue.push(e);
   }
   function render(dt, state = "play", alpha = 1) {
-    if (state === "paused") dt = 0;
+    if (state === "paused") { audio.mute(); return; }
     const ready = state === "ready" || !live, step = reducedMotion && ready ? dt * .25 : dt;
     time += step; U.uTime.value = time;
     enter();
+    audio.frame({ state: ready ? "ready" : state, sim });
     for (const e of queue) react(e);
     queue.length = 0;
-    blend(ready ? 1 : alpha);
+    const pose = motion.sample(ready ? 1 : alpha);
     const [pip, lumi] = pose.heroes, joy = !ready && sim.phase !== "play", mood = sim.def.mood;
     fx.begin();
-    const floors = pose.heroes.map(h => sim.floorAt(h.x, h.z, h.y + .4, .12)?.y ?? (sim.def.water ?? -99));
-    actors.forEach((a, i) => a.update(pose.heroes[i], {
-      time, dt: Math.max(1e-4, step), floor: floors[i], mate: pose.heroes[1 - i], ready, link: sim.link.on, joy,
-      face: ready ? (i ? -.42 : .42) : joy && mood === "sanctuary" ? Math.PI + (i ? .3 : -.3) : i ? -.3 : .3, night: mood === "sanctuary" ? -.45 : 0,
-    }));
-    world.update({ pose: id => pose.solids[id], dev: id => { const d = pose.devices[id]; if (d.type === "mirror") d.hot = sim.beams.some(b => b.points.some(([x, z]) => x === d.x && z === d.z)); return d; }, time, dt: step, ended: sim.phase !== "play", pip, lumi, chapter: sim.chapter });
+    for (let i = 0; i < 2; i++) {
+      const h = pose.heroes[i], under = sim.floorAt(h.x, h.z, h.y + .4, .12);
+      const floor = under ? pose.solids[under.id].y : sim.def.water ?? -99;
+      actors[i].update(h, {
+        time, dt: step, floor, mate: pose.heroes[1 - i], ready, link: pose.link, joy,
+        face: ready ? (i ? -.42 : .42) : joy && mood === "sanctuary" ? Math.PI + (i ? .3 : -.3) : i ? -.3 : .3, night: mood === "sanctuary" ? -.45 : 0,
+      });
+    }
+    pose.time = time; pose.dt = step; pose.ended = joy; pose.pip = pip; pose.lumi = lumi; pose.chapter = sim.chapter;
+    world.update(pose);
     // Hidden fireflies wander on their own small loops.
     sim.fireflies.forEach((f, i) => { if (f.got) return; const p = i * 1.7, w = reducedMotion ? .3 : 1; fx.halo(f.x + Math.sin(time * 1.3 + p) * .22 * w, f.y + Math.sin(time * 1.9 + p * 2) * .16 * w, f.z + Math.cos(time * 1.1 + p) * .22 * w, .62, [1, .68, .16], 1.1, (i * .37) % 1); });
-    fx.link({ x: pip.x, y: pip.y + .72, z: pip.z }, { x: lumi.x, y: lumi.y + .72, z: lumi.z }, sim.link.v, time);
-    if (sim.link.v > .5 && Math.random() < step * 40) { const t = Math.random(); fx.spark(lerp(pip.x, lumi.x, t), lerp(pip.y, lumi.y, t) + .8, lerp(pip.z, lumi.z, t), { color: t < .5 ? SUN : MOON, speed: .5, up: 1.4, fall: -.4, life: .9, size: .14 }); }
-    fx.beams(sim.beams); if (sim.def.guardian) { const g = sim.def.guardian.ring; fx.snores(sim.rings, g, 6.06, 25); }
-    fx.end(step);
+    fx.link(pip, lumi, pose.link, time);
+    if (pose.link > .5 && Math.random() < step * 40) { const t = Math.random(); fx.spark(lerp(pip.x, lumi.x, t), lerp(pip.y, lumi.y, t) + .8, lerp(pip.z, lumi.z, t), { color: t < .5 ? SUN : MOON, speed: .5, up: 1.4, fall: -.4, life: .9, size: .14 }); }
+    fx.beams(sim.beams); if (sim.def.guardian) { const g = sim.def.guardian.ring; fx.snores(pose.rings, g, 6.06, 25); }
+
     // Two more moving lights for whatever glows brightest nearby.
-    const lit = sim.devices.filter(d => (d.v > .15 || d.on) && d.type !== "plate" && d.type !== "gate" && d.type !== "crew").sort((a, b) => near(a) - near(b));
+    lit[0] = lit[1] = null;
+    let first = Infinity, second = Infinity;
+    for (const device of sim.devices) {
+      const d = pose.devices[device.id];
+      // Amber follows Pip, mint follows Lumi. Give the matching device a
+      // heartbeat inside casting range even before a first successful cast.
+      if (!d.on && (d.type === "sun" || d.type === "tide" || d.type === "mirror")) {
+        const h = d.type === "sun" ? pip : lumi, reach = d.type === "mirror" ? 2.5 : 3.4;
+        if (!h.down && Math.abs(h.y - d.y) < 2 && (h.x - d.x) ** 2 + (h.z - d.z) ** 2 < reach * reach)
+          fx.halo(d.x, d.y + 1.4, d.z, 1.8, h === pip ? SUN : MOON, .5 + (reducedMotion ? 0 : .18 * Math.sin(time * 5)));
+      }
+      if ((!d.on && d.v <= .15) || d.type === "plate" || d.type === "gate" || d.type === "crew") continue;
+      const distance = near(d);
+      if (distance < first) { second = first; lit[1] = lit[0]; first = distance; lit[0] = d; }
+      else if (distance < second) { second = distance; lit[1] = d; }
+    }
     for (let i = 0; i < 2; i++) { const d = lit[i], g = U.uGlow.value[2 + i], c = U.uGlowColor.value[2 + i]; if (d) { g.set(d.x, d.y + 1.3, d.z, 7.5); c.setRGB(...(d.type === "sun" ? SUN : d.type === "tide" ? MOON : PEARL)).multiplyScalar((mood === "sanctuary" ? .8 : 1.7) * Math.max(d.v, d.on ? 1 : 0)); } else if (i === 0 && sim.def.exit && joy) { g.set(sim.def.exit.x, sim.def.exit.y + 1.6, sim.def.exit.z, 11); c.setRGB(...SUN).multiplyScalar(3); } else c.setRGB(0, 0, 0); }
+    fx.end(step);
     U.uFeet.value.forEach((f, i) => f.set(pose.heroes[i].x, pose.heroes[i].y, pose.heroes[i].z, 1));
     view.update({ pip, lumi, active: sim.active, dt: step, time, ready, ended: state === "ended", mood, chapter: sim.chapter, phase: sim.phase, beat: sim.beat });
     fx.dust.material.uniforms.uMid.value.set((pip.x + lumi.x) / 2, (pip.y + lumi.y) / 2 + 3, (pip.z + lumi.z) / 2 - 8); fx.dust.material.uniforms.uPixel.value = view.pixels();
-    hud.render({ sim, state: ready ? "ready" : state, view, dt, vector: scratch }); audio.frame({ state: ready ? "ready" : state, sim });
+    hud.render({ sim, heroes: pose.heroes, state: ready ? "ready" : state, view, dt, vector: scratch });
   }
   const near = d => { let q = 1e9; for (const h of sim.heroes) q = Math.min(q, (d.x - h.x) ** 2 + (d.z - h.z) ** 2); return q; };
 
-  function reset() { sim.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { remember(); view.cut(); for (const a of actors) a.reset(); fx.clear(); } hud.reset(sim); }
-  remember(); hud.reset(sim);
+  function reset() { audio.mute(); sim.reset(); motion.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { view.cut(); for (const a of actors) a.reset(); fx.clear(); } hud.reset(sim); }
+  enter(); hud.reset(sim);
   return {
     reset, update, render, status: () => sim.status(), inspect: () => ({ ...sim.inspect(), split: view.split }), botPolicy: slot => sim.botPolicy(slot), digest: () => sim.digest(),
     dispose() {
       setDraw?.(null); hud.dispose(); audio.dispose(); world.dispose(); view.draw.dispose();
-      root.traverse(o => { o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m?.dispose?.(); });
+      root.traverse(o => { if (o.isInstancedMesh) o.dispose(); o.skeleton?.dispose(); o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m?.dispose?.(); });
       scene.remove(root);
     },
   };

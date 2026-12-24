@@ -13,14 +13,47 @@ const SONGS = {
 };
 const LULLABY = [0, 2, 4, 2, 5, 4, 2, 1, 0, 2, 4, 6, 5, 4];
 
-export function createAudio({ audible = () => false } = {}) {
+export function createAudio({ audible = () => false, canvas } = {}) {
   let ctx = null, master, wet, dry, music, bed, bedTone, link = null, next = 0, step = 0, mood = "", voices = 0, flies = 0, flyAt = 0, loud = -1, clock = 0, dead = false;
+
+  const shell = canvas?.closest?.("[data-mode]");
+  const doc = canvas?.ownerDocument;
+  let suspendTimer, lastMix = -1, playing = false, musicLevel = .8;
+  function resume() {
+    if (ctx?.state === "suspended" || ctx?.state === "interrupted") ctx.resume()?.catch?.(() => {});
+  }
+  function unlock() {
+    if (dead || !audible() || doc?.hidden || !(shell ? shell.dataset.mode === "play" : playing)) return;
+    if (ctx || boot()) resume();
+  }
+  function mute() {
+    if (!ctx || loud === 0) return;
+    loud = 0;
+    const t = ctx.currentTime, level = master.gain.value;
+    master.gain.cancelScheduledValues(t);
+    master.gain.setValueAtTime(level, t);
+    master.gain.linearRampToValueAtTime(0, t + .018);
+    suspendTimer = setTimeout(() => {
+      if (ctx && !loud && ctx.state === "running") ctx.suspend()?.catch?.(() => {});
+    }, 30);
+  }
+  // The shell stops requestAnimationFrame while paused. Its mode change
+  // must silence the context even if render("paused") is never called.
+  function sync() {
+    if (doc?.hidden || (shell && shell.dataset.mode !== "play") || !audible()) mute();
+    else unlock();
+  }
+  const observer = shell && typeof MutationObserver !== "undefined" ? new MutationObserver(sync) : null;
+  observer?.observe(shell, { attributes: true, attributeFilter: ["data-mode"] });
+  doc?.addEventListener("visibilitychange", sync);
+  doc?.addEventListener("keydown", unlock);
+  doc?.addEventListener("click", sync);
 
   function boot() {
     const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!Context || dead) return false;
     try { ctx = new Context({ latencyHint: "interactive" }); } catch { dead = true; return false; }
-    const squeeze = ctx.createDynamicsCompressor(); squeeze.threshold.value = -16; squeeze.ratio.value = 5; squeeze.connect(ctx.destination);
+    const squeeze = ctx.createDynamicsCompressor(); squeeze.threshold.value = -16; squeeze.ratio.value = 5; squeeze.connect(gain(.78, ctx.destination));
     master = gain(0, squeeze); dry = gain(1, master); wet = ctx.createConvolver(); wet.buffer = room(); wet.connect(gain(.5, master)); music = gain(.8, dry); music.connect(wet);
     // A bed of filtered noise: brook, channel or high wind.
     const src = ctx.createBufferSource(); src.buffer = noise = hiss(); src.loop = true; bedTone = ctx.createBiquadFilter(); bedTone.type = "bandpass"; bed = gain(0, dry); src.connect(bedTone).connect(bed); src.start();
@@ -37,7 +70,7 @@ export function createAudio({ audible = () => false } = {}) {
 
   /** One note with an envelope. to: pitch it slides to. */
   function tone(freq, { at = 0, long = .5, loud: v = .12, type = "sine", to, attack = .006, echo = .5, slide = long, pan = 0 } = {}) {
-    if (voices > 46) return;
+    if (voices >= 46) return;
     const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner?.();
     o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + slide);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + attack + long);
@@ -47,7 +80,7 @@ export function createAudio({ audible = () => false } = {}) {
     o.start(t); o.stop(t + attack + long + .03);
   }
   function puff({ at = 0, long = .25, loud: v = .12, from = 900, to = 300, q = .8, type = "bandpass", echo = .3, attack = .01 } = {}) {
-    if (voices > 46) return;
+    if (voices >= 46) return;
     const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + long);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + attack + long);
@@ -71,7 +104,7 @@ export function createAudio({ audible = () => false } = {}) {
   }
   function compose(sim) {
     const song = SONGS[mood], bar = 16, now = ctx.currentTime, joy = sim.phase !== "play";
-    if (next < now - .5) next = now + .05;
+    if (next < now) next = now + .05;
     while (next < now + .16) {
       const k = step % bar, chord = song.bars[(step / bar | 0) % 4], at = next - now;
       if (!k) { pad(chord, song.step * bar, song.lift); for (const [i, o] of link.osc.entries()) o.frequency.setTargetAtTime(hz([chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[1] + 24][i]), now, .15); }
@@ -82,8 +115,8 @@ export function createAudio({ audible = () => false } = {}) {
       if (mood === "aqueduct" && sim.dev?.works?.on && k % 2 === 0) puff({ at, long: .03, loud: k % 4 ? .03 : .05, from: k % 4 ? 3200 : 2100, to: 1800, q: 6, echo: .15 });
       next += song.step * (k % 2 ? .96 : 1.04); step++;
     }
-    if ((clock -= .016) < 0) {
-      clock = 2.5 + random() * 5;
+    if (now >= clock) {
+      clock = now + 2.5 + random() * 5;
       if (mood === "grove") { const f = 2300 + random() * 1400, pan = random() * 1.6 - .8; for (let i = 0, n = 2 + random() * 3 | 0; i < n; i++) tone(f * (1 + i * .04), { at: i * .13, to: f * (1.25 + random() * .2), slide: .07, long: .09, loud: .013, pan, echo: 1 }); }
       if (mood === "sanctuary") for (let i = 0; i < 4; i++) bell(SONGS.sanctuary.scale[random() * 9 | 0] + 12, .012, i * (.1 + random() * .2), random() * 1.4 - .7);
     }
@@ -115,20 +148,50 @@ export function createAudio({ audible = () => false } = {}) {
   return {
     /** True while this synth is what the player hears. */
     get live() { return Boolean(ctx) && ctx.state === "running" && loud > 0; },
-    event(e) { if (this.live && mood) sounds[e.kind]?.(e); },
+    event(e) { if (this.live && mood && audible()) sounds[e.kind]?.(e); },
+    mute,
     frame({ state, sim }) {
-      const on = !dead && state === "play" && Boolean(audible());
-      if (!ctx && !(on && boot())) return;
-      const want = on ? .85 : state === "ended" && audible() ? .4 : 0;
-      if (want !== loud) { loud = want; if (want && ctx.state === "suspended") ctx.resume()?.catch?.(() => {}); master.gain.setTargetAtTime(want, ctx.currentTime, .12); }
-      if (!want || ctx.state !== "running") return;
-      if (mood !== sim.def.mood) { mood = sim.def.mood; step = 0; const [f, q] = SONGS[mood].noise; bedTone.frequency.setTargetAtTime(f, ctx.currentTime, .6); bedTone.Q.value = q; }
+      playing = state === "play";
+      if (dead || !playing || doc?.hidden || !audible()) { mute(); return; }
+      if (!ctx && !boot()) return;
+      if (loud <= 0) {
+        clearTimeout(suspendTimer);
+        loud = .8;
+        resume();
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setTargetAtTime(loud, ctx.currentTime, .04);
+      }
+      if (ctx.state !== "running") return;
+      if (mood !== sim.def.mood) {
+        mood = sim.def.mood; step = 0; lastMix = -1; next = ctx.currentTime + .05;
+        const [f, q] = SONGS[mood].noise;
+        bedTone.frequency.setTargetAtTime(f, ctx.currentTime, .6); bedTone.Q.value = q;
+      }
+      // The scheduler looks ahead 160 ms. Limit automation to 30 Hz even
+      // on a 120 Hz display, using the audio clock for all timing.
+      if (ctx.currentTime - lastMix < 1 / 30) return;
+      lastMix = ctx.currentTime;
+      const target = mood === "sanctuary" && sim.dev.awake.on ? 1 : .8;
+      if (target !== musicLevel) {
+        musicLevel = target;
+        music.gain.setTargetAtTime(target, lastMix, .5);
+      }
       const t = ctx.currentTime, song = SONGS[mood], flood = mood === "aqueduct" && sim.byId?.sluice?.t > .5 ? 2.2 : mood === "aqueduct" && sim.dev?.works?.on ? 1.35 : 1;
       bed.gain.setTargetAtTime(song.noise[2] * flood * (.8 + .2 * Math.sin(t * .4) * Math.sin(t * .23 + 1)), t, .3);
       if (mood === "sanctuary") bedTone.frequency.setTargetAtTime(310 + 170 * Math.sin(t * .31 * PI), t, .4);
       link.out.gain.setTargetAtTime(.62 * max(0, sim.link.v) * (sim.dev?.awake?.v > 0 ? 1.4 : 1), t, .08);
       compose(sim);
     },
-    dispose() { dead = true; if (!ctx) return; const c = ctx; ctx = null; loud = 0; try { master.gain.setTargetAtTime(0, c.currentTime, .05); } catch {} setTimeout(() => c.close?.()?.catch?.(() => {}), 260); },
+    dispose() {
+      if (dead) return;
+      dead = true;
+      observer?.disconnect();
+      doc?.removeEventListener("visibilitychange", sync);
+      doc?.removeEventListener("keydown", unlock);
+      doc?.removeEventListener("click", sync);
+      mute(); clearTimeout(suspendTimer);
+      const c = ctx; ctx = null;
+      if (c) setTimeout(() => c.close()?.catch?.(() => {}), 35);
+    },
   };
 }

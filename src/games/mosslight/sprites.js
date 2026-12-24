@@ -49,7 +49,7 @@ export function spriteMaterials(hero = 0) {
     glow: standard("#ffffff", { roughness: .4, emissive: warm, emissiveIntensity: 1.5 }),
     stone: standard("#ffffff", { roughness: .95 }),
     leaf: standard("#ffffff", { roughness: .8, side: THREE.DoubleSide }),
-    glass: standard("#ffffff", { roughness: .08, metalness: 0, transparent: true, opacity: .2, depthWrite: false, emissive: "#ffb75a", emissiveIntensity: .35, side: THREE.DoubleSide }),
+    glass: standard("#ffffff", { roughness: .08, metalness: 0, transparent: true, forceSinglePass: true, opacity: .28, depthWrite: false, emissive: "#ffb75a", emissiveIntensity: .35, side: THREE.DoubleSide }),
     flame: standard("#ffffff", { roughness: .5, emissive: "#ff9d3a", emissiveIntensity: 1.9 }),
   };
 }

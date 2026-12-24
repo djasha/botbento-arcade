@@ -1,6 +1,7 @@
 // Builds one chapter's scenery around the rules' plain shapes, lights it and
 // keeps it moving. Layout comes from chapters.js, art from the kit.
 import * as THREE from "three";
+import { landscape, lanterns, machinery, scatter, waterfalls } from "./batches.js";
 import { pack, tips } from "./assets.js";
 import { cascade, clouds, dress, foliage, sky, terra, water } from "./shaders.js";
 import { assemble, spriteMaterials } from "./sprites.js";
@@ -29,14 +30,16 @@ export const MOODS = {
 };
 
 export function createWorld({ scene, renderer, U, fx, sim, high }) {
+  const cameraPasses = [], frustum = new THREE.Frustum(), clip = new THREE.Matrix4();
   let root = null, mover = null, sun = null, hemi = null, mood = null, falls = [], tick = [], env = null, posts = [];
   const pmrem = pack.ready ? new THREE.PMREMGenerator(renderer) : null, envs = {};
 
   function clear() {
     if (!root) return;
+    cameraPasses.length = 0;
     const seen = new Set();
     root.traverse(o => {
-      if (o.isInstancedMesh) o.dispose();
+      if (o.isInstancedMesh || o.isBatchedMesh) o.dispose();
       if (o.isLight && o.shadow) o.shadow.dispose?.();
       for (const x of [o.geometry, ...(Array.isArray(o.material) ? o.material : [o.material])]) if (x && !seen.has(x)) { seen.add(x); x.uniforms?.uShore?.value.dispose(); x.dispose?.(); }
     });
@@ -54,32 +57,54 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     env = envs[def.mood]?.texture ?? null; scene.environment = env; scene.environmentIntensity = env ? mood.env : 0;
     hemi = new THREE.HemisphereLight(mood.hemi[0], mood.hemi[1], env ? mood.hemi[2] : mood.hemi[2] * 2.2);
     sun = new THREE.DirectionalLight(mood.sunColor, mood.power);
-    sun.castShadow = renderer.shadowMap.enabled; sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024); sun.shadow.bias = -.0004; sun.shadow.normalBias = .045; sun.shadow.radius = 2.4;
+    sun.castShadow = renderer.shadowMap.enabled; sun.shadow.mapSize.set(high ? 1024 : 512, high ? 1024 : 512); sun.shadow.bias = -.0004; sun.shadow.normalBias = .045; sun.shadow.radius = 1.5;
     root.add(hemi, sun, sun.target);
     const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), sky(U, { ...mood.sky, sky: pack.skies[def.mood] ?? null }));
-    dome.frustumCulled = false; dome.renderOrder = -10; root.add(dome);
+    dome.frustumCulled = false; dome.renderOrder = 100; root.add(dome);
 
-    const stone = terra(U), ctx = { def, stone, batch: new Batch(26), r: random(def.name.length * 97 + 5), plants: {}, keepOff: clearing(def) };
+    const stone = terra(U), pillars = new Batch(8), ctx = { def, stone, batch: new Batch(8, pillars), backdrop: new Batch(0), r: random(def.name.length * 97 + 5), plants: {}, keepOff: clearing(def) };
     ({ grove: dressGrove, aqueduct: dressAqueduct, sanctuary: dressSanctuary })[def.mood](ctx);
-    root.add(ctx.batch.bake(stone));
+    landscape(root, ctx.batch.bake(stone), cameraPasses, false, def.mood === "aqueduct");
+    landscape(root, pillars.bake(stone), cameraPasses, true);
+    // The horizon stays behind the moving window of detailed masonry. Keep
+    // the valley and distant trunks together so crowns never float in the sky.
+    const backdrop = ctx.backdrop.bake(stone, { cast: false }).children[0];
+    if (backdrop) { backdrop.name = "Valley"; root.add(backdrop); }
     plant(ctx);
     const live = { ...def, live: id => sim.dev[id].on, dev: id => sim.dev[id] };
     mover = createMovers({ root, U, stone, def: live, high, fx });
     // Memory stones: small discoveries just off the path.
     const b = new Batch(0); for (const m of def.memories) { const a = Math.atan2(-m.x, 6); b.kit("memory", M(m.x, m.y - .06, m.z, a), { moss: .5 }); b.kit("memory_glow", M(m.x, m.y - .06, m.z, a)); }
     root.add(b.bake(stone));
+    waterfalls(root);
+    lanterns(root, cameraPasses);
+    machinery(root, stone, cameraPasses);
   }
 
   /** Is this spot free for plants and rocks, away from anything you walk on? */
   const clearing = def => (x, z, pad = .6) => def.solids.every(s => s.r !== undefined ? (x - s.x) ** 2 + (z - s.z) ** 2 > (s.r + pad) ** 2 : abs(x - s.x) > s.w / 2 + pad || abs(z - s.z) > s.d / 2 + pad + (s.loop?.dz ? 9 : 0));
-  const sow = (ctx, kind, matrix, color, z) => { const key = kind + "|" + Math.round(z / 30); (ctx.plants[key] ??= []).push([matrix, color]); };
-  function plant({ plants }) {
+  const sow = (ctx, kind, matrix, color) => { (ctx.plants[kind] ??= []).push([matrix, color]); };
+  function plant({ plants, stone }) {
     const mats = { grass: foliage(U, "grass"), canopy: foliage(U, "canopy"), ivy: foliage(U, "ivy") };
-    for (const [key, list] of Object.entries(plants)) {
-      const kind = key.split("|")[0], mode = kind === "ivy" ? "ivy" : kind.startsWith("leaf") ? "canopy" : "grass", mesh = new THREE.InstancedMesh(leafGeometry(kind), mats[mode], list.length);
-      list.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, c); });
-      mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 1;
-      mesh.castShadow = kind === "leafball"; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; root.add(mesh);
+    for (const [kind, list] of Object.entries(plants)) {
+      if (kind.startsWith("rock") || kind === "post") {
+        const b = new Batch(0);
+        b.kit(kind, M(), { moss: kind === "post" ? .3 : .8 });
+        if (kind === "post") { b.kit("post_metal", M()); b.kit("post_glow", M()); }
+        scatter(root, cameraPasses, kind, b.bake(stone).children[0].geometry, stone, list, kind === "post" ? 72 : 52);
+      } else {
+        const mode = kind === "ivy" ? "ivy" : kind.startsWith("leaf") ? "canopy" : "grass";
+        const geo = leafGeometry(kind);
+        // One full spray of painted leaves per distant branch tip. Preserve
+        // the placement stream and silhouette without stacking three sprays.
+        if (kind === "leaffar") {
+          const stride = high ? 3 : 2;
+          for (let i = 0; i < list.length / stride; i++) list[i] = list[i * stride];
+          list.length /= stride;
+          geo.scale(1.25, 1.25, 1.25);
+        }
+        scatter(root, cameraPasses, kind, geo, mats[mode], list, mode === "grass" ? 24 : mode === "ivy" ? 29 : kind === "leaffar" ? 150 : 37);
+      }
     }
   }
   const leaf = (r, h, s, l) => new THREE.Color().setHSL(h + r(-.025, .03), s, l + r(-.07, .08)).multiplyScalar(1.7);
@@ -106,15 +131,15 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
   }
   function tree(ctx, x, y, z, s, { hue = .23, sat = .48, light = .46, far = false } = {}) {
     const { r, batch } = ctx, kind = r() < .5 ? "trunk0" : "trunk1", yaw = r(0, TAU), m = M(x, y, z, yaw, s), p = new THREE.Vector3();
-    batch.kit(kind, m, { moss: .75, seed: r() });
+    (far && ctx.def.mood !== "sanctuary" ? ctx.backdrop : batch).kit(kind, m, { moss: .75, seed: r() });
     for (const t of tips()[kind]) for (let i = 0; i < (high ? 3 : 2); i++) {
       p.set(...t).applyMatrix4(m); const q = r(1.15, 2.1) * s;
       sow(ctx, far ? "leaffar" : "leafball", M(p.x + r(-1.3, 1.3) * s, p.y + r(-.5, 1.1) * s, p.z + r(-1.3, 1.3) * s, r(0, TAU), q, q * r(.7, .95)), leaf(r, hue, sat, light), z);
     }
   }
   const bush = (ctx, x, y, z, s, hue = .24) => { const { r } = ctx; for (let i = 0; i < 3; i++) { const q = s * r(.6, 1); sow(ctx, "leafball", M(x + r(-.7, .7) * s, y + q * .35, z + r(-.7, .7) * s, r(0, TAU), q, q * .8), leaf(r, hue, .46, .42), z); } };
-  const boulder = (ctx, x, y, z, s, o = {}) => { const { r, batch } = ctx, q = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(r(-.2, .2), r(0, TAU), r(-.2, .2))).scale(new THREE.Vector3(s * r(.85, 1.2), s * r(.8, 1.1), s)).setPosition(x, y, z); batch.kit("rock" + floor(r(0, 4.99)), q, { moss: .85, seed: r(), ...o }); };
-  function post(ctx, x, y, z, yaw) { ctx.batch.kit("post", M(x, y, z, yaw), { moss: .3 }); ctx.batch.kit("post_metal", M(x, y, z, yaw)); ctx.batch.kit("post_glow", M(x, y, z, yaw)); posts.push([x + cos(yaw) * .52, y + 2.28, z - sin(yaw) * .52]); }
+  const boulder = (ctx, x, y, z, s) => { const { r } = ctx, q = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(r(-.2, .2), r(0, TAU), r(-.2, .2))).scale(new THREE.Vector3(s * r(.85, 1.2), s * r(.8, 1.1), s)).setPosition(x, y, z); sow(ctx, "rock" + floor(r(0, 1.99)), q, null); r(); /* preserve the original placement stream */ };
+  function post(ctx, x, y, z, yaw) { sow(ctx, "post", M(x, y, z, yaw), null); posts.push([x + cos(yaw) * .52, y + 2.28, z - sin(yaw) * .52]); }
 
   function fall(x, z, top, bottom, width, yaw, o = {}) {
     // A sheet that leaves the lip, then drops.
@@ -152,8 +177,8 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     m.position.set(x, y, z); m.renderOrder = 1; root.add(m);
   }
   function valley(ctx, land, { x = 78, z0 = 34, z1 = -150, kind = KIND.ground, tint, rockTint }) {
-    const nu = high ? 92 : 60, nv = high ? 112 : 76;
-    ctx.batch.sheet(nu, nv, (u, t) => {
+    const nu = high ? 76 : 56, nv = high ? 96 : 72;
+    ctx.backdrop.sheet(nu, nv, (u, t) => {
       const k = u * 2 - 1, px = Math.sign(k) * (abs(k) ** 1.7) * x, pz = mix(z0, z1, t), y = land(px, pz), e = .7, slope = Math.hypot(land(px + e, pz) - land(px - e, pz), land(px, pz + e) - land(px, pz - e)) / (2 * e);
       const steep = step(.75, 1.35, slope), wet = step(.4, -1, y - (ctx.def.water ?? -99));
       const shade = .8 + noise(px * .2, pz * .2) * .35;
@@ -244,13 +269,13 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     for (const [x, z, s] of [[-10.6, -6, 1], [10.6, -6, 1], [-11.4, -21, .86], [11.4, -21, .86]]) {
       const g = new THREE.Group(), b = new Batch(0); b.kit("wheel", M(), { moss: .4 }); b.kit("wheel_metal", M()); g.add(b.bake(ctx.stone)); g.position.set(x, 1.4, z); g.scale.setScalar(s); root.add(g);
       for (const k of [-1, 1]) ashlar(batch, { x: x + k * 1.75 * s, z, w: .8, d: 1.7 }, { L, r, top: 1.9, bottom: -3, moss: .7, depth: .5 });
-      let v = 0, frame = 0;
-      tick.push((time, dt) => { v += ((sim.dev.works.on ? .8 : .012) - v) * min(1, dt * .8); g.rotation.x -= v * dt; if (v > .3 && ++frame % 3 === 0) fx.spark(x + r(-.8, .8), -1.2, z + 2.6 * s, { color: [.5, .7, .72], speed: 1, up: 2.4, life: .6, size: .2 }); });
+      g.name = "Waterwheel";
+      tick.push((time, dt, pose) => { g.rotation.x = pose.wheel; if (sim.dev.works.on && Math.random() < dt * 20) fx.spark(x + r(-.8, .8), -1.2, z + 2.6 * s, { color: [.5, .7, .72], speed: 1, up: 2.4, life: .6, size: .2 }); });
     }
     // Gears on the terrace walls turn once the works are running.
     for (const [x, y, z, s, k] of [[-7.6, 2, -11.86, 1.35, 1], [-5.75, 1.05, -11.86, .7, -1.9], [7.6, 2, -11.86, 1.35, -1], [5.75, 1.05, -11.86, .7, 1.9], [-6.6, 6.7, -26.9, 1.5, 1], [-4.5, 5.6, -26.9, .75, -2]]) {
-      const g = new THREE.Group(), b = new Batch(0); b.kit("gear", M()); g.add(b.bake(ctx.stone)); g.position.set(x, y, z); g.scale.setScalar(s); root.add(g); let v = 0;
-      tick.push((time, dt) => { v += ((sim.dev.works.on ? .7 : 0) - v) * min(1, dt); g.rotation.z += v * dt * k; });
+      const g = new THREE.Group(), b = new Batch(0); b.kit("gear", M()); g.add(b.bake(ctx.stone)); g.position.set(x, y, z); g.scale.setScalar(s); root.add(g);
+      tick.push((time, dt, pose) => { g.rotation.z = pose.gear * k; });
     }
     batch.kit("vault", new THREE.Matrix4().makeScale(4.1, 2.1, 1.5).setPosition(0, 14.6, -53.4), { moss: .6 }); rampart(batch, { x: 0, z: -53.4, w: 9, d: 1.2, y: 18.1, h: 1 }, { look: "aqueduct", seed: 9 });
     // The flood chute, dry until the sluice opens.
@@ -267,11 +292,11 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     geo.computeBoundingSphere();
     const chute = new THREE.Mesh(geo, cascade(U, { speed: 3.4, scale: [7, 15], solid: 1, tint: "#4fc3cf", amount: 0 })); chute.renderOrder = 2; root.add(chute);
     const spills = [-1, 1].map(k => fall(k * 5.2, -95.2, 3.4, def.water, 2.6, k * .5, { amount: 0, reach: 1.4, speed: 2.4, power: 0 }));
-    tick.push(() => { const t = clamp(sim.byId.sluice.t * 1.25); chute.material.uniforms.uAmount.value = t; for (const s of spills) s.material.uniforms.uAmount.value = clamp(t * 2 - 1); for (const f of falls) if (spills.includes(f.mesh)) f.power = clamp(t * 2 - 1); });
+    tick.push((time, dt, pose) => { const t = clamp(pose.solids.sluice.t * 1.25); chute.visible = t > .01; chute.material.uniforms.uAmount.value = t; for (const s of spills) { s.visible = t > .5; s.material.uniforms.uAmount.value = clamp(t * 2 - 1); } for (const f of falls) if (spills.includes(f.mesh)) f.power = clamp(t * 2 - 1); });
 
     for (const [x, y, z, yaw] of [[-7.6, 0, 6.6, 0], [7.4, 0, -6.4, PI], [-8.6, 4, -25.6, 0], [8.6, 4, -13.2, PI], [-8.6, 9, -51, 0], [8.7, 9, -29, PI], [-6, 4, -96.6, 0], [6, 4, -106.4, PI]]) post(ctx, x, y, z, yaw);
     for (const [x, y, z, n, s] of [[-8, 0, -6, "column_broken", .9], [8.4, 4, -25.9, "column", .8], [-8.6, 9, -36, "column", .85], [8.6, 9, -44, "column_broken", .9], [5.8, 4, -97, "column_broken", .8]]) batch.kit(n, M(x, y, z, x, s), { moss: .5, kind: KIND.stone });
-    for (let i = 0; i < 60; i++) { const side = r() < .5 ? -1 : 1, z = r(20, -130), x = side * (bank(z) + r(-1.4, 7)); boulder(ctx, x, land(x, z) - .4, z, r(.8, 3.2), { moss: .6 }); }
+    for (let i = 0; i < 60; i++) { const side = r() < .5 ? -1 : 1, z = r(20, -130), x = side * (bank(z) + r(-1.4, 7)); boulder(ctx, x, land(x, z) - .4, z, r(.8, 3.2)); }
     for (let i = 0; i < 44; i++) { const side = i % 2 ? 1 : -1, z = 18 - i * 3.3 + r(-1, 1), out = r(5, 17), x = side * (bank(z) + out); tree(ctx, x, land(x, z) - .3, z, r(.9, 1.5), { hue: r(.19, .25), sat: .5, light: r(.42, .52), far: out > 9 }); }
     for (let i = 0; i < (high ? 330 : 170); i++) { const side = r() < .5 ? -1 : 1, z = r(20, -125), x = side * (bank(z) + r(.2, 10)), y = land(x, z); if (y < def.water + .1 || !keepOff(x, z)) continue; const k = r(); if (k < .2) sow(ctx, "fern", M(x, y, z, r(0, TAU), r(.8, 1.7)), leaf(r, .26, .4, .46), z); else if (k < .4) bush(ctx, x, y, z, r(.7, 1.6), .22); else sow(ctx, "tuft", M(x, y, z, r(0, TAU), r(1.2, 2.3)), leaf(r, .21, .48, .5), z); }
     root.add(fx.shafts([[-9, -1, -12, 24, 1.4], [8, 0, -8, 24, 1.6], [-6, 4, -22, 22, 1.4], [6, 9, -40, 22, 1.6], [-7, 2, -66, 26, 2], [6, 0, -80, 26, 2]], mood.sun));
@@ -303,13 +328,15 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     for (const [x, y, z, s] of [[-5.6, 0, 5.4, .62], [6, 6, -38, .5], [-6, 0, -30.6, .55]]) tree(ctx, x, y - .1, z, s, { hue: .94, sat: .5, light: .62 });
     // Far islands, some with trees, some pouring rivers into the clouds.
     const far = [[-24, 3, -18, 5], [27, -4, -30, 6.5], [-30, 8, -56, 7], [31, 10, -66, 6], [-23, -6, -84, 5], [44, 2, -104, 10], [-48, 6, -112, 12], [22, 15, -112, 5], [-58, -4, -46, 9], [60, 12, -62, 9], [-20, 18, -128, 6], [16, -7, -10, 4], [-15, -8, -38, 3.4]];
+    const scenery = new Batch(0);
     for (const [x, y, z, q] of far) {
-      underside(batch, x, y, z, q, q * .86, q * 1.5, x + 99);
-      batch.sheet(16, 5, (u, t) => { const a = u * TAU, k = t; return { p: [x + sin(a) * q * k, y + (1 - k * k) * q * .16 + noise(sin(a) * k * 3 + x, cos(a) * k * 3 + 50) * .4 * (1 - k), z + cos(a) * q * .86 * k], t: srgb("#b5a876"), moss: .95 }; }, KIND.ground);
-      for (let i = 0; i < 2 + q / 3; i++) { const a = r(0, TAU), k = r(.1, .62) * q; tree(ctx, x + sin(a) * k, y, z + cos(a) * k * .8, r(.6, 1), { hue: i % 3 ? .2 : .95, sat: .46, light: .54, far: true }); }
-      if (r() < .62) batch.kit(r() < .5 ? "column" : "column_broken", M(x + q * .4, y + q * .06, z + q * .3, r(0, TAU), 1.1), { moss: .6 });
+      underside(scenery, x, y, z, q, q * .86, q * 1.5, x + 99);
+      scenery.sheet(16, 5, (u, t) => { const a = u * TAU, k = t; return { p: [x + sin(a) * q * k, y + (1 - k * k) * q * .16 + noise(sin(a) * k * 3 + x, cos(a) * k * 3 + 50) * .4 * (1 - k), z + cos(a) * q * .86 * k], t: srgb("#b5a876"), moss: .95 }; }, KIND.ground);
+      for (let i = 0; i < 2 + q / 3; i++) { const a = r(0, TAU), k = r(.1, .62) * q; tree({ ...ctx, batch: scenery }, x + sin(a) * k, y, z + cos(a) * k * .8, r(.6, 1), { hue: i % 3 ? .2 : .95, sat: .46, light: .54, far: true }); }
+      if (r() < .62) scenery.kit(r() < .5 ? "column" : "column_broken", M(x + q * .4, y + q * .06, z + q * .3, r(0, TAU), 1.1), { moss: .6 });
       if (q > 5.5) { const yaw = Math.atan2(-x, 20); fall(x + sin(yaw) * q * .86, z + cos(yaw) * q * .74, y + .15, y - 17, q * .3, yaw, { reach: 1.2, speed: 1.3, power: 0 }); }
     }
+    const islands = scenery.bake(ctx.stone).children[0]; islands.name = "Distant islands"; root.add(islands);
     batch.kit("bust", M(-21, 1, -17, .9, 1.35), { moss: .7 });
     for (let i = 0; i < 34; i++) boulder(ctx, r(-70, 70), r(-9, 13), r(6, -130), r(.5, 1.5)); // small drifting stones
     for (const [y, cut, s] of [[-13, .3, 1], [-17, .18, 1.6]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(620, 620).rotateX(-PI / 2), clouds(U, { light: "#ffe3cf", dark: "#b98fae", cut })); m.position.set(s * 30, y, -50); m.renderOrder = y < -14 ? -3 : -2; root.add(m); }
@@ -319,17 +346,21 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
   const lookAt = new THREE.Vector3();
   return {
     get mood() { return mood; }, get giant() { return mover?.giant ?? null; }, load,
-    /** Ground height of the nearest solid below, for shadows and dust. */
+    prepareEye(camera) {
+      frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const prepare of cameraPasses) prepare(camera, frustum);
+    },
     update(o) {
-      const { time, dt, pip, lumi, chapter } = o;
+      const { time, dt, pip, lumi } = o;
       mover.update(o);
-      for (const fn of tick) fn(time, dt);
+      for (const fn of tick) fn(time, dt, o);
       posts.forEach(([x, y, z], i) => fx.halo(x, y, z, 1.5, SUN, .5, i * .17));
       for (const f of falls) if (f.power > .05) {
         if (Math.random() < dt * 9 * f.power) fx.spark(f.foot[0] + (Math.random() - .5) * f.width, f.foot[1] + .2, f.foot[2], { color: [.42, .55, .52], speed: .9, up: 1.5, fall: .5, life: 1.5, size: .9, drag: 1 });
       }
-      def(chapter).memories.forEach((m, i) => { const got = sim.memories[i]?.got; fx.halo(m.x, m.y + .95, m.z, got ? .9 : 1.5, PEARL, got ? .18 : .4 + .2 * sin(time * 2.2), .5); });
-      mover.giant?.update({ time, dt, beat: sim.phase === "play" ? sim.beat : 6, awake: sim.dev.awake?.on ?? false });
+      sim.def.memories.forEach((m, i) => { const got = sim.memories[i]?.got; fx.halo(m.x, m.y + .95, m.z, got ? .9 : 1.5, PEARL, got ? .18 : .4 + .2 * sin(time * 2.2), .5); });
+      mover.giant?.update(o);
+      root.updateMatrixWorld();
       // One shadow map covers both sprites, so a split view costs no second pass.
       const cx = (pip.x + lumi.x) / 2, cz = (pip.z + lumi.z) / 2 - 5, cy = (pip.y + lumi.y) / 2, half = clamp(16 + abs(pip.z - lumi.z) * .6 + abs(pip.x - lumi.x) * .3, 20, 46), cam = sun.shadow.camera;
       const snap = half * 2 / sun.shadow.mapSize.x * 4;
@@ -339,5 +370,4 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     },
     dispose() { clear(); for (const t of Object.values(envs)) t.dispose(); pmrem?.dispose(); scene.environment = null; },
   };
-  function def() { return sim.def; }
 }
