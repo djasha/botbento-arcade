@@ -90,6 +90,13 @@ export function apply(p, n, msg, games, now) {
   } else if (msg.action === "loaded" && p.phase === "loading" && s.inRound) {
     s.loaded = true;
     advance(p);
+  } else if (msg.action === "standby" && p.phase === "playing" && s.inRound) {
+    // Races lock their roster at the starting signal. Keep the returning
+    // player's seat without replaying the start or ejecting other racers.
+    s.inRound = s.ready = s.loaded = false;
+    const others = p.seats.filter(x=>x.inRound && !x.away);
+    if (!others.length || (p.game==="ironveil" && others.length===1)) reset(p);
+    else if (p.host === n) p.host = others[0].n;
   } else if (msg.action === "back" && s.inRound) {
     if (p.phase === "loading" || p.host === n) reset(p);
     else { s.inRound = false; s.loaded = false; advance(p); }

@@ -68,7 +68,14 @@ body.pt-playing :is(#app>.stage,#atlas){top:calc(40px + env(safe-area-inset-top)
  #party-panel.pt-app .pt-caption{min-height:48px}
  #party-panel.pt-app .pt-tools{gap:0}
  #party-panel.pt-app footer button{padding:0 7px;font-size:13px}
- #party-panel .pt-list{grid-template-columns:1fr}
+ #party-panel .pt-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #party-panel .pt-list button{display:grid;grid-template-columns:minmax(0,1fr);gap:0;overflow:hidden;position:relative;padding:0;border-radius:13px;align-content:start;white-space:normal;line-height:1.22}
+ #party-panel .pt-list img{width:100%;height:clamp(52px,9dvh,78px);border-radius:0;display:block}
+ #party-panel .pt-list span{font-size:clamp(12px,3.4vw,14px);font-weight:700;padding:8px 9px;text-align:left}
+ #party-panel .pt-list small,#party-panel .pt-list button[aria-pressed=false] svg{display:none}
+ #party-panel .pt-list button[aria-pressed=true]{box-shadow:none;outline:2px solid var(--acid);outline-offset:-2px}
+ #party-panel .pt-list button[aria-pressed=true] svg{position:absolute;top:6px;right:6px;background:var(--acid);color:#111318;border-radius:50%;padding:3px;width:23px;height:23px}
+ #party-panel .pt-list button:focus-visible{outline:2px solid #fff;outline-offset:1px}
  #party-panel footer{position:sticky;bottom:0;background:#0e0f12;border-radius:15px;box-shadow:0 8px 0 8px #0e0f12}
 }
 @media(max-height:480px) and (min-width:501px){

@@ -59,6 +59,29 @@ test("late arrivals wait, a failed load releases everyone and only the current h
   assert.equal(takeSeat(p,"e"),c);
 });
 
+test("a reopened tab waits out a locked race, and a duel can regroup without a new invite", () => {
+  for(const game of ["coastline","ironveil"]){
+    const p=create(), a=takeSeat(p,"a"), b=takeSeat(p,"b");
+    send(p,a,"select",{game});send(p,b,"ready",{ready:true});send(p,a,"launch");
+    send(p,b,"loaded");send(p,a,"loaded");
+    const room=snapshot(p,b).room;
+    depart(p,a,1100);
+    assert.equal(takeSeat(p,"a"),a);
+    assert.equal(send(p,a,"standby"),true);
+    assert.equal(snapshot(p,a).room,undefined);
+    assert.equal(p.host,b);
+    assert.equal(p.seats.length,2);
+    if(game==="ironveil")assert.equal(p.phase,"lobby");
+    else {
+      assert.equal(snapshot(p,b).room,room);
+      assert.equal(send(p,b,"back"),true);
+    }
+    assert.equal(send(p,a,"ready",{ready:true}),true);
+    assert.equal(send(p,b,"launch"),true);
+    assert.notEqual(p.room,room);
+  }
+});
+
 test("only first-party, rate-limited sockets can address a party, with no ambient credentials", async () => {
   const origin = "https://arcade.botbento.com";
   const code = "a".repeat(32), seat = "b".repeat(32);

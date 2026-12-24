@@ -50,8 +50,8 @@ export function entryView(g,status,embedded) {
 export function panelView(p,screen,embedded,notice) {
   const host = p.you===p.host, current=getGame(p.game);
   if(screen==="games" && host) return heading("Choose a game",btn("close","Back to party","close","round"))+
-    '<p class="pt-hint">Everyone returns to the party to ready up.</p><div class="pt-list">'+
-    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"><img alt="" src="'+image(g)+'" width="64" height="44" loading="lazy"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
+    '<p class="pt-hint">Switch for everyone. Your group stays together.</p><div class="pt-list">'+
+    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
   if (screen==="name") return heading("Party name",btn("close","Cancel","close","round"))+
     '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="off" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
   const here=p.seats.filter(s=>s.online), me=p.seats.find(s=>s.n===p.you);

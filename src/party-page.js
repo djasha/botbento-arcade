@@ -30,13 +30,21 @@ export function openParty(firstGame, code, lantern) {
     render();
     transient=setTimeout(()=>{note="";render()},4000);
   }
+  let previousBar="";
   function render() {
     const playing = !status && current?.running;
     root.hidden=Boolean(playing && !screen);
     app.inert=!root.hidden;
-    dock.hidden=!playing || !root.hidden;
-    document.body.classList.toggle("pt-playing",!!playing);
-    if (playing) {
+    const inline = chat?.inlineParty;
+    if (inline) {
+      const players = playing && root.hidden ? p.seats.filter(s=>s.online).length : 0;
+      const host = !!players && p.host===p.you;
+      const signature = players + ":" + host;
+      if (previousBar!==signature){previousBar=signature;chat.bar(players,host)}
+    }
+    dock.hidden=inline || !playing || !root.hidden;
+    document.body.classList.toggle("pt-playing",!!playing && !inline);
+    if (playing && !inline) {
       dock.innerHTML='<button data-do="menu">'+icon("users",17)+'Party · '+p.seats.filter(s=>s.online).length+
         '</button><b>'+getGame(p.game).title+'</b><button data-do="'+(p.host===p.you?"pick":"invite")+'">'+
         (p.host===p.you ? icon("grid",16)+"Switch game" : icon("share",16)+"Invite")+'</button>';
@@ -44,7 +52,7 @@ export function openParty(firstGame, code, lantern) {
     if(root.hidden)return;
     const focus=card.contains(document.activeElement)?document.activeElement.dataset.do:"";
     const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,activeHost,note);
-    card.innerHTML=playing?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view;
+    card.innerHTML=playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view;
     if(focus)card.querySelector('[data-do="'+focus+'"]')?.focus({preventScroll:true});
   }
   function unload() {
@@ -113,6 +121,10 @@ export function openParty(firstGame, code, lantern) {
     if (!previous || previous.game!==p.game) chat?.party(p.game);
     const here=p.seats.find(s=>s.n===p.you);
     if(!here.inRound)unload();
+    else if(!current && p.phase==="playing" && !["blockzero","lantern"].includes(p.game)){
+      connection.send("standby");
+      note="You’re back in the party. Ready for the next round.";
+    }
     else if(!current)void load(p.round);
     if(current?.loaded && p.phase==="loading" && !here.loaded)connection.send("loaded");
     if(current && p.phase==="playing" && p.room){
@@ -210,6 +222,13 @@ export function openParty(firstGame, code, lantern) {
       render();
     }
   },{capture:true,signal});
+  chat?.controls(action=>{
+    if(!current?.running || status || !root.hidden) return;
+    document.exitPointerLock?.();
+    if(action==="invite") {if(p.seats.length<4)chat.party(p.game,code);else{screen="menu";render()}return}
+    screen=action==="pick" && p.host===p.you?"games":"menu";
+    render();
+  });
   chat?.listen(active=>{
     activeHost=active;
     if(active&&!connection&&base)join();
