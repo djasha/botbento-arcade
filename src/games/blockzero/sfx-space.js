@@ -29,6 +29,8 @@ ENVIRONMENTS.chromehelix = { bed: "skyline",
   outdoors: { ...ENVIRONMENTS.skydeck.outdoors, pre: 38, diffuse: .11, taps: [[108,.6,6100],[204,.55,4700],[385,.37,3100]] },
   indoors: { ...ENVIRONMENTS.depot.indoors, from: 8900, to: 1400, pre: 11, taps: [[32,.82,9400],[61,.68,7400],[99,.51,6100],[174,.28,4600]] } };
 ENVIRONMENTS.neorebirth = { ...ENVIRONMENTS.neonquay, indoors: ENVIRONMENTS.chromehelix.indoors };
+ENVIRONMENTS.froststation = { ...ENVIRONMENTS.skydeck, indoors: ENVIRONMENTS.depot.indoors };
+ENVIRONMENTS.citadelruins = { ...ENVIRONMENTS.testsite, indoors: ENVIRONMENTS.spiredistrict.indoors };
 const smooth = hz => rate => 1 - Math.exp(-TAU * hz / rate);
 
 /** A stereo impulse response at the context's own rate, as a ConvolverNode needs. */

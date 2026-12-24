@@ -2,9 +2,8 @@
 // from public/blockzero/maps/<id>/. Register at import time or at runtime:
 //   registerMap({ id: "depot", manifest })          bundled manifest
 //   registerMap({ id: "depot", name: "Bento Depot" }) fetched on first use
-import testsite from "../../../../public/blockzero/maps/testsite/manifest.json" with { type: "json" };
 import { mapSize } from "./catalog.js";
-import { extraMaps } from "./extra-maps.js";
+import { extraMaps, testsite } from "./extra-maps.js";
 import { MAT, createCollision, toCollider, playableSpawns } from "../collision.js";
 import { buildNav } from "../nav.js";
 
@@ -19,6 +18,7 @@ export function normalizeManifest(raw) {
   const size = raw.size ?? [66, 36], [w, d] = size;
   const spawn = list => (list ?? []).map(s => { const v = vec(s, [0, 0, 0, 0]); return [v[0], v[1], v[2], v[3] ?? 0]; });
   const spawns = { alpha: spawn(raw.spawns?.alpha), bravo: spawn(raw.spawns?.bravo), ffa: spawn(raw.spawns?.ffa) };
+  for (const mode of ["br", "resurgence"]) if (raw.spawns?.[mode]) spawns[mode] = spawn(raw.spawns[mode]);
   if (!spawns.ffa.length) spawns.ffa = [...spawns.alpha, ...spawns.bravo];
   if (!spawns.alpha.length || !spawns.bravo.length) throw new TypeError("Map " + raw.id + " needs alpha and bravo spawns");
   return {
