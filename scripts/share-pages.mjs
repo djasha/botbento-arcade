@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { titles as collection, featured } from "../src/catalog.js";
-import { brand, coverSet, heroSizes } from "../src/brand.js";
-import { artOf, gamePage, homePage } from "../src/views.js";
+import { avifSet, brand, heroSizes, poster } from "../src/brand.js";
+import { gamePage, homePage, notFoundPage, pageSizes } from "../src/views.js";
 import { shots } from "../src/shots.js";
 import { added, notes } from "../src/notes.js";
 import { ACHIEVEMENTS } from "../src/games/blockzero/awards.js";
@@ -29,6 +29,8 @@ async function preloads(entry, seen = new Set()) {
 }
 const headFor = async script => ['<link rel="stylesheet" data-site href="./assets/' + chunk("site.css") + '">',
   ...[...await preloads(chunk(script))].filter(file => !template.includes(file)).map(file => '<link rel="modulepreload" crossorigin href="./assets/' + file + '">')];
+const styles = ['<link rel="stylesheet" data-site href="./assets/' + chunk("site.css") + '">'];
+const avifOf = id => "./covers/avif/" + id + "-1920.avif";
 const heads = { home: await headFor("home.js"), game: await headFor("game-page.js") };
 const catalog = JSON.parse(await readFile(new URL("releases/catalog.json", directory), "utf8"));
 const studios = catalog.external.map(sanitizeExternal);
@@ -76,14 +78,14 @@ for (const game of [null,...collection]) {
     '<meta name="twitter:card" content="summary_large_image">',
     '<script type="application/ld+json">'+schema+'</script>',
     // The picture people see first. Ask for it before the scripts arrive.
-    ...(game ? [] : ['<link rel="preload" as="image" fetchpriority="high" href="'+esc(artOf(featured))+'" imagesrcset="'+esc(coverSet(featured.id, artOf(featured)))+'" imagesizes="'+esc(heroSizes)+'">', ...heads.home]),
+    ...(game ? [] : ['<link rel="preload" as="image" fetchpriority="high" type="image/avif" href="'+esc(avifOf(featured.id))+'" imagesrcset="'+esc(avifSet(featured.id))+'" imagesizes="'+esc(heroSizes)+'">', ...heads.home]),
   ];
   for(const [key,value] of Object.entries({title,description,image,"image:alt":game?art.assetName+" in "+art.title:"BotBento Arcade, with five of its 3D games"})){
     tags.push('<meta property="og:'+key+'" content="'+esc(value)+'">');
     tags.push('<meta name="twitter:'+key+'" content="'+esc(value)+'">');
   }
   const heading = game?.title || "BotBento Arcade";
-  const intro = '<section class="initial">'+brand+'<h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p>'+
+  const intro = '<section class="initial'+(game?' cover">'+poster(game):'">')+brand+'<h1>'+esc(heading)+'</h1><p>'+esc(description)+'</p>'+
     (game?'<p>'+esc(game.objective)+'</p><a href="./">Back to arcade</a>':'<ul>'+links+'</ul>')+'</section>';
   const html = template.replace("</head>",()=>tags.join("\n")+"\n</head>")
     .replace("<body>", game ? "<body>" : '<body class="site">')
@@ -91,6 +93,11 @@ for (const game of [null,...collection]) {
   await writeFile(new URL(file,directory),html);
   pages.push({ url, priority: game ? "0.8" : "1.0" });
 }
+// For an address that leads nowhere. The Worker and GitHub Pages both serve this file.
+await writeFile(new URL("404.html", directory), template.replace(/<script type="module"[^>]*><\/script>|<link rel="modulepreload"[^>]*>|<noscript>.*?<\/noscript>/gs, "")
+  .replace("<head>", '<head>\n<base href="' + esc(absolute("./")) + '">')
+  .replace("</head>", () => '<title>Page not found · BotBento Arcade</title>\n<meta name="robots" content="noindex">\n' + styles.join("\n") + "\n</head>")
+  .replace("<body>", '<body class="site">').replace('<main id="app"></main>', () => '<main id="app">' + notFoundPage() + "</main>"));
 // Every game also has a page about it: pictures, scores, controls and updates.
 for (const game of collection) {
   const url = absolute("games/" + game.id), title = game.title + " · Screenshots, scores and updates · BotBento Arcade";
@@ -107,7 +114,7 @@ for (const game of collection) {
   const tags = ['<title>'+esc(title)+'</title>','<meta name="description" content="'+esc(game.description)+'">','<link rel="canonical" href="'+esc(url)+'">',
     '<meta property="og:type" content="website">','<meta property="og:site_name" content="BotBento Arcade">','<meta property="og:url" content="'+esc(url)+'">',
     '<meta name="twitter:card" content="summary_large_image">',...social,'<script type="application/ld+json">'+schema+'</script>',
-    '<link rel="preload" as="image" fetchpriority="high" href="'+esc(artOf(game))+'" imagesrcset="'+esc(coverSet(game.id,artOf(game)))+'" imagesizes="(max-width:1560px) 100vw, 1464px">',...heads.game];
+    '<link rel="preload" as="image" fetchpriority="high" type="image/avif" href="'+esc(avifOf(game.id))+'" imagesrcset="'+esc(avifSet(game.id))+'" imagesizes="'+pageSizes+'">',...heads.game];
   await writeFile(new URL("games/"+game.id+".html",directory), template.replace("<head>",'<head>\n<base href="../">')
     .replace("</head>",()=>tags.join("\n")+"\n</head>").replace("<body>",'<body class="site">')
     .replace('<main id="app"></main>',()=>'<main id="app">'+gamePage(game,{awards:game.id==="blockzero"?ACHIEVEMENTS:[]})+'</main>'));
@@ -140,6 +147,7 @@ for (const item of studios) {
 <meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">${schema}</script>
 <style>
 @font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url("./assets/${font}") format("woff2")}
+@view-transition{navigation:auto}
 *{box-sizing:border-box}body{margin:0;background:#0d0e11;color:#f4f3ee;font:17px/1.55 Manrope,Inter,system-ui,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;color-scheme:dark}
 main,nav{margin:auto;max-width:1560px;padding-inline:clamp(16px,3.3vw,48px)}a{color:inherit;text-decoration:none}
 :focus-visible{outline:3px solid #cf0;outline-offset:4px}
@@ -156,7 +164,7 @@ small{font-size:15px;font-weight:600;color:#8f939a}p,li,figcaption{color:#b7bac0
 .row a:first-child{background:#cf0;color:#17181c}
 section{padding-top:clamp(52px,6vw,96px)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px;margin-top:26px}
-figure img{border-radius:24px}figcaption{padding:12px 4px 0;font-size:15px}
+figure img{aspect-ratio:16/9;object-fit:cover;border-radius:24px}figcaption{padding:12px 4px 0;font-size:15px}
 .meta{display:grid;grid-template-columns:1fr 1.6fr;gap:32px;margin-bottom:clamp(40px,5vw,72px)}.meta h2{margin:8px 0 14px}li{margin-bottom:10px}ul{margin:0 0 24px;padding-left:1.15em}li::marker{color:#cf0}
 @media(hover:hover){nav a:hover,footer a:hover{color:#f4f3ee}.row a:hover{background:#32373f}.row a:first-child:hover{background:#d9ff40}}
 @media(max-width:900px){header,.meta{grid-template-columns:minmax(0,1fr)}header{padding:10px;border-radius:22px}header>div{padding:20px 10px 10px}header>img{border-radius:14px}.grid{gap:20px 10px}figure img{border-radius:14px}}

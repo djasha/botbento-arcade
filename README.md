@@ -35,11 +35,11 @@ Choose a thumbnail and press **Play now**. For every game except Lantern Atlas, 
 ### Home and game pages
 
 - **Recent games** has three views. *You* reads the runs and play time kept in this browser. *Everyone* and **High scores** read the public leaderboards. *Friends* shows people you exchanged an invite link with.
-- **Friends** starts when you create or open an invite link. From then on the service keeps a made-up name, your latest runs, best scores and play time for each game, and shows them only to those friends. **Stop sharing** deletes them. No run is sent before you use a link.
+- **Friends** starts when you create or open an invite link. From then on the service keeps a made-up name, your latest runs, best scores and play time for each game, and shows them only to those friends. **Stop sharing** deletes them. No run is sent before you use a link. If you connect your BotBento account later, **Move them** brings the friends you already have into your account.
 - **Achievements** are counted on this device: three medals for each game, plus goals across the Arcade.
 - Each game has its own page at `/games/<id>` with screenshots, controls, medals, a leaderboard and its updates. Press **/** or **⌘K** to find a game.
 
-The pages are printed at build time from `src/views.js`, so they read without scripts. After a release that players will notice, add a line to `src/notes.js`. It feeds **Latest updates** and the game's page. `scripts/screenshots.mjs` takes the pictures from real runs and `scripts/auras.mjs` refreshes the background light after a cover changes.
+The pages are printed at build time from `src/views.js`, so they read without scripts. After a release that players will notice, add a line to `src/notes.js`. It feeds **Latest updates** and the game's page. `scripts/screenshots.mjs` takes the pictures from real runs and after a cover changes `scripts/auras.mjs` refreshes the background light and `scripts/covers.mjs <game>` makes its smaller AVIF copies.
 
 ## Lantern Atlas
 

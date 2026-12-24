@@ -6,6 +6,7 @@ import { points, pretty, seed } from "./catalog.js";
 import { app, icon, iconBtn, reduced, toast, $ } from "./ui.js";
 import { createStage, loadGame } from "./scene.js";
 import { arcadeService } from "./online.js";
+import { backLink } from "./back.js";
 import { choose, createFeed, createPlayback, parse, status, watchUrl } from "./watch-playback.js";
 import { createPvpSpectator } from "./games/ironveil/pvp.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
@@ -22,7 +23,7 @@ export async function watch(edition, watchKey) {
       <img class="poster" src="${g.cover}" alt="">
       <canvas id="world" aria-label="Live view of ${g.title}"></canvas>
       <div class="watch-top">
-        <a class="round" href="./" aria-label="Back to arcade">${icon("back")}</a>
+        <a class="round" id="leave" href="./games/${g.id}" aria-label="Back">${icon("back")}</a>
         <div class="watch-name"><b>${g.title}</b><small><span id="watch-badge">Connecting</span> · ${pretty(difficulty)}<span id="watch-count"></span></small></div>
         <div id="watch-stats" hidden>
           <div><small>Score</small><b></b></div>
@@ -35,6 +36,7 @@ export async function watch(edition, watchKey) {
       <div class="watch-bottom"><div id="watch-players" role="group" aria-label="Choose a player"></div><div id="watch-progress" hidden><i></i></div></div>
     </div>`;
 
+  backLink($("#leave"));
   const root = $(".stage"), canvas = $("#world"), card = $("#watch-card"), stats = $("#watch-stats");
   const fightHud = g.id === "ironveil" ? mountFightHud(root) : null;
   if (g.id === "ironveil") root.dataset.fighter = "1";

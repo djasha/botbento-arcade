@@ -52,15 +52,14 @@ export async function model(id, ctx = {}) {
     <div id="view"><canvas aria-label="3D preview of ${esc(label)}"></canvas>
       <span id="asset-status" role="status">Loading model…</span>
       <div class="viewbuttons">${iconBtn("replay", "Reset camera", "reset-view")}${iconBtn(spin ? "pause" : "play", spin ? "Pause rotation" : "Rotate model", "spin")}</div>
+      <div class="viewbuttons corner">${ctx.onFav ? `<button type="button" id="asset-fav" class="round${isFav ? " saved" : ""}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove from favorites" : "Add to favorites"}">${icon(isFav ? "starFill" : "star", 18)}</button>` : ""}${iconBtn("share", "Share this model", "share-model")}</div>
     </div>
-    <p id="asset-instruction">Drag to turn. Pinch or scroll to zoom. <button type="button" id="save-view" class="button text" hidden>Save view as PNG</button></p>
+    <p id="asset-instruction"><span>Drag to turn. Pinch or scroll to zoom.</span><button type="button" id="save-view" class="button text" hidden>Save view as PNG</button></p>
     <p>${esc(g?.assetDescription ?? "A watertight, editable lens for the next beacon. Change the bore or hole pattern in the Sculta source.")}</p>
     <div class="actions">
       <button type="button" id="asset-studio" class="button bright">${action("sparkles", "Add to Studio")}</button>
       <button type="button" id="asset-project" class="button soft">${action("folder", "Add to Project")}</button>
       <a href="${esc(src)}" class="button soft" download>${action("download", "Save GLB")}</a>
-      ${ctx.onFav ? `<button type="button" id="asset-fav" class="round soft${isFav ? " saved" : ""}" aria-pressed="${isFav}" aria-label="${isFav ? "Remove from favorites" : "Add to favorites"}">${icon(isFav ? "starFill" : "star", 18)}</button>` : ""}
-      ${iconBtn("share", "Share this model", "share-model")}
     </div>
     <div class="actions">
       ${g ? '<button type="button" id="asset-remix" class="button text">' + action("mix", "Remix game") + "</button>" : '<a class="button text" download href="' + esc(src.replace(".glb", ".sculta")) + '">Sculta source</a><a class="button text" download href="' + esc(src.replace(".glb", ".stl")) + '">STL</a>'}
