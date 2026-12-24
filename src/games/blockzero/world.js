@@ -1363,6 +1363,61 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
   return () => { releaseCity?.(); rock.dispose(); buildings.material.dispose(); };
 }
 
+function frostSurface(shader, name) {
+  // The four paired portal lamps and the heat exchanger share
+  // a single analytic falloff on the walls, deck and snow.
+  shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+    vec3 core=cameraPosition-vViewPosition*mat3(viewMatrix);
+    vec2 door=vec2(min(abs(core.x),abs(core.z)),max(abs(core.x),abs(core.z))-10.42);
+    float entry=dot(door*vec2(.67,1.),door*vec2(.67,1.));
+    float pool=2.4*exp(-entry*.16-.42*core.y*core.y);
+    float lens=5.4*exp(-entry*.77-2.2*(core.y-3.84)*(core.y-3.84));
+    float heat=(1.-smoothstep(1.,9.2,length(core.xz)))*(1.-smoothstep(5.,6.1,core.y));
+    float rim=exp(-3.8*abs(length(core.xz)-2.)-2.1*abs(core.y));
+    outgoingLight+=(diffuseColor.rgb+.019)*vec3(1.,.405,.081)*(2.3*heat+pool+lens+rim*3.);
+    ${name==="visor" ? `
+      vec3 eye=normalize(core-cameraPosition);
+      vec3 plane=normal*mat3(viewMatrix);
+      vec3 reflected=reflect(eye,plane);
+      vec2 uv=vec2(atan(reflected.z,reflected.x)/6.2831853+.5,asin(clamp(reflected.y,0.,1.))*.63662);
+      vec3 sky=textureLod(uSky,uv,1.2).rgb;
+      vec2 fringe=vec2(dot(core.xz,vec2(plane.z,-plane.x)),core.y);
+      float ice=texture2D(uStone,fringe*.37).r*.62+texture2D(uStone,fringe.yx*.87+.31).r*.38;
+      float film=smoothstep(.34,.58,ice)*(.13+.87*(1.-smoothstep(0.,.67,abs(core.y-1.64))));
+      float falloff=pow(max(0.,1.-abs(dot(eye,plane))),3.);
+      outgoingLight=outgoingLight*.34+sky*(.24+.66*falloff)+vec3(.21,.32,.41)*film;
+      outgoingLight+=vec3(.93,.39,.089)*exp(-6.*abs(core.y-3.94));` : ""}
+    ${name==="glow" ? `
+      if (length(core.xz)<1.65) {
+        float band=fract(core.y*8.);
+        outgoingLight*=.37+1.47*smoothstep(.08,.22,band)*(1.-smoothstep(.67,1.,band));
+      }` : ""}
+    #include <opaque_fragment>`);
+  if (name==="visor") shader.fragmentShader="uniform sampler2D uSky,uStone;\n"+shader.fragmentShader;
+  if (name==="slush") shader.fragmentShader="uniform sampler2D uStone;\n"+shader.fragmentShader.replace(
+    "#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+      vec2 snowPoint=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
+      vec3 powder=texture2D(uStone,snowPoint*.159).rgb;
+      float drift=smoothstep(.24,.59,powder.g+.105*sin(snowPoint.x*.51+snowPoint.y*.32));
+      vec2 ruts=abs(abs(snowPoint)-vec2(14.8,17.8));
+      float tracks=min(abs(ruts.x-1.17),abs(ruts.y-1.17));
+      drift*=smoothstep(.1,.42,tracks+powder.r*.18);
+      diffuseColor.rgb=mix(diffuseColor.rgb,powder,drift);
+      roughnessFactor=mix(roughnessFactor,.89,drift);`);
+}
+
+// Light travels down each jet and spreads into the pool below it.
+function fountainSurface(shader) {
+  shader.fragmentShader = "uniform float uWind;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+    vec3 flow=cameraPosition-vViewPosition*mat3(viewMatrix)-vec3(0.,1.02,5.);
+    float radius=length(flow.xz);
+    float ripple=sin(abs(radius-1.93)*37.-uWind*5.+sin(flow.x*15.+flow.z*11.));
+    float stream=sin(flow.y*30.+uWind*12.+flow.x*3.);
+    float shimmer=mix(.16+.14*ripple,.52+.43*stream,smoothstep(.01,.055,flow.y));
+    outgoingLight+=vec3(.43,.72,.85)*shimmer;
+    #include <opaque_fragment>`);
+}
+
 // Vertex shaders move these well away from where their geometry says they are.
 const ROVING = new Set(["foliage","towerTransit","paint","fabric","glow","ocean","sea","far"]);
 /** Nothing in a map moves as an object. Final matrices and measured bounds keep the renderer from working them out again. */
@@ -1388,7 +1443,9 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   const group = new THREE.Group(); group.name = "map"; scene.add(group);
   const live = Boolean(renderer?.getContext), sunDir = new THREE.Vector3(...manifest.sun.dir).normalize(), owned = [];
   const [[x0, , z0], [x1, y1, z1]] = manifest.bounds, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, reach = Math.hypot(x1 - x0, z1 - z0) / 2 + 2;
-  const sun = new THREE.DirectionalLight(new THREE.Color(...manifest.sun.color), manifest.sun.intensity);
+  const polar = manifest.id === "froststation" && !!art;
+  const sun = new THREE.DirectionalLight(polar ? new THREE.Color(.69,.81,1) : new THREE.Color(...manifest.sun.color),
+    polar ? 2.47 : manifest.sun.intensity);
   sun.position.set(cx, 0, cz).addScaledVector(sunDir, 70); sun.target.position.set(cx, 0, cz); group.add(sun, sun.target);
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach * .72, bottom: -reach * .72, near: 8, far: 130 }); sun.shadow.camera.updateProjectionMatrix();
   // Cap small arenas at roughly 45 shadow texels per metre.
@@ -1397,6 +1454,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   scene.fog = new THREE.FogExp2(new THREE.Color(...manifest.haze.color), manifest.id === "depot" ? .0007 : manifest.haze.density);
   // The grade pass reads this for its halo. `open` falls to 0 inside a building.
   const scatter = scene.userData.sunScatter = { dir: sunDir, strength: sunGlow(manifest), open: 1 };
+  if (polar) scene.fog.color.setRGB(.18,.28,.45);
   const dome = skyDome(art?.sky ?? null, sunDir, manifest, art?.sky); group.add(dome);
 
   // Self-contained environments have world-space scenery and a matching sky.
@@ -1485,7 +1543,8 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       stream(()=>art.loadDressing(name), source=>{
         textureQuality(renderer,source);
         // detailLighting hides the original sun when the cascades take over.
-        dressing.push(instanceDressing(group,source,manifest,models,tier==="high" || tier==="ultra",!sun.visible));
+        dressing.push(instanceDressing(group,source,manifest,models,tier==="high" || tier==="ultra",!sun.visible,
+          ["neorebirth","citadelruins","froststation"].includes(manifest.id) && renderer.extensions?.has("WEBGL_multi_draw")));
         if (sun.visible && sun.castShadow) sun.shadow.needsUpdate=true;
       });
     }
@@ -1516,20 +1575,12 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         if (m.normalMap) m.normalScale.setScalar(name === "sand" || name === "asphalt" ? 1.1 : .8);
         if (manifest.night) nightMaterial(m, rig, sunUniforms, art, manifest);
         else {
-          if (manifest.id === "froststation" && name !== "far") {
-            // Warm spill falls off within the octagonal drum.
-            m.userData.after = shader => {
-              shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
-                vec3 core=cameraPosition-vViewPosition*mat3(viewMatrix);
-                float heat=(1.-smoothstep(6.,10.,length(core.xz)))*(1.-smoothstep(5.,6.1,core.y));
-                outgoingLight+=diffuseColor.rgb*heat*vec3(2.5,.59,.12);
-                #include <opaque_fragment>`);
-            };
-          }
+          if (polar && !["far","rock","foliage","sign"].includes(name)) m.userData.after = shader => frostSurface(shader, name);
+          if (manifest.id === "citadelruins" && name === "water") m.userData.after = fountainSurface;
           if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
           if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
           if (name === "foliage") { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
-          if (art.shade && ["sand","road","stone","steel","timber"].includes(name)) {
+          if (art.shade && ["sand","road","stone","steel","timber","slush","bunker","slab","earth","ashlar"].includes(name)) {
             m.userData.uniforms = { ...sunUniforms, uShade:{value:art.shade},
               uTerraces:{value:new THREE.Vector3(...manifest.size,manifest.terrace)} };
           }

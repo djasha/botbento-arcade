@@ -39,7 +39,7 @@ export function pack(path, limit) {
   return { meshes, material, image, scan, nodes: doc.nodes };
 }
 
-export async function captureMaps(t, views, gallery, version, cache) {
+export async function captureMaps(t, views, gallery, version, cache, budgets = {}) {
   const { build } = await import("vite");
   const { chromium } = await import(process.env.BZ_PLAYWRIGHT || "playwright");
   const entry = `
@@ -73,9 +73,14 @@ export async function captureMaps(t, views, gallery, version, cache) {
       if ((id==="neonquay" || id==="chromehelix") &&
           flags.material.uniforms.linen?.value !== art.props.getObjectByName("billboard").material.map)
         throw Error("Missing woven cloth atlas");
+      if (id==="citadelruins" && flags.material.uniforms.linen?.value !== art.props.getObjectByName("cloth").material.map)
+        throw Error("Missing woven cloth on the ramparts");
+      if (["froststation","citadelruins","neorebirth"].includes(id) &&
+          (!art.vehicles?.getObjectByName("rover_body") || !Object.keys(art.dressing).length))
+        throw Error("Missing vehicle or streamed fixtures on "+id);
       if (!art.props.getObjectByName("streetscape")) throw Error("Missing street models");
       if (id==="verdantnexus" && !stage.scene.getObjectByName("Scenery")) throw Error("Missing woodland");
-      window.draw = ({view,card}) => {
+      window.draw = ({view,card,capture}) => {
         theatre.capture();
         theatre.render(.12,{mode:"menu",place(camera){
           camera.position.fromArray(view);
@@ -86,6 +91,8 @@ export async function captureMaps(t, views, gallery, version, cache) {
         theatre.hands.scene.visible=false;
         theatre.post();
         if (gl.getError()!==gl.NO_ERROR) throw Error("WebGL error rendering "+id);
+        const {calls,triangles}=renderer.info.render;
+        if (!capture) return {calls,triangles};
         let preview;
         if (card) {
           const canvas=document.createElement("canvas");
@@ -95,7 +102,7 @@ export async function captureMaps(t, views, gallery, version, cache) {
           ctx.drawImage(renderer.domElement,0,-85,864,486);
           preview=canvas.toDataURL("image/webp",.87);
         }
-        return {frame:renderer.domElement.toDataURL("image/webp",.955),preview};
+        return {calls,triangles,frame:renderer.domElement.toDataURL("image/webp",.955),preview};
       };
       window.release = () => { theatre.dispose(); theatre.post.dispose(); renderer.dispose(); };
       return device;
@@ -109,7 +116,7 @@ export async function captureMaps(t, views, gallery, version, cache) {
   const bundle = new Map(output.map(f => ["/" + f.fileName, f.code ?? f.source]));
   const scratch = homedir() + "/.cache/botbento-scratch/" + cache;
   mkdirSync(scratch, { recursive: true });
-  mkdirSync(gallery, { recursive: true });
+  if (gallery) mkdirSync(gallery, { recursive: true });
   process.env.TMPDIR = scratch;
   const browser = await chromium.launch({
     headless: true, executablePath: process.env.CHROMIUM,
@@ -138,11 +145,16 @@ export async function captureMaps(t, views, gallery, version, cache) {
     t.diagnostic(await page.evaluate(id => window.setup(id), id));
     const decode = url => Buffer.from(url.split(",")[1], "base64");
     for (const [name, view] of Object.entries(shots)) {
-      const card = name === Object.keys(shots)[0];
+      // The first shot supplies the card. A dedicated "card" angle can
+      // accommodate the wider crop. Benchmarks never overwrite map art.
+      const card = name === Object.keys(shots)[0], capture = !!gallery && name !== "benchmark";
       if (card) await page.evaluate(view => { window.draw({view}); }, view);
-      const { frame, preview } = await page.evaluate(args => window.draw(args), { view, card });
+      const { frame, preview, calls, triangles } = await page.evaluate(args => window.draw(args), { view, card, capture });
+      t.diagnostic(id + " " + name + " — " + calls + " draws, " + triangles + " triangles");
       assert.deepEqual(errors, []);
-      writeFileSync(new URL(id + "-" + name + ".webp", gallery), decode(frame));
+      if (budgets[id]) assert.ok(calls > 0 && calls <= budgets[id], id + " " + name + " " + calls + " draws");
+      if (!capture) continue;
+      if (name !== "card") writeFileSync(new URL(id + "-" + name + ".webp", gallery), decode(frame));
       if (preview) writeFileSync(new URL("maps/" + id + "/preview.webp", art), decode(preview));
     }
     await page.evaluate(() => window.release());

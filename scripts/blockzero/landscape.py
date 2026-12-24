@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 import glb
-from night_kit import ROOT, Arena, SIDES, noise
+from night_kit import ROOT, Arena, SIDES
 
 WHITE = (.88,.91,.94)
 SNOW = (.83,.91,1)
@@ -31,64 +31,7 @@ def pack(writer,work,dest):
                     '--quantize-position','16','--quantize-normal','8','--quantize-texcoord','16'],check=True)
 
 
-def material_maps(web,work,name,source,side,kind='rock'):
-    """Stone courses, snow and pavers share a periodic height/roughness field."""
-    rng=np.random.default_rng(347)
-    def read(channel):
-        path=web/'tex'/(source+'_'+channel+'.webp')
-        return np.asarray(Image.open(path).convert('RGB').resize((side,side),Image.Resampling.LANCZOS),float)
-    tex=read('color')
-    normal=read('normal')
-    mono=tex.mean(2)
-    y,x=np.indices(mono.shape)
-    broad=noise(rng,side,6)
-    grit=noise(rng,side,side//2)
-    height=0
-    base=mono-mono.mean()
-    arm=np.stack([238+base*.28,186+base*.6,np.zeros_like(x)],axis=2)
-    if kind in ('stone','pavers'):
-        step=side//(8 if kind=='stone' else 16)
-        u=x+noise(rng,side,48)*1.4+noise(rng,side,11)*1.7
-        v=y+noise(rng,side,42)*1.1
-        course=np.floor(v/step).astype(int)
-        u+=course%2*step
-        block=rng.uniform(-1,1,(side//step,side//(step*2)))[course%(side//step),np.floor(u/(step*2)).astype(int)%(side//(step*2))]
-        edge=np.minimum(abs(v%step-step/2)*-1+step/2,step-abs(u%(step*2)-step))
-        seam=np.clip(edge/2.85,0,1)
-        height=seam*.86+.2*block+.08*grit
-        tex=(202+block*18+grit*5+base*(.27 if kind=="stone" else .56)+broad*7+seam*38-32)[:,:,None]*[1,.99,.96]
-        normal=128+(normal-128)*.29
-        arm[:,:,0]=154+seam*96
-        arm[:,:,1]+=block*28
-    elif kind=='snow':
-        wind=noise(rng,side,12)
-        grooves=np.sin(tau*(y*21/side+x*6/side)+wind*.8+1.8*broad)
-        height=grit*.082+grooves*.27+broad+wind*.62
-        tex=(224+grit*5+base*.29+grooves*5+broad*9+wind*4)[:,:,None]*[.96,.98,1]
-        normal=128+(normal-128)*.19
-        arm[:,:,1]=178+wind*24+grit*26
-    elif kind=='alloy':
-        seam=np.minimum(x%(side//4),y%(side//2))
-        dist=np.hypot(abs((x+side/8)%(side//4)-side/8)-7,abs((y+side/4)%(side//2)-side/4)-7)
-        height=(seam<2)*-.65-(dist<2.2)*.62
-        tex=(222+grit*4+base*.45+height*154+(seam==2)*24)[:,:,None]*[1,1,1]
-        arm[:,:,1]=112+grit*6+broad*20
-        arm[:,:,2]=99
-        normal=128+(normal-128)*.18
-    else:
-        tex=(191+base*1.25+broad*8)[:,:,None]*[1,1,1]
-    if isinstance(height,np.ndarray):
-        normal[:,:,:2]+=np.stack([(np.roll(height,1,i)-np.roll(height,-1,i))*72 for i in [1,0]],axis=2)
-        normal[:,:,2]=242
-    paths=[]
-    for suffix,pixels,q in [('color',tex,77),('normal',normal,61),('arm',arm,49)]:
-        path=work/(name+'-'+suffix+'.webp')
-        Image.fromarray(np.clip(pixels,0,255).astype('uint8')).save(path,quality=q)
-        paths.append(str(path))
-    return paths
-
-
-def sky(web,folder,source,sun,frozen=False):
+def sky(web,folder,source,sun):
     # Only the upper hemisphere is sampled. Keep the real sky sun aligned
     # with the shadow camera, including at the equirectangular wrap.
     im=Image.open(web/('sky_'+source+'.webp')).convert('RGB')
@@ -96,51 +39,28 @@ def sky(web,folder,source,sun,frozen=False):
     _,sx=np.unravel_index(cv2.GaussianBlur(a.mean(2),(0,0),5).argmax(),a.shape[:2])
     target=int((np.arctan2(sun[2],sun[0])/tau+.5)*2048)
     a=np.roll(a,target-sx,axis=1)
-    if frozen:
-        # Folded curtains crossing the polar sky. Long streaks are tied to
-        # longitude, with the bright lower curtain behind the mountain range.
-        rng=np.random.default_rng(701)
-        t=np.linspace(0,tau,2048,endpoint=False)[None,:]
-        h=np.linspace(1,0,512)[:,None]
-        base=np.array([15,26,67])+np.exp(-h*3.7)[:,:,None]*[125,140,153]
-        col=base+(a-a.mean(axis=1,keepdims=True))*.16
-        col+=np.exp(-((h-.13)*9)**2)[:,:,None]*[62,22,15]
-        for k in range(2):
-            edge=.22+.15*k+.061*np.sin(4*t+2*k)+.029*np.cos(9*t)+.012*np.sin(t*18+4*k)
-            streak=sum((np.sin(t*j+rng.uniform(0,tau))*.056) for j in range(55,214,7))
-            glow=np.exp(-abs(h-edge)*np.where(h>edge,10,55))*(.63+streak+.23*np.cos(t*7))
-            col+=glow[:,:,None]*([14,146,99] if not k else [75,52,131])
-        col+=(rng.random((512,2048))>.998)[:,:,None]*rng.uniform(50,137,(512,2048,1))
-        a=col
-    else:
-        # Keep the cloud bank above the ridgeline and remove the photographed
-        # foreground. A continuous cap hides any buildings below the skyline.
-        stop={'goegap':404,'riverside':440,'rooftops':360,'kiara':433}[source]
-        a=cv2.resize(a[:stop],(2048,512))
-        # Existing CC0 upper cloud strips are blended once here instead of
-        # requiring a second texture request in the middle of a round.
-        strip={'goegap':'testsite','kiara':'testsite','riverside':'depot','rooftops':'skydeck'}[source]
-        sky_map=Image.open(ROOT/'tex'/(strip+'-clouds.webp')).convert('RGB')
-        cut=.49 if source=='rooftops' else .82
-        cloud=np.asarray(sky_map.crop((0,0,sky_map.width,int(sky_map.height*cut))).resize((2048,512)),float)
-        opacity=.59 if source in ('goegap','rooftops','riverside') else .37
-        a=a*(1-opacity)+cloud*opacity
-        if source in ('goegap','kiara'):
-            haze=np.linspace(0,1,512)[:,None,None]**3
-            a=a*[1.06,1.15,1.05]+haze*[96,71,39]
+    # Keep the cloud bank above the ridgeline and remove the photographed
+    # foreground. A continuous cap hides any buildings below the skyline.
+    stop={'goegap':404,'riverside':440,'rooftops':360,'kiara':433}[source]
+    a=cv2.resize(a[:stop],(2048,512))
+    # Existing CC0 upper cloud strips are blended once here instead of
+    # requiring a second texture request in the middle of a round.
+    strip={'goegap':'testsite','kiara':'testsite','riverside':'depot','rooftops':'skydeck'}[source]
+    sky_map=Image.open(ROOT/'tex'/(strip+'-clouds.webp')).convert('RGB')
+    cut=.49 if source=='rooftops' else .82
+    cloud=np.asarray(sky_map.crop((0,0,sky_map.width,int(sky_map.height*cut))).resize((2048,512)),float)
+    opacity=.59 if source in ('goegap','rooftops','riverside') else .37
+    a=a*(1-opacity)+cloud*opacity
+    if source in ('goegap','kiara'):
+        haze=np.linspace(0,1,512)[:,None,None]**3
+        a=a*[1.06,1.15,1.05]+haze*[96,71,39]
     Image.fromarray(np.clip(a,0,255).astype('uint8')).save(folder/'sky.webp',quality=91)
-    if folder.name in ('froststation','citadelruins'):
-        top=cv2.resize((np.clip(a,0,255)/255)**2.2,(256,64),interpolation=cv2.INTER_AREA)
-        probe=top*(1.17 if frozen else .76)+([.24,.32,.5] if frozen else [.17,.16,.11])
-        below=np.array([.32,.39,.52] if frozen else [.35,.27,.21])
-        probe=np.vstack([probe,np.broadcast_to(below,probe.shape)])
-        cv2.imwrite(str(folder/'probe.hdr'),probe[:,:,::-1].astype('f'))
 
 
-def ridge(writer,key,material,layer,frozen=False,legacy=False):
+def ridge(writer,key,material,layer,frozen=False,legacy=False,samples=(352,448,416)):
     """Continuous ridgelines. Sloping spurs branch into scree at lower elevations."""
     rng=np.random.default_rng(1834+layer+frozen*47)
-    n=[352,448,416][layer]
+    n=samples[layer]
     t=np.arange(n)/n
     def wave(count):
         a=rng.uniform(-1,1,count)
@@ -196,7 +116,7 @@ def ridge(writer,key,material,layer,frozen=False,legacy=False):
 
 
 class Landscape(Arena):
-    def __init__(self,web,work,name,title,size,blurb,sun,haze):
+    def __init__(self,work,name,title,size,blurb,sun,haze):
         self.work=work/name
         self.work.mkdir(exist_ok=True,parents=True)
         self.folder=ROOT/'maps'/name
@@ -213,23 +133,6 @@ class Landscape(Arena):
             bounds=[[-w//2,0,-d//2],[w//2,18,d//2]],preview='preview.webp',
             ring=dict(center=[0,0],radius=hypot(w,d)/2),hardpoints=[],zones=[],indoor=[],colliders=[],
             files=dict(world='world.glb',shade='shade.webp',hdr='probe.hdr',sky='sky.webp',navmesh='navmesh.json'))
-        self.material('trim',rough=.44,metal=.21)
-        self.material('glow')
-        def surf(name,source,side,kind,prop=False):
-            self.material(name,*material_maps(web,self.work,name,source,side,kind),prop=prop)
-        if self.frozen:
-            surf('sand','ground093c',640,'snow')
-            surf('steel','brushed_concrete',512,'alloy')
-            self.material('visor',rough=.13,metal=.65)
-        else:
-            surf('road','sandstone_cracks',512,'pavers')
-            surf('stone','marble_cliff_03',512,'stone')
-            self.material('timber',rough=.84)
-        surf('rock','rock_face_03' if self.frozen else 'sandstone_cracks',512,'rock',True)
-        sky(web,self.folder,'drakensberg' if self.frozen else 'kiara',sun['dir'],self.frozen)
-        mat=self.props.material('far',*material_maps(web,self.work,'far','marble_cliff_03',512))
-        for i in range(3):
-            ridge(self.props,'ridge'+str(i),mat,i,self.frozen)
 
     def box(self,x,y,z,w,h,d,color=IRON,key='trim',solid=False):
         # A shutter slat or narrow cornice needs only the two largest faces.
@@ -270,7 +173,7 @@ class Landscape(Arena):
     def terrain(self):
         w,d=self.size
         c,key,mat=(SNOW,'sand',5) if self.frozen else (LIME,'road',0)
-        self.block(0,-.4,0,w,.4,d,c,key,mat)
+        self.block(0,-.4,0,w,.4,d,WHITE if self.frozen else c,'slush' if self.frozen else key,mat)
         for i in range(4):
             with self.frame(0,0,0,i*pi/2):
                 length,depth=(w,d) if i%2==0 else (d,w)
@@ -343,17 +246,24 @@ class Landscape(Arena):
             if isinstance(v,float):
                 return round(v) if abs(round(v)-v)<.00001 else round(v,4)
             return v
+        if not layout_only:
+            # A normal art rebuild must never rewrite the gameplay files.
+            published=json.loads((self.folder/'manifest.json').read_text())
+            for key,value in clean(self.manifest).items():
+                assert value==published[key], (self.folder.name,key)
+            return
         path=self.work/'layout.json'
         path.write_text(json.dumps(clean(self.manifest)))
         subprocess.run(['node',Path(__file__).with_name('highlands.mjs'),path],check=True)
-        if layout_only:
-            return
+
+    def write_art(self):
         self.contacts()
         for k,(writer,mat) in self.mat.items():
             v,n,f,t,c=self.geometry[k]
             if not f:
                 continue
             assert np.isfinite(n).all(),k
-            writer.mesh(k,v,n,f,[mat]*len(f),uv=None if k in ['trim','glow','visor','timber'] else t,color=c)
+            mapped='baseColorTexture' in writer.j['materials'][mat]['pbrMetallicRoughness']
+            writer.mesh(k,v,n,f,[mat]*len(f),uv=t if mapped else None,color=c)
         pack(self.world,self.work,self.folder/'world.glb')
         pack(self.props,self.work,ROOT/'tex'/(self.folder.name+'.glb'))
