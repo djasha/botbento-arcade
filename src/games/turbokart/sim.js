@@ -8,6 +8,17 @@ const delay = (k, key) => {
   if (k[key] > 0) k[key]--;
 };
 const score = (k) => Math.floor(k.best) + (k.done ? (9 - k.rank) * 250 : 0);
+const TURBO = [0, 38, 75, 123];
+const TIMERS = ["spin", "boost", "magnet", "shield", "wall", "roulette", "hop", "grace"];
+
+// The pack chases or waits for the leading human. A rival within the slack
+// drives at its own pace. Values are metres and metres per second.
+//          pace  slack behind / ahead  chase per metre / most  ease per metre / most
+const BANDS = {
+  relaxed: [0.24, 30, 4, 0.13, 13, 0.42, 14],
+  standard: [0.62, 9, 9, 0.24, 16, 0.3, 9],
+  expert: [0.95, 2, 24, 0.34, 18.5, 0.16, 5],
+};
 
 function kart(id) {
   const d = -3 - 4.8 * (id >> 1),
@@ -36,6 +47,9 @@ function kart(id) {
     item: -1,
     roulette: 0,
     wall: 0,
+    hop: 0,
+    grace: 0,
+    air: false,
     alt: false,
     action: false,
     lap: 1,
@@ -54,7 +68,7 @@ function pickup(s, k, d) {
       s.rng = (Math.imul(s.rng, 1664525) + 1013904223) >>> 0;
       k.item = (s.rng >>> 8) % (s.coop && k.id < 2 ? 6 : 5);
       k.roulette = 18;
-      s.event(k, "coin");
+      s.event(k, "coin", k.item);
     }
   }
   for (const pad of track.pads) if (crossed(pad) && Math.abs(k.x - pad.x) < 2.45 && k.h < 1) boost(s, k, 65);
@@ -62,8 +76,9 @@ function pickup(s, k, d) {
     if (crossed(r) && (r.big || Math.abs(k.x - r.x) < 3.4) && k.h < 1) {
       k.vy = r.big ? 17 : 11;
       k.h = 1.05;
+      k.air = true;
       boost(s, k, r.big ? 92 : 45);
-      s.event(k, "jump");
+      s.event(k, "jump", k.vy);
     }
 }
 
@@ -74,14 +89,14 @@ function drive(s, k, input) {
     k.prevX = k.x;
     return;
   }
-  if (![k.d, k.h, k.x, k.speed, k.vx, k.vy, k.steer].every(Number.isFinite) || k.h < -2 || Math.abs(k.x) > EDGE + 5) {
+  if (!Number.isFinite(k.d + k.h + k.x + k.speed + k.vx + k.vy + k.steer) || k.h < -2 || Math.abs(k.x) > EDGE + 5) {
     const { id, best, respawns, lap } = k;
     Object.assign(k, kart(id), { best, d: best, x: 0, respawns: respawns + 1, lap, shield: 90 });
   }
   k.prevD = k.d;
   k.prevX = k.x;
   k.prevH = k.h;
-  for (const key of ["spin", "boost", "magnet", "shield", "wall", "roulette"]) delay(k, key);
+  for (const key of TIMERS) delay(k, key);
   const d = wrap(k.d, s.track.length),
     turn = s.track.turn(d);
   const steer = axis(input.x),
@@ -91,26 +106,31 @@ function drive(s, k, input) {
   if ((input.pressed || (input.action && !k.action)) && !k.spin && k.item >= 0) useItem(s, k);
   k.action = !!input.action;
   k.steer += (steer - k.steer) * 0.18;
-  if (hop && !k.spin && k.h === 0) {
+  // A press just before touchdown still counts.
+  if (hop) k.hop = 7;
+  if (k.hop && !k.spin && k.h === 0) {
+    k.hop = 0;
     k.vy = 5.4;
-    s.event(k, "jump");
+    s.event(k, "hop");
   }
   if (k.alt && k.speed > 9 && !k.spin) {
     if (!k.drift && Math.abs(steer) > 0.22) k.drift = Math.sign(steer);
     if (k.drift && Math.abs(steer) > 0.12) {
       const before = tier(k.charge);
       k.charge = Math.min(120, k.charge + 1);
-      if (before !== tier(k.charge)) s.event(k, "chime");
+      if (before !== tier(k.charge)) s.event(k, "chime", tier(k.charge));
     }
   } else {
-    if (!k.alt && tier(k.charge)) boost(s, k, [0, 38, 75, 123][tier(k.charge)]);
+    if (!k.alt && tier(k.charge)) boost(s, k, TURBO[tier(k.charge)]);
     k.drift = k.charge = 0;
   }
   const human = k.id === 0 || (k.id === 1 && !s.solo);
   const throttle = y < 0 ? -9 : 24 + 11 * (s.auto && human ? 1 : y);
   let target = k.spin ? 8 : y < 0 ? throttle : k.boost ? 50 : throttle;
+  if (!human && !k.spin && y >= 0) target += k.boost ? s.chase(k) * 0.4 : s.chase(k);
   if (k.magnet && y >= 0) {
-    const lead = s.karts.filter((a) => !a.done && a.d > k.d && a.d - k.d < 65).sort((a, b) => a.d - b.d)[0];
+    let lead = null;
+    for (const a of s.karts) if (!a.done && a.d > k.d && a.d - k.d < 65 && (!lead || a.d < lead.d)) lead = a;
     if (lead) {
       k.vx += (lead.x - k.x) * 0.065;
       target += 9;
@@ -123,19 +143,25 @@ function drive(s, k, input) {
   k.vx += ((k.spin ? 0 : slip * 13 * grip) - force - k.vx) * (k.drift ? 0.095 : 0.16);
   k.x += k.vx / 60;
   if (Math.abs(k.x) > EDGE) {
-    k.x = Math.sign(k.x) * EDGE;
-    k.vx = -Math.sign(k.x) * 5;
-    if (!k.wall && k.speed > 10) {
-      k.speed *= 0.76;
-      k.wall = 40;
-      s.event(k, "hit");
+    // Glance off the rail. Only the first touch costs real speed, and a kart
+    // that keeps leaning on it slides along instead of catching.
+    const side = Math.sign(k.x),
+      impact = Math.max(0, k.vx * side);
+    k.x = side * EDGE;
+    k.vx = -side * Math.min(4.4, 1.2 + impact * 0.3);
+    if (k.speed > 18) {
+      k.speed = Math.max(18, k.speed * (k.wall ? 0.997 : 1 - Math.min(0.12, 0.02 + impact * 0.008)));
+      if (!k.wall) s.event(k, "wall", impact);
     }
+    k.wall = 24;
   }
-  k.vy -= 24 / 60;
+  // Ramps hang for a moment at the top. Hops stay crisp.
+  k.vy -= (k.air && Math.abs(k.vy) < 4 ? 15 : 24) / 60;
   k.h += k.vy / 60;
   if (k.h <= 0) {
-    if (k.vy < -7) s.event(k, "land");
+    if (k.vy < -2) s.event(k, k.vy < -7 ? "land" : "touch", -k.vy);
     k.h = k.vy = 0;
+    k.air = false;
   }
   const cave = s.track.cave;
   const shortcut = cave && d > cave[0] && d < cave[1] && k.x > 3;
@@ -145,12 +171,13 @@ function drive(s, k, input) {
   if (k.d >= s.goal) {
     k.d = k.best = s.goal;
     k.done = s.tick;
-    k.boost = k.spin = k.charge = k.drift = k.h = k.vy = 0;
+    k.boost = k.spin = k.charge = k.drift = k.h = k.vy = k.shield = k.magnet = 0;
     k.speed = 0;
-    s.event(k, "win");
+    k.air = false;
+    s.event(k, "finish");
   } else if (k.d >= k.lap * s.track.length) {
     k.lap++;
-    s.event(k, "win");
+    s.event(k, k.lap === LAPS ? "final" : "lap", k.lap);
   }
 }
 
@@ -190,14 +217,15 @@ function contact(s) {
     s.link = 0;
     boost(s, a, 73);
     boost(s, b, 73);
+    s.event(a, "sync");
+    s.event(b, "sync");
   }
 }
 
 export function createRace({ seed = 721, options = {}, finish = () => {}, event = () => {} } = {}) {
   const track = createTrack(options.stageId ?? options.stage ?? options.environment);
   const solo = (options.coopMode ?? options.mode ?? "solo") === "solo";
-  const easy = options.difficulty === "relaxed",
-    expert = options.difficulty === "expert";
+  const easy = options.difficulty === "relaxed";
   const s = {
     track,
     solo,
@@ -206,7 +234,33 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
     easy,
     auto: options.autoAccelerate ?? easy,
     event,
+    chase,
   };
+  const [pace, behind, ahead, gain, most, ease, least] = BANDS[options.difficulty] ?? BANDS.standard;
+  const order = [],
+    policies = Array.from({ length: 8 }, () => ({}));
+  let front = 0;
+  // Target speed adjustment for a kart without a driver.
+  function chase(k) {
+    const gap = front - k.d;
+    if (k.id === 0) return 0;
+    // The team pilot stays within drafting range of the player.
+    if (k.id === 1 && s.coop) return clamp((gap - 9) * 0.3, -8, 16);
+    const slack = behind + (k.id - 2) * 3.2;
+    return gap > slack ? Math.min(most, (gap - slack) * gain) : gap < -ahead ? Math.max(-least, (gap + ahead) * ease) : 0;
+  }
+  // Finishers by time, then distance, then seat.
+  const before = (a, b) => (a.done || Infinity) - (b.done || Infinity) || b.d - a.d || a.id - b.id;
+  function standings() {
+    // Two unfinished karts give Infinity - Infinity, which is NaN and falls through.
+    for (let i = 1; i < 8; i++) {
+      const k = order[i];
+      let j = i;
+      for (; j > 0 && before(k, order[j - 1]) < 0; j--) order[j] = order[j - 1];
+      order[j] = k;
+    }
+    for (let i = 0; i < 8; i++) order[i].rank = i + 1;
+  }
   function reset() {
     Object.assign(s, {
       karts: Array.from({ length: 8 }, (_, i) => kart(i)),
@@ -221,6 +275,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
       stars: 0,
       ended: false,
     });
+    for (let i = 0; i < 8; i++) order[i] = s.karts[i];
   }
   reset();
   function botPolicy(id) {
@@ -232,22 +287,29 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
     const alt = Math.abs(t) > 0.42 && k.speed > 17 && k.charge < 82;
     const y = partner
       ? clamp(0.93 + (s.karts[0].d - k.d - 6) * 0.014, 0, 1)
-      : clamp((easy ? 0.28 : expert ? 0.95 : 0.71) + (id % 4) * 0.045, 0, 1);
-    const action = k.item >= 0 && (s.tick + id * 17) % 53 === 0;
-    return { x, y, alt, action, pressed: action, altPressed: alt && !k.alt };
+      : clamp(pace + (id % 4) * 0.045, 0, 1);
+    // A window rather than one tick, so a quick driver gets items away sooner.
+    const action = k.item >= 0 && !k.roulette && (s.tick + id * 17) % 53 < 20;
+    // Borrowed until this seat is asked again, like the shell's input samples.
+    const out = policies[id];
+    out.x = x;
+    out.y = y;
+    out.alt = alt;
+    out.action = out.pressed = action;
+    out.altPressed = alt && !k.alt;
+    return out;
   }
   function step(a = {}, b = {}) {
     if (s.ended) return;
     s.tick++;
+    front = solo ? s.karts[0].d : Math.max(s.karts[0].d, s.karts[1].d);
     for (const k of s.karts) {
       const input = k.id === 0 ? a : k.id === 1 && !solo ? b : null;
       drive(s, k, input ?? botPolicy(k.id));
     }
     hazards(s);
     contact(s);
-    [...s.karts]
-      .sort((a, b) => (a.done || Infinity) - (b.done || Infinity) || b.d - a.d || a.id - b.id)
-      .forEach((k, i) => (k.rank = i + 1));
+    standings();
     const [p, q] = s.karts;
     s.score = s.coop ? score(p) + score(q) + 100 * s.syncs : solo ? score(p) : Math.max(score(p), score(q));
     if ((p.done && (q.done || (solo && !s.coop))) || s.tick >= (solo ? 14400 : 18000)) {
@@ -256,7 +318,11 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
       s.stars = !s.coop || !p.done || !q.done ? 0 : total <= 4 ? 3 : total <= 7 ? 2 : total <= 11 ? 1 : 0;
       const title = s.coop
         ? ["Team Cup", "Bronze Team Cup", "Silver Team Cup", "Gold Team Cup"][s.stars]
-        : (p.rank < q.rank ? "P1" : "P2") + " wins!";
+        : solo
+          ? p.rank === 1
+            ? "Race won!"
+            : ordinal(p.rank) + " place"
+          : (p.rank < q.rank ? "P1" : "P2") + " wins!";
       finish({
         score: s.score,
         title,
@@ -271,7 +337,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
     }
   }
   function inspect() {
-    const { track, event, ...data } = s;
+    const { track, event, chase, ...data } = s;
     return structuredClone({ ...data, stageId: track.id, length: track.length });
   }
   function status() {

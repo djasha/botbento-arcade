@@ -2,7 +2,7 @@ export const meta = {
   title: "Turbo Bento Kart",
   creator: "Arcade Studio",
   accent: "#ff5e3a",
-  models: ["GPT-6.3 Astra"],
+  models: ["GPT-6.3 Astra", "Claude Opus 5.6"],
   tools: ["Codex", "T3 Code", "BotBento", "Blender"],
   tagline: "Drift together. Fly past the pack.",
   description:
@@ -16,10 +16,11 @@ export const meta = {
   alt: "Drift",
   throttle: "both",
   controls: [
-    { keys: "A D / ← →", label: "Steer with keys or left stick" },
-    { keys: "W S / ↑ ↓", label: "Throttle and reverse · RT and LT on pad" },
-    { keys: "Space / F / N", label: "Use item · A on pad" },
-    { keys: "Shift / G / M", label: "Hop and hold a turn to drift · B on pad. Release for turbo" },
+    { keys: "WASD / Arrows · Left stick", label: "Steer, accelerate and brake. RT and LT also work as pedals." },
+    { keys: "Space / F / N · A", label: "Use your item." },
+    { keys: "Shift / G / M · B", label: "Hop, then hold it through a turn to drift. Let go on blue, orange or rainbow sparks for turbo." },
+    { keys: "2P keyboard", label: "P1 uses WASD + F/G. P2 uses arrows + N/M." },
+    { keys: "Touch", label: "Steer with the stick, hold the arrows for the pedals, and use the Item and Drift buttons." },
   ],
   objective:
     "Finish three laps. In Team Cup, draft your partner and pass close for a shared boost. Relaxed gives full auto-throttle.",

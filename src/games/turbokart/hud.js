@@ -1,131 +1,515 @@
 import * as T from "three";
 import { ITEMS } from "./items.js";
 import { tier, ordinal } from "./sim.js";
-import { wrap } from "./tracks.js";
+import { LAPS } from "./tracks.js";
 
-export function createHud(track) {
+// Every label is painted into one texture when the race loads. A frame then
+// only moves quads, so neither view ever uploads a canvas while you drive.
+const SIZE = 1024,
+  QUADS = 64;
+const INK = "#141630",
+  WHITE = "#fffbe9",
+  YELLOW = "#ffe050",
+  MINT = "#5affce";
+const FONT = "italic 900 ",
+  FAMILY = "px system-ui, sans-serif";
+
+// Item pictures in a 100 unit square.
+const pictures = [
+  // Turbo Bento: a boxed lunch with a flame behind it.
+  (c) => {
+    blob(c, "#ff5a36", [6, 50, 30, 22, 44, 34, 40, 46, 44, 66, 30, 78, 6, 50]);
+    blob(c, "#ffd23a", [18, 51, 32, 36, 44, 42, 44, 62, 32, 68, 18, 51]);
+    plate(c, 36, 26, 56, 48, 9, "#fff6df");
+    plate(c, 41, 31, 21, 38, 5, "#ff7050");
+    plate(c, 66, 31, 21, 17, 5, "#66d06f");
+    plate(c, 66, 52, 21, 17, 5, "#ffc93a");
+    disc(c, 51.5, 50, 6, "#fff6df");
+  },
+  // Star Shield
+  (c) => {
+    blob(c, "#ffe043", star(50, 53, 44, 20));
+    blob(c, "#fff7bd", star(50, 53, 24, 11));
+  },
+  // Dumpling
+  (c) => {
+    c.beginPath();
+    c.ellipse(50, 60, 40, 29, 0, 0, 7);
+    c.fillStyle = "#fff0dc";
+    c.fill();
+    c.stroke();
+    for (const x of [30, 43, 57, 70]) disc(c, x, 34 + Math.abs(x - 50) * 0.22, 8.5, "#ffd9b0");
+    disc(c, 37, 59, 4.4, INK);
+    disc(c, 63, 59, 4.4, INK);
+    disc(c, 27, 68, 5, "#ff7dbc");
+    disc(c, 73, 68, 5, "#ff7dbc");
+  },
+  // Magnet
+  (c) => {
+    for (const [width, tint] of [
+      [32, INK],
+      [22, "#2fb9f2"],
+    ]) {
+      c.beginPath();
+      c.moveTo(25, 20);
+      c.lineTo(25, 52);
+      c.arc(50, 52, 25, Math.PI, 0, true);
+      c.lineTo(75, 20);
+      c.lineWidth = width;
+      c.lineCap = "butt";
+      c.strokeStyle = tint;
+      c.stroke();
+    }
+    c.fillStyle = "#fff6df";
+    c.fillRect(14, 14, 22, 16);
+    c.fillRect(64, 14, 22, 16);
+  },
+  // Oil-Soy
+  (c) => {
+    c.beginPath();
+    c.ellipse(52, 80, 42, 13, 0, 0, 7);
+    c.fillStyle = "#4d2a7c";
+    c.fill();
+    c.stroke();
+    plate(c, 30, 30, 36, 50, 11, "#8a5be0");
+    plate(c, 39, 12, 18, 20, 5, "#ff5a4a");
+    plate(c, 30, 45, 36, 19, 2, "#fff6df");
+    disc(c, 48, 54.5, 6, "#8a5be0");
+  },
+  // Team Nitro
+  (c) => {
+    blob(c, "#ff7852", [38, 6, 12, 54, 30, 54, 20, 94, 56, 42, 36, 42, 50, 6, 38, 6]);
+    blob(c, "#29e4ff", [72, 6, 46, 54, 64, 54, 54, 94, 92, 42, 71, 42, 84, 6, 72, 6]);
+  },
+];
+function star(x, y, outer, inner) {
+  const points = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2,
+      r = i % 2 ? inner : outer;
+    points.push(x + r * Math.cos(a), y + r * Math.sin(a));
+  }
+  return points;
+}
+function blob(c, tint, points) {
+  c.beginPath();
+  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+  c.closePath();
+  c.fillStyle = tint;
+  c.stroke();
+  c.fill();
+}
+function plate(c, x, y, w, h, r, tint) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fillStyle = tint;
+  c.stroke();
+  c.fill();
+}
+function disc(c, x, y, r, tint) {
+  c.beginPath();
+  c.arc(x, y, r, 0, 7);
+  c.fillStyle = tint;
+  c.fill();
+}
+
+/** The label sheet, shared by both views. */
+export function hudArt(track) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas"),
     c = canvas.getContext("2d");
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.generateMipmaps = false;
-  map.minFilter = T.LinearFilter;
-  const scene = new T.Scene(),
-    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  const quad = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.MeshBasicMaterial({ map, depthTest: false, depthWrite: false, transparent: true }),
-  );
-  scene.add(quad);
-  const path = Array.from({ length: 128 }, (_, i) => track.pose((i / 128) * track.length).p);
-  const ink = "#161830",
-    white = "#fffbe9",
-    yellow = "#ffe050",
-    mint = "#5affce";
-  function box(x, y, w, h, color, r = 13) {
-    c.fillStyle = color;
-    c.beginPath();
-    c.roundRect(x, y, w, h, r);
-    c.fill();
-  }
-  function label(text, x, y, size, color = white, align = "left") {
-    c.font = "italic 900 " + size + "px sans-serif";
-    c.fillStyle = color;
-    c.textAlign = align;
-    c.fillText(text, x, y);
-  }
-  let last = -1,
-    lastAspect = 0;
-  function draw(renderer, s, slot, aspect, split) {
-    if (lastAspect !== aspect || Math.abs(last - s.tick) >= 3 || s.ended || last < 0) {
-      lastAspect = aspect;
-      last = s.tick;
-      const w = Math.max(470, Math.round(580 * aspect)),
-        h = Math.round(w / aspect);
-      const scale = Math.min(1.5, 1024 / w, 1024 / h);
-      if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
-        map.dispose();
-        canvas.width = Math.round(w * scale);
-        canvas.height = Math.round(h * scale);
-      }
-      c.setTransform(scale, 0, 0, scale, 0, 0);
-      c.clearRect(0, 0, w, h);
-      const k = s.karts[slot],
-        color = slot ? "#29e4ff" : "#ff7852",
-        pos = ordinal(k.rank);
-      const top = split ? 19 : 61;
-      box(15, top, 152, 62, "#141630e8");
-      box(20, top + 5, 47, 52, color, 10);
-      label("P" + (slot + 1), 43, top + 38, 20, ink, "center");
-      label(pos, 75, top + 30, 29, yellow);
-      label("/8", 137, top + 29, 16);
-      label("LAP  " + k.lap + " / 3", 77, top + 51, 15);
-      const item = k.roulette && k.item >= 0 ? (k.item + Math.ceil(k.roulette / 3)) % ITEMS.length : k.item;
-      const [name, icon, tint] = ITEMS[item] ?? ["ITEM", "·", "#b3b9d3"];
-      box(w - 150, top, 135, 62, "#141630e8");
-      label(icon, w - 82, top + 31, 31, tint, "center");
-      label(name, w - 82, top + 52, 15, white, "center");
-      if (s.coop) {
-        box(15, top + 67, 152, 24, "#141630e8");
-        box(84, top + 76, 74, 7, "#444669");
-        if (s.link) box(84, top + 76, (74 * s.link) / 100, 7, mint);
-        label("LINK " + s.syncs, 26, top + 84, 13, mint);
-      }
-      const bottom = h - 22;
-      box(w - 165, bottom - 52, 149, 52, "#141630e8");
-      label(Math.round(Math.abs(k.speed) * 3.6), w - 82, bottom - 14, 34, k.boost ? yellow : white, "right");
-      label("KM/H", w - 73, bottom - 15, 15);
-      const stage = tier(k.charge);
-      for (let i = 0; i < 3; i++)
-        box(w - 160 + 48 * i, bottom - 59, 42, 5, stage > i ? ["#29e4ff", "#ff8c38", "#ff72ef"][i] : ink);
-      const caption = k.done
-        ? "FINISH"
-        : s.sync > 108
-          ? "SYNC BOOST"
-          : k.spin
-            ? "SPIN!"
-            : stage
-              ? ["", "MINI", "SUPER", "ULTRA"][stage] + " TURBO"
-              : "";
-      if (caption) {
-        box(w / 2 - 88, top + 103, 176, 35, ink);
-        label(caption, w / 2, top + 128, 19, yellow, "center");
-      }
-      c.save();
-      c.translate(70, bottom - 60);
-      c.lineJoin = "round";
-      c.beginPath();
-      path.forEach((p) => c.lineTo((p.x - 104) * 0.39, p.z * 0.39));
-      c.closePath();
-      c.lineWidth = 10;
-      c.strokeStyle = ink;
-      c.stroke();
-      c.lineWidth = 4;
-      c.strokeStyle = white;
-      c.stroke();
-      for (let i = 7; i >= 0; i--) {
-        const p = path[Math.floor((wrap(s.karts[i].d, track.length) / track.length) * 128)];
-        const r = i === slot ? 8 : i < 2 ? 6 : 3.2;
-        c.fillStyle = i === 0 ? "#ff6947" : i === 1 ? "#1bdaf9" : white;
-        c.beginPath();
-        c.arc((p.x - 104) * 0.39, p.z * 0.39, r, 0, Math.PI * 2);
-        c.lineWidth = 2;
-        c.strokeStyle = ink;
-        c.stroke();
-        c.fill();
-      }
-      c.restore();
-      map.needsUpdate = true;
+  if (!c) return null;
+  canvas.width = canvas.height = SIZE;
+  const cells = {};
+  let x = 2,
+    y = 2,
+    row = 0;
+  // Shelf packing at two texels per HUD unit.
+  function cell(name, w, h, paint, scale = 2) {
+    const W = Math.ceil(w * scale),
+      H = Math.ceil(h * scale);
+    if (x + W + 3 > SIZE) {
+      x = 2;
+      y += row + 3;
+      row = 0;
     }
-    renderer.render(scene, camera);
+    c.save();
+    c.translate(x, y);
+    c.scale(scale, scale);
+    paint(c);
+    c.restore();
+    cells[name] = { u: x / SIZE, v: y / SIZE, du: W / SIZE, dv: H / SIZE, w, h };
+    x += W + 3;
+    row = Math.max(row, H);
   }
+  function word(text, size, outline = 0, name = text + size) {
+    c.font = FONT + size + FAMILY;
+    const pad = 3 + outline,
+      w = c.measureText(text).width + pad * 2 + size * 0.1;
+    cell(name, w, size * 1.24 + outline, () => {
+      c.font = FONT + size + FAMILY;
+      c.textBaseline = "alphabetic";
+      if (outline) {
+        c.lineWidth = outline * 2;
+        c.lineJoin = "round";
+        c.strokeStyle = INK;
+        c.strokeText(text, pad, size * 0.96 + outline / 2);
+      }
+      c.fillStyle = "#fff";
+      c.fillText(text, pad, size * 0.96 + outline / 2);
+    });
+  }
+  const area = 104;
+  const path = Array.from({ length: 160 }, (_, i) => track.pose((i / 160) * track.length).p);
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const p of path) {
+    left = Math.min(left, p.x);
+    right = Math.max(right, p.x);
+    top = Math.min(top, p.z);
+    bottom = Math.max(bottom, p.z);
+  }
+  const zoom = (area - 20) / Math.max(right - left, bottom - top);
+  const map = { cx: (left + right) / 2, cz: (top + bottom) / 2, zoom };
+  cell("map", area, area, () => {
+    c.lineJoin = "round";
+    c.beginPath();
+    for (const p of path) c.lineTo(area / 2 + (p.x - map.cx) * zoom, area / 2 + (p.z - map.cz) * zoom);
+    c.closePath();
+    for (const [width, tint] of [
+      [11, INK],
+      [5, WHITE],
+    ]) {
+      c.lineWidth = width;
+      c.strokeStyle = tint;
+      c.stroke();
+    }
+    // Finish line
+    const a = track.pose(0, -14).p,
+      b = track.pose(0, 14).p;
+    c.beginPath();
+    c.moveTo(area / 2 + (a.x - map.cx) * zoom, area / 2 + (a.z - map.cz) * zoom);
+    c.lineTo(area / 2 + (b.x - map.cx) * zoom, area / 2 + (b.z - map.cz) * zoom);
+    c.lineWidth = 3;
+    c.strokeStyle = "#ff3c5c";
+    c.stroke();
+  });
+  const panel = (name, w, h, r = 13) =>
+    cell(name, w, h, () => {
+      c.fillStyle = "#fff";
+      c.beginPath();
+      c.roundRect(0, 0, w, h, r);
+      c.fill();
+    });
+  // Tall cells first, so every shelf is filled with cells of its own height.
+  panel("slot", 92, 92, 20);
+  cell("ring", 100, 100, () => {
+    c.beginPath();
+    c.roundRect(3, 3, 94, 94, 22);
+    c.lineWidth = 5;
+    c.strokeStyle = "#fff";
+    c.stroke();
+  });
+  cell("dot", 24, 24, () => disc(c, 12, 12, 11.5, "#fff"));
+  cell("bar", 12, 12, () => {
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, 12, 12);
+  });
+  pictures.forEach((paint, i) =>
+    cell("item" + i, 100, 100, () => {
+      c.strokeStyle = INK;
+      c.lineWidth = 7;
+      c.lineJoin = "round";
+      paint(c);
+    }, 1.36),
+  );
+  panel("status", 152, 62);
+  panel("speed", 149, 52);
+  panel("badge", 47, 52, 10);
+  word("?", 44);
+  panel("banner", 228, 42, 14);
+  for (let i = 0; i < 10; i++) word("" + i, 34);
+  for (let i = 1; i <= 8; i++) word(ordinal(i), 31);
+  for (const text of ["MINI TURBO", "SUPER TURBO", "ULTRA TURBO", "SLIPSTREAM!", "FINAL LAP!", "SPIN OUT", "BLOCKED!", "FINISH!"]) word(text, 24);
+  for (const n of [1, 2]) word("P" + n, 21);
+  panel("strip", 152, 24, 12);
+  word("/8", 16);
+  for (let i = 1; i < LAPS; i++) word("LAP " + i + "/" + LAPS, 16);
+  word("FINAL LAP", 16);
+  word("KM/H", 14);
+  word("LINK", 13);
+  for (let i = 0; i < 10; i++) word("" + i, 13);
+  for (const [name] of ITEMS) word(name, 15, 2.5);
+
+  const texture = new T.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.premultiplyAlpha = true;
+  texture.minFilter = T.LinearMipmapLinearFilter;
+  texture.anisotropy = 2;
+  const material = new T.ShaderMaterial({
+    uniforms: { sheet: { value: texture }, view: { value: new T.Vector2(1, 1) } },
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    premultipliedAlpha: true,
+    vertexShader: `attribute vec4 rect,cell,tint;uniform vec2 view;varying vec2 at;varying vec4 c;
+    void main(){at=cell.xy+cell.zw*uv;c=tint;
+      vec2 p=(rect.xy+rect.zw*uv)/view;
+      gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);}`,
+    fragmentShader: `uniform sampler2D sheet;varying vec2 at;varying vec4 c;
+    void main(){vec4 t=texture2D(sheet,at);gl_FragColor=vec4(t.rgb*c.rgb,t.a)*c.a;}`,
+  });
   return {
-    draw,
+    cells,
+    map,
+    material,
     dispose() {
-      map.dispose();
-      quad.geometry.dispose();
-      quad.material.dispose();
+      texture.dispose();
+      material.dispose();
     },
   };
+}
+
+const rgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+};
+const tints = {
+  ink: rgb(INK),
+  white: rgb(WHITE),
+  plain: [1, 1, 1],
+  yellow: rgb(YELLOW),
+  mint: rgb(MINT),
+  dim: rgb("#5b6090"),
+  one: rgb("#ff7852"),
+  two: rgb("#29e4ff"),
+  red: rgb("#ff5670"),
+};
+const levels = [tints.dim, tints.two, rgb("#ff8c38"), rgb("#ff72ef")];
+const items = ITEMS.map(([, , tint]) => rgb(tint));
+const places = Array.from({ length: 9 }, (_, i) => ordinal(i) + "31");
+const laps = Array.from({ length: LAPS + 1 }, (_, i) => (i === LAPS ? "FINAL LAP16" : "LAP " + i + "/" + LAPS + "16"));
+const digits = Array.from({ length: 10 }, (_, i) => i + "34"),
+  small = Array.from({ length: 10 }, (_, i) => i + "13"),
+  itemNames = ITEMS.map(([name]) => name + "15"),
+  itemCells = ITEMS.map((_, i) => "item" + i),
+  turbos = ["", "MINI TURBO24", "SUPER TURBO24", "ULTRA TURBO24"];
+
+/**
+ * How far the shell's own stats, key chips and touch pad reach into the canvas,
+ * in CSS pixels. Read again after a resize and now and then in between, because
+ * the shell shows and hides them. Without a shell every edge is free.
+ */
+export function shellEdges(canvas) {
+  const stage = canvas?.closest?.(".stage"),
+    edges = { top: 0, bottom: 0 };
+  let width = 0,
+    height = 0,
+    wait = 0;
+  return (w, h) => {
+    if (!stage || (w === width && h === height && --wait > 0)) return edges;
+    width = w;
+    height = h;
+    wait = 90;
+    const frame = canvas.getBoundingClientRect();
+    edges.top = edges.bottom = 0;
+    for (const id of ["stats", "progress", "rivals", "audio", "pad"]) {
+      const box = stage.querySelector("#" + id)?.getBoundingClientRect();
+      if (!box?.height) continue;
+      if (id === "pad") edges.bottom = Math.max(0, frame.bottom - box.top);
+      else edges.top = Math.max(edges.top, box.bottom - frame.top);
+    }
+    return edges;
+  };
+}
+
+/** One view's overlay, drawn as a single instanced call over its scene. */
+export function createHud(art, track, slot, split) {
+  const { cells, map, material } = art;
+  const geometry = new T.InstancedBufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setIndex([0, 2, 1, 0, 3, 2]);
+  const rect = new T.InstancedBufferAttribute(new Float32Array(QUADS * 4), 4),
+    uv = new T.InstancedBufferAttribute(new Float32Array(QUADS * 4), 4),
+    tint = new T.InstancedBufferAttribute(new Float32Array(QUADS * 4), 4);
+  for (const [name, a] of [["rect", rect], ["cell", uv], ["tint", tint]]) geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage));
+  const quads = new T.Mesh(geometry, material);
+  quads.frustumCulled = false;
+  const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+  scene.add(quads);
+  const pose = { p: new T.Vector3() },
+    own = slot ? tints.two : tints.one,
+    name = "P" + (slot + 1) + "21";
+  let n = 0;
+  function quad(cell, x, y, w, h, color, alpha = 1) {
+    if (n === QUADS) return;
+    const c = cells[cell],
+      i = n++ * 4;
+    rect.array[i] = x;
+    rect.array[i + 1] = y;
+    rect.array[i + 2] = w;
+    rect.array[i + 3] = h;
+    uv.array[i] = c.u;
+    uv.array[i + 1] = c.v;
+    uv.array[i + 2] = c.du;
+    uv.array[i + 3] = c.dv;
+    tint.array[i] = color[0];
+    tint.array[i + 1] = color[1];
+    tint.array[i + 2] = color[2];
+    tint.array[i + 3] = alpha;
+  }
+  /** Draw a cell at its own size around (x, y). `align` is 0 left, 0.5 centre, 1 right. */
+  function print(cell, x, y, color, align = 0, scale = 1, alpha = 1) {
+    const c = cells[cell];
+    quad(cell, x - c.w * scale * align, y - (c.h * scale) / 2, c.w * scale, c.h * scale, color, alpha);
+  }
+  function number(value, x, y, color, set, tracking) {
+    // Right-aligned digits, so the units never jitter as the speed changes.
+    let v = Math.round(value);
+    do {
+      print(set[v % 10], x, y, color, 1);
+      x -= tracking;
+      v = Math.floor(v / 10);
+    } while (v);
+  }
+  let banner = "",
+    born = 0,
+    lap = 1,
+    lapAt = -1e9,
+    place = 0,
+    placeAt = -1e9,
+    lastTick = 0,
+    held = -1,
+    heldAt = -1e9,
+    guard = 0,
+    blockedAt = -1e9;
+  /**
+   * `above` and `below` are the pixels of this view the shell covers. `side`
+   * stacks the map and speed against the divider: 1 right, -1 left, 0 apart.
+   */
+  function draw(renderer, s, rigs, width, height, above = 0, below = 0, side = 0) {
+    // Match 580 units of height, and never fewer than 470 across.
+    const aspect = width / height,
+      w = Math.max(470, 580 * aspect),
+      h = w / aspect,
+      k = s.karts[slot],
+      now = s.tick;
+    if (now < lastTick) {
+      lap = 1;
+      lapAt = placeAt = heldAt = blockedAt = -1e9;
+      banner = "";
+      guard = 0;
+      held = -1;
+    }
+    lastTick = now;
+    if (k.lap !== lap) {
+      lap = k.lap;
+      lapAt = now;
+    }
+    if (k.rank !== place) {
+      place = k.rank;
+      placeAt = now;
+    }
+    if (k.item !== held) {
+      held = k.item;
+      heldAt = now;
+    }
+    if (guard > 1 && !k.shield && !k.done) blockedAt = now;
+    guard = k.shield;
+    n = 0;
+    const top = 16 + Math.max(0, above * (h / height) - 8),
+      bottom = h - 18 - Math.max(0, below * (h / height) - 8);
+    quad("status", 15, top, 152, 62, tints.ink, 0.88);
+    quad("badge", 20, top + 5, 47, 52, own);
+    print(name, 43, top + 31, tints.ink, 0.5);
+    const pop = 1 + 0.16 * Math.max(0, 1 - (now - placeAt) / 14);
+    print(places[place], 71, top + 23, place === 1 ? tints.yellow : tints.white, 0, pop);
+    print("/816", 160, top + 27, tints.white, 1, 1, 0.8);
+    const final = lap === LAPS;
+    print(laps[lap], 73, top + 47, final ? tints.yellow : tints.white, 0, 1, final && now % 40 < 8 ? 0.55 : 1);
+    if (s.coop) {
+      quad("strip", 15, top + 67, 152, 24, tints.ink, 0.88);
+      print("LINK13", 22, top + 79, tints.mint);
+      number(s.syncs, 82, top + 79, tints.white, small, 8.5);
+      quad("bar", 90, top + 76, 68, 7, tints.dim);
+      quad("bar", 90, top + 76, s.sync > 92 ? 68 : (68 * s.link) / 100, 7, s.sync > 92 ? tints.yellow : tints.mint);
+    }
+
+    // Item window. The picture spins through the roulette, then lands.
+    const x = w - 108,
+      cx = x + 46;
+    quad("slot", x, top, 92, 92, tints.ink, 0.88);
+    const rolling = k.roulette && k.item >= 0,
+      item = rolling ? (k.item + Math.ceil(k.roulette / 3)) % ITEMS.length : k.item;
+    if (item >= 0) {
+      const landed = Math.max(0, 1 - (now - heldAt - 18) / 12),
+        scale = 0.74 * (rolling ? 0.86 : 1 + 0.28 * landed);
+      quad("ring", x - 1, top - 1, 94, 94, rolling ? tints.dim : items[item]);
+      print(itemCells[item], cx, top + 42, tints.plain, 0.5, scale);
+      if (!rolling) print(itemNames[item], cx, top + 82, tints.white, 0.5);
+    } else print("?44", cx, top + 47, tints.dim, 0.5, 1, 0.75);
+
+    const sx = side < 0 ? 16 : w - 165;
+    quad("speed", sx, bottom - 52, 149, 52, tints.ink, 0.88);
+    number(Math.abs(k.speed) * 3.6, sx + 93, bottom - 25, k.boost ? tints.yellow : tints.white, digits, 20.5);
+    print("KM/H14", sx + 141, bottom - 20, tints.white, 1);
+    // The drift gauge fills through three steps with the same colours as the sparks.
+    const level = tier(k.charge);
+    for (let i = 0; i < 3; i++) {
+      const from = i ? (i === 1 ? 27 : 62) : 0,
+        to = i ? (i === 1 ? 62 : 105) : 27,
+        fill = Math.min(1, Math.max(0, (k.charge - from) / (to - from)));
+      quad("bar", sx + 5 + 48 * i, bottom - 62, 43, 7, tints.ink, 0.88);
+      if (fill) quad("bar", sx + 6 + 48 * i, bottom - 61, 41 * fill, 5, level ? levels[level] : tints.white);
+    }
+
+    const mx = side > 0 ? w - 119 : 15,
+      my = bottom - (side ? 174 : 104);
+    print("map", mx, my + 52, tints.plain);
+    for (let i = 7; i >= 0; i--) {
+      // Rivals first, then the partner, with this driver on top.
+      const id = i > 1 ? i : i ? 1 - slot : slot;
+      const p = track.pose(rigs[id].d, 0, 0, pose).p,
+        r = id === slot ? 8.5 : id < 2 ? 6.5 : 4,
+        px = mx + 52 + (p.x - map.cx) * map.zoom,
+        py = my + 52 + (p.z - map.cz) * map.zoom;
+      quad("dot", px - r, py - r, r * 2, r * 2, tints.ink);
+      quad("dot", px - r + 2, py - r + 2, r * 2 - 4, r * 2 - 4, id === 0 ? tints.one : id === 1 ? tints.two : tints.white);
+    }
+
+    const text = k.done
+      ? "FINISH!24"
+      : k.spin
+        ? "SPIN OUT24"
+        : s.sync > 108
+          ? "SLIPSTREAM!24"
+          : final && now - lapAt < 100
+            ? "FINAL LAP!24"
+            : now - blockedAt < 45
+              ? "BLOCKED!24"
+              : turbos[level];
+    if (text !== banner) {
+      banner = text;
+      born = now;
+    }
+    if (text) {
+      const age = Math.min(1, (now - born) / 9),
+        scale = 1 + 0.16 * (1 - age) * (1 - age),
+        tone = k.spin ? tints.red : level && text === turbos[level] ? levels[level] : tints.yellow;
+      // Clear of the status panel on a narrow view, and of the road ahead.
+      const y = top + 118;
+      quad("banner", w / 2 - 114 * scale, y - 21 * scale, 228 * scale, 42 * scale, tints.ink, 0.88);
+      print(text, w / 2, y, tone, 0.5, scale);
+    }
+    geometry.instanceCount = n;
+    rect.needsUpdate = uv.needsUpdate = tint.needsUpdate = true;
+    material.uniforms.view.value.set(w, h);
+    material.uniformsNeedUpdate = true;
+    renderer.render(scene, camera);
+  }
+  return { draw, dispose: () => geometry.dispose() };
 }

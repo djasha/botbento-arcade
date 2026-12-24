@@ -82,20 +82,50 @@ export function createTrack(id) {
       i = Math.floor(n);
     return bends[i] + (bends[(i + 1) % length] - bends[i]) * (n - i);
   }
-  const forward = new Vector3(), behind = new Vector3();
+  // Rendering asks for a few dozen poses a frame, each worth three searches of
+  // the spline. Sample it once per quarter metre and blend between neighbours.
+  const cells = length * 4,
+    STRIDE = 5;
+  let table;
+  function sample() {
+    const forward = new Vector3(),
+      behind = new Vector3(),
+      p = new Vector3();
+    table = new Float64Array((cells + 1) * STRIDE);
+    let yaw = 0;
+    for (let i = 0; i <= cells; i++) {
+      const d = i / 4;
+      at(d, p);
+      at(d + 0.3, forward).sub(at(d - 0.3, behind)).normalize();
+      const heading = Math.atan2(-forward.x, -forward.z);
+      // Keep the angle continuous so a blend never takes the long way round.
+      yaw = i ? yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw)) : heading;
+      const n = i * STRIDE;
+      table[n] = p.x;
+      table[n + 1] = p.y;
+      table[n + 2] = p.z;
+      table[n + 3] = yaw;
+      table[n + 4] = Math.asin(forward.y);
+    }
+  }
   function pose(d, x = 0, h = 0, out = { p: new Vector3() }) {
-    const p = at(d, out.p),
-      f = at(d + 0.3, forward)
-        .sub(at(d - 0.3, behind))
-        .normalize();
-    const yaw = Math.atan2(-f.x, -f.z),
+    if (!table) sample();
+    const u = wrap(d, length) * 4,
+      i = Math.min(cells - 1, Math.floor(u)),
+      t = u - i,
+      a = i * STRIDE,
+      b = a + STRIDE,
+      mix = 1 - t;
+    const yaw = table[a + 3] * mix + table[b + 3] * t,
       bank = -turn(d) * (index === 1 ? 0.31 : 0.105);
-    p.x += Math.cos(yaw) * x;
-    p.z -= Math.sin(yaw) * x;
-    p.y += Math.tan(bank) * x + h;
+    out.p.set(
+      table[a] * mix + table[b] * t + Math.cos(yaw) * x,
+      table[a + 1] * mix + table[b + 1] * t + Math.tan(bank) * x + h,
+      table[a + 2] * mix + table[b + 2] * t - Math.sin(yaw) * x,
+    );
     out.yaw = yaw;
     out.bank = bank;
-    out.pitch = Math.asin(f.y);
+    out.pitch = table[a + 4] * mix + table[b + 4] * t;
     return out;
   }
   const boxes = [23, 0.29 * length, 0.54 * length, 0.79 * length].flatMap((d) =>
