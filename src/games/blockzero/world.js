@@ -472,10 +472,94 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
   return m;
 }
 
+// Swell carries a distance field in red, short waves in green and billows
+// in blue. The island, steam and beacon share the existing flag clock.
+function islandEffects(group, owned, wind, swell) {
+  const uniforms = { clock: wind, swell: { value: swell } };
+  function add(name, geometry, vertexShader, fragmentShader) {
+    const material = new THREE.ShaderMaterial({
+      uniforms, vertexShader, fragmentShader, transparent:true, depthWrite:false,
+      side:THREE.DoubleSide, forceSinglePass:true,
+    });
+    const mesh = new THREE.Mesh(geometry,material);
+    mesh.name=name; mesh.frustumCulled=false; group.add(mesh); owned.push(mesh);
+    return mesh;
+  }
+  const vents = [[-91,29,-9,1],[-82,23,8,1],[-32,9.77,65,.48]];
+  const steam = vents.map(([x,y,z,size]) => {
+    const g = new THREE.PlaneGeometry(1,1,1,6);
+    const origin = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*4),4);
+    for (let i=0; i<origin.count; i++) origin.setXYZW(i,x,y,z,size);
+    return g.setAttribute("vent",origin);
+  });
+  add("Stack plumes", mergeGeometries(steam), /* glsl */`
+    attribute vec4 vent; varying vec2 v; varying float scale,seed;
+    void main(){
+      v=uv; scale=vent.w; seed=vent.x*.15;
+      vec3 right=normalize(vec3(viewMatrix[0][0],.0001,viewMatrix[2][0]));
+      vec3 p=vent.xyz+scale*(vec3(11.*v.y*v.y,26.*v.y,-4.*v.y)+right*position.x*24.);
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    }`, /* glsl */`
+    varying vec2 v; varying float scale,seed;
+    uniform sampler2D swell; uniform float clock;
+    void main(){
+      vec2 q=vec2(v.x+seed,v.y-clock*.146);
+      float n=texture2D(swell,q*.37).b;
+      float f=texture2D(swell,q*.61+vec2(.03,-.024)*clock).b;
+      float drift=(n-.5)*(.04+.36*v.y);
+      float width=.082+.34*v.y;
+      float edge=abs(v.x-.5+drift)/width;
+      float density=1.-smoothstep(.32,1.2,edge+.66*v.y-.74*(f-.5));
+      float alpha=density*(1.-smoothstep(.12,1.,v.y))*(.29+.67*n);
+      vec3 hot=scale>.7?vec3(.018,2.6,1.02):vec3(1.1,.87,.78);
+      gl_FragColor=vec4(mix(hot,vec3(.53,.81,.96),smoothstep(.03,.64,v.y)),alpha);
+    }`);
+  steam.forEach(g=>g.dispose());
+  const arcs=[];
+  for(let i=0;i<3;i++) {
+    arcs.push(new THREE.TorusGeometry(6,.19,6,24,1.71).rotateZ(i*2.0944));
+    arcs.push(new THREE.TorusGeometry(4.92,.082,5,24,1.02).rotateZ(i*2.0944+.59));
+  }
+  const beacon=add("Comms beacon",mergeGeometries(arcs), /* glsl */`
+    uniform float clock;
+    void main(){
+      float a=clock*1.8;
+      vec2 p=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,position.z,p.y,1.);
+    }`, "void main(){gl_FragColor=vec4(.06,4.8,6.,.9);}");
+  arcs.forEach(g=>g.dispose());
+  beacon.position.set(-55,42,-42);
+  beacon.material.blending=THREE.AdditiveBlending;
+}
+
+const oceanSurface = /* glsl */`
+  vec2 shoreUV=clamp(.5+p.xz*(1.65/512.),.006,.994);
+  vec2 drift=vec2(.009,-.013)*uWind;
+  vec2 wave=texture2D(map,p.xz*vec2(.006,.012)+drift).gb-.5;
+  vec2 small=texture2D(map,p.zx*vec2(.031,.014)-drift*1.31).gb-.5;
+  vec2 slope=wave+small*.56;
+  vec3 n=normalize(vec3(slope.x*.52,1.,slope.y*.93));
+  vec3 eye=normalize(cameraPosition-p);
+  vec3 ray=reflect(-eye,n);
+  float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
+  float streak=pow(max(0.,dot(ray,normalize(vec3(.33,.37,-.87)))),72.);
+  float glint=pow(max(0.,dot(ray,normalize(vec3(.33,.37,-.87)))),410.);
+  float sun=pow(max(0.,dot(ray,normalize(vec3(.41,.82,.39)))),165.);
+  float dist=texture2D(map,shoreUV).r;
+  float shore=dist+.059*slope.x+.029*sin(p.z*1.6+uWind);
+  float surf=1.-smoothstep(.0,.29,shore);
+  float foam=pow(.5+.5*sin(shore*68.-uWind*2.54),3.)*max(0.,.56+small.x*2.);
+  vec3 water=mix(vec3(.003,.024,.068),vec3(.008,.14,.24),clamp(.46+wave.y*1.82,0.,1.));
+  water+=vec3(.09,.21,.44)*fresnel+vec3(.56,.82,1.)*(.42*streak+glint*2.+sun*2.5);
+  water+=vec3(.01,1.,.74)*surf*(.29+foam*1.6)+vec3(.21,.45,.54)*surf*foam;
+  outgoingLight=mix(water,vec3(.096,.19,.32),.82*smoothstep(140.,480.,length(vViewPosition)));
+`;
+
 // The night packs include a separate skyline and a light field in map XZ.
 // Project the view ray through two heights of that field for wet highlights.
 // No scene copy, extra render pass or per-lamp light loop is needed.
 function nightMaterial(m, rig, uniforms, art, manifest) {
+  const island = manifest.id === "neorebirth";
   const name = m.name, glass = name === "rainGlass", hologram = name === "hologram";
   if (glass || hologram) {
     m.depthWrite = false;
@@ -487,11 +571,22 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
     if (manifest.id === "neonquay") m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
     m.normalScale.setScalar(.59);
   }
-  if (name === "visor" || name === "harbour") m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
+  if (name === "visor" || name === "harbour" || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
   patchMaterial(m, rig, { key: manifest.id + "-" + name });
   m.userData.after = shader => {
+    if (island && name==="towerTransit") {
+      shader.vertexShader="uniform float uWind;\n"+shader.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        transformed.x+=(mod(uWind*24.+280.,560.)-280.)/length(modelMatrix[0].xyz);`);
+    }
     const finish = {
-      glow: "outgoingLight=vColor.rgb*vColor.a*5.2;",
+      towerTransit: "outgoingLight=diffuseColor.rgb*(.31+vColor.a*3.84);",
+      ocean: oceanSurface,
+      glow: island ? `
+        float light=vColor.a*(4.6+.25*sin(p.x*.11+uWind*2.));
+        vec2 cell=vec2((p.x+p.z)*.008,-p.y*.015);
+        vec3 offices=texture2D(uFacade,cell).rgb;
+        outgoingLight=vColor.rgb*light*mix(vec3(.64)+offices*1.52,vec3(1.),smoothstep(.32,.47,vColor.a));` : "outgoingLight=vColor.rgb*vColor.a*5.2;",
       towerLights: "outgoingLight=vColor.rgb*vColor.a*2.7;",
       towerTrim: "outgoingLight=diffuseColor.rgb*.12+vec3(.002,.004,.011);",
       towerCliffs: `
@@ -501,7 +596,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         float mist=smoothstep(28.,128.,length(vViewPosition))*.23+.16*(1.-smoothstep(-4.,32.,p.y));
         vec3 haze=mix(vec3(.023,.082,.142),vec3(.092,.047,.16),.5+.5*sin(p.x*.04+p.z*.024));
         outgoingLight=mix(diffuseColor.rgb*2.35+vec3(.004,.008,.026),haze,mist);`,
-      billboard: "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
+      billboard: island ? "outgoingLight=diffuseColor.rgb*(.15+vColor.a*(3.7+.28*sin(uWind*2.2)));" : "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
       harbour: `
         float chop=sin(p.x*5.2+p.z*2.9+uWind)+.67*sin(p.z*8.7-p.x*1.3-uWind*.71);
         vec3 mirror=reflect(normalize(p-cameraPosition),normalize(vec3(chop*.024,1.,chop*.066)));
@@ -551,7 +646,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
             reflected+=textureLod(uSigns,tile+(local+.5)*vec2(.5,.125),2.).rgb
               *texture2D(uField,vec2(wall.x,side*7.)/uSpan+.5).rgb*1.9;
           }
-        }` : `
+        }` : island ? "" : `
         if(length(p.xz)<12. && p.y<.1){
           float d=dot(ray.xz,ray.xz), b=dot(ray.xz,p.xz);
           float hit=b*b-d*(dot(p.xz,p.xz)-4.8);
@@ -571,13 +666,16 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
       shader.fragmentShader.replace("#include <opaque_fragment>", `
         vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
         ${finish}
+        ${island && name.startsWith("tower") ? `
+          float distanceFog=smoothstep(115.,490.,length(vViewPosition));
+          outgoingLight=mix(outgoingLight,vec3(.094,.145,.273),distanceFog*.69);` : ""}
         #include <opaque_fragment>`);
   };
 }
 
 // The standalone HTML uses collider geometry and has no downloadable art.
 // Keep the night colours, luminous ledges, skyline and the walk-through core.
-function nightBlocks(manifest, group, owned, rig) {
+function nightBlocks(manifest, group, owned, rig, wind) {
   const material = patchMaterial(new THREE.MeshStandardMaterial({
     vertexColors:true, roughness:.31, metalness:.24,
   }), rig, {key:"nightBlocks"});
@@ -594,6 +692,25 @@ function nightBlocks(manifest, group, owned, rig) {
   const blocks = new THREE.Mesh(blockGeometry(manifest), material);
   blocks.castShadow = blocks.receiveShadow = true;
   group.add(blocks); owned.push(blocks);
+  if (manifest.id === "neorebirth") {
+    // The standalone HTML has no streamed textures. Keep the water below
+    // the vertical quays and share the same wind clock as the rooftop flags.
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1800,1800).rotateX(-Math.PI/2),
+      new THREE.ShaderMaterial({
+        uniforms:{clock:wind},
+        vertexShader:`varying vec2 pos;
+          void main(){pos=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader:`varying vec2 pos;uniform float clock;
+          void main(){
+            vec2 q=pos*.44;
+            float wave=sin(q.y+sin(q.x-clock)+clock)+.5*cos(2.3*q.x+3.2*q.y-clock);
+            float foam=smoothstep(1.24,1.5,wave);
+            gl_FragColor=vec4(vec3(.01,.1,.21)+vec3(.02,.31,.43)*(.13*wave+.5*foam),1.);
+          }`,
+      }));
+    sea.position.y=-3; sea.renderOrder=8;
+    group.add(sea); owned.push(sea);
+  }
   if (manifest.id === "chromehelix") for (const sign of [-1,1]) {
     const points = Array.from({length:96}, (_,i) => new THREE.Vector3(
       sign*2.19*Math.cos(i*.138), .04+i*.136, sign*2.19*Math.sin(i*.138)));
@@ -655,8 +772,10 @@ export function blockGeometry(manifest) {
     for (let i = 0; i < p.count; i++) { const k = grain * (.72 + .28 * Math.min(1, Math.max(0, p.getY(i)) / 2.2)) * (n.getY(i) > .5 ? 1.05 : 1); color.set([c.r * k, c.g * k, c.b * k], i * 3); }
     g.setAttribute("color", new THREE.BufferAttribute(color, 3)); g.deleteAttribute("uv"); parts.push(g);
   }
-  const ground = new THREE.PlaneGeometry(260, 220).rotateX(-Math.PI / 2).translate(0, -.03, 0); ground.deleteAttribute("uv");
-  ground.setAttribute("color", new THREE.BufferAttribute(new Float32Array(ground.attributes.position.count * 3).map((_, i) => [.52, .37, .23][i % 3]), 3)); parts.push(ground);
+  if (manifest.id !== "neorebirth") {
+    const ground = new THREE.PlaneGeometry(260, 220).rotateX(-Math.PI / 2).translate(0, -.03, 0); ground.deleteAttribute("uv");
+    ground.setAttribute("color", new THREE.BufferAttribute(new Float32Array(ground.attributes.position.count * 3).map((_, i) => [.52, .37, .23][i % 3]), 3)); parts.push(ground);
+  }
   const out = mergeGeometries(parts); parts.forEach(p => p.dispose()); return out;
 }
 
@@ -923,7 +1042,40 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       return () => { if (!disposed) apply(data); };
     });
   }
-  stream(art?.scenery, props => { releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true); });
+  if (manifest.id === "neorebirth" && art?.scenery) {
+    // The second batch brings full resolution finishes for the first one.
+    // Cloning just the scene nodes keeps the cached materials intact for rematches.
+    details?.add(async () => {
+      if (disposed) return;
+      const source=await art.scenery();
+      return () => {
+        if (disposed) return;
+        const scenery=source.clone(), restore=[];
+        scenery.traverse(o=>{
+          if (!o.isMesh) return;
+          const base=art.scene.getObjectByName(o.name).material;
+          for (const key of ["map","normalMap"]) {
+            const texture=o.material[key], previous=base[key];
+            if (!previous || !texture) continue;
+            texture.repeat.copy(previous.repeat);
+            texture.wrapS=previous.wrapS; texture.wrapT=previous.wrapT;
+            texture.needsUpdate=true;
+            base[key]=texture;
+            previous.dispose();
+            restore.push(()=>{base[key]=previous; texture.dispose();});
+          }
+          o.material=base;
+          o.receiveShadow=o.name!=="glow" && !o.name.startsWith("tower");
+        });
+        art.scene.add(scenery);
+        releaseScenery=()=>{
+          restore.forEach(reset=>reset());
+          scenery.traverse(o=>o.geometry?.dispose());
+          scenery.removeFromParent();
+        };
+      };
+    });
+  } else stream(art?.scenery, props => { releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true); });
   stream(art?.vista, ([vista,facades]) => { releaseVista = addVista(vista,group,manifest,sunDir,facades); });
   stream(art?.clouds, clouds => { dome.material.uniforms.clouds.value = clouds; });
   const glow = { value: 9 }, breeze = { value: 0 };
@@ -961,13 +1113,22 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite" });
         }
       }
+      if (manifest.id === "neorebirth" && name === "ocean") {
+        m.map.colorSpace=THREE.NoColorSpace;
+        o.receiveShadow=false; o.renderOrder=8;
+        islandEffects(group,owned,breeze,m.map);
+        return;
+      }
+      // Keep thin cable runs, guard rails and decorative trim out of both
+      // shadow cascades. The structural alloy batch carries their silhouettes.
+      if (manifest.id === "neorebirth" && name === "trim") return;
       if (manifest.night && ["billboard", "hologram", "rainGlass", "harbour"].includes(name)) return;
       if (name === "foliage") { o.castShadow = false; leaf.push(o); } else if (!name.startsWith("tower") && !["far", "glass", "glow", "sea"].includes(name)) solid.push(o);
     });
     group.add(root);
     if (shadows) { const proxy = shadowProxy(solid); group.add(proxy); owned.push(proxy); if (high) leaf.forEach(o => { o.castShadow = true; }); }
   } else if (manifest.night) {
-    nightBlocks(manifest, group, owned, rig);
+    nightBlocks(manifest, group, owned, rig, breeze);
   } else {
     const m = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82 }), rig, { key: "block" }), mesh = new THREE.Mesh(blockGeometry(manifest), m);
     mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); owned.push(mesh);

@@ -12,11 +12,12 @@ export const rooftops={
   coastalmeridian:[[-12,12.56,-14.5,0],[12,12.56,-14.5,0]],
   neonquay:[[-8,4.64,-7.43,0],[8,4.64,-7.43,0],[-8,4.64,7.43,Math.PI],[8,4.64,7.43,Math.PI]],
   chromehelix:[[0,7.2,-12.5,0],[0,7.2,12.5,Math.PI],[-32.62,7.72,0,Math.PI/2],[32.62,7.72,0,-Math.PI/2]],
+  neorebirth:[[-3,8.9,13.64,0],[-3,8.9,-19.64,Math.PI],[-27,3.5,52.6,0],[93,3,26.5,0]],
   skydeck:[[-14,6.25,-1.9,0],[14,6.25,1.9,Math.PI]],
 };
 export function palestine(group,id,wind,owned) {
   if(!rooftops[id]) return;
-  const night=id==="neonquay" || id==="chromehelix";
+  const night=id==="neonquay" || id==="chromehelix" || id==="neorebirth";
   const cloth=[], steel=[], signs=[], lamps=[];
   function batch(parts,material,name) {
     const geo=mergeGeometries(parts);
