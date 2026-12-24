@@ -7,6 +7,12 @@ import { meta } from "./meta.js";
 import { createAudio } from "./audio.js";
 import { createSequencer, scores } from "./music.js";
 import { samples } from "./synth.js";
+import { DAY, GROW, base, isFresh, layout, steps, zone } from "./bistro.js";
+import { BEDS, SYMBOLS, campaign, crops, decode, dishes, encode, herbs, look, machineIds, machines, offer, shelves, signal, wings } from "./campaign.js";
+import { KEY, createSave } from "./save.js";
+import { createKeys } from "./keys.js";
+import { createReplay, pack, record } from "../../replay.js";
+import { checkReplay } from "../../verify-run.js";
 
 test("Momo, her workstation and independent rig are exportable without a browser", () => {
   assert.equal(typeof document, "undefined");
@@ -40,7 +46,8 @@ function digital(input) {
   };
 }
 
-for (const [index, { id }] of meta.coop.stages.entries()) {
+const classics = meta.coop.stages.slice(0, 3);
+for (const [index, { id }] of classics.entries()) {
   test(id + " • two-device lockstep across an entire shift, every available recipe and fever", () => {
     const host = createSimulation({ stageId: id, seed: 0x8127abfe });
     const peer = createSimulation({ options: { stageId: id, localSlot: 1 }, seed: 0x8127abfe });
@@ -322,7 +329,7 @@ test("one stray tap at a bin keeps needed food, a second one discards it", () =>
 });
 
 test("the pickup target is generous, prefers the next step and never hides a counter", () => {
-  for (const { id } of meta.coop.stages) {
+  for (const { id } of classics) {
     const { state } = createSimulation({ stageId: id });
     const p = state.chefs[0];
     for (const s of state.stations) {
@@ -397,7 +404,7 @@ test("an idle player loses tickets on Expert but not on Relaxed, and never gets 
 });
 
 test("messy human input stays identical on two devices at every difficulty", () => {
-  for (const { id } of meta.coop.stages)
+  for (const { id } of classics)
     for (const difficulty of Object.keys(tuning)) {
       const make = (localSlot) => createSimulation({ options: { stageId: id, difficulty, localSlot }, seed: 77 });
       const a = make(0),
@@ -501,7 +508,7 @@ test("reduced motion and low quality keep drawing the same shift", () => {
 
 test("the control guide names every key and button the arcade maps", () => {
   const text = meta.controls.map((c) => c.keys + " " + c.label).join("\n");
-  for (const key of ["WASD", "Arrows", "Left stick", "Space / F / J / N", "Shift / G / K / M", "A / X / RB / RT", "B / Y / LB / LT", "P1: WASD + F/G", "P2: arrows + N/M", "P / Esc", "Start"])
+  for (const key of ["WASD", "Arrows", "Left stick", "Space / F / J / N", "Shift / G / K / M", "A / X / RB / RT", "B / Y / LB / LT", "P1: WASD + F/G", "P2: arrows + N/M", "P / Esc", "Start", "Bistro panel", "In the garden: plant, water and pick"])
     assert.ok(text.includes(key), key);
   assert.equal(meta.coop.triggers, "buttons");
 });
@@ -525,9 +532,9 @@ test("every sample is click-free, centered and within range", () => {
   }
 });
 
-test("each kitchen has its own complete tune, and fever lifts tempo and adds bells", () => {
-  assert.equal(scores.length, stages.length);
-  assert.equal(new Set(scores.map((s) => s.bpm)).size, 3);
+test("each kitchen and the bistro have their own complete tune, and fever lifts tempo and adds bells", () => {
+  assert.equal(scores.length, classics.length + 1);
+  assert.equal(new Set(scores.map((s) => s.bpm)).size, 4);
   const bank = samples();
   for (const score of scores) {
     assert.equal(score.chords.length, 16);
@@ -800,4 +807,863 @@ test("restoring a saved run is silent", (t) => {
   // Only the first notes of the tune, not three thousand ticks of cues.
   assert.ok(sources < 12, "started " + sources);
   game.dispose();
+});
+
+// ---- The bistro: Story Campaign and Cozy Bistro ----
+
+const GRAND = { rev: 9, day: 12, coins: 0, stars: 20, tier: 3, machines: machineIds, recipes: dishes, beds: BEDS };
+const RICH = { ...GRAND, coins: 5000, plots: [{ crop: 0, stage: 4 }, { crop: 1, stage: 2, water: 1 }, { crop: 2, stage: 3 }], fresh: [2, 0, 1, 7] };
+const both = { pressed: true, altPressed: true, action: true, alt: true };
+
+/** One player at the counters, by buttons only. The second seat stands idle. */
+function bistro(camp, { stageId = "cozy", ...options } = {}) {
+  const sim = createSimulation({ stageId, seed: 5, options: { coopMode: "local2p", campaign: camp, ...options } });
+  const { state } = sim,
+    p = state.chefs[0],
+    log = [];
+  const step = (input = {}, second = {}) => {
+    sim.step(input, second);
+    log.push(...state.events.map((e) => ({ ...e })));
+  };
+  const open = () => {
+    for (let i = 0; state.phase !== "play" && i < 200; i++) step({ pressed: i % 20 === 19 });
+    assert.equal(state.phase, "play");
+  };
+  const find = (key, test = () => true) => state.stations.find((s) => s.key === key && !s.off && test(s));
+  const press = (extra) => {
+    step({ pressed: true, ...extra });
+    step({});
+  };
+  function walk(s) {
+    assert.ok(s, "no such counter");
+    for (let i = 0; i < 700; i++) {
+      if (nearest(state, p) === s) return s;
+      // Wings are entered through the doorway at the front.
+      const cross = zone(p.x) !== s.zone,
+        x = cross ? (Math.abs(p.z - 1.93) > 0.12 ? p.x : s.zone ? s.zone * 7.4 : 0) : s.x,
+        z = cross ? 1.93 : s.z;
+      step({ x: Math.sign(x - p.x) * +(Math.abs(x - p.x) > 0.1), y: Math.sign(p.z - z) * +(Math.abs(z - p.z) > 0.1) });
+    }
+    assert.fail("could not reach " + s.key);
+  }
+  const use = (s) => (walk(s), press());
+  /** Take one part from bin to finished, reading the steps off the cook table. */
+  function make(part) {
+    const chain = [part];
+    for (let from; (from = Object.keys(steps).find((k) => steps[k][1] === chain[0])); ) chain.unshift(from);
+    use(find(herbs.includes(chain[0]) ? "crate" : chain[0]));
+    assert.equal(base(p.hand), chain[0]);
+    for (let i = 0; i + 1 < chain.length; i++) {
+      const s = walk(find(steps[chain[i]][0]));
+      if (s.slots) {
+        press();
+        assert.equal(p.hand, null, "a pan is hands-free");
+        for (let t = 0; t < 90 && !s.slots.some((k) => k?.done); t++) step({});
+        press();
+      } else for (let t = 0; t < 90 && base(p.hand) !== chain[i + 1]; t++) step({ alt: true });
+      assert.equal(base(p.hand), chain[i + 1]);
+    }
+  }
+  /** Cook and serve the dish on tray A. Returns the serve event. */
+  function cook(dish, vip) {
+    Object.assign(state.orders[0], { dish, parts: [], fresh: false, taken: false });
+    for (const part of recipes[dish].needs) {
+      make(part);
+      use(find("a"));
+      assert.equal(p.hand, null, part + " belongs on " + dish);
+    }
+    use(find("a"));
+    assert.equal(p.hand, dish);
+    log.length = 0;
+    use(find("pass", (s) => !!s.vip === !!vip));
+    const served = log.find((e) => e.kind === "serve");
+    assert.equal(served?.dish, dish);
+    return served;
+  }
+  /** Walk the panel cursor to an item and press it. */
+  function choose(id, slot = 0) {
+    const row = shelves.findIndex((list) => list.includes(id));
+    const send = (input) => (slot ? step({}, input) : step(input));
+    for (let i = 0; i < 45; i++) step({});
+    for (let i = 0; i < 40 && state.phase === "shop"; i++) {
+      const c = state.shop.cursors[slot];
+      const at = shelves[c.row][c.col];
+      if (at === id) {
+        send({ pressed: true });
+        send({});
+        return;
+      }
+      send(c.row !== row ? { y: Math.sign(c.row - row) } : { x: Math.sign(shelves[row].indexOf(id) - c.col) });
+      send({});
+    }
+    assert.fail("cursor never reached " + id);
+  }
+  const shop = () => {
+    step(both);
+    step({});
+    assert.equal(state.phase, "shop");
+  };
+  return { sim, state, p, log, step, open, find, walk, use, press, make, cook, choose, shop };
+}
+/** Button edges as the arcade records them, from held bits only. */
+function wire() {
+  let action = false,
+    alt = false;
+  return (input) => {
+    const now = { x: Math.sign(input.x || 0), y: Math.sign(input.y || 0), action: !!(input.action || input.pressed), alt: !!(input.alt || input.altPressed) };
+    const out = { ...now, pressed: now.action && !action, altPressed: now.alt && !alt };
+    ({ action, alt } = now);
+    return out;
+  };
+}
+
+test("three modes open from the shell's stage list: story, classic rush and cozy", () => {
+  assert.deepEqual(meta.coop.stages.map((s) => s.id), ["harbor-stall", "bamboo-express", "lantern-market", "story", "cozy"]);
+  const modes = meta.coop.stages.map(({ id }) => createSimulation({ stageId: id }).state.mode);
+  assert.deepEqual(modes, ["rush", "rush", "rush", "story", "cozy"]);
+  assert.equal(createSimulation({}).state.mode, "rush", "the default stays the arcade shift");
+});
+
+const GOLDEN = {
+  "harbor-stall": { relaxed: "943d5e73", standard: "1c81ef2", expert: "40f68a4" },
+  "bamboo-express": { relaxed: "bfc3b0e0", standard: "5ee1ae2d", expert: "65fb0f19" },
+  "lantern-market": { relaxed: "d3233322", standard: "d460742b", expert: "70aac55d" },
+};
+test("the classic shift has not moved by a single byte", () => {
+  // Whole bot shifts, hashed on the version before the bistro was added.
+  const hash = (text) => {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(16);
+  };
+  for (const { id } of classics)
+    for (const difficulty of Object.keys(tuning)) {
+      const sim = createSimulation({ stageId: id, seed: 721, difficulty });
+      const trace = [];
+      for (let f = 0; f < 7200; f++) {
+        const s = sim.step(digital(sim.botPolicy(0)), f % 3000 < 1500 ? digital(sim.botPolicy(1)) : null);
+        if (f % 60 === 0) trace.push(s.score, s.served, s.expired, s.combo, ...s.chefs.flatMap((c) => [c.x, c.z, c.hand]), s.orders.map((o) => o.dish + o.ticks));
+      }
+      assert.equal(hash(JSON.stringify(trace)), GOLDEN[id][difficulty], id + " " + difficulty);
+    }
+});
+
+test("a campaign survives the trip through 36 button symbols, and damage never does", () => {
+  let rng = 7;
+  const random = (n) => (rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) % n;
+  for (let i = 0; i < 400; i++) {
+    const camp = campaign({
+      rev: random(2 ** 20), day: 1 + random(999), coins: random(100000), stars: random(4096), tier: 1 + random(3),
+      machines: machineIds.filter(() => random(2)), recipes: dishes.filter(() => random(2)), beds: random(6),
+      plots: Array.from({ length: BEDS }, () => ({ crop: random(4), stage: random(5), water: random(2) })), fresh: crops.map(() => random(8)),
+    });
+    const symbols = encode(camp);
+    assert.equal(symbols.length, SYMBOLS);
+    assert.ok(symbols.every((n) => n >= 0 && n < 16));
+    assert.deepEqual(decode(symbols), camp);
+    const bad = [...symbols];
+    bad[random(SYMBOLS)] ^= 1 + random(15);
+    assert.equal(decode(bad), null);
+  }
+  assert.equal(decode([]), null);
+  assert.equal(decode(null), null);
+  for (const junk of [null, 4, "x", [], { day: -3, coins: 1e99, tier: 9, machines: "all", recipes: [1], beds: NaN, plots: 5, fresh: {} }]) {
+    const c = campaign(junk);
+    assert.deepEqual(campaign(c), c);
+    assert.ok(c.day >= 1 && c.coins >= 0 && c.tier >= 1 && c.tier <= 3 && c.recipes.includes("onigiri"));
+  }
+  // Nothing can be owned before the wing it stands in.
+  assert.deepEqual(campaign({ tier: 1, machines: machineIds, recipes: dishes, beds: 5 }).machines, ["cooker", "turbo", "burner", "heater"]);
+  assert.equal(campaign({ tier: 1, beds: 5 }).beds, 1);
+});
+
+function drawer(values = {}) {
+  const map = new Map(Object.entries(values));
+  return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+}
+
+test("the save keeps the whole bistro, only ever moves forward and can start over", () => {
+  const box = drawer(),
+    save = createSave(box);
+  assert.equal(KEY, "botbento.arcade.bentokitchen.campaign.v1");
+  assert.equal(save.load(), null);
+  assert.equal(save.look, 0);
+  const camp = campaign(RICH);
+  assert.equal(save.commit(camp, "cozy"), "saved");
+  assert.deepEqual(createSave(box).load(), { ...camp, mode: "cozy" });
+  const raw = JSON.parse(box.map.get(KEY));
+  for (const key of ["day", "coins", "stars", "tier", "machines", "recipes", "beds", "plots", "mode", "look"]) assert.ok(key in raw, key);
+  // An older tab or a resumed run cannot undo progress.
+  assert.equal(save.commit(campaign({ ...RICH, rev: 3, coins: 1 }), "story"), "newer");
+  assert.equal(save.load().coins, 5000);
+  assert.equal(save.load().mode, "cozy");
+  // Classic stars dress the chefs without touching the bistro.
+  save.dress(3);
+  assert.equal(save.look, 3);
+  assert.deepEqual({ ...save.load(), mode: 0 }, { ...camp, mode: 0 });
+  const fresh = save.reset();
+  assert.ok(fresh.rev > camp.rev);
+  assert.deepEqual({ ...save.load(), rev: 0, mode: 0 }, { ...campaign(), rev: 0, mode: 0 });
+  assert.equal(save.look, 3, "outfits stay in the wardrobe");
+  assert.equal(save.guide, true);
+  save.guide = false;
+  assert.equal(createSave(box).guide, false);
+});
+
+test("without storage the bistro still lasts the visit, and a broken save opens a new one", () => {
+  const camp = campaign(RICH);
+  const boom = () => {
+    throw new Error("blocked");
+  };
+  for (const storage of [null, { getItem: boom, setItem: boom }, { getItem: () => null, setItem: boom }]) {
+    const save = createSave(storage);
+    assert.equal(save.load(), null);
+    assert.equal(save.commit(camp, "story"), "session");
+    assert.deepEqual(save.load(), { ...camp, mode: "story" });
+    save.guide = false;
+    save.reset();
+    assert.equal(save.load().day, 1);
+  }
+  for (const text of ["", "{", "null", "[]", '{"v":2,"day":9}', '"x"']) assert.equal(createSave(drawer({ [KEY]: text })).load(), null, text);
+  const odd = createSave(drawer({ [KEY]: '{"v":1,"day":"soon","coins":-5,"recipes":["pizza"],"mode":"boss"}' })).load();
+  assert.deepEqual(odd, { ...campaign(), mode: "story" });
+});
+
+/** The first seconds of a run: the page plays the save in, one symbol a tick. */
+const sent = (camp) => encode(campaign(camp)).map((n, i) => signal(n, i));
+
+test("a run rebuilds the saved bistro from recorded buttons alone, and the score check agrees", () => {
+  for (const stageId of ["story", "cozy"]) {
+    const intro = sent(RICH),
+      seat = wire();
+    let end = null;
+    const log = createReplay("bentokitchen", "standard", { stageId, character: "momo", partner: "yuzu" });
+    const sim = createSimulation({ seed: 721, options: { stageId, coopMode: "solo" }, finish: (r) => (end = r) });
+    for (let f = 0; !end; f++) {
+      assert.ok(f < 14400, "ends before the arcade stops recording");
+      const input = seat(intro[f] ?? sim.botPolicy(0));
+      record(log, input);
+      sim.step(input, null);
+      if (f === intro.length - 1) {
+        assert.ok(sim.state.linked);
+        assert.deepEqual(sim.state.camp, campaign(RICH));
+      }
+    }
+    assert.ok(end.score > 500, stageId + " " + end.score);
+    assert.match(end.detail, /coins earned · \d+ served/);
+    const checked = checkReplay(pack(log), { game: "bentokitchen", difficulty: "standard", score: end.score });
+    assert.equal(checked?.score, end.score);
+    assert.equal(checkReplay(pack(log), { game: "bentokitchen", difficulty: "standard", score: end.score + 1 }), null);
+  }
+});
+
+test("an unreadable or missing save opens a new stall and is marked as not linked", () => {
+  const silent = createSimulation({ stageId: "story" });
+  for (let i = 0; i < 70; i++) silent.step({}, null);
+  assert.equal(silent.state.phase, "card");
+  assert.equal(silent.state.linked, false);
+  assert.equal(silent.state.camp.day, 1);
+  const noisy = createSimulation({ stageId: "cozy" });
+  const symbols = sent(RICH);
+  symbols[9] = { ...symbols[9], x: symbols[9].x > 0 ? -1 : symbols[9].x + 1 };
+  for (const s of symbols) noisy.step(s, null);
+  assert.equal(noisy.state.phase, "link", "a damaged save is refused");
+  assert.equal(noisy.state.link.tries, 1);
+  // The page simply plays it again.
+  noisy.step({}, null);
+  for (const s of sent(RICH)) noisy.step(s, null);
+  assert.ok(noisy.state.linked);
+  assert.deepEqual(noisy.state.camp, campaign(RICH));
+});
+
+test("two devices stay bit-exact through story and cozy, panel, garden, takeover and all", () => {
+  for (const stageId of ["story", "cozy"])
+    for (const difficulty of Object.keys(tuning))
+      for (const wild of [false, true]) {
+        const make = (localSlot) => createSimulation({ seed: 77, options: { stageId, difficulty, coopMode: "online2p", localSlot, character: localSlot ? "hana" : "momo" } });
+        const a = make(0),
+          b = make(1),
+          intro = sent({ ...RICH, tier: 2 }),
+          seats = [wire(), wire()];
+        let rng = 99;
+        const random = () => (rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) / 4294967296;
+        const messy = [{}, {}],
+          phases = new Set();
+        for (let f = 0; f < 18000 && !a.state.finished; f++) {
+          const pick = (i) => {
+            if (!i && intro[f]) return intro[f];
+            if (!wild) return a.botPolicy(i);
+            if (f % (11 + i * 6) === 0) messy[i] = { x: Math.round(random() * 2 - 1), y: Math.round(random() * 2 - 1), action: random() < 0.4, alt: random() < 0.4 };
+            return messy[i];
+          };
+          const one = seats[0](pick(0)),
+            two = f > 9000 && f < 12000 ? null : seats[1](pick(1));
+          a.step(one, two);
+          b.step(structuredClone(one), structuredClone(two));
+          phases.add(a.state.phase);
+          if (f % 300 === 0) assert.deepEqual(a.state, b.state);
+        }
+        assert.deepEqual(a.state, b.state);
+        assert.ok(a.state.finished, "inside the online limit");
+        assert.ok(a.state.linked);
+        assert.ok(phases.has("play") && (stageId === "cozy" || phases.has("shop")));
+        const start = a.inspect();
+        a.reset();
+        b.reset();
+        assert.deepEqual(a.state, b.state);
+        assert.notDeepEqual(a.state, start);
+      }
+});
+
+test("all ten recipes can be cooked by hand, plated and served, with or without machines", () => {
+  assert.equal(dishes.length, 10);
+  for (const machinesOwned of [["brewer"], machineIds])
+    for (const dish of dishes) {
+      const k = bistro({ ...GRAND, machines: machinesOwned });
+      k.open();
+      const plain = k.cook(dish);
+      assert.equal(plain.fresh, false);
+      assert.ok(plain.points >= recipes[dish].value / 10, dish + " pays " + plain.points);
+      assert.equal(k.state.score, plain.points);
+      assert.equal(k.state.camp.coins, plain.points, "cozy pays into the till at once");
+    }
+});
+
+test("garden fresh food carries its star through every step and pays half again as much", () => {
+  const herbal = ["maki", "gyoza", "grill", "parfait", "imperial"];
+  for (const dish of herbal) {
+    const pay = [0, 7].map((n) => {
+      const k = bistro({ ...GRAND, fresh: [n, n, n, n] });
+      k.open();
+      const e = k.cook(dish);
+      assert.equal(e.fresh, n > 0, dish);
+      if (n) assert.equal(k.state.today.fresh, 1);
+      return e.points;
+    });
+    assert.ok(Math.abs(pay[1] - pay[0] * 1.5) <= 1, dish + " " + pay);
+  }
+});
+
+test("a chef stays at the counter they are working at, from anywhere in reach", () => {
+  for (const [part, tool, done] of [["stock", "pot", "broth"], ["fish", "board", "salmon"], ["yuzu", "brew", "tea"]]) {
+    const k = bistro({ ...GRAND, machines: ["brewer"] });
+    k.open();
+    Object.assign(k.state.orders[0], { dish: { stock: "ramen", fish: "sashimi", yuzu: "imperial" }[part], parts: [] });
+    const s = k.find(tool);
+    for (let x = -1.2; x <= 1.2; x += 0.1)
+      for (let z = -1.2; z <= 1.2; z += 0.1)
+        for (const [dx, dz] of [[0, -1], [0, 1], [1, 0], [-1, 0]]) {
+          Object.assign(k.p, { x: s.x + x, z: s.z + z, dx, dz, hand: part, prep: null, work: 0, task: null });
+          k.step({});
+          if (zone(k.p.x) !== s.zone || nearest(k.state, k.p) !== s) continue;
+          for (let i = 0; i < 70; i++) k.step({ alt: true });
+          assert.equal(k.p.hand, done, tool + " from " + [x.toFixed(1), z.toFixed(1)]);
+        }
+  }
+});
+
+test("four crops: choose a seed, plant, water, watch five stages and harvest", () => {
+  for (const [i, crop] of crops.entries()) {
+    const time = [false, true].map((wet) => {
+      const k = bistro({ beds: 1, day: 5, recipes: ["maki"] });
+      k.open();
+      const bed = k.walk(k.find("plot")),
+        plot = k.state.camp.plots[0];
+      assert.deepEqual([plot.stage, plot.crop], [0, 0]);
+      for (let n = 0; n < i; n++) k.step({ alt: true }), k.step({});
+      assert.equal(crops[plot.crop].item, crop.item, "Prep turns the seed packet");
+      k.log.length = 0;
+      k.press();
+      assert.equal(plot.stage, 1);
+      const seen = [1];
+      let ticks = 0;
+      for (; plot.stage < 4 && ticks < GROW * 4; ticks++) {
+        if (wet && !plot.water) k.press();
+        else k.step({});
+        if (plot.stage !== seen.at(-1)) seen.push(plot.stage);
+      }
+      assert.deepEqual(seen, [1, 2, 3, 4], crop.name);
+      assert.ok(k.log.some((e) => e.kind === "plant") && k.log.some((e) => e.kind === "sprout") && k.log.some((e) => e.kind === "ripe"));
+      assert.equal(k.log.some((e) => e.kind === "water"), wet);
+      assert.equal(nearest(k.state, k.p), bed);
+      k.press();
+      assert.equal(k.p.hand, crop.item + "*");
+      assert.ok(isFresh(k.p.hand));
+      assert.equal(plot.stage, 0);
+      assert.equal(k.state.camp.fresh[i], 2, "the rest goes to the herb crate");
+      return ticks;
+    });
+    assert.ok(time[1] < time[0] / 2, "water makes it grow: " + time);
+  }
+});
+
+test("territory opens from stall to terrace to grand wing, and every purchase stands in the kitchen", () => {
+  const k = bistro({ coins: 5000, day: 5 });
+  k.open();
+  const { state } = k;
+  // On day one the walls are closed.
+  for (const x of [-1, 1]) {
+    for (let i = 0; i < 200; i++) k.step({ x, y: -1 });
+    for (let i = 0; i < 200; i++) k.step({ x });
+    assert.equal(k.p.x, x * 4.46);
+  }
+  k.shop();
+  assert.equal(offer(state.camp, "wing3").state, "locked");
+  assert.equal(offer(state.camp, "brewer").state, "locked");
+  k.choose("wing3");
+  assert.equal(state.camp.tier, 1, "one wing after the other");
+  let spent = 0;
+  const buy = (id) => {
+    const { cost, state: open } = offer(state.camp, id);
+    assert.equal(open, "open", id);
+    k.log.length = 0;
+    k.choose(id);
+    spent += cost;
+    assert.equal(state.camp.coins, 5000 - spent, id);
+    assert.ok(k.log.some((e) => e.kind === (wings[id] ? "wing" : "buy") && e.id === id));
+  };
+  buy("wing2");
+  assert.equal(state.camp.tier, 2);
+  assert.equal(state.camp.beds, 1, "the terrace comes with a bed");
+  for (let i = 1; i < BEDS; i++) buy("bed");
+  assert.equal(offer(state.camp, "bed").state, "owned");
+  buy("wing3");
+  assert.equal(state.camp.tier, 3);
+  for (const id of machineIds) buy(id);
+  for (const id of dishes) if (offer(state.camp, id).state !== "owned") buy(id);
+  assert.deepEqual(state.camp.recipes, dishes);
+  assert.deepEqual(state.camp.machines, machineIds);
+  k.choose("go");
+  assert.equal(state.phase, "play");
+  assert.equal(state.stations.filter((s) => s.key === "plot" && !s.off).length, BEDS);
+  assert.ok(state.stations.every((s) => !s.off));
+  for (const s of state.stations) k.walk(s);
+  // The golden pass pays a quarter more.
+  const pay = [false, true].map((vip) => {
+    const one = bistro(GRAND);
+    one.open();
+    return one.cook("onigiri", vip).points;
+  });
+  assert.ok(pay[1] > pay[0] && Math.abs(pay[1] - pay[0] * 1.25) <= 1);
+});
+
+test("five machines do what their label says", () => {
+  const scene = (list) => {
+    const k = bistro({ ...GRAND, machines: list });
+    k.open();
+    return k;
+  };
+  // Auto Rice Cooker: six servings on tap, where the old pot runs dry.
+  const grab = (list) => {
+    const k = scene(list),
+      rice = k.walk(k.find("rice"));
+    for (let i = 0; i < 12; i++) k.step({ x: -1, y: 1 });
+    let got = 0;
+    for (let i = 0; i < 5; i++) {
+      k.p.hand = null;
+      k.press();
+      got += k.p.hand === "rice";
+    }
+    return { got, k, rice };
+  };
+  const slow = grab([]);
+  assert.equal(slow.got, 3);
+  assert.ok(slow.k.log.some((e) => e.kind === "wait"));
+  const fast = grab(["cooker"]);
+  assert.equal(fast.got, 5);
+  for (let i = 0; i < 400; i++) fast.k.step({});
+  assert.equal(fast.rice.stock, fast.rice.cap);
+  assert.ok(fast.k.log.some((e) => e.kind === "steam"));
+  // Turbo Prep Board: half the time at the knife.
+  const chop = (list) => {
+    const k = scene(list);
+    Object.assign(k.state.orders[0], { dish: "sashimi", parts: [] });
+    k.use(k.find("fish"));
+    k.walk(k.find("board"));
+    let n = 0;
+    while (k.p.hand !== "salmon" && n < 200) k.step({ alt: true }), n++;
+    return n;
+  };
+  const knives = [chop([]), chop(["turbo"])];
+  assert.ok(Math.abs(knives[0] / knives[1] - 2) < 0.15, knives.join());
+  // Dual-Burner Wok: two pans at once while the chef walks away.
+  const k = scene(["burner"]);
+  Object.assign(k.state.orders[0], { dish: "gyoza", parts: [] });
+  Object.assign(k.state.orders[1], { dish: "tempura", parts: [] });
+  const wok = k.find("wok");
+  k.use(k.find("dumpling"));
+  k.use(wok);
+  k.use(k.find("shrimp"));
+  k.walk(k.find("board"));
+  while (k.p.hand === "shrimp") k.step({ alt: true });
+  wok.slots[0] = { ...wok.slots[0], work: 0, done: false, item: "dumpling" };
+  k.use(wok);
+  assert.ok(wok.slots.every((s) => s && !s.done), "both rings lit");
+  k.walk(k.find("fish"));
+  for (let i = 0; i < 70; i++) k.step({});
+  assert.deepEqual(wok.slots.map((s) => s.item), ["potsticker", "tempura"]);
+  assert.ok(wok.slots.every((s) => s.done));
+  assert.equal(k.log.filter((e) => e.kind === "ding").length, 2);
+  // Heated Pass Shelf: patient guests, +15%, and a plated dish never expires.
+  const warm = [[], ["heater"]].map((list) => {
+    const one = scene(list);
+    return { points: one.cook("sashimi").points, limit: createSimulation({ stageId: "story", seed: 5, options: { coopMode: "local2p", campaign: { ...GRAND, machines: list } } }).state.orders[0].limit };
+  });
+  assert.ok(Math.abs(warm[1].points - warm[0].points * 1.15) <= 1);
+  assert.ok(Math.abs(warm[1].limit / warm[0].limit - 1.25) < 0.01);
+  const shelf = bistro({ ...GRAND, machines: ["heater"] }, { stageId: "story" });
+  shelf.open();
+  Object.assign(shelf.state.orders[0], { dish: "onigiri", parts: ["rice", "nori"], ticks: 400 });
+  shelf.use(shelf.find("a"));
+  assert.equal(shelf.p.hand, "onigiri");
+  for (let i = 0; i < 600; i++) shelf.step({});
+  assert.equal(shelf.p.hand, "onigiri", "kept warm");
+  // Matcha & Dessert Brewer: whisks both teas.
+  assert.ok(layout(campaign({ ...GRAND, machines: [] }), "cozy").find((s) => s.key === "brew").off);
+  const brew = scene(["brewer"]);
+  Object.assign(brew.state.orders[0], { dish: "parfait", parts: [] });
+  brew.make("matcha");
+  assert.equal(machines.brewer.tier, 3);
+});
+
+test("a story day ends in the panel with coins, stars and a gift, then the next morning begins", () => {
+  const k = bistro({}, { stageId: "story" });
+  const { state } = k;
+  assert.equal(state.phase, "card");
+  assert.equal(state.card.who, "momo");
+  assert.ok(state.card.text.length < 100);
+  k.open();
+  let guard = 0;
+  while (state.phase === "play" && guard++ < DAY + 5) k.step(k.sim.botPolicy(0), k.sim.botPolicy(1));
+  assert.equal(state.phase, "shop");
+  const { today, camp } = state;
+  assert.equal(today.day, 1);
+  assert.equal(camp.day, 2);
+  assert.ok(today.stars >= 1 && today.coins >= state.goals[today.stars - 1]);
+  assert.equal(today.bonus, today.stars * 20);
+  assert.equal(camp.coins, today.coins + today.bonus);
+  assert.equal(camp.stars, today.stars);
+  assert.deepEqual(today.gifts, ["maki", "bed"]);
+  assert.equal(state.score, camp.coins);
+  // Prep only jumps to Start, so nobody skips the shop by accident.
+  for (let i = 0; i < 45; i++) k.step({});
+  k.step({ y: 1 });
+  k.step({ altPressed: true });
+  assert.equal(state.phase, "shop");
+  k.step({});
+  k.step({ pressed: true });
+  assert.equal(state.phase, "card");
+  assert.equal(state.card.who, "hana");
+  k.open();
+  assert.ok(k.find("plot"), "the gift is planted by the shelf");
+  assert.equal(state.orders[1].dish, "maki", "the new dish is on the menu at once");
+});
+
+test("the story keeps moving on neutral input and nobody is ever stuck on a card", () => {
+  const sim = createSimulation({ stageId: "story", options: { coopMode: "local2p", campaign: {} } });
+  for (let i = 0; i < 721; i++) sim.step({}, {});
+  assert.equal(sim.state.phase, "play");
+  const quick = createSimulation({ stageId: "story", options: { coopMode: "local2p", campaign: {} } });
+  for (let i = 0; i < 19; i++) quick.step({ pressed: true }, {});
+  assert.equal(quick.state.phase, "play", "one tap is enough");
+});
+
+test("starting over takes two presses, belongs to the host and keeps climbing revisions", () => {
+  const k = bistro({ ...RICH, rev: 40 });
+  k.open();
+  k.shop();
+  k.choose("reset", 1);
+  assert.equal(k.state.camp.day, 12, "a guest cannot reset");
+  assert.ok(k.log.some((e) => e.kind === "deny"));
+  k.choose("reset");
+  assert.equal(k.state.camp.day, 12);
+  assert.ok(k.state.shop.confirm);
+  // Looking away cancels it.
+  k.step({ x: 1 });
+  k.step({});
+  assert.equal(k.state.shop.confirm, 0);
+  k.choose("reset");
+  for (let i = 0; i < 30; i++) k.step({});
+  k.press();
+  assert.equal(k.state.phase, "card");
+  assert.deepEqual({ ...k.state.camp, rev: 0 }, campaign());
+  assert.ok(k.state.camp.rev > 40);
+});
+
+test("cozy never hurries anyone: no ticket expires, and the garden still grows", () => {
+  const k = bistro({ day: 5, beds: 1 });
+  k.open();
+  const orders = structuredClone(k.state.orders);
+  k.use(k.find("plot"));
+  for (let i = 0; i < 12000; i++) k.step({});
+  assert.deepEqual(k.state.orders, orders);
+  assert.equal(k.state.expired, 0);
+  assert.equal(k.state.camp.plots[0].stage, 4);
+  assert.equal(k.state.finished, false, "a shared screen plays as long as it likes");
+  // Buttons and the counter book both open the panel. Prep closes it.
+  k.use(k.find("desk"));
+  assert.equal(k.state.phase, "shop");
+  for (let i = 0; i < 45; i++) k.step({});
+  k.step({ altPressed: true });
+  assert.equal(k.state.phase, "play");
+  assert.deepEqual(k.state.orders, orders, "tickets wait while you shop");
+});
+
+test("the sous-chef cooks every mode from neutral input, from either seat, in any bistro", () => {
+  for (const stageId of ["story", "cozy"])
+    for (const camp of [{}, { ...GRAND, tier: 2 }, GRAND])
+      for (const seat of [0, 1]) {
+        const sim = createSimulation({ stageId, seed: 11 + seat, options: { coopMode: "local2p", campaign: camp } });
+        let last = 0;
+        for (let f = 0; f < 6000; f++) {
+          sim.step(seat ? {} : null, seat ? null : {});
+          if (sim.state.phase !== "play" || sim.state.events.some((e) => e.kind === "serve")) last = f;
+          assert.ok(f - last < 2400, stageId + " tier " + (camp.tier ?? 1) + " stalled at " + f);
+        }
+        const served = sim.state.today.served;
+        assert.ok(served >= 4, stageId + " served " + served);
+        assert.equal(sim.state.expired, 0);
+      }
+});
+
+test("a perfect team grows from a stall to the grand bistro by playing alone", () => {
+  const sim = createSimulation({ stageId: "story", seed: 721, options: { coopMode: "local2p", campaign: {} } });
+  for (let f = 0; f < 90000 && sim.state.days < 14; f++) sim.step(sim.botPolicy(0), sim.botPolicy(1));
+  const { camp } = sim.state;
+  assert.equal(camp.tier, 3);
+  assert.deepEqual(camp.machines, machineIds);
+  assert.deepEqual(camp.recipes, dishes);
+  assert.equal(camp.beds, BEDS);
+  assert.equal(look(camp), 3);
+  assert.equal(sim.state.expired, 0);
+});
+
+// ---- Page to simulation ----
+
+/** A keyboard that turns the page's own key events into arcade input. */
+function keyboard(t) {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "KeyboardEvent");
+  Object.defineProperty(globalThis, "KeyboardEvent", {
+    configurable: true, writable: true,
+    value: class {
+      constructor(type, init) {
+        Object.assign(this, { type }, init);
+      }
+    },
+  });
+  t.after(() => (prior ? Object.defineProperty(globalThis, "KeyboardEvent", prior) : delete globalThis.KeyboardEvent));
+  const down = new Set(),
+    seat = wire();
+  return {
+    down,
+    target: { dispatchEvent: (e) => (e.type === "keydown" ? down.add(e.code) : down.delete(e.code)) },
+    input: () => {
+      const on = (code) => +down.has(code);
+      return seat({ x: on("KeyD") - on("KeyA"), y: on("KeyW") - on("KeyS"), action: down.has("KeyF"), alt: down.has("KeyG") });
+    },
+  };
+}
+
+test("the page plays the save in and turns clicks into button presses, even with input delay", (t) => {
+  for (const delay of [0, 3, 8]) {
+    const board = keyboard(t),
+      keys = createKeys(board.target),
+      line = Array.from({ length: delay }, () => ({}));
+    const sim = createSimulation({ stageId: "cozy", options: { coopMode: "online2p" } });
+    const { state } = sim,
+      camp = campaign({ ...RICH, tier: 1, coins: 900 });
+    const run = (n, until) => {
+      for (let i = 0; i < n && !until?.(); i++) {
+        line.push(board.input());
+        sim.step(line.shift(), {});
+        keys.tick(state, camp, 0);
+      }
+    };
+    run(900, () => state.linked);
+    assert.ok(state.linked, "delay " + delay);
+    assert.equal(state.camp.coins, 900);
+    run(20);
+    assert.equal(board.down.size, 0, "no key is left down");
+    keys.want("skip");
+    run(200, () => state.phase === "play");
+    run(30);
+    keys.want("bistro");
+    run(200, () => state.phase === "shop");
+    assert.equal(state.phase, "shop");
+    keys.want("wing2");
+    run(400, () => state.camp.tier === 2);
+    assert.equal(state.camp.tier, 2, "a click buys the terrace");
+    run(40);
+    keys.want("go");
+    run(400, () => state.phase === "play");
+    assert.equal(state.phase, "play");
+    run(40);
+    assert.equal(keys.busy, false);
+    keys.reset();
+  }
+});
+
+function desk(t, box = drawer()) {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { value: box, configurable: true, writable: true });
+  t.after(() => (prior ? Object.defineProperty(globalThis, "localStorage", prior) : delete globalThis.localStorage));
+  return box;
+}
+const quiet = { audible: () => false };
+
+test("one saved kitchen continues in solo, on a shared screen and online, and only the host writes it", (t) => {
+  const box = desk(t),
+    board = keyboard(t);
+  const read = () => JSON.parse(box.map.get(KEY) ?? "null");
+  // Start on a shared screen. Two bots play two days.
+  const first = open({ stageId: "story", coopMode: "local2p", ...quiet });
+  first.game.render(1 / 60, "ready");
+  for (let f = 0; f < 12000 && !(read()?.day > 2); f++) {
+    first.game.update(1 / 60, first.game.botPolicy(0), first.game.botPolicy(1));
+    first.game.render(1 / 60, "play", 1);
+  }
+  first.game.dispose();
+  const saved = read();
+  assert.ok(saved.day > 2 && saved.coins > 0 && saved.stars > 0);
+  // Continue alone: the page types the save in through the arcade's keys.
+  Object.defineProperty(globalThis, "window", { value: board.target, configurable: true, writable: true });
+  t.after(() => delete globalThis.window);
+  const solo = open({ stageId: "cozy", ...quiet });
+  solo.game.render(1 / 60, "ready");
+  assert.equal(solo.game.inspect().camp.day, saved.day, "the start screen already shows it");
+  solo.game.reset();
+  for (let f = 0; f < 90; f++) {
+    solo.game.update(1 / 60, board.input(), null);
+    solo.game.render(1 / 60, "play", 1);
+  }
+  const alone = solo.game.inspect();
+  assert.ok(alone.linked);
+  assert.equal(alone.camp.day, saved.day);
+  assert.equal(alone.camp.coins, saved.coins);
+  solo.game.dispose();
+  // Continue online: the guest's own, richer save must neither load nor change.
+  const host = open({ stageId: "cozy", coopMode: "online2p", localSlot: 0, ...quiet });
+  host.game.reset();
+  const guest = open({ stageId: "cozy", coopMode: "online2p", localSlot: 1, ...quiet });
+  guest.game.reset();
+  for (let f = 0; f < 3000; f++) {
+    const one = f < 60 ? board.input() : digital(host.game.botPolicy(0)),
+      two = digital(host.game.botPolicy(1));
+    guest.game.update(1 / 60, one, two);
+    const text = box.map.get(KEY);
+    guest.game.render(1 / 60, "play", 1);
+    assert.equal(box.map.get(KEY), text, "a guest never writes");
+    host.game.update(1 / 60, one, two);
+    host.game.render(1 / 60, "play", 1);
+  }
+  assert.deepEqual(host.game.inspect(), guest.game.inspect());
+  assert.equal(host.game.inspect().camp.day, saved.day);
+  assert.ok(read().rev > saved.rev, "the host's progress is saved");
+  host.game.dispose();
+  guest.game.dispose();
+});
+
+test("replays, exhibitions and unlinked runs never touch the save", (t) => {
+  const box = desk(t);
+  createSave(box).commit(campaign(RICH), "story");
+  const before = box.map.get(KEY);
+  const run = (options, frames) => {
+    const { game } = open({ stageId: "cozy", ...options });
+    for (let f = 0; f < frames; f++) {
+      game.update(1 / 60, game.botPolicy(0), game.botPolicy(1));
+      game.render(1 / 60, "play", 1);
+    }
+    const { score, linked } = game.inspect();
+    game.dispose();
+    return { score, linked };
+  };
+  assert.ok(run({}, 2500).score > 0);
+  assert.ok(run({ mode: "botvbot", coopMode: "local2p", ...quiet }, 2500).score > 0);
+  assert.equal(run(quiet, 2500).linked, false);
+  assert.equal(box.map.get(KEY), before);
+});
+
+// ---- The bistro on stage ----
+
+test("the grand bistro with garden and machines draws in few calls, interpolates and cleans up", () => {
+  const { scene, camera, game } = open({ stageId: "cozy", coopMode: "local2p", campaign: RICH });
+  const calls = () => {
+    let main = 0,
+      shadow = 0;
+    scene.traverseVisible((o) => {
+      if (!o.isMesh && !o.isPoints && !o.isSprite && !o.isLine) return;
+      if (o.isInstancedMesh && !o.count) return;
+      main++;
+      if (o.castShadow) shadow++;
+    });
+    return main + shadow;
+  };
+  let peak = 0;
+  for (let f = 0; f < 1500; f++) {
+    game.update(1 / 60, game.botPolicy(0), game.botPolicy(1));
+    game.render(1 / 120, "play", 0.5);
+    game.render(1 / 120, "play", 1);
+    peak = Math.max(peak, calls());
+  }
+  assert.ok(peak <= 42, "peak " + peak);
+  const kit = scene.getObjectByName("bistro-kit");
+  assert.ok(kit.isSkinnedMesh, "wings, machines and garden are one mesh");
+  assert.ok(kit.skeleton.bones.every((b) => Number.isFinite(b.matrixWorld.elements[12])));
+  assert.ok(Number.isFinite(camera.position.length()));
+  game.reset();
+  game.render(1 / 60, "ready");
+  game.dispose();
+  assert.equal(scene.children.length, 0);
+});
+
+test("reduced motion and low quality draw the same bistro", () => {
+  const states = [{}, { reducedMotion: true }, { quality: "low" }].map((extra) => {
+    const { game } = open({ stageId: "story", coopMode: "local2p", campaign: RICH }, extra);
+    for (let f = 0; f < 600; f++) {
+      game.update(1 / 60, game.botPolicy(0), game.botPolicy(1));
+      game.render(1 / 60, "play", 1);
+    }
+    const state = game.inspect();
+    game.dispose();
+    return state;
+  });
+  assert.deepEqual(states[0], states[1]);
+  assert.deepEqual(states[0], states[2]);
+});
+
+test("garden, machines and coins have their own sounds, and the bistro plays its tea tune", (t) => {
+  const s = studio(t),
+    sim = createSimulation({ stageId: "cozy", options: { coopMode: "local2p", campaign: GRAND } });
+  for (let i = 0; i < 25; i++) sim.step({ pressed: i > 20 }, {});
+  const cues = [
+    { kind: "plant" }, { kind: "seed" }, { kind: "water" }, { kind: "sprout" }, { kind: "ripe" }, { kind: "harvest" }, { kind: "steam" },
+    { kind: "fry" }, { kind: "ding" }, { kind: "wait" }, { kind: "card" }, { kind: "open" }, { kind: "nav" }, { kind: "ask" }, { kind: "deny" },
+    { kind: "shop" }, { kind: "closed", stars: 2 }, { kind: "buy", id: "turbo" }, { kind: "wing", id: "wing2" }, { kind: "serve", fresh: true, points: 20 },
+  ];
+  const count = (queue) => {
+    FakeContext.all = [];
+    const audio = createAudio(s.audible, null, { tune: 3, view: s.view });
+    audio.frame("play", sim.state, queue);
+    const n = s.ctx.started.length;
+    audio.dispose();
+    return n;
+  };
+  const calm = count([]);
+  for (const cue of cues) assert.ok(count([{ x: 0, z: 0, slot: 0, ...cue }]) > calm, cue.kind);
+  for (const stageId of ["story", "cozy"]) {
+    FakeContext.all = [];
+    const { game } = open({ stageId, coopMode: "local2p", audible: s.audible, campaign: GRAND });
+    for (let f = 0; f < 400; f++) {
+      game.update(1 / 60, game.botPolicy(0), game.botPolicy(1));
+      game.render(1 / 60, "play", 1);
+      s.pass(1000 / 60);
+    }
+    assert.ok(s.ctx.started.length > 20, stageId);
+    s.pass(700);
+    s.pass(200);
+    assert.equal(s.ctx.state, "suspended", "silent once the shell stops drawing");
+    game.dispose();
+    s.pass(200);
+    assert.equal(s.ctx.state, "closed");
+  }
 });

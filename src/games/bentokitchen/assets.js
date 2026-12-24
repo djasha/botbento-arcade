@@ -52,8 +52,8 @@ export function mesh(parent, geometry, tint, x, y, z) {
 export function box(p, c, x, y, z, w, h, d, r = 0) {
   return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new T.BoxGeometry(w, h, d), c, x, y, z);
 }
-export function ball(p, c, x, y, z, w, h = w, d = w) {
-  const m = mesh(p, new T.SphereGeometry(1, 10, 7), c, x, y, z);
+export function ball(p, c, x, y, z, w, h = w, d = w, n = 10) {
+  const m = mesh(p, new T.SphereGeometry(1, n, Math.round(n * 0.7)), c, x, y, z);
   m.scale.set(w, h, d);
   return m;
 }
@@ -165,7 +165,8 @@ export function food(parent, key, x = 0, y = 0, z = 0) {
     hoop(g, cream, 0, 0.322, 0, 0.352, 0.028);
     disc(g, 0xce6226, 0, 0.325, 0, 0.33, 0.013);
     if (key === "ramen") food(g, "egg", 0.08, 0.33, 0.04).scale.setScalar(0.54);
-  } else {
+  } else if (extras[key]) extras[key](g);
+  else {
     box(g, wine, 0, 0.094, 0, 0.83, 0.188, 0.616, 0.065);
     box(g, key === "golden" ? gold : red, 0, 0.18, 0, 0.84, 0.048, 0.626, 0.035);
     food(g, "rice", -0.16, 0.211, 0).scale.setScalar(0.66);
@@ -174,3 +175,142 @@ export function food(parent, key, x = 0, y = 0, z = 0) {
   }
   return g;
 }
+
+const dish = (g, color, rim, r = 0.44) => {
+  disc(g, color, 0, 0.05, 0, r, 0.075, r * 0.72, 20);
+  hoop(g, rim, 0, 0.088, 0, r - 0.015, 0.022);
+};
+const leaf = (g, color, x, y, z, turn, size = 1) => {
+  const m = ball(g, color, x, y, z, 0.1 * size, 0.022, 0.2 * size);
+  m.rotation.set(-0.32, turn, 0);
+  return m;
+};
+const seared = (g, x, y, z, k = 1) => {
+  box(g, 0xf07a3c, x, y, z, 0.62 * k, 0.19 * k, 0.36 * k, 0.07);
+  box(g, 0x9c3f1c, x, y + 0.093 * k, z, 0.56 * k, 0.03, 0.31 * k, 0.012);
+  for (let j = -1; j < 2; j++) box(g, 0x5c2414, x + j * 0.17 * k, y + 0.112 * k, z, 0.045 * k, 0.012, 0.31 * k).rotation.y = 0.5;
+  box(g, 0xffd9a0, x - 0.1 * k, y + 0.118 * k, z + 0.05 * k, 0.2 * k, 0.01, 0.03 * k).rotation.y = -0.3;
+};
+const dumpling = (g, x, z, turn, fried, k = 1) => {
+  const d = group(g, x, 0, z);
+  d.rotation.y = turn;
+  d.scale.setScalar(k);
+  ball(d, fried ? 0xffd27a : 0xfff1d6, 0, 0.14, 0, 0.24, 0.13, 0.13);
+  if (fried) ball(d, 0xd9802b, 0, 0.09, 0.02, 0.235, 0.085, 0.135);
+  for (let i = -2; i <= 2; i++) ball(d, fried ? 0xffe3a6 : 0xffffff, i * 0.08, 0.245 - Math.abs(i) * 0.022, 0, 0.044, 0.05, 0.05);
+};
+const slice = (g, x, y, z, k = 1) => {
+  disc(g, 0xffc21c, x, y, z, 0.12 * k, 0.035);
+  disc(g, 0xfff3b0, x, y + 0.012, z, 0.095 * k, 0.026);
+  for (let i = 0; i < 3; i++) box(g, 0xffd84a, x, y + 0.026, z, 0.17 * k, 0.006, 0.014).rotation.y = (i * Math.PI) / 3;
+};
+// The bistro's pantry and its gourmet plates.
+const extras = {
+  shiso(g) {
+    for (let i = 0; i < 5; i++) leaf(g, i % 2 ? 0x8c4fa3 : 0x3fa35a, Math.sin(i * 1.26) * 0.15, 0.1 + i * 0.018, Math.cos(i * 1.26) * 0.15, i * 1.26, 1.15);
+  },
+  scallion(g) {
+    for (let i = -2; i <= 2; i++) {
+      disc(g, 0x54b948, i * 0.07, 0.11 + (i % 2) * 0.03, 0.06, 0.032, 0.5, 0.032, 7).rotation.x = 1.571;
+      disc(g, 0xfff7e0, i * 0.07, 0.11 + (i % 2) * 0.03, -0.24, 0.036, 0.14, 0.042, 7).rotation.x = 1.571;
+    }
+    box(g, gold, 0, 0.13, 0, 0.36, 0.13, 0.06, 0.02);
+  },
+  leaf(g) {
+    for (let i = 0; i < 6; i++) leaf(g, [0x2e9e4c, 0x7fd158, 0x4cb851][i % 3], Math.sin(i * 1.05) * 0.13, 0.1 + i * 0.02, Math.cos(i * 1.05) * 0.13, i * 1.05, 1);
+  },
+  yuzu(g) {
+    ball(g, 0xffc21c, -0.09, 0.2, 0.02, 0.2, 0.18, 0.2);
+    ball(g, 0xffd445, 0.17, 0.15, -0.06, 0.15, 0.14, 0.15);
+    leaf(g, 0x3fa35a, -0.05, 0.38, 0, 0.9, 0.7);
+  },
+  mochi(g) {
+    for (const [x, z, c] of [[-0.15, 0.08, 0xffc4d6], [0.15, 0.08, 0xfffaf0], [0, -0.14, 0xb9e08c]]) ball(g, c, x, 0.13, z, 0.16, 0.12, 0.16);
+  },
+  seared(g) {
+    seared(g, 0, 0.12, 0);
+  },
+  dumpling(g) {
+    dumpling(g, -0.11, -0.1, 0.3, false, 0.9);
+    dumpling(g, 0.1, 0.13, -0.2, false, 0.9);
+  },
+  potsticker(g) {
+    dumpling(g, -0.11, -0.1, 0.3, true, 0.9);
+    dumpling(g, 0.1, 0.13, -0.2, true, 0.9);
+  },
+  matcha(g) {
+    disc(g, 0x3a3150, 0, 0.15, 0, 0.33, 0.25, 0.2);
+    disc(g, 0x86c93f, 0, 0.275, 0, 0.3, 0.02);
+    hoop(g, 0xb8e56f, 0, 0.288, 0, 0.15, 0.022);
+  },
+  tea(g) {
+    disc(g, cream, 0, 0.17, 0, 0.25, 0.3, 0.19);
+    hoop(g, gold, 0, 0.315, 0, 0.245, 0.02);
+    disc(g, 0xffb52b, 0, 0.312, 0, 0.225, 0.014);
+    slice(g, 0.05, 0.335, 0.03, 0.9);
+  },
+  // Four rolls on a dark slate, each with its own bright center.
+  maki(g) {
+    box(g, 0x24344d, 0, 0.04, 0, 0.92, 0.075, 0.56, 0.03);
+    [[-0.27, 0.1, 0xff7a45], [0, 0.1, 0x7fd158], [0.27, 0.1, 0xff7a45], [-0.14, -0.14, 0xffc21c], [0.14, -0.14, 0x9a59b5]].forEach(([x, z, c]) => {
+      disc(g, 0x17353a, x, 0.17, z, 0.128, 0.19, 0.128, 14);
+      disc(g, 0xffffff, x, 0.268, z, 0.106, 0.014, 0.106, 14);
+      disc(g, c, x, 0.278, z, 0.052, 0.014, 0.052, 10);
+    });
+    leaf(g, 0x8c4fa3, 0.36, 0.13, -0.16, 0.6, 0.9);
+    leaf(g, 0x3fa35a, -0.36, 0.13, -0.15, -0.7, 0.9);
+  },
+  gyoza(g) {
+    dish(g, 0x2f7fa3, cream, 0.47);
+    for (let i = -1; i <= 1; i++) dumpling(g, i * 0.2, 0.02 - Math.abs(i) * 0.03, 1.571 - i * 0.16, true, 0.86);
+    disc(g, 0x4a2030, 0.33, 0.12, 0.24, 0.1, 0.07, 0.08);
+    for (let i = 0; i < 8; i++) disc(g, 0x54b948, Math.sin(i * 2.4) * 0.23, 0.29, Math.cos(i * 2.4) * 0.11, 0.024, 0.018, 0.024, 6);
+  },
+  grill(g) {
+    box(g, 0x3c4a5e, 0, 0.045, 0, 0.94, 0.08, 0.54, 0.04);
+    ball(g, cream, -0.28, 0.13, 0, 0.17, 0.1, 0.18);
+    seared(g, 0.13, 0.17, 0, 0.88);
+    slice(g, 0.1, 0.285, 0.04);
+    slice(g, 0.26, 0.28, -0.03, 0.86);
+    leaf(g, 0x3fa35a, -0.1, 0.2, -0.17, 0.5, 0.8);
+  },
+  // A tall glass: matcha, cream, matcha, and mochi on top.
+  parfait(g) {
+    disc(g, 0xdff6f2, 0, 0.03, 0, 0.2, 0.05);
+    disc(g, 0x5fae35, 0, 0.13, 0, 0.17, 0.16, 0.12);
+    disc(g, 0xfffaf0, 0, 0.25, 0, 0.2, 0.09, 0.17);
+    disc(g, 0x86c93f, 0, 0.345, 0, 0.23, 0.1, 0.2);
+    for (let i = 0; i < 9; i++) ball(g, i % 2 ? 0xfffaf0 : 0x9bd957, Math.sin(i * 0.9) * (0.15 - i * 0.014), 0.42 + i * 0.024, Math.cos(i * 0.9) * (0.15 - i * 0.014), 0.075, 0.05, 0.075);
+    ball(g, 0xffc4d6, -0.13, 0.46, 0.09, 0.085, 0.075, 0.085);
+    ball(g, 0xb9e08c, 0.14, 0.46, 0.07, 0.085, 0.075, 0.085);
+    ball(g, red, 0, 0.66, 0, 0.055);
+    box(g, 0xf0b55e, 0.12, 0.6, -0.08, 0.05, 0.36, 0.05, 0.02).rotation.z = -0.4;
+  },
+  // Two lacquer tiers with gold corners. The biggest plate in the book.
+  imperial(g) {
+    box(g, 0x5a1226, 0, 0.09, 0, 0.98, 0.18, 0.72, 0.05);
+    box(g, gold, 0, 0.18, 0, 1, 0.03, 0.74, 0.03);
+    box(g, 0x7c1a30, 0, 0.23, 0, 0.92, 0.09, 0.66, 0.04);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) ball(g, gold, x * 0.46, 0.21, z * 0.33, 0.05);
+    box(g, gold, 0, 0.285, 0, 0.03, 0.05, 0.62);
+    seared(g, -0.22, 0.33, 0.12, 0.6);
+    slice(g, -0.24, 0.42, 0.14, 0.7);
+    food(g, "tempura", 0.23, 0.26, 0.1).scale.setScalar(0.62);
+    disc(g, cream, -0.22, 0.34, -0.19, 0.1, 0.14, 0.08);
+    disc(g, 0xffb52b, -0.22, 0.41, -0.19, 0.088, 0.012);
+    for (let i = 0; i < 3; i++) ball(g, [0xffc4d6, 0xfffaf0, 0xb9e08c][i], 0.1 + i * 0.13, 0.33, -0.2, 0.065, 0.055, 0.065);
+  },
+  ebi(g) {
+    dish(g, 0x7c2b2b, gold, 0.47);
+    ball(g, cream, -0.24, 0.16, 0.08, 0.16, 0.11, 0.16);
+    for (let i = 0; i < 2; i++) {
+      const s = food(g, "tempura", 0.12, 0.06 + i * 0.06, 0.12 - i * 0.2);
+      s.scale.setScalar(0.72);
+      s.rotation.y = 0.35 - i * 0.2;
+    }
+    leaf(g, 0x3fa35a, -0.2, 0.15, -0.22, 0.6, 0.9);
+    disc(g, 0x4a2030, -0.34, 0.13, -0.1, 0.09, 0.06, 0.07);
+  },
+};
+/** The tempura part and the tempura set share a name but not a plate. */
+export const plated = (id) => (id === "tempura" ? "ebi" : id);

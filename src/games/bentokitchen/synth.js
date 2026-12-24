@@ -214,6 +214,37 @@ const effects = {
       return v * Math.min(1, u / 0.012) * Math.min(1, (size - u) / 0.05);
     });
   },
+  // The garden and the till.
+  splash: () => {
+    const r = noise(107);
+    const drops = Array.from({ length: 9 }, (_, i) => ({ at: 0.03 + i * 0.052 + 0.02 * r(), f: 620 + 480 * Math.abs(r()) }));
+    let low = 0;
+    return render(0.62, (t) => {
+      low += 0.34 * (r() - low);
+      let v = 0.8 * (r() * 0.35 + low) * Math.min(1, t / 0.03) * Math.exp(-t * 9);
+      for (const d of drops) {
+        const u = t - d.at;
+        if (u > 0 && u < 0.09) v += 0.5 * Math.sin(TAU * d.f * (1 + 5 * u) * u) * Math.exp(-u * 46);
+      }
+      return v;
+    });
+  },
+  soil: () => band(0.2, (t) => 620 - 1500 * t, 0.8, (t) => Math.min(1, t / 0.01) * Math.exp(-t * 26), 109),
+  coin: () => {
+    const hits = [0, 0.062, 0.118, 0.19];
+    return render(0.6, (t) => {
+      let v = 0;
+      for (let i = 0; i < hits.length; i++) {
+        const u = t - hits[i];
+        if (u < 0) continue;
+        const f = [2217, 2637, 2489, 2960][i];
+        v += (Math.sin(TAU * f * u) + 0.5 * Math.sin(TAU * f * 1.503 * u) + 0.2 * Math.sin(TAU * f * 2.76 * u)) * Math.exp(-u * 19) * (1 - i * 0.14);
+      }
+      return v;
+    });
+  },
+  page: () => band(0.24, (t) => 1500 + 3600 * t, 0.7, (t) => Math.sin((Math.PI * t) / 0.24) ** 1.4, 113),
+  puff: () => band(0.4, (t) => 2600 - 2200 * t, 0.9, (t) => Math.min(1, t / 0.05) * Math.exp(-t * 9), 127),
   shimmer: () => band(0.95, (t) => 900 + 3500 * t, 0.34, (t) => Math.min(1, t / 0.4) * Math.min(1, (0.95 - t) / 0.3), 89),
 };
 const loops = {
