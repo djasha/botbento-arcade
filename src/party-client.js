@@ -10,9 +10,14 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
   let proof = code && embedded ? seat : undefined;
   try { if (!embedded && code) proof = sessionStorage.getItem(storageKey(code)); } catch {}
   if (!key.test(proof)) proof = id();
-  let socket, retry, timeout, heartbeat, attempts = 0, ended = false, lastSeen = 0;
+  let socket, retry, timeout, heartbeat, probe, attempts = 0, ended = false, lastSeen = 0;
   let round, confirmed = false;
+  function cancelProbe() {
+    clearTimeout(probe);
+    probe = undefined;
+  }
   function clear() {
+    cancelProbe();
     clearTimeout(retry);
     clearTimeout(timeout);
     clearInterval(heartbeat);
@@ -39,6 +44,19 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
     if (attempts < 7) retry = setTimeout(open, Math.min(12000, 600 * 2**attempts++));
     else state("retry");
   }
+  // A socket can still report OPEN after a network switch. Check the link
+  // before replacing it, preserving a live seat on a slow or suspended device.
+  function ping(ws) {
+    if (socket !== ws || probe !== undefined) return;
+    if (ws.readyState !== 1) return lost();
+    if (!document.hidden) {
+      probe = setTimeout(() => {
+        probe = undefined;
+        if (socket === ws && !document.hidden) lost();
+      },5000);
+    }
+    try { ws.send("ping"); } catch { lost(); }
+  }
   function open() {
     if (ended || signal.aborted) return;
     disconnect();
@@ -53,6 +71,7 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
     ws.onclose = e => { if (socket === ws) lost(e.code); };
     ws.onmessage = e => {
       if (socket !== ws || typeof e.data !== "string" || e.data.length > 2048) return;
+      cancelProbe();
       lastSeen = Date.now();
       if (e.data === "pong") return;
       let m;
@@ -68,18 +87,19 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
         clearTimeout(timeout);
         confirmed = true;
         attempts = 0;
-        heartbeat = setInterval(() => {
-          if (Date.now() - lastSeen > 80000) lost();
-          else if (ws.readyState === 1) ws.send("ping");
-        },25000);
+        heartbeat = setInterval(() => ping(ws),25000);
       }
       round = m.round;
       change(m);
     };
   }
-  function resume() {
-    if (!ended && !document.hidden && (!socket || (confirmed && Date.now() - lastSeen > 50000))) open();
+  function resume(event) {
+    if (ended || signal.aborted) return;
+    if (document.hidden) return cancelProbe();
+    if (!socket) return open();
+    if (confirmed && (event.type === "online" || Date.now() - lastSeen > 2000)) ping(socket);
   }
+  window.addEventListener("focus",resume,{signal});
   window.addEventListener("online",resume,{signal});
   window.addEventListener("pageshow",resume,{signal});
   window.addEventListener("pagehide",disconnect,{signal});
@@ -90,8 +110,13 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
     reconnect() { attempts = 0; open(); },
     send(action, data) {
       if (!confirmed || socket?.readyState !== 1) return false;
-      socket.send(JSON.stringify({action,round,...data}));
-      return true;
+      try {
+        socket.send(JSON.stringify({action,round,...data}));
+        return true;
+      } catch {
+        lost();
+        return false;
+      }
     },
     leave() {
       this.send("leave");
