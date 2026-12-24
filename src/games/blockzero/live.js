@@ -1,4 +1,5 @@
 import { accountAction } from "../../account.js";
+import { serverIntent } from "../../invite.js";
 import { soundOcclusion } from "./sfx-bank.js";
 import { presenceMessage } from "./privacy.js";
 // The live shooter: lobby, matches against bots or people, respawns, pause and
@@ -158,6 +159,13 @@ export function createLive(host) {
       const asked = inviteOf(location.hash);
       if (/^bz_[a-z]+_[a-f0-9]{32}$/.test(room)) { invited = true; void servers({ room, watch: !!q.get("watch") }); }
       else if (asked) { invited = true; lobby.update(asked); }
+      else {
+        const intent = serverIntent(location.hash);
+        if (intent) {
+          invited = true;
+          void servers(intent).catch(() => lobby?.update({status:"Couldn’t open multiplayer. Try Servers again."}));
+        }
+      }
     }
   }
   function close() { hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
@@ -463,7 +471,8 @@ export function createLive(host) {
     }
     if (options?.background) return;
     await browser.sync.ready;
-    lobby.close(); browser.show(options?.setup,options?.setupMode);
+    if (state === "off") return;
+    lobby.close(); browser.show(options?.setup,options?.setupMode,options?.privateSetup);
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }

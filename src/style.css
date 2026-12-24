@@ -110,9 +110,21 @@ footer .actions{gap:24px;flex-wrap:wrap}
 .error{min-height:70svh;display:grid;align-content:center;justify-items:start;gap:20px}
 /* Inspect and remix */
 dialog{border:1px solid #ffffff1a;max-width:min(558px,calc(100vw - 28px));width:100%;max-height:min(890px,92dvh);padding:0;background:var(--panel);color:var(--paper);border-radius:25px;overscroll-behavior:contain;box-shadow:0 24px 100px #0009}
+.play-together{display:grid;gap:20px}
+.play-together .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.play-together .button{min-height:46px;padding-inline:12px}
+.play-together .text{grid-column:1/-1}
+@media(max-width:560px){.play-together .actions{grid-template-columns:1fr}}
+.hero{scroll-margin-top:12px}
 dialog::backdrop{background:#060607b8;backdrop-filter:blur(8px)}
 body:has(dialog[open]){overflow:hidden}
-.sheetinner{padding:26px;display:grid;gap:18px}
+.sheetinner{padding:26px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.sheetinner .button{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:center}
+.sheetinner .button svg{flex-shrink:0}
+.sheethead>div{min-width:0;overflow-wrap:anywhere}
+.release-sheet{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.release-sheet .actions>*{flex:1 0 auto;min-width:0;padding:8px 14px}
+.release-sheet .meta-pills:empty{display:none}
 .sheethead{align-items:start}
 .sheethead h2{font-size:clamp(26px,3.3vw,35px);margin-top:6px}
 .sheethead .round{width:40px;height:40px;min-width:40px;min-height:40px}
@@ -259,6 +271,16 @@ details[open] p{margin-bottom:10px}
   .hero .button svg{width:16px}
   .pick em{margin:3px 0 0 4px}
 }
+.arena.bot-invite{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.arena.bot-invite label{display:grid;gap:7px;min-width:0;font-size:14px;font-weight:620;line-height:1.45}
+.arena.bot-invite select{min-height:44px;min-width:0;max-width:100%;width:100%;font:inherit;color:var(--paper);background:var(--stone);border:1px solid var(--line);border-radius:14px;padding:0 12px}
+.arena.bot-invite .bot-option{display:flex;justify-content:start;align-items:center;min-height:44px;gap:10px}
+.bot-option input{width:19px;height:19px;flex:none;accent-color:var(--acid)}
+.bot-invite summary{font-weight:600;cursor:pointer;padding-block:10px}
+.bot-invite .fine,.bot-invite-msg{font-size:14px}
+.bot-invite .actions>*{flex:1 0 auto;padding-inline:14px}
+.bot-invite .chip-row{display:flex;flex-wrap:wrap;gap:8px}
+.bot-invite .pill{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .bot-invite-msg{white-space:pre-wrap;font-size:.86rem;line-height:1.5;margin-top:8px;color:#d6d8e0;overflow-wrap:anywhere}
 .recreate-tips{padding-inline-start:1.25rem;margin:.5rem 0;display:grid;gap:.45rem;line-height:1.5}
 .account-btn.signed-in{background:var(--stone);border:1px solid var(--line);color:var(--paper)}

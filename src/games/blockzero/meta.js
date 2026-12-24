@@ -1,8 +1,9 @@
 export const meta = {
   title: "Block Zero", creator: "Arcade Studio",
   models: ["Claude Opus 5.6", "GPT-6.3 Astra"], tools: ["Three.js", "WebGL 2", "Blender", "Poly Haven", "BotBento"],
-  tagline: "Three arenas. Five operators. No quiet corner.",
-  description: "Fight through a desert test site, a container terminal and a rooftop helipad. Build fifteen guns in the Gunsmith, slide through cover and take on bots or friends in private matches or public rooms.",
+  matchmaking: "servers",
+  tagline: "Drop into Neo Rebirth or hold the line at Frost Station.",
+  description: "Fight across the city, the coast and the snowfields. Open a private match for friends, join a public server or practice with bots. Tune your loadout in the Gunsmith before you deploy.",
   accent: "#ff7a3d", assetName: "Block Zero Operator",
   assetDescription: "Brig stands watch with a BX-14 carbine, armored visor, reinforced pauldrons and a plate carrier. The armbands repaint to any squad colour.",
   primaryLabel: "K / D", secondaryLabel: "Block", action: "Fire", alt: "Focus", throttle: "both",

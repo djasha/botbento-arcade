@@ -256,7 +256,6 @@ async function benchmark() {
 async function online() {
   const browser = await launch(false, ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
     "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]);
-  const roomName = "Test " + Date.now().toString(36);
   const open = async (name, hash = "") => {
     const page = await browser.newPage({ viewport:{width:980,height:640} });
     listen(page, name);
@@ -277,10 +276,12 @@ async function online() {
   };
   const create = async (page, visibility, map) => {
     await page.locator("#create").click();
-    await page.locator("#setup [name=name]").fill(roomName);
-    await page.locator(`#setup [name=map][value="${map}"]`).evaluate(el => el.click());
+    await page.locator("#map-picker summary").click();
+    await page.locator(`#setup [name=map][value="${map}"] + canvas`).click();
+    await page.locator("#map-picker summary").click();
     await page.locator("#setup [name=voiceMode]").selectOption("all");
     await page.locator("#setup [name=visibility]").selectOption(visibility);
+    await page.locator("#match-options summary").click();
     await page.locator("#setup [data-rule=difficulty]").selectOption("off");
     await page.locator("#setup button.primary").click();
     return match(page);
@@ -288,7 +289,7 @@ async function online() {
   try {
     const host = await open("Fox"), created = await create(host, "public", "testsite");
     const guest = await open("Eagle");
-    await guest.locator("#list .row").filter({hasText:roomName}).locator("button").first().click();
+    await guest.locator(`#list .row[data-room="${created.id}"] button`).click();
     const joined = await match(guest);
     const viewer = await open("Observer", await host.evaluate(() => live.session.link.invite(true)));
     const watching = await match(viewer);

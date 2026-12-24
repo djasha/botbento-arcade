@@ -190,6 +190,29 @@ nav{margin-bottom:28px;gap:8px}nav select{flex:1 1 150px}
 .row{border-top:1px solid var(--line);padding:14px 0}.row b{display:block;overflow-wrap:anywhere}
 .row>div:first-child{flex:1;min-width:160px}.row output{min-width:64px}#list{margin-top:12px}
 dialog{color:inherit;width:min(570px,96vw);max-height:94dvh;overflow:auto;padding:clamp(14px,3vw,24px);clip-path:var(--cut)}
+.bar button[aria-label=Cancel]{width:44px;padding:0;font:24px/1 Arial,sans-serif}
+#setup form{grid-template-columns:minmax(0,1fr);gap:14px}
+#setup .warning:empty{display:none}
+#setup .primary{min-height:48px}
+details{border:1px solid var(--line);background:#ffffff05}
+summary{list-style:none;display:flex;align-items:center;min-height:48px;padding:10px 12px;gap:12px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;color:var(--mint);font:22px/1 Arial,sans-serif}
+details[open] summary::after{content:"−"}
+summary canvas{width:82px;max-width:30%}
+summary small{font-size:12px;margin-bottom:2px}
+details>.grid{margin:0;padding:4px 10px 12px}
+#setup fieldset{padding:4px 10px 12px}
+#setup legend{position:absolute;clip-path:inset(50%)}
+#setup .basics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#setup .basics label:first-child,#setup .basics:has(#squad-label[hidden]) label:last-child{grid-column:1/-1}
+#setup .basics select{padding-inline:8px}
+@media(max-width:355px){#setup fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-height:650px){
+  #setup{padding:12px;max-height:calc(100dvh - 16px)}
+  #setup form,#setup .basics{gap:9px}#setup label{font-size:13px;gap:3px}
+  #setup summary{min-height:44px;padding-block:6px}#setup summary canvas{width:68px}
+}
 dialog::backdrop{background:#03090dbd}form,label{display:grid;gap:16px}label{gap:5px;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 fieldset{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0;margin:0;min-width:0}
@@ -220,14 +243,15 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 </main>
 <dialog id="setup"><form>
 <div class="bar"><h2>Create server</h2><button type="button" aria-label="Cancel">×</button></div>
-<fieldset><legend>Map</legend>${Object.entries(maps).map(([id,name])=>`<label><input type="radio" name="map" value="${id}"><canvas width="280" height="160"></canvas>${name}</label>`).join("")}</fieldset>
-<div class="grid"><label>Mode<select name="mode">${options(modes)}</select></label>
+<details id="map-picker"><summary><canvas id="map-preview" width="280" height="160" aria-hidden="true"></canvas><span><small>Map</small><b id="map-name"></b></span></summary>
+<fieldset><legend>Map</legend>${Object.entries(maps).map(([id,name])=>`<label><input type="radio" name="map" value="${id}"><canvas width="280" height="160"></canvas>${name}</label>`).join("")}</fieldset></details>
+<div class="grid basics"><label>Mode<select name="mode">${options(modes)}</select></label>
 <label id="squad-label" hidden>Squad Size<select id="size">${squadOptions}</select></label>
 <label>Player cap<input name="maxPlayers" type="number" required min="2" max="24" value="12"></label>
-<label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Unlisted · link only</option><option value="public">Public</option></select></label>
-<label>Voice<select name="voiceMode"><option value="team">Team</option><option value="all">Open</option><option value="off">Off</option></select></label></div>
-<div id="rules" class="grid">${rulesForm({},99)}</div>
-<label>Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
+<label>Voice<select name="voiceMode"><option value="team">Team</option><option value="all">Open</option><option value="off">Off</option></select></label>
+<label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Unlisted · link only</option><option value="public">Public</option></select></label></div>
+<label id="code-field">Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
+<details id="match-options"><summary>Match rules &amp; bots</summary><div id="rules" class="grid">${rulesForm({},99)}</div></details>
 <p class="warning" role="alert"></p><button class="primary">Create &amp; join</button>
 </form></dialog>
 <dialog id="locked"><form><div class="bar"><h2>Private match</h2><button type="button" aria-label="Cancel">×</button></div>
@@ -277,6 +301,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
           (isBattle(mode) && room.squadSize!==Number($("#squad").value))) continue;
       const row=document.createElement("div");
       row.className="row";
+      row.dataset.room=room.roomId;
       row.innerHTML="<div><b></b><small></small></div><span></span><output></output><button>Join</button>";
       row.querySelector("b").textContent=maps[room.map];
       row.querySelector("small").textContent=[modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice",ruleTags(room.rules)].join(" · ");
@@ -376,7 +401,15 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     if (br) form.querySelector('[data-rule="botCount"]').parentElement.hidden=true;
   }
   fields.mode.onchange=modeChanged;
+  function mapPreview() {
+    const selected=fields.map.value;
+    const canvas=$("#map-preview");
+    canvas.width=280;
+    drawMap(canvas,selected);
+    $("#map-name").textContent=maps[selected];
+  }
   for (const map of ui.querySelectorAll("input[name=map]")) map.onchange=()=>{
+    mapPreview();
     if (isBattle(fields.mode.value)) return;
     const cap=playerCap(fields.map.value,fields.mode.value);
     fields.maxPlayers.max=cap;
@@ -385,20 +418,26 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   };
   fields.visibility.onchange=()=>{
     fields.passcode.disabled=fields.visibility.value!=="private";
+    $("#code-field").hidden=fields.passcode.disabled;
     if (fields.passcode.disabled) fields.passcode.value="";
   };
-  for (const canvas of ui.querySelectorAll("canvas")) drawMap(canvas,canvas.previousElementSibling.value);
+  for (const canvas of ui.querySelectorAll("fieldset canvas")) drawMap(canvas,canvas.previousElementSibling.value);
   for (const dialog of [setup,locked]) {
     dialog.querySelector("button").onclick=()=>dialog.close();
     dialog.onclose=()=>{dialog.querySelector("input[type=password]").value="";};
   }
-  $("#create").onclick=()=>{
+  function openSetup(privateMatch) {
     fields.map.value=filters().map??"testsite";
+    mapPreview();
+    $("#map-picker").open=false;
+    $("#match-options").open=false;
+    setup.querySelector(".warning").textContent="";
     fields.mode.value=filters().mode??"tdm";
-    fields.visibility.value=defaultVisibility(sync.profile.settings.defaultRoomJoin);
+    fields.visibility.value=privateMatch ? "private" : defaultVisibility(sync.profile.settings.defaultRoomJoin);
     fields.visibility.onchange();
-    modeChanged(); setup.showModal();
-  };
+    modeChanged(); setup.showModal(); setup.scrollTop=0;
+  }
+  $("#create").onclick=()=>openSetup(false);
   form.onsubmit=e=>{
     e.preventDefault();
     enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:formRules(fields.mode.value),botFill:readRules(form).difficulty!=="off"});
@@ -434,7 +473,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     invite:inviteChat,
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
-    hide(){host.hidden=true;},show(rules,mode){
+    hide(){host.hidden=true;},show(rules,mode,privateMatch=false){
       if (rules) {
         $("#mode").value=mode??"";
         $("#mode").onchange();
@@ -443,6 +482,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
         for (const field of form.querySelectorAll("[data-rule]")) field.value=String(rules[field.dataset.rule]);
       }
       host.hidden=false; void refresh();
+      if (privateMatch) openSetup(true);
     },
     destroy(){abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
 }

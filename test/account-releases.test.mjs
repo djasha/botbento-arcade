@@ -2,10 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createFavorites, validFavoriteKey } from "../src/favorites.js";
 import { accountAction, createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
-import { buildStudioImportUrl, buildChatInviteUrl, openInBotBento, STUDIO_IMPORT_CONTRACT } from "../src/studio-bridge.js";
+import { buildBotDraftUrl, buildStudioImportUrl, buildChatInviteUrl, openInBotBento, STUDIO_IMPORT_CONTRACT } from "../src/studio-bridge.js";
 import { sanitizeExternal, loadReleases, renderChangelogHtml, repoLabel, esc } from "../src/releases.js";
 import { scoreBoard } from "../src/online.js";
 import { parseChangelog, assertPublicSafe } from "../scripts/sync-releases.mjs";
+
+test("bot drafts leave messages, room links and the selected bot out of the query", () => {
+  const requested = buildBotDraftUrl({ id: "blockzero", title:"Block Zero", source:"not-forwarded" }, {
+    mode:"play-together", bots:["tactician","trailblazer"], record:false,
+    targetBot:"demo-1", roomUrl:"https://arcade.botbento.com/blockzero.html#private",
+    prompt:"not-forwarded"
+  });
+  const url=new URL(requested);
+  assert.equal(url.origin,APP_ORIGIN);
+  assert.equal(url.search,"?intent=bot-play");
+  assert.doesNotMatch(requested,/private|not-forwarded|prompt/);
+  const draft=new URLSearchParams(url.hash.slice(1));
+  assert.equal(draft.get("id"),"blockzero");
+  assert.equal(draft.get("task"),"play-together");
+  assert.equal(draft.get("bot"),"demo-1");
+  assert.equal(draft.get("styles"),"tactician,trailblazer");
+  assert.equal(draft.has("record"),false);
+  const story = new URL(buildBotDraftUrl({id:"sunspire"}, {mode:"story-roleplay", record:true,environment:"golden-bazaar"}));
+  assert.equal(new URLSearchParams(story.hash.slice(1)).get("record"),"1");
+  assert.equal(new URLSearchParams(story.hash.slice(1)).get("environment"),"golden-bazaar");
+  const showcase = new URL(buildBotDraftUrl({id:"fursan",isShowcase:true,repository:"private-repo"},{}));
+  assert.equal(new URLSearchParams(showcase.hash.slice(1)).get("kind"),"showcase");
+  assert.doesNotMatch(showcase.href,/private-repo|record=/);
+});
 
 test("player updates group game changes by day and hide Git bookkeeping even with an older catalog", () => {
   const note = (summary,date="2026-12-24") => ({summary,date,sha:"1bbd118"});
