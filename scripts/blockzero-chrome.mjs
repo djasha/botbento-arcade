@@ -1,6 +1,7 @@
 // Optional local captures and browser checks for Block Zero. Needs Playwright and Chrome.
 // Start `npx vite --port 5391`, then pass any of:
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
+//   --ui <folder>     desktop and touch Quick Play layout, controls and team chat
 //   --smaa            capture with 4x MSAA + SMAA
 //   --covers          public/covers/blockzero*.webp and the poster
 //   --online          three browser clients, WebRTC, directory, chat and quick play
@@ -374,6 +375,48 @@ async function portraits(folder) {
     }
   } finally { await browser.close(); }
 }
+async function checkUI(folder) {
+  fs.mkdirSync(folder,{recursive:true});
+  const browser = await launch();
+  try {
+    for (const touch of [true,false]) {
+      const name = touch ? "touch" : "desktop";
+      const size = touch ? {width:390,height:844} : {width:1920,height:1080};
+      const page = await lobby(browser,{name,size,context:{isMobile:touch,hasTouch:touch}});
+      const press = selector => page.locator(selector).first()[touch?"tap":"click"]();
+      const shot = async part => {
+        await page.waitForTimeout(500);
+        await page.screenshot({path:path.join(folder,name+"-"+part+".png")});
+      };
+      await page.waitForFunction(()=>!document.querySelector(".stage").dataset.hero);
+      await press('[data-do="queue:online"]');
+      await shot("online");
+      const play = await page.locator('[data-do="online"]').boundingBox();
+      const logo = await page.locator(".home .brand").boundingBox();
+      const nav = await page.locator(".bz.lobby nav").boundingBox();
+      assert.ok(logo.y>=nav.y+nav.height && play.y+play.height<=size.height,"Check logo, navigation and Quick Play at "+name);
+      await press('[data-do="servers"]');
+      await shot("servers");
+      await press("#quick");
+      await page.waitForFunction(()=>document.querySelector(".stage").blockzero.state==="match",null,{timeout:60000});
+      await shot("quick");
+      if (touch) {
+        const rects = await page.locator(".bz-touch button,.bz-buy,.hud .vitals,.hud .arsenal").evaluateAll(list=>
+          list.map(el=>[el.dataset.action||el.className,el.getBoundingClientRect().toJSON()]));
+        for (const [id,a] of rects) for (const [other,b] of rects) {
+          if (id===other || !a.width || !b.width) continue;
+          assert.ok(a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top,id+" overlaps "+other);
+        }
+        for (const action of ["utility","ability","frag"]) await press('[data-action="'+action+'"]');
+        await press('[data-tool="chat"]'); await press(".talk form b");
+      } else await page.keyboard.press("y");
+      await shot("chat");
+      assert.equal(await page.locator(".talk form b").textContent(),"Team");
+      await page.context().close();
+    }
+  } finally { await browser.close(); }
+}
+if (flag("--ui")) await checkUI(after("--ui"));
 if (flag("--online")) await online();
 if (flag("--portraits")) await portraits(after("--portraits"));
 

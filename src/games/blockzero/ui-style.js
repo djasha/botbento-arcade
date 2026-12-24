@@ -244,13 +244,16 @@ const css = `
     & .wordmark+.rank{margin-left:auto}
     & nav button{font-size:12px;letter-spacing:0;flex:1;padding:.45em;flex-direction:column;gap:.25em}
     & .rank{display:none}
-    & .home{flex-direction:column;gap:1.2em}
+    & .home{position:relative;flex-direction:column;gap:1.2em}
     & .champion{display:block;position:relative;inset:auto;width:100%;height:clamp(152px,27cqh,290px);flex:none;margin-bottom:-1.2em}
     & .brand{position:absolute;left:2%;top:10%;align-self:center;margin:0;width:26%;gap:5px}
     & .setup{width:min(100%,450px)}
-    & .home:has([data-do=online]) .brand{width:min(48%,18cqh);gap:5px}
-    & .home:has([data-do=online]) .mapArt{height:clamp(82px,12cqh,112px)}
-    & .home:has([data-do=online]) .setup{gap:.65em}
+    & .home .brand{top:6px;left:0}
+    & .home:has([data-do=online]) .champion{height:clamp(125px,17cqh,240px)}
+    & .home:has([data-do=online]) .mapArt{height:clamp(72px,10cqh,112px)}
+    & .home:has([data-do=online]) .setup{gap:.47em}
+    & .home .bz-party{order:1}
+    & .home .setup small:last-child{order:2}
     & .panel{font-size:14px;padding:13px}
     & .smith{display:flex;flex-direction:column-reverse;gap:.7em}
     & .display{height:43%;flex:none}
@@ -436,6 +439,7 @@ const css = `
     & .reserve{display:none}
     &.coarse .arsenal{bottom:32%;right:var(--edge);transform:none;font-size:9px;justify-items:end}
     &.coarse .vitals{bottom:32%}
+    &.coarse .match-tools .bz-buy{bottom:calc(32% + 60px);left:var(--edge);translate:none;min-height:42px}
     &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
     &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
     &.coarse .feed{top:21%;width:44%}

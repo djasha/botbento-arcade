@@ -148,7 +148,7 @@ export function matchTools({hud,match,input,me,net,data,looks,active,save,apply,
     if (input.device==="gamepad") pad();
     const grace=p && inSpawn(p,match.time-p.spawned);
     buy.hidden=spec || !!menu || !grace && input.device!=="touch";
-    if (!buy.hidden) buy.textContent="Press B · Quick Loadout"+(grace?"  "+(Math.ceil(10-match.time+p.spawned)>0?Math.ceil(10-match.time+p.spawned)+"s":"Spawn"):"");
+    if (!buy.hidden) buy.textContent=(input.device==="touch"?"Quick Loadout":input.label("quick").text+" · Quick Loadout")+(grace?"  "+(Math.ceil(10-match.time+p.spawned)>0?Math.ceil(10-match.time+p.spawned)+"s":"Spawn"):"");
     strip.hidden=spec || !!menu;
     if (!strip.hidden) {
       const key=(p.knife?2:p.gun)+"-"+p.guns[0].id+"-"+p.guns[1].id;
