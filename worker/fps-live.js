@@ -53,7 +53,7 @@ export class LiveRoom extends FpsRoom {
     const match = this.match = createMatch({ world: this.world, mode: this.mode, rules:{...this.rules,difficulty:this.difficulty}, swapSides:this.swapSides, seed: Math.floor(this.random() * 2 ** 31), capacity: this.seats, first: 1, player: { bot: true } });
     match.rewind = p => this.rewind(p); this.round++; this.over = 0; this.frame = 0;
     for (const p of match.list) {
-      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 7 + (p.team & 1)) % LOOKS };
+      const old = people.find(s => s.id === p.id), seat = old ?? { id: p.id, isBot: true, input: {}, look: (p.id * 5 + 1) % LOOKS };
       Object.assign(seat, { p, benched:false, team: this.solo ? 0 : p.team + 1, life: 1, sent: null, board: "", trail: new Float32Array(HISTORY * 6), queue: [], ack: 0, credit: SPARE, stall: 0, low: 0, known: 0, since: 0 });
       this.players.push(seat); if (old) { this.seatIn(seat); if (old.away) match.control(p, false); } else { seat.name = p.name; if (!this.botFill) this.bench(seat, true); }
     }

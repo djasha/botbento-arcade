@@ -197,7 +197,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
     hp.max=target.maxHp??100;hp.value=target.hp;
     return {watched:target,place:watch.update(target,input.sample(dt),dt)};
   }
-  const watchLook=p=>(p.id*7+1)%looks.length;
+  const watchLook=p=>(p.id*5+1)%looks.length;
   return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu;},
     dispose(){stop.abort();root.remove();hud.el.classList.remove("watching");}};
 }

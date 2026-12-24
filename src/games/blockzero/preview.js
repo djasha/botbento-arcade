@@ -5,7 +5,10 @@ import { buildGun } from "./gunmodel.js";
 import { createOperators } from "./operators.js";
 import { lightRig } from "./world.js";
 import { cleanBuild, SLOTS } from "./weapons.js";
-import { filter, gunModel, canStream, fileUrl, prepareStreet, prepareSkins } from "./assets.js";
+import { filter, gunModel, canStream, fileUrl, prepareStreet, prepareCyber, prepareSkins } from "./assets.js";
+
+// Looks that stream in their own pack, after the operators of the first frame.
+const latePack = look => look>=8 ? ["cyber",prepareCyber] : look>=5 ? ["street",prepareStreet] : null;
 
 // The fast lobby has no map HDRI. Give metals a cool softbox, a warm
 // kicker and a broad neutral ceiling reflected in the polished surfaces.
@@ -150,7 +153,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   floor.position.y=-.925;
   scene.add(floor);
   const actors = [null], frame = { hidden: -1, view: 1, camera };
-  let selection = -1, hasStreet=false;
+  let selection = -1, kits={};
   async function portrait(id) {
     if (selection === id) return;
     selection = id;
@@ -187,16 +190,17 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     post.overlay = { back: next.hero ? null : { material: backdrop, at }, soft: Boolean(next.hero), scene, camera, x: Math.max(0, a.left - r.left), y: Math.max(0, a.top - r.top), width, height };
     if (next.hero) { const h = next.hero; camera.setViewOffset(width, height, width / 2 - (h.left + h.width * .445 - a.left), 0, width, height); } else if (!next.weapon && width>height) camera.setViewOffset(width,height,.068*width,0,width,height);
     else camera.clearViewOffset();
-    if (canStream() && pack && !next.weapon && next.look>=5 && !pack.street) {
+    const late = next.weapon ? null : latePack(next.look);
+    if (canStream() && pack && late && !pack[late[0]]) {
       // A selection can arrive while the lobby is still preloading the map.
-      prepareStreet().then(()=>{ if (want?.look>=5) show(want); },()=>{});
+      late[1]().then(()=>{ if (latePack(want?.look)?.[0]===late[0]) show(want); },()=>{});
       if (post.overlay) post.overlay=null;
       return;
     }
     if (next.camo && next.camo!=="factory" && canStream() && pack && !pack.skins) {
       prepareSkins().then(()=>{ if (pack.skins && want?.camo===next.camo) { key=""; show(want); } },()=>{});
     }
-    if (next.look>=5 && pack?.street && !hasStreet && ops) {
+    if (late && pack?.[late[0]] && !kits[late[0]] && ops) {
       portrait(-1); ops.dispose(); ops=null; key="";
     }
     const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
@@ -211,7 +215,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
       if (ops) ops.group.visible = false; build();
       if (canStream() && !pack?.[next.weapon]) gunModel(next.weapon).then(() => { if (want?.weapon === next.weapon) { key = ""; show(want); } }, () => {});
     } else {
-      gun?.dispose(); gun?.root.removeFromParent(); gun = null; distance=0; if (!ops) hasStreet=!!pack?.street; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
+      gun?.dispose(); gun?.root.removeFromParent(); gun = null; distance=0; if (!ops) kits={street:!!pack?.street,cyber:!!pack?.cyber}; ops ??= createOperators({ scene, pack, rig, camera, capacity: 1, bodies: 1 }); ops.group.visible = true; ops.clear();
       portrait(next.look ?? 0);
       if (next.gun && canStream() && !pack?.[next.gun]) gunModel(next.gun).then(()=>{
         if(want?.gun===next.gun && pack?.[next.gun]) show(want);

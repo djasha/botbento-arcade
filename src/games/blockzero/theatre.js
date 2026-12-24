@@ -58,7 +58,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   function actor(p) {
     let a = actors.get(p.id);
     if (!a) {
-      const look = looks[p.id] ?? p.look ?? (p.id * 7 + (p.team & 1)) % LOOKS.length;
+      const look = looks[p.id] ?? p.look ?? (p.id * 5 + 1) % LOOKS.length;
       a = { p, prev: new Float64Array(ALL.length), pose: { id: p.id, look, team: p.team, fit: noFit }, gun: "", steps: 0 };
       actors.set(p.id, a); list.push(a.pose);
     }

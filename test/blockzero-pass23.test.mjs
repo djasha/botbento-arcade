@@ -181,11 +181,11 @@ test("Spire District has two reachable metal balconies, matching nav data and fo
   assert.equal(getSurfaceAt(manifest.id,5.34,.622,15),"dirt");
 });
 
-test("all eight looks round-trip and stream budgeted WebP diffuse, normal and roughness maps",async()=>{
+test("all fourteen looks round-trip and stream budgeted WebP diffuse, normal and roughness maps",async()=>{
   const {readFileSync}=await import("node:fs");
   const {LOOKS}=await import("../src/games/blockzero/operators.js");
   const {OPERATORS}=await import("../worker/fps-protocol.js");
-  assert.deepEqual(LOOKS.map(l=>l.name),["Vex","Kira","Brig","Nova","Ash","Fang","Crimson","Ace"]);
+  assert.deepEqual(LOOKS.map(l=>l.name),["Vex","Kira","Brig","Nova","Ash","Fang","Crimson","Ace","Zara","Kade","Nyx","Riot","Tariq","Valk"]);
   const charts=new Set();
   for(const {id,name} of LOOKS) {
     assert.equal(OPERATORS[id].name,name);

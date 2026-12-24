@@ -35,7 +35,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     const root=document.body, profile={name:"<img>",look:0,xp:0,loadout:defaultLoadout(),settings:{keys:{},graphics:"high",scale:1,fov:90},stats:{kills:4,deaths:2}};
     let preview, play, kind="key";
     const label = action => ({kind,text:kind==="key"?action:"Y"});
-    const looks=Array.from({length:8},(_,id)=>({id,name:"Operator "+id,role:"Recon",bio:"Test"}));
+    const looks=Array.from({length:14},(_,id)=>({id,name:"Operator "+id,role:"Recon",bio:"Test"}));
     const lobby=createLobby(root,{profile,label,maps:[{id:"a",name:"<img>"}],looks,
       on:{preview:p=>preview=p,change:()=>{},play:p=>play=p}});
     const get=s=>root.querySelector(s), click=id=>get('[data-do="'+id+'"]').click();
@@ -63,7 +63,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(CAMOS.length>=33&&root.querySelectorAll(".finish").length===CAMOS.length&&root.querySelectorAll(".finish canvas").length===CAMOS.length,"all finishes have previews");
     profile.stats.matches=1; lobby.update({profile}); click("finish:carbon"); check(preview.camo==="carbon","unlocked finish");
     click("slot:operator"); check(preview.look===0,"operator");
-    check(root.querySelectorAll(".roster button").length===8,"complete roster");
+    check(root.querySelectorAll(".roster button").length===14,"complete roster"); check(root.querySelectorAll(".roster em").length===6,"cyber badges");
     click("inspect:7"); check(preview.look===7&&profile.look===0,"inspect without equipping");
     check(preview.gun==="bx14"&&preview.build.magazine==="extended"&&preview.camo==="carbon","operator kit");
     click("default"); check(profile.look===7&&get(".default-op"),"default lobby operator");
@@ -95,7 +95,7 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     hud.event({type:"friendly"}); hud.update(v,.01); check(get(".prompt p").textContent.includes("hold fire"),"warning");
     hud.event({type:"hit",zone:"lower",damage:17,id:1,target:2});
     check(get(".amount").textContent==="17"&&get(".hit").style.transform.includes("0.68"),"lower hit");
-    hud.update(v,.6); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
+    hud.update(v,.8); v.numbers=false; hud.event({type:"hit",zone:"upper",id:1,target:2,damage:28});
     check(get(".amount").hidden,"damage disabled");
     check(get(".hit").style.color==="rgb(220, 255, 246)","upper body hit");
     hud.event({type:"hit",zone:"head",id:1,target:2,damage:60});
