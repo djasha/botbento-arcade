@@ -40,6 +40,8 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2026-12-24", "Sculpted cyber vehicles, photoreal weapons and scanned PBR surfaces", "Replaced vehicles with a sculpted Cyber-Interceptor and Cyber-Valkyrie gunship, fixed real weapon/skin streaming in spectator and killcam views, added ambient citizens across city maps, upgraded all 18 weapons with battle-worn micro-metal PBR, sharper holo reticles and glowing tritium iron sights, and added scanned concrete/brick deep-normal PBR with golden-hour sun-scatter bloom."),
+    n("2026-12-24", "Verdant Nexus — 560×560m Cyberpunk City & Forest BR Mega-Map", "Added Block Zero's twelfth and largest arena: 9.5× the area of Neo Rebirth with downtown cyberpunk skyscrapers, 11 enterable multi-story buildings, geodesic Bio-Domes, Solar Harbor, pine forest ridges and 128 sky-drop zones."),
     n("2026-12-24", "Kestrel-77 rail marksman, Pulse-99 LMG and four prestige finishes", "Added the Kestrel-77 16-round rail marksman rifle, the Pulse-99 65-round drum LMG, and four 1024px prestige finishes: Verdant Cyber, Solar Chrome, Sakura Neon and Al-Quds Gold."),
     n("2026-12-24", "Top-down map blueprints and clear mode cards", "Added interactive overhead tactical blueprints with size, player cap and vehicle tags across all arenas, plus visual mode playlist cards in the lobby."),
     n("2026-12-24", "3–4× faster frame pacing with full visuals", "Added frustum culling, distant operator pose LOD, shared shader caching, frozen static matrices and zero-allocation render loops while keeping every shadow, reflection and 3D prop."),

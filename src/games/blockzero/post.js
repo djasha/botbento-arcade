@@ -25,6 +25,16 @@ const curve = /* glsl */`
   // Fitted filmic curve with a neutral shoulder that keeps coral and teal saturated.
   vec3 film(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.51+.03), b=x*(x*2.43+.59)+.14; return clamp(a/b,0.,1.); }`;
 
+// The four corners of the grade look at the sun's place in the picture, so one
+// frame pays 36 texture reads to learn how much of the disc a building hides.
+const sunQuad = /* glsl */`uniform sampler2D t;uniform vec4 uSunScreen;uniform float uAspect;varying vec2 vUv;varying float vSun;
+  void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);vSun=0.;
+    if(uSunScreen.w>0.){
+      for(int i=0;i<9;i++){float n=float(i),a=n*2.4;vec2 o=vec2(cos(a)/uAspect,sin(a))*.0135*sqrt(n*.125);
+        vSun+=smoothstep(.9,2.2,dot(textureLod(t,clamp(uSunScreen.xy+o,.002,.998),0.).rgb,vec3(.2126,.7152,.0722)));}
+      vSun*=.1111;
+    }}`;
+
 export function createPost({ renderer, camera, scenes, high, settings, lighting }) {
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
@@ -46,8 +56,8 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(40.));}
     void main(){gl_FragColor=vec4((s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*.125+(s(-.7,-.7)+s(.7,-.7)+s(-.7,.7)+s(.7,.7))*.0833+s(0.,0.)*.1668,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() } });
   const blur = (from, to, k) => { soften.uniforms.t.value = from.texture; soften.uniforms.px.value.set(k / from.width, k / from.height); pass(soften, to); };
-  const u = { sharpness: { value: .3 }, t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 } };
-  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float sharpness,uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;varying vec2 vUv;${curve}
+  const u = { sharpness: { value: .3 }, t: { value: null }, b: { value: null }, uBloom: { value: .5 }, uExposure: { value: .5 }, uAspect: { value: 1.6 }, uHurt: { value: 0 }, uLow: { value: 0 }, uScope: { value: 0 }, uSpeed: { value: 0 }, uFlash: { value: 0 }, uDead: { value: 0 }, uTime: { value: 0 }, uFrom: { value: new THREE.Vector3() }, uSeed: { value: 0 }, uBoost: { value: 0 }, uAim: { value: 0 }, uSunScreen: { value: new THREE.Vector4() } }; // sun: x, y, visibility, intensity
+  const grade = shader(/* glsl */`uniform sampler2D t,b;uniform float sharpness,uBloom,uExposure,uAspect,uHurt,uLow,uScope,uSpeed,uFlash,uDead,uTime,uBoost,uAim,uSeed;uniform vec3 uFrom;uniform vec4 uSunScreen;varying vec2 vUv;varying float vSun;${curve}
     float h2(vec2 p){return fract(sin(dot(p,vec2(41.31,289.17)))*43758.5453);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
     void main(){
@@ -70,17 +80,28 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
           vec3 w=texture2D(t,vUv-vec2(d.x,0.)).rgb;
           vec3 lo=min(c,min(min(n,s),min(e,w))),hi=max(c,max(max(n,s),max(e,w)));
           vec3 gain=sqrt(max(lo,vec3(0.))/(hi+.015));
+          // Pores and joints in shade get a little more of it than sunlit faces.
+          gain*=1.+.45*(1.-smoothstep(.05,.7,hi.g));
           c=clamp(c+sharpness*gain*(c-.25*(n+s+e+w)),lo,hi);
         }
       }
       // The view through a real scope blurs outside the tube.
       float tube=.43,scope=uScope*smoothstep(tube-.004,tube+.004,r);
       if(uBloom>0.)c+=texture2D(b,vUv).rgb*uBloom;
+      if(uSunScreen.w>0.){
+        // Haze lit by a low sun. Dark shapes keep most of their contrast, a hidden
+        // disc leaves only the wide glow, and the middle of the view stays calm.
+        vec2 q=(vUv-uSunScreen.xy)*vec2(uAspect,1.);float d=dot(q,q);
+        float veil=.14+.86*smoothstep(.12,1.1,dot(c,vec3(.2126,.7152,.0722)));
+        veil*=uSunScreen.z*uSunScreen.w*mix(.45,1.,smoothstep(.03,.22,r))*(1.-.4*uAim);
+        c+=(vec3(1.,.60,.26)*exp(-d*4.2)*(.18+.14*vSun)+vec3(1.,.80,.50)*exp(-d*44.)*.5*vSun)*veil;
+      }
       c*=uExposure;c=film(c);
       float l=dot(c,vec3(.2126,.7152,.0722));
       c*=mix(vec3(.93,.985,1.05),vec3(1.03,1.,.955),smoothstep(.05,.6,l));
       c=mix(vec3(l),c,1.073-uLow*.55-uDead*.7);
-      c=c*c*(3.-2.*c)*.28+c*.72;
+      // Deeper middle tones. The curve lets go of the darkest ones, so corners stay readable.
+      c=mix(c,c*c*(3.-2.*c),.35*smoothstep(.0,.16,l));
       c*=1.-edge*(.20+.12*uAim);
       if(uHurt>.01||uLow>.01){
         // Drops and smears at the rim, heavier towards the shooter. The middle of the view stays clear.
@@ -100,7 +121,7 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
       // Half a step of noise hides banding in the sky. It stays below visible grain.
       float g=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
       gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+g/170.,1.);
-    }`, u);
+    }`, u, { vertexShader: sunQuad });
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   for (const o of [flat, tri, eye]) { o.updateMatrixWorld(true); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; }
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
@@ -152,6 +173,21 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
   }
   const before = { auto: renderer.autoClear, tone: renderer.toneMapping, info: renderer.info.autoReset };
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
+  /** Projects the sun into the picture. All zero without one, behind the viewer, indoors and under a menu.
+   *  It writes the fields itself: a call to `set` boxes its four numbers whenever it is not inlined. */
+  function aim(glow) {
+    const at = u.uSunScreen.value, sun = scenes.world.userData?.sunScatter, power = glow && sun && !draw.overlay ? sun.strength * sun.open : 0;
+    if (power > .004) {
+      const v = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements, { x, y, z } = sun.dir;
+      const ahead = -(v[2] * x + v[6] * y + v[10] * z);
+      if (ahead > .05) {
+        const sx = p[0] * (v[0] * x + v[4] * y + v[8] * z) / ahead - p[8], sy = p[5] * (v[1] * x + v[5] * y + v[9] * z) / ahead - p[9];
+        const past = Math.min(1, Math.max(0, (Math.max(Math.abs(sx), Math.abs(sy)) - 1) / .7)), seen = 1 - past * past * (3 - 2 * past);
+        if (seen > 0) { at.x = sx * .5 + .5; at.y = sy * .5 + .5; at.z = seen; at.w = power; return; }
+      }
+    }
+    at.x = at.y = at.z = at.w = 0;
+  }
   function draw() {
     if (draw.warming) return;
     renderer.info.reset(); renderer.autoClear = false;
@@ -185,6 +221,7 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting 
     }
     if (smaa) smaa.render(renderer,resolved,target);
     u.t.value = (resolved ?? target).texture; u.b.value = glow ? chain[0].texture : null; u.uBloom.value = glow ? .19 : 0;
+    aim(glow);
     pass(grade, null);
   }
   resize(); configure();

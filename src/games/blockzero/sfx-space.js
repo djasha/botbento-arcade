@@ -37,6 +37,9 @@ export const ENVIRONMENTS = {
   citadelruins: { bed: "courtyard",   // cut stone on four sides: dense, even reflections that flutter, and vaults that hang on
     outdoors: { wet: 2.7, time: 1.82, diffuse: .36, pre: 13, from: 6000, to: 1050, taps: [[34, .82, 6400], [58, .7, 5700], [87, .6, 5000], [121, .5, 4300], [174, .38, 3400], [242, .25, 2400]] },
     indoors: { wet: 3.5, time: 2.62, diffuse: .82, pre: 14, from: 5600, to: 950, taps: [[18, .8, 6200], [37, .7, 5400], [63, .58, 4600], [101, .42, 3600]] } },
+  verdantnexus: { bed: "nexus",   // neon glass canyons opening onto pine ridges and a wide harbour: crisp tower slaps, soft forest decay
+    outdoors: { wet: 2.4, time: 2.18, diffuse: .22, pre: 26, from: 5900, to: 680, taps: [[64, .74, 5800], [142, .52, 4300], [278, .38, 2800], [496, .24, 1500], [820, .12, 840]], modes: [[124, .05, .6]] },
+    indoors: { wet: 3.9, time: 1.56, diffuse: .74, pre: 7, from: 8600, to: 1350, taps: [[14, .86, 8400], [31, .7, 6900], [59, .52, 5300], [108, .31, 3600]] } },
 };
 const smooth = hz => rate => 1 - Math.exp(-TAU * hz / rate);
 
@@ -71,6 +74,7 @@ const AIR = {
   harbour: { rumble: 4, still: .16, surf: .34, wind: [.045, 390, 130, 50, .7], hum: [[55, .042], [110, .034], [165, .014], [440, .006]], hits: [[1.9, 1180, .1, .07], [5.2, 247, .26], [7.4, 1460, .08, .06], [10.6, 980, .1, .07]] },
   ice: { wind: [.2, 540, 230, 130, .42], whistle: [.05, 1480, 420, 190, .09], body: .42, hiss: .06, rumble: 2.2 },
   courtyard: { wind: [.1, 310, 110, 55, .6], body: .34, hiss: .026, rumble: 1.2, hits: [[2.8, 2140, .07, .05], [6.7, 1890, .06, .05], [9.9, 196, .16, .5]] },
+  nexus: { wind: [.09, 430, 150, 72, .66], body: .28, hiss: .024, rumble: 4.2, surf: .18, hum: [[58, .026], [116, .018], [232, .008]], hits: [[3.4, 880, .08, .08], [8.2, 312, .18, .22]] },
 };
 
 /** A quiet, seamless stereo loop of the air in one place. Its level is the same everywhere. */

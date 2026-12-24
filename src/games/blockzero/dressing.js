@@ -446,6 +446,17 @@ const layouts = {
       add(2,street,"window_shutter",s*9.59,12.25,z+2.93,1.39,2.7,.29,-s*quarter,slate);
     }
   },
+  verdantnexus(add) {
+    for (const [x,y,z] of [[-31,91,-65],[32,67,-66],[-66,71,-29],[63,58,34]]) {
+      add(0,plant,"ac_unit",x-3,y,z-2,2.4,1.6,1.8,0);
+      add(1,plant,"duct_square",x+2.5,y,z+1.5,.9,.85,6.2,quarter);
+      add(2,plant,"security_light",x-4.5,y,z+4,.85,.6,.5,halfTurn);
+    }
+    for (const [x,y,z] of [[-67,47,33],[-32,56,66],[30,77,67]]) {
+      add(1,plant,"utility_box",x-2,y,z-2,1.6,1.75,1.35,0);
+      add(2,port,"flood_light",x+3,y,z+2,1.74,1.54,1,quarter);
+    }
+  },
 };
 
 export function dressingPlan(manifest, tier) {

@@ -134,8 +134,8 @@ test("the new cues stay inside six HRTF panners and eighteen voices",async()=>{
 });
 
 // Acoustics -----------------------------------------------------------------
-test("all eleven arenas have acoustics and air of their own",()=>{
-  assert.equal(arenas.length,11);
+test("all twelve arenas have acoustics and air of their own",()=>{
+  assert.equal(arenas.length,12);
   assert.deepEqual(Object.keys(ENVIRONMENTS).sort(),[...arenas].sort());
   const ctx=fakeContext(), specs=new Set(), shapes=new Set(), beds=new Map();
   for (const id of arenas) {
@@ -152,7 +152,7 @@ test("all eleven arenas have acoustics and air of their own",()=>{
     assert.ok(Math.abs(Math.sqrt(sum/a.length)-.014)<1e-4 && peak<.15,id); assert.ok(Math.abs(a[0]-a.at(-1))<.03,id);
     beds.set(space.bed,high/sum);
   }
-  assert.equal(specs.size,22); assert.equal(shapes.size,22); assert.equal(beds.size,11);
+  assert.equal(specs.size,24); assert.equal(shapes.size,24); assert.equal(beds.size,12);
   const {froststation:frost,citadelruins:citadel,neorebirth:neo,testsite}=ENVIRONMENTS;
   assert.deepEqual([frost.bed,citadel.bed,neo.bed],["ice","courtyard","harbour"]);
   assert.ok(frost.outdoors.from<testsite.outdoors.from,"snow takes the top end");
@@ -274,8 +274,8 @@ function directory(t) {
   return {send,quick:async data=>(await send("/v1/fps/quickplay",{mode,...data})).json(),host:data=>send("/v1/fps/servers",{mode,...data}),
     list:async()=>(await (await send("/v1/fps/servers")).json()).servers};
 }
-test("a hundred seats on the five large arenas, forty-eight elsewhere",()=>{
-  assert.deepEqual(resurgenceMaps,["neorebirth","coastalmeridian","froststation","citadelruins","canyonoutpost"]);
+test("a hundred seats on the six large arenas, forty-eight elsewhere",()=>{
+  assert.deepEqual(resurgenceMaps,["neorebirth","coastalmeridian","froststation","citadelruins","canyonoutpost","verdantnexus"]);
   assert.equal(medium.length,6); assert.equal(rulesCap,playerCap);
   for (const id of resurgenceMaps) assert.equal(playerCap(id,mode),100,id);
   for (const id of medium) assert.equal(playerCap(id,mode),48,id);
@@ -283,7 +283,7 @@ test("a hundred seats on the five large arenas, forty-eight elsewhere",()=>{
   // The rotation visits every large arena and never leaves them.
   for (const start of arenas) {
     const seen=[]; let map=start;
-    for (let i=0;i<5;i++) seen.push(map=nextMatch(map,mode,"standard",3).map);
+    for (let i=0;i<resurgenceMaps.length;i++) seen.push(map=nextMatch(map,mode,"standard",3).map);
     assert.deepEqual(seen.sort(),[...resurgenceMaps].sort(),start);
   }
   assert.equal(nextMatch("testsite","tdm","standard").map,"depot");
@@ -293,6 +293,7 @@ test("Quick Play Resurgence picks a large arena, opens every seat and spreads ou
   // Each squad size is a pool of its own, so these cannot share a room.
   for (const squadSize of [1,2,3,4]) rooms.push(await quick({rules:{squadSize,botCount:"auto"}}));
   rooms.push(await quick({rules:{squadSize:4,botCount:"auto",weapons:"snipers"}}));
+  rooms.push(await quick({rules:{squadSize:4,botCount:"auto",weapons:"pistols"}}));
   assert.deepEqual(rooms.map(r=>r.map),resurgenceMaps);
   for (const room of rooms) {
     assert.equal(room.maxPlayers,100); assert.equal(room.rules.botCount+1,defaultCount(mode)); assert.ok(room.botFill && room.open);

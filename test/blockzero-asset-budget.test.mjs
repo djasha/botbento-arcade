@@ -21,6 +21,7 @@ const FILES = {
   "maps/skydeck/world": [1269, 3, 10, 61778],
   "maps/spiredistrict/world": [2378, 15, 15, 112085],
   "maps/testsite/world": [4951, 3, 24, 151341],
+  "maps/verdantnexus/world": [1910, 10, 10, 79648],
   "tex/canyonoutpost-detail": [430, 4, 4, 6758],
   "tex/canyonoutpost": [228, 3, 3, 12186],
   "tex/chromehelix": [655, 5, 5, 14330],
@@ -38,6 +39,9 @@ const FILES = {
   "tex/spiredistrict": [452, 9, 9, 19114],
   "tex/testsite-detail": [1615, 35, 35, 101523],
   "tex/testsite": [291, 3, 3, 15432],
+  "tex/vehicles": [370, 12, 12, 50216],
+  "tex/verdantnexus-detail": [740, 6, 6, 291],
+  "tex/verdantnexus": [1150, 9, 9, 24026],
   "weapons/attachments": [241, 23, 11, 7044],
   "weapons/breach12": [140, 7, 3, 2813],
   "weapons/bx14": [371, 9, 4, 8860],
@@ -61,7 +65,7 @@ const FILES = {
   "weapons/vectors": [276, 9, 4, 6103],
   "weapons/wasp": [365, 9, 4, 10676],
 };
-const TOTAL = 39_200_000;
+const TOTAL = 43_500_000;
 // Mesh names the game looks up, and the maps whose baked light is sampled through TEXCOORD_1.
 const NAMES = {
   "maps/testsite/world": ["world", "props", "far"], "maps/depot/world": ["world", "props"], "maps/skydeck/world": ["world", "props", "far"],
@@ -69,6 +73,9 @@ const NAMES = {
   "maps/neonquay/world": ["wet", "alloy", "glow", "visor", "harbour"], "maps/chromehelix/world": ["wet", "alloy", "glow", "rainGlass", "hologram"],
   "maps/neorebirth/world": ["wet", "alloy", "glow", "hologram", "visor", "ocean"], "tex/neorebirth-detail": ["wet", "alloy", "trim", "glow", "towerCliffs"],
   "tex/neonquay": ["tower", "billboard"], "tex/chromehelix": ["tower", "billboard"], "tex/neorebirth": ["tower", "billboard"],
+  "maps/verdantnexus/world": ["road", "tile", "glow", "glass", "sea", "sand", "towerTrim", "alloy"],
+  "tex/verdantnexus": ["horizon1", "horizon2", "office0", "office1", "office2", "office3", "sign"],
+  "tex/verdantnexus-detail": ["pine", "fir", "jacaranda", "boulder", "fern", "maglevLight"],
   "tex/citadelruins": ["ridge0", "ridge1", "ridge2", "foliage"], "tex/outskirts": ["ridge0", "ridge1", "ridge2", "testsite", "depot", "skydeck"],
   "tex/gear": ["flashbang", "smoke_grenade", "combat_knife"], "weapons/hands": ["arm", "watch", "band"], "weapons/dummy": ["dummy_head", "dummy_body"],
   "weapons/operator": ["glove_open", ...[0, 1, 2, 3, 4].flatMap(n => ["look" + n, "look" + n + "_far"])],

@@ -214,6 +214,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Poly Haven Scanned PBR Surfaces
+
+Block Zero's scanned architectural micro-normal and roughness detail maps (`public/blockzero/tex/detail_concrete_{nor,rough}.webp` and `public/blockzero/tex/detail_masonry_{nor,rough}.webp`) are derived from [Poly Haven](https://polyhaven.com/) assets `concrete_wall_006` and `red_brick_03`, released under the Creative Commons Zero (CC0 1.0 Universal) Public Domain Dedication.
+
 Copyright © 2015 Raoul van Rüschen
 
 This software is provided 'as-is', without any express or implied warranty. In
@@ -284,3 +288,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Poly Haven Scanned PBR Surfaces
+
+Block Zero's scanned architectural micro-normal and roughness detail maps (`public/blockzero/tex/detail_concrete_{nor,rough}.webp` and `public/blockzero/tex/detail_masonry_{nor,rough}.webp`) are derived from [Poly Haven](https://polyhaven.com/) assets `concrete_wall_006` and `red_brick_03`, released under the Creative Commons Zero (CC0 1.0 Universal) Public Domain Dedication.

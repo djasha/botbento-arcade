@@ -8,6 +8,55 @@ import { ARMS, armOf, isPistol } from "./arms.js";
 import { patchMaterial, lightRig } from "./world.js";
 import { launcherModel, launcherExtra } from "./ordnance.js";
 
+// Wave 20A — shared procedural micro-metal normal+roughness breakup textures.
+// Generated once, cached at module scope, never disposed by individual guns.
+let _microNormal = null, _microRough = null;
+function microMetalTextures() {
+  if (_microNormal) return { normal: _microNormal, rough: _microRough };
+  const S = 256, nData = new Uint8Array(S * S * 4), rData = new Uint8Array(S * S * 4);
+  // Seeded PRNG for deterministic output.
+  let seed = 48271;
+  const rng = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  // Pre-compute two octaves of tileable value noise for grain and scratches.
+  const grid = (n) => { const g = new Float32Array(n * n); for (let i = 0; i < g.length; i++) g[i] = rng(); return g; };
+  const g16 = grid(16), g64 = grid(64);
+  const sample = (g, n, x, y) => {
+    const fx = ((x % n) + n) % n, fy = ((y % n) + n) % n;
+    const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy;
+    const nx = (ix + 1) % n, ny = (iy + 1) % n;
+    return (g[iy * n + ix] * (1 - tx) + g[iy * n + nx] * tx) * (1 - ty) +
+           (g[ny * n + ix] * (1 - tx) + g[ny * n + nx] * tx) * ty;
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4;
+    // Anisotropic brushed steel grain (stretch along X).
+    const grain = sample(g64, 64, x * .25, y * 1.0) * .6 + sample(g16, 16, x * .12, y * .5) * .4;
+    // Fine scratches (high-frequency diagonal lines).
+    const scratch = sample(g64, 64, (x + y) * .7, (y - x) * .3) * .5 + sample(g16, 16, x * .3 + y * .15, y * .4 - x * .1) * .5;
+    // Pitted patina spots.
+    const pit = sample(g16, 16, x * .5, y * .5);
+    // Normal map: perturb in tangent space. 128 = flat (0), deviations around it.
+    const dx = (sample(g64, 64, x * .25 + 1, y * 1.0) - grain) * 80 + (scratch - .5) * 30;
+    const dy = (sample(g64, 64, x * .25, y * 1.0 + 1) - grain) * 40 + (pit - .5) * 20;
+    nData[i] = Math.max(0, Math.min(255, 128 + dx));
+    nData[i + 1] = Math.max(0, Math.min(255, 128 + dy));
+    nData[i + 2] = 255; // Z always up.
+    nData[i + 3] = 255;
+    // Roughness map: brushed areas smoother, pits rougher.
+    const r = .38 + grain * .22 - scratch * .08 + pit * .15;
+    const rv = Math.max(0, Math.min(255, r * 255));
+    rData[i] = rv; rData[i + 1] = rv; rData[i + 2] = rv; rData[i + 3] = 255;
+  }
+  _microNormal = new THREE.DataTexture(nData, S, S, THREE.RGBAFormat);
+  _microNormal.wrapS = _microNormal.wrapT = THREE.RepeatWrapping;
+  _microNormal.needsUpdate = true;
+  _microRough = new THREE.DataTexture(rData, S, S, THREE.RGBAFormat);
+  _microRough.wrapS = _microRough.wrapT = THREE.RepeatWrapping;
+  _microRough.needsUpdate = true;
+  return { normal: _microNormal, rough: _microRough };
+}
+export { _microNormal, _microRough };
+
 // Eye point of each optic above its mount, and where the lens sits.
 const GLASS = { acog:{eye:[0,.04,.05],lens:[0,.04,-.046],size:[.038,.038],round:1}, holo: { eye: [0, .036, -.016], lens: [0, .036, -.022], size: [.040, .036], round: 0 }, reflex: { eye: [0, .040, .046], lens: [0, .040, -.044], size: [.044, .044], round: 1 }, scope: { eye: [0, .0365, .08] } };
 /** Box version of a gun with the same parts and pivots, for offline play. */
@@ -201,18 +250,27 @@ export function carriedGun(id, like) {
 const reticle = /* glsl */`
   uniform float uKind,uOn;varying vec3 vEye;varying vec2 vPos;
   void main(){float r=length(vPos),edge=uKind>.5?1.-smoothstep(.96,1.,r):1.-smoothstep(.97,1.,max(abs(vPos.x),abs(vPos.y)));if(edge<=0.)discard;
-    // Collimated: the mark follows the line of sight, not the glass.
     vec2 a=vEye.xy/-vEye.z*57.29578;float d=length(a),w=max(fwidth(d),.012);
-    float size=uKind>.5?.17:.13,dot0=1.-smoothstep(size-w,size+w,d),halo=exp(-d*d*9.)*.35,ring=uKind>.5?0.:(1.-smoothstep(.02,w*1.4+.035,abs(d-1.12)))*step(.12,min(abs(a.x),abs(a.y))+step(.9,d)*.12);
+    float size=uKind>.5?.17:.13,dot0=1.-smoothstep(size-w,size+w,d),halo=exp(-d*d*7.)*.45;
+    float ring=uKind>.5?0.:(1.-smoothstep(.02,w*1.4+.035,abs(d-1.12)))*step(.12,min(abs(a.x),abs(a.y))+step(.9,d)*.12);
     float ticks=uKind>.5?(1.-smoothstep(0.,w+.03,abs(a.x)))*step(a.y,-.35)*step(-1.5,a.y):0.;
-    vec3 c=vec3(1.,.045,.03)*(dot0*7.+ring*4.+ticks*3.+halo)*uOn;
-    gl_FragColor=vec4(c+vec3(.02,.05,.055),clamp(max(c.r,c.g),0.,1.)*edge+.10*edge);}`;
+    float cross0=uKind>.5?0.:(1.-smoothstep(0.,w+.025,min(abs(a.x),abs(a.y))))*step(1.25,d)*step(d,1.52)*.6;
+    float bloom=exp(-d*d*2.8)*.18;
+    vec3 c=vec3(1.,.045,.03)*(dot0*8.+ring*4.5+ticks*3.+cross0*2.5+halo+bloom)*uOn;
+    float grazing=1.-abs(vPos.y*vPos.y+vPos.x*vPos.x-.25);
+    float fresnel=pow(clamp(1.-sqrt(1.-r*r),0.,1.),3.);
+    vec3 glass=mix(vec3(.01,.04,.035),vec3(.02,.08,.06),fresnel)*.7;
+    float vignette=smoothstep(.7,1.,r)*.12;
+    gl_FragColor=vec4(c+glass+vec3(.005),clamp(max(c.r,c.g),0.,1.)*edge+(.12+vignette+fresnel*.08)*edge);}`;
 
 // Coordinates are in the assembled gun's rest pose, including the glTF
 // quantization transform. Sliding parts keep their paint when they move.
 const finishPars = /* glsl */`
   uniform vec4 uCamo;
   uniform float uGild;
+  #ifdef MICRO_METAL
+    uniform sampler2D uMicroNormal, uMicroRough;
+  #endif
   float coat;
   #ifdef PATTERN
     uniform sampler2D uSkins, uSurface;
@@ -239,11 +297,23 @@ const finishMap = /* glsl */`
     float grazing = 1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
     ink = mix(ink,ink.brg,uFlight*smoothstep(.22,.95,grazing)*.83);
     float wear=smoothstep(.08,.38,length(fwidth(normalize(vFlank))))*.33+pow(grazing,5.)*.09;
-    ink=mix(ink,vec3(.68,.65,.59),wear);
-    finishPBR.b=mix(finishPBR.b,.91,wear);
+    ink=mix(ink,vec3(.68,.65,.59),wear*(1.-.7*uGild));
+    finishPBR.b=mix(finishPBR.b,.91,wear*(1.-.5*uGild));
     #ifdef NEON
       neon=mix(texture2D(uNeon,flank).rgb,texture2D(uNeon,crown).rgb,top)*uNeonPower*(1.-wear);
     #endif
+  #endif
+  // Universal edge-wear and micro-grain for all weapon materials.
+  #ifdef MICRO_METAL
+  {
+    float edgeGraze=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+    float edgeWear=smoothstep(.06,.34,length(fwidth(normalize(vNormal))))*.28+pow(edgeGraze,5.)*.07;
+    edgeWear*=1.-.65*uGild;
+    vec2 microUV=vMapUv*4.2;
+    float microGrain=texture2D(uMicroRough,microUV).r/255.;
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb,vec3(.72,.69,.64),edgeWear),1.-coat*.5);
+    diffuseColor.rgb*=.94+microGrain*.12;
+  }
   #endif
   diffuseColor.rgb *= mix(basePaint.rgb,ink*shade,coat*.96);
   diffuseColor.a = 1.;`;
@@ -257,6 +327,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     root.traverse(node=>{if(node.isMesh) {own.push(node.geometry);mats.add(node.material);}});
     own.push(...mats);
   }
+  const micro = rig ? microMetalTextures() : null;
   const swap = (m, mesh) => {
     const plain = m.userData.bare || m.color.getHex() === 0x22262a, tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && !plain ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
     c.userData.uniforms = { uCamo: { value: new THREE.Vector4(...(paint?.tint ?? [1, 1, 1]), tint ? 1 : 0) }, uGild: { value: paint?.metal ?? 0 } };
@@ -280,9 +351,13 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
         Object.assign(c.userData.uniforms, { uNeon: { value: pattern.glow }, uNeonPower: { value: paint.glow } });
       }
     }
+    if (micro && m.map) {
+      c.defines.MICRO_METAL = 1;
+      Object.assign(c.userData.uniforms, { uMicroNormal: { value: micro.normal }, uMicroRough: { value: micro.rough } });
+    }
     if (rig || tint) {
       c.userData.pars = finishPars;
-      patchMaterial(c, rig ?? lightRig(), { key: pattern ? "pattern" : m.map ? "gun" : "gunblock", tint: m.map ? finishMap : false });
+      patchMaterial(c, rig ?? lightRig(), { key: pattern ? "pattern" + (micro ? "M" : "") : m.map ? (micro ? "gunM" : "gun") : "gunblock", tint: m.map ? finishMap : false });
       if (m.map) c.userData.after = shader => {
         if (pattern) shader.vertexShader = shader.vertexShader
           .replace("#include <common>", "#include <common>\nuniform mat4 uBind;varying vec3 vGun,vFlank;")
@@ -295,7 +370,17 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
           normal=normalize(normal-clamp(.00022*coat/max(abs(det),1.e-10),0.,1.e5)*grad);
         `);
         if (pattern?.glow) shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>","#include <emissivemap_fragment>\ntotalEmissiveRadiance+=neon*coat;");
+        // Micro-metal normal perturbation from procedural grain texture.
+        if (micro) shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
+          {vec2 mUV=vMapUv*4.2;vec3 mn=texture2D(uMicroNormal,mUV).xyz*2.-1.;normal=normalize(normal+mn*.06*(1.-.4*uGild));}`);
         shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+          #ifdef MICRO_METAL
+          {float eGraze=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+           float eFresnel=.04+.96*pow(eGraze,5.);
+           metalnessFactor=mix(metalnessFactor,metalnessFactor+.12*eFresnel,1.-.5*uGild);
+           float mRgh=texture2D(uMicroRough,vMapUv*4.2).r/255.;
+           roughnessFactor=mix(roughnessFactor,roughnessFactor*.88+mRgh*.14,1.-.3*uGild);}
+          #endif
           #ifdef PATTERN
             metalnessFactor=mix(metalnessFactor,finishPBR.b,coat);
             roughnessFactor=mix(roughnessFactor,finishPBR.g,coat);
@@ -319,13 +404,17 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   function accessory(name) {
     const g=new THREE.Group();
     function add(geo,x,y,z,color=0x202a31) {
-      const mat=new THREE.MeshStandardMaterial({color,metalness:.62,roughness:.38});
+      const mat=new THREE.MeshStandardMaterial({color,metalness:.62,roughness:.38,envMapIntensity});
       const mesh=new THREE.Mesh(geo,mat); mesh.position.set(x,y,z);g.add(mesh);own.push(geo,mat);return mesh;
     }
     const box=(x,y,z,w,h,d,c)=>add(new THREE.BoxGeometry(w,h,d),x,y,z,c);
     if (name==="irons") {
       box(0,-.011,0,.024,.008,.014);
       for (const side of [-1,1]) box(.009*side,-.005,0,.005,.012,.009);
+      // Glowing emerald tritium / fiber-optic front sight pip.
+      const pipGeo=new THREE.SphereGeometry(.0024,8,6);
+      const pipMat=new THREE.MeshStandardMaterial({color:0x2dff6e,emissive:0x2dff6e,emissiveIntensity:2.8,roughness:.3,metalness:0,toneMapped:false});
+      const pip=new THREE.Mesh(pipGeo,pipMat);pip.position.set(0,.003,0);g.add(pip);own.push(pipGeo,pipMat);
     } else if(name==="tube") {
       add(new THREE.CylinderGeometry(.012,.012,.134,14).rotateX(Math.PI/2),0,0,.064);
       add(new THREE.CylinderGeometry(.013,.013,.014,14).rotateX(Math.PI/2),0,0,0,0xb99d6a);
@@ -365,6 +454,12 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   if (parts.native) parts.native.visible = own_ || !kit && scoped;
   if (parts.irons) parts.irons.visible = optic === "iron";
   else if (optic==="iron") mount("irons",s.iron);
+  // Tritium front sight pip on iron-sighted streamed guns and crafted guns.
+  if (optic === "iron" && s.iron && !MODELS[id]) {
+    const pipGeo = new THREE.SphereGeometry(.0024, 8, 6);
+    const pipMat = new THREE.MeshStandardMaterial({ color: 0x2dff6e, emissive: 0x2dff6e, emissiveIntensity: 2.8, roughness: .3, metalness: 0, toneMapped: false });
+    const pip = new THREE.Mesh(pipGeo, pipMat); pip.position.fromArray(s.iron).add(new THREE.Vector3(0, .003, 0)); pip.frustumCulled = false; root.add(pip); own.push(pipGeo, pipMat);
+  }
   if (own_) { sight = [...s.native]; relief = .085; }
   else if (GLASS[optic]) {
     mount(optic, s.optic); const g = GLASS[optic]; sight = s.optic.map((v, i) => v + g.eye[i]); relief = scoped ? .085 : optic === "reflex" ? .15 : isPistol(id) ? .34 : .23;

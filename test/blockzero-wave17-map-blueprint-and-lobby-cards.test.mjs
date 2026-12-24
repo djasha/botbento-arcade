@@ -18,7 +18,7 @@ const cpu=["--disable-gpu","--disable-gpu-compositing","--use-gl=angle","--use-a
 const env={...process.env,TMPDIR:scratch,LIBGL_ALWAYS_SOFTWARE:"1"};
 
 test("all arena details use manifest dimensions, playlist caps and real vehicle availability",()=>{
-  assert.equal(arenas.length,11);
+  assert.equal(arenas.length,12);
   assert.equal(mapMeta("unknown"),null);
   const tiers=new Set(), themes=new Set();
   for (const id of arenas) {
@@ -27,16 +27,16 @@ test("all arena details use manifest dimensions, playlist caps and real vehicle 
     assert.equal(m.vehicles,!!pads[id],id);
     assert.equal(m.resurgence,resurgenceMaps.includes(id),id);
     assert.equal(m.night,!!layout.night,id);
-    assert.equal(m.sizeTier==="Large",m.resurgence,id);
+    assert.equal(m.sizeTier==="Large" || m.sizeTier==="Mega",m.resurgence,id);
     assert.ok(m.theme && m.note,id);
     assert.equal(m.maxPlayers,playerCap(id,m.resurgence?"resurgence":"tdm"));
     for (const mode of ["tdm","ffa","hardpoint","domination","br","resurgence"])
       assert.equal(mapMeta(id,mode).maxPlayers,playerCap(id,mode),id+" "+mode);
     themes.add(m.theme); tiers.add(m.sizeTier);
   }
-  assert.deepEqual(tiers,new Set(["Compact","Medium","Large"]));
-  assert.equal(themes.size,11);
-  assert.equal(Object.keys(pads).length,5);
+  assert.deepEqual(tiers,new Set(["Compact","Medium","Large","Mega"]));
+  assert.equal(themes.size,12);
+  assert.equal(Object.keys(pads).length,6);
 });
 
 test("overhead layers have finite coordinates at both scales and preserve shared collider order",t=>{

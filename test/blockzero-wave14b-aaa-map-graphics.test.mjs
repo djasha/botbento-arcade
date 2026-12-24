@@ -81,6 +81,7 @@ const coverage={
   coastalmeridian:["forklift","power_poles","fire_escape","generator"],
   froststation:["cliff_ledge","cliff_boulders","generator","ammo_box","pipes","flood_light"],
   citadelruins:["cliff_ledge","desert_trees","shrub","window_shutter","sandbags"],
+  verdantnexus:["ac_unit","duct_square","utility_box","flood_light","security_light"],
 };
 
 function size(plan) {
