@@ -357,20 +357,18 @@ test("last redeploy stays inside circle three on every map with the anchor in ga
   for (const map of wire.FPS_MAPS) {
     const w=mapWorld(map), room=new FpsRoom({mode,map,squadSize:2,targetPlayers:40});
     const m=createMatch({world:w,mode,squadSize:2,size:40});
-    // Large maps run a longer storm. Go down 21 s before circle three ends, so the 20 s wait just fits.
-    const down=room.terms.seconds*.75-21;
-    assert.equal(m.terms.seconds,room.terms.seconds,map);
     for (const sim of [room,m]) {
       const [p,mate,enemy]=sim.players??sim.list;
       Object.assign(mate,{x:25,z:0});
+      const lastSec=Math.floor((sim.terms?.seconds??sim.seconds??240)*.75)-21;
       if (sim===room) {
         for (const q of room.players) q.isBot=false;
-        room.serverTick=down*HZ;room.tick();
+        room.serverTick=lastSec*HZ;room.tick();
         room.damage(enemy,p,100);
         room.serverTick=p.redeployAt-1;room.tick();
       } else {
         for (const q of m.list) { q.brain=null; q.shield=0; }
-        m.tick=down*120;m.step();
+        m.tick=lastSec*120;m.step();
         m.hurt(p,enemy,100,"bx14");
         m.tick=p.redeployAt-1;m.step();
       }

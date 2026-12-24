@@ -266,12 +266,12 @@ function command(add) {
 function quay(add) {
   for (const s of sides) {
     const yaw=s>0?halfTurn:0;
-    add(0,port,"overhead_crane",s*22,8.4,41,27,3.6,4.2,yaw,ochre);
-    add(0,port,"container_rusted",s*23,2.48,18,6.94,2.52,3.08,yaw,ice);
-    add(1,port,"container_open",s*15,2.48,25,6.94,2.52,3.08,yaw,ochre);
+    add(0,port,"overhead_crane",s*22,8.4,41,27,3.6,4.2,yaw,0xa7a09b);
+    add(0,port,"container_rusted",s*23,2.48,18,6.94,2.52,3.08,yaw,0x9d9083);
+    add(1,port,"container_open",s*15,2.48,25,6.94,2.52,3.08,yaw,0x8b9291);
     add(1,port,"concrete_barrier",s*22,.02,39.02,8.6,1.04,.55);
     for (const x of [4,19,34]) add(1,street,"street_lamp",s*x,3.87,32,.87,4.25,.69,halfTurn,ice);
-    for (let i=0;i<4;i++) add(2,port,"barrel",s*(3.5+i*.93),2.48,29,.79,1.16,.79,i);
+    for (let i=0;i<4;i++) add(2,port,"barrel",s*(3.5+i*.93),2.48,29,.79,1.16,.79,i,0x827c74);
     for (const k of sides) {
       const x=k*25, z=s*10, top=9.64+1.8*(((k>0?3:0)+(s>0?1:0))%4);
       add(0,plant,"ac_unit",k*8,4.64,z,2.87,1.72,1.63,yaw,ice);

@@ -9,13 +9,13 @@ const root = new URL("../public/blockzero/", import.meta.url);
 // Every shipped GLB: size budget in kB (about 1% above the packed file), nodes, primitives and triangles.
 const FILES = {
   "maps/canyonoutpost/world": [472, 6, 6, 4256],
-  "maps/chromehelix/world": [574, 6, 6, 32464],
+  "maps/chromehelix/world": [1072, 10, 10, 41204],
   "maps/citadelruins/world": [1005, 7, 7, 68708],
   "maps/coastalmeridian/world": [870, 9, 9, 18530],
   "maps/depot/collision": [13, 1, 1, 1050],
   "maps/depot/world": [1604, 2, 11, 68482],
   "maps/froststation/world": [616, 5, 5, 41314],
-  "maps/neonquay/world": [940, 6, 6, 48252],
+  "maps/neonquay/world": [1202, 10, 10, 53048],
   "maps/neorebirth/world": [1042, 9, 9, 80058],
   "maps/skydeck/collision": [11, 1, 1, 884],
   "maps/skydeck/world": [1269, 3, 10, 61778],
@@ -24,7 +24,7 @@ const FILES = {
   "maps/verdantnexus/world": [2264, 10, 10, 90730],
   "tex/canyonoutpost-detail": [430, 4, 4, 6758],
   "tex/canyonoutpost": [228, 3, 3, 12186],
-  "tex/chromehelix": [655, 5, 5, 14330],
+  "tex/chromehelix": [543, 6, 6, 25227],
   "tex/citadelruins": [725, 6, 6, 40158],
   "tex/civilians": [373, 3, 3, 5913],
   "tex/coastalmeridian-detail": [388, 5, 5, 16265],
@@ -32,7 +32,7 @@ const FILES = {
   "tex/depot": [1739, 19, 19, 49633],
   "tex/froststation": [580, 5, 5, 34436],
   "tex/gear": [165, 3, 3, 8140],
-  "tex/neonquay": [642, 5, 5, 14488],
+  "tex/neonquay": [690, 7, 7, 37851],
   "tex/neorebirth-detail": [2020, 5, 5, 20856],
   "tex/neorebirth": [835, 9, 9, 33809],
   "tex/outskirts": [800, 6, 6, 69344],
@@ -41,7 +41,7 @@ const FILES = {
   "tex/sunny": [405, 1, 2, 17784],
   "tex/testsite-detail": [1615, 35, 35, 101523],
   "tex/testsite": [291, 3, 3, 15432],
-  "tex/vehicles": [370, 12, 12, 50216],
+  "tex/vehicles": [1310, 12, 58, 48549],
   "tex/verdantnexus-detail": [793, 6, 6, 321],
   "tex/verdantnexus": [1323, 12, 12, 51348],
   "weapons/attachments": [241, 23, 11, 7044],
@@ -67,7 +67,7 @@ const FILES = {
   "weapons/vectors": [276, 9, 4, 6103],
   "weapons/wasp": [365, 9, 4, 10676],
 };
-const TOTAL = 46_000_000;
+const TOTAL = 48_000_000;
 // Mesh names the game looks up, and the maps whose baked light is sampled through TEXCOORD_1.
 const NAMES = {
   "maps/testsite/world": ["world", "props", "far"], "maps/depot/world": ["world", "props"], "maps/skydeck/world": ["world", "props", "far"],

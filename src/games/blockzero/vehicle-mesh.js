@@ -80,11 +80,23 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   function mount(parent,name,x=0,y=0,z=0,material) {
     const joint=new T.Group(), mesh=vehicles.getObjectByName(name).clone();
     joint.position.set(x,y,z); mesh.position.sub(joint.position);
-    if (material) mesh.material=material;
-    else mesh.receiveShadow=true;
+    mesh.traverse(o=>{
+      if (!o.isMesh) return;
+      if (material) o.material=material;
+      else o.receiveShadow=true;
+    });
     mesh.matrixAutoUpdate=false; mesh.updateMatrix();
     joint.add(mesh); parent.add(joint);
     return joint;
+  }
+  const pivotBox=new T.Box3(), mid=new T.Vector3();
+  function pivotOf(name,dx,dy,dz) {
+    const obj=vehicles.getObjectByName(name);
+    if (!obj) return [dx,dy,dz];
+    pivotBox.setFromObject(obj);
+    if (pivotBox.isEmpty()) return [dx,dy,dz];
+    pivotBox.getCenter(mid);
+    return [mid.x,mid.y,mid.z];
   }
 
   // Offline hulls use swept, rounded cross sections, with the same animated
@@ -150,28 +162,48 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
   function streamed(root,air) {
     const shell=new T.Group(),wheels=[];
     root.add(shell);
+    const bodyObj=vehicles.getObjectByName(air?"heli_body":"rover_body");
+    const richArt=!vehicles.getObjectByName("rover_body")?.isMesh;
     mount(shell,air?"heli_body":"rover_body");
-    if(air) return {shell,wheels,
-      main:mount(shell,"heli_rotor_main",0,2.831,0),
-      tail:mount(shell,"heli_rotor_tail",0,2.216,4.721),
-      flare:mount(shell,"heli_lights",0,0,0,diode),
-      jets:mount(shell,"heli_jets",0,1.693,1.51,plume)};
-    mount(shell,"rover_lights",0,0,0,diode);
-    // The four nodes share one welded wheel. The left pair is turned
-    // round in the GLB, so include the node transform after steering/roll.
+    if(air) {
+      const mp=pivotOf("heli_rotor_main",0,2.831,0);
+      const tp=pivotOf("heli_rotor_tail",0,2.216,4.721);
+      const jp=pivotOf("heli_jets",0,1.693,1.51);
+      const flare=richArt?new T.Group():mount(shell,"heli_lights",0,0,0,diode);
+      if (richArt) shell.add(flare);
+      return {shell,wheels,
+        main:mount(shell,"heli_rotor_main",...mp),
+        tail:mount(shell,"heli_rotor_tail",...tp),
+        flare,
+        jets:mount(shell,"heli_jets",...jp,plume)};
+    }
+    if (!richArt) mount(shell,"rover_lights",0,0,0,diode);
     const rim=vehicles.getObjectByName("rover_wheel_fr");
-    const tyres=new T.InstancedMesh(rim.geometry,rim.material,4);
-    tyres.instanceMatrix.setUsage(T.DynamicDrawUsage); tyres.receiveShadow=true;
-    tyres.boundingSphere=new T.Sphere(new T.Vector3(0,.45,0),2.5);
-    tyres.matrixAutoUpdate=false; root.add(tyres); owned.push(tyres);
-    for(const s of [-1,1]) for(const z of [-1.27,1.27]) {
-      const name="rover_wheel_"+(z<0?"f":"r")+(s<0?"l":"r");
-      const wheel=new T.Object3D();
-      wheel.position.set(s*.895,.435,z); wheel.name=name;
-      wheel.bind=new T.Matrix4().makeTranslation(-s*.895,-.435,-z).multiply(vehicles.getObjectByName(name).matrix);
+    const np=pivotOf("rover_nitro",0,.491,2.12);
+    if (rim?.isMesh) {
+      // Single-mesh wheel fast path: share one InstancedMesh across all four axles.
+      const tyres=new T.InstancedMesh(rim.geometry,rim.material,4);
+      tyres.instanceMatrix.setUsage(T.DynamicDrawUsage); tyres.receiveShadow=true;
+      tyres.boundingSphere=new T.Sphere(new T.Vector3(0,.45,0),2.5);
+      tyres.matrixAutoUpdate=false; root.add(tyres); owned.push(tyres);
+      for(const s of [-1,1]) for(const z of [-1.27,1.27]) {
+        const name="rover_wheel_"+(z<0?"f":"r")+(s<0?"l":"r");
+        const wheel=new T.Object3D();
+        wheel.position.set(s*.895,.435,z); wheel.baseY=.435; wheel.name=name;
+        wheel.bind=new T.Matrix4().makeTranslation(-s*.895,-.435,-z).multiply(vehicles.getObjectByName(name).matrix);
+        wheels.push(wheel);
+      }
+      return {shell,wheels,tyres,flare:mount(shell,"rover_nitro",...np,plume)};
+    }
+    // Multi-material artist wheel path (e.g. Lamborghini Terzo Millennio turbine wheels):
+    // mount each wheel cleanly at its exact hub center so all materials render flush in-arch.
+    for (const name of ["rover_wheel_fl","rover_wheel_fr","rover_wheel_rl","rover_wheel_rr"]) {
+      const [wx,wy,wz]=pivotOf(name,name.endsWith("l")?-.895:.895,.32,name.includes("_f")?-1.27:1.27);
+      const wheel=mount(root,name,wx,wy,wz);
+      wheel.baseY=wy; wheel.name=name;
       wheels.push(wheel);
     }
-    return {shell,wheels,tyres,flare:mount(shell,"rover_nitro",0,.491,2.12,plume)};
+    return {shell,wheels,flare:mount(shell,"rover_nitro",...np,plume)};
   }
   function build(air) {
     const root=new T.Group(),half=Math.PI/2;
@@ -264,11 +296,11 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null) {
         let rise=0,bank=0;
         let index=0;
         for (const wheel of wheels) {
-          const {x,z}=wheel.position;
+          const {x,z}=wheel.position, radius=wheel.baseY??.435;
           const h=collision.ground(v.x+x*c+z*s,v.y,v.z+z*c-x*s,.12,.5,false)-v.y;
-          const offset=Math.max(-.42,h);
-          wheel.position.y=.435+offset;
-          wheel.rotation.x-=v.speed*dt/.435;
+          const offset=Math.max(-radius,h);
+          wheel.position.y=radius+offset;
+          wheel.rotation.x-=v.speed*dt/radius;
           if (z<0) { wheel.rotation.order="YXZ"; wheel.rotation.y=m.steer; }
           if (m.tyres) {
             wheel.updateMatrix();

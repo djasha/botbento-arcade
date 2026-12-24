@@ -23,7 +23,8 @@ from night_kit import ROOT, ICE, GOLD, AMBER, INK, CHROME, SIDES, TEAL, IRON, PI
 
 WORK = Path.home()/'.cache/botbento-scratch/verdant18b'
 WORK.mkdir(exist_ok=True, parents=True)
-os.environ.update(TMPDIR=str(WORK), LIBGL_ALWAYS_SOFTWARE='1', CUDA_VISIBLE_DEVICES='')
+os.environ.setdefault('TMPDIR',str(WORK))
+os.environ.update(LIBGL_ALWAYS_SOFTWARE='1', CUDA_VISIBLE_DEVICES='')
 ID = 'verdantnexus'
 OUT = ROOT/'maps'/ID
 OUT.mkdir(exist_ok=True)
@@ -37,6 +38,12 @@ FACADES = ['Facade021A','Facade022A','Facade024A','Facade025A']
 
 def fetch(name,url,size=None,folder=WORK):
     p=folder/name
+    # Reuse verified scans in place. A separate export can keep new downloads
+    # in its own scratch tree without duplicating the shared source library.
+    if 'BZ_SOURCE_CACHE' in os.environ and (not p.exists() or size and p.stat().st_size!=size):
+        folder=Path(os.environ['BZ_SOURCE_CACHE'])/folder.name
+        folder.mkdir(parents=True,exist_ok=True)
+        p=folder/name
     if not p.exists() or size and p.stat().st_size!=size:
         tmp=p.with_suffix(p.suffix+'.part')
         subprocess.run(['curl','--fail','--location','--retry','3','-A','BotBentoArcade/1.0',
@@ -254,6 +261,10 @@ SCANS.mkdir(exist_ok=True,parents=True)
 
 def scan_source(name):
     """Use the file manifest's byte counts to reject incomplete cached downloads."""
+    if name=='metal_plate_02':
+        cached=[SCANS.parent/'pass4/tex'/('metal_plate_02_'+c+'.jpg') for c in ('diff','nor','arm')]
+        if all(path.exists() and Image.open(path).size==(2048,2048) for path in cached):
+            return cached
     files=json.loads(fetch(name+'.json','https://api.polyhaven.com/files/'+name,folder=SCANS).read_text())
     channels=['hdri'] if 'hdri' in files else ['Diffuse','nor_gl','arm']
     paths=[]
@@ -272,6 +283,7 @@ def scan_maps(work,kind,side,q=75,normal_side=512,arm_side=256,alias=None):
         'cast':('concrete_wall_006',[107,108,106]),
         'floor':('dirty_concrete',[98,96,91]),
         'rust':('rusty_metal_02',[125,123,118]),
+        'plate':('metal_plate_02',[108,112,118]),
         'freight':('rusty_corrugated_iron',[137,116,98]),
         'forest':('brown_mud_leaves_01',[79,75,52]),
         'cliff':('cliff_side',[99,96,93]),
@@ -316,7 +328,7 @@ def scan_maps(work,kind,side,q=75,normal_side=512,arm_side=256,alias=None):
             nor[:,:,k]+=55*(np.roll(recess,1,1-k)-np.roll(recess,-1,1-k))
         arm[:,:,0]*=1-.62*recess
         arm[:,:,1]=np.clip(arm[:,:,1]*(.95 if kind=='cast' else .72)+18*stain,72,245)
-    elif kind in ('rust','freight'):
+    elif kind in ('rust','freight','plate'):
         rust=np.clip((chroma[:,:,0]-chroma[:,:,2]-31)/69,0,1)
         arm[:,:,2]=171-129*rust
         arm[:,:,1]=np.clip(.56*arm[:,:,1]+69*rust,76,222)
@@ -445,14 +457,16 @@ def reduce_mesh(vertices,faces,limit):
     return np.frombuffer(result.stdout,'<u4').reshape(-1,3)
 
 
-def place_city_blocks(m,island):
+def place_city_blocks(m,island,skyline=None):
     # Use the outer roofs in Verdant and the far shoreline in Neo. Both
     # clusters share the photographed curtain walls of their neighbours.
     parts,_,_,credit=street_source('brutalism')
     towers=[0,1,3,4,6,12,23,24,27]
     for i,index in enumerate(towers):
         _,_,v,n,_,f=parts[index]
-        if island:
+        if skyline:
+            x,y,z,angle,scale=skyline[i]
+        elif island:
             angle=(i-4)*.155-.23
             r=173+19*(i%3)
             x,y,z=-r*sin(angle),-6,-r*cos(angle)
@@ -468,7 +482,7 @@ def place_city_blocks(m,island):
         points=((v-lo)*factors-[scale[0]/2,0,scale[2]/2])@rot+[x,y,z]
         normals=(n/factors)@rot
         normals/=np.linalg.norm(normals,axis=1,keepdims=True)
-        key='tower' if island else 'office'+str(i%4)
+        key='tower' if island or skyline else 'office'+str(i%4)
         dest,ns,faces,uv,colors=m.geometry[key]
         faces.extend(f.astype(int)+len(dest))
         dest.extend(points)
@@ -483,9 +497,9 @@ def yaw_matrix(a):
     return np.array([[cos(a),0,-sin(a)],[0,1,0],[sin(a),0,cos(a)]])
 
 
-def street_art(m,island=False):
+def street_art(m,island=False,*,skyline=None,placements=None):
     """Consolidate source materials before packing. No layout or physics writes."""
-    credits=[place_city_blocks(m,island)]
+    credits=[place_city_blocks(m,island,skyline)]
     atlas=Image.new('RGB',(1024,1024))
     lamps=Image.new('RGB',atlas.size)
     verts,norms,uvs,faces=[],[],[],[]
@@ -500,6 +514,7 @@ def street_art(m,island=False):
     # Each entry is a complete object or a named module of a larger kit.
     # Share the atlas across all instances and use small tiles for fittings.
     def add(key,placements,limit,tiles=None):
+        assert placements,key
         parts,mats,texture,credit=street_source(key)
         credits.append(credit)
         for mat,(x,y,size) in (tiles or {}).items():
@@ -583,9 +598,17 @@ def street_art(m,island=False):
     signs=[((57.49,3.33,-3.84),pi/2,.045,(0,-51.38,0))] if island else [
         ((-16.04,3.94,-21.14),-pi/2,.049,(0,-51.38,0)),
         ((16.04,4.1,21.14),pi/2,.046,(0,-51.38,0))]
-    add('japan',signs,1480)
+    add('japan',placements['japan'] if placements else signs,1480)
     add('shibuya',m.gantries,920)
-    if island:
+    if placements:
+        add('terminal',placements['terminal'],920,{0:(0,0,384)})
+        add('signal',placements['signal'],1180,{0:(384,0,256)})
+        add('vending',placements['vending'],1250,{4:(640,0,256)})
+        add('computer',placements['computer'],652,{i:(i*166,384,166) for i in range(6)})
+        add('dumpster',placements['dumpster'],1100,{0:(0,550,400)})
+        if 'car' in placements:
+            add('car',placements['car'],3900,{0:(400,550,400),2:(800,550,224)})
+    elif island:
         add('vending',[((-8.76,3.08,14.44),pi/2,(.009,.0108,.0062),(-93,-100,0))],
             1150,{4:(432,0,240)})
         add('terminal',[((x,-5,-155),a,.138,(0,0,0)) for x,a in [(-51,1.91),(119,-.36)]],
@@ -613,7 +636,7 @@ def street_art(m,island=False):
     # Clamp the emission separately. No source image other than an explicitly
     # selected material tile ever reaches the shipped texture.
     def encode(name,im,q):
-        if island:
+        if island or placements:
             im=im.resize((640,640),Image.Resampling.LANCZOS)
         path=m.work/(name+'.webp')
         im.save(path,quality=q,method=6)

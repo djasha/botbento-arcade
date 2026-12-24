@@ -88,3 +88,37 @@ python3 scripts/blockzero/verdant.py
 python3 scripts/blockzero/neorebirth.py
 BZ_WAVE21C_CAPTURE=1 node --test test/blockzero-wave21c-photoreal-maps.test.mjs
 ```
+
+## Neon Quay and Chrome Helix
+
+Both maps use the [Poly Haven scans credited above](#poly-haven-sources) under CC0. The wet pavement combines `asphalt_pit_lane` with `cracked_concrete_02`. Walls and slabs use `concrete_wall_006` and `dirty_concrete`. Cargo, doors and fittings use `rusty_corrugated_iron`, `rusty_metal_02` and `metal_plate_02`. The 2K colour maps for pavement, walls and cargo have 512 px OpenGL normals and 256 px packed occlusion, roughness and metalness. Smaller fittings use reduced scans.
+
+- Both maps use [Rough Linen](https://polyhaven.com/a/rough_linen) by colormass (photography) and Rico Cilliers (processing) for the flags. The lighting shader samples a patch of the 2K scan packed into the sign atlas.
+- Neon Quay uses Greg Zaal's [Shanghai Bund](https://polyhaven.com/a/shanghai_bund) and Lennart Demes' [Facade025A](https://ambientcg.com/a/Facade025A).
+- Chrome Helix uses Sergej Majboroda's [Night Bridge](https://polyhaven.com/a/night_bridge) and Lennart Demes' [Facade022A](https://ambientcg.com/a/Facade022A).
+- Both [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/) publish these sources under CC0. Each 2K HDR panorama supplies a graded 2048 × 1024 sky and a filtered 256 × 128 linear HDR probe. The original display artwork also uses Shanghai Bund and [Evening Road 01](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda and Jarod Guest, with DejaVu Sans and DejaVu Sans Mono lettering.
+
+The [Sketchfab model table](#artist-made-buildings-and-props) provides the original links, artist profiles and Objaverse UIDs for the following [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) adaptations. Both prop GLBs embed their own source lists on the `streetscape` node. We selected components, scaled and simplified the meshes, adjusted their materials and combined them into shared colour and emission atlases.
+
+| Model | Artist | Adaptation |
+| --- | --- | --- |
+| Future Brutalism | Vishchun | Nine skyline modules per map with new photographic facades |
+| Cyberpunk building test | ul1tka | High-rises with district lettering |
+| Game Ready Japanese Small Vertical Neon Sign | Alex Bes | Shop and lounge signs with amber tubes |
+| Neon Signs Billboard Japanese Vaporwave Shibuya | Diego T. Yamaguchi (freshlybaked) | Trusses and fixtures only, with original Block Zero screens |
+| Cyberpunk WallComputer | ribot02 | Market and bridge terminals |
+| noodle box vending machine | thekillinggmoon | Inset vending units |
+| Traffic Lights [Street Assets Vol. 02] | Alt, concept by Won Jun Tae | Signals on street poles and bridge supports |
+| Dumpster (CyberPunk) Game Assets | EXHALE | Bins fitted to existing cover |
+| Dirty car | 3D Error 404 | Neon Quay only, parked in the existing car footprints |
+
+Use the [CPU build dependencies](#rebuilding-the-art-on-cpu) above. The exporter reuses verified cached sources and checks the reconstructed layout against the published manifest. The optional SwiftShader capture regenerates both cards and the four full-HD views in `docs/performance/blockzero-wave22c`.
+
+```sh
+export TMPDIR="$HOME/.cache/botbento-scratch/wave22c"
+mkdir -p "$TMPDIR"
+export LIBGL_ALWAYS_SOFTWARE=1 CUDA_VISIBLE_DEVICES=""
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
+python3 scripts/blockzero/night_maps.py
+BZ_WAVE22C_CAPTURE=1 node --test test/blockzero-wave22c-neonquay-chromehelix.test.mjs
+```
