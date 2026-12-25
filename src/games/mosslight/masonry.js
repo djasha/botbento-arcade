@@ -19,11 +19,12 @@ export const fbm = (x, y) => noise(x, y) * .53 + noise(x * 2.1 + 5, y * 2.1) * .
 
 const v = new THREE.Vector3(), nm = new THREE.Matrix3();
 export class Batch {
-  constructor(span = 26, pillars = null) { this.pillars = pillars; this.span = span; this.chunks = new Map(); }
-  chunk(z) {
-    const key = this.span ? round(z / this.span) : 0;
+  /** Pieces are `span` long and split at x = ±`side`, so what is off screen is left out. */
+  constructor(span = 26, side = 0, pillars = null) { this.pillars = pillars; this.span = span; this.side = side; this.chunks = new Map(); }
+  chunk(x, z) {
+    const row = this.span ? round(z / this.span) : 0, key = row * 3 + (this.side ? (x > this.side) - (x < -this.side) : 0);
     let c = this.chunks.get(key);
-    if (!c) this.chunks.set(key, c = { pos: [], nor: [], tint: [], aux: [], idx: [] });
+    if (!c) this.chunks.set(key, c = { row, pos: [], nor: [], tint: [], aux: [], idx: [] });
     return c;
   }
   /** Adds one kit piece. `o`: kind, moss 0..1, seed, tint multiplier, shade(y). */
@@ -31,7 +32,7 @@ export class Batch {
     if (this.pillars && /^(archway|column|vault)/.test(name)) return this.pillars.kit(name, matrix, o);
     const p = typeof name === "string" ? kit()[name] : name;
     if (!p) return;
-    const c = this.chunk(matrix.elements[14]), base = c.pos.length / 3, kind = o.kind ?? KIND[p.kind], t = o.tint ?? [1, 1, 1], seed = o.seed ?? 0, moss = o.moss ?? 0, thin = o.thin ?? (/^(post|column|memory|emitter|mirror)/.test(p.name) ? 1 : 0);
+    const c = this.chunk(matrix.elements[12], matrix.elements[14]), base = c.pos.length / 3, kind = o.kind ?? KIND[p.kind], t = o.tint ?? [1, 1, 1], seed = o.seed ?? 0, moss = o.moss ?? 0, thin = o.thin ?? (/^(post|column|memory|emitter|mirror)/.test(p.name) ? 1 : 0);
     nm.getNormalMatrix(matrix);
     const flip = matrix.determinant() < 0;
     for (let i = 0; i < p.pos.length; i += 3) {
@@ -49,7 +50,7 @@ export class Batch {
    * across the chamfer, so 22 triangles read as a rounded, hand-cut edge.
    */
   block(x, y, z, w, h, d, o) {
-    const c = this.chunk(z), base = c.pos.length / 3, b = min(o.bevel ?? .06, w * .3, d * .3, h * .4), r = o.random, yaw = o.yaw ?? 0, cy = cos(yaw), sy = sin(yaw);
+    const c = this.chunk(x, z), base = c.pos.length / 3, b = min(o.bevel ?? .06, w * .3, d * .3, h * .4), r = o.random, yaw = o.yaw ?? 0, cy = cos(yaw), sy = sin(yaw);
     const wob = o.wobble ?? .018, tiltX = r(-wob, wob) * .5, tiltZ = r(-wob, wob) * .5, shade = 1 + r(-.09, .07), warm = r(-.025, .025), seed = floor(r() * 255), kind = o.kind ?? 0, moss = (o.moss ?? 0) * 255;
     const T = o.tint, low = o.low ?? .5;
     const put = (px, py, pz, nx, ny, nz, k) => {
@@ -84,8 +85,8 @@ export class Batch {
     const pts = [];
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pts.push(fn(i / nu, j / nv));
     const at = (i, j) => pts[max(0, min(nv, j)) * (nu + 1) + max(0, min(nu, i))].p, a = new THREE.Vector3(), b = new THREE.Vector3();
-    for (let j0 = 0; j0 < nv; j0 += 8) for (let i0 = 0; i0 < nu; i0 += 64) {
-      const j1 = min(nv, j0 + 8), i1 = min(nu, i0 + 64), mid = at((i0 + i1) >> 1, (j0 + j1) >> 1), c = this.chunk(mid[2]), base = c.pos.length / 3, row = i1 - i0 + 1;
+    for (let j0 = 0; j0 < nv; j0 += 8) for (let i0 = 0; i0 < nu; i0 += 26) {
+      const j1 = min(nv, j0 + 8), i1 = min(nu, i0 + 26), mid = at((i0 + i1) >> 1, (j0 + j1) >> 1), c = this.chunk(mid[0], mid[2]), base = c.pos.length / 3, row = i1 - i0 + 1;
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const q = pts[j * (nu + 1) + i], l = at(i - 1, j), r = at(i + 1, j), u = at(i, j - 1), d = at(i, j + 1);
         a.set(r[0] - l[0], r[1] - l[1], r[2] - l[2]); b.set(d[0] - u[0], d[1] - u[1], d[2] - u[2]); a.cross(b).normalize();
@@ -100,7 +101,7 @@ export class Batch {
   }
   bake(material, { cast = true } = {}) {
     const group = new THREE.Group();
-    for (const [key, c] of this.chunks) {
+    for (const c of this.chunks.values()) {
       if (!c.idx.length) continue;
       wind(c);
       const g = new THREE.BufferGeometry();
@@ -111,7 +112,7 @@ export class Batch {
       g.setIndex(c.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(c.idx, 1) : new THREE.Uint16BufferAttribute(c.idx, 1));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, material);
-      m.userData.depth = key * this.span; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false;
+      m.userData.depth = c.row * this.span; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false;
       group.add(m);
     }
     return group;
@@ -188,6 +189,51 @@ export function rampart(batch, s, { look = "stone", moss = .7, seed = 1, crown =
     y += h;
   }
 }
+// Carved trim is shaped once, about the kit's vault: a half ring from radius 1
+// to 1.36 that springs from y = 0 and reaches half a unit forward.
+const trims = {};
+const trim = (name, kind, make) => trims[name] ??= (() => {
+  const p = { name, kind, pos: [], nor: [], col: [], index: [] }, a = new THREE.Vector3(), b = new THREE.Vector3();
+  make((quad, tint, away) => { // four corners, turned to face the way they point
+    const at = p.pos.length / 3; a.subVectors(quad[2], quad[0]); b.subVectors(quad[3], quad[1]); a.cross(b).normalize();
+    if (a.dot(away) < 0) a.negate();
+    for (const q of quad) { p.pos.push(q.x, q.y, q.z); p.nor.push(a.x, a.y, a.z); p.col.push(...tint); }
+    p.index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  });
+  return p;
+})();
+const vec = (x, y, z) => new THREE.Vector3(x, y, z), OUT = vec(0, 0, 1), PALE = srgb("#d9cfb8"), CARVED = srgb("#c4b99f");
+/** A box with a sloped front face: `s` is how much the face draws in. */
+function boss(face, tint, x0, x1, y0, y1, z0, z1, s, flare = 0, under = false) { // under: a ledge hides the top
+  const back = [vec(x0, y0, z0), vec(x1, y0, z0), vec(x1 + flare, y1, z0), vec(x0 - flare, y1, z0)], front = [vec(x0 + s, y0 + s, z1), vec(x1 - s, y0 + s, z1), vec(x1 + flare - s, y1 - s, z1), vec(x0 - flare + s, y1 - s, z1)];
+  face(front, tint, OUT);
+  for (const [i, j, away] of [[0, 1, vec(0, -1, .2)], [1, 2, vec(1, 0, .2)], [2, 3, vec(0, 1, .2)], [3, 0, vec(-1, 0, .2)]]) if (!under || i !== 2) face([back[i], back[j], front[j], front[i]], tint.map(c => c * .92), away);
+}
+/** Rounded moulding over an arch, stone by stone. */
+const hood = () => trim("hood", "stone", face => {
+  const n = 11, line = [[1.3, .49], [1.345, .635], [1.45, .62], [1.49, .46]], r = random(23), p = (a, [q, z]) => vec(-Math.cos(a) * q, sin(a) * q, z);
+  for (let i = 0; i < n; i++) {
+    const a = i / n * PI, b = (i + 1) / n * PI, m = (a + b) / 2, k = r(.84, 1.08), c = CARVED.map(v => v * k);
+    for (let j = 0; j < line.length - 1; j++) face([p(a, line[j]), p(b, line[j]), p(b, line[j + 1]), p(a, line[j + 1])], c, vec(-Math.cos(m) * (j - 1), sin(m) * (j - 1), j === 1 ? 2 : .4));
+  }
+});
+/** The proud middle stone, and a corbel under each end of the moulding. */
+const keystone = () => trim("keystone", "stone", face => { boss(face, PALE, -.13, .13, .97, 1.56, .48, .74, .035, .055); boss(face, PALE, -.23, .23, 1.51, 1.62, .44, .79, .02);
+  for (const x of [-1.395, 1.395]) { boss(face, PALE, x - .15, x + .15, -.13, .02, .44, .7, .03); boss(face, CARVED, x - .09, x + .09, -.27, -.13, .44, .6, .025, .03); }
+});
+const inlay = () => trim("inlay", "gold", face => {
+  const c = srgb("#f0b850"), tip = vec(0, 1.3, .79), ring = [vec(0, 1.13, .735), vec(.085, 1.3, .735), vec(0, 1.47, .735), vec(-.085, 1.3, .735)];
+  ring.forEach((q, i) => { const e = ring[(i + 1) % 4]; face([q, e, tip, tip], c, vec(q.x + e.x, q.y + e.y - 2.6, .12)); });
+});
+/** Hood, corbels and a keystone with a gold seed for one arch of the kit. */
+export function archTrim(batch, matrix, { moss = .5, key = true, tint, kind } = {}) {
+  batch.kit(hood(), matrix, { moss, tint, kind });
+  if (key) { batch.kit(keystone(), matrix, { moss: moss * .5, tint, kind }); batch.kit(inlay(), matrix); }
+}
+/** A run of small teeth under a ledge, one unit long, facing +z. */
+const teeth = () => trim("teeth", "stone", face => { for (let i = 0; i < 9; i++) { const x = (i + .5) / 9 - .5; boss(face, i % 2 ? PALE : CARVED, x - .034, x + .034, -1, 0, 0, 1, .012, 0, true); } });
+export const dentils = (batch, matrix, o) => batch.kit(teeth(), matrix, o);
+
 /** Round paving in rings. */
 export function rotunda(batch, s, { look = "stone", moss = .7, seed = 1, depth = .5, slab } = {}) {
   const L = LOOKS[look], r = random(seed), size = slab ?? L.slab, rings = max(1, round(s.r / size)), step = s.r / rings;
@@ -201,7 +247,7 @@ export function rotunda(batch, s, { look = "stone", moss = .7, seed = 1, depth =
   }
 }
 function wedge(batch, s, r0, r1, a0, a1, y, h, T, kind, moss, r, seg) {
-  const c = batch.chunk(s.z), base = c.pos.length / 3, shade = 1 + r(-.08, .07), seed = floor(r() * 255), b = .06, tilt = r(-.012, .012);
+  const c = batch.chunk(s.x, s.z), base = c.pos.length / 3, shade = 1 + r(-.08, .07), seed = floor(r() * 255), b = .06, tilt = r(-.012, .012);
   const put = (rad, a, yy, nr, ny, k) => {
     const l = sqrt(nr * nr + ny * ny);
     c.pos.push(s.x + sin(a) * rad, yy + (yy > y - .1 ? tilt * (a - a0) * rad : 0), s.z + cos(a) * rad); c.nor.push(sin(a) * nr / l, ny / l, cos(a) * nr / l);

@@ -1,254 +1,185 @@
-// The model viewer keeps the original hierarchy. In play each piece is rigidly
-// attached to one joint, so the whole sprite takes one colour and one depth draw.
+// Folds a chapter into a handful of draws. All stone is one multi-draw, and so
+// are all leaves and all lamps. Falling water is one mesh and the two sprites,
+// with their cloth, are another. Every multi-draw picks its own pieces for each
+// camera and for the sun, so a split view costs one draw per kind and per eye.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { dress } from "./shaders.js";
+import { cascade, coat } from "./shaders.js";
 
-export function bindSprite(rig, U) {
-  const joints = [], pieces = [], { materials, hero } = rig;
-  rig.root.traverse(o => {
-    if (!o.isMesh) return;
-    const g = o.geometry, n = g.attributes.position.count, id = joints.length;
-    const indices = new Uint16Array(n * 4), weights = new Uint8Array(n * 4);
-    const surface = new THREE.Float32BufferAttribute(new Float32Array(n * 4), 4);
-    const m = o.material;
-    for (let i = 0; i < n; i++) {
-      indices[4 * i] = id;
-      weights[4 * i] = 1;
-      surface.setXYZW(i, m.roughness, m.metalness, +(m === materials.skin), +(m === materials.glow));
+const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), eye = new THREE.Vector3(), glow = new THREE.Vector4();
+
+/**
+ * Pieces: { geometry, source?, reach?, near?, cast?, lamp? }. A source is the
+ * object a piece rides on: its place and visibility are read once per frame.
+ * reach is how far off the piece still shows, near(camera) any other rule.
+ */
+class Gathered extends THREE.BatchedMesh {
+  constructor(name, material, pieces) {
+    const shapes = new Set(pieces.map(p => p.geometry));
+    let vertices = 0, indices = 0;
+    for (const g of shapes) { vertices += g.attributes.position.count; indices += g.index.count; }
+    super(pieces.length, vertices, indices, material);
+    this.name = name;
+    this.frustumCulled = this.perObjectFrustumCulled = this.sortObjects = this.matrixAutoUpdate = false;
+    this.receiveShadow = true;
+    const ids = new Map();
+    for (const g of shapes) { if (!g.boundingSphere) g.computeBoundingSphere(); ids.set(g, this.addGeometry(g)); }
+    this.pieces = pieces.map(p => {
+      const ball = p.geometry.boundingSphere, id = this.addInstance(ids.get(p.geometry));
+      if (p.lamp) this.setColorAt(id, glow.set(1, 1, 1, 0));
+      return { ...p, id, ball, bound: ball.clone(), place: new THREE.Matrix4(), on: true, geometry: null };
+    });
+    this.moving = this.pieces.filter(p => p.source);
+    for (const g of shapes) g.dispose();
+  }
+  /** Once per frame, after the world matrices are up to date. */
+  follow() {
+    for (const p of this.moving) {
+      p.on = true;
+      for (let o = p.source; p.on && o; o = o.parent) p.on = o.visible;
+      if (!p.on) continue;
+      const m = p.source.matrixWorld;
+      if (!p.place.equals(m)) { p.place.copy(m); p.bound.copy(p.ball).applyMatrix4(m); this.setMatrixAt(p.id, m); }
+      if (p.lamp) { // colour, and heat packed into the alpha: idle in thousands, power below
+        const { color: c, idle, power } = p.source;
+        this.setColorAt(p.id, glow.set(c.r, c.g, c.b, Math.round(idle * 1000) + Math.min(.999, power / 8)));
+      }
     }
-    g.setAttribute("skinIndex", new THREE.BufferAttribute(indices, 4));
-    g.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
-    g.setAttribute("surface", surface);
-    joints.push(o); pieces.push(g);
+  }
+  pick(camera, sun) {
+    frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    for (const p of this.pieces) {
+      const { center, radius } = p.bound;
+      this.setVisibleAt(p.id, p.on && (sun ? p.cast === true : (!p.near || p.near(eye)) && (!p.reach || eye.distanceToSquared(center) < (p.reach + radius) ** 2)) && frustum.intersectsSphere(p.bound));
+    }
+  }
+  onBeforeRender(renderer, scene, camera, geometry, material) { this.pick(camera, false); super.onBeforeRender(renderer, scene, camera, geometry, material); }
+  onBeforeShadow(renderer, object, camera, sun, geometry, material) { this.pick(sun, true); super.onBeforeShadow(renderer, object, camera, sun, geometry, material); }
+}
+
+export function gather(root, name, material, pieces) {
+  const m = new Gathered(name, material, pieces);
+  root.add(m);
+  return m;
+}
+
+/** BatchedMesh cannot flip its winding for a mirrored piece, so flip it here. */
+function unmirror(o) {
+  if (o.matrixWorld.determinant() >= 0) return;
+  const a = o.geometry.index.array;
+  for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; }
+}
+
+/** Fixed masonry in slices, then every loose mesh made of stone, near to far. */
+export function stonework(root, stone, slices) {
+  const pieces = [];
+  for (const { group, ...rule } of slices) for (const m of group.children) {
+    const { depth } = m.userData, near = rule.far && (e => depth <= e.z + 6 && depth >= e.z - rule.far(e));
+    pieces.push({ geometry: m.geometry, near, cast: rule.cast, depth: rule.last ? -1e4 : depth });
+  }
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || o.material !== stone) return;
+    let giant = o;
+    while (giant && giant.name !== "Guardian") giant = giant.parent;
+    unmirror(o); o.material = null; o.layers.disableAll(); // only a place from now on
+    pieces.push({ geometry: o.geometry, source: o, reach: giant ? 160 : 40, cast: Boolean(giant), depth: o.matrixWorld.elements[14] });
+  });
+  const m = gather(root, "Stone", stone, pieces.sort((a, b) => b.depth - a.depth));
+  m.castShadow = true;
+  m.renderOrder = 1; // after leaves and sprites, so what they hide is never shaded
+  return m;
+}
+
+/** Crystals, lamps, flames and eyes, each with its own colour and heat. */
+export function lanterns(root, material) {
+  const pieces = [];
+  root.traverse(o => {
+    if (!o.isLamp) return;
+    for (const name of ["tint", "aux"]) o.geometry.deleteAttribute(name);
+    pieces.push({ geometry: o.geometry, source: o, reach: o.name.startsWith("guardian") ? 160 : 40, lamp: true });
+  });
+  if (!pieces.length) return null;
+  root.updateMatrixWorld(true);
+  const m = gather(root, "Lamps", material, pieces);
+  m.receiveShadow = false;
+  return m;
+}
+
+/** What is left on its own: water, seals, glass. Out of sight, out of the frame. */
+export function nearby(root, cameraPasses) {
+  const list = [], bound = new THREE.Sphere();
+  root.traverse(o => {
+    const u = o.material?.uniforms;
+    if (o.isMesh && (u?.uFill || u?.uGrow || u?.uShore || o.userData.near)) { o.geometry.computeBoundingSphere(); list.push(o); }
+  });
+  cameraPasses.push(camera => {
+    for (const o of list) {
+      bound.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+      if (camera.position.distanceTo(bound.center) < 36 + bound.radius) o.layers.enable(0); else o.layers.disableAll();
+    }
+  });
+}
+
+/**
+ * A strip of running water, uv.y along the flow. Its look sits in the vertices,
+ * so all of them share one draw. Valve 0 is always open, the others follow
+ * uValve and let the flood out.
+ */
+export function stream(geometry, { speed = 1.5, scale = [6, 2], solid = 0, tint = "#8fd6de", valve = 0 }) {
+  const n = geometry.attributes.position.count, flow = new Float32Array(n * 4), dye = new Float32Array(n * 4), c = new THREE.Color(tint);
+  for (let i = 0; i < n; i++) { flow.set([...scale, speed, solid], i * 4); dye.set([c.r, c.g, c.b, valve], i * 4); }
+  geometry.setAttribute("flow", new THREE.BufferAttribute(flow, 4)); geometry.setAttribute("dye", new THREE.BufferAttribute(dye, 4));
+  return geometry;
+}
+export function waterfalls(root, U, streams, valves) {
+  if (!streams.length) return;
+  const m = new THREE.Mesh(mergeGeometries(streams), cascade(U));
+  m.material.uniforms.uValve.value = valves;
+  m.name = "Running water"; m.renderOrder = 3; m.frustumCulled = false;
+  for (const g of streams) g.dispose();
+  root.add(m);
+}
+
+/**
+ * Pip, Lumi and their cloth as one skinned mesh. The model viewer keeps the
+ * original hierarchy. In play each part is rigidly attached to one joint, and
+ * the cloth hangs from a joint that never moves, in world space.
+ * silks: [{ hero, geometry }] with positions their springs will write.
+ */
+export function bindSprites(rigs, silks, U) {
+  const joints = [], pieces = [], starts = [];
+  const add = (g, joint, hero, rough, metal, skin, lamp, silk) => {
+    const n = g.attributes.position.count, id = joints.push(joint) - 1;
+    const fill = (Type, values, normalized) => { const a = new Type(n * 4); for (let i = 0; i < n; i++) a.set(values, i * 4); return new THREE.BufferAttribute(a, 4, normalized); };
+    g.setAttribute("skinIndex", fill(Uint16Array, [id, 0, 0, 0])); g.setAttribute("skinWeight", fill(Uint8Array, [1, 0, 0, 0]));
+    g.setAttribute("surface", fill(Uint8Array, [rough * 255, metal * 255, skin * 255, lamp * 255], true)); g.setAttribute("part", fill(Uint8Array, [hero, silk, 0, 0]));
+    pieces.push(g);
+  };
+  for (const { root, materials, hero } of rigs) root.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material;
+    add(o.geometry, o, hero, m.roughness, m.metalness, +(m === materials.skin), +(m === materials.glow), 0);
     o.visible = false;
   });
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  dress(mat, U, hero ? "#a5fff0" : "#ffd08a", .85);
-  const dressShader = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => "mosslight-rig";
-  mat.onBeforeCompile = shader => {
-    dressShader(shader);
-    shader.uniforms.skinLight = { value: materials.skin.emissive };
-    shader.uniforms.lampLight = { value: materials.glow.emissive };
-    shader.vertexShader = "attribute vec4 surface; varying vec4 vSurface;\n" + shader.vertexShader
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;");
-    shader.fragmentShader = "varying vec4 vSurface; uniform vec3 skinLight, lampLight;\n" + shader.fragmentShader
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurface.x;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurface.y;")
-      .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += skinLight * vSurface.z + lampLight * vSurface.w;");
-  };
-  const mesh = new THREE.SkinnedMesh(mergeGeometries(pieces), mat);
+  const still = new THREE.Object3D();
+  let at = pieces.reduce((n, g) => n + g.attributes.position.count, 0);
+  const first = at;
+  for (const { hero, geometry } of silks) { starts.push(at); at += geometry.attributes.position.count; add(geometry, still, hero, .6, 0, 0, 0, 1); }
+
+  const skin = rigs.map(r => r.materials.skin.emissive), lamp = rigs.map(r => r.materials.glow.emissive), base = [skin, lamp].map(list => list.map(c => c.clone()));
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(pieces), coat(U, { skin, lamp }));
   // Input vertices are already in joint space. The transforms of hidden
   // source nodes still follow the actor, including its squash and stretch.
   mesh.bind(new THREE.Skeleton(joints, joints.map(() => new THREE.Matrix4())), new THREE.Matrix4());
-  mesh.frustumCulled = false;
-  mesh.castShadow = mesh.receiveShadow = true;
-  mesh.name = rig.id + " skin";
-  const lamp = materials.glow.emissive.clone(), skin = materials.skin.emissive.clone();
-  mesh.onBeforeRender = () => {
-    materials.glow.emissive.copy(lamp).multiplyScalar(materials.glow.emissiveIntensity);
-    materials.skin.emissive.copy(skin).multiplyScalar(materials.skin.emissiveIntensity);
-  };
-  return mesh;
-}
-
-// Merge consecutive depth slices. Each eye can select a contiguous range of
-// indices without rewriting or uploading the static vertex buffers.
-export function landscape(root, group, cameraPasses, shadow = false, aqueduct = false) {
-  const slices = group.children.sort((a, b) => b.userData.depth - a.userData.depth);
-  if (!slices.length) return;
-  const geometry = mergeGeometries(slices.map(m => m.geometry));
-  const m = new THREE.Mesh(geometry, slices[0].material);
-  m.name = shadow ? "Arches and columns" : "Landscape";
-  m.receiveShadow = true; m.castShadow = shadow; m.frustumCulled = false;
-  root.add(m);
-  let offset = 0;
-  const spans = slices.map(piece => {
-    const start = offset;
-    offset += piece.geometry.index.count;
-    piece.geometry.dispose();
-    return { start, end: offset, z: piece.userData.depth };
+  mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.name = "Sprites";
+  mesh.onBeforeRender = () => rigs.forEach(({ materials: m }, i) => {
+    skin[i].copy(base[0][i]).multiplyScalar(m.skin.emissiveIntensity); lamp[i].copy(base[1][i]).multiplyScalar(m.glow.emissiveIntensity);
   });
-  cameraPasses.push(camera => {
-    const z = camera.position.z;
-    // Show the landing across the long, open barge run from its launch.
-    const far = shadow ? 54 : aqueduct && z < -38 ? 76 : 46;
-    let start = offset, end = 0;
-    for (const slice of spans) {
-      if (slice.z > z + 6 || slice.z < z - far) continue;
-      start = Math.min(start, slice.start);
-      end = slice.end;
-    }
-    geometry.setDrawRange(start, Math.max(0, end - start));
-    m.visible = end > start;
-  });
-}
-
-// Compact the visible instances for each eye. Only the prefix is uploaded.
-export function scatter(root, cameraPasses, name, geo, mat, list, distance) {
-  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-  mesh.name = name; mesh.frustumCulled = false; mesh.receiveShadow = true;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  if (list[0][1]) {
-    mesh.setColorAt(0, list[0][1]);
-    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  }
-  geo.computeBoundingSphere();
-  for (const item of list) {
-    const bound = geo.boundingSphere.clone().applyMatrix4(item[0]);
-    bound.radius += .45;
-    item.push(bound);
-  }
-  root.add(mesh);
-  cameraPasses.push((camera, frustum) => {
-    let count = 0;
-    for (const [matrix, color, sphere] of list) {
-      if (camera.position.distanceToSquared(sphere.center) > distance * distance || !frustum.intersectsSphere(sphere)) continue;
-      mesh.setMatrixAt(count, matrix);
-      if (color) mesh.setColorAt(count, color);
-      count++;
-    }
-    mesh.visible = count > 0; mesh.count = count;
-    if (!count) return;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, count * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) {
-      mesh.instanceColor.clearUpdateRanges();
-      mesh.instanceColor.addUpdateRange(0, count * 3);
-      mesh.instanceColor.needsUpdate = true;
-    }
-  });
-}
-
-// One multi-draw for independent moving pieces, retaining per-piece frustum
-// culling. Three also supplies a normal draw fallback without WEBGL_multi_draw.
-export function machinery(root, stone, cameraPasses) {
-  const moving = [], giant = [];
-  root.updateMatrixWorld(true);
-  root.traverse(o => {
-    if (!o.isMesh || o.isBatchedMesh) return;
-    if (o.material !== stone || o.isInstancedMesh || o.userData.growing || o.name) {
-      o.castShadow = o.name === "Arches and columns";
-      return;
-    }
-    let parent = o;
-    while (parent && parent.name !== "Guardian") parent = parent.parent;
-    (parent ? giant : moving).push(o);
-  });
-  for (const parts of [moving, giant]) {
-    if (!parts.length) continue;
-    const shadow = parts === giant;
-    const mesh = new THREE.BatchedMesh(parts.length,
-      parts.reduce((n, o) => n + o.geometry.attributes.position.count, 0),
-      parts.reduce((n, o) => n + o.geometry.index.count, 0), stone);
-    mesh.name = shadow ? "Guardian stone" : "Mechanisms";
-    mesh.frustumCulled = false;
-    mesh.castShadow = shadow; mesh.receiveShadow = true;
-    const items = parts.map(o => {
-      if (o.matrixWorld.determinant() < 0) {
-        // The right moon door is mirrored. BatchedMesh cannot flip its winding.
-        const a = o.geometry.index.array;
-        for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; }
-      }
-      const id = mesh.addInstance(mesh.addGeometry(o.geometry));
-      const sphere = o.geometry.boundingSphere;
-      o.visible = false;
-      return { id, o, sphere };
-    });
-    root.add(mesh);
-    const bound = new THREE.Sphere();
-    cameraPasses.push(camera => {
-      let any = false;
-      for (const { id, o, sphere } of items) {
-        bound.copy(sphere).applyMatrix4(o.matrixWorld);
-        let show = camera.position.distanceTo(bound.center) < (shadow ? 160 : 40) + bound.radius;
-        for (let p = o.parent; show && p !== root; p = p.parent) show = p.visible;
-        mesh.setVisibleAt(id, show);
-        if (show) { mesh.setMatrixAt(id, o.matrixWorld); any = true; }
-      }
-      mesh.visible = any;
-    });
-  }
-}
-
-// Identical crystals share geometry, with independent heat and colour.
-export function lanterns(root, cameraPasses) {
-  const sets = new Map(), nearby = [];
-  root.traverse(o => {
-    if (o.userData.lamp) {
-      const name = o.userData.lamp.replace(/guardian_eye[LR]/, "guardian_eye");
-      if (!sets.has(name)) sets.set(name, []);
-      sets.get(name).push(o);
-    } else if (o.isMesh && (o.material.uniforms?.uFill || o.material.uniforms?.uGrow ||
-      o.material.uniforms?.uShore || o.userData.growing || o.name.startsWith("lantern") ||
-      (o.isInstancedMesh && !o.name))) nearby.push(o);
-  });
-  const bound = new THREE.Sphere();
-  for (const [name, parts] of sets) {
-    if (parts.length === 1) {
-      if (!name.startsWith("guardian")) nearby.push(parts[0]);
-      continue;
-    }
-    const first = parts[0], g = first.geometry, mesh = new THREE.InstancedMesh(g, first.material, parts.length);
-    mesh.name = name; mesh.frustumCulled = false;
-    const heat = new THREE.InstancedBufferAttribute(new Float32Array(parts.length * 2), 2);
-    g.setAttribute("heat", heat);
-    for (const p of parts) p.visible = false;
-    root.add(mesh);
-    cameraPasses.push((camera, frustum) => {
-      let count = 0;
-      for (const p of parts) {
-        bound.copy(g.boundingSphere).applyMatrix4(p.matrixWorld);
-        if ((!name.startsWith("guardian") && camera.position.distanceToSquared(bound.center) > 40 ** 2) || !frustum.intersectsSphere(bound)) continue;
-        let show = true;
-        for (let parent = p.parent; show && parent !== root; parent = parent.parent) show = parent.visible;
-        if (!show) continue;
-        const u = p.material.uniforms;
-        mesh.setMatrixAt(count, p.matrixWorld); mesh.setColorAt(count, u.uColor.value);
-        heat.setXY(count, u.uIdle.value, u.uPower.value); count++;
-      }
-      mesh.visible = count > 0; mesh.count = count;
-      if (count) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = heat.needsUpdate = true;
-    });
-    mesh.setColorAt(0, first.material.uniforms.uColor.value);
-  }
-  for (const o of nearby) if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-  cameraPasses.push(camera => {
-    for (const o of nearby) {
-      bound.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
-      o.layers.mask = camera.position.distanceTo(bound.center) < 36 + bound.radius ? 1 : 0;
-    }
-  });
-}
-
-// Static falls differ in length and speed. Bake those into vertices and keep
-// only the independently opening sluice and tide lift on their own uniforms.
-export function waterfalls(root) {
-  const groups = new Map();
-  for (const m of root.children) {
-    const u = m.material?.uniforms;
-    if (!u?.uSolid || u.uAmount.value !== 1 || u.uSpeed.value < 0) continue;
-    const key = u.uTint.value.getHex() + "/" + u.uSpeed.value + "/" + u.uSolid.value;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(m);
-  }
-  for (const list of groups.values()) {
-    if (list.length < 2) continue;
-    const geometries = list.map(o => {
-      const geo = o.geometry, scale = o.material.uniforms.uScale.value;
-      o.updateMatrix(); geo.applyMatrix4(o.matrix);
-      const attr = new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2);
-      for (let i = 0; i < attr.count; i++) attr.setXY(i, scale.x, scale.y);
-      geo.setAttribute("waterScale", attr);
-      root.remove(o);
-      return geo;
-    });
-    const m = new THREE.Mesh(mergeGeometries(geometries), list[0].material);
-    m.material.defines = { MERGED_FALL: 1 };
-    m.renderOrder = list[0].renderOrder; root.add(m);
-    for (const g of geometries) g.dispose();
-    for (let i = 1; i < list.length; i++) list[i].material.dispose();
-  }
+  const { position, normal } = mesh.geometry.attributes;
+  for (const a of [position, normal]) a.setUsage(THREE.DynamicDrawUsage);
+  return { mesh, starts, position, normal,
+    /** Sends only the cloth. The bodies never change. */
+    flush() { for (const a of [position, normal]) { a.clearUpdateRanges(); a.addUpdateRange(first * 3, (at - first) * 3); a.needsUpdate = true; } } };
 }

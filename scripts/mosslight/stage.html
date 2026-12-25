@@ -91,6 +91,41 @@ qa.measure = async (frames, batch) => {
   times.sort((a, b) => a - b);
   return { samples, frames, calls, triangles, batchMs, median: +times[frames >> 1].toFixed(2), worst: +worst.toFixed(2), submit: +submit.toFixed(2), gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
 };
+// Consecutive live frames at the browser's own pace, with the arcade's adaptive
+// resolution and one GPU timer query around each stage draw. Run Chromium with
+// its frame limiter off. `drive` holds both inputs, null lets the bots play.
+qa.live = async ({ frames = 180, warm = 120, drive = null, adapt = true } = {}) => {
+  const gl = stage.renderer.getContext(), timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  const canvas = stage.renderer.domElement, info = stage.renderer.info, rows = [], open = [], two = q.get("mode") !== "solo", last = [{}, {}];
+  let then = await new Promise(requestAnimationFrame), left = 0, disjoint = 0;
+  const collect = () => {
+    if (timer && gl.getParameter(timer.GPU_DISJOINT_EXT)) disjoint++;
+    while (open.length && gl.getQueryParameter(open[0].query, gl.QUERY_RESULT_AVAILABLE)) { const o = open.shift(); o.row.gpu = gl.getQueryParameter(o.query, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(o.query); }
+  };
+  for (let i = 0; i < warm + frames && !qa.end; i++) {
+    const now = await new Promise(requestAnimationFrame), dt = Math.min(.1, (now - then) / 1000), row = { ms: now - then };
+    then = now; left += dt;
+    const start = performance.now();
+    for (; left >= 1 / 60; left -= 1 / 60) {
+      const ins = [0, 1].map(k => { const b = { ...still, ...(drive?.[k] ?? game.botPolicy(k)) }; b.pressed = b.action && !last[k].action; b.altPressed = b.alt && !last[k].alt; last[k] = b; return b; });
+      game.update(1 / 60, ins[0], two ? ins[1] : undefined);
+    }
+    game.render(dt, "play", left * 60);
+    if (adapt) stage.adapt(dt);
+    const query = timer && gl.createQuery();
+    if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+    stage.draw();
+    if (query) { gl.endQuery(timer.TIME_ELAPSED_EXT); open.push({ query, row }); }
+    row.script = performance.now() - start; row.calls = info.render.calls; row.triangles = info.render.triangles; row.area = canvas.width * canvas.height; row.size = canvas.width + "x" + canvas.height; row.split = game.inspect().split;
+    if (i >= warm) rows.push(row);
+    collect();
+  }
+  for (let i = 0; open.length && i < 200; i++) { await new Promise(requestAnimationFrame); collect(); }
+  const at = (key, k) => { const v = rows.map(r => r[key]).filter(Number.isFinite).sort((a, b) => a - b); return v.length ? +v[Math.min(v.length - 1, Math.floor(v.length * k))].toFixed(2) : null; };
+  const error = gl.getError(); if (error) qa.errors.push("WebGL error " + error);
+  rows.sort((a, b) => a.area - b.area);
+  return { buffer: rows[rows.length >> 1].size, smallest: rows[0].size, calls: [at("calls", .5), at("calls", 1)], triangles: at("triangles", 1), gpu: [at("gpu", .5), at("gpu", .95)], frame: [at("ms", .5), at("ms", .95), at("ms", 1)], script: [at("script", .5), at("script", .95)], split: Math.min(...rows.map(r => r.split)), disjoint, frames: rows.length, timed: rows.filter(r => r.gpu !== undefined).length };
+};
 qa.remake = () => { game.dispose(); stage.clear(); game = qa.game = make(); stage.resize(); game.render(1 / 60, "ready"); stage.draw(); return qa.info(); };
 if (!pack.ready && !q.has("bare")) qa.errors.push("The painted art did not load");
 qa.stage = stage; qa.ready = true;

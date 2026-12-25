@@ -1,63 +1,60 @@
 // Gives the two sprites their weight: springs for squash and ears, a stride
 // tied to ground speed, cloth that trails, and small glances at each other.
 import * as THREE from "three";
-import { contact, dress } from "./shaders.js";
-import { bindSprite } from "./batches.js";
+import { contact } from "./shaders.js";
+import { bindSprites } from "./batches.js";
 import { createSprite } from "./sprites.js";
 import { MOON, PEARL, SUN } from "./effects.js";
 
 const { sin, cos, min, max, abs, sqrt, PI } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v)), turn = (a, b) => { const d = (b - a) % (PI * 2); return d > PI ? d - PI * 2 : d < -PI ? d + PI * 2 : d; };
 
-/** A strip of cloth hung from a moving point. Fixed step, so any frame rate looks alike. */
-function cloth(root, material, hero) {
-  const n = hero ? 9 : 10, width = hero ? .1 : .19, wave = hero ? 1.6 : 1;
-  const seg = (hero ? .95 : 1.15) / (n - 1), geo = new THREE.BufferGeometry();
-  const count = hero ? 2 : 1, buffer = () => new THREE.BufferAttribute(new Float32Array(count * n * 6), 3).setUsage(THREE.DynamicDrawUsage);
-  const pos = buffer(), nor = buffer(), col = [], idx = [];
+/** The shape of one strip of cloth, `n` pairs of points long. */
+function silk(hero) {
+  const n = hero ? 9 : 10, geo = new THREE.BufferGeometry(), col = [], idx = [], blank = () => new THREE.Float32BufferAttribute(new Float32Array(n * 6), 3);
   const a = new THREE.Color(hero ? "#a8fff0" : "#ff9a26"), b = new THREE.Color(hero ? "#18c4ac" : "#ff3d14"), c = new THREE.Color();
-  for (let strip = 0; strip < count; strip++) for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n; i++) {
     c.copy(a).lerp(b, i / (n - 1)); col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-    const j = (strip * n + i) * 2;
+    const j = i * 2;
     if (i) idx.push(j - 2, j - 1, j, j - 1, j + 1, j);
   }
-  geo.setAttribute("position", pos); geo.setAttribute("normal", nor); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
-  const mesh = new THREE.Mesh(geo, material); mesh.frustumCulled = false; root.add(mesh);
-  // Lumi's two ribbons have independent springs but share a vertex buffer.
-  return Array.from({ length: count }, (_, strip) => {
-    const offset = strip * n * 2, p = Array.from({ length: n }, () => new THREE.Vector3()), old = p.map(v => v.clone());
-    const d = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), t = new THREE.Vector3();
-    let acc = 0, fresh = true;
-    return {
-      mesh, side: hero ? strip * 2 - 1 : 0, reset() { acc = 0; fresh = true; },
-      update(dt, anchor, back, floor, time, lift) {
-        if (fresh || p[0].distanceTo(anchor) > 3) { fresh = false; p.forEach((v, i) => { v.copy(anchor).addScaledVector(back, i * seg); v.y -= i * seg * .3; old[i].copy(v); }); }
-        acc = min(.05, acc + dt);
-        while (acc >= 1 / 120) {
-          acc -= 1 / 120;
-          for (let i = 1; i < n; i++) {
-            const v = p[i], o = old[i], k = i / n;
-            t.copy(v); v.addScaledVector(d.subVectors(v, o), .966); o.copy(t);
-            v.y -= (7.5 - lift * 7) / 14400; v.addScaledVector(back, .00062 * (1 - k * .4));
-            v.x += sin(time * 5.2 + i * .9) * .00051 * wave; v.y += cos(time * 4.4 + i * 1.1) * .00045 * wave;
-          }
-          for (let q = 0; q < 3; q++) {
-            p[0].copy(anchor);
-            for (let i = 1; i < n; i++) { d.subVectors(p[i], p[i - 1]); const l = d.length() || 1; p[i].addScaledVector(d, (seg - l) / l * (i === 1 ? 1 : .6)); if (i > 1) p[i - 1].addScaledVector(d, -(seg - l) / l * .3); if (p[i].y < floor + .05) p[i].y = floor + .05; }
-          }
+  geo.setAttribute("position", blank()); geo.setAttribute("normal", blank()); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+  return { hero, geometry: geo };
+}
+/** Hangs a strip from a moving point. Fixed step, so any frame rate looks alike. */
+function cloth({ position: pos, normal: nor }, offset, hero, side) {
+  const n = hero ? 9 : 10, width = hero ? .1 : .19, wave = hero ? 1.6 : 1, seg = (hero ? .95 : 1.15) / (n - 1);
+  const p = Array.from({ length: n }, () => new THREE.Vector3()), old = p.map(v => v.clone());
+  const d = new THREE.Vector3(), across = new THREE.Vector3(), up = new THREE.Vector3(), t = new THREE.Vector3();
+  let acc = 0, fresh = true;
+  return {
+    side, reset() { acc = 0; fresh = true; },
+    update(dt, anchor, back, floor, time, lift, show) {
+      if (fresh || p[0].distanceTo(anchor) > 3) { fresh = false; p.forEach((v, i) => { v.copy(anchor).addScaledVector(back, i * seg); v.y -= i * seg * .3; old[i].copy(v); }); }
+      acc = min(.05, acc + dt);
+      while (acc >= 1 / 120) {
+        acc -= 1 / 120;
+        for (let i = 1; i < n; i++) {
+          const v = p[i], o = old[i], k = i / n;
+          t.copy(v); v.addScaledVector(d.subVectors(v, o), .966); o.copy(t);
+          v.y -= (7.5 - lift * 7) / 14400; v.addScaledVector(back, .00062 * (1 - k * .4));
+          v.x += sin(time * 5.2 + i * .9) * .00051 * wave; v.y += cos(time * 4.4 + i * 1.1) * .00045 * wave;
         }
-        p[0].copy(anchor);
-        for (let i = 0; i < n; i++) {
-          d.subVectors(p[min(n - 1, i + 1)], p[max(0, i - 1)]).normalize(); up.set(0, 1, 0); side.crossVectors(d, up); if (side.lengthSq() < .01) side.set(1, 0, 0); side.normalize(); up.crossVectors(side, d).normalize();
-          const k = i / (n - 1), w = width * (k < .85 ? .72 + .32 * k : 1 - .55 * ((k - .85) / .15) ** 2) / 2;
-          t.copy(up).multiplyScalar(.8).addScaledVector(side, .6).normalize();
-          pos.setXYZ(offset + i * 2, p[i].x - t.x * w, p[i].y - t.y * w, p[i].z - t.z * w); pos.setXYZ(offset + i * 2 + 1, p[i].x + t.x * w, p[i].y + t.y * w, p[i].z + t.z * w);
-          d.cross(t); nor.setXYZ(offset + i * 2, d.x, d.y, d.z); nor.setXYZ(offset + i * 2 + 1, d.x, d.y, d.z);
+        for (let q = 0; q < 3; q++) {
+          p[0].copy(anchor);
+          for (let i = 1; i < n; i++) { d.subVectors(p[i], p[i - 1]); const l = d.length() || 1; p[i].addScaledVector(d, (seg - l) / l * (i === 1 ? 1 : .6)); if (i > 1) p[i - 1].addScaledVector(d, -(seg - l) / l * .3); if (p[i].y < floor + .05) p[i].y = floor + .05; }
         }
-        pos.needsUpdate = nor.needsUpdate = true;
-      },
-    };
-  });
+      }
+      p[0].copy(anchor);
+      for (let i = 0; i < n; i++) {
+        d.subVectors(p[min(n - 1, i + 1)], p[max(0, i - 1)]).normalize(); up.set(0, 1, 0); across.crossVectors(d, up); if (across.lengthSq() < .01) across.set(1, 0, 0); across.normalize(); up.crossVectors(across, d).normalize();
+        const k = i / (n - 1), w = show * width * (k < .85 ? .72 + .32 * k : 1 - .55 * ((k - .85) / .15) ** 2) / 2;
+        t.copy(up).multiplyScalar(.8).addScaledVector(across, .6).normalize();
+        pos.setXYZ(offset + i * 2, p[i].x - t.x * w, p[i].y - t.y * w, p[i].z - t.z * w); pos.setXYZ(offset + i * 2 + 1, p[i].x + t.x * w, p[i].y + t.y * w, p[i].z + t.z * w);
+        d.cross(t); nor.setXYZ(offset + i * 2, d.x, d.y, d.z); nor.setXYZ(offset + i * 2 + 1, d.x, d.y, d.z);
+      }
+    },
+  };
 }
 const spring = (k, c) => ({ x: 0, v: 0, step(goal, dt) { const n = max(1, Math.ceil(dt * 120)), h = dt / n; for (let i = 0; i < n; i++) { this.v += ((goal - this.x) * k - this.v * c) * h; this.x += this.v * h; } return this.x; } });
 
@@ -66,12 +63,14 @@ export function createActors({ root, U, fx, accent, reducedMotion }) {
   const transform = new THREE.Matrix4(), power = new THREE.InstancedBufferAttribute(new Float32Array(2), 1);
   shadow.geometry.setAttribute("power", power);
   shadow.frustumCulled = false; shadow.renderOrder = 2; root.add(shadow);
-  return [0, 1].map(hero => {
-    const rig = createSprite(hero, accent), { nodes, materials } = rig, id = rig.id, N = name => nodes[id + name], glowColor = hero ? MOON : SUN;
-    const skin = bindSprite(rig, U); root.add(skin);
+  const rigs = [0, 1].map(hero => createSprite(hero, accent)), sprites = bindSprites(rigs, [silk(0), silk(1), silk(1)], U);
+  root.add(sprites.mesh);
+  const strips = sprites.starts.map((at, i) => cloth(sprites, at, +(i > 0), i && i * 2 - 3));
+  return rigs.map((rig, hero) => {
+    const { nodes, materials } = rig, id = rig.id, N = name => nodes[id + name], glowColor = hero ? MOON : SUN;
     const body = new THREE.Group(); body.add(rig.root); root.add(body); body.name = id;
-    const silk = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, side: THREE.DoubleSide, emissive: hero ? "#0a5f58" : "#a02c04", emissiveIntensity: .55 }); dress(silk, U, hero ? "#a5fff0" : "#ffd08a", .12);
-    const cloths = cloth(root, silk, hero);
+    // Lumi has two ribbons, Pip one scarf.
+    const cloths = hero ? strips.slice(1) : strips.slice(0, 1);
     const squash = spring(260, 15), lean = spring(90, 12), earL = spring(120, 7), earR = spring(105, 6.4), tilt = spring(80, 11), bob = spring(140, 12);
     let yaw = PI, phase = 0, gone = 0, blink = 0, stepSide = 0, mood = 0, cheer = 0;
     const anchor = new THREE.Vector3(), back = new THREE.Vector3(), right = new THREE.Vector3();
@@ -93,8 +92,8 @@ export function createActors({ root, U, fx, accent, reducedMotion }) {
         if (h.grounded && speed > 1 && Math.floor(phase / PI) !== stepSide) { stepSide = Math.floor(phase / PI); const s = stepSide % 2 ? 1 : -1; fx.ring(h.x + cos(yaw) * .14 * s, h.y, h.z - sin(yaw) * .14 * s, .5, glowColor, .75, .55); }
         const dance = joy ? abs(sin(time * 5 + hero * 1.2)) : 0, lift = dance * .22 + (reducedMotion ? 0 : sin(time * 1.9 + hero * 2) * .012);
         body.position.set(h.x, h.y + bob.step(h.grounded ? abs(sin(phase)) * .075 * run : 0, dt) + lift, h.z);
-        body.rotation.set(0, yaw, 0); skin.visible = body.visible = show > .03;
-        const fat = 1 / sqrt(1 + q); body.scale.set(fat * show, (1 + q) * show, fat * show);
+        body.rotation.set(0, yaw, 0);
+        const fat = 1 / sqrt(1 + q), full = show > .03 ? show : 0; body.scale.set(fat * full, (1 + q) * full, fat * full);
         rig.root.rotation.set(lean.step(run * .17 * (h.grounded ? 1 : .6) - (h.casting ? .06 : 0) + (h.launched ? -.4 : 0), dt), 0, tilt.step(clamp(-dyaw * .5, -.3, .3) + sin(phase) * .06 * run + (h.dizzy ? sin(time * 18) * .2 : 0), dt));
 
         const cast = h.cast ?? 0, swing = sin(phase) * run, open = air && !h.launched ? (h.gliding ? 1 : .55) : 0;
@@ -127,9 +126,9 @@ export function createActors({ root, U, fx, accent, reducedMotion }) {
           const s = c.side;
           back.set(-sin(yaw), 0, -cos(yaw)); anchor.set(s * .15, .69, hero ? -.17 : -.21);
           anchor.applyMatrix4(rig.root.matrixWorld);
-          c.mesh.visible = show > .3;
-          c.update(dt, anchor, back.addScaledVector(right.set(cos(yaw), 0, -sin(yaw)), s * .25), floor, time, clamp(run * .55 + cast * .5 + open * .4));
+          c.update(dt, anchor, back.addScaledVector(right.set(cos(yaw), 0, -sin(yaw)), s * .25), floor, time, clamp(run * .55 + cast * .5 + open * .4), +(show > .3));
         }
+        sprites.flush();
         const height = max(0, h.y - floor), size = floor > -50 && show > .2 ? 1.35 / (1 + height * .22) : 0;
         shadow.setMatrixAt(hero, transform.makeScale(size, 1, size).setPosition(h.x, floor + .03, h.z));
         power.setX(hero, .72 / (1 + height * .7) * show);

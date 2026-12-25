@@ -8,7 +8,9 @@ import * as game from "./index.js";
 import { kit, KIND } from "./assets.js";
 import { createAudio } from "./audio.js";
 import { chapters } from "./chapters.js";
+import { ivy } from "./foliage.js";
 import { createHud } from "./hud.js";
+import { random } from "./masonry.js";
 import { createMotion } from "./motion.js";
 import { meta } from "./meta.js";
 import { LIMITS, LINK, STEP, createSimulation, modeOf, reflect } from "./sim.js";
@@ -409,7 +411,7 @@ test("the game warms programs, honours reduced motion, rumble and quality, and r
   assert.deepEqual(programs, [scene], "low quality online has no post or split pass");
   run.render(STEP, "ready");
   const uniforms = {};
-  scene.getObjectByName("tuft").material.onBeforeCompile({ uniforms, vertexShader: "", fragmentShader: "" });
+  scene.getObjectByName("Foliage").material.onBeforeCompile({ uniforms, vertexShader: "", fragmentShader: "" });
   assert.equal(uniforms.uWind.value, .3);
   run.update(STEP, { ...GLOW, altPressed: true }, IDLE); run.render(STEP);
   assert.deepEqual(buzz, [], "a remote cast does not vibrate our pad");
@@ -426,6 +428,24 @@ test("the game warms programs, honours reduced motion, rumble and quality, and r
   assert.equal(programs.length, 6, "high quality warms the scene, three post shaders and seam");
   disabled.update(STEP, { ...GLOW, altPressed: true }, IDLE); disabled.render(STEP);
   disabled.dispose();
+});
+
+test("every chapter folds into a few draws, and ivy tapers and blooms", () => {
+  for (const stageId of STAGES) {
+    const scene = new THREE.Scene(), renderer = { domElement: {}, shadowMap: { enabled: false, autoUpdate: true }, setRenderTarget() {}, getRenderTarget() { return null; }, setScissorTest() {}, compile() {} };
+    const run = game.createGame({ scene, camera: new THREE.PerspectiveCamera(), renderer, options: { stageId, coopMode: "local2p" } });
+    run.update(STEP, IDLE, IDLE); run.render(STEP);
+    const kinds = {}, count = [];
+    scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints) || !o.material || o.layers.mask === 0) return; count.push(o); if (o.name) kinds[o.name] = (kinds[o.name] ?? 0) + 1; });
+    for (const name of ["Foliage", "Stone", "Lamps", "Sprites", "Running water"]) assert.equal(kinds[name], 1, `${stageId}: ${name} is one draw`);
+    // Two eyes, two shadow draws, four post passes and the seam stay under 45.
+    assert.ok(count.length <= 18, `${stageId}: ${count.length} objects per eye`);
+    run.dispose(); assert.equal(scene.children.length, 0);
+  }
+  const long = ivy(random(4), 3), across = (from, to) => { let w = 0; for (let i = 0; i < long.pos.length; i += 3) if (long.pos[i + 1] <= -from && long.pos[i + 1] > -to) w = Math.max(w, Math.abs(long.pos[i])); return w; };
+  assert.ok(long.pos.every(Number.isFinite)); assert.ok(across(0, .3) > .15, "a leafy knot at the lip");
+  assert.ok(Math.max(...long.ext.filter((_, i) => i % 4 === 0)) === 1, "blossoms glow");
+  assert.deepEqual(ivy(random(4), 3).pos, long.pos, "the same seed grows the same vine");
 });
 
 test("audio follows the Arcade toggle, pause, resume, chapter changes and disposal", async t => {
