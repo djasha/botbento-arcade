@@ -449,8 +449,18 @@
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "0c14ba5",
+      "latestSha": "a410d51",
       "commits": [
+        {
+          "sha": "a410d51",
+          "date": "2026-12-25",
+          "summary": "Apply the live player mix to music and effects in all five co-op games"
+        },
+        {
+          "sha": "2e17447",
+          "date": "2026-12-25",
+          "summary": "Give Bento Kitchen harbor islets, a recipe book and daily Story events"
+        },
         {
           "sha": "0c14ba5",
           "date": "2026-12-25",
@@ -470,24 +480,24 @@
           "sha": "6e9ad3b",
           "date": "2026-12-25",
           "summary": "Fit both chefs’ controller badges inside the shared co-op rail"
-        },
-        {
-          "sha": "375fd27",
-          "date": "2026-12-25",
-          "summary": "Keep online bistros in sync from tick one and feature the expanded kitchen"
-        },
-        {
-          "sha": "e0e5b85",
-          "date": "2026-12-25",
-          "summary": "Grow Bento Kitchen Rush into a saved bistro with story, cozy mode, garden, wings and machines"
         }
       ]
     },
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "96f4e20",
+      "latestSha": "a410d51",
       "commits": [
+        {
+          "sha": "a410d51",
+          "date": "2026-12-25",
+          "summary": "Apply the live player mix to music and effects in all five co-op games"
+        },
+        {
+          "sha": "6f11957",
+          "date": "2026-12-25",
+          "summary": "Add Turbo Bento Kart Grand Prix standings, trophy saves and layered trackside foliage"
+        },
         {
           "sha": "96f4e20",
           "date": "2026-12-25",
@@ -507,24 +517,19 @@
           "sha": "772fbc3",
           "date": "2026-12-25",
           "summary": "Keep the pier surface on every course for wooden ramps"
-        },
-        {
-          "sha": "b3accc1",
-          "date": "2026-12-25",
-          "summary": "Upload track textures and warm the Kart HUD before the first bend"
-        },
-        {
-          "sha": "de2658d",
-          "date": "2026-12-25",
-          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
         }
       ]
     },
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "346b4d1",
+      "latestSha": "a410d51",
       "commits": [
+        {
+          "sha": "a410d51",
+          "date": "2026-12-25",
+          "summary": "Apply the live player mix to music and effects in all five co-op games"
+        },
         {
           "sha": "346b4d1",
           "date": "2026-12-25",
@@ -555,8 +560,13 @@
     "mosslight": {
       "id": "mosslight",
       "updatedAt": "2026-12-25",
-      "latestSha": "d7bcd0c",
+      "latestSha": "a410d51",
       "commits": [
+        {
+          "sha": "a410d51",
+          "date": "2026-12-25",
+          "summary": "Apply the live player mix to music and effects in all five co-op games"
+        },
         {
           "sha": "d7bcd0c",
           "date": "2026-12-25",
@@ -587,8 +597,18 @@
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "72507cd",
+      "latestSha": "a410d51",
       "commits": [
+        {
+          "sha": "a410d51",
+          "date": "2026-12-25",
+          "summary": "Apply the live player mix to music and effects in all five co-op games"
+        },
+        {
+          "sha": "1fb81d8",
+          "date": "2026-12-25",
+          "summary": "Grow Riviera's floral arch, light the couture racks and keep a Lookbook"
+        },
         {
           "sha": "72507cd",
           "date": "2026-12-25",
@@ -608,16 +628,6 @@
           "sha": "134f40e",
           "date": "2026-12-25",
           "summary": "Clear the recipe and hype meters during Starlight announcements on narrow screens"
-        },
-        {
-          "sha": "de2658d",
-          "date": "2026-12-25",
-          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
-        },
-        {
-          "sha": "3a51531",
-          "date": "2026-12-25",
-          "summary": "Optimize Starlight Runway rendering and interpolate two-player shows at display rate"
         }
       ]
     },
