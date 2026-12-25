@@ -26,7 +26,7 @@ export function createDirectorySession({ world, profile, ...options }) {
   let match=makeMatch(), rotating=false;
   match.directoryMode = mode;
   const stride=Math.round(1/(TICK_RATE*TICK));
-  let prediction, phase=0;
+  let prediction, phase=0, resuming=false;
   const input={}, commands = {}, names = new Map();
   let player = 0, seen = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
@@ -147,6 +147,8 @@ export function createDirectorySession({ world, profile, ...options }) {
       for (const r of rows) names.set(r.id, r.name);
     }
     function snapshot(s) {
+      const previousRide=match.byId(player)?.ride;
+      let own=null, spawned=false;
       seen = s.serverTick;
       match.score[0] = s.alphaScore; match.score[1] = s.bravoScore;
       match.seconds = match.time + s.timeLeftSec;
@@ -167,12 +169,13 @@ export function createDirectorySession({ world, profile, ...options }) {
         p.team = match.br ? row.team || row.id : match.rules.teams ? row.team - 1 : row.id;
         p.look = row.operatorId;
         const alive = !!(row.flags & F.alive);
+        if (mine) own=row;
         if (alive && (!p.alive || p.deaths !== row.deaths)) {
           match.spawn(p);
           Object.assign(p, { x: row.x, y: row.y, z: row.z, spawnX:row.x,spawnY:row.y,spawnZ:row.z,yaw: row.yaw, pitch: row.pitch, shield: 0 });
           if (mine) {
-            phase=0;
-            prediction={x:row.x,y:row.y,z:row.z,vy:0,grounded:!match.br || row.y<1};
+            spawned=true;
+            p.fix={x:0,y:0,z:0};
             p.networkMotion=interpolate;
           }
         }
@@ -189,10 +192,24 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (!mine || (!p.reloading && p.firing <= 0)) p.guns[slot].mag = row.ammo;
       }
       match.fleet.sync(s.vehicles);
-      if (prediction) {
-        const mounted=!!match.byId(player)?.ride;
-        if (mounted!==!!prediction.mounted) phase=0;
-        prediction.mounted=mounted;
+      if (own) {
+        const me=match.byId(player);
+        if (me.alive && (spawned || resuming || previousRide!==me.ride)) {
+          // Start a fresh 30 Hz step at the authoritative feet. A stale
+          // substep or a queued slide must never carry over from the seat.
+          phase=0;
+          const {x,y,z}=own, mounted=!!me.ride;
+          const grounded=mounted || Math.abs(y-world.collision.ground(x,y,z,.24,.46))<.05;
+          prediction={x,y,z,vy:0,grounded,mounted,eject:!!me.eject,crouch:!!(own.flags&F.crouch)};
+          link.resetPrediction(prediction);
+          const fix=me.fix;
+          if (!mounted) {
+            fix.x+=me.x-x; fix.y+=me.y-y; fix.z+=me.z-z;
+            Object.assign(me,{x,y,z,vx:0,vy:0,vz:0,speed:0,grounded});
+          }
+          if (mounted || Math.hypot(fix.x,fix.y,fix.z)>6) fix.x=fix.y=fix.z=0;
+        }
+        resuming=false;
       }
       if (link.status.state === "spectating") session.spectate = true;
       if (started && !player && session.spectate && !match.byId(session.id)?.alive) {
@@ -238,6 +255,10 @@ export function createDirectorySession({ world, profile, ...options }) {
         if (me.ride) phase=(phase+1)%stride;
       } else delete commands[player];
       match.step(commands);
+      if (me?.fix) {
+        const k=Math.exp(-TICK*14);
+        me.fix.x*=k; me.fix.y*=k; me.fix.z*=k;
+      }
       // The view match also throws my grenade. The room's own one replaces it.
       for (let i = match.frags.length - 1; i >= 0; i--) if (!match.frags[i].kind && !match.frags[i].glide) match.frags.splice(i, 1);
       glide();
@@ -259,9 +280,16 @@ export function createDirectorySession({ world, profile, ...options }) {
         const p = match.byId(row.id);
         if (!p || !p.remote) continue;
         const rise=row.y-p.y;
-        p.vx = (row.x-p.x)/TICK; p.vz = (row.z-p.z)/TICK;
-        p.speed = Math.min(10, Math.hypot(p.vx,p.vz));
-        p.x = row.x; p.y = row.y; p.z = row.z; p.yaw = row.yaw; p.pitch = row.pitch;
+        // Differentiate server samples, not two renders (which may share
+        // the same clock time or be separated by a whole packet burst).
+        if (!p.alive || row.reset || p.ride) p.vx=p.vy=p.vz=p.speed=p.stride=0;
+        else {
+          p.vx+=(row.vx-p.vx)*.2; p.vz+=(row.vz-p.vz)*.2; p.vy+=(row.vy-p.vy)*.2;
+          p.speed=Math.min(10,Math.hypot(p.vx,p.vz));
+        }
+        // The smoothed hull already pinned its crew to their seats.
+        if (!p.ride) { p.x=row.x; p.y=row.y; p.z=row.z; }
+        if (!p.ride || p.seat) { p.yaw=row.yaw; p.pitch=row.pitch; }
         if (p.alive && p.reloading && (p.reload-=TICK)<=0) {
           p.reloading=false; match.events.push({type:"reload",id:p.id,weapon:p.guns[p.gun].id,phase:"end"});
         }
@@ -297,8 +325,9 @@ export function createDirectorySession({ world, profile, ...options }) {
         // The clock of a room only ever goes back for a new round. In the same round, with
         // the same place, the match stays as it is, even if it has just been decided.
         const next=w.serverTick<seen || match.finished && !w.serverTick || started && w.playerId!==player;
+        phase=0; resuming=started;
         if (next || w.mapId!==world.id || w.mode!==mode) {
-          rotating=started; seen=0; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
+          rotating=started; seen=0; prediction=null; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
           terms=matchTerms(options.rules,mode,modes[mode]);
           match=makeMatch(); match.directoryMode=mode;
         } else match.frags.length=0; // Nobody repeats what burst while the line was down.

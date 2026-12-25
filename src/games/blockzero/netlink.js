@@ -13,11 +13,39 @@ export const retryDelay = (attempt, random = Math.random) => Math.round(RETRY_DE
 const hidden = () => globalThis.document?.visibilityState === "hidden", offline = () => globalThis.navigator?.onLine === false;
 /** How often a line is pinged. Rooms, phone carriers and proxies all hang up on a line nobody uses. */
 export const PING_EVERY = 2000;
+const WARMUP = 350;
 // A room gives up on a silent player after 15 s, so a hidden page has no reason to give up sooner.
 // A check that comes this late was held up by a sleeping device or a busy page, and says nothing about the line.
 const PATIENCE = 15000, LATE = 3000, OUTAGE = 60000, STALL = 1500;
 /** More attempts than usual, for up to a minute, while the browser itself says that there is no network. */
 export const giveUp = (tries, since, now) => tries >= MAX_ATTEMPTS && !(offline() && now - since < OUTAGE);
+
+// The room echoes a uint32. Keep the actual send time separately so even two
+// sockets opened in the same millisecond cannot accept each other's replies.
+export function createRtt(now, status) {
+  let stamp = -1, samples = 0, average = 0;
+  const pending = new Map();
+  return {
+    reset() { pending.clear(); samples = average = status.rttMs = 0; },
+    probe() {
+      const sent = now();
+      stamp = Math.max(stamp + 1, Math.floor(sent));
+      if (pending.size >= 4) pending.delete(pending.keys().next().value);
+      pending.set(stamp >>> 0, sent);
+      return stamp >>> 0;
+    },
+    pong(timestamp) {
+      if (!pending.has(timestamp)) return false;
+      const elapsed = now() - pending.get(timestamp);
+      // A later reply supersedes every older outstanding measurement.
+      for (const key of pending.keys()) { pending.delete(key); if (key === timestamp) break; }
+      if (elapsed < 0 || elapsed >= 60000) return false;
+      average = samples ? average + (elapsed - average) * (samples < 3 ? .65 : .35) : elapsed;
+      samples++; status.rttMs = Math.round(average);
+      return true;
+    },
+  };
+}
 
 /**
  * Keeps one connection honest. ping() goes out every two seconds. dead() is
@@ -25,20 +53,27 @@ export const giveUp = (tries, since, now) => tries >= MAX_ATTEMPTS && !(offline(
  * Call heard() for everything that arrives, wake() when the page comes back.
  */
 export function createPulse({ now, limit, ping, dead }) {
-  let last = now(), beat = last, sent = last;
+  let last = now(), beat = last, sent = last, warmup, pinger;
   const send = () => { sent = now(); ping(); };
-  const pinger = setInterval(send, PING_EVERY), watch = setInterval(() => {
+  const watch = setInterval(() => {
     const at = now(), late = at - beat > LATE; beat = at;
     if (late) { last = at; send(); } else if (at - last > (hidden() ? Math.max(PATIENCE, limit()) : limit())) dead();
   }, 1000);
   return {
+    // Anchor both probes and the regular cadence to admission, even on a
+    // slow handshake or a new round on the same socket.
+    start() {
+      clearTimeout(warmup); clearInterval(pinger);
+      warmup = setTimeout(() => { pinger = setInterval(send, PING_EVERY); send(); }, WARMUP);
+      send();
+    },
     // Browsers hold back the timers of a hidden page for up to a minute, but never its messages.
     heard() { last = now(); if (last - sent > PING_EVERY * 1.5) send(); },
     wake() { last = beat = now(); send(); },
     /** The handshake moved on. */
     renew() { last = beat = now(); },
     get silence() { return now() - last; },
-    stop() { clearInterval(pinger); clearInterval(watch); },
+    stop() { clearTimeout(warmup); clearInterval(pinger); clearInterval(watch); },
   };
 }
 /** Calls wake() when the network or the page comes back. Returns the way to stop that. */
@@ -86,7 +121,7 @@ export function createLineMonitor({ tickMs, stride = 1, status = {} }) {
       tick = next; at = now;
     },
     /** After a pause or a new round the next frame starts a fresh measurement. */
-    restart() { tick = -1; late = 0; },
+    restart() { tick = -1; at = jitter = late = peak = loss = 0; },
   };
 }
 
@@ -101,6 +136,7 @@ export function createLink({ wire, url, access, map, mode, room, enter, voiceMod
   const path = "/v1/fps/" + map + "/" + mode + "/" + room, status = { state: "connecting", connection: "connecting", rttMs: 0, retries: 0, attempt: 0, maxAttempts: MAX_ATTEMPTS, nextRetryMs: 0 }, listeners = new Set();
   let socket = null, resume = "", back = false, welcome = null, ready = false, stopped = false, typing = false, changed = false, pulse = null, retryTimer = 0, since = 0;
   const line = createLineMonitor({ tickMs: 1000 / 120, stride: STRIDE, status });
+  const rtt = createRtt(now, status);
   const state = (name, code) => {
     const tries = status.attempt;
     status.state = name; status.code = code; status.connection = name === "connected" || name === "connecting" ? name : name !== "reconnecting" ? "disconnected" : welcome ? name : "connecting";
@@ -109,7 +145,7 @@ export function createLink({ wire, url, access, map, mode, room, enter, voiceMod
   };
   function notify(name, value) { for (const l of listeners) l[name]?.(value); }
   const send = data => { if (!socket || socket.readyState !== 1) return false; socket.send(data); return true; };
-  const ping = () => send(wire.encodePacket({ type: wire.MSG_C2S_PING, timestamp: Math.floor(now()) >>> 0 }));
+  const ping = () => send(wire.encodePacket({ type: wire.MSG_C2S_PING, timestamp: rtt.probe() }));
   function stop() { ready = false; pulse?.stop(); clearTimeout(retryTimer); retryTimer = 0; }
   /** Nothing happens after this, whoever ended it. */
   function end(name, code) { stopped = true; stop(); unwake(); state(name, code); }
@@ -129,14 +165,15 @@ export function createLink({ wire, url, access, map, mode, room, enter, voiceMod
     const m = wire.decodePacket(data); if (!m) return;
     if (m.type === wire.MSG_S2C_WELCOME) { rotation=null; welcome = m; resume = m.resumeToken; const resumed = back; back = false; ready = true; status.retries = 0; line.restart();
       // A new place after an expired one is on the same side. A held place still has the old kit.
-      if (m.team) enter.team = m.team; if (resumed && changed) send(encodeEnter(enter)); changed = false; onWelcome(m); state("connected"); ping(); notify("onWelcome", m); }
-    else if (m.type === wire.MSG_S2C_PONG) { const rtt = (Math.floor(now()) - m.timestamp) >>> 0; if (rtt < 60000) status.rttMs = status.rttMs ? Math.round(status.rttMs * .6 + rtt * .4) : rtt; onStatus(status); }
+      rtt.reset(); pulse.start();
+      if (m.team) enter.team = m.team; if (resumed && changed) send(encodeEnter(enter)); changed = false; onWelcome(m); state("connected"); notify("onWelcome", m); }
+    else if (m.type === wire.MSG_S2C_PONG) { if (ready && rtt.pong(m.timestamp)) onStatus(status); }
     else if (m.type === wire.MSG_S2C_CHAT) notify("onChat", m); else if (m.type === wire.MSG_S2C_VOICE_STATE) notify("onVoiceState", m); else if (m.type === wire.MSG_S2C_VOICE_SIGNAL) notify("onVoiceSignal", m);
     else if (m.type === wire.MSG_S2C_EVENT && m.event === wire.EVENTS.ROSTER_UPDATE && welcome) { welcome.roster = m.roster; notify("onRoster", m.roster); }
   }
   function lost(code) {
     if (ready || !since) since = now();
-    stop(); if (stopped) return; if (FINAL.has(code)) { end("rejected", code); return; }
+    socket = null; stop(); if (stopped) return; if (FINAL.has(code)) { end("rejected", code); return; }
     // The room answered, but the place is gone: ask for a new one at once.
     if (code === 4001 && resume) { resume = ""; retryTimer = setTimeout(connect, 0); return; }
     if (giveUp(status.retries, since, now())) { end("rejected", code); return; }

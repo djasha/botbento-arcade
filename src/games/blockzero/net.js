@@ -1,9 +1,10 @@
 import { isBattle, defaultCount, readRotation, rotationPacket } from "./rules.js";
 import * as wire from "../../../worker/fps-protocol.js";
-import { FINAL, MAX_ATTEMPTS, createLineMonitor, createPulse, giveUp, onWake, retryDelay } from "./netlink.js";
+import { FINAL, MAX_ATTEMPTS, createLineMonitor, createPulse, createRtt, giveUp, onWake, retryDelay } from "./netlink.js";
 import { FpsRoom, maps, weapons, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
 
 const DT=1000/wire.TICK_RATE, INTERPOLATION=80, HISTORY=16, PENDING=128;
+const MAX_SPEED=42/1000, DISTANT_INTERVAL=6*DT; // metres per ms and ms
 const noop=()=>{};
 const clock=()=>performance.now();
 const localRooms=new Map();
@@ -63,38 +64,69 @@ function localSocket(path,options) {
 
 // Each entity has its own history because distant entities arrive at 5 Hz.
 // The returned array and objects are borrowed until the next sample().
-export function createRemoteBuffer() {
+export function createRemoteBuffer(collision) {
   const tracks=new Map(), result=[];
+  const lagAt=(track,time)=>track.delay-Math.max(0,time-track.nearSince)*.3;
+  let frame=0;
   function push(snapshot,ms,self) {
+    frame++;
     for (const p of snapshot.combatants) {
       if (p.id===self) continue;
       let track=tracks.get(p.id);
       if (!track) {
-        track={samples:Array.from({length:HISTORY},()=>({})),count:0,output:{}};
+        track={samples:Array.from({length:HISTORY},()=>({})),count:0,output:{},frame,delay:0,nearSince:Infinity};
         tracks.set(p.id,track);
       }
       const prev=track.samples[(track.count-1)&(HISTORY-1)];
-      if (track.count && (prev.deaths!==p.deaths || (prev.flags^p.flags)&3 ||
-          (prev.x-p.x)**2+(prev.z-p.z)**2>36)) track.count=0;
+      if (track.count) {
+        const dt=ms-prev.ms, reach=Math.max(6,Math.min(28,dt*MAX_SPEED));
+        if (prev.deaths!==p.deaths || (prev.flags^p.flags)&3 ||
+            (prev.x-p.x)**2+(prev.z-p.z)**2>reach*reach) {
+          track.count=track.delay=0;
+        } else if (frame>track.frame+1) {
+          // Intermediate snapshots without this actor mean interest culling.
+          // Buffer a full distant interval, then ease back to the near clock.
+          track.delay=Math.min(DISTANT_INTERVAL,Math.max(dt,lagAt(track,ms)));
+          track.nearSince=Infinity;
+        } else if (track.nearSince===Infinity) track.nearSince=ms;
+      }
+      track.frame=frame;
       const slot=track.samples[track.count++&(HISTORY-1)];
       Object.assign(slot,p); slot.ms=ms;
     }
   }
   function sample(time,delay=INTERPOLATION) {
-    const at=time-delay;
     let size=0;
     for (const track of tracks.values()) {
       const {samples,count,output}=track;
       let b=samples[(count-1)&(HISTORY-1)], a=b;
+      // Once a partial frame omits a near actor, stop at its last position
+      // instead of coasting forward and reversing on the next full frame.
+      const target=time-Math.max(delay,lagAt(track,time)), held=track.frame<frame && target>b.ms;
+      const at=held?b.ms:target;
       for (let i=count-2;i>=Math.max(count-HISTORY,0);i--) {
         a=samples[i&(HISTORY-1)];
         if (a.ms<=at) break;
         b=a;
       }
-      const duration=b.ms-a.ms;
-      const t=duration>0?Math.max(0,Math.min(at-b.ms,80)+duration)/duration:1;
+      const duration=b.ms-a.ms, dx=b.x-a.x, dy=b.y-a.y, dz=b.z-a.z;
+      // Integrate a quadratic falloff in velocity from 30 to 65 ms. Both
+      // position and speed are continuous at the ends of the coast.
+      const late=at-b.ms, fade=Math.max(0,Math.min(1,(65-late)/35));
+      let extra=late<=30?late:30+35*(1-fade**3)/3;
+      const squared=dx*dx+dy*dy+dz*dz, moving=!held && duration>0 && squared>0 && squared<=(duration*MAX_SPEED)**2;
+      let rate=moving ? 1000/duration*fade*fade : 0;
+      if (extra>0 && !moving) extra=0;
+      if (extra>0 && collision) {
+        const distance=Math.sqrt(squared), limit=distance*extra/duration+.32;
+        const wall=wallDistance(collision,b.x,b.y+.8,b.z,dx/distance,dy/distance,dz/distance,limit);
+        if (wall<limit) { extra=Math.max(0,wall-.32)*duration/distance; rate=0; }
+      }
+      const t=duration>0?Math.max(0,extra+duration)/duration:1;
       Object.assign(output,t<1?a:b);
-      output.x=a.x+(b.x-a.x)*t; output.y=a.y+(b.y-a.y)*t; output.z=a.z+(b.z-a.z)*t;
+      output.x=a.x+dx*t; output.y=a.y+dy*t; output.z=a.z+dz*t;
+      output.vx=dx*rate; output.vy=dy*rate; output.vz=dz*rate;
+      output.reset=count===1;
       const turn=b.yaw-a.yaw;
       output.yaw=a.yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*t;
       output.pitch=a.pitch+(b.pitch-a.pitch)*t;
@@ -165,11 +197,12 @@ export function createFpsNetClient({
   let path="/v1/fps/"+map+"/"+mode+"/"+room, rotation=null;
   if (!wire.validOperator(operatorId)) throw new TypeError("Invalid operator");
   const collision={...maps[map],boxes:maps[map].boxes.slice()}, covers=[];
-  const remotes=createRemoteBuffer(), prediction=createPredictor(collision,manualTicks);
+  const remotes=createRemoteBuffer(collision), prediction=createPredictor(collision,manualTicks);
   const input={seq:0,clientTick:0,moveX:0,moveZ:0,yaw:0,pitch:0,buttons:0,weaponSlot:primary};
   const inputView=new DataView(new ArrayBuffer(wire.INPUT_BYTES)), shotView=new DataView(new ArrayBuffer(wire.SHOT_BYTES));
-  const status={state:"connecting",connection:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0,attempt:0,maxAttempts:MAX_ATTEMPTS,nextRetryMs:0};
+  const status={state:"connecting",connection:"connecting",rttMs:0,received:0,dropped:0,dropRate:0,retries:0,attempt:0,maxAttempts:MAX_ATTEMPTS,nextRetryMs:0};
   const line=createLineMonitor({tickMs:DT,status});
+  const rtt=createRtt(now,status);
   let socket,retryTimer=0,inputTimer,pulse=null,since=0,stopped=false,ready=false;
   let welcome=null,local=null,token="",lastTick=-1,lastTime=0,renderTick=0,lastDeath=-1;
   const listeners=new Set();
@@ -278,7 +311,7 @@ export function createFpsNetClient({
     if (target) onPredictedHit({seq,target:target.id,head});
     return seq;
   }
-  function ping() { if (ready && !(socket.readyState>1)) socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
+  function ping() { if (ready && !(socket.readyState>1)) socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:rtt.probe()})); }
   function receive(data) {
     if (!data?.byteLength) return;
     pulse.heard();
@@ -293,7 +326,7 @@ export function createFpsNetClient({
       clearInterval(inputTimer); status.retries=0; prediction.reset(); remotes.clear();
       rotation=null; mode=msg.mode; spectate=!msg.playerId;
       team=isBattle(mode)?0:msg.team;
-      line.restart();
+      line.restart(); rtt.reset(); pulse.start();
       // The directory knows a managed room by its current map. Any other room
       // keeps the address it was opened with.
       if (/^bz_/.test(room)) path="/v1/fps/"+map+"/"+mode+"/"+room;
@@ -301,7 +334,7 @@ export function createFpsNetClient({
       lastDeath=-1; abilityReadyTick=0;
       input.moveX=input.moveZ=input.buttons=0;
       if (!spectate && !manualTicks) inputTimer=setInterval(()=>transmit(true),DT);
-      state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
+      state("connected"); notify("onWelcome",msg); onWelcome(msg);
       if (waitingBuild) { const build=waitingBuild; waitingBuild=null; loadout(build); }
     } else if (msg.type===wire.MSG_S2C_CHAT) {
       notify("onChat",msg); onChat(msg);
@@ -310,8 +343,7 @@ export function createFpsNetClient({
     } else if (msg.type===wire.MSG_S2C_VOICE_SIGNAL) {
       notify("onVoiceSignal",msg); onVoiceSignal(msg);
     } else if (msg.type===wire.MSG_S2C_PONG) {
-      status.rttMs=(Math.floor(now())-msg.timestamp)>>>0;
-      state(status.state);
+      if (ready && rtt.pong(msg.timestamp)) state(status.state);
     } else if (msg.type===wire.MSG_S2C_SNAPSHOT && welcome && msg.serverTick>lastTick) {
       const time=now();
       line.arrive(msg.serverTick,time);
@@ -331,10 +363,11 @@ export function createFpsNetClient({
       const self=msg.combatants.find(p=>p.id===welcome.playerId);
       if (self) operatorId=self.operatorId;
       if (self) {
-        if (lastDeath!==self.deaths || !self.hp || local?.mounted) {
+        const mounted=msg.vehicles?.some(v=>v.seats.includes(self.id));
+        if (lastDeath!==self.deaths || !self.hp || mounted || local?.mounted) {
           if (!self.hp) input.moveX=input.moveZ=input.buttons=0;
           prediction.reset();
-          if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vx:0,vy:0,vz:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0});
+          if (local) Object.assign(local,{x:self.x,y:self.y,z:self.z,vx:0,vy:0,vz:0,buffer:0,grace:0,slide:0,slideCooldown:0,previousButtons:0,mounted:!!mounted});
         } else if (local) prediction.reconcile(local,msg.ackSeq,self);
         lastDeath=self.deaths;
       }
@@ -364,7 +397,7 @@ export function createFpsNetClient({
   }
   function retry(code) {
     if (ready || !since) since=now();
-    ready=false; stopTimers(); input.buttons=input.moveX=input.moveZ=0;
+    socket=null; ready=false; stopTimers(); input.buttons=input.moveX=input.moveZ=0;
     if (stopped) return;
     // The room may never have seen a choice made just before the line broke.
     waitingBuild??=sentBuild; sentBuild=null;
@@ -419,6 +452,7 @@ export function createFpsNetClient({
   }
   connect();
   return {telemetry:line.telemetry,iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
+    resetPrediction(body) { prediction.reset(); local=body; },
     get rotation(){return rotation;},
     nextMatch(next,now){if (ready) socket.send(rotationPacket(next,now));},
     useAbility() {
