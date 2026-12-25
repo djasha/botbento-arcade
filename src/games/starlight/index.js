@@ -5,7 +5,7 @@ import { createAudio } from "./audio.js";
 import { createHud } from "./hud.js";
 import { meta } from "./meta.js";
 import { CUE_POSE, Figure, POSES, createAsset, stride, tickCouture, tint } from "./models.js";
-import { FINALE_AT, SPOTS, botPolicy, createSimulation, spotlight } from "./sim.js";
+import { FINALE_AT, SPOTS, STATIONS, botPolicy, createSimulation, spotlight } from "./sim.js";
 import { BASES, DYES, PIECES, THEMES } from "./wardrobe.js";
 import { DECK, RUNWAY_Z, createWorld, piece } from "./world.js";
 
@@ -16,7 +16,8 @@ const clamp = T.MathUtils.clamp, mix = T.MathUtils.lerp, smooth = (a, b, x) => {
 const pick = (v) => v && typeof v === "object" ? v.id : v;
 /** Where a muse stands along the runway: a steady strut to the front, then the pose zone. */
 export const walkZ = (t) => mix(-7.6, 3.5, clamp((t - 20) / 640, 0, 1));
-const PEDESTAL = [[-2.55, -.35], [2.55, -.35]], LANE = .82;
+const PEDESTAL = STATIONS.filter(o => o.type === "model"), LANE = .82;
+const SPIN_TICKS = 64, SHUTTER = 10, FREEZE = 20;
 
 const HIT_PARTICLES = [0, 20, 40, 80];
 const HAPTICS = {
@@ -53,13 +54,14 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     seed, difficulty: options.difficulty, coopMode, subMode: versus ? "versus" : "coop", finish,
     sound: kind => { if (options.audible === undefined || audible()) sound(kind); },
   }), S = sim.state;
-  const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, renderer?.domElement?.closest?.("[data-mode]"));
+  const host = renderer?.domElement?.closest?.("[data-mode]");
+  const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, host);
   const view = who.map((id, i) => {
     const f = new Figure(id, { assets, high, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
     return { f, hand, cache: {}, was: { x: 0, z: 0 }, x: 0, z: 0, yaw: Math.PI, phase: i * 2, run: 0 };
   });
   const marks = floorMarks([accents[0], accents[0] === accents[1] ? "#19c6e6" : accents[1]]); world.root.add(marks);
-  const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high }); world.root.add(f.group); return { f, look: {}, yaw: 0, spin: 0, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0, pop: 0, lane: 0 }; });
+  const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high }); world.root.add(f.group); return { f, look: {}, yaw: 0, spinAt: -Infinity, near: false, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0 }; });
   const tables = SPOTS.map((x) => { const g = new T.Group(); g.position.set(x, 1.22, .55); world.root.add(g); return { g, cache: {} }; }), air = [0, 1].map(() => { const g = new T.Group(); world.root.add(g); return { g, cache: {} }; });
   let time = 0, shown = "", flash = 0, burstAt = -9, sewing = 0, cut = -1, disposed = false; const look = new T.Vector3(), eye = new T.Vector3(), aimEye = new T.Vector3(), aimLook = new T.Vector3(), P = new T.Vector3(), saved = { zoom: camera.zoom, fov: camera.fov, near: camera.near, far: camera.far }; let fov = 40, aimFov = 40; camera.near = .1; camera.far = 900;
   const READY = [{ base: { k: "gown", q: 2, d: 0 }, back: null, head: "tiara", neck: "pearls", feet: "heels" }, { base: { k: "cyber", q: 2, d: 2 }, back: "wings", head: "tiara", neck: null, feet: "boots" }];
@@ -67,7 +69,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
 
   const slots = [...tables, ...air], actors = [...view, ...dolls];
   const info = { focus: [-1, -1], walkers: [{}, {}], reducedMotion, dye: null };
-  let lastTick = 0, theme = null;
+  let lastTick = 0, theme = null, coverAt = -Infinity, lastShot = -Infinity, orbit = 0;
   function carry(slot, group, item, size) {
     if (slot.item === item && slot.q === item?.q && slot.d === item?.d) return;
     slot.item = item; slot.q = item?.q; slot.d = item?.d;
@@ -90,15 +92,25 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   }
   const at = (d, y = 1.4) => P.copy(d.f.group.position).setY(d.f.group.position.y + y);
 
+  function showcase(i) {
+    if (reducedMotion) return;
+    const d = dolls[i], { x, z } = PEDESTAL[i];
+    if (d.spinAt === S.tick) return;
+    d.spinAt = S.tick;
+    d.startYaw = d.f.group.rotation.y % (Math.PI * 2);
+    world.sparkles.ring(x, z, S.tick / 60);
+  }
+
   function react(e) {
     const p = S.players[e.slot], d = dolls[e.model ?? e.slot];
     if (e.t === "dye") info.dye = DYES[e.d].hex;
-    if (e.t === "dress") { d.spin = 1; d.pop = 1; world.sparkles.burst(at(d), S.looks[e.model].base?.d >= 0 ? DYES[S.looks[e.model].base.d].hex : "#ffe2a0", 46, 2.4, .9); }
+    if (e.t === "dress") { showcase(e.model); world.sparkles.burst(at(d), S.looks[e.model].base?.d >= 0 ? DYES[S.looks[e.model].base.d].hex : "#ffe2a0", 46, 2.4, .9); }
     if (e.t === "stitch" && e.q) world.sparkles.burst(P.set(p.x, 1.2, p.z), e.q === 2 ? "#ffd76a" : "#ffffff", e.q === 2 ? 60 : 18, 2.4, .8); if (e.t === "dye") world.sparkles.burst(P.set(2.35, .9, 3.3), DYES[e.d].hex, 26, 1.8, .7); if (e.t === "dash") world.sparkles.burst(P.set(p.x, .3, p.z), accents[p.slot], 16, 1.2, .5, .1);
     if (e.t === "harmony") for (const q of dolls) world.sparkles.burst(at(q, 1.2), "#ffe08a", 110, 3.6, 1.4);
     if (e.t === "hit") { const w = dolls[e.slot]; w.hold = 1; flash = Math.max(flash, e.grade * .3); world.sparkles.burst(at(w, 1.3), e.grade === 3 ? "#ffe08a" : accents[e.slot], HIT_PARTICLES[e.grade], 3, 1); } if (e.t === "sync") { flash = 1; if (e.last) {
-      for (const q of dolls) world.sparkles.burst(at(q, 1.5), "#ffffff", 160, 4.6, 1.7);
-      world.sparkles.burst(P.set(0, DECK + .25, RUNWAY_Z + dolls[0].z), "#ffd573", 180, 7, 1.8, -.1);
+      if (!reducedMotion) coverAt = S.tick;
+      for (const q of dolls) world.sparkles.burst(at(q, 1.5), "#fff2d4", 72, 4.6, 1.7);
+      world.sparkles.burst(P.set(0, DECK + .25, RUNWAY_Z + dolls[0].z), "#ffd573", 112, 7, 1.8, -.1);
     } }
     if (buzz) {
       const feel = e.t === "hit" ? HIT_FEEL[e.grade] : HAPTICS[e.t === "stitch" && e.q === 2 ? "couture" : e.t];
@@ -119,10 +131,16 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     sewing = Math.max(S.players[0].sew, S.players[1].sew) / 100;
     audio.tick(S, sewing);
     for (const e of sim.events) react(e);
+    for (const o of PEDESTAL) {
+      const d = dolls[o.slot], near = S.phase === "atelier" &&
+        (S.players[0].focus === o.id || S.players[1].focus === o.id);
+      if (near && !d.near && S.tick - d.spinAt > SPIN_TICKS) showcase(o.slot);
+      d.near = near;
+    }
   }
 
   // ---- figures -----------------------------------------------------------------
-  function studio(dt, alpha, live) {
+  function studio(dt, alpha, live, tick) {
     for (let i = 0; i < 2; i++) {
       const v = view[i], p = S.players[i], x = mix(v.was.x, p.x, alpha), z = mix(v.was.z, p.z, alpha), jump = Math.abs(x - v.x) + Math.abs(z - v.z) > 2, speed = dt > 0 && !jump ? Math.hypot(x - v.x, z - v.z) / dt : v.run * 4.7; v.x = x; v.z = z;
       v.run = mix(v.run, clamp(speed / 4.6, 0, 1.3), Math.min(1, dt * 12)); v.phase += dt * (5 + v.run * 9.5) * (v.run > .06 ? 1 : 0); const face = p.sew || p.dip ? 0 : Math.atan2(p.fx, p.fz); v.yaw += Math.atan2(Math.sin(face - v.yaw), Math.cos(face - v.yaw)) * Math.min(1, dt * 13);
@@ -134,7 +152,20 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     }
     marks.instanceMatrix.needsUpdate = true; marks.visible = live;
     for (let i = 0; i < 2; i++) {
-      const d = dolls[i], [x, z] = PEDESTAL[i]; dress(d, S.looks[i], S.players[i].prestige); d.spin = Math.max(0, d.spin - dt * .9); d.pop = Math.max(0, d.pop - dt * 2.4); const spin = reducedMotion ? 0 : .30 + d.spin * d.spin * 11; d.yaw += dt * spin; d.f.group.position.set(x, .315, z); d.f.group.rotation.set(0, Math.sin(d.yaw * .55 + i * 2) * .75 + (!reducedMotion && d.spin > 0 ? d.spin * d.spin * 6.283 : 0), 0); d.f.group.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(d.pop * Math.PI) * .035); d.f.flash(reducedMotion ? 0 : d.pop * .6);
+      const d = dolls[i], { x, z } = PEDESTAL[i];
+      dress(d, S.looks[i], S.players[i].prestige);
+      d.f.group.position.set(x, .315, z);
+      const elapsed = tick - d.spinAt;
+      let spin = 0;
+      if (elapsed <= SPIN_TICKS) {
+        spin = d.f.showcase(d.startYaw, Math.max(0, elapsed) / SPIN_TICKS, SPIN_TICKS / 60);
+      } else {
+        d.yaw += dt * .24;
+        const idle = reducedMotion ? 0 : Math.sin(d.yaw + i * 2) * .36;
+        const diff = (d.startYaw ?? idle) - idle;
+        d.f.group.rotation.y = idle + Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - smooth(0, 40, elapsed - SPIN_TICKS));
+        d.f.group.scale.setScalar(1); d.f.flash(0);
+      }
       d.f.rig.blend(S.looks[i].base ? POSES[i ? "idle2" : "idle"] : POSES.stand, Math.min(1, dt * 5)).solve(Math.sin(time * 1.7 + i * 2)); d.f.sway(dt, spin);
     }
     for (let i = 0; i < tables.length; i++) {
@@ -159,6 +190,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
       const since = S.phase === "catwalk" ? t - p.poseAt : 999, kind = CUE_POSE[p.pose], finale = S.phase === "catwalk" && p.pose >= 4 && p.poseAt > FINALE_AT - 30; d.hold += ((since < 46 || finale || (S.phase === "catwalk" && t > FINALE_AT) ? 1 : 0) - d.hold) * Math.min(1, dt * 11);
       let base = walking ? stride(d.phase, 0, 1, d.f.walk) : POSES[i ? "idle2" : "idle"], turn = 0, legs = null;
       if (ready) { const beat = (time * .32 + i * .37) % 3; base = beat < 1 ? POSES[i ? "idle2" : "idle"] : beat < 2 ? POSES[i ? "finale2" : "finale"] : POSES[i ? "pose2" : "pose"]; }
+      else if (S.ended) base = POSES[i ? "finale2" : "finale"];
       else if (S.phase === "judging") base = t > 40 ? (Math.floor(time * 1.1 + i) % 3 ? POSES[i ? "finale2" : "finale"] : POSES.cheer) : POSES.idle; else if (d.hold > .05 && kind) { const name = finale ? "finale" : kind; const pose = POSES[(name === "pose" || name === "finale") && i ? name + "2" : name]; if (walking) legs = base; base = pose; if (name === "twirl" && !reducedMotion) turn = smooth(0, 40, since + 1) * Math.PI * 2; }
       const rate = ready ? 3.2 : d.hold > .05 ? 13 : 8, g = d.f.group; d.f.rig.blend(base, ready && dt === 0 ? 1 : Math.min(1, dt * rate), null, legs).solve(Math.sin(time * 1.8 + i * 2)); g.position.set(d.x, DECK, RUNWAY_Z + d.z); g.rotation.set(0, turn + (ready ? side * -.16 + Math.sin(time * .5 + i * 2) * .22 : (t > 700 && !turn ? side * -.10 : 0)), 0); g.scale.setScalar(1); d.f.flash(reducedMotion ? 0 : Math.max(0, .55 - since * .02)); d.f.sway(dt, turn > 0 && turn < 6.2 ? 9 : 0);
     }
@@ -184,6 +216,14 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
       const z = RUNWAY_Z + dolls[0].z, solo = coopMode === "online2p", me = dolls[localSlot], lead = solo ? me.x * .5 : 0; let id, d;
       if (mode === "ready") { id = 90; d = 7.0 * Math.max(1, tall * .72); const o = reducedMotion ? .25 : Math.sin(time * .16) * .42; aimLook.set(0, a < .8 ? 1.62 : 1.78, z); aimEye.set(Math.sin(o) * d, 1.35 + .35 * Math.sin(time * .11 + 1), z + Math.cos(o) * d); aimFov = 33; }
       else if (reducedMotion) { id = 75; aimLook.set(0, 1.6, z); aimEye.set(0, 1.55, z + 6.6 * Math.max(1, tall * .8)); aimFov = 37; }
+      else if (S.ended) {
+        // Sweep the open end of the catwalk, clear of the front row.
+        id = 80; d = 7.1 * Math.max(1, tall * .78);
+        const angle = Math.sin(.34 + orbit * .33) * .58;
+        aimLook.set(0, 1.45, z);
+        aimEye.set(Math.sin(angle) * d, 1.9 + .22 * Math.sin(orbit * .5), z + Math.cos(angle) * d);
+        aimFov = 35;
+      }
       else if (S.phase === "judging") { id = 80; d = 7.4 * Math.max(1, tall * .7); aimLook.set(0, a < .8 ? 1.2 : 1.05, z); aimEye.set(Math.sin(t * .004) * 1.6, 1.9, z + d); aimFov = 36; }
       else if (t < 170 || S.phase === "change") { id = 1; const k = S.phase === "change" ? 0 : smooth(0, 170, t); aimLook.set(0, 2.2 - k * .5, RUNWAY_Z - 5 + k * 2.2); aimEye.set(3.4 - k * 3, 4.6 - k * 2.7, RUNWAY_Z + 8.6 - k * 3.6); aimFov = 44 * Math.min(1.45, Math.max(1, tall * .75)); }
       else if (t < 420) { id = 2; d = 5.4 * Math.max(1, tall * .78); aimLook.set(lead, 1.55, z); aimEye.set(lead + .9, 1.25, z + d); aimFov = 38; }
@@ -194,45 +234,79 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
       hard = cut !== id; cut = id;
     }
     // Leave room for the pose track and judges' cards at the bottom.
-    const k = hard ? 1 : 1 - Math.exp(-dt * (show ? 5 : 4)); eye.lerp(aimEye, k); look.lerp(aimLook, k); fov = mix(fov, aimFov, k); camera.position.copy(eye); if (S.phase === "catwalk" && flash > .7 && !reducedMotion) camera.position.y += Math.sin(time * 60) * .012 * flash; camera.lookAt(look); if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; } camera.zoom = zoom;
+    const k = hard ? 1 : 1 - Math.exp(-dt * (show ? 5 : 4)); eye.lerp(aimEye, k); look.lerp(aimLook, k); fov = mix(fov, aimFov, k); camera.position.copy(eye); if (dt > 0 && S.phase === "catwalk" && flash > .7 && !reducedMotion) camera.position.y += Math.sin(time * 60) * .012 * flash; camera.lookAt(look); if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; } camera.zoom = zoom;
     if (show) tilt = mode === "play" ? .10 : 0;
     camera.setViewOffset(1000 * a, 1000, pan * a * 1000, tilt * 1000, 1000 * a, 1000);
   }
   const screen = [0, 0];
+  let width, height;
   const project = (i) => {
-    P.set(view[i].x, 2.35, view[i].z).project(camera);
-    screen[0] = (P.x * .5 + .5) * renderer.domElement.clientWidth;
-    screen[1] = (.5 - P.y * .5) * renderer.domElement.clientHeight;
+    if (i === "duo") P.set(0, 1.15, PEDESTAL[0].z).project(camera);
+    else P.set(view[i].x, 2.35, view[i].z).project(camera);
+    screen[0] = (P.x * .5 + .5) * width;
+    screen[1] = (.5 - P.y * .5) * height;
     return screen;
   };
+
+  // The player stops requesting frames after finish(). Only own the loop
+  // while the Arcade's results sheet is actually open over this canvas.
+  let orbitFrame = 0, orbitLast = 0;
+  function stopOrbit() {
+    if (orbitFrame) cancelAnimationFrame(orbitFrame);
+    orbitFrame = orbitLast = 0;
+  }
+  function turntable(now) {
+    orbitFrame = 0;
+    if (disposed || !S.ended || host.dataset.mode !== "ended" || !host.isConnected) return;
+    const dt = orbitLast ? (now - orbitLast) / 1000 : 0;
+    orbitLast = now;
+    render(dt, "ended");
+    stage.draw();
+  }
 
   function render(dt = 0, mode = "ready", alpha = 1) {
     if (disposed) return;
     const ready = mode === "ready", paused = mode === "paused", ended = S.ended, cat = S.phase === "catwalk";
-    if (paused) { audio.quiet(); return; }
+    if (paused) { stopOrbit(); audio.quiet(); return; }
+    if (ended && mode === "ended" && !reducedMotion && host?.dataset.mode === "ended" && stage?.draw && !orbitFrame)
+      orbitFrame = requestAnimationFrame(turntable);
     if (mode !== "play") alpha = 1;
     alpha = clamp(alpha, 0, 1);
     const tick = Math.max(0, S.tick - 1 + alpha), t = Math.max(0, S.t - 1 + alpha);
     // Advance visual springs once per fractional simulation tick, even on a
     // 120 Hz display. A stalled peer or paused game cannot run them ahead.
-    if (!ready) dt = clamp((tick - lastTick) / 60, 0, .067);
+    // Only the ended screen runs on display time. The cover holds the models
+    // and camera, while the shutters, confetti and simulation keep moving.
+    if (ended) {
+      dt = reducedMotion ? 0 : clamp(dt, 0, .067);
+      orbit += dt;
+    } else if (!ready) dt = clamp((tick - lastTick) / 60, 0, .067);
+    const age = cat ? tick - coverAt : Infinity;
+    const hold = age >= SHUTTER && age < SHUTTER + FREEZE;
+    const shotDt = hold ? 0 : dt;
     lastTick = tick;
-    time = ready ? time + (reducedMotion ? 0 : dt) : tick / 60;
-    tickCouture(time); flash = Math.max(0, flash - dt * 2.4);
+    time = ready ? time + (reducedMotion ? 0 : dt) : tick / 60 + orbit;
+    tickCouture(hold ? (coverAt + SHUTTER) / 60 : time); flash = Math.max(0, flash - dt * 2.4);
     const show = ready || ended || cat || S.phase === "judging" || (S.phase === "change" && S.t >= 60);
     if (ready && shown !== "ready") for (let i = 0; i < 2; i++) dress(dolls[i], READY[i], 1);
     shown = ready ? "ready" : "live";
     world.set(show);
     for (const v of view) v.f.group.visible = !show; marks.visible = !show;
     for (const q of slots) q.g.visible = !show;
-    if (show) catwalk(dt, t, mode, alpha); else studio(dt, alpha, mode === "play" || paused);
-    frame(dt, ended ? "play" : mode, show, t);
+    if (show) {
+      if (!hold || lastShot !== coverAt) {
+        catwalk(dt, t, mode, alpha);
+        if (hold) lastShot = coverAt;
+      }
+    } else studio(dt, alpha, mode === "play", tick);
+    frame(shotDt, ended ? "play" : mode, show, t);
     if (mode !== "play" || !audible()) audio.quiet();
     info.hype = ready ? .55 : show ? (S.players[0].hype + S.players[1].hype) / 200 : 0;
-    info.flash = reducedMotion ? 0 : flash;
+    info.flash = reducedMotion || hold ? 0 : flash;
+    info.fountain = age < 144 ? age / 60 : -1;
     info.open = ready || ended || S.phase === "judging" ? 1 : cat ? smooth(0, 75, t) : 0;
     info.finale = +(ended || S.phase === "judging" || (cat && t > FINALE_AT));
-    info.rain = reducedMotion ? 0 : ready ? .22 : info.finale;
+    info.rain = reducedMotion ? 0 : ready ? .22 : info.fountain >= 0 ? 1 : info.finale;
     info.fade = !ready && S.phase === "change" ? 1 - Math.min(1, Math.abs(t - 60) / 26) :
       !ready && S.phase === "intro" && S.round ? 1 - smooth(0, 24, t) : 0;
     info.sewing = sewing > 0;
@@ -249,14 +323,19 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     if (ready && time - burstAt > 2.6 && !reducedMotion) {
       burstAt = time; world.sparkles.burst(at(dolls[(time / 2.6 | 0) % 2], 1.5), "#ffe08a", 40, 2.4, 1.2);
     }
-    camera.updateMatrixWorld(); hud?.update(S, project, mode, t);
+    if (hud && !show) {
+      camera.updateMatrixWorld();
+      width = renderer.domElement.clientWidth;
+      height = renderer.domElement.clientHeight;
+    }
+    hud?.update(S, project, mode, t, age - SHUTTER);
   }
   function reset() {
-    sim.reset(); world.sparkles.reset(); audio.quiet(); hud?.reset();
-    time = lastTick = flash = sewing = 0; burstAt = -9; cut = -1; shown = "";
+    stopOrbit(); sim.reset(); world.sparkles.reset(); audio.quiet(); hud?.reset();
+    coverAt = lastShot = -Infinity; orbit = time = lastTick = flash = sewing = 0; burstAt = -9; cut = -1; shown = "";
     for (let i = 0; i < 2; i++) {
       const v = view[i], p = S.players[i], d = dolls[i];
-      d.yaw = d.hold = d.spin = d.pop = d.z = 0;
+      d.yaw = d.hold = d.z = 0; d.spinAt = -Infinity; d.near = false; d.startYaw = undefined;
       v.was.x = v.x = p.x; v.was.z = v.z = p.z;
       v.run = v.was.lane = 0; v.yaw = Math.PI; v.phase = i * 2;
       v.f.rig.blend(POSES.idle).solve(); d.f.rig.blend(POSES.stand).solve();
@@ -285,6 +364,6 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   return {
     reset, update, render, status: sim.status, inspect: () => S,
     botPolicy(slot = 0) { const p = S.players[slot], b = botPolicy(S, S.skill, slot); return { ...b, pressed: b.action && !p.a, altPressed: b.alt && !p.b }; },
-    dispose() { if (disposed) return; disposed = true; for (const q of actors) q.f.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
+    dispose() { if (disposed) return; disposed = true; stopOrbit(); for (const q of actors) q.f.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
   };
 }

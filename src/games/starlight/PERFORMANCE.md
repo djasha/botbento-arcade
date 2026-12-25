@@ -1,5 +1,24 @@
 # Starlight Runway performance check
 
+## Wave 7E
+
+Measured on DOMI Ubuntu with Chromium, Intel Graphics (ARL), Mesa and ANGLE Vulkan. Each column compares the base at `255bd9c` with this change. Each build used a single Chromium session for all six samples, high quality at 1280 × 720, local two-player bots and seed 721. Both runs used CPU cores 0–7, zero-copy, GPU rasterization and native GPU memory buffers. Both the HDR scene and final image use the full drawing buffer. See the [driver settings and reproduction commands](README.md#check).
+
+| Scene | GPU median ms | Frame median ms | Frame p95 ms | Peak draws |
+| --- | ---: | ---: | ---: | ---: |
+| Paris · Backstage | 1.20 → 1.14 | 3.80 → 4.50 | 6.50 → 6.60 | 31 → 24 |
+| Paris · Runway | 2.60 → 1.54 | 5.80 → 5.10 | 9.20 → 7.10 | 36 → 31 |
+| Shibuya · Backstage | 1.30 → 1.41 | 5.40 → 4.30 | 8.20 → 7.00 | 32 → 25 |
+| Shibuya · Runway | 3.30 → 1.62 | 7.00 → 5.30 | 10.10 → 7.40 | 34 → 31 |
+| Riviera · Backstage | 1.38 → 1.29 | 4.10 → 4.40 | 6.60 → 7.20 | 31 → 24 |
+| Riviera · Runway | 2.36 → 1.56 | 6.90 → 4.10 | 11.30 → 6.70 | 40 → 37 |
+
+Each sample starts at backstage tick 300, runway tick 330 in Paris and Shibuya, or finale tick 1385 in Riviera. The clock continues during the 40 warmup and 300 measured frames, so a slower finale sample can include the start of judging. Timings include a blocking one-pixel readback. GPU queries returned 299 samples per scene with no disjoint events. Neither build logged console or WebGL errors.
+
+Draw-level timer queries identified the full-screen grade, spotlight blending, overlapping trains and venue trim as significant costs. The renderer now gathers bloom at quarter width and height, lights beams and sheer fabric at their vertices, preserves indexed stage geometry and culls guests and plants per instance. Backstage the eight accessory samples share a draw. The cover cuts away without a full-screen opacity fade.
+
+All six scenes passed together in the pinned run. The measurements are sensitive to GPU clock, process scheduling and other work on this shared machine. With default Chromium flags and no CPU affinity, a separate run returned runway frame p95 values of 8.2 ms in Paris, 7.6 ms in Shibuya and 8.6 ms in Riviera. The timing script checks all six samples independently.
+
 ## Wave 5
 
 Measured on the same machine at 1280 × 720 high with two local players, before (`6c1977a`) and after the Wave 5 art. `timing.mjs` ran twice per build, alternating, one browser at a time over ANGLE Vulkan. The host was busy with other work (load average above 90), so results moved more between runs than between builds. Ranges show both runs.

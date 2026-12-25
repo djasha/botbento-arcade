@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { inspectGlb } from "../../../scripts/pack.mjs";
+import { matches } from "./hud.js";
 import { createAsset, createGame, meta, prepare } from "./index.js";
 import { CUE, FINALE_AT, LENGTH, ROUNDS, SHOW_TICKS, STATIONS, botPolicy, createSimulation, spotlight } from "./sim.js";
 import { ACCESSORIES, BASES, DYES, PIECES, SLOTS, THEMES, duoHarmony, emptyLook, scoreLook, starsFor } from "./wardrobe.js";
@@ -183,6 +184,10 @@ test("the full game plays a scored show in all three venues without a DOM", asyn
     game.render(1 / 60, "ready"); let n = 0;
     while (!end && n++ <= SHOW_TICKS) { game.update(DT, game.botPolicy(0), game.botPolicy(1)); if (n % 20 === 0) game.render(1 / 60, "play", .5); }
     game.render(1 / 60, "ended"); assert.ok(end && game.status().progress === 1); assert.ok(camera.position.toArray().every(Number.isFinite)); assert.deepEqual([...new Set(buzz.map((b) => b[0]))].sort(), [0, 1], "each player's own pad rumbles"); assert.ok(buzz.every((b) => b.slice(1).every(Number.isFinite)));
+    const eye = camera.position.clone(), state = JSON.stringify(game.inspect());
+    for (let i = 0; i < 30; i++) game.render(DT, "ended");
+    assert.ok(!eye.equals(camera.position), "results camera keeps orbiting");
+    assert.equal(JSON.stringify(game.inspect()), state);
     assert.equal(game.inspect().results.length, ROUNDS); game.reset(); assert.equal(game.status().score, 0); assert.equal(game.status().progress, 0); game.dispose(); game.dispose(); return end;
   });
   assert.deepEqual(totals[1], totals[0]); assert.deepEqual(totals[2], totals[0], "the venue never changes the score"); assert.ok(totals[0].score > 5000);
@@ -220,6 +225,64 @@ test("half ticks move stylists, airborne garments, hips, follow lights and camer
   draw(1); assert.ok(Math.abs(half - (z + muse.position.z) / 2) < 1e-8);
   assert.equal(JSON.stringify(s), snapshot);
   const frozen = camera.position.clone(); game.render(.05, "paused"); assert.ok(frozen.equals(camera.position));
+  game.dispose();
+});
+
+test("theme badges distinguish exact requests from partial credit", () => {
+  for (const th of THEMES) {
+    const look = ideal(th, 1, 2);
+    assert.deepEqual(matches(look, th), { palette: true, cut: true, accessories: 4 });
+    look.base.k = BASES.find(k => !th.bases.includes(k));
+    look.base.d = DYES.findIndex((_, i) => !th.dyes.includes(i));
+    look.head = th.wants.head === "hat" ? "tiara" : "hat";
+    assert.deepEqual(matches(look, th), { palette: false, cut: false, accessories: 3 });
+    assert.deepEqual(matches(emptyLook(), th), { palette: false, cut: false, accessories: 0 });
+  }
+});
+
+test("approach and equip each turn the model exactly once without advancing on a stalled peer", () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1.6);
+  const game = createGame({ scene, camera, options: { coopMode: "online2p" } }), s = game.inspect();
+  const muse = scene.getObjectByName("muse"), model = station("model", 0);
+  const step = (p = IDLE) => game.update(DT, p, IDLE);
+  const draw = () => game.render(DT, "play", 1);
+  while (s.phase !== "atelier") step();
+  draw();
+  const player = s.players[0];
+  Object.assign(player, { x: model.x, z: model.z + 1.4 });
+  for (const k of [null, "gown", "hat"]) {
+    if (k) player.item = { k, q: 2, d: 1 };
+    step(k ? { ...IDLE, pressed: true } : IDLE); draw();
+    assert.equal(player.focus, model.id);
+    const start = muse.rotation.y;
+    for (let i = 0; i < 32; i++) step();
+    draw();
+    assert.ok(Math.abs(muse.rotation.y - start - Math.PI) < 1e-6);
+    const halfway = muse.rotation.y;
+    draw(); assert.equal(muse.rotation.y, halfway);
+    for (let i = 0; i < 32; i++) step();
+    draw();
+    assert.ok(Math.abs(muse.rotation.y - start - Math.PI * 2) < 1e-6);
+  }
+  assert.equal(s.looks[0].head, "hat");
+  game.dispose();
+});
+
+test("a synced cover holds camera and poses while ticks continue, then releases", () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1.6);
+  const game = createGame({ scene, camera, options: { coopMode: "local2p" } }), s = game.inspect();
+  const step = (p = IDLE) => { game.update(DT, p, p); game.render(DT, "play", 1); };
+  while (s.phase !== "catwalk" || s.t < FINALE_AT) game.update(DT, IDLE, IDLE);
+  step({ ...IDLE, pressed: true });
+  assert.equal(s.sync, 1);
+  for (let i = 0; i < 12; i++) step();
+  const eye = camera.position.clone(), hips = scene.getObjectByName("muse").getObjectByName("hips");
+  const pose = hips.quaternion.clone(), tick = s.tick;
+  for (let i = 0; i < 15; i++) step();
+  assert.equal(s.tick, tick + 15);
+  assert.ok(eye.equals(camera.position) && pose.equals(hips.quaternion));
+  for (let i = 0; i < 6; i++) step();
+  assert.ok(!eye.equals(camera.position));
   game.dispose();
 });
 
@@ -334,10 +397,14 @@ test("Arcade mute, pause, resume and disposal gate the score and all effect buse
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(ctx.state, "running"); assert.ok(starts > 3);
   assert.equal(ctx.ceiling.curve.at(-1), 1); assert.ok(ctx.main.gain.value < 1);
-  a.event({ t: "harmony" }); const before = starts;
+  a.event({ t: "harmony" });
+  const dressed = starts;
+  a.event({ t: "sync", last: true }); a.event({ t: "judges" });
+  assert.ok(starts > dressed);
+  const before = starts;
   s.t = 30; a.tick(s, 0); assert.ok(starts > before, "applause leaves the beat intact");
   a.quiet(); assert.equal(ctx.state, "suspended"); assert.equal(ctx.main.gain.value, 0);
-  const paused = starts; a.event({ t: "hit", grade: 3 }); assert.equal(starts, paused);
+  const paused = starts; a.event({ t: "sync", last: true }); a.event({ t: "judges" }); a.event({ t: "hit", grade: 3 }); assert.equal(starts, paused);
   a.tick(s, 0); await new Promise(resolve => setImmediate(resolve));
   assert.equal(ctx.state, "running");
   enabled = false; a.tick(s, 0); assert.equal(ctx.state, "suspended");

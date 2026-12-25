@@ -89,7 +89,26 @@ export function createAudio(venue, audible = () => false, host = null) {
     event(e) {
       if (!active || ctx?.state !== "running" || !audible()) return; const t = ctx.currentTime;
       if (e.t === "stitch") e.q === 2 ? chime(root + 24, [0, 4, 7, 12]) : chime(root + 12, [0, 5], .07, .08); else if (e.t === "dye") { tone(300 + e.d * 60, t, .22, .10, "sine", 0, out, 720 + e.d * 80); hiss(t, .22, .05, 1300, "bandpass", out); } else if (e.t === "dress") chime(root + 24, [0, 7], .05, .08); else if (e.t === "toss" || e.t === "dash" || e.t === "place" || e.t === "catch") hiss(t, .20, .12, 900, "bandpass", out); else if (e.t === "harmony") { chime(root + 24, [0, 3, 7, 10, 14, 19], .07, .13); applause(.20, 1.1); }
-      else if (e.t === "hit") { chime(root + 24 + (e.grade === 3 ? 12 : 0), e.grade === 3 ? [0, 7, 12] : [0, 5], .045, .09); hiss(t, .02, .22, 3300, "bandpass", out, 2); } else if (e.t === "miss") tone(130, t, .18, .10, "triangle", 0, out, 82); else if (e.t === "sync") chime(root + 31, [0, 5, 12], .05, .10); else if (e.t === "judges") { applause(.24, 2.6); chime(root + 24, [0, 4, 7, 12], .09, .08); } else if (e.t === "early") { chime(root + 24, [0, 4, 7, 12, 16, 19, 24], .06, .13); applause(.24, 1.6); } else if (e.t === "hurry") chime(root + 36, [0, 0], .12, .08);
+      else if (e.t === "hit") { chime(root + 24 + (e.grade === 3 ? 12 : 0), e.grade === 3 ? [0, 7, 12] : [0, 5], .045, .09); hiss(t, .02, .22, 3300, "bandpass", out, 2); } else if (e.t === "miss") tone(130, t, .18, .10, "triangle", 0, out, 82); else if (e.t === "sync") {
+        chime(root + 31, [0, 5, 12], .05, .10);
+        if (e.last) {
+          // The shutter closes ten ticks into the pose.
+          const snap = t + 10 / 60;
+          hiss(snap, .036, .38, 4400, "bandpass", out, 1.6);
+          hiss(snap + .074, .055, .27, 1800, "bandpass", out, 2);
+          applause(.24, 1.9);
+          for (const f of [620, 820, 1050]) tone(f, snap + f / 5000, 1.1, .026, "triangle", 0, out, f * 1.36);
+        }
+      } else if (e.t === "judges") {
+        applause(.24, 2.6);
+        // Stamp each row as its first gold star lands on the cards.
+        for (const [row, note] of [0, 7, 12].entries()) {
+          const at = t + .34 + row * .27;
+          hiss(at, .065, .15, 1400, "bandpass", out);
+          tone(N(root + 24 + note), at, .48, .12, "sine", 0, out);
+          tone(N(root + 36 + note), at, .21, .04, "sine", 0, out);
+        }
+      } else if (e.t === "early") { chime(root + 24, [0, 4, 7, 12, 16, 19, 24], .06, .13); applause(.24, 1.6); } else if (e.t === "hurry") chime(root + 36, [0, 0], .12, .08);
     },
     quiet,
     dispose() {

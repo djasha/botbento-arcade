@@ -16,7 +16,9 @@ The controller labels above use the Xbox layout. The in-game prompts follow the 
 
 **Backstage.** Action picks up, places and dresses. Alt works on what you carry: hold it at the sewing machine and let go inside the gold band for a couture finish, or tap it at the dye fountain to step through six dyes. Elsewhere, Alt passes your garment to a free teammate in co-op. It dashes when no pass is possible. The styling table holds three pieces.
 
-**Catwalk.** Cues slide toward the ring. Tilt for the four directions, press Action for a Signature Pose and Alt for a Twirl. Steer into the drifting spotlight for extra hype. Press Action on the large last cue for the Duo Finale.
+Step up to a pedestal or dress its model to see the outfit turn through 360°. Each look card checks dye, silhouette and requested accessories separately. In co-op the meter between the pedestals lights when both silhouettes match and the dyes are distinct palette colours.
+
+**Catwalk.** Cues slide toward the ring. Tilt for the four directions, press Action for a Signature Pose and Alt for a Twirl. Steer into the drifting spotlight for extra hype. Press Action on the large last cue for the Duo Finale. Land Great or Perfect together to earn the cover shot. The camera and models hold for a third of a second while the show clock keeps running.
 
 ## Scoring
 
@@ -64,13 +66,13 @@ blender -b --factory-startup --python-exit-code 3 -P scripts/starlight/bake.py -
 [Read the fixed-resolution measurements for all three venues.](PERFORMANCE.md)
 
 ```sh
-node --test src/games/starlight/starlight.test.mjs
+node --test src/games/starlight/starlight.test.mjs test/coop-platform.test.mjs
 node scripts/starlight/starlight-chrome.mjs --audio --check-budget --no-fps --out /tmp/starlight
 node scripts/starlight/starlight-chrome.mjs --baseline --fixed --uncapped --only atelier,dressing,strut,pose,finale --out /tmp/starlight-before
 node scripts/starlight/starlight-chrome.mjs --fixed --uncapped --audio --check-budget --out /tmp/starlight-after
 ```
 
-Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with more than 40 calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
+Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with more than 38 calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
 
 `--baseline` serves the original game from commit `170b0e4` through the same harness. `--fixed` disables adaptive resolution. `--uncapped` requests uncapped animation frames. A one-pixel GPU readback synchronizes each frame. For each nine-second sample, `settled`, `meanMs` and `p95ms` cover the last three seconds. Peaks cover the whole sample and count all passes. The transition probe measures 75 consecutive frames across the curtain cut and catwalk start.
 
@@ -78,6 +80,16 @@ With Wave 0 integrated, run `node scripts/starlight/lockstep.mjs`. On the origin
 
 `scripts/starlight/closeup.mjs` photographs any look through the real pipeline, and `scripts/starlight/timing.mjs` reports GPU and frame times. Pass `--root` to time another checkout with the same code.
 
-On a machine with several GPU drivers, set `__EGL_VENDOR_LIBRARY_FILENAMES` and `VK_DRIVER_FILES` to pick one.
+On DOMI Ubuntu, run one Chromium benchmark at a time. For the Intel Vulkan driver use
+
+```sh
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json
+export CHROME_ARGS="--use-angle=vulkan --enable-features=Vulkan --enable-gpu --ignore-gpu-blocklist --enable-zero-copy --enable-gpu-rasterization --enable-native-gpu-memory-buffers"
+taskset -c 0-7 node scripts/starlight/timing.mjs --wave5
+taskset -c 0-7 node scripts/starlight/timing.mjs --check-budget
+```
+
+These commands pin the benchmark to DOMI’s performance cores. The first serves Starlight from `255bd9c`. The second checks the working tree. The timing check runs both phases in all three venues at fixed 1280 × 720 high. It rejects a GPU median above 3.8 ms, frame p95 of 8 ms or more, over 38 draws, new programs, invalid timer results and browser errors. Use `--scene shibuya-runway,riviera-backstage` for an individual investigation.
 
 See [CREDITS.md](CREDITS.md) for third-party art.
