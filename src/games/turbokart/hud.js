@@ -173,6 +173,21 @@ export function hudArt(track) {
   }
   const zoom = (area - 20) / Math.max(right - left, bottom - top);
   const map = { cx: (left + right) / 2, cz: (top + bottom) / 2, zoom };
+  // The two HUDs share the same eight centreline samples. Sub-tick camera
+  // interpolation does not affect the map, whose dots move < 0.4 px/tick.
+  const pose = { p: new T.Vector3() };
+  const dots = Array.from({ length: 8 }, () => ({ d: NaN, x: 0, y: 0 }));
+  function markers(karts) {
+    for (let i = 0; i < dots.length; i++) {
+      const dot = dots[i], d = karts[i].d;
+      if (dot.d === d) continue;
+      const p = track.pose(d, 0, 0, pose).p;
+      dot.d = d;
+      dot.x = 52 + (p.x - map.cx) * zoom;
+      dot.y = 52 + (p.z - map.cz) * zoom;
+    }
+    return dots;
+  }
   cell("map", area, area, () => {
     c.lineJoin = "round";
     c.beginPath();
@@ -263,7 +278,7 @@ export function hudArt(track) {
   });
   return {
     cells,
-    map,
+    markers,
     material,
     dispose() {
       texture.dispose();
@@ -326,8 +341,8 @@ export function shellEdges(canvas) {
 }
 
 /** One view's overlay, drawn as a single instanced call over its scene. */
-export function createHud(art, track, slot, split) {
-  const { cells, map, material } = art;
+export function createHud(art, slot) {
+  const { cells, markers, material } = art;
   const geometry = new T.InstancedBufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
   geometry.setAttribute("uv", new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
@@ -341,26 +356,31 @@ export function createHud(art, track, slot, split) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
   scene.add(quads);
-  const pose = { p: new T.Vector3() },
-    own = slot ? tints.two : tints.one,
+  const own = slot ? tints.two : tints.one,
     name = "P" + (slot + 1) + "21";
-  let n = 0;
+  const lastCell = [], lastTint = [], lastAlpha = [];
+  let n = 0, rectsChanged = false, cellsChanged = false, tintsChanged = false;
   function quad(cell, x, y, w, h, color, alpha = 1) {
     if (n === QUADS) return;
     const c = cells[cell],
-      i = n++ * 4;
-    rect.array[i] = x;
-    rect.array[i + 1] = y;
-    rect.array[i + 2] = w;
-    rect.array[i + 3] = h;
-    uv.array[i] = c.u;
-    uv.array[i + 1] = c.v;
-    uv.array[i + 2] = c.du;
-    uv.array[i + 3] = c.dv;
-    tint.array[i] = color[0];
-    tint.array[i + 1] = color[1];
-    tint.array[i + 2] = color[2];
-    tint.array[i + 3] = alpha;
+      i = n * 4;
+    if (rect.array[i] !== Math.fround(x) || rect.array[i + 1] !== Math.fround(y) ||
+        rect.array[i + 2] !== Math.fround(w) || rect.array[i + 3] !== Math.fround(h)) {
+      rect.setXYZW(n, x, y, w, h);
+      rectsChanged = true;
+    }
+    if (lastCell[n] !== c) {
+      lastCell[n] = c;
+      uv.setXYZW(n, c.u, c.v, c.du, c.dv);
+      cellsChanged = true;
+    }
+    if (lastTint[n] !== color || lastAlpha[n] !== alpha) {
+      lastTint[n] = color;
+      lastAlpha[n] = alpha;
+      tint.setXYZW(n, color[0], color[1], color[2], alpha);
+      tintsChanged = true;
+    }
+    n++;
   }
   /** Draw a cell at its own size around (x, y). `align` is 0 left, 0.5 centre, 1 right. */
   function print(cell, x, y, color, align = 0, scale = 1, alpha = 1) {
@@ -382,7 +402,8 @@ export function createHud(art, track, slot, split) {
     lapAt = -1e9,
     place = 0,
     placeAt = -1e9,
-    lastTick = 0,
+    lastTick = -1,
+    lastWidth, lastHeight, lastAbove, lastBelow, lastSide,
     held = -1,
     heldAt = -1e9,
     guard = 0,
@@ -391,7 +412,20 @@ export function createHud(art, track, slot, split) {
    * `above` and `below` are the pixels of this view the shell covers. `side`
    * stacks the map and speed against the divider: 1 right, -1 left, 0 apart.
    */
-  function draw(renderer, s, rigs, width, height, above = 0, below = 0, side = 0) {
+  function draw(renderer, s, width, height, above = 0, below = 0, side = 0) {
+    // A second presentation of this tick still needs compositing, but its
+    // geometry and instance buffers can be reused verbatim.
+    if (lastTick === s.tick && lastWidth === width && lastHeight === height &&
+        lastAbove === above && lastBelow === below && lastSide === side) {
+      renderer.render(scene, camera);
+      return;
+    }
+    lastWidth = width;
+    lastHeight = height;
+    lastAbove = above;
+    lastBelow = below;
+    lastSide = side;
+    rectsChanged = cellsChanged = tintsChanged = false;
     // Match 580 units of height, and never fewer than 470 across.
     const aspect = width / height,
       w = Math.max(470, 580 * aspect),
@@ -470,13 +504,13 @@ export function createHud(art, track, slot, split) {
     const mx = side > 0 ? w - 119 : 15,
       my = bottom - (side ? 174 : 104);
     print("map", mx, my + 52, tints.plain);
+    const dots = markers(s.karts);
     for (let i = 7; i >= 0; i--) {
       // Rivals first, then the partner, with this driver on top.
       const id = i > 1 ? i : i ? 1 - slot : slot;
-      const p = track.pose(rigs[id].d, 0, 0, pose).p,
-        r = id === slot ? 8.5 : id < 2 ? 6.5 : 4,
-        px = mx + 52 + (p.x - map.cx) * map.zoom,
-        py = my + 52 + (p.z - map.cz) * map.zoom;
+      const r = id === slot ? 8.5 : id < 2 ? 6.5 : 4,
+        px = mx + dots[id].x,
+        py = my + dots[id].y;
       quad("dot", px - r, py - r, r * 2, r * 2, tints.ink);
       quad("dot", px - r + 2, py - r + 2, r * 2 - 4, r * 2 - 4, id === 0 ? tints.one : id === 1 ? tints.two : tints.white);
     }
@@ -506,9 +540,14 @@ export function createHud(art, track, slot, split) {
       print(text, w / 2, y, tone, 0.5, scale);
     }
     geometry.instanceCount = n;
-    rect.needsUpdate = uv.needsUpdate = tint.needsUpdate = true;
-    material.uniforms.view.value.set(w, h);
-    material.uniformsNeedUpdate = true;
+    if (rectsChanged) rect.needsUpdate = true;
+    if (cellsChanged) uv.needsUpdate = true;
+    if (tintsChanged) tint.needsUpdate = true;
+    const view = material.uniforms.view.value;
+    if (view.x !== w || view.y !== h) {
+      view.set(w, h);
+      material.uniformsNeedUpdate = true;
+    }
     renderer.render(scene, camera);
   }
   return { draw, compile: (renderer) => renderer.compile?.(scene, camera), dispose: () => geometry.dispose() };

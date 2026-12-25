@@ -8,7 +8,7 @@ import { EDGE, createTrack } from "./tracks.js";
 import { useItem, hazards } from "./items.js";
 import { createAudio, HOLD } from "./audio.js";
 import { SONGS, FINAL_RATE, chord, phrase, pitch, seal } from "./music.js";
-import { hudArt, shellEdges } from "./hud.js";
+import { createHud, hudArt, shellEdges } from "./hud.js";
 import { controls } from "../../controls.js";
 import { padTriggers } from "../../gamepad.js";
 
@@ -853,7 +853,7 @@ test("a rail is a glance, an early hop is kept and a hit is followed by grace", 
   assert.equal(k.spin, 0, "no second hit while recovering");
 });
 
-test("every HUD label fits its texture, even in a wide system font", (t) => {
+function mockHudCanvas(t) {
   const before = globalThis.document;
   const words = [];
   const context = new Proxy(
@@ -868,6 +868,11 @@ test("every HUD label fits its texture, even in a wide system font", (t) => {
   );
   globalThis.document = { createElement: () => ({ getContext: () => context }) };
   t.after(() => (before === undefined ? delete globalThis.document : (globalThis.document = before)));
+  return words;
+}
+
+test("every HUD label fits its texture, even in a wide system font", (t) => {
+  const words = mockHudCanvas(t);
   for (const { id } of meta.coop.stages) {
     const art = hudArt(createTrack(id)),
       cells = Object.entries(art.cells);
@@ -899,4 +904,56 @@ test("the overlay reads how far the shell reaches into the canvas", () => {
   boxes["#pad"] = [0, 0];
   assert.equal(edges(900, 810).bottom, 0, "a resize reads at once");
   assert.deepEqual({ ...shellEdges(undefined)(800, 600) }, { top: 0, bottom: 0 });
+});
+
+test("split HUD shares markers and reuses buffers between simulation ticks", (t) => {
+  mockHudCanvas(t);
+  const { s } = createRace({ seed: 845, options: { coopMode: "local2p" } });
+  const art = hudArt(s.track), left = createHud(art, 0), right = createHud(art, 1);
+  t.after(() => {
+    left.dispose();
+    right.dispose();
+    art.dispose();
+  });
+  let samples = 0;
+  const pose = s.track.pose;
+  s.track.pose = (...args) => {
+    samples++;
+    return pose(...args);
+  };
+  const renderer = { render(scene) {
+    const { rect, cell, tint } = scene.children[0].geometry.attributes;
+    this.versions = [rect.version, cell.version, tint.version];
+  } };
+  const draw = (hud, width = 638) => {
+    hud.draw(renderer, s, width, 720, 0, 0, hud === left ? 1 : -1);
+    return renderer.versions;
+  };
+  const initial = draw(left);
+  draw(right);
+  assert.equal(samples, 8);
+  assert.deepEqual(draw(left), initial);
+  s.tick++;
+  s.karts[1].d += 0.6;
+  const moved = draw(left);
+  draw(right);
+  assert.equal(samples, 9);
+  assert.deepEqual(moved, [initial[0] + 1, initial[1], initial[2]]);
+  assert.ok(draw(left, 800)[0] > moved[0], "a resize updates layout within the same tick");
+});
+
+test("two 120 Hz presentations per tick leave the local two-seat race in lockstep", () => {
+  const options = { coopMode: "local2p", stageId: "lantern-skyway" };
+  const config = { options, seed: 845 };
+  const control = createRace(config);
+  const game = createGame({ ...config, scene: new T.Scene(), camera: new T.PerspectiveCamera() });
+  for (let i = 0; i < 480; i++) {
+    const a = control.botPolicy(0), b = control.botPolicy(1);
+    control.step(a, b);
+    game.update(1 / 60, a, b);
+    game.render(1 / 120, "play", 0.5);
+    game.render(1 / 120, "play", 1);
+    if (i % 30 === 29) assert.deepEqual(game.inspect(), control.inspect());
+  }
+  game.dispose();
 });

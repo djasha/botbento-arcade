@@ -30,20 +30,58 @@ export function prepareTrackArt() {
 function texture(name, normal = false) {
   if (!hasArtPack()) return null;
   const image = images.get(name);
-  if (preparing && !image) return null;
-  const map = image ? new T.Texture(image) : new T.TextureLoader().load("./turbokart/" + name + ".webp");
-  if (image) map.needsUpdate = true;
+  // Synchronous previews may precede prepare(). An empty sampler renders
+  // black until the fetch finishes and creates a mid-race upload.
+  if (!image) return null;
+  const map = new T.Texture(image);
+  map.needsUpdate = true;
   if (!normal) map.colorSpace = T.SRGBColorSpace;
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.anisotropy = 4;
   return map;
 }
 
-function surface(name) {
+function surface(name, night = false) {
   const map = texture(name);
+  if (name === "road") {
+    const asphalt = new T.MeshStandardMaterial({
+      color: map ? 0xffffff : 0x697588,
+      map,
+      normalMap: texture("road-n", true),
+      normalScale: new T.Vector2(0.92, 0.92),
+      roughness: 0.69,
+      side: T.DoubleSide,
+    });
+    // The existing photograph encodes the same grain in each colour channel.
+    // Reuse its linear luminance for exposed aggregate and rough tar.
+    if (map) asphalt.onBeforeCompile = (shader) => {
+      shader.uniforms.lantern = { value: night ? 1 : 0 };
+      shader.fragmentShader = "uniform float lantern;\n" + shader.fragmentShader
+        .replace("#include <map_fragment>", `
+          float stone = texture2D(map, vMapUv).r;
+          diffuseColor.rgb = vec3(.048,.061,.085) + stone * vec3(1.25,1.36,1.52);
+        `)
+        .replace("#include <roughnessmap_fragment>", `
+          float roughnessFactor = clamp(.83 - stone * 3.2, .36, .84);
+        `)
+        .replace("#include <opaque_fragment>", `
+          float glancing = 1. - saturate(dot(normal, normalize(vViewPosition)));
+          float sheen = glancing * glancing * (1. - roughnessFactor);
+          vec2 road = vMapUv * 6.;
+          float edge = smoothstep(2., 8., abs(road.x - 9.45));
+          // A lantern every 14 metres, alternating shoulders.
+          float side = sign(9.45 - road.x);
+          float pool = .5 + .5 * side * cos(road.y * .2244);
+          outgoingLight += sheen * (vec3(.12,.16,.24) +
+            lantern * vec3(.61,.19,.06) * (.08 + edge * pool * pool));
+          #include <opaque_fragment>
+        `);
+    };
+    return asphalt;
+  }
   return new T.MeshPhongMaterial({
     map,
-    color: map ? 0xffffff : { pier: 0xe7ae73, road: 0x474672, basalt: 0x543342, sand: 0xffdf8a }[name],
+    color: map ? 0xffffff : { pier: 0xe7ae73, basalt: 0x543342, sand: 0xffdf8a }[name],
     normalMap: texture(name + "-n", true),
     normalScale: new T.Vector2(0.42, 0.42),
     specular: 0x18182b,
@@ -94,7 +132,7 @@ function ribbon(
     for (const x of [left, right]) {
       const p = track.pose(d, x, typeof height === "function" ? height(t, x) : height).p;
       pos.push(...p.toArray());
-      uv.push((x - left) / repeat, (d - start) / repeat);
+      uv.push((x - left) / repeat, d / repeat);
     }
     const n = i * 2;
     if (i < steps) ix.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
@@ -117,7 +155,10 @@ function atmosphere(root, index) {
       depthWrite: false,
       uniforms: { panorama: { value: texture("sky") }, theme: { value: index } },
       vertexShader: `varying vec3 v;
-    void main(){v=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    void main(){
+      v=position;
+      gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;
+    }`,
       fragmentShader: `varying vec3 v; uniform sampler2D panorama; uniform float theme;
     void main(){
       vec3 n=normalize(v);
@@ -128,6 +169,13 @@ function atmosphere(root, index) {
       sky+=max(vec3(0.),hdr-.11)*1.55;
       if(theme>.5)sky=mix(vec3(.95,.29,.44),vec3(.026,.022,.21),h)+hdr*.28;
       if(theme>1.5)sky=mix(vec3(1.,.47,.085),vec3(.38,.042,.18),h)+hdr*.45;
+      // Compress two banks of the panorama towards the horizon. The lower
+      // bank picks up the last warm light through the distance haze.
+      float low=texture2D(panorama,vec2(uv.x+.31,.56+.65*n.y)).r;
+      float bank=smoothstep(.04,.29,low)*(1.-smoothstep(.04,.32,n.y));
+      float high=smoothstep(.075,.37,hdr.r);
+      vec3 cloud=theme<.5?vec3(1.,.89,.74):theme<1.5?vec3(1.,.49,.38):vec3(1.,.72,.36);
+      sky=mix(sky,cloud,.53*bank+.28*high);
       float sun=max(0.,dot(n,normalize(vec3(.34,.24,-1.))));
       sky+=vec3(1.,.8,.43)*(pow(sun,45.)*.6+smoothstep(.996,.997,sun)*3.);
       gl_FragColor=vec4(sky,1.);
@@ -135,7 +183,9 @@ function atmosphere(root, index) {
     }`,
     }),
   );
-  sky.renderOrder = -2;
+  // Draw the distant layers last so depth rejects covered sky and water.
+  sky.frustumCulled = false;
+  sky.renderOrder = 3;
   root.add(sky);
   const sea = new T.Mesh(
     new T.PlaneGeometry(1150, 1150),
@@ -156,6 +206,7 @@ function atmosphere(root, index) {
     }`,
     }),
   );
+  sea.renderOrder = 2;
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = index === 1 ? -22 : -2;
   root.add(sea);
@@ -164,17 +215,76 @@ function atmosphere(root, index) {
   };
 }
 
+// Bake the fixed sun and hemisphere into compact vertex colours. One
+// multi-draw keeps independent frustum tests for the sections in each view.
+function scenery(root, groups, sun, hemi) {
+  const dir = sun.position.clone().normalize(),
+    normal = new T.Matrix3(),
+    v = new T.Vector3(),
+    light = new T.Color();
+  const byte = (c) => Math.round(Math.min(1, c) * 255);
+  let vertices = 0, indices = 0;
+  for (const group of groups.values()) {
+    group.vertices = group.indices = 0;
+    for (const { g } of group.instances) {
+      group.vertices += g.attributes.position.count;
+      group.indices += g.index?.count ?? g.attributes.position.count;
+    }
+    vertices += group.vertices;
+    indices += group.indices;
+  }
+  const batch = new T.BatchedMesh(groups.size, vertices, indices, new T.MeshBasicMaterial({ vertexColors: true }));
+  batch.sortObjects = batch.frustumCulled = false;
+  for (const group of groups.values()) {
+    const xyz = new Float32Array(group.vertices * 3),
+      rgb = new Uint8Array(group.vertices * 3),
+      ix = new Uint32Array(group.indices);
+    let offset = 0, next = 0;
+    for (const { g, transform, color, glow } of group.instances) {
+      const base = offset / 3;
+      normal.getNormalMatrix(transform);
+      for (let i = 0; i < g.attributes.position.count; i++) {
+        v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(transform);
+        v.toArray(xyz, offset);
+        if (glow) light.copy(color);
+        else {
+          v.fromBufferAttribute(g.attributes.normal, i).applyNormalMatrix(normal);
+          const direct = Math.max(0, dir.dot(v)) * sun.intensity;
+          light.copy(hemi.groundColor).lerp(hemi.color, v.y * 0.5 + 0.5).multiplyScalar(hemi.intensity);
+          light.r += sun.color.r * direct;
+          light.g += sun.color.g * direct;
+          light.b += sun.color.b * direct;
+          light.multiply(color).multiplyScalar(1 / Math.PI);
+        }
+        rgb[offset++] = byte(light.r);
+        rgb[offset++] = byte(light.g);
+        rgb[offset++] = byte(light.b);
+      }
+      const count = g.index?.count ?? g.attributes.position.count;
+      for (let i = 0; i < count; i++) ix[next++] = base + (g.index ? g.index.array[i] : i);
+    }
+    const section = new T.BufferGeometry();
+    section.setAttribute("position", new T.BufferAttribute(xyz, 3));
+    section.setAttribute("color", new T.BufferAttribute(rgb, 3, true));
+    section.setIndex(new T.BufferAttribute(ix, 1));
+    batch.addInstance(batch.addGeometry(section));
+    section.dispose();
+  }
+  root.add(batch);
+}
+
 export function world(scene, track, high) {
   const { index, length, pose } = track,
     night = index === 1,
     lava = index === 2;
   const root = new T.Group();
   scene.add(root);
-  scene.fog = new T.Fog([0xbcefff, 0xff94c8, 0xff9b71][index], 46, high ? 235 : 155);
+  scene.fog = new T.Fog([0xffebd5, 0xffadbd, 0xffab75][index], 29, high ? 218 : 155);
   const sky = atmosphere(root, index);
   const sun = new T.DirectionalLight(lava ? 0xffc184 : 0xfff1da, night ? 1.45 : 2.04);
   sun.position.set(-42, 64, -36);
-  root.add(sun, new T.HemisphereLight(night ? 0xffe0ff : 0xfffeff, night ? 0x7e5df9 : 0xbc99bb, night ? 1.65 : 1.84));
+  const hemi = new T.HemisphereLight(night ? 0xffe0ff : 0xfffeff, night ? 0x7e5df9 : 0xbc99bb, night ? 1.65 : 1.84);
+  root.add(sun, hemi);
 
   // Group repeated scenery in bounded chunks so each eye culls independently.
   const geometry = {
@@ -185,26 +295,29 @@ export function world(scene, track, high) {
     rock: new T.DodecahedronGeometry(0.5),
     peak: new T.CylinderGeometry(0.3, 0.5, 1, 7),
   };
-  const lit = new T.MeshLambertMaterial(),
-    neon = new T.MeshBasicMaterial(),
+  const neon = new T.MeshBasicMaterial(),
     groups = new Map();
   const hub = new T.Object3D(),
     obj = new T.Object3D();
   let bucket = 0;
   function here(d, x = 0, h = 0, flat = false) {
-    bucket = Math.floor(((d + length) % length) / 95);
+    bucket = Math.floor(((d + length) % length) / 38);
     place(hub, pose(d, x, h));
     if (flat) hub.rotation.set(0, hub.rotation.y, 0);
     hub.updateMatrix();
   }
   function put(type, color, x, y, z, w, h, d, rz = 0, rx = 0, ry = 0, glow = false) {
-    const key = bucket + type + glow;
-    if (!groups.has(key)) groups.set(key, { type, glow, instances: [] });
+    if (!groups.has(bucket)) groups.set(bucket, { instances: [] });
     obj.position.set(x, y, z);
     obj.scale.set(w, h, d);
     obj.rotation.set(rx, ry, rz, "YXZ");
     obj.updateMatrix();
-    groups.get(key).instances.push([new T.Matrix4().multiplyMatrices(hub.matrix, obj.matrix), new T.Color(color)]);
+    groups.get(bucket).instances.push({
+      g: geometry[type],
+      transform: new T.Matrix4().multiplyMatrices(hub.matrix, obj.matrix),
+      color: new T.Color(color),
+      glow,
+    });
   }
   const ink = 0x232445,
     gold = 0xffba12,
@@ -213,7 +326,7 @@ export function world(scene, track, high) {
   const accent = night ? 0xff387f : lava ? 0xff6928 : 0x00aaba;
   const rainbow = [0xff4962, 0xff9220, 0xffef21, 0x53f789, 0x29dcff, 0x8465ff, 0xff59c4];
   const plank = surface("pier"),
-    road = surface(lava ? "basalt" : "road");
+    road = surface(lava ? "basalt" : "road", night);
   const sand = !index ? surface("sand") : null;
   for (let i = 0; i < 12; i++) {
     const a = (length * i) / 12,
@@ -228,8 +341,8 @@ export function world(scene, track, high) {
     const d = (i + 0.5) * span;
     here(d);
     for (const s of [-1, 1]) {
-      const tone = i % 2 ? cream : night ? 0x25e7ff : red;
-      put("box", tone, 8.54 * s, 0.055, 0, 0.89, 0.13, span * 1.05, 0, 0, 0, night);
+      const tone = i % 2 ? cream : night ? 0x18dfff : 0xff2445;
+      put("box", tone, 8.54 * s, 0.055, 0, 0.99, 0.16, span * 1.05, 0, 0, 0, true);
       put("box", ink, 9.34 * s, 0.15, 0, 0.46, 1.26, span * 1.35);
       put("box", i % 4 < 2 ? accent : cream, 9.34 * s, 0.75, 0, 0.52, 0.33, span * 1.34, 0, 0, 0, night || lava);
       put("box", cream, 7.91 * s, 0.034, 0, 0.12, 0.045, span * 1.14);
@@ -249,12 +362,15 @@ export function world(scene, track, high) {
   }
 
   // Double-sided start gantry with a moving checker pennant on either side.
-  const flags = [];
+  const flags = [], arches = [];
+  const finishSign = painted("TURBO BENTO", "#241f48", "#fff9ce", true),
+    boostSign = painted("»  BOOST  »", "#241f48", "#ffd22a", true);
   function gantry(d, finish) {
     here(d);
     const tint = finish ? accent : gold;
     // Leave clearance for the airborne pack on the volcano finish straight.
-    const lift = lava && d === 0 ? 7 : 0;
+    const lift = lava && d === 0 ? 7 : d === -25 ? 0.65 : 0;
+    arches.push({ d, lift });
     if (lift) for (const side of [-1, 1]) put("box", ink, 9 * side, lift / 2, 0, 1.45, lift, 1.57);
     hub.translateY(lift);
     hub.updateMatrix();
@@ -286,7 +402,7 @@ export function world(scene, track, high) {
     for (const s of [-1, 1]) {
       const sign = new T.Mesh(
         new T.PlaneGeometry(14, 1.76),
-        painted(finish ? "TURBO BENTO" : "»  BOOST  »", "#241f48", finish ? "#fff9ce" : "#ffd22a", true),
+        finish ? finishSign : boostSign,
       );
       place(sign, pose(d));
       sign.translateY(7.26 + lift);
@@ -400,9 +516,23 @@ export function world(scene, track, high) {
       }
     }
     if (i % 3 === 0) {
-      here(i * 14, 0, 0, true);
+      const d = i * 14;
+      // Check the closing stretch too. The ready camera looks back at the
+      // second arch, across the last garland before the spline wraps.
+      let clearance = lava && (d < 42 || d > length - 28) ? 13.5 : 7.2;
+      for (const arch of arches) {
+        const delta = Math.abs(d - arch.d);
+        if (Math.min(delta, Math.abs(length - delta)) < 30)
+          clearance = Math.max(clearance, 11.4 + arch.lift);
+      }
+      // Hang the final strand from the back arch itself. In perspective a
+      // strand several metres closer to the grid can cover the lettering.
+      if (length - d <= 42) {
+        here(-25);
+        clearance = 11.5;
+      } else here(d);
       for (let j = -4; j <= 4; j++) {
-        const h = (lava && (i * 14 < 42 || i * 14 > length - 28) ? 13.5 : 7.2) + j * j * 0.083;
+        const h = clearance + j * j * 0.083;
         put("box", ink, j * 2.42, h, 0, 2.57, 0.054, 0.06, j * 0.068);
         if (night) lantern(j * 2.42, h - 0.8, 0);
         else put("cone", rainbow[(j + 5 + i) % 7], j * 2.42, h - 0.49, 0, 1.02, 1.14, 1.02, Math.PI);
@@ -435,7 +565,7 @@ export function world(scene, track, high) {
     }
   }
 
-  // Islands on the horizon, clouds and the caldera inside the circuit.
+  // Islands on the horizon and the caldera inside the circuit.
   bucket = -1;
   for (let i = 0; i < 28; i++) {
     const a = (i * Math.PI) / 14,
@@ -447,8 +577,6 @@ export function world(scene, track, high) {
       put("rock", lava ? 0x633558 : 0x257c83, 0, 0, 0, 69, h * 1.85, 69);
       put("rock", lava ? 0xb44244 : 0x67b84d, 0, h * 0.62, 0, 53, h * 0.75, 53);
     }
-    for (let j = 0; j < 5; j++)
-      put("ball", night ? 0xffb7df : cream, 12 * j, night ? -15 + (j % 3) * 2 : h + 24 + (j % 3) * 4, 0, 31, 16, 21);
   }
   if (lava) {
     hub.position.set(121, 0, -69);
@@ -457,14 +585,24 @@ export function world(scene, track, high) {
     put("peak", 0xff5420, 0, 39, 0, 43, 7, 43, 0, 0, 0, true);
     for (let j = 0; j < 8; j++) put("rock", 0x9a4957, j * 3, 48 + j * 4, 0, 19 + j, 14, 20);
   }
-  for (const { type, glow, instances } of groups.values()) {
-    const mesh = new T.InstancedMesh(geometry[type], glow ? neon : lit, instances.length);
-    instances.forEach(([matrix, color], i) => {
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, color);
-    });
-    root.add(mesh);
+  // All road ribbons, ramps and sign faces with the same material can
+  // share a draw. Their combined geometry is only a few hundred vertices.
+  const ribbons = new Map();
+  for (const mesh of root.children) {
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.material.isShaderMaterial) continue;
+    if (!ribbons.has(mesh.material)) ribbons.set(mesh.material, []);
+    ribbons.get(mesh.material).push(mesh);
   }
+  for (const [material, meshes] of ribbons) {
+    const parts = meshes.map((m) => {
+      m.updateMatrix();
+      root.remove(m);
+      return m.geometry.applyMatrix4(m.matrix);
+    });
+    root.add(new T.Mesh(mergeGeometries(parts), material));
+    for (const part of parts) part.dispose();
+  }
+  scenery(root, groups, sun, hemi);
 
   const cube = new T.BoxGeometry(1.55, 1.55, 1.55),
     mystery = painted("?", "#008de7", "#ffffbb");

@@ -16,11 +16,14 @@ delete env.DISPLAY;
 const args = process.env.SOFTWARE
   ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
   : [
+      "--enable-gpu",
+      "--disable-frame-rate-limit",
+      "--disable-gpu-vsync",
+      "--enable-webgl-developer-extensions",
       "--ignore-gpu-blocklist",
       "--use-gl=angle",
       "--use-angle=vulkan",
       "--enable-features=Vulkan",
-      "--disable-vulkan-surface",
     ];
 const browser = await chromium.launch({ env, headless: true, executablePath: process.env.CHROMIUM, args });
 const html = `<!doctype html><style>body{margin:0}canvas{display:block}</style>
@@ -29,54 +32,107 @@ const html = `<!doctype html><style>body{margin:0}canvas{display:block}</style>
 import * as T from "three";
 import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
 import {createGame,prepare,createAsset} from "/game/index.js";
-const renderer=new T.WebGLRenderer({antialias:true,powerPreference:"high-performance",preserveDrawingBuffer:true});
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
 document.body.appendChild(renderer.domElement);
 renderer.info.autoReset=false;
 const gl=renderer.getContext();
 window.device=gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,16/9,.08,900);
-let draw,game;
+let draw,game,lateUploads;
+const initTexture=renderer.initTexture.bind(renderer);
+renderer.initTexture=(texture)=>{
+  initTexture(texture);
+  // Static art, including the HUD sheet, must stay resident for the race.
+  // BatchedMesh matrix and visibility data are dynamic by design.
+  texture.onUpdate=()=>{lateUploads++;};
+};
 await prepare();
 window.gallerySize=(await new GLTFExporter().parseAsync(createAsset(),{binary:true})).byteLength;
 window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
   game?.dispose();
+  lateUploads=0;
   const stage={setDraw:fn=>draw=fn};
   game=createGame({scene,camera,renderer,stage,seed:845,options:{stageId,coopMode,localSlot,audible:()=>false}});
   // A cold pair of road maps used to stall the first bend for over 100 ms.
   // Check uploads directly so slower hardware can run this test too.
   scene.traverse(({material})=>{
-    if(!material?.normalMap)return;
-    for(const map of [material.map,material.normalMap]){
-      if(!map?.image)throw Error("Missing track texture");
-      map.onUpdate=()=>{throw Error("Late texture upload: "+map.image.src)};
+    if(!material)return;
+    if(material.normalMap && !material.map?.image)throw Error("Missing track texture");
+    for(const map of [material.map,material.normalMap,material.uniforms?.panorama?.value]){
+      if(!map)continue;
+      if(!map.image)throw Error("Missing track texture");
+      map.onUpdate=()=>{lateUploads++;};
     }
   });
 };
-window.frame=(n,ready=false)=>{
+window.frame=(n,ready=false,alpha=1,dt=1/60)=>{
   const w=innerWidth,h=innerHeight;
   if(renderer.domElement.width!==w || renderer.domElement.height!==h) renderer.setSize(w,h);
   camera.aspect=w/h;
   for(let i=0;i<n;i++)game.update(1/60,game.botPolicy(0),game.botPolicy(1));
   renderer.info.reset();
-  game.render(1/60,ready?"ready":"play",1);
+  game.render(dt,ready?"ready":"play",alpha);
   draw();
-  const err=gl.getError(); if(err!==gl.NO_ERROR || renderer.getScissorTest() || !renderer.autoClear) throw Error("WebGL error "+err+", scissor "+renderer.getScissorTest()+", autoClear "+renderer.autoClear);
-  return {...renderer.info.render};
+  if(lateUploads) throw Error("Late texture uploads: "+lateUploads);
+  if(renderer.getScissorTest() || !renderer.autoClear) throw Error("Leaked viewport state");
+  return renderer.info.render;
 };
 window.bench=async count=>{
   const raf=()=>new Promise(requestAnimationFrame);
-  for(let i=0;i<20;i++){await raf();window.frame(1);}
-  const times=[];
-  let t=await raf(),start=t,stats;
+  const timer=gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  const queries=timer ? Array.from({length:count},()=>gl.createQuery()) : [];
+  // Bound the queue to one in-flight frame. An unlimited headless compositor
+  // otherwise reports CPU submission rate and stalls when the queue fills.
+  const pixel=new Uint8Array(4);
+  function completeFrame(){
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    return raf();
+  }
+  // One authoritative tick per two rendered frames.
+  const render=i=>window.frame(i%2,false,i%2 ? .5 : 1,1/120);
+  for(let i=0;i<60;i++){render(i);await completeFrame();}
+  if(timer)gl.getParameter(timer.GPU_DISJOINT_EXT);
+  const times=[],calls=[],gpu=[],triangles=[];
+  const programs=renderer.info.programs.length;
+  const {textures,geometries}=renderer.info.memory;
+  await raf();
+  let t=performance.now(),start=t;
   for(let i=0;i<count;i++){
-    const now=await raf();stats=window.frame(1);
+    if(timer)gl.beginQuery(timer.TIME_ELAPSED_EXT,queries[i]);
+    const stats=render(i);
+    if(timer)gl.endQuery(timer.TIME_ELAPSED_EXT);
+    calls.push(stats.calls);
+    triangles.push(stats.triangles);
+    await completeFrame();
+    const now=performance.now();
     times.push(now-t);t=now;
   }
-  return {fps:(count*1000/(t-start)).toFixed(1),p95ms:times.sort((a,b)=>a-b)[Math.floor(count*.95)].toFixed(1),maxMs:times.at(-1).toFixed(1),stats};
+  if(timer){
+    while(!gl.getQueryParameter(queries.at(-1),gl.QUERY_RESULT_AVAILABLE))await raf();
+    if(gl.getParameter(timer.GPU_DISJOINT_EXT))throw Error("Disjoint GPU timer");
+    for(const q of queries){
+      gpu.push(gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6);
+      gl.deleteQuery(q);
+    }
+  }
+  const err=gl.getError();if(err!==gl.NO_ERROR)throw Error("WebGL error "+err);
+  function summary(a){
+    a.sort((a,b)=>a-b);
+    const p=f=>+a[Math.ceil(a.length*f)-1].toFixed(3);
+    return {median:p(.5),p95:p(.95),max:p(1)};
+  }
+  const growth={textures:renderer.info.memory.textures-textures,geometries:renderer.info.memory.geometries-geometries,
+    programs:renderer.info.programs.length-programs};
+  const overBudget=times.filter(ms=>ms>=8.3).length;
+  return {count,lateUploads,growth,overBudget,fps:+(count*1000/(t-start)).toFixed(1),frameMs:summary(times),
+    gpuMs:timer?summary(gpu):null,calls:summary(calls),triangles:summary(triangles)};
 };
 </script>`;
 const errors = [];
 try {
+  const session = await browser.newBrowserCDPSession();
+  const { gpu } = await session.send("SystemInfo.getInfo");
+  console.log({ chromium: browser.version(), compositor: gpu.featureStatus.gpu_compositing, webgl: gpu.featureStatus.webgl });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.on("pageerror", (e) => {
     errors.push(e.message);
@@ -104,7 +160,10 @@ try {
   });
   await page.goto("http://localhost/");
   await page.waitForFunction(() => window.setup !== undefined);
-  console.log(await page.evaluate(() => ({ device: window.device, galleryBytes: window.gallerySize })));
+  const info = await page.evaluate(() => ({ device: window.device, galleryBytes: window.gallerySize }));
+  console.log(info);
+  if (!process.env.SOFTWARE && (!/Vulkan/i.test(info.device) || /SwiftShader|llvmpipe/i.test(info.device)))
+    throw Error("Hardware Vulkan unavailable");
   const shot = async (name, n, ready = false) => {
     await page.evaluate(([n, ready]) => window.frame(n, ready), [n, ready]);
     await page.screenshot({ path: out + "/" + name + ".png" });
@@ -113,7 +172,11 @@ try {
     await page.evaluate((id) => window.setup(id), track);
     await shot(track + "-ready", 0, true);
     await shot(track + "-grid", 67);
-    await shot(track + "-split", 77);
+    await page.evaluate(() => {
+      window.frame(65);
+      for (let i = 0; i < 11; i++) window.frame(1);
+    });
+    await shot(track + "-split", 1);
     console.log(track, await page.evaluate((n) => window.bench(n), Number(process.env.FRAMES) || 300));
     await shot(track + "-turn", 85);
   }
