@@ -135,9 +135,11 @@ const tally = list => {
 };
 
 export function summary(assets) {
+  const arcadeCount = assets.filter(a => a.source === "arcade").length;
   return {
     total: assets.length,
-    directDownloadCount: assets.filter(a => a.shard || a.source === "polyhaven").length,
+    ...(arcadeCount && { arcadeCount }),
+    directDownloadCount: arcadeCount + assets.filter(a => a.shard || a.source === "polyhaven").length,
     directObjaverseCount: assets.filter(a => a.shard).length,
     sketchfabCount: assets.filter(a => a.source === "sketchfab").length,
     polyhavenCount: assets.filter(a => a.source === "polyhaven").length,

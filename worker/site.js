@@ -5,6 +5,7 @@ const upstream = "https://djasha.github.io/botbento-arcade/";
 export const siteOrigin = "https://arcade.botbento.com";
 const host = siteOrigin + "/";
 const files = new Map([
+  ["fursan-play/index.html", "text/html; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"], ["favicon.svg", "image/svg+xml"], ["brand.svg", "image/svg+xml"], ["social.jpg", "image/jpeg"],
   ["sitemap.xml", "application/xml; charset=utf-8"],
   ["llms.txt", "text/plain; charset=utf-8"],
@@ -32,8 +33,16 @@ const isArt = name => fpsAudio.test(name) || kitchenAudio.test(name) || art.test
 const artTypes = {
   ktx2: "image/ktx2", opus: "audio/ogg; codecs=opus", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2", wasm: "application/wasm",
   jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
+// Only flat, public Unity output names. Share the template allowlist with the packer.
+export function unityAssetType(name) {
+  const build = /^fursan-play\/Build\/[\w-]+(?:\.[\w-]+)*\.(js|unityweb|part\d{2}|json)$/.exec(name);
+  if (build) return { js: "application/javascript", json: "application/json" }[build[1]] ?? "application/octet-stream";
+  const art = /^fursan-play\/TemplateData\/[a-zA-Z0-9][\w-]*\.(jpg|webp|png|css|ico)$/.exec(name);
+  if (art) return { jpg: "image/jpeg", webp: "image/webp", png: "image/png", css: "text/css", ico: "image/x-icon" }[art[1]];
+}
 const mime = (name, games) => {
   if (files.has(name)) return files.get(name);
+  if (name.startsWith("fursan-play/")) return unityAssetType(name);
   if (name === "blockzero/maps/EXTRA_MAPS_CREDITS.md") return "text/plain; charset=utf-8";
   if (fpsAudio.test(name) || fpsArt.test(name)) return artTypes[name.split(".").pop()];
   const cover = /^covers\/avif\/([a-z]{2,20})-(?:640|1120|1920)\.avif$/.exec(name);
@@ -64,6 +73,12 @@ const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; f
 // The asset library shows previews from the hosts that hold the models.
 const libraryPolicy = url => policy(url).replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
 
+// Unity decompresses in blob workers and compiles WebAssembly in this document only.
+const unityPlayPolicy = () => "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; " +
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob: data:; worker-src 'self' blob:; " +
+  "connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; " +
+  "style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com";
+
 const day = 86400, staleWindow = 7 * day;
 const edgePolicy = `public, max-age=${day}, stale-while-revalidate=${staleWindow}`;
 const privateResponse = headers => headers.has("Set-Cookie") ||
@@ -88,6 +103,10 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
   // The game documents resolve art and modules relative to the root. Redirect
   // both /game and /game/ there. Browsers carry the original fragment (private
   // lobby or spectator ticket) through without sending it to this worker.
+  if (/^\/fursan(?:-play)?\/?$/.test(url.pathname))
+    return new Response(null, { status: 307, headers: {
+      Location: "/fursan-play/index.html", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+    } });
   const short = /^\/([a-z0-9][a-z0-9-]{0,47})\/?$/.exec(url.pathname);
   // A bare asset directory is still not a file. Only redirect its trailing
   // slash form for a document navigation, never an art or API request.
@@ -200,7 +219,7 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
     }
     if (html) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
-      headers.set("Content-Security-Policy", (name === "library.html" ? libraryPolicy : policy)(url));
+      headers.set("Content-Security-Policy", (name === "fursan-play/index.html" ? unityPlayPolicy : name === "library.html" ? libraryPolicy : policy)(url));
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
       // The team's inbox. Its data needs a token, and the page itself stays out of search.
       if (name === "reports.html") headers.set("X-Robots-Tag", "noindex, nofollow");

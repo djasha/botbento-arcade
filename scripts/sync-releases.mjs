@@ -1,6 +1,8 @@
 // Generate public/releases/catalog.json with automatic git changelogs for
 // Arcade's built-in games plus sanitized external showcase releases.
 // Runs locally without GitHub Actions. Private source code and local paths are never copied.
+import { syncLibraryGames } from "./sync-library-games.mjs";
+import { siteOrigin } from "../worker/site.js";
 import { titles } from "../src/catalog.js";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -288,6 +290,9 @@ export async function buildReleasesCatalog() {
         media.bytes = sum.bytes;
         media.sha256 = sum.sha256;
       }
+      // Publish a local play link only when the separately packed build ships.
+      if (record.id === "fursan" && existsSync(resolve(root, "public/fursan-play/index.html")))
+        record.playUrl = siteOrigin + "/fursan-play/index.html";
       external.push(record);
     }
   }
@@ -321,6 +326,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       .filter(Boolean);
     for (const dir of extra) await importExternalRepo(dir);
     const catalog = await buildReleasesCatalog();
+    const counts = await syncLibraryGames({ refresh: true });
+    console.log("Library:", counts.total, "assets including", counts.arcadeCount, "Arcade originals");
     console.log(
       `Built releases catalog: ${Object.keys(catalog.games).length} arcade games, ${catalog.external.length} external showcase(s)`,
     );

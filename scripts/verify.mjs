@@ -1,11 +1,13 @@
 // Inspect the actual Vite output. No browser, remote service or API key needed.
 import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { coopModels, artGames, serveSite, siteOrigin } from "../worker/site.js";
+import { buildFiles, chunkSize, limit } from "./pack-fursan-webgl.mjs";
 import { esc } from "../src/releases.js";
 import { shots } from "../src/shots.js";
 import { avifWidths } from "../src/brand.js";
@@ -48,6 +50,32 @@ async function loadRelease() {
     throw error;
   });
   return files;
+}
+
+export function verifyUnity(files) {
+  const prefix = "fursan-play/", build = prefix + "Build/";
+  const paths = [...files.keys()].filter(name => name.startsWith(prefix));
+  if (!paths.length) return false;
+  for (const name of paths) assert(files.get(name).length < limit, "Oversized Unity file: " + name);
+  assert(files.has(prefix + "index.html"), "Missing Unity player");
+  const manifest = JSON.parse(files.get(build + "chunks.json")?.toString() || "null");
+  assert(manifest?.chunks?.length && manifest.chunks.length <= 100, "Missing or invalid Unity manifest");
+  const expected = new Set([...buildFiles, "chunks.json"]);
+  const hash = createHash("sha256");
+  let total = 0;
+  for (const [i, part] of manifest.chunks.entries()) {
+    const file = "WebGL.data.part" + String(i).padStart(2, "0");
+    const bytes = files.get(build + file);
+    assert(bytes?.length && bytes.length <= chunkSize, "Missing or oversized Unity part: " + file);
+    assert.deepEqual(part, { file, ...digest(bytes) }, "Corrupt Unity part: " + file);
+    expected.add(file);
+    total += bytes.length;
+    hash.update(bytes);
+  }
+  assert.deepEqual(new Set(paths.filter(name => name.startsWith(build)).map(name => name.slice(build.length))), expected);
+  assert.equal(total, manifest.totalBytes);
+  assert.equal(hash.digest("hex"), manifest.dataSha256);
+  return true;
 }
 
 export function verifyApp(files) {
@@ -94,6 +122,7 @@ export function verifyApp(files) {
   visit("index.html");
   visit("library.html");
   visit("reports.html");
+  if (verifyUnity(files)) visit("fursan-play/index.html");
   assert(files.get("library/catalog.json")?.length, "Missing the asset library catalog");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
   const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
@@ -201,6 +230,9 @@ async function verify() {
       assert.equal(geometry.triangles, stl.readUInt32LE(80), "Mismatch between solid exports");
     }
   }
+  const library = JSON.parse(output("library/catalog.json"));
+  const originals = library.assets.filter(a => a.source === "arcade");
+  assert.equal(originals.length, ids.length, "Missing or duplicate Arcade originals");
   const assets = {}, playable = {};
   for (const game of manifest.games) {
     const { id, asset } = game;
@@ -230,6 +262,12 @@ async function verify() {
     assert(preview.equals(inputs["public/covers/" + id + "-model.webp"]) && !preview.equals(cover), "Stale model image: " + id);
     const bytes = output(localPath(asset.url, mount));
     assert.equal(digest(bytes).sha256, asset.sha256, "GLB integrity mismatch: " + id);
+    const listing = originals.find(a => a.id === "arcade-" + id);
+    assert(listing && listing.sha256 === asset.sha256 && listing.tris === asset.triangles &&
+      listing.glb === siteOrigin + "/" + asset.url && listing.thumb === "./" + asset.preview,
+    "Stale library model: " + id);
+    for (const extra of listing.related ?? [])
+      assert.equal(digest(output(localPath(extra.file))).sha256, extra.sha256, "Stale game art: " + extra.file);
     const geometry = await inspectGlb(bytes, id);
     assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
     assets[id] = { bytes, geometry };

@@ -22,6 +22,19 @@ test("the public catalog is a compact, complete index", () => {
   const fields = new Set(["id", "title", "author", "license", "source", "category", "tags", "tris", "anims", "likes",
     "shard", "thumb", "gameFit", "flags", "notes"]);
   for (const a of catalog.assets) {
+    if (a.source === "arcade") {
+      const id = a.id.slice("arcade-".length);
+      assert.match(a.id, /^arcade-[a-z0-9-]+$/);
+      assert.ok(a.title && a.author && a.tags.includes("arcade-original") && categories.includes(a.category));
+      assert.equal(a.license, "MIT");
+      assert.ok(a.tris > 0 && a.meshes > 0 && a.bytes > 0 && !a.shard);
+      const at = links(a, catalog.templates);
+      assert.equal(at.thumb, "./covers/" + id + "-model.webp");
+      assert.equal(at.url, siteOrigin + "/#asset-" + id);
+      assert.equal(at.glb, siteOrigin + "/artifacts/" + id + ".glb");
+      assert.equal(new URL(at.studio).searchParams.get("assetUrl"), at.glb);
+      continue;
+    }
     assert.ok(Object.keys(a).every(key => fields.has(key)), "unexpected field on " + a.id);
     assert.match(a.id, /^(?:[0-9A-Za-z]{20,32}|polyhaven-\w+)$/);
     assert.ok(a.title && a.author && Array.isArray(a.tags), a.id);
@@ -69,7 +82,7 @@ test("search, filters and shareable addresses agree", () => {
   assert.deepEqual(vehicles.counts, all.counts, "category pills count the other filters only");
   const shared = find(state);
   assert.ok(shared.hits.every(a => a.category === "vehicles" && a.source === "objaverse" && a.anims > 0 && a.text_.includes("cyberpunk")));
-  assert.ok(find({ direct: true }).hits.every(a => a.shard || a.source === "polyhaven"));
+  assert.ok(find({ direct: true }).hits.every(a => a.shard || a.source === "polyhaven" || a.source === "arcade"));
   assert.ok(find({ wheels: true }).hits.every(a => a.flags.includes("wheel-nodes")));
   assert.ok(find({ license: "cc0" }).hits.every(a => a.license === "CC0-1.0"));
   assert.ok(find({ license: "by" }).hits.every(a => a.license.startsWith("CC-BY") && !a.license.includes("NC")));

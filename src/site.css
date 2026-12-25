@@ -160,6 +160,8 @@
 /* Lime marks the one main action, and the play button under the pointer. */
 .site .go{position:absolute;right:clamp(12px,1.2vw,18px);bottom:clamp(12px,1.2vw,18px);display:grid;place-items:center;width:46px;height:46px;border-radius:99px;background:#16181cb8;color:var(--paper);backdrop-filter:blur(12px)}
 .site .tool{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:99px;background:#16181cb8;color:var(--paper);backdrop-filter:blur(12px)}
+.site .playable .go{background:var(--acid);color:var(--ink);font-size:14px;font-weight:750}
+.site .playable .game-name [lang=ar]{display:block;text-align:left;margin-top:4px}
 .site .game .tool{position:absolute;top:12px;right:12px}
 .site .empty-filter{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:28px;border-radius:var(--round);background:var(--panel)}
 
@@ -389,7 +391,9 @@
   .site .rail{gap:10px}
   .site .game{height:clamp(196px,52vw,270px)}
   .site .game:not(.wide) .game-open{padding:12px}
-  .site .game:not(.wide) .go{display:none}
+  .site .game:not(.wide):not(.playable) .go{display:none}
+  .site .game.playable:not(.wide) .go{top:8px;left:8px;width:44px;height:44px}
+  .site .game.playable:not(.wide) .game-open:after{background:linear-gradient(transparent 20%,#0d0e11f5)}
   .site .game:not(.wide) .game-name b{font-size:18px}
   .site .game:not(.wide) .game-name small{font-size:13px}
   .site .game:not(.wide) .kind{display:none}

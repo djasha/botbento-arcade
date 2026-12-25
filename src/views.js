@@ -5,7 +5,7 @@ import { titles, featured, points, repo } from "./catalog.js";
 import { avifSet, brand, coverSet, heroSizes } from "./brand.js";
 import { icon, action } from "./icons.js";
 import { bentoRows, categories, genres, hasMultiplayer } from "./gallery-filters.js";
-import { esc, repoLabel } from "./releases.js";
+import { esc, repoLabel, safeHttpsUrl } from "./releases.js";
 import { shots } from "./shots.js";
 import { notes, latest, added, runLength } from "./notes.js";
 import { targets, tiers } from "./medals.js";
@@ -82,8 +82,40 @@ function capabilities(g) {
   return `<span class="capabilities"><span>${coop.kind === "versus" ? "2P Versus" : "2P Co-Op"}</span>${coop.camera === "shared" ? "" : "<span>Split-Screen</span>"}<span>2 Joysticks</span></span>`;
 }
 
+// Releases use HTTPS in the public feed. Resolve our own build relative to
+// the Arcade so a preview or a portable copy stays on its own origin.
+function playHref(item) {
+  if (/^(?:https:\/\/arcade\.botbento\.com|\.)?\/fursan-play\/(?:index\.html)?$/.test(item.playUrl))
+    return "./fursan-play/index.html";
+  return safeHttpsUrl(item.playUrl);
+}
+
+export function allGames(projects) {
+  const external = projects.filter(item => playHref(item) && !gameOf(item.id));
+  return [...external, ...library];
+}
+const favoriteKey = g => (g.playUrl ? "showcase:" : "game:") + g.id;
+export function filteredGames(list, filter, favorites) {
+  if (filter === "fav") return list.filter(g => favorites.has(favoriteKey(g)));
+  if (!categories[filter]) return list;
+  return list.filter(g => g.playUrl ? (g.genre || "").toLowerCase().includes(filter) : categories[filter].matches(g));
+}
+
 /** One tile. It opens the game's page, and its round button starts the game. */
 export function tile(g, { wide = false, saved = false, best = 0, plain = false } = {}) {
+  if (g.playUrl) {
+    // Keep just enough of the release for local filtering of the static rail.
+    const { id, title, titleAr, genre, cover, playUrl } = g;
+    return `<div class="game playable${wide ? " wide" : ""}" data-game="${esc(id)}"
+      data-release="${esc(JSON.stringify({ id, title, titleAr, genre, cover, playUrl }))}">
+      <a class="game-open" href="./showcase-${esc(g.id)}.html">
+        <img loading="lazy" alt="" src="${esc(g.cover)}">
+        <span class="game-name"><b>${nameOf(g)}</b>${g.titleAr ? `<span lang="ar" dir="rtl">${esc(g.titleAr)}</span>` : ""}<small>${esc(g.genre)}</small></span>
+      </a>
+      <a class="go bright" href="${esc(playHref(g))}" aria-label="Play ${nameOf(g)}">Play</a>
+      ${pin(favoriteKey(g), g.title, saved)}
+    </div>`;
+  }
   return `<div class="game${wide ? " wide" : ""}" data-game="${g.id}">
     <a class="game-open" href="${pageLink(g.id)}" data-game-link="${g.id}">
       ${picture(g.id, wide ? "(max-width:1000px) 96vw, 48vw" : "(max-width:1000px) 48vw, 24vw", `<img loading="lazy" alt="" src="./covers/card/${g.id}.webp">`)}
@@ -96,7 +128,7 @@ export function tile(g, { wide = false, saved = false, best = 0, plain = false }
 }
 export function rail(list, favorites, scores = {}) {
   const wide = bentoRows(list.length);
-  return list.map((g, i) => tile(g, { wide: wide[i], saved: Boolean(favorites?.has("game:" + g.id)), best: scores[g.id] })).join("");
+  return list.map((g, i) => tile(g, { wide: wide[i], saved: Boolean(favorites?.has(favoriteKey(g))), best: scores[g.id] })).join("");
 }
 
 /** The newest news without repeats: two from the latest game, then one from each. */
@@ -128,6 +160,7 @@ export const segments = (name, options, current) => `<div class="segments" role=
 const reportButton = (item, classes) => `<button type="button" class="${classes}" data-report="${esc(item.id)}" aria-label="Report an issue or idea for ${esc(item.title)}" title="Report">${icon("flag", 18)}</button>`;
 
 export const showcase = item => {
+  const href = playHref(item);
   const hidden = item.repoVisibility === "private";
   const newest = item.changelog?.[0]?.sections?.[0]?.items?.[0] || item.recentCommits?.[0]?.summary || "";
   return `<article class="showcase" data-showcase="${esc(item.id)}">
@@ -142,7 +175,7 @@ export const showcase = item => {
       <small>${[item.genre, item.engine?.split(" · ")[0], "v" + item.version, item.releasedAt && "updated " + day(item.releasedAt)].filter(Boolean).map(esc).join(" · ")}</small>
       ${newest ? `<p class="latest"><b>New in this version</b> ${esc(newest)}</p>` : ""}
       <div class="actions">
-        ${item.playUrl ? `<a class="button bright" ${blank} href="${esc(item.playUrl)}">${action("play", "Play build")}</a>` : ""}
+        ${href ? `<a class="button bright" href="${esc(href)}">${action("play", "Play now")}</a>` : ""}
         <a class="button cream" href="./showcase-${esc(item.id)}.html">View project</a>
         <button type="button" class="button soft" data-changelog>Changelog</button>
         ${hidden ? "" : `<button type="button" class="button soft" data-studio>Add to Studio</button>
@@ -175,7 +208,7 @@ export const modelCard = ({ key, name, from, href, art }, saved = false) => `<di
   ${pin(key, name, saved)}</div>`;
 export const chips = (list, current) => list.map(([key, label, n]) =>
   `<button type="button" class="pill" data-filter="${key}" aria-pressed="${current === key}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("");
-export const gameChips = n => [["all", "All", titles.length], ...Object.entries(categories).map(([key, c]) => [key, c.label]), ["fav", "Favorites", n]];
+export const gameChips = (n, total = titles.length) => [["all", "All", total], ...Object.entries(categories).map(([key, c]) => [key, c.label]), ["fav", "Favorites", n]];
 export const modelChips = n => [["all", "All", models.length], ["fav", "Favorites", n]];
 
 export const connectTile = (note = "") => `<img src="./favicon.svg" width="48" height="48" alt="">
@@ -184,7 +217,7 @@ export const connectTile = (note = "") => `<img src="./favicon.svg" width="48" h
   <button type="button" class="button ink" data-connect>${note ? "Try again" : "Connect BotBento"}</button>`;
 
 export function homePage(projects = []) {
-  const g = featured;
+  const g = featured, games = allGames(projects);
   return `${glow(g)}${header()}<div class="wrap">
     <section id="games" class="box" aria-label="Featured game">
       <div class="hero">
@@ -206,14 +239,14 @@ export function homePage(projects = []) {
       <div class="panel" id="medals"><div class="panel-head"><h2>Achievements</h2><button type="button" class="link" data-all-medals>See all</button></div><div class="panel-body">${waiting()}</div></div>
     </section>
     <section id="library" aria-labelledby="library-title">
-      <div class="section-head"><h2 id="library-title">All games</h2><div class="chip-row" id="game-filters" role="group" aria-label="Filter games">${chips(gameChips(0), "all")}</div></div>
-      <div class="rail" id="game-rail">${rail(library)}</div>
+      <div class="section-head"><h2 id="library-title">All games</h2><div class="chip-row" id="game-filters" role="group" aria-label="Filter games">${chips(gameChips(0, games.length), "all")}</div></div>
+      <div class="rail" id="game-rail">${rail(games)}</div>
     </section>
     <section id="updates" aria-labelledby="updates-title">
       <div class="section-head"><h2 id="updates-title">Latest updates</h2></div>
       <div class="news-grid">${headlines().map(news).join("")}</div>
     </section>
-    ${projects.length ? `<section id="featured" aria-labelledby="featured-title"><div class="section-head"><h2 id="featured-title">In development</h2></div>${projects.map(showcase).join("")}</section>` : ""}
+    ${projects.length ? `<section id="featured" aria-labelledby="featured-title"><div class="section-head"><h2 id="featured-title">${projects.some(playHref) ? "Game showcases" : "In development"}</h2></div>${projects.map(showcase).join("")}</section>` : ""}
     <section id="models" aria-labelledby="models-title">
       <div class="section-head"><h2 id="models-title">3D models</h2><p>Turn one around, download the GLB or open it in Studio.</p>
         <div class="chip-row" id="asset-filters" role="group" aria-label="Filter models">${chips(modelChips(0), "all")}</div></div>
@@ -221,7 +254,7 @@ export function homePage(projects = []) {
     </section>
     <section class="make">
       <h2>Make your own edition</h2>
-      <p>Every game here is open source. Change the finish, swap a model or hand the whole project to your bot.</p>
+      <p>Explore our open-source games. Change the finish, swap a model or hand the whole project to your bot.</p>
       <div class="actions"><button type="button" class="button ink" id="make-remix">${action("mix", "Remix a game")}</button>
         <a class="button plain" href="${repo}" ${blank}>${action("external", "Browse source")}</a></div>
     </section>

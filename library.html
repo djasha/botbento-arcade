@@ -49,12 +49,13 @@
     <div class="lib-cats" id="cats" role="group" aria-label="Category"></div>
     <div class="lib-controls">
       <div class="lib-toggles" role="group" aria-label="Quick filters">
-        <button type="button" class="lib-toggle" data-toggle="direct" aria-pressed="false" title="Free to fetch without an account: Objaverse GLB or Poly Haven CC0">Direct download</button>
+        <button type="button" class="lib-toggle" id="originals" aria-pressed="false">Arcade originals</button>
+        <button type="button" class="lib-toggle" data-toggle="direct" aria-pressed="false" title="Free to fetch without an account: Arcade GLB, Objaverse GLB or Poly Haven CC0">Direct download</button>
         <button type="button" class="lib-toggle" data-toggle="anim" aria-pressed="false">Animated</button>
         <button type="button" class="lib-toggle" data-toggle="wheels" aria-pressed="false" title="Vehicles whose wheel nodes are named separately">Wheel nodes</button>
       </div>
       <label class="lib-select"><span class="lib-label">License</span>
-        <select id="license"><option value="">All</option><option value="cc0">CC0</option><option value="by">CC-BY</option><option value="nc">CC-BY-NC</option></select></label>
+        <select id="license"><option value="">All</option><option value="mit">MIT</option><option value="cc0">CC0</option><option value="by">CC-BY</option><option value="nc">CC-BY-NC</option></select></label>
       <label class="lib-select"><span class="lib-label">Game fit</span>
         <select id="game"><option value="">All</option><option value="blockzero">Block Zero</option><option value="apexgt">Apex GT</option><option value="ironroad">Ironroad</option></select></label>
       <label class="lib-select"><span class="lib-label">Sort</span>
@@ -74,7 +75,7 @@
 </main>
 
 <footer class="lib-wrap lib-foot">
-  <p>Licences are as tagged by each uploader and do not clear third-party games, characters or brands. Models belong to their authors and are served by Sketchfab, Objaverse and Poly Haven, not by the Arcade.</p>
+  <p>Licences are as tagged by each uploader and do not clear third-party games, characters or brands. Arcade hosts its own models. Other models come from Sketchfab, Objaverse and Poly Haven.</p>
   <a href="./">Back to BotBento Arcade</a>
 </footer>
 <div class="lib-toast" id="toast" role="status" aria-live="polite" hidden></div>
