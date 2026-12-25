@@ -28,9 +28,8 @@ export function path(part) {
 const garden = [...herbs, "matcha", "tea"];
 const TICKET = 72;
 
-// Two transparent layers. The board holds tickets and counter labels and is
-// repainted only when something on it changes. The live layer holds what moves
-// between ticks, so chef tags glide with the chefs on a 120 Hz display.
+// One board for tickets and counter labels, plus a live layer for temporary
+// effects. The two cached tags can move without repainting either layer.
 export function createHud(renderer, camera, state, players, { you = -1, reduced = false, views, lens = {} } = {}) {
   const view = renderer?.domElement;
   if (!view?.parentElement || typeof document === "undefined") return { draw() {}, react() {}, reset() {}, dispose() {} };
@@ -50,8 +49,8 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     ratio = 1,
     css = 0,
     cssHeight = 0,
-    sized = "",
-    age = 99,
+    pending = true,
+    density = 0,
     bar = 0;
   function project(x, y, z) {
     at.set(x, y, z).project(camera);
@@ -86,9 +85,36 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     ctx.font = font(size);
     return ctx.measureText(t).width;
   }
+  // Reserve the painted label bounds. Moving names and short-lived rewards
+  // can then avoid them without reading pixels or measuring any DOM nodes.
+  const bounds = new Float32Array(4 * 48);
+  let occupied = 0, fixed = 0;
+  function reserve(x, y, halfWidth, halfHeight) {
+    bounds[occupied++] = x - halfWidth;
+    bounds[occupied++] = x + halfWidth;
+    bounds[occupied++] = y - halfHeight;
+    bounds[occupied++] = y + halfHeight;
+  }
+  function clearY(x, y, halfWidth, halfHeight) {
+    let up = y, down = y;
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (let i = 0; i < occupied; i += 4) {
+        if (x + halfWidth < bounds[i] || x - halfWidth > bounds[i + 1]) continue;
+        const lo = bounds[i + 2] - halfHeight, hi = bounds[i + 3] + halfHeight;
+        if (up > lo && up < hi) { up = lo; moved = true; }
+        if (down > lo && down < hi) { down = hi; moved = true; }
+      }
+      if (!moved) break;
+    }
+    return up < halfHeight || (down < h - halfHeight && down - y < y - up) ? down : up;
+  }
   function tag(t, x, y, bg, fg, size = 14, mark) {
     const gap = mark ? size * 1.35 : 0,
       a = wide(t, size) + size * 1.3 + gap;
+    if (x < -a / 2 || x > w + a / 2) return;
+    x = Math.max(a / 2 + 3, Math.min(w - a / 2 - 3, x));
+    if (ctx === board) reserve(x, y, a / 2 + 2, size + 2);
     rect(x - a / 2, y - size * 0.914 + 2, a, size * 1.91, size, ink);
     rect(x - a / 2, y - size * 0.914, a, size * 1.85, size, bg);
     if (mark) icon(ctx, mark, x - a / 2 + size * 1.05, y, size * 1.5);
@@ -155,32 +181,37 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     for (const k of recipes[o.dish].needs) if (!o.parts.includes(k)) n++;
     if (!n || o.taken) return;
     const pitch = 25;
+    reserve(x, y, (n * pitch) / 2 + 6, 16);
     rect(x - (n * pitch) / 2 - 5, y - 14, n * pitch + 10, 29, 14, "#272035e0");
     let j = 0;
     for (const k of recipes[o.dish].needs) if (!o.parts.includes(k)) icon(ctx, k, x + (j++ - (n - 1) / 2) * pitch, y, 22);
   }
 
-  // Compare the few values the board shows instead of repainting every tick.
+  // Ticket timers change more often than station labels. On wide screens
+  // reserve the top band for tickets so a timer update can leave labels alone.
   const seen = [];
   let index = 0,
-    dirty = true;
-  function mark(v) {
+    dirty = true,
+    timers = false;
+  function mark(v, timer = false) {
     if (seen[index] !== v) {
       seen[index] = v;
-      dirty = true;
+      if (timer) timers = true;
+      else dirty = true;
     }
     index++;
   }
   function scan(mode, cpu) {
     index = 0;
+    timers = false;
     mark(mode);
     mark(cpu);
     mark(state.score);
     mark(state.combo);
     mark(state.served);
     mark(state.fever > 0);
-    mark(state.fever >> 3);
-    mark(state.chain >> 3);
+    mark(state.fever >> 3, true);
+    mark(state.chain >> 3, true);
     if (!grand) mark(Math.ceil((state.total - state.frame) / 60));
     else {
       mark(state.stations);
@@ -200,32 +231,49 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       mark(o.id);
       mark(o.parts.length);
       mark(o.taken);
-      mark(o.ticks >> 3);
-      mark(o.ticks < 600 && o.ticks % 60 > 40);
+      mark(o.ticks >> 3, true);
+      mark(o.ticks < 600 && o.ticks % 60 > 40, true);
       mark(o.fresh);
     }
-    for (let i = 0; i < state.stations.length; i++) mark(state.stations[i].item);
+    for (let i = 0; i < state.stations.length; i++) {
+      mark(state.stations[i].item);
+      mark(state.stations[i].stock === 0);
+    }
   }
   function below(id) {
-    const r = view.parentElement.querySelector(id)?.getBoundingClientRect();
-    return r?.height ? r.bottom - view.getBoundingClientRect().top + 7 : 0;
+    const node = view.parentElement.querySelector(id);
+    if (!node || node.hidden || node.style.visibility === "hidden") return 0;
+    const r = node.getBoundingClientRect();
+    return r.height ? r.bottom - view.getBoundingClientRect().top + 7 : 0;
   }
+  // The drawing buffer may resize adaptively while the CSS layout stays put.
+  const observer = new ResizeObserver(() => (pending = true));
+  observer.observe(view);
+  if (shell) for (const el of view.parentElement.querySelectorAll("#progress, #audio, .hudtop")) observer.observe(el);
+  let pill;
   function measure() {
-    // Reading layout every frame would flush the shell's own updates.
-    if (sized === view.width + "x" + view.height && age++ < 30) return false;
-    age = 0;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!pending && density === dpr) return false;
+    pending = false;
+    density = dpr;
     // Tickets start below the arcade's own bar, and the camera makes room.
-    const under = shell ? Math.max(below("#progress"), below("#audio")) || 75 : 0,
+    if (grand && shell && !pill) {
+      pill = view.parentElement.querySelector(".bk-play");
+      if (pill) observer.observe(pill);
+    }
+    const under = shell ? Math.max(below("#progress"), below("#audio"), below(".bk-play")) || 75 : 0,
       moved = Math.abs(under - bar) > 0.5;
     if (moved) bar = under;
-    sized = view.width + "x" + view.height;
     css = view.clientWidth;
     cssHeight = view.clientHeight;
-    lens.lift = shell ? Math.max(0, bar - 75) / cssHeight : 0;
+    lens.lift = shell && cssHeight ? Math.max(0, bar - 75) / cssHeight : 0;
     const scale = Math.max(0.53, Math.min(css / 1032, cssHeight / 675, 1.48));
     w = css / scale;
     h = cssHeight / scale;
-    ratio = Math.min(2, window.devicePixelRatio || 1) * scale;
+    ratio = dpr * scale;
+    const ticketTop = shell ? Math.max(bar / scale, 65) : 17;
+    lens.tickets = (ticketTop + TICKET + 7) / h;
+    lens.lift = Math.max(lens.lift, lens.tickets - 0.218);
     const width = Math.round(w * ratio),
       height = Math.round(h * ratio);
     if (layers[0].width === width && layers[0].height === height) return moved;
@@ -233,7 +281,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       c.width = width;
       c.height = height;
     }
-    for (const s of sprites) s.code = null;
+    for (const s of sprites) s.served = undefined;
     return true;
   }
   const demanded = (key) => {
@@ -249,14 +297,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       name = label(crops[plot.crop].item === "leaf" ? "matcha" : crops[plot.crop].item);
     return !plot.stage ? "Plant " + name : plot.stage === 4 ? "Pick " + name : thirsty(plot) ? "Water" : "Growing";
   }
-  function paint(cpu) {
-    ctx = board;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const scale = css / w,
-      small = w < 890,
-      top = shell ? Math.max(bar / scale, 65) : 17;
-    const width = Math.min(312, (w - 38) / 2);
+  function labels(cpu, top, small) {
     const one = nearest(state, state.chefs[0]),
       two = nearest(state, state.chefs[1]);
     for (const s of state.stations) {
@@ -270,20 +311,43 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const plot = s.key === "plot";
       // Beds speak up when a chef is close. Their drops and stars do the rest.
       if (plot && i === -1 && !next) continue;
-      const { x, y } = project(s.x, serve ? 1.598 : s.z > 2 ? (plot ? 0.3 : 0.596) : 1.72, s.z);
+      // Put back-row labels on the front lip, below the bell and the
+      // moving plate. Leave a full head of space for the diners behind it.
+      const back = s.z < -2.5 && !plot;
+      const { x, y } = project(s.x, back ? 0.82 : s.z < -1 && !plot ? 1.02 : s.z > 2 ? (plot ? 0.3 : 0.596) : 1.72, back ? s.z + 0.55 : s.z);
       const needed = (bins.includes(s.key) || s.key === "crate") && demanded(s.key);
       const emphasis = i !== -1 || next || serve || a || b;
       if (small && !emphasis && !needed && !["wok", "board", "pot"].includes(s.key)) continue;
       // In the wings, name a counter only when it matters.
       if (s.zone && !emphasis && !needed && zone(state.chefs[you < 0 ? 0 : you].x) !== s.zone) continue;
-      const ty = s.z < -2 && y < top + TICKET + 18 ? top + TICKET + 22 : y;
+      const ty = Math.max(y, top + TICKET + 22);
       const bg = next ? yellow : i !== -1 ? players[i].accent : serve ? yellow : a || b ? tray[+b] : needed ? paper : ink;
       const fg = next || serve || (needed && i === -1) ? ink : i !== -1 ? contrast(players[i].accent) : paper;
       if (a || b) missing(state.orders[+b], x, ty + 32);
       if (!emphasis && !needed) ctx.globalAlpha = 0.8;
       const words = plot ? bed(s) : serve ? (s.vip ? "▲ VIP +25%" : "▲ SERVE") : s.stock === 0 ? "Steaming…" : s.item ? label(s.item) : label(s.key);
-      tag((next && !serve ? "▼ " : "") + words, x, ty, bg, fg, emphasis ? 15 : 13, needed && !next ? s.key : undefined);
+      const size = back ? (emphasis ? 12 : 11) : emphasis ? 15 : 13;
+      tag((next && !serve ? "▼ " : "") + words, x, ty, bg, fg, size, needed && !next ? s.key : undefined);
       ctx.globalAlpha = 1;
+    }
+  }
+  function paint(cpu) {
+    ctx = board;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const small = w < 890,
+      top = shell ? Math.max(bar * w / css, 65) : 17;
+    const width = Math.min(312, (w - 38) / 2);
+    if (dirty || !shell || small) {
+      ctx.clearRect(0, 0, w, h);
+      occupied = 0;
+      // Keep score bursts and chef tags below the customer walkway too.
+      const walkway = project(0, 1.05, -3.04).y;
+      reserve(w / 2, 0, w / 2, Math.max(top + TICKET + 6, walkway));
+      if (small) reserve(w / 2, top + TICKET + 37, 80, 39);
+      labels(cpu, top, small);
+      fixed = occupied;
+    } else {
+      ctx.clearRect(0, 0, w, top + TICKET + 6);
     }
     ticket(state.orders[0], 0, w / 2 - width - 5, top, width);
     ticket(state.orders[1], 1, w / 2 + 5, top, width);
@@ -330,15 +394,20 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
   // Chef tags are small cached pictures, redrawn when their words change.
   const sprites = [0, 1].map(() => {
     const canvas = document.createElement("canvas");
-    return { canvas, ctx: canvas.getContext("2d"), code: null, cpu: false, w: 0, x: 0, y: 0 };
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;will-change:transform;visibility:hidden";
+    layers[1].after(canvas);
+    return { canvas, ctx: canvas.getContext("2d"), code: null, cpu: false, w: 0, x: 0, y: 0, left: NaN, top: NaN };
   });
   function name(i, cpu) {
     const s = sprites[i],
       p = state.chefs[i];
     const tool = task(p)?.[0],
-      code = (p.hand ?? "") + (tool ?? "") + (p.orderId ? "!" : "");
-    if (s.code === code && s.cpu === (i === cpu)) return s;
-    s.code = code;
+      served = !!p.orderId;
+    if (s.code === p.hand && s.tool === tool && s.served === served && s.cpu === (i === cpu)) return s;
+    s.code = p.hand;
+    s.tool = tool;
+    s.served = served;
     s.cpu = i === cpu;
     const who = i === cpu ? "CPU" : i === you ? "You" : "P" + (i + 1);
     const words = p.hand ? "  " + label(p.hand) + (isFresh(p.hand) ? " ✦" : "") + (tool ? "  ›" : p.orderId ? "  › Serve" : "") : "";
@@ -347,6 +416,8 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     s.w = a;
     s.canvas.width = Math.ceil((a + 4) * ratio);
     s.canvas.height = Math.ceil(36 * ratio);
+    s.canvas.style.width = s.canvas.width / density + "px";
+    s.canvas.style.height = s.canvas.height / density + "px";
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     // The accent gives an edge, a triangle for the human seats and the name.
     const c = players[i].accent;
@@ -380,13 +451,16 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     p.x = x;
     p.z = z;
     p.text = words;
+    p.width = wide(words, size) + 16;
     p.color = color;
     p.size = size;
   }
   function react(e) {
     if (e.kind === "serve") {
-      pop(e.x, e.z, "+" + e.points + (grand ? " coins" : ""), yellow, 27);
-      if (e.fresh) pop(e.x, e.z - 0.75, "Garden Fresh +50%", "#b8f07a", 21);
+      // Float rewards over the clear floor between the chefs and trays.
+      const x = e.vip ? 2.2 : e.x;
+      pop(x, e.z + 2.7, "+" + e.points + (grand ? " coins" : ""), yellow, 24);
+      if (e.fresh) pop(x, e.z + 1.8, "Garden Fresh +50%", "#b8f07a", 18);
     } else if (e.kind === "harvest") pop(e.x, e.z, crops[e.crop].name + "!", "#b8f07a", 23);
     else if (e.kind === "wait") pop(e.x, e.z, "Almost ready…", "#ffe9b8", 18);
     else if (e.kind === "star" && cozy) pop(0, -0.4, "★ Star earned", yellow, 30);
@@ -394,29 +468,54 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : grand ? "Fever ×1.5" : "Fever ×2", coral, 34);
     else if (e.kind === "expire") pop(e.x, e.z - 0.4, "Too late!", "#ffb09a", 22);
   }
-  let empty = true;
+  let empty = true, liveDirty = false, stations, pans;
+  // Only the belt needs a full-height moving layer. For work rings and
+  // floating words clear the small regions dirtied by the preceding frame.
+  const regions = new Float32Array(4 * (4 + pops.length));
+  let end = 0;
+  function region(x, y, width, height) {
+    regions[end++] = x - width / 2;
+    regions[end++] = y - height / 2;
+    regions[end++] = width;
+    regions[end++] = height;
+  }
+  function overlay() {
+    if (liveDirty) return;
+    liveDirty = true;
+    live.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+  function prepare(mode) {
+    if (mode === "play" && (!grand || state.phase === "play") && empty) pending = true;
+    if (measure()) dirty = true;
+  }
   function draw(mode, cpu, alpha = 1, dt = 0, bridge = state.bridge) {
-    const resized = measure();
-    dirty ||= resized;
-    if (mode !== "play" || !w || (grand && state.phase !== "play")) {
-      age = 99;
-      if (empty && !resized) return;
+    const playing = mode === "play" && (!grand || state.phase === "play");
+    if (!playing || !w) {
+      if (empty) return;
       for (const c of [board, live]) {
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, layers[0].width, layers[0].height);
       }
+      for (const s of sprites) s.canvas.style.visibility = "hidden";
+      liveDirty = false;
       empty = dirty = true;
       return;
     }
+    if (empty) for (const s of sprites) s.canvas.style.visibility = "";
     empty = false;
     scan(mode, cpu);
-    if (dirty) paint(cpu);
+    if (dirty || timers) paint(cpu);
     dirty = false;
 
     ctx = live;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    if (liveDirty) {
+      if (state.level === 1) ctx.clearRect(0, 0, w, h);
+      else for (let i = 0; i < end; i += 4) ctx.clearRect(regions[i], regions[i + 1], regions[i + 2], regions[i + 3]);
+    }
+    end = 0;
+    liveDirty = false;
     if (state.level === 1) {
+      overlay();
       const belt = state.stations[state.stations.length - 1];
       let next = false;
       for (let i = 0; i < 2; i++) if (i !== cpu && (you < 0 || i === you) && guides(state, state.chefs[i], belt)) next = true;
@@ -429,17 +528,21 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     for (let i = 0; i < 2; i++) {
       const s = name(i, cpu),
         above = views[i].z > -0.97;
-      project(views[i].x, above ? 2.31 : 0, views[i].z + (above ? 0 : 0.557));
-      s.x = at.x;
+      project(views[i].x, above ? 2.64 : 0, views[i].z + (above ? 0 : 0.557));
+      s.x = Math.max(s.w / 2 + 4, Math.min(w - s.w / 2 - 4, at.x));
       s.y = at.y;
     }
     // Two chefs at one counter keep both tags readable.
-    const [one, two] = sprites;
+    occupied = fixed;
+    const one = sprites[0], two = sprites[1];
     const crowd = (one.w + two.w) / 2 + 4 - Math.abs(one.x - two.x);
     if (crowd > 0 && Math.abs(one.y - two.y) < 33) {
-      const push = (one.x > two.x ? crowd : -crowd) / 2;
-      one.x += push;
-      two.x -= push;
+      const left = one.x < two.x ? one : two;
+      const right = left === one ? two : one;
+      const gap = (left.w + right.w) / 2 + 4;
+      left.x = Math.max(left.w / 2 + 4, Math.min(left.x - crowd / 2, w - right.w / 2 - gap - 4));
+      right.x = left.x + gap;
+      if (right.x + right.w / 2 + 4 > w) right.y += 36;
     }
     ctx = live;
     for (let i = 0; i < 2; i++) {
@@ -448,14 +551,23 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const above = views[i].z > -0.97;
       // Keep a tag at the kitchen's edge inside the screen.
       const x = Math.max(s.w / 2 + 4, Math.min(w - s.w / 2 - 4, s.x)),
-        y = s.y;
-      ctx.drawImage(s.canvas, x - s.w / 2 - 1, y - 17, s.canvas.width / ratio, s.canvas.height / ratio);
+        y = clearY(x, s.y, s.w / 2, 18);
+      reserve(x, y, s.w / 2, 17);
+      const left = Math.round((x - s.w / 2 - 1) * ratio) / density,
+        top = Math.round((y - 17) * ratio) / density;
+      if (left !== s.left || top !== s.top) {
+        s.left = left;
+        s.top = top;
+        s.canvas.style.transform = "translate3d(" + left + "px," + top + "px,0)";
+      }
       const job = task(p);
       if (p.work && job) {
+        overlay();
         const quick = p.task === "board" && grand && state.camp.machines.includes("turbo") ? 2 : 1;
         const rate = p.task ? (state.fever ? 2 : 1) * quick : 0,
           part = Math.min(1, Math.max(0, p.work + (alpha - 1) * rate) / job[2]);
         const cy = y + (above ? 37 : -37);
+        region(x, cy, 42, 42);
         ctx.beginPath();
         ctx.arc(x, cy, 17, 0, Math.PI * 2);
         ctx.fillStyle = ink;
@@ -469,14 +581,19 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       }
     }
     // Hands-free pans carry their own timers.
-    const pans = grand && state.stations.find((s) => s.slots);
+    if (stations !== state.stations) {
+      stations = state.stations;
+      pans = grand && stations.find((s) => s.slots);
+    }
     for (let i = 0; pans && i < 2; i++) {
       const pan = pans.slots[i];
       if (!pan) continue;
+      overlay();
       project(pans.x + (i ? 0.36 : -0.36), 1.42, pans.z + 0.5);
       const { x, y } = at,
         ticks = steps[base(pan.item)]?.[2] ?? 1;
       ctx.beginPath();
+      region(x, y, 32, 32);
       ctx.arc(x, y, 12, 0, Math.PI * 2);
       ctx.fillStyle = pan.done ? mint : ink;
       ctx.fill();
@@ -496,9 +613,24 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const u = p.age / 1.1,
         size = reduced ? 1 : 1 + 0.5 * Math.exp(-p.age * 11);
       if (u >= 1) continue;
+      overlay();
       project(p.x, 1.9 + (reduced ? 0.5 : 1.3 * (1 - (1 - u) ** 2)), p.z);
       ctx.globalAlpha = Math.min(1, (1 - u) * 3);
-      const { x, y } = at;
+      const width = p.width * size, height = (p.size * 1.4 + 12) * size;
+      let x = Math.max(width / 2, Math.min(w - width / 2, at.x));
+      let y = clearY(x, at.y, width / 2, height / 2);
+      // Several awards at once can fill a column. Try the opposite side
+      // of the aisle before allowing the controls to cover the last one.
+      if (y + height / 2 > h - 86) {
+        const alternate = w / 2 + (x < w / 2 ? 1 : -1) * Math.min(126, (w - width) / 2);
+        const altY = clearY(alternate, at.y, width / 2, height / 2);
+        if (altY < y) {
+          x = alternate;
+          y = altY;
+        }
+      }
+      reserve(x, y, width / 2, height / 2);
+      region(x, y, width, height);
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(size, size);
@@ -519,5 +651,10 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     for (const p of pops) p.age = 9;
     dirty = true;
   }
-  return { draw, react, reset, dispose: () => layers.forEach((c) => c.remove()) };
+  function dispose() {
+    observer.disconnect();
+    for (const s of sprites) s.canvas.remove();
+    for (const layer of layers) layer.remove();
+  }
+  return { draw, react, reset, dispose, prepare };
 }

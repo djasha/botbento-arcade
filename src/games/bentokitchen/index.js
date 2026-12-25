@@ -147,6 +147,7 @@ export function createGame({
     capture();
     cpu = input2 == null ? 1 : input1 === null ? 0 : -1;
     sim.step(input1, input2);
+    world.step(queue);
     if (++behind > 30) queue.length = 0;
     for (const e of state.events) {
       queue.push(e);
@@ -177,6 +178,7 @@ export function createGame({
       world.react(queue[i]);
       hud.react(queue[i]);
     }
+    hud.prepare?.(mode);
     world.render(dt, mode, alpha, last, cpu);
     hud.draw(mode, cpu, alpha, dt, last.bridge + (state.bridge - last.bridge) * alpha);
     audio.frame(mode, state, queue);

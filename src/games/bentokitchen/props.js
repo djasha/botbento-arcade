@@ -10,7 +10,7 @@ export const SET = ["nori", "fish", "pass", "garnish", "shelf", "a", "b"];
 // Each hangs on both sides of the kitchen: x, z, y.
 export const LANTERNS = [
   [5.953, -3.189, 2.136],
-  [0.946, -3.565, 2.213],
+  [2.96, -6.225, 2.213],
   [6.023, 2.958, 1.97],
 ];
 export function counter(unit, s, tint, steel) {

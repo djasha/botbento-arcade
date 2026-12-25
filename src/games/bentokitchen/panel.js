@@ -42,15 +42,16 @@ const css = `
 .bk .bk-card small{display:flex;gap:5px;align-items:center;margin-top:7px;font-size:12px;font-weight:700;color:#8a6a3c}
 .bk .bk-shop{position:absolute;inset:0;background:#1d172a99;pointer-events:auto;display:flex;align-items:center;justify-content:center;padding:calc(var(--top) + 54px) 12px 12px;box-sizing:border-box;animation:bk-in .2s}
 .bk .bk-sheet{width:min(960px,100%);max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:clamp(5px,1.1vh,10px);padding:clamp(9px,1.9vh,18px) clamp(10px,2vw,22px);border-radius:28px;background:#fff7df;box-shadow:0 6px 0 #c9a56b,0 24px 70px #1d172a99;overflow:auto;scrollbar-width:none}
+.bk .bk-list{display:flex;flex-direction:column;gap:inherit}
 .bk .bk-head{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
 .bk .bk-head h2{margin:0;font-size:clamp(18px,3.4vh,26px);line-height:1.1;font-weight:800;letter-spacing:-.03em}
 .bk .bk-head p{margin:2px 0 0;font-size:13.5px;font-weight:620;color:#7b5b38}
-.bk .bk-row{display:flex;align-items:stretch;gap:clamp(5px,.8vw,9px)}
+.bk .bk-row{display:flex;flex-shrink:0;align-items:stretch;gap:clamp(5px,.8vw,9px)}
 .bk .bk-row>b{flex:none;width:74px;display:flex;align-items:center;font-size:12.5px;line-height:1.15;font-weight:780;color:#8a6a3c}
 .bk .bk-item{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;gap:9px;min-height:clamp(43px,8.6vh,64px);padding:4px 9px!important;border-radius:17px;background:#fffdf4!important;box-shadow:inset 0 0 0 2px #e9d5ac;text-align:left}
 .bk .bk-item div{min-width:0;flex:1}
 .bk .bk-item strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px;line-height:1.14;font-weight:740}
-.bk .bk-item em{white-space:nowrap;display:flex;align-items:center;gap:3px;margin-top:3px;font-style:normal;font-size:12.5px;font-weight:760;color:#8a5a12;font-variant-numeric:tabular-nums}
+.bk .bk-item em{display:flex;align-items:center;gap:3px;margin-top:3px;line-height:1.1;font-style:normal;font-size:12.5px;font-weight:760;color:#8a5a12;font-variant-numeric:tabular-nums}
 .bk .bk-item[data-state=owned]{background:#dff5e6!important;box-shadow:inset 0 0 0 2px #a9dfc0}
 .bk .bk-item[data-state=owned] em{color:#0a7a5c}
 .bk .bk-item[data-state=poor] em{color:#a08b6c}
@@ -72,20 +73,25 @@ const css = `
 .stage:has(.bk[data-phase=card]) :is(#pad .pedals,#progress){visibility:hidden}
 @media(max-width:760px){
 .bk .bk-ready{top:calc(var(--top) + 52px);width:calc(100vw - 24px)}
-.bk .bk-modes button{padding:0 11px;font-size:13px}
+.bk .bk-modes button{padding:0 8px;gap:4px;font-size:13px}
 .bk .bk-row>b{display:none}
 .bk .bk-row{flex-wrap:wrap}
 .bk .bk-item{flex:1 1 calc(50% - 6px);min-height:44px}
-.bk .bk-row[data-row="1"] .bk-item{flex-basis:calc(33% - 6px)}
 .bk .bk-row[data-row="1"] .bk-item{padding:3px 6px!important;gap:5px}
 .bk .bk-item strong{-webkit-line-clamp:3}
 .bk .bk-row[data-row="1"] strong{font-size:11px}
 .bk .bk-play{top:calc(var(--top) + 67px);left:14px!important}
-.bk .bk-shop{padding-top:calc(var(--top) + 102px)}
+.bk .bk-shop{padding-top:calc(var(--top) + 76px)}
 .bk .bk-item{padding-block:2px!important}
-.bk .bk-sheet{border-radius:22px;gap:5px}
+.bk .bk-sheet{border-radius:22px;gap:6px;padding-block:10px}
+.bk .bk-list{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;touch-action:pan-y;padding:9px;margin:-5px -9px;scroll-padding:9px}
+.bk .bk-head,.bk .bk-foot{flex-shrink:0}
+.bk .bk-item>canvas{width:28px!important;height:28px!important}
+.bk .bk-item strong,.bk .bk-item em{font-size:11.5px}
+.bk .bk-tips p{gap:4px 7px}
+.bk .bk-tips kbd{box-sizing:border-box;padding:0 4px}
 .bk .bk-head{gap:4px 10px}
-.bk .bk-foot{flex-wrap:wrap;gap:6px 10px;position:sticky;bottom:-9px;background:#fff7df;box-shadow:0 0 0 9px #fff7df}.bk .bk-foot .bk-say{order:-1;flex-basis:100%}
+.bk .bk-foot{flex-wrap:wrap;gap:6px 10px}.bk .bk-foot .bk-say{order:-1;flex-basis:100%}
 .bk .bk-go{flex:1;padding:0 12px;white-space:nowrap}
 .bk .bk-strip{bottom:calc(var(--bottom) + 108px)}
 .bk .bk-tips{padding:6px 11px;font-size:12px}
@@ -97,7 +103,7 @@ const css = `
 }
 @media(max-height:480px){
 .bk .bk-shop{padding:6px 8px}
-.bk .bk-sheet{gap:4px;padding:7px 11px;border-radius:19px}
+.bk .bk-sheet{gap:6px;padding:9px 11px;border-radius:19px}
 .bk .bk-item{min-height:0;height:12.4vh;padding:0 7px!important;border-radius:11px}
 .bk .bk-item>canvas{width:26px!important;height:26px!important}
 .bk .bk-item strong{font-size:11px;line-height:1.08}.bk .bk-item em{font-size:11.5px;margin-top:1px}
@@ -110,6 +116,9 @@ const css = `
 .bk .bk-ready{top:var(--top);gap:6px}
 .bk .bk-card{bottom:12px;padding:9px 14px 9px 9px!important}
 .bk .bk-strip{bottom:max(env(safe-area-inset-bottom),6px)}
+.bk .bk-tips{gap:2px;padding:4px 10px;font-size:11px}
+.bk .bk-tips kbd{height:17px}
+.bk .bk-item em{font-size:10.5px}
 }`;
 
 const NAMES = { momo: "Chef Momo", yuzu: "Chef Yuzu", kuma: "Chef Kuma", hana: "Chef Hana" };
@@ -156,13 +165,15 @@ export function createPanel(view, { state, players, you, online, local, live, gu
   /** Day X · Coins · Stars · Saved, in one glance. */
   function pill(parent, tag = "div") {
     const node = el(tag, "bk-pill", parent);
-    let code = "";
+    let day, coins, stars, saved;
     return {
       node,
       set(camp, note, live = 0) {
-        const next = [camp.day, camp.coins + live, camp.stars, note].join();
-        if (next === code) return;
-        code = next;
+        if (day === camp.day && coins === camp.coins + live && stars === camp.stars && saved === note) return;
+        day = camp.day;
+        coins = camp.coins + live;
+        stars = camp.stars;
+        saved = note;
         node.replaceChildren();
         el("span", "", node, "Day " + camp.day);
         el("i", "", node, "·");
@@ -217,7 +228,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     if (e.code === "KeyH" && !e.repeat && stage.dataset.mode === "play" && !e.target.closest?.("input,textarea")) guide(!save.guide);
   }, { signal });
   window.addEventListener("pointerdown", (e) => (device = e.pointerType === "touch" ? "touch" : device), { signal });
-  window.addEventListener("resize", () => (age = 99, code = ""), { signal });
+  window.addEventListener("resize", () => (layoutDirty = true, code = ""), { signal });
   let device = globalThis.matchMedia?.("(pointer:coarse)").matches ? "touch" : "keys",
     code = "",
     fresh = true;
@@ -285,9 +296,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     const [, action, , family] = seat(0);
     key(go, action, family);
     go.append(NAMES[told.who] + (cozy ? " · Open the doors" : " · Start day " + state.camp.day));
-    card.style.animation = "none";
-    card.offsetWidth;
-    card.style.animation = "";
+    for (const animation of card.getAnimations()) animation.currentTime = 0;
   }
 
   // ---- The bistro panel ----
@@ -301,9 +310,10 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     title = el("h2", "", intro),
     summary = el("p", "", intro),
     purse = pill(head);
+  const list = el("div", "bk-list", sheet);
   const items = new Map();
   for (const [row, ids] of shelves.slice(0, -1).entries()) {
-    const line = el("div", "bk-row", sheet);
+    const line = el("div", "bk-row", list);
     line.dataset.row = row;
     el("b", "", line, ROWS[row]);
     for (const id of ids) {
@@ -393,26 +403,32 @@ export function createPanel(view, { state, players, you, online, local, live, gu
 
   let note = "Saved";
   const status = () => note;
-  let age = 99,
+  let layoutDirty = true,
     phase = "";
   // The strip and the pill fit into what the arcade leaves free.
   function place() {
-    if (age++ < 30) return;
-    age = 0;
+    if (!layoutDirty) return;
+    layoutDirty = false;
     const box = (q) => stage.querySelector(q)?.getBoundingClientRect();
     const back = box(".hudtop > a, .hudtop > button"),
       stats = box("#stats");
     const room = back && stats?.width ? stats.left - back.right : 0,
       wide = playPill.node.offsetWidth + 24;
-    play.style.visibility = room > wide || stage.clientWidth < 760 ? "" : "hidden";
-    if (back) play.style.left = back.right - stage.getBoundingClientRect().left + 12 + "px";
+    const width = stage.clientWidth, origin = stage.getBoundingClientRect().left;
     const hint = stage.querySelector("#pad"),
       left = hint?.querySelector("#stick")?.getBoundingClientRect(),
       right = hint?.querySelector(".pedals")?.getBoundingClientRect();
-    if (stage.clientWidth >= 760 && left?.width && right?.width) strip.style.maxWidth = 2 * Math.min(stage.clientWidth / 2 - left.right, right.left - stage.clientWidth / 2) - 24 + "px";
+    play.style.visibility = room > wide || width < 760 ? "" : "hidden";
+    if (back) play.style.left = back.right - origin + 12 + "px";
+    const center = origin + width / 2;
+    if (width >= 760 && left?.width && right?.width) strip.style.maxWidth = 2 * Math.min(center - left.right, right.left - center) - 24 + "px";
     else strip.style.maxWidth = "";
   }
   stage.append(root);
+  const resize = new ResizeObserver(() => (layoutDirty = true));
+  resize.observe(stage);
+  resize.observe(playPill.node);
+  for (const node of stage.querySelectorAll(".hudtop > *, #stats, #stick, .pedals")) resize.observe(node);
   // The start screen stops drawing before the first frame in some cases, so
   // show the right half from CSS state rather than from a render call.
   const hideShift = () => {
@@ -421,7 +437,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
   };
   const watcher = new MutationObserver(() => {
     hideShift();
-    if (stage.dataset.mode !== "play") age = 99;
+    if (stage.dataset.mode !== "play") layoutDirty = true;
   });
   watcher.observe(stage, { attributes: true, attributeFilter: ["data-mode"] });
   hideShift();
@@ -434,7 +450,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
       if (now !== phase) {
         phase = now;
         root.dataset.phase = now;
-        age = 99;
+        layoutDirty = true;
       }
       const shift = now === "play" && live;
       if (strip.hidden === shift) strip.hidden = !shift;
@@ -465,6 +481,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     dispose() {
       life.abort();
       watcher.disconnect();
+      resize.disconnect();
       root.remove();
     },
   };

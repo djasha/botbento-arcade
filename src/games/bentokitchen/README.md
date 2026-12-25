@@ -66,13 +66,19 @@ The arcade records, relays and verifies button bytes and nothing else. So a Stor
 - Call `update(1/60, p1, p2)` in seat order. An absent second input runs the assistant. An explicit null first input supports takeover after disconnect. Neutral human input is an empty object. The HUD follows the renderer canvas and is removed on dispose.
 - Prices, story cards, gifts and the save codec are in `campaign.js`. Counters, cooking times, the garden and the bistro's sous-chef are in `bistro.js`. Both are free of three.js and the DOM, because the score check imports them.
 - Edit station coordinates, menus, star thresholds, timers and the difficulty table of the classic kitchens in `sim.js`. It also exposes `createSimulation({ seed, stageId, difficulty })`, `step(p1, p2)`, `inspect()`, `reset()` and `botPolicy(slot)`. No render timing or cosmetic progression enters simulation.
-- `wings.js` builds everything that can appear or change in the bistro as one skinned mesh, so a full Tier 3 kitchen with its garden and machines peaks at the same 22 draw calls as the stall on day one. `panel.js` is the DOM on top: mode switch, status pill, story card, bistro panel and controls strip. It exists only inside the arcade's `.stage`.
+- `wings.js` builds everything that can appear or change in the bistro as a skinned assembly. Its index buffer skips hidden upgrades and crops. `harbor.js` draws the water, steam and contact shadows, with simple counter shapes for the directional light. `panel.js` is the DOM on top: mode switch, status pill, story card, bistro panel and controls strip. It exists only inside the arcade's `.stage`.
 - Change shared props in `props.js`, the scene and lighting in `world.js`, joint poses in `chefs.js`, tickets in `hud.js` and food symbols in `icons.js`. `options.accent` tints the apron and toque trim of this device's own chef.
 - Both top-level and options-based rumble callbacks are supported.
 
+## Customers
+
+Each live ticket brings a guest to the walkway. Green, amber and red rings show patience. A guest receives the actual plated dish, celebrates and carries it away. Cozy guests always stay happy. In Tier 3, tray B and premium dishes go to the golden pass. The chefs can still serve either tray at either counter.
+
+`customers.js` observes the ticket array and replacement events once per simulation step. It uses the day clock so opening the Cozy panel freezes the walk. The four reusable poses cover two active orders and two departures. The ready screen uses a separate idle pose. Customer state never enters the save, input stream, simulation RNG or replay. `batch.js` packs interchangeable parts for the diners and all moving food into two skins. `signs.js` draws the dish bubbles and celebration effects in one instanced draw.
+
 ## Sound
 
-All audio is synthesized. `synth.js` renders the instruments and effects once, `music.js` holds one 16-bar tune per classic kitchen, a gentle one for the bistro, and the sequencer, and `audio.js` owns the mix and the context.
+The doorbell, sparkle and sigh are short mono WAV effects generated with Sound, normalized and downsampled to 24 kHz. They use the existing effects mixer with built-in fallbacks for offline play. `synth.js` renders the instruments and effects once, `music.js` holds one 16-bar tune per classic kitchen, a gentle one for the bistro, and the sequencer, and `audio.js` owns the mix and the context.
 
 - No `AudioContext` exists until a shift is drawn in `play` mode with `options.audible()` on. A context the browser holds back resumes on the next touch or key.
 - The shell stops drawing a paused game without telling it. A 60 ms timer watches the stage mode, the mute switch, tab visibility and the time since the last frame. It fades the mix out, then suspends the context. The tune continues from the same beat.
@@ -85,11 +91,25 @@ All audio is synthesized. `synth.js` renders the instruments and effects once, `
 Run from the repository root with the project's Node dependencies installed.
 
 ```sh
-node --test src/games/bentokitchen/bentokitchen.test.mjs
+node --test src/games/bentokitchen/bentokitchen.test.mjs test/coop-platform.test.mjs
 node scripts/bentokitchen/bentokitchen-chrome.mjs
 ```
 
-The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. A scene that needs more than 42 draw calls fails. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
+The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. A scene that needs more than 28 draw calls fails. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
+
+To capture the approach, order, handoff, celebration and departure from real two-player bot inputs, run the following. It also checks the customer audio decodes and measures the projected bubble bounds against the ticket band. Add `ONLINE=1` for the second online seat with both inputs supplied locally.
+
+```sh
+CUSTOMERS=1 HARDWARE=1 SHELL_HUD=1 CHROMIUM="$(which chromium)" node scripts/bentokitchen/bentokitchen-chrome.mjs harbor-stall story-grand lantern-market
+```
+
+For the Tier 3 Story benchmark, run the following with a Vulkan-capable Chromium binary.
+
+```sh
+BENCH=1 CHROMIUM="$(which chromium)" node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
+```
+
+This measures 180 consecutive two-player draws after 90 warmup frames at 1280×720. It reports GPU timer queries, wall-clock frame intervals, JavaScript time before and after draw submission, triangles and calls including shadows. The run rejects software rendering, disjoint queries, WebGL errors, 150,000 or more triangles a median GPU time of 5 ms or higher and more than 28 draws. Add `ADAPTIVE=1` to reserve the co-op rail, warm up for 600 frames and use the arcade resolution scaler with a 120 Hz target. The reported buffer is the median render size. Both modes leave the HUD at display resolution. This harness bundles the game and its HUD in isolation and does not load the rest of the arcade.
 
 The committed assets are ready to use. To rebuild them, install Python 3 with Pillow and requests, Blender 5.3 and the glTF Transform CLI on PATH. Then run the following command.
 

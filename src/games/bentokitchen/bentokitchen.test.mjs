@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Box3, Group, Scene, PerspectiveCamera, Vector3 } from "three";
+import { Box3, Group, Scene, PerspectiveCamera, Triangle, Vector3 } from "three";
+import { box } from "./assets.js";
 import { createAsset, createGame } from "./index.js";
 import { createSimulation, guides, nearest, recipes, stages, supplies, tuning } from "./sim.js";
 import { meta } from "./meta.js";
+import { customerLine } from "./customers.js";
 import { createAudio } from "./audio.js";
 import { createSequencer, scores } from "./music.js";
 import { samples } from "./synth.js";
@@ -751,7 +753,7 @@ test("every cue the kitchen emits makes a sound of its own", (t) => {
   const cues = [
     { kind: "chop" }, { kind: "sizzle", at: "wok" }, { kind: "sizzle", at: "pot" }, { kind: "pick" },
     { kind: "plate", to: "a" }, { kind: "plate", to: "shelf" }, { kind: "swap" }, { kind: "toss", tx: 1, to: 1 },
-    { kind: "toss", tx: 1, at: "belt" }, { kind: "dash" }, { kind: "miss" }, { kind: "done" }, { kind: "order" },
+    { kind: "toss", tx: 1, at: "belt" }, { kind: "dash" }, { kind: "miss" }, { kind: "done" }, { kind: "order" }, { kind: "arrival" },
     { kind: "serve" }, { kind: "expire" }, { kind: "fever" }, { kind: "star", stars: 1 },
   ];
   for (const cue of cues) {
@@ -1586,17 +1588,37 @@ test("replays, exhibitions and unlinked runs never touch the save", (t) => {
 
 // ---- The bistro on stage ----
 
+test("counter bevels keep all faces outward and reuse their 24 vertices", () => {
+  const { geometry } = box(new Group(), 0xffffff, 0, 0, 0, 1.5, 0.1, 1.38, 0.045);
+  const { index, attributes } = geometry;
+  assert.equal(attributes.position.count, 24);
+  assert.equal(index.count, 44 * 3);
+  const triangle = new Triangle(), normal = new Vector3();
+  for (let i = 0; i < index.count; i += 3) {
+    triangle.setFromAttributeAndIndices(attributes.position, index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    assert.ok(triangle.getNormal(normal).dot(triangle.a) > 0, "inverted face " + i / 3);
+  }
+  geometry.dispose();
+});
+
 test("the grand bistro with garden and machines draws in few calls, interpolates and cleans up", () => {
   const { scene, camera, game } = open({ stageId: "cozy", coopMode: "local2p", campaign: RICH });
+  let peakTriangles = 0;
   const calls = () => {
-    let main = 0,
+    let triangles = 0, main = 0,
       shadow = 0;
     scene.traverseVisible((o) => {
       if (!o.isMesh && !o.isPoints && !o.isSprite && !o.isLine) return;
       if (o.isInstancedMesh && !o.count) return;
       main++;
       if (o.castShadow) shadow++;
+      if (o.isMesh) {
+        const g = o.geometry;
+        const indices = Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count);
+        triangles += (indices / 3) * (o.isInstancedMesh ? o.count : 1) * (o.castShadow ? 2 : 1);
+      }
     });
+    peakTriangles = Math.max(peakTriangles, triangles);
     return main + shadow;
   };
   let peak = 0;
@@ -1606,9 +1628,12 @@ test("the grand bistro with garden and machines draws in few calls, interpolates
     game.render(1 / 120, "play", 1);
     peak = Math.max(peak, calls());
   }
-  assert.ok(peak <= 42, "peak " + peak);
+  assert.ok(peak <= 25, "peak " + peak);
+  assert.ok(peakTriangles < 150000, "peak triangles " + peakTriangles);
   const kit = scene.getObjectByName("bistro-kit");
   assert.ok(kit.isSkinnedMesh, "wings, machines and garden are one mesh");
+  assert.ok(kit.geometry.drawRange.count < kit.geometry.index.count, "hidden crops excluded");
+  assert.equal(kit.castShadow, false, "tiny clutter stays out of the shadow pass");
   assert.ok(kit.skeleton.bones.every((b) => Number.isFinite(b.matrixWorld.elements[12])));
   assert.ok(Number.isFinite(camera.position.length()));
   game.reset();
@@ -1667,4 +1692,142 @@ test("garden, machines and coins have their own sounds, and the bistro plays its
     s.pass(200);
     assert.equal(s.ctx.state, "closed");
   }
+});
+
+// Exercise the same observer as the renderer without requiring a GL context.
+function diners(stageId = "harbor-stall", options = {}) {
+  const sim = createSimulation({ stageId, seed: 42, options });
+  const line = customerLine(sim.state), bells = [];
+  function advance(n, a = {}, b = {}) {
+    for (let i = 0; i < n; i++) {
+      sim.step(a, b);
+      line.step(bells);
+    }
+    return line.sample(1);
+  }
+  return { state: sim.state, line, bells, advance };
+}
+
+test("two guests waddle in between ticks, wave, ring once each and follow live patience", () => {
+  const { line, advance, state, bells } = diners();
+  const cover = line.sample(1, true, 0);
+  assert.deepEqual(cover.slice(0, 2).map(g => g.phase), ["ready", "ready"]);
+  const [a, b] = advance(38);
+  assert.equal(a.phase, "approach");
+  assert.equal(b.phase, "approach");
+  const x = a.x;
+  assert.ok(line.sample(0.5)[0].x < x);
+  assert.equal(line.sample(1)[0].x, x);
+  advance(88);
+  assert.equal(a.phase, "ordering");
+  assert.ok(a.wave > 0 && b.wave > 0);
+  assert.equal(a.dish, state.orders[0].dish);
+  assert.equal(b.dish, state.orders[1].dish);
+  assert.equal(a.mood, "happy");
+  advance(50);
+  assert.equal(b.phase, "waiting");
+  assert.deepEqual(bells.map(e => e.kind), ["arrival", "arrival"]);
+  const ticket = state.orders[0];
+  ticket.ticks = ticket.limit / 2 + 1;
+  assert.equal(advance(1)[0].mood, "eager");
+  ticket.ticks = ticket.limit / 5 + 1;
+  assert.equal(advance(1)[0].mood, "eager");
+  assert.equal(advance(1)[0].mood, "urgent");
+  assert.equal(b.mood, "happy");
+  assert.equal(bells.length, 2);
+});
+
+test("both players can deliver opposite trays on one tick and carry out the correct meals", () => {
+  const { state, advance, line } = diners();
+  advance(180);
+  const dishes = state.orders.map(o => o.dish);
+  for (const p of state.chefs) {
+    const o = state.orders[1 - p.slot];
+    o.taken = true;
+    Object.assign(p, { hand: o.dish, orderId: o.id, x: 0, z: -2, dx: 0, dz: -1 });
+  }
+  const press = { pressed: true };
+  const guests = advance(1, press, press);
+  assert.equal(state.served, 2);
+  assert.deepEqual(guests.slice(2).map(g => g.dish), dishes);
+  advance(12);
+  for (const g of guests.slice(2)) {
+    assert.equal(g.phase, "receiving");
+    assert.ok(g.slide > 0 && g.slide < 1 && !g.holding);
+  }
+  advance(28);
+  assert.equal(guests[2].phase, "celebrating");
+  assert.ok(guests[2].lift > 0 && guests[3].holding);
+  const yaw = guests[2].yaw;
+  assert.notEqual(line.sample(0.5)[2].yaw, yaw);
+  advance(70);
+  assert.equal(guests[0].phase, "approach");
+  assert.equal(guests[2].phase, "leaving");
+  assert.ok(guests[2].holding && guests[3].holding);
+  assert.deepEqual(guests.slice(2).map(g => g.dish), dishes);
+  advance(82);
+  assert.equal(guests[2].size, 0);
+  assert.equal(guests[3].size, 0);
+});
+
+test("missed diners shake and leave empty-handed while their replacements arrive", () => {
+  const { state, advance } = diners();
+  advance(180);
+  for (const o of state.orders) o.ticks = 1;
+  const guests = advance(1);
+  assert.equal(state.expired, 2);
+  assert.equal(guests[2].phase, "disappointed");
+  assert.equal(guests[3].mood, "sad");
+  assert.equal(guests[0].id, state.orders[0].id);
+  const yaw = guests[2].yaw;
+  assert.notEqual(advance(4)[2].yaw, yaw);
+  advance(60);
+  assert.equal(guests[3].phase, "leaving");
+  assert.ok(!guests[2].holding && !guests[3].holding);
+  advance(90);
+  assert.equal(guests[2].size, 0);
+});
+
+test("festival and imperial recipes attract the critic and tier three opens the golden pass", () => {
+  const market = diners("lantern-market");
+  const [critic] = market.advance(165);
+  assert.equal(critic.name, "critic");
+  assert.equal(critic.dish, "golden");
+  assert.ok(Math.abs(critic.x) < 1);
+  for (const mode of ["cozy", "story"]) {
+    const { advance, line, state } = diners(mode, { campaign: GRAND, coopMode: "local2p" });
+    advance(130, { pressed: true });
+    assert.equal(state.phase, "play");
+    const [, vip] = advance(210);
+    assert.equal(vip.name, "critic");
+    assert.equal(vip.phase, "waiting");
+    assert.ok(Math.abs(vip.x - state.stations.find(s => s.vip).x) < 1);
+    if (mode === "cozy") assert.equal(vip.patience, 1);
+    state.orders[0].dish = "imperial";
+    line.reset();
+    assert.equal(line.sample(1)[0].name, "critic");
+    assert.equal(line.sample(1)[0].vip, true);
+  }
+});
+
+test("300/300 online ticks match byte for byte with different customer render schedules", () => {
+  const options = { stageId: "harbor-stall", coopMode: "online2p" };
+  const { game: host } = open({ ...options, localSlot: 0 });
+  const { game: guest } = open({ ...options, localSlot: 1 }, { reducedMotion: true });
+  const reference = createSimulation({ seed: 3, options });
+  for (let i = 0; i < 300; i++) {
+    const a = reference.botPolicy(0), b = reference.botPolicy(1);
+    reference.step(a, b);
+    host.update(1 / 60, a, b);
+    guest.update(1 / 60, a, b);
+    host.render(1 / 120, "play", 0.5);
+    host.render(1 / 120, "play", 1);
+    if (i % 3 === 0) guest.render(1 / 20, "play", 0.25);
+    const bytes = JSON.stringify(reference.state);
+    assert.equal(JSON.stringify(host.inspect()), bytes);
+    assert.equal(JSON.stringify(guest.inspect()), bytes);
+  }
+  assert.ok(reference.state.served > 0);
+  host.dispose();
+  guest.dispose();
 });

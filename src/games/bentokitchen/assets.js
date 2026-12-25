@@ -1,6 +1,5 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 let pending, baked;
@@ -11,10 +10,17 @@ export function prepare() {
     const { artPack, offline } = await import("../../art.js");
     if (offline()) return;
     const pack = artPack("./bentokitchen/");
-    const maps = {};
+    const maps = {}, cues = {};
     const [glb, sky] = await Promise.all([
       pack.model("chef"),
       new HDRLoader().loadAsync(pack.url("harbor.hdr")),
+      ...["door", "joy", "sigh"].map(async name => {
+        // Audio is optional in the portable player and on older cached builds.
+        try {
+          const response = await fetch(pack.url(name + ".wav"));
+          if (response.ok) cues[name] = await response.arrayBuffer();
+        } catch { /* The mixer has built-in effects for this case. */ }
+      }),
       ...["cedar", "tile", "stone", "steel"].map(async (name) => {
         const [map, normalMap, roughnessMap] = await Promise.all(
           ["Diffuse", "nor_gl", "Rough"].map((suffix) => pack.image(name + "-" + suffix, suffix === "Diffuse")),
@@ -28,7 +34,7 @@ export function prepare() {
       }),
     ]);
     sky.mapping = T.EquirectangularReflectionMapping;
-    baked = { maps, sky, chef: glb.scene };
+    baked = { maps, sky, cues, chef: glb.scene };
   };
   return (pending ??= load().catch(() => {
     pending = null;
@@ -49,25 +55,64 @@ export function mesh(parent, geometry, tint, x, y, z) {
   parent.add(m);
   return m;
 }
+// BoxGeometry orders faces +X, -X, +Y, -Y, +Z, -Z.
+const beveled = [...new T.BoxGeometry().index.array];
+for (const [a, b, c, d] of [
+  [0, 1, 9, 11], [3, 2, 13, 15], [4, 5, 10, 8], [7, 6, 14, 12],
+  [2, 0, 17, 19], [1, 3, 22, 20], [5, 7, 18, 16], [6, 4, 21, 23],
+  [11, 10, 16, 17], [8, 9, 20, 21], [12, 13, 19, 18], [15, 14, 23, 22],
+]) beveled.push(a, b, c, a, c, d);
+beveled.push(0, 11, 17, 1, 20, 9, 2, 19, 13, 3, 15, 22, 4, 8, 21, 5, 16, 10, 6, 23, 14, 7, 12, 18);
+
 export function box(p, c, x, y, z, w, h, d, r = 0) {
-  return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new T.BoxGeometry(w, h, d), c, x, y, z);
+  const g = new T.BoxGeometry(w, h, d);
+  if (r >= 0.032) {
+    // Inset the six faces. Their 24 existing vertices also form twelve
+    // smooth bevels and eight corner triangles, with no extra vertex rings.
+    const a = g.attributes.position;
+    r = Math.min(r, w * 0.47, h * 0.47, d * 0.47);
+    for (let i = 0; i < 24; i++) {
+      const axis = i >> 3;
+      for (let j = 0; j < 3; j++) {
+        if (axis === j) continue;
+        const v = a.getComponent(i, j);
+        a.setComponent(i, j, v - Math.sign(v) * r);
+      }
+    }
+    g.setIndex(beveled);
+    g.clearGroups();
+  }
+  return mesh(p, g, c, x, y, z);
 }
-export function ball(p, c, x, y, z, w, h = w, d = w, n = 10) {
+export function ball(p, c, x, y, z, w, h = w, d = w, n = Math.max(w, h, d) < 0.16 ? 6 : 9) {
   const m = mesh(p, new T.SphereGeometry(1, n, Math.round(n * 0.7)), c, x, y, z);
   m.scale.set(w, h, d);
   return m;
 }
-export function disc(p, c, x, y, z, r, h, b = r, n = 16) {
+export function disc(p, c, x, y, z, r, h, b = r, n = Math.max(r, b) < 0.18 ? 8 : 12) {
   return mesh(p, new T.CylinderGeometry(r, b, h, n), c, x, y, z);
 }
 export function hoop(p, c, x, y, z, r, t) {
-  const m = mesh(p, new T.TorusGeometry(r, t, 6, 28), c, x, y, z);
+  const m = mesh(p, new T.TorusGeometry(r, t, 4, r < 0.2 ? 12 : 18), c, x, y, z);
   m.rotation.x = Math.PI / 2;
   return m;
 }
 export function line(p, c, points, width) {
   const path = new T.CatmullRomCurve3(points.map((v) => new T.Vector3(...v)));
-  return mesh(p, new T.TubeGeometry(path, points.length * 3, width, 6, false), c, 0, 0, 0);
+  return mesh(p, new T.TubeGeometry(path, points.length * 2, width, 5, false), c, 0, 0, 0);
+}
+
+// Every joint in a batch carries exactly one influence. Fetch its matrix
+// once instead of blending four bones per vertex. Keep the bind transforms
+// because the chefs move their entire rigs through the scene.
+export function rigid(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <skinbase_vertex>", "mat4 pivot = bindMatrixInverse * getBoneMatrix(skinIndex.x) * bindMatrix;")
+      .replace("#include <skinnormal_vertex>", "objectNormal = mat3(pivot) * objectNormal;")
+      .replace("#include <skinning_vertex>", "transformed = (pivot * vec4(transformed, 1.)).xyz;");
+  };
+  return material;
 }
 
 // Collapse one rigid assembly into a single vertex-painted draw.
@@ -77,7 +122,7 @@ export function fuse(root, material = new T.MeshStandardMaterial({ vertexColors:
     parts = [];
   root.traverse((m) => {
     if (!m.isMesh) return;
-    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    const g = m.geometry;
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, m.matrixWorld));
     const colors = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3) m.material.color.toArray(colors, i);
@@ -102,9 +147,11 @@ export function lantern(p, x, y, z) {
     disc(g, gold, 0, i * 0.37, 0, 0.256, 0.027);
   }
   for (let i = -4; i <= 4; i++) {
-    const r = 0.366 - 0.007 * i * i;
-    disc(g, 0xff6936, 0, i * 0.079, 0, r, 0.088);
-    disc(g, 0xe43426, 0, i * 0.079 - 0.035, 0, r + 0.002, 0.014);
+    // Open rings meet edge to edge. Only the two end caps need lids.
+    const top = 0.366 - 0.007 * (i + 0.5) ** 2;
+    const bottom = 0.366 - 0.007 * (i - 0.5) ** 2;
+    mesh(g, new T.CylinderGeometry(top, bottom, 0.079, 12, 1, true), 0xff6936, 0, i * 0.079, 0);
+    mesh(g, new T.CylinderGeometry(bottom + 0.006, bottom + 0.006, 0.014, 12, 1, true), 0xe43426, 0, i * 0.079 - 0.035, 0);
   }
   disc(g, cream, 0, 0, 0.353, 0.149, 0.024).rotation.x = Math.PI / 2;
   box(g, red, 0, 0, 0.378, 0.136, 0.136, 0.025).rotation.z = 0.785;

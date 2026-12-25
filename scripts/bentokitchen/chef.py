@@ -20,7 +20,11 @@ cream, peach, ink, hair = 'fff9ee', 'ffc18b', '331d30', '522439'
 
 def doll(part, tint, center, radii, roll=0, power=1, flutes=0):
     """Sculpt one cushion, pinching the poles and gathering the toque crown."""
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=48 if flutes else 20, ring_count=14)
+    # Keep the 12 pleats and the face silhouette smooth. The eyes, buttons,
+    # fingertips and cheek highlights occupy only a few pixels at play scale.
+    size = max(radii)
+    segments, rings = (48, 10) if flutes else (16, 10) if size > .3 else (10, 7) if size > .12 else (8, 5)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings)
     obj = bpy.context.object
     mesh = obj.data
     colors = mesh.color_attributes.new(name='Tint', type='BYTE_COLOR', domain='POINT')
