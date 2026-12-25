@@ -1,5 +1,7 @@
 import * as T from "three";
-import { batch, group, surface } from "./assets.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { bake, batch, boards, breeze, cull, group, surface } from "./assets.js";
+import { galleon } from "./galleon.js";
 import { pads, tiles, halfDepth as D, halfWidth as W } from "./roster.js";
 
 const tau = Math.PI * 2,
@@ -13,20 +15,94 @@ function mesh(root, geo, mat, x, y, z) {
   root.add(m);
   return m;
 }
-function sky(root, colors) {
-  const geometry = new T.SphereGeometry(165, 48, 80);
-  const p = geometry.attributes.position,
-    rgb = [];
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i) / 165;
-    const color = new T.Color(colors[0])
-      .lerp(new T.Color(colors[1]), T.MathUtils.smoothstep(y, -0.27, 0.06))
-      .lerp(new T.Color(colors[2]), T.MathUtils.smoothstep(y, 0.04, 0.27))
-      .lerp(new T.Color(colors[3]), T.MathUtils.smoothstep(y, 0.2, 0.59));
-    rgb.push(...color.toArray());
+/** Lights for a room. Fighters and decks use them live. Distant scenery bakes them in. */
+export const lighting = (id) =>
+  id === "neon-dojo"
+    ? {
+        key: { color: 0xffdefd, power: 2.05, at: [-4, 8, 5] },
+        rim: { color: 0x00eaff, power: 2.51, at: [2, 4, -6] },
+        sky: 0xb9dcff, ground: 0x933bb1, fill: 1.47, fog: 0x61278f, haze: 0.03,
+      }
+    : id === "sky-galleon"
+      ? {
+          key: { color: 0xffefd0, power: 2.2, at: [-4, 8, 5] },
+          rim: { color: 0xffc070, power: 2.6, at: [2, 4.4, -6] },
+          sky: 0xfff6e6, ground: 0x6fb4c6, fill: 1.5, fog: 0xffe3b0, haze: 0.013,
+        }
+      : {
+          key: { color: 0xffedcc, power: 2.05, at: [-4, 8, 5] },
+          rim: { color: 0xffae71, power: 2.51, at: [2, 4, -6] },
+          sky: 0xfff4ee, ground: 0xb7708a, fill: 1.47, fog: 0xff9476, haze: 0.029,
+        };
+// One draw for the whole backdrop: a five-stop gradient and the sun's disc. It fills in last,
+// so only pixels nothing else covered pay for it.
+function sky(root, colors, sun, radius, streaks) {
+  const color = (c) => new T.Color(c);
+  const m = mesh(
+    root,
+    new T.SphereGeometry(165, 12, 8),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: { stops: { value: colors.map(color) }, sun: { value: color(sun) }, radius: { value: radius }, streaks: { value: streaks } },
+      vertexShader: `varying vec3 at;
+        void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `varying vec3 at;
+        uniform vec3 stops[5], sun;
+        uniform float radius, streaks;
+        void main() {
+          float y = normalize(at).y;
+          vec3 c = mix(stops[0], stops[1], smoothstep(-.66, -.2, y));
+          c = mix(c, stops[2], smoothstep(-.27, .06, y));
+          c = mix(c, stops[3], smoothstep(.04, .27, y));
+          c = mix(c, stops[4], smoothstep(.2, .59, y));
+          // The sun hangs at a fixed spot behind the arena, so it shifts as the camera moves.
+          vec3 ray = at - cameraPosition;
+          vec2 p = cameraPosition.xy + ray.xy * ((-49. - cameraPosition.z) / ray.z) - vec2(0., 6.8);
+          float d = ray.z < 0. ? length(p) : 1e3;
+          if (streaks > 0.) {
+            float wisp = sin(y * 46. + sin(at.x * .021) * 2.4) * sin(y * 19. - at.x * .013 + 1.);
+            c = mix(c, vec3(1., .93, .78), .3 * smoothstep(.25, .95, wisp) * smoothstep(-.03, .05, y) * smoothstep(.5, .12, y));
+            c += vec3(.26, .15, .03) * exp(-d * .08);
+          }
+          c = mix(sun, c, smoothstep(-.5, .5, (d - radius) / max(fwidth(d), 1e-4)));
+          gl_FragColor = vec4(c, 1.);
+          #include <colorspace_fragment>
+        }`,
+    }),
+    0, 0, 0,
+  );
+  m.name = "Sky";
+  m.renderOrder = 2;
+}
+/** Banks of cloud as one shell: faces buried inside a neighbour are never built. */
+function clouds(c, puffs, high) {
+  const probe = new T.Vector3();
+  const [close, far] = [high ? [14, 10] : [10, 7], high ? [12, 8] : [10, 7]].map((n) => new T.SphereGeometry(1, ...n));
+  for (const p of puffs) {
+    // Banks at the back, and those rolling past beneath the hull, need less detail.
+    const shape = p[2] < -13 || p[1] < -8 ? far : close,
+      { position, normal } = shape.attributes,
+      { index } = shape;
+    const near = puffs.filter((q) => q !== p && Math.abs(q[0] - p[0]) < q[3] + p[3] && Math.abs(q[1] - p[1]) < q[4] + p[4] && Math.abs(q[2] - p[2]) < q[5] + p[5]);
+    const hidden = (i) => {
+      probe.fromBufferAttribute(position, i);
+      const x = p[0] + probe.x * p[3], y = p[1] + probe.y * p[4], z = p[2] + probe.z * p[5];
+      return near.findIndex((q) => ((x - q[0]) / q[3]) ** 2 + ((y - q[1]) / q[4]) ** 2 + ((z - q[2]) / q[5]) ** 2 < 0.97);
+    };
+    const inside = Array.from({ length: position.count }, (_, i) => hidden(i)),
+      order = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const face = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (inside[face[0]] < 0 || inside[face[0]] !== inside[face[1]] || inside[face[0]] !== inside[face[2]]) order.push(...face);
+    }
+    if (!order.length) continue;
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", position);
+    g.setAttribute("normal", normal);
+    g.setIndex(order);
+    c.add(g, p[6], ...p.slice(0, 6));
   }
-  geometry.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
-  mesh(root, geometry, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false }), 0, 0, 0);
 }
 function pagoda(b, x, y, z, r, levels) {
   for (let n = 0; n < levels; n++) {
@@ -65,14 +141,44 @@ function copies(source, count) {
   return m;
 }
 
+/** Sunlit crowns, gold edges towards the sun and turquoise bellies, melting into the haze with distance. */
+function paint({ attributes: { position, normal, color } }) {
+  const crown = new T.Color(0xfffaf0), side = new T.Color(0xffc987), belly = new T.Color(0x7fb6dc), deep = new T.Color(0x4fb8d6), haze = new T.Color(0xffdc9c);
+  const c = new T.Color(), n = new T.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    n.fromBufferAttribute(normal, i);
+    const far = T.MathUtils.smoothstep(-position.getZ(i), 9, 34),
+      low = T.MathUtils.smoothstep(-position.getY(i), 5, 12);
+    c.copy(belly).lerp(crown, T.MathUtils.smoothstep(n.y * 0.92 + n.z * 0.2 - n.x * 0.3, -0.12, 0.86));
+    c.lerp(side, 0.8 * T.MathUtils.smoothstep(-n.z * 0.75 + n.y * 0.3 + n.x * 0.3, 0.3, 0.95));
+    c.lerp(deep, 0.42 * low * (1 - 0.55 * Math.max(0, n.y)));
+    c.lerp(haze, 0.6 * far);
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+}
+/** A pool of low sun across the planks, falling off into the corners. */
+function sunlight(wood, low) {
+  const { position } = wood.geometry.attributes,
+    rgb = [];
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i) / W, y = position.getY(i) / D,
+      k = Math.exp(-((x + 0.12 - y * 0.2) ** 2) * 1.5 - (y - 0.2) ** 2 * 1.2),
+      edge = 1 - 0.3 * Math.max(Math.abs(x), Math.abs(y)) ** 5;
+    if (!low) rgb.push(1, 1, 1);
+    else rgb.push((0.94 + 0.62 * k) * edge, (0.9 + 0.5 * k) * edge, (0.92 + 0.3 * k) * edge);
+  }
+  wood.geometry.setAttribute("sun", new T.Float32BufferAttribute(rgb, 3));
+}
+
 export function arena(root, id, high) {
+  const light = lighting(id);
   const ship = id === "sky-galleon",
     neon = id === "neon-dojo";
   const trim = neon ? 0x1bf2fd : gold,
     accent = neon ? 0xf339ba : ship ? 0x147486 : red;
   const floor = group(root, "Court"),
-    b = batch(root, "Horizon"),
-    f = batch(floor, "Inlay");
+    b = batch(root, "Horizon", false, true),
+    f = batch(floor, "Inlay", false, true);
   const cloud = group(root, "Cloud sea"),
     c = batch(cloud, "Nimbus");
   const lamps = [],
@@ -80,21 +186,19 @@ export function arena(root, id, high) {
   sky(
     root,
     neon
-      ? [0x201047, 0xdd378a, 0x50208a, 0x101038]
+      ? [0x201047, 0x201047, 0xdd378a, 0x50208a, 0x101038]
       : ship
-        ? [0xa6e9f8, 0xfff6cd, 0x4fdaf8, 0x2c54be]
-        : [0x90487e, 0xffc579, 0xff614b, 0x722d87],
+        ? [0x23a9cf, 0x7fdbe0, 0xffe0a0, 0x8fe3da, 0x1fa3cb]
+        : [0x90487e, 0x90487e, 0xffc579, 0xff614b, 0x722d87],
+    neon ? 0xff609f : ship ? 0xfff0bd : 0xfff5ba,
+    neon ? 6.1 : 5.4,
+    ship ? 1 : 0,
   );
-  mesh(
-    root,
-    new T.CircleGeometry(neon ? 6.1 : 5.4, 80),
-    new T.MeshBasicMaterial({ color: neon ? 0xff609f : 0xfff5ba, fog: false }),
-    0,
-    6.8,
-    -49,
-  );
+  const puffs = [];
   if (neon) for (let j = 0; j < 6; j++) b.add("cube", 0x752576, 0, 2.6 + j * 0.84, -48, 12, 0.44 - 0.056 * j, 0.1);
   for (let j = 0; j < (high ? 46 : 26); j++) {
+    // Gaps in the galleon's cloud sea let the turquoise depths through.
+    if (ship && j % 3 === 1) continue;
     const t = j * 2.39996,
       x = Math.sin(t) * (12 + j * 0.59),
       z = -6 - Math.abs(Math.cos(t)) * (9 + j * 0.56);
@@ -106,10 +210,19 @@ export function arena(root, id, high) {
     } else {
       if (!ship) b.add("spike", 0x713764, x * 1.8, -10, z * 1.8, 8, 22 + h * 3, 8);
       for (let i = -2; i <= 2; i++)
-        c.add("puff", ship ? 0xf9ffff : 0xffc094, x + i * 1.86, h * 0.5 - 3.6 + Math.cos(i), z, 2.9, 1.9 - 0.4 * Math.abs(i), 2);
+        puffs.push([x + i * 1.86, h * 0.5 - (ship ? 4.9 : 3.6) + Math.cos(i), z, 2.9, 1.9 - 0.4 * Math.abs(i), 2, 0xffc094]);
     }
   }
-  if (!neon) c.build();
+  if (ship)
+    // More cloud rolls past below, on both sides and under the hull.
+    for (let j = 0; j < (high ? 30 : 16); j++) {
+      const t = j * 2.39996,
+        x = Math.sin(t) * (11 + j * 0.5),
+        z = 7 + Math.cos(t) * 9;
+      for (let i = -1; i <= 1; i++)
+        puffs.push([x + i * 2.3, -10.5 + Math.sin(j * 7) * 1.6 + Math.cos(i * 1.3) * 0.8, z + Math.sin(j + i) * 0.8, 3.1 - 0.4 * Math.abs(i), 1.7 - 0.35 * Math.abs(i), 2.5, 0xffffff]);
+    }
+  if (!neon) clouds(c, puffs, high);
   if (!ship && !neon) {
     for (const i of sides) {
       pagoda(b, i * 12.5, 0, -17, 2.95, 4);
@@ -133,27 +246,14 @@ export function arena(root, id, high) {
     b.add("gem", gold, 0, 4.8, -5.76, 0.394, 0.445, 0.076);
   }
   if (ship) {
-    for (const i of sides) {
-      b.add("drum", 0x704036, i * 6.6, 2.23, -5.5, 0.19, 9.55, 0.19);
-      b.add("cube", gold, i * 6.6, 6.6, -5.48, 4.1, 0.155, 0.18);
-      for (let j = 0; j < 12; j++)
-        b.add(
-          "cube",
-          j % 4 === 0 ? 0xdb3d30 : 0xffedc9,
-          i * 6.6,
-          6.4 - j * 0.32,
-          -5.53 + 0.61 * Math.sin(j * 0.29),
-          3.68,
-          0.336,
-          0.134,
-        );
-      b.add("orb", 0xf84732, i * 12, 4.37, -17, 2.43, 3.54, 2.43);
-      b.add("orb", creamColor, i * 12, 4.37, -17, 2.5, 1.64, 2.55);
-      b.add("cube", 0x794136, i * 12, 0.65, -17, 1.45, 0.92, 1.35);
-      for (let j = 0; j < 3; j++) {
-        b.add("drum", navy, i * 8.4, -0.13, j * 3 - 3, 0.64, 1.65, 0.64, 0, 0, i * 1.2);
-        b.add("drum", gold, i * 9.08, 0.139, j * 3 - 3, 0.691, 0.202, 0.69, 0, 0, i * 1.2);
-      }
+    galleon(f);
+    // Sister ships drift in convoy, clear of the sails.
+    for (const [x, y, z, r] of [[-19, 0.4, -21, 2.3], [20.5, -1.4, -25, 2.1], [2.6, -7.2, -30, 1.7]]) {
+      b.add("orb", 0xf0573f, x, y, z, r * 1.5, r, r);
+      for (const k of [-0.55, 0, 0.55]) b.add("orb", creamColor, x + k * r * 1.5, y, z, r * 0.2, r * (1.03 - k * k * 0.5), r * (1.03 - k * k * 0.5));
+      b.add("orb", 0x8a4a2c, x, y - r * 1.42, z, r * 0.8, r * 0.3, r * 0.36);
+      b.add("cube", gold, x, y - r * 1.27, z, r * 1.5, r * 0.08, r * 0.7);
+      b.add("spike", gold, x - r * 1.5, y, z, r * 0.4, r * 0.7, r * 0.08, 0, 0, -Math.PI / 2);
     }
   }
   if (neon) {
@@ -177,17 +277,34 @@ export function arena(root, id, high) {
   }
   const silk = copies(lantern(root, neon), lamps.length),
     peg = new T.Object3D();
+  silk.renderOrder = -1;
   let panels;
   if (shocks.length) {
     panels = copies(mesh(floor, new T.BoxGeometry(2.5, 0.019, 2.5), new T.MeshBasicMaterial({ color: accent }), 0, 0, 0), shocks.length);
     shocks.forEach((at, i) => panels.setMatrixAt(i, new T.Matrix4().makeTranslation(...at)));
   }
-  b.build();
-  const deck = surface(ship ? "deck" : "oak", 3.4, 2.22, neon ? 0x544382 : ship ? 0xffca9a : 0xf7b184);
-  const wood = mesh(floor, new T.PlaneGeometry(W * 2, D * 2), deck, 0, 0, 0);
+  const scenery = [bake(cull(b.build()), light)];
+  if (!neon) {
+    const bank = cull(c.build());
+    if (ship) paint(bank.geometry);
+    scenery.push(ship ? bank : bake(bank, light));
+    if (ship) {
+      bank.material.dispose();
+      // The sky's own haze is painted in, so the fog must not grey it again.
+      bank.material = new T.MeshBasicMaterial({ vertexColors: true, fog: false });
+    }
+    bank.renderOrder = 1;
+  }
+  const deck = boards(ship ? "deck" : "oak", 3.4, 2.22, neon ? 0x544382 : ship ? 0xffd9ae : 0xf7b184, light);
+  const wood = mesh(floor, new T.PlaneGeometry(W * 2, D * 2, ship ? 24 : 1, ship ? 16 : 1), deck, 0, 0, 0);
   wood.rotation.x = -Math.PI / 2;
+  // The mat goes down first and hides the boards beneath it.
+  wood.renderOrder = -1;
+  sunlight(wood, ship);
   f.add("cube", navy, 0, -0.42, 0, W * 2, 0.8, D * 2);
-  f.add("cube", accent, 0, -0.27, 0, W * 2 + 0.08, 0.3, D * 2 + 0.08);
+  f.add("cube", accent, 0, ship ? -0.18 : -0.27, 0, W * 2 + 0.08, 0.3, D * 2 + 0.08);
+  if (ship) f.add("cube", gold, 0, -0.36, 0, W * 2 + 0.16, 0.07, D * 2 + 0.16);
+  const slopes = [];
   for (const i of sides) {
     for (let j = 0; j < 3; j++) {
       const inset = 0.1 + j * 0.17;
@@ -195,8 +312,7 @@ export function arena(root, id, high) {
       f.add("cube", j === 1 ? accent : trim, i * (W - inset), 0.009, 0, j === 1 ? 0.27 : 0.062, 0.021, D * 2 - inset * 2);
     }
     if (!ship && !neon) {
-      const roof = mesh(floor, new T.BoxGeometry(1.38, 0.32, D * 2), surface("tile", 2, 4, 0xb5acd5), i * (W + 0.5), -0.49, 0);
-      roof.rotation.z = -i * 0.416;
+      slopes.push(new T.BoxGeometry(1.38, 0.32, D * 2).rotateZ(-i * 0.416).translate(i * (W + 0.5), -0.49, 0));
       for (let j = -9; j <= 9; j++) f.add("drum", navy, i * (W + 0.56), -0.34, j * 0.51, 0.088, 1.44, 0.088, 0, 0, i * 1.15);
     }
     for (let j = 0; j < 6; j++) {
@@ -205,6 +321,7 @@ export function arena(root, id, high) {
       f.add("orb", trim, x, 0.716, -D - 0.054, 0.123, 0.1, 0.123);
     }
   }
+  if (slopes.length) mesh(floor, mergeGeometries(slopes), surface("tile", 2, 4, 0xb5acd5), 0, 0, 0);
   f.add("cube", accent, 0, 0.48, -D - 0.063, 15.08, 0.136, 0.126);
   for (const r of [2.56, 2.74, 3.03]) f.add(new T.TorusGeometry(r, 0.033, 5, 80), trim, 0, 0.012, 0, 1, 1, 1, Math.PI / 2);
   f.add("drum", neon ? navy : accent, 0, 0.009, 0, 2.54, 0.01, 2.54);
@@ -234,11 +351,22 @@ export function arena(root, id, high) {
     }
     for (const i of sides) f.add("cube", ship ? trim : accent, x + i * 0.174, 0.279, z, 0.48, 0.048, 0.132, 0, -i * 0.72);
   }
-  f.build();
+  // Nothing under the boards can be seen.
+  const below = (v) => v.y < -0.001 && Math.abs(v.x) <= W && Math.abs(v.z) <= D;
+  const inlay = bake(cull(f.build(), (...face) => face.every(below)), light, ship ? 0.42 : 0.16),
+    wind = ship ? breeze(inlay) : null;
+  inlay.renderOrder = -2;
+  scenery.push(inlay);
   return {
     floor,
     lamps,
+    /** Baked scenery still flares with the room's lights. */
+    flare(k) {
+      for (const m of scenery) m.material.color.setScalar(1 + 0.6 * k);
+      deck.uniforms.flare.value = k;
+    },
     animate(t, s) {
+      if (wind) wind.value = t;
       floor.rotation.z = s.tilt;
       cloud.position.x = 2 * Math.sin(t * 0.13);
       for (let i = 0; i < lamps.length; i++) {

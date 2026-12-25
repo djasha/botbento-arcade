@@ -1,8 +1,11 @@
 import * as T from "three";
+import { upload } from "./vfx.js";
 
+const INK = 0x1a1436;
 // Floating health, Fury, rescue and stock indicators. No canvas or DOM dependency.
 export function indicators(root) {
-  const m = new T.InstancedMesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ depthTest: false, depthWrite: false, fog: false }), 128);
+  const m = new T.InstancedMesh(new T.PlaneGeometry(), // Sorted with the glows and drawn after them, so no beam can wash a bar out.
+    new T.MeshBasicMaterial({ depthTest: false, depthWrite: false, fog: false, transparent: true }), 160);
   const tmp = new T.Object3D(),
     color = new T.Color();
   // Allocate tints before the shader compiles.
@@ -51,19 +54,33 @@ export function indicators(root) {
       // A pale strip shows what the last blows took, then drains to match.
       if (!(a.shown >= fraction) || down) a.shown = fraction;
       else a.shown += (fraction - a.shown) * (1 - Math.exp(-dt * 5));
-      pixel(0, 0, w + 0.09, player ? 0.27 : 0.18, 0x1a1436);
-      const y = player ? 0.043 : 0;
-      pixel(((a.shown - 1) * w) / 2, y, w * a.shown, 0.102, 0xfff0c2);
-      pixel(((fraction - 1) * w) / 2, y, w * fraction, 0.102, down ? 0x6dff86 : a.flash > 3 ? 0xffffff : tint);
-      if (boss) pixel(0.1 * w, 0, 0.035, 0.18, 0x1a1436);
+      // Ink plate inside a pale keyline, so the bar reads on clouds, wood and neon alike.
+      const tall = player ? 0.3 : boss ? 0.24 : 0.18,
+        y = player ? 0.05 : 0,
+        bar = player ? 0.13 : boss ? 0.15 : 0.1;
+      if (player || boss) pixel(0, 0, w + 0.17, tall + 0.07, 0xfff4dc);
+      pixel(0, 0, w + 0.1, tall, INK);
+      const low = !down && fraction < 0.28 && player && Math.sin(clock * 11) > 0;
+      pixel(((a.shown - 1) * w) / 2, y, w * a.shown, bar, 0xfff0c2);
+      const hue = down ? 0x6dff86 : a.flash > 3 ? 0xffffff : low ? 0xff2e44 : tint;
+      pixel(((fraction - 1) * w) / 2, y, w * fraction, bar, hue);
+      // A lit top edge gives the fill some body.
+      pixel(((fraction - 1) * w) / 2, y + bar * 0.31, w * fraction, bar * 0.24, down ? 0xd2ffd9 : a.id === 0 ? 0xffb494 : a.id === 1 ? 0xc4feff : 0xff8aa6);
+      if (player) for (let i = 1; i < 4; i++) pixel((i / 4 - 0.5) * w, y, 0.018, bar, INK);
+      if (boss) pixel(0.1 * w, 0, 0.045, tall, 0xfff4dc);
       if (player) {
-        const full = a.fury === 100;
-        pixel(((a.fury / 100 - 1) * w) / 2, -0.073, (w * a.fury) / 100, 0.055, full && Math.sin(clock * 14) > 0 ? 0xffffff : 0xffc427);
-        for (let i = 0; i < (state.versus ? a.stocks : a.id + 1); i++) pixel(-w / 2 + 0.077 + i * 0.177, 0.239, 0.128, 0.117, tint);
+        const full = a.fury === 100,
+          k = a.fury / 100;
+        pixel(0, -0.085, w, 0.07, 0x43305e);
+        pixel(((k - 1) * w) / 2, -0.085, w * k, 0.07, full ? (Math.sin(clock * 14) > 0 ? 0xffffff : 0xffe04a) : k > 0.6 ? 0xffb21c : 0xf08a1e);
+        for (let i = 0; i < (state.versus ? a.stocks : a.id + 1); i++) {
+          pixel(-w / 2 + 0.077 + i * 0.2, 0.275, 0.17, 0.16, INK);
+          pixel(-w / 2 + 0.077 + i * 0.2, 0.275, 0.12, 0.11, tint);
+        }
       }
     }
     m.count = count;
-    m.instanceMatrix.needsUpdate = true;
-    m.instanceColor.needsUpdate = true;
+    upload(m.instanceMatrix, count);
+    upload(m.instanceColor, count);
   };
 }

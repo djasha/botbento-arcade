@@ -23,10 +23,10 @@ window.shot=(kind)=>{
   const versus=kind==="versus";
   game=createGame({scene,camera,seed:1,quality:"high",options:{
     coopMode:"local2p",subMode:versus?"versus":"coop",
-    stageId:versus?"neon-dojo":kind==="deck"?"sky-galleon":"tea-pagoda",
+    stageId:versus?"neon-dojo":kind.startsWith("deck")?"sky-galleon":"tea-pagoda",
     character:versus?"kitsune":"bao",partner:versus?"mochi":"shiba"
   }});
-  const ready=kind==="ready"||portrait;
+  const ready=kind.endsWith("ready")||portrait;
   const step=()=>game.update(1/60,game.botPolicy(0),game.botPolicy(1));
   if(kind==="boss"){
     // Flank the boss from opposite sides during the fourth intermission.
@@ -129,8 +129,8 @@ try {
     .catch((e) => {
       throw Error(errors.join("\n") || e.message);
     });
-  if (art.size !== 10) throw Error("Expected ten art files");
-  for (const key of ["ready", "portrait", "boss", "versus", "deck"]) {
+  if (art.size !== 7) throw Error("Expected seven art files");
+  for (const key of ["ready", "portrait", "boss", "versus", "deck", "deck-ready"]) {
     const { image, ...stats } = await page.evaluate((key) => window.shot(key), key);
     writeFileSync(output + "/" + key + ".png", Buffer.from(image.split(",")[1], "base64"));
     console.log(key, stats);

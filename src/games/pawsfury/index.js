@@ -1,7 +1,8 @@
 import * as T from "three";
-import { arena, item } from "./arenas.js";
+import { batchRig } from "../../rig-batch.js";
+import { arena, item, lighting } from "./arenas.js";
 import { fighter } from "./fighters.js";
-import { group, release } from "./assets.js";
+import { group, lacquer, release } from "./assets.js";
 import { effects } from "./vfx.js";
 import { indicators } from "./hud.js";
 import { createSimulation } from "./sim.js";
@@ -34,16 +35,15 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
   });
   const audioBus = audio(options, sound, rumble, sim.state.arena);
   const s = sim.state,
-    neon = s.arena === "neon-dojo",
-    ship = s.arena === "sky-galleon";
+    light = lighting(s.arena);
   const world = arena(root, s.arena, high),
     hud = indicators(root);
-  scene.fog = new T.FogExp2(neon ? 0x61278f : ship ? 0xa3e5ff : 0xff9476, neon ? 0.03 : 0.029);
-  const key = new T.DirectionalLight(neon ? 0xffdefd : 0xffedcc, 2.05);
-  const rim = new T.DirectionalLight(neon ? 0x00eaff : 0xffae71, 2.51);
-  key.position.set(-4, 8, 5);
-  rim.position.set(2, 4, -6);
-  root.add(key, rim, new T.HemisphereLight(neon ? 0xb9dcff : 0xfff4ee, neon ? 0x933bb1 : 0xb7708a, 1.47));
+  scene.fog = new T.FogExp2(light.fog, light.haze);
+  const key = new T.DirectionalLight(light.key.color, light.key.power);
+  const rim = new T.DirectionalLight(light.rim.color, light.rim.power);
+  key.position.set(...light.key.at);
+  rim.position.set(...light.rim.at);
+  root.add(key, rim, new T.HemisphereLight(light.sky, light.ground, light.fill));
   camera.far = Math.max(220, camera.far);
   const pool = [],
     things = [];
@@ -58,16 +58,21 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     root.add(rig.root);
     return rig;
   }
-  function stock(kind) {
+  const shelf = group(root, "Props");
+  function stock(kind, home = root) {
     const m = item(kind);
     m.visible = false;
     things.push(m);
-    root.add(m);
+    home.add(m);
     return m;
   }
   // Build the whole cast and every prop while loading, so no wave or throw stalls a frame.
   if (!s.versus) for (let i = 0; i < 7; i++) recruit(i ? "gear" : "tanuki");
-  for (const kind of ["crate", "crate", "crate", "bomb", "chest", "star", "dumpling", "dumpling", "disc", "fire", "fire", "fire"]) stock(kind);
+  // The counts are the most that 240 bot matches ever had out at once.
+  for (const [kind, count] of Object.entries({ crate: 3, bomb: 1, chest: 1, star: 5, dumpling: 4, disc: 1, fire: 3 }))
+    for (let i = 0; i < count; i++) stock(kind, shelf);
+  // The whole shelf is one draw with a joint per prop. Those not in play shrink to nothing.
+  batchRig(shelf, () => true, lacquer()).renderOrder = -3;
   let frames = 0;
   function model(a) {
     if (a.id < 2) return heroes[a.id];
@@ -92,6 +97,7 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     for (let i = 0; i < things.length && !m; i++) if (!things[i].visible && things[i].name === kind) m = things[i];
     m ??= stock(kind);
     m.visible = true;
+    m.scale.setScalar(1);
     m.position.set(p.x, y + view.tilt * p.x, p.z);
     m.rotation.set(0, spin, view.tilt);
   }
@@ -215,7 +221,10 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     }
     if (!ready) for (let i = 0; i < s.enemies.length; i++) actors.push(interpolate(s.enemies[i], alpha));
     for (let i = 0; i < pool.length; i++) pool[i].root.visible = false;
-    for (let i = 0; i < things.length; i++) things[i].visible = false;
+    for (let i = 0; i < things.length; i++) {
+      things[i].visible = false;
+      things[i].scale.setScalar(0);
+    }
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i],
         rig = model(a);
@@ -240,8 +249,9 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     const shake = fx.draw(dt, time, actors, view, ready, heroes, world.lamps);
     // The room flares with the biggest moves.
     const flare = reducedMotion ? 0 : shake.flash;
-    key.intensity = 2.05 + 1.3 * flare;
-    rim.intensity = 2.51 + 2.6 * flare;
+    key.intensity = light.key.power + 1.3 * flare;
+    rim.intensity = light.rim.power + 2.6 * flare;
+    world.flare(flare);
     frame(dt, ready, actors, shake);
     hud(camera, view, ready, actors, dt);
     audioBus.frame(mode, s);

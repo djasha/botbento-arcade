@@ -34,7 +34,13 @@ Pass `options.coopMode` as `solo`, `local2p` or `online2p`, `subMode` as `coop` 
 
 The shell stops calling `render` when it pauses or the tab hides, and sends no other signal. Each drawn frame therefore keeps the sound gate open for 0.2 seconds. When frames stop, the gate closes and the audio context suspends. The music resumes from the same beat. Events from a restored save are dropped unless they happened in the last eight ticks.
 
-Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `arenas.js` for stage art, `vfx.js` and `hud.js` for feedback, and `score.js` for music and effects. The Blender bank contains separate head, ear, coat, glove and boot surfaces. Three.js merges the detail pieces per rigid joint. Offline and synchronous model export use the same rig with primitive fallback forms when the bank is unavailable. No external assets are fetched at play time.
+Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `arenas.js` for stage art, `galleon.js` for the Toy-Ship's hull, rails and sails, `vfx.js` and `hud.js` for feedback, and `score.js` for music and effects. The Blender bank contains separate head, ear, coat, glove and boot surfaces. Three.js merges the detail pieces per rigid joint. Offline and synchronous model export use the same rig with primitive fallback forms when the bank is unavailable. No external assets are fetched at play time.
+
+## Drawing budget
+
+Aim for 25 draw calls or fewer with two fighters on any stage. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
+
+Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
 
 ## Rebuild and check
 
@@ -45,9 +51,10 @@ blender -b -t 4 --factory-startup --python scripts/pawsfury/sculpt.py
 python3 scripts/pawsfury/surfaces.py
 node --test src/games/pawsfury/pawsfury.test.mjs
 node scripts/pawsfury/pawsfury-chrome.mjs
+npm run build && node scripts/pawsfury/shell-bench.mjs
 ```
 
-Only the surface bake needs network access. It checks each source against Poly Haven's file metadata. An optional cache directory argument reuses JPGs named with the asset UID followed by `_diff.jpg`, `_nor.jpg` or `_arm.jpg`. See [credits](CREDITS.md).
+Only the surface bake needs network access. It checks each source against Poly Haven's file metadata. An optional cache directory argument reuses JPGs named with the asset UID followed by `_diff.jpg` or `_nor.jpg`. See [credits](CREDITS.md).
 
 The QA script uses Playwright available through Node's module search path. It builds in memory and intercepts local requests. Captures default to the ignored directory `scripts/pawsfury/captures.local`. Pass a directory as the first argument to change it. Set `CHROMIUM` for a custom executable, `PAWS_FLAGS` for Chromium arguments and `FRAMES` for measured frames after warmup. On Ubuntu with Intel Mesa, the hardware run used
 
@@ -56,3 +63,5 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.json \
 PAWS_FLAGS="--use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-vulkan-surface --enable-vulkan --disable-software-rasterizer" \
 FRAMES=180 node scripts/pawsfury/pawsfury-chrome.mjs
 ```
+
+`shell-bench.mjs` measures the built arcade page, with the shell's HUD and adaptive resolution. It reports the buffer size, draws, GPU, CPU and frame time as median / p95 for the lobby, a co-op wave, the boss and versus on each stage. Pass another build directory to compare two versions, and a second directory for captures. `CASES=ship-coop,tea-boss` picks cases. It uses the same `CHROMIUM`, `PAWS_FLAGS` and `FRAMES` variables. Compare builds by alternating them on an idle machine, because integrated GPUs change clock speed between runs.
