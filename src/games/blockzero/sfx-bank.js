@@ -62,6 +62,9 @@ const BUILT = {
   hit_taken: [[0, .11, .52, 134, 52], [0, .05, .34, -1900], [.003, .025, .2, -6400]],
   armor_crack: [[0, .016, .5, -11000], [.003, .06, .28, -4200], [.004, .1, .12, 1860, 1240]],
   kill_snap: [[0, .17, .6, 94, 33], [0, .011, .3, -9000]],
+  // The thermal blade: steel singing out of its collar over a hiss of heat, and its ring off stone or metal.
+  blade_draw: [[0, .09, .16, -10500], [.02, .42, .1, 2350, 3150], [.03, .36, .07, 4700, 5200], [.01, .3, .09, -3800]],
+  blade_clash: [[0, .025, .34, -11000], [0, .34, .15, 3120], [.004, .22, .09, 4890], [0, .09, .2, 870, 640], [.015, .2, .09, -5200]],
 };
 export const FALLBACK = { ...RECORDED, ...BUILT };
 // Cues that are one stretch of a longer recording: [clip, start s, length s]. Silence sits either side
@@ -402,12 +405,12 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         if (e.weapon === "gl40") return play(e.phase === "start" ? "gl40_open" : e.phase === "shell" ? "gl40_round" : "gl40_close", { ...p, range: 34, keep: 3 });
         return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3 });
       case "dry": return play("dry_fire", { ...p, range: 20 });
-      case "swap": play("gear_rustle", { ...p, range: 18 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
+      case "swap": play("gear_rustle", { ...p, range: 18 }); if (e.weapon === "knife") return play("blade_draw", { ...p, range: 24 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
       case "slide": return playSlide({ ...p, surface });
       case "jump": return playJump(p);
       case "land": return playLand({ ...p, surface, velocity: e.force ?? 7 });
       case "mantle": play("jump_cloth", { ...p, range: 28 }); return play("land_thud", { ...p, volume: .5, delay: .12, range: 30 });
-      case "slash": case "melee": return play("knife_slash", { ...p, range: 30 });
+      case "slash": case "melee": if (e.nx !== undefined) play("blade_clash", { ...p, range: 36 }); return play("knife_slash", { ...p, range: 30 });
       case "explode": return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
       case "unlock": case "medal": case "rankup": return own ? playAward(e.type) : false;
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
