@@ -144,7 +144,7 @@ export class Arena extends DurableObject {
     }
     if(url.pathname.startsWith("/v1/board/")){
       this.board??=table(this.ctx.storage.sql);
-      return response(digest(this.ctx.storage.sql));
+      return response(digest(this.ctx.storage.sql,this.board));
     }
     this.friends??=friendList(this.ctx.storage.sql,url.pathname.slice("/friends/".length));
     const result=friendCall(this.friends,await request.json());
@@ -176,8 +176,10 @@ export class Arena extends DurableObject {
       this.board.remove(player);
       return response({removed:true,rows:this.board.read()});
     }
-    if(Object.keys(data).length!==2)return error("Use a completed replay");
-    const result=this.board.submit(player,data.run,game,difficulty);
+    if(!Object.hasOwn(data,"run") || Object.keys(data).some(k=>!["key","run","handle"].includes(k)) ||
+      ("handle" in data && (typeof data.handle !== "string" || !/^[a-z][a-z0-9_]{2,29}$/.test(data.handle))))
+      return error("Use a completed replay");
+    const result=await this.board.submit(player,data.run,game,difficulty,data.handle);
     return result?response(result):error("Play to the end to submit a score",422);
   }
   get party(){return this.lobby ??= new ArcadeParty(this.ctx,siteGames)}

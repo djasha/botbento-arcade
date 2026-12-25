@@ -54,7 +54,7 @@ export async function submitAutomaticScore({ online, storage, log, score, improv
   if (account?.isSignedIn?.()) {
     account.syncScore({ gameId: log.game, difficulty: log.difficulty, score, rank: own?.rank ?? null, boardName: name ?? result.name ?? null }).catch(() => {});
   }
-  const suffix = who ? " · " + who : "";
+  const suffix = who && who !== name ? " · " + who : "";
   return {
     rank: own?.rank ?? null,
     name: name ?? result.name ?? null,
@@ -163,7 +163,8 @@ export function scoreBoard(path,storage,base,validate,account=null) {
       const id = version();
       const key = await resolveKey({ create: true });
       assertCurrent(id);
-      const result = await request("POST", { key, run });
+      const handle = linked() && account?.leaderboardHandle?.();
+      const result = await request("POST", { key, run, ...(handle && { handle }) });
       assertCurrent(id);
       if (linked()) {
         linkedVersion = id;

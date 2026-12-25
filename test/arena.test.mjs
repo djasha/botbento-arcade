@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { body, playerId, table, maxBody } from "../worker/board.js";
 import { Match } from "../worker/match.js";
+import { digest } from "../worker/social.js";
 import { createRival } from "../src/rival.js";
 import { createReplay, record } from "../src/replay.js";
 import { createSimulation } from "../src/verify-run.js";
@@ -46,6 +47,40 @@ test("a player posts a reproducible result and can remove it without publishing 
   scores.remove(id);
   assert.deepEqual(scores.read(),[]);
   db.close();
+});
+test("only an account-verified scoped score gets a username, including in recent scores", async t=>{
+  const {scores,db}=board(), key="12".repeat(24);
+  t.after(()=>db.close());
+  const player=await playerId(key,"breakwater/standard"), run=full("breakwater");
+  let mode="ok";
+  const check=t.mock.method(globalThis,"fetch",async (url,init)=>{
+    assert.equal(url,"https://app.botbento.com/api/arcade/leaderboard-name");
+    assert.equal(init.credentials,"omit");
+    assert.equal(init.redirect,"error");
+    const proof=JSON.parse(init.body);
+    assert.deepEqual(proof,{handle:"bento_12",gameId:"breakwater",difficulty:"standard",player});
+    if(mode==="offline")throw new TypeError("unavailable");
+    return Response.json({name:mode==="ok" ? "@bento_12" : "@somebody_else"});
+  });
+  assert.equal(await scores.submit(player,{...run,score:900},"breakwater","standard","bento_12"),null);
+  const guest=scores.submit(player,run,"breakwater","standard");
+  assert.ok(!guest.name.startsWith("@"));
+  assert.equal(check.mock.callCount(),0);
+  const linked=await scores.submit(player,run,"breakwater","standard","bento_12");
+  assert.equal(linked.name,"@bento_12");
+  assert.deepEqual(linked.rows,[{rank:1,name:"@bento_12",score:guest.score}]);
+  const adapter={exec(sql,...values){return db.prepare(sql).all(...values)}};
+  assert.equal(digest(adapter,scores).top.name,linked.name);
+  assert.equal(digest(adapter,scores).recent[0].name,linked.name);
+  assert.ok(!JSON.stringify(linked).includes(player));
+  for(mode of ["wrong","offline"]){
+    const result=await scores.submit(player,run,"breakwater","standard","bento_12");
+    assert.deepEqual(result,guest);
+  }
+  await scores.submit(player,run,"breakwater","standard","bento_12");
+  scores.remove(player);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM board_names").get().n,0);
+  assert.equal(check.mock.callCount(),4);
 });
 test("standings have a bounded size, deterministic ranks and no duplicate player rows",async()=>{
   const {scores,db}=board();

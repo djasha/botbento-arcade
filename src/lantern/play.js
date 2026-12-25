@@ -353,7 +353,7 @@ function leaderboard(){
  const board=records.board;
  if(!board || !records.eligible)return;
  const score=records.score;
- ask('Opening garden','Top 50 · Only this garden is ranked. Posting sends your moves for verification and shows your score under a random nickname.',
+ ask('Opening garden','Top 50 · Only this garden is ranked. Posting verifies your moves and shows your score with your BotBento @username or a guest nickname.',
    (score?button('postBest','star','Post '+showCount(score)+' points','la-main'):'')+
    '<ol id="ranks" aria-label="Public scores"></ol>'+
    button('removeBest','close','Remove my score')+button('refresh','reset','Refresh'));

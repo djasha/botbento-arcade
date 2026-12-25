@@ -14,8 +14,8 @@ function label({ game, difficulty }) {
 
 export function leaderboard(edition, online, best) {
   const intro = best
-    ? "Post your best run to share a random nickname and your score. The server replays your controls to verify it. Remove it here on this device."
-    : "Finish a run to post your score under a random nickname. Each difficulty has its own top 50.";
+    ? "Post a verified run to share your score and BotBento @username. Guests get a nickname. You can remove your score here."
+    : "Each difficulty has its own top 50. Public scores show a linked BotBento @username or a guest nickname.";
   modal("Leaderboard", `
     <p>${intro}</p>
     <div class="actions" id="board-actions">

@@ -32,7 +32,7 @@ export function accountAction(account, action, notify, win = globalThis.window, 
     if (pending && !pending.signal?.aborted) return pending.task;
     const task = account.canConnect().then(ready => {
       // A guest may already have closed the prompt or started the match.
-      if (signal?.aborted) return;
+      if (signal?.aborted || account.isSignedIn?.()) return;
       if (ready) go();
       else notify?.(CONNECT_UNAVAILABLE);
     }).finally(() => {
@@ -60,6 +60,8 @@ const PROFILE_KEY = "botbento.arcade.account.v1";
 const SEED_KEY = "botbento.arcade.scoreSeed.v1";
 const TOKEN_KEY = "botbento.arcade.sessionToken.v1";
 const SESSION_KEY = "botbento.arcade.identity.v2";
+const RESUME_KEY = "botbento.arcade.remember.v1";
+const ARCADE_ORIGIN = "https://arcade.botbento.com";
 const MAX_MESSAGE_BYTES = 8192;
 const TRUSTED_RETURN_ORIGINS = new Set([
   "https://arcade.botbento.com",
@@ -106,6 +108,8 @@ function sanitizeProfile(raw) {
     displayName,
     avatarUrl,
     bots: sanitizeBots(raw.bots),
+    // Only a new, disclosed BotBento grant can request a public username.
+    ...(raw.leaderboard === true && handle && /^[a-z][a-z0-9_]{2,29}$/.test(handle) && { leaderboard: true }),
     favorites: Array.isArray(raw.favorites) ? raw.favorites.filter(validFavoriteKey).slice(0, 200) : [],
     scoreSeed: typeof raw.scoreSeed === "string" && /^[a-f0-9]{48,128}$/i.test(raw.scoreSeed) ? raw.scoreSeed.toLowerCase() : null,
     accessToken:
@@ -182,6 +186,19 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   const isIframe = Boolean(win && win.parent && win.parent !== win && TRUSTED_RETURN_ORIGINS.has(win.location?.origin || ""));
   const embedded = isNative || isIframe;
   const identityKey = embedded ? SESSION_KEY + ".host" : SESSION_KEY;
+  const official = !embedded && win?.location?.origin === ARCADE_ORIGIN && win.parent === win;
+  let remembered = false, restoring = null;
+  function optedIn() {
+    try { return official && storage?.getItem(RESUME_KEY) === "on"; } catch { return false; }
+  }
+  function remember(keep) {
+    if (!official) return;
+    try {
+      if (keep) storage?.setItem(RESUME_KEY,"on");
+      else storage?.removeItem(RESUME_KEY);
+    } catch {}
+    remembered = keep && optedIn();
+  }
 
   function postToHost(payload) {
     if (!embedded || signal?.aborted) return false;
@@ -223,6 +240,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     if (!profile) return;
     try {
       session?.removeItem(identityKey);
+      if (remembered) return;
       session?.setItem(identityKey, JSON.stringify({ ...profile, scoreSeed, accessToken, favorites }));
     } catch {}
   }
@@ -250,6 +268,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     const previous = profile;
     const next = {
       handle: clean.handle,
+      ...(clean.leaderboard && { leaderboard: true }),
       displayName: clean.displayName,
       avatarUrl: clean.avatarUrl,
       bots: clean.bots,
@@ -279,7 +298,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
   try { session?.removeItem(TOKEN_KEY); } catch {}
   if (embedded) {
     try { session?.removeItem(identityKey); } catch {}
-  } else {
+  } else if (!optedIn()) {
     try {
       const saved = session?.getItem(SESSION_KEY);
       if (saved) apply(JSON.parse(saved), { persist: false });
@@ -296,7 +315,11 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     const decoded = decodeBase64Url(encoded);
     if (!embedded && decoded && TRUSTED_RETURN_ORIGINS.has(win.location.origin)) {
       try {
-        welcomed = !apply(JSON.parse(decoded));
+        const grant = JSON.parse(decoded);
+        if (sanitizeProfile(grant)) {
+          remember(grant.remembered === true && Boolean(grant.accessToken));
+          welcomed = !apply(grant);
+        }
       } catch {}
     }
   }
@@ -363,9 +386,56 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     }
   }
 
+  // Persist only the choice. The app verifies a host-only cookie against the
+  // active login and original expiring grant before returning any profile.
+  function restore() {
+    if (restoring || writing || !optedIn() || signal?.aborted || typeof fetchImpl !== "function") return restoring;
+    const start = revision;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    const cancel = () => ctl.abort();
+    signal?.addEventListener("abort", cancel, {once:true});
+    restoring = (async () => {
+      try {
+        const res = await fetchImpl(APP_ORIGIN + "/api/arcade/browser-session", {
+          method:"POST", credentials:"include", cache:"no-store", redirect:"error",
+          referrerPolicy:"no-referrer", signal:ctl.signal,
+        });
+        if (!res.ok) return;
+        const grant = await res.json();
+        if (ctl.signal.aborted || start !== revision || !optedIn()) return;
+        if (grant?.connected === false) {
+          remember(false);
+          apply(null);
+        } else if (grant?.remembered === true && grant.connected === true && grant.accessToken && grant.scoreSeed) {
+          remembered = true;
+          apply(grant);
+        }
+      } catch {
+        // Keep the preference through an outage. Retry on focus or Connect.
+      } finally {
+        signal?.removeEventListener("abort",cancel);
+        clearTimeout(timer);
+      }
+    })().finally(() => { restoring = null; });
+    return restoring;
+  }
   if (!embedded && win?.addEventListener) {
+    const onReturn = () => {
+      if (win.document?.hidden) return;
+      if (optedIn()) return restore();
+      if (remembered) { remembered = false; return apply(null); }
+      return refreshStars();
+    };
+    if (official) win.addEventListener("storage", event => {
+      if (event.key === RESUME_KEY || event.key === null) void onReturn();
+    }, {signal});
     win.addEventListener("pageshow", (event) => {
       // A cached page can outlive a sign-out or a subsequent login in the same tab.
+      if (optedIn() || remembered) {
+        if (event.persisted || !profile) void onReturn();
+        return;
+      }
       if (event.persisted && session) {
         try {
           apply(JSON.parse(session.getItem(identityKey) || "null"), { persist: false });
@@ -375,9 +445,10 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       }
       void refreshStars();
     }, { signal });
-    win.addEventListener("focus", refreshStars, { signal });
-    win.document?.addEventListener?.("visibilitychange", refreshStars, { signal });
-    if (win.document?.readyState === "complete") void refreshStars();
+    win.addEventListener("focus", onReturn, { signal });
+    win.document?.addEventListener?.("visibilitychange", onReturn, { signal });
+    if (optedIn() && !profile) void restore();
+    else if (win.document?.readyState === "complete" && !remembered) void refreshStars();
   }
 
 
@@ -389,6 +460,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     current: snapshot,
     identityVersion: () => generation,
     label: () => (profile ? "@" + profile.handle : null),
+    leaderboardHandle: () => (profile?.leaderboard && scoreSeed ? profile.handle : null),
     bots: () => (profile ? profile.bots.map((b) => ({ ...b })) : []),
     publishPresence(message) {
       if (!profile || message?.type!=="botbento.arcade.presence.v1" || message.game!=="blockzero") return false;
@@ -406,6 +478,10 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       if (embedded || readyUntil > Date.now()) return Promise.resolve(true);
       if (checking) return checking;
       checking = (async () => {
+        if (optedIn() && !profile) {
+          await restore();
+          if (profile) return true;
+        }
         const wait = new AbortController();
         const timer = setTimeout(() => wait.abort(), 4000);
         try {
@@ -444,6 +520,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     },
     signOut() {
       const tokenToRevoke = accessToken;
+      if (remembered || optedIn()) remember(false);
       apply({ connected: false });
       postToHost({ type: "botbento.arcade.signout.v1" });
       if (tokenToRevoke && typeof fetchImpl === "function") {

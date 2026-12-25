@@ -1,8 +1,7 @@
 // The public feed and friend lists behind the home page.
-// The feed repeats what the leaderboards already publish: generated names and
-// checked scores. A friend list is private to people who opened each other's
-// invite. Nobody types a name here, so there is nothing to moderate or leak.
-import { alias, playerId } from "./board.js";
+// The feed repeats only verified board names or generated aliases and checked
+// scores. Private friend lists continue to use their own scoped aliases.
+import { alias, playerId, table } from "./board.js";
 
 // Requests between our own objects. The edge never forwards a visitor here.
 export const inside = "https://arcade.internal";
@@ -13,10 +12,9 @@ export const MAX_FRIENDS = 30, MAX_PLAYS = 12;
 // ---- Public feed ----
 
 /** What the feed needs from one leaderboard. Times are rounded to the minute. */
-export function digest(db) {
-  const row = r => ({ name: alias(r.player), score: r.score, at: Math.floor(r.recorded / minute) * minute });
-  const [top] = db.exec("SELECT player,score,recorded FROM runs ORDER BY score DESC,recorded,player LIMIT 1");
-  const recent = [...db.exec("SELECT player,score,recorded FROM runs ORDER BY recorded DESC,player LIMIT 6")];
+export function digest(db, board = table(db)) {
+  const row = r => ({ name: r.name || alias(r.player), score: r.score, at: Math.floor(r.recorded / minute) * minute });
+  const { top, recent } = board.highlights();
   const [{ n }] = db.exec("SELECT count(*) AS n FROM runs");
   return { top: top ? row(top) : null, recent: recent.map(row), players: n };
 }

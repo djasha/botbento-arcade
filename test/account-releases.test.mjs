@@ -180,10 +180,14 @@ test("a host switch isolates linked scores, credentials and guest identity", asy
   });
   await board.submit({});
   assert.equal(board.name(), "Linked");
+  assert.deepEqual(Object.keys(JSON.parse(fetchMock.mock.calls[0].arguments[1].body)).sort(), ["key", "run"]);
   assert.equal(local.getItem(scope + ".name"), "Guest");
   await board.remove();
   assert.equal(board.name(), null);
+  change({ ...first, leaderboard: true, displayName: "Private Player" });
   await board.submit({});
+  const linked = JSON.parse(fetchMock.mock.calls[2].arguments[1].body);
+  assert.deepEqual(linked, { handle: "one", run: {}, key: await account.scopedScoreKey("sunspire/standard") });
   change({ handle: "two" });
   assert.equal(board.name(), null);
   assert.equal(board.canRemove(), false);
@@ -224,6 +228,71 @@ test("a standalone Studio edition preserves paint and difficulty without the pri
     assert.equal(url.searchParams.get("edition"), "expert-19bedd");
     assert.equal(url.searchParams.get("pageUrl"), "https://arcade.botbento.com/sunspire.html?level=expert&paint=19bedd");
   }
+});
+
+function rememberedBrowser(local, packet, fetchImpl) {
+  const sessionStorage = memoryStorage(), ctl = new AbortController();
+  const win = Object.assign(new EventTarget(), {
+    location: { origin: "https://arcade.botbento.com", pathname: "/", search: "",
+      hash: packet ? "#bb_connect=" + Buffer.from(JSON.stringify(packet)).toString("base64url") : "" },
+    sessionStorage,
+  });
+  win.parent = win;
+  const account = createAccount(local, win, ctl.signal, {fetchImpl});
+  return {win, account, sessionStorage, close: () => ctl.abort()};
+}
+
+test("remembered Arcade restores once in a new tab without persisting identity or bearer", async () => {
+  const local = memoryStorage(), calls = [];
+  const packet = { connected: true, remembered: true, handle: "noor", displayName: "Noor",
+    scoreSeed: "b".repeat(64), accessToken: "s".repeat(43), leaderboard: true };
+  let current = packet;
+  const fake = async (url, init) => {
+    calls.push([url, init]);
+    return {ok:true, json: async () => current};
+  };
+  const handoff = rememberedBrowser(local, packet, fake);
+  assert.equal(handoff.account.leaderboardHandle(), "noor");
+  assert.deepEqual(Object.values(local.dump()), ["on"]);
+  assert.deepEqual(handoff.sessionStorage.dump(), {});
+  handoff.close();
+  const next = rememberedBrowser(local, null, fake);
+  next.win.dispatchEvent(new Event("focus"));
+  assert.equal(await next.account.canConnect(), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], APP_ORIGIN + "/api/arcade/browser-session");
+  assert.equal(calls[0][1].method, "POST");
+  assert.equal(calls[0][1].credentials, "include");
+  assert.equal(calls[0][1].redirect, "error");
+  assert.equal(next.account.label(), "@noor");
+  assert.equal(next.account.justConnected(), false);
+  assert.deepEqual(next.sessionStorage.dump(), {});
+  current = {connected:false};
+  next.win.dispatchEvent(new Event("focus"));
+  await new Promise(r => setImmediate(r));
+  assert.equal(next.account.current(), null);
+  assert.deepEqual(local.dump(), {});
+  next.close();
+});
+
+test("sign out during a refresh cannot restore the player or keep another tab connected", async () => {
+  const local = memoryStorage();
+  const grant = { connected: true, remembered: true, handle: "noor",
+    scoreSeed: "b".repeat(64), accessToken: "s".repeat(43) };
+  let finish;
+  const fake = async (_, opts) => opts.method === "DELETE" ? {ok:true} : new Promise(resolve => {finish = resolve});
+  const a = rememberedBrowser(local, grant, fake);
+  const b = rememberedBrowser(local, grant, fake);
+  a.win.dispatchEvent(new Event("focus"));
+  a.account.signOut();
+  b.win.dispatchEvent(Object.assign(new Event("storage"), {key:null}));
+  finish({ok:true, json: async () => grant});
+  await new Promise(r => setImmediate(r));
+  assert.equal(a.account.current(), null);
+  assert.equal(b.account.current(), null);
+  assert.deepEqual(local.dump(), {});
+  a.close();
+  b.close();
 });
 
 function memoryStorage() {
