@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { MAT } from "./collision.js";
 import { LED, ordnance, paintedMaterial } from "./ordnance.js";
+import { MELEE } from "./weapons.js";
 
 const HUE = { [MAT.concrete]: [.62, .57, .50], [MAT.wood]: [.42, .26, .14], [MAT.metal]: [.5, .5, .5], [MAT.plaster]: [.74, .60, .50], [MAT.glass]: [.75, .9, .95], [MAT.dirt]: [.58, .42, .27], [MAT.fabric]: [.4, .42, .4] };
 const rand = (a, b) => a + Math.random() * (b - a), V = () => new THREE.Vector3();
@@ -36,7 +37,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
   // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember,
-  // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud. Clouds keep the last
+  // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud, 8 hot steel: a spark
+  // streak that bounces once off the floor height carried in its alpha. Clouds keep the last
   // slots to themselves, so a firefight cannot cut a smoke screen short.
   const M = high ? 1400 : 420, C = high ? 260 : 104, plume=24, N = M + C + 3*plume, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
   const from = dynamic(N, 4), vel = dynamic(N, 4), look = dynamic(N, 4), hue = dynamic(N, 4); for (const [k, a] of [["aFrom", from], ["aVel", vel], ["aLook", look], ["aHue", hue]]) pg.setAttribute(k, a); pg.instanceCount = N; from.array.fill(-99);
@@ -45,8 +47,9 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
       void main(){float age=time-aFrom.w,life=aLook.x;vKind=aLook.z;if(age<0.||age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
         float k=age/life,drag=aVel.w,t=drag>0.?(1.-exp(-drag*age))/drag:age;float g=aLook.w;vec3 p=aFrom.xyz+aVel.xyz*t;p.y-=.5*g*age*age;
+        float up=1.;if(vKind>7.5&&p.y<aHue.a){p.y=aHue.a+(aHue.a-p.y)*.4;up=-.4;}
         vec4 v=viewMatrix*vec4(p,1.);float s=aLook.y;vec2 q=position.xy;vUv=uv;
-        if(vKind<.5){vec3 w=(viewMatrix*vec4(aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.),0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
+        if(vKind<.5||vKind>7.5){vec3 way=aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.);way.y*=up;vec3 w=(viewMatrix*vec4(way,0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
         else if(vKind>4.5&&vKind<5.5){vUv=uv;p.xz+=position.xy*s*mix(.08,1.,1.-pow(1.-k,3.));v=viewMatrix*vec4(p,1.);}
         else{float out3=1.-pow(1.-k,3.),grow=vKind<1.5?mix(.55,2.3,out3):vKind<2.5?1.-k*.6:vKind<3.5?mix(.1,1.,out3):vKind<4.5?mix(.35,1.5,out3):vKind<6.5?mix(.7,1.,out3):mix(.30,1.,1.-pow(1.-min(1.,k*4.5),2.6))+.16*k;float a=vKind>5.5&&vKind<6.5?fract(aFrom.x*7.3)*.5:aFrom.x*17.+age*(vKind>6.5?.07:.6);mat2 r=mat2(cos(a),-sin(a),sin(a),cos(a));v.xy+=r*q*s*grow;}
         vHue=aHue;vLife=vec3(k,fract(aFrom.x*31.7),-v.z);gl_Position=projectionMatrix*v;}`,
@@ -54,6 +57,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+1.,vec2(12.9,78.2))))*43758.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
       void main(){vec2 p=vUv*2.-1.;float r=length(p),k=vLife.x;
         if(vKind<.5){float a=(1.-smoothstep(.2,1.,abs(p.x)))*(1.-smoothstep(.3,1.,abs(p.y)));gl_FragColor=vec4(vHue.rgb*a*(1.-k*k),0.);}
+        // Struck metal leaves white and cools through orange as it falls.
+        else if(vKind>7.5){float a=(1.-smoothstep(.15,1.,abs(p.x)))*(1.-smoothstep(.45,1.,abs(p.y)));vec3 c=mix(vHue.rgb,vHue.rgb*vec3(.55,.22,.06),smoothstep(.1,.75,k));gl_FragColor=vec4(c*a*(1.-k*k*k),0.);}
         else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.)*.6+n(p*4.+vLife.y*90.)*.4,a=(1.-smoothstep(.15,1.,r+d*.55))*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.72+.4*(vUv.y+d-.5))*a,a);}
         else if(vKind<2.5){float a=1.-smoothstep(0.,1.,r);gl_FragColor=vec4(vHue.rgb*a*a*(1.-k),vHue.a*a*(1.-k));}
         else if(vKind<3.5){float a=(1.-smoothstep(0.,.10,abs(r-.86)))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
@@ -276,6 +281,17 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   let flash = 0, shake = 0; const flashAt = V();
   const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flash = Math.max(flash, power); flashAt.set(x, y, z); rig.uFlashColor.value.setRGB(r, g, b); };
 
+  /** A heated blade on metal or armour: a white contact flash and sparks that skip off the floor. */
+  function thermal(x, y, z, nx, ny, nz) {
+    const floor = collision.ground?.(x, y, z, .02, .02, false) ?? y - 1.2, low = Math.max(floor, y - 3) + .012;
+    for (let i = 0, n = high ? 30 : 12; i < n; i++) {
+      const hot = i < n / 3, v = hot ? rand(3.5, 6.5) : rand(1.2, 4.5);
+      spawn(8, x + nx * .03, y + ny * .03, z + nz * .03, nx * v + rand(-2.6, 2.6), ny * v + rand(-.8, 3.4), nz * v + rand(-2.6, 2.6), rand(.24, .62), hot ? .014 : .009, hot ? 16 : 11, hot ? 10 : 4.6, hot ? 4.5 : .9, low, 14, 1.5);
+    }
+    spawn(6, x + nx * .05, y + ny * .05, z + nz * .05, 0, 0, 0, .12, .62, 12, 7, 2.6, 0); spawn(2, x + nx * .04, y + ny * .04, z + nz * .04, 0, 0, 0, .09, .34, 10, 4, .9, 0);
+    glare(x + nx * .2, y + ny * .2, z + nz * .2, 5, 1, .5, .16);
+  }
+
   const tint = [0,0,0];
   function impact(r, big = 1) {
     const { x, y, z, nx, ny, nz, mat } = r, lit = sunDir && collision.raycast(x + nx * .1, y + ny * .1, z + nz * .1, sunDir.x, sunDir.y, sunDir.z, 30) ? .38 : 1, base = HUE[mat] ?? HUE[0], c = tint, metal = mat === MAT.metal, hard = metal || mat === MAT.concrete;
@@ -284,6 +300,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     for (let i = 0; i < (metal ? 9 : hard ? 4 : 1); i++) spawn(0, x, y, z, nx * rand(1, 5) + rand(-2.4, 2.4), ny * rand(1, 5) + rand(-.6, 3), nz * rand(1, 5) + rand(-2.4, 2.4), rand(.12, .38), .010, 7, 3.6, 1.1, 0, 9, 1.4);
     for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, c[0], c[1], c[2], .5, 0, 3);
     if (!metal) for (let i = 0; i < 3; i++) spawn(2, x, y, z, nx * rand(1, 3) + rand(-1, 1), ny * rand(1, 3) + rand(0, 2), nz * rand(1, 3) + rand(-1, 1), rand(.3, .6), rand(.012, .03), c[0] * .5, c[1] * .5, c[2] * .5, 1, 9);
+    // Only a blade reports a wall strike as a slash.
+    if (r.type === "slash") thermal(x, y, z, nx, ny, nz);
   }
   // Reuse the depth-tested trail pass. Each pin lasts exactly one render,
   // so replacing or clearing a waypoint never leaves a beam behind.
@@ -347,6 +365,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     body(x, y, z, fx, fz, zone) {
       const head = zone === "head", lower = zone === "lower", dummy = zone === "dummy";
       const l = Math.hypot(x-fx, z-fz) || 1, dx = (x-fx)/l, dz = (z-fz)/l;
+      // A blade lands on the chest from within its reach; a close headshot rings the helmet.
+      if (l <= (head ? 8 : lower ? 0 : MELEE.range + .1)) thermal(x-dx*.25, y, z-dz*.25, -dx, .25, -dz);
       if (head || dummy) for (let i=0; i<8; i++)
         spawn(0,x,y,z,rand(-2,2)-dx,rand(.3,3),rand(-2,2)-dz,rand(.11,.29),.013,7,3.8,1,0,7,1);
       if (dummy) return;

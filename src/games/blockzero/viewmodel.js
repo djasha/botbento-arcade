@@ -10,6 +10,7 @@ import { tintOf } from "./operators.js";
 import { armMotion } from "./arm-motion.js";
 import { armOf, isPistol } from "./arms.js";
 import { CHAMBERS, LED, ordnance, paintedMaterial, roundModel } from "./ordnance.js";
+import { KATANA, loadKatana } from "./katana-model.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = t => { t = clamp(t); return t * t * (3 - 2 * t); }, bump = (t, a, b, c, d) => ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c)));
 function armAngle(track, phase) {
@@ -18,7 +19,45 @@ function armAngle(track, phase) {
 }
 class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = this.v = 0; } step(to, dt) { const n = Math.max(1, Math.ceil(dt / .008)); dt /= n; for (let i = 0; i < n; i++) { this.v += ((to - this.x) * this.k - this.v * this.c) * dt; this.x += this.v * dt; } return this.x; } }
 
-export function createViewmodel({ pack, environment, sunDir, sunColor }) {
+// Where the middle of the katana's grip sits in the knife's own space, inside the closed fist.
+const TSUKA = V(.004, .006, .045);
+// The katana's kesa cut as [x, y, z, pitch, yaw, roll]: at guard, wound up over the shoulder, followed through.
+const GUARD = [.215, -.130, -.42, .62, .30, -.62], WOUND = [.27, -.075, -.38, 1.12, -.42, -.30], THROUGH = [-.14, -.165, -.40, -.12, 1.22, -1.32];
+// Ribbon samples behind a slash, and how much of the swing they remember.
+const SMEAR = 24, MEMORY = .2;
+
+function keyed(i, wind, cut, back) {
+  const up = GUARD[i] + (WOUND[i] - GUARD[i]) * wind, down = up + (THROUGH[i] - up) * cut;
+  return down + (GUARD[i] - down) * back;
+}
+
+/** The held pose at swing progress f, 0..1: wind up, cut across, come back to guard. */
+function stroke(f, position, turn) {
+  const wind = ease(f / .14), cut = ease((f - .14) / .24), back = ease((f - .55) / .45), lunge = Math.sin(Math.PI * cut) * (1 - back);
+  position.set(keyed(0, wind, cut, back), keyed(1, wind, cut, back) + .05 * lunge, keyed(2, wind, cut, back) - .11 * lunge);
+  turn.set(keyed(3, wind, cut, back), keyed(4, wind, cut, back), keyed(5, wind, cut, back));
+}
+
+/** The hot smear a slash leaves: a fixed ribbon between the blade's heel and tip, written only while it shows. */
+function slashRibbon() {
+  const geometry = new THREE.BufferGeometry(), points = new THREE.BufferAttribute(new Float32Array(SMEAR * 6), 3), uv = new Float32Array(SMEAR * 4), index = [];
+  points.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < SMEAR; i++) { const age = i / (SMEAR - 1); uv.set([age, 0, age, 1], i * 4); if (i < SMEAR - 1) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
+  geometry.setAttribute("position", points).setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geometry.setIndex(index);
+  const material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { fade: { value: 0 }, sweep: { value: 0 } },
+    vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+    fragmentShader: `uniform float fade,sweep;varying vec2 u;
+      void main(){
+        float young=1.-u.x,rim=smoothstep(.88,.97,u.y)*(1.-smoothstep(.985,1.,u.y));
+        float streak=.62+.38*sin(u.y*53.+sin(u.x*9.-sweep*14.)*2.4)*sin(u.y*19.-u.x*7.);
+        vec3 ember=vec3(3.4,.34,.03)*pow(u.y,3.)*young*young*streak+vec3(.7,.015,.01)*u.y*u.y*young;
+        gl_FragColor=vec4((ember+vec3(9.,4.6,1.5)*rim*young)*fade*smoothstep(0.,.05,u.x+.02),1.);
+      }` });
+  const mesh = new THREE.Mesh(geometry, material); mesh.name = "slash trail"; mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 8;
+  return mesh;
+}
+
+export function createViewmodel({ pack, environment, sunDir, sunColor, katana = loadKatana }) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1.6, .008, 6), root = new THREE.Group(), rig = lightRig(); scene.add(root); scene.environment = environment ?? null;
   const sun = new THREE.DirectionalLight(new THREE.Color(...sunColor), 3.4); sun.position.copy(sunDir); scene.add(sun, sun.target); const fill = new THREE.DirectionalLight(0xfff1de, 2.1), rim = new THREE.DirectionalLight(0xffd9ae, 1.1); scene.add(fill, fill.target, rim, rim.target);
   // This camera is composited after world shadows. Do not bind an
@@ -55,6 +94,15 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   const knife = tool("combat_knife",.282,"x",Math.PI/2,-.072) ?? pack?.attachments?.getObjectByName("knife")?.clone(true) ?? new THREE.Mesh(new THREE.BoxGeometry(.006, .03, .26).translate(0, 0, -.05), new THREE.MeshStandardMaterial({ color: 0xaab2b6, metalness: .9, roughness: .3 }));
   const shell = new THREE.Group(); for (const [r, len, z, look] of [[.0092, .046, -.008, { color: 0xb5392b, roughness: .55 }], [.0098, .014, .022, { color: 0xc79a4a, roughness: .3, metalness: .9 }]]) { const g = new THREE.CylinderGeometry(r, r, len, 18).rotateX(Math.PI / 2).translate(0, 0, z), mat = new THREE.MeshStandardMaterial(look); own.push(g, mat); shell.add(new THREE.Mesh(g, mat)); }
   for (const o of [grenade, stun, smoke, knife, shell, round40]) { o.visible = false; o.traverse(m => { m.frustumCulled = false; }); root.add(o); }
+  // The Thermal Katana streams in behind the knife. The knife stays the offline
+  // fallback, and its transform still carries every melee pose.
+  let steel = null, disposed = false;
+  const trail = slashRibbon(); own.push(trail.geometry, trail.material); root.add(trail);
+  Promise.resolve().then(katana).then(model => {
+    if (!model) return;
+    if (disposed) return model.userData.dispose();
+    steel = model; steel.visible = false; root.add(steel);
+  }).catch(() => { /* a lost file leaves the knife in the hand */ });
   // Muzzle flash: crossed star cards that share one additive material.
   const flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { a: { value: 0 }, s: { value: 0 } }, vertexShader: "varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: "uniform float a,s;varying vec2 u;void main(){float r=length(u),t=atan(u.y,u.x),star=pow(abs(cos(t*3.+s)),7.)*.75+pow(abs(cos(t*2.+s*2.7)),14.)*.5;float f=1.-smoothstep(0.,1.,r/(.22+star*.78));gl_FragColor=vec4(mix(vec3(3.2,1.1,.28),vec3(9.,7.,4.2),smoothstep(.5,1.,f))*f*a,1.);}" });
@@ -76,7 +124,7 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     for (const [id, g] of guns) if (!list.some(l => l.id === id)) { g.dispose(); guns.delete(id); }
   }
   const back = new Spring(350, 28), climb = new Spring(290, 24), roll = new Spring(245, 21), side = new Spring(120, 15), swayX = new Spring(90, 13), swayY = new Spring(90, 13), dip = new Spring(150, 15), lean = new Spring(80, 14);
-  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0, drum: 0, turn: 0, fed: 0 };
+  const s = { step: 0, blocked: 0, shot: 9, seed: 0, sprint: 0, slide: 0, crouch: 0, shade: 1, dead: 0, ads: 0, load: 0, low: 0, drum: 0, turn: 0, fed: 0, knife: false, stow: 0 };
   const P = V(), R = new THREE.Euler(0, 0, 0, "YXZ"), q = new THREE.Quaternion(), gp = V(), gq = new THREE.Quaternion(), hip = V(), aim = V(), a = V(), b = V(), c = V(), inv = new THREE.Quaternion(), Z = V(0, 0, 1), tl = V(), shift = V(), elbow = V(), away = { p: V(), q: new THREE.Quaternion(), a: SHAPES.open }, taps = new Map(), turn = new THREE.Quaternion(), muzzleW = V(), ejectW = V();
   // Free-hand poses in view space, given by where the palm goes.
   const REACH = { throw: facing([.12, .97, -.2], [.86, 0, -.5]), stab: facing([.62, -.30, -.52], [.54, .60, .29]), ledgeL: facing([.12, .25, -1], [.15, -1, -.2]), ledgeR: facing([.12, -.25, 1], [-.15, -1, -.2]), tap: facing([.12, .06, -1], [1, 0, .15]) };
@@ -90,14 +138,50 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
   let inspectLeft=0;
   const interrupt=BTN.fire|BTN.ads|BTN.sprint|BTN.reload|BTN.frag|BTN.melee;
   const KNOB = V(.055, -.032, 0);
+  const past = V(), lean2 = new THREE.Euler(0, 0, 0, "YXZ"), lag = new THREE.Quaternion(), drift = V();
+
+  /** Writes the ribbon from where the blade was over the last stretch of the swing. */
+  function smear(f, position) {
+    const fade = ease((f - .15) / .09) * (1 - ease((f - .42) / .22));
+    trail.visible = fade > .001; if (!trail.visible) return;
+    // Sway and bob move the whole arc with the blade.
+    stroke(f, past, lean2); drift.copy(position).sub(past);
+    const tail = Math.max(.12, f - MEMORY), points = trail.geometry.attributes.position;
+    for (let i = 0; i < SMEAR; i++) {
+      stroke(f + (tail - f) * i / (SMEAR - 1), past, lean2); lag.setFromEuler(lean2); past.add(drift);
+      // The knife's frame is mirrored across X for the right hand.
+      for (let j = 0; j < 2; j++) { c.set(-TSUKA.x, TSUKA.y + .004, TSUKA.z + (j ? KATANA.tip : KATANA.heel)).applyQuaternion(lag).add(past); points.setXYZ(i * 2 + j, c.x, c.y, c.z); }
+    }
+    points.needsUpdate = true;
+    trail.material.uniforms.fade.value = fade; trail.material.uniforms.sweep.value = f;
+  }
+
+  /** Replaces the knife pose with the katana's: guard, slash, draw and inspection. */
+  function brandish(dt, view, f, portrait, bob, lift, sx, sy) {
+    const draw = view.knife ? ease(view.swap) : 1 - ease(f / .09), stow = view.knife ? 0 : ease((f - .8) / .2);
+    stroke(f, P, R);
+    P.x += bob + sx * .16 - .05 * portrait; P.y += lift * .8 - .26 * draw - .34 * stow; P.z += .05 * draw;
+    R.x += sy - .95 * draw - .5 * stow; R.y += sx + .3 * s.sprint; R.z += .55 * draw - .2 * s.sprint + .3 * s.slide + bob * 2;
+    if (!inspectLeft) return 0;
+    inspectLeft = inspectLeft > dt + 1e-8 ? inspectLeft - dt : 0;
+    // Bring it across the view flat to the eye, then roll the heated edge round.
+    const t = 2.6 - inspectLeft, up = bump(t, 0, .5, 2.08, 2.6), over = ease((t - 1) / .8);
+    P.lerp(a.set(.19 - .1 * portrait, -.088 + .012 * Math.sin(t * 2.4), -.43 - .12 * portrait), up);
+    R.x += (.20 + .8 * portrait + .08 * over - R.x) * up;
+    R.y += (1.22 - .75 * portrait - .12 * over - R.y) * up;
+    R.z += (.22 - 1.32 * over - R.z) * up;
+    return up;
+  }
 
   return {
     scene, camera, rig, root, equip, guns, wear: hands.wear,
     get gun() { return gun; },
+    /** The mounted katana, or null while the knife is in use. */
+    get katana() { return steel; },
     team(team, ffa) { hands.team(tintOf(team, ffa).tint); },
     get inspecting() { return inspectLeft>0; },
     inspect(p,cmd) {
-      if (!p?.alive || p.knife || p.ride || p.firing || p.reloading || p.ads || p.sprint || p.swap ||
+      if (!p?.alive || p.knife && !steel || p.ride || p.firing || p.reloading || p.ads || p.sprint || p.swap ||
           p.throwing || p.melee || p.mantle || cmd.slot>=0 || (cmd.buttons & interrupt)) inspectLeft=0;
       else if (cmd.inspect && !inspectLeft) inspectLeft=2.6;
     },
@@ -108,7 +192,10 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
     point(which, out, world) { out.copy(which === "eject" ? ejectW : muzzleW).applyQuaternion(inv.copy(root.quaternion).invert()); const k = Math.tan(world.fov * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360); out.x *= k; out.y *= k; return out.applyQuaternion(root.quaternion).add(world.position); },
     /** v: {gun, ads, sprint, speed, grounded, crouch, slide, swap, reload, empty, shell, throwing, melee, mantle, blocked, lookX, lookY, shade, indoor, visible, mag, wait} */
     update(dt, view, world) {
-      if (!view.visible || view.gun!==held || view.knife || view.ads || view.reload || view.sprint || view.swap) inspectLeft=0;
+      const blade = Boolean(view.knife);
+      if (!view.visible || view.gun!==held || blade !== s.knife || blade && !steel || view.ads || view.reload || view.sprint || view.swap) inspectLeft=0;
+      s.knife = blade;
+      trail.visible = false; if (steel) steel.visible = false;
       const id = view.gun; if (held !== id) { if (gun) gun.root.visible = false; gun = guns.get(id) ?? null; held = id; s.shot = 9; }
       scene.visible = Boolean(gun) && view.visible; if (!scene.visible) return; const to = (key, v, k) => s[key] += (v - s[key]) * (1 - Math.exp(-dt * k));
       gun.root.visible = true; camera.aspect = world.aspect; camera.quaternion.copy(world.quaternion); root.quaternion.copy(world.quaternion);
@@ -123,7 +210,9 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       // Walk cycle, breathing and drag behind the view.
       s.step += dt * (view.grounded && view.slide <= 0 ? Math.min(view.speed, 9) : 0) * (view.sprint > .5 ? 1.36 : 1.7); const motion=view.motion??1, w = motion * clamp(view.speed / 5.6) * (view.grounded ? 1 : .2) * (1 - s.slide), steady = 1 - ads * .86, t = view.time, bx = Math.sin(s.step) * .0105 * w * steady, by = (Math.sin(s.step * 2) - .68) * .0068 * w * steady + Math.sin(t * 1.3) * .0016 * (1 - w * .6) * (1 - ads * .55), sx = swayX.step(clamp(view.lookX * 2.2, -.09, .09), dt) * (1 - ads * .72), sy = swayY.step(clamp(view.lookY * 2.2, -.08, .08), dt) * (1 - ads * .72);
       const rb = back.step(0, dt), rc = climb.step(0, dt), rr = roll.step(0, dt), rs = side.step(0, dt), dp = motion * dip.step(view.grounded ? 0 : .012, dt), ln = motion * lean.step(clamp(view.strafe * .05, -.06, .06), dt) * (1 - ads * .8);
-      if (view.knife && !view.throwing && !view.mantle) {
+      // With the katana mounted, a quick melee draws it into the right hand too.
+      const quick = Boolean(steel) && !view.knife && view.melee > 0;
+      if ((view.knife || quick) && !view.throwing && !view.mantle) {
         gun.root.visible = flash.visible = beam.visible = grenade.visible = shell.visible = round40.visible = false;
         smoke.visible=stun.visible=false;
         rig.uFlash.value.w=0;
@@ -137,10 +226,18 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
         R.set(.35+sy-.93*draw+.38*wind-.56*cut,
           .57+sx+.23*sp-.55*wind+.68*reach-.32*cut,
           -.32-ln+.42*s.slide+.24*draw-.48*wind+1.25*cut+bob*3);
+        let shown = 0;
+        if (steel) { shown = brandish(dt, view, f, portrait, bob, lift, sx, sy); if (quick) s.stow = 1; }
         right.set(wrist).carry(P,q.setFromEuler(R));
         right.write(elbow.set(.31-.18*cut,-.43,.14));
         right.bear(knife,grip);
-        left.set(hover(guard,SHAPES.open,-.2-bob+sx*.13,-.16+lift-.09*draw-.12*cut,
+        if (steel) {
+          knife.visible = false; steel.visible = true; steel.userData.pulse(view.time, motion);
+          steel.quaternion.copy(knife.quaternion); steel.scale.copy(knife.scale);
+          steel.position.copy(TSUKA).multiply(knife.scale).applyQuaternion(knife.quaternion).add(knife.position);
+          if (f && !inspectLeft) smear(f, P);
+        }
+        left.set(hover(guard,SHAPES.open,-.2-bob+sx*.13-.08*shown,-.16+lift-.09*draw-.12*cut-.2*shown,
           -.44-.03*sp+.06*cut)).flex(13+sp*7);
         left.write(elbow.set(-.32,-.42,.13));
         return;
@@ -157,6 +254,8 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       if (s.slide > .001) { P.x -= .03 * s.slide * free; P.y -= .012 * s.slide * free; R.z += .29 * s.slide * free * motion; R.y += .10 * s.slide * free; }
       // Against a wall the gun drops to a low ready. Aiming or firing brings it back up.
       const wall = s.blocked * free * clamp((s.shot - .25) * 4); if (wall > .001) { P.y -= .055 * wall; P.x -= .02 * wall; R.x -= (pistol ? .30 : .26) * wall; R.y += .38 * wall; R.z += .14 * wall; }
+      // The gun comes back up after a katana slash.
+      if (s.stow > .001) { s.stow *= Math.exp(-dt * 13); P.y -= .22 * s.stow; R.x -= .6 * s.stow; R.z += .3 * s.stow; }
       const swap = clamp(view.swap); if (swap > 0) { const k = ease(swap); const arc = Math.sin(swap*Math.PI); P.y -= .26 * k; P.x += .03 * k + .042 * arc; P.z += .065 * arc; R.y -= .24 * arc; R.x -= .85 * k; R.z += .42 * k; }
       // Retain a firing grip while sighted. Only the free hand reaches the ledge.
       const low = s.low * (view.throwing > 0 ? 1 : free * clamp((s.shot - .04) * 8));
@@ -271,6 +370,6 @@ export function createViewmodel({ pack, environment, sunDir, sunColor }) {
       beam.visible = Boolean(gun.beam) && s.low < .3 && swap < .4; if (beam.visible) { beam.position.copy(at(a, gun.beam)); beam.quaternion.copy(gq); }
       gun.root.visible = !view.knife && !(gun.scoped && view.ads > .93); hands.show(view.knife || gun.root.visible);
     },
-    dispose() { guns.forEach(g => g.dispose()); hands.dispose(); own.forEach(m => m.dispose()); card.dispose(); flame.dispose(); beam.geometry.dispose(); beam.material.dispose(); },
+    dispose() { disposed = true; steel?.userData.dispose(); steel = null; guns.forEach(g => g.dispose()); hands.dispose(); own.forEach(m => m.dispose()); card.dispose(); flame.dispose(); beam.geometry.dispose(); beam.material.dispose(); },
   };
 }
