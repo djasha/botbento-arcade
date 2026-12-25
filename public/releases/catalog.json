@@ -412,8 +412,18 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-25",
-      "latestSha": "55063d0",
+      "latestSha": "ce3f92c",
       "commits": [
+        {
+          "sha": "ce3f92c",
+          "date": "2026-12-25",
+          "summary": "Block Zero Wave 29B: mic badge, speaker pills, quick callouts, radio cards and grouped shortcuts"
+        },
+        {
+          "sha": "96d1ce7",
+          "date": "2026-12-25",
+          "summary": "Block Zero Wave 29A: next-match blueprint card, room-synced countdown and rotation UX"
+        },
         {
           "sha": "55063d0",
           "date": "2026-12-25",
@@ -433,24 +443,19 @@
           "sha": "372e2a5",
           "date": "2026-12-25",
           "summary": "Restore classic D-pad Bento Arcade logo, polish scoreboard buttons & add Wave 27 release notes"
-        },
-        {
-          "sha": "30a7f4e",
-          "date": "2026-12-25",
-          "summary": "Wave 27C: AAA CoD combat medals queue, killcam/spectator telemetry & MVP scoreboard"
-        },
-        {
-          "sha": "73d0d63",
-          "date": "2026-12-25",
-          "summary": "Warm Block Zero combat and post shaders, reuse still shadows and audit RTX 5050 frame times"
         }
       ]
     },
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "31a16a5",
+      "latestSha": "0c14ba5",
       "commits": [
+        {
+          "sha": "0c14ba5",
+          "date": "2026-12-25",
+          "summary": "Bento Kitchen Wave 7B: dining tables, sakura blossom, cravings and high fives"
+        },
         {
           "sha": "31a16a5",
           "date": "2026-12-25",
@@ -475,19 +480,19 @@
           "sha": "e0e5b85",
           "date": "2026-12-25",
           "summary": "Grow Bento Kitchen Rush into a saved bistro with story, cozy mode, garden, wings and machines"
-        },
-        {
-          "sha": "5599b1b",
-          "date": "2026-12-25",
-          "summary": "Polish Bento Kitchen Rush with original music, livelier chefs, forgiving controls and real difficulty"
         }
       ]
     },
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "a1fd94d",
+      "latestSha": "96f4e20",
       "commits": [
+        {
+          "sha": "96f4e20",
+          "date": "2026-12-25",
+          "summary": "Polish Turbo Bento Kart starts, race feedback, volcano sightlines and victory camera"
+        },
         {
           "sha": "a1fd94d",
           "date": "2026-12-25",
@@ -512,19 +517,19 @@
           "sha": "de2658d",
           "date": "2026-12-25",
           "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
-        },
-        {
-          "sha": "b4d09e8",
-          "date": "2026-12-25",
-          "summary": "Polish Turbo Bento Kart music, animation, HUD and rivalry"
         }
       ]
     },
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "3ab88b3",
+      "latestSha": "346b4d1",
       "commits": [
+        {
+          "sha": "346b4d1",
+          "date": "2026-12-25",
+          "summary": "Polish Paws & Fury with combo grades, predictive floor warnings and victory poses"
+        },
         {
           "sha": "3ab88b3",
           "date": "2026-12-25",
@@ -550,8 +555,13 @@
     "mosslight": {
       "id": "mosslight",
       "updatedAt": "2026-12-25",
-      "latestSha": "4249021",
+      "latestSha": "d7bcd0c",
       "commits": [
+        {
+          "sha": "d7bcd0c",
+          "date": "2026-12-25",
+          "summary": "Mosslight: head-bounce springs, golden relics, partner calls and a solid drawbridge"
+        },
         {
           "sha": "4249021",
           "date": "2026-12-25",
@@ -577,8 +587,13 @@
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "2878501",
+      "latestSha": "72507cd",
       "commits": [
+        {
+          "sha": "72507cd",
+          "date": "2026-12-25",
+          "summary": "Polish Starlight couture previews and duo finale, trim runway GPU work and verify six scenes"
+        },
         {
           "sha": "2878501",
           "date": "2026-12-25",
@@ -603,19 +618,19 @@
           "sha": "3a51531",
           "date": "2026-12-25",
           "summary": "Optimize Starlight Runway rendering and interpolate two-player shows at display rate"
-        },
-        {
-          "sha": "170b0e4",
-          "date": "2026-12-25",
-          "summary": "Add Starlight Runway: 3D fashion atelier and catwalk showdown for two"
         }
       ]
     },
     "lantern": {
       "id": "lantern",
-      "updatedAt": "2026-12-24",
-      "latestSha": "604dcd8",
+      "updatedAt": "2026-12-25",
+      "latestSha": "8dd3f05",
       "commits": [
+        {
+          "sha": "8dd3f05",
+          "date": "2026-12-25",
+          "summary": "Add Lantern Atlas Quick Report, player release notes, and sync Fursan 0.6.0-alpha"
+        },
         {
           "sha": "604dcd8",
           "date": "2026-12-24",
@@ -640,11 +655,6 @@
           "sha": "6cca288",
           "date": "2026-12-24",
           "summary": "Share Lantern runs with friends and keep each account's list apart"
-        },
-        {
-          "sha": "07a96c9",
-          "date": "2026-12-24",
-          "summary": "Arcade home, game pages, activity and friends"
         }
       ]
     }
