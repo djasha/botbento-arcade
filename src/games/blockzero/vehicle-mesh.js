@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pads } from "./vehicles.js";
 
 // Bake the panels of each moving part into two batches, alloy and lights.
-const black=0x0d1117, steel=0x2a3340, bronze=0x8a5a24, plate=0x111418, glass=0x0a1c24, gold=0xff3a0a;
+const black=0x0d1117, steel=0x2a3340, bronze=0x8a5a24, plate=0x111418, glass=0x0a1c24, gold=0xff3a0a, crimson=0x9c1422, suit=0x1b222c;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), WASH=9;   // metres of height at which the downdraft fades out
 /** Smoke starts below 45% of the hull, sparks and the red bar below 25%. */
 export const wounds=v=>{ const left=v.hp/v.maxHp; return v.hp<=0 ? 0 : left<.25 ? 2 : left<.45 ? 1 : 0; };
@@ -111,8 +111,11 @@ function fitArt(art) {
   art.updateMatrixWorld(true);
 }
 /** Reflections of the hulls, a little above the walls around them: dark carbon and olive drab have little else to show at night. */
-export const SHINE={rover:1.35,heli:1.2};
-export function vehicleView(scene,environment,fx,collision,map,vehicles=null,quadra=null) {
+export const SHINE={rover:1.35,heli:1.2,bike:1.3};
+// The hubs of the bike's front and rear wheel, height and place along the hull, and the ends of its two exhausts.
+// SHOULDER is how far the flat of a tyre reaches to each side: a leaning bike stands on that edge, not on its middle.
+const HUBS=[["bike_wheel_front",.326,-.85],["bike_wheel_rear",.386,.797]], PIPES=[.171,.233,.793], SHOULDER=.105;
+export function vehicleView(scene,environment,fx,collision,map,vehicles=null,quadra=null,bike=null) {
   const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment});
   const light=new T.MeshBasicMaterial({vertexColors:true});
   const body=[],lamps=[],owned=[],models=[];
@@ -184,8 +187,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   if (vehicles) fitArt(vehicles);
   // Each theatre wears its own copy of the paint, bound to the sky of its own map. The textures stay shared.
   const coats=new Map();
-  // The Quadra came later and has a file of its own. Its parts are named after it.
-  const find=name=>(name.startsWith("quadra")?quadra:vehicles)?.getObjectByName(name);
+  // The Quadra and the bike came later, each with a file of its own. Their parts are named after them.
+  const find=name=>(name.startsWith("quadra")?quadra:name.startsWith("bike")?bike:vehicles)?.getObjectByName(name);
   function coat(m,shine) {
     if (!m.isMeshStandardMaterial) return m;
     let own=coats.get(m);
@@ -197,7 +200,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     return own;
   }
   function mount(parent,name,x=0,y=0,z=0,material) {
-    const joint=new T.Group(), art=find(name), mesh=art.clone(), shine=SHINE[name.startsWith("heli")?"heli":"rover"];
+    const joint=new T.Group(), art=find(name), mesh=art.clone(), shine=SHINE[name.startsWith("heli")?"heli":name.startsWith("bike")?"bike":"rover"];
     joint.position.set(x,y,z); mesh.position.sub(joint.position);
     mesh.traverse(o=>{
       if (!o.isMesh) return;
@@ -335,7 +338,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     });
   }
   // The body and tyres share one atlas. At the spawn pose they can be drawn together.
-  function parkedCar(root,joints) {
+  function parkedCar(root,joints,name) {
     const parts=joints.map(j=>j.children[0]), paint=parts[0].material;
     if (!parts.every(o=>o.isMesh && o.material===paint && !o.children.length)) return;
     const geometry=mergeGeometries(parts.map((part,i)=>{
@@ -351,7 +354,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     }));
     if (!geometry) return;
     const parked=new T.Mesh(geometry,paint);
-    parked.name="quadra_parked"; parked.receiveShadow=true; parked.visible=false;
+    parked.name=name; parked.receiveShadow=true; parked.visible=false;
     root.add(parked); owned.push(geometry);
     return parked;
   }
@@ -359,17 +362,77 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     const shell=new T.Group();
     root.add(shell);
     const body=mount(shell,"quadra_body"), wheels=axles(root,"quadra");
-    return {shell,body,wheels,parked:parkedCar(root,[body,...wheels]),flare:mount(shell,"quadra_nitro",...pivotOf("quadra_nitro",0,.515,2.27),plume)};
+    return {shell,body,wheels,parked:parkedCar(root,[body,...wheels],"quadra_parked"),flare:mount(shell,"quadra_nitro",...pivotOf("quadra_nitro",0,.515,2.27),plume)};
+  }
+  /** An arm, a leg or a trunk between two points. */
+  function limb(color,a,b,r) {
+    const from=new T.Vector3(...a), way=new T.Vector3(...b).sub(from), length=way.length();
+    const g=new T.CapsuleGeometry(r,length,3,8).applyQuaternion(new T.Quaternion().setFromUnitVectors(up,way.divideScalar(length)));
+    part(g,color,...from.addScaledVector(way,length/2).toArray());
+  }
+  // Whoever sits inside a car is out of sight. On the bike an empty saddle at full speed would show, so each seat has a
+  // figure in a dark suit and a lit helmet: the rider down behind the screen, the passenger upright with arms around them.
+  function figure(parent,hip,neck,head,elbow,hand,knee,foot) {
+    limb(suit,hip,neck,.155); limb(steel,[0,hip[1]+.12,hip[2]+.09],[0,neck[1]-.08,neck[2]+.13],.085);
+    part(new T.SphereGeometry(.142,14,10),black,...head);
+    part(new T.SphereGeometry(.146,12,5,Math.PI+.5,Math.PI-1,1.15,.62),cyan,...head);
+    for (const s of [-1,1]) {
+      const at=p=>[p[0]*s,p[1],p[2]], shoulder=[.19*s,neck[1]-.03,neck[2]+.02];
+      limb(suit,shoulder,at(elbow),.058); limb(suit,at(elbow),at(hand),.048); part(new T.SphereGeometry(.058,8,6),black,...at(hand));
+      limb(suit,[.1*s,hip[1],hip[2]],at(knee),.085); limb(suit,at(knee),at(foot),.062);
+      box(black,foot[0]*s,foot[1]-.05,foot[2]-.05,.1,.09,.27);
+    }
+    return bake(parent);
+  }
+  const riders=shell=>[
+    figure(shell,[0,.83,.23],[0,1.2,-.06],[0,1.4,-.17],[.33,.98,-.06],[.3,.85,-.2],[.25,.74,-.12],[.23,.33,.19]),
+    figure(shell,[0,.94,.53],[0,1.36,.4],[0,1.58,.34],[.3,1.12,.27],[.12,1,.02],[.28,.86,.19],[.25,.42,.44])];
+  // Everything hangs from the shell, which leans about the line the tyres stand on. So the whole bike tips over as one.
+  function cycle(root) {
+    if (!bike) return hull(root);
+    const shell=new T.Group();
+    root.add(shell);
+    const body=mount(shell,"bike_body"), wheels=HUBS.map(([name,y,z])=>{
+      const at=pivotOf(name,0,y,z), wheel=mount(shell,name,...at);
+      wheel.baseY=at[1]; wheel.name=name;
+      return wheel;
+    });
+    return {shell,body,wheels,parked:parkedCar(shell,[body,...wheels],"bike_parked"),flare:mount(shell,"bike_nitro",...pivotOf("bike_nitro",0,PIPES[1],PIPES[2]),plume),riders:riders(shell)};
+  }
+  /** The bike without its file: the same outline and stance, out of a handful of shapes. */
+  function hull(root) {
+    const half=Math.PI/2, [side,low,end]=PIPES;
+    fairing(crimson,[[-1.03,.05,.75,.02],[-.8,.24,.76,.12],[-.5,.42,.68,.31],[-.2,.36,.66,.33],[.06,.17,.73,.17],[.12,.05,.74,.08]]);
+    fairing(glass,[[-.68,.1,.89,.015],[-.4,.19,.94,.1],[-.26,.15,.95,.09]]);
+    box(black,0,.42,-.02,.3,.36,.62); box(black,0,.72,.34,.23,.1,.52,.12); box(steel,0,.88,.68,.2,.05,.24,-.35);
+    tube(black,0,.84,-.2,.02,.66,0,half);
+    for (const s of [-1,1]) {
+      box(steel,s*.2,.52,-.72,.045,.46,.07,-.55); box(steel,s*.2,.35,.52,.05,.09,.58,.12);
+      tube(steel,s*side,low,end-.13,.036,.26,half);
+      box(white,s*.2,.77,-.86,.13,.035,.05,0,-s*.5);
+    }
+    tube(red,0,.91,.8,.018,.24,0,half);
+    const shell=bake(root);
+    const wheels=HUBS.map(([name,y,z])=>{
+      part(new T.TorusGeometry(y-.075,.075,8,28),black,0,0,0,0,half); part(new T.TorusGeometry(y-.13,.05,6,28),steel,0,0,0,0,half);
+      for (const s of [-1,1]) part(new T.TorusGeometry(y-.12,.011,5,28),cyan,s*.066,0,0,0,half);
+      for (let i=0;i<3;i++) box(steel,0,0,0,.05,(y-.13)*2,.03,i*Math.PI/3);
+      const wheel=bake(shell,0,y,z);
+      wheel.baseY=y; wheel.name=name;
+      return wheel;
+    });
+    for (const s of [-1,1]) part(new T.CylinderGeometry(.005,.045,.6,10),cyan,s*side,0,.3,half);
+    return {shell,wheels,flare:bake(shell,0,low,end),riders:riders(shell)};
   }
   function build({air,style}) {
-    const own=style==="quadra" && !!quadra;
+    const own=style==="quadra" && !!quadra, slim=style==="bike";
     const root=new T.Group(),half=Math.PI/2;
     scene.add(root);
-    const {shell,body,parked,wheels,tyres,main,tail,flare,jets}=own?muscle(root):vehicles?streamed(root,air):fallback(root,air,style==="quadra");
+    const {shell,body,parked,wheels,tyres,main,tail,flare,jets,riders}=slim?cycle(root):own?muscle(root):vehicles?streamed(root,air):fallback(root,air,style==="quadra");
     let shadow,wash;
     if (!air) {
       // Feathered contact shadow on the plane through the wheel hubs.
-      const patches=[[0,0,1.81,2.81],...wheels.map(w=>[w.position.x,-w.position.z,.41,.59])].map(([x,y,w,h])=>{
+      const patches=[slim?[0,0,.42,1.3]:[0,0,1.81,2.81],...wheels.map(w=>[w.position.x,-w.position.z,...(slim?[.2,.34]:[.41,.59])])].map(([x,y,w,h])=>{
         const circle=new T.CircleGeometry(1,24).scale(w,h,1).translate(x,y,0);
         const colors=new Float32Array(circle.attributes.position.count*4);
         colors[3]=.94;
@@ -396,7 +459,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     // The artists' hulls sit lower than the first ones: seat the alarm on the roof and let a hit smoke from the engine deck.
     const low=own || vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=own?1.05:low?(air?1.25:.8):1.8;
     if (low) { alarm.position.y=own?1.17:air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
-    return {root,shell,body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,deck,lock:low?.42:.55,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
+    if (slim) { alarm.position.set(0,1.05,-.37); alarm.scale.x=.24; }
+    return {root,shell,body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,riders,slim,deck:slim?.75:deck,lock:slim?.22:low?.42:.55,rise:0,slope:0,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -418,11 +482,36 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   // Nose down into speed, bank into the turn and lean with the sideways drift.
   const lean=(x,to,k)=>x+(to-x)*k;
   // The hull steps aside before the lens would look through its roof, and comes back only with room to spare.
-  const SHORT={rover:2.6,heli:5.3}, SPARE=.4;
+  const SHORT={rover:2.6,heli:5.3,bike:1.7}, SPARE=.4;
   function hidden(m,v,p,boom) {
     if (!p?.ride || p.ride!==v && p.ride.id!==v.id) return m.near=false;
-    m.near=boom<(v.air?SHORT.heli:SHORT.rover)+(m.near?SPARE:0);
+    m.near=boom<(v.air?SHORT.heli:v.style==="bike"?SHORT.bike:SHORT.rover)+(m.near?SPARE:0);
     return !!p.seat || m.near;
+  }
+  // One-draw parking: the merged mesh stands in while nothing has moved, and the joints take over in the frame it does.
+  function batch(m,flat) {
+    if (!m.parked || m.parked.visible===flat) return;
+    m.parked.visible=flat; m.body.visible=!flat;
+    for (const w of m.wheels) w.visible=!flat;
+  }
+  const settle=(x,to,k)=>Math.abs(to-x)<1e-4?to:x+(to-x)*k;
+  /** Stands the bike on its two wheels, along whatever slope lies under them, and leans it as far as the pose says. */
+  function balance(m,v,dt) {
+    const {shell,wheels:[front,rear]}=m, s=Math.sin(v.yaw), c=Math.cos(v.yaw), a=front.position.z, b=rear.position.z, k=dt>0?1-Math.exp(-dt*20):0;
+    const under=w=>Math.max(-w.baseY,collision.ground(v.x+w.position.z*s,v.y,v.z+w.position.z*c,.1,.5,false)-v.y), f=under(front), r=under(rear);
+    m.rise=settle(m.rise,(f*b-r*a)/(b-a),k); m.slope=settle(m.slope,Math.atan2(f-r,b-a),k);
+    shell.position.y=m.rise+SHOULDER*Math.abs(Math.sin(v.roll)); shell.rotation.set(m.slope,0,v.roll);
+    const angle=Math.abs(v.speed)>.6?clamp(Math.atan((b-a)*m.rate/v.speed)*1.5,-m.lock,m.lock):0;
+    m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
+    for (const w of m.wheels) w.rotation.x-=v.speed*dt/w.baseY;
+    front.rotation.order="YXZ"; front.rotation.y=m.steer;
+    batch(m,!v.roll && !v.speed && !m.rise && !m.slope && !m.steer && !front.rotation.x && !rear.rotation.x);
+    m.riders.forEach((rider,i)=>{ rider.visible=v.seats?.[i]!=null; });
+    m.shadow.position.y=.035+m.rise; m.shadow.rotation.x=-Math.PI/2+m.slope;
+  }
+  function burn(m,v,ease,time) {
+    m.power+=((v.boost?1:0)-m.power)*ease;
+    m.flare.visible=m.power>.04; m.flare.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
   }
   function update(list,p,dt,time,boom,people=[]) {
     parachutes(people,dt,time);
@@ -447,6 +536,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
           wash.position.set(v.x,floor+.07,v.z); wash.scale.setScalar(2.6+wave*4.4); wash.material.opacity=near*(1-wave)*.42;
           if (every(m,"dust",26*near,dt)) { const a=Math.random()*Math.PI*2; fx.dust(v.x+Math.cos(a)*4.2,floor,v.z+Math.sin(a)*4.2,1,.5+near*.5); }
         }
+      } else if (m.slim) {
+        balance(m,v,dt); burn(m,v,ease,time);
       } else {
         shell.rotation.set(v.pitch,0,v.roll);
         const s=Math.sin(v.yaw),c=Math.cos(v.yaw);
@@ -468,18 +559,11 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
           }
           rise-=offset/z/4; bank+=offset/x/4;
         }
-        if (m.parked) {
-          const flat=!v.pitch && !v.roll && !v.speed && !m.steer &&
-            wheels.every(w=>w.position.y===w.baseY && w.rotation.x===0);
-          if (m.parked.visible!==flat) {
-            m.parked.visible=flat; m.body.visible=!flat;
-            for (const w of wheels) w.visible=!flat;
-          }
-        }
+        if (m.parked) batch(m,!v.pitch && !v.roll && !v.speed && !m.steer &&
+          wheels.every(w=>w.position.y===w.baseY && w.rotation.x===0));
         if (m.tyres) m.tyres.instanceMatrix.needsUpdate=true;
         m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");
-        m.power+=((v.boost?1:0)-m.power)*ease;
-        flare.visible=m.power>.04; flare.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
+        burn(m,v,ease,time);
       }
       if (every(m,"smoke",hurt && 4+hurt*4,dt)) fx.engine(v.x,v.y+m.deck,v.z);
       if (every(m,"spark",hurt>1 && 5,dt)) fx.clink(v.x+(Math.random()-.5)*1.4,v.y+m.deck-.3,v.z+(Math.random()-.5)*1.4,0,1,0,.6);

@@ -9,7 +9,7 @@ import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, medal, skull } from "./icons.js";
 import { logo } from "./brand.js";
 import { radio } from "./announcer.js";
-import { CHUTE, titleOf } from "./vehicles.js";
+import { CHUTE, titleOf, topSpeed } from "./vehicles.js";
 import { mount } from "./ui-style.js";
 
 export function deathDetails({weapon,zone,distance}) {
@@ -68,12 +68,12 @@ const gun = (n,id) => { if(n._gun!==id) { n._gun=id; for(const c of n.children) 
 const silhouettes = [...Object.keys(WEAPONS),"frag","melee","orbital","fall"].map(id=>`<span data-id="${id}" hidden>${id==="orbital"?icon(id):id==="fall"?"↓":gunIcon(id)}</span>`).join("");
 const key = action => `<kbd data-key="${action}"></kbd>`;
 const rail = cls => `<div class="rail ${cls}"><span></span><i><u></u></i><em></em></div>`;
-/** What the vehicle card shows. Speeds in metres a second: the engine alone reaches 18, nitro 29. The rotor climbs and sinks at up to 8. */
+/** What the vehicle card shows. The nitro bar is full at the top speed of the car or bike. The rotor climbs and sinks at up to 8. */
 export function rideReadout(a,above=a.y,climb=a.lift??0) {
   const hull=Math.max(0,a.hp/a.maxHp), kmh=Math.round(Math.abs(a.speed)*3.6), high=!!a.air && above>CHUTE.height;
   const base={name:titleOf(a),kmh,hull,hp:Math.ceil(Math.max(0,a.hp)),bail:high,
     alert:hull<=.25?(a.air && !high?"HULL CRITICAL · LAND":a.air?"BAIL OUT · CHUTE READY":"HULL CRITICAL · EXIT"):high?"GRAV-CHUTE READY":""};
-  if (!a.air) return {...base,label:"NITRO",from:0,to:Math.min(1,Math.abs(a.speed)/29),state:a.boost?"ON":"READY",hot:!!a.boost};
+  if (!a.air) return {...base,label:"NITRO",from:0,to:Math.min(1,Math.abs(a.speed)/topSpeed(a)),state:a.boost?"ON":"READY",hot:!!a.boost};
   const up=Math.round(climb)||0, k=Math.max(-1,Math.min(1,climb/8));
   // The climb bar grows out of its middle, to the right while climbing and to the left while sinking.
   return {...base,altitude:Math.max(0,Math.round(above)),label:"CLIMB",from:.5+Math.min(0,k)/2,to:.5+Math.max(0,k)/2,state:(up>0?"+":"")+up+" M/S",hot:false};
@@ -84,7 +84,7 @@ const rover="M-12 4V-5H3L8 0H12V5H9V8H5V5H-5V8H-9V5Z M-6-3V0H4L2-3Z";
 export function radar(canvas) {
   const c=canvas.getContext("2d"), half=SIZE/2;
   let walls,path;
-  const truck=new Path2D(rover);
+  const truck=new Path2D(rover), cycle=new Path2D("M-7-1A5 5 0 1 1-7.01-1Z M7-1A5 5 0 1 1 6.99-1Z M-9-4H-2L1-8H7L9-4L6 1H-3L-5-1Z");
   const rotor=new Path2D("M-2-12H2V-4L4-2H12V2H4L2 4V9H6V12H-6V9H-2V4L-4 2H-12V-2H-4L-2-4Z");
   const beam=c.createConicGradient?.(0,0,0);
   if(beam) for(const [at,color] of [[0,"#4fe9da00"],[.8,"#4fe9da00"],[.995,"#4fe9da70"],[1,"#4fe9da00"]]) beam.addColorStop(at,color);
@@ -139,7 +139,7 @@ export function radar(canvas) {
       if (v.air) c.arc(0,0,16,0,Math.PI*2);
       else { c.rotate(Math.PI/4); c.rect(-13,-13,26,26); c.rotate(-Math.PI/4); }
       c.fill(); c.stroke(); c.shadowBlur=0; c.fillStyle=c.strokeStyle;
-      c.fill(v.air?rotor:truck,"evenodd"); c.restore();
+      c.fill(v.air?rotor:v.style==="bike"?cycle:truck,"evenodd"); c.restore();
     }
     if (drops) for (const d of drops) {
       if (d.state==="claimed") continue;
@@ -279,7 +279,7 @@ export function createHud(root,{label,touch,on={}}) {
   function vehicle(v) {
     const a=v.ride, near=v.near, touch=kind==="touch";
     visible(boarding,near && v.chute==null && !v.end); visible(dash,a && !v.end); mark(el,"driving",a && !v.seat);
-    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"RIDE AS PASSENGER":(near.air?"PILOT ":"DRIVE ")+titleOf(near));
+    if (near) text(boarding.lastElementChild,near.seats[0]!=null?"RIDE AS PASSENGER":(near.air?"PILOT ":near.style==="bike"?"RIDE ":"DRIVE ")+titleOf(near));
     if (!a) return;
     const q=rideReadout(a,v.above,v.climb), [caption,track,state]=power.children, fill=track.firstElementChild;
     tint(dash,q.hull<=.25?coral:q.hull<.45?amber:teal);
@@ -290,7 +290,7 @@ export function createHud(root,{label,touch,on={}}) {
     text(caption,q.label); text(state,q.state); mark(power,"hot",q.hot);
     transform(fill,`translateX(${(q.from*100).toFixed(1)}%) scaleX(${(q.to-q.from).toFixed(3)})`);
     text(armor.firstElementChild,"HULL"); bar(armor.children[1].firstElementChild,q.hull); text(armor.lastElementChild,q.hp);
-    a.seats.forEach((id,i)=>{mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
+    a.seats.forEach((id,i)=>{visible(crew.children[i],i<(a.capacity??4));mark(crew.children[i],"taken",id!=null);mark(crew.children[i],"mine",i===v.seat);});
     const role=(v.seat?"passenger":a.air?"pilot":"driver")+(q.bail?"+":"");
     if (vehicleHelp===role) return;
     vehicleHelp=role;

@@ -61,7 +61,7 @@ test("the car stands upright on its tyres, nose to -Z, at the size of the real o
 const world=mapWorld("verdantnexus"), quiet={engine(){},clink(){},dust(){}};
 const stage=async(sky=null,own=true,shared=true)=>{
   const art=own?await decode():null, scene=new T.Scene(), fleet=vehicleView(scene,sky,quiet,{ground:()=>0},"verdantnexus",shared?await decode(read("vehicles")):null,art);
-  const all=createMatch({world,size:1}).vehicles, terzo=all[0], v=all.at(-1);
+  const all=createMatch({world,size:1}).vehicles, terzo=all[0], v=quadraOf({vehicles:all});
   Object.assign(terzo,{x:0,y:0,z:0,yaw:0,team:0}); Object.assign(v,{x:9,y:0,z:0,yaw:0,team:0});
   const step=(dt=1/60,time=0)=>fleet.update([terzo,v],null,dt,time,9);
   step(0); return {art,scene,fleet,v,step,terzo:fleet.models[0],car:fleet.models[1]};
@@ -122,7 +122,7 @@ test("without its file the Quadra still has a hull, with or without the shared o
 
 for(const id of MAPS) test(id+" parks one Quadra on clear, dry, level ground with a free lane ahead",()=>{
   const {collision:c,manifest}=mapWorld(id), list=pads[id].filter(p=>p[4]==="quadra"); assert.equal(list.length,1);
-  const pad=list[0], [x,y,z,yaw]=pad; assert.equal(pads[id].indexOf(pad),pads[id].length-1,"appended: older ids keep their hull");
+  const pad=list[0], [x,y,z,yaw]=pad; assert.equal(pads[id].indexOf(pad),pads[id].findIndex(p=>p[4]),"appended: older ids keep their hull");
   assert.ok(y>=0 && c.inside(x,z,4)); assert.equal(c.blocked(x,y,z,3.2,3,.01),false);
   assert.ok(!c.blocked(x,y+3,z,4.8,42,0),"open sky");
   for(let k=0;k<16;k++) for(const r of [1,2,3]) assert.equal(c.ground(x+r*Math.cos(k*Math.PI/8),y+.3,z+r*Math.sin(k*Math.PI/8),.1,.05),y,"level");
@@ -132,10 +132,10 @@ for(const id of MAPS) test(id+" parks one Quadra on clear, dry, level ground wit
   for(let d=0,h=y;d<=18;d+=.25) { const u=x-Math.sin(yaw)*d, w=z-Math.cos(yaw)*d; h=c.ground(u,h,w,.1,.48,false); assert.ok(h>=0 && !c.blocked(u,h,w,2.2,2.1,.48),"lane at "+d); }
 });
 
-test("the big map has both cars and its helicopters, and only pads without a name fly",()=>{
+test("the big map has both cars, the bike and its helicopters, and only pads without a name fly",()=>{
   const m=createMatch({world,size:1});
-  assert.deepEqual(m.vehicles.map(titleOf),["TERZO MILLENNIO","MI-24 HIND","MI-24 HIND","MI-24 HIND","QUADRA V-TECH"]);
-  for(const id of MAPS) pads[id].forEach((p,i)=>assert.equal(flies(p,i),i>0 && p[4]!=="quadra"));
+  assert.deepEqual(m.vehicles.map(titleOf),["TERZO MILLENNIO","MI-24 HIND","MI-24 HIND","MI-24 HIND","QUADRA V-TECH","KUSANAGI GT"]);
+  for(const id of MAPS) pads[id].forEach((p,i)=>assert.equal(flies(p,i),i>0 && !p[4]));
   const v=quadraOf(m); assert.deepEqual([v.hp,v.maxHp,v.seats.length,v.air,v.kind],[500,500,4,false,"rover"]);
 });
 
@@ -161,11 +161,11 @@ test("every seat steps out onto free ground, parked or on the road, on every map
   }
 });
 
-test("five vehicles travel on both lanes in 18 bytes each, and too many are refused",()=>{
+test("six vehicles travel on both lanes in 18 bytes each, and too many are refused",()=>{
   const {m,v,run}=aboard("verdantnexus"); run(60,{moveZ:1,buttons:BTN.sprint}); assert.equal(VEHICLE_BYTES,18);
   const live=decodeFrame(new DataView(encodeFrame({vehicles:m.vehicles,count:0,shots:0,score:[0,0]},null,[],[],"[]").buffer));
   const bytes=wire.encodePacket({type:wire.MSG_S2C_SNAPSHOT,combatants:[],vehicles:m.vehicles}), snap=wire.decodePacket(bytes);
-  assert.deepEqual(snap.vehicles,live.vehicles); assert.equal(snap.vehicles.length,5);
+  assert.deepEqual(snap.vehicles,live.vehicles); assert.equal(snap.vehicles.length,6);
   const got=snap.vehicles[4]; assert.deepEqual([got.id,got.kind,got.boost,got.hp,got.seats],[5,"rover",true,500,[0,null,null,null]]);
   assert.ok(Math.hypot(got.x-v.x,got.z-v.z)<.02 && Math.abs(got.speed-v.speed)<=.13);
   assert.equal(readVehicles(new DataView(new ArrayBuffer(8*18)),0,8),null);
@@ -175,7 +175,7 @@ test("five vehicles travel on both lanes in 18 bytes each, and too many are refu
 });
 
 test("a room serves the Quadra to everybody",()=>{
-  const room=new FpsRoom({map:"verdantnexus",botFill:false}); assert.equal(room.vehicles.length,5); assert.equal(titleOf(room.vehicles[4]),"QUADRA V-TECH");
+  const room=new FpsRoom({map:"verdantnexus",botFill:false}); assert.equal(room.vehicles.length,6); assert.equal(titleOf(room.vehicles[4]),"QUADRA V-TECH");
 });
 
 test("bots find a way with the Quadra even where the Terzo cannot go",()=>{
