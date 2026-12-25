@@ -25,7 +25,7 @@ export const meta = {
   objective:
     "Finish three laps. In Team Cup, draft your partner and pass close for a shared boost. Relaxed gives full auto-throttle.",
   scoring:
-    "One point per metre plus 250 per place above last and 250 for finishing. Team Cup adds both scores and 100 per sync. Top combined finishes earn up to three gold stars.",
+    "One point per metre plus 250 per place above last and 250 for finishing. Team Cup adds both scores and 100 per sync. Top combined finishes earn up to three gold stars. For the Grand Prix, race all three courses in order, starting at Coral Boardwalk. Places earn 15, 12, 10, 8, 6, 4, 2 or 1 point. In 2P Co-Op both scores count.",
   coop: {
     kind: "coop-versus",
     camera: "split-screen",

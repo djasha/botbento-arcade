@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { createAsset, createGame } from "./index.js";
 import { meta } from "./meta.js";
-import { createRace, tier, GRID, BEAT, STALL } from "./sim.js";
+import { CUP_KEY, courses, createCup, standings } from "./cup.js";
+import { classification, createRace, tier, GRID, BEAT, STALL } from "./sim.js";
 import { animate, garage, kartModel, motionState } from "./karts.js";
 import { EDGE, createTrack } from "./tracks.js";
+import { world } from "./world.js";
 import { useItem, hazards } from "./items.js";
 import { createAudio, HOLD } from "./audio.js";
 import { SONGS, FINAL_RATE, chord, phrase, pitch, seal } from "./music.js";
@@ -1097,4 +1099,139 @@ test("two 120 Hz presentations per tick leave the local two-seat race in lockste
     if (i % 30 === 29) assert.deepEqual(game.inspect(), control.inspect());
   }
   game.dispose();
+});
+
+function cupStorage(value = null) {
+  return {
+    getItem(key) { assert.equal(key, CUP_KEY); return value; },
+    setItem(key, text) { assert.equal(key, CUP_KEY); value = text; },
+  };
+}
+function round(index, place = 1, laps = [1200, 1190]) {
+  const ranks = [1, 2, 3, 4, 5, 6, 7, 8];
+  ranks.unshift(...ranks.splice(place - 1, 1));
+  return { stageId: courses[index].id, ranks, laps };
+}
+
+test("Grand Prix uses all eight payouts, pairs team rivals and breaks ties by latest finish", () => {
+  const a = round(0).ranks, b = round(1, 2).ranks;
+  assert.deepEqual(standings([a], false).map((row) => row.points), [15, 12, 10, 8, 6, 4, 2, 1]);
+  assert.deepEqual(standings([a, b], true).map((row) => row.points), [54, 36, 20, 6]);
+  assert.deepEqual(standings([a, b], false).slice(0, 2).map((row) => row.id), [1, 0]);
+});
+
+test("only the next race counts, lap records survive replay and progress stays separate by format", () => {
+  const storage = cupStorage();
+  const race = (r) => createCup(storage).record("standard", "solo", r, [0]);
+  assert.equal(race(round(1)).round, 0);
+  assert.equal(race(round(0)).round, 1);
+  const replay = race(round(0, 8, [1150, 990]));
+  assert.equal(replay.counted, false);
+  assert.equal(replay.table[0].points, 15);
+  assert.equal(replay.laps[courses[0].id], 1150);
+  assert.equal(race(round(0)).record, false);
+  const team = createCup(storage).record("standard", "team", round(0, 1, [1190, 1099]), [0, 1]);
+  assert.equal(team.laps[courses[0].id], 1099);
+  assert.equal(team.table[0].points, 27);
+  assert.equal(race(round(1)).round, 2);
+  assert.equal(createCup(storage).preview("standard", "team").round, 1);
+  assert.equal(createCup(storage).preview("expert", "solo").round, 0);
+  assert.equal(createCup(storage).preview("standard", "versus").round, 0);
+  assert.equal(createCup(storage).preview("standard", "solo").laps[courses[1].id], 1200);
+});
+
+test("each difficulty keeps its highest trophy after reload and starts the next cup empty", () => {
+  const storage = cupStorage();
+  function championship(level, place) {
+    let result;
+    for (let i = 0; i < 3; i++) {
+      result = createCup(storage).record(level, "solo", round(i, place), [0]);
+      if (i < 2) assert.equal(result.medal, undefined);
+    }
+    assert.equal(createCup(storage).preview(level, "solo").round, 0);
+    return result.medal;
+  }
+  assert.equal(championship("relaxed", 3), "Bronze");
+  assert.equal(championship("standard", 2), "Silver");
+  assert.equal(championship("expert", 4), undefined);
+  assert.equal(championship("expert", 1), "Gold");
+  assert.equal(championship("expert", 3), "Bronze");
+  assert.deepEqual(JSON.parse(storage.getItem(CUP_KEY)).trophies, { relaxed: "Bronze", standard: "Silver", expert: "Gold" });
+});
+
+test("cup recovers from malformed saves and supports storage-disabled visits", () => {
+  const broken = { laps: { "coral-boardwalk": -1 }, runs: { "standard-solo": [[1, 1, 1, 1, 1, 1, 1, 1]] },
+    trophies: { standard: "platinum" } };
+  for (const text of ["{", JSON.stringify(broken)]) {
+    const run = createCup(cupStorage(text)).preview("standard", "solo");
+    assert.equal(run.round, 0);
+    assert.equal(run.best, undefined);
+    assert.deepEqual(run.laps, {});
+  }
+  const denied = () => { throw Error("blocked"); };
+  const save = createCup({ getItem: denied, setItem: denied });
+  assert.equal(save.record("standard", "team", round(0), [0, 1]).temporary, true);
+  assert.equal(save.preview("standard", "team").round, 1);
+  const { s, step } = createRace();
+  assert.equal(classification(s), null);
+  s.tick = 14399;
+  step();
+  assert.ok(s.ended);
+  assert.equal(classification(s), null);
+});
+
+test("online partners in a full Grand Prix stay bit-exact with independent device records", () => {
+  const saves = [createCup(cupStorage()), createCup(cupStorage())];
+  saves[1].record("standard", "solo", round(0, 2, [1000]), [0]);
+  for (const { id: stageId } of courses) {
+    const devices = saves.map((_, localSlot) =>
+      createRace({ seed: 845, options: { stageId, coopMode: "online2p", localSlot } }));
+    const [a, b] = devices;
+    while (!a.s.ended) {
+      const p = a.botPolicy(0), q = a.botPolicy(1);
+      a.step(p, q);
+      b.step({ ...p }, { ...q });
+      if (a.s.tick % 60 === 0) assert.deepEqual(a.inspect(), b.inspect());
+    }
+    const frozen = a.inspect();
+    const [left, right] = devices.map(({ s }, seat) =>
+      saves[seat].record("standard", "team", classification(s), [seat]));
+    assert.deepEqual(left.table, right.table);
+    assert.notDeepEqual(left.laps, right.laps);
+    assert.deepEqual(a.inspect(), frozen);
+    assert.deepEqual(b.inspect(), frozen);
+  }
+  for (const save of saves) assert.equal(save.preview("standard", "team").best, "Gold");
+});
+
+test("Versus grants the local seat's trophy online and the better of both local finishes in split-screen", () => {
+  for (const [slots, expected] of [[[0], "Bronze"], [[1], "Gold"], [[0, 1], "Gold"]]) {
+    const save = createCup(cupStorage());
+    for (let i = 0; i < 3; i++) save.record("expert", "versus", round(i, 3), slots);
+    assert.equal(save.preview("expert", "versus").best, expected);
+  }
+});
+
+test("both cameras can switch distant trees independently in one static scenery batch", () => {
+  for (const { id } of courses.slice(0, 2)) {
+    const track = createTrack(id), course = world(new T.Scene(), track, true);
+    const batches = course.root.children.filter((node) => node.isBatchedMesh);
+    assert.equal(batches.length, 1);
+    const [batch] = batches;
+    const indices = batch.geometry.index;
+    const visible = () => Array.from({ length: batch.instanceCount }, (_, i) => i).filter((i) => batch.getVisibleAt(i));
+    const triangles = (ids) => ids.reduce((n, i) => n + batch.getGeometryRangeAt(batch.getGeometryIdAt(i)).indexCount / 3, 0);
+    const full = visible();
+    const first = { position: track.pose(0).p };
+    course.selectDetail(first);
+    const start = visible();
+    assert.equal(start.length, full.length);
+    assert.ok(triangles(start) < triangles(full));
+    course.selectDetail({ position: track.pose(track.length / 2).p });
+    assert.notDeepEqual(visible(), start);
+    course.selectDetail(first);
+    assert.deepEqual(visible(), start);
+    assert.equal(batch.geometry.index, indices);
+    assert.ok(batch.geometry.attributes.position.array.every(Number.isFinite));
+  }
 });

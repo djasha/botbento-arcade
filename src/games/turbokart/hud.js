@@ -1,6 +1,7 @@
 import * as T from "three";
 import { ITEMS } from "./items.js";
-import { tier, ordinal, BEAT, GRID } from "./sim.js";
+import { courses, cup } from "./cup.js";
+import { classification, tier, ordinal, BEAT, GRID } from "./sim.js";
 import { LAPS } from "./tracks.js";
 
 // Every label is painted into one texture when the race loads. A frame then
@@ -575,4 +576,120 @@ export function createHud(art, slot) {
     renderer.render(scene, camera);
   }
   return { draw, compile: (renderer) => renderer.compile?.(scene, camera), dispose: () => geometry.dispose() };
+}
+
+// Menu-only DOM. The player replaces the overlay after the first ready
+// render, and reduced motion may have no further frames to mount a banner.
+const cupStyle = `<style>
+.tk-cup{box-sizing:border-box;width:min(100%,360px);margin:8px 0;padding:10px 14px;border-radius:16px;
+  color:#fff9ed;background:linear-gradient(110deg,#19152ff7,#272042f2);border:1px solid #ffda8752;
+  font:650 13px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:left}
+.tk-cup header,.tk-cup div{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.tk-cup header{color:var(--metal);font-weight:850;margin-bottom:4px}
+.tk-cup header b{font:italic 900 16px system-ui;text-transform:uppercase}
+.tk-cup svg{width:32px;height:32px;filter:drop-shadow(0 2px 2px #130925);flex:none}
+.tk-cup header span{display:flex;align-items:center;gap:4px}
+.tk-cup div{border-top:1px solid #fff2;padding-top:4px;margin-top:4px}
+.tk-cup button{color:#73ffda;font:inherit;min-height:30px;padding:0 3px;text-decoration:underline;text-underline-offset:3px}
+.tk-cup div span:last-child{color:#ffe594}
+.tk-cup details{margin-top:5px}
+.tk-cup summary{cursor:pointer;color:#73ffda}
+.tk-cup ol{padding-left:24px;columns:2;margin:6px 0 0}
+.tk-cup li{break-inside:avoid}
+.tk-cup .tk-win{justify-content:center;font-size:18px;text-shadow:0 1px 10px var(--metal)}
+.tk-cup .tk-win svg{width:48px;height:48px}
+</style>`;
+const metals = { Gold: "#ffda57", Silver: "#d5ebff", Bronze: "#ffab78" };
+function badge(medal) {
+  if (!medal) return "";
+  return `<svg viewBox="0 0 52 48" aria-hidden="true">
+    <path fill="none" stroke="currentColor" stroke-width="4" d="M15 10H5Q5 24 19 24M37 10H47Q47 24 33 24"/>
+    <path fill="currentColor" d="M12 5H40Q40 26 29 29V35L36 38V42H16V38L23 35V29Q12 26 12 5"/>
+    <path fill="#602140" opacity=".32" d="M35 7H40Q40 26 29 29V35L36 38H26V26Q35 25 35 7"/>
+    <path fill="#fff9de" d="M11 4H41V7H11ZM6 26L8 30L12 32L8 33L6 38L5 33L1 32L5 30ZM44 1L46 4L50 5L46 6L44 9L43 6L40 5L43 4Z"/>
+    <path fill="#682849" d="M26 10L28 15L33 15L29 19L30 24L26 21L22 24L23 19L19 15L24 15ZM14 42H38V45H14Z"/>
+  </svg>`;
+}
+function clock(ticks) {
+  if (!ticks) return "—";
+  const t = Math.round(ticks * 100 / 60);
+  const two = (n) => String(n).padStart(2, "0");
+  return Math.floor(t / 6000) + ":" + two(Math.floor(t / 100) % 60) + "." + two(t % 100);
+}
+const formatName = { solo: "Solo", team: "Team", versus: "Versus" };
+function placeInCup(table, id) {
+  const i = table.findIndex((row) => row.id === id);
+  return ordinal(i + 1) + " · " + table[i].points + " pts";
+}
+function cupHeading({ medal, best, temporary }) {
+  const color = metals[medal ?? best] ?? YELLOW;
+  return `${cupStyle}<header style="--metal:${color}" class="${medal ? "tk-win" : ""}">
+    <b>Grand Prix</b><span>${badge(medal ?? best)}${medal ? medal + "!" : best ? "Best · " + best : "3 races"}</span>
+    </header>${temporary ? "Saved for this visit only" : ""}`;
+}
+
+export function cupPanel(overlay, s, options, slots) {
+  const level = ["relaxed", "expert"].includes(options.difficulty) ? options.difficulty : "standard";
+  const paired = s.coop ? "team" : "versus";
+  const online = !s.solo && slots.length === 1;
+  const panel = document.createElement("section");
+  panel.className = "tk-cup";
+  panel.setAttribute("aria-label", "Grand Prix Cup");
+  function next(round, result = false) {
+    const stage = courses[round];
+    if (!stage) return "";
+    const label = (result ? "Next · " : (round + 1) + "/3 · ") + stage.name;
+    if (online || stage.id === s.track.id) return `<span>${label}</span>`;
+    return `<button type="button" data-course="${stage.id}">${label} →</button>`;
+  }
+  // Route through the player's picker so the race, replay and room picks
+  // always refer to the same course. Rematches online belong to the host.
+  panel.onclick = (event) => {
+    const id = event.target.dataset.course;
+    if (!id) return;
+    overlay.querySelector("#modes")?.click();
+    const choice = overlay.querySelector(`[data-field="stage"] [data-choice="${id}"]`);
+    choice?.click();
+    choice?.focus();
+  };
+  function ready() {
+    const menu = overlay.querySelector(".launch-menu");
+    if (!menu) return;
+    const solo = cup.preview(level, "solo");
+    const pair = cup.preview(level, paired);
+    function line(format, run) {
+      const place = run.round ? " · " + placeInCup(run.table, 0) : "";
+      return `<div><span>${formatName[format]}${place}</span>${next(run.round)}</div>`;
+    }
+    const progress = solo.round || pair.round ? line("solo", solo) + line(paired, pair)
+      : `<div>First race${next(0)}</div>`;
+    panel.innerHTML = cupHeading(solo) + progress +
+      `<div>Best lap · ${courses[s.track.index].name}<span>${clock(solo.laps[s.track.id])}</span></div>`;
+    menu.prepend(panel);
+  }
+  const observer = new MutationObserver(ready);
+  observer.observe(overlay, { childList: true });
+  ready();
+  function result() {
+    const card = overlay.querySelector(".result");
+    const race = classification(s);
+    if (!card || !race) return;
+    const format = s.solo ? "solo" : paired;
+    const team = format === "team";
+    const run = cup.record(level, format, race, slots);
+    const { table, round, counted } = run;
+    function name(i) {
+      if (team) return i ? "Team " + (i + 1) : "Our team";
+      return i < (s.solo ? 1 : 2) ? "P" + (i + 1) : "Kart " + (i + 1);
+    }
+    const places = (team ? [0] : slots).map((i) => name(i) + " " + placeInCup(table, i)).join(" · ");
+    const label = counted ? formatName[format] + " · Race " + round + "/3" : "Single race";
+    panel.innerHTML = cupHeading(run) +
+      `<div>${label}${next(round, true)}</div>
+       <div>${run.record ? "New best lap" : "Best lap"}<span>${clock(run.laps[s.track.id])}</span></div>` +
+      (round ? `<details><summary>Standings · ${places}</summary><ol>${table.map(({ id, points }) =>
+        `<li>${name(id)} · ${points} pts</li>`).join("")}</ol></details>` : "");
+    card.querySelector(".actions")?.before(panel);
+  }
+  return { result, dispose() { observer.disconnect(); panel.remove(); } };
 }

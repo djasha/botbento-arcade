@@ -384,3 +384,14 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
   }
   return { s, reset, step, inspect, botPolicy, status, update: (_, a, b) => step(a, b) };
 }
+
+// Freeze the classification at the same tick as the race score. Rivals still
+// on track keep their distance order. A timeout cannot award a championship.
+export function classification(s) {
+  if (!s.ended || !s.karts[0].done || (!s.solo && !s.karts[1].done)) return null;
+  return {
+    stageId: s.track.id,
+    ranks: s.karts.map((k) => k.rank),
+    laps: s.karts.slice(0, s.solo ? 1 : 2).map((k) => k.bestLap),
+  };
+}

@@ -2,7 +2,7 @@ import * as T from "three";
 import { meta } from "./meta.js";
 import { createRace, ordinal, GRID } from "./sim.js";
 import { kartModel, animate, garage, kick, motionState, slipstream, prepare as prepareKarts } from "./karts.js";
-import { createHud, hudArt, shellEdges } from "./hud.js";
+import { createHud, hudArt, shellEdges, cupPanel } from "./hud.js";
 import { ITEMS } from "./items.js";
 import { clamp, LAPS, wrap } from "./tracks.js";
 import { world, place, prepareTrackArt } from "./world.js";
@@ -113,6 +113,7 @@ export function createGame({
   // presentation-only encore alive behind the result card.
   let podium = false, elapsed = 0, frame = 0, stamp = 0, winners = 0;
   const overlay = renderer?.domElement?.closest?.(".stage")?.querySelector("#overlay");
+  const championship = overlay && options.mode !== "botvbot" ? cupPanel(overlay, s, options, slots) : null;
   let restoreCard;
   function stopPodium() {
     if (frame) cancelAnimationFrame(frame);
@@ -130,6 +131,7 @@ export function createGame({
   function victory(dt, motion) {
     if (!podium) {
       podium = true;
+      championship?.result();
       const [p, q] = s.karts;
       const winner = s.solo ? s.karts.findIndex((k) => k.rank === 1) : p.rank < q.rank ? 0 : 1;
       winners = s.coop ? 3 : 1 << winner;
@@ -294,6 +296,7 @@ export function createGame({
           if (tall) camera.projectionMatrix.elements[9] = -0.51;
           camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
         }
+        course.selectDetail(camera);
         renderer.render(scene, camera);
       } else views();
     } finally {
@@ -338,6 +341,7 @@ export function createGame({
           if (blocking || s.karts[i].done) hidden |= 1 << i;
         }
         crew.show(hidden);
+        course.selectDetail(eye.camera);
         renderer.render(scene, eye.camera);
         // Side by side, the inner edges are clear of the shell's touch pad.
         eye.hud?.draw(renderer, s, width, height, y + height === h ? shell.top : 0, y || beside ? 0 : shell.bottom, beside ? 1 - 2 * eye.id : 0);
@@ -419,6 +423,7 @@ export function createGame({
     },
     dispose() {
       stopPodium();
+      championship?.dispose();
       register?.(null);
       audio.dispose();
       for (const eye of eyes) eye.hud?.dispose();
