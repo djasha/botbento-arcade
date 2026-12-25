@@ -36,7 +36,9 @@ function hardware(){
     g.setAttribute("normal",new T.Float32BufferAttribute(n,3));
     g.setAttribute("color",new T.Float32BufferAttribute(c,3));
     g.setIndex(i);
-    parent.add(new T.Mesh(g,m));
+    const part=new T.Mesh(g,m);
+    part.castShadow=part.receiveShadow=m===paints.shell;
+    parent.add(part);
   }
  }
  return {

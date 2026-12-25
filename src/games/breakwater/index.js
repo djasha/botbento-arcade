@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { beginWorld, followSun, rimLight, surfaceMap } from '../ionwake/surfaces.js';
 import { createAsset } from './vessel.js';
 import { createOcean, swell } from './ocean.js';
 import { makeGlows, islands, makeGates } from './landmarks.js';
@@ -87,6 +88,7 @@ function squall(scene,seed) {
 
 export function createGame({scene,camera,renderer,seed,options,quality,reducedMotion,finish,sound}){
   const high=quality==='high';
+  const finishWorld=beginWorld(scene,renderer,.85);
   const game=createRescue({stations:route.stations,difficulty:options.difficulty,finish,sound});
   const radius=options.difficulty==='relaxed'?16:options.difficulty==='expert'?8:12;
   const glow=makeGlows();
@@ -98,7 +100,16 @@ export function createGame({scene,camera,renderer,seed,options,quality,reducedMo
   moon.position.set(11,15,-22);
   fill.position.set(-20,9,11);
   scene.add(sky,moon,fill);
-  const boat=createAsset(options.accent);
+  const trackMoon=followSun(scene,moon,high);
+  const boat=createAsset(options.accent), sprayFilm=surfaceMap(963);
+  for(const part of boat.children){
+    if(!part.isMesh)continue;
+    part.castShadow=part.receiveShadow=high;
+    if(['Deep V hull','Rescue enamel','Brushed rails'].includes(part.name)){
+      part.material.roughness*=.63;
+      rimLight(part.material,0x9ddaff,.46,sprayFilm);
+    }
+  }
   boat.rotation.order='YXZ';
   scene.add(boat);
   const light=new T.PointLight(0xff942f,6,6,1.8);
@@ -173,11 +184,12 @@ export function createGame({scene,camera,renderer,seed,options,quality,reducedMo
       camera.fov=fov;
       camera.updateProjectionMatrix();
     }
-    const lamp=land(t,distance);
+    trackMoon(boat.position);
+    const lamp=land(t,distance,camera);
     gates(t,state,ready);
     sea(t,camera,boat,lamp,next,radius,speed);
     mist(t,boat,speed,renderer?.domElement?.height??800);
     rain?.(t,boat.position);
   }
-  return {...game,reset,render};
+  return {...game,reset,render,dispose:finishWorld()};
 }

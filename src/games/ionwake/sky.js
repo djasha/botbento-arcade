@@ -1,4 +1,5 @@
 import * as T from "three";
+import { caustics } from "./surfaces.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 export function rng(seed){
@@ -77,13 +78,13 @@ void main(){
  #include <colorspace_fragment>
 }`;
 
-const lake=noise+`
+const lake=noise+caustics+`
 uniform sampler2D tDiffuse;
 uniform float clock;
 uniform float mirrored;
 uniform vec3 sun;
 uniform vec4 racers[4];
-uniform float pulse;
+
 varying vec3 pos;
 varying vec4 mirrorUV;
 void main() {
@@ -99,13 +100,21 @@ void main() {
  float fres=pow(1.-max(0.,dot(view,norm)),3.7);
  float light=pow(max(dot(reflect(-view,norm),sun),.0),400.);
  vec3 base=mix(vec3(.002,.033,.077),vec3(.003,.36,.41),smoothstep(.23,.82,ridges));
+ // Refract down to the salt crust. Deep channels lose the pattern.
+ float shoal=smoothstep(.39,.69,ridges)*(1.-smoothstep(22.,95.,d));
+ vec2 bed=uv-view.xz*1.2+slope*2.6;
+ base+=vec3(.25,.64,.49)*shoal*causticLight(bed*.96,clock*.64);
  base+=vec3(.047,.094,.123)*smoothstep(.91,1.42,rip);
  vec2 tc=mirrorUV.xy/max(.01,mirrorUV.w);
  vec3 reflection=texture2D(tDiffuse,clamp(tc+slope*vec2(.26,.52),.001,.999)).rgb;
  vec3 fallback=mix(vec3(.115,.39,.46),vec3(1.08,.83,.58),fres);
  reflection=mix(fallback,reflection,mirrored);
+ float roughness=smoothstep(.55,1.15,rip);
+ reflection=mix(reflection,fallback,.22*roughness);
  vec3 col=mix(base,reflection*vec3(.71,.91,.99),.095+.66*fres);
  col+=vec3(1.,.87,.59)*(light*2.8+smoothstep(.966,1.,wind.x+wind.y)*.75);
+ float backlight=pow(max(0.,dot(-view,sun)),4.);
+ vec3 spray=vec3(.61,1.01,1.16)+vec3(.72,.46,.18)*backlight;
  for(int i=0;i<4;i++) {
     vec4 boat=racers[i];
     if(boat.w<0.)continue;
@@ -116,11 +125,14 @@ void main() {
     float wake=abs(abs(q.x)-1.65-a*.21);
     float foam=1.-smoothstep(.1,max(.25,.42+.065*a),wake+wind.x*.44);
     float trail=step(0.,a)*exp(-max(a,0.)*.065);
-    col+=vec3(.61,1.01,1.16)*trail*(foam*(.58+rip*.65)+.26*exp(-q.x*q.x*.23));
+    // Forward-scattered sunlight through the thin lips of the wake.
+    col+=spray*trail*(foam*(.58+rip*.65)+.26*exp(-q.x*q.x*.23));
     float t=max(0.,q.y-2.75);
     col+=vec3(.012,.69,.94)*exp(-.96*t-.8*abs(q.y-t-2.75)-1.57*abs(abs(q.x)-1.83))*(1.+boat.w);
  }
- col=mix(col,vec3(.97,.88,.75),smoothstep(340.,1260.,d));
+ float veil=1.-exp(-.0017*max(0.,d-35.));
+ vec3 haze=mix(vec3(.69,.79,.87),vec3(1.42,.91,.55),pow(max(0.,dot(-view,sun)),5.));
+ col=mix(col,haze,veil);
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -147,7 +159,7 @@ export function createSky(scene, quality){
  dome.frustumCulled=false;dome.renderOrder=8;scene.add(dome);
  const racers=Array.from({length:4},()=>new T.Vector4());
  const shader={uniforms:{textureMatrix:{value:new T.Matrix4()},tDiffuse:{value:null},color:{value:new T.Color()},
-  mirrored:{value:high?1:0},racers:{value:racers},pulse:{value:0},...uniforms},vertexShader:lakeVS,fragmentShader:lake};
+  mirrored:{value:high?1:0},racers:{value:racers},...uniforms},vertexShader:lakeVS,fragmentShader:lake};
  const geo=new T.PlaneGeometry(3400,3400);
  const lakeMesh=high?new Reflector(geo,{shader,textureWidth:640,textureHeight:384,multisample:0,clipBias:.001}):
     new T.Mesh(geo,new T.ShaderMaterial(shader));
@@ -161,5 +173,5 @@ export function createSky(scene, quality){
      const c=i?s.rivals[i-1]:s;
      racers[i].set(channel(c.d)+c.x,-c.d,slope(c.d),c.end?-1:!i&&s.boosting?1:0);
    }
- },dispose(){lakeMesh.dispose?.();}};
+ }};
 }

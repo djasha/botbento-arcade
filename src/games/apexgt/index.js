@@ -1,3 +1,4 @@
+import { beginWorld } from "../ionwake/surfaces.js";
 import { motion } from "../../motion.js";
 // Apex GT. Rules live in sim.js. This file only draws them.
 import * as THREE from "three";
@@ -43,8 +44,8 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, qualit
     for (let i = 0; i < traffic.length; i++) traffic[i].capture(race.state.rivals[i]);
   }
   const assets = apexgtAssets(), stand = assets ? null : standIns(), look = createLook({ assets, stand, high });
-  const saved = renderer && { tone: renderer.toneMapping, exposure: renderer.toneMappingExposure, near: camera.near, far: camera.far, fov: camera.fov };
-  if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .72; }
+  const finishWorld = beginWorld(scene, renderer, .72);
+  const saved = { near: camera.near, far: camera.far, fov: camera.fov, layers: camera.layers.mask, up: camera.up.clone() };
   camera.near = .12; camera.far = 5200;
   camera.layers.enable(1);
 
@@ -115,7 +116,11 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, qualit
   const LIFT = new THREE.Matrix4().makeTranslation(0, .016, 0);
 
   // Every lit surface shares the sky, but keeps its own reflection strength.
-  if (environment) scene.traverse(node => { for (const m of [node.material].flat()) if (m?.isMeshStandardMaterial) m.envMap = environment.texture; });
+  if (environment) {
+    for (const root of [world.root, player.root, pack]) root.traverse(node => {
+      for (const m of [node.material].flat()) if (m?.isMeshStandardMaterial) m.envMap = environment.texture;
+    });
+  }
   const shine = Object.values(materials).concat(Object.values(rivalMaterials)).filter(m => m.isMeshStandardMaterial).map(m => [m, m.envMapIntensity]);
 
   const post = live ? createApexPost({ renderer, scene, camera, look, high }) : null;
@@ -245,7 +250,8 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, qualit
 
     // Lamps, rotors and exposure of the car itself.
     const braking = ready ? 0 : s.brake ? 1 : 0;
-    materials.tail.emissiveIntensity += ((braking ? 9 : .8) - materials.tail.emissiveIntensity) * Math.min(1, step * 18 + (step ? 0 : 1));
+    materials.drl.emissiveIntensity = 5.6 + 2.4 * inTunnel;
+    materials.tail.emissiveIntensity += ((braking ? 12 : 1.15) - materials.tail.emissiveIntensity) * Math.min(1, step * 18 + (step ? 0 : 1));
     materials.disc.emissiveIntensity = ready ? .5 : s.heat * s.heat * 7;
     for (const [m, base] of shine) m.envMapIntensity = base * (1 - inTunnel * .86);
     sun.intensity = 2.1 * (1 - inTunnel); sky.intensity = .75 + inTunnel * 1.1;
@@ -307,7 +313,8 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, qualit
     for (let i = 0; i <= count; i++) {
       contact.getMatrixAt(i, W);
       const own = i === count, stop = own ? braking : !ready && s.rivals[i].brake;
-      fx.lamps(i, W, camera, own ? .7 : 1, stop ? 1.1 : .14);
+      const tail = own ? materials.tail.emissiveIntensity * .115 : stop ? 1.25 : .14;
+      fx.lamps(i, W, camera, (own ? .7 : 1) + .36 * inTunnel, tail);
     }
 
     if (post?.mirror) {
@@ -348,17 +355,18 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, qualit
     // Local art review only. Never called by the player shell.
     camera(eyeAt, target, fov = 50) { free = eyeAt ? { eye: eyeAt, at: target, fov } : null; },
     pose: (d, x, y) => place(d, x, y).toArray(),
-    dispose() {
+    // Include samplers added by onBeforeCompile, which are absent on the materials.
+    dispose: finishWorld(() => {
+      if (post) {
+        setDraw?.(null);
+        post.dispose();
+      }
       environment?.dispose(); cube?.dispose();
       look.sea.uniforms.uCube.value = null;
-      scene.environment = null;
-      if (saved) {
-        renderer.toneMapping = saved.tone; renderer.toneMappingExposure = saved.exposure;
-        camera.near = saved.near; camera.far = saved.far; camera.fov = saved.fov; camera.up.set(0, 1, 0);
-        camera.layers.disable(1);
-        camera.updateProjectionMatrix();
-      }
-    },
+      camera.near = saved.near; camera.far = saved.far; camera.fov = saved.fov;
+      camera.up.copy(saved.up); camera.layers.mask = saved.layers;
+      camera.updateProjectionMatrix();
+    }, assets ? [...Object.values(look.tex), assets.hdr] : Object.values(look.tex)),
   };
 }
 
