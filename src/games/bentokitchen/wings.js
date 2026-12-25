@@ -1,5 +1,5 @@
 import * as T from "three";
-import { group, box as block, disc, ball as sphere, hoop, line, fuse, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
+import { group, box as block, disc, ball as sphere, hoop, line, fuse, rigid, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
 import { counter, range, station, LANTERNS, wood, light, navy, dark } from "./props.js";
 import { GROW, thirsty } from "./bistro.js";
@@ -14,6 +14,43 @@ const cedar = 0xc9753a,
 const ball = (p, c, x, y, z, w, h = w, d = w) => sphere(p, c, x, y, z, w, h, d, Math.max(w, h, d) < 0.17 ? 6 : 10);
 const box = (p, c, x, y, z, w, h, d, r) => block(p, c, x, y, z, w, h, d, r > 0.02 ? r : 0);
 const back = (u) => (u >= 1 ? 1 : u <= 0 ? 0 : 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2);
+
+// batchRig assigns each contiguous part a single joint. Repack only the
+// index buffer when a purchase or growth stage changes the visible set.
+function visibleParts(skin) {
+  const { geometry, skeleton } = skin;
+  const { index, attributes } = geometry;
+  const source = index.array.slice();
+  const parts = [];
+  for (let start = 0; start < source.length;) {
+    const joint = attributes.skinIndex.getX(source[start]);
+    let end = start + 3;
+    while (end < source.length && attributes.skinIndex.getX(source[end]) === joint) end += 3;
+    parts.push({ pivot: skeleton.bones[joint], indices: source.subarray(start, end), visible: null });
+    start = end;
+  }
+  return () => {
+    let dirty = false;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      let node = part.pivot;
+      while (node !== skin.parent && node.scale.x) node = node.parent;
+      const visible = node === skin.parent;
+      if (part.visible !== visible) {
+        part.visible = visible;
+        dirty = true;
+      }
+    }
+    if (!dirty) return;
+    let n = 0;
+    for (const part of parts) if (part.visible) {
+      index.array.set(part.indices, n);
+      n += part.indices.length;
+    }
+    geometry.setDrawRange(0, n);
+    index.needsUpdate = true;
+  };
+}
 
 export function buildKit(parent, state) {
   const root = group(parent),
@@ -424,9 +461,10 @@ export function buildKit(parent, state) {
   }
 
 
-  const skin = batchRig(root, () => true, new T.MeshPhongMaterial({ vertexColors: true, shininess: 24, specular: 0x120a0a }));
-  const glow = batchRig(lampRoot, () => true, new T.MeshStandardMaterial({ vertexColors: true }));
-  skin.castShadow = skin.receiveShadow = true;
+  const skin = batchRig(root, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true })));
+  const compact = visibleParts(skin);
+  const glow = batchRig(lampRoot, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true })));
+  skin.receiveShadow = true;
   skin.name = "bistro-kit";
   glow.castShadow = false;
 
@@ -520,6 +558,7 @@ export function buildKit(parent, state) {
       k.star.position.y = 1.9 + bob;
       k.star.rotation.y = reduced ? 0 : now * 1.8;
     }
+    compact();
   }
   const spray = (plot) => (plots[plot].splash = clock);
   return {

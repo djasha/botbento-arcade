@@ -31,14 +31,21 @@ const scenes = {
   "story-grand": { stageId: "story", campaign: grand, frames: 600 },
   "cozy-grand": { stageId: "cozy", campaign: grand },
   "story-portrait": { stageId: "story", campaign: grand, size: [390, 844] },
+  "story-landscape": { stageId: "story", campaign: grand, size: [844, 390] },
+  "shop-portrait": { stageId: "cozy", campaign: terrace, shop: true, size: [360, 780] },
+  "shop-landscape": { stageId: "cozy", campaign: terrace, shop: true, size: [844, 390] },
   shop: { stageId: "cozy", campaign: { ...terrace, coins: 900 }, shop: true },
 };
-const LIMIT = 42;
+// HARDWARE=1 BENCH=1 CHROMIUM=$(which chromium) node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
+const bench = !!process.env.BENCH;
+const adaptive = bench && !!process.env.ADAPTIVE;
+const LIMIT = bench ? 25 : 42;
 const entry = `
 import * as T from "three";
+${adaptive ? 'import {resolutionScale} from "/src/scene.js";' : ""}
 import {createGame,prepare} from "/src/games/bentokitchen/index.js";
 import {art} from "/src/games/bentokitchen/assets.js";
-const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:${!bench},powerPreference:"high-performance"});
 document.body.appendChild(renderer.domElement);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
@@ -51,13 +58,85 @@ window.setup=async(stageId,campaign)=>{
     game.dispose();
     if(document.querySelectorAll("canvas").length!==1)throw Error("Leaked HUD");
   }
-  scene=new T.Scene();camera=new T.PerspectiveCamera(50,innerWidth/innerHeight,.08,1800);
-  renderer.setSize(innerWidth,innerHeight);
-  game=createGame({scene,camera,renderer,quality:"high",options:{stageId,campaign,coopMode:"local2p"},seed:42});
+  // The arcade reserves a rail below its local co-op stage.
+  const height=innerHeight-${adaptive ? "(innerWidth <= 720 ? 76 : 46)" : 0};
+  document.body.style.cssText+=";position:relative;height:"+height+"px";
+  scene=new T.Scene();camera=new T.PerspectiveCamera(50,innerWidth/height,.08,1800);
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth,height);
+  game=createGame({scene,camera,renderer,quality:"high",options:{stageId,campaign,audible:()=>false,coopMode:"local2p"},seed:42});
+  document.body.dataset.mode="ready";
   game.render(.016,"ready");renderer.render(scene,camera);
   return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
 };
+window.benchmark=async(frames)=>{
+  // Count the shadow pass as well. Read timer queries only after all frames.
+  const ext=gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  if(!ext) throw Error("GPU timer unavailable");
+  document.body.dataset.mode="play";
+  for(let j=0;j<273;j++)game.update(1/60,game.botPolicy(0),game.botPolicy(1));
+  const gpu=[],frame=[],cpu=[],submit=[],calls=[],triangles=[],widths=[],heights=[];
+  const adapt=${adaptive ? "resolutionScale(false)" : "null"};
+  adapt?.aim(1/120);
+  const queries=Array.from({length:frames},()=>gl.createQuery());
+  renderer.info.autoReset=false;
+  let previous,acc=0;
+  for(let i=adapt?-600:-90;i<frames;i++){
+    await new Promise(requestAnimationFrame);
+    const start=performance.now();
+    const interval=start-previous;
+    const dt=Math.min(.1,interval/1000 || 1/60);
+    previous=start;
+    acc+=dt*60;
+    while(acc>=1){
+      game.update(1/60,game.botPolicy(0),game.botPolicy(1));
+      acc--;
+    }
+    const ratio=adapt?.(dt);
+    if(ratio)renderer.setPixelRatio(ratio);
+    game.render(dt,"play",acc);
+    renderer.info.reset();
+    const draw=performance.now();
+    if(i>=0)gl.beginQuery(ext.TIME_ELAPSED_EXT,queries[i]);
+    renderer.render(scene,camera);
+    if(i>=0){
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      submit.push(performance.now()-start);
+      cpu.push(draw-start);
+      frame.push(interval);
+      calls.push(renderer.info.render.calls);
+      triangles.push(renderer.info.render.triangles);
+      widths.push(gl.drawingBufferWidth);
+      heights.push(gl.drawingBufferHeight);
+    }
+    if(i===-1)gl.getParameter(ext.GPU_DISJOINT_EXT);
+  }
+  const deadline=performance.now()+10000;
+  for(const query of queries){
+    while(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)){
+      if(gl.isContextLost()||performance.now()>deadline)throw Error("GPU timer timed out");
+      await new Promise(requestAnimationFrame);
+    }
+    gpu.push(gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6);
+    gl.deleteQuery(query);
+  }
+  if(gl.getParameter(ext.GPU_DISJOINT_EXT)||gl.getError())throw Error("GPU timer or WebGL error");
+  const stats=values=>{
+    values.sort((a,b)=>a-b);
+    const at=q=>+values[Math.ceil(q*values.length)-1].toFixed(3);
+    return {median:at(.5),p95:at(.95),peak:at(1),mean:+(values.reduce((a,b)=>a+b)/values.length).toFixed(3)};
+  };
+  const meshes=[];
+  scene.traverseVisible(o=>{
+    if(!o.isMesh)return;
+    const g=o.geometry;
+    meshes.push([o.name||o.type,o.material.type,Math.min(g.drawRange.count,g.index?.count??g.attributes.position.count)/3*(o.count??1),o.castShadow]);
+  });
+  renderer.info.autoReset=true;
+  return {frames,buffer:[stats(widths).median,stats(heights).median],gpu:stats(gpu),frame:stats(frame),game:stats(cpu),withSubmission:stats(submit),calls:stats(calls),triangles:stats(triangles),peak:Math.max(...calls),meshes};
+};
 window.play=async(frames)=>{
+  document.body.dataset.mode="play";
   for(let j=0;j<273;j++)game.update(1/60,game.botPolicy(0),game.botPolicy(1));
   const timings=[],intervals=[];let previous,peak=0;
   for(let i=0;i<frames+3;i++){
@@ -74,7 +153,14 @@ window.play=async(frames)=>{
   intervals.sort((a,b)=>a-b);
   return {calls,peak,triangles,p95Ms:intervals[Math.ceil(.95*frames)-1],frameIntervalMs:intervals.reduce((s,t)=>s+t,0)/intervals.length,mainThreadMs:timings.reduce((s,t)=>s+t,0)/timings.length,status:game.status()};
 };
+window.card=()=>{
+  document.body.dataset.mode="play";
+  game.update(1/60,{},{});
+  game.render(1/60,"play",1);
+  renderer.render(scene,camera);
+};
 window.shop=()=>{
+  document.body.dataset.mode="play";
   for(let j=0;j<400&&game.inspect().phase!=="play";j++)game.update(1/60,game.botPolicy(0),{});
   game.update(1/60,{action:true,alt:true,pressed:true,altPressed:true},{});
   for(let j=0;j<60;j++){game.update(1/60,{},{});game.render(1/60,"play",1);}
@@ -105,7 +191,12 @@ const { output: files } = await build({
     copyPublicDir: false,
     minify: false,
     target: "es2022",
-    rolldownOptions: { input: "check", output: { entryFileNames: "check.js" } },
+    rolldownOptions: {
+      // Import the stage scaler without bundling every other game in its glob.
+      external: [/games\/(?!bentokitchen\/)[^/]+\/index\.js$/],
+      input: "check",
+      output: { entryFileNames: "check.js" },
+    },
   },
 });
 const bundle = Object.fromEntries(files.map((f) => ["/" + f.fileName, f.code ?? f.source]));
@@ -115,7 +206,8 @@ const browser = await chromium.launch({
   args: [
     "--use-gl=angle",
     "--disable-dev-shm-usage",
-    ...(process.env.HARDWARE
+    ...(bench ? ["--disable-frame-rate-limit","--disable-gpu-vsync","--enable-webgl-developer-extensions"] : []),
+    ...(bench || process.env.HARDWARE
       ? [
           "--enable-gpu",
           "--use-angle=vulkan",
@@ -141,7 +233,7 @@ try {
           "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:",
         },
         contentType: "text/html",
-        body: '<body style="margin:0"><script type="module" src="/check.js"></script></body>',
+        body: '<body style="margin:0;--top:12px;--bottom:14px;font-family:system-ui,sans-serif;overflow:hidden"><script type="module" src="/check.js"></script></body>',
       });
     if (bundle[path]) return r.fulfill({ contentType: "application/javascript", body: bundle[path] });
     if (/^\/bentokitchen\/[\w.-]+$/.test(path)) return r.fulfill({ body: readFileSync("public" + path) });
@@ -149,19 +241,32 @@ try {
     return r.abort();
   });
   await page.goto("http://bento.test/");
-  if (process.env.SHELL_HUD) await page.evaluate(() => document.body.classList.add("stage"));
-  for (const id of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(scenes)) {
+  if (bench || process.env.SHELL_HUD) await page.evaluate(() => document.body.classList.add("stage"));
+  for (const id of process.argv.length > 2 ? process.argv.slice(2) : bench ? ["story-grand"] : Object.keys(scenes)) {
     const { size: [width, height] = [1280, 720], stageId = id, campaign, shop, frames } = scenes[id];
     await page.setViewportSize({ width, height });
-    console.log(id, await page.evaluate(([id, camp]) => window.setup(id, camp), [stageId, campaign]));
+    await page.evaluate(() => localStorage.clear());
+    const device = await page.evaluate(([id, camp]) => window.setup(id, camp), [stageId, campaign]);
+    console.log(id, device);
+    if (bench && (!/Vulkan/.test(device) || /SwiftShader|llvmpipe/i.test(device))) throw Error("Hardware Vulkan required");
     await page.screenshot({ path: output + "/" + id + "-ready.png" });
+    if (stageId === "story" && !bench && process.env.SHELL_HUD) {
+      await page.evaluate(() => window.card());
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: output + "/" + id + "-card.png" });
+    }
     if (shop) {
       if ((await page.evaluate(() => window.shop())) !== "shop") errors.push(id + ": the panel did not open");
     } else {
-      const report = await page.evaluate((n) => window.play(n), Number(process.env.FRAMES ?? frames ?? 8));
+      const report = bench
+        ? await page.evaluate(() => window.benchmark(180))
+        : await page.evaluate((n) => window.play(n), Number(process.env.FRAMES ?? frames ?? 8));
       console.log(report);
+      if (bench && report.triangles.peak >= 150000) errors.push(id + ": triangle budget exceeded");
+      if (bench && report.frame.median < report.gpu.median / 2) errors.push(id + ": browser queued frames ahead of GPU");
       if (report.peak > LIMIT) errors.push(id + ": " + report.peak + " draw calls");
     }
+    if (shop) await page.waitForTimeout(250);
     await page.screenshot({ path: output + "/" + id + "-play.png" });
   }
   await page.evaluate(() => window.closeGame());

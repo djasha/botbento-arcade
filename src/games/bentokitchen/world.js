@@ -1,8 +1,9 @@
 import * as T from "three";
-import { art, group, box, disc, ball, hoop, line, fuse, lantern, food, plated, wine, red, gold, cream, teal } from "./assets.js";
+import { art, group, box, disc, ball, hoop, line, fuse, rigid, lantern, food, plated, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
 import { chef } from "./chefs.js";
 import { counter, station, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
+import { counters, harbor, steam } from "./harbor.js";
 import { buildKit } from "./wings.js";
 import { ready, recipes, nearest, guides } from "./sim.js";
 import { base, bins, isFresh, steps } from "./bistro.js";
@@ -24,6 +25,26 @@ function surface(name, color, repeat = 1) {
       m[key].repeat.set(repeat, repeat);
       m[key].needsUpdate = true;
     }
+  if (name === "cedar") {
+    // Pale hinoki over the original cedar normal, color and roughness maps.
+    // Staggered joints and grain remain visible in the map-free offline build.
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = "varying vec2 board;\n" + shader.vertexShader.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\nboard = position.xz;");
+      shader.fragmentShader = "varying vec2 board;\n" + shader.fragmentShader.replace("#include <map_fragment>", `
+        #include <map_fragment>
+        #ifdef USE_MAP
+          diffuseColor.rgb = diffuseColor.rgb * .88 + vec3(.31,.165,.078);
+        #endif
+        vec2 plank = board * vec2(1.55, .27);
+        plank.y += floor(plank.x) * .47;
+        vec2 seam = abs(fract(plank) - .5);
+        vec2 edge = smoothstep(vec2(.5) - fwidth(plank) * 1.3, vec2(.5), seam);
+        float grain = sin(53. * board.x + 1.4 * sin(board.y * 2. + board.x));
+        diffuseColor.rgb *= .98 + .023 * grain + .045 * sin(floor(plank.x) * 4.) - .23 * max(edge.x, edge.y);
+      `);
+    };
+  }
   return m;
 }
 function tree(p, x, z, night) {
@@ -144,41 +165,7 @@ function surroundings(g, p, level, animated, grand, dusk) {
     for (let j = -2; j <= 2; j++) roof(g, j * 4.596, -9.361);
     return;
   }
-  box(g, dusk ? 0x3c86ae : 0x0bafbc, 0, -1.237, 0, 89, 0.451, 89);
-  const sparkle = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: dusk ? 0xffe0a8 : 0xdbfff4 }), 100);
-  sparkle.frustumCulled = false;
-  p.add(sparkle);
-  const blink = new T.Object3D();
-  animated.push((t) => {
-    for (let i = 0; i < sparkle.count; i++) {
-      const twinkle = Math.max(0, Math.sin(t * 2.3 + i * 1.027)) ** 4;
-      blink.position.set(((i * 67) % 283) / 13 - 10.87 + 0.236 * Math.sin(i + t), -0.968, ((i * 13) % 101) / 6 - 8.47);
-      blink.scale.set(0.318 * twinkle, 0.014, 0.051 * twinkle);
-      blink.updateMatrix();
-      sparkle.setMatrixAt(i, blink.matrix);
-    }
-    sparkle.instanceMatrix.needsUpdate = true;
-  });
-  const water = group(p);
-  for (let i = 0; i < 280; i++) {
-    const x = ((i * 73) % 347) / 11 - 15,
-      z = ((i * 29) % 283) / 12 - 12;
-    box(
-      water,
-      (dusk ? [0xffb58a, 0x2f6f9c, 0xffd9a8, 0x5a7fb8] : [0x60e0d3, 0x128ba8, 0xb1ffef, 0x079aaa])[i % 4],
-      x,
-      -0.993,
-      z,
-      0.169 + (i % 7) * 0.178,
-      0.022,
-      0.051 + (i % 5) * 0.021,
-    );
-  }
-  fuse(water).castShadow = false;
-  animated.push((t) => {
-    water.position.x = Math.sin(t * 0.809) * 0.44;
-    water.position.z = Math.sin(t) * 0.13;
-  });
+  animated.push(harbor(p, dusk));
   for (const i of [-1, 1]) {
     // The bistro grows out over the water, so its shores stand further back.
     const far = grand ? 4.2 : 0;
@@ -216,7 +203,7 @@ function kitchen(g, p, level, stations, animated, grand) {
   box(g, wood, 0, -0.124, 0, 12.512, 0.279, 8.144, 0.075);
   const floor = box(
     p,
-    surface(level === 1 ? "tile" : "cedar", level === 1 ? 0xffecbb : 0xffc28a, 2),
+    surface(level === 1 ? "tile" : "cedar", level === 1 ? 0xffecbb : 0xffd7a1, 2),
     0,
     -0.041,
     0,
@@ -224,6 +211,8 @@ function kitchen(g, p, level, stations, animated, grand) {
     0.131,
     7.965,
   );
+  // Let depth testing skip the PBR textures under the counters and chefs.
+  floor.renderOrder = 1;
   floor.castShadow = false;
   for (const i of [-1, 1]) {
     box(g, gold, i * 6.207, -0.291, 0, 0.124, 0.113, 8.061);
@@ -245,7 +234,7 @@ function kitchen(g, p, level, stations, animated, grand) {
     // The bistro's machines and herbs change, so its kit dresses those counters.
     if (!grand || SET.includes(s.key)) station(group(unit, 0, 0.922, 0), s);
   }
-  if (steel.children.length) fuse(steel, surface("steel", 0xced6de)).receiveShadow = true;
+  if (steel.children.length) fuse(steel, surface("steel", 0xced6de)).castShadow = false;
   pavilion(g, level);
   for (const i of [-1, 1]) {
     for (const [x, z, y] of LANTERNS) {
@@ -425,6 +414,13 @@ function particles(parent, night, low, map) {
     if (beat !== last && dt) {
       last = beat;
       if (night) spawn(8 * Math.sin(last * 2.399), 5, 5 * Math.cos(last * 1.27), 0.45, -1.43, 0.125, 3.55, PETAL, 0, 0.17, 0, 1);
+      if (state.camp?.tier === 3 && last % 2 === 0) {
+        const side = last % 4 ? -1 : 1;
+        const x = side * (7.8 + 2.1 * Math.sin(last * 2.4));
+        const z = Math.sin(last * 1.37) * 4.1;
+        spawn(x, 3.8, z, -side * 0.37, -0.77, 0.18, 4.5, PETAL, 0, 0.27, 0, 0.93);
+        spawn(x, 0.48, -z, 0.12, 0.32, -0.09, 2.1, GOLD, 0, 0.22, -0.05, 1);
+      }
       for (let i = 0; i < state.stations.length; i++) {
         const s = state.stations[i],
           wok = s.key === "wok";
@@ -509,10 +505,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   key.castShadow = !low;
   Object.assign(key.shadow.camera, { left: -8, right: 8, bottom: -6, top: 6, near: 0.5, far: 27 });
   if (grand) Object.assign(key.shadow.camera, { left: -11.5, right: 11.5, bottom: -7.5, top: 7.5, far: 32 });
-  key.shadow.mapSize.set(grand ? 2048 : 1024, 1024);
+  key.shadow.mapSize.set(1024, grand ? 640 : 768);
   key.shadow.normalBias = 0.021;
   key.shadow.bias = -0.00038;
-  key.shadow.radius = 2.2;
+  key.shadow.radius = 1.2;
   const rim = new T.DirectionalLight(0xc5eeff, night ? 1.263 : 0.69);
   rim.position.set(5, 4, -6);
   root.add(rim);
@@ -530,6 +526,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   backdrop.receiveShadow = false;
   const lamps = kitchen(fixed, root, level, state.stations, animated, grand);
   const kit = grand ? buildKit(root, state) : null;
+  const footprints = counters(root, key, low);
+  if (!low) animated.push(steam(root));
   const frames = highlights(root);
   // A shared radial falloff softens the light around paper shades and flames.
   const data = new Uint8Array(64 * 64 * 4);
@@ -575,7 +573,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     }
     lamps.push(fuse(canopy));
   }
-  fuse(fixed, new T.MeshPhongMaterial({ vertexColors: true, shininess: 24, specular: 0x120a0a }));
+  fuse(fixed, new T.MeshLambertMaterial({ vertexColors: true })).castShadow = false;
   const petals =
     night && !reduced
       ? new T.InstancedMesh(new T.SphereGeometry(1, 6, 4), new T.MeshBasicMaterial({ color: 0xffbcd2 }), low ? 29 : 72)
@@ -609,14 +607,16 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   for (let i = 0; i < glows.length; i++)
     halos.setColorAt(i, new T.Color(0xff7b23).multiplyScalar(glows[i].opacity));
   root.add(halos);
+  const depth = low ? null : rigid(new T.MeshDepthMaterial());
   for (const rig of chefs) {
     // Tools, trims and accessories share the skin. Hidden ones have no size.
-    const skin = batchRig(rig.root, () => true, new T.MeshStandardMaterial({ vertexColors: true }));
+    const skin = batchRig(rig.root, () => true, rigid(new T.MeshStandardMaterial({ vertexColors: true })));
     skin.castShadow = skin.receiveShadow = !low;
+    if (depth) skin.customDepthMaterial = depth;
   }
   const shadows = new T.InstancedMesh(
-    new T.CylinderGeometry(0.478, 0.478, 0.003, 20),
-    new T.MeshBasicMaterial({ color: wine, transparent: true, opacity: 0.247, depthWrite: false }),
+    new T.PlaneGeometry(1.76, 1.76).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: wine, map: falloff, transparent: true, opacity: 0.74, depthWrite: false }),
     2,
   );
   shadows.frustumCulled = false;
@@ -680,6 +680,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   // A purchase or a new shift lays the counters out again.
   function bind() {
     bound = state.stations;
+    footprints(bound);
     for (const t of trays) t.station = bound.find((s) => s.key === t.key && s.x === t.x) ?? null;
     burners = bound.find((s) => s.slots) ?? null;
   }
@@ -690,7 +691,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     root.add(mesh);
     return { mesh, live: false, start: 0, x: 0, z: 0, tx: 0, tz: 0, chef: -1, tray: null };
   });
-  const FLIGHT = 0.27;
+  const flightTicks = 0.27 * 60;
   const views = [0, 1].map(() => ({ x: 0, z: 0, angle: 0 }));
   const aims = [0, 1].map((i) => ({ station: null, born: 0, color: new T.Color(players[i].accent) }));
   const lit = new T.Color(),
@@ -698,7 +699,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     spot = new T.Vector3();
   // `time` drives scenery and quickens in fever. `clock` is plain seconds.
   let time = 0,
-    clock = 0;
+    clock = 0,
+    lastTick = -1;
   /** Called on the first frame drawn after the event. */
   function react(e) {
     if (kit && e.kind === "water") kit.spray(e.plot);
@@ -714,7 +716,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         if (!f) return;
         f.live = f.mesh.visible = true;
         f.mesh.geometry = foods.get(e.to !== undefined && state.chefs[e.to].orderId ? plated(e.item) : base(e.item));
-        f.start = clock;
+        f.start = state.frame;
         f.x = e.x;
         f.z = e.z;
         f.tx = e.tx;
@@ -802,7 +804,12 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   }
   function render(dt, mode, alpha, previous, cpu = -1) {
     const idle = mode === "ready";
-    const elapsed = mode === "play" || idle ? dt : 0;
+    // Ambient motion uses the same fractional tick as the chefs. The
+    // ready camera and the first frame after a pause use wall time.
+    const tick = state.frame + alpha;
+    const step = lastTick < 0 ? dt : Math.max(0, Math.min(0.067, (tick - lastTick) / 60));
+    const elapsed = mode === "play" ? step : idle ? dt : 0;
+    lastTick = mode === "play" ? tick : -1;
     clock += elapsed;
     if (!reduced) time += elapsed * (state.fever ? 1.26 : 1);
     const bridge = previous.bridge + (state.bridge - previous.bridge) * alpha;
@@ -895,7 +902,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     for (let i = 0; i < flights.length; i++) {
       const f = flights[i];
       if (!f.live) continue;
-      const u = Math.min(1, (clock - f.start) / FLIGHT);
+      const u = Math.min(1, (tick - f.start) / flightTicks);
       // Home in on a walking teammate or the moving belt.
       const tx = f.chef < 0 ? f.tx : views[f.chef].x,
         tz = f.chef < 0 ? (f.tray?.key === "belt" ? -bridge : f.tz) : views[f.chef].z;
@@ -981,6 +988,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     for (const f of flights) f.live = f.mesh.visible = false;
     for (const tray of trays) tray.busy = false;
     for (const s of [...pans, ...hands, ...trays.map((t) => t.slot)]) s.code = undefined;
+    lastTick = -1;
     time = clock = party = shot.tier = seen = span = 0;
     bound = null;
     kit?.reset();
@@ -999,6 +1007,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) resources.add(o.material[k]);
     });
     for (const obj of resources) obj.dispose();
+    depth?.dispose();
     key.shadow.dispose();
     scene.remove(root);
     scene.environment = null;

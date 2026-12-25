@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Box3, Group, Scene, PerspectiveCamera, Vector3 } from "three";
+import { Box3, Group, Scene, PerspectiveCamera, Triangle, Vector3 } from "three";
+import { box } from "./assets.js";
 import { createAsset, createGame } from "./index.js";
 import { createSimulation, guides, nearest, recipes, stages, supplies, tuning } from "./sim.js";
 import { meta } from "./meta.js";
@@ -1586,17 +1587,37 @@ test("replays, exhibitions and unlinked runs never touch the save", (t) => {
 
 // ---- The bistro on stage ----
 
+test("counter bevels keep all faces outward and reuse their 24 vertices", () => {
+  const { geometry } = box(new Group(), 0xffffff, 0, 0, 0, 1.5, 0.1, 1.38, 0.045);
+  const { index, attributes } = geometry;
+  assert.equal(attributes.position.count, 24);
+  assert.equal(index.count, 44 * 3);
+  const triangle = new Triangle(), normal = new Vector3();
+  for (let i = 0; i < index.count; i += 3) {
+    triangle.setFromAttributeAndIndices(attributes.position, index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    assert.ok(triangle.getNormal(normal).dot(triangle.a) > 0, "inverted face " + i / 3);
+  }
+  geometry.dispose();
+});
+
 test("the grand bistro with garden and machines draws in few calls, interpolates and cleans up", () => {
   const { scene, camera, game } = open({ stageId: "cozy", coopMode: "local2p", campaign: RICH });
+  let peakTriangles = 0;
   const calls = () => {
-    let main = 0,
+    let triangles = 0, main = 0,
       shadow = 0;
     scene.traverseVisible((o) => {
       if (!o.isMesh && !o.isPoints && !o.isSprite && !o.isLine) return;
       if (o.isInstancedMesh && !o.count) return;
       main++;
       if (o.castShadow) shadow++;
+      if (o.isMesh) {
+        const g = o.geometry;
+        const indices = Math.min(g.drawRange.count, g.index?.count ?? g.attributes.position.count);
+        triangles += (indices / 3) * (o.isInstancedMesh ? o.count : 1) * (o.castShadow ? 2 : 1);
+      }
     });
+    peakTriangles = Math.max(peakTriangles, triangles);
     return main + shadow;
   };
   let peak = 0;
@@ -1606,9 +1627,12 @@ test("the grand bistro with garden and machines draws in few calls, interpolates
     game.render(1 / 120, "play", 1);
     peak = Math.max(peak, calls());
   }
-  assert.ok(peak <= 42, "peak " + peak);
+  assert.ok(peak <= 25, "peak " + peak);
+  assert.ok(peakTriangles < 150000, "peak triangles " + peakTriangles);
   const kit = scene.getObjectByName("bistro-kit");
   assert.ok(kit.isSkinnedMesh, "wings, machines and garden are one mesh");
+  assert.ok(kit.geometry.drawRange.count < kit.geometry.index.count, "hidden crops excluded");
+  assert.equal(kit.castShadow, false, "tiny clutter stays out of the shadow pass");
   assert.ok(kit.skeleton.bones.every((b) => Number.isFinite(b.matrixWorld.elements[12])));
   assert.ok(Number.isFinite(camera.position.length()));
   game.reset();
