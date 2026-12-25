@@ -121,7 +121,9 @@ export async function loadMapArt(id, manifest) {
   const ownSky = id==="spiredistrict" || manifest.detail;
   const [scene, lightmap, dome, probe, props, vehicles, quadra, bike, shade] = await Promise.all([
     glb(at + world), light ? picture(at + light, true, false) : null, sky ? picture(at + sky, true) : null,
-    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))) : null, atlas(id,id),
+    // World lighting can use the scene if the optional reflection probe
+    // fails to load. Keep geometry and the prop atlas required.
+    hdr ? once(at + hdr, () => new HDRLoader().loadAsync(file(at + hdr))).catch(() => null) : null, atlas(id,id),
     pads[id] || manifest.vehicles ? atlas(id,"vehicles").catch(()=>null) : null,
     pads[id]?.some(p=>p[4]==="quadra") ? atlas(id,"quadra").catch(()=>null) : null,
     pads[id]?.some(p=>p[4]==="bike") ? atlas(id,"bike").catch(()=>null) : null,

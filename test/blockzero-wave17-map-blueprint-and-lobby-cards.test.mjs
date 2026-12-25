@@ -101,6 +101,7 @@ test("offline selectors, keyboard and pad focus, cancellation, match updates and
     click("cycle:map");check($(".arena canvas").dataset.blueprint==="depot","next map");
     click("previous:map");click("select:map");
     check(maps().length===12 && all(".arena-tile").length===12 && all(".arena-tile canvas").length===12 && focus("pick:testsite"),"offline maps");
+    check(${JSON.stringify(arenas)}.every(id=>button("pick:"+id)?.querySelector("canvas")),"every map preview");
     // An embedded game can change activeElement before its window receives focusin.
     const delayFocus=e=>e.stopPropagation();
     lobby.el.addEventListener("focusin",delayFocus,true);

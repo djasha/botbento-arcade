@@ -51,7 +51,8 @@ export function chatShare(win, signal) {
   const send = data => native
     ? win.ReactNativeWebView.postMessage(JSON.stringify(data))
     : win.parent.postMessage(data, appOrigin);
-  let active = false, visible = true, editions = false;
+  let active = false, visible = true, editions = false, seat, connected = false;
+  let inlineParty=false, command;
   let inMatch=false;
   function playing(active) {
     if (signal.aborted || inMatch===Boolean(active)) return;
@@ -64,16 +65,23 @@ export function chatShare(win, signal) {
   function receive(e) {
     let data = e.data;
     if (native) {
-      if (typeof data !== "string" || data.length > 128 || (e.source && e.source !== win)) return;
+      if (typeof data !== "string" || data.length > 192 || (e.source && e.source !== win)) return;
       try { data = JSON.parse(data); } catch { return; }
     } else if (e.source !== win.parent || e.origin !== appOrigin) return;
+    if (data?.type === "botbento.arcade.controls.v1" && active && inlineParty) {
+      if (data.action==="menu" || data.action==="pick" || data.action==="invite") command?.(data.action);
+      return;
+    }
     if (data?.type !== "botbento.arcade.chat.v1") return;
+    inlineParty = data.partyBar === true;
     editions = data.editions === true;
     if (typeof data.visible === "boolean" && visible !== data.visible) {
       visible = data.visible;
       for (const callback of visibility) callback(visible);
     }
-    const enabled = visible && data.enabled === true;
+    connected = data.enabled === true;
+    const enabled = visible && connected;
+    if (enabled && typeof data.seat === "string" && key.test(data.seat)) seat=data.seat;
     if (active === enabled) return;
     active = enabled;
     for (const callback of listeners) callback(active);
@@ -83,6 +91,28 @@ export function chatShare(win, signal) {
   send({type: "botbento.arcade.ready.v1"});
   return {
     playing,
+    // Only the trusted shell can restore the current seat. A message to
+    // friends uses a separate action and never includes the seat proof.
+    get seat(){return active ? seat : undefined;},
+    get inlineParty(){return inlineParty;},
+    controls(callback){command=callback;},
+    bar(players,host) {
+      if(inlineParty&&!signal.aborted)send({type:"botbento.arcade.bar.v1",players,host});
+    },
+    rememberSeat(code, proof) {
+      // An account sheet hides the frame but must not lose a late welcome.
+      if (connected && !signal.aborted && key.test(code) && key.test(proof))
+        send({type:"botbento.arcade.seat.v1", code, seat:proof});
+    },
+    exitParty() {
+      if (active && !signal.aborted) send({type:"botbento.arcade.party-exit.v1"});
+    },
+    party(game, code) {
+      if (!active || signal.aborted || !/^[a-z]{1,24}$/.test(game)) return false;
+      if (code && !key.test(code)) return false;
+      send({type:"botbento.arcade.party.v1",game,...(code ? {code} : {})});
+      return true;
+    },
     get hidden() { return !visible; },
     get canEdit() { return active && editions && !signal.aborted; },
     edition(code) {

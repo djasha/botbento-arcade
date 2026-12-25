@@ -10,6 +10,7 @@ import {encodeCommands, encodeEnter, quantise} from "../src/games/blockzero/netc
 import {random} from "../src/games/blockzero/sim.js";
 import {RETRIES, createParty} from "../src/games/blockzero/party.js";
 import {createLobby} from "../src/games/blockzero/lobby.js";
+import {mapWorld} from "../src/games/blockzero/maps/registry.js";
 import {createLive} from "../src/games/blockzero/live.js";
 import {createHud} from "../src/games/blockzero/hud.js";
 import {createFpsLobby} from "../src/games/blockzero/cloud-lobby.js";
@@ -418,6 +419,30 @@ test("the sheet keeps the menus reachable on a short phone",async t=>{
 });
 
 // The game around the menu ---------------------------------------------------------
+test("party waits for a playable map and all friends before joining the FPS room",async t=>{
+  t.mock.method(console,"warn",()=>{});
+  const web=page(t), root=web.document.createElement("div"), order=[];
+  web.root.append(root);
+  replace(t,{requestAnimationFrame:f=>setTimeout(()=>f(0),1),fetch:async()=>new Response(null,{status:404})});
+  const theatre={lobby:true,post:null,world:mapWorld(),configure() {},showHero:async()=>false,
+    warm:async()=>order.push("warm"),attach() {},render() {}};
+  const game=createLive({root,canvas:new EventTarget(),stage:{resize() {},draw() {}},
+    profile:{data:person(),change() {},dispose() {}},sound:null,theatre:()=>theatre,account:null,
+    useMap:async map=>order.push(map),netplay:async ({room})=>{order.push(room);throw Error("test ends at join");}});
+  game.open("home");
+  const plan={mode:"tdm",map:"testsite"};
+  const ready=Promise.withResolvers(), start=Promise.withResolvers();
+  const joined=game.connect({...plan,waitForParty(){ready.resolve();return start.promise;}});
+  await Promise.race([ready.promise,joined]);
+  assert.deepEqual(order,["testsite","warm"]);
+  start.resolve({room:"friends"});
+  await joined;
+  assert.deepEqual(order,["testsite","warm","friends"]);
+  order.length=0;
+  await game.connect({...plan,waitForParty:async()=>null});
+  assert.deepEqual(order,["testsite","warm"],"leaving while waiting never falls back to a public match");
+  game.dispose();
+});
 test("a match that cannot start says so once, and the next start begins clean",async t=>{
   t.mock.method(console,"warn",()=>{}); const web=page(t), data=person(), root=web.document.createElement("div"); web.root.append(root);
   replace(t,{requestAnimationFrame:f=>setTimeout(()=>f(0),1),fetch:async()=>new Response(null,{status:404})});

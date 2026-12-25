@@ -1,0 +1,83 @@
+import { titles, isPairGame } from "./catalog.js";
+import { icon } from "./icons.js";
+import { esc } from "./releases.js";
+
+const typeOf = g => isPairGame(g.id) ? g.genre + " · 2 players only" :
+  g.id === "lantern" ? "Same puzzle · Play at your pace" :
+  g.id === "blockzero" ? "Private match · Team deathmatch" :
+  g.id === "ironveil" ? "Duel · Score race with 3 or 4" : g.genre + " · Live race";
+const image = g => "./covers/compact/" + g.id + ".webp";
+const btn = (key, text, glyph, cls="", disabled=false) => '<button data-do="'+key+'" class="'+cls+'"'+
+  (disabled ? " disabled" : "")+' aria-label="'+esc(text)+'">'+icon(glyph,18)+(cls.includes("round")?"":esc(text))+'</button>';
+const heading = (title, button) => '<header><img width="36" height="36" alt="" src="./favicon.svg"><h1>'+title+'</h1>'+button+'</header>';
+const subheading = (title,action,label=action) => '<header class="pt-sub"><h1>'+title+'</h1>'+
+  '<button data-do="close" aria-label="'+action+'">'+icon("back",16)+label+'</button></header>';
+const hero = (g,choose) => '<div class="pt-art"><img alt="" fetchpriority="high" srcset="'+image(g)+' 480w, ./covers/card/'+g.id+'.webp 1120w" sizes="(max-width:600px) 100vw, 500px" src="'+image(g)+'">'+
+  (choose ? btn("pick","Switch game","grid","pt-switch") : "")+'<div><h2>'+esc(g.title)+'</h2><p>'+esc(typeOf(g))+'</p></div></div>';
+export const getGame = id => titles.find(g => g.id === id);
+
+function roster(p) {
+  return p.seats.map(s=>{
+    const status = !s.online ? "Reconnecting" : p.phase === "loading" && s.inRound ? (s.loaded ? "Loaded" : "Loading…") :
+      p.phase === "playing" ? (s.inRound ? "Playing" : "Next round") :
+      (s.ready || p.host === s.n) ? "Ready" : "Waiting";
+    const name = s.name || "Player " + s.n;
+    const self = s.n === p.you;
+    return '<li><i data-slot="'+s.n+'">'+esc(Array.from(s.name || String(s.n))[0].toUpperCase())+'</i>'+
+      (self?'<button data-do="name" aria-label="Edit your party name">':"<strong>")+
+      '<b dir="auto">'+esc(self && !s.name?"You":name)+'</b>'+(self && s.name?" · You":"")+
+      (p.host===s.n?'<small>Host</small>':"")+(self?icon("mix",14)+"</button>":"</strong>")+
+      '<span class="'+(["Ready","Playing","Loaded"].includes(status)?"pt-ok":"")+'">'+status+'</span></li>';
+  }).join("");
+}
+
+const notes = {
+  creating:"Starting your party…", connecting:"Joining party…", offline:"Reconnecting…", retry:"Can’t reach the party",
+  expired:"This invite expired", full:"This party is full", elsewhere:"Playing in another window", left:"You left the party",
+  unavailable:"Parties aren’t available on this server", welcome:"Join this party?", create:"Start a party?",
+};
+export function entryView(g,status,embedded) {
+  const join = status === "welcome", create = status === "create";
+  const retry = status === "retry" || status === "offline" || status === "full";
+  const line = join || create ? "Invite up to three friends. Stay together when you switch games." :
+    status === "full" ? "There’s space for four. Try again when someone leaves." :
+    status === "expired" ? "Ask the host for a new party link." : "";
+  const exit = embedded ? btn("exit","Back to Arcade","back") : '<a href="./">'+icon("back")+'Arcade</a>';
+  return heading("Party",exit) + hero(g,false)+'<section class="pt-info" role="status"><h3>'+notes[status]+'</h3>'+
+    (line ? '<p>'+line+'</p>' : "")+'</section><footer>'+
+    (join || create ? btn("join",join?"Join party":"Start party","users","pt-main") :
+    retry ? btn("retry","Try again","replay","pt-main") :
+    ["expired","left","elsewhere"].includes(status)?btn("new","Start a new party","users","pt-main"):"")+"</footer>";
+}
+
+export function panelView(p,screen,embedded,notice,canShare=false) {
+  const host = p.you===p.host, current=getGame(p.game);
+  const here=p.seats.filter(s=>s.online);
+  const tooMany=game=>here.length>2 && isPairGame(game);
+  const choose=p.phase==="lobby" && tooMany(p.game);
+  if(screen==="games" && host) return '<div>'+subheading("Choose a game","Back to party","Party")+
+    '<p class="pt-hint">'+(here.length>2?"Two-player games need a smaller party.":"Everyone switches together.")+'</p></div><div class="pt-list">'+
+    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"'+(tooMany(g.id)?" disabled":"")+'><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
+  if (screen==="name") return subheading("Party name","Cancel")+
+    '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
+  const me=p.seats.find(s=>s.n===p.you);
+  const team=here.filter(s=>s.inRound), count=team.length;
+  const playing=p.phase==="playing", loading=p.phase==="loading";
+  const alone=here.length===1, full=p.seats.length===4, ready=here.every(s=>s.ready||s.n===p.host);
+  const action = loading && me.inRound ? btn("back","Cancel loading","close") :
+    playing && me.inRound ? btn("back",host?"Regroup":"Return to party","back") :
+    p.phase!=="lobby" ? btn("wait","Waiting for next round","history","",true) :
+    choose ? "" :
+    host && !alone ? btn("launch",ready?"Play together":"Waiting","play","pt-main",!ready) :
+    !host ? btn("ready",me.ready?"Ready · Undo":"I’m ready","check",me.ready?"":"pt-main") : "";
+  const invite=btn("invite",embedded?"Invite friends":"Invite","users",alone?"pt-main":"",full);
+  const leave=btn("leave","Leave","external","pt-leave");
+  return (embedded?"":heading("Party",leave))+
+    '<div class="pt-cols">'+hero(current,host&&!loading)+
+    '<div class="pt-people"><div class="pt-caption"><h3>Players <small>'+here.length+' / 4</small></h3>'+
+    '<div class="pt-tools">'+(canShare&&!full?btn("share","Share party link","share","round"):"")+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
+    '<p role="status" class="pt-hint">'+esc(notice || (loading?team.filter(s=>s.loaded).length+" of "+count+" loaded":
+      choose?(host?"2 players only. Switch games to play with everyone.":"2 players only. The host can switch games."):
+      alone?"One link works for every game.":playing&&!me.inRound?"You’re in for the next round.":!host&&p.phase==="lobby"?"The host starts when everyone is ready.":""))+'</p></div></div>'+
+    (choose?"":'<footer>'+(full?"":invite)+action+'</footer>');
+}

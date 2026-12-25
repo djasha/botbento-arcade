@@ -2,7 +2,7 @@ import { CONNECT_CONFIRM } from "../../account.js";
 import { inviteFpsChat } from "../../invite.js";
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
-import { connectionText, slotAction, slotBar } from "./loadouts.js";
+import { connectionStatus, connectionText, slotAction, slotBar } from "./loadouts.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { owns, resetSettings } from "./profile.js";
 import { privacyFields } from "./privacy.js";
@@ -272,7 +272,10 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const u=state.user;
     const text=esc(connectionText(state));
     if (!u) return btn("connect:nav",'<span>'+text+'</span><em>Sign in</em>',"connection guest",'aria-label="Connect BotBento" title="'+explanation+'"');
-    return btn("account",`<b>●</b><span>${text}</span>`,"connection"+(state.sync==="Synced"?" synced":""),`title="${explanation}"`);
+    const status=connectionStatus(state.sync);
+    const glyph=status==="Synced"?"check":status==="Syncing…"?"reset":"save";
+    return btn("account",`<b>${icon(glyph)}</b><span>Connected · @${esc(u.handle)} · </span><em>${status}</em>`,
+      "connection linked"+(status==="Synced"?" synced":""),`aria-label="${text}" title="${explanation}"`);
   }
   function privacyPanel() {
     if (portable) return `<div class="privacy"><div>
