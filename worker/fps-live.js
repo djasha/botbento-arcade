@@ -161,7 +161,9 @@ export class LiveRoom extends FpsRoom {
     const held = data.type === C2S_ENTER && !data.spectate && this.held(c);
     if (held) data = { type: wire.MSG_C2S_RESUME, resumeToken: held.token };
     if (data.type === wire.MSG_C2S_RESUME) {
-      seat = this.sessions.get(data.resumeToken); if (!seat) return this.disconnect(c.socket, 4001, "Session expired");
+      // The socket can open before grace ends and send RESUME after it, between sweeps.
+      seat = this.sessions.get(data.resumeToken);
+      if (!seat || (!seat.socket && seat.until <= this.now())) return this.disconnect(c.socket, 4001, "Session expired");
       if (seat.socket) this.disconnect(seat.socket, 4002, "Session moved"); this.sessions.delete(seat.token);
       if (seat.away) { this.match.control(seat.p, true); seat.away = false; } seat.queue.length = 0; seat.ack = 0;
     } else if (!data.spectate) {
