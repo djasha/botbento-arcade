@@ -1,20 +1,24 @@
+import { createAudioMix } from "../../audio-mix.js";
 // Runway synth groove, sewing whirr, shutters and applause, generated with Web Audio.
 // The simulation's own ticks drive the sequencer, so music, cues and pauses stay locked.
 const N = (n) => 440 * 2 ** ((n - 69) / 12);
 const KEYS = { "grand-atelier": 57, "shibuya-prism": 54, "riviera-terrace": 60 };
 const CHORDS = [[0, 3, 7, 10], [-4, 0, 3, 7], [3, 7, 10, 14], [-2, 2, 5, 9]], RIFF = [0, 0, 7, 0, 3, 0, 10, 7], ARP = [0, 7, 12, 15, 19, 15, 12, 7];
 
-export function createAudio(venue, audible = () => false, host = null) {
+export function createAudio(venue, audible = () => false, host = null, options) {
   let disposed = false, active = false, pending = false, main, offset = 0;
-  let ctx = null, out, music, crowd, crowdGain, whirr, whirrGain, noise, step = 0; const root = KEYS[venue] ?? 57;
+  let ctx = null, mix, out, music, crowd, crowdGain, whirr, whirrGain, noise, step = 0; const root = KEYS[venue] ?? 57;
   function wake() {
     if (ctx || typeof window === "undefined") return ctx;
     const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return null;
     try { ctx = new C(); } catch { return null; }
-    out = ctx.createDynamicsCompressor(); out.threshold.value = -16; out.ratio.value = 5; main = ctx.createGain(); main.gain.value = 0; // Bound even simultaneous two-player bursts before the final gain.
+    const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -16; limiter.ratio.value = 5; main = ctx.createGain(); main.gain.value = 0; // Bound even simultaneous two-player bursts before the final gain.
     const ceiling = ctx.createWaveShaper();
     ceiling.curve = new Float32Array([-1, 0, 1]);
-    out.connect(ceiling).connect(main).connect(ctx.destination); music = ctx.createGain(); music.gain.value = .5; music.connect(out);
+    limiter.connect(ceiling).connect(main).connect(ctx.destination);
+    mix = createAudioMix(ctx, limiter, options);
+    out = mix.sfx;
+    music = ctx.createGain(); music.gain.value = .5; music.connect(mix.music);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); let s = 1; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s / 1073741823 - 1; }
     // A room full of people: two noise bands that swell with hype.
     crowdGain = ctx.createGain(); crowdGain.gain.value = 0; crowd = loop(noise); const a = filter("bandpass", 900, .7), b = filter("bandpass", 2300, 1.2); crowd.connect(a).connect(crowdGain); crowd.connect(b).connect(crowdGain); crowdGain.connect(out);
@@ -115,6 +119,7 @@ export function createAudio(venue, audible = () => false, host = null) {
       if (disposed) return;
       disposed = true; observer?.disconnect(); quiet();
       if (typeof window !== "undefined") for (const event of gestures) window.removeEventListener?.(event, unlock, true);
+      mix?.dispose();
       ctx?.close().catch(ignore); ctx = null;
     },
   };

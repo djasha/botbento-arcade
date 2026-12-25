@@ -1,3 +1,4 @@
+import { createAudioMix } from "../../audio-mix.js";
 import { cueNames, cues, layout, paintCues, perform, songLength, songs } from "./score.js";
 
 const Live = () => globalThis.AudioContext ?? globalThis.webkitAudioContext;
@@ -74,7 +75,7 @@ export function renderSong(id, layer) {
 }
 
 /** Music and effects meet at one gate, a compressor and a curve that cannot pass full scale. */
-export function mixer(ctx) {
+export function mixer(ctx, options) {
   const music = ctx.createGain(),
     base = ctx.createGain(),
     heat = ctx.createGain(),
@@ -101,10 +102,11 @@ export function mixer(ctx) {
   trim.gain.value = 0.92;
   base.connect(music);
   heat.connect(music);
-  music.connect(gate);
-  effects.connect(gate);
+  const levels = createAudioMix(ctx, gate, options);
+  music.connect(levels.music);
+  effects.connect(levels.sfx);
   gate.connect(squeeze).connect(trim).connect(ceiling).connect(ctx.destination);
-  return { music, base, heat, effects, gate, trim };
+  return { music, base, heat, effects, gate, trim, levels };
 }
 
 /** Boss round, or either duelist on the last stock. */
@@ -130,7 +132,7 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
   function open() {
     if (ctx || disposed || !wired() || !options.audible()) return;
     ctx = new (Live())();
-    mix = mixer(ctx);
+    mix = mixer(ctx, options);
     mix.gate.gain.value = 0;
     renderCues().then((b) => (bank = b), () => {});
   }
@@ -344,6 +346,7 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
     },
     dispose() {
       disposed = true;
+      mix?.levels.dispose();
       queue.length = 0;
       clearTimeout(timer);
       silence();

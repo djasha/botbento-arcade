@@ -1,3 +1,4 @@
+import { createAudioMix } from "../../audio-mix.js";
 import { RATE, samples } from "./synth.js";
 import { createSequencer, note, scores } from "./music.js";
 import { art } from "./assets.js";
@@ -13,7 +14,7 @@ const MUSIC = 0.31,
   FLIGHT = 0.27;
 
 /** The mixer, voices and cues for one context. Works offline for measurement. */
-export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
+export function createEngine(ctx, { tune: song = 0, low = false, options } = {}) {
   const buffers = {};
   for (const [name, { data }] of Object.entries(samples())) {
     buffers[name] = ctx.createBuffer(1, data.length, RATE);
@@ -45,8 +46,9 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   limiter.ratio.value = 6;
   limiter.attack.value = 0.004;
   limiter.release.value = 0.14;
-  const effects = node("Gain", limiter),
-    tone = node("BiquadFilter", limiter),
+  const mix = createAudioMix(ctx, limiter, options);
+  const effects = node("Gain", mix.sfx),
+    tone = node("BiquadFilter", mix.music),
     music = node("Gain", tone);
   tone.type = "lowpass";
   tone.Q.value = 0.4;
@@ -55,8 +57,7 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   effects.gain.value = 0.62;
   if (!low) {
     // A small wooden room. Impulses must match the context's own rate.
-    const room = node("Convolver", limiter),
-      size = Math.round(ctx.sampleRate * 0.6),
+    const size = Math.round(ctx.sampleRate * 0.6),
       impulse = ctx.createBuffer(2, size, ctx.sampleRate);
     let s = 1234567;
     for (let c = 0; c < 2; c++) {
@@ -68,14 +69,15 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
         data[i] = v * (1 - i / size) ** 3.2 * Math.min(1, i / 90);
       }
     }
-    room.buffer = impulse;
-    const send = (bus, amount) => {
+    const send = (bus, output, amount) => {
+      const room = node("Convolver", output);
+      room.buffer = impulse;
       const g = node("Gain", room);
       g.gain.value = amount;
       bus.connect(g);
     };
-    send(tone, 0.2);
-    send(effects, 0.13);
+    send(tone, mix.music, 0.2);
+    send(effects, mix.sfx, 0.13);
   }
 
   // Gain and pan nodes are reused. Only the one-shot source node is new.
@@ -315,7 +317,7 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
     tone.frequency.setTargetAtTime(on ? 11000 : 5200, ctx.currentTime, 0.18);
     music.gain.setTargetAtTime(on ? MUSIC * 1.12 : MUSIC, ctx.currentTime, 0.12);
   }
-  return { ctx, master, music, sequencer, cue, bed, hush, fever };
+  return { ctx, master, music, mix, sequencer, cue, bed, hush, fever };
 }
 
 const jingles = {
@@ -332,7 +334,7 @@ const LEVEL = 0.86;
  * mode with the shell's sound switch on. The arcade stops drawing a paused
  * game without telling it, so a light timer watches for that while audible.
  */
-export function createAudio(audible, sound, { tune = 0, low = false, view } = {}) {
+export function createAudio(audible, sound, { tune = 0, low = false, view, options } = {}) {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   const allowed = () => audible?.() !== false;
   const events = ["pointerup", "touchend", "keydown"];
@@ -356,7 +358,7 @@ export function createAudio(audible, sound, { tune = 0, low = false, view } = {}
     if (on || closed || !Context) return on;
     try {
       if (!engine) {
-        engine = createEngine(new Context(), { tune, low });
+        engine = createEngine(new Context(), { tune, low, options });
         // Browsers may hold a context until the next touch or key.
         for (const type of events) globalThis.addEventListener?.(type, resume, { passive: true });
       }
@@ -457,6 +459,7 @@ export function createAudio(audible, sound, { tune = 0, low = false, view } = {}
     if (closed) return;
     const sounding = on && running();
     if (engine) {
+      engine.mix.dispose();
       engine.hush();
       stop();
       for (const type of events) globalThis.removeEventListener?.(type, resume);

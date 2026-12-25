@@ -73,7 +73,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     sound: kind => { if (options.audible === undefined || audible()) sound(kind); },
   }), S = sim.state;
   if (collection && host) lookbook = createLookbook(host, { collection, venue, stages: meta.coop.stages, change() { adorned = collection.worn(); if (host.dataset.mode !== "play") { render(0, host.dataset.mode); stage?.draw?.(); } } });
-  const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, host);
+  const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, host, options);
   const view = who.map((id, i) => {
     const f = new Figure(id, { assets, high, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
     return { f, hand, cache: {}, was: { x: 0, z: 0 }, x: 0, z: 0, yaw: Math.PI, phase: i * 2, run: 0 };

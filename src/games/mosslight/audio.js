@@ -1,3 +1,4 @@
+import { createAudioMix } from "../../audio-mix.js";
 // All of Mosslight's sound, made on the spot with Web Audio: a harp that knows
 // the chord, soft pads, water and wind, and small voices for everything you
 // touch. Pip's sounds are plucked and warm, Lumi's are round and wet; the
@@ -13,8 +14,8 @@ const SONGS = {
 };
 const LULLABY = [0, 2, 4, 2, 5, 4, 2, 1, 0, 2, 4, 6, 5, 4];
 
-export function createAudio({ audible = () => false, canvas } = {}) {
-  let ctx = null, master, wet, dry, music, bed, bedTone, link = null, next = 0, step = 0, mood = "", voices = 0, flies = 0, flyAt = 0, loud = -1, clock = 0, dead = false;
+export function createAudio({ audible = () => false, canvas, options } = {}) {
+  let ctx = null, master, mix, effects, score, music, bed, bedTone, link = null, next = 0, step = 0, mood = "", voices = 0, flies = 0, flyAt = 0, loud = -1, clock = 0, dead = false;
 
   const shell = canvas?.closest?.("[data-mode]");
   const doc = canvas?.ownerDocument;
@@ -54,9 +55,21 @@ export function createAudio({ audible = () => false, canvas } = {}) {
     if (!Context || dead) return false;
     try { ctx = new Context({ latencyHint: "interactive" }); } catch { dead = true; return false; }
     const squeeze = ctx.createDynamicsCompressor(); squeeze.threshold.value = -16; squeeze.ratio.value = 5; squeeze.connect(gain(.78, ctx.destination));
-    master = gain(0, squeeze); dry = gain(1, master); wet = ctx.createConvolver(); wet.buffer = room(); wet.connect(gain(.5, master)); music = gain(.8, dry); music.connect(wet);
+    master = gain(0, squeeze);
+    mix = createAudioMix(ctx, master, options);
+    // Keep the tails of plucks and bells on the channel that played them.
+    const impulse = room();
+    function channel(dry) {
+      const wet = ctx.createConvolver();
+      wet.buffer = impulse;
+      wet.connect(gain(.5, dry));
+      return { dry, wet };
+    }
+    effects = channel(mix.sfx);
+    score = channel(mix.music);
+    music = gain(.8, score.dry); music.connect(score.wet);
     // A bed of filtered noise: brook, channel or high wind.
-    const src = ctx.createBufferSource(); src.buffer = noise = hiss(); src.loop = true; bedTone = ctx.createBiquadFilter(); bedTone.type = "bandpass"; bed = gain(0, dry); src.connect(bedTone).connect(bed); src.start();
+    const src = ctx.createBufferSource(); src.buffer = noise = hiss(); src.loop = true; bedTone = ctx.createBiquadFilter(); bedTone.type = "bandpass"; bed = gain(0, effects.dry); src.connect(bedTone).connect(bed); src.start();
     // Two sung notes and their third, opened by the Harmony Link.
     link = { out: gain(0, music), osc: [] };
     for (const [i, type] of ["triangle", "sine", "sine", "triangle"].entries()) { const o = ctx.createOscillator(), v = ctx.createOscillator(), d = gain(3.5), g = gain(i === 3 ? .05 : .13, link.out); o.type = type; v.frequency.value = 4.6 + i * .37; v.connect(d).connect(o.detune); o.connect(g); o.start(); v.start(); link.osc.push(o); }
@@ -69,28 +82,28 @@ export function createAudio({ audible = () => false, canvas } = {}) {
   function room() { const n = ctx.sampleRate * 2.2 | 0, b = ctx.createBuffer(2, n, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let low = 0; for (let i = 0; i < n; i++) { low += (random() * 2 - 1 - low) * (.55 - .4 * i / n); d[i] = low * pow(1 - i / n, 3.2) * .6; } } return b; }
 
   /** One note with an envelope. to: pitch it slides to. */
-  function tone(freq, { at = 0, long = .5, loud: v = .12, type = "sine", to, attack = .006, echo = .5, slide = long, pan = 0 } = {}) {
+  function tone(freq, { at = 0, long = .5, loud: v = .12, type = "sine", to, attack = .006, echo = .5, slide = long, pan = 0, channel = effects } = {}) {
     if (voices >= 46) return;
     const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner?.();
     o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + slide);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + attack + long);
     let end = g; if (p) { p.pan.value = pan; g.connect(p); end = p; }
-    o.connect(g); end.connect(dry); if (echo) { const e = gain(echo); end.connect(e); e.connect(wet); o.addEventListener("ended", () => e.disconnect()); }
+    o.connect(g); end.connect(channel.dry); if (echo) { const e = gain(echo); end.connect(e); e.connect(channel.wet); o.addEventListener("ended", () => e.disconnect()); }
     voices++; o.addEventListener("ended", () => { voices--; g.disconnect(); p?.disconnect(); });
     o.start(t); o.stop(t + attack + long + .03);
   }
-  function puff({ at = 0, long = .25, loud: v = .12, from = 900, to = 300, q = .8, type = "bandpass", echo = .3, attack = .01 } = {}) {
+  function puff({ at = 0, long = .25, loud: v = .12, from = 900, to = 300, q = .8, type = "bandpass", echo = .3, attack = .01, channel = effects } = {}) {
     if (voices >= 46) return;
     const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + long);
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + attack + long);
-    s.connect(f).connect(g); g.connect(dry); const e = gain(echo); g.connect(e); e.connect(wet);
+    s.connect(f).connect(g); g.connect(channel.dry); const e = gain(echo); g.connect(e); e.connect(channel.wet);
     voices++; s.addEventListener("ended", () => { voices--; g.disconnect(); e.disconnect(); });
     s.start(t, random() * 2); s.stop(t + attack + long + .03);
   }
-  const pluck = (note, v = .1, at = 0, pan = 0) => { const f = hz(note); tone(f, { at, loud: v, long: 1.5, type: "triangle", pan }); tone(f * 2.003, { at, loud: v * .32, long: .6, pan }); tone(f * 4.01, { at, loud: v * .1, long: .2, echo: 0, pan }); };
+  const pluck = (note, v = .1, at = 0, pan = 0, channel = effects) => { const f = hz(note); tone(f, { at, loud: v, long: 1.5, type: "triangle", pan, channel }); tone(f * 2.003, { at, loud: v * .32, long: .6, pan, channel }); tone(f * 4.01, { at, loud: v * .1, long: .2, echo: 0, pan, channel }); };
   const drop = (note, v = .1, at = 0, pan = 0) => { const f = hz(note); tone(f * .8, { at, to: f, slide: .06, loud: v, long: .9, attack: .012, pan }); tone(f * 2, { at: at + .02, loud: v * .25, long: 1.3, pan }); };
-  const bell = (note, v = .08, at = 0, pan = 0) => { const f = hz(note); tone(f, { at, loud: v, long: 2.4, pan }); tone(f * 2.76, { at, loud: v * .4, long: 1.1, pan }); tone(f * 5.4, { at, loud: v * .16, long: .35, pan }); };
+  const bell = (note, v = .08, at = 0, pan = 0, channel = effects) => { const f = hz(note); tone(f, { at, loud: v, long: 2.4, pan, channel }); tone(f * 2.76, { at, loud: v * .4, long: 1.1, pan, channel }); tone(f * 5.4, { at, loud: v * .16, long: .35, pan, channel }); };
   const voice = hero => hero ? drop : pluck;
 
   function pad(chord, long, lift) {
@@ -109,16 +122,16 @@ export function createAudio({ audible = () => false, canvas } = {}) {
       const k = step % bar, chord = song.bars[(step / bar | 0) % 4], at = next - now;
       if (!k) { pad(chord, song.step * bar, song.lift); for (const [i, o] of link.osc.entries()) o.frequency.setTargetAtTime(hz([chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[1] + 24][i]), now, .15); }
       const busy = song.harp + min(.2, sim.beat * .04) + (joy ? .25 : 0), strong = k % 4 === 0;
-      if (random() < (strong ? busy + .25 : busy * (k % 2 ? .45 : .8))) { const n = chord[(k / 2 | 0) % 3] + 12 * (1 + (k >> 2) % 2 + (song.lift ? 1 : 0)); pluck(random() < .3 ? song.scale[random() * song.scale.length | 0] : n, strong ? .062 : .04, at, (random() - .5) * .8); }
+      if (random() < (strong ? busy + .25 : busy * (k % 2 ? .45 : .8))) { const n = chord[(k / 2 | 0) % 3] + 12 * (1 + (k >> 2) % 2 + (song.lift ? 1 : 0)); pluck(random() < .3 ? song.scale[random() * song.scale.length | 0] : n, strong ? .062 : .04, at, (random() - .5) * .8, score); }
       // The lullaby grows under the last chapter as the giant's dreams return.
-      if (mood === "sanctuary" && sim.beat > 2 && k % 4 === 0) bell(song.scale[LULLABY[(step >> 2) % LULLABY.length]] + 12, joy ? .05 : .026, at);
-      if (mood === "aqueduct" && sim.dev?.works?.on && k % 2 === 0) puff({ at, long: .03, loud: k % 4 ? .03 : .05, from: k % 4 ? 3200 : 2100, to: 1800, q: 6, echo: .15 });
+      if (mood === "sanctuary" && sim.beat > 2 && k % 4 === 0) bell(song.scale[LULLABY[(step >> 2) % LULLABY.length]] + 12, joy ? .05 : .026, at, 0, score);
+      if (mood === "aqueduct" && sim.dev?.works?.on && k % 2 === 0) puff({ at, long: .03, loud: k % 4 ? .03 : .05, from: k % 4 ? 3200 : 2100, to: 1800, q: 6, echo: .15, channel: score });
       next += song.step * (k % 2 ? .96 : 1.04); step++;
     }
     if (now >= clock) {
       clock = now + 2.5 + random() * 5;
       if (mood === "grove") { const f = 2300 + random() * 1400, pan = random() * 1.6 - .8; for (let i = 0, n = 2 + random() * 3 | 0; i < n; i++) tone(f * (1 + i * .04), { at: i * .13, to: f * (1.25 + random() * .2), slide: .07, long: .09, loud: .013, pan, echo: 1 }); }
-      if (mood === "sanctuary") for (let i = 0; i < 4; i++) bell(SONGS.sanctuary.scale[random() * 9 | 0] + 12, .012, i * (.1 + random() * .2), random() * 1.4 - .7);
+      if (mood === "sanctuary") for (let i = 0; i < 4; i++) bell(SONGS.sanctuary.scale[random() * 9 | 0] + 12, .012, i * (.1 + random() * .2), random() * 1.4 - .7, score);
     }
   }
 
@@ -189,6 +202,7 @@ export function createAudio({ audible = () => false, canvas } = {}) {
     dispose() {
       if (dead) return;
       dead = true;
+      mix?.dispose();
       observer?.disconnect();
       doc?.removeEventListener("visibilitychange", sync);
       doc?.removeEventListener("keydown", unlock);

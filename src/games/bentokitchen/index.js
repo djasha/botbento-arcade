@@ -66,7 +66,7 @@ export function createGame({
     you = online ? mine : -1;
   const world = buildWorld(scene, camera, state, players, rank(), low, reducedMotion, you);
   const hud = createHud(renderer, camera, state, players, { you, reduced: reducedMotion, views: world.views, lens: world.lens });
-  const audio = createAudio(options.audible, sound, { tune: grand ? 3 : state.level, low, view: renderer?.domElement });
+  const audio = createAudio(options.audible, sound, { options, tune: grand ? 3 : state.level, low, view: renderer?.domElement });
   const seat = online && mine ? 1 : 0;
   function act(id) {
     if (!live) return;

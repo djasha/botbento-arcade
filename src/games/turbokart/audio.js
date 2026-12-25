@@ -1,3 +1,4 @@
+import { createAudioMix } from "../../audio-mix.js";
 import { tier, BEAT, GRID } from "./sim.js";
 import { FINAL_RATE, render as renderMusic } from "./music.js";
 import { LAPS } from "./tracks.js";
@@ -45,12 +46,14 @@ const BIT = Object.fromEntries(KINDS.map((kind, i) => [kind, i]));
 const KEYS = [60, 62, 64];
 const hz = (note) => 440 * 2 ** ((note - 69) / 12);
 
-export function createAudio({ audible = () => true, rumble = () => {} } = {}, sound = () => {}, slots = [0], course = 0) {
+export function createAudio(options = {}, sound = () => {}, slots = [0], course = 0) {
+  const { audible = () => true, rumble = () => {} } = options;
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   const key = KEYS[course] ?? KEYS[0];
   const pending = new Int32Array(slots.length),
     values = slots.map(() => new Float32Array(KINDS.length));
   let ctx = null,
+    mix,
     master,
     engines,
     band,
@@ -127,10 +130,11 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
     ceiling.connect(ctx.destination);
     limiter.connect(gain(0.72, ceiling));
     master = gain(0, limiter);
+    mix = createAudioMix(ctx, master, options);
     // Engines sit under the band, cues stand on top of it.
-    engines = gain(slots.length === 2 ? 0.42 : 0.55, master);
-    band = gain(0.62, master);
-    cues = gain(1.45, master);
+    engines = gain(slots.length === 2 ? 0.42 : 0.55, mix.sfx);
+    band = gain(0.62, mix.music);
+    cues = gain(1.45, mix.sfx);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const hiss = noise.getChannelData(0);
     for (let i = 0; i < hiss.length; i++) hiss[i] = Math.random() * 2 - 1;
@@ -430,6 +434,7 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
   }
   /** Podium music. A trophy or a win gets the whole parade. */
   function encore(s, t) {
+    const podium = gain(1.45, mix.music);
     let place = 8;
     for (const slot of slots) place = Math.min(place, s.karts[slot].rank);
     const parade = s.coop ? s.stars > 0 : place <= 3;
@@ -438,11 +443,11 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
       ? [[0, 0, 1], [0, 1, 0.5], [0, 1.5, 0.5], [4, 2, 1], [0, 3, 1], [4, 4, 1], [7, 5, 3], [5, 8, 1], [7, 9, 1], [9, 10, 1], [11, 11, 1], [12, 12, 4]]
       : [[7, 0, 1], [4, 1, 1], [5, 2, 1], [2, 3, 1], [4, 4, 1], [0, 5, 4]];
     for (const [n, at, length] of line) {
-      horn(cues, key + n, t + at * beat, length * beat * 1.25, 0.2);
-      if (parade) tone(cues, "triangle", hz(key + n - 5), hz(key + n - 5), t + at * beat, length * beat * 1.1, 0.08);
+      horn(podium, key + n, t + at * beat, length * beat * 1.25, 0.2);
+      if (parade) tone(podium, "triangle", hz(key + n - 5), hz(key + n - 5), t + at * beat, length * beat * 1.1, 0.08);
     }
-    for (const at of parade ? [0, 2, 4, 5, 8, 10, 12, 12.5, 13] : [0, 5]) tone(cues, "sine", 116, 50, t + at * beat, 0.26, 0.3, 0.003);
-    if (parade) for (let i = 0; i < 8; i++) bell(cues, key + 12 + [0, 4, 7, 12, 16, 19, 24, 28][i], t + 12 * beat + i * 0.06, 0.09, 0.8);
+    for (const at of parade ? [0, 2, 4, 5, 8, 10, 12, 12.5, 13] : [0, 5]) tone(podium, "sine", 116, 50, t + at * beat, 0.26, 0.3, 0.003);
+    if (parade) for (let i = 0; i < 8; i++) bell(podium, key + 12 + [0, 4, 7, 12, 16, 19, 24, 28][i], t + 12 * beat + i * 0.06, 0.09, 0.8);
   }
 
   // ---- Frames ----
@@ -574,6 +579,7 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
       stopTune();
       for (const { low, high, wind } of seats) for (const node of [low, high, wind]) node.stop();
       for (const node of [slip.wind, ...slip.tones]) node.stop();
+      mix.dispose();
       master.disconnect();
       ctx.close?.()?.catch?.(() => {});
     },

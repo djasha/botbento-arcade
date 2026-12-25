@@ -23,7 +23,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   const high = quality === "high", mode = modeOf(options), buzz = options.rumble === false ? null : rumble ?? (options.rumble === true ? rumblePad : options.rumble);
   // The shell supplies fallback cues on browsers without Web Audio.
   const audible = typeof options.audible === "function" ? options.audible : () => Boolean(options.audible);
-  const audio = createAudio({ audible, canvas: renderer.domElement });
+  const audio = createAudio({ options, audible, canvas: renderer.domElement });
   const sim = createSimulation({ options, finish, sound: name => { if (!audio.live && audible() && !(globalThis.AudioContext || globalThis.webkitAudioContext)) sound(name); } });
   const U = createUniforms(high), root = new THREE.Group();
   root.name = "Mosslight"; scene.add(root);
