@@ -1,12 +1,13 @@
-import { badge as paintBadge, navigate } from "./input.js";
+import { badge as paintBadge, navigate, readPad } from "./input.js";
 import { selectorStyle, styleSelectors } from "./selectors.js";
 import { mapNames } from "./maps/catalog.js";
 import { playerCap, choices, playlists, squads, isBattle, defaultSquad } from "./rules.js";
-import { createBannerQueue, crest } from "./medals.js";
+import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalIcon, medalTriggers } from "./medals.js";
+import { killcam } from "./spectator.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, STREAKS } from "./sim.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
-import { icon, gunIcon, medal, skull } from "./icons.js";
+import { icon, gunIcon, skull } from "./icons.js";
 import { logo } from "./brand.js";
 import { radio } from "./announcer.js";
 import { CHUTE, titleOf, topSpeed } from "./vehicles.js";
@@ -263,15 +264,18 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
       <div class="hit"><i></i><i></i><i></i><i></i><b></b><b></b><b></b><b></b><s></s><u></u></div><div class="badge">${skull}</div></div>
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
-      <div class="xp"></div><div class="medals"></div><div class="coach"><kbd></kbd><span></span></div>
+      <div class="xp"></div><div class="coach"><kbd></kbd><span></span></div>
     </div>
+    <div class="medals"><div class="medal" role="status" hidden><i></i><div><b></b><small></small></div><em></em></div></div>
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
     <div class="staging" role="status" hidden><b>PRE-GAME WARMUP</b><span></span><em></em><i></i></div>
     <div class="radio" hidden><b>RADIO</b><span></span></div>
-    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="death" hidden><small>Eliminated by</small><h2></h2><div hidden><i></i><strong></strong><b></b><span></span></div><p><span></span> · ${key("quick")} Change loadout</p></div>
-    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("select")}Play Next Match Now</button></footer></section></div>`;
+    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
+    <div class="watch-bar" hidden><header><b>SPECTATING</b><strong></strong><em></em></header><div class="watch-who"><span></span><span></span></div><div class="watch-hp"><i><u></u></i><b></b></div><div class="watch-kit"><strong></strong><b></b><span></span></div>
+    <nav class="watch-hint"><button type="button" data-watch="-1" aria-label="Previous player"><kbd></kbd></button><span>Switch</span><button type="button" data-watch="1" aria-label="Next player"><kbd></kbd></button><span><kbd></kbd> View</span></nav></div></div>
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("select")}Play Next Match Now</button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -395,6 +399,28 @@ export function createHud(root,{label,touch,on={}}) {
     text(ticker.lastElementChild,line);
     if (ticker.cue!==radio.cue) ticker.className="radio "+(ticker.cue=radio.cue);
   }
+  // One combat badge at a time, under the score bar.
+  const medalBox=get(".medal"), [medalArt,medalWords,medalCount]=medalBox.children, [medalName,medalSub]=medalWords.children;
+  const collected=new Map();
+  let lastWreck=-Infinity;
+  const badges=createMedalQueue(card=>{
+    for (const a of medalBox.getAnimations?.({subtree:true})??[]) a.cancel();
+    visible(medalBox,card);
+    if (!card) return;
+    const m=COMBAT_MEDALS[card.id];
+    if (medalBox._medal!==card.id) { medalBox._medal=card.id; medalArt.innerHTML=medalIcon(card.id); }
+    variable(medalBox,"--tone",m.tone); mark(medalBox,"prestige",m.prestige);
+    text(medalName,m.title); text(medalSub,medalDetail(card.id,card.count));
+    visible(medalCount,card.count>1); text(medalCount,"×"+card.count);
+    fade(medalBox,1);
+    if (!calm()) medalBox.animate([{opacity:0,scale:1.18,filter:"brightness(3)"},{opacity:1,scale:.96,filter:"brightness(1.4)",offset:.5},{scale:1,filter:"none"}],{duration:260,easing:"ease-out"});
+  });
+  function earn(id) {
+    // The wreck and the blast it sets off are one takedown.
+    if (id==="vehicle") { if (clock-lastWreck<.25) return; lastWreck=clock; }
+    collected.set(id,(collected.get(id)??0)+1);
+    badges.push(id);
+  }
   // The sibling layer stays alive when the HUD is hidden for the lobby.
   const layer=mount(root,"honours");
   layer.setAttribute("role","status");
@@ -434,7 +460,8 @@ export function createHud(root,{label,touch,on={}}) {
   function wipe() {
     chain.reset(); fatalZone=undefined; death._cause={};
     counted=longest=0; altitude=null; fade(rim,0); radio.clear();
-    for (const n of [...timed,death,boarding,dash,waiting,status,marker,staging,ticker]) {
+    badges.clear(); lastWreck=-Infinity; skipped=false; deadFor=0;
+    for (const n of [...timed,death,boarding,dash,waiting,status,marker,staging,ticker,watchBar,tally]) {
       visible(n,false); n._life=0;
       for (const a of n.getAnimations?.({subtree:true})??[]) a.cancel();
     }
@@ -444,10 +471,47 @@ export function createHud(root,{label,touch,on={}}) {
     text(banner.querySelector("span"),""); mark(el,"driving",false);
     pinLayer.replaceChildren(); pins.length=0;
   }
-  function round() { wipe(); banners.clear(); announced.clear(); text(earned,""); }
-  function clearBanners() { wipe(); holdBanners(false); banners.clear(); }
+  // Pausing hides the HUD, so the match's medal count only goes with the match.
+  function round() { wipe(); collected.clear(); banners.clear(); announced.clear(); text(earned,""); }
+  function clearBanners() { wipe(); collected.clear(); holdBanners(false); banners.clear(); }
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
-  const [,who,details,respawn]=death.children,[art,gunName,badgeZone,range]=details.children;
+  const [,who,operator,details,respawn,skipButton]=death.children,[art,gunName,badgeZone,range,finishLabel]=details.children;
+  const watchBar=get(".watch-bar"), [watchHead,watchWho,watchHp,watchKit,watchHint]=watchBar.children, [,watchName,watchMode]=watchHead.children;
+  const [watchOperator,watchRecord]=watchWho.children, [watchTrack,watchHealth]=watchHp.children, [watchGun,watchAmmo,watchRide]=watchKit.children;
+  const [watchPrev,,watchNext,watchView]=watchHint.children;
+  const tally=get(".tally"), [kdCell,headCell,bestCell,medalCell,medalList]=tally.children;
+  let skipped=false, deadFor=0, armed=false;
+  const menuOpen=()=>!!el.querySelector(".match-tools section:not([hidden])");
+  /** Folds the card away. The respawn line stays, where there is one. */
+  function skip() {
+    skipped=true; mark(death,"slim",true);
+    if (view?.battle) visible(death,false);
+  }
+  skipButton.onclick=skip;
+  // Spectating is bound to the bracket keys; the bar's arrows press them.
+  const step=dir=>window.dispatchEvent(new KeyboardEvent("keydown",{code:dir<0?"BracketLeft":"BracketRight"}));
+  watchHint.onclick=e=>{ const b=e.target.closest("[data-watch]"); if(b) step(+b.dataset.watch); };
+  function spectatorKeys(e) {
+    if (el.hidden || winner!=null || !form.hidden || menuOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target?.matches?.("input,textarea,select")) return;
+    if (e.code==="Space" && death._on && !skipped) { e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) skip(); }
+    else if (watchBar._on && (e.code==="ArrowLeft" || e.code==="ArrowRight")) { e.preventDefault(); if(!e.repeat) step(e.code==="ArrowLeft"?-1:1); }
+  }
+  function prompts() {
+    const pad=kind==="gamepad", touching=kind==="touch", say=text=>({kind:"key",text});
+    const skipKey=skipButton.firstElementChild;
+    visible(skipKey,!touching); paintBadge(skipKey,pad?label("select"):say("Space"));
+    paintBadge(watchPrev.firstElementChild,pad?label("ads"):say(touching?"‹ Prev":"←"));
+    paintBadge(watchNext.firstElementChild,pad?label("fire"):say(touching?"Next ›":"→"));
+    visible(watchView,!touching); paintBadge(watchView.firstElementChild,pad?label("swap"):say("V"));
+  }
+  function watching(w,showing) {
+    visible(watchBar,w && !showing);
+    if (!watchBar._on) return;
+    text(watchName,w.name); text(watchMode,w.mode); text(watchOperator,w.operator); text(watchRecord,w.record);
+    bar(watchTrack.firstElementChild,w.hp/w.maxHp); text(watchHealth,w.hp+" HP");
+    tint(watchHp,w.hp<=w.maxHp*.3?coral:w.hp<=w.maxHp*.6?amber:teal);
+    text(watchGun,w.weapon); visible(watchAmmo,w.ammo); text(watchAmmo,w.ammo); visible(watchRide,w.ride); text(watchRide,w.ride);
+  }
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
   el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
   const refreshChoices=styleSelectors(footer);
@@ -506,7 +570,6 @@ export function createHud(root,{label,touch,on={}}) {
   field.addEventListener("blur",()=>type(false));
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",100,"<span></span>".repeat(6));
   const arcs=pool(get(".center"),"arc",3),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
-  const medals=pool(get(".medals"),"medal",4,"<div></div><b></b>");
   table.append(footer);
   let cx=0,cy=0,panels=[];
   const equipment=[vitals,get(".arsenal")];
@@ -528,6 +591,7 @@ export function createHud(root,{label,touch,on={}}) {
       const l=label(n.dataset.key);
       paintBadge(n,l??{text:""}); visible(n,l?.text&&(kind==="gamepad"||!n.closest("footer")));
     }
+    prompts();
   }
   device(touch?"touch":"kbm");
   const grouped=[];
@@ -560,6 +624,21 @@ export function createHud(root,{label,touch,on={}}) {
     if (kind==="gamepad" && winner!=null && !footer.contains(document.activeElement))
       (v.end?.editable?footer.lastElementChild:footer.firstElementChild).focus({preventScroll:true});
     text(footer.firstElementChild.lastElementChild,v.online?"Leave match":"Lobby");
+    const done=winner!=null, me=done && v.ranking.find(p=>p.id===v.me), top=done && v.ranking[0];
+    const mvp=top && (top.score>0 || top.kills>0) ? top : null;
+    visible(tally,me);
+    if (me) {
+      text(kdCell.children[1],(me.kills/Math.max(1,me.deaths)).toFixed(2)); text(kdCell.children[2],me.kills+" / "+me.deaths);
+      text(headCell.children[1],me.heads??0); text(bestCell.children[1],me.best??0);
+      const got=[...collected].sort((a,b)=>COMBAT_MEDALS[b[0]].rank-COMBAT_MEDALS[a[0]].rank);
+      text(medalCell.children[1],got.reduce((sum,[,n])=>sum+n,0));
+      const made=got.join(";");
+      if (medalList._made!==made) {
+        medalList._made=made;
+        medalList.innerHTML=got.map(([id,n])=>`<li style="--tone:${COMBAT_MEDALS[id].tone}">${medalIcon(id)}<span>${COMBAT_MEDALS[id].title}</span>${n>1?"<b>×"+n+"</b>":""}</li>`).join("");
+      }
+      visible(medalList,got.length);
+    }
     const list=v.ffa?v.ranking:grouped;
     if (!v.ffa) {
       grouped.length=0;
@@ -570,7 +649,7 @@ export function createHud(root,{label,touch,on={}}) {
       const n=rows[i],p=list[i]; visible(n,p);
       if(!p) continue;
       const c=n.children,ally=!v.ffa&&p.team===v.team;
-      tint(n,p.id===v.me?amber:ally?teal:coral); mark(n,"mine",p.id===v.me); mark(n,"split",!v.ffa&&i>0&&p.team!==list[i-1].team&&(!v.battle||list[i-1].team===v.team));
+      tint(n,p.id===v.me?amber:ally?teal:coral); mark(n,"mine",p.id===v.me); mark(n,"mvp",mvp && p.id===mvp.id); mark(n,"split",!v.ffa&&i>0&&p.team!==list[i-1].team&&(!v.battle||list[i-1].team===v.team));
       text(c[0],(p.id===v.me?"★ ":ally?"▲ ":"◆ ")+p.name);
       text(c[1],p.kills); text(c[2],v.battle?.warmup>0?0:p.deaths); text(c[3],p.assists); text(c[4],p.score); text(c[5],p.bot?"BOT":p.id===v.me&&v.online&&v.rtt>0?v.rtt:"—");
     }
@@ -586,14 +665,6 @@ export function createHud(root,{label,touch,on={}}) {
     const n=list.pop(); list.unshift(n);
     for(let i=0;i<list.length;i++) transform(list[i],"translateY("+i*step+"%)");
     return n;
-  }
-  function award(id,name) {
-    const n=medals.find(n=>!n._on)||medals.reduce((a,b)=>a._life<b._life?a:b);
-    if(n._medal!==id) { n._medal=id; n.firstElementChild.innerHTML=medal(id); }
-    text(n.lastElementChild,name); n.parentElement.append(n); flash(n,2.4);
-    if(calm()) return;
-    n.firstElementChild.animate([{transform:"scale(2.3) rotate(-14deg)",opacity:0,filter:"brightness(4)"},{transform:"scale(.9)",opacity:1,filter:"brightness(1.8)",offset:.42},{transform:"scale(1.06)",offset:.66},{transform:"none",filter:"none"}],{duration:420,easing:"ease-out"});
-    n.lastElementChild.animate([{transform:"translateY(-60%)",opacity:0,letterSpacing:".5em"},{transform:"none",opacity:1}],{duration:320,delay:120,fill:"backwards",easing:"cubic-bezier(.2,.9,.3,1)"});
   }
   const spring=(n,peak,ms)=>{
     for(const a of n.getAnimations()) a.cancel();
@@ -642,6 +713,8 @@ export function createHud(root,{label,touch,on={}}) {
     if(e.type==="rankup") return banners.push({title:"RANK UP",detail:"Rank "+e.rank+" · +"+e.xp+" XP",cue:"rankup"});
     // The live medal collector also reports the first three chain tiers.
     if(e.type==="medal" && ["DOUBLE KILL","TRIPLE KILL","MEGA KILL"].includes(e.name)) return;
+    // The badge says these; the ribbon keeps the rest.
+    if(e.type==="medal" && BADGED.has(e.name)) return;
     if(e.type==="medal") return banners.push({title:e.points?e.name:"MEDAL EARNED",detail:e.points?"Squad bonus · +"+e.points+" XP":e.name,cue:"medal"});
     if(view) radio.event(e,view);
     if(e.type==="resurgenceDisabled") return banners.push({title:"RESURGENCE DISABLED",detail:"NO MORE REDEPLOYS",cue:"unlock"},true);
@@ -661,7 +734,8 @@ export function createHud(root,{label,touch,on={}}) {
         break;
       case "damage": struck(e); break;
       // Only hulls explode as "vehicle"; the owner is whoever finished it off.
-      case "explode": if (e.kind==="vehicle" && e.owner===view.me) confirm({type:"armor"},false,true); break;
+      case "explode": if (e.kind==="vehicle" && e.owner===view.me) { confirm({type:"armor"},false,true); for(const id of medalTriggers(e,view)) earn(id); } break;
+      case "squadWipe": for(const id of medalTriggers(e,view)) earn(id); break;
       case "friendly": msg="Friendly: hold fire"; break;
       case "redeployCut":
         if (own) {
@@ -691,8 +765,7 @@ export function createHud(root,{label,touch,on={}}) {
         if(own&&!e.self&&!ally) {
           confirm({zone:e.head?"head":e.zone,how:e.weapon},true);
           multiKill(chain.kill(view.matchTime??clock));
-          if(e.first) award("first","First strike");
-          if(e.head) award("head","Headshot");
+          for(const id of medalTriggers(e,view)) earn(id);
         }
         if(e.target===view.me) { chain.reset(); visible(multi,false); }
         break;
@@ -713,7 +786,7 @@ export function createHud(root,{label,touch,on={}}) {
     }
     if(msg) { text(notice,msg); flash(notice,1.6); }
   }
-  const transient=[amounts,feed,xp,medals]; let pain=0;
+  const transient=[amounts,feed,xp]; let pain=0;
   function update(v,dt) {
     clock+=dt;
     if(v.alive&&wasDead) { fatalZone=null; shown=trail=v.hp; }
@@ -723,8 +796,16 @@ export function createHud(root,{label,touch,on={}}) {
     if(v.device&&v.device!==kind) device(v.device);
     finish(v.finish);
     tick(multi,dt); tick(banner,dt);
-    holdBanners(!!v.finish || !!(multi._on && v.alive && winner==null));
     const showing=winner!=null || !!v.finish || (v.scoreboard??tab);
+    // On a phone the supply notice takes the badge's place, and the badge waits.
+    const crowded=banner._on && cx>0 && cx<450;
+    visible(medalBox.parentElement,!crowded && !showing);
+    if (winner!=null) { if (badges.current) badges.clear(); }
+    else if (!showing && !crowded) {
+      badges.update(dt);
+      if (badges.current) fade(medalBox,Math.round(Math.min(1,badges.life*5)*50)/50);
+    }
+    holdBanners(!!v.finish || !!((multi._on && v.alive || badges.current) && winner==null));
     const r=v.battle;
     mark(el,"battle",r);
     radio.watch(winner==null?r:null); stage(r,showing); hearRadio(dt,showing); if (!v.alive) fade(rim,0);
@@ -752,7 +833,17 @@ export function createHud(root,{label,touch,on={}}) {
       }
     }
     tick(waiting.lastElementChild,dt);
-    visible(board,showing && !v.finish); visible(death,!showing&&!v.alive&&v.respawn>0); visible(live,!showing&&v.alive);
+    if (v.alive) { skipped=false; deadFor=0; } else deadFor+=dt;
+    // An elimination in a battle royale has no countdown, so its card times out.
+    const recapped=!v.alive && (v.respawn>0 || !!r && !!v.killer && deadFor<6);
+    visible(board,showing && !v.finish); visible(death,!showing&&recapped&&!(skipped&&r)); mark(death,"slim",skipped); visible(live,!showing&&v.alive);
+    watching(v.watch,showing);
+    // A on a controller, once it has been let go of since the death.
+    if (death._on && !skipped && kind==="gamepad" && !menuOpen()) {
+      const down=!!readPad(globalThis.navigator)?.buttons?.[0]?.pressed;
+      if (down && armed) skip();
+      armed=!down;
+    } else armed=false;
     visible(scope,live._on&&v.scoped);
     const ache=live._on?Math.max(0,1-v.hp/42)*(v.mending?.35:1):0;
     pain=Math.abs(ache-pain)<.01?ache:pain+(ache-pain)*Math.min(1,dt*(ache<pain?9:16));
@@ -794,12 +885,14 @@ export function createHud(root,{label,touch,on={}}) {
       text(who,k?.name||"Environment");
       if (death._cause!==k) {
         death._cause=k;
-        const d=deathDetails({...k,zone:k?.zone??fatalZone});
+        const d=deathDetails({...k,zone:k?.zone??fatalZone}), card=killcam(k,fatalZone);
+        text(operator,card.operator?"Operator "+card.operator:""); visible(operator,card.operator);
         visible(details,d.name);
         if (d.name) {
           art.innerHTML=id==="orbital"?icon(id):id==="vehicle"?
             `<svg aria-hidden="true" viewBox="-24 -7 48 16"><path fill="currentColor" fill-rule="evenodd" d="${rover}"/></svg>`:gunIcon(id);
-          text(gunName,d.name); text(badgeZone,d.badge); tint(badgeZone,d.color); text(range,d.range);
+          text(gunName,card.weapon||d.name); text(badgeZone,card.tag && card.tag!=="HEADSHOT"?card.tag:d.badge); tint(badgeZone,card.tag==="THERMAL BLADE"?"#ff8a3d":card.tag==="VEHICLE"?amber:d.color); text(range,card.distance);
+          text(finishLabel,card.finish); visible(finishLabel,card.finish); mark(badgeZone,"special",card.tag);
         }
       }
       visible(respawn,!r);
@@ -889,7 +982,8 @@ export function createHud(root,{label,touch,on={}}) {
   function keydown(e) { if(!view?.ride&&!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[supply,banner,fieldHint,multi,final,chute,waiting.lastElementChild,hit,badge,flinch,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];
+  window.addEventListener("keydown",spectatorKeys,true);
+  const timed=[supply,banner,fieldHint,multi,final,chute,waiting.lastElementChild,hit,badge,flinch,notice,...amounts,...nades,...arcs,...feed,...xp,medalBox];
   function show(on) {
     el.hidden=!on;
     if(!on) {
@@ -899,6 +993,6 @@ export function createHud(root,{label,touch,on={}}) {
   }
   show(false);
   return {el,update,event,device,resultsKey,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
-    banners.clear(); layer.remove(); observer.disconnect(); window.removeEventListener("keydown",keydown); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
+    banners.clear(); layer.remove(); observer.disconnect(); window.removeEventListener("keydown",keydown); window.removeEventListener("keydown",spectatorKeys,true); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
   }};
 }

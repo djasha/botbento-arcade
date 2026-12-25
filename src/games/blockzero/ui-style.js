@@ -739,7 +739,6 @@ const css = `
     & .chute{top:55%}
     &.coarse .prompt{top:55%}
     &:has(.chute:not([hidden])) .prompt{display:none}
-    &:has(.multi:not([hidden])) .medals{display:none}
     &:has(.multi:not([hidden])) .feed{top:24%}
     & .final-kill strong{font-size:4em}
   }
@@ -851,7 +850,7 @@ const css = `
   & .scope{background:radial-gradient(circle closest-side,transparent 78%,#1213138a 88%,#060808 89%)}
   & .scope i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:89cqmin;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#f64838 0 2px,transparent 3px),linear-gradient(#101212,#101212) center/100% 1px no-repeat,linear-gradient(#101212,#101212) center/1px 100% no-repeat}
   & .scope i:after{content:"";position:absolute;inset:53% 49% 10%;background:repeating-linear-gradient(#111 0 2px,transparent 2px 3cqmin)}
-  & .sweep,& .match,& .feed,& .net,& .vitals,& .arsenal,& .center,& .prompt,& .xp,& .death,& .tag,& .marker{position:absolute}
+  & .sweep,& .match,& .feed,& .net,& .vitals,& .arsenal,& .center,& .prompt,& .xp,& .tag,& .marker{position:absolute}
   & .sweep{left:var(--edge);top:var(--edge);width:clamp(92px,20cqmin,250px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#101a1fd9,#0a1014e8 72%);box-shadow:0 0 0 2px #0a1014,0 0 0 3px #ffffff3d,0 6px 18px #0007}
   & .sweep.scan{box-shadow:0 0 0 2px #0a1014,0 0 0 4px var(--mint),0 0 22px #4fe9da66}
   & .sweep canvas{display:block;width:100%;height:100%;border-radius:50%}
@@ -976,21 +975,101 @@ const css = `
   & .prompt>*{width:max-content;margin:.35em auto}
   & .xp{left:55%;top:43%;white-space:nowrap}
   & .award{left:0;right:auto;max-width:none;width:max-content;color:var(--gold);font:1.45em/1.1 var(--num);letter-spacing:.05em;text-shadow:0 1px 4px #000,0 0 2px #000}
-  /* Instant combat badges sit below the radar, clear of the queued honours ribbon. */
-  & .medals{position:absolute;top:calc(var(--edge) + clamp(92px,20cqmin,250px) + 1.2em);left:var(--edge);display:flex;gap:.9em;font-size:clamp(8px,1.2cqmin,14px)}
-  & .medal{text-align:center;color:var(--gold)}
-  & .medal svg{display:block;width:5.4em;height:5.4em;margin:auto;filter:drop-shadow(0 3px 6px #000b)}
+  /* One combat badge at a time: under the score bar, above the crosshair, and a step lower while a multi-kill shows. */
+  & .medals{position:absolute;top:calc(var(--edge) + 6.6em);left:50%;translate:-50% 0;width:max-content;max-width:94%;font-size:clamp(11px,1.65cqmin,18px)}
+  &:has(.match p:not([hidden])) .medals{margin-top:2.3em}
+  &:has(.multi:not([hidden])) .medals{margin-top:3.9em}
+  &:has(.match p:not([hidden])):has(.multi:not([hidden])) .medals{margin-top:6.2em}
+  & .medal{display:flex;align-items:center;gap:.75em;padding:.4em 1em .4em .75em;clip-path:var(--notch);color:var(--tone);white-space:nowrap;
+    background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 34%,transparent),transparent 58%),linear-gradient(#11181ff2,#05090dec);border-top:2px solid}
+  & .medal.prestige{border:1px solid #ffd778;box-shadow:inset 0 0 0 1px #8a5a12,inset 0 0 1.4em #ffcf6b52}
+  & .medal>i{display:flex}
+  & .medal svg{width:2.6em;height:2.6em;filter:drop-shadow(0 2px 5px #000b)}
   & .plate{fill:#141b1f}
-  & .medal b{display:block;margin-top:.3em;font:1.4em/1 var(--num);letter-spacing:.1em;text-transform:uppercase;color:#fff4dc;text-shadow:0 1px 4px #000,0 0 2px #000}
+  & .medal b{display:block;font:1.5em/1 var(--num);letter-spacing:.08em;color:#fff6e4}
+  & .medal small{display:block;margin-top:.3em;font:max(10px,.8em)/1 var(--num);letter-spacing:.14em}
+  & .medal em{font-style:normal;font:1.4em/1 var(--num);color:#fff6e4;padding-left:.55em;border-left:1px solid #ffffff4d}
+  /* Small screens: the badge shrinks with the multi-kill banner and follows it. */
+  @container (width < 700px){
+    & .medals{top:13%;font-size:11px}
+    &.battle .medals{top:19%}
+    &:has(.multi:not([hidden])) .medals{margin-top:3.7em}
+    &:has(.match p:not([hidden])) .medals{margin-top:2.3em}
+    &:has(.match p:not([hidden])):has(.multi:not([hidden])) .medals{margin-top:6em}
+    & .medal{gap:.6em;padding:.3em .7em .3em .55em}
+    &:has(.medal:not([hidden])) :is(.feed,.talk:not(.open)){visibility:hidden}
+  }
+  @container (height < 520px){
+    & .medals{top:calc(var(--edge) + 6.2em);font-size:10px}
+    & .medal{padding-block:.25em}
+  }
   & .results section{background:linear-gradient(#152026f5,#0a1014f5);box-shadow:0 18px 60px #0008}
-  & .death{bottom:calc(5% + 10em);left:50%;translate:-50%;width:min(94%,28em);clip-path:var(--notch);padding:1em 1.3em;background:linear-gradient(90deg,#ff2544,#ff354b66,transparent) top/100% 3px no-repeat,linear-gradient(140deg,#411621dd,#071018df 52%,#071018b8);backdrop-filter:blur(12px)}
-  & .death small{font:bold .7em Arial;letter-spacing:.18em;color:#ff929c;text-transform:uppercase}
-  & .death h2{font-size:2em;margin:.1em 0 .24em}
-  & .death div{display:flex;align-items:center;gap:.65em;border-top:1px solid #fff3;padding-top:.5em;font:1.25em/1 var(--num);text-transform:uppercase;letter-spacing:.04em}
+  /* The recap and the spectator bar share one column at the foot of the screen, so they can never meet. */
+  & .fallen{position:absolute;bottom:5%;left:50%;translate:-50% 0;width:min(94%,30em);display:grid;grid-template-columns:minmax(0,1fr);gap:.55em}
+  & .death{position:relative;clip-path:var(--notch);padding:.85em 1.2em 1em;background:linear-gradient(90deg,#ff2544,#ff354b66,transparent) top/100% 3px no-repeat,linear-gradient(140deg,#411621e8,#071018e6 52%,#071018cc);box-shadow:inset 0 0 0 1px #ff46605c;backdrop-filter:blur(12px)}
+  & .death small{display:flex;align-items:center;gap:.7em;padding-right:8.5em;min-height:2.4em;font:bold .7em Arial;letter-spacing:.14em;color:#ff929c;text-transform:uppercase;white-space:nowrap}
+  & .death small b{padding:.3em .55em;background:#d91b3c;color:white;letter-spacing:.2em;text-shadow:none}
+  & .death small span{text-transform:uppercase}
+  & .death h2{font-size:2em;line-height:1.1;margin:.08em 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  & .death>em{display:block;margin-bottom:.45em;font:normal .9em/1.2 var(--num);letter-spacing:.14em;color:var(--pale);text-transform:uppercase}
+  & .death div{display:flex;flex-wrap:wrap;align-items:center;gap:.4em .65em;border-top:1px solid #fff3;padding-top:.5em;font:1.25em/1 var(--num);text-transform:uppercase;letter-spacing:.04em}
+  & .death div strong{font-weight:inherit;color:white}
   & .death svg{display:block;width:3.5em;height:1.2em}
-  & .death b{margin-left:auto;font-size:.78em;white-space:nowrap;border:1px solid;padding:.26em .45em}
-  & .death span{text-transform:none}
+  & .death div b{margin-left:auto;font-size:.78em;white-space:nowrap;color:#ff929c;border:1px solid;padding:.26em .45em}
+  & .death div span{text-transform:none;color:var(--gold);white-space:nowrap}
+  & .death div b[hidden]+span{margin-left:auto}
+  & .death div u{flex-basis:100%;text-decoration:none;font-size:.76em;letter-spacing:.1em;color:var(--gold)}
   & .death p{font-size:.8em;margin-top:.8em;color:var(--pale)}
+  & .death .skip{position:absolute;top:.6em;right:.8em;display:flex;align-items:center;gap:.45em;min-height:32px;padding:.2em .65em;pointer-events:auto;touch-action:manipulation;cursor:pointer;color:white;background:#ffffff14;border:1px solid #ffffff38;border-radius:3px;font:.78em/1 var(--num);letter-spacing:.14em}
+  & .death.slim{justify-self:center;width:max-content;max-width:100%;box-sizing:border-box;padding:.45em 1em}
+  & .death.slim>:not(p){display:none}
+  & .death.slim p{margin:0}
+  &:has(.redeploy:not([hidden])) .fallen{bottom:calc(5% + 4.4em)}
+  &:has(.fallen>:not([hidden])) .radio{bottom:auto;top:max(190px,33cqh)}
+  & .watch-bar{display:grid;grid-template-columns:minmax(0,1fr);gap:.45em;padding:.7em 1em .6em;clip-path:var(--notch);background:linear-gradient(90deg,var(--mint),#4fe9da22) top/100% 2px no-repeat,linear-gradient(140deg,#0c2029ea,#071018e2 55%,#071018c8);box-shadow:inset 0 0 0 1px #4fe9da33;backdrop-filter:blur(12px)}
+  & .watch-bar header{display:flex;align-items:baseline;gap:.7em;min-width:0}
+  & .watch-bar header b{font:bold .68em Arial;letter-spacing:.18em;color:var(--mint)}
+  & .watch-bar header strong{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:1.6em/1.1 var(--num);letter-spacing:.04em;color:white}
+  & .watch-bar header em{font-style:normal;font-size:.75em;color:var(--pale);white-space:nowrap}
+  & .watch-who{display:flex;justify-content:space-between;gap:1em;font-size:.82em;color:var(--pale)}
+  & .watch-who span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  & .watch-who span:last-child{white-space:nowrap}
+  & .watch-hp{display:flex;align-items:center;gap:.7em}
+  & .watch-hp i{position:relative;flex:1;height:7px;overflow:hidden;background:#ffffff26}
+  & .watch-hp u{position:absolute;inset:0;background:currentColor;transform-origin:left}
+  & .watch-hp b{font:1.2em/1 var(--num);color:white;white-space:nowrap;font-variant-numeric:tabular-nums}
+  & .watch-kit{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .8em;font:1.15em/1.15 var(--num);letter-spacing:.05em;text-transform:uppercase}
+  & .watch-kit strong{font-weight:inherit;color:white}
+  & .watch-kit b{font-weight:inherit;color:var(--gold);white-space:nowrap}
+  & .watch-kit span{margin-left:auto;color:var(--mint)}
+  & .watch-hint{display:flex;align-items:center;justify-content:center;gap:.6em;padding-top:.45em;border-top:1px solid #ffffff1f;font-size:.82em;color:var(--pale)}
+  & .watch-hint button{display:grid;place-items:center;justify-content:center;min-width:48px;min-height:32px;padding:.1em .5em;pointer-events:auto;touch-action:manipulation;cursor:pointer;color:white;background:#ffffff12;border:1px solid #ffffff2e;border-radius:3px;font:inherit}
+  & .watch-hint>span:last-child{margin-left:.6em;white-space:nowrap}
+  /* The belt pins its keys to a corner; these sit where they are put. */
+  & .watch-bar kbd[data-glyph],& .death .skip kbd[data-glyph]{position:static;margin:0}
+  & .watch-hint button kbd[data-glyph]{font-size:14px}
+  &.coarse .death .skip{min-height:40px;min-width:60px;justify-content:center}
+  &.coarse .watch-hint button{min-height:40px;min-width:76px}
+  &.coarse .death small{min-height:40px}
+  &:has(.match-tools section:not([hidden])) .watch-bar{display:none}
+  /* The match tools' own spectator card gives way; its keys still switch players. */
+  &:has(.watch-bar:not([hidden])) .bz-watch{display:none}
+  /* Sideways phones: the two cards sit side by side instead of climbing the screen. */
+  @container (height < 520px) and (width >= 640px) {
+    & .fallen{display:flex;justify-content:center;align-items:flex-end;width:min(96%,46em);bottom:3%}
+    & .fallen>*{flex:1 1 0;min-width:0;max-width:23em}
+    &:has(.fallen>:not([hidden])) .radio{top:41%}
+  }
+  @container (height < 520px) {
+    & .death{padding:.5em .9em .6em}
+    & .death h2{font-size:1.5em}
+    & .death p{margin-top:.4em}
+    & .watch-bar{gap:.3em;padding:.45em .8em .4em}
+  }
+  /* Upright phones: the spectator bar on its own stays above the thumb buttons. */
+  @container (orientation:portrait) and (width < 1080px) {
+    &.coarse:not(:has(.death:not([hidden]))) .fallen{bottom:min(var(--pad-top),38%)}
+  }
   & .results{background:#05090bb0;display:grid;place-items:center;overflow:auto;touch-action:pan-x pan-y}
   & .results:has(footer:not([hidden])){pointer-events:auto}
   & .results .bz-next{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55em;flex:1 0 100%}
@@ -1017,6 +1096,17 @@ const css = `
   & .row.split{margin-top:.8em}
   & .row span:not(:first-child){color:white}
   & .row span:first-child{text-align:left}
+  & .row.mvp{background-image:linear-gradient(90deg,#ffcf6b33,transparent 65%);box-shadow:inset 0 0 0 1px #ffd77870}
+  & .row.mvp span:first-child:before{content:"MVP";display:inline-block;margin-right:.55em;padding:.05em .4em .05em 1.85em;font:.82em/1.3 var(--num);letter-spacing:.08em;color:#17120a;text-shadow:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 14'%3E%3Cpath d='M1 13V2l5 4 4-5 4 5 5-4v11Z' fill='%2317120a'/%3E%3C/svg%3E") .35em 50%/1.25em no-repeat,linear-gradient(#ffe29a,#ffb22e)}
+  & .tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:0 0 .8em}
+  & .tally>div{display:flex;flex-direction:column;align-items:center;gap:.25em;min-width:0;padding:.45em .2em;background:#ffffff0c;border-top:2px solid var(--gold);text-align:center}
+  & .tally small{font:.82em/1 var(--num);letter-spacing:.08em;text-transform:uppercase;color:#aebbbf}
+  & .tally div b{font:1.75em/1 var(--num);color:white;font-variant-numeric:tabular-nums}
+  & .tally i{font-style:normal;font-size:.74em;line-height:1;color:var(--pale)}
+  & .tally ul{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:.35em;margin:.4em 0 0;padding:0;list-style:none}
+  & .tally li{display:flex;align-items:center;gap:.4em;padding:.25em .6em;font:.9em/1.1 var(--num);letter-spacing:.06em;white-space:nowrap;color:var(--tone);border:1px solid color-mix(in srgb,var(--tone) 55%,transparent);background:color-mix(in srgb,var(--tone) 12%,transparent)}
+  & .tally li svg{width:1.35em;height:1.35em}
+  & .tally li span{color:white}
   /* The ranked run keeps the shell's score bar and on-screen controls. */
   &[data-ranked]{
     & .match,& .net{display:none}
@@ -1125,6 +1215,10 @@ const css = `
     & .results header{padding-bottom:.3em}
     & .results header svg{width:150px}
     & .row{padding:.16em .5em;margin-top:1px}
+    & .tally{margin-bottom:.4em}
+    & .tally>div{padding:.2em;gap:.1em}
+    & .tally div b{font-size:1.25em}
+    & .tally i{display:none}
     &.coarse .arsenal{font-size:9px}
   }
   @media (prefers-reduced-motion:reduce){& *{animation:none!important}}
