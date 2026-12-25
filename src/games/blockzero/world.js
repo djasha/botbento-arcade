@@ -1549,6 +1549,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     textureQuality(renderer,props);
     releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true);
     if (manifest.id === "testsite") fixtures(props);
+    if (sun.castShadow) sun.shadow.needsUpdate=true;
   });
   if (!batched) {
     stream(art?.vista, ([vista,facades]) => {
@@ -1570,7 +1571,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         // detailLighting hides the original sun when the cascades take over.
         dressing.push(instanceDressing(group,source,manifest,models,tier==="high" || tier==="ultra",!sun.visible,
           ["neorebirth","citadelruins","froststation","canyonoutpost","coastalmeridian","spiredistrict"].includes(manifest.id) && renderer.extensions?.has("WEBGL_multi_draw")));
-        if (sun.visible && sun.castShadow) sun.shadow.needsUpdate=true;
+        if (sun.castShadow) sun.shadow.needsUpdate=true;
       });
     }
   }

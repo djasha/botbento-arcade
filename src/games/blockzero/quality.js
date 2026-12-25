@@ -5,12 +5,23 @@ import { CSM } from "three/addons/csm/CSM.js";
 import { MeshBVH } from "three-mesh-bvh";
 import { N8AOPostPass } from "n8ao";
 
+// The map owns its frozen casters. Anything else (including a flying
+// grenade or a skinned operator) may change without moving the camera.
+function dynamicCaster(node, map) {
+  if (!node.visible || node === map) return false;
+  if (node.castShadow && !node.isLight) return true;
+  const list = node.children;
+  for (let i = 0; i < list.length; i++) if (dynamicCaster(list[i], map)) return true;
+  return false;
+}
+
 export function detailLighting(scene, camera, map, ultra) {
   const proxy=map.group.getObjectByName("shadow");
   const bvh=proxy && new MeshBVH(proxy.geometry,{indirect:true});
   const ray=new THREE.Ray(), mark={};
   const light=map.sun, originals=new Map();
-  let csm, previousFov, previousAspect;
+  const view=new THREE.Matrix4(), projection=new THREE.Matrix4(), direction=new THREE.Vector3();
+  let csm, layers, hadCasters=true;
   // CSM installs chunks globally. Limit those changes to the lifetime of this
   // stage and keep the custom skin and baked-light callbacks on all materials.
   const {lights_fragment_begin,lights_pars_begin}=THREE.ShaderChunk;
@@ -22,6 +33,7 @@ export function detailLighting(scene, camera, map, ultra) {
     for (const sun of csm.lights) {
       sun.color.copy(light.color);
       sun.shadow.normalBias=.017;
+      sun.shadow.autoUpdate=false;
     }
     scene.traverse(o=>{
       const m=o.material;
@@ -38,10 +50,23 @@ export function detailLighting(scene, camera, map, ultra) {
     cascades: !!csm,
     update() {
       if(!csm) return;
-      if(previousAspect!==camera.aspect || previousFov!==camera.fov) {
-        previousAspect=camera.aspect; previousFov=camera.fov; csm.updateFrustums();
+      const lens=!projection.equals(camera.projectionMatrix);
+      const moved=lens || !view.equals(camera.matrixWorld) || !direction.equals(csm.lightDirection);
+      if(moved) {
+        if(lens) { projection.copy(camera.projectionMatrix); csm.updateFrustums(); }
+        view.copy(camera.matrixWorld);
+        direction.copy(csm.lightDirection);
+        csm.update();
       }
-      csm.update();
+      // A moving camera already requires a redraw. Only search for moving
+      // casters in a stationary view, then clear their last imprint once.
+      const active=moved || dynamicCaster(scene,map.group);
+      if(active || hadCasters || light.shadow.needsUpdate || layers!==camera.layers.mask) {
+        for(let i=0;i<csm.lights.length;i++) csm.lights[i].shadow.needsUpdate=true;
+        light.shadow.needsUpdate=false;
+      }
+      layers=camera.layers.mask;
+      hadCasters=active;
     },
     surface(r) {
       if(!bvh) return r;
@@ -61,24 +86,46 @@ export function detailLighting(scene, camera, map, ultra) {
       for(const [m,patch] of originals) { m.onBeforeCompile=patch; m.needsUpdate=true; }
       Object.assign(THREE.ShaderChunk,{lights_fragment_begin,lights_pars_begin});
       light.visible=true;
+      light.shadow.needsUpdate=true;
     },
   };
 }
 
 // N8AO consumes linear HDR colour and world depth before the first-person layer.
 // Its output goes straight to the existing bloom and grading chain.
-export function ambientOcclusion(scene,camera) {
+export function ambientOcclusion(scene,camera,target) {
   const depthTexture=new THREE.DepthTexture(4,4);
   const source=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture,samples:0});
   const ao=new N8AOPostPass(scene,camera,4,4);
+  // Select the same no-mip shader now that N8AO would select on first use.
+  ao.depthMipsSupported=false;
   ao.setQualityMode("Low");
   Object.assign(ao.configuration,{halfRes:true,aoRadius:.58,distanceFalloff:.47,intensity:1.55,gammaCorrection:false,
     transparencyAware:false,depthMips:false,denoiseIterations:1});
   ao.setDepthTexture(depthTexture);
+  // N8AO 2.1.2 composites into a private HDR buffer and then performs a
+  // 1:1 texture copy. Our input and destination are already distinct. Write
+  // the full-screen composite straight to the post target, retaining depth
+  // for the subsequent hand pass and avoiding another full-size allocation.
+  ao.outputTargetInternal.dispose();
+  ao.outputTargetInternal=target;
+  ao.copyQuad.render=()=>{};
   return {
     source,
+    materials:[ao.depthDownsampleQuad.material,ao.effectShaderQuad.material,
+      ao.standardDenoiseMaterial,ao.standardCompositerMaterial],
     resize(w,h) { source.setSize(w,h); ao.setSize(w,h); },
-    render(renderer,output) { ao.render(renderer,source,output); renderer.setRenderTarget(output); },
-    dispose() { ao.dispose(); source.dispose(); },
+    render(renderer) { ao.render(renderer,source,target); },
+    dispose() {
+      // Pass.dispose only finds direct properties, not nested quad materials.
+      // Detach the borrowed output and the depth texture owned by source.
+      ao.outputTargetInternal=null;
+      ao.depthTexture=null;
+      ao.depthDownsampleQuad.dispose();
+      ao.effectShaderQuad.material.dispose();
+      ao.copyQuad.material.dispose();
+      ao.dispose();
+      source.dispose();
+    },
   };
 }

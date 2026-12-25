@@ -25,8 +25,8 @@ const curve = /* glsl */`
   // Fitted filmic curve with a neutral shoulder that keeps coral and teal saturated.
   vec3 film(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.51+.03), b=x*(x*2.43+.59)+.14; return clamp(a/b,0.,1.); }`;
 
-// The four corners of the grade look at the sun's place in the picture, so one
-// frame pays 36 texture reads to learn how much of the disc a building hides.
+// Each vertex samples the same nine points on the disc. The full-screen
+// triangle pays 27 reads per frame, independent of the size of the halo.
 const sunQuad = /* glsl */`uniform sampler2D t;uniform vec4 uSunScreen;uniform float uAspect;varying vec2 vUv;varying float vSun;
   void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);vSun=0.;
     if(uSunScreen.w>0.){
@@ -128,10 +128,16 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
       float grainWeight=.011*(1.+.6*(1.-smoothstep(.04,.35,l)));
       gl_FragColor=vec4(pow(max(c,0.),vec3(1./2.2))+grainSeed*(grainWeight+1./170.),1.);
     }`, u, { vertexShader: sunQuad });
-  const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
+  // A single triangle avoids the diagonal seam. Match the normal-free
+  // geometry of SMAA and AO so the preparatory compile uses their exact keys.
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0], 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0,0, 2,0, 0,2], 2));
+  const tri = new THREE.Mesh(geometry, grade), flat = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); tri.frustumCulled = false; flat.add(tri);
   for (const o of [flat, tri, eye]) { o.updateMatrixWorld(true); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; }
   const pass = (material, to) => { tri.material = material; renderer.setRenderTarget(to); renderer.render(flat, eye); };
-  const ao = lighting?.ambientOcclusion(scenes.world,camera);
+  const ao = lighting?.ambientOcclusion(scenes.world,camera,target);
+  const flash = scenes.world.getObjectByName?.("Muzzle flash");
   let smaa, resolved;
   let css = 0, tall = 0;
   /** Holds exactly `count` half-size steps: missing ones are made, spare ones are freed. */
@@ -165,6 +171,83 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
       smaa.dispose(); resolved.dispose(); smaa = resolved = null;
     }
   }
+  // The first thrown grenade introduces an instanced depth program. Its
+  // colour material is already in the theatre warm-up. Queue its shadow key
+  // against the same lights, without fog as in Three's PCF pass.
+  let projectileDepth;
+  function prepareDepth() {
+    const projectile = flash?.parent?.children.find(o => o.castShadow && o.isInstancedMesh);
+    if (!projectile || !renderer.shadowMap.enabled) return;
+    const material = projectile.material, visible = flash.visible, fog = scenes.world.fog;
+    projectileDepth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
+    try {
+      projectile.material = projectileDepth;
+      flash.visible = true;
+      scenes.world.fog = null;
+      renderer.compile(projectile, camera, scenes.world);
+    } finally {
+      projectile.material = material;
+      flash.visible = visible;
+      scenes.world.fog = fog;
+    }
+  }
+  // The theatre queues world and hand programs during loading. Queue the
+  // fullscreen passes first so its parallel compile also covers their links.
+  // Three keys the output colour space by the bound render target.
+  function prepare() {
+    if (!scenes.handsCamera || !renderer.extensions?.has("KHR_parallel_shader_compile")) return;
+    const previous = renderer.getRenderTarget(), materials = [];
+    if (ao) materials.push(...ao.materials);
+    if (chain.length) materials.push(down, up);
+    if (smaa) materials.push(smaa._materialEdges, smaa._materialWeights, smaa._materialBlend);
+    try {
+      if (materials.length) {
+        tri.material = materials;
+        renderer.setRenderTarget(target);
+        renderer.compile(flat, eye);
+        prepareDepth();
+      }
+      tri.material = grade;
+      renderer.setRenderTarget(null);
+      renderer.compile(flat, eye);
+    } finally {
+      tri.material = grade;
+      renderer.setRenderTarget(previous);
+    }
+  }
+  // Three defers uniform and attribute discovery until the first bind, even
+  // for linked programs. Reflect hidden rain and weapon effects while the
+  // loading card is up. Never query an unfinished link or hold up a draw.
+  let warming = false, pending = 0;
+  function warmEffects() {
+    if (!flash || !renderer.properties || typeof requestAnimationFrame !== "function") return;
+    const jobs = new Set();
+    function collect(mesh) {
+      const programs = mesh?.material && renderer.properties.get(mesh.material).programs;
+      if (programs) for (const program of programs.values()) jobs.add(program);
+    }
+    collect(scenes.world.getObjectByName("City rain"));
+    flash.parent?.traverse(collect);
+    function slice() {
+      const limit = performance.now() + 4;
+      for (const program of jobs) {
+        if (!program.program) jobs.delete(program);
+        else if (program.isReady()) {
+          program.getUniforms();
+          jobs.delete(program);
+        }
+        if (performance.now() >= limit) break;
+      }
+      pending = jobs.size ? requestAnimationFrame(slice) : 0;
+    }
+    if (jobs.size) pending = requestAnimationFrame(slice);
+  }
+  function setWarming(value) {
+    if (pending) cancelAnimationFrame(pending);
+    pending = 0;
+    warming = value;
+    if (value) warmEffects();
+  }
   const size = new THREE.Vector2(), view = new THREE.Vector4();
   // Canvas and buffer sizes are read here only. Reading them while drawing makes the browser lay out the page again.
   function resize(width, height) {
@@ -196,15 +279,20 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
     at.x = at.y = at.z = at.w = 0;
   }
   function draw() {
-    if (draw.warming) return;
+    if (warming) return;
     if (previewFence) {
       if (draw.overlay?.soft && gl.clientWaitSync(previewFence, 0, 0) === gl.TIMEOUT_EXPIRED) return;
       releasePreview();
     }
     renderer.info.reset(); renderer.autoClear = false;
     renderer.setRenderTarget(ao?.source ?? target); renderer.clear();
-    renderer.render(scenes.world, camera);
-    ao?.render(renderer,target);
+    // A hidden flash has zero power. Keep its light slot during submission so
+    // even late-arriving scenery uses the same program before and after a shot.
+    const idle = flash && !flash.visible && flash.intensity === 0;
+    if (idle) flash.visible = true;
+    try { renderer.render(scenes.world, camera); }
+    finally { if (idle) flash.visible = false; }
+    ao?.render(renderer);
     if (scenes.hands.visible) {
       const shadows = renderer.shadowMap, auto = shadows.autoUpdate, pending = shadows.needsUpdate;
       shadows.autoUpdate = shadows.needsUpdate = false;
@@ -236,14 +324,14 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
     pass(grade, null);
     if (gl?.fenceSync && draw.overlay?.soft) previewFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
-  resize(); configure();
+  resize(); configure(); prepare();
   // Canvas size in CSS pixels as of the last resize, and the bloom steps held right now.
-  Object.defineProperties(draw, { width: { get: () => css }, height: { get: () => tall }, levels: { get: () => chain.length } });
+  Object.defineProperties(draw, { warming: { get: () => warming, set: setWarming }, width: { get: () => css }, height: { get: () => tall }, levels: { get: () => chain.length } });
   return Object.assign(draw, { uniforms: u, target, resize, configure, overlay: null,
     minFrameTime: 1/120,
     pixelRatio(scale,share) {
       const cap = dprCaps[settings.graphics] ?? dprCaps.auto;
       return scale * share * Math.min(window.devicePixelRatio || 1,cap);
     },
-    dispose() { releasePreview(); smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { setWarming(false); projectileDepth?.dispose(); releasePreview(); smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }
