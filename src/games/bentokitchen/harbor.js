@@ -1,14 +1,18 @@
 import * as T from "three";
+import { GATE } from "./islets.js";
 
 // Draw the sea after the opaque dock, so only exposed water shades pixels.
 // The two outer reflections follow the shoreline as the bistro expands.
-export function harbor(parent, dusk) {
+// `mood.glow` turns the bay to lantern light, from 0 to 1.
+export function harbor(parent, dusk, mood) {
+  const tones = [dusk ? 0x275083 : 0x078fa4, dusk ? 0x61aacf : 0x35d6c3].map((c) => new T.Color(c)),
+    night = [0x2b3f86, 0x9a86cf].map((c) => new T.Color(c));
   const time = { value: 0 }, shore = { value: new T.Vector2(6.3, 6.3) };
   const material = new T.ShaderMaterial({
     uniforms: {
       time, shore,
-      deep: { value: new T.Color(dusk ? 0x275083 : 0x078fa4) },
-      shallow: { value: new T.Color(dusk ? 0x61aacf : 0x35d6c3) },
+      deep: { value: tones[0].clone() },
+      shallow: { value: tones[1].clone() },
     },
     vertexShader: `
       varying vec2 p;
@@ -37,6 +41,10 @@ export function harbor(parent, dusk) {
         float dist = min(dot(d*d, vec2(2.8,.5)), dot(f*f, vec2(2.,1.)));
         float glow = max(0., 1. - dist);
         water = mix(water, vec3(1.,.53,.12), glow * glow * (.24 + .56 * smoothstep(.18,.97,ripple)));
+        // Low sun glitters on the shallows around the gate.
+        vec2 s = vec2(x + ${-GATE[0]}, z + ${-GATE[1] - 0.7});
+        float sun = max(0., 1. - dot(s*s, vec2(.09,.16)));
+        water += vec3(1.,.74,.4) * sun * (.13 + .62 * smoothstep(.45,1.,ripple * (.55 + .45 * crest)));
         gl_FragColor = vec4(water, 1.);
         #include <colorspace_fragment>
       }`,
@@ -47,6 +55,8 @@ export function harbor(parent, dusk) {
   parent.add(sea);
   return (t, state) => {
     time.value = t;
+    material.uniforms.deep.value.lerpColors(tones[0], night[0], mood.glow);
+    material.uniforms.shallow.value.lerpColors(tones[1], night[1], mood.glow);
     const tier = state.camp?.tier ?? 1;
     shore.value.set(tier >= 2 ? 10.3 : 6.3, tier >= 3 ? 10.3 : 6.3);
   };

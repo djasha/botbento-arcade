@@ -379,6 +379,38 @@ const draw = {
     for (const x of [-7, 0, 7]) stroke(c, "#ff7049", 2.2, (k) => (k.moveTo(x, -7), k.lineTo(x, -3)));
   },
   brewer: (c) => draw.brew(c),
+  // The four daily events.
+  lantern(c) {
+    stroke(c, ink, 2.4, (k) => (k.moveTo(0, -15), k.lineTo(0, -11)));
+    shape(c, "#ff7a3a", oval(0, 0, 11, 10));
+    for (const w of [4, 8]) stroke(c, "#c93a22", 1.6, oval(0, 0, w, 10));
+    shape(c, gold, pill(-6, -12, 12, 4, 1.5), 1.8);
+    shape(c, gold, pill(-6, 8, 12, 4, 1.5), 1.8);
+    shape(c, "#fff0b0", oval(0, 0, 3.4, 4.4), 0);
+  },
+  bloom(c) {
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.047;
+      shape(c, "#ffd23f", oval(7.6 * Math.sin(a), 7.6 * Math.cos(a), 4.4, 5.4, -a));
+    }
+    shape(c, "#ff9b3d", oval(0, 0, 5.4, 5.4));
+    for (const [x, y] of [[-13, -12], [13, -11], [13, 12]]) shape(c, "#fff0a8", oval(x, y, 1.7, 1.7), 0);
+  },
+  rush(c) {
+    for (const [y, x] of [[-7, -15], [0, -12], [7, -15]]) stroke(c, gold, 2.6, (k) => (k.moveTo(x, y), k.lineTo(x + 7, y)));
+    shape(c, cream, (k) => (k.moveTo(-5, -2), k.lineTo(13, -2), k.quadraticCurveTo(12, 11, 7, 11), k.lineTo(1, 11), k.quadraticCurveTo(-4, 11, -5, -2)));
+    shape(c, "#d8402f", pill(-6, -4, 20, 4, 2), 1.8);
+    for (const x of [1, 7]) stroke(c, "#ff7049", 2.4, (k) => (k.moveTo(x, -7), k.quadraticCurveTo(x + 3, -10, x, -14)));
+  },
+  critic(c) {
+    shape(c, cream, oval(0, 5, 9.4, 9.4));
+    shape(c, "#ffc21f", (k) => (k.moveTo(-14, -2), k.bezierCurveTo(-15, -14, 12, -17, 14, -4), k.quadraticCurveTo(0, -7, -14, -2)));
+    stroke(c, cream, 2.4, (k) => (k.moveTo(8, -9), k.quadraticCurveTo(12, -13, 11, -15)));
+    shape(c, ink, oval(-3.6, 5, 1.5, 2), 0);
+    stroke(c, "#d99a1c", 2, oval(4, 5, 3.8, 3.8));
+    shape(c, ink, oval(4, 5, 1.5, 2), 0);
+    stroke(c, ink, 1.8, (k) => k.arc(0, 8.4, 2.6, 0.4, 2.7));
+  },
   pass(c) {
     shape(c, gold, (k) => {
       k.moveTo(-12, 7);

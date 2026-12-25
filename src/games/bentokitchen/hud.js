@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { guides, label, nearest, prep, recipes, ready } from "./sim.js";
 import { base, bins, DAY, goal, isFresh, steps, thirsty, zone } from "./bistro.js";
-import { crops, herbs } from "./campaign.js";
+import { crops, dailies, feverRate, herbs, visiting } from "./campaign.js";
 import { plated } from "./assets.js";
 import { icon } from "./icons.js";
 
@@ -145,6 +145,11 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     ctx.fill();
     icon(ctx, plated(o.dish), x + 58, y + 33, 37);
     if (o.fresh) icon(ctx, "star", x + 76, y + 15, 15);
+    // Today's visiting critic holds this one.
+    if (grand && visiting(state, o.id)) {
+      rect(x + 65, y + 38, 24, 24, 12, "#fff7df");
+      icon(ctx, "critic", x + 77, y + 50, 21);
+    }
     const left = x + 87,
       right = x + width - 9;
     text(dish.name, left, y + 16.5, 15, ink, "left", right - left - (cozy ? 0 : 42));
@@ -212,6 +217,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     mark(state.fever > 0);
     mark(state.fever >> 3, true);
     mark(state.chain >> 3, true);
+    mark(state.daily);
     if (!grand) mark(Math.ceil((state.total - state.frame) / 60));
     else {
       mark(state.stations);
@@ -336,14 +342,15 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const small = w < 890,
       top = shell ? Math.max(bar * w / css, 65) : 17;
-    const width = Math.min(312, (w - 38) / 2);
+    const width = Math.min(312, (w - 38) / 2),
+      event = dailies[state.daily];
     if (dirty || !shell || small) {
       ctx.clearRect(0, 0, w, h);
       occupied = 0;
       // Keep score bursts and chef tags below the customer walkway too.
       const walkway = project(0, 1.05, -3.04).y;
       reserve(w / 2, 0, w / 2, Math.max(top + TICKET + 6, walkway));
-      if (small) reserve(w / 2, top + TICKET + 37, 80, 39);
+      if (small) reserve(w / 2, top + TICKET + (event ? 54 : 37), event ? 114 : 80, event ? 56 : 39);
       labels(cpu, top, small);
       fixed = occupied;
     } else {
@@ -355,7 +362,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       stars = grand && !cozy ? state.today.coins : state.score;
     const goals = state.goals;
     const next = cozy ? "★ in " + (6 - (state.today.served % 6)) + " dishes" : state.stars < 3 ? "Next ★ " + (goals[state.stars] - stars).toLocaleString("en-US") : "All stars!";
-    const bonus = f ? (state.level === 2 ? "Festival Rush" : "Fever") + (grand ? " ×1.5" : " ×2") : state.combo % 3 ? 3 - (state.combo % 3) + " more to fever" : state.combo ? state.combo + " combo!" : next;
+    const bonus = f ? (state.level === 2 ? "Festival Rush" : "Fever") + (grand ? " ×" + feverRate(state) : " ×2") : state.combo % 3 ? 3 - (state.combo % 3) + " more to fever" : state.combo ? state.combo + " combo!" : next;
     const cx = small ? w / 2 : w / 2 + width + 91,
       cy = small ? top + TICKET + 34 : top + 32;
     rect(cx - 78, cy - 28, 156, TICKET - 4, 16, "#1d172acc");
@@ -368,6 +375,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     } else for (let i = 0; i < 3; i++) icon(ctx, "star", cx + (i - 1) * 28, cy + 9, 26, stars >= goals[i] ? 1 : 0.24);
     rect(cx - 62, cy + 27, 124, 5, 3, f ? "#d29424" : "#5b4a72");
     rect(cx - 62, cy + 27, 124 * (f ? f / state.feverLimit : state.chain / state.chainLimit), 5, 3, f ? coral : mint);
+    if (event) occasion(event, small ? w / 2 : w / 2 - width - 94, small ? cy + 53 : top + (shell ? 32 : 98), small);
     // The arcade already shows the score.
     if (!small && !shell) {
       const left = w / 2 - width - 94;
@@ -379,6 +387,20 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const left = grand ? (cozy ? 0 : Math.ceil((DAY - state.dayTick) / 60)) : Math.ceil((state.total - state.frame) / 60);
       tag(Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + "   ·   " + state.served + " served", w / 2, h - 33, ink, paper);
     }
+  }
+  /** Today's event: a paper tag on wide screens, one slim line on small ones. */
+  function occasion({ name, tag }, cx, cy, small) {
+    if (small) {
+      rect(cx - 112, cy - 11, 224, 30, 15, "#1d172acc");
+      rect(cx - 112, cy - 13, 224, 30, 15, "#312643");
+      icon(ctx, state.daily, cx - 93, cy + 2, 24);
+      return text(tag, cx + 12, cy + 2.5, 16, "#ffe9b8", "center", 184);
+    }
+    rect(cx - 96, cy - 22, 176, 50, 16, "#1d172acc");
+    rect(cx - 96, cy - 25, 176, 50, 16, "#312643");
+    icon(ctx, state.daily, cx - 74, cy, 32);
+    text(name, cx - 53, cy - 9, 13, yellow, "left", 126);
+    text(tag, cx - 53, cy + 9, 12.5, paper, "left", 126);
   }
   // Accent colors come from the player, so pick readable text for each one.
   const shades = new Map();
@@ -461,11 +483,14 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const x = e.vip ? 2.2 : e.x;
       pop(x, e.z + 2.7, "+" + e.points + (grand ? " coins" : ""), yellow, 24);
       if (e.fresh) pop(x, e.z + 1.8, "Garden Fresh +50%", "#b8f07a", 18);
+      if (e.critic) pop(x, e.z + 0.9, "Grand Critic +50%", "#ffc4e4", 21);
+      if (e.chained) pop(x, e.z + 0.9, "Rush chain +25%", "#ffc08a", 18);
     } else if (e.kind === "harvest") pop(e.x, e.z, crops[e.crop].name + "!", "#b8f07a", 23);
     else if (e.kind === "wait") pop(e.x, e.z, "Almost ready…", "#ffe9b8", 18);
     else if (e.kind === "star" && cozy) pop(0, -0.4, "★ Star earned", yellow, 30);
     else if (e.kind === "star") pop(0, -0.4, "★ " + e.stars + " of 3", yellow, 32);
-    else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : grand ? "Fever ×1.5" : "Fever ×2", coral, 34);
+    else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : grand ? "Fever ×" + feverRate(state) : "Fever ×2", coral, 34);
+    else if (e.kind === "open" && dailies[state.daily]) pop(0, -0.4, dailies[state.daily].name + "!", yellow, 30);
     else if (e.kind === "tip" && e.points) pop(Math.sign(e.x) * 3, e.z + 3.1, "+" + e.points + " Dine-In Delight", yellow, 20);
     else if (e.kind === "loved") pop(e.x > 4 ? 2.2 : e.x, e.z + 3.35, grand ? "★ Favorite dish! +20%" : "★ Favorite dish!", "#ffb5d2", 18);
     else if (e.kind === "five" && e.pass) pop(e.x, e.z - 0.5, "High five!", "#8ff0d2", 23);

@@ -2,6 +2,7 @@ import * as T from "three";
 import { group, ball, box, hoop, disc, line, fuse, plated, wine, gold, cream, teal, red } from "./assets.js";
 import { movingParts, capacity } from "./batch.js";
 import { customerSigns } from "./signs.js";
+import { SHELL, perks } from "./campaign.js";
 import { cast, claim, craves, golden, mealAt, nooks, patron, stool, stop, tidy, tipAt, RISE, SETTLE, STOOL, STROLL, TABLE, THANK } from "./dining.js";
 
 const clamp = x => Math.min(1, Math.max(0, x));
@@ -55,7 +56,7 @@ export function customerLine(state) {
     g.name = patron(state, i, o.id, o.dish);
     g.loved = craves(g.name, o.dish);
     g.born = born;
-    g.arrival = born + (g.vip ? 83 : 94) + i * 16 + (born ? 47 : 0);
+    g.arrival = born + Math.round(((g.vip ? 83 : 94) + i * 16 + (born ? 47 : 0)) * (perks(state).walk ?? 1));
     g.served = g.settled = false;
     bells[i].x = g.vip ? 7.4 : i ? 1 : -1;
   }
@@ -404,6 +405,14 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
     clap.z = z;
     clap.born = time;
   }
+  // So do the three shells a critic sets off over the kitchen.
+  const shells = [[-3.2, 2.3], [3.2, 2.6], [0, 3.1]].map(([dx, y]) => ({ dx, y, x: 0, born: -9 }));
+  function salute(x, time) {
+    shells.forEach((s, i) => {
+      s.x = x * 0.4 + s.dx;
+      s.born = time + 0.2 + i * SHELL;
+    });
+  }
   function draw(alpha, idle, time) {
     const guests = line.sample(alpha, idle, time, reduced);
     shadows.count = 2;
@@ -490,12 +499,17 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
     }
     const burst = (time - clap.born) / 0.95;
     if (!idle && burst > 0.02 && burst < 1) signs.clap(clap.x, clap.z, burst);
+    if (!idle) for (const s of shells) {
+      const u = (time - s.born) / 1.15;
+      if (u > -0.17 && u < 1) signs.firework(s.x, s.y, -0.9, u);
+    }
     batch.update();
     signs.end();
   }
   function reset() {
     clap.born = -9;
+    for (const s of shells) s.born = -9;
     line.reset();
   }
-  return { draw, cheer, step: line.step, reset };
+  return { draw, cheer, salute, step: line.step, reset };
 }

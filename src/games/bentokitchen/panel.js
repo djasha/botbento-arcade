@@ -1,5 +1,6 @@
 import { padBadge, padCount, padFamily, readPad } from "../../gamepad.js";
-import { lookNames, machines, offer, recipes, shelves, wings } from "./campaign.js";
+import { css as bookCss, createBook } from "./book.js";
+import { dailies, dailyOf, lookNames, machines, offer, recipes, shelves, wings } from "./campaign.js";
 import { path } from "./hud.js";
 import { plated } from "./assets.js";
 import { icon, portrait } from "./icons.js";
@@ -40,6 +41,11 @@ const css = `
 .bk .bk-card h3{margin:0 0 3px;font-size:19px;line-height:1.15;font-weight:780;letter-spacing:-.02em}
 .bk .bk-card p{margin:0;font-size:15px;line-height:1.35;font-weight:560}
 .bk .bk-card small{display:flex;gap:5px;align-items:center;margin-top:7px;font-size:12px;font-weight:700;color:#8a6a3c}
+.bk .bk-event{display:flex;align-items:center;gap:9px;margin-top:9px;padding:6px 12px 6px 8px;border-radius:15px;background:#ffe6a6}
+.bk .bk-card .bk-event canvas{background:none;border-radius:0}
+.bk .bk-event strong{display:block;font-size:14px;line-height:1.2;font-weight:780}
+.bk .bk-event span{display:block;font-size:12.5px;line-height:1.25;font-weight:620;color:#6b4a1c}
+.bk .bk-next{display:inline-flex;align-items:center;gap:5px;margin-left:6px;padding:2px 10px 2px 5px;border-radius:13px;background:#ffe6a6;white-space:nowrap}
 .bk .bk-shop{position:absolute;inset:0;background:#1d172a99;pointer-events:auto;display:flex;align-items:center;justify-content:center;padding:calc(var(--top) + 54px) 12px 12px;box-sizing:border-box;animation:bk-in .2s}
 .bk .bk-sheet{width:min(960px,100%);max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:clamp(5px,1.1vh,10px);padding:clamp(9px,1.9vh,18px) clamp(10px,2vw,22px);border-radius:28px;background:#fff7df;box-shadow:0 6px 0 #c9a56b,0 24px 70px #1d172a99;overflow:auto;scrollbar-width:none}
 .bk .bk-list{display:flex;flex-direction:column;gap:inherit}
@@ -115,6 +121,7 @@ const css = `
 .bk .bk-foot .bk-say{min-height:0;font-size:12px}
 .bk .bk-ready{top:var(--top);gap:6px}
 .bk .bk-card{bottom:12px;padding:9px 14px 9px 9px!important}
+.bk .bk-event{margin-top:5px;padding-block:3px}
 .bk .bk-strip{bottom:max(env(safe-area-inset-bottom),6px)}
 .bk .bk-tips{gap:2px;padding:4px 10px;font-size:11px}
 .bk .bk-tips kbd{height:17px}
@@ -139,7 +146,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     return node;
   };
   const root = el("div", "bk");
-  el("style", "", root).textContent = css;
+  el("style", "", root).textContent = css + bookCss;
   players.forEach((p, i) => root.style.setProperty("--p" + i, p.accent));
   const life = new AbortController(),
     { signal } = life;
@@ -219,6 +226,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
   const tips = el("div", "bk-tips", strip),
     toggle = tap(el("button", "bk-round", strip, "?"), () => guide(!save.guide));
   toggle.setAttribute("aria-label", "Show or hide the controls");
+  const cookbook = createBook({ stage, root, strip, before: toggle, el, tap, pic, state, online, live, signal });
   function guide(on) {
     save.guide = on;
     code = "";
@@ -261,6 +269,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     fresh = false;
     const on = save.guide,
       seats = local ? [seat(0), seat(1)] : [seat(0)];
+    cookbook.sense(device, (seats[0][3] || seats[1]?.[3]) ?? "");
     const next = [on, hint, seats.join(), device].join("|");
     if (next === code) return;
     code = next;
@@ -292,6 +301,15 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     const body = el("div", "", card);
     el("h3", "", body, told.title);
     el("p", "", body, told.text);
+    // What makes today different, right under the morning's words.
+    const event = dailies[state.daily];
+    if (event) {
+      const row = el("div", "bk-event", body);
+      pic(row, state.daily, 34);
+      const words = el("div", "", row);
+      el("strong", "", words, event.name);
+      el("span", "", words, event.line);
+    }
     const go = el("small", "", body);
     const [, action, , family] = seat(0);
     key(go, action, family);
@@ -341,6 +359,12 @@ export function createPanel(view, { state, players, you, online, local, live, gu
       key(say, move, family), say.append("Browse");
       key(say, action, family), say.append("Buy");
       key(say, alt, family), say.append(cozy ? "Close" : "Jump to start");
+      if (!cozy && !state.last) {
+        const event = dailyOf(state.camp.day),
+          note = el("span", "bk-next", say);
+        pic(note, event, 20);
+        note.append("Next: " + dailies[event].name);
+      }
       return;
     }
     if (id === "reset") return say.append(guest ? "Only the host can reset this bistro." : "Begin a brand new bistro. Asks once more first.");
@@ -474,6 +498,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
         market();
       }
       if (shift) controls(hint);
+      cookbook.draw();
       place();
     },
     /** Look at the controllers and the preferences again on the next frame. */

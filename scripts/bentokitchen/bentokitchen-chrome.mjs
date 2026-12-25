@@ -29,6 +29,11 @@ const scenes = {
   "story-day-1": { stageId: "story", campaign: {} },
   "story-terrace": { stageId: "story", campaign: terrace },
   "story-grand": { stageId: "story", campaign: grand, frames: 600 },
+  "story-critic": { stageId: "story", campaign: grand },
+  // Day 12 above is a critic's day. These are the other three daily events.
+  "story-lantern": { stageId: "story", campaign: { ...grand, day: 13 }, frames: 150 },
+  "story-bloom": { stageId: "story", campaign: { ...grand, day: 14 }, frames: 150 },
+  "story-rush": { stageId: "story", campaign: { ...grand, day: 11 }, frames: 150 },
   "cozy-grand": { stageId: "cozy", campaign: grand },
   "story-portrait": { stageId: "story", campaign: grand, size: [390, 844] },
   "story-landscape": { stageId: "story", campaign: grand, size: [844, 390] },
@@ -39,7 +44,7 @@ const scenes = {
 // HARDWARE=1 BENCH=1 CHROMIUM=$(which chromium) node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
 const bench = !!process.env.BENCH;
 const adaptive = bench && !!process.env.ADAPTIVE;
-const LIMIT = 26;
+const LIMIT = 25;
 const customers = !!process.env.CUSTOMERS;
 const online = !!process.env.ONLINE;
 const entry = `
@@ -234,6 +239,12 @@ window.customerFrame=(mark)=>{
     }
     if(!delivered)throw Error("No bot delivery");
     for(let i=0;i<11;i++)advance();
+  }else if(mark==="critic"){
+    // Day 12 brings a critic every third guest. Stop among their fireworks.
+    const paid=()=>game.inspect().events.some(e=>e.kind==="serve"&&e.critic);
+    do advance(); while(ticks<9000 && !paid());
+    if(!paid())throw Error("No critic was served");
+    for(let i=0;i<36;i++)advance();
   }else if(mark==="dine" || mark==="feast" || mark==="tip" || mark==="five"){
     // Bots keep cooking until a stool is taken, both are, or a meal is paid.
     const met=()=>mark==="dine"?watch.seated()>0:mark==="feast"?watch.seated()>1:watch.heard(mark);
@@ -263,6 +274,29 @@ window.shop=()=>{
   for(let j=0;j<60;j++){game.update(1/60,{},{});game.render(1/60,"play",1);}
   renderer.render(scene,camera);
   return game.inspect().phase;
+};
+// The recipe book presses the arcade's own Pause, so stand in for the shell.
+window.book=(open)=>{
+  if(!document.querySelector("#pause")){
+    for(const [id,mode] of [["pause","paused"],["resume","play"]]){
+      const b=document.createElement("button");
+      b.id=id;b.hidden=true;b.onclick=()=>{document.body.dataset.mode=mode;};
+      document.body.append(b);
+    }
+  }
+  const page=document.querySelector(".bk-cards"), before=game.inspect().frame;
+  if(open===!page.hidden)throw Error("The recipe book is in the wrong state");
+  window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyR",bubbles:true,cancelable:true}));
+  if(page.hidden===open)throw Error("R did not toggle the recipe book");
+  if(page.querySelectorAll(".bk-recipe").length!==10)throw Error("Missing recipe cards");
+  const paused=document.body.dataset.mode==="paused";
+  if(paused!==(open&&${!online}))throw Error("Wrong pause state for the recipe book");
+  if(game.inspect().frame!==before)throw Error("Reading moved the simulation");
+  if(open){
+    const box=page.querySelector(".bk-pages").getBoundingClientRect();
+    if(box.top<0||box.left<0||box.right>innerWidth+.5||box.bottom>innerHeight+.5)throw Error("The recipe book leaves the screen");
+  }
+  return {open,paused,known:page.querySelectorAll('[data-status="known"]').length,next:page.querySelectorAll('[data-status="next"]').length,fresh:page.querySelectorAll('[data-kind="fresh"]').length};
 };
 window.closeGame=()=>{game.dispose();renderer.dispose();};
 `;
@@ -361,8 +395,8 @@ try {
       await page.screenshot({ path: output + "/" + id + "-card.png" });
     }
     if (customers && !shop && !bench) {
-      const marks = ["walk", "order", "slide", "celebrate", "leave"];
-      if (id !== "bamboo-express" && id !== "story-day-1") marks.push("dine", "tip", "feast", "five");
+      const marks = id === "story-critic" ? ["critic"] : ["walk", "order", "slide", "celebrate", "leave"];
+      if (id !== "story-critic" && id !== "bamboo-express" && id !== "story-day-1") marks.push("dine", "tip", "feast", "five");
       if (id === "harbor-stall") marks.push("eager", "urgent", "missed");
       for (const mark of marks) {
         const report = await page.evaluate((m) => window.customerFrame(m), mark);
@@ -379,13 +413,19 @@ try {
         ? await page.evaluate(() => window.benchmark(180))
         : await page.evaluate((n) => window.play(n), Number(process.env.FRAMES ?? frames ?? 8));
       console.log(report);
-      if (bench && report.gpu.median >= 4.5) errors.push(id + ": GPU median exceeds budget");
+      if (bench && report.gpu.median >= 4.4) errors.push(id + ": GPU median exceeds budget");
       if (bench && report.triangles.peak >= 150000) errors.push(id + ": triangle budget exceeded");
       if (bench && report.frame.median < report.gpu.median / 2) errors.push(id + ": browser queued frames ahead of GPU");
       if (report.peak > LIMIT) errors.push(id + ": " + report.peak + " draw calls");
     }
     if (shop) await page.waitForTimeout(250);
     await page.screenshot({ path: output + "/" + id + "-play.png" });
+    if (process.env.SHELL_HUD && !shop && !bench) {
+      console.log(await page.evaluate(() => window.book(true)));
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: output + "/" + id + "-book.png" });
+      await page.evaluate(() => window.book(false));
+    }
   }
   await page.evaluate(() => window.closeGame());
   if (errors.length) throw Error(errors.join("\n"));

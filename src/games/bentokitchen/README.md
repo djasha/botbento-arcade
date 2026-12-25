@@ -50,6 +50,26 @@ Coins, stars, day, wings, machines, recipes, beds, crops and outfits belong to o
 - **Garden.** Action plants, waters and harvests. Alt at an empty bed changes the seed. A crop grows from seed to sprout, lush leaves and golden ripe, four times faster when watered. A harvest puts one herb in hand and two in the herb crate. Garden food keeps its star through every step and pays 50% more.
 - **Panel.** Two cursors, one per player. Move to browse, Action buys, Alt closes. Clicks and taps do the same through `keys.js`. Reset Campaign asks twice and only the host can choose it. Outfits survive.
 
+### Daily events
+
+Every Story day brings one of four events. The morning card announces it with its own jingle, and a small tag beside the tickets keeps it in view.
+
+| Event | Days | In the simulation | On the harbor |
+| --- | --- | --- | --- |
+| Grand Critic Visit | 4, 8, 12, … | Every third ticket is a critic who asks for the best dish on the menu and tips +50% | Three firework shells for each critic served |
+| Lantern Festival Night | 1, 5, 9, 13, 15, … | Fever pays 2× instead of 1.5× | The sky, sea and lamps ease into golden dusk |
+| Sunlit Garden Bloom | 2, 6, 10, … | Every crop grows twice as fast, on top of watering | Drifting golden pollen |
+| Harbor Lunch Rush | 3, 7, 11, … | Dishes that continue a chain pay +25%. Tickets are 10% shorter | Guests walk in in 0.55× the time |
+
+`dailyOf(day)` in `campaign.js` reads nothing but the day number, so a replay, a score check and both online seats agree without another recorded bit. Day 15 is always the lantern festival because the story says so. Cozy has calm days and Classic Rush has no events. A Story replay recorded before the events were added recomputes to a different score.
+
+### Recipe book
+
+The Recipes pill, `R` or View / Select on a controller opens all ten recipes with their steps, tools and base pay. Each card is marked as unlocked, next or locked, with the way to unlock it. The five herb and tea dishes carry the +50% Garden Fresh badge. `recipeCards(state)` in `book.js` is the data behind it and never writes to the state.
+
+- Alone or on a shared screen the book presses the arcade's own Pause. No tick is played or recorded until it closes.
+- Online it is a small drawer beside a running shift. It never pauses, sends or blocks anything, and it folds away when the day ends.
+
 ### How the save reaches the simulation
 
 The arcade records, relays and verifies button bytes and nothing else. So a Story or Cozy run opens in a `link` phase, and the page plays the saved campaign into player one's input as 36 four-bit symbols with a 12-bit checksum. That takes under a second. A replay, a score check, a spectator and an online partner then all rebuild the same bistro from the same bytes. A shared screen records nothing and loads its save directly.
@@ -66,8 +86,9 @@ The arcade records, relays and verifies button bytes and nothing else. So a Stor
 - Call `update(1/60, p1, p2)` in seat order. An absent second input runs the assistant. An explicit null first input supports takeover after disconnect. Neutral human input is an empty object. The HUD follows the renderer canvas and is removed on dispose.
 - Prices, story cards, gifts and the save codec are in `campaign.js`. Counters, cooking times, the garden and the bistro's sous-chef are in `bistro.js`. Both are free of three.js and the DOM, because the score check imports them.
 - Edit station coordinates, menus, star thresholds, timers and the difficulty table of the classic kitchens in `sim.js`. It also exposes `createSimulation({ seed, stageId, difficulty })`, `step(p1, p2)`, `inspect()`, `reset()` and `botPolicy(slot)`. No render timing or cosmetic progression enters simulation.
-- `wings.js` builds everything that can appear or change in the bistro as a skinned assembly. Its index buffer skips hidden upgrades and crops. `harbor.js` draws the water, steam and contact shadows, with simple counter shapes for the directional light. `panel.js` is the DOM on top: mode switch, status pill, story card, bistro panel and controls strip. It exists only inside the arcade's `.stage`.
-- Change shared props and the lantern tables in `props.js`, the cherry trees in `sakura.js`, the scene and lighting in `world.js`, joint poses in `chefs.js`, tickets in `hud.js` and food symbols in `icons.js`. `options.accent` tints the apron and toque trim of this device's own chef.
+- `wings.js` builds everything that can appear or change in the bistro as a skinned assembly. Its index buffer skips hidden upgrades and crops. `harbor.js` draws the water, steam and contact shadows, with simple counter shapes for the directional light. `panel.js` is the DOM on top: mode switch, status pill, story card, bistro panel and controls strip. `book.js` is the recipe book beside it. Both exist only inside the arcade's `.stage`.
+- The islets are vertex-painted and join the backdrop's single draw. `tide()` moves the buoys, the sail and the foam in the vertex shader from a `drift` attribute, and stands still with reduced motion.
+- Change shared props and the lantern tables in `props.js`, the cherry trees in `sakura.js`, the harbor islets, Torii gate, buoys and sailboat in `islets.js`, the scene and lighting in `world.js`, joint poses in `chefs.js`, tickets in `hud.js` and food symbols in `icons.js`. `options.accent` tints the apron and toque trim of this device's own chef.
 - Both top-level and options-based rumble callbacks are supported.
 
 ## Customers
@@ -95,7 +116,7 @@ Tips fill the till and the score but not the day's star goals, which still count
 
 **High fives.** Both chefs raise a palm when a fever starts, or when a pass is still in the catcher's hands as it lands. `highFives` in `chefs.js` watches events and never writes to the simulation.
 
-`customers.js` observes the ticket array and replacement events once per simulation step. It uses the day clock so opening the Cozy panel freezes the walk. The six reusable poses cover two active orders, two departures and two diners. The ready screen uses a separate idle pose. Customer state never enters the save, input stream, simulation RNG or replay. `batch.js` packs interchangeable parts for the diners and all moving food into two skins. `signs.js` draws the dish bubbles and celebration effects in one instanced draw.
+`customers.js` observes the ticket array and replacement events once per simulation step. It uses the day clock so opening the Cozy panel freezes the walk. The six reusable poses cover two active orders, two departures and two diners. The ready screen uses a separate idle pose. Customer state never enters the save, input stream, simulation RNG or replay. `batch.js` packs interchangeable parts for the diners and all moving food into two skins. `signs.js` draws the dish bubbles, celebration effects and critic fireworks in one instanced draw.
 
 ## Sound
 
@@ -116,7 +137,7 @@ node --test src/games/bentokitchen/bentokitchen.test.mjs test/coop-platform.test
 node scripts/bentokitchen/bentokitchen-chrome.mjs
 ```
 
-The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. A scene that needs more than 26 draw calls fails. Chromium is pinned to the Intel Vulkan and EGL drivers unless `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` say otherwise. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
+The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. `story-critic`, `story-lantern`, `story-bloom` and `story-rush` show the four daily events. With `SHELL_HUD=1` the run also opens the recipe book, checks that it pauses and closes, and captures it. A scene that needs more than 25 draw calls fails. Chromium is pinned to the Intel Vulkan and EGL drivers unless `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` say otherwise. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
 
 To capture the approach, order, handoff, celebration, departure, seated diners, tip and high five from real two-player bot inputs, run the following. It also checks the customer audio decodes and measures the projected bubble bounds against the ticket band. Add `ONLINE=1` for the second online seat with both inputs supplied locally.
 
@@ -130,7 +151,7 @@ For the Tier 3 Story benchmark, run the following with a Vulkan-capable Chromium
 BENCH=1 CHROMIUM="$(which chromium)" node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
 ```
 
-This measures 180 consecutive two-player draws after 90 warmup frames at 1280×720. It reports GPU timer queries, wall-clock frame intervals, JavaScript time before and after draw submission, triangles and calls including shadows. The run rejects software rendering, disjoint queries, WebGL errors, 150,000 or more triangles, a median GPU time of 4.5 ms or higher and more than 26 draws. Add `FULL=1` to start timing with both stools taken, the busiest view. Add `ADAPTIVE=1` to reserve the co-op rail, warm up for 600 frames and use the arcade resolution scaler with a 120 Hz target. The reported buffer is the median render size. Both modes leave the HUD at display resolution. This harness bundles the game and its HUD in isolation and does not load the rest of the arcade.
+This measures 180 consecutive two-player draws after 90 warmup frames at 1280×720. It reports GPU timer queries, wall-clock frame intervals, JavaScript time before and after draw submission, triangles and calls including shadows. The run rejects software rendering, disjoint queries, WebGL errors, 150,000 or more triangles, a median GPU time of 4.4 ms or higher and more than 25 draws. Add `FULL=1` to start timing with both stools taken, the busiest view. Add `ADAPTIVE=1` to reserve the co-op rail, warm up for 600 frames and use the arcade resolution scaler with a 120 Hz target. The reported buffer is the median render size. Both modes leave the HUD at display resolution. This harness bundles the game and its HUD in isolation and does not load the rest of the arcade.
 
 The committed assets are ready to use. To rebuild them, install Python 3 with Pillow and requests, Blender 5.3 and the glTF Transform CLI on PATH. Then run the following command.
 
