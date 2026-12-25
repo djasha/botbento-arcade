@@ -48,7 +48,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 .launch-menu{display:grid;gap:7px;justify-items:end}
 .launch-menu .launch-actions{justify-content:flex-end}
 .race-links{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:3px 7px;text-shadow:0 1px 5px #000}
-.race-links button{font-size:14px;font-weight:620;color:#fff;min-height:42px;padding:6px 9px;border-radius:22px;text-shadow:inherit}
+.race-links button{font-size:14px;font-weight:620;color:#fff;min-height:44px;padding:6px 9px;border-radius:22px;text-shadow:inherit}
 .race-links button:hover{background:#ffffff20}
 .save-note,#race-summary{margin-top:9px;color:#d8dbe2}
 #rivals{position:absolute;left:var(--left);top:calc(var(--top) + 76px);padding:9px 13px;border-radius:15px;color:#f7f9fc;white-space:pre-wrap;font-weight:610;font-variant-numeric:tabular-nums;font-size:13px;background:#0e1017bb;max-width:calc(100% - var(--left) - var(--right));pointer-events:none}
@@ -79,7 +79,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 @media(max-height:500px) and (orientation:landscape){
   .launch-menu{width:auto;justify-items:end;max-width:48%}
   .race-links{justify-content:flex-end}
-  .race-links button{font-size:12px;min-height:32px}
+  .race-links button{font-size:12px;min-height:44px}
   #rivals{top:calc(var(--top) + 56px)}
 }
 .launch h1{font-size:clamp(48px,5.3vw,95px);margin:6px 0}
@@ -131,11 +131,10 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 }
 @media(max-width:710px){
   .stage[data-mode=play] #full{display:none}
-  .stage[data-mode=play] .hudtop .round{width:40px;min-width:40px;height:40px;min-height:40px}
   .stage[data-mode=play] .hudtop{gap:5px;align-items:center}
   .stage[data-mode=play] .tools{gap:5px}
   #stats{position:static;transform:none;flex-grow:1;min-width:0;justify-content:space-evenly;padding:8px 0;border-radius:15px}
-  #stats :is(small,b){overflow:hidden;text-overflow:ellipsis}
+  #stats :is(small,b){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #stats>div{min-width:0;padding:0 8px;flex:1}
   #stats small{font-size:9px;letter-spacing:.02em}
   #stats b{font-size:15px;line-height:1.14}
@@ -152,27 +151,23 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .result .actions .text{padding-inline:9px}
 }
 @media(max-width:530px){
-  .stage[data-mode=play]:not([data-fighter]) #report-issue{position:absolute;left:0;top:calc(100% + 10px)}
-  .stage[data-mode=play]:not([data-fighter]) #fav-game{position:absolute;left:0;top:calc(100% + 55px)}
+  /* Favorite remains on launch, reporting is also in Pause. */
+  .stage[data-mode=play]:not([data-fighter]) :is(#report-issue,#fav-game){display:none}
 }
 @media(max-width:440px){
-  .hudtop .round{width:40px;min-width:40px;height:40px;min-height:40px}
-  .hudtop,.hudtop .tools{gap:5px}
+  .hudtop,.hudtop .tools{gap:4px}
   .launch{padding-inline:3px}
   .launch-actions{width:100%}
   .launch-actions .bright{flex-grow:1}
   #pad>div{gap:6px}
   #pad button{height:60px;min-width:57px;border-radius:20px;padding-inline:10px;font-size:14px}
   #pad .main-pedal{min-width:68px}
-  .stage[data-mode=play] .hudtop #audio{position:absolute;right:0;top:calc(100% + 10px)}
 }
 @media(max-width:365px){
-  .stage:not([data-mode=play]) .hudtop .round{width:36px;min-width:36px;height:36px;min-height:36px}
   #pad button,#pad .main-pedal{height:52px;min-width:52px;font-size:13px}
   #pad .pedals button{padding-inline:6px}
   #stats>div{padding-inline:5px}
   #stats>div:nth-child(2){flex:1.13}
-  #stats b{font-size:13px}
   .result{padding:20px 12px}
   .result .button{font-size:13px;padding-inline:12px}
 }
@@ -184,11 +179,10 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   #stats small{font-size:8px}
   #progress{left:50%;top:calc(var(--top) + 49px);width:140px;height:3px}
   .stage[data-mode=play] #full{display:none}
-  .hudtop .round{height:38px;min-height:38px;min-width:38px;width:38px}
   .launch{flex-direction:row;align-items:end;gap:15px}
   .launch h1{font-size:36px;margin:4px 0}
   .launch p{font-size:13px;max-width:405px}
-  .launch .round{display:none}
+  .launch .round{width:44px;height:44px}
   .launch-actions .bright{min-height:45px;min-width:132px;padding-inline:16px;font-size:15px}
   #hint,.stage:has([data-input=down]) #hint{bottom:var(--bottom);font-size:12px;line-height:1.2;max-width:calc(100vw - 454px);padding:8px 11px;white-space:normal}
   #pad button{min-width:54px;height:48px;border-radius:16px;font-size:14px}
@@ -198,7 +192,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .result .best{margin:2px 0 6px}
   .result p{font-size:14px}
   .result .actions,.result .actions+.actions{margin:9px 0 0}
-  .result .button{min-height:39px;font-size:14px}
+  .result .button{min-height:44px;font-size:14px}
   .stage[data-mode=ready] #overlay{background:linear-gradient(5deg,#070a10ed,transparent 57%)}
 }
 @media(max-height:510px) and (orientation:landscape) and (max-width:630px){
@@ -206,9 +200,24 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .stage:has([data-input=down]) #hint{bottom:calc(var(--bottom) + 98px)}
 }
 
-#pad #stick{width:96px;height:96px;pointer-events:auto;border-radius:50%;background:#17172880}
-#stick i{border-radius:50%;width:39px;height:39px;background:#fff9;box-shadow:0 3px 12px #0004;pointer-events:none}
-.stage:has(#stick) #hint{white-space:normal;width:max-content;bottom:calc(var(--bottom) + 102px);max-width:88vw;border-radius:16px}
+#world,#pad,#pad *{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html[data-input-mode=gamepad] .stage[data-mode=play] #pad,
+.stage[data-device=gamepad] #pad{display:none}
+#pad #stick{
+  --origin:translate(0,0);position:relative;flex:none;width:132px;height:132px;
+  padding:0;border:0;border-radius:50%;background:none;transform:none
+}
+#stick::before,#stick i{pointer-events:none;transform:var(--origin);border-radius:50%}
+#stick::before{content:"";position:absolute;inset:5px;border:2px solid #fff6;background:#10152255;box-shadow:inset 0 0 0 9px #fff1}
+#stick i{width:44px;height:44px;background:#fffb;border:2px solid #fff9}
+#stick[data-held] i{background:var(--acid)}
+#stick:not([data-held]) i,#stick:not([data-held])::before{transition:transform .12s ease-out}
+.stage:has(#stick) #hint{white-space:normal;width:max-content;bottom:calc(var(--bottom) + 148px);max-width:88vw;border-radius:16px}
+@media(max-width:530px){
+  #pad .pedals{min-width:0;max-width:calc(100% - 144px);gap:6px}
+  #pad .pedals button{padding-inline:6px;overflow-wrap:anywhere}
+  #pad .throttle button{min-width:44px}
+}
 .arena{display:grid;gap:10px;min-width:0}
 .arena label:not(.button){display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:6px}
 .arena select,.arena article{font:inherit;padding:12px;border-radius:14px;color:inherit;background-color:var(--stone);border:1px solid var(--line);min-width:0}
@@ -268,13 +277,13 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 .duel-pick{display:grid;gap:7px;margin-top:12px;max-width:520px}
 .duel-pick-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .duel-pick-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#d8dbe4;text-shadow:0 1px 4px #000;min-width:54px}
-.duel-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;min-height:34px;border-radius:20px;font-size:13px;font-weight:620;color:#eef1f7;background:#0d1018cc;border:1px solid #ffffff2b;backdrop-filter:blur(8px);cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+.duel-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;min-height:44px;border-radius:20px;font-size:13px;font-weight:620;color:#eef1f7;background:#0d1018cc;border:1px solid #ffffff2b;backdrop-filter:blur(8px);cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
 .duel-chip i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 .duel-chip:hover{background:#181d2ae0;border-color:#ffffff59}
 .duel-chip[aria-pressed=true]{background:#ffffffeb;color:#11141c;border-color:#fff}
 .lobby-pick{display:grid;gap:8px;padding:10px 12px;border-radius:14px;background:var(--stone)}
 .lobby-pick .duel-pick-label{color:var(--dim);text-shadow:none}
-.lobby-pick .duel-chip{background:#12151e;border-color:var(--line);color:#f2f4f8;min-height:34px;font-size:12px}
+.lobby-pick .duel-chip{background:#12151e;border-color:var(--line);color:#f2f4f8;min-height:44px;font-size:12px}
 .lobby-pick .duel-chip[aria-pressed=true]{background:var(--acid);color:var(--ink);border-color:transparent}
 @media(max-width:710px){
   #fight-hud{top:calc(var(--top) + 46px);width:calc(100vw - var(--left) - var(--right));gap:6px}
@@ -285,7 +294,7 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
   .fh-ex-tag{font-size:9px}
   .stage[data-fighter="1"][data-mode="play"] #rivals{top:calc(var(--top) + 114px)}
   .duel-pick{margin-top:8px}
-  .duel-chip{padding:5px 9px;font-size:12px;min-height:32px}
+  .duel-chip{padding:5px 9px;font-size:12px;min-height:44px}
 }
 @media(max-width:440px){
   .stage[data-fighter="1"][data-mode="play"] .hudtop #audio{position:static}
@@ -303,15 +312,26 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 #rivals:has(.coop-seats){padding:0;background:none}
 .race-seats:has(>span:nth-child(2):last-child){grid-template-columns:repeat(2,1fr)}
 .lobby-pick .duel-chip:disabled{cursor:default}
-.launch:has(.coop-seats){max-height:calc(100% - 52px);overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+.launch{max-height:calc(100% - 56px);overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;scroll-padding:8px}
+.launch>div{min-width:0;flex-shrink:0}
+.launch .race-links{margin-inline:0}
+@media(min-width:711px),(max-height:510px) and (orientation:landscape){
+  .launch>div{flex-shrink:1}
+  .launch .launch-menu{flex:none;width:42%;max-width:410px}
+}
+@media(max-width:710px) and (orientation:portrait){
+  .launch>div{width:100%}
+}
+
 @media(min-width:711px),(max-height:510px) and (orientation:landscape){.launch:has(.coop-seats){align-items:safe end}}
 
-/* Keep the game canvas and its own HUD entirely above the two-player rail.
-   A fixed inset avoids camera jumps when a hint arrives or a pad disconnects. */
+/* Keep the canvas and its HUD above the rail. A controller gets a tighter
+   rail. The resulting resize also refreshes cached HUD insets immediately
+   when the touch controls return, without polling layout on every frame. */
 .coop-rail{display:none}
 .stage[data-mode=play]:has(.coop-rail){
   --rail:calc(46px + env(safe-area-inset-bottom));
-  bottom:var(--rail);overflow:visible
+  --bottom:18px;bottom:var(--rail);overflow:visible
 }
 .stage[data-mode=play] .coop-rail{
   position:absolute;inset:100% 0 auto;height:var(--rail);display:flex;align-items:center;
@@ -331,13 +351,13 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
   .stage:has(.coop-rail) #stats b{overflow:hidden;text-overflow:ellipsis}
   .stage[data-mode=play]:has(.coop-rail){--rail:calc(76px + env(safe-area-inset-bottom))}
   .stage[data-mode=play] .coop-rail{flex-direction:column;justify-content:center;gap:3px}
-  .stage[data-mode=play] .coop-rail :is(#rivals,#hint){font-size:12px}
+  .stage[data-mode=play] .coop-rail :is(#rivals,#hint){font-size:12px;line-height:1.35}
   .coop-rail .coop-seats span{padding:2px 8px}
 }
 /* The pose lanes and wardrobe need the same clearance on mouse and touch. */
 @media(min-height:521px){
-  .stage:has(.coop-rail) .slr{--lift:calc(var(--bottom) + 90px)}
-  .stage:has(.coop-rail) .slr .judges{bottom:calc(var(--bottom) + 104px)}
+  .stage:has(.coop-rail) .slr{--lift:calc(var(--bottom) + var(--stick-clearance) - 10px)}
+  .stage:has(.coop-rail) .slr .judges{bottom:calc(var(--bottom) + var(--stick-clearance))}
 }
 
 /* Keep frosted menu surfaces off the continuously changing WebGL buffer. */
@@ -374,7 +394,7 @@ dialog:has(.arcade-settings){margin-block:auto;margin-right:max(14px,env(safe-ar
 .setting-toggle b{min-width:52px;padding:8px;border-radius:99px;text-align:center;font-size:13px;background:var(--stone);color:#cccfd6}
 .setting-toggle[aria-pressed=true] b,.setting-choices [aria-pressed=true]{background:var(--acid);color:var(--ink)}
 .mix-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-.mix-channel input{min-width:0;width:100%;margin:0;accent-color:var(--acid);height:36px;cursor:pointer}
+.mix-channel input{min-width:0;width:100%;margin:0;accent-color:var(--acid);height:44px;cursor:pointer}
 .mix-channel output{min-width:4ch;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
 .mix-channel [aria-pressed=false]+div{opacity:.65}
 .setting-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;border-radius:14px;background:#101217;padding:4px;margin-top:8px}
@@ -384,4 +404,77 @@ dialog:has(.arcade-settings){margin-block:auto;margin-right:max(14px,env(safe-ar
   .mix-levels{grid-template-columns:1fr;gap:6px}
   .setting-choices button{font-size:12px}
   .arcade-settings{gap:10px}
+}
+
+.hudtop .round,.game .sheethead .round{width:44px;height:44px;min-width:44px;min-height:44px}
+.game dialog{max-height:min(890px,calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));inset-block:env(safe-area-inset-top) env(safe-area-inset-bottom);scroll-padding:9px}
+.result .button{white-space:normal;overflow-wrap:anywhere}
+.result .inline-link{display:inline-flex;align-items:center;min-height:44px}
+.game .join-code input,.game #room-code,.duel-chip{min-height:44px;min-width:44px}
+.room-keys{display:none;grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px}
+.room-keys button{background:var(--stone);height:44px;text-align:center;border-radius:10px}
+html[data-input-mode=gamepad] .join-code:focus-within .room-keys{display:grid}
+html[data-input-mode=gamepad] :is(.stage:not([data-live]),dialog) :focus{outline:3px solid var(--acid);outline-offset:2px;scroll-margin:6px}
+html[data-input-mode=gamepad] .launch :focus{outline-offset:-3px;box-shadow:inset 0 0 0 5px #111}
+.pad-hint{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#d8dbe2;margin-top:10px}
+.result .pad-hint{justify-content:center;margin-top:20px}
+.stage[data-mode=play][data-device=gamepad]:has(.coop-rail){--rail:calc(40px + env(safe-area-inset-bottom))}
+@media(max-width:720px){
+  .stage[data-mode=play][data-device=gamepad]:has(.coop-rail){--rail:calc(66px + env(safe-area-inset-bottom))}
+}
+.stage[data-mode=play]:has(#fps-counter:not([hidden])) #pad{bottom:calc(var(--bottom) + 18px)}
+.stage:has(.coop-rail) #fps-counter{bottom:6px}
+@media(max-height:510px) and (orientation:landscape){
+  .stage[data-mode=play]:has(.coop-rail){--bottom:12px}
+  .stage[data-mode=play] .tools{gap:4px}
+  .stage[data-mode=play] #stats{max-width:max(150px,calc(100% - 390px))}
+  .stage[data-mode=play] #stats>div{min-width:0}
+  .stage[data-mode=play] #stats :is(small,b){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Leave the full capture area clear, including when the FPS readout is on. */
+.stage:has(#stick){--stick-clearance:148px}
+.stage:has(#stick):has(#fps-counter:not([hidden])){--stick-clearance:166px}
+.stage:has(.coop-rail) .bk :is(.bk-ready,.bk-strip) button{min-width:44px;min-height:44px}
+@media(max-width:760px){
+  .stage:has(.coop-rail) .bk :is(.bk-strip,.bk-card){bottom:calc(var(--bottom) + var(--stick-clearance))}
+  .stage:has(.bk-ready:not([hidden])) .launch{max-height:calc(100% - 162px)}
+}
+@media(max-height:510px) and (min-width:761px) and (max-width:1150px){
+  .stage .bk .bk-ready{left:calc(var(--left) + 54px);transform:none}
+  .stage .bk .bk-modes button{padding-inline:8px;font-size:13px}
+  .stage:has(.bk-ready:not([hidden]) .bk-pill:not([hidden])) .launch{max-height:calc(100% - 112px)}
+}
+@media(max-width:710px),(max-height:510px){
+  .stage[data-mode=ready]:has(.coop-seats) #overlay{background:linear-gradient(#080b1394,#080b1366 48%,#080b13df)}
+  .launch:has(.coop-seats){gap:10px}
+  .launch:has(.coop-seats) h1{font-size:clamp(26px,7.6vw,34px);margin-block:3px}
+  .launch:has(.coop-seats) p{font-size:13px}
+  .launch .duel-pick-row{display:grid;grid-template-columns:40px repeat(4,minmax(0,1fr));gap:4px}
+  .launch .duel-pick-label{min-width:0;font-size:10px;grid-row:1/3}
+  .launch .duel-pick-row[data-field=stage]{grid-template-columns:40px repeat(3,minmax(0,1fr))}
+  .launch .duel-pick-row[data-field=subMode]{grid-template-columns:40px repeat(2,minmax(0,1fr))}
+  .launch .duel-chip{justify-content:center;text-align:center;padding:4px;font-size:12px;gap:3px;overflow-wrap:anywhere;border-radius:15px}
+  .launch .duel-chip i{width:6px;height:6px}
+  .launch .duel-pick{gap:4px;margin-top:7px}
+  .launch .tk-cup :is(button,summary){min-height:44px}
+  .launch .coop-seats span{padding:4px 6px;font-size:11px}
+}
+@media(max-width:440px){
+  #stats>div{flex:1 1 auto;padding-inline:5px}
+  #stats b{font-size:13px;line-height:1.3}
+  .game .arcade-settings{gap:7px}
+  .stage:has(.coop-rail) #stats>div{min-width:max-content;flex:1 0 auto}
+  .stage:has(.coop-rail) #stats>div:last-child{min-width:0;flex-shrink:1}
+  .stage:has(.coop-rail) #stats{padding-block:4px;min-height:44px}
+  .stage:has(.coop-rail) #secondary{white-space:normal;font-size:11px;line-height:1.25}
+}
+@media(max-width:760px),(max-height:520px){
+  .stage:has(.coop-rail) .slr .duo{transform:none!important;left:50%;margin-block:0;top:calc(var(--drop,58px) + max(12px,env(safe-area-inset-top)) + 70px)}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .stage:has(.coop-rail) .slr .duo{top:auto;bottom:10px}
+  .stage:has(.coop-rail) .slr .tip{transform:translateX(-50%)!important;top:auto;left:50%;bottom:112px}
+  .stage:has(.coop-rail) .slr .tip:last-child{bottom:74px}
+  .stage:has(.coop-rail) .slr :is(.track,.judges){width:clamp(300px,100% - var(--left) - var(--right) - 460px,440px)}
 }

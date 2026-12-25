@@ -4,9 +4,9 @@ import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, padControls, padHint, padTriggers, $, toast, share, store } from "./ui.js";
 import { chatShare, reportPlay } from "./invite.js";
-import { controls, digital, SETTLE } from "./controls.js";
+import { controls, liveMoves, SETTLE } from "./controls.js";
 import { createPadMenu, padCount, padNotice, rumblePad } from "./gamepad.js";
-import { bindSettings, createEffects, frameMeter, getAudioSettings, getSettings, onSettingsChange, settingsPanel, stageQuality, updateSettings } from "./settings.js";
+import { bindSettings, createEffects, frameMeter, getAudioSettings, getSettings, onSettingsChange, settingsPanel, isPhoneApp, touchDevice, updateSettings } from "./settings.js";
 import { createStage, loadGame } from "./scene.js";
 export { gameCode } from "./scene.js";
 import { watchDensity } from "./display.js";
@@ -29,7 +29,7 @@ import { crest, logo } from "./games/blockzero/brand.js";
 const rumble={hit:[.55,.35,130],boost:[.12,.4,110],win:[.3,.6,320],lose:[.6,.2,280]};
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
-  const coop=coopConfig(g);
+  const coop=coopConfig(g), phoneApp=isPhoneApp(), touch=touchDevice();
   const picks=coop && {character:coop.characters[0]?.id,partner:coop.characters[1]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
   const portable=entry.mode==="portable";
   // The standalone build defines __SOLO_OPTICS__. Drop the lazy import there
@@ -125,6 +125,8 @@ export async function run(edition, entry = {mode:"menu"}){
       mode:settings.mode,localSlot:options?.localSlot??settings.localSlot,
       map:settings.map, lobby:settings.lobby,
       get settings(){return getSettings()},
+      get isTouch(){return input.device()==="touch"},
+      isPhoneApp:phoneApp, device:input.device,
       getAudioSettings,onSettingsChange,audible,
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring){audio.sound(kind);feel(kind)}}});
@@ -159,15 +161,13 @@ export async function run(edition, entry = {mode:"menu"}){
   // The menu comes first: a press it uses must not also start a run. Block Zero's
   // lobby and matches read the controller themselves.
   let rested=-Infinity;
-  const marked=document.createElement("style");
-  marked.textContent='html[data-input-mode=gamepad] :is(.stage:not([data-live]),dialog) :focus{outline:3px solid var(--acid);outline-offset:4px}.pad-hint{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#d8dbe2}.result .pad-hint{justify-content:center;margin-top:20px}';
-  root.append(marked);
-  createPadMenu({root,signal,enabled:()=>mode!=="play"&&mode!=="live"&&mode!=="loading"&&performance.now()-rested>SETTLE,
-    first:()=>overlay.querySelector(".bright"),leaveA:()=>!sheet.open&&mode!=="unavailable",onBack:padBack});
-  const input=controls({pad,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,onPads:paintSeats,triggers:padTriggers(g)});
-  const shape=[digital(g.id,true),digital(g.id,true)];
+  createPadMenu({root:()=>mode==="ready"?root:overlay,signal,cycle:true,bars:".hudtop",
+    enabled:()=>mode!=="play"&&mode!=="live"&&mode!=="loading"&&performance.now()-rested>SETTLE,
+    first:()=>overlay.querySelector(".bright:enabled,#again:enabled"),
+    leaveA:()=>!sheet.open&&(mode==="ready"||mode==="paused"||mode==="ended"&&!race?.together),onBack:padBack});
+  const input=controls({pad,touch,playing:()=>mode==="play",begin,pause:togglePause,overlay:()=>sheet.open,signal,onDevice:paintPad,onPads:paintSeats,triggers:padTriggers(g)});
+  let move;
   const deferred={defer:true,out:{}}, pair={p1:{},p2:{}};
-  const move=()=>shape[0](input.sample());
   function rumbleSlot(slot,strong,weak,ms){
     if(restoring||mode!=="play"||(slot!==0&&slot!==1))return false;
     if(race?.pvp&&slot!==race.slot)return false;
@@ -188,8 +188,8 @@ export async function run(edition, entry = {mode:"menu"}){
       const connected=index>=0&&index<count;
       pill.dataset.connected=String(connected);
       const keys=slot?"Arrows + N/M":"WASD + F/G";
-      const pad=connected?"Pad "+(index+1):"Keys";
-      pill.textContent="P"+(slot+1)+" · "+(pill.closest(".coop-rail")?pad:(connected?pad+" / ":"")+keys);
+      const pad=connected?"Pad "+(index+1):slot===0&&input.device()==="touch"?"Touch":"Keys";
+      pill.textContent="P"+(slot+1)+" · "+(pill.closest(".coop-rail")||pad==="Touch"?pad:(connected?pad+" / ":"")+keys);
       pill.title=keys;
     }
   }
@@ -205,14 +205,20 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   // Button names appear once a controller is in use, and leave with it.
   function paintPad(){
+    if(root.dataset.device!==input.device()){
+      root.dataset.device=input.device();
+      if(coop)paintSeats();
+    }
+    if(overlay.hidden)return;
     overlay.querySelector(".pad-hint")?.remove();
     const card=overlay.querySelector(".launch>div,.result");
     if(!card||mode==="unavailable"||input.device()!=="gamepad")return;
     const line=document.createElement("div");
     line.className="pad-hint";
-    line.innerHTML=padHint(mode==="ready"?[[["a"],"Start"],...padControls(g).slice(0,-1)]
+    const hints=mode==="ready"?[[["a"],"Start"],...padControls(g).slice(0,-1)]
       :mode==="paused"?[[["move"],"Choose"],[["a"],"Select"],[["start"],"Resume"]]
-      :[[["move"],"Choose"],[["a"],"Play again"],[["b"],"Menu"]],input.family());
+      :[[["move"],"Choose"],[["a"],race?.together?"Select":"Play again"],[["b"],"Menu"]];
+    line.innerHTML=padHint([...hints,[["lb","rb"],"Cycle controls"]],input.family());
     card.append(line);
   }
   const fields=Object.fromEntries(["score","primary","secondary","hint","progress","stats","pause","controls"].map(k=>[k,$("#"+k)]));
@@ -437,6 +443,7 @@ export async function run(edition, entry = {mode:"menu"}){
       buildGame(restored);
     }else if(customBuilt)buildGame();
     input.setSplit2p(config?.localMode==="local2p");
+    move=liveMoves(g.id,input);
     rivals.innerHTML=config?.localMode==="local2p"?seatPills:"";
     if(race){
       rivals.append(raceLine);
@@ -670,7 +677,7 @@ export async function run(edition, entry = {mode:"menu"}){
       while(acc+1e-9>=1/60&&mode==="play") {
         acc=Math.max(0,acc-1/60);
         if(race?.pvp&&race.lockstep){
-          if(race.lockstep.canPush())race.lockstep.pushLocal(move(),deferred);
+          if(race.lockstep.canPush())race.lockstep.pushLocal(move(game),deferred);
           let steps=0;
           while(steps<4&&mode==="play"&&race.lockstep.tickDue){
             const synced=race.lockstep.takeTick(pair);
@@ -680,14 +687,14 @@ export async function run(edition, entry = {mode:"menu"}){
           }
           waitingForPeer=steps===0;
         } else if(arenaConfig?.localMode==="local2p"){
-          game.update(1/60,move(),shape[1](input.sampleP2()));
+          game.update(1/60,move(game),move(game,1));
         } else if(arenaConfig?.localMode==="botvbot"&&game.botPolicy){
           const b1=game.botPolicy(0,arenaConfig.bots?.[0]);
           const b2=game.botPolicy(1,arenaConfig.bots?.[1]);
           game.update(1/60,b1,b2);
         } else {
           rival?.step();
-          const taken=record(log,move());
+          const taken=record(log,move(game));
           arena?.step(taken);
           game.update(1/60,taken);
           if(mode==="play"&&log.ticks%300===0)snapshot();
@@ -771,7 +778,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
-    const quality=stageQuality(matchMedia("(pointer: coarse), (max-width: 760px)").matches);
+    const quality=getSettings().quality;
     const lobby=Boolean(g.id==="blockzero"&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"));
     const loading=loadGame(g.id,lobby);
     // Block Zero resolves MSAA in its HDR target before the fullscreen grade.

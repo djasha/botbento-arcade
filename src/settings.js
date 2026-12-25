@@ -73,8 +73,18 @@ export function updateSettings(patch) {
   return next;
 }
 
+export function isPhoneApp() {
+  return /BotBentoArcade\/1\b/i.test(globalThis.navigator?.userAgent);
+}
+
+export function touchDevice() {
+  const nav = globalThis.navigator;
+  return isPhoneApp() || /Android|iPhone|iPad|iPod|Mobile/i.test(nav?.userAgent)
+    || nav?.maxTouchPoints > 0 || Boolean(globalThis.matchMedia?.("(pointer: coarse)").matches);
+}
+
 export function stageQuality(coarse, quality = getSettings().quality) {
-  return quality === "auto" ? (coarse ? "low" : "high") : quality;
+  return quality === "auto" ? (coarse || touchDevice() ? "low" : "high") : quality;
 }
 
 // The player already samples frame intervals for reports. Never start another

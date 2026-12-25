@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stageQuality, touchDevice } from './settings.js';
 import { resizeBuffer, softwareRenderer, renderRatio } from './display.js';
 
 const factories = import.meta.glob('./games/*/index.js');
@@ -65,8 +66,11 @@ export function resolutionScale(low) {
   return sample;
 }
 
-export function createStage(canvas, quality, antialias = quality === "high") {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false, powerPreference: 'high-performance' });
+export function createStage(canvas, quality = "auto", antialias) {
+  const mobileAuto = quality === "auto" && touchDevice();
+  quality = stageQuality(globalThis.matchMedia?.("(max-width: 760px)").matches, quality);
+  antialias ??= quality === "high";
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false, powerPreference: mobileAuto ? 'default' : 'high-performance' });
   const software = softwareRenderer(renderer);
   if (software) quality = "low";
   const high = quality === 'high';
@@ -111,7 +115,10 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     const requested = customDraw?.pixelRatio?.(scale, share) ?? scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
-    const dpr = renderRatio(requested, width, height, software, preset, scale * share);
+    // Custom split-screen and postprocessing passes can request their own DPR.
+    // Cap the final buffer too, preserving adaptive resolution below the cap.
+    const ceiling = mobileAuto ? scale * share * Math.min(1.35, window.devicePixelRatio || 1, Math.sqrt(1100000 / (width * height))) : Infinity;
+    const dpr = renderRatio(Math.min(requested, ceiling), width, height, software, preset, scale * share);
     resizeBuffer(renderer, width, height, dpr);
     customDraw?.resize?.(width, height, dpr);
   }

@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { stageQuality, touchDevice, isPhoneApp } from "../src/settings.js";
 import { Color, Scene, PerspectiveCamera } from "three";
 import { createReplay, read, record } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
@@ -9,8 +11,8 @@ import { picker } from "../src/coop-picker.js";
 import { syncLabel, createCoopLockstep, createPvpSpectator, encodeInput, decodeInput, validPvpRuns } from "../src/coop-net.js";
 import { createDuelLockstep } from "../src/games/ironveil/pvp.js";
 import { createSplitScreen } from "../src/split-screen.js";
-import { controls } from "../src/controls.js";
-import { padTriggers, rumblePad, padNotice } from "../src/gamepad.js";
+import { controls, digital, liveMoves } from "../src/controls.js";
+import { padTriggers, rumblePad, padNotice, shapeStick, setRumbleEnabled, createPadMenu } from "../src/gamepad.js";
 import { parse } from "../src/watch-playback.js";
 import { Match } from "../worker/match.js";
 import { makeRoomCode, roomCode, bindJoinForm } from "../src/coop-code.js";
@@ -736,4 +738,225 @@ test("physical controller events report compact seat numbers and tap only the ne
   unplug();
   assert.deepEqual(notices,["P1 Xbox controller connected","P2 PlayStation controller connected","P1 Xbox controller disconnected"]);
   assert.deepEqual(taps,[1,2].map(index=>({index,type:"dual-rumble",startDelay:0,duration:90,strongMagnitude:.15,weakMagnitude:.35})));
+});
+
+test("floating stick keeps its origin and captures independent action, alt and throttle pointers", t => {
+  const win = new EventTarget(), pad = new EventTarget(), ctl = new AbortController();
+  const taps = [], captured = [];
+  replace(t, "window", win);
+  replace(t, "navigator", { vibrate: ms => taps.push(ms) });
+  t.after(() => { ctl.abort(); setRumbleEnabled(true); });
+  const input = controls({ pad, playing: () => true, overlay: () => false, signal: ctl.signal });
+  const keys = Object.fromEntries(["stick", "action", "alt", "up"].map(id => [id, {
+    id, dataset: { input:id }, setPointerCapture: n => captured.push(n),
+    style: { setProperty() {}, removeProperty() {} }, firstElementChild: { style: {} },
+    getBoundingClientRect: () => ({ left:0, top:0, width:132, height:132 }),
+  }]));
+  const send = (type, pointerId, name, x = 0, y = 0) => {
+    pad.closest = () => keys[name];
+    pad.dispatchEvent(Object.assign(new Event(type), {
+      button:0, pointerType:"touch", pointerId, clientX:45+x, clientY:80-y,
+    }));
+  };
+  send("pointerdown", 8, "stick");
+  assert.equal(input.device(), "touch");
+  assert.deepEqual(input.sample(), decodeInput(0));
+  send("pointermove", 8, null, 3, 3);
+  assert.equal(input.sample().x, 0);
+  for (const distance of [12, 17, 23, 32, 44, 125]) {
+    send("pointermove", 8, null, distance * .6, -distance * .8);
+    const {x,y} = input.sample(), expected = shapeStick(distance * .6 / 44, -distance * .8 / 44, {});
+    assert.ok(Math.abs(x-expected.x)<1e-10 && Math.abs(y-expected.y)<1e-10);
+    assert.ok(Math.hypot(x,y)<=1.000001);
+  }
+  send("pointerdown", 9, "stick");
+  send("pointermove", 9, null, -42);
+  send("pointerup", 9);
+  send("pointerdown", 10, "action");
+  send("pointerdown", 11, "alt");
+  setRumbleEnabled(false);
+  send("pointerdown", 12, "up");
+  assert.deepEqual(captured, [8,10,11,12]);
+  assert.deepEqual(taps, [8,8]);
+  assert.deepEqual(input.sample(), { x:.6, y:1, action:true, alt:true, pressed:true, altPressed:true });
+  send("pointerdown", 13, "action");
+  send("pointercancel", 10);
+  send("lostpointercapture", 11);
+  send("pointerup", 12);
+  assert.deepEqual(input.sample(), { x:.6, y:-.8, action:true, alt:false, pressed:false, altPressed:false });
+  assert.ok("held" in keys.action.dataset);
+  send("pointerup", 13);
+  send("pointermove", 8, null, -22);
+  assert.ok(input.sample().x<0);
+  send("lostpointercapture", 8);
+  assert.deepEqual(input.sample(), decodeInput(0));
+  assert.equal(keys.stick.firstElementChild.style.transform, "");
+  send("pointerdown", 14, "alt");
+  send("pointerup", 14);
+  assert.equal(input.sample().altPressed, true);
+  assert.equal(input.sample().alt, false);
+  send("pointerdown", 15, "stick");
+  send("pointermove", 15, null, 42);
+  win.dispatchEvent(new Event("blur"));
+  assert.deepEqual(input.sample(), decodeInput(0));
+  for (const key of Object.values(keys)) assert.ok(!("held" in key.dataset));
+});
+
+test("live input maps each seat before digital replay and lockstep conversion", () => {
+  const raw = [decodeInput(0), decodeInput(0)];
+  const sample = slot => Object.assign(raw[slot], { x:.25, y:0 });
+  const input = { sample:()=>sample(0), sampleP2:()=>sample(1), device:()=>"touch" };
+  const move = liveMoves("turbokart", input), log = createReplay("turbokart");
+  const throttle = Object.freeze({ x:.25, y:.75 });
+  const game = { mapInput(value, device, slot) {
+    assert.equal(device,"touch");
+    assert.equal(value,raw[slot]);
+    assert.equal(value.x,.25);
+    if (slot === 0) return throttle;
+    value.y=-.6;
+  }};
+  let x=0, y=0;
+  for (let i=0;i<60;i++) {
+    const one = record(log,move(game)), two = move(game,1);
+    assert.equal(one,raw[0]);
+    assert.equal(two,raw[1]);
+    assert.deepEqual(one,decodeInput(encodeInput(one)));
+    assert.equal(one.x,two.x);
+    assert.equal(two.y,-1);
+    x+=one.x; y+=one.y;
+  }
+  assert.deepEqual([x,y], [15,45]);
+  assert.ok(read(log,"turbokart","standard"));
+  assert.equal(move({}).y,0);
+});
+
+test("co-op sticks spread both signs on both axes over exact digital ticks", () => {
+  for (const id of ["mosslight","starlight","bentokitchen","pawsfury"]) {
+    for (const sign of [-1,1]) {
+      const convert=digital(id);
+      let x=0,y=0;
+      for(let i=0;i<100;i++) {
+        const tick=convert({ ...decodeInput(0), x:sign*.24, y:-sign*.63 });
+        assert.deepEqual(decodeInput(encodeInput(tick)),tick);
+        x+=tick.x; y+=tick.y;
+      }
+      assert.deepEqual([x,y],[sign*24,-sign*63],id);
+    }
+  }
+});
+
+test("createStage caps automatic mobile buffers after renderer overrides and on rotation", async t => {
+  // Keep the real stage, camera and display helpers. Stub only Vite's world
+  // registry and the GPU boundary so this runs on a Node worker without GL.
+  const url = new URL("../src/scene.js",import.meta.url);
+  const source = (await readFile(url,"utf8"))
+    .replace(/import\.meta\.glob\([^)]*\)/,"{}")
+    .replace(/import \* as THREE from 'three';/, "const THREE = globalThis.testThree;")
+    .replaceAll("from './", "from '"+new URL(".",url).href);
+  class Renderer {
+    shadowMap = {};
+    constructor(options) { this.options = options; }
+    getSize(out) { out.set(this.width,this.height); }
+    getPixelRatio() { return this.ratio; }
+    setDrawingBufferSize(w,h,ratio) { Object.assign(this,{width:w,height:h,ratio}); }
+    dispose() {}
+  }
+  replace(t,"testThree",{ Scene, PerspectiveCamera, WebGLRenderer:Renderer });
+  replace(t,"window",{ devicePixelRatio:3 });
+  const nav = { userAgent:"Desktop", maxTouchPoints:0 };
+  replace(t,"navigator",nav);
+  let coarse=false;
+  replace(t,"matchMedia",query=>({matches:coarse && query.includes("coarse")}));
+  const { createStage } = await import("data:text/javascript,"+encodeURIComponent(source));
+  const canvas={clientWidth:390,clientHeight:844};
+  assert.equal(createStage(canvas,"auto").renderer.ratio,1.7);
+  for (const [ua,points,pointer] of [["BotBentoArcade/1",0,false],["iPhone",0,false],["Android",0,false],["Desktop",5,false],["Desktop",0,true]]) {
+    nav.userAgent=ua; nav.maxTouchPoints=points; coarse=pointer;
+    assert.equal(isPhoneApp(),ua==="BotBentoArcade/1");
+    assert.equal(touchDevice(),true);
+    assert.equal(stageQuality(false,"auto"),"low");
+    const stage=createStage(canvas,"auto"), renderer=stage.renderer;
+    assert.equal(stage.quality,"low");
+    assert.equal(renderer.options.antialias,false);
+    assert.ok(renderer.ratio<=1.35);
+    const draw=()=>{};
+    draw.pixelRatio=()=>3;
+    let resized;
+    draw.resize=(w,h,dpr)=>{ resized=dpr; };
+    stage.setDraw(draw);
+    for(const [w,h] of [[844,390],[1366,1024],[390,844]]) {
+      canvas.clientWidth=w; canvas.clientHeight=h;
+      stage.resize();
+      assert.equal(renderer.ratio,Math.min(1.35,Math.sqrt(1100000/(w*h))));
+      assert.equal(resized,renderer.ratio);
+      assert.ok(Math.floor(w*resized)*Math.floor(h*resized)<=1100000);
+      assert.equal(stage.camera.aspect,w/h);
+    }
+    stage.limit(.8);
+    assert.ok(renderer.ratio<1.35);
+    stage.dispose();
+    assert.equal(createStage(canvas,"high").renderer.ratio,1.7);
+  }
+});
+
+test("controller navigates launch, wrapped picks, settings, lobby, pause and online results", t => {
+  const win=new EventTarget(), ctl=new AbortController(), actions=[];
+  const buttons=Array.from({length:16},()=>({value:0}));
+  const pad={id:"DualSense",buttons,axes:[0,0]};
+  const doc=win.document={documentElement:{dataset:{}},body:{},querySelectorAll:()=>dialogs};
+  const dialogs=[];
+  win.navigator={getGamepads:()=>[pad]};
+  win.Event=Event;
+  let frame, now=0;
+  win.requestAnimationFrame=callback=>{frame=callback;return 1;};
+  const tick=()=>frame(now+=17);
+  const press=index=>{buttons[index].value=1;tick();buttons[index].value=0;tick()};
+  function button(id,col,row,extra={}) {
+    return { id, focus(){doc.activeElement=this;},click(){actions.push(id);}, ...extra,
+      getBoundingClientRect:()=>({left:col*100,right:col*100+90,top:row*50,bottom:row*50+44}) };
+  }
+  function panel(...items) {
+    return { contains:el=>items.includes(el),querySelectorAll:()=>items,close(){dialogs.pop();} };
+  }
+  const play=button("launch",0,0), toggle=button("rumble",0,0);
+  const slider=button("music",0,1,{type:"range",value:65,stepDown(){this.value-=5;},
+    stepUp(){this.value+=5;},dispatchEvent(e){actions.push(e.type);}});
+  const settings=panel(toggle,slider,button("done",0,2));
+  const drawer=button("settings",1,3,{click(){dialogs.push(settings);toggle.focus();}});
+  let root=panel(play,button("character",0,1),button("stage",1,1),button("mode",0,2),drawer);
+  const menu=createPadMenu({win,root:()=>root,cycle:true,signal:ctl.signal,onBack:()=>actions.push("back")});
+  t.after(()=>ctl.abort());
+  tick();
+  press(13);
+  assert.equal(menu.current(),play);
+  assert.equal(doc.documentElement.dataset.inputMode,"gamepad");
+  for(const direction of [13,15,13]) {press(direction);press(0);}
+  press(5);press(0);press(0);
+  press(13);press(14);
+  assert.equal(slider.value,60);
+  press(15);
+  assert.equal(slider.value,65);
+  press(1);
+  assert.equal(dialogs.length,0);
+  dialogs.push(panel(button("room-code",0,0),button("join",1,0),button("invite",0,1)));
+  press(5);press(0);press(15);press(0);press(5);press(0);press(1);
+  root=panel(button("resume",0,0),button("restart",1,0),drawer);
+  press(5);press(15);press(0);press(1);
+  const rematch=button("rematch",0,0,{disabled:true});
+  root=panel(rematch,button("next stage",0,1),button("menu",0,2));
+  press(5);
+  assert.equal(menu.current().id,"next stage");
+  press(0);rematch.disabled=false;press(4);press(0);
+  assert.deepEqual(actions,["character","stage","mode","rumble","input","change","input","change",
+    "room-code","join","invite","restart","back","next stage","rematch"]);
+  win.dispatchEvent(Object.assign(new Event("pointerdown"),{pointerType:"touch"}));
+  assert.equal(doc.documentElement.dataset.inputMode,undefined);
+});
+
+test("the touch pad is visible by default and hidden during gamepad play", async () => {
+  const css=await readFile(new URL("../src/play.css",import.meta.url),"utf8");
+  assert.match(css,/#pad\{position:absolute;[^}]*display:flex/);
+  assert.match(css,/html\[data-input-mode=gamepad\] \.stage\[data-mode=play\] #pad[^{]*\{display:none\}/);
+  assert.match(css,/#pad #stick\{[^}]*width:132px;height:132px/);
+  assert.match(css,/#world,#pad,#pad \*\{touch-action:none;[^}]*-webkit-touch-callout:none/);
 });

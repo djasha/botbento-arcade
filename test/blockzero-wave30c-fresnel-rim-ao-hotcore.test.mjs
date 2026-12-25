@@ -174,7 +174,7 @@ test("the shaders link, add no sampler, rim the silhouette and whiten only the h
         const ops=createOperators({scene:stage,pack:{moves,operator:await decode("operator"),lite:await decode("lite")},rig:lightRig(),camera,capacity,bodies:1});
         ops.update([{id:0,team:1,look:0,x:0,y:0,z:0,yaw:Math.PI,pitch:0,vx:0,vz:0,speed:0,height:1.82,grounded:true,slide:0,ads:0,sprint:0,gun:"bx14",fit:{},reload:0,throwing:0,melee:0,mantle:0,react:0,shield:0,alive:true,hp:100}],.016,0);
         renderer.render(stage,camera);
-        check(ops.mesh.material.customProgramCacheKey().startsWith("bzop30c"),"key "+ops.mesh.material.customProgramCacheKey());
+        check(ops.mesh.material.customProgramCacheKey().startsWith("bz:op30c"),"key "+ops.mesh.material.customProgramCacheKey());
         names[kind]=samplers(ops.mesh.material);
       }
       check(names.match==="map,normalMap,uBones,uCyber,uCyberRelief,uStreet,uStreetRelief,uVanguard,uVanguardRelief","match samplers "+names.match);

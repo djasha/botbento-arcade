@@ -133,6 +133,10 @@ export function setRumbleEnabled(enabled) {
   }
   rumbles.length = 0;
 }
+export function vibrateTouch() {
+  if (!rumbleEnabled) return;
+  try { globalThis.navigator?.vibrate?.(8); } catch {}
+}
 /** Returns whether it played. Blows in quick succession share one rumble unless the next is longer. */
 export function rumblePad(index, strong, weak, ms, now = performance.now()) {
   if (!rumbleEnabled) return false;
@@ -222,7 +226,7 @@ function createHub(win) {
       if (Math.abs(p.axes[3] || 0) > .2 && Math.abs(p.axes[3]) > Math.abs(scroll)) scroll = p.axes[3];
     }
     // Sleep until "gamepadconnected" when the last controller is gone.
-    if (!any) { last = 0; return; }
+    if (!any) { if (mode) setMode(false); before.clear(); last = 0; return; }
     request();
     event.now = now;
     event.dt = last ? Math.min(.1, (now - last) / 1000) : 0;
@@ -234,6 +238,7 @@ function createHub(win) {
     for (const fn of subs) fn(event);
   }
   win.addEventListener?.("gamepadconnected", request, { signal });
+  win.addEventListener?.("gamepaddisconnected", e => { before.delete(e.gamepad?.index); request(); }, { signal });
   win.addEventListener?.("pageshow", resync, { signal });
   doc?.addEventListener?.("visibilitychange", () => { if (!doc.hidden) resync(); }, { signal });
   const other = e => {
@@ -297,9 +302,10 @@ export function nearest(from, list, way) {
  * root: element or function. enabled: skip a frame when it returns false.
  * first: the element to begin at. leaveA: leave A to the game while nothing is
  * marked. onMove(way, active): return true to handle a step yourself.
+ * cycle: shoulders step through every enabled control, including in dialogs.
  * bars: fixed bars that focus enters only when nothing else lies that way.
  */
-export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, first, enabled, leaveA, bars = ".top,.tabs", signal, win = globalThis.window } = {}) {
+export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, first, enabled, leaveA, cycle = false, bars = ".top,.tabs", signal, win = globalThis.window } = {}) {
   const doc = win.document;
   let last = null, lastIn, repeat = 0, going = 0, family;
   const dialog = () => [...doc.querySelectorAll("dialog[open]")].at(-1) ?? null;
@@ -308,7 +314,7 @@ export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, 
   const inBar = el => Boolean(bars && el.closest?.(bars));
   function visible(el) {
     const r = el.getBoundingClientRect();
-    return r.right > r.left && r.bottom > r.top && !el.closest?.("[inert]") && el.checkVisibility?.({ visibilityProperty: true }) !== false;
+    return !el.disabled && r.right > r.left && r.bottom > r.top && !el.closest?.("[inert]") && el.checkVisibility?.({ visibilityProperty: true }) !== false;
   }
   const places = () => [...scope().querySelectorAll(focusable)].filter(visible);
   function current() {
@@ -327,7 +333,12 @@ export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, 
     const list = places(), bottom = win.innerHeight ?? Infinity;
     const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < bottom; };
     const wish = dialog() ? null : first?.();
-    return focus(wish && visible(wish) && onScreen(wish) ? wish : list.find(el => !inBar(el) && onScreen(el)) ?? list[0]);
+    return focus(wish && visible(wish) && scope().contains(wish) ? wish : list.find(el => !inBar(el) && onScreen(el)) ?? list[0]);
+  }
+  function step(by) {
+    const list = places(), index = list.indexOf(current());
+    if (index < 0) return start();
+    return focus(list[(index + by + list.length) % list.length]);
   }
   const change = el => { for (const type of ["input", "change"]) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
   function move(way) {
@@ -366,7 +377,10 @@ export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, 
     if (e.edges & PAD.A && !(leaveA?.() && (e.fresh || !current())) && e.take(PAD.A)) e.fresh && current() ? focus(current()) : press();
     if (e.take(PAD.B | PAD.SELECT)) back();
     if (onStart && e.take(PAD.START)) onStart();
-    if (onTab && !dialog()) {
+    if (cycle) {
+      if (e.take(PAD.LB)) step(-1);
+      if (e.take(PAD.RB)) step(1);
+    } else if (onTab && !dialog()) {
       if (e.take(PAD.LB)) onTab(-1);
       if (e.take(PAD.RB)) onTab(1);
     }
@@ -376,7 +390,7 @@ export function createPadMenu({ root, onBack, onTab, onStart, onMove, onFamily, 
     }
     if (!(e.held & going)) going = 0;
     if (e.scroll && e.dt) {
-      const view = dialog() ?? doc.scrollingElement;
+      const view = dialog() ?? scope().querySelector?.(".launch,.result") ?? doc.scrollingElement;
       if (view) view.scrollTop += e.scroll * Math.abs(e.scroll) * 1500 * e.dt;
     }
   }, { signal, win });
