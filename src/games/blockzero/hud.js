@@ -1,7 +1,8 @@
 import { badge as paintBadge, navigate, readPad } from "./input.js";
 import { selectorStyle, styleSelectors } from "./selectors.js";
 import { mapNames } from "./maps/catalog.js";
-import { playerCap, choices, playlists, squads, isBattle, defaultSquad } from "./rules.js";
+import { BREAK_SECONDS, playerCap, choices, playlists, squads, isBattle, defaultSquad } from "./rules.js";
+import { drawMapBlueprint } from "./map-blueprint.js";
 import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalIcon, medalTriggers } from "./medals.js";
 import { killcam } from "./spectator.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, CAMOS } from "./awards.js";
@@ -191,10 +192,26 @@ export function radar(canvas) {
 
 const select=(key,label,items)=>'<label>'+label+'<select data-next="'+key+'">'+Object.entries(items)
     .map(([value,name])=>'<option value="'+value+'">'+name+'</option>').join("")+'</select></label>';
+const modeName=id=>MODES[id]?.name??(id==="br"?"Battle Royale":"Domination");
+const titled=id=>id[0].toUpperCase()+id.slice(1);
+/** "Standard bots · Keep teams": who fills the next match, and on which side. */
+export function planStatus({mode,difficulty,swap,squadSize}) {
+  const bots=!difficulty || difficulty==="off"?"No bots":titled(difficulty)+" bots";
+  const sides=isBattle(mode)?squads[(squadSize??defaultSquad(mode))-1].replace(/ \(.*/,""):
+    MODES[mode]?.teams===false?"":swap?"Swap teams":"Keep teams";
+  return sides?bots+" · "+sides:bots;
+}
+/** Who decides: this player, the host of the room, or nobody but the clock. */
+export const planRole=(editable,online)=>!online?"AUTO-ROTATE":editable?"YOU CHOOSE NEXT MATCH":"HOST SELECTING";
+/** The button that starts the next match, or says whom everybody is waiting for. */
+export const nextLabel=(editable,next)=>editable?next>0?"Next Match ("+next+"s)":"Play Next Match":"Waiting for host"+(next>0?" · "+next+"s":"");
+const nextCard='<div class="next-card" role="group" aria-label="Next match" hidden><canvas aria-hidden="true"></canvas>'+
+  '<div class="next-info"><small>NEXT MATCH</small><strong></strong><p><b></b><span></span></p></div>'+
+  '<div class="next-side"><em></em><span></span></div><i class="next-time" aria-hidden="true"><u></u></i></div>';
 export function nextBar() {
   return '<div class="bz-next bz-rules">'+select("map","Next Map",mapNames)+
-    select("mode","Mode",Object.fromEntries(playlists.map(id=>[id,MODES[id]?.name??(id==="br"?"Battle Royale":"Domination")])))+
-    select("difficulty","Bot Strength",Object.fromEntries(choices.difficulty.map(id=>[id,id[0].toUpperCase()+id.slice(1)])))+
+    select("mode","Mode",Object.fromEntries(playlists.map(id=>[id,modeName(id)])))+
+    select("difficulty","Bot Strength",Object.fromEntries(choices.difficulty.map(id=>[id,titled(id)])))+
     select("swap","Teams",{keep:"Keep Teams",swap:"Swap Teams"})+'</div>';
 }
 export function createHud(root,{label,touch,on={}}) {
@@ -278,7 +295,7 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
     <div class="watch-bar" hidden><header><b>SPECTATING</b><strong></strong><em></em></header><div class="watch-who"><span></span><span></span></div><div class="watch-hp"><i><u></u></i><b></b></div><div class="watch-kit"><strong></strong><b></b><span></span></div>
     <nav class="watch-hint"><button type="button" data-watch="-1" aria-label="Previous player"><kbd></kbd></button><span>Switch</span><button type="button" data-watch="1" aria-label="Next player"><kbd></kbd></button><span><kbd></kbd> View</span></nav></div></div>
-    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextBar()}<button type="button" data-end="again" class="go">${key("select")}Play Next Match Now</button></footer></section></div>`;
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextCard}${nextBar()}<button type="button" data-end="again" class="go">${key("select")}<span>Play Next Match</span></button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -513,7 +530,7 @@ export function createHud(root,{label,touch,on={}}) {
     for (const m of STATES) mark(hit,m,false);
     hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
-    forgetLine();
+    forgetLine(); forgetNext();
     pinLayer.replaceChildren(); pins.length=0;
   }
   // Pausing hides the HUD, so the match's medal count only goes with the match.
@@ -581,6 +598,45 @@ export function createHud(root,{label,touch,on={}}) {
     } else delete plan.squadSize;
     on.pick?.(plan);
   };
+  // The next match. Everything shown is remembered, so a frame that changes nothing
+  // builds no text, writes nothing and never paints the blueprint again.
+  const go=footer.lastElementChild, goText=go.lastElementChild, card=get(".next-card"), [blueprint,nextInfo,nextSide,nextTime]=card.children;
+  const [,nextMap,nextLine]=nextInfo.children, [nextMode,nextStatus]=nextLine.children, [nextRole,nextClock]=nextSide.children, nextFill=nextTime.firstElementChild;
+  const shownPlan={mode:null,difficulty:null,swap:null,squadSize:null};
+  let drawnMap=null, drawnWidth=0, shownNext, shownTurn=null, shownStep=-1;
+  function drawNext(map) {
+    drawnMap=map; drawnWidth=blueprint.clientWidth;
+    drawMapBlueprint(blueprint,map); text(nextMap,mapNames[map]??map);
+  }
+  function nextMatchCard(plan) {
+    // Shown first: the blueprint is painted at the size it has on the page.
+    visible(card,plan && footer._on);
+    if (!card._on) return;
+    if (plan.map!==drawnMap) drawNext(plan.map);
+    if (plan.mode===shownPlan.mode && plan.difficulty===shownPlan.difficulty && plan.swap===shownPlan.swap && plan.squadSize===shownPlan.squadSize) return;
+    for (const k in shownPlan) shownPlan[k]=plan[k];
+    text(nextMode,modeName(plan.mode)); text(nextStatus,planStatus(plan));
+  }
+  function countdown(v) {
+    const {end}=v, next=end?.next, turn=end?.editable?v.online?"mine":"auto":end && v.online?"host":"";
+    if (next!==shownNext || turn!==shownTurn) {
+      shownNext=next; shownTurn=turn;
+      visible(go,turn); go.disabled=turn==="host";
+      text(goText,nextLabel(turn!=="host",next)); text(nextRole,planRole(turn==="mine",v.online));
+      mark(nextRole,"mine",turn==="mine"); mark(card,"soon",next<=3);
+      visible(nextClock,next!=null); visible(nextTime,next!=null);
+      text(nextClock,next>0?"Starting in "+next+"s":"Starting now…");
+    }
+    if (next==null) return;
+    const step=Math.round(Math.min(1,Math.max(0,end.progress??next/BREAK_SECONDS))*1000);
+    if (step!==shownStep) { shownStep=step; nextFill.style.transform="scaleX("+step/1000+")"; }
+  }
+  function forgetNext() {
+    drawnMap=shownTurn=null; shownNext=undefined; shownStep=-1; drawnWidth=0;
+    for (const k in shownPlan) shownPlan[k]=null;
+    blueprint.width=blueprint.height=0; nextFill.style.transform="";
+    visible(card,false);
+  }
   let squad=false;
   footer.onclick=e=>{ const b=e.target.closest("button"); if(b) on[b.dataset.end]?.(); };
   // Touch players tap a ready ability, the score for the table, and two corner buttons.
@@ -622,6 +678,7 @@ export function createHud(root,{label,touch,on={}}) {
   const observer=new ResizeObserver(()=>{
     const box=el.getBoundingClientRect();
     cx=box.width/2; cy=box.height/2;
+    if (drawnMap && blueprint.clientWidth && blueprint.clientWidth!==drawnWidth) drawNext(drawnMap);
     panels=equipment.map(n=>n.getBoundingClientRect()).filter(r=>r.width).map(r=>({
       left:r.left-box.left-42, right:r.right-box.left+42, top:r.top-box.top, bottom:r.bottom-box.top+36
     }));
@@ -643,13 +700,13 @@ export function createHud(root,{label,touch,on={}}) {
   function resultsKey(key) {
     if (!board._on || footer.hidden) return;
     if (key==="Escape" && !document.activeElement?.closest(".bz-options")) return on.leave?.();
-    if (!footer.contains(document.activeElement)) (footer.querySelector(".go:not([hidden])")??footer.firstElementChild).focus();
+    if (!footer.contains(document.activeElement)) (footer.querySelector(".go:enabled:not([hidden])")??footer.firstElementChild).focus();
     navigate(footer,key,on.leave);
   }
   function scoreboard(v) {
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
-    text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":"")+(v.end?.next!=null?"  ·  Next round in "+v.end.next+" s":""));
-    visible(footer,winner!=null); visible(footer.lastElementChild,v.end?.editable);
+    text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":""));
+    visible(footer,winner!=null); nextMatchCard(v.end?.plan); countdown(v);
     if (v.end?.plan) {
       // A legacy large-room flag guarantees only that the room exceeds 24 seats.
       seats=v.end.maxPlayers??(v.end.large?25:0);
@@ -657,11 +714,13 @@ export function createHud(root,{label,touch,on={}}) {
     }
     if (v.end?.plan) for (const el of pickers) {
       const key=el.dataset.next, val=v.end.plan[key];
-      el.disabled=!v.end.editable;
-      if (key==="mode") for (const o of el.options)
-        o.hidden=v.end.short ? !MODES[o.value] || isBattle(o.value)!==!!v.battle :
+      if (el.disabled!==!v.end.editable) el.disabled=!v.end.editable;
+      if (key==="mode") for (const o of el.options) {
+        const out=!!(v.end.short ? !MODES[o.value] || isBattle(o.value)!==!!v.battle :
           (seats>24 ? playerCap(v.end.plan.map,o.value)<seats : !v.end.managed && !MODES[o.value]) ||
-          v.end.small && o.value==="resurgence";
+          v.end.small && o.value==="resurgence");
+        if (o.hidden!==out) o.hidden=out;
+      }
       const value=key==="swap"?val?"swap":"keep":key==="squadSize"?String(val??defaultSquad(v.end.plan.mode)):val;
       if (el.value!==value) el.value=value;
     }
@@ -922,6 +981,7 @@ export function createHud(root,{label,touch,on={}}) {
     if(v.finish) return;
     if(showing) {
       if((boardTime-=dt)<=0) { scoreboard(v); boardTime=.15; }
+      else if(card._on) countdown(v);
       return;
     }
     boardTime=0;

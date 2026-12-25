@@ -47,6 +47,21 @@ export function launchOrder(session, {map, mode, team, rules}) {
   return plan;
 }
 
+/** The break between two matches. A room says how much of it is left, so everybody in it
+ * counts down together, also after a dropped line or a hidden tab. Between two frames,
+ * and while the line is down, the time runs on here. Small corrections are eased in, so
+ * the bar never jumps. Matches without a room, and rooms that do not say, use `settled`. */
+export function breakClock(end, left, settled, dt) {
+  let rest = BREAK_SECONDS - settled;
+  if (Number.isFinite(left)) {
+    const told = clamp(left, 0, BREAK_SECONDS), here = end.left == null ? told : end.left - dt, off = told - here;
+    rest = end.left = left === end.told || end.left == null ? here : Math.abs(off) > .25 ? told : Math.min(end.left, here + off * .2);
+    end.told = left;
+  }
+  rest = clamp(rest, 0, BREAK_SECONDS);
+  end.next = Math.ceil(rest); end.progress = rest / BREAK_SECONDS;
+}
+
 // BR squad numbers can exceed the HELLO packet's two legal sides. Carry
 // seating hints on the upgrade, leaving tickets and resume packets intact.
 export function dropSocket({squad, partySize}, Socket = globalThis.WebSocket) {
@@ -498,7 +513,7 @@ export function createLive(host) {
       else if (e.type === "spawn" && e.id === id) { const p = me(); input?.spawn(p.knife?2:p.gun); latch=vehicle=0; slot=streak=-1; leaving=0; if(p.nextLook!=null){theatre.outfit(p,p.nextLook); p.nextLook=null;} look.yaw = p.yaw; look.pitch = 0; fade = 0; if (veil.hidden) lift(.8,280); extra.killer = null; if (state === "respawn") resume(); }
       else if (e.type === "end") { resultsPad.reset(); host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
-          winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
+          winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, next:BREAK_SECONDS, progress:1, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
       // An empty parked car is scrap, not a takedown: its owner is not named, so the radio stays quiet.
       else hud.event(e.type==="explode" && e.crewed===false ? {...e,owner:null} : e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
@@ -579,7 +594,7 @@ export function createLive(host) {
         if (!end.editable || !end.received) end.plan=rotation;
         end.received=true;
       }
-      end.next=Math.max(0,Math.ceil(BREAK_SECONDS-settled));
+      breakClock(end,net?match.left:null,settled,dt);
       if (end.editable && !net && !end.next) { again(); return; }
       resultsPad();
       if (state!=="match") return;
