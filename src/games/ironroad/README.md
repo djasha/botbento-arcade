@@ -10,7 +10,9 @@ A wasteland race along a broken freight overpass, built on the Arcade's fixed 60
 - `overpass.js`: deck, barriers, trusses, gantries, piers, broken spans, ramps, boosters and barricades that fly when hit.
 - `freight.js`: the rail viaduct, freight train, power lines and refinery.
 - `canyon.js`: cliffs, mesas, sky, and the reflection environment baked at load.
-- `air.js`: sun direction, shared height haze, and the dust and grime layered on every material.
+- `wash.js`: the shallow river on the canyon floor, with caustics and a sky reflection.
+- `flags.js`: torn red war flags along the deck and pennants on every car. They glow when the sun is behind them.
+- `air.js`: sun direction, shared height haze with drifting dust banks, and the dust and grime layered on every material.
 - `fx.js`: nitro flames, dust, smoke, sparks, tyre marks and stack plumes.
 - `post.js`: HDR composer with god rays, bloom, speed blur, colour grade and output pass, registered with `setDraw`.
 - `assets.js`: loads the local art in `public/ironroad/`. Node and offline HTML copies get generated surfaces instead.
@@ -27,5 +29,9 @@ A wasteland race along a broken freight overpass, built on the Arcade's fixed 60
 
 - `node --test src/games/ironroad/ironroad.test.mjs`
 - Start `npx vite --host 127.0.0.1 --port 5291`, then run `node scripts/ironroad-chrome.mjs` for desktop, touch and frame-rate checks, `--room` for a two-player room with a viewer, or `--covers` to regenerate both covers. Use a real GPU.
+
+## Look
+
+The game follows the gritty palette in `docs/AAA-12-PILLAR-VISUAL-STANDARD.md` and uses all twelve pillars through `src/pbr-craft.js`. The tables `relief` and `lamps` at the top of `index.js` set how rough each paint, chrome and rust surface is and how hot each lamp burns. The river reflects a painted sky and not the live scene, because only sky and cliffs would show in it. Low quality drops the rim light on the cliffs and half the flags.
 
 Art is CC0 from Poly Haven. Sources are listed in `THIRD_PARTY.md`.

@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { atZ, Z_FAR, Z_NEAR } from "./route.js";
 import { dusty, HAZE, SKY_TURN, SUN, SUN_ANGLE } from "./air.js";
+import { rimLight } from "../../pbr-craft.js";
 
 const hash = (x, y) => {
   let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
@@ -139,23 +140,30 @@ function canyonMaterial(air, surfaces, high) {
   const extra = {
     uCliff: { value: surfaces.get("cliff_diff") }, uCliffN: { value: surfaces.get("cliff_nor") }, uCliffR: { value: surfaces.get("cliff_rough") },
     uSand: { value: surfaces.get("sand_diff") }, uSandN: { value: surfaces.get("sand_nor") },
+    uRock: { value: surfaces.detail("rock") }, uDune: { value: surfaces.detail("sand") },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   m.uniforms = extra;   // Lets the stage find and release these textures.
-  return dusty(m, air, {
+  dusty(m, air, {
     key: "canyon" + high,
     extra(shader) {
       Object.assign(shader.uniforms, extra);
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 shade; varying vec2 vShade;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShade = shade;");
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
-        varying vec2 vShade; uniform sampler2D uCliff, uCliffN, uCliffR, uSand, uSandN; float gFlat; vec2 gW; vec2 gP, gQ;`)
+        varying vec2 vShade; uniform sampler2D uCliff, uCliffN, uCliffR, uSand, uSandN, uRock, uDune; float gFlat, gNear; vec2 gW; vec2 gP, gQ; vec4 gStone, gSlab, gRipple;`)
         .replace("#include <color_fragment>", `
           vec3 gn = normalize(vUp);
           vec4 wide = texture2D(uNoise, vWorld.xz*.0061 + vWorld.y*.0021), tight = texture2D(uNoise, vWorld.xz*.047 + vWorld.y*.031);
           gW = pow(abs(gn.xz) + .02, vec2(4.0)); gW /= gW.x + gW.y;
           gP = vWorld.zy*vec2(.062,.071); gQ = vWorld.xy*vec2(.062,.071);
           gFlat = smoothstep(.60, .84, gn.y + (tight.r-.5)*.42);
+          // Joints and cracks: hand-sized plates up close, whole slabs far away.
+          gNear = 1. - smoothstep(60., 260., length(vWorld-cameraPosition));
+          vec2 gD = gW.x > .5 ? gP : gQ, gDx = gW.x > .5 ? dFdx(gP) : dFdx(gQ), gDy = gW.x > .5 ? dFdy(gP) : dFdy(gQ);
+          gStone = mix(vec4(.5,.5,1.,.88), textureGrad(uRock, gD*1.15, gDx*1.15, gDy*1.15), gNear);
+          gSlab = textureGrad(uRock, gD*.31 + .37, gDx*.31, gDy*.31);
+          gRipple = mix(vec4(.5,.5,1.,.95), texture2D(uDune, vWorld.xz*.13), gNear);
           vec3 near_ = texture2D(uCliff, gP).rgb*gW.x + texture2D(uCliff, gQ).rgb*gW.y;
           vec3 far_ = texture2D(uCliff, gP*.19).rgb*gW.x + texture2D(uCliff, gQ*.19).rgb*gW.y;
           float l = dot(near_, vec3(.3,.55,.15)), L = dot(far_, vec3(.3,.55,.15));
@@ -170,22 +178,29 @@ function canyonMaterial(air, surfaces, high) {
           // Ledges hold rubble the colour of the wall, not dune sand.
           float shelf = smoothstep(-34., -8., vWorld.y - uHaze.z);
           sand = mix(sand, rock*1.15 + vec3(.05,.022,.010), shelf*.72);
+          rock *= mix(1., gStone.b, .75)*mix(.80, 1.10, gSlab.b);
+          sand *= mix(1., gRipple.b, .7);
           diffuseColor.rgb = mix(rock, sand, gFlat);`)
-        .replace("#include <roughnessmap_fragment>", `float roughnessFactor = mix(texture2D(uCliffR, gP).g*gW.x + texture2D(uCliffR, gQ).g*gW.y, .96, gFlat);`)
+        .replace("#include <roughnessmap_fragment>", `float roughnessFactor = clamp(mix((texture2D(uCliffR, gP).g*gW.x + texture2D(uCliffR, gQ).g*gW.y)*(.35+.75*gStone.a), gRipple.a, gFlat), .3, 1.);`)
         .replace("#include <normal_fragment_maps>", `
           vec3 a = texture2D(uCliffN, gP).xyz*2.0-1.0, b = texture2D(uCliffN, gQ).xyz*2.0-1.0;
           vec3 c = texture2D(uCliffN, gP*.19).xyz*2.0-1.0, e = texture2D(uCliffN, gQ*.19).xyz*2.0-1.0;
           vec3 s = texture2D(uSandN, vWorld.xz*.085).xyz*2.0-1.0;
           vec3 bump = vec3(0., a.y*1.1 + c.y*1.2, a.x*1.1 + c.x*1.2)*gW.x + vec3(b.x*1.1 + e.x*1.2, b.y*1.1 + e.y*1.2, 0.)*gW.y;
-          vec3 wn = normalize(normalize(vUp) + mix(bump, vec3(s.x, 0., s.y)*.6, gFlat));
+          vec2 j = (gStone.xy*2.-1.)*.42 + (gSlab.xy*2.-1.)*.5, k = (gRipple.xy*2.-1.)*.55;
+          bump += vec3(0., j.y, j.x)*gW.x + vec3(j.x, j.y, 0.)*gW.y;
+          vec3 wn = normalize(normalize(vUp) + mix(bump, vec3(s.x*.6 + k.x, 0., s.y*.6 + k.y), gFlat));
           normal = normalize((viewMatrix*vec4(wn, 0.)).xyz);`)
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
           reflectedLight.directDiffuse *= vShade.x; reflectedLight.directSpecular *= vShade.x;
-          reflectedLight.indirectDiffuse *= vShade.y; reflectedLight.indirectSpecular *= vShade.y*.5;
+          float pit = vShade.y*mix(gStone.b*mix(.7, 1., gSlab.b), gRipple.b, gFlat);
+          reflectedLight.indirectDiffuse *= pit; reflectedLight.indirectSpecular *= pit*.5;
           // Sunlit walls bounce warm light back into the shade.
           reflectedLight.indirectDiffuse += diffuseColor.rgb*vec3(.34,.165,.075)*vShade.y*(.4+.6*max(0., .5-.5*normal.y));`);
     },
   });
+  // Ledges and ridge lines catch the low sun, but only where it reaches them.
+  return high ? rimLight(m, { sun: air.uSun, tint: 0xffa860, strength: .55, power: 3.4, mask: "vShade.x*(1.-.6*gFlat)" }) : m;
 }
 
 export function createSky(air, surfaces) {

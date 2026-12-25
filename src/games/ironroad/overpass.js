@@ -50,7 +50,7 @@ export function* stretches(size, from = START, to = END) {
     d = next;
   }
 }
-const standing = d => !JUMPS.some(j => d > j.lip - 1 && d < j.land + 1);
+export const standing = d => !JUMPS.some(j => d > j.lip - 1 && d < j.land + 1);
 const inside = (d, pad) => JUMPS.some(j => d > j.d - pad && d < j.land + pad);
 
 export function instances(root, geometry, material, poses, { shadow = true, receive = true, group = 0, color } = {}) {
@@ -275,7 +275,7 @@ export function createOverpass(root, air, surfaces, steel, { high = true, headle
   instances(root, boards, board, gantries.filter(g => g[1] === 3).flatMap(([d], i) => [at(d, i % 2 ? -4.2 : 3.4, 7.35).multiply(pose(0, 0, .55, i % 3 ? 0 : .07, 0, i % 2 ? .02 : -.045)), ...(i % 2 ? [at(d, 4.2, 7.3).multiply(pose(0, 0, .55))] : [])]));
 
   const lamp = (color, power) => new THREE.MeshStandardMaterial({ color: 0x140a04, emissive: color, emissiveIntensity: power, roughness: .4 });
-  const amber = dusty(lamp(0xff9a2e, 6), air), red = dusty(lamp(0xff2a10, 5), air), white = dusty(lamp(0xffe2b0, 1.5), air);
+  const amber = dusty(lamp(0xff9a2e, 6), air), red = dusty(lamp(0xff2a10, 5), air), white = dusty(lamp(0xffd9a0, 4.5), air);
   const bar = new THREE.BoxGeometry(16.2, .20, .10);
   instances(root, bar, amber, CHECKPOINTS.map(d => at(d - 6, 0, 6.38)), { shadow: false, receive: false });
   instances(root, bar, white, [at(-14, 0, 6.38), at(LENGTH, 0, 6.38)], { shadow: false, receive: false });

@@ -7,6 +7,7 @@ import { artPack, copyTexture, offline } from "../../art.js";
 import { prepareGeometry } from "../../geometry.js";
 import { installVehicle } from "./vehicle-mesh.js";
 import { installCanyon } from "./canyon.js";
+import { craftDetail } from "../../pbr-craft.js";
 
 const SETS = ["asphalt", "cliff", "sand", "concrete", "steel", "container", "paint", "rust", "plate"];
 let cache = null, loading = null;
@@ -131,6 +132,11 @@ export function createSurfaces(anisotropy = 8) {
     map: get(set + "_diff"), normalMap: get(set + "_nor"), roughnessMap: get(set + "_rough"),
     normalScale: new THREE.Vector2(normal, normal),
   });
+  // Packed close-up relief, made in code on every platform.
+  const detail = kind => {
+    if (!made.has("craft-" + kind)) made.set("craft-" + kind, craftDetail(kind, { anisotropy }));
+    return made.get("craft-" + kind);
+  };
   // Soft tileable noise: r and g broad, b fine, a puffy smoke.
   const grain = () => {
     if (made.has("noise")) return made.get("noise");
@@ -152,7 +158,7 @@ export function createSurfaces(anisotropy = 8) {
     return t;
   };
   return {
-    get, maps, grain, details: cache?.details, real: Boolean(cache),
+    get, maps, grain, detail, details: cache?.details, real: Boolean(cache),
     prop: name => cache?.props.getObjectByName(name) ?? null,
     sky: () => cache?.sky ?? null,
     dispose() { for (const t of made.values()) t.dispose(); made.clear(); },
