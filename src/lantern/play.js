@@ -14,6 +14,7 @@ import {createFriends} from '../friends.js';
 import {backLink} from '../back.js';
 import {createPadMenu,padBadge} from '../gamepad.js';
 import {arcadeService} from '../online.js';
+import {installErrorBuffer,sanitizeContext} from '../report-ui.js';
 
 const script=document.currentScript;
 const party=script.party;
@@ -26,6 +27,8 @@ const records=script.dataset.puzzle ? recordBook(store,"","") : recordBook(store
 const device=(()=>{try{return localStorage}catch{return null}})();
 const clock=script.dataset.puzzle?null:playClock(device,'lantern',{signal:frameEvents.signal});
 const friends=script.dataset.puzzle?null:createFriends({storage:device,account:createAccount(device,window,frameEvents.signal),base:arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE)});
+const reportService=script.dataset.puzzle?"":arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE);
+const readErrors=script.dataset.puzzle?()=>[]:installErrorBuffer(window);
 let idle,counted=false;
 function moved(){clock?.active(true);clearTimeout(idle);idle=setTimeout(()=>clock?.active(false),60000)}
 const requested=script.dataset.puzzle||new URLSearchParams(location.search).get('lantern');
@@ -39,7 +42,7 @@ document.body.className='atlas';
 const small=(id,glyph,label)=>'<button type="button" id="'+id+'" class="la-round" aria-label="'+label+'" title="'+label+'">'+icon(glyph)+'</button>';
 const button=(id,glyph,label,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+icon(glyph)+'<span>'+label+'</span></button>';
 (party?.root??document.body).innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"></canvas><div class="la-shade"></div>'+
-'<div class="la-top"><a class="la-round" id="la-home" href="'+(script.dataset.puzzle?home:'./games/lantern')+'" aria-label="Back">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+button('share','share','Share','la-glass')+'</div></div>'+
+'<div class="la-top"><a class="la-round" id="la-home" href="'+(script.dataset.puzzle?home:'./games/lantern')+'" aria-label="Back">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+(script.dataset.puzzle?'':small('report','flag','Report an issue'))+button('share','share','Share','la-glass')+'</div></div>'+
 '<div class="la-frame" id="stage"></div><div id="tiles" role="group" aria-label="Light puzzle"></div>'+
 '<div class="la-meter"><div class="la-count">'+icon("lantern")+'<strong id="count"></strong><span id="all"></span></div><div id="track"></div><div class="la-moves"><strong id="moves"></strong> <span id="noun">moves</span></div></div>'+
 '<div id="base"><div id="line" role="status" aria-live="polite"></div><div class="la-bar" id="bar"></div></div>'+
@@ -407,6 +410,26 @@ $('sound').onclick=()=>{
  $('sound').innerHTML=icon(muted?'quiet':'sound');
 };
 $('info').onclick=instructions;
+if($('report'))$('report').onclick=()=>{
+ const cats=['bug','graphics','controls','performance','audio','gameplay','idea'];
+ ask('Quick report','Tell us what happened in Lantern Atlas. No personal info or puzzle invites are sent.',
+  '<label style="display:block;text-align:left;font-size:13px;opacity:.85;margin-bottom:6px">Category<select id="rep-cat" style="width:100%;margin-top:4px;padding:8px;border-radius:10px;background:#0b2336;color:#fff;border:1px solid rgba(255,255,255,.2)">'+cats.map(c=>'<option value="'+c+'">'+c[0].toUpperCase()+c.slice(1)+'</option>').join('')+'</select></label>'+
+  '<label style="display:block;text-align:left;font-size:13px;opacity:.85;margin-bottom:8px">Details<textarea id="rep-msg" rows="3" maxlength="1200" placeholder="Describe the issue or idea (8+ chars)…" style="width:100%;margin-top:4px;padding:8px;border-radius:10px;background:#0b2336;color:#fff;border:1px solid rgba(255,255,255,.2);font:inherit"></textarea></label>'+
+  button('rep-send','flag','Send report','la-main'));
+ $('rep-send').onclick=async()=>{
+  const message=($('rep-msg').value||'').trim();
+  if(message.length<8){$('response').textContent='Please write at least 8 characters.';return}
+  const btn=$('rep-send');btn.disabled=true;$('response').textContent='Sending…';
+  try{
+   if(!reportService)throw new Error('Offline');
+   const context=sanitizeContext({route:location.pathname,viewport:innerWidth+'x'+innerHeight,mode:editable?'create':party?'party':'solo',ua:navigator.userAgent,errors:readErrors()});
+   const res=await fetch(reportService+'/v1/reports',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'no-referrer',body:JSON.stringify({game:'lantern',source:'ingame',category:$('rep-cat').value,message,tags:[],context})});
+   const data=await res.json().catch(()=>({}));
+   if(!res.ok||!data.ok)throw new Error(data.error||'Could not send report');
+   dialog.close();notice('Report '+data.id+' sent — thanks!');
+  }catch(e){btn.disabled=false;$('response').textContent=e?.message||'Could not send report right now.'}
+ };
+};
 $('share').onclick=share;
 const chat = chatShare(window,frameEvents.signal);
 let ready=false;

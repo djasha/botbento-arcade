@@ -16,6 +16,7 @@ const paths={
  switch:'M3 6h3c5 0 6 12 12 12h3m-3-3 3 3-3 3M3 18h3c2.5 0 3.5-2 4-3M14 9c1-2 2-3 4-3h3m-3-3 3 3-3 3',
  lantern:'M9 3h6M8 6h8l3 4v5l-3 3H8l-3-3v-5zM9 6v12M15 6v12M12 18v4M12 3v3',
  check:'M3 12l6 6L21 6',
+ flag:'M5 21V4m0 0h11l-2 4.5 2 4.5H5',
 }
 export const icon=(name)=>'<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
 

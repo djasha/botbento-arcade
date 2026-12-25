@@ -3,27 +3,27 @@
   "id": "fursan",
   "title": "Fursan Al-Hasanat",
   "titleAr": "فُرسان الحسنات",
-  "version": "0.4.0-alpha",
-  "releasedAt": "2026-12-16",
+  "version": "0.6.0-alpha",
+  "releasedAt": "2026-12-25",
   "status": "In development",
   "genre": "Action adventure",
   "accent": "#c9973e",
   "creator": "BotBento Studios",
-  "tagline": "Follow a lost brass seal from the rooftops to the water market.",
-  "description": "Choose one of three knights in Al-Mawrid at sunset. Ask Suha about a lost seal, identify its owner, divide six portions of water fairly and ride through the citadel gate to reach Rabab’s orchard. The first mission is in private testing.",
+  "tagline": "Follow a broken brass seal across three acts from the citadel rooftops to the dawn council.",
+  "description": "Choose Hazim (Justice), Noor (Responsibility), or Thabit (Protection) in Al-Mawrid across a full three-act campaign. Uncover the forged seal on the shared Evidence Board, master non-lethal saif parries, balance the canal sluice gates, ride Ghayma in mounted pursuits, and decide the oasis's dawn ruling.",
   "engine": "Unity 6 · Universal Render Pipeline",
   "platforms": [
     "Unity WebGL · private playtest",
     "Touch and keyboard",
-    "Linux build"
+    "Linux & Android build"
   ],
   "highlights": [
-    "Choose the knight of Justice, Responsibility or Protection",
-    "Steer on foot or horseback with a thumbstick and drag to look around",
-    "Follow the shoppers past lanterns, shaded market stalls and the canal",
-    "Find the engraving and solve the three-jar puzzle",
-    "Hear an original score, courtyard ambience and hoofbeats",
-    "Arabic dialogue and a 12-second opening with English subtitles"
+    "Full 3-act campaign (14 beats, 3 endings) with mid-story Faris handoff and shared Evidence Board",
+    "Path-distinct gameplay: non-lethal saif duel-disarm, physical canal sluice routing, and mounted Ghayma pursuit",
+    "AAA golden-hour Al-Mawrid with stratified desert mesas, vine-draped orchard court, brass braziers, and GPU-baked GI",
+    "Speed-responsive flowing cloaks, hand-to-rein mounted IK, and rooftop parkour vaults and ledge climbs",
+    "Bilingual Arabic & English HUD with live directional compass and 23 original procedural musical and audio cues",
+    "Playable Unity 6 WebGL2 export verified error-free in Chrome"
   ],
   "repository": null,
   "repoVisibility": "private",
@@ -38,43 +38,79 @@
   },
   "gallery": [
     {
-      "url": "releases/fursan-unity-rooftop.webp",
-      "caption": "The emerald knight above the gate with touch controls",
-      "bytes": 159496,
-      "sha256": "be8a1d27cde758623b49f226d883e208abf959c2b29885a323ea12315dce021e"
+      "url": "releases/fursan-unity-horizon.webp",
+      "caption": "Al-Mawrid horizon with stepped sandstone mesas, windcatchers, and soaring falcons",
+      "bytes": 159642,
+      "sha256": "2723c6f4b4770a4ca049f39438f7c44a14bd7954096e4d25871fc5520d3bf86a"
     },
     {
-      "url": "releases/fursan-unity-bazaar.webp",
-      "caption": "The canal and the water seller’s stall",
-      "bytes": 183838,
-      "sha256": "655edc914e4c5dd2eded8bb88b5ff1633b42321ab627422985b97bf0fc6bce83"
+      "url": "releases/fursan-unity-orchard.webp",
+      "caption": "The vine-draped Orchard Court with pomegranates, woven carpets, and carved sanctuary doors",
+      "bytes": 173770,
+      "sha256": "1b67153c713920f1e6609b1398e49a931971c80f8895b2a5668f69fa870b2b85"
     },
     {
-      "url": "releases/fursan-unity-souk.webp",
-      "caption": "The crimson knight meets Suha in the water market",
-      "bytes": 99870,
-      "sha256": "3fb5f03612656ab60d61c097bb1cfd2b4be1dd15e0231b7ca9435e9107ae0d52"
+      "url": "releases/fursan-unity-rampart.webp",
+      "caption": "South rampart parkour route with brass braziers, stepped merlons, and rooftop beam",
+      "bytes": 222064,
+      "sha256": "8a6c584eb9bdf68e0856d20bfb8c8aaac4f2d79005494898e8cfecca0781570a"
+    },
+    {
+      "url": "releases/fursan-unity-night.webp",
+      "caption": "Act II lantern-lit night in the water market with moonlight and pierced-brass oil lamps",
+      "bytes": 149182,
+      "sha256": "05dd676889da4abce215d39e102d6b589f54e81357a8eeeea6b12f02de75e0bf"
     },
     {
       "url": "releases/fursan-unity-horse-gate.webp",
-      "caption": "Riding through the gate toward Rabab",
-      "bytes": 146820,
-      "sha256": "880feca3c8f82540ad933124c3ad9cde09fa083c4bdf4ebb8feee0850951591f"
+      "caption": "Mounted on Ghayma with draped embroidered cloak and rein IK before the citadel gate",
+      "bytes": 69392,
+      "sha256": "acd0a6c21870b1537330c5fc8781701a0d077ecfecf2168e7711280b9bdfcdd6"
     },
     {
       "url": "releases/fursan-unity-skyline.webp",
-      "caption": "The skyline at sunset",
-      "bytes": 201426,
-      "sha256": "5c1c5ba594ed7dcb21df3a0f5d0da8b45aa82be765b271c6c86a48d6c54256a7"
-    },
-    {
-      "url": "releases/fursan-unity-portrait.webp",
-      "caption": "The ivory knight on the citadel rampart",
-      "bytes": 139030,
-      "sha256": "0e54e8b9fb83bf96d1d613a3c860ea5ec033d46b6c698d0d5157351a8f632598"
+      "caption": "Organic Al-Mawrid terraced skyline and stratified desert escarpments at golden hour",
+      "bytes": 234744,
+      "sha256": "d90d36ace8414d4cf1a3d4b4b8b7014866b6ce71686ab393676be1f66f6196e1"
     }
   ],
   "changelog": [
+    {
+      "version": "0.6.0-alpha",
+      "date": "2026-12-25",
+      "sections": [
+        {
+          "title": "AAA golden-hour graphics, full three-act",
+          "items": [
+            "Al-Mawrid AAA visual overhaul: Replaced smooth horizon mounds with stepped, stratified sandstone escarpments and 3-band golden-hour haze; fixed skybox highlight blowout; upgraded volumetric god-rays with drifting dust motes; added hammered brass braziers, pierced-brass hanging la",
+            "Hero, mount & rigging polish: Speed-responsive mounted cloak draping across Ghayma's saddle and croup, hand-to-rein IK, grounded dodge-roll and braced ledge-hang poses, safer sprint-to-vault clearance, gait-synced hoof dust/audio, and desert-dust hem gradients in FursanCharacter.",
+            "Full 3-act campaign («أمانة السقّاء»): Expanded the 4-beat slice into all 14 beats across Acts I–III with the shared Evidence Board («لوح الأمانة»), mid-campaign Faris handoff («سلِّم الأمانة»), Ghanim's dawn council contest, three affinity endings, and Rabab's epilogue.",
+            "Three path-distinct gameplay set-pieces: Non-lethal straight-saif Duel-Disarm (timed parry, posture break & yield) for Hazim, physical Multi-Gate Sluice Water Routing for Noor, and Mounted Ghayma Gallop Interdiction for Thabit, with souk shoppers stepping aside to watch active en",
+            "Three hours of light: Act I keeps its golden hour, Act II falls to a cobalt, moonlit night with 2.2× brighter braziers and brass lanterns, and Act III rises to a rosy dawn with lavender shade and low mist. The light blends as the story moves on.",
+            "Clearer set-pieces: A closing gold ring times the parry and the lost saif arcs into the sand; turquoise levels and golden runs show the water balance; and the Night Rider carries a flickering lantern, a streaming scarf and a wake of golden dust.",
+            "Bilingual HUD, compass & adaptive score: Added top-center directional compass, live encounter timing overlay, English subtitle toggle (L), Evidence Board (Tab), and 9 new procedural Arabic cues + investigation/tension music crossfades (23 total clips verified byte-identical).",
+            "DOMI Ubuntu RTX 5050 pipeline & WebGL2 verification: Added scripts/domi_unity_build.sh, baked Progressive GPU GI (477 probes, 395 static meshes), exported the playable WebGL2 build (70.7 MiB compressed), and passed the 16-frame Chrome 159 Playwright WebGL2 smoke playtest with 0 c"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.0-alpha",
+      "date": "2026-12-17",
+      "sections": [
+        {
+          "title": "Golden-hour light, flowing cloaks and sm",
+          "items": [
+            "Baked indirect golden-hour lighting and light probes warm the shaded souk, well pavilion, gatehouse arches, and characters, paired with softened sunset sky exposure and bloom.",
+            "Added flowing, cloth-simulated cloaks with woven-gold hem trim for all three knights, custom character shading with rim light and subsurface warmth, and grounded boot and hoof contact shadows.",
+            "Expanded the Al-Mawrid skyline with denser 3D Levantine houses, neighborhood domes, minarets, higher desert escarpments, and flush-mounted gate banners and brass sconces.",
+            "Shoppers now wear varied Levantine fabric dyes and heights without tinting faces or headscarves, and gain an over-the-shoulder dialogue camera with path-specific greetings when speaking with Suha, Salim, and Rabab.",
+            "Trimmed WebGL texture budgets while keeping 2K hero albedo maps, cutting the compressed WebGL2 download by roughly 21% (to 65.7 MiB) alongside the baked lighting.",
+            "Six refreshed in-engine captures come from Unity 6 on Linux; live phone performance and touch acceptance remain in private testing."
+          ]
+        }
+      ]
+    },
     {
       "version": "0.4.0-alpha",
       "date": "2026-12-16",
@@ -145,5 +181,5 @@
     }
   ],
   "recentCommits": [],
-  "syncedAt": "2026-12-16T04:54:07Z"
+  "syncedAt": "2026-12-25T14:09:37Z"
 }
