@@ -123,14 +123,25 @@ export function readPad(index = 0, { deadzone = DEADZONE, exponent = STEERING, t
 
 const rumbles = [];
 const GAP = 80;
+let rumbleEnabled = true;
+export function setRumbleEnabled(enabled) {
+  if (rumbleEnabled === enabled) return;
+  rumbleEnabled = enabled;
+  if (enabled) return;
+  for (const effect of rumbles) {
+    try { effect?.motor.reset?.()?.catch?.(() => {}); } catch {}
+  }
+  rumbles.length = 0;
+}
 /** Returns whether it played. Blows in quick succession share one rumble unless the next is longer. */
 export function rumblePad(index, strong, weak, ms, now = performance.now()) {
+  if (!rumbleEnabled) return false;
   const last = rumbles[index], time = clamp(Math.round(ms) || 0, 0, 1000);
   if (!time || last && now - last.at < GAP && now >= last.at && time <= last.time) return false;
   try {
     const motor = padAt(index)?.vibrationActuator;
     if (!motor?.playEffect) return false;
-    rumbles[index] = { at: now, time };
+    rumbles[index] = { at: now, time, motor };
     motor.playEffect("dual-rumble", { startDelay: 0, duration: time, strongMagnitude: clamp(strong || 0, 0, 1), weakMagnitude: clamp(weak || 0, 0, 1) })?.catch?.(() => {});
     return true;
   } catch { return false; }
