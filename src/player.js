@@ -5,7 +5,7 @@ import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, padControls, padHint, padTriggers, $, toast, share, store } from "./ui.js";
 import { chatShare, reportPlay } from "./invite.js";
 import { controls, digital, makeAudio, SETTLE } from "./controls.js";
-import { createPadMenu, padCount, rumblePad } from "./gamepad.js";
+import { createPadMenu, padCount, padNotice, rumblePad } from "./gamepad.js";
 import { createStage, loadGame } from "./scene.js";
 export { gameCode } from "./scene.js";
 import { watchDensity } from "./display.js";
@@ -18,6 +18,7 @@ import { playClock } from "./history.js";
 import { backLink } from "./back.js";
 import { poster } from "./brand.js";
 import { coopConfig, coopOptions } from "./coop.js";
+import { syncLabel } from "./coop-net.js";
 import { bindPicker, picker } from "./coop-picker.js";
 import { esc } from "./releases.js";
 import { mountFightHud } from "./games/ironveil/hud.js";
@@ -152,7 +153,12 @@ export async function run(edition, entry = {mode:"menu"}){
     const index=input.padIndex(race?.pvp?0:slot);
     return index>=0&&rumblePad(index,strong,weak,ms);
   }
-  function paintSeats(){
+  function paintSeats(event){
+    if(event)padNotice(event,toast,(slot,connected)=>{
+      if(race?.pvp && slot===0)return race.slot;
+      if(arenaConfig?.localMode==="local2p" && padCount()===(connected?1:0) && input.padIndex(1)===0)return 1;
+      return slot;
+    });
     if(!coop)return;
     const count=padCount();
     for(const pill of root.querySelectorAll("[data-seat]")){
@@ -190,19 +196,42 @@ export async function run(edition, entry = {mode:"menu"}){
   const fields=Object.fromEntries(["score","primary","secondary","hint","progress","stats","pause","controls"].map(k=>[k,$("#"+k)]));
   const bar=$("#progress i");
   const set=(element,value)=>{if(element.textContent!==value)element.textContent=value};
-  function updateHud(){
+  let shownScore,shownProgress,sidebarAt=0;
+  const raceLine=document.createElement("span"),sync=document.createElement("span");
+  sync.className="sync";
+  sync.title="Round trip to the room server";
+  function updateHud(now=performance.now()){
     const status=game.status();
-    set(fields.score,points(status.score));
-    set(fields.primary,status.primary);
-    set(fields.secondary,status.secondary);
+    if(shownScore!==status.score){
+      shownScore=status.score;
+      set(fields.score,points(shownScore));
+    }
+    set(fields.primary,String(status.primary));
+    set(fields.secondary,String(status.secondary));
     set(fields.hint,status.hint||"");
-    fields.hint.hidden=mode!=="play"||!status.hint;
-    bar.style.transform="scaleX("+Math.max(0,Math.min(1,status.progress))+")";
+    const hideHint=!status.hint;
+    if(fields.hint.hidden!==hideHint)fields.hint.hidden=hideHint;
+    // The widest progress track is 246 CSS pixels. Skip sub-pixel churn.
+    const progress=Math.round(Math.max(0,Math.min(1,status.progress))*1000);
+    if(shownProgress!==progress){
+      shownProgress=progress;
+      bar.style.transform="scaleX("+progress/1000+")";
+    }
     fightHud?.update(game.fightHud?.(), mode==="play");
+    // Score comparisons and RTT change much less often than the simulation.
+    if(now<sidebarAt || (!race&&!arena&&!rival))return;
+    sidebarAt=now+100;
     if(race)race.send(status, log);
-    rivals.hidden=!rival&&!race&&!arena&&arenaConfig?.localMode!=="local2p";
     if(arena)set(rivals,arena.snapshot().slice(1).map(p=>p.name+' '+points(p.score)).join(' · '));
-    if(race)set(rivals,race.line());
+    if(race){
+      set(raceLine,race.line());
+      if(race.pvp){
+        const waiting=race.lockstep.stalled,hideSync=!race.together;
+        if(sync.hidden!==hideSync)sync.hidden=hideSync;
+        if(sync.hasAttribute("data-waiting")!==waiting)sync.toggleAttribute("data-waiting",waiting);
+        set(sync,syncLabel(race.rtt,waiting));
+      }
+    }
     else if(rival){
       const r=rival.snapshot();
       set(rivals,(rival.source==="best"?"Best replay":"Pace bot")+"  "+points(r.score)+(r.finished?" ✓":""));
@@ -223,7 +252,9 @@ export async function run(edition, entry = {mode:"menu"}){
     $("#arena").hidden=mode!=="ready";
     fields.controls.hidden=playing||mode==="loading";
     fields.hint.hidden=true;
-    rivals.hidden=true;
+    rivals.hidden=!playing||(!rival&&!race&&!arena&&arenaConfig?.localMode!=="local2p");
+    shownScore=undefined;
+    sidebarAt=0;
     if(!playing)fightHud?.update(null,false);
     overlay.replaceChildren();
     last=0;
@@ -320,7 +351,7 @@ export async function run(edition, entry = {mode:"menu"}){
     const bestRun=saves.top();
     leaderboard(edition,online,lastBest&&(!bestRun||lastBest.score>bestRun.score)?lastBest:bestRun);
   }
-  async function openRoom(token){
+  async function openRoom(token,joinOnly=false){
     audio.unlock();
     const {lobby}=await import("./social.js").catch(unavailable);
     if(!lobby){party?.failed();return}
@@ -333,7 +364,7 @@ export async function run(edition, entry = {mode:"menu"}){
       game.render(0,"ready");
       stage.draw();
       preparedRoom=room;
-    },party);
+    },party,joinOnly);
   }
   window.addEventListener("hashchange",()=>{
     if(!roomsEnabled||mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -347,6 +378,7 @@ export async function run(edition, entry = {mode:"menu"}){
   function begin(){
     if(!game||sheet.open||disposed||mode==="play"||mode==="live")return;
     if(mode==="ready"&&invite&&online){openRoom(invite);return}
+    if(mode==="ended"&&race?.together){race.rematch();return}
     if(mode==="paused")activate();
     else startRun(mode==="ready"&&saved?{resume:saved}:{bot:!!rival&&!race,config:arenaConfig});
   }
@@ -362,8 +394,10 @@ export async function run(edition, entry = {mode:"menu"}){
       if((bot||resume?.bot) && !createRival)({createRival}=await import("./rival.js"));
     }catch{unavailable();return}
     if(disposed||attempt!==starting)return;
+    // A guest may still be looking at the leaderboard when the host restarts.
+    if(room && race===room && sheet.open)sheet.close();
     if(!game||disposed||sheet.open)return;
-    race?.stop();
+    if(race!==room)race?.stop();
     race=room;
     arenaConfig=config;
     session=null;
@@ -379,6 +413,10 @@ export async function run(edition, entry = {mode:"menu"}){
     }else if(customBuilt)buildGame();
     input.setSplit2p(config?.localMode==="local2p");
     rivals.innerHTML=config?.localMode==="local2p"?seatPills:"";
+    if(race){
+      rivals.append(raceLine);
+      if(race.pvp)rivals.append(sync);
+    }
     paintSeats();
     log=resume?.log??createReplay(g.id,difficulty,soloOptions);
     arena=config&&!config.localMode?createArena({...config,picks:log.picks,mode:"human-vs-bots"}):null;
@@ -459,11 +497,21 @@ export async function run(edition, entry = {mode:"menu"}){
       ${!portable&&!chat&&account&&!account.isSignedIn()?'<small class="save-note"><a id="score-connect" class="inline-link" href="'+account.signInHref()+'">Sign in with BotBento</a> to sync scores &amp; favorites across devices</small>':''}
       ${versus?'<small class="save-note">'+versus+'</small>':''}
       ${race?'<section class="room-result"><b>'+(race.pvp?'Match result':'Room standings')+'</b><small id="race-summary" role="status"></small></section>':''}
-      <div class="actions"><button id="again" class="button bright">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
+      ${race?.together&&race.host?`<div class="actions" id="rematch-actions">
+        <button id="rematch" class="button bright" disabled>${action("replay","Play again together")}</button>
+        ${coop.stages.length>1?'<button id="next-stage" class="button glass" disabled>Next stage</button>':""}
+      </div>`:""}
+      <div class="actions"><button id="again" class="button ${race?.together?"soft":"bright"}">${action("replay",race?(checkpoint?"Continue solo":"Play solo"):"Play again")}</button><button id="challenge" class="button glass">${action("share",score?"Challenge":"Share game")}</button></div>
       <div class="actions">${online?'<button id="scores" class="button text">Leaderboard</button>':''}<button id="edit" class="button text">Remix</button>${custom?'':'<button class="button text" id="recording">Replay</button>'}<button id="modes" class="button text">Menu</button></div>
     </div>`;
     connectLink($("#score-connect"), account, toast);
-    if(race)set($("#race-summary"),race.outcome());
+    if(race)race.refreshResult();
+    if($("#rematch"))$("#rematch").onclick=()=>race.rematch();
+    if($("#next-stage")){
+      const next=coop.stages[(coop.stages.findIndex(s=>s.id===race.stage)+1)%coop.stages.length];
+      $("#next-stage").textContent="Next stage · "+(next.name??next.label??next.id);
+      $("#next-stage").onclick=()=>race.rematch(next.id);
+    }
     if($("#scores"))$("#scores").onclick=showScores;
     if($("#recording"))$("#recording").onclick=async()=>{
       const modules=await Promise.all([import("./arena-panel.js"),import("./bot-arena.js")]).catch(()=>null);
@@ -485,7 +533,7 @@ export async function run(edition, entry = {mode:"menu"}){
       arena=arenaConfig=null;race?.stop();race=null;rival=null;saved=saves.resume();game.reset();showIntro();schedule()};
     set($(".result h2"),race&&!race.pvp?"Race complete":title);
     set($(".result p"),race&&g.id==="ionwake"?"Against course rivals · "+title+" · "+detail:detail);
-    $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):arenaConfig?.localMode?startRun({config:arenaConfig}):begin();
+    $("#again").onclick=()=>checkpoint?startRun({resume:checkpoint}):arenaConfig?.localMode?startRun({config:arenaConfig}):race?startRun({}):begin();
     $("#challenge").onclick=()=>shareRun(score);
     bindRemix();
     paintPad();
@@ -597,7 +645,7 @@ export async function run(edition, entry = {mode:"menu"}){
         }
       }
       if(mode==="play"&&race?.pvp&&race.lockstep)race.lockstep.flushIfReady();
-      if(advanced&&mode==="play")updateHud();
+      if(advanced&&mode==="play")updateHud(now);
     }
     if (playing) stage.adapt(dt);
     game.render(Math.min(.067,dt),mode,mode==="play"&&!waitingForPeer ? Math.min(1,acc*60) : 1);
@@ -693,7 +741,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(entry.mode==="menu"&&new URLSearchParams(location.search).get("arena")==="1")openArena();
     if (entry.mode === "solo") begin();
     if (entry.mode === "host" || entry.mode === "join") {
-      if (roomsEnabled) openRoom(entry.mode === "join" ? entry.key : null);
+      if (roomsEnabled) openRoom(entry.mode === "join" ? entry.key : null, Boolean(coop && entry.mode === "join"));
       else toast("Multiplayer is unavailable here. You can play solo.");
     }
     schedule();

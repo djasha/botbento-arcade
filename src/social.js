@@ -3,6 +3,7 @@ import { modal, $, sheet, copy, share, action, toast } from "./ui.js";
 import { randomId, standings } from "./online.js";
 import { viewerLink, viewStream, entryMode } from "./invite.js";
 import { practice, practiceResult } from "./practice.js";
+import { bindJoinForm, joinForm, roomCode } from "./coop-code.js";
 import { createCoopLockstep } from "./coop-net.js";
 import { coopConfig } from "./coop.js";
 import { bindPicker, picker } from "./coop-picker.js";
@@ -69,7 +70,7 @@ export function leaderboard(edition, online, best) {
   update("read");
 }
 
-export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null, prepareMatch, party = null) {
+export function lobby(edition, online, invite, onStart, unlock, chat, initialPick = null, prepareMatch, party = null, joinOnly = false) {
   const token = invite || randomId();
   const url = new URL(playLink(edition.game, {...edition,target:0}), document.baseURI);
   url.hash = "race=" + token;
@@ -81,6 +82,8 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
   let canPractice = false, withBento = false, companion, scoreTimer;
   let number, host, joined = [], countdown = 0, lastSent = 0, progress = 0;
   let pvp = false, lockstep = null, pvpWinner = 0;
+  let roundStart = 0, pendingRematch = false, pingAt = -Infinity, rtt = null;
+  const codes = coop && !party && !invite;
   let lobbyPicks = {}, lobbyStage = initialPick?.stage, subMode = coop?.subMode;
   let startPicks = [], startStage = lobbyStage;
   const results = new Map();
@@ -96,6 +99,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     : coop ? "2 players fight live head-to-head in the same arena. 3–4 players race scores. A watch link only shows the match."
     : "Invite up to three friends to race. A watch link only shows the game.";
   modal(coop?.twoOnly ? "Play together" : coop ? "Duel together" : "Race together", `
+    ${codes ? '<button type="button" id="room-code" title="Copy room code" hidden>Room code <b></b></button>' + joinForm : ""}
     <p>${introText}</p>
     <div class="race-seats" aria-label="Players"></div>
     ${picker(coop, true)}
@@ -111,9 +115,20 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       <button class="button glass" id="watch-link" disabled>Share watch link</button>
       <button class="button text" id="copy-invite" disabled>Copy invite link</button>
     </div>
-    <p class="fine">Anyone with the invite link can join before the start. Rooms close after 10 minutes. ${coop?.twoOnly ? "Matches are unranked." : "Up to 8 viewers can follow your run. Posting a score is optional."}</p>`, label(edition), () => {
+    <p class="fine">Anyone with the invite link${codes ? " or code" : ""} can join before the start. Rooms close after 10 minutes. ${coop?.twoOnly ? "Matches are unranked." : "Up to 8 viewers can follow your run. Posting a score is optional."}</p>`, label(edition), () => {
     leave?.();
     if (!started) { stop(); if (party && !party.signal.aborted) party.back(); }
+  });
+  const codeButton = $("#room-code"), form = $(".join-code");
+  bindJoinForm(form, online.findRoom, room => {
+    if (inactive || countdown || started || !sheet.open) return;
+    if (token === room.token) { form.querySelector("small").textContent = "That’s your room. Share this code with a friend."; return; }
+    if (room.game !== edition.game.id || room.difficulty !== edition.difficulty) {
+      location.assign(room.href);
+      return;
+    }
+    // Replacing the modal disposes this tab’s empty host socket.
+    lobby(edition, online, room.token, onStart, unlock, chat, initialPick, prepareMatch, null, true);
   });
   const status = $("#room-status"), seats = $(".race-seats"), start = $("#start-race");
   const send = $("#invite"), copyButton = $("#copy-invite"), actions = $("#room-actions");
@@ -159,10 +174,21 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
   };
   const race = {
     stop,
+    refreshResult: () => refresh(),
     get disconnected() { return inactive; },
     get pvp() { return pvp; },
     get slot() { return number === 2 ? 1 : 0; },
     get lockstep() { return lockstep; },
+    get rtt() { return rtt; },
+    get together() { return pvp && !inactive && joined.length === 2 && !lockstep.remoteLeft; },
+    get host() { return number === 1; },
+    get canRematch() { return race.together && race.host && !pendingRematch && results.get(1)?.done && results.get(2)?.done; },
+    rematch(stage) {
+      if (!race.canRematch) return;
+      pendingRematch = true;
+      emit({ type: "rematch", start: roundStart, stage });
+      refresh();
+    },
     get picks() { return startPicks; },
     get stage() { return startStage; },
     get subMode() { return subMode; },
@@ -172,6 +198,10 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       const now = performance.now();
       if (now - lastSent < 400 || inactive) return;
       lastSent = now;
+      if (pvp && now - pingAt >= 2000) {
+        pingAt = Math.floor(now);
+        emit({ type: "ping", at: pingAt });
+      }
       progress = Math.max(progress,Math.round(1000 * Math.max(0, Math.min(1, state.progress || 0))));
       emit({type:"tick",score:Math.floor(state.score),progress});
       if (!pvp) stream.update(log);
@@ -203,8 +233,8 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       if (inactive) return pvp ? "Room closed · AI took over" : "Room closed · Playing locally";
       if (pvp) {
         const opp = number === 1 ? 2 : 1;
-        const statusText = lockstep?.remoteLeft ? "P" + opp + " left (AI took over)" : lockstep?.stalled ? "Syncing P" + opp + "…" : (subMode === "coop" ? "Co-Op with P" : "Live 1v1 vs P") + opp;
-        return "You · P" + number + "    " + statusText + (stream.count ? "  ·  " + stream.count + " watching" : "");
+        const statusText = lockstep?.remoteLeft ? "P" + opp + " left · AI took over" : subMode === "coop" ? "Co-Op" : "1v1";
+        return "P" + number + " · " + statusText + (stream.count ? " · " + stream.count + " watching" : "");
       }
       const others = joined.filter(n=>n!==number).map(n=>{
         const r = results.get(n);
@@ -229,7 +259,19 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
   };
   const refresh = () => {
     const score = $("#race-summary");
-    if (started && score) score.textContent = race.outcome();
+    if (!started || !score) return;
+    score.textContent = race.outcome();
+    if (!pvp) return;
+    const buttons = $("#rematch-actions");
+    if (buttons) {
+      buttons.hidden = !race.together || pendingRematch;
+      for (const button of buttons.children) button.disabled = !race.canRematch;
+    }
+    if (race.together) {
+      if (pendingRematch) score.textContent = "Preparing next round…";
+      else if (!race.host) score.textContent += " · Waiting for the host…";
+      else if (!race.canRematch) score.textContent += " · Waiting for partner…";
+    }
   };
   const paintPicks = bindPicker(sheet, (field, value) => {
     if (started || countdown || inactive || !connected || (field !== "character" && number !== host)) return;
@@ -261,6 +303,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       }
       return;
     }
+    if (form) form.hidden = joined.length > 1;
     const ready = joined.length > 1 || (!coop?.twoOnly && (stream.count > 0 || withBento));
     start.hidden = host !== number || !ready;
     start.disabled = false;
@@ -273,14 +316,17 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     send.disabled = copyButton.disabled = joined.length===capacity;
   }
   function pulse() {
-    if (inactive || !sheet.open) return;
+    if (inactive || (!started && !sheet.open)) return;
     const left = Math.ceil((countdown-performance.now())/1000);
     if (left>0) {
-      status.textContent = "Get ready · "+left;
+      const note = started ? $("#race-summary") : status;
+      if (note) note.textContent = "Get ready · "+left;
       timer = setTimeout(pulse,Math.min(100, Math.max(0, countdown - performance.now())));
     } else {
+      if (!started) sheet.close();
       started = true;
-      sheet.close();
+      countdown = 0;
+      pendingRematch = false;
       onStart(race);
     }
   }
@@ -298,7 +344,7 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
       toast("Room closed. Your local game is still available.");
     }
   }
-  try { socket = online.socket(token); }
+  try { socket = online.socket(token, { createCode: codes, joinOnly }); }
   catch { disconnect(); return; }
   timer = setTimeout(disconnect,12000);
   if (party) {
@@ -316,6 +362,11 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
         clearTimeout(timer);
         number = data.number;
         connected = true;
+        if (codeButton && roomCode(data.code)) {
+          codeButton.hidden = false;
+          codeButton.querySelector("b").textContent = data.code;
+          codeButton.onclick = () => copy(data.code, "Room code copied");
+        }
         canPractice = data.practiceAvailable === true;
         if (coop && initialPick && (!invite || initialPick.characterChosen)) {
           const { character, stage, subMode } = initialPick;
@@ -342,7 +393,17 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
         refresh();
         break;
       case "start":
-        if (countdown || started) break;
+        if (countdown || (started && (!pvp || !data.rematch || data.start <= roundStart))) break;
+        if (started) {
+          pendingRematch = true;
+          results.clear();
+          progress = lastSent = pvpWinner = 0;
+          pingAt = -Infinity;
+          rtt = null;
+          refresh();
+        }
+        roundStart = data.start;
+        if (form) form.hidden = true;
         actions.hidden = true;
         botButton.disabled = true;
         pvp = data.pvp === true && Boolean(coop);
@@ -356,6 +417,9 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
         if (pvp) prepareMatch?.(race);
         if (data.practice === true) companion = practice(edition.game.id,edition.difficulty,countdown);
         pulse();
+        break;
+      case "pong":
+        if (data.at === pingAt) rtt = performance.now() - pingAt;
         break;
       case "pvp":
         if (pvp && lockstep && data.number !== number) {

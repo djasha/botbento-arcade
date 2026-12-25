@@ -7,7 +7,13 @@ import { DEFAULT_INPUT_DELAY, MAX_PVP_RUNS, MAX_PVP_TICK, validPvpPacket, validP
 import { collection } from "../src/catalog.js";
 import { coopConfig } from "../src/coop.js";
 
-const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
+const maxPlayers = 4, maxWatchers = 8;
+const duration = 10 * 60 * 1000;
+const roundState = () => ({
+  stamp: 0, progress: 0, finished: false, checked: false, invalid: false,
+  score: null, winner: null, sync: false, syncTick: 0, departedSync: false,
+  pvpWin: 0, pvpCount: 0, pvpTick: 0, pingAt: 0,
+});
 function roomConfig(id) {
   const game = collection.find(g => g.id === id);
   return game?.coop?.onlineLockstep === true ? coopConfig(game) : null;
@@ -71,7 +77,7 @@ export class Match {
     }
     this.broadcast(message);
   }
-  async join(game, difficulty) {
+  async join(game, difficulty, { issueCode, joinOnly } = {}) {
     const now = Date.now();
     let current = this.players().map(s => s.deserializeAttachment());
     if (current.some(c => now - c.born > duration)) {
@@ -80,6 +86,7 @@ export class Match {
     }
     if (!current.length) this.closeWatchers();
     const coop = roomConfig(game);
+    if (joinOnly && !current.length) return new Response("Room closed", { status: 404 });
     if (current.length >= (coop?.twoOnly ? 2 : maxPlayers) ||
         current.some(c => c.start || c.game !== game || c.difficulty !== difficulty)) {
       return new Response("Already racing", { status: 409 });
@@ -90,15 +97,18 @@ export class Match {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
       role: "player", number, game, difficulty, born: now,
-      start: 0, stamp: 0, progress: 0, finished: false,
-      viewStamp: 0, viewTicks: 0, sync: false, practice,
-      pvp: false, pvpWin: 0, pvpCount: 0, pvpTick: 0,
+      start: 0, viewStamp: 0, viewTicks: 0, practice, pvp: false, ...roundState(),
       ...(coop ? { character: coop.distinctCharacters && current.length
         ? coop.characters.find(c => c.id !== current[0].character).id
         : character(coop, null, number), ...roomPicks(coop, current[0]) } : {}),
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
-    this.tell(server, { type: "welcome", number, practiceAvailable: !coop?.twoOnly });
+    const welcome = { type: "welcome", number, practiceAvailable: !coop?.twoOnly };
+    if (coop && !current.length && issueCode) {
+      // The full-length link still works if the short-code service is down.
+      try { welcome.code = await issueCode(now + duration); } catch {}
+    }
+    this.tell(server, welcome);
     this.roster();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -209,6 +219,25 @@ export class Match {
       this.broadcast(msg);
       return;
     }
+    if (m.type === "ping") {
+      if (!p.pvp || p.finished || raw.length > 80 || now - (p.pingAt || 0) < 1000 || !Number.isSafeInteger(m.at) || m.at < 0) return;
+      socket.serializeAttachment({ ...p, pingAt: now });
+      this.tell(socket, { type: "pong", at: m.at });
+      return;
+    }
+    if (m.type === "rematch") {
+      if (!p.pvp || !p.finished || p.number !== 1 || raw.length > 128 || m.start !== p.start || now < p.start) return;
+      const players = this.players();
+      if (players.length !== 2 || !players.includes(socket) || !players.every(s => s.deserializeAttachment().finished)) return;
+      const coop = roomConfig(p.game);
+      const stage = m.stage === undefined ? p.stage : m.stage;
+      if (!coop?.stages.some(s => s.id === stage)) return;
+      const start = now + 2000;
+      const settings = { pvp: true, picks: p.picks, subMode: p.subMode, stage, start };
+      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), ...roundState(), ...settings });
+      this.broadcast({ type: "start", ...settings, now, rematch: true });
+      return;
+    }
     if (m.type === "pvp") {
       if (!p.pvp || p.finished || (p.number !== 1 && p.number !== 2)) return;
       if (now < p.start - 250 || raw.length > 256) return;
@@ -243,7 +272,7 @@ export class Match {
       return;
     }
     if (m.type === "pvpFinish") {
-      if (!p.pvp || p.finished || raw.length > 128) return;
+      if (!p.pvp || p.finished || now < p.start || raw.length > 128) return;
       if (!Number.isInteger(m.score) || m.score < 0 || m.score > 1e7) return;
       if (m.winner !== 1 && m.winner !== 2 && !(p.subMode === "versus" && m.winner === 0) && !(p.subMode === "coop" && m.winner == null)) return;
       socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: false, score: m.score, winner: m.winner, sync: false });

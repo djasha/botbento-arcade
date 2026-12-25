@@ -136,6 +136,22 @@ export function rumblePad(index, strong, weak, ms, now = performance.now()) {
   } catch { return false; }
 }
 
+// Browser indexes can have gaps. Count usable controllers before this one,
+// including when the browser has already removed a disconnected controller.
+export function padNotice(event, notify, seatFor = slot => slot) {
+  const pad = event?.gamepad;
+  if (!(pad?.buttons?.length >= 4 && pad.axes?.length >= 2) || !Number.isInteger(pad.index)) return;
+  const pads = listPads();
+  let slot = 0;
+  for (let i = 0; i < pad.index; i++) if (usable(pads?.[i])) slot++;
+  if (slot > 1) return;
+  const connected = event.type === "gamepadconnected";
+  const type = { xbox: "Xbox ", ps: "PlayStation ", nintendo: "Nintendo ", pad: "" }[padFamily(pad.id)];
+  notify("P" + (seatFor(slot, connected) + 1) + " " + type + "controller " + (connected ? "connected" : "disconnected"));
+  // A disconnected slot may already point at the other player's controller.
+  if (connected && padAt(slot, pads)?.index === pad.index) rumblePad(slot, .15, .35, 90);
+}
+
 // ---- One frame loop for the page ----
 
 const hubs = new WeakMap();

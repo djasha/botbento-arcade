@@ -352,3 +352,9 @@ export function createPvpSpectator(game, clock = () => 0, delay = DEFAULT_INPUT_
     get received() { return received; },
   };
 }
+
+// Measure the round trip to the room, independently of the peer's input buffer.
+export function syncLabel(ms, stalled) {
+  if (stalled) return "Waiting for partner…";
+  return Number.isFinite(ms) && ms >= 0 ? "Synced · " + Math.round(ms) + " ms" : "Synced";
+}

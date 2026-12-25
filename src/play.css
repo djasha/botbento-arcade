@@ -326,3 +326,19 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
   .stage:has(.coop-rail) .slr{--lift:calc(var(--bottom) + 90px)}
   .stage:has(.coop-rail) .slr .judges{bottom:calc(var(--bottom) + 104px)}
 }
+
+/* Keep frosted menu surfaces off the continuously changing WebGL buffer. */
+.stage[data-mode=play] .hudtop .round,
+.stage[data-mode=play] #stats,
+.stage[data-mode=play] #hint,
+.stage[data-mode=play] #pad button{backdrop-filter:none;box-shadow:none}
+.stage[data-mode=play] .hudtop .round,.stage[data-mode=play] #stats{background-color:#10131ddd}
+.stage[data-mode=play] #progress i{will-change:transform}
+.stage[data-mode=play] #stick i,.stage[data-mode=play] :is(.fh-bar,.fh-mid){box-shadow:none}
+#room-code{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ccff000c;border:1px solid #ccff0030;border-radius:16px;padding:12px 16px;font-size:14px;font-weight:600}
+#room-code b{font:700 21px monospace;letter-spacing:.13em;color:var(--acid)}
+#rivals .sync{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:4px 9px;background:#ffffff12;margin-left:8px;font-size:12px}
+.sync::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--acid)}
+.sync[data-waiting]::before{background:#ffbb53}
+#rematch-actions{flex-direction:column;gap:6px}
+#rematch-actions button{width:100%}

@@ -1,5 +1,7 @@
 import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { connectLink } from "./account.js";
+import { bindJoinForm, joinForm } from "./coop-code.js";
+import { arcadeService, findRoom } from "./online.js";
 import { multiplayerLinks } from "./invite.js";
 import { buildBotDraftUrl } from "./studio-bridge.js";
 import { coopConfig, coopOptions } from "./coop.js";
@@ -114,10 +116,12 @@ export function quickMultiplayerModal(game, { account = null } = {}) {
   const links = multiplayerLinks(game, new URL(playLink(game), document.baseURI));
   const coop = coopConfig(game);
   const localOnly = coop && !coop.onlineLockstep;
+  const service = coop?.onlineLockstep && arcadeService(location.origin, import.meta.env.VITE_ARCADE_SERVICE);
   modal(
     "Play together",
     `<div class="arena play-together">
       <p>Invite once and switch games together.</p>
+      ${service ? joinForm : ""}
       ${links.servers ? `<p><b>${esc(game.title)}</b> · Share an invite from your private match, or join a public server.</p>` :
         localOnly ? `<p>Play <b>${esc(game.title)}</b> together on one device with controllers or a shared keyboard.</p>` :
         `<p>Host <b>${esc(game.title)}</b> for up to ${coop?.twoOnly ? 2 : 4} players and 8 spectators. Share a player invite or a watch link from the room.</p>`}
@@ -129,6 +133,7 @@ export function quickMultiplayerModal(game, { account = null } = {}) {
       </div>
     </div>`,
   );
+  bindJoinForm($(".join-code"), code => findRoom(service, code), room => location.assign(room.href));
   $("#quick-add-bot").onclick = () => inviteBotModal(game, { account });
 }
 

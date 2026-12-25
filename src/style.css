@@ -180,3 +180,10 @@ details[open] p{margin-bottom:10px}
 @view-transition{navigation:auto}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.2s}
 @media(prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}
+
+.join-code{display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:center}
+.join-code label,.join-code small{grid-column:1/-1}
+.join-code label{font-size:14px;font-weight:650}
+.join-code input{min-width:0;width:100%;background:var(--bg);border:1px solid #ffffff38;border-radius:14px;padding:11px 14px;color:var(--paper);font:700 18px monospace;text-transform:uppercase;letter-spacing:.16em}
+.join-code small:empty{display:none}
+.join-code small{color:var(--paper)}
