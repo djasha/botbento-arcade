@@ -2,6 +2,7 @@
 // authored collision surfaces. These meshes never decide a competitive hit.
 import * as THREE from "three";
 import { flies, pads } from "./vehicles.js";
+import { mapLight } from "./flags.js";
 
 function site(add) {
   const rust = 0xe3a16c, sand = 0xffce96;
@@ -140,6 +141,157 @@ function roof(add) {
   }
 }
 
+// --- Surface finishes --------------------------------------------------------
+// Procedural, so they need no texture unit. A prop has one of three finishes,
+// and a batch that mixes them stores the number per vertex. See `mark`.
+const PLAIN=0, LEAF=1, LANTERN=2;
+const finishOf=key=>/^(palm_date|desert_trees|shrub)$/.test(key) ? LEAF : key==="street_lamp" ? LANTERN : PLAIN;
+
+// The lantern panes and the lenses, as masks in normalized model space. They
+// preserve dark metal brackets and hoods even on a heavily tinted atlas. The
+// second entry finds the filament: 1 in the middle of the glass, 0 at its rim.
+const bulbs={
+  street_lamp:["smoothstep(.812,.83,lamp.y)*(1.-smoothstep(.891,.907,lamp.y))",
+    "exp(-pow((lamp.y-.858)*31.,2.))*pow(facing,1.6)"],
+  flood_light:["smoothstep(.76,.83,lamp.z)*(1.-smoothstep(.09,.137,abs(lamp.y-.48)))*(1.-smoothstep(.091,.134,abs(abs(lamp.x-.5)-.29)))",
+    "1.-smoothstep(.012,.1,length(vec2(abs(lamp.x-.5)-.29,(lamp.y-.48)*.9)))"],
+  security_light:["smoothstep(.46,.71,lamp.y)*smoothstep(.08,.44,diffuseColor.g)","pow(facing,3.)"],
+};
+// A white-hot #fff4d8 filament inside sodium glass, or an ice-white tube that
+// turns cyan at its edge in the two cyberpunk arenas.
+function hotCore(key,neon,power) {
+  const [glass,core]=bulbs[key];
+  const [rim,mid,hot]=neon ? ["vec3(.10,1.55,2.5)","vec3(1.5,4.3,5.4)","vec3(7.9,9.1,9.5)"]
+    : ["vec3(2.5,.86,.16)","vec3(4.9,2.35,.68)","vec3(9.5,8.6,6.5)"];
+  return `{
+    float glass=${glass};
+    if (glass>.001) {
+      float facing=saturate(dot(normal,normalize(vViewPosition))), hotCore=saturate(${core});
+      vec3 glow=mix(mix(${rim},${mid},smoothstep(0.,.42,hotCore)),${hot},smoothstep(.3,.95,hotCore));
+      outgoingLight=mix(outgoingLight,outgoingLight*.35+glow*${power},glass);
+    }
+  }`;
+}
+
+const FINISH_PARS=`uniform vec3 uKeyDir,uKeyTint;
+  float grit;
+  float gritHash(vec3 p) {
+    p=fract(p*.1031);p+=dot(p,p.zyx+31.32);
+    return fract((p.x+p.y)*p.z);
+  }
+  float gritNoise(vec3 p) {
+    vec3 i=floor(p),f=fract(p);f*=f*(3.-2.*f);
+    vec2 e=vec2(0.,1.);
+    return mix(
+      mix(mix(gritHash(i),gritHash(i+e.yxx),f.x),mix(gritHash(i+e.xyx),gritHash(i+e.yyx),f.x),f.y),
+      mix(mix(gritHash(i+e.xxy),gritHash(i+e.yxy),f.x),mix(gritHash(i+e.xyy),gritHash(i+e.yyy),f.x),f.y),f.z);
+  }
+`;
+// Pillars 1 and 3. Hand-sized stains and millimetre grain vary the colour
+// and the gloss. The grain fades out before it is smaller than a pixel.
+const GRIT=`
+  #include <roughnessmap_fragment>
+  vec3 fixAt=cameraPosition-vViewPosition*mat3(viewMatrix);
+  float fixStep=length(fwidth(fixAt));
+  grit=(gritNoise(fixAt*5.3)-.5)*.6;
+  float fineGrit=1.-smoothstep(.25,.9,fixStep*64.);
+  if (fineGrit>0.) grit+=(gritNoise(fixAt*64.)-.5)*.8*fineGrit;
+  roughnessFactor=clamp(roughnessFactor*(1.+.38*grit),.06,1.);
+  diffuseColor.rgb*=1.+.17*grit;`;
+// Shared by the finishes below: world-space vectors, and how much of the key
+// light passes the shadow map at this pixel.
+const FIX_LIGHT=`
+  vec3 wn=normal*mat3(viewMatrix), wv=normalize(vViewPosition)*mat3(viewMatrix);
+  float fixLit=1., fixHollow=1.;
+  #if NUM_DIR_LIGHTS > 0
+    fixLit=saturate(dot(directLight.color,vec3(1.))/max(dot(directionalLights[NUM_DIR_LIGHTS-1].color,vec3(1.)),1e-4));
+  #endif
+  #ifdef USE_AOMAP
+    fixHollow=ambientOcclusion;
+  #endif
+  float fixEdge=pow(1.-saturate(dot(wn,wv)),4.);`;
+// Pillar 6. Sun through a leaf comes out warm and olive. The trunk is opaque,
+// so test the hue of the scan before the placement tints it.
+const leaf=night=>`{
+    #ifdef USE_MAP
+      vec3 scan=sampledDiffuseColor.rgb;
+    #else
+      vec3 scan=diffuseColor.rgb;
+    #endif
+    float canopyMask=smoothstep(.004,.05,scan.g-.5*(scan.r+scan.b))*mix(.45,1.,fixHollow);
+    float back=pow(clamp(dot(wv,-uKeyDir+wn*.4),0.,1.),3.)*canopyMask;
+    vec3 pulp=sqrt(max(diffuseColor.rgb,vec3(0.)))*.5+diffuseColor.rgb*.5;
+    ${night ? `
+    outgoingLight+=pulp*vec3(.13,.29,.4)*back;
+    outgoingLight+=vec3(.05,.13,.19)*fixEdge*canopyMask*smoothstep(-.2,.7,wn.y);` : `
+    outgoingLight+=pulp*uKeyTint*vec3(.62,.66,.22)*back*(.5+.5*fixLit)*.8;
+    outgoingLight+=uKeyTint*vec3(.10,.115,.045)*fixEdge*canopyMask*smoothstep(-.1,.6,dot(wn,uKeyDir));`}
+  }`;
+// Pillar 9. A narrow edge towards the key light, as far as the shadow map lets
+// it, and a fainter one towards the sky. Bare metal takes it, masonry barely.
+const rim=night=>`{
+    float gloss=mix(.2,1.,metalnessFactor)*(1.-.45*roughnessFactor)*mix(.5,1.,fixHollow);
+    vec3 warm=uKeyTint*smoothstep(-.05,.6,dot(wn,uKeyDir))*(.08+.92*fixLit);
+    vec3 cool=${night ? "vec3(.15,.33,.52)" : "vec3(.12,.17,.24)"}*smoothstep(-.1,.8,wn.y);
+    outgoingLight+=(warm*${night ? ".34" : ".62"}+cool)*fixEdge*gloss*(.3+.7*sqrt(max(diffuseColor.rgb,vec3(0.))));
+  }`;
+// Snow keeps the light that enters it and gives back the blue. Bare strata
+// below the cap stay dark in every crack.
+const SNOW=`{
+    float powder=smoothstep(.16,.78,wn.y), cap=smoothstep(.45,.85,wn.y);
+    float strata=gritNoise(fixAt*vec3(.9,3.4,.9))*.52+gritNoise(fixAt*vec3(4.1,12.,4.1))*.3+gritNoise(fixAt*vec3(17.,29.,17.))*.18;
+    float crevice=mix(.36,1.,smoothstep(.27,.66,strata))*mix(.4,1.,fixHollow);
+    float level=dot(outgoingLight,vec3(.3,.59,.11));
+    vec3 cold=vec3(.50,.69,.91)*(.12+level);
+    // Wind packs the surface into low ripples. They break up the flat top.
+    float drift=gritNoise(fixAt*vec3(1.1,2.,1.7))*.62+gritNoise(fixAt*vec3(5.,7.,8.))*.38;
+    float wrap=smoothstep(-.55,.9,dot(wn,uKeyDir));
+    vec3 pack=vec3(.40,.545,.71)*mix(.62,1.1,drift)*mix(.62,1.08,wrap)+cold*.62;
+    float back=pow(clamp(dot(wv,-uKeyDir+wn*.4),0.,1.),3.);
+    // Thin lips and shaded hollows glow blue from the light inside the drift.
+    pack+=vec3(.05,.17,.36)*cap*(back*1.1+.42*(1.-wrap)*mix(.4,1.,drift)+.5*fixEdge);
+    // One crystal in a hundred faces the eye. The cells keep a constant size
+    // on screen, so distant drifts sparkle without crawling.
+    float cells=exp2(clamp(floor(-log2(max(fixStep,1e-5)*2.4)),2.,7.));
+    vec3 cell=floor(fixAt*cells);
+    float facet=gritHash(cell), turn=gritHash(cell+17.);
+    float glint=smoothstep(.984,.997,facet)*pow(.5+.5*sin(turn*6.283+dot(wv,vec3(37.,53.,29.))),10.);
+    pack+=vec3(1.5,1.9,2.4)*glint*cap*(.3+.7*fixLit)*(.4+.6*fixEdge);
+    outgoingLight=mix(cold*crevice,pack,powder);
+  }`;
+
+function keyLight(shader,{dir,tint}) {
+  shader.uniforms.uKeyDir={value:dir};
+  shader.uniforms.uKeyTint={value:tint};
+}
+const boxOf=(shader,bounds)=>{
+  shader.uniforms.uLampMin={value:bounds.min};
+  shader.uniforms.uLampSize={value:bounds.getSize(new THREE.Vector3())};
+};
+
+/** Writes the finish of each model in a batch, and the position within that
+ * model's bounds, to one RGBA8 attribute. The shared source atlas is not touched. */
+function mark(batch,entries) {
+  const {position}=batch.geometry.attributes, data=new Uint8Array(position.count*4), p=new THREE.Vector3();
+  for (const {id,key,geometry} of entries) {
+    const {vertexStart,vertexCount}=batch.getGeometryRangeAt(id), finish=finishOf(key);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const {min,max}=geometry.boundingBox;
+    for (let i=vertexStart;i<vertexStart+vertexCount;i++) {
+      p.fromBufferAttribute(position,i).sub(min);
+      data[i*4]=Math.round(255*p.x/(max.x-min.x || 1));
+      data[i*4+1]=Math.round(255*p.y/(max.y-min.y || 1));
+      data[i*4+2]=Math.round(255*p.z/(max.z-min.z || 1));
+      data[i*4+3]=finish;
+    }
+  }
+  batch.geometry.setAttribute("finish",new THREE.BufferAttribute(data,4,true));
+}
+const FINISH_VERTEX=["attribute vec4 finish; varying vec4 vFinish;\n",`
+  #include <begin_vertex>
+  vFinish=vec4(finish.xyz,finish.w*255.);`];
+const isFinish=n=>"abs(vFinish.w-"+n.toFixed(1)+")<.5";
+
 /** Props never move: their matrix is final, and the sphere around all instances is measured once. */
 function still(mesh) {
   mesh.updateMatrix(); mesh.matrixAutoUpdate=false;
@@ -160,7 +312,7 @@ export function dressLevel(root, source, id, placements, detail=false) {
       // Retain normalized Int16 positions. Applying a transform to the
       // attribute itself would saturate any coordinate outside [-1, 1].
       const dims=g.boundingBox.clone().applyMatrix4(node.matrixWorld).getSize(new THREE.Vector3());
-      registry.set(key,{g,dims,basis:node.matrixWorld,material:node.material});
+      registry.set(key,{key,g,dims,basis:node.matrixWorld,material:node.material});
       vertices+=g.attributes.position.count;
       indices+=g.index.count;
     }
@@ -169,11 +321,22 @@ export function dressLevel(root, source, id, placements, detail=false) {
   const material=registry.values().next().value.material.clone();
   material.fog=false;
   material.normalScale.setScalar(.78);
+  const light=mapLight(id);
   // Match the separate terrain pass. Preserve contrast in the midground.
   // One key for all of them: every level then shares the one program.
   material.customProgramCacheKey=()=>"dressing";
   material.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+    keyLight(shader,light);
+    shader.vertexShader=FINISH_VERTEX[0]+shader.vertexShader.replace("#include <begin_vertex>",FINISH_VERTEX[1]);
+    shader.fragmentShader="varying vec4 vFinish;\n"+FINISH_PARS+shader.fragmentShader
+      .replace("#include <roughnessmap_fragment>",GRIT).replace("#include <opaque_fragment>",`
+      ${FIX_LIGHT}
+      if (${isFinish(LEAF)}) ${leaf(false)}
+      else ${rim(false)}
+      if (${isFinish(LANTERN)}) {
+        vec3 lamp=vFinish.xyz;
+        ${hotCore("street_lamp",false,".6")}
+      }
       float range=length(vViewPosition);
       outgoingLight=mix(outgoingLight,vec3(.70,.48,.34),.26*smoothstep(26.,89.,range));
       #include <opaque_fragment>`);
@@ -182,6 +345,7 @@ export function dressLevel(root, source, id, placements, detail=false) {
   for(const entry of registry.values()) {
     entry.id=batch.addGeometry(entry.g);
   }
+  mark(batch,[...registry.values()].map(({id,key,g})=>({id,key,geometry:g})));
   const matrix=new THREE.Matrix4(), scale=new THREE.Vector3(), distant=[];
   for(const {key,x,y,z,yaw,size,color} of items) {
     const entry=registry.get(key), slot=batch.addInstance(entry.id);
@@ -480,26 +644,25 @@ export function dressingPlan(manifest, tier) {
   return packs;
 }
 
-function fixtureMaterial(base, manifest, key, bounds, cascades) {
-  const material=base.clone(), frost=manifest.id==="froststation";
-  // Mask the lantern panes and the pair of floodlight lenses in model space.
-  // Preserve dark metal brackets and hoods even on a heavily tinted atlas.
-  const bulb={
-    street_lamp:"smoothstep(.812,.83,lamp.y)*(1.-smoothstep(.891,.907,lamp.y))",
-    flood_light:"smoothstep(.76,.83,lamp.z)*(1.-smoothstep(.09,.137,abs(lamp.y-.48)))*(1.-smoothstep(.091,.134,abs(abs(lamp.x-.5)-.29)))",
-    security_light:"smoothstep(.46,.71,lamp.y)*smoothstep(.08,.44,diffuseColor.g)",
-  }[key];
-  const night=!!manifest.night, snow=frost && (key.startsWith("cliff") || key.startsWith("rock"));
+function fixtureMaterial(base, manifest, variant, bounds, cascades) {
+  const material=base.clone();
+  const night=!!manifest.night, light=mapLight(manifest.id), bulb=bulbs[variant];
+  const neon=manifest.id==="neorebirth" || manifest.id==="chromehelix";
+  if (manifest.sun?.dir) light.dir.set(...manifest.sun.dir).normalize();
   material.normalScale.setScalar(.91);
-  material.customProgramCacheKey=()=>"fixture-"+[night,snow,cascades].map(Number).join("")+(bulb?key:"");
+  material.customProgramCacheKey=()=>"fixture-"+[night,cascades,bulb && neon].map(Number).join("")+"-"+variant;
   material.onBeforeCompile=shader=>{
+    keyLight(shader,light);
     if (bulb) {
-      shader.uniforms.uLampMin={value:bounds.min};
-      shader.uniforms.uLampSize={value:bounds.getSize(new THREE.Vector3())};
+      boxOf(shader,bounds);
       shader.vertexShader="uniform vec3 uLampMin,uLampSize; varying vec3 lamp;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
         #include <begin_vertex>
         lamp=(position-uLampMin)/uLampSize;`);
       shader.fragmentShader="varying vec3 lamp;\n"+shader.fragmentShader;
+    }
+    if (variant==="mixed") {
+      shader.vertexShader=FINISH_VERTEX[0]+shader.vertexShader.replace("#include <begin_vertex>",FINISH_VERTEX[1]);
+      shader.fragmentShader="varying vec4 vFinish;\n"+shader.fragmentShader;
     }
     // The cascade plugin sets up the initial scene only. Its two directional
     // lights otherwise double the sunlight on materials streamed afterwards.
@@ -509,13 +672,14 @@ function fixtureMaterial(base, manifest, key, bounds, cascades) {
         reflectedLight.directDiffuse*=.5;
         reflectedLight.directSpecular*=.5;`);
     }
-    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+    const finish=variant==="snow" ? SNOW : variant==="foliage" ? leaf(night) :
+      variant==="mixed" ? "if ("+isFinish(LEAF)+") "+leaf(night)+" else "+rim(night) : rim(night);
+    shader.fragmentShader=FINISH_PARS+shader.fragmentShader
+      .replace("#include <roughnessmap_fragment>",GRIT).replace("#include <opaque_fragment>",`
       ${night ? "outgoingLight+=diffuseColor.rgb*vec3(.12,.28,.47);" : ""}
-      ${snow ? `
-        float powder=smoothstep(.16,.78,(normal*mat3(viewMatrix)).y);
-        vec3 cold=vec3(.50,.69,.91)*(.12+dot(outgoingLight,vec3(.3,.59,.11)));
-        outgoingLight=mix(cold,vec3(.58,.76,.96)+cold*.55,powder);` : ""}
-      ${bulb ? `outgoingLight+=vec3(3.2,1.86,.78)*(${bulb});` : ""}
+      ${FIX_LIGHT}
+      ${finish}
+      ${bulb ? hotCore(variant,neon,night ? "1." : ".6") : ""}
       #include <opaque_fragment>`);
   };
   return material;
@@ -534,16 +698,19 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     const reach=Math.max(0,box.max.y+4)/Math.max(.15,sun.y), low=box.min.clone(), high=box.max.clone();
     return box.expandByPoint(corner.copy(low).addScaledVector(sun,-reach)).expandByPoint(corner.copy(high).addScaledVector(sun,-reach));
   }
+  function finished(variant, base, bounds) {
+    if (!materials.has(variant)) materials.set(variant,fixtureMaterial(base,manifest,variant,bounds,cascades));
+    return materials.get(variant);
+  }
   for (const [key,items] of models) {
     const node=source.getObjectByName(key);
     if (!node?.geometry) continue; // Old cached atlases may lack newer props.
     const g=node.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     const dims=g.boundingBox.clone().applyMatrix4(node.matrixWorld).getSize(new THREE.Vector3());
-    const variant = /light|lamp/.test(key) ? key :
+    const variant = bulbs[key] ? key : finishOf(key)===LEAF ? "foliage" :
       manifest.id==="froststation" && /^(cliff|rock)/.test(key) ? "snow" : "standard";
-    if (!materials.has(variant)) materials.set(variant,fixtureMaterial(node.material,manifest,key,g.boundingBox,cascades));
-    const mesh=new THREE.InstancedMesh(g,materials.get(variant),items.length);
+    const mesh=new THREE.InstancedMesh(g,finished(variant,node.material,g.boundingBox),items.length);
     mesh.name=key;
     mesh.receiveShadow=true;
     mesh.castShadow=shadows && ["container_rusted","container_open","forklift","generator","military_crate"].includes(key);
@@ -569,10 +736,13 @@ export function instanceDressing(root, source, manifest, models, shadows = false
   // named source instances for placement queries and use one multi-draw
   // per shadow setting. BatchedMesh culls each item for each camera.
   const batches=[];
-  if (multiDraw) for (const variant of ["standard","snow"]) for (const cast of [true,false]) {
-    const material=materials.get(variant);
-    const parts=meshes.filter(m=>m.material===material && m.castShadow===cast);
+  // Foliage joins the hardware in one draw. Its vertices carry the finish.
+  if (multiDraw) for (const family of [["standard","foliage"],["snow"]]) for (const cast of [true,false]) {
+    const kinds=family.filter(v=>materials.has(v)).map(v=>materials.get(v));
+    const parts=meshes.filter(m=>kinds.includes(m.material) && m.castShadow===cast);
     if (parts.length<2) continue;
+    const mixed=new Set(parts.map(m=>m.material)).size>1;
+    const material=mixed ? finished("mixed",source.getObjectByName(parts[0].name).material) : parts[0].material;
     const batch=new THREE.BatchedMesh(parts.reduce((n,m)=>n+m.count,0),
       parts.reduce((n,m)=>n+m.geometry.attributes.position.count,0),
       parts.reduce((n,m)=>n+m.geometry.index.count,0),material);
@@ -580,8 +750,10 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     batch.sortObjects=false;
     batch.castShadow=cast;
     batch.receiveShadow=true;
+    const entries=[];
     for (const mesh of parts) {
       const key=batch.addGeometry(mesh.geometry);
+      entries.push({id:key,key:mesh.name,geometry:mesh.geometry});
       for (let i=0;i<mesh.count;i++) {
         const slot=batch.addInstance(key);
         mesh.getMatrixAt(i,matrix);
@@ -592,6 +764,7 @@ export function instanceDressing(root, source, manifest, models, shadows = false
       mesh.visible=false;
       batch.add(mesh);
     }
+    if (mixed) mark(batch,entries);
     still(batch);
     root.add(batch);
     batches.push(batch);
