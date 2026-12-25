@@ -78,7 +78,14 @@ for (const venue of venues) {
         }
         return { cutMs: times[4], catwalkMs: times[64], maxMs: Math.max(...times), newPrograms: info.programs.length - programs };
       },
-      finish() { let n = 0; while (!end && n++ < 20000) { step(); if (n % 4 === 0) g.render(1 / 15, "play", 1); } g.render(1 / 60, "ended"); stage.draw(); return end; },
+      finish() { let n = 0; while (!end && n++ < 20000) { step(); if (n % 4 === 0) g.render(1 / 15, "play", 1); } document.querySelector(".stage").dataset.mode = "ended"; g.render(1 / 60, "ended"); stage.draw(); return end; },
+      async orbit() {
+        const camera = stage.camera.position.clone(), tick = g.inspect().tick;
+        for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+        if (g.inspect().tick !== tick || camera.equals(stage.camera.position) !== o.reduced)
+          throw new Error("Unexpected results camera or simulation movement");
+        return o.reduced ? "still" : "orbit";
+      },
       arm() {
         step();
         if (context) throw new Error("Muted startup created audio");
@@ -130,11 +137,11 @@ for (const venue of venues) {
     if (phase === "catwalk" && !r.transition && !has("no-fps")) r.transition = await page.evaluate(() => qa.transition());
     r[name] = (await page.evaluate(([p, t]) => qa.until(p, t), [phase, tick])).primary; await shot(name); if (name === "dressing" || name === "pose") r[name + "Draw"] = await page.evaluate(() => qa.info()); if ((name === "atelier" || name === "strut") && !has("no-fps")) r[name + "Fps"] = await page.evaluate(() => qa.fps(9));
   }
-  if (!only) { r.end = await page.evaluate(() => qa.finish()); await shot("end"); } r.glError = await page.evaluate(() => qa.error());
+  if (!only) { r.end = await page.evaluate(() => qa.finish()); r.results = await page.evaluate(() => qa.orbit()); await shot("end"); } r.glError = await page.evaluate(() => qa.error());
   r.totals = await page.evaluate(() => qa.totals());
   if (!only && !r.end) errors.push(venue + " failed to finish");
   if (has("check-budget")) {
-    if (r.totals.peakCalls > 40) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
+    if (r.totals.peakCalls > 38) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
     if (r.totals.newPrograms > 0) errors.push(venue + " compiled " + r.totals.newPrograms + " programs during play");
   }
   await page.evaluate(() => qa.dispose());

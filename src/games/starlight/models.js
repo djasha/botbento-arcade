@@ -154,7 +154,50 @@ export function couture(kind, assets, high) {
         vPaint=vec4(paint.x/.85,paint.y,paint.z/.75,paint.w); vRest=position; vRestN=normal;
         float w=vPaint.z*vPaint.z; vec3 a=vec3(position.y*3.1+uTime*2.3,position.x*4.+uTime*1.7,position.z*3.3-uTime*2.);
         transformed+=w*(uSwing+vec3(sin(a.x+a.y),.25*sin(a.y),cos(a.x-a.z))*(.010+.035*length(uSwing)));`);
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
+    if (f.glass) {
+      // Sheer layers overlap on the train. Light the yarn once per vertex,
+      // keeping the angle-sensitive transparency and sparkle on each fragment.
+      s.vertexShader = "varying float vSoft;\n" + s.vertexShader.replace("#include <normal_vertex>", `
+        #include <normal_vertex>
+        vSoft=.45+.66*abs(dot(vNormal,normalize(vec3(-.35,.6,.75))));
+      `);
+      s.fragmentShader = `varying vec4 vPaint; varying vec3 vNormal, vRest; varying float vSoft;
+        uniform vec3 uDye,uTrim; uniform vec2 uFinish;
+        uniform float opacity,uTime,uGlow,uFlash,uSparkle;
+        void main(){
+          float edge=1.-abs(normalize(vNormal).z), rim=edge*edge, trim=vPaint.y;
+          vec3 silk=mix(uDye,uTrim,trim)*mix(.42,1.,vPaint.x)*vSoft;
+          vec3 film=.5+.5*cos(vec3(0.,2.1,4.2)+edge*8.+uTime*.7);
+          vec3 cell=floor(vRest*140.);
+          float glint=fract(dot(cell,vec3(.383,.617,.723))+uTime*.32);
+          float star=smoothstep(.95,1.,glint)*vPaint.w*uSparkle;
+          silk+=rim*(uFinish.x*.26+film*uFinish.y*.36)+uTrim*(trim*uGlow+star)+uFlash*.35;
+          gl_FragColor=vec4(silk,clamp(opacity*(.5+rim*1.5)+trim*.8,0.,1.));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`;
+      return;
+    }
+    // The show always has a key, a rim and a sky fill. Use a compact satin
+    // lobe for the cloth, keeping the sequin facets, weave and iridescence.
+    s.fragmentShader = s.fragmentShader.replace("vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;", `
+      #if NUM_DIR_LIGHTS == 2 && NUM_HEMI_LIGHTS == 1
+        vec3 eye=normalize(vViewPosition);
+        vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],normal)*RECIPROCAL_PI+.14;
+        vec3 shine=vec3(0.);
+        for(int i=0;i<2;i++){
+          vec3 key=directionalLights[i].color*RECIPROCAL_PI;
+          vec3 dir=directionalLights[i].direction;
+          light+=key*max(dot(normal,dir),0.);
+          float gloss=pow(max(dot(normal,normalize(eye+dir)),0.),mix(92.,7.,roughnessFactor));
+          shine+=key*gloss;
+        }
+        vec3 outgoingLight=totalEmissiveRadiance+diffuseColor.rgb*light*(1.-.37*metalnessFactor)
+          +shine*mix(vec3(.22*(1.-roughnessFactor)),diffuseColor.rgb,metalnessFactor);
+      #else
+        vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;
+      #endif
+    `).replace("#include <common>", `#include <common>
       varying vec4 vPaint; varying vec3 vRest, vRestN; uniform vec3 uDye, uTrim; uniform float uRaw, uSparkle, uGlow, uTime, uFlash; uniform vec2 uRelief, uFinish; ${weave ? "uniform sampler2D uWeave;" : ""}
       ${shod ? SHOES : ""}
       vec3 cellHash(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }`)
@@ -166,8 +209,7 @@ export function couture(kind, assets, high) {
           float dash=step(.5,fract(vRest.y*26.+vRest.x*26.))*(1.-smoothstep(.006,.012,abs(fract(atan(vRest.x,vRest.z)*1.2732)-.5)*.25));
           cloth=mix(cloth,vec3(.72,.16,.20),dash*uRaw*.8);
         }
-        diffuseColor.rgb=cloth;
-        ${f.glass ? "float rim=pow(1.-abs(normalize(vNormal).z),2.); diffuseColor.a=clamp(opacity*(.5+rim*1.5)+trim*.8,0.,1.);" : ""}`)
+        diffuseColor.rgb=cloth;`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
 ${shod ? "roughnessFactor=mix(roughnessFactor,.26,SHOE);\n" : ""}roughnessFactor=mix(mix(roughnessFactor,.22,trim*.8),.92,uRaw);`)
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,.85,trim*.8);")
@@ -309,6 +351,14 @@ export class Figure {
     if (base) this.wear(base, look.base, dye, prestige);
     for (const slot of SLOTS) if (look[slot]) this.wear(look[slot], look, dye, prestige);
     this.body();
+  }
+  /** One eased revolution. Its angular velocity also drives the hem and train. */
+  showcase(yaw, progress, seconds) {
+    const k = progress, lift = Math.sin(k * Math.PI);
+    this.group.rotation.y = yaw + 2 * Math.PI * k * k * (3 - 2 * k);
+    this.group.scale.setScalar(1 + lift * .028);
+    this.flash(.42 * lift);
+    return 12 * Math.PI * k * (1 - k) / seconds;
   }
   /** Cloth trails behind real movement, in the figure's own frame. */
   sway(dt, spin = 0) {

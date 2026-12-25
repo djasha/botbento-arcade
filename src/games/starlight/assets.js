@@ -81,7 +81,7 @@ async function load() {
     });
   };
   const atlas = async (name) => { const t = await pack.image("tex/" + name); t.flipY = false; t.wrapS = t.wrapT = T.ClampToEdgeWrapping; t.anisotropy = 4; textures[name] = t; };
-  const tile = async (name, color) => { const t = await pack.image("tex/" + name, color); t.anisotropy = 8; textures[name] = t; };
+  const tile = async (name, color) => { const t = await pack.image("tex/" + name, color); t.anisotropy = name.endsWith("_nor") ? 1 : 2; textures[name] = t; };
   const hdr = {};
   await Promise.all([
     pack.model("cast").then(people), pack.model("couture").then(people), pack.model("props").then(set),
@@ -91,7 +91,9 @@ async function load() {
   ]);
   const jobs = new Map();
   for (const [name, g] of Object.entries(figure)) {
-    if (!name.startsWith("guest") && !name.endsWith("_head") && name !== "cyber") queueMesh(jobs, g, .55, name === "gown" ? .0018 : .003); // Knife pleats need every edge.
+    // A seated guest projects to a fraction of the height of a runway model.
+    if (name.startsWith("guest")) queueMesh(jobs, g, .55, .012);
+    else if (!name.endsWith("_head") && name !== "cyber") queueMesh(jobs, g, .55, name === "gown" ? .0018 : .003); // Knife pleats need every edge.
   }
   for (const [name, prop] of Object.entries(pack.props)) {
     for (const part of prop.parts) queueMesh(jobs, part.geometry, name === "olive" ? .12 : .28, .012, name === "olive");

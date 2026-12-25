@@ -15,11 +15,15 @@ vec3 bright(vec2 offset) {
 }
 void main(){
   vec2 d=vec2(1.,-1.);
-  gl_FragColor=vec4(.25*(bright(d)+bright(-d)+bright(d.xx)+bright(d.yy)),1.);
+  // Gather a soft shoulder here, at 1/16th of the output pixel count.
+  vec3 glow=bright(d)+bright(-d)+bright(d.xx)+bright(d.yy);
+  d*=5.;
+  glow+=bright(d)+bright(-d)+bright(d.xx)+bright(d.yy);
+  gl_FragColor=vec4(glow/8.,1.);
 }`;
 const composite = `varying vec2 vUv;
 uniform sampler2D image, glow;
-uniform vec2 pixel, footLine;
+uniform vec2 footLine;
 uniform vec3 warm;
 uniform float bloom, uFlash, uFade;
 void main(){
@@ -33,11 +37,7 @@ void main(){
       .25*(texture2D(image,r+vec2(0.,smear)).rgb+texture2D(image,r-vec2(0.,smear)).rgb);
     c=mix(c,min(reflected,vec3(3.)),.36*(1.-base.a)*(1.-smoothstep(.55,1.,r.y)));
   }
-  vec2 d=pixel*vec2(6.,-6.);
-  vec3 halo=texture2D(glow,vUv).rgb*2.;
-  halo+=texture2D(glow,vUv+d).rgb+texture2D(glow,vUv-d).rgb;
-  halo+=texture2D(glow,vUv+d.xx).rgb+texture2D(glow,vUv-d.xx).rgb;
-  c+=halo*bloom*(5./6.);
+  c+=texture2D(glow,vUv).rgb*(5.*bloom);
   float l=dot(c,vec3(.2126,.7152,.0722));
   c=mix(vec3(l),c,1.13)*mix(vec3(1.),warm,smoothstep(0.,.8,l));
   c=.18*pow(max(c,0.)/.18,vec3(1.07));
@@ -66,7 +66,7 @@ function studioPlate(renderer, scene, camera, atelier, sun, sky, high) {
   const backdrop = new T.Mesh(new T.PlaneGeometry(2, 2), mat);
   backdrop.frustumCulled = false; backdrop.renderOrder = -100;
   atelier.root.traverse(o => { if (o.isMesh) o.layers.set(1); });
-  for (const o of [...a.displays, a.sign, a.sew, a.motes, ...a.liquids, ...a.turn.map(v => v.screen)]) {
+  for (const o of [a.samples, a.sign, a.sew, a.motes, ...a.liquids, ...a.turn.map(v => v.screen)]) {
     o.traverse(m => m.layers.set(0));
   }
   for (const o of sky) o.layers.enable(1);
@@ -130,8 +130,12 @@ export function pipeline(renderer, scene, camera, atelier, runway, sun, sky, loo
       const slope = (right.y - left.y) / (right.x - left.x || 1);
       u.footLine.value.set(slope, (left.y + 1 - slope * (left.x + 1)) * .5);
     }
+    // Both triangles overwrite every colour sample, with depth disabled.
+    const clear = renderer.autoClear;
+    renderer.autoClear = false;
     renderer.setRenderTarget(glow); bright.render(renderer);
     renderer.setRenderTarget(null); grade.render(renderer);
+    renderer.autoClear = clear;
   };
   draw.u = u;
   draw.compile = () => {

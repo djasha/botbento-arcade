@@ -33,8 +33,8 @@ const turned = (profile, n = 40) => new T.LatheGeometry(profile.map(([r, y]) => 
 /** Collects static parts per material and merges each pile into one draw call. */
 class Kit {
   constructor() { this.piles = new Map(); }
-  add(material, ...gs) { const pile = this.piles.get(material) ?? this.piles.set(material, []).get(material); for (let g of gs) { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k)) g.deleteAttribute(k); pile.push(g); } return this; }
-  build(root, cast = true) {
+  add(material, ...gs) { const pile = this.piles.get(material) ?? this.piles.set(material, []).get(material); for (let g of gs) { if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k)) g.deleteAttribute(k); pile.push(g); } return this; }
+  build(root, cast = true, show = null) {
     // Rails, light strips, seats and untextured trim use one vertex-colour batch.
     const solid = [];
     for (const [m, parts] of this.piles) {
@@ -50,8 +50,8 @@ class Kit {
       solid.push(g);
     }
     if (solid.length) {
-      const trim = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide });
-      trim.onBeforeCompile = s => {
+      const trim = show ? showTrim(show) : new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide });
+      if (!show) trim.onBeforeCompile = s => {
         s.vertexShader = "attribute vec3 finish; varying vec3 surface;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nsurface=finish;");
         s.fragmentShader = "varying vec3 surface;\n" + s.fragmentShader
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor=surface.x;")
@@ -63,6 +63,32 @@ class Kit {
     }
     for (const [m, gs] of this.piles) { const mesh = new T.Mesh(metres(mergeGeometries(gs), m.userData.metres ?? 1), m); mesh.castShadow = cast && !m.transparent && !m.userData.glow; mesh.receiveShadow = !m.userData.glow; root.add(mesh); gs.forEach((g) => g.dispose()); } this.piles.clear(); return root; }
 }
+// The runway rig is fixed. Shade its thin rails, brass and bulbs at their
+// vertices, keeping the moving specular glint without sampling the HDR room.
+function showTrim(look) {
+  return new T.ShaderMaterial({
+    vertexColors: true, side: T.DoubleSide,
+    uniforms: {
+      key: { value: new T.Color(look.sun[0]).multiplyScalar((look.sun[1] * look.show.sun + 1.85) / Math.PI) },
+      fill: { value: new T.Color(look.fill[0]).multiplyScalar(.28) },
+      rim: { value: new T.Color(look.rim[0]).multiplyScalar(look.rim[1] / Math.PI) },
+    },
+    vertexShader: `attribute vec3 finish; uniform vec3 key,fill,rim; varying vec3 lit;
+      void main(){
+        vec4 p=modelMatrix*vec4(position,1.);
+        vec3 v=normalize(cameraPosition-p.xyz), l=normalize(vec3(-3.,6.,7.));
+        vec3 diffuse=fill+key*max(dot(normal,l),0.)+rim*max(dot(normal,normalize(vec3(5.,5.,-9.))),0.);
+        float edge=1.-abs(dot(normal,v)), metal=finish.y;
+        float glint=pow(max(0.,dot(normal,normalize(l+v))),mix(72.,6.,finish.x));
+        vec3 c=color*(diffuse*(1.-metal*.65)+metal*(.24+edge*edge*.55));
+        c+=key*mix(vec3(.06),color,metal)*glint*2.;
+        lit=mix(c,color,finish.z);
+        gl_Position=projectionMatrix*viewMatrix*p;
+      }`,
+    fragmentShader: "varying vec3 lit; void main(){ gl_FragColor=vec4(lit,1.); }",
+  });
+}
+
 /** A plump upholstered block: a box whose edges are rolled over. */
 function cushion(w, h, d, x, y, z) {
   const g = new T.BoxGeometry(w, h, d, 4, 3, Math.max(4, Math.ceil(d * 1.6))), p = g.attributes.position, r = Math.min(w, h) * .42, v = new T.Vector3(), c = new T.Vector3();
@@ -230,25 +256,63 @@ function instanceProps(root) {
   }
 }
 
+// A single bounding sphere around both seating banks always intersects the
+// camera. Compact visible instances, keeping each guest’s styling with its seat.
+function visibleRows(root, guests) {
+  const frustum = new T.Frustum(), clip = new T.Matrix4(), matrix = new T.Matrix4();
+  const batches = [...guests.children, ...root.children.filter(m => m.isInstancedMesh && m.castShadow)].map(mesh => {
+    const who = mesh.geometry.attributes.who, seats = [];
+    if (!who) mesh.geometry.computeBoundingSphere();
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const bounds = who ? new T.Sphere(new T.Vector3(0, .92, 0), 1.28) : mesh.geometry.boundingSphere.clone();
+      bounds.applyMatrix4(matrix).translate(root.position);
+      seats.push({ bounds, matrix: matrix.clone(), style: who?.array.slice(i * 4, i * 4 + 4) });
+    }
+    mesh.frustumCulled = false;
+    return { mesh, who, seats, previous: [] };
+  });
+  return camera => {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const { mesh, who, seats, previous } of batches) {
+      let count = 0, changed = false;
+      for (const seat of seats) {
+        if (!frustum.intersectsSphere(seat.bounds)) continue;
+        if (previous[count] !== seat) {
+          previous[count] = seat;
+          mesh.setMatrixAt(count, seat.matrix);
+          if (who) who.array.set(seat.style, count * 4);
+          changed = true;
+        }
+        count++;
+      }
+      mesh.count = count;
+      if (changed) {
+        mesh.instanceMatrix.needsUpdate = true;
+        if (who) who.needsUpdate = true;
+      }
+    }
+  };
+}
+
 function lightRig(look) {
-  const geometry = new T.CylinderGeometry(.06, 1.15, 9.5, 20, 1, true).translate(0, -4.75, 0);
+  // The bottom of a cone fades quadratically. Stop its geometry short of
+  // the camera and interpolate the light through a few rings along its length.
+  const geometry = new T.CylinderGeometry(.06, .95, 7.8, 16, 6, true).translate(0, -3.9, 0);
   const material = new T.ShaderMaterial({
     transparent: true, depthWrite: false, blending: T.AdditiveBlending,
     uniforms: { power: { value: new T.Vector2() }, uTime: { value: 0 } },
-    vertexShader: `varying vec2 vUv; varying vec3 tint, n, v; uniform vec2 power;
+    vertexShader: `varying vec3 tint; uniform vec2 power; uniform float uTime;
       void main() {
-        vUv=uv;
         vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
-        v=-normalize(p.xyz); n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
-        tint=instanceColor*(gl_InstanceID<8?power.x:power.y);
+        vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
+        float edge=max(0.,dot(n,-normalize(p.xyz))), d=uv.y;
+        float mist=.88+.1*sin(d*11.+uTime*.75+uv.x*12.);
+        tint=instanceColor*(gl_InstanceID<8?power.x:power.y)*(edge*edge*d*d*mist*2.15);
         gl_Position=projectionMatrix*p;
       }`,
-    fragmentShader: `varying vec2 vUv; varying vec3 tint, n, v; uniform float uTime;
-      void main(){
-        float edge=dot(n,v), d=vUv.y;
-        float mist=.88+.1*sin(d*32.+uTime*.75+vUv.x*12.);
-        gl_FragColor=vec4(tint*(edge*edge*d*d*mist*1.8),1.);
-      }`,
+    fragmentShader: "varying vec3 tint; void main(){ gl_FragColor=vec4(tint,1.); }",
   });
   const mesh = new T.InstancedMesh(geometry, material, 10);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false; mesh.renderOrder = 5;
@@ -346,7 +410,7 @@ function flashes(phones, shared) {
       void main(){
         vUv=uv*2.-1.;
         vA=keen(who)*max(pop(who.x),smoothstep(.76,.99,uRate)*step(.70,who.y)*.55);
-        if(vA<.004){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        if(vA<.012){ gl_Position=vec4(2.,2.,2.,1.); return; }
         vec4 p=viewMatrix*modelMatrix*vec4(at,1.); p.xy+=position.xy*(.22+1.55*vA); p.z+=.12;
         gl_Position=projectionMatrix*p;
       }`,
@@ -358,8 +422,29 @@ function confetti(count, size, area, colors, fall) {
   const g = QUAD(), a = new Float32Array(count * 4), c = new Float32Array(count * 3), col = new T.Color();
   for (let i = 0; i < count; i++) { a.set([(i * .61803) % 1, (i * .75487) % 1, (i * .56984) % 1, (i * .31783) % 1], i * 4); col.set(colors[i % colors.length]).toArray(c, i * 3); }
   g.setAttribute("seed", new T.InstancedBufferAttribute(a, 4)); g.setAttribute("tint", new T.InstancedBufferAttribute(c, 3)); g.instanceCount = count;
-  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uTime: { value: 0 }, uAmount: { value: 1 }, uArea: { value: new T.Vector3(...area) }, uSize: { value: size }, uFall: { value: fall } },
-    vertexShader: "attribute vec4 seed; attribute vec3 tint; varying vec3 vC; varying vec2 vUv; varying float vG; uniform float uTime, uAmount, uSize, uFall; uniform vec3 uArea; void main(){ vUv=uv*2.-1.; float t=uTime*(uFall*(.6+seed.w*.8)); vec3 p=vec3((seed.x-.5)*uArea.x,(1.-fract(seed.y+t/uArea.y))*uArea.y,(seed.z-.5)*uArea.z); p.x+=sin(uTime*.8+seed.w*40.)*.35; p.z+=cos(uTime*.6+seed.x*40.)*.25; float a=uTime*(2.+seed.w*4.)+seed.x*40.; vec2 q=position.xy*vec2(1.,.62)*uSize*(.6+seed.w)*step(seed.w,uAmount); q.y*=mix(1.,cos(a),step(.2,uFall)); vG=.55+.45*sin(a*1.3); vC=tint; vec4 v=viewMatrix*modelMatrix*vec4(p,1.); v.xy+=mat2(cos(a*.3),sin(a*.3),-sin(a*.3),cos(a*.3))*q; gl_Position=projectionMatrix*v; }",
+  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uTime: { value: 0 }, uAmount: { value: 1 }, uArea: { value: new T.Vector3(...area) }, uSize: { value: size }, uFall: { value: fall }, uFountain: { value: -1 } },
+    vertexShader: `attribute vec4 seed; attribute vec3 tint; varying vec3 vC; varying vec2 vUv; varying float vG;
+      uniform float uTime, uAmount, uSize, uFall, uFountain; uniform vec3 uArea;
+      void main(){
+        vUv=uv*2.-1.;
+        float t=uTime*(uFall*(.6+seed.w*.8));
+        vec3 p=vec3((seed.x-.5)*uArea.x,(1.-fract(seed.y+t/uArea.y))*uArea.y,(seed.z-.5)*uArea.z);
+        p.x+=sin(uTime*.8+seed.w*40.)*.35;
+        p.z+=cos(uTime*.6+seed.x*40.)*.25;
+        if(uFountain>=0. && seed.w<.68){
+          float age=uFountain-seed.z*.36, side=seed.x<.5?-1.:1.;
+          p=vec3(side*(1.78+age*(fract(seed.x*2.)-.57)*2.7),
+                 .5+age*(6.+seed.y*4.-5.*age),5.+age*(seed.z-.5)*3.);
+          if(age<0. || p.y<.45){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        }
+        float a=uTime*(2.+seed.w*4.)+seed.x*40.;
+        vec2 q=position.xy*vec2(1.,.62)*uSize*(.6+seed.w)*step(seed.w,uAmount);
+        q.y*=mix(1.,cos(a),step(.2,uFall));
+        vG=.55+.45*sin(a*1.3); vC=tint;
+        vec4 v=viewMatrix*modelMatrix*vec4(p,1.);
+        v.xy+=mat2(cos(a*.3),sin(a*.3),-sin(a*.3),cos(a*.3))*q;
+        gl_Position=projectionMatrix*v;
+      }`,
     fragmentShader: "varying vec3 vC; varying vec2 vUv; varying float vG; uniform float uFall; void main(){ float r=length(vUv), soft=exp(-r*r*5.); float a=uFall>.2?.95:soft*vG; if(a<.02) discard; gl_FragColor=vec4(vC*(uFall>.2?.55+vG*1.5:1.9),a); }" });
   const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 4; return mesh;
 }
@@ -378,6 +463,18 @@ export class Sparkles {
     this.a.array.fill(-99); this.a.needsUpdate = true;
     this.i = 0; this.time.value = 0;
   }
+  ring(x, z, time) {
+    if (!this.mesh.visible) return;
+    // Interleave two trails so the whole hem lights up before the sparks rise.
+    for (let j = 0; j < 72; j++) {
+      const i = this.i++ % this.n, a = j * TAU / 72, r = j % 2 ? .88 : .95;
+      const u = Math.cos(a), v = Math.sin(a);
+      this.a.setXYZW(i, x + u * r, .38, z + v * r, time + (j % 36) / 90);
+      this.v.setXYZW(i, -.46 * v, 1.3 + j % 4 * .44, .46 * u, .64);
+      this.c.setXYZ(i, 2.8, 1.5, .28 + .15 * (j % 3));
+    }
+    this.a.needsUpdate = this.v.needsUpdate = this.c.needsUpdate = true;
+  }
   burst(p, color, n = 40, speed = 2.6, life = .95, flat = .5) {
     if (!this.mesh.visible) return;
     this.color.set(color);
@@ -389,9 +486,17 @@ export class Sparkles {
 const V1 = new T.Vector3();
 
 function skyDome(top, mid, low, sun) {
-  const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: new T.Color(top) }, b: { value: new T.Color(mid) }, c: { value: new T.Color(low) }, s: { value: sun }, uTime: { value: 0 } },
+  // Bilinear noise for the sunset clouds. Keep the three moving octaves
+  // without evaluating twelve trigonometric hashes per sky pixel.
+  const pixels = new Uint8Array(64 * 64);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = Math.sin(i * 37.17) * 43758.5453;
+  const clouds = new T.DataTexture(pixels, 64, 64, T.RedFormat);
+  clouds.wrapS = clouds.wrapT = T.RepeatWrapping;
+  clouds.minFilter = clouds.magFilter = T.LinearFilter;
+  clouds.needsUpdate = true;
+  const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { clouds: { value: clouds }, a: { value: new T.Color(top) }, b: { value: new T.Color(mid) }, c: { value: new T.Color(low) }, s: { value: sun }, uTime: { value: 0 } },
     vertexShader: "varying vec3 d; void main(){ d=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }",
-    fragmentShader: NOISE + "varying vec3 d; uniform vec3 a,b,c,s; uniform float uTime; void main(){ vec3 n=normalize(d); float h=max(n.y,0.); vec3 k=mix(c,b,smoothstep(0.,.16,h)); k=mix(k,a,smoothstep(.12,.7,h)); float g=max(dot(n,normalize(s)),0.); k+=vec3(1.,.50,.20)*pow(g,14.)*.42+vec3(1.,.78,.48)*pow(g,1600.)*3.; vec2 q=n.xz/(h+.12); float cl=0.,w=.5; for(int i=0;i<3;i++){ cl+=noise(q*1.5+uTime*.008)*w; q=q*2.1+3.; w*=.5; } cl=smoothstep(.48,.86,cl)*smoothstep(.01,.12,h); k=mix(k,mix(vec3(.95,.45,.42),vec3(1.,.74,.52),g),cl*.75); gl_FragColor=vec4(k,1.); }" });
+    fragmentShader: "uniform sampler2D clouds; varying vec3 d; uniform vec3 a,b,c,s; uniform float uTime; void main(){ vec3 n=normalize(d); float h=max(n.y,0.); vec3 k=mix(c,b,smoothstep(0.,.16,h)); k=mix(k,a,smoothstep(.12,.7,h)); float g=max(dot(n,normalize(s)),0.); k+=vec3(1.,.50,.20)*pow(g,14.)*.42+vec3(1.,.78,.48)*pow(g,1600.)*3.; vec2 q=n.xz/(h+.12); float cl=0.,w=.5; for(int i=0;i<3;i++){ cl+=texture2D(clouds,(q*1.5+uTime*.008+.5)/64.).r*w; q=q*2.1+3.; w*=.5; } cl=smoothstep(.48,.86,cl)*smoothstep(.01,.12,h); k=mix(k,mix(vec3(.95,.45,.42),vec3(1.,.74,.52),g),cl*.75); gl_FragColor=vec4(k,1.); }" });
   const mesh = new T.Mesh(new T.SphereGeometry(400, 40, 24), m); mesh.frustumCulled = false; mesh.renderOrder = 100; return mesh;
 }
 function sea(sun) {
@@ -417,6 +522,41 @@ function marquee(w, h, look) {
 }
 
 // ---- backstage --------------------------------------------------------------------
+// The eight tiny shop samples keep independent rotation and focus scaling.
+// Their authored paint, dye and trim share one batch and eight transforms.
+function displayCase(displays) {
+  const parts = displays.map((sample, i) => {
+    const mesh = sample.children[0], { uDye, uTrim } = mesh.material.userData.u;
+    mesh.updateMatrix();
+    const g = mesh.geometry.clone().applyMatrix4(mesh.matrix);
+    const paint = g.attributes.paint, colors = new Float32Array(paint.count * 4), c = new T.Color();
+    for (let j = 0; j < paint.count; j++) {
+      c.copy(uDye.value).lerp(uTrim.value, paint.getY(j)).multiplyScalar(.42 + .68 * paint.getX(j));
+      c.toArray(colors, j * 4); colors[j * 4 + 3] = i;
+    }
+    for (const key in g.attributes) if (key !== "position" && key !== "normal") g.deleteAttribute(key);
+    g.setAttribute("sampleColor", new T.BufferAttribute(colors, 4));
+    sample.remove(mesh); mesh.material.dispose();
+    return g;
+  });
+  const m = new T.ShaderMaterial({
+    uniforms: { poses: { value: displays.map(o => o.matrix) } }, side: T.DoubleSide,
+    vertexShader: `uniform mat4 poses[8]; attribute vec4 sampleColor; varying vec3 lit;
+      void main(){
+        mat4 pose=poses[int(sampleColor.w)];
+        vec3 n=normalize(mat3(pose)*normal);
+        float light=abs(dot(n,normalize(vec3(-.35,.74,.59))));
+        float shine=pow(abs(dot(n,normalize(vec3(-.25,.45,.85)))),24.);
+        lit=sampleColor.rgb*(.50+.95*light)+shine*vec3(.85,.68,.47);
+        gl_Position=projectionMatrix*modelViewMatrix*pose*vec4(position,1.);
+      }`,
+    fragmentShader: "varying vec3 lit; void main(){gl_FragColor=vec4(lit,1.);}",
+  });
+  const mesh = new T.Mesh(mergeGeometries(parts), m);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 function buildAtelier(venue, look, M, assets, high) {
   const root = new T.Group(), kit = new Kit(), X = ROOM.x + .75, Z = ROOM.z + .55, live = { displays: [], racks: [], turn: [], bulbs: [] };
   const floorGeo = box(X * 2 + 6, .2, Z * 2 + 6, 0, -.1, 1);
@@ -470,7 +610,10 @@ function buildAtelier(venue, look, M, assets, high) {
   const seat = prop(assets, "sofa", .82); seat.position.set(-X + .35, 0, Z - .1); seat.rotation.y = Math.PI * .72; root.add(seat); const pouf = prop(assets, "ottoman", .42); pouf.position.set(X - .5, 0, Z - .1); root.add(pouf); const bust = prop(assets, "bust", .62); bust.position.set(X - .1, 1.15, -Z + 1.4); if (venue === "grand-atelier") root.add(bust);
   // Gold dust hangs in the window light.
   live.motes = confetti(high ? 130 : 50, .085, [13, 3.6, 8.6], ["#ffd98f", "#fff1cf", "#ffc46a"], .05); live.motes.position.set(0, .1, .2); root.add(live.motes);
-  kit.build(root); instanceProps(root); return { root, live };
+  kit.build(root); instanceProps(root);
+  live.samples = displayCase(live.displays);
+  root.add(live.samples);
+  return { root, live };
 }
 const chandelier = (M) => { const g = new T.Group(), pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pts.push([Math.cos(a) * .6, .35, Math.sin(a) * .6]); } g.add(new T.Mesh(new T.TorusGeometry(.6, .03, 8, 48).rotateX(Math.PI / 2).translate(0, .3, 0), M.gold), new T.Mesh(rod(.02, 1.4, 0, .9, 0), M.gold), new T.Mesh(bulbs(pts, .06), M.bulb)); return g; };
 const mirrorStandIn = (M) => { const g = new T.Group(); g.add(new T.Mesh(place(new T.TorusGeometry(.5, .06, 10, 48).scale(.8, 1.5, 1), 0, .95, 0), M.gold), new T.Mesh(place(new T.CircleGeometry(.5, 40).scale(.8, 1.5, 1), 0, .95, -.01), M.marble)); return g; };
@@ -508,29 +651,79 @@ export function piece(kind, assets, high, size = 1, centre = false) {
 // ---- the show -----------------------------------------------------------------------
 function buildRunway(venue, look, M, assets, high) {
   const root = new T.Group(), kit = new Kit(), live = { turn: [] }; root.position.z = RUNWAY_Z; const L = FRONT - BACK, mid = (FRONT + BACK) / 2;
-  const deckMat = venue === "shibuya-prism" ? new T.MeshStandardMaterial({ color: "#241a4a", roughness: .08, metalness: .35 }) : M.surf("marble", venue === "riviera-terrace" ? "#ffeedd" : "#f7ece4", 2.4, { roughness: .08 }); live.height = DECK; live.z = 0;
+  // One fixed key and a glossy horizon, with the actual reflected show
+  // composited later. The floor outside the stage shares the same lighting.
+  const neon = venue === "shibuya-prism";
+  live.height = DECK; live.z = 0;
   live.pools = [new T.Vector4(), new T.Vector4()];
-  deckMat.onBeforeCompile = shader => {
-    shader.uniforms.walkers = { value: live.pools };
-    shader.vertexShader = "varying vec2 deckXZ;\n" + shader.vertexShader
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\ndeckXZ=position.xz;");
-    shader.fragmentShader = "varying vec2 deckXZ; uniform vec4 walkers[2];\n" + shader.fragmentShader
-      .replace("#include <opaque_fragment>", `
-        for (int i=0;i<2;i++) {
-          vec4 w=walkers[i];
-          vec2 d=(deckXZ-w.xy)*vec2(1.9,3.);
-          outgoingLight*=1.-.46*exp(-dot(d,d)*2.);
-          float radius=length(deckXZ-vec2(w.z,w.y));
-          float ring=1.-smoothstep(.025,.055,abs(radius-.54));
-          outgoingLight+=(i==0?vec3(1.,.26,.52):vec3(.24,.81,1.))*ring*w.w*2.;
-        }
-        #include <opaque_fragment>
-        gl_FragColor.a=0.;`);
+  const floor = (surface, deck) => {
+    const mat = new T.ShaderMaterial({
+      uniforms: {
+        base: { value: surface.color }, tile: { value: surface.map },
+        key: { value: new T.Color(look.sun[0]).multiplyScalar(.68) },
+        sky: { value: new T.Color(look.fill[0]) }, walkers: { value: live.pools },
+      },
+      vertexShader: `varying vec2 deckXZ, coords; varying vec3 toEye;
+        void main(){
+          deckXZ=position.xz; coords=uv;
+          vec4 p=modelMatrix*vec4(position,1.);
+          toEye=cameraPosition-p.xyz;
+          gl_Position=projectionMatrix*viewMatrix*p;
+        }`,
+      fragmentShader: `varying vec2 deckXZ, coords; varying vec3 toEye;
+        uniform vec4 walkers[2]; uniform vec3 base, key, sky; uniform sampler2D tile;
+        void main(){
+          vec3 c=base${surface.map ? "*texture2D(tile,coords).rgb" : ""};
+          float grazing=1.-abs(normalize(toEye).y);
+          c=c*(key+sky*.29)+sky*(.012+.13*pow(grazing,5.));
+          ${deck ? `for(int i=0;i<2;i++){
+            vec4 w=walkers[i];
+            vec2 d=(deckXZ-w.xy)*vec2(1.9,3.);
+            c*=1.-.46*exp(-dot(d,d)*2.);
+            float radius=length(deckXZ-vec2(w.z,w.y));
+            float ring=1.-smoothstep(.025,.055,abs(radius-.54));
+            c+=(i==0?vec3(1.,.26,.52):vec3(.24,.81,1.))*ring*w.w*2.;
+          }` : ""}
+          gl_FragColor=vec4(c,${deck ? "0." : "1."});
+        }`,
+    });
+    mat.userData.metres = surface.userData.metres;
+    return mat;
   };
+  const deckMat = floor(neon ? { color: new T.Color("#241a4a"), userData: {} } :
+    M.surf("marble", venue === "riviera-terrace" ? "#ffeedd" : "#f7ece4", 2.4), true);
+  const surround = floor(M.floor, false);
   const top = new T.Mesh(metres(box(HALF * 2, .12, L, 0, DECK - .06, mid), 2.4), deckMat); top.renderOrder = -1; top.receiveShadow = true; root.add(top); live.top = top; kit.add(M.dark, box(HALF * 2 - .1, DECK - .1, L - .1, 0, (DECK - .1) / 2, mid));
   for (const k of [-1, 1]) { kit.add(M.gold, box(.05, .05, L, k * (HALF + .01), DECK - .02, mid)); kit.add(k > 0 || venue !== "shibuya-prism" ? M.neon : M.pink, box(.035, .05, L, k * (HALF + .03), DECK - .14, mid)); } kit.add(M.neon, box(HALF * 2, .05, .035, 0, DECK - .14, FRONT + .03)); kit.add(M.gold, box(HALF * 2 + .1, .05, .05, 0, DECK - .02, FRONT + .01));
-  kit.add(M.floor, box(34, .2, 34, 0, -.1, mid));
+  kit.add(surround, box(34, .2, 34, 0, -.1, mid));
   if (venue === "shibuya-prism") for (let i = 0; i < 12; i++) kit.add(i % 2 ? M.neon : M.pink, box(HALF * 2 - .5, .008, .018, 0, DECK + .003, BACK + 1 + i * 1.15));
+  // Fold the two fixed runway lights into the fabric vertices. Retain the
+  // scanned texture and folds without lighting every pixel of the backdrop.
+  const fabric = surface => {
+    const m = new T.ShaderMaterial({
+      side: surface.side,
+      uniforms: {
+        base: { value: surface.color }, tile: { value: surface.map },
+        key: { value: new T.Color(look.sun[0]).multiplyScalar((look.sun[1] * look.show.sun + 1.85) / Math.PI) },
+        fill: { value: new T.Color(look.fill[0]).multiplyScalar(.36) },
+      },
+      vertexShader: `varying vec2 coords; varying vec3 light; uniform vec3 key,fill;
+        void main(){
+          coords=uv;
+          light=fill+key*max(0.,dot(normal,normalize(vec3(-3.,6.,7.))));
+          vec4 p=vec4(position,1.);
+          #ifdef USE_INSTANCING
+            p=instanceMatrix*p;
+          #endif
+          gl_Position=projectionMatrix*modelViewMatrix*p;
+        }`,
+      fragmentShader: `varying vec2 coords; varying vec3 light; uniform vec3 base; uniform sampler2D tile;
+        void main(){gl_FragColor=vec4(base*light${surface.map ? "*texture2D(tile,coords).rgb" : ""},1.);}`,
+    });
+    m.userData.metres = surface.userData.metres;
+    return m;
+  };
+  const velvet = fabric(M.velvet), wall = fabric(M.wall);
   // Two sides of tiered velvet benches, and a front row on poufs facing up the runway.
   const spots = [], rows = high ? 3 : 2, per = 13, bench = .50, pitch = (L - 1.6) / per;
   for (const k of [-1, 1]) for (let r = 0; r < rows; r++) {
@@ -540,23 +733,26 @@ function buildRunway(venue, look, M, assets, high) {
     // Benches seat four, four and five.
     for (const [from, to] of [[0, 3], [4, 7], [8, 12]]) {
       const z0 = BACK + 1.6 + from * pitch + shift - .42, z1 = BACK + 1.6 + to * pitch + shift + .42, z = (z0 + z1) / 2, w = z1 - z0;
-      kit.add(M.velvet, cushion(.46, .15, w, x + k * .04, y + bench - .075, z)); kit.add(M.gold, box(.44, .025, w - .06, x + k * .04, y + bench - .165, z));
+      kit.add(velvet, cushion(.46, .15, w, x + k * .04, y + bench - .075, z)); kit.add(M.gold, box(.44, .025, w - .06, x + k * .04, y + bench - .165, z));
       for (const e of [z0 + .10, z1 - .10]) kit.add(M.gold, rod(.018, bench - .17, x - k * .14, y + (bench - .17) / 2, e, 8), rod(.018, bench - .17, x + k * .22, y + (bench - .17) / 2, e, 8));
     }
   }
-  for (let i = 0; i < 10; i++) { const k = i % 2 ? 1 : -1, x = k * (2.7 + (i >> 1) * .80), z = FRONT + 1.5 + (i >> 1) % 2 * .85; spots.push([x, 0, z, Math.PI + k * .35]); kit.add(M.velvet, place(turned([[0, .50], [.21, .50], [.26, .46], [.27, .38], [.25, .30]].reverse(), 20), x, 0, z)); kit.add(M.gold, rod(.24, .03, x, .285, z, 20), rod(.05, .27, x, .135, z, 10), rod(.17, .02, x, .01, z, 20)); }
+  for (let i = 0; i < 10; i++) { const k = i % 2 ? 1 : -1, x = k * (2.7 + (i >> 1) * .80), z = FRONT + 1.5 + (i >> 1) % 2 * .85; spots.push([x, 0, z, Math.PI + k * .35]); kit.add(velvet, place(turned([[0, .50], [.21, .50], [.26, .46], [.27, .38], [.25, .30]].reverse(), 20), x, 0, z)); kit.add(M.gold, rod(.24, .03, x, .285, z, 20), rod(.05, .27, x, .135, z, 10), rod(.17, .02, x, .01, z, 20)); }
   const guests = crowd(assets, look, spots), pops = flashes(guests.userData.phones, guests.userData.u); guests.renderOrder = -2; root.add(guests, pops); live.guests = guests.userData.u;
   // Velvet stanchions along the front row.
-  for (const k of [-1, 1]) for (let i = 0; i < 7; i++) { const z = BACK + 2 + i * 1.95; kit.add(M.gold, rod(.022, .8, k * 2.45, .4, z, 10), place(new T.SphereGeometry(.045, 12, 8), k * 2.45, .83, z), place(turned([[.12, 0], [.12, .03], [.03, .07]], 18), k * 2.45, 0, z)); if (i < 6) { const c = new T.QuadraticBezierCurve3(new T.Vector3(k * 2.45, .74, z), new T.Vector3(k * 2.45, .42, z + .97), new T.Vector3(k * 2.45, .74, z + 1.95)); kit.add(M.velvet, new T.TubeGeometry(c, 12, .028, 7)); } }
+  for (const k of [-1, 1]) for (let i = 0; i < 7; i++) { const z = BACK + 2 + i * 1.95; kit.add(M.gold, rod(.022, .8, k * 2.45, .4, z, 10), place(new T.IcosahedronGeometry(.045), k * 2.45, .83, z), place(turned([[.12, 0], [.12, .03], [.03, .07]], 9), k * 2.45, 0, z)); if (i < 6) { const c = new T.QuadraticBezierCurve3(new T.Vector3(k * 2.45, .74, z), new T.Vector3(k * 2.45, .42, z + .97), new T.Vector3(k * 2.45, .74, z + 1.95)); kit.add(velvet, new T.TubeGeometry(c, 12, .028, 7)); } }
   // Portal and curtains.
   const pz = BACK - .2;
-  const curtains = new T.InstancedMesh(drape(3.4, 6.3, 9, .16), M.velvet, 2);
+  const curtains = new T.InstancedMesh(drape(3.4, 6.3, 9, .16), velvet, 2);
   curtains.frustumCulled = false; live.curtains = curtains; root.add(curtains);
-  kit.add(M.velvet, place(drape(6.6, 1.3, 14, .12), 0, venue === "riviera-terrace" ? 5.2 : 5.6, pz - .55));
-  const cam = prop(assets, "filmcam", 1.5); cam.position.set(2.85, 0, BACK + .3); cam.rotation.y = -.25; root.add(cam);
+  kit.add(velvet, place(drape(6.6, 1.3, 14, .12), 0, venue === "riviera-terrace" ? 5.2 : 5.6, pz - .55));
+  // The pit camera is far behind the cast. Fold its silhouette into the trim batch.
+  const cx = 2.85, cz = BACK + .3;
+  kit.add(M.dark, box(.28, .24, .45, cx, 1.36, cz), place(rod(.10, .22, 0, 0, 0).rotateX(Math.PI / 2), cx, 1.36, cz + .3));
+  for (const k of [-1, 0, 1]) kit.add(M.dark, rod(.022, 1.32, 0, 0, 0, 6).rotateZ(k * .24).translate(cx + k * .15, .64, cz));
   if (venue === "grand-atelier") {
-    const W = 7.4, sky = M.glow("#ffe6c4", 1.5); for (const k of [-1, 1]) for (let i = 0; i < 6; i++) { const z = BACK + 1 + i * 3; kit.add(M.wall, place(arch(2.05, 3.1, .46, .5), k * W, 0, z, Math.PI / 2)); kit.add(sky, place(new T.ShapeGeometry(archShape(.01, 3.1, 1.02), 20), k * (W + .3), 0, z, k * -Math.PI / 2)); kit.add(M.marble, place(turned([[.24, 0], [.24, .2], [.17, .28], [.15, 3.0], [.22, 3.15], [.25, 3.3]], 22), k * (W - .42), 0, z + 1.5)); kit.add(M.gold, box(.5, .08, .5, k * (W - .42), 3.34, z + 1.5)); }
-    for (const k of [-1, 1]) kit.add(M.wall, box(.7, .8, 20, k * W, 5.0, mid)), kit.add(M.gold, box(.86, .09, 20, k * (W - .02), 4.62, mid)); kit.add(M.wall, doorway(15.2, 5.2, 6.3, 3.0, .4, true).translate(0, 0, pz)); kit.add(M.velvet, place(drape(8, 7, 20, .1), 0, 3.5, pz - 1.6)); kit.add(M.wall, place(arch(6.3, 3.0, .5, .5), 0, 0, pz)); kit.add(M.gold, place(arch(6.2, 3.0, .07, .62), 0, 0, pz));
+    const W = 7.4, sky = M.glow("#ffe6c4", 1.5); for (const k of [-1, 1]) for (let i = 0; i < 6; i++) { const z = BACK + 1 + i * 3; kit.add(wall, place(arch(2.05, 3.1, .46, .5), k * W, 0, z, Math.PI / 2)); kit.add(sky, place(new T.ShapeGeometry(archShape(.01, 3.1, 1.02), 20), k * (W + .3), 0, z, k * -Math.PI / 2)); kit.add(M.marble, place(turned([[.24, 0], [.24, .2], [.17, .28], [.15, 3.0], [.22, 3.15], [.25, 3.3]], 22), k * (W - .42), 0, z + 1.5)); kit.add(M.gold, box(.5, .08, .5, k * (W - .42), 3.34, z + 1.5)); }
+    for (const k of [-1, 1]) kit.add(wall, box(.7, .8, 20, k * W, 5.0, mid)), kit.add(M.gold, box(.86, .09, 20, k * (W - .02), 4.62, mid)); kit.add(wall, doorway(15.2, 5.2, 6.3, 3.0, .4, true).translate(0, 0, pz)); kit.add(velvet, place(drape(8, 7, 20, .1), 0, 3.5, pz - 1.6)); kit.add(wall, place(arch(6.3, 3.0, .5, .5), 0, 0, pz)); kit.add(M.gold, place(arch(6.2, 3.0, .07, .62), 0, 0, pz));
     for (let i = 0; i < 7; i++) kit.add(M.gold, place(new T.TorusGeometry(W, .07, 6, 40, Math.PI), 0, 5.2, BACK + i * 2.7)); const vault = new T.Mesh(new T.CylinderGeometry(W + .1, W + .1, 20, 40, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 5.2, mid), M.glow("#f7c9a8", .30)); vault.material.side = T.DoubleSide; root.add(vault);
     for (let i = 0; i < 3; i++) { const c = prop(assets, "chandelier", 2.0, () => chandelier(M)); c.position.set(0, 5.6, BACK + 3 + i * 4.6); root.add(c); } for (const k of [-1, 1]) { const b = prop(assets, "bust", .8); b.position.set(k * 3.9, 1.1, BACK + .5); root.add(b); kit.add(M.marble, box(.6, 1.1, .6, k * 3.9, .55, BACK + .5)); }
   } else if (venue === "shibuya-prism") {
@@ -567,9 +763,9 @@ function buildRunway(venue, look, M, assets, high) {
     live.prisms.frustumCulled = false; root.add(live.prisms);
     kit.add(M.dark, box(20, 9, .4, 0, 4.5, pz - 1.2));
   } else {
-    for (const k of [-1, 1]) for (let i = 0; i < 26; i++) kit.add(M.white, place(turned([[.07, 0], [.10, .06], [.05, .18], [.09, .42], [.04, .6], [.08, .7]], 10), k * 7.2, .12, BACK - .5 + i * .62)); for (const k of [-1, 1]) kit.add(M.marble, box(.36, .12, 17, k * 7.2, .88, mid), box(.36, .12, 17, k * 7.2, .06, mid)); kit.add(M.wall, place(arch(6.3, 2.6, .55, .7), 0, 0, pz), doorway(8.4, 6.9, 6.3, 2.6, .4).translate(0, 0, pz)); kit.add(M.marble, box(8.9, .22, .9, 0, 6.95, pz - .2)); kit.add(M.marble, place(arch(6.2, 2.6, .1, .82), 0, 0, pz)); for (const k of [-1, 1]) kit.add(M.wall, place(arch(1.9, 2.5, .4, .6), k * 5.3, 0, pz)), kit.add(M.marble, box(.5, .14, .8, k * 6.7, 2.6, pz));
-    const petal = new T.MeshStandardMaterial({ color: "#f0408c", roughness: .8 }); const blooms = []; for (let i = 0; i < (high ? 260 : 110); i++) { const a = i / (high ? 260 : 110) * Math.PI, r = 3.55 + (i * 7 % 10) * .045, side = i % 3; const x = side ? Math.cos(a) * r : (i % 2 ? 1 : -1) * (3.5 + (i % 5) * .08), y = side ? 2.65 + Math.sin(a) * r : .3 + (i * 11 % 23) * .11; blooms.push(place(new T.IcosahedronGeometry(.09 + (i * 3 % 4) * .025, 0), x, y, pz + .4 + (i * 5 % 7) * .05, i)); } kit.add(petal, ...blooms);
-    const strings = []; for (let s = 0; s < 8; s++) for (let i = 0; i <= 20; i++) { const t = i / 20, z = BACK + s * 2.2; strings.push([mix(-7.2, 7.2, t), 6.1 - Math.sin(t * Math.PI) * .8 + Math.sin(s) * .1, z]); } kit.add(M.bulb, bulbs(strings, .055)); for (const k of [-1, 1]) for (let s = 0; s < 8; s += 1) kit.add(M.white, rod(.05, 6.2, k * 7.2, 3.1, BACK + s * 2.2, 8)); for (const k of [-1, 1]) for (let i = 0; i < 3; i++) { const o = prop(assets, i % 2 ? "planter" : "olive", i % 2 ? .6 : 2.3); o.position.set(k * 6.5, 0, BACK + 2.4 + i * 5.2); root.add(o); }
+    for (const k of [-1, 1]) for (let i = 0; i < 26; i++) kit.add(M.white, place(turned([[.07, 0], [.10, .06], [.05, .18], [.09, .42], [.04, .6], [.08, .7]], 6), k * 7.2, .12, BACK - .5 + i * .62)); for (const k of [-1, 1]) kit.add(M.marble, box(.36, .12, 17, k * 7.2, .88, mid), box(.36, .12, 17, k * 7.2, .06, mid)); kit.add(wall, place(arch(6.3, 2.6, .55, .7), 0, 0, pz), doorway(8.4, 6.9, 6.3, 2.6, .4).translate(0, 0, pz)); kit.add(M.marble, box(8.9, .22, .9, 0, 6.95, pz - .2)); kit.add(M.marble, place(arch(6.2, 2.6, .1, .82), 0, 0, pz)); for (const k of [-1, 1]) kit.add(wall, place(arch(1.9, 2.5, .4, .6), k * 5.3, 0, pz)), kit.add(M.marble, box(.5, .14, .8, k * 6.7, 2.6, pz));
+    const petal = new T.MeshStandardMaterial({ color: "#f0408c", roughness: .8 }); const blooms = []; for (let i = 0; i < (high ? 174 : 110); i++) { const a = i / (high ? 174 : 110) * Math.PI, r = 3.55 + (i * 7 % 10) * .045, side = i % 3; const x = side ? Math.cos(a) * r : (i % 2 ? 1 : -1) * (3.5 + (i % 5) * .08), y = side ? 2.65 + Math.sin(a) * r : .3 + (i * 11 % 23) * .11; blooms.push(place(new T.OctahedronGeometry(.12 + (i * 3 % 4) * .029), x, y, pz + .4 + (i * 5 % 7) * .05, i)); } kit.add(petal, ...blooms);
+    const strings = []; for (let s = 0; s < 8; s++) for (let i = 0; i <= 20; i++) { const t = i / 20, z = BACK + s * 2.2; strings.push([mix(-7.2, 7.2, t), 6.1 - Math.sin(t * Math.PI) * .8 + Math.sin(s) * .1, z]); } kit.add(M.bulb, mergeGeometries(strings.map(([x,y,z]) => place(new T.OctahedronGeometry(.067), x,y,z)))); for (const k of [-1, 1]) for (let s = 0; s < 8; s += 1) kit.add(M.white, rod(.05, 6.2, k * 7.2, 3.1, BACK + s * 2.2, 8)); for (const k of [-1, 1]) for (let i = 0; i < 3; i++) { const o = prop(assets, i % 2 ? "planter" : "olive", i % 2 ? .6 : 2.3); o.position.set(k * 6.5, 0, BACK + 2.4 + i * 5.2); root.add(o); }
     const sail = new T.Shape();
     sail.moveTo(0, 0); sail.quadraticCurveTo(2.2, 3, 0, 8); sail.closePath();
     const canvas = M.glow("#ffe2c4"); canvas.side = T.DoubleSide;
@@ -583,10 +779,11 @@ function buildRunway(venue, look, M, assets, high) {
   live.pivot = new T.Object3D();
   for (let i = 0; i < 8; i++) kit.add(M.dark, rod(.16, .4, (i % 2 ? 1 : -1) * 4.4, 7.1, BACK + 1.2 + (i >> 1) * 3.9, 12));
   live.rain = confetti(high ? 420 : 160, .085, [9, 7.5, 15], ["#ffd77a", "#ff8fc0", "#fff4da", look.neon, look.accent], .95); live.rain.position.z = mid; root.add(live.rain);  live.motes = confetti(high ? 170 : 70, .06, [11, 6, 16], ["#ffe6b0", "#fff6e2", look.neon], .10); live.motes.position.z = mid; root.add(live.motes);
-  kit.build(root); instanceProps(root);
+  kit.build(root, false, look); instanceProps(root);
+  live.cull = visibleRows(root, guests);
   // The cast, audience and deck cover most of the polished floor. Fill its
-  // remaining pixels last so hidden marble and parquet skip the PBR shader.
-  for (const mesh of root.children) if (mesh.material === M.floor) mesh.renderOrder = 10;
+  // remaining pixels last so hidden marble and parquet skip the texture fetch.
+  for (const mesh of root.children) if (mesh.material === surround) mesh.renderOrder = 10;
   return { root, live };
 }
 
@@ -651,6 +848,8 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
       A.motes.visible = !info.reducedMotion; A.motes.material.uniforms.uTime.value = t;
     }
     if (runway.root.visible) {
+      R.cull(camera);
+      R.rain.material.uniforms.uFountain.value = info.fountain;
       const { hype, flash, open, rain, walkers, finale } = info; R.guests.uTime.value = info.reducedMotion ? 0 : t; R.guests.uCheer.value = clamp(.15 + hype * .85, 0, 1); R.guests.uRate.value = info.reducedMotion ? -1 : clamp(.10 + hype * .42 + flash, 0, 1); R.rain.visible = rain > 0; R.motes.visible = !info.reducedMotion; R.rain.material.uniforms.uTime.value = t; R.rain.material.uniforms.uAmount.value = rain; R.motes.material.uniforms.uTime.value = t;
       const b = R.pivot, lights = R.lights, clock = info.reducedMotion ? 0 : t;
       if (R.open !== open) {
