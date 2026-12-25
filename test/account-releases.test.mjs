@@ -1,4 +1,5 @@
 import test from "node:test";
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createFavorites, validFavoriteKey } from "../src/favorites.js";
 import { CONNECT_UNAVAILABLE, accountAction, connectLink, createAccount, deriveScopedScoreKey, signInUrl, APP_ORIGIN } from "../src/account.js";
@@ -565,11 +566,14 @@ test("a private showcase only exports the curated notes and media to both feeds"
     json("../releases/fursan.json"), json("../public/releases/catalog.json")
   ]);
   const item = catalog.external.find(entry => entry.id === project.id);
-  assert.deepEqual(item, project);
+  const packed = existsSync(new URL("../public/fursan-play/index.html", import.meta.url));
+  const playUrl = packed ? "https://arcade.botbento.com/fursan-play/index.html" : null;
+  assert.equal(project.playUrl, null);
+  assert.deepEqual(item, { ...project, playUrl });
   assert.equal(item.repoVisibility, "private");
   assert.equal(item.repository, null);
   assert.deepEqual(item.recentCommits, []);
-  assert.equal(item.playUrl, null);
+  assert.equal(item.playUrl, playUrl);
   assert.equal(item.changelog[0].version, item.version);
   assert.ok(item.gallery.length > 0);
   assert.doesNotMatch(JSON.stringify(item), /workers\.dev|\.private\/|review\.key/);

@@ -3,17 +3,18 @@
 import { titles as collection, best, featured, points } from "./catalog.js";
 import { $, app, icon, modal, reduced, toast } from "./ui.js";
 import { aura } from "./auras.js";
-import { categories } from "./gallery-filters.js";
 import { esc, loadReleases, renderChangelogHtml, repoLabel } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
 import { goals, nextMedal, standing, targets, tiers, topScore } from "./medals.js";
-import { chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, vista, waiting } from "./views.js";
+import { allGames, filteredGames, chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, vista, waiting } from "./views.js";
 import { empty, openShell, publicFeed, row, rows, runRow, service } from "./shell.js";
 
 const SHOWN = 5;
 
 export async function openHome() {
   if (!$("#game-rail")) app.innerHTML = homePage((await loadReleases()).external);
+  const projects = [...$("#game-rail").querySelectorAll("[data-release]")].map(el => JSON.parse(el.dataset.release));
+  const playable = allGames(projects);
   let focus = featured, gameFilter = "all", modelFilter = "all", who = null, circle = null, feed;
   const shell = openShell({ places: [["#games", ".bright"], ["#activity"], ["#library", ".game-open"], ["#updates"], ["#featured"], ["#models", ".model-open"]],
     onAccount: accountTile, onFriends: (data, show) => { circle = data ?? null; if (show) who = "friends"; recent(); } });
@@ -108,7 +109,7 @@ export async function openHome() {
   for (const b of $("#recent").querySelectorAll("[data-seg]")) b.onclick = () => { who = b.dataset.seg; recent(); };
 
   // ---- Games ----
-  const shownGames = () => (categories[gameFilter] ? library.filter(categories[gameFilter].matches) : gameFilter === "fav" ? library.filter(g => favorites.has("game:" + g.id)) : library);
+  const shownGames = () => filteredGames(playable, gameFilter, favorites);
   const bests = () => Object.fromEntries(library.map(g => [g.id, topScore(storage, g)]));
   function games() {
     const el = $("#game-rail"), list = shownGames();
@@ -116,7 +117,7 @@ export async function openHome() {
     el.innerHTML = list.length ? rail(list, favorites, bests()) : `<div class="empty-filter"><p>No favorites yet. Press the star on a game to keep it here.</p><button type="button" class="button soft">Show all games</button></div>`;
     if (!list.length) el.querySelector("button").onclick = () => filterGames("all");
   }
-  const gameButtons = () => { $("#game-filters").innerHTML = chips(gameChips(favorites.count("game:")), gameFilter); };
+  const gameButtons = () => { $("#game-filters").innerHTML = chips(gameChips(filteredGames(playable, "fav", favorites).length, playable.length), gameFilter); };
   function filterGames(next) {
     gameFilter = next;
     gameButtons();
@@ -179,7 +180,7 @@ export async function openHome() {
   $("#party").onclick = async () => (await import("./arena-panel.js")).inviteBotModal(focus.id === "lantern" ? featured : focus, { account });
   $("#make-remix").onclick = async () => (await import("./gallery.js")).remix(focus, {}, null, account);
 
-  // ---- In development ----
+  // ---- Showcases ----
   $("#featured")?.addEventListener("click", async e => {
     const card = e.target.closest("[data-showcase]"), button = e.target.closest("button");
     if (!card || !button || button.dataset.fav) return;

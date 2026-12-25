@@ -3,12 +3,13 @@
 export const categories = ["vehicles", "aircraft", "ships", "weapons", "characters", "architecture", "props", "nature", "packs"];
 export const pageSize = 48;
 
-const directs = a => Boolean(a.shard) || a.source === "polyhaven";
+const directs = a => Boolean(a.shard) || a.source === "polyhaven" || a.source === "arcade";
 const slugOf = a => a.id.replace(/^polyhaven-/, "");
 const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => values[key]);
 
 /** Every link for one asset, built from the catalog's templates. */
 export function links(a, templates) {
+  if (a.source === "arcade") return { url: a.url, glb: a.glb, studio: a.studio, thumb: a.thumb };
   const values = { id: a.id, shard: a.shard, slug: slugOf(a) };
   const poly = a.source === "polyhaven";
   const parts = a.thumb && !a.thumb.startsWith("https://") ? a.thumb.split("/") : null;
@@ -32,11 +33,12 @@ export function prepare(assets) {
 
 export const emptyState = { q: "", cat: "", tag: "", src: "", direct: false, anim: false, wheels: false, license: "", game: "", sort: "likes" };
 const licences = {
+  mit: l => l === "MIT",
   cc0: l => l.startsWith("CC0"),
   by: l => l.startsWith("CC-BY") && !l.includes("-NC"),
   nc: l => l.startsWith("CC-BY-NC"),
 };
-const choices = { cat: categories, src: ["objaverse", "sketchfab", "polyhaven"], license: Object.keys(licences),
+const choices = { cat: categories, src: ["arcade", "objaverse", "sketchfab", "polyhaven"], license: Object.keys(licences),
   game: ["blockzero", "apexgt", "ironroad"], sort: ["likes", "tris", "anim", "az"] };
 
 export function readState(search) {
@@ -97,11 +99,13 @@ export function search(assets, state) {
 /** What "Copy for Agent" puts on the clipboard: enough to fetch and credit one model. */
 export function agentSnippet(a, templates) {
   const at = links(a, templates);
+  const glb = at.glb || at.objaverseUrl;
   return JSON.stringify({
     id: a.id, title: a.title, author: a.author, license: a.license, source: a.source, page: at.url,
-    ...(at.objaverseUrl ? { glb: at.objaverseUrl, fetch: `curl -L -o ${a.id}.glb "${at.objaverseUrl}"` } : {}),
+    ...(glb ? { glb, fetch: `curl -L -o ${a.id}.glb "${glb}"` } : {}),
+    ...(at.studio ? { studio: at.studio } : {}),
     ...(at.files ? { files: at.files, fetch: "Poly Haven CC0: the files URL lists the glTF, its buffers and textures" } : {}),
-    ...(!at.objaverseUrl && !at.files ? { fetch: `Sketchfab only: GET https://api.sketchfab.com/v3/models/${a.id}/download with your own API token` } : {}),
+    ...(!glb && !at.files ? { fetch: `Sketchfab only: GET https://api.sketchfab.com/v3/models/${a.id}/download with your own API token` } : {}),
     ...(a.tris !== undefined ? { tris: a.tris } : {}), anims: a.anims ?? 0,
     ...(a.flags ? { flags: a.flags } : {}), ...(a.notes ? { notes: a.notes } : {}),
     credit: `"${a.title}" by ${a.author}, ${a.license}, ${at.url}`,
@@ -151,6 +155,7 @@ function start() {
 
   function card(a) {
     const at = links(a, catalog.templates);
+    const glb = at.glb || at.objaverseUrl;
     const page = { href: at.url, target: "_blank", rel: "noopener noreferrer" };
     const shot = el("a", { class: "lib-shot", ...page, "aria-label": "Open " + a.title, tabIndex: -1 });
     if (at.thumb) {
@@ -179,9 +184,14 @@ function start() {
           a.flags?.includes("car-brand") ? badge("car brand", "warn", a.notes) : null,
           a.flags?.includes("license-changed") ? badge("licence changed", "warn", a.notes) : null),
         el("div", { class: "lib-tags" }, ...a.tags.slice(0, 4).map(tag => el("button", { type: "button", textContent: "#" + tag, "data-tag": tag }))),
+        a.related?.length ? el("details", {},
+          el("summary", { textContent: "Other game files (" + a.related.length + ")" }),
+          el("a", { class: "lib-btn", ...page, href: a.credits, textContent: "Credits and licences ↗" }),
+          ...a.related.map(file => el("a", { class: "lib-btn", href: file.file, download: "", textContent: file.file.split("/").pop() + " ↓" }))) : null,
         el("div", { class: "lib-actions" },
-          el("a", { class: "lib-btn", ...page, textContent: "Open Source ↗" }),
-          at.objaverseUrl ? el("a", { class: "lib-btn", href: at.objaverseUrl, rel: "noopener noreferrer", textContent: "Direct GLB ↓" }) : null,
+          el("a", { class: "lib-btn", ...page, textContent: at.studio ? "View in 3D" : "Open Source ↗" }),
+          at.studio ? el("a", { class: "lib-btn", ...page, href: at.studio, textContent: "Add to Studio ↗" }) : null,
+          glb ? el("a", { class: "lib-btn", href: glb, download: "", rel: "noopener noreferrer", textContent: "Direct GLB ↓" }) : null,
           at.files ? el("a", { class: "lib-btn", href: at.files, target: "_blank", rel: "noopener noreferrer", textContent: "glTF files ↓", title: "Poly Haven serves glTF with separate textures; this lists every file" }) : null,
           copyButton)));
   }
@@ -195,6 +205,7 @@ function start() {
   }
 
   function syncControls() {
+    $("originals").setAttribute("aria-pressed", state.src === "arcade");
     if (input.value !== state.q) input.value = state.q;
     for (const key of ["license", "game", "sort"]) $(key).value = state[key];
     for (const button of toggles) button.setAttribute("aria-pressed", state[button.dataset.toggle]);
@@ -240,6 +251,7 @@ function start() {
     if (catalog) draw();
   }
 
+  $("originals").onclick = () => change({ src: state.src === "arcade" ? "" : "arcade" });
   input.addEventListener("input", () => change({ q: input.value }));
   for (const key of ["license", "game", "sort"]) $(key).addEventListener("change", () => change({ [key]: $(key).value }));
   for (const button of toggles) button.addEventListener("click", () => change({ [button.dataset.toggle]: !state[button.dataset.toggle] }));
