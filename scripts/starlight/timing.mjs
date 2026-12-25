@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // GPU and frame timing for the three venues, two local players, high quality, fixed 1280x720.
-//   node scripts/starlight/timing.mjs [--root checkout] [--scene shibuya,paris,riviera] [--frames 300] [--capped] [--wave5] [--check-budget]
+//   node scripts/starlight/timing.mjs [--root checkout] [--scene shibuya,paris,riviera] [--frames 300] [--capped] [--wave5] [--check-budget] [--stars 25]
 // `gpuMs` comes from EXT_disjoint_timer_query_webgl2 around the whole frame. `frameMs` is the wall time between
 // frames with frame limiting off, each waiting for the GPU to finish. `cpuMs` is that same frame inside the script.
+// --stars dresses the show in the signatures that many stars unlock.
 // Pass --root with another checkout to time an older version with the same code.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -42,9 +43,10 @@ const report = { root, before, scenes: {} };
 for (const name of arg("scene", defaults).split(",")) {
   const [venue, phase, tick] = SCENES[name];
   await page.goto(origin + "/starlight-time.html"); await page.waitForTimeout(300);
-  report.scenes[name] = await page.evaluate(async ({ venue, phase, tick, frames }) => {
-    const { createStage } = await import("/src/scene.js"), game = await import("/src/games/starlight/index.js"), sim = await import("/src/games/starlight/sim.js"); await game.prepare();
-    const stage = createStage(document.querySelector("canvas"), "high"), g = game.createGame({ ...stage, stage, seed: 721, options: { coopMode: "local2p", stageId: venue, character: "celine", partner: "ren" }, finish() {} }), gl = stage.renderer.getContext(), timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"), info = stage.renderer.info; stage.draw(); info.autoReset = false;
+  report.scenes[name] = await page.evaluate(async ({ venue, phase, tick, frames, stars }) => {
+    const { createStage } = await import("/src/scene.js"), game = await import("/src/games/starlight/index.js"), sim = await import("/src/games/starlight/sim.js"); await game.prepare(); let collection;
+    if (stars) { collection = (await import("/src/games/starlight/collection.js")).createCollection([], null); for (let n = stars; n > 0; n -= 5) collection.record("", Math.min(5, n)); }
+    const stage = createStage(document.querySelector("canvas"), "high"), g = game.createGame({ ...stage, stage, seed: 721, options: { collection, coopMode: "local2p", stageId: venue, character: "celine", partner: "ren" }, finish() {} }), gl = stage.renderer.getContext(), timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"), info = stage.renderer.info; stage.draw(); info.autoReset = false;
     const pad = (slot) => { const s = g.inspect(), p = s.players[slot], b = sim.botPolicy(s, .75, slot); return { ...b, pressed: b.action && !p.a, altPressed: b.alt && !p.b }; }, step = () => g.update(1 / 60, pad(0), pad(1)), S = g.inspect();
     for (let n = 0; n < 20000 && !(S.phase === phase && S.t >= tick); n++) { step(); if (n % 3 === 0) g.render(1 / 20, "play", 1); }
     if (S.phase !== phase || S.t < tick) throw new Error("Checkpoint was not reached");
@@ -60,12 +62,12 @@ for (const name of arg("scene", defaults).split(",")) {
     const at = (list, k) => { const s = [...list].sort((a, b) => a - b); return s.length ? +s[Math.min(s.length - 1, Math.floor(s.length * k))].toFixed(2) : null; }, dbg = gl.getExtension("WEBGL_debug_renderer_info"), canvas = gl.canvas;
     const out = { gpuMs: { median: at(gpu, .5), p95: at(gpu, .95), samples: gpu.length }, frameMs: { median: at(wall, .5), p95: at(wall, .95) }, cpuMs: { median: at(cpu, .5), p95: at(cpu, .95) }, calls: Math.max(...calls), triangles: Math.max(...tris), newPrograms: info.programs.length - programs, buffer: canvas.width + "x" + canvas.height, tick: S.t, glError: gl.getError(), disjoint, device: dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) };
     g.dispose(); stage.dispose(); return out;
-  }, { venue, phase, tick, frames });
+  }, { venue, phase, tick, frames, stars: +arg("stars", 0) });
 }
 report.errors = errors; report.device = Object.values(report.scenes)[0]?.device; for (const s of Object.values(report.scenes)) delete s.device;
 for (const [name, s] of Object.entries(report.scenes)) {
   if (s.glError || s.disjoint || !s.gpuMs.samples || s.buffer !== "1280x720") errors.push(name + " invalid WebGL measurement");
-  if (argv.includes("--check-budget") && (s.calls > 38 || s.gpuMs.median > 3.8 || s.frameMs.p95 >= 8 || s.newPrograms > 0))
+  if (argv.includes("--check-budget") && (s.calls > 37 || s.gpuMs.median > 3.8 || s.frameMs.p95 >= 8 || s.newPrograms > 0))
     errors.push(name + " exceeded budget");
 }
 console.log(JSON.stringify(report)); await browser.close(); await server.close(); process.exit(errors.length ? 1 : 0);

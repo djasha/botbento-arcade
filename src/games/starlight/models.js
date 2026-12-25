@@ -248,6 +248,22 @@ export function tint(m, kind, item = {}, mateDye = -1, prestige = 0) {
   return m;
 }
 const V2 = new T.Color();
+/** Bits of `worn`, in the order of SIGNATURES. The halo is drawn with the sparkles. */
+export const SHEEN = 1, STARBURST = 2, VELVET = 4, HALO = 8;
+/** Lays the collection's signature finishes over a tinted garment, or puts its own finish back.
+ *  Uniforms only: the same shader and draw, so nothing compiles when one unlocks. */
+export function signature(m, kind, item, worn = 0) {
+  const u = m.userData.u, f = FINISH[kind]; if (!u || !f) return m;
+  u.uFinish.value.set(f.sheen, f.iris); u.uGlow.value = f.glow ?? 0; if (f.glass) m.opacity = f.glass;
+  if (worn & SHEEN && PIECES[kind].slot === "base" && item.q) {
+    u.uTrim.value.set("#f2a184"); u.uSparkle.value = Math.max(u.uSparkle.value, .7) + .45; u.uFinish.value.y += .25; u.uGlow.value += .10;
+  } else if (worn & STARBURST && kind === "tiara") {
+    u.uDye.value.set("#f4f9ff"); u.uTrim.value.set("#ffffff"); u.uSparkle.value = 1.6; u.uFinish.value.y = 1.5; u.uGlow.value = .55;
+  } else if (worn & VELVET && kind === "cape") {
+    u.uDye.value.set("#6d1030"); u.uTrim.value.set("#f0c264"); u.uSparkle.value = 1.1; u.uFinish.value.set(.45, .08); u.uGlow.value = .18; m.opacity = 1.6;
+  }
+  return m;
+}
 
 // ---- bodies ---------------------------------------------------------------------
 export const SKIN = { celine: [.93, .71, .60], sora: [.90, .69, .54], amara: [.42, .235, .155], ren: [.80, .575, .43] };
@@ -333,23 +349,23 @@ export class Figure {
     if (this.meshes.torso) this.meshes.torso[0].visible = !outfit;
   }
   /** Puts a garment on, or restyles it when only its dye or stitching changed. */
-  wear(kind, item, dye = -1, prestige = 0) {
+  wear(kind, item, dye = -1, prestige = 0, worn = 0) {
     let m = this.worn[kind];
     if (!m && this.cache[kind]) {
       m = this.worn[kind] = this.cache[kind];
       for (const mesh of this.meshes[kind]) mesh.visible = true;
     }
     if (!m) { m = this.worn[kind] = couture(kind.startsWith("studio") ? "studio" : kind, this.assets, this.high); const cut = (k) => this.assets ? this.wardrobe[k] : garment(k); this.add(kind, kind.startsWith("studio") ? shod(cut(kind), cut("booties")) : cut(kind), m); if (m.transparent) for (const q of this.meshes[kind]) { q.castShadow = false; q.renderOrder = 2; } }
-    if (PIECES[kind]) tint(m, kind, item, dye, prestige); return m;
+    if (PIECES[kind]) signature(tint(m, kind, item, dye, prestige), kind, item, worn); return m;
   }
   strip(kind) { if (!this.worn[kind]) return; this.cache[kind] = this.worn[kind]; for (const mesh of this.meshes[kind]) mesh.visible = false; delete this.worn[kind]; }
-  dress(look, prestige = 0) {
+  dress(look, prestige = 0, worn = 0) {
     const base = look.base?.k, dye = look.base?.d ?? -1;
     for (const k in this.worn) {
       if (PIECES[k] && k !== base && look[PIECES[k].slot] !== k) this.strip(k);
     }
-    if (base) this.wear(base, look.base, dye, prestige);
-    for (const slot of SLOTS) if (look[slot]) this.wear(look[slot], look, dye, prestige);
+    if (base) this.wear(base, look.base, dye, prestige, worn);
+    for (const slot of SLOTS) if (look[slot]) this.wear(look[slot], look, dye, prestige, worn);
     this.body();
   }
   /** One eased revolution. Its angular velocity also drives the hem and train. */

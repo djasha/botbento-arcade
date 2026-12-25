@@ -64,3 +64,18 @@ export function duoHarmony(a, b, theme) {
 
 export const starsFor = (value) => value >= 92 ? 5 : value >= 74 ? 4 : value >= 54 ? 3 : value >= 30 ? 2 : 1;
 export const JUDGES = ["Style", "Show", "Theme"];
+
+/** Signature finishes a stylist keeps between shows, in the order cumulative stars unlock them. */
+export const SIGNATURES = [
+  { id: "sheen", name: "Rose-Gold Sequin Sheen", line: "Rose-gold trim and brighter sequins on every stitched garment", stars: 3 },
+  { id: "tiara", name: "Diamond Starburst Tiara", line: "Turns the Star Tiara to white diamonds", stars: 9 },
+  { id: "cape", name: "Imperial Velvet Cape", line: "Turns the Silk Cape to deep burgundy velvet", stars: 16 },
+  { id: "halo", name: "Aurora Prism Halo", line: "A ring of prism light behind your model", stars: 25 },
+];
+
+/** A whole show out of five stars: your own cards when competing, both looks' cards when sharing. */
+export function showRating(players, versus, slots) {
+  const cards = 9, of = i => players[i].stars / cards;
+  const value = versus ? Math.max(...slots.map(of)) : (of(0) + of(1)) / 2;
+  return Math.min(5, Math.max(1, Math.round(value)));
+}

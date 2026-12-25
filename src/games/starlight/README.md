@@ -27,16 +27,34 @@ Step up to a pedestal or dress its model to see the outfit turn through 360°. E
 - Three judges give one to five stars each for style, show and theme. Twelve stars or more unlocks a prestige finish for that stylist's later rounds.
 - Synced poses pay the team. Two flawless looks lift the curtain early and bank the time.
 
+## Lookbook
+
+Each finished show earns one to five stars: the average judge's star, over both looks when sharing and over your own when competing. On one screen in Style-Off, the better player's rating counts. The **Lookbook** button on the ready and results screens shows the stars collected, the best show at each venue and the signature pieces:
+
+| Signature | Stars | Effect |
+| --- | ---: | --- |
+| Rose-Gold Sequin Sheen | 3 | Rose-gold trim and brighter sequins on stitched garments |
+| Diamond Starburst Tiara | 9 | Turns the Star Tiara to white diamonds |
+| Imperial Velvet Cape | 16 | Turns the Silk Cape to burgundy velvet |
+| Aurora Prism Halo | 25 | A ring of prism light behind the model |
+
+An unlocked signature is worn at once and can be taken off in the Lookbook. Signatures never change a score. Online, each player sees only their own.
+
+Progress is kept in this browser under `botbento.arcade.starlight.collection.v1`. If storage is blocked or full, the Lookbook says so and counts until the page closes. Bot matches, spectators and headless runs keep no collection. Tests can pass their own with `options.collection`.
+
 ## Files
 
 | File | Holds |
 | --- | --- |
 | `sim.js` | The whole show at 60 Hz: movement, stations, cues, judging and both AI stylists |
-| `wardrobe.js` | Garments, dyes, themes and scoring rules |
+| `wardrobe.js` | Garments, dyes, themes, scoring rules, signatures and the show rating |
+| `collection.js` | Stars, venue ratings and unlocks, saved on the device |
+| `lookbook.js` | The Lookbook button and dialog |
 | `index.js` | Game entry: poses, cameras and events turned into effects |
 | `models.js` | Skeleton, poses, couture material, dressable figures and `createAsset` |
 | `generated.js` | Figures, garments and guests drawn from code for Node and the offline edition |
-| `world.js` | The three venues, crowd, instanced lights and particles |
+| `world.js` | The three venues, crowd, garment rail lights, instanced lights and particles |
+| `flowers.js` | The Riviera arch garland, grown as painted geometry for the trim batch |
 | `pipeline.js` | Atelier colour and depth cache, runway reflections, bloom and colour grade |
 | `hud.js`, `audio.js` | Overlay, and the synthesised music and effects |
 | `assets.js` | Loads the baked set from `public/starlight/` |
@@ -72,13 +90,15 @@ node scripts/starlight/starlight-chrome.mjs --baseline --fixed --uncapped --only
 node scripts/starlight/starlight-chrome.mjs --fixed --uncapped --audio --check-budget --out /tmp/starlight-after
 ```
 
-Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with more than 38 calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
+Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with more than 37 calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
 
 `--baseline` serves the original game from commit `170b0e4` through the same harness. `--fixed` disables adaptive resolution. `--uncapped` requests uncapped animation frames. A one-pixel GPU readback synchronizes each frame. For each nine-second sample, `settled`, `meanMs` and `p95ms` cover the last three seconds. Peaks cover the whole sample and count all passes. The transition probe measures 75 consecutive frames across the curtain cut and catwalk start.
 
 With Wave 0 integrated, run `node scripts/starlight/lockstep.mjs`. On the original game branch, pass the path to Wave 0’s `src` directory as the first argument. The script delivers delayed packets in both directions, compares equal-tick peer states and verifies final results in both modes. Set `STARLIGHT_CONTROLS` to Wave 0’s `controls.js` path to exercise that input adapter in the Node suite.
 
-`scripts/starlight/closeup.mjs` photographs any look through the real pipeline, and `scripts/starlight/timing.mjs` reports GPU and frame times. Pass `--root` to time another checkout with the same code.
+`scripts/starlight/closeup.mjs` photographs any look through the real pipeline, and `scripts/starlight/timing.mjs` reports GPU and frame times. Pass `--root` to time another checkout with the same code. `--stars 25` dresses either of them, or the full run, in all four signatures. `closeup.mjs --near gown,cyber` walks the stylists up to those rails.
+
+`scripts/starlight/lookbook.mjs` opens the real Arcade page and works the Lookbook by mouse, keyboard, touch and a mocked controller, then with storage blocked. `--show` also plays one whole show in real time and checks that it is saved.
 
 On DOMI Ubuntu, run one Chromium benchmark at a time. For the Intel Vulkan driver use
 
@@ -90,6 +110,6 @@ taskset -c 0-7 node scripts/starlight/timing.mjs --wave5
 taskset -c 0-7 node scripts/starlight/timing.mjs --check-budget
 ```
 
-These commands pin the benchmark to DOMI’s performance cores. The first serves Starlight from `255bd9c`. The second checks the working tree. The timing check runs both phases in all three venues at fixed 1280 × 720 high. It rejects a GPU median above 3.8 ms, frame p95 of 8 ms or more, over 38 draws, new programs, invalid timer results and browser errors. Use `--scene shibuya-runway,riviera-backstage` for an individual investigation.
+These commands pin the benchmark to DOMI’s performance cores. The first serves Starlight from `255bd9c`. The second checks the working tree. The timing check runs both phases in all three venues at fixed 1280 × 720 high. It rejects a GPU median above 3.8 ms, frame p95 of 8 ms or more, over 37 draws, new programs, invalid timer results and browser errors. Use `--scene shibuya-runway,riviera-backstage` for an individual investigation.
 
 See [CREDITS.md](CREDITS.md) for third-party art.
