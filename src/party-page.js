@@ -74,12 +74,12 @@ export function openParty(firstGame, code, lantern) {
     if(target && target!==active)target.focus({preventScroll:true});
   }
   let editor;
-  function editName(form) {
+  function editName(panel) {
     const controller=new AbortController(), {signal}=controller;
-    const input=form.elements.namedItem("name");
-    const suggestion=form.querySelector(".pt-suggestion");
-    const retry=form.querySelector('[data-do="retry"]');
-    const hint=form.querySelector("p"), save=form.querySelector('[data-do="save"]');
+    const input=panel.querySelector("input");
+    const suggestion=panel.querySelector(".pt-suggestion");
+    const retry=panel.querySelector('[data-do="retry"]');
+    const hint=panel.querySelector("p"), save=panel.querySelector('[data-do="save"]');
     let proposed="", filled=false, previous="", offline=false;
     // The normal account bridge validates the host. Never put a profile in
     // the lobby snapshot or silently apply it to an anonymous seat.
@@ -108,7 +108,24 @@ export function openParty(firstGame, code, lantern) {
       if(!offline)hint.textContent="";
       input.focus();
     },{signal});
-    return {close:()=>controller.abort(), update(){
+    // The BotBento iframe intentionally disallows HTML form submission.
+    // Handle the button and explicit Enter through the same party command.
+    function commit(){
+      if(status)return;
+      const name=partyName(input.value);
+      if(!name){
+        hint.textContent="Use 1–18 letters, digits, spaces, hyphens or underscores.";
+        input.focus();
+        return;
+      }
+      if(!connection.send("name",{name})){
+        if(!status)hint.textContent="Your name wasn’t saved. Try again.";
+        return;
+      }
+      screen=current?.running?"menu":"";
+      render();
+    }
+    return {commit,close:()=>controller.abort(), update(){
       retry.hidden=status!=="retry";
       save.hidden=!retry.hidden;
       if(status){
@@ -154,7 +171,7 @@ export function openParty(firstGame, code, lantern) {
       ? "The game couldn’t connect. Your seat is saved. Try again in a minute." : "";
     const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,embedded,note||hint,!embedded && !!navigator.share);
     renderPanel(playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view);
-    if(!status && screen==="name")editor=editName(card.querySelector("form"));
+    if(!status && screen==="name")editor=editName(card.querySelector(".pt-name"));
   }
   function unload() {
     if(!current)return;
@@ -324,7 +341,7 @@ export function openParty(firstGame, code, lantern) {
       document.exitPointerLock?.();
       screen=action==="pick"?"games":action;
     }
-    if(action==="save")return;
+    if(action==="save")return editor?.commit();
     if(action==="resume")screen="";
     if(action==="close")screen=current?.running?"menu":"";
     if(action==="select"){
@@ -336,21 +353,6 @@ export function openParty(firstGame, code, lantern) {
     render();
     if(screen==="name")card.querySelector("input")?.focus();
   }
-  card.addEventListener("submit",event=>{
-    event.preventDefault();
-    if(!editor || status)return;
-    const name=partyName(new FormData(event.target).get("name"));
-    if(!name){
-      card.querySelector("form p").textContent="Use 1–18 letters, digits, spaces, hyphens or underscores.";
-      return;
-    }
-    if(!connection.send("name",{name})){
-      if(!status)event.target.querySelector("p").textContent="Your name wasn’t saved. Try again.";
-      return;
-    }
-    screen=current?.running?"menu":"";
-    render();
-  });
   createPadMenu({root,signal,enabled:()=>!root.hidden,
     first:()=>card.querySelector(".pt-list button:not([hidden]):not(:disabled),.pt-main:not(:disabled)")||card.querySelector("button"),
     onBack(){if(screen){screen=screen!=="menu" && current?.running?"menu":"";render();}}});
@@ -359,6 +361,11 @@ export function openParty(firstGame, code, lantern) {
   window.addEventListener("keydown",e=>{
     if(root.hidden || !screen)return;
     e.stopImmediatePropagation();
+    if(editor && e.key==="Enter" && e.target.matches?.(".pt-name input") && !e.isComposing && e.keyCode!==229){
+      e.preventDefault();
+      if(!e.repeat)editor.commit();
+      return;
+    }
     if(e.key==="Escape"){
       e.preventDefault();
       const search=card.querySelector(".pt-picker input");

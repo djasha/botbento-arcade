@@ -41,8 +41,8 @@
 #party-panel li span{font-size:12px;color:#b5b5bf}
 #party-panel li .pt-ok{color:var(--acid)}
 #party-panel .round{width:var(--pt-h);padding:0;border-radius:100%}
-#party-panel .pt-hint,#party-panel .pt-info p,#party-panel form p{color:#b3b6bf;font-size:13px;line-height:1.5}
-#party-panel :is(.pt-hint,.pt-info p,form p):not(:empty){margin-top:10px}
+#party-panel .pt-hint,#party-panel .pt-info p,#party-panel .pt-name p{color:#b3b6bf;font-size:13px;line-height:1.5}
+#party-panel :is(.pt-hint,.pt-info p,.pt-name p):not(:empty){margin-top:10px}
 #party-panel footer{gap:9px}
 #party-panel footer button{flex:1;font-size:15px;min-height:50px}
 #party-panel .pt-picker{position:sticky;top:0;z-index:2;background:#121419;box-shadow:0 -16px 0 16px #121419,0 1px #ffffff14;padding-bottom:12px}
@@ -83,7 +83,7 @@
 #party-panel .pt-suggestion svg{transform:rotate(-135deg);color:var(--acid)}
 #party-panel .pt-name button[hidden]{display:none}
 #party-panel .pt-suggestion bdi{display:block;font-size:15px;line-height:1.35;color:var(--paper);overflow-wrap:anywhere}
-#party-panel form .pt-main{width:100%;margin-top:12px}
+#party-panel .pt-name .pt-main{width:100%;margin-top:12px}
 #party-dock{inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:7px;height:calc(40px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left));border-bottom:1px solid #ffffff19}
 #party-dock button{min-height:38px;min-block-size:38px;font-size:13px;background:transparent;padding:0 8px}
 #party-dock b{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
