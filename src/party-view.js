@@ -26,7 +26,7 @@ function roster(p) {
     return '<li><i data-slot="'+s.n+'">'+esc(Array.from(s.name || String(s.n))[0].toUpperCase())+'</i>'+
       (self?'<button data-do="name" aria-label="Edit your party name">':"<strong>")+
       '<b dir="auto">'+esc(self && !s.name?"You":name)+'</b>'+(self && s.name?" · You":"")+
-      (p.host===s.n?'<small>Host</small>':"")+(self?icon("mix",14)+"</button>":"</strong>")+
+      (p.host===s.n?'<small>Host</small>':"")+(self?(s.name?icon("mix",14):'<span class="pt-add">Add name</span>')+"</button>":"</strong>")+
       '<span class="'+(["Ready","Playing","Loaded"].includes(status)?"pt-ok":"")+'">'+status+'</span></li>';
   }).join("");
 }
@@ -64,6 +64,18 @@ function gamePicker(current,large) {
     '<div id="pt-games" class="pt-list">'+items+'</div><p class="pt-empty" hidden>No games found. Try another name or genre.</p></div>';
 }
 
+const nickname = /^[\p{L}\p{N}_ -]{1,18}$/u;
+export function partyName(value) {
+  const name = typeof value==="string" ? value.trim() : "";
+  return nickname.test(name) ? name : "";
+}
+
+// Offer a nickname locally. Only the name the player saves goes to the party.
+export function suggestedName(profile) {
+  if(!profile?.canSync || /[@:]/.test(profile.displayName))return "";
+  return partyName(profile.displayName) || partyName(profile.handle);
+}
+
 export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
   const here=p.seats.filter(s=>s.online);
@@ -71,7 +83,9 @@ export function panelView(p,screen,embedded,notice,canShare=false) {
   const choose=p.phase==="lobby" && tooMany(p.game);
   if(screen==="games" && host) return gamePicker(current,here.length>2);
   if (screen==="name") return subheading("Party name","Cancel")+
-    '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
+    '<form class="pt-name"><label>Only your party will see this name<input name="name" maxlength="18" required autocomplete="off" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label>'+
+    '<button type="button" class="pt-suggestion" hidden><img src="./favicon.svg" width="28" height="28" alt=""><span>Use BotBento name<bdi></bdi></span>'+icon("next",18)+'</button>'+
+    '<p role="status"></p>'+btn("save","Save name","check","pt-main")+'<button type="button" data-do="retry" hidden class="pt-main">Reconnect</button></form>';
   const me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;
   const playing=p.phase==="playing", loading=p.phase==="loading";

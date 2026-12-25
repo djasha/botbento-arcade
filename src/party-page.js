@@ -5,7 +5,7 @@ import { readLink } from "./catalog.js";
 import { chatShare } from "./invite.js";
 import { arcadeService } from "./online.js";
 import { app, sheet, icon, share } from "./ui.js";
-import { entryView, panelView, getGame } from "./party-view.js";
+import { entryView, panelView, getGame, partyName, suggestedName } from "./party-view.js";
 
 export function openParty(firstGame, code, lantern) {
   const base = arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE);
@@ -73,7 +73,64 @@ export function openParty(firstGame, code, lantern) {
     }else if(focus)target=card.querySelector('[data-do="'+focus+'"]');
     if(target && target!==active)target.focus({preventScroll:true});
   }
+  let editor;
+  function editName(form) {
+    const controller=new AbortController(), {signal}=controller;
+    const input=form.elements.namedItem("name");
+    const suggestion=form.querySelector(".pt-suggestion");
+    const retry=form.querySelector('[data-do="retry"]');
+    const hint=form.querySelector("p"), save=form.querySelector('[data-do="save"]');
+    let proposed="", filled=false, previous="", offline=false;
+    // The normal account bridge validates the host. Never put a profile in
+    // the lobby snapshot or silently apply it to an anonymous seat.
+    import("./account.js").then(({createAccount})=>{
+      if(signal.aborted)return;
+      createAccount(null,window,signal).listen(profile=>{
+        const next=suggestedName(profile);
+        if(filled && next!==proposed && input.value===proposed){
+          input.value=previous;
+          filled=false;
+        }
+        proposed=next;
+        suggestion.querySelector("bdi").textContent=proposed;
+        suggestion.hidden=!proposed;
+      });
+    }).catch(()=>{ /* Entering a nickname still works without the account module. */ });
+    input.addEventListener("input",()=>{
+      filled=false;
+      if(!offline)hint.textContent="";
+    },{signal});
+    suggestion.addEventListener("click",()=>{
+      if(!proposed)return;
+      if(!filled)previous=input.value;
+      input.value=proposed;
+      filled=true;
+      if(!offline)hint.textContent="";
+      input.focus();
+    },{signal});
+    return {close:()=>controller.abort(), update(){
+      retry.hidden=status!=="retry";
+      save.hidden=!retry.hidden;
+      if(status){
+        offline=true;
+        save.disabled=true;
+        hint.textContent=retry.hidden?"Reconnecting… Your name hasn’t been saved.":"Reconnect to save your name.";
+      }else if(offline){
+        offline=false;
+        save.disabled=false;
+        hint.textContent="Connected. Save when you’re ready.";
+      }
+    }};
+  }
   function render() {
+    if(editor){
+      if(screen==="name" && (!status || status==="offline" || status==="connecting" || status==="retry")){
+        editor.update();
+        return;
+      }
+      editor.close();
+      editor=undefined;
+    }
     const playing = !status && current?.running;
     root.hidden=Boolean(playing && !screen);
     app.inert=!root.hidden;
@@ -93,12 +150,11 @@ export function openParty(firstGame, code, lantern) {
       if(previousDock!==actions){dock.innerHTML=actions;previousDock=actions}
     }
     if(root.hidden)return;
-    // Roster and visibility updates must not replace an active input or IME.
-    if(!status && screen==="name" && card.querySelector("form"))return;
     const hint=failedRound!==undefined && !current
       ? "The game couldn’t connect. Your seat is saved. Try again in a minute." : "";
     const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,embedded,note||hint,!embedded && !!navigator.share);
     renderPanel(playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view);
+    if(!status && screen==="name")editor=editName(card.querySelector("form"));
   }
   function unload() {
     if(!current)return;
@@ -241,7 +297,7 @@ export function openParty(firstGame, code, lantern) {
     if(action==="new")return join(true);
     if(action==="exit")return chat?.exitParty();
     if(action==="retry")return status==="full"?join():connection.reconnect();
-    if(!p || status)return;
+    if(!p || (status && !(editor && action==="close")))return;
     if(action==="leave"){
       connection.leave();
       if(embedded)chat?.exitParty();
@@ -282,13 +338,17 @@ export function openParty(firstGame, code, lantern) {
   }
   card.addEventListener("submit",event=>{
     event.preventDefault();
-    const name=String(new FormData(event.target).get("name")||"").trim();
-    if(!/^[\p{L}\p{N}_ -]{1,18}$/u.test(name)){
+    if(!editor || status)return;
+    const name=partyName(new FormData(event.target).get("name"));
+    if(!name){
       card.querySelector("form p").textContent="Use 1–18 letters, digits, spaces, hyphens or underscores.";
       return;
     }
+    if(!connection.send("name",{name})){
+      if(!status)event.target.querySelector("p").textContent="Your name wasn’t saved. Try again.";
+      return;
+    }
     screen=current?.running?"menu":"";
-    connection.send("name",{name});
     render();
   });
   createPadMenu({root,signal,enabled:()=>!root.hidden,

@@ -3,9 +3,27 @@ import assert from "node:assert/strict";
 import { takeSeat, apply, depart, snapshot, handleParty } from "../worker/party.js";
 import { titles } from "../src/catalog.js";
 import { coopConfig } from "../src/coop.js";
-import { panelView } from "../src/party-view.js";
+import { panelView, partyName, suggestedName } from "../src/party-view.js";
 
 const games = new Set(titles.map(g => g.id));
+
+test("the editor offers only a party-safe name, and only saving changes a seat", () => {
+  const p=create(), a=takeSeat(p,"holder"), b=takeSeat(p,"friend");
+  const profile={canSync:true,handle:"d-1",displayName:"نور"};
+  const name=suggestedName(profile);
+  assert.equal(name,"نور");
+  assert.equal(suggestedName(null),"");
+  assert.equal(suggestedName({...profile,canSync:false}),"");
+  assert.equal(suggestedName({...profile,displayName:"user@example.org"}),"");
+  assert.equal(suggestedName({...profile,displayName:"Very long display name"}),"d-1");
+  assert.equal(partyName("  "),"");
+  assert.equal(partyName("<script>"),"");
+  assert.match(panelView(snapshot(p,a),"name",true),/type="button" class="pt-suggestion" hidden/);
+  assert.doesNotMatch(JSON.stringify(snapshot(p,b)),/نور|d-1/);
+  send(p,a,"name",{name});
+  assert.match(panelView(snapshot(p,b),"",true),/نور/);
+  assert.doesNotMatch(JSON.stringify(snapshot(p,b)),/d-1/);
+});
 
 test("party switcher keeps the current title first and distinguishes party capacity from game limits", () => {
   const p=create(), a=takeSeat(p,"holder"), b=takeSeat(p,"friend");
