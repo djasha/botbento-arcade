@@ -1,3 +1,4 @@
+import { localForm } from "../../local-form.js";
 import { CHAT, VOICE, cleanChat } from "../../../worker/fps-protocol.js";
 export { CHAT, VOICE };
 
@@ -395,7 +396,7 @@ export function createFpsComms({net,canvas,root=canvas.parentElement,projectPlay
       <div id="speakers"></div><div id="feed" role="log" aria-live="polite"></div>
       <form hidden><button type="button" id="channel"></button>
         <input aria-label="Chat message" autocomplete="off" placeholder="Message" maxlength="360">
-        <button>Send</button><button type="button" id="cancel" aria-label="Cancel chat">×</button></form>
+        <button type="submit">Send</button><button type="button" id="cancel" aria-label="Cancel chat">×</button></form>
       <div id="error" role="status" hidden></div>
       <div id="players" hidden></div>
       <div id="controls" hidden>
@@ -550,7 +551,7 @@ export function createFpsComms({net,canvas,root=canvas.parentElement,projectPlay
   listen(window,"pointerdown",voice.resumeAudio,true);
   for (const type of ["pointerdown","pointerup","mousedown","mouseup","click","touchstart","touchend","wheel"])
     listen(panel,type,e=>e.stopPropagation());
-  listen(form,"submit",e=>{ e.preventDefault(); closeChat(true); });
+  localForm(form,()=>closeChat(true));
   listen(window,"pointerdown",e=>{
     if (typing && !e.composedPath().includes(form)) closeChat(false,false);
   },true);

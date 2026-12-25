@@ -1,3 +1,4 @@
+import { localForm } from "../../local-form.js";
 import { menuPad, navigate } from "./input.js";
 import { palette, glass } from "./ui-style.js";
 import { handoffFpsCall, VOICE } from "./comms.js";
@@ -241,11 +242,11 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <label>Visibility<select name="visibility"><option value="private">Private</option><option value="open">Unlisted · link only</option><option value="public">Public</option></select></label></div>
 <label id="code-field">Passcode (optional)<input type="password" name="passcode" autocomplete="new-password" maxlength="64"></label>
 <details id="match-options"><summary>Match rules &amp; bots</summary><div id="rules" class="grid">${rulesForm({},99)}</div></details>
-<p class="warning" role="alert"></p><button class="primary">Create &amp; join</button>
+<p class="warning" role="alert"></p><button type="submit" class="primary">Create &amp; join</button>
 </form></dialog>
 <dialog id="locked"><form><div class="bar"><h2>Private match</h2><button type="button" aria-label="Cancel">×</button></div>
 <label>Passcode<input name="passcode" type="password" maxlength="64" required></label>
-<p class="warning" role="alert"></p><button class="primary">Join</button></form></dialog>`;
+<p class="warning" role="alert"></p><button type="submit" class="primary">Join</button></form></dialog>`;
 
 export function createFpsLobby({root,account,url=location.origin,onJoin,onProfile,initial,localProfile,onSync=noop,onBack=noop,autoJoin=true,hidden=false,
   fetchImpl=globalThis.fetch,win=window,storage,onDevice=noop}={}) {
@@ -372,10 +373,9 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
         accept.onclick=()=>enter(path,{roomId:body.roomId},spectate);
         notice.append(accept);
       } else if (e.status===403 && path==="servers/join" && !locked.open) {
-        unlock.onsubmit=event=>{
-          event.preventDefault();
+        localForm(unlock,()=>{
           enter(path,{roomId:body.roomId,passcode:unlock.elements.passcode.value},spectate);
-        };
+        });
         locked.querySelector(".warning").textContent="";
         locked.showModal();
         notice.textContent="";
@@ -452,10 +452,9 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     modeChanged(); setup.showModal(); setup.scrollTop=0;
   }
   $("#create").onclick=()=>openSetup(false);
-  form.onsubmit=e=>{
-    e.preventDefault();
+  localForm(form,()=>{
     enter("servers",{...Object.fromEntries(new FormData(form)),maxPlayers:Number(fields.maxPlayers.value),rules:formRules(fields.mode.value),botFill:readRules(form).difficulty!=="off"});
-  };
+  });
   // Bot settings are one preference, wherever they are changed. The lobby hears of it through the profile.
   form.onchange=e=>{
     const key=e.target.dataset?.rule;
