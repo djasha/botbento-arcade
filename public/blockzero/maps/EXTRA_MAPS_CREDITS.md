@@ -199,3 +199,92 @@ export PYTHONPYCACHEPREFIX="$TMPDIR/pycache" NUMBA_CACHE_DIR="$TMPDIR/numba"
 python3 scripts/blockzero/frontiers.py
 BZ_WAVE24A_CAPTURE=1 node --test test/blockzero-wave24a-canyon-coastal-spire.test.mjs
 ```
+
+## Wave 25A · Bento Depot, Skydeck and Test Site
+
+This pass replaces the original skies, probes and primary finishes for the three lightmapped arenas. It retains the original geometry, light charts and gameplay layout. The [catalog credits](../../../THIRD_PARTY.md) continue to apply to the baked furniture, interior finishes and surrounding scenery. Skydeck uses the existing instanced city with [Facade021A](https://ambientcg.com/a/Facade021A), [Facade022A](https://ambientcg.com/a/Facade022A), [Facade023A](https://ambientcg.com/a/Facade023A), [Facade024A](https://ambientcg.com/a/Facade024A) and [Facade025A](https://ambientcg.com/a/Facade025A) by Lennart Demes under [ambientCG's CC0 license](https://docs.ambientcg.com/license/).
+
+### Photographic materials and illumination
+
+[Poly Haven](https://polyhaven.com/license) publishes these scans and panoramas under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Each primary tile combines 2048 × 2048 colour, a 512 × 512 OpenGL tangent normal and 256 × 256 packed occlusion, roughness and metalness. The exporter grades the scans for the existing vertex colours and adjusts the surface relief and wetness. It aligns each sky to the baked sun and converts the result into a 2048 × 1024 upper hemisphere and a 256 × 128 linear HDR reflection probe with ground bounce.
+
+- Rob Tuytel made [Dirty Concrete](https://polyhaven.com/a/dirty_concrete) and [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02) for the dock apron, rooftop deck and painted steel.
+- Charlotte Baglioni made [Rusty Corrugated Iron](https://polyhaven.com/a/rusty_corrugated_iron) and [Cracked Concrete 02](https://polyhaven.com/a/cracked_concrete_02), used on all three maps. She photographed [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006), processed by Dario Barresi, for Depot and Test Site.
+- Dimitrios Savva made [Asphalt Pit Lane](https://polyhaven.com/a/asphalt_pit_lane) for Skydeck and Test Site. He photographed [Weathered Planks](https://polyhaven.com/a/weathered_planks), processed by Dario Barresi, for Depot and Test Site.
+- Depot uses [Evening Road 01 (Pure Sky)](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda and Jarod Guest. Skydeck uses [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) by Greg Zaal and Jarod Guest. Test Site uses [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest.
+
+### Rebuilt equipment atlases
+
+The exporter resamples the catalog artists' original textures into the previously fitted model variants. It adds relief and cavity shading, adjusts the metal and roughness channels and shades the feet of heavy equipment. The following credits cover the four updated prop packs. Each model node includes its source URL, artist and license.
+
+Poly Haven models under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+| Model | Artist |
+| --- | --- |
+| [Ammo Box](https://polyhaven.com/a/ammo_box) | DanKit |
+| [Barrel_01](https://polyhaven.com/a/Barrel_01) | Jorge Camacho |
+| [Bolt Action Rifle 7.62](https://polyhaven.com/a/bolt_action_rifle_7_62) | Mateusz Sadek |
+| [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) | Amal Kumar |
+| [Exterior Aircon Unit](https://polyhaven.com/a/exterior_aircon_unit) | Monsta3D |
+| [Flood Lights](https://polyhaven.com/a/flood_lights) | James Ray Cock |
+| [Modular Airduct Circular 01](https://polyhaven.com/a/modular_airduct_circular_01) | Riley Queen |
+| [Modular Airduct Rectangular 01](https://polyhaven.com/a/modular_airduct_rectangular_01) | James Ray Cock |
+| [Modular Chainlink Fence](https://polyhaven.com/a/modular_chainlink_fence) | James Ray Cock, Amal Kumar |
+| [Modular Electric Cables](https://polyhaven.com/a/modular_electric_cables) | Kuutti Siitonen |
+| [Modular Electricity Poles](https://polyhaven.com/a/modular_electricity_poles) | James Ray Cock |
+| [Modular Factory Facade](https://polyhaven.com/a/modular_factory_facade) | James Ray Cock |
+| [Modular Fire Escape](https://polyhaven.com/a/modular_fire_escape) | Juniix |
+| [Modular Industrial Pipes 01](https://polyhaven.com/a/modular_industrial_pipes_01) | Jorge Camacho |
+| [Modular Metal Gutter](https://polyhaven.com/a/modular_metal_gutter) | Maxim Domnin |
+| [Modular Urban Apartments Facade](https://polyhaven.com/a/modular_urban_apartments_facade) | James Ray Cock |
+| [Mountainside](https://polyhaven.com/a/mountainside) | Dario Barresi, Rico Cilliers |
+| [Namaqualand Boulder 02](https://polyhaven.com/a/namaqualand_boulder_02) | Greg Zaal, Rico Cilliers |
+| [Namaqualand Boulder 04](https://polyhaven.com/a/namaqualand_boulder_04) | Jenelle van Heerden |
+| [Namaqualand Cliff 01](https://polyhaven.com/a/namaqualand_cliff_01) | Jenelle van Heerden, Rico Cilliers |
+| [Namaqualand Cliff 02](https://polyhaven.com/a/namaqualand_cliff_02) | Dario Barresi, Rico Cilliers |
+| [Old Military Crate](https://polyhaven.com/a/old_military_crate) | Jack Mavar |
+| [Old Tyre](https://polyhaven.com/a/old_tyre) | MP |
+| [Overhead Crane](https://polyhaven.com/a/overhead_crane) | Timothy3D |
+| [Portable Generator](https://polyhaven.com/a/portable_generator) | James Ray Cock |
+| [Power Box 01](https://polyhaven.com/a/power_box_01) | Rico Cilliers, Yann Kervran |
+| [Rock Face 01](https://polyhaven.com/a/rock_face_01) | Dario Barresi |
+| [Rollershutter Door](https://polyhaven.com/a/rollershutter_door) | MP |
+| [Rollershutter Window 01](https://polyhaven.com/a/rollershutter_window_01) | MP |
+| [Rollershutter Window 02](https://polyhaven.com/a/rollershutter_window_02) | MP |
+| [Searsia Lucida](https://polyhaven.com/a/searsia_lucida) | James Ray Cock, Jenelle van Heerden |
+| [Security Camera 01](https://polyhaven.com/a/security_camera_01) | Alexander Otterbeck, Yann Kervran |
+| [Security Light](https://polyhaven.com/a/security_light) | Maximilian Schuster |
+| [Service Pistol](https://polyhaven.com/a/service_pistol) | Mateusz Sadek |
+| [Shrub 04](https://polyhaven.com/a/shrub_04) | Rico Cilliers |
+| [Utility Box 02](https://polyhaven.com/a/utility_box_02) | James Ray Cock |
+
+Sketchfab models from Objaverse under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+
+| Model | Artist |
+| --- | --- |
+| [Arabic Palmtree](https://sketchfab.com/3d-models/arabic-palmtree-d76f0654b92d4cf994b528555525219b) | gelmi.com.br |
+| [Burned-out Cars](https://sketchfab.com/3d-models/burned-out-cars-701066df6b914fd08318524c7ccd96a7) | Renafox |
+| [Classic Shipping Container (Free/Gameready)](https://sketchfab.com/3d-models/classic-shipping-container-freegameready-772f4be391a245f699c54e6cf157c58d) | Sebastian Webster |
+| [Forklift Truck](https://sketchfab.com/3d-models/forklift-truck-060f3f8bc7de4e6ca2f348d414702e9d) | louis-muir |
+| [Freight shipping container - Rusted](https://sketchfab.com/3d-models/freight-shipping-container-rusted-2b787d1a02174d0bbca9eac34eb3a486) | Sousinho |
+| [Generic civil service vehicles pack](https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465) | Comrade1280 |
+| [Generic passenger car pack](https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5) | Comrade1280 |
+| [Kamaz 5330](https://sketchfab.com/3d-models/kamaz-5330-e86a62f4b8c84e03b2c6e32c51474bc7) | Brout |
+| [MD '84 Armored - Low poly model](https://sketchfab.com/3d-models/md-84-armored-low-poly-model-26e809cce40e4359a3199649f12ef295) | Daniel Zhabotinsky |
+| [Military Truck](https://sketchfab.com/3d-models/military-truck-d3a85af5faef4fddb217b3fce073614c) | Raphael Escamilla |
+| [Sandbags](https://sketchfab.com/3d-models/sandbags-8cda4370170746d393aa311a7c080c50) | Evan |
+| [Shotgun MR-133 (animated)](https://sketchfab.com/3d-models/shotgun-mr-133-animated-567b79c2367e4b0d8090a1bafd7cafcc) | VITALIY MARUSEV |
+| [SLR AR-15](https://sketchfab.com/3d-models/slr-ar-15-429b6ef8516b46dca8992e78c4bf7a55) | AlexFinsher |
+| [SMG-M32](https://sketchfab.com/3d-models/smg-m32-3a5f98f75e804e5888379cbe640cc883) | Frostoise |
+
+### CPU rebuild and visual checks
+
+Use the [CPU build dependencies](#rebuilding-the-art-on-cpu), Git history containing `6c1977a` and the Arcade web pack used by `dress.mjs`. Set `ARCADE_PACK` to the folder containing `manifest.json`, `web/report.json` and the catalog GLBs. The exporter uses the meshoptimizer package from the glTF Transform CLI for vertex colours and projected paint coordinates. Depot and Skydeck use `TEXCOORD_2` for the paint scan so that panel dimensions and light charts remain intact on the first two channels. The exporter reuses the cached 2K Poly Haven scans or retrieves missing channels through the shared downloader. No Blender bake is needed.
+
+```sh
+export LIBGL_ALWAYS_SOFTWARE=1 CUDA_VISIBLE_DEVICES=""
+python3 scripts/blockzero/classic_arenas_pbr.py
+BZ_WAVE25A_CAPTURE=1 node --test test/blockzero-wave25a-classic-arenas-pbr.test.mjs
+```
+
+The capture step uses Playwright and Chromium with SwiftShader. Set `BZ_PLAYWRIGHT` and `CHROMIUM` to their local paths if needed. It updates the three lobby previews and the six 1080p views in `docs/performance/blockzero-wave25a`. With only `BZ_PLAYWRIGHT` set, the test checks the draw budgets without writing images.
