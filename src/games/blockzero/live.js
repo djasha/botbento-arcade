@@ -292,9 +292,14 @@ export function createLive(host) {
     const next = createMatch({ world: theatre.world, mode, seed: Math.floor(Math.random() * 2 ** 31), difficulty, rules, swapSides, player: { name: data.name, loadout } }); await warm(next, 0); if (state === "loading") begin(next, 0);
   }
   /** Shaders and textures of a match are prepared behind the loading screen in frame-budgeted slices so the first frame never hitches. */
-  async function warm(next, id) {
+  async function warm(next, id, prepared = false) {
     const p = next.byId(id), first = () => { theatre.attach(next, id, []); theatre.render(1 / 60, { alpha: 1, look: { yaw: p?.yaw ?? 0, pitch: 0 }, mode: "play" }); };
     demo = null;
+    if (prepared) {
+      first(); stage.draw();
+      if (state === "loading") await painted();
+      return;
+    }
     await scheduleStagedWork([
       { label: "attach", run: first },
       { label: "shaders", run: () => theatre.warm() },
@@ -651,12 +656,14 @@ export function createLive(host) {
       await host.useMap(map); theatre = host.theatre(); await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
       // Don't open the match socket or start its clock while a friend is
       // downloading the world. Prepare a local frame before reporting ready.
+      let readyTheatre;
       if (waitForParty) {
         if (state !== "loading") return;
         const scene = createMatch({ world: theatre.world, mode, seed: 1, difficulty: "standard",
           player: { name: data.name, loadout: cleanLoadout(data.loadout) } });
         await warm(scene, 0);
         if (state !== "loading") return;
+        readyTheatre = theatre;
         const launch = await waitForParty();
         if (!launch || state !== "loading") return;
         room = launch.room;
@@ -670,11 +677,16 @@ export function createLive(host) {
         options.WebSocketImpl = dropSocket({squad:options.squad, partySize});
       const session = await make({ ...options, mode, map, room: room || "quick", team, profile: data, world: theatre.world }); if (state !== "loading") { session.close(); return; }
       if (session.match.world.id!==theatre.world.id) {
+        readyTheatre = undefined;
         await host.useMap(session.match.world.id);
         if (state!=="loading") {session.close();return;}
         theatre=host.theatre();
       }
-      await warm(session.match, session.id); if (state !== "loading") { session.close(); return; } net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped;
+      // Always draw the live match before handing off control. Reuse the party's
+      // shader preparation only for the same theatre and map.
+      await warm(session.match, session.id, readyTheatre === theatre);
+      if (state !== "loading") { session.close(); return; }
+      net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped;
       session.onconnection = info => {
         if (net !== session) return;
         if (info.state === "reconnecting") hud?.said({ name: "Network", text: `Reconnecting (${info.attempt}/${info.maxAttempts})…`, side: "#ffb84a" });

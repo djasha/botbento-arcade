@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { resizeBuffer, softwareRenderer, renderRatio } from './display.js';
 
 const factories = import.meta.glob('./games/*/index.js');
-export const loadGame = async (id, lobby = false) => {
+export const gameCode = async id => {
   const load = factories['./games/' + id + '/index.js'];
   if (!load) throw new Error('Unknown world');
-  const module = await load();
+  return load();
+};
+export const loadGame = async (id, lobby = false) => {
+  const module = await gameCode(id);
   if (lobby && module.prepareLobby) await module.prepareLobby();
   else await module.prepare?.();
   return module;

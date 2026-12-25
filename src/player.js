@@ -7,6 +7,7 @@ import { chatShare, reportPlay } from "./invite.js";
 import { controls, digital, makeAudio, SETTLE } from "./controls.js";
 import { createPadMenu, padCount, rumblePad } from "./gamepad.js";
 import { createStage, loadGame } from "./scene.js";
+export { gameCode } from "./scene.js";
 import { watchDensity } from "./display.js";
 import { checkpoints } from "./checkpoint.js";
 import { createReplay, playback, record, MAX_TICKS } from "./replay.js";
