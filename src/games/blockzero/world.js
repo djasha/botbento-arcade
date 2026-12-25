@@ -1814,6 +1814,9 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       o.frustumCulled = !ROVING.has(name); o.matrixAutoUpdate = false;
       // Draw walls first so hidden floors and the desert apron fail early Z.
       o.renderOrder = name === "far" ? 9 : !kit ? 0 : name === "sand" ? 8 : GROUND.has(name) ? 2 : 0;
+      // Let the opaque fleet and operators occlude Verdant's scanned road
+      // before evaluating its surface shader, just like the kit floors.
+      if (manifest.id === "verdantnexus" && name === "road") o.renderOrder = 2;
       o.receiveShadow = name !== "far" && name !== "glow";
       if (name.startsWith("tower")) o.receiveShadow = false;
       if (m.userData.ready !== glow) {

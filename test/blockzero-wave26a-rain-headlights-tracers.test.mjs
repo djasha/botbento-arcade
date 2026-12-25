@@ -295,7 +295,8 @@ test("1080p SwiftShader | one weather draw and at most 65 calls on Frost Station
   skip: !capture && !process.env.BZ_PLAYWRIGHT, timeout: 480000,
 }, async t => {
   const { build } = await import("vite");
-  const { chromium } = await import(process.env.BZ_PLAYWRIGHT || "playwright");
+  const playwright = process.env.BZ_PLAYWRIGHT || "playwright";
+  const { chromium } = await import(playwright === "1" ? "playwright" : playwright);
   const entry = `
     import * as T from "three";
     import { mapWorld } from "/src/games/blockzero/maps/registry.js";
@@ -356,6 +357,9 @@ test("1080p SwiftShader | one weather draw and at most 65 calls on Frost Station
         return renderer.info.render.calls;
       }
       frame(.12);
+      // A stationary camera refreshes both cascades once more after placement.
+      // Settle them before comparing play and menu without advancing the effects.
+      frame(0);
       if (combat) theatre.react(shots);
       const calls=frame(combat ? .015 : .12);
       const image=capture?renderer.domElement.toDataURL("image/webp",.955):null;
