@@ -23,10 +23,11 @@ for (const name of ["iris", "iris-six"]) {
 export const coopModels = { bentokitchen: "chef.glb", turbokart: "pepper.glb", pawsfury: "sculpts.glb", mosslight: "props.glb", starlight: "cast.glb" };
 export const artGames = ["ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", ...Object.keys(coopModels)];
 const art = new RegExp("^(" + artGames.filter(id => id !== "blockzero").join("|") + ")/(?:tex/)?[a-z0-9][a-zA-Z0-9_-]{0,39}\\.(jpg|webp|hdr|glb|json)$");
+const kitchenAudio = /^(bentokitchen)\/(?:door|joy|sigh)\.(wav)$/;
 // Exactly one leaf in a pack. Never decode or forward encoded separators.
 const fpsArt = /^blockzero\/(?:(?:maps\/[a-z0-9][a-z0-9_-]{0,39}|weapons|tex)\/)?[a-z0-9][a-z0-9_-]{0,63}\.(glb|webp|jpg|hdr|ktx2|json|opus|mp3|wav|woff2|wasm)$/;
 const fpsAudio = /^blockzero\/audio\/[a-z0-9][a-z0-9_-]{0,63}\.(opus|mp3|wav|json)$/;
-const isArt = name => fpsAudio.test(name) || art.test(name) || fpsArt.test(name) || name === "blockzero/maps/EXTRA_MAPS_CREDITS.md";
+const isArt = name => fpsAudio.test(name) || kitchenAudio.test(name) || art.test(name) || fpsArt.test(name) || name === "blockzero/maps/EXTRA_MAPS_CREDITS.md";
 const artTypes = {
   ktx2: "image/ktx2", opus: "audio/ogg; codecs=opus", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2", wasm: "application/wasm",
   jpg: "image/jpeg", webp: "image/webp", hdr: "application/octet-stream", glb: "model/gltf-binary", json: "application/json; charset=utf-8" };
@@ -47,7 +48,7 @@ const mime = (name, games) => {
         name === "covers/card/" + id + ".webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
   }
   if (/^releases\/[a-z0-9-]{1,48}\.webp$/.test(name)) return "image/webp";
-  const streamed = art.exec(name);
+  const streamed = art.exec(name) ?? kitchenAudio.exec(name);
   if (streamed && games.has(streamed[1])) return artTypes[streamed[2]];
   const chunk = /^assets\/[a-zA-Z0-9_.-]{1,96}-[a-zA-Z0-9_-]{8}\.(js|css|woff2)$/.exec(name);
   if (chunk) return { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", woff2: "font/woff2" }[chunk[1]];

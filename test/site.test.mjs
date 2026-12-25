@@ -130,6 +130,8 @@ test("every texture, sky, prop, rig and motion clip a game ships is served with 
     for(const bad of ["","tex/","notes.txt","index.js","tex/deep/a.jpg","tex/a.svg","A.glb",".env","tex/%2e%2e%2f%2e%2e%2fsecret.json","%2e%2e/src/secret.json","../package.json","..%2fpackage.json","tex%5c..%5ca.jpg","props.glb/","props.glb%00.jpg","maps/","maps/testsite/","maps/world.glb/x","maps/a/b/c.glb","maps/%2e%2e%2f%2e%2e%2fsecret.json","maps/TestSite/world.glb","maps/testsite/notes.txt","weapons/deep/a.glb","weapons/%2e%2e%2fsecret.json","weapons//a.glb","src/a.json","tex/maps/a.webp"])
       assert.equal((await get("/"+id+"/"+bad,{},()=>{throw Error("read "+bad)})).status,404,id+"/"+bad);
   }
+  for (const path of ["/bentokitchen/other.wav", "/bentokitchen/tex/door.wav", "/mosslight/door.wav"])
+    assert.equal((await get(path, {}, () => { throw Error("read " + path); })).status, 404, path);
   assert.equal((await get("/coastline/props.glb",{},()=>{throw Error("read")})).status,404);
   const page=await get("/ironveil.html",undefined,async()=>new Response("<html>",{headers:{"Content-Type":"text/html"}}));
   const connect=/connect-src ([^;]+)/.exec(page.headers.get("Content-Security-Policy"))[1].split(" ");

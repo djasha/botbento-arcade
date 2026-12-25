@@ -24,7 +24,7 @@ export function prepareTrackArt() {
     } catch {
       // Missing track art still has the same solid colours as the offline game.
     }
-  })));
+  })).then(() => images.size === names.length));
 }
 
 function texture(name, normal = false) {

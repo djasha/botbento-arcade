@@ -12,8 +12,23 @@ window.capture=result;
 const mod=await loadGame(id);
 const stage=createStage(canvas,params.get('quality')==='low'?'low':'high');
 let ended=false;
-const meta=(await import('/src/games/'+id+'/meta.js')).meta;
-const game=mod.createGame({...stage,seed:721,options:{accent:meta.accent,difficulty:params.get('level')||'standard'},reducedMotion:false,sound:()=>{},finish:event=>{ended=event}});
+const meta=(await import(/* @vite-ignore */ '/src/games/'+id+'/meta.js')).meta;
+const options={accent:meta.accent,difficulty:params.get('level')||'standard'};
+const details=[];
+let direct;
+if(params.has('scene')){
+  const {scenes,checkArt,director}=await import('/scripts/coop-shots.mjs');
+  await checkArt(id,mod);
+  const [stageId,,extra]=scenes[id][Number(params.get('scene'))];
+  Object.assign(options,{stageId,coopMode:'local2p'},extra);
+  // Use the full capture buffer even for split views capped for real-time play.
+  const install=stage.setDraw;
+  stage.setDraw=draw=>{if(draw?.pixelRatio)draw.pixelRatio=()=>1;install(draw)};
+  direct=game=>director(game,stageId,stage.camera);
+}
+const afterDraw=(queue,attach)=>{if(queue)details.push(async()=>{await queue.start();attach?.()})};
+const game=mod.createGame({...stage,afterDraw,seed:id==='pawsfury'?1:721,options,reducedMotion:false,sound:()=>{},finish:event=>{ended=event}});
+if(direct)result.play=direct(game);
 const info=()=>{stage.draw();result.draw={...stage.renderer.info.render};result.state=game.inspect?.();result.status=game.status();result.end=ended;};
 result.advance=(frames,input={})=>{for(let i=0;i<frames&&!ended;i++){game.update(1/60,{x:0,y:0,action:false,alt:false,pressed:false,altPressed:false,...input});game.render(1/60,'play')}info()};
 // Plays a full run with the built-in pace bot and keeps a picture at each share of the way.
@@ -30,5 +45,7 @@ result.image=(format='image/webp',q=.93)=>{stage.draw();return canvas.toDataURL(
 result.frame(Number(params.get('time')??1));
 if(params.has('frames'))result.advance(+params.get('frames'));
 new ResizeObserver(()=>{stage.resize();game.render(0,ended?'ended':'ready');info()}).observe(canvas);
+for(const load of details)await load();
+await document.fonts.ready;
 result.ready=true;
 </script>

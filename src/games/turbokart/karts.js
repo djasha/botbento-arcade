@@ -20,6 +20,7 @@ export function prepare() {
     .loadAsync("./turbokart/pepper.glb")
     .then(({ scene }) => {
       library = Object.fromEntries(scene.children.map((m) => [m.name, m.geometry]));
+      return scene.children.length > 0;
     })
     .catch(() => {
       loading = null;

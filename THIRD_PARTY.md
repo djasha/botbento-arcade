@@ -316,7 +316,7 @@ Block Zero's scanned architectural micro-normal and roughness detail maps (`publ
 
 ## Bento Kitchen Rush
 
-Original characters, props, icons and effects by BotBento Arcade.
+Original characters, props, icons and effects by BotBento Arcade. The doorbell, sparkle and sigh were generated with Sound and converted to 24 kHz mono WAV.
 
 ### Poly Haven
 
@@ -342,7 +342,7 @@ All third-party art comes from [Poly Haven](https://polyhaven.com/license) under
 
 The surface bake grades the 2K diffuse photographs by luminance, downsamples the corresponding OpenGL normals to 1K and tone-maps the 2K HDR panorama. The runtime adds course lighting, painted curbs, asphalt markings, timber jumps and sky gradients.
 
-The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models and HUD are original work for this game. The Blender mesh library `pepper.glb` adds 798,136 bytes. Total installed art is 4,322,028 bytes (4.12 MiB). No external models, audio samples or fonts are bundled.
+The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models, HUD, music and sound effects are original work for this game. The Blender mesh library `pepper.glb` adds 613,212 bytes. Total installed art is 4,137,104 bytes (3.95 MiB). No external models, audio samples or fonts are bundled.
 
 ## Paws & Fury asset credits
 
@@ -350,13 +350,13 @@ All three surface sets are [Poly Haven assets](https://polyhaven.com/license) re
 
 | UID and source | Artist | License | 2K files | Output prefix | Bytes |
 | --- | --- | --- | --- | --- | ---: |
-| [grey_roof_tiles](https://polyhaven.com/a/grey_roof_tiles) | Rob Tuytel | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_arm_2k.jpg) | tile | 909,630 |
-| [wood_floor_deck](https://polyhaven.com/a/wood_floor_deck) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_arm_2k.jpg) | deck | 1,119,134 |
-| [oak_wood_planks](https://polyhaven.com/a/oak_wood_planks) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_arm_2k.jpg) | oak | 553,478 |
+| [grey_roof_tiles](https://polyhaven.com/a/grey_roof_tiles) | Rob Tuytel | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_nor_gl_2k.jpg) | tile | 894,062 |
+| [wood_floor_deck](https://polyhaven.com/a/wood_floor_deck) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_nor_gl_2k.jpg) | deck | 1,107,358 |
+| [oak_wood_planks](https://polyhaven.com/a/oak_wood_planks) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_nor_gl_2k.jpg) | oak | 533,644 |
 
-The diffuse and normal maps remain at 2048 × 2048. The packed occlusion, roughness and metalness maps use 512 × 512, with roughness sampled from green. Runtime stage tinting uses the original map colors.
+The diffuse and normal maps remain at 2048 × 2048. Runtime stage tinting uses the original map colors.
 
-The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects and procedural sound effects are original to this game. There are no other third-party art or sound assets. The ten shipped files total 3,026,474 bytes.
+The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects, music and procedural sound effects are original to this game. There are no other third-party art or sound assets. The seven shipped files total 2,979,296 bytes.
 
 ## Mosslight: credits
 

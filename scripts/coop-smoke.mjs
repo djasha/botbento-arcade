@@ -1,5 +1,5 @@
 // Optional post-build smoke test. Serve the built pages in memory and bridge
-// Chromium's WebSocket routes to the Worker Match. No public server or GPU.
+// Chromium's WebSocket routes to the Worker Match. Set VK_DRIVER_FILES to test hardware Vulkan.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -17,7 +17,10 @@ catch {
 }
 const origin = "https://arcade.botbento.com";
 const errors = [], rooms = new Map();
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const vulkan = !!process.env.VK_DRIVER_FILES;
+const browser = await chromium.launch(vulkan ? {
+  channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan"],
+} : { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const context = await browser.newContext({
   viewport: { width: 800, height: 540 }, reducedMotion: "reduce", serviceWorkers: "block",
 });
@@ -78,6 +81,20 @@ function monitor(page) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error" || /THREE\..*error|WebGL: INVALID|shader error/i.test(m.text())) errors.push(m.text()); });
 }
+async function checkGL(page) {
+  const { error, lost, device } = await page.evaluate(() => {
+    const gl = document.querySelector("#world").getContext("webgl2");
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return { device: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), lost: gl.isContextLost(), error: gl.getError() };
+  });
+  assert.equal(error, 0);
+  assert.equal(lost, false);
+  if (vulkan) {
+    assert.match(device, /Vulkan/i);
+    assert.doesNotMatch(device, /SwiftShader|llvmpipe/i);
+  }
+  return device;
+}
 async function open(id, hash = "") {
   const page = await context.newPage();
   monitor(page);
@@ -107,7 +124,7 @@ try {
           game.id + " " + element + " must fit below the canvas at " + width);
       }
     }
-    console.log(game.id, "local", await page.locator("#rivals").innerText());
+    console.log(game.id, "local", await page.locator("#rivals").innerText(), await checkGL(page));
     await page.close();
     // Boot the downloaded file with its own CSP and no asset server. This
     // catches inline WASM and startup errors that a checksum cannot detect.
@@ -117,33 +134,49 @@ try {
     await offline.goto(pathToFileURL("dist/offline/" + game.id + ".html").href);
     await offline.click("#start");
     await offline.waitForSelector(".stage[data-mode=play]");
-    assert.equal(await offline.evaluate(() => document.querySelector("#world").getContext("webgl2").getError()), 0);
+    await checkGL(offline);
     await offline.close();
     console.log(game.id, "offline OK");
+
+    const host = await open(game.id, "#host");
+    await host.waitForSelector("#invite:enabled");
+    const path = [...rooms.keys()].find(path => path.startsWith("/v1/race/" + game.id + "/"));
+    const guest = await open(game.id, "#race=" + path.split("/").at(-1));
+    await guest.click("#start");
+    await host.waitForSelector("#start-race:visible");
+    const duel = game.id === "pawsfury";
+    if (duel) {
+      await host.click(".lobby-pick [data-choice=neon-dojo]");
+      await host.click(".lobby-pick [data-choice=versus]");
+      await guest.click(".lobby-pick [data-choice=kitsune]");
+      await host.waitForSelector(".race-seats span:nth-child(2):has-text('Kira')");
+      await guest.waitForSelector(".lobby-pick [data-choice=versus][aria-pressed=true]:disabled");
+    }
+    await host.click("#start-race");
+    const { sockets } = rooms.get(path);
+    assert.equal(sockets.length, 2);
+    await Promise.all([host, guest].map(async p => {
+      await p.waitForSelector(".stage[data-mode=play]");
+      await p.waitForSelector(duel ? "#rivals:has-text('Live 1v1')" : "#rivals:has-text('Co-Op with P')");
+      await p.keyboard.down("f");
+    }));
+    // Require continuing input from both seats after the countdown.
+    const deadline = Date.now() + 10000;
+    while (sockets.some(s => s.state.pvpTick < 60) && Date.now() < deadline) await host.waitForTimeout(50);
+    for (const socket of sockets) {
+      assert.ok(socket.state.pvp && socket.state.pvpTick >= 60, game.id + " stalled");
+      if (duel) {
+        assert.equal(socket.state.stage, "neon-dojo");
+        assert.deepEqual(socket.state.picks, ["bao","kitsune"]);
+      }
+    }
+    if (duel) await guest.waitForFunction(() => parseFloat(document.querySelector("#progress i").style.transform.slice(7)) > .001);
+    await Promise.all([host, guest].map(checkGL));
+    console.log(game.id, "online lockstep", sockets.map(s => s.state.pvpTick));
+    await guest.close();
+    await host.waitForSelector("#rivals:has-text('AI took over')");
+    await host.close();
   }
-  const host = await open("pawsfury", "#host");
-  await host.waitForSelector("#invite:enabled");
-  const [path] = rooms.keys();
-  const guest = await open("pawsfury", "#race=" + path.split("/").at(-1));
-  await guest.click("#start");
-  await host.waitForSelector("#start-race:visible");
-  await host.click(".lobby-pick [data-choice=neon-dojo]");
-  await host.click(".lobby-pick [data-choice=versus]");
-  await guest.click(".lobby-pick [data-choice=kitsune]");
-  await host.waitForSelector(".race-seats span:nth-child(2):has-text('Kira')");
-  await guest.waitForSelector(".lobby-pick [data-choice=versus][aria-pressed=true]:disabled");
-  await host.click("#start-race");
-  await Promise.all([host,guest].map(p => p.waitForSelector(".stage[data-mode=play]")));
-  await guest.waitForSelector("#rivals:has-text('Live 1v1')");
-  const { sockets } = rooms.get(path);
-  for (const socket of sockets) {
-    assert.equal(socket.state.stage, "neon-dojo");
-    assert.deepEqual(socket.state.picks, ["bao","kitsune"]);
-  }
-  await guest.waitForFunction(() => parseFloat(document.querySelector("#progress i").style.transform.slice(7)) > .001);
-  assert.ok(sockets.every(s => s.state.pvpTick > 10));
-  await guest.close();
-  await host.waitForSelector("#rivals:has-text('AI took over')");
   console.log("Invite, two devices, stage, mode, character, input relay, disconnect passed");
   assert.deepEqual(errors, []);
 } finally {
