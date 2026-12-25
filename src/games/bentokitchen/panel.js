@@ -371,7 +371,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     const gifts = (today.gifts ?? []).map((id) => (id === "bed" ? "a garden bed" : recipes[id].name));
     if (done && today.look) gifts.push(lookNames[today.look]);
     summary.textContent = done
-      ? count(today.coins) + (today.bonus ? " + " + today.bonus + " star bonus" : "") + " coins · " + today.served + " served" + (today.fresh ? " · " + today.fresh + " garden fresh" : "") + (gifts.length ? " · New: " + gifts.join(" and ") : "")
+      ? count(today.coins) + (today.bonus ? " + " + today.bonus + " star bonus" : "") + (today.tips ? " + " + today.tips + " dine-in tips" : "") + " coins · " + today.served + " served" + (today.fresh ? " · " + today.fresh + " garden fresh" : "") + (gifts.length ? " · New: " + gifts.join(" and ") : "")
       : today.served + " served today. Stay as long as you like.";
     purse.set(camp, status());
     for (const [id, item] of items) {
@@ -469,7 +469,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
         return;
       }
       if (grand) {
-        if (top) playPill.set(state.camp, words, cozy || now === "link" ? 0 : state.today.coins);
+        if (top) playPill.set(state.camp, words, cozy || now === "link" ? 0 : state.today.coins + state.today.tips);
         story();
         market();
       }

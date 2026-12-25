@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Group, Scene, PerspectiveCamera, Triangle, Vector3 } from "three";
-import { box } from "./assets.js";
+import { box, fuse } from "./assets.js";
 import { createAsset, createGame } from "./index.js";
 import { createSimulation, guides, nearest, recipes, stages, supplies, tuning } from "./sim.js";
 import { meta } from "./meta.js";
 import { customerLine } from "./customers.js";
+import { EAT, STOOL, THANK, TIP, cast, cravings, nooks, patron } from "./dining.js";
+import { FIVE, chef, highFives } from "./chefs.js";
+import { sakura } from "./sakura.js";
 import { createAudio } from "./audio.js";
 import { createSequencer, scores } from "./music.js";
 import { samples } from "./synth.js";
@@ -754,7 +757,7 @@ test("every cue the kitchen emits makes a sound of its own", (t) => {
     { kind: "chop" }, { kind: "sizzle", at: "wok" }, { kind: "sizzle", at: "pot" }, { kind: "pick" },
     { kind: "plate", to: "a" }, { kind: "plate", to: "shelf" }, { kind: "swap" }, { kind: "toss", tx: 1, to: 1 },
     { kind: "toss", tx: 1, at: "belt" }, { kind: "dash" }, { kind: "miss" }, { kind: "done" }, { kind: "order" }, { kind: "arrival" },
-    { kind: "serve" }, { kind: "expire" }, { kind: "fever" }, { kind: "star", stars: 1 },
+    { kind: "serve" }, { kind: "expire" }, { kind: "fever" }, { kind: "five", x: 0 }, { kind: "loved", x: 1 }, { kind: "tip", x: 5, points: 15 }, { kind: "star", stars: 1 },
   ];
   for (const cue of cues) {
     const count = (queue) => {
@@ -1737,21 +1740,32 @@ test("two guests waddle in between ticks, wave, ring once each and follow live p
   assert.equal(bells.length, 2);
 });
 
+// Hand both chefs a finished plate at the bell on the same tick.
+function deliver({ state, advance }, seats = [0, 1]) {
+  const inputs = [{}, {}];
+  for (const i of seats) {
+    const o = state.orders[1 - i];
+    o.taken = true;
+    Object.assign(state.chefs[i], { hand: o.dish, orderId: o.id, x: 0, z: -2, dx: 0, dz: -1, task: null });
+    inputs[i] = { pressed: true };
+  }
+  const served = state.served;
+  const guests = advance(1, ...inputs);
+  assert.equal(state.served, served + seats.length);
+  return guests;
+}
+
 test("both players can deliver opposite trays on one tick and carry out the correct meals", () => {
-  const { state, advance, line } = diners();
+  const room = diners("bamboo-express"), { state, advance, line } = room;
   advance(180);
   const dishes = state.orders.map(o => o.dish);
-  for (const p of state.chefs) {
-    const o = state.orders[1 - p.slot];
-    o.taken = true;
-    Object.assign(p, { hand: o.dish, orderId: o.id, x: 0, z: -2, dx: 0, dz: -1 });
-  }
-  const press = { pressed: true };
-  const guests = advance(1, press, press);
-  assert.equal(state.served, 2);
-  assert.deepEqual(guests.slice(2).map(g => g.dish), dishes);
+  const guests = deliver(room);
+  // There is no room for tables beside the train, so everyone eats on the way.
+  assert.deepEqual(guests.slice(4).map(g => g.size), [0, 0]);
+  const gone = guests.slice(2, 4);
+  assert.deepEqual(gone.map(g => g.dish), dishes);
   advance(12);
-  for (const g of guests.slice(2)) {
+  for (const g of gone) {
     assert.equal(g.phase, "receiving");
     assert.ok(g.slide > 0 && g.slide < 1 && !g.holding);
   }
@@ -1764,10 +1778,257 @@ test("both players can deliver opposite trays on one tick and carry out the corr
   assert.equal(guests[0].phase, "approach");
   assert.equal(guests[2].phase, "leaving");
   assert.ok(guests[2].holding && guests[3].holding);
-  assert.deepEqual(guests.slice(2).map(g => g.dish), dishes);
+  assert.deepEqual(gone.map(g => g.dish), dishes);
   advance(82);
   assert.equal(guests[2].size, 0);
   assert.equal(guests[3].size, 0);
+});
+
+test("served guests walk to a free stool, eat for three and a half seconds, tip, wave and stroll off", () => {
+  for (const stage of ["harbor-stall", "lantern-market"]) {
+    const room = diners(stage), { state, advance, line, bells } = room;
+    advance(180);
+    const dishes = state.orders.map(o => o.dish);
+    const guests = deliver(room), [left, right] = guests.slice(4);
+    assert.deepEqual([left.dish, right.dish], dishes);
+    assert.deepEqual(guests.slice(2, 4).map(g => g.size), [0, 0], "nobody is drawn twice");
+    const phases = [[], []], ticks = [{}, {}];
+    let step = 0;
+    let { x } = left;
+    for (let t = 0; t < 600 && (left.size || right.size); t++) {
+      advance(1);
+      [left, right].forEach((g, i) => {
+        if (!g.size) return;
+        if (phases[i].at(-1) !== g.phase) phases[i].push(g.phase);
+        ticks[i][g.phase] = (ticks[i][g.phase] ?? 0) + 1;
+        if (g.phase === "dining") {
+          assert.ok(g.sit === 1 && g.holding && !g.tip);
+          assert.equal(g.x, i ? STOOL.x : -STOOL.x);
+        }
+        // The ticket cards cover anyone who strays much farther back.
+        assert.ok(g.z < -4 && g.z > -5.8, "on the walkway at " + g.z);
+      });
+      if (left.size) step = Math.max(step, Math.abs(left.x - x)), ({ x } = left);
+    }
+    for (const i of [0, 1]) {
+      assert.deepEqual(phases[i], ["receiving", "celebrating", "seating", "sitting", "dining", "farewell", "leaving"]);
+      assert.equal(ticks[i].dining, EAT);
+      assert.equal(ticks[i].farewell, THANK);
+    }
+    assert.equal(EAT / 60, 3.5);
+    assert.ok(step < 0.16, "nobody jumps along the walkway: " + step);
+    // In the classic kitchens the thank-you is a gesture. It is worth nothing.
+    const tips = bells.filter(e => e.kind === "tip");
+    assert.deepEqual(tips.map(e => e.points), [0, 0]);
+    // The stools are free again, and the shift starts over with an empty room.
+    advance(200);
+    deliver(room);
+    assert.ok(line.sample(1).slice(4).every(g => g.id));
+    line.reset();
+    assert.ok(line.sample(1).slice(2).every(g => !g.size));
+  }
+});
+
+test("a guest who finds both stools taken carries the meal home instead", () => {
+  const room = diners("harbor-stall"), { state, advance } = room;
+  advance(180);
+  deliver(room);
+  advance(40);
+  const dish = state.orders[1].dish;
+  const guests = deliver(room, [0]);
+  assert.deepEqual(guests.map(g => !!g.id), [true, true, false, true, true, true]);
+  assert.equal(guests[3].dish, dish);
+  advance(120);
+  assert.equal(guests[3].phase, "leaving");
+  assert.ok(guests[3].holding && guests[4].size && guests[5].size);
+});
+
+test("every dish is somebody's favorite, and each guest's cravings are on some menu", () => {
+  assert.deepEqual(Object.values(cravings).flat().sort(), [...dishes].sort());
+  assert.deepEqual(Object.keys(cravings), cast);
+  // The critic's badge is on the first ticket of every festival night.
+  const market = diners("lantern-market"), [critic] = market.advance(165);
+  assert.ok(critic.loved && critic.name === "critic");
+  deliver(market);
+  const cue = market.bells.find(e => e.kind === "loved" && e.tray === 0);
+  assert.ok(cue, "a favorite is announced when it is served");
+  assert.ok(market.line.sample(1)[4].loved, "the diner keeps the smile");
+});
+
+test("a dine-in tip is fifteen coins and a favorite pays a fifth more, in the bistro alone", () => {
+  const play = (camp, stageId, fix) => {
+    const k = bistro(camp, { stageId });
+    k.open();
+    fix?.(k.state);
+    return k;
+  };
+  const terrace = { ...GRAND, tier: 2, machines: [] };
+  for (const mode of ["story", "cozy"]) {
+    const { state, cook, step, log } = play(terrace, mode);
+    // The guest on tray A is settled by ticket number. Ask for both kinds.
+    const name = () => patron(state, 0, state.orders[0].id, "onigiri");
+    const pay = [];
+    for (let i = 0; i < 8 && pay.filter((e) => e.loved).length < 1 | pay.filter((e) => !e.loved).length < 1; i++) {
+      const loved = name() === "student";
+      state.combo = state.fever = 0;
+      state.orders[0].ticks = state.orders[0].limit;
+      const e = cook("onigiri");
+      assert.equal(!!e.loved, loved);
+      pay.push(e);
+      for (let t = 0; t < 500; t++) step({});
+    }
+    assert.ok(pay.some((e) => e.loved) && pay.some((e) => !e.loved), "both kinds of guest came");
+    const before = state.score, { tips } = state.today;
+    cook("onigiri");
+    const paid = state.score;
+    assert.ok(paid > before);
+    log.length = 0;
+    for (let t = 0; t < 520; t++) step({});
+    const tip = log.filter((e) => e.kind === "tip");
+    assert.equal(tip.length, 1);
+    assert.equal(tip[0].points, TIP);
+    assert.equal(TIP, 15);
+    assert.equal(state.score, paid + TIP);
+    assert.equal(state.today.tips, tips + TIP);
+    assert.deepEqual(state.tables, [null, null]);
+  }
+  // The first stall is a counter and nothing else. Classic never has a till.
+  assert.equal(nooks(play({ ...GRAND, tier: 1, machines: [] }, "story").state), false);
+  const classic = createSimulation({ stageId: "harbor-stall" }).state;
+  assert.ok(!("tables" in classic) && !("today" in classic));
+});
+
+test("the last guests of the day pay before the lanterns go out, and only once", () => {
+  const k = bistro({ ...GRAND, tier: 2, coins: 0, machines: [] }, { stageId: "story" });
+  k.open();
+  const { state } = k;
+  k.cook("onigiri");
+  assert.ok(state.tables.some(Boolean));
+  const { coins } = state.today;
+  state.dayTick = DAY - 2;
+  k.log.length = 0;
+  for (let t = 0; t < 30 && state.phase === "play"; t++) k.step({});
+  assert.notEqual(state.phase, "play");
+  assert.equal(k.log.filter((e) => e.kind === "tip").length, 1);
+  assert.equal(state.today.tips, TIP);
+  assert.equal(state.score, coins + TIP);
+  assert.ok(state.camp.coins >= coins + TIP);
+});
+
+test("two devices agree on every stool, tip and high five through days of lockstep", () => {
+  for (const [stageId, camp] of [["story", GRAND], ["cozy", { ...GRAND, tier: 2 }], ["lantern-market"], ["harbor-stall"]]) {
+    const side = () => {
+      const sim = createSimulation({ stageId, seed: 11, options: { coopMode: "online2p", campaign: camp } });
+      const line = customerLine(sim.state), fives = highFives(sim.state), cues = [];
+      return { sim, line, fives, cues };
+    };
+    const a = side(), b = side();
+    let tips = 0, clapped = 0;
+    for (let i = 0; i < 6000; i++) {
+      const inputs = [a.sim.botPolicy(0), a.sim.botPolicy(1)];
+      for (const s of [a, b]) {
+        s.cues.length = 0;
+        s.sim.step(...inputs);
+        s.line.step(s.cues);
+        s.fives.step(s.cues);
+      }
+      // One device draws often, the other hardly at all.
+      a.line.sample(0.3);
+      if (i % 40 === 0) {
+        assert.equal(JSON.stringify(a.sim.state), JSON.stringify(b.sim.state));
+        const seen = (s) => JSON.stringify(s.line.sample(1).filter((g) => g.size));
+        assert.equal(seen(a), seen(b));
+      }
+      assert.equal(JSON.stringify(a.cues), JSON.stringify(b.cues));
+      clapped += a.cues.some((e) => e.kind === "five");
+      tips += (camp ? a.sim.state.events : a.cues).filter((e) => e.kind === "tip").length;
+    }
+    assert.ok(tips > 3, stageId + " seats its guests: " + tips);
+    assert.ok(clapped > 0, stageId + " has something to cheer about");
+    if (camp) assert.equal(a.sim.state.score % 1, 0);
+  }
+});
+
+test("chefs high-five on fever and when a pass lands in the other's hands, never on a fumble", () => {
+  const state = { events: [], chefs: [{ x: -2, z: 1, hand: null }, { x: 2, z: 0, hand: null }] };
+  const watch = highFives(state), cues = [];
+  const step = (n, events = []) => {
+    for (let i = 0; i < n; i++) {
+      state.events = i ? [] : events;
+      watch.step(cues);
+    }
+  };
+  const toss = () => {
+    state.chefs[1].hand = "salmon";
+    return [{ kind: "toss", slot: 0, to: 1 }];
+  };
+  step(16, toss());
+  assert.equal(cues.length, 0, "wait for the food to land");
+  step(6);
+  assert.deepEqual({ ...cues[0] }, { kind: "five", slot: -1, x: 0, z: 0.5, pass: true });
+  // Passing back and forth is not a party every time.
+  step(60, toss());
+  assert.equal(cues.length, 1);
+  step(120);
+  // Dropped or used before it settled: no clap.
+  step(4, toss());
+  state.chefs[1].hand = null;
+  step(40);
+  assert.equal(cues.length, 1);
+  // A throw at a counter has nobody to clap with.
+  step(40, [{ kind: "toss", slot: 0, at: "a" }]);
+  assert.equal(cues.length, 1);
+  step(1, [{ kind: "fever", slot: 0 }]);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[1].pass, false);
+  watch.reset();
+  step(30);
+  assert.equal(cues.length, 2);
+});
+
+test("a raised palm meets the mate's side, and settles back where it was", () => {
+  const rig = chef(new Group(), "#ff6b4a");
+  const p = { slot: 0, dx: 0, dz: 1, hand: null, moving: false, task: null, work: 0 };
+  const hands = rig.root.children[0].children.filter((o) => o.name === "Hand");
+  const pose = (n) => {
+    for (let i = 0; i < n; i++) rig.pose(1, p, false, false, 0, 1 / 60);
+  };
+  pose(30);
+  const rest = hands.map((h) => h.position.y);
+  for (const [bearing, up] of [[1.4, 1], [-1.4, 0]]) {
+    rig.five(FIVE, bearing);
+    pose(20);
+    assert.ok(hands[up].position.y > 1.2 && hands[1 - up].position.y < 0.8);
+    assert.equal(Math.sign(hands[up].position.x), up ? 1 : -1);
+    pose(60);
+    hands.forEach((h, i) => assert.ok(Math.abs(h.position.y - rest[i]) < 0.02 && h.scale.x === 1));
+  }
+  // Reduced motion keeps both feet and both hands where they were.
+  rig.five(FIVE, 1.4);
+  rig.pose(1, p, false, true, 0, 1 / 60);
+  assert.ok(hands[1].position.y < 0.8);
+});
+
+test("the market's blossom is smooth, painted from cream to rose and joins one draw", () => {
+  const p = new Group();
+  sakura(p, 8.68, -1.7, 1);
+  let triangles = 0;
+  p.traverse((o) => {
+    if (!o.isMesh) return;
+    triangles += o.geometry.index.count / 3;
+    const { normal } = o.geometry.attributes;
+    for (let i = 0; i < normal.count; i += 7) assert.ok(Math.abs(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) - 1) < 1e-3);
+  });
+  assert.ok(triangles > 2000 && triangles < 8000, triangles + " triangles a tree");
+  const tree = fuse(p);
+  assert.equal(p.children.length, 1);
+  const { color } = tree.geometry.attributes;
+  let light = 0, dark = 1;
+  for (let i = 0; i < color.count; i++) {
+    light = Math.max(light, color.getY(i));
+    dark = Math.min(dark, color.getY(i));
+  }
+  assert.ok(light > 0.7 && dark < 0.1, "the gradient survives the merge");
 });
 
 test("missed diners shake and leave empty-handed while their replacements arrive", () => {

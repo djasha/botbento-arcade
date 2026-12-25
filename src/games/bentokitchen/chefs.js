@@ -188,7 +188,7 @@ export function chef(parent, accent, id = "momo", stars = 0) {
 
   // Drawn motion only. Everything eases on render time, so a pose never snaps
   // to a simulation tick at 120 Hz.
-  const m = { walk: 0, lag: 0, stride: 0, dash: 0, carry: 0, busy: 0, squash: 0, speed: 0, cheer: 0, worry: 0, look: 0, sway: 0, swing: 0 };
+  const m = { walk: 0, lag: 0, stride: 0, dash: 0, carry: 0, busy: 0, squash: 0, speed: 0, cheer: 0, worry: 0, look: 0, sway: 0, swing: 0, five: 0, side: 1, turn: 0 };
   function rest() {
     for (const k in m) m[k] = 0;
   }
@@ -198,6 +198,12 @@ export function chef(parent, accent, id = "momo", stars = 0) {
   }
   function cheer(seconds) {
     m.cheer = Math.max(m.cheer, seconds);
+  }
+  /** Raise the palm nearest a teammate standing at `bearing`, and clap it. */
+  function five(seconds, bearing) {
+    m.five = seconds;
+    m.side = Math.sin(bearing) < 0 ? -1 : 1;
+    m.turn = Math.atan2(Math.sin(bearing), Math.cos(bearing));
   }
   function pose(t, p, ready, reduced, angle = Math.atan2(p.dx, p.dz), dt = 0, alpha = 1, rate = 1, worry = 0, look = 0) {
     const still = reduced || !dt;
@@ -212,7 +218,8 @@ export function chef(parent, accent, id = "momo", stars = 0) {
     m.look += (look - m.look) * ease(span, 8);
     m.stride += dt * (15.5 + 7 * m.dash) * m.walk;
     m.cheer = Math.max(0, m.cheer - dt);
-    if (reduced) m.squash = m.speed = m.cheer = 0;
+    m.five = Math.max(0, m.five - dt);
+    if (reduced) m.squash = m.speed = m.cheer = m.five = 0;
     else {
       m.speed += (-260 * m.squash - 17 * m.speed) * dt;
       m.squash = Math.max(-0.2, Math.min(0.24, m.squash + m.speed * dt));
@@ -226,9 +233,12 @@ export function chef(parent, accent, id = "momo", stars = 0) {
       flip = Math.sin(Math.PI * stroke) ** 2;
     const party = Math.min(1, m.cheer * 5),
       hop = party * Math.abs(Math.sin(m.cheer * 10.5));
+    // Up in a tenth of a second, a slap at the top, and back to work.
+    const palm = Math.min(1, m.five * 6) * Math.min(1, (FIVE - m.five) * 11),
+      slap = palm * Math.max(0, 1 - Math.abs(m.five - FIVE + 0.2) * 9);
 
     body.position.y = 0.02 * wave * (1 - m.walk) + step * 0.075 + hop * 0.17;
-    body.rotation.set(m.walk * 0.055 + 0.31 * m.dash, 0, walk * 0.092 + (party ? party * Math.sin(m.cheer * 10.5) * 0.09 : 0));
+    body.rotation.set(m.walk * 0.055 + 0.31 * m.dash, palm * Math.max(-0.7, Math.min(0.7, m.turn * 0.5)), -m.side * palm * 0.1 + walk * 0.092 + (party ? party * Math.sin(m.cheer * 10.5) * 0.09 : 0));
     const squash = m.squash + 0.035 * m.walk * Math.cos(2 * m.stride) - 0.05 * m.dash - 0.04 * hop + 0.012 * wave;
     body.scale.set(1 + squash * 0.55, 1 - squash, 1 + squash * 0.55 + 0.08 * m.dash);
     head.rotation.x = (ready ? -0.25 : -0.205) + m.busy * 0.1 + step * 0.03;
@@ -267,8 +277,15 @@ export function chef(parent, accent, id = "momo", stars = 0) {
       }
       x += s * party * 0.1;
       y += party * (0.36 + 0.09 * Math.sin(m.cheer * 21 + i * 2));
+      if (s === m.side && palm) {
+        // Out past the brim of the toque, where both cameras can see it.
+        x += (s * (0.8 + 0.13 * slap) - x) * palm;
+        y += (1.36 + 0.14 * slap - y) * palm;
+        z += (0.16 - z) * palm;
+      }
+      h.scale.setScalar(1 + (s === m.side ? 0.42 * palm : 0));
       h.position.set(x, y, z);
-      h.scale.y = 1 + 0.12 * lift * m.busy;
+      h.scale.y *= 1 + 0.12 * lift * m.busy;
       boots[i].position.z = 0.04 + s * walk * 0.145;
       boots[i].position.y = 0.107 + Math.max(0, s * walk) * 0.12 + hop * 0.15;
       boots[i].rotation.x = -s * walk * 0.35;
@@ -279,7 +296,51 @@ export function chef(parent, accent, id = "momo", stars = 0) {
     wok.rotation.x = ready || pan ? 0.1 - 0.42 * flip : 0;
     root.rotation.y = ready ? (p.slot ? -0.28 : 0.28) : angle;
   }
-  return { root, carry, pose, dress, bump, cheer, rest };
+  return { root, carry, pose, dress, bump, cheer, five, rest };
+}
+
+/** How long a high-five lasts, in seconds. */
+export const FIVE = 0.85;
+/**
+ * Spots the moments two chefs should celebrate: a fever, or a pass that ends
+ * in the other chef's hands. Runs beside the shift and never changes it, so
+ * both devices of an online match see the same clap on the same tick.
+ */
+export function highFives(state) {
+  const cue = { kind: "five", slot: -1, x: 0, z: 0, pass: false };
+  const FLY = 17, REST = 110;
+  let due = -1, to = 0, item = null, rest = 0;
+  function clap(queue, pass) {
+    const [a, b] = state.chefs;
+    cue.x = (a.x + b.x) / 2;
+    cue.z = (a.z + b.z) / 2;
+    cue.pass = pass;
+    due = -1;
+    rest = REST;
+    queue.push(cue);
+  }
+  function step(queue) {
+    if (rest) rest--;
+    let fever = false;
+    for (let i = 0; i < state.events.length; i++) {
+      const e = state.events[i];
+      if (e.kind === "fever") fever = true;
+      else if (e.kind === "toss" && e.to !== undefined && !rest) {
+        due = FLY;
+        to = e.to;
+        item = state.chefs[to].hand;
+      }
+    }
+    if (fever) return clap(queue, false);
+    if (due < 0 || due--) return;
+    // A clean pass is still in the catcher's hands when it lands.
+    if (item && state.chefs[to].hand === item) clap(queue, true);
+  }
+  function reset() {
+    due = -1;
+    rest = 0;
+  }
+  return { step, reset };
 }
 
 export function createAsset(accent = "#ff6b4a") {

@@ -243,6 +243,19 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
         hit("shimmer", 0.32, 1, 0.1);
         for (const [i, k] of ["C6", "E6", "G6", "B6", "C7", "E7"].entries()) ring(k, 0.15, 0.14 + i * 0.058);
         return;
+      case "five":
+        // Two palms, then a warm little chord that climbs.
+        hit("catch", 0.5, 1.36, 0.16);
+        hit("chop", 0.2, 1.5, 0.165);
+        for (const [i, k] of ["C5", "E5", "G5", "C6"].entries()) ring(k, 0.24, 0.18 + i * 0.06, "marimba");
+        return ring("G6", 0.15, 0.42);
+      case "loved":
+        ring("E6", 0.13, 0.3);
+        return ring("B6", 0.14, 0.39);
+      case "tip":
+        hit("coin", e.points ? 0.26 : 0.1, 1.08);
+        ring("A5", 0.13, 0.05, "marimba");
+        return ring("E6", 0.15, 0.13);
       case "star":
         for (const [i, k] of ["G5", "D6", "G6", "B6"].entries()) ring(k, 0.24, 0.24 + i * 0.09);
         return;
@@ -291,7 +304,7 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   return { ctx, master, music, sequencer, cue, bed, hush, fever };
 }
 
-const fallback = { arrival: "chime", pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", buy: "coin", wing: "win" };
+const fallback = { arrival: "chime", pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", five: "chime", tip: "coin", buy: "coin", wing: "win" };
 const LEVEL = 0.86;
 /**
  * Owns the context. Sound exists only while a shift is being drawn in play

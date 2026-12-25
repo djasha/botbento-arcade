@@ -1,5 +1,6 @@
 import { group, box, disc, ball, hoop, food, wine, red, gold, cream, teal } from "./assets.js";
 import { bins } from "./bistro.js";
+import { STOOL, TABLE } from "./dining.js";
 
 export const dark = 0x392538,
   wood = 0x9d4625,
@@ -26,6 +27,31 @@ export function counter(unit, s, tint, steel) {
   if (steel && ["wok", "pot"].includes(s.key)) box(steel, cream, s.x, 0.875, s.z, w - 0.03, 0.104, d - 0.02, 0.037);
   else box(unit, 0xffcf80, 0, 0.87, 0, w - 0.033, 0.102, d - 0.039, 0.045);
 }
+/** A round table and a cushioned stool. The origin is on the floor. */
+export function nook(p, side) {
+  const top = TABLE.y;
+  disc(p, wine, 0, 0.1, 0, 0.27, 0.09, 0.31);
+  disc(p, wood, 0, top / 2, 0, 0.09, top - 0.12, 0.13, 9);
+  disc(p, wood, 0, top - 0.075, 0, 0.55, 0.05, 0.47, 20);
+  disc(p, 0xffc67c, 0, top - 0.028, 0, 0.56, 0.05, 0.56, 20);
+  hoop(p, gold, 0, top - 0.029, 0, 0.56, 0.021);
+  disc(p, cream, 0, top, 0, 0.4, 0.008, 0.4, 20);
+  hoop(p, red, 0, top + 0.003, 0, 0.36, 0.012);
+  // Tea for one.
+  disc(p, teal, -side * 0.31, top + 0.055, 0.23, 0.082, 0.11, 0.06, 10);
+  disc(p, 0xb7d86a, -side * 0.31, top + 0.112, 0.23, 0.066, 0.006, 0.066, 10);
+  const stool = group(p, side * (STOOL.x - TABLE.x), 0, STOOL.z - TABLE.z);
+  for (let i = 0; i < 4; i++) {
+    const a = 0.785 + i * 1.571;
+    disc(stool, wood, Math.sin(a) * 0.23, 0.17, Math.cos(a) * 0.23, 0.04, 0.28, 0.052, 6);
+  }
+  hoop(stool, wood, 0, 0.17, 0, 0.23, 0.022);
+  disc(stool, light, 0, 0.32, 0, 0.36, 0.06, 0.33, 16);
+  ball(stool, red, 0, 0.36, 0, 0.35, 0.07, 0.35, 14);
+  hoop(stool, gold, 0, 0.357, 0, 0.345, 0.014);
+}
+/** Where the little lantern stands on each table, and how small it is. */
+export const CANDLE = { x: TABLE.x - 0.27, y: TABLE.y + 0.17, z: TABLE.z - 0.27, size: 0.37 };
 export function range(p, key) {
   const pot = key === "pot";
   box(p, navy, 0, 0.079, 0, 1.13, 0.152, 1.048, 0.078);

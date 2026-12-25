@@ -67,14 +67,35 @@ The arcade records, relays and verifies button bytes and nothing else. So a Stor
 - Prices, story cards, gifts and the save codec are in `campaign.js`. Counters, cooking times, the garden and the bistro's sous-chef are in `bistro.js`. Both are free of three.js and the DOM, because the score check imports them.
 - Edit station coordinates, menus, star thresholds, timers and the difficulty table of the classic kitchens in `sim.js`. It also exposes `createSimulation({ seed, stageId, difficulty })`, `step(p1, p2)`, `inspect()`, `reset()` and `botPolicy(slot)`. No render timing or cosmetic progression enters simulation.
 - `wings.js` builds everything that can appear or change in the bistro as a skinned assembly. Its index buffer skips hidden upgrades and crops. `harbor.js` draws the water, steam and contact shadows, with simple counter shapes for the directional light. `panel.js` is the DOM on top: mode switch, status pill, story card, bistro panel and controls strip. It exists only inside the arcade's `.stage`.
-- Change shared props in `props.js`, the scene and lighting in `world.js`, joint poses in `chefs.js`, tickets in `hud.js` and food symbols in `icons.js`. `options.accent` tints the apron and toque trim of this device's own chef.
+- Change shared props and the lantern tables in `props.js`, the cherry trees in `sakura.js`, the scene and lighting in `world.js`, joint poses in `chefs.js`, tickets in `hud.js` and food symbols in `icons.js`. `options.accent` tints the apron and toque trim of this device's own chef.
 - Both top-level and options-based rumble callbacks are supported.
 
 ## Customers
 
 Each live ticket brings a guest to the walkway. Green, amber and red rings show patience. A guest receives the actual plated dish, celebrates and carries it away. Cozy guests always stay happy. In Tier 3, tray B and premium dishes go to the golden pass. The chefs can still serve either tray at either counter.
 
-`customers.js` observes the ticket array and replacement events once per simulation step. It uses the day clock so opening the Cozy panel freezes the walk. The four reusable poses cover two active orders and two departures. The ready screen uses a separate idle pose. Customer state never enters the save, input stream, simulation RNG or replay. `batch.js` packs interchangeable parts for the diners and all moving food into two skins. `signs.js` draws the dish bubbles and celebration effects in one instanced draw.
+**Dining in.** Two lantern tables stand on the walkway in Harbor, the Night Market and any bistro from Tier 2. The train and the first stall have no room for them. A guest served while a stool is free carries the meal over, sits, eats for 3.5 seconds, waves and strolls off. With both stools taken the guest leaves with the meal as before. In Tier 3 the right-hand stool moves to the inner side, clear of the golden pass.
+
+**Favorites.** A golden star on the dish bubble marks a guest's favorite.
+
+| Guest | Loves |
+| --- | --- |
+| Harbor fisherman | Salmon Sashimi Bento, Yuzu Grilled Salmon |
+| Sakura traveler | Garden Shiso Maki, Matcha Mochi Parfait |
+| Foodie | Ebi Tempura, Crispy Gyoza |
+| Student | Onigiri, Tonkotsu Ramen |
+| Grand critic | Golden Festival Bento, Imperial Grand Bento |
+
+| | Story and Cozy | Classic Rush |
+| --- | --- | --- |
+| Meal finished at a table | +15 coins, Dine-In Delight | Shown only |
+| Favorite dish | +20% coins | Shown only |
+
+Tips fill the till and the score but not the day's star goals, which still count dishes. Anyone at a table when the day closes pays on the way out. The rules are in `dining.js`, on integer clocks and free of three.js. The bistro runs them inside the simulation. In Classic Rush the customer observer runs the same rules beside the shift, so its scores and replays have not moved. A Story or Cozy replay recorded before this change recomputes to a different score.
+
+**High fives.** Both chefs raise a palm when a fever starts, or when a pass is still in the catcher's hands as it lands. `highFives` in `chefs.js` watches events and never writes to the simulation.
+
+`customers.js` observes the ticket array and replacement events once per simulation step. It uses the day clock so opening the Cozy panel freezes the walk. The six reusable poses cover two active orders, two departures and two diners. The ready screen uses a separate idle pose. Customer state never enters the save, input stream, simulation RNG or replay. `batch.js` packs interchangeable parts for the diners and all moving food into two skins. `signs.js` draws the dish bubbles and celebration effects in one instanced draw.
 
 ## Sound
 
@@ -95,9 +116,9 @@ node --test src/games/bentokitchen/bentokitchen.test.mjs test/coop-platform.test
 node scripts/bentokitchen/bentokitchen-chrome.mjs
 ```
 
-The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. A scene that needs more than 28 draw calls fails. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
+The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. A scene that needs more than 26 draw calls fails. Chromium is pinned to the Intel Vulkan and EGL drivers unless `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` say otherwise. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
 
-To capture the approach, order, handoff, celebration and departure from real two-player bot inputs, run the following. It also checks the customer audio decodes and measures the projected bubble bounds against the ticket band. Add `ONLINE=1` for the second online seat with both inputs supplied locally.
+To capture the approach, order, handoff, celebration, departure, seated diners, tip and high five from real two-player bot inputs, run the following. It also checks the customer audio decodes and measures the projected bubble bounds against the ticket band. Add `ONLINE=1` for the second online seat with both inputs supplied locally.
 
 ```sh
 CUSTOMERS=1 HARDWARE=1 SHELL_HUD=1 CHROMIUM="$(which chromium)" node scripts/bentokitchen/bentokitchen-chrome.mjs harbor-stall story-grand lantern-market
@@ -109,7 +130,7 @@ For the Tier 3 Story benchmark, run the following with a Vulkan-capable Chromium
 BENCH=1 CHROMIUM="$(which chromium)" node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
 ```
 
-This measures 180 consecutive two-player draws after 90 warmup frames at 1280×720. It reports GPU timer queries, wall-clock frame intervals, JavaScript time before and after draw submission, triangles and calls including shadows. The run rejects software rendering, disjoint queries, WebGL errors, 150,000 or more triangles a median GPU time of 5 ms or higher and more than 28 draws. Add `ADAPTIVE=1` to reserve the co-op rail, warm up for 600 frames and use the arcade resolution scaler with a 120 Hz target. The reported buffer is the median render size. Both modes leave the HUD at display resolution. This harness bundles the game and its HUD in isolation and does not load the rest of the arcade.
+This measures 180 consecutive two-player draws after 90 warmup frames at 1280×720. It reports GPU timer queries, wall-clock frame intervals, JavaScript time before and after draw submission, triangles and calls including shadows. The run rejects software rendering, disjoint queries, WebGL errors, 150,000 or more triangles, a median GPU time of 4.5 ms or higher and more than 26 draws. Add `FULL=1` to start timing with both stools taken, the busiest view. Add `ADAPTIVE=1` to reserve the co-op rail, warm up for 600 frames and use the arcade resolution scaler with a 120 Hz target. The reported buffer is the median render size. Both modes leave the HUD at display resolution. This harness bundles the game and its HUD in isolation and does not load the rest of the arcade.
 
 The committed assets are ready to use. To rebuild them, install Python 3 with Pillow and requests, Blender 5.3 and the glTF Transform CLI on PATH. Then run the following command.
 

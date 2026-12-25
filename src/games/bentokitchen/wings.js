@@ -1,7 +1,8 @@
 import * as T from "three";
 import { group, box as block, disc, ball as sphere, hoop, line, fuse, rigid, lantern, food, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
-import { counter, range, station, LANTERNS, wood, light, navy, dark } from "./props.js";
+import { TABLE } from "./dining.js";
+import { counter, range, station, nook, CANDLE, LANTERNS, wood, light, navy, dark } from "./props.js";
 import { GROW, thirsty } from "./bistro.js";
 
 // Everything in the bistro that can be bought, grown or moved is one skinned
@@ -275,18 +276,27 @@ export function buildKit(parent, state) {
       box(g, n === 2 ? leafy : gold, side * -0.05, 0.66, 0, 0.02, 0.1, 0.24, 0.01);
     }, () => state.camp.tier < n);
 
+  // Lantern tables for guests who eat in, once the terrace has opened.
+  // The one beside the golden pass turns its stool inward when the pass opens.
+  piece(-TABLE.x, 0, TABLE.z, (g) => nook(g, -1), tier(2), 6);
+  piece(TABLE.x, 0, TABLE.z, (g) => nook(g, 1), () => state.camp.tier === 2, 6);
+  piece(TABLE.x, 0, TABLE.z, (g) => nook(g, -1), tier(3), 6);
+
   let spout, whisk;
   terrace();
   pavilion();
-  function lamp(x, y, z, size, when, order) {
+  function lamp(x, y, z, size, when, order, sway = 1) {
     const g = piece(x, y, z, (k) => {
       const l = lantern(k, 0, 0, 0);
       l.scale.setScalar(size);
     }, when, order, lampRoot);
-    lamps.push({ g, size, y, x, order });
+    lamps.push({ g, size, y, x, order, sway });
     return g;
   }
   for (const i of [-1, 1]) for (const [x, z, y] of LANTERNS) lamp(x * i, y, z, 1, () => true, 0);
+  lamp(-CANDLE.x, CANDLE.y, CANDLE.z, CANDLE.size, tier(2), 8, 0);
+  lamp(CANDLE.x, CANDLE.y, CANDLE.z, CANDLE.size, () => state.camp.tier === 2, 8, 0);
+  lamp(2 * TABLE.x - CANDLE.x, CANDLE.y, CANDLE.z, CANDLE.size, tier(3), 8, 0);
   function rope(points, when, order) {
     piece(0, 0, 0, (g) => line(g, wine, points, 0.022), when, order);
   }
@@ -507,8 +517,8 @@ export function buildKit(parent, state) {
     clock = now;
     for (const p of pieces) hide(p.g, p.shown ? (reduced ? 1 : back((now - p.born) / 0.55)) : 0);
     for (const l of lamps) {
-      l.g.position.y = l.y + (reduced ? 0 : Math.sin(time * 1.9 + l.x + l.order) * 0.04);
-      l.g.rotation.z = reduced ? 0 : Math.sin(time * 1.4 + l.order) * 0.08;
+      l.g.position.y = l.y + (reduced ? 0 : Math.sin(time * 1.9 + l.x + l.order) * 0.04 * l.sway);
+      l.g.rotation.z = reduced ? 0 : Math.sin(time * 1.4 + l.order) * 0.08 * l.sway;
     }
     const { camp, chefs } = state;
     if (known !== state.stations) {

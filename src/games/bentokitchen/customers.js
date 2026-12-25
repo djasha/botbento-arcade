@@ -2,8 +2,8 @@ import * as T from "three";
 import { group, ball, box, hoop, disc, line, fuse, plated, wine, gold, cream, teal, red } from "./assets.js";
 import { movingParts, capacity } from "./batch.js";
 import { customerSigns } from "./signs.js";
+import { cast, claim, craves, golden, mealAt, nooks, patron, stool, stop, tidy, tipAt, RISE, SETTLE, STOOL, STROLL, TABLE, THANK } from "./dining.js";
 
-const cast = ["fisherman", "traveler", "foodie", "student", "critic"];
 const clamp = x => Math.min(1, Math.max(0, x));
 function smooth(x) {
   x = clamp(x);
@@ -16,23 +16,35 @@ const guest = () => ({
   id: 0, dish: "", name: "", slot: 0, vip: false, born: 0, arrival: 0, fromLeft: false,
   settled: false, served: false, from: 0, age: 0, mood: "", phase: "",
   patience: 1, holding: false, x: 0, z: 0, yaw: 0, gait: 0, lift: 0, size: 1, wave: 0, slide: 0,
+  loved: false, seat: -1, at: 0, walk: 0, meal: 0, bill: 0, sit: 0, tip: false,
 });
+// The first two wait at the pass, the next two walk off, the last two eat in.
+const PASS = 2, EATING = 4, GUESTS = 6;
+// Where there are tables, passers-by swing around behind them.
+const FRONT = -4.54, BACK = 1.12;
+function detour(x) {
+  x = Math.abs(x);
+  return smooth((x - 2.7) / 0.8) * smooth((6.3 - x) / 0.5);
+}
 
 // Two live tickets, each with an independent outgoing guest. This observer
 // runs once per simulation step, even during replay catch-up. A Cozy ticket
 // never loses patience, so its walk uses the kitchen clock, not limit - ticks.
 export function customerLine(state) {
-  const guests = [guest(), guest(), guest(), guest()];
+  const guests = Array.from({ length: GUESTS }, guest);
   const bells = [{ kind: "arrival", x: -1 }, { kind: "arrival", x: 1 }];
-  let orders, tier;
+  // A classic shift keeps no tables of its own, so the observer lays them.
+  // The bistro is paid for every meal and seats its guests itself.
+  const own = [null, null];
+  const thanks = [0, 1].map((seat) => ({ kind: "tip", slot: -1, x: stool(state, seat), z: STOOL.z, points: 0, seat }));
+  const treat = [0, 1].map((tray) => ({ kind: "loved", slot: -1, x: 0, z: 0, tray }));
+  let orders, tier, bill;
+  const thank = (seat) => bill.push(thanks[seat]);
   // Tier three offers two interchangeable service counters. Seat B at
   // the gilded counter and send premium dishes there from either tray.
-  function vipOrder(i, dish) {
-    return tier === 3 && (i === 1 || dish === "golden" || dish === "imperial" || dish === "parfait");
-  }
+  const vipOrder = (i, dish) => golden(state, i, dish);
   function enter(i, born) {
     const o = state.orders[i], g = guests[i];
-    const special = o.dish === "golden" || o.dish === "imperial";
     g.vip = vipOrder(i, o.dish);
     // Enter the wing from the central walkway while the outgoing guest
     // carries the box to the right. Keep separate lanes for two VIPs.
@@ -40,7 +52,8 @@ export function customerLine(state) {
     g.id = o.id;
     g.slot = i;
     g.dish = o.dish;
-    g.name = special || g.vip ? "critic" : cast[(o.id - 1 + state.level + (state.camp?.day ?? 1) - 1) % 4];
+    g.name = patron(state, i, o.id, o.dish);
+    g.loved = craves(g.name, o.dish);
     g.born = born;
     g.arrival = born + (g.vip ? 83 : 94) + i * 16 + (born ? 47 : 0);
     g.served = g.settled = false;
@@ -50,7 +63,8 @@ export function customerLine(state) {
     orders = state.orders;
     tier = state.camp?.tier;
     for (let i = 0; i < 2; i++) {
-      guests[i + 2].id = 0;
+      guests[i + PASS].id = guests[i + EATING].id = 0;
+      own[i] = null;
       enter(i, 0);
     }
   }
@@ -58,6 +72,9 @@ export function customerLine(state) {
   function step(queue) {
     const now = clock(state);
     if (state.orders !== orders) reset();
+    bill = queue;
+    tidy(own, now, thank);
+    const tables = state.camp ? state.tables : own;
     // Each replacement event names the tray, including simultaneous serves
     // and simultaneous expirations. Preserve the old guest before re-seating.
     let delivery = null;
@@ -65,7 +82,26 @@ export function customerLine(state) {
       const e = state.events[j];
       if (e.kind === "serve") delivery = e;
       if (e.kind !== "order") continue;
-      const i = e.tray, g = guests[i], old = guests[i + 2];
+      const i = e.tray, g = guests[i];
+      let seat = -1;
+      if (delivery && nooks(state)) {
+        if (!state.camp) claim(own, i, g.vip, g.id, now, stool(state, 0), stool(state, 1));
+        for (let k = 0; k < tables.length; k++) if (tables[k]?.id === g.id) seat = k;
+      }
+      const old = guests[seat < 0 ? i + PASS : seat + EATING];
+      if (delivery && g.loved) {
+        treat[i].x = stop(i, g.vip);
+        treat[i].z = FRONT;
+        queue.push(treat[i]);
+      }
+      old.seat = seat;
+      old.loved = g.loved;
+      if (seat >= 0) {
+        old.at = tables[seat].x;
+        old.walk = tables[seat].walk;
+        old.meal = mealAt(tables[seat]);
+        old.bill = tipAt(tables[seat]);
+      }
       old.id = g.id;
       old.name = g.name;
       old.slot = i;
@@ -78,7 +114,8 @@ export function customerLine(state) {
       enter(i, now);
     }
     for (let i = 0; i < 2; i++) {
-      const g = guests[i], old = guests[i + 2];
+      const g = guests[i], old = guests[i + PASS], diner = guests[i + EATING];
+      if (diner.id && tables[i]?.id !== diner.id) diner.id = 0;
       if (old.id && now - old.born >= (old.served ? DANCE : SHAKE) + EXIT) old.id = 0;
       if (!g.settled && now >= g.arrival) {
         g.settled = true;
@@ -96,21 +133,24 @@ export function customerLine(state) {
   }
   function sample(alpha, idle = false, seconds = 0, still = false) {
     const now = Math.max(0, clock(state) - 1 + alpha);
-    for (let j = 0; j < 4; j++) {
+    const laid = nooks(state);
+    for (let j = 0; j < GUESTS; j++) {
       const g = guests[j], i = g.slot, side = i ? 1 : -1;
       if (j >= 2 && (idle || !g.id)) { g.size = 0; continue; }
       const o = state.orders[i];
       const age = g.age = Math.max(0, now - g.born);
       const base = g.vip ? 7.4 : 0;
-      const stop = base + side * 0.79;
+      const here = stop(i, g.vip);
       const distance = g.vip ? (i ? 1.72 : 3.2) : 4.63;
       g.holding = false;
       g.lift = g.gait = g.wave = g.slide = 0;
       g.size = 1;
       g.mood = "happy";
       g.patience = 1;
-      g.x = stop;
-      g.z = -4.54;
+      g.sit = 0;
+      g.tip = false;
+      g.x = here;
+      g.z = FRONT;
       g.yaw = -side * 0.14;
       if (idle) {
         const t = still ? 0 : seconds * 1.22 + i * 1.8;
@@ -132,7 +172,8 @@ export function customerLine(state) {
           const crossing = direction === side && g.born;
           const path = direction === side ? distance : 4.08;
           g.x += direction * path * walk * (1.4 - 0.4 * walk);
-          g.z -= (0.58 + (crossing ? 0.65 * smooth((0.74 - walk) * 4) : 0)) * smooth(walk * 4);
+          const aside = (0.58 + (crossing ? 0.65 * smooth((0.74 - walk) * 4) : 0)) * smooth(walk * 4);
+          g.z -= laid ? Math.max(aside, BACK * detour(g.x)) : aside;
           g.yaw -= direction * g.gait * 0.86;
           g.size = smooth((age + (g.born ? 0 : 17)) / 16);
         } else {
@@ -140,7 +181,8 @@ export function customerLine(state) {
           g.wave = still ? 0 : smooth((48 + left) / 16) * smooth(-left / 8);
           g.mood = g.patience > 0.5 ? "happy" : g.patience >= 0.2 ? "eager" : "urgent";
         }
-      } else {
+      } else if (j >= EATING) dine(g, age, still);
+      else {
         const away = age - (g.served ? DANCE : SHAKE);
         const walk = clamp(away / EXIT);
         g.mood = g.served ? "joy" : "sad";
@@ -149,17 +191,69 @@ export function customerLine(state) {
         g.holding = g.served && age >= SLIDE;
         g.gait = still ? 0 : smooth(away / 16);
         g.x += side * distance * walk;
-        g.z += 0.095 * smooth(walk * 1.6);
+        g.z += laid ? -BACK * detour(g.x) : 0.095 * smooth(walk * 1.6);
         g.size = smooth((1 - walk) * 6);
         g.yaw += side * 1.2 * smooth(away / 25);
-        if (!still && g.served) {
-          const hop = clamp((age - SLIDE) / 46);
-          g.lift = 2.46 * hop * (1 - hop);
-          g.yaw += side * tau * smooth((hop - 0.19) / 0.7);
-        } else if (!still) g.yaw += Math.sin(age * 0.56) * 0.33 * (1 - smooth(age / SHAKE));
+        if (!still && g.served) twirl(g, age, side);
+        else if (!still) g.yaw += Math.sin(age * 0.56) * 0.33 * (1 - smooth(age / SHAKE));
       }
     }
     return guests;
+  }
+  function twirl(g, age, side) {
+    const hop = clamp((age - SLIDE) / 46);
+    g.lift = 2.46 * hop * (1 - hop);
+    g.yaw += side * tau * smooth((hop - 0.19) / 0.7);
+  }
+  // Cheer, carry the tray to a stool, eat it warm, wave and stroll away.
+  function dine(g, age, still) {
+    // `side` is the side of the table the stool is on.
+    const to = g.at, side = to < (g.seat ? TABLE.x : -TABLE.x) ? -1 : 1;
+    const facing = g.slot ? 1 : -1, from = g.x, way = Math.sign(to - from);
+    g.mood = "joy";
+    g.slide = smooth(age / SLIDE);
+    g.holding = age >= SLIDE;
+    if (age < RISE) {
+      g.phase = age < SLIDE ? "receiving" : "celebrating";
+      if (!still) twirl(g, age * 1.15, facing);
+      return;
+    }
+    const u = clamp((age - RISE) / g.walk);
+    g.x = from + (to - from) * smooth(u / 0.86);
+    if (u < 1) {
+      g.phase = "seating";
+      // Around the other guest first, then around the table.
+      const cross = way !== facing ? smooth(u * 5) : 0;
+      const home = smooth((u - 0.76) / 0.24);
+      g.z -= BACK * Math.max(cross, detour(g.x)) * (1 - home);
+      g.z += (STOOL.z - FRONT) * home;
+      g.gait = still ? 0 : smooth(u * 7) * smooth((1 - u) * 7);
+      g.yaw = way * 1.24 * smooth(u * 7) * (1 - home) - side * 0.72 * home;
+      return;
+    }
+    g.x = to;
+    g.z = STOOL.z;
+    g.yaw = -side * 0.72;
+    const after = age - g.bill;
+    if (after < 0) {
+      g.phase = age < g.meal ? "sitting" : "dining";
+      g.sit = smooth((age - RISE - g.walk) / SETTLE);
+      if (!still) g.lift = 0.5 * g.sit * (1 - g.sit);
+      return;
+    }
+    g.holding = false;
+    g.slide = 0;
+    g.tip = true;
+    const up = smooth(after / 15), off = clamp((after - THANK) / STROLL);
+    g.sit = 1 - up;
+    if (!still) g.lift = 0.6 * up * (1 - up);
+    g.wave = still ? 0 : smooth((after - 9) / 10) * smooth((1 - off) * 3);
+    g.gait = still ? 0 : smooth(off * 6);
+    g.phase = after < THANK ? "farewell" : "leaving";
+    g.x += side * 1.15 * off;
+    g.z -= 0.35 * off;
+    g.yaw += side * (0.72 * up + 1.1 * smooth(off * 4));
+    g.size = smooth((1 - off) * 5);
   }
   return { step, sample, reset };
 }
@@ -300,14 +394,23 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
     const dish = foodPart(parent);
     return { root, body, head, eyes, mouth, arms, feet, dish };
   }
-  const rigs = Array.from({ length: 4 }, puppet);
+  const rigs = Array.from({ length: GUESTS }, puppet);
   const batch = movingParts(parent, "customers", parts, new T.MeshLambertMaterial({ vertexColors: true }));
   const shadow = new T.Matrix4(), target = new T.Vector3();
+  // A high-five borrows the same instanced signs as the hearts and coins.
+  const clap = { x: 0, z: 0, born: -9 };
+  function cheer(x, z, time) {
+    clap.x = x;
+    clap.z = z;
+    clap.born = time;
+  }
   function draw(alpha, idle, time) {
     const guests = line.sample(alpha, idle, time, reduced);
     shadows.count = 2;
     signs.begin();
-    for (let j = 0; j < 4; j++) {
+    if (nooks(state)) for (let i = -1; i < 2; i += 2)
+      shadows.setMatrixAt(shadows.count++, shadow.makeScale(1.1, 1, 0.82).setPosition(i * TABLE.x, 0.071, TABLE.z));
+    for (let j = 0; j < GUESTS; j++) {
       const g = guests[j];
       const { root, body, head, arms, eyes, mouth, feet, dish } = rigs[j];
       const live = g.size > 0;
@@ -319,7 +422,10 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
       const tap = !reduced && (eager || urgent) ? Math.max(0, Math.sin(t * (urgent ? 19 : 11))) : 0;
       const hop = g.lift + (urgent ? 0.115 : 0.043) * tap;
       const size = g.size * 1.12;
-      root.position.set(g.x, 0.066 + hop, g.z);
+      // Chopsticks up, chopsticks down, with a little sway for every bite.
+      const eating = g.phase === "dining" && !reduced;
+      const bite = eating ? Math.max(0, Math.sin(t * 8.2)) : 0;
+      root.position.set(g.x, 0.066 + hop + g.sit * 0.27 + (eating ? Math.abs(Math.sin(t * 4.1)) * 0.035 : 0), g.z);
       root.scale.setScalar(size);
       root.rotation.y = g.yaw;
       body.geometry = live ? body.variants[k] : null;
@@ -332,6 +438,11 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
       body.node.rotation.z = 0.092 * stride + 0.037 * breath;
       head.node.rotation.set((idle ? -0.37 : -0.67) + (sad ? 0.25 : 0) + breath * 0.044,
         breath * 0.13, -0.08 * stride + g.wave * 0.12, "YXZ");
+      if (eating) {
+        body.node.rotation.z += Math.sin(t * 4.1) * 0.062;
+        head.node.rotation.x += 0.13 * bite;
+        head.node.rotation.z += Math.sin(t * 4.1) * 0.05;
+      }
       const blink = !reduced && !g.holding && (t + 0.34 + j * 0.86) % 3.14 < 0.102;
       eyes.node.scale.y = blink ? 0.09 : urgent || sad ? 0.58 : 1;
       for (let i = 0; i < 2; i++) {
@@ -345,8 +456,15 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
           0, s * (0.29 + wave * (1.96 + 0.43 * Math.sin(t * 21)) - g.slide * 0.29), "ZXY");
         foot.node.position.set(s * 0.176, 0.15 + Math.max(0, s * stride) * 0.152 + i * tap * 0.087, s * stride * 0.186);
         foot.node.rotation.x = s * stride * 0.5;
+        if (!g.sit) continue;
+        // Seated: toes out over the edge, one hand at the bowl, one busy.
+        foot.node.position.z += 0.24 * g.sit;
+        foot.node.position.y += (0.03 + (eating ? 0.05 * Math.sin(t * 5 + i * 3) : 0)) * g.sit;
+        foot.node.rotation.x -= 0.5 * g.sit;
+        if ((s > 0) !== g.x > (g.seat ? TABLE.x : -TABLE.x)) arm.node.rotation.x -= 0.72 * bite;
+        else arm.node.rotation.x += 0.24 * g.sit;
       }
-      dish.set(live && happy ? plated(g.dish) : null);
+      dish.set(live && happy && !g.tip ? plated(g.dish) : null);
       if (!live) continue;
       shadows.setMatrixAt(shadows.count++, shadow.makeScale(size, 1, size * 0.77).setPosition(g.x, 0.071, g.z));
       if (happy) {
@@ -359,11 +477,25 @@ export function buildCustomers(parent, state, camera, lens, reduced, foodPart, s
         dish.node.position.y += (across ? 3.6 : 1.29) * u * (1 - u);
         dish.node.scale.setScalar(1 + u * (size * 0.86 - 1));
         dish.node.rotation.y = g.yaw * u;
+        if (g.sit) {
+          // Set down on the table, in reach of the camera and the guest.
+          const table = g.seat ? TABLE.x : -TABLE.x, side = g.at < table ? -1 : 1;
+          target.set(table + side * 0.1, TABLE.y + 0.01, TABLE.z + 0.04);
+          dish.node.position.lerp(target, g.sit);
+          dish.node.position.y += 0.7 * g.sit * (1 - g.sit);
+          dish.node.rotation.y = g.yaw * (1 - g.sit) + side * 0.12 * g.sit;
+        }
       }
-      if (!idle) signs.add(g, dish.node.position, reduced);
+      if (!idle) signs.add(g, dish.node.position, reduced, !!state.camp);
     }
+    const burst = (time - clap.born) / 0.95;
+    if (!idle && burst > 0.02 && burst < 1) signs.clap(clap.x, clap.z, burst);
     batch.update();
     signs.end();
   }
-  return { draw, step: line.step, reset: line.reset };
+  function reset() {
+    clap.born = -9;
+    line.reset();
+  }
+  return { draw, cheer, step: line.step, reset };
 }
