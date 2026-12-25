@@ -109,6 +109,8 @@ The drivable vehicles (`public/blockzero/tex/vehicles.glb` and `public/blockzero
 - *Cyberpunk 2077 - Quadra V-Tech* by [kreanym](https://sketchfab.com/kreanym) (`6c8bc8c16f2c4e739b2f182e9d060873`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
 - *Hind Attack Helicopter* by [Ashley Aslett](https://sketchfab.com/AshleyAslett) (`bb65bdfde2c54007a52dfbe1d91d930d`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
 
+The Thermal Katana melee weapon (`public/blockzero/tex/katana.glb`) is adapted via `scripts/blockzero/katana_objaverse.py` from *No Name - Katana* by [Wawann](https://sketchfab.com/Wawann) (`80d9caaa1fa04502af666135196456e1`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)), removing the sheaths, rebuilding the grip, guard and collar, raising the spine, separating the cutting edge, and painting original PBR and thermal emissive textures.
+
 ### Block Zero · Frost Station and Olive Citadel (2K Poly Haven CC0)
 
 Both highland arenas use 2K [Poly Haven](https://polyhaven.com/license) CC0 1.0 surfaces, HDR panoramas, vegetation and equipment (authors: Rob Tuytel, Charlotte Baglioni, Dario Barresi, James Ray Cock, Jenelle van Heerden, Dimitrios Savva, Rico Cilliers, colormass, Sergej Majboroda, Jarod Guest, Serhii Khromov, Amal Kumar, Aron Łyczek and Kuutti Siitonen), sharing the photographed woven linen flag cloth. Full source URLs and adaptations are listed in [public/blockzero/maps/EXTRA_MAPS_CREDITS.md](public/blockzero/maps/EXTRA_MAPS_CREDITS.md).
