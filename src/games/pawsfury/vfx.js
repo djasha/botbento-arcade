@@ -1,4 +1,5 @@
 import * as T from "three";
+import { hook, inject } from "../../pbr-craft.js";
 import { pads, tiles, shockPeriod, shockWarning, tileRadius, rushTicks, rushLock, rushRadius } from "./roster.js";
 import { predictRush } from "./sim.js";
 
@@ -113,6 +114,21 @@ export function effects(root, high, reduced) {
   const burst = batch(starburst(), 96, flat());
   const ball = batch(new T.SphereGeometry(1, 9, 7), 170, new T.MeshStandardMaterial({ roughness: 0.58 }));
   const shadow = batch(new T.CircleGeometry(1, 24), 34, new T.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }));
+  // Only soften the dark contact discs. The red danger circles in the same
+  // batch must keep their exact boundary.
+  hook(shadow.material, "contact", shader => {
+    shader.vertexShader = "varying vec2 vDisc;\n" + inject(shader.vertexShader, "#include <begin_vertex>", "vDisc = position.xy;");
+    shader.fragmentShader = "varying vec2 vDisc;\n" + inject(shader.fragmentShader, "#include <color_fragment>",
+      "if (diffuseColor.r < .08) diffuseColor.a *= 1.65 * (1. - smoothstep(.14, 1., length(vDisc)));");
+  });
+  // The star's centre burns white while the ink outline stays dark.
+  hook(burst.material, "impact", shader => {
+    shader.vertexShader = "varying vec2 vSpark;\n" + inject(shader.vertexShader, "#include <begin_vertex>", "vSpark = position.xy;");
+    shader.fragmentShader = "varying vec2 vSpark;\n" + inject(shader.fragmentShader, "#include <color_fragment>", `
+      float heat = smoothstep(.18, .82, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+      float core = 1. - smoothstep(.04, .69, length(vSpark));
+      diffuseColor.rgb += heat * core * (diffuseColor.rgb * 3. + vec3(1., .74, .38));`);
+  });
   shadow.renderOrder = 0;
   burst.renderOrder = 4;
   // Soft additive halos share one tiny radial alpha mask and one draw call.
@@ -437,7 +453,7 @@ export function effects(root, high, reduced) {
     const y = s.tilt * a.x,
       boss = a.kind === "tanuki",
       size = (boss ? 1.35 : a.kind === "gear" ? 0.54 : 0.71) * (1 - Math.min(0.45, a.y * 0.12));
-    put(shadow, 0x170d31, a.x, y + 0.063, a.z, size, size * 0.687, 1, -Math.PI / 2, 0, s.tilt);
+    put(shadow, 0x170d31, a.x, y + 0.063, a.z, size * 1.23, size * .86, 1, -Math.PI / 2, 0, s.tilt);
     if (s.ended) return;
     if (a.kind === "gear" && a.flash > 3) put(halo, HOT, a.x, y + a.y + 0.9, a.z + 0.4, 2, 2, 1);
     if (a.wind > 0) {

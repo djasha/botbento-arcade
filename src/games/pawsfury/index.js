@@ -1,4 +1,6 @@
 import * as T from "three";
+import { hook, inject, rimLight } from "../../pbr-craft.js";
+import { detailPalette, filmFinish } from "../../world-craft.js";
 import { batchRig } from "../../rig-batch.js";
 import { arena, item, lighting } from "./arenas.js";
 import { fighter } from "./fighters.js";
@@ -15,7 +17,7 @@ export { createAsset } from "./fighters.js";
 const KO_SECONDS = 0.45, SLOW_RATE = 0.24;
 const smooth = (t) => t >= 1 ? 1 : t <= 0 ? 0 : t * t * (3 - 2 * t);
 
-export function createGame({ scene, stage, camera, renderer, seed, options = {}, quality = "high", reducedMotion = false, finish, sound, rumble }) {
+export function createGame({ scene, stage, setDraw = stage?.setDraw, camera, renderer, seed, options = {}, quality = "high", reducedMotion = false, finish, sound, rumble }) {
   const original = { fog: scene.fog, fov: camera.fov, far: camera.far };
   const root = group(scene, "Paws & Fury"),
     high = quality === "high";
@@ -39,7 +41,8 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
   const audioBus = audio(options, sound, rumble, sim.state.arena);
   const s = sim.state,
     light = lighting(s.arena);
-  const world = arena(root, s.arena, high),
+  const detail = detailPalette(high), sun = new T.Vector3(...light.rim.at).normalize();
+  const world = arena(root, s.arena, high, detail, sun),
     hud = indicators(root),
     combo = comboHud(renderer?.domElement, s.versus, options.coopMode === "solo" && options.mode !== "botvbot", reducedMotion);
   scene.fog = new T.FogExp2(light.fog, light.haze);
@@ -47,6 +50,13 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
   const rim = new T.DirectionalLight(light.rim.color, light.rim.power);
   key.position.set(...light.key.at);
   rim.position.set(...light.rim.at);
+  key.castShadow = high;
+  key.position.multiplyScalar(2);
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, { left: -11, right: 11, bottom: -10, top: 10, near: .5, far: 40 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias = .025;
+  key.shadow.radius = 2;
   root.add(key, rim, new T.HemisphereLight(light.sky, light.ground, light.fill));
   camera.far = Math.max(220, camera.far);
   const things = [];
@@ -70,6 +80,27 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
     skin.renderOrder = -4;
     indices = skin.geometry.index.count / gears.length;
   }
+  // Keep grain fixed to each rigid joint. Mark the gold paint before the
+  // hit flash tints the whole skin, so brass stays polished through a combo.
+  root.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return;
+    const m = mesh.material, rgb = mesh.geometry.attributes.color, brass = new T.Color(0xffb42b);
+    const metal = new Uint8Array(rgb.count), tint = new T.Color();
+    for (let i = 0; i < rgb.count; i++) {
+      tint.fromBufferAttribute(rgb, i);
+      metal[i] = Math.abs(tint.r - brass.r) + Math.abs(tint.g - brass.g) + Math.abs(tint.b - brass.b) < .001 ? 1 : 0;
+    }
+    mesh.geometry.setAttribute("brass", new T.BufferAttribute(metal, 1));
+    mesh.castShadow = high;
+    m.roughness = mesh === skin ? .42 : .76;
+    detail(m, mesh === skin ? "steel" : "cloth", { project: "position.xy + position.z * vec2(.48, -.34)", scale: 1.55, bump: .24, cavity: .35, rough: .56 });
+    hook(m, "brass", shader => {
+      shader.vertexShader = "attribute float brass; varying float vBrass;\n" + inject(shader.vertexShader, "#include <begin_vertex>", "vBrass = brass;");
+      shader.fragmentShader = "varying float vBrass;\n" + inject(shader.fragmentShader, "#include <metalnessmap_fragment>",
+        "roughnessFactor = mix(roughnessFactor, .17 + .09*gDetail.a, vBrass); metalnessFactor = mix(metalnessFactor, .58, vBrass);");
+    });
+    rimLight(m, { sun, tint: light.rim.color, cool: 0x947abb, strength: 1.15, power: 3.2, shadowed: false });
+  });
   const shelf = group(root, "Props");
   function stock(kind, home = root) {
     const m = item(kind);
@@ -337,8 +368,17 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
     distance = time = 0;
     audioBus.prime();
   }
+  const restore = filmFinish(renderer, scene, camera, setDraw, high, {
+    exposure: .96, threshold: 1.75, strength: .24, radius: .46, ceiling: 5, scale: .46,
+  });
+  let disposed = false;
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     stopCurtain();
+    restore();
+    key.shadow.dispose();
+    detail.dispose();
     combo?.dispose();
     audioBus.dispose();
     release(root);

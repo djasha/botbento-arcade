@@ -4,6 +4,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { DYES, PIECES, SLOTS } from "./wardrobe.js";
+import { rimLight } from "../../pbr-craft.js";
 import { copyTexture } from "../../art.js";
 import { garment, generated } from "./generated.js";
 
@@ -157,15 +158,17 @@ export function couture(kind, assets, high) {
     if (f.glass) {
       // Sheer layers overlap on the train. Light the yarn once per vertex,
       // keeping the angle-sensitive transparency and sparkle on each fragment.
-      s.vertexShader = "varying float vSoft;\n" + s.vertexShader.replace("#include <normal_vertex>", `
-        #include <normal_vertex>
-        vSoft=.45+.66*abs(dot(vNormal,normalize(vec3(-.35,.6,.75))));
+      s.vertexShader = "varying float vSoft;\n" + s.vertexShader.replace("#include <project_vertex>", `
+        #include <project_vertex>
+        vec3 back=normalize(mat3(viewMatrix)*vec3(5.,5.,-9.));
+        float through=pow(max(0.,dot(normalize(mvPosition.xyz),back)),3.);
+        vSoft=.45+.66*abs(dot(vNormal,normalize(vec3(-.35,.6,.75))))+through*(.3+.18*abs(dot(vNormal,back)));
       `);
-      s.fragmentShader = `varying vec4 vPaint; varying vec3 vNormal, vRest; varying float vSoft;
+      s.fragmentShader = `varying vec4 vPaint; varying vec3 vNormal, vRest, vViewPosition; varying float vSoft;
         uniform vec3 uDye,uTrim; uniform vec2 uFinish;
         uniform float opacity,uTime,uGlow,uFlash,uSparkle;
         void main(){
-          float edge=1.-abs(normalize(vNormal).z), rim=edge*edge, trim=vPaint.y;
+          float edge=1.-abs(dot(normalize(vNormal),normalize(vViewPosition))), rim=edge*edge, trim=vPaint.y;
           vec3 silk=mix(uDye,uTrim,trim)*mix(.42,1.,vPaint.x)*vSoft;
           vec3 film=.5+.5*cos(vec3(0.,2.1,4.2)+edge*8.+uTime*.7);
           vec3 cell=floor(vRest*140.);
@@ -278,7 +281,8 @@ function shod(outfit, shoes) {
 }
 /** A posable, dressable person. `stylist` wears studio clothes, otherwise a runway muse. */
 export class Figure {
-  constructor(who, { assets = null, high = true, stylist = null } = {}) {
+  constructor(who, { assets = null, high = true, stylist = null, spot, detail } = {}) {
+    this.spot = spot; this.detail = detail;
     this.who = SKIN[who] ? who : "celine"; this.assets = assets?.figure ? assets : null; this.high = high; this.group = new T.Group(); this.group.name = stylist ? "stylist" : "muse";
     this.rig = new Rig(); this.group.add(this.rig.bones[0]); this.worn = {}; this.meshes = {}; this.swing = new T.Vector3(); this.last = null; this.hidden = "";
     this.skin = new T.MeshStandardMaterial({ roughness: .49 }); this.skin.color.setRGB(...SKIN[this.who], T.SRGBColorSpace);
@@ -327,6 +331,15 @@ export class Figure {
   }
   add(key, geometry, material) {
     this.drop(key); if (!geometry) return null;
+    if (!material.transparent && this.spot) {
+      rimLight(material, { ...this.spot, strength: .84, power: 3.8, shadowed: false });
+      const u = material.userData.u;
+      // Portable figures lack the scanned cloth. Anchor the weave in the rest pose.
+      if (u?.uRelief.value.x && !u.uWeave.value) this.detail(material, "cloth", {
+        project: "position.xy + position.z * vec2(.42, .24)", scale: u.uRelief.value.y * .5,
+        bump: u.uRelief.value.x * .52, cavity: .43, rough: .52,
+      });
+    }
     const m = new T.SkinnedMesh(geometry, material); m.name = key; m.bind(this.rig.skeleton, new T.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = material.transparent ? 2 : -3; this.group.add(m); this.meshes[key] = [m]; return m;
   }
   drop(key) { for (const m of this.meshes[key] ?? []) { m.removeFromParent(); m.geometry.dispose(); } delete this.meshes[key]; }

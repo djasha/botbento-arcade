@@ -39,46 +39,10 @@ function texture(key, suffix, rx, ry) {
   return t ?? null;
 }
 export function surface(key, rx, ry, color) {
-  const mat = new T.MeshLambertMaterial({ color, map: texture(key, "diff", rx, ry), normalMap: texture(key, "nor", rx, ry) });
+  const mat = new T.MeshStandardMaterial({ color, map: texture(key, "diff", rx, ry), normalMap: texture(key, "nor", rx, ry) });
   mat.normalScale.setScalar(0.58);
   return mat;
 }
-/** The fighting floor fills most of the screen but never turns, so its lights reduce to three constant dot products. */
-export function boards(key, rx, ry, color, light) {
-  const map = texture(key, "diff", rx, ry),
-    grain = texture(key, "nor", rx, ry);
-  const lamp = (l) => new T.Color(l.color).multiplyScalar(l.power / Math.PI),
-    from = (l) => new T.Vector3(...l.at).normalize();
-  return new T.ShaderMaterial({
-    defines: map && grain ? { GRAIN: "" } : {},
-    uniforms: {
-      map: { value: map }, grain: { value: grain }, tiles: { value: new T.Vector2(rx, ry) }, paint: { value: new T.Color(color) },
-      key: { value: lamp(light.key) }, rim: { value: lamp(light.rim) }, keyAt: { value: from(light.key) }, rimAt: { value: from(light.rim) },
-      above: { value: new T.Color(light.sky).multiplyScalar(light.fill / Math.PI) }, flare: { value: 0 },
-      mist: { value: new T.Color(light.fog) }, haze: { value: light.haze },
-    },
-    vertexShader: `attribute vec3 sun; uniform vec2 tiles; varying vec2 at; varying vec3 shade; varying float depth;
-      void main() {
-        vec4 eye = modelViewMatrix * vec4(position, 1.);
-        at = uv * tiles; shade = sun; depth = -eye.z;
-        gl_Position = projectionMatrix * eye;
-      }`,
-    fragmentShader: `uniform sampler2D map, grain; uniform vec3 paint, key, rim, keyAt, rimAt, above, mist; uniform float flare, haze;
-      varying vec2 at; varying vec3 shade; varying float depth;
-      void main() {
-        vec3 c = paint * shade, n = vec3(0., 1., 0.);
-        #ifdef GRAIN
-        c *= texture2D(map, at).rgb;
-        vec3 bump = texture2D(grain, at).xyz * 2. - 1.;
-        n = normalize(vec3(bump.x * .58, bump.z, -bump.y * .58));
-        #endif
-        c *= above + key * (1. + .63 * flare) * max(0., dot(n, keyAt)) + rim * (1. + flare) * max(0., dot(n, rimAt));
-        gl_FragColor = vec4(mix(mist, c, exp(-haze * haze * depth * depth)), 1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
 export const group = (parent, name, x = 0, y = 0, z = 0) => {
   const g = new T.Group();
   g.name = name;
@@ -226,11 +190,13 @@ export function breeze(mesh) {
   const clock = { value: 0 };
   mesh.material.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = clock;
+    shader.fragmentShader = "varying float vThin;\n" + shader.fragmentShader;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float sway;\nuniform float breeze;")
+      .replace("#include <common>", "#include <common>\nattribute float sway; varying float vThin;\nuniform float breeze;")
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+        vThin = smoothstep(0., .25, sway);
         transformed.z += sway * (0.17 * sin(breeze * 1.3 + position.x * 0.5) + 0.06 * sin(breeze * 2.9 - position.y * 1.9 + position.x));
         transformed.x += sway * 0.05 * sin(breeze * 1.1 + position.y * 0.8);`,
       );

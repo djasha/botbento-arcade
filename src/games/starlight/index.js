@@ -75,11 +75,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   if (collection && host) lookbook = createLookbook(host, { collection, venue, stages: meta.coop.stages, change() { adorned = collection.worn(); if (host.dataset.mode !== "play") { render(0, host.dataset.mode); stage?.draw?.(); } } });
   const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, host, options);
   const view = who.map((id, i) => {
-    const f = new Figure(id, { assets, high, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
+    const f = new Figure(id, { assets, high, spot: world.spot, detail: world.detail, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
     return { f, hand, cache: {}, was: { x: 0, z: 0 }, x: 0, z: 0, yaw: Math.PI, phase: i * 2, run: 0 };
   });
   const marks = floorMarks([accents[0], accents[0] === accents[1] ? "#19c6e6" : accents[1]]); world.root.add(marks);
-  const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high }); world.root.add(f.group); return { f, look: {}, yaw: 0, spinAt: -Infinity, near: false, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0 }; });
+  const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high, spot: world.spot, detail: world.detail }); world.root.add(f.group); return { f, look: {}, yaw: 0, spinAt: -Infinity, near: false, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0 }; });
   const tables = SPOTS.map((x) => { const g = new T.Group(); g.position.set(x, 1.22, .55); world.root.add(g); return { g, cache: {} }; }), air = [0, 1].map(() => { const g = new T.Group(); world.root.add(g); return { g, cache: {} }; });
   let time = 0, flash = 0, burstAt = -9, sewing = 0, cut = -1, disposed = false; const look = new T.Vector3(), eye = new T.Vector3(), aimEye = new T.Vector3(), aimLook = new T.Vector3(), P = new T.Vector3(), saved = { zoom: camera.zoom, fov: camera.fov, near: camera.near, far: camera.far }; let fov = 40, aimFov = 40; camera.near = .1; camera.far = 900;
   const READY = [{ base: { k: "gown", q: 2, d: 0 }, back: null, head: "tiara", neck: "pearls", feet: "heels" }, { base: { k: "cyber", q: 2, d: 2 }, back: "wings", head: "tiara", neck: null, feet: "boots" }];
@@ -388,6 +388,13 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   return {
     reset, update, render, status: sim.status, inspect: () => S,
     botPolicy(slot = 0) { const p = S.players[slot], b = botPolicy(S, S.skill, slot); return { ...b, pressed: b.action && !p.a, altPressed: b.alt && !p.b }; },
-    dispose() { if (disposed) return; disposed = true; stopOrbit(); for (const q of actors) q.f.dispose(); lookbook?.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
+    dispose() {
+      if (disposed) return;
+      disposed = true; stopOrbit();
+      if (world.draw) install(null);
+      for (const q of actors) q.f.dispose();
+      lookbook?.dispose(); hud?.dispose(); audio.dispose(); world.dispose();
+      camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix();
+    },
   };
 }

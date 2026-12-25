@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { bake, batch, boards, breeze, cull, group, surface } from "./assets.js";
+import { bake, batch, breeze, cull, group, surface } from "./assets.js";
+import { translucent } from "../../pbr-craft.js";
 import { galleon } from "./galleon.js";
 import { pads, tiles, shockPeriod, shockWarning, tileRadius, halfDepth as D, halfWidth as W } from "./roster.js";
 
@@ -66,7 +67,12 @@ function sky(root, colors, sun, radius, streaks) {
             c += vec3(.26, .15, .03) * exp(-d * .08);
           }
           c = mix(sun, c, smoothstep(-.5, .5, (d - radius) / max(fwidth(d), 1e-4)));
-          gl_FragColor = vec4(c, 1.);
+          // Warm the low sky around the disc, fading into each arena's own haze.
+          c += sun * .24 * exp(-.075*d) * (1. - smoothstep(.03, .4, abs(y)));
+          // Keep the sunset saturated through the film roll-off.
+          c = mix(vec3(dot(c, vec3(.25, .65, .1))), c, 1.22);
+          gl_FragColor = vec4(max(c, 0.), 1.);
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     }),
@@ -167,10 +173,10 @@ function sunlight(wood, low) {
     if (!low) rgb.push(1, 1, 1);
     else rgb.push((0.94 + 0.62 * k) * edge, (0.9 + 0.5 * k) * edge, (0.92 + 0.3 * k) * edge);
   }
-  wood.geometry.setAttribute("sun", new T.Float32BufferAttribute(rgb, 3));
+  wood.geometry.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
 }
 
-export function arena(root, id, high) {
+export function arena(root, id, high, detail, sun) {
   const light = lighting(id);
   const ship = id === "sky-galleon",
     neon = id === "neon-dojo";
@@ -235,7 +241,7 @@ export function arena(root, id, high) {
       for (let j = 0; j < 15; j++) {
         const x = i * (8.7 + 0.91 * Math.cos(j * 2.1)),
           y = 2.6 + Math.sin(j) * 1.84;
-        b.add("puff", j % 3 ? 0xff647a : 0xffb28c, x, y, -5.33 + Math.sin(j) * 0.45, 1.44, 0.73, 1.36);
+        b.add("puff", j % 3 ? 0xff647a : 0xffb28c, x, y, -5.33 + Math.sin(j) * 0.45, 1.44, 0.73, 1.36, 0, 0, 0, .26);
       }
     }
     b.add("cube", red, 0, 4.37, -6.25, 16.3, 0.34, 0.47);
@@ -278,12 +284,33 @@ export function arena(root, id, high) {
   const silk = copies(lantern(root, neon), lamps.length),
     peg = new T.Object3D();
   silk.renderOrder = -1;
+  silk.material.color.setScalar(1.65);
   let panels;
   if (shocks.length) {
     panels = copies(mesh(floor, new T.BoxGeometry(2 * tileRadius, 0.019, 2 * tileRadius), new T.MeshBasicMaterial({ color: accent }), 0, 0, 0), shocks.length);
     shocks.forEach((at, i) => panels.setMatrixAt(i, new T.Matrix4().makeTranslation(...at)));
   }
-  const scenery = [bake(cull(b.build()), light)];
+  // Hang two silk pennants from bamboo staves. A common sway attribute
+  // keeps the hems, blossom crowns and ship's canvas in their original batches.
+  if (!ship) for (const side of sides) {
+    const x = side * 5.1;
+    b.add("drum", 0x995222, x, 1.92, -6.1, .047, 4.3, .047);
+    b.add("drum", gold, x, 4.05, -5.94, .046, 1.03, .046, 0, 0, Math.PI / 2);
+    for (const [w, h, y, z, color] of [[.86, 1.84, 3.12, -5.8, accent], [.76, .06, 2.34, -5.78, trim], [.36, .36, 3.05, -5.77, trim]]) {
+      const cloth = new T.PlaneGeometry(w, h, 4, 8);
+      const points = cloth.attributes.position;
+      if (w === h) cloth.rotateZ(Math.PI / 4);
+      cloth.setAttribute("sway", new T.Float32BufferAttribute(Array.from({ length: points.count }, (_, j) => (4.05 - y - points.getY(j)) * .45), 1));
+      b.add(cloth, color, x, y, z);
+    }
+  }
+  const horizon = cull(b.build()), scenery = [], wind = [];
+  if (ship) scenery.push(bake(horizon, light));
+  else {
+    wind.push(breeze(horizon));
+    detail(horizon.material, "cloth", { project: "position.xy", bump: .18, cavity: .28, rough: .4 });
+    translucent(horizon.material, { sun, tint: neon ? 0xff96ed : 0xffad77, thin: .42, mask: "vThin" });
+  }
   if (!neon) {
     const bank = cull(c.build());
     if (ship) paint(bank.geometry);
@@ -295,8 +322,12 @@ export function arena(root, id, high) {
     }
     bank.renderOrder = 1;
   }
-  const deck = boards(ship ? "deck" : "oak", 3.4, 2.22, neon ? 0x544382 : ship ? 0xffd9ae : 0xf7b184, light);
+  const deck = surface(ship ? "deck" : "oak", 3.4, 2.22, neon ? 0x544382 : ship ? 0xffd9ae : 0xf7b184);
+  deck.vertexColors = true;
+  deck.roughness = .52;
+  detail(deck, "wood", { project: "uv * vec2(3.4, 2.22)", bump: .28, cavity: .46, rough: .65 });
   const wood = mesh(floor, new T.PlaneGeometry(W * 2, D * 2, ship ? 24 : 1, ship ? 16 : 1), deck, 0, 0, 0);
+  wood.receiveShadow = true;
   wood.rotation.x = -Math.PI / 2;
   // The mat goes down first and hides the boards beneath it.
   wood.renderOrder = -1;
@@ -321,7 +352,7 @@ export function arena(root, id, high) {
       f.add("orb", trim, x, 0.716, -D - 0.054, 0.123, 0.1, 0.123);
     }
   }
-  if (slopes.length) mesh(floor, mergeGeometries(slopes), surface("tile", 2, 4, 0xb5acd5), 0, 0, 0);
+  if (slopes.length) mesh(floor, mergeGeometries(slopes), detail(surface("tile", 2, 4, 0xb5acd5), "plaster", { scale: 3, bump: .44, cavity: .46 }), 0, 0, 0);
   f.add("cube", accent, 0, 0.48, -D - 0.063, 15.08, 0.136, 0.126);
   for (const r of [2.56, 2.74, 3.03]) f.add(new T.TorusGeometry(r, 0.033, 5, 80), trim, 0, 0.012, 0, 1, 1, 1, Math.PI / 2);
   f.add("drum", neon ? navy : accent, 0, 0.009, 0, 2.54, 0.01, 2.54);
@@ -353,20 +384,23 @@ export function arena(root, id, high) {
   }
   // Nothing under the boards can be seen.
   const below = (v) => v.y < -0.001 && Math.abs(v.x) <= W && Math.abs(v.z) <= D;
-  const inlay = bake(cull(f.build(), (...face) => face.every(below)), light, ship ? 0.42 : 0.16),
-    wind = ship ? breeze(inlay) : null;
+  const inlay = cull(f.build(), (...face) => face.every(below));
+  if (ship) {
+    wind.push(breeze(inlay));
+    translucent(inlay.material, { sun, tint: 0xffda99, thin: .34, mask: "vThin" });
+  }
+  detail(inlay.material, "wood", { project: "position.xz * .35 + position.y * .18", bump: .14, cavity: .26 });
+  inlay.receiveShadow = true;
   inlay.renderOrder = -2;
-  scenery.push(inlay);
   return {
     floor,
     lamps,
     /** Baked scenery still flares with the room's lights. */
     flare(k) {
       for (const m of scenery) m.material.color.setScalar(1 + 0.6 * k);
-      deck.uniforms.flare.value = k;
     },
     animate(t, s) {
-      if (wind) wind.value = t;
+      for (const clock of wind) clock.value = t;
       floor.rotation.z = s.tilt;
       cloud.position.x = 2 * Math.sin(t * 0.13);
       for (let i = 0; i < lamps.length; i++) {

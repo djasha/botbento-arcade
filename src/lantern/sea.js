@@ -321,6 +321,11 @@ void main() {
   float glint = (specSharp * 1.45 + sparkleMask * (0.28 + specBroad * 1.8)) * sparkleRange * sparkleBoost;
   waterCol *= vec3(0.59,0.83,0.91);
   waterCol += uSparkleColor * glint * 0.46;
+  // Concentrate refracted light on the shallow shelf. The far lagoon
+  // picks up the colour of the sky behind the garden.
+  waterCol += uCausticColor * (cA * cB) * shallow * 0.52 * uHigh;
+  float haze = smoothstep(0.48, 1.8, -p.y / uSize);
+  waterCol = mix(waterCol, mix(uMidColor, uAccentColor, 0.23), haze * 0.26);
 
   gl_FragColor = vec4(waterCol, 1.0);
   #include <tonemapping_fragment>

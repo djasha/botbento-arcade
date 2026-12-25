@@ -26,6 +26,8 @@ const wave7 = n("2026-12-25", "Wave 7 · One code, more rounds",
 
 const waveB = n("2026-12-25", "New light in six worlds", "See sunlit wings in Skyloom, rain on Afterglow’s roofs, silk banners in Ironveil Duel, plasma gates in Starvault, polished karts in Turbo Bento Kart and glowing lanterns in Bento Kitchen Rush.");
 
+const waveC = n("2026-12-25", "Light across four worlds", "See sparks fly in Paws & Fury, catch reflections in Mosslight’s streams and on Starlight Runway’s catwalk, and light up paper lanterns in Lantern Atlas.");
+
 const own = {
   coastline: [race, n("2026-12-14", "Coastline opens", "3.2 km of wet cliff road, traffic to overtake and the Mistral GT.")],
   skyloom: [waveB, race, n("2026-12-14", "Skyloom opens", "Rings to thread and gardens to pass above the clouds.")],
@@ -110,10 +112,10 @@ const own = {
     n("2026-12-25", "Choose your pace", "Relax in Cozy Bistro or race the clock in Classic Rush at Harbor Stall, aboard the Bamboo Express and under the Night Market lanterns."),
   ],
   turbokart: [waveB, n("2026-12-25", "Grand Prix", "Race for a trophy across three courses and beat your best laps among Coral palms and Lantern Skyway cherry blossoms."), wave9, wave7, n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
-  pawsfury: [wave9, wave7, n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
-  mosslight: [wave9, wave7, n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
-  starlight: [n("2026-12-25", "Couture Lookbook", "Find pieces on glowing racks, walk beneath the Riviera flower arch and unlock signature pieces in the Lookbook."), wave9, wave7, n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],
-  lantern: [
+  pawsfury: [waveC, wave9, wave7, n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
+  mosslight: [waveC, wave9, wave7, n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
+  starlight: [waveC, n("2026-12-25", "Couture Lookbook", "Find pieces on glowing racks, walk beneath the Riviera flower arch and unlock signature pieces in the Lookbook."), wave9, wave7, n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],
+  lantern: [waveC,
     n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
     n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
   ],

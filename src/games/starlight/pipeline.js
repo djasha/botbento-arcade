@@ -1,6 +1,5 @@
 // One HDR scene, a quarter-size highlight gather and one final composite.
-// Alpha marks polished deck pixels. Projecting the walkers' foot line lets us
-// reflect the visible show without skinning or lighting the cast a second time.
+// The deck samples its own planar reflection before the highlight gather.
 import * as T from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
@@ -11,7 +10,7 @@ uniform sampler2D image;
 uniform vec2 pixel;
 vec3 bright(vec2 offset) {
   vec3 c = min(texture2D(image, vUv + offset * pixel).rgb, vec3(6.));
-  return max(c - 1.05, 0.) * .2;
+  return max(c - 1.56, 0.) * .2;
 }
 void main(){
   vec2 d=vec2(1.,-1.);
@@ -23,20 +22,10 @@ void main(){
 }`;
 const composite = `varying vec2 vUv;
 uniform sampler2D image, glow;
-uniform vec2 footLine;
 uniform vec3 warm;
 uniform float bloom, uFlash, uFade;
 void main(){
-  vec4 base=texture2D(image,vUv);
-  vec3 c=base.rgb;
-  if(base.a<.98){
-    float h=dot(footLine,vec2(vUv.x,1.))-vUv.y;
-    vec2 r=vec2(vUv.x,vUv.y+2.*h);
-    float smear=.003+.012*abs(h);
-    vec3 reflected=.5*texture2D(image,r).rgb+
-      .25*(texture2D(image,r+vec2(0.,smear)).rgb+texture2D(image,r-vec2(0.,smear)).rgb);
-    c=mix(c,min(reflected,vec3(3.)),.36*(1.-base.a)*(1.-smoothstep(.55,1.,r.y)));
-  }
+  vec3 c=texture2D(image,vUv).rgb;
   c+=texture2D(glow,vUv).rgb*(5.*bloom);
   float l=dot(c,vec3(.2126,.7152,.0722));
   c=mix(vec3(l),c,1.13)*mix(vec3(1.),warm,smoothstep(0.,.8,l));
@@ -111,25 +100,18 @@ export function pipeline(renderer, scene, camera, atelier, runway, sun, sky, loo
   const u = {
     image: { value: image.texture }, glow: { value: glow.texture },
     warm: { value: neon ? new T.Vector3(1.02,.97,1.06) : new T.Vector3(1.05,1,.95) },
-    pixel: { value: new T.Vector2() }, footLine: { value: new T.Vector2() }, bloom: { value: look.bloom },
+    pixel: { value: new T.Vector2() }, bloom: { value: look.bloom },
     uFlash: { value: 0 }, uFade: { value: 0 },
   };
   const pass = fragmentShader => new FullScreenQuad(new T.ShaderMaterial({
     vertexShader: fullscreen, fragmentShader, uniforms: u, depthTest: false, depthWrite: false,
   }));
   const bright = pass(highlights), grade = pass(composite);
-  const left = new T.Vector3(), right = new T.Vector3();
   const draw = () => {
     if (atelier.root.visible) plate.prepare(image.width, image.height);
+    if (runway.root.visible) runway.live.mirror?.render();
     renderer.setRenderTarget(image);
     renderer.render(scene, camera);
-    if (runway.root.visible) {
-      const z = runway.root.position.z + runway.live.z;
-      left.set(-1, runway.live.height, z).project(camera);
-      right.set(1, runway.live.height, z).project(camera);
-      const slope = (right.y - left.y) / (right.x - left.x || 1);
-      u.footLine.value.set(slope, (left.y + 1 - slope * (left.x + 1)) * .5);
-    }
     // Both triangles overwrite every colour sample, with depth disabled.
     const clear = renderer.autoClear;
     renderer.autoClear = false;

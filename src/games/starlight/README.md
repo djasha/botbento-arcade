@@ -63,7 +63,7 @@ The simulation uses only `+ - * /` and `Math.sqrt` on game values, so two device
 
 The Wave 0 shell supplies a zero-based local slot for camera, feedback and HUD only. Both peers evaluate the same P1/P2 order and share a seed and difficulty. Style-Off reports winner 0 or 1, or null for a draw. `stageId` takes precedence over `stage`. Accent and rumble follow the local seat. Quality controls the HDR pass and effects density. Reduced motion disables camera sweeps, flashes and particles.
 
-Rendering samples the previous and current simulation ticks using the shell’s fractional `alpha`. The stationary atelier is drawn once with overscan and depth for occlusion. The stylists, models, handoffs and workstations stay live. High quality uses an approximate screen-space reflection of visible runway subjects. Both scenes within a venue and the wardrobe are warmed at game creation.
+Rendering samples the previous and current simulation ticks using the shell’s fractional `alpha`. The stationary atelier is drawn once with overscan and depth for occlusion. The stylists, models, handoffs and workstations stay live. High quality reflects the show in the polished deck from a second camera every other frame. Performance mode keeps the grazing highlights and contact shadows. The catwalk is dry, so it needs no water caustics. Both scenes within a venue and the wardrobe are warmed at game creation.
 
 Without the baked files, as in Node or the single-file offline edition, the game draws generated stand-ins and plays the same.
 
