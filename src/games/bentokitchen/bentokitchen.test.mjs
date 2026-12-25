@@ -14,7 +14,8 @@ import { createSequencer, scores } from "./music.js";
 import { samples } from "./synth.js";
 import { DAY, GROW, base, isFresh, layout, steps, zone } from "./bistro.js";
 import { BEDS, SYMBOLS, campaign, crops, dailies, dailyOf, decode, dishes, encode, feverRate, herbs, look, machineIds, machines, nextRecipe, offer, perks, shelves, signal, visiting, wings } from "./campaign.js";
-import { describe as say, recipeCards } from "./book.js";
+import { PAD } from "../../gamepad.js";
+import { describe as say, recipeCards, recipeScroll } from "./book.js";
 import { GATE, islets, tide } from "./islets.js";
 import { KEY, createSave } from "./save.js";
 import { createKeys } from "./keys.js";
@@ -515,7 +516,7 @@ test("reduced motion and low quality keep drawing the same shift", () => {
 
 test("the control guide names every key and button the arcade maps", () => {
   const text = meta.controls.map((c) => c.keys + " " + c.label).join("\n");
-  for (const key of ["WASD", "Arrows", "Left stick", "Space / F / J / N", "Shift / G / K / M", "A / X / RB / RT", "B / Y / LB / LT", "P1: WASD + F/G", "P2: arrows + N/M", "P / Esc", "Start", "Bistro panel", "In the garden: plant, water and pick"])
+  for (const key of ["WASD", "Arrows", "Left stick", "Space / F / J / N", "Shift / G / K / M", "A / X / RB / RT", "B / LB / LT", "View / Select / Y", "P1: WASD + F/G", "P2: arrows + N/M", "P / Esc", "Start", "Bistro panel", "In the garden: plant, water and pick"])
     assert.ok(text.includes(key), key);
   assert.equal(meta.coop.triggers, "buttons");
 });
@@ -2367,4 +2368,56 @@ test("the harbor islets, gate, buoys and sail are one draw, and only the floatin
   });
   assert.ok(sizes[2] < sizes[0], "low quality leaves out the far shore");
   assert.ok(Math.max(...sizes) < 30000, "triangles: " + sizes);
+});
+
+test("recipe pages use held directions even after the pause menu took the edge", () => {
+  assert.equal(recipeScroll(PAD.DOWN), 1);
+  assert.equal(recipeScroll(PAD.RIGHT), 1);
+  assert.equal(recipeScroll(PAD.LEFT), -1);
+  assert.equal(recipeScroll(PAD.UP), -1);
+  assert.equal(recipeScroll(PAD.UP | PAD.DOWN), 0);
+  assert.equal(recipeScroll(PAD.A | PAD.Y), 0);
+});
+
+test("each controller can start a day, hold a shop direction, buy and return with B", () => {
+  for (const slot of [0, 1]) {
+    const { game } = open({ stageId: "cozy", coopMode: "local2p", campaign: { coins: 2500 } });
+    const step = (input = {}) => {
+      const pair = [{}, {}];
+      pair[slot] = game.mapInput({ x: 0, y: 0, ...input }, "gamepad", slot);
+      game.update(1 / 60, ...pair);
+    };
+    const press = { action: true, pressed: true }, back = { alt: true, altPressed: true };
+    step(press);
+    for (let i = 0; i < 25; i++) step();
+    assert.equal(game.inspect().phase, "play");
+    assert.equal(game.mapInput({ x: .35, y: .22 }, "gamepad", slot).x, .35);
+    step({ ...press, ...back });
+    for (let i = 0; i < 45; i++) step();
+    for (let i = 0; i < 3; i++) {
+      for (let n = 0; n < 8; n++) step({ x: .12, y: .41 });
+      step();
+    }
+    const { cursors } = game.inspect().shop;
+    assert.equal(cursors[slot].row, 1);
+    assert.equal(cursors[1 - slot].row, 4);
+    for (let i = 0; i < 4; i++) { step({ x: -1 }); step(); }
+    step(press);
+    assert.deepEqual(game.inspect().camp.machines, ["cooker"]);
+    step(back);
+    assert.equal(game.inspect().phase, "play");
+    game.dispose();
+  }
+});
+
+test("a Story controller close replays as Prep then Pick, even from Reset", () => {
+  const { game } = open({ stageId: "story", coopMode: "local2p" });
+  const step = (input = {}) => game.update(1 / 60, {}, game.mapInput({ x: 0, y: 0, ...input }, "gamepad", 1));
+  for (let i = 0; i < DAY + 25; i++) step(i === 20 ? { action: true, pressed: true } : {});
+  step({ x: -1 });
+  step({ altPressed: true, alt: true });
+  for (let i = 0; i < 45; i++) step();
+  assert.equal(game.inspect().phase, "card");
+  assert.equal(game.inspect().camp.day, 2);
+  game.dispose();
 });

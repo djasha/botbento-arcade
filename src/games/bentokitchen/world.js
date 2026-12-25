@@ -281,14 +281,15 @@ function kitchen(g, p, level, stations, animated, grand, detail, sun) {
   if (level === 1) {
     box(g, navy, 0, 0.035, 0, 0.823, 0.082, 4.82);
     for (let j = -11; j <= 11; j++) box(g, 0x748a99, 0, 0.087, j * 0.21, 0.807, 0.037, 0.128);
-    const bridge = group(p),
-      belt = group(p);
+    const track = group(p), bridge = group(track), belt = group(track);
     box(bridge, gold, 0, 0.132, 0, 1.228, 0.118, 1.473, 0.077);
     for (let j = -2; j <= 2; j++) box(bridge, wood, 0, 0.203, j * 0.282, 1.204, 0.051, 0.241);
     box(belt, teal, 0, 0.45, 0, 0.794, 0.62, 0.778, 0.09);
     box(belt, gold, 0, 0.76, 0, 0.884, 0.093, 0.869, 0.052);
     fuse(bridge);
     fuse(belt);
+    const conveyor = batchRig(track, () => true, rigid(new T.MeshStandardMaterial({ vertexColors: true })));
+    conveyor.castShadow = conveyor.receiveShadow = true;
     animated.push((t, state, z) => {
       bridge.position.z = z;
       belt.position.z = -z;
@@ -521,7 +522,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   // How far the lantern festival has turned the light, from 0 to 1.
   const mood = { glow: 0 };
   scene.background = new T.Color(night ? 0x2e234a : dusk ? 0xffc39a : level === 1 ? 0x99d08c : 0x78dfec);
-  scene.fog = new T.Fog(scene.background, 32, 70);
+  const mist = new T.Fog(scene.background, 32, 70);
+  scene.fog = mist;
   if (art()) {
     scene.environment = art().sky;
     scene.environmentIntensity = night ? 0.183 : 0.257;
@@ -655,7 +657,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       petals.instanceMatrix.needsUpdate = true;
     });
   }
-  const chefs = players.map((p) => chef(root, p.accent, p.id, stars));
+  const cooks = group(root);
+  const chefs = players.map((p) => chef(cooks, p.accent, p.id, stars));
   if (paper.length) {
     root.add(shades);
     lamps.push(batchRig(shades, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true }))));
@@ -673,13 +676,14 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     halos.setColorAt(i, new T.Color(0xff7b23).multiplyScalar(glows[i].opacity));
   root.add(halos);
   const depth = low ? null : rigid(new T.MeshDepthMaterial());
-  for (const rig of chefs) {
-    // Tools, trims and accessories share the skin. Hidden ones have no size.
-    const skin = batchRig(rig.root, () => true, rigid(new T.MeshStandardMaterial({ vertexColors: true })));
-    rimLight(skin.material, { sun, tint: 0xffc882, strength: .56, power: 2.7, shadowed: false });
-    skin.castShadow = skin.receiveShadow = !low;
-    if (depth) skin.customDepthMaterial = depth;
-  }
+  // Both chefs keep independent pivots but share one colour and one shadow draw.
+  const skin = batchRig(cooks, () => true, rigid(new T.MeshStandardMaterial({ vertexColors: true })));
+  // Keep the lead chef as the animated mesh anchor. Attached skinning maps
+  // both sets of world-space joints back into that moving frame.
+  chefs[0].root.add(skin);
+  rimLight(skin.material, { sun, tint: 0xffc882, strength: .56, power: 2.7, shadowed: false });
+  skin.castShadow = skin.receiveShadow = !low;
+  if (depth) skin.customDepthMaterial = depth;
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(1.76, 1.76).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: wine, map: falloff, transparent: true, opacity: 0.74, depthWrite: false }),
@@ -882,7 +886,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     const apart = you < 0 && cpu < 0 && !idle ? Math.abs(views[0].x - views[1].x) + 6.2 : 0;
     const fit = Math.max(12.8 * camera.aspect, apart, 14.68);
     span += (fit - span) * (ease === 1 || !span ? 1 : 1 - Math.exp(-dt * 3.4));
-    const wide = Math.min(shot.w, span);
+    const wide = lens.phone ? shot.w : Math.min(shot.w, span);
     const slack = (shot.w - wide) / 2;
     const lead = you >= 0 ? views[you].x : cpu === 1 ? views[0].x : cpu === 0 ? views[1].x : (views[0].x + views[1].x) / 2;
     const goal = slack > 0.05 ? Math.max(-slack, Math.min(slack, (idle ? 0 : lead) - shot.x)) : 0;
@@ -1042,10 +1046,19 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     // where it was on screen.
     const wide = kit ? frameShot(elapsed, idle, cpu) : 14.68,
       cx = shot.x + shot.pan;
-    const across = (idle ? Math.max(15.47, wide * 0.94) : wide) / camera.aspect;
-    const height = idle ? Math.max(9.75, across) : Math.max(13.16 * (1 + 1.15 * lens.lift), across);
+    const phone = !idle && lens.phone;
+    const extra = phone ? Math.max(0, wide - 14.68) : 0;
+    const across = (idle ? Math.max(15.47, wide * 0.94) : wide + .18 * extra) / camera.aspect;
+    // On phones keep both wings and the dining stools in frame. Fit the
+    // kitchen between the tickets and the controls, even with a 2P rail.
+    const height = idle ? Math.max(9.75, across) : Math.max(13.16 * (1 + 1.15 * lens.lift), across, phone ? 16 + .24 * extra : 0);
     const distance = height / (2 * Math.tan(0.266));
-    const aim = idle ? 1.59 : 2.56 + ((height - Math.max(13.16, across)) * 0.41) / Math.cos(tilt);
+    // Keep the same haze behind the stall when a narrow viewport or
+    // an extra wing forces the camera farther out.
+    const retreat = Math.max(0, distance - 26);
+    mist.near = 32 + retreat;
+    mist.far = 70 + retreat;
+    const aim = idle ? 1.59 : phone ? (camera.aspect < 1 ? -1.2 : 1.6 - .16 * extra) : 2.56 + ((height - Math.max(13.16, across)) * 0.41) / Math.cos(tilt);
     camera.fov = (0.532 * 180) / Math.PI;
     camera.position.set(
       cx + Math.sin(orbit) * distance * Math.cos(tilt),

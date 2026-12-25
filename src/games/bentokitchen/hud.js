@@ -255,7 +255,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
   // The drawing buffer may resize adaptively while the CSS layout stays put.
   const observer = new ResizeObserver(() => (pending = true));
   observer.observe(view);
-  if (shell) for (const el of view.parentElement.querySelectorAll("#progress, #audio, .hudtop")) observer.observe(el);
+  if (shell) for (const el of view.parentElement.querySelectorAll("#progress, #audio, .hudtop, #stats")) observer.observe(el);
   let pill;
   function measure() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -267,7 +267,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       pill = view.parentElement.querySelector(".bk-play");
       if (pill) observer.observe(pill);
     }
-    const under = shell ? Math.max(below("#progress"), below("#audio"), below(".bk-play")) || 75 : 0,
+    const under = shell ? Math.max(below("#progress"), below("#stats"), below("#audio"), below(".bk-play")) || 75 : 0,
       moved = Math.abs(under - bar) > 0.5;
     if (moved) bar = under;
     css = view.clientWidth;
@@ -278,8 +278,10 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     h = cssHeight / scale;
     ratio = dpr * scale;
     const ticketTop = shell ? Math.max(bar / scale, 65) : 17;
-    lens.tickets = (ticketTop + TICKET + 7) / h;
+    lens.sideTickets = shell && cssHeight <= 480 && css >= 760;
+    lens.tickets = (ticketTop + (lens.sideTickets ? 0 : TICKET + 7)) / h;
     lens.lift = Math.max(lens.lift, lens.tickets - 0.218);
+    lens.phone = shell && (css <= 560 || cssHeight <= 480);
     const width = Math.round(w * ratio),
       height = Math.round(h * ratio);
     if (layers[0].width === width && layers[0].height === height) return moved;
@@ -344,27 +346,29 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       top = shell ? Math.max(bar * w / css, 65) : 17;
     const width = Math.min(312, (w - 38) / 2),
       event = dailies[state.daily];
-    if (dirty || !shell || small) {
+    // Split the ticket pair around the customer walkway on short phones.
+    const split = lens.sideTickets, inset = 28;
+    if (dirty || !shell || small || split) {
       ctx.clearRect(0, 0, w, h);
       occupied = 0;
       // Keep score bursts and chef tags below the customer walkway too.
       const walkway = project(0, 1.05, -3.04).y;
       reserve(w / 2, 0, w / 2, Math.max(top + TICKET + 6, walkway));
-      if (small) reserve(w / 2, top + TICKET + (event ? 54 : 37), event ? 114 : 80, event ? 56 : 39);
+      if (small) reserve(w / 2, top + TICKET + 40, event ? 200 : 80, 40);
       labels(cpu, top, small);
       fixed = occupied;
     } else {
       ctx.clearRect(0, 0, w, top + TICKET + 6);
     }
-    ticket(state.orders[0], 0, w / 2 - width - 5, top, width);
-    ticket(state.orders[1], 1, w / 2 + 5, top, width);
+    ticket(state.orders[0], 0, split ? inset : w / 2 - width - 5, top, width);
+    ticket(state.orders[1], 1, split ? w - inset - width : w / 2 + 5, top, width);
     const f = state.fever,
       stars = grand && !cozy ? state.today.coins : state.score;
     const goals = state.goals;
     const next = cozy ? "★ in " + (6 - (state.today.served % 6)) + " dishes" : state.stars < 3 ? "Next ★ " + (goals[state.stars] - stars).toLocaleString("en-US") : "All stars!";
     const bonus = f ? (state.level === 2 ? "Festival Rush" : "Fever") + (grand ? " ×" + feverRate(state) : " ×2") : state.combo % 3 ? 3 - (state.combo % 3) + " more to fever" : state.combo ? state.combo + " combo!" : next;
-    const cx = small ? w / 2 : w / 2 + width + 91,
-      cy = small ? top + TICKET + 34 : top + 32;
+    const cx = split ? w - inset - width / 2 : small ? w / 2 + (event ? 118 : 0) : w / 2 + width + 91,
+      cy = split || small ? top + TICKET + 40 : top + 32;
     rect(cx - 78, cy - 28, 156, TICKET - 4, 16, "#1d172acc");
     rect(cx - 78, cy - 32, 156, TICKET, 16, f ? yellow : "#312643");
     text(bonus, cx, cy - 14, 14, f ? ink : paper, "center", 142);
@@ -375,7 +379,8 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     } else for (let i = 0; i < 3; i++) icon(ctx, "star", cx + (i - 1) * 28, cy + 9, 26, stars >= goals[i] ? 1 : 0.24);
     rect(cx - 62, cy + 27, 124, 5, 3, f ? "#d29424" : "#5b4a72");
     rect(cx - 62, cy + 27, 124 * (f ? f / state.feverLimit : state.chain / state.chainLimit), 5, 3, f ? coral : mint);
-    if (event) occasion(event, small ? w / 2 : w / 2 - width - 94, small ? cy + 53 : top + (shell ? 32 : 98), small);
+    if (event && split) occasion(event, inset + width / 2, cy, false);
+    else if (event) occasion(event, small ? w / 2 - 84 : w / 2 - width - 94, small ? cy : top + (shell ? 32 : 98), small);
     // The arcade already shows the score.
     if (!small && !shell) {
       const left = w / 2 - width - 94;

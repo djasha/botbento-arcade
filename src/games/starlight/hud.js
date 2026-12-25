@@ -59,7 +59,42 @@ const CSS = `.slr{position:absolute;inset:0;pointer-events:none;z-index:1;font:6
 @media (max-aspect-ratio:3/4){.slr .say{top:19%;width:96%}.slr .judges{bottom:calc(12px + var(--lift,0px))}}
 .slr :is(.brief,.show):not([hidden])~.say{top:max(31%,calc(var(--drop,58px) + 144px))}
 @media (max-height:520px){.slr{--drop:4px}.slr .look{width:190px;padding:6px 9px}.slr .slots span{font-size:16px}.slr .lane{height:38px}.slr .lane+.lane{margin-top:4px}.slr .ring{width:32px;height:32px;top:3px;margin-left:-16px}.slr .cue{width:28px;height:28px;margin-left:-14px;top:5px;font-size:16px}.slr .judges section{padding:8px 12px}}
-@media (pointer:coarse){.slr{--lift:min(24vh,190px)}}@media (pointer:coarse) and (max-height:520px){.slr{--lift:0px}.slr .lane{--note:112px}.slr .lane p i{display:none}.slr .look{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + var(--drop,58px))}.slr .track{width:min(520px,58vw)}.slr .judges{width:min(620px,66vw)}}.slr.reduce *{animation:none!important;transition:none!important}.slr.reduce .say.go{opacity:1}`;
+/* The stage ends above the 2P rail. Measurements use that same origin. */
+.slr :is(.brief,.hype){top:var(--bar,70px)}
+.slr .track,.slr .look,.stage:has(.coop-rail) .slr .judges{bottom:var(--floor,16px)}
+.slr .cover header{bottom:var(--floor,16px)}
+@media (max-width:560px) and (orientation:portrait){
+  .stage:has(.coop-rail) .slr .duo,.slr .duo{transform:none!important;left:50%;top:calc(var(--bar,70px) + 74px);margin-top:0}
+  .slr .look{width:calc(50% - 18px)}
+  .slr .look header b{font-size:14px}
+  .slr .judges dl{gap:4px}
+  .slr .judges dd{font-size:12px}
+  .slr .judges section{padding:8px;min-width:0}
+  .slr .judges h3{flex-wrap:wrap}
+  .slr .track{padding:7px}
+  .slr .lane{--note:90px}
+  .slr .lane p{gap:2px}
+  .slr .lane p b{font-size:13px}
+  .slr :is(.brief,.show):not([hidden])~.say{top:calc(var(--bar,70px) + 158px)}
+}
+@media (max-height:520px){
+  .slr .look{bottom:auto;top:var(--bar,70px);width:min(190px,23vw);font-size:12px}
+  .slr .look header b{font-size:14px}
+  .slr .look .bar{margin:4px 0}
+  .slr .brief{padding:4px 10px;gap:10px}
+  .slr .brief strong{font-size:15px}
+  .slr .clock{width:42px;height:42px}.slr .clock b{width:34px;height:34px}
+  .slr .duo{transform:none!important;left:50%;top:auto;bottom:8px;margin-bottom:0}
+  .slr .lane{--note:100px;font-size:12px}.slr .lane p{padding:0 6px}.slr .lane p i{display:none}
+  .slr .ring{left:45px}
+  .slr .track,.slr .judges,.slr .cover header{width:var(--gap,52vw);left:var(--center,50%);bottom:8px;transform:translateX(-50%)}
+  .slr .track{padding:5px 7px}
+  .slr .judges{gap:5px;font-size:12px}.slr .judges section{min-width:0;padding:6px}
+  .slr .judges h3,.slr .judges h3 span{font-size:14px}.slr .judges dd{font-size:14px}
+  .slr .tip{padding:4px 6px;font-size:12px}
+  .slr .say b{font-size:28px}
+}
+.slr.reduce *{animation:none!important;transition:none!important}.slr.reduce .say.go{opacity:1}`;
 
 // Reuse transform values for the moving cues and prompts on Typed OM browsers.
 function mover(node) {
@@ -70,6 +105,18 @@ function mover(node) {
   return (x, y = 0) => {
     move.x.value = x; move.y.value = y;
     node.attributeStyleMap.set("transform", transform);
+  };
+}
+
+export function runwayBounds(stage, bar, stick, pedals) {
+  const left = stick?.width ? stick.right - stage.left + 10 : 10;
+  const right = pedals?.width ? pedals.left - stage.left - 10 : stage.width - 10;
+  const bottom = Math.min(stick?.height ? stick.top : Infinity, pedals?.height ? pedals.top : Infinity);
+  return {
+    bar: Math.max(8, bar - stage.top + 8),
+    floor: Math.max(16, stage.bottom - bottom + 10),
+    gap: Math.max(0, Math.min(620, right - left)),
+    center: (left + right) / 2,
   };
 }
 
@@ -106,11 +153,14 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     }
   }
   refreshPads();
-  let lastMode, lastPhase;
+  let lastMode, lastPhase, bounds;
   const remeasure = () => {
     drop = ""; track = {};
     for (const cache of lastPrompt) cache.width = 0;
   };
+  const observer = new ResizeObserver(remeasure);
+  observer.observe(parent);
+  for (const node of parent.querySelectorAll("#stats,#pad,#stick,.pedals,.hudtop")) observer.observe(node);
   window.addEventListener("resize", remeasure);
   window.addEventListener("gamepadconnected", refreshPads);
   window.addEventListener("gamepaddisconnected", refreshPads);
@@ -138,10 +188,17 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
         lastMode = mode;
         lastPhase = s.phase;
         dropAt = performance.now();
-        const top = parent.getBoundingClientRect().top;
-        const edge = selector => parent.querySelector(selector)?.getBoundingClientRect().bottom ?? top;
-        const v = Math.max(2, Math.max(edge(".hudtop,.scorebar"), edge("#progress"), edge("#audio")) - top - 4) + "px";
-        if (v !== drop) el.style.setProperty("--drop", drop = v);
+        const stage = parent.getBoundingClientRect();
+        const box = selector => parent.querySelector(selector)?.getBoundingClientRect();
+        const edge = selector => box(selector)?.bottom ?? stage.top;
+        const bottom = Math.max(edge(".hudtop,.scorebar"), edge("#stats"), edge("#progress"), edge("#audio"));
+        bounds = runwayBounds(stage, bottom, box("#stick"), box(".pedals"));
+        const next = Object.values(bounds).join();
+        if (next !== drop) {
+          drop = next;
+          track = {};
+          for (const [name, value] of Object.entries(bounds)) el.style.setProperty("--" + name, value + "px");
+        }
       }
       const cover = show && shot >= 0 && shot < 97;
       if (cover !== coverVisible) {
@@ -194,7 +251,19 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
         set(tip, "hidden", !text); if (!text) continue;
         if (tipText[i] !== text) cache.width = 0;
         if (text === "sew") { if (tipText[i] !== "sew") tip.innerHTML = `<div class="gauge"><u style="left:${s.gold[0] * 100}%;width:${(s.gold[1] - s.gold[0]) * 100}%"></u><i></i></div>Let go on gold`; tip.querySelector("i").style.left = `calc(${Math.min(100, p.sew)}% - 2px)`; } else if (tipText[i] !== text) tip.innerHTML = text; tipText[i] = text;
-        const [x, y] = project(i), w = cache.width ||= tip.offsetWidth; let left = Math.max(6, Math.min(parent.clientWidth - w - 6, x - w / 2)), top = Math.max(60, y - 30); if (overlap && Math.abs(top - near[1]) < 34 && left < near[0] + near[2] + 6 && left + w + 6 > near[0]) top = near[1] > 100 ? near[1] - 36 : near[1] + 36; overlap = true; near[0] = left; near[1] = top; near[2] = w; moveTips[i](left, top);
+        const [x, y] = project(i), w = cache.width ||= tip.offsetWidth;
+        const short = parent.clientHeight <= 520;
+        // In landscape a stylist at a side rack can stand directly above
+        // a thumb. Keep even the wider sewing gauge between the controls.
+        const inset = short ? bounds.center - bounds.gap / 2 : 6;
+        const limit = short ? inset + bounds.gap : parent.clientWidth - 6;
+        const left = Math.max(inset, Math.min(limit - w, x - w / 2));
+        const low = bounds.bar + (short ? 68 : 4);
+        const high = parent.clientHeight - (short ? 90 : bounds.floor + 38);
+        let top = Math.max(low, Math.min(high, y - 30));
+        if (overlap && Math.abs(top - near[1]) < 36 && left < near[0] + near[2] + 6 && left + w + 6 > near[0])
+          top = near[1] - 38 >= low ? near[1] - 38 : near[1] + 38;
+        overlap = true; near[0] = left; near[1] = top; near[2] = w; moveTips[i](left, top);
       }
       if (back && !versus) {
         // Camera follow is subpixel most frames. Keep the badge on the
@@ -245,6 +314,7 @@ export function createHud(canvas, { names, accents, coopMode, versus, localSlot,
     },
     reset() { coverVisible = false; frame.hidden = shutter.hidden = true; round = -1; themeKey = ""; judged = null; previous[0].theme = previous[1].theme = null; lastPrompt[0].dirty = lastPrompt[1].dirty = true; tipText.fill(""); n.say.classList.remove("go"); },
     dispose() {
+      observer.disconnect();
       window.removeEventListener("resize", remeasure);
       window.removeEventListener("gamepadconnected", refreshPads);
       window.removeEventListener("gamepaddisconnected", refreshPads);

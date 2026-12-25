@@ -1,6 +1,7 @@
 // The Lookbook: a small badge on the ready and results screens that opens the stylist's
 // collection. It is an ordinary button and a native modal dialog, so mouse, touch, Tab,
 // Escape and the Arcade's controller menu all work without anything special here.
+import { PAD, watchPads } from "../../gamepad.js";
 import { icon } from "./hud.js";
 import { SIGNATURES } from "./wardrobe.js";
 
@@ -17,6 +18,7 @@ const CSS = `.slb-badge{display:none;position:absolute;z-index:5;top:calc(var(--
 .slb-badge svg,.slb svg{width:1em;height:1em;fill:currentColor;display:block}
 .slb{width:min(700px,calc(100vw - 24px));max-width:none;max-height:min(720px,calc(100dvh - 24px));margin:auto;padding:0;border:1px solid #f3c97766;border-radius:20px;background:#1a1022;color:#fff8f0;font:500 15px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:0 24px 80px #000a}
 .slb::backdrop{background:#0b0612b8}.slb *{box-sizing:border-box}
+.game dialog.slb,dialog.slb{scroll-padding:100px 0 12px}
 .slb header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 16px 12px 24px;background:#1a1022}
 .slb h2{margin:0;font:600 30px/1.1 Georgia,"Times New Roman",serif;color:#ffe7b0}.slb h3{margin:20px 0 10px;font:600 18px/1.2 Georgia,"Times New Roman",serif;color:#ffe7b0}
 .slb .total{margin:3px 0 0;color:#e6d3e2;font-variant-numeric:tabular-nums}
@@ -32,7 +34,7 @@ const CSS = `.slb-badge{display:none;position:absolute;z-index:5;top:calc(var(--
 .slb .fresh b:after{content:"New";display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;background:#ffe7b0;color:#33163a;font-size:12px;vertical-align:1px}
 .slb .note{margin:14px 0 0;font-size:14px;color:#f6d9a4}
 @media (max-width:560px){.slb header{padding:14px 12px 10px 18px}.slb main{padding:0 18px 20px}.slb .venues{grid-template-columns:1fr;gap:6px}.slb .venues li{display:flex;justify-content:space-between;align-items:center;padding:10px 14px}.slb .venues b{margin:0}.slb .items li{grid-template-columns:40px 1fr auto;gap:4px 10px}.slb .art{width:40px;height:40px;font-size:23px}.slb .need,.slb [role=switch]{min-width:82px}}
-@media (max-height:520px){.slb-badge{top:calc(var(--top,9px) + 46px);min-height:44px}}
+@media (max-height:520px){.slb-badge{top:calc(var(--top,9px) + 52px);min-height:44px}}
 /* A short phone has no room under the toolbar, so the badge becomes a star beside the seats. */
 @media (max-width:560px) and (min-height:521px) and (max-height:760px){.slb-badge{top:auto;bottom:var(--bottom,14px);width:46px;padding:6px}.slb-badge span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}`;
 
@@ -62,16 +64,25 @@ export function createLookbook(host, { collection, venue, stages, change = () =>
         const got = collection.unlocked(s.id), on = collection.worn() & 1 << SIGNATURES.indexOf(s);
         return `<li class="${got ? "got" : ""}${fresh.includes(s.id) ? " fresh" : ""}"><span class="art" aria-hidden="true">${ART[s.id]}</span><div><b>${s.name}</b><p>${s.line}</p></div>${got
           ? `<button type="button" role="switch" data-id="${s.id}" aria-checked="${!!on}" aria-label="Wear ${s.name}">${on ? "Wearing" : "Wear"}</button>`
-          : `<div class="need">${stars} of ${s.stars} stars<u style="--p:${stars / s.stars * 100}%"></u></div>`}</li>`;
+          : `<div class="need" tabindex="0">${stars} of ${s.stars} stars<u style="--p:${stars / s.stars * 100}%"></u></div>`}</li>`;
       }).join("")}</ul>${collection.saved ? "" : '<p class="note">This browser is not saving your collection. It lasts until you leave this page.</p>'}</main>`;
   }
-  badge.onclick = () => { paint(); dialog.showModal(); };
+  badge.onclick = () => { paint(); dialog.showModal(); dialog.scrollTop = 0; };
+  // A and B, focus and repeat belong to the shell's native dialog menu.
+  // Y gives either controller a direct path from the launch/results screen.
+  const stop = watchPads(e => {
+    if (!["ready", "ended"].includes(host.dataset.mode) || doc.querySelector("dialog[open]:not(.slb)")) return;
+    if (e.take(PAD.Y)) dialog.open ? dialog.close() : badge.click();
+  });
   dialog.onclick = (e) => {
     if (e.target === dialog || e.target.closest(".shut")) return dialog.close();
     const id = e.target.closest("[data-id]")?.dataset.id;
     if (!id) return;
-    collection.toggle(id); paint(); change();
-    dialog.querySelector(`[data-id="${id}"]`)?.focus({ focusVisible: true });
+    const on = collection.toggle(id);
+    const button = e.target.closest("[data-id]");
+    button.setAttribute("aria-checked", String(on));
+    button.textContent = on ? "Wearing" : "Wear";
+    change();
   };
   // The Arcade starts a run on Space or Enter and pauses on Escape. Keys pressed here stay here.
   dialog.onkeydown = badge.onkeydown = (e) => { if (e.currentTarget === dialog || ["Enter", "Space"].includes(e.code)) e.stopPropagation(); };
@@ -85,6 +96,6 @@ export function createLookbook(host, { collection, venue, stages, change = () =>
   paintBadge();
   return {
     update(award) { fresh = award.unlocked; gained = award.stars; paintBadge(); if (dialog.open) paint(); },
-    dispose() { watch.disconnect(); if (dialog.open) dialog.close(); badge.remove(); dialog.remove(); style.remove(); },
+    dispose() { stop(); watch.disconnect(); if (dialog.open) dialog.close(); badge.remove(); dialog.remove(); style.remove(); },
   };
 }

@@ -44,7 +44,7 @@ export function describe(card) {
 }
 
 export const css = `
-.bk .bk-recipes{flex:none;white-space:nowrap;height:36px;padding:0 9px 0 7px!important;border-radius:18px;background:#312643eb!important;color:#fff7df!important;font-size:13px!important;font-weight:720!important;display:flex;align-items:center;gap:6px;box-shadow:0 3px 0 #1d172a}
+.bk .bk-recipes{flex:none;white-space:nowrap;height:44px;padding:0 9px 0 7px!important;border-radius:18px;background:#312643eb!important;color:#fff7df!important;font-size:13px!important;font-weight:720!important;display:flex;align-items:center;gap:6px;box-shadow:0 3px 0 #1d172a}
 .bk .bk-recipes[aria-expanded=true]{background:#ffca4d!important;color:#272035!important;box-shadow:0 3px 0 #b98419}
 .bk:has(.bk-cards[data-modal]:not([hidden])){z-index:6}
 .bk .bk-cards{position:absolute;pointer-events:auto;box-sizing:border-box}
@@ -82,7 +82,7 @@ export const css = `
 .bk .bk-cards[data-tucked] .bk-pages{padding:9px 9px 7px;gap:6px;border-radius:20px;background:#fff7dff5;max-height:min(420px,56vh)}
 .bk .bk-cards[data-tucked] :is(.bk-title p,.bk-flag){display:none}
 .bk .bk-cards[data-tucked] .bk-title h2{font-size:15px;padding-left:4px}
-.bk .bk-cards[data-tucked] .bk-shut{height:32px;padding:0 11px!important;font-size:12.5px!important}
+.bk .bk-cards[data-tucked] .bk-shut{height:44px;padding:0 11px!important;font-size:12.5px!important}
 .bk .bk-cards[data-tucked] .bk-grid{grid-template-columns:1fr;gap:4px;padding:1px}
 .bk .bk-cards[data-tucked] .bk-recipe{flex-direction:row;gap:7px;padding:4px 8px 4px 5px;border-radius:13px}
 .bk .bk-cards[data-tucked] .bk-recipe>canvas{padding:2px;width:30px!important;height:30px!important}
@@ -95,14 +95,13 @@ export const css = `
 .bk .bk-pages{border-radius:22px}
 .bk .bk-grid{gap:7px}
 .bk .bk-recipe{padding:9px 6px 8px;gap:5px}
-.bk .bk-cards[data-tucked]{bottom:calc(var(--bottom) + 160px)}
+.bk .bk-cards[data-tucked]{bottom:calc(var(--pad-clearance,162px) + 114px)}
 .bk .bk-cards[data-tucked] .bk-pages{max-height:23vh}
 }
 @media(max-height:480px){
-.bk .bk-recipes{width:36px;padding:0!important;justify-content:center}.bk .bk-recipes>:is(span,kbd){display:none}
+.bk .bk-recipes{width:44px;padding:0!important;justify-content:center}.bk .bk-recipes>:is(span,kbd){display:none}
 .bk .bk-cards[data-modal]{padding:6px 8px}
 .bk .bk-pages{gap:5px;border-radius:19px}
-.bk .bk-shut{height:36px}
 .bk .bk-title p{display:none}
 .bk .bk-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .bk .bk-recipe{gap:4px;padding:6px 4px;border-radius:13px}
@@ -110,7 +109,8 @@ export const css = `
 .bk .bk-recipe>canvas{width:32px!important;height:32px!important;padding:4px}
 .bk .bk-steps{gap:2px}.bk .bk-steps span{height:23px;padding:0 2px}
 .bk .bk-tag{min-height:19px;padding:0 6px;font-size:10.5px}
-.bk .bk-cards[data-tucked] .bk-pages{max-height:58vh}
+.bk .bk-cards[data-tucked]{right:50%;transform:translateX(50%);bottom:66px}
+.bk .bk-cards[data-tucked] .bk-pages{max-height:54vh}
 }`;
 
 export function createBook({ stage, root, strip, before, el, tap, pic, state, online, live, signal }) {
@@ -253,9 +253,26 @@ export function createBook({ stage, root, strip, before, el, tap, pic, state, on
       (document.activeElement === shut ? grid : shut).focus({ preventScroll: true });
     }
   }, { signal, capture: true });
-  // While the shift is paused the arcade's own menu hears View first and resumes.
+  // The shell may consume direction edges for focus while paused. Held
+  // directions still reach us, including a quick tap on either controller.
+  let direction = 0, repeat = 0, releasing = false;
   watchPads((e) => {
-    if ((way || allowed()) && !document.querySelector("dialog[open]") && e.take(PAD.SELECT)) toggle();
+    if (!(e.held & (PAD.B | PAD.Y))) releasing = false;
+    if (!way && (!(e.edges & (PAD.SELECT | PAD.Y)) || !allowed())) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (e.take(PAD.SELECT | PAD.Y) || (way && e.take(PAD.B))) {
+      direction = 0;
+      releasing = way === "tucked";
+      toggle();
+      return;
+    }
+    if (!way) return;
+    const step = recipeScroll(e.held);
+    if (step && (step !== direction || e.now >= repeat)) {
+      grid.scrollTop += step * Math.max(48, grid.clientHeight * .72);
+      repeat = e.now + (step === direction ? 140 : 360);
+    }
+    direction = step;
   }, { signal });
   return {
     /** Shut the tucked page when the shift gives way to a card or the panel. */
@@ -270,6 +287,11 @@ export function createBook({ stage, root, strip, before, el, tap, pic, state, on
       badge.hidden = !words;
       badge.className = family ? "pad" : "";
     },
+    get reading() { return !!way || releasing; },
     close,
   };
+}
+
+export function recipeScroll(held) {
+  return Number(!!(held & (PAD.DOWN | PAD.RIGHT))) - Number(!!(held & (PAD.UP | PAD.LEFT)));
 }

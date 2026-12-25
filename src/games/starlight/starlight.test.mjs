@@ -8,7 +8,7 @@ import { inspectGlb } from "../../../scripts/pack.mjs";
 import { createCoopLockstep } from "../../coop-net.js";
 import { COLLECTION_KEY, createCollection, readCollection } from "./collection.js";
 import { garland } from "./flowers.js";
-import { matches } from "./hud.js";
+import { matches, runwayBounds } from "./hud.js";
 import { createAsset, createGame, meta, prepare } from "./index.js";
 import { CUE, FINALE_AT, LENGTH, ROUNDS, SHOW_TICKS, STATIONS, botPolicy, createSimulation, spotlight } from "./sim.js";
 import { ACCESSORIES, BASES, DYES, PIECES, SIGNATURES, SLOTS, THEMES, duoHarmony, emptyLook, scoreLook, showRating, starsFor } from "./wardrobe.js";
@@ -520,4 +520,39 @@ test("a garment rail lights up as a stylist walks to it, without touching the sh
   Object.assign(p, { x: rack.sx, z: rack.sz, fx: 0, fz: -1 }); step(20); assert.equal(p.focus, rack.id); assert.ok(levels[i].w > .85 && levels[3].w < .02); const { start, count } = glow.geometry.drawRange; assert.ok(count > 0 && count < glow.geometry.index.count, "only the rails in reach are drawn"); assert.ok(start > 0);
   const before = levels[i].w; game.update(DT, { ...IDLE, action: true, pressed: true }, IDLE); assert.equal(p.item.k, "suit"); game.render(DT, "play"); assert.ok(levels[i].w > before + .4, "taking a garment flares its rail");
   Object.assign(p, { x: 0, z: 2 }); step(60); assert.equal(glow.visible, false); game.dispose();
+});
+
+test("phone HUD clears the stats and both pad edges inside the reduced stage", () => {
+  for (const [width, height, rail] of [[390, 844, 76], [360, 780, 76], [844, 390, 46]]) {
+    const bottom = height - rail;
+    const stick = { top: bottom - 150, height: 132, width: 132, right: 146 };
+    const pedals = { top: bottom - 110, height: 52, width: 180, left: width - 194 };
+    const { bar, floor, center, gap } = runwayBounds({ width, top: 0, left: 0, bottom }, 74, stick, pedals);
+    assert.ok(bar >= 82);
+    if (height > width) assert.ok(bottom - floor < Math.min(stick.top, pedals.top));
+    else {
+      assert.ok(gap > 300);
+      assert.ok(center - gap / 2 > stick.right && center + gap / 2 < pedals.left);
+    }
+  }
+});
+
+test("a partial stick walks backstage and holds one runway pose per player", () => {
+  const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), options: { coopMode: "local2p" } });
+  const s = game.inspect();
+  while (s.phase !== "atelier") game.update(DT, IDLE, IDLE);
+  assert.deepEqual(game.mapInput({ x: .4, y: .22 }, "touch"), { x: .4, y: .22 });
+  while (s.phase !== "catwalk") game.update(DT, IDLE, IDLE);
+  const step = (x, y) => game.update(DT,
+    game.mapInput({ x, y }, "gamepad", 0), game.mapInput({ x: y, y: x }, "gamepad", 1));
+  step(.42, .26);
+  const first = s.players.map(p => p.poseAt);
+  for (let i = 0; i < 15; i++) step(.38, .4);
+  assert.deepEqual(s.players.map(p => p.poseAt), first);
+  assert.deepEqual(s.players.map(p => p.dir), [CUE.right, CUE.up]);
+  step(.08, .05);
+  assert.deepEqual(s.players.map(p => p.dir), [-1, -1]);
+  step(-.49, .1);
+  assert.deepEqual(s.players.map(p => p.dir), [CUE.left, CUE.down]);
+  game.dispose();
 });

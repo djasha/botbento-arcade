@@ -140,6 +140,23 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     }
     hud?.event(e, S); audio.event(e);
   }
+  // Walk with the shell's fractional travel backstage. On the runway one
+  // held direction means one pose, even at a partial stick deflection.
+  const poses = [0, 0];
+  function mapInput(input, device, slot = 0) {
+    if (S.phase !== "catwalk" || device === "keyboard") {
+      poses[slot] = 0;
+      return input;
+    }
+    const x = Math.abs(input.x), y = Math.abs(input.y);
+    const previous = poses[slot];
+    const horizontal = x > y + (previous === 2 ? .08 : previous === 1 ? -.08 : 0);
+    const axis = Math.max(x, y) < (previous ? .18 : .32) ? 0 : horizontal ? 1 : 2;
+    poses[slot] = axis;
+    input.x = axis === 1 ? Math.sign(input.x) : 0;
+    input.y = axis === 2 ? Math.sign(input.y) : 0;
+    return input;
+  }
   function update(dt, p1, p2) {
     if (disposed || S.ended) return;
     for (let i = 0; i < 2; i++) {
@@ -218,11 +235,13 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   // ---- cameras -------------------------------------------------------------------
   function frame(dt, mode, show, t) {
     const a = camera.aspect || 1.6, tall = clamp(1.45 / a, 1, 3.2); let hard = false, pan = 0, tilt = 0, zoom = 1;
+    const portrait = a < .8, short = a > 1.85 && (renderer?.domElement?.clientHeight ?? Infinity) <= 520;
+    const phone = portrait || short;
     if (!show) {
-      const one = coopMode === "online2p" || (coopMode === "solo" && a < .9), me = view[localSlot];
+      const one = !phone && (coopMode === "online2p" || (coopMode === "solo" && a < .9)), me = view[localSlot];
       const intro = !reducedMotion && S.phase === "intro" ? 1 - smooth(20, 135, t) : 0;
       const need = a < .9 ? (one && !reducedMotion ? 5.2 : 7.4) : one && !reducedMotion ? 6.7 : 7.7, lens = a < .9 ? 46 : 36;
-      const dist = need / Math.tan(T.MathUtils.degToRad(lens) / 2) / Math.min(a, 1.78), pitch = a < .9 ? 1.02 : .70;
+      const dist = need / Math.tan(T.MathUtils.degToRad(lens) / 2) / Math.min(a, short ? 1.17 : 1.78), pitch = a < .9 ? 1.02 : .70;
       aimFov = lens; aimLook.set(0, .55, .15);
       aimEye.set(0, .55 + Math.sin(pitch) * dist, .15 + Math.cos(pitch) * dist);
       zoom = 1 + intro * .32;
@@ -230,10 +249,24 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
         pan = one ? clamp(me.x * .038, -.17, .17) : (view[0].x + view[1].x) * .006;
         tilt = (one ? me.z * .02 : (view[0].z + view[1].z) * .005) - intro * .23;
       }
+      if (phone) {
+        pan = 0;
+        tilt = short ? -.12 : .055;
+      }
       hard = true; cut = 0;
     } else {
       const z = RUNWAY_Z + dolls[0].z, solo = coopMode === "online2p", me = dolls[localSlot], lead = solo ? me.x * .5 : 0; let id, d;
       if (mode === "ready") { id = 90; d = 7.0 * Math.max(1, tall * .72); const o = reducedMotion ? .25 : Math.sin(time * .16) * .42; aimLook.set(0, a < .8 ? 1.62 : 1.78, z); aimEye.set(Math.sin(o) * d, 1.35 + .35 * Math.sin(time * .11 + 1), z + Math.cos(o) * d); aimFov = 33; }
+      else if (phone && !S.ended) {
+        // Keep both models in shot during the solo close-ups. Leave the
+        // lower third free for both beat lanes and the touch controls.
+        id = short ? 71 : 72;
+        d = short ? 8.65 : 7.1 / a;
+        const swing = reducedMotion ? 0 : Math.sin(t * .005) * .85;
+        aimLook.set(0, 1.35, z);
+        aimEye.set(swing, 1.5, z + d);
+        aimFov = 36;
+      }
       else if (reducedMotion) { id = 75; aimLook.set(0, 1.6, z); aimEye.set(0, 1.55, z + 6.6 * Math.max(1, tall * .8)); aimFov = 37; }
       else if (S.ended) {
         // Sweep the open end of the catwalk, clear of the front row.
@@ -254,7 +287,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     }
     // Leave room for the pose track and judges' cards at the bottom.
     const k = hard ? 1 : 1 - Math.exp(-dt * (show ? 5 : 4)); eye.lerp(aimEye, k); look.lerp(aimLook, k); fov = mix(fov, aimFov, k); camera.position.copy(eye); if (dt > 0 && S.phase === "catwalk" && flash > .7 && !reducedMotion) camera.position.y += Math.sin(time * 60) * .012 * flash; camera.lookAt(look); if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; } camera.zoom = zoom;
-    if (show) tilt = mode === "play" ? .10 : 0;
+    if (show) tilt = mode === "play" ? short ? .012 : portrait ? .065 : .10 : 0;
     camera.setViewOffset(1000 * a, 1000, pan * a * 1000, tilt * 1000, 1000 * a, 1000);
   }
   const screen = [0, 0];
@@ -355,6 +388,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     hud?.update(S, project, mode, t, age - SHUTTER);
   }
   function reset() {
+    poses.fill(0);
     stopOrbit(); sim.reset(); world.reset(); audio.quiet(); hud?.reset();
     coverAt = lastShot = -Infinity; orbit = time = lastTick = flash = sewing = 0; burstAt = -9; cut = -1;
     for (let i = 0; i < 2; i++) {
@@ -386,7 +420,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   }
   reset(); render(0, "ready");
   return {
-    reset, update, render, status: sim.status, inspect: () => S,
+    reset, update, render, mapInput, status: sim.status, inspect: () => S,
     botPolicy(slot = 0) { const p = S.players[slot], b = botPolicy(S, S.skill, slot); return { ...b, pressed: b.action && !p.a, altPressed: b.alt && !p.b }; },
     dispose() { if (disposed) return; disposed = true; stopOrbit(); for (const q of actors) q.f.dispose(); lookbook?.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
   };
