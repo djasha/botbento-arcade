@@ -1,7 +1,7 @@
 import { batchRig } from "../../rig-batch.js";
 import * as T from "three";
 import { batch, group, lacquer } from "./assets.js";
-import { characters } from "./roster.js";
+import { characters, rushLock } from "./roster.js";
 
 const ink = 0x211934,
   gold = 0xffb42b,
@@ -60,7 +60,7 @@ function weapon(parent, kind, accent, live) {
 
 function head(parent, kind, glow) {
   const face = group(parent, "Head", 0, 1.47, 0.04);
-  const { add, build } = batch(face, "Mask");
+  const { add, build } = batch(face, "Mask", false, true);
   const bao = kind === "bao",
     dog = kind === "shiba",
     fox = kind === "kitsune";
@@ -121,7 +121,7 @@ export function fighter(kind, accent, batchBody = false) {
     mob = kind === "gear";
   const glow = accent ?? characters.find((c) => c.id === kind)?.accent ?? "#ff244a";
   const dark = gear[kind] ?? ink;
-  const b = batch(body, "Tunic"),
+  const b = batch(body, "Tunic", false, true),
     add = b.add;
   const arms = [],
     boots = [],
@@ -135,7 +135,7 @@ export function fighter(kind, accent, batchBody = false) {
       add("hex", gold, i * 0.589, 0.854, 0, 0.216, 0.164, 0.216, 0, 0, Math.PI / 2);
     }
     add("drum", gold, 0, 1.46, 0, 0.049, 0.26, 0.049);
-    for (const i of sides) add("hoop", gold, i * 0.13, 1.604, 0, 0.138, 0.137, 0.55);
+    for (const i of sides) add("loop", gold, i * 0.13, 1.604, 0, 0.138, 0.137, 0.55);
     for (let j = 0; j < 8; j++) {
       const t = (j * Math.PI) / 4;
       add("cube", gold, 0.58 * Math.sin(t), 0.82 + 0.58 * Math.cos(t), -0.02, 0.14, 0.186, 0.17, 0, 0, -t);
@@ -175,13 +175,13 @@ export function fighter(kind, accent, batchBody = false) {
   for (const i of sides) {
     const arm = group(body, "Gauntlet " + i, i * (mob ? 0.57 : 0.424), 0.81, 0);
     arms.push(arm);
-    const a = batch(arm, "Paw");
-    a.add("orb", dark, i * 0.065, -0.026, 0.108, 0.173, 0.166, 0.243, -0.12);
+    const a = batch(arm, "Paw", false, true);
+    a.add("puff", dark, i * 0.065, -0.026, 0.108, 0.173, 0.166, 0.243, -0.12);
     a.add("drum", gold, i * 0.113, -0.02, 0.254, 0.184, 0.12, 0.184, Math.PI / 2);
     a.add("glove", mob ? 0xb03c42 : dark, i * 0.115, 0.035, 0.417, 0.215, 0.198, 0.204);
-    a.add("orb", glow, i * 0.115, 0.084, 0.48, 0.209, 0.151, 0.172);
-    for (let k = -1; k <= 1; k++) a.add("puff", boss ? gold : cream, i * 0.115 + k * 0.083, 0.084, 0.63, 0.033, 0.043, 0.026);
-    a.add("orb", dark, i * 0.02, -0.04, 0.523, 0.096, 0.096, 0.107);
+    a.add("puff", glow, i * 0.115, 0.084, 0.48, 0.209, 0.151, 0.172);
+    for (let k = -1; k <= 1; k++) a.add("knob", boss ? gold : cream, i * 0.115 + k * 0.083, 0.084, 0.63, 0.033, 0.043, 0.026);
+    a.add("puff", dark, i * 0.02, -0.04, 0.523, 0.096, 0.096, 0.107);
     a.build();
     if (!mob && !boss && (i === 1 || kind === "kitsune")) {
       const w = weapon(arm, kind, glow, batchBody);
@@ -196,8 +196,8 @@ export function fighter(kind, accent, batchBody = false) {
     }
     const boot = group(body, "Boot " + i, i * 0.247, 0.206, 0);
     boots.push(boot);
-    const f = batch(boot, "Sandal");
-    f.add("orb", dark, 0, 0.132, 0, 0.17, 0.217, 0.169);
+    const f = batch(boot, "Sandal", false, true);
+    f.add("puff", dark, 0, 0.132, 0, 0.17, 0.217, 0.169);
     f.add("boot", dark, 0, -0.018, 0.046, 0.205, 0.159, 0.265);
     f.add("orb", gold, 0, -0.127, 0.083, 0.196, 0.042, 0.237);
     f.add("drum", glow, 0, 0.102, 0, 0.193, 0.052, 0.193);
@@ -207,7 +207,7 @@ export function fighter(kind, accent, batchBody = false) {
   if (batchBody)
     batchRig(root, () => true, lacquer()).renderOrder = -4;
   const materials = [];
-  root.traverse((n) => {
+  if (!mob) root.traverse((n) => {
     if (n.isMesh) materials.push(n.material);
   });
   const scale = boss ? 1.64 : mob ? 0.8 : kind === "mochi" ? 1.06 : 1;
@@ -387,11 +387,11 @@ export function fighter(kind, accent, batchBody = false) {
         break;
     }
     if (a.wind > 0) {
-      // The wind-up is the only warning a player gets, so it reads from across the room.
+      // Match the braced stance to the moment the floor lane stops tracking.
       const k = smooth(1 - a.wind / (a.windup || 20)),
         tremble = k * k * 0.05 * Math.sin(t * 74);
       if (a.move === "rush") {
-        goal[LEAN] = 0.42 * k;
+        goal[LEAN] = (a.wind <= rushLock ? 0.67 : 0.42) * k;
         goal[LEFT] = goal[RIGHT] = 1.05 * k;
         goal[PUSH] = -0.3 * k;
         goal[STEP] = 0.24 + 0.16 * Math.sin(t * 38) * k;
@@ -423,7 +423,41 @@ export function fighter(kind, accent, batchBody = false) {
       goal[LEAN] = 0.3;
       goal[TURN] = -0.3;
     }
-    if (a.hp <= 0) {
+    if (a.victory) {
+      // The curtain call takes over even for a partner who fell in the last wave.
+      goal.fill(0);
+      spinX = spinY = spinZ = stretch = 0;
+      armed = kind === "bao" || kind === "kitsune";
+      goal[NOD] = -0.12 + 0.05 * breath;
+      goal[STEP] = 0.14;
+      if (kind === "bao") {
+        goal[LEFT] = -1.2;
+        goal[RIGHT] = -0.72;
+        goal[SPREAD] = 0.72;
+        goal[TURN] = -0.18;
+        twirl = t * 9;
+      } else if (kind === "shiba") {
+        goal[LIFT] = 0.46 + 0.13 * breath;
+        goal[TUCK] = 0.18;
+        goal[LEFT] = 0.31;
+        goal[RIGHT] = -1.44;
+        goal[SPREAD] = 0.7;
+        goal[TILT] = -0.18;
+      } else if (kind === "kitsune") {
+        goal[SPREAD] = 0.87;
+        goal[LEFT] = -0.58 - 0.64 * breath;
+        goal[RIGHT] = -0.58 + 0.64 * breath;
+        goal[ROLL] = 0.12 * breath;
+      } else {
+        const phase = (t * 1.55) % 1;
+        const hop = 4 * phase * (1 - phase);
+        goal[LIFT] = hop * 0.64;
+        goal[LEFT] = goal[RIGHT] = -1.25 * hop;
+        goal[SPREAD] = 0.95;
+        goal[LEAN] = -0.23 * hop;
+        stretch = 0.3 * hop - 0.19;
+      }
+    } else if (a.hp <= 0) {
       // Down but reaching up, higher as the high-five charges.
       const k = (a.revive || 0) / 60;
       goal.fill(0);
@@ -485,18 +519,19 @@ export function fighter(kind, accent, batchBody = false) {
     }
     for (const w of weapons) {
       // A full meter draws the weapon and keeps it out.
-      w.visible = armed || (ready && kind === "bao") || (a.fury === 100 && a.hp > 0 && !a.carry);
+      w.visible = armed || (ready && kind === "bao") || (!a.victory && a.fury === 100 && a.hp > 0 && !a.carry);
       w.scale.setScalar(w.visible ? w.size : 0);
-      w.rotation.x = armed ? 0.72 : 0.19;
+      w.rotation.x = a.victory ? -w.parent.rotation.x : armed ? 0.72 : 0.19;
+      if (kind === "kitsune") w.rotation.z = Math.sign(w.position.x) * (a.victory ? -0.8 + 0.5 * breath : -0.28);
       w.rotation.y = kind === "shiba" ? twirl : 0;
       if (kind === "bao") w.rotation.z = -0.28 + twirl;
     }
-    const pulse = a.flash > 3 ? 0.34 : a.fury === 100 ? 0.14 + 0.09 * Math.sin(t * 8) : a.inv > 20 ? 0.1 + 0.1 * Math.sin(t * 34) : 0;
+    const pulse = a.victory ? 0.1 : a.flash > 3 ? 0.34 : a.fury === 100 ? 0.14 + 0.09 * Math.sin(t * 8) : a.inv > 20 ? 0.1 + 0.1 * Math.sin(t * 34) : 0;
     const danger = a.wind > 0 ? 0.34 * smooth(1 - a.wind / (a.windup || 20)) * (0.6 + 0.4 * Math.sin(t * 30)) : 0;
     for (const m of materials) m.emissive.setRGB(pulse + danger, pulse * (a.flash > 3 ? 0.82 : 0.54), pulse * (a.flash > 3 ? 0.62 : 0.21));
     return landed;
   }
-  return { root, animate, settle, arms, weapons, glow: new T.Color(glow).getHex(), owner: -1, seen: -1 };
+  return { root, animate, settle, arms, weapons, glow: new T.Color(glow).getHex(), owner: -1 };
 }
 
 export function createAsset(accent = "#ff5a36") {

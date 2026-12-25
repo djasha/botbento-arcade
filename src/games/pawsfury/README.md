@@ -17,6 +17,8 @@ The closest threat gets soft lock. Tap Strike for a light hit, or hold it to cha
 Special with neutral or forward input casts a signature move. Sideways or backward input rolls through damage, even with full Fury, and cancels the end of a strike. A second roll within 46 ticks has a shorter safe window. Full Fury spends the meter on a finisher.
 
 - **Co-op** has four minion waves and Mecha-Tanuki. Alternate hits on one enemy within 40 action ticks for a volley. Unbroken swaps pay 75, 100, 125 and then 150 points and hit harder. Three in a row staggers the boss. Stand beside a downed ally for 60 action ticks to revive them. That gives both of you 25 Fury and knocks nearby minions back.
+- **Style** counts hits less than 48 action ticks apart. Hitstop pauses the timer. In solo co-op only your contacts count. In two-player co-op both partners build the same combo. At 2, 5, 8 and 12 hits you reach B, A, S and SS! The highest rank pays 50, 125, 250 or 500 points once per cleared wave. In versus each player earns their own bonus at match end.
+- **Floor warnings** converge on Dojo tiles for the last 50 ticks before a shock. On the Toy-Ship, arrows point out of each cannon and toward the downhill rail. The charge lane turns white when Mecha-Tanuki locks its heading for the last 14 ticks.
 - **Twin Dragon** needs both meters full. The first Special calls the partner for 30 ticks. If the second arrives in time, both cast it. Otherwise the caller casts a solo finisher.
 - **Mecha-Tanuki** slams inside a red circle. Below 60% health, marked on its bar, it also charges down a marked lane. A charge that meets a rail stuns it for 70 ticks.
 - **Versus** starts with three stocks each. Empty HP or crossing the rim from knockback costs a stock. Fighters fly further as their health drops. Stars restore 45 Fury and dumplings restore 32 HP.
@@ -28,6 +30,8 @@ Pass `options.coopMode` as `solo`, `local2p` or `online2p`, `subMode` as `coop` 
 
 `difficulty` is `relaxed`, `standard` or `expert`. It scales enemy health, damage, speed and warning time in co-op, and how often the CPU commits in solo versus. It does not change a two-player duel. `accent` recolors P1. The stock accent keeps the fighter's own color. `quality` and `reducedMotion` only affect the view.
 
+The final KO still finishes the simulation on the impact tick. The game stretches the hit over 0.45 seconds and pivots to the winners in the ended view. Because the shell only draws one ended frame, the game requests up to 2.6 seconds of additional stage draws, cancelled by reset or disposal. Reduced motion uses a still pose and immediate results.
+
 ## Sound
 
 `score.js` holds the three songs, the effects and their synth voices. `audio.js` paints them into buffers off the main thread once per page and plays them. Each song has a second layer, a semitone up, for the boss and for a last stock. The shell passes `options.audible`. Without it, the game uses the shell's own `sound`.
@@ -38,9 +42,9 @@ Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `ar
 
 ## Drawing budget
 
-Aim for 25 draw calls or fewer with two fighters on any stage. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
+Aim for 22 draw calls or fewer with two fighters on any stage. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
 
-Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
+The six clockworks share one skin. Its draw range covers the active fighters. Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
 
 ## Rebuild and check
 
@@ -49,19 +53,20 @@ From the repository root with Blender 5.3, Python 3 with Pillow 12, and the proj
 ```sh
 blender -b -t 4 --factory-startup --python scripts/pawsfury/sculpt.py
 python3 scripts/pawsfury/surfaces.py
-node --test src/games/pawsfury/pawsfury.test.mjs
+node --test src/games/pawsfury/pawsfury.test.mjs test/coop-platform.test.mjs
 node scripts/pawsfury/pawsfury-chrome.mjs
 npm run build && node scripts/pawsfury/shell-bench.mjs
 ```
 
 Only the surface bake needs network access. It checks each source against Poly Haven's file metadata. An optional cache directory argument reuses JPGs named with the asset UID followed by `_diff.jpg` or `_nor.jpg`. See [credits](CREDITS.md).
 
-The QA script uses Playwright available through Node's module search path. It builds in memory and intercepts local requests. Captures default to the ignored directory `scripts/pawsfury/captures.local`. Pass a directory as the first argument to change it. Set `CHROMIUM` for a custom executable, `PAWS_FLAGS` for Chromium arguments and `FRAMES` for measured frames after warmup. On Ubuntu with Intel Mesa, the hardware run used
+The QA script uses Playwright available through Node's module search path. It builds in memory and intercepts local requests. Captures default to the ignored directory `scripts/pawsfury/captures.local`. Pass a directory as the first argument to change it. Set `CHROMIUM` for a custom executable, `PAWS_FLAGS` for Chromium arguments and `FRAMES` for measured frames after warmup. Run one Chromium at a time. On Ubuntu with Intel Mesa, the hardware run used
 
 ```sh
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.json \
 PAWS_FLAGS="--use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-vulkan-surface --enable-vulkan --disable-software-rasterizer" \
 FRAMES=180 node scripts/pawsfury/pawsfury-chrome.mjs
 ```
 
-`shell-bench.mjs` measures the built arcade page, with the shell's HUD and adaptive resolution. It reports the buffer size, draws, GPU, CPU and frame time as median / p95 for the lobby, a co-op wave, the boss and versus on each stage. Pass another build directory to compare two versions, and a second directory for captures. `CASES=ship-coop,tea-boss` picks cases. It uses the same `CHROMIUM`, `PAWS_FLAGS` and `FRAMES` variables. Compare builds by alternating them on an idle machine, because integrated GPUs change clock speed between runs.
+`shell-bench.mjs` measures the built arcade page, with the shell's HUD and adaptive resolution. It reports the buffer size, draws, GPU, CPU and frame time as median / p95 for the lobby, a co-op wave, the boss and versus on each stage. Pass another build directory to compare two versions, and a second directory for captures. `CASES=ship-coop,tea-boss,dojo-wave4` picks cases. It uses the same `CHROMIUM`, `PAWS_FLAGS` and `FRAMES` variables. Compare builds by alternating them on an idle machine, because integrated GPUs change clock speed between runs.

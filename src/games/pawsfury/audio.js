@@ -110,7 +110,7 @@ export function mixer(ctx) {
 /** Boss round, or either duelist on the last stock. */
 export const intense = (s) => (s.versus ? s.players.some((a) => a.stocks < 2) : s.wave === 5);
 const semitone = 2 ** (1 / 12);
-const fallback = { ko: "land", hit: "hit", eat: "coin", wave: "chime", boss: "chime", special: "boost", twin: "win" };
+const fallback = { volley: "chime", style: "coin", ko: "land", hit: "hit", eat: "coin", wave: "chime", boss: "chime", special: "boost", twin: "win" };
 const gap = { hit: 0.035, swing: 0.05, thud: 0.06, wind: 0.09, crate: 0.05, fizz: 0.06 };
 // The shell stops drawing when it pauses, hides or leaves, and does not say so.
 // Each drawn frame therefore keeps the gate open for this long and no longer.
@@ -233,7 +233,8 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
       case "ko":
         if (e.ring) strike("ringout", 1, 1, pan);
         if (hero || e.kind === "tanuki") {
-          strike("gong", e.ring ? 0.6 : 1);
+          strike("gong", e.final ? 1.1 : e.ring ? 0.6 : 1, e.final ? 0.83 : 1);
+          if (e.final) strike("boom", 0.7, 0.76);
           duck(0.3, 0.7);
         } else if (!e.ring) strike("crate", 0.7, 0.78 * wobble, pan);
         return;
@@ -245,6 +246,7 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
       case "pound": return e.kind === "tanuki" ? strike("slam", 1, 1, pan) : strike("thud", 1, wobble, pan);
       case "rush": return strike("heavy", 1, 0.62, pan);
       case "windup": return e.kind === "tanuki" ? strike(e.move ? "engine" : "warning", 1, 1, pan) : strike("wind", 1, wobble, pan);
+      case "style": return strike("star", 0.8, semitone ** e.rank);
       case "volley": return strike("volley", 1, semitone ** (2 * ((e.count || 1) - 1)), pan);
       case "revive": duck(0.5, 0.9); return strike("revive");
       case "ultimate": duck(0.35, 0.6); return strike("ultimate");
@@ -291,7 +293,10 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
     /** Feedback for one simulation event. Sound waits for the next drawn frame. */
     play(e, tick = 0) {
       if (rumble) {
-        if (e.type === "hit" && e.owner < 2) rumble(e.owner, 0.15, 0.44, e.force > 0.25 ? 90 : 59);
+        if (e.type === "volley") {
+          for (let slot = 0; slot < 2; slot++) rumble(slot, 0.12, 0.32 + 0.08 * e.count, 48);
+        }
+        if (e.type === "hit" && !e.volley && e.owner < 2) rumble(e.owner, 0.15, 0.44, e.force > 0.25 ? 90 : 59);
         if (e.id < 2)
           switch (e.type) {
             case "hit": rumble(e.id, 0.5, 0.68, 85); break;

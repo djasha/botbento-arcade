@@ -96,11 +96,12 @@ const unit = {
   hex: new T.CylinderGeometry(1, 1, 1, 8),
   spike: new T.ConeGeometry(1, 1, 1, 10),
   gem: new T.OctahedronGeometry(1),
+  loop: new T.TorusGeometry(1, 0.041, 4, 16),
   hoop: new T.TorusGeometry(1, 0.041, 6, 48),
 };
 // Bake rigid pieces per bone into one indexed, vertex-coloured draw.
 // Pass a null color to keep a shape's own. `sway` marks cloth for `breeze`.
-// With `thrift`, pieces only a few pixels wide use coarser shapes. Keep it for scenery.
+// With `thrift`, pieces only a few pixels wide use coarser shapes. Use it for scenery and small trim.
 export function batch(parent, name, unlit = false, thrift = false) {
   const parts = [];
   const matrix = new T.Matrix4(),

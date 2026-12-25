@@ -25,7 +25,7 @@ export const meta = {
   objective:
     "Stay beside a fallen partner to revive them. Swap hits on one enemy to build a volley. With both Fury bars full, press Special within half a second of each other for Twin Dragon. Lure the boss into a rail to stun it. In versus, take all three stocks by knockout or ring-out.",
   scoring:
-    "Earn points for damage, rescues, knockouts and wave clears. Each volley in a row pays more, from 75 up to 150. Finish with health or stocks to spare.",
+    "Earn points for damage, rescues, knockouts and wave clears. Each volley in a row pays more, from 75 up to 150. Chain 2, 5, 8 or 12 hits for a style bonus of 50, 125, 250 or 500. Finish with health or stocks to spare.",
   coop: {
     kind: "coop-versus",
     camera: "same-screen",

@@ -1,6 +1,12 @@
 // Fixed ticks only. Never sample a renderer, a clock or the local network seat here.
-import { styles, stages, pads, tiles, halfWidth as W, halfDepth as D } from "./roster.js";
+import { styles, stages, pads, tiles, halfWidth as W, halfDepth as D, rushLock, rushRadius, rushSpeed, rushTicks, shockPeriod, tileRadius } from "./roster.js";
 
+export const styleRanks = ["", "B", "A", "S", "SS!"];
+const styleBonus = [0, 50, 125, 250, 500];
+const grade = (hits) => hits >= 12 ? 4 : hits >= 8 ? 3 : hits >= 5 ? 2 : hits >= 2 ? 1 : 0;
+function combo() {
+  return { hits: 0, left: 0, rank: 0, best: 0, bonus: 0 };
+}
 const clamp = (x, n) => Math.max(-n, Math.min(x, n));
 const length = (x, z) => Math.sqrt(x * x + z * z);
 const dist = (a, b) => length(b.x - a.x, b.z - a.z);
@@ -10,6 +16,56 @@ const alive = (a) => a.hp > 0 && !a.respawn;
 const evading = (a, x, z) => length(x, z) > 0.32 && x * a.dx + z * a.dz < 0.65 * length(x, z);
 const cancels = new Set(["light", "aerial", "throw", "lift"]);
 const timers = ["inv", "stun", "skill", "pad", "cooldown", "chain", "pose", "volley", "flash", "tired", "guard"];
+function move(a, x, z, speed) {
+  a.running = length(x, z) > 0.15;
+  a.x = clamp(a.x + x * speed, W - 0.36);
+  a.z = clamp(a.z + z * speed, D - 0.36);
+}
+// A shallow approach can skim a rail before it hits. Project the same
+// clamped steps for the floor marker, using a scratch body owned by the view.
+function rushStep(a) {
+  const { x, z, rushSpeed } = a;
+  move(a, a.dx, a.dz, rushSpeed);
+  return length(a.x - x, a.z - z) < rushSpeed * 0.8;
+}
+// Triangle wave avoids platform-dependent transcendental functions in lockstep.
+const deckTilt = (time) => (Math.abs(((time + 90) % 360) - 180) - 90) / 1200;
+function drift(a) {
+  a.x += a.vx;
+  a.z += a.vz;
+  a.vx = quantize(a.vx * 0.87);
+  a.vz = quantize(a.vz * 0.87);
+  if (a.kind === "tanuki" || a.anim === "roll" || (a.anim === "special" && !a.stun)) {
+    a.x = clamp(a.x, W - 0.42);
+    a.z = clamp(a.z, D - 0.42);
+  }
+}
+export function predictRush(a, s, body, path) {
+  body.kind = "tanuki";
+  body.x = a.x;
+  body.z = a.z;
+  body.vx = a.vx;
+  body.vz = a.vz;
+  body.dx = a.dx;
+  body.dz = a.dz;
+  body.rushSpeed = a.rushSpeed;
+  const wind = Math.ceil(a.wind);
+  let count = 0;
+  for (let tick = 1; tick <= wind + rushTicks; tick++) {
+    drift(body);
+    if (s.arena === "sky-galleon") body.x -= deckTilt(s.time + tick) * 0.2;
+    body.x = quantize(body.x);
+    body.z = quantize(body.z);
+    if (tick < wind) continue;
+    const stopped = tick > wind && rushStep(body);
+    if (stopped || (tick - wind) % 4 === 0) {
+      path[count++] = body.x;
+      path[count++] = body.z;
+    }
+    if (stopped) break;
+  }
+  return count;
+}
 // Compact a list without replacing it, so a quiet tick leaves nothing to collect.
 function retain(list, keep) {
   let n = 0;
@@ -100,6 +156,22 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
   };
   const score = () => (versus ? Math.max(...state.points) : state.points[0] + state.points[1]);
 
+  function connect(a) {
+    if (solo && !versus && a.id === 1) return;
+    const c = state.combos[versus ? a.id : 0];
+    c.left = 48;
+    c.rank = grade(++c.hits);
+    c.best = Math.max(c.best, c.rank);
+  }
+  function awardStyle() {
+    for (const [i, c] of state.combos.entries()) {
+      c.bonus = styleBonus[c.best];
+      if (!c.bonus) continue;
+      gain(state.players[i], c.bonus);
+      state.stylePoints += c.bonus;
+      emit("style", state.players[i], { rank: c.best });
+    }
+  }
   function stockArena() {
     state.props = [
       [-4.4, 2.7],
@@ -131,6 +203,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       state.enemies.push(mob);
     }
     if (state.wave > 1) {
+      state.combos[0] = combo();
       stockArena();
       for (const a of state.players) if (alive(a)) a.hp = Math.min(a.max, a.hp + 23);
       emit(boss ? "boss" : "wave", state.enemies[0]);
@@ -151,6 +224,9 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       tick: 0,
       time: 0,
       freeze: 0,
+      combos: versus ? [combo(), combo()] : [combo()],
+      stylePoints: 0,
+      finisher: null,
       points: [0, 0],
       waveWait: 0,
       next: 2,
@@ -170,6 +246,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     if (!versus) spawn();
   }
   function end(winner, timeout = false) {
+    if (versus) awardStyle();
     state.winner = winner;
     state.ended = true;
     if (winner >= 0) {
@@ -187,8 +264,11 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
           ? "Mecha-Tanuki defeated!"
           : "Team knocked out",
       detail: versus
-        ? state.players.map((a) => "P" + (a.id + 1) + " × " + a.stocks).join("  ·  ")
-        : state.wave + " / 5 rounds · " + state.volleys + " team volleys",
+        ? state.players.map((a) => {
+            const bonus = state.combos[a.id].bonus;
+            return "P" + (a.id + 1) + " × " + a.stocks + (bonus ? " Style +" + bonus : "");
+          }).join("  ·  ")
+        : state.wave + " / 5 rounds · " + state.volleys + " team volleys" + (state.stylePoints ? " · Style +" + state.stylePoints : ""),
     });
   }
   function ko(b, source, ring = false) {
@@ -197,7 +277,10 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     b.vx = b.vz = b.y = b.vy = b.wind = b.rush = b.call = b.lunge = b.pose = b.cooldown = b.flash = 0;
     // A ring-out has no contact to hold on.
     if (!ring) state.freeze = Math.max(state.freeze, b.id < 2 || b.kind === "tanuki" ? 12 : 5);
-    emit("ko", b, { ring, kind: b.kind });
+    // The renderer stretches this impact. Replays still end on the original KO tick.
+    const final = versus ? b.stocks === 1 : b.kind === "tanuki" || (b.id < 2 && !state.players.some(alive));
+    if (final) state.finisher = { id: b.id, x: b.x, z: b.z, tick: state.tick };
+    emit("ko", b, { ring, kind: b.kind, final });
     if (versus) {
       gain(state.players[1 - b.id], 350);
       if (--b.stocks > 0) b.respawn = 60;
@@ -224,6 +307,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       if (boss && b.rally >= 3 && !b.guard) stagger(b, 54);
     } else if (!b.volley) b.rally = 0;
     if (a?.id < 2) {
+      connect(a);
       b.last = a.id;
       b.volley = 40;
       gain(a, Math.min(damage, b.hp) * 5);
@@ -251,7 +335,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     b.flash = 6;
     // Heavier blows hold the frame longer. A jab stays at three ticks.
     state.freeze = Math.max(state.freeze, force < 0.1 ? 3 : force < 0.25 ? 4 : force < 0.4 ? 6 : 9);
-    emit("hit", b, { owner: a?.id, dx: x / d, dz: z / d, force, damage });
+    emit("hit", b, { owner: a?.id, dx: x / d, dz: z / d, force, damage, volley });
     if (b.hp <= 0) ko(b, a);
   }
   function stagger(b, ticks) {
@@ -402,11 +486,6 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       altPressed: !!cast || (ready && danger),
     };
   }
-  function move(a, x, z, speed) {
-    a.running = length(x, z) > 0.15;
-    a.x = clamp(a.x + x * speed, W - 0.36);
-    a.z = clamp(a.z + z * speed, D - 0.36);
-  }
   function act(a, input) {
     if (!alive(a) || a.stun) return;
     const b = nearest(a, foes(a));
@@ -475,26 +554,24 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     const radius = boss ? 3.45 : 1.85;
     if (a.rush) {
       a.rush--;
-      const { x, z } = a,
-        speed = 0.21 + 0.03 * difficulty;
-      move(a, a.dx, a.dz, speed);
+      const stopped = rushStep(a);
       for (const p of state.players)
-        if (dist(a, p) < 1.8 && p.y < 1.1) hit(a, p, Math.round(18 * difficulty), 0.24, 0.18);
+        if (dist(a, p) < rushRadius && p.y < 1.1) hit(a, p, Math.round(18 * difficulty), 0.24, 0.18);
       // Bait it into the rail for a long opening.
-      if (length(a.x - x, a.z - z) < speed * 0.8) stagger(a, 70);
+      if (stopped) stagger(a, 70);
       else if (!a.rush) a.cooldown = 46;
       return;
     }
     if (a.wind) {
-      if (a.move && a.wind > 14) {
+      if (a.move && a.wind > rushLock) {
         a.dx = quantize((b.x - a.x) / d);
         a.dz = quantize((b.z - a.z) / d);
       }
       if (!--a.wind) {
         if (a.move) {
           a.move = "";
-          a.rush = 36;
-          pose(a, "rush", 36);
+          a.rush = rushTicks;
+          pose(a, "rush", rushTicks);
           return;
         }
         pose(a, "pound", boss ? 38 : 52);
@@ -509,7 +586,10 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     const charging = boss && a.hp < a.max * 0.6 && !a.skill && d > 2.5;
     if (!a.cooldown && (charging || d < radius - 0.48)) {
       a.move = charging ? "rush" : "";
-      if (charging) a.skill = 260;
+      if (charging) {
+        a.skill = 260;
+        a.rushSpeed = rushSpeed(difficulty);
+      }
       a.wind = a.windup = Math.round((charging ? 44 : boss ? 34 : 20) * warning);
       emit("windup", a, { kind: a.kind, move: a.move });
     } else if (d > radius - 0.7) move(a, a.dx, a.dz, (boss ? 0.068 : 0.036 + 0.004 * state.wave) * difficulty);
@@ -524,16 +604,9 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     if (!alive(a)) return;
     for (const k of timers) if (a[k]) a[k]--;
     if (!a.pose) a.anim = "";
-    a.x += a.vx;
-    a.z += a.vz;
-    a.vx = quantize(a.vx * 0.87);
-    a.vz = quantize(a.vz * 0.87);
+    drift(a);
     a.y = Math.max(0, quantize(a.y + a.vy));
     a.vy = a.y ? quantize(a.vy - 0.021) : 0;
-    if (a.kind === "tanuki" || a.anim === "roll" || (a.anim === "special" && !a.stun)) {
-      a.x = clamp(a.x, W - 0.42);
-      a.z = clamp(a.z, D - 0.42);
-    }
     if (Math.abs(a.x) > W || Math.abs(a.z) > D) {
       ko(a, state.players[a.last], true);
       return;
@@ -541,9 +614,9 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     if (arena === "sky-galleon" && !a.y) a.x = clamp(a.x - state.tilt * 0.2, W);
     if (
       arena === "neon-dojo" &&
-      state.time % 210 === 0 &&
+      state.time % shockPeriod === 0 &&
       a.y < 0.3 &&
-      tiles.some(([x, z]) => Math.abs(a.x - x) < 1.25 && Math.abs(a.z - z) < 1.25)
+      tiles.some(([x, z]) => Math.abs(a.x - x) < tileRadius && Math.abs(a.z - z) < tileRadius)
     )
       hit(null, a, 14, 0.21, 0.19);
     if (!a.pad && !a.y && a.kind !== "tanuki")
@@ -618,6 +691,7 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     retain(state.enemies, alive);
     if (!state.enemies.length) {
       if (!state.waveWait) {
+        awardStyle();
         gain(team[0], 300);
         if (state.wave === 5) return end(0);
         state.waveWait = 112;
@@ -649,10 +723,10 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       return;
     }
     state.time++;
+    for (const c of state.combos) if (c.left && !--c.left) c.hits = c.rank = 0;
     if (state.team) state.team--;
     if (state.volleyNotice) state.volleyNotice--;
-    // Triangle wave avoids platform-dependent transcendental functions in lockstep.
-    if (arena === "sky-galleon") state.tilt = (Math.abs(((state.time + 90) % 360) - 180) - 90) / 1200;
+    if (arena === "sky-galleon") state.tilt = deckTilt(state.time);
     all.length = 0;
     for (const a of team) all.push(a);
     for (const a of state.enemies) all.push(a);
@@ -689,17 +763,17 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     const [a, b] = state.players,
       partner = state.players[1 - local.id],
       boss = state.wave === 5 ? state.enemies[0] : undefined;
+    if (boss?.wind && boss.move) return "Charge! Step aside";
     if (!versus && !(alive(a) && alive(b))) return alive(local) ? "Stay close for a high-five!" : "Partner on the way!";
     if (state.team) return "Twin Dragon!";
     if (partner.call) return "Partner is ready · Special now!";
     if (local.call) return "Calling your partner…";
-    if (boss?.wind) return boss.move ? "Charge! Step aside" : "Slam! Back off";
+    if (boss?.wind) return "Slam! Back off";
     if (boss?.stun) return "Stunned! Pile on";
     if (local.carry) return "Strike again to throw";
     if (!versus && a.fury === 100 && b.fury === 100) return "Twin Dragon · Special together!";
     if (local.fury === 100) return "Full Fury · Special!";
-    if (state.volleyNotice)
-      return "Team volley" + (state.rally > 1 ? " ×" + state.rally : "") + "! +" + (50 + 25 * state.rally);
+    if (state.waveWait && state.combos[0].bonus) return "Style bonus +" + state.combos[0].bonus;
     if (local.anim === "special") return styles[local.kind].skill;
     if (state.time < 260) return "Hold Strike to combo · Special while backing off to dodge";
     return "";

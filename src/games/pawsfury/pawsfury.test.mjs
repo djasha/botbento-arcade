@@ -5,7 +5,7 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { readFile } from "node:fs/promises";
 import { createGame, createAsset } from "./index.js";
-import { createSimulation } from "./sim.js";
+import { createSimulation, predictRush } from "./sim.js";
 import { meta } from "./meta.js";
 import { styles } from "./roster.js";
 import { audio, intense } from "./audio.js";
@@ -825,4 +825,205 @@ test("every sound a real match asks for exists, and a shell without audio still 
   }
   assert(!names.has(undefined));
   for (const name of ["swing", "jab", "punch", "gong", "volley", "boss", "warning", "wave", "win", "bao", "shiba", "mochi", "kitsune"]) assert(names.has(name), name);
+});
+
+test("team grades count contacts, pause during hitstop and pay the wave peak exactly once", () => {
+  const sim = match({ subMode: "coop" });
+  const s = sim.state, [a, b] = s.players, foe = s.enemies[0];
+  s.enemies.length = 1;
+  s.props.length = 0;
+  Object.assign(foe, { kind: "tanuki", hp: 9000, max: 9000, cooldown: 9999 });
+  const c = s.combos[0];
+  for (let n = 1; n <= 12; n++) {
+    Object.assign(foe, { x: 0, z: 0, vx: 0, vz: 0 });
+    const p = n % 2 ? a : b;
+    Object.assign(p, { x: n % 2 ? -1.5 : 1.5, cooldown: 0, chain: 0, pose: 0 });
+    advance(sim, 1, { pressed: p === a }, { pressed: p === b });
+    assert.equal(c.hits, n);
+    assert.equal(c.rank, [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4][n]);
+    advance(sim, s.freeze);
+    assert.equal(c.left, 48);
+  }
+  advance(sim, 48);
+  assert.equal(c.hits, 0);
+  assert.equal(c.best, 4);
+  const before = sim.status().score;
+  s.enemies.length = 0;
+  advance(sim, 1);
+  assert.equal(sim.status().score, before + 300 + 500);
+  advance(sim, 112);
+  assert.equal(s.stylePoints, 500);
+  assert.equal(s.combos[0].best, 0);
+  sim.reset();
+  assert.equal(s.stylePoints, 0);
+});
+
+test("opposite online seats agree on airborne volley, grade payout and final KO tick", () => {
+  const outputs = [[], []], events = [[], []];
+  const peers = [0, 1].map((localSlot) => match({ subMode: "coop", coopMode: "online2p", localSlot }, {
+    finish: (r) => outputs[localSlot].push(r), event: (e) => events[localSlot].push(e),
+  }));
+  for (const sim of peers) {
+    const s = sim.state;
+    s.enemies.length = 1;
+    s.wave = 5;
+    Object.assign(s.enemies[0], { kind: "tanuki", hp: 24, max: 1100, x: 0, z: 0, y: 0.6 });
+    advance(sim, 1, { pressed: true }, { pressed: true });
+  }
+  assert.deepEqual(peers[0].inspect(), peers[1].inspect());
+  assert.deepEqual(events[0], events[1]);
+  assert.deepEqual(outputs[0], outputs[1]);
+  assert.equal(outputs[0].length, 1);
+  assert.equal(peers[0].state.finisher.tick, 1);
+  assert.equal(peers[0].state.stylePoints, 50);
+  assert(events[0].some((e) => e.type === "volley" && e.y > 0));
+  assert.equal(events[0].filter((e) => e.final).length, 1);
+  assert.match(outputs[0][0].detail, /Style \+50/);
+});
+
+test("duelists keep separate grades and only the last stock triggers the finisher", () => {
+  const sim = match();
+  const [a, b] = sim.state.players;
+  a.x = -0.7;
+  b.x = 0.7;
+  advance(sim, 18, { action: true });
+  assert.deepEqual(sim.state.combos.map((c) => c.hits), [2, 0]);
+  advance(sim, sim.state.freeze);
+  b.x = 8;
+  advance(sim, 1);
+  assert.equal(sim.state.finisher, null);
+  advance(sim, 61);
+  b.stocks = 1;
+  b.x = 8;
+  advance(sim, 1);
+  assert.equal(sim.state.finisher.id, 1);
+  assert.equal(sim.state.stylePoints, 50);
+  assert.equal(sim.state.ended, true);
+});
+
+test("volley chimes climb with the rally and pulse both pads once per swap", async (t) => {
+  const rig = speakers(t), pads = [];
+  const bus = audio({ audible: () => true }, undefined, (...args) => pads.push(args));
+  bus.prime();
+  await rig.pass(50);
+  for (let count = 1; count <= 3; count++) {
+    bus.play({ type: "volley", count, id: 3 }, count);
+    bus.play({ type: "hit", owner: count % 2, id: 3, volley: true, force: 0.05 }, count);
+    bus.frame("play", { ...quiet, tick: count });
+    await rig.pass(100);
+  }
+  const rates = rig.made[0].started.filter((v) => v.offset === layout().table.volley.start).map((v) => v.src.playbackRate.value);
+  assert(rates[0] < rates[1] && rates[1] < rates[2]);
+  assert.deepEqual(pads.map((v) => v[0]), [0, 1, 0, 1, 0, 1]);
+  bus.dispose();
+});
+
+test("the 450 ms finish zoom leads into victory poses without advancing the replay", () => {
+  for (const [character, partner] of [["bao", "shiba"], ["kitsune", "mochi"]]) {
+    let result;
+    const { game, camera, scene } = stage({ character, partner, stageId: "sky-galleon" }, { finish: (r) => result = r });
+    for (let i = 0; i < 7000 && !result; i++) {
+      game.update(dt, game.botPolicy(0), game.botPolicy(1));
+      if (!result && i % 5 === 0) game.render(dt, "play");
+    }
+    const final = game.inspect();
+    assert.equal(final.finisher.tick, final.tick);
+    assert.equal(final.winner, 0);
+    const height = camera.position.y;
+    for (let i = 0; i < 27; i++) game.render(dt, "ended");
+    assert(camera.position.y < height);
+    assert(camera.position.y > 4);
+    for (let i = 0; i < 55; i++) game.render(dt, "ended");
+    assert(camera.position.y < 3);
+    const stances = [character, partner].map((id) => scene.getObjectByName(id).getObjectByName("Stance"));
+    const poses = stances.map((o) => o.position.y + o.rotation.z + o.scale.y);
+    for (let i = 0; i < 10; i++) game.render(dt, "ended");
+    assert.notDeepEqual(stances.map((o) => o.position.y + o.rotation.z + o.scale.y), poses);
+    assert.deepEqual(game.inspect(), final);
+    game.reset();
+    assert.equal(game.inspect().finisher, null);
+    game.dispose();
+  }
+});
+
+test("all five waves stay within 22 visible meshes on each arena", () => {
+  for (const { id } of meta.coop.stages) {
+    let done = false, peak = 0;
+    const { game, scene } = stage({ stageId: id }, { finish: () => done = true });
+    for (let i = 0; i < 6500 && !done; i++) {
+      game.update(dt, game.botPolicy(0), game.botPolicy(1));
+      game.render(dt, done ? "ended" : "play");
+      let draws = 0;
+      scene.traverseVisible((o) => { if (o.isMesh) draws++; });
+      peak = Math.max(peak, draws);
+    }
+    assert.equal(game.inspect().wave, 5);
+    assert.ok(done && peak <= 22, id + " peak " + peak);
+    game.dispose();
+  }
+});
+
+test("the locked charge marker follows a glancing rail and deck drift to the actual last step", () => {
+  for (const stageId of ["tea-pagoda", "sky-galleon"]) {
+    const sim = match({ stageId, subMode: "coop" }), s = sim.state;
+    const boss = s.enemies[0];
+    s.enemies.length = 1;
+    s.wave = 5;
+    Object.assign(boss, { kind: "tanuki", hp: 500, max: 1100, x: 6.7, z: -4, cooldown: 0 });
+    for (const p of s.players) Object.assign(p, { x: 7, z: 3 + p.id });
+    advance(sim, 31);
+    assert.equal(boss.wind, 14);
+    for (const p of s.players) p.x = -4;
+    const before = sim.inspect(), forecast = {}, path = new Float64Array(20);
+    const n = predictRush(boss, s, forecast, path);
+    assert.deepEqual(before, sim.inspect());
+    assert(n >= 16 && n <= path.length);
+    advance(sim, 14);
+    while (boss.rush) advance(sim, 1);
+    assert.equal(boss.x, path[n - 2]);
+    assert.equal(boss.z, path[n - 1]);
+  }
+});
+
+test("solo style ignores the assist bot and stage damage", () => {
+  const sim = match({ coopMode: "solo", subMode: "coop", stageId: "neon-dojo" });
+  const s = sim.state, foe = s.enemies[0];
+  s.enemies.length = 1;
+  s.players[0].x = -6;
+  Object.assign(foe, { x: 0, z: 0, hp: 1000, max: 1000, cooldown: 9999 });
+  s.time = 209;
+  advance(sim, 1);
+  assert(foe.hp < 1000);
+  assert.equal(s.combos[0].hits, 0);
+  advance(sim, 90);
+  assert(s.points[1] > 0);
+  assert.equal(s.combos[0].hits, 0);
+});
+
+test("the ended view schedules one drawing loop and cancels it on reset and disposal", (t) => {
+  const pending = new Map();
+  let id = 0, draws = 0;
+  for (const [key, value] of [
+    ["requestAnimationFrame", (fn) => { pending.set(++id, fn); return id; }],
+    ["cancelAnimationFrame", (token) => pending.delete(token)],
+  ]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
+  }
+  const { game } = stage({ subMode: "versus" }, { stage: { draw: () => draws++ } });
+  for (const close of ["reset", "dispose"]) {
+    for (let i = 0; i < 5000 && game.status().progress < 1; i++) game.update(dt, game.botPolicy(0), game.botPolicy(1));
+    assert(game.inspect().ended);
+    game.render(dt, "ended");
+    game.render(0, "ended");
+    assert.equal(pending.size, 1);
+    const next = pending.get(id);
+    pending.delete(id);
+    next(performance.now() + 16);
+    assert.equal(pending.size, 1);
+    game[close]();
+    assert.equal(pending.size, 0);
+  }
+  assert.equal(draws, 2);
 });
