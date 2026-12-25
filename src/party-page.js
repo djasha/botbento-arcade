@@ -154,6 +154,26 @@ export function openParty(firstGame, code, lantern) {
       }
     }catch{ party.failed(); }
   }
+  let warmed;
+  function canWarm(id) {
+    if (!id || id==="lantern" || p?.game!==id || p.phase!=="lobby" || status || document.hidden || !navigator.onLine) return false;
+    const net=navigator.connection;
+    if (net?.saveData || ["slow-2g","2g","3g"].includes(net?.effectiveType)) return false;
+    return p.seats.some(s=>s.n!==p.host && (p.you===p.host || s.n===p.you) && s.online && s.ready);
+  }
+  async function warmParty() {
+    const id=p?.game;
+    if (warmed===id || !canWarm(id)) return;
+    warmed=id;
+    // Fetch code only. Recheck after the player arrives in case a guest
+    // changed their mind. Art, game setup and sockets wait for Play.
+    try {
+      const player=await import("./player.js");
+      if (canWarm(id)) { await player.gameCode(id); return; }
+    } catch { /* Play still uses its regular loading and error handling. */ }
+    if (warmed===id) warmed=undefined;
+  }
+  document.addEventListener("visibilitychange",warmParty,{signal});
   function update(next) {
     const game=getGame(next.game);
     if(!game)return;
@@ -177,6 +197,7 @@ export function openParty(firstGame, code, lantern) {
       }
       chat?.party(p.game);
     }
+    warmParty();
     const here=p.seats.find(s=>s.n===p.you);
     if(!here.inRound)unload();
     else if(!current && p.phase==="playing" && !["blockzero","lantern"].includes(p.game)){
