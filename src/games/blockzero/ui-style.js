@@ -1147,6 +1147,16 @@ const css = `
   & .results header{display:flex;align-items:center;justify-content:space-between;gap:1.5em;padding:0 .7em 1em}
   & .results header svg{width:min(44%,300px);height:auto}
   & .results header div{text-align:right}
+  /* An award over the results takes the logo's place and share of the header, so no number beside or below it is covered or moves. */
+  & .results header .honours:not([hidden]){position:static;container-type:normal;order:-1;flex:none;width:min(44%,24em);font-size:inherit;text-align:left}
+  & .results header:has(.honours:not([hidden]))>svg{display:none}
+  & .results .ribbon{position:relative;top:0;left:0;translate:none;width:auto;max-width:none;gap:.6em;padding:.2em .9em .2em .6em;font-size:1em}
+  & .results .ribbon div{min-width:0;text-align:left}
+  & .results .ribbon svg{flex:none;width:2.5em;height:2.4em}
+  & .results .ribbon b{font-size:1.3em;letter-spacing:.03em}
+  & .results .ribbon span{margin-top:.15em;font-size:.9em;letter-spacing:.02em}
+  @container (width < 600px){ & .results .ribbon b{font-size:1.2em;letter-spacing:0} }
+  @container (width < 360px){ & .results .ribbon svg{display:none} }
   & .results footer{display:flex;flex-direction:row;justify-content:flex-end;gap:.7em;margin-top:1.1em}
   & .results footer button{display:flex;align-items:center;gap:.7em;padding:.75em 1.4em;font:1.2em/1 var(--num);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
   & .results footer{pointer-events:auto}

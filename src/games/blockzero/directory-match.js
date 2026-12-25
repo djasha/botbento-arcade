@@ -1,7 +1,7 @@
 import { mapWorld } from "./maps/registry.js";
 // Directory rooms use the 30 Hz snapshot protocol. The renderer still runs its
 // 120 Hz view weapon, movement and effects. Only the room awards hits and kills.
-import { matchTerms } from "./rules.js";
+import { BREAK_SECONDS, matchTerms } from "./rules.js";
 import { modes } from "../../../worker/fps-room.js";
 import { createFpsNetClient } from "./net.js";
 import { createVoiceController } from "./comms.js";
@@ -26,7 +26,7 @@ export function createDirectorySession({ world, profile, ...options }) {
   let match=makeMatch(), rotating=false;
   match.directoryMode = mode;
   const stride=Math.round(1/(TICK_RATE*TICK));
-  let prediction, phase=0, resuming=false;
+  let prediction, phase=0, resuming=false, clock=0, frames=0;
   const input={}, commands = {}, names = new Map();
   let player = 0, seen = 0, started = false, done = false, link, voice, timeout;
   return new Promise((resolve, reject) => {
@@ -102,6 +102,9 @@ export function createDirectorySession({ world, profile, ...options }) {
       // Whoever comes back during the break is told the result again.
       if (e.event === E.MATCH_END && !match.finished) {
         match.finished = true;
+        // The whole break is ahead, except for whoever came back in it: the
+        // one frame before this has already told them what is left.
+        match.left = frames===1 ? Math.min(clock,BREAK_SECONDS) : BREAK_SECONDS;
         match.winner = match.br ? e.actor : match.rules.teams ? e.actor - 1 : e.actor;
         match.events.push({ type: "end", winner: match.winner });
       }
@@ -151,11 +154,14 @@ export function createDirectorySession({ world, profile, ...options }) {
       let own=null, spawned=false;
       seen = s.serverTick;
       match.score[0] = s.alphaScore; match.score[1] = s.bravoScore;
-      match.seconds = match.time + s.timeLeftSec;
+      // In the break the room's clock says how much of the break is left.
+      clock = s.timeLeftSec; frames++;
+      if (match.finished) match.left = clock;
+      else match.seconds = match.time + clock;
       match.zone = s.hardpointIdx; match.owner = s.hardpointOwner - 1;
       match.ring = s.ring;
       if (s.ring?.squadSize) match.squadSize=s.ring.squadSize;
-      match.zoneLeft = 45 - (terms.seconds - s.timeLeftSec) % 45;
+      if (!match.finished) match.zoneLeft = 45 - (terms.seconds - clock) % 45;
       for (const row of s.combatants) {
         let p = match.byId(row.id);
         const mine = row.id === player;
@@ -325,7 +331,7 @@ export function createDirectorySession({ world, profile, ...options }) {
         // The clock of a room only ever goes back for a new round. In the same round, with
         // the same place, the match stays as it is, even if it has just been decided.
         const next=w.serverTick<seen || match.finished && !w.serverTick || started && w.playerId!==player;
-        phase=0; resuming=started;
+        phase=0; resuming=started; frames=0;
         if (next || w.mapId!==world.id || w.mode!==mode) {
           rotating=started; seen=0; prediction=null; kits.clear(); world=mapWorld(w.mapId); mode=w.mode;
           terms=matchTerms(options.rules,mode,modes[mode]);

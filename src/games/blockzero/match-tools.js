@@ -20,7 +20,7 @@ const radioLooks=[
   ["ack",'<path d="m4 13 5 5L20 6"/>'],
 ];
 const shortcuts=[
-  ["Combat",[["fire","Fire"],["ads","Aim Down Sights"],["sprint","Sprint"],["jump","Jump"],["crouch","Crouch / Slide"],
+  ["Combat",[["fire","Fire"],["ads","Aim Down Sights"],["reload","Reload"],["sprint","Sprint"],["jump","Jump"],["crouch","Crouch / Slide"],
     ["primary","Primary Weapon"],["secondary","Secondary Weapon"],["knife","Thermal Katana"],["frag","Grenade / Utility"],["swap","Switch Weapon"]]],
   ["Tactical & Loadout",[["ability","Operator Ability"],["utility","Cycle Utility"],["ping","Tactical Ping"],["inspect","Inspect Weapon"],
     ["radio","Tactical Radio"],["quick","Quick Loadout"]]],

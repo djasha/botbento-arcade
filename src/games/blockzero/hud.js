@@ -493,6 +493,14 @@ export function createHud(root,{label,touch,on={}}) {
     if (held) { clearTimeout(timeout); layer.hidden=true; }
     else showBanner(banners.current);
   }
+  /** Over the results the banner has a place of its own: in their header, where the logo is, and never on a number. */
+  const masthead=get(".results header");
+  function dock(on) {
+    const place=on?masthead:root;
+    if (layer.parentElement===place) return;
+    place.append(layer);
+    if (banners.current && !held) showBanner(banners.current);
+  }
   function showBanner(card) {
     clearTimeout(timeout);
     layer.hidden=!card||held;
@@ -909,6 +917,7 @@ export function createHud(root,{label,touch,on={}}) {
       badges.update(dt);
       if (badges.current) fade(medalBox,Math.round(Math.min(1,badges.life*5)*50)/50);
     }
+    dock(showing && !v.finish);
     holdBanners(!!v.finish || !!((multi._on && v.alive || badges.current) && winner==null));
     const r=v.battle;
     mark(el,"battle",r);
@@ -1092,7 +1101,7 @@ export function createHud(root,{label,touch,on={}}) {
   function show(on) {
     el.hidden=!on;
     if(!on) {
-      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); wipe(); holdBanners(false); shown=trail=100;
+      tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); wipe(); dock(false); holdBanners(false); shown=trail=100;
       type(false);
     }
   }
