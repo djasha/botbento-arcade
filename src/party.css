@@ -36,7 +36,8 @@
 #party-panel [data-slot="4"]{background:#ffdb86}
 #party-panel li :is(strong,button){flex:1;min-width:0;display:flex;align-items:center;justify-content:start;gap:6px;padding:0;background:transparent;font-size:14px}
 #party-panel li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#party-panel li svg{color:#9ca2aa}
+#party-panel li svg{color:#9ca2aa;flex:none}
+#party-panel li .pt-add{color:#d1c6fd;font-weight:700;margin-inline-start:auto;margin-inline-end:4px;padding:5px 9px;border-radius:9px;background:#c8b7fe12}
 #party-panel li span{font-size:12px;color:#b5b5bf}
 #party-panel li .pt-ok{color:var(--acid)}
 #party-panel .round{width:var(--pt-h);padding:0;border-radius:100%}
@@ -72,6 +73,16 @@
 #party-panel .pt-list small{display:block;margin-top:4px;font-size:11px;color:#b3b6bf}
 #party-panel .pt-list img{flex:none;object-fit:cover;border-radius:9px}
 #party-panel input{display:block;border:1px solid #ffffff27;border-radius:12px;background:#ffffff09;color:inherit;width:100%;min-height:44px;margin:10px 0;font-size:16px;padding:8px 12px}
+#party-panel .pt-card:has(.pt-name){max-width:420px;grid-template-columns:minmax(0,1fr)}
+#party-panel .pt-name{padding:18px;border-radius:20px;background:#191b20;border:1px solid #ffffff14;min-width:0}
+#party-panel .pt-name label{font-size:13px;color:#c4c7cf}
+#party-panel .pt-name input{color:var(--paper);margin-bottom:0}
+#party-panel .pt-name input:focus{outline:2px solid var(--acid);outline-offset:2px}
+#party-panel .pt-suggestion{display:grid;grid-template-columns:28px minmax(0,1fr) 18px;width:100%;padding:9px 12px;margin-top:10px;background:#ffffff09;border-radius:12px;gap:10px;text-align:left}
+#party-panel .pt-suggestion span{font-size:12px;color:#bbc1ca}
+#party-panel .pt-suggestion svg{transform:rotate(-135deg);color:var(--acid)}
+#party-panel .pt-name button[hidden]{display:none}
+#party-panel .pt-suggestion bdi{display:block;font-size:15px;line-height:1.35;color:var(--paper);overflow-wrap:anywhere}
 #party-panel form .pt-main{width:100%;margin-top:12px}
 #party-dock{inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:7px;height:calc(40px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left));border-bottom:1px solid #ffffff19}
 #party-dock button{min-height:38px;min-block-size:38px;font-size:13px;background:transparent;padding:0 8px}
