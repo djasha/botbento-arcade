@@ -1,10 +1,11 @@
+import { WIPE_XP } from "./battle.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 
 // Combat badges: the one popup under the score bar. rank orders the queue and
 // decides what a full queue lets go. The XP is what the badge reads, like the
 // multi-kill banner: the score itself comes from the match.
 export const COMBAT_MEDALS={
-  squadwipe:{title:"SQUAD WIPE",xp:200,rank:9,tone:"#3dffa4",glyph:'<path d="M16 3 27 7v9q0 9-11 13Q5 25 5 16V7Z"/><path d="m10 16 4 4 8-9"/>'},
+  squadwipe:{title:"SQUAD WIPE",xp:WIPE_XP,rank:9,tone:"#3dffa4",glyph:'<path d="M16 3 27 7v9q0 9-11 13Q5 25 5 16V7Z"/><path d="m10 16 4 4 8-9"/>'},
   unstoppable:{title:"UNSTOPPABLE",note:"15 KILL STREAK",streak:15,prestige:true,rank:8,tone:"#ff5a6e",glyph:'<path d="m16 3 4 8 9 1-6 7 2 10-9-5-9 5 2-10-6-7 9-1Z"/><path d="M5 5 1 9M27 5l4 4M16 14v6"/>'},
   merciless:{title:"MERCILESS",note:"10 KILL STREAK",streak:10,prestige:true,rank:8,tone:"#ff8a3d",glyph:'<path d="m5 12 11-8 11 8M5 20l11-8 11 8M5 28l11-8 11 8"/>'},
   bloodthirsty:{title:"BLOODTHIRSTY",note:"5 KILL STREAK",streak:5,prestige:true,rank:7,tone:"#ff4d5e",glyph:'<path d="M16 3q10 12 10 18a10 8 0 0 1-20 0Q6 15 16 3Z"/><path d="M11 21q1 4 5 4"/>'},
@@ -32,6 +33,15 @@ export function classifyKill(e,{far=e.far,chute=false}={}) {
   if (bullet && far>=LONGSHOT_METRES) ids.push("longshot");
   if (bullet && e.head) ids.push("headshot");
   return ids;
+}
+
+/** Badges an event earns for the player the HUD belongs to. */
+export function medalTriggers(e,view) {
+  if (e.type==="squadWipe") return e.team===view.team?["squadwipe"]:[];
+  if (e.type==="explode") return e.kind==="vehicle" && e.owner===view.me?["vehicle"]:[];
+  if (e.type!=="kill" || e.id!==view.me || e.self || e.target===view.me) return [];
+  if (!view.ffa && view.ranking.find(p=>p.id===e.target)?.team===view.team) return [];
+  return classifyKill(e,{far:e.far??view.range?.(e.id,e.target),chute:view.chute!=null || view.battle?.alt!==undefined});
 }
 
 export const MEDAL_SECONDS=1.6, MEDAL_QUEUE=4;

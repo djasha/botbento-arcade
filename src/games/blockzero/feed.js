@@ -6,7 +6,6 @@ import { FRAG, MELEE, WEAPONS, spreadOf } from "./weapons.js";
 import { drop } from "./vehicles.js";
 import { LOOKS } from "./operators.js";
 import { botLook } from "../../../worker/fps-protocol.js";
-import { classifyKill } from "./medals.js";
 import { finishName, watchedBy, watchTelemetry } from "./spectator.js";
 
 // Positions are snapshots, never tracking tags on an enemy behind cover.
@@ -94,15 +93,6 @@ export function radarWalls(manifest) {
   return new Float32Array(out);
 }
 
-/** Combat badges an event earns for the player the HUD belongs to. */
-export function medalTriggers(e,view) {
-  if (e.type==="squadWipe") return e.team===view.team?["squadwipe"]:[];
-  if (e.type==="explode") return e.kind==="vehicle" && e.owner===view.me?["vehicle"]:[];
-  if (e.type!=="kill" || e.id!==view.me || e.self || e.target===view.me) return [];
-  if (!view.ffa && view.ranking.find(p=>p.id===e.target)?.team===view.team) return [];
-  return classifyKill(e,{far:e.far??view.range?.(e.id,e.target),chute:view.chute!=null || view.battle?.alt!==undefined});
-}
-
 // Snapshot the fatal shot before the attacker moves, changes loadout or leaves.
 export function recap(e,k,p) {
   const enemy=k && k!==p;
@@ -154,8 +144,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     }
     if (v.killer && v.killer.operator===undefined) { const k=v.killer.id==null?null:match.byId(v.killer.id); v.killer.operator=k?operatorOf(k):""; }
     // The spectator camera says who it follows; a dead or departed one shows nothing.
-    const seen=watchedBy(match.world.collision), them=seen?.id!=null?match.byId(seen.id):null;
-    v.watch=them?.alive?watchTelemetry(them,{operator:operatorOf(them),mode:seen.mode,health:match.terms?.health},watched):null;
+    const spy=watchedBy(match.world.collision), them=spy?.id!=null?match.byId(spy.id):null;
+    v.watch=them?.alive?watchTelemetry(them,{operator:operatorOf(them),mode:spy.mode,health:match.terms?.health},watched):null;
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
     stance.ads = p.ads; stance.bloom = p.bloom; stance.speed = p.slide > 0 ? 0 : p.speed; stance.air = !p.grounded && p.air > .06; stance.crouch = p.crouch;
     const cone = spreadOf(s, stance); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
