@@ -12,6 +12,8 @@ const lives = {
   stagger: 0.55, respawn: 0.6,
 };
 const tints = [0xff6620, 0x33faff];
+// Fury runs from a fighter's own color to white gold.
+const HOT = 0xffe9a0;
 const magic = { bao: 0xff7a24, shiba: 0x2ff0ff, kitsune: 0xd07bff, mochi: 0xffd640 };
 
 /** A crescent that fades to black, which additive blending draws as nothing. */
@@ -69,6 +71,12 @@ function colored(pos, rgb, index) {
   return g;
 }
 
+export function upload(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
 export function effects(root, high, reduced) {
   const dummy = new T.Object3D(),
     color = new T.Color(),
@@ -98,7 +106,7 @@ export function effects(root, high, reduced) {
   const ring = batch(new T.RingGeometry(0.934, 1, 48), 72, flat());
   const slash = batch(crescent(), 40, glow({ vertexColors: true }));
   const beam = batch(shaft(), 16, glow({ vertexColors: true }));
-  const burst = batch(starburst(), 48, flat());
+  const burst = batch(starburst(), 96, flat());
   const ball = batch(new T.SphereGeometry(1, 9, 7), 170, new T.MeshStandardMaterial({ roughness: 0.58 }));
   const shadow = batch(new T.CircleGeometry(1, 24), 34, new T.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }));
   shadow.renderOrder = 0;
@@ -113,7 +121,7 @@ export function effects(root, high, reduced) {
   const mask = new T.DataTexture(pixels, 64, 64);
   mask.magFilter = T.LinearFilter;
   mask.needsUpdate = true;
-  const halo = batch(new T.PlaneGeometry(), 84, glow({ map: mask }));
+  const halo = batch(new T.PlaneGeometry(), 160, glow({ map: mask }));
   const point = new T.Vector3();
   // A fixed pool of events, reused in turn.
   const events = Array.from({ length: 56 }, () => ({ type: "", life: 0 }));
@@ -149,9 +157,11 @@ export function effects(root, high, reduced) {
     const k = f < 0.22 ? 0.55 + 0.45 * ease(f / 0.22) : 1 - ((f - 0.22) / 0.78) ** 2;
     const s = size * k;
     if (s <= 0.01) return;
+    // An ink outline keeps the star crisp over bright clouds and wood.
+    put(burst, 0x1c1230, x, y - 0.03, z - 0.05, s * 1.13, s * 1.13, 1, PITCH, 0, spin);
     // Layers step towards the camera so the white core always wins.
     put(burst, c, x, y, z, s, s, 1, PITCH, 0, spin);
-    put(burst, 0xffd62e, x, y + 0.035, z + 0.05, s * 0.76, s * 0.76, 1, PITCH, 0, spin + 0.14);
+    put(burst, f < 0.1 ? 0xffffff : 0xffd62e, x, y + 0.035, z + 0.05, s * 0.76, s * 0.76, 1, PITCH, 0, spin + 0.14);
     put(burst, 0xffffff, x, y + 0.07, z + 0.1, s * 0.46, s * 0.46, 1, PITCH, 0, spin - 0.1);
   }
   function spray(n, c, x, y, z, r, size, f, lift = 1, twist = 0) {
@@ -213,18 +223,7 @@ export function effects(root, high, reduced) {
       const rig = heroes[i],
         a = actors[i];
       if (!rig.root.visible) continue;
-      const size = a.fury === 100 ? 1.54 : a.pose ? 0.91 : 0.66;
-      for (let j = 0; j < 2; j++) {
-        rig.arms[j].localToWorld(point.set(j ? 0.13 : -0.13, 0.091, 0.67));
-        put(halo, rig.glow, point.x, point.y, point.z, size, size, 1);
-      }
-      for (let j = 0; j < rig.weapons.length; j++) {
-        const w = rig.weapons[j];
-        if (!w.visible) continue;
-        w.localToWorld(point.set(0, rig.root.name === "bao" ? 1.34 : 0.59, 0));
-        put(halo, rig.glow, point.x, point.y, point.z + 0.12, 1.42, 1.42, 1);
-        put(star, 0xfff796, point.x, point.y, point.z + 0.088, 0.062, 0.169, 0.063, 0, 0, t * 0.8);
-      }
+      energy(rig, a, t, ready);
     }
     for (let i = 0; i < (high ? 98 : 41); i++) {
       const x = 9 * Math.sin(47 * i) + Math.sin(t + i),
@@ -246,8 +245,9 @@ export function effects(root, high, reduced) {
       const m = meshes[i];
       m.visible = m.count > 0;
       if (!m.visible) continue;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor.needsUpdate = true;
+      // Send only the instances in use, not the whole pool.
+      upload(m.instanceMatrix, m.count);
+      upload(m.instanceColor, m.count);
     }
     const drop = Math.exp(-dt * 13);
     shake *= drop;
@@ -258,6 +258,76 @@ export function effects(root, high, reduced) {
     return view;
   }
 
+  /** Charged paws and weapons. They burn larger, whiter and faster as the Fury meter fills. */
+  const drawn = (w) => w.visible;
+  function energy(rig, a, t, ready) {
+    if (a.hp <= 0) return;
+    const heat = ready ? 0.45 : a.fury / 100,
+      full = a.fury === 100,
+      pace = reduced ? 0 : t * (1 + heat * 0.8),
+      flicker = 1 + (reduced ? 0 : (0.04 + 0.06 * heat) * Math.sin(t * 21 + a.id * 2)),
+      size = (0.62 + 0.62 * heat + (a.pose ? 0.25 : 0)) * flicker;
+    for (let j = 0; j < 2; j++) {
+      rig.arms[j].localToWorld(point.set(j ? 0.13 : -0.13, 0.091, 0.67));
+      put(halo, rig.glow, point.x, point.y, point.z, size, size, 1);
+      if (heat > 0.3) {
+        fade = Math.min(1, (heat - 0.3) * 1.3);
+        put(halo, HOT, point.x, point.y, point.z + 0.06, size * 0.5, size * 0.5, 1);
+        fade = 1;
+      }
+      // Bare fists smoulder from a quarter meter up. At full Fury the weapon takes over.
+      if (heat > 0.25 && !rig.weapons.some(drawn)) signature(rig.root.name, rig.glow, 1 + Math.round(4 * heat), heat, pace + j * 0.23, 0.45 + 0.4 * heat);
+      if (rig.root.name === "shiba")
+        // Plasma arcs jump round the gauntlets.
+        for (let i = 0; i < 2 + Math.round(3 * heat); i++) {
+          const g = i * 2.4 + Math.floor(pace * 14 + j * 3) * 1.9,
+            r = 0.24 + 0.06 * Math.sin(g * 3);
+          put(halo, i % 2 ? 0xe8ffff : rig.glow, point.x + Math.cos(g) * r, point.y + Math.sin(g) * r, point.z + 0.12, 0.5 + 0.3 * heat, 0.075, 1, 0, 0, g + 1.2);
+        }
+    }
+    for (let j = 0; j < rig.weapons.length; j++) {
+      const w = rig.weapons[j];
+      if (!w.visible) continue;
+      const kind = rig.root.name;
+      // Both ends of the staff burn. The other weapons have one bright heart.
+      for (let end = 0; end < (kind === "bao" ? 2 : 1); end++) {
+        w.localToWorld(point.set(0, kind === "bao" ? (end ? -1.34 : 1.34) : kind === "shiba" ? 0 : 0.62, kind === "mochi" ? 0.3 : 0));
+        const { x, y, z } = point,
+          wide = (1.05 + 0.75 * heat) * flicker * (end ? 0.72 : 1);
+        put(halo, rig.glow, x, y, z + 0.12, wide, wide, 1);
+        put(halo, HOT, x, y, z + 0.16, wide * (0.34 + 0.2 * heat), wide * (0.34 + 0.2 * heat), 1);
+        signature(kind, rig.glow, 3 + Math.round(4 * heat) + (full ? 2 : 0), heat, pace + end * 0.18, 1);
+      }
+    }
+  }
+  /** Each fighter's own energy, drawn round `point`: flame, plasma, foxfire or stars. */
+  function signature(kind, glow, n, heat, pace, scale) {
+    const { x, y, z } = point;
+    for (let i = 0; i < n; i++) {
+      const k = (pace * 1.7 + i / n) % 1,
+        sway = Math.sin(i * 5.1 + pace * 6) * scale;
+      if (kind === "bao") {
+        // Tongues of flame lick upwards and thin out.
+        const s = (1 - k) * (0.75 + 0.5 * heat) * scale;
+        put(halo, i % 3 ? (i % 2 ? 0xffb02e : glow) : 0xfff0a8, x + sway * 0.1 * (0.4 + k), y + (0.06 + k * (0.42 + 0.4 * heat)) * scale, z + 0.14, 0.42 * s, 0.95 * s, 1, 0, 0, sway * 0.25);
+        // A solid core, so the flame still reads against a pale sky.
+        if (i % 2) put(star, i % 4 === 1 ? 0xff7a1c : 0xffb52e, x + sway * 0.07 * (0.4 + k), y + (0.05 + k * (0.36 + 0.3 * heat)) * scale, z + 0.08, 0.05 * s, 0.17 * s, 0.03, 0, 0, sway * 0.25);
+      } else if (kind === "kitsune") {
+        // Foxfire wisps wander off each fan.
+        const g = i * 2.4 + pace * 2.2,
+          r = (0.3 + 0.3 * k) * scale,
+          s = 0.075 * (1 - k) * (1 + heat) * scale;
+        put(ball, i % 2 ? 0xffd9ff : glow, x + Math.cos(g) * r, y + Math.sin(g) * r * 0.8 + k * 0.25 * scale, z + 0.1, s, s * 1.4, s);
+      } else {
+        // Stars ring the hammer. Sparks ring the disc, and come from the ember pool to save a draw.
+        const plasma = kind === "shiba",
+          g = (i / n) * tau + pace * (plasma ? 9 : 2.6),
+          r = (plasma ? 0.44 : 0.52 + 0.1 * heat) * scale,
+          s = (plasma ? 0.07 : 0.085) * (0.8 + 0.6 * heat) * scale;
+        put(plasma ? star : burst, i % 2 ? 0xffffff : glow, x + Math.cos(g) * r, y + Math.sin(g) * r * 0.75, z + 0.14, plasma ? s * 0.3 : s, plasma ? s * 1.5 : s, plasma ? s * 0.3 : 1, PITCH, 0, plasma ? g : g * 2);
+      }
+    }
+  }
   function aura(a, t, s, ready, heroes) {
     const y = s.tilt * a.x,
       boss = a.kind === "tanuki",

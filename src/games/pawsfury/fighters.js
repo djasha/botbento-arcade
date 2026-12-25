@@ -1,6 +1,6 @@
 import { batchRig } from "../../rig-batch.js";
 import * as T from "three";
-import { batch, group } from "./assets.js";
+import { batch, group, lacquer } from "./assets.js";
 import { characters } from "./roster.js";
 
 const ink = 0x211934,
@@ -21,8 +21,10 @@ const [LEAN, TURN, ROLL, LIFT, PUSH, NOD, TILT, LEFT, RIGHT, REACHL, REACHR, SPR
 );
 const gear = { bao: 0x262240, shiba: 0x193350, kitsune: 0x762886, mochi: 0x4476b5, tanuki: 0x322940 };
 
-function weapon(parent, kind, glow) {
+function weapon(parent, kind, accent, live) {
   const w = group(parent, "Signature");
+  // In a match the charged parts are brighter than white paint could be.
+  const glow = live ? new T.Color(accent).multiplyScalar(1.9) : accent;
   const { add, build } = batch(w, "Relic");
   if (kind === "kitsune") {
     for (let i = -4; i <= 4; i++) {
@@ -182,13 +184,14 @@ export function fighter(kind, accent, batchBody = false) {
     a.add("orb", dark, i * 0.02, -0.04, 0.523, 0.096, 0.096, 0.107);
     a.build();
     if (!mob && !boss && (i === 1 || kind === "kitsune")) {
-      const w = weapon(arm, kind, glow);
+      const w = weapon(arm, kind, glow, batchBody);
       w.position.set(i * 0.113, 0.032, 0.56);
       w.rotation.z = -i * 0.28;
       if (kind === "bao") {
         w.position.y = 0.17;
         w.scale.setScalar(0.831);
       }
+      w.size = w.scale.x;
       weapons.push(w);
     }
     const boot = group(body, "Boot " + i, i * 0.247, 0.206, 0);
@@ -200,8 +203,9 @@ export function fighter(kind, accent, batchBody = false) {
     f.add("drum", glow, 0, 0.102, 0, 0.193, 0.052, 0.193);
     f.build();
   }
-  if (batchBody) batchRig(root, m => m.name !== "Relic",
-    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.065 }));
+  // Weapons join the body's draw. A sheathed one shrinks to nothing on its own joint.
+  if (batchBody)
+    batchRig(root, () => true, lacquer()).renderOrder = -4;
   const materials = [];
   root.traverse((n) => {
     if (n.isMesh) materials.push(n.material);
@@ -480,7 +484,9 @@ export function fighter(kind, accent, batchBody = false) {
       boot.rotation.x = pose[TUCK] * 1.4 - sign * 0.5 * stride;
     }
     for (const w of weapons) {
-      w.visible = armed || (ready && kind === "bao");
+      // A full meter draws the weapon and keeps it out.
+      w.visible = armed || (ready && kind === "bao") || (a.fury === 100 && a.hp > 0 && !a.carry);
+      w.scale.setScalar(w.visible ? w.size : 0);
       w.rotation.x = armed ? 0.72 : 0.19;
       w.rotation.y = kind === "shiba" ? twirl : 0;
       if (kind === "bao") w.rotation.z = -0.28 + twirl;
