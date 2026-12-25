@@ -63,7 +63,15 @@ async function gallery(page, id) {
         return data;
       }, [name, tick]);
       console.log(id, stage, name, tick);
-      fs.writeFileSync(path.join(first, id + "-" + name + ".webp"), Buffer.from(data.split(",")[1], "base64"));
+      const file = path.join(first, id + "-" + name + ".webp");
+      // These two moments include the game's own HTML overlay above WebGL.
+      if (name === "finale" || name === "combo") {
+        if (name === "finale") await page.locator(".slr .cover").waitFor({ timeout: 2000 });
+        const png = file + ".png";
+        await page.screenshot({ path: png, animations: "disabled" });
+        try { execFileSync("cwebp", ["-quiet", "-lossless", png, "-o", file]); }
+        finally { fs.unlinkSync(png); }
+      } else fs.writeFileSync(file, Buffer.from(data.split(",")[1], "base64"));
     }
   }
 }

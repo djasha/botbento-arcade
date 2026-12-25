@@ -24,7 +24,7 @@ if(params.has('scene')){
   // Use the full capture buffer even for split views capped for real-time play.
   const install=stage.setDraw;
   stage.setDraw=draw=>{if(draw?.pixelRatio)draw.pixelRatio=()=>1;install(draw)};
-  direct=game=>director(game,stageId,stage.camera);
+  direct=game=>director(game,stageId,stage.camera,()=>Boolean(ended));
 }
 const afterDraw=(queue,attach)=>{if(queue)details.push(async()=>{await queue.start();attach?.()})};
 const game=mod.createGame({...stage,afterDraw,seed:id==='pawsfury'?1:721,options,reducedMotion:false,sound:()=>{},finish:event=>{ended=event}});

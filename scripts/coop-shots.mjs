@@ -7,31 +7,31 @@ const bistro = {
 };
 export const scenes = {
   bentokitchen: [
-    ["story", { cover: 0, bistro: 515 }, { campaign: bistro }],
-    ["harbor-stall", { "harbor-stall-play": 250 }],
-    ["bamboo-express", { "bamboo-express-play": 312 }],
-    ["lantern-market", { "lantern-market-play": 315 }],
+    ["story", { bistro: 795 }, { campaign: bistro }],
+    ["harbor-stall", { "harbor-stall-play": 632 }],
+    ["bamboo-express", { "bamboo-express-play": 420 }],
+    ["lantern-market", { cover: 0, "lantern-market-play": 677 }],
   ],
   mosslight: [
-    ["whispering-grove", { cover: 0, "0-550": 550, grove: 750 }],
+    ["whispering-grove", { spring: 458 }],
+    ["whispering-grove", { drawbridge: 386 }],
     ["clockwork-aqueduct", { aqueduct: 2158 }],
-    ["sky-sanctuary", { "2-550": 550 }],
+    ["sky-sanctuary", { cover: 0, sanctuary: 550 }],
   ],
   turbokart: [
-    ["coral-boardwalk", { "coral-boardwalk-turn": 525 }, { coopMode: "solo" }],
-    ["lantern-skyway", { "lantern-skyway-split": 245 }],
-    ["lantern-skyway", { cover: 0, "lantern-skyway-grid": 60 }, { coopMode: "solo" }],
-    ["sugar-volcano", { "sugar-volcano-turn": 1050 }, { coopMode: "solo" }],
+    ["coral-boardwalk", { "coral-boardwalk-turn": 610 }, { coopMode: "solo" }],
+    ["lantern-skyway", { "lantern-skyway-split": 137 }],
+    ["lantern-skyway", { "lantern-skyway-grid": 120 }, { coopMode: "solo" }],
+    ["sugar-volcano", { cover: 0, "sugar-volcano-turn": 1050 }, { coopMode: "solo" }],
   ],
   starlight: [
-    ["grand-atelier", { cover: 0, "0-500": 500 }, { partner: "ren" }],
-    ["riviera-terrace", { "2-0": 0, "2-500": 500 }],
-    ["shibuya-prism", { "1-0": 0 }],
+    ["grand-atelier", { atelier: 680 }, { partner: "ren" }],
+    ["riviera-terrace", { sunset: 0, finale: 3332 }],
+    ["shibuya-prism", { cover: 0, runway: 3060 }],
   ],
   pawsfury: [
-    ["sky-galleon", { cover: 0, deck: 9, fury: 878 }],
-    ["tea-pagoda", { boss: 1328 }],
-    ["neon-dojo", { versus: 9 }, { subMode: "versus", character: "kitsune", partner: "mochi" }],
+    ["sky-galleon", { deck: 9, combo: 942, victory: 1920, cover: 1970 }],
+    ["tea-pagoda", { boss: 1480 }],
   ],
 };
 
@@ -49,7 +49,7 @@ export async function checkArt(id, mod) {
   if (!await ready[id]()) throw Error(id + " failed to prepare full art");
 }
 
-export function director(game, stageId, camera) {
+export function director(game, stageId, camera, ended) {
   let tick = 0;
   const last = [{}, {}];
   function pad(slot) {
@@ -63,13 +63,31 @@ export function director(game, stageId, camera) {
     while (tick < target) {
       // Let Lumi scout ahead until both halves of the Aqueduct are visible.
       const hold = stageId === "clockwork-aqueduct" && tick >= 1500;
-      game.update(1 / 60, hold ? { x: 0, y: 0 } : pad(0), pad(1));
-      game.render(1 / 60, "play");
+      if (name === "spring" && tick >= 280) {
+        // Walk to the court, then jump Lumi onto Pip beneath the relic.
+        const { pip, lumi } = game.inspect();
+        const steer = d => Math.max(-1, Math.min(1, d * 2));
+        const go = ([x, , z], goal) => ({ x: steer(goal - x), y: steer(z + 21) });
+        game.update(1 / 60, go(pip, 0), { ...go(lumi, tick < 410 ? 1.9 : 0), action: tick >= 410, pressed: tick === 410 });
+      } else if (name === "drawbridge" && tick >= 352) {
+        game.update(1 / 60, { x: 0, y: 0 }, { x: 0, y: 0 });
+      } else if (!ended()) {
+        game.update(1 / 60, hold ? { x: 0, y: 0 } : pad(0), pad(1));
+      }
+      game.render(1 / 60, ended() ? "ended" : "play");
       tick++;
     }
     if (name === "aqueduct" && game.inspect().split < .95) throw Error("Expected split screen");
-    if (name === "fury" && !game.inspect().players.some(p => p.fury === 100)) throw Error("Expected full Fury");
+    if (name === "spring" && !game.inspect().springs) throw Error("Expected a head-bounce");
+    if (name === "drawbridge" && game.inspect().beat !== 2) throw Error("Expected the bridge to lower");
+    if (name === "combo" && game.inspect().combos[0].rank !== 4) throw Error("Expected SS combo");
+    if (name === "victory" && (!game.inspect().ended || game.inspect().winner < 0)) throw Error("Expected victory poses");
     if (name === "boss" && game.inspect().wave !== 5) throw Error("Expected Mecha-Tanuki");
+    if (name === "lantern-market-play") {
+      // Frame both lantern tables and the cherry trees behind the pass.
+      camera.position.set(1, 12, 18);
+      camera.lookAt(0, 0.9, -1.1);
+    }
     if (name === "deck") {
       // Pull back for a view of both sails and the figurehead beyond the arena.
       camera.position.set(10, 8, 20);
