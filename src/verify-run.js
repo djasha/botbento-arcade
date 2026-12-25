@@ -20,6 +20,7 @@ import { createRace as kart } from "./games/turbokart/sim.js";
 import { createSimulation as brawl } from "./games/pawsfury/sim.js";
 import { createSimulation as mosslight } from "./games/mosslight/sim.js";
 import { createSimulation as starlight } from "./games/starlight/sim.js";
+import { createSimulation as createNitroWash } from "./games/nitrowash/sim.js";
 
 export function createSimulation({ game, seed, difficulty, picks }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
@@ -33,6 +34,7 @@ export function createSimulation({ game, seed, difficulty, picks }, finish) {
     case "sunspire": return createStory(config);
     case "ironveil": return createDuel(config);
     case "ironroad": return createIronroadRace(config);
+    case "nitrowash": return createNitroWash(config);
     case "wreckforge": return createDemolition(config);
     case "apexgt": return createApexRace(config);
     case "blockzero": return createProvingRun(config);

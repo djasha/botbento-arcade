@@ -14,6 +14,7 @@ const skills = {
 import { storyInput } from "./games/sunspire/story.js";
 import { duelInput } from "./games/ironveil/duel.js";
 import { pilot as ironroadInput } from "./games/ironroad/sim.js";
+import { pilot as nitrowashInput } from "./games/nitrowash/sim.js";
 import { botPolicy as siegeInput } from "./games/wreckforge/sim.js";
 import { botPolicy as apexInput } from "./games/apexgt/sim.js";
 import { botPolicy as blockInput } from "./games/blockzero/proving.js";
@@ -51,6 +52,7 @@ export function driver({ game, difficulty }, sim, persona) {
       case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
       case "ironveil": return duelInput(s, persona?.traits.aggression ?? 0.6, false);
       case "ironroad": return ironroadInput(s, { easy, fast });
+      case "nitrowash": return nitrowashInput(s, { easy, fast });
       case "wreckforge": return siegeInput(s, persona ? .1 + persona.traits.riskTolerance * .8 : easy ? .1 : fast ? .95 : .5);
       case "apexgt": return apexInput(s, { skill: easy ? 0 : fast ? 1 : .5, reaction });
       case "blockzero": return blockInput(s, persona ? .1 + persona.traits.riskTolerance * .8 : easy ? .1 : fast ? .95 : .5);
