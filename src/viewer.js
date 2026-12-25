@@ -15,6 +15,7 @@ const views = {
   frostline: [1,.65,-1.1],
   ionwake: [-.77,.66,-1.1],
   ironroad: [-.92,.42,-1.15],
+  nitrowash: [-1.0,.36,-1.1],
   iris: [-.43, 1.55, .75],
   "iris-six": [.51, 1.35, .81],
   wreckforge: [.9, .52, -1.1],

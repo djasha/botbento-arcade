@@ -20,6 +20,7 @@ import { meta as turbokart } from "./games/turbokart/meta.js";
 import { meta as pawsfury } from "./games/pawsfury/meta.js";
 import { meta as mosslight } from "./games/mosslight/meta.js";
 import { meta as starlight } from "./games/starlight/meta.js";
+import { meta as wash } from "./games/nitrowash/meta.js";
 
 export const collection = [
   [coast, "coastline", "Road race", "Signal red", "Overtake on a wet mountain road."],
@@ -40,6 +41,7 @@ export const collection = [
   [pawsfury, "pawsfury", "Brawler", "Fire orange", "Fight a clockwork army or duel a friend."],
   [mosslight, "mosslight", "Puzzle adventure", "Lantern gold", "Link two lanterns to wake a stone giant."],
   [starlight, "starlight", "Fashion & rhythm", "Runway pink", "Tailor two looks and strike a pose on the beat."],
+  [wash, "nitrowash", "Desert racing", "Weathered turquoise", "Race six war-cars through a flooded red canyon."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

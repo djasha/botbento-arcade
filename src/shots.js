@@ -64,4 +64,8 @@ export const shots = {
   lantern: list("lantern",
     [0, "Blushbloom Garden, waiting for light"], ["g0", "Midnight Jade Sea"],
     ["g1", "Copper Dawn"], [1, "One turn away from the last lantern"]),
+  nitrowash: list("nitrowash",
+    ["wash", "All four jets lit through the flood-wash, with the arch and red walls in the water"], ["jump", "In the air off a rock ramp, the backlit war flag streaming"],
+    ["arch", "Side by side under the canyon arch"], ["flats", "First pass on the open flats"],
+    ["gate", "The last wash before the finish gate"]),
 };

@@ -24,6 +24,7 @@ export const targets = {
   mosslight: [1500, 4500, 8700],
   starlight: [13000, 17000, 21000],
   lantern: [1600, 2300, 2800],
+  nitrowash: [10000, 17500, 28000],
 };
 
 // Lantern Atlas keeps one best score for each puzzle. Only the opening garden is ranked.

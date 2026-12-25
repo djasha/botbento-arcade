@@ -112,6 +112,9 @@ const own = {
     n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
     n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
   ],
+  nitrowash: [
+    n("2026-12-25", "Nitro Wash opens", "Six war-cars, a flooded red canyon and a storm behind you. Draft, drift and splash to fill the bottle, then light all four jets."),
+  ],
 };
 
 export const notes = Object.fromEntries(Object.entries(own).map(([id, list]) =>
@@ -129,5 +132,5 @@ export const runLength = {
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
   mosslight: ["3 chapters", "Choose a starting point"], starlight: ["3–4 min", "Three rounds"],
   bentokitchen: ["90 sec", "Per Story day"], turbokart: ["3 laps", "Team Cup"], pawsfury: ["4 waves", "Plus a boss"],
-  sunspire: "1 min", ironveil: ["Best of 3", "Short rounds"], ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: ["2 min", "Ranked run"], lantern: ["No clock", "At your pace"],
+  sunspire: "1 min", ironveil: ["Best of 3", "Short rounds"], ironroad: "70 sec", wreckforge: "80 sec", apexgt: "70 sec", blockzero: ["2 min", "Ranked run"], lantern: ["No clock", "At your pace"], nitrowash: "70 sec",
 };
