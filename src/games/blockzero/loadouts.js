@@ -85,7 +85,7 @@ export function slotStatus(data, { user, sync } = {}) {
 export function connectionStatus(sync = "") {
   if (sync === "Synced") return "Synced";
   if (/^(Saving|Loading)/.test(sync)) return "Syncing…";
-  return /^Offline|pending/.test(sync) ? "Offline" : "Local";
+  return /^Offline|pending/.test(sync) ? "Not synced" : "Local";
 }
 
 export function connectionText({ user, sync } = {}) {

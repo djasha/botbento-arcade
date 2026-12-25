@@ -289,7 +289,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if (!u) return btn("connect:nav",'<span>'+text+'</span><em>Sign in</em>',"connection guest",'aria-label="Connect BotBento" title="'+explanation+'"');
     const status=connectionStatus(state.sync);
     const glyph=status==="Synced"?"check":status==="Syncing…"?"reset":"save";
-    return btn("account",`<b>${icon(glyph)}</b><span>Connected · @${esc(u.handle)} · </span><em>${status}</em>`,
+    return btn("account",`<b>${icon(glyph)}</b><span>@${esc(u.handle)}</span><em>${status}</em>`,
       "connection linked"+(status==="Synced"?" synced":""),`aria-label="${text}" title="${explanation}"`);
   }
   function privacyPanel() {

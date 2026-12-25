@@ -232,8 +232,9 @@ const css = `
   ${canStream() ? '& nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}' : ""}
   & nav .connection.guest em{display:none}
   & nav .connection.linked{gap:0;min-width:0;color:#d6e6f2;background:#192737}
-  & nav .connection.linked span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-inline-end:.28em}
-  & nav .connection.linked em{font-style:normal;flex:none}
+  & nav .connection.linked span{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+  & nav .connection.linked em{font:500 11px/1.2 Arial,sans-serif;white-space:nowrap;color:#b7c8d7}
+  & nav .connection.linked.synced em{color:var(--mint)}
   & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
   & .link-notice div{min-width:0;padding-inline-end:8px}
   & .link-notice small{display:block;font-size:.9em;color:#c6d4d8;font-weight:400;margin-top:2px}
@@ -610,12 +611,22 @@ const css = `
     & nav .connection{flex:1 1 auto;width:auto;min-width:48px;padding:.28em .55em;font-size:12px;flex-direction:row;gap:.5em}
     & nav .connection span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   }
-  /* Keep the account name accessible while giving the sync state room on short and narrow screens. */
+  @container lobby (width >= 710px) and (height >= 480px) {
+    & nav .connection.linked{display:grid;grid-template-columns:auto minmax(0,auto);justify-items:start;align-content:center;row-gap:1px;padding-block:4px}
+    & nav .connection.linked b{grid-row:1/3}
+  }
+  @container lobby (width < 360px) {
+    & nav .rank-btn{padding-inline:.32em;margin-left:0}
+    & nav .rank-btn .rank-badge{padding-left:.2em;margin-left:0;font-size:1em}
+    & nav .rank-btn .rank-badge svg{display:none}
+  }
+  /* A paused sync must never hide the signed-in player on a phone. */
   @container lobby (width < 710px) or (height < 480px) {
     & nav .connection:is(.guest,.linked){width:auto;min-width:48px;min-height:44px;flex-direction:column;gap:2px;padding:.25em}
-    & nav .connection span{display:none}
-    & nav .connection b{margin:0}
-    & nav .connection:is(.guest,.linked) em{display:block;color:inherit;text-transform:uppercase;font:12px/1 var(--num);white-space:nowrap}
+    & nav .connection.guest span,& nav .connection.linked b{display:none}
+    & nav .connection.linked{flex:0 1 9em;min-width:68px;max-width:26%}
+    & nav .connection.linked span{font-size:12px;line-height:1.2}
+    & nav .connection.guest em{display:block;color:inherit;text-transform:uppercase;font:12px/1 var(--num);white-space:nowrap}
     & nav .connection.guest::before{height:17px;width:17px}
   }
   @container (width < 480px) or (height < 480px) {

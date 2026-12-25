@@ -83,12 +83,16 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     click("group:Account & Privacy");
     check(get(".account-actions [data-do=sync]").disabled,"guest sync disabled");
     lobby.update({user:{handle:"river",displayName:"River"},sync:"Synced",syncedAt:Date.now()});
-    check(get(".connection").textContent.includes("Connected · @river · Synced"),"account status");
+    check(get(".connection").getAttribute("aria-label")==="Connected · @river · Synced" &&
+      get(".connection span").innerText==="@river" && get(".connection em").innerText==="Synced","account status");
     const panel=get(".bz.lobby");
-    for(const [width,height,sync,status] of [[320,540,"Synced","Synced"],[844,390,"Offline · retrying","Offline"]]){
+    for(const [width,height,sync,status] of [[320,540,"Synced","Synced"],[390,844,"Offline · retrying","Not synced"],[844,390,"Offline · retrying","Not synced"]]){
       panel.style.width=width+"px"; panel.style.height=height+"px";
       lobby.update({sync});
       const account=get("nav .connection"), label=account.querySelector("em"), box=account.getBoundingClientRect();
+      const handle=account.querySelector("span"), visible=handle.getBoundingClientRect();
+      check(handle.innerText.includes("@river") && visible.width>0 && visible.left>=box.left-1 && visible.right<=box.right+1 &&
+        handle.scrollWidth<=handle.clientWidth+1 && visible.bottom<=label.getBoundingClientRect().top+1,"handle visible above sync status");
       check(label.textContent===status && label.getBoundingClientRect().width>0 &&
         box.width>=44 && box.height>=44 && account.getAttribute("aria-label")==="Connected · @river · "+status,"readable account status");
     }
