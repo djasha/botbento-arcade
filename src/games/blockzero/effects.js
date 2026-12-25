@@ -9,12 +9,39 @@ const HUE = { [MAT.concrete]: [.62, .57, .50], [MAT.wood]: [.42, .26, .14], [MAT
 const rand = (a, b) => a + Math.random() * (b - a), V = () => new THREE.Vector3();
 
 const NONE = Object.freeze([]);
-/** Marks slots [first, first + count) of a pool for upload. Frames nobody draws add up to one full upload, never to a growing list. */
+// Three clears the list after each upload. Repeatedly emptying and pushing
+// into the same JS array still allocates a new backing store each frame.
+// Keep a reusable list for each possible length, including the empty one.
+const MAX_RANGES = 8;
+class PoolAttribute extends THREE.InstancedBufferAttribute {
+  constructor(array, size) {
+    super(array, size);
+    this.records = Array.from({ length: MAX_RANGES }, () => ({ start: 0, count: 0 }));
+    this.lists = Array.from({ length: MAX_RANGES + 1 }, (_, n) => this.records.slice(0, n));
+    this.clearUpdateRanges();
+  }
+  clearUpdateRanges() { this.updateRanges = this.lists[0]; }
+  addUpdateRange(start, count) {
+    const n = this.updateRanges.length, record = this.records[n];
+    record.start = start;
+    record.count = count;
+    // WebGLAttributes may have sorted and merged the previous batch in place.
+    const list = this.lists[n + 1];
+    for (let i = 0; i <= n; i++) list[i] = this.records[i];
+    this.updateRanges = list;
+  }
+}
+
+/** Slots [first, first + count) changed. Frames nobody draws add up to one full upload. */
 export function touch(attributes, first, count) {
-  for (const a of attributes) {
-    if (a.updateRanges.length > 7) { a.clearUpdateRanges(); a.addUpdateRange(0, a.array.length); }
-    else a.addUpdateRange(first * (a.stride ?? a.itemSize), count * (a.stride ?? a.itemSize));
+  for (let i = 0; i < attributes.length; i++) {
+    const a = attributes[i], stride = a.stride ?? a.itemSize;
     a.needsUpdate = true;
+    if (a.updateRanges.length === 1 && a.updateRanges[0].count === a.array.length) continue;
+    if (a.updateRanges.length >= MAX_RANGES) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, a.array.length);
+    } else a.addUpdateRange(first * stride, count * stride);
   }
 }
 /** Slots written one after another, wrapping at the end. Only what was written since the last frame goes to the GPU. */
@@ -34,7 +61,7 @@ function ring(attributes, size, first = 0) {
 
 export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const group = new THREE.Group(); group.name = "effects"; scene.add(group); const own = [];
-  const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
+  const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new PoolAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
   // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember,
   // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud, 8 hot steel: a spark
@@ -42,7 +69,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   // slots to themselves, so a firefight cannot cut a smoke screen short.
   const M = high ? 1400 : 420, C = high ? 260 : 104, plume=24, N = M + C + 3*plume, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
   const from = dynamic(N, 4), vel = dynamic(N, 4), look = dynamic(N, 4), hue = dynamic(N, 4); for (const [k, a] of [["aFrom", from], ["aVel", vel], ["aLook", look], ["aHue", hue]]) pg.setAttribute(k, a); pg.instanceCount = N; from.array.fill(-99);
-  const clock = { value: 0 }, light = { value: 1 };
+  const clock = { value: 0, dotsEnd: 0, shotsEnd: 0, trailsEnd: 0, marksEnd: 0 }, light = { value: 1 };
   const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
     vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
       void main(){float age=time-aFrom.w,life=aLook.x;vKind=aLook.z;if(age<0.||age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -72,13 +99,14 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=(1.-smoothstep(.28,1.,r+d*.42))*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}}` }));
   const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots);
   // Each pool is drawn only until its last member has faded.
-  const grains = [from, vel, look, hue], sparks = ring(grains, M), clouds = ring(grains, C, M); let dotsEnd = 0, shotsEnd = 0, trailsEnd = 0, marksEnd = 0;
-  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = (kind === 7 ? clouds : sparks).next(); dotsEnd = Math.max(dotsEnd, clock.value + life); from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); }
+  const grains = [from, vel, look, hue], sparks = ring(grains, M), clouds = ring(grains, C, M);
+  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = (kind === 7 ? clouds : sparks).next(); clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life); from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); }
 
   // Tracers: camera-facing ribbons travelling along the shot.
   const T = high ? 128 : 64, tg = keep(new THREE.InstancedBufferGeometry()); tg.index = quad.index; tg.setAttribute("position", quad.attributes.position); const tA = dynamic(T, 4), tB = dynamic(T, 4), tC = dynamic(T, 4); tg.setAttribute("aA", tA); tg.setAttribute("aB", tB); tg.setAttribute("aC", tC); tg.instanceCount = T; tA.array.fill(-99); const shots = ring([tA, tB, tC], T);
   // Each vertex carries distance along the actual muzzle-to-impact vector.
-  // Two travelling lobes share one draw call and fade independently.
+  // Two travelling lobes share one draw call and fade independently. The
+  // sign of the vapour weight selects the rail palette without another pool.
   const tm = keep(new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, fog:false,toneMapped:false,blending:THREE.AdditiveBlending,
     uniforms:{time:clock},
@@ -93,7 +121,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         vec4 v=viewMatrix*vec4(aA.xyz+d*tip*t,1.);
         vec3 dir=mat3(viewMatrix)*d,axis=cross(dir,-v.xyz);
         vec3 side=axis/max(length(axis),.00001);
-        v.xyz+=side*position.x*max(.026,-v.z*.0034)*aC.y;
+        v.xyz+=side*position.x*max(.032,-v.z*.0052)*aC.y;
         vRibbon=vec4(position.x*2.,(h-tip*t)/aB.w,t,life);
         vStyle=vec3(aC.zw,age);
         gl_Position=projectionMatrix*v;
@@ -101,21 +129,24 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     fragmentShader:`varying vec4 vRibbon;varying vec3 vStyle;
       void main(){
         float dt=vRibbon.y, fade=1.-smoothstep(0.,vRibbon.w,dt);
-        float x=abs(vRibbon.x), tip=exp(-dt*85.);
-        float width=.08+.32*tip+.18*vRibbon.z;
-        float core=exp(-8.*x*x/(width*width))*tip;
-        float halo=exp(-4.*x*x)*fade;
-        float mist=exp(-7.*x*x)*fade*fade*(.76+.24*sin(30.*vRibbon.z+vStyle.z*11.));
-        vec3 glow=vec3(9.,7.8,5.5)*core+vec3(2.8,.91,.14)*halo;
-        vec3 vapor=vec3(.67,.73,.8)*mist*vStyle.y;
-        gl_FragColor=vec4((glow*vStyle.x+vapor)*(1.-smoothstep(.82,1.,x)),1.);
+        float x=abs(vRibbon.x), rail=step(vStyle.y,0.), tip=exp(-max(0.,dt)*92.);
+        float width=.12+.17*tip+.09*rail;
+        float core=exp(-x*x/(width*width))*fade*(.32+.68*tip);
+        float halo=exp(-5.*x*x)*fade*fade;
+        float mist=exp(-2.*x*x)*fade*(.76+.24*sin(30.*vRibbon.z+vStyle.z*11.));
+        vec3 hot=mix(vec3(14.,8.4,2.4),vec3(8.,16.,19.),rail);
+        vec3 aura=mix(vec3(3.8,1.08,.08),vec3(.025,2.55,5.),rail);
+        vec3 vapor=mix(vec3(.67,.73,.8),vec3(.03,.64,1.),rail)*mist*abs(vStyle.y);
+        gl_FragColor=vec4(((hot*core+aura*halo)*vStyle.x+vapor)*(1.-smoothstep(.76,1.,x)),1.);
       }`
   }));
   const profiles={
     rifle:[.075,1,.76,.08], heavy:[.34,1.7,1,.59],
+    kestrel:[.17,1.55,1,-.77],
     pellet:[.055,.78,.31,.06], quiet:[.09,.78,.044,.16],
   };
   const streaks = new THREE.Mesh(tg, tm); streaks.frustumCulled = false; streaks.renderOrder = 7; group.add(streaks);
+  streaks.name = "Tracers";
 
   // Flight trails: short camera-facing ribbon pieces laid end to end behind anything
   // thrown or launched. Written once and faded on the GPU.
@@ -128,7 +159,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         v.xyz+=axis/max(length(axis),.00001)*position.x*max(aC.w*(1.-k*.72),-v.z*.0022);vC=aC.rgb;vR=vec2(position.x*2.,k);gl_Position=projectionMatrix*v;}`,
     fragmentShader: `varying vec3 vC;varying vec2 vR;void main(){float x=vR.x*vR.x,f=(1.-vR.y)*(1.-vR.y);gl_FragColor=vec4((vC*exp(-3.*x)+vec3(dot(vC,vec3(.4)))*exp(-26.*x)*(1.-vR.y*.6))*f*(1.-smoothstep(.7,1.,abs(vR.x))),1.);}` }));
   const wakes = new THREE.Mesh(lg, lm); wakes.name = "Trails"; wakes.frustumCulled = false; wakes.renderOrder = 7; group.add(wakes);
-  function wake(ax, ay, az, bx, by, bz, life, width, c, power) { const i = trails.next(); trailsEnd = Math.max(trailsEnd, clock.value + life); lA.setXYZW(i, ax, ay, az, clock.value); lB.setXYZW(i, bx, by, bz, life); lC.setXYZW(i, c[0] * power, c[1] * power, c[2] * power, width); }
+  function wake(ax, ay, az, bx, by, bz, life, width, c, power) { const i = trails.next(); clock.trailsEnd = Math.max(clock.trailsEnd, clock.value + life); lA.setXYZW(i, ax, ay, az, clock.value); lB.setXYZW(i, bx, by, bz, life); lC.setXYZW(i, c[0] * power, c[1] * power, c[2] * power, width); }
 
   // Grenades and rounds in the air: one instanced mesh per kind, one for all beacons.
   const LIVE = 16, casing = keep(paintedMaterial()), air = {}, lamp = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(.0075, 10, 8)), keep(new THREE.MeshBasicMaterial({ toneMapped: false })), LIVE * 2);
@@ -187,7 +218,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1);
-  function decal(kind, x, y, z, nx, ny, nz, size, shade = .5) { const i = holesRing.next(); marks = Math.min(D, marks + 1); marksEnd = clock.value + 22; q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28)); m4.compose(p3.set(x + nx * .006, y + ny * .006, z + nz * .006), q, s3.setScalar(size)).toArray(dm4.array, i * 16); dInfo.setXYZW(i, kind, Math.random(), clock.value, shade); dg.instanceCount = marks; }
+  function decal(kind, x, y, z, nx, ny, nz, size, shade = .5) { const i = holesRing.next(); marks = Math.min(D, marks + 1); clock.marksEnd = clock.value + 22; q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28)); m4.compose(p3.set(x + nx * .006, y + ny * .006, z + nz * .006), q, s3.setScalar(size)).toArray(dm4.array, i * 16); dInfo.setXYZW(i, kind, Math.random(), clock.value, shade); dg.instanceCount = marks; }
 
   // Loose bodies: brass and mannequin heads.
   const brass = [], B = high ? 40 : 14, brassMesh = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(.0052, .0056, .034, 7).rotateX(Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ color: 0xc99a5e, metalness: .92, roughness: .34 })), B); brassMesh.count = 0; brassMesh.frustumCulled = false; group.add(brassMesh);
@@ -278,8 +309,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     drone.position.set(Math.cos(a)*32,0,-Math.sin(a)*32).add(centre);
     drone.rotation.set(0,a,-.25);
   }
-  let flash = 0, shake = 0; const flashAt = V();
-  const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flash = Math.max(flash, power); flashAt.set(x, y, z); rig.uFlashColor.value.setRGB(r, g, b); };
+  let shake = 0; const flashAt = new THREE.Vector4(0,0,0,0);
+  const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flashAt.set(x, y, z, Math.max(flashAt.w, power)); rig.uFlashColor.value.setRGB(r, g, b); };
 
   /** A heated blade on metal or armour: a white contact flash and sparks that skip off the floor. */
   function thermal(x, y, z, nx, ny, nz) {
@@ -335,10 +366,51 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     return true;
   }
   let pins;
-  // The shaders and instance matrices place everything; only the drone has a transform of its own.
+  // One short-range, shadowless light adds specular kick on wet surfaces.
+  // Its lifetime is independent of the longer blast and hit glows in the rig.
+  const muzzleLight = keep(new THREE.PointLight(0xffb463, 0, 7, 2)), duration = .055;
+  const pulse = { remaining: 0, peak: 0 };
+  const amber = new THREE.Color(0xffb463), cyan = new THREE.Color(0x64edff);
+  const warmGlow = new THREE.Color(1, .72, .38), coolGlow = new THREE.Color(.25, .9, 1);
+  // Emit directly into the fixed slots. The longer-lived smoke always
+  // outlasts the glint and sparks, so it alone extends the particle timer.
+  const spray = new Float32Array(256);
+  for (let i = 0; i < spray.length; i++) spray[i] = Math.random();
+  function sprayAt(x, y, z, own) {
+    for (let j = 0; j < (own ? 1 : 2); j++) {
+      const i = sparks.next(), k = (i & 63) * 4, life = .4 + .5 * spray[k+3];
+      clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life);
+      const at = i * 4;
+      from.array[at] = x; from.array[at+1] = y; from.array[at+2] = z; from.array[at+3] = clock.value;
+      vel.array[at] = .6 * spray[k] - .3; vel.array[at+1] = .2 + .5 * spray[k+1];
+      vel.array[at+2] = .6 * spray[k+2] - .3; vel.array[at+3] = 2;
+      look.array[at] = life; look.array[at+1] = .1; look.array[at+2] = 1; look.array[at+3] = 0;
+      hue.setXYZW(i, .62, .58, .54, own ? .10 : .22);
+    }
+  }
+  function glintAt(x, y, z, power, cool) {
+    const i = sparks.next();
+    from.setXYZW(i, x, y, z, clock.value);
+    vel.setXYZW(i, 0, 0, 0, 0);
+    look.setXYZW(i, .05, .34 * power, 2, 0);
+    hue.setXYZW(i, cool ? 2 : 9, cool ? 8 : 5, cool ? 12 : 1.8, 0);
+  }
+  function arcAt(x, y, z) {
+    for (let j = 0; j < 5; j++) {
+      const i = sparks.next(), k = (i & 63) * 4;
+      from.setXYZW(i, x, y, z, clock.value);
+      vel.setXYZW(i, 4 * spray[k] - 2, 3 * spray[k+1], 4 * spray[k+2] - 2, 0);
+      look.setXYZW(i, .14, .012, 0, 9);
+      hue.setXYZW(i, .6, 6, 9, 0);
+    }
+  }
+  muzzleLight.name = "Muzzle flash";
+  muzzleLight.visible = false;
+  // The shaders and instance matrices place everything except the drone and light.
   group.matrixAutoUpdate = false; for (const o of group.children) if (o !== drone) o.matrixAutoUpdate = false;
+  group.add(muzzleLight);
   return {
-    group,
+    group, muzzleLight,
     pins(list) { pins = list; },
     support(active,p) {
       overclock=p.alive && p.overclock>0;
@@ -346,11 +418,12 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       drone.visible=active;
     },
     tracer(ax,ay,az,bx,by,bz,kind="rifle") {
-      const i=shots.next(), p=profiles[kind]??profiles.rifle, speed=kind==="heavy"?540:360;
+      const i=shots.next(), p=profiles[kind]??profiles.rifle, speed=kind==="kestrel"?1120:kind==="heavy"?780:640;
       tA.setXYZW(i,ax,ay,az,clock.value);
       tB.setXYZW(i,bx,by,bz,speed);
       tC.setXYZW(i,p[0],p[1],p[2],p[3]);
-      shotsEnd=Math.max(shotsEnd,clock.value+p[0]+Math.hypot(bx-ax,by-ay,bz-az)/speed);
+      const dx=bx-ax, dy=by-ay, dz=bz-az;
+      clock.shotsEnd=Math.max(clock.shotsEnd,clock.value+p[0]+Math.sqrt(dx*dx+dy*dy+dz*dz)/speed);
     },
     impact,
     engine(x,y,z) {
@@ -415,13 +488,18 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     },
     /** Remembers where a round really left the barrel, so it is drawn from there. */
     launch(owner, x, y, z) { let m = muzzles.get(owner); if (!m) muzzles.set(owner, m = {}); m.x = x; m.y = y; m.z = z; m.at = clock.value; },
-    muzzle(x, y, z, power, own) {
-      if (own && overclock) {
-        glare(x,y,z,7*power,.25,.9,1);
-        for (let i=0;i<5;i++) spawn(0,x,y,z,rand(-2,2),rand(0,3),rand(-2,2),.14,.012,.6,6,9,0,9);
-      } else glare(x, y, z, 5 * power);
-      if (!own) spawn(2, x, y, z, 0, 0, 0, .05, .34 * power, 9, 5, 1.8, 0);
-      for (let i = 0; i < (own ? 1 : 2); i++) spawn(1, x, y, z, rand(-.3, .3), rand(.2, .7), rand(-.3, .3), rand(.4, .9), .10, .62, .58, .54, own ? .10 : .22, 0, 2);
+    muzzle(x, y, z, power, own, rail = false) {
+      const cool = rail || own && overclock;
+      muzzleLight.position.set(x, y, z);
+      muzzleLight.color.copy(cool ? cyan : amber);
+      muzzleLight.intensity = pulse.peak = power * (cool ? 29 : 23);
+      pulse.remaining = duration;
+      muzzleLight.visible = true;
+      flashAt.set(x, y, z, Math.max(flashAt.w, power * (cool ? 7 : 5)));
+      rig.uFlashColor.value.copy(cool ? coolGlow : warmGlow);
+      if (cool) arcAt(x, y, z);
+      if (!own) glintAt(x, y, z, power, cool);
+      sprayAt(x, y, z, own);
     },
     shell(x, y, z, vx, vy, vz, big, own) { toss(brass, B, x, y, z, vx, vy, vz, rand(0, 6), rand(0, 6), rand(-20, 20), rand(-20, 20), (big ? 1.7 : 1) * (own ? .62 : 1)); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; toss(heads, 6, e.x, e.y, e.z, (e.x - e.fx) / l * 3.6 + rand(-1, 1), rand(3.2, 5), (e.z - e.fz) / l * 3.6 + rand(-1, 1), 0, 0, rand(-9, 9), rand(-9, 9), 1); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
@@ -452,21 +530,30 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     get shake() { return shake; },
     update(dt, { list = NONE, strikes = NONE, drops } = NONE) {
       clock.value += dt;
+      if (pulse.remaining > 0) {
+        pulse.remaining = Math.max(0, pulse.remaining - dt);
+        const k = pulse.remaining / duration;
+        muzzleLight.intensity = pulse.peak * k * k;
+        muzzleLight.visible = pulse.remaining > 0;
+      }
       const signalled = signals(drops);
-      flash *= Math.exp(-dt * 22); if (flash < .02) flash = 0; rig.uFlash.value.set(flashAt.x, flashAt.y, flashAt.z, flash); shake = Math.max(0, shake - dt * 1.9);
+      flashAt.w *= Math.exp(-dt * 22); if (flashAt.w < .02) flashAt.w = 0; rig.uFlash.value.copy(flashAt); shake = Math.max(0, shake - dt * 1.9);
       tumble(brass, brassMesh, dt, 4, .006); tumble(heads, headMesh, dt, 7, .1);
       if (pins && dt>0) for (const p of pins) {
         wake(p.x,p.y,p.z,p.x,p.y+2.2,p.z,dt,.09,pinLight[p.kind],p.alpha*(.48+.08*Math.sin(clock.value*6)));
       }
       rings.count=0;
-      for (const s of strikes) {
+      for (let i=0;i<strikes.length;i++) {
+        const s=strikes[i];
         if (rings.count>=8) break;
         if (s.fuse>1.1 || s.fuse<=0) continue;
         const y=Math.max(0,collision.ground(s.x,9,s.z,.1,0));
         strike(s.x,y,s.z,-s.fuse/1.1);
         if (dt>0) wake(s.x,y,s.z,s.x,y+90,s.z,Math.max(.001,dt),1.1,LED.frag,.24);
       }
-      for (const s of shells) if (s.age<1) {
+      for (let i=0;i<shells.length;i++) {
+        const s=shells[i];
+        if (s.age>=1) continue;
         s.age+=dt/.78;
         if (s.age<1) strike(s.x,s.y,s.z,Math.max(.001,s.age));
       }
@@ -481,15 +568,17 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       sparks.flush(); clouds.flush(); shots.flush(); trails.flush(); holesRing.flush();
       // Nothing alive means nothing to upload and nothing to draw.
       const t = clock.value;
-      dots.visible = signalled || t <= dotsEnd; streaks.visible = t <= shotsEnd; wakes.visible = signalled || t <= trailsEnd; holes.visible = marks > 0 && t <= marksEnd;
+      dots.visible = signalled || t <= clock.dotsEnd; streaks.visible = t <= clock.shotsEnd; wakes.visible = signalled || t <= clock.trailsEnd; holes.visible = marks > 0 && t <= clock.marksEnd;
     },
     clear() {
+      pulse.remaining = muzzleLight.intensity = 0;
+      muzzleLight.visible = false;
       pins=null; overclock=drone.visible=rings.visible=false; rings.count=0;
       for (const s of shells) s.age=1;
       from.array.fill(-99); tA.array.fill(-99); lA.array.fill(-99); for (const a of [from, tA, lA]) { a.clearUpdateRanges(); a.addUpdateRange(0, a.array.length); a.needsUpdate = true; }
-      for (const r of [sparks, clouds, shots, trails, holesRing]) r.rewind(); dotsEnd = shotsEnd = trailsEnd = marksEnd = 0;
+      for (const r of [sparks, clouds, shots, trails, holesRing]) r.rewind(); clock.dotsEnd = clock.shotsEnd = clock.trailsEnd = clock.marksEnd = 0;
       dots.visible = streaks.visible = wakes.visible = holes.visible = false;
-      muzzles.clear(); brass.length = heads.length = 0; marks = 0; dg.instanceCount = 0; flash = shake = 0; },
+      muzzles.clear(); brass.length = heads.length = 0; marks = 0; dg.instanceCount = 0; flashAt.w = shake = 0; },
     dispose() { own.forEach(o => o.dispose()); quad.dispose(); [brassMesh, headMesh, rings, lamp, ...Object.values(air)].forEach(m => m.dispose()); group.removeFromParent(); },
   };
 }
