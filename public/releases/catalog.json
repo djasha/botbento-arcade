@@ -504,8 +504,13 @@
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "b66af14",
+      "latestSha": "e4499c1",
       "commits": [
+        {
+          "sha": "e4499c1",
+          "date": "2026-12-25",
+          "summary": "Polish phone framing, touch targets and two-controller play in Kitchen and Starlight"
+        },
         {
           "sha": "b66af14",
           "date": "2026-12-25",
@@ -530,19 +535,19 @@
           "sha": "31a16a5",
           "date": "2026-12-25",
           "summary": "Bring live ticket customers and animated handoffs to Bento Kitchen Rush"
-        },
-        {
-          "sha": "646299a",
-          "date": "2026-12-25",
-          "summary": "Reduce Bento Kitchen geometry and HUD work, polish the harbor and profile Tier 3"
         }
       ]
     },
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "b66af14",
+      "latestSha": "714ecc7",
       "commits": [
+        {
+          "sha": "714ecc7",
+          "date": "2026-12-25",
+          "summary": "Polish phone controls, co-op feedback and HUD framing in Kart, Mosslight and Paws"
+        },
         {
           "sha": "b66af14",
           "date": "2026-12-25",
@@ -567,19 +572,19 @@
           "sha": "a1fd94d",
           "date": "2026-12-25",
           "summary": "Refresh five co-op games with full-art covers, galleries and 120 FPS release notes"
-        },
-        {
-          "sha": "b0992d2",
-          "date": "2026-12-25",
-          "summary": "Polish Turbo Bento Kart track lighting, racing slicks and boost effects; batch split-screen rendering"
         }
       ]
     },
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "c9ecb92",
+      "latestSha": "714ecc7",
       "commits": [
+        {
+          "sha": "714ecc7",
+          "date": "2026-12-25",
+          "summary": "Polish phone controls, co-op feedback and HUD framing in Kart, Mosslight and Paws"
+        },
         {
           "sha": "c9ecb92",
           "date": "2026-12-25",
@@ -604,19 +609,19 @@
           "sha": "1857ff8",
           "date": "2026-12-25",
           "summary": "Polish Paws & Fury with arena music, richer animation and tighter combat"
-        },
-        {
-          "sha": "99d10ca",
-          "date": "2026-12-25",
-          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
         }
       ]
     },
     "mosslight": {
       "id": "mosslight",
       "updatedAt": "2026-12-25",
-      "latestSha": "c9ecb92",
+      "latestSha": "714ecc7",
       "commits": [
+        {
+          "sha": "714ecc7",
+          "date": "2026-12-25",
+          "summary": "Polish phone controls, co-op feedback and HUD framing in Kart, Mosslight and Paws"
+        },
         {
           "sha": "c9ecb92",
           "date": "2026-12-25",
@@ -641,19 +646,19 @@
           "sha": "de2658d",
           "date": "2026-12-25",
           "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
-        },
-        {
-          "sha": "8be1ad0",
-          "date": "2026-12-25",
-          "summary": "Batch Mosslight scenery and interpolate co-op animation at display rate"
         }
       ]
     },
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "c9ecb92",
+      "latestSha": "e4499c1",
       "commits": [
+        {
+          "sha": "e4499c1",
+          "date": "2026-12-25",
+          "summary": "Polish phone framing, touch targets and two-controller play in Kitchen and Starlight"
+        },
         {
           "sha": "c9ecb92",
           "date": "2026-12-25",
@@ -678,11 +683,6 @@
           "sha": "2878501",
           "date": "2026-12-25",
           "summary": "Starlight Runway wave 5: couture muses, a seated front row and a gilded Paris atelier"
-        },
-        {
-          "sha": "0766fb0",
-          "date": "2026-12-25",
-          "summary": "Refresh Starlight HUD clearance on phase changes and resume"
         }
       ]
     },
