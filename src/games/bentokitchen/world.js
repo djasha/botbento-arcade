@@ -1,6 +1,8 @@
 import * as T from "three";
 import { art, group, box, disc, ball, hoop, line, fuse, rigid, lantern, food, plated, wine, red, gold, cream, teal } from "./assets.js";
 import { batchRig } from "../../rig-batch.js";
+import { movingParts, capacity } from "./batch.js";
+import { buildCustomers } from "./customers.js";
 import { chef } from "./chefs.js";
 import { counter, station, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
 import { counters, harbor, steam } from "./harbor.js";
@@ -77,7 +79,7 @@ function boat(p, x, z) {
   box(g, wine, 0.181, 0.508, 0, 0.075, 0.074, 3.178).rotation.y = -0.391;
   ball(g, gold, 0.692, 0.515, -1.326, 0.141, 0.049, 0.382).rotation.y = -0.391;
   for (let i = 0; i < 3; i++) disc(g, red, -0.278, 0.61, i * 0.219 - 0.626, 0.137, 0.28);
-  fuse(g);
+  fuse(g).castShadow = false;
   return g;
 }
 function roof(p, x, z) {
@@ -156,7 +158,10 @@ function surroundings(g, p, level, animated, grand, dusk) {
     return;
   }
   if (night) {
-    box(p, surface("stone", 0x977ea4, 9), 0, -1.108, 0, 64, 0.441, 64).castShadow = false;
+    // As with the sea, shade the paving only where the stalls leave it visible.
+    const paving = box(p, surface("stone", 0x977ea4, 9), 0, -1.108, 0, 64, 0.441, 64);
+    paving.castShadow = false;
+    paving.renderOrder = 2;
     for (const i of [-1, 1]) {
       for (let j = -2; j <= 2; j++) roof(g, i * 11.535, j * 4.562);
       tree(g, i * 8.68, -1.726, true);
@@ -235,10 +240,21 @@ function kitchen(g, p, level, stations, animated, grand) {
     if (!grand || SET.includes(s.key)) station(group(unit, 0, 0.922, 0), s);
   }
   if (steel.children.length) fuse(steel, surface("steel", 0xced6de)).castShadow = false;
-  pavilion(g, level);
+  // Behind the service bell, the cedar arcade continues under the noren.
+  pavilion(group(g, 0, 0, -2.71), level);
+  box(g, wine, 0, -0.22, -5.21, 12.58, 0.46, 2.72);
+  for (let i = 0; i < 8; i++)
+    box(g, i % 2 ? 0xbc7044 : 0xcf8353, 0, 0.029, -4.065 - 0.33 * i, 12.46, 0.067, 0.317);
+  box(g, level === 1 ? teal : 0xb53344, 0, 0.065, -4.82, 12.42, 0.006, 1.37);
+  for (const s of [-1, 1]) {
+    box(g, gold, 0, 0.069, -4.82 + s * 0.605, 12.42, 0.004, 0.032);
+    for (let i = 0; i < 4; i++)
+      box(g, gold, s * (2.4 + i), 0.07, -4.8, 0.14, 0.005, 0.14).rotation.y = 0.785;
+  }
+  const shades = group();
   for (const i of [-1, 1]) {
     for (const [x, z, y] of LANTERNS) {
-      if (z > 0) {
+      if (z > -4) {
         box(g, wood, x * i, 0.998, z + 0.177, 0.173, 2.348, 0.173);
         line(
           g,
@@ -252,9 +268,9 @@ function kitchen(g, p, level, stations, animated, grand) {
         );
       }
       if (grand) continue;
-      const lamp = lantern(p, x * i, y, z);
-      const bulb = fuse(lamp);
-      lamps.push(bulb);
+      const lamp = lantern(shades, x * i, y, z);
+      fuse(lamp);
+      lamps.push(lamp);
       animated.push((t) => {
         lamp.position.y = y + Math.sin(t * 2.067 + x * i) * 0.055;
         lamp.rotation.z = Math.sin(t * 1.529 + x) * 0.092;
@@ -290,7 +306,7 @@ function kitchen(g, p, level, stations, animated, grand) {
       belt.position.z = -z;
     });
   }
-  return lamps;
+  return { lamps, shades };
 }
 
 // One draw for every spark, puff, petal and splash. Each particle has its own
@@ -524,7 +540,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   const backdrop = fuse(scenery, new T.MeshLambertMaterial({ vertexColors: true }));
   backdrop.castShadow = false;
   backdrop.receiveShadow = false;
-  const lamps = kitchen(fixed, root, level, state.stations, animated, grand);
+  const { lamps: paper, shades } = kitchen(fixed, root, level, state.stations, animated, grand);
   const kit = grand ? buildKit(root, state) : null;
   const footprints = counters(root, key, low);
   if (!low) animated.push(steam(root));
@@ -543,14 +559,15 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   function glow(parent, x, y, z, size, opacity) {
     glows.push({ parent, offset: new T.Vector3(x, y, z), size, opacity });
   }
-  for (const m of lamps) glow(m.parent, 0, 0.21, 0.174, 2.96, night ? 0.86 : 0.372);
+  const lamps = [];
+  for (const lamp of paper) glow(lamp, 0, 0.21, 0.174, 2.96, night ? 0.86 : 0.372);
   if (kit) {
     lamps.push(kit.glow);
     for (const { g, size } of kit.lamps) glow(g, 0, 0.21, 0.174, 2.96 * size ** 0.4, dusk ? 0.62 : 0.42);
   }
   for (const s of state.stations) if (s.key === "wok" || s.key === "pass") glow(root, s.x, 1.53, s.z, 1.75, 0.494);
   if (night) {
-    const canopy = group(root);
+    const canopy = group(shades);
     for (const j of [-1, 1]) {
       line(
         fixed,
@@ -571,7 +588,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         glow(root, x, y + 0.197, z + 0.241, 2.98, 0.876);
       }
     }
-    lamps.push(fuse(canopy));
+    fuse(canopy);
   }
   fuse(fixed, new T.MeshLambertMaterial({ vertexColors: true })).castShadow = false;
   const petals =
@@ -597,8 +614,12 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       petals.instanceMatrix.needsUpdate = true;
     });
   }
-  for (const m of lamps) m.castShadow = false;
   const chefs = players.map((p) => chef(root, p.accent, p.id, stars));
+  if (paper.length) {
+    root.add(shades);
+    lamps.push(batchRig(shades, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true }))));
+  }
+  for (const m of lamps) m.castShadow = false;
   const halos = new T.InstancedMesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({
     transparent: true, map: falloff, blending: T.AdditiveBlending, depthWrite: false,
   }), glows.length);
@@ -617,7 +638,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(1.76, 1.76).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: wine, map: falloff, transparent: true, opacity: 0.74, depthWrite: false }),
-    2,
+    6,
   );
   shadows.frustumCulled = false;
   root.add(shadows);
@@ -628,16 +649,19 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     edible = new T.MeshStandardMaterial({ vertexColors: true });
   for (const key of new Set([...bins, "salmon", "peeled", "tempura", "broth", ...Object.values(steps).map((s) => s[1]), "shiso", "scallion", "leaf", "yuzu", ...dishes]))
     foods.set(key, fuse(food(null, key), edible).geometry);
-  // A slot shows up to two foods by swapping geometry on the same two meshes.
+  // One skin for trays, hands, flying food and both departing diners.
+  const foodParts = [], room = capacity(foods.values());
+  function foodPart(parent) {
+    const part = {
+      node: group(parent), capacity: room, geometry: null,
+      set(key) { this.geometry = key ? foods.get(key) : null; },
+    };
+    foodParts.push(part);
+    return part;
+  }
   function slot(parent, x, y, z) {
     const g = group(parent, x, y, z);
-    const meshes = [0, 1].map(() => {
-      const m = new T.Mesh(foods.get("rice"), edible);
-      m.receiveShadow = true;
-      m.visible = false;
-      g.add(m);
-      return m;
-    });
+    const meshes = [foodPart(g), foodPart(g)];
     return { group: g, meshes, code: null, born: -10 };
   }
   function fill(s, one, two) {
@@ -645,11 +669,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     for (let i = 0; i < 2; i++) {
       const key = i ? two : one,
         m = s.meshes[i];
-      m.visible = !!key;
+      m.set(key);
       if (!key) continue;
-      m.geometry = foods.get(key);
-      m.position.x = two ? (i ? 0.189 : -0.189) : 0;
-      m.scale.setScalar(two ? 0.621 : 1);
+      m.node.position.x = two ? (i ? 0.189 : -0.189) : 0;
+      m.node.scale.setScalar(two ? 0.621 : 1);
     }
   }
   function held(s, key) {
@@ -686,10 +709,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   }
   const hands = chefs.map((rig) => slot(rig.carry, 0, 0, 0));
   const flights = [0, 1, 2, 3].map(() => {
-    const mesh = new T.Mesh(foods.get("rice"), edible);
-    mesh.visible = false;
-    root.add(mesh);
-    return { mesh, live: false, start: 0, x: 0, z: 0, tx: 0, tz: 0, chef: -1, tray: null };
+    const part = foodPart(root);
+    return { part, mesh: part.node, live: false, start: 0, x: 0, z: 0, tx: 0, tz: 0, chef: -1, tray: null };
   });
   const flightTicks = 0.27 * 60;
   const views = [0, 1].map(() => ({ x: 0, z: 0, angle: 0 }));
@@ -714,8 +735,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         const f = flights.find((q) => !q.live);
         rig.bump(-2.4);
         if (!f) return;
-        f.live = f.mesh.visible = true;
-        f.mesh.geometry = foods.get(e.to !== undefined && state.chefs[e.to].orderId ? plated(e.item) : base(e.item));
+        f.live = true;
+        f.part.set(e.to !== undefined && state.chefs[e.to].orderId ? plated(e.item) : base(e.item));
         f.start = state.frame;
         f.x = e.x;
         f.z = e.z;
@@ -775,7 +796,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         return fx.burst(e.x, e.z, "expire");
     }
   }
-  const lens = { lift: 0 };
+  const lens = { lift: 0, tickets: 0 };
+  const customers = buildCustomers(root, state, camera, lens, reduced, foodPart, shadows);
+  const meals = movingParts(root, "kitchen-food", foodParts, edible);
+  meals.mesh.receiveShadow = true;
   // How much world to show: the stall, the stall and its terrace, or all of it.
   const FRAMING = [null, { x: 0, w: 14.68 }, { x: -1.72, w: 18.1 }, { x: 0, w: 21.5 }];
   const shot = { x: 0, w: 14.68, pan: 0, tier: 0 };
@@ -898,7 +922,6 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       if (late && !idle && Math.floor(time * 2.6 + i * 0.5) !== Math.floor((time - elapsed) * 2.6 + i * 0.5))
         fx.sweat(x, z, Math.floor(time * 2.6) + i);
     }
-    shadows.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < flights.length; i++) {
       const f = flights[i];
       if (!f.live) continue;
@@ -909,7 +932,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       f.mesh.position.set(f.x + (tx - f.x) * u, 0.95 + 5.6 * u * (1 - u), f.z + (tz - f.z) * u);
       f.mesh.rotation.set(0, u * 2.2, u * tau);
       if (u < 1) continue;
-      f.live = f.mesh.visible = false;
+      f.live = false;
+      f.part.set(null);
       if (f.tray) f.tray.busy = false;
       else {
         chefs[f.chef].bump(3.1);
@@ -954,11 +978,10 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     // where it was on screen.
     const wide = kit ? frameShot(elapsed, idle, cpu) : 14.68,
       cx = shot.x + shot.pan;
-    const across = (idle ? Math.max(15.47, wide * 0.94) : wide) / camera.aspect,
-      close = Math.max(idle ? 8.82 : 10.9, across);
-    const height = idle ? close : Math.max(10.9 * (1 + 1.15 * lens.lift), across);
+    const across = (idle ? Math.max(15.47, wide * 0.94) : wide) / camera.aspect;
+    const height = idle ? Math.max(9.75, across) : Math.max(13.16 * (1 + 1.15 * lens.lift), across);
     const distance = height / (2 * Math.tan(0.266));
-    const aim = idle ? 0.86 : 0.98 + ((height - close) * 0.41) / Math.cos(tilt);
+    const aim = idle ? 1.59 : 2.56 + ((height - Math.max(13.16, across)) * 0.41) / Math.cos(tilt);
     camera.fov = (0.532 * 180) / Math.PI;
     camera.position.set(
       cx + Math.sin(orbit) * distance * Math.cos(tilt),
@@ -968,6 +991,9 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     camera.lookAt(cx, aim, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    customers.draw(alpha, idle, time);
+    shadows.instanceMatrix.needsUpdate = true;
+    meals.update();
     quad.quaternion.copy(camera.quaternion);
     for (let i = 0; i < glows.length; i++) {
       const { parent, offset, size } = glows[i];
@@ -985,7 +1011,8 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       views[i].angle = Math.atan2(state.chefs[i].dx, state.chefs[i].dz);
       aims[i].station = null;
     });
-    for (const f of flights) f.live = f.mesh.visible = false;
+    for (const f of flights) { f.live = false; f.part.set(null); }
+    customers.reset();
     for (const tray of trays) tray.busy = false;
     for (const s of [...pans, ...hands, ...trays.map((t) => t.slot)]) s.code = undefined;
     lastTick = -1;
@@ -1012,5 +1039,5 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     scene.remove(root);
     scene.environment = null;
   }
-  return { render, react, reset, dress, dispose, views, lens };
+  return { render, react, reset, dress, dispose, views, lens, step: customers.step };
 }

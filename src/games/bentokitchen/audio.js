@@ -1,5 +1,6 @@
 import { RATE, samples } from "./synth.js";
 import { createSequencer, note, scores } from "./music.js";
+import { art } from "./assets.js";
 import { DAY } from "./bistro.js";
 
 // Output trims, set by measuring the rendered mix. Percussion sits well under
@@ -16,6 +17,15 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   for (const [name, { data }] of Object.entries(samples())) {
     buffers[name] = ctx.createBuffer(1, data.length, RATE);
     buffers[name].getChannelData(0).set(data);
+  }
+  // decodeAudioData takes ownership of its input. Keep the originals for
+  // the next shift and route every customer sound through the effects pool.
+  if (ctx.decodeAudioData && art()?.cues) {
+    for (const [name, data] of Object.entries(art().cues)) {
+      ctx.decodeAudioData(data.slice(0)).then(buffer => {
+        if (ctx.state !== "closed") buffers[name] = buffer;
+      }).catch(() => {});
+    }
   }
   const node = (type, to) => {
     const n = ctx["create" + type]();
@@ -153,11 +163,12 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
       case "done":
         ring("G6", 0.2, 0);
         return ring("C7", 0.24, 0.075);
+      case "arrival":
+        return hit(buffers.door ? "door" : "bell", 0.24, vary);
       case "order":
-        // After a delivery, let the counter bell finish first.
-        ring("E6", 0.17, 0.34);
-        return ring("B5", 0.17, 0.46);
+        return hit("page", 0.11, vary);
       case "serve":
+        hit(buffers.joy ? "joy" : "shimmer", 0.25, vary, 0.34);
         ring("C6", 0.36, 0);
         ring("E6", 0.26, 0.055);
         ring("G6", 0.26, 0.11);
@@ -225,7 +236,7 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
         for (const [i, k] of ["C6", "E6", "G6", "C7"].entries()) ring(k, 0.18, 0.78 + i * 0.05);
         return hit("shimmer", 0.24, 1, 0.5);
       case "expire":
-        return hit("expire", 0.23);
+        return hit(buffers.sigh ? "sigh" : "expire", 0.23, vary);
       case "tick":
         return hit("tick", e.last ? 0.3 : 0.2, e.last ? 1.26 : 1);
       case "fever":
@@ -280,7 +291,7 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   return { ctx, master, music, sequencer, cue, bed, hush, fever };
 }
 
-const fallback = { pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", buy: "coin", wing: "win" };
+const fallback = { arrival: "chime", pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", buy: "coin", wing: "win" };
 const LEVEL = 0.86;
 /**
  * Owns the context. Sound exists only while a shift is being drawn in play

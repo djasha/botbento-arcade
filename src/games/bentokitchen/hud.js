@@ -271,6 +271,9 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     w = css / scale;
     h = cssHeight / scale;
     ratio = dpr * scale;
+    const ticketTop = shell ? Math.max(bar / scale, 65) : 17;
+    lens.tickets = (ticketTop + TICKET + 7) / h;
+    lens.lift = Math.max(lens.lift, lens.tickets - 0.218);
     const width = Math.round(w * ratio),
       height = Math.round(h * ratio);
     if (layers[0].width === width && layers[0].height === height) return moved;
@@ -308,7 +311,10 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       const plot = s.key === "plot";
       // Beds speak up when a chef is close. Their drops and stars do the rest.
       if (plot && i === -1 && !next) continue;
-      const { x, y } = project(s.x, serve ? 1.598 : s.z > 2 ? (plot ? 0.3 : 0.596) : 1.72, s.z);
+      // Put back-row labels on the front lip, below the bell and the
+      // moving plate. Leave a full head of space for the diners behind it.
+      const back = s.z < -2.5 && !plot;
+      const { x, y } = project(s.x, back ? 0.82 : s.z < -1 && !plot ? 1.02 : s.z > 2 ? (plot ? 0.3 : 0.596) : 1.72, back ? s.z + 0.55 : s.z);
       const needed = (bins.includes(s.key) || s.key === "crate") && demanded(s.key);
       const emphasis = i !== -1 || next || serve || a || b;
       if (small && !emphasis && !needed && !["wok", "board", "pot"].includes(s.key)) continue;
@@ -320,7 +326,8 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       if (a || b) missing(state.orders[+b], x, ty + 32);
       if (!emphasis && !needed) ctx.globalAlpha = 0.8;
       const words = plot ? bed(s) : serve ? (s.vip ? "▲ VIP +25%" : "▲ SERVE") : s.stock === 0 ? "Steaming…" : s.item ? label(s.item) : label(s.key);
-      tag((next && !serve ? "▼ " : "") + words, x, ty, bg, fg, emphasis ? 15 : 13, needed && !next ? s.key : undefined);
+      const size = back ? (emphasis ? 12 : 11) : emphasis ? 15 : 13;
+      tag((next && !serve ? "▼ " : "") + words, x, ty, bg, fg, size, needed && !next ? s.key : undefined);
       ctx.globalAlpha = 1;
     }
   }
@@ -333,7 +340,9 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     if (dirty || !shell || small) {
       ctx.clearRect(0, 0, w, h);
       occupied = 0;
-      reserve(w / 2, 0, w / 2, top + TICKET + 6);
+      // Keep score bursts and chef tags below the customer walkway too.
+      const walkway = project(0, 1.05, -3.04).y;
+      reserve(w / 2, 0, w / 2, Math.max(top + TICKET + 6, walkway));
       if (small) reserve(w / 2, top + TICKET + 37, 80, 39);
       labels(cpu, top, small);
       fixed = occupied;
@@ -448,8 +457,10 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
   }
   function react(e) {
     if (e.kind === "serve") {
-      pop(e.x, e.z, "+" + e.points + (grand ? " coins" : ""), yellow, 27);
-      if (e.fresh) pop(e.x, e.z - 0.75, "Garden Fresh +50%", "#b8f07a", 21);
+      // Float rewards over the clear floor between the chefs and trays.
+      const x = e.vip ? 2.2 : e.x;
+      pop(x, e.z + 2.7, "+" + e.points + (grand ? " coins" : ""), yellow, 24);
+      if (e.fresh) pop(x, e.z + 1.8, "Garden Fresh +50%", "#b8f07a", 18);
     } else if (e.kind === "harvest") pop(e.x, e.z, crops[e.crop].name + "!", "#b8f07a", 23);
     else if (e.kind === "wait") pop(e.x, e.z, "Almost ready…", "#ffe9b8", 18);
     else if (e.kind === "star" && cozy) pop(0, -0.4, "★ Star earned", yellow, 30);
@@ -473,13 +484,14 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     liveDirty = true;
     live.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
+  function prepare(mode) {
+    if (mode === "play" && (!grand || state.phase === "play") && empty) pending = true;
+    if (measure()) dirty = true;
+  }
   function draw(mode, cpu, alpha = 1, dt = 0, bridge = state.bridge) {
     const playing = mode === "play" && (!grand || state.phase === "play");
-    if (playing && empty) pending = true;
-    const resized = measure();
-    dirty ||= resized;
     if (!playing || !w) {
-      if (empty && !resized) return;
+      if (empty) return;
       for (const c of [board, live]) {
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, layers[0].width, layers[0].height);
@@ -605,8 +617,18 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
       project(p.x, 1.9 + (reduced ? 0.5 : 1.3 * (1 - (1 - u) ** 2)), p.z);
       ctx.globalAlpha = Math.min(1, (1 - u) * 3);
       const width = p.width * size, height = (p.size * 1.4 + 12) * size;
-      const x = Math.max(width / 2, Math.min(w - width / 2, at.x));
-      const y = clearY(x, at.y, width / 2, height / 2);
+      let x = Math.max(width / 2, Math.min(w - width / 2, at.x));
+      let y = clearY(x, at.y, width / 2, height / 2);
+      // Several awards at once can fill a column. Try the opposite side
+      // of the aisle before allowing the controls to cover the last one.
+      if (y + height / 2 > h - 86) {
+        const alternate = w / 2 + (x < w / 2 ? 1 : -1) * Math.min(126, (w - width) / 2);
+        const altY = clearY(alternate, at.y, width / 2, height / 2);
+        if (altY < y) {
+          x = alternate;
+          y = altY;
+        }
+      }
       reserve(x, y, width / 2, height / 2);
       region(x, y, width, height);
       ctx.save();
@@ -634,5 +656,5 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     for (const s of sprites) s.canvas.remove();
     for (const layer of layers) layer.remove();
   }
-  return { draw, react, reset, dispose };
+  return { draw, react, reset, dispose, prepare };
 }

@@ -13,7 +13,7 @@ try {
   const cli = realpathSync(execFileSync("which", ["playwright"], { encoding: "utf8" }).trim());
   ({ chromium } = createRequire(cli)("playwright"));
 }
-const output = resolve("scripts/bentokitchen/qa.local");
+const output = resolve("scripts/bentokitchen/qa.local", process.env.ONLINE ? "online" : process.env.BENCH ? "bench" : ".");
 mkdirSync(output, { recursive: true });
 // Each scene is a stage, the bistro it opens with, and what to look at.
 const grand = {
@@ -39,7 +39,9 @@ const scenes = {
 // HARDWARE=1 BENCH=1 CHROMIUM=$(which chromium) node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
 const bench = !!process.env.BENCH;
 const adaptive = bench && !!process.env.ADAPTIVE;
-const LIMIT = bench ? 25 : 42;
+const LIMIT = 28;
+const customers = !!process.env.CUSTOMERS;
+const online = !!process.env.ONLINE;
 const entry = `
 import * as T from "three";
 ${adaptive ? 'import {resolutionScale} from "/src/scene.js";' : ""}
@@ -51,9 +53,17 @@ renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
 const gl=renderer.getContext();
 let game,scene,camera;
+const seats = ${JSON.stringify(online ? {coopMode:"online2p",localSlot:1} : {coopMode:"local2p"})};
 window.setup=async(stageId,campaign)=>{
   await prepare();
   if(!art()?.chef.getObjectByName("Head"))throw Error("Missing baked chef");
+  if(${customers} && !game){
+    const audio=new OfflineAudioContext(1,24000,24000);
+    for(const name of ["door","joy","sigh"]){
+      const effect=await audio.decodeAudioData(art().cues[name].slice(0));
+      if(effect.duration<.3 || effect.duration>1.1)throw Error("Invalid customer effect "+name);
+    }
+  }
   if(game){
     game.dispose();
     if(document.querySelectorAll("canvas").length!==1)throw Error("Leaked HUD");
@@ -64,7 +74,7 @@ window.setup=async(stageId,campaign)=>{
   scene=new T.Scene();camera=new T.PerspectiveCamera(50,innerWidth/height,.08,1800);
   renderer.setPixelRatio(1);
   renderer.setSize(innerWidth,height);
-  game=createGame({scene,camera,renderer,quality:"high",options:{stageId,campaign,audible:()=>false,coopMode:"local2p"},seed:42});
+  game=createGame({scene,camera,renderer,quality:"high",options:{stageId,campaign,audible:()=>false,...seats},seed:42});
   document.body.dataset.mode="ready";
   game.render(.016,"ready");renderer.render(scene,camera);
   return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
@@ -152,6 +162,63 @@ window.play=async(frames)=>{
   const {calls,triangles}=renderer.info.render;
   intervals.sort((a,b)=>a-b);
   return {calls,peak,triangles,p95Ms:intervals[Math.ceil(.95*frames)-1],frameIntervalMs:intervals.reduce((s,t)=>s+t,0)/intervals.length,mainThreadMs:timings.reduce((s,t)=>s+t,0)/timings.length,status:game.status()};
+};
+// Follow actual bot inputs to the first delivery. Draw every simulation
+// tick, including the event frame, so the handoff and reactions are live.
+window.customerFrame=(mark)=>{
+  document.body.dataset.mode="play";
+  let peak=0, ticks=0, delivered=false;
+  const advance=()=>{
+    game.update(1/60,game.botPolicy(0),game.botPolicy(1));
+    game.render(1/60,"play",1);
+    renderer.render(scene,camera);
+    peak=Math.max(peak,renderer.info.render.calls);
+    ticks++;
+  };
+  if(mark==="walk"){
+    while(game.inspect().camp && game.inspect().phase!=="play" && ticks<400)advance();
+    for(let i=0;i<38;i++)advance();
+  }else if(mark==="order"){
+    for(let i=0;i<88;i++)advance();
+    const bubbles=scene.getObjectByName("customer-bubbles");
+    if(bubbles.count!==2)throw Error("Missing order bubble");
+    // The ticket board is 72 logical pixels high, beneath the shell bar.
+    const scale=Math.max(.53,Math.min(innerWidth/1032,innerHeight/675,1.48));
+    const top=document.body.classList.contains("stage")?Math.max(75,65*scale):17*scale;
+    const mat=new T.Matrix4(), corner=new T.Vector3();
+    for(let i=0;i<2;i++){
+      bubbles.getMatrixAt(i,mat);
+      corner.set(0,.5,0).applyMatrix4(mat).project(camera);
+      if((1-corner.y)*innerHeight/2 < top+72*scale)throw Error("Bubble intrudes into tickets");
+    }
+  }else if(mark==="eager" || mark==="urgent" || mark==="missed"){
+    // Let the first pair run out naturally. Skip rendering the long wait.
+    if(mark==="eager")game.reset();
+    const limit=game.inspect().orders[0].limit;
+    const frame=mark==="eager"?Math.floor(limit*.62):mark==="urgent"?Math.floor(limit*.9):limit+14;
+    for(let i=game.inspect().frame;i<frame;i++){
+      game.update(1/60,{},{});
+      if(i<frame-20)continue;
+      game.render(1/60,"play",1);
+      renderer.render(scene,camera);
+      peak=Math.max(peak,renderer.info.render.calls);
+    }
+    if(mark==="missed" && !game.inspect().expired)throw Error("No ticket expired");
+  }else if(mark==="slide"){
+    while(!delivered && ticks<1800){
+      advance();
+      delivered=game.inspect().events.some(e=>e.kind==="serve");
+    }
+    if(!delivered)throw Error("No bot delivery");
+    for(let i=0;i<11;i++)advance();
+  }else{
+    const n=mark==="celebrate"?50:62;
+    for(let i=0;i<n;i++)advance();
+    if(mark==="celebrate" && scene.getObjectByName("customer-bubbles").count<6)throw Error("Missing celebration");
+  }
+  if(gl.getError())throw Error("WebGL error during "+mark);
+  const s=game.inspect();
+  return {mark,frame:s.frame,served:s.served,peak};
 };
 window.card=()=>{
   document.body.dataset.mode="play";
@@ -248,12 +315,23 @@ try {
     await page.evaluate(() => localStorage.clear());
     const device = await page.evaluate(([id, camp]) => window.setup(id, camp), [stageId, campaign]);
     console.log(id, device);
-    if (bench && (!/Vulkan/.test(device) || /SwiftShader|llvmpipe/i.test(device))) throw Error("Hardware Vulkan required");
+    if ((bench || process.env.HARDWARE) && (!/Vulkan/.test(device) || /SwiftShader|llvmpipe/i.test(device))) throw Error("Hardware Vulkan required");
     await page.screenshot({ path: output + "/" + id + "-ready.png" });
     if (stageId === "story" && !bench && process.env.SHELL_HUD) {
       await page.evaluate(() => window.card());
       await page.waitForTimeout(400);
       await page.screenshot({ path: output + "/" + id + "-card.png" });
+    }
+    if (customers && !shop && !bench) {
+      const marks = ["walk", "order", "slide", "celebrate", "leave"];
+      if (id === "harbor-stall") marks.push("eager", "urgent", "missed");
+      for (const mark of marks) {
+        const report = await page.evaluate((m) => window.customerFrame(m), mark);
+        console.log(report);
+        if (report.peak > LIMIT) errors.push(id + ": " + report.peak + " draw calls");
+        await page.screenshot({ path: output + "/" + id + "-" + mark + ".png" });
+      }
+      continue;
     }
     if (shop) {
       if ((await page.evaluate(() => window.shop())) !== "shop") errors.push(id + ": the panel did not open");
@@ -262,6 +340,7 @@ try {
         ? await page.evaluate(() => window.benchmark(180))
         : await page.evaluate((n) => window.play(n), Number(process.env.FRAMES ?? frames ?? 8));
       console.log(report);
+      if (bench && report.gpu.median >= 5) errors.push(id + ": GPU median exceeds budget");
       if (bench && report.triangles.peak >= 150000) errors.push(id + ": triangle budget exceeded");
       if (bench && report.frame.median < report.gpu.median / 2) errors.push(id + ": browser queued frames ahead of GPU");
       if (report.peak > LIMIT) errors.push(id + ": " + report.peak + " draw calls");

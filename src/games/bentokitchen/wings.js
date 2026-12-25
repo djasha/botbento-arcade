@@ -368,7 +368,13 @@ export function buildKit(parent, state) {
         ball(g, gold, 0, 0.99, s * 0.86, 0.05);
       }
     }, when, 3);
-    piece(7.4, 0, -3.72, (g) => {
+    piece(8.24, 0, -5.25, (g) => {
+      box(g, wine, 0, -0.22, 0, 4.08, 0.46, 2.75);
+      box(g, 0xe2a454, 0, 0.035, 0, 4.08, 0.054, 2.73);
+      box(g, 0xb53344, 0, 0.065, 0.43, 4.08, 0.006, 1.37);
+      for (const s of [-1, 1]) box(g, gold, 0, 0.069, 0.43 + s * 0.605, 4.08, 0.004, 0.032);
+    }, when, 0);
+    piece(7.4, 0, -6.44, (g) => {
       for (const s of [-1, 1]) {
         disc(g, red, s * 0.92, 1.25, 0, 0.11, 2.5, 0.14, 12);
         disc(g, dark, s * 0.92, 0.14, 0, 0.18, 0.28);
@@ -381,7 +387,7 @@ export function buildKit(parent, state) {
       for (const s of [-1, 1]) box(g, gold, s * 1.36, 2.68, 0, 0.18, 0.13, 0.27, 0.03).rotation.z = s * 0.5;
     }, when, 4);
     // Three gilded screens stand behind the golden pass.
-    piece(8.9, 0, -4.02, (g) => {
+    piece(8.9, 0, -6.55, (g) => {
       for (let i = -1; i <= 1; i++) {
         const f = group(g, i * 0.86, 1.05, Math.abs(i) * 0.12);
         f.rotation.y = -i * 0.24;
@@ -451,10 +457,10 @@ export function buildKit(parent, state) {
       disc(g, 0xe0b874, 0, 0.14, 0, 0.045, 0.24);
       for (let i = 0; i < 8; i++) disc(g, 0xf0d3a0, Math.sin(i * 0.785) * 0.06, -0.03, Math.cos(i * 0.785) * 0.06, 0.012, 0.18);
     }, () => uses("brew"), 9);
-    rope([[6.45, 2.4, -3.85], [8.2, 2.6, -3.6], [10.2, 2.4, -3.85]], when, 6);
+    rope([[6.45, 2.4, -6.45], [8.2, 2.6, -6.36], [10.2, 2.4, -3.85]], when, 6);
     piece(10.2, 0, 3.6, (g) => box(g, red, 0, 1.2, 0, 0.12, 2.4, 0.12, 0.03), when, 5);
     rope([[10.2, 2.4, -3.85], [10.2, 1.95, -0.1], [10.2, 2.4, 3.6]], when, 6);
-    lamp(6.35, 1.78, -3.62, 0.5, when, 8);
+    lamp(6.35, 1.78, -6.32, 0.5, when, 8);
     lamp(10.2, 1.78, -1.9, 0.66, when, 10);
     lamp(10.2, 1.78, 1.6, 0.66, when, 12);
     lamp(9.95, 2.02, -3.72, 0.6, when, 14);

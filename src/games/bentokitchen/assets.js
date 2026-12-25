@@ -10,10 +10,17 @@ export function prepare() {
     const { artPack, offline } = await import("../../art.js");
     if (offline()) return;
     const pack = artPack("./bentokitchen/");
-    const maps = {};
+    const maps = {}, cues = {};
     const [glb, sky] = await Promise.all([
       pack.model("chef"),
       new HDRLoader().loadAsync(pack.url("harbor.hdr")),
+      ...["door", "joy", "sigh"].map(async name => {
+        // Audio is optional in the portable player and on older cached builds.
+        try {
+          const response = await fetch(pack.url(name + ".wav"));
+          if (response.ok) cues[name] = await response.arrayBuffer();
+        } catch { /* The mixer has built-in effects for this case. */ }
+      }),
       ...["cedar", "tile", "stone", "steel"].map(async (name) => {
         const [map, normalMap, roughnessMap] = await Promise.all(
           ["Diffuse", "nor_gl", "Rough"].map((suffix) => pack.image(name + "-" + suffix, suffix === "Diffuse")),
@@ -27,7 +34,7 @@ export function prepare() {
       }),
     ]);
     sky.mapping = T.EquirectangularReflectionMapping;
-    baked = { maps, sky, chef: glb.scene };
+    baked = { maps, sky, cues, chef: glb.scene };
   };
   return (pending ??= load().catch(() => {
     pending = null;
