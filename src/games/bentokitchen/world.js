@@ -6,6 +6,7 @@ import { buildCustomers } from "./customers.js";
 import { chef, highFives, FIVE } from "./chefs.js";
 import { nooks, TABLE } from "./dining.js";
 import { sakura } from "./sakura.js";
+import { islets, tide } from "./islets.js";
 import { counter, station, nook, CANDLE, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
 import { counters, harbor, steam } from "./harbor.js";
 import { buildKit } from "./wings.js";
@@ -50,26 +51,6 @@ function surface(name, color, repeat = 1) {
     };
   }
   return m;
-}
-function tree(p, x, z) {
-  const g = group(p, x, -0.8, z);
-  line(
-    g,
-    dark,
-    [
-      [0, 0, 0],
-      [0.21, 1, 0],
-      [0, 2.08, 0.221],
-      [-0.36, 2.52, 0],
-    ],
-    0.242,
-  );
-  for (let i = 0; i < 14; i++) {
-    const t = i * 2.4;
-    const c = [0x47a786, 0x89c957, 0x237c66];
-    ball(g, c[i % 3], Math.sin(t) * 1.33, 2.9 + Math.sin(i * 1.037) * 0.568, Math.cos(t) * 1.02, 0.962, 0.693, 0.885);
-  }
-  ball(g, 0x89d668, 0, 3.61, 0, 1.114, 0.74, 1.053);
 }
 function boat(p, x, z) {
   const g = group(p, x, -0.898, z);
@@ -123,13 +104,7 @@ function pavilion(g, level) {
   for (let i = -22; i <= 22; i++) disc(g, 0x2c626f, i * 0.276, 3.029, -3.715, 0.076, 0.686, 0.091, 8).rotation.x = 1.571;
 }
 
-function island(g, x, z, w, color) {
-  ball(g, color, x, -1.062, z, w, 1.333, w * 0.836);
-  for (let i = 0; i < 6; i++)
-    ball(g, 0x59b890, x + Math.sin(i * 2.4) * w * 0.611, 0.088, z + Math.cos(i * 2.4) * w * 0.478, 0.892, 0.615, 0.862);
-}
-
-function surroundings(g, p, level, animated, grand, dusk) {
+function surroundings(g, p, level, animated, grand, dusk, low, mood) {
   const night = level === 2;
   if (level === 1) {
     box(g, 0x498e63, 0, -1.1, 0, 80, 0.25, 100);
@@ -176,13 +151,10 @@ function surroundings(g, p, level, animated, grand, dusk) {
     for (let j = -2; j <= 2; j++) roof(g, j * 4.596, -9.361);
     return;
   }
-  animated.push(harbor(p, dusk));
-  for (const i of [-1, 1]) {
-    // The bistro grows out over the water, so its shores stand further back.
-    const far = grand ? 4.2 : 0;
-    island(g, i * (12.66 + far), -4.1 - far * 0.6, 3.364, 0x459a92);
-    tree(g, i * (11 + far), -3.54 - far * 0.6);
-    if (grand) continue;
+  animated.push(harbor(p, dusk, mood));
+  islets(g, grand, low);
+  // The bistro grows out over this water, so only the lone stall moors boats.
+  for (const i of grand ? [] : [-1, 1]) {
     const b = boat(p, i * 8.162, i * 1.927);
     animated.push((t) => {
       b.position.y = -0.883 + Math.sin(t * 1.677 + i) * 0.085;
@@ -206,7 +178,6 @@ function surroundings(g, p, level, animated, grand, dusk) {
         );
     }
   }
-  for (let i = -2; i <= 2; i++) island(g, i * 6.483, -12.382, 3.632, 0x408f91);
 }
 
 function kitchen(g, p, level, stations, animated, grand) {
@@ -451,6 +422,16 @@ function particles(parent, night, low, map) {
         spawn(x, 3.8, z, -side * 0.37, -0.77, 0.18, 4.5, PETAL, 0, 0.27, 0, 0.93);
         spawn(x, 0.48, -z, 0.12, 0.32, -0.09, 2.1, GOLD, 0, 0.22, -0.05, 1);
       }
+      const a = last * 2.399;
+      if (state.daily === "bloom" && !(low && last % 3)) {
+        // Pollen drifts in off the garden and hangs in the sun.
+        const wide = 6.4 + state.camp.tier * 1.5;
+        spawn(wide * Math.sin(a) - 1, 0.7 + 1.3 * Math.abs(Math.cos(last * 1.7)), 4.2 * Math.cos(last * 1.13), 0.42, 0.16, 0.14 * Math.sin(last), 4.2, last % 4 ? SPARK : CREAM, 0, 1.15 + (last % 3) * 0.4, 0.2, 1);
+      } else if (state.daily === "lantern" && last % 3 === 0) {
+        // Paper lights rise from the bay around the deck.
+        const side = last % 2 ? 1 : -1;
+        spawn(side * (7 + (state.camp.tier - 1) * 1.9 + 2 * Math.abs(Math.sin(a))), -0.7, 5 * Math.cos(last * 1.27) - 1.4, 0.1, 0.62, 0, 5, last % 4 ? SPARK : GOLD, 0, 2.5, -0.8, 1);
+      }
       for (let i = 0; i < state.stations.length; i++) {
         const s = state.stations[i],
           wok = s.key === "wok";
@@ -523,12 +504,15 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   const root = group(scene),
     fixed = group(root),
     animated = [];
+  // How far the lantern festival has turned the light, from 0 to 1.
+  const mood = { glow: 0 };
   scene.background = new T.Color(night ? 0x2e234a : dusk ? 0xffc39a : level === 1 ? 0x99d08c : 0x78dfec);
   if (art()) {
     scene.environment = art().sky;
     scene.environmentIntensity = night ? 0.183 : 0.257;
   }
-  root.add(new T.HemisphereLight(night ? 0xc9bbff : dusk ? 0xffe3d6 : 0xe0f3ff, night ? 0x8665aa : 0xf9b08c, night ? 0.957 : 1.217));
+  const sky = new T.HemisphereLight(night ? 0xc9bbff : dusk ? 0xffe3d6 : 0xe0f3ff, night ? 0x8665aa : 0xf9b08c, night ? 0.957 : 1.217);
+  root.add(sky);
   const key = new T.DirectionalLight(night ? 0xffb075 : dusk ? 0xffc27d : 0xffe4bf, night ? 1.322 : 1.546);
   key.position.set(-6, 10, 4);
   root.add(key);
@@ -549,9 +533,23 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     bounce.position.set(0, 2, -3);
     root.add(bounce);
   }
+  // Each light and its festival color. The lanterns themselves burn brighter.
+  const evening = [[scene.background, 0xff9d70], [sky.color, 0xd9b8f5], [sky.groundColor, 0xd08aa0], [key.color, 0xffa257], [rim.color, 0xffb27a]].map(([color, to]) => [color, color.clone(), new T.Color(to)]);
+  let lit = 0;
+  function festival(dt, on) {
+    const goal = on ? 1 : 0;
+    if (lit === goal) return;
+    lit = reduced || !clock ? goal : Math.abs(goal - lit) < 0.004 ? goal : lit + (goal - lit) * (1 - Math.exp(-dt * 2.2));
+    mood.glow = lit;
+    for (const [color, from, to] of evening) color.lerpColors(from, to, lit);
+    sky.intensity = 1.217 - 0.2 * lit;
+    key.intensity = 1.546 - 0.24 * lit;
+    halos.material.color.setScalar(1 + 0.75 * lit);
+  }
   const scenery = group(root);
-  surroundings(scenery, root, level, animated, grand, dusk);
-  const backdrop = fuse(scenery, new T.MeshLambertMaterial({ vertexColors: true }));
+  surroundings(scenery, root, level, animated, grand, dusk, low, mood);
+  const inland = night || level === 1;
+  const backdrop = fuse(scenery, inland ? new T.MeshLambertMaterial({ vertexColors: true }) : tide(scenery, animated));
   backdrop.castShadow = false;
   backdrop.receiveShadow = false;
   const { lamps: paper, shades } = kitchen(fixed, root, level, state.stations, animated, grand);
@@ -739,7 +737,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   const flightTicks = 0.27 * 60;
   const views = [0, 1].map(() => ({ x: 0, z: 0, angle: 0 }));
   const aims = [0, 1].map((i) => ({ station: null, born: 0, color: new T.Color(players[i].accent) }));
-  const lit = new T.Color(),
+  const ring = new T.Color(),
     guide = new T.Color(0xffd23f),
     spot = new T.Vector3();
   // `time` drives scenery and quickens in fever. `clock` is plain seconds.
@@ -809,6 +807,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       case "serve":
         rig.cheer(0.72);
         if (e.fresh || e.vip) fx.burst(e.x, e.z, "glory");
+        if (e.critic) customers.salute(e.x, time);
         return fx.burst(e.x, e.z, "serve");
       case "star":
         for (const c of chefs) c.cheer(1.1);
@@ -878,6 +877,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     if (!reduced) time += elapsed * (state.fever ? 1.26 : 1);
     const bridge = previous.bridge + (state.bridge - previous.bridge) * alpha;
     if (bound !== state.stations) bind();
+    if (grand) festival(elapsed, state.daily === "lantern");
     if (kit) {
       // New wings wait for the panel to close, then arrive piece by piece.
       if (state.phase !== "shop" && kit.sync(clock, reduced || clock <= 0.2) && clock > 0.2) {
@@ -898,7 +898,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       }
     }
     for (let i = 0; i < animated.length; i++) animated[i](time, state, bridge);
-    for (let i = 0; i < lamps.length; i++) lamps[i].material.emissive.set(state.fever ? 0xffab18 : night ? 0xb7350a : 0x4f1002);
+    for (let i = 0; i < lamps.length; i++) lamps[i].material.emissive.set(state.fever ? 0xffab18 : night || lit > 0.5 ? 0xb7350a : 0x4f1002);
     for (let i = 0; i < trays.length; i++) {
       const tray = trays[i],
         s = tray.station;
@@ -1001,7 +1001,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
         }
         if (!s) continue;
         const pop = reduced ? 0 : 0.22 * Math.exp(-(clock - aim.born) * 14);
-        frames.add(s, s.key === "belt" ? -bridge : s.z, pop - (i && aims[0].station === s && cpu !== 0 ? 0.13 : 0), lit.copy(aim.color).lerp(white, pop * 2));
+        frames.add(s, s.key === "belt" ? -bridge : s.z, pop - (i && aims[0].station === s && cpu !== 0 ? 0.13 : 0), ring.copy(aim.color).lerp(white, pop * 2));
       }
     }
     frames.done();

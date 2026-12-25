@@ -19,6 +19,7 @@ export const meta = {
     { keys: "Hold Shift / G / K / M · B / Y / LB / LT", label: "Chop, fry or simmer at the marked counter. Your chef stays put until it is done. At an empty bed: change the seed." },
     { keys: "Tap the same button", label: "Holding food: toss it the way you face. Empty hands on the move: dash." },
     { keys: "Bistro panel", label: "Walk to browse, Pick to buy, Prep to close. Mouse and touch work too. In Cozy, open it at the Bistro book or press both buttons." },
+    { keys: "R · View / Select", label: "Open the recipe book: every dish, its steps and what it pays. Solo and 2P Local pause while you read." },
     { keys: "H · ? button", label: "Show or hide the controls strip" },
     { keys: "2P Local", label: "P1: WASD + F/G. P2: arrows + N/M. Or one controller each." },
     { keys: "P / Esc · Start", label: "Pause" },

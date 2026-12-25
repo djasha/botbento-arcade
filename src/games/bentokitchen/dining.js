@@ -2,6 +2,7 @@
 // Integer clocks only and no three.js, because the bistro pays for all of it
 // and the score check imports this file. In Classic Rush the same rules run
 // beside the shift, for the eye alone. See customers.js.
+import { visiting } from "./campaign.js";
 export const cast = ["fisherman", "traveler", "foodie", "student", "critic"];
 export const cravings = {
   fisherman: ["sashimi", "grill"],
@@ -30,7 +31,7 @@ export const stool = (state, seat) => (!seat ? -STOOL.x : state.camp?.tier === 3
 export const golden = (state, slot, dish) =>
   state.camp?.tier === 3 && (slot === 1 || dish === "golden" || dish === "imperial" || dish === "parfait");
 export function patron(state, slot, id, dish) {
-  if (dish === "golden" || dish === "imperial") return "critic";
+  if (dish === "golden" || dish === "imperial" || visiting(state, id)) return "critic";
   if (slot === 1 && golden(state, slot, dish)) return "critic";
   if (dish === "parfait") return "traveler";
   return cast[(id - 1 + state.level + (state.camp?.day ?? 1) - 1) % 4];

@@ -3,7 +3,7 @@
 // one stream of buttons always cooks the same evening on every device.
 import {
   recipes, crops, herbs, wings, shelves, campaign, decode, symbolOf, SYMBOLS,
-  offer, purchase, closeDay, beat, bump, earn, look, stash,
+  offer, purchase, closeDay, beat, bump, earn, look, stash, dailyOf, feverRate, perks, visiting,
 } from "./campaign.js";
 import { LOVED, STOOL, TIP, claim, craves, golden, nooks, patron, stool, tidy } from "./dining.js";
 
@@ -169,9 +169,11 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     const menu = state.camp.recipes;
     // A dish learned since the last shift is the second ticket of the day.
     let dish = sequence === 1 && novel ? novel : sequence === 0 ? "onigiri" : menu[(rng >>> 16) % menu.length];
+    // The visiting critic asks for the grandest plate in the house.
+    if (visiting(state, sequence + 1)) dish = menu.reduce((a, b) => (recipes[b].value > recipes[a].value ? b : a));
     if (dish === other?.dish) dish = menu[(menu.indexOf(dish) + 1) % menu.length];
     const hard = Math.min(18, state.camp.day) * 1.1;
-    const time = (74 - hard + recipes[dish].value / 20) * 60 * tune.pace * (has("heater") ? 1.25 : 1);
+    const time = (74 - hard + recipes[dish].value / 20) * 60 * tune.pace * (has("heater") ? 1.25 : 1) * (perks(state).pace ?? 1);
     return { id: ++sequence, dish, parts: [], fresh: false, ticks: Math.round(time), limit: Math.round(time), taken: false };
   }
   function build() {
@@ -193,6 +195,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     // Fresh hands and two new tickets. Beds and shelves keep what they hold.
     rng = (seed ^ Math.imul(state.camp.day * 31 + state.camp.rev, 2654435761)) >>> 0;
     sequence = 0;
+    state.daily = cozy ? null : dailyOf(state.camp.day);
     state.orders = [];
     state.orders[0] = order();
     state.orders[1] = order(state.orders[0]);
@@ -255,7 +258,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
   function morning() {
     state.card = beat(state.camp, mode);
     phase("card");
-    emit("card", {}, { who: state.card.who });
+    emit("card", {}, { who: state.card.who, daily: state.daily });
   }
   const at = (key) => state.stations.find((s) => s.key === key && !s.off);
 
@@ -396,7 +399,12 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     if (o.fresh) coins *= 1.5;
     if (has("heater")) coins *= 1.15;
     if (s.vip) coins *= 1.25;
-    if (state.fever) coins *= 1.5;
+    if (state.fever) coins *= feverRate(state);
+    const event = perks(state),
+      critic = visiting(state, o.id),
+      chained = !!event.chain && state.combo > 1;
+    if (critic) coins *= event.tip;
+    if (chained) coins *= event.chain;
     const tray = state.orders.indexOf(o),
       loved = craves(patron(state, tray, o.id, o.dish), o.dish);
     if (loved) coins *= LOVED;
@@ -406,7 +414,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     state.today.coins += coins;
     state.today.served++;
     if (o.fresh) state.today.fresh++;
-    emit("serve", p, { points: coins, dish: o.dish, fresh: o.fresh, vip: !!s.vip, warm: has("heater"), loved });
+    emit("serve", p, { points: coins, dish: o.dish, fresh: o.fresh, vip: !!s.vip, warm: has("heater"), loved, critic, chained });
     if (cozy) {
       // The till is always open here, and a happy crowd leaves a star.
       earn(state.camp, coins);
@@ -718,7 +726,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
       if (s.key !== "plot" || s.off) continue;
       const plot = camp.plots[s.plot];
       if (!plot.stage || plot.stage > 3) continue;
-      plot.grow += plot.water ? 4 : 1;
+      plot.grow += (plot.water ? 4 : 1) * (perks(state).grow ?? 1);
       if (plot.grow < GROW) continue;
       plot.grow = 0;
       plot.stage++;

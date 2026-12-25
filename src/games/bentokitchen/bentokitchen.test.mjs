@@ -13,7 +13,9 @@ import { createAudio } from "./audio.js";
 import { createSequencer, scores } from "./music.js";
 import { samples } from "./synth.js";
 import { DAY, GROW, base, isFresh, layout, steps, zone } from "./bistro.js";
-import { BEDS, SYMBOLS, campaign, crops, decode, dishes, encode, herbs, look, machineIds, machines, offer, shelves, signal, wings } from "./campaign.js";
+import { BEDS, SYMBOLS, campaign, crops, dailies, dailyOf, decode, dishes, encode, feverRate, herbs, look, machineIds, machines, nextRecipe, offer, perks, shelves, signal, visiting, wings } from "./campaign.js";
+import { describe as say, recipeCards } from "./book.js";
+import { GATE, islets, tide } from "./islets.js";
 import { KEY, createSave } from "./save.js";
 import { createKeys } from "./keys.js";
 import { createReplay, pack, record } from "../../replay.js";
@@ -1668,6 +1670,7 @@ test("garden, machines and coins have their own sounds, and the bistro plays its
     { kind: "plant" }, { kind: "seed" }, { kind: "water" }, { kind: "sprout" }, { kind: "ripe" }, { kind: "harvest" }, { kind: "steam" },
     { kind: "fry" }, { kind: "ding" }, { kind: "wait" }, { kind: "card" }, { kind: "open" }, { kind: "nav" }, { kind: "ask" }, { kind: "deny" },
     { kind: "shop" }, { kind: "closed", stars: 2 }, { kind: "buy", id: "turbo" }, { kind: "wing", id: "wing2" }, { kind: "serve", fresh: true, points: 20 },
+    { kind: "serve", points: 20, chained: true }, { kind: "serve", points: 20, critic: true },
   ];
   const count = (queue) => {
     FakeContext.all = [];
@@ -1678,7 +1681,12 @@ test("garden, machines and coins have their own sounds, and the bistro plays its
     return n;
   };
   const calm = count([]);
-  for (const cue of cues) assert.ok(count([{ x: 0, z: 0, slot: 0, ...cue }]) > calm, cue.kind);
+  const heard = (cue) => count([{ x: 0, z: 0, slot: 0, ...cue }]);
+  for (const cue of cues) assert.ok(heard(cue) > calm, cue.kind);
+  for (const daily of Object.keys(dailies)) assert.ok(heard({ kind: "card", daily }) > heard({ kind: "card" }) + 3, daily + " signs its card");
+  const plain = heard({ kind: "serve", points: 20 });
+  assert.ok(heard({ kind: "serve", points: 20, chained: true }) > plain);
+  assert.ok(heard({ kind: "serve", points: 20, critic: true }) >= plain + 9, "three shells of three sounds");
   for (const stageId of ["story", "cozy"]) {
     FakeContext.all = [];
     const { game } = open({ stageId, coopMode: "local2p", audible: s.audible, campaign: GRAND });
@@ -1862,7 +1870,8 @@ test("a dine-in tip is fifteen coins and a favorite pays a fifth more, in the bi
     fix?.(k.state);
     return k;
   };
-  const terrace = { ...GRAND, tier: 2, machines: [] };
+  // Day 13 is a lantern festival. It only touches fever, so plain dishes keep their price.
+  const terrace = { ...GRAND, day: 13, tier: 2, machines: [] };
   for (const mode of ["story", "cozy"]) {
     const { state, cook, step, log } = play(terrace, mode);
     // The guest on tray A is settled by ticket number. Ask for both kinds.
@@ -2091,4 +2100,271 @@ test("300/300 online ticks match byte for byte with different customer render sc
   assert.ok(reference.state.served > 0);
   host.dispose();
   guest.dispose();
+});
+
+// ---- Daily events, the recipe book and the harbor ----
+
+const DAYS = { critic: 8, lantern: 9, bloom: 10, rush: 11 };
+
+test("every Story morning brings one of four events, picked by the day alone", () => {
+  for (let day = 1; day <= 60; day += 4) {
+    const four = [0, 1, 2, 3].map((n) => dailyOf(day + n));
+    if (day !== 13) assert.equal(new Set(four).size, 4, "days " + day + " to " + (day + 3) + ": " + four);
+  }
+  assert.equal(dailyOf(15), "lantern", "the harbor festival of the story");
+  for (const [daily, day] of Object.entries(DAYS)) {
+    assert.equal(dailyOf(day), daily);
+    assert.ok(dailies[daily].name && dailies[daily].line && dailies[daily].tag);
+    const seeds = [1, 721].map((seed) => {
+      const { state } = createSimulation({ stageId: "story", seed, options: { coopMode: "local2p", campaign: { ...GRAND, day } } });
+      return state.daily;
+    });
+    assert.deepEqual(seeds, [daily, daily]);
+    // The morning card carries it, for the panel and the jingle.
+    const k = bistro({ ...GRAND, day }, { stageId: "story" });
+    k.step({});
+    const card = k.log.find((e) => e.kind === "card");
+    if (card) assert.equal(card.daily, daily);
+    k.open();
+    assert.equal(k.state.daily, daily);
+  }
+});
+
+test("Cozy has calm days and Classic Rush has no event at all", () => {
+  for (const day of Object.values(DAYS)) {
+    const { state } = createSimulation({ stageId: "cozy", options: { coopMode: "local2p", campaign: { ...GRAND, day } } });
+    assert.equal(state.daily, null);
+    assert.deepEqual(perks(state), {});
+    assert.equal(feverRate(state), 1.5);
+    assert.equal(visiting(state, 3), false);
+  }
+  for (const { id } of classics) {
+    const sim = createSimulation({ stageId: id });
+    for (let i = 0; i < 1200; i++) {
+      sim.step(sim.botPolicy(0), sim.botPolicy(1));
+      for (const e of sim.state.events) assert.ok(!("critic" in e) && !("chained" in e) && !("daily" in e));
+    }
+    assert.ok(!("daily" in sim.state));
+    assert.deepEqual(perks(sim.state), {});
+  }
+});
+
+/** Serve one onigiri on an event day, and the same plate with the event struck out. */
+function pays(daily, set = {}) {
+  return [daily, null].map((event) => {
+    const k = bistro({ ...GRAND, day: DAYS[daily], tier: 2, machines: [] }, { stageId: "story" });
+    k.open();
+    k.state.daily = event;
+    // Without a named ticket, take the first whose guest has no taste for onigiri.
+    const { id = [1, 2, 4].find((n) => patron(k.state, 0, n, "onigiri") !== "student"), ...rest } = set;
+    k.state.orders[0].id = id;
+    // Long timers keep the walk from ending the chain or the fever.
+    k.state.orders[0].ticks = k.state.orders[0].limit = 1e6;
+    Object.assign(k.state, rest);
+    const e = k.cook("onigiri");
+    assert.equal(e.loved, false);
+    return e;
+  });
+}
+const near = (a, b, rate, why) => assert.ok(Math.abs(a - b * rate) <= rate / 2 + 0.5, why + ": " + a + " against " + b);
+
+test("the critic tips half again on every third ticket and asks for the best plate in the house", () => {
+  const [asked, other] = pays("critic", { id: 3 });
+  assert.equal(asked.critic, true);
+  assert.equal(other.critic, false);
+  near(asked.points, other.points, 1.5, "critic");
+  const [with2, without2] = pays("critic");
+  assert.equal(with2.critic, false);
+  assert.equal(with2.points, without2.points);
+  // Whole days: each third ticket seats a critic, whatever tray it lands on.
+  const sim = createSimulation({ stageId: "story", seed: 5, options: { coopMode: "local2p", campaign: { ...GRAND, day: 8, tier: 2 } } });
+  const seen = new Map();
+  for (let i = 0; i < 7000 && sim.state.camp.day === 8; i++) {
+    sim.step(sim.botPolicy(0), sim.botPolicy(1));
+    if (sim.state.phase === "play") sim.state.orders.forEach((o, slot) => seen.set(o.id, [o.dish, patron(sim.state, slot, o.id, o.dish)]));
+  }
+  const best = sim.state.camp.recipes.reduce((a, b) => (recipes[b].value > recipes[a].value ? b : a));
+  const thirds = [...seen].filter(([id]) => id % 3 === 0);
+  assert.ok(thirds.length > 2, "critics came: " + thirds.length);
+  for (const [, [, guest]] of thirds) assert.equal(guest, "critic");
+  assert.ok(thirds.some(([, [dish]]) => dish === best));
+});
+
+test("the lantern festival doubles fever and nothing else", () => {
+  const [lit, plain] = pays("lantern", { fever: 1e6 });
+  near(lit.points, plain.points, 2 / 1.5, "fever");
+  const [calm, same] = pays("lantern");
+  assert.equal(calm.points, same.points);
+  assert.equal(feverRate({ daily: "lantern" }), 2);
+});
+
+test("a bloom ripens every bed in half the time, watered or dry", () => {
+  for (const water of [0, 1]) {
+    const [fast, slow] = ["bloom", null].map((event) => {
+      const k = bistro({ ...GRAND, day: DAYS.bloom, plots: [{ crop: 0, stage: 1 }] }, { stageId: "story" });
+      k.open();
+      k.state.daily = event;
+      const plot = k.state.camp.plots[0];
+      Object.assign(plot, { stage: 1, grow: 0, water });
+      let ticks = 0;
+      while (plot.stage === 1 && ticks < GROW * 2) k.step({}), ticks++;
+      return ticks;
+    });
+    assert.ok(Math.abs(slow - fast * 2) <= 2, "water " + water + ": " + fast + " against " + slow);
+  }
+});
+
+test("the lunch rush pays chains a quarter more, hurries tickets and hurries guests", () => {
+  const [chain, plain] = pays("rush", { combo: 2, chain: 1e6 });
+  assert.equal(chain.chained, true);
+  assert.equal(plain.chained, false);
+  near(chain.points, plain.points, 1.25, "chain");
+  const [first, same] = pays("rush");
+  assert.equal(first.chained, false, "the first dish starts a chain, it does not continue one");
+  assert.equal(first.points, same.points);
+  // Tickets are a tenth shorter. The opening dish is always onigiri.
+  const limit = (day) => createSimulation({ stageId: "story", options: { coopMode: "local2p", campaign: { ...GRAND, day } } }).state.orders[0].limit;
+  const expected = (day) => (74 - Math.min(18, day) * 1.1 + recipes.onigiri.value / 20) * 60 * 1.25;
+  assert.ok(Math.abs(limit(DAYS.rush) - expected(DAYS.rush) * 0.9) <= 1);
+  assert.ok(Math.abs(limit(DAYS.bloom) - expected(DAYS.bloom)) <= 1);
+  // Guests reach the counter in about half the ticks.
+  const walk = (day) => {
+    const { state, advance } = diners("story", { campaign: { ...GRAND, day, tier: 2 }, coopMode: "local2p" });
+    for (let i = 0; i < 200 && state.phase !== "play"; i++) advance(1, { pressed: i % 20 === 19 });
+    let ticks = 0;
+    while (!["ordering", "waiting"].includes(advance(1)[0].phase) && ticks < 400) ticks++;
+    return ticks;
+  };
+  const [hurried, usual] = [walk(DAYS.rush), walk(DAYS.bloom)];
+  assert.ok(hurried < usual * 0.7, hurried + " against " + usual);
+});
+
+test("two devices stay byte-exact through all four event days, and a reset repeats them", () => {
+  const side = (localSlot) => createSimulation({ seed: 404, options: { stageId: "story", coopMode: "online2p", localSlot } });
+  const a = side(0), b = side(1), intro = sent({ ...GRAND, day: 8, tier: 2 }), seats = [wire(), wire()];
+  const lines = [customerLine(a.state), customerLine(b.state)];
+  const days = new Set(), marks = { critic: 0, chained: 0 };
+  for (let f = 0; f < 18000 && !a.state.finished; f++) {
+    const inputs = [seats[0](intro[f] ?? a.botPolicy(0)), seats[1](a.botPolicy(1))];
+    a.step(...inputs);
+    b.step(...JSON.parse(JSON.stringify(inputs)));
+    for (const line of lines) line.step([]);
+    // One screen draws every tick, the other now and then.
+    lines[0].sample(0.4);
+    if (f % 50 === 0) assert.equal(JSON.stringify(a.state), JSON.stringify(b.state));
+    if (a.state.phase === "play") days.add(a.state.daily);
+    for (const e of a.state.events) if (e.kind === "serve") marks.critic += e.critic, marks.chained += e.chained;
+  }
+  assert.equal(JSON.stringify(a.state), JSON.stringify(b.state));
+  assert.ok(days.has("critic") && days.has("lantern"), [...days].join());
+  assert.ok(marks.critic > 0);
+  // The recording limit ends a sitting early, so play the other two from their own morning.
+  for (const day of [DAYS.bloom, DAYS.rush]) {
+    const make = () => createSimulation({ seed: 9, options: { stageId: "story", coopMode: "local2p", campaign: { ...GRAND, day } } });
+    const [c, d] = [make(), make()];
+    const tape = [];
+    for (let f = 0; f < 5000; f++) {
+      const inputs = [digital(c.botPolicy(0)), digital(c.botPolicy(1))];
+      tape.push(inputs);
+      c.step(...inputs);
+      for (const e of c.state.events) if (e.kind === "serve") marks.chained += e.chained;
+    }
+    for (const inputs of tape) d.step(...structuredClone(inputs));
+    assert.equal(JSON.stringify(c.state), JSON.stringify(d.state));
+  }
+  assert.ok(marks.chained > 0);
+});
+
+test("a recorded solo run through event days passes the score check from its buttons", () => {
+  for (const day of [DAYS.critic, DAYS.bloom]) {
+    const intro = sent({ ...GRAND, day }), seat = wire(), seen = new Set();
+    let end = null;
+    const log = createReplay("bentokitchen", "standard", { stageId: "story", character: "momo", partner: "yuzu" });
+    const sim = createSimulation({ seed: 721, options: { stageId: "story", coopMode: "solo" }, finish: (r) => (end = r) });
+    for (let f = 0; !end && f < 14400; f++) {
+      const input = seat(intro[f] ?? sim.botPolicy(0));
+      record(log, input);
+      sim.step(input, null);
+      seen.add(sim.state.daily);
+    }
+    assert.ok(end && seen.size >= 2, [...seen].join());
+    assert.equal(checkReplay(pack(log), { game: "bentokitchen", difficulty: "standard", score: end.score })?.score, end.score);
+  }
+});
+
+test("the recipe book shows ten cards, what is known, what comes next and what each one pays", () => {
+  const at = (camp, stageId = "story") => createSimulation({ stageId, options: { coopMode: "local2p", campaign: camp } }).state;
+  const state = at({}), before = JSON.stringify(state), cards = recipeCards(state);
+  assert.equal(JSON.stringify(state), before, "reading changes nothing");
+  assert.deepEqual(cards.map((c) => c.id), dishes);
+  assert.equal(cards.length, 10);
+  assert.deepEqual(cards.filter((c) => c.status === "known").map((c) => c.id).sort(), [...state.camp.recipes].sort());
+  const next = cards.filter((c) => c.status === "next");
+  assert.equal(next.length, 1);
+  assert.equal(next[0].id, nextRecipe(state.camp).id);
+  assert.match(next[0].how, /^A gift on Day \d+$/);
+  for (const card of cards) {
+    assert.deepEqual(card.steps.map((s) => s.part), recipes[card.id].needs, card.id);
+    for (const { raw, tools } of card.steps) assert.ok(raw && Array.isArray(tools), card.id);
+    assert.equal(card.pay, recipes[card.id].value / 10);
+    assert.equal(card.unit, "coins");
+    assert.equal(!!card.how, card.status !== "known", card.id + " says how to unlock it");
+    assert.ok(say(card).startsWith(card.name) && say(card).includes(card.pay + " coins"));
+  }
+  // The badge is on exactly the dishes the garden can raise the price of.
+  assert.deepEqual(cards.filter((c) => c.fresh).map((c) => c.id).sort(), ["gyoza", "grill", "imperial", "maki", "parfait"].sort());
+  assert.match(say(cards.find((c) => c.fresh)), /50% more when garden fresh/);
+});
+
+test("the next recipe follows the story's gifts, then the shop, and ends when all ten are known", () => {
+  assert.equal(nextRecipe(campaign(GRAND)), null);
+  assert.ok(recipeCards(createSimulation({ stageId: "story", options: { coopMode: "local2p", campaign: GRAND } }).state).every((c) => c.status === "known"));
+  // Learn whatever comes next, over and over. Every dish has its turn once.
+  for (const mode of ["story", "cozy"]) {
+    let camp = campaign({});
+    const order = [];
+    for (let step; (step = nextRecipe(camp, mode)); camp = { ...camp, recipes: [...camp.recipes, step.id] }) {
+      assert.ok(!camp.recipes.includes(step.id) && step.how, step.id);
+      if (mode === "cozy") assert.doesNotMatch(step.how, /gift/, "gifts belong to the story");
+      order.push(step.id);
+      assert.ok(order.length <= 10);
+    }
+    assert.equal(new Set(order).size, 10 - campaign({}).recipes.length);
+  }
+});
+
+test("in Classic Rush the book reads the kitchen's own menu in points", () => {
+  for (const { id } of classics) {
+    const { state } = createSimulation({ stageId: id }), cards = recipeCards(state);
+    const { menu } = stages[state.level];
+    assert.deepEqual(cards.filter((c) => c.status === "known").map((c) => c.id).sort(), [...menu].sort());
+    assert.ok(cards.every((c) => c.status !== "next" && c.unit === "pts" && !c.fresh));
+    assert.ok(cards.filter((c) => c.status === "locked").every((c) => /^(Served at|Cook it in)/.test(c.how)));
+  }
+});
+
+test("the harbor islets, gate, buoys and sail are one draw, and only the floating things move", () => {
+  const sizes = [[true, false], [false, false], [true, true]].map(([grand, low]) => {
+    const p = new Group();
+    islets(p, grand, low);
+    const animated = [], mesh = fuse(p, tide(p, animated));
+    assert.equal(p.children.length, 1);
+    const { position, normal, color, drift } = mesh.geometry.attributes;
+    assert.equal(drift.count, position.count);
+    const kinds = new Set();
+    let gate = 0;
+    for (let i = 0; i < position.count; i++) {
+      assert.ok(Number.isFinite(position.getX(i) + position.getY(i) + position.getZ(i) + normal.getY(i)));
+      kinds.add(Math.sign(drift.getW(i)));
+      // Vermilion paint above the water at the gate.
+      if (Math.hypot(position.getX(i) - GATE[0], position.getZ(i) - GATE[1]) < 1.6 && color.getX(i) > 0.4 && color.getY(i) < 0.12) gate++;
+    }
+    assert.deepEqual([...kinds].sort(), [-1, 0, 1], "foam, land and floats");
+    assert.ok(gate > 50, "the gate stands: " + gate);
+    assert.equal(animated.length, 1);
+    mesh.geometry.dispose();
+    return mesh.geometry.index.count / 3;
+  });
+  assert.ok(sizes[2] < sizes[0], "low quality leaves out the far shore");
+  assert.ok(Math.max(...sizes) < 30000, "triangles: " + sizes);
 });

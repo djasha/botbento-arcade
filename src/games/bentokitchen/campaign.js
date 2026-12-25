@@ -171,6 +171,43 @@ export function beat(camp, mode = "story") {
   return { who, title, text };
 }
 
+// ---- Daily events ----
+
+// Every Story morning brings one of four. The day alone picks it, so a replay,
+// a score check and both online seats agree without a single extra bit.
+export const dailies = {
+  lantern: { name: "Lantern Festival Night", line: "Fever pays double under the golden lanterns", tag: "Fever pays ×2", fever: 2 },
+  bloom: { name: "Sunlit Garden Bloom", line: "Every crop grows twice as fast today", tag: "Crops grow 2× faster", grow: 2 },
+  rush: { name: "Harbor Lunch Rush", line: "Hungry guests hurry in. Chained dishes pay +25%", tag: "Chains pay +25%", chain: 1.25, pace: 0.9, walk: 0.55 },
+  critic: { name: "Grand Critic Visit", line: "Every third guest is a critic who tips +50%", tag: "Critics tip +50%", tip: 1.5, every: 3 },
+};
+/** Seconds between the shells a happy critic sets off, for the eye and ear. */
+export const SHELL = 0.26;
+const cycle = ["critic", "lantern", "bloom", "rush"];
+// Day 15 is the harbor's own lantern festival in the story.
+export const dailyOf = (day) => (day === 15 ? "lantern" : cycle[day % cycle.length]);
+const calm = {};
+/** What today's event changes. Empty in Cozy and Classic. */
+export const perks = (state) => dailies[state.daily] ?? calm;
+export const feverRate = (state) => perks(state).fever ?? 1.5;
+/** Does the visiting critic hold this ticket? */
+export const visiting = (state, id) => !!id && id % (perks(state).every ?? Infinity) === 0;
+
+// ---- The recipe book ----
+
+/** The recipe the Story teaches next, and what it takes. Null once all are known. */
+export function nextRecipe(camp, mode = "story") {
+  const unknown = dishes.filter((id) => !camp.recipes.includes(id));
+  if (mode === "story")
+    for (const [day, { recipe }] of Object.entries(gifts))
+      if (+day > camp.day && unknown.includes(recipe)) return { id: recipe, how: "A gift on Day " + day };
+  const rank = (id) => recipes[id].cost + (offer(camp, id).state === "locked" ? 1e4 : 0);
+  const [id] = unknown.sort((a, b) => rank(a) - rank(b));
+  if (!id) return null;
+  const { cost, why } = offer(camp, id);
+  return { id, how: why || cost + " coins in the Bistro" };
+}
+
 // ---- The campaign as input ----
 // The arcade records, relays and verifies nothing but button bytes. So a run
 // opens by reading its campaign from player one's input: 36 symbols of four

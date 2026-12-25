@@ -2,6 +2,7 @@ import { RATE, samples } from "./synth.js";
 import { createSequencer, note, scores } from "./music.js";
 import { art } from "./assets.js";
 import { DAY } from "./bistro.js";
+import { SHELL } from "./campaign.js";
 
 // Output trims, set by measuring the rendered mix. Percussion sits well under
 // the tune so a long session stays comfortable.
@@ -174,6 +175,15 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
         ring("G6", 0.26, 0.11);
         if (e.fresh) ring("C7", 0.2, 0.18);
         if (e.vip !== undefined) hit("coin", 0.2, vary, 0.16);
+        if (e.chained) ring("G5", 0.24, 0.2, "marimba"), ring("C6", 0.24, 0.27, "marimba");
+        // Three shells for the critic: a whistle, a boom, then the sparks.
+        if (e.critic)
+          for (const i of [0, 1, 2]) {
+            const at = SHELL * i;
+            hit("whoosh", 0.2, 1.5 + i * 0.12, at);
+            hit("taiko", 0.34, 0.86 + i * 0.1, at + 0.2);
+            hit("shimmer", 0.17, 1.16 + i * 0.1, at + 0.24);
+          }
         return hit("plate", 0.26, 0.92);
       case "plant":
         hit("soil", 0.4, vary);
@@ -204,7 +214,11 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
         return hit("tick", 0.16, 0.8);
       case "card":
         hit("page", 0.2);
-        return ring("G5", 0.17, 0.08, "marimba");
+        ring("G5", 0.17, 0.08, "marimba");
+        // Each daily event signs its card with a phrase of its own.
+        for (const [k, at, name] of jingles[e.daily] ?? []) ring(k, name ? 0.2 : 0.14, 0.34 + at, name);
+        if (e.daily === "rush") for (const at of [0.34, 0.5, 0.66]) hit("taiko", 0.26, 1.2, at);
+        return;
       case "open":
         ring("C6", 0.2, 0);
         return ring("G6", 0.17, 0.1);
@@ -304,6 +318,13 @@ export function createEngine(ctx, { tune: song = 0, low = false } = {}) {
   return { ctx, master, music, sequencer, cue, bed, hush, fever };
 }
 
+const jingles = {
+  // Slow festival bells, a skipping garden tune, a trot and a small fanfare.
+  lantern: [["A5", 0], ["E6", 0.2], ["D6", 0.4], ["A6", 0.66]],
+  bloom: [["C6", 0, "marimba"], ["E6", 0.09, "marimba"], ["G6", 0.18, "marimba"], ["E6", 0.3, "marimba"], ["C7", 0.42]],
+  rush: [["G5", 0, "marimba"], ["G5", 0.08, "marimba"], ["C6", 0.16, "marimba"], ["G5", 0.24, "marimba"], ["E6", 0.32, "marimba"]],
+  critic: [["C6", 0], ["C6", 0.12], ["G6", 0.24], ["E6", 0.42], ["C7", 0.54]],
+};
 const fallback = { arrival: "chime", pick: "coin", plate: "land", serve: "chime", fever: "win", dash: "boost", expire: "hit", harvest: "chime", five: "chime", tip: "coin", buy: "coin", wing: "win" };
 const LEVEL = 0.86;
 /**

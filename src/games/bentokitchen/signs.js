@@ -9,7 +9,7 @@ import { TABLE } from "./dining.js";
 // or uploading a canvas each frame.
 const HEART = dishes.length * 2, STAR = HEART + 1, COIN = STAR + 1, PUFF = COIN + 1, GLOW = PUFF + 1, NOTE = GLOW + 1, BADGE = NOTE + 1;
 const CONFETTI = [BADGE, HEART, STAR, NOTE];
-const ROOM = 96;
+const ROOM = 176;
 function atlas() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
@@ -115,7 +115,7 @@ function atlas() {
 }
 
 export function customerSigns(parent, camera, lens, slideTicks) {
-  if (typeof document === "undefined" || !document.createElement) return { begin() {}, add() {}, clap() {}, end() {} };
+  if (typeof document === "undefined" || !document.createElement) return { begin() {}, add() {}, clap() {}, firework() {}, end() {} };
   const material = new T.MeshBasicMaterial({ map: atlas(), transparent: true, depthWrite: false, depthTest: false, toneMapped: false });
   material.onBeforeCompile = shader => {
     shader.vertexShader = "attribute vec4 stamp; varying vec4 badge;\n" +
@@ -235,10 +235,23 @@ export function customerSigns(parent, camera, lens, slideTicks) {
         (j % 4 === 2 ? 0.5 : 0.4) * Math.sin(Math.PI * Math.sqrt(0.06 + 0.94 * u)), Math.min(1, (1 - u) * 3.5));
     }
   }
+  /** One shell: a spark climbs until `u` is 0, then two rings of stars open and fall. */
+  function firework(x, y, z, u) {
+    if (u < 0) return put(STAR, x, y + u * 9, z, 0.42);
+    const out = 1 - (1 - u) ** 3;
+    if (u < 0.3) put(GLOW, x, y, z, 1.6 + 7 * u, 1 - u / 0.3);
+    for (let j = 0; j < 24; j++) {
+      const inner = j > 14, a = j * (inner ? 0.698 : 0.4189) + y;
+      const far = (inner ? 0.95 : 1.85) * out;
+      put(inner ? CONFETTI[1 + j % 2] : j % 3 ? STAR : BADGE, x + Math.sin(a) * far, y + Math.cos(a) * far * 0.8 - 0.9 * u * u, z,
+        (inner ? 0.4 : 0.52) * (1 - 0.45 * u) * Math.min(1, 0.4 + u * 6), Math.min(1, (1 - u) * 2.6));
+    }
+  }
   return {
     begin() { count = 0; },
     add,
     clap,
+    firework,
     end() {
       sprites.count = count;
       sprites.visible = count > 0;
