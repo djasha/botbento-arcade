@@ -1,5 +1,19 @@
 # Starlight Runway performance check
 
+## Wave 5
+
+Measured on the same machine at 1280 × 720 high with two local players, before (`6c1977a`) and after the Wave 5 art. `timing.mjs` ran twice per build, alternating, one browser at a time over ANGLE Vulkan. The host was busy with other work (load average above 90), so results moved more between runs than between builds. Ranges show both runs.
+
+| Scene | GPU median ms | GPU p95 ms | Frame p95 ms | Calls |
+| --- | ---: | ---: | ---: | ---: |
+| Paris · Backstage | 2.51–2.55 → 1.72–2.17 | 2.57–2.70 → 1.74–2.49 | 5.7–6.7 → 4.3–5.2 | 35 → 31 |
+| Shibuya · Runway | 4.21–5.11 → 4.02–5.96 | 4.94–5.57 → 6.15–6.36 | 9.9–10.6 → 9.8–10.8 | 35 → 34 |
+| Riviera · Runway | 3.03–5.30 → 4.79–6.09 | 5.68–5.72 → 5.39–7.36 | 9.6–10.1 → 9.2–13 | 42 → 40 |
+
+Peak calls over complete shows are 37 in Paris, 39 in Shibuya and 40 in Riviera, sampled every third tick. Shibuya was checked with four seeds and casts. No programs compile during play.
+
+## Original optimization
+
 Tested on DOMI Ubuntu with Chromium and ANGLE over Mesa Intel Graphics (ARL), at 1600 × 900 high, device scale 1. The original game came from `170b0e4`. Both builds used the same two-player seed, uncapped rAF, fixed resolution, and blocking one-pixel GPU readback. See [the reproduction commands](README.md#check).
 
 Each entry shows the original and optimized result. FPS, mean and p95 describe the last three seconds of each nine-second sample. Worst frame, draw calls and triangles are maxima over the entire sample. Calls include all render passes.

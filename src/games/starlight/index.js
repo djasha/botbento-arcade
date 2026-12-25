@@ -25,6 +25,18 @@ const HAPTICS = {
 };
 const HIT_FEEL = HIT_PARTICLES.map((_, grade) => [.2 + .2 * grade, .7, 90]);
 
+/** Both players' coloured rings with a soft contact shadow inside, in one draw. */
+function floorMarks(accents) {
+  const steps = [[0, 0, .46], [.16, 0, .40], [.355, 0, .12], [.36, 1, .9], [.43, 1, .9], [.435, 0, .07], [.60, 0, 0]], n = 40, at = [], paint = [], index = [];
+  for (const [r, lit, a] of steps) for (let i = 0; i < n; i++) { const q = i / n * Math.PI * 2; at.push(Math.sin(q) * r, 0, Math.cos(q) * r); paint.push(lit ? 1 : .03, lit ? 1 : .03, lit ? 1 : .03, a); }
+  for (let k = 0; k < steps.length - 1; k++) for (let i = 0; i < n; i++) { const a = k * n + i, b = k * n + (i + 1) % n; index.push(a, a + n, b, b, a + n, b + n); }
+  const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(at, 3)); g.setAttribute("color", new T.Float32BufferAttribute(paint, 4)); g.setIndex(index);
+  const m = new T.InstancedMesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), accents.length);
+  accents.forEach((accent, i) => { m.setColorAt(i, new T.Color(accent).multiplyScalar(1.5)); m.setMatrixAt(i, MARK.makeTranslation(0, .02, 0)); });
+  m.frustumCulled = false; m.renderOrder = 1; return m;
+}
+const MARK = new T.Matrix4();
+
 export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, options = {}, quality = options.quality ?? "high", reducedMotion = options.reducedMotion ?? false, finish = () => {}, sound = () => {}, rumble } = {}) {
   const high = quality !== "low", assets = getAssets(), stages = meta.coop.stages.map((s) => s.id), cast = meta.coop.characters, ids = cast.map((c) => c.id);
   const wanted = [options.stageId, options.stage, options.environment, typeof stage === "string" ? stage : stage?.id].map(pick).find((v) => stages.includes(v)), venue = wanted ?? stages[0];
@@ -44,9 +56,9 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, renderer?.domElement?.closest?.("[data-mode]"));
   const view = who.map((id, i) => {
     const f = new Figure(id, { assets, high, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
-    const badge = new T.Mesh(new T.RingGeometry(.36, .43, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: new T.Color(i && accents[0] === accents[1] ? "#19c6e6" : accents[i]).multiplyScalar(1.5), transparent: true, opacity: .9, depthWrite: false })); badge.position.y = .02; badge.renderOrder = 1; world.root.add(badge);
-    return { f, hand, badge, cache: {}, was: { x: 0, z: 0 }, x: 0, z: 0, yaw: Math.PI, phase: i * 2, run: 0 };
+    return { f, hand, cache: {}, was: { x: 0, z: 0 }, x: 0, z: 0, yaw: Math.PI, phase: i * 2, run: 0 };
   });
+  const marks = floorMarks([accents[0], accents[0] === accents[1] ? "#19c6e6" : accents[1]]); world.root.add(marks);
   const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high }); world.root.add(f.group); return { f, look: {}, yaw: 0, spin: 0, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0, pop: 0, lane: 0 }; });
   const tables = SPOTS.map((x) => { const g = new T.Group(); g.position.set(x, 1.22, .55); world.root.add(g); return { g, cache: {} }; }), air = [0, 1].map(() => { const g = new T.Group(); world.root.add(g); return { g, cache: {} }; });
   let time = 0, shown = "", flash = 0, burstAt = -9, sewing = 0, cut = -1, disposed = false; const look = new T.Vector3(), eye = new T.Vector3(), aimEye = new T.Vector3(), aimLook = new T.Vector3(), P = new T.Vector3(), saved = { zoom: camera.zoom, fov: camera.fov, near: camera.near, far: camera.far }; let fov = 40, aimFov = 40; camera.near = .1; camera.far = 900;
@@ -118,8 +130,9 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
       if (p.sew) pose = POSES.sew; else if (p.dip) pose = POSES.reach; else if (p.item) arms = POSES.carry;
       else if (S.phase === "intro" && S.t > 40 && i) pose = POSES.idle2;
       else if (S.phase === "atelier" && p.since < 9) arms = POSES.reach;
-      v.f.rig.blend(pose, Math.min(1, dt * 16), arms).solve(Math.sin(time * 2 + i)); v.f.sway(dt); if (p.sew) v.hand.position.set(0, 1.18, .74); else v.hand.position.set(0, 1.30 + Math.sin(v.phase * 2) * .03 * v.run, .60); carry(v, v.hand, p.item, 1.12); v.badge.position.set(x, .02, z); v.badge.visible = live;
+      v.f.rig.blend(pose, Math.min(1, dt * 16), arms).solve(Math.sin(time * 2 + i)); v.f.sway(dt); if (p.sew) v.hand.position.set(0, 1.18, .74); else v.hand.position.set(0, 1.30 + Math.sin(v.phase * 2) * .03 * v.run, .60); carry(v, v.hand, p.item, 1.12); marks.setMatrixAt(i, MARK.makeTranslation(x, .02, z));
     }
+    marks.instanceMatrix.needsUpdate = true; marks.visible = live;
     for (let i = 0; i < 2; i++) {
       const d = dolls[i], [x, z] = PEDESTAL[i]; dress(d, S.looks[i], S.players[i].prestige); d.spin = Math.max(0, d.spin - dt * .9); d.pop = Math.max(0, d.pop - dt * 2.4); const spin = reducedMotion ? 0 : .30 + d.spin * d.spin * 11; d.yaw += dt * spin; d.f.group.position.set(x, .315, z); d.f.group.rotation.set(0, Math.sin(d.yaw * .55 + i * 2) * .75 + (!reducedMotion && d.spin > 0 ? d.spin * d.spin * 6.283 : 0), 0); d.f.group.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(d.pop * Math.PI) * .035); d.f.flash(reducedMotion ? 0 : d.pop * .6);
       d.f.rig.blend(S.looks[i].base ? POSES[i ? "idle2" : "idle"] : POSES.stand, Math.min(1, dt * 5)).solve(Math.sin(time * 1.7 + i * 2)); d.f.sway(dt, spin);
@@ -210,7 +223,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     if (ready && shown !== "ready") for (let i = 0; i < 2; i++) dress(dolls[i], READY[i], 1);
     shown = ready ? "ready" : "live";
     world.set(show);
-    for (const v of view) v.f.group.visible = v.badge.visible = !show;
+    for (const v of view) v.f.group.visible = !show; marks.visible = !show;
     for (const q of slots) q.g.visible = !show;
     if (show) catwalk(dt, t, mode, alpha); else studio(dt, alpha, mode === "play" || paused);
     frame(dt, ended ? "play" : mode, show, t);

@@ -91,8 +91,7 @@ async function load() {
   ]);
   const jobs = new Map();
   for (const [name, g] of Object.entries(figure)) {
-    if (name.startsWith("guest")) queueMesh(jobs, g, .25, .035);
-    else if (!name.endsWith("_head")) queueMesh(jobs, g, .55, .003);
+    if (!name.startsWith("guest") && !name.endsWith("_head") && name !== "cyber") queueMesh(jobs, g, .55, name === "gown" ? .0018 : .003); // Knife pleats need every edge.
   }
   for (const [name, prop] of Object.entries(pack.props)) {
     for (const part of prop.parts) queueMesh(jobs, part.geometry, name === "olive" ? .12 : .28, .012, name === "olive");

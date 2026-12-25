@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""blender -b --factory-startup -P scripts/starlight/bake.py -- <work folder> [people|set]
+"""blender -b --factory-startup -P scripts/starlight/bake.py -- <work folder> [couture|cast]
 
 Writes public/starlight/{couture,cast}.glb and the painted atlases."""
 import json, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE)]
 import numpy as np
-from figure import BONES, PARENT, Figure, normals, tri
+from figure import BONES, PARENT, Figure, tri
 from cloth import Cloth, Tailor
 from people import CAST, People
-import wardrobe
+import guests, wardrobe
 
 WORK = Path(sys.argv[sys.argv.index("--") + 1]).expanduser() / "build"; OUT = HERE.parent.parent / "public/starlight"; WORK.mkdir(parents=True, exist_ok=True); (OUT / "tex").mkdir(parents=True, exist_ok=True)
 
@@ -46,46 +46,27 @@ class Skinned:
         print(path.name, path.stat().st_size)
 
 
-def guest(keep, *layers, cell=.0135):
-    """A front-row guest: a dressed figure filled into voxels, skinned as one closed surface and
-    reduced for instancing. The first texture coordinate is skin .1, hair .3 or clothes .6."""
-    import bpy
-    from mathutils.kdtree import KDTree
-    pts, kinds, ws = [], [], []; rng = np.random.default_rng(4)
-    for kind, c in layers:
-        t = tri(c.f); a, b_, d = c.v[t[:, 0]], c.v[t[:, 1]], c.v[t[:, 2]]; n = np.minimum(np.ceil(np.linalg.norm(np.cross(b_ - a, d - a), axis=1) / (cell * .5) ** 2).astype(int), 400) + 1; i = np.repeat(np.arange(len(t)), n); r = np.sqrt(rng.random(len(i)))[:, None]; q = rng.random(len(i))[:, None]; k = np.concatenate([1 - r, r * (1 - q), r * q], 1)
-        pts.append((c.v[t[i]] * k[..., None]).sum(1)); ws.append((c.w[t[i]] * k[..., None]).sum(1)); kinds.append(np.full(len(i), kind))
-    pts, ws, kinds = map(np.concatenate, (pts, ws, kinds)); lo = pts.min(0) - cell * 3; g = ((pts - lo) / cell).astype(int); solid = np.zeros(g.max(0) + 4, bool); solid[tuple(g.T)] = True
-    def grow(m): o = m.copy(); o[1:] |= m[:-1]; o[:-1] |= m[1:]; o[:, 1:] |= m[:, :-1]; o[:, :-1] |= m[:, 1:]; o[:, :, 1:] |= m[:, :, :-1]; o[:, :, :-1] |= m[:, :, 1:]; return o
-    solid = grow(solid); air = np.zeros_like(solid); air[:, -1] = True; air[0, 4:] = air[-1, 4:] = True
-    while True:
-        more = grow(air) & ~solid; more[:, :3] &= air[:, :3]
-        if (more == air).all(): break
-        air = more
-    full = ~air; full[:, :3] = False; quads = []
-    for ax in range(3):  # One quad wherever filled meets air.
-        for sign in (1, -1):
-            side = np.roll(full, -sign, ax); c = np.argwhere(full & ~side); c[:, ax] += sign > 0; u, w = np.eye(3, dtype=int)[(ax + 1) % 3], np.eye(3, dtype=int)[(ax + 2) % 3]; q = np.stack([c, c + u, c + u + w, c + w], 1); quads.append(q if sign > 0 else q[:, ::-1])
-    q = np.concatenate(quads); v, f = np.unique(q.reshape(-1, 3), axis=0, return_inverse=True); f = np.asarray(f).reshape(-1, 4); v = v * cell + lo; e = np.unique(np.sort(np.concatenate([f[:, [i, (i + 1) % 4]] for i in range(4)]), 1), axis=0); deg = np.bincount(e.ravel(), minlength=len(v))[:, None]
-    for step in range(12):  # Taubin smoothing keeps the volume.
-        m = np.zeros_like(v); np.add.at(m, e[:, 0], v[e[:, 1]]); np.add.at(m, e[:, 1], v[e[:, 0]]); v = v + (m / deg - v) * (.55 if step % 2 == 0 else -.52)
-    me = bpy.data.meshes.new("guest"); me.from_pydata(v.tolist(), [], f.tolist()); ob = bpy.data.objects.new("guest", me); bpy.context.collection.objects.link(ob); mod = ob.modifiers.new("less", "DECIMATE"); mod.ratio = keep / (2 * len(f))
-    small = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); small.calc_loop_triangles(); v = np.array([p.co[:] for p in small.vertices]); t = [list(p.vertices) for p in small.loop_triangles]; tree = KDTree(len(pts)); [tree.insert(p, i) for i, p in enumerate(pts)]; tree.balance()
-    normal = normals(v, np.array(t)); near = np.array([tree.find(p + n * cell)[1] for p, n in zip(v, normal)]); uv = np.stack([kinds[near], np.zeros(len(v))], 1); return Cloth(v, ws[near], uv, t)
+def plain(c):
+    """The skin of a painted head without its eyeballs, welded for reduction."""
+    keep = Cloth(c.v, c.w, c.uv * 0, [f for f in c.f if c.uv[f][:, 1].mean() < .84]); key = np.round(keep.v * 1e5).astype(int); _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True); back = np.asarray(back).reshape(-1); f = [[back[i] for i in q] for q in keep.f]; f = [[i for k, i in enumerate(q) if i != q[k - 1]] for q in f]; return Cloth(keep.v[first], keep.w[first], keep.uv[first], [q for q in f if len(q) > 2]).compact()
 
 
 def main():
-    F = Figure(); T = Tailor(F)
-    g = Skinned(F.P)
-    for n, make in wardrobe.PIECES.items(): g.add(n, make(T))
-    g.write(OUT / "couture.glb", (.72, .0006))
+    F = Figure(); T = Tailor(F); only = sys.argv[-1] if sys.argv[-1] in ("couture", "cast") else None
+    if only != "cast":
+        g = Skinned(F.P)
+        for n, make in wardrobe.PIECES.items(): g.add(n, make(T))
+        g.write(OUT / "couture.glb", (.72, .0006))
+    if only == "couture": return
     p = People(F, WORK); g = Skinned(F.P); body = p.body(T); heads = {}
     for n, c in body.items(): g.add("body_" + n, c)
     for who in CAST:
         skin, hair = heads[who] = p.head(who); g.add(who + "_head", skin); g.add(who + "_hair", hair)
         for k in ("face", "hair"): f = WORK / f"{who}_{k}.webp"; (OUT / "tex" / f.name).write_bytes(f.read_bytes()); print(f.name, f.stat().st_size)
-    for n, who, outfit, bare in (("guest_a", "celine", "cyber", ("hands",)), ("guest_b", "ren", "suit", ("hands",)), ("guest_c", "amara", "gown", ("shoulders", "upperarms"))):
-        g.add(n, guest(1900, (.1, heads[who][0]), (.3, heads[who][1]), (.6, wardrobe.PIECES[outfit](T)), *((.1, body[b]) for b in bare)))
+    legs, arms, shins, feet = (T.skin.clip(f) for f in (lambda c: 1.20 - c.v[:, 1], lambda c: T.arm(c) - .5, lambda c: .84 - c.v[:, 1], lambda c: .20 - c.v[:, 1])); trunk = lambda c: .5 - T.arm(c)
+    dress = T.shell(lambda c: np.minimum.reduce([1.80 - c.v[:, 1], c.v[:, 1] - .80, trunk(c)]), .012); shirt = T.shell(lambda c: np.minimum.reduce([1.92 - c.v[:, 1], c.v[:, 1] - 1.45, trunk(c)]), .004); collar = T.skin.clip(lambda c: np.minimum(c.v[:, 1] - 1.74, 1.96 - c.v[:, 1])); bare = arms.clip(lambda c: 9 - 0 * c.v[:, 1])
+    g.add("guest_a", guests.guest(F, "a", plain(heads["celine"][0]), [(guests.CLOTH, dress), (guests.SKIN, collar), (guests.SKIN, bare), (guests.SKIN, shins), (guests.SHOE, feet)]))
+    g.add("guest_b", guests.guest(F, "b", plain(heads["ren"][0]), [(guests.CLOTH, wardrobe.PIECES["suit"](T)), (guests.SHIRT, shirt), (guests.SKIN, collar), (guests.SKIN, body["hands"]), (guests.SHOE, feet)]))
     g.write(OUT / "cast.glb", (.6, .0004))
 
 
