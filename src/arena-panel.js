@@ -2,6 +2,7 @@ import { $, $$, sheet, modal, toast, copy, action } from "./ui.js";
 import { connectLink } from "./account.js";
 import { multiplayerLinks } from "./invite.js";
 import { buildBotDraftUrl } from "./studio-bridge.js";
+import { coopConfig, coopOptions } from "./coop.js";
 import { collection, playLink } from "./catalog.js";
 import { BOT_PERSONALITIES, CHARACTER_ARCHETYPES, ENVIRONMENTS } from "./arena-profiles.js";
 import { summarizeSessionRecording, createSessionPlayback } from "./session-recorder.js";
@@ -111,15 +112,18 @@ export function inviteBotModal(game, defaults = {}) {
 
 export function quickMultiplayerModal(game, { account = null } = {}) {
   const links = multiplayerLinks(game, new URL(playLink(game), document.baseURI));
+  const coop = coopConfig(game);
+  const localOnly = coop && !coop.onlineLockstep;
   modal(
     "Play together",
     `<div class="arena play-together">
       <p>Invite once and switch games together.</p>
       ${links.servers ? `<p><b>${esc(game.title)}</b> · Share an invite from your private match, or join a public server.</p>` :
-        `<p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators. Share a player invite or a watch link from the room.</p>`}
+        localOnly ? `<p>Play <b>${esc(game.title)}</b> together on one device with controllers or a shared keyboard.</p>` :
+        `<p>Host <b>${esc(game.title)}</b> for up to ${coop?.twoOnly ? 2 : 4} players and 8 spectators. Share a player invite or a watch link from the room.</p>`}
       <div class="actions">
-        <a class="button bright" id="start-party" href="${esc(new URL(playLink(game),document.baseURI).href)}#party">${action("users","Start a party")}</a>
-        <a class="button glass" id="enter-room" href="${esc(links.room)}">${action("play", links.servers ? "Set up private match" : "Host a room")}</a>
+        ${localOnly ? "" : `<a class="button bright" id="start-party" href="${esc(new URL(playLink(game),document.baseURI).href)}#party">${action("users","Start a party")}</a>`}
+        <a class="button ${localOnly ? "bright" : "glass"}" id="enter-room" href="${esc(localOnly ? playLink(game) : links.room)}">${action("play", localOnly ? "Open game" : links.servers ? "Set up private match" : "Host a room")}</a>
         ${links.servers ? `<a class="button soft" id="browse-servers" href="${esc(links.servers)}">${action("users", "Browse servers")}</a>` : ""}
         <button class="button text" id="quick-add-bot">${action("users", "Invite a BotBento bot")}</button>
       </div>
@@ -342,12 +346,13 @@ export async function inspectSession(session, autoplay = false) {
     instance?.dispose?.();
     stage.clear();
     instance = mod.createGame({
-      ...stage,
+      ...stage, stage,
       seed: session.seed,
       options: {
         difficulty: session.difficulty,
         environment: session.environment,
         character: focus.character,
+        ...(game.coop && coopOptions(coopConfig(game), session.picks ?? {character:focus.character,environment:session.environment})),
         accent: BOT_PERSONALITIES.find((p) => p.id === focus.personality)?.accent ?? game.accent,
       },
       sound() {},

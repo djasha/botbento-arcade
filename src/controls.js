@@ -3,6 +3,7 @@ import { PAD, readPad, padCount, watchPads } from "./gamepad.js";
 const keys = new Map([
   ["ArrowLeft","left"],["KeyA","left"],["ArrowRight","right"],["KeyD","right"],
   ["ArrowUp","up"],["KeyW","up"],["ArrowDown","down"],["KeyS","down"],
+  ["KeyF","action"],["KeyN","action"],["KeyG","alt"],["KeyM","alt"],
   ["Space","action"],["KeyJ","action"],["ShiftLeft","alt"],["ShiftRight","alt"],["KeyK","alt"],
 ]);
 
@@ -26,7 +27,7 @@ const eased = new Set(["coastline","breakwater","ironroad","frostline","starvaul
 /** Milliseconds after a run before its buttons work the menu. */
 export const SETTLE = 500;
 const RISE = .5, FALL = .36, LEAN = .35, REST = .22;
-export function digital(game) {
+export function digital(game, reuse = false) {
   const soft = eased.has(game), old = {x:0,y:0}, owed = {x:0,y:0};
   function snap(axis,v,on,off) {
     const size = Math.abs(v), sign = Math.sign(v);
@@ -50,16 +51,27 @@ export function digital(game) {
     const x = soft && !(game === "ironroad" && input.alt) ? spread("x",input.x) : snap("x",input.x,LEAN,REST);
     // Part throttle works. Brakes are on or off in every game.
     const y = soft && input.y > 0 ? spread("y",input.y) : snap("y",input.y,RISE,FALL);
-    return {...input, x, y};
+    if (!reuse) return {...input, x, y};
+    input.x = x;
+    input.y = y;
+    return input;
   };
 }
 
-export function controls({pad,playing,begin,pause,overlay,signal,onDevice,triggers="drive"}) {
+export function controls({pad,playing,begin,pause,overlay,signal,onDevice,onPads,triggers="drive"}) {
   const held = new Map();
   const held2 = new Map();
   const pointerTargets = new Map();
-  const edges=new Set();
-  const edges2=new Set();
+  // These masks change only on keyboard/touch events. A quick tap lasts one
+  // tick even if the key was released before the next simulation step.
+  const bits = { left:1, right:2, up:4, down:8, action:16, alt:32 };
+  const states = [{}, {}];
+  let down = 0, down2 = 0, edges = 0, edges2 = 0;
+  function refreshHeld() {
+    down = down2 = 0;
+    for (const action of held.values()) down |= bits[action];
+    for (const action of held2.values()) down2 |= bits[action];
+  }
   let split2p = false;
   // One seat per player: which controller buttons were down on the last tick.
   const seats = [{down:0,stale:0,fresh:true},{down:0,stale:0,fresh:true}];
@@ -74,12 +86,19 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
   function give(seat) {
     if (lone === seat) return;
     lone = seat;
-    for (const s of seats) s.fresh = true;
+    if (padCount() < 2) padsChanged();
+  }
+  function padsChanged() {
+    for (const s of seats) { s.fresh = true; s.down = 0; }
+    onPads?.();
+  }
+  function padIndex(player) {
+    return !split2p || padCount() > 1 ? player : player === lone ? 0 : -1;
   }
   /** Add this seat's controller to what the keys and the touch pad say. */
   function blend(state,player) {
     const seat = seats[player];
-    const own = !split2p ? player : padCount() > 1 ? player : player === lone ? 0 : -1;
+    const own = padIndex(player);
     const p = own < 0 ? null : readPad(own,options);
     if (!p) { seat.down = 0; seat.fresh = true; return state; }
     const bits = Number(p.action) | Number(p.alt) << 1;
@@ -97,15 +116,15 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
     state.altPressed ||= Boolean(edge & 2);
     return state;
   }
-  function has(action){return Array.from(held.values()).includes(action)}
-  function has2(action){return Array.from(held2.values()).includes(action)}
   function press(key,what) {
-    if(what && !has(what))edges.add(what);
+    edges |= bits[what] & ~down;
     held.set(key,what);
+    refreshHeld();
   }
   function press2(key,what) {
-    if(what && !has2(what))edges2.add(what);
+    edges2 |= bits[what] & ~down2;
     held2.set(key,what);
+    refreshHeld();
   }
   function release(id) {
     held.delete(id);
@@ -116,13 +135,13 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
       element.firstElementChild.style.transform="";
       held.delete(id+"x");held.delete(id+"y");
     }
+    refreshHeld();
     if(element&&![...pointerTargets.values()].includes(element))delete element.dataset.held;
   }
   const clear=()=>{
     for(const id of held.keys())release(id);
     held2.clear();
-    edges.clear();
-    edges2.clear();
+    down = down2 = edges = edges2 = 0;
     for(const s of seats){s.down=0;s.fresh=true}
   };
   window.addEventListener("keydown",event=>{
@@ -138,7 +157,7 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
       return;
     }
     if(event.code==="Space"&&button&&button.matches(":focus-visible"))return;
-    if(keys.has(event.code)||split2p&&p2Keys.has(event.code))setDevice("keyboard");
+    if(split2p ? p1Keys.has(event.code)||p2Keys.has(event.code) : keys.has(event.code))setDevice("keyboard");
     if(split2p){
       const w2=p2Keys.get(event.code);
       if(w2){
@@ -181,6 +200,7 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
     held.set(e.pointerId,"stick");
     held.set(e.pointerId+"x",Math.abs(x*scale)<9?null:x<0?"left":"right");
     held.set(e.pointerId+"y",Math.abs(y*scale)<9?null:y<0?"up":"down");
+    refreshHeld();
   }
   pad.addEventListener("pointermove",moveStick,{signal});
   for(const type of ["pointerup","pointercancel","lostpointercapture"])
@@ -194,37 +214,36 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,trigge
     // The last blows of a round must not skip its result.
     if(!playing()&&e.now-played>SETTLE&&e.take(PAD.A))begin();
   },{signal});
+  window.addEventListener("gamepadconnected",padsChanged,{signal});
   window.addEventListener("gamepaddisconnected",()=>{
+    padsChanged();
     if(device!=="gamepad"||split2p&&padCount())return;
     setDevice("keyboard");
     if(playing())pause();
   },{signal});
   return {
-    clear,
+    clear, padIndex,
     device:()=>device,
     family:()=>family,
     setSplit2p(on){ split2p = Boolean(on); lone = 0; clear(); },
-    sample(){
-      const read=new Set(held.values());
-      const down=k=>read.has(k)||edges.has(k);
-      const state={
-        x:Number(down("right"))-Number(down("left")),y:Number(down("up"))-Number(down("down")),
-        action:down("action"),alt:down("alt"),pressed:edges.has("action"),altPressed:edges.has("alt")
-      };
-      edges.clear();
-      return blend(state,0);
-    },
-    sampleP2(){
-      const read=new Set(held2.values());
-      const down=k=>read.has(k)||edges2.has(k);
-      const state={
-        x:Number(down("right"))-Number(down("left")),y:Number(down("up"))-Number(down("down")),
-        action:down("action"),alt:down("alt"),pressed:edges2.has("action"),altPressed:edges2.has("alt")
-      };
-      edges2.clear();
-      return blend(state,1);
-    }
+    sample: () => sample(0),
+    sampleP2: () => sample(1),
   };
+  // Borrowed until this seat is sampled again. Replay and network encoders
+  // consume it synchronously before the next tick.
+  function sample(slot) {
+    const state = states[slot];
+    const edge = slot ? edges2 : edges;
+    const mask = (slot ? down2 : down) | edge;
+    state.x = Number(!!(mask & 2)) - Number(!!(mask & 1));
+    state.y = Number(!!(mask & 4)) - Number(!!(mask & 8));
+    state.action = !!(mask & 16);
+    state.alt = !!(mask & 32);
+    state.pressed = !!(edge & 16);
+    state.altPressed = !!(edge & 32);
+    if (slot) edges2 = 0; else edges = 0;
+    return blend(state,slot);
+  }
 }
 
 const scores={jump:[370,510],land:[183],boost:[162,324,648],hit:[125,76],coin:[880,1320],win:[440,554,659,880],lose:[262,220,165],chime:[523,784]};

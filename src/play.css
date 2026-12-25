@@ -283,3 +283,46 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 .stage[data-live][data-screen-size=compact]{width:82%;height:82%}
 .stage[data-live][data-screen-size=cinema]{width:min(100vw,177.7778dvh);height:min(100dvh,56.25vw)}
 .stage[data-live=lobby] #full{color:#ffcf6b;border:1px solid #ffcf6b88}
+
+.coop-seats{display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.coop-seats span{padding:5px 10px;border:1px solid #ffffff35;border-radius:18px;font-size:12px;font-weight:650;background:#101522db;color:#ebedf5}
+.coop-seats [data-connected=true]{border-color:var(--acid);color:var(--acid)}
+#rivals:has(.coop-seats){padding:0;background:none}
+.race-seats:has(>span:nth-child(2):last-child){grid-template-columns:repeat(2,1fr)}
+.lobby-pick .duel-chip:disabled{cursor:default}
+.launch:has(.coop-seats){max-height:calc(100% - 52px);overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+@media(min-width:711px),(max-height:510px) and (orientation:landscape){.launch:has(.coop-seats){align-items:safe end}}
+
+/* Keep the game canvas and its own HUD entirely above the two-player rail.
+   A fixed inset avoids camera jumps when a hint arrives or a pad disconnects. */
+.coop-rail{display:none}
+.stage[data-mode=play]:has(.coop-rail){
+  --rail:calc(46px + env(safe-area-inset-bottom));
+  bottom:var(--rail);overflow:visible
+}
+.stage[data-mode=play] .coop-rail{
+  position:absolute;inset:100% 0 auto;height:var(--rail);display:flex;align-items:center;
+  gap:12px;padding:4px var(--right) calc(4px + env(safe-area-inset-bottom)) var(--left);
+  background:#10131d;border-top:1px solid #ffffff1f;pointer-events:none
+}
+.stage[data-mode=play] .coop-rail :is(#rivals,#hint){
+  position:static;transform:none;padding:0;max-width:100%;min-width:0;
+  font-size:13px;line-height:1.25;background:none;backdrop-filter:none;color:#eef1f9
+}
+.coop-rail #rivals{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.coop-rail #hint{margin-inline:auto;text-wrap:balance}
+.coop-rail .coop-seats{flex-wrap:nowrap}
+.coop-rail .coop-seats span{padding:4px 9px}
+@media(max-width:720px){
+  .stage:has(.coop-rail) #stats{min-width:0}
+  .stage:has(.coop-rail) #stats b{overflow:hidden;text-overflow:ellipsis}
+  .stage[data-mode=play]:has(.coop-rail){--rail:calc(76px + env(safe-area-inset-bottom))}
+  .stage[data-mode=play] .coop-rail{flex-direction:column;justify-content:center;gap:3px}
+  .stage[data-mode=play] .coop-rail :is(#rivals,#hint){font-size:12px}
+  .coop-rail .coop-seats span{padding:2px 8px}
+}
+/* The pose lanes and wardrobe need the same clearance on mouse and touch. */
+@media(min-height:521px){
+  .stage:has(.coop-rail) .slr{--lift:calc(var(--bottom) + 90px)}
+  .stage:has(.coop-rail) .slr .judges{bottom:calc(var(--bottom) + 104px)}
+}

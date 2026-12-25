@@ -1,6 +1,7 @@
 // Generate public/releases/catalog.json with automatic git changelogs for
 // Arcade's built-in games plus sanitized external showcase releases.
 // Runs locally without GitHub Actions. Private source code and local paths are never copied.
+import { titles } from "../src/catalog.js";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -10,7 +11,7 @@ import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", "lantern"];
+const ids = titles.map(game => game.id);
 const RELEASES_DIR = resolve(root, "public/releases");
 const EXTERNAL_DIR = resolve(root, "releases");
 const CATALOG_PATH = resolve(RELEASES_DIR, "catalog.json");

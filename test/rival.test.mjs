@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { collection, levels } from "../src/catalog.js";
-import { createRival } from "../src/rival.js";
+import { createRival, driver } from "../src/rival.js";
 import { MAX_TICKS, createReplay, playback, record } from "../src/replay.js";
 import { checkReplay, createSimulation } from "../src/verify-run.js";
 import route from "../src/games/breakwater/route.json" with { type: "json" };
@@ -31,7 +31,10 @@ function challenger(id) {
   function submit(input) {
     if (!result) sim.update(1 / 60, record(log, input));
   }
-  if (id === "coastline") {
+  if (["bentokitchen", "turbokart", "pawsfury", "mosslight", "starlight"].includes(id)) {
+    const quick = driver(log, sim, { weights: { reaction: 4 }, traits: { riskTolerance: .8 } });
+    while (!result && log.ticks < MAX_TICKS) submit(quick(log.ticks));
+  } else if (id === "coastline") {
     // Save the standard driving line, then spend reserve boost on the final straight.
     const original = createRival(id);
     complete(original);
@@ -134,7 +137,9 @@ for (const { id } of collection) {
       assert.equal(bot.source, "bot");
       assert.deepEqual(bot.snapshot(), initial);
       const first = bot.step();
-      assert.ok(first.progress > 0);
+      // Mosslight advances by lit lanterns, with no distance credit before the first one.
+      if (id === "mosslight") assert.equal(first.progress, 0);
+      else assert.ok(first.progress > 0);
       assert.deepEqual(bot.reset(), initial);
       assert.equal(bot.exportReplay().ticks, 0);
       const final = complete(bot);

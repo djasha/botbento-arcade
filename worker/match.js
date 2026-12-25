@@ -3,12 +3,32 @@
 import { maxBody } from "./board.js";
 import { read } from "../src/replay.js";
 import { checkReplay } from "../src/verify-run.js";
-import { validPvpPacket, validPvpRuns } from "../src/games/ironveil/pvp.js";
+import { DEFAULT_INPUT_DELAY, MAX_PVP_RUNS, MAX_PVP_TICK, validPvpPacket, validPvpRuns } from "../src/coop-net.js";
+import { collection } from "../src/catalog.js";
+import { coopConfig } from "../src/coop.js";
 
 const maxPlayers = 4, maxWatchers = 8, duration = 10 * 60 * 1000;
-const FIGHTER_IDS = new Set(["kaelen", "nadia", "tariq", "vesper"]);
-const STAGE_IDS = new Set(["lantern-courtyard", "storm-dojo", "basalt-crucible"]);
-const DEFAULT_FIGHTERS = ["kaelen", "nadia", "tariq", "vesper"];
+function roomConfig(id) {
+  const game = collection.find(g => g.id === id);
+  return game?.coop?.onlineLockstep === true ? coopConfig(game) : null;
+}
+function character(coop, player, number) {
+  const id = player?.character ?? player?.fighter;
+  return coop.characters.find(c => c.id === id)?.id ?? coop.characters[number - 1]?.id ?? coop.characters[0]?.id;
+}
+function roomPicks(coop, host) {
+  return {
+    stage: coop.stages.find(s => s.id === host?.stage)?.id ?? coop.stages[0]?.id,
+    subMode: coop.modes.includes(host?.subMode) ? host.subMode : coop.subMode,
+  };
+}
+function matchPicks(coop, players) {
+  const host = players.find(p => p.number === 1) ?? players[0];
+  return {
+    pvp: true, ...roomPicks(coop, host),
+    picks: host.picks ?? [1, 2].map(n => character(coop, players.find(p => p.number === n), n)),
+  };
+}
 const isWatcher = a => a?.role === "watcher";
 const isPlayer = a => Boolean(a) && !isWatcher(a) && Number.isInteger(a.number) && a.number >= 1 && a.number <= maxPlayers;
 const isPractice = list => list.some(a => a?.practice === true);
@@ -44,11 +64,10 @@ export class Match {
     const message = { type: "roster", players: players.map(p => p.number), host: players[0]?.number };
     if (watchers.length || hasRole) message.watchers = watchers.length;
     if (isPractice(players)) message.practice = true;
-    if (players[0]?.game === "ironveil") {
-      const picks = {};
-      for (const p of players) picks[p.number] = FIGHTER_IDS.has(p.fighter) ? p.fighter : DEFAULT_FIGHTERS[(p.number - 1) % 4];
-      message.picks = picks;
-      message.stage = STAGE_IDS.has(players[0].stage) ? players[0].stage : "lantern-courtyard";
+    const coop = roomConfig(players[0].game);
+    if (coop) {
+      message.picks = Object.fromEntries(players.map(p => [p.number, character(coop, p, p.number)]));
+      Object.assign(message, roomPicks(coop, players[0]));
     }
     this.broadcast(message);
   }
@@ -60,7 +79,9 @@ export class Match {
       current = [];
     }
     if (!current.length) this.closeWatchers();
-    if (current.length >= maxPlayers || current.some(c => c.start)) {
+    const coop = roomConfig(game);
+    if (current.length >= (coop?.twoOnly ? 2 : maxPlayers) ||
+        current.some(c => c.start || c.game !== game || c.difficulty !== difficulty)) {
       return new Response("Already racing", { status: 409 });
     }
     const number = [1, 2, 3, 4].find(n => !current.some(c => c.number === n));
@@ -72,10 +93,12 @@ export class Match {
       start: 0, stamp: 0, progress: 0, finished: false,
       viewStamp: 0, viewTicks: 0, sync: false, practice,
       pvp: false, pvpWin: 0, pvpCount: 0, pvpTick: 0,
-      ...(game === "ironveil" ? { fighter: DEFAULT_FIGHTERS[(number - 1) % 4], stage: current[0]?.stage || "lantern-courtyard" } : {}),
+      ...(coop ? { character: coop.distinctCharacters && current.length
+        ? coop.characters.find(c => c.id !== current[0].character).id
+        : character(coop, null, number), ...roomPicks(coop, current[0]) } : {}),
     });
     if (!current.length) await this.ctx.storage.setAlarm(now + duration);
-    this.tell(server, { type: "welcome", number, practiceAvailable: true });
+    this.tell(server, { type: "welcome", number, practiceAvailable: !coop?.twoOnly });
     this.roster();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -109,25 +132,16 @@ export class Match {
     if (start) {
       const startMsg = { type: "start", start, now };
       if (practice) startMsg.practice = true;
-      if (pvp) {
-        startMsg.pvp = true;
-        const p1 = players.find(x => x.number === 1);
-        const p2 = players.find(x => x.number === 2);
-        startMsg.picks = [
-          FIGHTER_IDS.has(p1?.fighter) ? p1.fighter : "kaelen",
-          FIGHTER_IDS.has(p2?.fighter) ? p2.fighter : "nadia",
-        ];
-        startMsg.stage = STAGE_IDS.has(p1?.stage) ? p1.stage : "lantern-courtyard";
-      }
+      if (pvp) Object.assign(startMsg, matchPicks(roomConfig(game), players));
       this.tell(server, startMsg);
       for (const p of [...players].sort((a, b) => a.number - b.number)) {
         if (p.finished && p.invalid) this.tell(server, { type: "unranked", number: p.number });
-        else if (p.finished && Number.isSafeInteger(p.score)) this.tell(server, { type: "finish", number: p.number, score: p.score });
+        else if (p.finished && Number.isSafeInteger(p.score)) this.tell(server, { type: "finish", number: p.number, score: p.score, winner: p.winner });
       }
     }
     for (const s of playerSockets) {
       const a = s.deserializeAttachment();
-      if (start) s.serializeAttachment({ ...a, sync: true });
+      if (start) s.serializeAttachment({ ...a, sync: true, syncTick: 0, departedSync: players.length === 1 });
       this.tell(s, { type: "sync" });
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -147,32 +161,32 @@ export class Match {
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object" || Array.isArray(m)) return;
     if (!p.start) {
-      if (raw.length > 100) return;
+      if (raw.length > (m.type === "pick" ? 512 : 100)) return;
       const players = this.players();
       const attachments = players.map(s => s.deserializeAttachment());
       if (!players.includes(socket) || attachments.some(a => a.start)) return;
-      if (m.type === "pick" && p.game === "ironveil") {
-        let changed = false;
-        let next = p;
-        if (typeof m.fighter === "string" && FIGHTER_IDS.has(m.fighter) && m.fighter !== p.fighter) {
-          next = { ...next, fighter: m.fighter };
-          changed = true;
+      const coop = roomConfig(p.game);
+      const isHost = !attachments.some(a => a.number < p.number);
+      if (m.type === "pick" && coop) {
+        const id = m.character ?? m.fighter; // Legacy Ironveil clients send fighter.
+        const personal = coop.characters.some(c => c.id === id) && id !== p.character;
+        const shared = {};
+        if (isHost && coop.stages.some(s => s.id === m.stage) && m.stage !== p.stage) shared.stage = m.stage;
+        if (isHost && coop.modes.includes(m.subMode) && m.subMode !== p.subMode) shared.subMode = m.subMode;
+        const changed = Object.keys(shared).length > 0;
+        if (!personal && !changed) return;
+        for (const s of players) {
+          const seat = s.deserializeAttachment();
+          const swap = personal && coop.distinctCharacters && seat.character === id;
+          if (s !== socket && !changed && !swap) continue;
+          if (swap) seat.character = p.character;
+          if (s === socket && personal) seat.character = id;
+          s.serializeAttachment({ ...seat, ...shared });
         }
-        const isHost = !attachments.some(a => a.number < p.number);
-        if (isHost && typeof m.stage === "string" && STAGE_IDS.has(m.stage) && m.stage !== p.stage) {
-          next = { ...next, stage: m.stage };
-          for (const s of players) {
-            if (s !== socket) s.serializeAttachment({ ...s.deserializeAttachment(), stage: m.stage });
-          }
-          changed = true;
-        }
-        if (changed) {
-          socket.serializeAttachment(next);
-          this.roster();
-        }
+        this.roster();
         return;
       }
-      if (attachments.some(a => a.number < p.number)) return;
+      if (!isHost || (coop?.twoOnly && (players.length !== 2 || m.type !== "start"))) return;
       const practice = isPractice(attachments);
       if (m.type === "practice") {
         if (typeof m.enabled !== "boolean" || Object.keys(m).length !== 2) return;
@@ -185,20 +199,13 @@ export class Match {
       const watchers = this.watchers();
       if (players.length < 2 && !(players.length === 1 && (watchers.length >= 1 || practice))) return;
       const start = now + 3000;
-      const pvp = p.game === "ironveil" && players.length === 2 && !practice;
-      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start, pvp });
+      const pvp = Boolean(coop && players.length === 2 && !practice);
+      const settings = pvp ? matchPicks(coop, attachments) : { pvp: false };
+      // Retain the original pair even if one player leaves before a viewer joins.
+      for (const s of this.sockets()) s.serializeAttachment({ ...s.deserializeAttachment(), start, ...settings });
       const msg = { type: "start", start, now };
       if (practice) msg.practice = true;
-      if (pvp) {
-        msg.pvp = true;
-        const p1 = attachments.find(x => x.number === 1);
-        const p2 = attachments.find(x => x.number === 2);
-        msg.picks = [
-          FIGHTER_IDS.has(p1?.fighter) ? p1.fighter : "kaelen",
-          FIGHTER_IDS.has(p2?.fighter) ? p2.fighter : "nadia",
-        ];
-        msg.stage = STAGE_IDS.has(p1?.stage) ? p1.stage : "lantern-courtyard";
-      }
+      if (pvp) Object.assign(msg, settings);
       this.broadcast(msg);
       return;
     }
@@ -211,6 +218,9 @@ export class Match {
       if (pvpCount > 90) return;
       const minTick = p.pvpTick || 0;
       if (!validPvpPacket(m, minTick)) return;
+      // WebSocket delivery is ordered. A gap can never be repaired once
+      // pvpTick advances, so reject it before either client consumes a suffix.
+      if (m.tick !== (minTick || DEFAULT_INPUT_DELAY) && !(minTick === 0 && m.tick === 0 && !roomConfig(p.game)?.twoOnly)) return;
       if ((m.tick + m.frames.length) * 1000 / 60 > Math.max(0, now - p.start) + 3000) return;
       socket.serializeAttachment({ ...p, pvpWin, pvpCount, pvpTick: m.tick + m.frames.length });
       const relay = { type: "pvp", number: p.number, tick: m.tick, frames: m.frames };
@@ -221,22 +231,26 @@ export class Match {
       if (!p.pvp || !p.sync || (p.number !== 1 && p.number !== 2)) return;
       const watchers = this.watchers();
       if (!watchers.length) return;
-      const maxTicks = Math.ceil(Math.max(0, now - p.start) * 60 / 1000) + 240;
-      if (!validPvpRuns(m.runs, maxTicks)) return;
-      socket.serializeAttachment({ ...p, sync: false });
-      const msg = { type: "pvpSync", number: p.number, runs: m.runs };
+      const maxTicks = Math.min(MAX_PVP_TICK, Math.ceil(Math.max(0, now - p.start) * 60 / 1000) + 240);
+      const tick = m.tick ?? 0, departed = m.departed === true, more = m.more === true;
+      if (departed && !p.departedSync || tick !== (p.syncTick ?? 0)) return;
+      if (!validPvpRuns(m.runs, maxTicks - tick) || (more && m.runs.length !== MAX_PVP_RUNS)) return;
+      const syncTick = more ? m.runs.reduce((t, run) => t + (run >>> 8), tick) : 0;
+      socket.serializeAttachment({ ...p, sync: more || departed, syncTick, departedSync: more && departed });
+      const msg = { type: "pvpSync", number: departed ? 3 - p.number : p.number, runs: m.runs };
+      if (tick) msg.tick = tick;
       for (const w of watchers) this.tell(w, msg);
       return;
     }
     if (m.type === "pvpFinish") {
       if (!p.pvp || p.finished || raw.length > 128) return;
       if (!Number.isInteger(m.score) || m.score < 0 || m.score > 1e7) return;
-      if (m.winner !== 1 && m.winner !== 2) return;
-      socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: false, score: m.score, sync: false });
+      if (m.winner !== 1 && m.winner !== 2 && !(p.subMode === "versus" && m.winner === 0) && !(p.subMode === "coop" && m.winner == null)) return;
+      socket.serializeAttachment({ ...p, checked: true, finished: true, invalid: false, score: m.score, winner: m.winner, sync: false });
       this.broadcast({ type: "finish", number: p.number, score: m.score, winner: m.winner });
       return;
     }
-    if (now < p.start - 150) return;
+    if (now < p.start - 150 || (p.pvp && m.type !== "tick")) return;
     if (m.type === "view") {
       const watchers = this.watchers();
       if (!watchers.length) return;

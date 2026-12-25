@@ -19,13 +19,25 @@ import { createSimulation as createSiege } from "../src/games/wreckforge/sim.js"
 import { createRace as createApexRace } from "../src/games/apexgt/sim.js";
 import { createSimulation as createProvingRun } from "../src/games/blockzero/proving.js";
 
+import { createSimulation as kitchen } from "../src/games/bentokitchen/sim.js";
+import { createRace as kart } from "../src/games/turbokart/sim.js";
+import { createSimulation as brawl } from "../src/games/pawsfury/sim.js";
+import { createSimulation as mosslight } from "../src/games/mosslight/sim.js";
+import { createSimulation as starlight } from "../src/games/starlight/sim.js";
+
 const dt = 1 / 60;
 
 // Independent live run, with the same update and finish hooks as the player.
 function trial(id, difficulty) {
   const results = [];
   const config = { seed, difficulty, sound() {}, finish: end => results.push(end) };
+  const options = { difficulty, coopMode: "solo" };
   const game = {
+    bentokitchen: () => kitchen({ ...config, options }),
+    turbokart: () => kart({ ...config, options }),
+    pawsfury: () => brawl({ ...config, options }),
+    mosslight: () => mosslight({ ...config, options }),
+    starlight: () => starlight({ ...config, ...options }),
     sunspire: () => createStory(config),
     ironveil: () => createDuel(config),
     ironroad: () => createIronroadRace(config),

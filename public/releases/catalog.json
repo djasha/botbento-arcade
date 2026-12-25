@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-23",
-      "latestSha": "dc160c3",
+      "updatedAt": "2026-12-24",
+      "latestSha": "9efd4d6",
       "commits": [
+        {
+          "sha": "9efd4d6",
+          "date": "2026-12-24",
+          "summary": "Share deterministic two-player rooms, input, spectator playback and split-screen rendering"
+        },
         {
           "sha": "dc160c3",
           "date": "2026-12-23",
@@ -314,11 +319,6 @@
           "sha": "f1d8ed0",
           "date": "2026-12-20",
           "summary": "Add arcade Fight HUD, live 3D fighter/stage select, and online lobby picks to Ironveil Duel"
-        },
-        {
-          "sha": "9dd2d17",
-          "date": "2026-12-20",
-          "summary": "Add live 1v1 PvP spectating, burst-safe relay, and 3-browser WebSocket E2E"
         }
       ]
     },
@@ -375,75 +375,225 @@
     },
     "blockzero": {
       "id": "blockzero",
-      "updatedAt": "2026-12-24",
-      "latestSha": "0aa85f9",
+      "updatedAt": "2026-12-25",
+      "latestSha": "d5e0d5d",
       "commits": [
         {
-          "sha": "0aa85f9",
-          "date": "2026-12-24",
-          "summary": "Give Arcade the BotBento identity and one-press account connection"
+          "sha": "d5e0d5d",
+          "date": "2026-12-25",
+          "summary": "Fit the Block Zero account strip and keep a single lobby title"
         },
         {
-          "sha": "921a119",
-          "date": "2026-12-24",
-          "summary": "Add drivable cyber rovers and tactical helicopters to Block Zero"
+          "sha": "d8519d0",
+          "date": "2026-12-25",
+          "summary": "Reveal the squad on arrival and respect restored graphics preferences"
         },
         {
-          "sha": "b87fc41",
-          "date": "2026-12-24",
-          "summary": "Fix lobby operator card clipping, upright operator stance, clickable Career+Rank nav & standalone BotBento connect guard"
+          "sha": "de8533c",
+          "date": "2026-12-25",
+          "summary": "Keep Block Zero sign-in responsive when the GPU is unavailable"
         },
         {
-          "sha": "b0994c4",
-          "date": "2026-12-24",
-          "summary": "Block Zero: fix mobile combat and studio framing, honor room caps and refresh cyber key art"
+          "sha": "a60e23d",
+          "date": "2026-12-25",
+          "summary": "Draw the parked Quadra in one pass and preserve independent moving wheels"
         },
         {
-          "sha": "a801b52",
-          "date": "2026-12-24",
-          "summary": "Block Zero: punchier combat audio, own-operator-first loading and large-map Resurgence"
+          "sha": "954170d",
+          "date": "2026-12-25",
+          "summary": "Show how to aim after a slow load and support mouse drag when capture is unavailable"
         },
         {
-          "sha": "5ed3f1a",
+          "sha": "d37a2c8",
+          "date": "2026-12-25",
+          "summary": "Add the Quadra V-Tech as Block Zero's second drivable car (Wave 24B)"
+        }
+      ]
+    },
+    "bentokitchen": {
+      "id": "bentokitchen",
+      "updatedAt": "2026-12-25",
+      "latestSha": "6e9ad3b",
+      "commits": [
+        {
+          "sha": "6e9ad3b",
+          "date": "2026-12-25",
+          "summary": "Fit both chefs’ controller badges inside the shared co-op rail"
+        },
+        {
+          "sha": "375fd27",
+          "date": "2026-12-25",
+          "summary": "Keep online bistros in sync from tick one and feature the expanded kitchen"
+        },
+        {
+          "sha": "e0e5b85",
+          "date": "2026-12-25",
+          "summary": "Grow Bento Kitchen Rush into a saved bistro with story, cozy mode, garden, wings and machines"
+        },
+        {
+          "sha": "5599b1b",
+          "date": "2026-12-25",
+          "summary": "Polish Bento Kitchen Rush with original music, livelier chefs, forgiving controls and real difficulty"
+        },
+        {
+          "sha": "99d10ca",
+          "date": "2026-12-25",
+          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
+        },
+        {
+          "sha": "cc5124c",
           "date": "2026-12-24",
-          "summary": "Open Block Zero private setup and servers from Play together and fit the narrow gallery"
+          "summary": "Build Bento Kitchen Rush with three co-op kitchens, deterministic cooking and a baked chef rig"
+        }
+      ]
+    },
+    "turbokart": {
+      "id": "turbokart",
+      "updatedAt": "2026-12-25",
+      "latestSha": "772fbc3",
+      "commits": [
+        {
+          "sha": "772fbc3",
+          "date": "2026-12-25",
+          "summary": "Keep the pier surface on every course for wooden ramps"
+        },
+        {
+          "sha": "b3accc1",
+          "date": "2026-12-25",
+          "summary": "Upload track textures and warm the Kart HUD before the first bend"
+        },
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "b4d09e8",
+          "date": "2026-12-25",
+          "summary": "Polish Turbo Bento Kart music, animation, HUD and rivalry"
+        },
+        {
+          "sha": "99d10ca",
+          "date": "2026-12-25",
+          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
+        },
+        {
+          "sha": "8d46f55",
+          "date": "2026-12-24",
+          "summary": "Build Turbo Bento Kart with three courses, deterministic team racing and split-screen play"
+        }
+      ]
+    },
+    "pawsfury": {
+      "id": "pawsfury",
+      "updatedAt": "2026-12-25",
+      "latestSha": "1857ff8",
+      "commits": [
+        {
+          "sha": "1857ff8",
+          "date": "2026-12-25",
+          "summary": "Polish Paws & Fury with arena music, richer animation and tighter combat"
+        },
+        {
+          "sha": "99d10ca",
+          "date": "2026-12-25",
+          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
+        },
+        {
+          "sha": "5c7aa18",
+          "date": "2026-12-24",
+          "summary": "Build Paws & Fury co-op gauntlet and three-stock arena brawler"
+        }
+      ]
+    },
+    "mosslight": {
+      "id": "mosslight",
+      "updatedAt": "2026-12-25",
+      "latestSha": "de2658d",
+      "commits": [
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "8be1ad0",
+          "date": "2026-12-25",
+          "summary": "Batch Mosslight scenery and interpolate co-op animation at display rate"
+        },
+        {
+          "sha": "069c179",
+          "date": "2026-12-25",
+          "summary": "Add Mosslight: Two Lanterns, a three-chapter co-op adventure"
+        }
+      ]
+    },
+    "starlight": {
+      "id": "starlight",
+      "updatedAt": "2026-12-25",
+      "latestSha": "0766fb0",
+      "commits": [
+        {
+          "sha": "0766fb0",
+          "date": "2026-12-25",
+          "summary": "Refresh Starlight HUD clearance on phase changes and resume"
+        },
+        {
+          "sha": "134f40e",
+          "date": "2026-12-25",
+          "summary": "Clear the recipe and hype meters during Starlight announcements on narrow screens"
+        },
+        {
+          "sha": "de2658d",
+          "date": "2026-12-25",
+          "summary": "Integrate the five two-player games, reserve a safe HUD rail and ship covers and portable editions"
+        },
+        {
+          "sha": "3a51531",
+          "date": "2026-12-25",
+          "summary": "Optimize Starlight Runway rendering and interpolate two-player shows at display rate"
+        },
+        {
+          "sha": "170b0e4",
+          "date": "2026-12-25",
+          "summary": "Add Starlight Runway: 3D fashion atelier and catwalk showdown for two"
         }
       ]
     },
     "lantern": {
       "id": "lantern",
       "updatedAt": "2026-12-24",
-      "latestSha": "c11c454",
+      "latestSha": "b5eb944",
       "commits": [
+        {
+          "sha": "b5eb944",
+          "date": "2026-12-24",
+          "summary": "Resize WebGL surfaces once and follow display density when the window moves"
+        },
+        {
+          "sha": "6a569b2",
+          "date": "2026-12-24",
+          "summary": "Play and browse the whole Arcade with a controller"
+        },
+        {
+          "sha": "6ec3baf",
+          "date": "2026-12-24",
+          "summary": "Polish the Arcade: Back, lighter covers, moved friends and a real not-found page (#5)"
+        },
+        {
+          "sha": "6cca288",
+          "date": "2026-12-24",
+          "summary": "Share Lantern runs with friends and keep each account's list apart"
+        },
+        {
+          "sha": "07a96c9",
+          "date": "2026-12-24",
+          "summary": "Arcade home, game pages, activity and friends"
+        },
         {
           "sha": "c11c454",
           "date": "2026-12-24",
           "summary": "Align Block Zero movement and spawns with the room, simplify setup and sync Arcade play status"
-        },
-        {
-          "sha": "c38b5f8",
-          "date": "2026-12-14",
-          "summary": "Remove bulk/hosting ZIP downloads, add automatic scores, llms.txt and SEO"
-        },
-        {
-          "sha": "dd2aa1b",
-          "date": "2026-12-14",
-          "summary": "Keep the public clone flow compatible until edition handoff is available"
-        },
-        {
-          "sha": "0dddbbe",
-          "date": "2026-12-14",
-          "summary": "Save a customized solo game or a one-file static hosting ZIP"
-        },
-        {
-          "sha": "48f5b3b",
-          "date": "2026-12-14",
-          "summary": "Build a self-contained solo HTML edition for each Arcade game"
-        },
-        {
-          "sha": "5910aba",
-          "date": "2026-12-14",
-          "summary": "Carry the selected game design into BotBento without leaving play"
         }
       ]
     }

@@ -79,6 +79,10 @@ export function padCount() {
   for (let i = 0; i < (pads?.length ?? 0); i++) if (usable(pads[i])) n++;
   return n;
 }
+// Keep controller prompts and both input seats on the same trigger mapping.
+export function padTriggers(game) {
+  return game.coop?.triggers ?? (game.throttle && game.id !== "blockzero" ? "drive" : "buttons");
+}
 const value = (p, i) => { const b = p.buttons[i]; return b ? Math.max(b.value || 0, b.pressed && !b.value ? 1 : 0) : 0; };
 const down = (p, i) => { const b = p.buttons[i]; return Boolean(b && (b.pressed || b.value > .5)); };
 
@@ -152,7 +156,8 @@ function maskOf(p, before) {
 }
 
 function createHub(win) {
-  const doc = win.document, subs = [], before = new Map(), ctl = new AbortController(), { signal } = ctl;
+  let subs = [];
+  const doc = win.document, before = new Map(), ctl = new AbortController(), { signal } = ctl;
   let frame = 0, last = 0, mode = false;
   const event = {
     now: 0, dt: 0, edges: 0, held: 0, scroll: 0, active: false, fresh: false, family: "pad",
@@ -199,7 +204,7 @@ function createHub(win) {
     event.active = woke || Boolean(scroll);
     event.fresh = event.active && !mode;
     if (event.fresh) setMode(true);
-    for (const fn of [...subs]) fn(event);
+    for (const fn of subs) fn(event);
   }
   win.addEventListener?.("gamepadconnected", request, { signal });
   win.addEventListener?.("pageshow", resync, { signal });
@@ -210,10 +215,10 @@ function createHub(win) {
   };
   for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) win.addEventListener?.(type, other, { signal, passive: true, capture: true });
   return {
-    add(fn) { subs.push(fn); request(); },
+    add(fn) { subs = [...subs, fn]; request(); },
     remove(fn) {
       const at = subs.indexOf(fn);
-      if (at >= 0) subs.splice(at, 1);
+      if (at >= 0) subs = subs.filter((_, i) => i !== at);
       if (subs.length) return;
       ctl.abort();
       if (frame) win.cancelAnimationFrame?.(frame);

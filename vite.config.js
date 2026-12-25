@@ -20,6 +20,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: "mosslight-rig", test: /mosslight[\\/]rig-data\.js$/ },
             { name: "three-core", test: /three[\\/]build[\\/]three\.core/ },
             { name: "three-renderer", test: /three[\\/]build[\\/]three\.module/ },
             // Lazy pages also import the catalog, UI and preload helper. Keeping those

@@ -242,10 +242,13 @@ test("live lobby and selectors fit desktop and touch with clean WebGL, console a
         const rect=cta.getBoundingClientRect(), setup=cta.closest(".setup");
         const clipped=[...setup.querySelectorAll("button,input")].filter(n=>
           n.scrollWidth>n.clientWidth+1 || n.scrollHeight>n.clientHeight+1);
-        return {visible:rect.height>=42 && rect.bottom<=Math.min(innerHeight,setup.closest(".home").getBoundingClientRect().bottom+1),
+        // On short phones the arena photo replaces the blueprint.
+        const photo=setup.querySelector(".arena img");
+        return {photoOnly:setup.querySelector(".arena canvas").clientWidth===0 && photo.clientWidth>0 && photo.naturalWidth>0,
+          visible:rect.height>=42 && rect.bottom<=Math.min(innerHeight,setup.closest(".home").getBoundingClientRect().bottom+1),
           clipped:clipped.map(n=>n.dataset.do||n.dataset.field)};
       });
-      assert.deepEqual(fit,{visible:true,clipped:[]},"Quick Play and squad settings fit a short phone");
+      assert.deepEqual(fit,{photoOnly:true,visible:true,clipped:[]},"Quick Play and squad settings fit a short phone");
     }
     assert.deepEqual(errors,[]);
     t.diagnostic(width+"×"+height+" · SwiftShader · zero overflow or browser errors");

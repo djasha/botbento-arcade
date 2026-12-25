@@ -17,17 +17,37 @@ import { pilot as ironroadInput } from "./games/ironroad/sim.js";
 import { botPolicy as siegeInput } from "./games/wreckforge/sim.js";
 import { botPolicy as apexInput } from "./games/apexgt/sim.js";
 import { botPolicy as blockInput } from "./games/blockzero/proving.js";
+import { botPolicy as stylistInput } from "./games/starlight/sim.js";
 
 export function driver({ game, difficulty }, sim, persona) {
   const { gate, buoy } = skills[difficulty];
-  const reaction=persona?.weights.reaction ?? skills[difficulty].reaction;
+  // The lantern sprites need a second jump inside a short flutter window.
+  const reaction = Math.min(game === "mosslight" ? 9 : Infinity, persona?.weights.reaction ?? skills[difficulty].reaction);
   const easy = persona ? persona.traits.riskTolerance<.25 : difficulty === "relaxed";
   const fast = persona ? persona.traits.riskTolerance>.75 : difficulty === "expert";
   let lane = 0, buttons = {};
 
+  // These games supply a live policy per seat. Sample it at the driver's
+  // reaction interval, converting analog axes and one-tick taps to replay input.
+  if (typeof sim.botPolicy === "function") return tick => {
+    const before = buttons;
+    const decide = tick % reaction === 0;
+    if (decide) {
+      const b = sim.botPolicy(0);
+      buttons = {
+        x: Math.round(b.x || 0), y: Math.round(b.y || 0),
+        action: !!(b.action || b.pressed), alt: !!(b.alt || b.altPressed),
+        pressed: !!b.pressed, altPressed: !!b.altPressed,
+      };
+    }
+    return { ...buttons, pressed: decide && (buttons.pressed || buttons.action && !before.action),
+      altPressed: decide && (buttons.altPressed || buttons.alt && !before.alt) };
+  };
+
   function choose() {
     const s = sim.inspect();
     switch (game) {
+      case "starlight": return stylistInput(s, easy ? .25 : fast ? 1 : .6);
       case "sunspire": return storyInput(s,persona?.weights.stance ?? 1);
       case "ironveil": return duelInput(s, persona?.traits.aggression ?? 0.6, false);
       case "ironroad": return ironroadInput(s, { easy, fast });
@@ -126,14 +146,14 @@ function frames(log) {
   });
 }
 
-export function createRival(game, difficulty = "standard", { replay, bestReplay } = {}) {
-  let log = createReplay(game, difficulty);
-  const key = game + "/" + difficulty;
+export function createRival(game, difficulty = "standard", { replay, bestReplay, picks } = {}) {
   const candidate = read(replay ?? bestReplay, game, difficulty);
+  let log = createReplay(game, difficulty, replay != null ? candidate?.picks : picks);
+  const key = game + "/" + difficulty + "/" + JSON.stringify(log.picks);
   const verified = candidate && checkReplay(candidate);
   if (replay != null && !verified) throw new TypeError("Rival needs a completed replay for this course");
   const source = replay != null ? "replay" :
-    verified && verified.score > benchmark(log, key) ? "best" : "bot";
+    verified && JSON.stringify(candidate.picks) === JSON.stringify(log.picks) && verified.score > benchmark(log, key) ? "best" : "bot";
   const inputs = source === "bot" ? null : frames(candidate);
   let finished = false;
   const sim = createSimulation(log, end => {
@@ -154,7 +174,7 @@ export function createRival(game, difficulty = "standard", { replay, bestReplay 
     return snapshot();
   }
   function reset() {
-    log = createReplay(game, difficulty);
+    log = createReplay(game, difficulty, log.picks);
     sim.reset();
     finished = false;
     if (!inputs) sample = driver(log, sim);

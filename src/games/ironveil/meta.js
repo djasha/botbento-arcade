@@ -1,5 +1,12 @@
+import { DUEL_STAGES, FIGHTERS } from "./roster.js";
+
 export const meta = {
   title: "Ironveil Duel",
+  coop: {
+    kind: "versus", camera: "shared", triggers: "buttons", onlineLockstep: true,
+    localLabel: "2P Local", onlineLabel: "Duel online",
+    stages: DUEL_STAGES, characters: FIGHTERS,
+  },
   creator: "Arcade Studio",
   models: ["Gemini 4 Neon"],
   tools: ["T3 Code", "BotBento"],

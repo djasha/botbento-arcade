@@ -6,7 +6,7 @@ The MIT License
 
 Copyright © 2010-2026 three.js authors
 
-The bundled meshoptimizer 1.1 decoder is also distributed under this MIT license.
+The bundled meshoptimizer 1.1 decoder and simplifier are also distributed under this MIT license.
 Copyright (C) 2016-2026, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -311,3 +311,145 @@ SOFTWARE.
 ## Poly Haven Scanned PBR Surfaces
 
 Block Zero's scanned architectural micro-normal and roughness detail maps (`public/blockzero/tex/detail_concrete_{nor,rough}.webp` and `public/blockzero/tex/detail_masonry_{nor,rough}.webp`) are derived from [Poly Haven](https://polyhaven.com/) assets `concrete_wall_006` and `red_brick_03`, released under the Creative Commons Zero (CC0 1.0 Universal) Public Domain Dedication.
+
+## Bento Kitchen Rush
+
+Original characters, props, icons and effects by BotBento Arcade.
+
+### Poly Haven
+
+[CC0 1.0](https://polyhaven.com/license) sources at 2K. Resized and encoded as WebP or Radiance HDR. The steel is brushed during baking.
+
+* [japanese_cedar_planks](https://polyhaven.com/a/japanese_cedar_planks) by Charlotte Baglioni, Rico Cilliers · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_cedar_planks/japanese_cedar_planks_rough_2k.jpg)
+* [floor_tiles_08](https://polyhaven.com/a/floor_tiles_08) by Rob Tuytel · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/floor_tiles_08/floor_tiles_08_rough_2k.jpg)
+* [metal_plate](https://polyhaven.com/a/metal_plate) by Rob Tuytel · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_rough_2k.jpg)
+* [stone_pavers](https://polyhaven.com/a/stone_pavers) by Amal Kumar · CC0 1.0 · [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_diff_2k.jpg) · [nor_gl](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_nor_gl_2k.jpg) · [Rough](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_pavers/stone_pavers_rough_2k.jpg)
+* [small_harbour_sunset](https://polyhaven.com/a/small_harbour_sunset) by Greg Zaal, Jarod Guest · CC0 1.0 · [hdri](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/small_harbour_sunset_2k.hdr)
+
+## Turbo Bento Kart art credits
+
+All third-party art comes from [Poly Haven](https://polyhaven.com/license) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Each linked ID identifies the original asset. The game ships local derivatives.
+
+| Asset ID and source | Artist | License | Local files | Bytes |
+| --- | --- | --- | --- | ---: |
+| [hinoki_planks](https://polyhaven.com/a/hinoki_planks) | Charlotte Baglioni | CC0 1.0 | `pier.webp`, `pier-n.webp` | 397,862 |
+| [asphalt_track](https://polyhaven.com/a/asphalt_track) | Dimitrios Savva | CC0 1.0 | `road.webp`, `road-n.webp` | 1,235,668 |
+| [volcanic_rock_tiles](https://polyhaven.com/a/volcanic_rock_tiles) | Charlotte Baglioni | CC0 1.0 | `basalt.webp`, `basalt-n.webp` | 860,674 |
+| [coast_sand_02](https://polyhaven.com/a/coast_sand_02) | Rob Tuytel | CC0 1.0 | `sand.webp`, `sand-n.webp` | 912,042 |
+| [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, original panorama. Jarod Guest, sky edits. | CC0 1.0 | `sky.webp` | 117,646 |
+
+The surface bake grades the 2K diffuse photographs by luminance, downsamples the corresponding OpenGL normals to 1K and tone-maps the 2K HDR panorama. The runtime adds course lighting, painted curbs, asphalt markings, timber jumps and sky gradients.
+
+The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models and HUD are original work for this game. The Blender mesh library `pepper.glb` adds 798,136 bytes. Total installed art is 4,322,028 bytes (4.12 MiB). No external models, audio samples or fonts are bundled.
+
+## Paws & Fury asset credits
+
+All three surface sets are [Poly Haven assets](https://polyhaven.com/license) released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The links below identify the exact JPG inputs to the WebP bake. The UID is the Poly Haven asset ID.
+
+| UID and source | Artist | License | 2K files | Output prefix | Bytes |
+| --- | --- | --- | --- | --- | ---: |
+| [grey_roof_tiles](https://polyhaven.com/a/grey_roof_tiles) | Rob Tuytel | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/grey_roof_tiles/grey_roof_tiles_arm_2k.jpg) | tile | 909,630 |
+| [wood_floor_deck](https://polyhaven.com/a/wood_floor_deck) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_floor_deck/wood_floor_deck_arm_2k.jpg) | deck | 1,119,134 |
+| [oak_wood_planks](https://polyhaven.com/a/oak_wood_planks) | Dimitrios Savva | CC0 1.0 | [Diffuse](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_diff_2k.jpg) · [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_nor_gl_2k.jpg) · [ARM](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_arm_2k.jpg) | oak | 553,478 |
+
+The diffuse and normal maps remain at 2048 × 2048. The packed occlusion, roughness and metalness maps use 512 × 512, with roughness sampled from green. Runtime stage tinting uses the original map colors.
+
+The 444,232-byte Blender sculpt bank, articulated costumes, faces, weapons, clockwork minions, architecture, interactive props, skies, effects and procedural sound effects are original to this game. There are no other third-party art or sound assets. The ten shipped files total 3,026,474 bytes.
+
+## Mosslight: credits
+
+Every third-party source is from [Poly Haven](https://polyhaven.com) and licensed [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). CC0 asks for no attribution. We give it because the work deserves it.
+
+`scripts/mosslight/textures.mjs` and `scripts/mosslight/models.mjs` download the sources again. No original file is stored in the repository.
+
+### Surfaces
+
+2K colour, normal and roughness maps, packed as a 1K colour WebP and a 1K WebP holding normal x, normal y and roughness.
+
+| Files in `public/mosslight/tex/` | Asset ID | Author |
+| --- | --- | --- |
+| `stone_diff.webp`, `stone_nor.webp` | [`worn_rock_natural_01`](https://polyhaven.com/a/worn_rock_natural_01) | Rob Tuytel (processing), Dimitrios Savva (photography) |
+| `rock_diff.webp`, `rock_nor.webp` | [`mossy_rock`](https://polyhaven.com/a/mossy_rock) | Rob Tuytel |
+| `marble_diff.webp`, `marble_nor.webp` | [`marble_rock_01`](https://polyhaven.com/a/marble_rock_01) | Amal Kumar |
+| `ground_diff.webp`, `ground_nor.webp` | [`leafy_grass`](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni |
+| `bark_diff.webp`, `bark_nor.webp` | [`bark_willow`](https://polyhaven.com/a/bark_willow) | Dario Barresi (processing), Dimitrios Savva (photography) |
+
+### Skies and light
+
+The upper half of the tone-mapped plate, plus a 128 × 64 HDR for image-based light. The game regrades each sky.
+
+| Files in `public/mosslight/tex/` | Asset ID | Author |
+| --- | --- | --- |
+| `sky_grove.webp`, `light_grove.hdr` | [`evening_road_01_puresky`](https://polyhaven.com/a/evening_road_01_puresky) | Jarod Guest (sky edits), Sergej Majboroda (original) |
+| `sky_aqueduct.webp`, `light_aqueduct.hdr` | [`kloofendal_48d_partly_cloudy_puresky`](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal (original), Jarod Guest (sky edits) |
+| `sky_sanctuary.webp`, `light_sanctuary.hdr` | [`kloppenheim_06_puresky`](https://polyhaven.com/a/kloppenheim_06_puresky) | Greg Zaal (original), Jarod Guest (sky edits) |
+
+### Scans inside `public/mosslight/props.glb`
+
+`scripts/mosslight/kit.py` cuts, reduces and recolours these. Only geometry is used, never their textures.
+
+| Used for | Asset ID | Author |
+| --- | --- | --- |
+| Boulders and cliffs | [`rock_moss_set_01`](https://polyhaven.com/a/rock_moss_set_01) | Kless Gyzen |
+| Boulders and cliffs | [`rock_moss_set_02`](https://polyhaven.com/a/rock_moss_set_02) | Kless Gyzen |
+| Statues | [`marble_bust_01`](https://polyhaven.com/a/marble_bust_01) | Rico Cilliers |
+| Carved bull heads | [`bull_head`](https://polyhaven.com/a/bull_head) | Tina |
+| Stumps and roots | [`tree_stump_01`](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel |
+
+### Made for this game
+
+Pip, Lumi, the Stone Guardian, plants, masonry, machines, shaders, story, sound and music are original. The sprites and plants are modelled by the Blender scripts in `scripts/mosslight/`. All sound is synthesized in the browser. No generated images or generated models are used.
+
+## Starlight Runway credits
+
+Everything below was downloaded by [`scripts/starlight/fetch.py`](scripts/starlight/fetch.py) or taken from a local MakeHuman checkout, then reduced and repacked. The garments, accessories, poses, crowd reduction, architecture, shaders, music and sound effects are original work made for this game.
+
+### Attribution required
+
+| Asset | Author | License | Source | Used for |
+| --- | --- | --- | --- | --- |
+| Sewing Machine | Karatecake69 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Sketchfab](https://sketchfab.com/3d-models/sewing-machine-58de43d2ae934e12a116ae6af412ab50), found through Objaverse, UID `58de43d2ae934e12a116ae6af412ab50` | Sewing station. Changes: textures resized to 512 px and converted to WebP, mesh quantised and compressed |
+
+### Poly Haven, CC0
+
+[License](https://polyhaven.com/license). No attribution is required; the authors are credited with thanks.
+
+| Asset | Author | Used for |
+| --- | --- | --- |
+| [Marble 01](https://polyhaven.com/a/marble_01) | Rob Tuytel | Runway, plinths, table |
+| [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Jenelle van Heerden, Sergej Majboroda | Paris floor |
+| [Velour Velvet](https://polyhaven.com/a/velour_velvet) | colormass, Rico Cilliers | Curtains, ropes, cushions |
+| [White Plaster 02](https://polyhaven.com/a/white_plaster_02) | Rob Tuytel | Walls and arches |
+| [Terrazzo Tiles](https://polyhaven.com/a/terrazzo_tiles) | Amal Kumar | Shibuya and Riviera floors |
+| [Crepe Satin](https://polyhaven.com/a/crepe_satin) | colormass, Rico Cilliers | Gown and cape weave |
+| [Floral Jacquard](https://polyhaven.com/a/floral_jacquard) | colormass, Rico Cilliers | Ruffled mini weave |
+| [Poly Wool Herringbone](https://polyhaven.com/a/poly_wool_herringbone) | colormass, Rico Cilliers | Suit, hat and studio clothes weave |
+| [Leather White](https://polyhaven.com/a/leather_white) | Rob Tuytel | Jacket and boots grain |
+| [Chandelier 02](https://polyhaven.com/a/Chandelier_02) | Kirill Sannikov | Paris venue |
+| [Ornate Mirror 01](https://polyhaven.com/a/ornate_mirror_01) | James Ray Cock | Vanity mirrors |
+| [Classic Console 01](https://polyhaven.com/a/ClassicConsole_01) | Kirill Sannikov | Vanity tables |
+| [Ottoman 01](https://polyhaven.com/a/Ottoman_01) | Caspian Fortune | Backstage seating |
+| [Sofa 02](https://polyhaven.com/a/sofa_02) | Kirill Sannikov | Backstage seating |
+| [Marble Bust 01](https://polyhaven.com/a/marble_bust_01) | Rico Cilliers | Paris venue |
+| [Potted Plant 01](https://polyhaven.com/a/potted_plant_01) | Rico Cilliers | Riviera terrace |
+| [Planter Box 01](https://polyhaven.com/a/planter_box_01) | James Ray Cock | Riviera terrace |
+| [Vintage Video Camera](https://polyhaven.com/a/vintage_video_camera) | James Ray Cock, Jenelle van Heerden | Runway side |
+| [Brass Vase 03](https://polyhaven.com/a/brass_vase_03) | Rico Cilliers | Vanity tables |
+| [Photo Studio Loft Hall](https://polyhaven.com/a/photo_studio_loft_hall) | Sergej Majboroda | Paris lighting |
+| [Neon Photostudio](https://polyhaven.com/a/neon_photostudio) | Sergej Majboroda | Shibuya lighting |
+| [Venice Sunset](https://polyhaven.com/a/venice_sunset) | Greg Zaal | Riviera lighting |
+
+### MakeHuman, CC0
+
+| Asset | Author | Source | Used for |
+| --- | --- | --- | --- |
+| Base mesh, morph targets and default weights | Data Collection AB and the MakeHuman contributors | [makehuman](https://github.com/makehumancommunity/makehuman) | Starting point for the stylists, muses and guests, reshaped in `figure.py` |
+| System assets `bob01`, `bob02`, `ponytail01`, `braid01`, `low-poly` eyes, `eyebrow006`, `eyelashes03` | Data Collection AB, released as CC0 in September 2020 | [makehuman-assets](https://github.com/makehumancommunity/makehuman-assets) | Hair, eyes, brows and lashes, recoloured |
+| Skin `young_eurasian_female` | OnlyTheGhosts | [node 1578](http://www.makehumancommunity.org/node/1578) | Soft facial detail beneath the painted make-up |
+| Skin `toigo_light_skin_with_makeup` | MargaretToigo | [node 1116](http://www.makehumancommunity.org/node/1116) | Locating lips and eyes while painting; its pixels are not shipped |
+
+License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+### Libraries
+
+[Three.js](https://threejs.org) (MIT), including its bloom pass, HDR loader and Meshopt decoder.

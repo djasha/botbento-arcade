@@ -25,6 +25,7 @@ export function createSessionRecorder({
   seed = 721,
   difficulty = "standard",
   environment = null,
+  picks,
   participants,
 }) {
   const header = clean({
@@ -34,6 +35,7 @@ export function createSessionRecorder({
     seed,
     difficulty,
     environment,
+    picks,
     participants: participants.map(({ id, name, personality, character, role }) => ({
       id,
       name,
