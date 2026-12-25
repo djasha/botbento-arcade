@@ -161,7 +161,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const hands = createViewmodel({ pack:kit, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
   let cargo;
-  const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id,art?.vehicles,art?.quadra);
+  const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id,art?.vehicles,art?.quadra,art?.bike);
   textureQuality(renderer,scene,hands.scene,...Object.values(pack??{}),...Object.values(art??{}));
   const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
   // Cascades already track moving casters. A baked sun needs a separate
@@ -215,10 +215,10 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     for (let i = 0; i < n; i++) { const v = fleet[i], q = parked[i] ??= new Float64Array(PARTS.length); for (let k = 0; k < PARTS.length; k++) q[k] = v[PARTS[k]]; }
   }
   function hull(i, alpha) {
-    const v = match.vehicles[i], q = parked[i], o = hulls[i] ??= { id: v.id, air: v.air, style: v.style, hp: 0, maxHp: 1, padY: .1, team: null, boost: false, speed: .1, x: .1, y: .1, z: .1, pitch: .1, roll: .1, yaw: .1 };
+    const v = match.vehicles[i], q = parked[i], o = hulls[i] ??= { id: v.id, air: v.air, style: v.style, hp: 0, maxHp: 1, padY: .1, team: null, seats: null, boost: false, speed: .1, x: .1, y: .1, z: .1, pitch: .1, roll: .1, yaw: .1 };
     // A hull that came back to its pad, or was corrected far away, is simply there.
     const k = !q || Math.hypot(v.x - q[0], v.y - q[1], v.z - q[2]) > 4 ? 1 : alpha;
-    o.id = v.id; o.air = v.air; o.style = v.style; o.hp = v.hp; o.maxHp = v.maxHp; o.padY = v.padY; o.team = v.team; o.boost = v.boost; o.speed = v.speed;
+    o.id = v.id; o.air = v.air; o.style = v.style; o.hp = v.hp; o.maxHp = v.maxHp; o.padY = v.padY; o.team = v.team; o.seats = v.seats; o.boost = v.boost; o.speed = v.speed;
     if (k === 1) { o.x = v.x; o.y = v.y; o.z = v.z; o.pitch = v.pitch; o.roll = v.roll; o.yaw = v.yaw; return o; }
     o.x = q[0] + (v.x - q[0]) * k; o.y = q[1] + (v.y - q[1]) * k; o.z = q[2] + (v.z - q[2]) * k;
     o.pitch = q[3] + (v.pitch - q[3]) * k; o.roll = q[4] + (v.roll - q[4]) * k; o.yaw = q[5] + wrap(v.yaw - q[5]) * k;

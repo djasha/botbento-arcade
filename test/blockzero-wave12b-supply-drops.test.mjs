@@ -191,7 +191,7 @@ test("authority validates input, prevents duplicate awards, syncs culled frames,
   r.damage(foe,p,50); assert.equal(p.hp,100);
   for (let i=0;i<2;i++) assert.equal(team[i].redeployAt,before[i]-6*hz);
   const snap=a.packets.at(-1);
-  assert.ok(snap.combatants.length<40); assert.equal(snap.vehicles.length,4);
+  assert.ok(snap.combatants.length<40); assert.equal(snap.vehicles.length,5);
   assert.equal(snap.ring.drops[0].owner,p.id);
   assert.equal(snap.ring.score,150); assert.equal(snap.ring.fieldId,d.id); assert.ok(snap.ring.shield);
   assert.equal(snap.ring.grenades,2); assert.equal(b.packets.at(-1).ring.fieldId,0);

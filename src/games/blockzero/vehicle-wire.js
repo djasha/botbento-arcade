@@ -1,7 +1,7 @@
 // The id is the place in `pads`, three bits wide, which tells both ends what stands there.
 // Shared trailer for the 30 Hz snapshots and 60 Hz live frames. The count
 // travels in unused header bits. Empty fleets cost nothing on other maps.
-export const VEHICLE_BYTES=18;
+export const VEHICLE_BYTES=18, MAX_VEHICLES=6;
 export function writeVehicles(view,at,list) {
   for (const v of list) {
     view.setUint8(at++,v.id | (v.kind==="heli"?8:0) | (v.boost?16:0));
@@ -14,7 +14,7 @@ export function writeVehicles(view,at,list) {
   return at;
 }
 export function readVehicles(view,at,count) {
-  if (count>7 || at+count*VEHICLE_BYTES>view.byteLength) return null;
+  if (count>MAX_VEHICLES || at+count*VEHICLE_BYTES>view.byteLength) return null;
   const list=[],used=new Set();
   for (let i=1;i<=count;i++) {
     const flags=view.getUint8(at++),id=flags&7,air=!!(flags&8),hp=view.getUint16(at+11,true);

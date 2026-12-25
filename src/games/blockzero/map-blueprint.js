@@ -24,10 +24,10 @@ const layout = id => id==="testsite" ? testsiteCollision : extraMaps[id];
 export function mapMeta(id,mode) {
   if (!Object.hasOwn(terrain,id)) return null;
   const {size:[width,depth],night}=layout(id), [theme,,note]=terrain[id];
-  const resurgence=resurgenceMaps.includes(id), vehicles=!!pads[id];
+  const resurgence=resurgenceMaps.includes(id), vehicles=!!pads[id], bike=!!pads[id]?.some(p=>p[4]==="bike");
   const sizeTier=id==="verdantnexus"?"Mega":resurgence?"Large":width*depth<2000?"Compact":"Medium";
   const vertical=["skydeck","spiredistrict","chromehelix","canyonoutpost","citadelruins","neorebirth","verdantnexus"].includes(id);
-  return {width,depth,sizeTier,theme,note,vehicles,resurgence,night:!!night,vertical,
+  return {width,depth,sizeTier,theme,note,vehicles,bike,resurgence,night:!!night,vertical,
     maxPlayers:playerCap(id,mode??(resurgence?"resurgence":"tdm"))};
 }
 
@@ -168,6 +168,9 @@ export function drawMapBlueprint(canvas,id) {
     if (flies(pad,i)) {
       for (const d of [-3,3]) rect(d-1,-5,2,10,cyan);
       rect(-3,-1,6,2,cyan);
+    } else if (pad[4]==="bike") {
+      for (const d of [-4,4]) rect(d-2,0,4,4,cyan);
+      line(-4,1,3,-2,cyan,2.4); line(4,1,2,-4,cyan,1.6); rect(1,-5,4,1.6,cyan);
     } else {
       rect(-6,-1,12,4,cyan);rect(-4,-4,7,3,cyan);
       for (const d of [-4,3]) rect(d-1,3,3,2,cyan);

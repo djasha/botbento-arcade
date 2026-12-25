@@ -1,34 +1,45 @@
 // Shared, metre-based simulation. Seats contain player ids (including local id 0).
 // Controls are one-shot requests: 1 toggles boarding, 2 cycles, 3..6 select a seat.
 // The place in this list is the id on the wire, so both ends know which hull stands where: the first pad is the
-// Terzo, a pad with a name is that car, and every other one is a helicopter. Only ever append.
+// Terzo, a pad with a name is that car or bike, and every other one is a helicopter. Only ever append.
 export const pads = {
-  neorebirth: [[-3,0,41,0],[98,5.4,18,1.34],[25,0,62,.38],[-35,0,25,-1.57,"quadra"]],
-  coastalmeridian: [[-30,0,-2,-1.96],[34,0,29,.6],[-45,0,0,2.75,"quadra"]],
+  neorebirth: [[-3,0,41,0],[98,5.4,18,1.34],[25,0,62,.38],[-35,0,25,-1.57,"quadra"],[-45,0,36,-1.57,"bike"]],
+  coastalmeridian: [[-30,0,-2,-1.96],[34,0,29,.6],[-45,0,0,2.75,"quadra"],[41,0,5,1.57,"bike"]],
   canyonoutpost: [[-17,4,0,-1.57],[29,4,-18,2],[-32,4,18,.79,"quadra"]],
   froststation: [[-24,0,28,-1.57],[37,3.6,-4,1.7],[-9,0,13,-1.57,"quadra"]],
   citadelruins: [[-31,0,17,-1.57],[-42,1.8,6,-1.4],[-41,0,36,-1.96,"quadra"]],
-  verdantnexus: [[4,0,14,0],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2],[-5,0,14,0,"quadra"]],
+  verdantnexus: [[4,0,14,0],[29,9,28,-2.1],[146,0,146,-.5],[-166,6,-161,1.2],[-5,0,14,0,"quadra"],[0,0,22,3.14,"bike"]],
 };
 /** Is a pad, the i-th of its map, for a helicopter? */
 export const flies = (pad,i) => i>0 && !pad[4];
-export const titleOf = v => v.air ? "MI-24 HIND" : v.style==="quadra" ? "QUADRA V-TECH" : "TERZO MILLENNIO";
+export const titleOf = v => v.air ? "MI-24 HIND" : v.style==="quadra" ? "QUADRA V-TECH" : v.style==="bike" ? "KUSANAGI GT" : "TERZO MILLENNIO";
 // Both cars reach the same 18 and 29 m/s. The Quadra pulls harder and brakes later, and on the handbrake its tail
 // steps out further, turns the nose faster and takes longer to come back.
-const TERZO = { pull:15, nitro:22, brake:24, turn:2.15, whip:3.4, slide:.54, grip:4, lean:.09 };
-const QUADRA = { pull:18.5, nitro:27, brake:21, turn:2.05, whip:3.9, slide:.74, grip:2.9, lean:.13 };
+const TERZO = { top:18, fast:29, pull:15, nitro:22, brake:24, turn:2.15, whip:3.4, slide:.54, grip:4, lean:.09, full:3 };
+const QUADRA = { top:18, fast:29, pull:18.5, nitro:27, brake:21, turn:2.05, whip:3.9, slide:.74, grip:2.9, lean:.13, full:3 };
+// The bike is the quickest off the line, turns inside both cars and has two metres a second more on nitro. It leans up
+// to .40 rad, in proportion to the bars and to its speed, all of it from `full` m/s. The wire ends at 31.75 m/s.
+const BIKE = { top:19, fast:31, pull:22, nitro:32, brake:27, turn:2.7, whip:4.2, slide:.5, grip:4.6, lean:.4, full:13 };
+const feelOf = v => v.style==="bike" ? BIKE : v.style==="quadra" ? QUADRA : TERZO;
+/** How fast a car or bike goes on nitro, in m/s. */
+export const topSpeed = v => feelOf(v).fast;
+// What a bullet can hit: half the width, height and length of the hull, and how high its middle is. Nobody can be hit
+// in a seat, so the box of the bike reaches up to the riders' heads.
+const BOX = { car:[1.12,.92,2,1], heli:[1.12,1.12,2.25,1.3], bike:[.46,.8,1.2,.8] };
 const limit = n => Math.max(-1,Math.min(1,n||0));
 const wrap = n => Math.atan2(Math.sin(n),Math.cos(n));
 const empty = {};
 const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 // Matches and the directory room name this flag differently.
 const isBot = p => !!p && !!(p.bot || p.isBot);
-export const critical = v => v.hp < (v.air ? 147 : 200);
+export const critical = v => v.hp < (v.air ? 147 : v.style==="bike" ? 128 : 200);
+/** The first free seat of a vehicle, or -1. The wire always carries four seats; the bike only uses two. */
+const vacant = v => { const i=v.seats.indexOf(null); return i<v.capacity ? i : -1; };
 
 function parked(pad,i) {
-  const [x,y,z,yaw,style=""]=pad, air=flies(pad,i), hp=air?420:500;
+  const [x,y,z,yaw,style=""]=pad, air=flies(pad,i), bike=style==="bike", hp=air?420:bike?320:500;
   return {id:i+1,kind:air?"heli":"rover",style,air,x,y,z,yaw,padY:y,hp,maxHp:hp,
-    seats:[null,null,null,null],team:null,height:air?2.95:2.1,r:air?2.65:2.2,
+    seats:[null,null,null,null],capacity:bike?2:4,team:null,height:air?2.95:bike?1.6:2.1,r:air?2.65:bike?1.1:2.2,
     grounded:true,speed:0,lift:0,side:0,roll:0,pitch:0,boost:false,wait:0,
     // What a bot in seat 0 holds down, and what it remembers of the trip.
     ai:{moveX:0,moveZ:0,buttons:0,x:Infinity,z:0,end:null,wait:0,time:0,best:0,slow:0,still:0,tries:0,back:0,side:1,ox:0,oy:0,oz:0,flee:false,quit:0,last:null}};
@@ -42,7 +53,7 @@ export const bail = (p,col) => p.chute=!!p.eject && !p.grounded && (!!p.chute ||
 export const stow = p => { p.chute=p.eject=false; };
 
 function place(p,v,i) {
-  const side=(i%2?1:-1)*(i?1.03:.52), along=i<2?.53:-.64;
+  const bike=v.style==="bike", side=bike?0:(i%2?1:-1)*(i?1.03:.52), along=bike?(i?-.52:-.14):i<2?.53:-.64;
   const c=Math.cos(v.yaw), s=Math.sin(v.yaw);
   p.x=v.x+c*side-s*along; p.z=v.z-s*side-c*along; p.y=v.y+(v.air?.18:0);
   p.ride=v; p.seat=i; p.height=1.82;
@@ -110,7 +121,18 @@ function surveyOf(nodes,starts,col,[w,d]) {
     for (;i<cells.length;i++) { zone.push(cells[i]); around(cells[i]); }
   }
   const sites=nodes.filter(({x,y,z})=>!col.blocked(x,y+2.72,z,4.8,45,0) && !col.blocked(x,y,z,2.65,2.95,.08));
-  const s={cells,sites,cell:p=>grid[at(p.x,p.z)]??null};
+  // The bike is narrow enough to stand where the cells of a car end. The way back starts at the closest one that leads on.
+  const beside=(p,field)=>{
+    let best=null, low=9;
+    for (let i=-2;i<3;i++) for (let j=-2;j<3;j++) {
+      const c=grid[at(p.x+i*CELL,p.z+j*CELL)];
+      if (!c || !field[c.i] || Math.abs(c.y-p.y)>1) continue;
+      const d=(c.x-p.x)**2+(c.z-p.z)**2;
+      if (d<low) { low=d; best=c; }
+    }
+    return best;
+  };
+  const s={cells,sites,beside,cell:p=>grid[at(p.x,p.z)]??null};
   surveys.set(nodes,s);
   return s;
 }
@@ -132,7 +154,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
   const owner=p=>solo?p.id:p.team;
   const who=id=>{ for (const p of players) if (p.id===id) return p; };
   // A bot gives its seat to any person on its own side. Only friends get as far as asking.
-  const open=(p,v,i)=>v.seats[i]===null || !isBot(p) && v.seats[i]!==p.id && isBot(who(v.seats[i]));
+  const open=(p,v,i)=>i<v.capacity && (v.seats[i]===null || !isBot(p) && v.seats[i]!==p.id && isBot(who(v.seats[i])));
   let clock=0, land=null, field=null;
   const occupied=(x,y,z,skip,r=.4)=>list.some(v=>v!==skip && v.hp && y<v.y+v.height && y+1.82>v.y && (x-v.x)**2+(z-v.z)**2<(r+v.r)**2);
   // Include glass and map clips on boarding and exit, even where a bullet could pass.
@@ -184,7 +206,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     const v=p.ride || action===1 && nearby(p);
     if (!v) return false;
     let i=action-3;
-    if (action===1) i=open(p,v,0)?0:v.seats.indexOf(null);
+    if (action===1) i=open(p,v,0)?0:vacant(v);
     if (action===1 && i<0) i=[1,2,3].find(i=>open(p,v,i))??-1;
     if (action===2) for (let j=1;j<4;j++) {
       const next=(p.seat+j)%4;
@@ -195,7 +217,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     detach(p);
     if (bot) {
       // Prefer the seat the person just left, so that two riders simply swap.
-      const j=[1,2,3].find(j=>j!==i && v.seats[j]===null);
+      const j=[1,2,3].find(j=>j!==i && j<v.capacity && v.seats[j]===null);
       if (j) sit(bot,v,j); else leave(bot,8);
     }
     sit(p,v,i);
@@ -247,10 +269,10 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       const d=gap(p,v), lift=v.y-p.y, free=v.seats[0]===null;
       if (d>=low || d>(free?CREW.walk:CREW.board) || threat<(free?18:12) || v.hp<v.maxHp*.4 || Math.abs(v.speed)>6 ||
         lift<-1.6 || lift>(v.air?4.5:1.6) || v.team!=null && v.team!==owner(p) ||
-        !free && v.seats.indexOf(null)<0 || free && !wanted(p,v,to,wits) || !clear(v,p.x,p.y,p.z)) continue;
+        !free && vacant(v)<0 || free && !wanted(p,v,to,wits) || !clear(v,p.x,p.y,p.z)) continue;
       best=v; low=d;
     }
-    if (best && low<best.r+1.9) { sit(p,best,best.seats.indexOf(null)); return null; }
+    if (best && low<best.r+1.9) { sit(p,best,vacant(best)); return null; }
     p.asks=best && best===p.hail?p.asks+1:0;
     if (p.asks>20) { p.footUntil=clock+8; return null; }
     return best;
@@ -265,6 +287,12 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     const queue=[a.end];
     for (const c of queue) for (const q of c.from) if (!field[q.i] && !occupied(q.x,q.y,q.z,v,v.r)) { field[q.i]=field[c.i]+1; queue.push(q); }
   }
+  /** Does another hull stand on the straight line from v to a cell? */
+  const barred=(v,to)=>list.some(q=>{
+    if (q===v || !q.hp || Math.abs(q.y-v.y)>2) return false;
+    const x=to.x-v.x, z=to.z-v.z, k=Math.max(0,Math.min(1,((q.x-v.x)*x+(q.z-v.z)*z)/(x*x+z*z||1)));
+    return (v.x+x*k-q.x)**2+(v.z+z*k-q.z)**2<(v.r+q.r)**2;
+  });
   const turnTo=(v,q)=>wrap(Math.atan2(v.x-q.x,v.z-q.z)-v.yaw);
   const probe=(v,angle,reach)=>collision().raycast(v.x,v.y+.9,v.z,-Math.sin(v.yaw+angle),0,-Math.cos(v.yaw+angle),reach,true)?.t??reach;
   /** The highest roof under the rotor over the next 24 m. */
@@ -310,15 +338,15 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       }
       if (home && v.y-floor>CHUTE.height+2) return leave(p,8,to);
     } else {
-      const c=land.cell(v);
-      let near=c, next=c;
+      let c=land.cell(v), near=c, next=c;
+      if (!c || !field[c.i]) near=next=c=land.beside(v,field)??c;
       for (let n=0;n<9 && next;n++) {
         let b=next;
         for (const q of next.to) if (field[q.i] && field[q.i]<field[b.i]) b=q;
         if (b===next) break;
         next=b;
         // Cut a corner only where the whole hull fits.
-        if (!n || (n===1 || n===3 || n===6) && roll(col,v,b.x,b.z,.4)>=0) near=b;
+        if (!n || (n===1 || n===3 || n===6) && !barred(v,b) && roll(col,v,b.x,b.z,.4)>=0) near=b;
       }
       left=c && field[c.i] || 9999;
       if (home || left<3 || Math.hypot(a.x-v.x,a.z-v.z)<CREW.near) {
@@ -373,10 +401,10 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     }
   }
   function drive(v,cmd,dt) {
-    const air=v.air, feel=v.style==="quadra"?QUADRA:TERZO, turn=limit(cmd.moveX), gas=limit(cmd.moveZ), b=cmd.buttons|0;
+    const air=v.air, feel=feelOf(v), turn=limit(cmd.moveX), gas=limit(cmd.moveZ), b=cmd.buttons|0;
     const brake=!air && (b&4), pilot=v.seats[0]!==null;
     v.boost=!!(!air && gas>0 && b&8 && !brake);
-    const speed=gas*(air?23:v.boost?29:gas<0?9:18), old=v.speed;
+    const speed=gas*(air?23:v.boost?feel.fast:gas<0?9:feel.top), old=v.speed;
     const rate=dt*(air?12:brake?feel.brake:v.boost?feel.nitro:feel.pull);
     v.speed+=limit(((brake?0:speed)-old)/rate)*rate;
     const steer=turn*(air?1:limit(v.speed/3));
@@ -412,7 +440,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (air) v.grounded=v.y<=col.ground(v.x,v.y,v.z,.1,.05,false);
     const slope=air?-v.speed*.009:limit((v.y-startY)/(v.speed*dt||1))*.85+limit((v.speed-old)/dt/40)*.08;
     v.pitch+=(slope-v.pitch)*Math.min(1,dt*9);
-    v.roll+=(-steer*(air?.3:feel.lean)-v.roll)*Math.min(1,dt*7);
+    v.roll+=((air?-steer*.3:-turn*limit(v.speed/feel.full)*feel.lean)-v.roll)*Math.min(1,dt*7);
     pin(v);
   }
   // Nobody sends the chutes of others, but their height and fall give them away.
@@ -486,9 +514,9 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       const pose=sample && sample.tick===tick?sample:v;
       const a=x-pose.x,b=z-pose.z;
       if (a*a+b*b>(reach+3)**2) continue;
-      const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
+      const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw), [wide,tall,long,middle]=BOX[v.air?"heli":v.style==="bike"?"bike":"car"];
       let lo=0,hi=reach;
-      for (const [u,d,r] of [[c*a-s*b,c*dx-s*dz,1.12],[y-pose.y-(v.air?1.3:1),dy,v.air?1.12:.92],[s*a+c*b,s*dx+c*dz,v.air?2.25:2]]) {
+      for (const [u,d,r] of [[c*a-s*b,c*dx-s*dz,wide],[y-pose.y-middle,dy,tall],[s*a+c*b,s*dx+c*dz,long]]) {
         if (Math.abs(d)<1e-8) { if (Math.abs(u)>r) hi=-1; continue; }
         const t=-u/d,h=r/Math.abs(d);
         lo=Math.max(lo,t-h); hi=Math.min(hi,t+h);
