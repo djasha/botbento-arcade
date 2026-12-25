@@ -49,10 +49,13 @@ function microMetalTextures() {
   }
   _microNormal = new THREE.DataTexture(nData, S, S, THREE.RGBAFormat);
   _microNormal.wrapS = _microNormal.wrapT = THREE.RepeatWrapping;
-  _microNormal.needsUpdate = true;
   _microRough = new THREE.DataTexture(rData, S, S, THREE.RGBAFormat);
   _microRough.wrapS = _microRough.wrapT = THREE.RepeatWrapping;
-  _microRough.needsUpdate = true;
+  // The grain is finer than a pixel at arm's length. Without mips it crawls.
+  for (const t of [_microNormal, _microRough]) {
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  }
   return { normal: _microNormal, rough: _microRough };
 }
 export { _microNormal, _microRough };
@@ -270,6 +273,7 @@ const finishPars = /* glsl */`
   uniform float uGild;
   #ifdef MICRO_METAL
     uniform sampler2D uMicroNormal, uMicroRough;
+    uniform float uSheen; // 1 under the Gunsmith's studio lights, 0 in a match
   #endif
   float coat;
   #ifdef PATTERN
@@ -310,15 +314,15 @@ const finishMap = /* glsl */`
     float edgeWear=smoothstep(.06,.34,length(fwidth(normalize(vNormal))))*.28+pow(edgeGraze,5.)*.07;
     edgeWear*=1.-.65*uGild;
     vec2 microUV=vMapUv*4.2;
-    float microGrain=texture2D(uMicroRough,microUV).r/255.;
+    float microGrain=texture2D(uMicroRough,microUV).r-.53;
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb,vec3(.72,.69,.64),edgeWear),1.-coat*.5);
-    diffuseColor.rgb*=.94+microGrain*.12;
+    diffuseColor.rgb*=.94+microGrain*.2;
   }
   #endif
   diffuseColor.rgb *= mix(basePaint.rgb,ink*shade,coat*.96);
   diffuseColor.a = 1.;`;
 
-export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1 } = {}) {
+export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1, sheen = 0 } = {}) {
   const arm = armOf(id), src = MODELS[id] ? craftedModel(id) : pack?.[id] ?? (arm.built ? launcherModel() : null), root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
   const paint = CAMOS.find(c => c.id === camo), pattern = finishMaps(paint,pack?.skins?.image);
   if (pattern) own.push(pattern);
@@ -353,7 +357,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     }
     if (micro && m.map) {
       c.defines.MICRO_METAL = 1;
-      Object.assign(c.userData.uniforms, { uMicroNormal: { value: micro.normal }, uMicroRough: { value: micro.rough } });
+      Object.assign(c.userData.uniforms, { uMicroNormal: { value: micro.normal }, uMicroRough: { value: micro.rough }, uSheen: { value: sheen } });
     }
     if (rig || tint) {
       c.userData.pars = finishPars;
@@ -378,8 +382,9 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
           {float eGraze=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
            float eFresnel=.04+.96*pow(eGraze,5.);
            metalnessFactor=mix(metalnessFactor,metalnessFactor+.12*eFresnel,1.-.5*uGild);
-           float mRgh=texture2D(uMicroRough,vMapUv*4.2).r/255.;
-           roughnessFactor=mix(roughnessFactor,roughnessFactor*.88+mRgh*.14,1.-.3*uGild);}
+           // Centred on the map's mean, so the grain breaks up highlights and leaves the overall gloss alone.
+           float mRgh=texture2D(uMicroRough,vMapUv*4.2).r-.53;
+           roughnessFactor=mix(roughnessFactor,roughnessFactor*(.88-.12*uSheen)+mRgh*(.26+.22*uSheen),1.-.3*uGild);}
           #endif
           #ifdef PATTERN
             metalnessFactor=mix(metalnessFactor,finishPBR.b,coat);
@@ -489,4 +494,34 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   if (!parts.mag && build.magazine==="fast") mount("carrier",arm.built ? [-.024, .087, .182] : [-.029,s.muzzle[1]-.016,s.eject[2]]);
   const rest = Object.fromEntries(Object.entries(parts).map(([k, o]) => [k, o.position.clone()]));
   return { id, arm, build, root, parts, rest, sockets: s, sight, relief, muzzle, eject: s.eject, left, grip, beam, lens, scoped, dispose() { own.forEach(o => o.dispose()); root.removeFromParent(); } };
+}
+
+// Gunsmith camera ------------------------------------------------------------
+// turn is away from a square left profile (positive brings the muzzle forward),
+// pitch looks down. A close shot spans that many metres of the gun, a wide one
+// leaves room around all of it: fill 1 would touch both ends in profile.
+const SHOTS = {
+  overview: { turn: .49, pitch: .14 },
+  // From behind the shoulder: the lit reticle only shows through the back of the glass.
+  optic: { turn: -1.06, pitch: .17, span: .24 },
+  muzzle: { turn: .92, pitch: .10, span: .27 },
+  underbarrel: { turn: .40, pitch: -.12, span: .33 },
+  magazine: { turn: .26, pitch: .02, span: .38 },
+  camo: { turn: .66, pitch: .20, fill: 1.03 },
+};
+/** Slot names as menus spell them. Anything unknown is the overview. */
+export const studioSlot = slot => slot === "mag" ? "magazine" : slot !== "overview" && Object.hasOwn(SHOTS, slot ?? "") ? slot : null;
+/**
+ * How the turntable frames one slot of a gun: the point to look at in gun space
+ * (null for the whole gun), the angles, and the span (null for the whole gun).
+ */
+export function studioShot(gun, slot) {
+  const name = studioSlot(slot), shot = SHOTS[name ?? "overview"], s = gun.sockets;
+  let at = null;
+  if (name === "optic") at = [gun.sight[0], gun.sight[1] - .012, gun.sight[2]];
+  // Halfway along whatever is screwed on, so the crown and the device both show.
+  else if (name === "muzzle") at = [s.muzzle[0], s.muzzle[1], s.muzzle[2] + (gun.muzzle[2] - s.muzzle[2]) * .4 + .05];
+  else if (name === "underbarrel") at = gun.beam ?? (s.under ? [s.under[0], s.under[1] - .03, s.under[2]] : s.left);
+  else if (name === "magazine") at = s.mag ?? s.eject;
+  return { slot: name, at: at && [...at], turn: shot.turn, pitch: shot.pitch, span: shot.span ?? null, fill: shot.fill ?? 1.12 };
 }
