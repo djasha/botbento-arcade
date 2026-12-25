@@ -1,8 +1,9 @@
-import { titles } from "./catalog.js";
+import { titles, isPairGame } from "./catalog.js";
 import { icon } from "./icons.js";
 import { esc } from "./releases.js";
 
-const typeOf = g => g.id === "lantern" ? "Same puzzle · Play at your pace" :
+const typeOf = g => isPairGame(g.id) ? g.genre + " · 2 players only" :
+  g.id === "lantern" ? "Same puzzle · Play at your pace" :
   g.id === "blockzero" ? "Private match · Team deathmatch" :
   g.id === "ironveil" ? "Duel · Score race with 3 or 4" : g.genre + " · Live race";
 const image = g => "./covers/compact/" + g.id + ".webp";
@@ -51,18 +52,22 @@ export function entryView(g,status,embedded) {
 
 export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
+  const here=p.seats.filter(s=>s.online);
+  const tooMany=game=>here.length>2 && isPairGame(game);
+  const choose=p.phase==="lobby" && tooMany(p.game);
   if(screen==="games" && host) return '<div>'+subheading("Choose a game","Back to party","Party")+
-    '<p class="pt-hint">Everyone switches together.</p></div><div class="pt-list">'+
-    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
+    '<p class="pt-hint">'+(here.length>2?"Two-player games need a smaller party.":"Everyone switches together.")+'</p></div><div class="pt-list">'+
+    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"'+(tooMany(g.id)?" disabled":"")+'><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
   if (screen==="name") return subheading("Party name","Cancel")+
     '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
-  const here=p.seats.filter(s=>s.online), me=p.seats.find(s=>s.n===p.you);
+  const me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;
   const playing=p.phase==="playing", loading=p.phase==="loading";
   const alone=here.length===1, full=p.seats.length===4, ready=here.every(s=>s.ready||s.n===p.host);
   const action = loading && me.inRound ? btn("back","Cancel loading","close") :
     playing && me.inRound ? btn("back",host?"Regroup":"Return to party","back") :
     p.phase!=="lobby" ? btn("wait","Waiting for next round","history","",true) :
+    choose ? "" :
     host && !alone ? btn("launch",ready?"Play together":"Waiting","play","pt-main",!ready) :
     !host ? btn("ready",me.ready?"Ready · Undo":"I’m ready","check",me.ready?"":"pt-main") : "";
   const invite=btn("invite",embedded?"Invite friends":"Invite","users",alone?"pt-main":"",full);
@@ -72,6 +77,7 @@ export function panelView(p,screen,embedded,notice,canShare=false) {
     '<div class="pt-people"><div class="pt-caption"><h3>Players <small>'+here.length+' / 4</small></h3>'+
     '<div class="pt-tools">'+(canShare&&!full?btn("share","Share party link","share","round"):"")+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
     '<p role="status" class="pt-hint">'+esc(notice || (loading?team.filter(s=>s.loaded).length+" of "+count+" loaded":
+      choose?(host?"2 players only. Switch games to play with everyone.":"2 players only. The host can switch games."):
       alone?"One link works for every game.":playing&&!me.inRound?"You’re in for the next round.":!host&&p.phase==="lobby"?"The host starts when everyone is ready.":""))+'</p></div></div>'+
-    '<footer>'+(full?"":invite)+action+'</footer>';
+    (choose?"":'<footer>'+(full?"":invite)+action+'</footer>');
 }

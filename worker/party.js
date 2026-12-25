@@ -1,5 +1,6 @@
 // A party outlives a game. Each private link names a dedicated Arena object.
 // The member proof stays on that device. Never use account ids or game tickets as seats.
+import { isPairGame } from "../src/catalog.js";
 export const partyPath = "/v1/party";
 const makeId = () => crypto.randomUUID().replaceAll("-", "");
 const maxSeats = 4, silent = 95000, grace = 90000, loadLimit = 65000, idle = 86400000;
@@ -40,7 +41,7 @@ function selectHost(p) {
 }
 function advance(p) {
   const team = p.seats.filter(s => s.inRound);
-  if (p.phase !== "lobby" && !team.length) reset(p);
+  if (p.phase !== "lobby" && team.length < (isPairGame(p.game) ? 2 : 1)) reset(p);
   else if (p.phase === "loading" && team.every(s => s.loaded && !s.away)) {
     p.phase = "playing";
     delete p.deadline;
@@ -81,7 +82,8 @@ export function apply(p, n, msg, games, now) {
     s.ready = msg.ready;
   } else if (msg.action === "launch" && p.host === n && p.phase === "lobby") {
     const here = p.seats.filter(x => !x.away);
-    if (here.length < 2 || !here.every(x => x === s || x.ready)) return false;
+    if (here.length < 2 || (here.length > 2 && isPairGame(p.game))) return false;
+    if (!here.every(x => x === s || x.ready)) return false;
     p.phase = "loading";
     p.round++;
     p.deadline = now + loadLimit;
@@ -95,7 +97,7 @@ export function apply(p, n, msg, games, now) {
     // player's seat without replaying the start or ejecting other racers.
     s.inRound = s.ready = s.loaded = false;
     const others = p.seats.filter(x=>x.inRound && !x.away);
-    if (!others.length || (p.game==="ironveil" && others.length===1)) reset(p);
+    if (!others.length || isPairGame(p.game) || (p.game==="ironveil" && others.length===1)) reset(p);
     else if (p.host === n) p.host = others[0].n;
   } else if (msg.action === "back" && s.inRound) {
     if (p.phase === "loading" || p.host === n) reset(p);

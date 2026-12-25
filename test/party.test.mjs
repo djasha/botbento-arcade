@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { takeSeat, apply, depart, snapshot, handleParty } from "../worker/party.js";
 import { titles } from "../src/catalog.js";
+import { coopConfig } from "../src/coop.js";
+import { panelView } from "../src/party-view.js";
 
 const games = new Set(titles.map(g => g.id));
 const create = () => ({host:0, seats:[], round:0, game:"blockzero", phase:"lobby"});
@@ -57,6 +59,47 @@ test("late arrivals wait, a failed load releases everyone and only the current h
   assert.equal(takeSeat(p,"e"),undefined);
   depart(p,c,2100,true);
   assert.equal(takeSeat(p,"e"),c);
+});
+
+test("a paired game keeps the whole party and offers a larger game before launch", () => {
+  const pairs=titles.filter(g=>coopConfig(g)?.twoOnly);
+  assert.ok(pairs.length>=5);
+  for (const {id:game} of pairs) {
+    const p=create(), a=takeSeat(p,"one"), b=takeSeat(p,"two");
+    send(p,a,"select",{game});
+    send(p,b,"ready",{ready:true});
+    const c=takeSeat(p,"three");
+    send(p,c,"ready",{ready:true});
+    assert.equal(send(p,a,"launch"),false,game);
+    assert.equal(p.phase,"lobby");
+    assert.equal(p.room,undefined);
+    assert.match(panelView(snapshot(p,a),"",true),/2 players only/);
+    assert.doesNotMatch(panelView(snapshot(p,a),"",true),/data-do="launch"/);
+    assert.match(panelView(snapshot(p,a),"games",false),new RegExp('data-id="'+game+'"[^>]*disabled'));
+    assert.ok(send(p,a,"select",{game:"blockzero"}));
+    for (const n of [b,c]) send(p,n,"ready",{ready:true});
+    assert.ok(send(p,a,"launch"));
+    for (const n of [a,b,c]) send(p,n,"loaded");
+    assert.equal(snapshot(p,a).room,snapshot(p,c).room);
+    assert.equal(p.phase,"playing");
+    assert.equal(p.seats.length,3);
+  }
+});
+
+test("a two-player match regroups when a partner goes back, leaves or needs to wait", () => {
+  for(const action of ["back","leave","standby"]){
+    const p=create(), a=takeSeat(p,"one"), b=takeSeat(p,"two");
+    send(p,a,"select",{game:"bentokitchen"});
+    send(p,b,"ready",{ready:true});
+    send(p,a,"launch");
+    send(p,a,"loaded");send(p,b,"loaded");
+    assert.equal(p.phase,"playing");
+    if(action==="leave")depart(p,b,1200,true);
+    else assert.ok(send(p,b,action));
+    assert.equal(p.phase,"lobby",action);
+    assert.equal(p.room,undefined);
+    assert.equal(takeSeat(p,"one"),a);
+  }
 });
 
 test("a reopened tab waits out a locked race, and a duel can regroup without a new invite", () => {
