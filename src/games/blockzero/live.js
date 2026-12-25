@@ -235,7 +235,7 @@ export function createLive(host) {
   function applySettings() {
     const s = settings();
     net?.voice?.setOpenMic(s.openMic); net?.voice?.setChannel(s.voiceChannel==="all"?1:0);
-    sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale);
+    sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale,s.graphics);
     if (preset !== s.graphics || root.dataset.screenSize!==s.screenSize) {
       root.dataset.screenSize=s.screenSize; preset = s.graphics; stage.resize(); }
   }
