@@ -376,8 +376,13 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-25",
-      "latestSha": "d5e0d5d",
+      "latestSha": "f989eec",
       "commits": [
+        {
+          "sha": "f989eec",
+          "date": "2026-12-25",
+          "summary": "Give Block Zero's melee a Thermal Katana with a slash arc and hot sparks"
+        },
         {
           "sha": "d5e0d5d",
           "date": "2026-12-25",
@@ -402,19 +407,24 @@
           "sha": "954170d",
           "date": "2026-12-25",
           "summary": "Show how to aim after a slow load and support mouse drag when capture is unavailable"
-        },
-        {
-          "sha": "d37a2c8",
-          "date": "2026-12-25",
-          "summary": "Add the Quadra V-Tech as Block Zero's second drivable car (Wave 24B)"
         }
       ]
     },
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "6e9ad3b",
+      "latestSha": "31a16a5",
       "commits": [
+        {
+          "sha": "31a16a5",
+          "date": "2026-12-25",
+          "summary": "Bring live ticket customers and animated handoffs to Bento Kitchen Rush"
+        },
+        {
+          "sha": "646299a",
+          "date": "2026-12-25",
+          "summary": "Reduce Bento Kitchen geometry and HUD work, polish the harbor and profile Tier 3"
+        },
         {
           "sha": "6e9ad3b",
           "date": "2026-12-25",
@@ -434,24 +444,24 @@
           "sha": "5599b1b",
           "date": "2026-12-25",
           "summary": "Polish Bento Kitchen Rush with original music, livelier chefs, forgiving controls and real difficulty"
-        },
-        {
-          "sha": "99d10ca",
-          "date": "2026-12-25",
-          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
-        },
-        {
-          "sha": "cc5124c",
-          "date": "2026-12-24",
-          "summary": "Build Bento Kitchen Rush with three co-op kitchens, deterministic cooking and a baked chef rig"
         }
       ]
     },
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "772fbc3",
+      "latestSha": "a1fd94d",
       "commits": [
+        {
+          "sha": "a1fd94d",
+          "date": "2026-12-25",
+          "summary": "Refresh five co-op games with full-art covers, galleries and 120 FPS release notes"
+        },
+        {
+          "sha": "b0992d2",
+          "date": "2026-12-25",
+          "summary": "Polish Turbo Bento Kart track lighting, racing slicks and boost effects; batch split-screen rendering"
+        },
         {
           "sha": "772fbc3",
           "date": "2026-12-25",
@@ -471,24 +481,19 @@
           "sha": "b4d09e8",
           "date": "2026-12-25",
           "summary": "Polish Turbo Bento Kart music, animation, HUD and rivalry"
-        },
-        {
-          "sha": "99d10ca",
-          "date": "2026-12-25",
-          "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
-        },
-        {
-          "sha": "8d46f55",
-          "date": "2026-12-24",
-          "summary": "Build Turbo Bento Kart with three courses, deterministic team racing and split-screen play"
         }
       ]
     },
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "1857ff8",
+      "latestSha": "3ab88b3",
       "commits": [
+        {
+          "sha": "3ab88b3",
+          "date": "2026-12-25",
+          "summary": "Build the Toy-Ship galleon, add Fury auras and cut Paws & Fury frame time"
+        },
         {
           "sha": "1857ff8",
           "date": "2026-12-25",
@@ -509,8 +514,13 @@
     "mosslight": {
       "id": "mosslight",
       "updatedAt": "2026-12-25",
-      "latestSha": "de2658d",
+      "latestSha": "4249021",
       "commits": [
+        {
+          "sha": "4249021",
+          "date": "2026-12-25",
+          "summary": "Grow painterly foliage and halve split-screen draws in Mosslight"
+        },
         {
           "sha": "de2658d",
           "date": "2026-12-25",
@@ -531,8 +541,13 @@
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "0766fb0",
+      "latestSha": "2878501",
       "commits": [
+        {
+          "sha": "2878501",
+          "date": "2026-12-25",
+          "summary": "Starlight Runway wave 5: couture muses, a seated front row and a gilded Paris atelier"
+        },
         {
           "sha": "0766fb0",
           "date": "2026-12-25",
