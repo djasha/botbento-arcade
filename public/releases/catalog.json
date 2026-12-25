@@ -376,8 +376,18 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-25",
-      "latestSha": "f989eec",
+      "latestSha": "6f2af4a",
       "commits": [
+        {
+          "sha": "6f2af4a",
+          "date": "2026-12-25",
+          "summary": "Wave 25B: register tex/bike.glb budget & credit, fix close off-screen spring lag in operators.js"
+        },
+        {
+          "sha": "9da68da",
+          "date": "2026-12-25",
+          "summary": "Add the Kusanagi GT, a drivable cyberpunk motorcycle, to Block Zero"
+        },
         {
           "sha": "f989eec",
           "date": "2026-12-25",
@@ -397,16 +407,6 @@
           "sha": "de8533c",
           "date": "2026-12-25",
           "summary": "Keep Block Zero sign-in responsive when the GPU is unavailable"
-        },
-        {
-          "sha": "a60e23d",
-          "date": "2026-12-25",
-          "summary": "Draw the parked Quadra in one pass and preserve independent moving wheels"
-        },
-        {
-          "sha": "954170d",
-          "date": "2026-12-25",
-          "summary": "Show how to aim after a slow load and support mouse drag when capture is unavailable"
         }
       ]
     },
