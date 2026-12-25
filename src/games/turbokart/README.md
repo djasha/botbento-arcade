@@ -1,6 +1,6 @@
 # Turbo Bento Kart
 
-Choose a course and run three laps against six rivals. In solo play a seventh bot drives the second seat. Drift by holding a turn and Alt, then release after blue, orange or rainbow sparks. Cruise is automatic. Relaxed applies full throttle unless braking. The right lane under the crystal cave on Sugar Volcano cuts through the bend.
+Choose a course and run three laps against six rivals. In solo play a seventh bot drives the second seat. Drift by holding a turn and Alt, then release after blue, orange or rainbow sparks. Cruise is automatic. Touch and Relaxed apply full throttle after GO unless braking. The right lane under the crystal cave on Sugar Volcano cuts through the bend.
 
 | Input | P1 | P2 | Controller | Touch |
 | --- | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ Choose a course and run three laps against six rivals. In solo play a seventh bo
 | Item | Space, F or J | N, / or numpad 1 | A, X or RB | Item |
 | Hop and drift | Left Shift, G or K | M, ., numpad 2 or right Shift | B, Y or LB | Drift |
 
-The grid holds for 1.8 seconds. Press accelerate while **2** is lit and hold through **GO!** for a rocket start. Holding from **3** stalls your kart for 0.35 seconds. Release and press again on **2** to recover. Each seat gets its own start, including in online play. Relaxed auto-throttle only takes over after the countdown.
+The grid holds for 1.8 seconds. Press accelerate while **2** is lit and hold through **GO!** for a rocket start. Holding from **3** stalls your kart for 0.35 seconds. Release and press again on **2** to recover. Each seat gets its own start, including in online play. On touch, leave the stick centered and hold ↑ from **2** for a rocket start. Use ↓ to brake. The shell records the resulting pedal inputs before sending them to a peer or saving a replay.
 
 The lap banner shows the fastest completed lap as minutes, seconds and hundredths. Timing starts at GO. After the finish, the camera follows the winning driver or team at the arch for nine seconds. Reduced motion keeps the camera still.
 

@@ -132,8 +132,14 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
       if (hdr) {
         hdr.scissorTest = false;
         let map = hdr.texture, tw = hdr.width, th = hdr.height;
-        mips.forEach(([a], i) => { down.uniforms.uMap.value = map; down.uniforms.uTexel.value.set(1 / tw, 1 / th); down.uniforms.uFirst.value = i ? 0 : 1; blit(down, a); map = a.texture; tw = a.width; th = a.height; });
-        for (let i = mips.length - 2; i >= 0; i--) { up.uniforms.uMap.value = map; up.uniforms.uTexel.value.set(1 / tw, 1 / th); up.uniforms.uUnder.value = mips[i][0].texture; blit(up, mips[i][1]); map = mips[i][1].texture; tw = mips[i][1].width; th = mips[i][1].height; }
+        // Split already shades two views. Keep the quarter-resolution glow
+        // and skip the wider bloom's two extra passes while the seam is up.
+        const levels = split ? 1 : mips.length;
+        for (let i = 0; i < levels; i++) {
+          const [a] = mips[i];
+          down.uniforms.uMap.value = map; down.uniforms.uTexel.value.set(1 / tw, 1 / th); down.uniforms.uFirst.value = i ? 0 : 1; blit(down, a); map = a.texture; tw = a.width; th = a.height;
+        }
+        for (let i = levels - 2; i >= 0; i--) { up.uniforms.uMap.value = map; up.uniforms.uTexel.value.set(1 / tw, 1 / th); up.uniforms.uUnder.value = mips[i][0].texture; blit(up, mips[i][1]); map = mips[i][1].texture; tw = mips[i][1].width; th = mips[i][1].height; }
         renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
         grade.uniforms.uMap.value = hdr.texture; grade.uniforms.uBloom.value = map; grade.uniforms.uWarm.value = finale; blit(grade, null);
       }

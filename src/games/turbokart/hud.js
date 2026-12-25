@@ -320,8 +320,8 @@ const digits = Array.from({ length: 10 }, (_, i) => i + "34"),
 
 /**
  * How far the shell's own stats, key chips and touch pad reach into the canvas,
- * in CSS pixels. Read again after a resize and now and then in between, because
- * the shell shows and hides them. Without a shell every edge is free.
+ * in CSS pixels. Switching from gamepad to touch can reveal the pad without
+ * resizing the canvas. Without a shell every edge is free.
  */
 export function shellEdges(canvas) {
   const stage = canvas?.closest?.(".stage"),
@@ -329,21 +329,29 @@ export function shellEdges(canvas) {
   let width = 0,
     height = 0,
     wait = 0;
-  return (w, h) => {
+  const ids = ["stats", "progress", "rivals", "audio", "fav-game", "report-issue", "pad"];
+  const watch = stage && typeof ResizeObserver === "function" ? new ResizeObserver(() => { wait = 0; }) : null;
+  if (watch) for (const id of ids) {
+    const el = stage.querySelector("#" + id);
+    if (el) watch.observe(el);
+  }
+  function measure(w, h) {
     if (!stage || (w === width && h === height && --wait > 0)) return edges;
     width = w;
     height = h;
     wait = 90;
     const frame = canvas.getBoundingClientRect();
     edges.top = edges.bottom = 0;
-    for (const id of ["stats", "progress", "rivals", "audio", "pad"]) {
+    for (const id of ids) {
       const box = stage.querySelector("#" + id)?.getBoundingClientRect();
       if (!box?.height || box.top >= frame.bottom) continue;
       if (id === "pad") edges.bottom = Math.max(0, frame.bottom - box.top);
       else edges.top = Math.max(edges.top, box.bottom - frame.top);
     }
     return edges;
-  };
+  }
+  measure.dispose = () => watch?.disconnect();
+  return measure;
 }
 
 /** One view's overlay, drawn as a single instanced call over its scene. */
@@ -432,7 +440,8 @@ export function createHud(art, slot) {
     rectsChanged = cellsChanged = tintsChanged = false;
     // Match 580 units of height, and never fewer than 470 across.
     const aspect = width / height,
-      w = Math.max(470, 580 * aspect),
+      wide = aspect > 1.75,
+      w = Math.max(470, 580 * aspect, (wide ? 235 : 318) * width / Math.max(height * .32, height - above - below)),
       h = w / aspect,
       k = s.karts[slot],
       now = s.tick;
@@ -479,13 +488,15 @@ export function createHud(art, slot) {
     const rolling = k.roulette && k.item >= 0,
       item = rolling ? (k.item + Math.ceil(k.roulette / 3)) % ITEMS.length : k.item;
     if (item >= 0) {
-      const landed = Math.max(0, 1 - (now - heldAt - 18) / 12),
+      const landed = Math.max(0, 1 - Math.max(0, now - heldAt - 18) / 12),
         scale = 0.74 * (rolling ? 0.86 : 1 + 0.28 * landed);
       quad("ring", x - 1, top - 1, 94, 94, rolling ? tints.dim : items[item]);
       print(itemCells[item], cx, top + 42, tints.plain, 0.5, scale);
       if (!rolling) print(itemNames[item], cx, top + 82, tints.white, 0.5);
     } else print("?44", cx, top + 47, tints.dim, 0.5, 1, 0.75);
 
+    // A short split view has room for a single row above the touch controls.
+    if (bottom - top < 365) side = 0;
     const sx = side < 0 ? 16 : w - 165;
     quad("speed", sx, bottom - 52, 149, 52, tints.ink, 0.88);
     number(Math.abs(k.speed) * 3.6, sx + 93, bottom - 25, k.boost ? tints.yellow : tints.white, digits, 20.5);
@@ -560,9 +571,10 @@ export function createHud(art, slot) {
         scale = 1 + 0.16 * (1 - age) * (1 - age),
         tone = k.spin ? tints.red : level && text === turbos[level] ? levels[level] : tints.yellow;
       // Clear of the status panel on a narrow view, and of the road ahead.
-      const y = top + (k.rocket && now < GRID + BEAT ? 159 : showSplit && w < 620 ? 183 : 118);
-      quad("banner", w / 2 - 114 * scale, y - 21 * scale, 228 * scale, 42 * scale, tints.ink, 0.88);
-      print(text, w / 2, y, tone, 0.5, scale);
+      const y = top + (wide ? 34 : k.rocket && now < GRID + BEAT ? 159 : showSplit && w < 620 ? 183 : 118);
+      const mid = wide ? w / 2 - 220 : w / 2;
+      quad("banner", mid - 114 * scale, y - 21 * scale, 228 * scale, 42 * scale, tints.ink, 0.88);
+      print(text, mid, y, tone, 0.5, scale);
     }
     geometry.instanceCount = n;
     if (rectsChanged) rect.needsUpdate = true;
@@ -598,6 +610,18 @@ const cupStyle = `<style>
 .tk-cup li{break-inside:avoid}
 .tk-cup .tk-win{justify-content:center;font-size:18px;text-shadow:0 1px 10px var(--metal)}
 .tk-cup .tk-win svg{width:48px;height:48px}
+@media(max-height:510px),(max-width:440px){
+  .tk-cup{margin:4px 0;padding:6px 10px;font-size:12px}
+  .tk-cup header b{font-size:14px}
+  .tk-cup svg,.tk-cup .tk-win svg{width:25px;height:25px}
+  .tk-cup div{margin-top:2px;padding-top:2px}
+}
+@media(min-width:720px) and (max-height:510px){
+  .result:has(>.tk-cup){display:grid;grid-template-columns:1fr 1fr;column-gap:18px;width:min(100%,740px);max-width:740px}
+  .result:has(>.tk-cup)>:not(.tk-cup,.actions){grid-column:1}
+  .result>.tk-cup{grid-area:1 / 2 / 6;align-self:center}
+  .result>.tk-cup~.actions{grid-column:2}
+}
 </style>`;
 const metals = { Gold: "#ffda57", Silver: "#d5ebff", Bronze: "#ffab78" };
 function badge(medal) {

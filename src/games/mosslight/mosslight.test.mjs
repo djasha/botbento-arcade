@@ -622,7 +622,7 @@ test("every chapter folds into a few draws, and ivy tapers and blooms", () => {
     const kinds = {}, count = [];
     scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints) || !o.material || o.layers.mask === 0) return; count.push(o); if (o.name) kinds[o.name] = (kinds[o.name] ?? 0) + 1; });
     for (const name of ["Foliage", "Stone", "Lamps", "Sprites", "Running water"]) assert.equal(kinds[name], 1, `${stageId}: ${name} is one draw`);
-    // Two eyes, two shadow draws, four post passes and the seam stay within 38.
+    // Per-eye objects before culling. Split uses two post passes plus the seam.
     assert.ok(count.length <= 18, `${stageId}: ${count.length} objects per eye`);
     run.dispose(); assert.equal(scene.children.length, 0);
   }
@@ -679,4 +679,19 @@ test("audio follows the Arcade toggle, pause, resume, chapter changes and dispos
   audio.dispose(); audio.dispose(); frame();
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(ctx.state, "closed"); assert.equal(audio.live, false); assert.equal(count, 1);
+});
+
+test("both seats keep partial stick angles and can tap Hop just before a repeat spring", () => {
+  for (const slot of [0, 1]) {
+    const sim = start(STAGES[0]), h = sim.heroes[slot], mate = sim.heroes[1 - slot];
+    const step = input => sim.update(STEP, slot ? IDLE : input, slot ? input : IDLE);
+    step({ ...IDLE, x: .2, y: .4 });
+    assert.ok(h.vx > 0 && Math.abs(h.vz + 2 * h.vx) < 1e-6);
+    put(sim, slot, 0, -19); put(sim, 1 - slot, .3, -19);
+    Object.assign(h, { grounded: false, y: mate.y + HEAD + .28, vy: -5, coyote: 0, springs: 1 });
+    step({ ...IDLE, action: true, pressed: true });
+    for (let i = 0; i < 5 && h.springs === 1; i++) step(IDLE);
+    assert.equal(h.springs, 2);
+    assert.ok(h.vy > 10 && !h.buffer);
+  }
 });

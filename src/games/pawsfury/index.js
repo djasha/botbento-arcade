@@ -8,17 +8,24 @@ import { comboHud, indicators } from "./hud.js";
 import { createSimulation } from "./sim.js";
 import { audio } from "./audio.js";
 import { meta } from "./meta.js";
+import { pads, tiles, tileRadius } from "./roster.js";
 
 export { prepare } from "./assets.js";
 export { createAsset } from "./fighters.js";
 
 const KO_SECONDS = 0.45, SLOW_RATE = 0.24;
 const smooth = (t) => t >= 1 ? 1 : t <= 0 ? 0 : t * t * (3 - 2 * t);
+const hazards = pads.map(([x, z]) => [x, z, 1]);
+const dojoHazards = hazards.concat(tiles.map(([x, z]) => [x, z, tileRadius]));
 
 export function createGame({ scene, stage, camera, renderer, seed, options = {}, quality = "high", reducedMotion = false, finish, sound, rumble }) {
   const original = { fog: scene.fog, fov: camera.fov, far: camera.far };
   const root = group(scene, "Paws & Fury"),
     high = quality === "high";
+  // Leave room for the multisampled arena and boss effects on Auto.
+  // Phones use the low preset and keep their full drawing buffer.
+  const autoHigh = high && options.settings?.quality === "auto";
+  if (autoHigh) stage?.limit?.(.8);
   const fx = effects(root, high, reducedMotion);
   const seat = options.localSlot === 1 ? 1 : 0;
   const sim = createSimulation({
@@ -129,6 +136,7 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
   }
   function frame(dt, ready, actors, shake) {
     const aspect = camera.aspect;
+    scene.fog.density = light.haze;
     camera.fov = ready ? 35 : 44;
     camera.updateProjectionMatrix();
     if (ready) {
@@ -146,31 +154,53 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
       front = Math.max(front, a.z);
     }
     if (left > right) left = right = back = front = 0;
-    const x = (left + right) / 2,
-      z = (front + back) / 2;
-    const slope = 0.611,
+    const safe = combo?.bounds, fit = safe?.height && !view.impact && !view.victory;
+    const compact = fit && safe.height <= 510;
+    const fraction = fit ? Math.max(.32, 1 - (safe.above + safe.below) / safe.height) : 1;
+    if (fit) {
+      // Shift the optical centre into the gap between stats and controls.
+      // Only the vertical fit changes. Portrait keeps the full screen width.
+      camera.projectionMatrix.elements[9] = (safe.above - safe.below) / safe.height;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
+    // Keep the deck centred on phones. Elsewhere follow the fight, sizing
+    // the shot around the actual eased focus, including during a quick dash.
+    const anchored = fit && (compact || aspect < 1);
+    const zoomRate = lastMode === "ready" || !distance || reducedMotion ? 1 : 1 - Math.exp(-dt * 6);
+    const k = anchored ? 1 : zoomRate;
+    focusX += ((anchored ? 0 : (left + right) / 2) - focusX) * k;
+    focusZ += ((anchored ? 0 : (front + back) / 2) - focusZ) * k;
+    const x = focusX, z = focusZ;
+    const slope = compact ? .44 : .611,
       cos = Math.cos(slope),
       sin = Math.sin(slope);
     const tan = Math.tan((camera.fov * Math.PI) / 360);
+    const centre = compact && s.wave === 5 ? 1.65 : 1.12;
     let goal = view.team ? 16 : 12;
     for (const a of actors) {
       if (a.respawn) continue;
       const width = Math.abs(a.x - x) + (a.kind === "tanuki" ? 2.2 : 1.5);
       for (let i = 0; i < 2; i++) {
-        const height = (i ? a.y + (a.kind === "tanuki" ? 5 : 3.52) : -0.6) - 1.12;
+        const height = (i ? a.y + (a.kind === "tanuki" ? 5 : 3.52) : -0.6) - centre + view.tilt * a.x;
         const depth = (a.z - z) * cos + height * sin;
-        goal = Math.max(goal, depth + (Math.max(width / aspect, Math.abs(height * cos - (a.z - z) * sin)) / tan) * 1.12);
+        goal = Math.max(goal, depth + (Math.max(width / aspect, Math.abs(height * cos - (a.z - z) * sin) / fraction) / tan) * 1.12);
       }
     }
-    const k = lastMode === "ready" || !distance || reducedMotion ? 1 : 1 - Math.exp(-dt * 6);
-    focusX += (x - focusX) * k;
-    focusZ += (z - focusZ) * k;
-    distance += (goal - distance) * (goal > distance ? Math.min(1, k * 2) : k);
+    if (fit) {
+      for (const [px, pz, radius] of s.arena === "neon-dojo" ? dojoHazards : hazards) {
+        const h = view.tilt * px - centre, d = pz - z + radius;
+        const extent = Math.max((Math.abs(px - x) + radius) / aspect, (d * sin - h * cos) / fraction);
+        goal = Math.max(goal, d * cos + h * sin + extent * 1.1 / tan);
+      }
+    }
+    distance += (goal - distance) * (goal > distance ? (fit ? 1 : Math.min(1, zoomRate * 2)) : zoomRate);
     // Big hits push in for a beat. The framing above already leaves the margin.
     if (!view.impact && !view.victory) {
       const near = distance * (1 - 0.045 * shake.punch);
-      camera.position.set(focusX + shake.x, 1.12 + sin * near + shake.y, focusZ + cos * near);
-      camera.lookAt(focusX + shake.x * 0.51, 1.12 + shake.y * 0.4, focusZ);
+      // Pulling back to fit a narrow display must not fog out the fighters.
+      if (fit) scene.fog.density *= Math.min(1, 12 / near);
+      camera.position.set(focusX + shake.x, centre + sin * near + shake.y, focusZ + cos * near);
+      camera.lookAt(focusX + shake.x * 0.51, centre + shake.y * 0.4, focusZ);
       return;
     }
     const pose = view.victory;
@@ -318,9 +348,11 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
     key.intensity = light.key.power + 1.3 * flare;
     rim.intensity = light.rim.power + 2.6 * flare;
     world.flare(flare);
-    frame(dt, ready, actors, shake);
-    hud(camera, view, ready || ended, actors, dt);
     combo?.draw(s, mode === "play" || ending < slow);
+    frame(dt, ready, actors, shake);
+    // Keep small Fury and boss bars legible when framing the whole deck.
+    const height = combo?.bounds.height;
+    hud(camera, view, ready || ended, actors, dt, height ? T.MathUtils.clamp(25 * distance / height, 1, 2) : 1);
     if (!ended || lastMode !== "ended") audioBus.frame(mode, s);
     lastMode = mode;
   }
@@ -340,6 +372,7 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
   function dispose() {
     stopCurtain();
     combo?.dispose();
+    if (autoHigh) stage?.limit?.(1);
     audioBus.dispose();
     release(root);
     scene.fog = original.fog;
@@ -349,5 +382,16 @@ export function createGame({ scene, stage, camera, renderer, seed, options = {},
   }
   render(0, "ready");
   renderer?.compile?.(scene, camera);
-  return { reset, update, render, status: sim.status, dispose, inspect: sim.inspect, botPolicy: sim.botPolicy };
+  // The replay codec spreads fractional movement over ticks. Keep direction
+  // on the Special edge itself, even when that tick would have been idle.
+  function mapInput(sample) {
+    if (sample.altPressed) {
+      const { x, y } = sample, magnitude = Math.hypot(x, y);
+      const threshold = magnitude * .383;
+      sample.x = magnitude > .32 && Math.abs(x) > threshold ? Math.sign(x) : 0;
+      sample.y = magnitude > .32 && Math.abs(y) > threshold ? Math.sign(y) : 0;
+    }
+    return sample;
+  }
+  return { reset, update, render, mapInput, status: sim.status, dispose, inspect: sim.inspect, botPolicy: sim.botPolicy };
 }

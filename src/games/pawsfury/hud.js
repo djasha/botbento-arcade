@@ -22,22 +22,24 @@ export function indicators(root) {
     oy = 0,
     oz = 0,
     clock = 0;
+  let thickness = 1;
   function pixel(x, dy, width, height, tint) {
     if (width <= 0 || count >= m.instanceMatrix.count) return;
-    tmp.position.set(x, dy, 0).applyQuaternion(camera.quaternion);
+    tmp.position.set(x, dy * thickness, 0).applyQuaternion(camera.quaternion);
     tmp.position.x += ox;
     tmp.position.y += oy;
     tmp.position.z += oz;
     tmp.quaternion.copy(camera.quaternion);
-    tmp.scale.set(width, height, 1);
+    tmp.scale.set(width, height * thickness, 1);
     tmp.updateMatrix();
     m.setMatrixAt(count, tmp.matrix);
     m.setColorAt(count++, color.setHex(tint));
   }
-  return function draw(view, state, ready, actors, dt = 0) {
+  return function draw(view, state, ready, actors, dt = 0, barScale = 1) {
     m.visible = !ready;
     if (ready) return;
     camera = view;
+    thickness = barScale;
     count = 0;
     clock += dt;
     for (let n = 0; n < actors.length; n++) {
@@ -86,8 +88,8 @@ export function indicators(root) {
   };
 }
 
-// One small panel per scoring side. All writes happen together after the scene
-// update, only on a new hit, payout or expiry. No layout reads or frame timers.
+// One small panel per scoring side. Measure on entry or resize. The panel
+// contents change only on a new hit, payout or expiry.
 const rankInk = ["", "#58f6ff", "#a4ff63", "#ffdc43", "#ff719c"];
 export function comboHud(canvas, versus, solo, reduced) {
   const host = canvas?.parentElement;
@@ -101,9 +103,33 @@ export function comboHud(canvas, versus, solo, reduced) {
     return node;
   }
   const layer = element(host, "position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden");
+  // Share the measured play area with the camera. A controller can hide the
+  // pad without resizing the canvas, and phone hints can wrap to two lines.
+  const bounds = { height: 0, above: 0, below: 0 };
+  const top = [...host.querySelectorAll("#stats,#progress,#rivals,#audio,#fav-game,#report-issue")];
+  const bottom = [...host.querySelectorAll("#pad,#hint")];
+  function measure() {
+    const frame = canvas.getBoundingClientRect();
+    let above = 0, below = 0;
+    for (const node of top) {
+      const box = node.getBoundingClientRect();
+      if (box.height && box.top < frame.bottom) above = Math.max(above, box.bottom - frame.top);
+    }
+    for (const node of bottom) {
+      const box = node.getBoundingClientRect();
+      if (box.height && box.bottom > frame.top) below = Math.max(below, frame.bottom - box.top);
+    }
+    layer.style.setProperty("--combo-top", (above + 10) + "px");
+    bounds.height = frame.height;
+    bounds.above = above + (frame.width < frame.height ? 76 : 6);
+    bounds.below = below + 6;
+  }
+  const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+  for (const node of [canvas, ...top, ...bottom]) watch?.observe(node);
+  measure();
   function panel(i) {
     const side = i ? "right" : "left";
-    const box = element(layer, `position:absolute;${side}:var(--${side},3%);top:calc(var(--top,2%) + 74px);
+    const box = element(layer, `position:absolute;${side}:max(18px,var(--${side},3%));top:var(--combo-top);
       font:900 clamp(10px,min(1.1vw,2vh),16px)/1 system-ui,sans-serif;color:white;
       transform:skewX(-8deg);text-align:center;box-shadow:0 3px #160d32`);
     const badge = element(box, `display:flex;align-items:center;gap:.6em;padding:.35em .7em;
@@ -134,16 +160,17 @@ export function comboHud(canvas, versus, solo, reduced) {
       ribbon.textContent = notice ? "TEAM VOLLEY ×" + s.rally + "!" : "STYLE BONUS";
       if (!reduced && (n || bonus)) {
         pulse?.cancel();
-        pulse = box.animate?.([{ scale: "1.16", rotate: "-3deg" }, { scale: "1", rotate: "0deg" }], { duration: 170, easing: "ease-out" });
+        pulse = box.animate?.([{ scale: "1.1", rotate: "-2deg" }, { scale: "1", rotate: "0deg" }], { duration: 170, easing: "ease-out" });
       }
     };
   }
   const panels = versus ? [panel(0), panel(1)] : [panel(0)];
   return {
+    bounds,
     draw(s, play) {
-      if (layer.hidden === play) layer.hidden = !play;
+      if (layer.hidden === play) { layer.hidden = !play; if (play) measure(); }
       if (play) for (const update of panels) update(s);
     },
-    dispose: () => layer.remove(),
+    dispose() { watch?.disconnect(); layer.remove(); },
   };
 }

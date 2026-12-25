@@ -13,6 +13,7 @@ import { createAudio, HOLD } from "./audio.js";
 import { SONGS, FINAL_RATE, chord, phrase, pitch, seal } from "./music.js";
 import { createHud, hudArt, shellEdges } from "./hud.js";
 import { controls } from "../../controls.js";
+import { createReplay, playback, record } from "../../replay.js";
 import { padTriggers } from "../../gamepad.js";
 
 test("Kibo and podium export as finite independent meshes without a browser", () => {
@@ -944,6 +945,13 @@ test("the help text lists the keys, buttons and touch pads that really work", (t
   win.dispatchEvent(new Event("gamepadconnected"));
   const seats = () => [input.sample(), input.sampleP2()].map((v) => ({ ...v }));
   seats();
+  pads[0].axes[0] = -.63;
+  pads[1].axes[0] = .79;
+  pads[0].buttons[7].value = .42;
+  pads[1].buttons[6].value = .31;
+  const [left, right] = seats();
+  assert.ok(left.x > -1 && left.x < 0 && right.x > 0 && right.x < 1);
+  assert.deepEqual([left.y, right.y], [.42, -.31]);
   pads[0].buttons[7].value = 1;
   pads[1].buttons[6].value = 1;
   pads[0].axes[0] = 1;
@@ -1031,7 +1039,7 @@ test("every HUD label fits its texture, even in a wide system font", (t) => {
 test("the overlay reads how far the shell reaches into the canvas", () => {
   let reads = 0;
   const boxes = { "#stats": [32, 102], "#progress": [108, 112], "#rivals": [0, 0], "#audio": [32, 78], "#pad": [672, 768] };
-  const box = ([top, bottom]) => (reads++, { top, bottom, height: bottom - top });
+  const box = ([top, bottom] = [0, 0]) => (reads++, { top, bottom, height: bottom - top });
   const stage = { querySelector: (id) => ({ getBoundingClientRect: () => box(boxes[id]) }) };
   const canvas = { closest: () => stage, getBoundingClientRect: () => box([0, 810]) };
   const edges = shellEdges(canvas);
@@ -1234,4 +1242,91 @@ test("both cameras can switch distant trees independently in one static scenery 
     assert.equal(batch.geometry.index, indices);
     assert.ok(batch.geometry.attributes.position.array.every(Number.isFinite));
   }
+});
+
+test("touch gas starts after the grid and records a device-independent replay", () => {
+  for (const difficulty of ["relaxed", "standard", "expert"]) {
+    const log = createReplay("turbokart", difficulty);
+    const options = { difficulty, isTouch: true };
+    const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), options, seed: log.seed });
+    for (let i = 0; i < GRID + 240; i++) {
+      const launch = difficulty !== "expert" && i >= BEAT && i < GRID;
+      const brake = i > GRID + 180;
+      const sample = game.mapInput({ x: 0, y: brake ? -1 : +launch }, "touch");
+      assert.equal(sample.y, brake ? -1 : +(launch || i >= GRID));
+      game.update(1 / 60, record(log, sample));
+      if (i === GRID - 1) {
+        const k = game.inspect().karts[0];
+        assert.equal(!!k.rocket, launch);
+        assert.equal(k.stall, 0);
+      }
+    }
+    assert.equal(game.mapInput({ y: 0 }).y, 1);
+    assert.equal(game.mapInput({ y: 0 }, "keyboard").y, 0);
+    const replay = createRace({ options: { difficulty }, seed: log.seed });
+    playback(log, replay);
+    assert.deepEqual(replay.inspect(), game.inspect());
+    game.reset();
+    assert.equal(game.mapInput({ y: 0 }, "touch").y, 0);
+    game.dispose();
+  }
+});
+
+test("split pedals preserve steering, pressure and independent brake timing", () => {
+  const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), options: { coopMode: "local2p" } });
+  for (let i = 0; i < GRID; i++) game.update(1 / 60, {}, {});
+  assert.equal(game.mapInput({ y: 0 }, "touch", 1).y, 0);
+  const gas = { x: -.37, y: .42 };
+  assert.deepEqual(game.mapInput({ ...gas }, "gamepad"), gas);
+  const counts = [0, 0];
+  for (let i = 0; i < 100; i++) for (const seat of [0, 1]) {
+    const p = game.mapInput({ x: .48, y: seat ? -.8 : -.2 }, "gamepad", seat);
+    assert.equal(p.x, .48);
+    assert.ok(p.y === -1 || (i && p.y === 0));
+    counts[seat] -= p.y;
+  }
+  assert.ok(counts[0] >= 48 && counts[0] <= 49 && counts[1] >= 87 && counts[1] <= 88);
+  game.dispose();
+});
+
+test("every phone HUD quad clears the stats and pad, including both split directions", t => {
+  mockHudCanvas(t);
+  const { s } = createRace({ options: { coopMode: "local2p" } });
+  const art = hudArt(s.track), hud = createHud(art, 0);
+  for (const [w, h, top, bottom, side] of [
+    [390, 844, 166, 198, 0], [844, 390, 61, 145, 0], [420, 390, 61, 145, 1],
+    [390, 420, 166, 0, 0], [390, 420, 0, 198, 0],
+    // With the co-op rail the drawable canvas is shorter than the viewport.
+    [390, 768, 73, 150, 0], [844, 344, 61, 144, 0], [420, 344, 61, 144, 1],
+    [390, 382, 73, 0, 0], [390, 382, 0, 150, 0],
+  ]) {
+    for (const tick of [1, GRID, GRID + 100]) {
+      s.tick = tick;
+      Object.assign(s.karts[0], { item: 1, rocket: tick === GRID, bestLap: tick > GRID ? 800 : 0, lapAt: tick, spin: tick > GRID ? 8 : 0 });
+      hud.draw({ render(scene) {
+        const { geometry, material } = scene.children[0], rect = geometry.attributes.rect;
+        const scale = h / material.uniforms.view.value.y;
+        for (let i = 0; i < geometry.instanceCount; i++) {
+          assert.ok(rect.getY(i) * scale >= top && (rect.getY(i) + rect.getW(i)) * scale <= h - bottom, w + "×" + h + " quad " + i);
+        }
+      } }, s, w, h, top, bottom, side);
+    }
+  }
+  hud.dispose(); art.dispose();
+});
+
+test("online touch sends only the local driver's gas and never remaps a peer", () => {
+  const options = { coopMode: "online2p", localSlot: 1, isTouch: true };
+  const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), options });
+  const peer = createRace({ options: { ...options, localSlot: 0, isTouch: false } });
+  for (let tick = 0; tick < GRID + 160; tick++) {
+    // Online the device has one input seat, even when driving the second kart.
+    const local = game.mapInput({ x: 0, y: 0 }, "touch", 0);
+    const remote = { x: 0, y: 0 };
+    game.update(1 / 60, remote, local);
+    peer.step(remote, local);
+  }
+  assert.deepEqual(game.inspect(), peer.inspect());
+  assert.ok(peer.s.karts[1].speed > peer.s.karts[0].speed);
+  game.dispose();
 });

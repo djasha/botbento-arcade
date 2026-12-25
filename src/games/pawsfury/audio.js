@@ -294,13 +294,14 @@ export function audio(options, sound, rumble = options.rumble, stage = "tea-pago
   return {
     /** Feedback for one simulation event. Sound waits for the next drawn frame. */
     play(e, tick = 0) {
-      if (rumble) {
+      if (typeof rumble === "function" && options.rumble !== false) {
         if (e.type === "volley") {
           for (let slot = 0; slot < 2; slot++) rumble(slot, 0.12, 0.32 + 0.08 * e.count, 48);
         }
         if (e.type === "hit" && !e.volley && e.owner < 2) rumble(e.owner, 0.15, 0.44, e.force > 0.25 ? 90 : 59);
         if (e.id < 2)
           switch (e.type) {
+            case "roll": rumble(e.id, 0.08, 0.38, 45); break;
             case "hit": rumble(e.id, 0.5, 0.68, 85); break;
             case "ko": rumble(e.id, 0.95, 0.68, 185); break;
             case "revive": rumble(e.id, 0.4, 0.7, 240); rumble(e.owner, 0.4, 0.7, 240); break;

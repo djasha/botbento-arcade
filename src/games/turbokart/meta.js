@@ -20,7 +20,7 @@ export const meta = {
     { keys: "Space / F / N · A", label: "Use your item." },
     { keys: "Shift / G / M · B", label: "Hop, then hold it through a turn to drift. Let go on blue, orange or rainbow sparks for turbo." },
     { keys: "2P keyboard", label: "P1 uses WASD + F/G. P2 uses arrows + N/M." },
-    { keys: "Touch", label: "Steer with the stick, hold the arrows for the pedals, and use the Item and Drift buttons." },
+    { keys: "Touch", label: "Steer with the stick. Gas is automatic after GO. Hold ↑ from 2 for a rocket start, ↓ to brake. Tap Item or hold Drift." },
   ],
   objective:
     "Finish three laps. In Team Cup, draft your partner and pass close for a shared boost. Relaxed gives full auto-throttle.",

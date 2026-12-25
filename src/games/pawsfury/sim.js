@@ -127,6 +127,8 @@ function actor(id, kind, x, z, hp) {
     volley: 0,
     buffer: 0,
     alt: 0,
+    altX: 0,
+    altZ: 0,
     held: false,
     altHeld: false,
     running: false,
@@ -500,14 +502,14 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     const speed = styles[a.kind].speed / Math.max(1, length(x, z));
     move(a, x, z, speed * (a.carry ? 0.68 : a.anim === "light" ? 0.7 : 1));
     // Recovery cancels into a dodge as soon as the blow has landed.
-    const slip = a.alt && evading(a, x, z) && cancels.has(a.anim) && a.cooldown < (a.streak === 3 ? 20 : 11);
+    const slip = a.alt && evading(a, a.altX, a.altZ) && cancels.has(a.anim) && a.cooldown < (a.streak === 3 ? 20 : 11);
     if (a.cooldown && !slip) {
       if (a.call > 1) a.call--;
       return;
     }
     if (a.alt) {
       a.alt = a.call = 0;
-      special(a, x, z);
+      special(a, a.altX, a.altZ);
     } else if (a.call) {
       // No answer from the partner, so spend this meter alone.
       if (!--a.call) special(a, 0, 0);
@@ -523,13 +525,12 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
       for (const a of team)
         if (a.call) {
           a.call = 0;
-          if (a.fury === 100) a.alt = 10;
+          if (a.fury === 100) { a.alt = 10; a.altX = a.altZ = 0; }
         }
       return;
     }
     for (const a of team) {
-      const i = inputs[a.id];
-      if (!a.alt || a.call || (!team[1 - a.id].call && evading(a, i.x || 0, -i.y || 0))) continue;
+      if (!a.alt || a.call || (!team[1 - a.id].call && evading(a, a.altX, a.altZ))) continue;
       a.alt = 0;
       a.call = 30;
       if (!team[1 - a.id].call) emit("call", a);
@@ -713,8 +714,14 @@ export function createSimulation({ seed = 1, options = {}, finish = () => {}, ev
     inputs[1] = second ?? botPolicy(1);
     for (const a of team) {
       const i = inputs[a.id];
-      if (i.pressed || (i.action && !a.held)) a.buffer = 12;
-      if (i.altPressed || (i.alt && !a.altHeld)) a.alt = 10;
+      if (i.pressed || (i.action && !a.held)) a.buffer = 14;
+      // Store the stick with the tap. Releasing during hitstop or recovery
+      // must not spend Fury instead of rolling away.
+      if (i.altPressed || (i.alt && !a.altHeld)) {
+        a.alt = 10;
+        a.altX = i.x || 0;
+        a.altZ = -i.y || 0;
+      }
       a.held = !!i.action;
       a.altHeld = !!i.alt;
     }

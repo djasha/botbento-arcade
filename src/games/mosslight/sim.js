@@ -253,13 +253,13 @@ export function createSimulation({ options = {}, difficulty = options.difficulty
   }
   /**
    * Down onto a friend's head from above: up you go, further than any hop.
-   * Hold Hop to go again. Without it the second landing tumbles off to the
-   * side, so nobody is stuck bouncing.
+   * Hold Hop or tap shortly before landing to go again. Otherwise the
+   * second landing tumbles off to the side, so nobody is stuck bouncing.
    */
   function spring(h, m) {
     const up = h.y - m.y;
     if (h.grounded || h.vy > -1 || h.vy > m.vy - 1 || up > HEAD || up < HEAD - .55 || dist(h.x - m.x, h.z - m.z) > BODY * .72) return false;
-    if (h.springs && !h.hop) {
+    if (h.springs && !h.hop && !h.buffer) {
       let nx = h.x - m.x, nz = h.z - m.z;
       const d = dist(nx, nz);
       if (d < .05) { nx = 1; nz = 0; } else { nx /= d; nz /= d; }

@@ -946,7 +946,7 @@ test("the 450 ms finish zoom leads into victory poses without advancing the repl
   }
 });
 
-test("all five waves stay within 22 visible meshes on each arena", () => {
+test("all five waves stay within 20 visible meshes on each arena", () => {
   for (const { id } of meta.coop.stages) {
     let done = false, peak = 0;
     const { game, scene } = stage({ stageId: id }, { finish: () => done = true });
@@ -958,7 +958,7 @@ test("all five waves stay within 22 visible meshes on each arena", () => {
       peak = Math.max(peak, draws);
     }
     assert.equal(game.inspect().wave, 5);
-    assert.ok(done && peak <= 22, id + " peak " + peak);
+    assert.ok(done && peak <= 20, id + " peak " + peak);
     game.dispose();
   }
 });
@@ -1026,4 +1026,28 @@ test("the ended view schedules one drawing loop and cancels it on reset and disp
     assert.equal(pending.size, 0);
   }
   assert.equal(draws, 2);
+});
+
+test("a released dodge tap survives hitstop on either seat without spending Fury", () => {
+  for (const slot of [0, 1]) {
+    const sim = match(), a = sim.state.players[slot];
+    a.fury = 100;
+    sim.state.freeze = 4;
+    const tap = { x: slot ? .62 : -.62, altPressed: true };
+    advance(sim, 1, slot ? {} : tap, slot ? tap : {});
+    advance(sim, 4);
+    assert.equal(a.anim, "roll");
+    assert.equal(a.fury, 100);
+    assert.ok(a.vx * tap.x > 0);
+  }
+});
+
+test("two quick dodge taps retain their direction and pulse both assigned motors", () => {
+  const felt = [];
+  const { game } = stage({ subMode: "versus" }, { rumble: (...args) => felt.push(args) });
+  const taps = [-.41, .41].map(x => game.mapInput({ x, y: .02, altPressed: true }));
+  assert.deepEqual(taps.map(t => t.x), [-1, 1]);
+  game.update(dt, ...taps);
+  assert.deepEqual(felt, [[0, .08, .38, 45], [1, .08, .38, 45]]);
+  game.dispose();
 });

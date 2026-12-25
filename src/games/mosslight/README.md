@@ -10,11 +10,11 @@ A co-op story in three chapters. **Pip** carries the last ember of the sun and *
 | Hop, flutter in the air, hold to glide | Space or J | Space or F | N | A |
 | Glow | Shift or K | Left Shift or G | Right Shift or M | B |
 
-Touch uses the direction buttons, Hop and Glow. Press Hop and Glow together in solo play to swap sprites.
+Drag the touch stick to walk. Tap Hop and Glow together in solo play to swap sprites. Your sprite’s name appears beside the relic lanterns.
 
 Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow grows vines, raises lilies, turns wheels and mirrors. When both glow within reach of each other, a **Harmony Link** opens seals and wakes relay crystals. Falling costs a moment, never the run.
 
-**Two bodies.** The sprites are soft: they lean on each other and ease apart, and neither can shove a friend off a ledge. Land on a friend's head and you spring 4.1 m up, a third higher than a hop and a flutter. Hold Hop to go again, or let go to slide off. Walls and shut doors cannot be cleared this way.
+**Two bodies.** The sprites are soft: they lean on each other and ease apart, and neither can shove a friend off a ledge. Land on a friend's head and you spring 4.1 m up, a third higher than a hop and a flutter. Hold Hop or tap just before landing to bounce again. Let go to slide off. Walls and shut doors cannot be cleared this way.
 
 **Golden relics.** Each chapter hides three small golden lanterns, worth 300 points each and shown as three lanterns under the score. One per chapter hangs above a faint gold ring, where a friend has to stand and be sprung from. In solo play, Glow under it and the companion comes to lend its head.
 
@@ -55,7 +55,7 @@ node scripts/mosslight/mosslight-chrome.mjs <output folder>
 node scripts/mosslight/pace-chrome.mjs [row name]
 ```
 
-The other two commands need Playwright. The second checks inputs, all chapters, split and merged views, the raised drawbridge, two bodies at one spot, a spring, a relic, the guide, both online slots and missing art. It saves screenshots and fails on unexpected console errors, WebGL errors, page writes in a steady view or a missed rendering budget. On browsers with `WEBGL_multi_draw`, the targets are under 30 calls and 200,000 triangles for a single view, and at most 38 calls and under 350,000 triangles for two views. Three.js counts a multi-draw as one call and falls back to individual draws on browsers without that extension.
+The other two commands need Playwright. The second checks inputs, all chapters, split and merged views, the raised drawbridge, two bodies at one spot, a spring, a relic, the guide, both online slots and missing art. It saves screenshots and fails on unexpected console errors, WebGL errors, page writes in a steady view or a missed rendering budget. On browsers with `WEBGL_multi_draw`, the targets are under 30 calls and 200,000 triangles for a single view, and at most 35 calls and under 350,000 triangles for two views. Three.js counts a multi-draw as one call and falls back to individual draws on browsers without that extension.
 
 SwiftShader is the default. On Linux with Vulkan, use `MOSS_GPU=1 FRAMES=30` to time the detected GPU. Timings include the browser round trip to a GPU fence after each draw and exclude screenshot capture and vsync. They measure serialized frame latency. On a machine with two GPUs, name the driver you want, for instance `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json` with `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` for Intel, and run one browser at a time. Add `BATCH=60` to measure mean throughput with a single GPU fence after 60 more frames. To sample bot routes every ten ticks through the three chapter endings, run the same command with `SHOTS=ready SWEEP=10`.
 

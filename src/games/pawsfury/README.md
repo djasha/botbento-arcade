@@ -12,7 +12,7 @@ The arcade shell loads the choices in `meta.js`, awaits `prepare()` and calls `c
 | Each controller | Stick or D-pad | A, X, RB, RT | B, Y, LB, LT |
 | Touch | On-screen stick | Strike | Special |
 
-The closest threat gets soft lock. Tap Strike for a light hit, or hold it to chain through the launcher. A strike just out of reach steps in. A fresh press near a crate or bomb lifts it unless a rival is within reach. Tap again to throw. Launch pads enable aerial attacks. Presses are remembered for 12 ticks on Strike and 10 on Special.
+The closest threat gets soft lock. Tap Strike for a light hit, or hold it to chain through the launcher. A strike just out of reach steps in. A fresh press near a crate or bomb lifts it unless a rival is within reach. Tap again to throw. Launch pads enable aerial attacks. Presses are remembered for 14 ticks on Strike and 10 on Special. A Special tap keeps the stick direction you pressed, even during hitstop.
 
 Special with neutral or forward input casts a signature move. Sideways or backward input rolls through damage, even with full Fury, and cancels the end of a strike. A second roll within 46 ticks has a shorter safe window. Full Fury spends the meter on a finisher.
 
@@ -42,7 +42,7 @@ Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `ar
 
 ## Drawing budget
 
-Aim for 22 draw calls or fewer with two fighters on any stage. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
+Keep peak draw calls at 20 or fewer. Auto scales the multisampled desktop buffer to 80% on each axis. High retains full resolution. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
 
 The six clockworks share one skin. Its draw range covers the active fighters. Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
 
