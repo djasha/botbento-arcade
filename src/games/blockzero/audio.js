@@ -167,7 +167,7 @@ const cargo={
 const awards=["unlock","medal","rankup"];
 const empty = {};
 export function createSound({ settings = {}, music = true } = {}) {
-  let bank, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
+  let bank, wet = false, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
   const voices = [], buffers = new Map(), occlusion = soundOcclusion();
   const ear = {}, forward = {}, up = {};
@@ -183,17 +183,26 @@ export function createSound({ settings = {}, music = true } = {}) {
     master.gain.setTargetAtTime(settings.master ?? .8, ctx.currentTime, .012);
     effects.gain.setTargetAtTime(settings.sfx ?? 1, ctx.currentTime, .012);
   }
-  function listener(px, py, pz, heading = 0, tilt = 0, map, camera) {
+  /** Night rain joins the air of the wet maps. The bank plays it through the room's own filter, so walls dull it. */
+  function shower(on) {
+    if (!bank || wet === on) return;
+    wet = on; bank.configure({ rain: on });
+  }
+  /** Where the ear is. `rain`: it is seen falling. `shelter`: 0 in the open to 1 deep inside; without it the map decides. */
+  function setEnvironment(map, { rain = false, shelter } = {}) {
+    if (!bank || disposed) return;
+    mapId = map; shower(!!rain && !lobby);
+    // The trucks of Test Site are rooms to the map only.
+    bank.setEnvironment(map, shelter > 0 ? Math.min(1, shelter) : isIndoorsAt(map, x, y, z));
+  }
+  function listener(px, py, pz, heading = 0, tilt = 0, map, camera, air) {
     const fell = y - py, drift = Math.hypot(px-x, pz-z);
     x = px; y = py; z = pz; yaw = heading; pitch = tilt;
     if (!ctx) return;
     fall(fell, drift);
     const l = ctx.listener, c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
     if (bank) {
-      if (map) {
-        mapId=map;
-        bank.setEnvironment(map,isIndoorsAt(map,px,py,pz));
-      }
+      if (map) setEnvironment(map,air);
       const m=camera?.matrixWorld?.elements;
       ear.x=x; ear.y=y; ear.z=z;
       forward.x=m?-m[8]:-a*c; forward.y=m?-m[9]:s; forward.z=m?-m[10]:-b*c;
@@ -527,6 +536,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   function ambience(on) {
     bank?.setAmbience(!on);
     lobby = !!on;
+    if (lobby) shower(false);
     if (lobby && ctx) { calm(); radio.hush(); }
     if (!ctx || disposed || lobby === !!loop) return;
     if (!on) { loop.stop(); loop.disconnect(); loop = null; return; }
@@ -540,5 +550,5 @@ export function createSound({ settings = {}, music = true } = {}) {
     voices.length = 0; buffers.clear(); sprite = bed = null;
     master?.disconnect(); ctx?.close?.().catch(() => {});
   }
-  return { engine, listener, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){paused=!!on; if (on) { engine(); calm(); radio.hush(); } bank?.setPaused(on);} };
+  return { engine, listener, setEnvironment, event, step, fire, ui, ambience, configure, resume, dispose, setPaused(on){paused=!!on; if (on) { engine(); calm(); radio.hush(); } bank?.setPaused(on);} };
 }
