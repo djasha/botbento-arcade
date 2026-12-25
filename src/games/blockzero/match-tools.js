@@ -10,15 +10,141 @@ const calls=["Enemy Spotted","Need Backup","Push","Fall Back","Hold","Roger"];
 const classes=["ar","smg","sg","mk","hvy","side"], SIDE=5, UTILITY=6, OPERATOR=7;
 const groups=["Assault rifles","SMGs","Shotguns","Marksman","Heavy","Sidearms","Utility","Operator"];
 const utility=["Fragmentation","Flashbang","Smoke"];
+// In the order of the calls: the colour says what kind of call it is, the drawing says which.
+const radioLooks=[
+  ["threat",'<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'],
+  ["threat",'<path d="M12 3 2 21h20Z"/><path d="M12 10v4M12 17v1"/>'],
+  ["advance",'<path d="m5 12 7-7 7 7M5 19l7-7 7 7"/>'],
+  ["tactical",'<path d="M9 5 4 10l5 5"/><path d="M4 10h10q6 0 6 6v4"/>'],
+  ["tactical",'<path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="M8 12h8"/>'],
+  ["ack",'<path d="m4 13 5 5L20 6"/>'],
+];
+const shortcuts=[
+  ["Combat",[["fire","Fire"],["ads","Aim Down Sights"],["sprint","Sprint"],["jump","Jump"],["crouch","Crouch / Slide"],
+    ["primary","Primary Weapon"],["secondary","Secondary Weapon"],["knife","Thermal Katana"],["frag","Grenade / Utility"],["swap","Switch Weapon"]]],
+  ["Tactical & Loadout",[["ability","Operator Ability"],["utility","Cycle Utility"],["ping","Tactical Ping"],["inspect","Inspect Weapon"],
+    ["radio","Tactical Radio"],["quick","Quick Loadout"]]],
+  ["Squad & Comms",[["chat","All Chat"],["teamChat","Team Chat"],["talk","Push to Talk"],["mute","Mute Mic"],["deafen","Deafen Audio"],
+    ["scoreboard","Scoreboard / Voice"]]],
+];
+const wave='<span class="bz-wave" aria-hidden="true"><span></span><span></span><span></span></span>';
+// Added to the shared sheet's look once per page. The class chains out-rank its rules.
+const styles=`
+.bz .match-tools .bz-comms{position:absolute;left:var(--edge);top:34%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:5px;max-width:min(42%,230px)}
+.bz .match-tools .bz-speakers{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:3px;max-width:100%}
+.bz .match-tools .bz-talker{display:flex;align-items:center;gap:7px;max-width:100%;padding:4px 9px;font-size:.82em;color:var(--team);
+  background:#07131de8;border:1px solid var(--team);border-left-width:3px;border-radius:2px}
+.bz .match-tools .bz-talker b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bz .match-tools .bz-wave{display:flex;flex:none;align-items:flex-end;gap:2px;height:11px}
+.bz .match-tools .bz-wave span{width:3px;height:100%;background:currentColor;transform-origin:bottom;animation:bz-wave .9s ease-in-out infinite}
+.bz .match-tools .bz-wave span:nth-child(2){animation-delay:-.6s}
+.bz .match-tools .bz-wave span:nth-child(3){animation-delay:-.3s}
+@keyframes bz-wave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+.bz .match-tools .bz-mic-row{display:grid;gap:4px;justify-items:stretch;max-width:100%}
+.bz .match-tools .bz-mic-state{display:flex;align-items:center;gap:6px;padding:5px 10px;font:700 11px/1.2 Arial,sans-serif;letter-spacing:.08em;
+  color:#dbe8ee;background:#07131deb;border:1px solid #ffffff55;border-radius:99px;white-space:nowrap}
+.bz .match-tools .bz-mic-state::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+.bz .match-tools [data-mic=live]{color:#05201d;background:var(--mint);border-color:var(--mint);text-shadow:none}
+.bz .match-tools [data-mic=live]::before{animation:bz-hot 1s ease-in-out infinite}
+.bz .match-tools [data-mic=muted]{color:var(--gold);border-color:var(--gold)}
+.bz .match-tools [data-mic=deafened]{color:var(--red);border-color:var(--red)}
+@keyframes bz-hot{50%{opacity:.3}}
+.bz .match-tools meter.bz-mic{position:static;display:block;width:100%;height:6px;border:0;border-radius:3px;background:#07131deb;
+  -webkit-appearance:none;appearance:none;overflow:hidden}
+.bz .match-tools meter.bz-mic::-webkit-meter-bar{background:#07131deb;border:0;border-radius:3px;height:6px}
+.bz .match-tools meter.bz-mic::-webkit-meter-optimum-value{background:var(--mint)}
+.bz .match-tools meter.bz-mic::-moz-meter-bar{background:var(--mint)}
+
+.bz .bz-strip{background:linear-gradient(155deg,#0e151be0,#070b0fe8);border:1px solid var(--line);box-shadow:0 6px 22px #0004}
+.bz .bz-strip span{display:flex;align-items:center;gap:.5em}
+.bz .bz-strip span+span{border-left:1px solid var(--line)}
+.bz .bz-strip b{display:inline-grid;place-items:center;min-width:1.5em;height:1.5em;border:1px solid #ffffff4a;border-radius:2px;font-size:.9em}
+.bz .bz-strip .current b{border-color:var(--mint)}
+
+.bz .match-tools .bz-radio .bz-grid button{position:relative;justify-content:flex-start;gap:.65em;text-align:left;line-height:1.15;
+  border-color:#ffffff24;border-left:3px solid var(--role);border-radius:2px}
+.bz .match-tools .bz-radio .bz-grid button:is(:hover,:focus-visible){color:white;border-color:var(--role);
+  background:linear-gradient(100deg,color-mix(in srgb,var(--role) 34%,#0b151b),#0b151bd9)}
+.bz .match-tools [data-role=threat]{--role:#ff6f5c}.bz .match-tools [data-role=advance]{--role:#4fe9da}
+.bz .match-tools [data-role=tactical]{--role:#ffb84a}.bz .match-tools [data-role=ack]{--role:#c3d2dc}
+.bz .match-tools .bz-radio .bz-grid button svg{flex:none;width:1.5em;height:1.5em;color:var(--role)}
+.bz .match-tools .bz-radio .bz-grid button span{flex:1;min-width:0}
+/* The page around the game styles every kbd, so the badge states all of its own box. */
+.bz .match-tools .bz-radio .bz-grid kbd{flex:none;order:1;width:1.7em;height:1.7em;padding:0;font:700 12px/1 Arial,sans-serif;
+  color:var(--role);background:#07131d;border:1px solid var(--role);border-radius:3px}
+@media (min-width:560px) and (min-height:520px){
+  .bz .match-tools .bz-radio .bz-grid button{flex-direction:column;justify-content:center;gap:4px;padding:6px;text-align:center;
+    border-left-width:1px;border-top:3px solid var(--role)}
+  .bz .match-tools .bz-radio .bz-grid button span{flex:none}
+  .bz .match-tools .bz-radio .bz-grid kbd{position:absolute;top:4px;left:4px;font-size:10px}
+  /* The title sits in the middle of the ring: two whole words, never broken letters. */
+  .bz .match-tools .bz-radio h2{width:140px;font-size:1.7em;line-height:1.05;text-align:center;overflow-wrap:normal}
+}
+
+.bz .match-tools .bz-voice-status{display:flex;align-items:center;gap:7px;width:max-content;max-width:100%;margin:.8em 0 0;padding:6px 12px;
+  font:700 11px/1.25 Arial,sans-serif;letter-spacing:.09em;color:var(--mint);background:#4fe9da17;border:1px solid #4fe9da70;border-radius:99px}
+.bz .match-tools .bz-voice-status::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+.bz .match-tools [data-voice=muted]{color:var(--gold);background:#ffb84a17;border-color:#ffb84a80}
+.bz .match-tools [data-voice=deafened]{color:var(--red);background:#ff6f5c17;border-color:#ff6f5c80}
+.bz .match-tools :is([data-voice=off],[data-voice=listen]){color:var(--pale);background:#ffffff0d;border-color:#ffffff38}
+.bz .match-tools .bz-voice .bz-grid{margin-block:.9em}
+.bz .match-tools .bz-peer{align-items:center;border-top:1px solid var(--line)}
+.bz .match-tools .bz-peer button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;text-align:left}
+.bz .match-tools .bz-peer .bz-wave{visibility:hidden;color:var(--mint)}
+.bz .match-tools .bz-peer button:is(:hover,:focus-visible) .bz-wave{color:inherit}
+.bz .match-tools .bz-peer.speaking button{border-color:var(--mint);box-shadow:inset 3px 0 var(--mint)}
+.bz .match-tools .bz-peer.speaking .bz-wave{visibility:visible}
+.bz .match-tools .bz-empty{margin:0;padding:.9em;text-align:center;color:var(--pale);border:1px dashed #ffffff38;border-radius:2px}
+
+.bz .match-tools .bz-help{width:min(94%,920px)}
+.bz .match-tools .bz-help .bz-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:10px;margin-bottom:0}
+.bz .match-tools .bz-group{min-width:0;padding:.3em .8em .5em;background:#ffffff08;border:1px solid var(--line);border-radius:2px}
+.bz .match-tools .bz-group h3{margin:.5em 0;color:var(--mint);font:1.15em/1.2 var(--num);letter-spacing:.09em}
+.bz .match-tools .bz-group:nth-child(2) h3{color:var(--gold)}
+.bz .match-tools .bz-key-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:2.35em;border-top:1px solid var(--line);font-size:.9em}
+.bz .match-tools .bz-key-row span{min-width:0}
+.bz .match-tools .bz-key-row kbd{flex:none;width:auto;min-width:2.3em;padding:0 .45em}
+.bz .match-tools .bz-help small{margin-top:.7em}
+
+/* Sideways phones have the chat climbing the left edge, so the dock moves up beside the sweep. */
+@container (orientation:landscape) and (height<520px){
+  .bz.coarse .match-tools .bz-comms{top:var(--edge);left:calc(var(--edge) + min(19cqw,92px) + 14px);max-width:min(22%,180px)}
+}
+/* The score table takes the whole middle. The squad audio header still shows the microphone. */
+.bz.hud:has(.results:not([hidden])) .bz-comms{display:none}
+@container (width<760px){
+  .bz .match-tools .bz-help .bz-grid{grid-template-columns:minmax(0,1fr)}
+}
+@container (width<960px){
+  .bz .match-tools .bz-comms{max-width:min(46%,200px)}
+  .bz .match-tools .bz-mic-state{font-size:10px;padding:4px 8px;letter-spacing:.05em}
+}
+/* A short upright phone keeps its status row under the sweep, where this dock would land. */
+@container (orientation:portrait) and (height<744px){
+  .bz.coarse .match-tools .bz-comms{top:42%}
+}
+@media (prefers-reduced-motion:reduce){
+  .bz .match-tools .bz-wave span,.bz .match-tools [data-mic=live]::before{animation:none}
+  .bz .match-tools .bz-wave span:nth-child(1){transform:scaleY(.55)}
+  .bz .match-tools .bz-wave span:nth-child(3){transform:scaleY(.75)}
+}
+`;
 export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,active,save,apply,gear,send,call,reset}) {
   const root=document.createElement("div"), watch=spectator(match.world.collision);
   root.className="match-tools";
-  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small></small></div><section hidden></section><meter class="bz-mic" min="0" max="1" hidden></meter>';
+  const doc=hud.el.ownerDocument??document;
+  if (!doc.querySelector("style[data-bz-tools]")) {
+    const sheet=doc.createElement("style"); sheet.dataset.bzTools=""; sheet.textContent=styles; doc.head.append(sheet);
+  }
+  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small></small></div><div class="bz-comms" hidden><div class="bz-speakers"></div><div class="bz-mic-row"><span class="bz-mic-state"></span><meter class="bz-mic" min="0" max="1" hidden></meter></div></div><section hidden></section>';
   hud.el.append(root);
-  const [strip,buy,bar,panel,mic]=root.children;
+  const [strip,buy,bar,dock,panel]=root.children;
+  const [talkers,micRow]=dock.children, [micState,mic]=micRow.children;
   const stop=new AbortController(), listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:stop.signal});
   let naming=false,asking=0;
   let menu="",group=-1,previous="",target=null,select,radio,age=0;
+  let voiceStatus,peers=[];
+  const chips=new Map();
   const voice=net?.voice;
   const say=text=>hud.said({name:"Squad",text});
   const watching=()=>net?.spectate || !me()?.alive;
@@ -53,6 +179,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   const keep=()=>save({presets:data.presets,slot:data.slot});
   function render() {
     panel.replaceChildren(); panel.className="bz-"+menu;
+    voiceStatus=null; peers=[];
     const h=document.createElement("h2");
     h.textContent=menu==="quick"?groups[group]??"Quick loadout":menu==="radio"?"Tactical radio":menu==="voice"?"Squad audio":"Shortcuts";
     panel.append(h); button("×",()=>dismiss()).className="bz-close";
@@ -66,6 +193,10 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
         if (e.key==="Enter") {e.preventDefault();slotDo("slotName",e.target.value);}
         else if (e.key==="Escape") {e.preventDefault();slotDo("slotCancel");}
       };
+    }
+    if (menu==="voice" && voice) {
+      voiceStatus=document.createElement("p"); voiceStatus.className="bz-voice-status"; voiceStatus.setAttribute("role","status");
+      panel.append(voiceStatus);
     }
     const grid=document.createElement("div"); grid.className="bz-grid"; panel.append(grid);
     let items=[];
@@ -87,7 +218,11 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       if (group>=0) button("‹ Categories",()=>{group=-1;render();});
     } else if (menu==="radio") {
       select=i=>{if (!calls[i]) return; send(calls[i]); ping(me()); dismiss();};
-      calls.forEach((text,i)=>button((i+1)+"  "+text,()=>select(i),grid));
+      calls.forEach((text,i)=>{
+        const b=button("",()=>select(i),grid), [role,drawing]=radioLooks[i];
+        b.dataset.role=role;
+        b.innerHTML='<kbd>'+(i+1)+'</kbd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+drawing+'</svg><span>'+text+'</span>';
+      });
     } else if (menu==="voice" && voice) {
       const update=fn=>()=>{fn(); render();}, v=voice.state;
       button(v.enabled?"Disconnect mic":"Enable voice",()=>voice.enableVoice(!v.enabled).then(()=>{if(menu==="voice")render();}),grid);
@@ -98,16 +233,76 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       if (window.parent!==window && net.managed) button("Squad Call",call,grid);
       for (const p of match.list) if (p!==me() && !p.bot && (!match.rules.teams || p.team===me()?.team)) {
         const row=document.createElement("div");row.className="bz-peer";panel.append(row);
-        button((voice.isMuted(p.id)?"Unmute ":"Mute ")+p.name,update(()=>voice.toggleMute(p.id)),row);
+        button((voice.isMuted(p.id)?"Unmute ":"Mute ")+p.name,update(()=>voice.toggleMute(p.id)),row).insertAdjacentHTML("beforeend",wave);
+        peers.push([row,p.id]);
         const range=document.createElement("input");range.type="range";range.min=0;range.max=1;range.step=.01;range.value=voice.volume(p.id);
         range.setAttribute("aria-label",p.name+" volume");range.oninput=()=>voice.setVolume(p.id,+range.value);row.append(range);
       }
-    } else {
-      for (const k of ["fire","ads","sprint","jump","crouch","primary","secondary","knife","frag","swap","ability","utility","ping","inspect","radio","chat","teamChat","talk","mute","deafen","quick","scoreboard"]) {
-        const n=document.createElement("span"); n.textContent=input.label(k).text+"  ·  "+k;grid.append(n);
+      if (!peers.length) {
+        const note=document.createElement("p"); note.className="bz-empty";
+        note.textContent="No human squadmates in this room yet"; panel.append(note);
+      }
+      paintVoice();
+    } else if (menu==="help") keyList(grid);
+    panel.querySelector(".bz-grid button")?.focus({preventScroll:true});
+  }
+  /** The keys for the device in hand. An action it cannot do there shows a dash, never its code name. */
+  function keyList(grid) {
+    let gaps=false;
+    for (const [title,rows] of shortcuts) {
+      const column=document.createElement("div"); column.className="bz-group"; grid.append(column);
+      const heading=document.createElement("h3"); heading.textContent=title; column.append(heading);
+      for (const [action,words] of rows) {
+        const row=document.createElement("div"), name=document.createElement("span"), key=document.createElement("kbd");
+        row.className="bz-key-row"; name.textContent=words;
+        const label=input.label(action);
+        if (label.text===action) { key.textContent="—"; gaps=true; }
+        else badge(key,label);
+        row.append(name,key); column.append(row);
       }
     }
-    panel.querySelector(".bz-grid button")?.focus({preventScroll:true});
+    if (gaps) {
+      const note=document.createElement("small"); note.textContent="— No button for this on the device you are using.";
+      panel.append(note);
+    }
+  }
+  /** Only what changed is written, so this can run every frame. */
+  function write(node,key,mood,text) {
+    if (node.dataset[key]!==mood) node.dataset[key]=mood;
+    if (node.textContent!==text) node.textContent=text;
+  }
+  function paintVoice() {
+    if (!voiceStatus) return;
+    const v=voice.state, to=" · "+(v.channel?"ALL":"TEAM");
+    write(voiceStatus,"voice",...v.pending?["off","CONNECTING…"]:!v.enabled?["off","VOICE OFF"]:v.deafened?["deafened","DEAFENED"]:
+      v.listenOnly?["listen","LISTEN ONLY"]:voice.selfMuted?["muted","MIC MUTED"]:
+      v.openMic?["open","OPEN MIC"+to]:["ptt","PUSH TO TALK"+to]);
+    for (const [row,id] of peers) row.classList.toggle("speaking",!!voice.isSpeaking?.(id));
+  }
+  /** The in-match voice dock: who is talking, and whether your own microphone is sending. */
+  function paintDock() {
+    dock.hidden=mic.hidden=!voice?.enabled;
+    if (dock.hidden) return;
+    const v=voice.state, own=me(), talking=new Map(v.speaking?[[0,own]]:[]);
+    for (const id of voice.speakers?.keys()??[]) talking.set(id,match.byId?.(id));
+    for (const [id,chip] of chips) if (!talking.has(id)) { chip.remove(); chips.delete(id); }
+    for (const [id,p] of talking) {
+      let chip=chips.get(id);
+      if (!chip) {
+        chip=document.createElement("div"); chip.className="bz-talker";
+        chip.innerHTML=wave+"<b></b>"; chips.set(id,chip); talkers.append(chip);
+      }
+      const side=!id?"var(--gold)":match.rules.teams && p?.team===own?.team?"var(--mint)":"var(--red)";
+      chip.style.setProperty("--team",side);
+      const who=chip.lastElementChild, name=id?p?.name??"Listener":"You";
+      if (who.textContent!==name) who.textContent=name;
+    }
+    const [mood,text]=v.deafened?["deafened","DEAFENED"]:v.listenOnly?["listen","LISTEN ONLY"]:voice.selfMuted?["muted","MUTED"]:
+      v.openMic || voice.live?["live","MIC LIVE"]:["ptt","HOLD "+input.label("talk").text.toUpperCase()+" · PTT"];
+    write(micState,"mic",mood,text);
+    // A level only means something while the microphone can be heard.
+    mic.hidden=mood!=="live" && mood!=="ptt";
+    if (!mic.hidden) mic.value=voice.level;
   }
   function ping(p){if (p) radio={x:p.x,z:p.z,until:match.time+4};}
   function action(name,down) {
@@ -194,12 +389,14 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       if (previous!==key) {
         previous=key;strip.replaceChildren();
         [...p.guns.map(g=>g.stats.name),"Knife","Grenade"].forEach((name,i)=>{
-          const n=document.createElement("span");n.textContent=(i+1)+" "+name;n.classList.toggle("current",i===(p.knife?2:p.gun));strip.append(n);
+          const n=document.createElement("span"),number=document.createElement("b");number.textContent=i+1;
+          n.append(number," "+name);n.classList.toggle("current",i===(p.knife?2:p.gun));strip.append(n);
         });
         if (data.settings.motion) strip.animate([{opacity:.3,translate:"0 5px"},{opacity:1,translate:"0 0"}],{duration:155});
       }
     }
-    mic.hidden=!voice?.enabled; if(!mic.hidden) mic.value=voice.level;
+    paintDock();
+    if (menu==="voice" && voice) paintVoice();
     if (!spec) {age=0; watch.reset();target=null;}
     else if (!target?.alive && (net?.spectate || (age+=dt)>.42 || target)) cycle(0);
     bar.hidden=!target; hud.el.classList.toggle("watching",!!target);
