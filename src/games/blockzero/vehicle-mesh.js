@@ -116,6 +116,197 @@ export const SHINE={rover:1.35,heli:1.2,bike:1.3};
 // import the play stage for its headlight settings.
 export const wetCity = id => id === "verdantnexus" || id === "neorebirth" || id === "neonquay" || id === "chromehelix";
 
+// Wave 30C: sun-aligned rim, crevice shade, paint grain and white-hot lamps.
+// Arithmetic only, so no texture, pass or draw is added. Each hull vertex
+// carries `hull`: its place on the vehicle over eight metres, and how open it
+// lies. Openness is negative on parts that spin, which must not take a shade
+// from the height they happened to rest at.
+const REACH=8;
+const ease=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+/** Once for each geometry. `hubs` are the axles whose arches shade a hull; a spinning part takes none. */
+export function bakeHull(geometry,matrix,hubs=[],spins=false) {
+  if (geometry.attributes.hull) return;
+  const at=geometry.attributes.position, data=new Int16Array(at.count*4), p=new T.Vector3();
+  for (let i=0;i<at.count;i++) {
+    p.fromBufferAttribute(at,i).applyMatrix4(matrix);
+    let open=1;
+    for (const h of hubs) {
+      const across=Math.abs(p.x), side=Math.abs(h.x);
+      // A wheel darkens on its inner face. A hull darkens where it wraps round a tyre.
+      if (spins) { if (side>.3 && Math.abs(p.z-h.z)<h.r*1.6) open=Math.min(open,1-.4*(1-ease(side-.12,side+.04,across))); continue; }
+      const arch=1-ease(h.r*1.02,h.r*1.5,Math.hypot(p.y-h.y,p.z-h.z));
+      open=Math.min(open,1-arch*(side>.3 ? .66*(1-ease(side-.02,side+.2,across)) : .3*(1-ease(.06,.24,across))));
+    }
+    data[i*4]=Math.round(clamp(p.x/REACH,-1,1)*32767);
+    data[i*4+1]=Math.round(clamp(p.y/REACH,-1,1)*32767);
+    data[i*4+2]=Math.round(clamp(p.z/REACH,-1,1)*32767);
+    data[i*4+3]=Math.round((spins?-open:open)*32767);
+  }
+  geometry.setAttribute("hull",new T.BufferAttribute(data,4,true));
+}
+// The streamed flames have no vertex paint, and the flame material multiplies by it: give them a hot mouth and a red tip.
+function paintFlame(geometry,tint=[1,1,1]) {
+  if (geometry.attributes.color) return;
+  const at=geometry.attributes.position, data=new Float32Array(at.count*3);
+  let near=Infinity, far=-Infinity;
+  for (let i=0;i<at.count;i++) { near=Math.min(near,at.getZ(i)); far=Math.max(far,at.getZ(i)); }
+  for (let i=0;i<at.count;i++) {
+    const t=(at.getZ(i)-near)/(far-near||1), fade=1-.72*t;
+    data.set([fade*tint[0],fade*(1-.66*t)*tint[1],fade*(1-.9*t)*tint[2]],i*3);
+  }
+  geometry.setAttribute("color",new T.BufferAttribute(data,3));
+}
+// The art is cached and shared between theatres, so its vertices learn their places once.
+function fitHull(art) {
+  if (art.userData.hulled) return;
+  art.userData.hulled=true; art.updateMatrixWorld(true);
+  const hubs=[], box=new T.Box3(), mid=new T.Vector3();
+  for (const node of art.children) if (/_wheel_/.test(node.name)) {
+    if (box.setFromObject(node).isEmpty()) continue;
+    box.getCenter(mid); hubs.push({x:mid.x,y:mid.y,z:mid.z,r:(box.max.y-box.min.y)/2});
+  }
+  art.traverse(o=>{
+    if (!o.isMesh) return;
+    let node=o;
+    while (node.parent && node.parent!==art) node=node.parent;
+    // The Hind's exhausts stay a dull orange: they face the camera end on, where a nitro's white mouth reads as a ball.
+    if (/_nitro$|_jets$/.test(node.name)) return paintFlame(o.geometry,node.name.endsWith("_jets")?[.32,.14,.05]:undefined);
+    if (node.name.startsWith("heli")) for (const m of [o.material].flat()) m.userData.riveted=true;
+    // The Hind rides on its own gear: the axles of the cars in the same file do not shade it.
+    bakeHull(o.geometry,o.matrixWorld,node.name.startsWith("heli")?[]:hubs,/_wheel_|_rotor_/.test(node.name));
+  });
+}
+// A lamp is hottest where it faces the lens. The middle rolls to white, the skirt keeps a deeper hue.
+const HOT=/* glsl */`
+  vec3 incandesce(vec3 c,float face,float heart){
+    float peak=max(c.r,max(c.g,c.b)), lit=smoothstep(.7,1.9,peak);
+    if(lit<=0.) return c;
+    vec3 hue=c/peak, skirt=mix(hue*hue,hue,face)*peak;
+    float core=face*face*mix(heart*heart*heart,sqrt(heart),hue.g)*smoothstep(.9,2.6,peak);
+    return mix(c,mix(skirt,vec3(1.,.96,.90)*peak*1.12,core*mix(.2,.84,hue.g)),lit);
+  }`;
+// Surface the art is too coarse to carry, grown from the hull places: twill on a
+// car's dark panels, seams and rivets on the helicopter, road film low down and
+// an uneven clear coat. All of it is arithmetic, with no texture to bind.
+const GRIT=/* glsl */`
+  float hullHash(vec3 p){ p=fract(p*.3183099+vec3(.1,.2,.3)); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+  float hullNoise(vec3 x){
+    vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+    return mix(mix(mix(hullHash(i),hullHash(i+vec3(1,0,0)),f.x),mix(hullHash(i+vec3(0,1,0)),hullHash(i+vec3(1,1,0)),f.x),f.y),
+      mix(mix(hullHash(i+vec3(0,0,1)),hullHash(i+vec3(1,0,1)),f.x),mix(hullHash(i+vec3(0,1,1)),hullHash(i+vec3(1,1,1)),f.x),f.y),f.z);
+  }
+  // A pattern fades out before it gets finer than the pixels that draw it.
+  float resolved(vec2 q){ return 1.-smoothstep(.3,.8,max(fwidth(q.x),fwidth(q.y))); }`;
+const SURFACE=/* glsl */`
+  {
+    vec3 lie=abs(cross(dFdx(hullPlace),dFdy(hullPlace)));
+    vec2 sheet=lie.y>=max(lie.x,lie.z)?hullPlace.xz:lie.x>=lie.z?hullPlace.zy:hullPlace.xy;
+    float wheel=step(vHull.w,0.), dark=1.-smoothstep(.05,.16,dot(diffuseColor.rgb,vec3(.333))), relief=0.;
+    // 2x2 twill in 14 mm tows.
+    vec2 tow=sheet*84.;
+    float weave=uTwill*dark*(1.-wheel)*resolved(tow), over=step(2.,mod(floor(tow.x)+floor(tow.y),4.));
+    relief+=weave*sin(3.14159*fract(mix(tow.y,tow.x,over)))*.00035;
+    diffuseColor.rgb*=1.+weave*(over-.5)*.42;
+    roughnessFactor+=weave*(over-.5)*.13;
+    // Riveted skin panels on the helicopter.
+    vec2 panel=sheet*vec2(1.7,2.3), seam=min(fract(panel),1.-fract(panel))/vec2(1.7,2.3);
+    float gap=min(seam.x,seam.y), metal=(1.-uTwill)*(1.-wheel)*resolved(panel*9.);
+    float groove=metal*(1.-smoothstep(.004,.014,gap));
+    vec2 pin=fract(sheet*17.)-.5;
+    float rivet=metal*resolved(sheet*30.)*(1.-smoothstep(.13,.24,length(pin)))*(1.-smoothstep(.022,.045,abs(gap-.035)));
+    relief+=rivet*.0025-groove*.003;
+    diffuseColor.rgb*=1.-groove*.45+rivet*.25;
+    // Broad smears in the clear coat, then orange peel.
+    float smear=hullNoise(hullPlace*vec3(4.,7.,2.5));
+    roughnessFactor*=mix(.68,1.38,smear);
+    float peel=resolved(sheet*48.);
+    relief+=peel*hullNoise(hullPlace*48.)*.00055;
+    // Road film thickens toward the sills, with spatter above its edge.
+    float low=1.-smoothstep(.14,.82,hullPlace.y+.22*(smear-.5));
+    float clot=hullNoise(hullPlace*vec3(9.,13.,9.)), fleck=resolved(sheet*46.)*smoothstep(.68,.82,hullNoise(hullPlace*46.));
+    float film=clamp(low*(.25+.75*clot)+fleck*smoothstep(.02,.5,low)*.8+wheel*clot*.18,0.,1.);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.115,.08),film*.55);
+    roughnessFactor=clamp(mix(roughnessFactor,.92,film*.75),.04,1.);
+    metalnessFactor*=1.-film*.75;
+    relief+=fleck*low*.0006;
+    // Bump from the height alone, so no tangents are needed.
+    vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx);
+    float span=dot(sx,r1);
+    if(abs(span)>1e-12) normal=normalize(abs(span)*normal-sign(span)*(dFdx(relief)*r1+dFdy(relief)*r2));
+  }`;
+function hullShader(shader) {
+  // One program for every hull: the helicopter only turns the weave off.
+  shader.uniforms.uTwill={value:this?.userData.riveted?0:1};
+  shader.vertexShader=shader.vertexShader
+    .replace("#include <common>","#include <common>\nattribute vec4 hull;varying vec4 vHull;")
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nvHull=hull;");
+  shader.fragmentShader=shader.fragmentShader
+    .replace("#include <common>","#include <common>\nvarying vec4 vHull;uniform float uTwill;\n"+GRIT+HOT)
+    .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>${SURFACE}`)
+    // Flakes of a few millimetres under clear coat, and a broad satin breakup. Both fade before they can shimmer.
+    .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
+      vec3 hullPlace=vHull.xyz*${REACH}.;
+      vec3 flake=hullPlace*190.;
+      float crisp=1.-smoothstep(.5,1.4,length(fwidth(flake)));
+      float grain=fract(dot(fract(floor(flake)*.1031),vec3(17.3,29.7,11.1))*13.7)-.5;
+      float satin=sin(hullPlace.x*11.3+sin(hullPlace.z*7.1))*sin(hullPlace.z*9.7+hullPlace.y*13.1);
+      satin*=1.-smoothstep(.35,1.1,length(fwidth(hullPlace*3.)));
+      roughnessFactor=clamp(roughnessFactor+grain*crisp*.07+satin*.028,.04,1.);
+      diffuseColor.rgb*=1.+grain*crisp*.09+satin*.045;`)
+    // Lamps: a row of hot diodes in a saturated lens.
+    .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+      vec2 cell=vec2(hullPlace.x+hullPlace.z*.71,hullPlace.y+hullPlace.z*.29)*34.;
+      float fine=1.-smoothstep(.35,.9,length(fwidth(cell)));
+      // Far away the diodes merge into their own average, so a lamp keeps one brightness at any range.
+      float diode=mix(.6,.38+.62*(1.-smoothstep(.1,.6,length(fract(cell)-.5))),fine);
+      totalEmissiveRadiance=incandesce(totalEmissiveRadiance,abs(dot(normal,normalize(vViewPosition))),diode);`)
+    // Sills, arches, belly pans and anything that faces the road sit in their own shade.
+    .replace("#include <aomap_fragment>",`#include <aomap_fragment>
+      float sill=vHull.w<0. ? -vHull.w : vHull.w*mix(.45,1.,smoothstep(.02,.42,hullPlace.y));
+      float upward=(nonPerturbedNormal*mat3(viewMatrix)).y;
+      float nook=sill*mix(.46,1.,smoothstep(-.6,.25,upward));
+      reflectedLight.indirectDiffuse*=nook; reflectedLight.indirectSpecular*=nook;
+      reflectedLight.directDiffuse*=mix(1.,nook,.7); reflectedLight.directSpecular*=mix(1.,nook,.7);`)
+    // A grazing edge catches the sun on its sunward side and the sky from above, never from below.
+    .replace("#include <opaque_fragment>",`{
+        float graze=1.-abs(dot(normal,normalize(vViewPosition)));
+        // The last term holds the light to the outline: a hood or a roof seen at a slant keeps its black.
+        float edge=pow(graze,3.2)*(.04+.96*smoothstep(.74,.98,graze));
+        float zenith=smoothstep(-.15,.75,(normal*mat3(viewMatrix)).y);
+        vec3 halo=vec3(.085,.15,.30)*zenith;
+        #if NUM_DIR_LIGHTS > 0
+          vec3 key=directionalLights[0].color;
+          float top=max(max(key.r,key.g),max(key.b,.001));
+          halo+=key/top*min(top*.34,1.)*.46*smoothstep(-.12,.62,dot(normal,directionalLights[0].direction));
+        #endif
+        outgoingLight+=halo*edge*nook;
+      }
+      #include <opaque_fragment>`);
+}
+// Unlit lamps and flames carry their own normal to the same curve.
+function lampShader(shader) {
+  shader.vertexShader=shader.vertexShader
+    .replace("#include <common>","#include <common>\nvarying vec3 vLampNormal,vLampView;")
+    .replace("#include <project_vertex>",`#include <project_vertex>
+      vec3 lampNormal=normal;
+      #ifdef USE_INSTANCING
+        lampNormal=mat3(instanceMatrix)*lampNormal;
+      #endif
+      vLampNormal=normalMatrix*lampNormal; vLampView=-mvPosition.xyz;`);
+  shader.fragmentShader=shader.fragmentShader
+    .replace("#include <common>","#include <common>\nvarying vec3 vLampNormal,vLampView;\n"+HOT)
+    .replace("#include <color_fragment>",`#include <color_fragment>
+      diffuseColor.rgb=incandesce(diffuseColor.rgb,abs(dot(normalize(vLampNormal),normalize(vLampView))),1.);
+      #ifdef USE_COLOR
+        diffuseColor.a*=smoothstep(0.,.85,abs(dot(normalize(vLampNormal),normalize(vLampView))));
+      #endif`);
+}
+const hullKey=()=>"bz-hull30c", lampKey=()=>"bz-lamp30c";
+function dress(material,hook,key) {
+  material.onBeforeCompile=hook; material.customProgramCacheKey=key;
+  return material;
+}
+
 // Stack soft discs along each optical axis, packed closer at the lens.
 // All lamps, including the contact pools, share a single transparent pass
 // outside the hulls so parking can still collapse body and wheels together.
@@ -232,9 +423,10 @@ function beamView(scene, night) {
 const HUBS=[["bike_wheel_front",.326,-.85],["bike_wheel_rear",.386,.797]], PIPES=[.171,.233,.793], SHOULDER=.105;
 export function vehicleView(scene,environment,fx,collision,map,vehicles=null,quadra=null,bike=null,tier="high") {
   const night=wetCity(map), beams=beamView(scene,night);
-  const metal=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment});
-  const light=new T.MeshBasicMaterial({vertexColors:true});
+  const metal=dress(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.42,envMap:environment}),hullShader,hullKey);
+  const light=dress(new T.MeshBasicMaterial({vertexColors:true}),lampShader,lampKey);
   const body=[],lamps=[],owned=[],models=[];
+  let arches=[]; // axles of the offline hull being built
   function part(g,color,x,y,z,rx=0,ry=0,rz=0) {
     g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z);
     const c=Array.isArray(color)?new T.Color(...color):new T.Color(color);
@@ -249,11 +441,12 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   function tube(color,x,y,z,r,h,rx=0,rz=0) {
     part(new T.CylinderGeometry(r,r,h,16),color,x,y,z,rx,0,rz);
   }
-  function bake(parent,x=0,y=0,z=0) {
+  function bake(parent,x=0,y=0,z=0,spins=false) {
     const group=new T.Group();
     parent.add(group); group.position.set(x,y,z);
     for (const list of [body,lamps]) if (list.length) {
       const g=mergeGeometries(list),mesh=new T.Mesh(g,list===body?metal:light);
+      if (list===body) bakeHull(g,new T.Matrix4().makeTranslation(x,y,z),arches,spins);
       group.add(mesh); owned.push(g);
       list.forEach(p=>p.dispose()); list.length=0;
     }
@@ -296,11 +489,12 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   // The cache owns the GLB, its textures and geometry. Each theatre owns only
   // its transforms and effects. Preserve the decoder's quantisation transform
   // *inside* the pivot so that rotations stay centred on the physical axle.
-  const diode=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,4,4)});
-  const plume=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,2,1),
-    transparent:true,opacity:.68,blending:T.AdditiveBlending,depthWrite:false});
+  const diode=dress(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,4,4)}),lampShader,lampKey);
+  const plume=dress(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(4,2,1),
+    transparent:true,opacity:.68,blending:T.AdditiveBlending,depthWrite:false}),lampShader,lampKey);
   owned.push(diode,plume);
   if (vehicles) fitArt(vehicles);
+  for (const art of [vehicles,quadra,bike]) if (art) fitHull(art);
   // Each theatre wears its own copy of the paint, bound to the sky of its own map. The textures stay shared.
   const coats=new Map();
   // The Quadra and the bike came later, each with a file of its own. Their parts are named after them.
@@ -310,6 +504,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     let own=coats.get(m);
     if (!own) {
       coats.set(m,own=m.clone());
+      dress(own,hullShader,hullKey); // A clone drops its hooks: clone first.
       if (environment) { own.envMap=environment; own.envMapIntensity=shine; }
       own.needsUpdate=true;
     }
@@ -357,6 +552,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   }
   function fallback(root,air,muscle) {
     const half=Math.PI/2,wheels=[],trim=muscle?bronze:steel;
+    arches=air?[]:[-1,1].flatMap(s=>[-1.27,1.27].map(z=>({x:s*.895,y:.435,z,r:.435})));
     if (air) {
       fairing(plate,[[-2.68,.04,.91,.05],[-2.26,.69,1,.52],[-1,.97,1.14,.79],[.67,.98,1.24,.91],[1.89,.55,1.4,.5],[4.81,.1,1.98,.149]]);
       fairing(glass,[[-2.53,.29,1.12,.11],[-2,.81,1.43,.49],[-1,.96,1.6,.61],[-.3,.87,1.66,.57]]);
@@ -387,8 +583,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     if (air) {
       for (const size of [1,.097]) {
         for(let k=0;k<2;k++) box(black,0,0,0,9*size,.06,.189,0,k*half);
-        if (size===1) main=bake(shell,0,2.831,0);
-        else { tail=bake(shell,0,2.216,4.721); tail.rotation.z=half; }
+        if (size===1) main=bake(shell,0,2.831,0,true);
+        else { tail=bake(shell,0,2.216,4.721,true); tail.rotation.z=half; }
       }
       for(const s of [-1,1]) tube(s<0?red:cyan,s*1.976,1.693,0,.065,.23,half);
       flare=bake(shell);
@@ -398,7 +594,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       tube(black,s*.176,0,0,.257,.015,0,half);
       tube(gold,s*.191,0,0,.081,.022,0,half);
       for(let i=0;i<5;i++) box(steel,s*.19,0,0,.022,.56,.028,i*Math.PI/5);
-      wheels.push(bake(root,s*.895,.435,z));
+      wheels.push(bake(root,s*.895,.435,z,true));
     }
     for(const s of [-1,1]) part(new T.CylinderGeometry(.008,air?.21:.1,1,12),cyan,s*(air?1.499:.655),0,.5,half);
     if(air) jets=bake(shell,0,1.693,1.51);
@@ -518,6 +714,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   /** The bike without its file: the same outline and stance, out of a handful of shapes. */
   function hull(root) {
     const half=Math.PI/2, [side,low,end]=PIPES;
+    arches=HUBS.map(([,y,z])=>({x:0,y,z,r:y}));
     fairing(crimson,[[-1.03,.05,.75,.02],[-.8,.24,.76,.12],[-.5,.42,.68,.31],[-.2,.36,.66,.33],[.06,.17,.73,.17],[.12,.05,.74,.08]]);
     fairing(glass,[[-.68,.1,.89,.015],[-.4,.19,.94,.1],[-.26,.15,.95,.09]]);
     box(black,0,.42,-.02,.3,.36,.62); box(black,0,.72,.34,.23,.1,.52,.12); box(steel,0,.88,.68,.2,.05,.24,-.35);
@@ -533,7 +730,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       part(new T.TorusGeometry(y-.075,.075,8,28),black,0,0,0,0,half); part(new T.TorusGeometry(y-.13,.05,6,28),steel,0,0,0,0,half);
       for (const s of [-1,1]) part(new T.TorusGeometry(y-.12,.011,5,28),cyan,s*.066,0,0,0,half);
       for (let i=0;i<3;i++) box(steel,0,0,0,.05,(y-.13)*2,.03,i*Math.PI/3);
-      const wheel=bake(shell,0,y,z);
+      const wheel=bake(shell,0,y,z,true);
       wheel.baseY=y; wheel.name=name;
       return wheel;
     });
