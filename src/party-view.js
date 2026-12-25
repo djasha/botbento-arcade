@@ -83,9 +83,9 @@ export function panelView(p,screen,embedded,notice,canShare=false) {
   const choose=p.phase==="lobby" && tooMany(p.game);
   if(screen==="games" && host) return gamePicker(current,here.length>2);
   if (screen==="name") return subheading("Party name","Cancel")+
-    '<form class="pt-name"><label>Only your party will see this name<input name="name" maxlength="18" required autocomplete="off" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label>'+
+    '<section class="pt-name" aria-label="Edit party name"><label>Only your party will see this name<input name="name" maxlength="18" required autocomplete="off" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label>'+
     '<button type="button" class="pt-suggestion" hidden><img src="./favicon.svg" width="28" height="28" alt=""><span>Use BotBento name<bdi></bdi></span>'+icon("next",18)+'</button>'+
-    '<p role="status"></p>'+btn("save","Save name","check","pt-main")+'<button type="button" data-do="retry" hidden class="pt-main">Reconnect</button></form>';
+    '<p role="status"></p>'+btn("save","Save name","check","pt-main")+'<button type="button" data-do="retry" hidden class="pt-main">Reconnect</button></section>';
   const me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;
   const playing=p.phase==="playing", loading=p.phase==="loading";

@@ -18,7 +18,10 @@ test("the editor offers only a party-safe name, and only saving changes a seat",
   assert.equal(suggestedName({...profile,displayName:"Very long display name"}),"d-1");
   assert.equal(partyName("  "),"");
   assert.equal(partyName("<script>"),"");
-  assert.match(panelView(snapshot(p,a),"name",true),/type="button" class="pt-suggestion" hidden/);
+  const editor=panelView(snapshot(p,a),"name",true);
+  assert.match(editor,/type="button" class="pt-suggestion" hidden/);
+  assert.doesNotMatch(editor,/<form\b/,"BotBento blocks HTML form submission in the game frame");
+  assert.match(editor,/data-do="save"/);
   assert.doesNotMatch(JSON.stringify(snapshot(p,b)),/نور|d-1/);
   send(p,a,"name",{name});
   assert.match(panelView(snapshot(p,b),"",true),/نور/);
