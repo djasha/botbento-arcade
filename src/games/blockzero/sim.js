@@ -5,12 +5,15 @@ import { createFleet, bail, stow, drop, CHUTE } from "./vehicles.js";
 import { BURST, flyRound, round } from "./ballistics.js";
 import { COYOTE, BUFFER, SLIDE_TIME, SLIDE_COOLDOWN, slideDrag, steerAir } from "./movement.js";
 import { rayCapsule, raySphere } from "./collision.js";
-import { WEAPONS, WEAPON_ORDER, FRAG, MELEE, blastAt, wireId, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
+import { WEAPONS, WEAPON_ORDER, EXPLOSIVE, FRAG, MELEE, blastAt, wireId, WALK, SPRINT, tune, damageAt, spreadOf, kick, cleanLoadout, PRIMARIES, SECONDARIES } from "./weapons.js";
 import { createBattle, squadOf, landing, WIPE_XP } from "./battle.js";
 import { isBattle, matchTerms, inSpawn, primaryAllowed, slotAllowed, resurgenceMaps } from "./rules.js";
 import { createBrain, SKILLS } from "./bots.js";
 
 export const TICK = 1 / 120;
+// How long after its crew bailed out a hull still counts as enemy-held, and how far apart two bodies may be
+// drawn when a room confirms a blade kill: both run on for a round trip.
+const CREW_SECONDS = 6, BLADE_LAG = 2;
 export const BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
 export const MODES = {
   tdm: { id: "tdm", name: "Team Deathmatch", short: "TDM", note: "6v6. First to 75 eliminations.", teams: true, size: 12, seconds: 600, goal: 75 },
@@ -365,11 +368,17 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
   };
   const emit = (type, data) => { if (events.length < 512) events.push({ type, ...data }); };
 
+  // Who sat in which hull, and when last. A wreck empties its seats before it explodes, and a crew that
+  // bailed out moments ago still makes it a fight.
+  function muster() {
+    for (const p of list) if (p.ride) { p.rode=p.ride; p.rodeAt=state.time; }
+  }
+  const crewed = (v,p) => !!p && list.some(q=>q.rode===v && state.time-q.rodeAt<=CREW_SECONDS && enemies(p,q));
   const fleet=state.fleet=createFleet(manifest.id,()=>col,list,{
     solo:!rules.teams, friendly:terms.friendlyFire, size:manifest.size, cap:br?1:2,
-    hit:passive?null:(v,p,damage)=>emit("armor",{id:p.id,damage,how:"vehicle"}),
+    hit:passive?null:(v,p,damage)=>{ muster(); emit("armor",{id:p.id,damage,how:"vehicle"}); },
     explode(v,p) {
-      emit("explode",{x:v.x,y:v.y+1,z:v.z,owner:p.id,kind:"vehicle"});
+      emit("explode",{x:v.x,y:v.y+1,z:v.z,owner:p.id,kind:"vehicle",crewed:crewed(v,p)});
       blast(p.id,v.x,v.y+1,v.z,ORBITAL,"vehicle");
     },
   });
@@ -971,6 +980,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     }
     if (online && br) { syncDrops(); syncSky(); }
     fleet.tick(dt,online);
+    if (fleet.list.length) muster();
     for (const p of list) if (!p.remote && live(p, dt) && !p.driven) act(p, commands[p.id] ?? (p.brain ? p.brain.think(dt) : idle), dt);
     if (!online) separate(); projectiles(dt); if (!online) { objective(dt); if (!(state.warmup>0)) judge(); }
     if (battle) instruments(list.find(p=>!p.bot));
@@ -1061,6 +1071,19 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     for (const e of list) if (e.alive && enemies(p,e) && (e.ping>0 || swept && !e.guns[e.gun].stats.quiet)) out.push(e);
     return out;
   }
+  /** A directory room names neither the blade behind a kill nor the crew of a wreck. Fill in what this side
+      saw; whatever the simulation itself reported stays as it is. */
+  function credit(e) {
+    if (e.type==="explode" && e.kind==="vehicle" && e.crewed===undefined) {
+      let hull=null, near=12;   // the hull drawn here trails the room's by a snapshot or two
+      for (const v of fleet.list) { const d=Math.hypot(v.x-e.x,v.y+1-e.y,v.z-e.z); if (d<near) { near=d; hull=v; } }
+      e.crewed=crewed(hull,byId(e.owner));
+    } else if (e.type==="kill" && state.directoryMode!==undefined && !e.self && !e.head && Object.hasOwn(WEAPONS,e.weapon) && !EXPLOSIVE.has(e.weapon)) {
+      const p=byId(e.id), q=byId(e.target);
+      if (p && q && (p.knife || p.melee>0) && Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)<MELEE.range+BLADE_LAG) e.weapon="melee";
+    }
+    return e;
+  }
   const compare=(a,b)=>b.score-a.score || b.kills-a.kills || a.deaths-b.deaths || a.id-b.id;
   function ranking(out=[]) {
     for (let i=0;i<list.length;i++) out[i]=list[i];
@@ -1073,7 +1096,7 @@ export function createMatch({ world, mode = "tdm", seed = 1, difficulty = "stand
     events.length=0;
     return out;
   }
-  return Object.assign(state, { step, spawn, arm, equip, nearDrop, fieldTime, claimSupply, hurt, trace, aimOf, inZone, enemies, radar, ranking, byId, combatant, act, control, world, startReload, shoot, bodyHit, blast, seed,
+  return Object.assign(state, { step, spawn, arm, equip, nearDrop, fieldTime, claimSupply, hurt, trace, aimOf, inZone, enemies, radar, ranking, credit, byId, combatant, act, control, world, startReload, shoot, bodyHit, blast, seed,
     remaining: () => Math.max(0, state.seconds - (state.warmup > 0 ? 0 : state.time - dropTick * TICK)), drain });
 }
 export { WEAPONS, WEAPON_ORDER, PRIMARIES, SECONDARIES };

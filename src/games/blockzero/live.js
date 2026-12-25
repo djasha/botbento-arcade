@@ -267,7 +267,7 @@ export function createLive(host) {
       }
     }
   }
-  function close() { rallying = false; party.sync(null); hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); }
+  function close() { rallying = false; party.sync(null); hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); if (theatre?.world) sound?.setEnvironment?.(theatre.world.id); }
   function dropInput() {
     sound?.engine?.(); boosting=false; vehicle=0; tools?.dispose(); tools=null;
     if (input) {
@@ -443,7 +443,18 @@ export function createLive(host) {
   let boosting=false;
   const resultsPad=menuPad(key=>{ if (settled>=1.2) hud.resultsKey(key); },
     family=>input?.active(family?"gamepad":coarse()?"touch":"kbm",true,family??input.family));
-  const context = {}, tickEvents=[];
+  const context = {}, tickEvents=[], air={rain:false,shelter:0};
+  /** What the ear stands in. Rain is heard exactly where the theatre draws it: wet cities, above low, with motion on.
+      A bridge or an awning outside any room takes the edge off it too. */
+  function breathe(dt) {
+    const {ear,world}=theatre;
+    air.rain=!!theatre.weather;
+    const roofed=air.rain && !ear.indoor && world.collision.ceiling(ear.x,ear.y,ear.z,.3)<14;
+    const cover=ear.indoor?1:roofed?.5:0;
+    air.shelter+=(cover-air.shelter)*Math.min(1,dt*6);
+    if (air.shelter<.01) air.shelter=0;
+    return air;
+  }
   const occlusion = soundOcclusion();
   function hear(e, id) {
     if (!sound || data.settings.master === 0 || data.settings.sfx === 0) return;
@@ -454,6 +465,7 @@ export function createLive(host) {
     sound?.event(n, context);
   }
   function process(events) {
+    if (net) for (const e of events) match.credit?.(e);
     const id = theatre.viewer, more = theatre.react(events); if (listening) for (const e of events) if (e.id === id && outbox.length < 256) outbox.push(e);
     for (const e of events) {
       hear(e, theatre.pov); tally?.event(e);
@@ -474,7 +486,8 @@ export function createLive(host) {
       else if (e.type === "end") { resultsPad.reset(); host.playing?.(false); tools?.dispose();tools=null; settled = 0; const win = match.rules.teams ? e.winner === me()?.team : e.winner === id; end = { plan:nextMatch(match.world.id,match.directoryMode??match.mode,last.rules?.difficulty??last.difficulty??"standard",match.squadSize),
           editable:!net,managed:!!net?.managed,short:!!net && !net.maxPlayers,small:net?.maxPlayers<40,large:net?.maxPlayers>24,maxPlayers:net?.maxPlayers,
           winner: match.rules.teams ? e.winner : win ? me()?.team : e.winner, unlocked: [] }; if (tally) Object.assign(end, award(win)); hud.event(e); input?.unlock(); }
-      else hud.event(e);
+      // An empty parked car is scrap, not a takedown: its owner is not named, so the radio stays quiet.
+      else hud.event(e.type==="explode" && e.crewed===false ? {...e,owner:null} : e);
       if (e.type === "fire" && e.id === id) input?.rumble(.12, e.rays.length > 1 ? .8 : .3, 50);
       if (["explode", "orbital"].includes(e.type) && Math.hypot(e.x - theatre.ear.x, e.z - theatre.ear.z) < 12) input?.rumble(1, .6, 220);
     }
@@ -574,7 +587,7 @@ export function createLive(host) {
     const spectating=playing && !end ? tools?.update(dt) : null;
     if (spectating?.watched) theatre.focus?.(spectating.watched);
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
-    const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera);
+    const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera, breathe(dt));
     if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
       if (!end && !tools?.busy && input.device === "kbm" && input.showAimHint) extra.coach = input.dragAim ? dragHint : aimHint;
       else if (coach && !net?.spectate && me()?.alive) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }

@@ -1,7 +1,7 @@
 import { CONNECT_CONFIRM } from "../../account.js";
 import { inviteFpsChat } from "../../invite.js";
 import { MODES } from "./sim.js";
-import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
+import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, MELEE, SPRINT, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { connectionStatus, connectionText, slotAction, slotBar } from "./loadouts.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { owns, resetSettings } from "./profile.js";
@@ -97,6 +97,10 @@ const metrics = [
   ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Shell speed",w=>w.launcher?.speed,45," m/s"],["Aim time",w=>w.ads*1000,420,"ms",true],
   ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
 ];
+// The blade everybody carries: the same row format, read from what the simulation swings.
+const DRAW = .22;
+const bladeMetrics = [["Swing speed",MELEE.time,1,"s"],["Lunge reach",MELEE.range,3," m"],["Draw time",DRAW*1000,420,"ms"]];
+const smithTabs = ["primary","secondary","operator","melee"];
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const groupLabel = {Graphics:"Graphics","Gameplay & HUD":"Gameplay","Controls & shortcuts":"Controls","Audio & voice":"Audio","Account & Privacy":"Account"};
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(key==="group"?groupLabel[s]:cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
@@ -530,8 +534,26 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     return btn("finish:"+c.id,swatch+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
       `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
   }
+  // Four names share one row down to the narrowest phone, so they scale with the menu.
+  const slotTabs=()=>`<div class="tabs">${smithTabs.map(s=>btn("slot:"+s,cap(s),"",
+    `style="font-size:clamp(12px,1.05cqw,17px);letter-spacing:.02em;padding-inline:2px;white-space:nowrap" aria-pressed="${slot===s}"`)).join("")}</div>`;
+  function bladeCard() {
+    // A touch screen has a button for the quick slash and nothing for the third slot.
+    const touch=device==="touch", row=(what,key,pad="")=>`<div><dt>${what}</dt><dd>${touch?"Melee button":`<kbd>${esc(keyOf(key))}</kbd>${pad}`}</dd></div>`;
+    return btn("blade",gunIcon("melee")+"<span>Thermal Katana<small>For Close-Quarters &amp; Quick Melee</small></span>","gun",'aria-pressed="true"')+
+      `<dl class="shortcuts">${touch?"":row("Equip · Slot 3","knife")}${row("Instant quick slash","melee"," "+glyph("melee"))}${
+        touch?"":row("Inspect superheated edge","inspect"," Hold "+glyph("inspect"))}</dl><small>The quick slash lands in ${MELEE.hit} s from any gun, which is back in hand right after.</small>`;
+  }
+  function bladeStats(pace) {
+    const strikes=n=>{ const hits=Math.ceil(100/n); return hits+" strike"+(hits===1?"":"s")+" to kill"; };
+    return `<div class="damage"><span>Damage<br>per strike</span>${[["From behind",MELEE.back],["From the front",MELEE.damage]].map(([name,value])=>
+      `<span class="zone-stat"><i style="width:${value/MELEE.back*100}%"></i>${name} <strong>${value}</strong><br>${strikes(value)}</span>`).join("")}</div>`+
+      // Two by two: these names are too long for a third of a phone.
+      `<div style="grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:inherit">`+[...bladeMetrics,["Movement speed",pace,SPRINT," m/s"]].map(([name,value,max,unit])=>
+        `<div>${name}<b>${+value.toFixed(2)}${unit}</b><div class="track"><i style="width:${Math.min(100,value/max*100)}%"></i></div></div>`).join("")+"</div>";
+  }
   function loadout() {
-    const load = profile.loadout, operator = slot==="operator", id=load[slot], build=load.builds[id];
+    const load = profile.loadout, operator = slot==="operator", melee = slot==="melee", id=melee?slot:load[slot], build=load.builds[id];
 
     let tools="",stats="",title;
     if (operator) {
@@ -540,6 +562,10 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       title=chosen?.name;
       if(chosen?.role) stats=`<div class="bio"><b>${esc(chosen.role)} · ${esc(abilities[chosen.id])}</b><p>${esc(chosen.bio)}</p><small>Equal hitboxes. In server matches, use your ability and cycle grenades with the controls shown on your HUD.</small></div>`;
       tools=roster(chosen);
+    } else if (melee) {
+      title="Thermal Katana";
+      tools=bladeCard();
+      stats=bladeStats(tune(load.primary,load.builds[load.primary]).move*SPRINT);
     } else {
       title=WEAPONS[id].name;
       const group=category||WEAPONS[id].class;
@@ -563,7 +589,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
         return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
       }).join("");
     }
-    return `<section class="smith">${operator?"":slotBar(profile,{account:state,naming,asking:asking>Date.now()})}<div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${tabs("slot",["primary","secondary","operator"],slot)}${tools}
+    return `<section class="smith">${operator?"":slotBar(profile,{account:state,naming,asking:asking>Date.now()})}<div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${slotTabs()}${tools}
       ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
       <div class="display"><div class="model">${operator?framing():""}</div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
   }
@@ -639,7 +665,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
     if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
     const load=profile.loadout, weapon=load[slot];
-    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:inspected??profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.clientWidth<710 || el.clientHeight<485?rect:el.getBoundingClientRect()}:slot==="operator"?{look:inspected??profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",rect}:slot==="melee"?{weapon:"melee",rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
     const squad=preview.hero?friends():[];
     if (squad.length) Object.assign(preview,{squad,stages:stages(rect),onAnchors:placeTags});
     on.preview(preview);
@@ -958,14 +984,14 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if (key==="Prev" || key==="Next") {
       if (!document.activeElement?.closest?.("nav")) {
         if (screen==="settings") return cycleTab("group",Object.keys(groups),group);
-        if (smith) return cycleTab("slot",["primary","secondary","operator"],slot);
+        if (smith) return cycleTab("slot",smithTabs,slot);
       }
       return cycleTab("page",paused?["pause","loadout","settings"]:["home","loadout","settings","career"],screen);
     }
     if (key==="InnerPrev" || key==="InnerNext") {
       if (screen==="home") return cycleTab("queue",["local","online"],queue);
       if (screen==="settings" && group===controlGroup) return cycleTab("control",Object.keys(controlTypes),control);
-      if (smith && slot!=="operator") return cycleTab("pane",["guns","parts","finishes"],pane);
+      if (smith && slot!=="operator" && slot!=="melee") return cycleTab("pane",["guns","parts","finishes"],pane);
       if (screen==="career") return cycleTab("awards",["all","unlocked","in progress"],filter);
       return;
     }
