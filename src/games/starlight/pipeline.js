@@ -66,7 +66,7 @@ function studioPlate(renderer, scene, camera, atelier, sun, sky, high) {
   const backdrop = new T.Mesh(new T.PlaneGeometry(2, 2), mat);
   backdrop.frustumCulled = false; backdrop.renderOrder = -100;
   atelier.root.traverse(o => { if (o.isMesh) o.layers.set(1); });
-  for (const o of [a.samples, a.sign, a.sew, a.motes, ...a.liquids, ...a.turn.map(v => v.screen)]) {
+  for (const o of [a.samples, a.glow, a.sign, a.sew, a.motes, ...a.liquids, ...a.turn.map(v => v.screen)]) {
     o.traverse(m => m.layers.set(0));
   }
   for (const o of sky) o.layers.enable(1);

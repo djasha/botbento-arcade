@@ -1,5 +1,24 @@
 # Starlight Runway performance check
 
+## Wave 9C
+
+Compares the base at `13900d3` with the floral arch, rack glow and Lookbook signatures, on the same machine and settings as Wave 7E. The new build wears all four signatures (`--stars 25`). Each value is the median of three alternating runs, one browser at a time.
+
+| Scene | GPU median ms | Frame p95 ms | Draws |
+| --- | ---: | ---: | ---: |
+| Paris · Backstage | 2.44 → 2.66 | 18.0 → 11.4 | 24 → 24 |
+| Paris · Runway | 3.78 → 3.60 | 13.4 → 11.5 | 31 → 31 |
+| Shibuya · Backstage | 3.03 → 2.62 | 19.4 → 10.3 | 25 → 25 |
+| Shibuya · Runway | 3.71 → 3.55 | 21.6 → 13.1 | 31 → 31 |
+| Riviera · Backstage | 2.92 → 2.69 | 11.1 → 12.4 | 24 → 24 |
+| Riviera · Runway | 3.73 → 3.99 | 17.7 → 17.4 | 37 → 37 |
+
+**These runs do not confirm the 1.8 ms GPU and 8 ms p95 budgets.** Other jobs, including an Android emulator, kept the load average between 20 and 28, and the unchanged base missed both budgets too. The differences between columns are mostly noise. Repeat `timing.mjs --check-budget --stars 25` on a quiet machine before relying on them.
+
+A steadier test switched parts of one Riviera frame on and off within a single session, 350 GPU samples each. The garland costs 0.16–0.20 ms, about 5% of the runway frame at that load. The first version cost 0.25–0.49 ms with 51,000 triangles; the garland now has 32,000. The halos cost 0.03 ms or less.
+
+Whole shows peak at 33 draws in Paris, 34 in Shibuya and 37 in Riviera, the same as the base, with no programs compiled during play and no console or WebGL errors. Riviera peaks at 264,000 triangles, up from 231,000.
+
 ## Wave 7E
 
 Measured on DOMI Ubuntu with Chromium, Intel Graphics (ARL), Mesa and ANGLE Vulkan. Each column compares the base at `255bd9c` with this change. Each build used a single Chromium session for all six samples, high quality at 1280 × 720, local two-player bots and seed 721. Both runs used CPU cores 0–7, zero-copy, GPU rasterization and native GPU memory buffers. Both the HDR scene and final image use the full drawing buffer. See the [driver settings and reproduction commands](README.md#check).

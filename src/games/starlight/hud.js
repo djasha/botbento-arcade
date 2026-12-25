@@ -11,7 +11,7 @@ const G = {
 };
 const ARROW = ["rotate(-90 12 12)", "rotate(90 12 12)", "", "rotate(180 12 12)"];
 const cueIcon = (k) => k < 4 ? `<svg viewBox="0 0 24 24"><path transform="${ARROW[k]}" d="M12 3l8 9h-5v9H9v-9H4z"/></svg>` : k === 5 ? '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 107.700 10.200l-2.900-.8A5 5 0 1112 7v3l5-4.500L12 1z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M12 2l2.800 6.700 7.200.6-5.500 4.700 1.700 7L12 17.200 5.800 21l1.700-7L2 9.300l7.200-.6z"/></svg>';
-const icon = (k) => `<svg viewBox="0 0 24 24"><path d="${G[k]}"/></svg>`;
+export const icon = (k) => `<svg viewBox="0 0 24 24"><path d="${G[k]}"/></svg>`;
 const NAMES = ["Left", "Right", "Reach up", "Curtsy", "Signature", "Twirl", "Duo Finale"], GRADE = ["Missed", "Nice", "Great", "Perfect"];
 
 // The checklist counts exact requests. Partial-credit garments still score,

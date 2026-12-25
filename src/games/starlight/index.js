@@ -2,11 +2,13 @@
 import * as T from "three";
 import { getAssets, prepareStarlight } from "./assets.js";
 import { createAudio } from "./audio.js";
+import { createCollection } from "./collection.js";
 import { createHud } from "./hud.js";
+import { createLookbook } from "./lookbook.js";
 import { meta } from "./meta.js";
-import { CUE_POSE, Figure, POSES, createAsset, stride, tickCouture, tint } from "./models.js";
+import { BONE, CUE_POSE, Figure, HALO, POSES, createAsset, stride, tickCouture, tint } from "./models.js";
 import { FINALE_AT, SPOTS, STATIONS, botPolicy, createSimulation, spotlight } from "./sim.js";
-import { BASES, DYES, PIECES, THEMES } from "./wardrobe.js";
+import { BASES, DYES, PIECES, THEMES, showRating } from "./wardrobe.js";
 import { DECK, RUNWAY_Z, createWorld, piece } from "./world.js";
 
 export { meta, createAsset, createSimulation, botPolicy };
@@ -48,13 +50,29 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   const install = setDraw ?? stage?.setDraw;
   const world = createWorld({ scene, camera, renderer: install ? renderer : null, venue, assets, high });
   install?.(world.draw);
-  world.sparkles.mesh.visible = !reducedMotion;
+  world.sparkles.still = reducedMotion; world.sparkles.mesh.visible = !reducedMotion;
   const audible = () => typeof options.audible === "function" ? options.audible() : options.audible === true;
+  const host = renderer?.domElement?.closest?.("[data-mode]");
+  // Only the player's own page keeps a collection. Spectators, bot matches and headless
+  // rooms run the same show without one. It is read by the pictures, never by the simulation.
+  const live = host && typeof options.audible === "function" && options.mode !== "botvbot";
+  const collection = options.collection !== undefined ? options.collection : live ? createCollection(stages) : null;
+  const mySlots = coopMode === "local2p" ? [0, 1] : [localSlot];
+  let lookbook = null, adorned = collection?.worn() ?? 0;
+  const wearing = i => mySlots.includes(i) ? adorned : 0;
   const sim = createSimulation({
-    seed, difficulty: options.difficulty, coopMode, subMode: versus ? "versus" : "coop", finish,
+    seed, difficulty: options.difficulty, coopMode, subMode: versus ? "versus" : "coop",
+    finish(result) {
+      const playing = !host || host.dataset.mode === "play";
+      finish(result);
+      // The shell ignores a result it did not play, such as while it restores a run.
+      if (!collection || !playing || host?.dataset.mode === "play") return;
+      const award = collection.record(venue, showRating(S.players, versus, mySlots));
+      adorned = collection.worn(); lookbook?.update(award);
+    },
     sound: kind => { if (options.audible === undefined || audible()) sound(kind); },
   }), S = sim.state;
-  const host = renderer?.domElement?.closest?.("[data-mode]");
+  if (collection && host) lookbook = createLookbook(host, { collection, venue, stages: meta.coop.stages, change() { adorned = collection.worn(); if (host.dataset.mode !== "play") { render(0, host.dataset.mode); stage?.draw?.(); } } });
   const hud = createHud(renderer?.domElement, { names: people.map((p) => p.name), accents, coopMode, versus, localSlot, reducedMotion }), audio = createAudio(venue, audible, host);
   const view = who.map((id, i) => {
     const f = new Figure(id, { assets, high, stylist: { outfit: id === "ren" || id === "amara" ? "studio_b" : "studio_a", accent: accents[i] } }), hand = new T.Group(); f.group.add(hand); hand.position.set(0, 1.28, .62); world.root.add(f.group);
@@ -63,12 +81,12 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   const marks = floorMarks([accents[0], accents[0] === accents[1] ? "#19c6e6" : accents[1]]); world.root.add(marks);
   const dolls = muses.map((id, i) => { const f = new Figure(id, { assets, high }); world.root.add(f.group); return { f, look: {}, yaw: 0, spinAt: -Infinity, near: false, phase: i ? Math.PI : 0, x: 0, z: 0, hold: 0 }; });
   const tables = SPOTS.map((x) => { const g = new T.Group(); g.position.set(x, 1.22, .55); world.root.add(g); return { g, cache: {} }; }), air = [0, 1].map(() => { const g = new T.Group(); world.root.add(g); return { g, cache: {} }; });
-  let time = 0, shown = "", flash = 0, burstAt = -9, sewing = 0, cut = -1, disposed = false; const look = new T.Vector3(), eye = new T.Vector3(), aimEye = new T.Vector3(), aimLook = new T.Vector3(), P = new T.Vector3(), saved = { zoom: camera.zoom, fov: camera.fov, near: camera.near, far: camera.far }; let fov = 40, aimFov = 40; camera.near = .1; camera.far = 900;
+  let time = 0, flash = 0, burstAt = -9, sewing = 0, cut = -1, disposed = false; const look = new T.Vector3(), eye = new T.Vector3(), aimEye = new T.Vector3(), aimLook = new T.Vector3(), P = new T.Vector3(), saved = { zoom: camera.zoom, fov: camera.fov, near: camera.near, far: camera.far }; let fov = 40, aimFov = 40; camera.near = .1; camera.far = 900;
   const READY = [{ base: { k: "gown", q: 2, d: 0 }, back: null, head: "tiara", neck: "pearls", feet: "heels" }, { base: { k: "cyber", q: 2, d: 2 }, back: "wings", head: "tiara", neck: null, feet: "boots" }];
   if (venue === "riviera-terrace") READY[1] = { base: { k: "suit", q: 2, d: 4 }, back: "cape", head: "hat", neck: "shades", feet: "heels" }; if (venue === "grand-atelier") READY[1] = { base: { k: "mini", q: 2, d: 3 }, back: "wings", head: "tiara", neck: "pearls", feet: "boots" };
 
   const slots = [...tables, ...air], actors = [...view, ...dolls];
-  const info = { focus: [-1, -1], walkers: [{}, {}], reducedMotion, dye: null };
+  const info = { focus: [-1, -1], walkers: [{}, {}], reducedMotion, dye: null, stylists: view, bases: null, grab: null };
   let lastTick = 0, theme = null, coverAt = -Infinity, lastShot = -Infinity, orbit = 0;
   function carry(slot, group, item, size) {
     if (slot.item === item && slot.q === item?.q && slot.d === item?.d) return;
@@ -84,11 +102,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     tint(mesh.userData.material, item.k, item, item.d);
   }
   function dress(d, l, prestige) {
-    const prev = d.look;
+    const prev = d.look, worn = wearing(dolls.indexOf(d));
     if (prev.base === l.base && prev.head === l.head && prev.neck === l.neck &&
-        prev.back === l.back && prev.feet === l.feet && prev.prestige === prestige) return;
-    Object.assign(prev, l); prev.prestige = prestige;
-    d.f.dress(l, prestige);
+        prev.back === l.back && prev.feet === l.feet && prev.prestige === prestige && prev.worn === worn) return;
+    Object.assign(prev, l); prev.prestige = prestige; prev.worn = worn;
+    d.f.dress(l, prestige, worn);
   }
   const at = (d, y = 1.4) => P.copy(d.f.group.position).setY(d.f.group.position.y + y);
 
@@ -104,6 +122,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   function react(e) {
     const p = S.players[e.slot], d = dolls[e.model ?? e.slot];
     if (e.t === "dye") info.dye = DYES[e.d].hex;
+    if (e.t === "pick") info.grab = e.k;
     if (e.t === "dress") { showcase(e.model); world.sparkles.burst(at(d), S.looks[e.model].base?.d >= 0 ? DYES[S.looks[e.model].base.d].hex : "#ffe2a0", 46, 2.4, .9); }
     if (e.t === "stitch" && e.q) world.sparkles.burst(P.set(p.x, 1.2, p.z), e.q === 2 ? "#ffd76a" : "#ffffff", e.q === 2 ? 60 : 18, 2.4, .8); if (e.t === "dye") world.sparkles.burst(P.set(2.35, .9, 3.3), DYES[e.d].hex, 26, 1.8, .7); if (e.t === "dash") world.sparkles.burst(P.set(p.x, .3, p.z), accents[p.slot], 16, 1.2, .5, .1);
     if (e.t === "harmony") for (const q of dolls) world.sparkles.burst(at(q, 1.2), "#ffe08a", 110, 3.6, 1.4);
@@ -288,8 +307,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     time = ready ? time + (reducedMotion ? 0 : dt) : tick / 60 + orbit;
     tickCouture(hold ? (coverAt + SHUTTER) / 60 : time); flash = Math.max(0, flash - dt * 2.4);
     const show = ready || ended || cat || S.phase === "judging" || (S.phase === "change" && S.t >= 60);
-    if (ready && shown !== "ready") for (let i = 0; i < 2; i++) dress(dolls[i], READY[i], 1);
-    shown = ready ? "ready" : "live";
+    if (ready) for (let i = 0; i < 2; i++) dress(dolls[i], READY[i], 1);
     world.set(show);
     for (const v of view) v.f.group.visible = !show; marks.visible = !show;
     for (const q of slots) q.g.visible = !show;
@@ -299,6 +317,12 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
         if (hold) lastShot = coverAt;
       }
     } else studio(dt, alpha, mode === "play", tick);
+    for (let i = 0; i < 2; i++) {
+      const on = !!(wearing(i) & HALO), head = dolls[i].f.rig.bones[BONE.head];
+      if (on) head.updateWorldMatrix(true, false);
+      world.sparkles.crown(i, on, head);
+    }
+    world.sparkles.spin.value = reducedMotion ? 0 : time;
     frame(shotDt, ended ? "play" : mode, show, t);
     if (mode !== "play" || !audible()) audio.quiet();
     info.hype = ready ? .55 : show ? (S.players[0].hype + S.players[1].hype) / 200 : 0;
@@ -316,9 +340,9 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
       w.light = cat ? (i ? 1 : -1) * LANE + spotlight(t, i, S.round) * .5 : undefined;
       w.lit = S.players[i].spot;
     }
+    const th = THEMES[S.themes[S.round]]; info.bases = th.bases;
     world.update(time, dt, info);
-    info.dye = null;
-    const th = THEMES[S.themes[S.round]];
+    info.dye = info.grab = null;
     if (theme !== th) { world.sign.userData.write(th.name, th.line, th.dyes.map(d => DYES[d].hex)); theme = th; }
     if (ready && time - burstAt > 2.6 && !reducedMotion) {
       burstAt = time; world.sparkles.burst(at(dolls[(time / 2.6 | 0) % 2], 1.5), "#ffe08a", 40, 2.4, 1.2);
@@ -331,8 +355,8 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
     hud?.update(S, project, mode, t, age - SHUTTER);
   }
   function reset() {
-    stopOrbit(); sim.reset(); world.sparkles.reset(); audio.quiet(); hud?.reset();
-    coverAt = lastShot = -Infinity; orbit = time = lastTick = flash = sewing = 0; burstAt = -9; cut = -1; shown = "";
+    stopOrbit(); sim.reset(); world.reset(); audio.quiet(); hud?.reset();
+    coverAt = lastShot = -Infinity; orbit = time = lastTick = flash = sewing = 0; burstAt = -9; cut = -1;
     for (let i = 0; i < 2; i++) {
       const v = view[i], p = S.players[i], d = dolls[i];
       d.yaw = d.hold = d.z = 0; d.spinAt = -Infinity; d.near = false; d.startYaw = undefined;
@@ -364,6 +388,6 @@ export function createGame({ scene, camera, renderer, stage, setDraw, seed = 1, 
   return {
     reset, update, render, status: sim.status, inspect: () => S,
     botPolicy(slot = 0) { const p = S.players[slot], b = botPolicy(S, S.skill, slot); return { ...b, pressed: b.action && !p.a, altPressed: b.alt && !p.b }; },
-    dispose() { if (disposed) return; disposed = true; stopOrbit(); for (const q of actors) q.f.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
+    dispose() { if (disposed) return; disposed = true; stopOrbit(); for (const q of actors) q.f.dispose(); lookbook?.dispose(); hud?.dispose(); audio.dispose(); world.dispose(); camera.clearViewOffset(); Object.assign(camera, saved); camera.updateProjectionMatrix(); if (renderer?.getContext) { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } },
   };
 }

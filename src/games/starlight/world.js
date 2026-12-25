@@ -6,6 +6,7 @@ import { pipeline } from "./pipeline.js";
 import { copyTexture } from "../../art.js";
 import { APPLAUD, FILM, SEAT, couture, freeze, tint } from "./models.js";
 import { garment, generatedGuest } from "./generated.js";
+import { garland } from "./flowers.js";
 import { ROOM, SPOTS, STATIONS } from "./sim.js";
 import { DYES } from "./wardrobe.js";
 
@@ -33,7 +34,7 @@ const turned = (profile, n = 40) => new T.LatheGeometry(profile.map(([r, y]) => 
 /** Collects static parts per material and merges each pile into one draw call. */
 class Kit {
   constructor() { this.piles = new Map(); }
-  add(material, ...gs) { const pile = this.piles.get(material) ?? this.piles.set(material, []).get(material); for (let g of gs) { if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k)) g.deleteAttribute(k); pile.push(g); } return this; }
+  add(material, ...gs) { const pile = this.piles.get(material) ?? this.piles.set(material, []).get(material); for (let g of gs) { if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k) && !(k === "color" && material.vertexColors)) g.deleteAttribute(k); pile.push(g); } return this; }
   build(root, cast = true, show = null) {
     // Rails, light strips, seats and untextured trim use one vertex-colour batch.
     const solid = [];
@@ -41,10 +42,11 @@ class Kit {
       if (m.map || m.transparent || !m.color || m.userData.own) continue;
       this.piles.delete(m);
       const g = mergeGeometries(parts), count = g.attributes.position.count;
-      const colors = new Float32Array(count * 3), finish = new Float32Array(count * 3);
+      const colors = m.vertexColors ? g.attributes.color.array : new Float32Array(count * 3), finish = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
-        m.color.toArray(colors, i * 3);
-        finish[i * 3] = m.roughness ?? 1; finish[i * 3 + 1] = m.metalness ?? 0; finish[i * 3 + 2] = +!!m.userData.glow;
+        if (!m.vertexColors) m.color.toArray(colors, i * 3);
+        // A glow of `true` is a lamp; a fraction lets that much light through, as petals do.
+        finish[i * 3] = m.roughness ?? 1; finish[i * 3 + 1] = m.metalness ?? 0; finish[i * 3 + 2] = +(m.userData.glow ?? 0);
       }
       g.setAttribute("color", new T.BufferAttribute(colors, 3)); g.setAttribute("finish", new T.BufferAttribute(finish, 3));
       solid.push(g);
@@ -141,9 +143,9 @@ function studioFloor(venue, look, M, back) {
   if (venue !== "riviera-terrace") for (const x of [-5.77, 5.77]) under(x, back + .38, .72, .28, .1, .55);
   m.userData.own = true;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { feet: { value: feet }, ground: { value: new T.Color(look.rug[0]) }, motif: { value: new T.Color(look.rug[1]) }, line: { value: new T.Color(look.rug[2]) }, tubeA: { value: new T.Color(look.neon) }, tubeB: { value: new T.Color(look.accent) }, sunlight: { value: new T.Color(look.sun[0]) } });
+    Object.assign(s.uniforms, { feet: { value: feet }, ground: { value: new T.Color(look.rug[0]) }, motif: { value: new T.Color(look.rug[1]) }, line: { value: new T.Color(look.rug[2]) }, tubeA: { value: new T.Color(look.neon) }, tubeB: { value: new T.Color(look.accent) }, rails: { value: RACKS.map(s => new T.Vector2(s.x, s.z + .42)) }, sunlight: { value: new T.Color(look.sun[0]) } });
     s.vertexShader = "varying vec3 vAt;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt=position;");
-    s.fragmentShader = `varying vec3 vAt; uniform vec4 feet[${feet.length}]; uniform vec3 ground, motif, line, tubeA, tubeB, sunlight;
+    s.fragmentShader = `varying vec3 vAt; uniform vec4 feet[${feet.length}]; uniform vec3 ground, motif, line, tubeA, tubeB, sunlight; uniform vec2 rails[${RACKS.length}];
       ${NOISE}
       float slab(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
       float ink(float d, float w){ float a=fwidth(d)*.8; return 1.-smoothstep(w-a,w+a,abs(d)); }
@@ -188,6 +190,9 @@ function studioFloor(venue, look, M, back) {
         ${venue === "shibuya-prism" ? "" : `// Late sun through tall mullioned windows behind the camera.
         vec2 beam=mat2(.86,-.51,.51,.86)*vAt.xz; vec2 pane=vec2(mod(beam.x+.4,3.1)-1.55,mod(beam.y+3.2,7.4)-3.7); float light=(1.-smoothstep(-.10,.16,slab(pane,vec2(.92,2.7),.5)))*(.55+.45*smoothstep(.02,.12,abs(pane.x)))*(.6+.4*smoothstep(.02,.12,abs(mod(pane.y+.6,1.2)-.6)));
         outgoingLight*=1.+sunlight*light*.30;`}
+        // Warm pools under the picture lights.
+        float pool=0.; for(int i=0;i<${RACKS.length};i++){ vec2 d=(vAt.xz-rails[i])*vec2(1.,1.25); pool+=exp(-dot(d,d)*2.1); }
+        outgoingLight=outgoingLight*(1.+vec3(1.,.80,.52)*pool*.42)+vec3(1.,.70,.38)*pool*${venue === "shibuya-prism" ? ".10" : ".035"};
         outgoingLight*=dark*(1.-.22*smoothstep(4.5,8.5,length(vAt.xz*vec2(.75,1.))));
         #include <opaque_fragment>`);
   };
@@ -448,23 +453,44 @@ function confetti(count, size, area, colors, fall) {
     fragmentShader: "varying vec3 vC; varying vec2 vUv; varying float vG; uniform float uFall; void main(){ float r=length(vUv), soft=exp(-r*r*5.); float a=uFall>.2?.95:soft*vG; if(a<.02) discard; gl_FragColor=vec4(vC*(uFall>.2?.55+vG*1.5:1.9),a); }" });
   const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 4; return mesh;
 }
-/** Sparkle bursts. The CPU only writes a particle once, when it is born. */
+// Beads in one Aurora Prism Halo: a fine ring, and every fourth one a longer ray.
+const BEADS = 64;
+/** Sparkle bursts. The CPU only writes a particle once, when it is born. Two prism halos
+ *  live at the end of the same buffer and are only drawn while someone wears one. */
 export class Sparkles {
   constructor(count) {
-    const g = QUAD(); this.n = count; this.i = 0; this.a = new T.InstancedBufferAttribute(new Float32Array(count * 4).fill(-99), 4); this.v = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4); this.c = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3); this.seed = 7;
+    const g = QUAD(), all = count + BEADS * 2; this.n = count; this.i = 0; this.a = new T.InstancedBufferAttribute(new Float32Array(all * 4).fill(-99), 4); this.v = new T.InstancedBufferAttribute(new Float32Array(all * 4), 4); this.c = new T.InstancedBufferAttribute(new Float32Array(all * 3), 3); this.seed = 7;
+    this.still = false; this.halo = [new T.Matrix4(), new T.Matrix4()]; this.halos = [0, 0];
+    for (let i = 0; i < BEADS * 2; i++) { const k = i % BEADS; this.a.setXYZW(count + i, k / BEADS * TAU, k % 4 ? 0 : 1, 0, 0); this.v.setXYZW(count + i, 0, 0, 0, i < BEADS ? -1 : -2); }
     g.setAttribute("born", this.a); g.setAttribute("vel", this.v); g.setAttribute("tint", this.c); g.instanceCount = count;
-    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uTime: { value: 0 } },
-      vertexShader: "attribute vec4 born, vel; attribute vec3 tint; varying vec2 vUv; varying vec3 vC; uniform float uTime; void main(){ vUv=uv*2.-1.; float t=uTime-born.w, k=t/max(.01,vel.w); if(k>1.||k<0.){gl_Position=vec4(2.,2.,2.,1.);return;} float on=step(0.,t)*step(k,1.); vec3 p=born.xyz+vel.xyz*(1.-exp(-t*2.6))/2.6+vec3(0.,-1.1*t*t,0.); vec4 q=viewMatrix*modelMatrix*vec4(p,1.); float tw=.5+.5*sin(t*24.+born.x*30.); q.xy+=position.xy*.17*on*(1.-k)*(.45+tw); vC=tint*(1.+tw)*(1.-k*k); gl_Position=projectionMatrix*q; }",
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uTime: { value: 0 }, uSpin: { value: 0 }, halo: { value: this.halo }, worn: { value: this.halos } },
+      vertexShader: `attribute vec4 born, vel; attribute vec3 tint; varying vec2 vUv; varying vec3 vC; uniform float uTime, uSpin, worn[2]; uniform mat4 halo[2]; void main(){ vUv=uv*2.-1.;
+        if(vel.w<0.){
+          int who=vel.w<-1.5?1:0; if(worn[who]<.5){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float a=born.x+uSpin*.35, ray=born.y, r=.300+ray*.045; vec4 q=viewMatrix*halo[who]*vec4(cos(a)*r,sin(a)*r,0.,1.);
+          vec2 out2=normalize((viewMatrix*halo[who]*vec4(cos(a),sin(a),0.,0.)).xy+1e-5), side=vec2(out2.y,-out2.x);
+          q.xy+=(side*position.x+out2*position.y)*mix(.075,.13+.03*sin(uSpin*2.+born.x*3.),ray);
+          vC=(.52+.48*cos(vec3(0.,2.1,4.2)+born.x+uSpin*.8))*mix(.85,1.25,ray); gl_Position=projectionMatrix*q; return;
+        }
+        float t=uTime-born.w, k=t/max(.01,vel.w); if(k>1.||k<0.){gl_Position=vec4(2.,2.,2.,1.);return;} float on=step(0.,t)*step(k,1.); vec3 p=born.xyz+vel.xyz*(1.-exp(-t*2.6))/2.6+vec3(0.,-1.1*t*t,0.); vec4 q=viewMatrix*modelMatrix*vec4(p,1.); float tw=.5+.5*sin(t*24.+born.x*30.); q.xy+=position.xy*.17*on*(1.-k)*(.45+tw); vC=tint*(1.+tw)*(1.-k*k); gl_Position=projectionMatrix*q; }`,
       fragmentShader: "varying vec2 vUv; varying vec3 vC; void main(){ float r=length(vUv); float s=exp(-r*r*9.)+.5*exp(-abs(vUv.x)*20.-abs(vUv.y)*3.2)+.5*exp(-abs(vUv.y)*20.-abs(vUv.x)*3.2); gl_FragColor=vec4(vC*s,1.); }" });
-    this.mesh = new T.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.time = m.uniforms.uTime; this.color = new T.Color();
+    this.mesh = new T.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.time = m.uniforms.uTime; this.spin = m.uniforms.uSpin; this.color = new T.Color();
   }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
   reset() {
-    this.a.array.fill(-99); this.a.needsUpdate = true;
+    this.a.array.fill(-99, 0, this.n * 4); this.a.needsUpdate = true;
     this.i = 0; this.time.value = 0;
   }
+  /** Hangs doll `i`'s halo behind a head, or puts it away. */
+  crown(i, on, head) {
+    this.halos[i] = on ? 1 : 0;
+    if (on) this.halo[i].copy(head.matrixWorld).multiply(BEHIND);
+    const any = this.halos[0] + this.halos[1] > 0;
+    this.mesh.geometry.instanceCount = this.n + (any ? BEADS * 2 : 0);
+    this.mesh.visible = any || !this.still;
+  }
   ring(x, z, time) {
-    if (!this.mesh.visible) return;
+    if (this.still) return;
     // Interleave two trails so the whole hem lights up before the sparks rise.
     for (let j = 0; j < 72; j++) {
       const i = this.i++ % this.n, a = j * TAU / 72, r = j % 2 ? .88 : .95;
@@ -476,7 +502,7 @@ export class Sparkles {
     this.a.needsUpdate = this.v.needsUpdate = this.c.needsUpdate = true;
   }
   burst(p, color, n = 40, speed = 2.6, life = .95, flat = .5) {
-    if (!this.mesh.visible) return;
+    if (this.still) return;
     this.color.set(color);
     for (let k = 0; k < n; k++) { const i = this.i++ % this.n, a = this.rnd() * TAU, up = this.rnd() * 1.4 - flat, s = speed * (.35 + this.rnd()); this.a.setXYZW(i, p.x + (this.rnd() - .5) * .25, p.y + (this.rnd() - .5) * .3, p.z + (this.rnd() - .5) * .25, this.time.value); this.v.setXYZW(i, Math.cos(a) * s, up * s, Math.sin(a) * s, life * (.6 + this.rnd() * .7)); const w = this.rnd() * .6; this.c.setXYZ(i, mix(this.color.r, 1, w), mix(this.color.g, 1, w), mix(this.color.b, 1, w)); }
     this.a.needsUpdate = this.v.needsUpdate = this.c.needsUpdate = true;
@@ -484,6 +510,8 @@ export class Sparkles {
 }
 
 const V1 = new T.Vector3();
+// Where a halo hangs from the head bone: a little above its centre and behind the hair.
+const BEHIND = new T.Matrix4().makeTranslation(0, .13, -.17);
 
 function skyDome(top, mid, low, sun) {
   // Bilinear noise for the sunset clouds. Keep the three moving octaves
@@ -557,6 +585,76 @@ function displayCase(displays) {
   return mesh;
 }
 
+const RACKS = STATIONS.filter(s => s.type === "rack");
+/** A picture light over every garment rail. The lamps, their soft cones and the pools in
+ *  studioFloor() are baked with the room, so they cost nothing per frame. */
+function pictureLights(kit, M) {
+  const beam = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), lamp = M.glow("#ffdca6", 2.4);
+  for (const s of RACKS) {
+    kit.add(M.gold, box(.62, .05, .09, s.x, 2.10, s.z + .30), rod(.014, .32, 0, 0, 0, 8).rotateX(Math.PI / 2).translate(s.x, 2.04, s.z + .15)); kit.add(lamp, box(.56, .014, .05, s.x, 2.07, s.z + .30));
+    const cone = new T.CylinderGeometry(.16, .74, 2.02, 40, 6, true).translate(s.x, 1.04, s.z + .22), at = cone.attributes.position, tint = [];
+    for (let i = 0; i < at.count; i++) { const k = (at.getY(i) / 2.06) ** 1.6 * .10; tint.push(k, k * .74, k * .42); }
+    cone.setAttribute("color", new T.Float32BufferAttribute(tint, 3)); kit.add(beam, cone);
+  }
+}
+/** The light that finds a garment as a stylist walks up: a crisp line around its silhouette, a
+ *  soft halo outside that and a ring on the floor. All four rails share one draw, which is
+ *  skipped while nobody is near. Brighter-of blending keeps overlapping cloth from stacking up. */
+function rackGlow(racks) {
+  const parts = [], ranges = []; let start = 0;
+  racks.forEach((form, i) => {
+    form.updateMatrixWorld(true);
+    const mesh = form.children[0], cut = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), z = RACKS[i].z + .12;
+    const ring = new T.RingGeometry(.50, .92, 56, 4).rotateX(-Math.PI / 2).translate(RACKS[i].x, .022, z), own = [];
+    for (const [g, kind] of [[cut, 0], [cut.clone(), 1], [ring, 2]]) {
+      for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal") g.deleteAttribute(k);
+      const n = g.attributes.position.count, tag = new Float32Array(n * 3);
+      for (let j = 0; j < n; j++) { tag[j * 3] = i; tag[j * 3 + 1] = kind; if (kind === 2) tag[j * 3 + 2] = Math.hypot(g.attributes.position.getX(j) - RACKS[i].x, g.attributes.position.getZ(j) - z); }
+      g.setAttribute("tag", new T.BufferAttribute(tag, 3)); if (!g.index) g.setIndex(Array.from({ length: n }, (_, j) => j)); own.push(g);
+    }
+    const g = mergeGeometries(own); parts.push(g); ranges.push([start, start += g.index.count]);
+  });
+  const levels = racks.map(() => new T.Vector4()), m = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, side: T.DoubleSide, fog: false, uniforms: { levels: { value: levels } },
+    blending: T.CustomBlending, blendEquation: T.MaxEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor,
+    vertexShader: `attribute vec3 tag; uniform vec4 levels[${racks.length}]; varying vec3 lit; varying float across;
+      void main(){
+        vec4 level=levels[int(tag.x+.5)], v=modelViewMatrix*vec4(position,1.); across=tag.z;
+        lit=level.rgb*level.w*(tag.y<.5?1.:tag.y<1.5?.34:.62);
+        gl_Position=projectionMatrix*v;
+        if(tag.y<1.5){
+          // Grow outwards on screen by a fixed width, but sit just behind the cloth so only the outline shows.
+          vec2 n=normalize(normalMatrix*normal).xy; n/=max(length(n),.35);
+          gl_Position.xy+=n*vec2(projectionMatrix[0][0]/projectionMatrix[1][1],1.)*(tag.y<.5?.0065:.0165)*gl_Position.w;
+          vec4 back=projectionMatrix*vec4(v.xy,v.z-(tag.y<.5?.10:.16),1.); gl_Position.z=back.z/back.w*gl_Position.w;
+        }
+      }`,
+    fragmentShader: `varying vec3 lit; varying float across;
+      void main(){ float ring=across>0.?exp(-pow((across-.64)/.035,2.))+.5*(1.-smoothstep(.60,.92,across))*smoothstep(.52,.64,across):1.; gl_FragColor=vec4(lit*ring,1.); }`,
+  });
+  const mesh = new T.Mesh(mergeGeometries(parts), m); mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.visible = false; mesh.name = "Rack glow"; parts.forEach(g => g.dispose());
+  const near = racks.map(() => 0), flare = racks.map(() => 0), gold = new T.Color(2.6, 1.55, .50), ivory = new T.Color(1.15, 1.02, .98);
+  /** Eases each rail towards how close its nearest stylist is. */
+  mesh.userData.update = (dt, { focus, stylists, bases, grab, reducedMotion }, t) => {
+    let first = -1, last = -1;
+    for (let i = 0; i < racks.length; i++) {
+      const s = RACKS[i]; let to = 0;
+      for (let k = 0; k < 2; k++) {
+        const p = stylists?.[k]; if (focus[k] === s.id) to = 1;
+        else if (p) to = Math.max(to, .42 * (1 - T.MathUtils.smoothstep(Math.hypot(p.x - s.sx, p.z - s.sz), .9, 2.6)));
+      }
+      near[i] += (to - near[i]) * Math.min(1, dt * (to > near[i] ? 16 : 7)); flare[i] = grab === s.k ? 1 : Math.max(0, flare[i] - dt * 3.2);
+      const power = near[i] * (reducedMotion ? 1 : 1 + .10 * Math.sin(t * 5)) + flare[i] * .9;
+      const c = !bases || bases.includes(s.k) ? gold : ivory; levels[i].set(c.r, c.g, c.b, power);
+      if (power > .015) { if (first < 0) first = i; last = i; }
+    }
+    mesh.visible = first >= 0;
+    if (mesh.visible) mesh.geometry.setDrawRange(ranges[first][0], ranges[last][1] - ranges[first][0]);
+  };
+  mesh.userData.reset = () => { near.fill(0); flare.fill(0); mesh.visible = false; };
+  return mesh;
+}
+
 function buildAtelier(venue, look, M, assets, high) {
   const root = new T.Group(), kit = new Kit(), X = ROOM.x + .75, Z = ROOM.z + .55, live = { displays: [], racks: [], turn: [], bulbs: [] };
   const floorGeo = box(X * 2 + 6, .2, Z * 2 + 6, 0, -.1, 1);
@@ -582,6 +680,7 @@ function buildAtelier(venue, look, M, assets, high) {
   }
   // Marquee over the back wall.
   const sign = marquee(4.7, 1.15, look); sign.position.set(0, venue === "riviera-terrace" ? 3.8 : 3.62, back + .42); root.add(sign); live.sign = sign; const sw = 2.5, sh = .72, sy = sign.position.y, rim = []; for (let i = 0; i <= 18; i++) { const x = mix(-sw, sw, i / 18); rim.push([x, sy + sh, back + .44], [x, sy - sh, back + .44]); } for (let i = 1; i < 5; i++) for (const k of [-1, 1]) rim.push([k * sw, mix(sy - sh, sy + sh, i / 5), back + .44]); kit.add(M.gold, box(sw * 2 + .24, sh * 2 + .22, .1, 0, sy, back + .34)); const lights = new T.Mesh(bulbs(rim, .055), M.bulb.clone()); root.add(lights); live.bulbs.push(lights);
+  pictureLights(kit, M);
   // Garment rails: a brass frame, a row of toiles and one full silhouette in front.
   for (const s of STATIONS) {
     if (s.type === "rack") {
@@ -612,7 +711,8 @@ function buildAtelier(venue, look, M, assets, high) {
   live.motes = confetti(high ? 130 : 50, .085, [13, 3.6, 8.6], ["#ffd98f", "#fff1cf", "#ffc46a"], .05); live.motes.position.set(0, .1, .2); root.add(live.motes);
   kit.build(root); instanceProps(root);
   live.samples = displayCase(live.displays);
-  root.add(live.samples);
+  live.glow = rackGlow(live.racks);
+  root.add(live.samples, live.glow);
   return { root, live };
 }
 const chandelier = (M) => { const g = new T.Group(), pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pts.push([Math.cos(a) * .6, .35, Math.sin(a) * .6]); } g.add(new T.Mesh(new T.TorusGeometry(.6, .03, 8, 48).rotateX(Math.PI / 2).translate(0, .3, 0), M.gold), new T.Mesh(rod(.02, 1.4, 0, .9, 0), M.gold), new T.Mesh(bulbs(pts, .06), M.bulb)); return g; };
@@ -764,7 +864,10 @@ function buildRunway(venue, look, M, assets, high) {
     kit.add(M.dark, box(20, 9, .4, 0, 4.5, pz - 1.2));
   } else {
     for (const k of [-1, 1]) for (let i = 0; i < 26; i++) kit.add(M.white, place(turned([[.07, 0], [.10, .06], [.05, .18], [.09, .42], [.04, .6], [.08, .7]], 6), k * 7.2, .12, BACK - .5 + i * .62)); for (const k of [-1, 1]) kit.add(M.marble, box(.36, .12, 17, k * 7.2, .88, mid), box(.36, .12, 17, k * 7.2, .06, mid)); kit.add(wall, place(arch(6.3, 2.6, .55, .7), 0, 0, pz), doorway(8.4, 6.9, 6.3, 2.6, .4).translate(0, 0, pz)); kit.add(M.marble, box(8.9, .22, .9, 0, 6.95, pz - .2)); kit.add(M.marble, place(arch(6.2, 2.6, .1, .82), 0, 0, pz)); for (const k of [-1, 1]) kit.add(wall, place(arch(1.9, 2.5, .4, .6), k * 5.3, 0, pz)), kit.add(M.marble, box(.5, .14, .8, k * 6.7, 2.6, pz));
-    const petal = new T.MeshStandardMaterial({ color: "#f0408c", roughness: .8 }); const blooms = []; for (let i = 0; i < (high ? 174 : 110); i++) { const a = i / (high ? 174 : 110) * Math.PI, r = 3.55 + (i * 7 % 10) * .045, side = i % 3; const x = side ? Math.cos(a) * r : (i % 2 ? 1 : -1) * (3.5 + (i % 5) * .08), y = side ? 2.65 + Math.sin(a) * r : .3 + (i * 11 % 23) * .11; blooms.push(place(new T.OctahedronGeometry(.12 + (i * 3 % 4) * .029), x, y, pz + .4 + (i * 5 % 7) * .05, i)); } kit.add(petal, ...blooms);
+    // Roses and bougainvillea are painted per vertex and join the trim batch, so the garland costs no draw.
+    const flowers = garland({ high, z: pz + .40 }), petal = new T.MeshStandardMaterial({ vertexColors: true, roughness: .82 }), leaf = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5 });
+    petal.userData.glow = .26; leaf.userData.glow = .16;
+    kit.add(petal, flowers.petals); kit.add(leaf, flowers.leaves); kit.add(M.glow("#ffc56e", 2.1), bulbs(flowers.lights, .019));
     const strings = []; for (let s = 0; s < 8; s++) for (let i = 0; i <= 20; i++) { const t = i / 20, z = BACK + s * 2.2; strings.push([mix(-7.2, 7.2, t), 6.1 - Math.sin(t * Math.PI) * .8 + Math.sin(s) * .1, z]); } kit.add(M.bulb, mergeGeometries(strings.map(([x,y,z]) => place(new T.OctahedronGeometry(.067), x,y,z)))); for (const k of [-1, 1]) for (let s = 0; s < 8; s += 1) kit.add(M.white, rod(.05, 6.2, k * 7.2, 3.1, BACK + s * 2.2, 8)); for (const k of [-1, 1]) for (let i = 0; i < 3; i++) { const o = prop(assets, i % 2 ? "planter" : "olive", i % 2 ? .6 : 2.3); o.position.set(k * 6.5, 0, BACK + 2.4 + i * 5.2); root.add(o); }
     const sail = new T.Shape();
     sail.moveTo(0, 0); sail.quadraticCurveTo(2.2, 3, 0, 8); sail.closePath();
@@ -834,10 +937,7 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
         p.rotation.y = clock * .6 + i; p.position.y = 1.34 + Math.sin(clock * 1.6 + i * 1.3) * .03;
         p.scale.setScalar(mix(p.scale.x, on ? 1.18 : 1, Math.min(1, dt * 10)));
       }
-      if (!draw) for (const p of A.racks) {
-        const on = info.focus.includes(p.userData.id);
-        p.rotation.y = mix(p.rotation.y, on ? Math.sin(clock * 2) * .35 : 0, .1);
-      }
+      A.glow.userData.update(dt, info, clock);
       if (info.dye) dyeTo.set(info.dye);
       for (const m of A.dye) {
         m.uniforms.uTime.value = clock;
@@ -896,6 +996,6 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
     if (draw?.u) { draw.u.uFlash.value = info.flash ? info.flash * .10 : 0; draw.u.uFade.value = info.fade ?? 0; }
   }
   // Hand each prop its station number so it can answer when someone comes close.
-  let d = 0, r = 0; for (const s of STATIONS) { if (s.type === "display") atelier.live.displays[d++].userData.id = s.id; if (s.type === "rack") atelier.live.racks[r++].userData.id = s.id; }
-  return { root, look, set, update, draw, sparkles, sign: atelier.live.sign, dispose() { sun.shadow.dispose(); } };
+  let d = 0; for (const s of STATIONS) if (s.type === "display") atelier.live.displays[d++].userData.id = s.id;
+  return { root, look, set, update, draw, sparkles, sign: atelier.live.sign, reset() { sparkles.reset(); atelier.live.glow.userData.reset(); }, dispose() { sun.shadow.dispose(); } };
 }

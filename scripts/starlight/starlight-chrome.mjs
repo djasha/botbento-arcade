@@ -2,7 +2,7 @@
 // Browser check for Starlight Runway. Starts its own Vite server, drives the real stage
 // and game through a whole round, saves pictures and fails on any console or WebGL error.
 //   node scripts/starlight/starlight-chrome.mjs [--out folder] [--venue id] [--quality low] [--size 1600x900]
-//        [--baseline] [--fixed] [--uncapped] [--audio] [--check-budget]
+//        [--baseline] [--fixed] [--uncapped] [--audio] [--check-budget] [--stars 25] (wear those signatures)
 //        [--mode solo|local2p|online2p] [--versus] [--slot 1] [--only ready,atelier,...] [--no-fps]
 // Set PLAYWRIGHT_PATH when playwright is installed elsewhere, and CHROME_ARGS for extra GPU flags.
 import { execFileSync } from "node:child_process";
@@ -48,7 +48,8 @@ for (const venue of venues) {
     if (o.audio) window.AudioContext = class extends window.AudioContext {
       constructor() { super(); context = this; }
     };
-    const g = game.createGame({ ...stage, stage, seed: 721, reducedMotion: o.reduced, options: { audible: () => enabled, difficulty: "standard", coopMode: o.mode, subMode: o.versus ? "versus" : "coop", localSlot: o.slot, stageId: o.venue, character: "celine", partner: "ren" }, finish: (r) => { end = r; } }); stage.draw(); const t2 = performance.now(), gl = stage.renderer.getContext();
+    let collection; if (o.stars) { collection = (await import("/src/games/starlight/collection.js")).createCollection([], null); for (let n = o.stars; n > 0; n -= 5) collection.record("", Math.min(5, n)); }
+    const g = game.createGame({ ...stage, stage, seed: 721, reducedMotion: o.reduced, options: { ...(collection && { collection }), audible: () => enabled, difficulty: "standard", coopMode: o.mode, subMode: o.versus ? "versus" : "coop", localSlot: o.slot, stageId: o.venue, character: "celine", partner: "ren" }, finish: (r) => { end = r; } }); stage.draw(); const t2 = performance.now(), gl = stage.renderer.getContext();
     // Count the complete frame, including mirrors, shadow maps and post passes.
     const draw = stage.draw, info = stage.renderer.info;
     info.autoReset = false;
@@ -123,7 +124,7 @@ for (const venue of venues) {
         })();
       }),
     };
-  }, { venue, quality, fixed: report.fixed, reduced: has("reduced-motion"), audio: has("audio"), mode: arg("mode", "local2p"), versus: has("versus"), slot: +arg("slot", 0) });
+  }, { venue, quality, fixed: report.fixed, reduced: has("reduced-motion"), audio: has("audio"), mode: arg("mode", "local2p"), versus: has("versus"), slot: +arg("slot", 0), stars: +arg("stars", 0) });
   const r = report.venues[venue] = { load: await page.evaluate(() => qa.load) }; report.gpu ??= await page.evaluate(() => qa.gpu);
   if (has("audio")) {
     await page.evaluate(() => qa.arm());
@@ -141,7 +142,7 @@ for (const venue of venues) {
   r.totals = await page.evaluate(() => qa.totals());
   if (!only && !r.end) errors.push(venue + " failed to finish");
   if (has("check-budget")) {
-    if (r.totals.peakCalls > 38) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
+    if (r.totals.peakCalls > 37) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
     if (r.totals.newPrograms > 0) errors.push(venue + " compiled " + r.totals.newPrograms + " programs during play");
   }
   await page.evaluate(() => qa.dispose());

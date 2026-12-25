@@ -5,10 +5,13 @@ import { pathToFileURL } from "node:url";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { inspectGlb } from "../../../scripts/pack.mjs";
+import { createCoopLockstep } from "../../coop-net.js";
+import { COLLECTION_KEY, createCollection, readCollection } from "./collection.js";
+import { garland } from "./flowers.js";
 import { matches } from "./hud.js";
 import { createAsset, createGame, meta, prepare } from "./index.js";
 import { CUE, FINALE_AT, LENGTH, ROUNDS, SHOW_TICKS, STATIONS, botPolicy, createSimulation, spotlight } from "./sim.js";
-import { ACCESSORIES, BASES, DYES, PIECES, SLOTS, THEMES, duoHarmony, emptyLook, scoreLook, starsFor } from "./wardrobe.js";
+import { ACCESSORIES, BASES, DYES, PIECES, SIGNATURES, SLOTS, THEMES, duoHarmony, emptyLook, scoreLook, showRating, starsFor } from "./wardrobe.js";
 
 const DT = 1 / 60, IDLE = { x: 0, y: 0 }, STAGES = meta.coop.stages.map((s) => s.id);
 const pad = (b, p) => ({ ...b, pressed: !!b.action && !p.a, altPressed: !!b.alt && !p.b });
@@ -411,4 +414,110 @@ test("Arcade mute, pause, resume and disposal gate the score and all effect buse
   a.dispose(); a.dispose(); enabled = true;
   win.dispatchEvent(new Event("keydown")); a.tick(s, 0);
   assert.equal(ctx.state, "closed"); assert.equal(closes, 1);
+});
+
+// ---- the collection -------------------------------------------------------------------
+/** localStorage in miniature. `fail` makes every call throw, as a blocked or full store does. */
+const shelf = (text) => ({ text, fail: false, writes: 0, getItem(k) { assert.equal(k, COLLECTION_KEY); if (this.fail) throw new Error("blocked"); return this.text ?? null; }, setItem(k, v) { assert.equal(k, COLLECTION_KEY); if (this.fail) throw new Error("full"); this.writes++; this.text = v; } });
+/** A collection with this many stars. */
+const earned = (stars, storage = null) => { const c = createCollection(STAGES, storage); for (let n = stars; n > 0; n -= 5) c.record(STAGES[0], Math.min(5, n)); return c; };
+
+test("the collection saves shows, best venue ratings and star unlocks across sessions", () => {
+  assert.equal(COLLECTION_KEY, "botbento.arcade.starlight.collection.v1");
+  const storage = shelf(), first = createCollection(STAGES, storage);
+  assert.deepEqual(first.data, { v: 1, shows: 0, stars: 0, best: { "grand-atelier": 0, "shibuya-prism": 0, "riviera-terrace": 0 }, off: [] }); assert.equal(first.worn(), 0); assert.equal(storage.writes, 0, "looking changes nothing");
+  assert.deepEqual(first.record("riviera-terrace", 4), { venue: "riviera-terrace", stars: 4, best: true, unlocked: ["sheen"] });
+  assert.deepEqual(first.record("riviera-terrace", 2), { venue: "riviera-terrace", stars: 2, best: false, unlocked: [] });
+  const next = createCollection(STAGES, storage); // Another day.
+  assert.deepEqual(next.data, { v: 1, shows: 2, stars: 6, best: { "grand-atelier": 0, "shibuya-prism": 0, "riviera-terrace": 4 }, off: [] }); assert.ok(next.saved);
+  assert.deepEqual(next.record("grand-atelier", 5).unlocked, ["tiara"]); assert.deepEqual(next.record("shibuya-prism", 5).unlocked, ["cape"]); next.record("shibuya-prism", 5); assert.deepEqual(next.record("shibuya-prism", 5).unlocked, ["halo"]);
+  assert.equal(next.worn(), 0b1111, "unlocks are worn straight away"); assert.equal(first.record("grand-atelier", 1).unlocked.length, 0, "an older tab adds to the newer total"); assert.equal(JSON.parse(storage.text).shows, 7);
+  assert.equal(next.toggle("cape"), false); assert.equal(createCollection(STAGES, storage).worn(), 0b1011); assert.equal(next.toggle("cape"), true); assert.equal(next.worn(), 0b1111);
+  assert.ok(SIGNATURES.every((s, i) => !i || s.stars > SIGNATURES[i - 1].stars)); assert.equal(earned(2).toggle("sheen"), false, "a locked piece stays off"); assert.equal(earned(2).worn(), 0);
+});
+
+test("missing, blocked, full and damaged storage never stops a show", () => {
+  for (const text of ["", "{", "null", "7", "[]", '{"shows":"x","stars":-4,"best":3,"off":{}}']) assert.deepEqual(createCollection(STAGES, shelf(text)).data, readCollection(null, STAGES), text);
+  assert.deepEqual(readCollection({ shows: 2.9, stars: 1e9, best: { "grand-atelier": 99, "shibuya-prism": NaN, moon: 5 }, off: ["cape", "cape", "crown"] }, STAGES), { v: 1, shows: 2, stars: 10, best: { "grand-atelier": 5, "shibuya-prism": 0, "riviera-terrace": 0 }, off: ["cape"] });
+  const none = createCollection(STAGES); assert.equal(none.saved, false, "Node has no device storage"); none.record(STAGES[1], 5); assert.equal(none.data.stars, 5);
+  const blocked = shelf(); blocked.fail = true; const c = createCollection(STAGES, blocked); c.record(STAGES[0], 5); c.record(STAGES[0], 5); assert.equal(c.data.stars, 10, "a blocked store still counts this session"); assert.equal(c.saved, false);
+  blocked.fail = false; c.record(STAGES[0], 5); assert.equal(JSON.parse(blocked.text).stars, 15, "and catches up once it opens"); assert.ok(c.saved);
+});
+
+test("a show is rated from the cards its players earned", () => {
+  const cards = (a, b) => [{ stars: a }, { stars: b }];
+  assert.equal(showRating(cards(45, 45), false, [0]), 5); assert.equal(showRating(cards(9, 9), false, [0]), 1); assert.equal(showRating(cards(45, 27), false, [0]), 4, "sharing averages both looks");
+  assert.equal(showRating(cards(45, 9), true, [1]), 1, "a rival's cards are not yours"); assert.equal(showRating(cards(18, 36), true, [0, 1]), 4, "one screen keeps its better rival"); assert.equal(showRating(cards(0, 0), false, [0]), 1);
+});
+
+/** Wanders and poses but never dresses a model, so no curtain rises early and the show runs its full length. */
+const roam = (tick, slot) => ({ x: Math.sin(tick / (31 + slot * 9)), y: Math.cos(tick / (47 - slot * 5)), action: false, alt: tick % (50 + slot * 7) < 6, pressed: false, altPressed: tick % (50 + slot * 7) === 0 });
+
+for (const subMode of ["coop", "versus"]) for (const full of [false, true]) test(`two online players with different collections stay in lockstep: ${subMode}, ${full ? "all 14,220 ticks" : "dressing and posing"}`, () => {
+  assert.equal(SHOW_TICKS, 14220);
+  {
+    const boxes = [earned(25), createCollection(STAGES, null)], results = [], pending = [[], []], scenes = [new T.Scene(), new T.Scene()];
+    const plain = createSimulation({ seed: 721, coopMode: "online2p", subMode, finish: (r) => { results[2] = r; } });
+    const games = [0, 1].map((localSlot) => createGame({ scene: scenes[localSlot], camera: new T.PerspectiveCamera(50, 1.6), seed: 721, options: { coopMode: "online2p", localSlot, subMode, stageId: STAGES[2], collection: boxes[localSlot] }, finish: (r) => { assert.ok(!results[localSlot]); results[localSlot] = structuredClone(r); } }));
+    const peers = games.map((_, localSlot) => createCoopLockstep({ localSlot, send: (m) => pending[1 - localSlot].push(m) })); let same = 0;
+    for (let frame = 0; frame <= SHOW_TICKS + 20 && !(results[0] && results[1]); frame++) {
+      peers.forEach((peer, i) => peer.pushLocal(full ? roam(frame, i) : games[i].botPolicy(i)));
+      peers.forEach((peer, i) => {
+        if (frame % (3 + i) === 0) for (const m of pending[i].splice(0)) assert.ok(peer.receiveRemote(m.tick, m.frames));
+        while (!games[i].inspect().ended && peer.tickDue) { const pair = peer.takeTick(); if (!pair) break; games[i].update(DT, pair.p1, pair.p2); if (!i) plain.update(DT, pair.p1, pair.p2); }
+        // The peers draw at different rates, and one toggles a signature mid-show.
+        if (frame % (i ? 97 : 41) === 0) games[i].render(DT, "play", .5);
+      });
+      if (frame === 7000) boxes[0].toggle("cape");
+      const [a, b] = games.map((g) => g.inspect()); if (a.tick === b.tick && frame % 30 === 0) { assert.deepEqual(a, b); same++; }
+    }
+    assert.ok(same > 50, `${same} checkpoints`); assert.equal(games[0].inspect().tick, games[1].inspect().tick); if (full) assert.equal(games[0].inspect().tick, SHOW_TICKS);
+    assert.deepEqual(games[0].inspect(), games[1].inspect()); assert.deepEqual(games[0].inspect(), plain.state, "a collection leaves no trace in the simulation"); assert.deepEqual(results[0], results[1]); assert.deepEqual(results[0], results[2]);
+    const [rich, fresh] = boxes.map((c) => c.data); assert.equal(rich.shows, 6); assert.equal(fresh.shows, 1); assert.equal(fresh.best[STAGES[2]], showRating(games[1].inspect().players, subMode === "versus", [1])); games.forEach((g) => g.dispose());
+  }
+});
+
+test("a finished show is counted once, however long its results stay open", () => {
+  const collection = createCollection(STAGES, null); let end = 0;
+  const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), options: { coopMode: "local2p", collection }, finish: () => end++ });
+  while (!end) game.update(DT, IDLE, IDLE); assert.equal(game.inspect().tick, SHOW_TICKS); for (let i = 0; i < 90; i++) { game.update(DT, IDLE, IDLE); game.render(DT, "ended"); }
+  assert.equal(end, 1); assert.equal(collection.data.shows, 1); assert.equal(collection.data.stars, 1); game.reset(); assert.equal(collection.data.shows, 1); game.dispose();
+});
+
+test("signatures restyle only their owner's look, reuse its materials and come off cleanly", () => {
+  const dressed = (stars, options) => {
+    const scene = new T.Scene(), game = createGame({ scene, camera: new T.PerspectiveCamera(50, 1.6), options: { stageId: STAGES[2], coopMode: "local2p", collection: stars === null ? null : earned(stars), ...options } }), s = game.inspect();
+    while (s.phase !== "atelier") game.update(DT, IDLE, IDLE); for (const l of s.looks) Object.assign(l, { base: { k: "gown", q: 2, d: 0 }, back: "cape", head: "tiara", neck: "pearls", feet: "heels" }); game.render(DT, "play");
+    const sparks = scene.getObjectsByProperty("isMesh", true).find((m) => m.geometry.attributes.born);
+    return { scene, game, sparks, looks: scene.getObjectsByProperty("name", "muse").map((m) => ["gown", "tiara", "cape"].map((k) => { const { material } = m.getObjectByName(k), u = material.userData.u; return [u.uDye.value.getHexString(), u.uTrim.value.getHexString(), u.uSparkle.value, u.uGlow.value, u.uFinish.value.toArray(), material.opacity]; })) };
+  };
+  const plain = dressed(null), none = dressed(2), all = dressed(25), online = dressed(25, { coopMode: "online2p", localSlot: 1 }), still = dressed(25, { reducedMotion: true });
+  assert.deepEqual(none.looks, plain.looks); assert.equal(none.sparks.geometry.instanceCount, 900); assert.equal(all.sparks.geometry.instanceCount, 1028);
+  for (let i = 0; i < 2; i++) for (let k = 0; k < 3; k++) assert.notDeepEqual(all.looks[i][k], plain.looks[i][k]);
+  assert.deepEqual(online.looks[0], plain.looks[0], "a partner keeps the plain look"); assert.deepEqual(online.looks[1], all.looks[1]); assert.deepEqual(online.sparks.material.uniforms.worn.value, [0, 1]);
+  assert.equal(still.sparks.visible, true, "reduced motion keeps the halo"); assert.equal(still.sparks.material.uniforms.uSpin.value, 0);
+  const meshes = (scene) => scene.getObjectsByProperty("isMesh", true).length; assert.equal(meshes(all.scene), meshes(plain.scene), "no signature adds a mesh"); for (const { game } of [plain, none, all, online, still]) game.dispose();
+});
+
+test("the Riviera garland is smooth, repeatable and part of the existing trim draw", () => {
+  for (const high of [true, false]) {
+    const g = garland({ high }), again = garland({ high }); assert.deepEqual(g.petals.attributes.position.array, again.petals.attributes.position.array, "every client grows the same flowers"); let triangles = 0, soft = 0, corners = 0;
+    for (const part of [g.petals, g.leaves]) {
+      const { position: p, normal: n, color: c } = part.attributes, index = part.index.array; triangles += index.length / 3; assert.equal(p.count, n.count); assert.equal(p.count, c.count); assert.ok([...p.array, ...n.array, ...c.array].every(Number.isFinite)); assert.ok(index.every((i) => i < p.count));
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); assert.ok(Math.abs(x) < 4.2 && y < 6.8, "inside the wall, below the cornice"); const reach = y < 2.65 ? Math.abs(x) : Math.hypot(x, y - 2.65), room = part === g.petals ? 3.15 : 2.95; assert.ok(reach > room, `clear of the doorway, ${reach}`); }
+      for (let i = 0; i < index.length; i += 3) { const at = (k) => new T.Vector3().fromBufferAttribute(n, index[i + k]); corners++; soft += at(0).distanceTo(at(1)) > .02; }
+    }
+    assert.ok(soft / corners > .9, "petals are shaded across, not in flat facets"); assert.ok(triangles < (high ? 34000 : 20000), `${triangles} triangles`); assert.ok(g.lights.length > 30);
+  }
+  const scene = new T.Scene(), game = createGame({ scene, camera: new T.PerspectiveCamera(), options: { stageId: "riviera-terrace" } }); assert.equal(scene.getObjectsByProperty("isMesh", true).filter((m) => m.geometry.attributes.finish).length, 2, "one trim batch backstage and one on the runway"); game.dispose();
+});
+
+test("a garment rail lights up as a stylist walks to it, without touching the show", () => {
+  const scene = new T.Scene(), game = createGame({ scene, camera: new T.PerspectiveCamera(50, 1.6), options: { coopMode: "local2p" } }), s = game.inspect(), glow = scene.getObjectByName("Rack glow"), levels = glow.material.uniforms.levels.value;
+  while (s.phase !== "atelier") game.update(DT, IDLE, IDLE); const p = s.players[0], rack = station("rack", "suit"), i = BASES.indexOf("suit"), step = (n) => { for (let k = 0; k < n; k++) { game.update(DT, IDLE, IDLE); game.render(DT, "play"); } };
+  step(30); assert.equal(glow.visible, false, "nothing is drawn while nobody is near");
+  Object.assign(p, { x: rack.sx, z: rack.sz + 1.6 }); step(30); const walking = levels[i].w; assert.ok(glow.visible && walking > .02 && walking < .5, `${walking}`);
+  Object.assign(p, { x: rack.sx, z: rack.sz, fx: 0, fz: -1 }); step(20); assert.equal(p.focus, rack.id); assert.ok(levels[i].w > .85 && levels[3].w < .02); const { start, count } = glow.geometry.drawRange; assert.ok(count > 0 && count < glow.geometry.index.count, "only the rails in reach are drawn"); assert.ok(start > 0);
+  const before = levels[i].w; game.update(DT, { ...IDLE, action: true, pressed: true }, IDLE); assert.equal(p.item.k, "suit"); game.render(DT, "play"); assert.ok(levels[i].w > before + .4, "taking a garment flares its rail");
+  Object.assign(p, { x: 0, z: 2 }); step(60); assert.equal(glow.visible, false); game.dispose();
 });
