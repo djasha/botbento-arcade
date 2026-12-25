@@ -1,6 +1,6 @@
 import * as T from "three";
 import { ITEMS } from "./items.js";
-import { tier, ordinal } from "./sim.js";
+import { tier, ordinal, BEAT, GRID } from "./sim.js";
 import { LAPS } from "./tracks.js";
 
 // Every label is painted into one texture when the race loads. A frame then
@@ -157,7 +157,7 @@ export function hudArt(track) {
       }
       c.fillStyle = "#fff";
       c.fillText(text, pad, size * 0.96 + outline / 2);
-    });
+    }, size < 30 ? 1.6 : 2);
   }
   const area = 104;
   const path = Array.from({ length: 160 }, (_, i) => track.pose((i / 160) * track.length).p);
@@ -244,10 +244,15 @@ export function hudArt(track) {
   panel("speed", 149, 52);
   panel("badge", 47, 52, 10);
   word("?", 44);
+  word("GO!", 38, 3);
+  for (let i = 1; i <= 3; i++) word("" + i, 38, 3);
   panel("banner", 228, 42, 14);
   for (let i = 0; i < 10; i++) word("" + i, 34);
   for (let i = 1; i <= 8; i++) word(ordinal(i), 31);
-  for (const text of ["MINI TURBO", "SUPER TURBO", "ULTRA TURBO", "SLIPSTREAM!", "FINAL LAP!", "SPIN OUT", "BLOCKED!", "FINISH!"]) word(text, 24);
+  for (const text of ["MINI TURBO", "SUPER TURBO", "ULTRA TURBO", "SLIPSTREAM!", "ROCKET START!", "SPIN OUT", "BLOCKED!", "FINISH!"]) word(text, 24);
+  word("LAP 2 / 3", 19, 0, "secondLap");
+  word("FINAL LAP!", 19);
+  word("BEST", 13);
   for (const n of [1, 2]) word("P" + n, 21);
   panel("strip", 152, 24, 12);
   word("/8", 16);
@@ -398,8 +403,6 @@ export function createHud(art, slot) {
   }
   let banner = "",
     born = 0,
-    lap = 1,
-    lapAt = -1e9,
     place = 0,
     placeAt = -1e9,
     lastTick = -1,
@@ -433,17 +436,12 @@ export function createHud(art, slot) {
       k = s.karts[slot],
       now = s.tick;
     if (now < lastTick) {
-      lap = 1;
-      lapAt = placeAt = heldAt = blockedAt = -1e9;
+      placeAt = heldAt = blockedAt = -1e9;
       banner = "";
       guard = 0;
       held = -1;
     }
     lastTick = now;
-    if (k.lap !== lap) {
-      lap = k.lap;
-      lapAt = now;
-    }
     if (k.rank !== place) {
       place = k.rank;
       placeAt = now;
@@ -463,7 +461,7 @@ export function createHud(art, slot) {
     const pop = 1 + 0.16 * Math.max(0, 1 - (now - placeAt) / 14);
     print(places[place], 71, top + 23, place === 1 ? tints.yellow : tints.white, 0, pop);
     print("/816", 160, top + 27, tints.white, 1, 1, 0.8);
-    const final = lap === LAPS;
+    const lap = k.lap, final = lap === LAPS;
     print(laps[lap], 73, top + 47, final ? tints.yellow : tints.white, 0, 1, final && now % 40 < 8 ? 0.55 : 1);
     if (s.coop) {
       quad("strip", 15, top + 67, 152, 24, tints.ink, 0.88);
@@ -515,17 +513,43 @@ export function createHud(art, slot) {
       quad("dot", px - r + 2, py - r + 2, r * 2 - 4, r * 2 - 4, id === 0 ? tints.one : id === 1 ? tints.two : tints.white);
     }
 
-    const text = k.done
-      ? "FINISH!24"
-      : k.spin
-        ? "SPIN OUT24"
-        : s.sync > 108
-          ? "SLIPSTREAM!24"
-          : final && now - lapAt < 100
-            ? "FINAL LAP!24"
-            : now - blockedAt < 45
-              ? "BLOCKED!24"
-              : turbos[level];
+    if (now < GRID + BEAT) {
+      const step = Math.floor(now / BEAT), go = step === 3,
+        mid = w / 2, y = top + 28, pop = 1 + 0.22 * (1 - (now % BEAT) / BEAT) ** 4;
+      quad("banner", mid - 61, y - 21, 122, 42, tints.ink, 0.95);
+      for (let i = 0; i < 3; i++) {
+        const x = mid + (i - 1) * 37;
+        quad("dot", x - 15, y - 15, 30, 30, go ? tints.mint : i <= step ? tints.red : tints.dim);
+        if (i <= step) quad("dot", x - 8, y - 10, 10, 7, tints.white, 0.64);
+      }
+      print(go ? "GO!38" : (3 - step) + "38", mid, y + 57, go ? tints.mint : tints.yellow, 0.5, 1.38 * pop);
+    }
+    const showSplit = !k.done && k.bestLap && now - k.lapAt < 108;
+    if (showSplit) {
+      const y = top + (s.coop ? 97 : 68);
+      quad("status", 15, y, 152, 57, tints.ink, 0.93);
+      print(final ? "FINAL LAP!19" : "secondLap", 91, y + 16, tints.yellow, 0.5);
+      print("BEST13", 25, y + 40, tints.mint);
+      // m:ss.cc from integer ticks, reusing the speedometer's digit atlas.
+      let time = Math.round(k.bestLap * 100 / 60);
+      const minutes = Math.floor(time / 6000);
+      time %= 6000;
+      for (let i = 0; i < 4; i++) {
+        print(small[time % 10], 147 - i * 10 - (i >= 2 ? 5 : 0), y + 40, tints.white, 0.5);
+        time = Math.floor(time / 10);
+      }
+      number(minutes, 105, y + 40, tints.white, small, 10);
+      quad("dot", 103, y + 36, 3, 3, tints.white);
+      quad("dot", 103, y + 42, 3, 3, tints.white);
+      quad("dot", 128, y + 42, 3, 3, tints.white);
+    }
+
+    const text = k.done ? "FINISH!24"
+      : k.spin ? "SPIN OUT24"
+      : k.rocket ? "ROCKET START!24"
+      : s.sync > 108 ? "SLIPSTREAM!24"
+      : now - blockedAt < 45 ? "BLOCKED!24"
+      : turbos[level];
     if (text !== banner) {
       banner = text;
       born = now;
@@ -535,7 +559,7 @@ export function createHud(art, slot) {
         scale = 1 + 0.16 * (1 - age) * (1 - age),
         tone = k.spin ? tints.red : level && text === turbos[level] ? levels[level] : tints.yellow;
       // Clear of the status panel on a narrow view, and of the road ahead.
-      const y = top + 118;
+      const y = top + (k.rocket && now < GRID + BEAT ? 159 : showSplit && w < 620 ? 183 : 118);
       quad("banner", w / 2 - 114 * scale, y - 21 * scale, 228 * scale, 42 * scale, tints.ink, 0.88);
       print(text, w / 2, y, tone, 0.5, scale);
     }

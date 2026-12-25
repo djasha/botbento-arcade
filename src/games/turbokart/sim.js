@@ -1,6 +1,8 @@
 import { createTrack, clamp, EDGE, LAPS, wrap } from "./tracks.js";
 import { boost, useItem, hazards } from "./items.js";
 
+// One light every 600 ms. Inputs belong to the light shown before the step.
+export const BEAT = 36, GRID = 3 * BEAT, STALL = 21, ROCKET = 72;
 export const tier = (charge) => (charge >= 105 ? 3 : charge >= 62 ? 2 : charge >= 27 ? 1 : 0);
 export const ordinal = (n) => n + (["th", "st", "nd", "rd"][n] ?? "th");
 const axis = (v) => (Number.isFinite(v) ? clamp(v, -1, 1) : 0);
@@ -9,7 +11,7 @@ const delay = (k, key) => {
 };
 const score = (k) => Math.floor(k.best) + (k.done ? (9 - k.rank) * 250 : 0);
 const TURBO = [0, 38, 75, 123];
-const TIMERS = ["spin", "boost", "magnet", "shield", "wall", "roulette", "hop", "grace"];
+const TIMERS = ["spin", "boost", "rocket", "magnet", "shield", "wall", "roulette", "hop", "grace"];
 
 // The pack chases or waits for the leading human. A rival within the slack
 // drives at its own pace. Values are metres and metres per second.
@@ -41,7 +43,11 @@ function kart(id) {
     drift: 0,
     charge: 0,
     boost: 0,
+    rev: 0,
+    stall: 0,
+    rocket: 0,
     spin: 0,
+    spinTicks: 0,
     shield: 0,
     magnet: 0,
     item: -1,
@@ -53,6 +59,8 @@ function kart(id) {
     alt: false,
     action: false,
     lap: 1,
+    lapAt: GRID,
+    bestLap: 0,
     respawns: 0,
   };
 }
@@ -90,12 +98,16 @@ function drive(s, k, input) {
     return;
   }
   if (!Number.isFinite(k.d + k.h + k.x + k.speed + k.vx + k.vy + k.steer) || k.h < -2 || Math.abs(k.x) > EDGE + 5) {
-    const { id, best, respawns, lap } = k;
-    Object.assign(k, kart(id), { best, d: best, x: 0, respawns: respawns + 1, lap, shield: 90 });
+    const { id, best, respawns, lap, lapAt, bestLap } = k;
+    Object.assign(k, kart(id), { best, d: best, x: 0, respawns: respawns + 1, lap, lapAt, bestLap, shield: 90 });
   }
   k.prevD = k.d;
   k.prevX = k.x;
   k.prevH = k.h;
+  if (k.stall) {
+    k.stall--;
+    return;
+  }
   for (const key of TIMERS) delay(k, key);
   const d = wrap(k.d, s.track.length),
     turn = s.track.turn(d);
@@ -168,6 +180,11 @@ function drive(s, k, input) {
   k.d = Math.max(-28, k.d + (k.speed / 60) * (shortcut ? 1.48 : 1 + turn * k.x * 0.012));
   k.best = Math.max(k.best, k.d);
   if (k.d > k.prevD) pickup(s, k, d);
+  if (k.d >= k.lap * s.track.length) {
+    const split = s.tick - k.lapAt;
+    k.bestLap = k.bestLap ? Math.min(k.bestLap, split) : split;
+    k.lapAt = s.tick;
+  }
   if (k.d >= s.goal) {
     k.d = k.best = s.goal;
     k.done = s.tick;
@@ -293,15 +310,35 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, event 
     // Borrowed until this seat is asked again, like the shell's input samples.
     const out = policies[id];
     out.x = x;
-    out.y = y;
+    out.y = s.tick < GRID ? Number(s.tick >= BEAT) : y;
     out.alt = alt;
     out.action = out.pressed = action;
     out.altPressed = alt && !k.alt;
     return out;
   }
+  // Only an unbroken manual hold that began on 2 earns a launch. Releasing
+  // cancels an early start. Auto-accelerate and missing seats coast off normally.
+  function grid(k, input) {
+    k.rev = axis(input?.y) > 0.25 ? k.rev + 1 : 0;
+    if (s.tick !== GRID) return;
+    if (k.rev > BEAT * 2) {
+      k.stall = STALL;
+      event(k, "stall");
+    } else if (k.rev > BEAT) {
+      k.rocket = k.boost = ROCKET;
+      k.speed = 23;
+      event(k, "rocket");
+    }
+    k.rev = 0;
+  }
   function step(a = {}, b = {}) {
     if (s.ended) return;
     s.tick++;
+    if (s.tick <= GRID) {
+      grid(s.karts[0], a);
+      if (!solo) grid(s.karts[1], b);
+      return;
+    }
     front = solo ? s.karts[0].d : Math.max(s.karts[0].d, s.karts[1].d);
     for (const k of s.karts) {
       const input = k.id === 0 ? a : k.id === 1 && !solo ? b : null;

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { createAsset, createGame } from "./index.js";
 import { meta } from "./meta.js";
-import { createRace, tier } from "./sim.js";
+import { createRace, tier, GRID, BEAT, STALL } from "./sim.js";
+import { animate, garage, kartModel, motionState } from "./karts.js";
 import { EDGE, createTrack } from "./tracks.js";
 import { useItem, hazards } from "./items.js";
 import { createAudio, HOLD } from "./audio.js";
@@ -93,6 +94,128 @@ for (const { id: stageId } of meta.coop.stages) {
   });
 }
 
+function rollingRace(config) {
+  const race = createRace(config);
+  for (let i = 0; i < GRID; i++) race.step();
+  return race;
+}
+
+test("108 stationary ticks, independent starts on 2, exact 21-tick stalls and reset", () => {
+  for (const first of [0, 35, 36, 71, 72, 107]) {
+    const peers = ["local2p", "online2p", "online2p"].map((coopMode, i) =>
+      createRace({ options: { coopMode, localSlot: i === 2 ? 1 : 0 } }));
+    const initial = peers[0].inspect();
+    for (let i = 0; i < 108; i++) {
+      for (const race of peers) race.step({ y: +(i >= first), alt: true }, { y: +(i >= 40) });
+      assert.deepEqual(peers[1].inspect(), peers[2].inspect());
+      assert.ok(peers[0].s.karts.every((k, j) => k.d === initial.karts[j].d && k.h === 0));
+    }
+    const [a, b] = peers[0].s.karts;
+    assert.equal(a.stall, first < 36 ? 21 : 0);
+    assert.equal(!!a.rocket, first >= 36 && first < 72);
+    assert.ok(b.rocket && b.boost && b.speed > 20);
+    for (let i = 0; i < STALL; i++) {
+      for (const race of peers) race.step({ y: 1 }, { y: 1 });
+      if (first < 36) assert.equal(a.d, -3);
+    }
+    assert.deepEqual(peers[0].inspect(), peers[2].inspect());
+    peers[0].step();
+    assert.ok(a.d > -3 && b.d > -3);
+    peers[0].reset();
+    assert.deepEqual(peers[0].inspect(), initial);
+  }
+});
+
+test("P2 can stall independently and assist and disconnected pilots do not rev", () => {
+  for (const coopMode of ["local2p", "online2p"]) {
+    const { s, step, reset } = createRace({ options: { coopMode, difficulty: "relaxed" } });
+    for (let i = 0; i < GRID; i++) step({ y: +(i >= BEAT) }, { y: 1 });
+    assert.ok(s.karts[0].rocket && !s.karts[0].stall);
+    assert.ok(s.karts[1].stall && !s.karts[1].rocket);
+    reset();
+    for (let i = 0; i < GRID; i++) step({}, null);
+    assert.ok(s.karts.every((k) => !k.stall && !k.rocket && !k.rev));
+    step({}, null);
+    assert.ok(s.karts.every((k) => k.speed > 0));
+  }
+});
+
+test("release resets a false start and the local online controller alone kicks", () => {
+  const felt = [];
+  const game = createGame({ scene: new T.Scene(), camera: new T.PerspectiveCamera(),
+    options: { coopMode: "online2p", localSlot: 1, rumble: (...args) => felt.push(args) } });
+  for (let i = 0; i < GRID; i++) game.update(1 / 60, { y: 1 }, { y: +(i !== BEAT) });
+  assert.deepEqual(felt, [[1, 0.65, 0.9, 215]]);
+  assert.equal(game.inspect().karts[0].stall, STALL);
+  game.dispose();
+});
+
+test("both hits animate one complete turn even on a mid-spin restore, then sparkle", () => {
+  for (const shell of [true, false]) {
+    const { s, step } = rollingRace();
+    const k = s.karts[0], rig = kartModel("kibo", "#ff5e3a", {});
+    const root = new T.Group(), crew = garage(root, [rig], new T.Texture());
+    rig.frame = new T.Group();
+    rig.frame.add(rig.root);
+    rig.pose = s.track.pose(k.d, k.x);
+    rig.d = k.d;
+    s.hazards.push({ shell, owner: 4, d: k.d - (shell ? 1.14 : 0), x: k.x, vx: 0, ttl: 60 });
+    hazards(s);
+    const duration = shell ? 38 : 27;
+    assert.equal(k.spin, duration);
+    for (let i = 0; i <= duration; i++) {
+      if (i === 12) rig.motion = motionState();
+      animate(rig, k, 0, 1 / 60, 1, 0, 0, k.spin);
+      crew.place(rig, k, 0, 1, 0, 0);
+      assert.ok(rig.stars.every((fx) => fx.on));
+      assert.equal(rig.motion.spin, (duration - i) / duration);
+      if (!i) assert.equal(rig.root.rotation.y, 2 * Math.PI);
+      if (i === duration) assert.ok(Math.abs(rig.root.rotation.y) < 1e-9 && k.grace === 75);
+      step();
+    }
+    for (let i = 0; i < 20; i++) step();
+    crew.place(rig, k, 0, 1, 0, 0);
+    assert.ok(rig.stars.every((fx) => !fx.on));
+  }
+});
+
+test("lap splits exclude the grid and keep the fastest completed lap", () => {
+  const { s, step } = rollingRace();
+  const k = s.karts[0];
+  for (const [lap, ticks, best] of [[1, 1200, 1200], [2, 1150, 1150], [3, 1350, 1150]]) {
+    s.tick += ticks - 1;
+    Object.assign(k, { d: lap * s.track.length - 0.1, speed: 32 });
+    step();
+    assert.equal(k.bestLap, best);
+    assert.equal(k.lapAt, s.tick);
+  }
+});
+
+test("podium orbit leaves the result frozen, resets and respects reduced motion", () => {
+  for (const reducedMotion of [false, true]) {
+    const camera = new T.PerspectiveCamera(55, 16 / 9);
+    let finishes = 0;
+    const game = createGame({
+      scene: new T.Scene(), camera, reducedMotion,
+      options: { coopMode: "local2p" }, finish: () => finishes++,
+    });
+    const initial = game.inspect();
+    for (let i = 0; !finishes && i < 10000; i++) game.update(1 / 60, game.botPolicy(0), game.botPolicy(1));
+    const result = game.inspect();
+    assert.ok(result.ended);
+    game.render(1 / 60, "ended");
+    const start = camera.position.clone();
+    for (let i = 0; i < 60; i++) game.render(1 / 30, "ended");
+    assert.equal(start.distanceTo(camera.position) > 1, !reducedMotion);
+    assert.deepEqual(game.inspect(), result);
+    assert.equal(finishes, 1);
+    game.reset();
+    game.render(0, "ready");
+    assert.deepEqual(game.inspect(), initial);
+    game.dispose();
+  }
+});
+
 test("hop on entry and three drift tiers release progressively longer boosts", () => {
   for (const [ticks, level, duration] of [
     [26, 0, 0],
@@ -100,7 +223,7 @@ test("hop on entry and three drift tiers release progressively longer boosts", (
     [62, 2, 75],
     [105, 3, 123],
   ]) {
-    const r = createRace({ options: { subMode: "versus", coopMode: "local2p" } });
+    const r = rollingRace({ options: { subMode: "versus", coopMode: "local2p" } });
     const k = r.s.karts[0];
     Object.assign(k, { speed: 24, x: -5 });
     for (let i = 0; i < ticks; i++) {
@@ -115,7 +238,7 @@ test("hop on entry and three drift tiers release progressively longer boosts", (
 });
 
 test("a box is exclusive, cools down and yields one usable item", () => {
-  const r = createRace({ seed: 12, options: { coopMode: "local2p" } });
+  const r = rollingRace({ seed: 12, options: { coopMode: "local2p" } });
   const [k, b] = r.s.karts;
   Object.assign(k, { d: 22.89, x: 0, speed: 30 });
   Object.assign(b, { d: 22.8, x: 0, speed: 30 });
@@ -164,7 +287,7 @@ test("all six item types, shield interception, bouncing shell and friendly fire"
 
 test("draft and close pass sync the team only", () => {
   for (const subMode of ["coop", "versus"]) {
-    const r = createRace({ options: { subMode, coopMode: "local2p" } });
+    const r = rollingRace({ options: { subMode, coopMode: "local2p" } });
     const [a, b] = r.s.karts;
     Object.assign(a, { d: 100, speed: 29, x: 0 });
     Object.assign(b, { d: 94, speed: 29, x: 0 });
@@ -179,7 +302,7 @@ test("draft and close pass sync the team only", () => {
 
 test("pads, ramps, three laps and team trophy score fire once", () => {
   const results = [],
-    r = createRace({ options: { coopMode: "local2p" }, finish: (v) => results.push(v) });
+    r = rollingRace({ options: { coopMode: "local2p" }, finish: (v) => results.push(v) });
   const { s } = r,
     [a, b] = s.karts;
   for (const obj of [s.track.pads[0], s.track.ramps[0]]) {
@@ -205,7 +328,7 @@ test("pads, ramps, three laps and team trophy score fire once", () => {
 
 test("versus declares zero-based P2 winner, no sync, after both seats finish", () => {
   let result;
-  const r = createRace({ options: { coopMode: "online2p", subMode: "versus" }, finish: (v) => (result = v) });
+  const r = rollingRace({ options: { coopMode: "online2p", subMode: "versus" }, finish: (v) => (result = v) });
   Object.assign(r.s.karts[1], { d: r.s.goal - 0.1, speed: 25 });
   r.step();
   assert.equal(result, undefined);
@@ -225,6 +348,7 @@ test("ready and interpolated frames do not advance race state, rumble respects l
     options: { coopMode: "online2p", localSlot: 1, rumble: (i) => feedback.push(i) },
   });
   game.render(1 / 60, "ready");
+  for (let i = 0; i < GRID; i++) game.update(1 / 60, {}, {});
   game.update(1 / 60, { altPressed: true }, { altPressed: true });
   const before = game.inspect();
   game.render(0.06, "play", 0.37);
@@ -308,7 +432,7 @@ test("local draws two chase views, rotates the split and restores the stage", ()
 });
 
 test("relaxed assist, reverse, idle solo and both disconnected seats remain playable", () => {
-  const r = createRace({ options: { difficulty: "relaxed" } });
+  const r = rollingRace({ options: { difficulty: "relaxed" } });
   for (let i = 0; i < 160; i++) r.step({});
   assert.ok(r.s.karts[0].speed > 30);
   for (let i = 0; i < 400; i++) r.step({ y: -1 });
@@ -323,7 +447,7 @@ test("relaxed assist, reverse, idle solo and both disconnected seats remain play
 });
 
 test("volcano cave line shortens the bend and the finish ramp clears the road", () => {
-  const r = createRace({ options: { stageId: "sugar-volcano", coopMode: "local2p", subMode: "versus" } });
+  const r = rollingRace({ options: { stageId: "sugar-volcano", coopMode: "local2p", subMode: "versus" } });
   const [a, b] = r.s.karts;
   const d = r.s.track.cave[0] + 5;
   Object.assign(a, { d, x: 5, speed: 30 });
@@ -510,7 +634,7 @@ test("music, pause, mute, last lap, restart and dispose follow the shell", async
   })(ctx.sources[0]);
   assert.equal(limiter.inputs.length, 1);
   // Two oscillators and one noise loop per seat, plus the slipstream pad.
-  assert.equal(ctx.sources.filter((n) => n.kind === "Oscillator").length, 8);
+  assert.equal(ctx.sources.filter((n) => n.kind === "Oscillator" && !n.stopped).length, 8);
   await until(() => offline.length === 2);
   await nap(60);
 
@@ -579,6 +703,23 @@ test("music, pause, mute, last lap, restart and dispose follow the shell", async
   assert.equal(contexts.length, 1);
 });
 
+test("both views share one C5 per red light and one C6 on GO", (t) => {
+  const { contexts } = fakeAudio(t);
+  const { s, step } = createRace({ options: { coopMode: "local2p" } });
+  const audio = createAudio({}, undefined, [0, 1]);
+  for (let i = 0; i <= GRID; i++) {
+    for (let j = 0; j < 2; j++) {
+      audio.update(s, "play");
+      contexts[0].currentTime += 1 / 120;
+    }
+    step();
+  }
+  const beeps = contexts[0].sources.filter((n) => n.kind === "Oscillator" && n.stopped);
+  assert.deepEqual(beeps.map((n) => Math.round(n.frequency.events[0].value)), [523, 523, 523, 1047]);
+  assert.deepEqual(beeps.map((n) => Math.round(n.started * 60)), [0, 36, 72, 108]);
+  audio.dispose();
+});
+
 test("a restored race fires no sound and no tune until it is played", (t) => {
   const { contexts } = fakeAudio(t);
   const shell = [];
@@ -643,7 +784,7 @@ test("difficulty moves the pack, and even relaxed rivals stay in the race", () =
 
 test("catch-up never touches a driven kart, and only relaxed holds the throttle", () => {
   for (const difficulty of ["relaxed", "standard", "expert"]) {
-    const r = createRace({ options: { difficulty, coopMode: "local2p", subMode: "versus" } });
+    const r = rollingRace({ options: { difficulty, coopMode: "local2p", subMode: "versus" } });
     for (let i = 0; i < 200; i++) {
       // A stone's throw behind and miles behind must drive alike.
       Object.assign(r.s.karts[0], { d: 40 + i * 0.5, x: 0, vx: 0, boost: 0, item: -1, spin: 0, h: 0, vy: 0 });
@@ -654,7 +795,7 @@ test("catch-up never touches a driven kart, and only relaxed holds the throttle"
     assert.ok(Math.abs(a.speed - b.speed) < 0.3, difficulty);
     assert.ok(difficulty === "relaxed" ? a.speed > 33 : a.speed < 26, difficulty + " " + a.speed);
   }
-  const override = createRace({ options: { difficulty: "expert", autoAccelerate: true } });
+  const override = rollingRace({ options: { difficulty: "expert", autoAccelerate: true } });
   for (let i = 0; i < 160; i++) override.step({});
   assert.ok(override.s.karts[0].speed > 30);
 });
@@ -719,7 +860,7 @@ test("course, racers, paint, seat, motion and quality options all reach the race
 
   // An online second seat reads its own kart.
   const c = build({ coopMode: "online2p", localSlot: 1 });
-  for (let i = 0; i < 200; i++) c.game.update(1 / 60, {}, { y: 1 });
+  for (let i = 0; i < GRID + 200; i++) c.game.update(1 / 60, {}, { y: 1 });
   c.game.render(1 / 60, "play", 1);
   const [k0, k1] = c.game.inspect().karts;
   assert.ok(k1.rank < k0.rank);
@@ -822,7 +963,7 @@ test("the help text lists the keys, buttons and touch pads that really work", (t
 // ---- Feel ----
 
 test("a rail is a glance, an early hop is kept and a hit is followed by grace", () => {
-  const { s, step } = createRace({ options: { coopMode: "local2p", subMode: "versus" } });
+  const { s, step } = rollingRace({ options: { coopMode: "local2p", subMode: "versus" } });
   const [k] = s.karts;
   const still = () => s.karts.slice(1).forEach((o) => Object.assign(o, { d: -28, speed: 0 }));
   Object.assign(k, { d: 30, x: EDGE - 0.1, vx: 5, speed: 34 });

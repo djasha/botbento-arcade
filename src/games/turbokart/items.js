@@ -1,5 +1,6 @@
 import { clamp, EDGE, wrap } from "./tracks.js";
 
+export const RECOVERY = 75;
 export const ITEMS = [
   ["Turbo Bento", "➤", "#ff7050"],
   ["Star Shield", "★", "#ffe043"],
@@ -70,11 +71,11 @@ export function hazards(s) {
         k.shield = 0;
         s.event(k, "block");
       } else {
-        k.spin = h.shell ? 38 : 27;
+        k.spinTicks = k.spin = h.shell ? 38 : 27;
         // A moment to recover before the next hit can land.
-        k.grace = k.spin + 75;
+        k.grace = k.spin + RECOVERY;
         k.speed *= 0.5;
-        k.charge = k.boost = 0;
+        k.charge = k.boost = k.rocket = 0;
         s.event(k, h.shell ? "bonk" : "slip");
       }
       h.ttl = 0;

@@ -11,7 +11,11 @@ const out = process.env.CAPTURE_DIR || resolve(root, "scripts/turbokart/test-res
 mkdirSync(out, { recursive: true });
 const intel = "/usr/share/vulkan/icd.d/intel_icd.json";
 const env = { ...process.env };
-if (existsSync(intel) && !env.VK_DRIVER_FILES) env.VK_DRIVER_FILES = intel;
+if (existsSync(intel)) {
+  env.VK_ICD_FILENAMES = env.VK_DRIVER_FILES = intel;
+  env.__EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+  env.__GLX_VENDOR_LIBRARY_NAME = "mesa";
+}
 delete env.DISPLAY;
 const args = process.env.SOFTWARE
   ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -31,6 +35,7 @@ const html = `<!doctype html><style>body{margin:0}canvas{display:block}</style>
 <script type="module">
 import * as T from "three";
 import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
+import {BEAT} from "/game/sim.js";
 import {createGame,prepare,createAsset} from "/game/index.js";
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
 document.body.appendChild(renderer.domElement);
@@ -51,6 +56,7 @@ window.gallerySize=(await new GLTFExporter().parseAsync(createAsset(),{binary:tr
 window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
   game?.dispose();
   lateUploads=0;
+  window.peakDraws=0;
   const stage={setDraw:fn=>draw=fn};
   game=createGame({scene,camera,renderer,stage,seed:845,options:{stageId,coopMode,localSlot,audible:()=>false}});
   // A cold pair of road maps used to stall the first bend for over 100 ms.
@@ -65,14 +71,17 @@ window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
     }
   });
 };
-window.frame=(n,ready=false,alpha=1,dt=1/60)=>{
+window.inspect=()=>game.inspect();
+window.beat=BEAT;
+window.frame=(n,state="play",alpha=1,dt=1/60)=>{
   const w=innerWidth,h=innerHeight;
   if(renderer.domElement.width!==w || renderer.domElement.height!==h) renderer.setSize(w,h);
   camera.aspect=w/h;
   for(let i=0;i<n;i++)game.update(1/60,game.botPolicy(0),game.botPolicy(1));
   renderer.info.reset();
-  game.render(dt,ready?"ready":"play",alpha);
+  game.render(dt,state,alpha);
   draw();
+  if(state==="play")window.peakDraws=Math.max(window.peakDraws,renderer.info.render.calls);
   if(lateUploads) throw Error("Late texture uploads: "+lateUploads);
   if(renderer.getScissorTest() || !renderer.autoClear) throw Error("Leaked viewport state");
   return renderer.info.render;
@@ -89,7 +98,7 @@ window.bench=async count=>{
     return raf();
   }
   // One authoritative tick per two rendered frames.
-  const render=i=>window.frame(i%2,false,i%2 ? .5 : 1,1/120);
+  const render=i=>window.frame(i%2,"play",i%2 ? .5 : 1,1/120);
   for(let i=0;i<60;i++){render(i);await completeFrame();}
   if(timer)gl.getParameter(timer.GPU_DISJOINT_EXT);
   const times=[],calls=[],gpu=[],triangles=[];
@@ -162,16 +171,25 @@ try {
   await page.waitForFunction(() => window.setup !== undefined);
   const info = await page.evaluate(() => ({ device: window.device, galleryBytes: window.gallerySize }));
   console.log(info);
-  if (!process.env.SOFTWARE && (!/Vulkan/i.test(info.device) || /SwiftShader|llvmpipe/i.test(info.device)))
+  if (!process.env.SOFTWARE && (!/Intel.*Vulkan/i.test(info.device) || /SwiftShader|llvmpipe/i.test(info.device)))
     throw Error("Hardware Vulkan unavailable");
-  const shot = async (name, n, ready = false) => {
-    await page.evaluate(([n, ready]) => window.frame(n, ready), [n, ready]);
+  const shot = async (name, n, state = "play") => {
+    await page.evaluate(([n, state]) => window.frame(n, state), [n, state]);
     await page.screenshot({ path: out + "/" + name + ".png" });
   };
   for (const track of ["coral-boardwalk", "lantern-skyway", "sugar-volcano"]) {
     await page.evaluate((id) => window.setup(id), track);
-    await shot(track + "-ready", 0, true);
-    await shot(track + "-grid", 67);
+    await shot(track + "-ready", 0, "ready");
+    const beat = await page.evaluate(() => window.beat);
+    await shot(track + "-three", 0);
+    await shot(track + "-grid", beat);
+    await shot(track + "-one", beat);
+    await shot(track + "-go", beat);
+    const grid = await page.evaluate(() => window.inspect());
+    if (!grid.karts.slice(0, 2).every(k => k.rocket && k.boost && k.d === -3))
+      throw Error("Both pilots must launch on GO");
+    await shot(track + "-rocket", 15);
+    await shot(track + "-pack", 52);
     await page.evaluate(() => {
       window.frame(65);
       for (let i = 0; i < 11; i++) window.frame(1);
@@ -179,9 +197,32 @@ try {
     await shot(track + "-split", 1);
     console.log(track, await page.evaluate((n) => window.bench(n), Number(process.env.FRAMES) || 300));
     await shot(track + "-turn", 85);
+    // Exercise the jumps, item effects, both lap toasts and finish without
+    // changing the measured section or touching any simulation state.
+    for (const lap of [2, 3]) {
+      await page.evaluate((lap) => {
+        for (let i = 0; i < 320; i++) {
+          if (window.inspect().karts[0].lap >= lap) return;
+          window.frame(8);
+        }
+        throw Error("No lap split");
+      }, lap);
+      await shot(track + "-lap" + lap, 12);
+    }
+    const peak = await page.evaluate(() => {
+      for (let i = 0; i < 350 && !window.inspect().ended; i++) window.frame(8);
+      if (!window.inspect().ended) throw Error("Race did not finish");
+      return window.peakDraws;
+    });
+    console.log(track, "sampled race peak", peak);
+    if (peak > 34) errors.push(track + " exceeded 34 draws");
+    await shot(track + "-podium", 0, "ended");
+    await page.evaluate(() => window.frame(0, "ended", 1, 4.5));
+    await shot(track + "-winners", 0, "ended");
   }
+  await page.evaluate(() => window.setup("sugar-volcano"));
   await page.setViewportSize({ width: 720, height: 1080 });
-  await shot("portrait", 25);
+  await shot("portrait", 245);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(() => window.setup("coral-boardwalk", "online2p", 1));
   await shot("online-p2", 207);
