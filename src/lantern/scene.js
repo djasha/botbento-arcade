@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { resizeBuffer, watchDensity } from '../display.js';
+import { createHdrFinish, useFilmic } from '../pbr-craft.js';
+import { detailPalette } from '../world-craft.js';
 import { sea } from './sea.js';
 import { garden } from './garden.js';
 import { island } from './island.js';
@@ -16,6 +18,25 @@ function release(scene){
  });
  items.forEach(item=>item.dispose());
  scene.clear();
+}
+
+// A layout owns the garden, lagoon and moving tiles. The editor can switch
+// worlds repeatedly while the camera and postprocessing stay mounted.
+export function landscape(root,layout,high,reduced){
+ const detail=detailPalette(high);
+ const config={size:layout.size,world:layout.world,reduced,high,palette:detail};
+ const water=sea(root,config),surround=garden(root,config);
+ const board=island(root,layout,high,detail);
+ let disposed=false;
+ return {
+   update:board.update,
+   tick(delta,elapsed,ratio){board.tick(delta);water(elapsed,ratio);surround(elapsed,ratio);},
+   dispose(){
+     if(disposed)return;
+     disposed=true;
+     surround.dispose();release(root);detail.dispose();
+   }
+ };
 }
 
 // The click targets are a native keyboard-accessible grid. Its CSS transform
@@ -40,11 +61,14 @@ export function mount(canvas,frame,grid){
     Object.assign(sun.shadow.camera,{top:5,bottom:-5,left:-5,right:5,near:.1,far:30});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.mapSize.set(1024,1024);
+    sun.shadow.radius=2;
     sun.shadow.normalBias=.012;sun.shadow.bias=-.0005;
  }
  const root=new T.Group();
  scene.add(root);
- let board,water,surround,n=4,ratio=0,last=0,elapsed=0,renderId;
+ const restore=useFilmic(renderer,.92);
+ const finish=high?createHdrFinish(renderer,scene,camera,{threshold:1.85,strength:.19,radius:.72,scale:.38,ceiling:4}):null;
+ let board,n=4,ratio=0,last=0,elapsed=0,renderId;
  function fit(){
    const bounds=frame.getBoundingClientRect();
    const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -54,6 +78,7 @@ export function mount(canvas,frame,grid){
    const units=width/(n*1.17+.38);
    const dpr=Math.min(devicePixelRatio||1,high?2.25:1.9,Math.sqrt(2700000/(w*h)));
    resizeBuffer(renderer,w,h,dpr);
+   finish?.resize(w,h,dpr);
    Object.assign(camera,{left:-cx/units,right:(w-cx)/units,top:cy/units,bottom:(cy-h)/units});
    camera.updateProjectionMatrix();
    const project=(x,z)=>{
@@ -70,8 +95,8 @@ export function mount(canvas,frame,grid){
    if(!board||document.hidden||now-last<(reduced?110:high?15:28))return;
    const delta=Math.min((now-last)*.001,.08);last=now;elapsed+=delta;
    density.check(now);
-   board.tick(delta);water(elapsed,ratio);surround(elapsed,ratio);
-   renderer.render(scene,camera);
+   board.tick(delta,elapsed,ratio);
+   if(finish)finish();else renderer.render(scene,camera);
  }
  const observer=new ResizeObserver(fit);observer.observe(frame);observer.observe(canvas);
  const density=watchDensity(fit);
@@ -85,11 +110,9 @@ export function mount(canvas,frame,grid){
    },
    load(layout){
      n=layout.size;
-     release(root);
-     const config={size:n,world:layout.world,reduced,high};
-     water=sea(root,config);
-     surround=garden(root,config);
-     board=island(root,layout,high);
+     board?.dispose();
+     board=landscape(root,layout,high,reduced);
+     scene.fog=new T.Fog([0x7184b1,0xffdfd9,0xffb588][layout.world],18.6,27);
      daylight.intensity=[1.44,1.84,1.68][layout.world];
      sun.color.set([0xffe8c8,0xffebce,0xffc588][layout.world]);
      sun.intensity=[1.8,2.6,2.27][layout.world];
@@ -102,7 +125,7 @@ export function mount(canvas,frame,grid){
    destroy(){
      cancelAnimationFrame(renderId);observer.disconnect();density.dispose();removeEventListener('resize',fit);
      canvas.removeEventListener('webglcontextrestored',fit);
-     release(scene);sun.shadow.dispose();renderer.dispose();
+     board?.dispose();finish?.dispose();restore();sun.shadow.dispose();renderer.dispose();
    }
  };
 }

@@ -2,6 +2,8 @@
 // behind it. One fixed set of lights serves both, so a scene change never recompiles shaders.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createContactShadow, createMirror, MIRROR, translucent, useFilmic } from "../../pbr-craft.js";
+import { detailPalette } from "../../world-craft.js";
 import { pipeline } from "./pipeline.js";
 import { copyTexture } from "../../art.js";
 import { APPLAUD, FILM, SEAT, couture, freeze, tint } from "./models.js";
@@ -84,7 +86,8 @@ function showTrim(look) {
         float glint=pow(max(0.,dot(normal,normalize(l+v))),mix(72.,6.,finish.x));
         vec3 c=color*(diffuse*(1.-metal*.65)+metal*(.24+edge*edge*.55));
         c+=key*mix(vec3(.06),color,metal)*glint*2.;
-        lit=mix(c,color,finish.z);
+        float core=pow(max(0.,dot(normal,v)),5.)*step(1.8,max(color.r,max(color.g,color.b)));
+        lit=mix(c,color+core*(color+vec3(1.,.84,.6)),finish.z);
         gl_Position=projectionMatrix*viewMatrix*p;
       }`,
     fragmentShader: "varying vec3 lit; void main(){ gl_FragColor=vec4(lit,1.); }",
@@ -115,7 +118,7 @@ function materials(assets, high, look) {
   const keep = (m) => { all.push(m); return m; };
   const surf = (name, color, scale = 1, over = {}) => {
     const matte = name === "velvet" || name === "plaster";
-    const m = keep(matte ? new T.MeshLambertMaterial({ color, side: over.side ?? T.FrontSide })
+    const m = keep(name === "plaster" ? new T.MeshLambertMaterial({ color, side: over.side ?? T.FrontSide })
       : new T.MeshStandardMaterial({ color, roughness: .6, ...over })); m.userData.metres = scale;
     if (tex) { const c = new T.Color(`rgb(${MEAN[name].join()})`); m.color.setRGB(m.color.r / c.r, m.color.g / c.g, m.color.b / Math.max(c.b, .05), T.LinearSRGBColorSpace); m.map = copyTexture(tex[name + "_diff"]); if (high && !matte) m.normalMap = copyTexture(tex[name + "_nor"]); if (matte) { m.emissive.set(color).multiplyScalar(.14); m.emissiveMap = m.map; } }
     return m;
@@ -313,7 +316,8 @@ function lightRig(look) {
         vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
         vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
         float edge=max(0.,dot(n,-normalize(p.xyz))), d=uv.y;
-        float mist=.88+.1*sin(d*11.+uTime*.75+uv.x*12.);
+        float mist=.84+.09*sin(d*11.+uTime*.75+uv.x*12.)+.065*sin(p.x*.83+p.z*1.4-uTime*.42);
+        mist*=smoothstep(0.,.2,d)*(1.-.4*smoothstep(.88,1.,d));
         tint=instanceColor*(gl_InstanceID<8?power.x:power.y)*(edge*edge*d*d*mist*2.15);
         gl_Position=projectionMatrix*p;
       }`,
@@ -473,7 +477,7 @@ export class Sparkles {
           vC=(.52+.48*cos(vec3(0.,2.1,4.2)+born.x+uSpin*.8))*mix(.85,1.25,ray); gl_Position=projectionMatrix*q; return;
         }
         float t=uTime-born.w, k=t/max(.01,vel.w); if(k>1.||k<0.){gl_Position=vec4(2.,2.,2.,1.);return;} float on=step(0.,t)*step(k,1.); vec3 p=born.xyz+vel.xyz*(1.-exp(-t*2.6))/2.6+vec3(0.,-1.1*t*t,0.); vec4 q=viewMatrix*modelMatrix*vec4(p,1.); float tw=.5+.5*sin(t*24.+born.x*30.); q.xy+=position.xy*.17*on*(1.-k)*(.45+tw); vC=tint*(1.+tw)*(1.-k*k); gl_Position=projectionMatrix*q; }`,
-      fragmentShader: "varying vec2 vUv; varying vec3 vC; void main(){ float r=length(vUv); float s=exp(-r*r*9.)+.5*exp(-abs(vUv.x)*20.-abs(vUv.y)*3.2)+.5*exp(-abs(vUv.y)*20.-abs(vUv.x)*3.2); gl_FragColor=vec4(vC*s,1.); }" });
+      fragmentShader: "varying vec2 vUv; varying vec3 vC; void main(){ float r=length(vUv); float s=exp(-r*r*9.)+.5*exp(-abs(vUv.x)*20.-abs(vUv.y)*3.2)+.5*exp(-abs(vUv.y)*20.-abs(vUv.x)*3.2); gl_FragColor=vec4(vC*s+vec3(1.,.91,.83)*exp(-r*r*32.)*max(vC.r,max(vC.g,vC.b)),1.); }" });
     this.mesh = new T.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.time = m.uniforms.uTime; this.spin = m.uniforms.uSpin; this.color = new T.Color();
   }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
@@ -699,6 +703,9 @@ function buildAtelier(venue, look, M, assets, high) {
     } else if (s.type === "model") {
       kit.add(M.marble, place(new T.CylinderGeometry(.96, 1.02, .16, 64), s.x, .08, s.z), place(new T.CylinderGeometry(.80, .84, .14, 64), s.x, .23, s.z)); kit.add(M.gold, place(new T.TorusGeometry(.97, .02, 8, 72).rotateX(Math.PI / 2), s.x, .16, s.z));
       const ring = new T.Mesh(new T.TorusGeometry(.88, .028, 10, 72).rotateX(Math.PI / 2), M.glow(s.slot ? "#8ae9ff" : "#ff9ecb", 1.8)); ring.position.set(s.x, .175, s.z); root.add(ring); (live.rings ??= []).push(ring);
+      const contact = createContactShadow({ width: .34, length: .26, soft: .46, strength: .52, color: 0x422336 });
+      contact.position.set(s.x, .318, s.z);
+      root.add(contact);
       const disc = new T.Mesh(new T.CylinderGeometry(.74, .74, .02, 48), M.marble); disc.position.set(s.x, .305, s.z); disc.receiveShadow = true; root.add(disc);
     } else {
       kit.add(M.marble, box(2.1, .09, 1.1, 0, .86, s.z)); kit.add(M.gold, box(2.16, .03, 1.16, 0, .80, s.z), ...[[-.9, -.4], [.9, -.4], [-.9, .4], [.9, .4]].map(([a, b]) => place(turned([[.05, 0], [.03, .05], [.045, .4], [.03, .75], [.06, .8]], 14), a, 0, s.z + b))); for (const x of SPOTS) kit.add(M.velvet, place(new T.CylinderGeometry(.24, .25, .03, 30), x, .92, s.z));
@@ -749,16 +756,18 @@ export function piece(kind, assets, high, size = 1, centre = false) {
 }
 
 // ---- the show -----------------------------------------------------------------------
-function buildRunway(venue, look, M, assets, high) {
+function buildRunway(venue, look, M, assets, high, mirror, detail) {
   const root = new T.Group(), kit = new Kit(), live = { turn: [] }; root.position.z = RUNWAY_Z; const L = FRONT - BACK, mid = (FRONT + BACK) / 2;
   // One fixed key and a glossy horizon, with the actual reflected show
   // composited later. The floor outside the stage shares the same lighting.
   const neon = venue === "shibuya-prism";
-  live.height = DECK; live.z = 0;
+  live.mirror = mirror;
   live.pools = [new T.Vector4(), new T.Vector4()];
   const floor = (surface, deck) => {
     const mat = new T.ShaderMaterial({
       uniforms: {
+        ...(deck && mirror ? mirror.uniforms : {}),
+        grain: { value: detail.map("plaster") },
         base: { value: surface.color }, tile: { value: surface.map },
         key: { value: new T.Color(look.sun[0]).multiplyScalar(.68) },
         sky: { value: new T.Color(look.fill[0]) }, walkers: { value: live.pools },
@@ -771,20 +780,26 @@ function buildRunway(venue, look, M, assets, high) {
           gl_Position=projectionMatrix*viewMatrix*p;
         }`,
       fragmentShader: `varying vec2 deckXZ, coords; varying vec3 toEye;
-        uniform vec4 walkers[2]; uniform vec3 base, key, sky; uniform sampler2D tile;
+        uniform vec4 walkers[2]; uniform vec3 base, key, sky; uniform sampler2D tile, grain;
+        ${deck && mirror ? MIRROR : ""}
         void main(){
           vec3 c=base${surface.map ? "*texture2D(tile,coords).rgb" : ""};
           float grazing=1.-abs(normalize(toEye).y);
           c=c*(key+sky*.29)+sky*(.012+.13*pow(grazing,5.));
+          vec4 polish=texture2D(grain,deckXZ*.58);
+          c*=.92+.08*polish.b;
+          ${deck && mirror ? `vec4 reflection=craftMirror(cameraPosition-toEye,(polish.rg-.5)*.004);
+          float sheen=(.21+.34*grazing*grazing)*(1.-.14*polish.a)*polish.b;
+          c=mix(c,min(reflection.rgb,vec3(3.)),reflection.a*sheen);` : ""}
           ${deck ? `for(int i=0;i<2;i++){
             vec4 w=walkers[i];
             vec2 d=(deckXZ-w.xy)*vec2(1.9,3.);
-            c*=1.-.46*exp(-dot(d,d)*2.);
+            c*=1.-.43*exp(-dot(d,d)*2.)-.24*exp(-dot(d,d)*8.);
             float radius=length(deckXZ-vec2(w.z,w.y));
             float ring=1.-smoothstep(.025,.055,abs(radius-.54));
-            c+=(i==0?vec3(1.,.26,.52):vec3(.24,.81,1.))*ring*w.w*2.;
+            c+=(i==0?vec3(1.,.26,.52):vec3(.24,.81,1.))*ring*w.w*3.2;
           }` : ""}
-          gl_FragColor=vec4(c,${deck ? "0." : "1."});
+          gl_FragColor=vec4(c,1.);
         }`,
     });
     mat.userData.metres = surface.userData.metres;
@@ -843,7 +858,7 @@ function buildRunway(venue, look, M, assets, high) {
   for (const k of [-1, 1]) for (let i = 0; i < 7; i++) { const z = BACK + 2 + i * 1.95; kit.add(M.gold, rod(.022, .8, k * 2.45, .4, z, 10), place(new T.IcosahedronGeometry(.045), k * 2.45, .83, z), place(turned([[.12, 0], [.12, .03], [.03, .07]], 9), k * 2.45, 0, z)); if (i < 6) { const c = new T.QuadraticBezierCurve3(new T.Vector3(k * 2.45, .74, z), new T.Vector3(k * 2.45, .42, z + .97), new T.Vector3(k * 2.45, .74, z + 1.95)); kit.add(velvet, new T.TubeGeometry(c, 12, .028, 7)); } }
   // Portal and curtains.
   const pz = BACK - .2;
-  const curtains = new T.InstancedMesh(drape(3.4, 6.3, 9, .16), velvet, 2);
+  const curtains = new T.InstancedMesh(drape(3.4, 6.3, 9, .16), M.velvet, 2);
   curtains.frustumCulled = false; live.curtains = curtains; root.add(curtains);
   kit.add(velvet, place(drape(6.6, 1.3, 14, .12), 0, venue === "riviera-terrace" ? 5.2 : 5.6, pz - .55));
   // The pit camera is far behind the cast. Fold its silhouette into the trim batch.
@@ -891,9 +906,20 @@ function buildRunway(venue, look, M, assets, high) {
 }
 
 export function createWorld({ scene, camera, renderer, venue, assets, high }) {
+  const { background, environment, environmentIntensity, fog } = scene;
+  const detail = detailPalette(high), hide = [];
+  const mirror = high && renderer?.getContext ? createMirror(renderer, scene, camera, { level: DECK, scale: .38, every: 2, hide }) : null;
   const look = LOOKS[venue] ?? LOOKS["grand-atelier"], M = materials(assets, high, look), root = new T.Group(); scene.add(root);
   scene.background = new T.Color(look.sky); scene.fog = new T.Fog(...look.fog); if (assets) { scene.environment = assets.hdr[venue].clone(); scene.environment.needsUpdate = true; } scene.environmentIntensity = look.env;
-  const atelier = buildAtelier(venue, look, M, assets, high), runway = buildRunway(venue, look, M, assets, high, renderer); root.add(atelier.root, runway.root);
+  const spot = { sun: new T.Vector3(5, 5, -9).normalize(), tint: look.rim[0] };
+  detail(M.velvet, "cloth", { scale: 3, bump: .34, cavity: .5, rough: .42 });
+  translucent(M.velvet, { ...spot, thin: .32, mask: "gDetail.b" });
+  const atelier = buildAtelier(venue, look, M, assets, high), runway = buildRunway(venue, look, M, assets, high, mirror, detail);
+  root.add(atelier.root, runway.root);
+  const { top, lights, motes, rain, curtains } = runway.live;
+  top.name = "Mirror catwalk";
+  curtains.name = "Velvet curtains";
+  hide.push(top, lights, motes, rain);
   runway.live.lights.name = "Runway spots";
   const time = [], sky = []; let dome = null;
   if (venue === "riviera-terrace") { const s = new T.Vector3(-.55, .13, -.82); dome = skyDome("#2f3176", "#c65a76", "#ff9a4e", s); const w = sea(s); root.add(dome, w); sky.push(dome, w); time.push(dome.material.uniforms.uTime, w.material.uniforms.uTime); }
@@ -904,12 +930,13 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
   // Shared environment plus a warm key, cool edge and hemispherical fill.
   const hemi = new T.HemisphereLight(look.fill[0], look.fill[1]), sun = new T.DirectionalLight(look.sun[0]), rim = new T.DirectionalLight(look.rim[0]);
   root.add(hemi, sun, sun.target, rim, rim.target);
+  sun.shadow.radius = 2;
   sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.0004; sun.shadow.normalBias = .025;
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 34 });
   sun.shadow.camera.updateProjectionMatrix();
+  const restore = useFilmic(renderer, look.exposure);
   let draw = null;
   if (renderer?.getContext) {
-    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = look.exposure;
     draw = pipeline(renderer, scene, camera, atelier, runway, sun, sky, look, venue === "shibuya-prism", high);
   }
   let onShow = null;
@@ -982,7 +1009,6 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
         }
         R.prisms.instanceMatrix.needsUpdate = true;
       }
-      R.z = walkers[0].z;
       b.scale.set(.74, .95, .74);
       for (let i = 0; i < 2; i++) {
         const w = walkers[i], x = w.x, z = w.z;
@@ -997,5 +1023,34 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
   }
   // Hand each prop its station number so it can answer when someone comes close.
   let d = 0; for (const s of STATIONS) if (s.type === "display") atelier.live.displays[d++].userData.id = s.id;
-  return { root, look, set, update, draw, sparkles, sign: atelier.live.sign, reset() { sparkles.reset(); atelier.live.glow.userData.reset(); }, dispose() { sun.shadow.dispose(); } };
+  function dispose() {
+    restore();
+    mirror?.dispose();
+    sun.shadow.dispose();
+    // The wardrobe reuses cuts and materials across performers. Release each
+    // object once, including scans used only by the static studio plate.
+    const resources = new Set();
+    function collect(m) {
+      if (!m || resources.has(m)) return;
+      resources.add(m);
+      for (const t of Object.values(m)) if (t?.isTexture) resources.add(t);
+      for (const u of Object.values(m.uniforms ?? {})) {
+        if (u.value?.isTexture && !u.value.isRenderTargetTexture) resources.add(u.value);
+      }
+    }
+    root.traverse(o => {
+      if (o.isInstancedMesh) resources.add(o);
+      if (o.geometry) resources.add(o.geometry);
+      for (const m of [o.material].flat()) collect(m);
+    });
+    M.all.forEach(collect);
+    resources.delete(top.material.uniforms.grain.value); // Owned by the detail palette.
+    for (const item of resources) item.dispose();
+    detail.dispose();
+    root.removeFromParent();
+    if (scene.environment !== environment) scene.environment?.dispose();
+    Object.assign(scene, { background, environment, environmentIntensity, fog });
+  }
+  return { root, look, spot, detail, set, update, draw, sparkles, sign: atelier.live.sign,
+    reset() { sparkles.reset(); atelier.live.glow.userData.reset(); }, dispose };
 }

@@ -27,7 +27,7 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
   const makeTarget = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
   const hdr = high ? makeTarget({ depthBuffer: true, samples: 0 }) : null, mips = high ? Array.from({ length: 2 }, () => [makeTarget(), makeTarget()]) : [];
   const down = high && pass({ uMap: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } }, `varying vec2 vUv; uniform sampler2D uMap; uniform vec2 uTexel; uniform float uFirst;
-    void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y+=2) for (int x = -1; x <= 1; x+=2) { float w = .25; vec3 s = min(texture2D(uMap, vUv + vec2(x, y) * (.5 * uTexel)).rgb, vec3(24.)); if (uFirst > .5) { float l = max(s.r, max(s.g, s.b)); w /= 1. + l; s *= smoothstep(.85, 2.2, l); } c += s * w; } gl_FragColor = vec4(c, 1.); }`);
+    void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y+=2) for (int x = -1; x <= 1; x+=2) { float w = .25; vec3 s = min(texture2D(uMap, vUv + vec2(x, y) * (.5 * uTexel)).rgb, vec3(24.)); if (uFirst > .5) { float l = max(s.r, max(s.g, s.b)); w /= 1. + l; s *= smoothstep(1.5, 2.8, l); } c += s * w; } gl_FragColor = vec4(c, 1.); }`);
   const up = high && pass({ uMap: { value: null }, uUnder: { value: null }, uTexel: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D uMap, uUnder; uniform vec2 uTexel;
     void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y+=2) for (int x = -1; x <= 1; x+=2) c += texture2D(uMap, vUv + vec2(x, y) * (.5 * uTexel)).rgb; gl_FragColor = vec4(c * .2125 + texture2D(uUnder, vUv).rgb, 1.); }`);
   const grade = high && pass({ uMap: { value: null }, uBloom: { value: null }, uTime: U.uTime, uGlowAmount: { value: .3 }, uWarm: { value: 0 } }, `varying vec2 vUv; uniform sampler2D uMap, uBloom; uniform float uTime, uGlowAmount, uWarm;
@@ -113,7 +113,7 @@ export function createView({ renderer, scene, camera, U, high, mode, localHero, 
       eye.setViewOffset(width, height, a.x + (cx - a.x) * t, a.y + (cy - a.y) * t, a.z, a.w);
       view(a.x, height - a.y - a.w, a.z, a.w);
     }
-    eye.updateMatrixWorld(); prepareEye(eye);
+    eye.updateMatrixWorld(); prepareEye(eye, whole);
     renderer.render(scene, eye);
   }
   function view(x, y, w2, h2) {

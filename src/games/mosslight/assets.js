@@ -190,7 +190,10 @@ export function surfaces() {
   for (let i = 0; i < size * size * count; i++) {
     const l = Math.floor(i / size / size), x = i % size, y = Math.floor(i / size) % size;
     const wave = .45 + .75 * patch(x, y, l, 6) + .25 * patch(x, y, l, 16) + .1 * dice(i), k = 255 * (GREY[l] * wave) ** (1 / 2.2);
-    a.set([k, k, k, 255], i * 4); b.set([128, 128, 215, 255], i * 4);
+    // The portable kit uses the same packed normal/roughness channels as the scans.
+    const slope = (dx, dy) => 128 + 64 * (patch(x + dx, y + dy, l, 16) - patch(x, y, l, 16));
+    a.set([k, k, k, 255], i * 4);
+    b.set([slope(1, 0), slope(0, 1), 238 - 59 * patch(x, y, l, 6), 255], i * 4);
   }
   return plain = { diff: arrayTexture(a, size, count, true), normal: arrayTexture(b, size, count, false) };
 }

@@ -1,6 +1,7 @@
 // Builds one chapter's scenery around the rules' plain shapes, lights it and
 // keeps it moving. Layout comes from chapters.js, art from the kit.
 import * as THREE from "three";
+import { createMirror } from "../../pbr-craft.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { lanterns, nearby, stonework, stream, waterfalls } from "./batches.js";
 import { pack, tips } from "./assets.js";
@@ -34,15 +35,20 @@ export const MOODS = {
 };
 
 export function createWorld({ scene, renderer, U, fx, sim, high }) {
-  const cameraPasses = [];
+  const { fog, background, environment, environmentIntensity } = scene;
+  const cameraPasses = [], waterSheets = [], reflectedEye = new THREE.PerspectiveCamera();
+  let mirror;
   let root = null, mover = null, sun = null, hemi = null, mood = null, falls = [], streams = [], batched = [], tick = [], env = null, posts = [];
   const pmrem = pack.ready ? new THREE.PMREMGenerator(renderer) : null, envs = {};
 
   function clear() {
     if (!root) return;
-    cameraPasses.length = 0;
+    mirror?.dispose();
+    mirror = null;
+    cameraPasses.length = waterSheets.length = 0;
     const seen = new Set();
     root.traverse(o => {
+      if (o.isBatchedMesh) seen.add(o.geometry); // BatchedMesh.dispose owns its merged geometry.
       if (o.isInstancedMesh || o.isBatchedMesh) o.dispose();
       if (o.isLight && o.shadow) o.shadow.dispose?.();
       for (const x of [o.geometry, ...(Array.isArray(o.material) ? o.material : [o.material])]) if (x && !seen.has(x)) { seen.add(x); x.uniforms?.uShore?.value.dispose(); x.dispose?.(); }
@@ -61,7 +67,7 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     env = envs[def.mood]?.texture ?? null; scene.environment = env; scene.environmentIntensity = env ? mood.env : 0;
     hemi = new THREE.HemisphereLight(mood.hemi[0], mood.hemi[1], env ? mood.hemi[2] : mood.hemi[2] * 2.2);
     sun = new THREE.DirectionalLight(mood.sunColor, mood.power);
-    sun.castShadow = renderer.shadowMap.enabled; sun.shadow.mapSize.set(high ? 1024 : 512, high ? 1024 : 512); sun.shadow.bias = -.0004; sun.shadow.normalBias = .045; sun.shadow.radius = 1.5;
+    sun.castShadow = high && renderer.shadowMap.enabled; sun.shadow.mapSize.set(high ? 1024 : 512, high ? 1024 : 512); sun.shadow.bias = -.0004; sun.shadow.normalBias = .045; sun.shadow.radius = 1.5;
     root.add(hemi, sun, sun.target);
     const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), sky(U, { ...mood.sky, sky: pack.skies[def.mood] ?? null }));
     dome.frustumCulled = false; dome.renderOrder = 100; root.add(dome);
@@ -161,8 +167,11 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
       data[k] = clamp(near / 6) * 255; data[k + 1] = clamp(deep / 3) * 255; data[k + 3] = 255;
     }
     const shore = new THREE.DataTexture(data, nx, nz); shore.magFilter = shore.minFilter = THREE.LinearFilter; shore.needsUpdate = true;
-    const g = new THREE.PlaneGeometry(w, d).rotateX(-PI / 2), m = new THREE.Mesh(g, water(U, { ...mood.water, ...o, shore, area: new THREE.Vector4(x0, z0, w, d), sky: pack.skies[def.mood] ?? null, turn: mood.sky.turn, ripples: fx.ripples }));
-    m.position.set(x0 + w / 2, def.water, z0 + d / 2); m.renderOrder = 1; root.add(m);
+    mirror = high && renderer.isWebGLRenderer ? createMirror(renderer, scene, reflectedEye, {
+      level: def.water, every: 2, scale: .29, hide: waterSheets,
+    }) : null;
+    const g = new THREE.PlaneGeometry(w, d).rotateX(-PI / 2), m = new THREE.Mesh(g, water(U, { high, ...mood.water, ...o, mirror, shore, area: new THREE.Vector4(x0, z0, w, d), sky: pack.skies[def.mood] ?? null, turn: mood.sky.turn, ripples: fx.ripples }));
+    m.position.set(x0 + w / 2, def.water, z0 + d / 2); m.renderOrder = 1; root.add(m); waterSheets.push(m);
     return m;
   }
   /** A shallow ring of still water, for the lantern's basin. */
@@ -170,8 +179,8 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     const n = 64, w = r1 * 2, data = new Uint8Array(n * n * 4);
     for (let i = 0; i < n * n; i++) { const d = Math.hypot((i % n + .5) / n * w - r1, (floor(i / n) + .5) / n * w - r1), near = max(0, min(d - r0, r1 - d)); data[i * 4] = clamp((near * 1.6 + .25) / 6) * 255; data[i * 4 + 1] = clamp(near * .5) * 255; data[i * 4 + 3] = 255; }
     const shore = new THREE.DataTexture(data, n, n); shore.magFilter = shore.minFilter = THREE.LinearFilter; shore.needsUpdate = true;
-    const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 48, 1).rotateX(-PI / 2), water(U, { ...mood.water, flow: [.05, .04], shore, area: new THREE.Vector4(x - r1, z - r1, w, w), sky: pack.skies[mood === MOODS.grove ? "grove" : "aqueduct"] ?? null, turn: mood.sky.turn, ripples: fx.ripples }));
-    m.position.set(x, y, z); m.renderOrder = 1; root.add(m);
+    const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 48, 1).rotateX(-PI / 2), water(U, { high, ...mood.water, flow: [.05, .04], shore, area: new THREE.Vector4(x - r1, z - r1, w, w), sky: pack.skies[mood === MOODS.grove ? "grove" : "aqueduct"] ?? null, turn: mood.sky.turn, ripples: fx.ripples }));
+    m.position.set(x, y, z); m.renderOrder = 1; root.add(m); waterSheets.push(m);
   }
   function valley(ctx, land, { x = 78, z0 = 34, z1 = -150, kind = KIND.ground, tint, rockTint }) {
     const nu = high ? 76 : 56, nv = high ? 96 : 72;
@@ -346,7 +355,17 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
   const lookAt = new THREE.Vector3();
   return {
     get mood() { return mood; }, get giant() { return mover?.giant ?? null; }, load,
-    prepareEye(camera) { for (const prepare of cameraPasses) prepare(camera); },
+    prepareEye(camera, whole) {
+      for (const prepare of cameraPasses) prepare(camera);
+      if (!mirror) return;
+      // Both halves have independent projections. Use the sky reflection in
+      // split screen so the other player's view never appears in the river.
+      if (!whole) { mirror.uniforms.uMirrorOn.value = 0; return; }
+      reflectedEye.copy(camera, false);
+      const pending = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
+      try { mirror.render(); } finally { renderer.shadowMap.needsUpdate = pending; }
+    },
     update(o) {
       const { time, dt, pip, lumi } = o;
       mover.update(o);
@@ -366,6 +385,6 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
       sun.target.position.copy(lookAt); sun.position.copy(U.uSun.value).multiplyScalar(60).add(lookAt); sun.target.updateMatrixWorld();
       if (abs(cam.right - half) > .5) { cam.left = cam.bottom = -half; cam.right = cam.top = half; cam.near = 4; cam.far = 130; cam.updateProjectionMatrix(); }
     },
-    dispose() { clear(); for (const t of Object.values(envs)) t.dispose(); pmrem?.dispose(); scene.environment = null; },
+    dispose() { clear(); for (const t of Object.values(envs)) t.dispose(); pmrem?.dispose(); Object.assign(scene, { fog, background, environment, environmentIntensity }); },
   };
 }

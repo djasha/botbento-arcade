@@ -42,7 +42,7 @@ Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `ar
 
 ## Drawing budget
 
-Aim for 22 draw calls or fewer with two fighters on any stage. Each layer is one merged, vertex-coloured draw. `cull()` drops faces that no camera can see. `bake()` folds the stage's fixed lights into the vertex colours, so scenery needs no lighting. The planks use `boards()`, which lights a floor that never turns. Keep new scenery inside an existing batch, and call `cull()` before `bake()`. The cameras that `cull()` allows for are listed in `assets.js`; widen them if a camera moves further.
+Keep the fight within 22 visible meshes on every stage. The fighters, props and scenery use merged batches. The planks and inlay receive live shadows. The distant cloud banks and convoy use baked lighting. Cull fixed scenery before baking and keep the allowed camera positions in `assets.js` up to date. The dry courts and the airship have no bodies of water, so they skip water reflections and caustics.
 
 The six clockworks share one skin. Its draw range covers the active fighters. Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
 

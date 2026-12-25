@@ -150,12 +150,20 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   const near = d => { let q = 1e9; for (const h of sim.heroes) q = Math.min(q, (d.x - h.x) ** 2 + (d.z - h.z) ** 2); return q; };
 
   function reset() { audio.mute(); sim.reset(); motion.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { view.cut(); for (const a of actors) a.reset(); fx.clear(); } guide.clear(); hud.reset(sim); }
+  let disposed = false;
   enter(); hud.reset(sim);
   return {
     reset, update, render, status: () => sim.status(), inspect: () => ({ ...sim.inspect(), split: view.split }), botPolicy: slot => sim.botPolicy(slot), digest: () => sim.digest(),
     dispose() {
+      if (disposed) return;
+      disposed = true;
       setDraw?.(null); hud.dispose(); audio.dispose(); world.dispose(); view.draw.dispose();
-      root.traverse(o => { if (o.isInstancedMesh) o.dispose(); o.skeleton?.dispose(); o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m?.dispose?.(); });
+      const owned = new Set();
+      root.traverse(o => {
+        if (o.isInstancedMesh) owned.add(o);
+        for (const r of [o.skeleton, o.geometry, o.material].flat()) if (r) owned.add(r);
+      });
+      for (const r of owned) r.dispose();
       scene.remove(root);
     },
   };

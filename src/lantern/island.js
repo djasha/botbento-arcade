@@ -1,5 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { rimLight } from "../pbr-craft.js";
+import { paper, sun } from "./light.js";
 import { createAsset } from "./lamp.js";
 import { steps, turnsTo } from "./board.js";
 
@@ -22,7 +24,7 @@ const tones=[
 
 // Geometry is shared between all tiles. Each batch uses one draw call,
 // including the moving filaments. No per-frame geometry or material churn.
-export function island(root, layout, high) {
+export function island(root, layout, high, detail) {
  const {size,world,spring,solved}=layout;
  const [navy,ceramic,jade,ice,honey]=tones[world];
  const litGold=0xffbf4c, steel=0x388284;
@@ -37,6 +39,9 @@ export function island(root, layout, high) {
  new T.MeshBasicMaterial(),
  new T.MeshBasicMaterial({transparent:true,opacity:.24,depthWrite:false,blending:T.AdditiveBlending}),
  ];
+ detail(mats[0],"plaster",{scale:2.1,bump:.23,cavity:.4,rough:.6});
+ rimLight(mats[0],{sun,tint:honey,strength:.34,power:3,shadowed:false});
+ detail(mats[1],"steel",{bump:.09,cavity:.24,rough:.4});
  const batches=new Map(), v=new T.Object3D();
  const pieces=[];
  function piece(geo,mat,color,x,y,z,w,h,d,ry=0,rz=0,rx=0,tile=-1,on=color){
@@ -44,7 +49,10 @@ export function island(root, layout, high) {
    if(!batches.has(key))batches.set(key,{geo,mat,n:0});
    const b=batches.get(key);
    v.position.set(x,y,z);v.scale.set(w,h,d);v.rotation.set(rx,ry,rz,'YXZ');v.updateMatrix();
-   pieces.push({b,at:b.n++,off:new T.Color(color),on:new T.Color(on),local:v.matrix.clone(),tile});
+   // Only powered filaments and jewels cross the bloom threshold.
+   const powered=new T.Color(on);
+   if(mat===2&&tile>=0&&color!==on)powered.multiplyScalar(3.15);
+   pieces.push({b,at:b.n++,off:new T.Color(color),on:powered,local:v.matrix.clone(),tile});
  }
  const slab=(geo,m,c,y,w,h)=>piece(geo,m,c,0,y,0,w,h,w);
  slab(bevel,0,navy,-.38,size+.29,.53);
@@ -102,6 +110,11 @@ export function island(root, layout, high) {
      pin(coin,2,0x143c50,.276,r*.9,.021,honey);
      if(i===spring){
        const lamp=createAsset(honey,iris);
+       const panes=lamp.getObjectByName("lamp-glow"),body=lamp.getObjectByName("lamp-body").material;
+       panes.material.dispose();
+       panes.material=paper(detail);
+       detail(body,"wood",{project:"position.xy + position.z * vec2(.6,.18)",scale:4,bump:.22,cavity:.35});
+       rimLight(body,{sun,tint:honey,strength:.54,shadowed:false});
        lamp.position.set(x,.28,z);
        lamp.traverse(part=>{ if(part.isMesh){ part.castShadow=part.name!=="lamp-glow";part.receiveShadow=part.castShadow; } });
        root.add(lamp);

@@ -1,4 +1,7 @@
 import * as T from 'three';
+import { rimLight, translucent } from '../pbr-craft.js';
+import { detailPalette } from '../world-craft.js';
+import { paper, sky, sun as SUN } from './light.js';
 import { random } from './board.js';
 
 // The garden around the Lantern Atlas board: landscaped islets, flowering
@@ -9,7 +12,6 @@ import { random } from './board.js';
 
 const TAU = Math.PI * 2, WATER = -0.55, HALF = 2.5, TOP = 0.84, TILE = 0.03;
 const VIEW = new T.Vector3(1.5, 16, 8).normalize();
-const SUN = new T.Vector3(-4, 10, 3).normalize();
 const KX = 1.5 / 16, KZ = 8 / 16;            // ground shift per unit of height, along the view ray
 const SX = 0.4, SZ = -0.3;                   // painted shadow shift per unit of height
 const YAW = Math.atan2(1.5, 8), CY = Math.cos(YAW), SY = Math.sin(YAW);
@@ -243,7 +245,8 @@ function petalGeo() {
   return g;
 }
 
-export function garden(root, { size = 5, world = 1, reduced = false, high = false } = {}) {
+export function garden(root, { size = 5, world = 1, reduced = false, high = false, palette } = {}) {
+  const detail = palette ?? detailPalette(high);
   const P = PAL[world] ?? PAL[1], scale = size / 5;
   const rnd = random(0x51a7e + (world | 0) * 7919), rr = (a, b) => a + (b - a) * rnd();
   const col = (h) => new T.Color(h);
@@ -252,7 +255,7 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     wall: ramp(P.wall), stone: ramp(P.stone), paper: ramp(P.paper), lily: ramp(P.lily), lotus: ramp(P.lotus),
   };
   const K = { sand: col(P.sand), trim: col(P.trim), lacquer: col(P.lacquer), wood: col(P.wood), glow: col(P.glow), heart: col(P.heart), white: col('#ffffff') };
-  const land = new Batch(), leaf = new Batch(true), gloss = new Batch(), lum = new Batch();
+  const land = new Batch(), timber = new Batch(), leaf = new Batch(true), gloss = new Batch(), lum = new Batch();
   const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = V(), tc = new T.Color(), tc2 = new T.Color();
   const at = (x, y, z, ry = 0, sx = 1, sy = sx, sz = sx) => m.compose(v.set(x, y, z), q.setFromEuler(e.set(0, ry, 0)), V(sx, sy, sz));
 
@@ -345,7 +348,7 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     const pts = [V(x, y0, z)];
     for (let i = 1; i <= 4; i++) { a += rr(-1.4, 1.4); const d = s * 0.22 * (i / 4) * rr(0.5, 1.5); pts.push(V(x + Math.cos(a) * d, y0 + H * i / 4, z + Math.sin(a) * d)); }
     const trunk = new T.CatmullRomCurve3(pts);
-    land.add(tube(pts, 0.09 * s, 0.035 * s, near ? 6 : 5, near ? 8 : 5), null, bark);
+    timber.add(tube(pts, 0.09 * s, 0.035 * s, near ? 6 : 5, near ? 8 : 5), null, bark);
     const pads = [[pts[4].clone().setY(pts[4].y + s * 0.06), s * rr(0.36, 0.46), 1]];
     const nb = lod === 2 || (lod && !high) ? 2 : lod ? 3 : (kind === 2 ? 3 : 4) + (rnd() < 0.6 ? 1 : 0);
     let ba = rr(0, TAU);
@@ -353,7 +356,7 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
       const t0 = 0.4 + 0.5 * b / nb, o = trunk.getPoint(t0), len = spread * rr(0.7, 1.05) * (1.15 - 0.45 * t0), tw = rr(-0.8, 0.8), up = len * rr(0.22, 0.5);
       ba += 2.4 + rr(-0.4, 0.4);
       const bp = [o, ...[[0.38, 0.6, 0.4], [0.75, 0.95, 0.8], [1, 1, 1]].map(([f, uf, tf]) => V(o.x + Math.cos(ba + tw * tf) * len * f, o.y + up * uf, o.z + Math.sin(ba + tw * tf) * len * f))];
-      land.add(tube(bp, 0.045 * s * (1.2 - t0 * 0.5), 0.012 * s, near ? 5 : 4, near ? 5 : 3), null, bark);
+      timber.add(tube(bp, 0.045 * s * (1.2 - t0 * 0.5), 0.012 * s, near ? 5 : 4, near ? 5 : 3), null, bark);
       pads.push([bp[3], s * rr(0.28, 0.4), 1]);
       if (near && (high || b % 2 === 0)) pads.push([bp[2].clone().add(V(rr(-0.1, 0.1) * s, s * 0.1, rr(-0.1, 0.1) * s)), s * rr(0.17, 0.25)]);
     }
@@ -486,7 +489,7 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n, c = pt(t, 0, 0), tone = i % 2 ? 0.86 : 1.08;
       m.compose(c, q.setFromEuler(e.set(-Math.atan(arch * Math.PI * Math.cos(Math.PI * t) / len), yaw, 0, 'YXZ')), V(1, 1, 1));
-      land.add(new T.BoxGeometry(wd, 0.045, len / n * 1.04), m, (cc, p, nn) => cc.copy(plank).multiplyScalar(tone * (0.7 + 0.35 * lit(nn))));
+      timber.add(new T.BoxGeometry(wd, 0.045, len / n * 1.04), m, (cc, p, nn) => cc.copy(plank).multiplyScalar(tone * (0.7 + 0.35 * lit(nn))));
     }
     for (const side of [-wd / 2, wd / 2]) {
       gloss.add(tube([0, 0.25, 0.5, 0.75, 1].map((t) => pt(t, side, 0.19)), 0.02, 0.02, 4, n), null, solidCol(K.lacquer));
@@ -667,9 +670,15 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
   const group = new T.Group();
   group.name = 'lantern-garden'; group.scale.setScalar(scale); group.position.y = WATER * (1 - scale);
   const uTime = { value: 0 };
-  const landMat = new T.MeshLambertMaterial({ vertexColors: true }), glossMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.12 });
-  const leafMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-  for (const mat of [landMat, glossMat, leafMat]) mat.color.setScalar(P.gain);
+  const project = 'position.xz + position.y * vec2(.36,.78)';
+  const finish = (kind, roughness, bump, extra = {}) => {
+    const m = new T.MeshStandardMaterial({ vertexColors: true, roughness, ...extra });
+    m.color.setScalar(P.gain);
+    return detail(m, kind, { project, bump, cavity: .38, scale: 1.6, rough: .55 });
+  };
+  const landMat = finish('plaster', .78, .36), glossMat = finish('wood', .34, .12, { metalness: .12 });
+  const woodMat = finish('wood', .59, .28), leafMat = finish('snow', .72, .22, { side: T.DoubleSide });
+  if (high) rimLight(landMat, { sun: SUN, strength: .17, tint: P.paper[1], shadowed: false });
   if (!reduced) {
     leafMat.onBeforeCompile = (s) => {
       s.uniforms.uTime = uTime;
@@ -681,9 +690,11 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     };
     leafMat.customProgramCacheKey = () => 'lantern-garden-sway';
   }
-  const lumMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), lanternMat = lumMat.clone();
+  translucent(leafMat, { sun: sky, tint: P.paper[1], thin: .31 });
+  const lumMat = new T.MeshBasicMaterial({ vertexColors: true }), lanternMat = paper(detail, true);
   const glowMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
   const smallMat = new T.MeshLambertMaterial({ side: T.DoubleSide }), fishMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, emissive: col(P.fish[0]).multiplyScalar(0.18) });
+  translucent(smallMat, { sun: sky, tint: P.paper[1], thin: .26 });
   smallMat.color.setScalar(P.gain); fishMat.color.setScalar(P.gain);
   const made = [];
   const mesh = (geo, mat, count) => {
@@ -693,6 +704,7 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     return o;
   };
   mesh(land.build(), landMat).receiveShadow = true;
+  mesh(timber.build(), woodMat).receiveShadow = true;
   mesh(gloss.build(), glossMat).receiveShadow = true;
   mesh(leaf.build(), leafMat);
   mesh(lum.build(), lumMat);
@@ -788,13 +800,18 @@ export function garden(root, { size = 5, world = 1, reduced = false, high = fals
     c = last < 0 ? goal : c + (goal - c) * Math.min(1, Math.max(0, t - last) * 2.5);
     last = t;
     const breath = reduced ? 1 : 1 + 0.05 * Math.sin(t * 1.6);
-    glowMat.color.copy(K.glow).multiplyScalar(lerp(P.night ? 0.42 : 0.2, P.night ? 1 : 0.72, c) * breath);
+    glowMat.color.copy(K.glow).multiplyScalar(lerp(P.night ? .62 : .4, P.night ? 1.45 : 1.12, c) * breath);
     lumMat.color.setScalar(lerp(0.6, 1.1, c));
-    lanternMat.color.setScalar(lerp(0.58, 1.12, c));
+    lanternMat.emissiveIntensity = lerp(2.1, 3.7, c) * breath;
     uTime.value = t;
     if (!reduced || Math.abs(c - drawn) > 0.004) { animate(reduced ? 0 : t); drawn = c; }
   }
-  tick.dispose = () => { root.remove(group); for (const o of made) { o.geometry.dispose(); o.material.dispose(); } };
+  tick.dispose = () => {
+    root.remove(group);
+    for (const o of made) { if (o.isInstancedMesh) o.dispose(); o.geometry.dispose(); }
+    for (const mat of new Set(made.map(o => o.material))) mat.dispose();
+    if (!palette) detail.dispose();
+  };
   tick(0, 0);
   return tick;
 }

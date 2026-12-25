@@ -38,6 +38,7 @@ Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow 
 - `foliage.js` grows crowns, bushes, ivy and grass, and bakes a chapter's plants into one draw. Crowns more than 19 m away switch to a lighter shape.
 - `batches.js` folds all stone into one multi-draw, all lamps into another, running water into one mesh, and both sprites with their cloth into one skinned mesh. Each multi-draw picks its pieces for each eye and for the sun.
 - `world.js`, `masonry.js`, `movers.js` and `effects.js` build the scene; `shaders.js` holds its materials; `view.js` owns cameras, split, bloom and grade.
+- High quality reflects the grove and aqueduct in the river every other frame. Split views and performance mode reflect the sky, keeping both cameras independent.
 - `guide.js` draws the way to a friend from `sim.call`, inside the batches of `effects.js`.
 - `actors.js` animates the sprites. `sprites.js` holds their rig, and `createAsset(accent)`, which needs no DOM or renderer. `rig-data.js` is baked by Blender.
 - `hud.js` and `audio.js` hold the words and the synthesized sound. Both do nothing without a browser. The words touch the page only when something changes.

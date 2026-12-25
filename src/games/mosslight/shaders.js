@@ -1,6 +1,7 @@
 // Every material in Mosslight. They share one block of uniforms, so the sun, the
 // haze and the four moving lights agree on stone, leaves, water and sprites.
 import * as THREE from "three";
+import { CAUSTICS, MIRROR } from "../../pbr-craft.js";
 import { means, surfaces } from "./assets.js";
 
 export const GLOWS = 4;
@@ -42,7 +43,9 @@ void peek(vec3 p, float whole) {
 vec3 haze(vec3 c, vec3 p) {
   vec3 d = p - cameraPosition; float l = length(d); d /= l;
   float k = l * uHaze.x, f = 1. - exp(-k - k * k * .49), s = max(dot(d, uSun) * .5 + .5, 0.), s2 = s * s;
-  f *= .5 + .7 * exp(-max(p.y - uHaze.y, 0.) * uHaze.z);
+  // Integrate the low mist along the view ray, lifting the sunward shafts.
+  float mid = max(cameraPosition.y + .5 * l * d.y - uHaze.y, 0.);
+  f *= .48 + (.66 + .22 * s2 * s2) * exp(-mid * uHaze.z);
   return mix(c, mix(uHazeColor, uHazeSun, s2 * s2 * s), clamp(f, 0., uHaze.w));
 }
 vec3 glows(vec3 p, vec3 n) {
@@ -75,8 +78,9 @@ function hook(material, key, U, names, edit) {
 const HAZE = "gl_FragColor.rgb = haze(gl_FragColor.rgb, vWorld);\n#include <tonemapping_fragment>";
 const RIM = `
 float edge = pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 3.);
-outgoingLight += uRim * edge * (.55 + .45 * inverseTransformDirection(normal, viewMatrix).y);
-outgoingLight += glows(vWorld, inverseTransformDirection(normal, viewMatrix)) * diffuseColor.rgb * .35;
+vec3 worldN = inverseTransformDirection(normal, viewMatrix);
+outgoingLight += uRim * edge * (.42 + .82 * smoothstep(-.2, .66, dot(worldN, uSun)));
+outgoingLight += glows(vWorld, worldN) * diffuseColor.rgb * .35;
 #include <opaque_fragment>`;
 const GLOW = "outgoingLight += glows(vWorld, inverseTransformDirection(normal, viewMatrix)) * diffuseColor.rgb;\n#include <opaque_fragment>";
 
@@ -160,7 +164,10 @@ vec3 kitNormal; float kitRough, kitMetal; vec3 kitGlow;`)
       albedo = mix(albedo, green, cover * .94); kitRough = mix(kitRough, .97, cover); kitMetal *= 1. - cover; dn *= 1. + cover * .3;
     }
   }
-  float wet = 1. - smoothstep(uWaterLine + .1, uWaterLine + .75, vWorld.y + lum * .12);
+  // Dew pools in moss and low stone pockets, leaving exposed ridges dry.
+  float wet = 1. - smoothstep(uWaterLine + .1, uWaterLine + .9, vWorld.y + lum * .12);
+  wet = max(wet, moss * smoothstep(.48, .94, n.y) * (1. - smoothstep(.65, 1.08, lum)) * .79);
+  albedo *= mix(.81, 1., smoothstep(.42, .96, lum));
   albedo *= 1. - .5 * wet; kitRough = mix(kitRough, .22, wet * .8);
   if (kind == 7) albedo *= 1.45;
   diffuseColor.rgb = albedo;
@@ -234,7 +241,8 @@ if (vSoft > .9) {
 diffuseColor.rgb = vTone.rgb * mix(vec3(1.), mix(vec3(.42, .74, .62), vec3(1.3, 1.14, .72), smoothstep(.12, .92, lift)), .4 + .6 * vSoft);`)
       .replace("#include <opaque_fragment>", `
 float through = max(dot(look, uSun), 0.);
-outgoingLight += diffuseColor.rgb * uSunColor * (through * through * through * .55 + .05);
+float thin = (.14 + .2 * vSoft) * smoothstep(-.2, .86, -dot(facing, uSun));
+outgoingLight += sqrt(max(diffuseColor.rgb, 0.)) * uSunColor * (through * through * through * .4 + thin + .025);
 outgoingLight += vTone.rgb * vTone.a * (1.5 + .5 * sin(uTime * 1.6 + vWorld.x * 2.3 + vWorld.y * 1.7));
 ${GLOW}`).replace("#include <tonemapping_fragment>", HAZE);
   });
@@ -247,16 +255,20 @@ export function coat(U, { skin, lamp }) {
   hook(m, "coat", U, [], shader => {
     Object.assign(shader.uniforms, { uRims: { value: rims }, uSkin: { value: skin }, uLamp: { value: lamp }, uSilk: { value: silk } });
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 surface, part; uniform vec3 uRims[2], uSkin[2], uLamp[2], uSilk[2]; varying vec3 vWorld, vRim, vShine; varying vec2 vSurface;")
+      .replace("#include <common>", "#include <common>\nattribute vec4 surface, part; uniform vec3 uRims[2], uSkin[2], uLamp[2], uSilk[2]; varying vec3 vWorld, vRim, vShine; varying vec3 vSurface;")
       .replace("#include <project_vertex>", `#include <project_vertex>
 int hero = int(part.x + .5);
-vWorld = (modelMatrix * vec4(transformed, 1.)).xyz; vSurface = surface.xy;
+vWorld = (modelMatrix * vec4(transformed, 1.)).xyz; vSurface = surface.xyw;
 vRim = uRims[hero] * (1. - part.y * .86); vShine = uSkin[hero] * surface.z + uLamp[hero] * surface.w + uSilk[hero] * part.y;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld, vRim, vShine; varying vec2 vSurface;\n" + SHARED)
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld, vRim, vShine; varying vec3 vSurface;\n" + SHARED)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurface.x;")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurface.y;")
-      .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += vShine;")
+      .replace("#include <emissivemap_fragment>", `
+        float face = saturate(dot(normal, normalize(vViewPosition)));
+        float back = saturate(-dot(inverseTransformDirection(normal, viewMatrix), uSun));
+        vec3 paper = vShine * (.62 + 1.4 * face * face) + vRim * (.45 * back + 1.35 * pow(face, 6.));
+        totalEmissiveRadiance += mix(vShine, paper, vSurface.z);`)
       .replace("#include <opaque_fragment>", RIM.replace("uRim", "vRim")).replace("#include <tonemapping_fragment>", HAZE);
   });
   return m;
@@ -305,7 +317,8 @@ void main() {
   float face = max(dot(n, v), 0.), edge = pow(1. - face, 2.5), sun = max(dot(n, uSun), 0.);
   float pulse = .92 + .08 * sin(uTime * 3. + vWorld.x);
   vec3 cold = uColor * (.22 + .5 * sun + edge * .55) + pow(max(dot(reflect(-v, n), uSun), 0.), 40.) * .9;
-  vec3 hot = uColor * (1. + edge * .8) + mix(uColor, vec3(1., .95, .85), .55) * pow(face, 4.) * .6;
+  float through = max(-dot(n, uSun), 0.);
+  vec3 hot = uColor * (.85 + edge * .4 + through * .3) + mix(uColor, vec3(1., .93, .72), .52) * pow(face, 4.) * 2.1;
   vec3 c = mix(cold, hot * (1. + uPower * .55) * pulse, clamp(uIdle + uPower, 0., 1.));
   gl_FragColor = vec4(haze(c, vWorld), 1.);${OUT}}`,
 });
@@ -314,11 +327,14 @@ export const water = (U, o) => {
   const m = flat(U, {
     transparent: true,
     uniforms: {
+      ...o.mirror?.uniforms,
       uShore: { value: o.shore }, uArea: { value: o.area }, uSky: { value: o.sky }, uSkyOn: { value: o.sky ? 1 : 0 }, uSkyTurn: { value: o.turn ?? 0 }, uDeep: { value: new THREE.Color(o.deep) }, uShallow: { value: new THREE.Color(o.shallow) },
       uFlow: { value: new THREE.Vector2(...(o.flow ?? [0, 1])) }, uRipples: { value: o.ripples }, uTop: { value: new THREE.Color(o.top ?? "#7fb4d8") },
     },
     vertexShader: "varying vec3 vWorld; void main() { " + WORLD + " }",
     fragmentShader: `varying vec3 vWorld; uniform sampler2D uShore, uSky; uniform float uSkyOn, uSkyTurn; uniform vec4 uArea; uniform vec3 uDeep, uShallow, uTop; uniform vec2 uFlow; uniform vec4 uRipples[8];
+${o.mirror ? MIRROR : ""}
+${o.high ? CAUSTICS : ""}
 // Value noise with its slope, so one look at the waves gives height and normal.
 vec3 wave(vec2 p) {
   vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f), du = 6. * f * (1. - f);
@@ -347,9 +363,16 @@ void main() {
   vec3 r = reflect(v, n); r.y = abs(r.y);
   vec3 sky = mix(uHazeColor, uTop, clamp(r.y * 1.6, 0., 1.));
   if (uSkyOn > .5) sky = mix(sky, texture2D(uSky, vec2(atan(r.z, r.x) / 6.2832 + .5 + uSkyTurn, .077 + (asin(clamp(r.y, 0., 1.)) / 1.5708) * .923)).rgb, .75);
+  ${o.mirror ? `vec4 seen = craftMirror(vWorld, n.xz * .042);
+  sky = mix(sky, seen.rgb, seen.a * .86);
+  fres += seen.a * .105 * calm;` : ""}
   vec3 body = mix(uShallow, uDeep, smoothstep(.02, .6, deep) * .8 + smoothstep(.3, 5., near) * .2);
   // Light wobbling on the bed, then foam where water meets stone.
-  if (deep < .75) { float net = 1. - abs(noise(p * 1.5 + h * 1.4 - stream * .3) * 2. - 1.); net *= net; net *= net * net; body += uShallow * net * (.6 - .8 * deep); }
+  if (deep < .75) {
+    ${o.high ? "float net = craftCaustics(p * 1.4 + slope * .2, uTime * .58);" :
+      "float net = 1. - abs(noise(p * 1.5 + h * 1.4 - stream * .3) * 2. - 1.); net *= net; net *= net * net;"}
+    body += uShallow * net * (.6 - .8 * deep);
+  }
   body *= .72 + .28 * smoothstep(0., 1.6, near);
   float foam = 0.;
   if (near < 2.7) {
@@ -554,7 +577,7 @@ void main() {
 export const contact = () => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   vertexShader: "attribute float power; varying float vPower; varying vec2 vUv; void main() { vPower = power; vUv = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }",
-  fragmentShader: "varying vec2 vUv; varying float vPower; void main() { float r = length(vUv); gl_FragColor = vec4(.03, .05, .07, vPower * pow(max(0., 1. - r), 1.5)); }",
+  fragmentShader: "varying vec2 vUv; varying float vPower; void main() { float d = dot(vUv,vUv); gl_FragColor = vec4(.03, .05, .07, vPower * (.52 * exp(-5. * d) + .48 * exp(-19. * d))); }",
 });
 
 /** A bridge made of light: dawn colours running across it, edges like silk. */
