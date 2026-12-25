@@ -69,7 +69,7 @@ function clock(t) {
 }
 
 function state(t) {
-  const db=new DatabaseSync(":memory:"), sockets=new Map();
+  const db=new DatabaseSync(":memory:"), sockets=new Map(), values=new Map();
   t.after(()=>db.close());
   let alarm=null;
   const sql={exec(query,...args) {
@@ -78,7 +78,11 @@ function state(t) {
     return rows;
   }};
   return {
-    storage:{sql,getAlarm:()=>alarm,setAlarm:at=>{alarm=at;}},
+    storage:{sql,getAlarm:()=>alarm,setAlarm:at=>{alarm=at;},
+      async get(key) {return structuredClone(values.get(key));},
+      async put(key,value) {values.set(key,structuredClone(value));},
+      async deleteAll() {values.clear();},
+    },
     acceptWebSocket(ws,tags=[]) {sockets.set(ws,tags); ws.owner=this.object;},
     getTags:ws=>sockets.get(ws),
     getWebSockets:tag=>[...sockets.keys()].filter(ws=>ws.readyState===1 && (!tag || sockets.get(ws).includes(tag))),
@@ -132,7 +136,7 @@ function service(t,Room=LiveRoom) {
         objects.set(id,ctx.object);
       }
       const object=objects.get(id);
-      return {fetch:request=>object.fetch(typeof request==="string"?new Request(request):request)};
+      return {fetch:(request,init)=>object.fetch(typeof request==="string"?new Request(request,init):request)};
     }};
   }
   Object.assign(env,{FPS:namespace(Room),FPS_DIRECTORY:namespace(FpsDirectory),
@@ -727,6 +731,24 @@ test("Kusanagi GT at 31 m/s, real 5 Hz interest culling and a 100 ms stall at co
   h.empty();
 });
 
+test("a co-op code resolves the host invite and its alarm clears the reservation after hibernation",async t=>{
+  const h=service(t), token="a".repeat(32);
+  const response=await h.fetch(url+"/v1/race/mosslight/standard/"+token+"?code=create",{headers:{Upgrade:"websocket"}});
+  assert.equal(response.status,101);
+  const server=response.webSocket.server;
+  const {code}=JSON.parse(server.queued[0].data);
+  assert.match(code,/^[A-HJKMNP-Z2-9]{6}$/);
+  const lookup=()=>h.fetch(url+"/v1/code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+  assert.deepEqual(await (await lookup()).json(),{game:"mosslight",difficulty:"standard",token});
+  const {ctx}=h.env.ARCADE.objects.get("code:"+code);
+  h.advance(ctx.storage.getAlarm()-h.now());
+  await new Arena(ctx,h.env).alarm();
+  assert.equal(await ctx.storage.get("invite"),undefined);
+  assert.equal((await lookup()).status,404);
+  server.close();
+  h.empty();
+});
+
 test("/v1/party across games, host loss, late arrivals, load barriers and persisted reset",async t=>{
   const h=service(t), links=[], rooms=new Set();
   async function open(code) {
@@ -812,7 +834,7 @@ test("/v1/party across games, host loss, late arrivals, load barriers and persis
   assert.equal(restored.party.p.host,0);
   assert.equal(restored.party.p.phase,"lobby");
   h.advance(86400000);
-  restored.alarm();
+  await restored.alarm();
   assert.equal(new Arena(arena.ctx,h.env).party.p,undefined);
   h.empty();
 });
