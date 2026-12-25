@@ -289,7 +289,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     float m=synth?smoothstep(.72,.82,texel.a):clamp((texel.a-.51)*2.05,0.,1.);
     diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
   ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op30c" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
+  patchMaterial(material, rig, { team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
+  // These three switches fully specify the operator patches. Keep the atlas
+  // sampling GLSL out of the program key and let Three key the texture slots.
+  const program = "bzop30c" + Number(!!map) + Number(studio) + Number(low);
+  material.customProgramCacheKey = () => program;
   material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;varying float vStance;" + (map ? wearPars : "") + (studio ? "" : "uniform sampler2D uStreet,uStreetRelief,uCyber,uCyberRelief,uVanguard,uVanguardRelief;") +
     (studio && map ? "uniform sampler2D uPortrait,uRelief,uRough,uHead,uHeadRelief,uHeadRough;uniform float uBlend;uniform bool uSplit;" : "");
   material.userData.after = shader => {
