@@ -104,9 +104,10 @@ These four Cyberpunk arenas use 2K [Poly Haven](https://polyhaven.com/license) C
 
 The Thousand Sunny ocean landmark (`public/blockzero/tex/sunny.glb`) floating off Verdant Nexus Solar Harbor, Neo Rebirth Harbor and Coastal Meridian is adapted from *Thusand Sunny* by [hobianimasi](https://sketchfab.com/hobianimasi) (`be2b9a66969a4dc694c7cc1628d64009`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) via the Objaverse archive, repacked with meshopt, graded maritime PBR and deck lanterns by `scripts/blockzero/sunny_ship.py`.
 
-The drivable vehicles (`public/blockzero/tex/vehicles.glb` and `public/blockzero/tex/quadra.glb`) are adapted via `scripts/blockzero/vehicles_objaverse.py` and `scripts/blockzero/quadra_objaverse.py` from Objaverse Sketchfab models:
+The drivable vehicles (`public/blockzero/tex/vehicles.glb`, `public/blockzero/tex/quadra.glb` and `public/blockzero/tex/bike.glb`) are adapted via `scripts/blockzero/vehicles_objaverse.py`, `scripts/blockzero/quadra_objaverse.py` and `scripts/blockzero/bike_objaverse.py` from Objaverse Sketchfab models:
 - *(FREE) Lamborghini Terzo Millennio* by [Lambo_SC04](https://sketchfab.com/Lambo_SC04) (`7ad3dffa9d344c3c978eafcc220cb709`, [CC-BY-NC-4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
 - *Cyberpunk 2077 - Quadra V-Tech* by [kreanym](https://sketchfab.com/kreanym) (`6c8bc8c16f2c4e739b2f182e9d060873`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
+- *Scifi Motorcycle Project_MX* by [JonnyMANSON](https://sketchfab.com/JonnyMANSON) (`689d42690adf436fa781aee367d533e3`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)), repainted in crimson with added twin exhausts and lamps.
 - *Hind Attack Helicopter* by [Ashley Aslett](https://sketchfab.com/AshleyAslett) (`bb65bdfde2c54007a52dfbe1d91d930d`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 The Thermal Katana melee weapon (`public/blockzero/tex/katana.glb`) is adapted via `scripts/blockzero/katana_objaverse.py` from *No Name - Katana* by [Wawann](https://sketchfab.com/Wawann) (`80d9caaa1fa04502af666135196456e1`, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)), removing the sheaths, rebuilding the grip, guard and collar, raising the spine, separating the cutting edge, and painting original PBR and thermal emissive textures.

@@ -92,7 +92,7 @@ test("offline vehicles retain curved fairings, independent axles and both rotors
   fleet.update(createMatch({world,size:1}).vehicles,null,.016,0,9);
   for(const m of fleet.models) {
     assert.ok(m.shell.children[0].geometry.attributes.position.count>250);
-    assert.ok(m.main ? m.tail : m.wheels.length===4);
+    assert.ok(m.main ? m.tail : m.wheels.length===(m.slim?2:4));
   }
   fleet.dispose(); assert.equal(scene.children.length,0);
   assert.equal(matchArt({},()=>assert.fail()),null);

@@ -22,6 +22,7 @@ const FILES = {
   "maps/spiredistrict/world": [2108, 17, 17, 114013],
   "maps/testsite/world": [3457, 3, 24, 151341],
   "maps/verdantnexus/world": [2264, 10, 10, 90730],
+  "tex/bike": [360, 4, 4, 12395],
   "tex/canyonoutpost-detail": [372, 4, 4, 6758],
   "tex/canyonoutpost": [352, 5, 5, 20794],
   "tex/chromehelix": [543, 6, 6, 25227],

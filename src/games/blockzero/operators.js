@@ -1010,8 +1010,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     if (cull && !inView(e.x, e.y + .95, e.z, 1.75)) {
       a.debt += dt; a.stale = true; a.time = time;
       if (a.tape) a.tape.ready = false;
-      // Springs and stride go on at a low rate, so nobody comes back into view mid-blend.
-      if (!a.born || a.debt >= .1) { weigh(a, e, a.debt, dt); a.debt = 0; a.seen = 1; }
+      // Springs and stride go on at a low rate far away, and at full rate up close so nobody peeks in mid-blend.
+      const close = (eye.x-e.x)**2 + (eye.y-e.y)**2 + (eye.z-e.z)**2 <= CROWDED*CROWDED;
+      if (!a.born || close || a.debt >= .1) { weigh(a, e, a.debt, dt); a.debt = 0; a.seen = 1; }
       else walkOn(a, Math.hypot(e.vx, e.vz), dt);
       return;
     }
