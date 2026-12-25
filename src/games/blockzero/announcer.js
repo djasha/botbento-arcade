@@ -17,7 +17,16 @@ export const CALLS={
   orbital:call("Orbital strike inbound!","radioWarn",2,15,1.5),
   victory:call("Victory — area secured.","radioGood",4,5,9),
   failed:call("Mission failed.","radioBad",4,5,9),
+  // Praise for your own hands, in any mode. The lowest priority: it never pushes out a warning.
+  firstBlood:call("First blood — stay sharp.","radioGood",1,60,3),
+  bladeKill:call("Clean blade takedown.","radioGood",1,12,2.5),
+  vehicleDestroy:call("Enemy vehicle neutralized!","radioGood",1,10,3),
+  rampage:call("Unstoppable — enemy squad rattled.","radioGood",1,30,3),
 };
+/** Kills in one life between two calls of "Unstoppable". */
+const RAMPAGE=5;
+/** Ways to die that no blade caused, whatever is in the hand. */
+const NOT_BLADE=new Set(["frag","gl40","orbital","vehicle","fall","gas"]);
 const WAITING=3, PAUSE=.35, SQUELCH=.17;
 /** Roughly how long a line takes to say, or to read. */
 export const lineSeconds=text=>.5+text.length*.062;
@@ -116,9 +125,21 @@ export function createAnnouncer({synth=()=>globalThis.speechSynthesis,utterance=
     }
     warmup=ring.warmup??0; closing=ring.closing; phase=ring.phase;
   }
+  /** One line at most for something you did yourself. */
+  function praise(e,view) {
+    if (e.type==="explode") { if (e.kind==="vehicle" && e.owner===view.me) say("vehicleDestroy"); return; }
+    if (e.type!=="kill" || e.id!==view.me || e.target===view.me || e.self) return;
+    if (!view.ffa && view.ranking?.find(p=>p.id===e.target)?.team===view.team) return;
+    if (e.first) say("firstBlood");
+    else if (e.streak>0 && e.streak%RAMPAGE===0) say("rampage");
+    // Online a quick slash reports the gun it interrupted, so only a drawn blade can be told there.
+    else if (e.weapon==="melee" || e.weapon==="knife" || view.knife && !NOT_BLADE.has(e.weapon)) say("bladeKill");
+  }
   /** What happened, told from the side of `view`: {me, team, ranking, battle}. */
   function event(e,view) {
-    if (!view?.battle) return;
+    if (!view) return;
+    praise(e,view);
+    if (!view.battle) return;
     const teamOf=id=>view.ranking.find(p=>p.id===id)?.team;
     switch (e.type) {
       case "supplyInbound": say("supply"); break;

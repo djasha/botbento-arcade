@@ -26,13 +26,19 @@ const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a";
 /** How each kind of hit is marked: [marker, its colour, size, spring peak, seconds, number colour]. */
 export const MARKS={
   lower:["lower","white",.68,1.26,.2,"#a9b4ba"], upper:["upper","#dcfff6",.94,1.36,.23,"white"],
-  head:["head","#ff3049",1.06,1.5,.32,"#ffcc49"], blast:["blast","#ff9d2e",1,1.42,.26,"#ff9d2e"],
+  head:["head","#ffc53d",1.06,1.5,.32,"#ffcc49"], blast:["blast","#ff9d2e",1,1.42,.26,"#ff9d2e"],
   kill:["fatal","#ff2348",1.18,1.78,.42],
 };
-/** Which mark a hit gets: blasts are amber wherever they land, bullets go by zone. */
-export const markOf=(e,fatal=false)=>MARKS[fatal?"kill":EXPLOSIVE.has(e.how)?"blast":e.zone==="head"||e.zone==="lower"?e.zone:"upper"];
+/** A vehicle hull, the one thing here that wears armour. Same columns as MARKS. */
+export const ARMOR_MARK=["armor","#38d8ff",1,1.46,.3,"#7fe6ff"];
+/** Which mark a hit gets: armour is cyan, blasts are amber wherever they land, bullets go by zone. */
+export const markOf=(e,fatal=false)=>!fatal && e.type==="armor"?ARMOR_MARK:MARKS[fatal?"kill":EXPLOSIVE.has(e.how)?"blast":e.zone==="head"||e.zone==="lower"?e.zone:"upper"];
 /** Weight of an incoming hit from 0 to 1: how thick, wide and strong its arc is. */
 export const arcPower=damage=>Math.min(1,Math.max(.18,(damage||0)/75));
+/** How long incoming fire stays marked, and how much of it still shows with `life` seconds left: a short hold, then an eased fade. */
+export const ARC_SECONDS=.65;
+export const arcFade=life=>{ const k=Math.min(1,Math.max(0,life/ARC_SECONDS)); return Math.min(1,k*k*(3-2*k)*1.3); };
+const STATES=["lower","upper","blast","head","armor","fatal","break","still","a","b"];
 const tiers = ["DOUBLE KILL","TRIPLE KILL","QUAD FEED","FURY KILL","UNSTOPPABLE"];
 export function createKillChain() {
   let last = -Infinity, count = 0;
@@ -192,6 +198,7 @@ export function createHud(root,{label,touch,on={}}) {
   const el=mount(root,"hud");
   el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="rim"></div>
     <div class="live">
+      <div class="flinch" hidden></div>
       <div class="sweep"><canvas width="${SIZE}" height="${SIZE}"></canvas><b></b></div>
       <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
       <div class="net"></div><div class="feed"></div>
@@ -227,9 +234,14 @@ export function createHud(root,{label,touch,on={}}) {
         .bz.hud:has(.match-tools section:not([hidden])) :is(.staging,.radio){display:none}
         @media (prefers-reduced-motion:no-preference){.bz.hud .ring-strip.closing span{animation:bz-gas 1s steps(2,jump-none) infinite}}
         @keyframes bz-gas{to{opacity:.62}}
+        /* The smallest phones: one short line under the status strip, and the kill badge ducks below it. */
+        @container (width < 360px) {
+          .bz.hud .radio b{display:none}
+          .bz.hud .badge.kill{top:-57px;width:34px;height:34px;margin:-17px 0 0 -17px;padding:7px}
+        }
         @container (width < 900px) {
           .bz.hud .staging{top:max(122px,17cqh);white-space:normal;text-align:center}
-          .bz.hud .radio{bottom:auto;top:max(176px,29cqh)}
+          .bz.hud .radio{bottom:auto;top:max(176px,29cqh);width:max-content}
           .bz.hud .supply-toast{top:max(122px,17cqh)}
           .bz.hud .supply-use,.bz.hud .supply-field{top:28%}
           .bz.hud .supply{letter-spacing:.045em}
@@ -249,7 +261,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
       <div class="marker"></div><div class="tags"></div>
       <div class="center"><div class="aim"><i></i><i></i><i></i><i></i></div><div class="safe">${icon("ally")}</div>
-      <div class="hit"><i></i><i></i><i></i><i></i><u></u></div><div class="badge">${skull}</div></div>
+      <div class="hit"><i></i><i></i><i></i><i></i><b></b><b></b><b></b><b></b><s></s><u></u></div><div class="badge">${skull}</div></div>
       <div class="prompt"><div>${key("jump")} Climb</div><div>${key("reload")} Reload</div><p></p></div>
       <div class="xp"></div><div class="medals"></div><div class="coach"><kbd></kbd><span></span></div>
     </div>
@@ -303,7 +315,7 @@ export function createHud(root,{label,touch,on={}}) {
   const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
   const buff=get(".buff"),hp=get(".hp b"),vitals=get(".vitals"),life=get(".life"),[ghost,health]=life.children, [mag,reserve]=get(".ammo").children,rounds=get(".rounds");
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
-  const aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),halo=hit.lastElementChild,badge=get(".badge"),[climb,reload,notice]=get(".prompt").children;
+  const flinch=get(".flinch"),aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),halo=hit.lastElementChild,badge=get(".badge"),[climb,reload,notice]=get(".prompt").children;
   const earned=get(".earned"), chain=createKillChain(), multi=get(".multi"), final=get(".final-kill"), chute=get(".chute");
   const pins=[], pinLayer=get(".pings");
   function waypoints(pings) {
@@ -427,6 +439,8 @@ export function createHud(root,{label,touch,on={}}) {
       for (const a of n.getAnimations?.({subtree:true})??[]) a.cancel();
     }
     for (const n of arcs) n._from=null;
+    for (const m of STATES) mark(hit,m,false);
+    hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
     pinLayer.replaceChildren(); pins.length=0;
   }
@@ -491,7 +505,7 @@ export function createHud(root,{label,touch,on={}}) {
   });
   field.addEventListener("blur",()=>type(false));
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",100,"<span></span>".repeat(6));
-  const arcs=pool(get(".center"),"arc",8),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
+  const arcs=pool(get(".center"),"arc",3),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
   const medals=pool(get(".medals"),"medal",4,"<div></div><b></b>");
   table.append(footer);
   let cx=0,cy=0,panels=[];
@@ -585,10 +599,17 @@ export function createHud(root,{label,touch,on={}}) {
     for(const a of n.getAnimations()) a.cancel();
     if(!calm()) n.animate([{scale:.45},{scale:peak,offset:.28},{scale:.9,offset:.58},{scale:1.04,offset:.8},{scale:1}],{duration:ms,easing:"ease-out"});
   };
-  function confirm(e,fatal) {
-    const [name,color,size,peak,life]=markOf(e,fatal);
+  /** `broke`: the armour gave way, which is how a vehicle goes down. */
+  function confirm(e,fatal,broke) {
+    // A kill outranks whatever else the same burst or blast lands.
+    if(!fatal && hit._on && hit._held>0) return;
+    const [name,color,size,peak,time]=markOf(e,fatal), life=broke?.5:time, still=!!calm();
     flash(hit,life);
-    for(const m of ["lower","upper","blast","head","fatal"]) mark(hit,m,m===name||m==="head"&&fatal&&e.zone==="head");
+    hit._held=fatal?.12:0;
+    for(const m of ["lower","upper","blast","head","armor","fatal"]) mark(hit,m,m===name||m==="head"&&fatal&&e.zone==="head");
+    // Two names for one animation: swapping them restarts it without measuring the page.
+    const odd=hit._beat=!hit._beat;
+    mark(hit,"break",broke); mark(hit,"still",still); mark(hit,"a",!still && odd); mark(hit,"b",!still && !odd);
     tint(hit,color); transform(hit,"scale("+size+")"); spring(hit,peak,fatal?260:170);
     const head=e.zone==="head"&&!EXPLOSIVE.has(e.how);
     if(head||fatal) {
@@ -603,11 +624,16 @@ export function createHud(root,{label,touch,on={}}) {
   }
   /** Points at whoever shot. Another hit from the same attacker feeds the same arc. */
   function struck(e) {
+    // Without a bearing there is nothing to point at: the whole edge of the picture flushes.
+    if (!Number.isFinite(e.angle)) {
+      flinch._power=arcPower(e.damage); flash(flinch,ARC_SECONDS); fade(flinch,.55+.45*flinch._power);
+      return;
+    }
     const same=arcs.find(n=>n._on&&n._from===e.id&&e.id!=null), a=same||arcs.find(n=>!n._on)||arcs.reduce((a,b)=>a._life<b._life?a:b);
     const power=Math.min(1,arcPower(e.damage)+(same?a._power*Math.min(1,a._life)*.5:0));
     a._from=e.id; a._ax=e.x; a._az=e.z; a._angle=e.angle; a._power=power;
-    flash(a,.85+.5*power); aimArc(a,e.angle);
-    variable(a,"--w",(3.5+7.5*power).toFixed(1)+"%"); variable(a,"--s",(19+17*power).toFixed(1)+"deg"); fade(a,.5+.5*power);
+    flash(a,ARC_SECONDS); aimArc(a,e.angle);
+    variable(a,"--w",(4+7*power).toFixed(1)+"%"); variable(a,"--s",(22+16*power).toFixed(1)+"deg"); fade(a,.65+.35*power);
     if(!calm()) a.animate([{scale:1.16},{scale:1}],{duration:150,easing:"ease-out"});
   }
   const aimArc=(n,angle)=>transform(n,"translate(-50%,-50%) rotate("+Math.round(angle*200)/200+"rad)");
@@ -634,6 +660,8 @@ export function createHud(root,{label,touch,on={}}) {
         if (own) announce("SUPPLY DROP SECURED",(e.squad?"SQUAD RESPAWN -6S · ":"")+"+150 XP",3.2);
         break;
       case "damage": struck(e); break;
+      // Only hulls explode as "vehicle"; the owner is whoever finished it off.
+      case "explode": if (e.kind==="vehicle" && e.owner===view.me) confirm({type:"armor"},false,true); break;
       case "friendly": msg="Friendly: hold fire"; break;
       case "redeployCut":
         if (own) {
@@ -731,7 +759,12 @@ export function createHud(root,{label,touch,on={}}) {
     fade(wound,Math.round(pain*100)/100); mark(wound,"beat",live._on&&v.hp<=30&&!v.mending);
     for(const n of arcs) if(n._on) {
       if((n._life-=dt)<=0) { visible(n,false); n._from=null; continue; }
-      aimArc(n,v.bearing?.(n._from,n._ax,n._az)??n._angle); fade(n,Math.round(Math.min(1,n._life*3.5)*(.5+.5*n._power)*100)/100);
+      const now=v.bearing?.(n._from,n._ax,n._az);
+      aimArc(n,Number.isFinite(now)?now:n._angle); fade(n,Math.round(arcFade(n._life)*(.65+.35*n._power)*100)/100);
+    }
+    if(flinch._on) {
+      if((flinch._life-=dt)<=0) visible(flinch,false);
+      else fade(flinch,Math.round(arcFade(flinch._life)*(.55+.45*flinch._power)*100)/100);
     }
     for(let i=0;i<nades.length;i++) {
       const n=nades[i],g=v.grenades?.[i]; visible(n,g&&live._on);
@@ -745,6 +778,7 @@ export function createHud(root,{label,touch,on={}}) {
       if(names.length) { text(earned,"Unlocked · "+names.slice(0,3).join(" · ")+(names.length>3?" +"+(names.length-3):"")); }
       celebrated=true;
     }
+    if(hit._held>0) hit._held-=dt;
     tick(badge,dt); tick(hit,dt); tick(notice,dt);
     visible(tools,kind==="touch"&&winner==null); visible(tools.firstElementChild,v.online);
     visible(voices,v.voice&&!showing); if(v.voice) text(voices,v.voice);
@@ -855,7 +889,7 @@ export function createHud(root,{label,touch,on={}}) {
   function keydown(e) { if(!view?.ride&&!el.hidden&&winner==null&&e.code==="Tab") { e.preventDefault(); tab=true; } }
   function keyup(e) { if(e.code==="Tab"||e.type==="blur") tab=false; }
   window.addEventListener("keydown",keydown); window.addEventListener("keyup",keyup); window.addEventListener("blur",keyup);
-  const timed=[supply,banner,fieldHint,multi,final,chute,waiting.lastElementChild,hit,badge,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];
+  const timed=[supply,banner,fieldHint,multi,final,chute,waiting.lastElementChild,hit,badge,flinch,notice,...amounts,...nades,...arcs,...feed,...xp,...medals];
   function show(on) {
     el.hidden=!on;
     if(!on) {

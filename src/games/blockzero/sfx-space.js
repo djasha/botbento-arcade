@@ -22,13 +22,13 @@ export const ENVIRONMENTS = {
   coastalmeridian: { bed: "coast",   // open water on one side swallows sound, the container stacks on the other throw it back
     outdoors: { wet: 2.2, time: 1.62, diffuse: .2, pre: 24, from: 4600, to: 700, taps: [[63, .6, 5000], [131, .46, 4000], [268, .4, 2600], [512, .2, 1400]], modes: [[203, .06, .45], [338, .05, .38]] },
     indoors: { wet: 3.7, time: 1.75, diffuse: .72, pre: 9, from: 6800, to: 1000, taps: [[19, .75, 7000], [36, .6, 5900], [61, .48, 4800], [104, .34, 3500]], modes: [[158, .06, .7], [291, .05, .55]] } },
-  neonquay: { bed: "quay",   // freight walls slap first, the harbour answers later
+  neonquay: { bed: "quay", rain: true,   // freight walls slap first, the harbour answers later
     outdoors: { wet: 2.6, time: 1.66, diffuse: .19, pre: 16, from: 5200, to: 900, taps: [[39, .72, 6300], [93, .51, 5100], [202, .4, 3600], [349, .19, 2000]], modes: [[187, .10, .5], [311, .09, .45], [523, .07, .36], [874, .05, .26]] },
     indoors: { wet: 3.1, time: .98, diffuse: .71, pre: 9, from: 8800, to: 1400, taps: [[17, .81, 6500], [44, .65, 5300], [72, .39, 3900], [121, .3, 2100]] } },
-  chromehelix: { bed: "atrium",   // exposed bridges, and a glass atrium with a long bright tail
+  chromehelix: { bed: "atrium", rain: true,   // exposed bridges, and a glass atrium with a long bright tail
     outdoors: { wet: 2.1, time: 1.44, diffuse: .11, pre: 38, from: 5200, to: 800, taps: [[108, .6, 6100], [204, .55, 4700], [385, .37, 3100]] },
     indoors: { wet: 3.6, time: 2.36, diffuse: .75, pre: 11, from: 8900, to: 1400, taps: [[32, .82, 9400], [61, .68, 7400], [99, .51, 6100], [174, .28, 4600]], modes: [[143, .09, .9], [262, .08, .8], [437, .06, .6], [961, .04, .35]] } },
-  neorebirth: { bed: "harbour",   // wet concrete and steel hulls round a basin: bright early slaps, then a dark echo off the far breakwater
+  neorebirth: { bed: "harbour", rain: true,   // wet concrete and steel hulls round a basin: bright early slaps, then a dark echo off the far breakwater
     outdoors: { wet: 2.5, time: 2.05, diffuse: .27, pre: 21, from: 6400, to: 620, taps: [[47, .7, 6800], [98, .55, 5600], [187, .46, 4100], [366, .33, 2200], [684, .17, 1100]], modes: [[118, .07, .7], [236, .05, .5]] },
     indoors: { wet: 3.4, time: 1.88, diffuse: .74, pre: 8, from: 8200, to: 1250, taps: [[15, .84, 8600], [34, .69, 7100], [68, .5, 5600], [127, .3, 3900]], modes: [[171, .06, .7], [349, .05, .5]] } },
   froststation: { bed: "ice",   // snow eats the wash and the top end, so what is left is the ridge and the wind; indoors is bare steel
@@ -37,7 +37,7 @@ export const ENVIRONMENTS = {
   citadelruins: { bed: "courtyard",   // cut stone on four sides: dense, even reflections that flutter, and vaults that hang on
     outdoors: { wet: 2.7, time: 1.82, diffuse: .36, pre: 13, from: 6000, to: 1050, taps: [[34, .82, 6400], [58, .7, 5700], [87, .6, 5000], [121, .5, 4300], [174, .38, 3400], [242, .25, 2400]] },
     indoors: { wet: 3.5, time: 2.62, diffuse: .82, pre: 14, from: 5600, to: 950, taps: [[18, .8, 6200], [37, .7, 5400], [63, .58, 4600], [101, .42, 3600]] } },
-  verdantnexus: { bed: "nexus",   // neon glass canyons opening onto pine ridges and a wide harbour: crisp tower slaps, soft forest decay
+  verdantnexus: { bed: "nexus", rain: true,   // neon glass canyons opening onto pine ridges and a wide harbour: crisp tower slaps, soft forest decay
     outdoors: { wet: 2.4, time: 2.18, diffuse: .22, pre: 26, from: 5900, to: 680, taps: [[64, .74, 5800], [142, .52, 4300], [278, .38, 2800], [496, .24, 1500], [820, .12, 840]], modes: [[124, .05, .6]] },
     indoors: { wet: 3.9, time: 1.56, diffuse: .74, pre: 7, from: 8600, to: 1350, taps: [[14, .86, 8400], [31, .7, 6900], [59, .52, 5300], [108, .31, 3600]] } },
 };
@@ -75,6 +75,8 @@ const AIR = {
   ice: { wind: [.2, 540, 230, 130, .42], whistle: [.05, 1480, 420, 190, .09], body: .42, hiss: .06, rumble: 2.2 },
   courtyard: { wind: [.1, 310, 110, 55, .6], body: .34, hiss: .026, rumble: 1.2, hits: [[2.8, 2140, .07, .05], [6.7, 1890, .06, .05], [9.9, 196, .16, .5]] },
   nexus: { wind: [.09, 430, 150, 72, .66], body: .28, hiss: .024, rumble: 4.2, surf: .18, hum: [[58, .026], [116, .018], [232, .008]], hits: [[3.4, 880, .08, .08], [8.2, 312, .18, .22]] },
+  // Night rain on a wet street: an even patter, the gutters under it, and drops striking close by.
+  rain: { body: .2, hiss: .11, still: .06, rumble: 1.1, hits: Array.from({ length: 46 }, (_, i) => [(i * .2607 + (i * i % 7) * .019) % 11.9, 1500 + (i * 617) % 2100, .3 + (i % 4) * .12, .018 + (i % 3) * .008]) },
 };
 
 /** A quiet, seamless stereo loop of the air in one place. Its level is the same everywhere. */

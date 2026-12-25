@@ -61,7 +61,12 @@ const BUILT = {
   gl40_open: DRUM.open, gl40_round: DRUM.round, gl40_close: DRUM.close,
   hit_taken: [[0, .11, .52, 134, 52], [0, .05, .34, -1900], [.003, .025, .2, -6400]],
   armor_crack: [[0, .016, .5, -11000], [.003, .06, .28, -4200], [.004, .1, .12, 1860, 1240]],
-  kill_snap: [[0, .17, .6, 94, 33], [0, .011, .3, -9000]],
+  // The thump of a kill: sub, a low-mid punch you feel, then two faint pips off the radio.
+  kill_snap: [[0, .17, .46, 94, 33], [0, .11, .28, 196, 74], [0, .011, .2, -9000], [.085, .018, .05, -3600], [.095, .045, .06, 1860], [.15, .06, .05, 2350]],
+  // A helmet struck: steady partials with no noise under them after the tick, so it rings like one note.
+  helmet_ping: [[0, .007, .18, -11000], [.001, .24, .27, 3520], [.001, .17, .14, 5587], [.002, .09, .08, 7902]],
+  // Armour giving way: a ceramic crack, glass partials and two late splinters over a short knock.
+  armor_shatter: [[0, .018, .34, -11000], [.003, .08, .24, -7600], [.002, .15, .11, 4186], [.008, .2, .08, 6272], [.028, .13, .07, 8372], [.052, .04, .13, -10500], [.09, .035, .09, -11000], [0, .07, .18, 236, 108]],
   // The thermal blade: steel singing out of its collar over a hiss of heat, and its ring off stone or metal.
   blade_draw: [[0, .09, .16, -10500], [.02, .42, .1, 2350, 3150], [.03, .36, .07, 4700, 5200], [.01, .3, .09, -3800]],
   blade_clash: [[0, .025, .34, -11000], [0, .34, .15, 3120], [.004, .22, .09, 4890], [0, .09, .2, 870, 640], [.015, .2, .09, -5200]],
@@ -100,7 +105,7 @@ export const STANCES = { crouch: [.2, 1900, 11, .93], ads: [.24, 2400, 13, .95],
 const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7, cod_medal: .8, cod_unlock: .9 };
 // Loud, open sounds excite a space; mechanical ones barely do.
 const WET = { gunfire: .55, combat: .4, movement: .22, reload: .16 };
-const dry = new Set(["hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_explosive", "hit_taken", "armor_crack", "kill_snap", "cod_medal", "cod_unlock", "cod_rankup"]);
+const dry = new Set(["helmet_ping", "armor_shatter", "hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_explosive", "hit_taken", "armor_crack", "kill_snap", "cod_medal", "cod_unlock", "cod_rankup"]);
 const kindOf = name => /_fire$|tail$/.test(name) && name !== "dry_fire" ? "gunfire" : /^(step|slide|gear|jump|land)_/.test(name) ? "movement" : /^(mag_|bolt|shotgun|dry|shell|gl40_)/.test(name) ? "reload" : "combat";
 const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 const inverse = d => d > REF ? REF / (REF + ROLL * (d - REF)) : 1;
@@ -353,6 +358,8 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   /** Your shot landed. zone: "lower" thuds, "upper" ticks, "head" rings the helmet, "blast" crunches armour. Always first person. */
   function playHitConfirm(zone = "upper", { volume = 1 } = {}) {
     const name = Object.hasOwn(ZONE, zone ?? "") ? ZONE[zone] : ZONE.upper;
+    // The dink rides on top of the head hit, recorded or not.
+    if (name === ZONE.head) play("helmet_ping", { self: true, volume: volume * .8, spread: .008, keep: 5 });
     return play(name, { self: true, volume: volume * FEEL[name], spread: .015, keep: 5 });
   }
   /** Your shot killed. streak: 1, 2, 3, 4 or more; each step rings higher. Left out, quick kills are counted here. */
@@ -366,6 +373,10 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   function playAward(kind) {
     const name = "cod_" + kind;
     return Object.hasOwn(RECORDED, name) && has(name) && play(name, { self: true, spread: 0, keep: 6 });
+  }
+  /** Your round on a hull, or with broke: true the hull giving way, which rings lower and louder. */
+  function playArmor({ broke = false } = {}) {
+    return play("armor_shatter", { self: true, volume: broke ? 1 : .6, pitch: broke ? .8 : 1, spread: .05, keep: broke ? 6 : 4 });
   }
   /** You were hit: a dull thud from the shooter's side, with the crack of armour on top when it was heavy. */
   function playIncoming({ x, z, damage = 25 } = {}) {
@@ -400,6 +411,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         if (own) return playHitConfirm(EXPLOSIVE.has(e.how) ? "blast" : e.zone === "head" || e.head ? "head" : e.zone);
         return Number.isFinite(e.x) ? play("body_impact", { ...p, range: 40 }) : false;
       }
+      case "armor": return own ? playArmor() : false;
       case "kill": return own && !e.self ? playKillConfirm({ headshot: !!(e.head || e.zone === "head"), streak: e.multi }) : false;
       case "reload":
         if (e.weapon === "gl40") return play(e.phase === "start" ? "gl40_open" : e.phase === "shell" ? "gl40_round" : "gl40_close", { ...p, range: 34, keep: 3 });
@@ -411,7 +423,9 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       case "land": return playLand({ ...p, surface, velocity: e.force ?? 7 });
       case "mantle": play("jump_cloth", { ...p, range: 28 }); return play("land_thud", { ...p, volume: .5, delay: .12, range: 30 });
       case "slash": case "melee": if (e.nx !== undefined) play("blade_clash", { ...p, range: 36 }); return play("knife_slash", { ...p, range: 30 });
-      case "explode": return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
+      case "explode":
+        if (e.kind === "vehicle" && e.owner === me) playArmor({ broke: true });
+        return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
       case "unlock": case "medal": case "rankup": return own ? playAward(e.type) : false;
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
       default: return false;
@@ -452,12 +466,18 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       space ??= ctx.createGain(); const a = place.indoors * Math.PI / 2, open = room(place.map + ":out", spec.outdoors), shut = room(place.map + ":in", spec.indoors);
       for (const gate of rooms.values()) glide(gate.gain, gate === open ? Math.cos(a) : gate === shut ? Math.sin(a) : 0, .12);
       if (air?.map !== place.map) {
-        if (air) { glide(air.gain.gain, 0, .25); try { air.src.stop(ctx.currentTime + 1.5); } catch { /* stopped */ } air = null; }
+        if (air) { glide(air.gain.gain, 0, .25); try { air.src.stop(ctx.currentTime + 1.5); air.rain?.stop(ctx.currentTime + 1.5); } catch { /* stopped */ } air = null; }
         const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), gain = ctx.createGain(); src.buffer = bed(ctx, spec.bed, random); src.loop = true; low.type = "lowpass"; low.Q.value = .3; low.frequency.value = 16000; gain.gain.value = 0;
         src.connect(low); low.connect(gain); gain.connect(out); src.start(); air = { map: place.map, src, low, gain };
       }
-      breeze();
+      shower(); breeze();
     } catch { /* no reverb on this device: everything still plays dry */ }
+  }
+  /** Night rain over the wet city maps, only when asked for with rain: true. It runs through the air's own filter and level. */
+  function shower() {
+    if (!air || (level.rain === true && !!ENVIRONMENTS[air.map].rain) === !!air.rain) return;
+    if (air.rain) { try { air.rain.stop(); air.rain.disconnect(); } catch { /* stopped */ } air.rain = null; return; }
+    const src = ctx.createBufferSource(); src.buffer = bed(ctx, "rain", random); src.loop = true; src.connect(air.low); src.start(); air.rain = src;
   }
   function breeze() {
     if (!air) return; const on = place.playing && !place.paused && !place.hidden;
@@ -475,16 +495,16 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   const page = globalThis.document, hidden = on => () => { place.hidden = on ?? page.visibilityState === "hidden"; if (ctx) breeze(); }, watch = page?.addEventListener ? [[page, "visibilitychange", hidden()], [globalThis, "blur", hidden(true)], [globalThis, "focus", hidden(false)]] : [];
   for (const [target, type, fn] of watch) target.addEventListener?.(type, fn);
 
-  function configure(next = {}) { level = { ...level, ...next }; if (out) { glide(out.gain, level.master * level.sfx, .012); breeze(); } }
+  function configure(next = {}) { level = { ...level, ...next }; if (out) { glide(out.gain, level.master * level.sfx, .012); try { shower(); } catch { /* no loop on this device */ } breeze(); } }
   async function resume() { if (connect()?.state === "suspended") await ctx.resume().catch(() => {}); }
   const stats = () => ({ loaded: buffers.size, failed: [...failed], voices: live.size, hrtf: hrtfCount, ready: buffers.size > 0, map: place.map, indoors: place.indoors });
   function dispose() {
     if (disposed) return; disposed = true;
     for (const [target, type, fn] of watch) target.removeEventListener?.(type, fn);
-    for (const v of [...live]) release(v); hrtfPool.length = 0; try { air?.src.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
+    for (const v of [...live]) release(v); hrtfPool.length = 0; try { air?.src.stop(); air?.rain?.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
-  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playAward, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playArmor, playAward, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**
