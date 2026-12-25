@@ -15,6 +15,9 @@ const everywhere = [
 const race = n("2026-12-14", "Race, watch and save", "Open a private link to race friends, let others watch, and pick up a paused run later.");
 const streaming = "Artwork now arrives while you play, so the first run starts sooner. Movement is smoother on fast displays.";
 
+const wave11 = n("2026-12-25", "Wave 11 · Touch and controller upgrades",
+  "Steer with a floating analog thumbstick while using both action buttons. The phone app’s WebView now limits rendering resolution for smoother play. Turbo Bento Kart accelerates automatically after GO on touch. Navigate every menu in all five co-op games with a controller, no mouse needed.");
+
 const wave9 = n("2026-12-25", "Wave 9 · Play together",
   "Find 2P Co-Op in the gallery, start a local game or join by code. Settings remembers your music and effects levels, rumble, split layout, graphics quality and FPS counter.");
 
@@ -106,16 +109,16 @@ const own = {
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
   bentokitchen: [
-    waveB,
+    wave11, waveB,
     n("2026-12-25", "Back at the harbor", "Spot the torii and sailboat among the islets. Browse ten illustrated recipes and discover four special events on Story days."),
     wave9, wave7,
     n("2026-12-25", "Grow a bistro together", "In Story Campaign, expand your stall onto the Garden Terrace and add a VIP wing. Plant, water and harvest crops, buy 5 machines and master 10 recipes. Your co-op bistro saves on the host’s device so you can pick up together next time."),
     n("2026-12-25", "Choose your pace", "Relax in Cozy Bistro or race the clock in Classic Rush at Harbor Stall, aboard the Bamboo Express and under the Night Market lanterns."),
   ],
-  turbokart: [waveB, n("2026-12-25", "Grand Prix", "Race for a trophy across three courses and beat your best laps among Coral palms and Lantern Skyway cherry blossoms."), wave9, wave7, n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
-  pawsfury: [waveC, wave9, wave7, n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
-  mosslight: [waveC, wave9, wave7, n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
-  starlight: [waveC, n("2026-12-25", "Couture Lookbook", "Find pieces on glowing racks, walk beneath the Riviera flower arch and unlock signature pieces in the Lookbook."), wave9, wave7, n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],
+  turbokart: [wave11, waveB, n("2026-12-25", "Grand Prix", "Race for a trophy across three courses and beat your best laps among Coral palms and Lantern Skyway cherry blossoms."), wave9, wave7, n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
+  pawsfury: [wave11, waveC, wave9, wave7, n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
+  mosslight: [wave11, waveC, wave9, wave7, n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
+  starlight: [wave11, waveC, n("2026-12-25", "Couture Lookbook", "Find pieces on glowing racks, walk beneath the Riviera flower arch and unlock signature pieces in the Lookbook."), wave9, wave7, n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],
   lantern: [waveC,
     n("2026-12-14", "New gardens", "Each garden has its own lagoon, colours and light. Share one and it opens as a playable puzzle."),
     n("2026-12-14", "Lantern Atlas opens", "Turn the tiles, light every lantern and build puzzles of your own."),
