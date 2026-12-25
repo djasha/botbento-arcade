@@ -2,7 +2,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bake, batch, boards, breeze, cull, group, surface } from "./assets.js";
 import { galleon } from "./galleon.js";
-import { pads, tiles, halfDepth as D, halfWidth as W } from "./roster.js";
+import { pads, tiles, shockPeriod, shockWarning, tileRadius, halfDepth as D, halfWidth as W } from "./roster.js";
 
 const tau = Math.PI * 2,
   gold = 0xffb436,
@@ -121,11 +121,11 @@ function pagoda(b, x, y, z, r, levels) {
 
 function lantern(root, neon) {
   const l = batch(root, "Silk lanterns", true);
-  l.add("orb", neon ? 0x3bfffe : 0xff4024, 0, -0.42, 0, 0.235, 0.361, 0.235);
-  l.add("orb", neon ? 0xffffff : 0xffcb54, 0, -0.42, 0, 0.241, 0.267, 0.241);
+  l.add("puff", neon ? 0x3bfffe : 0xff4024, 0, -0.42, 0, 0.235, 0.361, 0.235);
+  l.add("puff", neon ? 0xffffff : 0xffcb54, 0, -0.42, 0, 0.241, 0.267, 0.241);
   for (let j = -3; j <= 3; j++) {
     const r = 0.238 * Math.sqrt(1 - (j * 0.25) ** 2);
-    l.add("drum", j % 3 === 0 ? navy : neon ? 0x5362fb : 0xff6a29, 0, -0.42 + j * 0.09, 0, r + 0.008, 0.022, r + 0.008);
+    l.add("hex", j % 3 === 0 ? navy : neon ? 0x5362fb : 0xff6a29, 0, -0.42 + j * 0.09, 0, r + 0.008, 0.022, r + 0.008);
   }
   l.add("drum", navy, 0, -0.416, 0, 0.1, 0.83, 0.1);
   l.add("spike", gold, 0, -0.94, 0, 0.057, 0.32, 0.057);
@@ -280,7 +280,7 @@ export function arena(root, id, high) {
   silk.renderOrder = -1;
   let panels;
   if (shocks.length) {
-    panels = copies(mesh(floor, new T.BoxGeometry(2.5, 0.019, 2.5), new T.MeshBasicMaterial({ color: accent }), 0, 0, 0), shocks.length);
+    panels = copies(mesh(floor, new T.BoxGeometry(2 * tileRadius, 0.019, 2 * tileRadius), new T.MeshBasicMaterial({ color: accent }), 0, 0, 0), shocks.length);
     shocks.forEach((at, i) => panels.setMatrixAt(i, new T.Matrix4().makeTranslation(...at)));
   }
   const scenery = [bake(cull(b.build()), light)];
@@ -349,7 +349,7 @@ export function arena(root, id, high) {
         f.add("cube", red, x + 0.699 * Math.sin(angle), 0.255, z + 0.699 * Math.cos(angle), 0.043, 0.031, 0.395, 0, angle);
       }
     }
-    for (const i of sides) f.add("cube", ship ? trim : accent, x + i * 0.174, 0.279, z, 0.48, 0.048, 0.132, 0, -i * 0.72);
+    if (!ship) for (const i of sides) f.add("cube", accent, x + i * 0.174, 0.279, z, 0.48, 0.048, 0.132, 0, -i * 0.72);
   }
   // Nothing under the boards can be seen.
   const below = (v) => v.y < -0.001 && Math.abs(v.x) <= W && Math.abs(v.z) <= D;
@@ -377,9 +377,9 @@ export function arena(root, id, high) {
       }
       silk.instanceMatrix.needsUpdate = true;
       // Shock tiles warn for fifty ticks, faster near the end, and flash white as they fire.
-      const beat = s.time % 210;
+      const beat = s.time % shockPeriod;
       panels?.material.color.setHex(
-        s.time > 60 && beat < 7 ? 0xffffff : beat > 160 ? (beat % (beat > 190 ? 6 : 12) > (beat > 190 ? 2 : 6) ? 0xff3732 : 0xffbc41) : 0x4d2584,
+        s.time > 60 && beat < 7 ? 0xffffff : beat >= shockPeriod - shockWarning ? (beat % (beat > 190 ? 6 : 12) > (beat > 190 ? 2 : 6) ? 0xbf1938 : 0x69092c) : 0x4d2584,
       );
     },
   };
@@ -420,10 +420,10 @@ export function item(kind) {
       );
   } else if (kind === "dumpling") {
     add("orb", creamColor, 0, 0.37, 0, 0.374, 0.269, 0.36);
-    for (let i = -2; i <= 2; i++) add("puff", whiteColor, 0.089 * i, 0.563, 0, 0.049, 0.11, 0.13, 0, 0, i * 0.38);
+    for (let i = -2; i <= 2; i++) add("knob", whiteColor, 0.089 * i, 0.563, 0, 0.049, 0.11, 0.13, 0, 0, i * 0.38);
   } else {
-    add("orb", kind === "disc" ? 0x15f9ff : 0xff49e6, 0, 0.76, 0, 0.347, kind === "disc" ? 0.081 : 0.277, 0.347);
-    add("hoop", creamColor, 0, 0.76, 0, 0.388, 0.388, 0.388, Math.PI / 2);
+    add("puff", kind === "disc" ? 0x15f9ff : 0xff49e6, 0, 0.76, 0, 0.347, kind === "disc" ? 0.081 : 0.277, 0.347);
+    add("loop", creamColor, 0, 0.76, 0, 0.388, 0.388, 0.388, Math.PI / 2);
   }
   build();
   return root;

@@ -1,4 +1,8 @@
 import * as T from "three";
+import { pads, tiles, shockPeriod, shockWarning, tileRadius, rushTicks, rushLock, rushRadius } from "./roster.js";
+import { predictRush } from "./sim.js";
+
+const confettiColors = [0xff417a, 0xffd747, 0x40faff, 0xb880ff, 0xfff7c2];
 const tau = Math.PI * 2,
   ease = (f) => 1 - (1 - f) ** 3,
   clamp01 = (x) => Math.max(0, Math.min(1, x)),
@@ -201,6 +205,7 @@ export function effects(root, high, reduced) {
     slot.streak = e.streak || 0;
     slot.count = e.count || 0;
     slot.ring = !!e.ring;
+    slot.final = !!e.final;
     slot.spin = (cursor * 1.37) % tau;
     if (reduced) return;
     const jolt = { hit: 0.05 + slot.force * 0.34, ko: 0.2, ultimate: 0.24, twin: 0.34, pound: e.kind === "tanuki" ? 0.24 : 0.05, stagger: 0.2 }[e.type];
@@ -219,11 +224,14 @@ export function effects(root, high, reduced) {
       const p = lamps[i];
       put(halo, neon ? 0x26eaff : 0xff8022, p.x, p.y - 0.42, p.z + 0.26, 1.91, 1.91, 1);
     }
+    if (!ready && !s.ended) warnings(s);
+    if (s.victory) confetti(s.curtain, s.victory);
     for (let i = 0; i < heroes.length; i++) {
       const rig = heroes[i],
         a = actors[i];
       if (!rig.root.visible) continue;
       energy(rig, a, t, ready);
+      if (a.victory) celebrate(rig, a, t);
     }
     for (let i = 0; i < (high ? 98 : 41); i++) {
       const x = 9 * Math.sin(47 * i) + Math.sin(t + i),
@@ -261,8 +269,8 @@ export function effects(root, high, reduced) {
   /** Charged paws and weapons. They burn larger, whiter and faster as the Fury meter fills. */
   const drawn = (w) => w.visible;
   function energy(rig, a, t, ready) {
-    if (a.hp <= 0) return;
-    const heat = ready ? 0.45 : a.fury / 100,
+    if (!a.victory && a.hp <= 0) return;
+    const heat = a.victory ? 1 : ready ? 0.45 : a.fury / 100,
       full = a.fury === 100,
       pace = reduced ? 0 : t * (1 + heat * 0.8),
       flicker = 1 + (reduced ? 0 : (0.04 + 0.06 * heat) * Math.sin(t * 21 + a.id * 2)),
@@ -328,26 +336,114 @@ export function effects(root, high, reduced) {
       }
     }
   }
+  // Cross two tapered diamond strokes at the tip of each arrow. Rotate the
+  // entire decal onto the deck after aiming it in the XZ plane.
+  function chevron(x, z, angle, size, tint, tilt = 0, lift = 0.09) {
+    const y = x * tilt + lift;
+    dummy.rotation.order = "ZYX";
+    put(halo, tint, x, y, z, 2.5 * size, 2.8 * size, 1, -Math.PI / 2, -angle, tilt);
+    for (let side = -1; side <= 1; side += 2) {
+      const turn = angle + side * 0.87;
+      const cx = x + size * (0.24 * Math.cos(angle) - 0.36 * Math.cos(turn));
+      const cz = z + size * (0.24 * Math.sin(angle) - 0.36 * Math.sin(turn));
+      put(star, 0x43112f, cx, y + tilt * (cx - x), cz, 0.67 * size, 0.01, 0.23 * size, 0, -turn, tilt);
+      put(star, tint, cx, y + tilt * (cx - x) + 0.016, cz, 0.55 * size, 0.01, 0.14 * size, 0, -turn, tilt);
+    }
+    dummy.rotation.order = "XYZ";
+  }
+  function warnings(s) {
+    if (s.arena === "neon-dojo") {
+      const left = shockPeriod - s.time % shockPeriod;
+      if (left > shockWarning) return;
+      const r = tileRadius * (0.42 + 0.3 * left / shockWarning);
+      for (const [x, z] of tiles)
+        for (let side = -1; side <= 1; side += 2) {
+          const tint = left <= 12 ? 0xffffff : 0xffd048;
+          chevron(x + side * r, z, side > 0 ? Math.PI : 0, 0.77, tint);
+          chevron(x, z + side * r, -side * Math.PI / 2, 0.77, tint);
+        }
+    } else if (s.arena === "sky-galleon") {
+      for (const [x, z] of pads) {
+        const angle = Math.atan2(-Math.sign(z) * 0.18, -Math.sign(x) * 0.64);
+        chevron(x, z, angle, 1, 0xffea68, s.tilt, 0.31);
+        chevron(x + 1.3 * Math.cos(angle), z + 1.3 * Math.sin(angle), angle, 0.82, 0xffb52b, s.tilt);
+      }
+      // The downhill rail lights up in the direction of the actual slide.
+      if (Math.abs(s.tilt) > 0.016 && s.enemies[0]?.move !== "rush") {
+        const sign = -Math.sign(s.tilt);
+        for (let j = 0; j < 3; j++)
+          chevron(sign * (5 + 0.77 * j), 0, sign > 0 ? 0 : Math.PI, 0.85, Math.abs(s.tilt) > 0.055 ? 0xff5a2b : HOT, s.tilt);
+      }
+    }
+  }
+  const path = new Float64Array(2 * (1 + Math.ceil(rushTicks / 4))), forecast = {};
+  function lane(a, s, k) {
+    const n = predictRush(a, s, forecast, path), tilt = s.tilt;
+    const edge = a.wind <= rushLock ? 0xffffff : 0xffb525;
+    for (let i = 2; i < n; i += 2) {
+      const dx = path[i] - path[i - 2], dz = path[i + 1] - path[i - 1];
+      const step = Math.hypot(dx, dz), angle = Math.atan2(dz, dx);
+      if (step < 0.01) continue;
+      const x = path[i] - dx / 2, z = path[i + 1] - dz / 2;
+      dummy.rotation.order = "ZYX";
+      put(shadow, 0xb00020, x, x * tilt + 0.066, z, step * 0.86, rushRadius, 1, -Math.PI / 2, -angle, tilt);
+      dummy.rotation.order = "XYZ";
+      for (let j = -1; j <= 1; j += 2) {
+        const rx = x + dz / step * j * rushRadius, rz = z - dx / step * j * rushRadius;
+        if (i % 4 === 2) chevron(rx, rz, angle, 0.6, edge, tilt);
+        else {
+          dummy.rotation.order = "ZYX";
+          put(star, edge, rx, rx * tilt + 0.09, rz, step * 0.74, 0.02, 0.092, 0, -angle, tilt);
+          dummy.rotation.order = "XYZ";
+        }
+      }
+      chevron(x, z, angle, 1.22, (i - 2) / n < k ? edge : 0xff5626, tilt);
+    }
+    dummy.rotation.order = "ZYX";
+    put(ring, edge, forecast.x, forecast.x * tilt + 0.1, forecast.z, rushRadius, rushRadius, 1, -Math.PI / 2, 0, tilt);
+    dummy.rotation.order = "XYZ";
+  }
+  function confetti(t, k) {
+    for (let i = 0; i < (high ? 110 : 54); i++) {
+      const x = 5.3 * Math.sin(83 * i) + 0.5 * Math.sin(t * 2 + i);
+      const y = 5 - ((i * 1.37 + t * (1.6 + 0.4 * Math.sin(i))) % 5);
+      put(star, confettiColors[i % 5], x, y, 2.2 * Math.cos(i * 43), 0.044 * k, 0.106 * k, 0.012, t * 4 + i, i, t * 3 + i);
+    }
+  }
+  function celebrate(rig, a, t) {
+    if (a.kind === "shiba") {
+      // Two plasma fingers spring from the raised gauntlet.
+      rig.arms[1].localToWorld(point.set(0.13, 0.09, 0.66));
+      for (let j = -1; j <= 1; j += 2) {
+        const x = point.x + j * 0.12, y = point.y + 0.23;
+        put(halo, 0x23ffff, x, y, point.z, 0.38, 1.12, 1, 0, 0, -j * 0.42);
+        put(star, 0x0a3174, x, y, point.z - 0.06, 0.105, 0.37, 0.07, 0, 0, -j * 0.42);
+        put(star, 0xbfffff, x, y, point.z, 0.072, 0.32, 0.065, 0, 0, -j * 0.42);
+      }
+    } else if (a.kind === "kitsune") {
+      for (let i = 0; i < 5; i++) {
+        const g = i * 2.4 + t * 1.4;
+        const x = a.x + 1.46 * Math.cos(g), y = 1.8 + 1.2 * Math.sin(g);
+        put(halo, 0xff58b2, x, y, 0, 1, 1, 1);
+        for (let j = 0; j < 5; j++) {
+          const p = j * tau / 5 + t;
+          put(star, 0xffb1ed, x + 0.11 * Math.cos(p), y + 0.11 * Math.sin(p), 0, 0.105, 0.054, 0.04, 0, 0, p);
+        }
+      }
+    }
+  }
   function aura(a, t, s, ready, heroes) {
+    if (s.victory > 0.5 && !a.victory) return;
     const y = s.tilt * a.x,
       boss = a.kind === "tanuki",
       size = (boss ? 1.35 : a.kind === "gear" ? 0.54 : 0.71) * (1 - Math.min(0.45, a.y * 0.12));
     put(shadow, 0x170d31, a.x, y + 0.063, a.z, size, size * 0.687, 1, -Math.PI / 2, 0, s.tilt);
+    if (s.ended) return;
+    if (a.kind === "gear" && a.flash > 3) put(halo, HOT, a.x, y + a.y + 0.9, a.z + 0.4, 2, 2, 1);
     if (a.wind > 0) {
       const k = 1 - a.wind / (a.windup || 20);
       if (a.move === "rush") {
-        // A lane, not a circle: a dark strip, two rails and chevrons racing down it.
-        const yaw = Math.atan2(a.dx, a.dz),
-          far = 4.4,
-          edge = k > 0.72 ? 0xffffff : 0xffb525;
-        put(shadow, 0xb00020, a.x + a.dx * far, y + 0.066, a.z + a.dz * far, far * 1.5, 2.1, 1, -Math.PI / 2, 0, Math.atan2(-a.dz, a.dx));
-        for (let i = -1; i <= 1; i += 2)
-          put(star, edge, a.x + a.dx * far + a.dz * i * 1.5, y + 0.09, a.z + a.dz * far - a.dx * i * 1.5, 0.11 + 0.05 * k, 0.03, far, 0, yaw);
-        for (let i = 0; i < 6; i++) {
-          const d = 1 + ((i / 6 + k * 1.6) % 1) * 7.4;
-          for (let j = -1; j <= 1; j += 2)
-            put(star, i / 6 < k ? 0xfff0a0 : 0xff7a2b, a.x + a.dx * d + a.dz * j * 0.5, y + 0.1, a.z + a.dz * d - a.dx * j * 0.5, 0.19, 0.03, 0.78, 0, yaw - j * 0.86);
-        }
+        lane(a, s, k);
       } else {
         const r = boss ? 3.45 : 1.85,
           grow = r * k;
@@ -465,6 +561,18 @@ export function effects(root, high, reduced) {
         return;
       }
       case "ko":
+        if (e.final) {
+          const r = 1.45 + 1.45 * ease(s.impact) + 0.55 * out;
+          view.flash = Math.max(view.flash, 0.9 * (1 - f) ** 4);
+          put(ring, HOT, x, y, z + 0.1, r, r, 1, PITCH);
+          for (let i = 0; i < 16; i++) {
+            const g = i * tau / 16 + f;
+            const size = (i % 2 ? 0.16 : 0.31) * (1 - f);
+            const dy = r * Math.sin(g);
+            put(burst, i % 2 ? 0xffffff : 0xffcf21, x + r * Math.cos(g), y + 0.82 * dy,
+              z + 0.1 - 0.574 * dy, size, size, 1, PITCH, 0, g);
+          }
+        }
         if (e.ring) {
           // Fireworks where they left the stage.
           const top = y + 2.4 * out;
@@ -475,7 +583,7 @@ export function effects(root, high, reduced) {
           pop(tint, x, top, z + 0.5, 2, f, e.spin);
           return;
         }
-        pop(e.id < 2 || e.kind === "tanuki" ? 0xff2f3f : 0xff7a24, x, y + 0.3, z + 0.5, e.kind === "gear" ? 1.35 : 2.6, f, e.spin);
+        pop(e.id < 2 || e.kind === "tanuki" ? 0xff2f3f : 0xff7a24, x, y + 0.3, z + 0.5, e.kind === "gear" ? 1.35 : e.final ? 1.9 : 2.6, f, e.spin);
         put(ring, 0xfff2c0, x, y, z, 0.3 + out * 3.4, 0.3 + out * 3.4, 1, PITCH);
         spray(e.kind === "gear" ? 14 : 30, 0xffa02e, x, y, z, 0.3 + out * 2.9, 0.62, f, 1, e.spin);
         puffs(8, 0xffe9cf, x, floor + 0.3, z, 0.4 + out * 1.7, 0.42, f);

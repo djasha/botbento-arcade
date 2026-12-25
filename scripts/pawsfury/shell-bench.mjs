@@ -16,6 +16,9 @@ const cases = [
   ["tea-coop", "tea-pagoda", "coop"],
   ["ship-coop", "sky-galleon", "coop"],
   ["dojo-coop", "neon-dojo", "coop"],
+  ["tea-wave4", "tea-pagoda", "coop"],
+  ["ship-wave4", "sky-galleon", "coop"],
+  ["dojo-wave4", "neon-dojo", "coop"],
   ["tea-boss", "tea-pagoda", "coop"],
   ["ship-boss", "sky-galleon", "coop"],
   ["dojo-boss", "neon-dojo", "coop"],
@@ -125,6 +128,11 @@ try {
     } else if (await page.evaluate(() => window.match.inspect().arena) !== stage) throw Error("Lobby did not switch to " + stage);
     // Let adaptive resolution settle, as it would a few seconds into a match.
     await page.waitForTimeout(Number(process.env.SETTLE ?? 3000));
+    // Catch the six-enemy peak after shaders and adaptive resolution settle.
+    if (name.endsWith("wave4")) await page.evaluate(() => {
+      for (let i = 0; i < 9000 && match.inspect().wave < 4; i++) match.update();
+      if (match.inspect().wave !== 4) throw Error("Missed fourth wave");
+    });
     await page.evaluate(() => { samples.length = 0; recording = true; });
     await page.waitForFunction((n) => samples.length > n + 40, frames, { polling: 100 });
     const data = await page.evaluate((n) => { recording = false; return { list: samples.slice(30, 30 + n), error: gl.getError(), mode: document.querySelector(".stage").dataset.mode }; }, frames);

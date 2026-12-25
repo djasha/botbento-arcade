@@ -4,7 +4,7 @@ import { arena, item, lighting } from "./arenas.js";
 import { fighter } from "./fighters.js";
 import { group, lacquer, release } from "./assets.js";
 import { effects } from "./vfx.js";
-import { indicators } from "./hud.js";
+import { comboHud, indicators } from "./hud.js";
 import { createSimulation } from "./sim.js";
 import { audio } from "./audio.js";
 import { meta } from "./meta.js";
@@ -12,7 +12,10 @@ import { meta } from "./meta.js";
 export { prepare } from "./assets.js";
 export { createAsset } from "./fighters.js";
 
-export function createGame({ scene, camera, renderer, seed, options = {}, quality = "high", reducedMotion = false, finish, sound, rumble }) {
+const KO_SECONDS = 0.45, SLOW_RATE = 0.24;
+const smooth = (t) => t >= 1 ? 1 : t <= 0 ? 0 : t * t * (3 - 2 * t);
+
+export function createGame({ scene, stage, camera, renderer, seed, options = {}, quality = "high", reducedMotion = false, finish, sound, rumble }) {
   const original = { fog: scene.fog, fov: camera.fov, far: camera.far };
   const root = group(scene, "Paws & Fury"),
     high = quality === "high";
@@ -37,7 +40,8 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
   const s = sim.state,
     light = lighting(s.arena);
   const world = arena(root, s.arena, high),
-    hud = indicators(root);
+    hud = indicators(root),
+    combo = comboHud(renderer?.domElement, s.versus, options.coopMode === "solo" && options.mode !== "botvbot", reducedMotion);
   scene.fog = new T.FogExp2(light.fog, light.haze);
   const key = new T.DirectionalLight(light.key.color, light.key.power);
   const rim = new T.DirectionalLight(light.rim.color, light.rim.power);
@@ -45,18 +49,26 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
   rim.position.set(...light.rim.at);
   root.add(key, rim, new T.HemisphereLight(light.sky, light.ground, light.fill));
   camera.far = Math.max(220, camera.far);
-  const pool = [],
-    things = [];
+  const things = [];
   // P1 wears the accent chosen in the menu. The stock accent keeps each fighter's own color.
   const custom = options.accent && options.accent !== meta.accent ? options.accent : undefined;
   const heroes = s.players.map((a) => fighter(a.kind, a.id === 0 ? custom : undefined, true));
   for (const hero of heroes) root.add(hero.root);
-  function recruit(kind) {
-    const rig = fighter(kind, undefined, true);
-    rig.root.visible = false;
-    pool.push(rig);
-    root.add(rig.root);
-    return rig;
+  // All six clockworks share a single skin. The active ones occupy the
+  // first slots, so small waves submit only the indices they need.
+  const squad = group(root, "Clockworks");
+  const gears = [], boss = s.versus ? null : fighter("tanuki", undefined, true);
+  let skin, indices;
+  if (boss) {
+    root.add(boss.root);
+    for (let i = 0; i < 6; i++) {
+      const rig = fighter("gear");
+      gears.push(rig);
+      squad.add(rig.root);
+    }
+    skin = batchRig(squad, () => true, lacquer());
+    skin.renderOrder = -4;
+    indices = skin.geometry.index.count / gears.length;
   }
   const shelf = group(root, "Props");
   function stock(kind, home = root) {
@@ -67,31 +79,11 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     return m;
   }
   // Build the whole cast and every prop while loading, so no wave or throw stalls a frame.
-  if (!s.versus) for (let i = 0; i < 7; i++) recruit(i ? "gear" : "tanuki");
-  // The counts are the most that 240 bot matches ever had out at once.
-  for (const [kind, count] of Object.entries({ crate: 3, bomb: 1, chest: 1, star: 5, dumpling: 4, disc: 1, fire: 3 }))
+  // Mirror matches can put both discs or two sets of foxfire in flight.
+  for (const [kind, count] of Object.entries({ crate: 3, bomb: 1, chest: 1, star: 5, dumpling: 4, disc: 2, fire: 6 }))
     for (let i = 0; i < count; i++) stock(kind, shelf);
   // The whole shelf is one draw with a joint per prop. Those not in play shrink to nothing.
   batchRig(shelf, () => true, lacquer()).renderOrder = -3;
-  let frames = 0;
-  function model(a) {
-    if (a.id < 2) return heroes[a.id];
-    let spare;
-    for (let i = 0; i < pool.length; i++) {
-      const rig = pool[i];
-      if (rig.root.name !== a.kind) continue;
-      if (rig.owner === a.id) spare = rig;
-      else if (!spare && rig.seen < frames - 1) spare = rig;
-      if (rig.owner === a.id) break;
-    }
-    spare ??= recruit(a.kind);
-    if (spare.owner !== a.id) {
-      spare.owner = a.id;
-      spare.settle();
-    }
-    spare.seen = frames;
-    return spare;
-  }
   function place(p, y, spin, kind = p.kind) {
     let m;
     for (let i = 0; i < things.length && !m; i++) if (!things[i].visible && things[i].name === kind) m = things[i];
@@ -105,7 +97,36 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     lastMode = "",
     focusX = 0,
     focusZ = 0,
-    distance = 0;
+    distance = 0,
+    ending = 0,
+    pending = 0,
+    reveal;
+  // The shell draws the result once. Continue just the presentation for a
+  // short curtain call, without recording inputs or delaying the finish.
+  function curtain() {
+    if (!stage?.draw || reducedMotion || !globalThis.requestAnimationFrame) return;
+    const duration = s.winner < 0 ? 0.9 : 2.6;
+    const overlay = renderer?.domElement?.parentElement?.querySelector("#overlay");
+    reveal = overlay?.animate?.([
+      { opacity: 0, visibility: "hidden" },
+      { opacity: 0, visibility: "hidden", offset: 0.82 },
+      { opacity: 1, visibility: "visible" },
+    ], { duration: duration * 1000 });
+    let last = performance.now();
+    function next(now) {
+      render(Math.min(0.067, Math.max(0, now - last) / 1000), "ended");
+      last = now;
+      stage.draw();
+      pending = ending < duration ? requestAnimationFrame(next) : 0;
+    }
+    pending = requestAnimationFrame(next);
+  }
+  function stopCurtain() {
+    if (pending) cancelAnimationFrame(pending);
+    reveal?.cancel();
+    reveal = undefined;
+    pending = ending = 0;
+  }
   function frame(dt, ready, actors, shake) {
     const aspect = camera.aspect;
     camera.fov = ready ? 35 : 44;
@@ -146,9 +167,23 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     focusZ += (z - focusZ) * k;
     distance += (goal - distance) * (goal > distance ? Math.min(1, k * 2) : k);
     // Big hits push in for a beat. The framing above already leaves the margin.
-    const near = distance * (1 - 0.045 * shake.punch);
-    camera.position.set(focusX + shake.x, 1.12 + sin * near + shake.y, focusZ + cos * near);
-    camera.lookAt(focusX + shake.x * 0.51, 1.12 + shake.y * 0.4, focusZ);
+    if (!view.impact && !view.victory) {
+      const near = distance * (1 - 0.045 * shake.punch);
+      camera.position.set(focusX + shake.x, 1.12 + sin * near + shake.y, focusZ + cos * near);
+      camera.lookAt(focusX + shake.x * 0.51, 1.12 + shake.y * 0.4, focusZ);
+      return;
+    }
+    const pose = view.victory;
+    const zoom = view.impact * (1 - pose);
+    const aimX = T.MathUtils.lerp(focusX, s.finisher?.x ?? focusX, zoom) * (1 - pose);
+    const aimZ = T.MathUtils.lerp(focusZ, s.finisher?.z ?? focusZ, zoom) * (1 - pose);
+    const near = distance * (1 - 0.045 * shake.punch - 0.32 * zoom);
+    const range = near + (Math.max(6.3, (s.versus ? 4 : 7.4) / aspect) - near) * pose;
+    const pitch = slope - pose * 0.46, yaw = pose * 0.13;
+    const height = 1.12 + pose * 0.23;
+    camera.position.set(aimX + shake.x + Math.sin(yaw) * range * Math.cos(pitch), height + Math.sin(pitch) * range + shake.y,
+      aimZ + Math.cos(yaw) * range * Math.cos(pitch));
+    camera.lookAt(aimX + shake.x * 0.51, height + shake.y * 0.4, aimZ);
   }
   // Render proxies inherit non-moving fields from the simulation. Each
   // object keeps its own history even if a KO changes the enemy array order.
@@ -200,14 +235,26 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
   }
   function render(dt, mode, alpha = 1) {
     const ready = mode === "ready";
-    if (mode === "paused" || mode === "ended") dt = 0;
+    const ended = mode === "ended" && s.ended;
+    if (mode === "paused") dt = 0;
+    if (ended && lastMode !== "ended") curtain();
+    if (ended) ending += reducedMotion ? 0 : dt;
+    const slow = ended && s.finisher && !reducedMotion ? KO_SECONDS : 0;
+    const celebration = Math.max(0, ending - slow);
+    view.impact = slow ? smooth(ending / slow) : 0;
+    view.victory = ended && s.winner >= 0 ? (reducedMotion ? 1 : smooth(celebration / 0.65)) : 0;
+    view.curtain = celebration;
+    const speed = ending < slow ? SLOW_RATE : 1;
     const elapsed = reducedMotion ? 0 : dt;
-    frames++;
-    if (!s.freeze || ready) time += elapsed;
+    if (!s.freeze || ready || ended) time += elapsed * speed;
     // Everything timed in ticks is drawn between the last two, like positions are.
-    view.clock = s.tick - 1 + alpha;
+    view.clock = ended ? s.tick + 60 * (Math.min(slow, ending) * SLOW_RATE + celebration) : s.tick - 1 + alpha;
     view.tilt = previousTilt + (s.tilt - previousTilt) * alpha;
     view.team = previousTeam > s.team ? previousTeam + (s.team - previousTeam) * alpha : s.team;
+    if (ended) {
+      view.team = Math.max(0, s.team - (view.clock - s.tick));
+      view.tilt *= 1 - view.victory;
+    }
     actors.length = 0;
     for (let i = 0; i < 2; i++) {
       const actor = interpolate(s.players[i], alpha),
@@ -216,23 +263,37 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
         actor.x = i ? 1.18 : -1.18;
         actor.z = 0;
       }
+      actor.victory = (!s.versus || s.winner === i) ? view.victory : 0;
+      if (actor.victory) {
+        const k = actor.victory;
+        actor.x += ((s.versus ? 0 : i ? 1.35 : -1.35) - actor.x) * k;
+        actor.z *= 1 - k;
+        actor.y *= 1 - k;
+        const turn = (s.versus ? 0.13 : i ? -0.17 : 0.31) - actor.angle;
+        actor.angle += k * Math.atan2(Math.sin(turn), Math.cos(turn));
+      } else if (ended) actor.pose = Math.max(0, actor.pose - (view.clock - s.tick));
       actor.assist = !s.versus && mate.hp <= 0 ? mate.revive : 0;
       actors.push(actor);
     }
     if (!ready) for (let i = 0; i < s.enemies.length; i++) actors.push(interpolate(s.enemies[i], alpha));
-    for (let i = 0; i < pool.length; i++) pool[i].root.visible = false;
+    let count = 0;
+    if (boss) boss.root.visible = false;
     for (let i = 0; i < things.length; i++) {
       things[i].visible = false;
       things[i].scale.setScalar(0);
     }
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i],
-        rig = model(a);
-      rig.root.visible = !a.respawn;
+        rig = a.id < 2 ? heroes[a.id] : a.kind === "tanuki" ? boss : gears[count++];
+      if (a.id >= 2 && rig.owner !== a.id) {
+        rig.owner = a.id;
+        rig.settle();
+      }
+      rig.root.visible = !a.respawn && !(view.victory > 0.5 && !a.victory);
       rig.root.position.set(a.x, a.y + view.tilt * a.x, a.z);
       if (ready) a.angle = a.id ? -0.66 : 0.66;
       rig.root.rotation.y = a.angle;
-      const landed = rig.animate(a, time, reducedMotion ? 1 : dt, ready);
+      const landed = rig.animate(a, time, reducedMotion ? 1 : dt * speed, ready);
       if (landed && !a.respawn) {
         touch.id = a.id;
         touch.x = a.x;
@@ -240,8 +301,13 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
         touch.force = landed;
         fx.emit(touch, s.tick);
       }
-      if (a.carry) place(a, a.y + 2.3, time, a.carry);
+      if (a.carry && !view.victory) place(a, a.y + 2.3, time, a.carry);
     }
+    if (skin) {
+      skin.visible = count > 0;
+      skin.geometry.setDrawRange(0, count * indices);
+    }
+    shelf.visible = view.victory < 0.5;
     for (let i = 0; i < s.props.length; i++) if (!ready || s.props[i].x) place(s.props[i], 0, 0);
     for (let i = 0; i < s.shots.length; i++) place(interpolate(s.shots[i], alpha), 0.59, time * 9);
     for (let i = 0; i < s.drops.length; i++) place(s.drops[i], 0.132 + 0.124 * Math.sin(time * 4), time * 2.3);
@@ -253,21 +319,27 @@ export function createGame({ scene, camera, renderer, seed, options = {}, qualit
     rim.intensity = light.rim.power + 2.6 * flare;
     world.flare(flare);
     frame(dt, ready, actors, shake);
-    hud(camera, view, ready, actors, dt);
-    audioBus.frame(mode, s);
+    hud(camera, view, ready || ended, actors, dt);
+    combo?.draw(s, mode === "play" || ending < slow);
+    if (!ended || lastMode !== "ended") audioBus.frame(mode, s);
     lastMode = mode;
   }
   function reset() {
+    stopCurtain();
+    lastMode = "";
     sim.reset();
     previousTilt = s.tilt;
     previousTeam = 0;
     fx.reset();
     for (const rig of heroes) rig.settle();
-    for (const rig of pool) rig.owner = -1;
+    for (const rig of gears) rig.owner = -1;
+    if (boss) boss.owner = -1;
     distance = time = 0;
     audioBus.prime();
   }
   function dispose() {
+    stopCurtain();
+    combo?.dispose();
     audioBus.dispose();
     release(root);
     scene.fog = original.fog;

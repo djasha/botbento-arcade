@@ -28,3 +28,8 @@ export const tiles = [
 ];
 export const halfWidth = 7.7,
   halfDepth = 5;
+
+// Warning geometry and collision tests use the same arena measurements.
+export const shockPeriod = 210, shockWarning = 50, tileRadius = 1.25;
+export const rushTicks = 36, rushLock = 14, rushRadius = 1.8;
+export const rushSpeed = (difficulty) => 0.21 + 0.03 * difficulty;

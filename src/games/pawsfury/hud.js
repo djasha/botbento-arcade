@@ -1,5 +1,6 @@
 import * as T from "three";
 import { upload } from "./vfx.js";
+import { styleRanks } from "./sim.js";
 
 const INK = 0x1a1436;
 // Floating health, Fury, rescue and stock indicators. No canvas or DOM dependency.
@@ -82,5 +83,67 @@ export function indicators(root) {
     m.count = count;
     upload(m.instanceMatrix, count);
     upload(m.instanceColor, count);
+  };
+}
+
+// One small panel per scoring side. All writes happen together after the scene
+// update, only on a new hit, payout or expiry. No layout reads or frame timers.
+const rankInk = ["", "#58f6ff", "#a4ff63", "#ffdc43", "#ff719c"];
+export function comboHud(canvas, versus, solo, reduced) {
+  const host = canvas?.parentElement;
+  if (!host) return;
+  const doc = canvas.ownerDocument;
+  function element(parent, css, label = "") {
+    const node = doc.createElement("div");
+    node.style.cssText = css;
+    node.textContent = label;
+    parent.append(node);
+    return node;
+  }
+  const layer = element(host, "position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden");
+  function panel(i) {
+    const side = i ? "right" : "left";
+    const box = element(layer, `position:absolute;${side}:var(--${side},3%);top:calc(var(--top,2%) + 74px);
+      font:900 clamp(10px,min(1.1vw,2vh),16px)/1 system-ui,sans-serif;color:white;
+      transform:skewX(-8deg);text-align:center;box-shadow:0 3px #160d32`);
+    const badge = element(box, `display:flex;align-items:center;gap:.6em;padding:.35em .7em;
+      background:#17102efa;border-left:.34em solid var(--rank);border-radius:.2em .75em .2em .2em`);
+    const rank = element(badge, "color:var(--rank);font-size:2.6em;letter-spacing:-.08em;text-shadow:0 .06em #7a296e");
+    const stack = element(badge, "text-align:left");
+    element(stack, "font-size:.76em;letter-spacing:.08em;color:var(--rank)", (versus ? "P" + (i + 1) : solo ? "SOLO" : "TEAM") + " COMBO");
+    const hits = element(stack, "font-size:1.7em;letter-spacing:-.04em");
+    const ribbon = element(box, "padding:.34em .55em;background:#41fff3;color:#20103a;font-size:1.03em;letter-spacing:.02em");
+    box.hidden = true;
+    let lastHits = 0, lastNotice = 0, lastBonus = 0, pulse;
+    return (s) => {
+      const c = s.combos[i], bonus = c.bonus;
+      const notice = s.volleyNotice ? s.volleys : 0;
+      const n = bonus ? 0 : c.hits;
+      if (lastHits === n && lastNotice === notice && lastBonus === bonus) return;
+      lastHits = n;
+      lastNotice = notice;
+      lastBonus = bonus;
+      box.hidden = !(c.rank || bonus || notice);
+      if (box.hidden) return;
+      const grade = bonus ? c.best : c.rank;
+      badge.style.display = grade ? "flex" : "none";
+      badge.style.setProperty("--rank", rankInk[grade]);
+      rank.textContent = styleRanks[grade];
+      hits.textContent = bonus ? "+" + bonus : n + " HIT!";
+      ribbon.hidden = !(notice || bonus);
+      ribbon.textContent = notice ? "TEAM VOLLEY ×" + s.rally + "!" : "STYLE BONUS";
+      if (!reduced && (n || bonus)) {
+        pulse?.cancel();
+        pulse = box.animate?.([{ scale: "1.16", rotate: "-3deg" }, { scale: "1", rotate: "0deg" }], { duration: 170, easing: "ease-out" });
+      }
+    };
+  }
+  const panels = versus ? [panel(0), panel(1)] : [panel(0)];
+  return {
+    draw(s, play) {
+      if (layer.hidden === play) layer.hidden = !play;
+      if (play) for (const update of panels) update(s);
+    },
+    dispose: () => layer.remove(),
   };
 }
