@@ -139,6 +139,12 @@ const squadCss = `
   & .squad-names{display:none;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--pale);font:12px/1.2 Arial,sans-serif;letter-spacing:0}
   & .squad-bar button{flex:none;justify-content:center;min-height:36px;padding:.3em .8em;border-radius:0;font:inherit;letter-spacing:inherit;color:var(--pale);border:1px solid var(--line)}
   & .squad-bar button[aria-pressed=true]{color:#071519;background:var(--mint);border-color:var(--mint)}
+  & .squad-bar.down>strong{color:#ffcf6b;white-space:normal;min-height:36px;line-height:1.15}
+  & .squad-bar.down .squad-dot{background:#ffcf6b;box-shadow:0 0 7px #ffcf6b}
+  & .squad-bar.offline>strong{color:#ff6b6b}
+  & .squad-bar.offline .squad-dot{background:#ff6b6b;box-shadow:0 0 7px #ff6b6b}
+  & .squad-bar .squad-retry{color:#ff6b6b;border-color:#ff6b6b}
+  @media (prefers-reduced-motion:no-preference){ &:not(.still) .squad-bar.down:not(.offline) .squad-dot{animation:bz-line 1.2s ease-in-out infinite alternate} }
   & .squad-tags{position:absolute;inset:0;pointer-events:none}
   & .squad-tag{position:absolute;visibility:hidden;width:max-content;padding:5px 9px;background:linear-gradient(115deg,#102531e8,#081017bf);border:1px solid #d7faff40;border-left:2px solid var(--mint);box-shadow:0 3px 10px #0005;color:white;text-align:left;white-space:nowrap}
   & .squad-tag.placed{visibility:visible;transform:translate(-50%,-100%)}
@@ -187,9 +193,14 @@ const squadCss = `
 export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   const el = mount(root,"lobby");
   const state = {mode:"tdm",map:maps[0].id,rules:{},room:"",team:0,status:"",online:true,invited:false};
-  let filter="all", battleCount="auto", squadSize;
+  let filter="all", battleCount="auto", squadSize, copied=false, copyTimer;
   // Everyone else in the lobby of this room code. The host picks the match for all.
   const friends=()=>queue==="online" && state.party?.members || [];
+  // The line to the squad, as party.js reports it. A broken one takes the squad's place on screen.
+  const squadLine=()=>queue==="online" ? state.squadLink?.state : undefined;
+  const squadDown=()=>squadLine()==="reconnecting" || squadLine()==="offline";
+  const squadShown=()=>friends().length>0 || squadDown();
+  const roomDot=()=>squadLine()==="connected" && !friends().length ? '<i class="squad-dot" role="img" aria-label="Squad line connected"></i>' : "";
   const guest=()=>friends().length>0 && !state.party.host;
   let lent=null;   // the host's bot strength; the player's own setting stays as it is
   const strength=()=>lent ?? settings().difficulty;
@@ -420,8 +431,8 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       lent=null; state.rules.difficulty=settings().difficulty=v;
       changed();
     },guest());
-    const squad=friends().length>0;
-    return `<section class="home${squad?" squadded":""}"><div class="champion">${framing()}${squad?squadTags():""}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}${squad?squadBar():""}</div>
+    const squad=friends().length>0, bar=squadShown();
+    return `<section class="home${bar?" squadded":""}"><div class="champion">${framing()}${squad?squadTags():""}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}${bar?squadBar():""}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       ${mapCard(map)}${modeCard(rules,goal)}
       ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v,guest()):""}
@@ -429,8 +440,8 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       ${btn("rules",icon("settings")+summary[0]+'<span class="details"> · '+esc(summary.slice(1).join(" · "))+'</span>',"rules-pill",'aria-label="'+esc(summary.join(" · "))+'" aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
       ${local ? "" : `
         <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
-          <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}"></div>
-        <div class="bz-invites">${btn("copy",icon("copy")+" Copy invite")}${btn("friend","Invite on BotBento")}</div>
+          <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}">${roomDot()}</div>
+        <div class="bz-invites">${btn("copy",copyLabel(),copied?"copied":"")}${btn("friend","Invite on BotBento")}</div>
         ${battle?"":cycle("team","Side",onlineModes[state.mode].teams?SIDES:SIDES.slice(0,1),state.team,v=>state.team=v)}
         ${btn("servers","Server browser　›","servers")}`}
       ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick Play"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
@@ -438,8 +449,14 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   }
   // Squad -----------------------------------------------------------------------
   function squadBar() {
-    const {ready}=state.party, list=friends();
-    return `<div class="squad-bar" role="group" aria-label="Squad"><strong>SQUAD <b>${list.length+1}/4</b><span class="squad-names">${esc(list.map(m=>m.name).join(" · "))}</span></strong>${
+    const list=friends();
+    if (!list.length) {
+      const off=squadLine()==="offline";
+      return `<div class="squad-bar down${off?" offline":""}" role="group" aria-label="Squad"><strong><i class="squad-dot" aria-hidden="true"></i><span aria-live="polite">${off?"Squad offline":"Reconnecting squad…"}</span></strong>${
+        off?btn("squadRetry","Retry","squad-retry"):""}</div>`;
+    }
+    const {ready}=state.party;
+    return `<div class="squad-bar" role="group" aria-label="Squad"><strong>${squadLine()==="connected"?'<i class="squad-dot" role="img" aria-label="Connected"></i>':""}SQUAD <b>${list.length+1}/4</b><span class="squad-names">${esc(list.map(m=>m.name).join(" · "))}</span></strong>${
       btn("ready",ready?"READY":"NOT READY","ready",'aria-pressed="'+Boolean(ready)+'"')}</div>`;
   }
   function squadTags() {
@@ -453,10 +470,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   function paintSquad() {
     const home=el.querySelector(".home"), brand=home?.querySelector(".brand"), champion=home?.querySelector(".champion");
     if (!brand || !champion) return;
-    const squad=friends().length>0, focused=document.activeElement?.dataset?.do==="ready";
-    home.classList.toggle("squadded",squad);
+    const squad=friends().length>0, bar=squadShown(), focused=document.activeElement?.dataset?.do;
+    home.classList.toggle("squadded",bar);
     brand.querySelector(".squad-bar")?.remove();
-    if (squad) brand.insertAdjacentHTML("beforeend",squadBar());
+    if (bar) brand.insertAdjacentHTML("beforeend",squadBar());
+    const room=home.querySelector(".room");
+    room?.querySelector(".squad-dot")?.remove();
+    if (room && roomDot()) room.insertAdjacentHTML("beforeend",roomDot());
     // Keep placed tags on screen between a socket update and the next draw.
     const tags=champion.querySelectorAll(".squad-tag");
     if (squad && tags.length===friends().length && friends().every((m,i)=>Number(tags[i].dataset.member)===m.id)) {
@@ -468,17 +488,19 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       champion.querySelector(".squad-tags")?.remove();
       if (squad) champion.insertAdjacentHTML("beforeend",squadTags());
     }
-    if (focused) (brand.querySelector("[data-do=ready]")||home.querySelector(".cta"))?.focus({preventScroll:true});
+    if (focused==="ready" || focused==="squadRetry") (brand.querySelector('[data-do="'+focused+'"]')||home.querySelector(".cta"))?.focus({preventScroll:true});
     syncPreview();
+  }
+  function dressSquad() {
+    if (!squadShown() || document.querySelector("style[data-bz-party]")) return;
+    const sheet=document.createElement("style"); sheet.dataset.bzParty=""; sheet.textContent=squadCss; document.head.append(sheet);
   }
   /** Takes in the party. True when the match setup on screen is no longer right. */
   function seat(party) {
     const was=guest(), previous=state.party?.plan, before=[state.map,state.mode,squadSize,strength(),state.team].join();
     state.party=party;
     if (!party) lent=null;
-    if (friends().length && !document.querySelector("style[data-bz-party]")) {
-      const sheet=document.createElement("style"); sheet.dataset.bzParty=""; sheet.textContent=squadCss; document.head.append(sheet);
-    }
+    dressSquad();
     if (guest()) {
       const {map,mode,difficulty,squadSize:size}=party.plan;
       if (maps.some(m=>m.id===map)) state.map=map;
@@ -510,6 +532,8 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const tags=el.querySelector(".squad-tags"), hero=preview?.hero;
     if (!tags || !hero) return;
     const columns=[...anchors].sort((a,b)=>a.x-b.x);
+    // The offer to go back to a lost match sits above the friends; no nameplate goes under it.
+    const bar=state.reconnect?el.querySelector(".rejoin")?.getBoundingClientRect():null;
     for (const [i,a] of columns.entries()) {
       const tag=tags.querySelector(`[data-member="${a.id}"]`); if (!tag) continue;
       const left=Math.max(a.left??hero.left,i?(columns[i-1].x+a.x)/2+3:-Infinity);
@@ -517,7 +541,8 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       tag.classList.add("placed"); tag.classList.toggle("away",!a.visible || right-left<32);
       tag.style.maxWidth=Math.max(0,Math.min(180,Math.floor(right-left)))+"px";
       const half=tag.offsetWidth/2, x=Math.max(left+half,Math.min(right-half,a.x));
-      tag.style.left=((x-hero.left)/hero.width*100).toFixed(2)+"%"; tag.style.top=Math.round(a.y-hero.top)+"px";
+      const y=bar && x-half<bar.right && x+half>bar.left?Math.max(a.y,bar.bottom+4+tag.offsetHeight):a.y;
+      tag.style.left=((x-hero.left)/hero.width*100).toFixed(2)+"%"; tag.style.top=Math.round(y-hero.top)+"px";
     }
   }
   function ruleDialog() {
@@ -709,7 +734,9 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const careerBtn=btn("page:career",icon("career")+'<span>Career</span><b class="rank-badge">'+emblem(rank)+rank+'</b>',"rank-btn",'aria-pressed="'+(screen==="career")+'"');
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${accountPill()}${paused?`<span class="rank">${emblem(rank)}${rank}</span>`:careerBtn}</nav>`;
-    const content=nav+(bare?'':connectionNotice())+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
+    const notice='<div role="status">'+esc(state.status)+'</div>';
+    const rejoin=state.reconnect && !bare ? '<div class="rejoin">'+notice+'<span class="rejoin-label">Match connection lost</span>'+btn("reconnect","Reconnect","again")+btn("forget","✕","dismiss",'aria-label="Dismiss reconnect"')+'</div>' : "";
+    const content=nav+(bare?'':connectionNotice())+rejoin+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main>'+(rejoin?"":notice);
     el.innerHTML=selector || rulesOpen?'<div inert class="behind-rules">'+content+'</div>'+(selector?selectorDialog():ruleDialog()):content;
     if (!selector && screen!=="loading") el.insertAdjacentHTML?.("beforeend",legend());
     paintPad();
@@ -744,6 +771,16 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     state.status=text; fade();
     if(screen) el.querySelector('[role=status]').textContent=text;
   }
+  const copyLabel=()=>copied?"Copied ✓":icon("copy")+" Copy invite";
+  function paintCopy() {
+    const b=el.querySelector('[data-do="copy"]'); if (!b) return;
+    b.innerHTML=copyLabel(); b.classList.toggle("copied",copied);
+  }
+  /** The button says so at once, where the eye already is. */
+  function copiedFor(ms) {
+    clearTimeout(copyTimer); copied=ms>0; paintCopy();
+    if (copied) copyTimer=setTimeout(copiedFor,ms,0);
+  }
   async function copy(friend=false) {
     if(!state.room) state.room=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,"0")).join("").toUpperCase();
     const url=new URL(location.href);
@@ -753,7 +790,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if (friend) {
       return inviteFpsChat(window,{roomId:state.room,map:state.map,mode:state.mode,voiceMode:onlineModes[state.mode].teams?"team":"all"},status);
     }
-    try { await navigator.clipboard.writeText(url.href); status("Invite link copied. Send it to your friend, then start the match."); }
+    try { await navigator.clipboard.writeText(url.href); copiedFor(1800); status("Invite link copied. Send it to your friend, then start the match."); }
     catch { status(url.href); }
   }
   function act(action,dir=1) {
@@ -833,6 +870,9 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       case "rulesDone":
         rulesOpen=false; render(true); el.querySelector('[data-do="rules"]')?.focus({preventScroll:true}); return;
       case "ready": return on.ready?.(!state.party?.ready);
+      case "reconnect": return on.reconnect?.();
+      case "forget": state.reconnect=false; on.dismiss?.(); break;
+      case "squadRetry": return on.retry?.();
       case "copy": return copy();
       case "fullscreen": return on.fullscreen();
       case "friend": return copy(true);
@@ -855,7 +895,11 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   el.onclick=e=>{
     // Both the press and the release have to be outside: a drag out of a select is no click on the backdrop.
     if((selector || rulesOpen) && e.target.matches?.(".rule-shade") && pressed===e.target) return act(selector?"cancel":"rulesDone");
-    if(e.target.getAttribute?.("role")==="status" && !window.getSelection()?.toString()) return status("");
+    if(e.target.getAttribute?.("role")==="status" && !window.getSelection()?.toString()) {
+      // Putting away the news of a lost match puts away the offer to go back to it.
+      if (state.reconnect && state.status.startsWith("The connection to the match was lost")) return act("forget");
+      return status("");
+    }
     const b=e.target.closest("button");
     if(b && !b.disabled) act(b.dataset.do,e.target.closest("i")&&e.clientX<b.getBoundingClientRect().right-32?-1:1);
   };
@@ -1026,7 +1070,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   function close() {
     clearSignIn();
     window.removeEventListener("keydown",keyboard,true); cancelAnimationFrame(raf); observer.disconnect(); blueprints.disconnect();
-    clearTimeout(toastTimer); state.status="";
+    clearTimeout(toastTimer); state.status=""; state.reconnect=false; clearTimeout(copyTimer); copied=false;
     screen=null; selector=null; editing=rulesOpen=naming=false; binding=null; el.hidden=true; el.replaceChildren(); syncPreview(); muster();
   }
   function update(patch) {
@@ -1041,6 +1085,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       const {party,...rest}=patch, redraw=seat(party);
       if(!Object.keys(rest).length) { if(screen) redraw?render(true):paintSquad(); return; }
     }
+    if("squadLink" in patch) {
+      state.squadLink=patch.squadLink; dressSquad();
+      // Only the squad's own places are repainted: the player may be typing the room code.
+      if(Object.keys(patch).length===1) { if(screen) paintSquad(); return; }
+    }
+    // Nothing to redraw when there was no offer and there is none.
+    if(Object.keys(patch).every(k=>k==="reconnect") && !patch.reconnect===!state.reconnect) return;
     Object.assign(state,patch);
     if("status" in patch) fade();
     if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
