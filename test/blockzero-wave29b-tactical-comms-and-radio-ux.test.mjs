@@ -373,12 +373,12 @@ test("match tools: radio cards, squad audio, shortcuts and voice dock fit every 
 
     await open("help");
     assert.deepEqual(await all(".bz-group h3"),["Combat","Tactical & Loadout","Squad & Comms"],where);
-    assert.deepEqual(await all(".bz-key-row span"),["Fire","Aim Down Sights","Sprint","Jump","Crouch / Slide","Primary Weapon","Secondary Weapon",
+    assert.deepEqual(await all(".bz-key-row span"),["Fire","Aim Down Sights","Reload","Sprint","Jump","Crouch / Slide","Primary Weapon","Secondary Weapon",
       "Thermal Katana","Grenade / Utility","Switch Weapon","Operator Ability","Cycle Utility","Tactical Ping","Inspect Weapon","Tactical Radio",
       "Quick Loadout","All Chat","Team Chat","Push to Talk","Mute Mic","Deafen Audio","Scoreboard / Voice"],where);
     const keys=await all(".bz-key-row kbd");
-    assert.ok(!keys.some(k=>/^(fire|ads|sprint|primary|secondary|knife|frag|teamChat|chat|talk|mute|deafen|quick|scoreboard|radio|inspect)$/.test(k)),where+" code names: "+keys);
-    if (!touch) assert.deepEqual(keys,["LMB","RMB","Shift","Space","Control","1","2","3","G","Q","E","X","Z","I","C","B","T","Y","V","M","N","Tab"],where);
+    assert.ok(!keys.some(k=>/^(fire|ads|reload|sprint|primary|secondary|knife|frag|teamChat|chat|talk|mute|deafen|quick|scoreboard|radio|inspect)$/.test(k)),where+" code names: "+keys);
+    if (!touch) assert.deepEqual(keys,["LMB","RMB","R","Shift","Space","Control","1","2","3","G","Q","E","X","Z","I","C","B","T","Y","V","M","N","Tab"],where);
     assert.deepEqual(await run(MENU),[],where+" shortcuts");
     if (width===1280) await page.shot("categorized-shortcuts-and-voice-desktop");
     await close();
