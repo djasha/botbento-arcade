@@ -1154,6 +1154,30 @@ const css = `
   & .results footer .go{background:linear-gradient(100deg,#ffcf6b,#ffa62e 70%);color:#17120a;text-shadow:none}
   & .results footer .go kbd{color:inherit;border-color:#17120a66}
   & .results footer kbd{position:static;width:auto;min-width:1.7em;height:1.7em;padding:0 .4em}
+  /* The selectors are fields, not calls to action: one line each, without the big buttons' padding. */
+  & .results .bz-next .bz-choice button.bz-option{min-height:2.5em;padding:.4em .6em;font-size:1em;letter-spacing:.05em;white-space:nowrap}
+  &.coarse .results .bz-next .bz-choice button.bz-option{min-height:32px}
+  & .results section>.row{padding-block:.32em}
+  & .results footer .go{font-variant-numeric:tabular-nums}
+  & .results footer .go span{text-transform:none}
+  & .results footer .go:disabled{background:#ffffff0f;color:var(--pale);box-shadow:inset 0 0 0 1px #ffffff2e}
+  & .results footer .go:disabled kbd{display:none}
+  /* The next match: its blueprint, what it is, who decides, and the time left. */
+  & .next-card{flex:1 0 100%;min-width:0;position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.3em .9em;padding:.5em .8em .75em .5em;background:linear-gradient(100deg,#0f3436e0,#0b1a22e0 55%,#0d1a21e0);box-shadow:inset 0 0 0 1px #4fe9da2e}
+  & .next-card canvas{display:block;width:9.4em;height:5.3em;border:1px solid #4fe9da55}
+  & .next-info{min-width:0}
+  & .next-info small{display:block;font:.86em/1 var(--num);letter-spacing:.2em;color:var(--mint)}
+  & .next-info strong{display:block;margin:.12em 0 .16em;font:1.75em/1.1 var(--num);letter-spacing:.03em;color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & .results .next-info p{display:flex;flex-wrap:wrap;align-items:center;gap:.3em .7em;margin:0;font-size:.94em}
+  & .next-info b,& .next-side em{padding:.28em .6em;font:normal .96em/1 var(--num);letter-spacing:.06em;white-space:nowrap;color:#d9fffa;background:#4fe9da24;box-shadow:inset 0 0 0 1px #4fe9da5c}
+  & .next-side{display:flex;flex-direction:column;align-items:flex-end;gap:.55em}
+  & .next-side em{color:var(--pale);background:#ffffff12;box-shadow:inset 0 0 0 1px #ffffff33}
+  & .next-side em.mine{color:#ffe2ad;background:#ffb84a26;box-shadow:inset 0 0 0 1px #ffb84a80}
+  & .next-side span{font:1.25em/1 var(--num);letter-spacing:.04em;white-space:nowrap;color:white;font-variant-numeric:tabular-nums}
+  & .next-time{position:absolute;inset:auto 0 0;height:4px;background:#ffffff1c}
+  & .next-time u{display:block;height:100%;background:var(--mint);transform-origin:left;will-change:transform}
+  & .next-card.soon .next-time u{background:var(--gold)}
+  & .next-card.soon .next-side span{color:var(--gold)}
   & .results h2{font-size:2.7em}
   & .results p{margin-top:.25em;font-size:.98em;color:#d5e0e3}
   & .row{display:grid;grid-template-columns:minmax(0,1fr) 8% 8% 8% 14% 12%;text-align:right;padding:.42em .8em;font-size:1.02em;background:#ffffff09;margin-top:2px;border-left:3px solid}
@@ -1224,6 +1248,9 @@ const css = `
     & .xp{left:54%;font-size:10px}
     & .results section{font-size:11px}
     & .results header{padding:0 .3em .6em}
+    & .next-card{grid-template-columns:auto minmax(0,1fr)}
+    & .next-side{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
+    & .results footer>button{flex:1 1 auto;justify-content:center;padding-inline:.8em}
   }
     /* Keep combat information in one strip, outside the right thumb's reach.
      The highest touch button ends 256 units above its bottom safe area. */
@@ -1275,12 +1302,30 @@ const css = `
       & .feed{top:calc(var(--edge) + 52px);right:auto;left:calc(var(--edge) + 15cqw);width:24cqw;max-height:2em}
     }
   }
+  /* A window of ordinary height: the card, the choices and both teams on one screen. */
+  @container (height < 820px) {
+    & .results section{padding-block:.9em}
+    & .results header{padding-bottom:.6em}
+    & .results h2{font-size:2.1em}
+    & .results section>.row{padding-block:.2em}
+    & .results footer{margin-top:.6em;padding:.5em}
+    & .results footer>button{padding-block:.55em;min-height:2.4em}
+    & .next-card canvas{width:7.6em;height:4.3em}
+  }
+  @container (width < 600px) and (height < 700px) {
+    & .next-card{gap:.2em .7em;padding-block:.4em .7em}
+    & .next-card canvas{width:7em;height:4.4em}
+    & .next-info strong{font-size:1.45em}
+  }
   @container (height < 520px) {
     & .results section{margin-top:5cqh}
     & .results h2{font-size:1.6em}
     & .results footer{margin:0}
     & .results footer button{font-size:1.1em;padding:.5em 1em;min-height:2.6em}
     & .results header{padding-bottom:.3em}
+    & .next-card{padding:.3em .6em .5em .3em}
+    & .next-card canvas{width:6em;height:3.5em}
+    & .next-info strong{font-size:1.35em}
     & .results header svg{width:150px}
     & .row{padding:.16em .5em;margin-top:1px}
     & .tally{margin-bottom:.4em}
