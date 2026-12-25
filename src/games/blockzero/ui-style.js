@@ -1082,7 +1082,7 @@ const css = `
   & .results header svg{width:min(44%,300px);height:auto}
   & .results header div{text-align:right}
   & .results footer{display:flex;flex-direction:row;justify-content:flex-end;gap:.7em;margin-top:1.1em}
-  & .results footer button{display:flex;align-items:center;gap:.7em;padding:.75em 1.4em;font:1.2em/1 var(--num);letter-spacing:.08em;text-transform:uppercase}
+  & .results footer button{display:flex;align-items:center;gap:.7em;padding:.75em 1.4em;font:1.2em/1 var(--num);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
   & .results footer{pointer-events:auto}
   & .results footer button:first-child{box-shadow:inset 0 0 0 1px #ffffff3a}
   & .results footer .go{background:linear-gradient(100deg,#ffcf6b,#ffa62e 70%);color:#17120a;text-shadow:none}
