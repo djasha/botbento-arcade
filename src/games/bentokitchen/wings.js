@@ -477,7 +477,7 @@ export function buildKit(parent, state) {
   }
 
 
-  const skin = batchRig(root, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true })));
+  const skin = batchRig(root, () => true, rigid(new T.MeshStandardMaterial({ vertexColors: true })));
   const compact = visibleParts(skin);
   const glow = batchRig(lampRoot, () => true, rigid(new T.MeshLambertMaterial({ vertexColors: true })));
   skin.receiveShadow = true;

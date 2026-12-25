@@ -269,12 +269,13 @@ export function hotCore(material, { white = .35, prism = 0 } = {}) {
 }
 
 // Pillars 2-4 up close: one packed fetch bends the normal, breaks up roughness
-// and darkens hollows. `uv` is GLSL; the default is the mesh's own layout.
-export function surfaceDetail(material, { map, scale = 1, bump = 1, cavity = 1, rough = 1, uv = "vCraftUv", offset = "" } = {}) {
+// and darkens hollows. `project` supplies vertex coordinates for UV-less
+// batches and `uv` can reshape the interpolated coordinates per fragment.
+export function surfaceDetail(material, { map, scale = 1, bump = 1, cavity = 1, rough = 1, uv = "vCraftUv", offset = "", project = "uv" } = {}) {
   const uniforms = { uDetail: uniform(map), uDetailMix: uniform(new THREE.Vector4(scale, bump, cavity, rough)) };
-  return hook(material, "detail" + uv + offset, shader => {
+  return hook(material, "detail" + uv + offset + project, shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = inject(inject(shader.vertexShader, "#include <common>", "varying vec2 vCraftUv;"), "#include <begin_vertex>", "vCraftUv = uv;");
+    shader.vertexShader = inject(inject(shader.vertexShader, "#include <common>", "varying vec2 vCraftUv;"), "#include <begin_vertex>", "vCraftUv = " + project + ";");
     let f = inject(shader.fragmentShader, "#include <common>", `varying vec2 vCraftUv; uniform sampler2D uDetail; uniform vec4 uDetailMix; vec4 gDetail; vec2 gDetailUv;
       vec3 craftBend(vec3 n, vec3 eye, vec2 at, vec2 d){ vec3 q0 = dFdx(eye), q1 = dFdy(eye), a = cross(q1, n), b = cross(n, q0); vec2 s0 = dFdx(at), s1 = dFdy(at);
         vec3 T = a*s0.x + b*s1.x, B = a*s0.y + b*s1.y; float m = max(dot(T,T), dot(B,B)); return m > 0. ? normalize(n + (T*d.x + B*d.y)*inversesqrt(m)) : n; }`);
@@ -486,14 +487,21 @@ export const SCREEN = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = ve
 // Returns null without WebGL, and the caller draws the scene directly.
 export function createHdrFinish(renderer, scene, camera, { high = true, samples = 2, strength = .3, radius = .6, threshold = 1.1, knee = .3, ceiling = 4, scale = .6, prepare, before = [], grade } = {}) {
   if (!renderer?.isWebGLRenderer || typeof window === "undefined") return null;
-  let composer, target;
+  let composer, target, bloom;
+  function dispose() {
+    for (const pass of composer?.passes ?? before) pass.dispose?.();
+    // UnrealBloomPass releases its blur and blend materials but omits the threshold shader.
+    bloom?.materialHighPassFilter.dispose();
+    if (composer) composer.dispose(); // Owns both the supplied target and its twin.
+    else target?.dispose();
+  }
   try {
     const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
     target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio | 0), Math.max(1, size.y * ratio | 0), { type: THREE.HalfFloatType, samples: high ? samples : 0 });
     composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
     for (const pass of before) composer.addPass(pass);
-    const bloom = new UnrealBloomPass(size.clone(), strength, radius, threshold);
+    bloom = new UnrealBloomPass(size.clone(), strength, radius, threshold);
     bloom.highPassUniforms.smoothWidth.value = knee;
     // One bad pixel, or a mirror glint a thousand times white, must not fog the frame.
     bloom.materialHighPassFilter.fragmentShader = inject(bloom.materialHighPassFilter.fragmentShader, "vec4 texel = texture2D( tDiffuse, vUv );",
@@ -511,14 +519,12 @@ export function createHdrFinish(renderer, scene, camera, { high = true, samples 
       bloom.setSize(w * dpr * scale, h * dpr * scale);
       if (film?.uniforms.uAspect) film.uniforms.uAspect.value = w / h;
     };
-    draw.dispose = () => { for (const pass of composer.passes) pass.dispose?.(); composer.dispose(); target.dispose(); };
+    draw.dispose = dispose;
     draw.resize(size.x, size.y, ratio);
     return draw;
   } catch (error) {
     console.info("Drawing without the film finish.", error?.message ?? "");
-    for (const pass of composer?.passes ?? before) pass.dispose?.();
-    composer?.dispose();
-    target?.dispose();
+    dispose();
     return null;
   }
 }

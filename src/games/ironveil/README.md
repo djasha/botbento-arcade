@@ -18,3 +18,7 @@ Original 2.5D/3D martial-arts fighting game built for BotBento Arcade's fixed-60
 ## Commands
 - `node --test src/games/ironveil/ironveil.test.mjs`
 - Regenerate covers after visual edits with `scripts/ironveil-chrome.mjs --covers` (or `scripts/capture.html?game=ironveil` and `scripts/studio.html?game=ironveil`).
+
+## Light and surfaces
+
+Silk standards and the fighters catch the arena’s backlight. Only the rain on the Storm Roof Dojo reflects the fight, and only on high quality. The thin film has no submerged bed for caustics. Contact shadows stay under both fighters in either mode.

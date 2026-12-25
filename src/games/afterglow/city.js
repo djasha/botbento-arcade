@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { lens, beacon } from "./rain.js";
 import { Parts } from "./geometry.js";
 import { centre, heading, randomStream } from "./course.js";
 
@@ -7,7 +8,7 @@ const tiles = [0x4c6472, 0x325762, 0x883f3f, 0xc3593b, 0x366868];
 const lining = 0xf4bd85,
   iron = 0x293048,
   glass = 0x253b4c,
-  amber = 0xffbe51;
+  amber = lens;
 const sides = [-1, 1];
 
 function masonry(seed) {
@@ -59,7 +60,7 @@ function apartment(p, x, z, h, wall, tile, high) {
   p.box(x, h - 0.45, z, 8.84, 0.14, 10.64, lining);
   p.box(x, h - 3.4, z, 8.78, 0.135, 10.64, lining);
   p.box(x, h + 3.51, z, 2.55, 0.17, 2.55, iron);
-  const lit = (i) => (Math.sin((i + 1) * 7.93 + z * 3.1 + x) > 0.38 ? 0xffb65b : glass);
+  const lit = (i) => (Math.sin((i + 1) * 7.93 + z * 3.1 + x) > 0.38 ? lens : glass);
   for (let j = 0; j < 4; j++) {
     const a = facex + side * 0.054,
       b = z + (j - 1.5) * 2.41;
@@ -213,7 +214,7 @@ function clockTower(p, x, y, z) {
   p.bar([x, y + 2.12, z + 2.65], [x - 0.65, y + 2.73, z + 2.65], 0.14, 0.13, iron);
   p.bar([x, y + 2.12, z + 2.65], [x + 0.985, y + 3.06, z + 2.65], 0.116, 0.118, iron);
   p.column(x, y + 5.67, z, 3.46, 1.82, 1.84, copper, 4, 0, Math.PI / 4);
-  p.column(x, y + 7.33, z, 1.38, 1.29, 1.57, 0xffae47, 12);
+  p.column(x, y + 7.33, z, 1.38, 1.29, 1.57, lens, 12);
   for (let i = 0; i < 8; i++)
     p.column(
       x + Math.sin((i * Math.PI) / 4) * 1.39,
@@ -362,6 +363,7 @@ function quarter(index, random, high, material) {
 
 export function makeCity(scene, seed, high) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, map: masonry(seed) });
+  beacon(material);
   const random = randomStream(seed + 506);
   const quarters = Array.from({ length: high ? 5 : 3 }, (_, i) => quarter(i, random, high, material));
   const tiles = [];

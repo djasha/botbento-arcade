@@ -99,7 +99,11 @@ const skyFragment = `
     float n = texture2D(uNoise, vec2(uv.x*.58+uTime*.004,uv.y*6.2)).r;
     float cloud = smoothstep(.53,.78,n) * (1.-smoothstep(.005,.158,abs(h-.033)));
     col = mix(col,vec3(1.,.9,.832),cloud*.69);
+    float mie = pow(max(0.,dot(ray,normalize(vec3(2.,3.,-6.)))),9.);
+    col += vec3(.23,.115,.04)*mie*exp(-abs(h)*4.)*(1.-.62*uDusk);
+    col = (col-.5)*1.23+.46;
     gl_FragColor = vec4(pow(max(col,vec3(0.)),vec3(2.2)),1.);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 
@@ -129,7 +133,12 @@ const seaFragment = `
     col += vec3(.69,.53,.39) * max(0.,tufts-tuftShade);
     float fog = smoothstep(46.,153.,length(vPos-cameraPosition));
     col = mix(col, mix(vec3(.985,.743,.715),vec3(.755,.561,.816),uDusk),fog);
+    vec3 view = normalize(vPos-cameraPosition);
+    float forwardScatter = pow(max(0., dot(view,normalize(vec3(2.,.6,-6.)))),7.);
+    col += vec3(.22,.104,.035) * forwardScatter * fog * (1.-.7*uDusk);
+    col = (col-.5)*1.24+.43;
     gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(2.2)),1.);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 
@@ -198,6 +207,15 @@ export function sky(root, scene, high) {
   const billows = new T.InstancedMesh(new T.PlaneGeometry(1,1), new T.MeshBasicMaterial({
     map: billowMap(noise.image.data), transparent: true, depthWrite: false, opacity: .94,
   }), high ? 68 : 44);
+  // The painted alpha records optical depth. Light escapes on the thin
+  // sunward shoulders of each lobe, leaving the lavender centres intact.
+  billows.material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      float thin = 4. * diffuseColor.a * (1. - diffuseColor.a);
+      diffuseColor.rgb += vec3(.68,.36,.12)*thin*smoothstep(.25,.82,vMapUv.y+.22*vMapUv.x);
+    `);
+  };
   billows.name = "Cumulus";
   billows.frustumCulled = false;
   billows.renderOrder = -2;

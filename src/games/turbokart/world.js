@@ -1,5 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { hook, inject } from "../../pbr-craft.js";
+import { checkpointLights } from "./finish.js";
 import { hasArtPack } from "./karts.js";
 
 export function place(node, pose) {
@@ -41,7 +43,7 @@ function texture(name, normal = false) {
   return map;
 }
 
-function surface(name, night = false) {
+function surface(name, night = false, grain) {
   const map = texture(name);
   if (name === "road") {
     const asphalt = new T.MeshStandardMaterial({
@@ -62,7 +64,8 @@ function surface(name, night = false) {
           diffuseColor.rgb = vec3(.048,.061,.085) + stone * vec3(1.25,1.36,1.52);
         `)
         .replace("#include <roughnessmap_fragment>", `
-          float roughnessFactor = clamp(.83 - stone * 3.2, .36, .84);
+          #include <roughnessmap_fragment>
+          roughnessFactor = clamp(.83 - stone * 3.2, .36, .84);
         `)
         .replace("#include <opaque_fragment>", `
           float glancing = 1. - saturate(dot(normal, normalize(vViewPosition)));
@@ -77,8 +80,27 @@ function surface(name, night = false) {
           #include <opaque_fragment>
         `);
     };
+    if (grain) {
+      // Keep the photographed tar online and press the same wet wheel paths
+      // into both versions. Bends and banking preclude a single mirror plane.
+      hook(asphalt, "wheel paths", shader => {
+        let f = inject(shader.fragmentShader, "#include <roughnessmap_fragment>", `
+          float film = smoothstep(.38,.77,.24*sin(vCraftUv.y*3.)+.19*cos(vCraftUv.x*4.)
+            +.57*cos(vCraftUv.x*12.+.55*sin(vCraftUv.y))+.26*(gDetail.b-.8));
+        `);
+        f = inject(f, "#include <metalnessmap_fragment>", "roughnessFactor=mix(roughnessFactor,.18,film);");
+        shader.fragmentShader = inject(f, "#include <opaque_fragment>", `
+          float gloss=1.-saturate(dot(normal,normalize(vViewPosition)));
+          outgoingLight+=vec3(.24,.33,.49)*gloss*gloss*film;`, true);
+      });
+      grain(asphalt, "asphalt", { scale: 1.3, bump: map ? .18 : .43, cavity: .54, rough: .5 });
+    }
     return asphalt;
   }
+  if (grain && name === "pier") return grain(new T.MeshStandardMaterial({
+    map, color: map ? 0xffffff : 0xe7ae73, normalMap: texture("pier-n", true),
+    roughness: .49, side: T.DoubleSide,
+  }), "wood", { scale: 2.2, bump: .38, cavity: .61 });
   return new T.MeshPhongMaterial({
     map,
     color: map ? 0xffffff : { pier: 0xe7ae73, basalt: 0x543342, sand: 0xffdf8a }[name],
@@ -181,6 +203,7 @@ function atmosphere(root, index) {
       float sun=max(0.,dot(n,normalize(vec3(.34,.24,-1.))));
       sky+=vec3(1.,.8,.43)*(pow(sun,45.)*.6+smoothstep(.996,.997,sun)*3.);
       gl_FragColor=vec4(sky,1.);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
     }),
@@ -204,6 +227,7 @@ function atmosphere(root, index) {
       if(theme>1.5)c=mix(vec3(1.,.072,.006),vec3(1.,.77,.041),smoothstep(.35,1.6,w));
       c=mix(c,vec3(.97,.76,.76),smoothstep(65.,310.,distance(cameraPosition,p)));
       gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
     }),
@@ -279,7 +303,7 @@ function scenery(root, groups, sun, hemi, lava) {
       rgb = new Uint8Array(group.vertices * 3),
       ix = new Uint32Array(group.indices);
     let offset = 0, next = 0;
-    for (const { g, transform, color, glow, lamp } of group.instances) {
+    for (const { g, transform, color, glow, lamp, thin } of group.instances) {
       const base = offset / 3;
       normal.getNormalMatrix(transform);
       for (let i = 0; i < g.attributes.position.count; i++) {
@@ -295,6 +319,13 @@ function scenery(root, groups, sun, hemi, lava) {
           light.g += sun.color.g * direct;
           light.b += sun.color.b * direct;
           light.multiply(color).multiplyScalar(1 / Math.PI);
+          // Transmitted sunlight through thin palms and cherry petals.
+          if (thin) {
+            const through = Math.max(0,-dir.dot(v)) * .62;
+            light.r += through * Math.sqrt(color.r);
+            light.g += through * Math.sqrt(color.g) * .82;
+            light.b += through * Math.sqrt(color.b) * .35;
+          }
           // Warm edge on the side facing the nearest hanging lantern.
           if (lamp) {
             const rim = Math.max(0, toLamp.normalize().dot(v)) ** 2;
@@ -308,6 +339,14 @@ function scenery(root, groups, sun, hemi, lava) {
             light.r += heat * 0.96;
             light.g += heat * 0.14;
           }
+        }
+        if (thin && glow) {
+          // The checkers turn as a single section about their hoist.
+          v.fromBufferAttribute(g.attributes.normal,i).applyNormalMatrix(normal);
+          const back = Math.max(0,-dir.dot(v))*.38;
+          light.r += back;
+          light.g += back*.58;
+          light.b += back*.15;
         }
         rgb[offset++] = byte(light.r);
         rgb[offset++] = byte(light.g);
@@ -328,7 +367,7 @@ function scenery(root, groups, sun, hemi, lava) {
   return batch;
 }
 
-export function world(scene, track, high) {
+export function world(scene, track, high, grain) {
   const { index, length, pose } = track,
     night = index === 1,
     lava = index === 2;
@@ -339,7 +378,14 @@ export function world(scene, track, high) {
   const sun = new T.DirectionalLight(lava ? 0xffc184 : 0xfff1da, night ? 1.45 : 2.04);
   sun.position.set(-42, 64, -36);
   const hemi = new T.HemisphereLight(night ? 0xffe0ff : 0xfffeff, night ? 0x7e5df9 : 0xbc99bb, night ? 1.65 : 1.84);
-  root.add(sun, hemi);
+  const sunlight = sun.position.clone();
+  sun.castShadow = high;
+  sun.shadow.mapSize.set(768,768);
+  sun.shadow.radius = 2;
+  sun.shadow.normalBias = .037;
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 140 });
+  sun.shadow.camera.updateProjectionMatrix();
+  root.add(sun, sun.target, hemi);
 
   // Group repeated scenery in bounded chunks so each eye culls independently.
   const geometry = {
@@ -356,6 +402,7 @@ export function world(scene, track, high) {
   const hub = new T.Object3D(),
     obj = new T.Object3D();
   const sectionLength = 38;
+  const bulbs = [];
   let bucket = 0, lamp;
   function here(d, x = 0, h = 0, flat = false) {
     bucket = Math.floor(((d + length) % length) / sectionLength);
@@ -369,10 +416,12 @@ export function world(scene, track, high) {
     obj.scale.set(w, h, d);
     obj.rotation.set(rx, ry, rz, "YXZ");
     obj.updateMatrix();
+    const transform = new T.Matrix4().multiplyMatrices(hub.matrix, obj.matrix);
+    if (glow && type === "ball" && color === cream) bulbs.push(transform);
     groups.get(bucket).instances.push({
       g: geometry[type],
       lamp: type === "bloom" ? lamp : null,
-      transform: new T.Matrix4().multiplyMatrices(hub.matrix, obj.matrix),
+      transform, thin: type === "leaf" || type === "bloom" || bucket.isObject3D,
       color: new T.Color(color),
       glow,
     });
@@ -383,8 +432,8 @@ export function world(scene, track, high) {
     red = 0xf22c48;
   const accent = night ? 0xff387f : lava ? 0xff6928 : 0x00aaba;
   const rainbow = [0xff4962, 0xff9220, 0xffef21, 0x53f789, 0x29dcff, 0x8465ff, 0xff59c4];
-  const plank = surface("pier"),
-    road = surface(lava ? "basalt" : "road", night);
+  const plank = surface("pier", night, grain),
+    road = surface(lava ? "basalt" : "road", night, grain);
   const sand = !index ? surface("sand") : null;
   for (let i = 0; i < 12; i++) {
     const a = (length * i) / 12,
@@ -656,6 +705,7 @@ export function world(scene, track, high) {
     });
     // Let the karts and prelit scenery reject hidden normal-mapped pixels.
     const merged = new T.Mesh(mergeGeometries(parts), material);
+    merged.receiveShadow = high && (material === road || material === plank);
     if (material !== signs) merged.renderOrder = 1;
     root.add(merged);
     for (const part of parts) part.dispose();
@@ -690,6 +740,7 @@ export function world(scene, track, high) {
       groups.set(far, far);
     }
   }
+  checkpointLights(root, bulbs);
   const landscape = scenery(root, groups, sun, hemi, lava);
   for (const { far } of detail) landscape.setVisibleAt(far.id, false);
   for (const f of flags) f.userData.section = groups.get(f).id;
@@ -803,6 +854,12 @@ export function world(scene, track, high) {
   return {
     root,
     selectDetail(camera) {
+      if (high) {
+        sun.target.position.copy(camera.position);
+        sun.position.copy(camera.position).add(sunlight);
+        sun.updateMatrixWorld();
+        sun.target.updateMatrixWorld();
+      }
       for (const section of detail) {
         const far = section.center.distanceToSquared(camera.position) > 80 * 80;
         if (far === section.distant) continue;

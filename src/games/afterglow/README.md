@@ -24,3 +24,7 @@ Try asking for “an indigo scarf and a new clock face, with the same hitboxes a
 From the Arcade root, install with `npm ci`, then run `npm run dev` and open **Afterglow**. This project uses ES modules, Three.js r187, WebGL 2 and the shared Vite build. Geometry and textures are generated locally. No external asset host or additional model files are required.
 
 Run `node --test src/games/afterglow/afterglow.test.mjs` to check scoring, retries, controls, all nine difficulty and speed combinations, scene cleanup and a glTF 2.0 binary export. These Node checks do not measure browser frame rate or real-device behavior.
+
+## Light and surfaces
+
+Rain collects between the raised copper seams. High quality reflects the city every other frame and adds moving caustics. Performance mode shades the pools with a painted sunset. Both modes keep boot contacts, moving pennants and lit windows.

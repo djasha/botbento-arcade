@@ -24,16 +24,19 @@ const wave7 = n("2026-12-25", "Wave 7 · One code, more rounds",
   "Bounce off your partner’s head to reach nine Golden Firefly Relics in Mosslight. Pose for the paparazzi in Starlight Runway’s couture finale. All three venues hit sub-8 ms frame times at the 95th percentile in our 720p test. " +
   "Climb from B to SS in Paws & Fury’s Combo Style grades, then celebrate a slow-motion KO with a victory pose.");
 
+const waveB = n("2026-12-25", "New light in six worlds", "See sunlit wings in Skyloom, rain on Afterglow’s roofs, silk banners in Ironveil Duel, plasma gates in Starvault, polished karts in Turbo Bento Kart and glowing lanterns in Bento Kitchen Rush.");
+
 const own = {
   coastline: [race, n("2026-12-14", "Coastline opens", "3.2 km of wet cliff road, traffic to overtake and the Mistral GT.")],
-  skyloom: [race, n("2026-12-14", "Skyloom opens", "Rings to thread and gardens to pass above the clouds.")],
-  afterglow: [race, n("2026-12-14", "Afterglow opens", "The evening post run over the rooftops, with gaps, banners and lost letters.")],
+  skyloom: [waveB, race, n("2026-12-14", "Skyloom opens", "Rings to thread and gardens to pass above the clouds.")],
+  afterglow: [waveB, race, n("2026-12-14", "Afterglow opens", "The evening post run over the rooftops, with gaps, banners and lost letters.")],
   breakwater: [race, n("2026-12-14", "Breakwater opens", "A rescue boat, a rising sea and beacons to light before landfall.")],
   ionwake: [race, n("2026-12-14", "Ionwake opens", "24 gates across a mirror lake, with a safe line and a fast one.")],
   frostline: [race, n("2026-12-14", "Frostline opens", "The Glacier Dart, a sunrise descent and gates to carve through.")],
-  starvault: [race, n("2026-12-14", "Starvault opens", "Plasma rings, pylons and the Valkyrie Pod above a gas giant.")],
+  starvault: [waveB, race, n("2026-12-14", "Starvault opens", "Plasma rings, pylons and the Valkyrie Pod above a gas giant.")],
   sunspire: [race, n("2026-12-14", "Sunspire Courtyard opens", "Talk to the market, follow the clues and wake the seal.")],
   ironveil: [
+    waveB,
     n("2026-12-23", "Smoother duels", streaming),
     n("2026-12-21", "New fighters and arenas", "Fully animated fighters with their own weapons, carved arenas and glowing effects."),
     n("2026-12-20", "Fight people", "Live online duels, two players on one keyboard, and seats for friends who want to watch."),
@@ -100,12 +103,13 @@ const own = {
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
   bentokitchen: [
+    waveB,
     n("2026-12-25", "Back at the harbor", "Spot the torii and sailboat among the islets. Browse ten illustrated recipes and discover four special events on Story days."),
     wave9, wave7,
     n("2026-12-25", "Grow a bistro together", "In Story Campaign, expand your stall onto the Garden Terrace and add a VIP wing. Plant, water and harvest crops, buy 5 machines and master 10 recipes. Your co-op bistro saves on the host’s device so you can pick up together next time."),
     n("2026-12-25", "Choose your pace", "Relax in Cozy Bistro or race the clock in Classic Rush at Harbor Stall, aboard the Bamboo Express and under the Night Market lanterns."),
   ],
-  turbokart: [n("2026-12-25", "Grand Prix", "Race for a trophy across three courses and beat your best laps among Coral palms and Lantern Skyway cherry blossoms."), wave9, wave7, n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
+  turbokart: [waveB, n("2026-12-25", "Grand Prix", "Race for a trophy across three courses and beat your best laps among Coral palms and Lantern Skyway cherry blossoms."), wave9, wave7, n("2026-12-25", "The first Team Cup", "Race three courses with a partner or challenge a friend in split-screen or online.")],
   pawsfury: [wave9, wave7, n("2026-12-25", "Welcome to the gauntlet", "Team up against Mecha-Tanuki or take on a friend in a three-stock duel.")],
   mosslight: [wave9, wave7, n("2026-12-25", "Two lanterns, one path", "Grow bridges and turn mirrors as Pip and Lumi. Wander apart and the shared view splits to follow you both.")],
   starlight: [n("2026-12-25", "Couture Lookbook", "Find pieces on glowing racks, walk beneath the Riviera flower arch and unlock signature pieces in the Lookbook."), wave9, wave7, n("2026-12-25", "Opening night", "Cut, stitch and dye two looks, then hit the pose cues together or compete in Style-Off.")],

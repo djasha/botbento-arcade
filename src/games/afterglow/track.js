@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { centre, randomStream, LANE } from "./course.js";
+import { lens } from "./rain.js";
 import { Parts } from "./geometry.js";
 
 const slate = 0x243247,
@@ -77,7 +78,7 @@ function roofMesh(start, end, last, random, material, high) {
         p.box(side * 3.99, height / 2, z, 0.092, height, 0.092, slate);
         p.box(side * 3.99, 0.183, z, 0.275, 0.245, 0.275, slate);
         p.box(side * 3.99, height - 0.008, z, 0.291, 0.088, 0.29, slate);
-        p.box(side * 3.99, height + 0.128, z, 0.219, 0.372, 0.22, gold);
+        p.box(side * 3.99, height + 0.128, z, 0.219, 0.372, 0.22, lens);
         for (const dx of sides) {
           for (const dz of sides)
             p.box(side * 3.99 + 0.109 * dx, height + 0.138, z + 0.105 * dz, 0.025, 0.349, 0.025, slate);
@@ -188,15 +189,15 @@ export function makeTrack(scene, route, seed, high) {
     roughness: 0.6,
     metalness: 0.075,
     map,
-    roughnessMap: map,
   });
-  const trim = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .61 });
   const roofs = route.roofs.map(({ start, end }, i) =>
     roofMesh(start, end, i === route.roofs.length - 1, random, roof, high),
   );
   const obstacles = route.hazards.filter((h) => h.kind !== "gap").map((h) => obstacle(h, trim));
   scene.add(...roofs, ...obstacles);
   return {
+    roofs, roof, trim,
     draw(d) {
       for (const mesh of roofs) {
         const ahead = -mesh.position.z - d;

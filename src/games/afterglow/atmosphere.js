@@ -27,6 +27,7 @@ const shared = /* glsl */ `
 `;
 const finishColor = /* glsl */ `
     gl_FragColor = sRGBTransferEOTF(vec4(clamp(rgb, 0.0, 1.0), 1.0));
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -91,7 +92,7 @@ export function makeAtmosphere(scene, root, seed, high) {
     sun: { value: new THREE.Vector3() },
   };
   scene.background = new THREE.Color(0xf6aa8c);
-  scene.fog = new THREE.Fog(0xf6aa8c, high ? 12 : 8, high ? 175 : 122);
+  scene.fog = new THREE.FogExp2(0xf7a186, high ? .012 : .017);
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(200, 32, 18),
     new THREE.ShaderMaterial({
@@ -133,6 +134,7 @@ export function makeAtmosphere(scene, root, seed, high) {
   fill.position.set(-7, 7, 4);
   key.castShadow = high;
   key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 2;
   key.shadow.normalBias = 0.021;
   key.shadow.bias = -0.00037;
   Object.assign(key.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 0.5, far: 70 });
@@ -149,6 +151,7 @@ export function makeAtmosphere(scene, root, seed, high) {
     dispose() {
       map.dispose();
       key.shadow.dispose();
+      fill.shadow.dispose();
     },
   };
 }

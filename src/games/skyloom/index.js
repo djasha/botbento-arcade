@@ -6,10 +6,12 @@ import { gardens } from "./gardens.js";
 import { route } from "./route.js";
 import { sky } from "./sky.js";
 import { meta } from "./meta.js";
+import { detailPalette, filmFinish } from "../../world-craft.js";
+import { finishFlight } from "./finish.js";
 
 export { createAsset };
 
-export function createGame({ scene, camera, seed = 0, options = {}, quality = "high", reducedMotion = false, finish, sound }) {
+export function createGame({ scene, camera, renderer, setDraw, seed = 0, options = {}, quality = "high", reducedMotion = false, finish, sound }) {
   const high = quality === "high";
   const accent = options.accent || meta.accent;
   const oldFog = scene.fog;
@@ -43,6 +45,10 @@ export function createGame({ scene, camera, seed = 0, options = {}, quality = "h
   const drawSky = sky(root,scene,high);
   const drawGardens = gardens(root,scene,high,seed);
   const drawRoute = route(root,simulation,high,reducedMotion,model,accent,seed);
+  const detail = detailPalette(high);
+  const launchDeck = finishFlight(root, model, key, rim.position.clone().normalize(), detail, high);
+  const restore = filmFinish(renderer, scene, camera, setDraw, high,
+    { exposure: .94, threshold: 1.78, strength: .105, radius: .38, scale: .42 });
   let time = 0;
   const motion = reducedMotion ? .16 : 1;
   const day = new T.Color(0xffe1b9);
@@ -100,12 +106,18 @@ export function createGame({ scene, camera, seed = 0, options = {}, quality = "h
     key.color.copy(day).lerp(night,dusk);
     fill.intensity=1.86-.26*dusk;
     rim.intensity=1.5+.65*dusk;
+    launchDeck(s);
     drawSky(camera,anim,dusk);
     drawGardens(s.d,anim,aspect);
     drawRoute(anim,dt,ready,event);
   }
 
   function dispose() {
+    if (!root.parent) return;
+    restore();
+    detail.dispose();
+    key.shadow.dispose();
+    rim.shadow.dispose();
     root.removeFromParent();
     disposeTree(root);
     scene.fog = oldFog;

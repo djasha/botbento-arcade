@@ -1,3 +1,4 @@
+import { filmFinish } from "../../world-craft.js";
 import { createSimulation, stages, prep, label, wants, nearest, isBistro } from "./sim.js";
 import { base, DAY, goal, steps, thirsty, zone } from "./bistro.js";
 import { campaign, crops, look } from "./campaign.js";
@@ -18,6 +19,7 @@ export function createGame({
   scene,
   camera,
   renderer,
+  setDraw,
   stage,
   seed,
   options = {},
@@ -65,6 +67,8 @@ export function createGame({
   const low = quality === "low",
     you = online ? mine : -1;
   const world = buildWorld(scene, camera, state, players, rank(), low, reducedMotion, you);
+  const restore = filmFinish(renderer, scene, camera, setDraw, !low,
+    { exposure: 1.01, threshold: 1.52, strength: .15, radius: .68, scale: .38 });
   const hud = createHud(renderer, camera, state, players, { you, reduced: reducedMotion, views: world.views, lens: world.lens });
   const audio = createAudio(options.audible, sound, { options, tune: grand ? 3 : state.level, low, view: renderer?.domElement });
   const seat = online && mine ? 1 : 0;
@@ -255,7 +259,11 @@ export function createGame({
       hint: panel ? "" : tip(state.chefs[mine]),
     };
   }
+  let disposed = false;
   function dispose() {
+    if (disposed) return;
+    disposed = true;
+    restore();
     keys.reset();
     panel?.dispose();
     hud.dispose();

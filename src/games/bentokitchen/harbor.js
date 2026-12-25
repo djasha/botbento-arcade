@@ -1,4 +1,5 @@
 import * as T from "three";
+import { CAUSTICS } from "../../pbr-craft.js";
 import { GATE } from "./islets.js";
 
 // Draw the sea after the opaque dock, so only exposed water shades pixels.
@@ -22,6 +23,7 @@ export function harbor(parent, dusk, mood) {
       }`,
     fragmentShader: `
       uniform float time;
+      ${CAUSTICS}
       uniform vec2 shore;
       uniform vec3 deep, shallow;
       varying vec2 p;
@@ -45,7 +47,9 @@ export function harbor(parent, dusk, mood) {
         vec2 s = vec2(x + ${-GATE[0]}, z + ${-GATE[1] - 0.7});
         float sun = max(0., 1. - dot(s*s, vec2(.09,.16)));
         water += vec3(1.,.74,.4) * sun * (.13 + .62 * smoothstep(.45,1.,ripple * (.55 + .45 * crest)));
+        water += vec3(.07,.17,.14)*craftCaustics(p*1.35,time*.52)*(1.-smoothstep(.25,2.4,coast));
         gl_FragColor = vec4(water, 1.);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
@@ -91,7 +95,10 @@ export function steam(parent) {
         float d = min(abs(x + .14), abs(x - .14 + .08 * sin(t + 1.7)));
         float curl = 1. - smoothstep(.008, .048 + y * .055, d);
         float fade = smoothstep(0., .18, y) * (1. - smoothstep(.25, 1., y));
-        gl_FragColor = vec4(1., .98, .91, fade * curl * (.54 + .16 * cos(t * 1.5)));
+        vec3 light = mix(vec3(1.65,.79,.24),vec3(1.,.97,.91),smoothstep(.0,.68,y));
+        gl_FragColor = vec4(light, fade * curl * (.54 + .16 * cos(t * 1.5)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const wisps = new T.InstancedMesh(new T.PlaneGeometry(), material, 6);
@@ -132,7 +139,7 @@ export function counters(parent, key, low) {
   map.magFilter = T.LinearFilter;
   map.needsUpdate = true;
   const contact = new T.InstancedMesh(new T.PlaneGeometry().rotateX(-Math.PI / 2),
-    new T.MeshBasicMaterial({ color: 0x472035, map, opacity: 0.56, transparent: true, depthWrite: false }), 32);
+    new T.MeshBasicMaterial({ color: 0x472035, map, opacity: 0.56, transparent: true, depthWrite: false }), 64);
   contact.frustumCulled = false;
   parent.add(contact);
   const caster = low ? null : new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 32);
@@ -145,18 +152,22 @@ export function counters(parent, key, low) {
   }
   const m = new T.Matrix4();
   return (stations) => {
-    let n = 0;
+    let n = 0, surfaces = 0;
     for (const s of stations) {
       const bed = s.key === "plot";
       if (s.key === "belt" || (bed && s.off)) continue;
       const y = s.x > 6 ? 0.101 : 0.03;
       const w = Math.abs(s.x) > 5 && Math.abs(s.z) < 2.5 && !bed ? 1.36 : 1.46;
       const h = bed ? 0.7 : 0.91;
-      contact.setMatrixAt(n, m.makeScale(w * 1.57, 1, bed ? 2 : 2.16).setPosition(s.x, y, s.z));
+      contact.setMatrixAt(surfaces++, m.makeScale(w * 1.57, 1, bed ? 2 : 2.16).setPosition(s.x, y, s.z));
+      // Tight contact beneath the chopping block and the raised stoves.
+      if (!s.off && (s.key === "board" || s.key === "wok" || s.key === "pot")) {
+        contact.setMatrixAt(surfaces++, m.makeScale(1.54,1,1.39).setPosition(s.x,.931,s.z));
+      }
       caster?.setMatrixAt(n, m.makeScale(w, h, bed ? 1.25 : 1.36).setPosition(s.x, h / 2, s.z));
       n++;
     }
-    contact.count = n;
+    contact.count = surfaces;
     contact.instanceMatrix.needsUpdate = true;
     if (caster) {
       caster.count = n;

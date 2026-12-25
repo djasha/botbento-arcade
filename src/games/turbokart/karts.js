@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { finishPart, lacquer } from "./finish.js";
 import { parts } from "./assets.js";
 import { tier, STALL, ROCKET } from "./sim.js";
 import { RECOVERY } from "./items.js";
@@ -278,7 +279,7 @@ export function animate(rig, k, t, dt, motion, steer, h, spin) {
 const TIERS = [0xffffff, 0x25b4ff, 0xff8420, 0xff5ce0];
 const PARTS = 10;
 
-function plain(geometry) {
+function plain(geometry, name) {
   // One attribute layout for every source: baked glTF or the inline recipe.
   const { position, normal, color } = geometry.attributes,
     out = new T.BufferGeometry(),
@@ -292,7 +293,7 @@ function plain(geometry) {
   out.setAttribute("normal", normal.clone());
   out.setAttribute("color", new T.BufferAttribute(rgb, 3));
   out.setIndex(geometry.index ? geometry.index.clone() : Array.from({ length: position.count }, (_, i) => i));
-  return out;
+  return finishPart(out, name);
 }
 
 function shaded(geometry, light) {
@@ -321,7 +322,7 @@ function plume(core) {
   const color = new T.Color();
   for (let i = 0; i < rgba.length / 4; i++) {
     const [, , hex, alpha] = bands[i % bands.length];
-    color.setHex(hex).toArray(rgba, i * 4);
+    color.setHex(hex).multiplyScalar(core ? 3.6 : 1.16).toArray(rgba, i * 4);
     rgba[i * 4 + 3] = alpha;
   }
   return g.setAttribute("color", new T.BufferAttribute(rgba, 4));
@@ -350,23 +351,25 @@ function batch(root, instances, geometries, material) {
  * Draws the whole field in four calls a view: bodywork, solid effects, glow and
  * contact shadows. The pivots stay ordinary nodes, so poses are easy to edit.
  */
-export function garage(root, rigs, shadowMap, high = true) {
+export function garage(root, rigs, shadowMap, high = true, detail) {
   const SPARKS = high ? 16 : 10,
     PUFFS = high ? 6 : 4;
   const MOTES = high ? 8 : 4;
-  const all = [...new Set(rigs.flatMap((r) => r.parts.map((p) => p.shape)))];
+  const namesByShape = new Map(rigs.flatMap(r => r.parts.map(p => [p.shape,p.node.name])));
+  const all = [...namesByShape.keys()];
   // Small facial details and gloves use the same shapes with fewer segments
   // beyond 27 metres. Both eyes use the nearer camera's level of detail.
-  const distant = new Map([["wheel", plain(buildPart(farWheel, true))]]);
+  const distant = new Map([["wheel", plain(buildPart(farWheel, true), "wheel")]]);
   for (const { head, bar } of rigs)
     for (const { name } of [head, bar])
-      if (!distant.has(name)) distant.set(name, plain(buildPart(parts[name], true)));
+      if (!distant.has(name)) distant.set(name, plain(buildPart(parts[name], true), name));
   const paint = batch(
     root,
     rigs.length * PARTS,
-    [...all.map(plain), ...distant.values()],
-    new T.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x252331 }),
+    [...all.map(g => plain(g, namesByShape.get(g))), ...distant.values()],
+    lacquer(detail),
   );
+  paint.mesh.castShadow = high;
   const names = [...distant.keys()];
   // Keep the instance colour channel off here. Paint is in the vertices.
   for (const rig of rigs)

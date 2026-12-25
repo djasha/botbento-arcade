@@ -2,11 +2,7 @@
 // RenderPass -> UnrealBloomPass -> Filmic Vignette & Split-Tone Grade -> OutputPass.
 // Safe no-op in headless Node or when renderer lacks a live WebGL2 context.
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { createHdrFinish } from "../../pbr-craft.js";
 
 const CinematicGradeShader = {
   uniforms: {
@@ -51,62 +47,19 @@ const CinematicGradeShader = {
   `,
 };
 
-export function createIronveilComposer(renderer, scene, camera, stageKey = "courtyard", high = true) {
-  if (!renderer || typeof window === "undefined") return null;
-  try {
-    const size = new THREE.Vector2();
-    renderer.getSize(size);
-    const w = Math.max(1, size.x);
-    const h = Math.max(1, size.y);
-    const pr = renderer.getPixelRatio();
-
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
-      type: THREE.HalfFloatType,
-      samples: high ? 2 : 0,
-    });
-    const composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(pr);
-    composer.setSize(w, h);
-
-    composer.addPass(new RenderPass(scene, camera));
-
-    // Restrained HDR bloom: makes braziers, lava veins, lantern cores, sparks,
-    // Vesper's emissive runes, and EX shockwaves glow cleanly without washing out faces.
-    const bloomStrength = stageKey === "crucible" ? 0.44 : stageKey === "storm" ? 0.40 : 0.36;
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), bloomStrength, 0.48, 0.84);
-    composer.addPass(bloom);
-
-    const grade = new ShaderPass(CinematicGradeShader);
-    grade.uniforms.uVignette.value = stageKey === "storm" ? 0.38 : 0.32;
-    grade.uniforms.uContrast.value = 1.06;
-    grade.uniforms.uSaturation.value = stageKey === "storm" ? 1.06 : 1.10;
-    grade.uniforms.uTint.value.set(
-      stageKey === "storm" ? 0.96 : 1.02,
-      stageKey === "storm" ? 0.99 : 0.99,
-      stageKey === "storm" ? 1.05 : 0.96,
-    );
-    composer.addPass(grade);
-    composer.addPass(new OutputPass());
-
-    bloom.setSize(w * pr * .65, h * pr * .65);
-    const drawFn = () => {
-      composer.render();
-    };
-    drawFn.setFlash = (v) => {
-      grade.uniforms.uFlash.value = v;
-    };
-    drawFn.resize = (rw, rh, rpr) => {
-      composer.setPixelRatio(rpr);
-      composer.setSize(rw, rh);
-      bloom.setSize(rw * rpr * .65, rh * rpr * .65);
-    };
-    drawFn.dispose = () => {
-      bloom.dispose();
-      composer.dispose();
-      rt.dispose();
-    };
-    return drawFn;
-  } catch {
-    return null;
-  }
+export function createIronveilComposer(renderer, scene, camera, stageKey, high, mirror) {
+  const storm = stageKey === "storm";
+  const draw = createHdrFinish(renderer, scene, camera, {
+    high, grade: CinematicGradeShader, prepare: () => mirror?.render(),
+    strength: stageKey === "crucible" ? .44 : storm ? .40 : .36,
+    radius: .48, threshold: 1.5, ceiling: 5, scale: high ? .56 : .32,
+  });
+  if (!draw) return null;
+  const grade = draw.uniforms;
+  grade.uVignette.value = storm ? .38 : .32;
+  grade.uContrast.value = 1.06;
+  grade.uSaturation.value = storm ? 1.06 : 1.10;
+  grade.uTint.value.set(storm ? .96 : 1.02, .99, storm ? 1.05 : .96);
+  draw.setFlash = value => { grade.uFlash.value = value; };
+  return draw;
 }

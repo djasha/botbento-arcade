@@ -16,3 +16,7 @@ An arch earns 100 points. A bullseye adds 50 and full Rush adds 30. Each previou
 The project uses JavaScript ES modules, Three.js r187 and WebGL 2. Install the arcade dependencies from the root lockfile and run `npm run dev`. The shared shell handles audio, controls, pausing and saved scores. No network asset fetches are required.
 
 Run `node --test src/games/skyloom/skyloom.test.mjs` from the arcade root. The tests exercise flight, scores, replay, portrait and landscape camera geometry, cleanup and GLB export. Browser and device performance need a live renderer.
+
+## Light and surfaces
+
+The launch deck catches the Glasswing’s shadow. Above it, the canvas, brushed keel and brass arches catch the peach light differently. The cloud sea scatters light through its thin edges. It has no water surface to mirror or cast caustics.

@@ -1,4 +1,6 @@
 import * as T from "three";
+import { detailPalette } from "../../world-craft.js";
+import { useFilmic } from "../../pbr-craft.js";
 import { meta } from "./meta.js";
 import { createRace, ordinal, GRID } from "./sim.js";
 import { kartModel, animate, garage, kick, motionState, slipstream, prepare as prepareKarts } from "./karts.js";
@@ -16,7 +18,8 @@ function shadow() {
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const r = ((x - 32) ** 2 + (y - 32) ** 2) / 1024;
-      bytes[(y * size + x) * 4 + 3] = Math.max(0, 1 - r * r) * 164;
+      const tire = ((Math.abs(x-32)-16.4)/5.4)**2 + ((Math.abs(y-32)-13.7)/4.1)**2;
+      bytes[(y * size + x) * 4 + 3] = Math.max(Math.max(0, 1 - r * r) * 157, 235*Math.exp(-tire));
     }
   const tex = new T.DataTexture(bytes, size, size);
   tex.magFilter = T.LinearFilter;
@@ -55,7 +58,10 @@ export function createGame({
   const { s, step, reset, inspect, botPolicy, status } = createRace({ seed, options, finish, event });
   const { track } = s;
   audio = createAudio({ ...options, rumble: options.rumble ?? rumble }, sound, slots, track.index);
-  const course = world(scene, track, quality === "high");
+  const oldFog = scene.fog, original = { fov: camera.fov, far: camera.far, aspect: camera.aspect };
+  const restore = useFilmic(renderer, 1.12);
+  const detail = detailPalette(quality === "high");
+  const course = world(scene, track, quality === "high", detail);
   const { root } = course,
     cache = {};
   const characters = meta.coop.characters;
@@ -76,7 +82,7 @@ export function createGame({
     root.add(rig.frame);
     return rig;
   });
-  const crew = garage(root, rigs, shadow(), quality === "high");
+  const crew = garage(root, rigs, shadow(), quality === "high", detail);
   const ribbon = slipstream(root, [rigs[0].accent, rigs[1].accent]);
   const art = renderer && register ? hudArt(track) : null;
   const covered = shellEdges(renderer?.domElement);
@@ -422,6 +428,9 @@ export function createGame({
       };
     },
     dispose() {
+      if (!root.parent) return;
+      restore();
+      detail.dispose();
       stopPodium();
       championship?.dispose();
       register?.(null);
@@ -437,14 +446,17 @@ export function createGame({
       }
       root.traverse((m) => {
         if (m.isInstancedMesh || m.isBatchedMesh) release(m);
-        release(m.geometry);
+        release(m.shadow);
+        if (!m.isBatchedMesh) release(m.geometry);
         release(m.material?.map);
         release(m.material?.normalMap);
         release(m.material?.uniforms?.panorama?.value);
         release(m.material);
       });
       scene.remove(root);
-      scene.fog = null;
+      scene.fog = oldFog;
+      Object.assign(camera, original);
+      camera.updateProjectionMatrix();
     },
   };
 }

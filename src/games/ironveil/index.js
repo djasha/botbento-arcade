@@ -1,3 +1,6 @@
+import { createContactShadow, createMirror, hook, hotCore, inject, MIRROR, useFilmic } from "../../pbr-craft.js";
+import { detailPalette } from "../../world-craft.js";
+import { fighterFinish, silkBanners } from "./silk.js";
 import { motion } from "../../motion.js";
 import * as THREE from "three";
 import { ARENA_HALF, MAX_METER, MOVES, createDuel, duelInput } from "./duel.js";
@@ -296,26 +299,20 @@ function buildToriiGate(timberMat, roofMat, trimMat, glowMat) {
   return g;
 }
 
-function buildArenaStage(scene, stage, renderer, afterDraw) {
+function buildArenaStage(scene, host, stage, high, detail, afterDraw) {
   const hasReal = Boolean(getIronveilAssets());
   const stageKey = stage.id === "storm-dojo" ? "storm" : stage.id === "basalt-crucible" ? "crucible" : "courtyard";
 
-  // Enable cinematic ACES Filmic tone mapping for rich highlights & moody darks.
-  if (renderer) {
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = stageKey === "storm" ? 1.12 : stageKey === "crucible" ? 1.06 : 1.08;
-  }
-
-  scene.background = new THREE.Color(stage.fog);
-  scene.fog = new THREE.FogExp2(stage.fog, stageKey === "storm" ? 0.020 : 0.018);
+  host.background = new THREE.Color(stage.fog);
+  host.fog = new THREE.FogExp2(stage.fog, stageKey === "storm" ? 0.020 : 0.018);
 
   // Real Poly Haven CC0 360° sky dome + PMREM metallic/armor reflection probe!
-  if (scene.environment && scene.environment.isTexture) scene.environment.dispose();
+  host.environment = null;
   const skyTex = hasReal ? getClonedTex(`sky_${stageKey}`) : null;
   if (skyTex) {
     skyTex.mapping = THREE.EquirectangularReflectionMapping;
-    scene.environment = skyTex;
-    scene.environmentIntensity = stageKey === "storm" ? 0.85 : 0.72;
+    host.environment = skyTex;
+    host.environmentIntensity = stageKey === "storm" ? 0.85 : 0.72;
     const skyTint = stageKey === "storm" ? 0x6280ad : stageKey === "crucible" ? 0xc24830 : 0xd98a5f;
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(96, 32, 20),
@@ -325,7 +322,7 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
     scene.add(dome);
   } else {
     const envMap = buildArenaEnvMap(stage);
-    if (envMap) scene.environment = envMap;
+    if (envMap) host.environment = envMap;
     scene.add(buildFallbackSkyDome(stage));
   }
 
@@ -360,7 +357,8 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
   scene.add(new THREE.HemisphereLight(stage.sun, stage.fill, stageKey === "storm" ? 0.62 : 0.56));
   const key = new THREE.DirectionalLight(stage.sun, stageKey === "storm" ? 2.4 : 2.75);
   key.position.set(5.5, 11.5, 9.5);
-  key.castShadow = true;
+  key.castShadow = high;
+  key.shadow.radius = 2;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.left = -8.5;
   key.shadow.camera.right = 8.5;
@@ -435,12 +433,18 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
   });
   const grooveMat = new THREE.MeshStandardMaterial({ color: 0x0c0b0e, roughness: 0.95, transparent: true, opacity: 0.45 });
   const archTrimMat = pbr(stage.inlay, 0.82, 0.28, stage.inlay, 0.12);
-  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 2.2);
+  const glowMat = pbr(stage.glow, 0.08, 0.18, stage.glow, 3.5);
+  const sun = rim.position.clone().normalize();
+  const silkTime = silkBanners(scene, stage, sun, detail);
+  detail(timberMat, "wood", { scale: 2, bump: .7 });
+  detail(stoneMat, "rock", { scale: 2.1, bump: .37, cavity: .6 });
+  detail(floorMat, "rock", { uv: "vCraftUv*vec2(5.,2.)", bump: wetFloor ? .12 : .29, rough: .42 });
+  hotCore(glowMat, { white: .38 });
   const pitMat = new THREE.MeshBasicMaterial({ color: stage.pit });
 
   // Grand Raised Stone Temple Dueling Bridge with carved baluster parapet (zero stretched box walls!).
   addMesh(scene, new THREE.BoxGeometry(15.6, 1.3, 6.8), stoneMat, 0, -0.68, -0.45);
-  addMesh(scene, new THREE.BoxGeometry(14.2, 0.14, 5.2), floorMat, 0, -0.05, 0);
+  const floor = addMesh(scene, new THREE.BoxGeometry(14.2, 0.14, 5.2), floorMat, 0, -0.05, 0);
   // Front stone curb.
   addMesh(scene, new THREE.BoxGeometry(14.8, 0.24, 0.42), stoneTrim, 0, 0.04, 2.56);
   // Open carved stone baluster parapet along rear bridge edge (lets glowing chasm/sunset shine through!).
@@ -503,7 +507,8 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
     stageKey === "storm" ? "rgba(220,248,255,0.95)" : "rgba(255,244,195,0.95)",
     stageKey === "storm" ? "rgba(45,175,255,0.45)" : "rgba(255,95,20,0.48)",
   );
-  const coalMat = pbr(stageKey === "storm" ? 0x194d78 : 0x6e1f08, 0.1, 0.85, stage.glow, 1.05);
+  const coalMat = pbr(stageKey === "storm" ? 0x194d78 : 0x6e1f08, 0.1, 0.85, stage.glow, 3.25);
+  hotCore(coalMat);
   for (const bx of [-4.8, -2.55, 2.55, 4.8]) {
     addMesh(scene, new THREE.BoxGeometry(0.76, 0.72, 0.76), stoneMat, bx, 0.36, -2.68);
     addMesh(scene, new THREE.BoxGeometry(0.86, 0.10, 0.86), stoneTrim, bx, 0.75, -2.68);
@@ -608,6 +613,7 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
     [0, -4.4, -33, 1.85, 1.6],
   ];
   function dress() {
+    if (!scene.parent) return;
     for (const s of [-1, 1]) {
       const statue = getClonedProp("prop_statue");
       if (statue) {
@@ -682,7 +688,7 @@ function buildArenaStage(scene, stage, renderer, afterDraw) {
     scene.add(motes);
   }
 
-  return { superLight, hitLight, lightningLight, lavaMat, lanterns, motes, rain, flames, brazierLights, mists, stageKey };
+  return { floor, sun, silkTime, superLight, hitLight, lightningLight, lavaMat, lanterns, motes, rain, flames, brazierLights, mists, stageKey };
 }
 
 const MIRROR_ACCENTS = { kaelen: "#29d4ff", nadia: "#ff5a1f", tariq: "#c96bff", vesper: "#e8a838" };
@@ -732,8 +738,27 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     sound,
   });
   const stageDef = pickStage(resolveStageId(options.environment));
-  const env = buildArenaStage(scene, stageDef, renderer, afterDraw);
-  const composer = createIronveilComposer(renderer, scene, camera, env.stageKey, quality !== "low");
+  const high = quality !== "low", detail = detailPalette(high);
+  const { background, fog, environment, environmentIntensity } = scene;
+  const fov = camera.fov;
+  const root = new THREE.Group();
+  root.name = "Ironveil";
+  scene.add(root);
+  const env = buildArenaStage(root, scene, stageDef, high, detail, afterDraw);
+  const storm = env.stageKey === "storm";
+  const restore = useFilmic(renderer, storm ? 1.12 : env.stageKey === "crucible" ? 1.06 : 1.08);
+  const mirror = high && storm && setDraw ? createMirror(renderer, scene, camera,
+    { level: .02, scale: .32, every: 3, hide: [env.floor] }) : null;
+  if (mirror) hook(env.floor.material, "storm reflection", shader => {
+    Object.assign(shader.uniforms, mirror.uniforms);
+    shader.vertexShader = inject(inject(shader.vertexShader, "#include <common>", "varying vec3 bridgeAt;"),
+      "#include <begin_vertex>", "bridgeAt=(modelMatrix*vec4(position,1.)).xyz;");
+    shader.fragmentShader = inject(inject(shader.fragmentShader, "#include <common>",
+      "varying vec3 bridgeAt;"+MIRROR), "#include <opaque_fragment>", `
+      vec4 rain = craftMirror(bridgeAt,(gDetail.xy-.5)*.027);
+      outgoingLight = mix(outgoingLight,rain.rgb,.23*rain.a*(1.-roughnessFactor));`, true);
+  });
+  const composer = setDraw && createIronveilComposer(renderer, scene, camera, env.stageKey, high, mirror);
   setDraw?.(composer);
   const p1Accent = options.accent && options.accent !== "#ff5a2f" && options.accent !== "#ff5a1f" && options.accent !== "#e88a1a" ? options.accent : p1Def.accent;
   const isMirror = p2Def.id === p1Def.id;
@@ -748,23 +773,13 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
   const upperPillars = [];
   const accents = [p1Accent, p2Accent];
   const botPrev = [{ action: false, alt: false }, { action: false, alt: false }];
-  const shadowTex = makeSoftGlowTex("rgba(4,5,10,0.82)", "rgba(4,5,10,0.28)");
-
   for (let i = 0; i < 2; i++) {
-    scene.add(rigs[i].root);
-    // Soft radial feathered ambient-occlusion contact shadow (no hard black circle cutouts!).
-    const sh = shadowTex
-      ? new THREE.Mesh(
-          new THREE.PlaneGeometry(1.38, 1.08),
-          new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
-        )
-      : new THREE.Mesh(
-          new THREE.CircleGeometry(0.46, 24),
-          new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.56, depthWrite: false }),
-        );
-    sh.rotation.x = -Math.PI / 2;
+    fighterFinish(rigs[i].root, stageDef, env.sun, detail);
+    root.add(rigs[i].root);
+    const sh = createContactShadow({ width: .79, length: .45, soft: .52, strength: .72,
+      color: 0x090716, feet: [[-.22,0,.076,.13],[.22,0,.076,.13]], grip: .51 });
     sh.position.y = 0.028;
-    scene.add(sh);
+    root.add(sh);
     shadows.push(sh);
 
     const aura = new THREE.Mesh(
@@ -773,7 +788,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     );
     aura.rotation.x = -Math.PI / 2;
     aura.position.y = 0.036;
-    scene.add(aura);
+    root.add(aura);
     auras.push(aura);
 
     const slash = new THREE.Mesh(
@@ -781,7 +796,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
       new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     slash.visible = false;
-    scene.add(slash);
+    root.add(slash);
     slashArcs.push(slash);
 
     const pillar = new THREE.Mesh(
@@ -789,7 +804,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
       new THREE.MeshBasicMaterial({ color: accents[i], transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     pillar.visible = false;
-    scene.add(pillar);
+    root.add(pillar);
     upperPillars.push({ mesh: pillar, life: 0 });
   }
 
@@ -801,7 +816,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
   shockwave.rotation.x = -Math.PI / 2;
   shockwave.position.y = 0.055;
   shockwave.visible = false;
-  scene.add(shockwave);
+  root.add(shockwave);
   let shockLife = 0;
 
   // Pooled signature energy projectiles (max 4 visible).
@@ -809,7 +824,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Group();
     const ember = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), hotCore(pbr(0xffe9a0, .05, .26, 0xff8b35, 4.8)));
     const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.055, 8, 18), new THREE.MeshBasicMaterial({ color: 0xff5a2f }));
     const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 6, 14), new THREE.MeshBasicMaterial({ color: 0xffe07d }));
     halo2.rotation.x = Math.PI / 2;
@@ -835,7 +850,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
 
     g.add(ember, gale, quake, veil);
     g.visible = false;
-    scene.add(g);
+    root.add(g);
     projPool.push({ g, ember, halo, gale, quake, veil, v1 });
   }
 
@@ -845,7 +860,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
   for (let i = 0; i < 48; i++) {
     const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.visible = false;
-    scene.add(m);
+    root.add(m);
     sparks.push({ m, vx: 0, vy: 0, vz: 0, life: 0, max: 1 });
   }
   let sparkCursor = 0;
@@ -925,7 +940,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
       } else if (ev.type === "super") {
         spawnBurst(ev.x, ev.y, accents[ev.owner], 20, 5.6);
         shockwave.position.x = ev.x;
-        shockwave.material.color.set(accents[ev.owner]);
+        shockwave.material.color.set(accents[ev.owner]).multiplyScalar(4.8);
         shockwave.scale.setScalar(0.5);
         shockwave.visible = true;
         shockLife = 0.38;
@@ -944,6 +959,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     const step = clamp(dt || 0, 0, 0.067);
     if (mode === "play" || mode === "ready") clock += step;
     const st = sim.state;
+    env.silkTime.value = reducedMotion ? 0 : clock;
     const p1 = poses[0].sample(st.fighters[0], alpha);
     const p2 = poses[1].sample(st.fighters[1], alpha);
     if (hitLightLife > 0) {
@@ -1010,6 +1026,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
           slash.position.set(f.x + f.facing * (0.48 + frac * 0.42), f.y + sweepY, 0.16);
           slash.scale.setScalar(f.move === "super" ? 1.65 : f.move === "heavy" || f.move === "jab3" ? 1.18 : 0.92);
           slash.rotation.set(f.move === "sweep" ? Math.PI * 0.44 : 0.25, 0, f.facing > 0 ? -0.9 + frac * 1.4 : Math.PI + 0.9 - frac * 1.4);
+          slash.material.color.set(accents[i]).multiplyScalar(f.move === "super" ? 5 : 1.35);
           slash.material.opacity = (1 - frac * 0.72) * 0.85;
         }
       } else {
@@ -1200,7 +1217,32 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     };
   }
 
+  function dispose() {
+    if (!root.parent) return;
+    root.removeFromParent();
+    setDraw?.(null);
+    mirror?.dispose();
+    detail.dispose();
+    restore();
+    const owned = new Set();
+    if (scene.environment) owned.add(scene.environment);
+    root.traverse(node => {
+      for (const resource of [node.geometry, node.shadow, node.skeleton]) if (resource) owned.add(resource);
+      if (node.isInstancedMesh) owned.add(node);
+      for (const mat of [node.material].flat()) {
+        if (!mat) continue;
+        owned.add(mat);
+        for (const value of Object.values(mat)) if (value?.isTexture) owned.add(value);
+      }
+    });
+    for (const resource of owned) resource.dispose();
+    Object.assign(scene, { background, fog, environment, environmentIntensity });
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
   return {
+    dispose,
     reset,
     update,
     render,

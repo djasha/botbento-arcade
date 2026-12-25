@@ -6,10 +6,13 @@ import { createAsset, animateCourier, rigFor } from "./courier.js";
 import { makeEffects } from "./effects.js";
 import { makeTrack } from "./track.js";
 import { meta } from "./meta.js";
+import { createMirror } from "../../pbr-craft.js";
+import { detailPalette, filmFinish } from "../../world-craft.js";
+import { rain } from "./rain.js";
 
 export { createAsset };
 
-export function createGame({ scene, camera, seed, options = {}, quality, reducedMotion, finish, sound }) {
+export function createGame({ scene, camera, renderer, setDraw, seed, options = {}, quality, reducedMotion, finish, sound }) {
   const high = quality === "high";
   const root = new THREE.Group();
   root.name = "Afterglow";
@@ -35,6 +38,14 @@ export function createGame({ scene, camera, seed, options = {}, quality, reduced
   const atmosphere = makeAtmosphere(scene, root, seed, high);
   const drawCity = makeCity(root, seed, high);
   const track = makeTrack(root, run.route, seed, high);
+  const detail = detailPalette(high);
+  const mirror = high && setDraw ? createMirror(renderer, scene, camera, {
+    scale: .32, every: 2, hide: [...track.roofs, root.getObjectByName("Molten canal")],
+  }) : null;
+  const weather = rain(root, actor, track, run.route, detail, mirror, high);
+  const restore = filmFinish(renderer, scene, camera, setDraw, high, {
+    threshold: 1.42, strength: .31, radius: .62, scale: .45, prepare: () => mirror?.render(),
+  });
   effects = makeEffects(root, run, rig, seed, reducedMotion);
   camera.near = 0.083;
   camera.far = 280;
@@ -81,6 +92,7 @@ export function createGame({ scene, camera, seed, options = {}, quality, reduced
     );
     camera.lookAt(centre(s.d + 7.25) + viewX * 0.48, 1.013 + lift * 0.62, -s.d - 7.25);
     if (!reducedMotion) camera.rotateZ((s.x - viewX) * 0.021);
+    weather(time);
     atmosphere.draw(camera, time, x, s.d);
     drawCity(s.d);
     track.draw(s.d);
@@ -88,6 +100,10 @@ export function createGame({ scene, camera, seed, options = {}, quality, reduced
   }
 
   function dispose() {
+    if (!root.parent) return;
+    restore();
+    mirror?.dispose();
+    detail.dispose();
     const resources = new Set();
     root.traverse((node) => {
       if (node.geometry) resources.add(node.geometry);

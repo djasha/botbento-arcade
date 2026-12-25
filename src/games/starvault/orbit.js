@@ -1,4 +1,5 @@
 import * as T from "three";
+import { hotCore, inject, translucent } from "../../pbr-craft.js";
 import { rings, length, radius } from "./race.js";
 
 export const center=d=>29*Math.sin(d/102)+11*Math.sin(d/56);
@@ -46,7 +47,9 @@ function sky(root){
           if(abs(dust-1.92)<.044 || abs(dust-2.28)<.06)alpha*=.05;
           col=mix(col,vec3(1.,.82,.67),alpha);
         }
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=sRGBTransferEOTF(vec4(max(col,0.),1.));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   }));
   globe.renderOrder=-10;
@@ -54,11 +57,19 @@ function sky(root){
   return globe;
 }
 
-export function createOrbit(root,difficulty,low){
+export function createOrbit(root,difficulty,low,sun,detail){
   const globe=sky(root);
   const basic=color=>new T.MeshBasicMaterial({color,side:T.DoubleSide});
   const cyan=basic(0x35f6ff),lime=basic(0xcaff25),white=basic(0xf3ffff),dark=basic(0x141731);
-  const road=basic(0x30345b),edge=basic(0x7664ed);
+  const road=detail(new T.MeshStandardMaterial({color:0x414678,roughness:.57,metalness:.19}),
+    "panel",{project:"position.xz",scale:.16,bump:.39,cavity:.65});
+  const edge=basic(0x7664ed);
+  const fin=detail(new T.MeshStandardMaterial({color:0x6554c8,metalness:.22,roughness:.38}),
+    "panel",{uv:"vCraftUv*vec2(1.,5.)",bump:.44});
+  translucent(fin,{sun,tint:0x9674ff,thin:.52});
+  const plasma=color=>hotCore(translucent(new T.MeshStandardMaterial({
+    color,emissive:color,emissiveIntensity:2.85,roughness:.26,
+  }),{sun,tint:color,thin:.42}),{white:.19,prism:12});
   function strip(x,w,y,material){
     const points=[],indices=[];
     for(let d=-30;d<=length+240;d+=3){
@@ -69,7 +80,12 @@ export function createOrbit(root,difficulty,low){
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(points,3));
     g.setIndex(indices);
-    root.add(new T.Mesh(g,material));
+    const mesh=new T.Mesh(g,material);
+    if(material===road){
+      g.computeVertexNormals();
+      mesh.receiveShadow=!low;
+    }
+    root.add(mesh);
   }
   strip(0,20,-.22,dark);
   for(const x of [-6,0,6]){
@@ -100,7 +116,7 @@ export function createOrbit(root,difficulty,low){
         block(dark,d,s*15,h*.35,3,h*1.4,4,0,-s*.24);
         block(cyan,d-2.1,s*15,h*.35,.32,h*1.32,.16,0,-s*.24);
         block(white,d-2.2,s*15,h*.35,.47,2,.2,0,-s*.24);
-        block(edge,d,s*19,h*.41,1,h*1.7,2,0,-s*.24);
+        block(fin,d,s*19,h*.41,1,h*1.7,2,0,-s*.24);
       }
     }
   }
@@ -116,7 +132,7 @@ export function createOrbit(root,difficulty,low){
     root.add(mesh);
   }
   const hoops=[],r=radius(difficulty);
-  for(const [size,tube,m] of [[r+.23,.26,dark],[r,.17,lime],[r+.48,.07,cyan]]){
+  for(const [size,tube,m] of [[r+.23,.26,dark],[r,.17,plasma(0xafff24)],[r+.48,.07,plasma(0x27eaff)]]){
     const mesh=new T.InstancedMesh(new T.TorusGeometry(size,tube,6,low?36:64),m,rings.length);
     rings.forEach(({d,x},i)=>{
       part.position.set(center(d)+x,rise(d)+1.64,-d);
@@ -128,7 +144,23 @@ export function createOrbit(root,difficulty,low){
     root.add(mesh);
     hoops.push(mesh);
   }
+  // Thin, violet dust in the ribbon plane, fading into the planet's limb.
+  const dust=[];
+  for(let i=1;i<=(low?120:360);i++){
+    const d=i*17.19;
+    dust.push(Math.sin(d)*48,Math.sin(i*3.7)*7+3,-(d%152));
+  }
+  const motes=new T.Points(new T.BufferGeometry().setAttribute("position",new T.Float32BufferAttribute(dust,3)),
+    new T.PointsMaterial({size:.115,color:0xd3bfff,transparent:true,opacity:.48,depthWrite:false,blending:T.AdditiveBlending}));
+  // Wrap behind the lens for real parallax as the pod accelerates.
+  motes.frustumCulled=false;
+  motes.material.onBeforeCompile=shader=>{
+    shader.vertexShader=inject(shader.vertexShader,"#include <begin_vertex>",
+      "transformed.z=cameraPosition.z-mod(cameraPosition.z-position.z,152.);");
+  };
+  root.add(motes);
   return (camera,next)=>{
+
     globe.position.copy(camera.position);
     // Drop passed hoops before the chase camera flies through their rims.
     for(const mesh of hoops)mesh.count=rings.length-next;

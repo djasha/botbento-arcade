@@ -160,3 +160,7 @@ python3 scripts/bentokitchen/bake.py
 ```
 
 The baker checks the original 2K downloads against Poly Haven metadata, resizes PBR maps, brushes the steel, writes a 1024 × 512 Radiance environment, regenerates the vertex-painted joint meshes from `chef.py` and applies meshopt compression. It also rebuilds [the source credits](CREDITS.md).
+
+## Light and surfaces
+
+The chefs and food catch a warm rim from the lanterns. The noren, steel and cedar use separate grain and gloss. The harbor has moving caustics and painted reflections along the changing shoreline. The overhead camera sees mostly sky in a planar mirror.
