@@ -30,7 +30,7 @@ export function accountAction(account, action, notify, win = globalThis.window, 
     // Never leave the game for a BotBento that can't finish the connection.
     const pending = connecting.get(account);
     if (pending && !pending.signal?.aborted) return pending.task;
-    const task = account.canConnect().then(ready => {
+    const task = account.canConnect({interactive:true,signal}).then(ready => {
       // A guest may already have closed the prompt or started the match.
       if (signal?.aborted || account.isSignedIn?.()) return;
       if (ready) go();
@@ -401,18 +401,20 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
           method:"POST", credentials:"include", cache:"no-store", redirect:"error",
           referrerPolicy:"no-referrer", signal:ctl.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) return res.status >= 500 || res.status === 408 ? "retry" : "unavailable";
         const grant = await res.json();
         if (ctl.signal.aborted || start !== revision || !optedIn()) return;
         if (grant?.connected === false) {
           remember(false);
           apply(null);
+          return "expired";
         } else if (grant?.remembered === true && grant.connected === true && grant.accessToken && grant.scoreSeed) {
           remembered = true;
           apply(grant);
         }
       } catch {
-        // Keep the preference through an outage. Retry on focus or Connect.
+        // Preserve the existing grant through a temporary outage.
+        return "retry";
       } finally {
         signal?.removeEventListener("abort",cancel);
         clearTimeout(timer);
@@ -420,6 +422,56 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
     })().finally(() => { restoring = null; });
     return restoring;
   }
+  // Preflight never sends a session. Only a token challenge can open sign-in.
+  // Distinguish a lost connection from a refusal so an explicit click can
+  // recover an interrupted hover without retrying a throttle or a denial.
+  function probe() {
+    if (checking) return checking;
+    const wait = new AbortController();
+    const timer = setTimeout(() => wait.abort(), 4000);
+    const cancel = () => wait.abort();
+    signal?.addEventListener("abort", cancel, {once:true});
+    checking = (async () => {
+      try {
+        const { status } = await fetchImpl(APP_ORIGIN + "/api/arcade/state", {
+          credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: wait.signal,
+        });
+        if (wait.signal.aborted) return null;
+        if (status !== 401) return false;
+        readyUntil = Date.now() + 30000;
+        return true;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+      }
+    })().finally(() => { checking = null; });
+    return checking;
+  }
+
+  async function canConnect({interactive=false, signal:press} = {}) {
+    const cancelled = () => signal?.aborted || press?.aborted;
+    if (cancelled()) return false;
+    if (embedded || profile) return true;
+    // A transient failure to read an existing grant is not an invitation
+    // to grant access again. Only a confirmed expiry can start a new login.
+    if (optedIn()) {
+      let result = await restore();
+      if (result === "retry" && interactive && !cancelled() && optedIn() && !profile) {
+        result = await restore();
+      }
+      if (cancelled()) return false;
+      if (profile) return true;
+      if (result !== "expired") return false;
+    }
+    if (readyUntil > Date.now()) return true;
+    const inherited = Boolean(checking);
+    let ready = await probe();
+    if (ready === null && inherited && interactive && !cancelled() && !profile) ready = await probe();
+    return !cancelled() && ready === true;
+  }
+
   if (!embedded && win?.addEventListener) {
     const onReturn = () => {
       if (win.document?.hidden) return;
@@ -471,34 +523,7 @@ export function createAccount(storage, win, signal, { fetchImpl = globalThis.fet
       return postToHost({type,game,state,roomId,map,mode,visibility,open,humanCount,maxPlayers});
     },
     signInHref: () => signInUrl(win?.location?.href),
-    // Only a readable token challenge means the account service is ready.
-    // An HTML fallback, a throttled request or a stale hover must not leave the game.
-    canConnect() {
-      if (signal?.aborted) return Promise.resolve(false);
-      if (embedded || readyUntil > Date.now()) return Promise.resolve(true);
-      if (checking) return checking;
-      checking = (async () => {
-        if (optedIn() && !profile) {
-          await restore();
-          if (profile) return true;
-        }
-        const wait = new AbortController();
-        const timer = setTimeout(() => wait.abort(), 4000);
-        try {
-          const { status } = await fetchImpl(APP_ORIGIN + "/api/arcade/state", {
-            credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: wait.signal,
-          });
-          if (status === 401 && !signal?.aborted) {
-            readyUntil = Date.now() + 30000;
-            return true;
-          }
-        } catch {} finally {
-          clearTimeout(timer);
-        }
-        return false;
-      })().finally(() => { checking = null; });
-      return checking;
-    },
+    canConnect,
     // True once, on the page load that finished a connection.
     justConnected() {
       const fresh = !welcomed;

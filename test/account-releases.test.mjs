@@ -276,6 +276,94 @@ test("remembered Arcade restores once in a new tab without persisting identity o
   next.close();
 });
 
+test("Connect retries a lost hover check once without leaving the current game twice", async () => {
+  const jumps = [], starts = [];
+  const win = {location:{href:"https://arcade.botbento.com/blockzero.html",assign:u=>jumps.push(u)}};
+  const ctl = new AbortController();
+  let lose;
+  const account = createAccount(memoryStorage(), win, ctl.signal, {fetchImpl:(url, init) => {
+    starts.push([url, init.credentials]);
+    if (starts.length === 1) return new Promise((_,reject) => { lose = reject; });
+    return Promise.resolve({status:401});
+  }});
+  const hover = account.canConnect();
+  const press = () => accountAction(account, "connect", assert.fail, win);
+  const first = press(), second = press();
+  lose(new TypeError("network changed"));
+  await Promise.all([hover, first, second]);
+  assert.deepEqual(starts, Array(2).fill([APP_ORIGIN+"/api/arcade/state","omit"]));
+  assert.deepEqual(jumps,[signInUrl(win.location.href)]);
+  ctl.abort();
+});
+
+test("a saved player recovers from a lost lookup on Connect, without a second handoff", async () => {
+  const local = memoryStorage(), calls = [], jumps = [];
+  const grant = {connected:true,remembered:true,handle:"noor",leaderboard:true,
+    accessToken:"s".repeat(43),scoreSeed:"b".repeat(64)};
+  rememberedBrowser(local,grant,assert.fail).close();
+  let release;
+  const user = rememberedBrowser(local,null,async (url,init) => {
+    calls.push([url,init.credentials]);
+    if (calls.length === 1) return new Promise(resolve=>{ release=resolve; });
+    if (init.method==="POST") return {ok:true,json:async()=>grant};
+    return {status:401};
+  });
+  user.win.location.assign = u=>jumps.push(u);
+  const press=accountAction(user.account,"connect",assert.fail,user.win);
+  release({ok:false,status:503});
+  await press;
+  assert.equal(user.account.label(),"@noor");
+  assert.equal(user.account.leaderboardHandle(),"noor");
+  assert.deepEqual(jumps,[]);
+  assert.deepEqual(calls,Array(2).fill([APP_ORIGIN+"/api/arcade/browser-session","include"]));
+  assert.deepEqual(user.sessionStorage.dump(),{});
+  assert.deepEqual(Object.values(local.dump()),["on"]);
+  user.close();
+});
+
+test("a saved connection never becomes a fresh consent prompt on outage, throttle or sign out", async () => {
+  for (const status of [0,429,503,"cancel","signout"]) {
+    const local = memoryStorage(), jumps = [], messages = [];
+    const grant = {connected:true,remembered:true,handle:"noor",scoreSeed:"b".repeat(64),accessToken:"s".repeat(43)};
+    rememberedBrowser(local, grant, assert.fail).close();
+    let lookups = 0, finish;
+    const tab = rememberedBrowser(local,null,async (_,init) => {
+      if (init.method!=="POST") return {status:401};
+      lookups++;
+      if (typeof status==="string") return new Promise(resolve=>{ finish=resolve; });
+      if (!status) throw new TypeError("lost network");
+      return {ok:false,status};
+    });
+    tab.win.location.assign = u=>jumps.push(u);
+    const ctl = new AbortController();
+    const task = accountAction(tab.account,"connect",m=>messages.push(m),tab.win,ctl.signal);
+    if (status==="signout") tab.account.signOut();
+    if (status==="cancel") ctl.abort();
+    finish?.({ok:false,status:503});
+    await task;
+    assert.deepEqual(jumps,[],String(status));
+    assert.equal(lookups,status===0||status===503?2:1);
+    assert.equal(tab.account.current(),null);
+    assert.deepEqual(Object.values(local.dump()),status==="signout"?[]:["on"]);
+    if (typeof status==="number") assert.deepEqual(messages,[CONNECT_UNAVAILABLE]);
+    if (status==="cancel") assert.deepEqual(messages,[]);
+    tab.close();
+  }
+});
+
+test("a confirmed expired login can still open a fresh connection", async () => {
+  const local=memoryStorage(), jumps=[];
+  rememberedBrowser(local,{connected:true,remembered:true,handle:"noor",
+    scoreSeed:"b".repeat(64),accessToken:"s".repeat(43)},assert.fail).close();
+  const tab=rememberedBrowser(local,null,async (_,init)=>init.method==="POST"
+    ? {ok:true,json:async()=>({connected:false})} : {status:401});
+  tab.win.location.assign=u=>jumps.push(u);
+  await accountAction(tab.account,"connect",assert.fail,tab.win);
+  assert.equal(jumps.length,1);
+  assert.deepEqual(local.dump(),{});
+  tab.close();
+});
+
 test("sign out during a refresh cannot restore the player or keep another tab connected", async () => {
   const local = memoryStorage();
   const grant = { connected: true, remembered: true, handle: "noor",

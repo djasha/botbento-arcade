@@ -132,7 +132,7 @@ export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
       }
     };
     try {
-      await accountAction(account, "connect", showStatus);
+      await accountAction(account, "connect", showStatus, window, signal);
     } catch {
       showStatus(CONNECT_UNAVAILABLE);
     } finally {
