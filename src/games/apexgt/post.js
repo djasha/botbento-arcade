@@ -95,11 +95,19 @@ export function createApexPost({ renderer, scene, camera, look, high }) {
   const mirror = high ? createMirror(renderer, scene, camera, look) : null;
   grade.uniforms.uAspect.value = size.x / size.y;
   bloom.setSize(size.x * ratio * .65, size.y * ratio * .65);
+  let disposed = false;
   const draw = () => { mirror?.render(); composer.render(); };
   Object.assign(draw, {
     mirror, uniforms: grade.uniforms, bloom,
     resize(w, h, dpr) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom.setSize(w * dpr * .65, h * dpr * .65); mirror?.resize(); grade.uniforms.uAspect.value = w / h; },
-    dispose() { mirror?.dispose(); bloom.dispose(); grade.dispose(); output.dispose(); composer.dispose(); target.dispose(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      // The composer owns both ping-pong targets, including the supplied one.
+      mirror?.dispose();
+      bloom.materialHighPassFilter.dispose();
+      bloom.dispose(); grade.dispose(); output.dispose(); composer.dispose();
+    },
   });
   return draw;
 }

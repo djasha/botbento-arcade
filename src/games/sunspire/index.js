@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { beginWorld, contactMaterial, halos, rimLight } from "../ionwake/surfaces.js";
+import { batchAssembly, marketMaterial, canals, BRASS, STONE, SILK, LAMP } from "./market.js";
 import { createStory, roles } from "./story.js";
 import { CHARACTER_ARCHETYPES as cast, ENVIRONMENTS } from "../../arena-profiles.js";
 
@@ -105,7 +107,7 @@ function traveler(parent, i, accent) {
   if (i === 1) ring(body, trim, 1.77, 0.36, 0.13).rotation.x = pi / 2;
   drum(body, gold, 1.6, 0.39, 0.39, 0.07);
   mesh(body, new THREE.OctahedronGeometry(0.12), gold, 0, 1.72, 0.4);
-  return body;
+  return batchAssembly(body);
 }
 
 // Batch repeated masonry, awnings, lanterns and floor inlays by primitive.
@@ -118,12 +120,14 @@ function architecture(scene, p, night, port) {
   ];
   const batches = shapes.map(() => []),
     dummy = new THREE.Object3D();
-  function add(k, c, x, y, z, w, h, d, rz = 0, ry = 0) {
+  const lamps = [];
+  function add(k, c, x, y, z, w, h, d, rz = 0, ry = 0, finish = c === gold ? BRASS : STONE) {
     dummy.position.set(x, y, z);
     dummy.scale.set(w, h, d);
     dummy.rotation.set(0, ry, rz);
     dummy.updateMatrix();
-    batches[k].push([dummy.matrix.clone(), new THREE.Color(c)]);
+    batches[k].push([dummy.matrix.clone(), new THREE.Color(c), finish]);
+    if (finish === LAMP) lamps.push([x, y, z+.27, 0xffb341]);
   }
   const gold = 0xf5ab43,
     stone = port ? 0x633d34 : night ? 0x515080 : 0xffd699,
@@ -160,7 +164,7 @@ function architecture(scene, p, night, port) {
     add(0, stone, x, 6.23, -9, 4, 0.49, 0.86);
     add(0, gold, x, 6.51, -9, 4, 0.11, 0.98);
     add(1, 0x71372b, x, 4.9, -9, 0.024, 1.8, 0.024);
-    add(1, 0xffb528, x, 3.99, -9, 0.24, 0.65, 0.24);
+    add(1, 0xffb528, x, 3.99, -9, 0.24, 0.65, 0.24, 0, 0, LAMP);
   }
   for (const d of [-1, 1])
     for (let j = -1; j <= 1; j++) {
@@ -170,8 +174,8 @@ function architecture(scene, p, night, port) {
       for (const s of [-1, 1]) add(1, gold, x - d, 2, z + s * 2, 0.063, 4, 0.063);
       for (let k = 0; k < 9; k++) {
         const c = k % 2 ? trim : j === 0 ? p.accent : 0xb42541;
-        add(0, c, x, 3.66, z - 2 + k * 0.5, 3.5, 0.17, 0.49, d * 0.29);
-        add(0, c, x - d * 1.65, 2.99, z - 2 + k * 0.5, 0.12, 0.47, 0.49);
+        add(0, c, x, 3.66, z - 2 + k * 0.5, 3.5, 0.17, 0.49, d * 0.29, 0, SILK);
+        add(0, c, x - d * 1.65, 2.99, z - 2 + k * 0.5, 0.12, 0.47, 0.49, 0, 0, SILK);
         add(1, k % 2 ? gold : p.accent, x - d * 0.6, 1.42, z - 2 + k * 0.5, 0.21, 0.49, 0.21);
       }
     }
@@ -180,10 +184,13 @@ function architecture(scene, p, night, port) {
     const x = k * 0.69,
       y = 5.37 + x * x * 0.026;
     add(0, 0x6c3e32, x, y, -3, 0.72, 0.034, 0.035, Math.atan(0.052 * x));
-    if (k % 2 === 0) add(3, k % 4 ? p.accent : 0xc22e43, x, y - 0.38, -3, 0.31, 0.76, 0.09, pi);
+    if (k % 2 === 0) add(3, k % 4 ? p.accent : 0xc22e43, x, y - 0.38, -3, 0.31, 0.76, 0.09, pi, 0, SILK);
   }
+  const material = marketMaterial(night);
+  halos(scene, lamps, 3.6).value = night ? 2.8 : 1.5;
   batches.forEach((rows, i) => {
-    const batch = new THREE.InstancedMesh(shapes[i], pbr(0xffffff), rows.length);
+    shapes[i].setAttribute("finishId", new THREE.InstancedBufferAttribute(Uint8Array.from(rows, row => row[2]), 1));
+    const batch = new THREE.InstancedMesh(shapes[i], material, rows.length);
     rows.forEach(([matrix, color], j) => {
       batch.setMatrixAt(j, matrix);
       batch.setColorAt(j, color);
@@ -193,11 +200,12 @@ function architecture(scene, p, night, port) {
   });
 }
 
-export function createGame({ scene, camera, options = {}, quality, reducedMotion, finish, sound }) {
+export function createGame({ scene, camera, renderer, options = {}, quality, reducedMotion, finish, sound }) {
   const story = createStory({ difficulty: options.difficulty, finish, sound });
   const p = ENVIRONMENTS.slice(0, 3).find((e) => e.id === options.environment) || ENVIRONMENTS[0];
   const night = p === ENVIRONMENTS[1],
     port = p === ENVIRONMENTS[2];
+  const finishWorld = beginWorld(scene, renderer, night ? 1.04 : .89);
   scene.background = new THREE.Color(p.sky);
   scene.fog = new THREE.FogExp2(p.fog, 0.035);
   scene.add(new THREE.HemisphereLight(p.light, 0xf2a28a, night ? 0.86 : 1.55));
@@ -206,6 +214,9 @@ export function createGame({ scene, camera, options = {}, quality, reducedMotion
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 55 });
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.032;
+  sun.shadow.radius = 2.6;
+  sun.shadow.camera.updateProjectionMatrix();
+  const water = canals(scene, night, port);
   architecture(scene, p, night, port);
   const disk = mesh(
     scene,
@@ -216,8 +227,15 @@ export function createGame({ scene, camera, options = {}, quality, reducedMotion
     -32,
   );
   disk.castShadow = false;
-  const lantern = put(scene, createAsset(options.accent), 0, 1.91);
+  const lantern = put(scene, batchAssembly(createAsset(options.accent)), 0, 1.91);
   lantern.scale.setScalar(1.32);
+  const beacon = halos(scene, [[0, 2, .36, 0xffb645], [0, 3.25, .16, 0xffde87]], 5.2);
+  const brass = new Set();
+  lantern.traverse(node => {
+    if (node.material?.metalness > .5) brass.add(node.material);
+    if (node.material?.emissiveIntensity === .9) node.material.emissiveIntensity = 3.2;
+  });
+  for (const material of brass) rimLight(material, 0xffce6e, .59);
   const flare = put(scene, new THREE.PointLight(0xffc467, 12, 19), 0, 3);
   const rays = mesh(
     scene,
@@ -246,9 +264,9 @@ export function createGame({ scene, camera, options = {}, quality, reducedMotion
     options.accent,
   );
   // Soft contact patches remain visible even without mobile shadow maps.
-  const shade = new THREE.MeshBasicMaterial({ color: 0x2c1322, transparent: true, opacity: 0.26, depthWrite: false });
+  const shade = contactMaterial(0x2c1322, .39);
   for (const actor of [...people, hero]) {
-    const patch = mesh(actor, new THREE.CircleGeometry(0.61, 24), shade, 0, 0.026);
+    const patch = mesh(actor, new THREE.CircleGeometry(0.8, 24), shade, 0, 0.026);
     patch.rotation.x = -pi / 2;
     patch.castShadow = false;
   }
@@ -275,6 +293,8 @@ export function createGame({ scene, camera, options = {}, quality, reducedMotion
     star.visible = !lit;
     star.rotation.y = time * 2;
     star.position.set(s.targetX, (s.target === 4 ? 4.8 : 2.9) + 0.16 * Math.sin(time * 3), s.targetZ);
+    water.value = time;
+    beacon.value = lit ? 4.4 : night ? 1.65 : .66;
     rays.visible = lit;
     flare.intensity = lit ? 140 : night ? 48 : 13;
     lantern.rotation.y = time * (lit ? 1.5 : 0.28);
@@ -296,5 +316,5 @@ export function createGame({ scene, camera, options = {}, quality, reducedMotion
       camera.lookAt(cx, 0, cz);
     }
   }
-  return { ...story, render };
+  return { ...story, render, dispose: finishWorld() };
 }

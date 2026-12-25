@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { surfaceMap, followSun, caustics } from "../ionwake/surfaces.js";
 import { randomStream } from "./race.js";
 import { roadGeometry } from "./route.js";
 import { makeLandscape } from "./landscape.js";
@@ -80,6 +81,7 @@ const common = /* glsl */ `
 
 const output = /* glsl */ `
     gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -109,7 +111,7 @@ const sky = /* glsl */ `
     col = mix(haze, col, smoothstep(-0.017, 0.008, d.y));
 `;
 
-const sea = /* glsl */ `
+const sea = caustics + /* glsl */ `
   void main() {
     vec3 ray = wp - cameraPosition;
     vec3 d = normalize(ray);
@@ -122,10 +124,13 @@ const sea = /* glsl */ `
     vec3 col = mix(vec3(0.037, 0.293, 0.357), vec3(0.38, 0.63, 0.73), clamp(1.0 + d.y * 3.8, 0., 1.));
     col += (wave - 0.5) * 0.16 + (ripple - 0.5) * 0.085;
     col += vec3(0.39, 0.31, 0.27) * g + peach * light * (0.22 + g * 0.95 + wave * 0.57);
+    float shallows = smoothstep(.42,.74,sampleGrain(wp.xz*.00062));
+    col += vec3(.05,.21,.16)*shallows*causticLight(wp.xz*.36+wave*.19,clock*.62);
     col = mix(col, haze, smoothstep(50., 469., length(ray)));
 `;
 
 const asphalt = /* glsl */ `
+  uniform sampler2D pavement;
   uniform vec4 driver;
   uniform vec3 lacquer;
   uniform vec2 traffic[6];
@@ -161,13 +166,20 @@ const asphalt = /* glsl */ `
     float broad = sampleGrain(grainUv * 0.026);
     float film = sampleGrain(grainUv * vec2(0.023, 0.073));
     float jitter = (fine - 0.5) * 2. + (film - 0.5) * 1.4;
-    float wet = smoothstep(0.32, 0.78, broad * 0.64 + film * 0.36);
+    vec3 aggregate = texture2D(pavement, track*.21).rgb;
+    float wet = smoothstep(.32,.75,broad*.42 + film*.23 + aggregate.b*.35);
+    float roughness = mix(.84,.09,wet);
+    vec3 roadNormal = normalize(cross(dFdx(wp),dFdy(wp)));
+    roadNormal.xz += (aggregate.rg-.5)*roughness*.46;
+    roadNormal = normalize(roadNormal);
     float trackWear = band(abs(mod(track.x + 1.825, 3.65) - 1.825) - 0.85, 0.23, 0.31);
-    float fresnel = pow(clamp(1.0 + d.y, 0., 1.), 3.);
+    float fresnel = pow(clamp(1.0 + dot(d,roadNormal), 0., 1.), 3.);
     float rock = smoothstep(-0.05, 0.43, d.x + jitter * 0.032 + 0.18 * (broad - 0.5));
     vec3 reflectedSky = mix(vec3(0.47, 0.59, 0.69), vec3(0.23, 0.26, 0.31), rock);
     float sunPath = pow(max(0., dot(normalize(d.xz), normalize(sunlight.xz))), 60.);
     reflectedSky += vec3(0.8, 0.49, 0.27) * sunPath * (0.58 + 0.54 * wet + 0.22 * jitter);
+    float spec = max(0.,dot(reflect(d,roadNormal),sunlight));
+    reflectedSky += peach * pow(spec,mix(280.,28.,roughness))*(1.-roughness);
     vec3 col = mix(vec3(0.106, 0.12, 0.155), reflectedSky, 0.16 + 0.61 * fresnel + wet * 0.18);
     col += 0.077 * (fine - 0.5) + 0.041 * (broad - 0.5) - 0.038 * trackWear;
     float curb = smoothstep(5.57, 5.57 + aa, x) * (1.0 - smoothstep(6.05, 6.05 + aa, x));
@@ -179,6 +191,10 @@ const asphalt = /* glsl */ `
     float fade = 1.0 - smoothstep(48., 110., distanceToEye);
     col = mix(col, vec3(0.93, 0.926, 0.90), max(edge, dashed * fade) * (0.62 + 0.24 * fine));
     col *= 1.0 - 0.43 * smoothstep(5.8, 6.36, x) - 0.12 * smoothstep(4.1, 6.36, track.x);
+    // Short pools of light in front of the running lamps.
+    float ahead = z-driver.y-2.;
+    float headlight = band(abs(track.x-driver.x)-.77,.13,.52+max(0.,ahead)*.24);
+    col += vec3(.22,.19,.13)*headlight*smoothstep(0.,.9,ahead)*exp(-max(0.,ahead)*.29);
     col = reflectedCar(col, driver.xy, lacquer, driver.z, driver.w, jitter);
     for(int i = 0; i < 6; ++i) {
       float gap = traffic[i].y - z;
@@ -192,9 +208,11 @@ export const rivalPaint = ["#199bef", "#ffab24", "#e9eded", "#6120b1", "#27e1c6"
 export function createWeather(scene, accent, low) {
   const noise = randomTexture();
   const landscape = makeLandscape(low);
+  const pavement = surfaceMap(9307, true);
   const radiance = reflections();
   const uniforms = {
     grain: { value: noise },
+    pavement: { value: pavement },
     ranges: { value: landscape },
     clock: { value: 0 },
     sunlight: { value: new THREE.Vector3(-0.245, 0.157, -0.958).normalize() },
@@ -229,9 +247,20 @@ export function createWeather(scene, accent, low) {
   rim.position.set(4, 6, 3);
   scene.add(sunlight, rim, new THREE.HemisphereLight(0xfff5ed, 0x646073, 0.96));
 
+  const trackSun = followSun(scene, sunlight, !low);
+  if (!low) {
+    // Reuse the banked strip and its moving draw range for the PCF receiver.
+    const shade = new THREE.Mesh(highway.geometry, new THREE.ShadowMaterial({
+      color: 0x171c33, opacity: .34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+    }));
+    highway.geometry.computeVertexNormals();
+    shade.receiveShadow = true;
+    scene.add(shade);
+  }
   return {
-    noise,
-    draw(camera, race, time) {
+    noise, pavement,
+    draw(camera, race, time, position) {
+      trackSun(position);
       skyDome.position.copy(camera.position);
       water.position.z = camera.position.z;
       uniforms.clock.value = time;
@@ -242,12 +271,6 @@ export function createWeather(scene, accent, low) {
       }
       const start = Math.floor((race.distance + 42) * 0.5);
       highway.geometry.setDrawRange(start * 6, 225 * 6);
-    },
-    dispose() {
-      if (scene.environment === radiance) scene.environment = null;
-      noise.dispose();
-      landscape.dispose();
-      radiance.dispose();
     },
   };
 }

@@ -1,23 +1,28 @@
 import * as T from "three";
+import { beginWorld, contactMaterial, followSun, rimLight } from "../ionwake/surfaces.js";
 import { createRace, gates, radius } from "./race.js";
 import { createAsset } from "./model.js";
 import { center, snow, createValley } from "./valley.js";
 export { createAsset };
 
-export function createGame({scene,camera,options={},quality,reducedMotion,finish,sound}){
+export function createGame({scene,camera,renderer,options={},quality,reducedMotion,finish,sound}){
   const {difficulty="standard",accent}=options;
   const race=createRace({difficulty,finish,sound});
   const root=new T.Group(), low=quality==="low";
-  const oldFog=scene.fog;
+  const finishWorld=beginWorld(scene,renderer,.84);
   scene.add(root);
   scene.fog=new T.FogExp2(0xc7e7ff,.0043);
   const sun=new T.DirectionalLight(0xffedd0,2.6);
   sun.position.set(6,9,-3);
+  const trackSun=followSun(root,sun,!low,24);
   const dart=createAsset(accent);
-  const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({
-    color:0x173668,transparent:true,opacity:.38,depthWrite:false,
-  }));
-  shade.scale.set(1.42,2.35,1);
+  for(const part of dart.children){
+    part.castShadow=part.receiveShadow=!low;
+    if(["Livery","Polar glass","Porcelain"].includes(part.name)) rimLight(part.material,0x92f4ff,.65);
+    if(["Beacon","Visor"].includes(part.name)) part.material.emissiveIntensity=2.9;
+  }
+  const shade=new T.Mesh(new T.CircleGeometry(1,24),contactMaterial(0x173668,.38));
+  shade.scale.set(1.74,2.84,1);
   root.add(sun,new T.HemisphereLight(0xfffaff,0xb1d5ff,1.75),dart,shade);
   const valley=createValley(root,difficulty,low);
   const count=reducedMotion?32:low?90:220;
@@ -37,6 +42,7 @@ export function createGame({scene,camera,options={},quality,reducedMotion,finish
     const yaw=-Math.atan((center(d+2)-center(d-2))/4);
     const x=center(d)+s.x, y=snow(d);
     dart.position.set(x,y+lift+.13,-d);
+    trackSun(dart.position);
     dart.rotation.set(pitch+.025*s.vy+ramp*.09,yaw-.013*s.vx,-.013*s.vx,"YXZ");
     shade.position.set(x-.24,y+.09+ramp,-d+.22);
     shade.rotation.set(pitch-Math.PI/2,yaw,0,"YXZ");
@@ -65,16 +71,7 @@ export function createGame({scene,camera,options={},quality,reducedMotion,finish
     particles.rotation.set(pitch,yaw,0,"YXZ");
     particles.instanceMatrix.needsUpdate=true;
   }
-  function dispose(){
-    if(!root.parent) return;
-    root.removeFromParent();
-    scene.fog=oldFog;
-    root.traverse(o=>{
-      if(o.isInstancedMesh) o.dispose();
-      o.geometry?.dispose();
-      o.material?.dispose();
-    });
-  }
+  const dispose=finishWorld();
   render(0,"ready");
   return {...race,render,dispose};
 }

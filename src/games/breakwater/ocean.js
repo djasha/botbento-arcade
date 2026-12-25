@@ -1,4 +1,5 @@
 import * as T from "three";
+import { caustics } from "../ionwake/surfaces.js";
 
 // Direction, amplitude, period and phase are shared by the CPU boat suspension
 // and the vertex shader. World coordinates keep the moving patch seamless.
@@ -58,6 +59,12 @@ function weatherTexture(seed) {
   return tex;
 }
 const moon = new T.Vector3(.39,.182,-1).normalize();
+// The original storm palette was authored for display. Decode before ACES.
+const output = `
+  gl_FragColor.rgb=pow(max(gl_FragColor.rgb,vec3(0.)),vec3(2.2));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+`;
 const common = `
 uniform float uTime;
 uniform vec3 uMoon;
@@ -111,6 +118,7 @@ export function createOcean(scene,high,seed) {
         float seam=exp(-300.*sq(high-.036))*(.5+.5*v.x);
         sky+=vec3(.195,.094,.033)*seam*(1.-.7*shade);
         gl_FragColor=vec4(mix(horizon,sky*vec3(.82,.88,.97),smoothstep(-.01,.055,v.y)),1.);
+        ${output}
       }`
   }));
   sky.name="Drifting storm ceiling";
@@ -148,7 +156,7 @@ export function createOcean(scene,high,seed) {
         crest=(world.y+.7*length(slope))*farD;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
-    fragmentShader:common+`
+    fragmentShader:common+caustics+`
       varying vec3 world;
       varying vec3 normalW;
       varying float crest;
@@ -175,9 +183,13 @@ export function createOcean(scene,high,seed) {
         float glitter=(pow(spec,95.)*.31+pow(spec,720.)*1.26);
         float lit=1.-smoothstep(.04,.74,R.y);
         vec3 reflection=mix(vec3(.111,.173,.265),horizon,lit);
+        vec2 skyUV=R.xz*(.055/(max(R.y,0.)+.087))+uTime*vec2(.001,-.0004);
+        reflection*=.77+.45*texture2D(uNoise,skyUV).b;
         reflection+=vec3(.21,.245,.276)*pow(spec,6.);
         float swell=sat((world.y+1.)*.45+.25*N.z);
         vec3 colour=mix(vec3(.016,.056,.105),vec3(.037,.197,.239),swell);
+        // Thin, backlit wave crests transmit moonlight.
+        colour+=vec3(.025,.15,.16)*smoothstep(.45,1.4,crest)*pow(sat(dot(-V,uMoon)),3.);
         colour=mix(colour,reflection,.125+.69*fres)*vec3(.84,.82,.86)+glitter*vec3(.86,.93,1.);
         float noise=.54*m.a+.26*s.a+.2*curl.y;
         float breaker=smoothstep(.91,1.56,crest+noise*.81-.15);
@@ -197,14 +209,20 @@ export function createOcean(scene,high,seed) {
         colour+=amber*reflectedLamp(uBoat+vec3(0.,2.65,1.7),V,N,50.)*.84*exp(-length(b)*.102);
         colour+=amber*reflectedLamp(uLighthouse,V,N,65.)*2.;
         float island=length(p-uLighthouse.xz);
+        vec2 bed=p+N.xz*1.35-V.xz*2.;
+        float shelf=1.-smoothstep(9.,32.,island+6.*curl.x);
+        float reef=max(shelf,.57*smoothstep(.59,.8,texture2D(uNoise,p*.008).b));
+        colour+=vec3(.035,.21,.17)*reef*detail*(1.-fres)*(.3+causticLight(bed*.79,uTime*.77));
         foam=max(foam,(1.-smoothstep(5.,12.,island+noise*3.))*(noise+.2));
         vec2 buoy=p-uGate.xy;
         buoy.x=abs(buoy.x)-uGate.z;
         colour+=vec3(1.,.465,.105)*exp(-.40*length(buoy))*(.33+.56*curl.x)*uGate.w;
         vec3 froth=mix(vec3(.32,.448,.555),vec3(.946,.986,1.),sat(.21+noise+.16*N.z+.21*foam));
         colour=mix(colour,froth,sat(foam*(.68+.58*noise)));
-        colour=mix(colour,horizon,1.-exp(-depth*.0055));
+        float mist=exp(-.015*abs(world.y))*(.0045+.002*curl.x);
+        colour=mix(colour,horizon,1.-exp(-depth*mist));
         gl_FragColor=vec4(colour,1.);
+        ${output}
       }`
   }));
   ocean.name="North Channel";

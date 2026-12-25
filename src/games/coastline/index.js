@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { beginWorld, rimLight } from "../ionwake/surfaces.js";
 import { createCoast } from "./coast.js";
 import { meta } from "./meta.js";
 import { buildCar, createAsset } from "./model.js";
@@ -30,6 +31,11 @@ function drivingLights(model, texture) {
     map: texture, color: 0xff4715, opacity: 0.55,
     blending: THREE.AdditiveBlending, depthWrite: false,
   });
+  const front = new THREE.SpriteMaterial({
+    map: texture, color: new THREE.Color(0xffefcb).multiplyScalar(2.8), opacity: .72,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  model.getObjectByName("Running lights").material.emissiveIntensity = 3.4;
   const blue = new THREE.SpriteMaterial({
     map: texture, color: 0x53ddff, opacity: 0.91,
     blending: THREE.AdditiveBlending, depthWrite: false,
@@ -42,6 +48,10 @@ function drivingLights(model, texture) {
     depthWrite: false, side: THREE.DoubleSide,
   });
   for (const d of [-1, 1]) {
+    const beam = new THREE.Sprite(front);
+    beam.position.set(.77*d, .59, -2.29);
+    beam.scale.set(1.3, .65, 1);
+    model.add(beam);
     const lens = new THREE.Sprite(red);
     lens.name = "Rear halo";
     lens.position.set(0.735 * d, 0.705, 2.348);
@@ -57,7 +67,7 @@ function drivingLights(model, texture) {
   model.add(plume);
   return race => {
     red.opacity = race.braking ? 1 : 0.53;
-    taillight.emissiveIntensity = race.braking ? 3 : 1.85;
+    taillight.emissiveIntensity = race.braking ? 6 : 2.3;
     plume.visible = race.boosting;
     if (race.boosting) {
       for (const node of plume.children) {
@@ -103,14 +113,15 @@ function place(object, frame, x, y = 0.018) {
   object.rotation.set(frame.pitch, frame.yaw, frame.bank, "YXZ");
 }
 
-export function createGame({ scene, camera, seed = 1, options = {}, quality, reducedMotion, finish, sound }) {
+export function createGame({ scene, camera, renderer, seed = 1, options = {}, quality, reducedMotion, finish, sound }) {
+  const finishWorld = beginWorld(scene, renderer, .86);
   const race = new Race({ seed, options, finish, sound });
   const low = quality === "low";
   const accent = options.accent || meta.accent;
   const player = createAsset(accent);
   const wheels = player.children.filter(part => part.name.includes("turbine"));
   const sea = createWeather(scene, accent, low);
-  const coast = createCoast(scene, seed, low, sea.noise);
+  const coast = createCoast(scene, seed, low, sea.noise, sea.pavement);
   const glow = makeGlow();
   const light = drivingLights(player, glow);
   const spray = reducedMotion ? null : tireSpray(glow, low);
@@ -131,6 +142,16 @@ export function createGame({ scene, camera, seed = 1, options = {}, quality, red
     return rival;
   });
 
+  for (const car of [player, ...traffic]) {
+    const paint = car.getObjectByName("Lacquer").material;
+    paint.metalness = .56;
+    rimLight(paint, 0xffd6a5, .5);
+    car.traverse(node => {
+      if (node.isMesh && node.material.isMeshStandardMaterial) {
+        node.castShadow = node.receiveShadow = !low;
+      }
+    });
+  }
   let time = 0, thrust = 0;
   function reset() {
     race.reset();
@@ -178,7 +199,7 @@ export function createGame({ scene, camera, seed = 1, options = {}, quality, red
       obj.visible = gap >= -5.6 && gap <= (low ? 115 : 177);
       if (obj.visible) place(obj, road(car.s), car.x);
     }
-    sea.draw(camera, race, time);
+    sea.draw(camera, race, time, player.position);
     coast.draw(race.distance);
   }
 
@@ -187,8 +208,6 @@ export function createGame({ scene, camera, seed = 1, options = {}, quality, red
     update: (dt, input) => race.update(dt, input),
     status: () => race.status(),
     inspect: () => race.inspect(),
-    dispose() {
-      sea.dispose();
-    },
+    dispose: finishWorld(),
   };
 }

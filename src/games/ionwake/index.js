@@ -1,4 +1,5 @@
 import * as T from "three";
+import { beginWorld, followSun, rimLight, surfaceMap } from "./surfaces.js";
 import { createAsset } from "./model.js";
 import { createSky, channel, slope, rng } from "./sky.js";
 import { canyon } from "./canyon.js";
@@ -41,7 +42,10 @@ function exhaust(craft,flame){
      vertexShader:`varying vec2 at;void main(){at=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
      fragmentShader:`uniform float boost;varying vec2 at;
        void main(){float a=1.-at.y;vec3 color=mix(vec3(.01,.42,.94),vec3(.58,1.,1.),a*a);
-       gl_FragColor=vec4(color,a*a*(.43+.38*boost));}`,
+       gl_FragColor=vec4(color*(1.6+boost*2.8),a*a*(.43+.38*boost));
+       #include <tonemapping_fragment>
+       #include <colorspace_fragment>
+     }`,
    }));
    jet.material.forceSinglePass=true;jet.position.set(x,y,z);jet.renderOrder=12;craft.add(jet);
    plumes.push({lamp,jet,k:x===0?.5:1});
@@ -50,7 +54,7 @@ function exhaust(craft,flame){
    for(const {lamp,jet,k} of plumes){
       const pulse=.91+.09*Math.sin(48*time+11*k);
       const power=(hot?1.3:.78)*pulse;
-      lamp.scale.setScalar(k*2.25*power);lamp.material.opacity=hot?.94:.72;
+      lamp.scale.setScalar(k*2.62*power);lamp.material.opacity=hot?.94:.72;
       jet.material.uniforms.boost.value=hot?1:0;
       jet.scale.set(k,k,k*power*(1.25+speed*(hot?.024:.009)));
    }
@@ -80,19 +84,26 @@ function sparks(scene,low){
 export function createGame({scene,camera,renderer,options,quality,reducedMotion,finish,sound}){
  const sim=createIonRace({difficulty:options.difficulty,finish,sound}), s=sim.state;
  const low=quality==="low", probe=saltProbe();
- const previous=[renderer.toneMapping,renderer.toneMappingExposure];
- renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
+ const finishWorld=beginWorld(scene,renderer,.82);
  scene.environment=probe;scene.environmentIntensity=.55;
  scene.fog=new T.FogExp2(0xffe2c7,.0025);
  const sky=createSky(scene,quality);
  const light=new T.DirectionalLight(0xffe4b6,3.00);
  light.position.copy(sky.sun).multiplyScalar(70);
+ const trackSun=followSun(scene,light,!low);
  const fill=new T.DirectionalLight(0xbde3ff,1.1);fill.position.set(4,6,7);
  scene.add(light,fill,new T.HemisphereLight(0xe1e9ff,0x72b2aa,1.33));
  const updateRocks=canyon(scene,sky,quality),updateProps=createCourse(scene,sim.level,quality);
  const mist=sparks(scene,low),flame=flareTexture();
+ const ceramic=surfaceMap(442);
  const pilots=[options.accent, "#ffe135", "#197cff", "#373247"].map((paint,i)=>{
    const craft=createAsset(paint);
+   const {ivory,accent,canopy,glow}=craft.userData.materials;
+   rimLight(ivory,0x85faff,.39,ceramic);
+   rimLight(accent,0x70efff,.49,ceramic);
+   rimLight(canopy,0x98f8ff,.62);
+   glow.toneMapped=true;
+   glow.emissiveIntensity=3.4;
    if(i) {
      craft.scale.setScalar(.91);
      craft.userData.materials.ivory.color.set([0,0x433949,0x9fbde3,0xff744d][i]);
@@ -134,10 +145,8 @@ export function createGame({scene,camera,renderer,options,quality,reducedMotion,
    camera.lookAt(channel(s.d+aim)+s.x*.78+camDrift*3.1,1.54+narrow,-s.d-aim);
    camera.rotateZ(effect*camRoll+jiggle*.25*Math.sin(time*65));
    camera.near=.14;camera.far=1670;camera.updateProjectionMatrix();
+   trackSun(pilots[0].craft.position);
    sky.update(s,time);updateRocks(s.d);updateProps(s.d);mist(s,time,!ready);
  }
- return {reset,update:sim.update,inspect:sim.inspect,status:sim.status,render,dispose(){
-   renderer.toneMapping=previous[0];renderer.toneMappingExposure=previous[1];
-   scene.environment=null;probe.dispose();sky.dispose();
- }};
+ return {reset,update:sim.update,inspect:sim.inspect,status:sim.status,render,dispose:finishWorld()};
 }

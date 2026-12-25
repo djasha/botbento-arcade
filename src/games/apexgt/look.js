@@ -1,5 +1,6 @@
 // Materials and shaders for Porto Vela: wet asphalt, sea, facades, haze and sky.
 import * as THREE from "three";
+import { caustics } from "../ionwake/surfaces.js";
 import { dataTexture, fbm, SKY_TURN } from "./assets.js";
 
 export const SUN = new THREE.Vector3(-1, .16, -.25).normalize();
@@ -15,6 +16,9 @@ uniform vec3 uSunDir;uniform float uDark;
 vec3 hazeColor(vec3 d){float s=max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(uSunDir.x,0.,uSunDir.z))),0.);
  return mix(vec3(.135,.140,.250),vec3(.86,.36,.17),pow(s,4.)*.80)+vec3(.08,.03,.05)*s;}
 vec3 haze(vec3 c,vec3 wp){vec3 d=wp-cameraPosition;float l=length(d);float f=1.-exp(-l*.00025*exp(-max(0.,.5*(wp.y+cameraPosition.y))*.006));
+ // Salt mist hangs below the viaduct, leaving the upper skyline clear.
+ float bank=exp(-max(0.,wp.y-2.)*.095);
+ f=1.-(1.-f)*exp(-.00068*l*bank);
  return mix(c,hazeColor(d/l),clamp(f,0.,.92)*(1.-uDark*.7));}
 `;
 // Ceiling light bars, evaluated in track space so walls, road and paint agree.
@@ -67,7 +71,9 @@ export function createLook({ assets, stand, high }) {
       float line=(X-vTrack.z)/2.5,rubber=exp(-line*line)*(1.-smoothstep(7.,7.6,ax));
       float n=vnoise(vec2(X*.33,D*.085))*.62+vnoise(vec2(X*.9+7.,D*.23))*.38;
       float pool=smoothstep(.50,.72,n+.16*smoothstep(4.8,7.4,ax)-.16*rubber);
-      gWet=mix(.62,1.,pool);
+      // Standing water drains from the racing line and under the tunnel roof.
+      float dry=clamp(rubber*.69+vZone.z*.52,0.,1.);
+      gWet=mix(.59-.42*dry,1.,pool*(1.-dry*.72));
       base*=mix(1.,.56,rubber*.8);
       base=mix(base,base*base*1.15,.45)*mix(.98,.60,pool);
       float aa=fwidth(X)+.004;
@@ -93,6 +99,7 @@ export function createLook({ assets, stand, high }) {
       diffuseColor.rgb=base;`);
     swap(shader, "fragmentShader", "#include <roughnessmap_fragment>", `
       float roughnessFactor=mix(texture2D(roughnessMap,vRoughnessMapUv).g*.62+.10,.045,smoothstep(.66,.98,gWet));
+      roughnessFactor+=.24*(1.-smoothstep(.16,.61,gWet));
       roughnessFactor=mix(roughnessFactor,.20,gPaint*.6);`);
     swap(shader, "fragmentShader", "#include <normal_fragment_maps>", `
       vec3 flatN=normal;
@@ -117,7 +124,7 @@ export function createLook({ assets, stand, high }) {
         r+=textureLod(uMirror,uv+vec2(0.,stretch*.35),lod+.3).rgb*.26;r+=textureLod(uMirror,uv-vec2(0.,stretch*.35),lod+.3).rgb*.16;
         r+=textureLod(uMirror,uv+vec2(0.,stretch),lod+.8).rgb*.15;r+=textureLod(uMirror,uv+vec2(0.,stretch*1.9),lod+1.3).rgb*.09;
         F=max(F,.13*vZone.z);
-        float k=F*mix(.62,1.,smoothstep(.62,1.,gWet))*(1.-.35*gPaint);
+        float k=F*mix(.19,1.,smoothstep(.23,.93,gWet))*(1.-.35*gPaint);
         outgoingLight=outgoingLight*(1.-k)+r*k;
       }
       #endif
@@ -234,7 +241,7 @@ export function createLook({ assets, stand, high }) {
   const sea = new THREE.ShaderMaterial({
     uniforms: { ...shared, uWaves: { value: waves }, uCube: { value: null }, uCubeOn: { value: 0 }, uSky: { value: sky } },
     vertexShader: "varying vec3 vWP;void main(){vec4 w=modelMatrix*vec4(position,1.);vWP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}",
-    fragmentShader: `varying vec3 vWP;uniform sampler2D uWaves,uSky;uniform samplerCube uCube;uniform float uTime,uCubeOn;${NOISE}${HAZE}
+    fragmentShader: `varying vec3 vWP;uniform sampler2D uWaves,uSky;uniform samplerCube uCube;uniform float uTime,uCubeOn;${NOISE}${HAZE}${caustics}
       vec3 skyAt(vec3 d){float el=degrees(asin(clamp(d.y,.004,1.)));vec3 e=pow(texture2D(uSky,vec2(atan(d.z,d.x)*.15915494+.5+${SKY_TURN},pow(el/90.,.7407))).rgb,vec3(2.2));
         return mix(e/max(1.-e,vec3(.06))/1.6*vec3(.98,.88,.94),hazeColor(d),exp(-el*.62)*.72);}
       void main(){vec3 d=vWP-cameraPosition;float l=length(d);vec3 V=-d/l;float t=uTime;
@@ -245,6 +252,8 @@ export function createLook({ assets, stand, high }) {
         vec3 refl=uCubeOn>.5?textureCube(uCube,r).rgb:skyAt(r);
         float gl=pow(max(dot(r,normalize(uSunDir+vec3(0.,.02,0.))),0.),260.);
         vec3 deep=vec3(.006,.024,.036)+vec3(.012,.035,.040)*max(dot(n,normalize(vec3(-.5,.5,.2))),0.);
+        float shoal=smoothstep(.53,.76,vnoise(vWP.xz*.026));
+        deep+=vec3(.013,.11,.095)*shoal*causticLight(vWP.xz*.42+s*.5,t*.61);
         refl*=.62;refl=mix(refl,refl*refl/(refl+.35),.5);
         vec3 o=mix(deep,refl,F*.86)+vec3(1.,.50,.22)*gl*3.2;
         gl_FragColor=vec4(haze(o,vWP),1.);
@@ -260,6 +269,10 @@ export function createLook({ assets, stand, high }) {
     // Round normals light a flat card like a canopy.
     swap(shader, "vertexShader", "#include <beginnormal_vertex>", "vec3 objectNormal=normalize(vec3(position.x*.45,.55+position.y*.5,position.z*.45));");
     swap(shader, "fragmentShader", "#include <normal_fragment_begin>", "vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;");
+    swap(shader, "fragmentShader", "#include <opaque_fragment>", `
+      float backlit=pow(saturate(dot(normalize(vWP-cameraPosition),uSunDir)),4.);
+      outgoingLight+=diffuseColor.rgb*vec3(.88,.52,.18)*backlit;
+      #include <opaque_fragment>`);
   }, {}, "tree") : null;
   const fenceMap = dataTexture(64, 64, (x, y) => {
     const u = (x + y) % 16, v = (x - y + 64) % 16, k = Math.min(u, 16 - u, v, 16 - v) < 1.1 ? 1 : 0;
@@ -307,6 +320,11 @@ export function detailCar(look, materials, { rain = 1 } = {}) {
       clearcoatNormal=normalize(clearcoatNormal+k*(vec3(s.x,s.y,0.)));}`);
     // Ceiling bars slide across the clearcoat in the tunnel.
     shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      // The cool harbour sky traces the glazing and painted shoulders.
+      // Use the final view-space normal so instanced rivals get the same rim.
+      float edge=pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.);
+      vec3 rim=mix(vec3(.26,.4,.69),vec3(.78,.91,1.),uInTunnel);
+      outgoingLight+=rim*edge*${kind === "carbon" ? ".12" : ".67"};
       if(uInTunnel>.01){vec3 V=normalize(vWP-cameraPosition),N=normalize((vec4(normal,0.)*viewMatrix).xyz),R=reflect(V,N);
         if(R.y>.05){float t=(6.3-vOP.y)/R.y;float dd=uCarD.x-vOP.z+dot(R,normalize(vec3(uAlong.x,0.,uAlong.z)))*t;float xx=uCarD.y+vOP.x+dot(R,vec3(-uAlong.z,0.,uAlong.x))*t;
           float q=abs(mod(dd,9.)-4.5);float bar=(1.-smoothstep(2.3,2.9,q))*(1.-smoothstep(.22,.55,abs(abs(xx)-3.1)));

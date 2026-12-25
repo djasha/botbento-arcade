@@ -15,10 +15,11 @@ class CoastMesh {
     this.position = [];
     this.colors = [];
     this.faces = [];
+    this.fabric = [];
     this.palette = new Map();
   }
 
-  face(a, b, c, d, tint, light = 1) {
+  face(a, b, c, d, tint, light = 1, fabric = 0) {
     let col = this.palette.get(tint);
     if (!col) {
       col = new THREE.Color(tint);
@@ -31,8 +32,10 @@ class CoastMesh {
     this.position.push(...a, ...b, ...c);
     this.colors.push(red, green, blue, red, green, blue, red, green, blue);
     this.faces.push(i, i + 1, i + 2);
+    this.fabric.push(fabric, fabric, fabric);
     if (d) {
       this.position.push(...d);
+      this.fabric.push(fabric);
       this.colors.push(red, green, blue);
       this.faces.push(i, i + 2, i + 3);
     }
@@ -69,6 +72,7 @@ class CoastMesh {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.position, 3));
     g.setAttribute("color", new THREE.Uint8BufferAttribute(this.colors, 3, true));
+    if (material.isMeshBasicMaterial) g.setAttribute("fabric", new THREE.Uint8BufferAttribute(this.fabric, 1));
     g.setIndex(this.faces);
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, material);
@@ -166,7 +170,7 @@ function signal(g, r, direction, height, color) {
   };
   g.drum(point(0, -1, 0), 0.058, 0.041, height + 1, 5, 0xa5a8b1);
   const edge = (u, v) => point(0.055 + u * 0.98 + 0.17 * v, height - 3.9 + 3.9 * v, u * -0.48);
-  g.face(edge(0, 0), edge(1, 0.06), edge(1, 0.95), edge(0, 1), color);
+  g.face(edge(0, 0), edge(1, 0.06), edge(1, 0.95), edge(0, 1), color, 1, 1);
   for (let i = 0; i < 3; i++) {
     const v = 0.24 + i * 0.123;
     const tick = (u, t) => add(edge(u, t), 0, 0, 0.025);
@@ -275,8 +279,8 @@ function beacon(g, x, s, random, low) {
 function yacht(g, origin, h, tint) {
   const p = (x, y, z = 0) => add(origin, h * x, h * y, h * z);
   g.face(p(-0.43, 0.108), p(0.54, 0.108), p(0.38, 0.006), p(-0.35, 0.006), 0xf1ebda);
-  g.face(p(-0.012, 1), p(-0.012, 0.153), p(-0.32, 0.132, 0.075), null, tint);
-  g.face(p(0.015, 0.954), p(0.015, 0.162), p(0.368, 0.162, 0.111), null, 0xfff7d4);
+  g.face(p(-0.012, 1), p(-0.012, 0.153), p(-0.32, 0.132, 0.075), null, tint, 1, 1);
+  g.face(p(0.015, 0.954), p(0.015, 0.162), p(0.368, 0.162, 0.111), null, 0xfff7d4, 1, 1);
 }
 
 function gate(g, s) {
@@ -303,10 +307,22 @@ function gate(g, s) {
   }
 }
 
-export function createCoast(scene, seed, low, grain) {
-  const strata = cliffMaterial(grain);
+export function createCoast(scene, seed, low, grain, relief) {
+  const strata = cliffMaterial(grain, relief);
   const parts = [];
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // Grazing sun through the sailcloth and course flags. Keep the baked
+  // vertex colour and the same draw for the surrounding villas and trees.
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute float fabric; varying float through;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 ray=normalize(position-cameraPosition);
+        through=fabric*pow(max(0.,dot(ray,normalize(vec3(-.245,.157,-.958)))),3.);`);
+    shader.fragmentShader = "varying float through;\n" +
+      shader.fragmentShader.replace("#include <opaque_fragment>", `
+        outgoingLight+=diffuseColor.rgb*vec3(.98,.53,.22)*through;
+        #include <opaque_fragment>`);
+  };
   for (let start = -distance; start <= LENGTH + 400; start += distance) {
     const random = randomStream(seed + start + 7726);
     const g = new CoastMesh(), rock = new CoastMesh();

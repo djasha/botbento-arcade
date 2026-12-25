@@ -92,7 +92,10 @@ export function islands(scene,glow,seed) {
         edge=abs(dot(normalize(normalMatrix*normal),normalize(mv.xyz)));
         gl_Position=projectionMatrix*mv;}`,
     fragmentShader:`varying vec2 tex;varying float edge;
-      void main(){gl_FragColor=vec4(1.,.76,.46,.22*pow(1.-tex.y,1.7)*smoothstep(.06,.76,edge));}`,
+      void main(){
+        float falloff=pow(max(0.,1.-tex.y),1.32);
+        gl_FragColor=vec4(1.,.73,.39,.31*falloff*smoothstep(.012,.53,edge));
+      }`,
   }));
   light.position.copy(lamp);
   scene.add(light);
@@ -101,13 +104,28 @@ export function islands(scene,glow,seed) {
   scene.add(port);
   const end=new T.Vector3();
   port.getObjectByName("LanternLight").getWorldPosition(end);
-  glow(scene,end.toArray(),0xffb657,13);
-  return (t,distance)=>{
+  const farLens=glow(scene,end.toArray(),0xffb657,13);
+  const optic=island.getObjectByName('optic').material;
+  return (t,distance,camera)=>{
     const first=distance<290;
     island.visible=first;
-    light.visible=lens.visible=first;
+    lens.visible=first;
+    farLens.visible=distance>510;
+    light.visible=first||farLens.visible;
+    light.position.copy(first?lamp:end);
     port.visible=distance>510;
-    light.rotation.y=.065+.44*Math.sin(.71*t);
+    const sweep=Math.sin(.71*t);
+    light.rotation.y=(first?0:Math.PI)+.065+.44*sweep;
+    const flash=Math.pow(Math.max(0,sweep),8);
+    optic.emissiveIntensity=3.6+5*flash;
+    const active=first?lens:farLens;
+    // Move the glow just outside the lantern cage along the sightline.
+    // Depth testing still hides it behind intervening waves or rocks.
+    const source=first?lamp:end;
+    active.position.copy(source).lerp(camera.position,2/Math.max(2,camera.position.distanceTo(source)));
+    active.scale.setScalar(22+10*flash);
+    active.material.color.setHex(0xffa733).multiplyScalar(2.6+flash);
+    active.material.opacity=.76+.24*flash;
     light.rotation.z=.051;
     return first?lamp:end;
   };
