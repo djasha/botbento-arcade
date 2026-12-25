@@ -355,3 +355,33 @@ body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - v
 .sync[data-waiting]::before{background:#ffbb53}
 #rematch-actions{flex-direction:column;gap:6px}
 #rematch-actions button{width:100%}
+
+/* Keep the whole view visible when a custom split renderer needs a different
+   aspect ratio. Its ResizeObserver updates both cameras and the buffer. */
+.stage:has(#world[data-split]){container-type:size}
+#world[data-split],#world[data-split]~[data-mosslight]{margin:auto}
+#world[data-split=horizontal],#world[data-split=horizontal]~[data-mosslight]{width:min(100%,94cqh)}
+#world[data-split=vertical],#world[data-split=vertical]~[data-mosslight]{height:min(100%,100cqw)}
+#fps-counter{position:absolute;z-index:12;left:max(6px,env(safe-area-inset-left));bottom:max(6px,env(safe-area-inset-bottom));padding:4px 7px;background:#090b10d9;color:var(--paper);border-radius:6px;font:600 11px/1.2 ui-monospace,monospace;pointer-events:none}
+.race-links #settings{background:#191c24ba;border:1px solid #ffffff40;padding-inline:15px}
+.race-links #settings:hover{background:var(--stone)}
+dialog:has(.arcade-settings){margin-block:auto;margin-right:max(14px,env(safe-area-inset-right));max-width:min(480px,calc(100vw - 28px))}
+.arcade-settings{display:grid;gap:14px;font-size:15px;font-weight:620}
+.arcade-settings h3{font-size:15px;color:#c8cbd2;letter-spacing:0;margin:0}
+.arcade-settings small{color:#b7bac0}
+.setting-toggle,.mix-channel>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.setting-toggle{width:100%;min-height:44px;border-radius:10px}
+.setting-toggle b{min-width:52px;padding:8px;border-radius:99px;text-align:center;font-size:13px;background:var(--stone);color:#cccfd6}
+.setting-toggle[aria-pressed=true] b,.setting-choices [aria-pressed=true]{background:var(--acid);color:var(--ink)}
+.mix-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.mix-channel input{min-width:0;width:100%;margin:0;accent-color:var(--acid);height:36px;cursor:pointer}
+.mix-channel output{min-width:4ch;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.mix-channel [aria-pressed=false]+div{opacity:.65}
+.setting-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;border-radius:14px;background:#101217;padding:4px;margin-top:8px}
+.setting-choices button{min-height:44px;border-radius:10px;text-align:center;font-size:14px}
+.arcade-settings button:hover{box-shadow:inset 0 0 0 1px #ffffff65}
+@media(max-width:420px){
+  .mix-levels{grid-template-columns:1fr;gap:6px}
+  .setting-choices button{font-size:12px}
+  .arcade-settings{gap:10px}
+}

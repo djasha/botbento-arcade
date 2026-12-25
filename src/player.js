@@ -4,8 +4,9 @@ import { offerFiles } from "./exports.js";
 import { best, playLink, pretty, points, seed } from "./catalog.js";
 import { app, sheet, icon, iconBtn, action, reduced, modal, brand, instructions, padControls, padHint, padTriggers, $, toast, share, store } from "./ui.js";
 import { chatShare, reportPlay } from "./invite.js";
-import { controls, digital, makeAudio, SETTLE } from "./controls.js";
+import { controls, digital, SETTLE } from "./controls.js";
 import { createPadMenu, padCount, padNotice, rumblePad } from "./gamepad.js";
+import { bindSettings, createEffects, frameMeter, getAudioSettings, getSettings, onSettingsChange, settingsPanel, stageQuality, updateSettings } from "./settings.js";
 import { createStage, loadGame } from "./scene.js";
 export { gameCode } from "./scene.js";
 import { watchDensity } from "./display.js";
@@ -54,6 +55,7 @@ export async function run(edition, entry = {mode:"menu"}){
         </div>
         <div class="tools">${portable?"":iconBtn("star","Favorite game","fav-game")}${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${canReport?iconBtn("flag","Report issue","report-issue"):""}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
+      <div id="fps-counter" hidden></div>
       <div id="progress" hidden><i></i></div>
       ${coop?.twoOnly ? '<div class="coop-rail">' : ""}
       <div id="rivals" hidden></div><div id="hint" hidden></div>
@@ -96,10 +98,18 @@ export async function run(edition, entry = {mode:"menu"}){
   // Games with their own lobby and matches export createLive(). It runs in mode
   // "live" beside the ranked run, which keeps scores, rooms and replays.
   let live=null,soloOptions;
+  // Legacy custom renderers infer the divider from the canvas shape. Constrain
+  // only their local split views, leaving shared, online and solo views full size.
+  function fitSplit(local) {
+    const layout=local && (g.id==="turbokart"||g.id==="mosslight") ? getSettings().splitLayout : "auto";
+    if(layout==="auto")delete canvas.dataset.split;
+    else canvas.dataset.split=layout;
+  }
   function buildGame(settings={}){
     game?.dispose?.();
     stage.clear();
     const coopMode=settings.mode==="pvp"?"online2p":settings.mode==="local2p"?"local2p":"solo";
+    fitSplit(coopMode==="local2p");
     customBuilt=coopMode!=="solo"||settings.mode==="botvbot";
     const options=coop && coopOptions(coop,{
       coopMode,localSlot:settings.localSlot,subMode:settings.subMode??picks.subMode,
@@ -114,7 +124,8 @@ export async function run(edition, entry = {mode:"menu"}){
       opponent:options?.partner??settings.opponent,
       mode:settings.mode,localSlot:options?.localSlot??settings.localSlot,
       map:settings.map, lobby:settings.lobby,
-      audible:()=>audio.enabled(),
+      get settings(){return getSettings()},
+      getAudioSettings,onSettingsChange,audible,
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring){audio.sound(kind);feel(kind)}}});
   }
@@ -136,10 +147,15 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
-  let fps=null,frames=0,elapsed=0;
+  const meter=frameMeter($("#fps-counter"));
+  let showFps=getSettings().showFps;
   const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
-  const audio=makeAudio(storage);
+  const audio=createEffects();
+  function audible(){
+    const mix=getAudioSettings();
+    return mix.music>0||mix.sfx>0;
+  }
   // The menu comes first: a press it uses must not also start a run. Block Zero's
   // lobby and matches read the controller themselves.
   let rested=-Infinity;
@@ -245,8 +261,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function state(next){
     if(mode==="play"&&next!=="play")rested=performance.now();
-    if(next!=="paused"&&mode!=="paused")fps=null;
-    frames=elapsed=0;
+    meter.reset(showFps&&(next==="play"||next==="live"),next==="paused"||mode==="paused");
     mode=next;
     root.dataset.mode=next;
     const playing=mode==="play";
@@ -307,6 +322,7 @@ export async function run(edition, entry = {mode:"menu"}){
           ${live?'<button id="full-game">Lobby and matches</button>':''}
           ${saved||invite?'<button id="fresh">'+(invite&&saved?'Continue save':'Solo run')+'</button>':''}
           ${coop?'<button id="local-2p">'+esc(coop.localLabel??"2P Local")+'</button>':''}
+          <button id="settings">Settings</button>
           <button id="bot">Race a bot</button>
           ${roomsEnabled&&!invite?'<button id="friends">'+(coop?esc(coop.onlineLabel??"Play Co-Op Online"):'Play together')+'</button>':''}
           ${online?'<button id="scores">Leaderboard</button>':''}
@@ -334,6 +350,7 @@ export async function run(edition, entry = {mode:"menu"}){
     }
     if($("#full-game"))$("#full-game").onclick=openLive;
     $("#send-game").onclick=()=>shareRun();
+    $("#settings").onclick=openSettings;
     $("#start").onclick=begin;
     $("#bot").onclick=()=>startRun({bot:true});
     if($("#local-2p"))$("#local-2p").onclick=()=>startRun({config:{
@@ -459,13 +476,19 @@ export async function run(edition, entry = {mode:"menu"}){
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
       <button id="again" class="button glass">${action("replay","Restart")}</button>
       ${canReport?iconBtn("flag","Report issue","report-paused"):""}</div>
-      <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
+      <div class="actions"><button id="settings" class="button text">Settings</button><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
     bindRemix();
     paintPad();
+    $("#settings").onclick=openSettings;
     $("#resume").onclick=begin;
     if(canReport)$("#report-paused").onclick=reportIssue;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race,config:arenaConfig});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
+  }
+  function openSettings(){
+    let unbind;
+    modal("Settings",settingsPanel(),g.title,()=>unbind?.());
+    unbind=bindSettings($(".arcade-settings"),()=>sheet.close());
   }
   function togglePause(){
     if(mode==="live")return;
@@ -476,7 +499,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(!ui.openQuickReport||!root.isConnected||sheet.open)return;
     const running=mode==="play", match=mode==="live"&&live.state==="match";
     const runMode=race?"online2p":arenaConfig?.localMode??(arena?"arena":rival?"bot":"solo");
-    const context={mode:running||mode==="paused"||mode==="ended"?runMode:mode,difficulty,fps};
+    const context={mode:running||mode==="paused"||mode==="ended"?runMode:mode,difficulty,fps:meter.fps};
     await ui.openQuickReport({game:g.id,title:g.title,source:"ingame",service,storage,context,
       onOpen(){if(running||match)pause()},
       onClose(){
@@ -577,9 +600,9 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function soundLabel(){
     const b=$("#audio");
-    b.title=audio.enabled()?"Mute":"Turn on sound";
+    b.title=!getSettings().muted?"Mute":"Turn on sound";
     b.setAttribute("aria-label",b.title);
-    b.innerHTML=icon(audio.enabled()?"sound":"muted");
+    b.innerHTML=icon(!getSettings().muted?"sound":"muted");
   }
   function help(){
     modal("How to play",instructions(g,input.device()==="gamepad"?input.family():"")+'<button class="button bright" id="got-it">'+action("check","Got it")+'</button>',g.title);
@@ -624,14 +647,7 @@ export async function run(edition, entry = {mode:"menu"}){
     pendingFrame=0;
     if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
     density.check(now);
-    if(canReport&&last&&(mode==="play"||mode==="live"&&live.playing)){
-      elapsed+=now-last;
-      frames++;
-      if(elapsed>=1000){
-        fps=Math.round(frames*1000/elapsed);
-        elapsed=frames=0;
-      }
-    }
+    if((canReport||showFps)&&last&&(mode==="play"||mode==="live"&&live.playing))meter.sample(now-last);
     if(mode==="live"){
       const step=last?Math.min(.1,(now-last)/1000):0;
       last=now;
@@ -713,7 +729,17 @@ export async function run(edition, entry = {mode:"menu"}){
     };
   }
   soundLabel();
-  $("#audio").onclick=()=>{audio.toggle();soundLabel();live?.mute()};
+  $("#audio").onclick=()=>updateSettings({muted:!getSettings().muted});
+  const unsubscribe=onSettingsChange((next,previous)=>{
+    if(next.muted!==previous.muted)soundLabel();
+    if(next.showFps!==previous.showFps){
+      showFps=next.showFps;
+      meter.reset(showFps&&(mode==="play"||mode==="live"),true);
+    }
+    if(next.splitLayout!==previous.splitLayout)fitSplit(arenaConfig?.localMode==="local2p");
+    live?.mute();
+  });
+  signal.addEventListener("abort",unsubscribe,{once:true});
   $("#controls").onclick=help;
   $("#pause").onclick=pause;
   if(canReport){
@@ -745,7 +771,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
-    const quality=matchMedia("(pointer: coarse), (max-width: 760px)").matches?"low":"high";
+    const quality=stageQuality(matchMedia("(pointer: coarse), (max-width: 760px)").matches);
     const lobby=Boolean(g.id==="blockzero"&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"));
     const loading=loadGame(g.id,lobby);
     // Block Zero resolves MSAA in its HDR target before the fullscreen grade.
@@ -753,7 +779,7 @@ export async function run(edition, entry = {mode:"menu"}){
     factory=await loading;
     if(disposed)return;
     live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,playing:on=>{clock?.active(on);chat?.playing?.(on)},fullscreen,
-      audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
+      audible,ranked(){game.reset();showIntro();schedule()}})??null;
     buildGame({lobby});
     $("#arena").onclick=openArena;
     if(party){
@@ -781,6 +807,7 @@ export async function run(edition, entry = {mode:"menu"}){
     if(live&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"))openLive();
     if(entry.mode==="menu"&&new URLSearchParams(location.search).get("arena")==="1")openArena();
     if (entry.mode === "solo") begin();
+    if (coop && entry.mode === "menu" && location.hash === "#local2p") $("#local-2p").click();
     if (entry.mode === "host" || entry.mode === "join") {
       if (roomsEnabled) openRoom(entry.mode === "join" ? entry.key : null, Boolean(coop && entry.mode === "join"));
       else toast("Multiplayer is unavailable here. You can play solo.");

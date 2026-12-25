@@ -29,9 +29,13 @@ export function bentoRows(count) {
 }
 
 export const hasMultiplayer = game => game.id !== "lantern";
-export const categories = {
+export const genres = {
   racing: { label: "Racing", matches: game => /race|racing/i.test(game.genre) },
   action: { label: "Action", matches: game => ["afterglow", "ironveil", "wreckforge", "blockzero", "pawsfury", "bentokitchen", "starlight"].includes(game.id) },
   adventure: { label: "Adventure", matches: game => ["skyloom", "breakwater", "sunspire", "lantern", "mosslight"].includes(game.id) },
+};
+export const categories = {
+  coop: { label: "2P Co-Op", matches: game => Boolean(game.coop) },
+  ...genres,
   multiplayer: { label: "Multiplayer", matches: hasMultiplayer },
 };

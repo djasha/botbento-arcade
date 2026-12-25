@@ -138,6 +138,13 @@
 .site .pill{min-height:42px;padding:0 16px;font-size:14px;font-weight:630;background:transparent;border:0;color:var(--soft);white-space:nowrap}
 .site .pill[aria-pressed=true]{background:var(--cream);color:var(--cream-ink)}
 .site .pill span{font-size:13px;opacity:.7}
+.site .pill[data-filter=coop][aria-pressed=false]{color:var(--acid);background:#ccff0012}
+.site .capabilities{display:flex;flex-wrap:wrap;gap:4px;color:var(--paper);font-size:11px;font-weight:720;line-height:1.2}
+.site .capabilities span{padding:5px 8px;border-radius:99px;background:#11151de0;box-shadow:inset 0 0 0 1px #ffffff30}
+.site .capabilities span:first-child{background:var(--acid);color:var(--ink);box-shadow:none}
+.site .game .capabilities{position:absolute;top:12px;left:12px;right:58px}
+.site .stage .capabilities{margin-top:14px;font-size:13px;gap:6px}
+.site .stage .capabilities span{padding:6px 10px}
 
 /* Games */
 .site .rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
@@ -387,6 +394,9 @@
   .site .game:not(.wide) .game-name small{font-size:13px}
   .site .game:not(.wide) .kind{display:none}
   .site .game .tool{top:8px;right:8px}
+  .site .game .capabilities{top:8px;left:8px;right:50px;font-size:10px}
+  .site .stage:has(.capabilities){padding-top:72px}
+  .site .stage:has(.capabilities) .button{padding-inline:12px;font-size:14px;flex:auto}
   .site .showcase-body{padding:14px 8px 8px}
   .site .showcase-body .actions{gap:6px}
   .site .showcase-body .button{padding-inline:12px}

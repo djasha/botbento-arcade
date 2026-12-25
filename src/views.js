@@ -4,7 +4,7 @@
 import { titles, featured, points, repo } from "./catalog.js";
 import { avifSet, brand, coverSet, heroSizes } from "./brand.js";
 import { icon, action } from "./icons.js";
-import { bentoRows, categories, hasMultiplayer } from "./gallery-filters.js";
+import { bentoRows, categories, genres, hasMultiplayer } from "./gallery-filters.js";
 import { esc, repoLabel } from "./releases.js";
 import { shots } from "./shots.js";
 import { notes, latest, added, runLength } from "./notes.js";
@@ -76,11 +76,18 @@ export const spotlight = (g, best = 0) => `<p class="genre">${esc(g.genre)}${bes
     ${hasMultiplayer(g) ? `<button type="button" class="button glass" id="hero-multi" aria-label="Play ${nameOf(g)} together">${action("users", "Play together")}</button>` : ""}
   </div>`;
 
+function capabilities(g) {
+  const coop = coopConfig(g);
+  if (!coop) return "";
+  return `<span class="capabilities"><span>${coop.kind === "versus" ? "2P Versus" : "2P Co-Op"}</span>${coop.camera === "shared" ? "" : "<span>Split-Screen</span>"}<span>2 Joysticks</span></span>`;
+}
+
 /** One tile. It opens the game's page, and its round button starts the game. */
 export function tile(g, { wide = false, saved = false, best = 0, plain = false } = {}) {
   return `<div class="game${wide ? " wide" : ""}" data-game="${g.id}">
     <a class="game-open" href="${pageLink(g.id)}" data-game-link="${g.id}">
       ${picture(g.id, wide ? "(max-width:1000px) 96vw, 48vw" : "(max-width:1000px) 48vw, 24vw", `<img loading="lazy" alt="" src="./covers/card/${g.id}.webp">`)}
+      ${capabilities(g)}
       <span class="game-name"><b>${nameOf(g)}</b><small>${best ? `<span class="kind">${esc(g.genre)} · </span>Best ${points(best)}` : esc(g.genre)}</small></span>
     </a>
     <a class="go" href="${playPage(g.id)}" aria-label="Play ${nameOf(g)}" title="Play">${icon("play", 18)}</a>
@@ -237,7 +244,7 @@ export const notFoundPage = () => `${glow(featured)}<div class="wrap lost">${bra
     <div class="rail four">${library.slice(0, 4).map(g => tile(g, { plain: true })).join("")}</div>${footer}</div>`;
 
 const related = g => {
-  const kind = Object.values(categories).find(c => c.matches(g));
+  const kind = Object.values(genres).find(c => c.matches(g));
   const rest = library.filter(x => x !== g);
   return [...rest.filter(x => kind?.matches(x)), ...rest.filter(x => !kind?.matches(x))].slice(0, 4);
 };
@@ -255,8 +262,10 @@ export function gamePage(g, { awards = [] } = {}) {
     <section class="hero stage" aria-label="${nameOf(g)}">
       <div class="art">${vista(g, pageSizes)}</div>
       <div class="hero-text"><p class="genre">${esc(g.genre)}</p><h1>${nameOf(g)}</h1><p>${esc(g.tagline)}</p>
+        ${capabilities(g)}
         <div class="actions"><a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
-          ${multi ? `<button type="button" class="button glass" data-together>${action("users", "Play together")}</button>` : ""}
+          ${g.coop ? `<a class="button glass" href="${playPage(g.id)}#local2p">${action("users", "Play 2P Local")}</a>` : ""}
+          ${multi ? `<button type="button" class="button glass" data-together>${g.coop?.onlineLockstep ? "Play Online / Join Code" : action("users", "Play together")}</button>` : ""}
           ${pin("game:" + g.id, g.title, false, "round glass")}
           <button type="button" class="round glass" data-share aria-label="Share ${nameOf(g)}" title="Share">${icon("share", 18)}</button>
           ${reportButton(g, "round glass")}</div></div>

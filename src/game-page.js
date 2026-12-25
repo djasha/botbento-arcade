@@ -76,7 +76,10 @@ export async function openGame(id) {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       (await load.box()).lightbox(shots[id], Number(el.dataset.shot));
-    } else if (has("together")) (await load.arena()).quickMultiplayerModal(g, { account });
+    } else if (has("together")) {
+      (await load.arena()).quickMultiplayerModal(g, { account });
+      if (g.coop?.onlineLockstep) $("#join-code")?.focus();
+    }
     else if (has("bot")) (await load.arena()).inviteBotModal(g, { account });
     else if (has("remix")) (await load.gallery()).remix(g, {}, null, account);
     else if (has("model")) (await load.model()).model(id, { account, favorites: shell.favorites, onFav: shell.toggleFav });

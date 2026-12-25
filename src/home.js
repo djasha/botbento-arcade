@@ -112,6 +112,7 @@ export async function openHome() {
   const bests = () => Object.fromEntries(library.map(g => [g.id, topScore(storage, g)]));
   function games() {
     const el = $("#game-rail"), list = shownGames();
+    $("#library-title").textContent = gameFilter === "coop" ? "Co-Op & 2P" : "All games";
     el.innerHTML = list.length ? rail(list, favorites, bests()) : `<div class="empty-filter"><p>No favorites yet. Press the star on a game to keep it here.</p><button type="button" class="button soft">Show all games</button></div>`;
     if (!list.length) el.querySelector("button").onclick = () => filterGames("all");
   }

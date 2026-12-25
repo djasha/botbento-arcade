@@ -1,4 +1,5 @@
 import { Color } from "three";
+import { getSettings, onSettingsChange } from "./settings.js";
 
 // Install the returned function directly with stage.setDraw(draw). Orientation
 // names describe the divider. Three takes CSS units and applies DPR internally.
@@ -15,7 +16,8 @@ export function createSplitScreen({
     width = Math.max(1, w);
     height = Math.max(1, h);
     ratio = dpr > 0 ? dpr : 1;
-    vertical = orientation === "auto" ? width >= height : orientation === "vertical";
+    const layout = orientation === "auto" ? getSettings().splitLayout : orientation;
+    vertical = layout === "auto" ? width >= height : layout === "vertical";
     // Partition the drawing buffer in whole pixels, including odd sizes and
     // fractional DPR. Keep P1 on the top when the WebGL origin is bottom-left.
     const size = Math.max(2, Math.floor((vertical ? width : height) * ratio));
@@ -70,6 +72,9 @@ export function createSplitScreen({
     } finally { restore(); }
   }
   draw.resize = resize;
+  const unsubscribe = onSettingsChange((next, previous) => {
+    if (orientation === "auto" && next.splitLayout !== previous.splitLayout) resize(width, height, ratio);
+  });
   draw.setSplit = (enabled, activeSlot = 0) => {
     active = activeSlot === 1 ? 1 : 0;
     if (split === Boolean(enabled)) return;
@@ -87,6 +92,7 @@ export function createSplitScreen({
       Math.sqrt((split ? 2_000_000 : 3_200_000) / area));
   };
   draw.dispose = () => {
+    unsubscribe();
     restore();
     split = false;
     resize(width, height, ratio);
