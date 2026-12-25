@@ -15,6 +15,7 @@ import route from "../src/games/breakwater/route.json" with { type: "json" };
 import { createStory } from "../src/games/sunspire/story.js";
 import { createDuel } from "../src/games/ironveil/duel.js";
 import { createSimulation as createIronroadRace } from "../src/games/ironroad/sim.js";
+import { createSimulation as createNitroWash } from "../src/games/nitrowash/sim.js";
 import { createSimulation as createSiege } from "../src/games/wreckforge/sim.js";
 import { createRace as createApexRace } from "../src/games/apexgt/sim.js";
 import { createSimulation as createProvingRun } from "../src/games/blockzero/proving.js";
@@ -41,6 +42,7 @@ function trial(id, difficulty) {
     sunspire: () => createStory(config),
     ironveil: () => createDuel(config),
     ironroad: () => createIronroadRace(config),
+    nitrowash: () => createNitroWash(config),
     wreckforge: () => createSiege(config),
     apexgt: () => createApexRace(config),
     blockzero: () => createProvingRun(config),

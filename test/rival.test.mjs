@@ -9,6 +9,7 @@ import route from "../src/games/breakwater/route.json" with { type: "json" };
 import { storyInput } from "../src/games/sunspire/story.js";
 import { duelInput } from "../src/games/ironveil/duel.js";
 import { pilot } from "../src/games/ironroad/sim.js";
+import { pilot as washInput } from "../src/games/nitrowash/sim.js";
 import { botPolicy as siegeInput } from "../src/games/wreckforge/sim.js";
 import { botPolicy as apexInput } from "../src/games/apexgt/sim.js";
 import { botPolicy as blockInput } from "../src/games/blockzero/proving.js";
@@ -59,8 +60,8 @@ function challenger(id) {
         submit({ ...move, pressed: !!move.action && !prevA, altPressed: !!move.alt && !prevB });
         prevA = !!move.action;
         prevB = !!move.alt;
-      } else if (id === "ironroad") {
-        const move = pilot(s, { fast: true });
+      } else if (id === "ironroad" || id === "nitrowash") {
+        const move = (id === "ironroad" ? pilot : washInput)(s, { fast: true });
         submit({ ...move, pressed: move.action && !prevA, altPressed: move.alt && !prevB });
         prevA = move.action;
         prevB = move.alt;

@@ -147,9 +147,10 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
   const metadata = html || name === "sitemap.xml" || name === "llms.txt";
   // The build hashes the art pack. Only extend browser caching for versioned URLs.
   // The upstream ignores query strings, so keep its short refresh interval.
-  const media = isArt(name) || /^(?:covers|shots|artifacts)\//.test(name);
+  const fursanMedia = /^fursan-play\/(?:Build\/(?!chunks\.json$)|TemplateData\/)/.test(name);
+  const media = isArt(name) || /^(?:covers|shots|artifacts)\//.test(name) || fursanMedia;
   const versioned = media && /^\?v=[a-f0-9]{16}$/.test(url.search);
-  const ttl = hashed ? 31536000 : isArt(name) ? 3600 : metadata || name === "releases/catalog.json" ? 60 : 300;
+  const ttl = hashed ? 31536000 : fursanMedia ? day : isArt(name) ? 3600 : metadata || name === "releases/catalog.json" || name === "fursan-play/Build/chunks.json" ? 60 : 300;
   const browserPolicy = "public, max-age=" + (versioned ? 2592000 : ttl) + (hashed ? ", immutable" : "");
   const publicRead = (!url.search || versioned) && !["Cookie", "Authorization", "Range"].some(h => request.headers.has(h));
   const cache = !assets && ctx?.waitUntil && !head && (hashed || media) && publicRead && globalThis.caches?.default;

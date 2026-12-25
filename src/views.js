@@ -13,7 +13,7 @@ import { aura } from "./auras.js";
 import { coopConfig } from "./coop.js";
 
 // The strongest key art gets the wide tiles.
-const order = ["blockzero", "bentokitchen", "mosslight", "turbokart", "starlight", "pawsfury", "ironroad", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
+const order = ["blockzero", "bentokitchen", "mosslight", "turbokart", "starlight", "pawsfury", "ironroad", "nitrowash", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
 export const library = [...titles].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 export const gameOf = id => titles.find(g => g.id === id);
 export const pageLink = id => "./games/" + id;

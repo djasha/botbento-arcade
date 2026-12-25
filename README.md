@@ -10,6 +10,7 @@ Thirteen original browser games. [Play the collection](https://arcade.botbento.c
 | [Apex GT](https://arcade.botbento.com/apexgt.html) | Race seven GT rivals around a wet harbour circuit at twilight | Porto Vela GT Hypercar | [Race, circuit and hypercar](src/games/apexgt/) |
 | [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Ironroad](https://arcade.botbento.com/ironroad.html) | Outrun five rivals across a broken freight overpass above a red-rock canyon | Ironroad Interceptor | [Race sim, interceptor and canyon](src/games/ironroad/) |
+| [Nitro Wash](https://arcade.botbento.com/nitrowash.html) | Race five interceptors through a sun-baked red-rock canyon and mirror flood-wash | Rustfang Nitro Interceptor | [Race sim, interceptor and flood-wash](src/games/nitrowash/) |
 | [Lantern Atlas](https://arcade.botbento.com/lantern.html) | Reconnect a floating lantern garden, then create one to share | Spring lantern | [Puzzle and island editor](src/lantern/) |
 | [Starvault](https://arcade.botbento.com/starvault.html) | Drift between magnetic lanes and chain plasma rings | Valkyrie Pod | [Orbit, race and pod](src/games/starvault) |
 | [Frostline](https://arcade.botbento.com/frostline.html) | Chain gates and jumps on a 3 km glacier | Glacier Dart | [Glacier, gates and carver](src/games/frostline/) |

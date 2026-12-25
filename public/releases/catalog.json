@@ -34,7 +34,7 @@
       "repoVisibility": "private",
       "license": "UNLICENSED",
       "project": null,
-      "playUrl": null,
+      "playUrl": "https://arcade.botbento.com/fursan-play/index.html",
       "cover": {
         "url": "releases/fursan-cover.webp",
         "alt": "Fursan Al-Hasanat key art featuring the three hooded knights of Justice, Responsibility, and Protection above a golden-hour citadel",
@@ -671,11 +671,28 @@
         }
       ]
     },
+    "nitrowash": {
+      "id": "nitrowash",
+      "updatedAt": "2026-12-25",
+      "latestSha": "64ea8d7",
+      "commits": [
+        {
+          "sha": "64ea8d7",
+          "date": "2026-12-25",
+          "summary": "Add Nitro Wash, a flooded-canyon desert race for six war-cars"
+        }
+      ]
+    },
     "lantern": {
       "id": "lantern",
       "updatedAt": "2026-12-25",
-      "latestSha": "8dd3f05",
+      "latestSha": "5bb360c",
       "commits": [
+        {
+          "sha": "5bb360c",
+          "date": "2026-12-25",
+          "summary": "Restore remembered Arcade players and display verified BotBento handles on ranked scores"
+        },
         {
           "sha": "8dd3f05",
           "date": "2026-12-25",
@@ -700,11 +717,6 @@
           "sha": "6ec3baf",
           "date": "2026-12-24",
           "summary": "Polish the Arcade: Back, lighter covers, moved friends and a real not-found page (#5)"
-        },
-        {
-          "sha": "6cca288",
-          "date": "2026-12-24",
-          "summary": "Share Lantern runs with friends and keep each account's list apart"
         }
       ]
     }
