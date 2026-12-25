@@ -29,13 +29,15 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     createDirectorySession({url,access,map,mode,room,rules,profile,world,WebSocketImpl,now,
       team:0,playerName:profile.name,voiceMode:rules?.squadSize===1?"all":"team",hash:""}));
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
-  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, returning = false, lastTick = -1, repairs = 0;
+  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, returning = false, lastTick = -1, heard = 0, late = false, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
   const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
   const session = {
     step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, voice: null, get repairs() { return repairs; }, get delay() { return link.telemetry.delayMs; },
     /** Live and read-only: rttMs, jitterMs, packetLossPct, quality, reconnecting, reconnectAttempt. */
     get telemetry() { return link.telemetry; }, room, map, mode,
+    /** This page opened after the match was decided. It is shown the result, which is not its own to be rewarded for, and plays from the next round on. */
+    get spectate() { return late; },
     onround: null, onlost: null,
     /** Called with { state, attempt, maxAttempts, nextRetryMs } when the line comes or goes. */
     onconnection: null,
@@ -45,15 +47,16 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
   const teamOf = t => match.rules.teams ? t - 1 : id, push = e => queue.push(e);
 
   function welcome(w) {
-    const again = match !== null;
-    // Back in the same round: keep the match, its people and the screen as they are.
-    if (again && w.playerId === id && w.mapId === world.id && w.mode === mode && !match.finished && w.serverTick >= lastTick) {
+    // The room's clock stands still in a break and starts again with a round. A break that must be over by now was the last round's.
+    const again = match !== null, over = match?.finished && now() - heard > match.left * 1000 + 1000;
+    // Back in the same round, also in the break after it: keep the match, its people and the screen as they are.
+    if (again && w.playerId === id && w.mapId === world.id && w.mode === mode && !over && w.serverTick >= lastTick) {
       // Resume resets the command sequence, but inputs between welcome
       // and the first authoritative state still belong to the current life.
       frames = []; later = []; outgoing = []; seq = acked = 0; best = -Infinity; returning = true; for (const r of ring) r.seq = -1;
       match.frags.length = match.strikes.length = 0; me.team = teamOf(w.team); return;
     }
-    id = w.playerId; round++; returning = false; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
+    id = w.playerId; round++; returning = late = false; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
     if (w.mapId!==world.id) world=mapWorld(w.mapId);
     session.map=w.mapId; session.mode=mode=w.mode;
     match = createMatch({ world, mode, online: true, passive: true, size: 1, first: id, seed: 1, player: { name: profile.name, loadout: cleanLoadout(profile.loadout) } }); me = match.list[0];
@@ -68,7 +71,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     // A line that got slower for good moves the clock within seconds.
     best = best === -Infinity ? lead : Math.max(lead, best - .004 - (best - lead) * .004); if (f.tick > lastTick) { frames.push(f); if (frames.length > KEEP) frames.shift(); lastTick = f.tick; }
     if (Math.abs(match.tick - f.tick) > 40) { match.tick = f.tick; match.time = f.tick * TICK; }
-    match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
+    match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left; heard = now();
     for (const e of f.events) if (e.type === "who") who(e);
     const previousRide = me.ride;
     match.fleet.sync(f.vehicles);
@@ -81,7 +84,9 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     if (LATER.has(e.type) && e.id !== id) { later.push({ tick, e }); return; }
     switch (e.type) {
       case "board": for (const [who, kills, deaths, assists, score, streak, top, heads] of e.rows) { const p = who === id ? me : ghosts.get(who); if (p) Object.assign(p, { kills, deaths, assists, score, streak, best: top, heads }); } return;
-      case "clock": Object.assign(match.terms,e.terms); match.seconds = e.seconds??Infinity; match.goal = e.goal; return;
+      case "clock": Object.assign(match.terms,e.terms); match.seconds = e.seconds??Infinity; match.goal = e.goal;
+        // The end went by while the line was down, or before this page was opened: the room tells it with the rest of its state.
+        if (e.winner !== undefined && !match.finished) { late = done !== null; decided(e.winner); } return;
       case "heads": e.up.forEach((up, i) => { if (match.mannequins[i]) match.mannequins[i].head = up; }); return;
       case "spawn": return;
       case "streak": me.banked[e.index]++; break;
@@ -89,10 +94,11 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
       case "explode": case "flash": case "smoke": { if (e.kind==="vehicle") break; let n = -1, low = Infinity; match.frags.forEach((f, i) => { const d = f.owner === e.owner && f.kind === e.kind ? Math.hypot(f.x - e.x, f.y - e.y, f.z - e.z) - f.fuse * -3 : Infinity; if (d < low) { low = d; n = i; } }); if (n >= 0) match.frags.splice(n, 1); break; }
       case "activate": { const g = ghosts.get(e.id); (e.at ?? []).forEach(([x, z], k) => match.strikes.push({ owner: e.id, x, z, fuse: 1.7 + k * .42 })); if (g && e.streak === "uav") g.uav = STREAKS[0].seconds; break; }
       case "kill": down(e.target === id ? me : ghosts.get(e.target), e); break;
-      case "end": match.finished = true; match.winner = e.winner; break;
+      case "end": if (!match.finished) decided(e.winner); return;
     }
     push(e);
   }
+  function decided(winner) { match.finished = true; match.winner = winner; push({ type: "end", winner }); }
   function down(p, e) { if (!p) return; p.alive = false; p.hp = 0; p.killer = e.id; p.ads = p.slide = p.mantle = 0; p.reloading = false; p.fallen = p.life; if (p === me) { me.respawn = match.terms.respawn; me.streak = 0; } }
   function who(e) {
     info.set(e.id, e); const p = e.id === id ? me : ghosts.get(e.id);

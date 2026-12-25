@@ -1347,7 +1347,7 @@ export class FpsRoom {
     }
   }
   grenades() {
-    while (this.smokes.length && this.smokes[0].end<=this.serverTick) this.smokes.shift();
+    this.clearSmokes();
     while (this.frags.length && this.frags[0].tick<=this.serverTick) {
       const g=this.frags.shift(), p=g.owner;
       if (g.utility===wire.UTILITY.flash) {
@@ -1662,8 +1662,25 @@ export class FpsRoom {
     this.event(E.MATCH_END,winner,0,Math.max(this.alphaScore,this.bravoScore));
     this.intermission(this.terms.difficulty);
   }
+  clearCovers() {
+    while (this.covers.length && this.covers[0].end<=this.serverTick) {
+      const {box}=this.covers.shift();
+      this.map.boxes.splice(this.map.boxes.indexOf(box),1);
+    }
+  }
+  clearSmokes() {
+    while (this.smokes.length && this.smokes[0].end<=this.serverTick) this.smokes.shift();
+  }
+  /** What the clock of a frame shows: the match, then the break. Rounded up, so the
+   * number changes at the very moment that many seconds are left. */
+  clockSeconds() {
+    return this.ended && this.rotation?clamp(Math.ceil(BREAK_SECONDS-this.over/HZ),0,BREAK_SECONDS):this.timeLeftSec;
+  }
   snapshots() {
     if (!this.clients.size) return;
+    const head=Object.create(this,{timeLeftSec:{value:this.clockSeconds()}});
+    // Whoever waited to redeploy, or held a field pack, stays that way through the break.
+    const settled=this.serverTick-(this.ended && this.rotation?this.over:0);
     const t=this.serverTick, all=this.full, n=this.players.length;
     const large=n>16 && t%6!==0;
     if (large) for (const list of this.grid.values()) list.length=0;
@@ -1728,10 +1745,10 @@ export class FpsRoom {
         }
       }
       c.full=false;
-      wire.writeHeader(packet.view,this,p?.ackSeq||0,count);
+      wire.writeHeader(packet.view,head,p?.ackSeq||0,count);
       let size=HEADER_BYTES+count*ENTITY_BYTES;
-      if (this.br) size+=wire.writeRing(packet.view,size,this.ring,p,t);
-      if (c.supplies && this.drops.length) size=wire.writeDrops(packet.view,size,this.drops,p,t);
+      if (this.br) size+=wire.writeRing(packet.view,size,this.ring,p,settled);
+      if (c.supplies && this.drops.length) size=wire.writeDrops(packet.view,size,this.drops,p,settled);
       if (this.vehicles.length) size=wire.writeVehicles(packet.view,size,this.vehicles);
       // WebSocket.send copies the bytes synchronously. Views are cached by length.
       packet.frames??=[];
@@ -1747,9 +1764,13 @@ export class FpsRoom {
         this.disconnect(c.socket,4009,"Heartbeat timeout");
     }
     if (this.ended) {
-      if (this.rotation && ++this.over>=BREAK_SECONDS*HZ) this.rotate();
-      // There are no snapshots now. Something still has to keep the lines open.
-      else if (this.rotation && this.over%(2*HZ)===0) this.announceNext();
+      if (!this.rotation) return;
+      if (++this.over>=BREAK_SECONDS*HZ) return this.rotate();
+      // Nobody moves any more, but the clock runs on: the frames of the break say what
+      // is left of it, and a client only takes a frame that is newer than the last one.
+      this.serverTick++; this.clearCovers(); this.clearSmokes();
+      this.snapshots();
+      if (this.over%(2*HZ)===0) this.announceNext();
       return;
     }
     this.fleet.tick(1/HZ);
@@ -1798,10 +1819,7 @@ export class FpsRoom {
     this.serverTick++;
     this.fleet.record(this.serverTick);
     if (this.serverTick%(20*HZ)===1 || (this.br && this.serverTick===this.dropStart+20*HZ+1)) this.heartbeat();
-    while (this.covers.length && this.covers[0].end<=this.serverTick) {
-      const {box}=this.covers.shift();
-      this.map.boxes.splice(this.map.boxes.indexOf(box),1);
-    }
+    this.clearCovers();
     if (this.warmupEnd) {
       // Nobody drops alone.
       if (this.ring.squads<2) this.warmupEnd=Math.max(this.warmupEnd,this.serverTick+WARMUP_FULL*HZ);
