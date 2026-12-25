@@ -624,6 +624,21 @@ const css = `
     & .link-notice div{padding-inline-end:0}
   }
   & [role=status]:not(:empty){z-index:2;bottom:auto;top:calc(max(var(--pad),env(safe-area-inset-top)) + 54px);max-width:96%;width:max-content;overflow-wrap:anywhere;border-radius:2px;user-select:text;pointer-events:auto;cursor:pointer}
+  /* A lost match: the news and the way back share one plate. It waits for the player, so it takes its own room under the tabs. */
+  & .rejoin{position:relative;z-index:2;flex:none;align-self:center;margin-top:8px;width:max-content;max-width:100%;display:flex;align-items:center;gap:.6em;padding:5px 5px 5px 14px;background:#071216f7;box-shadow:inset 3px 0 #ff6b6b,0 8px 24px #000a;border-radius:2px;color:var(--mint);font:600 14px/1.3 Arial,sans-serif}
+  & .rejoin [role=status]:not(:empty){position:static;transform:none;top:auto;width:auto;max-width:none;min-width:0;flex:0 1 auto;padding:0;background:none;text-align:left}
+  & .rejoin [role=status]:empty{display:none}
+  & .rejoin [role=status]:not(:empty)~.rejoin-label{display:none}
+  & .rejoin button{flex:none;min-height:40px;padding:0 .9em}
+  & .rejoin .again{color:#0a201f;background:var(--mint)}
+  & .rejoin .again:enabled:hover{background:#abfff4}
+  & .rejoin .dismiss{min-width:40px;padding:0;background:transparent;color:var(--pale)}
+  /* The squad line: a dot by the room code while it holds. */
+  & .room{position:relative}
+  & .room .squad-dot{position:absolute;right:10px;top:50%;margin-top:-4px;pointer-events:none}
+  & .room:has(.squad-dot) input:last-of-type{padding-right:26px}
+  & .squad-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#4fe9da;box-shadow:0 0 7px #4fe9da}
+  & .bz-invites button.copied{color:#0a201f;background:var(--mint)}
   @container (width < 710px) {
     & .home .setup{width:min(100%,450px);flex:1;min-height:0;gap:6px;padding:10px}
     & .home .setup:has([data-do=online]){gap:4px;grid-template-rows:1fr 2.7fr 1.9fr repeat(6,1fr) 1.3fr}
@@ -868,7 +883,21 @@ const css = `
   & .match small{font:.98em/1 var(--num);letter-spacing:.14em;color:#dfe8ea;margin:.55em auto 0;text-transform:uppercase}
   & .match p{width:max-content;margin:.45em auto 0;background:var(--plate);padding:.3em .8em;font:1.12em/1.2 var(--num);letter-spacing:.05em;text-transform:uppercase}
   & .prompt>*,& .marker,& .tag b{background:var(--plate);padding:.24em .6em;font-size:.88em;line-height:1.25}
-  & .net{right:var(--edge);top:var(--edge);white-space:pre;font:1.05em/1 var(--num);letter-spacing:.06em;color:#dfe8ea}
+  & .net{right:var(--edge);top:var(--edge);display:flex;align-items:center;justify-content:flex-end;gap:.75em;white-space:nowrap;font:1.05em/1 var(--num);letter-spacing:.06em;color:#dfe8ea}
+  /* Signal bars and round trip in the colour of the line. Warnings show only while something is wrong. */
+  & .net-link{display:flex;align-items:flex-end;gap:.4em;padding:.2em .42em;border-radius:2px;background:#0a1014b8}
+  & .net-link i{display:flex;align-items:flex-end;gap:.14em;height:1.1em;filter:drop-shadow(0 1px 1px #000)}
+  & .net-link i b{width:.25em;height:30%;border-radius:1px;background:currentColor;opacity:.28}
+  & .net-link i b:nth-child(2){height:53%}
+  & .net-link i b:nth-child(3){height:76%}
+  & .net-link i b:nth-child(4){height:100%}
+  & .net:is([data-bars="1"],[data-bars="2"],[data-bars="3"],[data-bars="4"]) i b:first-child,& .net:is([data-bars="2"],[data-bars="3"],[data-bars="4"]) i b:nth-child(2),& .net:is([data-bars="3"],[data-bars="4"]) i b:nth-child(3),& .net[data-bars="4"] i b:nth-child(4){opacity:1}
+  & .net[data-tone=good] .net-link{color:#4fe9da}
+  & .net[data-tone=fair] .net-link{color:#ffcf6b}
+  & .net[data-tone=poor] .net-link{color:#ff6b6b}
+  & .net-chips{display:flex;gap:.4em}
+  & .net-chips em{font-style:normal;font-size:.86em;padding:.14em .42em .06em;border:1px solid #ffcf6b8c;border-radius:2px;background:#241a05e0;color:#ffcf6b}
+  & .net[data-tone=poor] .net-chips em{border-color:#ff6b6b8c;background:#2a0d12e0;color:#ff8f8f}
   & .feed{right:var(--edge);top:calc(var(--edge) + 1.7em);width:34%}
   & .frag,& .award{position:absolute;display:flex;align-items:center;max-width:100%;right:0}
   & .frag{gap:.6em;padding:.32em .7em;font-size:.93em;line-height:1.25;background:linear-gradient(90deg,#0a101466,#0a1014e6 30%);border-right:2px solid #ffffff38}
@@ -989,6 +1018,18 @@ const css = `
   & .medal b{display:block;font:1.5em/1 var(--num);letter-spacing:.08em;color:#fff6e4}
   & .medal small{display:block;margin-top:.3em;font:max(10px,.8em)/1 var(--num);letter-spacing:.14em}
   & .medal em{font-style:normal;font:1.4em/1 var(--num);color:#fff6e4;padding-left:.55em;border-left:1px solid #ffffff4d}
+  /* The line to the match. It sits under the score, the multi-kill and the medal, and steps down as they come. */
+  & .line-banner{position:absolute;z-index:3;left:50%;translate:-50% 0;top:calc(var(--edge) + 6.6em);margin-top:calc(var(--over,0em) + var(--multi,0em) + var(--medal,0em));width:max-content;max-width:min(94%,34em);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.25em .5em;padding:.55em 1.1em;clip-path:var(--notch);background:linear-gradient(105deg,#3d1318f2,#12080bf0 62%);border-top:2px solid #ff6b6b;font:clamp(11px,1.65cqmin,18px)/1.15 var(--num);letter-spacing:.09em;text-align:center;color:#ffece8}
+  & .line-banner i{width:.62em;height:.62em;border-radius:50%;background:#ff6b6b;box-shadow:0 0 8px #ff6b6b}
+  & .line-banner b{font:1.2em/1.1 var(--num)}
+  & .line-banner em{font-style:normal;color:var(--pale)}
+  & .line-banner span{font-size:1.1em;color:#ffb1ac}
+  & .line-banner.restored{border-color:#4fe9da;background:linear-gradient(105deg,#0b3c35f2,#06141af0 62%);color:#9bfaee}
+  & .line-banner.restored i{background:#4fe9da;box-shadow:0 0 8px #4fe9da}
+  &:has(.match p:not([hidden])) .line-banner{--over:2.3em}
+  &:has(.multi:not([hidden])) .line-banner{--multi:3.9em}
+  &:has(.medal:not([hidden])) .line-banner{--medal:4.8em}
+  @media (prefers-reduced-motion:no-preference){ & .line-banner:not(.still):not(.restored) i{animation:bz-line .8s ease-in-out infinite alternate} }
   /* Small screens: the badge shrinks with the multi-kill banner and follows it. */
   @container (width < 700px){
     & .medals{top:13%;font-size:11px}
@@ -998,10 +1039,35 @@ const css = `
     &:has(.match p:not([hidden])):has(.multi:not([hidden])) .medals{margin-top:6em}
     & .medal{gap:.6em;padding:.3em .7em .3em .55em}
     &:has(.medal:not([hidden])) :is(.feed,.talk:not(.open)){visibility:hidden}
+    & .line-banner{top:13%;font-size:11px}
+    &.battle .line-banner{top:19%}
+    &:has(.multi:not([hidden])) .line-banner{--multi:3.7em}
   }
+  /* The smallest phones: a multi-kill takes the warnings' line for its two seconds. */
+  @container (width < 360px){ &:has(.multi:not([hidden])) .net-chips{visibility:hidden} }
+  @container (width < 480px){
+    & .line-banner em{display:none}
+    & .line-banner span{flex-basis:100%}
+  }
+  /* A short phone held upright keeps health and ammo under the score: the banner goes below that row. */
+  @container (orientation:portrait) and (height < 744px){
+    &.coarse .line-banner{top:max(var(--info-top) + 100px,13% + var(--over,0em) + var(--multi,0em) + var(--medal,0em));margin-top:0}
+    &.coarse.battle .line-banner{top:max(var(--info-top) + 100px,19% + var(--over,0em) + var(--multi,0em) + var(--medal,0em))}
+  }
+  /* The warmup line and the supply notice stand there on a narrow screen: the banner goes under them, the radio under it. */
+  @container (width < 900px){
+    &:has(:is(.staging,.supply-toast):not([hidden])) .line-banner{top:calc(max(122px,17cqh) + 5em)}
+    &:has(.line-banner:not([hidden])) .radio{top:max(246px,40cqh)}
+    /* The chat log starts at the top of a phone. It steps aside while the banner is up. */
+    &:has(.line-banner:not([hidden])) .talk:not(.open){visibility:hidden}
+  }
+  /* Out of the fight the score and the badges are gone, and the banner rises clear of the death card. */
+  &:has(.live[hidden]) .line-banner{top:calc(var(--edge) + 50px);margin-top:0}
+  &.battle:has(.live[hidden]) .line-banner{top:max(19%,var(--edge) + 110px)}
   @container (height < 520px){
     & .medals{top:calc(var(--edge) + 6.2em);font-size:10px}
     & .medal{padding-block:.25em}
+    & .line-banner{top:calc(var(--edge) + 6.2em);font-size:10px}
   }
   & .results section{background:linear-gradient(#152026f5,#0a1014f5);box-shadow:0 18px 60px #0008}
   /* The recap and the spectator bar share one column at the foot of the screen, so they can never meet. */
@@ -1138,7 +1204,9 @@ const css = `
     & .row{padding:.3em .5em}
   }
   @container (width < 600px) {
-    & .net{font-size:10px;white-space:normal;max-width:6em}
+    & .net{font-size:10px;display:grid;grid-template-columns:auto auto;justify-content:end;justify-items:end;align-items:end;gap:4px 8px}
+    & .net-chips{order:1;grid-column:1/-1;gap:3px}
+    & .net-chips em{font-size:.92em;padding-inline:.3em}
     & .sweep{width:19cqw}
     &.battle .sweep{width:26cqw}
     & .feed{top:15%;width:70%}
@@ -1317,6 +1385,7 @@ const css = `
   }
 }
 @keyframes bz-said{0%,84%{opacity:1}to{opacity:0}}
+@keyframes bz-line{to{opacity:.3}}
 @keyframes bz-beat{50%{scale:1.09}}
 @keyframes bz-burst-a{0%{scale:.55;filter:brightness(2.6)}45%{scale:1.2}to{scale:1}}
 @keyframes bz-burst-b{0%{scale:.55;filter:brightness(2.6)}45%{scale:1.2}to{scale:1}}

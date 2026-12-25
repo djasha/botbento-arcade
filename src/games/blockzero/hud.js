@@ -63,6 +63,8 @@ const style = (n,k,v) => { if(n[k]!==v) { n[k]=v; n.style[k.slice(1)]=v; } };
 const variable = (n,k,v) => { if(n[k]!==v) { n[k]=v; n.style.setProperty(k,v); } };
 const mark = (n,name,on) => { const k="_c"+name; if(n[k]!==!!on) { n[k]=!!on; n.classList.toggle(name,!!on); } };
 const tint = (n,c) => style(n,"_color",c);
+// Signal bars for each quality the line monitor names, and how long the good news stays.
+const LEVELS = { excellent: 4, good: 3, fair: 2, poor: 1 }, RESTORED = 1.8;
 const transform = (n,v) => style(n,"_transform",v);
 const fade = (n,v) => style(n,"_opacity",v);
 const place = (n,p) => {
@@ -202,7 +204,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="flinch" hidden></div>
       <div class="sweep"><canvas width="${SIZE}" height="${SIZE}"></canvas><b></b></div>
       <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
-      <div class="net"></div><div class="feed"></div>
+      <div class="net" hidden><span class="net-chips" hidden><em hidden>JITTER</em><em hidden></em></span><span class="net-fps" hidden></span><span class="net-link" hidden><i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span></span></span></div><div class="feed"></div>
       <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small></div><div class="life"><u></u><i></i></div></div>
       <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span class="throw"><i></i>${icon("frag")}<b></b><u>${key("frag")}${key("utility")}</u></span>
         <span class="skill" title="Operator ability"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M7 12h3l2-5 2 10 1-5h3"/></svg>${key("ability")}</span>
@@ -267,6 +269,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="xp"></div><div class="coach"><kbd></kbd><span></span></div>
     </div>
     <div class="medals"><div class="medal" role="status" hidden><i></i><div><b></b><small></small></div><em></em></div></div>
+    <div class="line-banner" role="status" hidden><i aria-hidden="true"></i><b></b><em aria-hidden="true"></em><span></span></div>
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
     <div class="redeploy" hidden><b></b><span></span></div>
@@ -322,6 +325,47 @@ export function createHud(root,{label,touch,on={}}) {
   const flinch=get(".flinch"),aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),halo=hit.lastElementChild,badge=get(".badge"),[climb,reload,notice]=get(".prompt").children;
   const earned=get(".earned"), chain=createKillChain(), multi=get(".multi"), final=get(".final-kill"), chute=get(".chute");
   const pins=[], pinLayer=get(".pings");
+  // The line. What the pill last showed is remembered, so an unchanged frame builds no text and writes nothing.
+  const [chips,fpsText,line]=net.children, [jitterChip,lossChip]=chips.children, [bars,msText]=line.children;
+  let shownFps=null, shownMs=null, shownLoss=null, shownBars=null, shownTone=null;
+  function connection(v) {
+    const t=v.online?v.telemetry:null, quality=t?.quality, jitter=t?.jitterMs>20, loss=t?.packetLossPct>2?Math.round(t.packetLossPct):0;
+    // With the overlay off, only a bad line brings the pill up.
+    visible(net,v.lost || v.fps!=null || v.ping!=null || !!t && (quality==="poor" || t.packetLossPct>2 || t.jitterMs>20));
+    if (!net._on) return;
+    const fps=v.fps!=null?Math.round(v.fps):null;
+    visible(fpsText,fps!=null);
+    if (fps!=null && fps!==shownFps) { shownFps=fps; fpsText.textContent=fps+" FPS"; }
+    visible(line,v.lost || v.online || v.ping!=null);
+    // While the line is down these are the last values it gave. No round trip yet reads as a dash.
+    const ping=v.ping??v.rtt??t?.rttMs, ms=ping==null || v.lost && !ping?-1:Math.round(ping);
+    if (ms!==shownMs) { shownMs=ms; msText.textContent=ms<0?"— ms":ms+" ms"; }
+    const level=LEVELS[quality], tone=v.lost||quality==="poor"?"poor":quality==="fair"?"fair":quality?"good":"";
+    visible(bars,level!=null);
+    if (level!==shownBars) { shownBars=level; net.setAttribute("data-bars",level??""); }
+    if (tone!==shownTone) { shownTone=tone; net.setAttribute("data-tone",tone); }
+    visible(chips,jitter||loss); visible(jitterChip,jitter); visible(lossChip,loss);
+    if (loss && loss!==shownLoss) { shownLoss=loss; lossChip.textContent="LOSS "+loss+"%"; }
+  }
+  // One slot under the score and the medals: down for as long as the line is, then a short word that it is back.
+  const lineBanner=get(".line-banner"), [,lineTitle,lineDot,lineDetail]=lineBanner.children;
+  let wasLost=false, shownTry=null;
+  function interrupted(v,dt,showing) {
+    if (winner!=null || v.finish) { wasLost=false; lineBanner._life=0; visible(lineBanner,false); return; }
+    mark(lineBanner,"still",v.still);
+    if (v.lost) {
+      if (!wasLost) { wasLost=true; shownTry=null; lineBanner._life=0; fade(lineBanner,1); mark(lineBanner,"restored",false); text(lineTitle,"CONNECTION INTERRUPTED"); text(lineDot," · "); }
+      const attempt=v.reconnect?.attempt||0, most=v.reconnect?.maxAttempts||0, key=attempt*1000+most;
+      if (key!==shownTry) { shownTry=key; text(lineDetail,attempt&&most?"Reconnecting "+attempt+"/"+most+"…":"Reconnecting…"); }
+    } else if (wasLost) {
+      wasLost=false; lineBanner._life=RESTORED; fade(lineBanner,1); mark(lineBanner,"restored",true); text(lineTitle,"CONNECTION RESTORED"); text(lineDot,""); text(lineDetail,"");
+    } else if (lineBanner._life>0) {
+      lineBanner._life-=dt;
+      if (lineBanner._life>0) fade(lineBanner,Math.round(Math.min(1,lineBanner._life*5)*50)/50);
+    }
+    visible(lineBanner,!showing && (wasLost || lineBanner._life>0));
+  }
+  function forgetLine() { wasLost=false; lineBanner._life=0; visible(lineBanner,false); }
   function waypoints(pings) {
     const count=pings?.length??0;
     for (let i=0;i<Math.max(count,pins.length);i++) {
@@ -469,6 +513,7 @@ export function createHud(root,{label,touch,on={}}) {
     for (const m of STATES) mark(hit,m,false);
     hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
+    forgetLine();
     pinLayer.replaceChildren(); pins.length=0;
   }
   // Pausing hides the HUD, so the match's medal count only goes with the match.
@@ -838,6 +883,7 @@ export function createHud(root,{label,touch,on={}}) {
     const recapped=!v.alive && (v.respawn>0 || !!r && !!v.killer && deadFor<6);
     visible(board,showing && !v.finish); visible(death,!showing&&recapped&&!(skipped&&r)); mark(death,"slim",skipped); visible(live,!showing&&v.alive);
     watching(v.watch,showing);
+    interrupted(v,dt,showing);
     // A on a controller, once it has been let go of since the death.
     if (death._on && !skipped && kind==="gamepad" && !menuOpen()) {
       const down=!!readPad(globalThis.navigator)?.buttons?.[0]?.pressed;
@@ -914,7 +960,7 @@ export function createHud(root,{label,touch,on={}}) {
       tint(zone,color);
       if(z.visible) { place(marker,z); tint(marker,color); text(marker,"◆ "+Math.round(z.distance)+" m"); }
     }
-    visible(net,v.lost||v.fps!=null||v.ping!=null); tint(net,v.lost?coral:"");
+    connection(v);
     vehicle(v);
     visible(supply,r?.canOpen && !(kind!=="kbm" && v.near));
     if (supply._on) {
@@ -925,7 +971,6 @@ export function createHud(root,{label,touch,on={}}) {
     waypoints(v.pings);
     descend(v,r);
     visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
-    if(net._on) text(net,v.lost?"Reconnecting…":(v.fps!=null?Math.round(v.fps)+" FPS  ":"")+(v.ping!=null?Math.round(v.ping)+" ms":""));
     visible(sweep,v.radar);
     if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock,r?.drops); radarTime=1/30; }
     text(sweep.lastElementChild,v.uav>0?"UAV "+Math.ceil(v.uav):""); mark(sweep,"scan",v.uav>0);

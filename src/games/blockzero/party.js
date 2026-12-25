@@ -19,13 +19,22 @@ const hidden = () => globalThis.document?.visibilityState === "hidden";
  * self(): { name, look, gun, build, camo } as friends should see it.
  * onChange(squad) gets null alone, or { selfId, hostId, host, ready, plan, count, members }, members being the friends.
  * onLaunch(order) is called when the host has opened the match.
+ * onState({ state, attempt, maxAttempts, room }) follows the line itself: "idle", "connecting", "connected",
+ * "reconnecting" or "offline" (given up until retry(), a new code or the network coming back).
  */
-export function createParty({ url, self, onChange = () => {}, onLaunch = () => {}, WebSocketImpl, settle = 600, timers = globalThis, now = Date.now }) {
+export function createParty({ url, self, onChange = () => {}, onLaunch = () => {}, onState = () => {}, WebSocketImpl, settle = 600, timers = globalThis, now = Date.now }) {
   const resume = randomId();
   let want = null, socket = null, open = false, room = null, tries = 0, timer = null, beat = null, heard = 0;
   let ready = false, squad = null, sent = null, shared = null;
   // asked: since when the line owes an answer, or 0. refused: this code will not have us.
   let watch = null, asked = 0, looked = 0, settling = false, refused = false, unwake = null;
+  // broken: the line failed and no party has been heard since. told: the state last reported.
+  let broken = false, told = "idle 0 null";
+  const state = () => !want ? "idle" : open ? "connected" : socket || timer ? broken ? "reconnecting" : "connecting" : broken ? "offline" : "idle";
+  function announce() {
+    const next = state(), key = next + " " + tries + " " + (want?.room ?? null);
+    if (key !== told) { told = key; onState({ state: next, attempt: tries, maxAttempts: RETRIES.length, room: want?.room ?? null }); }
+  }
   const me = () => ({ ...cleanMember(self()), ready });
   const send = data => { if (open) socket.send(JSON.stringify(data)); };
 
@@ -53,15 +62,17 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     if (socket && now() - asked < 3000) return;
     leave(); tries = 0; connect();
   }
-  function connect() {
+  function connect() { dial(); announce(); }
+  function dial() {
     timer = null; settling = false; const service = url(), Socket = WebSocketImpl ?? globalThis.WebSocket;
     if (!want || !service || !Socket) return;
     room = want.room; let line;
-    try { line = socket = new Socket(partyUrl(service, room)); } catch { return; }
+    try { line = socket = new Socket(partyUrl(service, room)); } catch { broken = true; return; }
     asked = looked = now(); watch = timers.setInterval(look, LOOK);
     line.onopen = () => {
       if (line !== socket) return;
       asked = 0; open = true; heard = now(); sent = me(); send({ type: "join", resume, ...sent, ...want.plan });
+      announce();
       beat = timers.setInterval(() => {
         if (!hidden() && now() - heard > SILENT) return lost();
         ping();
@@ -71,9 +82,9 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     line.onclose = e => { if (line === socket) lost(e?.code); };
   }
   function lost(code) {
-    leave(); publish(null); refused = FINAL.has(code);
-    if (!want || refused || tries >= RETRIES.length) return;
-    timer = timers.setTimeout(connect, RETRIES[tries++]);
+    leave(); publish(null); refused = FINAL.has(code); broken = true;
+    if (want && !refused && tries < RETRIES.length) timer = timers.setTimeout(connect, RETRIES[tries++]);
+    announce();
   }
   function receive(text) {
     if (typeof text !== "string" || text === "pong") return;
@@ -84,7 +95,7 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
       return;
     }
     if (data?.type !== "party" || !Array.isArray(data.members)) return;
-    tries = 0;
+    tries = 0; broken = false; announce();
     const members = data.members.filter(m => Number.isInteger(m?.id) && m.id !== data.selfId).slice(0, PARTY_SIZE - 1)
       .map(m => ({ id: m.id, ...cleanMember(m), host: m.id === data.hostId }));
     shared = cleanPlan(data.plan);
@@ -107,15 +118,24 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
   }
   return {
     get squad() { return squad; }, get ready() { return ready; }, get connected() { return open; }, get room() { return room; },
+    get state() { return state(); }, get attempt() { return tries; },
+    /** Dials again at once, with a fresh set of attempts. Only for a line that is down. */
+    retry() {
+      const now = state();
+      if (now !== "offline" && now !== "reconnecting") return false;
+      leave(); tries = 0; refused = false; broken = true; connect();
+      return true;
+    },
     /** What the lobby shows now: { room, plan }, or null away from the online menu. Call it as often as you like. */
     sync(next) {
       const code = partyRoom(next?.room);
-      if (!code) { want = null; ready = false; unwake?.(); unwake = null; leave(); publish(null); return; }
+      if (!code) { want = null; ready = false; broken = false; tries = 0; unwake?.(); unwake = null; leave(); publish(null); announce(); return; }
       const moved = want?.room !== code; want = { room: code, plan: next.plan }; unwake ??= onWake(wake);
       if (moved) {
-        leave(); publish(null); tries = 0; refused = false; settling = true;
+        leave(); publish(null); tries = 0; refused = false; broken = false; settling = true;
         // A code that is still being typed is somebody else's room.
         timer = timers.setTimeout(connect, settle);
+        announce();
       } else { update(); share(); }
     },
     update,
@@ -127,6 +147,6 @@ export function createParty({ url, self, onChange = () => {}, onLaunch = () => {
     leads: code => Boolean(squad?.host && room === code),
     /** Brings the friends along. Only the host is listened to. */
     launch(order) { if (squad?.host) send({ type: "launch", room, ...cleanLaunch(order, shared) }); },
-    close() { want = null; ready = false; unwake?.(); unwake = null; leave(); squad = null; },
+    close() { want = null; ready = false; broken = false; tries = 0; unwake?.(); unwake = null; leave(); squad = null; announce(); },
   };
 }

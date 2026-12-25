@@ -69,6 +69,8 @@ export function createLive(host) {
   const portraits = portraitCache();
   let medals, tools, browser, currentPreview, directoryJoin, applying = false, utility = 0;
   let state = "off", match = null, net = null, input = null, hud = null, feed = null, lobby = null, preview = null, tally = null, end = null, theatre = null, demo = null;
+  // What the line said about its last attempt, while it is trying.
+  let reconnectInfo = null;
   let acc = 0, held = REST, latch = 0, vehicle=0, leaving=0, slot = -1, streak = -1, fade = 0, beat = 0, settled = 0, tilt = 0;
   const look = { yaw: 0, pitch: 0 }, command = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, slot: -1, streak: -1 }, commands = {}, target = { yaw: 0, pitch: 0, distance: 0 }, hint = { ads: 0, scoped: false, target: null, slot: 0 }, extra = {}, outbox = []; let listening = false, invited = false, last = {}, coach = null;
   // Every cut between lobby, match and respawn opens out of the dark. Only a flashbang may turn the picture white.
@@ -114,6 +116,12 @@ export function createLive(host) {
     if (state==="lobby") presence("lobby");
     else if (state==="match") presence("playing",presenceRoom);
   }
+  // The match a dropped line may go back to. Anything else the player starts forgets it.
+  let lastMatch = null;
+  const LOST = "The connection to the match was lost.";
+  // What the room has to hear again. The pass of the directory is asked for anew on every join.
+  const REJOIN = ["managed", "team", "squad", "rules", "maxPlayers", "ticket", "voiceMode", "presenceRoom", "url", "spectate", "playerName"];
+  function forget() { lastMatch = null; lobby?.update({ reconnect: false }); }
   const browse = options => servers(options).catch(error => { console.warn(error); rallying = false; if (state === "lobby") lobby?.update({ status: "Couldn’t open multiplayer. Try Servers again." }); });
   async function account(action, signal) {
     const user=host.account;
@@ -139,6 +147,7 @@ export function createLive(host) {
     url: () => arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE),
     self: () => ({ name: data.name, look: Number(data.look) || 0, gun: data.loadout.primary, build: data.loadout.builds[data.loadout.primary], camo: data.loadout.camos[data.loadout.primary] || "factory" }),
     onChange: squad => lobby?.update({ party: squad }),
+    onState: squadLink => lobby?.update({ squadLink }),
     onLaunch: order => follow(order),
   });
   /** The host has opened the match. Whoever is ready, or just waits on the home screen, goes too. */
@@ -160,6 +169,7 @@ export function createLive(host) {
   }
   /** Joins by code. The directory has to admit people to its own rooms. */
   function enterRoom(opts, rally = false) {
+    forget();
     if (pendingDrop && pendingDrop.room === opts.room && pendingDrop.map === opts.map && pendingDrop.mode === opts.mode)
       opts.squad ??= pendingDrop.squad;
     pendingDrop = null;
@@ -188,15 +198,16 @@ export function createLive(host) {
       });
     }
     lobby = createLobby(root, { profile: data, portable: !canStream(), maps: list, looks: LOOKS, label, on: {
-      play: start, resume, voice, account, stick:(x,y)=>preview?.stick(x,y),
+      play: start, resume, voice, account, reconnect() { if (lastMatch && state === "lobby") void connect(lastMatch); }, dismiss: forget, retry: () => party.retry(), stick:(x,y)=>preview?.stick(x,y),
       device:(next,family)=>input?.active(next,true,family), frame:value=>preview?.frame(value), fullscreen:host.fullscreen, async ranked() {
         if (state !== "lobby") return;
+        forget();
         state = "loading"; lobby.load({map:"testsite",mode:"tdm"});
         try { await host.useMap("testsite"); }
         catch { failed("Could not load Test Site. Try again."); return; }
         if (state === "loading") { close(); host.ranked(); }
       }, quit() { finishMatch(); open("home"); },
-      online: opts => opts.room ? enterRoom(opts, party.leads(opts.room)) : browse(opts), servers: browse,
+      online: opts => { if (opts.room) return enterRoom(opts, party.leads(opts.room)); forget(); return browse(opts); }, servers: opts => { forget(); return browse(opts); },
       party: next => { if (next || !rallying && !browsing) party.sync(next); }, ready: value => party.setReady(value),
       share(action) {
         if (action==="invite") return browser?.invite(status=>lobby.update({status}));
@@ -267,7 +278,7 @@ export function createLive(host) {
       }
     }
   }
-  function close() { rallying = false; party.sync(null); hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); if (theatre?.world) sound?.setEnvironment?.(theatre.world.id); }
+  function close() { rallying = false; lastMatch = reconnectInfo = null; party.sync(null); hud?.clearBanners(); presence("idle"); host.playing?.(false);browser?.hide(); lobby?.close(); preview?.dispose(); preview = null; dropInput(); hud?.show(false); net?.close?.(); net = null; match = demo = null; state = "off"; delete root.dataset.live; sound?.ambience(false); if (theatre?.world) sound?.setEnvironment?.(theatre.world.id); }
   function dropInput() {
     sound?.engine?.(); boosting=false; vehicle=0; tools?.dispose(); tools=null;
     if (input) {
@@ -282,7 +293,7 @@ export function createLive(host) {
   function failed(status) { net?.close?.(); net = null; dropInput(); state = "off"; open("home"); lobby.update({ status }); }
   const looks = players => { const out = {}; for (const p of players) out[p.id] = p.id === 0 ? Number(data.look) || 0 : wire.botLook(p.id); return out; };
   async function start({ mode = "tdm", map = "testsite", difficulty = "standard", rules, swapSides=false } = {}) {
-    if (state === "loading") return; last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); hud?.clear(); sound?.resume(); await painted();
+    if (state === "loading") return; forget(); last = { mode, map, difficulty, rules, swapSides }; state = "loading"; lobby.load({ map, mode }); hud?.clear(); sound?.resume(); await painted();
     try {
       if (hasMap(map)) await host.useMap(map);
       await Promise.all([data.loadout.primary, data.loadout.secondary].map(id => canStream() ? gunModel(id).catch(() => {}) : null));
@@ -428,6 +439,8 @@ export function createLive(host) {
       await host.useMap(map);
       if (net!==session || session.match!==next) return;
       theatre=host.theatre();
+      // A room that moved on is rejoined where it is now.
+      if (lastMatch) { Object.assign(lastMatch,{map,mode}); if (lastMatch.presenceRoom) lastMatch.presenceRoom={...lastMatch.presenceRoom,map,mode}; }
       if (session.managed) {
         browser?.rotated(map,mode);
         if (presenceRoom) { presenceRoom={...presenceRoom,map,mode}; presence("playing",presenceRoom); }
@@ -436,7 +449,7 @@ export function createLive(host) {
       if (waiting) pause();
     } catch { if (net===session) dropped(); }
   }
-  function dropped() { if (!net) return; net.close(); net = null; hud?.clearBanners(); dropInput(); host.playing?.(false); state = "off"; open("home"); lobby.update({ status: "The connection to the match was lost." }); }
+  function dropped() { if (!net) return; net.close(); net = null; hud?.clearBanners(); dropInput(); host.playing?.(false); state = "off"; const offer = lastMatch; open("home"); lastMatch = offer; lobby.update({ status: LOST, reconnect: Boolean(offer) }); }
   function leaveResults() { if (settled < 1.2) return; dropInput(); net?.close?.(); net = null; host.playing?.(false); state = "off"; open("home"); }
 
   // Events -------------------------------------------------------------------
@@ -588,7 +601,7 @@ export function createLive(host) {
     if (spectating?.watched) theatre.focus?.(spectating.watched);
     theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera, breathe(dt));
-    if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.voice = voiceLine(); extra.coach = null;
+    if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.telemetry = net?.telemetry ?? null; extra.reconnect = reconnectInfo; extra.voice = voiceLine(); extra.coach = null;
       if (!end && !tools?.busy && input.device === "kbm" && input.showAimHint) extra.coach = input.dragAim ? dragHint : aimHint;
       else if (coach && !net?.spectate && me()?.alive) { const c = coach(me(), dt); if (c) extra.coach = { key: c.action === "forward" ? input.device === "kbm" ? ["forward", "left", "back", "right"].map(a => label(a).text).join(" ") : "Left " + (input.device === "touch" ? "thumb" : "stick") : label(c.action).text, text: c.text }; }
       feed.update(dt, extra); }
@@ -655,10 +668,15 @@ export function createLive(host) {
     if (options?.room) return browser.join(options.room, options.watch);
     if (options?.map) return browser.quick({ mode: options.mode, map: options.map, rules:options.rules });
   }
-  async function connect({ mode, map, room, team, rally = false, waitForParty, ...options }) {
+  async function connect(request) {
+    let { mode, map, room, team, rally = false, waitForParty, ...options } = request;
     if (state === "loading") return; const was = state; let make;
+    // A rejoin that does not get through may be tried again.
+    const again = request === lastMatch ? request : null;
+    const offerAgain = () => { if (again) { lastMatch = again; lobby.update({ reconnect: true }); } };
+    reconnectInfo = null; forget();
     try { make = options.managed ? (await Object.values(import.meta.glob("./directory-match.js"))[0]()).createDirectorySession : host.netplay ?? await netplay(); }
-    catch (error) { rallying = false; console.warn(error); if (state === was) failed("Could not load multiplayer. Check your connection and try again."); return; }
+    catch (error) { rallying = false; console.warn(error); if (state === was) { failed("Could not load multiplayer. Check your connection and try again."); offerAgain(); } return; }
     if (!make) { lobby.update({ status: "Online play is not available in this build. Play against bots instead." }); return; }
     // A second click, or leaving, while the code of a session was still loading.
     if (state !== was) return;
@@ -699,18 +717,19 @@ export function createLive(host) {
       // shader preparation only for the same theatre and map.
       await warm(session.match, session.id, readyTheatre === theatre);
       if (state !== "loading") { session.close(); return; }
-      net = session; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped;
+      net = session; reconnectInfo = null; session.maxPlayers=options.maxPlayers; session.onround = nextRound; session.onlost = dropped;
+      lastMatch = { mode, map, room: room || "quick" };
+      for (const key of REJOIN) if (request[key] !== undefined) lastMatch[key] = request[key];
       session.onconnection = info => {
         if (net !== session) return;
-        if (info.state === "reconnecting") hud?.said({ name: "Network", text: `Reconnecting (${info.attempt}/${info.maxAttempts})…`, side: "#ffb84a" });
-        else if (info.state === "connected" && info.attempt > 0) hud?.said({ name: "Network", text: "Connection restored", side: "#4fe9da" });
+        reconnectInfo = info.state === "reconnecting" ? { state: info.state, attempt: info.attempt, maxAttempts: info.maxAttempts, nextRetryMs: info.nextRetryMs } : null;
       };
       if (rallying) { rallying = false; party.launch(launchOrder(session, {map, mode, team, rules:options.rules})); }
       if (options.managed && !options.spectate && ["private","open"].includes(options.presenceRoom?.visibility)) regroup(room, map, mode);
       hud?.clear(); begin(net.match, net.id); presenceRoom=options.presenceRoom; presence("playing",presenceRoom); session.link?.subscribeComms({ onChat: heard, onStatus({state:status}) {
         if (net===session && !end) host.playing?.(status==="connected" && state==="match" && !session.spectate);
       } });
-    } catch (error) { if (waitForParty && state === "off") return; rallying = false; console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); }
+    } catch (error) { if (waitForParty && state === "off") return; rallying = false; console.warn(error); failed(error?.message && /match/.test(error.message) ? error.message + ". Try again." : "Could not reach the match server. Try again."); offerAgain(); }
   }
   async function netplay() {
     const url = arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE);
