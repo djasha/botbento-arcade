@@ -3,6 +3,8 @@
 //
 // Axes: x right, y up, z towards the camera. The path always runs along -z, so
 // "up" on the stick is forward in every chapter and both halves of a split view.
+// `calls` on a beat: while a sprite waits `near` a device or on a solid, its
+// friend is needed at `to`. `by` limits who waits, `when` adds a condition.
 // A solid is placed by its top face (y) and centre (x, z).
 
 const box = (id, x, z, w, d, y, extra) => ({ id, x, z, w, d, y, h: 3, look: "stone", ...extra });
@@ -13,7 +15,14 @@ const arc = (x0, z0, x1, z1, y, n, lift = 0) => Array.from({ length: n }, (_, i)
   return [x0 + (x1 - x0) * t, y + 1 + lift * 4 * t * (1 - t), z0 + (z1 - z0) * t];
 });
 const follow = { follow: true };
+// Side by side, each on their own stone.
+const apart = (s, z) => at(s.me.hero ? .9 : -.9, z);
 const at = (x, z, more) => ({ x, z, ...more });
+/** Both halves of a pair call for the other one. */
+const pair = (a, b, more) => [{ near: a, to: b, ...more }, { near: b, to: a, ...more }];
+/** Standing at a device only the friend can work. */
+const yours = (by, ...ids) => ids.map(id => ({ near: id, by, to: id, when: s => !s.on(id) }));
+const gather = [{ near: "exit", to: "exit", range: 3.1 }];
 
 // ---------------------------------------------------------------------------
 const grove = {
@@ -59,19 +68,25 @@ const grove = {
       id: "brook", name: "Cross the brook", done: { past: -14.6 },
       story: ["The Heart Lantern went out, and the whole valley forgot how to glow.", "Pip still had one ember. Lumi still had one drop of moonlight."],
       hint: ["Hop across the stepping stones. Hop again in the air to flutter."],
-      plan: () => ({ x: 0, z: -17 }),
+      plan: s => apart(s, -17.4),
     },
     {
       id: "drawbridge", name: "Two plates, one bridge", done: { on: "chains" },
       story: ["Old doors in the grove never opened for one visitor."],
       hint: ["Stand on both stone plates at the same time."],
       plan: s => s.pick("plateL", "plateR"),
+      calls: pair("plateL", "plateR"),
     },
     {
       id: "ravine", name: "Vine and sunbeam", done: { past: -54.4 },
       story: ["“You hold it, I'll cross,” said Pip. “Then I'll come back for you.”"],
       hint: ["Lumi: hold Glow by the lotus so the vines keep growing. Pip: run across.", "Pip, warm the sun crystal so the lift can fetch Lumi.", "Lumi, ride the sun lift on the right across the gap."],
       hintAt: s => s.on("sunseed") ? 2 : s.pip.z < -53 ? 1 : 0,
+      calls: [
+        { near: "sunseed", by: 0, to: [5, -41.2, .6], range: 4.5, when: s => s.on("sunseed") && s.mate.z > -41 },
+        { near: "lotus", by: 1, to: [-5, -43, .6], when: s => !s.on("sunseed") && s.mate.z > -42 },
+        { near: "lotus", by: 0, to: "lotus", when: s => !s.on("lotus") && !s.on("sunseed") },
+      ],
       pip: s => s.on("sunseed") ? { x: 1, z: -57.5 } : s.me.z < -53.4 ? at(5, -58.4, { alt: true }) : s.on("lotus") ? { x: -5, z: -56 } : { x: -5, z: -41.4 },
       lumi: s => s.me.z < -53.4 ? { x: -1, z: -57.5 } : s.on("sunseed") ? { x: 2, z: -57 } : at(-5, -37.6, { alt: s.near(-5, -37.6, 1.4) && s.mate.z > -53.6 }),
     },
@@ -80,6 +95,7 @@ const grove = {
       story: ["The lilies had not opened since the last lantern festival."],
       hint: ["Lumi: glow by the bud to raise the lily pads. Pip: light the brazier to clear the brambles.", "The way is open. Hop across the lilies together."],
       hintAt: s => s.on("pondbud") && s.on("brazier") ? 1 : 0,
+      calls: [...yours(0, "pondbud"), ...yours(1, "brazier"), { near: "pondbud", by: 1, to: "brazier", when: s => s.on("pondbud") && !s.on("brazier") }, { near: "brazier", by: 0, to: "pondbud", when: s => s.on("brazier") && !s.on("pondbud") }],
       pip: s => !s.on("brazier") ? at(3.9, -60.1, { alt: true }) : s.on("pondbud") ? { x: 1, z: -82.5 } : { x: 2, z: -60 },
       lumi: s => !s.on("pondbud") ? at(-3.6, -60.1, { alt: true }) : s.on("brazier") ? { x: -1, z: -82.5 } : { x: -2, z: -60 },
     },
@@ -87,14 +103,15 @@ const grove = {
       id: "moongate", name: "Sing the moon gate open", done: { on: "seal" },
       story: ["When two small lights lean together, they make a third."],
       hint: ["Stand on the seal and both hold Glow to sing a Harmony Link."],
+      calls: [{ near: "seal", to: "seal", range: 4.6 }],
       pip: s => at(-1.6, -85.4, { alt: s.near(-1.6, -85.4, 2) }),
       lumi: s => at(1.6, -85.4, { alt: s.near(1.6, -85.4, 2) }),
     },
     {
       id: "home", name: "Light the way lantern", done: { exit: true },
       story: ["Beyond the gate the old aqueduct was dreaming of water."],
-      hint: ["Bring both sprites to the lantern."],
-      plan: () => ({ x: 0, z: -94.2 }),
+      hint: ["Bring both sprites to the lantern."], calls: gather,
+      plan: s => apart(s, -94.2),
     },
   ],
   memories: [
@@ -102,6 +119,8 @@ const grove = {
     { x: 6.2, z: -35, y: .6, text: "A stone whispers: “We were a village of lanterns, once.”" },
     { x: -6.2, z: -87.5, y: .6, text: "An old lullaby is scratched here. The last line is missing." },
   ],
+  // Three golden relics a chapter. `stand`: the floor a friend stands on to be sprung from.
+  relics: [{ x: 0, y: 5.9, z: -21, stand: .6 }, { x: 7.4, y: 1.9, z: -48 }, { x: 7.1, y: 1.7, z: -88.4 }],
   fireflies: [
     [-4.4, 1, -1], [4.8, 1, 3], ...arc(-1.2, -6.4, -.6, -12.4, .3, 3, .3), [-6, 1.6, -16], [6, 1.6, -16], ...arc(0, -26, 0, -31, .6, 2),
     [-6.6, 1.6, -40.4], [6.8, 1.6, -40.4], ...arc(-5, -44.5, -5, -51.5, .6, 3), [5, 3, -48], ...arc(-1.6, -67.2, 1.2, -76.2, .5, 4, .25),
@@ -173,6 +192,7 @@ const aqueduct = {
       id: "works", name: "Start the waterworks", done: { on: "works" },
       story: ["The great wheels had stopped mid-turn, as if holding their breath."],
       hint: ["Lumi: wake the wheel bud on the left. Pip: light the forge on the right. Keep both lit at once."],
+      calls: [{ near: "wheelbud", by: 1, to: "forge" }, { near: "forge", by: 0, to: "wheelbud" }, ...yours(0, "wheelbud"), ...yours(1, "forge")],
       pip: s => at(6.4, -1.7, { alt: s.near(6.4, -1.7, 2) }), lumi: s => at(-6.4, -1.7, { alt: s.near(-6.4, -1.7, 2) }),
     },
     {
@@ -186,6 +206,7 @@ const aqueduct = {
       story: ["“Stand there,” said Lumi. “No, there. Now trust me.”"],
       hint: ["One sprite waits on the low pan. The other hops down onto the high pan.", "Glow at the winch to send the hoist down for your friend."],
       hintAt: s => s.on("winch") || s.pip.y > 8 || s.lumi.y > 8 ? 1 : 0,
+      calls: [...pair("panA", "panB", { when: s => s.mate.y < 7 }), { near: "winch", to: [7.4, -22.6, 4], range: 5, when: s => s.on("winch") && s.mate.y < 8.6 && s.mate.ground !== "hoist" }],
       plan: s => {
         if (s.me.y > 8.5) return s.on("winch") ? { x: s.me.hero ? 1.5 : -1.5, z: -31 } : at(2.6, -29.2, { alt: true });
         if (s.on("winch")) return { x: 2, z: -30 };
@@ -205,6 +226,11 @@ const aqueduct = {
       story: ["The sluice gate had two eyes. One looked for morning, one for night."],
       hint: ["Lumi: tap Glow beside a mirror to turn it. Aim both beams at the gate's eyes.", "The mirrors are true. Light the sun lamp and the moon lamp together."],
       hintAt: s => prism.every(([id, want]) => aligned(s, id, want)) ? 1 : 0,
+      calls: [
+        ...prism.map(([id, want]) => ({ near: id, by: 0, to: id, when: s => !aligned(s, id, want) })),
+        ...pair("sunlamp", "moonlamp").map((c, by) => ({ ...c, by, when: s => !s.on(c.to) && prism.every(([id, want]) => aligned(s, id, want)) })),
+        ...yours(1, "sunlamp"), ...yours(0, "moonlamp"),
+      ],
       pip: s => at(-6.5, -33.4, { alt: s.near(-6.5, -33.4, 2) }),
       lumi: s => {
         const next = prism.find(([id, want]) => !aligned(s, id, want));
@@ -218,14 +244,15 @@ const aqueduct = {
       story: ["The gate sighed open, and all the stored-up rain came laughing out."],
       hint: ["Climb aboard the leaf barge together.", "Hold tight, and catch the fireflies!"],
       hintAt: s => s.on("crew") ? 1 : 0,
+      calls: [{ near: "barge", to: "barge", when: s => !s.on("crew") }],
       pip: s => s.solid("barge").z < -91.8 ? { x: 1.2, z: -98 } : { solid: "barge", ox: 1.2, oz: 0 },
       lumi: s => s.solid("barge").z < -91.8 ? { x: -1.2, z: -98 } : { solid: "barge", ox: -1.2, oz: 0 },
     },
     {
       id: "home", name: "Light the way lantern", done: { exit: true },
       story: ["Above the falls the clouds had stairs in them."],
-      hint: ["Bring both sprites to the lantern."],
-      plan: () => ({ x: 0, z: -101.6 }),
+      hint: ["Bring both sprites to the lantern."], calls: gather,
+      plan: s => apart(s, -101.6),
     },
   ],
   memories: [
@@ -233,6 +260,7 @@ const aqueduct = {
     { x: -7.8, z: -17, y: 4, text: "Tally marks count the days since the river sang. They stop at one hundred." },
     { x: 7.8, z: -38.4, y: 9, text: "Someone polished this mirror every day, long after the light had gone." },
   ],
+  relics: [{ x: 0, y: 5.7, z: -10 }, { x: -6, y: 9.3, z: -17, stand: 4 }, { x: 0, y: 10.4, z: -75 }],
   fireflies: [
     [-6.8, 1, 5.5], [0, 1, -5], [-3.2, 3.4, -10], [3.2, 3.4, -10], [-7.4, 5, -24.6], [7.8, 5, -15], [0, 7.4, -21.5], [0, 10.6, -25.4],
     [-7.8, 10, -29.5], [0, 10, -36], [-7.8, 10, -48], [7.8, 10, -50.4], [0, 10, -43.5],
@@ -306,6 +334,7 @@ const sanctuary = {
       story: ["At the top of the sky, someone very large was very fast asleep."],
       hint: ["Stand on the two islets and both hold Glow. Let the ribbon touch the crystal between you.", "A bridge of light! Cross together."],
       hintAt: s => s.on("relay1") ? 1 : 0,
+      calls: pair("isletL", "isletR", { when: s => !s.on("relay1") }),
       pip: s => s.on("relay1") ? { x: 1.5, z: -24.6 } : at(-4.8, -9, { alt: s.near(-4.8, -9, 1.6) }),
       lumi: s => s.on("relay1") ? { x: -1.5, z: -24.6 } : at(4.8, -9, { alt: s.near(4.8, -9, 1.6) }),
     },
@@ -314,6 +343,12 @@ const sanctuary = {
       story: ["“You first.” “No, you.” “Fine. I'll go, and then I'll come and get you.”"],
       hint: ["Pip: stand on the tide lift. Lumi: hold Glow by the bud to raise it.", "Pip: warm the sun crystal up here to bring Lumi's lift."],
       hintAt: s => s.pip.y > 5.5 ? 1 : 0,
+      calls: [
+        { near: "tidelift", by: 0, to: "rainbud", when: s => !s.on("rainbud") && s.me.y < 5.7 },
+        { near: "rainbud", by: 1, to: "tidelift", when: s => s.mate.y < 1 },
+        { near: "noonseed", by: 0, to: [4.5, -27.4, 0], range: 4.5, when: s => s.on("noonseed") && s.mate.y < 5.6 && s.mate.ground !== "sunlift" },
+        ...yours(1, "noonseed"),
+      ],
       pip: s => s.on("noonseed") ? { x: 1.4, z: -37 } : s.me.y > 5.6 && s.me.ground === "height" ? at(3.4, -36.6, { alt: true }) : s.solid("tidelift").y > 5.7 && s.me.ground === "tidelift" ? { x: -4.5, z: -34 } : { solid: "tidelift", ox: 0, oz: 0, near: .5 },
       lumi: s => s.on("noonseed") ? { x: -1.4, z: -37 } : at(.4, -24.2, { alt: s.near(.4, -24.2, 1.4) && s.mate.z > -32.2 && (s.mate.ground === "tidelift" || s.mate.y > 5 || s.solid("tidelift").y > 3 && s.mate.y > 1) }),
     },
@@ -322,6 +357,7 @@ const sanctuary = {
       story: ["The stones drifted like two dancers who had lost the music."],
       hint: ["Ride one drifting stone each and link through the crystal between them.", "The ribbon holds. Run!"],
       hintAt: s => s.on("relay2") ? 1 : 0,
+      calls: pair("drift1", "drift2", { when: s => !s.on("relay2") }),
       pip: s => s.on("relay2") ? { x: .8, z: -70 } : { solid: "drift1", ox: 0, oz: 0, near: .5, alt: s.me.ground === "drift1" },
       lumi: s => s.on("relay2") ? { x: -.8, z: -70 } : { solid: "drift2", ox: 0, oz: 0, near: .5, alt: s.me.ground === "drift2" },
     },
@@ -329,18 +365,21 @@ const sanctuary = {
       id: "hands", name: "Warm the giant's hands", done: { on: "hands" },
       story: ["The Stone Guardian had held up the sky for so long that its hands had gone cold.", "Mind the snores. Hop over them!"],
       hint: ["Pip: glow at the left palm. Lumi: glow at the right. Hop over each ripple."],
+      calls: [{ near: "palmS", by: 0, to: "palmM" }, { near: "palmM", by: 1, to: "palmS" }, ...yours(1, "palmS"), ...yours(0, "palmM")],
       pip: s => at(-5, -84.6, { alt: s.near(-5, -84.6, 1.8) }), lumi: s => at(5, -84.6, { alt: s.near(5, -84.6, 1.8) }),
     },
     {
       id: "heart", name: "Thread its three dreams", done: { on: "heart" },
       story: ["Three little dreams slipped out: a river, a lantern, and a song."],
       hint: ["Stand on either side of a floating dream and link through it. Wake all three."],
+      calls: shards.map(id => ({ near: id, to: "across", range: 4.2, within: 2.4, when: s => !s.on(id) })),
       plan: opposite,
     },
     {
       id: "harmony", name: "Sing the last line", done: { on: "awake" },
       story: ["Pip knew the first half of the lullaby. Lumi, it turned out, knew the rest."],
       hint: ["Stand on both seals and hold Glow together until the giant opens its eyes."],
+      calls: pair("sealL", "sealR"),
       pip: s => at(-3, -84.5, { alt: s.near(-3, -84.5, .9), near: .35 }), lumi: s => at(3, -84.5, { alt: s.near(3, -84.5, .9), near: .35 }),
     },
   ],
@@ -350,6 +389,7 @@ const sanctuary = {
     { x: 5.8, z: -40.6, y: 6, text: "A tiny cup of rainwater, still full. Someone was expecting company." },
     { x: 9.6, z: -74, y: 6, text: "The missing line of the lullaby: “…and I will keep the light, till you come home.”" },
   ],
+  relics: [{ x: -7.7, y: 1.7, z: -9.6 }, { x: 0, y: 9.9, z: -53 }, { x: -7, y: 11.3, z: -76, stand: 6 }],
   fireflies: [
     [-5, 1, 1], [5, 1, 1], [-4.8, 2.6, -6.4], [4.8, 2.6, -6.4], ...arc(0, -13, 0, -20, 0, 3), [-6, 1, -24], [6, 1, -28.4], [-4.5, 5, -30.3], [4.5, 5, -30.3],
     [-5.6, 7, -39], [0, 7, -34], [-4, 7.3, -49], [4, 7.3, -49], ...arc(0, -58, 0, -65, 6, 3), [-10, 7, -78], [10, 7, -84], [0, 8.6, -80], [-6, 7, -71], [6, 7, -71],

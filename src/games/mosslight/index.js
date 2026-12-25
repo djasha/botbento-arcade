@@ -4,6 +4,7 @@ import { createActors } from "./actors.js";
 import { prepareMosslight } from "./assets.js";
 import { createAudio } from "./audio.js";
 import { createEffects, MOON, PEARL, ROSE, SUN } from "./effects.js";
+import { createGuide } from "./guide.js";
 import { createHud } from "./hud.js";
 import { meta } from "./meta.js";
 import { createUniforms } from "./shaders.js";
@@ -16,7 +17,7 @@ import { createWorld } from "./world.js";
 export { createAsset, createSimulation, meta };
 export const prepare = prepareMosslight;
 
-const lerp = (a, b, t) => a + (b - a) * t;
+const lerp = (a, b, t) => a + (b - a) * t, GOLD = [1, .74, .22];
 
 export function createGame({ scene, camera, renderer, stage, setDraw = stage?.setDraw, options = {}, quality = options.quality ?? "high", reducedMotion = options.reducedMotion ?? false, finish = () => {}, sound = () => {}, rumble }) {
   const high = quality === "high", mode = modeOf(options), buzz = options.rumble === false ? null : rumble ?? (options.rumble === true ? rumblePad : options.rumble);
@@ -36,7 +37,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   setDraw?.(view.draw);
 
   let time = 0, loaded = -1, live = false;
-  const queue = [], motion = createMotion(sim), lit = [null, null];
+  const queue = [], motion = createMotion(sim), lit = [null, null], guide = createGuide(fx, reducedMotion);
   const slotOf = hero => mode === "solo" ? (hero === sim.active ? 0 : -1) : mode === "online2p" ? (hero === localHero ? 0 : -1) : hero ^ swap;
   const shakePad = (hero, strong, weak, ms) => {
     const slot = slotOf(hero);
@@ -46,7 +47,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   function enter() {
     if (loaded === sim.chapter) return;
     loaded = sim.chapter; world.load(sim.def); view.warm();
-    view.cut(); for (const a of actors) a.reset();
+    view.cut(); guide.clear(); for (const a of actors) a.reset();
   }
 
   function react(e) {
@@ -57,6 +58,20 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
       case "land": actor.kick.land(e.force); fx.ring(e.x, e.y, e.z, .8 + e.force, c, .6, .5 + e.force * .5); fx.burst(e.x, e.y + .05, e.z, 4 + e.force * 8, { color: [.6, .62, .45], speed: 2.4, up: .8, life: .5, size: .16 }); if (e.force > .4) shakePad(e.hero, .1 + e.force * .2, .15, 60); break;
       case "ledge": actor.kick.hop(); break;
       case "launch": actor.kick.launch(); fx.ring(e.x, e.y, e.z, 2.6, PEARL, .7, 1.2); fx.burst(e.x, e.y, e.z, 26, { color: PEARL, speed: 3.6, up: 6, life: .9 }); view.shake(.35); shakePad(e.hero, .5, .6, 220); break;
+      case "spring": {
+        const n = 1 + e.combo * .12;
+        actor.kick.launch(); actors[e.mate].kick.press();
+        fx.ring(e.x, e.y, e.z, 2.1 * n, GOLD, .75, 1.5); fx.ring(e.x, e.y - 1.36, e.z, 3 * n, GOLD, 1, 1.1);
+        fx.burst(e.x, e.y, e.z, 22, { color: GOLD, speed: 3, up: 3.6, life: .8, size: .17 });
+        for (const h of [e.hero, e.mate]) shakePad(h, .08, .26, 90);
+        break;
+      }
+      case "relic":
+        fx.ring(e.x, e.y - .6, e.z, 3.4, GOLD, 1.1, 1.4); fx.burst(e.x, e.y, e.z, 46, { color: GOLD, speed: 3, up: 3.4, fall: -.2, life: 1.5, size: .19 });
+        for (const a of actors) a.kick.cheer();
+        for (const h of [0, 1]) shakePad(h, .16, .42, 180);
+        break;
+      case "ping": fx.ring(e.x, e.y, e.z, 2.8, GOLD, .9, 1.1); shakePad(e.hero, .04, .2, 90); break;
       case "cast": actor.kick.cast(); fx.ring(e.x, e.y, e.z, 3.4, c, .75, .9); shakePad(e.hero, .06, .16, 70); break;
       case "turn": fx.burst(e.x, e.y, e.z, 12, { color: PEARL, speed: 2, up: 1.4, life: .5, size: .12 }); break;
       case "light": { const tint = e.type === "sun" ? SUN : e.type === "tide" ? MOON : PEARL; fx.burst(e.x, e.y + 1.2, e.z, 34, { color: tint, speed: 3.6, up: 4, life: 1.1, size: .2 }); fx.ring(e.x, e.y, e.z, 5, tint, 1.1, 1.2); for (const h of [0, 1]) shakePad(h, .25, .4, 160); break; }
@@ -100,6 +115,8 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     }
     pose.time = time; pose.dt = step; pose.ended = joy; pose.pip = pip; pose.lumi = lumi; pose.chapter = sim.chapter;
     world.update(pose);
+    // The one who is needed sees the way. The companion already knows it.
+    guide.update(!ready && sim.call.age > 18 && !(mode === "solo" && sim.call.hero !== sim.active) ? sim.call : null, pose.heroes, step, time);
     // Hidden fireflies wander on their own small loops.
     sim.fireflies.forEach((f, i) => { if (f.got) return; const p = i * 1.7, w = reducedMotion ? .3 : 1; fx.halo(f.x + Math.sin(time * 1.3 + p) * .22 * w, f.y + Math.sin(time * 1.9 + p * 2) * .16 * w, f.z + Math.cos(time * 1.1 + p) * .22 * w, .62, [1, .68, .16], 1.1, (i * .37) % 1); });
     fx.link(pip, lumi, pose.link, time);
@@ -132,7 +149,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   }
   const near = d => { let q = 1e9; for (const h of sim.heroes) q = Math.min(q, (d.x - h.x) ** 2 + (d.z - h.z) ** 2); return q; };
 
-  function reset() { audio.mute(); sim.reset(); motion.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { view.cut(); for (const a of actors) a.reset(); fx.clear(); } hud.reset(sim); }
+  function reset() { audio.mute(); sim.reset(); motion.reset(); live = false; queue.length = 0; if (loaded !== sim.chapter) loaded = -1; else { view.cut(); for (const a of actors) a.reset(); fx.clear(); } guide.clear(); hud.reset(sim); }
   enter(); hud.reset(sim);
   return {
     reset, update, render, status: () => sim.status(), inspect: () => ({ ...sim.inspect(), split: view.split }), botPolicy: slot => sim.botPolicy(slot), digest: () => sim.digest(),

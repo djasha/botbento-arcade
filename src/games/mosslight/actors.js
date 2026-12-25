@@ -75,7 +75,7 @@ export function createActors({ root, U, fx, accent, reducedMotion }) {
     let yaw = PI, phase = 0, gone = 0, blink = 0, stepSide = 0, mood = 0, cheer = 0;
     const anchor = new THREE.Vector3(), back = new THREE.Vector3(), right = new THREE.Vector3();
     const arms = [[N("ArmL"), -1], [N("ArmR"), 1]];
-    const kick = { hop() { squash.v += 5.4; earL.v -= 9; earR.v -= 9; }, flutter() { squash.v += 4; earL.v -= 14; earR.v -= 14; }, land(f) { squash.v -= 3 + 7 * f; earL.v += 9 * f; earR.v += 10 * f; }, cast() { squash.v += 2.4; }, launch() { squash.v += 9; }, bump() { squash.v -= 5; tilt.v += 9; }, cheer() { cheer = 1; } };
+    const kick = { hop() { squash.v += 5.4; earL.v -= 9; earR.v -= 9; }, flutter() { squash.v += 4; earL.v -= 14; earR.v -= 14; }, land(f) { squash.v -= 3 + 7 * f; earL.v += 9 * f; earR.v += 10 * f; }, cast() { squash.v += 2.4; }, launch() { squash.v += 9; }, bump() { squash.v -= 5; tilt.v += 9; }, press() { squash.v -= 8.5; earL.v += 12; earR.v += 13; }, cheer() { cheer = 1; } };
     return {
       hero, rig, body, kick, get yaw() { return yaw; },
       reset() { for (const c of cloths) c.reset();

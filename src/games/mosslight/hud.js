@@ -18,7 +18,12 @@ div{position:absolute;opacity:0;transition:opacity .45s ease,translate .6s cubic
 #say{left:50%;bottom:calc(var(--bottom,24px) + 60px);translate:-50% 6px;width:max-content;max-width:min(88vw,640px);padding:9px 20px 10px;border-radius:18px;background:#0b181cb0;font-size:clamp(16px,1.55vw,20px);line-height:1.36;text-align:center;text-wrap:balance}
 #say.on{translate:-50% 0}
 #say i{display:block;font-size:.76em;opacity:.8}
-#lit{left:50%;top:calc(var(--top,20px) + 92px);translate:-50% -6px;font-size:clamp(15px,1.4vw,18px);padding:7px 16px 8px 13px;border-radius:18px;background:#0b181cb0;white-space:nowrap}
+#relics{left:50%;top:calc(var(--top,20px) + 88px);translate:-50% 0;display:flex;gap:7px;color:#fffaf0b8;filter:drop-shadow(0 1px 3px #0b181cb0)}
+#relics svg{width:16px;height:21px;transition:color .5s,scale .5s cubic-bezier(.3,2.2,.5,1)}
+#relics .fire{fill:#ffca55;opacity:0;transition:opacity .6s}
+#relics .got{color:#ffd776;scale:1.14}
+#relics .got .fire{opacity:1}
+#lit{left:50%;top:calc(var(--top,20px) + 120px);translate:-50% -6px;font-size:clamp(15px,1.4vw,18px);padding:7px 16px 8px 13px;border-radius:18px;background:#0b181cb0;white-space:nowrap}
 #lit.on{translate:-50% 0}
 #lit:before{content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border-radius:50% 50% 50% 12%;rotate:-45deg;background:#ffb54a;box-shadow:0 0 12px 2px #ffa63a}
 .tag{left:0;top:0;transition:opacity .5s;font-size:15px;line-height:1;white-space:nowrap;text-shadow:0 1px 3px #051214,0 0 12px #051214}
@@ -26,10 +31,11 @@ div{position:absolute;opacity:0;transition:opacity .45s ease,translate .6s cubic
 #mate{left:0;top:0;width:52px;height:52px;margin:-26px 0 0 -26px;transition:opacity .25s}
 #mate svg{position:absolute;inset:0;overflow:visible}
 @media(max-width:720px),(max-height:480px){#say{bottom:calc(var(--bottom,14px) + 150px);font-size:15px;padding:7px 14px 8px}#card{top:16%}}
-@media(max-height:480px){#say{bottom:calc(var(--bottom,14px) + 54px);max-width:calc(100vw - 330px)}#lit{top:calc(var(--top,8px) + 56px)}}
+@media(max-height:480px){#say{bottom:calc(var(--bottom,14px) + 54px);max-width:calc(100vw - 330px)}#relics{top:calc(var(--top,8px) + 57px)}#lit{top:calc(var(--top,8px) + 84px)}}
 #say.seam{bottom:calc(50% - 20px)}
-@media(prefers-reduced-motion:reduce){div{transition:opacity .2s}#card,#card.on,#say,#say.on,#lit,#lit.on{translate:-50% 0}}`;
+@media(prefers-reduced-motion:reduce){div{transition:opacity .2s}#relics svg,#relics .fire{transition:none}#card,#card.on,#say,#say.on,#lit,#lit.on{translate:-50% 0}}`;
 const FLOURISH = `<svg viewBox="0 0 260 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h92m68 0h92"/><path d="M112 8c5-8 12-8 18 0 6 8 13 8 18 0" stroke="#7ff0dc"/><path d="M112 8c5 8 12 8 18 0 6-8 13-8 18 0" stroke="#ffb54a"/></svg>`;
+const LANTERN = `<svg viewBox="0 0 20 26" aria-hidden="true"><path d="M7 5a3 3 0 0 1 6 0M5 7h10M4 22h12M6 7 4.5 12 6 22M14 7l1.5 5L14 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path class="fire" d="M10 9.5c2.7 3 3.3 4.7 3.3 6.3a3.3 3.3 0 0 1-6.6 0c0-1.6.6-3.3 3.3-6.3z"/></svg>`;
 const HUES = ["#ffa63a", "#46e3cd"], NAMES = meta.coop.characters.map(c => c.name.split(" ")[0]);
 
 export function createHud({ canvas, mode, swap = 0 }) {
@@ -37,12 +43,12 @@ export function createHud({ canvas, mode, swap = 0 }) {
   if (!parent || typeof parent.append !== "function" || typeof document === "undefined") return nothing;
   const host = document.createElement("div"); host.dataset.mosslight = "";
   const ui = host.attachShadow({ mode: "open" });
-  ui.innerHTML = `<style>${STYLE}</style><div id="card"><small></small><b></b>${FLOURISH}</div><div id="lit"></div>
+  ui.innerHTML = `<style>${STYLE}</style><div id="card"><small></small><b></b>${FLOURISH}</div><div id="lit"></div><div id="relics" role="img">${LANTERN.repeat(3)}</div>
 <div class="tag"><span></span></div><div class="tag"><span></span></div>
 <div id="mate"><svg viewBox="-26 -26 52 52" aria-hidden="true"><g><path d="M25 0 13-8v16z"/></g><circle r="14" fill="#0b181cd9" stroke-width="2"/><circle r="6.5"/></svg></div>
 <div id="say" role="status" aria-live="polite"></div>`;
   parent.append(host);
-  const $ = q => ui.querySelector(q), card = $("#card"), lit = $("#lit"), line = $("#say"), mate = $("#mate"), arrow = mate.querySelector("g"), rings = mate.querySelectorAll("circle"), tags = [...ui.querySelectorAll(".tag")];
+  const $ = q => ui.querySelector(q), card = $("#card"), lit = $("#lit"), line = $("#say"), mate = $("#mate"), arrow = mate.querySelector("g"), rings = mate.querySelectorAll("circle"), tags = [...ui.querySelectorAll(".tag")], relics = $("#relics"), lamps = [...relics.children];
   // The page is only touched when something changed: a steady frame writes nothing.
   const last = new Map(), fresh = (key, value) => last.get(key) !== value && Boolean(last.set(key, value));
   const set = (el, on) => { if (fresh(el, on)) el.classList.toggle("on", on); };
@@ -71,6 +77,10 @@ export function createHud({ canvas, mode, swap = 0 }) {
       if (!play) return;
       cardFor -= dt; litFor -= dt; tagsFor -= dt;
       set(card, cardFor > 0); set(lit, litFor > 0 && cardFor <= 0);
+      set(relics, cardFor <= 0);
+      let gold = 0;
+      for (let i = 0; i < lamps.length; i++) { const got = Boolean(sim.relics[i]?.got); if (got) gold++; if (fresh(lamps[i], got)) lamps[i].classList.toggle("got", got); }
+      if (fresh("gold", gold)) relics.setAttribute("aria-label", `Golden relics: ${gold} of ${lamps.length}`);
       const s = sim.story, on = Boolean(s?.text) && sim.tick < s.until;
       if (on && s.id !== story) { story = s.id; line.textContent = s.text; }
       set(line, on);

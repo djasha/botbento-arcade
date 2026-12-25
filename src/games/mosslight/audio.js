@@ -128,6 +128,10 @@ export function createAudio({ audible = () => false, canvas } = {}) {
     land: e => { puff({ long: .09, loud: .05 + e.force * .16, from: 420, to: 130, type: "lowpass" }); tone(92, { to: 48, long: .1, loud: .08 + e.force * .16, echo: 0 }); },
     ledge: () => puff({ long: .1, loud: .06, from: 700, to: 300 }),
     launch: () => { tone(120, { to: 940, slide: .42, long: .5, loud: .13, type: "triangle" }); puff({ long: .6, loud: .13, from: 300, to: 2400 }); [67, 71, 74, 79].forEach((n, i) => pluck(n, .06, .08 + i * .05)); },
+    // Off a friend's head: up the harp, and a step higher for every bounce in a row.
+    spring: e => { const s = SONGS[mood].scale, k = min(e.combo - 1, 4); [0, 2, 4, 5, 7].forEach((n, i) => pluck(s[min(8, n + (k >> 1))] + (n + (k >> 1) > 8 ? 12 : 0) + (k % 2 ? 12 : 0), .075, i * .04, (i - 2) * .12)); bell(s[7] + 12, .035, .2); tone(210, { to: 560, slide: .13, long: .16, loud: .08, type: "triangle", echo: .2 }); },
+    relic: e => { const s = SONGS[mood].scale; [0, 2, 4, 7].forEach((n, i) => { pluck(s[n], .085, i * .09); bell(s[n] + 12, .05, i * .09 + .05); }); if (e.count > 2) [4, 5, 7, 8].forEach((n, i) => bell(s[n] + 12, .05, .5 + i * .1)); },
+    ping: e => { const s = SONGS[mood].scale; voice(e.hero)(s[4], .05); voice(e.hero)(s[7], .055, .16); bell(s[7] + 12, .018, .18); },
     cast: e => { const n = e.hero ? [74, 78, 81] : [62, 66, 69]; n.forEach((k, i) => voice(e.hero)(k, .05, i * .06)); puff({ long: .5, loud: .045, from: e.hero ? 900 : 500, to: e.hero ? 2600 : 1500 }); },
     turn: () => { bell(86, .05); bell(93, .03, .06); puff({ long: .12, loud: .06, from: 600, to: 400 }); },
     light: e => { const base = e.type === "tide" ? 74 : 69, play = e.type === "tide" ? drop : pluck; [0, 4, 7, 12, 16].forEach((n, i) => play(base + n, .085, i * .07)); bell(base + 19, .05, .36); },

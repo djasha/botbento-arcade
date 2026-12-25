@@ -2,13 +2,13 @@
 // chapters.js, finds a way there over the level's waypoints and plays with the
 // same six buttons as a person. No randomness and no transcendental maths: it
 // runs inside the lockstep simulation when a friend drops out of a room.
-import { LINK, STEP_UP, TALL, overlap } from "./sim.js";
+import { BODY, LINK, STEP_UP, TALL, overlap } from "./sim.js";
 
 const { abs, sqrt, min } = Math;
 const dist = (x, z) => sqrt(x * x + z * z);
 
 export function companion() {
-  let path = [], goal = null, replan = 0, jumped = 0, best = 1e9, stall = 0, held = false, tapped = 0, stuckAt = "";
+  let path = [], goal = null, replan = 0, jumped = 0, best = 1e9, stall = 0, held = false, tapped = 0, stuckAt = "", polite = 0, lend = 0;
   const brain = { lost: false, think, buttons, get path() { return path; } };
   let s, h, mate, view;
 
@@ -86,6 +86,10 @@ export function companion() {
       },
     };
     if (!beat || s.phase !== "play") return { x: mate.x, z: mate.z, y: mate.y, near: 2.4, sing: true };
+    // Glow under a high golden relic, and it comes to stand there and lend a head.
+    const relic = human && s.relics.find(r => !r.got && r.stand !== undefined && dist(mate.x - r.x, mate.z - r.z) < (lend ? 4.5 : 2.4) && abs(mate.y - r.stand) < 5 && abs(h.y - r.stand) < 5);
+    if (!relic) lend = 0; else if (mate.casting) lend = 600; else if (lend) lend--;
+    if (lend) return { x: relic.x, z: relic.z, y: relic.stand, near: .2 };
     const w = (h.hero ? beat.lumi : beat.pip) ?? beat.plan, a = w(view);
     if (!a.solid) return a;
     const o = s.byId[a.solid];
@@ -123,7 +127,9 @@ export function companion() {
       const ahead = s.floorAt(x, z, h.y + STEP_UP, .1);
       if (!ahead || h.y - ahead.y > 1.2) hop = d > .7;
       if (to.y > h.y + STEP_UP && (blocked(h.x + ux * .9, h.z + uz * .9, h.y) || d < 1.9)) hop = true;
-      if (blocked(h.x + ux * .5, h.z + uz * .5, h.y) && to.y <= h.y + STEP_UP) { out.x += -uz * .9; out.y += -ux * .9; }
+      // Round a post on one side, and on the other if that did not help.
+      const round = stall % 120 < 60 ? .9 : -.9;
+      if (blocked(h.x + ux * .5, h.z + uz * .5, h.y) && to.y <= h.y + STEP_UP) { out.x += -uz * round; out.y += -ux * round; }
     }
     if (a.leap && h.grounded && d < 2.6) hop = true;
     const g = s.def.guardian?.ring;
@@ -132,12 +138,25 @@ export function companion() {
       if (r > .4 && r < 1.25) hop = true;
     }
     if (!h.grounded && h.flutter && h.vy < 1 && jumped > 8 && !a.leap) {
-      const drop = h.y - to.y, t = drop > 0 ? (h.vy + sqrt(h.vy * h.vy + 54 * drop)) / 27 : 0;
-      if (d > .7 && 6 * t < d - .6 || drop < .15 && to.y > h.y - .2 && d > .5) hop = true;
+      const drop = h.y - to.y, under = s.floorAt(h.x, h.z, h.y + .1, .1), t = drop > 0 ? (h.vy + sqrt(h.vy * h.vy + 54 * drop)) / 27 : 0;
+      if (under && under.y > to.y - .3) ; // above the right floor already
+      else if (d > .7 && 6 * t < d - .6 || drop < .15 && to.y > h.y - .2 && d > .5) hop = true;
+    }
+    // One at a time on a small stone.
+    if (hop && h.grounded && path.length && d < 4 && dist(mate.x - to.x, mate.z - to.z) < 1.1 && abs(mate.y - to.y) < 1.5 && polite++ < 12) { hop = false; out.x = out.y = 0; }
+    else if (h.grounded && !hop) polite = 0;
+    // Come down beside a friend, not on their head, unless there is no floor there.
+    const ax = h.x - mate.x, az = h.z - mate.z, off = dist(ax, az);
+    if (!h.grounded && !a.leap && mate.grounded && h.y > mate.y + .3 && off < BODY + .25) {
+      const side = ax * dz - az * dx < 0 ? -1 : 1, ux = dz / (d || 1) * side, uz = -dx / (d || 1) * side;
+      const over = s.floorAt(mate.x + ux * BODY, mate.z + uz * BODY, h.y, 0);
+      if (over && over.y > mate.y - .5) { out.x = ux; out.y = -uz; }
     }
     jumped = h.grounded ? 0 : jumped + 1;
     // A press needs a release first, the same as a thumb.
-    out.pressed = hop && !held; out.action = hop || !h.grounded && h.gliding && h.vy < 0; held = hop;
+    out.pressed = hop && !held; held = hop;
+    // One spring off a friend's head is fun. Let go before the next, to slide off.
+    out.action = hop || !h.grounded && h.gliding && h.vy < 0 && !(h.springs && dist(mate.x - h.x, mate.z - h.z) < BODY);
 
     if (a.tap) { tapped = tapped > 0 ? tapped - 1 : 26; out.alt = tapped > 20; }
     else {

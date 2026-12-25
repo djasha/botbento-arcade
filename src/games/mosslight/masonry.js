@@ -75,6 +75,11 @@ export class Batch {
     q(0, 3, 2, 1);
     sides.forEach(([i, j], s) => { if (o.face != null && o.face !== s) return; const m = 4 + s * 4; q(i, j, m + 2, m); q(m, m + 2, m + 3, m + 1); });
     if (o.face != null) return;
+    if (o.under) { // seen from below too: most blocks rest on something and skip this
+      const m = c.pos.length / 3;
+      for (const [px, pz, a, e] of corner) put(px - (a * b) * .25, -h, pz - (e * b) * .25, a * .12, -1, e * .12, o.under);
+      c.idx.push(m, m + 1, m + 2, m, m + 2, m + 3);
+    }
     for (let s = 0; s < 4; s++) { // close the four corner slits
       const m = 4 + s * 4, n = 4 + (s + 1) % 4 * 4, top = sides[s][1];
       c.idx.push(base + top, base + n, base + m + 2); q(m + 2, n, n + 1, m + 3);
