@@ -1,0 +1,26 @@
+{
+  "chunks": [
+    {
+      "file": "WebGL.data.part00",
+      "bytes": 16777216,
+      "sha256": "2407405b7957353874adcc051fec0060808c229aa826edd74a4b4cbeaa43e3da"
+    },
+    {
+      "file": "WebGL.data.part01",
+      "bytes": 16777216,
+      "sha256": "78cf77c8e159315afd3bf828ffa241a93b2c861fadca1fb7722c809b7cfa4ce9"
+    },
+    {
+      "file": "WebGL.data.part02",
+      "bytes": 16777216,
+      "sha256": "133752d8337caccc2db647e2fbd2bf2c165d052b8857407f3103d46c32b80d5f"
+    },
+    {
+      "file": "WebGL.data.part03",
+      "bytes": 14197264,
+      "sha256": "37dd6a4660c8e868b6121b5a4e8eae399499983f2cc4d773f4ec98bfc508bf2c"
+    }
+  ],
+  "totalBytes": 64528912,
+  "dataSha256": "2c2b4bd2e2e0ece6482c1dc79059837771c2fc09deb965ddda72f21429a961a0"
+}

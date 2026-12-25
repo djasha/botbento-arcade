@@ -12,4 +12,3 @@ test-results/
 .studio-dist/
 *.local
 __pycache__/
-public/fursan-play/

@@ -214,9 +214,14 @@
     },
     "skyloom": {
       "id": "skyloom",
-      "updatedAt": "2026-12-14",
-      "latestSha": "82dd839",
+      "updatedAt": "2026-12-25",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "82dd839",
           "date": "2026-12-14",
@@ -231,9 +236,14 @@
     },
     "afterglow": {
       "id": "afterglow",
-      "updatedAt": "2026-12-14",
-      "latestSha": "82dd839",
+      "updatedAt": "2026-12-25",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "82dd839",
           "date": "2026-12-14",
@@ -319,9 +329,14 @@
     },
     "starvault": {
       "id": "starvault",
-      "updatedAt": "2026-12-14",
-      "latestSha": "b8cefa2",
+      "updatedAt": "2026-12-25",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "b8cefa2",
           "date": "2026-12-14",
@@ -348,9 +363,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-24",
-      "latestSha": "9efd4d6",
+      "updatedAt": "2026-12-25",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "9efd4d6",
           "date": "2026-12-24",
@@ -375,11 +395,6 @@
           "sha": "103f191",
           "date": "2026-12-20",
           "summary": "Upgrade Ironveil Duel fighters and arenas to Mortal Kombat style"
-        },
-        {
-          "sha": "f1d8ed0",
-          "date": "2026-12-20",
-          "summary": "Add arcade Fight HUD, live 3D fighter/stage select, and online lobby picks to Ironveil Duel"
         }
       ]
     },
@@ -452,45 +467,50 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-25",
-      "latestSha": "ce3f92c",
+      "latestSha": "bec1ac3",
       "commits": [
+        {
+          "sha": "bec1ac3",
+          "date": "2026-12-25",
+          "summary": "Sync the Block Zero break countdown and keep awards off the results"
+        },
+        {
+          "sha": "2891d5b",
+          "date": "2026-12-25",
+          "summary": "Wave 31A: audit RTX 5050 frame times and settle cached shadow draws"
+        },
+        {
+          "sha": "a77a588",
+          "date": "2026-12-25",
+          "summary": "Add Block Zero rim light, crevice shade, hot lamps and surface detail"
+        },
+        {
+          "sha": "8e4047b",
+          "date": "2026-12-25",
+          "summary": "Block Zero wave 30A: animate shoreline light, reflections and atmospheric scattering"
+        },
+        {
+          "sha": "247bff8",
+          "date": "2026-12-25",
+          "summary": "Weave and backlight every Block Zero flag, and finish the dressed fixtures"
+        },
         {
           "sha": "ce3f92c",
           "date": "2026-12-25",
           "summary": "Block Zero Wave 29B: mic badge, speaker pills, quick callouts, radio cards and grouped shortcuts"
-        },
-        {
-          "sha": "96d1ce7",
-          "date": "2026-12-25",
-          "summary": "Block Zero Wave 29A: next-match blueprint card, room-synced countdown and rotation UX"
-        },
-        {
-          "sha": "55063d0",
-          "date": "2026-12-25",
-          "summary": "Wave 28B: connection telemetry pill, reconnect banner, rejoin and squad line status"
-        },
-        {
-          "sha": "7b6201e",
-          "date": "2026-12-25",
-          "summary": "Block Zero Wave 28C: smooth remote motion and reconnects, spread opening bot routes"
-        },
-        {
-          "sha": "f3eca7c",
-          "date": "2026-12-25",
-          "summary": "Wave 28A: Smart server sorting, join by code, one-click spectate & cancellable connecting"
-        },
-        {
-          "sha": "372e2a5",
-          "date": "2026-12-25",
-          "summary": "Restore classic D-pad Bento Arcade logo, polish scoreboard buttons & add Wave 27 release notes"
         }
       ]
     },
     "bentokitchen": {
       "id": "bentokitchen",
       "updatedAt": "2026-12-25",
-      "latestSha": "a410d51",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "a410d51",
           "date": "2026-12-25",
@@ -515,19 +535,19 @@
           "sha": "646299a",
           "date": "2026-12-25",
           "summary": "Reduce Bento Kitchen geometry and HUD work, polish the harbor and profile Tier 3"
-        },
-        {
-          "sha": "6e9ad3b",
-          "date": "2026-12-25",
-          "summary": "Fit both chefs’ controller badges inside the shared co-op rail"
         }
       ]
     },
     "turbokart": {
       "id": "turbokart",
       "updatedAt": "2026-12-25",
-      "latestSha": "a410d51",
+      "latestSha": "b66af14",
       "commits": [
+        {
+          "sha": "b66af14",
+          "date": "2026-12-25",
+          "summary": "Give six arcade worlds distinct materials, lighting and quality fallbacks"
+        },
         {
           "sha": "a410d51",
           "date": "2026-12-25",
@@ -552,19 +572,19 @@
           "sha": "b0992d2",
           "date": "2026-12-25",
           "summary": "Polish Turbo Bento Kart track lighting, racing slicks and boost effects; batch split-screen rendering"
-        },
-        {
-          "sha": "772fbc3",
-          "date": "2026-12-25",
-          "summary": "Keep the pier surface on every course for wooden ramps"
         }
       ]
     },
     "pawsfury": {
       "id": "pawsfury",
       "updatedAt": "2026-12-25",
-      "latestSha": "a410d51",
+      "latestSha": "c9ecb92",
       "commits": [
+        {
+          "sha": "c9ecb92",
+          "date": "2026-12-25",
+          "summary": "Finish the arcade visual overhaul with four distinct worlds and quality fallbacks"
+        },
         {
           "sha": "a410d51",
           "date": "2026-12-25",
@@ -589,19 +609,19 @@
           "sha": "99d10ca",
           "date": "2026-12-25",
           "summary": "Integrate Kitchen Rush, Turbo Bento Kart and Paws & Fury with local and online co-op, replays and high-refresh rendering"
-        },
-        {
-          "sha": "5c7aa18",
-          "date": "2026-12-24",
-          "summary": "Build Paws & Fury co-op gauntlet and three-stock arena brawler"
         }
       ]
     },
     "mosslight": {
       "id": "mosslight",
       "updatedAt": "2026-12-25",
-      "latestSha": "a410d51",
+      "latestSha": "c9ecb92",
       "commits": [
+        {
+          "sha": "c9ecb92",
+          "date": "2026-12-25",
+          "summary": "Finish the arcade visual overhaul with four distinct worlds and quality fallbacks"
+        },
         {
           "sha": "a410d51",
           "date": "2026-12-25",
@@ -626,19 +646,19 @@
           "sha": "8be1ad0",
           "date": "2026-12-25",
           "summary": "Batch Mosslight scenery and interpolate co-op animation at display rate"
-        },
-        {
-          "sha": "069c179",
-          "date": "2026-12-25",
-          "summary": "Add Mosslight: Two Lanterns, a three-chapter co-op adventure"
         }
       ]
     },
     "starlight": {
       "id": "starlight",
       "updatedAt": "2026-12-25",
-      "latestSha": "a410d51",
+      "latestSha": "c9ecb92",
       "commits": [
+        {
+          "sha": "c9ecb92",
+          "date": "2026-12-25",
+          "summary": "Finish the arcade visual overhaul with four distinct worlds and quality fallbacks"
+        },
         {
           "sha": "a410d51",
           "date": "2026-12-25",
@@ -663,11 +683,6 @@
           "sha": "0766fb0",
           "date": "2026-12-25",
           "summary": "Refresh Starlight HUD clearance on phase changes and resume"
-        },
-        {
-          "sha": "134f40e",
-          "date": "2026-12-25",
-          "summary": "Clear the recipe and hype meters during Starlight announcements on narrow screens"
         }
       ]
     },
@@ -686,8 +701,13 @@
     "lantern": {
       "id": "lantern",
       "updatedAt": "2026-12-25",
-      "latestSha": "5bb360c",
+      "latestSha": "c9ecb92",
       "commits": [
+        {
+          "sha": "c9ecb92",
+          "date": "2026-12-25",
+          "summary": "Finish the arcade visual overhaul with four distinct worlds and quality fallbacks"
+        },
         {
           "sha": "5bb360c",
           "date": "2026-12-25",
@@ -712,11 +732,6 @@
           "sha": "6a569b2",
           "date": "2026-12-24",
           "summary": "Play and browse the whole Arcade with a controller"
-        },
-        {
-          "sha": "6ec3baf",
-          "date": "2026-12-24",
-          "summary": "Polish the Arcade: Back, lighter covers, moved friends and a real not-found page (#5)"
         }
       ]
     }
