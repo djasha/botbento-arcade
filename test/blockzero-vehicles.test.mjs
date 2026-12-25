@@ -23,10 +23,10 @@ const advance=(m,n,cmd={})=>repeat(n,()=>m.step({0:{...idle,...cmd}}));
 for (const id of ["neorebirth","coastalmeridian","canyonoutpost","froststation","citadelruins"]) {
   test(id+" has clear ground, spawn separation and unobstructed flight decks",()=>{
     const world=mapWorld(id), {collision:c,manifest}=world,m=createMatch({world,size:1});
-    assert.equal(m.vehicles.length,id==="neorebirth"?4:3);
+    assert.equal(m.vehicles.length,{neorebirth:5,coastalmeridian:4}[id]??3);
     for (const v of m.vehicles) {
-      const {x,y,z,r,height,air}=v;
-      assert.equal(v.hp,air?420:500);
+      const {x,y,z,r,height,air,style}=v;
+      assert.equal(v.hp,air?420:style==="bike"?320:500);
       assert.equal(c.ground(x,y,z),y);
       assert.equal(c.blocked(x,y,z,r,height,.01),false);
       for (const [a,b,d] of Object.values(manifest.spawns).flat())
@@ -180,7 +180,7 @@ test("both binary lanes carry one-shot requests and a bounded 18-byte fleet trai
   assert.equal(live.events[0].type,"test");
   const packet={type:wire.MSG_S2C_SNAPSHOT,combatants:[],vehicles:m.vehicles,ring:{x:2,z:3,radius:72}};
   const bytes=wire.encodePacket(packet),decoded=wire.decodePacket(bytes);
-  assert.equal(bytes.byteLength,wire.HEADER_BYTES+12+4*18);
+  assert.equal(bytes.byteLength,wire.HEADER_BYTES+12+5*18);
   assert.deepEqual(decoded.vehicles,live.vehicles);
   assert.equal(decoded.ring.radius,72);
   assert.deepEqual(decoded.vehicles[0].seats,[0,null,null,null]);

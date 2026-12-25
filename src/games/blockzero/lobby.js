@@ -357,7 +357,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const change=state.mode==="resurgence" && !m.resurgence;
     return `<div class="intel-head"><div><h2>${esc(map.name)}</h2><small>${m.theme}</small></div>${photo(map)||postcard(map.id)}</div>
       <div class="intel-stats">${chips([m.sizeTier,dimensions(m),(change?playerCap(map.id,"tdm"):m.maxPlayers)+"P max"])}</div>
-      <div class="traits">${chips([m.vehicles&&"Cars + Heli",m.resurgence&&"Resurgence",m.night&&"Night",m.vertical&&"Vertical"])}</div>
+      <div class="traits">${chips([m.vehicles&&(m.bike?"Cars + Bike + Heli":"Cars + Heli"),m.resurgence&&"Resurgence",m.night&&"Night",m.vertical&&"Vertical"])}</div>
       <p>${change?"Switches to Team Deathmatch":m.note}</p>`;
   }
   function arenaGrid() {
