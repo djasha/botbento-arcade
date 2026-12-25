@@ -443,6 +443,30 @@ test("party waits for a playable map and all friends before joining the FPS room
   assert.deepEqual(order,["testsite","warm"],"leaving while waiting never falls back to a public match");
   game.dispose();
 });
+for(const map of ["testsite","depot"])test(`a party prepares each map once and draws the live ${map} match before control`,async t=>{
+  const {createMatch}=await import("../src/games/blockzero/sim.js");
+  const web=page(t),root=web.document.createElement("div"),world=mapWorld(),data=person();
+  web.root.append(root);
+  replace(t,{requestAnimationFrame:f=>setTimeout(()=>f(0),1),fetch:async()=>new Response(null,{status:404})});
+  web.document.defaultView=Object.assign(web.window,web.document.defaultView);
+  replace(t,{innerWidth:390,innerHeight:810});
+  let warmups=0,attached,live,drawn;
+  const theatre={lobby:true,post:null,world,configure(){},showHero:async()=>false,
+    warm:async()=>{warmups++},attach(match){attached=match},render(){}};
+  const game=createLive({root,canvas:new EventTarget(),stage:{resize(){},draw(){drawn=attached}},
+    profile:{data,change(){},dispose(){}},sound:null,theatre:()=>theatre,account:null,
+    useMap:async id=>{theatre.world=mapWorld(id)},netplay:async()=>{
+      live=createMatch({world:mapWorld(map),mode:"tdm",seed:2,difficulty:"standard",player:{name:data.name,loadout:data.loadout}});
+      return {match:live,id:0,close(){}};
+    }});
+  try{
+    game.open("home");
+    await game.connect({mode:"tdm",map:"testsite",waitForParty:async()=>({room:"friends"})});
+    assert.equal(warmups,map==="testsite"?1:2);
+    assert.ok(live && attached===live && drawn===live);
+    assert.equal(game.state,"match");
+  }finally{game.dispose()}
+});
 test("a match that cannot start says so once, and the next start begins clean",async t=>{
   t.mock.method(console,"warn",()=>{}); const web=page(t), data=person(), root=web.document.createElement("div"); web.root.append(root);
   replace(t,{requestAnimationFrame:f=>setTimeout(()=>f(0),1),fetch:async()=>new Response(null,{status:404})});
