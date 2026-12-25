@@ -24,6 +24,17 @@ export function createBrain(p, match, world, skill, rng) {
   const b = { path: [], at: 0, target: null, mark: null, react: 0, clock: p.id % LOOK, errX: 0, errY: 0, side: 1, sideFor: 0, rounds: 0, rest: 0, stuck: 0, hold: 0, wantHead: false, calm: 0, tossed: 8, oldX: 0, oldZ: 0, duck: 0, hop: 0, seen: 0, focus: false, aside: 0, asideX: 0, asideZ: 0, crowdX: 0, crowdZ: 0, goal: null, flee: 0, nerve: true, shots: 0, narrow: 0, hunt: false, sweep: null };
   const eye = h => h - 0.17;
   const sees = e => !match.obscured?.(p,e) && (col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height * 0.7, e.z) || col.clear(p.x, p.y + eye(p.height), p.z, e.x, e.y + e.height - 0.14, e.z));
+  // Choose every opening destination in roster order so squad spacing and
+  // seeded choices stay intact. Spread only the expensive walking searches
+  // over at most 200 ms. Threats, seats and the storm are live from tick one.
+  const slots = Math.max(1, Math.min(24, Math.ceil(match.list.length / 2), Math.ceil(nav.nodes.length * match.list.length / 160000)));
+  const firstRoute = 1 + p.id % slots;
+  let opening = null;
+  function route(from, bias, watch) {
+    b.path = nav.path(from, b.goal, bias, match.fleet);
+    b.at = b.path.length > 1 ? 1 : 0;
+    b.hold = manifest.maxHold == null ? watch : b.path.length > 1 ? Math.min(watch, manifest.maxHold) : 0;
+  }
   function choose() {
     // Teammates spread out: a place that somebody already heads for is worth less.
     const taken = match.list.filter(q => q !== p && q.alive && q.team === p.team && q.brain?.goal).map(q => q.brain.goal), crowd = n => { let v = 0; for (const t of taken) { const d = Math.hypot(n.x - t.x, n.z - t.z); if (d < 7) v += 7 - d; } return v; };
@@ -47,10 +58,12 @@ export function createBrain(p, match, world, skill, rng) {
       else if (role === "flanker") to = pick(n => Math.abs(n.z) * 0.4 + bias(n));
       else to = pick(n => 8 - Math.hypot(n.x, n.z) * 0.2 + bias(n) * 1.4);
     }
-    b.path = nav.path(from, to, 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1),match.fleet); b.at = b.path.length > 1 ? 1 : 0; b.goal = to;
+    const bias = 0.5 + (lane * 0.6 + rng() * 0.4 - 0.5) * (match.rules.id === "hardpoint" ? 0.5 : 1);
+    b.goal = to;
     b.push = match.rules.id === "hardpoint" && Math.hypot(to.x - manifest.hardpoints[b.zone].p[0], to.z - manifest.hardpoints[b.zone].p[2]) < manifest.hardpoints[b.zone].r;
     const watch = role === "sniper" ? 3 + rng() * 5 : role === "anchor" ? 2 + rng() * 3 : rng() * 0.7;
-    b.hold = manifest.maxHold == null ? watch : b.path.length > 1 ? Math.min(watch, manifest.maxHold) : 0;
+    if (match.tick === 1 && firstRoute > 1) opening = { bias, watch };
+    else route(from, bias, watch);
   }
   /** The nearest spot that the enemy cannot see, with a short way to it. */
   function shelter(foe) {
@@ -129,6 +142,13 @@ export function createBrain(p, match, world, skill, rng) {
     cmd.buttons = 0; cmd.moveX = cmd.moveZ = 0; cmd.slot = p.gun; cmd.streak = -1; cmd.yaw = p.yaw; cmd.pitch = p.pitch;
     b.tossed += dt; b.sideFor -= dt; b.duck -= dt; b.seen += dt; b.flee -= dt; if (b.seen > 7) { b.focus = false; b.mark = null; }
     if (++b.clock % (match.br && !b.target ? 18 : LOOK) === 0) look();
+    if (opening) {
+      if (p.ride || b.target || b.mark) opening = null;
+      else if (match.tick >= firstRoute) {
+        route(nav.near(p.x,p.y,p.z), opening.bias, opening.watch);
+        opening = null;
+      }
+    }
     let walk = null;
     if (match.fleet?.list.length) {
       // The zone can move while somebody is still on the way there.
@@ -188,7 +208,7 @@ export function createBrain(p, match, world, skill, rng) {
       else if (b.flee > 0 && !n) {
         // Behind cover: heal and reload, watching where the enemy was.
         if (b.mark) turn(Math.atan2(p.x - b.mark.x, p.z - b.mark.z), 0, dt, skill.turn * 0.7); if (p.hp > 80 && !p.reloading && g.mag > stats.mag * 0.5) b.flee = 0; else if (p.hurt > 1) cmd.buttons |= CROUCH;
-      } else if (!n) { if (b.hold > 0 && b.path.length) { b.hold -= dt; if (rng() < dt * 0.8) b.sweep = outlook(); } else { choose(); n = follow(); } }
+      } else if (!n && !opening) { if (b.hold > 0 && b.path.length) { b.hold -= dt; if (rng() < dt * 0.8) b.sweep = outlook(); } else { choose(); n = follow(); } }
       if (n) {
         wx = n.x - p.x; wz = n.z - p.z; moving = true; const l = Math.hypot(wx, wz) || 1; wx /= l; wz /= l;
         const ahead = b.path[Math.min(b.path.length - 1, b.at + 2)] ?? n, m = b.focus && b.mark && Math.hypot(b.mark.x - p.x, b.mark.z - p.z) < 16, ax = (m ? b.mark.x : ahead.x) - p.x, az = (m ? b.mark.z : ahead.z) - p.z;
@@ -240,7 +260,7 @@ export function createBrain(p, match, world, skill, rng) {
     return cmd;
   }
   return Object.assign(b, { think, role, choose,
-    reset() { b.path = []; b.at = 0; b.target = b.mark = b.goal = b.trip = null; b.focus = b.hunt = false; b.flee = 0; b.shots = p.shots; b.hold = 0; b.stuck = 0; b.duck = 0; b.aside = 0; b.throwYaw = null; },
+    reset() { opening = null; b.path = []; b.at = 0; b.target = b.mark = b.goal = b.trip = null; b.focus = b.hunt = false; b.flee = 0; b.shots = p.shots; b.hold = 0; b.stuck = 0; b.duck = 0; b.aside = 0; b.throwYaw = null; },
     nudge(from) { const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz) || 1; b.aside = 0.35; b.asideX = -dz / l * b.side; b.asideZ = dx / l * b.side; },
     alarm(from) { if (!b.target) { b.mark = { x: from.x, y: from.y, z: from.z }; b.focus = true; b.seen = 0; b.hunt = false; if (b.flee <= 0) b.path = []; b.clock = LOOK - 1; } },
     hear(from) { if (!b.target && !b.mark && rng() < 0.3) { b.mark = { x: from.x + (rng() - 0.5) * 4, y: from.y, z: from.z + (rng() - 0.5) * 4 }; b.seen = 0; b.hunt = false; if (rng() < 0.5 && b.flee <= 0) b.path = []; } } });

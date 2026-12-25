@@ -2,16 +2,46 @@
 // stairs included, plus one-way drops from balconies. Deterministic and quick
 // enough to build at load, so a new map only has to ship its colliders.
 const GAP = 1.2, RADIUS = 0.36, TALL = 1.8;
+const LEVELS = [];
+for (let y = 0; y < 9; y += .45) LEVELS.push(y);
+
+// A cell on a continuous flat floor needs no walking or vault probes if
+// even its longest candidate link (two grid steps) misses every other
+// collider. Expand yawed footprints conservatively, including the walker.
+function openFloor(list, x0, z0, x1, z1, w, d) {
+  const floor = list?.find(([x,y,z,hx,hy,hz,yaw,kind]) => !yaw && !kind && y+hy===0 &&
+    x-hx<=x0 && x+hx>=x1 && z-hz<=z0 && z+hz>=z1);
+  if (!floor || d >= 510) return null;
+  const clear = new Uint8Array((w+1)*(d+1)).fill(1);
+  for (const box of list) {
+    if (box === floor) continue;
+    const [x,,z,hx,,hz,yaw] = box, c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+    const pad = 2*GAP + RADIUS + .01, dx = hx*c + hz*s + pad, dz = hx*s + hz*c + pad;
+    const left = Math.max(0,Math.ceil((x-dx-x0-.4)/GAP)), right = Math.min(w,Math.floor((x+dx-x0-.4)/GAP));
+    const low = Math.max(0,Math.ceil((z-dz-z0-.4)/GAP)), high = Math.min(d,Math.floor((z+dz-z0-.4)/GAP));
+    if (low<=high) for (let i=left;i<=right;i++) clear.fill(0,i*(d+1)+low,i*(d+1)+high+1);
+  }
+  return clear;
+}
 
 export function buildNav(manifest, col) {
   const [[x0, , z0], [x1, , z1]] = manifest.bounds, nodes = [], grid = new Map();
   const w = Math.floor((x1 - x0 - 0.8) / GAP), d = Math.floor((z1 - z0 - 0.8) / GAP), key = (i, j) => i * 512 + j;
+  const clear = openFloor(col.list,x0,z0,x1,z1,w,d);
   for (let i = 0; i <= w; i++) for (let j = 0; j <= d; j++) {
     const x = x0 + 0.4 + i * GAP, z = z0 + 0.4 + j * GAP, list = [];
-    for (let y = 0; y < 9; y += 0.45) {
-      const g = col.ground(x, y, z, 0.2, 0.46);
-      if (g < -0.1 || list.some(n => Math.abs(n.y - g) < 0.3) || col.blocked(x, g, z, RADIUS, TALL)) continue;
-      if (col.ceiling(x, g + 0.5, z, 0.2) < g + TALL) continue;
+    // Ground is monotone with query height. Stop at the highest surface
+    // the original sweep could find and test each distinct surface once.
+    const flat = clear?.[i*(d+1)+j], top = flat ? 0 : col.ground(x,LEVELS.at(-1),z,.2,.46);
+    let previous = -Infinity;
+    for (let k = 0; k < LEVELS.length && previous < top; k++) {
+      const g = top <= LEVELS[k]+.46 ? top : col.ground(x, LEVELS[k], z, 0.2, 0.46);
+      if (g === previous) continue;
+      previous = g;
+      if (!flat) {
+        if (g < -0.1 || list.some(n => Math.abs(n.y - g) < 0.3) || col.blocked(x, g, z, RADIUS, TALL)) continue;
+        if (col.ceiling(x, g + 0.5, z, 0.2) < g + TALL) continue;
+      }
       const n = { i: nodes.length, x, y: g, z, to: [], cost: [], hop: null, cover: 0, sight: 0, reach: 0 };
       nodes.push(n); list.push(n);
     }
@@ -30,12 +60,14 @@ export function buildNav(manifest, col) {
   const minDrop = manifest.minDrop ?? 1.6;
   const link = (a, b, c) => { a.to.push(b.i); a.cost.push(c); };
   for (let i = 0; i <= w; i++) for (let j = 0; j <= d; j++) for (const a of grid.get(key(i, j))) {
+    const flat = clear?.[i*(d+1)+j];
     for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
       if (Math.abs(a.y - b.y) > 1.4) continue;
       const c = Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.y - b.y);
-      if (walk(a, b)) link(a, b, c);
-      if (walk(b, a)) link(b, a, c);
+      if (flat || walk(a, b)) link(a, b, c);
+      if (flat || walk(b, a)) link(b, a, c);
     }
+    if (flat) continue;
     // Places to climb onto or vault over, taken only when walking is much longer.
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) for (const b of grid.get(key(i + di, j + dj)) ?? []) {
       if (a.to.includes(b.i) || b.y < a.y - 0.6 || b.y > a.y + 2.15) continue;
@@ -87,10 +119,13 @@ export function buildNav(manifest, col) {
   for (const n of live) for (let k = 0; k < 8; k++) {
     const a = k * Math.PI / 4, dx = Math.cos(a), dz = Math.sin(a), low = col.raycast(n.x, n.y + 0.7, n.z, dx, 0, dz, 1.3);
     if (low) n.cover++;
+    if (n.sight === 60) continue;
     const far = col.raycast(n.x, n.y + 1.55, n.z, dx, n.y > 2 ? -0.09 : 0, dz, 60), t = far ? far.t : 60;
     if (t > n.sight) n.sight = t;
   }
   const count = nodes.length, g = new Float64Array(count), from = new Int32Array(count), seen = new Uint32Array(count), done = new Uint32Array(count);
+  const penalty = new Uint8Array(count);
+  const gridOnly = !manifest.waypoints?.length;
   let run = 0; const heapN = [], heapF = [];
   const push = (n, f) => { let i = heapN.length; heapN.push(n); heapF.push(f); while (i) { const p = i - 1 >> 1; if (heapF[p] <= f) break; heapN[i] = heapN[p]; heapF[i] = heapF[p]; i = p; } heapN[i] = n; heapF[i] = f; };
   const pop = () => {
@@ -102,7 +137,18 @@ export function buildNav(manifest, col) {
   function path(a, b, lane = 0.5, fleet) {
     if (!a || !b) return [];
     run++; heapN.length = heapF.length = 0;
-    const h = n => Math.hypot(n.x - b.x, n.z - b.z), side = (lane - 0.5) * (z1 - z0) * 0.8;
+    const side = (lane - 0.5) * (z1 - z0) * 0.8;
+    // A route pays for its distance from the preferred lane. Even on an
+    // empty map that distance can shrink by at most one metre per metre
+    // travelled. Integrate the two end ramps, subtracting their overlap.
+    // Discount the longest step since each link pays at its destination.
+    const offset = n => Math.max(0, Math.abs(n.z - side) - 2*GAP), end = offset(b);
+    const h = n => {
+      const x = Math.abs(n.x-b.x), z = Math.abs(n.z-b.z);
+      const distance = gridOnly ? Math.max(x,z) + (Math.SQRT2-1)*Math.min(x,z) : Math.hypot(x,z);
+      const start = offset(n), overlap = Math.max(0, (start + end - distance) * .5);
+      return distance + .012 * (.5 * (start*start + end*end) - overlap*overlap);
+    };
     g[a.i] = 0; seen[a.i] = run; from[a.i] = -1; push(a.i, h(a));
     while (heapN.length) {
       const i = pop(); if (done[i] === run) continue; done[i] = run;
@@ -110,7 +156,9 @@ export function buildNav(manifest, col) {
       const n = nodes[i];
       for (let k = 0; k < n.to.length; k++) {
         const t = n.to[k], m = nodes[t]; if (done[t] === run) continue;
-        const c = g[i] + n.cost[k] * (1 + Math.abs(m.z - side) * 0.012) + (m.cover > 5 ? 0.6 : 0) + (fleet?.occupied(m.x,m.y,m.z,null,.7)?15:0);
+        // All incoming edges see the same vehicles during this search.
+        if (seen[t] !== run) penalty[t] = fleet?.occupied(m.x,m.y,m.z,null,.7) ? 15 : 0;
+        const c = g[i] + n.cost[k] * (1 + Math.abs(m.z - side) * 0.012) + (m.cover > 5 ? 0.6 : 0) + penalty[t];
         if (seen[t] !== run || c < g[t]) { seen[t] = run; g[t] = c; from[t] = i; push(t, c + h(m)); }
       }
     }

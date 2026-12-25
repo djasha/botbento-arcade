@@ -29,7 +29,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     createDirectorySession({url,access,map,mode,room,rules,profile,world,WebSocketImpl,now,
       team:0,playerName:profile.name,voiceMode:rules?.squadSize===1?"all":"team",hash:""}));
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
-  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, resumeLife = -1, returning = false, lastTick = -1, repairs = 0;
+  let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, returning = false, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
   const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
   const session = {
@@ -48,10 +48,12 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     const again = match !== null;
     // Back in the same round: keep the match, its people and the screen as they are.
     if (again && w.playerId === id && w.mapId === world.id && w.mode === mode && !match.finished && w.serverTick >= lastTick) {
-      frames = []; later = []; outgoing = []; seq = acked = 0; best = -Infinity; resumeLife = life; life = -1; returning = true; for (const r of ring) r.seq = -1;
+      // Resume resets the command sequence, but inputs between welcome
+      // and the first authoritative state still belong to the current life.
+      frames = []; later = []; outgoing = []; seq = acked = 0; best = -Infinity; returning = true; for (const r of ring) r.seq = -1;
       match.frags.length = match.strikes.length = 0; me.team = teamOf(w.team); return;
     }
-    id = w.playerId; round++; resumeLife = -1; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
+    id = w.playerId; round++; returning = false; ghosts.clear(); info.clear(); frames = []; later = []; queue = []; outgoing = []; seq = acked = 0; life = -1; best = -Infinity; lastTick = -1; for (const r of ring) r.seq = -1;
     if (w.mapId!==world.id) world=mapWorld(w.mapId);
     session.map=w.mapId; session.mode=mode=w.mode;
     match = createMatch({ world, mode, online: true, passive: true, size: 1, first: id, seed: 1, player: { name: profile.name, loadout: cleanLoadout(profile.loadout) } }); me = match.list[0];
@@ -68,7 +70,9 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     if (Math.abs(match.tick - f.tick) > 40) { match.tick = f.tick; match.time = f.tick * TICK; }
     match.score[0] = f.score[0]; match.score[1] = f.score[1]; match.zone = f.zone; match.owner = f.owner; match.zoneLeft = f.zoneLeft; match.contested = f.contested; match.left = f.left;
     for (const e of f.events) if (e.type === "who") who(e);
+    const previousRide = me.ride;
     match.fleet.sync(f.vehicles);
+    if (me.ride || previousRide !== me.ride) me.fix.x = me.fix.y = me.fix.z = 0;
     for (const e of [...f.fires, ...f.events]) if (e.type !== "who") arrive(e, f.tick);
     if (f.hp < me.hp && me.alive) me.hurt = 0; me.hp = f.hp; own(f);
   }
@@ -99,14 +103,34 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     const g = match.combatant(e.id, { name: e.name, team: match.rules.teams ? e.team : e.id, bot: e.bot, loadout: e.loadout }); Object.assign(g, { remote: true, brain: null, life: -1, fallen: -1 }); ghosts.set(e.id, g); return g;
   }
 
+  // Blend small on-foot corrections in view space only. A moving seat
+  // already follows the interpolated hull and must never inherit that offset.
+  function correctEye(x, y, z, limit = 2.5) {
+    const { fix } = me;
+    fix.x = x - me.x; fix.y = y - me.y; fix.z = z - me.z;
+    if (me.ride || Math.hypot(fix.x, fix.y, fix.z) > limit) fix.x = fix.y = fix.z = 0;
+  }
+
   /** The server's word on the own operator. */
   function own(f) {
     // The first frame after a drop says whether the operator fell in the meantime.
-    if (returning) { returning = false; if (!f.state && !f.hp && me.alive) down(me, { id: null }); }
-    if (!f.state) return;
-    if (f.life !== life) {
-      const same = me.alive && f.life === resumeLife; life = f.life; resumeLife = -1;
-      if (same) { readState(me, f.state); me.fix.x = me.fix.y = me.fix.z = 0; acked = f.ack; return; }
+    if (!f.state) {
+      if (returning && !f.hp && me.alive) down(me, { id: null });
+      return;
+    }
+    if (returning || f.life !== life) {
+      const same = me.alive && f.life === life;
+      life = f.life; returning = false;
+      if (same) {
+        const { yaw, pitch } = me, x = me.x + me.fix.x, y = me.y + me.fix.y, z = me.z + me.fix.z;
+        readState(me, f.state); acked = f.ack;
+        // Keep the player's aim through a bot handover and the position
+        // just set by fleet.sync when resuming in a moving vehicle.
+        me.yaw = yaw; me.pitch = pitch;
+        if (me.ride) { me.x = x; me.y = y; me.z = z; }
+        correctEye(x, y, z, 6);
+        return;
+      }
       readState(me, f.state); Object.assign(me, { alive: true, hp: f.hp, shield: 2, hurt: 99, respawn: 0, killer: null, react: 0 }); me.fix.x = me.fix.y = me.fix.z = 0; for (const r of ring) r.seq = -1; outgoing = []; acked = f.ack; push({ type: "spawn", id });
       if (done) { clearTimeout(timer); done(session); done = null; } return;
     }
@@ -115,8 +139,7 @@ export function createNetSession({ wire, url, access, comms, map = "testsite", m
     readState(me, f.state); r.state.set(f.state);
     for (let n = f.ack + 1; n <= seq; n++) { const c = ring[n % RING]; if (c.seq !== n) continue; match.act(me, c.cmd); writeState(me, c.state); }
     original(); match.frags.length = Math.min(match.frags.length, frags); match.strikes.length = Math.min(match.strikes.length, strikes); me.score = score;
-    // The eye keeps its place and glides to the corrected one.
-    Object.assign(me.fix, { x: x - me.x, y: y - me.y, z: z - me.z }); if (me.ride || Math.hypot(me.fix.x, me.fix.y, me.fix.z) > 2.5) me.fix.x = me.fix.y = me.fix.z = 0;
+    correctEye(x, y, z);
   }
 
   // Ticks -----------------------------------------------------------------------
