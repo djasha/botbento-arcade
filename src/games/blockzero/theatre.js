@@ -13,6 +13,7 @@ import { botLook } from "../../../worker/fps-protocol.js";
 import { createOperators, LOOKS } from "./operators.js";
 import { createViewmodel } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
+import { createWeather } from "./weather.js";
 import { createPost } from "./post.js";
 
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
@@ -161,7 +162,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const hands = createViewmodel({ pack:kit, environment: map.environment, sunDir: map.sunDir, sunColor: manifest.sun.color });
   const fx = createEffects({ scene, rig, collision, sunDir: map.sunDir, high });
   let cargo;
-  const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id,art?.vehicles,art?.quadra,art?.bike);
+  const fleet=vehicleView(scene,map.environment,fx,collision,manifest.id,art?.vehicles,art?.quadra,art?.bike,tier);
   textureQuality(renderer,scene,hands.scene,...Object.values(pack??{}),...Object.values(art??{}));
   const detail = live ? lighting?.detailLighting(scene,camera,map,settings.graphics==="ultra") : null;
   // Cascades already track moving casters. A baked sun needs a separate
@@ -177,6 +178,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
   const spring = { drop: new Smooth(17), dip: new Smooth(17), roll: new Smooth(16), lean: new Smooth(12), fov: new Smooth(15), kick: new Smooth(20), side: new Smooth(20), dead: new Smooth(5) };
   const v3 = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
   let motion = settings.motion !== false && !reducedMotion ? 1 : 0;
+  let weather = motion ? createWeather(scene, world, tier) : null;
   let civilians=null;
   function syncCivilians() {
     if (match?.br !== true || !high || !motion || settings.graphics==="low") {
@@ -333,6 +335,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   /** Shows a match through the eyes of one combatant, or nobody (-1). */
   function attach(next, id = -1, people = []) {
+    if (weather) weather.mesh.visible = false;
     if (next.br && !cargo) cargo=supplyView(scene,map.environment);
     stream?.dispose(); stream=pack?.operator ? matchArt(next,refresh) : null;
     fallen.length=0; subjectId=-1; subject?.clear();
@@ -357,12 +360,13 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     if (own) { hands.fire(e.quiet); from = hands.point("muzzle", v3, camera); spring.kick.v += .10 * motion; }
     else { const crowd=crowdFor(e.id); crowd.fire(e.id); from = crowd.muzzle(e.id, v3); }
     if (!from) from = v3.set(e.ox, e.oy - .12, e.oz);
-    const x = from.x, y = from.y, z = from.z; fx.muzzle(x, y, z, power, own);
+    const x = from.x, y = from.y, z = from.z, rail = e.weapon === "kestrel77" || e.weapon === "kestrel";
+    fx.muzzle(x, y, z, power, own, rail);
     const launcher = WEAPONS[e.weapon]?.launcher; if (launcher) fx.launch(e.id, x, y, z);
     const foe = p && (match.rules.teams ? p.team !== match.byId(me)?.team : !own), far = near(x, y, z) > 1600; let marks = far ? 2 : 9, whizz = null;
     for (let i = 0; i < e.rays.length; i++) {
       const r = e.rays[i];
-      fx.tracer(x,y,z,r.x,r.y,r.z,e.quiet?"quiet":e.rays.length>1?"pellet":WEAPONS[e.weapon]?.class==="mk"?"heavy":"rifle");
+      fx.tracer(x,y,z,r.x,r.y,r.z,rail?"kestrel":e.quiet?"quiet":e.rays.length>1?"pellet":WEAPONS[e.weapon]?.class==="mk"?"heavy":"rifle");
       if (r.kind === "wall" && marks-- > 0) fx.impact(detail?.surface(r) ?? r, e.rays.length > 1 ? .7 : 1);
       if (foe && !own && !whizz) whizz = passage(e, r);
     }
@@ -529,7 +533,9 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     camera.updateProjectionMatrix(); camera.updateMatrixWorld(); forward.set(0, 0, -1).applyQuaternion(camera.quaternion); right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     ear.x = eye.x; ear.y = eye.y; ear.z = eye.z; ear.yaw = Math.atan2(-forward.x, -forward.z); ear.pitch = Math.asin(clamp(forward.y, -1, 1)); ear.indoor = map.indoor(eye.x, eye.y, eye.z);
     const killer=!watched && !first && grave?.killer>=0 ? match.byId(grave.killer) : null;
-    observe(killer??watched??(first?p:null),first,active && mode==="play" && (!match.finished || !!watched));
+    const playing = active && mode==="play" && (!match.finished || !!watched);
+    weather?.update(clock, camera.position, playing, ear.indoor);
+    observe(killer??watched??(first?p:null),first,playing);
     if (first && !driver) {
       dress(p); surroundings(p, o, dt); const s = p.guns[p.gun].stats, turn = 1 / Math.max(.004, dt), smooth = 1 - Math.exp(-dt * 30);
       sway.x += (clamp(wrap(angles.yaw - sway.yaw) * turn, -14, 14) * .016 - sway.x) * smooth; sway.y += (clamp((angles.pitch - sway.pitch) * turn, -14, 14) * .016 - sway.y) * smooth; sway.yaw = angles.yaw; sway.pitch = angles.pitch;
@@ -563,6 +569,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
 
   return {
     world, map, ops, hands, fx, post, ear, renderer, attach, watch, capture, react, render, actors,
+    get weather() { return weather; },
     outfit(p,look){looks[p.id]=look; p.look=look; equipped=null;},
     get match() { return match; }, get viewer() { return me; }, get pov(){return pov;}, get quiet() { return quiet; }, fleet, get mending() { return mend > 0; }, get scope() { return post?.uniforms.uScope.value ?? 0; }, get spin() { return stride; },
     /** Screen position of a world point in CSS pixels, or null when behind. */
@@ -572,8 +579,14 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
       if (!live || !post) return;
       const previous = renderer.getRenderTarget();
       renderer.setRenderTarget(post.target);
+      const lit = fx.muzzleLight.visible;
       let jobs;
       try {
+        // Three keys lit materials by the number of visible lights. Submit
+        // the flash variant here so the first shot doesn't compile the map.
+        fx.muzzleLight.visible = true;
+        renderer.compile(scene, camera);
+        fx.muzzleLight.visible = false;
         if (renderer.extensions.has("KHR_parallel_shader_compile")) {
           jobs = [renderer.compileAsync(scene, camera), renderer.compileAsync(hands.scene, hands.camera)];
         } else {
@@ -581,6 +594,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
           renderer.compile(hands.scene, hands.camera);
         }
       } finally {
+        fx.muzzleLight.visible = lit;
         renderer.setRenderTarget(previous);
       }
       // The shell keeps drawing during loading. Submitting the first world
@@ -598,6 +612,15 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     configure(next) {
       settings = Object.assign(settings, next);
       motion=settings.motion !== false && !reducedMotion ? 1 : 0;
+      const tier = !high ? "low" : settings.graphics ?? "auto";
+      fleet.setTier(tier);
+      if (!motion || tier === "low") {
+        weather?.dispose();
+        weather = null;
+      } else {
+        weather ??= createWeather(scene, world, tier);
+        weather?.setTier(tier);
+      }
       map.setTier(settings.graphics ?? "auto");
       syncCivilians();
       post?.configure();
@@ -608,7 +631,7 @@ export function createTheatre({ stage, world, art = null, pack = null, settings 
     },
     scene(i) { scenic = { at: ((i % shots.length) + shots.length) % shots.length, t: 0 }; },
     dispose() {
-      civilians?.dispose(); stream?.dispose(); subject?.dispose();
+      weather?.dispose(); civilians?.dispose(); stream?.dispose(); subject?.dispose();
       if (post) stage.setDraw(null);
       detail?.dispose(); cargo?.dispose(); fleet.dispose(); fx.dispose(); ops.dispose(); hands.dispose(); map.dispose();
       scene.matrixAutoUpdate = loose; camera.fov = before.fov; camera.near = before.near; camera.far = before.far;
