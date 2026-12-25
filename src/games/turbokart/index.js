@@ -47,6 +47,7 @@ export function createGame({
   const split = mode === "local2p";
   const slot = (mode === "online2p" || mode === "pvp") && options.localSlot === 1 ? 1 : 0;
   const slots = split ? [0, 1] : [slot];
+  const brake = [0, 0];
   // Events only leave a mark. Sound and springs follow in render(), so a
   // restored run can replay thousands of ticks without either.
   let audio = null,
@@ -333,8 +334,14 @@ export function createGame({
         const y = split && !landscape && !eye.id ? h - height : 0;
         renderer.setViewport(x, y, width, height);
         renderer.setScissor(x, y, width, height);
+        const above = y + height === h ? shell.top : 0, below = y ? 0 : shell.bottom;
         eye.camera.aspect = width / height;
         eye.camera.updateProjectionMatrix();
+        // Keep the driver's wheels clear of the pedals in short views.
+        if (below > height * .14) {
+          eye.camera.projectionMatrix.elements[9] = -Math.min(.32, 2 * (below / height - .14));
+          eye.camera.projectionMatrixInverse.copy(eye.camera.projectionMatrix).invert();
+        }
         // Hide trailing opponents between this camera and its driver only.
         // A rival passing the other camera must remain visible on that pass.
         const driver = rigs[eye.id];
@@ -349,8 +356,7 @@ export function createGame({
         crew.show(hidden);
         course.selectDetail(eye.camera);
         renderer.render(scene, eye.camera);
-        // Side by side, the inner edges are clear of the shell's touch pad.
-        eye.hud?.draw(renderer, s, width, height, y + height === h ? shell.top : 0, y || beside ? 0 : shell.bottom, beside ? 1 - 2 * eye.id : 0);
+        eye.hud?.draw(renderer, s, width, height, above, below, beside ? 1 - 2 * eye.id : 0);
       }
     } finally {
       renderer.setScissorTest(test);
@@ -398,10 +404,28 @@ export function createGame({
     reset() {
       stopPodium();
       reset();
+      brake.fill(0);
       capture();
       audio.reset();
       snap = true;
       t = 0;
+    },
+    // Map only live samples, before the shell records or sends them. Countdown
+    // revs are manual, and the other local seat always owns its own pedals.
+    mapInput(sample, device, seat = 0) {
+      const touch = device == null ? options.isTouch : device === "touch";
+      if (s.tick < GRID) {
+        // A steady trigger pull must stay unbroken through digital encoding.
+        if (sample.y > 0) sample.y = +(sample.y > .25);
+      } else if (touch && (!split || seat === 0) && sample.y >= 0) sample.y = 1;
+      // The wire format has one brake bit. Spread partial LT pressure over
+      // ticks per seat, with immediate bite and enough duty to beat idle gas.
+      if (device === "gamepad" && sample.y < 0 && sample.y > -1) {
+        brake[seat] += .35 - .65 * sample.y;
+        sample.y = brake[seat] > 0 ? -1 : 0;
+        brake[seat] += sample.y;
+      } else brake[seat] = 0;
+      return sample;
     },
     update(dt, p1, p2) {
       capture();
@@ -432,6 +456,7 @@ export function createGame({
       restore();
       detail.dispose();
       stopPodium();
+      covered.dispose();
       championship?.dispose();
       register?.(null);
       audio.dispose();

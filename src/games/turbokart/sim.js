@@ -148,7 +148,7 @@ function drive(s, k, input) {
       target += 9;
     }
   }
-  k.speed += clamp(target - k.speed, -(y < 0 ? 0.56 : 0.32), k.boost ? 0.91 : 0.29);
+  k.speed += clamp(target - k.speed, y < 0 ? 0.56 * y : -0.32, k.boost ? 0.91 : 0.29);
   const slip = k.drift ? steer * 0.63 + k.drift * 0.53 : k.steer;
   const grip = Math.min(1, Math.abs(k.speed) / 16);
   const force = turn * (s.easy ? 4.6 : 9) * Math.min(1.2, grip * grip);

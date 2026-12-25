@@ -12,7 +12,7 @@ The arcade shell loads the choices in `meta.js`, awaits `prepare()` and calls `c
 | Each controller | Stick or D-pad | A, X, RB, RT | B, Y, LB, LT |
 | Touch | On-screen stick | Strike | Special |
 
-The closest threat gets soft lock. Tap Strike for a light hit, or hold it to chain through the launcher. A strike just out of reach steps in. A fresh press near a crate or bomb lifts it unless a rival is within reach. Tap again to throw. Launch pads enable aerial attacks. Presses are remembered for 12 ticks on Strike and 10 on Special.
+The closest threat gets soft lock. Tap Strike for a light hit, or hold it to chain through the launcher. A strike just out of reach steps in. A fresh press near a crate or bomb lifts it unless a rival is within reach. Tap again to throw. Launch pads enable aerial attacks. Presses are remembered for 14 ticks on Strike and 10 on Special. A Special tap keeps the stick direction you pressed, even during hitstop.
 
 Special with neutral or forward input casts a signature move. Sideways or backward input rolls through damage, even with full Fury, and cancels the end of a strike. A second roll within 46 ticks has a shorter safe window. Full Fury spends the meter on a finisher.
 
@@ -42,7 +42,7 @@ Edit `roster.js` for tuning and choices, `fighters.js` for joints and poses, `ar
 
 ## Drawing budget
 
-Keep the fight within 22 visible meshes on every stage. The fighters, props and scenery use merged batches. The planks and inlay receive live shadows. The distant cloud banks and convoy use baked lighting. Cull fixed scenery before baking and keep the allowed camera positions in `assets.js` up to date. The dry courts and the airship have no bodies of water, so they skip water reflections and caustics.
+Keep the fight within 20 visible meshes on every stage. On multisampled desktops, Auto scales the drawing buffer to 80% on each axis. High retains full resolution. The fighters, props and scenery use merged batches. The planks and inlay receive live shadows. The distant cloud banks and convoy use baked lighting. Cull fixed scenery before baking and keep the allowed camera positions in `assets.js` up to date. The dry courts and the airship have no bodies of water, so they skip water reflections and caustics.
 
 The six clockworks share one skin. Its draw range covers the active fighters. Weapons are part of the fighter's skin and shrink to nothing when sheathed. The glow on a weapon grows with Fury, and all of it comes from the shared pools in `vfx.js`.
 

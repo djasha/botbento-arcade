@@ -60,7 +60,7 @@ const shots = [
 ];
 function checkBudget(frame) {
   const split = frame.split > .001;
-  assert.ok(frame.calls <= (split ? 38 : 29) && frame.triangles < (split ? 350000 : 200000),
+  assert.ok(frame.calls <= (split ? 35 : 29) && frame.triangles < (split ? 350000 : 200000),
     "Render budget exceeded " + JSON.stringify(frame));
 }
 let bad = 0;
