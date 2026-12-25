@@ -345,7 +345,7 @@
 @media(max-width:760px){
   .site{--bar:60px;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
   .site .wide-only,.site .top nav,.site .header-actions .find{display:none}
-  .site .top .wrap{grid-template-columns:1fr auto}
+  .site .top .wrap{grid-template-columns:minmax(0,1fr) auto}
   .site .brand img{height:27px}
   .site .account-btn>span:last-child{max-width:84px}
   .tabs{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));z-index:20;display:grid;grid-template-columns:repeat(4,1fr);width:min(384px,calc(100vw - 24px));padding:5px;border:1px solid var(--line);border-radius:24px;background:#16181ce0;backdrop-filter:blur(22px) saturate(1.6);box-shadow:0 10px 34px #0008;transform:translateX(-50%)}
@@ -395,9 +395,10 @@
   .site .model-grid .empty-filter{width:calc(100vw - var(--side)*2)}
   .site .model{scroll-snap-align:start}
   .site footer{flex-direction:column;align-items:start}
-  .site .stage{min-height:min(470px,66svh)}
+  .site .stage{min-height:min(470px,66svh);padding-top:70px}
   .site .stage .actions .round{position:absolute;top:12px;right:12px;width:44px;height:44px}
   .site .stage .actions .round[data-fav]{right:64px}
+  .site .stage .actions .round[data-report]{right:116px}
   .site .stats>div:nth-child(3n+1){border-left:0}
   .site .stats>div{padding-inline:12px 4px}
   .site .stats dt,.site .stats .note{font-size:13px;letter-spacing:-.02em}

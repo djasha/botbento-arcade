@@ -1,5 +1,6 @@
 // The line icons, as markup. No browser globals here: the build prints them too.
 const symbols={
+  flag:'<path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>',
   play:'<path d="M6 4.6q0-1.6 1.4-.8L21 11.3q1 .7 0 1.4L7.4 20.2Q6 21 6 19.4Z" fill="currentColor" stroke="none"/>',
   back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
   next:'<path d="M4 12h16m-7-7 7 7-7 7"/>',

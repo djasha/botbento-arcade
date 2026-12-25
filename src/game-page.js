@@ -1,7 +1,7 @@
 // One game's page. The build prints it; this adds your score, time and medals,
 // the leaderboard, friends and the pictures.
 import { points } from "./catalog.js";
-import { $, $$, app, share } from "./ui.js";
+import { $, $$, app, share, toast } from "./ui.js";
 import { esc } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
 import { career, medalCount, tiers, topScore } from "./medals.js";
@@ -64,10 +64,15 @@ export async function openGame(id) {
 
   const load = { arena: () => import("./arena-panel.js"), gallery: () => import("./gallery.js"), model: () => import("./model-sheet.js"), box: () => import("./lightbox.js") };
   app.addEventListener("click", async e => {
-    const el = e.target.closest("[data-together],[data-share],[data-remix],[data-bot],[data-model],[data-shot]");
+    const el = e.target.closest("[data-together],[data-share],[data-remix],[data-bot],[data-model],[data-shot],[data-report]");
     if (!el) return;
     const has = name => name in el.dataset;
-    if (has("shot")) {
+    if (has("report")) {
+      try {
+        const { openQuickReport } = await import("./report-ui.js");
+        await openQuickReport({ game: id, title: g.title, source: "game-page", service, storage });
+      } catch { toast("Couldn’t load Quick report. Please try again."); }
+    } else if (has("shot")) {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       (await load.box()).lightbox(shots[id], Number(el.dataset.shot));
