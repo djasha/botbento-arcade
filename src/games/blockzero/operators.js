@@ -139,6 +139,46 @@ function skinShader(shader, uniforms) {
     .replace("#include <skinnormal_vertex>", "objectNormal=mat3(skin)*objectNormal;").replace("#include <skinning_vertex>", "transformed=(skin*vec4(transformed,1.)).xyz;");
 }
 
+// Worn kit: cloth and leather fade unevenly, and boots and shins pick up the
+// street. Value noise over the atlas, so it costs no texture. Skin stays clean.
+const wearPars = /* glsl */`
+float wearHash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float wearNoise(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  float near=1.-smoothstep(.35,.9,max(fwidth(p.x),fwidth(p.y)));
+  return mix(.5,mix(mix(wearHash(i),wearHash(i+vec2(1,0)),f.x),mix(wearHash(i+vec2(0,1)),wearHash(i+vec2(1,1)),f.x),f.y),near);
+}`;
+const wearShader = /* glsl */`
+      {
+        float blotch=wearNoise(vMapUv*58.), crumb=wearNoise(vMapUv*230.), worn=1.-max(skin,max(eye,optic));
+        diffuseColor.rgb*=1.+worn*((blotch-.5)*.28+(crumb-.5)*.12);
+        roughnessFactor=clamp(roughnessFactor+worn*(blotch-.5)*.2,.14,.96);
+        float soil=worn*(1.-smoothstep(.03,.52,vStance+(blotch-.5)*.3))*smoothstep(.2,.75,.55*blotch+.45*crumb);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.17,.115),soil*.82);
+        roughnessFactor=mix(roughnessFactor,.94,soil);
+        metalnessFactor*=1.-soil;
+      }`;
+
+// The grazing rim follows the scene's own key light and the sky overhead, and
+// boots, undersides and folds give up a little fill. Skin takes half of both.
+const rimShader = (studio, faces) => /* glsl */`
+      {
+        float upward=(normal*mat3(viewMatrix)).y;
+        float nook=mix(.62,1.,smoothstep(0.,.28,vStance))*mix(.74,1.,smoothstep(-.7,.25,upward));
+        ${faces ? "nook=mix(nook,1.,.5*skin);" : ""}
+        float graze=1.-abs(dot(nonPerturbedNormal,normalize(vViewPosition)));
+        float brim=pow(graze,3.2)*smoothstep(.45,.9,graze);
+        vec3 halo=vec3(.2,.38,.74)*mix(.3,1.,smoothstep(-.15,.75,upward));
+        #if NUM_DIR_LIGHTS > 0
+          vec3 key=directionalLights[0].color;
+          float top=max(key.r,max(key.g,key.b));
+          if(top>0.) halo+=key/top*min(top*.6,1.)*1.2*smoothstep(-.2,.7,dot(nonPerturbedNormal,directionalLights[0].direction));
+        #endif
+        totalEmissiveRadiance+=halo*brim*nook${faces ? "*(1.-.6*skin)" : ""};
+        ${studio ? "" : "totalEmissiveRadiance-=diffuseColor.rgb*.24*(1.-nook);"}
+        occlusion=nook;
+      }`;
+
 // The low-detail export merges the parts of each gun. Reconnect the UV
 // seams once at load, then split out the islands in the magazine well.
 // Bounds in mm, gun local (half width, upper limit, back and front limits).
@@ -249,11 +289,14 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     float m=synth?smoothstep(.72,.82,texel.a):clamp((texel.a-.51)*2.05,0.,1.);
     diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
   ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
-  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;" + (studio ? "" : "uniform sampler2D uStreet,uStreetRelief,uCyber,uCyberRelief,uVanguard,uVanguardRelief;") +
+  patchMaterial(material, rig, { key: "op30c" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
+  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;varying float vStance;" + (map ? wearPars : "") + (studio ? "" : "uniform sampler2D uStreet,uStreetRelief,uCyber,uCyberRelief,uVanguard,uVanguardRelief;") +
     (studio && map ? "uniform sampler2D uPortrait,uRelief,uRough,uHead,uHeadRelief,uHeadRough;uniform float uBlend;uniform bool uSplit;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
+    // Height above the soles in metres, from the bind pose. The streamed bodies
+    // are quantised from -1 at the sole to 1 at the crown.
+    shader.vertexShader = "varying float vStance;\n" + shader.vertexShader.replace("transformed=(skin*vec4(transformed,1.)).xyz;", `$&vStance=${map ? "position.y*.9+.9" : "position.y"};`);
     if (map) {
       Object.assign(shader.uniforms, atlas);
       if (studio) Object.assign(shader.uniforms, portrait);
@@ -278,7 +321,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
-      totalEmissiveRadiance+=diffuseColor.rgb*.24+vec3(.14,.18,.19)*edge+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.16+range*.81+.82*step(.01,vGlow.a)));`);
+      totalEmissiveRadiance+=diffuseColor.rgb*.24+vec3(.09,.12,.13)*edge+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.16+range*.81+.82*step(.01,vGlow.a)));`);
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       vec2 xy=(surface.rg*2.-1.)*mix(.86,.53,skin);
       vec3 V=normalize(vViewPosition);
@@ -326,7 +369,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     // Light stays lit at any range and in shadow, in the match as in the studio.
     shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_fragment>", `
       totalEmissiveRadiance+=diffuseColor.rgb*${map ? "lamp*3.4" : "step(2.5,vColor.a)*2.2"};
-      #include <lights_physical_fragment>`);
+      float occlusion=1.;${map ? wearShader : ""}${rimShader(studio, !!map)}
+      #include <lights_physical_fragment>`).replace("#include <aomap_fragment>", `#include <aomap_fragment>
+      reflectedLight.indirectDiffuse*=occlusion; reflectedLight.indirectSpecular*=occlusion;
+      reflectedLight.directDiffuse*=mix(1.,occlusion,.5); reflectedLight.directSpecular*=mix(1.,occlusion,.5);`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
   // Multi-draw lets the three closest actors select a detailed body
