@@ -3,8 +3,10 @@ import { art, group, box, disc, ball, hoop, line, fuse, rigid, lantern, food, pl
 import { batchRig } from "../../rig-batch.js";
 import { movingParts, capacity } from "./batch.js";
 import { buildCustomers } from "./customers.js";
-import { chef } from "./chefs.js";
-import { counter, station, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
+import { chef, highFives, FIVE } from "./chefs.js";
+import { nooks, TABLE } from "./dining.js";
+import { sakura } from "./sakura.js";
+import { counter, station, nook, CANDLE, LANTERNS, SET, dark, wood, light, navy } from "./props.js";
 import { counters, harbor, steam } from "./harbor.js";
 import { buildKit } from "./wings.js";
 import { ready, recipes, nearest, guides } from "./sim.js";
@@ -49,7 +51,7 @@ function surface(name, color, repeat = 1) {
   }
   return m;
 }
-function tree(p, x, z, night) {
+function tree(p, x, z) {
   const g = group(p, x, -0.8, z);
   line(
     g,
@@ -64,10 +66,10 @@ function tree(p, x, z, night) {
   );
   for (let i = 0; i < 14; i++) {
     const t = i * 2.4;
-    const c = night ? [0xf17bb1, 0xff9eb6, 0xc74285] : [0x47a786, 0x89c957, 0x237c66];
+    const c = [0x47a786, 0x89c957, 0x237c66];
     ball(g, c[i % 3], Math.sin(t) * 1.33, 2.9 + Math.sin(i * 1.037) * 0.568, Math.cos(t) * 1.02, 0.962, 0.693, 0.885);
   }
-  ball(g, night ? 0xffbdcf : 0x89d668, 0, 3.61, 0, 1.114, 0.74, 1.053);
+  ball(g, 0x89d668, 0, 3.61, 0, 1.114, 0.74, 1.053);
 }
 function boat(p, x, z) {
   const g = group(p, x, -0.898, z);
@@ -159,13 +161,17 @@ function surroundings(g, p, level, animated, grand, dusk) {
   }
   if (night) {
     // As with the sea, shade the paving only where the stalls leave it visible.
-    const paving = box(p, surface("stone", 0x977ea4, 9), 0, -1.108, 0, 64, 0.441, 64);
+    // It is matt and dark, so it keeps its grain and joints but skips the
+    // reflections. That pays for the blossom above it.
+    const { color, map, normalMap, normalScale } = surface("stone", 0xc0a2b8, 9);
+    const stone = new T.MeshLambertMaterial({ color, map, normalMap, normalScale });
+    const paving = box(p, stone, 0, -1.108, 0, 64, 0.441, 64);
     paving.castShadow = false;
     paving.renderOrder = 2;
     for (const i of [-1, 1]) {
       for (let j = -2; j <= 2; j++) roof(g, i * 11.535, j * 4.562);
-      tree(g, i * 8.68, -1.726, true);
-      tree(g, i * 7.64, 6.81, true);
+      sakura(g, i * 8.68, -1.726, i);
+      sakura(g, i * 7.64, 6.81, i * 2);
     }
     for (let j = -2; j <= 2; j++) roof(g, j * 4.596, -9.361);
     return;
@@ -175,7 +181,7 @@ function surroundings(g, p, level, animated, grand, dusk) {
     // The bistro grows out over the water, so its shores stand further back.
     const far = grand ? 4.2 : 0;
     island(g, i * (12.66 + far), -4.1 - far * 0.6, 3.364, 0x459a92);
-    tree(g, i * (11 + far), -3.54 - far * 0.6, false);
+    tree(g, i * (11 + far), -3.54 - far * 0.6);
     if (grand) continue;
     const b = boat(p, i * 8.162, i * 1.927);
     animated.push((t) => {
@@ -401,6 +407,14 @@ function particles(parent, night, low, map) {
       }
     } else if (kind === "glint") {
       for (let i = 0; i < 5; i++) spawn(x + Math.sin(i * 2.4) * 0.45, 1 + (i % 3) * 0.3, z + Math.cos(i * 2.4) * 0.35, 0, 0.55, 0, 0.8, GOLD, 0, 0.2, -0.1, 1);
+    } else if (kind === "five" || kind === "delight") {
+      // A ring of sparks off two palms, or a few off a cleared table.
+      const n = kind === "five" ? 26 : 9;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4,
+          v = (n > 9 ? 1.1 : 0.4) + (i % 4) * 0.42;
+        spawn(x, n > 9 ? 1.62 : 0.8, z, v * Math.sin(a), 0.7 + (i % 5) * 0.52, v * Math.cos(a), 0.6 + (i % 3) * 0.16, [GOLD, PINK, CREAM, SPARK][i % 4], 3.4, i % 4 ? 0.2 : 0.29, 0, 1);
+      }
     } else if (kind === "expire") {
       for (let i = 0; i < 9; i++) spawn(x, 1.2, z, 0.8 * Math.sin(i * 2.4), 0.8 + (i % 3) * 0.25, 0.8 * Math.cos(i * 2.4), 0.85, SMOKE, 0, 0.4, 0.7, 0.6);
     } else {
@@ -566,6 +580,16 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     for (const { g, size } of kit.lamps) glow(g, 0, 0.21, 0.174, 2.96 * size ** 0.4, dusk ? 0.62 : 0.42);
   }
   for (const s of state.stations) if (s.key === "wok" || s.key === "pass") glow(root, s.x, 1.53, s.z, 1.75, 0.494);
+  if (paper.length && nooks(state)) {
+    // Two lantern tables along the walkway join the kitchen's own meshes.
+    const candles = group(shades);
+    for (const i of [-1, 1]) {
+      nook(group(fixed, i * TABLE.x, 0, TABLE.z), i);
+      lantern(candles, i * CANDLE.x, CANDLE.y, CANDLE.z).scale.setScalar(CANDLE.size);
+      glow(root, i * CANDLE.x, CANDLE.y + 0.05, CANDLE.z + 0.16, 1.7, night ? 0.8 : 0.42);
+    }
+    fuse(candles);
+  }
   if (night) {
     const canopy = group(shades);
     for (const j of [-1, 1]) {
@@ -638,7 +662,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(1.76, 1.76).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: wine, map: falloff, transparent: true, opacity: 0.74, depthWrite: false }),
-    6,
+    10,
   );
   shadows.frustumCulled = false;
   root.add(shadows);
@@ -792,11 +816,27 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
       case "fever":
         for (const c of chefs) c.cheer(1.1);
         return fx.burst(e.x, e.z, "fever");
+      case "five": {
+        // Each chef turns a palm to the other, wherever they stand.
+        for (let i = 0; i < 2; i++) {
+          const a = views[i],
+            b = views[1 - i];
+          chefs[i].five(FIVE, Math.atan2(b.x - a.x, b.z - a.z) - a.angle);
+          if (Math.hypot(b.x - a.x, b.z - a.z) > 2.4) fx.burst(a.x, a.z, "delight");
+        }
+        customers.cheer(e.x, e.z, time);
+        return fx.burst(e.x, e.z, "five");
+      }
+      case "loved":
+        return fx.burst(e.x, e.z, "glint");
+      case "tip":
+        return fx.burst(Math.sign(e.x) * TABLE.x, TABLE.z, "delight");
       case "expire":
         return fx.burst(e.x, e.z, "expire");
     }
   }
   const lens = { lift: 0, tickets: 0 };
+  const fives = highFives(state);
   const customers = buildCustomers(root, state, camera, lens, reduced, foodPart, shadows);
   const meals = movingParts(root, "kitchen-food", foodParts, edible);
   meals.mesh.receiveShadow = true;
@@ -1013,6 +1053,7 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     });
     for (const f of flights) { f.live = false; f.part.set(null); }
     customers.reset();
+    fives.reset();
     for (const tray of trays) tray.busy = false;
     for (const s of [...pans, ...hands, ...trays.map((t) => t.slot)]) s.code = undefined;
     lastTick = -1;
@@ -1039,5 +1080,11 @@ export function buildWorld(scene, camera, state, players, stars, low, reduced, y
     scene.remove(root);
     scene.environment = null;
   }
-  return { render, react, reset, dress, dispose, views, lens, step: customers.step };
+  return { render, react, reset, dress, dispose, views, lens,
+    /** Once per simulation tick. Queues what only the eye and ear care about. */
+    step(queue) {
+      customers.step(queue);
+      fives.step(queue);
+    },
+  };
 }

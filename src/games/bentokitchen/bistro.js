@@ -5,6 +5,7 @@ import {
   recipes, crops, herbs, wings, shelves, campaign, decode, symbolOf, SYMBOLS,
   offer, purchase, closeDay, beat, bump, earn, look, stash,
 } from "./campaign.js";
+import { LOVED, STOOL, TIP, claim, craves, golden, nooks, patron, stool, tidy } from "./dining.js";
 
 export const steps = {
   fish: ["board", "salmon", 41],
@@ -196,7 +197,8 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     state.orders[0] = order();
     state.orders[1] = order(state.orders[0]);
     state.dayTick = 0;
-    state.today = { coins: 0, served: 0, expired: 0, fresh: 0, stars: 0, bonus: 0 };
+    state.tables = [null, null];
+    state.today = { coins: 0, tips: 0, served: 0, expired: 0, fresh: 0, stars: 0, bonus: 0 };
     state.combo = state.chain = state.fever = 0;
     const day = Math.min(20, state.camp.day);
     state.goals = [96 + 4 * day, 212 + 8 * day, 357 + 13 * day].map((n) => Math.round(n * tune.goal));
@@ -395,13 +397,16 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
     if (has("heater")) coins *= 1.15;
     if (s.vip) coins *= 1.25;
     if (state.fever) coins *= 1.5;
+    const tray = state.orders.indexOf(o),
+      loved = craves(patron(state, tray, o.id, o.dish), o.dish);
+    if (loved) coins *= LOVED;
     coins = Math.round(coins);
     state.score += coins;
     state.served++;
     state.today.coins += coins;
     state.today.served++;
     if (o.fresh) state.today.fresh++;
-    emit("serve", p, { points: coins, dish: o.dish, fresh: o.fresh, vip: !!s.vip, warm: has("heater") });
+    emit("serve", p, { points: coins, dish: o.dish, fresh: o.fresh, vip: !!s.vip, warm: has("heater"), loved });
     if (cozy) {
       // The till is always open here, and a happy crowd leaves a star.
       earn(state.camp, coins);
@@ -416,7 +421,27 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
       state.stars = state.goals.filter((n) => state.today.coins >= n).length;
       if (state.stars > stars) emit("star", p, { stars: state.stars });
     }
+    if (nooks(state)) claim(state.tables, tray, golden(state, tray, o.dish), o.id, state.dayTick, stool(state, 0), stool(state, 1));
     replace(o);
+  }
+  // A guest who ate in leaves something by the bowl. Tips fill the till, but
+  // the day's stars still count dishes alone.
+  function thank(seat) {
+    state.score += TIP;
+    state.today.tips += TIP;
+    if (cozy) {
+      earn(state.camp, TIP);
+      bump(state.camp);
+    }
+    emit("tip", { x: state.tables[seat].x, z: STOOL.z }, { points: TIP, seat });
+  }
+  /** Nobody still at a table when the lanterns go out forgets to pay. */
+  function settle() {
+    state.tables.forEach((t, seat) => {
+      if (!t || t.paid) return;
+      t.paid = true;
+      thank(seat);
+    });
   }
   function place(o, item) {
     o.parts.push(base(item));
@@ -824,6 +849,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
 
   // ---- The evening ----
   function end() {
+    settle();
     state.finished = true;
     if (cozy) bump(state.camp);
     emit("finish", at("pass"), { slot: -1, stars: state.earned });
@@ -840,8 +866,9 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
   }
   function shut() {
     const { today } = state;
+    settle();
     today.stars = state.stars;
-    earn(state.camp, today.coins);
+    earn(state.camp, today.coins + today.tips);
     const known = [...state.camp.recipes],
       beds = state.camp.beds,
       outfit = look(state.camp);
@@ -889,6 +916,7 @@ export function createBistro({ seed, level, stageId, finish, options, tune }) {
         if (state.chain && !cozy && !--state.chain) state.combo = 0;
         if (state.fever) state.fever--;
         appliances();
+        tidy(state.tables, state.dayTick, thank);
         if (!cozy)
           for (const o of state.orders) {
             if (o.taken && has("heater")) continue;

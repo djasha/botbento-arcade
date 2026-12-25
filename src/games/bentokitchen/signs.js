@@ -2,11 +2,14 @@ import * as T from "three";
 import { icon } from "./icons.js";
 import { plated } from "./assets.js";
 import { dishes } from "./campaign.js";
+import { TABLE } from "./dining.js";
 
 // Bake the same dish artwork used on the tickets, with tails pointing toward
 // either seat. The shader advances the patience ring without repainting text
 // or uploading a canvas each frame.
-const HEART = dishes.length * 2, STAR = HEART + 1, COIN = STAR + 1, PUFF = COIN + 1, GLOW = PUFF + 1;
+const HEART = dishes.length * 2, STAR = HEART + 1, COIN = STAR + 1, PUFF = COIN + 1, GLOW = PUFF + 1, NOTE = GLOW + 1, BADGE = NOTE + 1;
+const CONFETTI = [BADGE, HEART, STAR, NOTE];
+const ROOM = 96;
 function atlas() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
@@ -25,7 +28,7 @@ function atlas() {
     c.arc(x, y, r, 0, 2 * Math.PI);
     paint(fill, stroke, width);
   }
-  for (let i = 0; i <= GLOW; i++) {
+  for (let i = 0; i <= BADGE; i++) {
     c.save();
     c.translate((i % 8) * 128 + 64, (i >> 3) * 128 + 64);
     c.lineJoin = "round";
@@ -65,6 +68,39 @@ function atlas() {
       c.fillRect(-17, -17, 34, 34);
     } else if (i === PUFF) {
       for (const x of [-27, 27, 0]) circle(x, x ? 7 : -9, x ? 28 : 38, "#fff");
+    } else if (i === NOTE) {
+      // Two beamed quavers, outlined so they read over lanterns and blossom.
+      for (const [fill, grow] of [["#7c2452", 9], ["#ff86b8", 0]]) {
+        c.fillStyle = c.strokeStyle = fill;
+        c.lineWidth = 9 + grow;
+        c.beginPath();
+        c.moveTo(-18, 27);
+        c.lineTo(-18, -31);
+        c.lineTo(32, -41);
+        c.lineTo(32, 17);
+        c.stroke();
+        c.lineWidth = 15 + grow;
+        c.beginPath();
+        c.moveTo(-18, -26);
+        c.lineTo(32, -36);
+        c.stroke();
+        for (const [x, y] of [[-30, 29], [20, 19]]) {
+          c.beginPath();
+          c.ellipse(x, y, 17 + grow / 2, 13 + grow / 2, -0.35, 0, 2 * Math.PI);
+          c.fill();
+        }
+      }
+    } else if (i === BADGE) {
+      c.beginPath();
+      for (let j = 0; j < 10; j++) {
+        const r = j % 2 ? 27 : 54;
+        c.lineTo(Math.sin(j * Math.PI / 5) * r, -Math.cos(j * Math.PI / 5) * r);
+      }
+      c.closePath();
+      paint("#ffc81f", "#8d3a10", 13);
+      c.stroke();
+      paint("#ffcf2b", "#fff3a4", 5);
+      circle(-9, -11, 7, "#fffbe0");
     } else {
       const glow = c.createRadialGradient(0, 0, 0, 0, 0, 62);
       glow.addColorStop(0, "#ffac1b");
@@ -79,7 +115,7 @@ function atlas() {
 }
 
 export function customerSigns(parent, camera, lens, slideTicks) {
-  if (typeof document === "undefined" || !document.createElement) return { begin() {}, add() {}, end() {} };
+  if (typeof document === "undefined" || !document.createElement) return { begin() {}, add() {}, clap() {}, end() {} };
   const material = new T.MeshBasicMaterial({ map: atlas(), transparent: true, depthWrite: false, depthTest: false, toneMapped: false });
   material.onBeforeCompile = shader => {
     shader.vertexShader = "attribute vec4 stamp; varying vec4 badge;\n" +
@@ -100,9 +136,9 @@ export function customerSigns(parent, camera, lens, slideTicks) {
     `);
   };
   const geo = new T.PlaneGeometry();
-  const stamp = new T.InstancedBufferAttribute(new Float32Array(36 * 4), 4);
+  const stamp = new T.InstancedBufferAttribute(new Float32Array(ROOM * 4), 4);
   geo.setAttribute("stamp", stamp);
-  const sprites = new T.InstancedMesh(geo, material, 36);
+  const sprites = new T.InstancedMesh(geo, material, ROOM);
   sprites.name = "customer-bubbles";
   sprites.renderOrder = 8;
   sprites.frustumCulled = false;
@@ -110,6 +146,7 @@ export function customerSigns(parent, camera, lens, slideTicks) {
   const quad = new T.Object3D();
   let count = 0;
   function put(tile, x, y, z, size, opacity = 1, patience = 1, tint = 1, aspect = 1) {
+    if (count >= ROOM) return;
     quad.position.set(x, y, z);
     quad.quaternion.copy(camera.quaternion);
     quad.scale.set(size * aspect, size, 1);
@@ -127,7 +164,9 @@ export function customerSigns(parent, camera, lens, slideTicks) {
     sprites.setMatrixAt(count, quad.matrix);
     stamp.setXYZW(count++, tile, patience, opacity, tint);
   }
-  function add(g, dish, still) {
+  // `paid` draws coins for a tip that reached the till, or stars when the
+  // table is only for show.
+  function add(g, dish, still, paid) {
     const { x, z, age, mood, slot } = g;
     const side = slot ? 1 : -1;
     if (g.phase === "ordering" || g.phase === "waiting") {
@@ -136,6 +175,12 @@ export function customerSigns(parent, camera, lens, slideTicks) {
       const y = 2.19 + (still ? 0 : Math.sin(age * 0.071) * 0.044);
       if (mood !== "happy") put(GLOW, x, 1.2, z, 2.51, still ? 0.24 : 0.26 + 0.09 * Math.sin(age * 0.15));
       put(2 * dishes.indexOf(g.dish) + slot, x + side * 1.22, y, z - 0.25, 1.29 * pop, 1, g.patience);
+      if (g.loved) {
+        // The bubble may have been held below the tickets. Pin the star to it.
+        const wink = still ? 1 : 1 + 0.1 * Math.sin(age * 0.11);
+        quad.translateX(side * 0.5 * pop).translateY(0.35 * pop);
+        put(BADGE, quad.position.x, quad.position.y, quad.position.z, 0.5 * pop * wink);
+      }
     }
     if (still) return;
     if (mood === "urgent" || g.phase === "disappointed") {
@@ -147,7 +192,9 @@ export function customerSigns(parent, camera, lens, slideTicks) {
         const u = (age / 39 + j * 0.5) % 1;
         put(PUFF, dish.x + Math.sin(u * 5) * 0.12, dish.y + 0.31 + u * 0.49, dish.z, 0.12 + u * 0.22, (1 - u) * 0.6);
       }
-      for (let j = 0; j < 12; j++) {
+      // A favorite dish throws more stars, the critic's the most.
+      const shower = age > slideTicks + 80 ? 0 : 12 + (g.loved ? g.name === "critic" ? 12 : 6 : 0);
+      for (let j = 0; j < shower; j++) {
         const u = (age - slideTicks - j % 4 * 4) / 62;
         if (u <= 0 || u >= 1) continue;
         const a = j * 2.4;
@@ -155,14 +202,43 @@ export function customerSigns(parent, camera, lens, slideTicks) {
         const size = (j % 3 === 1 ? 0.34 : 0.46) * Math.sin(Math.PI * Math.sqrt(u));
         // Fan the shower outwards so the next diner's face stays clear.
         const spread = Math.cos(a) * (0.8 + u * 1.42);
-        put(HEART + j % 3, x + spread * (spread * side < 0 ? 0.49 : 1.2), lift, z + Math.sin(a) * 1.04,
-          size, Math.min(1, (1 - u) * 4), 1, 1, j % 3 === 2 ? 0.23 + Math.abs(Math.sin(a + 12 * u)) * 0.77 : 1);
+        put(j < 12 ? HEART + j % 3 : BADGE, x + spread * (spread * side < 0 ? 0.49 : 1.2), lift, z + Math.sin(a) * 1.04,
+          size, Math.min(1, (1 - u) * 4), 1, 1, j < 12 && j % 3 === 2 ? 0.23 + Math.abs(Math.sin(a + 12 * u)) * 0.77 : 1);
       }
+    }
+    if (g.phase === "dining") {
+      // Hearts and hums drift up on either side of a contented face.
+      for (let j = 0; j < 4; j++) {
+        const u = (age - g.meal) / 92 - j * 0.25;
+        if (u < 0) continue;
+        const v = u % 1, s = j % 2 ? 1 : -1;
+        put(j === 1 || j === 2 ? NOTE : HEART, x + s * (0.58 + 0.24 * v) + Math.sin(v * 7 + j) * 0.07, 1.34 + v * 0.98, z + 0.3,
+          0.42 * Math.min(1, v * 6) * (1 - 0.25 * v), Math.min(1, (1 - v) * 3.4));
+      }
+    } else if (g.tip) {
+      for (let j = 0; j < 7; j++) {
+        const u = (age - g.bill - j * 3) / 52;
+        if (u <= 0 || u >= 1) continue;
+        const a = j * 2.4;
+        put(paid ? COIN : j % 2 ? HEART : STAR, x + (g.at < (g.seat ? TABLE.x : -TABLE.x) ? 0.75 : -0.75) + Math.cos(a) * u * 0.8, 0.85 + 3 * u - 1.9 * u * u, z + 0.35 + Math.sin(a) * u * 0.4,
+          0.4 * Math.sin(Math.PI * Math.sqrt(u)), Math.min(1, (1 - u) * 4), 1, 1, paid ? 0.25 + Math.abs(Math.sin(a + 11 * u)) * 0.75 : 1);
+      }
+    }
+  }
+  /** Stars, hearts and notes off two clapping palms. `u` runs from 0 to 1. */
+  function clap(x, z, u) {
+    const out = 1 - (1 - u) ** 2;
+    if (u < 0.45) put(GLOW, x, 1.7, z, 1.3 + 2.6 * u, 0.85 * (1 - u / 0.45));
+    for (let j = 0; j < 12; j++) {
+      const a = j * 0.5236 + 0.2, far = 0.35 + (j % 3 * 0.24 + 0.82) * out;
+      put(CONFETTI[j % 4], x + Math.sin(a) * far, 1.75 + Math.cos(a) * far * 0.86 + 0.4 * u, z,
+        (j % 4 === 2 ? 0.5 : 0.4) * Math.sin(Math.PI * Math.sqrt(0.06 + 0.94 * u)), Math.min(1, (1 - u) * 3.5));
     }
   }
   return {
     begin() { count = 0; },
     add,
+    clap,
     end() {
       sprites.count = count;
       sprites.visible = count > 0;

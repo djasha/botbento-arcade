@@ -443,7 +443,7 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     return tints.get(hex);
   }
 
-  const pops = Array.from({ length: 6 }, () => ({ age: 9, x: 0, z: 0, text: "", color: yellow, size: 24 }));
+  const pops = Array.from({ length: 8 }, () => ({ age: 9, x: 0, z: 0, text: "", color: yellow, size: 24 }));
   let popped = 0;
   function pop(x, z, words, color, size) {
     const p = pops[popped++ % pops.length];
@@ -466,6 +466,9 @@ export function createHud(renderer, camera, state, players, { you = -1, reduced 
     else if (e.kind === "star" && cozy) pop(0, -0.4, "★ Star earned", yellow, 30);
     else if (e.kind === "star") pop(0, -0.4, "★ " + e.stars + " of 3", yellow, 32);
     else if (e.kind === "fever") pop(0, 0.6, state.level === 2 ? "Festival Rush ×2" : grand ? "Fever ×1.5" : "Fever ×2", coral, 34);
+    else if (e.kind === "tip" && e.points) pop(Math.sign(e.x) * 3, e.z + 3.1, "+" + e.points + " Dine-In Delight", yellow, 20);
+    else if (e.kind === "loved") pop(e.x > 4 ? 2.2 : e.x, e.z + 3.35, grand ? "★ Favorite dish! +20%" : "★ Favorite dish!", "#ffb5d2", 18);
+    else if (e.kind === "five" && e.pass) pop(e.x, e.z - 0.5, "High five!", "#8ff0d2", 23);
     else if (e.kind === "expire") pop(e.x, e.z - 0.4, "Too late!", "#ffb09a", 22);
   }
   let empty = true, liveDirty = false, stations, pans;

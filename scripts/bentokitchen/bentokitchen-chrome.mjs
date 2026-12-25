@@ -1,7 +1,7 @@
 // Vite in memory, with all browser requests fulfilled from this checkout.
 import { build } from "vite";
 import { createRequire } from "node:module";
-import { readFileSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 
@@ -39,7 +39,7 @@ const scenes = {
 // HARDWARE=1 BENCH=1 CHROMIUM=$(which chromium) node scripts/bentokitchen/bentokitchen-chrome.mjs story-grand
 const bench = !!process.env.BENCH;
 const adaptive = bench && !!process.env.ADAPTIVE;
-const LIMIT = 28;
+const LIMIT = 26;
 const customers = !!process.env.CUSTOMERS;
 const online = !!process.env.ONLINE;
 const entry = `
@@ -47,12 +47,31 @@ import * as T from "three";
 ${adaptive ? 'import {resolutionScale} from "/src/scene.js";' : ""}
 import {createGame,prepare} from "/src/games/bentokitchen/index.js";
 import {art} from "/src/games/bentokitchen/assets.js";
+import {customerLine} from "/src/games/bentokitchen/customers.js";
+import {highFives} from "/src/games/bentokitchen/chefs.js";
 const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:${!bench},powerPreference:"high-performance"});
 document.body.appendChild(renderer.domElement);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFShadowMap;
 const gl=renderer.getContext();
-let game,scene,camera;
+let game,scene,camera,watch;
+// The view keeps its observers to itself. Run the same two beside the shift.
+function observe(){
+  const state=game.inspect(), line=customerLine(state), fives=highFives(state);
+  let cues=[];
+  return {
+    state,
+    step(){
+      // inspect() hands out copies. A new orders array would mean a new shift.
+      const next=game.inspect();
+      state.orders.splice(0,2,...next.orders);
+      Object.assign(state,next,{orders:state.orders});
+      cues=[];line.step(cues);fives.step(cues);
+    },
+    seated:()=>line.sample(1).slice(4).filter(g=>g.size&&g.phase==="dining").length,
+    heard:kind=>cues.some(e=>e.kind===kind)||state.events.some(e=>e.kind===kind),
+  };
+}
 const seats = ${JSON.stringify(online ? {coopMode:"online2p",localSlot:1} : {coopMode:"local2p"})};
 window.setup=async(stageId,campaign)=>{
   await prepare();
@@ -75,6 +94,7 @@ window.setup=async(stageId,campaign)=>{
   renderer.setPixelRatio(1);
   renderer.setSize(innerWidth,height);
   game=createGame({scene,camera,renderer,quality:"high",options:{stageId,campaign,audible:()=>false,...seats},seed:42});
+  watch=observe();
   document.body.dataset.mode="ready";
   game.render(.016,"ready");renderer.render(scene,camera);
   return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
@@ -84,7 +104,9 @@ window.benchmark=async(frames)=>{
   const ext=gl.getExtension("EXT_disjoint_timer_query_webgl2");
   if(!ext) throw Error("GPU timer unavailable");
   document.body.dataset.mode="play";
-  for(let j=0;j<273;j++)game.update(1/60,game.botPolicy(0),game.botPolicy(1));
+  for(let j=0;j<273;j++){game.update(1/60,game.botPolicy(0),game.botPolicy(1));watch.step();}
+  // Time the busiest dining room: both stools taken, hearts and coins aloft.
+  if(${!!process.env.FULL})for(let j=0;j<9000&&watch.seated()<2;j++){game.update(1/60,game.botPolicy(0),game.botPolicy(1));watch.step();}
   const gpu=[],frame=[],cpu=[],submit=[],calls=[],triangles=[],widths=[],heights=[];
   const adapt=${adaptive ? "resolutionScale(false)" : "null"};
   adapt?.aim(1/120);
@@ -170,6 +192,7 @@ window.customerFrame=(mark)=>{
   let peak=0, ticks=0, delivered=false;
   const advance=()=>{
     game.update(1/60,game.botPolicy(0),game.botPolicy(1));
+    watch.step();
     game.render(1/60,"play",1);
     renderer.render(scene,camera);
     peak=Math.max(peak,renderer.info.render.calls);
@@ -181,12 +204,12 @@ window.customerFrame=(mark)=>{
   }else if(mark==="order"){
     for(let i=0;i<88;i++)advance();
     const bubbles=scene.getObjectByName("customer-bubbles");
-    if(bubbles.count!==2)throw Error("Missing order bubble");
+    if(bubbles.count<2 || bubbles.count>4)throw Error("Missing order bubble");
     // The ticket board is 72 logical pixels high, beneath the shell bar.
     const scale=Math.max(.53,Math.min(innerWidth/1032,innerHeight/675,1.48));
     const top=document.body.classList.contains("stage")?Math.max(75,65*scale):17*scale;
     const mat=new T.Matrix4(), corner=new T.Vector3();
-    for(let i=0;i<2;i++){
+    for(let i=0;i<bubbles.count;i++){
       bubbles.getMatrixAt(i,mat);
       corner.set(0,.5,0).applyMatrix4(mat).project(camera);
       if((1-corner.y)*innerHeight/2 < top+72*scale)throw Error("Bubble intrudes into tickets");
@@ -211,6 +234,13 @@ window.customerFrame=(mark)=>{
     }
     if(!delivered)throw Error("No bot delivery");
     for(let i=0;i<11;i++)advance();
+  }else if(mark==="dine" || mark==="feast" || mark==="tip" || mark==="five"){
+    // Bots keep cooking until a stool is taken, both are, or a meal is paid.
+    const met=()=>mark==="dine"?watch.seated()>0:mark==="feast"?watch.seated()>1:watch.heard(mark);
+    const s=watch.state;
+    do advance(); while(ticks<9000 && !s.finished && s.phase!=="shop" && !met());
+    if(!met())throw Error("Never saw "+mark);
+    for(let i=0;i<(mark==="five"?14:mark==="tip"?18:40);i++)advance();
   }else{
     const n=mark==="celebrate"?50:62;
     for(let i=0;i<n;i++)advance();
@@ -267,7 +297,15 @@ const { output: files } = await build({
   },
 });
 const bundle = Object.fromEntries(files.map((f) => ["/" + f.fileName, f.code ?? f.source]));
+// On a hybrid laptop, name the Intel drivers so nothing wakes or probes NVIDIA.
+const env = { ...process.env };
+const intel = "/usr/share/vulkan/icd.d/intel_icd.json",
+  mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+if (existsSync(intel)) env.VK_DRIVER_FILES ??= intel;
+if (existsSync(mesa)) env.__EGL_VENDOR_LIBRARY_FILENAMES ??= mesa;
+delete env.DISPLAY;
 const browser = await chromium.launch({
+  env,
   headless: true,
   executablePath: process.env.CHROMIUM,
   args: [
@@ -324,6 +362,7 @@ try {
     }
     if (customers && !shop && !bench) {
       const marks = ["walk", "order", "slide", "celebrate", "leave"];
+      if (id !== "bamboo-express" && id !== "story-day-1") marks.push("dine", "tip", "feast", "five");
       if (id === "harbor-stall") marks.push("eager", "urgent", "missed");
       for (const mark of marks) {
         const report = await page.evaluate((m) => window.customerFrame(m), mark);
@@ -340,7 +379,7 @@ try {
         ? await page.evaluate(() => window.benchmark(180))
         : await page.evaluate((n) => window.play(n), Number(process.env.FRAMES ?? frames ?? 8));
       console.log(report);
-      if (bench && report.gpu.median >= 5) errors.push(id + ": GPU median exceeds budget");
+      if (bench && report.gpu.median >= 4.5) errors.push(id + ": GPU median exceeds budget");
       if (bench && report.triangles.peak >= 150000) errors.push(id + ": triangle budget exceeded");
       if (bench && report.frame.median < report.gpu.median / 2) errors.push(id + ": browser queued frames ahead of GPU");
       if (report.peak > LIMIT) errors.push(id + ": " + report.peak + " draw calls");

@@ -126,6 +126,9 @@ export function fuse(root, material = new T.MeshStandardMaterial({ vertexColors:
     g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, m.matrixWorld));
     const colors = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3) m.material.color.toArray(colors, i);
+    // A painted gradient survives the merge, tinted by its material.
+    const paint = g.attributes.color?.array;
+    if (paint) for (let i = 0; i < colors.length; i++) colors[i] *= paint[i];
     g.setAttribute("color", new T.BufferAttribute(colors, 3));
     parts.push(g);
     m.geometry.dispose();
