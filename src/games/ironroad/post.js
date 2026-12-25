@@ -1,11 +1,7 @@
 // HDR finish: MSAA scene -> bloom -> sun shafts -> film grade -> ACES output.
 // Returns null without a live WebGL renderer, and the stage draws directly.
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { CRAFT_STYLES, createHdrFinish } from "../../pbr-craft.js";
 import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 
 const flat = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }";
@@ -67,8 +63,8 @@ const Grade = {
       vec3 c;
       if (uRush > .01) {
         // Speed smears the edges of the frame and splits the lens a little.
-        float reach = uRush*r2*.085, j = hash(vUv*937.+fract(uTime)); c = vec3(0.);
-        for (int i = 0; i < 9; i++) { float t = (float(i)+j)/9.; vec2 p = vUv - d*reach*t; float ca = uRush*r2*.0075; c += vec3(texture2D(tDiffuse, p-d*ca).r, texture2D(tDiffuse, p).g, texture2D(tDiffuse, p+d*ca).b); }
+        float reach = uRush*r2*.052, j = hash(vUv*937.+fract(uTime)); c = vec3(0.);
+        for (int i = 0; i < 9; i++) { float t = (float(i)+j)/9.; vec2 p = vUv - d*reach*t; float ca = uRush*r2*.0055; c += vec3(texture2D(tDiffuse, p-d*ca).r, texture2D(tDiffuse, p).g, texture2D(tDiffuse, p+d*ca).b); }
         c /= 9.;
       } else c = texture2D(tDiffuse, vUv).rgb;
       c += texture2D(tShafts, vUv).rgb*uShafts;
@@ -87,45 +83,18 @@ const Grade = {
 };
 
 export function createIronroadComposer(renderer, scene, camera, high = true) {
-  if (!renderer?.isWebGLRenderer || typeof window === "undefined") return null;
-  let composer, target, shafts, bloom;
-  try {
-    const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
-    target = new THREE.WebGLRenderTarget(Math.max(1, size.x * ratio | 0), Math.max(1, size.y * ratio | 0), { type: THREE.HalfFloatType, samples: high ? 2 : 0 });
-    composer = new EffectComposer(renderer, target);
-    composer.addPass(new RenderPass(scene, camera));
-    shafts = new ShaftPass(high ? 14 : 9);
-    composer.addPass(shafts);
-    bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), high ? .30 : .25, .62, 1.05);
-    // A mirror glint can be a thousand times white. Let it flare, not fog.
-    bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace("vec4 texel = texture2D( tDiffuse, vUv );", "vec4 texel = min( texture2D( tDiffuse, vUv ), vec4( 3.2 ) );");
-    composer.addPass(bloom);
-    const grade = new ShaderPass(Grade);
-    grade.uniforms.tShafts.value = shafts.a.texture;
-    composer.addPass(grade);
-    composer.addPass(new OutputPass());
-    const draw = () => composer.render();
-    draw.resize = (w, h, dpr) => {
-      composer.setPixelRatio(dpr);
-      composer.setSize(w, h);
-      bloom.setSize(w * dpr * .65, h * dpr * .65);
-      grade.uniforms.uAspect.value = w / h;
-    };
-    draw.set = ({ sun, shaft, rush, time, flash }) => {
-      shafts.sun.copy(sun);
-      shafts.power = shaft;
-      Object.assign(grade.uniforms.uShafts, { value: shaft });
-      grade.uniforms.uRush.value = rush;
-      grade.uniforms.uTime.value = time % 64;
-      grade.uniforms.uFlash.value = flash;
-    };
-    draw.dispose = () => { for (const pass of composer.passes) pass.dispose?.(); composer.dispose(); target.dispose(); };
-    draw.resize(size.x, size.y, ratio);
-    return draw;
-  } catch (error) {
-    console.info("Ironroad is drawing without its film finish.", error?.message ?? "");
-    composer?.dispose();
-    target?.dispose();
-    return null;
-  }
+  const shafts = renderer?.isWebGLRenderer ? new ShaftPass(high ? 14 : 9) : null, { bloom } = CRAFT_STYLES.gritty;
+  // Flames, lamps, sparks and the sun pass the threshold. Sunlit paint does not.
+  const draw = createHdrFinish(renderer, scene, camera, { high, ...bloom, strength: high ? bloom.strength : .25, ceiling: 5, scale: .65, before: [shafts], grade: Grade });
+  if (!draw) return null;
+  const { uniforms } = draw;
+  uniforms.tShafts.value = shafts.a.texture;
+  draw.set = ({ sun, shaft, rush, time, flash }) => {
+    shafts.sun.copy(sun);
+    shafts.power = uniforms.uShafts.value = shaft;
+    uniforms.uRush.value = rush;
+    uniforms.uTime.value = time % 64;
+    uniforms.uFlash.value = flash;
+  };
+  return draw;
 }

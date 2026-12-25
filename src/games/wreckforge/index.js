@@ -2,7 +2,8 @@ import { prepareGeometry } from "../../geometry.js";
 import { offline } from "../../art.js";
 import { motion } from "../../motion.js";
 import * as T from "three";
-import { SUN, air, getAssets, prepareWreckforgeAssets, weather } from "./assets.js";
+import { SUN, air, createRelief, finishRig, getAssets, prepareWreckforgeAssets } from "./assets.js";
+import { createContactShadow, createMirror, useFilmic } from "../../pbr-craft.js";
 import { createEffects, installCloudAtlas } from "./fx.js";
 import { BRICKISH, siteDust } from "./palette.js";
 import { createModules, dress, hasFar, structureMaterials } from "./modules.js";
@@ -25,15 +26,17 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, option
   const low = quality === "low", sim = createSimulation({ seed, difficulty: options.difficulty, finish, sound }), world = sim.world;
   const root = new T.Group(); root.name = "Wreckforge"; scene.add(root);
   const shared = air(), before = { env: scene.environment, envI: scene.environmentIntensity, rot: scene.environmentRotation.clone(), fov: camera.fov, near: camera.near, far: camera.far };
-  const materials = structureMaterials(shared), modules = createModules(shared, materials), quarry = createWorld(root, shared, materials, modules, low), fx = createEffects(root, shared, materials, low);
+  // Puddles lie at road height, so one mirror serves them all. High quality only.
+  const relief = createRelief(), flat = [], mirror = low ? null : createMirror(renderer, scene, camera, { level: .035, scale: .4, every: 2, hide: flat });
+  const materials = structureMaterials(shared, !low), modules = createModules(shared, materials), quarry = createWorld(root, shared, materials, modules, low, { relief, mirror }), fx = createEffects(root, shared, materials, low);
 
+  flat.push(...quarry.flat);
   afterDraw?.(getAssets()?.details, quarry.dress);
 
   // ---- light ------------------------------------------------------------------
-  const live = Boolean(renderer?.getContext), tone = live ? [renderer.toneMapping, renderer.toneMappingExposure] : null;
+  const live = Boolean(renderer?.getContext), restoreTone = live ? useFilmic(renderer, 1) : null;
   let environment = null;
   if (live) {
-    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
     const pmrem = new T.PMREMGenerator(renderer), hdr = getAssets()?.hdr;
     if (hdr) environment = pmrem.fromEquirectangular(hdr);
     else {
@@ -52,7 +55,10 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, option
 
   // ---- rig --------------------------------------------------------------------
   const rig = buildRig(options.accent ?? meta.accent, live), { turret, mortar, plow, roll, materials: skin } = rig.parts;
-  for (const [k, m] of Object.entries(skin)) weather(m, shared, ["paint", "armor", "steel", "track"].includes(k) ? { macro: .6, dust: k === "track" ? .8 : .66, streak: k === "paint" ? .4 : 0, chip: k === "paint" ? .9 : 0 } : {});
+  finishRig(skin, shared, relief);
+  // Two belts press the ground, and the hull hangs low between them.
+  const contact = createContactShadow({ width: 3.5, length: 7.2, soft: 1.5, strength: .72, feet: [[-1.52, 0, .26, 2.2], [1.52, 0, .26, 2.2]], color: 0x060404, lift: .3 });
+  contact.position.y = .07; contact.material.polygonOffsetFactor = -4; rig.add(contact); flat.push(contact);
   root.add(rig);
   const beam = new T.SpotLight(0xffe2b4, 0, 60, .5, .7, 1.4); beam.position.set(0, 3.4, -1.6); beam.target.position.set(0, .5, -22); rig.add(beam, beam.target);
   const shellMesh = new T.InstancedMesh(new T.SphereGeometry(.18, 10, 8).scale(1, 1, 2.6), new T.MeshBasicMaterial({ color: new T.Color(4.6, 1.7, .35) }), 12);
@@ -233,8 +239,8 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, option
     }
     mortar.position.z = -.02 + recoil * .55; recoil *= Math.exp(-dt * 7);
     roll(ready ? 0 : g.d);
-    skin.amber.emissiveIntensity = reducedMotion ? 2.4 : 1.2 + 4.2 * Math.max(0, Math.sin(t * 7)) ** 3;
-    skin.heat.emissiveIntensity = g.ram > 0 ? 9 : 2.2 + Math.sin(t * 17) * .3;
+    skin.amber.emissiveIntensity = reducedMotion ? 4 : 1.8 + 7 * Math.max(0, Math.sin(t * 7)) ** 3;
+    skin.heat.emissiveIntensity = g.ram > 0 ? 14 : 3.6 + Math.sin(t * 17) * .5;
     beam.intensity = low ? 0 : 130;
 
     if (dt > 0 && !ready && mode === "play") {
@@ -312,7 +318,7 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, option
   let lastRow = 1e9, lastAim = null;
   const spotEye = new T.Vector3();
 
-  const post = live ? createComposer(renderer, scene, camera, !low) : null;
+  const post = live ? createComposer(renderer, scene, camera, !low, () => mirror?.render()) : null;
   if (post) setDraw?.(post);
 
   let gone = false;
@@ -325,11 +331,12 @@ export function createGame({ afterDraw, scene, camera, renderer, setDraw, option
     modules.dispose();
     for (const m of [...Object.values(materials), ...Object.values(skin)]) { for (const k of ["map", "normalMap", "roughnessMap"]) m[k]?.dispose(); m.dispose(); }
     rig.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
+    contact.material.dispose(); relief.dispose();
     shellMesh.geometry.dispose(); shellMesh.material.dispose(); shellMesh.dispose(); sun.shadow.dispose?.(); sun.dispose(); beam.dispose();
     environment?.dispose();
     scene.environment = before.env; scene.environmentIntensity = before.envI; scene.environmentRotation.copy(before.rot);
     camera.up.set(0, 1, 0); camera.near = before.near; camera.far = before.far; camera.fov = before.fov; camera.updateProjectionMatrix();
-    if (tone) [renderer.toneMapping, renderer.toneMappingExposure] = tone;
+    restoreTone?.();
   }
   render(0, "ready");
   return { reset, update, render, status: sim.status, inspect: sim.inspect, dispose };

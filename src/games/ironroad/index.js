@@ -10,6 +10,9 @@ import { createFreight } from "./freight.js";
 import { addBurners, createEffects } from "./fx.js";
 import { createIronroadComposer } from "./post.js";
 import { altitude, frame, orient, place } from "./route.js";
+import { createFlags, pennants } from "./flags.js";
+import { createWash } from "./wash.js";
+import { createContactShadow, CRAFT_STYLES, hotCore, rimLight, surfaceDetail } from "../../pbr-craft.js";
 import { meta } from "./meta.js";
 
 export { createAsset, createSimulation, meta };
@@ -21,10 +24,23 @@ const wear = {
   Livery: [.34, .42], Stripe: [.4, .7], Plate: [.5, .7], Flare: [.55, .2], Steel: [.35, .4], Iron: [.3, .5], Alloy: [.2, .15], Pipe: [.12, .5], Black: [.45, 0],
   Rubber: [.75, 0], Tread: [.85, 0], Rim: [.5, .35], Disc: [0, .2], Drum: [.45, .9], Nitro: [.4, .4], Cloth: [.4, 0], Suit: [.35, 0], Helmet: [.3, .15], Chrome: [.12, .12], Cage: [.3, .3], Red: [.3, .2], Chalk: [.8, 0], Bolt: [.3, .5],
 };
-function weather(materials, air) {
+// Relief per finish: surface, tiles per metre, bump, roughness swing. Mirror
+// chrome keeps a tight gloss while rust, rubber and cloth stay matte. The last
+// figure is how dark the hollows go, and defaults to the bump.
+const relief = {
+  Livery: ["rust", .55, .05, .30, .16], Stripe: ["rust", .8, .08, .5, .30], Plate: ["panel", 1.5, .9, 1], Flare: ["steel", 2.4, .4, .6], Steel: ["steel", 4, .6, 1], Iron: ["rust", 5, .9, .8], Alloy: ["steel", 5, .4, .8],
+  Pipe: ["steel", 3, .3, .8], Rim: ["steel", 5, .5, .9], Drum: ["rust", 2.6, 1, 1], Cage: ["rust", 4, .5, .9], Black: ["asphalt", 2, .4, .4], Rubber: ["asphalt", 1.6, .35, .3], Nitro: ["steel", 4, .3, .7], Bolt: ["steel", 9, .4, .8],
+  Cloth: ["cloth", 3, 1.1, .5], Suit: ["cloth", 3, 1.1, .5], Chrome: ["steel", 4, .06, .35],
+};
+// Lamps: brightness against the showroom, and prisms per metre in the lens.
+const lamps = { Headlight: [2.6, 26], Amber: [3, 40], Amberlamp: [3.4, 26], Taillight: [2.2, 46], Burner: [1, 0], Gauge: [1, 0] };
+function weather(materials, air, surfaces) {
   for (const [name, m] of Object.entries(materials)) {
     const [dust, grime] = wear[name] ?? [0, 0];
     dusty(m, air, { dust, grime, scale: 1.9, key: name === "Glass" ? "glass" : "car" });
+    if (relief[name]) { const [kind, scale, bump, rough, cavity = Math.min(1, bump)] = relief[name]; surfaceDetail(m, { map: surfaces.detail(kind), scale, bump, rough, cavity }); }
+    if (lamps[name]) { m.emissiveIntensity *= lamps[name][0]; hotCore(m, { prism: lamps[name][1] }); }
+    else if (name !== "Glass") rimLight(m, { sun: air.uSun, tint: CRAFT_STYLES.gritty.rimTint, cool: 0x10181f, strength: m.metalness > .5 ? 1.5 : 1, power: 4.5 });
   }
   return materials;
 }
@@ -34,7 +50,7 @@ export async function createShowcaseAsset(accent = meta.accent) {
   await prepareIronroadAssets();
   const surfaces = createSurfaces(), air = createAir(surfaces.grain());
   air.uHaze.value.x = 0;
-  const { root } = createVehicle(accent, { materials: weather(vehicleMaterials(accent), air) });
+  const { root } = createVehicle(accent, { materials: weather(vehicleMaterials(accent), air, surfaces) });
   root.updateMatrixWorld(true);
   return root;
 }
@@ -61,7 +77,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     scene.environment = environment.race.texture;
     scene.environmentIntensity = .62;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = .80;
+    renderer.toneMappingExposure = CRAFT_STYLES.gritty.exposure;
   }
   root.add(sky);
 
@@ -77,35 +93,39 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
 
   const steel = createSteelwork(air, surfaces);
   createCanyon(root, air, surfaces, { gap: headless ? 9 : high ? 1 : 1.9, high });
+  createWash(root, air, surfaces, { gap: headless ? 9 : high ? 1 : 1.8 });
   const road = createOverpass(root, air, surfaces, steel, { high, headless });
+  createFlags(root, air, surfaces, steel, { count: high ? 86 : 44 });
   afterDraw?.(surfaces.details, road.dress);
   const freight = createFreight(root, air, surfaces, steel, { high, headless });
   const fx = createEffects(root, air, { high, calm: reducedMotion, stacks: headless ? {} : freight.plumes });
 
   // --- Cars ---------------------------------------------------------------
   // Soft occlusion under each floor pan, where a low sun cannot reach.
-  const contact = new THREE.PlaneGeometry(3.3, 6.6).rotateX(-Math.PI / 2);
-  const contactMaterial = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-    vertexShader: "varying vec2 v; void main(){ v = position.xz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }",
-    fragmentShader: "varying vec2 v; void main(){ vec2 q = max(abs(v) - vec2(.72, 2.15), 0.); gl_FragColor = vec4(vec3(.008,.006,.005), .82*(1. - smoothstep(0., .85, length(q)))); }",
+  const contact = createContactShadow({
+    width: 1.72, length: 4.5, soft: .8, strength: .84,
+    feet: [[-.84, -1.42, .10, .12], [.84, -1.42, .10, .12], [-.86, 1.36, .15, .14], [.86, 1.36, .15, .14]],
   });
-  const shiny = [];
+  const shiny = [], pennant = pennants(air, surfaces);
   function rig(paint, stripe, hero) {
-    const materials = weather(vehicleMaterials(paint, { stripe }), air);
+    const materials = weather(vehicleMaterials(paint, { stripe }), air, surfaces);
     if (environment) for (const m of Object.values(materials)) {
       // Bodywork mirrors the sky harder than the desert soaks it up.
       m.envMap = environment.race.texture; m.envMapIntensity = m.clearcoat ? .80 : m.metalness > .3 ? 1.1 : .62;
       shiny.push(m);
     }
-    materials.Livery.color.multiplyScalar(.56);   // Enamel is darker than its swatch in full sun.
+    // Enamel is darker than its swatch in full sun, and the white is old.
+    materials.Livery.color.multiplyScalar(.50);
+    materials.Stripe.color.multiplyScalar(.52);
     const car = createVehicle(paint, { materials });
     const small = [];
     car.root.traverse(o => { if (o.isMesh && ["Chrome", "Red", "Gauge", "Cloth", "Suit", "Helmet", "Visor", "Cage", "Alloy", "Disc", "Chalk", "Iron", "Bolt"].includes(o.name)) small.push(o); });
     root.add(car.root);
-    const under = new THREE.Mesh(contact, contactMaterial);
+    const rag = pennant();
+    car.body.add(rag);
+    small.push(rag);
+    const under = contact.clone();
     under.position.y = .035;
-    under.renderOrder = 1;
     car.root.add(under);
     return { ...car, small, hero, flames: addBurners(car.body, air), yaw: 0, roll: 0, pitch: 0, heave: 0, sink: 0, turn: 0, spin: 0, steer: 0, last: 0, speed: 0, slope: 0, seam: 0, rough: 0 };
   }
@@ -289,7 +309,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     camera.getWorldDirection(sunView);
     const facing = sunView.dot(ray), off = Math.max(Math.abs(ndc.x), Math.abs(ndc.y));
     draw.set({
-      sun: { x: ndc.x * .5 + .5, y: ndc.y * .5 + .5 }, shaft: facing > 0 ? .22 * clamp((facing - .35) / .4, 0, 1) * clamp((2.1 - off) / .8, 0, 1) : 0,
+      sun: { x: ndc.x * .5 + .5, y: ndc.y * .5 + .5 }, shaft: facing > 0 ? .15 * clamp((facing - .35) / .4, 0, 1) * clamp((2.1 - off) / .8, 0, 1) : 0,
       rush: reducedMotion ? 0 : clamp((swing.fov - 64) / 14, 0, 1) * (s.boosting ? 1 : .35), time: clock, flash,
     });
   }
@@ -336,7 +356,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
     }
     flare.intensity = player.flames[0].material.uniforms.uPower.value * (24 + 7 * Math.sin(clock * 47));
     const brake = !still && steering !== null && braking;
-    player.materials.Taillight.emissiveIntensity += ((brake ? 7 : 1.7) - player.materials.Taillight.emissiveIntensity) * .35;
+    player.materials.Taillight.emissiveIntensity += ((brake ? 13 : 3.6) - player.materials.Taillight.emissiveIntensity) * .35;
     player.materials.Burner.emissiveIntensity = 2.2 + 16 * player.flames[0].material.uniforms.uPower.value;
     road.amber.emissiveIntensity = reducedMotion ? 5 : 3 + 6 * Math.max(0, Math.sin(clock * 5.2));
     road.red.emissiveIntensity = reducedMotion ? 4 : 1.6 + 7 * Math.max(0, Math.sin(clock * 2.3));
@@ -395,6 +415,7 @@ export function createGame({ afterDraw, renderer, scene, camera, setDraw, qualit
       root.traverse(o => {
         o.geometry?.dispose();
         if (o.isInstancedMesh) o.dispose();
+        o.customDepthMaterial?.dispose();
         if (o.shadow) o.shadow.dispose?.();
         for (const m of [o.material].flat()) {
           if (!m) continue;

@@ -1,12 +1,13 @@
 // The quarry around the corridor: sky, terraced walls, wet asphalt, rubble mounds,
 // floodlight towers and scattered yard props. None of it collides with the rig.
 import * as T from "three";
-import { GLOW, HAZE, fbm, getAssets, maps, skyTexture, weather } from "./assets.js";
+import { GLOW, HAZE, dusk, fbm, getAssets, maps, quarryRock, skyTexture, weather } from "./assets.js";
+import { bannerGeometry, CAUSTICS, hotCore, MIRROR, surfaceDetail, translucent, windBlown, windDepth } from "../../pbr-craft.js";
 import { Kit, at, box } from "./geo.js";
 import { LENGTH, LEVEL, ROAD } from "./level.js";
 import { hash } from "./modules.js";
 
-const NEAR = 70, FAR = -(LENGTH + 130);
+const P = Math.PI, NEAR = 70, FAR = -(LENGTH + 130);
 
 function skyDome(shared) {
   const map = skyTexture();
@@ -87,7 +88,7 @@ function cliffs(material) {
   return group;
 }
 
-export function createWorld(root, shared, materials, modules, low) {
+export function createWorld(root, shared, materials, modules, low, { relief, mirror } = {}) {
   const owned = [], own = (o) => (owned.push(o), o);
   const sky = skyDome(shared); root.add(sky);
   const groundMat = (set, scale, o, w) => own(weather(new T.MeshStandardMaterial({ ...maps(set, scale), ...o }), shared, w));
@@ -103,11 +104,13 @@ export function createWorld(root, shared, materials, modules, low) {
 
   // Asphalt with worn paint, crumbling shoulders and standing water that mirrors the dusk.
   const asphalt = groundMat("asphalt", 1, { color: 0xb9b2ab, roughness: 1, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, normalScale: new T.Vector2(1.3, 1.3) }, { macro: .7 });
+  surfaceDetail(asphalt, { map: relief.get("asphalt"), scale: 2.6, bump: .45, cavity: .8, rough: .5, uv: "vCraftUv" });
   const base = asphalt.onBeforeCompile;
   asphalt.onBeforeCompile = (s) => {
     base(s);
+    if (mirror) Object.assign(s.uniforms, mirror.uniforms);
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nfloat puddle=0.;")
+      .replace("#include <common>", `#include <common>\nfloat puddle=0.; ${mirror ? MIRROR : ""} ${CAUSTICS}`)
       .replace("#include <alphamap_fragment>", `
 #ifdef USE_MAP
  float n1=mottle(vSpot.xz*vec2(.16,.075)), n2=mottle(vSpot.xz*1.9)*.2, wear=mottle(vSpot.zx*.7+9.)*.2;
@@ -122,20 +125,27 @@ export function createWorld(root, shared, materials, modules, low) {
  diffuseColor.rgb*=mix(1.,.34,puddle);
 #endif`)
       .replace("#include <opaque_fragment>", `#include <opaque_fragment>
- if(puddle>.001){ // Still water mirrors the painted dusk rather than the coarse light probe.
-  vec3 ray=normalize(vSpot-cameraPosition), up=reflect(ray,vec3(0.,1.,0.)); float f=.03+.97*pow(1.-max(up.y,0.),5.);
+ if(puddle>.001){ // Still water mirrors the real scene where a mirror is drawn, and painted dusk elsewhere.
+  vec2 w=vSpot.xz*1.3+vec2(uTime*.35,-uTime*.22); vec2 wind=vec2(cloudy(w)-cloudy(w+vec2(.35,0.)),cloudy(w)-cloudy(w+vec2(0.,.35)))*.05*smoothstep(.35,.7,cloudy(vSpot.xz*.23+uTime*.06));
+  vec3 ray=normalize(vSpot-cameraPosition), up=reflect(ray,normalize(vec3(wind.x,1.,wind.y))); float f=.03+.97*pow(1.-max(up.y,0.),5.);
   vec3 dusk=mix(hazeColor(up),vec3(.13,.17,.38),smoothstep(0.,.45,up.y))+vec3(1.6,.6,.16)*pow(max(dot(up,uGlow),0.),60.);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.016,.014,.013)+dusk*min(1.,f*1.5),puddle);
+${mirror ? "  vec4 seen=craftMirror(vSpot,wind*.35); dusk=mix(dusk,min(seen.rgb,vec3(9.)),seen.a);" : ""}
+  // Shallow rims show the bed, crossed by threads of focused evening light.
+  float shallow=smoothstep(1.,.35,puddle); vec3 bed=diffuseColor.rgb*(.35+uWarm*craftCaustics(vSpot.xz*1.6,uTime*.55)*1.3)*shallow;
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.016,.014,.013)+bed+dusk*min(1.,f*1.9+.05),puddle);
  }`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.2,puddle);")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,puddle*.985));");
   };
-  asphalt.customProgramCacheKey = () => "wreck-road";
+  asphalt.customProgramCacheKey = () => "wreck-road" + Boolean(mirror);
   const road = new T.Mesh(new T.PlaneGeometry(ROAD * 2 + 3, long).rotateX(-Math.PI / 2).translate(0, .035, (NEAR + FAR) / 2), asphalt);
   { const p = road.geometry.attributes.position, uv = road.geometry.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 4.2, p.getZ(i) / 4.2); }
   road.receiveShadow = true; road.name = "Road"; root.add(road);
 
-  root.add(cliffs(groundMat("cliff", 1, { color: 0xe6e2e6, roughness: 1, normalScale: new T.Vector2(1.25, 1.25) }, { macro: .8, gray: .42, big: .75, blend: true })));
+  const rock = groundMat("cliff", 1, { color: 0xe6e2e6, roughness: 1, normalScale: new T.Vector2(1.25, 1.25) }, { macro: .8, gray: .42, big: .75, blend: true });
+  quarryRock(rock, relief);
+  if (!low) dusk(rock, shared, .14, 3.6);
+  root.add(cliffs(rock));
 
   // Rubble that builds up in the simulation's height field, redrawn around the rig.
   const RX = 34, RZ = low ? 70 : 120, mound = new T.Mesh(grid(RX, RZ, (a, b) => [a, 0, -b], (a, b) => [a, b]), groundMat("gravel", 1, { color: 0xb5a99e, roughness: 1, normalScale: new T.Vector2(1.8, 1.8) }, { macro: .9, gray: .3 }));
@@ -176,10 +186,22 @@ export function createWorld(root, shared, materials, modules, low) {
   lampKit.add("concrete", box(2, .8, 2, .08), at(0, .3, 0)); lampKit.add("steel", box(3.6, .12, 1.1, .01), at(0, 17, 0));
   for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { lampKit.add("steel", box(.95, .7, .3, .03), at(-1.15 + i * 1.15, 17.6 + j * .85, .3, .35)); lampKit.add("lit", box(.8, .55, .04, .005), at(-1.15 + i * 1.15, 17.55 + j * .85, .47, .35)); }
   for (const b of lampKit.bins.values()) b.tint = true;
-  const lampParts = [...lampKit.bins.keys()].map((k) => ({ geometry: own(lampKit.geometry(k, 1)), material: k === "lit" ? own(weather(new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd9a0, emissiveIntensity: 5 }), shared)) : materials[k] }));
+  const lampParts = [...lampKit.bins.keys()].map((k) => ({ geometry: own(lampKit.geometry(k, 1)), material: k === "lit" ? own(weather(new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffc988, emissiveIntensity: 9 }), shared)) : materials[k] }));
+  for (const { material } of lampParts) if (material !== materials.steel && material !== materials.concrete) hotCore(material, { white: .5 });
   const lights = [];
   for (let d = -20; d < LENGTH + 60; d += 74) for (const s of [-1, 1]) lights.push(at(s * 30.2, 0, -d - (s > 0 ? 20 : 0), 0, -s * 1.25));
   place(lampParts, lights);
+  // Torn site pennants on the towers. The low glow shines straight through them.
+  {
+    const wind = { time: shared.uTime, amount: .32, length: 2.6, speed: 5 }, cloth = own(weather(new T.MeshStandardMaterial({ color: 0xb4480f, roughness: 1, side: T.DoubleSide }), shared));
+    surfaceDetail(cloth, { map: relief.get("cloth"), scale: 2, bump: 1.2 });
+    translucent(cloth, { sun: shared.uGlow, tint: 0xff8a34, thin: .16, spread: 4, mask: "(.4+.6*gDetail.b)" });
+    windBlown(cloth, wind);
+    const flags = own(new T.InstancedMesh(own(bannerGeometry({ width: 4.2, height: 1.5, tatter: .45, taper: .35, seed: 12 })), cloth, lights.length));
+    lights.forEach((m, i) => flags.setMatrixAt(i, at(m.elements[12], 14.6, m.elements[14], 0, (hash(i, 5) - .5) * .9 + (m.elements[12] > 0 ? P : 0))));
+    flags.castShadow = !low; flags.customDepthMaterial = own(windDepth(wind)); flags.frustumCulled = false; flags.name = "Site pennants";
+    root.add(flags);
+  }
 
   const free = (x, d, r) => !LEVEL.some((p) => { const w = p.kind === "frame" ? p.nx * 2.2 : p.kind === "bridge" ? 17 : 5, l = p.kind === "frame" ? p.nd * 2.2 : 5; return Math.abs(x - p.x) < w + r && Math.abs(d - p.d) < l + r; });
   const props = getAssets()?.props ?? {};
@@ -209,11 +231,12 @@ export function createWorld(root, shared, materials, modules, low) {
   for (const [x, z, f] of [[-74, -300, 1], [78, -500, -1], [-70, -640, 1]]) { rim("mast0", Array.from({ length: 15 }, (_, j) => [x, 26 + j * 4.6, z, 0, 1.4])); rim("jib0", Array.from({ length: 10 }, (_, j) => [x + f * (j * 4.7 - 9), 95, z, 0, 1.4])); }
 
   return {
-    heap, dress,
+    heap, dress, flat: [yard, road, mound],
     update(camera) { sky.position.copy(camera.position); },
     dispose() {
       sky.geometry.dispose(); sky.material.uniforms.uSky.value?.dispose(); sky.material.dispose();
       root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && ["Yard", "Road", "Rubble", "Quarry Wall"].includes(o.name)) o.geometry.dispose(); });
+      if (mirror) mirror.dispose();
       for (const o of owned) { if (o.isMaterial) for (const k of ["map", "normalMap", "roughnessMap"]) o[k]?.dispose(); o.dispose?.(); }
     },
   };

@@ -2,14 +2,14 @@
 // size around its own centre, so a member can break free without any texture swim.
 import * as T from "three";
 import { Kit, at, box, drum, lathe, lie, pipe, plate } from "./geo.js";
-import { getAssets, maps, texture, weather } from "./assets.js";
+import { dusk, getAssets, maps, texture, weather } from "./assets.js";
 import { BEAM, COLUMN, CRANE_H, DECK_Y, DRUM, PANEL, SILO_H, SILO_LEG, SILO_R, SLAB, STACK_H, TANK } from "./level.js";
 
 const P = Math.PI, YELLOW = 0xd9a11c, RED = 0xa51d12, CREAM = 0xcfc7b2, BLACK = 0x17140f, GREEN = 0x4d6a5c;
 export const hash = (a, b = 0, c = 0) => { let n = Math.imul(a + 11, 374761393) + Math.imul(b + 7, 668265263) + Math.imul(c + 3, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 
 // ---- shared materials -------------------------------------------------------
-export function structureMaterials(shared) {
+export function structureMaterials(shared, high = true) {
   const tiled = (set, scale, o, w) => weather(new T.MeshStandardMaterial({ ...maps(set, scale), vertexColors: true, ...o }), shared, { offset: true, ...w });
   const m = {
     concrete: tiled("concrete", .27, { color: 0xf3e9da, roughness: .98 }, { macro: .7, streak: .34, soot: .3 }),
@@ -24,6 +24,7 @@ export function structureMaterials(shared) {
     lit: weather(new T.MeshStandardMaterial({ color: 0x4a2c10, emissive: 0xffa548, emissiveIntensity: 1.7, roughness: .4 }), shared),
   };
   m.paint.normalScale.set(.7, .7);
+  if (high) for (const [key, power] of Object.entries({ concrete: .5, dirty: .5, brick: .5, steel: .8, paint: .8, sheet: .7, hazard: .7 })) dusk(m[key], shared, power);
   return m;
 }
 const SCALE = { concrete: 1, dirty: 1, fracture: 1, brick: 1, steel: 1, paint: 1, sheet: 1, hazard: 1, glass: 1, lit: 1 };

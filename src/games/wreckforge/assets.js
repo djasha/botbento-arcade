@@ -4,6 +4,7 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { artPack, copyTexture, offline } from "../../art.js";
+import { craftDetail, hook, hotCore, inject, rimLight, surfaceDetail } from "../../pbr-craft.js";
 
 const SETS = ["concrete", "dirty", "fracture", "brick", "steel", "paint", "corrugated", "hazard", "asphalt", "gravel", "cliff"];
 export const SUN = new T.Vector3(-.80, .46, .38).normalize();
@@ -150,6 +151,12 @@ float cloudy(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(m
 float mottle(vec2 p){ return cloudy(p)*.5+cloudy(p*2.3+7.1)*.3+cloudy(p*5.1+3.7)*.2; }
 vec3 hazeColor(vec3 ray){ float g=max(dot(normalize(ray*vec3(1.,.6,1.)),uGlow),0.); return mix(uCool,uWarm,pow(g,5.)*.8+pow(g,1.5)*.16); }
 float hazeAmount(float d,float y){ return 1.-exp(-d*uDensity*mix(1.25,.5,clamp(y/60.,0.,1.))); }
+// Quarry dust lies in banks near the ground and drifts. It is read in the air
+// along the ray, never on the far wall, so it cannot streak down a cliff.
+float dustBank(vec3 ray,float far,float t){
+  vec3 a=cameraPosition+ray*min(far,30.), b=cameraPosition+ray*min(far,85.);
+  float bank=cloudy(a.xz*.06+a.y*.11+vec2(t*.10,t*.05))*.5+cloudy(b.xz*.031+b.y*.07+vec2(t*.04,-t*.06))*.5;
+  float low=(exp(-max(a.y,0.)*.22)+exp(-max(b.y,0.)*.16))*.5; return (1.-exp(-far*.0062))*low*smoothstep(.25,.8,bank)*.62; }
 `;
 
 // Adds haze, large-scale grime and per-instance texture offsets to a standard material.
@@ -175,7 +182,7 @@ export function weather(material, shared, { macro = 0, streak = 0, gray = 0, off
 #endif
  vSpot=(modelMatrix*spot).xyz;`);
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vSpot;\n" + HAZE)
+      .replace("#include <common>", "#include <common>\nvarying vec3 vSpot; uniform float uTime;\n" + HAZE)
       .replace("#include <map_fragment>", "#include <map_fragment>" + (macro ? `
 #ifdef USE_MAP
 ${blend ? " diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*texture2D(map,mat2(.8,-.6,.6,.8)*vMapUv*.63+.37).rgb,smoothstep(.38,.6,mottle(vMapUv*.8)));\n" : ""} diffuseColor.rgb*=1.+(mottle(vMapUv*1.7)-.5)*${macro.toFixed(2)}+(mottle(vMapUv*.31+5.)-.5)*${macro.toFixed(2)};${streak ? `
@@ -189,9 +196,58 @@ ${blend ? " diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*texture2D(map,mat2(.8,
  diffuseColor.rgb*=mix(${(1 - soot).toFixed(2)},1.,smoothstep(0.,3.4,vSpot.y+(mottle(vSpot.xz*.6)-.5)*3.));` : ""))
       .replace("#include <tonemapping_fragment>", `
  if(!(gl_FragColor.r<40.)) gl_FragColor.r=40.; if(!(gl_FragColor.g<40.)) gl_FragColor.g=40.; if(!(gl_FragColor.b<40.)) gl_FragColor.b=40.; // Blast lights on wet ground can overflow half floats.
- { vec3 ray=vSpot-cameraPosition; float far=length(ray); gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor(ray/far),hazeAmount(far,vSpot.y)); }
+ { vec3 ray=vSpot-cameraPosition; float far=length(ray); ray/=far; vec3 air=hazeColor(ray); gl_FragColor.rgb=mix(gl_FragColor.rgb,air,hazeAmount(far,vSpot.y)); gl_FragColor.rgb=mix(gl_FragColor.rgb,air*.7+vec3(.20,.135,.09),dustBank(ray,far,uTime)); }
 #include <tonemapping_fragment>`);
   };
   material.customProgramCacheKey = () => ["wreck", macro, streak, gray, offset, soot, dust, big, calm, blend, chip].join();
   return material;
+}
+
+// ---- craft ------------------------------------------------------------------
+// Close-up relief for one game: each surface is packed once and shared.
+export function createRelief() {
+  const made = new Map();
+  return {
+    get(kind) { if (!made.has(kind)) made.set(kind, craftDetail(kind, { anisotropy: 8 })); return made.get(kind); },
+    dispose() { for (const t of made.values()) t.dispose(); made.clear(); },
+  };
+}
+// The dusk glow stands ahead of the road and edges everything in amber. The far
+// side keeps a little blue from the open sky.
+export const dusk = (material, shared, strength = 1, power = 3.4) => rimLight(material, { sun: shared.uGlow, tint: 0xff9a4e, cool: 0x1b2850, strength, power, shadowed: false });
+
+// Finish per part of the rig: surface, tiles, bump, roughness swing, cavity, rim.
+const FINISH = {
+  paint: ["rust", .8, .16, .5, .35, .9], armor: ["panel", .9, .7, .9, .8, 1], steel: ["steel", 2, .5, 1, .6, 1.3], track: ["rust", 2, .7, .8, .9, .7], rubber: ["asphalt", 1.2, .4, .3, .8, .5],
+  chrome: ["steel", 2.4, .08, .5, .2, 1.5], brass: ["steel", 2.4, .22, .9, .4, 1.4], hazard: ["rust", 1.2, .25, .5, .5, .9],
+};
+const LAMPS = { amber: [1.6, 0], lamp: [2.4, 9], heat: [1.5, 0] };
+export function finishRig(skin, shared, relief) {
+  for (const [name, m] of Object.entries(skin)) {
+    weather(m, shared, ["paint", "armor", "steel", "track"].includes(name) ? { macro: .6, dust: name === "track" ? .8 : .66, streak: name === "paint" ? .4 : 0, chip: name === "paint" ? .9 : 0 } : {});
+    if (LAMPS[name]) { m.emissiveIntensity *= LAMPS[name][0]; hotCore(m, { prism: LAMPS[name][1] }); }
+    if (!FINISH[name]) continue;
+    const [kind, scale, bump, rough, cavity, rim] = FINISH[name];
+    surfaceDetail(m, { map: relief.get(kind), scale, bump, rough, cavity });
+    dusk(m, shared, rim);
+  }
+}
+
+// Beds of ochre, rust and grey run level through the wall, whatever shape the
+// blasting left. Drill marks score the steep faces, and ledges hold pale dust.
+export function quarryRock(material, relief) {
+  surfaceDetail(material, { map: relief.get("rock"), scale: 1.35, bump: .62, cavity: .6, rough: .8 });
+  return hook(material, "strata", s => {
+    s.vertexShader = inject(inject(s.vertexShader, "#include <common>", "varying vec3 vFace;"), "#include <begin_vertex>", "vFace=normal;");
+    s.fragmentShader = inject(inject(s.fragmentShader, "#include <common>", "varying vec3 vFace;"), "#include <color_fragment>", `{
+      vec3 face=normalize(vFace); float steep=smoothstep(.72,.35,abs(face.y));
+      float level=vSpot.y+(mottle(vSpot.xz*.035)-.5)*7.+(mottle(vSpot.xz*.21+vSpot.y*.1)-.5)*1.1;
+      float thick=cloudy(vec2(level*.17,3.1)), thin=cloudy(vec2(level*.83,9.7)), seam=smoothstep(.10,.02,abs(fract(level*.19)-.5));
+      vec3 bed=mix(vec3(.66,.56,.49),vec3(1.16,.84,.62),smoothstep(.25,.75,thick)); bed=mix(bed,vec3(1.32,1.16,.96),smoothstep(.62,.86,thin)*.6);
+      diffuseColor.rgb*=mix(vec3(1.),bed,.35+.5*steep)*(1.-.45*seam*steep);
+      float drill=abs(fract(vCraftUv.x*11./1.9)-.5)*1.9, bench=smoothstep(.2,.55,cloudy(vec2(vCraftUv.x*1.7,floor(level*.09))));
+      diffuseColor.rgb*=1.-.42*smoothstep(.10,.03,drill)*steep*bench*smoothstep(.35,.6,cloudy(vec2(vCraftUv.x*5.,level*.22)));
+      diffuseColor.rgb*=mix(1.,gDetail.b,.28);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.215,.155),(1.-steep)*.38*smoothstep(.3,.7,mottle(vSpot.xz*.3))); }`);
+  });
 }

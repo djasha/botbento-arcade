@@ -32,6 +32,14 @@ float hazeAmount(vec3 from, vec3 dir, float dist){
   float path = abs(dy) < 1e-5 ? dist : (1.0-exp(-clamp(dy*dist, -6.0, 40.0)))/dy;
   return 1.0-exp(-start*path);
 }
+// Dust hangs in banks that the wind pushes over the road.
+// They are read in the air along the ray. Read on the far surface, they would
+// paint vertical curtains down every cliff.
+float hazeDrift(vec3 from, vec3 dir, float dist){
+  vec3 a = from + dir*min(dist, 55.0), b = from + dir*min(dist, 190.0); vec2 wind = vec2(-.010, .022)*uTime*uHaze.w;
+  float bank = texture2D(uNoise, a.xz*.0065 + a.y*vec2(.004,.017) + wind).r*.5 + texture2D(uNoise, b.xz*.0021 + b.y*vec2(.002,.0085) + wind*.4).g*.5;
+  return mix(1.0, .62 + .76*smoothstep(.36, .64, bank), smoothstep(12.0, 90.0, dist));
+}
 `;
 
 // options: dust  sand settling on upward faces, 0..1
@@ -51,7 +59,7 @@ export function dusty(material, air, { dust = 0, grime = 0, scale = 1, key = "",
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWorld; varying vec3 vUp; varying vec3 vLocal; varying float vSeed;\nfloat gDust = 0.0, gRust = 0.0;\n" + HAZE)
       .replace("#include <fog_fragment>", `{ vec3 ray = vWorld-cameraPosition; float len = max(length(ray), 1e-3); ray /= len;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeLight(ray), hazeAmount(cameraPosition, ray, len)); }`);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeLight(ray), min(1., hazeAmount(cameraPosition, ray, len)*hazeDrift(cameraPosition, ray, len))); }`);
     // The haze needs no fog flag; make sure the hook exists either way.
     if (!shader.fragmentShader.includes("hazeAmount(cameraPosition")) throw new Error("Haze hook missing");
     if (dust || grime) {

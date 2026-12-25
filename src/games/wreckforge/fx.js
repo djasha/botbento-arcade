@@ -79,7 +79,8 @@ export function createEffects(root, shared, materials, low) {
         col=mix(col,hazeColor(ray),hazeAmount(far,vWorld.y));
         // Blackbody core: white-hot where dense and young, sooty at the rim.
         float heat=clamp(vTone.a*(a.b*1.35+a.a*.35)-.18,0.,1.6);
-        vec3 fire=vec3(3.2,.66,.07)*heat*heat*1.7+vec3(2.4,1.5,.55)*pow(heat,5.)*.55;
+        float fold=.42+.95*smoothstep(.25,.85,a.b*.6+a.a*.5);   // Soot folds keep a fireball from going flat.
+        vec3 fire=(vec3(3.5,.52,.035)*heat*heat*1.25+vec3(2.7,1.25,.32)*pow(heat,6.)*.30)*fold;
         gl_FragColor=vec4(col*alpha*(1.-min(1.,heat))+fire*alpha,alpha*(1.-.35*min(1.,heat)));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

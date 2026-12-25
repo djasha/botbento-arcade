@@ -1,11 +1,7 @@
 // HDR pipeline: multisampled half-float scene -> bloom -> grade with blast ripple and
 // flash -> ACES output. Returns null without a live WebGL renderer.
 import * as T from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { CRAFT_STYLES, createHdrFinish } from "../../pbr-craft.js";
 
 const Grade = {
   uniforms: {
@@ -23,7 +19,7 @@ const Grade = {
       uv-=d/r*ring*.011/vec2(uAspect,1.);
       vec2 pull=(uv-.5)*(uRush*.012*dot(mid,mid)+ring*.004+.0012*dot(mid,mid));
       vec3 c=vec3(texture2D(tDiffuse,uv-pull).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv+pull).b);
-      if(uRush>.01){ vec3 b=vec3(0.); float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); for(int i=0;i<12;i++) b+=min(texture2D(tDiffuse,uv-(uv-vec2(.5,.45))*(float(i)+j)*.0042*uRush*smoothstep(.15,.8,length(mid))).rgb,vec3(6.)); c=mix(c,b/12.,smoothstep(.15,.6,length(mid))); }
+      if(uRush>.01){ vec3 b=vec3(0.); float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); for(int i=0;i<12;i++) b+=min(texture2D(tDiffuse,uv-(uv-vec2(.5,.45))*(float(i)+j)*.0030*uRush*smoothstep(.15,.8,length(mid))).rgb,vec3(6.)); c=mix(c,b/12.,smoothstep(.15,.6,length(mid))); }
       if (any(isnan(c)) || any(isinf(c))) c=vec3(1.);
       float l=dot(c,vec3(.2126,.7152,.0722));
       // Teal shadows, amber highlights, a little extra bite in the mids.
@@ -37,27 +33,8 @@ const Grade = {
     }`,
 };
 
-export function createComposer(renderer, scene, camera, high) {
-  if (!renderer?.getContext || typeof window === "undefined") return null;
-  const size = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio();
-  const target = new T.WebGLRenderTarget(Math.max(1, size.x * ratio), Math.max(1, size.y * ratio), { type: T.HalfFloatType, samples: high ? 2 : 0 });
-  const composer = new EffectComposer(renderer, target);
-  composer.setPixelRatio(ratio); composer.setSize(size.x, size.y);
-  const bloom = new UnrealBloomPass(new T.Vector2(size.x, size.y), high ? .27 : .24, .6, 1.1), grade = new ShaderPass(Grade), render = new RenderPass(scene, camera), output = new OutputPass();
-  // A single non-finite HDR sample from a blast can spread across every blur
-  // mip. Limit energy before downsampling, while preserving the bright core.
-  const highPass = bloom.materialHighPassFilter;
-  highPass.fragmentShader = highPass.fragmentShader.replace("vec4 texel = texture2D( tDiffuse, vUv );", `
-    vec4 texel = texture2D( tDiffuse, vUv );
-    if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.);
-    texel = clamp(texel, 0., 6.);`);
-  for (const pass of [render, bloom, grade, output]) composer.addPass(pass);
-  const u = grade.uniforms;
-  u.uAspect.value = size.x / Math.max(1, size.y);
-  bloom.setSize(size.x * ratio * .65, size.y * ratio * .65);
-  const draw = () => composer.render();
-  draw.uniforms = u;
-  draw.resize = (w, h, dpr) => { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom.setSize(w * dpr * .65, h * dpr * .65); u.uAspect.value = w / h; };
-  draw.dispose = () => { bloom.dispose(); grade.dispose(); output.dispose(); composer.dispose(); target.dispose(); };
-  return draw;
+export function createComposer(renderer, scene, camera, high, prepare) {
+  const { bloom } = CRAFT_STYLES.gritty;
+  // Only fire, lamps, sparks and the forge pass the threshold, never dusty concrete.
+  return createHdrFinish(renderer, scene, camera, { high, ...bloom, strength: high ? .27 : .24, threshold: 1.15, ceiling: 6, scale: .65, prepare, grade: Grade });
 }

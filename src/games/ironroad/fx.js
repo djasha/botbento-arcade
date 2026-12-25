@@ -154,14 +154,14 @@ export function createFlame(air, small = false) {
     vertexShader: `uniform float uTime, uPower; uniform sampler2D uNoise; varying float vT; varying vec3 vN, vV; varying vec2 vA;
       void main(){ float t = position.z; vT = t; float a = atan(position.y, position.x); vA = vec2(a/6.2832, t);
         float n = texture2D(uNoise, vec2(a*.16, t*.35 - uTime*2.6)).r;
-        float r = mix(.090, .012, smoothstep(.0,1.,t))*(1.+.9*sin(min(t*7.,3.14))*.35)*(1.+(n-.5)*1.5*t);
-        vec3 p = vec3(normalize(position.xy)*r, t*mix(.4, ${small ? "0.7" : "2.5"}, uPower)*(.88+.24*n));
+        float r = mix(.125, .014, smoothstep(.0,1.,t))*(1.+.9*sin(min(t*7.,3.14))*.35)*(1.+(n-.5)*1.5*t);
+        vec3 p = vec3(normalize(position.xy)*r, t*mix(.4, ${small ? "0.7" : "3.1"}, uPower)*(.88+.24*n));
         p.x += sin(uTime*31.+t*5.)*.02*t; vec4 mv = modelViewMatrix*vec4(p,1.); vV = normalize(-mv.xyz); vN = normalize(normalMatrix*vec3(position.xy, .1)); gl_Position = projectionMatrix*mv; }`,
     fragmentShader: `uniform float uTime, uPower; uniform sampler2D uNoise; varying float vT; varying vec3 vN, vV; varying vec2 vA;
       void main(){ float rim = pow(abs(dot(normalize(vN), normalize(vV))), 1.4); float n = texture2D(uNoise, vec2(vA.x*2., vT*.6 - uTime*3.4)).g;
         float shock = .72+.5*pow(.5+.5*cos(vT*34. - uTime*3.), 4.)*(1.-vT);
-        vec3 blue = vec3(.10,.30,1.5)*3.2, amber = vec3(1.7,.55,.10)*2.7, core = vec3(1.4,1.25,1.7)*4.5;
-        vec3 c = mix(core, blue, smoothstep(.0,.20,vT)); c = mix(c, amber, smoothstep(.22,.62,vT+(n-.5)*.35));
+        vec3 blue = vec3(.06,.24,1.5)*3.4, amber = vec3(2.1,.40,.035)*4.2, core = vec3(1.35,1.15,1.7)*7.;
+        vec3 c = mix(core, blue, smoothstep(.0,.16,vT)); c = mix(c, amber, smoothstep(.16,.46,vT+(n-.5)*.35));
         float a = rim*(1.-smoothstep(.55,1.,vT+(n-.5)*.4))*shock*uPower; gl_FragColor = vec4(c*a, 1.); }`,
   });
   const mesh = new THREE.Mesh(g, material);
