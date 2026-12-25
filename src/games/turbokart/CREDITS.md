@@ -12,4 +12,4 @@ All third-party art comes from [Poly Haven](https://polyhaven.com/license) under
 
 The surface bake grades the 2K diffuse photographs by luminance, downsamples the corresponding OpenGL normals to 1K and tone-maps the 2K HDR panorama. The runtime adds course lighting, painted curbs, asphalt markings, timber jumps and sky gradients.
 
-The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models, HUD, music and sound effects are original work for this game. The Blender mesh library `pepper.glb` adds 798,136 bytes. Total installed art is 4,322,028 bytes (4.12 MiB). No external models, audio samples or fonts are bundled.
+The four drivers, kart, checkered plinth, course layouts, architecture, vegetation, spectators, water, crystals, item models, HUD, music and sound effects are original work for this game. The Blender mesh library `pepper.glb` adds 613,212 bytes. Total installed art is 4,137,104 bytes (3.95 MiB). No external models, audio samples or fonts are bundled.

@@ -6,7 +6,7 @@ from pathlib import Path
 
 root=Path(__file__).resolve().parents[2]
 bpy.ops.wm.read_factory_settings(use_empty=True)
-ink='17203b'; tire='25283d'; milk='fff4db'; ivory='ffffff'; steel='a0bdd7'
+ink='17203b'; milk='fff4db'; ivory='ffffff'; steel='a0bdd7'
 gold='ffbd25'; paint='ff0000'; orange='ff7025'; pink='ff7e95'; blue='20efff'
 parts={}
 def shape(kind,c,x,y,z,w,h,d,rz=0,rx=0,ry=0):
@@ -55,18 +55,8 @@ for i in [-1,1]:
     cyl(steel,i*.64,0,0,.42,.6,.42,0,90)
     cyl(ink,i*.64,0,.31,.32,.05,.32,0,90)
     cyl(orange,i*.64,0,.34,.2,.02,.2,0,90)
-part='wheel'
-cyl(tire,0,0,0,.94,.54,.94,90)
-for i in [-1,1]:
-    cyl(ink,i*.24,0,0,.81,.08,.81,90)
-    cyl(gold,i*.29,0,0,.59,.04,.59,90)
-    cyl(ink,i*.318,0,0,.46,.03,.46,90)
-    for j in range(3):
-        box(steel,i*.34,0,0,.045,.42,.073,0,j*60)
-    cyl(paint,i*.38,0,0,.21,.06,.21,90)
-for j in range(12):
-    a=j*math.pi/6
-    box('34374b',0,.463*math.cos(a),.463*math.sin(a),.48,.029,.062,0,j*30)
+# The indexed slick and its concentric sidewall rings are shared with the
+# synchronous gallery. See racingSlick in karts.js.
 for animal,fur in [('kibo',orange),('nori','454777'),('mochi','c47941'),('saki','fff6e8')]:
     part=animal
     ball(fur,0,0,0,1.9,1.61,1.57)
@@ -115,7 +105,7 @@ for name,recipe in parts.items():
             bmesh.ops.create_cone(bm,cap_ends=True,cap_tris=False,segments=18,radius1=.5,
                 radius2=.5 if kind=='cyl' else .055,depth=1)
         bmesh.ops.scale(bm,vec=Vector((w,d,h)),verts=bm.verts[:])
-        if kind in ['box','cyl']:
+        if kind in ['box','cyl'] and name != 'pipes':
             bmesh.ops.bevel(bm,geom=bm.edges[:],offset=min(w,h,d)*.21,segments=2,affect='EDGES')
         mat=Euler([math.radians(a) for a in (rx,-rz,ry)],'XZY').to_matrix()
         bmesh.ops.rotate(bm,cent=Vector((0,0,0)),matrix=mat,verts=bm.verts[:])

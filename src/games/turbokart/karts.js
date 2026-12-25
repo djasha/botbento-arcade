@@ -51,7 +51,36 @@ function buildPart(recipe) {
   return mergeGeometries(meshes);
 }
 
-// Beyond 27 m the baked wheel's tread is smaller than a pixel.
+// A single continuous section from the inboard face over the crown and
+// rolled shoulder into the recessed alloy hub. Red is the livery mask.
+function racingSlick() {
+  const rubber = 0x23263a, accent = 0xff0000;
+  const section = [
+    [0, -0.26, rubber], [0.4, -0.26, rubber], [0.46, -0.22, rubber],
+    [0.475, -0.16, 0x34384a], [0.48, 0, 0x383c4f], [0.475, 0.16, 0x34384a],
+    [0.46, 0.22, rubber], [0.43, 0.257, rubber], [0.406, 0.269, rubber],
+    [0.4, 0.271, accent], [0.373, 0.275, accent], [0.367, 0.275, rubber],
+    [0.316, 0.277, rubber], [0.309, 0.281, 0x76859a], [0.293, 0.29, 0xf3faff],
+    [0.269, 0.284, 0xb5d3ef], [0.253, 0.254, 0x526783], [0.247, 0.203, 0x121832],
+    [0.11, 0.203, 0x101428], [0.103, 0.273, 0xffaf16], [0.078, 0.291, 0xffdf68],
+    [0.067, 0.293, rubber], [0, 0.293, rubber],
+  ];
+  const tire = new T.LatheGeometry(section.map(([r, x]) => new T.Vector2(r, x)), 28).rotateZ(-Math.PI / 2);
+  const colors = section.map(([, , hex]) => new T.Color(hex));
+  const rgb = new Float32Array(tire.attributes.position.count * 3);
+  for (let i = 0; i < rgb.length / 3; i++) colors[i % colors.length].toArray(rgb, i * 3);
+  tire.setAttribute("color", new T.BufferAttribute(rgb, 3));
+  const spokes = [0, 1, 2].map((i) => {
+    const g = new T.BoxGeometry(0.044, 0.51, 0.055).rotateX(i * Math.PI / 3).translate(0.242, 0, 0);
+    const tint = new T.Color(0xc5dcff);
+    const data = new Float32Array(g.attributes.position.count * 3);
+    for (let j = 0; j < data.length; j += 3) tint.toArray(data, j);
+    return g.setAttribute("color", new T.BufferAttribute(data, 3));
+  });
+  return mergeGeometries([tire, ...spokes]);
+}
+
+// Beyond 27 m the hub detail is smaller than a pixel.
 const farWheel = [
   ["cyl", "17203b", 0, 0, 0, 0.94, 0.56, 0.94, 90, 0, 0],
   ["cyl", "ffbd25", 0, 0, 0, 0.5, 0.62, 0.5, 90, 0, 0],
@@ -67,7 +96,11 @@ export function kartModel(animal, accent, cache = {}, gallery = false) {
   const local = {},
     pieces = [];
   function part(name, parent, x, y, z) {
-    let g = (cache[name] ??= !gallery && library?.[name] ? library[name].clone() : buildPart(parts[name]));
+    if (!cache[name]) {
+      if (name === "wheel") cache[name] = racingSlick();
+      else cache[name] = !gallery && library?.[name] ? library[name].clone() : buildPart(parts[name]);
+    }
+    let g = cache[name];
     if (name === "body" || name === "wheel") {
       if (!local[name]) {
         const tinted = (local[name] = g.clone()),
@@ -95,6 +128,7 @@ export function kartModel(animal, accent, cache = {}, gallery = false) {
     for (const z of [-0.94, 0.95]) {
       const wheel = part("wheel", root, x, 0.48, z);
       wheel.rotation.order = "YXZ";
+      if (x < 0) wheel.rotation.y = Math.PI;
       wheels.push(wheel);
     }
   return { root, body, head, ears, pipes, scarf, wheels, bar, parts: pieces, motion: motionState() };
@@ -222,8 +256,8 @@ export function animate(rig, k, t, dt, motion, steer, h, spin) {
   bar.rotation.y = -steer * 0.38 + drift * 0.5;
   for (let i = 0; i < 4; i++) {
     const w = wheels[i];
-    w.rotation.x = -rig.d / 0.47;
-    if (w.position.z < 0) w.rotation.y = bar.rotation.y * 0.86;
+    w.rotation.x = -w.position.x * rig.d / 0.48;
+    if (w.position.z < 0) w.rotation.y = (w.position.x < 0 ? Math.PI : 0) + bar.rotation.y * 0.86;
     w.position.y = 0.48 - air * 0.12 * motion;
   }
   // A small celebration for drivers waiting at the line.
@@ -253,9 +287,34 @@ function plain(geometry) {
 
 function shaded(geometry, light) {
   const { position } = geometry.attributes,
-    rgb = new Float32Array(position.count * 3);
-  for (let i = 0; i < position.count; i++) rgb.fill(light(position.getX(i), position.getY(i), position.getZ(i)), i * 3, i * 3 + 3);
-  return geometry.setAttribute("color", new T.BufferAttribute(rgb, 3));
+    rgba = new Float32Array(position.count * 4);
+  for (let i = 0; i < position.count; i++) {
+    rgba.fill(light(position.getX(i), position.getY(i), position.getZ(i)), i * 4, i * 4 + 3);
+    rgba[i * 4 + 3] = 0.4;
+  }
+  return geometry.setAttribute("color", new T.BufferAttribute(rgba, 4));
+}
+
+// The core and sheath have independent lengths. Taper the light as well as
+// the radius so the cooler tips dissolve into the road without a hard edge.
+function plume(core) {
+  const bands = core ? [
+    [0.7, 0, 0xffffff, 1], [1, 0.19, 0xffffe5, 1], [0.74, 0.52, 0xffdb66, 0.95],
+    [0.35, 0.81, 0xff970c, 0.68], [0, 1, 0xff5900, 0],
+  ] : [
+    [0.5, 0, 0xffb223, 0.7], [0.95, 0.17, 0xff6100, 0.66], [1, 0.32, 0xff4900, 0.56],
+    [0.68, 0.58, 0xff6200, 0.51], [0.52, 0.71, 0xff3388, 0.38],
+    [0.34, 0.83, 0x20ceff, 0.59], [0, 1, 0x16efff, 0],
+  ];
+  const g = new T.LatheGeometry(bands.map(([r, z]) => new T.Vector2(r, z)), 12).rotateX(Math.PI / 2);
+  const rgba = new Float32Array(g.attributes.position.count * 4);
+  const color = new T.Color();
+  for (let i = 0; i < rgba.length / 4; i++) {
+    const [, , hex, alpha] = bands[i % bands.length];
+    color.setHex(hex).toArray(rgba, i * 4);
+    rgba[i * 4 + 3] = alpha;
+  }
+  return g.setAttribute("color", new T.BufferAttribute(rgba, 4));
 }
 
 function batch(root, instances, geometries, material) {
@@ -284,7 +343,7 @@ function batch(root, instances, geometries, material) {
 export function garage(root, rigs, shadowMap, high = true) {
   const SPARKS = high ? 16 : 10,
     PUFFS = high ? 6 : 4;
-  const owners = [];
+  const MOTES = high ? 8 : 4;
   const all = [...new Set(rigs.flatMap((r) => r.parts.map((p) => p.shape)))];
   const wheel = plain(buildPart(farWheel));
   const paint = batch(
@@ -304,19 +363,19 @@ export function garage(root, rigs, shadowMap, high = true) {
   const cone = new T.ConeGeometry(1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5),
     puff = new T.IcosahedronGeometry(1, 1);
   puff.setIndex(Array.from({ length: puff.attributes.position.count }, (_, i) => i));
-  const solid = batch(root, rigs.length * (4 + SPARKS + PUFFS), [cone, puff], new T.MeshBasicMaterial());
+  const solid = batch(root, rigs.length * (SPARKS + PUFFS), [cone, puff], new T.MeshBasicMaterial());
   // Vertex colours shape the light: rims for the bubble, a soft pool on the road.
   const ball = shaded(new T.SphereGeometry(1, 20, 12), (x, y) => 0.45 + 0.55 * Math.abs(y)),
     ring = shaded(new T.TorusGeometry(1, 0.11, 6, 28).rotateX(Math.PI / 2), () => 1),
     pool = shaded(new T.RingGeometry(0.02, 1, 18, 3).rotateX(-Math.PI / 2), (x, y, z) => (1 - Math.min(1, Math.hypot(x, z))) ** 2.1 * 2.2);
+  const mote = shaded(new T.SphereGeometry(1, 5, 3), () => 1);
   const glow = batch(
     root,
-    rigs.length * 4,
-    [ball, ring, pool],
+    rigs.length * (8 + MOTES),
+    [ball, ring, pool, plume(false), plume(true), mote],
     new T.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.4,
       depthWrite: false,
       blending: T.AdditiveBlending,
     }),
@@ -339,27 +398,28 @@ export function garage(root, rigs, shadowMap, high = true) {
     const id = set.mesh.addInstance(set.ids[shape]);
     set.mesh.setColorAt(id, color.setHex(tint));
     set.mesh.setVisibleAt(id, false);
-    return { mesh: set.mesh, id, on: false, tint };
+    return { mesh: set.mesh, id, on: false, shown: false, tint };
   }
   for (const rig of rigs) {
     rig.shade = floor.mesh.addInstance(floor.ids[0]);
-    rig.flames = [0, 1, 2, 3].map((i) => add(solid, 0, i % 2 ? 0xfff3a0 : 0xff7a1c));
+    rig.flames = [0, 1, 2, 3].map((i) => add(glow, 3 + i % 2, 0xffffff));
+    rig.motes = Array.from({ length: MOTES }, (_, i) => add(glow, 5, i % 3 ? 0xffcf40 : 0x5eefff));
     rig.sparks = Array.from({ length: SPARKS }, () => add(solid, 0, TIERS[1]));
     rig.puffs = Array.from({ length: PUFFS }, () => add(solid, 1, 0xfff1de));
     rig.shield = add(glow, 0, 0xffe64e);
     rig.embers = [0, 1].map(() => add(glow, 2, TIERS[1]));
     rig.ring = add(glow, 1, TIERS[1]);
-    rig.effects = [...rig.flames, ...rig.sparks, ...rig.puffs, rig.shield, ...rig.embers, rig.ring];
-    owners.push(rig);
+    rig.effects = [...rig.flames, ...rig.motes, ...rig.sparks, ...rig.puffs, rig.shield, ...rig.embers, rig.ring];
+    rig.shown = true;
   }
   function paintTo(fx, hex) {
     if (fx.tint === hex) return;
     fx.tint = hex;
     fx.mesh.setColorAt(fx.id, color.setHex(hex));
   }
-  function set(fx, rig, x, y, z, sx, sy, sz, q = level) {
+  function set(fx, rig, x, y, z, sx, sy, sz, q = level, parent = rig.root) {
     fx.on = true;
-    local.compose(at.set(x, y, z), q, size.set(sx, sy, sz)).premultiply(rig.root.matrixWorld);
+    local.compose(at.set(x, y, z), q, size.set(sx, sy, sz)).premultiply(parent.matrixWorld);
     fx.mesh.setMatrixAt(fx.id, local);
   }
   /** After animate() and placement. `distance` is to the nearest camera. */
@@ -384,9 +444,16 @@ export function garage(root, rigs, shadowMap, high = true) {
         const inner = i % 2,
           side = i < 2 ? -0.64 : 0.64,
           flick = 1 + motion * (0.14 * Math.sin(t * 51 + i * 2.2) + 0.09 * Math.sin(t * 83 + k.id)),
-          wide = (inner ? 0.18 : 0.27) * (0.6 + turbo * 0.4);
-        // The hot core rides high, where a chase camera can see it.
-        set(rig.flames[i], rig, side, inner ? 0.73 : 0.6, 1.56, wide, wide, (inner ? 1.25 : 1.9) * turbo * flick);
+          wide = (inner ? 0.175 : 0.32) * (0.58 + turbo * 0.42);
+        turn.setFromEuler(euler.set(-0.04 + 0.035 * motion * Math.sin(t * 39 + i), side * 0.07, 0));
+        set(rig.flames[i], rig, side, 0, 0.34, wide, wide, (inner ? 1.42 : 2.15) * turbo * flick, turn, rig.pipes);
+      }
+      for (let i = 0; motion && i < rig.motes.length; i++) {
+        const u = (t * 3.2 + i * 0.38197 + k.id * 0.27) % 1,
+          side = i % 2 ? 1 : -1,
+          r = 0.055 * (1 - u * u) * turbo;
+        set(rig.motes[i], rig, side * (0.68 + 0.4 * Math.cos(i * 7) * u),
+          0.22 * Math.sin(i * 4.1) + u * 0.35, 0.78 + u * 2.3 * turbo, r, r, r * 3, level, rig.pipes);
       }
     }
     if (charge) {
@@ -447,13 +514,20 @@ export function garage(root, rigs, shadowMap, high = true) {
   }
   /** Apply visibility for the next view. `hidden` is a bit per kart. */
   function show(hidden) {
-    for (let i = 0; i < owners.length; i++) {
-      const rig = owners[i],
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i],
         on = !(hidden & (1 << i));
-      for (let j = 0; j < PARTS; j++) paint.mesh.setVisibleAt(rig.parts[j].id, on);
-      floor.mesh.setVisibleAt(rig.shade, on);
-      const { effects } = rig;
-      for (let j = 0; j < effects.length; j++) effects[j].mesh.setVisibleAt(effects[j].id, on && effects[j].on);
+      if (rig.shown !== on) {
+        rig.shown = on;
+        for (const part of rig.parts) paint.mesh.setVisibleAt(part.id, on);
+        floor.mesh.setVisibleAt(rig.shade, on);
+      }
+      for (const fx of rig.effects) {
+        const shown = on && fx.on;
+        if (shown === fx.shown) continue;
+        fx.shown = shown;
+        fx.mesh.setVisibleAt(fx.id, shown);
+      }
     }
   }
   return { place, show, meshes: [paint.mesh, solid.mesh, glow.mesh, floor.mesh] };

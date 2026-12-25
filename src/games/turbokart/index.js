@@ -69,6 +69,9 @@ export function createGame({
     rig.accent = accent;
     rig.pose = { p: new T.Vector3() };
     rig.frame = new T.Group();
+    // The batch reads these pivots directly. Neither camera needs to
+    // traverse the hierarchy again when building its render list.
+    rig.frame.visible = false;
     rig.frame.add(rig.root);
     root.add(rig.frame);
     return rig;
@@ -80,7 +83,7 @@ export function createGame({
   const eyes = slots.map((id, i) => ({
     id,
     camera: i ? camera.clone() : camera,
-    hud: art && createHud(art, track, id, split),
+    hud: art && createHud(art, id),
     // Smoothed in track space, so the distance to the kart never shimmers.
     x: 0,
     lift: 0,
@@ -114,6 +117,7 @@ export function createGame({
     t += dt * motion;
     audio.update(s, state);
     course.animate(t, s, alpha);
+    for (const eye of eyes) eye.d = rigDistance(eye.id, alpha);
     for (let i = 0; i < 8; i++) {
       const k = s.karts[i],
         rig = rigs[i],
@@ -135,7 +139,7 @@ export function createGame({
       animate(rig, k, t, dt, motion, lerp(last.steer, k.steer, alpha), h, spin);
       if (h) rig.root.rotation.x += clamp(lerp(last.vy, k.vy, alpha) * 0.02, -0.2, 0.26);
       let near = Infinity;
-      if (!ready) for (const eye of eyes) near = Math.min(near, Math.abs(wrap(d - rigDistance(eye.id, alpha) + half, track.length) - half));
+      if (!ready) for (const eye of eyes) near = Math.min(near, Math.abs(wrap(d - eye.d + half, track.length) - half));
       crew.place(rig, k, t, motion, h, ready ? 0 : near);
     }
     slip(dt, motion);
@@ -155,8 +159,11 @@ export function createGame({
     u.flare.value = wake * Math.max(0, (s.sync - 92) / 73);
     u.power.value += ((on ? (wake * s.link) / 100 : 0) - u.power.value) * (dt ? 1 - Math.exp(-dt * 9) : 1);
     u.time.value = t;
-    mesh.visible = on && wake > 0;
-    if (!mesh.visible) return;
+    // Allocate the strip's buffers on the grid, even while the team is
+    // side by side. A zero draw range submits no triangles.
+    mesh.visible = ready || (on && wake > 0);
+    mesh.geometry.setDrawRange(0, ready ? 0 : Infinity);
+    if (ready || !mesh.visible) return;
     // From the leader's wing to the follower's nose, curving with the road.
     const reach = Math.min(1.5, gap * 0.3) * Math.sign(b.d - a.d || 1);
     u.a.value.copy(track.pose(a.d + reach, a.x, 0.95, target).p).y += a.frame.position.y - a.pose.p.y;
@@ -171,12 +178,12 @@ export function createGame({
     const { id, camera: cam } = eye,
       rig = rigs[id],
       k = s.karts[id];
-    cam.far = 900;
+    cam.far = scene.fog.far + 10;
     if (ready) {
       const wide = cam.aspect > 1.15;
-      cam.fov = wide ? 44 : 54;
-      cam.position.copy(track.pose(wide ? 3.46 : 4.4, -5.25 + Math.sin(t * 0.38) * 0.58, 2.44, chase).p);
-      cam.lookAt(track.pose(-3.6, wide ? -1.06 : -2, 1.56, target).p);
+      cam.fov = wide ? 46 : 54;
+      cam.position.copy(track.pose(wide ? 3.46 : 4.4, -5.25 + Math.sin(t * 0.38) * 0.37, 2.44, chase).p);
+      cam.lookAt(track.pose(-3.6, wide ? -1.06 : -2, 1.69, target).p);
       cam.updateProjectionMatrix();
       return;
     }
@@ -199,7 +206,7 @@ export function createGame({
     cam.lookAt(look);
     eye.fov += (61 + rush - eye.fov) * follow(9, dt);
     cam.fov = eye.fov + eye.kick * 5;
-    cam.updateProjectionMatrix();
+    if (!register) cam.updateProjectionMatrix();
   }
   const size = new T.Vector2(),
     view = new T.Vector4(),
@@ -259,7 +266,7 @@ export function createGame({
         crew.show(hidden);
         renderer.render(scene, eye.camera);
         // Side by side, the inner edges are clear of the shell's touch pad.
-        eye.hud?.draw(renderer, s, rigs, width, height, y + height === h ? shell.top : 0, y || beside ? 0 : shell.bottom, beside ? 1 - 2 * eye.id : 0);
+        eye.hud?.draw(renderer, s, width, height, y + height === h ? shell.top : 0, y || beside ? 0 : shell.bottom, beside ? 1 - 2 * eye.id : 0);
       }
     } finally {
       renderer.setScissorTest(test);
