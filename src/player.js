@@ -30,6 +30,10 @@ export async function run(edition, entry = {mode:"menu"}){
   const coop=coopConfig(g);
   const picks=coop && {character:coop.characters[0]?.id,partner:coop.characters[1]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
   const portable=entry.mode==="portable";
+  // The standalone build defines __SOLO_OPTICS__. Drop the lazy import there
+  // as well as hiding the controls, since every reachable chunk gets inlined.
+  const canReport=typeof __SOLO_OPTICS__==="undefined"&&!portable;
+  if(canReport)import("./report-ui.js").then(({installErrorBuffer})=>installErrorBuffer(window)).catch(()=>{});
   const party=entry.party;
   const home=portable?"https://arcade.botbento.com/":"./";
   // A game with its own identity shows its logo instead of a plain title.
@@ -47,7 +51,7 @@ export async function run(edition, entry = {mode:"menu"}){
           <div><small>${g.primaryLabel}</small><b id="primary"></b></div>
           <div><small>${g.secondaryLabel}</small><b id="secondary"></b></div>
         </div>
-        <div class="tools">${portable?"":iconBtn("star","Favorite game","fav-game")}${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
+        <div class="tools">${portable?"":iconBtn("star","Favorite game","fav-game")}${iconBtn("mix","Bot Arena","arena")}${iconBtn("help","How to play","controls")}${canReport?iconBtn("flag","Report issue","report-issue"):""}${iconBtn("muted","Sound","audio")}${iconBtn("wide","Full screen","full")}${iconBtn("pause","Pause","pause")}</div>
       </div>
       <div id="progress" hidden><i></i></div>
       ${coop?.twoOnly ? '<div class="coop-rail">' : ""}
@@ -82,7 +86,8 @@ export async function run(edition, entry = {mode:"menu"}){
     const play=clock?.finish({level:difficulty,score});
     if(play)import("./friends.js").then(({createFriends})=>createFriends({storage,account}).share(play)).catch(()=>{});
   }
-  const online=portable?null:connect(edition,storage,arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE),account);
+  const service=portable?null:arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE);
+  const online=portable?null:connect(edition,storage,service,account);
   const roomsEnabled=online&&(!coop||coop.onlineLockstep===true);
   let invite;
   let saved=saves.resume(), log, rival, race, restoring=false;
@@ -130,6 +135,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   const rivals=$("#rivals");
   let mode="loading",game,stage,disposed=false,pendingFrame=0,last=0,acc=0,highScore=best(storage,g,difficulty);
+  let fps=null,frames=0,elapsed=0;
   const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
   const audio=makeAudio(storage);
@@ -210,6 +216,8 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function state(next){
     if(mode==="play"&&next!=="play")rested=performance.now();
+    if(next!=="paused"&&mode!=="paused")fps=null;
+    frames=elapsed=0;
     mode=next;
     root.dataset.mode=next;
     const playing=mode==="play";
@@ -411,17 +419,34 @@ export async function run(edition, entry = {mode:"menu"}){
     overlay.innerHTML=`<div class="result">
       <div class="kicker">${g.title} · ${pretty(difficulty)}</div><h2>Paused</h2><p>${points(game.status().score)} points so far</p><small class="save-note">${note}</small>
       <div class="actions"><button id="resume" class="button bright">${action("play","Resume")}</button>
-      <button id="again" class="button glass">${action("replay","Restart")}</button></div>
+      <button id="again" class="button glass">${action("replay","Restart")}</button>
+      ${canReport?iconBtn("flag","Report issue","report-paused"):""}</div>
       <div class="actions"><button id="challenge" class="button text">${race?.canWatch()?"Share watch link":"Share game"}</button>${!race&&!portable?'<button id="edit" class="button text">Remix</button>':""}${chat?"":'<a href="'+home+'" class="button text">Exit to arcade</a>'}</div></div>`;
     bindRemix();
     paintPad();
     $("#resume").onclick=begin;
+    if(canReport)$("#report-paused").onclick=reportIssue;
     $("#again").onclick=()=>startRun({bot:!!rival&&!race,config:arenaConfig});
     $("#challenge").onclick=()=>race?.canWatch()?race.inviteViewer():shareRun();
   }
   function togglePause(){
     if(mode==="live")return;
     if(mode==="paused")begin();else pause();
+  }
+  async function reportIssue(){
+    const ui=await import("./report-ui.js").catch(unavailable);
+    if(!ui.openQuickReport||!root.isConnected||sheet.open)return;
+    const running=mode==="play", match=mode==="live"&&live.state==="match";
+    const runMode=race?"online2p":arenaConfig?.localMode??(arena?"arena":rival?"bot":"solo");
+    const context={mode:running||mode==="paused"||mode==="ended"?runMode:mode,difficulty,fps};
+    await ui.openQuickReport({game:g.id,title:g.title,source:"ingame",service,storage,context,
+      onOpen(){if(running||match)pause()},
+      onClose(){
+        if(disposed||document.hidden||chat?.hidden||sheet.open)return;
+        if(running&&mode==="paused")begin();
+        if(match&&mode==="live"&&live.state==="paused")live.resume();
+      },
+    });
   }
   function finish({score,title,detail,winner,scores}){
     if(mode!=="play"||restoring)return;
@@ -551,6 +576,14 @@ export async function run(edition, entry = {mode:"menu"}){
     pendingFrame=0;
     if(disposed||document.hidden||chat?.hidden||!game||mode==="paused")return;
     density.check(now);
+    if(canReport&&last&&(mode==="play"||mode==="live"&&live.playing)){
+      elapsed+=now-last;
+      frames++;
+      if(elapsed>=1000){
+        fps=Math.round(frames*1000/elapsed);
+        elapsed=frames=0;
+      }
+    }
     if(mode==="live"){
       const step=last?Math.min(.1,(now-last)/1000):0;
       last=now;
@@ -635,6 +668,14 @@ export async function run(edition, entry = {mode:"menu"}){
   $("#audio").onclick=()=>{audio.toggle();soundLabel();live?.mute()};
   $("#controls").onclick=help;
   $("#pause").onclick=pause;
+  if(canReport){
+    $("#report-issue").onclick=reportIssue;
+    // The live lobby handles keys on window in capture phase, including
+    // Tab, Escape and arrows. Let the native dialog own those keys instead.
+    window.addEventListener("keydown",event=>{
+      if(mode==="live"&&sheet.open&&!event.metaKey&&!event.ctrlKey&&sheet.querySelector(".quick-report"))event.stopImmediatePropagation();
+    },{capture:true,signal});
+  }
   const full=$("#full");
   full.hidden=(!document.fullscreenEnabled || (!!chat && g.id!=="blockzero"));
   const fullscreen=fullscreenControls(document,window,full,signal,()=>stage?.resize(),()=>mode==="live",

@@ -118,6 +118,8 @@ export const waiting = (n = 5) => `<div class="rows" aria-hidden="true">${'<div 
 export const segments = (name, options, current) => `<div class="segments" role="group" aria-label="${name}">${options.map(([key, label]) =>
   `<button type="button" data-seg="${key}" aria-pressed="${key === current}">${label}</button>`).join("")}</div>`;
 
+const reportButton = (item, classes) => `<button type="button" class="${classes}" data-report="${esc(item.id)}" aria-label="Report an issue or idea for ${esc(item.title)}" title="Report">${icon("flag", 18)}</button>`;
+
 export const showcase = item => {
   const hidden = item.repoVisibility === "private";
   const newest = item.changelog?.[0]?.sections?.[0]?.items?.[0] || item.recentCommits?.[0]?.summary || "";
@@ -142,6 +144,7 @@ export const showcase = item => {
         ${item.repository ? `<a class="button text" ${blank} href="${esc(item.repository)}">${action("code", repoLabel(item.repository) || "Source")}</a>` : ""}`}
         ${item.project ? `<a class="button text" ${blank} href="${esc(item.project)}">BotBento project</a>` : ""}
         <button type="button" class="tool" data-share aria-label="Share ${esc(item.title)}" title="Share">${icon("share", 18)}</button>
+        ${reportButton(item, "tool")}
         ${pin("showcase:" + item.id, item.title, false)}
       </div>
     </div>
@@ -255,7 +258,8 @@ export function gamePage(g, { awards = [] } = {}) {
         <div class="actions"><a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
           ${multi ? `<button type="button" class="button glass" data-together>${action("users", "Play together")}</button>` : ""}
           ${pin("game:" + g.id, g.title, false, "round glass")}
-          <button type="button" class="round glass" data-share aria-label="Share ${nameOf(g)}" title="Share">${icon("share", 18)}</button></div></div>
+          <button type="button" class="round glass" data-share aria-label="Share ${nameOf(g)}" title="Share">${icon("share", 18)}</button>
+          ${reportButton(g, "round glass")}</div></div>
     </section>
     <dl class="stats">
       ${stat("best", "Your best", "–", "No run yet")}
@@ -269,7 +273,8 @@ export function gamePage(g, { awards = [] } = {}) {
       <div class="shots n${pictures.length}">${pictures.map((s, i) => `<a href="${s.large}" data-shot="${i}"><img loading="${i ? "lazy" : "eager"}" alt="${esc(s.alt)}" width="640" height="360" src="${s.small}"${i ? "" : ` srcset="${s.small} 640w, ${s.large} 1600w" sizes="(max-width:760px) 88vw, 50vw"`}></a>`).join("")}</div></section>
     <div class="cols"><div class="story">
       <section id="about"><h2>About the game</h2><p class="lead">${esc(g.description)}</p>
-        <div class="duo"><div><h3>Your goal</h3><p>${esc(g.objective)}</p></div><div><h3>Scoring</h3><p>${esc(g.scoring)}</p></div></div></section>
+        <div class="duo"><div><h3>Your goal</h3><p>${esc(g.objective)}</p></div><div><h3>Scoring</h3><p>${esc(g.scoring)}</p></div></div>
+        <p class="fine">Spotted a bug or idea? <button type="button" class="link" data-report="${esc(g.id)}">Send a quick report</button></p></section>
       <section id="controls"><h2>Controls</h2><dl class="keys">${g.controls.map(c => `<div><dt><kbd>${esc(c.keys)}</kbd></dt><dd>${esc(c.label)}</dd></div>`).join("")}</dl>${multi ? '<p class="fine">On a phone or tablet, touch controls appear when you play.</p>' : ""}</section>
       <section id="updates"><h2>Updates</h2><ol class="log">${log.map(e => `<li><time datetime="${e.date}">${day(e.date)}</time><div><h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div></li>`).join("")}</ol>
         <a class="link" ${blank} href="https://github.com/djasha/botbento-arcade/commits/main/${esc(g.source.split("/main/")[1])}">Every change on GitHub</a></section>

@@ -8,7 +8,7 @@ import { esc, loadReleases, renderChangelogHtml, repoLabel } from "./releases.js
 import { ago, playtime, readHistory } from "./history.js";
 import { goals, nextMedal, standing, targets, tiers, topScore } from "./medals.js";
 import { chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, vista, waiting } from "./views.js";
-import { empty, openShell, publicFeed, row, rows, runRow } from "./shell.js";
+import { empty, openShell, publicFeed, row, rows, runRow, service } from "./shell.js";
 
 const SHOWN = 5;
 
@@ -182,6 +182,13 @@ export async function openHome() {
   $("#featured")?.addEventListener("click", async e => {
     const card = e.target.closest("[data-showcase]"), button = e.target.closest("button");
     if (!card || !button || button.dataset.fav) return;
+    if (button.dataset.report) {
+      try {
+        const { openQuickReport } = await import("./report-ui.js");
+        await openQuickReport({ game: button.dataset.report, title: card.querySelector("h3").textContent, source: "showcase", service, storage });
+      } catch { toast("Couldn’t load Quick report. Please try again."); }
+      return;
+    }
     const item = (await loadReleases()).external.find(x => x.id === card.dataset.showcase);
     if (!item) return toast("This project can’t load right now.");
     const has = name => name in button.dataset;

@@ -3,11 +3,16 @@
 .stage[data-live=lobby] .hudtop{z-index:11}
 .stage[data-live] .hudtop{pointer-events:none}
 .stage[data-live] .hudtop>*{pointer-events:auto}
-.stage[data-live=lobby] #pause,.stage[data-live=paused] .hudtop,.stage[data-live=match] .hudtop>a,.stage[data-live=match] .tools>:not(#pause),.stage:has(.bz[data-screen=loading]) .hudtop{display:none}
-.stage[data-live=match] .hudtop{justify-content:flex-end}
-@media(pointer:fine){.stage[data-live=match] .hudtop,.stage:has(.bz.hud[data-ranked]) #pad{display:none}}
+.stage[data-live=lobby] #pause,
+.stage:is([data-live=match],[data-live=paused]) .hudtop>a,
+.stage[data-live=match] .tools>:not(#pause,#report-issue),
+.stage[data-live=paused] .tools>:not(#report-issue),
+.stage:has(.bz[data-screen=loading]:not([hidden])) .hudtop{display:none}
+.stage:is([data-live=match],[data-live=paused]) .hudtop{justify-content:flex-end;z-index:11}
+.stage[data-live=paused]:not(:has(.bz[data-screen=pause])) .hudtop{display:none}
+@media(pointer:fine){.stage[data-live=match] #pause,.stage:has(.bz.hud[data-ranked]) #pad{display:none}}
 .stage[data-live=lobby] .bz.lobby{padding-top:var(--top)}
-.stage[data-live=lobby] .bz.lobby nav{width:auto;align-self:stretch;margin:0 calc(var(--right) + 224px - var(--pad)) 0 calc(var(--left) + 60px - var(--pad))}
+.stage[data-live=lobby] .bz.lobby nav{width:auto;align-self:stretch;margin:0 calc(var(--right) + 278px - var(--pad)) 0 calc(var(--left) + 60px - var(--pad))}
 @media(max-width:820px){
   .stage[data-live=lobby] .bz.lobby{padding-top:calc(var(--top) + 54px)}
   .stage[data-live=lobby] .bz.lobby nav{margin:0}
@@ -119,8 +124,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   #pad [data-input=alt]:before{content:"Shift"}
 }
 @media(max-width:980px){
-  #stats{left:calc(50% - 45px)}
-  #progress{left:calc(50% - 45px)}
+  #stats{left:calc(50% - 74px)}
+  #progress{left:calc(50% - 74px)}
   #stats>div{min-width:86px}
   #hint{max-width:calc(100vw - 480px);white-space:normal}
 }
@@ -129,7 +134,8 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .stage[data-mode=play] .hudtop .round{width:40px;min-width:40px;height:40px;min-height:40px}
   .stage[data-mode=play] .hudtop{gap:5px;align-items:center}
   .stage[data-mode=play] .tools{gap:5px}
-  #stats{position:static;transform:none;flex-grow:1;justify-content:space-evenly;padding:8px 0;border-radius:15px}
+  #stats{position:static;transform:none;flex-grow:1;min-width:0;justify-content:space-evenly;padding:8px 0;border-radius:15px}
+  #stats :is(small,b){overflow:hidden;text-overflow:ellipsis}
   #stats>div{min-width:0;padding:0 8px;flex:1}
   #stats small{font-size:9px;letter-spacing:.02em}
   #stats b{font-size:15px;line-height:1.14}
@@ -145,7 +151,13 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .result .actions+.actions{gap:0 2px}
   .result .actions .text{padding-inline:9px}
 }
+@media(max-width:530px){
+  .stage[data-mode=play]:not([data-fighter]) #report-issue{position:absolute;left:0;top:calc(100% + 10px)}
+  .stage[data-mode=play]:not([data-fighter]) #fav-game{position:absolute;left:0;top:calc(100% + 55px)}
+}
 @media(max-width:440px){
+  .hudtop .round{width:40px;min-width:40px;height:40px;min-height:40px}
+  .hudtop,.hudtop .tools{gap:5px}
   .launch{padding-inline:3px}
   .launch-actions{width:100%}
   .launch-actions .bright{flex-grow:1}
@@ -155,6 +167,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
   .stage[data-mode=play] .hudtop #audio{position:absolute;right:0;top:calc(100% + 10px)}
 }
 @media(max-width:365px){
+  .stage:not([data-mode=play]) .hudtop .round{width:36px;min-width:36px;height:36px;min-height:36px}
   #pad button,#pad .main-pedal{height:52px;min-width:52px;font-size:13px}
   #pad .pedals button{padding-inline:6px}
   #stats>div{padding-inline:5px}
@@ -215,7 +228,7 @@ body.game{overflow:hidden;overscroll-behavior:none;background:#0b0d12}
 .stage[data-fighter="1"][data-mode="play"] #stats,
 .stage[data-fighter="1"][data-mode="play"] #progress{display:none}
 .stage[data-fighter="1"][data-mode="play"] #rivals{top:calc(var(--top) + 74px)}
-#fight-hud{position:absolute;top:var(--top);left:50%;transform:translateX(-50%);width:min(660px,calc(100vw - 420px));z-index:2;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:10px;pointer-events:none}
+#fight-hud{position:absolute;top:var(--top);left:50%;transform:translateX(-50%);width:min(660px,calc(100vw - 620px));z-index:2;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:10px;pointer-events:none}
 body.watch #fight-hud{top:calc(var(--top) + 64px);width:min(740px,calc(100vw - var(--left) - var(--right)))}
 #fight-hud[hidden]{display:none}
 @media(max-width:1080px){
