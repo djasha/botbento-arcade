@@ -24,6 +24,32 @@ function playerName(name) {
   return result || "Operator";
 }
 
+const regions={wnam:"North America West",enam:"North America East",weur:"Western Europe",eeur:"Eastern Europe",apac:"Asia Pacific",me:"Middle East"};
+/** The room in a pasted code or link, and whether the link was made for spectators. Null if there is none. */
+export function readRoomCode(text) {
+  let value=String(text??"").trim();
+  // A BotBento Chat link carries the invitation encoded.
+  try { value=decodeURIComponent(value); } catch {}
+  const [,kind,room]=/(?:^|[#&])(watch|fps)=([^&#\s]*)/.exec(value)??[];
+  const roomId=kind?room:value;
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(roomId)?{roomId,watch:kind==="watch"}:null;
+}
+/** Best first: a free seat, then people to play with, then the shortest way there. */
+export function sortServers(rooms,pings={}) {
+  const ping=room=>pings[room.region]??Infinity;
+  return [...rooms].sort((a,b)=>!!b.open-!!a.open || !!b.humanCount-!!a.humanCount ||
+    ping(a)-ping(b) || b.humanCount-a.humanCount);
+}
+/** Every word has to be somewhere on the card. Room ids are hexadecimal, so short words do not search them. */
+export function matchesServer(room,query) {
+  const id=room.roomId.toLowerCase();
+  const card=[maps[room.map],room.map,modes[room.mode],room.mode,room.region,regions[room.region],room.name,
+    room.voiceMode+" voice",room.hasPasscode && "passcode",ruleTags(room.rules)].filter(Boolean).join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every(word=>card.includes(word) || (word.length>3 && id.includes(word)));
+}
+const pingGrade=ms=>ms==null?"unknown":ms<60?"good":ms<=120?"fair":"poor";
+const plural=(n,word)=>n+" "+word+(n===1?"":"s");
+
 // Keep a separate guest profile. Never carry account A's local edits to B.
 // Counters are high-water marks. On first sign-in import distinct guest builds,
 // prefer cloud settings, then replay edits made while the GET was in flight.
@@ -172,8 +198,34 @@ select,input{font:inherit;min-width:0}option{color:white;background:#10171b}
 .primary{background:var(--amber);clip-path:var(--cut);color:#17120a;border:0;font-size:1.6em;padding-inline:24px}
 .primary:enabled:hover{background:#ffcf6b;box-shadow:none}
 nav{margin-bottom:28px;gap:8px}nav select{flex:1 1 150px}
-.row{border-top:1px solid var(--line);padding:14px 0}.row b{display:block;overflow-wrap:anywhere}
-.row>div:first-child{flex:1;min-width:160px}.row output{min-width:64px}#list{margin-top:12px}
+nav{margin-bottom:12px}
+.find{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;align-items:start;margin-bottom:22px}
+.find>*,#code-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.find input:not([type=checkbox]){flex:1 1 150px;width:0}
+.find input::placeholder{color:var(--pale);opacity:.85}
+.find .check{min-height:44px;gap:8px;white-space:nowrap;cursor:pointer}.find .check input{min-height:0;height:20px;margin:0}
+#code-error{flex-basis:100%;font-size:14px}#code-error:empty{display:none}
+.head>div{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+#count{padding:4px 11px;border:1px solid #4fe9da50;border-radius:99px;background:#14383166;color:var(--mint);font-size:13px;font-variant-numeric:tabular-nums}
+#refresh{min-width:136px}
+#list{margin-top:12px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 196px 84px auto;gap:10px 20px;padding:12px 14px;
+  border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:2px;background:#ffffff08}
+.row:hover{background:#ffffff0f}.row.shut{border-left-color:#ffffff38}.row.shut .info b{color:var(--pale)}
+.row b{display:block;overflow-wrap:anywhere;font-size:1.15em}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0}
+.tags em{font:700 12px/1.3 Arial,sans-serif;padding:3px 8px;border-radius:2px;background:#ffffff14}
+.tags .region{color:var(--mint);background:#14383199;letter-spacing:.05em}.tags .lock{color:var(--gold);background:#3b2b0f}
+.row small{overflow-wrap:anywhere}
+.seats{display:grid;gap:7px;font-size:13px;font-variant-numeric:tabular-nums}
+.meter{display:flex;height:5px;border-radius:9px;overflow:hidden;background:#ffffff1c}
+.meter i{background:var(--mint)}.meter i+i{background:#8fa3ab}
+.row output{justify-self:start;padding:4px 10px;border:1px solid;border-radius:99px;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+[data-ping=good]{color:#4fe9da}[data-ping=fair]{color:#ffcf6b}[data-ping=poor]{color:#ff6b6b}[data-ping=unknown]{color:var(--pale)}
+.actions{display:flex;gap:8px}.actions button{min-width:88px;flex:1}
+.actions button:first-child{background:#14383199;border-color:#4fe9da80;color:var(--mint)}
+.actions button:first-child:enabled:hover{background:var(--blade)}
+#notice button{min-height:44px;margin-left:12px}#notice .stop::before{content:attr(aria-label)}
 dialog{color:inherit;width:min(570px,96vw);max-height:94dvh;overflow:auto;padding:clamp(14px,3vw,24px);clip-path:var(--cut)}
 .bar button[aria-label=Cancel]{width:44px;padding:0;font:24px/1 Arial,sans-serif}
 #setup form{grid-template-columns:minmax(0,1fr);gap:14px}
@@ -215,8 +267,14 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
   header{padding:0;gap:6px}h1{order:3;flex-basis:100%;padding:8px 12px 12px}
   #account{font-size:12px}#account a{padding-inline:6px}#back{font-size:16px}
   nav>*{flex:1 0 43%!important}button,select,input,.primary{font-size:15px;padding:8px}
-  .row{gap:7px}.row>div:first-child{flex-basis:100%}.grid{grid-template-columns:1fr}
+  .find{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:1fr}
+  .row{grid-template-columns:minmax(0,1fr) auto;gap:10px 14px}.info,.actions{grid-column:1/-1}
 }
+@container (width < 480px){
+  .head{flex-wrap:nowrap}.head>div{flex:1;min-width:0}.head h2{font-size:1.45em}
+  #refresh{min-width:104px}#count{font-size:12px;padding-inline:9px}
+}
+@container (width < 340px){.find input:not([type=checkbox]){font-size:13.5px}}
 </style>
 <main>
 <header><button id="back">‹ Back to lobby</button><h1><span>Block Zero</span> · Server Browser</h1>
@@ -226,8 +284,12 @@ footer{border-top:1px solid var(--line)}#notice,.warning{color:var(--gold)}
 <select id="mode" aria-label="Mode"><option value="">All modes</option>${options(modes)}</select>
 <select id="squad" aria-label="Squad Size" hidden>${squadOptions}</select>
 <button id="quick" class="primary">Quick Play →</button><button id="create">Create server</button></nav>
+<div class="find"><div><input id="search" type="search" aria-label="Filter servers" placeholder="Filter servers" title="Map, mode, region, rules or room code" autocomplete="off" spellcheck="false">
+<label class="check"><input id="hide-full" type="checkbox">Hide full</label></div>
+<form id="code-form"><input id="code" aria-label="Join by code or link" aria-describedby="code-error" placeholder="Join by code or link" autocomplete="off" autocapitalize="none" spellcheck="false">
+<button type="submit">Join</button><button type="button" id="code-watch">Watch</button><p id="code-error" class="warning" role="alert"></p></form></div>
 <small id="terms"></small>
-<div class="bar"><h2>Public servers</h2><button id="refresh">Refresh</button></div>
+<div class="bar head"><div><h2>Public servers</h2><small id="count"></small></div><button id="refresh">Refresh</button></div>
 <div id="list">Finding servers…</div></section>
 <footer hidden><b></b><button id="chat">Invite in BotBento Chat</button><button id="copy">Copy invite link</button><button id="watch">Copy spectate link</button></footer>
 </main>
@@ -262,10 +324,14 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   const form=$("#setup form"), fields=form.elements, unlock=$("#locked form");
   // attempt: the join in progress. chosen: the setup the lobby came with.
   let rooms=[], busy=false, refreshing=false, match, attempt=0, chosen={};
-  const pings={};
+  // stop: the Cancel button of a join in progress. origin: what was in focus when it began.
+  let failed=false, stop=null, origin, summary="";
+  const pings={}, rows=new Map(), copied=new Map();
+  /** A message never takes away the way out of a join. */
+  function say(text) { notice.textContent=text; if (stop) notice.append(stop); }
   const signIn=$("#account a");
   if (!account.embedded) signIn.href=account.signInHref();
-  connectLink(signIn,account,text=>{notice.textContent=text;});
+  connectLink(signIn,account,say);
   const sync=createLobbySync({account,url,initial,localProfile,onProfile,storage,fetchImpl,onSync(state,user) {
     onSync(state,user);
     $("#account b").textContent=user?"@"+user.handle:"";
@@ -281,12 +347,26 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   }
   const settings=()=>sync?.profile.settings??{};
   /** Nobody waits for this join any more. Its answer, if one still comes, opens nothing. */
-  function cancel() { attempt++; busy=false; notice.textContent=""; }
+  function cancel() { attempt++; quiet(); working(false); }
+  function quiet() { stop=null; notice.textContent=""; }
+  /** While a join is in progress, nothing else that would start one can be pressed. */
+  function working(on) {
+    if (on) origin=ui.activeElement;
+    busy=on;
+    for (const button of [$("#quick"),$("#create"),$("#code-form button"),$("#code-watch")]) button.disabled=on;
+    for (const [button,label] of [[form.querySelector('[type="submit"]'),"Create & join"],[unlock.querySelector('[type="submit"]'),"Join"]]) {
+      button.disabled=on; button.textContent=on?"Connecting…":label;
+    }
+    for (const room of rooms) if (rows.has(room.roomId)) actions(rows.get(room.roomId),room);
+    if (!on) { refocus(origin); origin=null; }
+  }
+  /** Disabled and moved elements lose the focus. Give it back unless the player has gone elsewhere. */
+  function refocus(element) { if (element?.isConnected && !ui.activeElement) element.focus({preventScroll:true}); }
   function dismiss(dialog) { if (busy) cancel(); dialog.close(); }
   const endpoint=path=>new URL("/v1/fps/"+path,url);
-  async function request(path,body) {
+  async function request(path,body,limit=signal) {
     const auth=body && path!=="quickplay"?await sync.authorize():{};
-    const response=await fetchImpl(endpoint(path),{method:body?"POST":"GET",signal,cache:"no-store",redirect:"error",
+    const response=await fetchImpl(endpoint(path),{method:body?"POST":"GET",signal:limit,cache:"no-store",redirect:"error",
       headers:body?{"Content-Type":"application/json",...auth}:{},body:body?JSON.stringify(body):undefined});
     const data=await response.json().catch(()=>({}));
     if (!response.ok) throw Object.assign(new Error(data.error||"Multiplayer unavailable ("+response.status+")"),{status:response.status});
@@ -295,35 +375,78 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   function filters() {
     return {map:$("#map").value||undefined,mode:$("#mode").value||undefined};
   }
-  function render() {
-    const {map,mode}=filters();
-    list.replaceChildren();
-    for (const room of rooms) {
-      if ((map && room.map!==map) || (mode && room.mode!==mode) ||
-          (isBattle(mode) && room.squadSize!==Number($("#squad").value))) continue;
-      const row=document.createElement("div");
+  function actions(row,room) {
+    const [join,watch]=row.querySelectorAll("button");
+    join.disabled=busy || !room.open;
+    join.textContent=room.open?"Join":room.closed?"Closed":"Full";
+    watch.disabled=busy;
+  }
+  function showPing(row,region) {
+    const output=row.querySelector("output"), ms=pings[region];
+    output.dataset.ping=pingGrade(ms);
+    output.textContent=ms==null?"— ms":"~"+ms+" ms";
+  }
+  /** One row for each room for as long as the room is listed, so an update never pulls a button from under the pointer. */
+  function card(room) {
+    let row=rows.get(room.roomId);
+    if (!row) {
+      row=document.createElement("div");
       row.className="row";
       row.dataset.room=room.roomId;
-      row.innerHTML="<div><b></b><small></small></div><span></span><output></output><button>Join</button>";
-      row.querySelector("b").textContent=maps[room.map];
-      row.querySelector("small").textContent=[modes[room.mode],room.region.toUpperCase(),room.voiceMode+" voice",ruleTags(room.rules)].join(" · ");
-      row.querySelector("span").textContent=room.humanCount+" humans + "+room.botCount+" bots / "+room.maxPlayers;
-      const ping=row.querySelector("output");
-      ping.dataset.region=room.region;
-      ping.textContent=pings[room.region]==null?"— ms":"~"+pings[room.region]+" ms";
-      const join=row.querySelector("button");
-      join.disabled=!room.open;
-      if (!room.open) join.textContent=room.closed?"Closed":"Full";
+      row.innerHTML='<div class="info"><b></b><div class="tags"><em class="mode"></em><em class="region"></em><em class="lock">🔒 Passcode</em></div><small></small></div>'+
+        '<div class="seats"><span></span><div class="meter" aria-hidden="true"><i></i><i></i></div></div><output></output>'+
+        '<div class="actions"><button>Join</button><button>Watch</button></div>';
+      const [join,watch]=row.querySelectorAll("button");
       join.onclick=()=>enter("servers/join",{roomId:room.roomId});
-      list.append(row);
+      watch.onclick=()=>enter("servers/join",{roomId:room.roomId},true);
+      rows.set(room.roomId,row);
     }
-    if (!list.childElementCount) list.textContent="No matching rooms. Quick Play will open one for you.";
+    const put=(selector,text)=>{row.querySelector(selector).textContent=text;};
+    const name=maps[room.map]??room.map, mode=modes[room.mode]??room.mode;
+    row.classList.toggle("shut",!room.open);
+    put("b",name); put(".mode",mode); put(".region",room.region.toUpperCase());
+    row.querySelector(".region").title=regions[room.region]??"";
+    row.querySelector(".lock").hidden=!room.hasPasscode;
+    put("small",[room.voiceMode+" voice",ruleTags(room.rules)].join(" · "));
+    put("span",room.humanCount+" humans + "+room.botCount+" bots / "+room.maxPlayers);
+    const seats=row.querySelectorAll("i");
+    [room.humanCount,room.botCount].forEach((n,i)=>{seats[i].style.width=Math.min(100,n/room.maxPlayers*100)+"%";});
+    const [join,watch]=row.querySelectorAll("button");
+    join.setAttribute("aria-label","Join "+name+", "+mode);
+    watch.setAttribute("aria-label","Watch "+name+", "+mode);
+    showPing(row,room.region); actions(row,room);
+    return row;
+  }
+  function count() { $("#count").textContent=[summary,refreshing && "Refreshing…"].filter(Boolean).join(" · "); }
+  function render() {
+    const {map,mode}=filters(), query=$("#search").value.trim(), hideFull=$("#hide-full").checked;
+    const listed=rooms.filter(room=>(!map || room.map===map) && (!mode || room.mode===mode) &&
+      (!isBattle(mode) || room.squadSize===Number($("#squad").value)));
+    const shown=sortServers(listed.filter(room=>(!hideFull || room.open) && (!query || matchesServer(room,query))),pings);
+    // Bots fill seats, but nobody comes to a server for them.
+    summary=failed?"Unavailable":shown.length?plural(shown.length,"server")+" · "+
+      plural(shown.reduce((n,room)=>n+room.humanCount,0),"player"):"0 matching servers";
+    count();
+    for (const id of rows.keys()) if (!rooms.some(room=>room.roomId===id)) rows.delete(id);
+    const cards=shown.map(card), now=list.children;
+    if (!cards.length) list.textContent=failed?"Server list unavailable. Try refreshing.":
+      listed.length?"No matching rooms. Change the filter to see "+plural(listed.length,"more server")+".":
+      "No matching rooms. Quick Play will open one for you.";
+    else if (cards.length!==now.length || cards.some((row,i)=>row!==now[i])) {
+      const focus=ui.activeElement;
+      list.replaceChildren(...cards);
+      refocus(focus);
+    }
   }
   async function refresh() {
     if (refreshing || host.hidden || signal.aborted) return;
-    refreshing=true;
+    const button=$("#refresh"), focus=ui.activeElement===button;
+    refreshing=true; button.disabled=true; button.textContent="Refreshing…";
+    count();
     try {
-      rooms=(await request("servers")).servers;
+      // A server that never answers must not lock the button.
+      rooms=(await request("servers",undefined,AbortSignal.any([signal,AbortSignal.timeout(10000)]))).servers;
+      failed=false;
       render();
       // One real room per region per refresh keeps probe traffic bounded.
       const sample=new Map(rooms.map(room=>[room.region,room]));
@@ -335,22 +458,31 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
           if (!res.ok) throw new Error();
           pings[region]=Math.round(performance.now()-start);
         } catch { delete pings[region]; }
-        for (const output of list.querySelectorAll("output")) if (output.dataset.region===region)
-          output.textContent=pings[region]==null?"— ms":"~"+pings[region]+" ms";
+        for (const room of rooms) if (room.region===region && rows.has(room.roomId)) showPing(rows.get(room.roomId),region);
       }));
-    } catch { list.textContent="Server list unavailable. Try refreshing."; }
-    finally { refreshing=false; }
+    } catch { rooms=[]; failed=true; }
+    finally {
+      refreshing=false; button.disabled=false; button.textContent="Refresh";
+      if (!signal.aborted) {
+        render();
+        if (focus) refocus(button);
+      }
+    }
   }
   function showMatch(room) {
     match=room?fpsMatchCard(room):null;
     $("footer").hidden=!match;
     if (match) $("footer b").textContent=maps[match.map]+" · "+modes[match.mode];
   }
-  const inviteChat=(notify=text=>{notice.textContent=text;})=>inviteFpsChat(win,match,notify);
+  const inviteChat=(notify=say)=>inviteFpsChat(win,match,notify);
   async function enter(path,body,spectate=false,invite=false) {
     if (busy || signal.aborted) return;
     const mine=++attempt;
-    busy=true; notice.textContent="Connecting…";
+    working(true);
+    stop=document.createElement("button");
+    // The label is drawn by the style sheet: the text of the notice stays the message alone.
+    stop.type="button"; stop.className="stop"; stop.setAttribute("aria-label","Cancel"); stop.onclick=cancel;
+    say("Connecting…");
     const dialog=ui.querySelector("dialog[open]");
     if (dialog) dialog.querySelector(".warning").textContent="";
     try {
@@ -358,14 +490,16 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       if (signal.aborted || mine!==attempt) return;
       dialog?.close();
       fields.passcode.value=unlock.elements.passcode.value="";
+      $("#code").value="";
       showMatch(result);
-      notice.textContent="";
+      quiet();
       if(invite) void inviteChat();
       const profile=sync.profile;
       await onJoin({url,room:result.roomId,map:result.map,mode:result.mode,hash:"",spectate,
         presenceRoom:result,maxPlayers:result.maxPlayers,rules:result.rules,ticket:result.ticket,voiceMode:result.voiceMode,playerName:playerName(account.current()?.displayName||profile.displayName)},profile);
     } catch (e) {
       if (signal.aborted || mine!==attempt) return;
+      quiet(); working(false);
       if (e.status===409 && body.invitation) {
         notice.textContent="Automatic invitations are restricted. ";
         const accept=document.createElement("button");
@@ -378,12 +512,10 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
         });
         locked.querySelector(".warning").textContent="";
         locked.showModal();
-        notice.textContent="";
       } else {
-        notice.textContent="";
         (dialog?.open?dialog.querySelector(".warning"):notice).textContent=e.message;
       }
-    } finally { if (mine===attempt) busy=false; }
+    } finally { if (mine===attempt && busy) working(false); }
   }
   function formRules(mode) {
     const rules=readRules(form);
@@ -461,6 +593,16 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     if (key==="difficulty" || key==="botCount" && !isBattle(fields.mode.value)) sync.save({settings:{[key]:readRules(form)[key]}});
     describe();
   };
+  function byCode(watch) {
+    const field=$("#code"), code=readRoomCode(field.value);
+    $("#code-error").textContent=code?"":field.value.trim()?"That is not a room code or an invite link.":"Enter a room code or paste an invite link.";
+    if (!code) return field.focus();
+    // Pasted by the player, so it is no automatic invitation. A spectate link opens as one.
+    enter("servers/join",{roomId:code.roomId},watch || code.watch);
+  }
+  localForm($("#code-form"),()=>byCode(false));
+  $("#code-watch").onclick=()=>byCode(true);
+  $("#code").oninput=()=>{$("#code-error").textContent="";};
   const pad=menuPad(key=>{
     const dialog=[setup,locked].find(d=>d.open);
     navigate(dialog??ui,key,()=>dialog?dismiss(dialog):back(),ui.activeElement);
@@ -497,7 +639,7 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
   // A message about the last try says nothing about the next one.
   function changed() { if (!busy) notice.textContent=""; describe(); render(); }
   $("#refresh").onclick=()=>{ if (!busy) notice.textContent=""; void refresh(); };
-  $("#map").onchange=$("#squad").onchange=changed;
+  $("#map").onchange=$("#squad").onchange=$("#search").oninput=$("#hide-full").onchange=changed;
   $("#mode").onchange=()=>{
     const mode=filters().mode;
     $("#squad").hidden=!isBattle(mode);
@@ -505,12 +647,19 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     changed();
   };
   $("#chat").onclick=()=>inviteChat();
-  async function copy(link) {
-    try { await win.navigator.clipboard.writeText(link); notice.textContent="Link copied."; }
-    catch { notice.textContent=link; }
+  async function copy(link,button,label) {
+    try { await win.navigator.clipboard.writeText(link); }
+    catch { say(link); return; }
+    say("Link copied.");
+    if (!button || signal.aborted) return;
+    clearTimeout(copied.get(button));
+    // Keep the width, or the buttons beside it jump.
+    button.style.minWidth=button.offsetWidth+"px";
+    button.textContent="Copied ✓";
+    copied.set(button,setTimeout(()=>{button.textContent=label; button.style.minWidth="";},2000));
   }
-  $("#copy").onclick=()=>copy(match.joinUrl);
-  $("#watch").onclick=()=>copy(match.watchUrl);
+  $("#copy").onclick=()=>copy(match.joinUrl,$("#copy"),"Copy invite link");
+  $("#watch").onclick=()=>copy(match.watchUrl,$("#watch"),"Copy spectate link");
   const timer=setInterval(()=>{ if (!host.hidden && !win.document.hidden) void refresh(); },12000);
   win.addEventListener("pagehide",sync.flush,{signal});
   const params=new URLSearchParams(win.location.hash.slice(1));
@@ -526,9 +675,9 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
     invite:inviteChat,
     call:()=>handoffFpsCall(win,{roomCode:match.roomId,mapId:match.map,mode:match.mode},match.voiceMode==="all"?VOICE.ALL:VOICE.TEAM),
     watch:()=>copy(match.watchUrl),
-    tell(text){notice.textContent=text;},
+    tell:say,
     hide,show(rules,mode,privateMatch=false,map){
-      notice.textContent="";
+      if (!busy) notice.textContent="";
       if (rules) {
         chosen={rules,mode,map};
         $("#mode").value=mode??"";
@@ -549,5 +698,5 @@ export function createFpsLobby({root,account,url=location.origin,onJoin,onProfil
       host.hidden=false; $("#back").focus({preventScroll:true}); void refresh();
       if (privateMatch) openSetup(true);
     },
-    destroy(){globalThis.cancelAnimationFrame?.(animation); abort.abort(); clearInterval(timer); host.remove(); return sync.destroy();}};
+    destroy(){globalThis.cancelAnimationFrame?.(animation); abort.abort(); clearInterval(timer); for (const id of copied.values()) clearTimeout(id); host.remove(); return sync.destroy();}};
 }
