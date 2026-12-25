@@ -8,9 +8,9 @@ const bistro = {
 export const scenes = {
   bentokitchen: [
     ["story", { bistro: 795 }, { campaign: bistro }],
-    ["harbor-stall", { "harbor-stall-play": 632 }],
+    ["harbor-stall", { cover: 0, "harbor-stall-play": 632 }],
     ["bamboo-express", { "bamboo-express-play": 420 }],
-    ["lantern-market", { cover: 0, "lantern-market-play": 677 }],
+    ["lantern-market", { "lantern-market-play": 677 }],
   ],
   mosslight: [
     ["whispering-grove", { spring: 458 }],
@@ -19,15 +19,15 @@ export const scenes = {
     ["sky-sanctuary", { cover: 0, sanctuary: 550 }],
   ],
   turbokart: [
-    ["coral-boardwalk", { "coral-boardwalk-turn": 610 }, { coopMode: "solo" }],
+    ["coral-boardwalk", { "coral-boardwalk-turn": 495 }, { coopMode: "solo" }],
     ["lantern-skyway", { "lantern-skyway-split": 137 }],
-    ["lantern-skyway", { "lantern-skyway-grid": 120 }, { coopMode: "solo" }],
-    ["sugar-volcano", { cover: 0, "sugar-volcano-turn": 1050 }, { coopMode: "solo" }],
+    ["lantern-skyway", { cover: 0, "lantern-skyway-hill": 265 }, { coopMode: "solo" }],
+    ["sugar-volcano", { "sugar-volcano-turn": 1050 }, { coopMode: "solo" }],
   ],
   starlight: [
     ["grand-atelier", { atelier: 680 }, { partner: "ren" }],
-    ["riviera-terrace", { sunset: 0, finale: 3332 }],
-    ["shibuya-prism", { cover: 0, runway: 3060 }],
+    ["riviera-terrace", { cover: 0, sunset: 2410, finale: 3332 }],
+    ["shibuya-prism", { runway: 3060 }],
   ],
   pawsfury: [
     ["sky-galleon", { deck: 9, combo: 942, victory: 1920, cover: 1970 }],
@@ -83,6 +83,21 @@ export function director(game, stageId, camera, ended) {
     if (name === "combo" && game.inspect().combos[0].rank !== 4) throw Error("Expected SS combo");
     if (name === "victory" && (!game.inspect().ended || game.inspect().winner < 0)) throw Error("Expected victory poses");
     if (name === "boss" && game.inspect().wave !== 5) throw Error("Expected Mecha-Tanuki");
+    if (name === "cover" && stageId === "harbor-stall") {
+      // Keep the gate on the left and the sailboat on the right in frame.
+      camera.position.set(0, 11, 22);
+      camera.lookAt(0, 1.4, -1);
+    }
+    if (name === "cover" && stageId === "riviera-terrace") {
+      camera.position.set(0, 1.55, -61.1);
+      camera.lookAt(0, 1.95, -67.6);
+    }
+    if (name === "runway") {
+      // The photo has no pose track. Give both hats a little headroom.
+      camera.clearViewOffset();
+      camera.zoom = .93;
+      camera.updateProjectionMatrix();
+    }
     if (name === "lantern-market-play") {
       // Frame both lantern tables and the cherry trees behind the pass.
       camera.position.set(1, 12, 18);
