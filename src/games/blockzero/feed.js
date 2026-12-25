@@ -4,6 +4,10 @@ import { Vector4 } from "three";
 import { STREAKS, eyeOf } from "./sim.js";
 import { FRAG, MELEE, WEAPONS, spreadOf } from "./weapons.js";
 import { drop } from "./vehicles.js";
+import { LOOKS } from "./operators.js";
+import { botLook } from "../../../worker/fps-protocol.js";
+import { classifyKill } from "./medals.js";
+import { finishName, watchedBy, watchTelemetry } from "./spectator.js";
 
 // Positions are snapshots, never tracking tags on an enemy behind cover.
 export function createPings(match, viewer, link, cue, now = () => performance.now()) {
@@ -90,12 +94,22 @@ export function radarWalls(manifest) {
   return new Float32Array(out);
 }
 
+/** Combat badges an event earns for the player the HUD belongs to. */
+export function medalTriggers(e,view) {
+  if (e.type==="squadWipe") return e.team===view.team?["squadwipe"]:[];
+  if (e.type==="explode") return e.kind==="vehicle" && e.owner===view.me?["vehicle"]:[];
+  if (e.type!=="kill" || e.id!==view.me || e.self || e.target===view.me) return [];
+  if (!view.ffa && view.ranking.find(p=>p.id===e.target)?.team===view.team) return [];
+  return classifyKill(e,{far:e.far??view.range?.(e.id,e.target),chute:view.chute!=null || view.battle?.alt!==undefined});
+}
+
 // Snapshot the fatal shot before the attacker moves, changes loadout or leaves.
 export function recap(e,k,p) {
   const enemy=k && k!==p;
   return {name:enemy?k.name:e.self && !["fall","gas"].includes(e.weapon)?"Yourself":"Environment",
     weapon:e.weapon, zone:e.head?"head":e.zone,
-    distance:enemy?Math.round(e.far??Math.hypot(p.x-k.x,p.y-k.y,p.z-k.z)):null};
+    distance:enemy?Math.round(e.far??Math.hypot(p.x-k.x,p.y-k.y,p.z-k.z)):null,
+    id:enemy?k.id:null, finish:enemy?finishName(k.loadout?.camos?.[e.weapon]):""};
 }
 
 export function createFeed({ theatre, hud, settings, manifest }) {
@@ -104,9 +118,11 @@ export function createFeed({ theatre, hud, settings, manifest }) {
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
     onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false, above: 0, climb: 0,
     get matchTime() { return theatre.match.time; },
+    range(a, b) { const p = theatre.match.byId(a), q = theatre.match.byId(b); return p && q ? Math.hypot(p.x-q.x, p.y-q.y, p.z-q.z) : undefined; },
     bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return bearing(q?.x ?? x, q?.z ?? z, theatre.ear); } };
   const stance = { ads: 0, bloom: 0, speed: 0, air: false, crouch: false };
   const flight = { id: null, y: 0 };
+  const watched = {}, operatorOf = p => LOOKS[theatre.actors.get(p.id)?.pose.look ?? p.look ?? botLook(p.id)]?.name ?? "";
   let rank = 0, scan = 0, width = 1, height = 1, frames = 0, elapsed = 0, fps = 60, seen = new Map();
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([e]) => { width = e.contentRect.width; height = e.contentRect.height; });
   observer?.observe(hud.el); width = hud.el.clientWidth || innerWidth; height = hud.el.clientHeight || innerHeight;
@@ -136,6 +152,10 @@ export function createFeed({ theatre, hud, settings, manifest }) {
       const k=match.byId(p.killer);
       if (k) v.killer=recap({weapon:k.guns[k.gun].id},k,p);
     }
+    if (v.killer && v.killer.operator===undefined) { const k=v.killer.id==null?null:match.byId(v.killer.id); v.killer.operator=k?operatorOf(k):""; }
+    // The spectator camera says who it follows; a dead or departed one shows nothing.
+    const seen=watchedBy(match.world.collision), them=seen?.id!=null?match.byId(seen.id):null;
+    v.watch=them?.alive?watchTelemetry(them,{operator:operatorOf(them),mode:seen.mode,health:match.terms?.health},watched):null;
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
     stance.ads = p.ads; stance.bloom = p.bloom; stance.speed = p.slide > 0 ? 0 : p.speed; stance.air = !p.grounded && p.air > .06; stance.crouch = p.crouch;
     const cone = spreadOf(s, stance); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);

@@ -1,4 +1,36 @@
 import { Vector3 } from "three";
+import { CAMOS } from "./awards.js";
+import { titleOf } from "./vehicles.js";
+import { EXPLOSIVE, WEAPONS } from "./weapons.js";
+
+// Who each match is watching, keyed by its collision world, for the HUD to read.
+const watching=new WeakMap();
+export const watchedBy=collision=>watching.get(collision)??null;
+
+const hazards={frag:"Frag grenade",vehicle:"Vehicle",orbital:"Orbital strike",melee:"Thermal Blade",gas:"Ring gas",fall:"Fall"};
+export const weaponName=id=>WEAPONS[id]?.name??hazards[id]??"";
+/** The finish on a gun, or nothing for a factory one. */
+export const finishName=camo=>camo && camo!=="factory" ? CAMOS.find(c=>c.id===camo)?.name??"" : "";
+export const killTag=({weapon,zone}={})=>weapon==="melee"?"THERMAL BLADE":weapon==="vehicle"?"VEHICLE":
+  EXPLOSIVE.has(weapon)?"EXPLOSIVE":zone==="head"?"HEADSHOT":"";
+/** What the KILLCAM card adds to the death recap. */
+export function killcam(k,zone) {
+  return {weapon:weaponName(k?.weapon),finish:k?.finish??"",operator:k?.operator??"",
+    tag:killTag({weapon:k?.weapon,zone:k?.zone??zone}),distance:Number.isFinite(k?.distance)?Math.round(k.distance)+"m":""};
+}
+/** The SPECTATING bar. Fills `out`, so a frame makes nothing new. */
+export function watchTelemetry(p,{operator="",mode="1P",health}={},out={}) {
+  const g=p.guns[p.gun], ride=p.ride;
+  out.name=p.name; out.operator=operator; out.mode=mode;
+  out.maxHp=Math.max(p.maxHp??health??100,1);
+  out.hp=Math.max(0,Math.ceil(p.hp));
+  out.weapon=p.knife?"Thermal Blade":g.stats.name;
+  // Other players' magazines are not sent online, so theirs are left out.
+  out.ammo=p.knife || p.remote?"":g.mag+" / "+g.reserve;
+  out.ride=ride?titleOf(ride)+" · "+(p.seat?"Passenger":ride.air?"Flying":ride.style==="bike"?"Riding":"Driving"):"";
+  out.record="K/D "+p.kills+" / "+p.deaths;
+  return out;
+}
 
 export function targets(list,viewer,teams) {
   const alive=list.filter(p=>p.alive && p!==viewer);
@@ -27,6 +59,8 @@ export function spectator(collision) {
   const origin=new Vector3(),offset=new Vector3(),free=new Vector3();
   const modes=["1P","3P","Free"];
   let mode=0, id=null, yaw=0, pitch=0, arm=0, span=ON_FOOT, goal=ON_FOOT, start=true, step=.016;
+  const seen={id:null,mode:modes[0]};
+  if (collision && typeof collision==="object") watching.set(collision,seen);
   function switchTo(p) {
     if (!p || p.id===id) return;
     id=p.id; yaw=p.yaw; pitch=p.pitch-.09; arm=.3; start=true;
@@ -46,9 +80,9 @@ export function spectator(collision) {
   }
   return {
     get id(){return id;},get mode(){return modes[mode];},
-    reset(){id=null; mode=0; start=true;},
-    toggle(){mode=(mode+1)%3; start=true;arm=.4;},
-    pick(list,delta=0,index){const p=cycle(list,id,delta,index);switchTo(p);return p;},
+    reset(){id=null; mode=0; start=true; seen.id=null; seen.mode=modes[0];},
+    toggle(){mode=(mode+1)%3; start=true;arm=.4; seen.mode=modes[mode];},
+    pick(list,delta=0,index){const p=cycle(list,id,delta,index);switchTo(p);seen.id=p?.id??null;return p;},
     update(p,input,dt) {
       if (!p || !mode) return null;
       step=dt;
