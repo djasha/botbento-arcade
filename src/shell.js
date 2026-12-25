@@ -1,5 +1,6 @@
 // What the home page and every game page share: account, favorites, friends,
 // the game finder, the header and quick moves between pages.
+import { localForm } from "./local-form.js";
 import { markPlace } from "./back.js";
 import { points } from "./catalog.js";
 import { $, $$, app, sheet, icon, action, modal, copy, share, toast, reduced, store } from "./ui.js";
@@ -212,10 +213,10 @@ export function openShell({ onAccount, onFriends, places = [], onBack } = {}) {
       const f = data.friends.find(x => x.id === el.dataset.friend);
       el.querySelector("[data-remove]").onclick = () => redo(() => friends.remove(f.id), "Removed");
       el.querySelector("[data-rename]").onclick = () => {
-        el.innerHTML = `<form class="field" style="flex:1"><input maxlength="24" aria-label="Name for this friend" value="${esc(friends.nameOf(f))}"><button class="button soft">Save</button></form>`;
+        el.innerHTML = `<form class="field" style="flex:1"><input maxlength="24" aria-label="Name for this friend" value="${esc(friends.nameOf(f))}"><button type="submit" class="button soft">Save</button></form>`;
         const form = el.firstElementChild;
         form.firstElementChild.select();
-        form.onsubmit = e => { e.preventDefault(); friends.rename(f.id, form.firstElementChild.value); onFriends?.(data); manageFriends(data); };
+        localForm(form, () => { friends.rename(f.id, form.firstElementChild.value); onFriends?.(data); manageFriends(data); });
       };
     }
   }
