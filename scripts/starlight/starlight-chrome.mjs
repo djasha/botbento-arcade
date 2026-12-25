@@ -134,7 +134,7 @@ for (const venue of venues) {
   r.totals = await page.evaluate(() => qa.totals());
   if (!only && !r.end) errors.push(venue + " failed to finish");
   if (has("check-budget")) {
-    if (r.totals.peakCalls >= 45) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
+    if (r.totals.peakCalls > 40) errors.push(venue + " reached " + r.totals.peakCalls + " draw calls");
     if (r.totals.newPrograms > 0) errors.push(venue + " compiled " + r.totals.newPrograms + " programs during play");
   }
   await page.evaluate(() => qa.dispose());

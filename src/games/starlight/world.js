@@ -4,16 +4,17 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pipeline } from "./pipeline.js";
 import { copyTexture } from "../../art.js";
-import { POSES, couture, freeze, garment, tint } from "./models.js";
+import { APPLAUD, FILM, SEAT, couture, freeze, tint } from "./models.js";
+import { garment, generatedGuest } from "./generated.js";
 import { ROOM, SPOTS, STATIONS } from "./sim.js";
 import { DYES } from "./wardrobe.js";
 
 export const RUNWAY_Z = -70, DECK = .46, FRONT = 5.6, BACK = -8.6, HALF = 1.95;
 const TAU = Math.PI * 2, clamp = T.MathUtils.clamp, mix = T.MathUtils.lerp;
 const LOOKS = {
-  "grand-atelier": { sky: "#f3dcc8", fog: ["#ecd2c2", 26, 80], env: .62, sun: ["#ffe2b4", 2.5, [-5, 9, 4]], fill: ["#ffeedd", "#a8745f", .75], rim: ["#ffc9d8", 1.1], floor: ["parquet", "#d6a878", 2.2, .42], wall: ["plaster", "#f3e2d2"], accent: "#e9b45c", neon: "#ffd9a0", drape: "#d98a96", beam: "#ffe3b5", show: { sun: .55, env: .46, fill: .95 }, bloom: .34, exposure: .90, guests: .5 },
-  "shibuya-prism": { sky: "#0b0718", fog: ["#150a2c", 18, 64], env: .42, sun: ["#c9c2ff", 1.7, [-4, 9, 5]], fill: ["#7f6bff", "#2a0f3e", .85], rim: ["#19e6ff", 2.2], floor: ["terrazzo", "#57506f", 2.6, .16], wall: ["plaster", "#2a2148"], accent: "#ff3fb4", neon: "#19e6ff", drape: "#7a46b8", beam: "#c77bff", show: { sun: .35, env: .26, fill: .5 }, bloom: .5, exposure: 1, guests: .5 },
-  "riviera-terrace": { sky: "#e98a66", fog: ["#c9746c", 50, 330], env: .42, sun: ["#ffb070", 2.7, [-6, 5.2, 1.5]], fill: ["#ffbfa6", "#4b3f78", .7], rim: ["#8fb4ff", 1.5], floor: ["terrazzo", "#d79f7b", 3, .4], wall: ["plaster", "#fff0dd"], accent: "#ff7d4a", neon: "#ffd08a", drape: "#e8764f", beam: "#ffd49a", show: { sun: .5, env: .62, fill: .62 }, bloom: .36, exposure: .84, guests: .55 },
+  "grand-atelier": { sky: "#f3dcc8", fog: ["#ecd2c2", 26, 80], env: .62, sun: ["#ffe2b4", 2.5, [-5, 9, 4]], fill: ["#ffeedd", "#a8745f", .75], rim: ["#ffc9d8", 1.1], floor: ["parquet", "#a98a70", 2.0, .42], wall: ["plaster", "#f3e2d2"], accent: "#e9b45c", neon: "#ffd9a0", drape: "#d98a96", beam: "#ffe3b5", rug: ["#f3e9da", "#d9a59b", "#c9a05c"], show: { sun: .55, env: .46, fill: .95 }, bloom: .34, exposure: .90, guests: .5 },
+  "shibuya-prism": { sky: "#0b0718", fog: ["#150a2c", 18, 64], env: .42, sun: ["#c9c2ff", 1.7, [-4, 9, 5]], fill: ["#7f6bff", "#2a0f3e", .85], rim: ["#19e6ff", 2.2], floor: ["terrazzo", "#57506f", 2.6, .16], wall: ["plaster", "#2a2148"], accent: "#ff3fb4", neon: "#19e6ff", drape: "#7a46b8", beam: "#c77bff", rug: ["#cfc4e6", "#8a5fd0", "#f0a9d6"], show: { sun: .35, env: .26, fill: .5 }, bloom: .5, exposure: 1, guests: .5 },
+  "riviera-terrace": { sky: "#e98a66", fog: ["#c9746c", 50, 330], env: .42, sun: ["#ffb070", 2.7, [-6, 5.2, 1.5]], fill: ["#ffbfa6", "#4b3f78", .7], rim: ["#8fb4ff", 1.5], floor: ["terrazzo", "#d79f7b", 3, .4], wall: ["plaster", "#fff0dd"], accent: "#ff7d4a", neon: "#ffd08a", drape: "#e8764f", beam: "#ffd49a", rug: ["#f6ead6", "#d9775a", "#4f8f8c"], show: { sun: .5, env: .62, fill: .62 }, bloom: .36, exposure: .84, guests: .55 },
 };
 
 const NOISE = `float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -37,7 +38,7 @@ class Kit {
     // Rails, light strips, seats and untextured trim use one vertex-colour batch.
     const solid = [];
     for (const [m, parts] of this.piles) {
-      if (m.map || m.transparent || !m.color) continue;
+      if (m.map || m.transparent || !m.color || m.userData.own) continue;
       this.piles.delete(m);
       const g = mergeGeometries(parts), count = g.attributes.position.count;
       const colors = new Float32Array(count * 3), finish = new Float32Array(count * 3);
@@ -55,11 +56,18 @@ class Kit {
         s.fragmentShader = "varying vec3 surface;\n" + s.fragmentShader
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor=surface.x;")
           .replace("#include <metalnessmap_fragment>", "float metalnessFactor=surface.y;")
-          .replace("#include <opaque_fragment>", "outgoingLight=mix(outgoingLight,vColor.rgb,surface.z);\n#include <opaque_fragment>");
+          // Polished metal keeps some of its own colour where the room behind the camera is dark.
+          .replace("#include <opaque_fragment>", "outgoingLight+=vColor.rgb*surface.y*.16;\noutgoingLight=mix(outgoingLight,vColor.rgb,surface.z);\n#include <opaque_fragment>");
       };
       this.piles.set(trim, solid);
     }
     for (const [m, gs] of this.piles) { const mesh = new T.Mesh(metres(mergeGeometries(gs), m.userData.metres ?? 1), m); mesh.castShadow = cast && !m.transparent && !m.userData.glow; mesh.receiveShadow = !m.userData.glow; root.add(mesh); gs.forEach((g) => g.dispose()); } this.piles.clear(); return root; }
+}
+/** A plump upholstered block: a box whose edges are rolled over. */
+function cushion(w, h, d, x, y, z) {
+  const g = new T.BoxGeometry(w, h, d, 4, 3, Math.max(4, Math.ceil(d * 1.6))), p = g.attributes.position, r = Math.min(w, h) * .42, v = new T.Vector3(), c = new T.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); c.set(clamp(v.x, r - w / 2, w / 2 - r), clamp(v.y, r - h / 2, h / 2 - r), clamp(v.z, r - d / 2, d / 2 - r)); v.sub(c); if (v.lengthSq() > 1e-9) v.setLength(r); v.add(c); p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals(); return g.translate(x, y, z);
 }
 function archShape(w, h, t, base = 0) { const s = new T.Shape(), r = w / 2, R = r + t; s.moveTo(-R, base); s.lineTo(-R, h); s.absarc(0, h, R, Math.PI, 0, true); s.lineTo(R, base); s.lineTo(r, base); s.lineTo(r, h); s.absarc(0, h, r, 0, Math.PI, false); s.lineTo(-r, base); return s; }
 const arch = (w, h, t, d, seg = 24) => new T.ExtrudeGeometry(archShape(w, h, t), { depth: d, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 1, curveSegments: Math.ceil(seg * .6) }).translate(0, 0, -d / 2);
@@ -87,11 +95,107 @@ function materials(assets, high, look) {
   const glow = (color, power = 1) => { const m = keep(new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(power) })); m.userData.glow = true; return m; };
   return {
     all, surf, glow,
-    marble: surf("marble", "#fbf3ea", 2, { roughness: .13 }), gold: keep(new T.MeshStandardMaterial({ color: "#e3b25c", metalness: 1, roughness: .24 })), dark: keep(new T.MeshStandardMaterial({ color: "#1d1626", roughness: .5, metalness: .3 })),
+    marble: surf("marble", "#fbf3ea", 2, { roughness: .13 }), gold: keep(new T.MeshStandardMaterial({ color: "#e6b768", metalness: .78, roughness: .27 })), dark: keep(new T.MeshStandardMaterial({ color: "#1d1626", roughness: .5, metalness: .3 })),
     velvet: surf("velvet", look.drape, .8, { side: T.DoubleSide, roughness: .85 }), wall: surf(look.wall[0], look.wall[1], 2.5), floor: surf(look.floor[0], look.floor[1], look.floor[2], { roughness: look.floor[3] * .8 }),
     bulb: glow("#fff0cf", 2.6), neon: glow(look.neon, 2.1), pink: glow(look.accent, 2),
-    glass: keep(new T.MeshStandardMaterial({ color: "#e8f6ff", roughness: .04, transparent: true, opacity: .16, metalness: .1, depthWrite: false })), white: keep(new T.MeshStandardMaterial({ color: "#fffaf2", roughness: .7 })),
+    glass: keep(new T.MeshStandardMaterial({ color: "#e8f6ff", roughness: .04, transparent: true, opacity: .16, metalness: .1, depthWrite: false })), walnut: surf("parquet", "#6a4636", 1.3, { roughness: .3 }), white: keep(new T.MeshStandardMaterial({ color: "#fffaf2", roughness: .7 })),
   };
+}
+
+/** The studio floor. The atelier is drawn once into a plate, so its rug, window light, soft
+ *  reflections and the contact shadow under every piece of furniture cost nothing per frame. */
+function studioFloor(venue, look, M, back) {
+  const m = M.surf(...look.floor.slice(0, 3), { roughness: look.floor[3] * .72 }), feet = [];
+  const under = (x, z, w, d, round, dark) => feet.push(new T.Vector4(x, z, w, d), new T.Vector4(round, dark, 0, 0));
+  for (const s of STATIONS) {
+    if (s.type === "model") under(s.x, s.z, 1.02, 1.02, 1.02, .85); else if (s.type === "display") under(s.x, s.z, .39, .39, .39, .85); else if (s.type === "dye") under(s.x, s.z, .8, .8, .8, .85);
+    else if (s.type === "rack") { under(s.x, s.z, .95, .30, .1, .34); under(s.x, s.z + .12, .37, .37, .37, .8); } else if (s.type === "sew") under(s.x, s.z, .82, .42, .1, .42); else under(s.x, s.z, 1.05, .55, .1, .46);
+  }
+  const X = ROOM.x + .75, Z = ROOM.z + .55; under(-X + .35, Z - .1, .85, .45, .2, .7); under(X - .5, Z - .1, .42, .42, .4, .7);
+  if (venue !== "riviera-terrace") for (const x of [-5.77, 5.77]) under(x, back + .38, .72, .28, .1, .55);
+  m.userData.own = true;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { feet: { value: feet }, ground: { value: new T.Color(look.rug[0]) }, motif: { value: new T.Color(look.rug[1]) }, line: { value: new T.Color(look.rug[2]) }, tubeA: { value: new T.Color(look.neon) }, tubeB: { value: new T.Color(look.accent) }, sunlight: { value: new T.Color(look.sun[0]) } });
+    s.vertexShader = "varying vec3 vAt;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt=position;");
+    s.fragmentShader = `varying vec3 vAt; uniform vec4 feet[${feet.length}]; uniform vec3 ground, motif, line, tubeA, tubeB, sunlight;
+      ${NOISE}
+      float slab(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+      float ink(float d, float w){ float a=fwidth(d)*.8; return 1.-smoothstep(w-a,w+a,abs(d)); }
+      float leaf(vec2 p, float l, float w){ p.x=abs(p.x); float d=length(vec2(p.x/w,p.y/l))-1.+.35*p.x/w; float a=fwidth(d); return 1.-smoothstep(-a,a,d); }
+      vec2 turnTo(vec2 p, float n){ float a=atan(p.y,p.x), s=6.28318/n; a=mod(a+s*.5,s)-s*.5; return length(p)*vec2(sin(a),cos(a)); }
+      // Cream wool: a lozenge field, a scrolled border and a petal medallion around each pedestal.
+      vec3 rug(vec2 p, float d){
+        vec2 g=p*vec2(1.5,1.5), c=abs(fract(g)-.5); float field=ink(c.x+c.y-.5,.018)*.55+ink(length(fract(g)-.5)-.09,.022)*.6;
+        vec3 k=ground; k=mix(k,line,field*.55*step(d,-.44));
+        vec2 m=vec2(abs(p.x)-2.55,p.y+.35); float r=length(m);
+        k=mix(k,ground,1.-smoothstep(1.86,1.90,r));
+        k=mix(k,motif,leaf(turnTo(m,20.)-vec2(0.,1.47),.24,.115)*.85); k=mix(k,ground,leaf(turnTo(m,20.)-vec2(0.,1.45),.14,.05));
+        k=mix(k,line,max(ink(r-1.80,.022),max(ink(r-1.17,.03),leaf(turnTo(m,40.)-vec2(0.,1.86),.045,.03))));
+        float band=1.-smoothstep(.0,.008,abs(d+.23)-.135); k=mix(k,motif,band);
+        vec2 e=abs(p)-vec2(4.5,1.85); float along=e.y>e.x?p.x:p.y, across=d+.23; along*=2.5;
+        float wave=ink(across-.05*sin(along*6.28318),.011), bud=leaf(vec2((fract(along*2.)-.5)*.2,across+.05*sin(along*6.28318+1.57)*0.),.05,.028);
+        k=mix(k,ground,max(wave,bud)*band); k=mix(k,line,max(ink(d+.40,.014),ink(d+.07,.018)));
+        float knots=.5+.5*sin(p.x*330.)*sin(p.y*330.), fade=noise(p*vec2(1.7,5.))*.6+noise(p*9.)*.4;
+        return pow(k,vec3(1.35))*(.86+.14*fade)*(.93+.09*knots);
+      }
+` + s.fragmentShader
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        #ifndef USE_MAP
+        ${look.floor[0] === "parquet" ? "float col=vAt.x/.24, v=vAt.z+abs(fract(col*.5)*2.-1.)*.24, id=floor(v/.085); diffuseColor.rgb*=(.74+.42*hash(vec2(id,floor(col))))*(1.-.45*ink(fract(v/.085)-.5+.5*sign(.5-fract(v/.085)),.05))*(1.-.4*ink(fract(col)-.5+.5*sign(.5-fract(col)),.02));" : "vec2 chip=vAt.xz*11.; float chips=noise(chip)*noise(chip*1.7+9.); diffuseColor.rgb*=.84+.9*smoothstep(.30,.42,chips)-.25*smoothstep(.55,.62,noise(chip*1.3+31.));"}
+        #endif
+        ${look.floor[0] === "parquet" ? "diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),diffuseColor.rgb,.78);" : ""}
+        vec2 at=vAt.xz-vec2(0.,.02); float edge=slab(at,vec2(4.5,1.85),.10), wool=1.-smoothstep(-.004,.006,edge);
+        float fringe=step(4.5,abs(at.x))*step(abs(at.x),4.66)*step(abs(at.y),1.82)*smoothstep(.35,.6,.5+.5*sin(at.y*92.+sin(at.x*40.)));
+        float dark=1.; for(int i=0;i<${feet.length};i+=2){ vec4 f=feet[i], g=feet[i+1]; float d=slab(vAt.xz-f.xy,f.zw,g.x); dark*=1.-g.y*(.55*exp(-max(d,0.)*13.)+.45*exp(-max(d,0.)*3.6)); }
+        dark*=1.-.38*(1.-wool)*exp(-max(edge,0.)*26.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,rug(at,edge),wool); diffuseColor.rgb=mix(diffuseColor.rgb,ground*.92,fringe*(1.-wool));`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.95,max(wool,fringe));")
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal=normalize(mix(normal,normalize(vNormal),wool*.8));")
+      .replace("#include <opaque_fragment>", `
+        vec3 ray=normalize(vAt-cameraPosition), up=inverseTransformDirection(normal,viewMatrix); float bare=1.-max(wool,fringe);
+        // Follow the mirrored ray to the back wall and look up what stands there.
+        ray=reflect(ray,normalize(mix(vec3(0.,1.,0.),up,.35))); float far=(${back.toFixed(2)}-vAt.z)/min(ray.z,-.05); vec2 hit=vAt.xy+ray.xy*far; float blur=.10+.05*far, veil=.30+.70*pow(1.-clamp(ray.y,0.,1.),2.);
+        ${venue === "grand-atelier" ? `float bay=abs(mod(hit.x+1.45,2.9)-1.45); vec3 seen=vec3(1.,.90,.74)*(1.-smoothstep(.95-blur,.95+blur,bay))*smoothstep(1.1-blur,1.1+blur,hit.y)*(1.-smoothstep(3.6-blur,3.6+blur,hit.y))*step(abs(hit.x),7.3)*.62;`
+    : venue === "shibuya-prism" ? `float lane=hit.x/1.65, tube=exp(-pow((fract(lane+.5)-.5)*1.65/(.05+blur*.55),2.)); vec3 seen=mix(tubeB,tubeA,mod(abs(floor(lane+.5)),2.))*tube*(1.-smoothstep(4.0,4.6,hit.y))*step(abs(lane),4.5)*1.15;`
+    : `vec3 seen=mix(vec3(1.,.55,.30),vec3(.55,.30,.45),smoothstep(.9,6.,hit.y))*smoothstep(.8,1.3,hit.y)*.42;`}
+        outgoingLight+=seen*bare*veil*dark;
+        ${venue === "shibuya-prism" ? "" : `// Late sun through tall mullioned windows behind the camera.
+        vec2 beam=mat2(.86,-.51,.51,.86)*vAt.xz; vec2 pane=vec2(mod(beam.x+.4,3.1)-1.55,mod(beam.y+3.2,7.4)-3.7); float light=(1.-smoothstep(-.10,.16,slab(pane,vec2(.92,2.7),.5)))*(.55+.45*smoothstep(.02,.12,abs(pane.x)))*(.6+.4*smoothstep(.02,.12,abs(mod(pane.y+.6,1.2)-.6)));
+        outgoingLight*=1.+sunlight*light*.30;`}
+        outgoingLight*=dark*(1.-.22*smoothstep(4.5,8.5,length(vAt.xz*vec2(.75,1.))));
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => "studio floor " + venue; return m;
+}
+
+/** Dark cast iron becomes cream lacquer. Its gilt decals and flywheel turn rose gold. */
+function lacquer(m) {
+  m.envMapIntensity = 1.25;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = "varying vec3 vAt;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt=position;");
+    s.fragmentShader = "varying vec3 vAt; float gilt;\n" + s.fragmentShader
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        gilt=max(smoothstep(.10,.30,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))),smoothstep(2.35,2.45,vAt.x));
+        diffuseColor.rgb=mix(vec3(.95,.86,.72),vec3(.90,.42,.29)*(.75+.5*diffuseColor.g),gilt);`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(.13,.24,gilt);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=gilt*.8;")
+      .replace("#include <opaque_fragment>", "float rimLight=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.6); outgoingLight+=diffuseColor.rgb*(.10+gilt*.14)+vec3(1.,.74,.46)*rimLight*.62;\n#include <opaque_fragment>");
+  };
+  m.customProgramCacheKey = () => "lacquer";
+}
+
+/** The atelier's mirrors would reflect the dark half of the sky, so their glass carries a soft gradient of the room. */
+function silvered(m, look) {
+  m.metalness = .55; m.color.setScalar(1.6);
+  m.onBeforeCompile = (s) => {
+    s.uniforms.room = { value: new T.Color(look.wall[1]) }; s.uniforms.glint = { value: new T.Color(look.neon) };
+    s.vertexShader = "varying vec3 vAt;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt=position;");
+    s.fragmentShader = "varying vec3 vAt; uniform vec3 room, glint;\n" + s.fragmentShader.replace("#include <opaque_fragment>", `
+      vec3 gray=diffuseColor.rgb; float pane=(1.-smoothstep(.02,.06,max(gray.r,max(gray.g,gray.b))/1.6-min(gray.r,min(gray.g,gray.b))/1.6))*smoothstep(.02,.05,gray.g);
+      float h=smoothstep(-.35,.30,vAt.y), streak=smoothstep(.05,.0,abs(vAt.x*.8+vAt.y*.55-.02))+.6*smoothstep(.02,.0,abs(vAt.x*.8+vAt.y*.55-.09));
+      outgoingLight=mix(outgoingLight,room*mix(.22,.62,h)+glint*(.06+.22*streak),pane);
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => "silvered";
 }
 
 function prop(assets, name, height, fallback) {
@@ -152,62 +256,101 @@ function lightRig(look) {
   return mesh;
 }
 
-const PHONE = { ...POSES.stand, armR: [-.42, .10, .95], foreR: [.16, .94, .42], head: [-.08, -.12, 0] }, WAVE = { ...POSES.clap, armL: [.52, .86, .16], foreL: [-.12, 1, .22], head: [-.10, .10, -.06] };
-/** Front-row guests in two poses, blended per guest on the GPU. `kind` is skin .1, hair .3, clothes .6, phone .9. */
-function guest(assets, i) {
-  const calm = [POSES.clap, { ...POSES.stand, ...POSES.hold }, POSES.clap][i], up = [POSES.cheer, PHONE, WAVE][i], source = assets?.figure?.["guest_" + "abc"[i]], g = new T.BufferGeometry(); let p, n, q, kind;
-  if (source) { [p, n] = freeze(source, calm); [q] = freeze(source, up); const uv = source.attributes.uv; kind = Float32Array.from({ length: uv.count }, (_, k) => uv.getX(k)); g.setIndex(source.index.clone()); }
-  else {
-    const s = 9, body = [turned([[.02, 1.02], [.10, 1.0], [.19, .93], [.20, .75], [.17, .5], [.22, .25], [.26, 0]], s).scale(1, 1, .7), place(new T.SphereGeometry(.115, s, 8).scale(.92, 1.15, 1), 0, 1.23, 0), place(new T.SphereGeometry(.128, s, 8), 0, 1.27, -.03), rod(.05, .14, 0, 1.06, 0, 8)], arm = (k, high) => { const a = new T.CapsuleGeometry(.042, .5, 3, 7); return high ? a.rotateZ(k * -.35).translate(k * .32, 1.22, .06) : a.rotateZ(k * .22).translate(k * .26, .68, .08); };
-    const [c, h] = [false, true].map((high) => mergeGeometries([...body.map((b) => b.clone()), arm(1, high), arm(-1, high)]).scale(1.7, 1.7, 1.7)); p = c.attributes.position.array; n = c.attributes.normal.array; q = h.attributes.position.array; kind = Float32Array.from({ length: p.length / 3 }, (_, k) => p[k * 3 + 1] > 2.12 ? .3 : p[k * 3 + 1] > 1.85 ? .1 : .6); g.setIndex(c.index);
+// Every guest mesh carries five hairstyles, a hat, sunglasses and a phone. The texture
+// coordinate says what each triangle is and which option it belongs to (see guests.py).
+const OPTION = { short: 0, bob: 1, waves: 2, chignon: 3, hat: 4, curls: 5, shades: 6, phone: 7 };
+/** One seated guest: hands resting in the lap, applauding and filming, blended on the GPU. */
+function guest(assets, kind) {
+  const source = assets?.figure?.["guest_" + kind] ?? generatedGuest(kind), g = new T.BufferGeometry();
+  const [rest, clap, film] = [{}, APPLAUD, FILM].map((arms) => freeze(source, { ...SEAT[kind], ...arms }));
+  const uv = source.attributes.uv, tag = new Float32Array(uv.count * 2), lens = new T.Vector3(); let n = 0;
+  for (let i = 0; i < uv.count; i++) {
+    tag[i * 2] = Math.round(uv.getX(i) * 16); tag[i * 2 + 1] = Math.round(uv.getY(i) * 16);
+    if (tag[i * 2 + 1] === OPTION.phone) { lens.x += film[0][i * 3]; lens.y += film[0][i * 3 + 1]; lens.z += film[0][i * 3 + 2]; n++; }
   }
-  g.setAttribute("position", new T.BufferAttribute(p, 3)); g.setAttribute("normal", new T.BufferAttribute(n, 3)); g.setAttribute("raise", new T.BufferAttribute(q.map((v, k) => v - p[k]), 3)); g.setAttribute("kind", new T.BufferAttribute(kind, 1)); return g;
+  const delta = (to) => to[0].map((v, i) => v - rest[0][i]);
+  g.setIndex(source.index.clone());
+  g.setAttribute("position", new T.BufferAttribute(rest[0], 3)); g.setAttribute("normal", new T.BufferAttribute(rest[1], 3));
+  g.setAttribute("clap", new T.BufferAttribute(delta(clap), 3)); g.setAttribute("film", new T.BufferAttribute(delta(film), 3)); g.setAttribute("tag", new T.BufferAttribute(tag, 2));
+  return { geometry: g, lens: lens.divideScalar(n || 1) };
 }
+// Guests lift their phones as the room warms up. Screens and flashes share this clock.
+const FILMING = `uniform float uTime, uCheer, uRate;
+  float roll(float n){ return fract(sin(n)*43758.5453); }
+  float keen(vec2 who){ return smoothstep(-.12,.22,uCheer*1.15-who.y+.18*sin(uTime*.35+who.x*30.)); }
+  float pop(float v){ float t=uTime*(1.3+v)+v*20., k=floor(t); return step(roll(k*7.1+v*91.),uRate)*exp(-fract(t)*11.); }`;
+const LOOKBOOK = { a: ["waves", "bob", "chignon", "curls", "waves", "bob", "short"], b: ["short", "short", "curls", "short", "bob", "short"] };
 function crowd(assets, look, spots) {
-  const u = { uTime: { value: 0 }, uCheer: { value: .3 }, uRim: { value: new T.Color(look.neon) }, uDim: { value: look.guests } }, group = new T.Group();
-  u.uKey = { value: new T.Color(look.sun[0]) };
-  u.uFill = { value: new T.Color(look.fill[0]) };
+  const u = { uTime: { value: 0 }, uCheer: { value: .3 }, uRate: { value: 0 }, uRim: { value: new T.Color(look.neon) }, uDim: { value: look.guests }, uKey: { value: new T.Color(look.sun[0]) }, uFill: { value: new T.Color(look.fill[0]) } }, group = new T.Group(), phones = [];
   const m = new T.ShaderMaterial({
-    uniforms: u,
-    vertexShader: `attribute vec3 raise;
-      attribute float kind;
-      attribute vec2 seat;
-      uniform float uTime, uCheer, uDim;
+    uniforms: u, side: T.DoubleSide,
+    vertexShader: `attribute vec3 clap, film;
+      attribute vec2 tag;
+      attribute vec4 who;
+      uniform float uDim;
       uniform vec3 uKey, uFill, uRim;
       varying vec3 lit;
+      ${FILMING}
+      const vec3 SKIN[6]=vec3[](vec3(.80,.50,.37),vec3(.62,.36,.24),vec3(.40,.21,.13),vec3(.20,.10,.065),vec3(.88,.60,.47),vec3(.70,.44,.29));
+      const vec3 HAIR[6]=vec3[](vec3(.030,.020,.022),vec3(.10,.045,.025),vec3(.52,.33,.15),vec3(.26,.07,.03),vec3(.46,.44,.45),vec3(.055,.03,.022));
+      const vec3 WEAR[9]=vec3[](vec3(.035,.032,.045),vec3(.82,.76,.66),vec3(.42,.24,.12),vec3(.30,.02,.06),vec3(.02,.17,.12),vec3(.035,.06,.22),vec3(.70,.36,.36),vec3(.36,.36,.42),vec3(.26,.10,.30));
+      const vec3 ACCENT[4]=vec3[](vec3(.80,.56,.26),vec3(.86,.80,.72),vec3(.05,.045,.06),vec3(.62,.05,.13));
       void main(){
-        float v=seat.x, w=uTime*(2.4+v*1.6)+v*40.;
-        float on=smoothstep(-.15,.25,uCheer*1.1-seat.y+.22*sin(uTime*.7+v*30.));
-        vec3 p=position+raise*clamp(on*(.86+.14*sin(w*1.7)),0.,1.);
-        p.y+=abs(sin(w))*.07*uCheer*smoothstep(.0,.9,position.y);
-        p.x+=sin(w*.5)*.03*position.y;
-        vec3 wear=mix(vec3(.10,.08,.13),.5+.5*cos(6.283*(v*1.7+vec3(0.,.33,.6))),.42);
-        vec3 skin=mix(vec3(.80,.53,.40),vec3(.22,.12,.08),fract(v*5.3));
-        vec3 hair=mix(vec3(.05,.03,.03),vec3(.42,.27,.13),pow(fract(v*9.1),3.));
-        vec3 n=normalize(mat3(instanceMatrix)*normal);
-        float edge=1.-abs((normalMatrix*n).z);
-        lit=(kind<.2?skin:kind<.45?hair:wear)*uDim*
-          (.12+.32*uFill+uKey*max(0.,dot(n,vec3(-.31,.62,.72)))+uRim*.42*max(0.,-n.z));
-        lit+=uRim*edge*edge*edge*.18;
+        int kind=int(tag.x), option=int(tag.y), flags=int(who.w);
+        bool hidden=option>0&&option!=int(who.z)&&!(option==4&&(flags&4)>0)&&!(option==6&&(flags&1)>0)&&!(option==7&&(flags&2)>0);
+        if(hidden){ gl_Position=vec4(2.,2.,2.,1.); lit=vec3(0.); return; }
+        float v=who.x, on=keen(who.xy), shows=float((flags&2)>0), beat=uTime*(4.6+v*1.3)+v*40.;
+        float hands=on*(1.-shows)*step(.42,fract(v*7.7+floor(uTime*.09+v)*.37));
+        vec3 p=position+film*on*shows+clap*hands*(.93+.07*sin(beat*2.));
+        // Shoulders drift and heads turn slightly. Nobody leaves the bench.
+        float up=smoothstep(.62,1.6,p.y);
+        p.x+=up*(.022*sin(uTime*.8+v*40.)+.012*uCheer*sin(uTime*2.1+v*23.));
+        p.z+=up*.014*sin(uTime*.63+v*61.);
+        float a=smoothstep(1.32,1.42,position.y)*.22*sin(uTime*.31+v*50.); mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));
+        vec3 q=normal; if(kind!=9&&kind!=10){ p.xz=r*p.xz; q.xz=r*q.xz; }
+        vec3 cloth=WEAR[int(v*97.)%9], c=cloth;
+        vec3 accent=ACCENT[int(v*53.)%4];
+        if(kind==1) c=SKIN[int(v*61.)%6]; else if(kind==2) c=HAIR[int(v*83.)%6];
+        else if(kind==4) c=mix(vec3(.80,.76,.72),accent,step(.6,fract(v*17.))); else if(kind==5) c=accent;
+        else if(kind==6||kind==10) c=vec3(.02,.018,.026); else if(kind==7) c=vec3(.03,.025,.04); else if(kind==8) c=vec3(.52,.05,.10);
+        vec3 n=normalize(mat3(instanceMatrix)*q), e=normalize((viewMatrix*vec4(n,0.)).xyz);
+        float edge=1.-abs(e.z), low=mix(.45,1.,smoothstep(.05,.95,p.y));
+        lit=c*uDim*low*(.16+.34*uFill+uKey*max(0.,dot(n,vec3(-.31,.62,.72)))+uRim*.50*max(0.,-n.z));
+        float gloss=kind==2||kind==6||kind==7?1.:kind==3?.55:.3;
+        lit+=(uRim*.30+uKey*.10)*edge*edge*edge*gloss;
+        if(kind==9) lit=mix(vec3(.10,.13,.20),vec3(.70,.86,1.15),on)*(.9+.1*sin(p.y*90.))+pop(v)*on*vec3(1.6);
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
       }`,
     fragmentShader: "varying vec3 lit; void main(){ gl_FragColor=vec4(lit,1.); }",
   });
-  for (let v = 0; v < 3; v++) {
-    const mine = spots.map((s, i) => [s, i]).filter(([, i]) => i % 3 === v), g = guest(assets, v), mesh = new T.InstancedMesh(g, m, mine.length), d = new T.Object3D(), seat = new Float32Array(mine.length * 2);
-    mine.forEach(([[x, y, z, ry], i], k) => { d.position.set(x, y, z); d.rotation.y = ry; d.scale.setScalar(.77 + (i * 37 % 10) * .008); d.updateMatrix(); mesh.setMatrixAt(k, d.matrix); seat[k * 2] = (i * .61803) % 1; seat[k * 2 + 1] = (i * .41421 + .13) % 1; });
-    g.setAttribute("seat", new T.InstancedBufferAttribute(seat, 2)); mesh.frustumCulled = false; group.add(mesh);
-  }
-  group.userData.u = u; return group;
+  ["a", "b"].forEach((kind, v) => {
+    const mine = spots.map((s, i) => [s, i]).filter(([, i]) => +(i * 5 % 8 > 4) === v), { geometry, lens } = guest(assets, kind), mesh = new T.InstancedMesh(geometry, m, mine.length), d = new T.Object3D(), who = new Float32Array(mine.length * 4);
+    mine.forEach(([[x, y, z, ry], i], k) => {
+      d.position.set(x, y, z); d.rotation.y = ry; d.scale.setScalar(.76 + (i * 37 % 10) * .007); d.updateMatrix(); mesh.setMatrixAt(k, d.matrix);
+      const style = LOOKBOOK[kind][(i * 11 + (i >> 3)) % LOOKBOOK[kind].length], hat = i % 7 === 3 && style !== "curls" && style !== "chignon", phone = i * 13 % 5 < 2, seed = (i * .61803 + .07) % 1, eager = (i * .41421 + .13) % 1;
+      who.set([seed, eager, OPTION[style], (i % 5 === 1) + phone * 2 + hat * 4], k * 4);
+      if (phone) { const p = lens.clone().applyMatrix4(d.matrix); phones.push([p.x, p.y, p.z, seed, eager]); }
+    });
+    geometry.setAttribute("who", new T.InstancedBufferAttribute(who, 4)); mesh.frustumCulled = false; group.add(mesh);
+  });
+  group.userData.u = u; group.userData.phones = phones; return group;
 }
 const QUAD = () => { const g = new T.InstancedBufferGeometry(), p = new T.PlaneGeometry(1, 1); g.index = p.index; g.setAttribute("position", p.attributes.position); g.setAttribute("uv", p.attributes.uv); return g; };
-/** Popping camera flashes in the stands. */
-function flashes(spots, count) {
-  const g = QUAD(), at = new Float32Array(count * 4); for (let i = 0; i < count; i++) { const s = spots[(i * 7) % spots.length]; at.set([s[0] + ((i * .37) % 1 - .5) * .4, s[1] + 1.35, s[2] + ((i * .73) % 1 - .5) * .4, (i * .61803) % 1], i * 4); }
-  g.setAttribute("at", new T.InstancedBufferAttribute(at, 4)); g.instanceCount = count;
-  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uTime: { value: 0 }, uRate: { value: .3 } },
-    vertexShader: "attribute vec4 at; varying vec2 vUv; varying float vA; uniform float uTime, uRate; float h(float n){ return fract(sin(n)*43758.5453); } void main(){ vUv=uv*2.-1.; float t=uTime*(1.6+at.w)+at.w*20., k=floor(t), f=fract(t); vA=max(step(h(k*7.1+at.w*91.),uRate)*exp(-f*11.),smoothstep(.76,.99,uRate)*step(.76,at.w)*.55); vec4 p=viewMatrix*modelMatrix*vec4(at.xyz,1.); p.xy+=position.xy*(.25+1.5*vA); p.z+=.2; gl_Position=projectionMatrix*p; }",
-    fragmentShader: "varying vec2 vUv; varying float vA; void main(){ float r=length(vUv); float s=exp(-r*r*16.)+.35*exp(-abs(vUv.x)*26.-abs(vUv.y)*3.)+.35*exp(-abs(vUv.y)*26.-abs(vUv.x)*3.); gl_FragColor=vec4(vec3(.92,.96,1.)*s*vA*3.2,1.); }" });
+/** Camera flashes, each fired by a phone that a guest is holding up. */
+function flashes(phones, shared) {
+  const g = QUAD(), at = new Float32Array(phones.length * 3), who = new Float32Array(phones.length * 2);
+  phones.forEach(([x, y, z, seed, eager], i) => { at.set([x, y, z], i * 3); who.set([seed, eager], i * 2); });
+  g.setAttribute("at", new T.InstancedBufferAttribute(at, 3)); g.setAttribute("who", new T.InstancedBufferAttribute(who, 2)); g.instanceCount = phones.length;
+  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uTime: shared.uTime, uCheer: shared.uCheer, uRate: shared.uRate },
+    vertexShader: `attribute vec3 at; attribute vec2 who; varying vec2 vUv; varying float vA; ${FILMING}
+      void main(){
+        vUv=uv*2.-1.;
+        vA=keen(who)*max(pop(who.x),smoothstep(.76,.99,uRate)*step(.70,who.y)*.55);
+        if(vA<.004){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        vec4 p=viewMatrix*modelMatrix*vec4(at,1.); p.xy+=position.xy*(.22+1.55*vA); p.z+=.12;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: "varying vec2 vUv; varying float vA; void main(){ float r=length(vUv); float s=exp(-r*r*16.)+.35*exp(-abs(vUv.x)*26.-abs(vUv.y)*3.)+.35*exp(-abs(vUv.y)*26.-abs(vUv.x)*3.); gl_FragColor=vec4(vec3(.92,.96,1.)*s*vA*3.4,1.); }" });
   const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 6; return mesh;
 }
 /** Drifting motes or falling confetti in a box that never runs out. */
@@ -276,10 +419,10 @@ function marquee(w, h, look) {
 // ---- backstage --------------------------------------------------------------------
 function buildAtelier(venue, look, M, assets, high) {
   const root = new T.Group(), kit = new Kit(), X = ROOM.x + .75, Z = ROOM.z + .55, live = { displays: [], racks: [], turn: [], bulbs: [] };
-  const floorGeo = box(X * 2 + 6, .2, Z * 2 + 6, 0, -.1, 1); kit.add(M.floor, floorGeo);
+  const floorGeo = box(X * 2 + 6, .2, Z * 2 + 6, 0, -.1, 1);
   // A runner of velvet and brass inlay leads the eye to the pedestals.
   const inlay = new T.RingGeometry(1.42, 1.47, 72).rotateX(-Math.PI / 2); for (const s of STATIONS) if (s.type === "model") kit.add(M.gold, inlay.clone().translate(s.x, .012, s.z)); kit.add(M.gold, box(X * 2 - .8, .012, .045, 0, .006, Z - 1.0), box(X * 2 - .8, .012, .045, 0, .006, -Z + 1.3));
-  const back = -Z - .3;
+  const back = -Z - .3; kit.add(studioFloor(venue, look, M, back), floorGeo);
   if (venue === "grand-atelier") {
     kit.add(M.wall, box(X * 2 + 1, 1.1, .3, 0, .55, back)); const sky = M.glow("#fff0d6", 1.35);
     for (let i = -2; i <= 2; i++) { const x = i * 2.9; kit.add(M.wall, place(arch(1.9, 2.75, .5, .34), x, 0, back)); kit.add(sky, place(new T.ShapeGeometry(archShape(.01, 2.75, .95), 24), x, .9, back - .12)); kit.add(M.white, box(.05, 3.0, .06, x, 2.3, back + .02), box(1.9, .05, .06, x, 1.9, back + .02), box(1.9, .05, .06, x, 2.8, back + .02)); }
@@ -290,7 +433,7 @@ function buildAtelier(venue, look, M, assets, high) {
   } else if (venue === "shibuya-prism") {
     kit.add(M.wall, box(X * 2 + 1, 4.6, .3, 0, 2.3, back - .5)); for (let i = -4; i <= 4; i++) { const x = i * 1.65; kit.add(i % 2 ? M.neon : M.pink, box(.06, 4.2, .06, x, 2.2, back - .28)); kit.add(M.dark, box(.7, 4.3, .12, x + .82, 2.15, back - .32)); }
     for (const k of [-1, 1]) for (let i = 0; i < 4; i++) { const z = -Z + .2 + i * 2.3; kit.add(M.dark, box(.22, 3.2, .22, k * (X + .3), 1.6, z)); kit.add(i % 2 ? M.neon : M.pink, box(.05, 3.0, .05, k * (X + .17), 1.6, z)); } for (const k of [-1, 1]) kit.add(M.dark, box(.2, .5, Z * 2, k * (X + .3), .25, -.4)), kit.add(k > 0 ? M.neon : M.pink, box(.05, .05, Z * 2, k * (X + .2), .52, -.4));
-    for (const x of [-4.2, 4.2]) { const s = screen(2.6, 1.6, look.accent, look.neon); s.position.set(x, 3.3, back - .22); root.add(s); live.turn.push({ screen: s }); }
+    const s = screen(2.6, 1.6, look.accent, look.neon); s.geometry = mergeGeometries([-4.2, 4.2].map((x) => s.geometry.clone().translate(x, 3.3, back - .22))); root.add(s); live.turn.push({ screen: s });
   } else {
     for (let i = 0; i < 22; i++) kit.add(M.white, place(turned([[.07, 0], [.10, .06], [.05, .18], [.09, .42], [.04, .6], [.08, .7]], 14), -X + .3 + i * (X * 2 - .6) / 21, .12, back)); kit.add(M.marble, box(X * 2 + .5, .12, .34, 0, .06, back), box(X * 2 + .5, .12, .38, 0, .88, back));
     for (const x of [-X - .1, -2.9, 2.9, X + .1]) kit.add(M.wall, box(.5, 3.4, .5, x, 1.7, back)), kit.add(M.marble, box(.66, .14, .66, x, 3.42, back)); kit.add(M.white, box(X * 2 + 1.4, .16, .22, 0, 3.6, back)); for (const i of [0, 1, 2, 6, 7, 8]) kit.add(M.white, box(.10, .10, 2.8, -X + i * X / 4, 3.74, back + 1));
@@ -308,11 +451,11 @@ function buildAtelier(venue, look, M, assets, high) {
       kit.add(M.marble, place(turned([[.38, 0], [.38, .07], [.30, .12], [.27, .75], [.36, .82], [.36, .9], [0, .9]], 32), s.x, 0, s.z)); kit.add(M.velvet, place(new T.CylinderGeometry(.27, .30, .06, 28), s.x, .93, s.z)); kit.add(M.gold, place(new T.TorusGeometry(.365, .016, 8, 36).rotateX(Math.PI / 2), s.x, .86, s.z));
       const p = piece(s.k, assets, high, .62, true); p.position.set(s.x, 1.34, s.z); root.add(p); live.displays.push(p); if (high) { const dome = new T.Mesh(turned([[.31, 0], [.31, .55], [.28, .72], [.18, .84], [0, .9]], 28), M.glass); dome.position.set(s.x, .95, s.z); dome.renderOrder = 3; root.add(dome); }
     } else if (s.type === "sew") {
-      kit.add(M.white, box(1.7, .08, .86, s.x, .78, s.z)); kit.add(M.gold, ...[[-.76, -.34], [.76, -.34], [-.76, .34], [.76, .34]].map(([a, b]) => rod(.03, .75, s.x + a, .38, s.z + b))); const mach = prop(assets, "sewing", .55, () => sewingStandIn(M)); mach.position.set(s.x, .82, s.z); mach.rotation.y = Math.PI; root.add(mach); live.sew = mach;
+      kit.add(M.walnut, box(1.7, .07, .86, s.x, .785, s.z)); kit.add(M.gold, box(1.74, .02, .90, s.x, .742, s.z)); kit.add(M.gold, ...[[-.76, -.34], [.76, -.34], [-.76, .34], [.76, .34]].map(([a, b]) => rod(.03, .75, s.x + a, .38, s.z + b))); const mach = prop(assets, "sewing", .64, sewingStandIn); mach.position.set(s.x, .82, s.z); mach.rotation.y = Math.PI; if (assets) mach.traverse((o) => o.isMesh && lacquer(o.material)); root.add(mach); live.sew = mach;
       const cloth = new T.Mesh(drape(.7, .5, 3, .02).rotateX(-Math.PI / 2), M.velvet); cloth.position.set(s.x - .45, .84, s.z); root.add(cloth);
     } else if (s.type === "dye") {
       kit.add(M.marble, place(turned([[.78, 0], [.80, .10], [.70, .16], [.74, .46], [.80, .54], [.72, .56], [.66, .46], [0, .44]], 48), s.x, 0, s.z), place(turned([[.10, .44], [.08, .8], [.34, .92], [.38, 1.0], [.33, 1.0], [.05, .94], [.05, 1.18], [.16, 1.26], [.12, 1.29], [0, 1.27]], 40), s.x, 0, s.z)); kit.add(M.gold, place(new T.TorusGeometry(.79, .02, 8, 48).rotateX(Math.PI / 2), s.x, .54, s.z));
-      const pool = liquid(.70); pool.position.set(s.x, .51, s.z); const cup = liquid(.33); cup.position.set(s.x, .985, s.z); const fall = new T.Mesh(turned([[.36, 1.0], [.41, .8], [.44, .52]], 40), waterfall()); fall.position.set(s.x, 0, s.z); root.add(pool, cup, fall); live.liquids = [pool, cup, fall]; live.dye = [pool.material, cup.material, fall.material];
+      const dye = fountain(); dye.position.set(s.x, 0, s.z); root.add(dye); live.liquids = [dye]; live.dye = [dye.material];
       DYES.forEach((d, i) => { const a = i / 6 * TAU + .3, v = new T.Mesh(turned([[.045, 0], [.055, .02], [.05, .13], [.02, .17], [.024, .20]], 14), new T.MeshStandardMaterial({ color: d.hex, roughness: .08, emissive: d.hex, emissiveIntensity: .55 })); v.position.set(s.x + Math.cos(a) * .76, .55, s.z + Math.sin(a) * .76); root.add(v); });
     } else if (s.type === "model") {
       kit.add(M.marble, place(new T.CylinderGeometry(.96, 1.02, .16, 64), s.x, .08, s.z), place(new T.CylinderGeometry(.80, .84, .14, 64), s.x, .23, s.z)); kit.add(M.gold, place(new T.TorusGeometry(.97, .02, 8, 72).rotateX(Math.PI / 2), s.x, .16, s.z));
@@ -323,23 +466,42 @@ function buildAtelier(venue, look, M, assets, high) {
     }
   }
   // Dressing: mirrors, seating and flowers around the edge, clear of the walking lanes.
-  if (venue !== "riviera-terrace") for (const x of [-5.55, 5.55]) { const m = prop(assets, "mirror", 1.9, () => mirrorStandIn(M)); m.position.set(x * 1.04, .9, back + .35); root.add(m); const c = prop(assets, "console", .85); c.position.set(x * 1.04, 0, back + .38); root.add(c); const v = prop(assets, "vase", .42); v.position.set(x * 1.04 + .3, .86, back + .38); root.add(v); }
+  if (venue !== "riviera-terrace") for (const x of [-5.55, 5.55]) { const m = prop(assets, "mirror", 1.9, () => mirrorStandIn(M)); if (assets) m.traverse((o) => o.isMesh && silvered(o.material, look)); m.position.set(x * 1.04, .9, back + .35); root.add(m); const c = prop(assets, "console", .85); c.position.set(x * 1.04, 0, back + .38); root.add(c); const v = prop(assets, "vase", .42); v.position.set(x * 1.04 + .3, .86, back + .38); root.add(v); }
   const seat = prop(assets, "sofa", .82); seat.position.set(-X + .35, 0, Z - .1); seat.rotation.y = Math.PI * .72; root.add(seat); const pouf = prop(assets, "ottoman", .42); pouf.position.set(X - .5, 0, Z - .1); root.add(pouf); const bust = prop(assets, "bust", .62); bust.position.set(X - .1, 1.15, -Z + 1.4); if (venue === "grand-atelier") root.add(bust);
+  // Gold dust hangs in the window light.
+  live.motes = confetti(high ? 130 : 50, .085, [13, 3.6, 8.6], ["#ffd98f", "#fff1cf", "#ffc46a"], .05); live.motes.position.set(0, .1, .2); root.add(live.motes);
   kit.build(root); instanceProps(root); return { root, live };
 }
 const chandelier = (M) => { const g = new T.Group(), pts = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pts.push([Math.cos(a) * .6, .35, Math.sin(a) * .6]); } g.add(new T.Mesh(new T.TorusGeometry(.6, .03, 8, 48).rotateX(Math.PI / 2).translate(0, .3, 0), M.gold), new T.Mesh(rod(.02, 1.4, 0, .9, 0), M.gold), new T.Mesh(bulbs(pts, .06), M.bulb)); return g; };
 const mirrorStandIn = (M) => { const g = new T.Group(); g.add(new T.Mesh(place(new T.TorusGeometry(.5, .06, 10, 48).scale(.8, 1.5, 1), 0, .95, 0), M.gold), new T.Mesh(place(new T.CircleGeometry(.5, 40).scale(.8, 1.5, 1), 0, .95, -.01), M.marble)); return g; };
-const sewingStandIn = (M) => { const g = new T.Group(); g.add(new T.Mesh(mergeGeometries([box(.7, .08, .26, 0, .04, 0), box(.16, .36, .2, .26, .24, 0), box(.56, .13, .16, -.02, .42, 0), box(.1, .2, .1, -.26, .28, 0)]), M.dark), new T.Mesh(place(new T.TorusGeometry(.1, .02, 8, 24).rotateY(Math.PI / 2), .38, .34, 0), M.gold)); return g; };
-function liquid(r) {
-  const m = new T.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uColor: { value: new T.Color("#ff9ad0") } }, vertexShader: "varying vec3 w; varying vec2 vUv; void main(){ vUv=uv; vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }",
-    fragmentShader: NOISE + "varying vec3 w; varying vec2 vUv; uniform float uTime; uniform vec3 uColor; void main(){ vec2 p=vUv-.5; float a=atan(p.y,p.x), r=length(p); float n=noise(vec2(a*2.+uTime*.6,r*9.-uTime))*.6+noise(w.xz*7.+uTime*.8)*.6; vec3 iri=.55+.45*cos(6.283*(n+vec3(0.,.33,.62))+uTime*.5); float rip=pow(.5+.5*sin(r*46.-uTime*6.),6.); gl_FragColor=vec4(mix(uColor,iri,.32)*(.55+n*.75)+rip*.18,1.); }" });
-  return new T.Mesh(new T.CircleGeometry(r, 48).rotateX(-Math.PI / 2), m);
+/** A lacquered lockstitch machine: cream body, rose-gold wheel, foot and trim, in one draw. */
+function sewingStandIn() {
+  const cream = [.95, .86, .72], rose = [.86, .40, .28], parts = [], add = (c, ...gs) => { for (let g of gs) { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute("uv"); g.setAttribute("color", new T.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c).flat(), 3)); parts.push(g); } };
+  const arm = new T.CatmullRomCurve3([[.255, .06, 0], [.250, .22, 0], [.215, .365, 0], [.08, .405, 0], [-.10, .400, 0], [-.235, .385, 0]].map((p) => new T.Vector3(...p)));
+  add(cream, cushion(.74, .07, .27, 0, .035, 0), new T.TubeGeometry(arm, 36, .068, 14).scale(1, 1, .92), cushion(.115, .25, .15, -.262, .335, 0), place(new T.SphereGeometry(.072, 16, 10).scale(1, 1, .92), .255, .40, 0), place(new T.SphereGeometry(.075, 14, 8), .20, .36, 0));
+  const wheel = place(new T.TorusGeometry(.098, .017, 10, 32).rotateY(Math.PI / 2), .385, .355, 0); add(rose, wheel, place(new T.CylinderGeometry(.028, .028, .12, 16).rotateZ(Math.PI / 2), .345, .355, 0));
+  for (let i = 0; i < 5; i++) add(rose, new T.CylinderGeometry(.007, .007, .10, 6).translate(0, .05, 0).rotateX(i / 5 * TAU).translate(.385, .355, 0));
+  add(rose, rod(.009, .15, -.262, .15, 0, 8), box(.05, .010, .07, -.262, .078, .01), rod(.016, .06, -.262, .485, 0, 12), rod(.007, .13, .06, .52, 0, 8), rod(.030, .075, .06, .53, 0, 14, .024), place(new T.TorusGeometry(.030, .008, 8, 20), -.262, .33, .080), box(.42, .012, .004, .0, .404, .064), box(.60, .008, .004, 0, .045, .137));
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .16 });
+  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", "float rimLight=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.6); outgoingLight+=diffuseColor.rgb*.10+vec3(1.,.74,.46)*rimLight*.62;\n#include <opaque_fragment>"); };
+  m.customProgramCacheKey = () => "enamel"; const g = new T.Group(); g.add(new T.Mesh(mergeGeometries(parts), m)); return g;
 }
-const waterfall = () => new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uTime: { value: 0 }, uColor: { value: new T.Color("#ff9ad0") } }, vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }", fragmentShader: NOISE + "varying vec2 vUv; uniform float uTime; uniform vec3 uColor; void main(){ float n=noise(vec2(vUv.x*46.,vUv.y*3.-uTime*3.2)); float a=smoothstep(.42,.9,n); gl_FragColor=vec4(mix(uColor,vec3(1.),.45)*1.2,a*.75); }" });
+/** The dye fountain's pool, cup and falling sheet in one draw. `part` is 1 on the sheet. */
+function fountain() {
+  const flat = (r, y) => new T.CircleGeometry(r, 48).rotateX(-Math.PI / 2).translate(0, y, 0), parts = [flat(.70, .51), flat(.33, .985), turned([[.36, 1.0], [.41, .8], [.44, .52]], 40)];
+  parts.forEach((g, i) => g.setAttribute("part", new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(i > 1 ? 1 : 0), 1)));
+  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, uniforms: { uTime: { value: 0 }, uColor: { value: new T.Color("#ff9ad0") } }, vertexShader: "attribute float part; varying vec3 w; varying vec2 vUv; varying float vPart; void main(){ vUv=uv; vPart=part; vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }",
+    fragmentShader: NOISE + `varying vec3 w; varying vec2 vUv; varying float vPart; uniform float uTime; uniform vec3 uColor;
+      void main(){
+        if(vPart>.5){ float n=noise(vec2(vUv.x*46.,vUv.y*3.-uTime*3.2)); gl_FragColor=vec4(mix(uColor,vec3(1.),.45)*1.2,smoothstep(.42,.9,n)*.75); return; }
+        vec2 p=vUv-.5; float a=atan(p.y,p.x), r=length(p); float n=noise(vec2(a*2.+uTime*.6,r*9.-uTime))*.6+noise(w.xz*7.+uTime*.8)*.6; vec3 iri=.55+.45*cos(6.283*(n+vec3(0.,.33,.62))+uTime*.5); float rip=pow(.5+.5*sin(r*46.-uTime*6.),6.); gl_FragColor=vec4(mix(uColor,iri,.32)*(.55+n*.75)+rip*.18,1.);
+      }` });
+  return new T.Mesh(mergeGeometries(parts), m);
+}
 
 /** A garment off the body: on a rail, on a cushion, in someone's hands or on the table. */
 export function piece(kind, assets, high, size = 1, centre = false) {
-  const g = assets?.figure ? assets.figure[kind] : mergeGeometries(garment(kind).map(([, q]) => q.index ? q.toNonIndexed() : q)), m = couture(kind, assets?.figure ? assets : null, high); tint(m, kind, { q: 0, d: -1 });
+  const g = assets?.figure ? assets.figure[kind] : garment(kind), m = couture(kind, assets?.figure ? assets : null, high); tint(m, kind, { q: 0, d: -1 });
   const mesh = new T.Mesh(g, m), out = new T.Group(); if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3()), k = size / Math.max(s.x * (centre ? 1 : 0), s.y, s.z * (centre ? 1 : 0)); mesh.castShadow = !m.transparent; mesh.position.set(-c.x * k, (centre ? -c.y : -b.min.y) * k, -c.z * k); mesh.scale.setScalar(k); if (m.transparent) mesh.renderOrder = 3; out.add(mesh); out.userData.material = m; return out;
 }
 
@@ -369,10 +531,21 @@ function buildRunway(venue, look, M, assets, high) {
   for (const k of [-1, 1]) { kit.add(M.gold, box(.05, .05, L, k * (HALF + .01), DECK - .02, mid)); kit.add(k > 0 || venue !== "shibuya-prism" ? M.neon : M.pink, box(.035, .05, L, k * (HALF + .03), DECK - .14, mid)); } kit.add(M.neon, box(HALF * 2, .05, .035, 0, DECK - .14, FRONT + .03)); kit.add(M.gold, box(HALF * 2 + .1, .05, .05, 0, DECK - .02, FRONT + .01));
   kit.add(M.floor, box(34, .2, 34, 0, -.1, mid));
   if (venue === "shibuya-prism") for (let i = 0; i < 12; i++) kit.add(i % 2 ? M.neon : M.pink, box(HALF * 2 - .5, .008, .018, 0, DECK + .003, BACK + 1 + i * 1.15));
-  // Stands.
-  const spots = [], rows = high ? 3 : 2, per = 13; for (const k of [-1, 1]) for (let r = 0; r < rows; r++) { const x = k * (3.15 + r * .95); kit.add(M.dark, box(.9, .16 + r * .26, L - .6, x, (.16 + r * .26) / 2, mid + .3)); for (let i = 0; i < per; i++) spots.push([x + ((i * 7 + r * 3) % 5 - 2) * .05, .14 + r * .26, BACK + 1.6 + i * (L - 1.6) / per + (r % 2) * .4, k * -Math.PI / 2 + ((i * 13 + r) % 7 - 3) * .06]); }
-  for (let i = 0; i < 10; i++) { const k = i % 2 ? 1 : -1, x = 2.7 + (i >> 1) * .78; spots.push([k * x, 0, FRONT + 1.5 + (i >> 1) % 2 * .8, Math.PI + k * .35]); }
-  const guests = crowd(assets, look, spots); guests.renderOrder = -2; root.add(guests); live.guests = guests.userData.u; const pops = flashes(spots, high ? 90 : 40); root.add(pops); live.pops = pops.material.uniforms;
+  // Two sides of tiered velvet benches, and a front row on poufs facing up the runway.
+  const spots = [], rows = high ? 3 : 2, per = 13, bench = .50, pitch = (L - 1.6) / per;
+  for (const k of [-1, 1]) for (let r = 0; r < rows; r++) {
+    const x = k * (3.25 + r * .98), y = .16 + r * .30, shift = (r % 2) * .4;
+    kit.add(M.dark, box(.98, y, L - .6, x, y / 2, mid + .3)); kit.add(M.gold, box(.03, .03, L - .6, x - k * .49, y - .01, mid + .3));
+    for (let i = 0; i < per; i++) spots.push([x + ((i * 7 + r * 3) % 5 - 2) * .02, y, BACK + 1.6 + i * pitch + shift, k * -Math.PI / 2 + ((i * 13 + r) % 7 - 3) * .05]);
+    // Benches seat four, four and five.
+    for (const [from, to] of [[0, 3], [4, 7], [8, 12]]) {
+      const z0 = BACK + 1.6 + from * pitch + shift - .42, z1 = BACK + 1.6 + to * pitch + shift + .42, z = (z0 + z1) / 2, w = z1 - z0;
+      kit.add(M.velvet, cushion(.46, .15, w, x + k * .04, y + bench - .075, z)); kit.add(M.gold, box(.44, .025, w - .06, x + k * .04, y + bench - .165, z));
+      for (const e of [z0 + .10, z1 - .10]) kit.add(M.gold, rod(.018, bench - .17, x - k * .14, y + (bench - .17) / 2, e, 8), rod(.018, bench - .17, x + k * .22, y + (bench - .17) / 2, e, 8));
+    }
+  }
+  for (let i = 0; i < 10; i++) { const k = i % 2 ? 1 : -1, x = k * (2.7 + (i >> 1) * .80), z = FRONT + 1.5 + (i >> 1) % 2 * .85; spots.push([x, 0, z, Math.PI + k * .35]); kit.add(M.velvet, place(turned([[0, .50], [.21, .50], [.26, .46], [.27, .38], [.25, .30]].reverse(), 20), x, 0, z)); kit.add(M.gold, rod(.24, .03, x, .285, z, 20), rod(.05, .27, x, .135, z, 10), rod(.17, .02, x, .01, z, 20)); }
+  const guests = crowd(assets, look, spots), pops = flashes(guests.userData.phones, guests.userData.u); guests.renderOrder = -2; root.add(guests, pops); live.guests = guests.userData.u;
   // Velvet stanchions along the front row.
   for (const k of [-1, 1]) for (let i = 0; i < 7; i++) { const z = BACK + 2 + i * 1.95; kit.add(M.gold, rod(.022, .8, k * 2.45, .4, z, 10), place(new T.SphereGeometry(.045, 12, 8), k * 2.45, .83, z), place(turned([[.12, 0], [.12, .03], [.03, .07]], 18), k * 2.45, 0, z)); if (i < 6) { const c = new T.QuadraticBezierCurve3(new T.Vector3(k * 2.45, .74, z), new T.Vector3(k * 2.45, .42, z + .97), new T.Vector3(k * 2.45, .74, z + 1.95)); kit.add(M.velvet, new T.TubeGeometry(c, 12, .028, 7)); } }
   // Portal and curtains.
@@ -395,7 +568,7 @@ function buildRunway(venue, look, M, assets, high) {
     kit.add(M.dark, box(20, 9, .4, 0, 4.5, pz - 1.2));
   } else {
     for (const k of [-1, 1]) for (let i = 0; i < 26; i++) kit.add(M.white, place(turned([[.07, 0], [.10, .06], [.05, .18], [.09, .42], [.04, .6], [.08, .7]], 10), k * 7.2, .12, BACK - .5 + i * .62)); for (const k of [-1, 1]) kit.add(M.marble, box(.36, .12, 17, k * 7.2, .88, mid), box(.36, .12, 17, k * 7.2, .06, mid)); kit.add(M.wall, place(arch(6.3, 2.6, .55, .7), 0, 0, pz), doorway(8.4, 6.9, 6.3, 2.6, .4).translate(0, 0, pz)); kit.add(M.marble, box(8.9, .22, .9, 0, 6.95, pz - .2)); kit.add(M.marble, place(arch(6.2, 2.6, .1, .82), 0, 0, pz)); for (const k of [-1, 1]) kit.add(M.wall, place(arch(1.9, 2.5, .4, .6), k * 5.3, 0, pz)), kit.add(M.marble, box(.5, .14, .8, k * 6.7, 2.6, pz));
-    const petal = M.surf("velvet", "#f0408c", .5, { roughness: .8 }); const blooms = []; for (let i = 0; i < (high ? 260 : 110); i++) { const a = i / (high ? 260 : 110) * Math.PI, r = 3.55 + (i * 7 % 10) * .045, side = i % 3; const x = side ? Math.cos(a) * r : (i % 2 ? 1 : -1) * (3.5 + (i % 5) * .08), y = side ? 2.65 + Math.sin(a) * r : .3 + (i * 11 % 23) * .11; blooms.push(place(new T.IcosahedronGeometry(.09 + (i * 3 % 4) * .025, 0), x, y, pz + .4 + (i * 5 % 7) * .05, i)); } kit.add(petal, ...blooms);
+    const petal = new T.MeshStandardMaterial({ color: "#f0408c", roughness: .8 }); const blooms = []; for (let i = 0; i < (high ? 260 : 110); i++) { const a = i / (high ? 260 : 110) * Math.PI, r = 3.55 + (i * 7 % 10) * .045, side = i % 3; const x = side ? Math.cos(a) * r : (i % 2 ? 1 : -1) * (3.5 + (i % 5) * .08), y = side ? 2.65 + Math.sin(a) * r : .3 + (i * 11 % 23) * .11; blooms.push(place(new T.IcosahedronGeometry(.09 + (i * 3 % 4) * .025, 0), x, y, pz + .4 + (i * 5 % 7) * .05, i)); } kit.add(petal, ...blooms);
     const strings = []; for (let s = 0; s < 8; s++) for (let i = 0; i <= 20; i++) { const t = i / 20, z = BACK + s * 2.2; strings.push([mix(-7.2, 7.2, t), 6.1 - Math.sin(t * Math.PI) * .8 + Math.sin(s) * .1, z]); } kit.add(M.bulb, bulbs(strings, .055)); for (const k of [-1, 1]) for (let s = 0; s < 8; s += 1) kit.add(M.white, rod(.05, 6.2, k * 7.2, 3.1, BACK + s * 2.2, 8)); for (const k of [-1, 1]) for (let i = 0; i < 3; i++) { const o = prop(assets, i % 2 ? "planter" : "olive", i % 2 ? .6 : 2.3); o.position.set(k * 6.5, 0, BACK + 2.4 + i * 5.2); root.add(o); }
     const sail = new T.Shape();
     sail.moveTo(0, 0); sail.quadraticCurveTo(2.2, 3, 0, 8); sail.closePath();
@@ -475,9 +648,10 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
       }
       A.sew.position.y = .82 + (info.sewing ? Math.abs(Math.sin(clock * 38)) * .012 : 0);
       for (const s of A.turn) s.screen.material.uniforms.uTime.value = clock;
+      A.motes.visible = !info.reducedMotion; A.motes.material.uniforms.uTime.value = t;
     }
     if (runway.root.visible) {
-      const { hype, flash, open, rain, walkers, finale } = info; R.guests.uTime.value = info.reducedMotion ? 0 : t; R.guests.uCheer.value = clamp(.15 + hype * .85, 0, 1); R.pops.uTime.value = t; R.pops.uRate.value = info.reducedMotion ? -1 : clamp(.10 + hype * .42 + flash, 0, 1); R.rain.visible = rain > 0; R.motes.visible = !info.reducedMotion; R.rain.material.uniforms.uTime.value = t; R.rain.material.uniforms.uAmount.value = rain; R.motes.material.uniforms.uTime.value = t;
+      const { hype, flash, open, rain, walkers, finale } = info; R.guests.uTime.value = info.reducedMotion ? 0 : t; R.guests.uCheer.value = clamp(.15 + hype * .85, 0, 1); R.guests.uRate.value = info.reducedMotion ? -1 : clamp(.10 + hype * .42 + flash, 0, 1); R.rain.visible = rain > 0; R.motes.visible = !info.reducedMotion; R.rain.material.uniforms.uTime.value = t; R.rain.material.uniforms.uAmount.value = rain; R.motes.material.uniforms.uTime.value = t;
       const b = R.pivot, lights = R.lights, clock = info.reducedMotion ? 0 : t;
       if (R.open !== open) {
         R.open = open;
@@ -494,8 +668,11 @@ export function createWorld({ scene, camera, renderer, venue, assets, high }) {
         const k = i % 2 ? 1 : -1;
         b.position.set(k * 4.4, 7, BACK + 1.2 + (i >> 1) * 3.9);
         b.rotation.set(Math.sin(clock * .55 + i * 1.4) * .32, 0, k * (-.42 + Math.sin(clock * .7 + i * 2.1) * .30));
+        // Beams hardly show against the sunset, so the terrace lights every other pair.
+        b.scale.setScalar(venue === "riviera-terrace" && i & 2 ? 0 : 1);
         b.updateMatrix(); lights.setMatrixAt(i, b.matrix);
       }
+      b.scale.setScalar(1);
       for (const s of R.turn) s.screen.material.uniforms.uTime.value = clock;
       if (R.prisms) {
         for (let i = 0; i < 14; i++) {

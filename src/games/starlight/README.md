@@ -32,7 +32,8 @@ The controller labels above use the Xbox layout. The in-game prompts follow the 
 | `sim.js` | The whole show at 60 Hz: movement, stations, cues, judging and both AI stylists |
 | `wardrobe.js` | Garments, dyes, themes and scoring rules |
 | `index.js` | Game entry: poses, cameras and events turned into effects |
-| `models.js` | Skeleton, poses, couture material, generated stand-ins and `createAsset` |
+| `models.js` | Skeleton, poses, couture material, dressable figures and `createAsset` |
+| `generated.js` | Figures, garments and guests drawn from code for Node and the offline edition |
 | `world.js` | The three venues, crowd, instanced lights and particles |
 | `pipeline.js` | Atelier colour and depth cache, runway reflections, bloom and colour grade |
 | `hud.js`, `audio.js` | Overlay, and the synthesised music and effects |
@@ -56,7 +57,7 @@ bash scripts/starlight/set.sh ~/.cache/starlight
 blender -b --factory-startup --python-exit-code 3 -P scripts/starlight/bake.py -- ~/.cache/starlight
 ```
 
-`figure.py` shapes the body and skeleton, `cloth.py` is the tailoring toolkit, `wardrobe.py` cuts the garments and `people.py` paints the four faces.
+`figure.py` shapes the body and skeleton, `cloth.py` is the tailoring toolkit, `wardrobe.py` cuts the garments, `people.py` paints the four faces and `guests.py` seats the front row.
 
 ## Check
 
@@ -69,10 +70,14 @@ node scripts/starlight/starlight-chrome.mjs --baseline --fixed --uncapped --only
 node scripts/starlight/starlight-chrome.mjs --fixed --uncapped --audio --check-budget --out /tmp/starlight-after
 ```
 
-Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with 45 or more calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
+Playwright is required. Set `PLAYWRIGHT_PATH` for an external install. The default run plays three rounds in each venue, saves screenshots, and checks console and WebGL errors. `--audio` checks gesture unlock, shell pause without a render, resume, mute and disposal before the timed run. Fast-forward and benchmarks run muted. `--check-budget` rejects sampled frames with more than 40 calls and new shader programs after warmup. Use `--mode online2p --slot 1 --versus --reduced-motion --quality low --touch --size 412x915` for the portrait second-seat HUD.
 
 `--baseline` serves the original game from commit `170b0e4` through the same harness. `--fixed` disables adaptive resolution. `--uncapped` requests uncapped animation frames. A one-pixel GPU readback synchronizes each frame. For each nine-second sample, `settled`, `meanMs` and `p95ms` cover the last three seconds. Peaks cover the whole sample and count all passes. The transition probe measures 75 consecutive frames across the curtain cut and catwalk start.
 
 With Wave 0 integrated, run `node scripts/starlight/lockstep.mjs`. On the original game branch, pass the path to Wave 0’s `src` directory as the first argument. The script delivers delayed packets in both directions, compares equal-tick peer states and verifies final results in both modes. Set `STARLIGHT_CONTROLS` to Wave 0’s `controls.js` path to exercise that input adapter in the Node suite.
+
+`scripts/starlight/closeup.mjs` photographs any look through the real pipeline, and `scripts/starlight/timing.mjs` reports GPU and frame times. Pass `--root` to time another checkout with the same code.
+
+On a machine with several GPU drivers, set `__EGL_VENDOR_LIBRARY_FILENAMES` and `VK_DRIVER_FILES` to pick one.
 
 See [CREDITS.md](CREDITS.md) for third-party art.
