@@ -70,7 +70,7 @@ export function createWorld({ scene, renderer, U, fx, sim, high }) {
     ({ grove: dressGrove, aqueduct: dressAqueduct, sanctuary: dressSanctuary })[def.mood](ctx);
     // Memory stones: small discoveries just off the path.
     for (const m of def.memories) { const at = M(m.x, m.y - .06, m.z, Math.atan2(-m.x, 6)); ctx.batch.kit("memory", at, { moss: .5 }); ctx.batch.kit("memory_glow", at); }
-    const live = { ...def, live: id => sim.dev[id].on, dev: id => sim.dev[id] };
+    const live = { ...def, live: id => sim.dev[id].on, dev: id => sim.dev[id], relic: i => sim.relics[i] };
     mover = createMovers({ root, U, stone, def: live, meadow, fx });
     waterfalls(root, U, streams, ctx.valves);
     batched = [

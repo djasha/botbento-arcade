@@ -22,11 +22,12 @@ export const meta = {
     { keys: "Hop", label: "Press again in the air to flutter, then hold to glide." },
     { keys: "Glow", label: "Hold near amber crystals as Pip or mint buds as Lumi. Tap as Lumi to turn a mirror." },
     { keys: "Both glow together", label: "Link your lights to open seals and wake relay crystals." },
-    { keys: "Hop + Glow together, solo", label: "Swap between Pip and Lumi." },
+    { keys: "Land on a friend's head", label: "Spring far higher than a hop. Hold Hop to bounce again." },
+    { keys: "Hop + Glow together, solo", label: "Swap between Pip and Lumi. Glow under a high golden relic and your friend comes to give you a lift." },
   ],
   objective: "Light every lantern in the chapter and bring both sprites to the end.",
   scoring:
-    "500 per lantern lit plus up to 300 for a quick solve, 40 per firefly, 200 per memory stone, 1,500 for finishing a chapter, 10 per second saved, and up to 500 for staying on your feet.",
+    "500 per lantern lit plus up to 300 for a quick solve, 40 per firefly, 200 per memory stone, 300 per golden relic, 1,500 for finishing a chapter, 10 per second saved, and up to 500 for staying on your feet.",
   coop: {
     kind: "coop",
     distinctCharacters: true,

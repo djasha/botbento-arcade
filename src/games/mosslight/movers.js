@@ -25,6 +25,21 @@ export class Lamp extends THREE.Object3D {
     this.color = new THREE.Color(color); this.idle = idle; this.power = 0;
   }
 }
+/** A relic's lantern is small and far away most of the time: a few plain gold shapes, 380 triangles. */
+function relicLantern() {
+  const parts = [[new THREE.CylinderGeometry(.26, .31, .12, 9), .06, "#d9962f"], [new THREE.CylinderGeometry(.21, .23, .07, 9), .155, "#ffcc58"], [new THREE.CylinderGeometry(.27, .27, .06, 9), .77, "#ffcc58"],
+    [new THREE.CylinderGeometry(.05, .35, .26, 9), .93, "#e8a838"], [new THREE.SphereGeometry(.075, 6, 5), 1.09, "#ffd873"], [new THREE.TorusGeometry(.085, .024, 4, 9), 1.22, "#ffcc58"]];
+  for (let i = 0; i < 6; i++) parts.push([new THREE.CylinderGeometry(.021, .021, .6, 4, 1, true).translate(cos(i * TAU / 6) * .235, 0, sin(i * TAU / 6) * .235), .46, "#f2b544"]);
+  return parts.map(([geo, y, tint]) => {
+    const { position, normal } = geo.translate(0, y, 0).attributes, color = srgb(tint), col = [];
+    for (let i = 0; i < position.count; i++) col.push(...color);
+    return { pos: position.array, nor: normal.array, col, index: geo.index.array, kind: "gold" };
+  });
+}
+function relicFlame() {
+  const g = new THREE.SphereGeometry(.13, 7, 6).scale(1, 1.7, 1), { position, normal } = g.attributes;
+  return { pos: position.array, nor: normal.array, col: new Float32Array(position.count * 3).fill(1), index: g.index.array, kind: "gold" };
+}
 /**
  * The way lantern as part of the scenery: its cage is stone's gold, its flame a
  * lamp. Only the glass stays a mesh of its own. Returns glow(0..1+).
@@ -49,9 +64,20 @@ export function createMovers({ root, U, stone, def, meadow, fx }) {
     plank(s) {
       // A drawbridge hinged at the far gate, let down on two chains.
       const hinge = group(s.x, s.y - .2, s.z - s.d / 2), b = new Batch(0), r = random(5);
-      for (let i = 0; i < 10; i++) b.block(0, .2 + r(-.01, .01), (i + .5) * s.d / 10, s.w + r(-.12, .05), .3, s.d / 10 - .04, { random: r, tint: srgb(i % 2 ? "#96643a" : "#855630"), kind: 5, bevel: .05, moss: .35 });
-      for (const x of [-1, 1]) b.block(x * (s.w / 2 - .25), .02, s.d / 2, .3, .3, s.d, { random: r, tint: srgb("#6b4327"), kind: 5, bevel: .05 });
+      const wood = srgb("#6b4327"), iron = { random: r, tint: srgb("#9a6a3c"), kind: 8, bevel: .03, under: 1.5 }, beam = { random: r, tint: wood, kind: 5, bevel: .05, under: 1.45 };
+      for (let i = 0; i < 10; i++) b.block(0, .2 + r(-.01, .01), (i + .5) * s.d / 10, s.w + r(-.12, .05), .3, s.d / 10 - .04, { random: r, tint: srgb(i % 2 ? "#96643a" : "#855630"), kind: 5, bevel: .05, moss: .35, under: 1.25 });
+      for (const x of [-1, 1]) b.block(x * (s.w / 2 - .25), .02, s.d / 2, .3, .42, s.d, beam);
       for (const z of [.12, .5, .88]) b.block(0, .26, s.d * z, s.w + .1, .12, .22, { random: r, tint: srgb("#c08245"), kind: 8, bevel: .03 });
+      // Raised, the deck shows its underside. A dark board fills the seams, and a
+      // timber frame, cross braces and iron straps stand proud of the planks.
+      b.block(0, .06, s.d / 2, s.w - .3, .13, s.d - .12, { random: r, tint: srgb("#3b2617"), kind: 5, bevel: .02, under: .9 });
+      for (const z of [.17, s.d / 2, s.d - .17]) b.block(0, 0, z, s.w - .74, .36, .34, beam);
+      const bay = s.d / 2 - .5, long = sqrt((s.w - 1) ** 2 + bay * bay), lean = Math.atan2(s.w - 1, bay);
+      for (const z of [.25, .75]) for (const k of [-1, 1]) b.block(0, -.04, s.d * z, .2, k < 0 ? .2 : .23, long, { ...beam, yaw: k * lean, tint: srgb("#8d5d37") });
+      for (const z of [.25, .75]) b.kit("gear", M(0, -.3, s.d * z, 0, .46).multiply(new THREE.Matrix4().makeRotationX(PI / 2)));
+      for (const z of [.17, s.d / 2, s.d - .17]) for (const x of [-1, 1]) {
+        b.block(x * (s.w / 2 - .25), -.34, z, .46, .1, .46, iron); b.block(x * (s.w / 2 - .25), -.42, z, .17, .09, .17, { ...iron, tint: srgb("#e0ac5e") });
+      }
       add(hinge, b);
       const chain = new Batch(0);
       for (let i = 0; i < 12; i++) chain.block(0, .5, -.5 + (i + .5) / 12, i % 2 ? .13 : .05, i % 2 ? .05 : .13, .1, { random: r, tint: srgb("#d09a55"), kind: 8, bevel: .015 });
@@ -282,6 +308,24 @@ export function createMovers({ root, U, stone, def, meadow, fx }) {
   for (const d of def.devices) { const make = devices[d.type]; if (make) live.push([d.id, make(d)]); }
   root.add(base.bake(stone));
 
+  // -- golden relics: a small lantern of fireflies, hung where a friend helps --
+  const GOLD = [1, .72, .2], honey = new THREE.Color("#ffcf6a");
+  const relics = def.relics.map((r, i) => {
+    const g = group(r.x, r.y, r.z), cage = new Batch(0), flame = new Lamp("relic_flame", "#ffc04a", .9, relicFlame());
+    for (const part of relicLantern()) cage.kit(part, M());
+    add(g, cage); flame.position.y = .44; flame.power = 1; g.add(flame); g.scale.setScalar(.62);
+    return time => {
+      g.visible = !def.relic(i).got;
+      if (!g.visible) return;
+      const y = r.y + sin(time * 1.6 + i * 2) * .09, beat = .85 + .15 * sin(time * 2.6 + i);
+      g.position.y = y - .38; g.rotation.y = time * .7 + i;
+      fx.halo(r.x, y, r.z, 1.7, GOLD, .62 * beat, i * .3);
+      for (let k = 0; k < 3; k++) { const a = time * (1.5 + k * .2) + k * TAU / 3; fx.halo(r.x + cos(a) * .62, y + sin(a * 1.4 + k) * .3, r.z + sin(a) * .62, .34, GOLD, 1.1, k * .3); }
+      // Where a friend can stand to give a lift.
+      if (r.stand !== undefined) fx.wave(r.x, r.stand + .05, r.z, .9 + .08 * sin(time * 2), honey, .4 * beat);
+    };
+  });
+
   // -- the way lantern at the end of a chapter --------------------------------
   let exit = null;
   if (def.exit) {
@@ -301,6 +345,7 @@ export function createMovers({ root, U, stone, def, meadow, fx }) {
       easeFast = 1 - Math.exp(-13 * dt);
       for (const [id, fn] of poses) { const o = pose(id); fn(o, o.t, time, dt); }
       for (const [id, fn] of live) fn(dev(id), time, dt, ended, pose);
+      for (const shine of relics) shine(time);
       exit?.(ended, time, dt);
     },
   };

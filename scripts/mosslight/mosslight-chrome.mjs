@@ -20,8 +20,13 @@ const base = `http://127.0.0.1:${server.httpServer.address().port}/scripts/mossl
 const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), ...(process.env.MOSS_GPU && { channel: "chromium" }), args: process.env.MOSS_GPU ? ["--ignore-gpu-blocklist", "--enable-gpu", "--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--disable-vulkan-surface"] : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 
 const WIDE = [1280, 720], TALL = [420, 800], STAY = "[{x:0,y:0},null]", BOTH = "null";
+// Walks a sprite to a spot. The getters read its place again on every tick.
+const go = (who, x, z, more = "") => `{get x(){return Math.max(-1,Math.min(1,(${x}-qa.game.inspect().${who}[0])*2))},get y(){return Math.max(-1,Math.min(1,(qa.game.inspect().${who}[2]-(${z}))*2))},${more}}`;
+const pair = (a, b) => `[${go("pip", ...a)},${go("lumi", ...b)}]`, HOP = "action:true";
+const apart = r => Math.hypot(r.pip[0] - r.lumi[0], r.pip[2] - r.lumi[2]);
 const I = "stage=whispering-grove", II = "stage=clockwork-aqueduct", III = "stage=sky-sanctuary";
 // name, size, query, steps of [play until, inputs], what must hold in the last frame
+const STILL = "[{x:0,y:0},{x:0,y:0}]", LIFT = [["s.beat>=1", BOTH], [130, pair([0, -21], [1.9, -21])], ["s.springs>0||i>90", pair([0, -21], [0, -21, HOP])]];
 const shots = [
   ["ready-1-grove", WIDE, I + "&mode=local2p", "ready"],
   ["ready-2-aqueduct", WIDE, II + "&mode=local2p", "ready"],
@@ -32,6 +37,18 @@ const shots = [
   ["split-sanctuary", WIDE, III + "&mode=local2p", [[300, BOTH], ["s.gap>16", STAY], [65, STAY]], r => assert.ok(r.split > .95)],
   ["merged", WIDE, I + "&mode=local2p", [["s.gap>16", STAY], [90, STAY], ["s.gap<7&&i>60", BOTH], [120, BOTH]], r => assert.ok(r.split < .05, "one camera again")],
   ["split-portrait", TALL, I + "&mode=local2p", [["s.gap>16", STAY], [90, STAY]], r => assert.ok(r.split > .95)],
+  // The raised drawbridge seen from the court, then on its way down.
+  ["bridge-raised", WIDE, I + "&mode=local2p", [["s.beat>=1", BOTH], [130, pair([-1.6, -22.6], [1.6, -22.6])]], r => assert.equal(r.beat, 1)],
+  ["bridge-falling", WIDE, I + "&mode=local2p", [["s.beat>=2", BOTH], [34, STILL]], r => assert.equal(r.beat, 2)],
+  // Both sprites want the same spot, and stand side by side.
+  ["side-by-side", WIDE, I + "&mode=local2p", [["s.beat>=1", BOTH], [150, pair([0, -18], [0, -18])]], r => assert.ok(apart(r) > .95, "bodies apart: " + apart(r))],
+  ["spring", WIDE, I + "&mode=local2p", [...LIFT, [9, pair([0, -21], [0, -21, HOP])]], r => assert.equal(r.springs, 1)],
+  ["relic-found", WIDE, I + "&mode=local2p", [...LIFT, ["s.relics>0||i>90", pair([0, -21], [0, -21, HOP])], [6, pair([0, -21], [0, -21, HOP])]], r => assert.equal(r.relics, 1)],
+  ["guide", WIDE, I + "&mode=local2p", [["s.beat>=1", BOTH], [170, pair([-4.6, -20], [0, -16])]], r => assert.equal(r.call, 2, "Lumi is called")],
+  ["split-guide", WIDE, II + "&mode=local2p", [["s.gap>16.4", pair([6.4, -1.7, "alt:true"], [-8, 7.5])], [100, pair([6.4, -1.7, "alt:true"], [-8, 7.5])]], r => { assert.equal(r.call, 2); assert.ok(r.split > .95, "two cameras " + r.split); }],
+  ["online-guide", WIDE, II + "&mode=online2p&slot=1", [[170, pair([6.4, -1.7, "alt:true"], [0, 3])]], r => assert.equal(r.call, 2)],
+  ["together-aqueduct", WIDE, II + "&mode=local2p", [["s.beat>=1", BOTH], ["s.gap<8&&i>40", BOTH]], r => assert.ok(r.split < .05)],
+  ["together-sanctuary", WIDE, III + "&mode=local2p", [[150, BOTH]], r => assert.ok(r.split < .05)],
   ["online-away", WIDE, I + "&mode=online2p&slot=1", [["s.gap>16", STAY], [90, STAY]], r => assert.equal(r.split, 0)],
   ["online-pip", WIDE, II + "&mode=online2p&slot=0", [["s.beat>=2", BOTH]], r => assert.ok(r.split < .05)],
   ["online-lumi", WIDE, II + "&mode=online2p&slot=1", [["s.beat>=2", BOTH]], r => assert.ok(r.split < .05)],
@@ -43,7 +60,7 @@ const shots = [
 ];
 function checkBudget(frame) {
   const split = frame.split > .001;
-  assert.ok(frame.calls < (split ? 45 : 30) && frame.triangles < (split ? 350000 : 200000),
+  assert.ok(frame.calls <= (split ? 38 : 29) && frame.triangles < (split ? 350000 : 200000),
     "Render budget exceeded " + JSON.stringify(frame));
 }
 let bad = 0;
@@ -106,6 +123,7 @@ try {
         });
         assert.deepEqual(pointer, [true, "0", false]);
       }
+      await page.waitForTimeout(700); // let the words and the relic lanterns finish fading
       await page.screenshot({ path: join(out, name + ".png") });
       if (steps !== "ready") {
         // Once the story line has settled, a still frame must leave the page alone.

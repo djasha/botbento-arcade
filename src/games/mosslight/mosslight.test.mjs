@@ -10,10 +10,11 @@ import { createAudio } from "./audio.js";
 import { chapters } from "./chapters.js";
 import { ivy } from "./foliage.js";
 import { createHud } from "./hud.js";
-import { random } from "./masonry.js";
+import { createGuide } from "./guide.js";
+import { Batch, random } from "./masonry.js";
 import { createMotion } from "./motion.js";
 import { meta } from "./meta.js";
-import { LIMITS, LINK, STEP, createSimulation, modeOf, reflect } from "./sim.js";
+import { BODY, HEAD, LIMITS, LINK, STEP, createSimulation, modeOf, reflect } from "./sim.js";
 
 const STAGES = meta.coop.stages.map(s => s.id), IDLE = { x: 0, y: 0, action: false, alt: false, pressed: false, altPressed: false };
 const GLOW = { ...IDLE, alt: true };
@@ -244,6 +245,189 @@ test("movement: coyote hops, flutter and bubbles", () => {
   hold(s, 3, { ...IDLE, x: 1 }); assert.ok(s.stumbles >= 1); hold(s, 2); assert.ok(s.heroes[0].grounded && !s.heroes[0].down);
 });
 
+// -- bodies, springs, relics and calls --------------------------------------
+const gap = s => Math.hypot(s.heroes[0].x - s.heroes[1].x, s.heroes[0].z - s.heroes[1].z);
+const clipped = s => gap(s) < BODY - .12 && Math.abs(s.heroes[0].y - s.heroes[1].y) < HEAD - .3;
+const toward = (h, x, z, more) => { const dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz) || 1, k = Math.min(1, d / .5) / d; return { ...IDLE, x: dx * k, y: -dz * k, ...more }; };
+/** One friend stands at a spot, the other starts `side` metres away and hops over. Returns the greatest height. */
+function hopOver(s, hero, x, z, floor, { side = 1.8, hold: held = true, ticks = 150, friend = true, flutter = 0, step = () => {} } = {}) {
+  const h = s.heroes[hero], m = s.heroes[1 - hero], press = thumbs();
+  const stand = (o, at) => { const f = s.floorAt(at, z, floor + .2); assert.ok(f, `floor at ${at}, ${z}`); Object.assign(o, { x: at, y: f.y, z, vx: 0, vy: 0, vz: 0, grounded: true, ground: f.id, down: 0, springs: 0 }); };
+  stand(h, x + side); if (friend) stand(m, x);
+  let top = 0;
+  for (let i = 0; i < ticks; i++) {
+    const mine = press({ ...toward(h, x, z), action: i >= 2 && (held || i < 6) && i !== flutter + 1 });
+    s.update(STEP, hero ? IDLE : mine, hero ? mine : IDLE);
+    top = Math.max(top, h.y - floor); step(i);
+  }
+  return top;
+}
+
+test("bodies: Pip and Lumi ease apart and never stand in one another", () => {
+  // Dropped into one another, they part smoothly, without a jolt.
+  const s = start(STAGES[0]);
+  put(s, 0, 0, -19); put(s, 1, .1, -19);
+  let last = gap(s), jump = 0;
+  for (let i = 0; i < 60; i++) { s.update(STEP, IDLE, IDLE); jump = Math.max(jump, gap(s) - last); assert.ok(gap(s) >= last - 1e-9); last = gap(s); }
+  assert.ok(last > BODY - .02, `parted to ${last}`); assert.ok(jump < .5, `largest step ${jump}`);
+  // Walking at each other, from many sides, or both at one spot.
+  for (let k = 0; k < 12; k++) {
+    const sim = start(STAGES[0]), a = k / 12 * Math.PI * 2, x = Math.cos(a) * 2.4, z = Math.sin(a) * 2.4;
+    put(sim, 0, x, -19.5 + z); put(sim, 1, -x, -19.5 - z);
+    for (let i = 0; i < 240; i++) {
+      const to = k % 2 ? [[0, -19.5], [0, -19.5]] : [[-x, -19.5 - z], [x, -19.5 + z]];
+      sim.update(STEP, toward(sim.heroes[0], ...to[0]), toward(sim.heroes[1], ...to[1]));
+      assert.ok(!clipped(sim), `angle ${k}, tick ${i}: ${gap(sim)}`);
+    }
+    if (!(k % 2)) for (const [i, w] of [[0, -1], [1, 1]]) assert.ok(Math.hypot(sim.heroes[i].x - w * x, sim.heroes[i].z + 19.5 - w * z) < .6, "each gets past the other");
+  }
+});
+
+test("bodies: a friend is never pushed off a ledge or into a wall", () => {
+  const s = start(STAGES[0]);
+  put(s, 1, 6.7, -17); put(s, 0, 4, -17);
+  for (let i = 0; i < 240; i++) { s.update(STEP, { ...IDLE, x: 1 }, IDLE); assert.ok(!clipped(s), `tick ${i}`); assert.ok(s.heroes[1].grounded, `Lumi was pushed off at tick ${i}`); }
+  assert.ok(s.heroes[1].x < 7.3);
+  const w = start(STAGES[0]);
+  put(w, 1, -4.5, -33.2); put(w, 0, -4.5, -35);
+  for (let i = 0; i < 240; i++) w.update(STEP, { ...IDLE, y: -1 }, IDLE);
+  assert.ok(w.heroes[1].z < -33 + .12 && w.heroes[0].z < -33 + .12, "neither is inside the keep wall");
+});
+
+test("bodies: bots cross every chapter without clipping", () => {
+  for (const stage of STAGES) {
+    const s = start(stage), one = thumbs(), two = thumbs();
+    let deep = 0, run = 0;
+    playOut(s, sim => { run = clipped(sim) && !sim.heroes.some(h => h.down || h.launched) ? run + 1 : 0; deep = Math.max(deep, run); return [one(sim.botPolicy(0)), two(sim.botPolicy(1))]; });
+    assert.ok(deep <= 6, `${stage}: overlapped for ${deep} ticks`);
+  }
+});
+
+test("spring: a friend's head throws you higher than any hop, for both sprites", () => {
+  for (const hero of [0, 1]) {
+    const alone = hopOver(start(STAGES[0]), hero, 0, -19, .6, { friend: false, flutter: 22 });
+    const seen = [], s = start(STAGES[0]);
+    const top = hopOver(s, hero, 0, -19, .6, { step: () => seen.push(...s.events.filter(e => e.kind === "spring")) });
+    assert.ok(s.springs >= 1); assert.equal(seen[0].hero, hero); assert.equal(seen[0].mate, 1 - hero); assert.equal(seen[0].combo, 1);
+    assert.ok(alone < 3 && top > alone + 1, `spring ${top}, hop and flutter ${alone}`);
+    assert.ok(Math.abs(s.heroes[1 - hero].y - .6) < 1e-9, "the friend below stays on the ground");
+  }
+});
+
+test("spring: holding Hop goes again and rises in pitch, letting go slides off", () => {
+  const combos = [], s = start(STAGES[0]);
+  hopOver(s, 0, 0, -19, .6, { ticks: 260, step: () => combos.push(...s.events.filter(e => e.kind === "spring").map(e => e.combo)) });
+  assert.ok(combos.length >= 3); assert.deepEqual(combos.slice(0, 3), [1, 2, 3]);
+  const off = start(STAGES[0]);
+  hopOver(off, 0, 0, -19, .6, { hold: false, ticks: 240 });
+  assert.equal(off.springs, 1); assert.ok(off.heroes[0].grounded && !clipped(off), "down beside the friend");
+});
+
+test("spring: no door or keep wall can be cleared from a friend's head", () => {
+  for (const x of [0, -4.6]) {
+    const s = start(STAGES[0]), h = s.heroes[0], press = thumbs();
+    put(s, 1, x, -24.5); put(s, 0, x, -22.8);
+    for (let i = 0; i < 400; i++) { s.update(STEP, press({ ...(h.springs ? { ...IDLE, y: 1 } : toward(h, x, -24.5)), action: i > 2 && i % 40 !== 0 }), IDLE); assert.ok(h.z > -32.6, `over the gate at ${h.z}`); }
+  }
+});
+
+test("relics: three to a chapter, the high ones need a friend's head", () => {
+  for (const [i, stage] of STAGES.entries()) {
+    const def = chapters[i];
+    assert.equal(def.relics.length, 3, stage);
+    for (const [k, r] of def.relics.entries()) {
+      if (r.stand === undefined) continue;
+      for (const flutter of [0, 14, 24]) { const s = start(stage); hopOver(s, 0, r.x, r.z, r.stand, { friend: false, flutter }); assert.equal(s.relics[k].got, 0, `${stage} ${k}: alone`); }
+      for (const hero of [0, 1]) {
+        const s = start(stage), before = s.score, seen = [];
+        hopOver(s, hero, r.x, r.z, r.stand, { step: () => seen.push(...s.events.filter(e => e.kind === "relic")) });
+        assert.equal(s.relics[k].got, hero + 1, `${stage} ${k}: off a friend`);
+        assert.equal(seen.length, 1); assert.deepEqual([seen[0].hero, seen[0].index, seen[0].count], [hero, k, 1]);
+        assert.equal(s.gold, 1); assert.equal(s.inspect().relics, 1); assert.ok(s.score - before >= 300 && (s.score - before - 300) % 40 === 0);
+      }
+    }
+  }
+});
+
+test("relics: the other five hang within a hop of ground the story leads to", () => {
+  const reach = (stage, k, solid, prepare, tries) => tries.some(([x, z, second]) => {
+    const s = start(stage), o = s.byId[solid], h = s.heroes[0], r = s.relics[k], press = thumbs();
+    prepare?.(s, o); s.heroes[1].down = 9999;
+    Object.assign(h, { x: o.x + x, y: o.y, z: o.z + z, vx: 0, vy: 0, vz: 0, grounded: true, ground: solid, down: 0 });
+    for (let i = 0; i < 90 && !r.got; i++) s.update(STEP, press({ ...toward(h, r.x, r.z), action: i >= 2 && i !== second - 1 }), IDLE);
+    return r.got && !h.down;
+  });
+  const ride = (id, ready) => (s, o) => { for (let i = 0; i < 2000 && !ready(o); i++) { Object.assign(s.dev[id], { on: true, v: 1, timer: 99, lit: true }); for (const h of s.heroes) h.down = 9; s.update(STEP, IDLE, IDLE); } };
+  const spread = (w, d) => [-1, 0, 1].flatMap(a => [-1, 0, 1].flatMap(b => [0, 16, 24, 30].map(f => [a * w, b * d, f])));
+  assert.ok(reach(STAGES[0], 1, "ferry", ride("sunseed", o => o.z < -47.5), spread(1.3, 1.3)), "from the sun-lift");
+  assert.ok(reach(STAGES[0], 2, "garden", null, spread(6.5, 2)), "in the moon garden");
+  assert.ok(reach(STAGES[1], 0, "liftA", ride("works", o => o.y > 3.8), spread(1.4, 1.4)), "between the lifts");
+  assert.ok(reach(STAGES[1], 2, "barge", (s, o) => { s.dev.crew.on = true; o.t = .5; s.update(STEP, IDLE, IDLE); }, spread(1.6, 1.6)), "from the leaf barge");
+  assert.ok(reach(STAGES[2], 0, "isletL", null, spread(1.4, 1.4)), "off the first islet");
+  assert.ok(reach(STAGES[2], 1, "ray2", (s, o) => { s.dev.relay2.on = true; o.on = true; o.t = 1; }, spread(1, 3)), "above the bridge of light");
+});
+
+test("solo: Glow under a high relic and the companion comes to lend its head", () => {
+  for (const [stage, k, beat] of [[STAGES[0], 0, 1], [STAGES[1], 1, 2], [STAGES[2], 2, 3]]) {
+    const s = start(stage, "solo"), r = s.relics[k], [me, friend] = s.heroes, press = thumbs();
+    s.beat = beat;
+    for (const [h, x, z] of [[me, r.x + 1.8, r.z], [friend, r.x + 4, r.z + 1.5]]) { const o = s.floorAt(x, z, r.stand + .2); Object.assign(h, { x, y: o.y, z, vx: 0, vz: 0, grounded: true, ground: o.id }); }
+    for (let i = 0; i < 180 && Math.hypot(friend.x - r.x, friend.z - r.z) > .35; i++) s.update(STEP, press(GLOW));
+    assert.ok(Math.hypot(friend.x - r.x, friend.z - r.z) <= .35, stage + ": the companion comes");
+    for (let i = 0; i < 100 && !r.got; i++) s.update(STEP, press(toward(me, r.x, r.z, { action: i > 1 })));
+    assert.equal(r.got, 1, stage);
+  }
+});
+
+test("calls: whoever waits at a shared gate calls the friend to the other place", () => {
+  const s = start(STAGES[0]), pings = [], run = (n, a = IDLE) => { for (let i = 0; i < n; i++) { s.update(STEP, a, IDLE); pings.push(...s.events.filter(e => e.kind === "ping")); } };
+  at(s, "drawbridge"); put(s, 0, -4.6, -20); put(s, 1, 0, -17);
+  run(10); assert.equal(s.inspect().call, 2, "Lumi is needed"); assert.deepEqual([s.call.x, s.call.z], [4.6, -20]); assert.equal(pings.length, 0, "no chime at first");
+  run(60); assert.equal(pings.length, 1); assert.deepEqual([pings[0].hero, pings[0].by], [1, 0]);
+  run(120); assert.equal(pings.length, 1, "it does not nag");
+  run(1, { ...GLOW, altPressed: true }); assert.equal(pings.length, 2, "Glow repeats it");
+  put(s, 1, 4.6, -20); run(2); assert.equal(s.inspect().call, 0, "answered");
+  // The other way round, and a crystal only one of them can wake.
+  const o = start(STAGES[0]); at(o, "drawbridge"); put(o, 1, 4.6, -20); put(o, 0, 0, -17); hold(o, .2);
+  assert.equal(o.inspect().call, 1); assert.ok(Math.abs(o.call.x + 4.6) < .1);
+  const v = start(STAGES[0]); at(v, "ravine"); put(v, 0, -5, -40.4); put(v, 1, 4, -36); hold(v, .5);
+  assert.equal(v.inspect().call, 2, "only Lumi grows the vine"); assert.ok(v.call.x < 0);
+});
+
+test("two devices stay bit-exact through springs, shoves, relics and calls", () => {
+  for (const [stage, k, beat] of [[STAGES[0], 0, 1], [STAGES[1], 1, 2], [STAGES[2], 2, 3]]) {
+    const a = start(stage), b = start(stage), one = thumbs(), two = thumbs(), r = chapters[STAGES.indexOf(stage)].relics[k];
+    let seed = 11, wild = [IDLE, IDLE], pings = 0, met = 0;
+    const dice = () => (seed = Math.imul(seed, 48271) & 0x7fffffff) / 0x7fffffff;
+    for (const s of [a, b]) { s.beat = beat; for (const [h, x] of [[s.heroes[0], r.x], [s.heroes[1], r.x + 2]]) { const o = s.floorAt(x, r.z, r.stand + .2); Object.assign(h, { x, y: o.y, z: r.z, grounded: true, ground: o.id }); } }
+    for (let i = 0; i < 2400; i++) {
+      if (i % 17 === 0) wild = [0, 1].map(() => ({ ...IDLE, action: dice() < .6, alt: dice() < .3 }));
+      const stay = Math.floor(i / 300) % 2, [p, l] = a.heroes, mix = (h, m, still, w) => ({ ...(still ? toward(h, r.x, r.z) : toward(h, m.x, m.z)), action: !still && w.action, alt: w.alt });
+      const pads = [one(mix(p, l, !stay, wild[0])), two(mix(l, p, stay, wild[1]))];
+      a.update(STEP, ...pads); b.update(1 / 120, ...JSON.parse(JSON.stringify(pads)));
+      pings += a.events.filter(e => e.kind === "ping").length; if (gap(a) < BODY + .05) met++;
+      assert.equal(a.digest(), b.digest(), `${stage}, tick ${i}`); assert.deepEqual(a.events, b.events);
+    }
+    assert.ok(a.springs > 2 && a.gold >= 1 && met > 20, `${stage}: ${a.springs} springs, ${a.gold} relics, ${met} touches`);
+  }
+});
+
+test("the guide lights the way without extra draws, and only while it is needed", () => {
+  const seen = { halo: 0, wave: 0 }, fx = { halo(...v) { seen.halo++; assert.ok(v.slice(0, 4).every(Number.isFinite)); }, wave(...v) { seen.wave++; assert.ok(v.slice(0, 4).every(Number.isFinite)); } };
+  const guide = createGuide(fx), heroes = [{ x: 0, y: 0, z: 0 }, { x: 9, y: 0, z: 0 }], call = { id: "a", hero: 1, x: 0, y: 0, z: 4 };
+  guide.update(null, heroes, STEP, 0); assert.deepEqual(seen, { halo: 0, wave: 0 });
+  for (let i = 0; i < 60; i++) guide.update(call, heroes, STEP, i * STEP);
+  assert.equal(guide.power, 1);
+  seen.halo = seen.wave = 0; guide.update(call, heroes, STEP, 1); assert.ok(seen.halo <= 17 && seen.halo > 8 && seen.wave <= 5 && seen.wave > 2);
+  for (let i = 0; i < 60; i++) guide.update(null, heroes, STEP, 1 + i * STEP);
+  assert.equal(guide.power, 0);
+});
+
+test("the raised drawbridge has an underside", () => {
+  const faces = under => { const b = new Batch(0); b.block(0, 0, 0, 4, .3, .7, { random: random(3), tint: [.5, .4, .3], under }); const c = b.chunk(0); let down = 0; for (let i = 0; i < c.idx.length; i += 3) if ([0, 1, 2].every(k => c.nor[c.idx[i + k] * 3 + 1] < -.9)) down++; return { down, verts: c.pos.length / 3 }; };
+  assert.equal(faces(undefined).down, 0); assert.equal(faces(1).down, 2); assert.equal(faces(1).verts - faces(undefined).verts, 4);
+});
+
 test("scoring: lanterns, fireflies, memories, speed and a clean run", () => {
   for (const stage of STAGES) {
     const s = start(stage), one = thumbs(), two = thumbs();
@@ -253,7 +437,7 @@ test("scoring: lanterns, fireflies, memories, speed and a clean run", () => {
     const end = s.ends[0], beats = s.def.beats.length;
     assert.equal(lanterns, beats); assert.equal(s.caught, flies); assert.equal(s.found, stones);
     assert.ok(end.score >= beats * 500 + flies * 40 + stones * 200 + 1500, `${stage} ${end.score}`);
-    assert.ok(end.score <= beats * 800 + s.total * 40 + 600 + 1500 + 2100 + 500);
+    assert.ok(end.score <= beats * 800 + s.total * 40 + 600 + 900 + 1500 + 2100 + 500);
     assert.deepEqual(end.scores, [end.score, end.score], "co-op shares one score");
     const st = s.status(); assert.equal(st.progress, 1); assert.equal(st.primary, `${flies} / ${s.def.fireflies.length}`); assert.equal(st.secondary, `${beats} / ${beats}`);
   }
@@ -438,7 +622,7 @@ test("every chapter folds into a few draws, and ivy tapers and blooms", () => {
     const kinds = {}, count = [];
     scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints) || !o.material || o.layers.mask === 0) return; count.push(o); if (o.name) kinds[o.name] = (kinds[o.name] ?? 0) + 1; });
     for (const name of ["Foliage", "Stone", "Lamps", "Sprites", "Running water"]) assert.equal(kinds[name], 1, `${stageId}: ${name} is one draw`);
-    // Two eyes, two shadow draws, four post passes and the seam stay under 45.
+    // Two eyes, two shadow draws, four post passes and the seam stay within 38.
     assert.ok(count.length <= 18, `${stageId}: ${count.length} objects per eye`);
     run.dispose(); assert.equal(scene.children.length, 0);
   }
