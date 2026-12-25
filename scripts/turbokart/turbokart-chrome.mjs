@@ -1,4 +1,8 @@
 // Launch the game directly, using intercepted local files only.
+import { picker } from "../../src/coop-picker.js";
+import { coopConfig } from "../../src/coop.js";
+import { meta } from "../../src/games/turbokart/meta.js";
+import { CUP_KEY } from "../../src/games/turbokart/cup.js";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +34,13 @@ const args = process.env.SOFTWARE
       "--enable-features=Vulkan",
     ];
 const browser = await chromium.launch({ env, headless: true, executablePath: process.env.CHROMIUM, args });
-const html = `<!doctype html><style>body{margin:0}canvas{display:block}</style>
+const html = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/play.css">
+<div class="stage"><div id="overlay"></div></div>
+<template id="menu"><div class="launch"><div><div class="eyeline">Standard</div>
+<h1>${meta.title}</h1><p>${meta.objective}</p>${picker(coopConfig(meta))}</div>
+<div class="launch-menu"><div class="launch-actions"><button class="button bright">Play solo</button></div>
+<div class="race-links"><button>2P Split-Screen</button><button>Race Online 2P</button></div>
+<div class="coop-seats"><span>P1 · Keys</span><span>P2 · Keys</span></div></div></div></template>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
 <script type="module">
 import * as T from "three";
@@ -38,7 +48,26 @@ import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
 import {BEAT} from "/game/sim.js";
 import {createGame,prepare,createAsset} from "/game/index.js";
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
-document.body.appendChild(renderer.domElement);
+const shell=document.querySelector(".stage"), overlay=document.querySelector("#overlay");
+renderer.domElement.id="world";
+shell.prepend(renderer.domElement);
+function ready(){
+  shell.dataset.mode="ready";
+  overlay.hidden=false;
+  overlay.replaceChildren(document.querySelector("#menu").content.cloneNode(true));
+  for(const choice of overlay.querySelectorAll('[data-field="stage"] button')){
+    choice.setAttribute("aria-pressed",String(choice.dataset.choice===game.inspect().stageId));
+    choice.onclick=()=>window.selected=choice.dataset.choice;
+  }
+}
+function finish({title,score,detail}){
+  shell.dataset.mode="ended";
+  overlay.hidden=false;
+  overlay.innerHTML='<div class="result"><div class="kicker">Turbo Bento Kart · Standard</div><h2>'+title+
+    '</h2><strong>'+score+'</strong><div class="best">Local Co-Op</div><p>'+detail+
+    '</p><div class="actions"><button class="button bright">Play again</button><button id="modes" class="button glass">Menu</button></div></div>';
+  overlay.querySelector("#modes").onclick=ready;
+}
 renderer.info.autoReset=false;
 const gl=renderer.getContext();
 window.device=gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
@@ -58,7 +87,8 @@ window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
   lateUploads=0;
   window.peakDraws=0;
   const stage={setDraw:fn=>draw=fn};
-  game=createGame({scene,camera,renderer,stage,seed:845,options:{stageId,coopMode,localSlot,audible:()=>false}});
+  game=createGame({scene,camera,renderer,stage,finish,seed:845,options:{stageId,coopMode,localSlot,audible:()=>false}});
+  ready();
   // A cold pair of road maps used to stall the first bend for over 100 ms.
   // Check uploads directly so slower hardware can run this test too.
   scene.traverse(({material})=>{
@@ -74,6 +104,11 @@ window.setup=(stageId,coopMode="local2p",localSlot=0)=>{
 window.inspect=()=>game.inspect();
 window.beat=BEAT;
 window.frame=(n,state="play",alpha=1,dt=1/60)=>{
+  if(state==="play" && shell.dataset.mode==="ready"){
+    shell.dataset.mode="play";
+    overlay.replaceChildren();
+    overlay.hidden=true;
+  }
   const w=innerWidth,h=innerHeight;
   if(renderer.domElement.width!==w || renderer.domElement.height!==h) renderer.setSize(w,h);
   camera.aspect=w/h;
@@ -158,6 +193,7 @@ try {
   });
   await page.route("**/*", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/style.css" || path === "/play.css") return route.fulfill({ path: root + "/src" + path });
     if (path === "/") return route.fulfill({ body: html, contentType: "text/html" });
     for (const [prefix, folder] of [
       ["/game/", root + "/src/games/turbokart"],
@@ -180,8 +216,10 @@ try {
   for (const track of ["coral-boardwalk", "lantern-skyway", "sugar-volcano"]) {
     await page.evaluate((id) => window.setup(id), track);
     await shot(track + "-ready", 0, "ready");
+    if (await page.locator(".launch .tk-cup").count() !== 1) throw Error("Missing ready banner");
     const beat = await page.evaluate(() => window.beat);
     await shot(track + "-three", 0);
+    if (await page.locator(".tk-cup").count()) throw Error("Cup visible during play");
     await shot(track + "-grid", beat);
     await shot(track + "-one", beat);
     await shot(track + "-go", beat);
@@ -219,6 +257,18 @@ try {
     await shot(track + "-podium", 0, "ended");
     await page.evaluate(() => window.frame(0, "ended", 1, 4.5));
     await shot(track + "-winners", 0, "ended");
+    const result = page.locator(".result .tk-cup");
+    if (await result.locator("li").count() !== 4) throw Error("Missing team standings");
+    if (track === "sugar-volcano") {
+      const save = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), CUP_KEY);
+      if (save.trophies.standard !== "Gold" || Object.keys(save.laps).length !== 3 ||
+          await result.locator(".tk-win svg").count() !== 1) throw Error("Missing trophy or lap records");
+      console.log("Grand Prix", save);
+    } else {
+      const next = track === "coral-boardwalk" ? "lantern-skyway" : "sugar-volcano";
+      await result.locator("button").click();
+      if (await page.evaluate(() => window.selected) !== next) throw Error("Wrong next stage");
+    }
   }
   await page.evaluate(() => window.setup("sugar-volcano"));
   await page.setViewportSize({ width: 720, height: 1080 });
@@ -226,6 +276,10 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(() => window.setup("coral-boardwalk", "online2p", 1));
   await shot("online-p2", 207);
+  await page.evaluate(() => window.setup("lantern-skyway", "online2p", 0));
+  await shot("lantern-blossoms", await page.evaluate(() => 3 * window.beat + 15));
+  await page.evaluate(() => window.setup("coral-boardwalk", "online2p", 0));
+  await shot("coral-palms", 125);
   if (errors.length) throw Error(errors.join("\n"));
   console.log("No console or WebGL errors");
 } finally {

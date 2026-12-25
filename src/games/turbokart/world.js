@@ -217,13 +217,50 @@ function atmosphere(root, index) {
   };
 }
 
+// A closed leaf with a raised midrib, notched edges and a drooping tip.
+// Both sides are visible from the road and from above the launch ramps.
+function palmLeaf(far = false) {
+  const xyz = [], ix = [];
+  const widths = far ? [0, 0.55, 0.62, 0.44, 0] : [0, 0.36, 0.57, 0.62, 0.44, 0.64, 0.55, 0.32, 0.46, 0.34, 0];
+  for (let i = 0; i < widths.length; i++) {
+    const t = i / (widths.length - 1), w = widths[i];
+    const x = 4 * t, y = t * (2.6 - 3.65 * t);
+    xyz.push(x, y + w * 0.36, 0, x, y, w, x, y + w * 0.09, 0, x, y, -w);
+    if (!i) continue;
+    for (let j = 0; j < 4; j++) {
+      const a = 4 * (i - 1) + j, b = 4 * (i - 1) + (j + 1) % 4;
+      if (i > 1) ix.push(a, b, a + 4);
+      if (w) ix.push(b, b + 4, a + 4);
+    }
+  }
+  const leaf = new T.BufferGeometry();
+  leaf.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+  leaf.setIndex(ix);
+  leaf.computeVertexNormals();
+  return leaf;
+}
+
+function blossom() {
+  const g = new T.SphereGeometry(0.5, 14, 9);
+  const p = g.attributes.position;
+  // Keep the sphere's continuous normals across the seam and poles. A
+  // shallow scallop breaks the silhouette without creasing the shading.
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r = 1 + 0.045 * Math.sin(5 * Math.atan2(z, x) + 3 * y) * (1 - 4 * y * y);
+    p.setXYZ(i, x * r, y, z * r);
+  }
+  return g;
+}
+
 // Bake the fixed sun and hemisphere into compact vertex colours. One
 // multi-draw keeps independent frustum tests for the sections in each view.
 function scenery(root, groups, sun, hemi, lava) {
   const dir = sun.position.clone().normalize(),
     normal = new T.Matrix3(),
     v = new T.Vector3(),
-    light = new T.Color();
+    light = new T.Color(),
+    toLamp = new T.Vector3();
   const byte = (c) => Math.round(Math.min(1, c) * 255);
   let vertices = 0, indices = 0;
   for (const group of groups.values()) {
@@ -242,12 +279,13 @@ function scenery(root, groups, sun, hemi, lava) {
       rgb = new Uint8Array(group.vertices * 3),
       ix = new Uint32Array(group.indices);
     let offset = 0, next = 0;
-    for (const { g, transform, color, glow } of group.instances) {
+    for (const { g, transform, color, glow, lamp } of group.instances) {
       const base = offset / 3;
       normal.getNormalMatrix(transform);
       for (let i = 0; i < g.attributes.position.count; i++) {
         v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(transform);
         v.toArray(xyz, offset);
+        if (lamp) toLamp.subVectors(lamp, v);
         if (glow) light.copy(color);
         else {
           v.fromBufferAttribute(g.attributes.normal, i).applyNormalMatrix(normal);
@@ -257,6 +295,13 @@ function scenery(root, groups, sun, hemi, lava) {
           light.g += sun.color.g * direct;
           light.b += sun.color.b * direct;
           light.multiply(color).multiplyScalar(1 / Math.PI);
+          // Warm edge on the side facing the nearest hanging lantern.
+          if (lamp) {
+            const rim = Math.max(0, toLamp.normalize().dot(v)) ** 2;
+            light.r += 0.39 * rim + 0.045;
+            light.g += 0.12 * rim;
+            light.b += 0.042 * rim + 0.035;
+          }
           // Bake reflected magma into the undersides of the basalt and piers.
           if (lava) {
             const heat = Math.max(0, 1 - Math.max(0, xyz[offset + 1] + 1.8) * 0.39);
@@ -276,6 +321,7 @@ function scenery(root, groups, sun, hemi, lava) {
     section.setAttribute("color", new T.BufferAttribute(rgb, 3, true));
     section.setIndex(new T.BufferAttribute(ix, 1));
     group.id = batch.addInstance(batch.addGeometry(section));
+    group.instances.length = 0;
     section.dispose();
   }
   root.add(batch);
@@ -297,6 +343,8 @@ export function world(scene, track, high) {
 
   // Group repeated scenery in bounded chunks so each eye culls independently.
   const geometry = {
+    bloom: night && blossom(),
+    leaf: !index && palmLeaf(),
     box: new T.BoxGeometry(),
     ball: new T.SphereGeometry(0.5, 8, 5),
     pole: new T.CylinderGeometry(0.5, 0.5, 1, 7),
@@ -307,9 +355,10 @@ export function world(scene, track, high) {
   const groups = new Map();
   const hub = new T.Object3D(),
     obj = new T.Object3D();
-  let bucket = 0;
+  const sectionLength = 38;
+  let bucket = 0, lamp;
   function here(d, x = 0, h = 0, flat = false) {
-    bucket = Math.floor(((d + length) % length) / 38);
+    bucket = Math.floor(((d + length) % length) / sectionLength);
     place(hub, pose(d, x, h));
     if (flat) hub.rotation.set(0, hub.rotation.y, 0);
     hub.updateMatrix();
@@ -322,6 +371,7 @@ export function world(scene, track, high) {
     obj.updateMatrix();
     groups.get(bucket).instances.push({
       g: geometry[type],
+      lamp: type === "bloom" ? lamp : null,
       transform: new T.Matrix4().multiplyMatrices(hub.matrix, obj.matrix),
       color: new T.Color(color),
       glow,
@@ -463,23 +513,24 @@ export function world(scene, track, high) {
         -lean,
       );
     for (let j = 0; j < 9; j++) {
-      const a = j * 2.4,
-        r = 1.66;
-      put(
-        "ball",
-        [0x00794c, 0x49ba32, 0xb3dc28][j % 3],
-        lean * 5 + r * Math.cos(a),
-        6 + (j % 2) * 0.48,
-        -r * Math.sin(a),
-        4.28,
-        0.48,
-        1.39,
-        j % 2 ? 0.33 : -0.42,
-        0,
-        a,
-      );
+      const a = j * 2.4;
+      put("leaf", [0x10a869, 0x87d932, 0x40c950][j % 3], lean * 5, 5.92, 0,
+        j % 2 ? 0.87 : 1, 1, 1, j % 2 ? 0.48 : -0.09, 0.17 * s, a);
       if (j < 3) put("ball", 0x8f452e, lean * 5 + 0.48 * Math.cos(a), 5.52, 0.48 * Math.sin(a), 0.65, 0.74, 0.65);
     }
+  }
+  function cherry(s, i) {
+    lamp = new T.Vector3(-s * 2.5, 4.67, 0).applyMatrix4(hub.matrix);
+    put("peak", 0x71375f, 0, 1.21, 4.6, 1.04, 5.5, 1.04, -0.19 * s);
+    const plum = i % 3 === 1;
+    for (let j = 0; j < 6; j++) {
+      const a = j * Math.PI / 3 + i * 1.7, upper = j % 2;
+      const r = upper ? 1.55 : 2.08;
+      const color = upper ? (plum ? 0xe483fa : 0xff97cb) : (plum ? 0xab4bc2 : 0xf44791);
+      put("bloom", color, 0.42 * s + r * Math.cos(a), 4.05 + upper * 1.28 + 0.28 * Math.sin(a),
+        4.6 + r * Math.sin(a), 4.3, 3.15, 4.05, 0.15 * Math.cos(a), 0, a);
+    }
+    put("bloom", plum ? 0xffb3ec : 0xffc4c9, s * 0.65, 6.29, 4.7, 4.7, 3, 4.35, -0.1 * s);
   }
   function lantern(x, h, z) {
     put("pole", ink, x, h + 0.64, z, 0.055, 1.4, 0.055);
@@ -503,9 +554,7 @@ export function world(scene, track, high) {
       put("pole", ink, 0, 2.25, 0, 0.54, 7.5, 0.54);
       put("box", red, -s * 1.43, 5.88, 0, 4.12, 0.26, 0.44);
       lantern(-s * 2.5, 4.67, 0);
-      put("box", 0x71375f, 0, 1.21, 4, 1, 5.5, 1, -0.19 * s);
-      for (let j = 0; j < 6; j++)
-        put("rock", j % 2 ? 0xffa7e2 : 0xff5b9a, Math.sin(j * 7) * 2, 4 + (j % 3), 4 + Math.cos(j) * 2, 4.4, 3.34, 4.7);
+      cherry(s, i);
       if (i % 3 === 0) {
         put("box", ink, s * 3, 1, 0, 5, 7, 9);
         put("box", 0xff1f71, s * 3, 4, 0, 7, 0.37, 10, 0, 0, 0, true);
@@ -611,7 +660,38 @@ export function world(scene, track, high) {
     root.add(merged);
     for (const part of parts) part.dispose();
   }
+  // Distant crowns and spectators only span a handful of pixels. Bake
+  // simpler alternatives in the same multi-draw, leaving the road furniture
+  // shared. Both eyes can choose independently without swapping GPU buffers.
+  const detail = [];
+  if (!lava) {
+    const distant = new Map([
+      [geometry.ball, new T.SphereGeometry(0.5, 5, 3)],
+      [geometry.pole, new T.CylinderGeometry(0.5, 0.5, 1, 4)],
+      [geometry.peak, new T.CylinderGeometry(0.3, 0.5, 1, 4)],
+      [night ? geometry.bloom : geometry.leaf, night ? geometry.ball : palmLeaf(true)],
+    ]);
+    for (const [id, group] of groups) {
+      if (typeof id !== "number" || id < 0) continue;
+      const near = { instances: [] }, far = { instances: [] };
+      const shared = [];
+      for (const part of group.instances) {
+        const g = distant.get(part.g);
+        if (g) {
+          near.instances.push(part);
+          far.instances.push({ ...part, g });
+        } else shared.push(part);
+      }
+      group.instances = shared;
+      if (near.instances.length) detail.push({ center: pose((id + 0.5) * sectionLength).p, near, far });
+    }
+    for (const { near, far } of detail) {
+      groups.set(near, near);
+      groups.set(far, far);
+    }
+  }
   const landscape = scenery(root, groups, sun, hemi, lava);
+  for (const { far } of detail) landscape.setVisibleAt(far.id, false);
   for (const f of flags) f.userData.section = groups.get(f).id;
 
   const cube = new T.BoxGeometry(1.55, 1.55, 1.55),
@@ -722,6 +802,15 @@ export function world(scene, track, high) {
   const puddles = troop(oil, new T.MeshPhongMaterial({ vertexColors: true, shininess: 120, specular: 0x9a86c8 }));
   return {
     root,
+    selectDetail(camera) {
+      for (const section of detail) {
+        const far = section.center.distanceToSquared(camera.position) > 80 * 80;
+        if (far === section.distant) continue;
+        section.distant = far;
+        landscape.setVisibleAt(section.near.id, !far);
+        landscape.setVisibleAt(section.far.id, far);
+      }
+    },
     animate(t, s, alpha = 1) {
       sky(t);
       clock.value = t;
