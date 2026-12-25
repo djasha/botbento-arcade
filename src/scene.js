@@ -36,9 +36,9 @@ export function resolutionScale(low) {
     if (dt < .0096) fast++;
     count++;
     if (elapsed < 1.25) return;
-    // A busy 120 Hz panel can deliver mostly double intervals. Remember the
-    // measured cadence through those windows instead of alternating targets.
-    if (fast > count / 4) highRefresh = true;
+    // A busy 120 Hz panel can deliver mostly double intervals even at launch.
+    // Recognize a recurring fast cadence without reacting to isolated jitter.
+    if (fast >= 8 && fast > count / 8) highRefresh = true;
     if (fast) slowWindows = 0;
     else if (++slowWindows >= 6) highRefresh = false;
     const avg = elapsed / count, budget = goal || (highRefresh ? 1 / 120 : 1 / 60);

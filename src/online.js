@@ -1,4 +1,5 @@
-import { levels, collection } from "./catalog.js";
+import { roomCode } from "./coop-code.js";
+import { levels, collection, playLink } from "./catalog.js";
 import { pack } from "./replay.js";
 
 const hosted = new Set(["https://djasha.github.io", "https://botbento.com", "https://app.botbento.com", "https://arcade.botbento.com"]);
@@ -63,6 +64,26 @@ export async function submitAutomaticScore({ online, storage, log, score, improv
   };
 }
 
+export async function findRoom(base, raw) {
+  const code = roomCode(raw);
+  if (!base || !code) throw new Error("Room codes are unavailable here.");
+  let res;
+  try {
+    res = await fetch(base + "/v1/code", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
+      signal: AbortSignal.timeout(8000), credentials: "omit", referrerPolicy: "no-referrer",
+    });
+  } catch { throw new Error("Can’t reach the arcade. Try again."); }
+  if (res.status === 429) throw new Error("Please try again in a minute.");
+  if (res.status === 404) throw new Error("Room not found. Check the code or ask for a new one.");
+  if (!res.ok) throw new Error("Rooms are unavailable right now.");
+  const { game, difficulty, token } = await res.json();
+  const title = collection.find(g => g.id === game && g.coop?.onlineLockstep);
+  if (!title || !levels.includes(difficulty) || typeof token !== "string" || !room.test(token))
+    throw new Error("Invalid room invite.");
+  return { game, difficulty, token, href: playLink(title, { difficulty }) + "#join=" + token };
+}
+
 export function connect(edition, storage, base, account = null) {
   const { game: { id }, difficulty } = edition;
   if (!base || !collection.some(g=>g.id===id) || !levels.includes(difficulty)) return null;
@@ -74,9 +95,11 @@ export function connect(edition, storage, base, account = null) {
   }, account);
   return {
     ...board,
-    socket(token) {
+    findRoom: code => findRoom(base, code),
+    socket(token, { createCode, joinOnly } = {}) {
       if (!room.test(token)) throw new Error("Invalid invite");
-      return new WebSocket(base.replace(/^https:/, "wss:") + "/v1/race/" + path + "/" + token);
+      const query = createCode ? "?code=create" : joinOnly ? "?join=1" : "";
+      return new WebSocket(base.replace(/^http/, "ws") + "/v1/race/" + path + "/" + token + query);
     },
   };
 }

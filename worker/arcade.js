@@ -7,6 +7,7 @@ import { PARTY_PATH, handleFpsParty } from "./fps-party.js";
 export { LiveRoom as FpsRoom, FpsProfile };
 export { FpsDirectory } from "./fps-directory.js";
 import { handleParty, ArcadeParty, partyPath } from "./party.js";
+import { codePath, codeRequest, issueCode, resolveCode } from "./coop-code.js";
 import { Match } from "./match.js";
 import { handleReports, isReportsPath, reportCall, reportTable, reportsPath } from "./reports.js";
 import { serveSite, siteOrigin } from "./site.js";
@@ -52,6 +53,19 @@ export default {
       return res.json();
     });
     if(url.pathname==="/v1/feed" || url.pathname==="/v1/friends")return social(request,env,url,origin);
+    if(url.pathname===codePath){
+      if(!trusted.has(origin))return error("Play from the arcade",403);
+      if(request.method==="OPTIONS")return cors(new Response(null,{status:204}),origin);
+      if(request.method!=="POST")return cors(error("Invalid action",405),origin);
+      try{
+        if(!(await env.WRITES.limit({key:request.headers.get("CF-Connecting-IP") || "unknown"})).success)
+          return cors(error("Try again in a minute",429),origin);
+        const invite=await resolveCode(env,(await body(request))?.code);
+        if(!invite)return cors(error("Unknown code",404),origin);
+        const {game,difficulty,token}=invite;
+        return cors(response({game,difficulty,token}),origin);
+      }catch{return cors(error("Rooms unavailable",503),origin)}
+    }
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const room=course.room;
@@ -69,6 +83,12 @@ export default {
       const target=course.kind==="race"
         ? new Request(new URL(`/v1/race/${course.game}/${course.difficulty}/${name.slice(name.lastIndexOf("/")+1)}`,url),request)
         : request;
+      if(course.kind==="race"){
+        target.headers.delete("X-Create-Code");
+        target.headers.delete("X-Join-Only");
+        if(url.search==="?code=create")target.headers.set("X-Create-Code",url.pathname.split("/").at(-1));
+        if(url.search==="?join=1")target.headers.set("X-Join-Only","1");
+      }
       const result=await object.fetch(target);
       return room?result:cors(result,origin);
     }catch{
@@ -132,12 +152,19 @@ export class Arena extends DurableObject {
   }
   async fetch(request){
     const url=new URL(request.url);
+    if(url.origin===inside && url.pathname===codePath)return codeRequest(this.ctx.storage,request);
     if(url.origin===inside && url.pathname===partyPath)return this.party.fetch(request);
     if(url.origin===inside)return this.internal(url,request);
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const {kind,game,difficulty}=course;
-    if(kind==="race")return this.match.join(game,difficulty);
+    if(kind==="race"){
+      const token=request.headers.get("X-Create-Code");
+      return this.match.join(game,difficulty,{
+        joinOnly:request.headers.has("X-Join-Only"),
+        issueCode:token ? expires=>issueCode(this.env,{game,difficulty,token,expires}) : null,
+      });
+    }
     if(kind==="watch")return this.match.watch(game,difficulty);
     this.board??=table(this.ctx.storage.sql);
     if(request.method==="GET")return response({rows:this.board.read()});
@@ -165,7 +192,8 @@ export class Arena extends DurableObject {
     this.match.roster();
   }
   webSocketError(socket){if(this.isParty(socket))return this.party.closed(socket);try{socket.close(1011,"Connection lost")}catch{}this.match.roster()}
-  alarm(){
+  async alarm(){
+    if(await this.ctx.storage.get("invite"))return this.ctx.storage.deleteAll();
     if(this.lobby || this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='party'").toArray().length)
       return this.party.sweep();
     this.match.expire()

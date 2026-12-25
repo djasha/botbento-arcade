@@ -88,9 +88,9 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,onPads
     lone = seat;
     if (padCount() < 2) padsChanged();
   }
-  function padsChanged() {
+  function padsChanged(event) {
     for (const s of seats) { s.fresh = true; s.down = 0; }
-    onPads?.();
+    onPads?.(event);
   }
   function padIndex(player) {
     return !split2p || padCount() > 1 ? player : player === lone ? 0 : -1;
@@ -215,8 +215,8 @@ export function controls({pad,playing,begin,pause,overlay,signal,onDevice,onPads
     if(!playing()&&e.now-played>SETTLE&&e.take(PAD.A))begin();
   },{signal});
   window.addEventListener("gamepadconnected",padsChanged,{signal});
-  window.addEventListener("gamepaddisconnected",()=>{
-    padsChanged();
+  window.addEventListener("gamepaddisconnected",event=>{
+    padsChanged(event);
     if(device!=="gamepad"||split2p&&padCount())return;
     setDevice("keyboard");
     if(playing())pause();

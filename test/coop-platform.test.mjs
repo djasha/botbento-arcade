@@ -6,13 +6,16 @@ import { checkReplay } from "../src/verify-run.js";
 import { collection } from "../src/catalog.js";
 import { coopConfig, coopOptions } from "../src/coop.js";
 import { picker } from "../src/coop-picker.js";
-import { createCoopLockstep, createPvpSpectator, encodeInput, decodeInput, validPvpRuns } from "../src/coop-net.js";
+import { syncLabel, createCoopLockstep, createPvpSpectator, encodeInput, decodeInput, validPvpRuns } from "../src/coop-net.js";
 import { createDuelLockstep } from "../src/games/ironveil/pvp.js";
 import { createSplitScreen } from "../src/split-screen.js";
 import { controls } from "../src/controls.js";
-import { padTriggers, rumblePad } from "../src/gamepad.js";
+import { padTriggers, rumblePad, padNotice } from "../src/gamepad.js";
 import { parse } from "../src/watch-playback.js";
 import { Match } from "../worker/match.js";
+import { makeRoomCode, roomCode, bindJoinForm } from "../src/coop-code.js";
+import { codeRequest, issueCode, resolveCode } from "../worker/coop-code.js";
+import { connect, findRoom } from "../src/online.js";
 
 const dt = 1 / 60;
 const fixture = {
@@ -513,6 +516,13 @@ test("120 Hz cadence survives missed frames without alternating resolution targe
   const source = await readFile(new URL("../src/scene.js", import.meta.url), "utf8");
   const plain = source.replace(/^import .* from .*;$/gm, "").replace(/import\.meta\.glob\([^)]*\)/, "{}");
   const { resolutionScale } = await import("data:text/javascript," + encodeURIComponent(plain));
+  const busy = resolutionScale(false), normal = resolutionScale(false);
+  let busyScale = 1;
+  for (let i = 0; i < 250; i++) {
+    busyScale = busy(i % 6 ? 1 / 60 : 1 / 120) ?? busyScale;
+    assert.equal(normal(i % 30 ? 1 / 60 : 1 / 120), undefined);
+  }
+  assert.ok(busyScale < 1, "detect a busy 120 Hz display even without a fast warmup");
   const sample = resolutionScale(false);
   function run(n, cadence) {
     const changes = [];
@@ -541,4 +551,189 @@ test("Mosslight always pairs Pip with Lumi, including a late join and a seat swa
   send(sockets[1], { type: "pick", character: "lumi" });
   send(sockets[0], { type: "start" });
   assert.deepEqual(sockets[1].out.at(-1).picks, ["pip", "lumi"]);
+});
+
+test("short codes are unambiguous and only resolve a live reservation without replacing a collision", async () => {
+  for (let i = 0; i < 100; i++) {
+    const code = makeRoomCode();
+    assert.match(code, /^[A-HJKMNP-Z2-9]{6}$/);
+    assert.equal(roomCode(code.toLowerCase()), code);
+  }
+  for (const bad of ["ABC", "ABCDEFF", "ABC123", "IJK234", "ab0-234", "abL234", "abcO23", "ab#234", null, ["ABC234"]])
+    assert.equal(roomCode(bad), null);
+  assert.equal(roomCode(" abc-234 "), "ABC234");
+  assert.equal(roomCode("abc 234"), "ABC234");
+  const db = new Map();
+  let alarm;
+  const storage = { get: k => db.get(k), put: (k,v) => db.set(k,v), setAlarm: time => { alarm = time; } };
+  const env = { ARCADE: { idFromName: name => name, get: name => {
+    assert.match(name, /^code:[A-HJKMNP-Z2-9]{6}$/);
+    return { fetch: (url, init) => codeRequest(storage, new Request(url, init)) };
+  } } };
+  const invite = { token: "f".repeat(32), game: "pawsfury", difficulty: "expert", expires: Date.now() + 60000 };
+  assert.equal(await resolveCode(env, "ABC234"), null);
+  const code = await issueCode(env, invite);
+  assert.equal(alarm, invite.expires);
+  assert.equal(await issueCode(env, { ...invite, token: "e".repeat(32) }), undefined);
+  assert.deepEqual(await resolveCode(env, code.toLowerCase()), invite);
+  db.get("invite").expires = Date.now() - 1;
+  assert.equal(await resolveCode(env, code), null);
+});
+
+test("joining by code normalizes the form, keeps the host course, and cannot create an empty room", async t => {
+  const base = "https://arcade.botbento.com", token = "a".repeat(32);
+  const game = collection.find(g => g.id === "pawsfury"), difficulty = "expert";
+  const online = connect({game,difficulty}, null, base);
+  let calls = 0, joined;
+  replace(t, "fetch", async (url, opts) => {
+    calls++;
+    assert.equal(url, base + "/v1/code");
+    assert.deepEqual(JSON.parse(opts.body), {code:"ABC234"});
+    return Response.json({game:game.id, difficulty, token});
+  });
+  const input = { value: "BAD", focus() {} }, button = {}, small = {};
+  const form = { isConnected:true, querySelector: key => ({input,button,small})[key] };
+  bindJoinForm(form, online.findRoom, value => { joined = value; });
+  const submit = () => form.onsubmit({preventDefault() {}});
+  await submit();
+  assert.equal(calls, 0);
+  assert.match(small.textContent, /six/);
+  input.value = "abc-234";
+  await Promise.all([submit(), submit()]);
+  assert.equal(calls, 1);
+  assert.equal(joined.href, "./?game=pawsfury&level=expert#join=" + token);
+  replace(t, "WebSocket", class { constructor(url) { this.url = url; } });
+  const path = "wss://arcade.botbento.com/v1/race/pawsfury/expert/" + token;
+  assert.equal(online.socket(token).url, path);
+  assert.equal(online.socket(token, {createCode:true}).url, path + "?code=create");
+  assert.equal(online.socket(joined.token, {joinOnly:true}).url, path + "?join=1");
+  replace(t, "fetch", async () => new Response(null, {status:404}));
+  await assert.rejects(findRoom(base, "ABC234"), /not found/);
+  const { match, sockets } = room(t);
+  const join = () => match.join(game.id,difficulty,{joinOnly:true});
+  assert.equal((await join()).status, 404);
+  await match.join(game.id,difficulty,{issueCode: async () => "ABC234"});
+  assert.equal(sockets[0].out[0].code, "ABC234");
+  assert.equal((await join()).status, 101);
+  assert.equal(sockets[1].out[0].code, undefined);
+  assert.equal((await join()).status, 409);
+});
+
+test("room RTT is a private, rate-limited echo and the pill reports stalls", async t => {
+  assert.equal(syncLabel(23.7,false), "Synced · 24 ms");
+  assert.equal(syncLabel(null,false), "Synced");
+  assert.equal(syncLabel(8,true), "Waiting for partner…");
+  const {match,sockets,send} = room(t);
+  for (let i=0;i<2;i++) await match.join("ironveil","standard");
+  const [one,two] = sockets;
+  send(one,{type:"start"});
+  one.out.length = two.out.length = 0;
+  for (const at of [-1, "42", 4.5, 42, 43]) send(one,{type:"ping",at});
+  assert.deepEqual(one.out,[{type:"pong",at:42}]);
+  assert.deepEqual(two.out,[]);
+});
+
+for (const game of collection.filter(g => g.coop?.onlineLockstep)) {
+  test(game.id + " keeps two ordered input histories and a viewer in the same room across rematches", async t => {
+    const { match, sockets, send } = room(t);
+    const coop = coopConfig(game);
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    for (let i=0;i<2;i++) await match.join(game.id,"standard");
+    await match.watch(game.id,"standard");
+    const [one,two,viewer] = sockets;
+    send(one,{type:"start"});
+    const first = one.out.at(-1);
+    for (let round=0;round<2;round++) {
+      const begin = one.out.at(-1);
+      assert.deepEqual(begin,two.out.at(-1));
+      assert.deepEqual(begin,viewer.out.at(-1));
+      assert.deepEqual(begin.picks,first.picks);
+      assert.equal(begin.subMode,first.subMode);
+      assert.equal(begin.stage,coop.stages[round].id);
+      const peers = [one,two].map((s,localSlot) => createCoopLockstep({localSlot,send: m => send(s,m)}));
+      const histories = [[],[],[]];
+      const pack = (a,b) => encodeInput(a) | encodeInput(b) << 8;
+      const playback = createPvpSpectator({update(dt,a,b){histories[2].push(pack(a,b));}});
+      for (const s of [one, two]) {
+        assert.equal(s.state.finished, false);
+        assert.equal(s.state.score, null);
+        assert.equal(s.state.progress, 0);
+        assert.equal(s.state.pvpTick, 0);
+      }
+      now = begin.start + 1500;
+      for (const s of sockets) s.out.length = 0;
+      for (let i=0;i<60;i++) {
+        peers[0].pushLocal({x:round?-1:1, pressed:i%7===0});
+        peers[1].pushLocal({y:i%3?1:-1});
+        for (const [slot,s] of sockets.entries()) {
+          for (const msg of s.out.splice(0)) {
+            assert.equal(msg.type,"pvp");
+            if (slot===2) playback.push(msg.number-1,msg.tick,msg.frames);
+            else peers[slot].receiveRemote(msg.tick,msg.frames);
+          }
+        }
+        for (const peer of peers) {
+          const pair = peer.takeTick();
+          assert.ok(pair && !pair.aiFallback);
+          histories[peer.localSlot].push(pack(pair.p1,pair.p2));
+        }
+        playback.advance(dt);
+      }
+      for (let i=0; i<60 && playback.tick<60; i++) playback.advance(dt,true);
+      assert.deepEqual(histories[0], histories[1]);
+      assert.deepEqual(histories[0], histories[2]);
+      assert.equal(histories[0][3]&3,round?1:2);
+      const finish = { type:"pvpFinish", score:42, winner:coop.subMode==="versus"?1:undefined };
+      const request = { type:"rematch", start:one.state.start, stage:coop.stages[1].id };
+      send(one,{type:"tick",score:42,progress:999});
+      send(one,finish);
+      send(one,request);
+      assert.equal(one.state.finished,true);
+      send(two,finish);
+      send(two,request);
+      send(viewer,request);
+      send(one,{...request,stage:"forged"});
+      send(one,{...request,start:0});
+      assert.equal(one.state.finished,true);
+      send(one,round ? {type:"rematch",start:request.start} : request);
+      assert.equal(one.out.at(-1).rematch,true);
+      assert.equal(one.out.at(-1).stage,coop.stages[1].id);
+      assert.equal(one.state.finished,false);
+      assert.equal(one.state.pvpCount,0);
+      assert.equal(two.state.sync,false);
+      send(one,finish); // A duplicate finish during countdown must not end the new round.
+      assert.equal(one.state.finished,false);
+      send(one,request);
+      assert.equal(one.out.filter(m=>m.type==="start").length,1);
+    }
+  });
+}
+
+test("physical controller events report compact seat numbers and tap only the newly connected motor", t => {
+  const pads = [null, null, null, null], notices = [], taps = [];
+  const win = new EventTarget(), ctl = new AbortController();
+  t.after(()=>ctl.abort());
+  win.navigator = {getGamepads:()=>pads};
+  replace(t,"window",win);
+  replace(t,"navigator",win.navigator);
+  replace(t,"performance",{ now:()=>1000000 });
+  controls({pad:new EventTarget(),signal:ctl.signal,playing:()=>false,overlay:()=>false,
+    onPads:e=>padNotice(e,text=>notices.push(text))});
+  const attach = (index,id) => {
+    const gamepad = pads[index] = {index,id,axes:[0,0],buttons:[{},{},{},{}],
+      vibrationActuator:{playEffect:(type,params)=>taps.push({index,type,...params})}};
+    win.dispatchEvent(Object.assign(new Event("gamepadconnected"),{gamepad}));
+    return () => {
+      pads[index] = null;
+      gamepad.connected = false;
+      win.dispatchEvent(Object.assign(new Event("gamepaddisconnected"),{gamepad}));
+    };
+  };
+  const unplug = attach(1,"Xbox");
+  attach(2,"DualSense");
+  attach(3,"Nintendo Switch");
+  unplug();
+  assert.deepEqual(notices,["P1 Xbox controller connected","P2 PlayStation controller connected","P1 Xbox controller disconnected"]);
+  assert.deepEqual(taps,[1,2].map(index=>({index,type:"dual-rumble",startDelay:0,duration:90,strongMagnitude:.15,weakMagnitude:.35})));
 });
