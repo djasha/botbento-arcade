@@ -30,7 +30,49 @@ export function openParty(firstGame, code, lantern) {
     render();
     transient=setTimeout(()=>{note="";render()},4000);
   }
-  let previousBar="", failedRound;
+  let previousBar="", previousPanel="", previousDock="", failedRound;
+  function filterGames() {
+    const input=card.querySelector(".pt-picker input");
+    const query=input.value.trim().toLowerCase().replace(/\s+/g,"");
+    let matches=0;
+    for(const item of card.querySelectorAll('[data-do="select"]')){
+      const game=getGame(item.dataset.id);
+      item.hidden=!!query && !(game.title+" "+game.genre+" "+game.id).toLowerCase().replace(/\s+/g,"").includes(query);
+      if(!item.hidden)matches++;
+    }
+    card.querySelector(".pt-picker output").textContent=matches+(matches===1?" game":" games");
+    card.querySelector(".pt-empty").hidden=matches!==0;
+  }
+  card.addEventListener("input",event=>{
+    if(!event.target.matches(".pt-picker input"))return;
+    filterGames();
+    root.scrollTop=0;
+  },{signal});
+
+  function renderPanel(html) {
+    if(html===previousPanel)return;
+    previousPanel=html;
+    const active=document.activeElement;
+    const focus=card.contains(active)?active.dataset.do:"";
+    const picking=!status && screen==="games" && p.host===p.you;
+    const wasPicking=!!card.querySelector(".pt-picker");
+    if(picking && wasPicking){
+      // A player joining can change which games fit. Keep the search field,
+      // selection and IME composition intact while replacing the options.
+      const next=document.createElement("template");
+      next.innerHTML=html;
+      card.querySelector(".pt-results").replaceWith(next.content.querySelector(".pt-results"));
+    } else card.innerHTML=html;
+    if(picking)filterGames();
+    let target;
+    if(picking!==wasPicking){
+      root.scrollTop=0;
+      target=card.querySelector(picking?'.pt-list button:not(:disabled)':'[data-do="pick"]');
+    }else if(focus==="select"){
+      target=card.querySelector('[data-id="'+active.dataset.id+'"]:not(:disabled)')||card.querySelector(".pt-picker input");
+    }else if(focus)target=card.querySelector('[data-do="'+focus+'"]');
+    if(target && target!==active)target.focus({preventScroll:true});
+  }
   function render() {
     const playing = !status && current?.running;
     root.hidden=Boolean(playing && !screen);
@@ -45,19 +87,18 @@ export function openParty(firstGame, code, lantern) {
     dock.hidden=inline || !playing || !root.hidden;
     document.body.classList.toggle("pt-playing",!!playing && !inline);
     if (playing && !inline) {
-      dock.innerHTML='<button data-do="menu">'+icon("users",17)+'Party · '+p.seats.filter(s=>s.online).length+
+      const actions='<button data-do="menu">'+icon("users",17)+'Party · '+p.seats.filter(s=>s.online).length+
         '</button><b>'+getGame(p.game).title+'</b><button data-do="'+(p.host===p.you?"pick":"invite")+'">'+
         (p.host===p.you ? icon("grid",16)+"Switch game" : icon("share",16)+"Invite")+'</button>';
+      if(previousDock!==actions){dock.innerHTML=actions;previousDock=actions}
     }
     if(root.hidden)return;
     // Roster and visibility updates must not replace an active input or IME.
     if(!status && screen==="name" && card.querySelector("form"))return;
-    const focus=card.contains(document.activeElement)?document.activeElement.dataset.do:"";
     const hint=failedRound!==undefined && !current
       ? "The game couldn’t connect. Your seat is saved. Try again in a minute." : "";
     const view=status?entryView(getGame(p?.game || firstGame),status,embedded):panelView(p,screen,embedded,note||hint,!embedded && !!navigator.share);
-    card.innerHTML=playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view;
-    if(focus)card.querySelector('[data-do="'+focus+'"]')?.focus({preventScroll:true});
+    renderPanel(playing && screen==="menu"?'<button data-do="resume" class="pt-resume">'+icon("back")+'Back to game</button>'+view:view);
   }
   function unload() {
     if(!current)return;
@@ -209,7 +250,10 @@ export function openParty(firstGame, code, lantern) {
     if(action==="save")return;
     if(action==="resume")screen="";
     if(action==="close")screen=current?.running?"menu":"";
-    if(action==="select"){connection.send("select",{game:button.dataset.id});screen="";}
+    if(action==="select"){
+      if(!connection.send("select",{game:button.dataset.id}))return;
+      screen="";
+    }
     if(action==="ready")connection.send("ready",{ready:!p.seats.find(s=>s.n===p.you).ready});
     if(action==="launch"||action==="back")connection.send(action);
     render();
@@ -227,8 +271,8 @@ export function openParty(firstGame, code, lantern) {
     render();
   });
   createPadMenu({root,signal,enabled:()=>!root.hidden,
-    first:()=>card.querySelector(".pt-main:not(:disabled)")||card.querySelector("button"),
-    onBack(){if(screen) {screen="";render();}}});
+    first:()=>card.querySelector(".pt-list button:not([hidden]):not(:disabled),.pt-main:not(:disabled)")||card.querySelector("button"),
+    onBack(){if(screen){screen=screen!=="menu" && current?.running?"menu":"";render();}}});
   root.addEventListener("click",click);
   dock.addEventListener("click",click);
   window.addEventListener("keydown",e=>{
@@ -236,6 +280,13 @@ export function openParty(firstGame, code, lantern) {
     e.stopImmediatePropagation();
     if(e.key==="Escape"){
       e.preventDefault();
+      const search=card.querySelector(".pt-picker input");
+      if(search?.value){
+        search.value="";
+        filterGames();
+        root.scrollTop=0;
+        return;
+      }
       screen=screen==="menu"?"":current?.running?"menu":"";
       render();
     }

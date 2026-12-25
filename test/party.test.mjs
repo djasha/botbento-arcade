@@ -6,6 +6,21 @@ import { coopConfig } from "../src/coop.js";
 import { panelView } from "../src/party-view.js";
 
 const games = new Set(titles.map(g => g.id));
+
+test("party switcher keeps the current title first and distinguishes party capacity from game limits", () => {
+  const p=create(), a=takeSeat(p,"holder"), b=takeSeat(p,"friend");
+  send(p,a,"select",{game:"bentokitchen"});
+  const picker=panelView(snapshot(p,a),"games",true);
+  assert.match(picker,/type="search".*aria-controls="pt-games"/);
+  assert.equal(picker.match(/data-do="select"/g).length,games.size);
+  assert.match(picker.match(/<button data-do="select"[^>]+>/)[0],/data-id="bentokitchen" aria-pressed="true"/);
+  assert.match(picker,/Cooking<em>2 players only/);
+  const view=()=>panelView(snapshot(p,a),"",true);
+  assert.match(view(),/Party size <small>2 \/ 4/);
+  assert.match(view(),/1 of 2 ready/);
+  send(p,b,"ready",{ready:true});
+  assert.match(view(),/Play together/);
+});
 const create = () => ({host:0, seats:[], round:0, game:"blockzero", phase:"lobby"});
 const send = (p, n, action, extra) => apply(p, n, {round:p.round, action, ...extra}, games, 1000);
 

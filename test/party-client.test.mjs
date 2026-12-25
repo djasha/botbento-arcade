@@ -35,6 +35,19 @@ function lobby(t) {
   }, emit:e=>win.dispatchEvent(new Event(e)), tick:ms=>t.mock.timers.tick(ms) };
 }
 
+test("tapping the game already selected by the server never restarts the round", t => {
+  const {sockets:[socket],connection}=lobby(t);
+  function current(game,round) {
+    socket.message(JSON.stringify({type:"party",game,round,you:2,seats:[{n:2}]}));
+    assert.equal(connection.send("select",{game}),true);
+  }
+  current("blockzero",7);
+  assert.deepEqual(socket.sent,[]);
+  assert.equal(connection.send("select",{game:"lantern"}),true);
+  current("lantern",8);
+  assert.deepEqual(socket.sent.map(s=>JSON.parse(s)),[{action:"select",round:7,game:"lantern"}]);
+});
+
 test("resume checks a silent line once, restores the same seat and ignores the old socket", t => {
   const {sockets,states,hide,emit,tick,welcome,connection} = lobby(t);
   const old = sockets[0];

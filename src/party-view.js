@@ -50,31 +50,44 @@ export function entryView(g,status,embedded) {
     ["expired","left","elsewhere"].includes(status)?btn("new","Start a new party","users","pt-main"):"")+"</footer>";
 }
 
+function gamePicker(current,large) {
+  const options=[current,...titles.filter(g=>g!==current)];
+  const items=options.map(g=>{
+    const selected=g===current, pair=isPairGame(g.id);
+    return '<button data-do="select" data-id="'+g.id+'" aria-pressed="'+selected+'"'+(large&&pair?" disabled":"")+
+      '><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async">'+
+      '<span>'+esc(g.title)+'<small>'+esc(g.genre)+(pair?'<em>2 players only</em>':"")+'</small></span>'+icon(selected?"check":"next",16)+'</button>';
+  }).join("");
+  return '<div class="pt-picker">'+subheading("Choose a game","Back to party","Party")+
+    '<label>'+icon("search",18)+'<input type="search" placeholder="Find a game or genre" aria-label="Find a game or genre" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-controls="pt-games"><output aria-live="polite"></output></label></div>'+
+    '<div class="pt-results"><p class="pt-hint">'+(large?"Two-player games need a smaller party.":"Everyone switches together.")+'</p>'+
+    '<div id="pt-games" class="pt-list">'+items+'</div><p class="pt-empty" hidden>No games found. Try another name or genre.</p></div>';
+}
+
 export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
   const here=p.seats.filter(s=>s.online);
   const tooMany=game=>here.length>2 && isPairGame(game);
   const choose=p.phase==="lobby" && tooMany(p.game);
-  if(screen==="games" && host) return '<div>'+subheading("Choose a game","Back to party","Party")+
-    '<p class="pt-hint">'+(here.length>2?"Two-player games need a smaller party.":"Everyone switches together.")+'</p></div><div class="pt-list">'+
-    titles.map(g=>'<button data-do="select" data-id="'+g.id+'" aria-pressed="'+(g===current)+'"'+(tooMany(g.id)?" disabled":"")+'><img alt="" src="'+image(g)+'" width="64" height="44" decoding="async"><span>'+esc(g.title)+'<small>'+esc(typeOf(g))+'</small></span>'+icon(g===current?"check":"next",16)+'</button>').join("")+'</div>';
+  if(screen==="games" && host) return gamePicker(current,here.length>2);
   if (screen==="name") return subheading("Party name","Cancel")+
     '<form><label>Shown only to people in this party<input name="name" maxlength="18" required autocomplete="nickname" dir="auto" placeholder="Your nickname" value="'+esc(p.seats.find(s=>s.n===p.you)?.name)+'"></label><p role="status"></p>'+btn("save","Save name","check","pt-main")+'</form>';
   const me=p.seats.find(s=>s.n===p.you);
   const team=here.filter(s=>s.inRound), count=team.length;
   const playing=p.phase==="playing", loading=p.phase==="loading";
-  const alone=here.length===1, full=p.seats.length===4, ready=here.every(s=>s.ready||s.n===p.host);
+  const alone=here.length===1, full=p.seats.length===4, ready=here.filter(s=>s.ready||s.n===p.host).length;
   const action = loading && me.inRound ? btn("back","Cancel loading","close") :
     playing && me.inRound ? btn("back",host?"Regroup":"Return to party","back") :
     p.phase!=="lobby" ? btn("wait","Waiting for next round","history","",true) :
     choose ? "" :
-    host && !alone ? btn("launch",ready?"Play together":"Waiting","play","pt-main",!ready) :
+    host && !alone ? (ready===here.length ? btn("launch","Play together","play","pt-main") :
+      btn("launch",ready+" of "+here.length+" ready","users","pt-wait",true)) :
     !host ? btn("ready",me.ready?"Ready · Undo":"I’m ready","check",me.ready?"":"pt-main") : "";
   const invite=btn("invite",embedded?"Invite friends":"Invite","users",alone?"pt-main":"",full);
   const leave=btn("leave","Leave","external","pt-leave");
   return (embedded?"":heading("Party",leave))+
     '<div class="pt-cols">'+hero(current,host&&!loading)+
-    '<div class="pt-people"><div class="pt-caption"><h3>Players <small>'+here.length+' / 4</small></h3>'+
+    '<div class="pt-people"><div class="pt-caption"><h3>Party size <small>'+here.length+' / 4</small></h3>'+
     '<div class="pt-tools">'+(canShare&&!full?btn("share","Share party link","share","round"):"")+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
     '<p role="status" class="pt-hint">'+esc(notice || (loading?team.filter(s=>s.loaded).length+" of "+count+" loaded":
       choose?(host?"2 players only. Switch games to play with everyone.":"2 players only. The host can switch games."):

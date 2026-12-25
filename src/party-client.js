@@ -11,7 +11,7 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
   try { if (!embedded && code) proof = sessionStorage.getItem(storageKey(code)); } catch {}
   if (!key.test(proof)) proof = id();
   let socket, retry, timeout, heartbeat, probe, attempts = 0, ended = false, lastSeen = 0;
-  let round, confirmed = false;
+  let round, selected, confirmed = false;
   function cancelProbe() {
     clearTimeout(probe);
     probe = undefined;
@@ -90,6 +90,7 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
         heartbeat = setInterval(() => ping(ws),25000);
       }
       round = m.round;
+      selected = m.game;
       change(m);
     };
   }
@@ -110,6 +111,8 @@ export function connectParty({base, game, code, change, state, welcomed, signal,
     reconnect() { attempts = 0; open(); },
     send(action, data) {
       if (!confirmed || socket?.readyState !== 1) return false;
+      // Re-selecting the current game must not reset everyone’s ready state or match.
+      if (action === "select" && selected && data?.game === selected) return true;
       try {
         socket.send(JSON.stringify({action,round,...data}));
         return true;
