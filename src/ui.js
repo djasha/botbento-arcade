@@ -40,10 +40,40 @@ export async function share(path,title,text){
   }
   await copy(url,"Link copied");
 }
+// The WebView may have no physical keyboard. Keep Join and the ordinary
+// form validation in charge, including after typing the last character.
+function roomKeys(form) {
+  const field=form.querySelector("input"), join=form.querySelector("button");
+  const keys=document.createElement("div");
+  keys.className="room-keys";
+  keys.setAttribute("role","group");
+  keys.setAttribute("aria-label","Room code keyboard");
+  for(const key of "ABCDEFGHJKMNPQRSTUVWXYZ23456789⌫"){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=key;
+    if(key==="⌫")button.setAttribute("aria-label","Delete last character");
+    button.onclick=()=>{
+      if(field.readOnly)return;
+      const code=field.value.replace(/[ -]/g,"").toUpperCase();
+      field.value=key==="⌫"?code.slice(0,-1):(code+key).slice(0,6);
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      if(field.value.length===6)join.focus();
+    };
+    keys.append(button);
+  }
+  field.addEventListener("click",()=>{
+    if(document.documentElement.dataset.inputMode==="gamepad")keys.firstElementChild.focus();
+  });
+  form.append(keys);
+}
+
 let dispose;
 export function modal(title,body,eyebrow="BotBento Arcade",onClose) {
   dispose?.();
   sheet.innerHTML='<div class="sheetinner"><div class="sheethead"><div><div class="kicker">'+eyebrow+'</div><h2 id="sheet-title">'+title+'</h2></div>'+iconBtn("close","Close","close")+'</div>'+body+'</div>';
+  const form=sheet.querySelector(".join-code");
+  if(form && document.body.classList.contains("game"))roomKeys(form);
   const notice=document.createElement("div");
   notice.id="dialog-toast";
   notice.setAttribute("role","status");
