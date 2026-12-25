@@ -29,10 +29,11 @@ Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow 
 - `sim.js` holds every rule at a fixed 60 ticks per second, using only `+ − × ÷ √`, so two devices never drift. `digest()` sums up its state.
 - `chapters.js` is the level data: ground, devices, lanterns, story and hints. `companion.js` plans routes for the companion and for `botPolicy`.
 - `motion.js` samples the previous and current ticks at display time. The interpolated pose never feeds back into simulation.
-- `batches.js` combines static geometry and rigid character parts, instances repeated props and selects draw ranges per eye.
+- `foliage.js` grows crowns, bushes, ivy and grass, and bakes a chapter's plants into one draw. Crowns more than 19 m away switch to a lighter shape.
+- `batches.js` folds all stone into one multi-draw, all lamps into another, running water into one mesh, and both sprites with their cloth into one skinned mesh. Each multi-draw picks its pieces for each eye and for the sun.
 - `world.js`, `masonry.js`, `movers.js` and `effects.js` build the scene; `shaders.js` holds its materials; `view.js` owns cameras, split, bloom and grade.
 - `actors.js` animates the sprites. `sprites.js` holds their rig, and `createAsset(accent)`, which needs no DOM or renderer. `rig-data.js` is baked by Blender.
-- `hud.js` and `audio.js` hold the words and the synthesized sound. Both do nothing without a browser.
+- `hud.js` and `audio.js` hold the words and the synthesized sound. Both do nothing without a browser. The words touch the page only when something changes.
 - `assets.js` loads `public/mosslight/` and keeps simple stand-ins, so the game still runs when those files are missing.
 
 ## Rebuild the art
@@ -44,11 +45,14 @@ Only Pip's glow warms sun crystals, braziers and the sun lamp. Only Lumi's glow 
 ```sh
 node --test src/games/mosslight/mosslight.test.mjs
 node scripts/mosslight/mosslight-chrome.mjs <output folder>
+node scripts/mosslight/pace-chrome.mjs [row name]
 ```
 
-The second command needs Playwright. It checks inputs, all chapters, split and merged views, both online slots and missing art. It saves screenshots and fails on unexpected console errors, WebGL errors or a missed rendering budget. On browsers with `WEBGL_multi_draw`, the targets are under 45 calls and 200,000 triangles for a single view, and under 80 calls and 350,000 triangles for two views. Three.js falls back to individual draws on browsers without that extension.
+The other two commands need Playwright. The second checks inputs, all chapters, split and merged views, both online slots and missing art. It saves screenshots and fails on unexpected console errors, WebGL errors, page writes in a steady view or a missed rendering budget. On browsers with `WEBGL_multi_draw`, the targets are under 30 calls and 200,000 triangles for a single view, and under 45 calls and 350,000 triangles for two views. Three.js counts a multi-draw as one call and falls back to individual draws on browsers without that extension.
 
 SwiftShader is the default. On Linux with Vulkan, use `MOSS_GPU=1 FRAMES=30` to time the detected GPU. Timings include the browser round trip to a GPU fence after each draw and exclude screenshot capture and vsync. They measure serialized frame latency. Add `BATCH=60` to measure mean throughput with a single GPU fence after 60 more frames. To sample bot routes every ten ticks through the three chapter endings, run the same command with `SHOTS=ready SWEEP=10`.
+
+The third command times live, adaptive frames in a 1280 × 674 canvas on the GPU, for every chapter in one view and in split view. It prints the smallest buffer, draw calls, and GPU, frame and script times. A GPU that lowers its clock under light load can swing these numbers two or three times over, so compare versions in turns.
 
 ## Add it to the arcade
 

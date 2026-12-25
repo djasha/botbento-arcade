@@ -43,7 +43,7 @@ const shots = [
 ];
 function checkBudget(frame) {
   const split = frame.split > .001;
-  assert.ok(frame.calls < (split ? 80 : 45) && frame.triangles < (split ? 350000 : 200000),
+  assert.ok(frame.calls < (split ? 45 : 30) && frame.triangles < (split ? 350000 : 200000),
     "Render budget exceeded " + JSON.stringify(frame));
 }
 let bad = 0;
@@ -107,6 +107,18 @@ try {
         assert.deepEqual(pointer, [true, "0", false]);
       }
       await page.screenshot({ path: join(out, name + ".png") });
+      if (steps !== "ready") {
+        // Once the story line has settled, a still frame must leave the page alone.
+        const writes = await page.evaluate(() => {
+          const quiet = () => qa.game.render(1 / 60, "play", 0), root = document.querySelector("[data-mosslight]");
+          for (let i = 0; i < 900; i++) quiet();
+          const seen = new MutationObserver(() => {}), all = { subtree: true, childList: true, attributes: true, characterData: true };
+          seen.observe(root.shadowRoot, all); seen.observe(root, all);
+          for (let i = 0; i < 120; i++) quiet();
+          return seen.takeRecords().length;
+        });
+        assert.equal(writes, 0, "page writes in a steady view");
+      }
       const { samples, ...timing } = await page.evaluate(([n, batch]) => qa.measure(n, batch), [Number(process.env.FRAMES ?? 6), Number(process.env.BATCH ?? 0)]);
       errors.push(...await page.evaluate("qa.errors"));
       assert.deepEqual(errors, []); check?.(r);

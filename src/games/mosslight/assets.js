@@ -90,11 +90,32 @@ const shape = {
   ball: (r, x = 0, y = 0, z = 0) => new THREE.IcosahedronGeometry(r, 2).translate(x, y, z),
   gem: (r, y) => new THREE.OctahedronGeometry(r).scale(.6, 1, .6).translate(0, y, 0),
   ring: (r, t, y = 0, flat = true) => { const g = new THREE.TorusGeometry(r, t, 6, 28); if (flat) g.rotateX(Math.PI / 2); return g.translate(0, y, 0); },
-  arch: (r, t, y) => new THREE.TorusGeometry(r, t, 6, 18, Math.PI).translate(0, y, 0),
+  // Cut stones in a half ring, the middle one proud of the rest.
+  arch: (r0, r1, depth, y, n = 11) => Array.from({ length: n }, (_, i) => {
+    const key = i === n >> 1, a = (i + .04) / n * Math.PI, b = (i + .96) / n * Math.PI, out = r1 * (key ? 1.08 : 1), d = depth * (key ? 1.08 : 1), s = new THREE.Shape();
+    s.absarc(0, 0, r0 + .03 * r0, a, b, false); s.absarc(0, 0, out - .03 * r0, b, a, true);
+    return new THREE.ExtrudeGeometry(s, { depth: d - .08 * r0, steps: 1, curveSegments: 2, bevelSegments: 1, bevelSize: .03 * r0, bevelThickness: .04 * r0 }).translate(0, y, -d / 2 + .04 * r0);
+  }),
 };
+/** Curved, tapering blades around one root. `out` is how far they lean. */
+function blades(n, h, w, out, seed) {
+  const pos = [], nor = [], index = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i + (seed * i % 1) * .6) / n * Math.PI * 2, k = .7 + (seed * (i + 1) * 1.7 % 1) * .45, s = Math.sin(a), c = Math.cos(a), at = pos.length / 3;
+    for (const [t, q] of [[0, .6], [.45, 1], [.8, .6], [1, 0]]) for (const e of q ? [-1, 1] : [0]) {
+      const d = out * k * t * t + .04, y = h * k * (t - out * .35 * t * t * t);
+      pos.push(s * d + c * e * w * q, y, c * d - s * e * w * q); nor.push(s * .35, .9, c * .35);
+    }
+    index.push(at, at + 1, at + 2, at + 2, at + 1, at + 3, at + 2, at + 3, at + 4, at + 4, at + 3, at + 5, at + 4, at + 5, at + 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(index);
+  return g;
+}
 const { box, can, ball, gem, ring, arch } = shape;
 const STAND_INS = () => ({
-  archway: ["stone", box(1.1, 4, 1.1, -2.95), box(1.1, 4, 1.1, 2.95), arch(2.9, .55, 3.8)], vault: ["stone", arch(1.18, .18, 0)],
+  archway: ["stone", ...[-1, 1].flatMap(k => [box(1.5, .55, 1.44, k * 2.9), ...[0, 1, 2, 3].map(i => box(1.1, .68, 1.1, k * 2.9 + (i % 2 ? .03 : -.03), .9 + i * .7)), box(1.42, .3, 1.36, k * 2.9, 3.52)]), ...arch(2.35, 3.42, 1.16, 3.76, 13)], vault: ["stone", ...arch(1, 1.36, 1, 0)],
+  archway_gold: ["gold", ring(.44, .06, 6.68, false).translate(0, 0, .68), ball(.2, 0, 6.68, .66)],
   keepgate: ["wood", box(3.94, 4.96, .3)], keepgate_metal: ["gold", ring(.62, .08, 2.45, false)],
   moonleaf: ["stone", box(2.76, 5, .8, -1.4)], moonleaf_gold: ["gold", box(2.2, .16, .9, -1.4, 2.6)], moonleaf_glow: ["glow", ball(.2, -.6, 2.6, .4)],
   sluice: ["wood", box(8.16, 5.3, .4)], sluice_metal: ["bronze", box(8.2, .34, .62, 0, 5.1), box(8.2, .34, .62, 0, .3)],
@@ -115,10 +136,9 @@ const STAND_INS = () => ({
   memory: ["stone", box(.9, 1.5, .3)], memory_glow: ["glow", ring(.22, .04, .95, false).translate(0, 0, .18)], dais: ["stone", can(1.65, 1.7, .4, .2, 28)], dais_glow: ["glow", ring(1.4, .04, .42)],
   bust: ["marble", ball(1.1, 0, 2.8), can(.7, 1.3, 1.8, .9)], bull: ["bronze", ball(.5, 0, .9), box(1.2, .14, .14, 0, 1.3)], stump: ["bark", can(.5, .9, .6)],
   ...Object.fromEntries([0, 1, 2, 3, 4].map(i => ["rock" + i, ["rock", new THREE.DodecahedronGeometry(.9, 1).scale(1.1, .62, .9).rotateY(i).translate(0, .4, 0)]])),
-  trunk0: ["bark", can(.2, .5, 6.6, 3)], trunk1: ["bark", can(.25, .6, 8.4, 4)], leafball: ["foliage", new THREE.IcosahedronGeometry(1, 1)], leaffar: ["foliage", new THREE.IcosahedronGeometry(1, 0)],
-  tuft: ["foliage", ...[0, 1, 2].map(i => new THREE.ConeGeometry(.05, .4, 3).rotateZ((i - 1) * .4).translate((i - 1) * .1, .2, 0))], reed: ["foliage", new THREE.ConeGeometry(.04, 1.3, 3).translate(0, .65, 0)],
-  fern: ["foliage", new THREE.ConeGeometry(.7, .5, 7, 1, true).rotateX(Math.PI).translate(0, .25, 0)], bell: ["petal", can(.02, .02, .7), ball(.09, 0, .7)], bell_glow: ["glow", ball(.05, 0, .64)], mushroom: ["petal", can(.05, .05, .24), new THREE.ConeGeometry(.2, .16, 10).translate(0, .3, 0)],
-  ivy: ["foliage", box(.16, 1, .03, 0, -.5)],
+  trunk0: ["bark", can(.2, .5, 6.6, 3)], trunk1: ["bark", can(.25, .6, 8.4, 4)],
+  tuft: ["foliage", blades(6, .5, .028, .26, .37)], reed: ["foliage", blades(5, 1.45, .03, .3, .61)], fern: ["foliage", blades(8, .62, .1, .8, .43)],
+  bell: ["petal", can(.02, .02, .7), ball(.09, 0, .7)], bell_glow: ["glow", ball(.05, 0, .64)], mushroom: ["petal", can(.05, .05, .24), new THREE.ConeGeometry(.2, .16, 10).translate(0, .3, 0)],
 });
 const GIANT = () => ({
   guardian: ["marble", "", [0, 0, 0], ball(6, 0, 6, 0)], guardian_gold: ["gold", "guardian", [0, 0, 0], ring(1.95, .17, 7.4, false).translate(0, 0, 5.3)], guardian_heart: ["glow", "guardian", [0, 7.4, 5], ball(1.1)],

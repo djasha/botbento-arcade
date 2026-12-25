@@ -8,7 +8,7 @@ const { sin, cos, min, max, sqrt, PI } = Math, TAU = PI * 2;
 export const SUN = [1, .52, .13], MOON = [.3, .95, .85], PEARL = [1, .8, .5], ROSE = [1, .5, .66];
 
 export function createEffects(root, U, { high, reducedMotion }) {
-  const COUNT = high ? 420 : 260, FIXED = 120, g = new THREE.PlaneGeometry(2, 2);
+  const COUNT = high ? 420 : 260, FIXED = 120, RINGS = 28, g = new THREE.PlaneGeometry(2, 2);
   const spot = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage), hue = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute("spot", spot); g.setAttribute("hue", hue);
   const glow = new THREE.InstancedMesh(g, halos(U), COUNT);
@@ -72,7 +72,7 @@ export function createEffects(root, U, { high, reducedMotion }) {
 
   // -- rings on the ground ----------------------------------------------------
   const plane = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2);
-  const waves = new THREE.InstancedMesh(plane, decal(U, "ring", "#ffffff"), 17);
+  const waves = new THREE.InstancedMesh(plane, decal(U, "ring", "#ffffff"), RINGS);
   const rings = Array.from({ length: 12 }, () => ({ life: 0 }));
   const matrix = new THREE.Matrix4(), tint = new THREE.Color(), blue = new THREE.Color("#bcd9ff");
   waves.frustumCulled = false; waves.renderOrder = 6; waves.count = 0; waves.setColorAt(0, blue); root.add(waves);
@@ -82,8 +82,9 @@ export function createEffects(root, U, { high, reducedMotion }) {
     m.x = x; m.y = y + .04; m.z = z; m.size = size; m.color = color;
     m.life = m.span = span; m.power = power;
   }
+  /** A ring of light on the ground, for this frame only. */
   function wave(x, y, z, size, color, strength) {
-    if (waves.count >= 17) return;
+    if (waves.count >= RINGS) return;
     waves.setMatrixAt(waves.count, matrix.makeScale(size, 1, size).setPosition(x, y, z));
     waves.setColorAt(waves.count++, tint.copy(color).multiplyScalar(strength));
   }
@@ -99,7 +100,7 @@ export function createEffects(root, U, { high, reducedMotion }) {
   function ripple(x, z, size = 1) { ripples[rippleAt].set(x, z, size, 1); rippleAt = (rippleAt + 1) % 8; }
 
   return {
-    ripples, dust, spark, burst, ring, ripple,
+    ripples, dust, spark, burst, ring, wave, ripple,
     begin() { used = waves.count = 0; },
     /** A soft light for this frame only. */
     halo(x, y, z, size, color, k = 1, phase = 0) { if (used < FIXED && k > .01) put(used++, x, y, z, size, color, k, phase); },

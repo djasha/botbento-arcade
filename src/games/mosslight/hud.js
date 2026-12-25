@@ -43,14 +43,20 @@ export function createHud({ canvas, mode, swap = 0 }) {
 <div id="say" role="status" aria-live="polite"></div>`;
   parent.append(host);
   const $ = q => ui.querySelector(q), card = $("#card"), lit = $("#lit"), line = $("#say"), mate = $("#mate"), arrow = mate.querySelector("g"), rings = mate.querySelectorAll("circle"), tags = [...ui.querySelectorAll(".tag")];
-  const set = (el, on) => { if (el.dataset.on !== String(on)) { el.dataset.on = on; el.classList.toggle("on", on); } };
+  // The page is only touched when something changed: a steady frame writes nothing.
+  const last = new Map(), fresh = (key, value) => last.get(key) !== value && Boolean(last.set(key, value));
+  const set = (el, on) => { if (fresh(el, on)) el.classList.toggle("on", on); };
   let story = -1, cardFor = 0, litFor = 0, tagsFor = 0, width = 1, height = 1;
 
   const size = () => { width = canvas.clientWidth || 1; height = canvas.clientHeight || 1; };
   const watch = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null;
   watch?.observe(canvas); size();
   tags.forEach((t, i) => { t.style.color = i ? "#b9fff3" : "#ffd9a3"; });
-  const place = (el, x, y) => { el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
+  const spots = new Map([...tags, mate].map(el => [el, {}]));
+  const place = (el, x, y) => { // to a quarter pixel
+    const at = spots.get(el), qx = Math.round(x * 4) / 4, qy = Math.round(y * 4) / 4;
+    if (at.x !== qx || at.y !== qy) { at.x = qx; at.y = qy; el.style.transform = `translate(${qx}px,${qy}px)`; }
+  };
 
   function title(def) { card.querySelector("small").textContent = def.numeral; card.querySelector("b").textContent = def.name; cardFor = 4.2; }
   return {
@@ -61,13 +67,15 @@ export function createHud({ canvas, mode, swap = 0 }) {
     },
     render({ sim, heroes, state, view, dt, vector }) {
       const play = state === "play";
-      host.hidden = !play;
+      if (fresh("play", play)) host.hidden = !play;
       if (!play) return;
       cardFor -= dt; litFor -= dt; tagsFor -= dt;
       set(card, cardFor > 0); set(lit, litFor > 0 && cardFor <= 0);
       const s = sim.story, on = Boolean(s?.text) && sim.tick < s.until;
       if (on && s.id !== story) { story = s.id; line.textContent = s.text; }
-      set(line, on); line.classList.toggle("seam", !view.wide && view.split > .5);
+      set(line, on);
+      const cut = !view.wide && view.split > .5;
+      if (fresh("cut", cut)) line.classList.toggle("seam", cut);
 
       // Names over the lanterns for the first moments, while one camera shows both.
       const show = tagsFor > 0 && view.split < .01 && cardFor < 2.4;
@@ -76,7 +84,7 @@ export function createHud({ canvas, mode, swap = 0 }) {
         set(t, show && !h.down);
         if (!show) return;
         const slot = i ^ swap, who = mode === "local2p" ? `${NAMES[i]} · P${slot + 1}` : i === view.local ? `${NAMES[i]} · you` : NAMES[i];
-        if (t.dataset.who !== who) { t.dataset.who = who; t.firstChild.textContent = who; }
+        if (fresh(t.firstChild, who)) t.firstChild.textContent = who;
         const p = view.project(h.x, h.y + 1.62, h.z, vector); place(t, (p.x + 1) / 2 * width, (1 - p.y) / 2 * height);
       });
 
@@ -89,7 +97,9 @@ export function createHud({ canvas, mode, swap = 0 }) {
         if (away) {
           const px = Math.max(-1, Math.min(1, x)), py = Math.max(-1, Math.min(1, y)), sx = (px + 1) / 2 * width, sy = (1 - py) / 2 * height;
           const cx = Math.max(44, Math.min(width - 44, sx)), cy = Math.max(height * .2, Math.min(height * .74, sy)), a = Math.atan2(-y * height, x * width);
-          place(mate, cx, cy); arrow.setAttribute("transform", `rotate(${(a * 57.2958).toFixed(1)})`);
+          const turn = Math.round(a * 57.2958);
+          place(mate, cx, cy);
+          if (fresh(arrow, turn)) arrow.setAttribute("transform", `rotate(${turn})`);
           if (mate.dataset.hero !== String(i)) { mate.dataset.hero = i; arrow.setAttribute("fill", HUES[i]); rings[0].setAttribute("stroke", HUES[i]); rings[1].setAttribute("fill", HUES[i]); }
         }
       }

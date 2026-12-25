@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { data, parts } from "./rig-data.js";
 import { meta } from "./meta.js";
 
-const table = Object.fromEntries(parts.map(p => [p.name, p]));
+export const table = Object.fromEntries(parts.map(p => [p.name, p]));
 const linear = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 let bytes = null;
 const cache = new Map();
