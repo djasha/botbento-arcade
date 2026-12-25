@@ -45,38 +45,38 @@
         {
           "url": "releases/fursan-unity-horizon.webp",
           "caption": "Al-Mawrid horizon with stepped sandstone mesas, windcatchers, and soaring falcons",
-          "bytes": 159642,
-          "sha256": "2723c6f4b4770a4ca049f39438f7c44a14bd7954096e4d25871fc5520d3bf86a"
+          "bytes": 159546,
+          "sha256": "b53c557ce352e380befdd8f0ac2b32d93d71c9543c5ea4038ea4fba7666e478c"
         },
         {
           "url": "releases/fursan-unity-orchard.webp",
           "caption": "The vine-draped Orchard Court with pomegranates, woven carpets, and carved sanctuary doors",
-          "bytes": 173770,
-          "sha256": "1b67153c713920f1e6609b1398e49a931971c80f8895b2a5668f69fa870b2b85"
+          "bytes": 174688,
+          "sha256": "aaa9ca7f517d1af817cff20a5a202f98447a069eef978a974ad60e56d0b9f54a"
         },
         {
           "url": "releases/fursan-unity-rampart.webp",
           "caption": "South rampart parkour route with brass braziers, stepped merlons, and rooftop beam",
-          "bytes": 222064,
-          "sha256": "8a6c584eb9bdf68e0856d20bfb8c8aaac4f2d79005494898e8cfecca0781570a"
+          "bytes": 220888,
+          "sha256": "fc78c1c39002df9a31b0253a20d79567bd9e9216cfc286d14b18e41cf2458610"
         },
         {
           "url": "releases/fursan-unity-night.webp",
           "caption": "Act II lantern-lit night in the water market with moonlight and pierced-brass oil lamps",
-          "bytes": 149182,
-          "sha256": "05dd676889da4abce215d39e102d6b589f54e81357a8eeeea6b12f02de75e0bf"
+          "bytes": 141136,
+          "sha256": "55035646f9b131b6c9831d4f682d8608da641ca0911572a9b7763d7e27e39cae"
         },
         {
           "url": "releases/fursan-unity-horse-gate.webp",
           "caption": "Mounted on Ghayma with draped embroidered cloak and rein IK before the citadel gate",
-          "bytes": 69392,
-          "sha256": "acd0a6c21870b1537330c5fc8781701a0d077ecfecf2168e7711280b9bdfcdd6"
+          "bytes": 67988,
+          "sha256": "ff3d73fe96875ca2fe8bf1c399044340bd8c1b99d504db62d033590f9294b2fa"
         },
         {
           "url": "releases/fursan-unity-skyline.webp",
           "caption": "Organic Al-Mawrid terraced skyline and stratified desert escarpments at golden hour",
-          "bytes": 234744,
-          "sha256": "d90d36ace8414d4cf1a3d4b4b8b7014866b6ce71686ab393676be1f66f6196e1"
+          "bytes": 234818,
+          "sha256": "066931700d5c86a353ebc72a7bd72f48160be86cc05a6edf2900544498ef0001"
         }
       ],
       "changelog": [
@@ -186,15 +186,20 @@
         }
       ],
       "recentCommits": [],
-      "syncedAt": "2026-12-25T14:09:37Z"
+      "syncedAt": "2026-12-25T16:48:52Z"
     }
   ],
   "games": {
     "coastline": {
       "id": "coastline",
-      "updatedAt": "2026-12-14",
-      "latestSha": "82dd839",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "82dd839",
           "date": "2026-12-14",
@@ -243,9 +248,14 @@
     },
     "breakwater": {
       "id": "breakwater",
-      "updatedAt": "2026-12-14",
-      "latestSha": "8bee4b8",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "8bee4b8",
           "date": "2026-12-14",
@@ -270,9 +280,14 @@
     },
     "ionwake": {
       "id": "ionwake",
-      "updatedAt": "2026-12-14",
-      "latestSha": "82dd839",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "82dd839",
           "date": "2026-12-14",
@@ -287,9 +302,14 @@
     },
     "frostline": {
       "id": "frostline",
-      "updatedAt": "2026-12-14",
-      "latestSha": "9157ca7",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "9157ca7",
           "date": "2026-12-14",
@@ -311,9 +331,14 @@
     },
     "sunspire": {
       "id": "sunspire",
-      "updatedAt": "2026-12-14",
-      "latestSha": "76250d8",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "76250d8",
           "date": "2026-12-14",
@@ -360,9 +385,14 @@
     },
     "ironroad": {
       "id": "ironroad",
-      "updatedAt": "2026-12-23",
-      "latestSha": "dc160c3",
+      "updatedAt": "2026-12-25",
+      "latestSha": "d75d0d1",
       "commits": [
+        {
+          "sha": "d75d0d1",
+          "date": "2026-12-25",
+          "summary": "Add the 12-pillar visual standard and rework Ironroad and Wreckforge with it"
+        },
         {
           "sha": "dc160c3",
           "date": "2026-12-23",
@@ -377,9 +407,14 @@
     },
     "wreckforge": {
       "id": "wreckforge",
-      "updatedAt": "2026-12-23",
-      "latestSha": "dc160c3",
+      "updatedAt": "2026-12-25",
+      "latestSha": "d75d0d1",
       "commits": [
+        {
+          "sha": "d75d0d1",
+          "date": "2026-12-25",
+          "summary": "Add the 12-pillar visual standard and rework Ironroad and Wreckforge with it"
+        },
         {
           "sha": "dc160c3",
           "date": "2026-12-23",
@@ -394,9 +429,14 @@
     },
     "apexgt": {
       "id": "apexgt",
-      "updatedAt": "2026-12-23",
-      "latestSha": "dc160c3",
+      "updatedAt": "2026-12-25",
+      "latestSha": "9888ef3",
       "commits": [
+        {
+          "sha": "9888ef3",
+          "date": "2026-12-25",
+          "summary": "Refine water, surface lighting, shadows and atmosphere across six arcade worlds"
+        },
         {
           "sha": "dc160c3",
           "date": "2026-12-23",

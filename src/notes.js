@@ -4,6 +4,7 @@ const n = (date, title, text) => ({ date, title, text });
 
 // These arrived for every game at once.
 const everywhere = [
+  n("2026-12-25", "12-Pillar AAA Visual Overhaul", "Upgraded Ironroad, Wreckforge, Ionwake, Breakwater, Coastline, Apex GT, Frostline and Sunspire Courtyard with style-adapted procedural surfaces, crisp normal/roughness contrast, backlit cloth and ice scattering, mirror reflections, water caustics, Fresnel rims, atmospheric haze and HDR bloom."),
   n("2026-12-25", "Quick Report on every game", "Spot a bug, visual glitch, control hiccup or idea? Tap the flag button in any game or on its page to send a quick privacy-safe report straight to our inbox."),
   n("2026-12-25", "Wave 5 · Smoother play for two", "Animated 3D diners visit Bento Kitchen Rush. Seated VIPs watch sculpted couture models in Starlight Runway. Explore Mosslight’s painted canopies, race sleek karts on textured asphalt in Turbo Bento Kart and unleash Fury auras aboard the phoenix airship in Paws & Fury. All five games render frames faster to target 120 FPS."),
   n("2026-12-25", "Five new 3D games for two", "Share a keyboard, plug in two controllers or invite a friend online. Cook in Bento Kitchen Rush, explore Mosslight, race in Turbo Bento Kart, style a show in Starlight Runway or brawl in Paws & Fury."),
