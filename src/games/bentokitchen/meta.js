@@ -16,10 +16,10 @@ export const meta = {
   controls: [
     { keys: "WASD / Arrows · Left stick", label: "Walk. The nearest counter lights up, and your next step wins a tie." },
     { keys: "Space / F / J / N · A / X / RB / RT", label: "Take food, add it to tray A or B, collect a finished dish and serve it. In the garden: plant, water and pick." },
-    { keys: "Hold Shift / G / K / M · B / Y / LB / LT", label: "Chop, fry or simmer at the marked counter. Your chef stays put until it is done. At an empty bed: change the seed." },
+    { keys: "Hold Shift / G / K / M · B / LB / LT", label: "Chop, fry or simmer at the marked counter. Your chef stays put until it is done. At an empty bed: change the seed." },
     { keys: "Tap the same button", label: "Holding food: toss it the way you face. Empty hands on the move: dash." },
     { keys: "Bistro panel", label: "Walk to browse, Pick to buy, Prep to close. Mouse and touch work too. In Cozy, open it at the Bistro book or press both buttons." },
-    { keys: "R · View / Select", label: "Open the recipe book: every dish, its steps and what it pays. Solo and 2P Local pause while you read." },
+    { keys: "R · View / Select / Y", label: "Open the recipe book: D-pad to scroll, B to close. Solo and 2P Local pause while you read." },
     { keys: "H · ? button", label: "Show or hide the controls strip" },
     { keys: "2P Local", label: "P1: WASD + F/G. P2: arrows + N/M. Or one controller each." },
     { keys: "P / Esc · Start", label: "Pause" },

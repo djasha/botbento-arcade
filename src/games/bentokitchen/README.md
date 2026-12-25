@@ -48,7 +48,7 @@ Coins, stars, day, wings, machines, recipes, beds, crops and outfits belong to o
 
 - **Ten recipes.** Onigiri, sashimi, ramen, tempura and the golden bento, plus Garden Shiso Maki, Crispy Gyoza, Yuzu Grilled Salmon, Matcha Mochi Parfait and the Imperial Grand Bento. Tickets show each step as an icon.
 - **Garden.** Action plants, waters and harvests. Alt at an empty bed changes the seed. A crop grows from seed to sprout, lush leaves and golden ripe, four times faster when watered. A harvest puts one herb in hand and two in the herb crate. Garden food keeps its star through every step and pays 50% more.
-- **Panel.** Two cursors, one per player. Move to browse, Action buys, Alt closes. Clicks and taps do the same through `keys.js`. Reset Campaign asks twice and only the host can choose it. Outfits survive.
+- **Panel.** Each chef has a cursor. Either controller can start a day with A, browse with the D-pad or stick, buy with A and close with B. In Cozy, press A and B together to open the shop. Clicks and taps do the same through `keys.js`. Reset Campaign asks twice and only the host can choose it. Outfits survive.
 
 ### Daily events
 
@@ -65,10 +65,10 @@ Every Story day brings one of four events. The morning card announces it with it
 
 ### Recipe book
 
-The Recipes pill, `R` or View / Select on a controller opens all ten recipes with their steps, tools and base pay. Each card is marked as unlocked, next or locked, with the way to unlock it. The five herb and tea dishes carry the +50% Garden Fresh badge. `recipeCards(state)` in `book.js` is the data behind it and never writes to the state.
+The Recipes pill, `R` or View / Select / Y on a controller opens all ten recipes with their steps, tools and base pay. Scroll with the D-pad or stick and press B to close. Each card is marked as unlocked, next or locked, with the way to unlock it. The five herb and tea dishes carry the +50% Garden Fresh badge. `recipeCards(state)` in `book.js` is the data behind it and never writes to the state.
 
 - Alone or on a shared screen the book presses the arcade's own Pause. No tick is played or recorded until it closes.
-- Online it is a small drawer beside a running shift. It never pauses, sends or blocks anything, and it folds away when the day ends.
+- Online it is a small drawer beside a running shift. The controller scrolls the book while it is open. Touch and keyboard controls stay available, and the book folds away when the day ends.
 
 ### How the save reaches the simulation
 
@@ -137,7 +137,9 @@ node --test src/games/bentokitchen/bentokitchen.test.mjs test/coop-platform.test
 node scripts/bentokitchen/bentokitchen-chrome.mjs
 ```
 
-The second command needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. `story-critic`, `story-lantern`, `story-bloom` and `story-rush` show the four daily events. With `SHELL_HUD=1` the run also opens the recipe book, checks that it pauses and closes, and captures it. A scene that needs more than 25 draw calls fails. Chromium is pinned to the Intel Vulkan and EGL drivers unless `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` say otherwise. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
+For a phone and two-controller check of both Kitchen and Starlight, run `node scripts/bentokitchen/phone-check.mjs` with Playwright and Intel Vulkan. When testing before Wave 11A is merged, set `SHELL_SRC` to its `src` directory.
+
+`bentokitchen-chrome.mjs` needs Playwright and Chromium. It bundles in memory with Vite, intercepts all requests and writes ready and two-player captures into ignored `scripts/bentokitchen/qa.local/`. Pass scene names such as `harbor-stall`, `story-day-1`, `cozy-grand`, `portrait` or `shop` to limit the run. `story-critic`, `story-lantern`, `story-bloom` and `story-rush` show the four daily events. With `SHELL_HUD=1` the run also opens the recipe book, checks that it pauses and closes, and captures it. A scene that needs more than 25 draw calls fails. Chromium is pinned to the Intel Vulkan and EGL drivers unless `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` say otherwise. Set `CHROMIUM` to select a binary, `FRAMES` to adjust the sample length, `SHELL_HUD=1` to reserve the host's top row and to include the arcade-only panel, or `HARDWARE=1` for Vulkan instead of SwiftShader. Check the reported renderer and frame intervals separately from JavaScript submission time.
 
 To capture the approach, order, handoff, celebration, departure, seated diners, tip and high five from real two-player bot inputs, run the following. It also checks the customer audio decodes and measures the projected bubble bounds against the ticket band. Add `ONLINE=1` for the second online seat with both inputs supplied locally.
 

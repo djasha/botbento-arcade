@@ -17,6 +17,7 @@ export const meta = {
     { keys: "WASD / arrows / stick", label: "Move, steer into the light and match pose directions. Local P1 uses WASD and P2 uses arrows, or use two controllers." },
     { keys: "Space / A · local F / N", label: "Style picks up, places and dresses. Hit Signature Pose or the Finale on the ring." },
     { keys: "Shift / B · local G / M", label: "Hold to stitch and release on gold. Tap to dye, pass to a free teammate or dash. Twirl on the runway." },
+    { keys: "Lookbook · Y", label: "Open from the menu or results. Browse with the D-pad or stick, A to wear or remove, B to close." },
     { keys: "Touch", label: "Use the stick and Style / Pose or Tailor / Twirl. A second local player needs keys or a controller." },
   ],
   objective: "Dress two looks to match the marquee in 45 seconds, then land the pose beats together in the 25-second show. Three rounds.",

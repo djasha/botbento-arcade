@@ -1,5 +1,6 @@
 import * as T from "three";
-import { hook, hotCore, inject, translucent } from "../../pbr-craft.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { SCREEN, hook, hotCore, inject, translucent, useFilmic } from "../../pbr-craft.js";
 
 // The recipe palette doubles as a finish key. Resolve it once when the
 // kitchen is fused, including attachments in the expanding bistro skin.
@@ -60,4 +61,64 @@ export function noren(mesh, detail, sun, animated) {
         transformed.z+=hem*(.035*sin(position.x*3.6+curtainTime*1.9)+.046*cos(position.x*6.-curtainTime));`);
   });
   animated.push(t => { time.value=t; });
+}
+
+// The lanterns already have soft radial halos. One reduced bloom level is
+// enough for the hot cores, with the final blend and ACES in the same draw.
+export function kitchenFinish(renderer, scene, camera, setDraw, high) {
+  const restore = useFilmic(renderer, 1.01);
+  if (!high || !setDraw || !renderer?.isWebGLRenderer) return restore;
+  const sceneHDR = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 2 });
+  const target = () => new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
+  const bright = target(), horizontal = target(), vertical = target();
+  const uniforms = { source: { value: sceneHDR.texture }, glow: { value: vertical.texture }, stepUV: { value: new T.Vector2() } };
+  const pass = fragment => new T.ShaderMaterial({
+    vertexShader: SCREEN, uniforms, depthTest: false, depthWrite: false,
+    fragmentShader: `varying vec2 vUv; uniform sampler2D source, glow; uniform vec2 stepUV;
+      void main(){ ${fragment} }`,
+  });
+  const threshold = pass(`
+    vec3 c = clamp(texture2D(source,vUv).rgb, 0., 4.);
+    gl_FragColor = vec4(c * smoothstep(1.52,1.82,dot(c,vec3(.299,.587,.114))),1.);`);
+  const blur = pass(`
+    vec3 c = texture2D(source,vUv).rgb * .4;
+    c += (texture2D(source,vUv-stepUV).rgb + texture2D(source,vUv+stepUV).rgb) * .3;
+    gl_FragColor = vec4(c,1.);`);
+  const grade = pass(`
+    gl_FragColor = vec4(texture2D(source,vUv).rgb + .15 * texture2D(glow,vUv).rgb,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  `);
+  const quad = new FullScreenQuad(threshold);
+  function render(material, input, output) {
+    uniforms.source.value = input.texture;
+    material.uniformsNeedUpdate = true;
+    quad.material = material;
+    renderer.setRenderTarget(output);
+    quad.render(renderer);
+  }
+  function draw() {
+    renderer.setRenderTarget(sceneHDR);
+    renderer.render(scene, camera);
+    render(threshold, sceneHDR, bright);
+    uniforms.stepUV.value.set(1.3 / bright.width, 0);
+    render(blur, bright, horizontal);
+    uniforms.stepUV.value.set(0, 1.3 / bright.height);
+    render(blur, horizontal, vertical);
+    render(grade, sceneHDR, null);
+  }
+  draw.bloom = { materialHighPassFilter: threshold, renderTargetBright: bright,
+    renderTargetsHorizontal: [horizontal], renderTargetsVertical: [vertical] };
+  draw.resize = (w, h, ratio) => {
+    const x = Math.max(1, Math.floor(w * ratio)), y = Math.max(1, Math.floor(h * ratio));
+    sceneHDR.setSize(x, y);
+    for (const layer of [bright, horizontal, vertical]) layer.setSize(Math.ceil(x / 5), Math.ceil(y / 5));
+  };
+  draw.dispose = () => {
+    for (const resource of [sceneHDR, bright, horizontal, vertical, threshold, blur, grade, quad]) resource.dispose();
+  };
+  const size = renderer.getSize(new T.Vector2());
+  draw.resize(size.x, size.y, renderer.getPixelRatio());
+  setDraw(draw);
+  return () => { setDraw(null); restore(); };
 }

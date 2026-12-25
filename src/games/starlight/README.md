@@ -38,6 +38,8 @@ Each finished show earns one to five stars: the average judge's star, over both 
 | Imperial Velvet Cape | 16 | Turns the Silk Cape to burgundy velvet |
 | Aurora Prism Halo | 25 | A ring of prism light behind the model |
 
+Either controller can open the Lookbook with Y from the ready or results screen. Browse with the D-pad or stick, press A to wear or remove a piece and B to close.
+
 An unlocked signature is worn at once and can be taken off in the Lookbook. Signatures never change a score. Online, each player sees only their own.
 
 Progress is kept in this browser under `botbento.arcade.starlight.collection.v1`. If storage is blocked or full, the Lookbook says so and counts until the page closes. Bot matches, spectators and headless runs keep no collection. Tests can pass their own with `options.collection`.

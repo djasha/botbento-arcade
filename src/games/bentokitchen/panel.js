@@ -15,14 +15,14 @@ const css = `
 .stage:has(.bk) .hudtop{pointer-events:none}
 .stage:has(.bk) .hudtop>*{pointer-events:auto}
 .bk canvas{display:block;flex:none}
-.bk button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;pointer-events:auto;touch-action:manipulation;min-width:0;min-height:0;letter-spacing:inherit}
+.bk button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;pointer-events:auto;touch-action:manipulation;min-width:44px;min-height:44px;letter-spacing:inherit}
 .bk :is(p,h2,h3,b,strong,small,em,span){color:inherit;letter-spacing:inherit}
 .bk .bk-pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px 0 9px;border-radius:17px;background:#312643eb;color:#fff7df;font-size:13px;font-weight:680;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 3px 0 #1d172a}
 .bk .bk-pill i{font-style:normal;opacity:.45}
 .bk .bk-pill em{font-style:normal;color:#7ff0cf}
 .bk .bk-ready{position:absolute;top:var(--top);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:9px}
 .bk .bk-modes{display:flex;padding:4px;border-radius:22px;background:#fff7df;box-shadow:0 4px 0 #1d172a66,0 10px 30px #1d172a33}
-.bk .bk-modes button{height:38px;line-height:1;padding:0 15px;border-radius:18px;font-size:14px;font-weight:720;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.bk .bk-modes button{height:44px;line-height:1;padding:0 15px;border-radius:18px;font-size:14px;font-weight:720;display:flex;align-items:center;gap:7px;white-space:nowrap}
 .bk .bk-modes button[aria-pressed=true]{background:var(--red);color:#fff7df;box-shadow:inset 0 -3px 0 #0002}
 .bk .bk-ready .bk-pill{pointer-events:auto}
 .bk .bk-play{position:absolute;top:calc(var(--top) + 6px);left:0}
@@ -34,7 +34,7 @@ const css = `
 .bk .bk-tips .say{font-size:14px;font-weight:700;color:#ffe9b8;text-align:center}
 .bk kbd{font:750 11px/1 ui-rounded,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:21px;padding:0 6px;border-radius:7px;background:#fff7df;color:#272035;box-shadow:0 2px 0 #b59f78}
 .bk kbd.pad{border-radius:11px;background:#ffca4d;box-shadow:0 2px 0 #b98419}
-.bk .bk-round{flex:none;width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:18px;background:#312643eb!important;color:#fff7df!important;font-size:19px!important;line-height:1!important;font-weight:760!important;box-shadow:0 3px 0 #1d172a}
+.bk .bk-round{flex:none;width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:18px;background:#312643eb!important;color:#fff7df!important;font-size:19px!important;line-height:1!important;font-weight:760!important;box-shadow:0 3px 0 #1d172a}
 .bk .bk-book{flex:none;white-space:nowrap;height:44px;padding:0 15px 0 10px;border-radius:22px;background:#d94732!important;color:#fff7df!important;font-size:14px!important;font-weight:740!important;display:flex;align-items:center;gap:7px;box-shadow:0 3px 0 #8c2a1d}
 .bk .bk-card{position:absolute;left:50%;bottom:calc(var(--bottom) + 84px);transform:translateX(-50%);width:min(560px,calc(100vw - 28px));box-sizing:border-box;display:flex;align-items:center;gap:15px;padding:14px 18px 14px 14px!important;border-radius:26px;background:#fff7df!important;text-align:left;box-shadow:0 5px 0 #c9a56b,0 18px 50px #1d172a66;animation:bk-up .34s cubic-bezier(.2,1.3,.4,1)}
 .bk .bk-card canvas{border-radius:22px;background:#ffe3b0}
@@ -54,7 +54,7 @@ const css = `
 .bk .bk-head p{margin:2px 0 0;font-size:13.5px;font-weight:620;color:#7b5b38}
 .bk .bk-row{display:flex;flex-shrink:0;align-items:stretch;gap:clamp(5px,.8vw,9px)}
 .bk .bk-row>b{flex:none;width:74px;display:flex;align-items:center;font-size:12.5px;line-height:1.15;font-weight:780;color:#8a6a3c}
-.bk .bk-item{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;gap:9px;min-height:clamp(43px,8.6vh,64px);padding:4px 9px!important;border-radius:17px;background:#fffdf4!important;box-shadow:inset 0 0 0 2px #e9d5ac;text-align:left}
+.bk .bk-item{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;gap:9px;min-height:clamp(44px,8.6vh,64px);padding:4px 9px!important;border-radius:17px;background:#fffdf4!important;box-shadow:inset 0 0 0 2px #e9d5ac;text-align:left}
 .bk .bk-item div{min-width:0;flex:1}
 .bk .bk-item strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px;line-height:1.14;font-weight:740}
 .bk .bk-item em{display:flex;align-items:center;gap:3px;margin-top:3px;line-height:1.1;font-style:normal;font-size:12.5px;font-weight:760;color:#8a5a12;font-variant-numeric:tabular-nums}
@@ -76,7 +76,7 @@ const css = `
 @keyframes bk-in{from{opacity:0}}
 @media(prefers-reduced-motion:reduce){.bk *{animation:none!important}}
 .stage:has(.bk[data-phase=shop]) :is(#pad,#progress,#stats){visibility:hidden}
-.stage:has(.bk[data-phase=card]) :is(#pad .pedals,#progress){visibility:hidden}
+.stage:has(.bk[data-phase=card]) :is(#pad,#progress){visibility:hidden}
 @media(max-width:760px){
 .bk .bk-ready{top:calc(var(--top) + 52px);width:calc(100vw - 24px)}
 .bk .bk-modes button{padding:0 8px;gap:4px;font-size:13px}
@@ -99,7 +99,8 @@ const css = `
 .bk .bk-head{gap:4px 10px}
 .bk .bk-foot{flex-wrap:wrap;gap:6px 10px}.bk .bk-foot .bk-say{order:-1;flex-basis:100%}
 .bk .bk-go{flex:1;padding:0 12px;white-space:nowrap}
-.bk .bk-strip{bottom:calc(var(--bottom) + 108px)}
+.bk .bk-strip{bottom:var(--pad-clearance,calc(var(--bottom) + 144px));flex-wrap:wrap}
+.bk .bk-tips{order:-1;flex-basis:100%}
 .bk .bk-tips{padding:6px 11px;font-size:12px}
 .bk .bk-tips .say{font-size:13px}
 .bk .bk-card{bottom:calc(var(--bottom) + 124px)}
@@ -110,21 +111,29 @@ const css = `
 @media(max-height:480px){
 .bk .bk-shop{padding:6px 8px}
 .bk .bk-sheet{gap:6px;padding:9px 11px;border-radius:19px}
-.bk .bk-item{min-height:0;height:12.4vh;padding:0 7px!important;border-radius:11px}
+.bk .bk-item{min-height:44px;height:12.4vh;padding:0 7px!important;border-radius:11px}
 .bk .bk-item>canvas{width:26px!important;height:26px!important}
 .bk .bk-item strong{font-size:11px;line-height:1.08}.bk .bk-item em{font-size:11.5px;margin-top:1px}
 .bk .bk-row>b{width:62px;font-size:11.5px}
 .bk .bk-book{width:44px;padding:0;justify-content:center}.bk .bk-book span{display:none}
 .bk .bk-tips{font-size:12px;padding:6px 11px}.bk .bk-tips .say{font-size:12.5px}
 .bk .bk-head h2{font-size:16px}.bk .bk-head p{display:none}
-.bk .bk-go{height:36px;font-size:14px!important}.bk .bk-reset{height:34px}
+.bk .bk-go{height:44px;font-size:14px!important}
 .bk .bk-foot .bk-say{min-height:0;font-size:12px}
 .bk .bk-ready{top:var(--top);gap:6px}
+.bk .bk-ready .bk-pill{display:none}
+.bk .bk-list{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:7px;margin:-5px;scroll-padding:7px}
+.bk .bk-head,.bk .bk-foot{flex:none}
+.stage:has(.bk[data-phase=shop]) .hudtop{visibility:hidden}
+.stage:has(.bk) .launch :is(.eyeline,h1+p){display:none}
 .bk .bk-card{bottom:12px;padding:9px 14px 9px 9px!important}
 .bk .bk-event{margin-top:5px;padding-block:3px}
-.bk .bk-strip{bottom:max(env(safe-area-inset-bottom),6px)}
+.bk .bk-strip{bottom:max(env(safe-area-inset-bottom),8px);flex-wrap:nowrap}.bk .bk-tips{order:0;flex-basis:auto}
 .bk .bk-tips{gap:2px;padding:4px 10px;font-size:11px}
 .bk .bk-tips kbd{height:17px}
+.bk .bk-tips p{gap:3px 6px}
+.bk .bk-tips span:first-of-type{display:none}
+.bk .bk-tips .say{font-size:12px}
 .bk .bk-item em{font-size:10.5px}
 }`;
 
@@ -244,14 +253,14 @@ export function createPanel(view, { state, players, you, online, local, live, gu
   // Which physical buttons each seat has right now.
   function seat(player) {
     const pads = padCount(),
-      index = local ? (pads > 1 ? player : pads && player === 1 ? 0 : -1) : pads && device !== "touch" ? 0 : -1;
+      index = local ? (pads > 1 ? player : pads && player === 1 ? 0 : -1) : pads ? 0 : -1;
     const p = index >= 0 ? readPad(index, { triggers: "buttons", out: {} }) : null;
-    if (p && (local || device === "pad" || p.x || p.y || p.action || p.alt)) {
+    if (p && (local || device === "pad" || document.documentElement.dataset.inputMode === "gamepad" || p.x || p.y || p.action || p.alt)) {
       if (!local) device = "pad";
       const family = padFamily(p.id);
       return ["Stick", padBadge("action", family), padBadge("alt", family), family];
     }
-    if (local) return player ? ["↑←↓→", "N", "M"] : ["WASD", "F", "G"];
+    if (local && (player || device !== "touch")) return player ? ["↑←↓→", "N", "M"] : ["WASD", "F", "G"];
     return device === "touch" ? ["Stick", "Pick / Plate", "Prep / Toss", ""] : ["WASD", "Space", "Shift"];
   }
   function line(parent, who, [move, action, alt, family], words) {
@@ -279,7 +288,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     const small = stage.clientWidth < 1000 || stage.clientHeight < 480;
     if (on && !(small && hint)) {
       const words = small || local ? ["Pick", "Prep · Toss"] : cozy && stage.clientWidth < 1440 ? ["Pick · Garden", "Prep · Toss"] : [grand ? "Pick · Plate · Garden" : "Pick · Plate", "Hold: Prep · Tap: Toss"];
-      if (small && device === "touch" && !local) el("p", "say", tips, "Hold: Prep · Tap: Toss");
+      if (small && device === "touch") el("p", "say", tips, "Hold Prep · Tap to toss");
       else seats.forEach((s, i) => line(tips, local ? "P" + (i + 1) : "", s, words));
     }
     tips.hidden = !tips.childElementCount;
@@ -349,16 +358,16 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     go = tap(el("button", "bk-go", foot), () => act("go"));
   items.set("reset", { node: resetButton });
   items.set("go", { node: go });
-  let shown = "";
+  let shown = "", browsing = 0, lastAt = [];
   function describe(id) {
     say.replaceChildren();
     const s = offer(state.camp, id);
     if (state.shop.confirm) return say.append("Start over from Day 1? Your bistro goes, your outfits stay. Choose it again to confirm.");
     if (id === "go") {
-      const [move, action, alt, family] = seat(you > 0 && online ? 1 : 0);
+      const [move, action, alt, family] = seat(local ? browsing : 0);
       key(say, move, family), say.append("Browse");
       key(say, action, family), say.append("Buy");
-      key(say, alt, family), say.append(cozy ? "Close" : "Jump to start");
+      key(say, alt, family), say.append(cozy || family ? "Close" : "Jump to start");
       if (!cozy && !state.last) {
         const event = dailyOf(state.camp.day),
           note = el("span", "bk-next", say);
@@ -381,12 +390,16 @@ export function createPanel(view, { state, players, you, online, local, live, gu
   function market() {
     const open = state.phase === "shop";
     if (shop.hidden === open) shop.hidden = !open;
-    if (!open) return void (shown = "");
+    if (!open) { shown = ""; lastAt.length = 0; return; }
     const { camp, today } = state,
       { cursors, confirm } = state.shop,
       both = local;
-    const mine = online && you === 1 ? 1 : 0;
     const at = cursors.map((c) => shelves[c.row][c.col]);
+    // Follow the cook who moved, even when only one row fits on screen.
+    if (both && lastAt.length && at[1] !== lastAt[1]) browsing = 1;
+    else if (!lastAt.length || at[0] !== lastAt[0]) browsing = 0;
+    lastAt = at;
+    const mine = both ? browsing : online && you === 1 ? 1 : 0;
     const next = [camp.rev, camp.coins, at.join(), confirm > 0, state.last, status(), device].join();
     if (next === shown) return;
     shown = next;
@@ -445,7 +458,9 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     play.style.visibility = room > wide || width < 760 ? "" : "hidden";
     if (back) play.style.left = back.right - origin + 12 + "px";
     const center = origin + width / 2;
-    if (width >= 760 && left?.width && right?.width) strip.style.maxWidth = 2 * Math.min(center - left.right, right.left - center) - 24 + "px";
+    const pad = hint?.getBoundingClientRect();
+    if (pad?.height) root.style.setProperty("--pad-clearance", stage.getBoundingClientRect().bottom - pad.top + 12 + "px");
+    if ((width > 760 || stage.clientHeight <= 480) && left?.width && right?.width) strip.style.maxWidth = 2 * Math.min(center - left.right, right.left - center) - 24 + "px";
     else strip.style.maxWidth = "";
   }
   stage.append(root);
@@ -503,6 +518,7 @@ export function createPanel(view, { state, players, you, online, local, live, gu
     },
     /** Look at the controllers and the preferences again on the next frame. */
     sense: () => (fresh = true),
+    reading: () => cookbook.reading,
     dispose() {
       life.abort();
       watcher.disconnect();

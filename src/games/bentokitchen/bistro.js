@@ -26,7 +26,7 @@ export const bins = ["rice", "nori", "fish", "shrimp", "noodles", "stock", "egg"
 export const DAY = 5400;
 export const GROW = 360 * 4;
 const POT = { slow: [3, 200], fast: [6, 60] };
-const CARD = { lock: 18, wait: 720 },
+export const CARD = { lock: 18, wait: 720 },
   SHOP = { lock: 40 };
 const DOOR = 1.93;
 

@@ -1,6 +1,6 @@
-import { filmFinish } from "../../world-craft.js";
+import { kitchenFinish } from "./finish.js";
 import { createSimulation, stages, prep, label, wants, nearest, isBistro } from "./sim.js";
-import { base, DAY, goal, steps, thirsty, zone } from "./bistro.js";
+import { base, CARD, DAY, SHOP, goal, steps, thirsty, zone } from "./bistro.js";
 import { campaign, crops, look } from "./campaign.js";
 import { createSave } from "./save.js";
 import { createKeys } from "./keys.js";
@@ -67,14 +67,17 @@ export function createGame({
   const low = quality === "low",
     you = online ? mine : -1;
   const world = buildWorld(scene, camera, state, players, rank(), low, reducedMotion, you);
-  const restore = filmFinish(renderer, scene, camera, setDraw, !low,
-    { exposure: 1.01, threshold: 1.52, strength: .15, radius: .68, scale: .38 });
+  const restore = kitchenFinish(renderer, scene, camera, setDraw, !low);
   const hud = createHud(renderer, camera, state, players, { you, reduced: reducedMotion, views: world.views, lens: world.lens });
   const audio = createAudio(options.audible, sound, { options, tune: grand ? 3 : state.level, low, view: renderer?.domElement });
   const seat = online && mine ? 1 : 0;
   function act(id) {
     if (!live) return;
     if (!shared) return keys.want(id);
+    if (id === "skip" && state.phaseTick <= CARD.lock) {
+      pending[0] = "start";
+      return;
+    }
     state.events.length = 0;
     sim.tap(id);
     queue.push(...state.events);
@@ -88,6 +91,43 @@ export function createGame({
   const panel = createPanel(renderer?.domElement, {
     state, players, you, online, live, save, act, pick, local: options.coopMode === "local2p", guest: online && !!mine,
   });
+  // Only live local samples pass here. Menu commands are ordinary button
+  // presses by the time the shell records them or sends them to a peer.
+  const pending = ["", ""];
+  function mapInput(input, device, slot = 0) {
+    if (device === "gamepad" && panel?.reading()) {
+      input.x = input.y = 0;
+      input.action = input.pressed = input.alt = input.altPressed = false;
+      return input;
+    }
+    if (state.phase === "card") {
+      if (device === "gamepad" && input.pressed) pending[slot] = "start";
+      if (pending[slot] === "start" && state.phaseTick >= CARD.lock) {
+        input.action = input.pressed = true;
+        pending[slot] = "";
+      }
+    } else if (state.phase === "shop") {
+      // A half-tilted stick must hold a cursor, not pulse it once per
+      // movement tick. The simulation owns the menu repeat delay.
+      const x = Math.abs(input.x), y = Math.abs(input.y);
+      input.x = x > y && x >= .32 ? Math.sign(input.x) : 0;
+      input.y = y >= x && y >= .32 ? Math.sign(input.y) : 0;
+      if (device === "gamepad" && input.altPressed) pending[slot] = "close";
+      if (pending[slot] === "close" && state.phaseTick + 1 >= SHOP.lock) {
+        // In Story, Prep jumps to Start. Confirm on the next sample, even
+        // online where the local cursor hasn't caught up with Prep yet.
+        input.x = input.y = 0;
+        input.alt = input.altPressed = true;
+        input.action = input.pressed = false;
+        pending[slot] = state.mode === "story" ? "confirm" : "";
+      } else if (pending[slot] === "confirm") {
+        input.x = input.y = 0;
+        input.action = input.pressed = true;
+        pending[slot] = "";
+      }
+    } else pending[slot] = "";
+    return input;
+  }
   let kept = "saved",
     rev = -1,
     worn = rank();
@@ -123,6 +163,7 @@ export function createGame({
   function reset() {
     recall();
     sim.reset();
+    pending.fill("");
     preview();
     keys.reset();
     rev = -1;
@@ -272,5 +313,5 @@ export function createGame({
   }
   capture();
   renderer?.compile?.(scene, camera);
-  return { reset, update, render, status, dispose, inspect: sim.inspect, botPolicy: sim.botPolicy };
+  return { reset, update, render, status, dispose, mapInput, inspect: sim.inspect, botPolicy: sim.botPolicy };
 }
