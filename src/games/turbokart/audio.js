@@ -1,4 +1,4 @@
-import { tier } from "./sim.js";
+import { tier, BEAT, GRID } from "./sim.js";
 import { FINAL_RATE, render as renderMusic } from "./music.js";
 import { LAPS } from "./tracks.js";
 
@@ -17,6 +17,8 @@ const TICK = 1 / 45,
 
 // kind: [strong motor, weak motor, ms], shell cue where Web Audio is missing
 const CUES = {
+  rocket: [0.65, 0.9, 215, "boost"],
+  stall: [0.11, 0.19, 70, "land"],
   boost: [0.22, 0.49, 140, "boost"],
   hop: [0.08, 0.2, 55, "jump"],
   jump: [0.12, 0.3, 90, "jump"],
@@ -61,6 +63,7 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
     fast = false,
     voices = 0,
     was = "",
+    light = -1,
     stamp = -1,
     seen = 0,
     patience = HOLD * 1000,
@@ -321,6 +324,11 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
   const TIER_NOTES = [[], [12, 19], [12, 16, 19, 24], [12, 16, 19, 24, 28, 31, 36]];
   function cue(bus, kind, value, t) {
     switch (kind) {
+      case "stall":
+        tone(bus, "triangle", 185, 49, t, 0.18, 0.26);
+        whoosh(bus, 630, 80, t + 0.08, 0.21, 0.13);
+        break;
+      case "rocket":
       case "boost":
         tone(bus, "sine", 176, 41, t, 0.34, 0.3, 0.004);
         whoosh(bus, 420, 2600, t, 0.42, 0.17, 0.8, 0.05);
@@ -441,7 +449,7 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
 
   function engine(i, k, t) {
     const seat = seats[i],
-      speed = Math.abs(k.speed),
+      speed = Math.abs(k.speed) + (k.rev ? 19 + 0.12 * k.rev + 4 * Math.sin(k.rev * 0.41) : 0),
       gear = speed / 13;
     // Pitch climbs through soft gear changes and lifts a third under turbo.
     const revs = (50 + speed * 2.05 + (gear - Math.floor(gear)) * 15) * (k.boost ? 1.2 : 1) * (k.air ? 1.1 : 1);
@@ -515,6 +523,14 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
     }
     watch();
     const t = ctx.currentTime;
+    // One centred cue per light, even with two views or several updates
+    // between frames. Never replay the grid on a restored mid-race save.
+    const beat = Math.floor(s.tick / BEAT);
+    if (beat !== light && s.tick < GRID + 12) {
+      const go = beat === 3, f = hz(go ? 84 : 72);
+      tone(cues, "triangle", f, f, t, go ? 0.56 : 0.24, go ? 0.32 : 0.23);
+    }
+    light = beat;
     flush(t);
     if (t >= stamp && t - stamp < TICK) return;
     stamp = t;
@@ -535,6 +551,7 @@ export function createAudio({ audible = () => true, rumble = () => {} } = {}, so
   function reset() {
     pending.fill(0);
     fast = false;
+    light = -1;
     stamp = -1;
     if (!ctx) return;
     stopTune();

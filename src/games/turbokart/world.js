@@ -90,21 +90,23 @@ function surface(name, night = false) {
   });
 }
 
-function painted(text, background, foreground, wide = false) {
+function painted(background, labels, width = 128) {
   if (typeof document === "undefined") return new T.MeshBasicMaterial({ color: background });
   const c = document.createElement("canvas"),
     ctx = c.getContext("2d");
-  c.width = wide ? 1024 : 128;
-  c.height = 128;
+  c.width = width;
+  c.height = 128 * labels.length;
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, c.width, 128);
+  ctx.fillRect(0, 0, width, c.height);
   ctx.lineWidth = 8;
-  ctx.strokeStyle = foreground;
-  ctx.strokeRect(5, 5, c.width - 10, 118);
-  ctx.fillStyle = foreground;
   ctx.font = "italic 1000 92px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(text, c.width / 2, 96, c.width - 50);
+  for (const [text, foreground] of labels) {
+    ctx.strokeStyle = ctx.fillStyle = foreground;
+    ctx.strokeRect(5, 5, width - 10, 118);
+    ctx.fillText(text, width / 2, 96, width - 50);
+    ctx.translate(0, 128);
+  }
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
@@ -217,7 +219,7 @@ function atmosphere(root, index) {
 
 // Bake the fixed sun and hemisphere into compact vertex colours. One
 // multi-draw keeps independent frustum tests for the sections in each view.
-function scenery(root, groups, sun, hemi) {
+function scenery(root, groups, sun, hemi, lava) {
   const dir = sun.position.clone().normalize(),
     normal = new T.Matrix3(),
     v = new T.Vector3(),
@@ -255,6 +257,12 @@ function scenery(root, groups, sun, hemi) {
           light.g += sun.color.g * direct;
           light.b += sun.color.b * direct;
           light.multiply(color).multiplyScalar(1 / Math.PI);
+          // Bake reflected magma into the undersides of the basalt and piers.
+          if (lava) {
+            const heat = Math.max(0, 1 - Math.max(0, xyz[offset + 1] + 1.8) * 0.39);
+            light.r += heat * 0.96;
+            light.g += heat * 0.14;
+          }
         }
         rgb[offset++] = byte(light.r);
         rgb[offset++] = byte(light.g);
@@ -267,10 +275,11 @@ function scenery(root, groups, sun, hemi) {
     section.setAttribute("position", new T.BufferAttribute(xyz, 3));
     section.setAttribute("color", new T.BufferAttribute(rgb, 3, true));
     section.setIndex(new T.BufferAttribute(ix, 1));
-    batch.addInstance(batch.addGeometry(section));
+    group.id = batch.addInstance(batch.addGeometry(section));
     section.dispose();
   }
   root.add(batch);
+  return batch;
 }
 
 export function world(scene, track, high) {
@@ -289,14 +298,13 @@ export function world(scene, track, high) {
   // Group repeated scenery in bounded chunks so each eye culls independently.
   const geometry = {
     box: new T.BoxGeometry(),
-    ball: new T.SphereGeometry(0.5, 10, 7),
-    pole: new T.CylinderGeometry(0.5, 0.5, 1, 9),
+    ball: new T.SphereGeometry(0.5, 8, 5),
+    pole: new T.CylinderGeometry(0.5, 0.5, 1, 7),
     cone: new T.ConeGeometry(0.5, 1, 8),
     rock: new T.DodecahedronGeometry(0.5),
     peak: new T.CylinderGeometry(0.3, 0.5, 1, 7),
   };
-  const neon = new T.MeshBasicMaterial(),
-    groups = new Map();
+  const groups = new Map();
   const hub = new T.Object3D(),
     obj = new T.Object3D();
   let bucket = 0;
@@ -363,13 +371,12 @@ export function world(scene, track, high) {
 
   // Double-sided start gantry with a moving checker pennant on either side.
   const flags = [], arches = [];
-  const finishSign = painted("TURBO BENTO", "#241f48", "#fff9ce", true),
-    boostSign = painted("»  BOOST  »", "#241f48", "#ffd22a", true);
+  const signs = painted("#241f48", [["TURBO BENTO", "#fff9ce"], ["»  BOOST  »", "#ffd22a"]], 1024);
   function gantry(d, finish) {
     here(d);
     const tint = finish ? accent : gold;
     // Leave clearance for the airborne pack on the volcano finish straight.
-    const lift = lava && d === 0 ? 7 : d === -25 ? 0.65 : 0;
+    const lift = d === 0 ? (lava ? 7 : 3) : d === -25 ? 0.65 : 0;
     arches.push({ d, lift });
     if (lift) for (const side of [-1, 1]) put("box", ink, 9 * side, lift / 2, 0, 1.45, lift, 1.57);
     hub.translateY(lift);
@@ -382,28 +389,26 @@ export function world(scene, track, high) {
       for (let j = 0; j < 5; j++) put("ball", cream, 8.9 * s, 1.6 + j * 0.92, 0.93, 0.36, 0.36, 0.21, 0, 0, 0, true);
       put("pole", ink, 9 * s, 8.42, 0, 0.12, 4.2, 0.12);
       if (!finish) continue;
-      const banner = new T.InstancedMesh(geometry.box, neon, 15);
-      place(banner, pose(d, s * 9, 10.45 + lift));
+      // One moving section of the scenery batch per checker flag.
+      const banner = place(new T.Object3D(), pose(d, s * 9, 10.45 + lift));
+      const saved = bucket;
+      bucket = banner;
+      hub.matrix.identity();
       for (let i = 0; i < 5; i++)
-        for (let j = 0; j < 3; j++) {
-          const m = new T.Object3D();
-          m.position.set(s * (i + 0.5) * 0.47, -(j + 0.5) * 0.47, 0);
-          m.scale.set(0.475, 0.475, 0.07);
-          m.updateMatrix();
-          banner.setMatrixAt(i * 3 + j, m.matrix);
-          banner.setColorAt(i * 3 + j, new T.Color((i + j) % 2 ? ink : cream));
-        }
-      root.add(banner);
+        for (let j = 0; j < 3; j++)
+          put("box", (i + j) % 2 ? ink : cream, s * (i + 0.5) * 0.47, -(j + 0.5) * 0.47, 0,
+            0.475, 0.475, 0.07, 0, 0, 0, true);
       flags.push(banner);
+      bucket = saved;
+      hub.updateMatrix();
     }
     put("box", tint, 0, 7.26, 0, 19.68, 2.16, 1.86);
     put("box", ink, 0, 6.16, 0, 16.1, 0.28, 1.5);
     for (let j = -6; j <= 6; j++) put("ball", cream, j, 6.06, 0.86, 0.27, 0.27, 0.27, 0, 0, 0, true);
     for (const s of [-1, 1]) {
-      const sign = new T.Mesh(
-        new T.PlaneGeometry(14, 1.76),
-        finish ? finishSign : boostSign,
-      );
+      const sign = new T.Mesh(new T.PlaneGeometry(14, 1.76), signs);
+      const uv = sign.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, (uv.getY(i) + (finish ? 1 : 0)) * 0.5);
       place(sign, pose(d));
       sign.translateY(7.26 + lift);
       sign.translateZ(s * 0.942);
@@ -517,20 +522,21 @@ export function world(scene, track, high) {
     }
     if (i % 3 === 0) {
       const d = i * 14;
-      // Check the closing stretch too. The ready camera looks back at the
-      // second arch, across the last garland before the spline wraps.
-      let clearance = lava && (d < 42 || d > length - 28) ? 13.5 : 7.2;
-      for (const arch of arches) {
-        const delta = Math.abs(d - arch.d);
-        if (Math.min(delta, Math.abs(length - delta)) < 30)
-          clearance = Math.max(clearance, 11.4 + arch.lift);
+      // Suspend from level crossbars. Applying the road bank to an overhead
+      // strand drops the inside lanterns several metres on Skyway. Keep the
+      // entire airborne arc clear, including the strand after the finish.
+      const at = length - d <= 42 ? -25 : d;
+      here(at, 0, 0, true);
+      let clearance = night ? 16 : 14;
+      for (const ramp of track.ramps) {
+        const ahead = (length + at - ramp.d) % length;
+        if (ahead < (ramp.big ? 102 : 68)) clearance = Math.max(clearance, ramp.big ? 22 : 18);
       }
-      // Hang the final strand from the back arch itself. In perspective a
-      // strand several metres closer to the grid can cover the lettering.
-      if (length - d <= 42) {
-        here(-25);
-        clearance = 11.5;
-      } else here(d);
+      for (const arch of arches) {
+        const delta = Math.abs(at - arch.d);
+        if (Math.min(delta, Math.abs(length - delta)) < 30)
+          clearance = Math.max(clearance, 12 + arch.lift);
+      }
       for (let j = -4; j <= 4; j++) {
         const h = clearance + j * j * 0.083;
         put("box", ink, j * 2.42, h, 0, 2.57, 0.054, 0.06, j * 0.068);
@@ -599,13 +605,17 @@ export function world(scene, track, high) {
       root.remove(m);
       return m.geometry.applyMatrix4(m.matrix);
     });
-    root.add(new T.Mesh(mergeGeometries(parts), material));
+    // Let the karts and prelit scenery reject hidden normal-mapped pixels.
+    const merged = new T.Mesh(mergeGeometries(parts), material);
+    if (material !== signs) merged.renderOrder = 1;
+    root.add(merged);
     for (const part of parts) part.dispose();
   }
-  scenery(root, groups, sun, hemi);
+  const landscape = scenery(root, groups, sun, hemi, lava);
+  for (const f of flags) f.userData.section = groups.get(f).id;
 
   const cube = new T.BoxGeometry(1.55, 1.55, 1.55),
-    mystery = painted("?", "#008de7", "#ffffbb");
+    mystery = painted("#008de7", [["?", "#ffffbb"]]);
   const halo = new T.MeshBasicMaterial({
     color: 0x00faff,
     transparent: true,
@@ -616,8 +626,53 @@ export function world(scene, track, high) {
   const shellBox = new T.BoxGeometry(1.76, 1.76, 1.76);
   // The pickup and its transparent shell share transforms across both views.
   const pickups = new T.InstancedMesh(cube, mystery, track.boxes.length);
-  const glows = new T.InstancedMesh(shellBox, halo, track.boxes.length);
-  glows.instanceMatrix = pickups.instanceMatrix;
+  // Fixed ember origins precede the moving boxes in the same additive draw.
+  // Animate them on the GPU so neither view needs a particle update loop.
+  const sparks = lava ? Math.ceil(length / (high ? 1.6 : 3.2)) : 0;
+  const glows = new T.InstancedMesh(shellBox, halo, track.boxes.length + sparks);
+  const clock = { value: 0 };
+  if (!sparks) glows.instanceMatrix = pickups.instanceMatrix;
+  else {
+    const origin = new T.Matrix4();
+    for (let i = 0; i < sparks; i++) {
+      const side = i % 2 ? 1 : -1;
+      const { p } = pose(i * length / sparks, side * (10.2 + (i * 0.618034 % 1) * 11));
+      origin.makeTranslation(p.x, -1.8, p.z);
+      glows.setMatrixAt(i, origin);
+    }
+    halo.customProgramCacheKey = () => "embers-" + sparks;
+    halo.onBeforeCompile = (shader) => {
+      shader.uniforms.clock = clock;
+      shader.vertexShader = "uniform float clock; varying vec3 ember;\n" + shader.vertexShader
+        .replace("#include <project_vertex>", `
+          ember = vec3(0.);
+          #include <project_vertex>
+          if (gl_InstanceID < ${sparks}) {
+            float seed = float(gl_InstanceID);
+            float age = fract(seed * .381966 + clock * (.18 + .13 * fract(seed * .73)));
+            float hot = 4. * age * (1. - age);
+            vec3 p = instanceMatrix[3].xyz;
+            p.y += age * (7. + 12. * fract(seed * .47));
+            p.xz += vec2(sin(seed + age * 6.), cos(seed + age * 4.)) * 1.35;
+            mvPosition = viewMatrix * vec4(p, 1.);
+            // Flatten the cube to its front face and paint a soft corona.
+            mvPosition.xy += position.xy * vec2(.32,.45) * hot;
+            gl_Position = projectionMatrix * mvPosition;
+            ember = vec3(position.xy, .01 + hot);
+          }
+        `);
+      shader.fragmentShader = "varying vec3 ember;\n" + shader.fragmentShader
+        .replace("#include <opaque_fragment>", `
+          if (ember.z > 0.) {
+            float r = dot(ember.xy, ember.xy);
+            float core = 1. - smoothstep(.01, .09, r);
+            outgoingLight = mix(vec3(1.,.08,.008), vec3(1.,.78,.16), core);
+            diffuseColor.a = ember.z * (core + .47 * max(0., 1. - r * 1.5));
+          }
+          #include <opaque_fragment>
+        `);
+    };
+  }
   pickups.frustumCulled = glows.frustumCulled = false;
   root.add(pickups, glows);
   const boxes = track.boxes.map(b => {
@@ -669,9 +724,11 @@ export function world(scene, track, high) {
     root,
     animate(t, s, alpha = 1) {
       sky(t);
+      clock.value = t;
       for (const f of flags) {
         f.rotation.z = Math.sin(t * 4) * 0.12;
-        f.updateMatrixWorld();
+        f.updateMatrix();
+        landscape.setMatrixAt(f.userData.section, f.matrix);
       }
       let count = 0;
       for (let i = 0; i < boxes.length; i++) {
@@ -684,9 +741,15 @@ export function world(scene, track, high) {
         m.position.y = m.userData.base + 0.2 * Math.sin(t * 3 + i);
         m.scale.setScalar(wait > 0 ? 1 - wait / 9 : 1);
         m.updateMatrix();
+        if (sparks) glows.setMatrixAt(sparks + count, m.matrix);
         pickups.setMatrixAt(count++, m.matrix);
       }
-      pickups.count = glows.count = count;
+      pickups.count = count;
+      glows.count = sparks + count;
+      if (sparks) {
+        glows.instanceMatrix.addUpdateRange(sparks * 16, count * 16);
+        glows.instanceMatrix.needsUpdate = true;
+      }
       pickups.instanceMatrix.needsUpdate = true;
       let balls = 0,
         spills = 0;

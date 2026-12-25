@@ -3,7 +3,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { parts } from "./assets.js";
-import { tier } from "./sim.js";
+import { tier, STALL, ROCKET } from "./sim.js";
+import { RECOVERY } from "./items.js";
 
 let library, loading;
 // The single-file export forbids network requests and uses the inline rig.
@@ -27,15 +28,15 @@ export function prepare() {
     })); // The embedded recipe also works offline.
 }
 
-function buildPart(recipe) {
+function buildPart(recipe, distant = false) {
   const meshes = recipe.map(([shape, color, x, y, z, w, h, d, rz, rx, ry]) => {
     let g;
     if (shape === "box") g = new RoundedBoxGeometry(w, h, d, 1, Math.min(w, h, d) * 0.21);
     else {
       g =
         shape === "ball"
-          ? new T.SphereGeometry(0.5, 14, 9)
-          : new T.CylinderGeometry(shape === "cyl" ? 0.5 : 0.055, 0.5, 1, 18);
+          ? new T.SphereGeometry(0.5, distant ? 8 : 14, distant ? 5 : 9)
+          : new T.CylinderGeometry(shape === "cyl" ? 0.5 : 0.055, 0.5, 1, distant ? 8 : 18);
       g = g.toNonIndexed().scale(w, h, d);
     }
     g.deleteAttribute("uv");
@@ -112,7 +113,7 @@ export function kartModel(animal, accent, cache = {}, gallery = false) {
       g = local[name];
     }
     const mesh = gallery ? new T.Mesh(g, mat) : new T.Object3D();
-    pieces.push({ node: mesh, shape: g, wheel: name === "wheel" });
+    pieces.push({ node: mesh, shape: g });
     mesh.name = name;
     mesh.position.set(x, y, z);
     parent.add(mesh);
@@ -171,7 +172,7 @@ export function createAsset(accent = "#ff5e3a") {
 const STIFF = 230,
   DAMP = 13.5;
 export function motionState() {
-  return { squash: 0, squashV: 0, pitch: 0, pitchV: 0, drift: 0, turbo: 0, pulse: 0, dust: 0, tier: 0, spinFrom: 0 };
+  return { squash: 0, squashV: 0, pitch: 0, pitchV: 0, drift: 0, turbo: 0, pulse: 0, dust: 0, spin: 0 };
 }
 
 /** Feed a race event into the springs of the kart it happened to. */
@@ -193,6 +194,15 @@ export function kick(rig, kind, strength = 0) {
       m.squashV -= Math.min(8, strength * 0.62);
       m.pitchV -= 1.5;
       m.dust = 1;
+      break;
+    case "stall":
+      m.squashV -= 6;
+      m.pitchV -= 1.6;
+      break;
+    case "rocket":
+      m.turbo = 1;
+      m.pitchV += 3;
+      m.squashV -= 4;
       break;
     case "boost":
       m.pitchV += 2.3;
@@ -233,16 +243,15 @@ export function animate(rig, k, t, dt, motion, steer, h, spin) {
     wave = Math.sin(t * (13 + 11 * pace) + k.id * 1.9),
     flap = Math.sin(t * (17 + 15 * pace) + k.id),
     air = Math.min(1, h);
-  if (spin) m.spinFrom = Math.max(m.spinFrom, spin);
-  else m.spinFrom = 0;
-  // Two whole turns that slow into the driving line, whatever the hit.
-  const left = m.spinFrom ? spin / m.spinFrom : 0;
-  root.rotation.y = left ? Math.PI * 4 * left * left : -steer * 0.17 - drift * 0.34;
+  // Use the actual hit duration, even if a replay resumes mid-spin.
+  const left = k.spinTicks ? spin / k.spinTicks : 0;
+  m.spin = left;
+  root.rotation.y = -steer * 0.17 - drift * 0.34 + motion * Math.PI * 2 * left * (1.6 - 0.6 * left);
   root.rotation.x = m.pitch;
-  root.rotation.z = motion * drift * 0.045;
+  root.rotation.z = motion * (drift * 0.045 + Math.sin(left * Math.PI * 2) * 0.23);
   // Weight rolls to the outside wheels while the driver leans for the apex.
   body.rotation.z = (steer * 0.075 + drift * 0.05) * motion;
-  body.position.y = (squash * 0.42 + 0.011 * Math.sin(t * 47 + k.id) * (1 + turbo) + air * 0.07) * motion;
+  body.position.y = (squash * 0.42 + (k.rev ? 0.042 : 0.011) * Math.sin(t * 47 + k.id) * (1 + turbo) + air * 0.07) * motion;
   body.scale.set(1 - squash * 0.48, 1 + squash, 1 - squash * 0.48);
   head.rotation.z = (-steer * 0.2 - drift * 0.2 + wave * 0.022) * motion;
   head.rotation.y = -steer * 0.36 - drift * 0.2;
@@ -263,7 +272,7 @@ export function animate(rig, k, t, dt, motion, steer, h, spin) {
   }
   // A small celebration for drivers waiting at the line.
   if (k.done) root.position.y = motion * Math.abs(Math.sin(t * 5.2 + k.id)) * 0.34;
-  else root.position.y = 0;
+  else root.position.y = motion * 0.48 * Math.sin(left * Math.PI);
 }
 
 const TIERS = [0xffffff, 0x25b4ff, 0xff8420, 0xff5ce0];
@@ -346,25 +355,38 @@ export function garage(root, rigs, shadowMap, high = true) {
     PUFFS = high ? 6 : 4;
   const MOTES = high ? 8 : 4;
   const all = [...new Set(rigs.flatMap((r) => r.parts.map((p) => p.shape)))];
-  const wheel = plain(buildPart(farWheel));
+  // Small facial details and gloves use the same shapes with fewer segments
+  // beyond 27 metres. Both eyes use the nearer camera's level of detail.
+  const distant = new Map([["wheel", plain(buildPart(farWheel, true))]]);
+  for (const { head, bar } of rigs)
+    for (const { name } of [head, bar])
+      if (!distant.has(name)) distant.set(name, plain(buildPart(parts[name], true)));
   const paint = batch(
     root,
     rigs.length * PARTS,
-    [...all.map(plain), wheel],
+    [...all.map(plain), ...distant.values()],
     new T.MeshPhongMaterial({ vertexColors: true, shininess: 34, specular: 0x252331 }),
   );
-  const far = paint.ids.at(-1);
+  const names = [...distant.keys()];
   // Keep the instance colour channel off here. Paint is in the vertices.
   for (const rig of rigs)
     for (const p of rig.parts) {
       p.near = paint.ids[all.indexOf(p.shape)];
       p.id = paint.mesh.addInstance(p.near);
+      p.distant = names.includes(p.node.name) ? paint.ids[all.length + names.indexOf(p.node.name)] : null;
       p.far = false;
     }
   const cone = new T.ConeGeometry(1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5),
     puff = new T.IcosahedronGeometry(1, 1);
   puff.setIndex(Array.from({ length: puff.attributes.position.count }, (_, i) => i));
-  const solid = batch(root, rigs.length * (SPARKS + PUFFS), [cone, puff], new T.MeshBasicMaterial());
+  const star = new T.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5, r = i % 2 ? 0.47 : 1;
+    if (!i) star.moveTo(0, r);
+    else star.lineTo(Math.sin(a) * r, Math.cos(a) * r);
+  }
+  const solid = batch(root, rigs.length * (SPARKS + PUFFS + 3),
+    [cone, puff, new T.ShapeGeometry(star), new T.BoxGeometry()], new T.MeshBasicMaterial());
   // Vertex colours shape the light: rims for the bubble, a soft pool on the road.
   const ball = shaded(new T.SphereGeometry(1, 20, 12), (x, y) => 0.45 + 0.55 * Math.abs(y)),
     ring = shaded(new T.TorusGeometry(1, 0.11, 6, 28).rotateX(Math.PI / 2), () => 1),
@@ -407,10 +429,11 @@ export function garage(root, rigs, shadowMap, high = true) {
     rig.motes = Array.from({ length: MOTES }, (_, i) => add(glow, 5, i % 3 ? 0xffcf40 : 0x5eefff));
     rig.sparks = Array.from({ length: SPARKS }, () => add(solid, 0, TIERS[1]));
     rig.puffs = Array.from({ length: PUFFS }, () => add(solid, 1, 0xfff1de));
+    rig.stars = [0, 1, 2].map((i) => add(solid, 2, i === 1 ? 0xffffff : 0xffdc28));
     rig.shield = add(glow, 0, 0xffe64e);
     rig.embers = [0, 1].map(() => add(glow, 2, TIERS[1]));
     rig.ring = add(glow, 1, TIERS[1]);
-    rig.effects = [...rig.flames, ...rig.motes, ...rig.sparks, ...rig.puffs, rig.shield, ...rig.embers, rig.ring];
+    rig.effects = [...rig.flames, ...rig.motes, ...rig.sparks, ...rig.puffs, ...rig.stars, rig.shield, ...rig.embers, rig.ring];
     rig.shown = true;
   }
   function paintTo(fx, hex) {
@@ -430,7 +453,7 @@ export function garage(root, rigs, shadowMap, high = true) {
     const lod = distance > 27;
     for (let i = 0; i < PARTS; i++) {
       const p = rig.parts[i];
-      if (p.wheel && p.far !== lod) paint.mesh.setGeometryIdAt(p.id, (p.far = lod) ? far : p.near);
+      if (p.distant != null && p.far !== lod) paint.mesh.setGeometryIdAt(p.id, (p.far = lod) ? p.distant : p.near);
       paint.mesh.setMatrixAt(p.id, p.node.matrixWorld);
     }
     const shade = Math.max(0.42, 1 - Math.max(0, h) * 0.085);
@@ -440,14 +463,33 @@ export function garage(root, rigs, shadowMap, high = true) {
     for (const fx of rig.effects) fx.on = false;
     const { turbo, pulse, dust } = m,
       charge = k.drift ? tier(k.charge) : 0;
+    if (m.spin || (k.grace > RECOVERY - 21 && !k.done)) {
+      const recovery = m.spin ? 0 : (RECOVERY - k.grace) / 21;
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.0944 + motion * (m.spin * 8 + recovery * 1.7);
+        const orbit = 1.15 + recovery, r = (0.31 + 0.07 * Math.cos(a)) * (1 - recovery);
+        // Parent these to the chassis frame so they face the chase camera.
+        turn.setFromEuler(euler.set(-0.19, 0, a * 1.5));
+        set(rig.stars[i], rig, Math.cos(a) * orbit, 3.58 + Math.sin(a * 2) * 0.2 + recovery * 0.64,
+          Math.sin(a) * orbit, r, r, r, turn, rig.frame);
+      }
+    }
+    if (k.stall && motion) {
+      for (let i = 0; i < PUFFS; i++) {
+        const u = 1 - k.stall / STALL, r = (0.16 + 0.28 * Math.sin(u * Math.PI)) * (1 - u ** 4);
+        set(rig.puffs[i], rig, (i % 2 ? 1 : -1) * (0.63 + i * u * 0.22),
+          0.65 + u * (1 + i * 0.17), 1.82 + u * (1 + i % 3 * 0.37), r, r, r);
+      }
+    }
     if (turbo > 0.03) {
+      const launch = 1 + motion * Math.max(0, 1 - (ROCKET - k.rocket) / 30) * 0.85;
       for (let i = 0; i < 4; i++) {
         const inner = i % 2,
           side = i < 2 ? -0.64 : 0.64,
           flick = 1 + motion * (0.14 * Math.sin(t * 51 + i * 2.2) + 0.09 * Math.sin(t * 83 + k.id)),
-          wide = (inner ? 0.175 : 0.32) * (0.58 + turbo * 0.42);
+          wide = launch * (inner ? 0.175 : 0.32) * (0.58 + turbo * 0.42);
         turn.setFromEuler(euler.set(-0.04 + 0.035 * motion * Math.sin(t * 39 + i), side * 0.07, 0));
-        set(rig.flames[i], rig, side, 0, 0.34, wide, wide, (inner ? 1.42 : 2.15) * turbo * flick, turn, rig.pipes);
+        set(rig.flames[i], rig, side, 0, 0.34, wide, wide, (inner ? 1.42 : 2.15) * turbo * flick * launch, turn, rig.pipes);
       }
       for (let i = 0; motion && i < rig.motes.length; i++) {
         const u = (t * 3.2 + i * 0.38197 + k.id * 0.27) % 1,
@@ -531,7 +573,28 @@ export function garage(root, rigs, shadowMap, high = true) {
       }
     }
   }
-  return { place, show, meshes: [paint.mesh, solid.mesh, glow.mesh, floor.mesh] };
+  // Reuse the tyre spark slots for paper once racing ends.
+  const paper = [0xff4f64, 0xffd232, 0x3dfcc3, 0x44ceff, 0xff87eb, 0xffffff];
+  function celebrate(rig, time) {
+    for (let i = 0; i < SPARKS; i++) {
+      const fx = rig.sparks[i], seed = i + rig.shade * 7;
+      const u = (time * 0.58 + (i % 4) * 0.25) % 1;
+      const a = seed * 2.4, r = 1.4 + 3.4 * u;
+      if (!rig.paper) solid.mesh.setGeometryIdAt(fx.id, solid.ids[3]);
+      paintTo(fx, paper[seed % paper.length]);
+      turn.setFromEuler(euler.set(a + time * 8, a, time * 5 + i));
+      set(fx, rig, r * Math.cos(a), 1 + u * (19 - 20 * u), Math.sin(a) * r,
+        0.14, 0.29, 0.025, turn, rig.frame);
+    }
+    rig.paper = true;
+  }
+  function resetPaper() {
+    for (const rig of rigs) if (rig.paper) {
+      for (const fx of rig.sparks) solid.mesh.setGeometryIdAt(fx.id, solid.ids[0]);
+      rig.paper = false;
+    }
+  }
+  return { place, show, celebrate, resetPaper, meshes: [paint.mesh, solid.mesh, glow.mesh, floor.mesh] };
 }
 
 /** The Team Slipstream: one camera-facing strip bent in the vertex shader. */
@@ -589,6 +652,7 @@ export function slipstream(root, colors) {
   );
   mesh.frustumCulled = false;
   mesh.visible = false;
+  mesh.material.forceSinglePass = true;
   mesh.renderOrder = 3;
   root.add(mesh);
   return { mesh, uniforms };

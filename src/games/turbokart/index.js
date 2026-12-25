@@ -1,6 +1,6 @@
 import * as T from "three";
 import { meta } from "./meta.js";
-import { createRace, ordinal } from "./sim.js";
+import { createRace, ordinal, GRID } from "./sim.js";
 import { kartModel, animate, garage, kick, motionState, slipstream, prepare as prepareKarts } from "./karts.js";
 import { createHud, hudArt, shellEdges } from "./hud.js";
 import { ITEMS } from "./items.js";
@@ -109,12 +109,56 @@ export function createGame({
   function settle() {
     for (const rig of rigs) Object.assign(rig.motion, motionState());
   }
+  // The player stops its frame loop after the last tick. Keep a bounded
+  // presentation-only encore alive behind the result card.
+  let podium = false, elapsed = 0, frame = 0, stamp = 0, winners = 0;
+  const overlay = renderer?.domElement?.closest?.(".stage")?.querySelector("#overlay");
+  let restoreCard;
+  function stopPodium() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = elapsed = 0;
+    if (podium) crew.resetPaper();
+    podium = false;
+    restoreCard?.();
+    restoreCard = null;
+  }
+  function encore(now) {
+    frame = 0;
+    render(clamp((now - stamp) / 1000, 0, 0.067), "ended");
+    stage.draw();
+  }
+  function victory(dt, motion) {
+    if (!podium) {
+      podium = true;
+      const [p, q] = s.karts;
+      const winner = s.solo ? s.karts.findIndex((k) => k.rank === 1) : p.rank < q.rank ? 0 : 1;
+      winners = s.coop ? 3 : 1 << winner;
+      if (overlay) {
+        const { backdropFilter, justifyContent, alignItems } = overlay.style;
+        restoreCard = () => Object.assign(overlay.style, { backdropFilter, justifyContent, alignItems });
+        overlay.style.backdropFilter = "none";
+      }
+    }
+    elapsed = motion ? Math.min(9, elapsed + dt) : 9;
+    if (elapsed < 9 && stage?.draw && !frame && typeof requestAnimationFrame === "function") {
+      stamp = performance.now();
+      frame = requestAnimationFrame(encore);
+    }
+    const angle = motion ? 0.84 * Math.cos(Math.PI * elapsed / 9) : 0.32;
+    const radius = s.coop ? 10 : 7.6;
+    camera.position.copy(track.pose(1 + radius * Math.cos(angle), radius * Math.sin(angle), 3.4, chase).p);
+    camera.lookAt(track.pose(1, 0, 1.95, target).p);
+    camera.fov = 47;
+    camera.updateProjectionMatrix();
+  }
   function render(dt = 0, state = "ready", alpha = 1) {
+    if (state !== "ended" && podium) stopPodium();
     if (ready !== (state === "ready")) snap = true;
     ready = state === "ready";
     if (snap) settle();
     const motion = reducedMotion ? 0 : 1;
     t += dt * motion;
+    if (state === "ended" && s.ended) victory(dt, motion);
     audio.update(s, state);
     course.animate(t, s, alpha);
     for (const eye of eyes) eye.d = rigDistance(eye.id, alpha);
@@ -122,8 +166,9 @@ export function createGame({
       const k = s.karts[i],
         rig = rigs[i],
         last = previous[i];
-      const d = lerp(k.prevD, k.d, alpha),
-        x = lerp(k.prevX, k.x, alpha);
+      if (podium && !(winners & (1 << i))) continue;
+      const d = podium ? 1 : lerp(k.prevD, k.d, alpha),
+        x = podium ? (s.coop ? (i ? 2.05 : -2.05) : 0) : lerp(k.prevX, k.x, alpha);
       let h = lerp(k.prevH, k.h, alpha);
       // Follow the inclined deck until the simulation applies the launch.
       for (const ramp of track.ramps) {
@@ -131,16 +176,30 @@ export function createGame({
         if (approach > 0 && approach < 6 && (ramp.big || Math.abs(x - ramp.x) < 3.4))
           h = Math.max(h, 1.05 * (1 - approach / 6));
       }
+      if (podium) h = motion * 0.68 * Math.abs(Math.sin(elapsed * 5.2 + i));
       rig.d = d;
       rig.x = x;
       place(rig.frame, track.pose(d, x, 0.115, rig.pose));
       rig.frame.position.y += h - 0.064;
+      if (!ready && s.tick > 0 && s.tick < GRID) {
+        // Interpolate the idling suspension while all eight grid slots stay fixed.
+        const phase = s.tick * 0.8 + i;
+        rig.frame.position.y += motion * lerp(Math.sin(phase - 0.8), Math.sin(phase), alpha) * (k.rev ? 0.038 : 0.016);
+      }
       const spin = k.spin > last.spin ? k.spin : lerp(last.spin, k.spin, alpha);
       animate(rig, k, t, dt, motion, lerp(last.steer, k.steer, alpha), h, spin);
-      if (h) rig.root.rotation.x += clamp(lerp(last.vy, k.vy, alpha) * 0.02, -0.2, 0.26);
+      if (podium) {
+        rig.root.position.y = 0;
+        rig.head.rotation.z = motion * Math.sin(elapsed * 5 + i) * 0.21;
+      } else if (h) rig.root.rotation.x += clamp(lerp(last.vy, k.vy, alpha) * 0.02, -0.2, 0.26);
       let near = Infinity;
       if (!ready) for (const eye of eyes) near = Math.min(near, Math.abs(wrap(d - eye.d + half, track.length) - half));
-      crew.place(rig, k, t, motion, h, ready ? 0 : near);
+      crew.place(rig, k, t, motion, h, ready || podium ? 0 : near);
+      if (podium && motion) crew.celebrate(rig, elapsed);
+    }
+    if (podium) {
+      ribbon.mesh.visible = false;
+      return;
     }
     slip(dt, motion);
     for (const eye of eyes) aim(eye, dt, motion);
@@ -218,8 +277,23 @@ export function createGame({
     const walk = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
     try {
-      if (ready) {
-        crew.show(0);
+      if (ready || podium) {
+        crew.show(podium ? ~winners : 0);
+        if (podium) {
+          // Leave the visible half of the canvas for the winners.
+          const { x: w, y: h } = renderer.getSize(size);
+          const wide = overlay && w >= 960, tall = overlay && !wide && h >= 880;
+          if (overlay) {
+            overlay.style.justifyContent = wide ? "flex-start" : "center";
+            overlay.style.alignItems = tall ? "flex-end" : "center";
+          }
+          camera.aspect = w / h;
+          camera.fov = Math.max(47, 2 * Math.atan(0.43 / camera.aspect) * 180 / Math.PI);
+          camera.updateProjectionMatrix();
+          if (wide) camera.projectionMatrix.elements[8] = -0.47;
+          if (tall) camera.projectionMatrix.elements[9] = -0.51;
+          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        }
         renderer.render(scene, camera);
       } else views();
     } finally {
@@ -312,6 +386,7 @@ export function createGame({
   eyes[0].hud?.compile(renderer);
   return {
     reset() {
+      stopPodium();
       reset();
       capture();
       audio.reset();
@@ -343,6 +418,7 @@ export function createGame({
       };
     },
     dispose() {
+      stopPodium();
       register?.(null);
       audio.dispose();
       for (const eye of eyes) eye.hud?.dispose();
