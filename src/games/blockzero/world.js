@@ -16,6 +16,112 @@ const UNTILED = new Set(["print", "props", "foliage", "far", "paint", "glow", "g
 // Distant geometry has its own optical depth. It must not inherit arena fog.
 export const AERIAL_DENSITY = .00072;
 const aerial = `float aerialFog(float metres){return 1.-exp(-${AERIAL_DENSITY}*metres);}`;
+// Normalised Henyey-Greenstein forward lobe (g = .5). Keep the palette of
+// each map, including the low radiance of the night skies.
+const mie = /* glsl */`
+  vec3 mieHaze(vec3 air,float mu){
+    float d=1.25-clamp(mu,-1.,1.);
+    float forward=.125*inversesqrt(d*d*d);
+    vec3 slate=air*vec3(.53,.71,1.04);
+    return mix(slate,air,.57+.38*mu)+vec3(1.,.54,.16)*length(air)*(.74*forward+.22*smoothstep(.23,.87,mu));
+  }
+`;
+const scattering = night => /* glsl */`
+  float backlitSSS(vec3 V,vec3 L,vec3 N){
+    float scatter=pow(clamp(dot(V,-L+N*.38),0.,1.),3.);
+    ${night ? "" : `
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
+      vec3 coord=vDirectionalShadowCoord[0].xyz;
+      if(receiveShadow && all(lessThan(abs(coord-.5),vec3(.5))))
+        scatter*=.28+.72*texture(directionalShadowMap[0],coord);
+    #endif`}
+    return scatter;
+  }
+`;
+const backlight = "backlitSSS(normalize(vViewPosition),mat3(viewMatrix)*uSunDir,normal)";
+const foliageLight = /* glsl */`
+  vec3 leaf=diffuseColor.rgb;
+  float chlorophyll=smoothstep(-.008,.048,leaf.g-.65*leaf.b-.21*leaf.r);
+  vec3 transmitted=(leaf*vec3(.84,.78,.29)+vec3(.038,.049,.009))*chlorophyll;
+`;
+function translucent(f, leaf, night, mask="1.") {
+  return f.replace("void main() {", scattering(night)+"\nvoid main() {")
+    .replace("#include <opaque_fragment>", `{
+      float transmission=${backlight}*${night ? ".13" : "1."}*${mask};
+      ${leaf ? foliageLight : `
+        float hem=1.;
+        #ifdef USE_MAP
+          vec2 edge=abs(fract(vMapUv)-.5);
+          hem=1.-.84*smoothstep(.42,.498,max(edge.x,edge.y));
+        #endif
+        vec3 transmitted=diffuseColor.rgb*vec3(.82,.42,.16)*hem;`}
+      outgoingLight+=transmitted*transmission;
+    }
+    #include <opaque_fragment>`);
+}
+
+// Region palms, shrubs and the streamed forest share draws with lamps,
+// vehicles and rocks. Mark only their geometry in the private batch buffer.
+// Geometry IDs survive culling and reordering of the multi-draw list.
+const plants = new Set(["pine","fir","fern","jacaranda","palm_date","shrub","desert_trees"]);
+function dressLandscape(group, source, manifest, placements, sunDir, detail=false) {
+  const release=dressLevel(group,source,manifest.id,placements,detail);
+  if (!placements?.some(([key])=>plants.has(key))) return release;
+  const batch=group.children.at(-1), m=batch.material;
+  const seen=new Set(), mask=new Uint8Array(batch.geometry.attributes.position.count);
+  placements.forEach(([key],i)=>{
+    if (!plants.has(key) || seen.has(key)) return;
+    seen.add(key);
+    const {vertexStart,vertexCount}=batch.getGeometryRangeAt(batch.getGeometryIdAt(i));
+    mask.fill(1,vertexStart,vertexStart+vertexCount);
+  });
+  batch.geometry.setAttribute("plant",new THREE.BufferAttribute(mask,1));
+  m.customProgramCacheKey=()=>"bz:canopy";
+  m.onBeforeCompile=shader=>{
+    shader.uniforms.uSunDir={value:sunDir};
+    shader.vertexShader="attribute float plant; varying float vPlant;\n"+shader.vertexShader
+      .replace("#include <begin_vertex>","#include <begin_vertex>\nvPlant=plant;");
+    shader.fragmentShader=mie+"uniform vec3 uSunDir; varying float vPlant;\n"+
+      translucent(shader.fragmentShader.replace("#include <opaque_fragment>",`
+        // A flat leaf card should not mirror the solar disc as a single pane.
+        outgoingLight=mix(outgoingLight,min(outgoingLight,diffuseColor.rgb*1.65+.018),vPlant);
+        #include <opaque_fragment>`),true,false,"vPlant").replace("#include <opaque_fragment>",`
+        vec3 sight=-vViewPosition*mat3(viewMatrix);
+        vec3 air=mieHaze(vec3(.55,.46,.42),dot(normalize(sight),uSunDir));
+        outgoingLight=mix(outgoingLight,air,.27*smoothstep(35.,135.,length(sight)));
+        #include <opaque_fragment>`);
+  };
+  return release;
+}
+
+// Most lamp faces are indexed quads without UVs. Give those faces local
+// coordinates once, leaving rounded tubes to use their interpolated normals.
+function lampLenses(g) {
+  if (g.attributes.lens || !g.index) return;
+  const data = new Int8Array(g.attributes.position.count*2), idx = g.index.array;
+  for (let i=0; i+5<idx.length; i+=6) {
+    if (idx[i]!==idx[i+3] || idx[i+2]!==idx[i+4]) continue;
+    const a=idx[i]*2,b=idx[i+1]*2,c=idx[i+2]*2,d=idx[i+5]*2;
+    data[a]=data[a+1]=data[b+1]=data[d]=-1;
+    data[b]=data[c]=data[c+1]=data[d+1]=1;
+  }
+  g.setAttribute("lens",new THREE.BufferAttribute(data,2));
+}
+
+const incandescent = /* glsl */`
+  vec3 hotCore(vec3 light,float face){
+    float peak=max(light.r,max(light.g,light.b));
+    float core=pow(clamp(face,0.,1.),5.);
+    return light*(.68+.45*face)+peak*vec3(.65,.59,.49)*core;
+  }
+`;
+
+// Keep hot numeric fields separate from { value: texture } so V8 can store
+// doubles in place. The shared wind uniform is also the world clock.
+class ScalarUniform {
+  constructor(value) { this.value = value; }
+}
+
 const WEAR = new Set(["sand", "asphalt", "grass", "paving", "concrete", "stucco", "siding", "roof"]);
 
 /** Shared uniforms so mode changes and flashes reach every map material. */
@@ -371,6 +477,9 @@ function finishSurface(m, key, v, f, industrial, scan) {
   f = f.replace("#include <normal_fragment_maps>", m.normalMap ?
     maps.replace("mapN.xy *= normalScale;", `mapN.xy=mapN.xy*normalScale+bump;${key === "asphalt" ? "mapN.xy*=1.-wet*.87;" : ""}`) :
     `normal=normalize(normal+mat3(viewMatrix)*vec3(bump.x,bump.y,bump.x));`);
+  if (key === "asphalt") f = f.replace("#include <lights_physical_fragment>", `
+    roughnessFactor=mix(clamp(roughnessFactor,.72,.92),.105,wet);
+    #include <lights_physical_fragment>`);
   if (scan) f = f.replace("#include <lights_physical_fragment>", `normal=normalize(normal+mat3(viewMatrix)*scanSlope${key === "asphalt" ? "*(1.-wet*.87)" : ""});
     #include <lights_physical_fragment>`).replace("#include <aomap_fragment>", scanLight(true));
   if (ground) f = f.replace("#include <opaque_fragment>", "outgoingLight*=1.-.58*ao;\n#include <opaque_fragment>");
@@ -390,7 +499,7 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
     vec2 metres=abs(axis.y)>.65?surfacePoint.xz:vec2(surfacePoint.x+surfacePoint.z,surfacePoint.y);
     float footprint=max(fwidth(metres.x),fwidth(metres.y));
     float detailWeight=1.-smoothstep(.008,.046,footprint);
-    vec4 aggregate=texture2D(uRelief,metres*${road?".091":".29"})-.5;
+    vec4 aggregate=texture2D(uRelief,metres*${road?".091,1.25":".29"})-.5;
     vec3 gritSample=texture2D(uRelief,metres*1.84+aggregate.rg*.009).rgb-.5;
     float textureHeight=gritSample.b*detailWeight+.47*aggregate.b;
     diffuseColor.rgb*=1.+textureHeight*${metal?".17":".39"};
@@ -415,11 +524,12 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
       roughnessFactor=mix(roughnessFactor,.76,.37*patina);` : ""}
     ${road ? `
       // Multi-octave rain-puddle mask: low-freq pools + fine ripple breakup.
-      float puddleBase=aggregate.b+.21*gritSample.b;
+      float puddleBase=aggregate.b+.105*gritSample.b;
       float puddleFine=texture2D(uRelief,metres*1.17+aggregate.rg*.006).b-.5;
-      float puddleMask=smoothstep(.02,.19,puddleBase+.14*puddleFine)*smoothstep(.82,.99,axis.y);
+      float puddleMask=smoothstep(.015,.155,puddleBase+.09*puddleFine)*smoothstep(.82,.99,axis.y);
       float puddleEdge=smoothstep(.02,.28,puddleBase+.09*puddleFine)*smoothstep(.80,.99,axis.y);
       float puddle=puddleMask;
+      roughnessFactor=mix(.72,.92,clamp(.5+.85*gritSample.b-.42*textureHeight,0.,1.));
       // Inside puddle: mirror-wet roughness + darkened albedo.
       diffuseColor.rgb*=1.-.44*puddle;
       roughnessFactor=mix(roughnessFactor,mix(.08,.05,puddle),puddle);
@@ -429,7 +539,6 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
       // Outside puddle: gritty damp concrete weathering.
       float dryGrime=(1.-puddleEdge)*smoothstep(.3,.7,1.-axis.y)*.18;
       diffuseColor.rgb*=1.-dryGrime;
-      roughnessFactor=mix(roughnessFactor,mix(roughnessFactor,mix(.68,.90,gritSample.b*.5+.5),1.-puddleEdge),1.-puddle);
       ${scan ? "scanSlope*=1.-.92*puddle; scanOpen=mix(scanOpen,1.,puddle);" : ""}` : ""}
   `);
   if (scan) {
@@ -443,16 +552,28 @@ function aggregate(f, key, coast = false, mapped = true, scan = null, sun = fals
     "mapN.xy *= normalScale;",`mapN.xy=(mapN.xy*normalScale${joints ? "*(1.+.45*uScanMix.x)" : ""}+slope)${road?"*(1.-.92*puddle)":""};`));
 }
 
+// Use the same moving ripple for the panoramic sky and projected neon.
+// Its footprint goes to zero on dry aggregate and below pixel resolution.
+const rainFilm = /* glsl */`
+  vec3 filmNormal(vec3 n,vec2 p,float wet){
+    vec2 tilt=sin(p*vec2(37.,49.)+sin(p.yx*21.)+uWind*vec2(-5.,4.));
+    tilt*=.0037*wet*(1.-smoothstep(.012,.066,length(fwidth(p))));
+    return normalize(mix(n,vec3(0.,1.,0.),wet*.77)+vec3(tilt.x,0.,tilt.y));
+  }
+`;
+
 // Analytic sky reflection for the dock road and depot yard. The harbour sky
 // covers the sphere, whereas the warehouse dome stores the upper half only.
 function wetPavement(f, depot) {
-  return "uniform sampler2D uSky;\n"+f.replace("#include <opaque_fragment>",`
-    vec3 mirror=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+  return "uniform float uWind; uniform sampler2D uSky;\n"+rainFilm+f.replace("#include <opaque_fragment>",`
+    vec3 filmN=filmNormal(normal*mat3(viewMatrix),${depot?"place.xz,wet":"metres,puddle"});
+    vec3 mirror=reflect(-normalize(vViewPosition)*mat3(viewMatrix),filmN);
     float latitude=asin(clamp(mirror.y,0.,1.))/3.14159265;
     vec2 skyUV=vec2(atan(mirror.z,mirror.x)/6.2831853+.5,${depot?"latitude*2.":"latitude+.5"});
-    float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
-    float film=${depot?"wet":"puddle"}*(.055+.56*fresnel);
-    vec3 skyLight=textureLod(uSky,skyUV,1.1+roughnessFactor*3.).rgb;
+    float fresnel=pow(1.-clamp(dot(filmN,normalize(vViewPosition)*mat3(viewMatrix)),0.,1.),5.);
+    float film=${depot?"wet":"puddle"}*(.085+.76*fresnel);
+    float cone=smoothstep(.01,.09,length(fwidth(mirror)));
+    vec3 skyLight=textureLod(uSky,skyUV,.38+roughnessFactor*3.+1.8*cone).rgb;
     outgoingLight=mix(outgoingLight,skyLight,film);
     #include <opaque_fragment>`);
 }
@@ -482,36 +603,38 @@ function mannequin(rig, up) {
   };
   return m;
 }
-export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, coast = false, scan = false } = {}) {
+export function patchMaterial(m, rig, { key = "", baked = false, paint = false, glow = false, tint = false, team = false, wear = false, far = false, detail = false, atmosphere = false, kit = false, testSite = false, coast = false, scan = false, verdant = false, night = false } = {}) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, m.userData.uniforms ?? {});
     let f = shader.fragmentShader, v = shader.vertexShader;
     f = f.replace("#include <common>", "#include <common>\n" + flashPars + "uniform float uAmbient;" + (m.userData.pars ?? ""));
+    const surface = night ? m.name : key;
+    const leaf = surface === "foliage", cloth = ["fabric","cloth","tapestry"].includes(surface);
+    if (far || atmosphere || wear || night || leaf || cloth || key === "sea" || key === "slush")
+      f = "uniform vec3 uSunDir;\n"+f;
     if (!far && (atmosphere || wear)) {
-      f = f.replace("#include <common>", "#include <common>\nuniform vec3 uSunDir;\n#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0\nuniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];\n#endif\n")
-        .replace("#include <color_fragment>", `#include <color_fragment>
+      f = f.replace("#include <color_fragment>", `#include <color_fragment>
           vec3 ray = -vViewPosition * mat3(viewMatrix);
-          vec3 place = cameraPosition + ray;
-          float alignment = max(0.,dot(normalize(ray),uSunDir));`)
-        .replace("#include <fog_fragment>", `#ifdef USE_FOG
-          float forwardGlow = pow(alignment, 10.);
-          // Jittered samples along the view ray reuse the orthographic sun map.
-          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
-            if(alignment>.53 && vFogDepth<48.){
-              vec3 start=(directionalShadowMatrix[0]*vec4(cameraPosition,1.)).xyz;
-              vec3 stepRay=(vDirectionalShadowCoord[0].xyz-start)*.25;
-              vec3 pos=start+stepRay*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-              float lit=0.;
-              for(int i=0;i<4;i++){lit+=texture(directionalShadowMap[0],pos);pos+=stepRay;}
-              gl_FragColor.rgb+=vec3(1.,.52,.18)*lit*min(.039,vFogDepth*.002)*(.13+forwardGlow);
-            }
-          #endif
-          float veil = (1.-exp(-max(0.,vFogDepth-5.)*fogDensity*.56)) * (1.-.64*smoothstep(0.,9.,place.y));
-          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.43,.31)+vec3(1.3,.66,.21)*forwardGlow,veil);
-          // Height-attenuated urban smog: warm amber at street level, fades above 14 m.
-          float smogHt=1.-smoothstep(0.,14.,max(0.,place.y));
-          float smogDst=smoothstep(45.,120.,vFogDepth)*smogHt;
-          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.58,.42,.28)+vec3(.34,.18,.06)*forwardGlow,smogDst*.16);
+          vec3 place = cameraPosition + ray;`);
+    }
+    if (far || atmosphere || wear || night) {
+      f = mie + (far ? aerial : "") + "\n" + f.replace("#include <fog_fragment>", `
+        #ifdef USE_FOG
+          vec3 sight=-vViewPosition*mat3(viewMatrix);
+          float mu=dot(normalize(sight),uSunDir);
+          float smogHt=1.-smoothstep(0.,14.,max(0.,cameraPosition.y+sight.y));
+          ${far ? `
+            float veil=aerialFog(length(vViewPosition))*(1.+.19*smogHt);
+            veil*=smoothstep(35.,80.,length(sight));` : `
+            float path=max(0.,length(sight)-35.);
+            #ifdef FOG_EXP2
+              float veil=1.-exp(-path*fogDensity*(.51+.26*smogHt));
+            #else
+              float veil=smoothstep(fogNear,fogFar,path);
+            #endif
+            float smogDst=smoothstep(45.,120.,vFogDepth)*smogHt;
+            veil+=(1.-veil)*smogDst*${night ? ".045" : ".13"};`}
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,mieHaze(fogColor,mu),min(1.,veil));
         #endif`);
     }
     if (wear && (!kit || key === "asphalt" || key === "roof")) {
@@ -541,7 +664,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
           tread*=.63+(.31*smoothstep(-.3,.26,treads)+.32*sin(rut*134.))*(1.-smoothstep(3.,10.,vFogDepth));
           tread*=smoothstep(.24,1.32,mottling);
           diffuseColor.rgb=mix(diffuseColor.rgb*(1.-wet*.42-tread*.36),vec3(.38,.23,.12)*height,drift*.65);
-          roughnessFactor=mix(.87,.26,wet);
+          roughnessFactor=mix(clamp(.82+.16*(mottling-1.),.72,.92),.105,wet);
           float stripe=1.-smoothstep(.29,.31,abs(fract(q.x*.93)-.5));
           stripe*=1.-smoothstep(1.,1.04,abs(q.y+11.68));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.56,.4)*height,stripe*smoothstep(.22,.98,height)*.78);
@@ -602,23 +725,8 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         #include <opaque_fragment>`);
     }
     if (key === "sea") {
-      // Two crossing swells perturb a single quad. Reuse the sky probe and
-      // fade the high frequencies offshore to avoid shimmer in the distance.
-      f="uniform float uWind;\nuniform sampler2D uSky;\n"+f.replace("#include <opaque_fragment>", `
-        vec3 waveRay=-vViewPosition*mat3(viewMatrix);
-        vec2 coast=(cameraPosition+waveRay).xz;
-        vec2 waves=sin(coast*vec2(.8,2.5)+coast.yx*.73+uWind*.8);
-        waves+=sin(coast.yx*vec2(5.2,3.1)+coast*2.3-uWind*1.1)*.46;
-        waves+=sin(coast*vec2(17.,11.)+waves*2.+uWind*1.7)*.38*(1.-smoothstep(12.,68.,length(waveRay)));
-        waves*=1.-smoothstep(40.,115.,length(waveRay));
-        vec3 surf=normalize(vec3(.08*waves.x,1.,.065*waves.y));
-        vec3 reflection=reflect(normalize(waveRay),surf);
-        vec2 uvSea=vec2(atan(reflection.z,reflection.x)/6.2831853+.5,.5+asin(max(.15,reflection.y))/3.14159265);
-        vec3 blue=textureLod(uSky,uvSea,1.5).rgb;
-        float sheen=pow(1.-abs(dot(surf,normalize(waveRay))),4.);
-        outgoingLight=mix(outgoingLight,blue*.65+vec3(.09,.19,.23),.22+.62*sheen);
-        outgoingLight+=vec3(.44,.65,.68)*smoothstep(.82,1.,sheen);
-        #include <opaque_fragment>`);
+      f=(atmosphere || wear ? "" : mie)+"uniform float uWind; uniform sampler2D uSky;\n"+caustics+
+        f.replace("#include <opaque_fragment>",seaSurface(verdant)+"\n#include <opaque_fragment>");
     }
     if (key === "glass") f = f.replace("#include <opaque_fragment>", `
       float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
@@ -628,7 +736,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
     if (paint) {
       f = f.replace("#include <roughnessmap_fragment>", "float roughnessFactor=clamp(mod(vColor.a,.5)*2.,.04,1.);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=step(.5,vColor.a);");
     }
-    if (glow) f = f.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=vColor.rgb*vColor.a*uGlow;if(vColor.a>.63)totalEmissiveRadiance+=vec3(2.4,1.1,.64)*pow(abs(dot(normal,normalize(vViewPosition))),4.);diffuseColor.rgb=vec3(.02);").replace("#include <common>", "#include <common>\nuniform float uGlow;");
+    if (glow) f = f.replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=vColor.rgb*vColor.a*uGlow;diffuseColor.rgb=vec3(.02);").replace("#include <common>", "#include <common>\nuniform float uGlow;");
     if (team) f = f.replace("#include <map_fragment>", team);
     if (tint) f = f.replace("#include <map_fragment>", tint);
     const bounce = kit ? `(vec3(.347,.408,.477)
@@ -647,10 +755,6 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         vec2 surface=vec2(place.x+place.z,place.y+place.z*.3);
         float scuff=texture2D(uStone,surface*1.85).r;
         diffuseColor.rgb*=.79+scuff*.72;`);
-    if (far) f = aerial + "\n" + f.replace("#include <fog_fragment>", `
-      #ifdef USE_FOG
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,aerialFog(length(vViewPosition)));
-      #endif`);
     if (kit && RELIEF[key]) [v,f] = finishSurface(m, key, v, f, !testSite, scan ? scanOf(key, true) : null);
     if (!kit && detail && granular.has(key)) f=aggregate(f,key,coast,!!m.normalMap,scan ? scanOf(key, false) : null,atmosphere);
     if (kit && !testSite && key==="asphalt" && wear) f=wetPavement(f,true);
@@ -672,8 +776,26 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
         transformed+=delta/length(modelMatrix[0].xyz);`);
     }
     shader.fragmentShader = f; shader.vertexShader = v; m.userData.after?.(shader);
+    if (leaf || cloth) shader.fragmentShader = translucent(shader.fragmentShader,leaf,night);
+    if (glow || (night && surface === "glow")) {
+      shader.vertexShader = "attribute vec2 lens; varying vec2 vLens;\n"+shader.vertexShader
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLens=lens;");
+      shader.fragmentShader = "varying vec2 vLens;\n"+incandescent+shader.fragmentShader
+        .replace("#include <opaque_fragment>", `
+          float facing=abs(dot(normal,normalize(vViewPosition)));
+          float edge=max(abs(vLens.x),abs(vLens.y));
+          float lensCore=1.-smoothstep(.15,1.,edge);
+          outgoingLight=hotCore(outgoingLight,(.41+.59*facing)*(.64+.36*lensCore));
+          #include <opaque_fragment>`);
+    }
   };
-  m.customProgramCacheKey = () => "bz" + key + [!!m.userData.uniforms?.uTerraces,coast,!!m.userData.after,baked, paint, glow, Boolean(tint), Boolean(team), wear, far, detail, atmosphere, kit, testSite].map(Number).join("") + (scan ? "-scan" : "") + (m.userData.after === desertTracks ? "-tracks" : "");
+  const variant = [night,verdant,coast,baked,paint,glow,wear,far,detail,atmosphere,kit,testSite].map(Number).join("");
+  const program = "bz:" + key + ":" + variant + (scan ? "-scan" : "") +
+    (tint ? "-tint:"+tint : "") + (team ? "-team:"+team : "");
+  // Texture resolution can change on a rematch. Only presence affects GLSL.
+  m.customProgramCacheKey = () => program + (m.normalMap ? "-normal" : "") +
+    (m.userData.uniforms?.uTerraces ? "-tiers" : "") + (m.userData.after === desertTracks ? "-tracks" :
+      m.userData.after === fountainSurface ? "-fountain" : m.userData.after ? "-after" : "");
   return m;
 }
 
@@ -727,36 +849,116 @@ function islandEffects(group, owned, wind, swell) {
   }
   const beacon=add("Comms beacon",mergeGeometries(arcs), /* glsl */`
     uniform float clock;
+    varying vec3 viewNormal,eye;
     void main(){
       float a=clock*1.8;
       vec2 p=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,position.z,p.y,1.);
-    }`, "void main(){gl_FragColor=vec4(.06,4.8,6.,.9);}");
+      vec2 n=mat2(cos(a),sin(a),-sin(a),cos(a))*normal.xy;
+      viewNormal=normalMatrix*vec3(n.x,normal.z,n.y);
+      vec4 point=modelViewMatrix*vec4(p.x,position.z,p.y,1.);
+      eye=-point.xyz;
+      gl_Position=projectionMatrix*point;
+    }`, incandescent+`
+      varying vec3 viewNormal,eye;
+      void main(){
+        float face=abs(dot(normalize(viewNormal),normalize(eye)));
+        gl_FragColor=vec4(hotCore(vec3(.06,4.8,6.),face),.9);
+      }`);
   arcs.forEach(g=>g.dispose());
   beacon.position.set(-55,42,-42);
   beacon.material.blending=THREE.AdditiveBlending;
 }
 
+// Two crossing wave fields. The gap between the strongest two wave fronts
+// vanishes along a caustic. Filter that narrow line in screen space and stop
+// evaluating the interference once a cell is smaller than a few pixels.
+const caustics = /* glsl */`
+  float lightThread(vec2 q,float phase,float width){
+    q+=.84*sin(q.yx*vec2(.73,.54)+phase);
+    vec3 waves=sin(vec3(q.x,q.y,dot(q,vec2(.76,-.88)))+vec3(phase,-phase,.73*phase));
+    vec2 pair=vec2(max(waves.x,waves.y),min(waves.x,waves.y));
+    float gap=abs(pair.x-max(pair.y,waves.z));
+    return (1.-smoothstep(.0,.11+width,gap))*.11/(.11+width);
+  }
+  float waterCaustics(vec2 bed,float shallow,float fresnel){
+    vec2 pixel=fwidth(bed);
+    float width=max(pixel.x,pixel.y)*2.8;
+    float transmission=shallow*(1.-fresnel)*(1.-smoothstep(.14,.56,width));
+    if(transmission<.002) return 0.;
+    vec2 drift=uWind*vec2(.32,-.23);
+    float a=lightThread(bed*4.1+drift,uWind*.47,width);
+    float b=lightThread(mat2(4.2,3.6,-3.6,4.2)*bed-drift,-uWind*.36,width*1.35);
+    return transmission*(.66*a+.42*b+a*b);
+  }
+`;
+
+// The day maps have a bare sea quad. Measure depth from the actual edges
+// of the dock, finger piers and wooded western bank instead of the camera.
+function seaSurface(verdant) {
+  return /* glsl */`
+    vec3 waveRay=-vViewPosition*mat3(viewMatrix);
+    vec2 coast=(cameraPosition+waveRay).xz;
+    float rangeSea=length(waveRay);
+    vec2 swell=sin(coast.yx*vec2(.42,.59)+coast*vec2(.19,-.36)-uWind*.48);
+    vec2 waves=sin(coast*vec2(.8,2.5)+coast.yx*vec2(-.73,.45)+2.3*swell+uWind*.8);
+    waves+=sin(coast.yx*vec2(5.2,3.1)+coast*2.3+waves-uWind*1.1)*.46;
+    waves+=sin(coast*vec2(17.,11.)+waves*2.+uWind*1.7)*.32*(1.-smoothstep(8.,36.,rangeSea));
+    waves*=1.-smoothstep(24.,100.,rangeSea);
+    vec3 surf=normalize(vec3(.055*waves.x,1.,.041*waves.y));
+    vec3 reflection=reflect(normalize(waveRay),surf);
+    float latitude=asin(clamp(abs(reflection.y),0.,1.))/3.14159265;
+    vec2 uvSea=vec2(atan(reflection.z,reflection.x)/6.2831853+.5,${verdant ? "latitude*2." : ".5+latitude"});
+    float sheen=pow(1.-clamp(abs(dot(surf,normalize(waveRay))),0.,1.),4.);
+    vec3 blue=textureLod(uSky,uvSea,.55+1.6*smoothstep(.015,.15,length(fwidth(reflection)))).rgb;
+    ${verdant ? `
+      float pier=min(min(abs(coast.x+75.),abs(coast.x-38.)),min(abs(coast.x-94.),abs(coast.x-162.)));
+      float jetty=length(max(vec2(pier-11.,abs(coast.y-213.)-16.5),0.));
+      float dock=length(max(abs(coast-vec2(50.,155.))-vec2(155.,45.),0.));
+      float bank=abs(coast.x+clamp(128.+(coast.y-207.)*.78,103.,157.));
+      float shore=min(min(jetty,dock),max(bank,abs(coast.y-222.5)-21.5))*.05;` : `
+      float shore=length(max(abs(coast)-vec2(56.,37.),0.))*.047;`}
+    float shallow=1.-smoothstep(0.,.42,shore);
+    float web=waterCaustics(coast+waves*.048,shallow,sheen);
+    float glint=pow(clamp(dot(reflection,uSunDir),0.,1.),380.);
+    #ifdef USE_FOG
+      blue=mix(blue,mieHaze(fogColor,dot(reflection,uSunDir)),.74*(1.-smoothstep(.0,.11,abs(reflection.y))));
+    #endif
+    vec3 bed=outgoingLight*.32+vec3(.003,.073,.112)+vec3(.013,.119,.095)*shallow;
+    bed+=vec3(.42,.83,.65)*web+vec3(.55,.36,.12)*web*web;
+    outgoingLight=mix(bed,blue,.12+.81*sheen)+vec3(3.7,2.51,1.27)*glint;
+  `;
+}
+
+// Neo Rebirth packs a shoreline distance and both wave bands in one texture.
+// Reflect the cool sky gradient and streaks of city light without another probe.
 const oceanSurface = /* glsl */`
   vec2 shoreUV=clamp(.5+p.xz*(1.65/512.),.006,.994);
   vec2 drift=vec2(.009,-.013)*uWind;
   vec2 wave=texture2D(map,p.xz*vec2(.006,.012)+drift).gb-.5;
   vec2 small=texture2D(map,p.zx*vec2(.031,.014)-drift*1.31).gb-.5;
   vec2 slope=wave+small*.56;
-  vec3 n=normalize(vec3(slope.x*.52,1.,slope.y*.93));
+  vec3 n=normalize(vec3(slope.x*.32,1.,slope.y*.54));
   vec3 eye=normalize(cameraPosition-p);
   vec3 ray=reflect(-eye,n);
   float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
-  float streak=pow(max(0.,dot(ray,normalize(vec3(.33,.37,-.87)))),72.);
-  float glint=pow(max(0.,dot(ray,normalize(vec3(.33,.37,-.87)))),410.);
-  float sun=pow(max(0.,dot(ray,normalize(vec3(.41,.82,.39)))),165.);
+  float streak=max(0.,dot(ray,normalize(vec3(.33,.37,-.87))));
+  float sun=pow(max(0.,dot(ray,uSunDir)),215.);
   float dist=texture2D(map,shoreUV).r;
   float shore=dist+.059*slope.x+.029*sin(p.z*1.6+uWind);
   float surf=1.-smoothstep(.0,.29,shore);
   float foam=pow(.5+.5*sin(shore*68.-uWind*2.54),3.)*max(0.,.56+small.x*2.);
+  float web=waterCaustics(p.xz+slope*.18,1.-smoothstep(0.,.42,shore),fresnel);
   vec3 water=mix(vec3(.003,.024,.068),vec3(.008,.14,.24),clamp(.46+wave.y*1.82,0.,1.));
-  water+=vec3(.09,.21,.44)*fresnel+vec3(.56,.82,1.)*(.42*streak+glint*2.+sun*2.5);
-  water+=vec3(.01,1.,.74)*surf*(.29+foam*1.6)+vec3(.21,.45,.54)*surf*foam;
+  water+=vec3(.018,.76,.65)*web+vec3(.01,.53,.41)*surf*(.2+foam);
+  vec3 sky=mix(vec3(.15,.31,.59),vec3(.034,.066,.2),smoothstep(0.,.4,abs(ray.y)));
+  // Project the 123 tower bays on the circular seawall into the wave normal.
+  vec2 heading=ray.xz/max(.001,length(ray.xz));
+  float along=dot(p.xz,heading);
+  vec2 wall=p.xz+heading*(sqrt(max(0.,along*along+78400.-dot(p.xz,p.xz)))-along);
+  float bay=atan(wall.x,wall.y)*19.57606;
+  float pierLight=pow(max(0.,cos(6.283185*bay)),6.)*exp(-11.*abs(ray.y-.062));
+  sky+=vec3(.26,.68,1.1)*pierLight*(1.-smoothstep(.18,.83,fwidth(bay)));
+  water=mix(water,sky,.82*fresnel)+vec3(.56,.82,1.)*(.36*pow(streak,72.)+2.*pow(streak,520.)+sun*2.5);
   outgoingLight=mix(water,vec3(.096,.19,.32),.82*smoothstep(140.,480.,length(vViewPosition)));
 `;
 
@@ -796,9 +998,13 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
   if (manifest.id === "neonquay" && (name === "wet" || name === "visor"))
     m.userData.uniforms.uSigns = {value:art.props.getObjectByName("billboard").material.map};
   if ((detailed && name === "wet") || name === "visor" || name === "harbour" || glass || (island && name === "glow")) m.userData.uniforms.uFacade = {value:art.props.getObjectByName("tower").material.map};
-  patchMaterial(m, rig, { key: manifest.id + "-" + name, detail:detailed, scan:detailed && name === "wet" });
+  patchMaterial(m, rig, { key: manifest.id + "-" + name, night:true, detail:detailed, scan:detailed && name === "wet" });
   m.userData.after = shader => {
     if (detailed && (name==="wet" || name==="alloy")) shader.fragmentShader=aggregate(shader.fragmentShader,name,false,!!m.normalMap,scanOf(name,false));
+    if (name==="wet" && !detailed) shader.fragmentShader=shader.fragmentShader.replace(
+      "#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
+        float wetPatch=1.-smoothstep(.18,.53,roughnessFactor);
+        roughnessFactor=mix(clamp(.71+.23*roughnessFactor,.72,.92),.105,wetPatch);`);
     if (island && name==="towerTransit") {
       shader.vertexShader="uniform float uWind;\n"+shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
@@ -838,7 +1044,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         facade+=pow(max(0.,diffuseColor.g),2.)*tint*1.32;
         haze=mix(vec3(.027,.071,.139),vec3(.14,.083,.11),smoothstep(.1,.95,sin(.031*p.z+.046*p.x)));
         mist+=.18*(1.-smoothstep(0.,33.,p.y));`}
-        outgoingLight=mix(facade,haze,mist);`,
+        outgoingLight=mix(facade,mieHaze(haze,dot(normalize(p-cameraPosition),uSunDir)),mist);`,
       billboard: island ? "outgoingLight=diffuseColor.rgb*(.15+vColor.a*(3.7+.28*sin(uWind*2.2)));" : "outgoingLight=diffuseColor.rgb*(.15+vColor.a*4.2);",
       tapestry: island ? null : "outgoingLight=diffuseColor.rgb*2.58;",
       harbour: `
@@ -846,20 +1052,28 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         // Two drifting scales of the existing relief break up distant lamps.
         vec2 drift=uWind*vec2(.011,-.019);
         vec2 slope=${detailed ? `
-          texture2D(uRelief,p.xz*vec2(.063,.18)+drift).rg-.5
-          +.49*(texture2D(uRelief,p.zx*vec2(.51,.24)-drift*1.3).gr-.5)` :
+          texture2D(uRelief,p.xz*vec2(.063,.18)+drift,.84).rg-.5
+          +.49*(texture2D(uRelief,p.zx*vec2(.51,.24)-drift*1.3,1.15).gr-.5)` :
           "vec2(sin(p.x*3.4+p.z+uWind),cos(p.z*6.3-p.x*2.1-uWind))*.32"};
-        vec3 ray=reflect(normalize(p-cameraPosition),normalize(vec3(slope.x*.18,1.,slope.y*.42)));
+        vec3 eye=normalize(cameraPosition-p);
+        vec3 surface=normalize(vec3(slope.x*.107,1.,slope.y*.24));
+        vec3 ray=reflect(-eye,surface);
+        float fresnel=pow(1.-clamp(dot(eye,surface),0.,1.),4.);
         vec2 sphere=vec2(atan(ray.z,ray.x)/6.2831853+.5,asin(clamp(abs(ray.y),0.,1.))/3.14159265+.5);
-        vec3 city=textureLod(uSky,sphere-vec2(0.,.054),.51).rgb;
+        float blur=smoothstep(.016,.113,length(fwidth(ray)));
+        vec3 city=textureLod(uSky,sphere-vec2(0.,.054),.35+1.6*blur).rgb;
         vec2 quay=vec2(atan(ray.z,ray.x)*.159155+.5,ray.y);
-        city+=textureLod(uFacade,quay*vec2(15.,3.),1.42).rgb*.93;
+        city+=textureLod(uFacade,quay*vec2(15.,3.),.92+2.*blur).rgb*.84;
         // Elongate the warm pier lights along the wavelets.
         float farBank=(83.-p.z)/max(.01,ray.z);
         float quayX=p.x+ray.x*farBank;
         float lamps=pow(max(0.,cos(quayX*1.0472)),12.)*exp(-14.*abs(ray.y-.041));
-        outgoingLight=vec3(.004,.015,.029)+city*(.73-.44*abs(ray.y));
-        outgoingLight+=vec3(.49,.23,.061)*lamps*smoothstep(.12,.5,ray.z);`,
+        float bank=min(p.z-34.,83.-p.z);
+        vec2 pier=abs(vec2(abs(p.x)-22.,p.z-41.))-vec2(7.5,2.3);
+        float shallow=1.-smoothstep(.0,9.,min(bank,length(max(pier,0.))));
+        float web=waterCaustics(p.xz+slope*.075,shallow,fresnel);
+        outgoingLight=vec3(.002,.014,.026)+vec3(.009,.245,.218)*web+city*(.22+.73*fresnel);
+        outgoingLight+=vec3(.82,.35,.082)*lamps*smoothstep(.12,.5,ray.z)*(1.-smoothstep(.4,3.,fwidth(quayX)));`,
       visor: `
         vec3 mirror=reflect(normalize(p-cameraPosition),normal*mat3(viewMatrix));
         vec2 pane=vec2(atan(mirror.x,mirror.z),-mirror.y)*.044+p.xy*.00038;
@@ -932,10 +1146,12 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         outgoingLight+=vec3(.045,.51,.72)*arc*(diffuseColor.rgb*1.46+.028);` : ""}
       `}
       ${name === "wet" ? `
-        vec3 wn=normal*mat3(viewMatrix);
+        float pool=${detailed ? "puddle" : "wetPatch*max(0.,(normal*mat3(viewMatrix)).y)"};
+        vec3 wn=filmNormal(normal*mat3(viewMatrix),p.xz,pool);
         vec3 ray=reflect(normalize(p-cameraPosition),wn);
         vec2 delta=ray.xz/(max(.17,ray.y)*uSpan);
-        float pool=1.-smoothstep(.17,.58,roughnessFactor);
+        float blur=smoothstep(.009,.084,length(fwidth(ray)));
+        float grazing=pow(1.-clamp(dot(wn,normalize(cameraPosition-p)),0.,1.),4.);
         ${island ? `
         vec3 reflected=texture2D(uField,uv+delta*2.95).rgb
                      +texture2D(uField,uv+delta*.82).rgb*.48;` : `
@@ -952,7 +1168,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
           if(max(abs(local.x),abs(local.y))<.5){
             float id=mod(step(-16.5,wall.x)+step(0.,wall.x)+step(16.5,wall.x)+step(0.,side),4.);
             vec2 tile=vec2(mod(id,2.)*.5,floor(id/2.)*.25);
-            reflected+=textureLod(uSigns,tile+(local+.5)*vec2(.5,.125),2.).rgb
+            reflected+=textureLod(uSigns,tile+(local+.5)*vec2(.5,.125),.75+blur*2.).rgb
               *lightImage(vec2(wall.x,side*7.)/uSpan+.5)*3.26;
           }
         }` : island ? "" : `
@@ -968,12 +1184,10 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
         }`}
         ${detailed ? `
         // A rough reflection cone keeps subpixel window bands from flickering.
-        float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
         vec2 pane=vec2(atan(ray.x,ray.z)*.145,-ray.y*.32)+p.xz*.00073;
-        vec3 city=textureLod(uFacade,pane,1.2+roughnessFactor*3.1).rgb;
-        reflected+=city*${island ? "vec3(.47,.71,1.1)" : "vec3(.98,1.5,2.4)"}*grazing;
-        outgoingLight+=reflected*(.054+.21*pool+puddle*(.14+.65*grazing))*max(0.,wn.y);` :
-          "outgoingLight+=reflected*(.056+.48*pool)*max(0.,wn.y);"}
+        vec3 city=textureLod(uFacade,pane,.55+roughnessFactor*3.1+2.*blur).rgb;
+        reflected+=city*${island ? "vec3(.47,.71,1.1)" : "vec3(.98,1.5,2.4)"}*grazing;` : ""}
+        outgoingLight+=reflected*pool*(.46+.81*grazing)*max(0.,wn.y);
 
         float upper=step(2.,p.y);
         float occlusion=texture2D(uField,vec2(uv.x,(uv.y+upper)*.5)).a;
@@ -983,6 +1197,7 @@ function nightMaterial(m, rig, uniforms, art, manifest) {
     const relief = detailed && (name === "harbour" || (!island && name === "trim"));
     shader.fragmentShader = (reflections ? "uniform sampler2D uSky;\n" : "") + (relief ? "uniform sampler2D uRelief;\n" : "") +
       "uniform sampler2D uField,uSigns,uFacade; uniform vec2 uSpan; uniform float uWind;\n" +
+      (name === "harbour" || name === "ocean" ? caustics : name === "wet" ? rainFilm : "") +
       (island ? "" : districtLighting) + shader.fragmentShader.replace("#include <opaque_fragment>", `
         vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
         ${finish}
@@ -1053,14 +1268,14 @@ function skyDome(map, sunDir, manifest, clouds) {
   const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
     vertexShader: "varying vec3 d;void main(){d=normalize((modelMatrix*vec4(position,0.)).xyz);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(d*10.,1.);gl_Position=p.xyww;}",
-    fragmentShader: /* glsl */`uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
+    fragmentShader: /* glsl */`${mie}uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
         ${map && (manifest.landscape || manifest.sky?.hemisphere) ? `
           vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,0.,1.))*.63661977);
           c=textureLod(map,uv,0.).rgb;
           float alignment=max(0.,dot(n,sun));
           c+=vec3(1.,.61,.32)*(pow(alignment,68.)*.31+pow(alignment,1920.)*1.8)*disc;
-          c=mix(haze,c,smoothstep(-.035,.135,h));
+          c=mix(mieHaze(haze,dot(n,sun)),c,smoothstep(-.035,.135,h));
           gl_FragColor=vec4(c,1.);return;` : ""}
         ${manifest.night ? `
           vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
@@ -1092,7 +1307,7 @@ function skyDome(map, sunDir, manifest, clouds) {
         float s=max(dot(n,sun),0.);
         c*=mix(vec3(.82,.93,1.06),vec3(1.05,.62,.32),pow(s,4.));
         c+=vec3(1.,.47,.12)*(pow(s,1450.)*1.12+pow(s,62.)*.25+pow(s,7.)*.17)*disc+vec3(8.,5.,2.)*smoothstep(.99977,.999825,s)*disc;
-        c=mix(c,haze*vec3(1.24,.91,.73),(1.-smoothstep(-.03,.17,h))*.72);
+        c=mix(c,mieHaze(haze,dot(n,sun)),(1.-smoothstep(-.03,.17,h))*.79);
         if(h<0.)c=mix(c,vec3(.50,.36,.23),smoothstep(0.,.12,-h));
         gl_FragColor=vec4(c,1.);}` });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), m); mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.name = "sky"; return mesh;
@@ -1279,7 +1494,7 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(mat3(modelMatrix)*normal);tint=color.rgb;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `${aerial} varying vec3 tint,p,n;uniform vec3 sunDir;
+    fragmentShader: `${aerial}${mie} varying vec3 tint,p,n;uniform vec3 sunDir;
       void main(){
         vec3 v=normalize(p-cameraPosition);
         float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r)*(1.-step(.2,tint.r));
@@ -1303,7 +1518,7 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
         windowColor+=frame*step(.926,interior)*vec3(.73,.41,.15);
         vec3 c=mix(wall,windowColor,glass);
         float haze=aerialFog(length(p-cameraPosition))+.15*smoothstep(50.,242.,length(p-cameraPosition));
-        gl_FragColor=vec4(mix(c,vec3(.69,.49,.31),haze),1.);
+        gl_FragColor=vec4(mix(c,mieHaze(vec3(.69,.49,.31),dot(v,sunDir)),haze),1.);
       }`,
   });
   group.add(buildings);
@@ -1324,7 +1539,7 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(normal*inverse(mat3(modelMatrix)));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `${aerial} varying vec3 p,n;uniform vec3 sunDir,tint,mist;
+    fragmentShader: `${aerial}${mie} varying vec3 p,n;uniform vec3 sunDir,tint,mist;
       uniform sampler2D stone,relief,arm;
       vec3 projectRock(sampler2D tex,vec3 q,vec3 w){
         return texture2D(tex,q.zy).rgb*w.x+texture2D(tex,q.xz).rgb*w.y+texture2D(tex,q.xy).rgb*w.z;
@@ -1340,7 +1555,7 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
         vec3 bump=vec3((w.z+w.y)*dn.x,(w.x+w.z)*dn.y,w.x*dn.x+w.y*dn.y);
         N=normalize(N+bump*.87);
         vec3 ray=p-cameraPosition;
-        float dist=length(ray),face=max(0.,dot(N,sunDir)),sun=max(0.,dot(normalize(ray),sunDir));
+        float dist=length(ray),face=max(0.,dot(N,sunDir));
         float shelf=sin(p.y*.52+.82*sin(p.x*.18)+.28*cos(p.z*.35));
         float wash=mix(.82,1.06,smoothstep(-.68,.3,shelf));
         float stoneValue=dot(base,vec3(.31,.56,.13));
@@ -1350,7 +1565,7 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
         float fog=min(.83,aerialFog(dist)+.14*smoothstep(92.,300.,dist)+.13*(1.-smoothstep(1.,20.,p.y)));
         vec3 air=mix(mist,vec3(.31,.39,.65),smoothstep(80.,274.,dist));
         lit*=mix(vec3(1.),vec3(.68,.81,.99),smoothstep(112.,290.,dist));
-        gl_FragColor=vec4(mix(lit,air+vec3(.51,.29,.09)*pow(sun,5.),fog),1.);
+        gl_FragColor=vec4(mix(lit,mieHaze(air,dot(normalize(ray),sunDir)),fog),1.);
       }`,
   });
   for (const key of ["ridge0","ridge1","ridge2"]) {
@@ -1394,6 +1609,15 @@ function frostSurface(shader, name) {
       }` : ""}
     #include <opaque_fragment>`);
   if (name==="visor") shader.fragmentShader="uniform sampler2D uSky,uStone;\n"+shader.fragmentShader;
+  // The frozen kit calls its snow caps and raised perimeter drifts "sand".
+  if (name==="slush" || name==="sand") shader.fragmentShader=shader.fragmentShader
+    .replace("void main() {", scattering(false)+"\nvoid main() {")
+    .replace("#include <opaque_fragment>", `
+      float grazing=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);
+      float lip=(${name==="slush" ? "drift*(1.-.64*drift)" : ".24+.28*max(0.,(normal*mat3(viewMatrix)).y)"})*grazing;
+      float iceBlue=${backlight}*lip*(1.-smoothstep(.42,1.25,outgoingLight.b));
+      outgoingLight+=vec3(.16,.44,.79)*iceBlue;
+      #include <opaque_fragment>`);
   if (name==="slush") shader.fragmentShader="uniform sampler2D uStone;\n"+shader.fragmentShader.replace(
     "#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
       vec2 snowPoint=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
@@ -1487,10 +1711,10 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     if (mesh) mounted.push(mesh.clone());
   }
   if (mounted.length) art.scene.add(...mounted);
-  const releaseProps = batched ? null : art?.props && dressLevel(group, art.props, manifest.id, manifest.props);
+  const releaseProps = batched ? null : art?.props && dressLandscape(group, art.props, manifest, manifest.props, sunDir);
   let releaseVista, releaseScenery, releaseFixtures, disposed = false;
   function fixtures(source) {
-    if (manifest.fixtures) releaseFixtures = dressLevel(group, source, manifest.id, manifest.fixtures, true);
+    if (manifest.fixtures) releaseFixtures = dressLandscape(group, source, manifest, manifest.fixtures, sunDir, true);
   }
   if (art?.props && manifest.id !== "testsite") fixtures(art.props);
   const details = live && art ? detailQueue() : null;
@@ -1534,6 +1758,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
             previous.dispose();
             restore.push(()=>{base[key]=previous; texture.dispose();});
           }
+          if (base.name === "glow") lampLenses(o.geometry);
           o.material=base;
           o.receiveShadow=o.name!=="glow" && !o.name.startsWith("tower");
         });
@@ -1547,7 +1772,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     });
   } else stream(art?.scenery, props => {
     textureQuality(renderer,props);
-    releaseScenery = dressLevel(group, props, manifest.id, manifest.detail, true);
+    releaseScenery = dressLandscape(group, props, manifest, manifest.detail, sunDir, true);
     if (manifest.id === "testsite") fixtures(props);
     if (sun.castShadow) sun.shadow.needsUpdate=true;
   });
@@ -1575,7 +1800,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       });
     }
   }
-  const glow = { value: 9 }, breeze = { value: 0 };
+  const glow = new ScalarUniform(9), breeze = new ScalarUniform(0);
   const relief = art && high ? reliefTexture() : null, contact = kit ? contactTexture(manifest) : null;
   if (art) {
     const root = art.scene; root.updateMatrixWorld(true); const solid = [], leaf = [];
@@ -1584,6 +1809,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material, name = m.name, baked = Boolean(art.light) && o.geometry.attributes.uv1 !== undefined;
+      if (name === "glow") lampLenses(o.geometry);
       if (manifest.skyline && name === "far") { o.visible = false; return; }
       o.frustumCulled = !ROVING.has(name); o.matrixAutoUpdate = false;
       // Draw walls first so hidden floors and the desert apron fail early Z.
@@ -1614,7 +1840,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
           if (name === "glow") m.userData.uniforms = { ...sunUniforms, uGlow: glow };
           if (baked) { m.lightMap = art.light; m.lightMapIntensity = Math.PI * manifest.light.scale; m.aoMapIntensity = .82; }
           const coast = (name === "road" || name === "wall") && manifest.id === "coastalmeridian";
-          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: high, kit, testSite: kit && manifest.id === "testsite", coast, scan: high && Boolean(scanOf(name, kit)) });
+          patchMaterial(m, rig, { key: name, baked, paint: name === "paint", glow: name === "glow", wear: high && WEAR.has(name) && Boolean(m.map), far: name === "far", detail: high, atmosphere: true, kit, testSite: kit && manifest.id === "testsite", coast, verdant: name === "sea" && manifest.id === "verdantnexus", scan: high && Boolean(scanOf(name, kit)) });
         }
       }
       if (manifest.id === "neorebirth" && name === "ocean") {
@@ -1691,7 +1917,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   if (live && !manifest.night && manifest.id !== "froststation") {
     const n = kit ? 430 : high ? 260 : 90, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = Math.random() * 14 - 7;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: breeze, eye: { value: new THREE.Vector3() }, px: { value: 1 } },
+    dust = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { time: breeze, eye: { value: new THREE.Vector3() }, px: new ScalarUniform(1) },
       vertexShader: kit ? airVertex : "uniform float time,px;uniform vec3 eye;varying float a;void main(){vec3 p=position+vec3(time*.32,sin(time*.4+position.x*3.)*.3,time*.11);p=mod(p-eye+7.,14.)-7.;float r=length(p);vec4 v=viewMatrix*vec4(p+eye,1.);gl_Position=projectionMatrix*v;a=smoothstep(7.,3.,r)*smoothstep(.3,1.2,r);gl_PointSize=px*(1.2+fract(position.y*9.)*1.6)*3.2/max(.5,-v.z);}",
       fragmentShader: kit ? airFragment : "varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.5,1.12,.74),a*.34*smoothstep(.5,.12,d));}" }));
     dust.frustumCulled = false; group.add(dust); owned.push(dust);
@@ -1748,7 +1974,6 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     });
   }
   sun.shadow.needsUpdate = true;
-  let time = 0;
   return {
     group, sun, sunDir, trackOperators, environment: environment?.texture ?? null, glow, bodies,
     heads(list) { list.forEach((m, i) => { if (m.head === headState[i] || !bodies[1]) return; headState[i] = m.head; bodies[1].setMatrixAt(i, m.head ? m4.compose(at.set(m.x, m.y + 1.55, m.z), q.setFromAxisAngle(up, m.yaw + Math.PI), one) : gone); bodies[1].instanceMatrix.needsUpdate = sun.shadow.needsUpdate = true; }); },
@@ -1758,7 +1983,7 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
     zone(x, z) { for (const [name,a,b,c,d] of manifest.zones) if (x>=a && x<=b && z>=c && z<=d) return name; return ""; },
     /** `crowd`: whether any operator was drawn. Their shadow map is cleared once, then left alone while nobody is there. */
     update(dt, camera, height, crowd = true, motion = 1) {
-      time += dt;
+      const time = breeze.value + dt;
       ship?.tick(time, motion);
       scans?.update(dt);
       if (scatter.strength > 0) {
