@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c0f">
+<meta name="robots" content="noindex, nofollow">
+<title>Reports Inbox · BotBento Arcade</title>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="./src/reports-admin.css">
+</head>
+<body>
+<header class="rep-top">
+  <div class="rep-wrap">
+    <a class="rep-brand" href="./" aria-label="BotBento Arcade home"><img src="./brand.svg" width="372" height="48" alt="BotBento Arcade"></a>
+    <div class="rep-session" id="session" hidden>
+      <button type="button" class="rep-btn" id="refresh">Refresh</button>
+      <button type="button" class="rep-btn" id="lock">Lock</button>
+    </div>
+  </div>
+</header>
+
+<main class="rep-wrap">
+  <h1>Arcade Reports Inbox</h1>
+
+  <form class="rep-gate" id="gate" hidden>
+    <label for="token">Admin token</label>
+    <div>
+      <input id="token" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gate-note gate-error">
+      <button class="rep-btn primary" id="unlock">Unlock</button>
+    </div>
+    <p id="gate-note">Kept in this tab only. Lock the inbox or close the tab to forget it.</p>
+    <p class="rep-error" id="gate-error" role="alert"></p>
+  </form>
+
+  <div id="inbox" hidden>
+    <div class="rep-kpis" id="kpis" role="group" aria-label="Reports by status"></div>
+    <div class="rep-games" id="games" role="group" aria-label="Open reports by game"></div>
+    <form class="rep-filters" id="filters" role="search">
+      <label class="wide">Search<input id="q" type="search" maxlength="100" autocomplete="off" placeholder="Message, ID, tag or error"></label>
+      <label>Game<select id="game"></select></label>
+      <label>Category<select id="category"></select></label>
+      <label>Status<select id="status"></select></label>
+      <label>Priority<select id="priority"></select></label>
+    </form>
+    <p class="rep-count" id="count" role="status"></p>
+    <div class="rep-list" id="list"></div>
+    <div class="rep-more"><button type="button" class="rep-btn" id="more" hidden>Load more</button></div>
+  </div>
+  <noscript><p>The inbox needs JavaScript.</p></noscript>
+</main>
+<div class="rep-toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="./src/reports-admin.js"></script>
+</body>
+</html>

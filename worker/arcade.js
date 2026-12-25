@@ -8,6 +8,7 @@ export { LiveRoom as FpsRoom, FpsProfile };
 export { FpsDirectory } from "./fps-directory.js";
 import { handleParty, ArcadeParty, partyPath } from "./party.js";
 import { Match } from "./match.js";
+import { handleReports, isReportsPath, reportCall, reportTable, reportsPath } from "./reports.js";
 import { serveSite, siteOrigin } from "./site.js";
 import { collectFeed, digest, friendCall, friendList, friendRequest, inside } from "./social.js";
 
@@ -45,6 +46,11 @@ export default {
       try { return await (url.pathname === PARTY_PATH ? handleFpsParty : handleFps)(request, env, pages); }
       catch { return cors(error("Multiplayer unavailable",503),origin); }
     }
+    if(isReportsPath(url.pathname))return handleReports(request,env,trusted,async message=>{
+      const res=await env.ARCADE.get(env.ARCADE.idFromName(reportsPath)).fetch(new Request(inside+reportsPath,{method:"POST",body:JSON.stringify(message)}));
+      if(!res.ok)throw new Error("Unavailable");
+      return res.json();
+    });
     if(url.pathname==="/v1/feed" || url.pathname==="/v1/friends")return social(request,env,url,origin);
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
@@ -111,6 +117,10 @@ export class Arena extends DurableObject {
         this.feed.data.catch(()=>{this.feed=null});
       }
       return response(await this.feed.data);
+    }
+    if(url.pathname===reportsPath){
+      this.reports??=reportTable(this.ctx.storage.sql);
+      return response(reportCall(this.reports,await request.json()));
     }
     if(url.pathname.startsWith("/v1/board/")){
       this.board??=table(this.ctx.storage.sql);

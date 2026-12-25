@@ -11,6 +11,7 @@ const files = new Map([
   ["artifacts/manifest.json", "application/json; charset=utf-8"],
   ["releases/catalog.json", "application/json; charset=utf-8"],
   ["library.html", "text/html; charset=utf-8"],
+  ["reports.html", "text/html; charset=utf-8"],
   ["library/catalog.json", "application/json; charset=utf-8"],
 ]);
 for (const name of ["iris", "iris-six"]) {
@@ -201,6 +202,8 @@ export async function serveSite(request, games, load = fetch, ctx, assets) {
       // GLTFLoader reads textures packed inside a GLB back through blob: URLs.
       headers.set("Content-Security-Policy", (name === "library.html" ? libraryPolicy : policy)(url));
       if (url.origin !== siteOrigin || url.search) headers.set("X-Robots-Tag", "noindex, follow");
+      // The team's inbox. Its data needs a token, and the page itself stays out of search.
+      if (name === "reports.html") headers.set("X-Robots-Tag", "noindex, nofollow");
     }
     if (name === "llms.txt" || name.startsWith("artifacts/") || name.startsWith("models/") || name.startsWith("covers/") || name.startsWith("releases/") || name.startsWith("library/"))
       headers.set("Access-Control-Allow-Origin", "*");

@@ -93,6 +93,7 @@ export function verifyApp(files) {
   }
   visit("index.html");
   visit("library.html");
+  visit("reports.html");
   assert(files.get("library/catalog.json")?.length, "Missing the asset library catalog");
   const sitemap=files.get("sitemap.xml")?.toString("utf8");
   const previews = JSON.parse(files.get("releases/catalog.json").toString("utf8")).external;
