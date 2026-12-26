@@ -51,7 +51,10 @@ function slashRibbon() {
         float young=1.-u.x,rim=smoothstep(.88,.97,u.y)*(1.-smoothstep(.985,1.,u.y));
         float streak=.62+.38*sin(u.y*53.+sin(u.x*9.-sweep*14.)*2.4)*sin(u.y*19.-u.x*7.);
         vec3 ember=vec3(3.4,.34,.03)*pow(u.y,3.)*young*young*streak+vec3(.7,.015,.01)*u.y*u.y*young;
-        gl_FragColor=vec4((ember+vec3(9.,4.6,1.5)*rim*young)*fade*smoothstep(0.,.05,u.x+.02),1.);
+        // The cutting tip leaves a white-hot thread inside an orange sheath, and it cools as it ages.
+        float hotCore=smoothstep(.915,.95,u.y)*(1.-smoothstep(.968,.99,u.y))*smoothstep(.45,1.,young);
+        vec3 sheath=mix(vec3(6.,.42,.05),vec3(9.,3.1,.42),young);
+        gl_FragColor=vec4((ember+mix(sheath,vec3(11.,10.2,8.2),hotCore)*rim*young)*fade*smoothstep(0.,.05,u.x+.02),1.);
       }` });
   const mesh = new THREE.Mesh(geometry, material); mesh.name = "slash trail"; mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 8;
   return mesh;

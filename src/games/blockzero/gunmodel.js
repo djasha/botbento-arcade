@@ -85,6 +85,7 @@ Object.assign(ARMS, {
 const LOOK = {
   dark: { color: 0x1c2025, roughness: .55, metalness: .4 }, steel: { color: 0x59626b, roughness: .32, metalness: .88 }, bore: { color: 0x07080a, roughness: .9, metalness: .2 },
   cyan: { color: 0x06323a, roughness: .4, metalness: 0, emissive: 0x19dcff, emissiveIntensity: 1.7 }, amber: { color: 0x3a1c04, roughness: .4, metalness: 0, emissive: 0xff8a1c, emissiveIntensity: 1.9 },
+  tritium: { color: 0x2dff6e, roughness: .3, metalness: 0, emissive: 0x2dff6e, emissiveIntensity: 2.8 },
 };
 const TAU = Math.PI * 2, SIDES = [-1, 1];
 /** Collects shapes by material. Profiles are [z, y] seen from the side, or [x, y] seen from the front. */
@@ -116,6 +117,8 @@ function bench(low) {
     /** Turned part along the barrel. profile: [radius, distance forward]. */
     lathe: (look, y, z, profile, n = 24) => add(look, new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), sides(n)).rotateX(-Math.PI / 2).translate(0, y, z)),
     ring: (look, y, z, r, thick, n = 24) => add(look, new THREE.TorusGeometry(r, thick, low ? 3 : 6, sides(n)).translate(0, y, z)),
+    /** Round lamp on the centre line. Its smooth normals give the hot core somewhere to sit. */
+    bead: (look, y, z, r) => add(look, new THREE.SphereGeometry(r, low ? 5 : 10, low ? 4 : 8).translate(0, y, z)),
     /** Disc or pin across the gun. */
     pin: (look, x, y, z, r, w, n = 12) => add(look, new THREE.CylinderGeometry(r, r, w, sides(n)).rotateZ(Math.PI / 2).translate(x, y, z)),
     arc: (look, x, y, z, r, thick, from, sweep) => add(look, new THREE.TorusGeometry(r, thick, 5, sides(24), sweep).rotateZ(from).rotateY(Math.PI / 2).translate(x, y, z)),
@@ -169,7 +172,7 @@ const MODELS = {
     f.plate("cyan", [[-.012, -.034], [-.008, -.034], [-.0115, -.09], [-.0155, -.09]], .0268, { bevel: 0 }); for (const z of [.008, .021]) f.plate("steel", [[z, -.034], [z + .004, -.034], [z + .002, -.09], [z - .002, -.09]], .0274, { bevel: 0 });
     f.part("mag", [0, .042, -.137]);
     f.box("dark", 0, .1195, -.02, .024, .006, .014); f.box("dark", 0, .13, -.02, .006, .018, .006); f.ring("steel", .146, -.02, .007, .0014);
-    f.box("dark", 0, .1195, -.44, .018, .006, .014); for (const s of SIDES) f.box("dark", s * .0075, .135, -.44, .0024, .029, .01); f.box("steel", 0, .1335, -.44, .0021, .025, .003); f.box("cyan", 0, .1455, -.4395, .0021, .0021, .003);
+    f.box("dark", 0, .1195, -.44, .018, .006, .014); for (const s of SIDES) f.box("dark", s * .0075, .135, -.44, .0024, .029, .01); f.box("steel", 0, .1335, -.44, .0021, .025, .003); f.bead("tritium", .1458, -.4395, .0015);
     f.part("irons");
   },
   pulse99(f) {
@@ -209,7 +212,7 @@ const MODELS = {
     for (const s of SIDES) { f.arc("cyan", s * .0432, -.066, 0, .037, .0015, .5, 4.1); if (!f.low) for (let i = 0; i < 6; i++) { const a = i * TAU / 6; f.pin("steel", s * .0444, -.066 + Math.sin(a) * .0195, Math.cos(a) * .0195, .0028, .0014, 8); } }
     f.part("mag", [0, .042, -.134]);
     f.box("dark", 0, .1385, -.01, .026, .006, .014); f.box("dark", 0, .1475, -.01, .006, .016, .006); f.ring("steel", .162, -.01, .007, .0014);
-    f.box("dark", 0, .1115, -.59, .058, .006, .016); for (const s of SIDES) f.box("dark", s * .0085, .139, -.59, .0028, .053, .01); f.box("steel", 0, .1375, -.59, .0024, .047, .003); f.box("amber", 0, .1615, -.5895, .0024, .0024, .003);
+    f.box("dark", 0, .1115, -.59, .058, .006, .016); for (const s of SIDES) f.box("dark", s * .0085, .139, -.59, .0028, .053, .01); f.box("steel", 0, .1375, -.59, .0024, .047, .003); f.bead("tritium", .1618, -.5895, .0017);
     f.part("irons");
   },
 };
@@ -250,21 +253,77 @@ export function carriedGun(id, like) {
   return { g: out, base };
 }
 
+// Pillar 11. A lamp is white-hot where it faces the eye and keeps its dye at the edge.
+const WHITE_HOT = "vec3(1.,.97,.90)";
+
 const reticle = /* glsl */`
   uniform float uKind,uOn;varying vec3 vEye;varying vec2 vPos;
   void main(){float r=length(vPos),edge=uKind>.5?1.-smoothstep(.96,1.,r):1.-smoothstep(.97,1.,max(abs(vPos.x),abs(vPos.y)));if(edge<=0.)discard;
     vec2 a=vEye.xy/-vEye.z*57.29578;float d=length(a),w=max(fwidth(d),.012);
-    float size=uKind>.5?.17:.13,dot0=1.-smoothstep(size-w,size+w,d),halo=exp(-d*d*7.)*.45;
-    float ring=uKind>.5?0.:(1.-smoothstep(.02,w*1.4+.035,abs(d-1.12)))*step(.12,min(abs(a.x),abs(a.y))+step(.9,d)*.12);
+    float size=uKind>.5?.17:.13,dot0=1.-smoothstep(size-w,size+w,d),halo=exp(-d*d*9.)*.62;
+    // The core never shrinks below the pixel it needs, so the dot stays white at a distance.
+    float heart=max(size*.56,w*.75),hotCore=1.-smoothstep(heart-w*.6,heart+w*.6,d);
+    // Four arcs, broken on the diagonals, with a tick on each cardinal point.
+    float gap=smoothstep(.10,.10+w*1.5,abs(abs(a.x)-abs(a.y))*.7071);
+    float ring=uKind>.5?0.:(1.-smoothstep(.018,w*1.1+.026,abs(d-1.12)))*gap;
     float ticks=uKind>.5?(1.-smoothstep(0.,w+.03,abs(a.x)))*step(a.y,-.35)*step(-1.5,a.y):0.;
-    float cross0=uKind>.5?0.:(1.-smoothstep(0.,w+.025,min(abs(a.x),abs(a.y))))*step(1.25,d)*step(d,1.52)*.6;
-    float bloom=exp(-d*d*2.8)*.18;
-    vec3 c=vec3(1.,.045,.03)*(dot0*8.+ring*4.5+ticks*3.+cross0*2.5+halo+bloom)*uOn;
-    float grazing=1.-abs(vPos.y*vPos.y+vPos.x*vPos.x-.25);
-    float fresnel=pow(clamp(1.-sqrt(1.-r*r),0.,1.),3.);
-    vec3 glass=mix(vec3(.01,.04,.035),vec3(.02,.08,.06),fresnel)*.7;
+    float cross0=uKind>.5?0.:(1.-smoothstep(.012,w*.9+.018,min(abs(a.x),abs(a.y))))*smoothstep(1.17,1.17+w,d)*(1.-smoothstep(1.50,1.50+w,d));
+    float bloom=exp(-d*d*2.4)*.17+(uKind>.5?0.:exp(-pow(abs(d-1.12)*5.5,2.))*.22);
+    vec3 c=vec3(1.,.030,.018)*(dot0*7.+ring*4.8+ticks*3.2+cross0*4.2+halo+bloom);
+    c=mix(c,${WHITE_HOT}*11.,hotCore)*uOn;
+    // Coated glass: emerald towards the middle of the grazing band, cyan at the very rim.
+    float fresnel=pow(clamp(1.-sqrt(max(0.,1.-min(r*r,1.))),0.,1.),2.),slant=pow(1.-clamp(-normalize(vEye).z,0.,1.),2.);
+    vec3 glass=mix(vec3(.006,.026,.021),mix(vec3(.018,.115,.066),vec3(.020,.105,.135),fresnel),clamp(fresnel*.8+slant,0.,1.));
     float vignette=smoothstep(.7,1.,r)*.12;
-    gl_FragColor=vec4(c+glass+vec3(.005),clamp(max(c.r,c.g),0.,1.)*edge+(.12+vignette+fresnel*.08)*edge);}`;
+    gl_FragColor=vec4(c+glass+vec3(.004),clamp(max(c.r,c.g),0.,1.)*edge+(.12+vignette+fresnel*.08)*edge);}`;
+
+/** Emerald tritium: vivid #2dff6e at the edge of the bead, incandescent where it faces the eye. */
+function tritium() {
+  const m = new THREE.MeshStandardMaterial({ ...LOOK.tritium, toneMapped: false });
+  m.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      { float face=saturate(dot(normal,normalize(vViewPosition))),hotCore=smoothstep(.80,.95,face);
+        diffuseColor.rgb*=.35;
+        totalEmissiveRadiance=mix(totalEmissiveRadiance*(.38+.72*face),${WHITE_HOT}*emissive.g*2.1,hotCore); }`);
+  };
+  m.customProgramCacheKey = () => "bz:tritium-core";
+  return m;
+}
+
+// Pillars 3, 4 and 9 on a lit weapon. Everything below is arithmetic on what the
+// material already has: no uniform, sampler or draw is added.
+// The studio's lamps and a match's sun are both light 0, and the sky is always up.
+// `gate` is how much of the rim this material takes.
+export const steelRim = (strength, gate = "1.") => /* glsl */`
+  { vec3 V=normalize(vViewPosition), sky=viewMatrix[1].xyz;
+    float graze=1.-saturate(dot(normal,V)), toLight=dot(normal,sky);
+    vec3 tint=vec3(.52,.66,.84); float power=.4;
+    #if NUM_DIR_LIGHTS > 0
+      toLight=max(toLight,dot(normal,directionalLights[0].direction)*.85);
+      vec3 key=directionalLights[0].color; float most=max(key.r,max(key.g,key.b));
+      tint=mix(tint,key/max(.001,most),.3);
+      // Out of the sun only the sky is left to draw the edge.
+      power=.4+.6*min(1.,most*.6);
+    #endif
+    // Edges and rounds take the whole rim. Broad flats seen along their length take a tenth,
+    // or a sighted receiver would turn into one pale sheet.
+    // It fills early: a derivative is constant across a triangle, and a slow ramp would show each one.
+    float turn=smoothstep(.0006,.006,length(fwidth(nonPerturbedNormal)));
+    float rim=power*pow(graze,4.2)*(.10+.90*turn)*smoothstep(-.12,.62,toLight);
+    vec3 dye=.42+.58*sqrt(saturate(diffuseColor.rgb));
+    // What is already bright has no room for more, so it gives way before it clips.
+    float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+    outgoingLight+=tint*dye*rim*${strength.toFixed(3)}*(${gate})/(1.+1.6*peak); }`;
+/** Darkens what faces the ground and the walls of anything sunk into the surface. `up` is the model's own up, in view space. */
+export const creviceShade = (up, depth = 1) => /* glsl */`
+  { float under=smoothstep(.12,.95,-dot(nonPerturbedNormal,${up}));
+    float sunk=smoothstep(.02,.30,1.-dot(normal,nonPerturbedNormal))*smoothstep(.35,-.35,dot(normal-nonPerturbedNormal,${up}));
+    float hollow=(1.-${(.56 * depth).toFixed(3)}*under)*(1.-${(.34 * depth).toFixed(3)}*sunk);
+    #ifdef USE_AOMAP
+      hollow*=mix(1.,ambientOcclusion,.35);
+    #endif
+    reflectedLight.indirectDiffuse*=hollow; reflectedLight.indirectSpecular*=mix(1.,hollow,.85);
+    reflectedLight.directDiffuse*=mix(1.,hollow,.55); reflectedLight.directSpecular*=mix(1.,hollow,.5); }`;
 
 // Coordinates are in the assembled gun's rest pose, including the glTF
 // quantization transform. Sliding parts keep their paint when they move.
@@ -276,6 +335,18 @@ const finishPars = /* glsl */`
     uniform float uSheen; // 1 under the Gunsmith's studio lights, 0 in a match
   #endif
   float coat;
+  #ifdef TACTILE
+    varying vec3 vCrown; // the gun's own up, in view space
+    float polymer;       // 1 on grips and furniture, 0 on bare steel
+    #ifdef MICRO_METAL
+      float microTone;   // the brushed grain, read once for colour and roughness
+    #else
+      varying vec3 vGrain; // metres along the part, for guns that carry no texture
+      float speck(vec2 p){ vec2 i=floor(p),f=fract(p); f*=f*(3.-2.*f);
+        vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.,0.),vec2(127.1,311.7)),dot(i+vec2(0.,1.),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*43758.5453);
+        return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y)-.5; }
+    #endif
+  #endif
   #ifdef PATTERN
     uniform sampler2D uSkins, uSurface;
     uniform float uScale, uFlight;
@@ -314,13 +385,33 @@ const finishMap = /* glsl */`
     float edgeWear=smoothstep(.06,.34,length(fwidth(normalize(vNormal))))*.28+pow(edgeGraze,5.)*.07;
     edgeWear*=1.-.65*uGild;
     vec2 microUV=vMapUv*4.2;
-    float microGrain=texture2D(uMicroRough,microUV).r-.53;
+    float microGrain=microTone=texture2D(uMicroRough,microUV).r-.53;
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb,vec3(.72,.69,.64),edgeWear),1.-coat*.5);
     diffuseColor.rgb*=.94+microGrain*.2;
   }
   #endif
   diffuseColor.rgb *= mix(basePaint.rgb,ink*shade,coat*.96);
   diffuseColor.a = 1.;`;
+
+/** Adds the rim, the crevice shade and, on guns without textures, the grain. */
+function tactile(shader, mapped) {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", `#include <common>\nvarying vec3 vCrown;${mapped ? "" : "varying vec3 vGrain;"}`)
+    .replace("#include <begin_vertex>", `#include <begin_vertex>
+      vCrown=normalize(mat3(modelViewMatrix)*vec3(0.,1.,0.));${mapped ? "" : "vGrain=position*length(modelMatrix[0].xyz);"}`);
+  let f = shader.fragmentShader;
+  if (!mapped) f = f.replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+      { polymer=1.-smoothstep(.16,.52,metalnessFactor);
+        // Streaks along the bore on steel, an even stipple on polymer; both melt away before they alias.
+        vec2 at=mix(vec2((vGrain.y+vGrain.x)*1500.,vGrain.z*34.),vec2(vGrain.y+vGrain.x,vGrain.z)*1150.,step(.5,polymer));
+        float grain=speck(at)*(1.-smoothstep(.45,1.1,max(fwidth(at.x),fwidth(at.y))));
+        diffuseColor.rgb*=1.+grain*.10;
+        roughnessFactor=clamp(roughnessFactor*mix(.94,1.14,polymer)+grain*.20,.06,1.); }`);
+  shader.fragmentShader = f
+    .replace("#include <aomap_fragment>", "#include <aomap_fragment>" + creviceShade("normalize(vCrown)"))
+    // Gold carries its own light. It keeps a third of the rim, polymer two thirds.
+    .replace("#include <opaque_fragment>", steelRim(1.55, `(1.-.66*uGild${mapped ? "*coat" : ""})*mix(1.,.68,polymer)${mapped ? "*(1.+.6*uSheen)" : ""}`) + "\n#include <opaque_fragment>");
+}
 
 export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensity = 1, sheen = 0 } = {}) {
   const arm = armOf(id), src = MODELS[id] ? craftedModel(id) : pack?.[id] ?? (arm.built ? launcherModel() : null), root = src ? src.clone(true) : blockParts(id), parts = {}, own = [], s = arm.sockets, kit = pack?.attachments;
@@ -333,6 +424,7 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   }
   const micro = rig ? microMetalTextures() : null;
   const swap = (m, mesh) => {
+    if (m.emissive.getHex() === LOOK.tritium.emissive) { const lamp = tritium(); own.push(lamp); return lamp; }
     const plain = m.userData.bare || m.color.getHex() === 0x22262a, tint = m.map && paint?.tint, c = new THREE.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap, aoMap: m.aoMap, color: m.map ? 0xffffff : paint?.tint && !plain ? new THREE.Color(...paint.tint) : m.color, roughness: m.map ? 1 : m.roughness, metalness: m.map ? 1 : m.metalness, envMapIntensity });
     c.userData.uniforms = { uCamo: { value: new THREE.Vector4(...(paint?.tint ?? [1, 1, 1]), tint ? 1 : 0) }, uGild: { value: paint?.metal ?? 0 } };
     if (m.emissive.getHex() && !m.map) { c.emissive.copy(m.emissive); c.emissiveIntensity = m.emissiveIntensity; }
@@ -355,14 +447,17 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
         Object.assign(c.userData.uniforms, { uNeon: { value: pattern.glow }, uNeonPower: { value: paint.glow } });
       }
     }
+    if (rig) c.defines.TACTILE = 1;
     if (micro && m.map) {
       c.defines.MICRO_METAL = 1;
       Object.assign(c.userData.uniforms, { uMicroNormal: { value: micro.normal }, uMicroRough: { value: micro.rough }, uSheen: { value: sheen } });
     }
     if (rig || tint) {
       c.userData.pars = finishPars;
-      patchMaterial(c, rig ?? lightRig(), { key: pattern ? "pattern" + (micro ? "M" : "") : m.map ? (micro ? "gunM" : "gun") : "gunblock", tint: m.map ? finishMap : false });
-      if (m.map) c.userData.after = shader => {
+      patchMaterial(c, rig ?? lightRig(), { key: (pattern ? "pattern" + (micro ? "M" : "") : m.map ? (micro ? "gunM" : "gun") : "gunblock") + (rig ? "-tactile" : ""), tint: m.map ? finishMap : false });
+      if (m.map || rig) c.userData.after = shader => {
+        if (rig) tactile(shader, Boolean(m.map));
+        if (!m.map) return;
         if (pattern) shader.vertexShader = shader.vertexShader
           .replace("#include <common>", "#include <common>\nuniform mat4 uBind;varying vec3 vGun,vFlank;")
           .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGun=(uBind*vec4(position,1.)).xyz;vFlank=mat3(uBind)*normal;");
@@ -383,8 +478,13 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
            float eFresnel=.04+.96*pow(eGraze,5.);
            metalnessFactor=mix(metalnessFactor,metalnessFactor+.12*eFresnel,1.-.5*uGild);
            // Centred on the map's mean, so the grain breaks up highlights and leaves the overall gloss alone.
-           float mRgh=texture2D(uMicroRough,vMapUv*4.2).r-.53;
-           roughnessFactor=mix(roughnessFactor,roughnessFactor*(.88-.12*uSheen)+mRgh*(.26+.22*uSheen),1.-.3*uGild);}
+           float mRgh=microTone;
+           // Moulded polymer is a dry, even stipple. Steel keeps the brushed grain and a tighter highlight.
+           polymer=1.-smoothstep(.16,.52,metalnessFactor);
+           float stipple=texture2D(uMicroRough,vMapUv.yx*13.7).r-.53;
+           float brushed=roughnessFactor*(.84-.12*uSheen)+mRgh*(.34+.22*uSheen);
+           float moulded=max(roughnessFactor,.56)*1.06+stipple*.42+mRgh*.08;
+           roughnessFactor=clamp(mix(roughnessFactor,mix(brushed,moulded,polymer),1.-.3*uGild),.06,1.);}
           #endif
           #ifdef PATTERN
             metalnessFactor=mix(metalnessFactor,finishPBR.b,coat);
@@ -410,6 +510,12 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
     const g=new THREE.Group();
     function add(geo,x,y,z,color=0x202a31) {
       const mat=new THREE.MeshStandardMaterial({color,metalness:.62,roughness:.38,envMapIntensity});
+      if (rig) {
+        // The same program as the rest of a gun without textures.
+        mat.defines.TACTILE=1; mat.userData.pars=finishPars;
+        mat.userData.uniforms={uCamo:{value:new THREE.Vector4(1,1,1,0)},uGild:{value:0}};
+        patchMaterial(mat,rig,{key:"gunblock-tactile"}); mat.userData.after=shader=>tactile(shader,false);
+      }
       const mesh=new THREE.Mesh(geo,mat); mesh.position.set(x,y,z);g.add(mesh);own.push(geo,mat);return mesh;
     }
     const box=(x,y,z,w,h,d,c)=>add(new THREE.BoxGeometry(w,h,d),x,y,z,c);
@@ -417,8 +523,8 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
       box(0,-.011,0,.024,.008,.014);
       for (const side of [-1,1]) box(.009*side,-.005,0,.005,.012,.009);
       // Glowing emerald tritium / fiber-optic front sight pip.
-      const pipGeo=new THREE.SphereGeometry(.0024,8,6);
-      const pipMat=new THREE.MeshStandardMaterial({color:0x2dff6e,emissive:0x2dff6e,emissiveIntensity:2.8,roughness:.3,metalness:0,toneMapped:false});
+      const pipGeo=new THREE.SphereGeometry(.0017,10,8);
+      const pipMat=tritium();
       const pip=new THREE.Mesh(pipGeo,pipMat);pip.position.set(0,.003,0);g.add(pip);own.push(pipGeo,pipMat);
     } else if(name==="tube") {
       add(new THREE.CylinderGeometry(.012,.012,.134,14).rotateX(Math.PI/2),0,0,.064);
@@ -461,8 +567,8 @@ export function buildGun(pack, id, build, { camo = "factory", rig, envMapIntensi
   else if (optic==="iron") mount("irons",s.iron);
   // Tritium front sight pip on iron-sighted streamed guns and crafted guns.
   if (optic === "iron" && s.iron && !MODELS[id]) {
-    const pipGeo = new THREE.SphereGeometry(.0024, 8, 6);
-    const pipMat = new THREE.MeshStandardMaterial({ color: 0x2dff6e, emissive: 0x2dff6e, emissiveIntensity: 2.8, roughness: .3, metalness: 0, toneMapped: false });
+    const pipGeo = new THREE.SphereGeometry(.0017, 10, 8);
+    const pipMat = tritium();
     const pip = new THREE.Mesh(pipGeo, pipMat); pip.position.fromArray(s.iron).add(new THREE.Vector3(0, .003, 0)); pip.frustumCulled = false; root.add(pip); own.push(pipGeo, pipMat);
   }
   if (own_) { sight = [...s.native]; relief = .085; }
