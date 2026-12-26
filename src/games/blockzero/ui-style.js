@@ -1012,6 +1012,29 @@ const css = `
   & .talk form{display:flex;align-items:center;margin-top:5px;background:var(--plate);border-left:3px solid var(--mint);pointer-events:auto}
   & .talk form b{padding:0 .8em;color:var(--mint)}
   & .talk input{flex:1;min-width:0;padding:.6em .6em .6em 0;border:0;outline:0;background:none;color:white;font:inherit}
+  /* One-tap calls under the line, each in the colour of its kind. */
+  & .talk.open{z-index:5}
+  & .talk .calls{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:5px;pointer-events:auto}
+  & .talk .calls button{--tone:#c3d2dc;min-width:0;min-height:36px;margin:0;padding:.3em .2em;overflow:hidden;white-space:nowrap;text-align:center;cursor:pointer;touch-action:manipulation;color:#f4fbfc;background:#0a1014f0;border:1px solid color-mix(in srgb,var(--tone) 50%,transparent);border-bottom:3px solid var(--tone);border-radius:2px;font:1.02em/1 var(--num);letter-spacing:.04em;text-transform:uppercase;text-shadow:none}
+  & .talk .calls [data-tone=threat]{--tone:var(--red)}
+  & .talk .calls [data-tone=advance]{--tone:var(--mint)}
+  & .talk .calls [data-tone=tactical]{--tone:var(--gold)}
+  & .talk .calls button:is(:hover,:focus-visible,.picked){color:#071519;background:var(--tone)}
+  &.coarse .talk .calls button{min-height:40px}
+  /* Over the score table there is nothing left to call. */
+  &:has(.results:not([hidden])) .talk .calls{display:none}
+  @container (width < 600px){ & .talk .calls{grid-template-columns:repeat(3,minmax(0,1fr))} }
+  /* Sideways phones: two lines of chat leave the drawer clear of the radar. */
+  @container (height < 520px){ &.coarse .talk.open [role=log]>div:nth-last-child(n+3){display:none} }
+  /* The first-match hint would show through between the calls. */
+  &:has(.talk.open) .coach{visibility:hidden}
+  /* Small upright phones carry health and ammunition up here: the open drawer goes under them. */
+  @container (orientation:portrait) and (height < 744px){
+    &.coarse .talk.open,.stage[data-live=match] &.coarse .talk.open{top:calc(var(--info-top) + 46px)}
+    &.coarse .talk.open [role=log]>div:nth-last-child(n+2){display:none}
+    &.coarse .talk.open [role=log]>div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+    &.coarse:has(.talk.open) .match-tools .bz-buy{visibility:hidden}
+  }
   & .prompt>*{width:max-content;margin:.35em auto}
   & .xp{left:55%;top:43%;white-space:nowrap}
   & .award{left:0;right:auto;max-width:none;width:max-content;color:var(--gold);font:1.45em/1.1 var(--num);letter-spacing:.05em;text-shadow:0 1px 4px #000,0 0 2px #000}
@@ -1152,7 +1175,11 @@ const css = `
   & .results .bz-next{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55em;flex:1 0 100%}
   & .results .bz-next select:disabled{opacity:1}
   & .results footer{flex-wrap:wrap;position:sticky;bottom:0;background:#101a20;padding:.65em;border-radius:2px}
-  & .results footer button{order:1}
+  & .results footer button{order:2}
+  /* What the pad does on the results, on the same row as the two buttons. */
+  & .results .pad-legend{display:none}
+  &[data-device=gamepad] .results .pad-legend{display:flex;flex-wrap:wrap;align-items:center;gap:.35em 1em;order:1;margin:0 auto 0 0;font:600 12px/1 Arial,sans-serif;color:#dbe8ee;text-shadow:none}
+  & .results .pad-legend span{display:flex;align-items:center;gap:.45em;white-space:nowrap}
   @container (width<600px){ & .results .bz-next{grid-template-columns:repeat(2,minmax(0,1fr))} }
   & .results section{width:min(96%,900px);padding:1.4em 1.6em;border-top:3px solid var(--gold)}
   & .results header{display:flex;align-items:center;justify-content:space-between;gap:1.5em;padding:0 .7em 1em}
@@ -1226,13 +1253,26 @@ const css = `
     & .vitals,& .arsenal{bottom:calc(var(--edge) + 6px)}
     & .reserve{display:none}
   }
-  &.coarse .feed,&.coarse .net{margin-top:46px}
+  &.coarse .feed,&.coarse .net{margin-top:var(--corner-drop,46px)}
   &.coarse .arsenal{right:50%;transform:translateX(50%);font-size:11px;justify-items:center}
   &.coarse .vitals{font-size:10px;width:11em}
   &.coarse .reserve,&.coarse .belt kbd{display:none}
   & .corner{position:absolute;right:var(--edge);top:var(--edge);display:flex;gap:8px;pointer-events:auto}
   & .corner button{display:grid;place-items:center;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:#0a1014c0;box-shadow:inset 0 0 0 1.5px #ffffff5c}
   & .corner svg{width:20px;height:20px}
+  /* In a hosted match the Arcade's own Report and Pause buttons stand in this corner, above everything
+     of ours. Chat goes under them, our Pause would only be a second one, and the result moves aside. */
+  .stage[data-live=match]:where(:has(#pause)) &.coarse{
+    --corner-drop:98px;
+    & .corner{top:calc(var(--edge) + 52px)}
+    & .corner [data-tool=pause]{display:none}
+    @container (width < 600px){ & .talk{top:max(12%,calc(var(--edge) + 104px))} }
+  }
+  /* The results too, whatever is in the player's hands. */
+  .stage[data-live=match]:where(:has(#pause)) &{
+    @container (width < 1080px){ & .results header{padding-right:104px} }
+    @container (width < 600px){ & .results header{padding:48px .3em .6em} }
+  }
   &.coarse .match{pointer-events:auto}
   &.coarse .results{pointer-events:auto}
   &.coarse .coach{bottom:auto;top:27%}
@@ -1272,6 +1312,7 @@ const css = `
     & .next-card{grid-template-columns:auto minmax(0,1fr)}
     & .next-side{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
     & .results footer>button{flex:1 1 auto;justify-content:center;padding-inline:.8em}
+    &[data-device=gamepad] .results .pad-legend{flex:1 0 100%;justify-content:center;margin:0}
   }
     /* Keep combat information in one strip, outside the right thumb's reach.
      The highest touch button ends 256 units above its bottom safe area. */
@@ -1377,10 +1418,22 @@ const css = `
 .bz[data-device=gamepad] :focus{outline:2px solid var(--gold);outline-offset:-2px}
 .bz.lobby{
   & .pad-legend{display:none}
-  &[data-device=gamepad] .pad-legend{display:flex;align-self:center;flex:none;gap:1.6em;align-items:center;justify-content:center;padding:.55em 1.3em;margin-top:.6em;
+  &[data-device=gamepad] .pad-legend{display:flex;flex-wrap:wrap;align-self:center;max-width:100%;flex:none;gap:.55em 1.5em;align-items:center;justify-content:center;padding:.55em 1.3em;margin-top:.6em;
     background:linear-gradient(90deg,transparent,#071119dc 7% 93%,transparent);font:600 13px/1 Arial,sans-serif;letter-spacing:.03em;color:#dbe8ee}
   & .pad-legend span{display:flex;align-items:center;gap:.48em;white-space:nowrap}
   & .pad-legend kbd{font-size:12px}
+  & .tabs kbd.tab-key{display:none}
+  /* A controller in hand: its own buttons, not the keyboard's. */
+  &[data-device=gamepad] .shortcuts .kb{display:none}
+  & .shortcuts kbd[data-glyph]{min-width:1.65em;min-height:0;height:1.65em;padding:0 .36em}
+  & .shortcuts kbd[data-glyph][data-face]{padding:0}
+  @container lobby (width >= 1050px){
+    &[data-device=gamepad] .tabs kbd.tab-key{display:inline-grid;align-self:center;flex:none;margin:0 5px}
+  }
+  /* Where the operator is put away there is nothing to turn. */
+  @container lobby ((width < 710px) and (height < 665px)) or ((width >= 480px) and (height < 495px)){
+    &[data-screen=home] .pad-legend .rotate{display:none}
+  }
   &[data-device=gamepad] .framing>span{display:none}
   @container (width >= 710px){
     &[data-device=gamepad] .champion .framing{bottom:clamp(56px,6.7cqh,90px);padding-inline:5px}
@@ -1407,8 +1460,7 @@ const css = `
     & .key-groups section{break-inside:avoid;margin-bottom:1em}
   }
   @container (width < 610px){
-    &[data-device=gamepad] .pad-legend{gap:1em;font-size:11px;padding:.35em .65em}
-    & .pad-legend span:nth-child(n+5){display:none}
+    &[data-device=gamepad] .pad-legend{gap:.45em 1em;font-size:11px;padding:.35em .65em}
     & .controls-panel .control-types button{padding-inline:.27em;font-size:clamp(12px,3.65cqw,15px)}
     & .controls-panel :is(.cycle,.setting){font-size:13px;min-height:40px;padding:.4em .6em}
     & .control-rows input{width:31%}
@@ -1432,7 +1484,7 @@ const css = `
   &:has(.board:not([hidden]),.supply-use:not([hidden]),.supply-field:not([hidden])) .prompt{top:53%}
   & .belt .throw [data-key=utility]{color:var(--pale);border-color:#ffffff50}
   & .belt .spent{opacity:.68}
-  & .results .go kbd[data-glyph]{color:#fff}
+  & .results .go kbd[data-glyph]{color:var(--face,#fff);border-color:currentColor}
   & .results .bz-option:focus{outline-color:var(--gold)}
   &.coarse .belt :is(.skill,.pin-hint),&[data-ranked] .belt :is(.skill,.pin-hint){display:none}
   &.coarse .belt .throw{width:3.7em}

@@ -75,6 +75,8 @@ const padIndex={select:0,back:1,interact:2,supply:2,cut:0,seat:5,drift:0,turbo:1
   ping:12,inspect:14,streak1:15,streak2:15,streak3:15,primary:3,secondary:3,grenade:5,bumper:4,rightStick:11};
 export function padLabel(action, settings, detected="pad") {
   const family=Object.hasOwn(padNames,settings.padGlyphs)?settings.padGlyphs:detected;
+  // The directional pad as a whole, for legends. No layout moves it.
+  if (action==="dpad") return {kind:"pad",text:"✚",icon:family+"-dpad",face:null,family};
   const names=padNames[family], layout=layouts[settings.padLayout]??baseLayout;
   const i=action==="tactical"?layout.indexOf("ping"):padIndex[action]??layout.indexOf(action);
   const text=action==="ability"?names[4]+"+"+names[5]:action==="talk"?names[8]+"+"+names[4]:
@@ -247,6 +249,8 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
     if (e.sourceCapabilities?.firesTouchEvents) return;
     if (e.button === 1) e.preventDefault();
     active("kbm", true);
+    // The click that puts the chat drawer away must not also fire a weapon.
+    if (e.button === 0 && doc.activeElement?.closest?.(".talk")) return;
     // The click that gives the canvas mouse aim must not also fire a weapon.
     if (e.button === 0 && !locked() && !dragAim()) return;
     if (e.button === 2 && dragAim() && !locked() && !blurred) aimDrag = { x: e.clientX, y: e.clientY };
@@ -384,6 +388,9 @@ export function createInput({ element, settings = {}, initialDevice, initialFami
   function buttons(dt,view) {
     let current=0;
     for (let i=0;i<16;i++) if (pressed(pad,i)) current|=1<<i;
+    // While the chat drawer has the focus the buttons are its own: nothing fires, and
+    // the button that closes it acts in the match only after it is let go.
+    if (doc.activeElement?.closest?.(".talk")) blocked|=current;
     blocked&=current; current&=~blocked;
     const before=mask, edges=current&~before;
     mask=current;
