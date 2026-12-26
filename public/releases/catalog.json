@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -466,9 +466,14 @@
     },
     "blockzero": {
       "id": "blockzero",
-      "updatedAt": "2026-12-25",
-      "latestSha": "bec1ac3",
+      "updatedAt": "2026-12-26",
+      "latestSha": "71b777e",
       "commits": [
+        {
+          "sha": "71b777e",
+          "date": "2026-12-26",
+          "summary": "Keep the Bento handle visible alongside Block Zero sync status at every width"
+        },
         {
           "sha": "bec1ac3",
           "date": "2026-12-25",
@@ -493,11 +498,6 @@
           "sha": "247bff8",
           "date": "2026-12-25",
           "summary": "Weave and backlight every Block Zero flag, and finish the dressed fixtures"
-        },
-        {
-          "sha": "ce3f92c",
-          "date": "2026-12-25",
-          "summary": "Block Zero Wave 29B: mic badge, speaker pills, quick callouts, radio cards and grouped shortcuts"
         }
       ]
     },
