@@ -233,9 +233,19 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     paintPad();
     on.device?.(next,family);
   }
-  const legend=()=>`<footer class="pad-legend"><span>${glyph("select")} Select</span><span>${glyph("back")} Back</span>
-    ${selector?"":`<span>${glyph("bumper")} ${glyph("frag")} Tabs</span>${previewArea()?`<span>${glyph("rightStick")} Rotate</span>`:""}
-    ${screen==="home" && !rulesOpen?`<span>${glyph("swap")} ${friends().length?"Ready":"Rules"}</span><span>${glyph("reload")} Play</span>`:""}`}</footer>`;
+  // Each entry is offered only where the button answers. An open dialog has Select and Back.
+  function legend() {
+    const item=(actions,words,cls="")=>`<span${cls&&` class="${cls}"`}>${actions.map(glyph).join(" ")} ${words}</span>`;
+    let entries=item(["select"],"Select")+item(["back"],"Back");
+    if (!(selector || rulesOpen || editing || binding || naming)) {
+      const gunsmith=(screen==="loadout" || screen==="respawn") && slot!=="operator" && slot!=="melee";
+      const triggers=screen==="home"?"Local / Online":screen==="career"?"Filter":gunsmith?"Guns · Parts":screen==="settings" && group===controlGroup?"Input type":"";
+      entries+=item(["bumper","frag"],"Tabs")+(triggers?item(["ads","fire"],triggers):"")+(previewArea()?item(["rightStick"],"Rotate","rotate"):"")+
+        (screen==="home"?item(["swap"],friends().length?"Ready":"Rules")+(queue==="local" || state.online?item(["reload"],"Play"):""):"")+
+        (screen==="settings" && group!=="Account & Privacy"?item(["reload"],"Reset"):"");
+    }
+    return `<footer class="pad-legend">${entries}</footer>`;
+  }
   const previewArea=()=>!selector && !rulesOpen && !editing && ["home","loadout","respawn"].includes(screen);
 
   el.addEventListener("change",e=>{
@@ -488,6 +498,9 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       champion.querySelector(".squad-tags")?.remove();
       if (squad) champion.insertAdjacentHTML("beforeend",squadTags());
     }
+    // Y says Ready as soon as there is somebody to be ready for.
+    const keysBar=el.querySelector(".pad-legend");
+    if (keysBar) { keysBar.outerHTML=legend(); paintPad(); }
     if (focused==="ready" || focused==="squadRetry") (brand.querySelector('[data-do="'+focused+'"]')||home.querySelector(".cta"))?.focus({preventScroll:true});
     syncPreview();
   }
@@ -560,13 +573,15 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
   }
   // Four names share one row down to the narrowest phone, so they scale with the menu.
-  const slotTabs=()=>`<div class="tabs">${smithTabs.map(s=>btn("slot:"+s,cap(s),"",
-    `style="font-size:clamp(12px,1.05cqw,17px);letter-spacing:.02em;padding-inline:2px;white-space:nowrap" aria-pressed="${slot===s}"`)).join("")}</div>`;
+  // On a controller the two bumpers stand at the ends of the row they walk.
+  const slotTabs=()=>`<div class="tabs"><kbd class="tab-key" data-pad-key="bumper"></kbd>${smithTabs.map(s=>btn("slot:"+s,cap(s),"",
+    `style="font-size:clamp(12px,1.05cqw,17px);letter-spacing:.02em;padding-inline:2px;white-space:nowrap" aria-pressed="${slot===s}"`)).join("")}<kbd class="tab-key" data-pad-key="frag"></kbd></div>`;
   function bladeCard() {
     // A touch screen has a button for the quick slash and nothing for the third slot.
-    const touch=device==="touch", row=(what,key,pad="")=>`<div><dt>${what}</dt><dd>${touch?"Melee button":`<kbd>${esc(keyOf(key))}</kbd>${pad}`}</dd></div>`;
+    // "kb" is what a controller in hand hides: keys, and the third slot no pad button reaches.
+    const touch=device==="touch", row=(what,key,pad="",only="")=>`<div${only}><dt>${what}</dt><dd>${touch?"Melee button":`<kbd class="kb">${esc(keyOf(key))}</kbd>${pad}`}</dd></div>`;
     return btn("blade",gunIcon("melee")+"<span>Thermal Katana<small>For Close-Quarters &amp; Quick Melee</small></span>","gun",'aria-pressed="true"')+
-      `<dl class="shortcuts">${touch?"":row("Equip · Slot 3","knife")}${row("Instant quick slash","melee"," "+glyph("melee"))}${
+      `<dl class="shortcuts">${touch?"":row("Equip · Slot 3","knife","",' class="kb"')}${row("Instant quick slash","melee"," "+glyph("melee"))}${
         touch?"":row("Inspect superheated edge","inspect"," Hold "+glyph("inspect"))}</dl><small>The quick slash lands in ${MELEE.hit} s from any gun, which is back in hand right after.</small>`;
   }
   function bladeStats(pace) {

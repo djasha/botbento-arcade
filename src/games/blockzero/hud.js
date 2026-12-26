@@ -25,6 +25,12 @@ export function deathDetails({weapon,zone,distance}) {
 }
 const rewardName=id=>CAMOS.find(c=>c.need===id)?.name||ACHIEVEMENTS.find(a=>a.id===id)?.name;
 const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a";
+/** The one-tap calls of the chat drawer: [what is sent, what the button says, its colour].
+ * A team call sent in exactly these words also marks the caller on the radar (live.js). */
+export const QUICK_CALLOUTS=[["Enemy Spotted","Enemy","threat"],["Need Backup","Backup","threat"],["Push","Push","advance"],
+  ["Fall Back","Fall Back","tactical"],["Hold","Hold","tactical"],["Roger","Roger","ack"]];
+const quickCalls='<div class="calls" role="group" aria-label="Quick callouts" hidden>'+QUICK_CALLOUTS.map(([words,short,tone])=>
+  `<button type="button" data-call="${words}" data-tone="${tone}" aria-label="${words}" title="${words}">${short}</button>`).join("")+'</div>';
 /** How each kind of hit is marked: [marker, its colour, size, spring peak, seconds, number colour]. */
 export const MARKS={
   lower:["lower","white",.68,1.26,.2,"#a9b4ba"], upper:["upper","#dcfff6",.94,1.36,.23,"white"],
@@ -292,10 +298,10 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="redeploy" hidden><b></b><span></span></div>
     <div class="staging" role="status" hidden><b>PRE-GAME WARMUP</b><span></span><em></em><i></i></div>
     <div class="radio" hidden><b>RADIO</b><span></span></div>
-    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form></div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
+    <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form>${quickCalls}</div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
     <div class="watch-bar" hidden><header><b>SPECTATING</b><strong></strong><em></em></header><div class="watch-who"><span></span><span></span></div><div class="watch-hp"><i><u></u></i><b></b></div><div class="watch-kit"><strong></strong><b></b><span></span></div>
     <nav class="watch-hint"><button type="button" data-watch="-1" aria-label="Previous player"><kbd></kbd></button><span>Switch</span><button type="button" data-watch="1" aria-label="Next player"><kbd></kbd></button><span><kbd></kbd> View</span></nav></div></div>
-    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button>${nextCard}${nextBar()}<button type="button" data-end="again" class="go">${key("select")}<span>Play Next Match</span></button></footer></section></div>`;
+    <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button><div class="pad-legend" aria-hidden="true"><span>${key("dpad")} Move</span><span>${key("select")} Select</span><span>${key("back")} Back</span></div>${nextCard}${nextBar()}<button type="button" data-end="again" class="go">${key("select")}<span>Play Next Match</span></button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
     return Array.from({length:count},()=>{
@@ -538,7 +544,7 @@ export function createHud(root,{label,touch,on={}}) {
     for (const m of STATES) mark(hit,m,false);
     hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
-    forgetLine(); forgetNext();
+    forgetLine(); forgetNext(); type(false);
     pinLayer.replaceChildren(); pins.length=0;
   }
   // Pausing hides the HUD, so the match's medal count only goes with the match.
@@ -582,7 +588,7 @@ export function createHud(root,{label,touch,on={}}) {
     tint(watchHp,w.hp<=w.maxHp*.3?coral:w.hp<=w.maxHp*.6?amber:teal);
     text(watchGun,w.weapon); visible(watchAmmo,w.ammo); text(watchAmmo,w.ammo); visible(watchRide,w.ride); text(watchRide,w.ride);
   }
-  const coach=get(".coach"), talk=get(".talk"), [log,voices,form]=talk.children, field=form.lastElementChild, footer=get("footer");
+  const coach=get(".coach"), talk=get(".talk"), [log,voices,form,calls]=talk.children, field=form.lastElementChild, footer=get("footer");
   el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
   const refreshChoices=styleSelectors(footer);
   let seats=0;
@@ -645,11 +651,15 @@ export function createHud(root,{label,touch,on={}}) {
     blueprint.width=blueprint.height=0; nextFill.style.transform="";
     visible(card,false);
   }
-  let squad=false;
+  // The chat channel, and the channel the player last chose by hand.
+  let squad=false, chosen=null;
   footer.onclick=e=>{ const b=e.target.closest("button"); if(b) on[b.dataset.end]?.(); };
   // Touch players tap a ready ability, the score for the table, and two corner buttons.
   const tools=get(".corner");
-  tools.onclick=e=>{ const b=e.target.closest("button"); if(b) b.dataset.tool==="chat"?type(true):on.pause?.(); };
+  // The chat button opens the drawer and puts it away. It opens on the team, so that
+  // a tapped call reaches the squad and not the enemy, until the player picks a channel.
+  tools.onpointerdown=e=>{ if(e.target.closest('[data-tool="chat"]')) e.preventDefault(); };
+  tools.onclick=e=>{ const b=e.target.closest("button"); if(b) b.dataset.tool==="chat"?type(form.hidden,chosen??true):on.pause?.(); };
   el.addEventListener("pointerdown",e=>{
     if(kind!=="touch") return;
     if(e.target.closest(".death p")) { e.preventDefault(); on.quick?.(); return; }
@@ -663,20 +673,46 @@ export function createHud(root,{label,touch,on={}}) {
     who.textContent=(team?"Team · ":"")+name; who.style.color=side; line.append(who," "+words); log.append(line);
     while(log.childElementCount>6) log.firstChild.remove();
   }
-  function channel(value) { squad=value&&!view?.ffa; form.firstElementChild.textContent=squad?"Team":"All"; field.placeholder=view?.ffa?"Message":kind==="touch"?"Message · Tap channel to switch":"Message · Tab switches All / Team"; }
+  function channel(value) { squad=value&&!view?.ffa; form.firstElementChild.textContent=squad?"Team":"All"; field.placeholder=view?.ffa?"Message":kind==="touch"?"Message · Tap channel to switch":"Message · Tab All / Team · ↑↓ calls"; }
+  const flip=()=>{ channel(!squad); chosen=squad; };
+  // The call the arrows stand on, or none; and whether B has been let go of since the drawer opened.
+  let picked=-1, backReady=false;
+  function pickCall(i) {
+    picked=i;
+    for (let n=0;n<calls.children.length;n++) {
+      const b=calls.children[n];
+      b.classList.toggle("picked",n===i);
+      if (n===i) b.setAttribute("aria-current","true"); else b.removeAttribute("aria-current");
+    }
+  }
   function type(open, team = squad) {
     if(form.hidden!==open) return;
-    form.hidden=!open; mark(talk,"open",open); field.value=""; on.typing?.(open);
-    if(open) { channel(team); field.focus({preventScroll:true}); } else field.blur();
+    form.hidden=calls.hidden=!open; mark(talk,"open",open); field.value=""; pickCall(-1); backReady=false; on.typing?.(open);
+    if(open) { channel(team); field.focus({preventScroll:true}); } else if(talk.contains(document.activeElement)) document.activeElement.blur();
   }
-  form.firstElementChild.onpointerdown=e=>{e.preventDefault();channel(!squad);};
+  /** The drawer closes first: nothing that sending does can leave it open. */
+  function send(words) { type(false); if(words) on.say?.(words,squad); }
+  form.firstElementChild.onpointerdown=e=>{e.preventDefault();flip();};
   field.addEventListener("keydown",e=>{
     e.stopPropagation(); if(e.isComposing) return;
-    if(e.key==="Tab") { e.preventDefault(); channel(!squad); }
-    else if(e.key==="Enter") { e.preventDefault(); const words=field.value.trim(); type(false); if(words) on.say?.(words,squad); }
+    if(e.key==="Tab") { e.preventDefault(); flip(); }
+    else if(e.key==="Enter") { e.preventDefault(); send(picked<0?field.value.trim():QUICK_CALLOUTS[picked][0]); }
     else if(e.key==="Escape") type(false);
+    // A locked pointer cannot click: on an empty line the arrows step through the calls.
+    else if((e.key==="ArrowUp"||e.key==="ArrowDown") && !field.value && winner==null) {
+      e.preventDefault();
+      const count=QUICK_CALLOUTS.length+1;
+      pickCall((picked+1+(e.key==="ArrowDown"?1:count-1))%count-1);
+    }
   });
-  field.addEventListener("blur",()=>type(false));
+  field.addEventListener("input",()=>pickCall(-1));
+  // A press must not take the focus off the line: the drawer closes when it does.
+  calls.onpointerdown=e=>e.preventDefault();
+  calls.onclick=e=>{ const b=e.target.closest("button"); if(b) send(b.dataset.call); };
+  // Space or Enter on a focused call presses it. It is no jump.
+  calls.onkeydown=e=>{ e.stopPropagation(); if(e.key==="Escape") type(false); };
+  calls.onkeyup=e=>e.stopPropagation();
+  talk.addEventListener("focusout",e=>{ if(!talk.contains(e.relatedTarget)) type(false); });
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",100,"<span></span>".repeat(6));
   const arcs=pool(get(".center"),"arc",3),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
   table.append(footer);
@@ -706,6 +742,8 @@ export function createHud(root,{label,touch,on={}}) {
   device(touch?"touch":"kbm");
   const grouped=[];
   function resultsKey(key) {
+    // B puts the chat drawer away before it may leave the match.
+    if (!form.hidden && key==="Escape") return type(false);
     if (!board._on || footer.hidden) return;
     if (key==="Escape" && !document.activeElement?.closest(".bz-options")) return on.leave?.();
     if (!footer.contains(document.activeElement)) (footer.querySelector(".go:enabled:not([hidden])")??footer.firstElementChild).focus();
@@ -952,6 +990,11 @@ export function createHud(root,{label,touch,on={}}) {
     visible(board,showing && !v.finish); visible(death,!showing&&recapped&&!(skipped&&r)); mark(death,"slim",skipped); visible(live,!showing&&v.alive);
     watching(v.watch,showing);
     interrupted(v,dt,showing);
+    // B or Circle on a controller puts the chat drawer away. One held since it opened does not count.
+    if (!form.hidden) {
+      const down=!!readPad(globalThis.navigator)?.buttons?.[1]?.pressed;
+      if (down && backReady) type(false); else backReady=!down;
+    }
     // A on a controller, once it has been let go of since the death.
     if (death._on && !skipped && kind==="gamepad" && !menuOpen()) {
       const down=!!readPad(globalThis.navigator)?.buttons?.[0]?.pressed;
@@ -1102,7 +1145,6 @@ export function createHud(root,{label,touch,on={}}) {
     el.hidden=!on;
     if(!on) {
       tab=wasDead=celebrated=false; fatalZone=winner=view=null; boardTime=pain=0; chain.reset(); wipe(); dock(false); holdBanners(false); shown=trail=100;
-      type(false);
     }
   }
   show(false);
