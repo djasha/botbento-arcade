@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { Script } from "node:vm";
 import { buildFiles, chunkSize, limit, packFursanWebgl } from "../scripts/pack-fursan-webgl.mjs";
 import { syncLibraryGames } from "../scripts/sync-library-games.mjs";
@@ -12,6 +13,7 @@ import { titles } from "../src/catalog.js";
 import { agentSnippet, links, prepare, readState, search } from "../src/library.js";
 import { sanitizeExternal } from "../src/releases.js";
 import { allGames, filteredGames, homePage, rail } from "../src/views.js";
+import { cleanReport } from "../worker/reports.js";
 import { serveSite, siteOrigin } from "../worker/site.js";
 
 async function fixture(t) {
@@ -36,7 +38,7 @@ test("pack a Unity export with a short final chunk and no private inputs", async
   for (const path of await readdir(out, { recursive: true })) {
     if (!["Build", "TemplateData"].includes(path)) files.set("fursan-play/" + path, await readFile(join(out, path)));
   }
-  assert.equal(files.size, 8);
+  assert.equal(files.size, 9);
   assert.equal(verifyUnity(new Map()), false);
   assert.equal(verifyUnity(files), true);
   assert.deepEqual(JSON.parse(files.get("fursan-play/Build/chunks.json")), {
@@ -45,12 +47,68 @@ test("pack a Unity export with a short final chunk and no private inputs", async
     totalBytes: data.length, dataSha256: digest(data).sha256,
   });
   const html = files.get("fursan-play/index.html").toString();
-  assert.doesNotMatch(html, /private text|WebGL.data.unityweb|location\.(hash|href|search)/);
-  assert.match(html, /href="\.\.\/">Back to Arcade/);
-  assert.match(html, /"\.\.\/v1\/reports"/);
-  assert.match(html, /dataUrl: blobUrl/);
-  assert.match(html, /URL.revokeObjectURL\(blobUrl\)/);
-  new Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
+  const scriptPath = "fursan-play/Build/fursan-player.js";
+  const script = files.get(scriptPath).toString();
+  assert.doesNotMatch(html + script, /private text|WebGL.data.unityweb|location\.(hash|href|search)/);
+  assert.match(html, /href="\.\.\/"[^>]+aria-label="Back to Arcade"/);
+  assert.match(html, /id="toggle"[^>]*aria-expanded="true"/);
+  assert.match(html, /<h1 lang="ar" dir="rtl">فُرسان الحسنات<\/h1><p>Fursan Al-Hasanat/);
+  assert.doesNotMatch(html, /<script(?! src=)/);
+  assert(html.includes('src="Build/fursan-player.js?v=' + digest(script).sha256.slice(0, 16) + '"'));
+  assert.match(script, /dataUrl: blobUrl/);
+  assert.match(script, /URL.revokeObjectURL\(blobUrl\)/);
+  const missing = new Map(files);
+  missing.delete(scriptPath);
+  assert.throws(() => verifyUnity(missing), /Missing Unity player script/);
+  await t.test("quick reports use fixed tags and send no page or personal data", async () => {
+    // Run the generated shell up to its WebGL fallback. Reporting works even there.
+    const elements = Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, {}]));
+    const posts = [];
+    await new Script(script).runInNewContext({
+      window: { addEventListener() {} }, matchMedia: () => ({ matches: false }),
+      navigator: {}, innerWidth: 390, innerHeight: 844, AbortController, AbortSignal,
+      document: { getElementById: id => elements[id], createElement: () => ({ getContext: () => null }) },
+      fetch(url, options) {
+        posts.push({ url, ...options });
+        return Response.json({ ok: true, id: "saved" }, { status: 201 });
+      },
+    });
+    const { form, category, message, notice, presets } = elements;
+    form.reset = () => {};
+    category.value = "bug";
+    message.value = "";
+    const submit = value => form.onsubmit({ preventDefault() {}, submitter: { value } });
+    await submit("");
+    assert.equal(posts.length, 0);
+    for (const tag of ["collision", "ui"]) {
+      await submit(tag);
+      assert.deepEqual(JSON.parse(posts.at(-1).body).tags, [tag]);
+    }
+    const tags = ["collision", "ui", "controls", "graphics", "audio", "performance"];
+    for (const tag of tags) elements[tag].checked = true;
+    form.oninput();
+    assert(presets.disabled);
+    await submit("");
+    assert.deepEqual(JSON.parse(posts.at(-1).body).tags, tags);
+    category.value = "gameplay";
+    message.value = "Stuck near a pillar https://example.invalid/?code=private #invite user@example.invalid";
+    await submit("");
+    assert.match(notice.textContent, /Report sent/);
+    assert.equal(posts.length, 4);
+    for (const request of posts) {
+      assert.equal(request.url, "../v1/reports");
+      assert.equal(request.method, "POST");
+      assert.equal(request.mode, "same-origin");
+      assert.equal(request.credentials, "omit");
+      assert.equal(request.redirect, "error");
+      assert.equal(request.referrerPolicy, "no-referrer");
+      assert.doesNotMatch(request.body, /private|invite|example\.invalid/);
+      const payload = JSON.parse(request.body);
+      assert.deepEqual(cleanReport(payload).report, payload);
+      assert.deepEqual(payload.context, { route: "/fursan-play/index.html", mode: "Auto", viewport: "390x844" });
+    }
+    assert.equal(JSON.parse(posts.at(-1).body).category, "gameplay");
+  });
   files.get("fursan-play/Build/WebGL.data.part01")[0]++;
   assert.throws(() => verifyUnity(files), /Corrupt Unity part/);
   await writeFile(join(dir, "Build/WebGL.wasm.unityweb"), Buffer.alloc(limit));
@@ -61,7 +119,7 @@ test("pack a Unity export with a short final chunk and no private inputs", async
   await assert.rejects(packFursanWebgl(dir, out), /regular file/);
 });
 
-test("only the standalone player permits inline scripts and WASM", async () => {
+test("only the standalone player permits WASM and its pinned legacy bootstrap", async () => {
   const get = path => serveSite(new Request(siteOrigin + path), new Set(), async () => new Response("asset"));
   for (const route of ["/fursan", "/fursan/", "/fursan-play", "/fursan-play/"]) {
     const res = await get(route + "?key=private");
@@ -69,13 +127,17 @@ test("only the standalone player permits inline scripts and WASM", async () => {
     assert.equal(res.headers.get("Location"), "/fursan-play/index.html");
   }
   const policy = (await get("/fursan-play/index.html")).headers.get("content-security-policy");
-  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob: data:/);
+  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval' blob:/);
+  assert.doesNotMatch(policy, /script-src [^;]*(?:unsafe-inline|'unsafe-eval'|data:)/);
+  const tracked = await readFile(new URL("../public/fursan-play/index.html", import.meta.url), "utf8");
+  for (const [, inline] of tracked.matchAll(/<script>([\s\S]+?)<\/script>/g))
+    assert(policy.includes("'sha256-" + createHash("sha256").update(inline).digest("base64") + "'"));
   assert.match(policy, /worker-src 'self' blob:/);
   for (const page of ["/", "/library", "/reports.html", "/showcase-fursan.html"])
     assert.doesNotMatch((await get(page)).headers.get("content-security-policy"), /wasm-unsafe-eval|script-src [^;]*unsafe-inline/);
   for (const [file, type] of Object.entries({
     "Build/WebGL.data.part99": "application/octet-stream", "Build/WebGL.wasm.unityweb": "application/octet-stream",
-    "Build/WebGL.loader.js": "application/javascript", "Build/chunks.json": "application/json",
+    "Build/fursan-player.js": "application/javascript", "Build/WebGL.loader.js": "application/javascript", "Build/chunks.json": "application/json",
     "TemplateData/cover.jpg": "image/jpeg", "TemplateData/preview.webp": "image/webp",
     "TemplateData/icon.png": "image/png", "TemplateData/logo.ico": "image/x-icon", "TemplateData/style.css": "text/css",
   })) assert.equal((await get("/fursan-play/" + file)).headers.get("Content-Type"), type);

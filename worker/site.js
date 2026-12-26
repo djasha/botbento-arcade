@@ -74,8 +74,9 @@ const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; f
 const libraryPolicy = url => policy(url).replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
 
 // Unity decompresses in blob workers and compiles WebAssembly in this document only.
+// Pin the existing Wave 4 bootstrap until the tracked player is repacked.
 const unityPlayPolicy = () => "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; " +
-  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob: data:; worker-src 'self' blob:; " +
+  "script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-yemu21HwtTX5LePV4XQbMLdkarB982NRtKdN4vj9lqk='; worker-src 'self' blob:; " +
   "connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; " +
   "style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com";
 

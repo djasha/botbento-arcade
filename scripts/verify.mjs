@@ -61,6 +61,11 @@ export function verifyUnity(files) {
   const manifest = JSON.parse(files.get(build + "chunks.json")?.toString() || "null");
   assert(manifest?.chunks?.length && manifest.chunks.length <= 100, "Missing or invalid Unity manifest");
   const expected = new Set([...buildFiles, "chunks.json"]);
+  // The tracked Wave 4 player still carries its bootstrap inline.
+  if (files.get(prefix + "index.html").toString().includes("Build/fursan-player.js")) {
+    expected.add("fursan-player.js");
+    assert(files.get(build + "fursan-player.js")?.length, "Missing Unity player script");
+  }
   const hash = createHash("sha256");
   let total = 0;
   for (const [i, part] of manifest.chunks.entries()) {
