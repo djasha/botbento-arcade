@@ -80,13 +80,40 @@ const DOORS = [0,-1,1,-2,2,8,-7,7,-6,6,-4,-3,-5,4,3,5], GAPS = [.55,1.25], LEDGE
 // free vehicle and `board` to join a friend. Below the share `critical` of its armour everybody bails out.
 export const CREW = { far:34, near:18, walk:32, board:9, critical:.25, stuck:1.2 };
 const CELL = 1.5, DETOURS = [0,1,-1,2,-2,3,-3,4,-4], surveys = new WeakMap();
-function closest(list,to,from,share=0) {
-  let best=null, low=Infinity;
-  for (const n of list) {
-    const d=gap(n,to)+Math.abs(n.y-(to.y||0))+(share && share*gap(n,from));
-    if (d<low) { low=d; best=n; }
+// Index the static survey once. Keep indices into the original list: equally
+// good destinations must still go to the first site in survey order.
+const TILE=16;
+const tileKey=(x,z)=>Math.floor(x/TILE)*65536+Math.floor(z/TILE);
+function destinations(points) {
+  const tiles=[], byKey=new Map();
+  for (let i=0;i<points.length;i++) {
+    const n=points[i], key=tileKey(n.x,n.z);
+    let tile=byKey.get(key);
+    if (!tile) {
+      tile={x:Math.floor(n.x/TILE)*TILE,z:Math.floor(n.z/TILE)*TILE,indices:[]};
+      byKey.set(key,tile); tiles.push(tile);
+    }
+    tile.indices.push(i);
   }
-  return best;
+  return {points,tiles,byKey};
+}
+function closest({points,tiles,byKey},to,from,share=0) {
+  const x=to.x,z=to.z,y=to.y||0, home=byKey.get(tileKey(x,z));
+  let best=-1, low=Infinity;
+  // Try the destination tile first to tighten the bound. Neither height nor
+  // the optional walk from a chute can reduce the horizontal distance.
+  for (let k=home?-1:0;k<tiles.length;k++) {
+    const tile=k<0?home:tiles[k];
+    if (k>=0 && (tile===home || tile.x-x>low || x-(tile.x+TILE)>low || tile.z-z>low || z-(tile.z+TILE)>low)) continue;
+    const ids=tile.indices;
+    for (let j=0;j<ids.length;j++) {
+      const i=ids[j], n=points[i];
+      if (Math.abs(n.x-x)>low || Math.abs(n.z-z)>low) continue;
+      const d=gap(n,to)+Math.abs(n.y-y)+(share && share*gap(n,from));
+      if (d<low || d===low && i<best) { low=d; best=i; }
+    }
+  }
+  return best<0?null:points[best];
 }
 /** The height a rover arrives at when it rolls straight from a to x,z, or NaN. Same steps and hull as drive(). */
 function roll(col,a,x,z,step) {
@@ -120,7 +147,9 @@ function surveyOf(nodes,starts,col,[w,d]) {
     zone=[]; around({x,y,z,to:[]});
     for (;i<cells.length;i++) { zone.push(cells[i]); around(cells[i]); }
   }
-  const sites=nodes.filter(({x,y,z})=>!col.blocked(x,y+2.72,z,4.8,45,0) && !col.blocked(x,y,z,2.65,2.95,.08));
+  const sites=destinations(nodes.filter(({x,y,z})=>!col.blocked(x,y+2.72,z,4.8,45,0) && !col.blocked(x,y,z,2.65,2.95,.08)));
+  const roads=destinations(cells), zones=new Map();
+  for (const c of cells) if (!zones.has(c.zone)) zones.set(c.zone,c.zone.length===cells.length?roads:destinations(c.zone));
   // The bike is narrow enough to stand where the cells of a car end. The way back starts at the closest one that leads on.
   const beside=(p,field)=>{
     let best=null, low=9;
@@ -132,7 +161,7 @@ function surveyOf(nodes,starts,col,[w,d]) {
     }
     return best;
   };
-  const s={cells,sites,beside,cell:p=>grid[at(p.x,p.z)]??null};
+  const s={cells,roads,zones,sites,beside,cell:(x,z)=>grid[at(x,z)]??null};
   surveys.set(nodes,s);
   return s;
 }
@@ -155,17 +184,34 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
   const who=id=>{ for (const p of players) if (p.id===id) return p; };
   // A bot gives its seat to any person on its own side. Only friends get as far as asking.
   const open=(p,v,i)=>i<v.capacity && (v.seats[i]===null || !isBot(p) && v.seats[i]!==p.id && isBot(who(v.seats[i])));
-  let clock=0, land=null, field=null;
-  const occupied=(x,y,z,skip,r=.4)=>list.some(v=>v!==skip && v.hp && y<v.y+v.height && y+1.82>v.y && (x-v.x)**2+(z-v.z)**2<(r+v.r)**2);
+  let clock=0, land=null, field=null, queue=null, blocked=null;
+  function occupied(x,y,z,skip,r=.4) {
+    for (let i=0;i<list.length;i++) {
+      const v=list[i], dx=x-v.x, reach=r+v.r;
+      if (Math.abs(dx)>=reach || v===skip || !v.hp) continue;
+      if (y<v.y+v.height && y+1.82>v.y && dx*dx+(z-v.z)**2<reach*reach) return true;
+    }
+    return false;
+  }
   // Include glass and map clips on boarding and exit, even where a bullet could pass.
   const clear=(v,x,y,z)=>!collision().raycast(v.x,v.y+1,v.z,x-v.x,y-v.y,z-v.z,1,true,true,true);
   function nearby(p) {
     if (!p?.hp || p.ride || p.mantle>0) return;
-    return list.find(v=>v.hp && (v.team==null || v.team===owner(p)) && [0,1,2,3].some(i=>open(p,v,i))
-      && (v.x-p.x)**2+(v.y-p.y)**2+(v.z-p.z)**2<=4.2**2
-      && clear(v,p.x,p.y,p.z));
+    for (const v of list) {
+      if (!v.hp || v.team!=null && v.team!==owner(p) || (v.x-p.x)**2+(v.y-p.y)**2+(v.z-p.z)**2>4.2**2) continue;
+      for (let i=0;i<v.capacity;i++) if (open(p,v,i)) {
+        if (clear(v,p.x,p.y,p.z)) return v;
+        break;
+      }
+    }
   }
-  const crowded=(p,x,y,z)=>players.some(q=>q!==p && q.hp && Math.abs(q.y-y)<1.82 && (x-q.x)**2+(z-q.z)**2<.6);
+  function crowded(p,x,y,z) {
+    for (const q of players) {
+      const dx=x-q.x;
+      if (Math.abs(dx)<.78 && q!==p && q.hp && Math.abs(q.y-y)<1.82 && dx*dx+(z-q.z)**2<.6) return true;
+    }
+    return false;
+  }
   /** The height somebody can stand, or start to fall, at x,z beside the hull. NaN when there is no room or no ground. */
   function footing(p,v,x,z,level) {
     const col=collision(), floor=col.ground(x,v.y,z,.2,.4,false);
@@ -207,7 +253,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (!v) return false;
     let i=action-3;
     if (action===1) i=open(p,v,0)?0:vacant(v);
-    if (action===1 && i<0) i=[1,2,3].find(i=>open(p,v,i))??-1;
+    if (action===1 && i<0) for (let j=1;j<v.capacity;j++) if (open(p,v,j)) { i=j; break; }
     if (action===2) for (let j=1;j<4;j++) {
       const next=(p.seat+j)%4;
       if (open(p,v,next)) { i=next; break; }
@@ -217,8 +263,9 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     detach(p);
     if (bot) {
       // Prefer the seat the person just left, so that two riders simply swap.
-      const j=[1,2,3].find(j=>j!==i && j<v.capacity && v.seats[j]===null);
-      if (j) sit(bot,v,j); else leave(bot,8);
+      let j=1;
+      while (j<v.capacity && (j===i || v.seats[j]!==null)) j++;
+      if (j<v.capacity) sit(bot,v,j); else leave(bot,8);
     }
     sit(p,v,i);
     return true;
@@ -236,9 +283,15 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (!list.length) return;
     land=surveyOf(nodes,starts.filter((pad,i)=>!flies(pad,i)),collision(),size);
     field=new Uint16Array(land.cells.length);
+    queue=new Uint32Array(land.cells.length);
+    blocked=new Uint8Array(land.cells.length);
   }
   /** The places a trip can end: landing sites, or the ground this car can cover. */
-  const range=v=>v.air?land.sites:(land.cell(v)??closest(land.cells,v))?.zone??land.cells;
+  function range(v) {
+    if (v.air) return land.sites;
+    const cell=land.cell(v.x,v.z)??closest(land.roads,v);
+    return land.zones.get(cell?.zone)??land.roads;
+  }
   /** Steps out, under a chute if need be, and stays on foot for a while. */
   function leave(p,rest,to) {
     const v=p.ride;
@@ -255,7 +308,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       if (q.seats[0]===null) spare++;
       else if (q!==v && q.team===owner(p) && isBot(who(q.seats[0]))) mine++;
     }
-    for (const q of players) if (q.hp && !q.ride && !q.away && !isBot(q)) person=true;
+    for (const q of players) if (q.hp && !q.ride && !q.away && !isBot(q)) { person=true; break; }
     if (mine>=cap || person && spare<2) return false;
     const end=closest(range(v),to);
     return !!end && gap(end,to)<gap(p,to)-20 && gap(end,p)>CREW.near;
@@ -266,6 +319,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     const threat=foe?gap(p,foe):Infinity;
     let best=null, low=Infinity;
     for (const v of list) {
+      if (Math.abs(p.x-v.x)>CREW.walk || Math.abs(p.z-v.z)>CREW.walk) continue;
       const d=gap(p,v), lift=v.y-p.y, free=v.seats[0]===null;
       if (d>=low || d>(free?CREW.walk:CREW.board) || threat<(free?18:12) || v.hp<v.maxHp*.4 || Math.abs(v.speed)>6 ||
         lift<-1.6 || lift>(v.air?4.5:1.6) || v.team!=null && v.team!==owner(p) ||
@@ -282,17 +336,33 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     a.x=to.x; a.z=to.z; a.end=land && closest(range(v),to);
     a.best=Infinity; a.time=a.slow=a.still=a.tries=a.back=0; a.ox=v.x; a.oy=v.y; a.oz=v.z;
     if (v.air || !a.end) return;
-    // Every cell learns how many cells it is away, around whatever is parked in between.
+    // Hulls are stationary for this search. Test only cells under a hull's
+    // expanded footprint instead of checking the fleet at every graph edge.
+    blocked.fill(0);
+    for (const h of list) if (h!==v && h.hp) {
+      const limit=Math.ceil((h.r+v.r)/CELL);
+      for (let x=-limit;x<=limit;x++) for (let z=-limit;z<=limit;z++) {
+        const c=land.cell(h.x+x*CELL,h.z+z*CELL);
+        if (c && occupied(c.x,c.y,c.z,v,v.r)) blocked[c.i]=1;
+      }
+    }
     field.fill(0); field[a.end.i]=1;
-    const queue=[a.end];
-    for (const c of queue) for (const q of c.from) if (!field[q.i] && !occupied(q.x,q.y,q.z,v,v.r)) { field[q.i]=field[c.i]+1; queue.push(q); }
+    queue[0]=a.end.i;
+    for (let i=0,n=1;i<n;i++) {
+      const c=land.cells[queue[i]];
+      for (const q of c.from) if (!field[q.i] && !blocked[q.i]) { field[q.i]=field[c.i]+1; queue[n++]=q.i; }
+    }
   }
   /** Does another hull stand on the straight line from v to a cell? */
-  const barred=(v,to)=>list.some(q=>{
-    if (q===v || !q.hp || Math.abs(q.y-v.y)>2) return false;
-    const x=to.x-v.x, z=to.z-v.z, k=Math.max(0,Math.min(1,((q.x-v.x)*x+(q.z-v.z)*z)/(x*x+z*z||1)));
-    return (v.x+x*k-q.x)**2+(v.z+z*k-q.z)**2<(v.r+q.r)**2;
-  });
+  function barred(v,to) {
+    const x=to.x-v.x, z=to.z-v.z, length2=x*x+z*z||1;
+    for (const q of list) {
+      if (q===v || !q.hp || Math.abs(q.y-v.y)>2) continue;
+      const k=Math.max(0,Math.min(1,((q.x-v.x)*x+(q.z-v.z)*z)/length2));
+      if ((v.x+x*k-q.x)**2+(v.z+z*k-q.z)**2<(v.r+q.r)**2) return true;
+    }
+    return false;
+  }
   const turnTo=(v,q)=>wrap(Math.atan2(v.x-q.x,v.z-q.z)-v.yaw);
   const probe=(v,angle,reach)=>collision().raycast(v.x,v.y+.9,v.z,-Math.sin(v.yaw+angle),0,-Math.cos(v.yaw+angle),reach,true)?.t??reach;
   /** The highest roof under the rotor over the next 24 m. */
@@ -338,7 +408,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       }
       if (home && v.y-floor>CHUTE.height+2) return leave(p,8,to);
     } else {
-      let c=land.cell(v), near=c, next=c;
+      let c=land.cell(v.x,v.z), near=c, next=c;
       if (!c || !field[c.i]) near=next=c=land.beside(v,field)??c;
       for (let n=0;n<9 && next;n++) {
         let b=next;
@@ -396,9 +466,15 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     for (let i=0;i<4;i++) {
       const id=v.seats[i];
       if (id===null) continue;
-      const p=players.find(q=>q.id===id);
+      const p=who(id);
       if (p?.hp) place(p,v,i);
     }
+  }
+  function tail(col,x,y,z,a) {
+    return col.blocked(x+4.4*Math.sin(a),y+1,z+4.4*Math.cos(a),.61,2.1,0);
+  }
+  function blades(col,x,y,z,yaw) {
+    return col.blocked(x,y+2.72,z,4.6,.4,0) || tail(col,x,y,z,yaw);
   }
   function drive(v,cmd,dt) {
     const air=v.air, feel=feelOf(v), turn=limit(cmd.moveX), gas=limit(cmd.moveZ), b=cmd.buttons|0;
@@ -409,9 +485,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     v.speed+=limit(((brake?0:speed)-old)/rate)*rate;
     const steer=turn*(air?1:limit(v.speed/3));
     const col=collision(), yaw=wrap(v.yaw-steer*dt*(air?1.48:brake?feel.whip:feel.turn));
-    const tail=(x,y,z,a)=>col.blocked(x+4.4*Math.sin(a),y+1,z+4.4*Math.cos(a),.61,2.1,0);
-    const blades=(x,y,z)=>air && (col.blocked(x,y+2.72,z,4.6,.4,0) || tail(x,y,z,v.yaw));
-    if (!air || !steer || !tail(v.x,v.y,v.z,yaw)) v.yaw=yaw;
+    if (!air || !steer || !tail(col,v.x,v.y,v.z,yaw)) v.yaw=yaw;
     v.side+=((air?turn*4:brake?-steer*v.speed*feel.slide:0)-v.side)*Math.min(1,dt*(brake?feel.grip:9));
     const lift=pilot?((b&4?1:0)-(b&16?1:0))*8:v.team==null?-3:0;
     if (air) v.lift+=(lift-v.lift)*Math.min(1,dt*7);
@@ -421,7 +495,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       if (air) {
         const floor=col.ground(v.x,v.y,v.z,.1,.05,false);
         const y=Math.min(42,Math.max(0,floor,v.y+v.lift*h));
-        if (!col.blocked(v.x,y,v.z,v.r,v.height,.015) && !blades(v.x,y,v.z) && !occupied(v.x,y,v.z,v,v.r)) v.y=y;
+        if (!col.blocked(v.x,y,v.z,v.r,v.height,.015) && !blades(col,v.x,y,v.z,v.yaw) && !occupied(v.x,y,v.z,v,v.r)) v.y=y;
         if (v.y!==y || y===floor || y===42) v.lift=0;
       }
       if (Math.abs(v.speed)+Math.abs(v.side)<.001) continue;
@@ -430,7 +504,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       if (q && !occupied(q.x,v.y,q.z,v,v.r)) {
         const top=col.ground(q.x,v.y,q.z,.1,air?.08:.48,false);
         const y=air?Math.max(v.y,top):top;
-        if (top>=0 && y>=v.y-.5 && !col.blocked(q.x,y,q.z,v.r,v.height,air?.08:.48) && !blades(q.x,y,q.z)) {
+        if (top>=0 && y>=v.y-.5 && !col.blocked(q.x,y,q.z,v.r,v.height,air?.08:.48) && (!air || !blades(col,q.x,y,q.z,v.yaw))) {
           if (q.hit) v.speed*=1-Math.abs(s*q.nx+c*q.nz)*.6;
           v.x=q.x; v.z=q.z; v.y=y; continue;
         }
@@ -450,6 +524,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
     if (h<.2 || fall>CHUTE.fall+4 || !p.alive) stow(p);
     else if (h>CHUTE.height) p.chute=true;
   }
+  const motionKeys=["x","y","z","pitch","roll"];
   function tick(dt,remote=false) {
     clock+=dt;
     if (remote) for (const p of players) if (p.remote && p.eject && !p.ride) descend(p,dt);
@@ -458,7 +533,7 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
         const t=v.goal;
         if (!t) continue;
         const k=Math.min(1,dt*32);
-        for (const key of ["x","y","z","pitch","roll"]) v[key]+=(t[key]-v[key])*k;
+        for (const key of motionKeys) v[key]+=(t[key]-v[key])*k;
         v.yaw+=wrap(t.yaw-v.yaw)*k;
         pin(v);
       } else if (!v.hp) {
@@ -471,7 +546,8 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
   function sync(rows) {
     if (!rows) return;
     for (const v of list) {
-      const t=rows.find(q=>q.id===v.id);
+      let t;
+      for (const q of rows) if (q.id===v.id) { t=q; break; }
       if (!t) continue;
       for (const p of players) if (p.ride===v && t.seats[p.seat]!==p.id) {
         detach(p);
@@ -480,16 +556,18 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       }
       if (!v.goal || !v.hp || Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z)>4) Object.assign(v,t);
       v.goal=t; v.seats=t.seats.slice(); v.hp=t.hp; v.speed=t.speed; v.boost=t.boost;
-      const crew=players.find(p=>v.seats.includes(p.id));
-      v.team=crew?owner(crew):null;
+      v.team=null;
+      for (const p of players) if (v.seats.includes(p.id)) { v.team=owner(p); break; }
       pin(v);
     }
   }
   function separate(p) {
     if (p.ride || !p.hp) return;
     for (const v of list) {
-      const x=p.x-v.x,z=p.z-v.z,d=x*x+z*z,r=v.r+.36;
-      if (!v.hp || d>=r*r || p.y>=v.y+v.height || p.y+1.8<=v.y) continue;
+      const x=p.x-v.x,r=v.r+.36;
+      if (Math.abs(x)>=r || !v.hp) continue;
+      const z=p.z-v.z,d=x*x+z*z;
+      if (d>=r*r || p.y>=v.y+v.height || p.y+1.8<=v.y) continue;
       const k=r/Math.sqrt(d||1);
       const q=collision().shift(p,v.x+(d?x:1)*k,v.z+z*k,.36,.3);
       if (q) { p.x=q.x; p.z=q.z; p.bumped=true; }
@@ -514,9 +592,11 @@ export function createFleet(id,collision,players,{solo=false,friendly=false,size
       const pose=sample && sample.tick===tick?sample:v;
       const a=x-pose.x,b=z-pose.z;
       if (a*a+b*b>(reach+3)**2) continue;
-      const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw), [wide,tall,long,middle]=BOX[v.air?"heli":v.style==="bike"?"bike":"car"];
+      const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw), box=BOX[v.air?"heli":v.style==="bike"?"bike":"car"];
       let lo=0,hi=reach;
-      for (const [u,d,r] of [[c*a-s*b,c*dx-s*dz,wide],[y-pose.y-middle,dy,tall],[s*a+c*b,s*dx+c*dz,long]]) {
+      for (let axis=0;axis<3 && hi>=lo;axis++) {
+        const u=axis===0?c*a-s*b:axis===1?y-pose.y-box[3]:s*a+c*b;
+        const d=axis===0?c*dx-s*dz:axis===1?dy:s*dx+c*dz, r=box[axis];
         if (Math.abs(d)<1e-8) { if (Math.abs(u)>r) hi=-1; continue; }
         const t=-u/d,h=r/Math.abs(d);
         lo=Math.max(lo,t-h); hi=Math.min(hi,t+h);

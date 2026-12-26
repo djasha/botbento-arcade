@@ -392,7 +392,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     }
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
-    batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse, material: source.material };
+    const aligned = inverse.every(({ elements: m }) => m[1]===0 && m[2]===0 && m[4]===0 && m[6]===0 && m[8]===0 && m[9]===0);
+    batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse, aligned, material: source.material };
     bodyVertices += geometry.attributes.position.count; bodyIndices += geometry.index.count;
   }
   const mesh = new THREE.BatchedMesh(total,bodyVertices,bodyIndices,material);
@@ -533,9 +534,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     for (let e = 0; e < 3; e++) hip[e] += (d[a + N * 4 + e] + (d[b + N * 4 + e] - d[a + N * 4 + e]) * k) * w / 8192;
   }
   function end(n = N) { for (let j = 0; j < n; j++) rot[j].set(sum[j * 4], sum[j * 4 + 1], sum[j * 4 + 2], sum[j * 4 + 3]).normalize(); hips.fromArray(hip); }
+  const legs = [[10,1],[18,-1]];
   function gait(phase, speed, low) { // no clips: swing from the hips
     for (const q of rot) q.identity(); const s = Math.sin(phase * 6.283), k = clamp(speed / 6, 0, 1); hips.set(0, .917 - low * .36, -.05);
-    for (const [side, sg] of [["l", 1], ["r", -1]]) { rot[B["thigh_" + side]].setFromAxisAngle(X, -low * 1.25 - s * sg * .75 * k); rot[B["calf_" + side]].setFromAxisAngle(X, low * 1.7 + Math.max(0, -Math.cos(phase * 6.283) * sg) * 1.1 * k); rot[B["foot_" + side]].setFromAxisAngle(X, -low * .45); }
+    for (const [thigh, sg] of legs) { rot[thigh].setFromAxisAngle(X, -low * 1.25 - s * sg * .75 * k); rot[thigh+1].setFromAxisAngle(X, low * 1.7 + Math.max(0, -Math.cos(phase * 6.283) * sg) * 1.1 * k); rot[thigh+2].setFromAxisAngle(X, -low * .45); }
   }
   function solve(n = N) { for (let i = 0; i < n; i++) { const p = PARENT[i]; if (p < 0) { world[i].copy(rot[i]); pos[i].copy(hips); } else { world[i].multiplyQuaternions(world[p], rot[i]); pos[i].copy(bind[i]).sub(bind[p]).applyQuaternion(world[p]).add(pos[p]); } } }
   const basis = (q, d, b) => { vd.copy(b).addScaledVector(d, -b.dot(d)).normalize(); ve.crossVectors(d, vd); ma.makeBasis(d, vd, ve); return q.setFromRotationMatrix(ma); }, armBase = { l: basis(Q(), X.clone(), Z.clone().negate()).invert(), r: basis(Q(), X.clone().negate(), Z.clone().negate()).invert() };
@@ -549,11 +551,22 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   // Bind frames of the hands: fingers, palm.
   const raised = gripFrame([0,1,0],[0,0,-1]), ledge = gripFrame([0,0,1],[0,1,0]), hl = Q(), hr = Q();
   /** One bone palette row: root x pose x inverse bind, as three rows of an affine matrix. */
-  function write(row, root, { order, inverse }) { // root: entity matrix
+  function write(row, root, { order, inverse, aligned }) { // root: entity matrix
     const r = root.elements, r0 = r[0], r1 = r[1], r2 = r[2], r4 = r[4], r5 = r[5], r6 = r[6], r8 = r[8], r9 = r[9], r10 = r[10], r12 = r[12], r13 = r[13], r14 = r[14];
+    const upright = aligned && r1===0 && r4===0 && r5===1 && r6===0 && r9===0;
     for (let i = 0, o = row*ROW; i < N; i++, o += 12) {
       const b = order[i], p = pos[b], q = world[b], x = q.x, y = q.y, z = q.z, w = q.w, m = inverse[i].elements;
       const a0 = 1 - 2*(y*y + z*z), a1 = 2*(x*y + z*w), a2 = 2*(x*z - y*w), b0 = 2*(x*y - z*w), b1 = 1 - 2*(x*x + z*z), b2 = 2*(y*z + x*w), c0 = 2*(x*z + y*w), c1 = 2*(y*z - x*w), c2 = 1 - 2*(x*x + y*y);
+      // All shipped bind frames are axis-aligned. For a yaw-only root we
+      // can omit zero terms without regrouping the remaining products.
+      if (upright) {
+        const ax=a0*m[0], az=a2*m[0], bx=b0*m[5], bz=b2*m[5], cx=c0*m[10], cz=c2*m[10];
+        const px=a0*m[12]+b0*m[13]+c0*m[14]+p.x, pz=a2*m[12]+b2*m[13]+c2*m[14]+p.z;
+        data[o]=r0*ax+r8*az+0; data[o+1]=r0*bx+r8*bz+0; data[o+2]=r0*cx+r8*cz+0; data[o+3]=r0*px+r8*pz+r12;
+        data[o+4]=a1*m[0]+0; data[o+5]=b1*m[5]+0; data[o+6]=c1*m[10]+0; data[o+7]=a1*m[12]+b1*m[13]+c1*m[14]+p.y+r13;
+        data[o+8]=r2*ax+r10*az+0; data[o+9]=r2*bx+r10*bz+0; data[o+10]=r2*cx+r10*cz+0; data[o+11]=r2*px+r10*pz+r14;
+        continue;
+      }
       for (let j = 0; j < 4; j++) {
         const k = j*4, u = m[k], v = m[k + 1], t = m[k + 2], last = j === 3;
         let px = a0*u + b0*v + c0*t, py = a1*u + b1*v + c1*t, pz = a2*u + b2*v + c2*t;
@@ -643,8 +656,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     born: false, planted: false, hang: 0, land: 0, turn: 0, yaw: 0, stride: 1, recoil: 0, flash: 0, hit: 0, hitX: 0, hitZ: 1, zone: "",
     muzzle: V(), eject: V(), seen: 0, detailed: false, time: 0, who: null, debt: 0, stale: false, tape });
   // Exact critically damped response. At 26 rad/s the 10-90% rise takes 129 ms.
-  function spring(a, i, target, dt, omega = 26) {
-    const d = a.v[i] - target, v = a.rate[i], u = (v + omega*d)*dt, decay = Math.exp(-omega*dt);
+  function spring(a, i, target, dt, decay, omega = 26) {
+    const d = a.v[i] - target, v = a.rate[i], u = (v + omega*d)*dt;
     a.rate[i] = (v - omega*u)*decay;
     a.v[i] = target + (d + u)*decay;
   }
@@ -675,26 +688,29 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       v.set(t); v[FORWARD] = f; v[SPEED] = sp; v[ADS] = studio ? 0 : e.ads || 0; v[RUSH] = e.sprint || 0;
       v[LOW] = e.crouch && !e.slide ? 1 : 0;
     }
-    const blend = transition(a,state,dt);
+    const blend = transition(a,state,dt), decay = Math.exp(-26*dt);
     for (let n = 0; n < WEIGHTS; n++) {
       if (blend < 1) {
         a.rate[n] = 0;
         v[n] = a.from[n]*(1-blend) + t[n]*blend;
-      } else if (v[n] || t[n]) spring(a,n,t[n],dt);
+      } else if (v[n] || t[n]) spring(a,n,t[n],dt,decay);
       if (v[n] < .0001 && !t[n]) v[n] = a.rate[n] = 0;
     }
     const yaw = e.yaw - a.yaw; a.yaw = e.yaw;
     a.turn = studio ? 0 : clamp(a.turn-Math.atan2(Math.sin(yaw),Math.cos(yaw)), -.84,.84)*Math.exp(-dt*(sp>.3?13:6));
-    spring(a,DRIVE,clamp((f-v[FORWARD])*.056,-.14,.19),dt);
-    spring(a,FORWARD,f,dt,18);
-    spring(a,SPEED,sp,dt);
-    spring(a,LOW,e.crouch && !e.slide ? 1 : 0,dt);
-    spring(a,ADS,studio ? 0 : e.ads || 0,dt);
-    spring(a,RUSH,e.reload || e.slide > 0 ? 0 : e.sprint || 0,dt);
-    spring(a,LEAN,clamp(-r*.031,-.19,.19),dt);
-    spring(a,PITCH,clamp(e.pitch || 0,-1.2,1.2),dt,44);
+    spring(a,DRIVE,clamp((f-v[FORWARD])*.056,-.14,.19),dt,decay);
+    spring(a,FORWARD,f,dt,Math.exp(-18*dt),18);
+    spring(a,SPEED,sp,dt,decay);
+    spring(a,LOW,e.crouch && !e.slide ? 1 : 0,dt,decay);
+    spring(a,ADS,studio ? 0 : e.ads || 0,dt,decay);
+    spring(a,RUSH,e.reload || e.slide > 0 ? 0 : e.sprint || 0,dt,decay);
+    spring(a,LEAN,clamp(-r*.031,-.19,.19),dt,decay);
+    spring(a,PITCH,clamp(e.pitch || 0,-1.2,1.2),dt,Math.exp(-44*dt),44);
     a.hang = e.grounded ? (v[AIRBORNE] ? a.hang : 0) : a.hang+dt;
-    if (sp > .01) { spring(a,DX,-r/sp,dt,42); spring(a,DZ,f/sp,dt,42); }
+    if (sp > .01) {
+      const direction = Math.exp(-42*dt);
+      spring(a,DX,-r/sp,dt,direction,42); spring(a,DZ,f/sp,dt,direction,42);
+    }
     const side = Math.abs(v[DX]), speed = Math.min(1,sp/8);
     a.stride = (1.46+speed*2.4)*(1-.21*side)*(1-.21*v[LOW]);
     walkOn(a, sp, tick);
@@ -703,6 +719,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     a.recoil = Math.max(0,a.recoil-dt*8); a.flash = Math.max(0,a.flash-dt); a.hit = Math.max(0,a.hit-dt*5);
   }
   const legAxis = [V().subVectors(bind[11],bind[10]).normalize(), V().subVectors(bind[12],bind[11]).normalize()];
+  const legTurn = Q(), spineX = Q(), spineY = Q(), spineZ = Q();
   function step(a, side, mantle, progress, slide) {
     const thigh = side > 0 ? 10 : 18, shin = thigh+1, foot = shin+1;
     const t = (a.phase+(side>0 ? 0 : .5))%1, walk = Math.min(1,a.v[SPEED]/1.25), lateral = Math.abs(a.v[DX])*walk;
@@ -718,7 +735,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const height = lift*(walk*(.09+running*(.157+.086*a.v[RUSH]+.086*Math.cos(swing*Math.PI))-.045*a.v[LOW])+.13*Math.abs(a.turn));
     W.set(side*(.146-.052*walk+.039*a.v[LOW]+.077*lateral),.098+height,-.056+side*(.084*(1-walk)+.113*lateral));
     if (studio) W.set(side*.193,.098,side*.205-.055);
-    W.applyAxisAngle(Y,a.turn); W.x += a.v[DX]*stride; W.z += a.v[DZ]*stride;
+    W.applyQuaternion(legTurn); W.x += a.v[DX]*stride; W.z += a.v[DZ]*stride;
     if (a.v[AIRBORNE]) {
       const hang = clamp(a.hang/.66,0,1), tuck = Math.sin(hang*Math.PI);
       W.lerp(va.set(side*.147, .105+(side>0 ? .31 : .195)*tuck,side>0 ? .22-.14*hang : -.36+.215*hang),a.v[AIRBORNE]);
@@ -726,7 +743,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     W.y += raise*.32; W.z += raise*.24;
     if (slide) W.lerp(side>0 ? va.set(.148,.106,.874) : va.set(-.297,.114,.31),slide);
     S.copy(pos[thigh]); D.subVectors(W,S); const len = Math.max(.01,D.length()); D.normalize();
-    P.set(side*(.055+.34*a.v[LOW]+.38*slide),.23+slide*1.75,1-slide*.82).applyAxisAngle(Y,a.turn).addScaledVector(D,-P.dot(D)).normalize();
+    P.set(side*(.055+.34*a.v[LOW]+.38*slide),.23+slide*1.75,1-slide*.82).applyQuaternion(legTurn).addScaledVector(D,-P.dot(D)).normalize();
     const along = clamp((.406**2-.433**2+len*len)/(2*len),0,.4059);
     E.copy(S).addScaledVector(D,along).addScaledVector(P,Math.sqrt(.406**2-along*along));
     world[thigh].setFromUnitVectors(legAxis[0],va.subVectors(E,S).normalize());
@@ -793,12 +810,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     // Counter-rotate the upper spine as the pelvis follows a turn.
     rot[0].slerp(qa.identity(),.78+.22*slide);
     rot[0].premultiply(qb.setFromAxisAngle(Y,hipYaw)).premultiply(qb.setFromAxisAngle(X,-slide*.24));
-    for (let b=1; b<=3; b++) {
-      rot[b].slerp(qa.identity(),.78+.22*slide);
-      rot[b].premultiply(qb.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+mantle*.11));
-      rot[b].premultiply(qb.setFromAxisAngle(Z,bank+react*.048));
-      rot[b].premultiply(qb.setFromAxisAngle(Y,(chestYaw-hipYaw-.67*twist)/3+impact*a.hitX*.093));
-    }
+    spineX.setFromAxisAngle(X,-pitch*.104+tilt*(1-slide)-.11*slide-react*.083+mantle*.11);
+    spineZ.setFromAxisAngle(Z,bank+react*.048);
+    spineY.setFromAxisAngle(Y,(chestYaw-hipYaw-.67*twist)/3+impact*a.hitX*.093);
+    for (let b=1; b<=3; b++) rot[b].slerp(qa,.78+.22*slide).premultiply(spineX).premultiply(spineZ).premultiply(spineY);
     action("throw",1-e.throwing,.58); action("melee",1-e.melee,.66);
     action("reload",e.reload,.55); action("hit",1-a.hit,a.zone === "lower" ? .18 : .55); action("land",1-a.land,.31);
     solve(5);
@@ -836,10 +851,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       const shift = -.028 + .008*Math.sin(time*.69);
       pos[0].y -= .016;
       pos[0].z -= .008;
-      for (const b of [10,18]) { pos[b].y -= .016; pos[b].z -= .008; }
+      for (const [b] of legs) { pos[b].y -= .016; pos[b].z -= .008; }
       pos[1].y -= .010; pos[2].y -= .005;
       for (const b of UPPER) pos[b].x += shift;
     }
+    legTurn.setFromAxisAngle(Y,a.turn);
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
 
     // Weapon and grip sockets share a rigid frame. The stock seats against the
@@ -986,15 +1002,18 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }
   function selectDetail(entities, hidden) {
     nearest.fill(null); distance.fill(15*15);
-    if (cheap) return;
-    for (const e of entities) if (e.alive && e.id !== hidden) consider(e, actors.get(e.id)?.detailed);
-    for (const c of corpses) consider(c, c.detailed);
+    let crowd=0;
+    if (!cheap || spread) for (const e of entities) if (e.alive && e.id !== hidden) {
+      crowd++;
+      if (!cheap) consider(e, actors.get(e.id)?.detailed);
+    }
+    if (!cheap) for (const c of corpses) consider(c, c.detailed);
+    return crowd;
   }
   /** Takes the next body slot and its colours. Returns the mesh it draws. */
-  function seat(e, power) {
+  function seat(e, power, actor=e) {
     const far = !nearest.includes(e);
-    if (e.alive) actors.get(e.id).detailed = !far;
-    else e.detailed = !far;
+    actor.detailed = !far;
     const look = drawn(e.look ?? 0), batch = batches[look*2 + Number(far)] ?? batches[look*2];
     if (studio && batch.material) {
       material.map = batch.material.map;
@@ -1008,7 +1027,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? ENEMY : TEAM[1];
     const offset = count*ROW + N*12;
-    data.set(t.tint,offset); data[offset+3]=look; data.set(t.glow,offset+4);
+    data[offset]=t.tint[0]; data[offset+1]=t.tint[1]; data[offset+2]=t.tint[2]; data[offset+3]=look;
+    data[offset+4]=t.glow[0]; data[offset+5]=t.glow[1]; data[offset+6]=t.glow[2];
     data[offset+7] = hostile ? -power : power;
     seated.far = far; seated.look = look; count++;
     return batch;
@@ -1068,7 +1088,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     }
     const camo = e.camo ?? e.loadout?.camos?.[e.gun];
     const gap = spread && !sweeping(e) ? poseGap(Math.sqrt((eye.x-e.x)**2 + (eye.y-e.y)**2 + (eye.z-e.z)**2)*lens, crowd) : 0;
-    const now = moment(e), batch = seat(e, e.shield > 0 ? .8 + Math.sin(time * 14) * .2 : 1);
+    const now = moment(e), batch = seat(e, e.shield > 0 ? .8 + Math.sin(time * 14) * .2 : 1, a);
     stand(e.x, e.y, e.z, e.yaw);
     let t = null;
     if (gap) {
@@ -1192,12 +1212,11 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
         lens = Math.min(1, 1/(cam.projectionMatrix.elements[5]*LENS));
       }
-      viewer = view; free = ffa; cheap = lowQuality; eye = cam?.position ?? entities.find(e => e.id === hidden);
-      const previousBodies=count; selectDetail(entities,hidden);
+      viewer = view; free = ffa; cheap = lowQuality; eye = cam?.position;
+      if (!eye) for (const e of entities) if (e.id===hidden) { eye=e; break; }
+      const previousBodies=count, crowd=selectDetail(entities,hidden);
       if (showcase) showcase.root.visible = false;
       const previous = gunCount; gunCount = count = 0;
-      let crowd = 0;
-      if (spread) for (let i = 0; i < entities.length; i++) if (entities[i].alive && entities[i].id !== hidden) crowd++;
       for (let i = 0; i < entities.length; i++) {
         const e = entities[i]; let a = actors.get(e.id); if (!a) actors.set(e.id, a = fresh(null));
         if (!e.alive) { if (a.born) { if (a.tape) a.tape.ready = false; actors.set(e.id, fresh(a.tape)); } continue; }
