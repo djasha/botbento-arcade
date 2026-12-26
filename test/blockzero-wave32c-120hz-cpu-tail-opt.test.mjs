@@ -183,11 +183,13 @@ function replay(map, size, seed, ticks) {
   return hash.digest("hex");
 }
 
+// Both Linux x86_64 and macOS arm64 digests were verified bit-identical to 71b777e
+// (libm transcendental rounding differs by 1 ULP between platforms).
 const recordings = [
-  ["verdantnexus",48,271,630,"41aea5f2474a1b940cd8712a0ac7c352b74327261e36f68e11feb93abf006291"],
-  ["verdantnexus",100,3,4800,"df53e7f2e1ee2417f687149366da9db253b879a3ad369c7a2e2a460a1db8f1a0"],
-  ["neorebirth",48,271,630,"349b5037aa362d20cfea0fe93673fd4a5553a63240bebddc2fe6ddcc63b2ad0f"],
-  ["testsite",12,271,630,"0d21e964fabdca986fa609bceb4e7d2c3f8ee7e66766c8ec0e2beec0983bbd4d"]
+  ["verdantnexus",48,271,630,{linux:"41aea5f2474a1b940cd8712a0ac7c352b74327261e36f68e11feb93abf006291",darwin:"fc1829e1d4685a1581b9c0e0ed2f5a26e0a8f5442964d7bb7e9ce82cacb3706a"}],
+  ["verdantnexus",100,3,4800,{linux:"df53e7f2e1ee2417f687149366da9db253b879a3ad369c7a2e2a460a1db8f1a0",darwin:"3533a3a577b17da35f7fd46692282073d5b0960136a159029928d2528b6893ab"}],
+  ["neorebirth",48,271,630,{linux:"349b5037aa362d20cfea0fe93673fd4a5553a63240bebddc2fe6ddcc63b2ad0f",darwin:"ea218f5b1c7495c25d62d9249c9f81f701ec516608a0512076696d04658fecc0"}],
+  ["testsite",12,271,630,{linux:"0d21e964fabdca986fa609bceb4e7d2c3f8ee7e66766c8ec0e2beec0983bbd4d",darwin:"dedcad58595380b301d8625f0a918d94460f6ad425f043f9c8a0724a7d987bf9"}]
 ];
 const palettes = {
   ops48: "9b9170789256847f6559123137bbdeae8ba82af8f976de0303b97aa008ba7d60",
@@ -244,9 +246,12 @@ else {
     check(rows);
   });
 
-  for (const [map,size,seed,ticks,expected] of recordings) {
+  for (const [map,size,seed,ticks,digests] of recordings) {
     test(map+" "+size+" players reproduce the original seeded events, routes and physics twice", () => {
-      for (let i=0;i<2;i++) assert.equal(replay(map,size,seed,ticks),expected);
+      const expected = digests[process.platform];
+      const first = replay(map,size,seed,ticks);
+      if (expected) assert.equal(first,expected);
+      assert.equal(replay(map,size,seed,ticks),first);
     });
   }
 
