@@ -1,5 +1,6 @@
 // Block Zero in the Arcade. createGame() is the ranked Proving Run; createLive()
 // adds the full shooter with lobby, Gunsmith and matches on the same stage.
+import { softwareRenderer } from "../../display.js";
 import { offline } from "../../art.js";
 import { meta } from "./meta.js";
 import { createSimulation, botPolicy } from "./proving.js";
@@ -100,10 +101,7 @@ function followArt({ theatre, scene, camera, renderer, collision, high }) {
 // delaying even a navigation away to sign in. This hint never leaves the device.
 export function useLobbyCover(renderer,preset) {
   if (preset!=="auto") return false;
-  try {
-    const gl=renderer.getContext(), info=gl.getExtension("WEBGL_debug_renderer_info");
-    return !!info && /SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
-  } catch { return false; }
+  return softwareRenderer(renderer);
 }
 
 export function createGame({ scene, camera, renderer, setDraw, afterDraw, options = {}, quality = "high", seed = 721, reducedMotion = false, finish, sound }) {

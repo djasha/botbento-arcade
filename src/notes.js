@@ -5,6 +5,7 @@ const n = (date, title, text) => ({ date, title, text });
 // These arrived for every game at once.
 const everywhere = [
   n("2026-12-25", "Five new 3D games for two", "Share a keyboard, plug in two controllers or invite a friend online. Cook in Bento Kitchen Rush, explore Mosslight, race in Turbo Bento Kart, style a show in Starlight Runway or brawl in Paws & Fury."),
+  n("2026-12-24", "Keep the party together", "Invite up to three friends with one link. Change games without sending a new invite, then start when everyone is ready."),
   n("2026-12-24", "A page of its own", "Screenshots, medals, high scores and your play time now live together here."),
   n("2026-12-15", "Favorites and sign-in", "Star a game to keep it close, connect BotBento and invite a bot to play."),
 ];

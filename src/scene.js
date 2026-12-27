@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resizeBuffer } from './display.js';
+import { resizeBuffer, softwareRenderer, renderRatio } from './display.js';
 
 const factories = import.meta.glob('./games/*/index.js');
 export const loadGame = async (id, lobby = false) => {
@@ -23,8 +23,12 @@ export function resolutionScale(low) {
   let highRefresh = false, slowWindows = 0;
   let stable = 0, wait = REST, trial = 0;
   const step = by => { scale = Math.min(1, Math.max(floor, Math.round((scale + by) * 100) / 100)); };
+  let clamped = 0;
   const sample = (dt, minFrameTime = 0) => {
-    if (!dt || dt >= .1) return;
+    // The player clamps long frames to 100 ms. Ignore isolated hiccups, but
+    // let a sustained run signal overload instead of pinning the largest buffer.
+    clamped = dt === .1 ? clamped + 1 : 0;
+    if (!(dt > 0) || dt > .1 || clamped === 1) return;
     elapsed += dt;
     if (dt < .0096) fast++;
     count++;
@@ -59,8 +63,10 @@ export function resolutionScale(low) {
 }
 
 export function createStage(canvas, quality, antialias = quality === "high") {
-  const high = quality === 'high';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false, powerPreference: 'high-performance' });
+  const software = softwareRenderer(renderer);
+  if (software) quality = "low";
+  const high = quality === 'high';
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -101,7 +107,8 @@ export function createStage(canvas, quality, antialias = quality === "high") {
     const height = Math.max(1, Math.floor(canvas.clientHeight));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const dpr = customDraw?.pixelRatio?.(scale, share) ?? scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
+    const requested = customDraw?.pixelRatio?.(scale, share) ?? scale * share * Math.min(high ? 1.7 : 1.15, window.devicePixelRatio || 1, Math.sqrt((high ? 3200000 : 1300000) / (width * height)));
+    const dpr = renderRatio(requested, width, height, software, preset, scale * share);
     resizeBuffer(renderer, width, height, dpr);
     customDraw?.resize?.(width, height, dpr);
   }

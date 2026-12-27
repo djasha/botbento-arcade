@@ -82,11 +82,14 @@ export function slotStatus(data, { user, sync } = {}) {
   if (!user) return ["saved", "Saved"];
   return sync === "Synced" ? ["synced", "Cloud Synced"] : /^(Saving|Loading)/.test(sync ?? "") ? ["saving", "Syncing…"] : ["saved", "Saved"];
 }
-/** One line for the account: connected and synced, or an invitation to connect. */
+export function connectionStatus(sync = "") {
+  if (sync === "Synced") return "Synced";
+  if (/^(Saving|Loading)/.test(sync)) return "Syncing…";
+  return /^Offline|pending/.test(sync) ? "Offline" : "Local";
+}
+
 export function connectionText({ user, sync } = {}) {
-  if (!user) return "Guest · Connect BotBento";
-  const state = sync === "Synced" ? "Synced" : /^(Saving|Loading)/.test(sync ?? "") ? "Syncing…" : /^Offline|pending/.test(sync ?? "") ? "Offline" : "Local";
-  return `Connected · @${user.handle} · ${state}`;
+  return user ? `Connected · @${user.handle} · ${connectionStatus(sync)}` : "Guest · Connect BotBento";
 }
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

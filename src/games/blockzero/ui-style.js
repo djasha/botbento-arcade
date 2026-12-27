@@ -230,15 +230,19 @@ const css = `
   & nav,& .link-notice{position:relative;z-index:1}
   & nav .connection.guest{background:#12312fc9;color:var(--mint);box-shadow:inset 0 0 0 1px #45efcd63}
   ${canStream() ? '& nav .connection.guest::before{content:"";flex:none;width:23px;height:23px;background:url("/favicon.svg") center/contain no-repeat}' : ""}
-  & nav .connection em{display:none}
+  & nav .connection.guest em{display:none}
+  & nav .connection.linked{gap:0;min-width:0;color:#d6e6f2;background:#192737}
+  & nav .connection.linked span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-inline-end:.28em}
+  & nav .connection.linked em{font-style:normal;flex:none}
   & .link-notice{display:flex;align-items:center;gap:.5em;background:#0c181df7;box-shadow:inset 3px 0 var(--mint);padding:6px 8px 6px 12px;margin:6px 0 0 auto;max-width:100%;flex:none;font:600 14px/1.25 Arial,sans-serif}
   & .link-notice div{min-width:0;padding-inline-end:8px}
   & .link-notice small{display:block;font-size:.9em;color:#c6d4d8;font-weight:400;margin-top:2px}
   & .link-notice button{flex:none;padding:0 .9em;min-height:44px}
   & .link-notice .again{color:#0a201f;background:var(--mint)}
   & .link-notice .again:enabled:hover{background:#abfff4}
-  & nav .connection.synced{background:#14383199;box-shadow:inset 0 -2px #4fe9da99}
-  & .connection b{flex:none;border-radius:2px;display:grid;place-items:center;background:#2e6457;width:22px;height:22px;color:#87ffb4}
+  & nav .connection.synced{color:var(--mint);background:#14383199;box-shadow:inset 0 -2px #4fe9da99}
+  & nav .connection b{flex:none;display:grid;place-items:center;margin-right:.5em}
+  & nav .connection b svg{width:17px;height:17px}
   & nav .rank{margin-left:.4em}
   & nav .rank-btn{margin-left:.35em;gap:.55em;padding-inline:clamp(.65em,1.3vw,1.25em);border-left:1px solid var(--line)}
   & nav .rank-btn .rank-badge{display:inline-flex;align-items:center;gap:.32em;color:var(--gold);font:1.18em/1 var(--num);padding-left:.45em;margin-left:.15em;border-left:1px solid #ffffff1c}
@@ -388,11 +392,6 @@ const css = `
     & .brand{position:sticky;top:1em;width:36cqw}
     & .specs{font-size:11px;padding:8px;gap:.5em}
   }
-  /* A phone on its side: the account button is its icon, not a column of letters. */
-  @container (height < 480px) {
-    & nav .connection{flex:none;width:36px}
-    & nav .connection span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  }
   /* Up to ten buttons under each other are taller than the phone: two columns, with Resume and the title across both. */
   @container (height < 480px) and (width >= 480px) {
     & .pause{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:min(100%,640px)}
@@ -405,7 +404,6 @@ const css = `
     & .wordmark+.rank{margin-left:auto}
     & nav button{font-size:clamp(12px,2.8cqw,16px);letter-spacing:0;flex:1 0 auto;padding:.45em;flex-direction:column;gap:.25em}
     & nav .connection{flex:none;max-width:9em;white-space:normal;text-align:center;overflow-wrap:anywhere}
-    & nav .connection b{display:none}
     & .rank{display:none}
     & .home{position:relative;flex-direction:column;gap:1.2em}
     & .champion{display:block;position:relative;inset:auto;width:100%;height:clamp(152px,27cqh,290px);flex:none;margin-bottom:-1.2em}
@@ -436,9 +434,6 @@ const css = `
     & .setting input{width:36%}
   }
   @container (width < 480px) {
-    & nav .connection{width:36px}
-    & nav .connection b{display:grid}
-    & nav .connection span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     & .privacy{grid-template-columns:minmax(0,1fr);gap:1em}
     & .account-id{overflow-wrap:anywhere}
     & .parts .part{min-height:40px}
@@ -615,11 +610,15 @@ const css = `
     & nav .connection{flex:1 1 auto;width:auto;min-width:48px;padding:.28em .55em;font-size:12px;flex-direction:row;gap:.5em}
     & nav .connection span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   }
-  /* Under the tabs, so a notice never covers the one it sends the player to. */
-  @container (width < 480px) or (height < 480px) {
-    & nav .connection.guest{width:auto;min-width:48px;flex-direction:column;gap:2px;padding:.25em}
-    & nav .connection em{display:block;color:inherit;text-transform:uppercase;font:12px/1 var(--num)}
+  /* Keep the account name accessible while giving the sync state room on short and narrow screens. */
+  @container lobby (width < 710px) or (height < 480px) {
+    & nav .connection:is(.guest,.linked){width:auto;min-width:48px;min-height:44px;flex-direction:column;gap:2px;padding:.25em}
+    & nav .connection span{display:none}
+    & nav .connection b{margin:0}
+    & nav .connection:is(.guest,.linked) em{display:block;color:inherit;text-transform:uppercase;font:12px/1 var(--num);white-space:nowrap}
     & nav .connection.guest::before{height:17px;width:17px}
+  }
+  @container (width < 480px) or (height < 480px) {
     & .link-notice{font-size:12px;gap:4px;padding:4px 5px 4px 10px}
     & .link-notice button{padding:0 .55em}
     & .link-notice div{padding-inline-end:0}
@@ -788,6 +787,8 @@ const css = `
   .bz .redeploy{max-width:95%;white-space:normal;text-align:center}
 }
 .bz.hud {
+  --pad-top:calc(env(safe-area-inset-bottom,0px) + 264 * min(1.6px,.31vh,.29vw));
+  --info-top:calc(var(--edge) + min(19cqw,92px) + 22px);
   pointer-events:none;z-index:2;--edge:clamp(12px,2.7vmin,38px);--plate:#0a1014e0;
   font-size:clamp(13px,1.6vmin,19px);text-shadow:0 1px 3px #000c;
   & .live,& .scope,& .wound,& .results{position:absolute;inset:0}
@@ -1030,9 +1031,6 @@ const css = `
     & .arsenal{font-size:9px}
     & .vitals{width:10em}
     & .reserve{display:none}
-    &.coarse .arsenal{bottom:32%;right:var(--edge);transform:none;font-size:9px;justify-items:end}
-    &.coarse .vitals{bottom:32%}
-    &.coarse .match-tools .bz-buy{bottom:calc(32% + 60px);left:var(--edge);translate:none;min-height:42px}
     &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
     &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
     &.coarse .feed{top:21%;width:50%}
@@ -1045,16 +1043,55 @@ const css = `
     & .results section{font-size:11px}
     & .results header{padding:0 .3em .6em}
   }
-  /* One row above the touch buttons leaves the sight and fuse visible. */
-  @container (360px <= width < 600px) and (height >= 810px) {
-    &.coarse .vitals{width:21cqw;font-size:9px}
-    &.coarse .arsenal{grid-template-columns:auto auto;align-items:center}
-    &.coarse .belt{gap:3px}
-    &.coarse .belt>span{width:8.8cqw;max-width:44px}
-    &.coarse .weapons{grid-template-columns:auto auto;padding:.5em;gap:3px}
-    &.coarse .equipped svg{width:5em}
-    &.coarse .equipped{max-width:7em}
-    &.coarse .match-tools .bz-buy{bottom:calc(32% - 48px)}
+    /* Keep combat information in one strip, outside the right thumb's reach.
+     The highest touch button ends 256 units above its bottom safe area. */
+  @container (width < 1080px) {
+    &.coarse {
+      & .vitals,& .arsenal{bottom:var(--pad-top);font-size:9px}
+      & .vitals{width:clamp(60px,19cqw,70px);padding:.4em .5em .6em}
+      & .arsenal{grid-template-columns:auto auto;align-items:center;gap:5px;right:var(--edge);transform:none}
+      & .hp b,& .ammo b{font-size:2.8em}
+      & .ammo{min-width:0}
+      & .belt{gap:3px}
+      & .belt>span{width:clamp(27px,8.8cqw,40px)}
+      & .weapons{grid-template-columns:auto auto;padding:.45em;gap:3px}
+      & .equipped svg{width:4.6em;height:2.1em}
+      & .equipped{max-width:5em}
+      & .match-tools .bz-buy{bottom:calc(var(--pad-top) - 48px);left:var(--edge);translate:none;min-height:42px;max-width:125px}
+      & .feed{max-height:4.35em;overflow:hidden}
+    }
+  }
+  @container (width < 440px) {
+    &.coarse .match{left:47%;width:min(39cqw,174px);font-size:clamp(9px,2.8cqw,11px)}
+    &.coarse .match b{width:2em}
+    &.coarse .sweep{width:19cqw}
+    &.coarse .match .race{max-width:100%}
+  }
+  @container (orientation:portrait) and (height < 744px) {
+    &.coarse {
+      & .vitals,& .arsenal{top:var(--info-top);bottom:auto}
+      & .match-tools .bz-buy{bottom:auto;top:calc(var(--info-top) + 50px);padding:.4em .6em}
+      & .feed{top:calc(var(--info-top) + 51px);width:50%;margin-top:0}
+      & .coach{top:39%}
+    }
+  }
+  @container (orientation:landscape) and (width < 1080px) {
+    &.coarse {
+      & .vitals,& .arsenal{bottom:var(--edge)}
+      & .arsenal{left:calc(var(--edge) + 76px);right:auto}
+      & .belt>span{width:29px}
+      & .match-tools .bz-buy{bottom:calc(var(--edge) + 49px)}
+      & .feed{top:var(--edge);right:calc(var(--edge) + 100px);width:min(21cqw,186px);margin:0}
+    }
+  }
+  @container (orientation:landscape) and (width < 740px) {
+    &.coarse {
+      & .sweep{width:min(14cqw,29cqh)}
+      & .arsenal{grid-template-columns:auto;justify-items:start;left:calc(var(--edge) + 112px)}
+      & .belt{margin-left:10px}
+      & .match-tools .bz-buy{font-size:11px;padding:.4em .55em;max-width:108px;white-space:normal}
+      & .feed{top:calc(var(--edge) + 52px);right:auto;left:calc(var(--edge) + 15cqw);width:24cqw;max-height:2em}
+    }
   }
   @container (height < 520px) {
     & .results section{margin-top:5cqh}

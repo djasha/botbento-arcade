@@ -84,6 +84,16 @@ test("offline menus, binding conflicts, preview and HUD lifecycle", {skip:!chrom
     check(get(".account-actions [data-do=sync]").disabled,"guest sync disabled");
     lobby.update({user:{handle:"river",displayName:"River"},sync:"Synced",syncedAt:Date.now()});
     check(get(".connection").textContent.includes("Connected · @river · Synced"),"account status");
+    const panel=get(".bz.lobby");
+    for(const [width,height,sync,status] of [[320,540,"Synced","Synced"],[844,390,"Offline · retrying","Offline"]]){
+      panel.style.width=width+"px"; panel.style.height=height+"px";
+      lobby.update({sync});
+      const account=get("nav .connection"), label=account.querySelector("em"), box=account.getBoundingClientRect();
+      check(label.textContent===status && label.getBoundingClientRect().width>0 &&
+        box.width>=44 && box.height>=44 && account.getAttribute("aria-label")==="Connected · @river · "+status,"readable account status");
+    }
+    panel.style.width=panel.style.height="";
+    lobby.update({sync:"Synced"});
     check(!get(".account-actions [data-do=sync]").disabled&&get(".account-id").textContent.includes("Last cloud sync"),"cloud sync");
     click("cycle:allowSpectators");check(profile.settings.allowSpectators===false,"spectator privacy");
     click("group:Gameplay & HUD"); click("toggle:numbers"); check(profile.settings.numbers===false,"numbers default");

@@ -2,6 +2,22 @@ import { Vector2 } from "three";
 
 const size = new Vector2();
 
+// Detect only known CPU rasterizers. Missing or masked WebGL data leaves the
+// user's graphics settings alone. This hint never leaves the device.
+export function softwareRenderer(renderer) {
+  try {
+    const gl=renderer.getContext(), info=gl.getExtension("WEBGL_debug_renderer_info");
+    return !!info && /SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  } catch { return false; }
+}
+
+// Bound the actual drawing buffer, including games with their own post pass.
+// The HUD, controls, and camera keep the full CSS viewport.
+export function renderRatio(ratio, width, height, software, preset, scale = 1) {
+  if (!software || (preset && preset !== "auto")) return ratio;
+  return Math.min(ratio, scale * Math.sqrt(128000 / (width * height)));
+}
+
 // WebGLRenderer.setPixelRatio also calls setSize. Updating both in one pass
 // avoids allocating an intermediate surface with the old window dimensions.
 export function resizeBuffer(renderer, width, height, ratio) {

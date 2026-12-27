@@ -5,6 +5,24 @@ import { watchKey } from "../src/watch-key.js";
 
 const token="0123456789abcdef".repeat(2);
 const origin="https://app.botbento.com";
+test("a late seat reaches the connected shell under a sheet but invites stay disabled",()=>{
+ const calls=[],parent={postMessage:(data,to)=>calls.push([data,to])};
+ const win=Object.assign(new EventTarget(),{parent,location:{origin:"https://arcade.botbento.com"}});
+ const ctl=new AbortController(),bridge=chatShare(win,ctl.signal),seat="c".repeat(32);
+ const announce=enabled=>win.dispatchEvent(Object.assign(new Event("message"),{
+   data:{type:"botbento.arcade.chat.v1",enabled,visible:false},source:parent,origin
+ }));
+ calls.length=0;
+ bridge.rememberSeat(token,seat);
+ announce(true);
+ assert(!bridge.party("blockzero",token));
+ bridge.rememberSeat(token,seat);
+ announce(false);
+ bridge.rememberSeat(token,seat);
+ announce(true);
+ ctl.abort();bridge.rememberSeat(token,seat);
+ assert.deepEqual(calls,[[{type:"botbento.arcade.seat.v1",code:token,seat},origin]]);
+});
 test("one tap modes, invitation and spectator links are distinct", async () => {
   for(const mode of ["host","solo"]) assert.deepEqual(entryMode("#"+mode),{mode});
   for(const mode of ["watch","race","join"]) assert.deepEqual(entryMode("#"+mode+"="+token),{mode,key:token});
