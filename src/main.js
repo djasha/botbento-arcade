@@ -1,4 +1,5 @@
 import "./fonts/manrope.css";
+import { partyEntry } from "./party-client.js";
 import { entryMode } from "./invite.js";
 import { readLink, titles } from "./catalog.js";
 import { app, brand } from "./ui.js";
@@ -14,7 +15,13 @@ function clearPage() {
 
 async function openArcade() {
   const puzzle = new URLSearchParams(location.search).get("lantern");
-  if(page && titles.some(g => g.id === page)) {
+  const party = partyEntry(location.hash);
+  const game = edition.game?.id ?? (location.pathname.endsWith("/lantern.html") || new URLSearchParams(location.search).get("game")==="lantern" ? "lantern" : null);
+  if (party && game) {
+    clearPage();
+    const {openParty} = await import("./party-page.js");
+    openParty(game, party.code, lantern);
+  } else if(page && titles.some(g => g.id === page)) {
     document.body.classList.add("site");
     const [{openGame}]=await Promise.all([import("./game-page.js"),import("./site.css")]);
     await openGame(page);

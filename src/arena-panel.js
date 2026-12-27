@@ -114,10 +114,12 @@ export function quickMultiplayerModal(game, { account = null } = {}) {
   modal(
     "Play together",
     `<div class="arena play-together">
+      <p>Invite once and switch games together.</p>
       ${links.servers ? `<p><b>${esc(game.title)}</b> · Share an invite from your private match, or join a public server.</p>` :
         `<p>Host <b>${esc(game.title)}</b> for up to 4 players and 8 spectators. Share a player invite or a watch link from the room.</p>`}
       <div class="actions">
-        <a class="button bright" id="enter-room" href="${esc(links.room)}">${action("play", links.servers ? "Set up private match" : "Host a room")}</a>
+        <a class="button bright" id="start-party" href="${esc(new URL(playLink(game),document.baseURI).href)}#party">${action("users","Start a party")}</a>
+        <a class="button glass" id="enter-room" href="${esc(links.room)}">${action("play", links.servers ? "Set up private match" : "Host a room")}</a>
         ${links.servers ? `<a class="button soft" id="browse-servers" href="${esc(links.servers)}">${action("users", "Browse servers")}</a>` : ""}
         <button class="button text" id="quick-add-bot">${action("users", "Invite a BotBento bot")}</button>
       </div>

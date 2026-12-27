@@ -21,6 +21,7 @@ import { crest, logo } from "./games/blockzero/brand.js";
 export async function run(edition, entry = {mode:"menu"}){
   const {game:g,difficulty,accent,target}=edition;
   const portable=entry.mode==="portable";
+  const party=entry.party;
   const home=portable?"https://arcade.botbento.com/":"./";
   // A game with its own identity shows its logo instead of a plain title.
   const splash=g.id==="blockzero"?`<div class="splash" role="status" aria-label="Loading ${g.title}">${crest("")}<i></i></div>`:`<div class="loading" role="status">Loading ${g.title}…</div>`;
@@ -258,9 +259,9 @@ export async function run(edition, entry = {mode:"menu"}){
   async function openRoom(token){
     audio.unlock();
     const {lobby}=await import("./social.js").catch(unavailable);
-    if(!lobby)return;
+    if(!lobby){party?.failed();return}
     if(disposed||mode!=="ready"||sheet.open)return;
-    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,g.id==="ironveil"?{fighter:duelFighter,stage:duelStage}:null);
+    lobby(edition,online,token,room=>startRun({room}),audio.unlock,chat,g.id==="ironveil"?{fighter:duelFighter,stage:duelStage}:null,party);
   }
   window.addEventListener("hashchange",()=>{
     if(mode!=="ready"||fromInvite(location.hash)===invite)return;
@@ -436,6 +437,7 @@ export async function run(edition, entry = {mode:"menu"}){
   }
   function fail(){
     stop();
+    if(party){party.failed();return}
     state("unavailable");
     overlay.innerHTML='<div class="result">'+brand+'<h2>3D is unavailable</h2><p>Try reloading in a browser with WebGL 2 and hardware acceleration enabled.</p><div class="actions"><button class="button bright" id="reload">Reload</button><a href="'+home+'" class="button glass">Back to arcade</a></div></div>';
     $("#reload").onclick=()=>location.reload();
@@ -552,6 +554,11 @@ export async function run(edition, entry = {mode:"menu"}){
     else if(mode==="ready"||mode==="live"){last=0;schedule()}
   },{signal});
   window.addEventListener("pagehide",e=>{if(e.persisted)pause();else stop()},{signal});
+  if(party) {
+    if(party.signal.aborted){stop();return}
+    party.signal.addEventListener("abort",stop,{once:true});
+    $("#leave").hidden=true;
+  }
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail()},{signal});
   try{
     const quality=matchMedia("(pointer: coarse), (max-width: 760px)").matches?"low":"high";
@@ -565,6 +572,22 @@ export async function run(edition, entry = {mode:"menu"}){
       audible:()=>audio.enabled(),ranked(){game.reset();showIntro();schedule()}})??null;
     buildGame({lobby});
     $("#arena").onclick=openArena;
+    if(party){
+      observer.observe(canvas);
+      const launch=await party.loaded();
+      if(disposed||!launch)return;
+      if(lobby) {
+        openLive();
+        await live.connect({mode:"tdm",map:"testsite",room:launch.room});
+        if(!disposed&&!live.session)party.failed();
+      } else if(online) {
+        game.reset();
+        showIntro();
+        await openRoom(launch.room);
+        schedule();
+      } else party.failed();
+      return;
+    }
     if(lobby){observer.observe(canvas);openLive();return}
     game.reset();game.render(0,"ready");stage.draw();observer.observe(canvas);
     showIntro();

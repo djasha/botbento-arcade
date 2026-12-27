@@ -15,17 +15,20 @@ import {backLink} from '../back.js';
 import {arcadeService} from '../online.js';
 
 const script=document.currentScript;
+const party=script.party;
+if(party?.signal.aborted)throw new DOMException('Party closed','AbortError');
+const frameEvents = new AbortController();
 const store=safeStore();
 const audio=chimes();
 const records=script.dataset.puzzle ? recordBook(store,"","") : recordBook(store,location.origin,import.meta.env.VITE_ARCADE_SERVICE);
 // Minutes count while tiles turn, and stop after a minute without a move.
 const device=(()=>{try{return localStorage}catch{return null}})();
-const clock=script.dataset.puzzle?null:playClock(device,'lantern');
-const friends=script.dataset.puzzle?null:createFriends({storage:device,account:createAccount(device,window),base:arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE)});
+const clock=script.dataset.puzzle?null:playClock(device,'lantern',{signal:frameEvents.signal});
+const friends=script.dataset.puzzle?null:createFriends({storage:device,account:createAccount(device,window,frameEvents.signal),base:arcadeService(location.origin,import.meta.env.VITE_ARCADE_SERVICE)});
 let idle,counted=false;
 function moved(){clock?.active(true);clearTimeout(idle);idle=setTimeout(()=>clock?.active(false),60000)}
 const requested=script.dataset.puzzle||new URLSearchParams(location.search).get('lantern');
-const initial=decode(requested)||opening;
+const initial=party?grow(0,4,party.seed):decode(requested)||opening;
 const home='https://arcade.botbento.com/';
 const style=document.createElement('style');
 style.textContent=css;
@@ -34,7 +37,7 @@ document.title='Lantern Atlas · BotBento Arcade';
 document.body.className='atlas';
 const small=(id,glyph,label)=>'<button type="button" id="'+id+'" class="la-round" aria-label="'+label+'" title="'+label+'">'+icon(glyph)+'</button>';
 const button=(id,glyph,label,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+icon(glyph)+'<span>'+label+'</span></button>';
-document.body.innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"></canvas><div class="la-shade"></div>'+
+(party?.root??document.body).innerHTML='<main id="atlas"><canvas id="view" aria-hidden="true"></canvas><div class="la-shade"></div>'+
 '<div class="la-top"><a class="la-round" id="la-home" href="'+(script.dataset.puzzle?home:'./games/lantern')+'" aria-label="Back">'+icon("back")+'</a><div class="la-name"><h1>Lantern Atlas</h1><span id="world"></span></div><div class="la-actions">'+small('sound','quiet','Turn sound on')+small('info','info','How to play')+button('share','share','Share','la-glass')+'</div></div>'+
 '<div class="la-frame" id="stage"></div><div id="tiles" role="group" aria-label="Light puzzle"></div>'+
 '<div class="la-meter"><div class="la-count">'+icon("lantern")+'<strong id="count"></strong><span id="all"></span></div><div id="track"></div><div class="la-moves"><strong id="moves"></strong> <span id="noun">moves</span></div></div>'+
@@ -75,7 +78,7 @@ function remember(){
  if(!saved&&!saveWarning){saveWarning=true;notice('Private storage is unavailable. Keep this page open.')}
 }
 function changeUrl(){
- if(location.protocol==='file:')return;
+ if(party||location.protocol==='file:')return;
  const url=new URL(location.href);
  url.searchParams.set('lantern',encode(layout));
  if(url.hash==='#create')url.hash='';
@@ -401,7 +404,6 @@ $('sound').onclick=()=>{
 };
 $('info').onclick=instructions;
 $('share').onclick=share;
-const frameEvents = new AbortController();
 const chat = chatShare(window,frameEvents.signal);
 let ready=false;
 function syncPlaying(){
@@ -409,8 +411,8 @@ function syncPlaying(){
 }
 if(chat){
  dialog.addEventListener('close',syncPlaying);
- document.addEventListener('visibilitychange',syncPlaying);
- addEventListener('pageshow',syncPlaying);
+ document.addEventListener('visibilitychange',syncPlaying,{signal:frameEvents.signal});
+ addEventListener('pageshow',syncPlaying,{signal:frameEvents.signal});
  $('la-home').style.visibility='hidden';
  chat.listen(active=>{inChat=active});
  chat.onVisibility(visible=>{
@@ -418,7 +420,7 @@ if(chat){
    scene?.visible(visible);
    audio.enable(visible&&!muted);
  });
- addEventListener('pagehide',e=>{chat.playing(false);if(!e.persisted)frameEvents.abort()});
+ addEventListener('pagehide',e=>{chat.playing(false);if(!e.persisted)frameEvents.abort()},{signal:frameEvents.signal});
 }else if(window!==top){$('la-home').target='_blank';$('la-home').rel='noopener noreferrer'}
 else if(!script.dataset.puzzle)backLink($('la-home'));
 grid.onkeydown=e=>{
@@ -431,12 +433,21 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&editable){if(selected!==-1){selected=-1;paint()}else cancel()}
  if(e.key==='z')undo();
  if(e.key==='h'&&!editable&&!e.repeat)$('hint').click();
-});
+},{signal:frameEvents.signal});
 function warnBeforeLeaving(event){
  if(pendingDesign()){event.preventDefault();event.returnValue=true}
+}
+if(party){
+ $('la-home').hidden=true;
+ party.signal.addEventListener('abort',()=>{
+  clearTimeout(idle);clearTimeout(timeout);clearTimeout(wonTimeout);
+  removeEventListener('beforeunload',warnBeforeLeaving);
+  frameEvents.abort();scene?.destroy();audio.dispose();style.remove();atlas.remove();
+ },{once:true});
 }
 controls();loadBoard();
 if(location.hash==='#create')begin();
 else if(requested&&!decode(requested))notice('Unknown puzzle. Opened the first garden instead.');
 else if(state.moves)notice(win()?'You already lit this garden.':'Welcome back. Your progress is saved.');
-ready=true;syncPlaying();
+if(party)party.loaded().then(go=>{ if(go&&!party.signal.aborted){ ready=true;syncPlaying(); } });
+else {ready=true;syncPlaying();}

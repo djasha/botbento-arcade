@@ -83,6 +83,16 @@ export function chatShare(win, signal) {
   send({type: "botbento.arcade.ready.v1"});
   return {
     playing,
+    // Only a deliberate invite passes a private party link to the app.
+    exitParty() {
+      if (active && !signal.aborted) send({type:"botbento.arcade.party-exit.v1"});
+    },
+    party(game, code) {
+      if (!active || signal.aborted || !/^[a-z]{1,24}$/.test(game)) return false;
+      if (code && !key.test(code)) return false;
+      send({type:"botbento.arcade.party.v1",game,...(code ? {code} : {})});
+      return true;
+    },
     get hidden() { return !visible; },
     get canEdit() { return active && editions && !signal.aborted; },
     edition(code) {
