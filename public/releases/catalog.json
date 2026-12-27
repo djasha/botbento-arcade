@@ -376,37 +376,37 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2026-12-23",
-      "latestSha": "1a17e4d",
+      "latestSha": "1d046c9",
       "commits": [
         {
-          "sha": "1a17e4d",
+          "sha": "1d046c9",
           "date": "2026-12-23",
           "summary": "Merge branch 'arcade/blockzero-core' into arcade/blockzero-playtest"
         },
         {
-          "sha": "1f338a6",
+          "sha": "7d18641",
           "date": "2026-12-23",
-          "summary": "Trace weapon icons from the models, rebuild the ability chips and drop the line under the wordmark"
+          "summary": "Give Block Zero path-traced key art, a real operator model and full credits"
         },
         {
-          "sha": "24b03b6",
+          "sha": "3f55891",
           "date": "2026-12-23",
-          "summary": "Add online prediction, rewind hooks and invites; dress mannequins as crash-test dummies and rework damage, blur and death views"
+          "summary": "Merge branch 't3/upgrade-depot-skydeck-visuals' into arcade/blockzero-playtest"
         },
         {
-          "sha": "9dec5d6",
+          "sha": "f11f6fa",
           "date": "2026-12-23",
-          "summary": "Pass the packet codec into the online link"
+          "summary": "Merge branch 'arcade/blockzero-core' into arcade/blockzero-playtest"
         },
         {
-          "sha": "03eca7c",
+          "sha": "878eeb9",
           "date": "2026-12-23",
-          "summary": "Turn mannequins into crash-test dummies, draw blood at the rim, smooth the speed blur and frame deaths"
+          "summary": "Share the Block Zero lighting and surface kit across maps"
         },
         {
-          "sha": "fa014f5",
+          "sha": "ec0cfd8",
           "date": "2026-12-23",
-          "summary": "Merge the operator polish round"
+          "summary": "Finish the phone layout and offer hold, toggle and always-sprint settings"
         }
       ]
     },

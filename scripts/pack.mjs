@@ -13,7 +13,8 @@ import { standalones } from "./standalone.mjs";
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const ids = ["coastline", "skyloom", "afterglow", "breakwater", "ionwake", "frostline", "starvault", "sunspire", "ironveil", "ironroad", "wreckforge", "apexgt", "blockzero", "lantern"];
 const gameFolder = id => id==="lantern" ? "src/lantern" : "src/games/"+id;
-const assetFile = id => gameFolder(id)+(id==="lantern"?"/lamp.js":"/index.js");
+// Lantern and Block Zero keep their model apart from the game code.
+const assetFile = id => gameFolder(id)+({ lantern: "/lamp.js", blockzero: "/model.js" }[id] ?? "/index.js");
 const metadata = id => import("../"+gameFolder(id)+"/meta.js");
 export const repository = "https://github.com/djasha/botbento-arcade";
 export const projectURL = id => "https://app.botbento.com/projects/arcade-" + id;
@@ -25,7 +26,7 @@ const required = [
   "worker/wrangler.example.jsonc", "worker/site.js",
   "public/favicon.svg", "LICENSE", "README.md", "GAME_API.md", "BOT_ARENA_API.md", "THIRD_PARTY.md",
   ...["iris", "iris-six"].flatMap(name => ["glb","sculta","stl"].map(ext => "public/models/" + name + "." + ext)),
-  ...ids.flatMap(id => [assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
+  ...ids.flatMap(id => [...(id==="blockzero"?[gameFolder(id)+"/index.js"]:[]), assetFile(id), gameFolder(id)+"/meta.js", "public/covers/" + id + ".webp", "public/covers/" + id + "-model.webp"]),
 ];
 
 export function digest(bytes) {
@@ -221,7 +222,7 @@ export async function createManifest(files, assets, playable) {
         name: meta.assetName, description: meta.assetDescription, url: "artifacts/" + id + ".glb",
         format: "glTF 2.0", mediaType: "model/gltf-binary", license: pkg.license,
         ...digest(bytes), ...geometry,
-        reuse: id==="lantern"?"Import the GLB or call createAsset(accent, lensGeometry) in src/lantern/lamp.js using the geometry in public/models/iris-six.glb. The lamp can also be built without the lens.":"Import the GLB into Blender or Three.js, or call createAsset(accent) from " + folder + "/index.js for an editable model.",
+        reuse: id==="lantern"?"Import the GLB or call createAsset(accent, lensGeometry) in src/lantern/lamp.js using the geometry in public/models/iris-six.glb. The lamp can also be built without the lens.":"Import the GLB into Blender or Three.js, or call createAsset(accent) from " + assetFile(id) + " for an editable model.",
       },
     });
   }

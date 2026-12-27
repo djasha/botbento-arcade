@@ -73,6 +73,29 @@ The Ironroad interceptor, freight train, bridges, canyon and refinery are origin
 
 *Apex GT* (`public/apexgt/`) uses resized and re-baked CC0 1.0 Poly Haven files: the `the_sky_is_on_fire` HDRI, the surfaces `asphalt_track`, `aerial_asphalt_01`, `concrete_layers_02`, `concrete_wall_008`, `rock_face_03`, `stone_wall_04`, `white_plaster_02`, `aerial_grass_rock`, `precast_stone_paving` and `metal_plate_02`, and the scans `concrete_road_barrier_02`, `old_tyre`, `street_lamp_02`, `namaqualand_boulder_03`, `rock_face_01`, `rock_face_02`, `ocean_buoy`, `barrel_03`, `island_tree_01`, `island_tree_02`, `jacaranda_tree` and `searsia_lucida`. The hypercar, circuit, city and effects are original.
 
+*Block Zero* (`public/blockzero/`) uses these Poly Haven assets under CC0 1.0, resized, tinted and repacked:
+
+- Textures: `asphalt_02`, `concrete_floor_worn_001`, `concrete_pavement`, `corrugated_iron_02`, `fabric_pattern_07`, `gravelly_sand`, `grey_roof_tiles`, `herringbone_parquet`, `laminate_floor_02`, `long_white_tiles`, `oak_wood_planks`, `patio_tiles`, `sparse_grass`, `weathered_planks`, `white_planks_clean`, `white_stucco`.
+- Models: `ammo_box`, `barrel_03`, `cardboard_box_01`, `concrete_road_barrier_02`, `covered_car`, `dining_table`, `drawer_cabinet`, `exterior_aircon_unit`, `fire_hydrant`, `metal_office_desk`, `metal_tool_chest`, `metal_trash_can`, `mid_century_lounge_chair`, `modern_arm_chair_01`, `modern_coffee_table_01`, `modern_coffee_table_02`, `modern_wooden_cabinet`, `outdoor_table_chair_set_01`, `plastic_crate_01`, `portable_generator`, `potted_plant_01`, `potted_plant_02`, `quiver_tree_01`, `quiver_tree_02`, `rock_07`, `rock_09`, `sofa_02`, `sofa_03`, `television_02`, `wild_rooibos_bush`, `wooden_military_crate`, `wooden_picnic_table`.
+- Weapons: `service_pistol` (M9) and [`bolt_action_rifle_7_62`](https://polyhaven.com/a/bolt_action_rifle_7_62) (Scout).
+- Sky: `kloppenheim_06_puresky` in the game, [`the_sky_is_on_fire`](https://polyhaven.com/a/the_sky_is_on_fire) on the cover.
+
+## Block Zero weapons, hands, sound and type
+
+These OpenGameArt models are CC0 1.0. They were split into moving parts, repainted and given original names and markings:
+
+- BX-14: [M4A1 assault rifle](https://opengameart.org/content/m4a1-assault-rifle)
+- Koi-9: [SMG](https://opengameart.org/content/smg)
+- Vector-S: [Micro Uzi, untextured](https://opengameart.org/content/micro-uzi-untextured)
+- Breach-12: [Shotgun 1](https://opengameart.org/content/shotgun-1)
+- Longbow: [Sniper rifle KSR-29](https://opengameart.org/content/sniper-rifle-ksr-29)
+- Sunbird: [AKM](https://opengameart.org/content/akm)
+- Marksman scope: [Rifle scope](https://opengameart.org/content/rifle-scope)
+
+Gunshots are cut and layered from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) (CC0 1.0). The first-person hands start from the MakeHuman base mesh (CC0 1.0). Operator movement uses the Mesh2Motion clips credited below. The other seven weapons, all finishes, the houses, bus, trucks, signs, murals and tatreez patterns are original work.
+
+Lettering uses [Bebas Neue](https://github.com/dharmatype/Bebas-Neue), Saira and Noto Kufi Arabic, each under the SIL Open Font License 1.1. The wordmark is outlined from Saira.
+
 ## Mesh2Motion / three.ws Motion Clips (CC0 1.0 Universal)
 
 Humanoid combat motion-capture clips bundled in `public/ironveil/anims.json` are sourced from the CC0 1.0 Universal Mesh2Motion library via [three.ws](https://three.ws/).

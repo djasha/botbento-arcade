@@ -3,7 +3,7 @@ export const bindings = Object.freeze({
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space",
   crouch: "KeyC", reload: "KeyR", melee: "KeyV", frag: "KeyG", fire: "Mouse0", ads: "Mouse2",
   primary: "Digit1", secondary: "Digit2", streak1: "Digit3", streak2: "Digit4", streak3: "Digit5",
-  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter",
+  swap: "KeyQ", scoreboard: "Tab", pause: "Escape", chat: "Enter", talk: "KeyT",
 });
 export function cleanKeys(keys) {
   const result = {};
@@ -20,7 +20,7 @@ export function assist(target, dt) {
   const cone = Math.min(.09, .025 + .48 / (target.distance + 1));
   return Math.max(0, 1 - Math.hypot(target.yaw, target.pitch) / cone) * (1 - Math.exp(-4 * dt)) || 0;
 }
-const padActions = ["jump", "crouch", "reload", "swap", "tactical", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
+const padActions = ["jump", "crouch", "reload", "swap", "talk", "frag", "ads", "fire", "scoreboard", "pause", "sprint", "melee", "streak1", "streak3", "streak2", "streak3"];
 const padNames = {
   xbox: ["A","B","X","Y","LB","RB","LT","RT","View","Menu","LS","RS"],
   ps: ["Cross","Circle","Square","Triangle","L1","R1","L2","R2","Share","Options","L3","R3"],
@@ -62,12 +62,12 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       if (action === "primary" || action === "secondary") select(+(action === "secondary"));
       else if (action === "swap") select(1 - gun);
       else if (action.startsWith("streak")) streak = +action[6] - 1;
-      else if (["scoreboard", "chat", "pause", "tactical"].includes(action)) onAction?.(action, true);
+      else if (["scoreboard", "chat", "pause", "talk"].includes(action)) onAction?.(action, true);
     } else {
       action = held.get(source);
       if (!action) return;
       held.delete(source);
-      if (!--down[action] && (action === "scoreboard" || action === "tactical")) onAction?.(action, false);
+      if (!--down[action] && (action === "scoreboard" || action === "talk")) onAction?.(action, false);
     }
   }
   function clear() {
@@ -103,7 +103,11 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   listen(doc, "visibilitychange", () => { if (doc.hidden) clear(); });
   // The first moves after a lock, and rare driver glitches, carry a huge jump.
   let lockedAt = 0;
-  listen(doc, "pointerlockchange", () => { if (locked()) lockedAt = performance.now(); else clear(); });
+  listen(doc, "pointerlockchange", () => {
+    if (!locked()) { clear(); return; } lockedAt = performance.now();
+    // In full screen, Ctrl+W and its kin stay in the game: crouching must not close the tab.
+    if (doc.fullscreenElement) win.navigator.keyboard?.lock?.(["KeyW", "KeyT", "KeyN", "Tab"]).catch(() => {});
+  });
   listen(element, "contextmenu", e => e.preventDefault());
   listen(element, "mousedown", e => {
     if (e.sourceCapabilities?.firesTouchEvents) return;
@@ -134,8 +138,10 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     root.innerHTML = `<style>
 .bz-touch{position:absolute;inset:0;pointer-events:none;user-select:none;--u:var(--bz-unit,1px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
 .bz-touch button,.bz-touch i,.bz-touch b{position:absolute;box-sizing:border-box;border-radius:50%;border:1px solid #fff8;background:#10192080;color:white}
-.bz-touch button{pointer-events:auto;touch-action:none;width:calc(52*var(--u));aspect-ratio:1;font:bold calc(12*var(--u)) system-ui;padding:0}
-.bz-touch button:active,.bz-touch b{background:#ed9942aa}
+.bz-touch button[data-action]{display:grid;place-items:center;text-align:center;pointer-events:auto;touch-action:none;width:calc(54*var(--u));aspect-ratio:1;font:calc(16*var(--u))/1 "Block Zero",Impact,sans-serif;letter-spacing:.05em;padding:.12em 0 0;border:1.5px solid #ffffff66;background:radial-gradient(circle at 50% 35%,#2a383fb8,#0c1418b8);text-shadow:0 1px 2px #000}
+.bz-touch button[data-action=fire]{width:calc(72*var(--u));font-size:calc(20*var(--u));border-color:#ffb84acc;background:radial-gradient(circle at 50% 35%,#a5601fc0,#4a2207c0)}
+.bz-touch button[data-action]:active,.bz-touch b{background:#ed9942aa}
+[data-live=paused] .bz-touch,.bz-touch:has(~.hud .results:not([hidden])),.hud:has(.results:not([hidden]))~.bz-touch{display:none}
 .bz-touch i{width:calc(100*var(--u));height:calc(100*var(--u));translate:-50% -50%}
 .bz-touch b{inset:29%}
 </style><i hidden><b></b></i>`;
@@ -146,7 +152,6 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
       const b = doc.createElement("button"), [x,y] = layout[i++];
       b.type = "button"; b.dataset.action = action; b.textContent = touchNames[action];
       b.style.cssText = `right:calc(var(--r) + ${x}*var(--u));bottom:calc(var(--b) + ${y}*var(--u))`;
-      if (action === "fire") b.style.width = "calc(68*var(--u))";
       root.append(b);
     }
     element.parentElement.append(root);
@@ -228,7 +233,7 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
     const len = Math.max(1, Math.hypot(x,z));
     cmd.moveX = x / len; cmd.moveZ = z / len;
     const aim = (view.scoped ? .47 : 1) * (1 - (view.ads || 0) * (1 - (settings.adsMouse ?? .72)));
-    const mouse = .0022 * (device === "touch" ? 1 : settings.mouse ?? 1);
+    const mouse = (device === "touch" ? .0022 : .0013) * (device === "touch" ? 1 : settings.mouse ?? 1);
     const speed = dt * 4 * (settings.padSens ?? 1) * look / (r || 1);
     cmd.look[0] = (dx * mouse - rx * speed) * aim;
     cmd.look[1] = (dy * mouse - ry * speed * .78) * aim * (settings.invertY ? -1 : 1);
@@ -256,6 +261,6 @@ export function createInput({ element, settings = {}, onDevice, onAction }) {
   function rumble(strong, weak, ms) {
     try { pad?.vibrationActuator?.playEffect("dual-rumble", { strongMagnitude: strong, weakMagnitude: weak, duration: ms })?.catch(() => {}); } catch {}
   }
-  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, label, rumble, configure, clear,
+  return { get device() { return device; }, get locked() { return locked(); }, sample, lock, unlock, use(i) { streak = i; }, label, rumble, configure, clear,
     dispose() { disposed = true; unlock(); for (const fn of off.splice(0)) fn(); } };
 }

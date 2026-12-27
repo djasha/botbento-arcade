@@ -11,9 +11,8 @@ import { createProfile } from "./profile.js";
 import { createHud } from "./hud.js";
 import { createFeed, hitAngle } from "./feed.js";
 import { createLive as startLive } from "./live.js";
-import { createAsset } from "./model.js";
 
-export { meta, createSimulation, botPolicy, createAsset };
+export { meta, createSimulation, botPolicy };
 const art = new Map(), shared = { settings: null, sound: null };
 
 export async function prepare() {

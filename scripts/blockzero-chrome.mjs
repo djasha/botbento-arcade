@@ -1,7 +1,7 @@
 // Optional local captures and browser checks for Block Zero. Needs Playwright and Chrome.
 // Start `npx vite --port 5391`, then pass any of:
 //   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
-//   --covers          public/covers/blockzero*.webp and the poster
+//   --covers          public/covers/blockzero-model.webp, the picture of the shared GLB
 //   --fps             uncapped frame times, draw calls and simulation cost
 //   --load            cold load at localhost speed and at 25 Mbps
 // With no flag it plays a match with keys, then with a pad and touch controls.
@@ -91,5 +91,21 @@ async function shots(folder) {
   await browser.close();
 }
 
+/** The picture of the shared GLB, on nothing. The cover itself is rendered by scripts/blockzero/keyart. */
+async function covers() {
+  const browser = await launch(), page = await lobby(browser, { name: "covers" }), root = "public/", save = (file, data) => { fs.writeFileSync(root + file, Buffer.from(data, "base64")); console.log(file, fs.statSync(root + file).size); };
+  save("covers/blockzero-model.webp", await page.evaluate(async () => {
+    const [THREE, { createAsset }, { RoomEnvironment }] = await Promise.all([import("/@id/three"), import("/src/games/blockzero/model.js"), import("/@id/three/addons/environments/RoomEnvironment.js")]);
+    const w = 1060, h = 750, renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, w / h, .1, 50), model = createAsset();
+    renderer.setSize(w * 2, h * 2, false); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .03).texture; scene.environmentIntensity = .5;
+    for (const [color, power, ...at] of [[0xfff1dc, 3.4, 2.4, 3.6, 3], [0x7fd8e6, 2.6, -3, 2, -2.6], [0xffa45e, 2, 3, 1.4, -3]]) { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); l.castShadow = at[2] > 0; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -.0004; l.shadow.normalBias = .012; Object.assign(l.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -.6 }); scene.add(l); }
+    model.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); model.rotation.y = -.16; scene.add(model); const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), tall = box.max.y - box.min.y;
+    camera.position.set(0, c.y + .5, c.z + tall * .345 / Math.tan(12 * Math.PI / 180)); camera.lookAt(0, c.y + .335, 0); renderer.render(scene, camera);
+    const out = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = out.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(renderer.domElement, 0, 0, w, h); renderer.dispose(); return out.toDataURL("image/webp", .9).split(",")[1];
+  }));
+  await browser.close();
+}
+
 if (flag("--shots")) await shots(after("--shots"));
+if (flag("--covers")) await covers();
 if (errors.length) { console.error([...new Set(errors)].join("\n")); process.exitCode = 1; } else console.log("no errors");

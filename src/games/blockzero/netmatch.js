@@ -19,16 +19,16 @@ const SERVER = new Set(["explode", "orbital", "spawn", "score", "hit", "kill", "
 const carried = value => { const l = cleanLoadout(value), pick = from => Object.fromEntries([l.primary, l.secondary].map(id => [id, from?.[id]])); return { primary: l.primary, secondary: l.secondary, builds: pick(l.builds), camos: pick(l.camos) }; };
 
 /** Resolves once the own operator stands on the map. */
-export function createNetSession({ wire, url, map = "testsite", mode = "tdm", room = "quick", team = 0, profile, world, WebSocketImpl, now = () => performance.now() }) {
+export function createNetSession({ wire, url, comms, map = "testsite", mode = "tdm", room = "quick", team = 0, profile, world, WebSocketImpl, now = () => performance.now() }) {
   let match = null, me = null, id = 0, original = null, link = null, closed = false, life = -1, seq = 0, acked = 0, round = 0, done = null, fail = null;
   let frames = [], later = [], queue = [], outgoing = [], view = 0, best = -Infinity, jitter = 4, lastTick = -1, repairs = 0;
   const ghosts = new Map(), ring = Array.from({ length: RING }, () => ({ seq: -1, cmd: null, state: null })), commands = {}, info = new Map();
   const started = new Promise((resolve, reject) => { done = resolve; fail = reject; }), timer = setTimeout(() => fail(new Error("The match server did not answer")), 12000);
   const session = {
-    step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, get repairs() { return repairs; }, get delay() { return jitter; }, room, map, mode,
+    step, get match() { return match; }, get id() { return id; }, get round() { return round; }, get ping() { return link.status.rttMs; }, get status() { return link.status.state; }, get link() { return link; }, voice: null, get repairs() { return repairs; }, get delay() { return jitter; }, room, map, mode,
     onround: null, onlost: null,
     loadout(next, look) { return link.update({ loadout: carried(next), ...look === undefined ? null : { look } }); },
-    close() { if (closed) return; closed = true; clearTimeout(timer); link.close(); },
+    close() { if (closed) return; closed = true; clearTimeout(timer); session.voice?.destroy(); link.close(); },
   };
   const teamOf = t => match.rules.teams ? t - 1 : id, push = e => queue.push(e);
 
@@ -139,5 +139,7 @@ export function createNetSession({ wire, url, map = "testsite", mode = "tdm", ro
 
   link = createLink({ wire, url, map, mode, room, now, ...WebSocketImpl && { WebSocketImpl }, enter: { name: String(profile.name || "Operator").slice(0, 16), team, look: Number(profile.look) || 0, loadout: carried(profile.loadout) }, onWelcome: welcome, onFrame: frame,
     onStatus(s) { if (s.state === "rejected") { fail(new Error(s.code === 4003 ? "This match is full" : "The match server refused the connection")); if (!done) session.onlost?.(s); } } });
+  // A private room is a group of friends: they hear each other across teams.
+  session.voice = comms?.createVoiceController({ net: link }) ?? null; if (room !== "quick") session.voice?.setChannel(wire.VOICE.ALL);
   return started.catch(error => { clearTimeout(timer); link.close(); throw error; });
 }

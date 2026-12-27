@@ -4,7 +4,7 @@ export const meta = {
   tagline: "One block. Twelve operators. No quiet corner.",
   description: "A fast first-person shooter in a golden-hour desert cul-de-sac. Slide, vault and climb through two furnished houses, a walk-through delivery bus and neon lanes. Build fifteen guns in the Gunsmith, earn tatreez, keffiyeh and olive finishes, and fight bots or friends in Team Deathmatch, Free-for-All and Hardpoint.",
   accent: "#ff7a3d", assetName: "Block Zero Operator",
-  assetDescription: "Tactical operator in a layered plate carrier with a glowing visor, keffiyeh-weave scarf, knee guards and a BX-14 carbine at the ready. Armour panels and visor repaint together.",
+  assetDescription: "The squad heavy from the game, standing watch with a BX-14 carbine: helmet and headset, keffiyeh, plate carrier and camouflage, with the artwork baked into the geometry. The armbands repaint to any squad colour.",
   primaryLabel: "K / D", secondaryLabel: "Block", action: "Fire", alt: "Focus", throttle: "both",
   controls: [
     { keys: "W A S D · Mouse", label: "Move and aim in a live match. Click fires, right click aims" },

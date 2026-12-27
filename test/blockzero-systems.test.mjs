@@ -63,7 +63,7 @@ test("pad mapping, active device, assist, trigger edges, glyphs and disconnect",
   assert.ok(a.moveZ>.99 && a.look[0]<0 && a.look[1]>0); assert.equal(a.buttons,255); assert.equal(a.slot,1); assert.equal(a.streak,0);
   assert.deepEqual(devices,["gamepad"]); assert.equal(input.label("jump").icon,"xbox-a");
   assert.equal(input.sample(.016).slot,-1);
-  assert.deepEqual(actions,[["tactical",true],["scoreboard",true],["pause",true]]);
+  assert.deepEqual(actions,[["talk",true],["scoreboard",true],["pause",true]]);
   pad.connected=false; assert.equal(input.sample(.016).buttons,0); assert.deepEqual(actions.at(-1),["scoreboard",false]);
   for (const [id,icon] of [["DualSense","ps-cross"],["USB","pad-1"]]) {
     const f=inputFixture({}, {...pad,id,connected:true}); f.input.sample(.01); assert.equal(f.input.label("jump").icon,icon); f.input.dispose();
@@ -266,5 +266,20 @@ test("Block Zero ships both operator LODs with the clip skeleton and fitted glov
       const count = triangles(name) + 2 * Math.max(...gloves.map(triangles));
       assert.ok(suffix ? count <= 3200 : count >= 12000 && count <= 18000, name + " triangles " + count);
     }
+  }
+});
+
+test("the shareable Block Zero operator is a clean, repaintable figure standing on the ground", async () => {
+  const { Box3, Vector3 } = await import("three");
+  const { createAsset } = await import("../src/games/blockzero/model.js");
+  const model = createAsset("#ff0044"), other = createAsset("#00aaff");
+  const size = new Box3().setFromObject(model).getSize(new Vector3()), floor = new Box3().setFromObject(model).min.y;
+  assert.ok(size.y > 1.6 && size.y < 2.2, "height " + size.y);
+  assert.ok(Math.abs(floor) < .05, "feet at " + floor);
+  const meshes = root => { const out = []; root.traverse(o => o.isMesh && out.push(o)); return out; };
+  const paint = root => meshes(root).find(m => m.name === "Squad colour").material.color.getHex();
+  assert.notEqual(paint(model), paint(other));
+  for (const mesh of meshes(model)) {
+    for (const name of ["position", "normal"]) assert.ok(mesh.geometry.attributes[name].array.every(Number.isFinite), mesh.name + " " + name);
   }
 });

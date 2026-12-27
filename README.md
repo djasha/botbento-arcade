@@ -6,6 +6,7 @@ Thirteen original browser games. [Play the collection](https://arcade.botbento.c
 | --- | --- | --- | --- |
 | [Wreckforge](https://arcade.botbento.com/wreckforge.html) | Bring down 28 landmarks across a dusk quarry | Wreckforge Siege Rig | [Structures, rig and quarry](src/games/wreckforge/) |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
+| [Block Zero](https://arcade.botbento.com/blockzero.html) | Fight for the block against bots or friends in a fast 3D shooter | Block Zero Operator | [Match, maps, weapons and operators](src/games/blockzero/) |
 | [Apex GT](https://arcade.botbento.com/apexgt.html) | Race seven GT rivals around a wet harbour circuit at twilight | Porto Vela GT Hypercar | [Race, circuit and hypercar](src/games/apexgt/) |
 | [Ironveil Duel](https://arcade.botbento.com/ironveil.html) | 2.5D martial-arts fighter with combos, waves, and EX supers | Ember Ronin Champion | [Duel sim, roster and stages](src/games/ironveil/) |
 | [Ironroad](https://arcade.botbento.com/ironroad.html) | Outrun five rivals across a broken freight overpass above a red-rock canyon | Ironroad Interceptor | [Race sim, interceptor and canyon](src/games/ironroad/) |
