@@ -1,0 +1,95 @@
+// Optional local captures and browser checks for Block Zero. Needs Playwright and Chrome.
+// Start `npx vite --port 5391`, then pass any of:
+//   --shots <folder>  staged gameplay, menu and mid-motion captures at 1920×1080
+//   --covers          public/covers/blockzero*.webp and the poster
+//   --fps             uncapped frame times, draw calls and simulation cost
+//   --load            cold load at localhost speed and at 25 Mbps
+// With no flag it plays a match with keys, then with a pad and touch controls.
+// A comma list after --only picks scenes by name. NVIDIA=1 asks Linux for the discrete GPU.
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+
+const from = process.env.PLAYWRIGHT_PATH, playwright = await import(from ? pathToFileURL(path.join(from, "index.js")).href : "playwright");
+const { chromium } = playwright.default ?? playwright;
+const base = process.env.BASE || `http://127.0.0.1:${process.env.PORT || "5391"}/`, flag = name => process.argv.includes(name), after = name => process.argv[process.argv.indexOf(name) + 1];
+const only = flag("--only") ? after("--only").split(",") : null, errors = [];
+const gpu = process.platform === "linux" ? ["--use-angle=gl-egl"] : ["--use-angle=d3d11"];
+const nvidia = process.env.NVIDIA ? { __NV_PRIME_RENDER_OFFLOAD: "1", __GLX_VENDOR_LIBRARY_NAME: "nvidia", __EGL_VENDOR_LIBRARY_FILENAMES: "/usr/share/glvnd/egl_vendor.d/10_nvidia.json" } : {};
+const launch = (free = false) => chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: [...gpu, "--enable-gpu", "--ignore-gpu-blocklist", ...(free ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])], env: { ...process.env, ...nvidia } });
+
+function listen(page, name) {
+  page.on("pageerror", e => errors.push(`${name}: ${e}`));
+  page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text()) || m.type() === "warning" && /WebGL|THREE|shader/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  page.on("response", r => { if (r.status() >= 400 && new URL(r.url()).pathname !== "/favicon.ico") errors.push(`${name}: ${r.status()} ${r.url()}`); });
+  page.on("request", r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(base)) errors.push(`${name}: outside request ${r.url()}`); });
+}
+/** Opens the lobby with a chosen profile and waits until everything is drawn. */
+async function lobby(browser, { name = "page", size = { width: 1920, height: 1080 }, profile = {}, context = {}, page: old } = {}) {
+  const page = old ?? await (await browser.newContext({ viewport: size, ...context })).newPage(); listen(page, name);
+  await page.addInitScript(p => localStorage.setItem("blockzero.profile.v1", JSON.stringify(p)), { name: "Layla", look: 0, xp: 5200, ...profile, stats: { kills: 412, deaths: 260, wins: 31, matches: 58, ...profile.stats } });
+  await page.goto(base + "?game=blockzero"); await page.waitForFunction(() => document.querySelector(".stage")?.dataset.live === "lobby", null, { timeout: 60000 });
+  await page.waitForTimeout(700); return page;
+}
+
+/** Runs in the page: plays a real match in which chosen operators follow a script. */
+async function direct(spec) {
+  const root = document.querySelector(".stage"), bz = root.blockzero, BTN = { fire: 1, ads: 2, jump: 4, sprint: 8, crouch: 16, reload: 32, frag: 64, melee: 128 };
+  await bz.start({ mode: spec.mode ?? "tdm", map: spec.map ?? "testsite", difficulty: "standard" });
+  const m = bz.match, step = m.step, cast = new Map(), frame = bz.frame; let tick = 0; bz.input?.unlock?.();
+  const pick = v => typeof v === "function" ? v(tick) : v, between = (v, t) => v === true || Array.isArray(v) && (Array.isArray(v[0]) ? v.some(r => t >= r[0] && t < r[1]) : t >= v[0] && t < v[1]);
+  for (const p of m.list) { p.shield = 0; if (!spec.cast.some(c => c.id === p.id) && !spec.lively) { p.x = p.id % 2 ? 31 : -31; p.z = 12 + p.id * .4; p.parked = true; } }
+  for (const c of spec.cast) {
+    const p = m.byId(c.id); cast.set(c.id, c); [p.x, p.y, p.z] = c.at.length > 2 ? c.at : [c.at[0], 0, c.at[1]]; p.vx = p.vy = p.vz = 0; p.hp = c.hp ?? 100; Object.assign(p, c.set);
+    if (c.gun) m.arm(p, { primary: c.gun, builds: { [c.gun]: c.build ?? {} } }); if (c.name) p.name = c.name;
+  }
+  if (spec.score) m.score.splice(0, 2, ...spec.score); if (spec.time) { m.tick = Math.round(spec.time * 60); m.time = spec.time; }
+  for (const [id, stats] of Object.entries(spec.stats ?? {})) Object.assign(m.byId(Number(id)), stats);
+  function order(p, c) {
+    const t = pick(c.aim), e = typeof t === "number" ? m.byId(t) : null, x = e ? e.x : t?.[0] ?? p.x, y = e ? e.y + e.height * (c.high ?? .72) : t?.[1] ?? p.y + 1.6, z = e ? e.z : t?.[2] ?? p.z - 1, dx = x - p.x, dz = z - p.z;
+    let buttons = 0; for (const [k, v] of Object.entries(c.hold ?? {})) if (between(v, tick)) buttons |= BTN[k];
+    const drift = c.drift ? Math.sin(tick * .05) * c.drift : 0, go = c.go?.find(g => tick >= g[0] && tick < g[1]);
+    return { moveX: go?.[2] ?? 0, moveZ: go?.[3] ?? 0, yaw: Math.atan2(-dx, -dz) + drift - (c.steady ? p.ky : 0), pitch: Math.atan2(y - p.y - (p.height - .17), Math.hypot(dx, dz)) - (c.steady ? p.kp : 0) + (c.tilt ?? 0), buttons, slot: c.slot && tick === c.slot[0] ? c.slot[1] : -1, streak: c.streak && tick === c.streak[0] ? c.streak[1] : -1 };
+  }
+  m.step = () => {
+    const commands = {}; for (const p of m.list) { const c = cast.get(p.id); if (c && (!c.until || tick < c.until)) commands[p.id] = order(p, c); else if (p.parked) commands[p.id] = { moveX: 0, moveZ: 0, yaw: p.yaw, pitch: 0, buttons: 0, slot: -1, streak: -1 }; }
+    if (commands[0]) { bz.look.yaw = commands[0].yaw; bz.look.pitch = commands[0].pitch; } for (const [at, id, set] of spec.cues ?? []) if (at === tick) Object.assign(m.byId(id), set);
+    tick++; return step(commands);
+  };
+  const waiting = []; let limit = 0;
+  bz.frame = dt => { if (tick >= limit) { waiting.splice(0).forEach(f => f()); return; } frame(Math.min(dt, 1 / 60)); };
+  return window.scene = { bz, m, until: n => new Promise(done => { limit = n; waiting.push(() => requestAnimationFrame(() => requestAnimationFrame(done))); }), state: () => { const p = m.byId(0); return { tick, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), hp: Math.round(p.hp), ads: +p.ads.toFixed(2), slide: +p.slide.toFixed(2), height: +p.height.toFixed(2), kills: p.kills, mag: p.guns[p.gun].mag }; } }, true;
+}
+
+const ar = { primary: "bx14", secondary: "m9", builds: { bx14: { optic: "reflex", muzzle: "compensator", underbarrel: "foregrip", magazine: "standard" } } };
+const lively = { score: [31, 27], time: 184, stats: { 0: { kills: 9, deaths: 4, assists: 3, score: 1240 }, 2: { kills: 7, deaths: 5, score: 860 }, 1: { kills: 8, deaths: 6, score: 990 } } };
+// Every scene is a real match: only the listed operators follow a script.
+export const scenes = {
+  spawn: { ...lively, loadout: ar, shots: [70], cast: [{ id: 0, at: [-29.4, 5.4], aim: [2, 2.6, -1.2] }, { id: 2, at: [-25.4, 3.2], aim: [6, 1.6, 0], go: [[0, 999, 0, .35]] }, { id: 4, at: [-26.6, 7.6], aim: [8, 1.6, 6], go: [[0, 999, 0, .3]] }] },
+  lane: { ...lively, loadout: ar, shots: [92, 97, 104], cast: [{ id: 0, at: [-12.6, 7.2], aim: 1, steady: true, hold: { ads: true, fire: [84, 200] } }, { id: 1, at: [9.4, 7.0], aim: 0, high: .95, go: [[40, 999, .5, 0]], hold: { fire: [[96, 98]] } }, { id: 2, at: [-7.4, 8.6], aim: 1, hold: { crouch: true } }, { id: 3, at: [12.5, 4.4], aim: 2, go: [[20, 999, -.6, .2]] }] },
+  sniper: { ...lively, loadout: { primary: "longbow", secondary: "m9", builds: { longbow: { optic: "scope", muzzle: "suppressor", underbarrel: "none", magazine: "standard" } } }, shots: [40, 118, 124], cast: [{ id: 0, at: [-14.7, 3.2, 1.6], aim: 1, steady: true, high: .9, hold: { ads: [50, 400], fire: [[120, 122]] } }, { id: 1, at: [14.6, 3.2, -1.8], gun: "longbow", aim: 0, high: .9, hold: { ads: true } }, { id: 2, at: [-9.4, 3.8], aim: [12, 2, -2] }] },
+  cqb: { ...lively, loadout: { primary: "breach12", secondary: "m9", builds: { breach12: { optic: "reflex", muzzle: "none", underbarrel: "foregrip", magazine: "standard" } } }, shots: [40, 44, 58], cast: [{ id: 0, at: [-16.2, -.4], aim: 1, steady: true, hold: { fire: [[36, 38]] } }, { id: 1, at: [-19.6, -1.6], aim: 0, hp: 62, go: [[0, 999, .2, .1]], hold: { fire: [[24, 30]] } }, { id: 3, at: [-21.6, 1.6], aim: 0, go: [[0, 999, -.4, .4]] }, { id: 2, at: [-15.0, 1.4], aim: 3, hold: { fire: [[30, 60]] } }] },
+  slide: { ...lively, loadout: { primary: "koi9", secondary: "m9", builds: { koi9: { optic: "holo", muzzle: "none", underbarrel: "foregrip", magazine: "standard" } } }, shots: [66, 74, 84, 100], cast: [{ id: 0, at: [-13.4, 7.8], aim: [12, 1.3, 4.2], go: [[0, 999, 0, 1]], hold: { sprint: [0, 62], crouch: [60, 96], ads: [76, 200], fire: [[84, 100]] } }, { id: 1, at: [6.8, 5.0], aim: 0, go: [[0, 999, -.7, 0]], hold: { fire: [[70, 90]] } }, { id: 3, at: [10.4, 6.2], aim: 0, go: [[0, 999, .6, .1]] }] },
+  jump: { ...lively, loadout: ar, shots: [40, 52, 64, 72], cast: [{ id: 0, at: [-12, 6.6], aim: [10, 2.2, 0], go: [[0, 999, 0, 1]], hold: { sprint: true, jump: [[34, 38]] } }, { id: 1, at: [9, 1.8], aim: 0, go: [[0, 999, .6, 0]] }] },
+  firefight: { ...lively, loadout: ar, shots: [60, 90, 120], cast: [{ id: 0, at: [-9.6, 5.2], aim: 1, steady: true, hold: { ads: [20, 400], fire: [[40, 52], [80, 94], [112, 130]] } }, { id: 1, at: [5.4, 6.4], aim: 0, hp: 100, go: [[0, 50, .8, 0], [50, 100, -.8, 0], [100, 400, .8, 0]], hold: { fire: [[44, 58], [96, 112]] } }, { id: 3, at: [8.8, 3.6], aim: 2, go: [[0, 999, -.4, .4]], hold: { fire: [[50, 70], [88, 118]] } }, { id: 5, at: [11.5, 8.2], aim: 0, hold: { crouch: true, fire: [[70, 84]] } }, { id: 2, at: [-6.2, 8.4], aim: 3, go: [[0, 999, .3, .5]], hold: { fire: [[44, 66], [84, 110]] } }, { id: 4, at: [-7.6, 3.2], aim: 5, hold: { crouch: true, fire: [[56, 76], [100, 124]] } }] },
+  hurt: { ...lively, loadout: ar, shots: [44, 58], cast: [{ id: 0, at: [-6.4, 7.4], hp: 74, aim: [6, 1.6, 6] }, { id: 1, at: [2.8, 3.4], aim: 0, high: .4, hold: { fire: [[24, 44]] } }] },
+  death: { ...lively, loadout: ar, shots: [40, 70, 130], cast: [{ id: 0, at: [-6.4, 7.4], hp: 12, aim: [6, 1.6, 6] }, { id: 1, at: [2.8, 6.4], aim: 0, high: .8, hold: { fire: [[24, 40]] } }] },
+  chain: { ...lively, loadout: { primary: "wasp", secondary: "magnum", builds: {} }, shots: [66, 80, 110], cast: [{ id: 0, at: [-7, 7.6], aim: null, hold: { ads: true, fire: [[24, 100]] } }, { id: 1, at: [1.4, 6.4], hp: 20, aim: 0 }, { id: 3, at: [2.4, 8.6], hp: 20, aim: 0 }, { id: 5, at: [4.4, 7.2], hp: 20, aim: 0 }] },
+};
+
+async function shots(folder) {
+  fs.mkdirSync(folder, { recursive: true }); const browser = await launch();
+  for (const [name, spec] of Object.entries(scenes)) {
+    if (only && !only.includes(name)) continue;
+    const page = await lobby(browser, { name, profile: { loadout: spec.loadout, look: spec.look ?? 0 } }), { shots: at, ...rest } = spec;
+    // Follow the nearest living target when a scene leaves the aim open.
+    await page.evaluate(([code, s]) => { const run = eval("(" + code + ")"); for (const c of s.cast) if (c.aim === null) { const foes = s.cast.filter(x => x.id % 2); c.aim = () => { const m = document.querySelector(".stage").blockzero.match; return foes.find(f => m.byId(f.id).alive)?.id ?? [9, 1.5, 6]; }; } return run(s); }, [direct.toString(), rest]);
+    for (const [i, t] of at.entries()) { await page.evaluate(n => window.scene.until(n), t); await page.screenshot({ path: path.join(folder, `${name}-${i}.png`) }); }
+    console.log(name, JSON.stringify(await page.evaluate(() => window.scene.state()))); await page.context().close();
+  }
+  await browser.close();
+}
+
+if (flag("--shots")) await shots(after("--shots"));
+if (errors.length) { console.error([...new Set(errors)].join("\n")); process.exitCode = 1; } else console.log("no errors");

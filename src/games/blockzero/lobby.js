@@ -1,6 +1,6 @@
 import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, allows, tune, rankOf, LEVELS } from "./weapons.js";
-import { emblem, flag, icon, postcard, gunIcon } from "./icons.js";
+import { emblem, icon, postcard, gunIcon } from "./icons.js";
 import { CAMOS, ACHIEVEMENTS, unlocked, progress } from "./awards.js";
 import { bindings as defaults } from "./input.js";
 import { mount } from "./ui-style.js";
@@ -23,6 +23,7 @@ const groups = {
   ],
   Keys: [], Audio: [["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
 };
+const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
 const TIPS = [
   "Slide with C while sprinting. You can aim, fire and jump out of it.", "Jump at a ledge to pull yourself up. Most cover can be climbed.",
   "Three eliminations in one life call the UAV. Five give Overclock, seven an Orbital Strike.", "Head, upper body and lower body take different damage. Aim high.",
@@ -40,7 +41,7 @@ const controls = "button:not(:disabled),input:not(:disabled)";
 
 export function createLobby(root,{profile,maps,looks,label,on}) {
   const el = mount(root,"lobby");
-  const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",status:"",online:true};
+  const state = {mode:"tdm",map:maps[0].id,difficulty:"standard",room:"",team:0,status:"",online:true,invited:false};
   let screen, editing=false, paused=false, slot="primary", category, pane="guns", group="Display", queue="local", binding, raf, preview, held="", repeat=0;
   const settings = () => profile.settings;
   const changed = () => on.change(profile);
@@ -58,15 +59,15 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const picker = (key,title,items) => cycle(key,title,items,state[key],v=>state[key]=v);
     const local = queue==="local";
     const image = /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" src="${esc(map.preview)}">` : postcard(map.id);
-    return `<section class="home"><div class="brand">${crest()}<div class="stitch"></div>
-      <div class="sign">${flag} Free Palestine · <bdi dir="rtl" lang="ar">فلسطين حرة</bdi></div></div>
+    return `<section class="home"><div class="champion"></div><div class="brand">${crest()}<div class="stitch"></div></div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
       <div class="mapArt">${image}${picker("map","Arena",maps)}</div>
       ${picker("mode","Mode",Object.values(MODES))}<small>${esc(MODES[state.mode].note)}</small>
       ${local ? picker("difficulty","Bots",options(["easy","standard","expert"])) :
-        `<div class="room"><input aria-label="Private room code" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
-      ${btn(local?"play":"online",`<span>${local?"Play":state.room?"Private match":"Quick match"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
-      ${local?btn("ranked",icon("career")+" Ranked run","ranked"): '<small>Leave blank for a quick match.</small>'}</div></section>`;
+        picker("team","Side",MODES[state.mode].teams?SIDES:SIDES.slice(0,1))+`<div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}"></div>
+        <div class="room"><input aria-label="Private room code" data-field="room" placeholder="Private room code" maxlength="24" autocomplete="off" value="${esc(state.room)}">${btn("copy",icon("copy")+" Copy invite")}</div>`}
+      ${btn(local?"play":"online",`<span>${local?"Play":state.invited?"Join your friend":state.room?"Private match":"Quick match"}</span>${icon("arrow")}`,"cta",!local&&!state.online?"disabled":"")}
+      ${local?btn("ranked",icon("career")+" Ranked run","ranked"): `<small>${state.invited?"You were invited to room "+esc(state.room)+". Enter a name and join.":"Copy an invite and send it to a friend, or leave the code blank for a quick match."}</small>`}</div></section>`;
   }
   function reward(c,career=false) {
     const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=unlocked(c.id,profile.stats);
@@ -148,10 +149,10 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     return `<section class="loading">${crest()}<h2>${esc(map.name)} · ${esc(MODES[trip.mode]?.name)}</h2><div class="bar"><i></i></div><p>${esc(TIPS[Math.floor(Math.random()*TIPS.length)])}</p></section>`;
   }
   function syncPreview() {
-    const hole=el.querySelector(".model");
-    if(!hole) { if(preview) on.preview(null); preview=null; return; }
-    const rect=hole.getBoundingClientRect(), load=profile.loadout, weapon=load[slot];
-    preview=slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
+    const hole=el.querySelector(".model,.champion"), rect=hole?.getBoundingClientRect();
+    if(!rect?.width) { if(preview) on.preview(null); preview=null; return; }
+    const load=profile.loadout, weapon=load[slot];
+    preview=hole.className==="champion"?{look:profile.look,gun:load.primary,build:load.builds[load.primary],camo:load.camos[load.primary]||"factory",hero:rect,rect:el.getBoundingClientRect()}:slot==="operator"?{look:profile.look,rect}:{weapon,build:load.builds[weapon],camo:load.camos[weapon]||"factory",rect};
     on.preview(preview);
   }
   const observer=new ResizeObserver(syncPreview);
@@ -165,7 +166,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     const nav=bare?"":`<nav>${paused?btn("page:pause",icon("back")+" Back"):Object.entries(pages).map(([k,v])=>btn("page:"+k,icon(k==="home"?"play":k)+v,"",'aria-pressed="'+(screen===k)+'"')).join("")}
       ${screen==="home"?"":logo("")}<span class="rank">${emblem(rankOf(profile.xp).rank)}${rankOf(profile.xp).rank}</span></nav>`;
     el.innerHTML=nav+'<main>'+({home,loadout,respawn:loadout,career,pause,loading,settings:settingsPage}[screen])()+'</main><div role="status">'+esc(state.status)+'</div>';
-    const hole=el.querySelector(".model");
+    const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
     if(kitScroll) el.querySelector(".kit").scrollTop=kitScroll;
@@ -180,10 +181,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
   async function copy() {
     if(!state.room) state.room=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(6,"0").slice(-6).toUpperCase();
     const url=new URL(location.href);
-    for(const key of ["room","mode","map"]) url.searchParams.set(key,state[key]);
+    url.hash=new URLSearchParams({fps:state.room,map:state.map,mode:state.mode}).toString();
+    try { history.replaceState(null,"",url.href); } catch { /* An embedded page keeps its address. */ }
     render(true);
-    try { await navigator.clipboard.writeText(url.href); status("Invite copied"); }
-    catch { el.querySelector(".room input")?.select(); status("Copy the selected room code"); }
+    try { await navigator.clipboard.writeText(url.href); status("Invite link copied. Send it to your friend, then start the match."); }
+    catch { status(url.href); }
   }
   function act(action,dir=1) {
     const [op,id]=action.split(":"), {mode,map,difficulty,room}=state;
@@ -202,11 +204,11 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
         if(!unlocked(id,profile.stats)) return;
         profile.loadout.camos[profile.loadout[slot]]=id; changed(); break;
       case "group": group=id; break;
-      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty"].includes(id)) changed(); break;
+      case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team"].includes(id)) changed(); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
       case "bind": binding=id; break;
       case "copy": return copy();
-      case "online": return on.online({mode,map,room});
+      case "online": return on.online({mode,map,room,team:state.team});
       case "play": return on.play({mode,map,difficulty});
       case "ranked": case "resume": case "quit": return on[op]();
     }
@@ -221,7 +223,8 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(key) {
       settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
     } else {
-      state.room=n.value.trim(); el.querySelector(".cta span").textContent=state.room?"Private match":"Quick match";
+      if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
+      state.room=n.value.replace(/[^\w-]/g,""); state.invited=false; el.querySelector(".cta span").textContent=state.room?"Private match":"Quick match";
     }
   };
   function move(key) {
@@ -235,7 +238,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
       return;
     }
     if(key==="Enter") {
-      if(n.matches(".room input")) { editing=true; render(); }
+      if(n.matches("[data-field=room]")) { editing=true; render(); }
       else if(el.contains(n)) n.click();
       return;
     }
@@ -310,6 +313,7 @@ export function createLobby(root,{profile,maps,looks,label,on}) {
     if(patch.profile) profile=patch.profile;
     if(patch.maps) maps=patch.maps;
     if(patch.looks) looks=patch.looks;
+    if(patch.queue) queue=patch.queue;
     Object.assign(state,patch);
     if(!maps.some(m=>m.id===state.map)) state.map=maps[0].id;
     if(screen) {

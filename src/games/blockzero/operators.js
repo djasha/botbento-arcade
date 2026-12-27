@@ -4,7 +4,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { patchMaterial } from "./world.js";
-import { headMaterials } from "./heads.js";
 import { buildGun } from "./gunmodel.js";
 import { CAMOS } from "./awards.js";
 import { FRAG, GUNS } from "./weapons.js";
@@ -136,20 +135,6 @@ function magazineParts(id, geometry, base) {
   });
 }
 
-// Heads have their own atlas and material but use the bones of the body under
-// them. Meshopt folds each mesh's quantization into its inverse bind matrices,
-// so a head moves into the body's space and names the body's joints.
-function seat(head, body) {
-  const g = new THREE.BufferGeometry().setIndex(head.geometry.index), at = body.bones.indexOf("head"), own = head.skeleton.bones.map(b => body.bones.indexOf(b.name)), v = new THREE.Vector3();
-  const move = body.inverse[at].clone().invert().multiply(head.skeleton.boneInverses[head.skeleton.bones.findIndex(b => b.name === "head")]);
-  for (const [name, attr] of Object.entries(head.geometry.attributes)) {
-    if (name === "position") { const p = new Float32Array(attr.count * 3); for (let i = 0; i < attr.count; i++) v.fromBufferAttribute(attr, i).applyMatrix4(move).toArray(p, i * 3); g.setAttribute(name, new THREE.BufferAttribute(p, 3)); }
-    else if (name === "skinIndex") { const p = new Uint8Array(attr.count * 4); for (let i = 0; i < attr.count; i++) for (let k = 0; k < 4; k++) p[i * 4 + k] = own[attr.getComponent(i, k)]; g.setAttribute(name, new THREE.BufferAttribute(p, 4)); }
-    else g.setAttribute(name, attr);
-  }
-  return g;
-}
-
 export function createOperators({ scene, pack, rig, camera, collision, low = false, capacity = 32, bodies = 8 }) {
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
   const sources = [], batches = [];
@@ -157,34 +142,102 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   if (!sources.length) sources.push({ geometry: blockOperator() });
   const map = sources[0].material, studio = capacity === 1;
   const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
-  const material = map ? new THREE.MeshStandardMaterial({ vertexColors: !!sources[0].geometry.attributes.color, map: map.map, normalMap: map.normalMap, roughnessMap: map.roughnessMap, metalnessMap: map.metalnessMap, aoMap: map.aoMap, roughness: 1, metalness: 1 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
-  if (map?.aoMap) { material.aoMap = map.aoMap; for (const t of [map.map, map.normalMap]) t.anisotropy = 4; }
-  // Only the woven identification bands carry the team dye. Compute the
-  // grazing highlight before the normal map so the weave cannot sparkle.
-  const mask = map ? "vec4 texel=texture2D(map,vMapUv);float m=clamp((texel.a-.51)*2.05,0.,1.);diffuseColor.rgb*=texel.rgb;" : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio), team: mask + "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*1.35;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);" });
-  material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;";
+  const material = map ? new THREE.MeshStandardMaterial({ map: map.map, normalMap: map.normalMap, roughness: .76 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
+  const portrait = { uPortrait: { value: null }, uRelief: { value: null }, uBlend: { value: 0 } };
+  const expression = { value: new THREE.Vector2() };
+  if (map) {
+    map.map.anisotropy = map.normalMap.anisotropy = low ? 4 : 8;
+    material.alphaToCoverage = !low;
+  }
+  // Keep the match atlas resident while the visible portrait streams in.
+  // Its top row holds head and body, the lower half holds accessories.
+  const sample = map ? /* glsl */`
+    vec4 texel=texture2D(map,vMapUv,-.32);
+    float coverage=smoothstep(.075,.26,texel.a);
+    if(texel.a<${low ? ".155" : ".078"})discard;
+    vec3 surface=texture2D(normalMap,vMapUv,-.22).rgb;
+    ${studio ? `vec2 tile=fract(vMapUv*2.);
+    if(uBlend>0. && tile.y<.5){
+      vec2 uv=tile*vec2(1.,2.);
+      texel.rgb=mix(texel.rgb,texture2D(uPortrait,uv,-.22).rgb,uBlend);
+      surface=mix(surface,texture2D(uRelief,uv,-.18).rgb,uBlend);
+    }` : ""}
+    float eye=vDetail.b;
+    float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
+    float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
+    float m=clamp((texel.a-.51)*2.05,0.,1.);
+    diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
+  ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
+  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint*shade,m*.98);") });
+  material.userData.pars = "varying vec3 vTint;varying vec4 vGlow;varying vec3 vDetail;" +
+    (studio && map ? "uniform sampler2D uPortrait,uRelief;uniform float uBlend;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
+    if (map) {
+      if (studio) Object.assign(shader.uniforms, portrait);
+      shader.uniforms.uExpression = expression;
+      shader.vertexShader = "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
+        "transformed=(skin*vec4(transformed,1.)).xyz;", `$&
+        vDetail=_detail;
+        float lid=(_detail.g-.50196)*2.;
+        transformed+=normalize(skin[1].xyz)*(-.011*lid*uExpression.x)
+          +normalize(skin[2].xyz)*(.002*abs(lid)*uExpression.x)
+          +normalize(skin[0].xyz)*(_detail.b*uExpression.y);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <roughnessmap_fragment>", `
+          float roughnessFactor=mix(clamp(surface.b,.36,.91),.245,eye);
+          roughnessFactor=mix(roughnessFactor,.64,hair);`)
+        .replace("#include <metalnessmap_fragment>", `
+          float metalnessFactor=step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.62;`)
+        .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a=coverage;");
+    }
     if (!studio) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
-      totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*.78));`);
+      totalEmissiveRadiance+=diffuseColor.rgb*.134+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.026+range*1.04));`);
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
-      #include <normal_fragment_maps>
-      // Filter the twill at grazing angles and fade before it can shimmer.
-      vec2 thread=vMapUv*vec2(740.,885.);
+      vec2 xy=(surface.rg*2.-1.)*mix(.86,.53,skin);
+      vec3 V=normalize(vViewPosition);
+      vec3 baseNormal=normal;
+      vec2 thread=vMapUv*vec2(1840.,2110.);
       vec2 footprint=fwidth(thread);
-      float cloth=step(.62,roughnessFactor)*(1.-smoothstep(1.3,4.,vViewPosition.z));
-      cloth*=1.-step(.75,vMapUv.y)*step(.5,vMapUv.x);
-      float amount=cloth*(1.-smoothstep(.28,.84,max(footprint.x,footprint.y)));
-      if(amount>.001){
+      float detail=1.-smoothstep(.22,.79,max(footprint.x,footprint.y));
+      float cloth=step(.42,texel.a)*smoothstep(.58,.77,surface.b);
+      if(detail>.001){
         vec2 weave=sin(6.28318*vec2(thread.x+.28*thread.y,thread.y-.19*thread.x));
-        normal=normalize(normal+tbn*vec3(.126*amount*weave,0.));
-        diffuseColor.rgb*=1.+weave.x*weave.y*amount*.115;
-      }`);
+        xy+=.14*detail*cloth*weave;
+        diffuseColor.rgb*=1.+weave.x*weave.y*detail*cloth*.14;
+        roughnessFactor+=detail*cloth*weave.y*.058;
+      }
+      // Band-limit a small, irregular pore pattern in face UV space.
+      vec2 pores=vMapUv*5200.;
+      float fine=skin*(1.-smoothstep(.22,.87,length(fwidth(pores))));
+      if(fine>.001){
+        vec2 jitter=sin(pores.yx*2.47+sin(pores*1.78));
+        vec2 relief=sin(pores*6.283+jitter*2.4);
+        xy+=fine*.066*relief;
+        roughnessFactor+=fine*.048*jitter.x;
+        diffuseColor.rgb*=1.+fine*.05*relief.x*relief.y;
+      }
+      normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
+    `).replace("#include <emissivemap_fragment>", `
+      #include <emissivemap_fragment>
+      #if NUM_DIR_LIGHTS > 0
+        vec3 L=directionalLights[0].direction;
+        vec3 H=normalize(V+L);
+        float nl=dot(baseNormal,L);
+        float wrap=max(0.,.34+nl)/1.34-max(nl,0.);
+        float thin=pow(1.-abs(dot(baseNormal,V)),3.)*max(-nl,0.);
+        totalEmissiveRadiance+=skin*diffuseColor.rgb*vec3(1.,.46,.28)*(wrap*.56+thin*.38);
+        // Broad primary reflection and a narrower offset sheen along locks.
+        vec3 up=viewMatrix[1].xyz;
+        vec3 strand=normalize(up-baseNormal*dot(baseNormal,up)+baseNormal*.12);
+        float th=dot(strand,H);
+        float sheen=.028*exp(-35.*th*th)+.016*exp(-119.*(th-.21)*(th-.21));
+        totalEmissiveRadiance+=hair*sheen*max(0.,nl)*vec3(.92,.79,.68);
+      #endif`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
   // Multi-draw lets the three closest actors select a detailed body
@@ -195,29 +248,18 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const geometry = source.geometry;
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
-    batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse, bones: source.skeleton?.bones.map(b => b.name) };
+    batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse };
     bodyVertices += geometry.attributes.position.count; bodyIndices += geometry.index.count;
   }
   const mesh = new THREE.BatchedMesh(total,bodyVertices,bodyIndices,material);
   mesh.frustumCulled = mesh.perObjectFrustumCulled = mesh.sortObjects = false;
   mesh.castShadow = mesh.receiveShadow = true;
-  mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
+  if (map) mesh.renderOrder = 1;
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: map?.map ?? null, alphaTest: map ? .2 : 0 });
   mesh.customDepthMaterial.onBeforeCompile = shader => skinShader(shader,uniforms);
   mesh.customDepthMaterial.customProgramCacheKey = () => "bzdepth";
   for (const batch of batches) batch.index = mesh.addGeometry(batch.geometry);
-  const bodySlots = new Int16Array(total).fill(-1), layers = [mesh];
-  if (pack?.heads) {
-    const seats = batches.map((b, i) => seat(pack.heads.getObjectByName("head" + (i >> 1) + (i % 2 ? "_far" : "")), b)), sizeOf = f => seats.reduce((n, g) => n + f(g), 0);
-    const { material: face, depth } = headMaterials(pack.heads.getObjectByName("head0").material, {
-      patch: m => patchMaterial(m, rig, { key: "head" + Number(studio) }), skin: shader => skinShader(shader, uniforms), pars: "varying vec3 vTint;varying vec4 vGlow;",
-      glow: studio ? "" : `float range=smoothstep(3.,24.,vViewPosition.z);totalEmissiveRadiance+=diffuseColor.rgb*.11+vGlow.rgb*abs(vGlow.a)*pow(1.-abs(dot(normal,normalize(vViewPosition))),mix(7.,3.,range))*(.012+range*.6);`,
-    });
-    const heads = new THREE.BatchedMesh(total, sizeOf(g => g.attributes.position.count), sizeOf(g => g.index.count), face);
-    heads.customDepthMaterial = depth; heads.frustumCulled = heads.perObjectFrustumCulled = heads.sortObjects = false; heads.castShadow = heads.receiveShadow = true;
-    // Added in the same order as the bodies, so both share their geometry ids.
-    for (const g of seats) { heads.addGeometry(g); g.dispose(); }
-    layers.push(heads);
-  }
+  const bodySlots = new Int16Array(total).fill(-1);
   // Guns and attachments share a multi-draw batch, including dropped items.
   const held = new Map(), local = new THREE.Matrix4();
   // The four glove skins are quadrants of one atlas. Equipment has UV zero.
@@ -232,7 +274,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }`;
   const gunMaterial = pack?.lite ? patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, map: field?.map ?? null, normalMap: field?.normalMap ?? null }), rig, { key: field ? "field" : "lite", paint: true, team: gloveMap }) : new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: .5, metalness: .4 });
   if (field && pack?.lite) {
-    field.map.anisotropy = 4;
+    field.map.anisotropy = low ? 4 : 8;
     gunMaterial.userData.pars = "uniform sampler2D gloveArm;";
     gunMaterial.userData.uniforms = { gloveArm: { value: field.roughnessMap } };
     gunMaterial.userData.after = shader => {
@@ -240,7 +282,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         if(vMapUv.x>0.){
           vec3 arm=texture2D(gloveArm,vMapUv).rgb;
           diffuseColor.rgb*=arm.r;
-          roughnessFactor=arm.g;
+          roughnessFactor=max(.48,arm.g);
+          vec2 grain=vMapUv*490.;
+          float fade=1.-smoothstep(.25,.76,length(fwidth(grain)));
+          diffuseColor.rgb*=1.+fade*.092*sin(grain.x*6.28)*sin(grain.y*6.28);
           metalnessFactor=arm.b;
           #include <normal_fragment_maps>
         }`);
@@ -274,7 +319,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     vertices += g.attributes.position.count; indices += g.index.count; held.set(id, { g, base });
   }
   const guns = new THREE.BatchedMesh(total * 7, vertices, indices, gunMaterial);
-  guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns,...layers);
+  guns.frustumCulled = guns.perObjectFrustumCulled = guns.sortObjects = false; guns.receiveShadow = true; group.add(guns,mesh);
   for (const h of held.values()) h.index = guns.addGeometry(h.g);
   let gunCount = 0, allocated = 0, showcase, showcaseKey;
   // Gunsmith has one actor and already owns the full textured weapon.
@@ -364,7 +409,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       if (w < .0001 && !t[n]) { delete a.w[n]; a.rate[n] = 0; }
     }
     const yaw = e.yaw - (a.yaw ?? e.yaw); a.yaw = e.yaw;
-    a.turn = clamp(a.turn-Math.atan2(Math.sin(yaw),Math.cos(yaw)), -.84,.84)*Math.exp(-dt*(sp>.3?13:6));
+    a.turn = studio ? 0 : clamp(a.turn-Math.atan2(Math.sin(yaw),Math.cos(yaw)), -.84,.84)*Math.exp(-dt*(sp>.3?13:6));
     spring(a,a,"drive",clamp((f-(a.forward ?? f))*.056,-.14,.19),dt);
     spring(a,a,"forward",f,dt,18);
     spring(a,a,"speed",sp,dt);
@@ -398,7 +443,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const raise = Math.sin(Math.PI*clamp((progress-(side>0 ? .16 : .4))*1.9,0,1))*mantle;
     const running = Math.min(1,a.speed/5)*(1-lateral)*(1-a.low);
     const height = lift*(walk*(.09+running*(.157+.086*a.rush+.086*Math.cos(swing*Math.PI))-.045*a.low)+.13*Math.abs(a.turn));
-    W.set(side*(.172-.061*walk+.058*a.low+.096*lateral),.098+height,-.056+side*(.094*(1-walk)+.113*lateral));
+    W.set(side*(.146-.052*walk+.039*a.low+.077*lateral),.098+height,-.056+side*(.084*(1-walk)+.113*lateral));
     W.applyAxisAngle(Y,a.turn); W.x += a.dx*stride; W.z += a.dz*stride;
     if (a.air) {
       const hang = clamp(a.hang/.66,0,1), tuck = Math.sin(hang*Math.PI);
@@ -407,14 +452,14 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     W.y += raise*.32; W.z += raise*.24;
     if (slide) W.lerp(side>0 ? va.set(.148,.106,.874) : va.set(-.297,.114,.31),slide);
     S.copy(pos[thigh]); D.subVectors(W,S); const len = Math.max(.01,D.length()); D.normalize();
-    P.set(side*(.23+.56*a.low+.47*slide),.23+slide*1.75,1-slide*.82).applyAxisAngle(Y,a.turn).addScaledVector(D,-P.dot(D)).normalize();
+    P.set(side*(.055+.34*a.low+.38*slide),.23+slide*1.75,1-slide*.82).applyAxisAngle(Y,a.turn).addScaledVector(D,-P.dot(D)).normalize();
     const along = clamp((.406**2-.433**2+len*len)/(2*len),0,.4059);
     E.copy(S).addScaledVector(D,along).addScaledVector(P,Math.sqrt(.406**2-along*along));
     world[thigh].setFromUnitVectors(legAxis[0],va.subVectors(E,S).normalize());
     world[shin].setFromUnitVectors(legAxis[1],va.subVectors(W,E).normalize());
     pos[shin].copy(E); pos[foot].copy(W);
     const roll = Math.min(height*4.18,lift*walk*(.32+.39*running+.21*a.rush+.51*running*Math.cos(swing*Math.PI)))*(1-slide)*(1-a.air);
-    world[foot].setFromAxisAngle(Y,a.turn+side*(.12+.27*a.low)).multiply(qa.setFromAxisAngle(X,roll+a.air*(side>0 ? .12 : .78)*Math.max(0,1-a.hang)-slide*(side>0?1.25:.32)));
+    world[foot].setFromAxisAngle(Y,a.turn+side*(.082+.19*a.low)).multiply(qa.setFromAxisAngle(X,roll+a.air*(side>0 ? .12 : .78)*Math.max(0,1-a.hang)-slide*(side>0?1.25:.32)));
     pos[foot+1].subVectors(bind[foot+1],bind[foot]).applyQuaternion(world[foot]).add(W); world[foot+1].copy(world[foot]);
   }
   const magOffset = V(), L = V(), RT = V(), gripL = V(), gripR = V();
@@ -456,7 +501,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     const beat = a.phase*Math.PI*2, twist = Math.cos(beat)*gaitWeight*(.115+.07*a.rush);
     const breath = Math.sin(time*2.65+e.id*2)*(1-gaitWeight)*(1-slide);
     const kick = a.recoil*a.recoil, impact = a.hit*a.hit;
-    const tilt = .059+.042*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
+    const tilt = .038+.063*gaitWeight+.039*a.low+a.drive*.34+a.rush*.051+dip*.067-kick*.038-impact*a.hitZ*.085;
     const bank = -a.lean*.34 + impact*a.hitX*.12;
     const hipYaw = a.turn+twist+a.dx*.25*gaitWeight, chestYaw = -.29+.12*a.rush-.075*a.ads;
     // Counter-rotate the upper spine as the pelvis follows a turn.
@@ -474,7 +519,13 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     pos[10].subVectors(bind[10],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     pos[18].subVectors(bind[18],bind[0]).applyQuaternion(world[0]).add(pos[0]);
     qa.setFromAxisAngle(X,-pitch*.82+mantle*.31-react*.16+.034-.038*a.ads); world[5].copy(world[4]).slerp(qa,.97);
-    if (studio) world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*.64,-.37,.37)));
+    if (studio) {
+      const t = e.studioTime ?? 0, glance = Math.sin(t*.84);
+      const blink = Math.abs((t + 1.43) % 4.31 - 2.15);
+      expression.value.set(Math.max(0, 1 - blink * 8.6), .00068*Math.tanh(5*glance));
+      world[5].premultiply(qb.setFromAxisAngle(Y,clamp(Math.sin(e.yaw)*(.7+.19*glance),-.42,.42)+.04*glance));
+      world[5].multiply(qb.setFromAxisAngle(X,.023*Math.sin(t*1.32)));
+    }
     const cheek = a.ads*(1-blocked)*(1-slide)*(1-mantle);
     world[5].multiply(qa.setFromAxisAngle(Z,.29*cheek)); solveHead();
     pos[5].x -= .037*cheek; pos[5].z -= .063*cheek;
@@ -485,13 +536,13 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     vb.set(.016*Math.sin(beat)*gaitWeight+a.lean*.29,height-.17+bob-dip*.105-.034*gaitWeight,.136-slide*.34+.032*gaitWeight).sub(va);
     for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].add(vb);
     // Keep the pelvis within leg reach, distributing any correction up the spine.
-    const y = clamp(pos[0].y,.185,.872+bob-dip*.105-.034*gaitWeight);
+    const y = clamp(pos[0].y,.185,.910-.038*Math.min(1,a.speed/1.25)+bob-dip*.105-.034*gaitWeight);
     va.set(-pos[0].x+bank*.25-.022*Math.sin(beat)*gaitWeight,y*(1-slide)+.134*slide-pos[0].y,
       clamp(pos[0].z,-.178,.012)*(1-slide)+.013*slide-pos[0].z);
     pos[0].add(va); pos[10].add(va); pos[18].add(va);
     pos[1].addScaledVector(va,.76); pos[2].addScaledVector(va,.41);
     if (studio) {
-      const shift = .044 - .069 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
+      const shift = .016 - .037 * Math.pow(.5 + .5 * Math.sin(time * .69), 8);
       for (const b of [0,1,2,3,4,5,6,7,10,14,15,18]) pos[b].x += shift;
     }
     step(a,1,mantle,progress,slide); step(a,-1,mantle,progress,slide);
@@ -650,10 +701,10 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     else e.detailed = !far;
     const batch = batches[(e.look & 3)*2 + Number(far)] ?? batches[0];
     if (bodySlots[count]!==batch.index) {
-      for (const layer of layers) if (bodySlots[count]<0) layer.addInstance(batch.index); else layer.setGeometryIdAt(count,batch.index);
+      if (bodySlots[count]<0) mesh.addInstance(batch.index); else mesh.setGeometryIdAt(count,batch.index);
       bodySlots[count] = batch.index;
     }
-    for (const layer of layers) layer.setVisibleAt(count,true);
+    mesh.setVisibleAt(count,true);
     const hostile = free || (viewer === undefined ? !(e.team & 1) : viewer !== e.team);
     const t = hostile ? ENEMY : TEAM[1];
     const offset = count*(N*12+8) + N*12;
@@ -663,7 +714,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   }
 
   return {
-    group, mesh, actors,
+    group, mesh, actors, portrait, feet: [pos[12],pos[20]],
     fire(id) { const a = actors.get(id); if (a) { a.recoil = 1; a.flash = .05; } },
     hurt(id, dx = 0, dz = 0) {
       const a = actors.get(id); if (!a) return;
@@ -723,8 +774,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
           if (c.y === c.floor) c.vy = 0;
         }
         if (moves) {
-          // Trim the standing lead-in from the long kneeling fall.
-          const t = c.clip === "deathA" ? 1.32+c.age*1.98 : c.age*1.35;
+          // Skip the lead-in and finish each fall by the last grounded key at 1.1 s.
+          const t = c.clip === "deathA" ? 1.44+c.age*2.9 : c.age*(c.clip === "deathB" ? 1.6 : 2.06);
           mixClip(c.clip, t, 1); end(); solve();
         } else { gait({ phase: 0, speed: 0, low: 0 }); solve(); }
         if (c.start && c.age < .18) {
@@ -739,14 +790,15 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
         if (c.held) gunQ.slerp(c.held,1-drop);
         place(c.gun,gun.compose(gunP,gunQ,one),c.camo);
       }
-      for (const layer of layers) { for (let i=count;i<previousBodies;i++) layer.setVisibleAt(i,false); layer.visible=count>0; }
+      for (let i=count;i<previousBodies;i++) mesh.setVisibleAt(i,false);
+      mesh.visible=count>0;
       texture.needsUpdate = true; guns.visible = gunCount > 0;
       for (let i = gunCount; i < previous; i++) guns.setVisibleAt(i, false);
     },
     extra: place,
     dispose() {
       showcase?.dispose(); texture.dispose(); gunMaterial.dispose(); guns.dispose();
-      for (const layer of layers) { layer.customDepthMaterial.dispose(); layer.material.dispose(); layer.dispose(); }
+      mesh.customDepthMaterial.dispose(); mesh.material.dispose(); mesh.dispose();
       if (!map) sources[0].geometry.dispose();
       if (!pack?.lite) for (const [id,h] of held) if (!id.startsWith("glove_")) h.g.dispose();
       group.removeFromParent();

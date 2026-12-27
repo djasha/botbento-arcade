@@ -245,3 +245,26 @@ test("all fifteen choices survive repeated worker-compatible round trips", async
     assert.equal(p.data.loadout.builds[primary].magazine,"fast"); p.dispose();
   }
 });
+
+test("Block Zero ships both operator LODs with the clip skeleton and fitted gloves", () => {
+  const asset = name => readFileSync(new URL("../public/blockzero/weapons/" + name, import.meta.url));
+  const bytes = asset("operator.glb"), clips = asset("moves.json"), moves = JSON.parse(clips);
+  assert.ok(bytes.length + clips.length + asset("lite.glb").length + asset("hands.glb").length <= 6_000_000);
+  const glb = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
+  const meshes = new Map(glb.meshes.map(m => [m.name, m.primitives[0]]));
+  const triangles = name => glb.accessors[meshes.get(name).indices].count / 3;
+  for (const suffix of ["", "_far"]) {
+    const gloves = [...meshes.keys()].filter(n => n.startsWith("glove_") && n.endsWith("_far") === !!suffix);
+    for (const grips of Object.values(moves.grips)) {
+      for (const grip of Object.values(grips)) assert.ok(gloves.includes("glove_" + grip.name + suffix));
+    }
+    for (let i = 0; i < 4; i++) {
+      const name = "look" + i + suffix;
+      const node = glb.nodes.find(n => n.name === name);
+      assert.deepEqual(glb.skins[node.skin].joints.map(j => glb.nodes[j].name), moves.bones);
+      assert.equal(meshes.get(name).material, meshes.get("look0").material);
+      const count = triangles(name) + 2 * Math.max(...gloves.map(triangles));
+      assert.ok(suffix ? count <= 3200 : count >= 12000 && count <= 18000, name + " triangles " + count);
+    }
+  }
+});

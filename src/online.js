@@ -21,6 +21,8 @@ export function randomId(size = 16) {
 
 // Forks stay local unless the publisher supplies their own service.
 export function arcadeService(origin, configured = "") {
+  // "self": this server hosts the game and the service together.
+  if (configured === "self") return origin;
   if (configured) {
     try {
       const server = new URL(configured);

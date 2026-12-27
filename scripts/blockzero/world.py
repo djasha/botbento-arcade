@@ -75,7 +75,7 @@ def box(M, p):
             w, h = dims[u], dims[v]; big = w * h
             dens = 26 if big > .6 and min(w, h) > .2 else 10
             if key == "+y" and big > 60: dens = 15
-            ch = M.chart(w, h, dens); charts[key] = (ch, u, v, name, col)
+            ch = M.chart(w, h, 0 if name == "far" else dens); charts[key] = (ch, u, v, name, col)
             q = []
             for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
                 pt = [0, 0, 0]; pt[axis] = hi[axis] if sign > 0 else lo[axis]
@@ -363,9 +363,10 @@ def read_image(path):
     im = bpy.data.images.load(path); im.colorspace_settings.name = "Non-Color"; w, h = im.size; a = np.array(im.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, :3]; bpy.data.images.remove(im); return a
 
 
-def prepare_textures(source, work):
+def prepare_textures(source, work, used=None):
     out = {}
     for name, (tex, _, px, _, tintable, _) in SURFACES.items():
+        if used is not None and name not in used: continue
         d, n = f"{source}/tex/{tex}_diff.jpg", f"{source}/tex/{tex}_nor.jpg"
         if name in ("sand", "grass", "roof"): px = 448
         if os.path.exists(d):
@@ -407,7 +408,8 @@ def make_material(name, files, atlas_files):
 
 def bake(objects, sky, m, lights, out, samples):
     sc = bpy.context.scene; sc.render.engine = "CYCLES"; prefs = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX", "CUDA"):
+    backend = os.getenv("BLOCKZERO_GPU")
+    for kind in ([backend] if backend else ["OPTIX", "CUDA"]):
         try: prefs.compute_device_type = kind; prefs.get_devices(); break
         except Exception: pass
     for d in prefs.devices: d.use = d.type != "CPU"
@@ -426,7 +428,7 @@ def bake(objects, sky, m, lights, out, samples):
     for l in lights:
         d = bpy.data.lights.new("l", "AREA"); d.energy = l["power"] * 3.15; d.color = l["tint"]; d.size = l["size"]; q = bpy.data.objects.new("l", d); q.location = (l["p"][0], -l["p"][2], l["p"][1]); sc.collection.objects.link(q); lamps.append(q)
     sd = bpy.data.lights.new("sun", "SUN"); sd.energy = m["sun"]["intensity"]; sd.color = m["sun"]["color"]; sd.angle = .02; sun = bpy.data.objects.new("sun", sd); dx, dy, dz = m["sun"]["dir"]; sun.rotation_euler = Vector((dx, -dz, dy)).to_track_quat("Z", "Y").to_euler(); sc.collection.objects.link(sun)
-    bpy.ops.object.select_all(action="DESELECT"); [q.select_set(True) for q in objects[:2]]; bpy.context.view_layer.objects.active = objects[0]; total = None
+    bpy.ops.object.select_all(action="DESELECT"); [q.select_set(True) for q in objects if q.name != "far"]; bpy.context.view_layer.objects.active = objects[0]; total = None
     for name, sky_on, direct in (("sky", 1.0, True), ("bounce", 0.0, False)):
         bg.inputs[1].default_value = sky_on * m["skylevel"]; sun.hide_render = name == "sky"
         for q in lamps: q.hide_render = name != "sky"
@@ -453,22 +455,31 @@ def sky_panorama(source, target, work, turn):
 
 
 def build(source, out, work, samples=256, reuse=False):
-    bpy.ops.wm.read_factory_settings(use_empty=True); os.makedirs(work, exist_ok=True); os.makedirs(out, exist_ok=True); mats.clear(); mat_index.clear()
-    m = L.build(); info = L.manifest(m); M = Mesh(); font = bpy.data.fonts.load(f"{source}/font/Bebas.ttf")
+    bpy.ops.wm.read_factory_settings(use_empty=True); os.makedirs(work, exist_ok=True); os.makedirs(out, exist_ok=True)
+    m = L.build()
+    return build_layout(m, L.manifest(m), source, out, work, samples, reuse, far_field, save_scene=True)
+
+
+def build_layout(m, info, source, out, work, samples, reuse=False, horizon=None, save_scene=False):
+    """Compile a layout and its manifest using the common surface and lighting kit."""
+    mats.clear(); mat_index.clear()
+    M = Mesh(); font = bpy.data.fonts.load(f"{source}/font/Bebas.ttf")
     for p in m.prims: {"box": box, "mesh": poly, "cyl": cyl, "tube": tube}[p["kind"]](M, p)
     for t in m.texts: text(M, t, font)
     atlas, cache = Atlas(cells=18), {}
     for id in sorted({p["id"] for p in m.props}, key=lambda i: (-CELLS.get(i, 2), i)): load_prop(source, id, atlas, cache)
     for p in m.props: prop(M, p, cache[p["id"]])
-    far_field(M); print("TOTAL faces", len(M.f), "charts", len(M.charts), "materials", mats)
+    if horizon: horizon(M)
+    print("TOTAL faces", len(M.f), "charts", len(M.charts), "materials", mats)
     files = []
     for key, a, size in (("diff", atlas.diff, 2048), ("nor", atlas.nor, 1024), ("arm", atlas.arm, 768)):
         webp(a[::-1], f"{work}/atlas_{key}.webp", {"diff": 64, "nor": 52, "arm": 35}[key], [size, size], "-alpha_q", "80"); files.append(f"{work}/atlas_{key}.webp")
-    tex = prepare_textures(source, work)
+    tex = prepare_textures(source, work, mats)
     tex["print", "d"] = work + "/murals.webp"
     subprocess.run(["python3", "-I", L.__file__, "--atlas", tex["print", "d"], source + "/font/Bebas.ttf"], check=True)
     spots = pack(M.charts); made = [make_material(name, tex, files) for name in mats]; parts = []
     for name, S in split(M):
+        if not S.f: continue
         o = to_object(S, spots, name); parts.append(o); print("PART", name, len(S.f))
         for q in made: o.data.materials.append(q)
     # Panorama: sun column in the source image to the map sun azimuth.
@@ -487,17 +498,18 @@ def build(source, out, work, samples=256, reuse=False):
             a[:] = (b[:-4]+4*b[1:-3]+6*b[2:-2]+4*b[3:-1]+b[4:])/16
         total[y-1:y+h+1,x-1:x+w+1] = np.pad(chart,((1,1),(1,1),(0,0)),mode="edge")
     encode_light(total, out + "/light.webp", info["light"]["scale"], work)
-    bpy.ops.wm.save_as_mainfile(filepath=work + "/world.blend")
+    if save_scene: bpy.ops.wm.save_as_mainfile(filepath=work + "/world.blend")
     W = glb.Writer()
     for name in mats:
         d, n, arm = (tex.get((name, "d")), tex.get((name, "n")), None) if name in SURFACES or name == "print" else tuple(files) if name in ("props", "foliage") else (None, None, None)
         extra = dict(alphaMode="MASK", alphaCutoff=.45, doubleSided=True) if name == "foliage" else dict(alphaMode="BLEND") if name == "glass" else {}
         W.material(name, d, n, arm, SURFACES[name][3] if name in SURFACES else .05 if name == "glass" else .4 if name == "paint" else 1, 0, **extra)
     for name, S in split(M):
+        if not S.f: continue
         lm = np.zeros((len(S.lm), 2)); 
         for i, (c, u, v) in enumerate(S.lm): x, y, w, h = spots[c]; lm[i] = (x + min(1, max(0, u)) * w) / LM, 1 - (y + min(1, max(0, v)) * h) / LM
         uv = np.array(S.uv, np.float64); far = name == "far"
-        channels = {mat_index[k] for k in ("planks", "oak", "siding")}
+        channels = {mat_index[k] for k in ("planks", "oak", "siding") if k in mat_index}
         panel = np.array(S.panel)
         for i, f in enumerate(S.f):
             # Paint is untextured, so store the panel dimensions directly in UV0.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -287,9 +287,14 @@
     },
     "ironveil": {
       "id": "ironveil",
-      "updatedAt": "2026-12-21",
-      "latestSha": "d559925",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "d559925",
           "date": "2026-12-21",
@@ -314,19 +319,19 @@
           "sha": "9dd2d17",
           "date": "2026-12-20",
           "summary": "Add live 1v1 PvP spectating, burst-safe relay, and 3-browser WebSocket E2E"
-        },
-        {
-          "sha": "53e31bf",
-          "date": "2026-12-20",
-          "summary": "Add live 1v1 PvP lockstep, 2P local versus, and signature combat VFX to Ironveil Duel"
         }
       ]
     },
     "ironroad": {
       "id": "ironroad",
-      "updatedAt": "2026-12-22",
-      "latestSha": "900ced7",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "900ced7",
           "date": "2026-12-22",
@@ -336,9 +341,14 @@
     },
     "wreckforge": {
       "id": "wreckforge",
-      "updatedAt": "2026-12-22",
-      "latestSha": "07eee42",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "07eee42",
           "date": "2026-12-22",
@@ -348,13 +358,55 @@
     },
     "apexgt": {
       "id": "apexgt",
-      "updatedAt": "2026-12-22",
-      "latestSha": "10d47c2",
+      "updatedAt": "2026-12-23",
+      "latestSha": "dc160c3",
       "commits": [
+        {
+          "sha": "dc160c3",
+          "date": "2026-12-23",
+          "summary": "Stream flagship art, interpolate fixed-step gameplay and polish driving and duels"
+        },
         {
           "sha": "10d47c2",
           "date": "2026-12-22",
           "summary": "Add Apex GT, a wet twilight harbour GT racer"
+        }
+      ]
+    },
+    "blockzero": {
+      "id": "blockzero",
+      "updatedAt": "2026-12-23",
+      "latestSha": "1a17e4d",
+      "commits": [
+        {
+          "sha": "1a17e4d",
+          "date": "2026-12-23",
+          "summary": "Merge branch 'arcade/blockzero-core' into arcade/blockzero-playtest"
+        },
+        {
+          "sha": "1f338a6",
+          "date": "2026-12-23",
+          "summary": "Trace weapon icons from the models, rebuild the ability chips and drop the line under the wordmark"
+        },
+        {
+          "sha": "24b03b6",
+          "date": "2026-12-23",
+          "summary": "Add online prediction, rewind hooks and invites; dress mannequins as crash-test dummies and rework damage, blur and death views"
+        },
+        {
+          "sha": "9dec5d6",
+          "date": "2026-12-23",
+          "summary": "Pass the packet codec into the online link"
+        },
+        {
+          "sha": "03eca7c",
+          "date": "2026-12-23",
+          "summary": "Turn mannequins into crash-test dummies, draw blood at the rim, smooth the speed blur and frame deaths"
+        },
+        {
+          "sha": "fa014f5",
+          "date": "2026-12-23",
+          "summary": "Merge the operator polish round"
         }
       ]
     },

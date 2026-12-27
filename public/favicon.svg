@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#17181b"><rect width="64" height="64" rx="17" fill="#deff78"/><path d="M12 22a10 10 0 0 1 10-10h8v18H12zm22-10h8a10 10 0 0 1 10 10v8H34zM12 34h18v18h-8a10 10 0 0 1-10-10zM36 34l16 9-16 9z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>BotBento Arcade</title>
+  <rect width="64" height="64" rx="15" fill="#101c2c"/>
+  <g transform="translate(6 0) skewX(-9)" fill-rule="evenodd">
+    <path fill="#ffc24b" d="M10 8h32l11 10v8l-6 5H10zm13 9v6h17v-6z"/>
+    <path fill="#5ce8f2" d="M10 35h39l6 5v7l-11 9H10zm13 6v9l18-4.5z"/>
+  </g>
+</svg>

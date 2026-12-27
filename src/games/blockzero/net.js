@@ -1,0 +1,393 @@
+import * as wire from "../../../worker/fps-protocol.js";
+import { FpsRoom, maps, movePlayer, hitDistance, wallDistance, coverBox } from "../../../worker/fps-room.js";
+
+const DT=1000/wire.TICK_RATE, INTERPOLATION=80, HISTORY=16, PENDING=128;
+const noop=()=>{};
+const clock=()=>performance.now();
+const localRooms=new Map();
+const tokenPattern=/^[a-zA-Z0-9_-]{1,64}$/;
+export function privateRoomCode() { return crypto.randomUUID().replaceAll("-",""); }
+export function fpsInvite(room,watch=false) {
+  if (!tokenPattern.test(room)) throw new TypeError("Invalid room key");
+  return (watch?"#watch=":"#fps=")+room;
+}
+export function fpsDestination(hash="",room="quick",spectate=false) {
+  const fragment=new URLSearchParams(hash.slice(1));
+  const watch=fragment.get("watch"), play=fragment.get("fps");
+  const key=watch||play||room;
+  if (!tokenPattern.test(key)) throw new TypeError("Invalid room key");
+  return {room:key,spectate:!!watch||spectate};
+}
+function endpoint(url,path,websocket) {
+  const target=new URL(url);
+  target.pathname=path; target.search=target.hash="";
+  if (!["http:","https:","ws:","wss:"].includes(target.protocol)) throw new TypeError("Invalid FPS URL");
+  const secure=["https:","wss:"].includes(target.protocol);
+  target.protocol=websocket?(secure?"wss:":"ws:"):(secure?"https:":"http:");
+  return target.href;
+}
+
+// The local bridge goes through the same packet handlers as a live connection.
+// Multiple clients in one tab can share a room. Stop its clock on last close.
+function localSocket(path,options) {
+  let entry=localRooms.get(path);
+  if (!entry) {
+    const room=new FpsRoom(options);
+    entry={room,timer:setInterval(()=>room.tick(),DT)};
+    localRooms.set(path,entry);
+  }
+  const {room}=entry;
+  let closed=false;
+  function close(code=1000,reason="") {
+    if (closed) return;
+    closed=true;
+    room.disconnect(peer,1000,"",code===1000 && reason==="Leave match");
+    if (!room.clients.size) {
+      clearInterval(entry.timer);
+      localRooms.delete(path);
+    }
+    queueMicrotask(()=>socket.onclose?.({code,reason}));
+  }
+  const socket={close,send:data=>{ if (!closed) room.receive(peer,data); }};
+  const peer={close,send:data=>{
+    // send() consumes a reusable server view synchronously, just like WebSocket.
+    const copy=data instanceof ArrayBuffer?data.slice(0):data.slice().buffer;
+    queueMicrotask(()=>socket.onmessage?.({data:copy}));
+  }};
+  room.connect(peer);
+  queueMicrotask(()=>{ if (!closed) socket.onopen?.(); });
+  return socket;
+}
+
+// Each entity has its own history because distant entities arrive at 5 Hz.
+// The returned array and objects are borrowed until the next sample().
+export function createRemoteBuffer() {
+  const tracks=new Map(), result=[];
+  function push(snapshot,ms,self) {
+    for (const p of snapshot.combatants) {
+      if (p.id===self) continue;
+      let track=tracks.get(p.id);
+      if (!track) {
+        track={samples:Array.from({length:HISTORY},()=>({})),count:0,output:{}};
+        tracks.set(p.id,track);
+      }
+      const prev=track.samples[(track.count-1)&(HISTORY-1)];
+      if (track.count && (prev.deaths!==p.deaths || (prev.flags^p.flags)&3 ||
+          (prev.x-p.x)**2+(prev.z-p.z)**2>36)) track.count=0;
+      const slot=track.samples[track.count++&(HISTORY-1)];
+      Object.assign(slot,p); slot.ms=ms;
+    }
+  }
+  function sample(time) {
+    const at=time-INTERPOLATION;
+    let size=0;
+    for (const track of tracks.values()) {
+      const {samples,count,output}=track;
+      let b=samples[(count-1)&(HISTORY-1)], a=b;
+      for (let i=count-2;i>=Math.max(count-HISTORY,0);i--) {
+        a=samples[i&(HISTORY-1)];
+        if (a.ms<=at) break;
+        b=a;
+      }
+      const duration=b.ms-a.ms;
+      const t=duration>0?Math.max(0,Math.min(at-b.ms,80)+duration)/duration:1;
+      Object.assign(output,t<1?a:b);
+      output.x=a.x+(b.x-a.x)*t; output.y=a.y+(b.y-a.y)*t; output.z=a.z+(b.z-a.z)*t;
+      const turn=b.yaw-a.yaw;
+      output.yaw=a.yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*t;
+      output.pitch=a.pitch+(b.pitch-a.pitch)*t;
+      result[size++]=output;
+    }
+    result.length=size;
+    return result;
+  }
+  return {push,sample,clear:()=>tracks.clear(),remove:id=>tracks.delete(id)};
+}
+
+export function createPredictor(map) {
+  const pending=Array.from({length:PENDING},()=>({})), replay={};
+  let start=0,end=0,ack=0;
+  function predict(state,input,step=true) {
+    const item=pending[end++&(PENDING-1)];
+    item.seq=input.seq; item.moveX=input.moveX; item.moveZ=input.moveZ;
+    item.weaponSlot=input.weaponSlot; item.buttons=input.buttons; item.step=step;
+    if (end-start>PENDING) start++;
+    if (step && state) movePlayer(state,item,map);
+  }
+  function reconcile(local,ackSeq,server) {
+    if (ackSeq<ack) return local;
+    ack=ackSeq;
+    while (start<end && pending[start&(PENDING-1)].seq<=ackSeq) start++;
+    replay.x=server.x; replay.y=server.y; replay.z=server.z;
+    replay.vy=server.vy??local.vy??0; replay.grounded=server.grounded??(server.y===0 || local.grounded);
+    replay.stim=local.stim=!!(server.flags&wire.FLAGS.stim);
+    replay.crouch=!!(server.flags&4); replay.slide=server.flags&8?local.slide||1:0;
+    replay.previousButtons=local.previousButtons||0; replay.slideCooldown=local.slideCooldown||0;
+    for (let i=start;i<end;i++) {
+      const cmd=pending[i&(PENDING-1)];
+      if (cmd.step) movePlayer(replay,cmd,map);
+    }
+    const dx=replay.x-local.x, dy=replay.y-local.y, dz=replay.z-local.z;
+    const weight=dx*dx+dy*dy+dz*dz>2.25?1:.28;
+    local.x+=dx*weight; local.y+=dy*weight; local.z+=dz*weight;
+    if (weight===1) { local.vy=replay.vy; local.grounded=replay.grounded; }
+    return local;
+  }
+  return {predict,reconcile,reset(){start=end=ack=0;},get pending(){return end-start;}};
+}
+
+export function createFpsNetClient({
+  url,ticket,voiceMode,map="testsite",mode="tdm",room="quick",playerName="Operator",spectate=false,team=0,
+  operatorId=0,primary=0,secondary=4,attachments=0,secondaryAttachments=0,hash=globalThis.location?.hash||"",
+  onChat=noop,onVoiceState=noop,onVoiceSignal=noop,
+  onWelcome=noop,onSnapshot=noop,onEvent=noop,onStatus=noop,onPredictedHit=noop,
+  WebSocketImpl=globalThis.WebSocket,now=clock,targetPlayers,maxPlayers
+}={}) {
+  ({room,spectate}=fpsDestination(hash,room,spectate));
+  if (!Object.hasOwn(maps,map) || !Object.hasOwn({tdm:1,ffa:1,hardpoint:1,domination:1,br:1},mode))
+    throw new TypeError("Invalid map or mode");
+  const path="/v1/fps/"+map+"/"+mode+"/"+room;
+  if (!wire.validOperator(operatorId)) throw new TypeError("Invalid operator");
+  const collision={...maps[map],boxes:maps[map].boxes.slice()}, covers=[];
+  const remotes=createRemoteBuffer(), prediction=createPredictor(collision);
+  const input={seq:0,clientTick:0,moveX:0,moveZ:0,yaw:0,pitch:0,buttons:0,weaponSlot:primary};
+  const inputView=new DataView(new ArrayBuffer(wire.INPUT_BYTES)), shotView=new DataView(new ArrayBuffer(wire.SHOT_BYTES));
+  const status={state:"connecting",rttMs:null,received:0,dropped:0,dropRate:0,retries:0};
+  let socket,retryTimer,inputTimer,pingTimer,watchdog,lastPacket=0,stopped=false,ready=false;
+  let welcome=null,local=null,token="",lastTick=-1,lastTime=0,renderTick=0,lastDeath=-1;
+  const listeners=new Set();
+  let typing=false,abilityReadyTick=0;
+  function notify(name,data) {
+    for (const listener of listeners) listener[name]?.(data);
+  }
+  function state(name) {
+    status.state=name;
+    notify("onStatus",{...status}); onStatus({...status});
+  }
+  function sendComms(packet) {
+    if (!ready || socket.bufferedAmount>65536) return false;
+    try {
+      const bytes=wire.encodePacket(packet);
+      if (!wire.decodePacket(bytes)) return false;
+      socket.send(bytes); return true;
+    } catch { return false; }
+  }
+  function setTyping(value) {
+    typing=!!value;
+    if (typing) {
+      input.moveX=input.moveZ=input.buttons=0;
+      transmit(false);
+    }
+  }
+  function stopTimers() { clearInterval(inputTimer); clearInterval(pingTimer); clearInterval(watchdog); }
+  function armWatchdog() {
+    lastPacket=now();
+    watchdog=setInterval(()=>{ if (now()-lastPacket>=5500) socket.close(4010,"No packets"); },1000);
+  }
+  function transmit(step) {
+    if (!ready || spectate || socket.bufferedAmount>65536) return 0;
+    input.seq++;
+    if (step) input.clientTick++;
+    wire.writeInput(inputView,input);
+    prediction.predict(local,input,step);
+    socket.send(inputView.buffer);
+    return input.seq;
+  }
+  function updateInput(next,localState) {
+    if (typing) return;
+    const utility=typeof next.utility==="string"?wire.UTILITY[next.utility]:next.utility;
+    if (Number.isInteger(utility) && utility>=0 && utility<=2) input.utility=utility;
+    const edge=(next.buttons!=null && next.buttons!==input.buttons) ||
+      (next.weaponSlot!=null && next.weaponSlot!==input.weaponSlot);
+    for (const key of ["moveX","moveZ","yaw","pitch","buttons","weaponSlot"])
+      if (Number.isFinite(next[key])) input[key]=next[key];
+    if (localState) local=localState;
+    if (edge) transmit(false);
+  }
+  // Lane A commands use positive local forward and gun indices 0 / 1.
+  const worldInput={};
+  function updateCommand(cmd,localState) {
+    const sn=Math.sin(cmd.yaw), cs=Math.cos(cmd.yaw);
+    const x=cmd.moveX||0, z=cmd.moveZ||0, length=Math.max(1,Math.hypot(x,z));
+    worldInput.moveX=(cs*x-sn*z)/length;
+    worldInput.moveZ=(-sn*x-cs*z)/length;
+    worldInput.utility=cmd.utility;
+    worldInput.yaw=cmd.yaw; worldInput.pitch=cmd.pitch; worldInput.buttons=cmd.buttons;
+    worldInput.weaponSlot=cmd.slot===1?4:cmd.slot===0?primary:input.weaponSlot;
+    updateInput(worldInput,localState);
+  }
+  function shoot(ray) {
+    if (typing) return 0;
+    const seq=transmit(false);
+    if (!seq) return 0;
+    const shot={ox:ray.ox??ray.x,oy:ray.oy??ray.y,oz:ray.oz??ray.z,
+      dx:ray.dx,dy:ray.dy,dz:ray.dz,seq,weaponSlot:input.weaponSlot,renderTick:ray.renderTick??renderTick};
+    wire.writeShot(shotView,shot);
+    socket.send(shotView.buffer);
+    const {ox,oy,oz,dx,dy,dz}=shot;
+    let best=wallDistance(collision,ox,oy,oz,dx,dy,dz),target,head;
+    const hit={};
+    for (const p of remotes.sample(now())) {
+      if (!p.hp || (welcome.team && p.team===welcome.team)) continue;
+      const d=hitDistance(ox-p.x,oy-p.y,oz-p.z,dx,dy,dz,p.flags&4,hit);
+      if (d<best) { target=p; best=d; head=hit.head; }
+    }
+    if (target) onPredictedHit({seq,target:target.id,head});
+    return seq;
+  }
+  function ping() { socket.send(wire.encodePacket({type:wire.MSG_C2S_PING,timestamp:now()})); }
+  function receive(data) {
+    const msg=wire.decodePacket(data);
+    if (!msg) return;
+    lastPacket=now();
+    if (msg.type===wire.MSG_S2C_WELCOME) {
+      welcome=msg; token=msg.resumeToken; ready=true; lastTick=-1; renderTick=msg.serverTick;
+      status.retries=0; prediction.reset(); remotes.clear();
+      covers.length=0; collision.boxes.length=maps[map].boxes.length;
+      if (!spectate) inputTimer=setInterval(()=>transmit(true),DT);
+      pingTimer=setInterval(ping,2000);
+      state("connected"); ping(); notify("onWelcome",msg); onWelcome(msg);
+    } else if (msg.type===wire.MSG_S2C_CHAT) {
+      notify("onChat",msg); onChat(msg);
+    } else if (msg.type===wire.MSG_S2C_VOICE_STATE) {
+      notify("onVoiceState",msg); onVoiceState(msg);
+    } else if (msg.type===wire.MSG_S2C_VOICE_SIGNAL) {
+      notify("onVoiceSignal",msg); onVoiceSignal(msg);
+    } else if (msg.type===wire.MSG_S2C_PONG) {
+      status.rttMs=(Math.floor(now())-msg.timestamp)>>>0;
+      state(status.state);
+    } else if (msg.type===wire.MSG_S2C_SNAPSHOT && welcome && msg.serverTick>lastTick) {
+      const time=now();
+      status.received++;
+      if (lastTick>=0) status.dropped+=msg.serverTick-lastTick-1;
+      status.dropRate=status.dropped/(status.dropped+status.received);
+      // Keep the interpolation timeline on server cadence through burst arrivals.
+      const expected=lastTime+(msg.serverTick-lastTick)*DT;
+      lastTime=lastTick<0 || Math.abs(time-expected)>200?time:expected+(time-expected)*.1;
+      lastTick=msg.serverTick;
+      while (covers.length && covers[0].end<=lastTick) {
+        const {box}=covers.shift();
+        collision.boxes.splice(collision.boxes.indexOf(box),1);
+      }
+      renderTick=Math.max(0,Math.round(lastTick-INTERPOLATION/DT));
+      remotes.push(msg,lastTime,welcome.playerId);
+      const self=msg.combatants.find(p=>p.id===welcome.playerId);
+      if (self) operatorId=self.operatorId;
+      if (self && local) {
+        if (lastDeath!==self.deaths || !self.hp) {
+          prediction.reset(); local.x=self.x; local.y=self.y; local.z=self.z; local.vy=0;
+        } else prediction.reconcile(local,msg.ackSeq,self);
+        lastDeath=self.deaths;
+      }
+      if (self && !self.hp && mode==="br" && !spectate) { spectate=true; clearInterval(inputTimer); state("spectating"); }
+      onSnapshot(msg);
+    } else if (msg.type===wire.MSG_S2C_EVENT) {
+      if (msg.event===wire.EVENTS.ROSTER_UPDATE && welcome) {
+        for (const p of welcome.roster) if (!msg.roster.some(q=>q.id===p.id && q.name===p.name)) remotes.remove(p.id);
+        welcome.roster=msg.roster; notify("onRoster",msg.roster);
+      }
+      if (msg.event===wire.EVENTS.LOADOUT && msg.actor===welcome?.playerId) {
+        primary=input.weaponSlot=msg.target; attachments=msg.value;
+        secondary=msg.seq&255; secondaryAttachments=(msg.seq>>>8)&0xfff; operatorId=msg.operatorId;
+      }
+      if (msg.event===wire.EVENTS.ABILITY_EVENT) {
+        if (msg.actor===welcome?.playerId) abilityReadyTick=msg.seq+msg.cooldown*wire.TICK_RATE;
+        if (msg.operatorId===2) {
+          const box=coverBox(msg);
+          collision.boxes.push(box);
+          covers.push({box,end:msg.seq+wire.OPERATORS[2].duration*wire.TICK_RATE});
+        }
+      }
+      onEvent(msg);
+    }
+  }
+  function retry(code) {
+    ready=false; stopTimers();
+    if (stopped) return;
+    if ([4000,4002,4003,4004,4008].includes(code)) { state(code===4004?"ended":"rejected"); return; }
+    if (code===4001) { token=""; lastDeath=-1; abilityReadyTick=0; }
+    const delay=Math.min(4000,200*2**Math.min(status.retries++,5));
+    state("reconnecting"); retryTimer=setTimeout(connect,delay);
+  }
+  function connect() {
+    if (stopped) return;
+    try {
+      if (url) {
+        const address=endpoint(url,path,true);
+        socket=ticket?new WebSocketImpl(address,["bz1","ticket."+ticket]):new WebSocketImpl(address);
+      } else socket=localSocket(path,{map,mode,room,targetPlayers,maxPlayers,voiceMode});
+    } catch { retry(); return; }
+    const current=socket;
+    socket.binaryType="arraybuffer";
+    socket.onopen=()=>{
+      if (stopped || current!==socket) return;
+      socket.send(wire.encodePacket(token?{type:wire.MSG_C2S_RESUME,resumeToken:token}:
+        {type:wire.MSG_C2S_HELLO,name:playerName,team,operatorId,weaponSlot:primary,primary,secondary,attachments,secondaryAttachments,spectate}));
+    };
+    socket.onmessage=e=>{ if (current===socket && !stopped) receive(e.data); };
+    socket.onclose=e=>{ if (current===socket) retry(e.code); };
+    armWatchdog();
+  }
+  function close() {
+    if (stopped) return;
+    stopped=true; ready=false; stopTimers(); clearTimeout(retryTimer);
+    socket?.close(1000,"Leave match"); remotes.clear(); state("closed");
+  }
+  connect();
+  return {iceUrl:url?endpoint(url,"/v1/fps/ice",false):null,voiceMode,updateInput,updateCommand,shoot,close,reconcile:prediction.reconcile,setTyping,
+    useAbility() {
+      if (typing || !ready || spectate || socket.bufferedAmount>65536) return false;
+      socket.send(wire.encodePacket({type:wire.MSG_C2S_ABILITY})); return true;
+    },
+    get operatorId(){return operatorId;}, get abilityReadyTick(){return abilityReadyTick;},
+    collisionMap:collision,
+    subscribeComms(listener) {
+      listeners.add(listener);
+      if (ready) listener.onWelcome?.(welcome);
+      return ()=>listeners.delete(listener);
+    },
+    sendChat(text,channel=wire.CHAT.ALL) {
+      text=wire.cleanChat(text);
+      return !spectate && !!text && sendComms({type:wire.MSG_C2S_CHAT,channel,text});
+    },
+    setVoiceState({enabled,channel=wire.VOICE.TEAM,speaking=false}) {
+      return sendComms({type:wire.MSG_C2S_VOICE_STATE,enabled:+enabled,channel,speaking:+speaking});
+    },
+    sendVoiceSignal(targetId,kind,payload,version) {
+      return sendComms({type:wire.MSG_C2S_VOICE_SIGNAL,targetId,kind,payload,version});
+    },
+    muteVoice(targetId,muted) {
+      return sendComms({type:wire.MSG_C2S_VOICE_MUTE,targetId,muted:+muted});
+    },
+    sampleRemoteCombatants(time=now()) {
+      if (lastTick>=0) renderTick=Math.max(0,Math.min(lastTick,Math.round(lastTick+(time-lastTime-INTERPOLATION)/DT)));
+      return remotes.sample(time);
+    },
+    loadout(build) {
+      if (!ready || spectate || !wire.validOperator(build.operatorId??operatorId) ||
+          !wire.validBuild(build.primary,build.secondary,build.attachments,build.secondaryAttachments)) return false;
+      socket.send(wire.encodePacket({...build,operatorId:build.operatorId??operatorId,type:wire.MSG_C2S_LOADOUT})); return true;
+    },
+    get welcome(){return welcome;},get status(){return {...status};},get renderTick(){return renderTick;},
+    invite:(watch=false)=>fpsInvite(room,watch)};
+}
+
+export function createFpsProfileClient({url,accountToken,deviceKey,storage,fetchImpl=globalThis.fetch}) {
+  if (!accountToken && !deviceKey) {
+    try { storage??=globalThis.localStorage; deviceKey=storage?.getItem("blockzero.device.v1"); } catch {}
+    if (!/^[0-9a-f]{48}$/.test(deviceKey)) {
+      deviceKey=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,"0")).join("");
+      try { storage?.setItem("blockzero.device.v1",deviceKey); } catch {}
+    }
+  }
+  const target=endpoint(url,"/v1/fps/profile",false);
+  const authorization=accountToken?"Bearer "+accountToken:"Device "+deviceKey;
+  async function request(patch) {
+    const response=await fetchImpl(target,{method:patch?"PATCH":"GET",redirect:"error",
+      headers:{Authorization:authorization,"Content-Type":"application/json"},
+      body:patch?JSON.stringify(patch):undefined});
+    if (!response.ok) throw new Error("Profile sync failed ("+response.status+")");
+    return response.json();
+  }
+  return {load:()=>request(),save:patch=>request(patch)};
+}

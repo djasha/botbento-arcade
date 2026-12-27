@@ -1,7 +1,7 @@
 // Proving Run: a two-minute ranked firefight played with the Arcade's digital
 // controls. The operator walks the route and tracks targets; the player decides
 // when to push, strafe, fire and focus. Deterministic, so a replay proves a score.
-import { BTN, createMatch, eyeOf, random, wrap } from "./sim.js";
+import { BTN, TICK, createMatch, eyeOf, random, wrap } from "./sim.js";
 import { defaultLoadout } from "./weapons.js";
 import { mapWorld } from "./maps/registry.js";
 
@@ -43,7 +43,7 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
     const x = Math.sign(input.x || 0), y = Math.sign(input.y || 0), fire = Boolean(input.action), focus = Boolean(input.alt);
     cmd.buttons = 0; cmd.slot = -1; cmd.streak = -1; cmd.moveX = x; cmd.moveZ = y; cmd.yaw = me.yaw; cmd.pitch = me.pitch;
     if (!me.alive) { run.path = []; run.target = null; run.plan = 0; return; }
-    if (match.tick % 4 === 0) scan();
+    if (match.tick % 8 === 0) scan();
     if (run.target && !run.target.alive) run.target = null;
     const t = run.target, g = me.guns[me.gun]; let yaw = me.yaw, pitch = 0, rate = 5.2;
     if (t) {
@@ -59,7 +59,7 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
       if (focus && y > 0) cmd.buttons |= BTN.sprint;
       // Walk where the route goes even while the view is still turning.
       if (n && y > 0) { const turn = wrap(yaw - me.yaw); cmd.moveZ = Math.cos(turn); cmd.moveX = clamp(x * .5 - Math.sin(turn), -1, 1); }
-      if (y > 0 && match.tick % 30 === 0) { run.stuck = Math.hypot(me.x - run.x, me.z - run.z) < .5 ? run.stuck + 1 : 0; run.x = me.x; run.z = me.z; if (run.stuck > 1) { run.hop = .3; run.plan = 0; run.stuck = 0; } }
+      if (y > 0 && match.tick % 60 === 0) { run.stuck = Math.hypot(me.x - run.x, me.z - run.z) < .5 ? run.stuck + 1 : 0; run.x = me.x; run.z = me.z; if (run.stuck > 1) { run.hop = .3; run.plan = 0; run.stuck = 0; } }
       if (run.hop > 0) { run.hop -= dt; cmd.buttons |= BTN.jump; }
       if (!fire && g.mag < g.stats.mag * .5) cmd.buttons |= BTN.reload;
     }
@@ -83,7 +83,9 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
       else if (e.type === "streak") sound("boost");
     }
   }
-  function update(dt = 1 / 60, input = {}) {
+  /** The Arcade steps at 60 Hz, the match at 120 Hz. */
+  function update(dt = 1 / 60, input = {}) { for (let n = Math.round(dt / TICK); n > 0; n--) tick(TICK, input); }
+  function tick(dt, input) {
     if (run.ended) return;
     steer(dt, input); match.step(commands); if (run.comboLeft > 0 && (run.comboLeft -= dt) <= 0) run.combo = 0;
     const events = match.drain(); tally(events);
@@ -108,7 +110,7 @@ export function createSimulation({ seed = 721, difficulty = "standard", finish =
     const t = run.target, g = me.guns[me.gun]; let near = null, low = Infinity; for (const e of match.list) if (e.alive && match.enemies(me, e)) { const d = Math.hypot(e.x - me.x, e.z - me.z); if (d < low) { low = d; near = e; } }
     let off = 9; if (t) off = Math.hypot(wrap(Math.atan2(-(t.x - me.x), -(t.z - me.z)) - me.yaw - me.ky), Math.atan2(t.y + t.height * .7 - me.y - eyeOf(me.height), Math.hypot(t.x - me.x, t.z - me.z)) - me.pitch - me.kp);
     return {
-      tick: match.tick, score: run.points, finished: run.ended, alive: me.alive, hp: Math.round(me.hp), x: r2(me.x), y: r2(me.y), z: r2(me.z), yaw: r2(me.yaw), pitch: r2(me.pitch), mag: g.mag, reloading: me.reloading,
+      tick: match.tick >> 1, score: run.points, finished: run.ended, alive: me.alive, hp: Math.round(me.hp), x: r2(me.x), y: r2(me.y), z: r2(me.z), yaw: r2(me.yaw), pitch: r2(me.pitch), mag: g.mag, reloading: me.reloading,
       kills: me.kills, deaths: me.deaths, combo: run.combo, target: t ? { id: t.id, distance: r2(Math.hypot(t.x - me.x, t.z - me.z)), off: r2(off), hp: Math.round(t.hp), watching: t.brain?.target === me } : null, nearest: near ? r2(low) : null,
       team: [...match.score], others: match.list.slice(1).map(p => [r2(p.x), r2(p.y), r2(p.z), Math.round(p.hp), p.kills, p.deaths]),
     };

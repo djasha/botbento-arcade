@@ -21,14 +21,14 @@ export function motion(...fields) {
 // Observe sustained frame time, not individual hitches. A display locked to
 // 60 Hz shouldn't lose resolution merely because it cannot present at 120 Hz.
 export function resolutionController(low) {
-  let elapsed = 0, count = 0, fast = 0, scale = 1, stable = 0;
-  return dt => {
+  let elapsed = 0, count = 0, fast = 0, scale = 1, stable = 0, goal = 0;
+  const sample = dt => {
     if (!dt || dt >= .1) return;
     elapsed += dt;
     if (dt < .012) fast++;
     count++;
     if (elapsed < 1.25) return;
-    const avg = elapsed / count, budget = fast > count / 4 ? 1 / 120 : 1 / 60;
+    const avg = elapsed / count, budget = goal || (fast > count / 4 ? 1 / 120 : 1 / 60);
     elapsed = count = fast = 0;
     const before = scale;
     if (avg > budget * 1.18) {
@@ -40,4 +40,7 @@ export function resolutionController(low) {
     }
     if (scale !== before) return scale;
   };
+  /** Seconds per frame to hold, for a game that knows the display's rate. */
+  sample.aim = seconds => { goal = seconds; };
+  return sample;
 }

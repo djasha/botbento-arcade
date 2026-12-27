@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { collection, titles, levels } from "../src/catalog.js";
 import { body, table, playerId, matchCourse, objectName } from "./board.js";
+import { handleFps, FpsProfile } from "./fps-room.js";
+import { LiveRoom } from "./fps-live.js";
+export { LiveRoom as FpsRoom, FpsProfile };
+export { FpsDirectory } from "./fps-directory.js";
 import { Match } from "./match.js";
 import { serveSite, siteOrigin } from "./site.js";
 
@@ -21,11 +25,16 @@ function cors(res,origin) {
 }
 
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);
     const origin=request.headers.get("Origin");
     if(url.pathname==="/health" && request.method==="GET")return response({ok:true,version:1});
-    if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames);
+    if(!url.pathname.startsWith("/v1/"))return serveSite(request,siteGames,fetch,ctx,env.ASSETS);
+    if(url.pathname.startsWith("/v1/fps/")) {
+      // A page may always talk to the server it came from. A proxy may end TLS, so compare the host only.
+      try { return await handleFps(request,env,origin && URL.canParse(origin) && new URL(origin).host===url.host?new Set(trusted).add(origin):trusted); }
+      catch { return cors(error("Multiplayer unavailable",503),origin); }
+    }
     const course=matchCourse(url.pathname,games,levels);
     if(!course)return error("Unknown course",404);
     const room=course.room;
