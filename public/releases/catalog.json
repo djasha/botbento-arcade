@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16",
+  "updatedAt": "2026-12-17",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -8,8 +8,8 @@
       "id": "fursan",
       "title": "Fursan Al-Hasanat",
       "titleAr": "فُرسان الحسنات",
-      "version": "0.4.0-alpha",
-      "releasedAt": "2026-12-16",
+      "version": "0.5.0-alpha",
+      "releasedAt": "2026-12-17",
       "status": "In development",
       "genre": "Action adventure",
       "accent": "#c9973e",
@@ -44,42 +44,59 @@
       "gallery": [
         {
           "url": "releases/fursan-unity-rooftop.webp",
-          "caption": "The emerald knight above the gate with touch controls",
-          "bytes": 159496,
-          "sha256": "be8a1d27cde758623b49f226d883e208abf959c2b29885a323ea12315dce021e"
+          "caption": "The ivory knight above the citadel gate at sunset",
+          "bytes": 227144,
+          "sha256": "1f2a8743d613700aae081782c9db6a0f18bd9af670bb634fb1ddca9617efa46e"
         },
         {
           "url": "releases/fursan-unity-bazaar.webp",
-          "caption": "The canal and the water seller’s stall",
-          "bytes": 183838,
-          "sha256": "655edc914e4c5dd2eded8bb88b5ff1633b42321ab627422985b97bf0fc6bce83"
+          "caption": "The shaded water market with baked golden-hour lighting and banners",
+          "bytes": 172026,
+          "sha256": "d1e014ada470115f778d96e3b7cd08ea2d2aaa3af081022e3e4bffad6dc9126c"
         },
         {
           "url": "releases/fursan-unity-souk.webp",
-          "caption": "The crimson knight meets Suha in the water market",
-          "bytes": 99870,
-          "sha256": "3fb5f03612656ab60d61c097bb1cfd2b4be1dd15e0231b7ca9435e9107ae0d52"
+          "caption": "The crimson knight meeting shoppers beside the well pavilion",
+          "bytes": 83438,
+          "sha256": "9e6b9fffe94cc78c76a0c0c89d5e4f418a075943b0e0873e9565d5d30fb1524b"
         },
         {
           "url": "releases/fursan-unity-horse-gate.webp",
-          "caption": "Riding through the gate toward Rabab",
-          "bytes": 146820,
-          "sha256": "880feca3c8f82540ad933124c3ad9cde09fa083c4bdf4ebb8feee0850951591f"
+          "caption": "Mounted on the Arabian mare before the grand citadel gate",
+          "bytes": 66834,
+          "sha256": "9ce806f27d9c7befee5787312c18786dcb860eff9212945fba9142bd15e4b631"
         },
         {
           "url": "releases/fursan-unity-skyline.webp",
-          "caption": "The skyline at sunset",
-          "bytes": 201426,
-          "sha256": "5c1c5ba594ed7dcb21df3a0f5d0da8b45aa82be765b271c6c86a48d6c54256a7"
+          "caption": "The Al-Mawrid skyline, domes, and desert escarpments at dusk",
+          "bytes": 255046,
+          "sha256": "d4cd548a7e3ffdd7cc969f057245edd8e7f13fd5812e6f23b74c7f03f456f7fd"
         },
         {
           "url": "releases/fursan-unity-portrait.webp",
-          "caption": "The ivory knight on the citadel rampart",
-          "bytes": 139030,
-          "sha256": "0e54e8b9fb83bf96d1d613a3c860ea5ec033d46b6c698d0d5157351a8f632598"
+          "caption": "The knight of Responsibility on the rampart with embroidered cloak",
+          "bytes": 128008,
+          "sha256": "3437d492d0e8216df5df2507a4880ef98ea555f6f6142bc19a42cf2aded76367"
         }
       ],
       "changelog": [
+        {
+          "version": "0.5.0-alpha",
+          "date": "2026-12-17",
+          "sections": [
+            {
+              "title": "Golden-hour light, flowing cloaks and sm",
+              "items": [
+                "Baked indirect golden-hour lighting and light probes warm the shaded souk, well pavilion, gatehouse arches, and characters, paired with softened sunset sky exposure and bloom.",
+                "Added flowing, cloth-simulated cloaks with woven-gold hem trim for all three knights, custom character shading with rim light and subsurface warmth, and grounded boot and hoof contact shadows.",
+                "Expanded the Al-Mawrid skyline with denser 3D Levantine houses, neighborhood domes, minarets, higher desert escarpments, and flush-mounted gate banners and brass sconces.",
+                "Shoppers now wear varied Levantine fabric dyes and heights without tinting faces or headscarves, and gain an over-the-shoulder dialogue camera with path-specific greetings when speaking with Suha, Salim, and Rabab.",
+                "Trimmed WebGL texture budgets while keeping 2K hero albedo maps, cutting the compressed WebGL2 download by roughly 21% (to 65.7 MiB) alongside the baked lighting.",
+                "Six refreshed in-engine captures come from Unity 6 on Linux; live phone performance and touch acceptance remain in private testing."
+              ]
+            }
+          ]
+        },
         {
           "version": "0.4.0-alpha",
           "date": "2026-12-16",
@@ -150,7 +167,7 @@
         }
       ],
       "recentCommits": [],
-      "syncedAt": "2026-12-16T04:54:07Z"
+      "syncedAt": "2026-12-17T17:16:27Z"
     }
   ],
   "games": {
