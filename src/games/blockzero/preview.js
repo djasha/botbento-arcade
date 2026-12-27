@@ -192,7 +192,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
   scene.add(floor);
   const actors = [null], frame = { hidden: -1, view: 1, camera };
   const stance = (id, who, { x, z }) => ({ id, camo: who.camo, look: who.look, team: 1, x, y: -.92, z, yaw: 0, pitch: 0, vx: 0, vz: 0, speed: 0, height: 1.82, grounded: true, crouch: false, slide: 0, ads: 0, sprint: 0, gun: who.gun ?? "bx14", fit: who.build ?? { optic: "holo", muzzle: "standard" }, reload: 0, throwing: 0, melee: 0, mantle: 0, react: 0, shield: 0, alive: true, hp: 100 });
-  // Friends in the lobby. A crowd of their own: the player's 2K portrait belongs to one body only.
+  // Friends in the lobby. A crowd of their own: the player's detailed portrait belongs to one body only.
   let squadOps = null, squadKits = {}, friends = [], rifles = [], view = null, shot = null, goal = null, widen = 0, anchors = [], told = "";
   const asked = new Map(), spot = new THREE.Vector3(), end = new THREE.Vector3(), grip = new THREE.Matrix4();
   function standDown() {
@@ -218,7 +218,7 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     if (squadOps && squad.some(f => { const late = latePack(f.look)?.[0]; return late && pack?.[late] && !squadKits[late]; })) { squadOps.dispose(); squadOps = null; }
     if (!squadOps) {
       squadKits = { street: !!pack?.street, cyber: !!pack?.cyber };
-      squadOps = createOperators({ scene, pack, rig, camera, capacity: FORMATION.length, bodies: FORMATION.length });
+      squadOps = createOperators({ scene, pack, rig, camera, preview: true, capacity: FORMATION.length, bodies: FORMATION.length });
     }
     squadOps.group.visible = true;
     friends = squad.map((f, i) => {
@@ -334,9 +334,9 @@ export function createPreview({ theatre, pack, canvas, motion = true, portraits 
     muster(next);
     const id = next.hero ? ["hero", next.look, next.gun, next.camo, !!pack?.[next.gun],JSON.stringify(next.build)].join() : next.weapon ? [next.weapon, JSON.stringify(next.build), next.camo, Boolean(pack?.[next.weapon]), Boolean(pack?.skins)].join() : ["op", next.look, next.gun,next.camo,!!pack?.[next.gun],JSON.stringify(next.build)].join();
     if (id === key) return; key = id;
-    scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .8 : .92;
+    scene.environmentIntensity = next.weapon ? 1.5 : next.hero ? .74 : .84;
     // The hero stands in the evening street: sun over the shoulder, soft sky from the front.
-    const [powers, colors] = next.weapon ? [[5.2, 1.9, 6, 5], [0xfff0dc, 0x6fe4dc, 0xff9a4a]] : next.hero ? [[4.35, .87, 8.2, 3.6], [0xffc68b, 0x4cdfff, 0xff973e]] : [[4.2, 1.08, 6.7, 3.9], [0xffdcaf, 0x60d9ff, 0xffab58]];
+    const [powers, colors] = next.weapon ? [[5.2, 1.9, 6, 5], [0xfff0dc, 0x6fe4dc, 0xff9a4a]] : next.hero ? [[5.1, .74, 6.5, 3.8], [0xffe0be, 0x90caff, 0xffb578]] : [[4.8, .86, 5.8, 3.6], [0xffead6, 0x99d2ff, 0xffba82]];
     lights.forEach((light, i) => { light.intensity = powers[i]; }); [0, 2, 3].forEach((n, i) => lights[n].color.setHex(colors[i]));
     lights[3].position.set(-3, .4, next.weapon ? -2.4 : -5.2); backdrop.uniforms.softness.value = next.weapon ? 0 : .009; floor.visible = !next.weapon && !next.hero;
     if (next.weapon) {

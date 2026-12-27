@@ -3,6 +3,7 @@
 // IK against the held gun, and bone matrices go to the shader in one texture.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { fieldGear, materialTile } from "./field-gear.js";
 import { patchMaterial } from "./world.js";
 import { buildGun } from "./gunmodel.js";
 import { CAMOS } from "./awards.js";
@@ -162,7 +163,7 @@ function magazineParts(id, geometry, base) {
   });
 }
 
-export function createOperators({ scene, pack, rig, camera, collision, low = false, capacity = 32, bodies = 8 }) {
+export function createOperators({ scene, pack, rig, camera, collision, low = false, preview = false, capacity = 32, bodies = 8 }) {
   const moves = decodeMoves(pack?.moves), total = capacity + bodies, group = new THREE.Group(); group.name = "operators"; scene.add(group);
   const sources = [], batches = [];
   pack?.operator?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
@@ -171,7 +172,8 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const cyber = pack?.cyber?.getObjectByName("look8")?.material;
   pack?.cyber?.traverse(o => { if (o.isSkinnedMesh) sources.push(o); });
   if (!sources.length) sources.push({ geometry: blockOperator() }, ...LOOKS.slice(CYBER).map(look => ({ name: "look" + look.id, geometry: blockOperator(look) })));
-  const map = sources[0].material, studio = capacity === 1;
+  const map = sources[0].material, studio = capacity === 1, showroom = studio || preview;
+  const gearPars = map ? "varying float vFinish; varying vec3 vRest;" : "";
   const data = new Float32Array((N*3+2)*4*total), texture = new THREE.DataTexture(data, N*3+2, total, THREE.RGBAFormat, THREE.FloatType), uniforms = { uBones: { value: texture } };
   const material = map ? new THREE.MeshStandardMaterial({ map: map.map, normalMap: map.normalMap, roughness: .76 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
   const portrait = Object.fromEntries(["uPortrait","uRelief","uRough","uHead","uHeadRelief","uHeadRough"].map(k=>[k,{value:null}]));
@@ -179,20 +181,22 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   const expression = { value: new THREE.Vector2() };
   if (map) {
     material.alphaToCoverage = !low;
+    if (!low && typeof __SOLO_OPTICS__ === "undefined") uniforms.uFabric = { value: materialTile(material) };
   }
   // The fourth component of the per-instance tint selects the resident atlas.
   // The studio is short of texture units, so its one subject shares two slots.
-  // Stream two 2K charts only for the single active studio subject.
+  // Stream two detail charts only for the single active studio subject.
   const atlas = { uStreet: { value: street?.map ?? map?.map }, uStreetRelief: { value: street?.normalMap ?? map?.normalMap },
     uCyber: { value: cyber?.map ?? map?.map }, uCyberRelief: { value: cyber?.normalMap ?? map?.normalMap } };
   const sample = map ? /* glsl */`
+    bool kit=vFinish>.5;
     bool urban=vTint.a>4.5, synth=vTint.a>${CYBER - .5};
     vec2 tile=fract(vMapUv*vec2(2.,synth?3.:2.));
     vec4 texel=urban?${studio ? "" : "synth?texture2D(uCyber,vMapUv,-.32):"}texture2D(uStreet,vMapUv,-.32):texture2D(map,vMapUv,-.32);
     vec3 surface=(urban?${studio ? "" : "synth?texture2D(uCyberRelief,vMapUv,-.22):"}texture2D(uStreetRelief,vMapUv,-.22):texture2D(normalMap,vMapUv,-.22)).rgb;
     float coverage=smoothstep(.075,.26,texel.a);
-    if(texel.a<${low ? ".155" : ".078"})discard;
-    ${studio ? `if(uBlend>0. && (urban || tile.y<.5)){
+    if(!kit && texel.a<${low ? ".155" : ".078"})discard;
+    ${studio ? `if(!kit && uBlend>0. && (urban || tile.y<.5)){
       vec2 uv=vec2(fract(tile.x*2.),tile.y*(urban?1.:2.));
       bool head=tile.x<.5;
       vec3 hd=head?texture2D(uHead,uv,-.22).rgb:texture2D(uPortrait,uv,-.22).rgb;
@@ -211,10 +215,28 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
     float skin=(1.-smoothstep(.015,.049,abs(texel.a-.353)))*(1.-eye);
     float hair=(1.-smoothstep(.305,.347,texel.a))+smoothstep(.378,.405,texel.a)*(1.-smoothstep(.42,.465,texel.a));
     float m=synth?smoothstep(.72,.82,texel.a):clamp((texel.a-.51)*2.05,0.,1.);
-    diffuseColor.rgb*=texel.rgb*mix(vDetail.r,1.,.54*max(eye,skin));
+    if(kit){
+      texel=vec4(vDetail*vDetail,.5);
+      surface=vec3(.5,.5,vFinish<1.5?.82:vFinish<2.5?.55:.32);
+      coverage=1.;
+      optic=float(abs(vFinish-4.)<.5);
+      lamp=step(4.5,vFinish);
+      skin=hair=eye=display=m=0.;
+    }else{
+      float ao=clamp(vDetail.r,0.,1.);
+      texel.rgb*=mix(ao*(.25+.75*ao),1.,.54*max(eye,skin));
+      // Reserve saturated colours for the lenses and the identification lights.
+      float dye=dot(texel.rgb,vec3(.26,.63,.11));
+      texel.rgb=mix(texel.rgb,vec3(dye),(.10+.21*float(urban))*(1.-max(eye,skin)));
+      if(abs(vTint.a-12.)<.5){
+        texel.rgb*=mix(vec3(.59,.54,.44),vec3(.08),lamp);
+        lamp=0.;
+      }
+    }
+    diffuseColor.rgb*=texel.rgb;
   ` : "diffuseColor.rgb*=vColor.rgb;float m=clamp(vColor.a,0.,1.)*step(vColor.a,1.5);";
-  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low), team: sample + (studio ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
-  material.userData.pars = "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;uniform sampler2D uStreet,uStreetRelief" + (studio ? ";" : ",uCyber,uCyberRelief;") +
+  patchMaterial(material, rig, { key: "op" + Number(!!map) + Number(studio) + Number(low) + Number(showroom), team: sample + (showroom ? "diffuseColor.a=1.;" : "diffuseColor.a=1.;float shade=dot(diffuseColor.rgb,vec3(.333))*3.0;diffuseColor.rgb=mix(diffuseColor.rgb,vTint.rgb*shade,m*.98);") });
+  material.userData.pars = gearPars + (map && !low ? "uniform sampler2D uFabric;" : "") + "varying vec4 vTint;varying vec4 vGlow;varying vec3 vDetail;uniform sampler2D uStreet,uStreetRelief" + (studio ? ";" : ",uCyber,uCyberRelief;") +
     (studio && map ? "uniform sampler2D uPortrait,uRelief,uRough,uHead,uHeadRelief,uHeadRough;uniform float uBlend;" : "");
   material.userData.after = shader => {
     skinShader(shader, uniforms);
@@ -222,24 +244,30 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       Object.assign(shader.uniforms, atlas);
       if (studio) Object.assign(shader.uniforms, portrait);
       shader.uniforms.uExpression = expression;
-      shader.vertexShader = "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
+      shader.vertexShader = gearPars + "attribute vec3 _detail;varying vec3 vDetail;uniform vec2 uExpression;\n" + shader.vertexShader.replace(
         "transformed=(skin*vec4(transformed,1.)).xyz;", `$&
         vDetail=_detail;
-        float lid=(_detail.g-.50196)*2.;
-        transformed+=normalize(skin[1].xyz)*(-.011*lid*uExpression.x)
-          +normalize(skin[2].xyz)*(.002*abs(lid)*uExpression.x)
-          +normalize(skin[0].xyz)*(_detail.b*uExpression.y);`);
+        vFinish=max(0.,skinIndex.w-32.);
+        vRest=position;
+        if(vFinish<.5){
+          float lid=(_detail.g-.50196)*2.;
+          transformed+=normalize(skin[1].xyz)*(-.011*lid*uExpression.x)
+            +normalize(skin[2].xyz)*(.002*abs(lid)*uExpression.x)
+            +normalize(skin[0].xyz)*(_detail.b*uExpression.y);
+        }`);
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <roughnessmap_fragment>", `
           float roughnessFactor=mix(clamp(surface.b,.36,.91),.245,eye);
           roughnessFactor=mix(roughnessFactor,.145,optic);`)
         .replace("#include <metalnessmap_fragment>", `
-          float metalnessFactor=mix(step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.55,.76,optic);`)
+          float metalnessFactor=mix(step(.46,texel.a)*(1.-smoothstep(.38,.51,surface.b))*.55,.68,optic);
+          if(kit && abs(vFinish-3.)<.5)metalnessFactor=.67;`)
         .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a=coverage;");
     }
-    if (!studio) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+    if (!showroom) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
       float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
       #include <normal_fragment_maps>`).replace("#include <emissivemap_fragment>", `
+      ${low ? "" : "#include <emissivemap_fragment>"}
       float range=smoothstep(3.,24.,vViewPosition.z);
       float edge=pow(max(grazing,0.),mix(7.,3.,range));
       totalEmissiveRadiance+=diffuseColor.rgb*.24+vec3(.14,.18,.19)*edge+vGlow.rgb*abs(vGlow.a)*(m*(.32+2.31*range)+edge*(.16+range*.81+.82*step(.01,vGlow.a)));`);
@@ -247,10 +275,28 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       vec2 xy=(surface.rg*2.-1.)*mix(.86,.53,skin);
       vec3 V=normalize(vViewPosition);
       vec3 baseNormal=normal;
-      vec2 thread=vMapUv*vec2(1840.,2110.);
+      vec2 thread=kit?vRest.xy*440.:vMapUv*vec2(1840.,2110.);
       vec2 footprint=fwidth(thread);
       float detail=1.-smoothstep(.22,.79,max(footprint.x,footprint.y));
       float cloth=step(.42,texel.a)*smoothstep(.58,.77,surface.b);
+      // In bind space the surface detail stays attached as the joints move.
+      ${low ? "" : `if(vViewPosition.z<6.){
+        vec2 q=vRest.xy+vec2(.49,-.73)*vRest.z;
+        vec4 grain=texture2D(uFabric,q*8.);
+        vec4 wear=texture2D(uFabric,q*2.05);
+        float nearWeight=1.-smoothstep(2.,6.,vViewPosition.z);
+        float textile=(1.-max(max(eye,skin),hair))*(1.-max(lamp,optic))*nearWeight;
+        float scuff=wear.b*(1.-cloth)*textile;
+        // Abrasion along the outer bevels and the tips of pressed folds.
+        if(kit && vFinish<3.5){
+          float lip=max(0.,1.-abs(vMapUv.y-.5)*16.);
+          scuff+=lip*grain.b*.8*nearWeight;
+        }
+        xy+=(grain.rg-.5)*(.18+.19*cloth)*textile;
+        diffuseColor.rgb*=1.+((grain.a-.5)*.48+(wear.a-.5)*.49)*textile;
+        diffuseColor.rgb+=vec3(.103,.096,.083)*scuff;
+        roughnessFactor=clamp(roughnessFactor+((grain.a-.5)*.34+(wear.a-.5)*.26)*textile+.21*scuff,.12,.98);
+      }`}
       if(detail>.001){
         vec2 weave=sin(6.28318*vec2(thread.x+.28*thread.y,thread.y-.19*thread.x));
         xy+=.14*detail*cloth*weave;
@@ -270,9 +316,32 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
     `).replace("#include <emissivemap_fragment>", `
       #include <emissivemap_fragment>
-      totalEmissiveRadiance+=display*diffuseColor.rgb*(urban?(vTint.a>5.5?2.:6.):3.6);
+      totalEmissiveRadiance+=display*diffuseColor.rgb*(urban?1.35:2.1);
       float fresnel=1.-abs(dot(baseNormal,V));
-      totalEmissiveRadiance+=optic*diffuseColor.rgb*(.16+.75*fresnel);
+      totalEmissiveRadiance+=optic*diffuseColor.rgb*(.08+.52*fresnel);
+      ${low ? "" : `if(kit && optic>.5 && vViewPosition.z<6.){
+        // A curved lens reflecting the studio's strip lights, even on the
+        // almost-flat glass of the twin objectives.
+        vec2 lens=2.*vMapUv-1.;
+        bool roundLens=abs(vTint.a-1.)<.5 || abs(vTint.a-12.)<.5;
+        vec3 R=reflect(-V,normalize(baseNormal+vec3(lens*(roundLens?vec2(.37,.48):vec2(.14,.34)),0.)));
+        float h=R.y+.085*R.x;
+        float strip=1.-smoothstep(.0,.07,abs(h-.48));
+        float pane=smoothstep(.01,.052,abs(fract(R.x*2.6)-.5));
+        float top=smoothstep(.12,.76,h);
+        vec3 film=mix(vec3(.021,.044,.067),vec3(.79,.87,.96),top*top);
+        film+=strip*pane*vec3(.76,.81,.95)*smoothstep(.1,.75,-R.x);
+        film+=vec3(.13,.088,.047)*exp(-33.*abs(h+.10));
+        if(roundLens){
+          float radius=length(lens+.075*R.xy);
+          vec3 coat=vTint.a<2.?vec3(.17,.71,.65):vec3(.93,.49,.10);
+          film*=.36+.64*coat;
+          film+=coat*(.085*exp(-8.*abs(radius-.55))+.14*exp(-51.*abs(radius-.81)));
+          film+=vec3(.92,.98,1.)*(1.-smoothstep(.0,.16,length(R.xy-vec2(-.34,.31))));
+          film*=.22+.78*smoothstep(.11,.66,radius);
+        }
+        totalEmissiveRadiance+=film*(.62+fresnel)*(1.-smoothstep(2.,6.,vViewPosition.z));
+      }`}
       #if NUM_DIR_LIGHTS > 0
         vec3 L=directionalLights[0].direction;
         vec3 H=normalize(V+L);
@@ -289,7 +358,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
       #endif`);
     // Light stays lit at any range and in shadow, in the match as in the studio.
     shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_fragment>", `
-      totalEmissiveRadiance+=diffuseColor.rgb*${map ? "lamp*3.4" : "step(2.5,vColor.a)*2.2"};
+      totalEmissiveRadiance+=diffuseColor.rgb*${map ? "lamp*1.35" : "step(2.5,vColor.a)*2.2"};
       #include <lights_physical_fragment>`);
     if (!map) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "");
   };
@@ -298,7 +367,9 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   let bodyVertices=0, bodyIndices=0;
   for (const source of sources) {
     const match = /^look(\d+)(_far)?/.exec(source.name);
-    const geometry = source.geometry;
+    // Low matches never draw the near LOD. Keep their vertex buffers small.
+    const geometry = match && map && source.skeleton && (!low || match[2]) && typeof __SOLO_OPTICS__ === "undefined"
+      ? fieldGear(source,Number(match[1]),!!match[2],BIND) : source.geometry;
     const order = source.skeleton?.bones.map(b => B[b.name]) ?? BONES.map((_, i) => i);
     const inverse = source.skeleton?.boneInverses ?? BIND.map(([x,y,z]) => new THREE.Matrix4().makeTranslation(-x,-y,-z));
     batches[match ? Number(match[1])*2+Number(!!match[2]) : 0] = { geometry, order, inverse };
@@ -311,6 +382,7 @@ export function createOperators({ scene, pack, rig, camera, collision, low = fal
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: map?.map ?? null, alphaTest: map ? .2 : 0 });
   mesh.customDepthMaterial.onBeforeCompile = shader => {
     skinShader(shader,uniforms);
+    if (map) shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "if(skinIndex.w>32.)vTint.a=99.;\n#include <project_vertex>");
     // Only the field operators have cut-out cards. The other atlases are solid.
     if (map) shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vTint;")
       .replace("#include <alphatest_fragment>", "if(vTint.a>4.5)diffuseColor.a=1.;\n#include <alphatest_fragment>");
