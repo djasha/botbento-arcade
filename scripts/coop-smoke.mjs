@@ -1,5 +1,6 @@
 // Optional post-build smoke test. Serve the built pages in memory and bridge
-// Chromium's WebSocket routes to the Worker Match. Set VK_DRIVER_FILES to test hardware Vulkan.
+// Chromium's WebSocket routes to the Worker Match. CHROME_CHANNEL=chrome uses
+// the installed browser's GPU. VK_DRIVER_FILES selects hardware Vulkan.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -18,9 +19,10 @@ catch {
 const origin = "https://arcade.botbento.com";
 const errors = [], rooms = new Map();
 const vulkan = !!process.env.VK_DRIVER_FILES;
-const browser = await chromium.launch(vulkan ? {
-  channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan"],
-} : { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const channel = vulkan ? "chrome" : process.env.CHROME_CHANNEL;
+const args = channel ? ["--enable-gpu", "--ignore-gpu-blocklist"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+if (vulkan) args.push("--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan");
+const browser = await chromium.launch({ channel, args });
 const context = await browser.newContext({
   viewport: { width: 800, height: 540 }, reducedMotion: "reduce", serviceWorkers: "block",
 });
@@ -89,10 +91,8 @@ async function checkGL(page) {
   });
   assert.equal(error, 0);
   assert.equal(lost, false);
-  if (vulkan) {
-    assert.match(device, /Vulkan/i);
-    assert.doesNotMatch(device, /SwiftShader|llvmpipe/i);
-  }
+  if (vulkan) assert.match(device, /Vulkan/i);
+  if (channel) assert.doesNotMatch(device, /SwiftShader|llvmpipe/i);
   return device;
 }
 async function open(id, hash = "") {

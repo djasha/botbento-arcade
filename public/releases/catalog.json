@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2027-01-01",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -466,38 +466,38 @@
     },
     "blockzero": {
       "id": "blockzero",
-      "updatedAt": "2026-12-26",
-      "latestSha": "71b777e",
+      "updatedAt": "2027-01-01",
+      "latestSha": "0a0178b",
       "commits": [
         {
-          "sha": "71b777e",
+          "sha": "0a0178b",
+          "date": "2027-01-01",
+          "summary": "Wave 33B: hot-core blasts, material-aware strikes, incandescent flares and weightier combat audio"
+        },
+        {
+          "sha": "9c0057a",
+          "date": "2027-01-01",
+          "summary": "Wave 33C: add Block Zero career analytics, class mastery and next unlocks"
+        },
+        {
+          "sha": "7de1a57",
+          "date": "2027-01-01",
+          "summary": "Wave 33A: deepen the skyline haze, backlight the Sunny's sails and sharpen city rain"
+        },
+        {
+          "sha": "a8010c1",
           "date": "2026-12-26",
-          "summary": "Keep the Bento handle visible alongside Block Zero sync status at every width"
+          "summary": "Add one-tap callouts to Block Zero's chat and finish the controller flow"
         },
         {
-          "sha": "bec1ac3",
-          "date": "2026-12-25",
-          "summary": "Sync the Block Zero break countdown and keep awards off the results"
+          "sha": "e05fd2f",
+          "date": "2026-12-26",
+          "summary": "Forge Block Zero's first-person guns, sights and thermal katana"
         },
         {
-          "sha": "2891d5b",
-          "date": "2026-12-25",
-          "summary": "Wave 31A: audit RTX 5050 frame times and settle cached shadow draws"
-        },
-        {
-          "sha": "a77a588",
-          "date": "2026-12-25",
-          "summary": "Add Block Zero rim light, crevice shade, hot lamps and surface detail"
-        },
-        {
-          "sha": "8e4047b",
-          "date": "2026-12-25",
-          "summary": "Block Zero wave 30A: animate shoreline light, reflections and atmospheric scattering"
-        },
-        {
-          "sha": "247bff8",
-          "date": "2026-12-25",
-          "summary": "Weave and backlight every Block Zero flag, and finish the dressed fixtures"
+          "sha": "7f33737",
+          "date": "2026-12-26",
+          "summary": "Optimize Block Zero simulation, fleet and operator CPU tails for Wave 32C"
         }
       ]
     },
@@ -695,6 +695,23 @@
           "sha": "64ea8d7",
           "date": "2026-12-25",
           "summary": "Add Nitro Wash, a flooded-canyon desert race for six war-cars"
+        }
+      ]
+    },
+    "crumbcircuit": {
+      "id": "crumbcircuit",
+      "updatedAt": "2027-01-01",
+      "latestSha": "e3acfb6",
+      "commits": [
+        {
+          "sha": "e3acfb6",
+          "date": "2027-01-01",
+          "summary": "Race pocket cars together in Crumb Circuit"
+        },
+        {
+          "sha": "cbe6b21",
+          "date": "2027-01-01",
+          "summary": "Add Crumb Circuit die-cast racers and giant tuxedo kitten"
         }
       ]
     },
