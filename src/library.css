@@ -101,15 +101,23 @@ html{scrollbar-gutter:stable}
 .lib-modal::backdrop{background:#05060899;backdrop-filter:blur(10px)}
 .insp{display:flex;flex-direction:column;height:100%}
 .insp-head{display:flex;align-items:start;justify-content:space-between;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line);border-top:3px solid var(--acid)}
-.insp-head>div{min-width:0}
+.insp-head>div:first-child{flex:1;min-width:0}
 .insp-head h2{margin-top:2px;font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.25;overflow-wrap:anywhere}
-.insp-head .lib-btn{flex:none;width:42px;min-height:42px;font-size:16px}
+.insp-head .lib-btn{flex:none;min-width:42px;min-height:42px;font-size:16px}
+.insp-nav{display:flex;flex:none;align-items:center;gap:4px}
+.insp-nav .lib-btn{padding:0 14px;font-size:13px}
+.insp-nav span{min-width:76px;text-align:center;font-size:13px;font-weight:750;color:var(--soft);font-variant-numeric:tabular-nums}
+.lib-btn:disabled{opacity:.35;cursor:default;pointer-events:none}
 .insp-main{display:grid;grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:minmax(0,1fr);flex:1;min-height:0}
 .insp-stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 38%,#2b323d,#12151b 55%,#08090c)}
 .insp-poster,.insp-view{position:absolute;inset:0}
 .insp-poster{display:grid;place-items:center}
 .insp-poster img{width:100%;height:100%;object-fit:contain}
 .insp-stage[data-state=ready] .insp-poster{visibility:hidden}
+/* The backdrop follows the lighting, once the model is up. */
+.insp-stage[data-state=ready][data-backdrop=daylight]{background:radial-gradient(ellipse at 50% 30%,#e8f0f8,#b4c4d5 52%,#76818d)}
+.insp-stage[data-state=ready][data-backdrop=cyber]{background:radial-gradient(ellipse at 8% 55%,#00d9ff26,transparent 46%),radial-gradient(ellipse at 94% 42%,#ff9d1424,transparent 46%),radial-gradient(ellipse at 50% 45%,#121a2b,#070a12 58%,#030408)}
+.insp-scale{position:absolute;left:12px;top:12px;padding:4px 8px;background:#0a0c0fd9;border:1px solid var(--line);border-radius:var(--edge);font-size:11px;font-weight:750;color:var(--soft);pointer-events:none}
 .insp-view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .insp-view canvas:active{cursor:grabbing}
 .insp-msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:grid;justify-items:center;gap:6px;width:max-content;max-width:calc(100% - 24px);padding:12px 16px;text-align:center;background:#0a0c0fe8;border:1px solid var(--line-strong);border-radius:var(--edge);font-size:13px}
@@ -118,6 +126,9 @@ html{scrollbar-gutter:stable}
 .insp-msg .lib-btn{flex:0 0 auto}
 .insp-tools{position:absolute;left:12px;right:12px;bottom:12px;display:flex;justify-content:center;flex-wrap:wrap;gap:4px;pointer-events:none}
 .insp-tools>*{pointer-events:auto;flex:0 0 auto;min-height:38px;background:#0a0c0fd9}
+.insp-light{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:99px}
+.insp-light button{min-height:32px;padding:0 12px;background:transparent;border:0;border-radius:99px;font-size:12px;font-weight:750;color:var(--soft);white-space:nowrap}
+.insp-light button[aria-pressed=true]{background:var(--acid);color:var(--ink)}
 .insp-side{display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0;padding:16px;overflow-y:auto;overscroll-behavior:contain;border-left:1px solid var(--line)}
 .insp-side>*{flex:none}
 .insp-facts{margin:0;font-size:13px}
@@ -177,20 +188,36 @@ html{scrollbar-gutter:stable}
   .lib-quick-chip{flex:none;min-height:40px}
   .lib-clear{margin:0;min-height:36px}
 }
+/* A narrow stage gives the lighting choice its own row. */
+@media(max-width:1100px){
+  .insp-light{flex:1 0 100%}
+  .insp-light button{flex:1 1 auto}
+}
 /* Phones: the inspector fills the screen, the model on top and the facts scrolling under it. */
 @media(max-width:860px){
   .lib-modal{width:100vw;height:100dvh;margin:0;border:0}
   .insp-head{padding-top:calc(10px + env(safe-area-inset-top))}
   .insp-head h2{font-size:17px}
   .insp-main{display:block;overflow-y:auto;overscroll-behavior:contain}
-  .insp-stage{height:52dvh;min-height:260px}
+  .insp-stage{height:58dvh;min-height:330px}
   /* The view buttons get their own strip, clear of the model. */
-  .insp-view,.insp-poster{bottom:54px}
-  .insp-tools{left:8px;right:8px;bottom:8px;flex-wrap:nowrap}
-  .insp-tools>.lib-toggle,.insp-tools>.lib-btn{flex:1 1 0;min-width:0;min-height:40px;padding:0 4px;justify-content:center}
+  .insp-view,.insp-poster{bottom:102px}
+  .insp-tools{left:8px;right:8px;bottom:8px}
+  .insp-light button{min-height:38px}
+  .insp-tools>.lib-toggle,.insp-tools>.lib-btn{flex:1 1 auto;min-width:0;min-height:40px;padding:0 4px;justify-content:center}
   .insp-tools>.lib-toggle:before{display:none}
   .insp-side{overflow:visible;border:0;border-top:1px solid var(--line);padding:14px 14px calc(20px + env(safe-area-inset-bottom))}
   .insp-facts>div{grid-template-columns:116px minmax(0,1fr)}
+}
+/* A phone on its side: the stage and its buttons stay on one screen. */
+@media(max-width:860px) and (max-height:500px){
+  .insp-stage{height:calc(100dvh - 84px);min-height:240px}
+}
+/* Narrow screens: the step buttons take their own row under the title. */
+@media(max-width:620px){
+  .insp-head{flex-wrap:wrap;row-gap:8px}
+  .insp-nav{order:1;flex:1 0 100%}
+  .insp-nav .lib-btn{flex:1 1 0;min-height:40px}
 }
 @media(prefers-reduced-motion:reduce){
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}

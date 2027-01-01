@@ -89,16 +89,28 @@
         <h2 id="insp-title"></h2>
         <p class="lib-by" id="insp-by"></p>
       </div>
+      <div class="insp-nav" role="group" aria-label="Step through the results">
+        <button type="button" class="lib-btn" id="insp-prev" aria-label="Previous asset" aria-keyshortcuts="ArrowLeft" title="Previous (←)">← Prev</button>
+        <span id="insp-place" role="status" aria-live="polite"></span>
+        <button type="button" class="lib-btn" id="insp-next" aria-label="Next asset" aria-keyshortcuts="ArrowRight" title="Next (→)">Next →</button>
+      </div>
       <button type="button" class="lib-btn" id="insp-close" aria-label="Close the asset inspector">✕</button>
     </div>
     <div class="insp-main" id="insp-scroll">
       <div class="insp-stage" id="insp-stage">
         <div class="insp-poster" id="insp-poster"></div>
         <div class="insp-view" id="insp-view"></div>
+        <div class="insp-scale" id="insp-scale" hidden></div>
         <div class="insp-msg" id="insp-msg" role="status" aria-live="polite"></div>
         <div class="insp-tools" id="insp-tools" role="group" aria-label="3D view controls" hidden>
+          <div class="insp-light" role="group" aria-label="Lighting">
+            <button type="button" data-light="studio" aria-pressed="true">Studio</button>
+            <button type="button" data-light="daylight" aria-pressed="false">Daylight</button>
+            <button type="button" data-light="cyber" aria-pressed="false">Cyber Rim</button>
+          </div>
           <button type="button" class="lib-toggle" id="insp-spin" aria-pressed="false">Auto-rotate</button>
           <button type="button" class="lib-toggle" id="insp-wire" aria-pressed="false">Wireframe</button>
+          <button type="button" class="lib-toggle" id="insp-grid" aria-pressed="false">Grid</button>
           <button type="button" class="lib-btn" id="insp-reset">Reset view</button>
         </div>
       </div>

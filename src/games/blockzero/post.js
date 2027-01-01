@@ -164,6 +164,9 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
     if (resolveAA(settings,high) === "smaa") {
       if (smaa) return;
       smaa = new SMAAPass();
+      // The weights pass only samples .rg. Keep both half floats and the
+      // original filtering at full resolution where RG16F is renderable.
+      if (renderer.extensions?.has("EXT_color_buffer_float")) smaa._edgesRT.texture.format = THREE.RGFormat;
       smaa.clear = true;
       resolved = new THREE.WebGLRenderTarget(target.width,target.height,half);
       smaa.setSize(target.width,target.height);
@@ -174,10 +177,12 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
   // The first thrown grenade introduces an instanced depth program. Its
   // colour material is already in the theatre warm-up. Queue its shadow key
   // against the same lights, without fog as in Three's PCF pass.
-  let projectileDepth;
+  let projectileDepth, projectiles;
   function prepareDepth() {
-    const projectile = flash?.parent?.children.find(o => o.castShadow && o.isInstancedMesh);
-    if (!projectile || !renderer.shadowMap.enabled) return;
+    if (!flash?.parent || !renderer.shadowMap?.enabled) return;
+    projectiles = flash.parent.children.filter(o => o.castShadow && o.isInstancedMesh && !o.customDepthMaterial);
+    const projectile = projectiles[0];
+    if (!projectile) return;
     const material = projectile.material, visible = flash.visible, fog = scenes.world.fog;
     projectileDepth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
     try {
@@ -185,11 +190,22 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
       flash.visible = true;
       scenes.world.fog = null;
       renderer.compile(projectile, camera, scenes.world);
+      // Keep the four airborne meshes on their warmed instanced program.
+      // Otherwise Three switches its shared depth material to instancing and
+      // can link a new static shadow variant on the next cascade.
+      for (const mesh of projectiles) mesh.customDepthMaterial = projectileDepth;
     } finally {
       projectile.material = material;
       flash.visible = visible;
       scenes.world.fog = fog;
     }
+  }
+  function releaseDepth() {
+    if (!projectileDepth) return;
+    for (const mesh of projectiles) {
+      if (mesh.customDepthMaterial === projectileDepth) mesh.customDepthMaterial = undefined;
+    }
+    projectileDepth.dispose();
   }
   // The theatre queues world and hand programs during loading. Queue the
   // fullscreen passes first so its parallel compile also covers their links.
@@ -333,5 +349,5 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
       const cap = dprCaps[settings.graphics] ?? dprCaps.auto;
       return scale * share * Math.min(window.devicePixelRatio || 1,cap);
     },
-    dispose() { setWarming(false); projectileDepth?.dispose(); releasePreview(); smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
+    dispose() { setWarming(false); releaseDepth(); releasePreview(); smaa?.dispose(); resolved?.dispose(); ao?.dispose(); target.dispose(); hold(0); down.dispose(); up.dispose(); soften.dispose(); grade.dispose(); tri.geometry.dispose(); renderer.autoClear = before.auto; renderer.toneMapping = before.tone; renderer.info.autoReset = before.info; } });
 }

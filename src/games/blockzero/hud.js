@@ -60,8 +60,21 @@ export function createKillChain() {
   };
 }
 const pingKinds = {
-  move: ["MOVE HERE","#5effb9","◇"], vehicle: ["VEHICLE","#53eaff","◆"], danger: ["ENEMY SPOTTED","#ff385a","!"]
+  move: ["MOVE","#5effb9"], vehicle: ["VEHICLE","#53eaff"], danger: ["ENEMY","#ff385a"]
 };
+// One badge per call, told apart by shape as well as by colour. The dark rim keeps them legible on snow.
+const pingBadge=(kind,shape,inner)=>`<svg data-kind="${kind}" viewBox="0 0 34 34" aria-hidden="true"><path class="hem" d="${shape}"/><path class="face" d="${shape}"/>${inner}</svg>`;
+const pingArt='<span><b></b><em></em></span><i>'+
+  pingBadge("move","M17 3 31 17 17 31 3 17Z",'<path fill="currentColor" d="M17 10 24 17 17 24 10 17Z"/>')+
+  pingBadge("vehicle","M4 5H30V19L17 31 4 19Z",'<path fill="currentColor" fill-rule="evenodd" d="M11 8H23L25.5 13V19H22.5V17H11.5V19H8.5V13ZM12.3 10 11 13H23L21.7 10Z"/><path fill="none" stroke="currentColor" stroke-width="2.2" d="m12 21.5 5 4.5 5-4.5"/>')+
+  pingBadge("danger","M17 2 32 17 17 32 2 17Z",'<path fill="#fff" d="M15.2 9h3.6l-.7 10h-2.2ZM15.4 21h3.2v3.300h-3.200Z"/>')+
+  '<u></u></i>';
+// A ping within AIMED px of the crosshair thins out to FAINT, so no call ever covers a target.
+// A marker stands PIN_HIGH above its spot. A chip at the edge reaches CHIP_* around its badge.
+const AIMED=70, CLEAR=100, FAINT=.28, PIN_WIDE=64, PIN_HIGH=92, CHIP_WIDE=30, CHIP_UP=27, CHIP_DOWN=44, CHIP_STEP=62;
+// Bearings the free space around the crosshair is measured in, and how close a chip may come to it.
+// Only the smallest phones, with thumb buttons all round the middle, ever need the last two.
+const BEARINGS=128, NEAREST=[84,66,50];
 const time = s => Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
 // Writes reach the page only when the value changed.
 const text = (n,v) => { if(n._text!==v) { n._text=v; n.textContent=v; } };
@@ -287,7 +300,7 @@ export function nextBar() {
 }
 export function createHud(root,{label,touch,on={}}) {
   const el=mount(root,"hud");
-  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="rim"></div>
+  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="gas-edge" hidden></div><div class="rim"></div>
     <div class="live">
       <div class="flinch" hidden></div>
       <div class="tactical">
@@ -359,6 +372,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="xp"></div><div class="coach"><kbd></kbd><span></span></div>
     </div>
     <div class="medals"><div class="medal" role="status" hidden><i></i><div><b></b><small></small></div><em></em></div></div>
+    <div class="storm" role="status" hidden>${feedArt.gas}<p><b>STORM DAMAGE</b><span> · </span><em>MOVE TO SAFE ZONE</em></p></div>
     <div class="line-banner" role="status" hidden><i aria-hidden="true"></i><b></b><em aria-hidden="true"></em><span></span></div>
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
     <div class="readouts">
@@ -478,20 +492,122 @@ export function createHud(root,{label,touch,on={}}) {
     visible(lineBanner,!showing && (wasLost || lineBanner._life>0));
   }
   function forgetLine() { wasLost=false; lineBanner._life=0; visible(lineBanner,false); }
-  function waypoints(pings) {
+  // Everything solid on the screen, as [left, top, right, bottom], and how far a chip may go from the
+  // crosshair before it meets any of it. Measured four times a second while a ping is up, never per frame.
+  // A radio line lasts a few seconds: a marker under it becomes a chip, but it takes no space from the chips.
+  const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.coach,.supply-toast,.bz-buy";
+  const solids=new Float32Array(64*4), clearance=new Float32Array(BEARINGS);
+  let solid=0, panelled=0, survey=0, nearest=NEAREST[0];
+  function measure() {
+    const home=el.getBoundingClientRect();
+    solid=panelled=0;
+    for (const list of [el.querySelectorAll(SOLID),root.querySelectorAll(".bz-touch button,.hudtop button,.hudtop a"),[ticker]]) for (const n of list) {
+      const b=n.getBoundingClientRect(), i=solid*4;
+      if (!b.width || !b.height || i>=solids.length) continue;
+      solids[i]=b.left-home.left; solids[i+1]=b.top-home.top; solids[i+2]=b.right-home.left; solids[i+3]=b.bottom-home.top;
+      solid++; if (n!==ticker) panelled=solid;
+    }
+    for (let k=0, open=0;k<NEAREST.length && open<BEARINGS/3;k++) {
+      nearest=NEAREST[k]; open=0;
+      for (let a=0;a<BEARINGS;a++) {
+        const turn=a/BEARINGS*Math.PI*2, x=Math.cos(turn), y=Math.sin(turn);
+        // Out to the margin of the screen, then back to the first thing in the way.
+        let far=Math.min((cx-CHIP_WIDE-8)/Math.max(1e-4,Math.abs(x)),(cy-(y<0?CHIP_UP:CHIP_DOWN)-8)/Math.max(1e-4,Math.abs(y)));
+        for (let i=0;i<panelled*4;i+=4) {
+          const l=solids[i]-cx-CHIP_WIDE-6, t=solids[i+1]-cy-CHIP_DOWN-6, r=solids[i+2]-cx+CHIP_WIDE+6, b=solids[i+3]-cy+CHIP_UP+6;
+          const x0=x?l/x:l<0&&r>0?-Infinity:Infinity, x1=x?r/x:Infinity, y0=y?t/y:t<0&&b>0?-Infinity:Infinity, y1=y?b/y:Infinity;
+          const enter=Math.max(Math.min(x0,x1),Math.min(y0,y1)), leave=Math.min(Math.max(x0,x1),Math.max(y0,y1));
+          // What ends before the nearest place a chip may stand is not in its way.
+          if (enter<leave && leave>nearest && enter<far) far=enter;
+        }
+        clearance[a]=far<nearest?0:far; if (clearance[a]) open++;
+      }
+    }
+    // Ease the steps, so a chip glides around a panel while the view turns instead of jumping past it.
+    for (let a=0;a<BEARINGS*2;a++) ease(a%BEARINGS,(a+BEARINGS-1)%BEARINGS);
+    for (let a=BEARINGS*2;a--;) ease(a%BEARINGS,(a+1)%BEARINGS);
+  }
+  function ease(k,q) { if (clearance[q] && clearance[k]>clearance[q]+18) clearance[k]=clearance[q]+18; }
+  /** The room in the two measured bearings around a direction, or 0 where a panel is too close to the crosshair. */
+  function roomAt(turn) {
+    const at=((turn/(Math.PI*2))%1+1)%1*BEARINGS, k=Math.floor(at)%BEARINGS;
+    return Math.min(clearance[k],clearance[(k+1)%BEARINGS]);
+  }
+  /** Would the full marker at this spot lie on a panel? A little slack stops it flickering along an edge. */
+  function covers(x,y,slack) {
+    for (let i=0;i<solid*4;i+=4)
+      if (x+PIN_WIDE+slack>solids[i] && x-PIN_WIDE-slack<solids[i+2] && y+slack>solids[i+1] && y-PIN_HIGH-slack<solids[i+3]) return true;
+    return x<PIN_WIDE || x>2*cx-PIN_WIDE || y<PIN_HIGH || y>2*cy-4;
+  }
+  function taken(index,x,y) {
+    for (let i=0;i<index;i++) {
+      const n=pins[i];
+      if (n._on && n._cedge && Math.abs(n._x-x)<2*CHIP_WIDE && Math.abs(n._y-y)<CHIP_UP+CHIP_DOWN) return true;
+    }
+    return false;
+  }
+  function waypoints(pings,dt) {
     const count=pings?.length??0;
+    if (!count) { survey=0; if (!pins.length) return; }
+    else if ((survey-=dt)<=0 && cx) { survey=.25; measure(); }
+    mark(pinLayer,"still",view.still);
     for (let i=0;i<Math.max(count,pins.length);i++) {
-      const n=pins[i]??=pool(pinLayer,"ping",1,"<span><b></b><em></em></span><i></i>")[0];
-      const p=pings?.[i];
+      const n=pins[i]??=pool(pinLayer,"ping",1,pingArt)[0], p=pings?.[i];
       visible(n,p);
       if (!p) continue;
-      const {screen:s,kind}=p,[label,colour,symbol]=pingKinds[kind];
-      const [plate,dot]=n.children;
-      text(plate.firstElementChild,label); text(plate.lastElementChild,p.distance+"m");
-      tint(n,colour); fade(n,p.alpha); place(n,s); mark(n,"edge",s.edge); mark(n,"danger",kind==="danger");
-      text(dot,s.edge?"":symbol);
-      transform(dot,s.edge?"rotate("+s.angle+"rad)":"");
+      const s=p.screen, plate=n.firstElementChild, dot=n.lastElementChild;
+      if (n._kind!==p.kind) {
+        n._kind=p.kind; tint(n,pingKinds[p.kind][1]); text(plate.firstElementChild,pingKinds[p.kind][0]);
+        for (const kind in pingKinds) mark(n,kind,kind===p.kind);
+      }
+      if (n._far!==p.distance) { n._far=p.distance; text(plate.lastElementChild,p.distance+" M"); }
+      let x=s.x, y=s.y, edge=!!s.edge, angle=s.angle||0, near=1;
+      if (cx) {
+        // A spot behind a panel or a thumb button is treated like one off the screen: a chip beside it points there.
+        if (!edge && covers(x,y,n._cedge?10:0)) { edge=true; angle=Math.atan2(y-cy,x-cx); }
+        const dx=x-cx, dy=y-cy;
+        if (edge) {
+          const most=Math.max(nearest,Math.sqrt(dx*dx+dy*dy));
+          // Straight ahead if there is room. Otherwise, or beside another chip, the nearest bearing that has it:
+          // the pointer still shows the true way.
+          x=Math.round(cx+Math.cos(angle)*nearest); y=Math.round(cy+Math.sin(angle)*nearest);
+          let placed=false;
+          search: for (let k=0;k<BEARINGS;k++) {
+            const turn=angle+(k+1>>1)*(k%2?1:-1)*Math.PI*2/BEARINGS, room=roomAt(turn), first=Math.min(most,room);
+            // Where it belongs, a step further in, or a step further out.
+            for (let step=0;step<3;step++) {
+              const far=step===1?first-CHIP_STEP:step?first+CHIP_STEP:first;
+              if (far<nearest || far>room) continue;
+              const px=Math.round(cx+Math.cos(turn)*far), py=Math.round(cy+Math.sin(turn)*far);
+              const free=!taken(i,px,py);
+              // Out of space, the first open bearing is shared: two chips may touch, a chip and a button never.
+              if (free || !placed) { x=px; y=py; placed=true; }
+              if (free) break search;
+            }
+          }
+        } else {
+          const up=Math.max(0,-dy,dy-PIN_HIGH), off=Math.sqrt(dx*dx+up*up);
+          near=FAINT+(1-FAINT)*Math.min(1,Math.max(0,(off-AIMED)/(CLEAR-AIMED)));
+        }
+      }
+      if (n._cedge!==edge) { mark(n,"edge",edge); n._x=undefined; }
+      fade(n,Math.round(p.alpha*near*50)/50); mark(n,"faint",near<.5);
+      x=Math.round(x); y=Math.round(y);
+      if (n._x!==x || n._y!==y) { n._x=x; n._y=y; transform(n,`translate3d(${x}px,${y}px,0) translate(-50%,${edge?"-17px":"-100%"})`); }
+      if (edge) { const turn=Math.round(angle*100)/100; if (dot._turn!==turn) { dot._turn=turn; transform(dot.lastElementChild,"rotate("+turn+"rad)"); } }
     }
+  }
+  // The storm's own edge: amber and emerald, never the red of a bullet. feed.js gives the metres to safety,
+  // and the ring only exists in a battle, so the other modes never see it.
+  const gasEdge=get(".gas-edge"), storm=get(".storm");
+  let gas=0;
+  function choke(v,r,dt) {
+    const deep=live._on && r && !(r.warmup>0) && v.outside>0 ? .6+.4*Math.min(1,v.outside/60) : 0;
+    if (!live._on || !r) gas=0;
+    else gas=gas<deep?Math.min(deep,gas+dt*(gas?1.2:60)):Math.max(deep,gas-dt*3);
+    visible(gasEdge,gas>0); visible(storm,gas>0);
+    if (!gasEdge._on) return;
+    fade(gasEdge,Math.round(gas*50)/50); mark(gasEdge,"still",v.still);
   }
   function multiKill(tier) {
     if (!tier) return;
@@ -634,7 +750,7 @@ export function createHud(root,{label,touch,on={}}) {
     hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
     forgetLine(); forgetNext(); type(false);
-    pinLayer.replaceChildren(); pins.length=0;
+    pinLayer.replaceChildren(); pins.length=survey=gas=0; visible(gasEdge,false); visible(storm,false);
   }
   // Pausing hides the HUD, so the match's medal count only goes with the match.
   function round() { wipe(); collected.clear(); banners.clear(); announced.clear(); text(earned,""); }
@@ -810,7 +926,7 @@ export function createHud(root,{label,touch,on={}}) {
   // Cache the actual panel boundaries on resize, never measure per actor.
   const observer=new ResizeObserver(()=>{
     const box=el.getBoundingClientRect();
-    cx=box.width/2; cy=box.height/2;
+    cx=box.width/2; cy=box.height/2; survey=0;
     if (drawnMap && blueprint.clientWidth && blueprint.clientWidth!==drawnWidth) drawNext(drawnMap);
     panels=equipment.map(n=>n.getBoundingClientRect()).filter(r=>r.width).map(r=>({
       left:r.left-box.left-42, right:r.right-box.left+42, top:r.top-box.top, bottom:r.bottom-box.top+36
@@ -1097,6 +1213,7 @@ export function createHud(root,{label,touch,on={}}) {
     visible(scope,live._on&&v.scoped);
     const ache=live._on?Math.max(0,1-v.hp/42)*(v.mending?.35:1):0;
     pain=Math.abs(ache-pain)<.01?ache:pain+(ache-pain)*Math.min(1,dt*(ache<pain?9:16));
+    choke(v,v.finish?null:r,dt);
     fade(wound,Math.round(pain*100)/100); mark(wound,"beat",live._on&&v.hp<=30&&!v.mending);
     for(const n of arcs) if(n._on) {
       if((n._life-=dt)<=0) { visible(n,false); n._from=null; continue; }
@@ -1173,7 +1290,7 @@ export function createHud(root,{label,touch,on={}}) {
     }
     visible(fieldHint,r?.fieldLeft && kind!=="touch");
     if (fieldHint._on) text(fieldHint.lastElementChild,Math.ceil(r.fieldLeft)+"S");
-    waypoints(v.pings);
+    waypoints(v.pings,dt);
     descend(v,r);
     visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     squadStatus(r && v.squad);

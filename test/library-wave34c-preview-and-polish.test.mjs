@@ -599,8 +599,8 @@ test("the library in Chrome on SwiftShader", { skip: needsBuild || (!chrome && "
     // Only the browser's own notes about the refused request; nothing thrown.
     assert.deepEqual(page.errors.filter(e => !/huggingface\.co|Content Security Policy|Failed to load resource/.test(e)), []);
 
-    // Sites without a direct GLB have Details only, and never load the viewer.
-    for (const source of ["sketchfab", "polyhaven"]) {
+    // Sites without a direct GLB/glTF preview have Details only, and never load the viewer.
+    for (const source of ["sketchfab"]) {
       const a = pick(source);
       await page.goto("library?q=" + a.id);
       assert.deepEqual(await page.run(`[...document.querySelectorAll('${card(a.id)} .lib-look button')].map(b => b.textContent)`), ["Details"]);

@@ -74,7 +74,7 @@ const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; f
 
 // The asset library shows previews and fetches direct Objaverse GLBs from the hosts that hold the models.
 const libraryPolicy = url => policy(url)
-  .replace("connect-src 'self'", "connect-src 'self' https://huggingface.co https://*.hf.co")
+  .replace("connect-src 'self'", "connect-src 'self' https://huggingface.co https://*.hf.co https://api.polyhaven.com https://dl.polyhaven.org")
   .replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
 
 // Unity decompresses in blob workers and compiles WebAssembly in this document only.
