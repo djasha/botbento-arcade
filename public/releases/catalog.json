@@ -701,8 +701,13 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-01",
-      "latestSha": "330ed8e",
+      "latestSha": "0f194fd",
       "commits": [
+        {
+          "sha": "0f194fd",
+          "date": "2027-01-01",
+          "summary": "Warm Crumb Circuit race effects and trim unseen rendering without lowering detail"
+        },
         {
           "sha": "330ed8e",
           "date": "2027-01-01",
@@ -727,11 +732,6 @@
           "sha": "e3acfb6",
           "date": "2027-01-01",
           "summary": "Race pocket cars together in Crumb Circuit"
-        },
-        {
-          "sha": "cbe6b21",
-          "date": "2027-01-01",
-          "summary": "Add Crumb Circuit die-cast racers and giant tuxedo kitten"
         }
       ]
     },
