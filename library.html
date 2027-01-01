@@ -46,12 +46,15 @@
   </section>
 
   <section class="lib-filters" aria-label="Filters">
+    <div class="lib-popular">
+      <span class="lib-label" id="quick-label">Popular</span>
+      <div class="lib-quick" id="quick" role="group" aria-labelledby="quick-label"></div>
+      <button type="button" class="lib-clear" id="clear" hidden>Clear filters <span aria-hidden="true">✕</span></button>
+    </div>
     <div class="lib-cats" id="cats" role="group" aria-label="Category"></div>
     <div class="lib-controls">
-      <div class="lib-toggles" role="group" aria-label="Quick filters">
-        <button type="button" class="lib-toggle" id="originals" aria-pressed="false">Arcade originals</button>
+      <div class="lib-toggles" role="group" aria-label="More filters">
         <button type="button" class="lib-toggle" data-toggle="direct" aria-pressed="false" title="Free to fetch without an account: Arcade GLB, Objaverse GLB or Poly Haven CC0">Direct download</button>
-        <button type="button" class="lib-toggle" data-toggle="anim" aria-pressed="false">Animated</button>
         <button type="button" class="lib-toggle" data-toggle="wheels" aria-pressed="false" title="Vehicles whose wheel nodes are named separately">Wheel nodes</button>
       </div>
       <label class="lib-select"><span class="lib-label">License</span>
@@ -78,6 +81,42 @@
   <p>Licences are as tagged by each uploader and do not clear third-party games, characters or brands. Arcade hosts its own models. Other models come from Sketchfab, Objaverse and Poly Haven.</p>
   <a href="./">Back to BotBento Arcade</a>
 </footer>
+<dialog class="lib-modal" id="inspector" role="dialog" aria-modal="true" aria-labelledby="insp-title">
+  <div class="insp">
+    <div class="insp-head">
+      <div>
+        <span class="lib-label">Asset inspector</span>
+        <h2 id="insp-title"></h2>
+        <p class="lib-by" id="insp-by"></p>
+      </div>
+      <button type="button" class="lib-btn" id="insp-close" aria-label="Close the asset inspector">✕</button>
+    </div>
+    <div class="insp-main" id="insp-scroll">
+      <div class="insp-stage" id="insp-stage">
+        <div class="insp-poster" id="insp-poster"></div>
+        <div class="insp-view" id="insp-view"></div>
+        <div class="insp-msg" id="insp-msg" role="status" aria-live="polite"></div>
+        <div class="insp-tools" id="insp-tools" role="group" aria-label="3D view controls" hidden>
+          <button type="button" class="lib-toggle" id="insp-spin" aria-pressed="false">Auto-rotate</button>
+          <button type="button" class="lib-toggle" id="insp-wire" aria-pressed="false">Wireframe</button>
+          <button type="button" class="lib-btn" id="insp-reset">Reset view</button>
+        </div>
+      </div>
+      <div class="insp-side">
+        <section id="insp-live" hidden>
+          <span class="lib-label">Measured in this preview</span>
+          <dl class="insp-facts stats" id="insp-stats"></dl>
+        </section>
+        <dl class="insp-facts" id="insp-meta"></dl>
+        <p class="insp-notes" id="insp-notes"></p>
+        <div class="insp-tags" id="insp-tags"></div>
+        <div class="lib-actions" id="insp-actions"></div>
+        <details class="insp-agent" id="insp-agent"><summary>Agent payload</summary><pre id="insp-payload"></pre></details>
+        <p class="insp-legal">Check the licence and credit the author before you use a model.</p>
+      </div>
+    </div>
+  </div>
+</dialog>
 <div class="lib-toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="module" src="./src/library.js"></script>
 </body>
