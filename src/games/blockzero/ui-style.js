@@ -50,7 +50,7 @@ const css = `
 .bz .zone-stat i{position:absolute;bottom:0;left:0;height:3px;background:var(--mint)}
 .bz .zone-stat:nth-child(2) i{background:var(--gold)}
 .bz .zone-stat:last-child i{background:#9bafb7}
-.bz.hud.watching :is(.wound,.arsenal,.vitals,.coach,.tags,.prompt,.aim){display:none!important}
+.bz.hud.watching :is(.wound,.gas-edge,.storm,.arsenal,.vitals,.coach,.tags,.prompt,.aim){display:none!important}
 .bz .match-tools{position:absolute;inset:0;pointer-events:none;z-index:4}
 .bz .match-tools :is(button,section){pointer-events:auto}
 .bz .match-tools button{border-radius:2px;padding:.65em .9em;color:white;background:#ffffff0d;border:1px solid #ffffff21;cursor:pointer;font:inherit;min-height:36px}
@@ -844,22 +844,45 @@ const css = `
 }
 .bz-veil{position:absolute;inset:0;z-index:11;pointer-events:none;background:#05090b}
 .bz-veil[hidden]{display:none}
-@keyframes bz-ping{from{scale:.94;opacity:.9}to{scale:1.62;opacity:0}}
+@keyframes bz-ping{from{scale:.94;opacity:.95}to{scale:1.8;opacity:0}}
+@keyframes bz-drift{from{transform:scale(1.07);opacity:.65}to{transform:scale(1);opacity:1}}
 .bz.hud{
-  & .ping{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:9px;padding-bottom:27px;filter:drop-shadow(0 2px 2px #0009)}
-  & .ping span{display:flex;align-items:center;gap:.52em;background:#061118ed;border-top:2px solid;clip-path:var(--notch);padding:.28em .7em;font:clamp(14px,1.7cqmin,18px)/1.1 var(--num);letter-spacing:.055em;white-space:nowrap}
+  /* A call in the world: plate, badge and a stem down to the spot. Plain fills and one shadow, for snow and neon alike. */
+  & .ping{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:3px;height:90px;grid-template-rows:auto 34px 1fr;filter:drop-shadow(0 1px 2px #000a)}
+  & .ping:after{content:"";width:2px;height:100%;background:currentColor;box-shadow:0 0 0 1px #0007}
+  & .ping span{display:flex;align-items:center;gap:.5em;background:#050e14f0;border-bottom:2px solid;padding:.24em .6em .2em;font:clamp(13px,1.5cqmin,17px)/1.1 var(--num);letter-spacing:.06em;white-space:nowrap;text-shadow:none}
   & .ping b{font-weight:normal}
-  & .ping em{color:white;border-left:1px solid #fff6;padding-left:.52em;font:700 .82em/1 Arial,sans-serif;letter-spacing:0}
-  & .ping i{position:relative;display:grid;place-items:center;width:21px;height:21px;font:bold 16px/1 Arial,sans-serif}
-  & .ping i:before,& .ping i:after{content:"";position:absolute;inset:0;border:2px solid;rotate:45deg;background:#06151de8;z-index:-1}
-  & .ping i:after{animation:bz-ping 1.2s infinite ease-out;background:none}
-  & .ping.danger i{color:white}
-  & .ping.danger i:before{background:#c31135;border-color:#ff526d}
-  & .ping.danger i:after{border-color:#ff385a}
-  & .ping.edge{padding:0}
-  & .ping.edge i:before{rotate:0;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%,29% 50%)}
-  & .ping.edge i:after{display:none}
-  & .ping.edge.danger i{color:#ff385a}
+  & .ping em{color:white;font:inherit;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+  & .ping i{position:relative;display:block;width:34px;height:34px}
+  & .ping svg{position:absolute;inset:0;width:100%;height:100%;display:none;overflow:visible}
+  & .ping.move [data-kind=move],& .ping.vehicle [data-kind=vehicle],& .ping.danger [data-kind=danger]{display:block}
+  & .ping .hem{fill:none;stroke:#02080c;stroke-width:5.5;stroke-linejoin:round}
+  & .ping .face{fill:#06202af2;stroke:currentColor;stroke-width:2.6}
+  & .ping.move .face{fill:#05291df2}
+  & .ping.danger .face{fill:#c8102f;stroke:#ff9aa9}
+  & .ping.danger b{color:#ff8496}
+  & .ping.danger i:before{content:"";position:absolute;inset:5px;border:2px solid #ff385a;rotate:45deg;opacity:0}
+  @media (prefers-reduced-motion:no-preference){& .pings:not(.still) .ping.danger:not(.faint) i:before{animation:bz-ping 1.1s infinite ease-out}}
+  /* Off the screen or behind a panel: the badge alone, a pointer that circles it and the distance. */
+  & .ping u{display:none;position:absolute;inset:-9px}
+  & .ping u:after{content:"";position:absolute;left:100%;top:50%;width:11px;height:16px;margin:-8px 0 0 -7px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%,30% 50%)}
+  & .ping.edge{height:auto;grid-template-rows:34px auto;gap:9px}
+  & .ping.edge:after,& .ping.edge b{display:none}
+  & .ping.edge i{grid-row:1;scale:.84}
+  & .ping.edge span{grid-row:2;border:0;padding:.16em .5em .1em}
+  & .ping.edge u{display:block}
+  /* Gas: an emerald lip that thickens to amber outside the middle three quarters of the picture. */
+  & .gas-edge{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse 72% 72%,transparent 69%,#5fd6483b 82%,#a8bd2a86 98%,#dd931fc9 122%)}
+  & .gas-edge:after{content:"";position:absolute;inset:0;background:radial-gradient(46% 15% at 20% 0,#8fe05a8c,transparent),radial-gradient(40% 13% at 78% 0,#e9b03a94,transparent),radial-gradient(9% 46% at 0 62%,#9be25e8c,transparent),radial-gradient(9% 42% at 100% 34%,#8fe05a8c,transparent),radial-gradient(44% 14% at 30% 100%,#e9b03a94,transparent),radial-gradient(38% 13% at 84% 100%,#8fe05a8c,transparent)}
+  @media (prefers-reduced-motion:no-preference){& .gas-edge:not(.still):after{animation:bz-drift 3.4s ease-in-out infinite alternate}}
+  & .storm{position:absolute;z-index:3;left:50%;top:max(18px,5cqh);translate:-50% 0;display:flex;align-items:center;gap:.6em;width:max-content;max-width:94%;padding:.38em 1.1em .38em .85em;clip-path:var(--notch);pointer-events:none;
+    background:linear-gradient(100deg,#4a3503f2,#16200bf2 60%,#0b1a10ec);border-bottom:2px solid #ffc23d;color:#ffd873;font:clamp(14px,1.85cqmin,20px)/1.1 var(--num);letter-spacing:.07em;white-space:nowrap}
+  & .storm p{margin:0;font:inherit}
+  & .storm b{font-weight:normal}
+  & .storm svg{flex:none;width:1.35em;height:1.35em;color:#93f56c}
+  & .storm em{font-style:normal;color:#f3ffe9}
+  & .storm span{color:#93f56c}
+  &:not(.coarse):has(.supply-toast:not([hidden])) .storm{top:4px}
   & .multi{position:absolute;top:calc(var(--edge) + 6.6em);left:50%;translate:-50% 0;display:flex;align-items:center;gap:.9em;white-space:nowrap;padding:.5em 1.65em .5em 1.2em;overflow:hidden;clip-path:var(--notch);font-size:clamp(11px,1.65cqmin,18px);background:linear-gradient(105deg,#9950166b,transparent 46%,#44878932),linear-gradient(#111f2bdd,#03070bd9);border-block:2px solid;border-image:linear-gradient(100deg,#ffb84a,#fff9e8,#c47a20,#603911) 1;backdrop-filter:blur(10px)}
   & .multi i{color:#ffcf77;display:flex}
   & .multi svg{width:2.1em;height:2.1em}
@@ -874,7 +897,7 @@ const css = `
   & .final-kill strong{font:5em/.96 var(--num);letter-spacing:.1em;text-indent:.1em;text-shadow:0 2px 8px #0008}
   & .final-kill span{font:1.2em/1 var(--num);letter-spacing:.08em;color:white;text-transform:uppercase;max-width:98%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   & .final-kill i{width:58%;height:3px;background:currentColor;margin-top:.5em}
-  &:has(.final-kill:not([hidden])) :is(.talk,.wound,.match-tools){display:none}
+  &:has(.final-kill:not([hidden])) :is(.talk,.wound,.gas-edge,.storm,.match-tools){display:none}
   & .chute{position:absolute;left:50%;top:64%;translate:-50% 0;display:grid;grid-template-columns:auto auto auto;align-items:center;gap:.25em .7em;background:#091620de;padding:.64em 1.3em;border-top:2px solid var(--mint);clip-path:var(--notch);color:var(--mint);white-space:nowrap;font:clamp(15px,2cqmin,22px)/1 var(--num);letter-spacing:.06em}
   & .chute svg{grid-row:span 2;width:2em;height:2em}
   & .chute span{color:white}
@@ -882,7 +905,7 @@ const css = `
   @container (width < 700px){
     & .multi{top:13%;max-width:96%}
     &.battle .multi{top:19%}
-    & .ping span{font-size:13px}
+    & .ping span{font-size:12px}
     & .chute{top:55%}
     &.coarse .prompt{top:55%}
     &:has(.chute:not([hidden])) .prompt{display:none}
@@ -1514,6 +1537,9 @@ const css = `
     &.coarse .readouts{right:calc(var(--edge) + 116px);width:27cqw;top:var(--edge)}
     &.coarse .net{gap:.5em}
     &.coarse.battle .sweep{width:min(28cqh,122px)}
+    /* The gas warning sits centred in the gap between the radar and the ring, and the radio line beside the roster, off the crosshair. */
+    &.coarse .storm{top:var(--edge);left:calc(var(--edge) + min(28cqh,122px) + 8px);right:calc(27cqw + var(--edge) + 124px);translate:none;width:fit-content;margin-inline:auto;font-size:13px}
+    &.coarse.battle .radio{left:calc(var(--edge) + 168px);bottom:auto;translate:none;top:118px;max-width:27cqw;font-size:12px}
     &.coarse .talk:not(.open){bottom:calc(var(--edge) + 48px);width:42cqw}
     &.coarse.battle .talk:not(.open) [role=log]>div:not(:last-child){display:none}
     &.coarse.battle .talk:not(.open) [role=log]>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1526,6 +1552,10 @@ const css = `
     &.coarse.battle .readouts{width:41cqw}
     &.coarse.battle .readouts :is(.net,.feed){margin-right:77px}
     &.coarse.battle .medals{top:var(--edge);left:calc(var(--edge) + 99px);translate:none;font-size:10px}
+    &.coarse .storm{right:calc(41cqw + var(--edge) + 120px);font-size:11px;letter-spacing:.03em;padding:.38em .8em}
+    &.coarse .storm :is(b,em){display:block}
+    &.coarse .storm span{display:none}
+    &.coarse.battle:has(.storm:not([hidden])) .medals{top:calc(var(--edge) + 48px)}
     &.coarse.battle .sweep.scan{margin-bottom:0}
     &.coarse.battle .sweep b{left:calc(100% + 10px);top:calc(100% - 16px);transform:none;font-size:13px}
     /* Two short lines in the space between the roster and the thumb buttons. */
@@ -1544,6 +1574,10 @@ const css = `
     & .readouts{width:51cqw}
     &.coarse:not(.battle):has(.talk.open) :is(.feed,.net){visibility:hidden}
     &.coarse.battle .sweep{width:min(28cqw,118px)}
+    /* Two short lines between the radar and the hosted buttons. */
+    &.coarse .storm{top:var(--edge);left:calc(var(--edge) + min(28cqw,118px) + 6px);right:calc(var(--edge) + 100px);translate:none;width:fit-content;margin-inline:auto;gap:.5em;padding:.38em .8em .38em .6em;font-size:11px;letter-spacing:.03em}
+    &.coarse .storm :is(b,em){display:block}
+    &.coarse .storm span{display:none}
     &.coarse.battle:has(.squad:not([hidden])) :is(.multi,.medals,.line-banner){top:calc(var(--edge) + 254px)}
     &.coarse.battle .radio{top:calc(var(--edge) + 306px)}
     &.coarse.battle .talk:not(.open),&.coarse.battle .talk.open{top:calc(var(--edge) + 254px);bottom:auto}
@@ -1552,6 +1586,10 @@ const css = `
   @container (orientation:portrait) and (height < 744px) {
     /* Health and ammo occupy the gap between the compass and the roster. */
     &.coarse.battle .sweep{width:72px}
+    /* One slim line between the ring and the ammunition. */
+    &.coarse .storm{top:calc(var(--edge) + 75px);left:calc(var(--edge) + 76px);right:54px;padding:.42em .7em}
+    &.coarse .storm svg{display:none}
+    &.coarse .storm :is(b,em,span){display:inline}
     &.coarse.battle .sweep.scan{margin-bottom:0}
     &.coarse .vitals,&.coarse .arsenal{top:calc(var(--edge) + 100px)}
     &.coarse.battle .squad{position:absolute;top:151px;left:0}
