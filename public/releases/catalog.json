@@ -700,9 +700,14 @@
     },
     "crumbcircuit": {
       "id": "crumbcircuit",
-      "updatedAt": "2027-01-01",
-      "latestSha": "80c60f8",
+      "updatedAt": "2027-01-02",
+      "latestSha": "3db8079",
       "commits": [
+        {
+          "sha": "3db8079",
+          "date": "2027-01-02",
+          "summary": "Prepare the Crumb Circuit finish photo with the track and check every lap for shader work"
+        },
         {
           "sha": "80c60f8",
           "date": "2027-01-01",
@@ -727,11 +732,6 @@
           "sha": "f6a2667",
           "date": "2027-01-01",
           "summary": "Rework Crumb Circuit with detailed tabletop worlds, skill racing and personal splits"
-        },
-        {
-          "sha": "e82be2a",
-          "date": "2027-01-01",
-          "summary": "Rebuild Crumb Circuit toys as die-cast racers with animal drivers"
         }
       ]
     },
