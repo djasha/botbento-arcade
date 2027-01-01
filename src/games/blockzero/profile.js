@@ -1,7 +1,7 @@
 import { choices, screens } from "./rules.js";
 import { privacyOf, privacyFields } from "./privacy.js";
-import { cleanLoadout, SECONDARIES, WEAPON_ORDER, gunAt, wireId, packBuild, unpackBuild, rankOf } from "./weapons.js";
-import { readSlots, saved, settle, slotTag, slotsFromBuilds, slotsToBuilds, storeSlot } from "./loadouts.js";
+import { cleanLoadout, defaultBuild, SECONDARIES, WEAPON_ORDER, gunAt, wireId, packBuild, unpackBuild, rankOf } from "./weapons.js";
+import { cleanSlot, readSlots, saved, settle, slotTag, slotsFromBuilds, slotsToBuilds, storeSlot } from "./loadouts.js";
 import { CAMOS, ACHIEVEMENTS, STATS, addStats, earned, unlocked } from "./awards.js";
 import { cleanKeys, controllerSettings } from "./input.js";
 import { validOperator } from "../../../worker/fps-protocol.js";
@@ -56,6 +56,31 @@ export function resetSettings(settings, controlsOnly=false) {
 export function owns(camo,data) {
   const need=CAMOS.find(c=>c.id===camo)?.need;
   return unlocked(camo,data.stats) || Boolean(need && data.achievements?.includes(need));
+}
+// Every slot starts with a kit. Prefer untouched kits, wrapping past the last slot.
+export function cloneTarget({presets,slot}) {
+  for (let step=1; step<presets.length; step++) {
+    const i=(slot+step)%presets.length, factory=cleanSlot(null,i);
+    if (presets[i].name===factory.name && saved({presets,slot:i,loadout:factory})) return {index:i,replace:false};
+  }
+  return {index:(slot+1)%presets.length,replace:true};
+}
+export function cloneSlot(data, confirmed) {
+  const {index,replace}=cloneTarget(data);
+  if (index===data.slot || (replace && confirmed!==index)) return false;
+  // Keep the destination name and the shared per-weapon finishes. Subsequent
+  // edits should land in the new slot without changing the original fittings.
+  storeSlot(data,index);
+  data.slot=index;
+  return true;
+}
+export function factoryFitted(loadout,id) {
+  return packBuild(loadout.builds[id])===packBuild(defaultBuild(id));
+}
+export function resetAttachments(loadout,id) {
+  if (factoryFitted(loadout,id)) return false;
+  loadout.builds[id]=defaultBuild(id);
+  return true;
 }
 function clean(value) {
   const stats = cleanStats(value?.stats), look = value?.look, loadout = cleanLoadout({ ...value?.loadout, camos: value?.loadout?.camos ?? {} });
