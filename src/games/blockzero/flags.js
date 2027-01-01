@@ -211,6 +211,8 @@ export function palestine(group,id,wind,owned,props) {
     const geo=mergeGeometries(parts);
     parts.forEach(p=>p.dispose());
     const mesh=new THREE.Mesh(geo,material);
+    // Merged in world space and never moved: the matrix is composed once. The cloth waves in its shader.
+    mesh.updateMatrix();mesh.matrixAutoUpdate=false;
     mesh.name=name;owned.push(mesh);group.add(mesh);
   }
   const size=2.96;

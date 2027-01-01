@@ -307,6 +307,21 @@ function dress(material,hook,key) {
   return material;
 }
 
+// Everything a fleet view owns holds its matrix. What can move is composed again only on a frame where its
+// pose really differs, so a hull that stands still costs no matrix work, and neither does anything below it.
+const movable=o=>{ o.matrixAutoUpdate=false; o.held=new Float64Array(10).fill(NaN); };
+function commit(o) {
+  const p=o.position, q=o.quaternion, s=o.scale, was=o.held;
+  if (was[0]===p.x && was[1]===p.y && was[2]===p.z && was[3]===q.x && was[4]===q.y && was[5]===q.z && was[6]===q.w &&
+    was[7]===s.x && was[8]===s.y && was[9]===s.z) return false;
+  was[0]=p.x; was[1]=p.y; was[2]=p.z; was[3]=q.x; was[4]=q.y; was[5]=q.z; was[6]=q.w; was[7]=s.x; was[8]=s.y; was[9]=s.z;
+  o.updateMatrix();
+  return true;
+}
+function pin(root) {
+  root.traverse(o=>{ if (o.matrixAutoUpdate) { o.updateMatrix(); o.matrixAutoUpdate=false; } });
+}
+
 // Stack soft discs along each optical axis, packed closer at the lens.
 // All lamps, including the contact pools, share a single transparent pass
 // outside the hulls so parking can still collapse body and wheels together.
@@ -376,12 +391,13 @@ function beamView(scene, night) {
   mesh.count=0;
   scene.add(mesh);
   const hull=new T.Matrix4(), beam=new T.Matrix4(), aim=new T.Euler(0,0,0,"YXZ"), size=new T.Vector3();
+  let posed=false, tinted=false; // which buffer differs from what the GPU already has
   // A lamp's transform is fixed relative to its body. Only the gimbal on the
   // Hind needs aiming each tick. Encode spread and reach along local X and Z.
   function lens(x,y,z,yaw,pitch,width,length,r,g,b) {
     const matrix=new T.Matrix4().makeRotationFromEuler(aim.set(pitch,yaw,0));
     matrix.scale(size.set(width,1,length)).setPosition(x,y,z);
-    return {matrix,r,g,b};
+    return {matrix,r,g,b,world:new T.Matrix4()};
   }
   function fit(air,style,low) {
     if (air) return [lens(0,low?.32:.55,low?-1.96:-2.3,0,0,4.8,26,1.18,1.3,1.46)];
@@ -391,28 +407,37 @@ function beamView(scene, night) {
       : lens(.68*s,low?.34:.72,low?-2.04:-2.08,-s*.045,-.052,1.56,9,.69,1.24,1.85));
   }
   function mount(m,time,floor) {
-    // Use the sprung shell transform, including the bike's banking pivot.
-    hull.makeRotationFromQuaternion(m.root.quaternion).setPosition(m.root.position);
-    hull.multiply(beam.makeRotationFromQuaternion(m.shell.quaternion).setPosition(m.shell.position));
+    // Only the gimbal on the Hind sweeps. Every other lamp is where it was until its hull moves.
+    if (m.main || m.beamsAt!==m.moved) {
+      m.beamsAt=m.moved;
+      // Use the sprung shell transform, including the bike's banking pivot.
+      hull.makeRotationFromQuaternion(m.root.quaternion).setPosition(m.root.position);
+      hull.multiply(beam.makeRotationFromQuaternion(m.shell.quaternion).setPosition(m.shell.position));
+      for (let i=0;i<m.lenses.length;i++) {
+        const lens=m.lenses[i];
+        if (m.main) {
+          aim.x=-.98+.09*Math.sin(time*.49);
+          aim.y=.42*Math.sin(time*.68);
+          lens.world.makeRotationFromEuler(aim).scale(size.set(4.8,1,26)).copyPosition(lens.matrix).premultiply(hull);
+        } else lens.world.multiplyMatrices(hull,lens.matrix);
+      }
+    }
     for (let i=0;i<m.lenses.length;i++) {
-      const lens=m.lenses[i];
-      if (m.main) {
-        aim.x=-.98+.09*Math.sin(time*.49);
-        aim.y=.42*Math.sin(time*.68);
-        beam.makeRotationFromEuler(aim).scale(size.set(4.8,1,26)).copyPosition(lens.matrix).premultiply(hull);
-      } else beam.multiplyMatrices(hull,lens.matrix);
-      mesh.setMatrixAt(mesh.count,beam);
+      const lens=m.lenses[i], held=mesh.instanceMatrix.array, e=lens.world.elements, base=mesh.count*16;
+      for (let k=0;k<16;k++) if (held[base+k]!==Math.fround(e[k])) { mesh.setMatrixAt(mesh.count,lens.world); posed=true; break; }
       // Write the road height here to avoid boxing a fractional suspension
       // offset at the call boundary. Only the Hind needs a separate floor.
-      const data=lamp.array, off=mesh.count++*4;
-      data[off]=lens.r; data[off+1]=lens.g; data[off+2]=lens.b;
-      if (m.main) data[off+3]=floor;
-      else data[off+3]=m.y+m.rise;
+      const data=lamp.array, off=mesh.count++*4, road=m.main ? floor : m.y+m.rise;
+      if (data[off]!==Math.fround(lens.r) || data[off+1]!==Math.fround(lens.g) || data[off+2]!==Math.fround(lens.b) || data[off+3]!==Math.fround(road)) {
+        data[off]=lens.r; data[off+1]=lens.g; data[off+2]=lens.b; data[off+3]=road; tinted=true;
+      }
     }
   }
   return {mesh,fit,mount,finish() {
     mesh.visible=mesh.count>0;
-    if (mesh.visible) lamp.needsUpdate=mesh.instanceMatrix.needsUpdate=true;
+    if (posed) mesh.instanceMatrix.needsUpdate=true;
+    if (tinted) lamp.needsUpdate=true;
+    posed=tinted=false;
   },dispose() {
     mesh.removeFromParent(); mesh.dispose(); geometry.dispose(); material.dispose();
   }};
@@ -466,6 +491,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       }
     }
     pad=bake(scene,x,y+.034,z);
+    pin(pad);
   }
   // A grav-chute is a bright lift ring over the shoulders, held by three struts, with two jets below it.
   for (const [r,h] of [[.64,.05],[.4,.03]]) part(new T.TorusGeometry(r,h,6,30),cyan,0,2.35,0,Math.PI/2);
@@ -473,8 +499,8 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
   for (const s of [-1,1]) part(new T.CylinderGeometry(.05,.004,.7,8),white,s*.2,.92,.2);
   const canopy=mergeGeometries([...body,...lamps]), chutes=new T.InstancedMesh(canopy,light,16);
   for (const list of [body,lamps]) { list.forEach(g=>g.dispose()); list.length=0; }
-  chutes.frustumCulled=false; chutes.count=0; scene.add(chutes); owned.push(canopy,chutes);
-  const pose=new T.Matrix4(), at=new T.Vector3(), grow=new T.Vector3(), turn=new T.Quaternion(), up=new T.Vector3(0,1,0);
+  chutes.frustumCulled=chutes.matrixAutoUpdate=false; chutes.count=0; scene.add(chutes); owned.push(canopy,chutes);
+  const pose=new T.Matrix4(), swing=new T.Matrix4(), at=new T.Vector3(), grow=new T.Vector3(), turn=new T.Quaternion(), up=new T.Vector3(0,1,0);
   function parachutes(people,dt,time) {
     let n=0;
     for (const o of people) {
@@ -765,7 +791,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       }
       g.setAttribute("color",new T.BufferAttribute(colors,4));
       wash=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false}));
-      wash.rotation.x=-half; wash.visible=false; scene.add(wash); owned.push(g,wash.material);
+      wash.rotation.x=-half; wash.visible=false; movable(wash); commit(wash); scene.add(wash); owned.push(g,wash.material);
     }
     const alarm=new T.Mesh(new T.CapsuleGeometry(.048,1.02,3,10).rotateZ(half),new T.MeshBasicMaterial({color:0}));
     alarm.position.set(0,air?2.294:1.668,air?-1.1:.096); alarm.visible=false; shell.add(alarm); owned.push(alarm.geometry,alarm.material);
@@ -773,7 +799,11 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     const low=own || vehicles && !vehicles.getObjectByName("rover_body")?.isMesh, deck=own?1.05:low?(air?1.25:.8):1.8;
     if (low) { alarm.position.y=own?1.17:air?1.24:.94; alarm.scale.x=.52; if (air) jets.position.y-=.2; }
     if (slim) { alarm.position.set(0,1.05,-.37); alarm.scale.x=.24; }
-    return {root,shell,lenses:beams.fit(air,style,low),body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,riders,slim,deck:slim?.75:deck,lock:slim?.22:low?.42:.55,rise:0,slope:0,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
+    pin(root);
+    // The Terzo's offline wheels are instances, not children: they compose the same way.
+    for (const o of [root,shell,main,tail,flare,jets,shadow,...wheels]) if (o) movable(o);
+    // `ground` is the road under each wheel, or under the Hind, as last asked at the pose in `at`.
+    return {root,shell,lenses:beams.fit(air,style,low),body,parked,main,tail,wheels,tyres,flare,shadow,jets,wash,alarm,riders,slim,deck:slim?.75:deck,lock:slim?.22:low?.42:.55,at:new Float64Array(4).fill(NaN),ground:new Float64Array(4),moved:0,beamsAt:-1,rise:0,slope:0,x:NaN,y:0,z:0,yaw:0,climb:0,slip:0,rate:0,steer:0,power:0,rpm:.6,near:false,smoke:0,spark:0,dust:0};
   }
   // Online only the pose is sent, so measure how the hull climbs, slips and turns from the pose itself.
   function measure(m,v,dt) {
@@ -785,6 +815,10 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     m.climb+=(y/dt-m.climb)*k;
     m.slip+=((x*Math.cos(v.yaw)-z*Math.sin(v.yaw))/dt-m.slip)*k;
     m.rate+=(Math.atan2(Math.sin(turn),Math.cos(turn))/dt-m.rate)*k;
+    // Smoothing never quite arrives, and would keep a stopped hull "moving" by amounts nobody can see.
+    if (Math.abs(m.climb)<1e-9) m.climb=0;
+    if (Math.abs(m.slip)<1e-9) m.slip=0;
+    if (Math.abs(m.rate)<1e-9) m.rate=0;
   }
   /** Emits `rate` puffs a second whatever the frame rate, at most one a frame. */
   function every(m,key,rate,dt) {
@@ -793,7 +827,7 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     m[key]--; return true;
   }
   // Nose down into speed, bank into the turn and lean with the sideways drift.
-  const lean=(x,to,k)=>x+(to-x)*k;
+  const lean=(x,to,k)=>Math.abs(to-x)<1e-9?to:x+(to-x)*k;
   // The hull steps aside before the lens would look through its roof, and comes back only with room to spare.
   const SHORT={rover:2.6,heli:5.3,bike:1.7}, SPARE=.4;
   function hidden(m,v,p,boom) {
@@ -808,26 +842,41 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
     for (const w of m.wheels) w.visible=!flat;
   }
   const settle=(x,to,k)=>Math.abs(to-x)<1e-4?to:x+(to-x)*k;
-  /** Stands the bike on its two wheels, along whatever slope lies under them, and leans it as far as the pose says. */
-  function under(w,v,s,c) {
-    return Math.max(-w.baseY,collision.ground(v.x+w.position.z*s,v.y,v.z+w.position.z*c,.1,.5,false)-v.y);
+  /** Whether the pose differs from the one the ground was last asked at. The map never moves. */
+  function travelled(m,v) {
+    const at=m.at;
+    if (at[0]===v.x && at[1]===v.y && at[2]===v.z && at[3]===v.yaw) return false;
+    at[0]=v.x; at[1]=v.y; at[2]=v.z; at[3]=v.yaw; return true;
   }
+  /** Stands the bike on its two wheels, along whatever slope lies under them, and leans it as far as the pose says. */
   function balance(m,v,dt) {
     const {shell,wheels:[front,rear]}=m, s=Math.sin(v.yaw), c=Math.cos(v.yaw), a=front.position.z, b=rear.position.z, k=dt>0?1-Math.exp(-dt*20):0;
-    const f=under(front,v,s,c), r=under(rear,v,s,c);
+    if (travelled(m,v)) for (let i=0;i<2;i++) {
+      const z=m.wheels[i].position.z;
+      m.ground[i]=collision.ground(v.x+z*s,v.y,v.z+z*c,.1,.5,false);
+    }
+    const f=Math.max(-front.baseY,m.ground[0]-v.y), r=Math.max(-rear.baseY,m.ground[1]-v.y);
     m.rise=settle(m.rise,(f*b-r*a)/(b-a),k); m.slope=settle(m.slope,Math.atan2(f-r,b-a),k);
-    shell.position.y=m.rise+SHOULDER*Math.abs(Math.sin(v.roll)); shell.rotation.set(m.slope,0,v.roll);
+    shell.position.y=m.rise+SHOULDER*Math.abs(Math.sin(v.roll));
+    const pose=shell.rotation;
+    if (pose.x!==m.slope || pose.y!==0 || pose.z!==v.roll) pose.set(m.slope,0,v.roll);
     const angle=Math.abs(v.speed)>.6?clamp(Math.atan((b-a)*m.rate/v.speed)*1.5,-m.lock,m.lock):0;
     m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
-    for (const w of m.wheels) w.rotation.x-=v.speed*dt/w.baseY;
-    front.rotation.order="YXZ"; front.rotation.y=m.steer;
+    if (Math.abs(angle-m.steer)<1e-9) m.steer=angle;
+    for (const w of m.wheels) { const spin=v.speed*dt/w.baseY; if (spin) w.rotation.x-=spin; }
+    if (front.rotation.order!=="YXZ") front.rotation.order="YXZ";
+    if (front.rotation.y!==m.steer) front.rotation.y=m.steer;
     batch(m,!v.roll && !v.speed && !m.rise && !m.slope && !m.steer && !front.rotation.x && !rear.rotation.x);
     for (let i=0;i<m.riders.length;i++) m.riders[i].visible=v.seats?.[i]!=null;
-    m.shadow.position.y=.035+m.rise; m.shadow.rotation.x=-Math.PI/2+m.slope;
+    const tip=-Math.PI/2+m.slope;
+    m.shadow.position.y=.035+m.rise; if (m.shadow.rotation.x!==tip) m.shadow.rotation.x=tip;
+    if (commit(shell)) m.moved++;
+    commit(front); commit(rear); commit(m.shadow);
   }
   function burn(m,v,ease,time) {
     m.power+=((v.boost?1:0)-m.power)*ease;
     m.flare.visible=m.power>.04; m.flare.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*49)*.22)));
+    commit(m.flare);
   }
   function occupied(id) { return id!=null; }
   function still(w) { return w.position.y===w.baseY && w.rotation.x===0; }
@@ -842,49 +891,61 @@ export function vehicleView(scene,environment,fx,collision,map,vehicles=null,qua
       // A door gunner can pan freely without seeing the inside of the shell.
       root.visible=!hidden(m,v,p,boom) && v.hp>0;
       const lit=tier!=="low" && root.visible && (night || Math.abs(v.speed)>.01 || v.seats?.some(occupied));
-      root.position.set(v.x,v.y,v.z); root.rotation.y=v.yaw;
+      root.position.set(v.x,v.y,v.z); if (root.rotation.y!==v.yaw) root.rotation.y=v.yaw;
+      if (commit(root)) m.moved++;
       if (main) {
         const bend=dt>0?1-Math.exp(-dt*7):0, aloft=v.y>v.padY+.1, on=v.hp>0 && (v.team!=null || aloft);
-        shell.rotation.set(lean(shell.rotation.x,v.pitch*1.25+clamp(m.climb,-8,8)*.007,bend),0,lean(shell.rotation.z,v.roll-clamp(m.slip,-6,6)*.022,bend));
+        const pose=shell.rotation, nose=lean(pose.x,v.pitch*1.25+clamp(m.climb,-8,8)*.007,bend), bank=lean(pose.z,v.roll-clamp(m.slip,-6,6)*.022,bend);
+        if (pose.x!==nose || pose.y!==0 || pose.z!==bank) pose.set(nose,0,bank);
+        if (commit(shell)) m.moved++;
         m.rpm+=((on?29:.6)-m.rpm)*(1-Math.exp(-dt*3));
         main.rotation.y+=dt*m.rpm; tail.rotation.x+=dt*m.rpm*3;
         flare.visible=time%1<.16;
         m.power+=((on?clamp(.22+Math.abs(v.speed)/23*.5+Math.max(0,m.climb)/8*.6,0,1.25):0)-m.power)*ease;
         jets.visible=m.power>.04; jets.scale.set(1,1,Math.max(.01,m.power*(1+Math.sin(time*43)*.12)));
-        const floor=collision.ground(v.x,v.y+.2,v.z,.1,.05,false), near=on?clamp(1-(v.y-floor)/WASH,0,1):0, wave=time*1.3%1;
+        commit(main); commit(tail); commit(jets);
+        if (travelled(m,v)) m.ground[0]=collision.ground(v.x,v.y+.2,v.z,.1,.05,false);
+        const floor=m.ground[0], near=on?clamp(1-(v.y-floor)/WASH,0,1):0, wave=time*1.3%1;
         if (lit && v.y>floor+.1) beams.mount(m,time,Number.isFinite(floor)?floor:0);
         wash.visible=near>0;
         if (near) {
           wash.position.set(v.x,floor+.07,v.z); wash.scale.setScalar(2.6+wave*4.4); wash.material.opacity=near*(1-wave)*.42;
+          commit(wash);
           if (every(m,"dust",26*near,dt)) { const a=Math.random()*Math.PI*2; fx.dust(v.x+Math.cos(a)*4.2,floor,v.z+Math.sin(a)*4.2,1,.5+near*.5); }
         }
       } else if (m.slim) {
         balance(m,v,dt); burn(m,v,ease,time);
       } else {
-        shell.rotation.set(v.pitch,0,v.roll);
-        const s=Math.sin(v.yaw),c=Math.cos(v.yaw);
+        const pose=shell.rotation;
+        if (pose.x!==v.pitch || pose.y!==0 || pose.z!==v.roll) pose.set(v.pitch,0,v.roll);
+        if (commit(shell)) m.moved++;
+        const s=Math.sin(v.yaw),c=Math.cos(v.yaw), fresh=travelled(m,v);
         // The bicycle model: the angle the front wheels need for this turn at this speed.
         const angle=Math.abs(v.speed)>.6?clamp(Math.atan(2.54*m.rate/v.speed)*1.5,-m.lock,m.lock):0;
         m.steer+=(angle-m.steer)*(1-Math.exp(-dt*12));
+        if (Math.abs(angle-m.steer)<1e-9) m.steer=angle;
         let rise=0,bank=0;
-        let index=0;
-        for (const wheel of wheels) {
-          const {x,z}=wheel.position, radius=wheel.baseY??.435;
-          const h=collision.ground(v.x+x*c+z*s,v.y,v.z+z*c-x*s,.12,.5,false)-v.y;
-          const offset=Math.max(-radius,h);
+        for (let k=0;k<wheels.length;k++) {
+          const wheel=wheels[k], {x,z}=wheel.position, radius=wheel.baseY??.435;
+          if (fresh) m.ground[k]=collision.ground(v.x+x*c+z*s,v.y,v.z+z*c-x*s,.12,.5,false);
+          const offset=Math.max(-radius,m.ground[k]-v.y), spin=v.speed*dt/radius;
           wheel.position.y=radius+offset;
-          wheel.rotation.x-=v.speed*dt/radius;
-          if (z<0) { wheel.rotation.order="YXZ"; wheel.rotation.y=m.steer; }
-          if (m.tyres) {
-            wheel.updateMatrix();
-            m.tyres.setMatrixAt(index++,pose.multiplyMatrices(wheel.matrix,wheel.bind));
+          if (spin) wheel.rotation.x-=spin;
+          if (z<0) {
+            if (wheel.rotation.order!=="YXZ") wheel.rotation.order="YXZ";
+            if (wheel.rotation.y!==m.steer) wheel.rotation.y=m.steer;
+          }
+          if (commit(wheel) && m.tyres) {
+            m.tyres.setMatrixAt(k,swing.multiplyMatrices(wheel.matrix,wheel.bind));
+            m.tyres.instanceMatrix.needsUpdate=true;
           }
           rise-=offset/z/4; bank+=offset/x/4;
         }
         if (m.parked) batch(m,!v.pitch && !v.roll && !v.speed && !m.steer &&
           wheels.every(still));
-        if (m.tyres) m.tyres.instanceMatrix.needsUpdate=true;
-        m.shadow.rotation.set(-Math.PI/2+rise,0,bank,"ZXY");
+        const tip=-Math.PI/2+rise, lie=m.shadow.rotation;
+        if (lie.x!==tip || lie.y!==0 || lie.z!==bank || lie.order!=="ZXY") lie.set(tip,0,bank,"ZXY");
+        commit(m.shadow);
         burn(m,v,ease,time);
       }
       if (lit && !main) beams.mount(m,time);

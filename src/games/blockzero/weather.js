@@ -167,6 +167,16 @@ export function createWeather(scene, world, tier) {
   mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
   mesh.renderOrder = 5;
   scene.add(mesh);
+  // The roof check walks the collision grid. A camera that holds still gets the same answer.
+  const asked = new Float64Array(3).fill(NaN);
+  let open = false;
+  function skyAbove({ x, y, z }) {
+    if (asked[0] !== x || asked[1] !== y || asked[2] !== z) {
+      asked[0] = x; asked[1] = y; asked[2] = z;
+      open = world.collision.ceiling(x, y, z, .08) === Infinity;
+    }
+    return open;
+  }
   return {
     mesh, setTier,
     update(time, position, playing, indoor) {
@@ -174,8 +184,7 @@ export function createWeather(scene, world, tier) {
       // tall cell confirm that something actually spans the player's head.
       const x = Math.floor(position.x * scale + width / 2);
       const z = Math.floor(position.z * scale + height / 2);
-      mesh.visible = playing && !indoor && (position.y > (data[z * width + x] ?? 0) ||
-        world.collision.ceiling(position.x, position.y, position.z, .08) === Infinity);
+      mesh.visible = playing && !indoor && (position.y > (data[z * width + x] ?? 0) || skyAbove(position));
       if (!mesh.visible) return;
       uniforms.uTime.value = time;
       uniforms.uCamPos.value.copy(position);

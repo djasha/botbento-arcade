@@ -9,6 +9,16 @@ const HUE = { [MAT.concrete]: [.62, .57, .50], [MAT.wood]: [.42, .26, .14], [MAT
 const rand = (a, b) => a + Math.random() * (b - a), V = () => new THREE.Vector3();
 
 const NONE = Object.freeze([]);
+// A pool that holds still is not sent to the GPU again: compare with what it already carries.
+function put(mesh, i, matrix) {
+  const a = mesh.instanceMatrix.array, e = matrix.elements, at = i * 16;
+  for (let k = 0; k < 16; k++) if (a[at + k] !== Math.fround(e[k])) { mesh.setMatrixAt(i, matrix); mesh.instanceMatrix.needsUpdate = true; return; }
+}
+function paint(mesh, i, c) {
+  const a = mesh.instanceColor.array, at = i * 3;
+  if (a[at] === Math.fround(c.r) && a[at + 1] === Math.fround(c.g) && a[at + 2] === Math.fround(c.b)) return;
+  mesh.setColorAt(i, c); mesh.instanceColor.needsUpdate = true;
+}
 // Three clears the list after each upload. Repeatedly emptying and pushing
 // into the same JS array still allocates a new backing store each frame.
 // Keep a reusable list for each possible length, including the empty one.
@@ -112,7 +122,27 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots);
   // Each pool is drawn only until its last member has faded.
   const grains = [from, vel, look, hue], sparks = ring(grains, M), clouds = ring(grains, C, M);
-  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = (kind === 7 ? clouds : sparks).next(); clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life); from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); return i; }
+  // V8 stops inlining in a function as large as a strike, and then boxes every fraction that crosses a
+  // call. So a strike stores its numbers here and hands over only the kind: place 0-2, velocity 3-5,
+  // life 6, size 7, colour 8-10, alpha or floor 11, fall 12, drag 13. Slots 14-17 are spare draws.
+  const P = new Float64Array(18);
+  /** `rand(a, b)` into a slot: nothing comes back to be boxed. Pass only literals. */
+  function roll(slot, a, b) { P[slot] = a + Math.random() * (b - a); }
+  function emit(kind) {
+    const i = (kind === 7 ? clouds : sparks).next(), at = i * 4, end = clock.value + P[6];
+    if (end > clock.dotsEnd) clock.dotsEnd = end;
+    const F = from.array, W = vel.array, O = look.array, H = hue.array;
+    F[at] = P[0]; F[at+1] = P[1]; F[at+2] = P[2]; F[at+3] = clock.value;
+    W[at] = P[3]; W[at+1] = P[4]; W[at+2] = P[5]; W[at+3] = P[13];
+    O[at] = P[6]; O[at+1] = P[7]; O[at+2] = kind; O[at+3] = P[12];
+    H[at] = P[8]; H[at+1] = P[9]; H[at+2] = P[10]; H[at+3] = P[11];
+    return i;
+  }
+  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) {
+    P[0] = x; P[1] = y; P[2] = z; P[3] = vx; P[4] = vy; P[5] = vz; P[6] = life; P[7] = size;
+    P[8] = r; P[9] = g; P[10] = b; P[11] = a; P[12] = fall; P[13] = drag;
+    return emit(kind);
+  }
   /** Holds a particle back: the shader skips it until its birth time. */
   function hold(i, delay) { from.array[i * 4 + 3] += delay; clock.dotsEnd = Math.max(clock.dotsEnd, from.array[i * 4 + 3] + look.array[i * 4]); }
 
@@ -191,11 +221,11 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       const settle = Math.exp(-dt * 9); s.ox *= settle; s.oy *= settle; s.oz *= settle; const x = f.x + s.ox, y = f.y + s.oy, z = f.z + s.oz, speed = Math.hypot(f.vx, f.vy, f.vz);
       if (kind === "gl40") { s.turn += dt * 22; q.setFromUnitVectors(Z, forward.set(-f.vx, -f.vy, -f.vz).normalize()).multiply(qz.setFromAxisAngle(Z, s.turn)); }
       else { if (!f.rest) s.turn += dt * Math.min(11, speed * 1.1); q.setFromEuler(euler.set(f.rest ? 1.42 : s.turn, s.turn * .37, f.rest ? 0 : s.turn * .6)); }
-      mesh.setMatrixAt(mesh.count++, m4.compose(p3.set(x, y, z), q, s3.setScalar(kind === "gl40" ? 1.15 : 1.25)));
+      put(mesh, mesh.count++, m4.compose(p3.set(x, y, z), q, s3.setScalar(kind === "gl40" ? 1.15 : 1.25)));
       // The beacon beats faster as the fuse runs down.
       const left = Math.max(0, f.fuse); s.beat += dt * (kind === "gl40" ? 9 : 2.4 + 9 * Math.max(0, 1 - left / 2.6) ** 2); const on = kind === "gl40" || s.beat % 1 < .52, c = kind === "smoke" && Math.floor(s.beat) % 2 ? LED.smokeAlt : LED[kind];
       forward.set(0, kind === "gl40" ? 0 : ordnance(kind).lamp * 1.25, kind === "gl40" ? .06 : 0).applyQuaternion(q); const lx = x + forward.x, ly = y + forward.y, lz = z + forward.z;
-      lamp.setMatrixAt(lamp.count, m4.makeTranslation(lx, ly, lz)); lamp.setColorAt(lamp.count++, glow.setRGB(c[0], c[1], c[2]).multiplyScalar(on ? 1.2 : .05));
+      put(lamp, lamp.count, m4.makeTranslation(lx, ly, lz)); paint(lamp, lamp.count++, glow.setRGB(c[0], c[1], c[2]).multiplyScalar(on ? 1.2 : .05));
       if (on) spawn(2, lx, ly, lz, 0, 0, 0, .045, kind === "gl40" ? .30 : .24, c[0] * .42, c[1] * .42, c[2] * .42, 0);
       const moved = Math.hypot(x - s.x, y - s.y, z - s.z);
       if (moved > .05 && moved < 9) {
@@ -204,8 +234,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         s.x = x; s.y = y; s.z = z;
       } else if (moved >= 9) { s.x = x; s.y = y; s.z = z; }
     }
-    for (const kind in air) { const m = air[kind]; m.visible = m.count > 0; if (m.count) m.instanceMatrix.needsUpdate = true; }
-    lamp.visible = lamp.count > 0; if (lamp.count) lamp.instanceMatrix.needsUpdate = lamp.instanceColor.needsUpdate = true;
+    for (const kind in air) air[kind].visible = air[kind].count > 0;
+    lamp.visible = lamp.count > 0;
   }
 
   // Decals: bullet holes and scorch marks, drawn in one call.
@@ -236,11 +266,19 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1);
-  function decal(kind, x, y, z, nx, ny, nz, size, shade = .5) { const i = holesRing.next(); marks = Math.min(D, marks + 1); clock.marksEnd = clock.value + 22; q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28)); m4.compose(p3.set(x + nx * .006, y + ny * .006, z + nz * .006), q, s3.setScalar(size)).toArray(dm4.array, i * 16); dInfo.setXYZW(i, kind, Math.random(), clock.value, shade); dg.instanceCount = marks; }
+  const mark = new Float64Array(2); // size, shade
+  function decal(kind, x, y, z, nx, ny, nz) {
+    const i = holesRing.next(), at = i * 4, info = dInfo.array;
+    marks = Math.min(D, marks + 1); clock.marksEnd = clock.value + 22;
+    q.setFromUnitVectors(Z, n3.set(nx, ny, nz)).multiply(qz.setFromAxisAngle(Z, Math.random() * 6.28));
+    p3.set(x + nx * .006, y + ny * .006, z + nz * .006); s3.x = s3.y = s3.z = mark[0];
+    m4.compose(p3, q, s3).toArray(dm4.array, i * 16);
+    info[at] = kind; info[at+1] = Math.random(); info[at+2] = clock.value; info[at+3] = mark[1]; dg.instanceCount = marks;
+  }
 
   // Loose bodies: brass and mannequin heads.
-  const brass = [], B = high ? 40 : 14, brassMesh = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(.0052, .0056, .034, 7).rotateX(Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ color: 0xc99a5e, metalness: .92, roughness: .34 })), B); brassMesh.count = 0; brassMesh.frustumCulled = false; group.add(brassMesh);
-  const headMesh = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(.115, 14, 12).scale(.86, 1.12, 1)), keep(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: .5 })), 6), heads = []; headMesh.count = 0; headMesh.frustumCulled = false; group.add(headMesh);
+  const brass = [], B = high ? 40 : 14, brassMesh = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(.0052, .0056, .034, 7).rotateX(Math.PI / 2)), keep(new THREE.MeshStandardMaterial({ color: 0xc99a5e, metalness: .92, roughness: .34 })), B); brassMesh.count = 0; brassMesh.visible = brassMesh.frustumCulled = false; group.add(brassMesh);
+  const headMesh = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(.115, 14, 12).scale(.86, 1.12, 1)), keep(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: .5 })), 6), heads = []; headMesh.count = 0; headMesh.visible = headMesh.frustumCulled = false; group.add(headMesh);
   const euler = new THREE.Euler();
   // Bodies that have gone are used again.
   const spare = [];
@@ -307,8 +345,8 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   })),16);
   rings.name="Orbital"; rings.count=0; rings.visible=rings.frustumCulled=false; group.add(rings);
   function strike(x,y,z,t) {
-    phase.setX(rings.count,t);
-    rings.setMatrixAt(rings.count++,m4.makeTranslation(x,y+.045,z));
+    if (phase.array[rings.count]!==Math.fround(t)) { phase.setX(rings.count,t); phase.needsUpdate=true; }
+    put(rings,rings.count++,m4.makeTranslation(x,y+.045,z));
   }
   // Swept wings, sensor pod and a raised V-tail in one draw.
   const wing=keep(new THREE.BufferGeometry()), centre=V(), hull=[], lights=[];
@@ -327,6 +365,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     const a=clock.value*.56;
     drone.position.set(Math.cos(a)*32,0,-Math.sin(a)*32).add(centre);
     drone.rotation.set(0,a,-.25);
+    drone.updateMatrix();
   }
   let shake = 0; const flashAt = new THREE.Vector4(0,0,0,0);
   const glare = (x, y, z, power, r = 1, g = .72, b = .38) => { flashAt.set(x, y, z, Math.max(flashAt.w, power)); rig.uFlashColor.value.setRGB(r, g, b); };
@@ -343,29 +382,73 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   }
 
   const tint = [0,0,0];
+  // Steady fire lands strikes every few frames, so they fill the scratch in place. The order of the
+  // random draws is that of the visual: change it and every strike looks different.
   function impact(r, big = 1) {
     const { x, y, z, nx, ny, nz, mat } = r, lit = sunDir && collision.raycast(x + nx * .1, y + ny * .1, z + nz * .1, sunDir.x, sunDir.y, sunDir.z, 30) ? .38 : 1, base = HUE[mat] ?? HUE[0], c = tint, metal = mat === MAT.metal, stone = mat === MAT.concrete || mat === MAT.plaster;
     for (let i = 0; i < 3; i++) c[i] = base[i] * lit;
-    decal(metal ? 1 : stone ? .25 : 0, x, y, z, nx, ny, nz, metal ? .055 : (stone ? .15 : .085) * big, (c[0] + c[1] + c[2]) / 3 * .8);
+    mark[0] = metal ? .055 : (stone ? .15 : .085) * big; mark[1] = (c[0] + c[1] + c[2]) / 3 * .8;
+    decal(metal ? 1 : stone ? .25 : 0, x, y, z, nx, ny, nz);
     if (metal) {
       // A ricochet: white-gold streaks that arc, fall and cool to orange off a blinding contact point.
-      for (let i = 0, n = high ? 14 : 7; i < n; i++) { const v = rand(1.8, 6.5), long = i < 3; spawn(9, x + nx * .02, y + ny * .02, z + nz * .02, nx * v + rand(-2.8, 2.8), ny * v + rand(-.4, 3.2), nz * v + rand(-2.8, 2.8), long ? rand(.42, .68) : rand(.16, .42), long ? .014 : .008, 17, 12, 4.8, -1e4, 12, 1.3); }
-      spawn(2, x + nx * .05, y + ny * .05, z + nz * .05, 0, 0, 0, .07, .24 * big, 18, 13, 6, 0); spawn(6, x + nx * .05, y + ny * .05, z + nz * .05, 0, 0, 0, .08, .42 * big, 9, 6, 2.6, 0);
-    } else for (let i = 0; i < (stone ? 3 : 1); i++) spawn(9, x, y, z, nx * rand(1, 5) + rand(-2.4, 2.4), ny * rand(1, 5) + rand(-.6, 3), nz * rand(1, 5) + rand(-2.4, 2.4), rand(.10, .26), .007, 8, 4.4, 1.4, -1e4, 11, 1.4);
-    for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, c[0], c[1], c[2], metal ? .3 : .5, 0, 3);
+      for (let i = 0, n = high ? 14 : 7; i < n; i++) {
+        roll(14, 1.8, 6.5); const v = P[14], long = i < 3;
+        P[0] = x + nx * .02; P[1] = y + ny * .02; P[2] = z + nz * .02;
+        roll(3, -2.8, 2.8); roll(4, -.4, 3.2); roll(5, -2.8, 2.8); P[3] += nx * v; P[4] += ny * v; P[5] += nz * v;
+        if (long) roll(6, .42, .68); else roll(6, .16, .42); P[7] = long ? .014 : .008;
+        P[8] = 17; P[9] = 12; P[10] = 4.8; P[11] = -1e4; P[12] = 12; P[13] = 1.3; emit(9);
+      }
+      // The glint, then the star over it. Both stand still.
+      P[0] = x + nx * .05; P[1] = y + ny * .05; P[2] = z + nz * .05; P[3] = P[4] = P[5] = P[11] = P[12] = P[13] = 0;
+      P[6] = .07; P[7] = .24 * big; P[8] = 18; P[9] = 13; P[10] = 6; emit(2);
+      P[6] = .08; P[7] = .42 * big; P[8] = 9; P[9] = 6; P[10] = 2.6; emit(6);
+    } else for (let i = 0; i < (stone ? 3 : 1); i++) {
+      P[0] = x; P[1] = y; P[2] = z;
+      roll(14, 1, 5); roll(3, -2.4, 2.4); roll(15, 1, 5); roll(4, -.6, 3); roll(16, 1, 5); roll(5, -2.4, 2.4);
+      P[3] += nx * P[14]; P[4] += ny * P[15]; P[5] += nz * P[16];
+      roll(6, .10, .26); P[7] = .007; P[8] = 8; P[9] = 4.4; P[10] = 1.4; P[11] = -1e4; P[12] = 11; P[13] = 1.4; emit(9);
+    }
+    for (let i = 0; i < 2; i++) {
+      P[0] = x + nx * .04; P[1] = y + ny * .04; P[2] = z + nz * .04;
+      roll(14, .4, 1.6); roll(3, -.3, .3); roll(15, .4, 1.6); roll(4, 0, .6); roll(16, .4, 1.6); roll(5, -.3, .3);
+      P[3] += nx * P[14]; P[4] += ny * P[15]; P[5] += nz * P[16];
+      roll(6, .35, .8); roll(7, .13, .26); P[7] *= big; P[8] = c[0]; P[9] = c[1]; P[10] = c[2]; P[11] = metal ? .3 : .5; P[12] = 0; P[13] = 3; emit(1);
+    }
     if (stone) {
       // A hard, dense jet straight off the face, a ragged skirt that runs along it, then grit that drops.
-      for (let i = 1; i <= (high ? 3 : 2); i++) spawn(1, x + nx * .05, y + ny * .05, z + nz * .05, nx * i * 1.5, ny * i * 1.5 + .15, nz * i * 1.5, rand(.22, .4), (.26 - i * .045) * big, c[0] * 1.3, c[1] * 1.3, c[2] * 1.3, .8, 0, 7);
+      for (let i = 1; i <= (high ? 3 : 2); i++) {
+        P[0] = x + nx * .05; P[1] = y + ny * .05; P[2] = z + nz * .05;
+        P[3] = nx * i * 1.5; P[4] = ny * i * 1.5 + .15; P[5] = nz * i * 1.5;
+        roll(6, .22, .4); P[7] = (.26 - i * .045) * big; P[8] = c[0] * 1.3; P[9] = c[1] * 1.3; P[10] = c[2] * 1.3; P[11] = .8; P[12] = 0; P[13] = 7; emit(1);
+      }
       // Two directions that lie in the face.
       const level = Math.abs(ny) < .9, len = level ? Math.sqrt(nx * nx + nz * nz) : 1, ux = level ? nz / len : 1, uz = level ? -nx / len : 0, vx = ny * uz, vy = nz * ux - nx * uz, vz = -ny * ux;
-      for (let i = 0, n = high ? 7 : 3, turn = rand(0, 6.28); i < n; i++) {
-        const a = turn + i * 6.283 / n + rand(-.35, .35), v = rand(.8, 2.6), p = Math.cos(a) * v, q = Math.sin(a) * v;
-        spawn(1, x + nx * .06, y + ny * .06, z + nz * .06, ux * p + vx * q + nx * .5, vy * q + ny * .5, uz * p + vz * q + nz * .5, rand(.34, .7), rand(.1, .17) * big, c[0] * 1.2, c[1] * 1.2, c[2] * 1.2, .58, .8, 8);
-        if (high || i < 2) spawn(0, x + nx * .03, y + ny * .03, z + nz * .03, (ux * p + vx * q) * 1.5 + nx * 2, vy * q * 1.5 + ny * 2 + 1, (uz * p + vz * q) * 1.5 + nz * 2, rand(.12, .26), .006, c[0] * 1.6, c[1] * 1.5, c[2] * 1.3, 0, 12, 2);
+      roll(17, 0, 6.28);
+      for (let i = 0, n = high ? 7 : 3; i < n; i++) {
+        roll(14, -.35, .35); roll(15, .8, 2.6);
+        const a = P[17] + i * 6.283 / n + P[14], v = P[15], p = Math.cos(a) * v, q = Math.sin(a) * v;
+        P[0] = x + nx * .06; P[1] = y + ny * .06; P[2] = z + nz * .06;
+        P[3] = ux * p + vx * q + nx * .5; P[4] = vy * q + ny * .5; P[5] = uz * p + vz * q + nz * .5;
+        roll(6, .34, .7); roll(7, .1, .17); P[7] *= big; P[8] = c[0] * 1.2; P[9] = c[1] * 1.2; P[10] = c[2] * 1.2; P[11] = .58; P[12] = .8; P[13] = 8; emit(1);
+        if (high || i < 2) {
+          P[0] = x + nx * .03; P[1] = y + ny * .03; P[2] = z + nz * .03;
+          P[3] = (ux * p + vx * q) * 1.5 + nx * 2; P[4] = vy * q * 1.5 + ny * 2 + 1; P[5] = (uz * p + vz * q) * 1.5 + nz * 2;
+          roll(6, .12, .26); P[7] = .006; P[8] = c[0] * 1.6; P[9] = c[1] * 1.5; P[10] = c[2] * 1.3; P[11] = 0; P[12] = 12; P[13] = 2; emit(0);
+        }
       }
-      for (let i = 0; i < (high ? 6 : 2); i++) spawn(2, x + nx * .03, y + ny * .03, z + nz * .03, nx * rand(1, 4) + rand(-1.4, 1.4), ny * rand(1, 4) + rand(0, 2.4), nz * rand(1, 4) + rand(-1.4, 1.4), rand(.4, .8), rand(.022, .042), c[0] * .3, c[1] * .3, c[2] * .3, 1, 12, .4);
+      for (let i = 0; i < (high ? 6 : 2); i++) {
+        P[0] = x + nx * .03; P[1] = y + ny * .03; P[2] = z + nz * .03;
+        roll(14, 1, 4); roll(3, -1.4, 1.4); roll(15, 1, 4); roll(4, 0, 2.4); roll(16, 1, 4); roll(5, -1.4, 1.4);
+        P[3] += nx * P[14]; P[4] += ny * P[15]; P[5] += nz * P[16];
+        roll(6, .4, .8); roll(7, .022, .042); P[8] = c[0] * .3; P[9] = c[1] * .3; P[10] = c[2] * .3; P[11] = 1; P[12] = 12; P[13] = .4; emit(2);
+      }
     }
-    if (!metal) for (let i = 0; i < 3; i++) spawn(2, x, y, z, nx * rand(1, 3) + rand(-1, 1), ny * rand(1, 3) + rand(0, 2), nz * rand(1, 3) + rand(-1, 1), rand(.3, .6), rand(.012, .03), c[0] * .5, c[1] * .5, c[2] * .5, 1, 9);
+    if (!metal) for (let i = 0; i < 3; i++) {
+      P[0] = x; P[1] = y; P[2] = z;
+      roll(14, 1, 3); roll(3, -1, 1); roll(15, 1, 3); roll(4, 0, 2); roll(16, 1, 3); roll(5, -1, 1);
+      P[3] += nx * P[14]; P[4] += ny * P[15]; P[5] += nz * P[16];
+      roll(6, .3, .6); roll(7, .012, .03); P[8] = c[0] * .5; P[9] = c[1] * .5; P[10] = c[2] * .5; P[11] = 1; P[12] = 9; P[13] = 0; emit(2);
+    }
     // Only a blade reports a wall strike as a slash.
     if (r.type === "slash") thermal(x, y, z, nx, ny, nz);
   }
@@ -477,8 +560,9 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   }
   muzzleLight.name = "Muzzle flash";
   muzzleLight.visible = false;
-  // The shaders and instance matrices place everything except the drone and light.
-  group.matrixAutoUpdate = false; for (const o of group.children) if (o !== drone) o.matrixAutoUpdate = false;
+  // The shaders and instance matrices place everything, and the drone composes its own matrix when
+  // it moves. The muzzle light, added after, keeps three's own update.
+  group.matrixAutoUpdate = false; for (const o of group.children) o.matrixAutoUpdate = false;
   group.add(muzzleLight);
   return {
     group, muzzleLight,
@@ -505,7 +589,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     },
     fall(x, y, z) {
       const floor = collision.raycast(x,y+.35,z,0,-1,0,3);
-      if (floor && floor.ny > .8) decal(3,x,y+.35-floor.t,z,floor.nx,floor.ny,floor.nz,.95);
+      if (floor && floor.ny > .8) { mark[0]=.95; mark[1]=.5; decal(3,x,y+.35-floor.t,z,floor.nx,floor.ny,floor.nz); }
     },
     body(x, y, z, fx, fz, zone) {
       const head = zone === "head", lower = zone === "lower", dummy = zone === "dummy";
@@ -526,13 +610,14 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         spawn(2,x,y,z,dx*v+rand(-1,1),rand(.1,2),dz*v+rand(-1,1),rand(.18,.39),rand(.012,.036),.42,.002,.008,.95,10);
       }
       const wall = collision.raycast(x,y,z,dx,0,dz,3);
-      if (wall) decal(3,x+dx*wall.t,y,z+dz*wall.t,wall.nx,wall.ny,wall.nz,size);
+      mark[1]=.5;
+      if (wall) { mark[0]=size; decal(3,x+dx*wall.t,y,z+dz*wall.t,wall.nx,wall.ny,wall.nz); }
       const floor = collision.ground(x,y,z,.04,0,false);
       if (y-floor < 3) {
-        decal(3,x,floor,z,0,1,0,size*1.25);
+        mark[0]=size*1.25; decal(3,x,floor,z,0,1,0);
         const d = rand(.2,.54), px = x + dx*d, pz = z + dz*d;
         const ground = collision.raycast(px,y,pz,0,-1,0,3);
-        if (ground && ground.ny > .8) decal(3,px,y-ground.t,pz,ground.nx,ground.ny,ground.nz,size*.55);
+        if (ground && ground.ny > .8) { mark[0]=size*.55; decal(3,px,y-ground.t,pz,ground.nx,ground.ny,ground.nz); }
       }
     },
     /** A screen you cannot see through: a low skirt, a dense heart and a rolling crown. */
@@ -551,7 +636,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       spawn(3, x, y + .25, z, 0, 0, 0, .34, 9.5, 2.2, 4.4, 5.2); spawn(5, x, y + .10, z, 0, 0, 0, .46, 6.2, 1.8, 4.2, 5.4, .05);
       for (let i = 0; i < (high ? 54 : 20); i++) { const a = rand(0, 6.28), u = rand(-.25, 1), v = rand(9, 24), w = Math.sqrt(1 - u * u); spawn(0, x, y + .15, z, Math.cos(a) * w * v, u * v, Math.sin(a) * w * v, rand(.12, .42), .016, 7, 10, 13, 0, 7, 3.2); }
       for (let i = 0; i < (high ? 12 : 5); i++) spawn(1, x + rand(-.2, .2), y + rand(.1, .5), z + rand(-.2, .2), rand(-2.4, 2.4), rand(.4, 1.8), rand(-2.4, 2.4), rand(.7, 1.6), rand(.5, 1.0), .74, .78, .82, .42, -.2, 2.6);
-      const f = collision.ground(x, y + .2, z, .05, .3, false); if (y - f < .8) decal(2, x, f, z, 0, 1, 0, 1.1);
+      const f = collision.ground(x, y + .2, z, .05, .3, false); if (y - f < .8) { mark[0] = 1.1; mark[1] = .5; decal(2, x, f, z, 0, 1, 0); }
     },
     /** Metal on stone: a pinch of sparks off the surface it hit. */
     clink(x, y, z, nx = 0, ny = 1, nz = 0, force = .5) {
@@ -577,7 +662,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     shell(x, y, z, vx, vy, vz, big, own) { toss(brass, B, x, y, z, vx, vy, vz, rand(0, 6), rand(0, 6), rand(-20, 20), rand(-20, 20), (big ? 1.7 : 1) * (own ? .62 : 1)); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; toss(heads, 6, e.x, e.y, e.z, (e.x - e.fx) / l * 3.6 + rand(-1, 1), rand(3.2, 5), (e.z - e.fz) / l * 3.6 + rand(-1, 1), 0, 0, rand(-9, 9), rand(-9, 9), 1); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
     explode(x, y, z, size = 1, orbital = false) {
-      glare(x, y + .6, z, 78 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false), low = y - f < 1; if (low) decal(2, x, f, z, 0, 1, 0, 3.4 * size);
+      glare(x, y + .6, z, 78 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false), low = y - f < 1; if (low) { mark[0] = 3.4 * size; mark[1] = .5; decal(2, x, f, z, 0, 1, 0); }
       // Soot first, so the fire burns in front of it.
       for (let i = 0; i < (high ? 24 : 9); i++) spawn(1, x + rand(-.6, .6) * size, y + rand(.2, 1) * size, z + rand(-.6, .6) * size, rand(-2.6, 2.6) * size, rand(1.4, 4.8) * size, rand(-2.6, 2.6) * size, rand(1.6, 3.8), rand(1, 1.9) * size, .105, .092, .084, .80, -.75, 1.7);
       // The fireball swells, curls upward and burns out into soot.
@@ -641,7 +726,6 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         if (s.age<1) strike(s.x,s.y,s.z,Math.max(.001,s.age));
       }
       rings.visible=rings.count>0;
-      if (rings.visible) phase.needsUpdate=rings.instanceMatrix.needsUpdate=true;
       if (drone.visible && dt>0) {
         orbit();
         const {x,y,z}=drone.position;

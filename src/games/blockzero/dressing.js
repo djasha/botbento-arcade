@@ -298,6 +298,25 @@ function still(mesh) {
   mesh.computeBoundingSphere();
 }
 
+// A BatchedMesh rebuilds its draw list and sends it to the GPU on every pass, also when the same camera
+// looks again at the same batch. Keep the list until the view, a shadow pass or a visibility changes it.
+function holdList(batch) {
+  const seen=new Float64Array(48).fill(NaN), draw=batch.onBeforeRender, cast=batch.onBeforeShadow;
+  batch.onBeforeRender=function(renderer,scene,camera,geometry,material,group) {
+    const p=camera.projectionMatrix.elements, v=camera.matrixWorldInverse.elements, w=this.matrixWorld.elements;
+    // Strictly false: should a later three drop the flag, every pass rebuilds as before.
+    let same=this._visibilityChanged===false;
+    for (let i=0;i<16;i++) if (seen[i]!==p[i] || seen[i+16]!==v[i] || seen[i+32]!==w[i]) {
+      seen[i]=p[i]; seen[i+16]=v[i]; seen[i+32]=w[i]; same=false;
+    }
+    if (!same) draw.call(this,renderer,scene,camera,geometry,material,group);
+  };
+  batch.onBeforeShadow=function(renderer,object,camera,shadowCamera,geometry,depthMaterial,group) {
+    seen[0]=NaN; // The shadow camera writes the same list.
+    cast.call(this,renderer,object,camera,shadowCamera,geometry,depthMaterial,group);
+  };
+}
+
 export function dressLevel(root, source, id, placements, detail=false) {
   const items=[], registry=new Map();
   let vertices=0, indices=0;
@@ -362,15 +381,17 @@ export function dressLevel(root, source, id, placements, detail=false) {
   batch.receiveShadow=true;
   // Distant cliffs and port scenery never cast shadows into playable lanes.
   if (distant.length) {
-    batch.onBeforeShadow=function(...args) {
+    // Named arguments: a rest list would be allocated for every shadow pass.
+    batch.onBeforeShadow=function(renderer,object,camera,shadowCamera,geometry,depthMaterial,group) {
       for (const slot of distant) this.setVisibleAt(slot,false);
-      THREE.BatchedMesh.prototype.onBeforeShadow.apply(this,args);
+      THREE.BatchedMesh.prototype.onBeforeShadow.call(this,renderer,object,camera,shadowCamera,geometry,depthMaterial,group);
     };
     batch.onAfterShadow=function() {
       for (const slot of distant) this.setVisibleAt(slot,true);
     };
   }
   still(batch);
+  holdList(batch);
   root.add(batch);
   return ()=>{
     batch.removeFromParent();
@@ -766,14 +787,25 @@ export function instanceDressing(root, source, manifest, models, shadows = false
     }
     if (mixed) mark(batch,entries);
     still(batch);
+    holdList(batch);
     root.add(batch);
     batches.push(batch);
   }
   const culled=runs.filter(({mesh})=>!mesh.parent.isBatchedMesh).map(({mesh,bounds})=>({
     mesh,bounds,visible:bounds.map(()=>true),matrices:mesh.instanceMatrix.clone(),colors:mesh.instanceColor.clone(),
   }));
+  const planes=new Float64Array(24).fill(NaN);
   return {
     update(frustum) {
+      // The bounds never move: the same frustum gives the same answer.
+      const faces=frustum.planes;
+      let turned=!faces;
+      for (let i=0;faces && i<6;i++) {
+        const {normal,constant}=faces[i], k=i*4;
+        if (planes[k]===normal.x && planes[k+1]===normal.y && planes[k+2]===normal.z && planes[k+3]===constant) continue;
+        planes[k]=normal.x; planes[k+1]=normal.y; planes[k+2]=normal.z; planes[k+3]=constant; turned=true;
+      }
+      if (!turned) return;
       for (const {mesh,bounds,visible,matrices,colors} of culled) {
         let changed=false;
         for (let i=0;i<bounds.length;i++) {
