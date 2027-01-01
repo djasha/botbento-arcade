@@ -1,0 +1,340 @@
+// The giant kitten. Tabletop is y = 0, the cat looks toward +Z.
+import * as THREE from "three";
+import { TAU, ball, bell, build, clamp, fuse, grid, lerp, place, ring, smooth, steps, tint, tube } from "./toys-shape.js";
+
+const FUR = new THREE.Color("#4b586b"), DUSK = new THREE.Color("#333e50"), MIST = new THREE.Color("#68778c");
+const VANILLA = new THREE.Color("#fff0d4"), BUTTER = new THREE.Color("#f3d9b0");
+const PINK = new THREE.Color("#f39a9f"), ROSE = new THREE.Color("#e77f8a"), INK = new THREE.Color("#1a1c26");
+const HEAD_Y = 4, PAW_X = 3.25, PAW_TIP = 1.3956, REST_Z = 3, REACH_Z = 8;
+const SHOULDER = new THREE.Vector3(2.75, 2.1, -2.4);
+const EYE = { x: 1.62, y: 0.12, z: 1.98, r: 1.16 };
+const mix = (a, b, t) => a.clone().lerp(b, clamp(t));
+
+// Repeatable per-strand variation: neighbouring columns get slightly different shade and height.
+const strand = (i) => { const v = Math.sin(i * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v) - 0.5; };
+const brushed = (color, i, k = 0.2) => color.clone().multiplyScalar(1 + k * strand(i));
+
+// Direction on the unit sphere to the sculpted head surface.
+function headPoint(x, y, z) {
+  const near = (px, py, pz, w) => { const l = Math.hypot(px, py, pz); return Math.exp(-((x - px / l) ** 2 + (y - py / l) ** 2 + (z - pz / l) ** 2) / w); };
+  const cheek = 1 + 0.07 * bell(y + 0.3, 0.35) - 0.06 * smooth(0.3, 1, y);
+  const puff = near(-0.17, -0.33, 1, 0.05) + near(0.17, -0.33, 1, 0.05), bridge = near(0, -0.08, 1, 0.05), socket = near(-0.44, 0.03, 0.85, 0.06) + near(0.44, 0.03, 0.85, 0.06);
+  const chin = near(0, -0.6, 0.85, 0.035);
+  return [
+    3.72 * x * cheek,
+    3.25 * y * (1 - 0.05 * smooth(0.5, 1, y)) - 0.12 * puff,
+    2.95 * z + 0.62 * puff + 0.34 * bridge - 0.3 * socket + 0.3 * chin,
+  ];
+}
+
+// The tuxedo mask: a blaze that narrows between the eyes and floods the muzzle and chin.
+function mask(x, y, z) {
+  if (z < 0) return 0;
+  const half = y > -0.02 ? lerp(0.115, 0.012, smooth(-0.02, 0.62, y)) : lerp(0.115, 0.62, smooth(-0.02, -0.5, y) ** 1.25);
+  return smooth(0.022, -0.022, Math.abs(x) - half) * smooth(0.66, 0.6, y);
+}
+function coat(x, y, z) {
+  const c = mix(FUR, DUSK, smooth(0.1, 0.95, y) * 0.55 + smooth(0.2, -0.8, z) * 0.5);
+  c.lerp(MIST, 0.5 * bell(y + 0.18, 0.28) * smooth(0.45, 0.9, Math.abs(x)));
+  // Soft forehead strokes keep the brow from reading as a plain ball.
+  if (z > 0 && y > 0.4) c.lerp(DUSK, 0.75 * smooth(0.035, 0.015, Math.abs(Math.abs(x) - 0.17 - (y - 0.4) * 0.16)) * smooth(0.48, 0.56, y) * smooth(0.92, 0.8, y));
+  return c.lerp(y < -0.45 ? mix(VANILLA, BUTTER, smooth(-0.6, -1, y) * 0.6) : VANILLA, mask(x, y, z));
+}
+
+// One curved lock of fur, three-sided and pointed.
+function lock(from, dir, normal, length, width, color, tip = color) {
+  const d = new THREE.Vector3(...dir).normalize(), n = new THREE.Vector3(...normal).normalize(), s = d.clone().cross(n).normalize();
+  const o = new THREE.Vector3(...from), points = [], index = [];
+  const levels = [[0, 1], [0.38, 0.86], [0.74, 0.46]];
+  for (const [t, w] of levels) for (const [a, b] of [[-1, 0], [0, 0.55], [1, 0], [0, -0.3]]) {
+    points.push(o.clone().addScaledVector(d, t * length).addScaledVector(n, 0.16 * length * Math.sin(t * 2.2) + b * w * width).addScaledVector(s, a * w * width).toArray());
+  }
+  points.push(o.clone().addScaledVector(d, length).addScaledVector(n, 0.02 * length).toArray());
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) { const a = i * 4 + j, b = i * 4 + (j + 1) % 4; index.push(a, b, a + 4, b, b + 4, a + 4); }
+  for (let j = 0; j < 4; j++) index.push(8 + j, 8 + (j + 1) % 4, 12);
+  const g = build(points, index);
+  const a = new THREE.Color(color), b = new THREE.Color(tip);
+  return tint(g, (p, i) => i === 12 ? b : a.clone().lerp(b, Math.floor(i / 4) * 0.3));
+}
+
+function buildHead() {
+  // Longitude is warped so the face gets most of the vertices and the mask edge stays crisp.
+  const lons = Array.from({ length: 128 }, (_, i) => { const a = -Math.PI + i / 128 * TAU; return a - 0.52 * Math.sin(a); });
+  const dir = (lat, lon) => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+  const lats = steps(Math.PI / 2 - 0.001, -Math.PI / 2 + 0.001, 72); // north to south winds outward
+  const skull = grid(lats, lons, (a, b) => { const k = 1 + 0.011 * strand(lons.indexOf(b)) * Math.cos(a); return headPoint(...dir(a, b)).map((v) => v * k); }, { wrap: true });
+  const dirs = lats.flatMap((a) => lons.map((b) => dir(a, b)));
+  const parts = [tint(skull, (_, i) => brushed(coat(...dirs[i]), i % 128, 0.16))];
+  // Cheek ruffs, crown tuft and chin fluff break up the silhouette.
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 11; i++) for (const back of [0, 1, 2]) {
+      const y = -0.02 - i * 0.066 - back * 0.022, z = 0.3 - back * 0.2 + 0.1 * strand(i * 3 + back), x = s * Math.sqrt(1 - y * y - z * z), p = headPoint(x, y, z);
+      const fan = bell(i - 5.5, 5), shade = mix(coat(x, y, z), DUSK, back * 0.18);
+      parts.push(lock([p[0] * 0.95, p[1] * 0.97, p[2] * 0.97], [s * (1.05 - i * 0.035), -0.5 - i * 0.07, 0.05 - back * 0.14], [s * 0.5, 0.2, 1], (0.55 + 0.5 * fan) * (1 + 0.4 * strand(i + back * 7)), 0.16, shade, mix(shade, MIST, 0.35)));
+    }
+  }
+  for (const [x, len, lean] of [[-0.34, 0.5, -0.7], [-0.16, 0.72, -0.25], [0.04, 0.9, 0.15], [0.2, 0.66, 0.5], [0.38, 0.46, 0.9]]) parts.push(lock([x, 2.93, 0.62], [lean, 1, 0.5], [0, 0.2, 1], len, 0.14, mix(FUR, DUSK, 0.6), FUR));
+  return fuse(parts);
+}
+
+function buildEar(side) {
+  const H = 2.75, W = 1.42, at = (v, u, thick) => {
+    const w = W * (1 - v ** 1.9) ** 0.8 + 0.05 * (1 - v), cup = 0.5 * (1 - v * 0.55);
+    const rim = 1 - u * u;
+    return [u * w + side * 0.5 * v * v, v * H, -cup * rim - thick * (0.26 * rim * (1 - v * 0.6) + 0.02) - 0.16 * v * v];
+  };
+  const vs = [...steps(0, 0.8, 12), 0.86, 0.91, 0.95, 0.98, 0.999], us = steps(-1, 1, 20);
+  const uv = vs.flatMap((v) => us.map((u) => [v, u]));
+  const front = grid(vs, us, (v, u) => at(v, u, 0), { out: () => [0, 0, 1] });
+  const back = grid(vs, us, (v, u) => at(v, u, 1), { out: () => [0, 0, -1] });
+  const inner = (v, u) => smooth(0.8, 0.66, Math.abs(u)) * smooth(0.9, 0.78, v);
+  const parts = [
+    tint(front, (_, i) => mix(mix(FUR, MIST, 0.5), mix(ROSE, PINK, uv[i][0] * 1.3), inner(...uv[i]))),
+    tint(back, (_, i) => mix(FUR, DUSK, 0.35 + uv[i][0] * 0.5)),
+  ];
+  const rim = [...vs.map((v) => at(v, -1, 0.5)), ...vs.slice().reverse().map((v) => at(v, 1, 0.5))];
+  parts.push(tint(tube(rim, 0.085, 44, 6), mix(FUR, MIST, 0.4)));
+  // Vanilla fluff spills out of the inner corner.
+  for (const [u, v, lean, len] of [[-side * 0.72, 0.1, side * 0.42, 1.15], [-side * 0.5, 0.05, side * 0.3, 1.35], [-side * 0.24, 0.03, side * 0.14, 1.05], [side * 0.45, 0.04, -side * 0.24, 0.85]]) {
+    parts.push(lock(at(v, u, -0.1), [lean, 1, 0.22], [0, 0, 1], len, 0.15, BUTTER, VANILLA));
+  }
+  return fuse(parts);
+}
+
+function buildEyeball() {
+  const rings = [0.001, 0.25, 0.45, 0.55, 0.65, 0.75, 0.86, 0.97, 1.08, 1.17, 1.24, 1.31, 1.45, 1.75, 2.1], around = ring(48);
+  const g = grid(rings, around, (a, t) => [Math.sin(a) * Math.cos(t), Math.sin(a) * Math.sin(t), Math.cos(a)], { out: (x, y, z) => [x, y, z], wrap: true });
+  const honey = new THREE.Color("#ffc53d"), lime = new THREE.Color("#a9d64e"), teal = new THREE.Color("#2f9c8c"), edge = new THREE.Color("#12474e");
+  return tint(g, (_, i) => {
+    const a = rings[Math.floor(i / 48)], k = i % 48, t = around[k];
+    if (a > 1.2) return INK;
+    const c = mix(honey, lime, smooth(0.45, 0.78, a)).lerp(teal, smooth(0.75, 1.1, a)).lerp(edge, smooth(1.04, 1.2, a));
+    c.lerp(k % 2 ? edge : honey, 0.16 * smooth(0.45, 0.65, a) * smooth(1.2, 0.95, a)); // iris fibres
+    return c.multiplyScalar(lerp(0.72, 1.18, smooth(0.9, -0.9, Math.sin(t)))); // lit from below, like a real lens
+  });
+}
+
+function buildLid(upper) {
+  // Half shells that swing around X; the rim row is the dark lash line.
+  const s = upper ? 1 : -1, lats = [-0.02, 0.05, 0.1, 0.2, 0.42, 0.7, 1.0, 1.3, Math.PI / 2 - 0.001], lons = ring(40);
+  const g = grid(lats, lons, (a, b) => { const r = a < 0 ? 1.035 : a < 0.06 ? 1.085 : 1.075; return [r * Math.cos(a) * Math.sin(b), s * r * Math.sin(a), r * Math.cos(a) * Math.cos(b)]; }, { out: (x, y, z) => [x, y, z], wrap: true });
+  return tint(g, (_, i) => { const row = Math.floor(i / 40); return row < 2 ? INK : mix(upper ? MIST : FUR, FUR, row / 5); });
+}
+
+function buildFace() {
+  const parts = [], on = (x, y, lift = 0) => {
+    const ny = y / 3.25, nx = x / 3.72, p = headPoint(nx, ny, Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)));
+    return [p[0], p[1], p[2] + lift];
+  };
+  // Nose: a soft rounded triangle with two nostril dimples.
+  const nose = ball(1, 24, 16), q = nose.attributes.position;
+  for (let i = 0; i < q.count; i++) {
+    const y = q.getY(i), w = lerp(0.42, 1, smooth(-1, 0.45, y));
+    q.setXYZ(i, q.getX(i) * w * 0.46, y * 0.3, q.getZ(i) * 0.3);
+  }
+  nose.computeVertexNormals();
+  const n = on(0, -0.62);
+  parts.push(tint(place(nose, [0, n[1] + 0.02, n[2] + 0.1], [-0.18, 0, 0]), PINK));
+  for (const s of [-1, 1]) parts.push(tint(place(ball(0.075, 10, 8), [s * 0.19, n[1] - 0.06, n[2] + 0.34], [0, 0, s * 0.5], [1.15, 0.7, 0.5]), new THREE.Color("#a8485a")));
+  const line = mix(INK, ROSE, 0.22);
+  parts.push(tint(tube([on(0, -0.84, 0.05), on(0, -1.0, 0.035), on(0, -1.14, 0.035)], 0.042, 8, 6), line));
+  for (const s of [-1, 1]) {
+    parts.push(tint(tube([on(0, -1.12, 0.03), on(s * 0.2, -1.33, 0.03), on(s * 0.5, -1.38, 0.03), on(s * 0.78, -1.22, 0.03), on(s * 0.9, -1.04, 0.03)], 0.046, 20, 6), line));
+    for (const [x, y] of [[0.5, -0.86], [0.74, -0.98], [0.56, -1.1], [0.82, -0.78]]) parts.push(tint(place(ball(0.04, 8, 6), on(s * x, y, 0.005)), mix(BUTTER, INK, 0.45)));
+  }
+  return fuse(parts);
+}
+
+function buildWhiskers() {
+  const parts = [], whisker = (from, mid, to, r) => {
+    const path = new THREE.QuadraticBezierCurve3(new THREE.Vector3(...from), new THREE.Vector3(...mid), new THREE.Vector3(...to));
+    const g = new THREE.TubeGeometry(path, 14, r, 5), p = g.attributes.position, c = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { // taper to a fine tip
+      const t = Math.floor(i / 6) / 14;
+      path.getPointAt(t, c);
+      const k = 1 - 0.9 * t;
+      p.setXYZ(i, c.x + (p.getX(i) - c.x) * k, c.y + (p.getY(i) - c.y) * k, c.z + (p.getZ(i) - c.z) * k);
+    }
+    parts.push(tint(g, "#fffaf0"));
+  };
+  for (const s of [-1, 1]) {
+    for (const [y, rise, len] of [[-0.78, 0.75, 4.4], [-0.96, 0.05, 4.7], [-1.1, -0.7, 4.3]]) whisker([s * 0.75, y, 3.05], [s * 2.5, y + rise * 0.7 + 0.28, 4.1], [s * (0.75 + len), y + rise - 0.3, 2.9], 0.042);
+    for (const [x, lean] of [[1.35, 0.25], [1.75, 0.75]]) whisker([s * x, 1.5, 2.35], [s * (x + lean * 0.4), 2.3, 3.0], [s * (x + lean * 1.5), 3.0, 2.8], 0.03);
+  }
+  return fuse(parts);
+}
+
+// Paw origin sits on the table below the palm; the toes reach PAW_TIP forward.
+function buildPaw() {
+  const fur = [], pads = [], toes = [[-0.78, 0.56], [-0.28, 0.9], [0.28, 0.9], [0.78, 0.56]];
+  const palm = ball(1, 32, 20), p = palm.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setXYZ(i, p.getX(i) * 1.1, 0.72 + y * (y < 0 ? 0.7 : 0.62), p.getZ(i) * 1.22 - 0.12); }
+  palm.computeVertexNormals();
+  fur.push(tint(palm, VANILLA));
+  for (const [x, z] of toes) {
+    fur.push(tint(place(ball(0.42, 20, 14), [x, 0.5, z], [0, 0, 0], [0.88, 1.12, 1.18]), VANILLA));
+    // Beans sit low on the toe front, so a little pink shows even at rest.
+    pads.push(tint(place(ball(0.21, 16, 12), [x * 1.02, 0.17, z + 0.24], [0.5, 0, 0], [1.05, 0.52, 1.1]), PINK));
+  }
+  for (const x of [-0.56, 0, 0.56]) {
+    const z = 1.14 - Math.abs(x) * 0.42;
+    fur.push(tint(tube([[x, 0.34, z + 0.03], [x, 0.66, z + 0.06], [x * 0.94, 0.98, z - 0.14], [x * 0.9, 1.14, z - 0.4]], 0.028, 10, 5), mix(BUTTER, INK, 0.4)));
+  }
+  for (const [x, z, r] of [[0, 0.05, 0.42], [-0.3, -0.2, 0.3], [0.3, -0.2, 0.3]]) pads.push(tint(place(ball(r, 18, 12), [x, 0.12, z], [0, 0, 0], [1, 0.34, 0.86]), ROSE));
+  return [fuse(fur), fuse(pads)].map((g) => { // rest flat on the tabletop
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, Math.max(0.012, p.getY(i)));
+    return g;
+  });
+}
+
+// Unit-long foreleg along +Z, stretched between shoulder and paw when posed.
+function buildArm() {
+  const ts = steps(0, 1, 30), around = ring(28);
+  const g = grid(ts, around, (t, a) => {
+    const r = lerp(1.08, 0.8, smooth(0, 0.85, t)) * Math.sqrt(1 - clamp((t - 0.93) / 0.071) ** 2 * 0.9);
+    return [Math.cos(a) * r, Math.sin(a) * r * 0.94, t];
+  }, { out: (x, y) => [x, y, 0], wrap: true });
+  // Mitten cuff with a zigzag fur edge.
+  return tint(g, (_, i) => { const t = ts[Math.floor(i / 28)], k = i % 28; return brushed(mix(mix(FUR, DUSK, 0.35 * (1 - t)), VANILLA, smooth(0.64, 0.7, t + 0.07 * strand(k))), k, 0.12); });
+}
+
+function buildBody() {
+  const lats = steps(-0.3, Math.PI / 2 - 0.001, 32), lons = ring(64);
+  const at = (a, b) => [4.15 * Math.cos(a) * Math.sin(b), Math.max(0.01, 1.5 + 4.1 * Math.sin(a)), -4.1 + 3.5 * Math.cos(a) * Math.cos(b)];
+  const g = grid(lats, lons, at, { out: (x, y, z) => [x, y - 1.5, z + 4.1], wrap: true });
+  const parts = [tint(g, (p, i) => { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); return brushed(mix(mix(FUR, DUSK, smooth(1, 5, y) * 0.8), VANILLA, z > -2 ? smooth(1.9, 1.5, Math.abs(x)) : 0), i % 64, 0.12); })];
+  // Chest ruff shows under the chin when the head lifts.
+  for (const [x, y] of [[-1.1, 1.9], [-0.55, 1.6], [0, 1.45], [0.55, 1.6], [1.1, 1.9]]) parts.push(lock([x, y, -0.9], [x * 0.25, -1, 0.7], [0, 0.5, 1], 1.15, 0.42, BUTTER, VANILLA));
+  return fuse(parts);
+}
+
+function buildTail() {
+  const path = new THREE.CatmullRomCurve3([[0, 0, 0], [-1.3, 0.3, 0.3], [-2.2, 1.9, 0.2], [-2.0, 3.9, -0.1], [-2.5, 5.6, 0], [-3.5, 6.0, 0.3]].map((p) => new THREE.Vector3(...p)));
+  const g = new THREE.TubeGeometry(path, 44, 1, 16), p = g.attributes.position, c = new THREE.Vector3(), row = (i) => Math.floor(i / 17) / 44;
+  for (let i = 0; i < p.count; i++) {
+    const t = row(i), r = lerp(0.52, 0.72, smooth(0, 0.75, t)) * Math.sqrt(Math.max(0, 1 - smooth(0.86, 1, t) ** 2));
+    path.getPointAt(t, c);
+    p.setXYZ(i, c.x + (p.getX(i) - c.x) * r, c.y + (p.getY(i) - c.y) * r, c.z + (p.getZ(i) - c.z) * r);
+  }
+  g.computeVertexNormals();
+  return tint(g, (_, i) => mix(mix(DUSK, FUR, row(i)), VANILLA, smooth(0.77, 0.82, row(i) + 0.05 * strand(i % 17 % 16))));
+}
+
+export function createCat() {
+  const fur = new THREE.MeshPhysicalMaterial({ name: "kitten-fur", vertexColors: true, roughness: 0.86, metalness: 0, sheen: 0.55, sheenRoughness: 0.5, sheenColor: "#8fa3c4" });
+  const soft = new THREE.MeshPhysicalMaterial({ name: "kitten-pads", vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+  const eye = new THREE.MeshPhysicalMaterial({ name: "kitten-eyes", vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const shine = new THREE.MeshBasicMaterial({ name: "kitten-eye-shine", color: "#ffffff" });
+  const wire = new THREE.MeshStandardMaterial({ name: "kitten-whiskers", vertexColors: true, roughness: 0.5, emissive: "#6b6357", emissiveIntensity: 0.35 });
+  const cat = new THREE.Group(), head = new THREE.Group();
+  cat.name = "crumb-kitten"; head.name = "cat-head"; head.position.y = HEAD_Y;
+  cat.userData = { tabletop: 0, pawRestZ: REST_Z, pawReachZ: REACH_Z, pawX: PAW_X };
+  const mesh = (name, geometry, material, parent, shadow = true) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.name = name; m.castShadow = shadow; m.receiveShadow = shadow;
+    parent.add(m);
+    return m;
+  };
+  cat.add(head);
+  mesh("cat-skull", buildHead(), fur, head);
+  mesh("cat-face", buildFace(), soft, head, false);
+  mesh("cat-whiskers", buildWhiskers(), wire, head, false);
+  const eyeball = buildEyeball(), upper = buildLid(true), lower = buildLid(false);
+  const pupil = tint(grid([0.001, 0.18, 0.36, 0.54], ring(36), (a, t) => {
+    const x = Math.sin(a) * Math.cos(t) * 0.8, y = Math.sin(a) * Math.sin(t) * 1.08;
+    return [x, y, Math.sqrt(1.022 ** 2 - x * x - y * y)];
+  }, { out: () => [0, 0, 1], wrap: true }), "#07080d");
+  for (const s of [-1, 1]) {
+    const tag = s < 0 ? "left" : "right", ear = mesh(`cat-ear-${tag}`, buildEar(s), fur, head);
+    ear.position.set(s * 1.98, 1.62, 0.05);
+    const socket = new THREE.Group();
+    socket.name = `cat-socket-${tag}`;
+    socket.position.set(s * EYE.x, EYE.y, EYE.z); socket.rotation.y = s * 0.2; socket.scale.setScalar(EYE.r);
+    head.add(socket);
+    const look = new THREE.Group();
+    look.name = `cat-look-${tag}`; socket.add(look);
+    mesh(`cat-eye-${tag}`, eyeball, eye, look, false);
+    mesh(`cat-pupil-${tag}`, pupil, eye, look, false);
+    mesh(`cat-lid-upper-${tag}`, upper, fur, socket, false);
+    mesh(`cat-lid-lower-${tag}`, lower, fur, socket, false);
+  }
+  // Catchlights stay put while the iris moves, as real reflections do.
+  const spark = (s, x, y, r) => {
+    const d = new THREE.Vector3(x, y, Math.sqrt(1 - x * x - y * y)), turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+    const g = grid([0.001, r * 0.5, r], ring(20), (a, t) => new THREE.Vector3(Math.sin(a) * Math.cos(t), Math.sin(a) * Math.sin(t), Math.cos(a)).multiplyScalar(1.03).applyQuaternion(turn).toArray(), { out: (...p) => p, wrap: true });
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(s * EYE.x, EYE.y, EYE.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, s * 0.2, 0)), new THREE.Vector3(EYE.r, EYE.r, EYE.r)));
+    return tint(g, "#ffffff");
+  };
+  mesh("cat-shine", fuse([-1, 1].flatMap((s) => [spark(s, -0.3, 0.36, 0.19), spark(s, 0.3, -0.3, 0.085)])), shine, head, false);
+
+  mesh("cat-body", buildBody(), fur, cat);
+  const tail = mesh("cat-tail", buildTail(), fur, cat);
+  tail.position.set(-2.6, 0.75, -6);
+  const [pawFur, pawPads] = buildPaw(), arm = buildArm();
+  for (const s of [-1, 1]) {
+    const tag = s < 0 ? "left" : "right", paw = new THREE.Group();
+    paw.name = `cat-paw-${tag}`;
+    cat.add(paw);
+    mesh(`cat-paw-fur-${tag}`, pawFur, fur, paw);
+    mesh(`cat-paw-pads-${tag}`, pawPads, soft, paw, false);
+    mesh(`cat-arm-${tag}`, arm, fur, cat);
+  }
+  return poseCat(cat);
+}
+
+const rigs = new WeakMap();
+function rigOf(group) {
+  let rig = rigs.get(group);
+  if (!rig) {
+    rig = {};
+    group.traverse((node) => { if (node.name.startsWith("cat-")) rig[node.name.slice(4)] = node; });
+    rigs.set(group, rig);
+  }
+  return rig;
+}
+
+// 0 outside a window, one smooth bump inside it. Everything is a function of time, nothing accumulates.
+const pulse = (time, period, start, length) => {
+  const t = ((time % period) + period) % period - start;
+  return t > 0 && t < length ? Math.sin((t / length) * Math.PI) : 0;
+};
+const wrist = new THREE.Vector3(), from = new THREE.Vector3(), FORWARD = new THREE.Vector3(0, 0, 1);
+
+/** Absolute pose. swipe 0..1 extends the +X paw from z = 3 to z = 8, gaze -1..1 looks toward -X..+X. */
+export function poseCat(group, { time = 0, swipe = 0, gaze = 0 } = {}) {
+  const rig = rigOf(group), s = clamp(swipe), g = clamp(gaze, -1, 1), breath = Math.sin(time * 1.9), lift = Math.sin(Math.PI * s);
+  const hunt = smooth(0, 0.35, s);
+  const blink = Math.max(pulse(time, 4.3, 2.6, 0.2), pulse(time, 11.7, 8.1, 0.2)) ** 0.6;
+  rig.head.position.set(g * 0.14 + s * 0.12, HEAD_Y + breath * 0.07 - hunt * 0.16, s * 0.22);
+  rig.head.rotation.set(0.02 * Math.sin(time * 0.95) + hunt * 0.05, g * 0.2, -g * 0.045 - hunt * 0.06 + 0.018 * Math.sin(time * 0.7));
+  rig.body.scale.set(1 + breath * 0.008, 1 + breath * 0.016, 1);
+  rig.tail.rotation.set(0, 0.16 * Math.sin(time * 1.3), 0.1 * Math.sin(time * 1.3 + 0.8) + 0.05 * hunt * Math.sin(time * 9));
+  rig.whiskers.position.z = 0.05 * hunt;
+  rig.whiskers.rotation.x = 0.014 * Math.sin(time * 2.3) - 0.05 * hunt;
+  for (const side of [-1, 1]) {
+    const tag = side < 0 ? "left" : "right";
+    const flick = side < 0 ? pulse(time, 5.9, 3.5, 0.3) + 0.7 * pulse(time, 5.9, 3.85, 0.22) : pulse(time, 7.3, 1.4, 0.3) + 0.7 * pulse(time, 7.3, 5.2, 0.24);
+    rig[`ear-${tag}`].rotation.set(-0.08 + 0.1 * hunt, side * (0.3 + 0.34 * flick - 0.1 * hunt), -side * (0.27 + 0.16 * flick + 0.03 * breath));
+    rig[`look-${tag}`].rotation.set(0.1 + 0.05 * hunt, g * 0.24 - side * 0.13, 0);
+    const wide = 1 + 0.16 * hunt + 0.02 * breath;
+    rig[`pupil-${tag}`].scale.set(wide, wide, 1);
+    rig[`lid-upper-${tag}`].rotation.set(lerp(-1 - 0.06 * hunt, 0.3, blink), 0, -side * 0.12 * (1 - blink) * (1 - 1.5 * hunt));
+    rig[`lid-lower-${tag}`].rotation.set(lerp(0.92 - 0.1 * hunt, 0.3, blink), 0, -side * 0.05 * (1 - blink));
+
+    const reach = side > 0 ? s : 0, paw = rig[`paw-${tag}`], arm = rig[`arm-${tag}`], up = side > 0 ? lift : 0;
+    const knead = side < 0 ? 0.05 * Math.max(0, Math.sin(time * 1.9)) : 0;
+    const pitch = -(0.62 * up + knead);
+    // PAW_TIP is the exact toe reach, so the tip lands on z = 3 and z = 8.
+    paw.position.set(side * PAW_X, up * 1.9 + Math.sin(-pitch) * 1.34, lerp(REST_Z, REACH_Z, reach) - PAW_TIP);
+    paw.rotation.set(pitch, 0, 0);
+    wrist.set(0, 0.84, -0.2).applyEuler(paw.rotation).add(paw.position);
+    from.set(side * SHOULDER.x, SHOULDER.y, SHOULDER.z + reach * 0.9);
+    arm.position.copy(from);
+    wrist.sub(from);
+    const length = wrist.length();
+    arm.quaternion.setFromUnitVectors(FORWARD, wrist.divideScalar(length));
+    arm.scale.set(1, 1, length);
+  }
+  return group;
+}
