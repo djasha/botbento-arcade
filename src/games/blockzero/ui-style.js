@@ -886,7 +886,6 @@ const css = `
     & .chute{top:55%}
     &.coarse .prompt{top:55%}
     &:has(.chute:not([hidden])) .prompt{display:none}
-    &:has(.multi:not([hidden])) .feed{top:24%}
     & .final-kill strong{font-size:4em}
   }
   @container (height < 520px){
@@ -914,19 +913,16 @@ const css = `
 @keyframes bz-honour{0%{opacity:0;transform:translateY(-28px) scale(.81)}10%{opacity:1;transform:translateY(2px) scale(1.045)}18%,86%{opacity:1;transform:none}91%{transform:scale(1.02)}100%{opacity:0;transform:translateY(-12px) scale(.96)}}
 .bz.hud.battle .match{display:none}
 .bz.hud.battle .results{pointer-events:auto;align-items:safe center}
-.bz.hud.battle .net{top:calc(var(--edge) + 4.9em)}
-.bz.hud.battle .feed{top:calc(var(--edge) + 6.4em)}
 .bz.hud.battle .tag.ally{filter:drop-shadow(0 1px 4px #14fff9a8)}
 .bz.hud.battle .tag.ally b{border-bottom:1px solid currentColor}
 .bz .ring-strip,.bz .redeploy{position:absolute;display:flex;align-items:center;gap:.6em;clip-path:var(--cut);background:#080e15e8;border-top:2px solid var(--mint);font:1.1em/1 var(--num);letter-spacing:.045em;padding:.62em .92em}
-.bz .ring-strip{top:var(--edge);right:var(--edge);flex-wrap:wrap;justify-content:flex-end;max-width:min(70%,23em)}
+.bz .ring-strip{position:static;flex-wrap:wrap;justify-content:flex-end;max-width:min(100%,23em)}
 .bz .ring-strip b+b{padding-left:.6em;border-left:1px solid #fff5}
 .bz .ring-strip span{flex-basis:100%;text-align:right;color:var(--pale)}
 .bz.hud .ring-strip{background:linear-gradient(105deg,#0c2029f2,#080e15ec 62%);row-gap:.45em}
 .bz.hud .ring-strip b{font-weight:inherit;font-variant-numeric:tabular-nums}
 .bz.hud .ring-strip b:nth-of-type(3){padding:.18em .5em;border-left:2px solid currentColor;background:#ffffff0f}
 .bz.hud .ring-strip span{padding-top:.42em;border-top:1px solid #ffffff1f;font-variant-numeric:tabular-nums}
-.bz.coarse .ring-strip{margin-top:46px}
 .bz .redeploy{bottom:5%;left:50%;translate:-50% 0;z-index:5;color:var(--mint);font-size:clamp(14px,2.5cqmin,23px);white-space:nowrap}
 .bz .redeploy span{color:var(--gold)}
 .bz.hud:has(.redeploy:not([hidden])) .bz-watch{bottom:calc(5% + 4.7em);padding:.65em 1em}
@@ -997,9 +993,22 @@ const css = `
   & .scope{background:radial-gradient(circle closest-side,transparent 78%,#1213138a 88%,#060808 89%)}
   & .scope i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:89cqmin;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#f64838 0 2px,transparent 3px),linear-gradient(#101212,#101212) center/100% 1px no-repeat,linear-gradient(#101212,#101212) center/1px 100% no-repeat}
   & .scope i:after{content:"";position:absolute;inset:53% 49% 10%;background:repeating-linear-gradient(#111 0 2px,transparent 2px 3cqmin)}
-  & .sweep,& .match,& .feed,& .net,& .vitals,& .arsenal,& .center,& .prompt,& .xp,& .tag,& .marker{position:absolute}
-  & .sweep{left:var(--edge);top:var(--edge);width:clamp(92px,20cqmin,250px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#101a1fd9,#0a1014e8 72%);box-shadow:0 0 0 2px #0a1014,0 0 0 3px #ffffff3d,0 6px 18px #0007}
-  & .sweep.scan{box-shadow:0 0 0 2px #0a1014,0 0 0 4px var(--mint),0 0 22px #4fe9da66}
+  & .tactical,& .match,& .readouts,& .vitals,& .arsenal,& .center,& .prompt,& .xp,& .tag,& .marker{position:absolute}
+  & .tactical{left:var(--edge);top:var(--edge);display:grid;gap:1em;justify-items:start}
+  & .squad{display:grid;gap:.35em;width:clamp(174px,21cqmin,248px);font-size:clamp(13px,1.45cqmin,17px)}
+  & .mate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.28em .6em;align-items:center;padding:.38em .65em;
+    border:1px solid #c6f9ff30;border-left:3px solid var(--mint);border-radius:3px 9px 9px 3px;
+    background:linear-gradient(110deg,#143439df,#07131de8 62%);backdrop-filter:blur(8px);box-shadow:0 2px 6px #0003}
+  & .mate div{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.5em;min-width:0}
+  & .mate b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & .mate span{flex:none;padding:.12em .55em;border-radius:2em;background:#b1e3f01a;color:#d2f5fe;font:1em/1 var(--num);letter-spacing:.045em}
+  & .mate span:after{content:" m"}
+  & .mate i{height:5px;border-radius:2px;background:#eefaff38;overflow:hidden}
+  & .mate i:has(+[hidden]){grid-column:1/-1}
+  & .mate u{display:block;background:currentColor;height:100%;transform-origin:left}
+  & .mate em{font:.89em/1 var(--num);letter-spacing:.055em;white-space:nowrap}
+  & .sweep{position:relative;width:clamp(92px,20cqmin,250px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#101a1fd9,#0a1014e8 72%);box-shadow:0 0 0 2px #0a1014,0 0 0 3px #ffffff3d,0 6px 18px #0007}
+  & .sweep.scan{margin-bottom:calc(1.15em + 9px);box-shadow:0 0 0 2px #0a1014,0 0 0 4px var(--mint),0 0 22px #4fe9da66}
   & .sweep canvas{display:block;width:100%;height:100%;border-radius:50%}
   & .sweep b{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%);color:var(--mint);white-space:nowrap;font:1.15em/1 var(--num);letter-spacing:.08em}
   & .match,& .prompt{left:50%;transform:translateX(-50%);text-align:center}
@@ -1015,7 +1024,12 @@ const css = `
   & .match small{font:.98em/1 var(--num);letter-spacing:.14em;color:#dfe8ea;margin:.55em auto 0;text-transform:uppercase}
   & .match p{width:max-content;margin:.45em auto 0;background:var(--plate);padding:.3em .8em;font:1.12em/1.2 var(--num);letter-spacing:.05em;text-transform:uppercase}
   & .prompt>*,& .marker,& .tag b{background:var(--plate);padding:.24em .6em;font-size:.88em;line-height:1.25}
-  & .net{right:var(--edge);top:var(--edge);display:flex;align-items:center;justify-content:flex-end;gap:.75em;white-space:nowrap;font:1.05em/1 var(--num);letter-spacing:.06em;color:#dfe8ea}
+  /* Flow the line and the feed beneath the actual ring height, including wrapped warnings. */
+  & .readouts{top:var(--edge);right:var(--edge);width:min(33cqw,27em);display:flex;flex-direction:column;align-items:flex-end;gap:.48em}
+  & .live[hidden]~.readouts :is(.net,.feed){display:none}
+  &.coarse .readouts{top:calc(var(--edge) + var(--corner-drop,46px))}
+  .stage[data-live=match]:where(:has(#report-issue)) &:not(.coarse) .readouts{top:calc(var(--top,32px) + 54px)}
+  & .net{display:flex;align-items:center;justify-content:flex-end;gap:.75em;white-space:nowrap;font:1.05em/1 var(--num);letter-spacing:.06em;color:#dfe8ea}
   /* Signal bars and round trip in the colour of the line. Warnings show only while something is wrong. */
   & .net-link{display:flex;align-items:flex-end;gap:.4em;padding:.2em .42em;border-radius:2px;background:#0a1014b8}
   & .net-link i{display:flex;align-items:flex-end;gap:.14em;height:1.1em;filter:drop-shadow(0 1px 1px #000)}
@@ -1030,14 +1044,22 @@ const css = `
   & .net-chips{display:flex;gap:.4em}
   & .net-chips em{font-style:normal;font-size:.86em;padding:.14em .42em .06em;border:1px solid #ffcf6b8c;border-radius:2px;background:#241a05e0;color:#ffcf6b}
   & .net[data-tone=poor] .net-chips em{border-color:#ff6b6b8c;background:#2a0d12e0;color:#ff8f8f}
-  & .feed{right:var(--edge);top:calc(var(--edge) + 1.7em);width:34%}
-  & .frag,& .award{position:absolute;display:flex;align-items:center;max-width:100%;right:0}
-  & .frag{gap:.6em;padding:.32em .7em;font-size:.93em;line-height:1.25;background:linear-gradient(90deg,#0a101466,#0a1014e6 30%);border-right:2px solid #ffffff38}
-  & .frag.own{border-color:var(--gold);background:linear-gradient(90deg,#3a290a80,#1d1609f0 40%)}
+  & .feed{width:100%;display:flex;flex-direction:column;align-items:flex-end;gap:.26em}
+  & .frag,& .award{display:flex;align-items:center;max-width:100%}
+  & .award{position:absolute;right:0}
+  & .frag{gap:.55em;padding:.34em .88em;font-size:.92em;line-height:1.2;background:linear-gradient(105deg,#0c1f2bd9,#071118ec);
+    border:1px solid #d5f3ff36;border-radius:2em;backdrop-filter:blur(8px);box-shadow:0 2px 5px #0003}
+  & .frag[data-row="1"]{order:1}
+  & .frag[data-row="2"]{order:2}
+  & .frag[data-row="3"]{order:3}
+  & .frag[data-row="4"]{order:4}
+  & .frag.own{border-color:#ffca65ba;background:linear-gradient(100deg,#543814ed,#151a1fee 58%);box-shadow:inset 3px 0 var(--gold),0 2px 7px #0005}
   & .frag b,& .tag b,& .row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  & .frag>span{flex:none;width:3.3em;text-align:center}
-  & .frag svg{width:100%;height:1.15em}
-  & .frag em{width:1.05em;color:var(--gold);display:grid}
+  & .frag>span{flex:none;width:3.3em;text-align:center;color:#e9f3fa}
+  & .frag svg{display:block;width:100%;height:1.22em}
+  & .frag [data-id=melee]{color:#ffad64}
+  & .frag [data-id=orbital]{color:#8adfff}
+  & .frag em{flex:none;width:1.12em;color:#ffd15c;display:grid}
   & .vitals,& .arsenal{bottom:var(--edge)}
   & .vitals{left:var(--edge);width:17.5em;padding:.35em 1em .8em;background:linear-gradient(90deg,#0a1014e8,#0a101499 60%,transparent);border-left:3px solid}
   & .buff{position:absolute;left:-3px;bottom:calc(100% + .4em);padding:.32em .8em;background:var(--plate);border-left:3px solid;color:var(--gold);font:1.1em/1.1 var(--num);letter-spacing:.07em;text-transform:uppercase}
@@ -1369,12 +1391,10 @@ const css = `
   /* The ranked run keeps the shell's score bar and on-screen controls. */
   &[data-ranked]{
     & .match,& .net{display:none}
-    & .sweep{top:calc(var(--edge) + 62px)}
-    & .feed{top:calc(var(--edge) + 62px)}
+    & .tactical,& .readouts{top:calc(var(--edge) + 62px)}
     & .vitals,& .arsenal{bottom:calc(var(--edge) + 6px)}
     & .reserve{display:none}
   }
-  &.coarse .feed,&.coarse .net{margin-top:var(--corner-drop,46px)}
   &.coarse .arsenal{right:50%;transform:translateX(50%);font-size:11px;justify-items:center}
   &.coarse .vitals{font-size:10px;width:11em}
   &.coarse .reserve,&.coarse .belt kbd{display:none}
@@ -1415,15 +1435,11 @@ const css = `
     & .net-chips em{font-size:.92em;padding-inline:.3em}
     & .sweep{width:19cqw}
     &.battle .sweep{width:26cqw}
-    & .feed{top:15%;width:70%}
     & .arsenal{font-size:9px}
     & .vitals{width:10em}
     & .reserve{display:none}
     &.coarse .talk{bottom:auto;top:12%;width:58%;font-size:12px}
     &.coarse .talk [role=log]>div:nth-last-child(n+3){display:none}
-    &.coarse .feed{top:21%;width:50%}
-    &.coarse .frag{gap:.35em;padding-inline:.45em}
-    &.coarse .frag>span{width:2.6em}
     &.coarse .talk.open{width:calc(100% - 2*var(--edge));z-index:4}
     &.coarse .talk.open form{min-height:44px}
     &.coarse .talk.open input{font-size:16px}
@@ -1450,7 +1466,6 @@ const css = `
       & .equipped svg{width:4.6em;height:2.1em}
       & .equipped{max-width:5em}
       & .match-tools .bz-buy{bottom:calc(var(--pad-top) - 48px);left:var(--edge);translate:none;min-height:42px;max-width:125px}
-      & .feed{max-height:4.35em;overflow:hidden}
     }
   }
   @container (width < 440px) {
@@ -1463,7 +1478,6 @@ const css = `
     &.coarse {
       & .vitals,& .arsenal{top:var(--info-top);bottom:auto}
       & .match-tools .bz-buy{bottom:auto;top:calc(var(--info-top) + 50px);padding:.4em .6em}
-      & .feed{top:calc(var(--info-top) + 51px);width:50%;margin-top:0}
       & .coach{top:39%}
     }
   }
@@ -1473,7 +1487,6 @@ const css = `
       & .arsenal{left:calc(var(--edge) + 76px);right:auto}
       & .belt>span{width:29px}
       & .match-tools .bz-buy{bottom:calc(var(--edge) + 49px)}
-      & .feed{top:var(--edge);right:calc(var(--edge) + 100px);width:min(21cqw,186px);margin:0}
     }
   }
   @container (orientation:landscape) and (width < 740px) {
@@ -1482,8 +1495,78 @@ const css = `
       & .arsenal{grid-template-columns:auto;justify-items:start;left:calc(var(--edge) + 112px)}
       & .belt{margin-left:10px}
       & .match-tools .bz-buy{font-size:11px;padding:.4em .55em;max-width:108px;white-space:normal}
-      & .feed{top:calc(var(--edge) + 52px);right:auto;left:calc(var(--edge) + 15cqw);width:24cqw;max-height:2em}
     }
+  }
+  /* Leave whole rows on a phone. The other three stay in the same five-node pool. */
+  @container (width < 1080px) {
+    &.coarse .frag:not([data-row="0"],[data-row="1"]){display:none}
+    &.coarse .tactical{gap:8px}
+    &.coarse .squad{width:clamp(118px,38cqw,158px);font-size:11px;gap:3px}
+    &.coarse .mate{padding:3px 5px;gap:2px 5px;border-left-width:2px}
+    &.coarse .mate i{height:4px}
+    &.coarse .mate em{font-size:10px}
+    &.coarse .readouts{gap:4px}
+    &.coarse .ring-strip{font-size:11px;gap:.36em;padding:.5em .7em}
+    &.coarse .frag{font-size:11px;padding:.26em .65em;gap:.38em}
+    &.coarse .frag>span{width:2.6em}
+  }
+  @container (orientation:landscape) and (width < 1080px) {
+    &.coarse .readouts{right:calc(var(--edge) + 116px);width:27cqw;top:var(--edge)}
+    &.coarse .net{gap:.5em}
+    &.coarse.battle .sweep{width:min(28cqh,122px)}
+    &.coarse .talk:not(.open){bottom:calc(var(--edge) + 48px);width:42cqw}
+    &.coarse.battle .talk:not(.open) [role=log]>div:not(:last-child){display:none}
+    &.coarse.battle .talk:not(.open) [role=log]>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    &.coarse .talk.open{bottom:calc(var(--edge) + 48px);width:calc(100% - var(--edge) - 292px)}
+    &.coarse .talk.open [role=log]{display:none}
+  }
+  @container (orientation:landscape) and (width < 740px) {
+    &.coarse .match{left:46%}
+    &.coarse .readouts{width:20cqw}
+    &.coarse.battle .readouts{width:41cqw}
+    &.coarse.battle .readouts :is(.net,.feed){margin-right:77px}
+    &.coarse.battle .medals{top:var(--edge);left:calc(var(--edge) + 99px);translate:none;font-size:10px}
+    &.coarse.battle .sweep.scan{margin-bottom:0}
+    &.coarse.battle .sweep b{left:calc(100% + 10px);top:calc(100% - 16px);transform:none;font-size:13px}
+    /* Two short lines in the space between the roster and the thumb buttons. */
+    &.coarse.battle :is(.radio,.line-banner){left:calc(var(--edge) + 166px);translate:none;top:112px;max-width:27cqw;font-size:11px}
+    &.coarse.battle .radio b,&.coarse.battle .line-banner em{display:none}
+    &.coarse.battle:has(.line-banner:not([hidden])) .radio{top:158px}
+    &.coarse .frag[data-row="1"]{display:none}
+    /* The ability button rises into the hosted corner on the shortest phones. */
+    .stage[data-live=match]:where(:has(#pause)) &.coarse .corner{right:calc(var(--edge) + 139px)}
+    &.coarse .talk:not(.open){bottom:calc(var(--edge) + 84px);width:52cqw}
+    &.coarse.battle .talk:not(.open){left:calc(var(--edge) + 166px);width:26cqw}
+    &.coarse.battle:has(.talk.open) .squad{visibility:hidden}
+    &.coarse .talk.open{bottom:calc(var(--edge) + 84px)}
+  }
+  @container (orientation:portrait) and (width < 600px) {
+    & .readouts{width:51cqw}
+    &.coarse:not(.battle):has(.talk.open) :is(.feed,.net){visibility:hidden}
+    &.coarse.battle .sweep{width:min(28cqw,118px)}
+    &.coarse.battle:has(.squad:not([hidden])) :is(.multi,.medals,.line-banner){top:calc(var(--edge) + 254px)}
+    &.coarse.battle .radio{top:calc(var(--edge) + 306px)}
+    &.coarse.battle .talk:not(.open),&.coarse.battle .talk.open{top:calc(var(--edge) + 254px);bottom:auto}
+    &.coarse.battle .talk:not(.open) [role=log]>div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  }
+  @container (orientation:portrait) and (height < 744px) {
+    /* Health and ammo occupy the gap between the compass and the roster. */
+    &.coarse.battle .sweep{width:72px}
+    &.coarse.battle .sweep.scan{margin-bottom:0}
+    &.coarse .vitals,&.coarse .arsenal{top:calc(var(--edge) + 100px)}
+    &.coarse.battle .squad{position:absolute;top:151px;left:0}
+    /* Fit two lines below the damage arcs and above the grenade control. */
+    &.coarse.battle .radio{left:var(--edge);top:calc(50% + 15cqmin + 15px);translate:none;max-width:52cqw;padding:2px .7em;font-size:11px;line-height:1.05}
+    &.coarse .readouts{top:calc(var(--edge) + 151px);width:48cqw}
+    .stage[data-live=match] &.coarse:not(.battle) .talk:not(.open){top:calc(var(--edge) + 151px);width:41cqw}
+    &.coarse.battle .ring-strip{position:absolute;top:-151px;right:54px;width:calc(100cqw - 164px);max-width:none}
+    &.coarse.battle .talk:not(.open){top:calc(var(--edge) + 267px);width:40cqw}
+    &.coarse.battle .talk:not(.open) [role=log]>div:not(:last-child){display:none}
+    &.coarse .frag[data-row="1"]{display:none}
+    &.coarse.battle:has(.talk.open) :is(.squad,.feed,.net){visibility:hidden}
+    &.coarse.battle:has(.squad:not([hidden])) .medals{left:auto;right:var(--edge);top:calc(var(--edge) + 174px);translate:none}
+    &.coarse .talk.open,.stage[data-live=match] &.coarse .talk.open{top:calc(var(--edge) + 147px)}
+    &.coarse .talk.open [role=log]>div{-webkit-line-clamp:1}
   }
   /* A window of ordinary height: the card, the choices and both teams on one screen. */
   @container (height < 820px) {

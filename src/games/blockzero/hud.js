@@ -97,102 +97,167 @@ export function rideReadout(a,above=a.y,climb=a.lift??0) {
 
 const SIZE=320;
 const rover="M-12 4V-5H3L8 0H12V5H9V8H5V5H-5V8H-9V5Z M-6-3V0H4L2-3Z";
+const feedArt={
+  melee:'<svg viewBox="0 0 48 20"><path fill="currentColor" d="m2 15 11-4-1-4 3-1 1 4L46 2Q42 9 17 14l1 4-3 1-1-4-11 4Z"/></svg>',
+  orbital:'<svg viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="16" cy="16" rx="13" ry="4"/><path d="M12 1l2 11 2 4 2-4 2-11M3 5l6 5M29 5l-6 5"/></svg>',
+  vehicle:'<svg viewBox="-15 -9 30 19"><path fill="currentColor" fill-rule="evenodd" d="'+rover+'"/></svg>',
+  gas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 8h13a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M1 16h7a3 3 0 1 1-3 3"/></svg>'
+};
+const feedWeapons=[...Object.keys(WEAPONS),"frag","fall",...Object.keys(feedArt)].map(id=>
+  `<span data-id="${id}" aria-label="${id==="melee"?"Thermal Katana":WEAPONS[id]?.name??id}" hidden>${feedArt[id]??(id==="fall"?"↓":gunIcon(id))}</span>`).join("");
+const cardinal=["N","E","S","W"], turn=2*Math.PI, ink="#041016";
 export function radar(canvas) {
   const c=canvas.getContext("2d"), half=SIZE/2;
-  let walls,path;
-  const truck=new Path2D(rover), cycle=new Path2D("M-7-1A5 5 0 1 1-7.01-1Z M7-1A5 5 0 1 1 6.99-1Z M-9-4H-2L1-8H7L9-4L6 1H-3L-5-1Z");
-  const rotor=new Path2D("M-2-12H2V-4L4-2H12V2H4L2 4V9H6V12H-6V9H-2V4L-4 2H-12V-2H-4L-2-4Z");
+  // Top views, nose up. Cutouts stay dark even against a light wall or the gas ring.
+  const terzo=new Path2D("M0-13 7-9 9 1 7 11H-7L-9 1-7-9Z M-6-5 0-7 6-5 4 0H-4Z M-5 5H5V8H-5Z");
+  const quadra=new Path2D("M-9-11H9V-2H7V4H10V12H-10V4H-7V-2H-9Z M-6-6H6V-1H-6Z M-6 4H6V7H-6Z");
+  const cycle=new Path2D("M-3-13H3V-7L9-5V-2H5L3 5V13H-3V5L-5-2H-9V-5L-3-7Z");
+  const hind=new Path2D("M-5-5Q0-20 5-5L14-4V0H5L2 4V9H6V12H-6V9H-2V4L-5 0H-14V-4Z");
+  const ticks=new Path2D();
+  for(let i=0;i<72;i++) {
+    if(i%18<2 || i%18>16) continue;
+    const x=Math.sin(i*turn/72),y=-Math.cos(i*turn/72),end=i%3?151:145;
+    ticks.moveTo(x*156,y*156); ticks.lineTo(x*end,y*end);
+  }
   const beam=c.createConicGradient?.(0,0,0);
   if(beam) for(const [at,color] of [[0,"#4fe9da00"],[.8,"#4fe9da00"],[.995,"#4fe9da70"],[1,"#4fe9da00"]]) beam.addColorStop(at,color);
-  const cone=c.createRadialGradient(0,0,8,0,0,118); cone.addColorStop(0,"#ffffff38"); cone.addColorStop(1,"#ffffff00");
-  function arrow(x,z,yaw,color,size=1) {
-    c.save(); c.translate(x,z); c.rotate(-yaw); c.scale(size,size); c.fillStyle=color; c.strokeStyle="#07101499"; c.lineWidth=2.5;
-    c.beginPath(); c.moveTo(0,-10); c.lineTo(7.5,8); c.lineTo(0,4); c.lineTo(-7.5,8); c.closePath(); c.stroke(); c.fill(); c.restore();
+  const cone=c.createRadialGradient(0,0,6,0,0,135);
+  cone.addColorStop(0,"#c9fff875"); cone.addColorStop(.65,"#80f7ef39"); cone.addColorStop(1,"#71ebe60a");
+  function scale(r) { return (r.scale||6)*SIZE/256; }
+  function circle(x,y,r) { c.beginPath(); c.arc(x,y,r,0,turn); }
+  function outline(color,width) {
+    c.lineWidth=width+3; c.strokeStyle=ink; c.stroke();
+    c.lineWidth=width; c.strokeStyle=color; c.stroke();
   }
-  return (r,team,uav,clock,drops) => {
-    if(walls!==r.walls) {
-      walls=r.walls; path=new Path2D();
-      for(let i=0;i<walls.length;i+=4) { path.moveTo(walls[i],walls[i+1]); path.lineTo(walls[i+2],walls[i+3]); }
+  function arrow(x,y,yaw,color,size) {
+    c.save(); c.translate(x,y); c.rotate(-yaw); c.scale(size,size);
+    c.beginPath(); c.moveTo(0,-11); c.lineTo(8,9); c.lineTo(0,5); c.lineTo(-8,9); c.closePath();
+    c.lineWidth=4; c.strokeStyle=ink; c.stroke(); c.fillStyle=color; c.fill(); c.restore();
+  }
+  // World-space bearing, before counter-rotating the symbol. Keep the pointer inside the bezel.
+  function rim(dx,dz,color) {
+    c.save(); c.rotate(Math.atan2(dx,-dz));
+    c.beginPath(); c.moveTo(-9,-125); c.lineTo(0,-135); c.lineTo(9,-125);
+    outline(color,4); c.restore();
+  }
+  function enemies(r) {
+    const s=scale(r);
+    for(let i=0;i<r.enemies.length;i++) {
+      const a=r.enemies[i], x=(a.x-r.x)*s,y=(a.z-r.z)*s;
+      circle(x,y,13); c.fillStyle="#ff6f5c44"; c.fill();
+      c.beginPath(); c.moveTo(x,y-9); c.lineTo(x+8,y); c.lineTo(x,y+9); c.lineTo(x-8,y); c.closePath();
+      c.strokeStyle=ink; c.lineWidth=3; c.stroke(); c.fillStyle=coral; c.fill();
     }
-    const s=(r.scale||6)*SIZE/256;
-    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,SIZE,SIZE); c.translate(half,half);
-    c.strokeStyle="#ffffff1c"; c.lineWidth=1.5;
-    for(const radius of [50,100]) { c.beginPath(); c.arc(0,0,radius,0,Math.PI*2); c.stroke(); }
-    c.fillStyle=cone; c.beginPath(); c.moveTo(0,0); c.arc(0,0,118,-Math.PI/2-.68,-Math.PI/2+.68); c.fill();
-    c.save(); c.rotate(r.yaw); c.translate(-r.x*s,-r.z*s);
-    if (r.call) {
-      c.strokeStyle="#ffb84a"; c.lineWidth=3; c.beginPath(); c.arc(r.call.x*s,r.call.z*s,8+4*Math.sin(clock*8),0,Math.PI*2); c.stroke();
+  }
+  function units(r) {
+    const s=scale(r);
+    for(let i=0;i<r.allies.length;i++) {
+      const a=r.allies[i], dx=(a.x-r.x)*s,dz=(a.z-r.z)*s,k=Math.min(1,120/Math.sqrt(dx*dx+dz*dz));
+      arrow(dx*k,dz*k,a.yaw,teal,1.1);
     }
-    c.save(); c.scale(s,s); c.lineWidth=3.4/s; c.strokeStyle=r.battle?"#b2c7d275":"#d3e4e5a8"; if(path)c.stroke(path); c.restore();
-    const z=r.zone;
-    if (z && r.battle) {
-      c.beginPath(); c.arc(z.x*s,z.z*s,z.r*s,0,Math.PI*2);
-      c.strokeStyle="#54efff"; c.lineWidth=3; c.stroke();
-      c.rect(r.x*s-SIZE,r.z*s-SIZE,2*SIZE,2*SIZE);
-      c.fillStyle="#ff24452b"; c.fill("evenodd");
-    } else if(z) {
-      c.fillStyle=c.strokeStyle=z.contested||!(z.owner>=0)?amber:z.owner===team?teal:coral;
-      c.beginPath(); c.arc((z.x??z.p?.[0])*s,(z.z??z.p?.[2])*s,(z.r||4)*s,0,Math.PI*2);
-      c.globalAlpha=.26; c.fill(); c.globalAlpha=1; c.lineWidth=2.5; c.stroke();
+    for(let i=0;i<(r.vehicles?.length??0);i++) {
+      const v=r.vehicles[i];
+      if(!(v.hp>0) || v===r.ride) continue;
+      const dx=(v.x-r.x)*s,dz=(v.z-r.z)*s,k=Math.min(1,128/Math.sqrt(dx*dx+dz*dz));
+      const color=v.team==null?"#99afc1":v.team===r.side?teal:"#ff3658";
+      c.save(); c.translate(dx*k,dz*k); c.rotate(-(v.yaw||0));
+      circle(0,0,15); c.fillStyle=ink; c.fill();
+      c.beginPath(); c.moveTo(-6,-15); c.lineTo(0,-20); c.lineTo(6,-15); outline(v.team==null?"#effaff":color,3);
+      const shape=v.air?hind:v.style==="bike"?cycle:v.style==="quadra"?quadra:terzo;
+      if(v.team==null) { c.strokeStyle="#effaff"; c.lineWidth=2; c.stroke(shape); }
+      c.fillStyle=color; c.fill(shape,"evenodd"); c.restore();
     }
-    // Clamp contacts to the inner rim in world space, preserving their bearing.
-    for(const a of r.allies) {
-      const dx=(a.x-r.x)*s,dz=(a.z-r.z)*s,k=Math.min(1,136/Math.hypot(dx,dz));
-      arrow(r.x*s+dx*k,r.z*s+dz*k,a.yaw,teal,1.2);
+  }
+  function signals(r,drops,clock) {
+    const s=scale(r);
+    for(let i=0;i<(drops?.length??0);i++) {
+      const d=drops[i];
+      if(d.state==="claimed") continue;
+      const dx=(d.x-r.x)*s,dz=(d.z-r.z)*s,dist=Math.sqrt(dx*dx+dz*dz),k=Math.max(36,Math.min(111,dist))/(dist||1);
+      c.save(); c.translate(dx*k,dist?dz*k:-36); c.rotate(-r.yaw);
+      const pulse=clock%1.4/1.4;
+      circle(0,0,17+10*pulse); c.strokeStyle="#57ffb2"; c.globalAlpha=1-pulse; c.lineWidth=4; c.stroke(); c.globalAlpha=1;
+      circle(0,0,16); c.fillStyle="#052521"; c.fill(); c.lineWidth=3; c.stroke();
+      c.fillStyle="#ffcf67"; c.fillRect(-11,-9,22,5); c.fillRect(-10,-2,20,11);
+      c.fillStyle=ink; c.fillRect(-2,-9,4,18); c.restore();
     }
-    for(const a of r.enemies) {
-      const x=a.x*s,y=a.z*s; c.fillStyle="#ff6f5c44"; c.beginPath(); c.arc(x,y,13,0,Math.PI*2); c.fill();
-      c.fillStyle=coral; c.beginPath(); c.moveTo(x,y-9); c.lineTo(x+8,y); c.lineTo(x,y+9); c.lineTo(x-8,y); c.fill();
+    if(r.call) {
+      const x=(r.call.x-r.x)*s,y=(r.call.z-r.z)*s;
+      if(x*x+y*y>120*120) rim(x,y,amber);
+      else { circle(x,y,12+4*Math.sin(clock*8)); outline(amber,3); }
     }
-    for (const v of r.vehicles??[]) if (v.hp>0) {
-      const dx=(v.x-r.x)*s,dz=(v.z-r.z)*s,k=Math.min(1,128/Math.hypot(dx,dz));
-      const parked=v.team==null, ally=v.team===r.side;
-      c.save(); c.translate(r.x*s+dx*k,r.z*s+dz*k); c.rotate(-r.yaw);
-      c.strokeStyle=parked?"#99afc1":ally?teal:"#ff3658";
-      c.fillStyle="#06101b"; c.lineWidth=2;
-      if (!parked) { c.shadowColor=c.strokeStyle; c.shadowBlur=ally?8:10+7*Math.sin(clock*7); }
-      c.beginPath();
-      if (v.air) c.arc(0,0,16,0,Math.PI*2);
-      else { c.rotate(Math.PI/4); c.rect(-13,-13,26,26); c.rotate(-Math.PI/4); }
-      c.fill(); c.stroke(); c.shadowBlur=0; c.fillStyle=c.strokeStyle;
-      c.fill(v.air?rotor:v.style==="bike"?cycle:truck,"evenodd"); c.restore();
-    }
-    if (drops) for (const d of drops) {
-      if (d.state==="claimed") continue;
-      const dx=(d.x-r.x)*s,dz=(d.z-r.z)*s,dist=Math.hypot(dx,dz);
-      const k=Math.max(36,Math.min(130,dist))/(dist||1), pulse=Math.sin(clock*5);
-      c.save(); c.translate(r.x*s+dx*k,r.z*s+(dist?dz*k:-36)); c.rotate(-r.yaw);
-      c.strokeStyle="#57ffb2"; c.fillStyle="#052521"; c.lineWidth=3;
-      c.shadowColor=c.strokeStyle; c.shadowBlur=10+6*pulse;
-      c.beginPath(); c.arc(0,0,19+2*pulse,0,Math.PI*2); c.fill(); c.stroke();
-      c.shadowBlur=0; c.fillStyle="#ffcb58";
-      c.fillRect(-12,-9,24,5); c.fillRect(-10,-2,20,11);
-      c.fillStyle="#071815"; c.fillRect(-2,-9,4,18);
+    for(let i=0;i<(r.pings?.length??0);i++) {
+      const p=r.pings[i],dx=(p.x-r.x)*s,dz=(p.z-r.z)*s,dist=Math.sqrt(dx*dx+dz*dz),k=Math.min(1,105/dist);
+      const color=pingKinds[p.kind][1];
+      c.save(); c.globalAlpha=p.alpha;
+      if(dist>120) rim(dx,dz,color);
+      c.translate(dx*k,dz*k); c.rotate(-r.yaw);
+      circle(0,0,20+4*Math.sin(clock*6)); c.strokeStyle=color; c.lineWidth=2; c.stroke();
+      c.rotate(Math.PI/4); c.fillStyle=ink; c.fillRect(-10,-10,20,20); c.lineWidth=3; c.strokeRect(-10,-10,20,20);
+      c.fillStyle=color;
+      if(p.kind==="vehicle") c.fillRect(-5,-5,10,10);
+      if(p.kind==="danger") { c.rotate(-Math.PI/4); c.fillRect(-2,-9,4,11); c.fillRect(-2,5,4,4); }
       c.restore();
     }
-    if (r.pings) for (const p of r.pings) {
-      const dx=(p.x-r.x)*s, dz=(p.z-r.z)*s, k=Math.min(1,130/Math.hypot(dx,dz));
-      c.save(); c.translate(r.x*s+dx*k,r.z*s+dz*k); c.rotate(-r.yaw);
-      c.strokeStyle=pingKinds[p.kind][1]; c.lineWidth=3; c.globalAlpha=p.alpha;
-      c.beginPath(); c.arc(0,0,23+5*Math.sin(clock*6),0,2*Math.PI); c.stroke();
-      c.rotate(Math.PI/4); c.fillStyle="#07131a"; c.fillRect(-11,-11,22,22); c.strokeRect(-11,-11,22,22);
-      c.fillStyle=c.strokeStyle;
-      if (p.kind==="vehicle") c.fillRect(-6,-6,12,12);
-      if (p.kind==="danger") { c.rotate(-Math.PI/4); c.fillRect(-2,-9,4,11); c.fillRect(-2,5,4,4); }
-      c.restore();
+  }
+  function landscape(r,team) {
+    const s=scale(r);
+    c.save(); c.scale(s,s); c.translate(-r.x,-r.z);
+    c.strokeStyle=r.battle?"#b8d5df9e":"#daedf1bf"; c.lineWidth=3/s;
+    if(r.wallPath) c.stroke(r.wallPath);
+    else if(r.walls?.length) {
+      const w=r.walls; c.beginPath();
+      for(let i=0;i<w.length;i+=4) { c.moveTo(w[i],w[i+1]); c.lineTo(w[i+2],w[i+3]); }
+      c.stroke();
     }
     c.restore();
+    const z=r.zone;
+    if(z) {
+      const x=((z.x??z.p[0])-r.x)*s, y=((z.z??z.p[2])-r.z)*s, radius=(z.r??4)*s;
+      const color=r.battle?"#73f4ff":z.contested||!(z.owner>=0)?amber:z.owner===team?teal:coral;
+      circle(x,y,radius);
+      if(r.battle) {
+        outline(color,3); c.rect(-SIZE,-SIZE,2*SIZE,2*SIZE);
+        c.fillStyle="#ff244548"; c.fill("evenodd");
+      } else {
+        c.fillStyle=color; c.globalAlpha=.26; c.fill(); c.globalAlpha=1; outline(color,3);
+      }
+      const limit=r.battle?radius+132:132;
+      if(x*x+y*y>limit*limit) rim(x,y,color);
+    }
+  }
+  return (r,team,uav,clock,drops) => {
+    const fov=r.halfFov??Math.PI/4;
+    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,SIZE,SIZE); c.translate(half,half);
+    c.lineJoin="round";
+    circle(0,0,138); c.strokeStyle="#98d4e17a"; c.lineWidth=2; c.stroke();
+    c.save(); c.clip?.();
+    c.strokeStyle="#b1d9e032"; c.lineWidth=1.5;
+    for(let radius=46;radius<=92;radius+=46) { circle(0,0,radius); c.stroke(); }
+    c.beginPath(); c.moveTo(0,0); c.arc(0,0,135,-Math.PI/2-fov,-Math.PI/2+fov); c.closePath();
+    c.fillStyle=cone; c.fill(); c.strokeStyle="#a6fff95c"; c.stroke();
+    c.rotate(r.yaw);
+    landscape(r,team);
     if(uav) {
       const t=clock%1.6/1.6;
       c.strokeStyle="#65fff4"; c.lineWidth=2; c.globalAlpha=.55*(1-t);
-      c.beginPath(); c.arc(0,0,t*half,0,Math.PI*2); c.stroke(); c.globalAlpha=1;
+      circle(0,0,t*138); c.stroke(); c.globalAlpha=1;
+      if(beam) { c.save(); c.rotate(clock*2.6-r.yaw); c.fillStyle=beam; circle(0,0,138); c.fill(); c.restore(); }
     }
-    if(uav&&beam) { c.save(); c.rotate(clock*2.6); c.fillStyle=beam; c.beginPath(); c.arc(0,0,half,0,Math.PI*2); c.fill(); c.restore(); }
-    // The rim carries a compass that turns with the view.
-    c.save(); c.rotate(r.yaw); c.strokeStyle="#ffffff66"; c.lineWidth=2;
-    for(let i=0;i<24;i++) { c.beginPath(); c.moveTo(0,-half+4); c.lineTo(0,-half+(i%6?9:15)); c.stroke(); c.rotate(Math.PI/12); }
-    c.fillStyle=amber; c.beginPath(); c.moveTo(0,-half+3); c.lineTo(7,-half+17); c.lineTo(-7,-half+17); c.fill(); c.restore();
-    arrow(0,r.ride?-27:0,0,"white",r.ride?1:1.35);
+    enemies(r);
+    c.restore();
+    c.save(); c.rotate(r.yaw);
+    units(r);
+    signals(r,drops,clock);
+    c.strokeStyle="#b4d4dcd9"; c.lineWidth=2; c.stroke(ticks); c.restore();
+    // Bearings turn with the world. The letters stay upright under every yaw.
+    c.font="bold 24px Arial"; c.textAlign="center"; c.textBaseline="middle";
+    for(let i=0;i<4;i++) {
+      const angle=r.yaw+i*Math.PI/2,x=145*Math.sin(angle),y=-145*Math.cos(angle);
+      circle(x,y,14); c.fillStyle="#07141d"; c.fill(); c.fillStyle=i?"#f1fbff":amber;
+      c.fillText?.(cardinal[i],x,y+1);
+    }
+    arrow(0,0,0,"white",1.55);
   };
 }
 
@@ -225,9 +290,11 @@ export function createHud(root,{label,touch,on={}}) {
   el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="rim"></div>
     <div class="live">
       <div class="flinch" hidden></div>
-      <div class="sweep"><canvas width="${SIZE}" height="${SIZE}"></canvas><b></b></div>
+      <div class="tactical">
+        <div class="sweep"><canvas width="${SIZE}" height="${SIZE}" aria-label="Tactical radar"></canvas><b></b></div>
+        <div class="squad" role="group" aria-label="Squad status" hidden></div>
+      </div>
       <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
-      <div class="net" hidden><span class="net-chips" hidden><em hidden>JITTER</em><em hidden></em></span><span class="net-fps" hidden></span><span class="net-link" hidden><i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span></span></span></div><div class="feed"></div>
       <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small></div><div class="life"><u></u><i></i></div></div>
       <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span class="throw"><i></i>${icon("frag")}<b></b><u>${key("frag")}${key("utility")}</u></span>
         <span class="skill" title="Operator ability"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M7 12h3l2-5 2 10 1-5h3"/></svg>${key("ability")}</span>
@@ -294,7 +361,10 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="medals"><div class="medal" role="status" hidden><i></i><div><b></b><small></small></div><em></em></div></div>
     <div class="line-banner" role="status" hidden><i aria-hidden="true"></i><b></b><em aria-hidden="true"></em><span></span></div>
     <div class="final-kill" hidden><div><b>FINAL KILL</b><strong></strong><span></span><i></i></div></div>
-    <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
+    <div class="readouts">
+      <div class="ring-strip" hidden><b></b><b></b><b></b><span></span></div>
+      <div class="net" hidden><span class="net-chips" hidden><em hidden>JITTER</em><em hidden></em></span><span class="net-fps" hidden></span><span class="net-link" hidden><i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span></span></span></div><div class="feed"></div>
+    </div>
     <div class="redeploy" hidden><b></b><span></span></div>
     <div class="staging" role="status" hidden><b>PRE-GAME WARMUP</b><span></span><em></em><i></i></div>
     <div class="radio" hidden><b>RADIO</b><span></span></div>
@@ -342,6 +412,25 @@ export function createHud(root,{label,touch,on={}}) {
     for (const n of help.querySelectorAll("kbd")) paintBadge(n,label(n.dataset.key));
   }
   const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),net=get(".net");
+  const roster=get(".squad"), members=pool(roster,"mate",3,"<div><b></b><span></span></div><i><u></u></i><em></em>");
+  function squadStatus(list) {
+    visible(roster,list?.length);
+    if(!roster._on) return;
+    for(let i=0;i<members.length;i++) {
+      const n=members[i],p=list[i]; visible(n,p);
+      if(!p) continue;
+      const cells=n.children, row=cells[0], track=cells[1], tag=cells[2], fraction=p.hp/(p.maxHp||100);
+      text(row.firstElementChild,p.name); text(row.lastElementChild,p.dist);
+      bar(track.firstElementChild,fraction);
+      tint(track,fraction<=.3?"#ff5968":fraction<=.6?"#ffc253":"#52edaa");
+      const status=p.alive?p.ride?"IN VEHICLE":"":p.returning||p.redeploy?"REDEPLOYING":"ELIMINATED";
+      if(n._status!==status || n._seconds!==p.redeploy) {
+        n._status=status; n._seconds=p.redeploy;
+        visible(tag,status); text(tag,p.redeploy?status+" "+p.redeploy+"s":status);
+        tint(tag,p.alive?teal:p.returning||p.redeploy?amber:"#ff8290");
+      }
+    }
+  }
   const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
   const buff=get(".buff"),hp=get(".hp b"),vitals=get(".vitals"),life=get(".life"),[ghost,health]=life.children, [mag,reserve]=get(".ammo").children,rounds=get(".rounds");
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
@@ -536,7 +625,7 @@ export function createHud(root,{label,touch,on={}}) {
     chain.reset(); fatalZone=undefined; death._cause={};
     counted=longest=0; altitude=null; fade(rim,0); radio.clear();
     badges.clear(); lastWreck=-Infinity; skipped=false; deadFor=0;
-    for (const n of [...timed,death,boarding,dash,waiting,status,marker,staging,ticker,watchBar,tally]) {
+    for (const n of [...timed,death,boarding,dash,waiting,status,roster,marker,staging,ticker,watchBar,tally]) {
       visible(n,false); n._life=0;
       for (const a of n.getAnimations?.({subtree:true})??[]) a.cancel();
     }
@@ -714,10 +803,10 @@ export function createHud(root,{label,touch,on={}}) {
   calls.onkeyup=e=>e.stopPropagation();
   talk.addEventListener("focusout",e=>{ if(!talk.contains(e.relatedTarget)) type(false); });
   const tags=pool(get(".tags"),"tag",32,"<b></b><i></i>"),rows=pool(table,"row",100,"<span></span>".repeat(6));
-  const arcs=pool(get(".center"),"arc",3),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${silhouettes}</span><em>${icon("orbital")}</em><b></b>`);
+  const arcs=pool(get(".center"),"arc",3),nades=pool(get(".center"),"nade",3,`<i></i><span>${icon("frag")}</span>`),amounts=pool(get(".center"),"amount",3).reverse(),xp=pool(get(".xp"),"award",4),feed=pool(get(".feed"),"frag",5,`<b></b><span>${feedWeapons}</span><em aria-label="Headshot">${skull}</em><b></b>`);
   table.append(footer);
   let cx=0,cy=0,panels=[];
-  const equipment=[vitals,get(".arsenal")];
+  const equipment=[vitals,get(".arsenal"),get(".tactical"),get(".readouts")];
   // Cache the actual panel boundaries on resize, never measure per actor.
   const observer=new ResizeObserver(()=>{
     const box=el.getBoundingClientRect();
@@ -905,13 +994,17 @@ export function createHud(root,{label,touch,on={}}) {
         }
         break;
       case "kill": {
-        const n=next(feed); flash(n,4.5);
+        const n=feed.pop(); feed.unshift(n); flash(n,4.5);
+        for(let i=0;i<feed.length;i++) feed[i].dataset.row=i;
+        let ally=false;
         for(let i=0;i<=3;i+=3) {
-          const p=view.ranking.find(p=>p.id===(i?e.target:e.id)), c=n.children[i];
-          text(c,p?.name??"—"); tint(c,p?.id===view.me?amber:!view.ffa&&p?.team===view.team?teal:coral);
+          const id=i?e.target:e.id, c=n.children[i];
+          let p;
+          for(let j=0;j<view.ranking.length;j++) if(view.ranking[j].id===id) { p=view.ranking[j]; break; }
+          ally=!view.ffa && p?.team===view.team;
+          text(c,p?.name??"—"); tint(c,id===view.me?"#ffda83":ally?"#62f7e3":"#ff8793");
         }
         gun(n.children[1],e.weapon); visible(n.children[2],e.head); mark(n,"own",own||e.target===view.me);
-        const ally=!view.ffa && view.ranking.find(p=>p.id===e.target)?.team===view.team;
         if(own&&!e.self&&!ally) {
           confirm({zone:e.head?"head":e.zone,how:e.weapon},true);
           multiKill(chain.kill(view.matchTime??clock));
@@ -1083,6 +1176,7 @@ export function createHud(root,{label,touch,on={}}) {
     waypoints(v.pings);
     descend(v,r);
     visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
+    squadStatus(r && v.squad);
     visible(sweep,v.radar);
     if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock,r?.drops); radarTime=1/30; }
     text(sweep.lastElementChild,v.uav>0?"UAV "+Math.ceil(v.uav):""); mark(sweep,"scan",v.uav>0);

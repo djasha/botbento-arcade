@@ -104,9 +104,15 @@ export function recap(e,k,p) {
 
 export function createFeed({ theatre, hud, settings, manifest }) {
   const pool = [], dots = [], marks = [], contacts=[], radar = { x: 0, z: 0, yaw: 0, scale: 6, walls: radarWalls(manifest), allies: [], enemies: [], zone: null }, at = { x: 0, y: 0 };
+  // The map changes with the feed. Compile its outline once, before the first sweep.
+  if (typeof Path2D !== "undefined") {
+    const path=radar.wallPath=new Path2D(), w=radar.walls;
+    for (let i=0;i<w.length;i+=4) { path.moveTo(w[i],w[i+1]); path.lineTo(w[i+2],w[i+3]); }
+  }
+  const mates=Array.from({length:3},()=>({name:"",hp:0,maxHp:100,alive:false,ride:false,returning:false,redeploy:0,dist:0}));
   const zone = { name: "", left: 0, owner: -1, contested: false, visible: false, x: 0, y: 0, distance: 0 }, ring = { x: 0, z: 0, r: 4, owner: -1, contested: false };
   const view = { me: 0, team: 0, mode: "tdm", ffa: false, time: 0, score: [0, 0], goal: 75, ranking: [], alive: true, hp: 100, weapon: { id: "", name: "", mag: 0, size: 1, reserve: 0, reloading: 0 }, other: { id: "m9" }, frags: 0, streak: 0, banked: [0, 0, 0], tags: [], spread: 20, ads: 0, scoped: false,
-    onTarget: null, zone: null, radar: null, uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false, above: 0, climb: 0,
+    onTarget: null, zone: null, radar: null, squad: [], uav: 0, shield: 0, overclock: 0, mantle: false, killer: null, respawn: 0, fps: null, ping: null, device: null, numbers: true, still: false, end: null, grenades: [], mending: false, above: 0, climb: 0,
     get matchTime() { return theatre.match.time; },
     range(a, b) { const p = theatre.match.byId(a), q = theatre.match.byId(b); return p && q ? Math.hypot(p.x-q.x, p.y-q.y, p.z-q.z) : undefined; },
     bearing(id, x, z) { const e = theatre.match.byId(id), q = e?.alive ? theatre.actors.get(id)?.pose ?? e : null; return bearing(q?.x ?? x, q?.z ?? z, theatre.ear); } };
@@ -148,7 +154,8 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     v.watch=them?.alive?watchTelemetry(them,{operator:operatorOf(them),mode:spy.mode,health:match.terms?.health},watched):null;
     if ((rank -= dt) <= 0) { rank = .2; v.ranking = match.ranking(v.ranking); }
     stance.ads = p.ads; stance.bloom = p.bloom; stance.speed = p.slide > 0 ? 0 : p.speed; stance.air = !p.grounded && p.air > .06; stance.crouch = p.crouch;
-    const cone = spreadOf(s, stance); v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * height / 2 + 3);
+    const cone = spreadOf(s, stance), tanHalfHeight=Math.tan(camera.fov*Math.PI/360);
+    v.spread = Math.min(height * .2, Math.tan(cone * Math.PI / 180) / tanHalfHeight * height / 2 + 3);
     // What is under the crosshair, and which names may show: checked 12 times a second.
     if ((scan -= dt) <= 0 && p.alive) {
       scan = 1 / 12;
@@ -191,13 +198,42 @@ export function createFeed({ theatre, hud, settings, manifest }) {
     radar.ride=p.ride;
     radar.battle=!!v.battle;
     radar.scale=v.battle?3:6;
-    radar.x = pose?.x ?? p.x; radar.z = pose?.z ?? p.z; radar.yaw = theatre.ear.yaw; radar.allies.length = radar.enemies.length = 0; let n = 0, m = 0;
-    if (teams) for (const e of match.list) if (e!==p && e.team===p.team) {
+    radar.halfFov=Math.atan(tanHalfHeight*(camera.aspect||width/height));
+    radar.x = pose?.x ?? p.x; radar.z = pose?.z ?? p.z; radar.yaw = theatre.ear.yaw;
+    const roster=match.br && (match.ring?.squadSize??match.squadSize)>1;
+    let count=0, n=0, m=0;
+    if (teams) for (let i=0;i<match.list.length;i++) {
+      const e=match.list[i];
+      if(e===p || e.team!==p.team) continue;
+      // Keep seats stable through a death or a ride, even when the radar dot disappears.
+      if (roster && count<mates.length && !e.away) {
+        const mate=mates[count];
+        mate.name=e.name; mate.alive=e.alive; mate.hp=e.alive?e.hp:0; mate.maxHp=e.maxHp||v.maxHp;
+        mate.ride=!!(e.alive && e.ride);
+        // Directory snapshots send waitTicks only to the viewer. Never invent a teammate's clock.
+        mate.returning=!!(!e.alive && !e.eliminated && v.battle?.active && (e.remote || e.respawn>0));
+        mate.redeploy=mate.returning && e.respawn>0 ? Math.ceil(e.respawn) : 0;
+        const dx=e.x-p.x, dy=e.y-p.y, dz=e.z-p.z;
+        mate.dist=Math.round(Math.sqrt(dx*dx+dy*dy+dz*dz));
+        v.squad[count++]=mate;
+      }
       if (e.uav>v.uav) v.uav=e.uav;
       if (!e.alive || e.ride) continue;
-      const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n++] ??= {}; d.x = q.x; d.z = q.z; d.yaw = q.yaw; radar.allies.push(d); }
+      const q = theatre.actors.get(e.id)?.pose ?? e, d = dots[n] ??= {};
+      d.x=q.x; d.z=q.z; d.yaw=q.yaw; radar.allies[n++]=d;
+    }
+    v.squad.length=count;
+    radar.allies.length=n;
     theatre.fx.support(v.uav>0,p);
-    for (const e of match.radar(p,contacts)) if (!e.ride) { const d = marks[m++] ??= {}; d.x = e.x; d.z = e.z; radar.enemies.push(d); } v.radar = radar;
+    const targets=match.radar(p,contacts);
+    for(let i=0;i<targets.length;i++) {
+      const e=targets[i];
+      if(e.ride) continue;
+      const d=marks[m] ??= {};
+      d.x=e.x; d.z=e.z; radar.enemies[m++]=d;
+    }
+    radar.enemies.length=m;
+    v.radar=radar;
     hud.update(v, dt);
   }
   return { update, view, dispose() { observer?.disconnect(); } };
