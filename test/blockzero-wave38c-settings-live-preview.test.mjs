@@ -310,7 +310,7 @@ test("SwiftShader built /blockzero.html: both settings tabs answer at once and f
     assert.deepEqual(await run("[innerWidth,innerHeight]"),[width,height]);
     await click("preset:balanced");
     let v=await read();
-    assert.deepEqual(v.readout,["90°","100%","AA MSAA 4× · Auto","Shadows On","Bloom On"],where);
+    assert.deepEqual(v.readout,["90°","100%","AA MSAA 2× · Auto","Shadows On","Bloom On"],where);
     await fits(where+" Balanced");
     for (const [id,set] of Object.entries(wanted)) {
       await click("preset:"+id);

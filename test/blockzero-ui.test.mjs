@@ -269,7 +269,7 @@ test("AA modes are exclusive, DPR is capped and the hands pass never spends a sh
     for(const mode of ["auto","msaa","smaa","off"]){
       settings.aa=mode;post.configure();frames.length=0;post();
       const smaa=mode==="smaa" || (mode==="auto" && ["high","ultra"].includes(preset));
-      assert.equal(post.target.samples,smaa||mode==="off"?0:4);
+      assert.equal(post.target.samples,smaa||mode==="off"?0:mode==="msaa"?4:2);
       assert.equal(frames.length,smaa?6:3);
       assert.deepEqual(renderer.shadowMap,{autoUpdate:true,needsUpdate:true});
     }

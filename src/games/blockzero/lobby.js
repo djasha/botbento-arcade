@@ -63,7 +63,7 @@ function summaryBody(s) {
   const fx=(key,text,on)=>`<li data-fx="${key}" class="${on?"on":"off"}">${text}</li>`;
   return `<div class="readout" data-readout="fov"><svg viewBox="0 0 48 30" aria-hidden="true"><path d="M24 28L${at(24-x)} ${y}A24 24 0 0 1 ${at(24+x)} ${y}Z"/></svg>FOV <b>${v.fov}°</b></div>
     <div class="readout" data-readout="scale">Effective scale <b>${v.scale}%</b></div>
-    <ul aria-label="Active effects">${fx("aa","AA "+({smaa:"SMAA",msaa:"MSAA 4×",off:"Off"})[v.aa]+(v.auto && v.aa!=="off"?" · Auto":""),v.aa!=="off")+
+    <ul aria-label="Active effects">${fx("aa","AA "+({smaa:"SMAA",msaa:v.auto?"MSAA 2×":"MSAA 4×",off:"Off"})[v.aa]+(v.auto && v.aa!=="off"?" · Auto":""),v.aa!=="off")+
       fx("shadows","Shadows "+(v.shadows?"On":"Off"),v.shadows)+fx("bloom","Bloom "+(v.bloom?"On":"Off"),v.bloom)}</ul>
     ${(s.graphics??"auto")==="auto"?"<small>Auto quality fits the detail to your device and may skip bloom on phones.</small>":""}`;
 }
