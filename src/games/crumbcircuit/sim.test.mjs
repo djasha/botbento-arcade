@@ -115,6 +115,23 @@ test("each driver gets a gold button once, even in a close pass", () => {
   assert.equal(b.buttons, 1);
 });
 
+test("drafting once shows the shared boost and accounts for its bonus on the results screen", () => {
+  let result;
+  const sim = createRace({
+    options: { stageId: "toast", coopMode: "local2p", subMode: "coop" },
+    finish: (value) => (result = value),
+  });
+  launch(sim);
+  // Steer in behind P2, then accelerate out of the slipstream.
+  advance(sim, 30, { x: 1 }, gas);
+  advance(sim, 97, {}, gas);
+  assert.match(sim.status().hint, /1 shared boost$/);
+  advance(sim, 6000, gas, gas);
+  assert.equal(sim.inspect().relays, 1);
+  assert.match(result.detail, /1 shared boost \(\+75 pts\)$/);
+  assert.equal(result.score, result.scores[0] + result.scores[1] + 75);
+});
+
 for (const subMode of ["versus", "coop"]) {
   test("separate " + subMode + " clients match local simulation, including order and final result", () => {
     const results = [],

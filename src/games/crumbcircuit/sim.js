@@ -4,6 +4,8 @@ import { createDriver, drive } from "./handling.js";
 export const GRID = 6;
 export const LIGHTS = 144;
 const LIMIT = 60 * 210;
+const RELAY_POINTS = 75;
+const count = (n, item) => n + " " + item + (n === 1 ? "" : "s");
 const CAP = 4.65;
 const bound = (x, r = CAP) => Math.max(-r, Math.min(r, x));
 const ordinal = (n) => n + (["", "st", "nd", "rd"][n] ?? "th");
@@ -281,7 +283,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
   }
 
   function score() {
-    return team ? cars[0].points + cars[1].points + relays * 75 : cars[0].points;
+    return team ? cars[0].points + cars[1].points + relays * RELAY_POINTS : cars[0].points;
   }
 
   function complete() {
@@ -305,14 +307,14 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
           : ordinal(a.place) + " place";
     const resultLine = (c) =>
       "P" + (c.slot + 1) + " " + ordinal(c.place) + " · " + clock(c) + " · " + c.points + " pts";
+    const teamBonus = relays ? " (+" + relays * RELAY_POINTS + " pts)" : "";
     const detail = two
-      ? resultLine(a) + "   /   " + resultLine(b) + (team ? " · " + relays + " shared boosts" : "")
+      ? resultLine(a) + "   /   " + resultLine(b) + (team ? " · " + count(relays, "shared boost") + teamBonus : "")
       : clock(a) +
         " · " +
-        a.buttons +
-        " buttons · " +
-        a.drifts +
-        " drifts" +
+        count(a.buttons, "button") +
+        " · " +
+        count(a.drifts, "drift") +
         (a.lapTimes.length ? " · Best lap " + raceClock(Math.min(...a.lapTimes)) : "");
     sound(won ? "win" : "lose");
     finish({
@@ -403,7 +405,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
                 "  ·  P2 " +
                 (b.finishAt ? "finished" : ordinal(b.place)) +
                 (team
-                  ? "  ·  " + relays + " shared boosts"
+                  ? "  ·  " + count(relays, "shared boost")
                   : "  ·  " + Math.round(Math.abs(a.distance - b.distance)) + " m apart")
               : note || (c.charge >= 30 ? "Boost ready" : "Collect gold buttons");
     return {
