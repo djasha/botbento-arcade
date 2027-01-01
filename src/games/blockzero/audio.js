@@ -51,9 +51,7 @@ const cues = {
   hover: [[0,.045,.055,1180,890]],
   confirm: [[0,.12,.12,590],[.068,.19,.11,880]],
   back: [[0,.13,.13,630,310]],
-  // Countdown, drop, and the tactical radio: key-up noise, then one earcon for each kind of news.
-  tick: [[0,.05,.16,1320,1180],[0,.03,.1,-6200]],
-  deploy: [[0,.5,.3,-900],[0,.62,.26,98,46],[.05,.3,.14,440,880],[.12,.42,.12,660,990]],
+  // The tactical radio: key-up noise, then one earcon for each kind of news.
   squelch: [[0,.045,.2,-7400],[.03,.12,.11,-3900],[.05,.05,.09,1730,1690],[.11,.05,.08,2210,2180]],
   radioInfo: [[0,.1,.13,880],[.12,.16,.13,1175]],
   radioGood: [[0,.09,.13,784],[.1,.09,.13,988],[.2,.2,.14,1318]],
@@ -72,9 +70,8 @@ for (const id in shots) {
   cues[id + "Synth"] = [[0,.084,.63,-9900],[0,.064,.25,f * 7,f], ...cues[id]];
 }
 Object.assign(cues,{
+  // What the supply pods fall with until their own clips have decoded.
   chute: [[0,.09,.3,-1300],[.02,.62,.34,-2700],[.05,.95,.15,-6400],[.03,.5,.1,170,430]],
-  chuteCut: [[0,.07,.26,-4700],[0,.13,.12,940,310]],
-  touchdown: [[0,.19,.46,88,44],[0,.13,.24,-720],[.03,.3,.1,-2500]],
   crunch: [[0,.46,.75,-880],[0,.34,.6,72,37],[.02,.25,.36,-3900],[.05,.2,.13,1240,610],[.11,.3,.1,830,420]],
 });
 const surfaces = [1650,790,3500,1950,5200,2950,560,1450];
@@ -200,7 +197,7 @@ export function createSound({ settings = {}, music = true } = {}) {
   function listener(px, py, pz, heading = 0, tilt = 0, map, camera, air) {
     const fell = y - py, drift = Math.hypot(px-x, pz-z);
     x = px; y = py; z = pz; yaw = heading; pitch = tilt;
-    if (!ctx) return;
+    if (!ctx || disposed) return;
     fall(fell, drift);
     const l = ctx.listener, c = Math.cos(pitch), s = Math.sin(pitch), a = Math.sin(yaw), b = Math.cos(yaw);
     if (bank) {
@@ -263,7 +260,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       })]);
       buffers.set("ping",pingBuffer(ctx));
       for (const kind of awards) buffers.set(kind,awardImpact(ctx,kind));
-      for (const kind of ["chute","touchdown","crunch","lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
+      for (const kind of ["chute","crunch","lower","hit","headshot","kill","headKill","explode", ...Object.keys(shots)])
         buffers.set(kind,bake(ctx,cues[kind]));
     }
     if (ctx.state === "suspended" && !ctx.startRendering) await ctx.resume().catch(() => {});
@@ -346,12 +343,19 @@ export function createSound({ settings = {}, music = true } = {}) {
     const mat = typeof e.mat === "string" ? MAT[e.mat] : e.mat;
     play("step" + (surfaces[mat] ? mat : 0), e, e.loud ?? .7, 0, .88 + Math.random()*.23);
   }
+  let ticks = 0, lastTick = -Infinity;
   function ui(kind) {
     if (kind==="move" || kind==="vehicle") return play("ping",empty,.82,0,kind==="move"?1.14:1.26);
     if (kind==="danger") {
       play("ping",empty,.84,0,.92);
       return play("ping",empty,.78,.115,1.08);
     }
+    if (kind==="tick") {
+      // Three seconds in a row climb; a pause starts again from the bottom.
+      const now=ctx?.currentTime??0; ticks=now-lastTick<1.6?ticks+1:0; lastTick=now;
+      return bank?.playCountdown(ticks);
+    }
+    if (kind==="deploy") { lastTick=-Infinity; return bank?.playCountdown(kind); }
     if (/^chain[2-6]$/.test(kind)) return play("ping",empty,.59,.07,.9+.09*Number(kind[5]));
     if (awards.includes(kind) && bank?.playAward(kind)) return;   // the baked impact covers offline play and the first seconds
     play(awards.includes(kind) || Object.hasOwn(cues,kind) ? kind : "click");
@@ -421,44 +425,50 @@ export function createSound({ settings = {}, music = true } = {}) {
       case "supplyInbound": play(buffers.has(e.type)?e.type:"chute",p,1.55); break;
       case "supplyLanded": play(buffers.has(e.type)?e.type:"crunch",p,1.35); break;
       case "supplyClaimed": play(buffers.has(e.type)?e.type:"ping",p,.84); break;
-      case "chute": play(e.phase === "open" ? "chute" : e.phase === "land" ? "touchdown" : "chuteCut",p,.8); break;
       case "clink": play("clink",p,e.force ?? 1); break;
       case "land": play("land",p,Math.min(1,(e.force ?? 7)/7)); break;
       case "dry": case "slide": case "jump": case "mantle": case "melee": case "slash": case "explode": case "orbital": play(e.type,p); break;
     }
   }
   // Air rushing past on the way down. It follows the ear, so a glide whispers, a dive roars and a watched
-  // player sounds the same. One loop, made for the drop and gone with it.
+  // player sounds the same. One loop feeds two bands: the rush itself, and under it the canopy's murmur, which
+  // turns into the buffeting of a dive. Made for the drop and gone with it.
   let rush, fellFor = 0, fellBy = 0, slid = 0, fellAt = -1;
   function calm(now = false) {
     const w = rush; rush = null; fellFor = 0;
     if (!w) return;
     const cut = () => { for (const n of w.nodes) n.disconnect(); };
-    if (now) { w.air.stop(); cut(); return; }
-    w.gain.gain.setTargetAtTime(0, ctx.currentTime, .035);
-    w.air.onended = cut; w.air.stop(ctx.currentTime + .25);
+    if (now) { w.air.onended = null; w.air.stop(); cut(); return; }
+    w.gain.gain.setTargetAtTime(0, ctx.currentTime, .06); w.body.gain.setTargetAtTime(0, ctx.currentTime, .06);
+    w.air.onended = cut; w.air.stop(ctx.currentTime + .4);
   }
   function fall(down, side) {
     const now = ctx.currentTime;
     fellBy += down; slid += side;
     const dt = now - fellAt;
     if (dt < .03) return;
-    const speed = fellBy / dt, across = Math.min(20, slid / dt), jump = speed > 60 || across >= 20 || dt > .5;
+    const speed = fellBy / dt, across = Math.min(20, slid / dt), jump = !(speed <= 60) || !(across < 20) || dt > .5;
     fellAt = now; fellBy = slid = 0;
     if (jump) return;   // a respawn or another camera, not a fall
     if (paused || lobby || motor || speed < 3) { calm(); return; }
     fellFor += dt;
     if (!rush) {
       if (speed < 5.5 || fellFor < .4) return;   // hops and ledges stay quiet
-      const air = ctx.createBufferSource(), low = ctx.createBiquadFilter(), gain = ctx.createGain();
+      const air = ctx.createBufferSource(), low = ctx.createBiquadFilter(), gain = ctx.createGain(), deep = ctx.createBiquadFilter(), body = ctx.createGain();
       air.buffer = noise(); air.loop = true;
       low.type = "bandpass"; low.Q.value = .55; low.frequency.value = 380; gain.gain.value = 0;
-      air.connect(low).connect(gain).connect(effects); air.start();
-      rush = { air, low, gain, nodes: [air, low, gain] };
+      deep.type = "bandpass"; deep.Q.value = .8; deep.frequency.value = 130; body.gain.value = 0;
+      air.connect(low).connect(gain).connect(effects); air.connect(deep).connect(body).connect(effects); air.start();
+      rush = { air, low, gain, deep, body, nodes: [air, low, gain, deep, body] };
     }
     const force = Math.min(1, Math.max(0, speed - 4) / 22 + across * .006);
-    rush.gain.gain.setTargetAtTime(.05 + .4 * force ** 1.3, now, .12);
-    rush.low.frequency.setTargetAtTime(380 + 1250 * force, now, .16);
+    // Opening out into a dive takes a moment; a canopy catches the air at once.
+    const ease = force > rush.force ? .16 : .1;
+    rush.force = force;
+    rush.gain.gain.setTargetAtTime(.05 + .4 * force ** 1.3, now, ease);
+    rush.low.frequency.setTargetAtTime(380 + 1450 * force, now, ease);
+    rush.body.gain.setTargetAtTime(.06 + .24 * force * force, now, ease);
+    rush.deep.frequency.setTargetAtTime(130 + 90 * force, now, ease);
     rush.air.playbackRate.setTargetAtTime?.(.85 + .4 * force, now, .2);
   }
   // White noise has no seam to hear, so one short loop feeds the blades, the wind and the tyres.

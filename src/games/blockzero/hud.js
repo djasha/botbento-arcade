@@ -6,7 +6,7 @@ import { drawMapBlueprint } from "./map-blueprint.js";
 import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalIcon, medalTriggers } from "./medals.js";
 import { killcam } from "./spectator.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, CAMOS } from "./awards.js";
-import { MODES, STREAKS } from "./sim.js";
+import { MODES, SKY, STREAKS } from "./sim.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, skull } from "./icons.js";
 import { logo } from "./brand.js";
@@ -93,6 +93,11 @@ const place = (n,p) => {
 };
 const bar = (n,v) => { v=Math.min(1,Math.max(0,v)); if(n._pct!==v) { n._pct=v; transform(n,"scaleX("+v+")"); } };
 const rise = (n,v) => { v=Math.min(1,Math.max(0,v)); if(n._pct!==v) { n._pct=v; transform(n,"scaleY("+v+")"); } };
+// A bar that runs on every frame picks a ready-made step, so draining it builds no text.
+const STEPS=Array.from({length:201},(_,i)=>"scaleX("+i/200+")");
+const gauge = (n,v) => { const i=Math.round(Math.min(1,Math.max(0,v))*200); if(n._step!==i) { n._step=i; n.style.transform=STEPS[i]; } };
+// The height the drop gauge spans in metres, and the seconds between two readings of the sink rate.
+const CEILING=180, READING=.2;
 const gun = (n,id) => { if(n._gun!==id) { n._gun=id; for(const c of n.children) visible(c,c.dataset.id===id); } };
 const silhouettes = [...Object.keys(WEAPONS),"frag","melee","orbital","fall"].map(id=>`<span data-id="${id}" hidden>${id==="orbital"?icon(id):id==="fall"?"↓":gunIcon(id)}</span>`).join("");
 const key = action => `<kbd data-key="${action}"></kbd>`;
@@ -300,7 +305,7 @@ export function nextBar() {
 }
 export function createHud(root,{label,touch,on={}}) {
   const el=mount(root,"hud");
-  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="gas-edge" hidden></div><div class="rim"></div>
+  el.innerHTML=`<div class="scope"><i></i></div><div class="wound"></div><div class="gas-edge" hidden></div><div class="rim"></div><div class="rim rush" hidden></div>
     <div class="live">
       <div class="flinch" hidden></div>
       <div class="tactical">
@@ -324,14 +329,58 @@ export function createHud(root,{label,touch,on={}}) {
         .bz.hud .supply-use b{color:#62ffcd;font:1.1em/1 var(--num)}
         .bz.hud .supply-field{top:64%;color:#ffda7a;font-size:clamp(14px,1.8cqmin,20px)}
         .bz.hud:has(.match-tools section:not([hidden])) .supply{display:none}
-        .bz.hud .staging{position:absolute;top:max(18px,5cqh);left:50%;translate:-50% 0;z-index:3;max-width:94%;white-space:nowrap;padding:.62em 1.3em .74em;clip-path:var(--notch);background:linear-gradient(100deg,#0c2b2df2,#07131bf2 55%,#0a1c25ea);border-top:2px solid var(--mint);color:#eafffb;font:clamp(14px,2cqmin,23px)/1.1 var(--num);letter-spacing:.09em}
-        .bz.hud .staging b{color:var(--mint);font-weight:inherit}
-        .bz.hud .staging em{font-style:normal;color:var(--pale)}
-        .bz.hud .staging i{position:absolute;inset:auto 0 0;height:3px;background:var(--mint);transform-origin:left}
-        .bz.hud .staging.soon span{color:var(--gold)}
+        /* Kept for a screen reader, which hears one plain sentence. What is drawn around it comes from attributes. */
+        .bz.hud .aside{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+        .bz.hud :is(.staging,.chute){--tone:#4fe9da;position:absolute;left:50%;translate:-50% 0;box-sizing:border-box;width:max-content;max-width:94%;display:grid;align-items:center;clip-path:var(--notch);color:#f1fcff;border:1px solid color-mix(in srgb,var(--tone) 42%,#ffffff12);background:linear-gradient(180deg,#ffffff14,transparent 34%),linear-gradient(100deg,color-mix(in srgb,var(--tone) 20%,#07131b) -10%,#07131b 46%,#0a1820);background-color:#07131b;-webkit-backdrop-filter:blur(10px) saturate(130%);backdrop-filter:blur(10px) saturate(130%);white-space:nowrap;font-family:var(--num);line-height:1;font-variant-numeric:tabular-nums}
+        .bz.hud :is(.staging,.chute) i{font-style:normal}
+        .bz.hud :is(.staging,.chute) u{display:block;overflow:hidden;text-decoration:none}
+        .bz.hud :is(.staging,.chute) u>i{display:block;height:100%;background:var(--tone);transform-origin:left}
+        .bz.hud .staging{top:max(18px,5cqh);z-index:3;grid-template-columns:auto minmax(14.5em,1fr) auto;gap:.28em .8em;padding:.58em .7em .82em .85em;font-size:clamp(14px,1.95cqmin,22px);letter-spacing:.075em}
+        .bz.hud .staging svg{grid-row:span 2;width:2.05em;height:2.05em;color:var(--tone)}
+        .bz.hud .staging b{font-weight:inherit;color:var(--tone)}
+        .bz.hud .staging b:after{content:" · PRACTICE COMBAT";color:#f1fcff}
+        .bz.hud .staging span{grid-area:2/2;font-size:.84em;color:var(--pale)}
+        .bz.hud .staging em{grid-area:1/3/3/4;font-style:normal;font-size:.8em;line-height:1.28;text-align:right;padding-left:1em;border-left:1px solid #ffffff2e}
+        .bz.hud .staging em:after{content:attr(data-squads);display:block;color:var(--pale)}
+        .bz.hud .staging u{position:absolute;inset:auto 0 0;height:4px;background:#ffffff1c}
+        .bz.hud .staging.waiting u{opacity:.45}
+        /* The last three seconds: the count takes the whole line. */
+        .bz.hud .staging.soon{--tone:#ffc24a;background-color:#1b1408}
+        .bz.hud .staging.soon b{display:none}
+        .bz.hud .staging.soon span{grid-area:1/2/3/3;font-size:1.42em;color:var(--tone);text-shadow:0 0 14px #ffb84a80}
+        .bz.hud .chute{top:66%;grid-template-columns:auto auto 1fr;gap:.34em .7em;min-width:19.5em;padding:.62em .9em .66em;font-size:clamp(14px,1.9cqmin,21px);letter-spacing:.06em}
+        .bz.hud .chute.shielded{--tone:#62dcff}
+        .bz.hud .chute.dive:not(.shielded){--tone:#ffb14a}
+        .bz.hud .chute svg{grid-area:1/1;width:1.5em;height:1.5em;color:var(--tone)}
+        .bz.hud .chute b{grid-area:1/2;justify-self:start;padding:.24em .55em;font-weight:inherit;color:var(--tone);background:color-mix(in srgb,var(--tone) 17%,transparent);border-left:2px solid var(--tone);text-transform:uppercase}
+        .bz.hud .chute.shielded b{text-shadow:0 0 10px #62dcffb3;box-shadow:inset 0 0 .9em #62dcff40}
+        .bz.hud .chute.shielded b i:last-child:before{content:" ·"}
+        .bz.hud .chute span{grid-area:2/1/3/4;display:flex;align-items:baseline;gap:.3em;color:var(--pale)}
+        .bz.hud .chute strong{min-width:1.35em;font-weight:inherit;font-size:2.05em;text-align:right;color:#fff;letter-spacing:.02em}
+        .bz.hud .chute span:after{content:attr(data-rate);margin-left:auto;padding-left:1.1em;color:var(--tone)}
+        .bz.hud .chute .depth{grid-area:3/1/4/4;position:relative;height:.42em;background:#ffffff1f}
+        /* A line for every thirty metres. */
+        .bz.hud .chute .depth:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(16.667% - 1px),#07131bd9 0 16.667%)}
+        .bz.hud .chute .guard{position:absolute;inset:0 0 auto;height:4px;background:#62dcff2e}
+        .bz.hud .chute .guard i{background:linear-gradient(90deg,#39bdf5,#c5f6ff)}
+        .bz.hud .chute small{grid-area:1/3;justify-self:end;display:flex;align-items:center;gap:.45em;font:inherit;font-size:.84em;color:#fff}
+        .bz.hud .chute small kbd{width:auto;min-width:1.8em;height:1.7em;padding:0 .45em}
+        .bz.hud .chute em{font-style:normal;font-weight:inherit;letter-spacing:.05em}
+        .bz.hud .chute em:before{content:attr(data-act)}
         .bz.hud .rim{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 9cqmin #38e8ff59,inset 0 0 1.4cqmin #a4f6ff70}
-        .bz.hud .chute.shielded{border-color:#6be9ff;color:#8cf0ff;background:linear-gradient(105deg,#0b3444ec,#091620de)}
-        .bz.hud .chute em{font-style:normal}
+        .bz.hud .rush{box-shadow:inset 0 0 15cqmin #ffc98a4d,inset 0 0 3cqmin #fff1dc59}
+        .bz.hud .rush:after{content:"";position:absolute;inset:0;opacity:.5;background:repeating-conic-gradient(#fff0 0 2.6deg,#fff3e038 3deg 3.2deg,#fff0 3.7deg 7.9deg,#fff3e026 8.2deg,#fff0 8.7deg 11.25deg);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 128%);mask:radial-gradient(closest-side,transparent 78%,#000 128%)}
+        .bz.hud .rush.still:after{display:none}
+        @media (prefers-reduced-motion:no-preference){
+          .bz.hud .rush:not(.still):after{animation:bz-rush .42s ease-in-out infinite alternate}
+          .bz.hud :is(.staging,.chute):not(.still) u>i{transition:transform .12s linear}
+          .bz.hud .staging.soon:not(.still) svg{animation:bz-beat .5s ease-in-out infinite alternate}
+        }
+        @media (prefers-reduced-motion:reduce){.bz.hud .rush:after{display:none}}
+        /* In the air the next press belongs to the chute. */
+        .bz.hud:has(.chute:not([hidden])) .prompt>div,.bz.hud.coarse:has(.chute:not([hidden])) .prompt{display:none}
+        @keyframes bz-rush{from{opacity:.3}to{opacity:.85}}
+        @keyframes bz-beat{from{opacity:.55}}
         .bz.hud .radio{position:absolute;left:50%;bottom:calc(5% + 7.4em);translate:-50% 0;z-index:4;max-width:min(92%,44em);display:flex;align-items:center;gap:.7em;padding:.48em 1em;clip-path:var(--notch);background:linear-gradient(90deg,#071118ef,#0b1a22d9);border-left:3px solid var(--mint);color:#f1fbff;font:clamp(13px,1.8cqmin,20px)/1.15 var(--num);letter-spacing:.045em;pointer-events:none}
         .bz.hud .radio b{color:var(--mint);font:.74em/1 var(--num);letter-spacing:.16em}
         .bz.hud .radio.radioWarn,.bz.hud .radio.radioBad{border-color:var(--red)}
@@ -346,11 +395,76 @@ export function createHud(root,{label,touch,on={}}) {
           .bz.hud .badge.kill{top:-57px;width:34px;height:34px;margin:-17px 0 0 -17px;padding:7px}
         }
         @container (width < 900px) {
-          .bz.hud .staging{top:max(122px,17cqh);white-space:normal;text-align:center}
           .bz.hud .radio{bottom:auto;top:max(176px,29cqh);width:max-content}
           .bz.hud .supply-toast{top:max(122px,17cqh)}
           .bz.hud .supply-use,.bz.hud .supply-field{top:28%}
           .bz.hud .supply{letter-spacing:.045em}
+        }
+        /* Phones. The altimeter stands where no thumb button, card or crosshair is, in two tight rows; so does the warmup pill. */
+        @container (width < 1080px) {
+          .bz.hud.coarse .chute{left:auto;translate:none;min-width:0;grid-template-columns:auto 1fr auto;gap:.3em .5em;padding:.5em .65em .55em;font-size:clamp(11px,3.05cqmin,13px);letter-spacing:.045em}
+          .bz.hud.coarse :is(.chute,.staging) svg{display:none}
+          .bz.hud.coarse .chute b{grid-area:1/1/2/3;padding:.2em .45em}
+          .bz.hud.coarse .chute span{grid-area:2/1/3/2}
+          .bz.hud.coarse .chute span:after{position:absolute;top:.7em;right:.65em;padding:0}
+          .bz.hud.coarse .chute strong{min-width:0;font-size:1.75em}
+          .bz.hud.coarse .chute small{grid-area:2/2/3/4;font-size:.95em;gap:.35em}
+          .bz.hud.coarse .chute small kbd{height:1.5em;min-width:0;padding:0 .35em;font-size:10px}
+          .bz.hud.coarse .chute .depth{height:4px}
+          .bz.hud.coarse .staging{grid-template-columns:auto auto;gap:.24em .7em;padding:.5em .75em .72em;font-size:clamp(12px,3.2cqmin,15px);letter-spacing:.055em}
+          .bz.hud.coarse .staging span{grid-area:2/1;font-size:.9em}
+          .bz.hud.coarse .staging em{grid-area:1/2/3/3;font-size:.86em;padding-left:.7em}
+          .bz.hud.coarse .staging.soon span{grid-area:1/1/3/2;min-width:8.6em;font-size:1.3em}
+        }
+        @container (orientation:portrait) and (width < 760px) {
+          /* Under health and ammunition, left of the buttons. */
+          .bz.hud.coarse .chute{left:var(--edge);top:calc(100% - var(--pad-top) + 7px);width:56cqw;max-width:300px}
+          /* One slim line under the squad, over the radio. */
+          .bz.hud.coarse .staging{top:calc(var(--edge) + max(min(28cqw,118px),20cqmin) + 100px);grid-template-columns:auto auto 1fr;min-width:min(302px,94%);padding:.5em .75em .72em;font-size:12px}
+          .bz.hud.coarse .staging span{grid-area:1/2}
+          .bz.hud.coarse .staging em{grid-area:1/3}
+          .bz.hud.coarse .staging em:after,.bz.hud.coarse .staging.waiting b:after{display:none}
+          .bz.hud.coarse .staging.soon span{grid-area:1/1/2/3;line-height:.8}
+          .bz.hud.coarse.battle:has(.staging:not([hidden])) .radio{top:calc(var(--edge) + 306px)}
+        }
+        @container (orientation:portrait) and (height < 744px) {
+          /* Under the crosshair, left of the buttons. The radio takes the line above it meanwhile. */
+          .bz.hud.coarse .chute{top:calc(50% + 2px + 6.6cqh);width:52.5cqw;padding:.3em .5em .4em;gap:.2em .4em;font-size:11px;letter-spacing:.02em}
+          .bz.hud.coarse .chute span:after{top:.5em;right:.5em}
+          .bz.hud.coarse .chute strong{font-size:1.5em}
+          .bz.hud.coarse.battle:has(.chute:not([hidden])) .radio{top:calc(var(--edge) + 242px);max-width:40cqw}
+        }
+        @container (orientation:landscape) and (width < 1080px) {
+          .bz.hud.coarse .chute{right:calc(max(var(--pad-top)*.87,278px) + 10px);top:calc(50% + 14px + 6.6cqh);width:236px;font-size:12px}
+          .bz.hud.coarse.battle:has(.chute:not([hidden])) .talk:not(.open){width:calc(100cqw - max(var(--pad-top)*.87,278px) - 256px - var(--edge))}
+          /* Between the radar and the ring. */
+          .bz.hud.coarse .staging{top:var(--edge);left:calc(var(--edge) + min(28cqh,122px) + 6px);right:calc(27cqw + var(--edge) + 122px);translate:none;max-width:none;margin-inline:auto;font-size:12px}
+        }
+        /* The tightest: next to the squad under the kill feed, or on a short landscape phone in place of it. */
+        @container ((orientation:portrait) and (height < 744px)) or ((orientation:landscape) and (width < 740px)) {
+          .bz.hud.coarse .staging{left:auto;right:var(--edge);top:calc(var(--edge) + 196px);translate:none;margin:0;grid-template-columns:1fr auto;gap:.24em .6em;min-width:154px;padding:.35em .5em .6em;font-size:11px;letter-spacing:.03em}
+          .bz.hud.coarse .staging b{grid-area:1/1/2/3}
+          .bz.hud.coarse .staging span{grid-area:2/1;font-size:1em}
+          .bz.hud.coarse .staging em{grid-area:2/2;font-size:1em;line-height:1;padding:0;border:0}
+          .bz.hud.coarse .staging em:after{display:none}
+          .bz.hud.coarse .staging.waiting b{grid-area:1/1}
+          .bz.hud.coarse .staging.waiting b:after{display:none}
+          .bz.hud.coarse .staging.waiting span{grid-area:2/1/3/3}
+          .bz.hud.coarse .staging.waiting em{grid-area:1/2}
+          .bz.hud.coarse .staging.soon span{grid-area:1/1/2/3;min-width:0;font-size:1.4em;line-height:.8}
+          .bz.hud.coarse .staging.soon em{grid-area:2/1/3/3;text-align:left}
+        }
+        @container (orientation:landscape) and (width < 740px) {
+          .bz.hud.coarse :is(.staging,.chute){left:calc(var(--edge) + 164px);right:auto;top:calc(var(--edge) + 53px)}
+          /* Before the drop the ring has nothing to say, so its second line makes room. */
+          .bz.hud.coarse .staging{top:calc(var(--edge) + 29px);padding:.25em .5em .5em}
+          .bz.hud.coarse:has(.staging:not([hidden])) .ring-strip span{display:none}
+          .bz.hud.coarse .chute{width:196px;padding:.25em .5em .3em;gap:.1em .4em;font-size:11px;letter-spacing:.02em}
+          .bz.hud.coarse .chute b{padding:.1em .4em}
+          .bz.hud.coarse .chute span:after{top:.35em;right:.5em}
+          .bz.hud.coarse .chute strong{font-size:1.4em}
+          .bz.hud.coarse .chute .depth{height:3px}
+          .bz.hud.coarse.battle:has(:is(.chute,.staging):not([hidden])) .readouts :is(.feed,.net){visibility:hidden}
         }
       </style>
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
@@ -362,7 +476,7 @@ export function createHud(root,{label,touch,on={}}) {
         <section>${rail("power")}${rail("hull")}</section>
         <p class="height" hidden><b></b><span>M ALT</span></p>
         <small></small></div>
-      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b>GRAV-CHUTE OPEN</b><span></span><small>${key("cut")} <em>CUT CHUTE</em></small></div>
+      <div class="chute" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 15a14 13 0 0 1 28 0Q23 10 16 15Q9 10 2 15L14 28H18L30 15M16 15V28M9 13Q9 5 16 2Q23 5 23 13"/></svg><b><i class="aside"></i><i></i><i></i></b><span><strong></strong> M ALT</span><small>${key("cut")} <em><i class="aside"></i></em></small><u class="depth"><i></i></u><u class="guard" hidden><i></i></u></div>
       <div class="pings"></div>
       <div class="multi" hidden><u></u><i>${skull}</i><strong></strong><b></b></div>
       <div class="marker"></div><div class="tags"></div>
@@ -380,7 +494,7 @@ export function createHud(root,{label,touch,on={}}) {
       <div class="net" hidden><span class="net-chips" hidden><em hidden>JITTER</em><em hidden></em></span><span class="net-fps" hidden></span><span class="net-link" hidden><i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span></span></span></div><div class="feed"></div>
     </div>
     <div class="redeploy" hidden><b></b><span></span></div>
-    <div class="staging" role="status" hidden><b>PRE-GAME WARMUP</b><span></span><em></em><i></i></div>
+    <div class="staging" role="status" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 28 9V23L16 30 4 23V9Z"/><path d="M16 8V13M16 19V24M8 16H13M19 16H24"/><circle cx="16" cy="16" r="1.6" fill="currentColor"/></svg><b><i class="aside">PRE-GAME </i>WARMUP</b><span><i class="aside"> · </i><i></i></span><em><i class="aside"> · </i><i></i></em><u><i></i></u></div>
     <div class="radio" hidden><b>RADIO</b><span></span></div>
     <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form>${quickCalls}</div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
     <div class="watch-bar" hidden><header><b>SPECTATING</b><strong></strong><em></em></header><div class="watch-who"><span></span><span></span></div><div class="watch-hp"><i><u></u></i><b></b></div><div class="watch-kit"><strong></strong><b></b><span></span></div>
@@ -495,7 +609,7 @@ export function createHud(root,{label,touch,on={}}) {
   // Everything solid on the screen, as [left, top, right, bottom], and how far a chip may go from the
   // crosshair before it meets any of it. Measured four times a second while a ping is up, never per frame.
   // A radio line lasts a few seconds: a marker under it becomes a chip, but it takes no space from the chips.
-  const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.coach,.supply-toast,.bz-buy";
+  const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.staging,.coach,.supply-toast,.bz-buy";
   const solids=new Float32Array(64*4), clearance=new Float32Array(BEARINGS);
   let solid=0, panelled=0, survey=0, nearest=NEAREST[0];
   function measure() {
@@ -633,36 +747,85 @@ export function createHud(root,{label,touch,on={}}) {
   // Set by the last hit taken, for the death recap.
   let fatalZone,wasDead=false,celebrated=false,timeout;
   const status=get(".ring-strip"), waiting=get(".redeploy"), announced=new Set();
-  const staging=get(".staging"), [,launch,crowd,fuse]=staging.children, rim=get(".rim"), ticker=get(".radio");
-  const [,chuteName,chuteHeight,chuteHelp]=chute.children, chuteAction=chuteHelp.lastElementChild;
-  let counted=0, longest=0, altitude=null;
-  /** Practice before the drop: the pill, and a tick for each of the last three seconds. */
+  const staging=get(".staging"), [,,stageLine,stageCount,stageFuse]=staging.children, rim=get(".rim"), rush=get(".rush"), ticker=get(".radio");
+  const launch=stageLine.lastElementChild, crowd=stageCount.lastElementChild, fuse=stageFuse.firstElementChild;
+  const [,badgeBox,reading,chuteHelp,depth,guard]=chute.children, [badgeLead,badgeName,badgeLeft]=badgeBox.children;
+  const chuteHeight=reading.firstElementChild, chuteAction=chuteHelp.lastElementChild, depthFill=depth.firstElementChild, guardFill=guard.firstElementChild;
+  // What the warmup pill and the altimeter last showed. A frame that changes none of it builds no text and writes nothing.
+  let counted=0, longest=0, launchShown=null, aliveShown=null, seatsShown=null, squadsShown=null;
+  let altitude=null, heightShown=null, badgeShown=null, guardShown=null, actionShown=null, rateShown=null, divingShown=null;
+  let lastHeight=null, quick=0, sink=0, due=0, strongest=0, air=0;
+  /** Practice before the drop: the pill, its fuse, and a chime for each of the last three seconds. */
   function stage(r,showing) {
-    const left=r?.warmup>0?r.warmup:0, n=Math.ceil(left-.02);
+    const left=r?.warmup>0?r.warmup:0;
     visible(staging,left && !showing);
-    if (left) {
-      longest=Math.max(longest,left);
-      text(launch,r.squads<2?" · WAITING FOR ANOTHER SQUAD":" · DEPLOYING IN "+Math.max(1,n)+"s");
-      text(crowd," · "+r.alive+"/"+Math.max(r.alive,r.capacity||0)+" COMBATANTS");
-      bar(fuse,left/longest); mark(staging,"soon",n<=3);
-      if (counted && n<counted && n<=3 && n>0) on.cue?.("tick");
-      counted=Math.max(1,n);
-    } else if (counted) { counted=longest=0; on.cue?.("deploy"); }
+    if (!left) {
+      if (counted) { counted=longest=0; on.cue?.("deploy"); }
+      return;
+    }
+    // A squad on its own waits: the room holds the clock, so nothing counts down.
+    const n=Math.ceil(left-.02), alone=r.squads<2, second=alone?0:Math.max(1,n);
+    if (launchShown!==second) { launchShown=second; text(launch,alone?"WAITING FOR ANOTHER SQUAD":"DEPLOYING IN "+second+"s"); }
+    const seats=Math.max(r.alive,r.capacity||0);
+    if (aliveShown!==r.alive || seatsShown!==seats) { aliveShown=r.alive; seatsShown=seats; text(crowd,r.alive+"/"+seats+" COMBATANTS"); }
+    if (squadsShown!==r.squads) { squadsShown=r.squads; stageCount.setAttribute("data-squads",r.squads+(r.squads===1?" SQUAD":" SQUADS")); }
+    longest=alone?left:Math.max(longest,left); gauge(fuse,left/longest);
+    mark(staging,"waiting",alone); mark(staging,"soon",!alone && n<=3); mark(staging,"still",view.still);
+    if (!alone && counted && n<counted && n<=3 && n>0) on.cue?.("tick");
+    counted=Math.max(1,n);
   }
-  /** The drop: how the shield holds, how high it still is and what the next press does. */
-  function descend(v,r) {
-    if (r?.alt!==undefined) altitude=r.alt;
-    const falling=r && altitude!=null, shield=r?.dropShield>0?r.dropShield:0;
+  /** How fast it sinks, read off the altimeter. The height comes in whole metres, so two easings take out the steps. */
+  function sinking(height,start,dt) {
+    const fell=lastHeight===null?0:lastHeight-height;
+    if (lastHeight===null || fell<-1 || fell>8) { quick=sink=start; due=0; lastHeight=height; }   // a fresh drop
+    else if (dt>0) {
+      lastHeight=height;
+      quick+=(Math.max(0,fell)/dt-quick)*(1-Math.exp(-dt/.25)); sink+=(quick-sink)*(1-Math.exp(-dt/.2));
+    }
+  }
+  /** The drop: how the shield holds, how high and how fast it still is, and what the next press does. */
+  function descend(v,r,dt) {
+    const falling=!!r && altitude!=null, shield=r?.dropShield>0?r.dropShield:0;
     visible(chute,falling || v.chute!=null);
     fade(rim,shield?Math.round(Math.min(1,shield*1.6)*50)/50:0);
-    mark(chute,"shielded",falling && shield);
-    if (!chute._on) return;
-    text(chuteName,!falling?"GRAV-CHUTE OPEN":shield?"AIR DEPLOY · DROP SHIELD "+Math.ceil(shield)+"s":r.dive?"FAST DIVE":"GRAV-CHUTE OPEN");
-    text(chuteHeight,(falling?altitude:v.chute)+" M ALT");
+    if (!chute._on) { lastHeight=null; strongest=0; return; }
+    const diving=falling && !!r.dive, shielded=falling && shield>0, height=falling?altitude:v.chute;
+    mark(chute,"shielded",shielded); mark(chute,"dive",diving); mark(chute,"still",v.still);
+    const badge=shielded?2:diving?1:0, seconds=shielded?Math.ceil(shield):0;
+    if (badgeShown!==badge) {
+      badgeShown=badge;
+      text(badgeLead,badge===2?"AIR DEPLOY · ":""); text(badgeName,badge===2?"DROP SHIELD":badge?"FAST DIVE":"GRAV-CHUTE OPEN");
+    }
+    if (guardShown!==seconds) { guardShown=seconds; text(badgeLeft,seconds?" "+seconds+"s":""); }
+    strongest=shielded?Math.max(strongest,shield):0;
+    visible(guard,shielded); if (shielded) gauge(guardFill,shield/strongest);
+    if (heightShown!==height) { heightShown=height; text(chuteHeight,height); gauge(depthFill,height/CEILING); }
+    sinking(height,diving?SKY.dive:falling?SKY.fall:CHUTE.fall,dt);
+    if ((due-=dt)<=0 || divingShown!==diving) {
+      due=READING;
+      const rate=Math.round(Math.min(40,sink));
+      if (rateShown!==rate || divingShown!==diving) { rateShown=rate; divingShown=diving; reading.setAttribute("data-rate",(diving?"DIVING":"GLIDING")+" · "+rate+" M/S"); }
+    }
     // Close to the ground the chute opens by itself and stays open.
     visible(chuteHelp,!falling || altitude>(r.dive?12:17));
-    text(chuteAction,!falling?"CUT CHUTE":r.dive?"OPEN CHUTE":"FAST DIVE");
+    // Every device's own key stands beside it. The words name the chute; the line for a screen reader says what follows.
+    const action=!falling?0:diving?2:1;
+    if (actionShown!==action) { actionShown=action; chuteAction.setAttribute("data-act",action===2?"DEPLOY CHUTE":"CUT CHUTE"); text(chuteAction.firstElementChild,action===2?"OPEN CHUTE":action?"FAST DIVE":"CUT CHUTE"); }
   }
+  /** Air tearing at the edge of the picture: it builds through a dive and lets go under the canopy or on the ground. */
+  function gust(v,r,dt) {
+    const target=v.alive && r?.dive && altitude!=null?1:0;
+    if (!v.alive) air=0;
+    else if (air<target) air=Math.min(target,air+dt*1.5);
+    else if (air>target) air=Math.max(target,air-dt*2);
+    visible(rush,air>0);
+    if (!rush._on) return;
+    // Settings or the system ask for less motion: a faint, steady rim is left.
+    const calmer=v.still || (less??=matchMedia("(prefers-reduced-motion: reduce)")).matches;
+    mark(rush,"still",calmer);
+    fade(rush,Math.round(air*air*(3-2*air)*(calmer?.45:1)*50)/50);
+  }
+  let less;
   function hearRadio(dt,showing) {
     radio.update(dt);
     const line=radio.line;
@@ -739,7 +902,7 @@ export function createHud(root,{label,touch,on={}}) {
   /** Everything that belongs to one moment of one match: a prompt, a popup or a pin. Nothing of it may reach the next one. */
   function wipe() {
     chain.reset(); fatalZone=undefined; death._cause={};
-    counted=longest=0; altitude=null; fade(rim,0); radio.clear();
+    counted=longest=strongest=air=0; altitude=lastHeight=null; fade(rim,0); visible(rush,false); radio.clear();
     badges.clear(); lastWreck=-Infinity; skipped=false; deadFor=0;
     for (const n of [...timed,death,boarding,dash,waiting,status,roster,marker,staging,ticker,watchBar,tally]) {
       visible(n,false); n._life=0;
@@ -1168,7 +1331,7 @@ export function createHud(root,{label,touch,on={}}) {
     holdBanners(!!v.finish || !!((multi._on && v.alive || badges.current) && winner==null));
     const r=v.battle;
     mark(el,"battle",r);
-    radio.watch(winner==null?r:null); stage(r,showing); hearRadio(dt,showing); if (!v.alive) fade(rim,0);
+    radio.watch(winner==null?r:null); stage(r,showing); hearRadio(dt,showing); if (r?.alt!==undefined) altitude=r.alt; if (!v.alive) fade(rim,0); gust(v,showing?null:r,dt);
     visible(status,!showing && r);
     visible(waiting,!showing && r && !v.alive && v.respawn>0);
     if (r && !showing) {
@@ -1291,7 +1454,7 @@ export function createHud(root,{label,touch,on={}}) {
     visible(fieldHint,r?.fieldLeft && kind!=="touch");
     if (fieldHint._on) text(fieldHint.lastElementChild,Math.ceil(r.fieldLeft)+"S");
     waypoints(v.pings,dt);
-    descend(v,r);
+    descend(v,r,dt);
     visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     squadStatus(r && v.squad);
     visible(sweep,v.radar);

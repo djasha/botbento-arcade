@@ -74,6 +74,14 @@ const BUILT = {
   // The thermal blade: steel singing out of its collar over a hiss of heat, and its ring off stone or metal.
   blade_draw: [[0, .09, .16, -10500], [.02, .42, .1, 2350, 3150], [.03, .36, .07, 4700, 5200], [.01, .3, .09, -3800]],
   blade_clash: [[0, .025, .34, -11000], [0, .34, .15, 3120], [.004, .22, .09, 4890], [0, .09, .2, 870, 640], [.015, .2, .09, -5200]],
+  // The grav-chute: cloth cracks open and billows over a thump, then the lift ring hums up to pitch. Letting go is a latch
+  // and a slip of fabric, a landing a soft low thud with the canopy settling after it.
+  chute_open: [[0, .035, .62, -9500], [.005, .1, .55, -3000], [.012, .17, .36, 128, 52], [.03, .34, .42, -1250], [.07, .5, .13, -4800], [.07, 1.02, .15, 84, 130], [.07, .96, .07, 168, 260], [.12, .8, .025, 505, 780], [.46, .3, .09, -7600]],
+  chute_cut: [[0, .03, .32, -6800], [0, .09, .13, 1040, 420], [.02, .2, .3, -2100], [.03, .16, .1, 210, 96]],
+  chute_land: [[0, .22, .44, 92, 42], [0, .13, .24, -760], [.03, .3, .12, -2300], [.07, .24, .05, -5200]],
+  // The last three seconds of the warmup, and the tone that lets everybody go.
+  warmup_tick: [[0, .01, .09, -8200], [0, .17, .2, 1174.7], [0, .11, .07, 2349.3], [.004, .07, .08, 587.3]],
+  warmup_deploy: [[0, .2, .16, 659.3], [.1, .22, .16, 880], [.2, .62, .17, 1318.5], [.2, .44, .06, 2637], [.02, .66, .22, -1000], [.2, .46, .26, 102, 46]],
 };
 export const FALLBACK = { ...RECORDED, ...BUILT };
 // Cues that are one stretch of a longer recording: [clip, start s, length s]. Silence sits either side
@@ -113,7 +121,7 @@ export const STANCES = { crouch: [.2, 1900, 11, .93], ads: [.24, 2400, 13, .95],
 const LEVEL = { distant_rifle_tail: .8, distant_heavy_tail: .9, flash_ring: .7, headshot_crunch: .7, cod_medal: .8, cod_unlock: .9 };
 // Loud, open sounds excite a space; mechanical ones barely do.
 const WET = { gunfire: .55, combat: .4, movement: .22, reload: .16 };
-const dry = new Set(["helmet_ping", "armor_shatter", "hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_explosive", "hit_taken", "armor_crack", "kill_snap", "cod_medal", "cod_unlock", "cod_rankup"]);
+const dry = new Set(["helmet_ping", "armor_shatter", "hitmarker", "hit_lower", "hit_upper", "hit_head", "kill_confirm", "kill_headshot", "flash_ring", "headshot_dink", "headshot_crunch", "hit_explosive", "hit_taken", "armor_crack", "kill_snap", "cod_medal", "cod_unlock", "cod_rankup", "warmup_tick", "warmup_deploy"]);
 const kindOf = name => /_fire$|tail$/.test(name) && name !== "dry_fire" ? "gunfire" : /^(step|slide|gear|jump|land)_/.test(name) ? "movement" : /^(mag_|bolt|shotgun|dry|shell|gl40_)/.test(name) ? "reload" : "combat";
 const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 const inverse = d => d > REF ? REF / (REF + ROLL * (d - REF)) : 1;
@@ -142,7 +150,7 @@ export function synth(ctx, name, random = Math.random) {
 }
 
 // A recognized cue may be intentionally inaudible or lose a priority tie.
-export const recorded = new Set(["fire","step","whizz","impact","clink","hit","mannequin","kill","reload","dry","swap","slide","jump","land","mantle","slash","melee","explode","flashed"]);
+export const recorded = new Set(["fire","step","whizz","impact","clink","hit","mannequin","kill","reload","dry","swap","slide","jump","land","mantle","slash","melee","explode","flashed","chute"]);
 // A player's footsteps, reload and gunfire share a wall check. A grenade
 // explodes away from its thrower, so it must never borrow that result.
 const wallEvents = new Set(["fire", "step", "explode", "reload", "slide", "land"]);
@@ -440,6 +448,16 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     if (damage >= 34) { duck(); play("armor_crack", { ...at, volume: .55 + .45 * hard, delay: .005, keep: 4 }); }
     return play("hit_taken", { ...at, volume: .55 + .45 * hard, keep: 5 });
   }
+  /** The grav-chute opens, is let go or touches down. Yours sits right above you; others carry about as far as a sprint. */
+  function playChute(phase, p = {}) {
+    const name = phase === "open" ? "chute_open" : phase === "land" ? "chute_land" : "chute_cut";
+    return play(name, { ...p, volume: (p.own ? .62 : .8) * (p.volume ?? 1), range: 60, spread: .04, keep: p.own ? 3 : 1.5 });
+  }
+  /** The warmup's countdown: step 0, 1 and 2 chime for 3, 2 and 1, each a tone higher, and "deploy" lets go. */
+  function playCountdown(step) {
+    if (step === "deploy") return play("warmup_deploy", { self: true, volume: .75, spread: 0, keep: 4 });
+    return play("warmup_tick", { self: true, volume: .7, pitch: 2 ** (clamp(step || 0, 0, 2) / 12), spread: 0, keep: 4 });
+  }
   const stanceOf = loud => loud < .35 ? "crouch" : loud < .7 ? "walk" : loud < .9 ? "run" : "sprint";
   const step = (surface, p = {}) => playFootstep({ ...p, surface, stance: p.stance ?? stanceOf(p.loud ?? .6) });
 
@@ -489,6 +507,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         blast(p, e.kind === "vehicle" ? 1.25 : e.kind === "gl40" ? .8 : 1);
         return play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
       case "unlock": case "medal": case "rankup": return own ? playAward(e.type) : false;
+      case "chute": return playChute(e.phase, p);
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
       default: return false;
     }
@@ -566,7 +585,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     for (const v of [...live]) release(v); hrtfPool.length = 0; for (const n of [guns, ...slaps?.nodes ?? []]) try { n?.disconnect(); } catch { /* gone */ } guns = slaps = null; try { air?.src.stop(); air?.rain?.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
-  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playArmor, playAward, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
+  return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playArmor, playAward, playChute, playCountdown, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };
 }
 
 /**
