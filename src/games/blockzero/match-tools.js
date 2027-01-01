@@ -1,9 +1,8 @@
-import { badge, menuPad, navigate } from "./input.js";
+import { badge, menuPad, navigate, readPad } from "./input.js";
 import { byClass, WEAPONS } from "./weapons.js";
 import { slotAction, slotBar, slotStatus } from "./loadouts.js";
 import { inSpawn } from "./rules.js";
 import { spectator,targets } from "./spectator.js";
-import { botLook } from "../../../worker/fps-protocol.js";
 import { gunIcon } from "./icons.js";
 
 const calls=["Enemy Spotted","Need Backup","Push","Fall Back","Hold","Roger"];
@@ -129,6 +128,27 @@ const styles=`
   .bz .match-tools .bz-wave span:nth-child(3){transform:scaleY(.75)}
 }
 `;
+// Reuse the camera's exact cycle order for the counter. Only rebuild the filtered
+// list on a spawn, death, departure, team change or switch to observer.
+export function watchRoster(match) {
+  const living=[], sides=[];
+  let lastViewer, lastTeam, list=[];
+  return viewer=>{
+    let i=0, changed=viewer!==lastViewer || viewer?.team!==lastTeam;
+    for (const p of match.list) if (p.alive) {
+      if (living[i]!==p || sides[i]!==p.team) {
+        living[i]=p; sides[i]=p.team; changed=true;
+      }
+      i++;
+    }
+    if (changed || living.length!==i) {
+      living.length=sides.length=i; lastViewer=viewer; lastTeam=viewer?.team;
+      list=targets(living,viewer,match.rules.teams);
+    }
+    return list;
+  };
+}
+
 export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,active,save,apply,gear,send,call,reset}) {
   const root=document.createElement("div"), watch=spectator(match.world.collision);
   root.className="match-tools";
@@ -136,9 +156,9 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   if (!doc.querySelector("style[data-bz-tools]")) {
     const sheet=doc.createElement("style"); sheet.dataset.bzTools=""; sheet.textContent=styles; doc.head.append(sheet);
   }
-  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-watch" hidden><b></b><strong></strong><span></span><meter min="0"></meter><small></small></div><div class="bz-comms" hidden><div class="bz-speakers"></div><div class="bz-mic-row"><span class="bz-mic-state"></span><meter class="bz-mic" min="0" max="1" hidden></meter></div></div><section hidden></section>';
+  root.innerHTML='<div class="bz-strip"></div><button class="bz-buy"></button><div class="bz-comms" hidden><div class="bz-speakers"></div><div class="bz-mic-row"><span class="bz-mic-state"></span><meter class="bz-mic" min="0" max="1" hidden></meter></div></div><section hidden></section>';
   hud.el.append(root);
-  const [strip,buy,bar,dock,panel]=root.children;
+  const [strip,buy,dock,panel]=root.children;
   const [talkers,micRow]=dock.children, [micState,mic]=micRow.children;
   const stop=new AbortController(), listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:stop.signal});
   let naming=false,asking=0;
@@ -148,12 +168,21 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   const voice=net?.voice;
   const say=text=>hud.said({name:"Squad",text});
   const watching=()=>net?.spectate || !me()?.alive;
-  const candidates=()=>targets(match.list,net?.spectate && (!match.br || net.observer)?null:me(),match.rules.teams);
+  const roster=watchRoster(match);
+  const candidates=()=>roster(net?.spectate && (!match.br || net.observer)?null:me());
   const cycle=(step,index)=>{target=watch.pick(candidates(),step,index);};
+  // The feed already sends the HUD the watched operator's telemetry. Keep one
+  // card and give it the information that only the camera and its roster know.
+  const director={target:null,index:0,count:0,teams:match.rules.teams,remoteAmmo:!!match.directoryMode,
+    select(step) {
+      if (!active() || menu || !watching()) return;
+      if (step) cycle(step); else watch.toggle();
+    }};
+  hud.setDirector(director);
   function dismiss(lock=true) {
     if (menu==="voice") hud.event({type:"scoreboard",down:false});
     menu=""; naming=false; asking=0; panel.hidden=true; panel.replaceChildren(); input.suppressHeld(); reset();
-    if (lock && active() && input.device==="kbm") input.lock();
+    if (lock && !cursor && active() && input.device==="kbm") input.lock();
   }
   function open(kind) {
     pad.reset(); menu=kind; group=-1; panel.hidden=false;
@@ -279,10 +308,11 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       v.openMic?["open","OPEN MIC"+to]:["ptt","PUSH TO TALK"+to]);
     for (const [row,id] of peers) row.classList.toggle("speaking",!!voice.isSpeaking?.(id));
   }
+  function hide(node,hidden) { if (node.hidden!==hidden) node.hidden=hidden; }
   /** The in-match voice dock: who is talking, and whether your own microphone is sending. */
   function paintDock() {
-    dock.hidden=mic.hidden=!voice?.enabled;
-    if (dock.hidden) return;
+    hide(dock,!voice?.enabled);
+    if (dock.hidden) { hide(mic,true); return; }
     const v=voice.state, own=me(), talking=new Map(v.speaking?[[0,own]]:[]);
     for (const id of voice.speakers?.keys()??[]) talking.set(id,match.byId?.(id));
     for (const [id,chip] of chips) if (!talking.has(id)) { chip.remove(); chips.delete(id); }
@@ -293,7 +323,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
         chip.innerHTML=wave+"<b></b>"; chips.set(id,chip); talkers.append(chip);
       }
       const side=!id?"var(--gold)":match.rules.teams && p?.team===own?.team?"var(--mint)":"var(--red)";
-      chip.style.setProperty("--team",side);
+      if (chip._side!==side) { chip._side=side; chip.style.setProperty("--team",side); }
       const who=chip.lastElementChild, name=id?p?.name??"Listener":"You";
       if (who.textContent!==name) who.textContent=name;
     }
@@ -301,8 +331,8 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       v.openMic || voice.live?["live","MIC LIVE"]:["ptt","HOLD "+input.label("talk").text.toUpperCase()+" · PTT"];
     write(micState,"mic",mood,text);
     // A level only means something while the microphone can be heard.
-    mic.hidden=mood!=="live" && mood!=="ptt";
-    if (!mic.hidden) mic.value=voice.level;
+    hide(mic,mood!=="live" && mood!=="ptt");
+    if (!mic.hidden && mic.value!==voice.level) mic.value=voice.level;
   }
   function ping(p){if (p) radio={x:p.x,z:p.z,until:match.time+4};}
   function action(name,down) {
@@ -345,11 +375,27 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
     }
     if(run){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)run();}
   });
+  // Give the director the pointer while the card is up. In orbit and free cam
+  // a drag looks around, while a click still switches players.
+  let cursor=false, relock=false, drag=null, dx=0, dy=0;
   listen("mousedown",e=>{
-    if (active() && watching() && !menu && [0,2].includes(e.button) && e.target.tagName==="CANVAS") {
-      e.preventDefault();e.stopImmediatePropagation();cycle(e.button===0?1:-1);
-    }
+    if (!active() || !watching() || menu || ![0,2].includes(e.button) || e.target.tagName!=="CANVAS" || e.sourceCapabilities?.firesTouchEvents) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const step=e.button===0?1:-1;
+    if (!cursor || watch.mode==="1P") cycle(step);
+    else drag={x:e.clientX,y:e.clientY,step,moved:false};
   });
+  listen("mousemove",e=>{
+    if (!drag || !e.buttons) return;
+    const x=e.clientX-drag.x,y=e.clientY-drag.y;
+    if (!drag.moved && Math.abs(x)+Math.abs(y)<4) return;
+    drag.moved=true; drag.x=e.clientX; drag.y=e.clientY; dx+=x; dy+=y;
+  });
+  listen("mouseup",()=>{
+    if (drag && !drag.moved) director.select(drag.step);
+    drag=null;
+  });
+  listen("blur",()=>{ drag=null; dx=dy=0; });
   const pad=menuPad(key=>{
     if (key==="Start") return dismiss();
     navigate(panel,key,()=>{
@@ -360,7 +406,16 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
   const quickBadge=document.createElement("kbd"), quickText=document.createElement("span");
   buy.append(quickBadge,quickText);
   const spectatorView={watching:true};
-  let lastIcon, lastWatch;
+  let lastIcon, bumpers=0;
+  // Input handles the triggers and face buttons. Also accept either shoulder
+  // button once per press, without borrowing the combat ability chord.
+  function shoulders() {
+    const pad=readPad(window.navigator), buttons=pad?.buttons;
+    const next=(buttons?.[4]?.pressed?1:0)|(buttons?.[5]?.pressed?2:0), edge=next&~bumpers;
+    bumpers=next;
+    if (!edge || next===3 || doc.hidden || doc.activeElement?.closest(".talk")) return;
+    director.select(edge===1?-1:1);
+  }
   function update(dt) {
     const p=me(),spec=watching();
     if (menu) pad();
@@ -372,7 +427,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       if (badge && badge.dataset.state!==state) {badge.dataset.state=state;badge.textContent=words;}
     }
     const grace=p && inSpawn(p,match.time-p.spawned);
-    buy.hidden=spec || !!menu || !grace && input.device!=="touch";
+    hide(buy,spec || !!menu || !grace && input.device!=="touch");
     if (!buy.hidden) {
       const key=input.label("quick");
       const icon=(key.family??key.kind)+key.text;
@@ -383,7 +438,7 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
       const text="Quick Loadout"+(grace?" · "+(left>0?left+"s":"Spawn"):"");
       if (quickText.textContent!==text) quickText.textContent=text;
     }
-    strip.hidden=spec || !!menu || input.device!=="kbm";
+    hide(strip,spec || !!menu || input.device!=="kbm");
     if (!strip.hidden) {
       const key=(p.knife?2:p.gun)+"-"+p.guns[0].id+"-"+p.guns[1].id;
       if (previous!==key) {
@@ -397,26 +452,30 @@ export function matchTools({hud,match,input,me,net,data,account=()=>({}),looks,a
     }
     paintDock();
     if (menu==="voice" && voice) paintVoice();
-    if (!spec) {age=0; watch.reset();target=null;}
-    else if (!target?.alive && (net?.spectate || (age+=dt)>.42 || target)) cycle(0);
-    bar.hidden=!target; hud.el.classList.toggle("watching",!!target);
-    if (!target) return {};
-    const [name,mode,stats,hp,hint]=bar.children,g=target.guns[target.gun];
-    const device=input.device+input.family+data.settings.padGlyphs;
-    if (lastWatch!==device) {
-      lastWatch=device;
-      hint.hidden=input.device==="touch";
-      if (input.device==="gamepad") {
-        hint.innerHTML="<kbd></kbd> / <kbd></kbd> Next / Prev · <kbd></kbd> 1P / 3P / Free";
-        ["fire","ads","swap"].forEach((action,i)=>badge(hint.children[i],input.label(action)));
-      } else hint.textContent="LMB / RMB Next / Prev · V 1P / 3P / Free · [ ] Switch";
+    if (!spec) {
+      age=bumpers=0; watch.reset(); director.target=target=null; cursor=false;
+      if (relock && !menu && input.device==="kbm") input.lock();
+      relock=false; drag=null; dx=dy=0;
+      return {};
     }
-    name.textContent=target.name+" · "+(looks[target.look??botLook(target.id)]?.name??"Operator");
-    mode.textContent=watch.mode;
-    stats.textContent=(match.br?"SQUAD "+target.team:match.rules.teams?target.team?"BRAVO":"ALPHA":"SOLO")+" · "+Math.ceil(target.hp)+" HP · "+(target.knife?"Knife":g.stats.name+" "+g.mag)+" · K/D "+target.kills+"/"+target.deaths;
-    hp.max=target.maxHp??100;hp.value=target.hp;
+    if (watched && input.device==="gamepad") shoulders();
+    const list=candidates();
+    let index=list.indexOf(target);
+    if (index<0 && (net?.spectate || (age+=dt)>.42 || target)) {
+      target=watch.pick(list); index=list.indexOf(target);
+    }
+    director.target=target; director.index=index+1; director.count=list.length;
+    if (!target) return {};
+    // live.js treats an unclaimed pointer unlock as a request to pause.
+    cursor=input.device==="kbm";
+    if (cursor && input.locked) { relock=true; input.unlock(); }
+    if (watched && (dx || dy)) {
+      const rate=.0013*(data.settings.mouse??1);
+      watched.look[0]-=dx*rate; watched.look[1]-=dy*rate*(data.settings.invertY?-1:1);
+      dx=dy=0;
+    }
     return watched?{watched:target,place:watch.update(target,watched,dt)}:{};
   }
-  return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu;},
-    dispose(){stop.abort();root.remove();hud.el.classList.remove("watching");}};
+  return {action,update,ping,get radio(){return radio?.until>match.time?radio:null;},get busy(){return !!menu || cursor;},
+    dispose(){stop.abort();root.remove();watch.reset();hud.setDirector(null);}};
 }
