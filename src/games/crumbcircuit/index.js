@@ -2,13 +2,17 @@ import * as T from "three";
 import { createSplitScreen } from "../../split-screen.js";
 import { createContactShadow } from "../../pbr-craft.js";
 import { meta } from "./meta.js";
-import { GRID, LIGHTS, createRace } from "./sim.js";
+import { GRID, LIGHTS, ROLL_TICKS, createRace } from "./sim.js";
 import { delta, KICKER } from "./circuit.js";
+import { wake } from "./wake.js";
 import { motorSound } from "./motor.js";
 import { buildRoom } from "./room.js";
 import { buildRoad } from "./road.js";
 import { createToy, poseToy } from "./toys.js";
 import { instruments } from "./instruments.js";
+import { paddock } from "./paddock.js";
+import { miniatureLens } from "./lens.js";
+import { softwareRenderer } from "../../display.js";
 import { hazeTexture } from "./surfaces.js";
 
 export function createAsset(accent = meta.accent) {
@@ -38,6 +42,10 @@ function fleet(scene, options, high) {
   }
   return Array.from({ length: GRID }, (_, slot) => {
     const car = createToy(colors[slot], variants[slot]);
+    // Exaggerate the vinyl bobbleheads at racing scale. Keep the collector's
+    // model true to its die-cast proportions in the 3D viewer.
+    const helmet = car.getObjectByName("toy-driver");
+    helmet.scale.setScalar(variants[slot] === "bolt" ? 1.24 : 1.47);
     car.traverse((o) => {
       if (o.isMesh && (!high || o.material.transparent)) {
         o.castShadow = false;
@@ -45,17 +53,17 @@ function fleet(scene, options, high) {
       }
     });
     const shadow = createContactShadow({
-      width: 1.41,
-      length: 2.33,
+      width: 1.57,
+      length: 2.46,
       soft: 0.49,
       strength: 0.47,
       lift: 0.035,
       color: 0x241322,
       feet: [
-        [-0.54, -0.7, 0.12, 0.17],
-        [0.54, -0.7, 0.12, 0.17],
-        [-0.54, 0.7, 0.12, 0.17],
-        [0.54, 0.7, 0.12, 0.17],
+        [-0.54, -0.7, 0.168, 0.213],
+        [0.54, -0.7, 0.168, 0.213],
+        [-0.54, 0.7, 0.168, 0.213],
+        [0.54, 0.7, 0.168, 0.213],
       ],
     });
     scene.add(car, shadow);
@@ -66,7 +74,7 @@ function fleet(scene, options, high) {
 function trail(scene, enabled) {
   if (!enabled) return { step() {}, reset() {} };
   const geometry = new T.BufferGeometry(),
-    max = 260;
+    max = 420;
   const xyz = new T.BufferAttribute(new Float32Array(max * 3), 3);
   const rgb = new T.BufferAttribute(new Float32Array(max * 3), 3);
   xyz.setUsage(T.DynamicDrawUsage);
@@ -105,8 +113,26 @@ function trail(scene, enabled) {
     if (dt <= 0) return;
     const scatter = (n) => Math.sin((n * 42.31 + tick * 0.19) * 57.23);
     for (const c of cars) {
-      if (c.finishAt || c.air > 0.15 || (c.boost <= 0 && !c.drift && !c.stun)) continue;
+      if (c.finishAt) continue;
       const mesh = models[c.slot].car;
+      if (c.glowUntil > tick + LIGHTS + 14 || (c.landedAt && tick + LIGHTS - c.landedAt < 3)) {
+        const landing = c.landedAt && tick + LIGHTS - c.landedAt < 3;
+        for (let j = 0; j < 8; j++) {
+          const i = at++ % max,
+            o = data[i];
+          const a = j * 0.7854 + tick * 0.19;
+          o.p
+            .set(Math.cos(a) * 0.74, landing ? 0.14 : 0.47, Math.sin(a) * 0.87)
+            .applyQuaternion(mesh.quaternion)
+            .add(mesh.position);
+          o.v
+            .set(Math.cos(a) * 5.5, landing ? 0.82 : 3 + scatter(i) * 2, Math.sin(a) * 5.5)
+            .applyQuaternion(mesh.quaternion);
+          o.color.set(j % 3 ? "#ffbb26" : "#fff7b2").multiplyScalar(2.1);
+          o.life = 0.16 + 0.18 * Math.abs(scatter(j + tick));
+        }
+      }
+      if ((c.air > 0.15 && !c.rollAt) || (c.boost <= 0 && !c.drift && !c.stun && !c.rollAt)) continue;
       for (const s of [-1, 1]) {
         const i = at++ % max,
           o = data[i];
@@ -117,7 +143,9 @@ function trail(scene, enabled) {
         o.v
           .set(scatter(i) * 1.6, 0.6 + Math.abs(scatter(i + 2)) * 2, 2.4 + scatter(i + 4))
           .applyQuaternion(mesh.quaternion);
-        o.color.set(c.stun ? "#ff3f35" : c.drift >= 0.75 ? "#ffce32" : c.drift ? "#37fcf6" : "#fa9852");
+        o.color
+          .set(c.stun ? "#ff3f35" : c.drift >= 0.75 ? "#ffce32" : c.drift || c.rollAt ? "#37fcf6" : "#fa9852")
+          .multiplyScalar(c.drift >= 0.75 ? 2.55 : 1.13);
         o.life = 0.16 + 0.18 * Math.abs(scatter(i + 8));
       }
     }
@@ -139,47 +167,70 @@ function trail(scene, enabled) {
   return { reset, step };
 }
 
+// Position the lens relative to the moving chassis, rather than smoothing
+// absolute world coordinates (which makes the car shrink at high speed).
 function chase(view, track, c, ready, dt, time, reduced, initial, pedals = false) {
-  const narrow = T.MathUtils.clamp((1.28 - view.aspect) * 0.88, 0, 0.92);
-  const speed = reduced || ready ? 0 : T.MathUtils.clamp((c.speed - 19) / 10, 0, 1);
-  const behind = (ready ? 5.1 : 5.46) + narrow * 2.2 + speed * 0.28;
-  const offset = c.x * (ready ? 0.93 : 0.89);
+  const narrow = T.MathUtils.clamp((1.38 - view.aspect) * 0.85, 0, 1);
+  const pace = ready ? 0 : T.MathUtils.clamp(c.speed / 24, 0, 1);
+  const burst = reduced || ready ? 0 : T.MathUtils.clamp((c.speed - 21) / 8, 0, 1);
+  const k = initial || dt <= 0 ? 1 : 1 - Math.exp(-dt * 10);
+  const behind = (ready ? 4.94 : 4.67) + 2.27 * narrow + 0.29 * burst;
+  const offset = c.x * (ready ? 1 : 0.9);
   const back = track.sample(c.d - behind, offset);
   const under = track.sample(c.d, offset);
-  const portrait = ready ? narrow / 0.92 : 0;
-  const point = track.sample(c.d + (ready ? 6.5 : 6.25), offset * 0.75 + portrait * 4.44);
-  const side = ready && !reduced ? 0.64 * Math.cos(time * 0.28) : 0;
-  const height = (ready ? 2.15 : 2.58) + narrow * 0.73 + speed * 0.22;
-  // A crest may rise between the car and the camera. Lift above its profile
-  // without pitching all the way down on the landing side.
+  const side = ready ? -1.87 + (reduced ? 0 : 0.47 * Math.sin(time * 0.36)) : -0.26 * c.steer;
+  const regain = track.sample(c.d + 6, offset * 0.72);
+  const height =
+    (ready ? 1.94 : 2.08 + 0.39 * pace) +
+    narrow * 0.81 +
+    Math.min(0.38, Math.abs(under.bend) * 0.33) +
+    (pedals ? 0.42 : 0);
   const floor = Math.max(under.y - 0.14, back.y, track.sample(c.d - behind * 0.47).y);
-  const to = new T.Vector3(back.x - back.dz * side, floor + height + c.air * 0.34, back.z + back.dx * side);
-  const fov = (ready ? 49 : 55) + narrow * 13 + speed * 5.8;
-  const k = initial || dt <= 0 ? 1 : 1 - Math.exp(-dt * 12.7);
-  view.position.lerp(to, k);
-  view.fov = mix(view.fov, fov, initial ? 1 : k * 0.72);
-  view.near = 0.066;
-  view.far = 290;
+  const y = floor + height + c.air * 0.36;
+  const pos = view.position;
+  const fx = back.x - back.dz * side,
+    fz = back.z + back.dx * side;
+  const lag = initial || dt <= 0 ? 1 : 1 - Math.exp(-dt * 25);
+  pos.set(mix(pos.x, fx, lag), mix(pos.y, y, k), mix(pos.z, fz, lag));
+  const fov = (ready ? 45.5 : 46.5 + pace * 3.1) + narrow * 12 + burst * 6.2;
+  view.fov = mix(view.fov, fov, initial ? 1 : k * 0.73);
+  view.near = 0.086;
+  view.far = 235;
   view.updateProjectionMatrix();
-  view.lookAt(point.x, mix(under.y, point.y, 0.48) + 0.59 + c.air * 0.36 - portrait * 0.56, point.z);
+  const off = ready ? (view.aspect > 0.94 ? -1.72 : 3.68 * narrow) : 0;
+  view.lookAt(
+    regain.x - regain.dz * off,
+    mix(under.y, regain.y, 0.58) + 0.58 + c.air * 0.29,
+    regain.z + regain.dx * off,
+  );
+  if (ready && view.aspect > 0.62) {
+    const center = track.sample(c.d, c.x, 0.69);
+    const local = new T.Vector3(center.x, center.y, center.z)
+      .sub(pos)
+      .applyQuaternion(view.quaternion.clone().invert());
+    const slope = Math.tan((view.fov * Math.PI) / 360);
+    view.rotateY(
+      -Math.atan2(local.x, -local.z) + Math.atan((view.aspect < 0.94 ? 0.409 : 0.139) * slope * view.aspect),
+    );
+    const pitch = Math.atan2(local.y, Math.hypot(local.x, local.z));
+    view.rotateX(pitch + Math.atan((view.aspect < 0.94 ? 0.061 : 0.196) * slope));
+  }
   if (!ready) {
-    // Limit turn anticipation in screen space. A hairpin can otherwise
-    // swing the driver's own car beyond the edge of a phone or split view.
+    // Limit turn anticipation through hairpins in each player's viewport.
     const car = track.sample(c.d, c.x, c.air + 0.48);
     const local = new T.Vector3(car.x, car.y, car.z)
-      .sub(view.position)
+      .sub(pos)
       .applyQuaternion(view.quaternion.clone().invert());
     const slope = Math.tan((view.fov * Math.PI) / 360);
     const yaw = Math.atan2(local.x, -local.z);
-    const allowed = Math.atan(slope * view.aspect * 0.145);
+    const allowed = Math.atan(slope * view.aspect * 0.175);
     view.rotateY(-yaw + allowed * Math.tanh(yaw / allowed));
     const pitch = Math.atan2(local.y, Math.hypot(local.x, local.z));
-    // The second viewport shares its lower edge with the on-screen pedals.
-    const targetPitch = pedals
-      ? Math.atan(0.03 * slope)
-      : T.MathUtils.clamp(pitch, -Math.atan(0.42 * slope), -Math.atan(0.13 * slope));
+    const anchor =
+      (typeof pedals === "number" ? pedals : -0.47) + Math.min(0.225, c.air * 0.135) + 0.082 * narrow;
+    const targetPitch = Math.atan(anchor * slope);
     view.rotateX(pitch - targetPitch);
-    if (!reduced) view.rotateZ(-0.016 * c.steer - 0.026 * under.bend);
+    if (!reduced) view.rotateZ(-0.021 * c.steer - 0.033 * under.bend);
   }
 }
 
@@ -204,7 +255,13 @@ export function createGame({
   const road = buildRoad(scene, track, high);
   const fleetModels = fleet(scene, options, high);
   const particles = trail(scene, !reducedMotion);
+  const rubber = wake(scene, fleetModels, reducedMotion);
+  const shell = paddock(renderer?.domElement, race, split, options.difficulty);
   const hud = instruments(renderer, race, options);
+  const lens =
+    setDraw && !softwareRenderer(renderer)
+      ? miniatureLens(renderer, high, track.id === "moon", reducedMotion)
+      : null;
   const motor = motorSound(options, split);
   const views = [camera, camera.clone()];
   const state = race.cars.map(() => ({ d: 0, x: 0, air: 0, speed: 0, steer: 0 }));
@@ -213,10 +270,10 @@ export function createGame({
   let time = 0,
     mode = "ready",
     first = true;
-  function beforePass(slot) {
+  function beforePass(slot, view) {
     const own = state[slot];
     room.follow(track.sample(own.d + 7));
-    road(time, race.tick - LIGHTS, own.d);
+    road(time, race.tick - LIGHTS, own.d, race.knocks);
     for (let i = 0; i < GRID; i++) {
       const gap = delta(own.d - state[i].d, track.length);
       // Clear a line from the chase lens to the bonnet even if another
@@ -228,6 +285,7 @@ export function createGame({
       const { car, shadow } = fleetModels[i];
       car.visible = shadow.visible = !hidden;
     }
+    lens?.open(view, race.cars[slot], mode === "ready", race.tick);
   }
   if (setDraw && renderer) {
     const draw = createSplitScreen({
@@ -239,6 +297,7 @@ export function createGame({
       dividerPx: 3,
       onBeforePass: beforePass,
       postPass: (slot, view) => {
+        lens?.close();
         if (mode === "play") hud.panel(slot, view, fleetModels[1 - slot].car);
       },
     });
@@ -262,6 +321,7 @@ export function createGame({
     time = 0;
     first = true;
     particles.reset();
+    rubber.reset();
   }
   function update(dt, a, b) {
     remember();
@@ -272,6 +332,7 @@ export function createGame({
       t = race.tick - LIGHTS;
     const changed = phase !== mode;
     mode = phase;
+    if (phase === "play") shell?.frame();
     if (ready || phase === "play") time += dt;
     const interp = ready || phase !== "play" ? 1 : alpha;
     for (let i = 0; i < GRID; i++) {
@@ -294,21 +355,33 @@ export function createGame({
       uniforms.uGrip.value = 0.52 * Math.max(0, 1 - s.air * 4);
       uniforms.uBody.value.z = 0.43 + 0.32 * s.air;
       shadow.scale.setScalar(1 + s.air * 0.19);
-      car.position.set(p.x, p.y + s.air + 0.022, p.z);
+      const f =
+        !reducedMotion && c.rollAt
+          ? T.MathUtils.clamp((race.tick - c.rollAt + interp) / ROLL_TICKS, 0, 1)
+          : 0;
+      const spin = f * f * (3 - 2 * f) * Math.PI * 2 * -c.rollSide;
+      // The mesh origin is at the tyres. Roll about the pilot's hips and settle on the shocks.
+      const dip = !reducedMotion && c.landedAt ? Math.max(0, 1 - (race.tick - c.landedAt) / 10) : 0;
+      car.position.set(p.x, p.y + s.air + 0.022 + (1 - Math.cos(spin)) * 0.53, p.z);
+      if (f > 0) {
+        const shift = Math.sin(spin) * 0.53;
+        car.position.x -= shift * p.dz;
+        car.position.z += shift * p.dx;
+      }
       const slip = c.drift * 0.27 + c.steer * 0.125;
       const wiggle = reducedMotion ? 0 : c.stun * Math.sin(t * 0.51);
       const rampPitch = ride ? Math.atan(KICKER.height / KICKER.run) : 0;
       car.rotation.set(
-        pitch + rampPitch + (s.air > 0 ? c.vy * 0.019 : 0),
+        pitch + rampPitch + (s.air > 0 ? c.vy * 0.026 : 0) - 0.104 * Math.sin(dip * 4.86) * dip,
         p.yaw -
           Math.atan2(c.vx, Math.max(14, c.speed)) * 0.57 -
           (c.drift > 0 ? Math.sign(p.bend) * slip : c.steer * 0.032) +
           wiggle,
-        0.029 * c.steer + wiggle * 0.16,
+        spin + 0.045 * c.steer + wiggle * 0.16,
         "YXZ",
       );
       poseToy(car, {
-        roll: s.d / 0.238,
+        roll: s.d / car.userData.wheelRadius,
         steer: s.steer * 0.39,
         brake: c.brake ? 1 : 0,
         boost: c.boost > 0 ? 1 : 0,
@@ -319,7 +392,10 @@ export function createGame({
     room.animate(time, t, track.sample(focus.d + 7));
     if (!setDraw || !renderer) beforePass(race.focus);
     motor.frame(phase === "play" && !race.ended, race.cars, race.focus, t);
-    if (!ready && t >= 0) particles.step(dt, race.cars, fleetModels, t);
+    if (!ready && t >= 0) {
+      particles.step(dt, race.cars, fleetModels, t);
+      rubber.step(race.cars, t);
+    }
     for (const slot of split ? [0, 1] : [race.focus])
       chase(
         views[slot],
@@ -330,14 +406,22 @@ export function createGame({
         time,
         reducedMotion,
         first || changed,
-        split && slot === 1 && options.isTouch,
+        split && options.isTouch
+          ? slot === 1
+            ? 0.085
+            : -0.305
+          : options.isTouch && views[slot].aspect < 0.83
+            ? -0.345
+            : false,
       );
     first = false;
   }
   function dispose() {
     motor.dispose();
     room.dispose();
+    shell?.dispose();
     hud.dispose();
+    lens?.dispose();
     Object.assign(camera, oldCamera);
     camera.updateProjectionMatrix();
   }

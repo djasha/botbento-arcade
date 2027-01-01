@@ -33,6 +33,16 @@ function makeMotor(ctx, output, pan, index, road) {
   rubber.Q.value = 1.55;
   tyres.connect(rubber);
   rubber.connect(air);
+  // Reuse the road noise through a separate moving band. The jet opens
+  // with a short pressure burst, then thins out while the car is airborne.
+  const jet = ctx.createBiquadFilter(), thrust = ctx.createGain();
+  jet.type = "bandpass";
+  jet.Q.value = 0.94;
+  thrust.gain.value = 0;
+  tyres.connect(jet);
+  jet.connect(thrust);
+  thrust.connect(ear);
+  let boosting = false, fired = -1;
   motor.start();
   gear.start();
   tyres.start(0, index * 0.37);
@@ -50,7 +60,14 @@ function makeMotor(ctx, output, pan, index, road) {
     set(low.frequency, 300 + wind * 570 + (car.boost > 0 ? 350 : 0));
     set(rotor.gain, car.finishAt ? 0 : 0.013 + wind * 0.036);
     set(rubber.frequency, 930 + skid * 860);
-    set(air.gain, car.finishAt ? 0 : 0.05 * wind * wind + skid * 0.14 + (car.boost > 0 ? 0.06 : 0));
+    set(air.gain, car.finishAt ? 0 : 0.041 * wind * wind + skid * 0.135);
+    const active = !car.finishAt && car.boost > 0;
+    if (active && !boosting) fired = ctx.currentTime;
+    boosting = active;
+    const burst = active ? Math.exp(-8 * (ctx.currentTime - fired)) : 0;
+    const lift = Math.min(1, car.air * 0.49);
+    set(jet.frequency, 390 + 1050 * burst + lift * (car.rollAt ? 1630 : 730));
+    set(thrust.gain, car.finishAt ? 0 : 0.17 * burst + 0.055 * lift + (active ? 0.071 : 0));
   };
 }
 

@@ -28,19 +28,19 @@ function gradient(ctx, a, b, colors) {
 
 export const themes = {
   toast: {
-    wood: ["#d48949", "#efb675", "#d18b50", "#e7a25b"],
+    wood: ["#b47851", "#be835c", "#a87150", "#bc835d"],
     trim: "#e84b31",
     stripe: "#fff2c2",
-    rail: "#1b777d",
+    rail: "#33323a",
     accent: "#33e9da",
     seam: "#753929",
     air: "#ffe1ac",
-    fog: "#ffe3b9",
+    fog: "#eed2b0",
     sky: "#81cef1",
     wall: "#b1dcca",
     frame: "#fff2cb",
     light: "#fff3d4",
-    floor: "#b26a42",
+    floor: "#a56544",
   },
   sofa: {
     wood: ["#c84642", "#dc5440", "#ec6947", "#c74136"],
@@ -50,7 +50,7 @@ export const themes = {
     accent: "#fcdf55",
     seam: "#692838",
     air: "#ffbdac",
-    fog: "#efad97",
+    fog: "#cc8579",
     sky: "#fec490",
     wall: "#7fa1ac",
     frame: "#f7b981",
@@ -65,7 +65,7 @@ export const themes = {
     accent: "#69ffff",
     seam: "#1b175d",
     air: "#5c59b5",
-    fog: "#484595",
+    fog: "#2b2766",
     sky: "#141432",
     wall: "#303268",
     frame: "#5f70bc",
@@ -237,7 +237,7 @@ export function raceMaterial(id, laps, high) {
     normalScale: new T.Vector2(0.45, 0.45),
     color: map ? 0xffffff : themes[id].wood[1],
     metalness: id === "moon" ? 0.23 : 0.045,
-    roughness: id === "sofa" ? 0.72 : 0.48,
+    roughness: id === "sofa" ? 0.73 : id === "moon" ? 0.32 : 0.4,
   });
 }
 
@@ -281,7 +281,11 @@ export function floorMaterial(id) {
     map.wrapS = map.wrapT = T.RepeatWrapping;
     map.repeat.set(5, 5);
   }
-  return new T.MeshStandardMaterial({ map, color: map ? 0xffffff : t.floor, roughness: 0.71 });
+  return new T.MeshStandardMaterial({
+    map,
+    color: map ? 0xffffff : t.floor,
+    roughness: id === "sofa" ? 0.69 : 0.39,
+  });
 }
 
 export function windowArt(id) {

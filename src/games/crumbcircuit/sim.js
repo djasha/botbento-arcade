@@ -1,10 +1,13 @@
-import { course, delta, KICKER, LAPS, pawAt } from "./circuit.js";
-import { createDriver, drive } from "./handling.js";
+import { course, delta, KICKER, LAPS, pawAt, rollerAt, rollerHeight } from "./circuit.js";
+import { stars, tipFor } from "./challenges.js";
+import { createDriver, drive, DRIFT_READY } from "./handling.js";
 
 export const GRID = 6;
 export const LIGHTS = 144;
 const LIMIT = 60 * 210;
 const RELAY_POINTS = 75;
+export const SNAP_TICKS = 21;
+export const ROLL_TICKS = 23;
 const count = (n, item) => n + " " + item + (n === 1 ? "" : "s");
 const CAP = 4.65;
 const bound = (x, r = CAP) => Math.max(-r, Math.min(r, x));
@@ -44,6 +47,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
   const focus = options.coopMode === "online2p" && options.localSlot === 1 ? 1 : 0;
   const { length, goal, items } = track;
   const cars = [];
+  const knocks = new Map();
   let tick, ended, firstHome, relays, lastRelay;
 
   function reset() {
@@ -52,6 +56,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     firstHome = 0;
     relays = 0;
     lastRelay = -120;
+    knocks.clear();
     cars.length = 0;
     for (let slot = 0; slot < GRID; slot++) {
       const row = Math.floor(slot / 2);
@@ -64,6 +69,25 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         drifts: 0,
         jumps: 0,
         faults: 0,
+        rings: 0,
+        rolls: 0,
+        perfects: 0,
+        passes: 0,
+        stars: 0,
+        hoopRolls: 0,
+        snapUntil: 0,
+        glowUntil: 0,
+        punchUntil: 0,
+        hopAt: 0,
+        rollAt: 0,
+        rollSide: 0,
+        ring: false,
+        lastTap: -60,
+        landedAt: 0,
+        combo: 0,
+        comboUntil: 0,
+        bestCombo: 0,
+        impactAt: 0,
         finishAt: 0,
         points: 0,
         prize: 0,
@@ -93,6 +117,22 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       options.rumble?.(1, kind === "hit" ? 0.52 : 0.16, 0.3, 110);
   }
 
+  function skillBonus(c, name, value, kind = "boost") {
+    c.combo = tick <= c.comboUntil ? Math.min(5, c.combo + 1) : 1;
+    c.comboUntil = tick + 205;
+    c.bestCombo = Math.max(c.bestCombo, c.combo);
+    const bonus = value + (c.combo - 1) * 25;
+    c.prize += bonus;
+    c.glowUntil = tick + 18;
+    feedback(c, kind, name + " +" + bonus, 53);
+  }
+
+  function impact(c) {
+    c.combo = c.comboUntil = c.snapUntil = c.punchUntil = 0;
+    c.impactAt = tick;
+    c.faults++;
+  }
+
   function botPolicy(slot = 0, persona) {
     const c = cars[slot],
       guest = slot < players;
@@ -107,6 +147,12 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       const item = items[(c.next + n) % items.length];
       const ahead = delta(item.d - c.distance, length);
       if (ahead < -0.1 || ahead > lead) break;
+      if (item.kind === "roller") {
+        if (rollerHeight(tick - LIGHTS - (knocks.get(item.d) ?? -120)) > 1.3) continue;
+        const predicted = rollerAt(item, tick - LIGHTS + Math.round((60 * ahead) / Math.max(c.speed, 10)));
+        if (skill > 0.28) target = predicted > 0 ? -2.54 : 2.54;
+        break;
+      }
       if (item.kind === "spill" || item.kind === "paw") {
         if (item.kind === "paw" || Math.abs(c.x - item.x) < 2.6) target = item.x > 0 ? -1.94 : 2.1;
         break;
@@ -130,45 +176,76 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         break;
       }
     }
-    const error = bound(target, 3.8) - c.x - c.vx * 0.12;
+    const error = bound(target, 3.8) - c.x - c.vx * 0.12 + bend * skill * 0.46;
     const steering = Math.abs(error) > 0.39 ? Math.sign(error) : 0;
-    const gas = guest || (tick + slot * 23) % 120 < (skill - 0.13) * 137;
+    const gas =
+      guest || (tick + slot * 23) % 120 < (easy ? 8 + skill * 47 : hard ? 100 + skill * 18 : 7 + skill * 99);
     const action =
       c.boost === 0 &&
       c.charge >= 30 &&
-      (guest || (skill > 0.4 && (tick + slot * 41) % 211 < 55)) &&
+      (guest || (!easy && skill > 0.3 && (tick + slot * 41) % (hard ? 211 : 317) < (hard ? 85 : 42))) &&
       Math.abs(bend) < 0.67 &&
       c.stun <= 0;
+    // Mix specialists through the pack. In Standard, even the front row
+    // occasionally skips a trick or coasts around a bend. Everyone shares the
+    // same physical limits, with no speed adjustment based on a human's rank.
+    const committed = guest || hard;
+    const takeJump = committed || (skill > 0.44 && (c.jumps + slot) % 4 === 1);
+    const takeCorner = committed || (skill > 0.41 && (Math.floor(c.distance / 29) + slot) % 5 === 0);
+    const trick = takeJump && c.air > 0.82 && !c.rollAt && c.vy >= 0;
     return {
       x: steering,
       y: gas ? 1 : 0,
       action,
       pressed: action,
-      alt: skill > 0.49 && Math.abs(bend) > 0.38 && (steering * bend > 0 || c.drift > 0.06),
-      altPressed: false,
+      alt:
+        trick ||
+        (c.air <= 0 &&
+          (takeCorner || c.drift > 0.06) &&
+          c.drift < DRIFT_READY &&
+          Math.abs(bend) > 0.34 &&
+          (steering * bend > 0 || c.drift > 0.06)),
+      altPressed: trick,
     };
   }
 
   function collect(c, item) {
-    const { kind, x, r } = item;
-    if (Math.abs(x - c.x) > r) return;
-    if (kind === "spill" || kind === "paw") {
+    const { kind, r } = item;
+    const roller = kind === "roller";
+    if (roller && rollerHeight(tick - LIGHTS - (knocks.get(item.d) ?? -120)) > 1.3) return;
+    const x = roller ? rollerAt(item, tick - LIGHTS) : item.x;
+    const dx = Math.abs(x - c.x);
+    if (dx > r) {
+      if (roller && dx < r + 0.43 && c.air < 0.25 && c.speed > 15) {
+        grant(c, 12);
+        skillBonus(c, "Close call", 60, "coin");
+      }
+      return;
+    }
+    if (kind === "spill" || kind === "paw" || roller) {
       if (c.air > 0.36 || c.stun > 0 || (kind === "paw" && !pawAt(tick - LIGHTS).hit)) return;
+      if (roller && c.boost > 0) {
+        knocks.set(item.d, tick - LIGHTS);
+        skillBonus(c, "Breakthrough", 80);
+        return;
+      }
       c.stun = kind === "paw" ? 0.54 : 0.38;
       c.speed *= 0.52;
       c.boost = 0;
       c.vx = c.x > x ? 3.8 : -3.8;
-      c.faults++;
+      impact(c);
       feedback(
         c,
         "hit",
-        kind === "paw"
-          ? "Paw tap!"
-          : track.id === "toast"
-            ? "Sticky jam!"
-            : track.id === "sofa"
-              ? "Loose marbles!"
-              : "Wet paint!",
+        roller
+          ? "Watch the crossing!"
+          : kind === "paw"
+            ? "Paw tap!"
+            : track.id === "toast"
+              ? "Sticky jam!"
+              : track.id === "sofa"
+                ? "Loose marbles!"
+                : "Wet paint!",
       );
     } else if (kind === "pad" && c.air < 0.22) {
       c.boost = Math.max(c.boost, 0.88);
@@ -178,14 +255,22 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       c.air = KICKER.height;
       c.vy = 6.5;
       c.jumps++;
-      feedback(c, "jump", "Air time");
+      c.hopAt = tick;
+      c.ring = false;
+      feedback(c, "jump", "Tap Drift to roll", 22);
     } else if (kind === "button" || kind === "sky") {
       const sky = kind === "sky";
       if (sky && c.air < 0.48) return;
       c.buttons++;
-      c.prize += sky ? 150 : 35;
       grant(c, sky ? 25 : 10);
-      feedback(c, "coin", sky ? "Sky button +150" : "");
+      if (sky) {
+        c.rings++;
+        c.ring = true;
+        skillBonus(c, "Gold hoop", 150, "coin");
+      } else {
+        c.prize += 35;
+        feedback(c, "coin");
+      }
     }
   }
 
@@ -207,19 +292,46 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     if (c.finishAt) return;
     const bend = track.bend(c.distance);
     c.brake = input.y < 0;
+    if (input.altPressed) c.lastTap = tick;
+    const wasLit = c.drift >= DRIFT_READY;
     const event = drive(c, input, { bend, draft: c.draft, easy });
     c.distance += event.metres;
-    if (event.boosted) feedback(c, "boost", "Boost!");
+    if (event.boosted) {
+      // A paid burst can punch through a slower pack. A slipstream extends it.
+      c.punchUntil = tick + 38;
+      if (c.draft) {
+        c.boost += 0.28;
+        feedback(c, "boost", "Slingshot!");
+      } else feedback(c, "boost", "Boost!");
+    }
+    if (!wasLit && c.drift >= DRIFT_READY) c.snapUntil = tick + SNAP_TICKS;
     if (event.drifted) {
       c.drifts++;
-      c.prize += 70;
-      feedback(c, "boost", "Drift boost");
+      if (tick <= c.snapUntil) {
+        c.perfects++;
+        c.boost = Math.max(c.boost, 1.03);
+        grant(c, 7);
+        skillBonus(c, "Perfect drift", 120);
+      } else {
+        c.prize += 70;
+        feedback(c, "boost", "Drift boost");
+      }
     }
     if (event.bumped) {
-      c.faults++;
+      impact(c);
       feedback(c, "hit", "Rail tap", 25);
     }
-    if (event.landed) feedback(c, "land");
+    if (event.landed) {
+      c.landedAt = tick;
+      if (c.rollAt && tick - c.rollAt >= ROLL_TICKS) {
+        c.rolls++;
+        if (c.ring) c.hoopRolls++;
+        c.boost = Math.max(c.boost, c.ring ? 1.04 : 0.59);
+        skillBonus(c, c.ring ? "Hoop roll" : "Barrel roll", c.ring ? 175 : 90);
+      } else feedback(c, "land");
+      c.rollAt = c.hopAt = 0;
+      c.ring = false;
+    }
     // Process a crossed item once per car and lap, including items closer than
     // one fast tick. A pickup never disappears for a trailing player.
     while (c.next < items.length * LAPS) {
@@ -228,6 +340,14 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       collect(c, item);
       c.next++;
     }
+    // Buffer a fresh press just before the lip. Holding a drift from the
+    // previous bend cannot trigger a trick, and late presses never half-roll.
+    if (c.air > 0 && c.hopAt && !c.rollAt && tick - c.lastTap <= 7 && tick - c.hopAt <= 24) {
+      c.rollAt = tick;
+      c.rollSide = Math.sign(input.x || c.x || 1);
+      feedback(c, "jump", "Barrel roll", 19);
+    }
+    if (tick > c.comboUntil) c.combo = 0;
     if (c.distance >= c.lap * length) {
       c.lapTimes.push(tick - LIGHTS - c.lastLap);
       c.lastLap = tick - LIGHTS;
@@ -249,6 +369,33 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     const dx = a.x - b.x;
     if (Math.abs(dx) >= 1.37) return;
     const side = dx >= 0 ? 1 : -1;
+    const attacker = gap > 0 ? b : a;
+    const defender = attacker === a ? b : a;
+    if (
+      !(team && a.slot < 2 && b.slot < 2) &&
+      attacker.punchUntil >= tick &&
+      defender.boost <= 0 &&
+      defender.stun <= 0 &&
+      attacker.speed > defender.speed + 1.2 &&
+      attacker.air < 0.25 &&
+      defender.air < 0.25 &&
+      a.contact < tick &&
+      b.contact < tick
+    ) {
+      attacker.punchUntil = 0;
+      attacker.passes++;
+      const dir = defender === a ? side : -side;
+      defender.x = bound(defender.x + dir * 0.46);
+      attacker.x = bound(attacker.x - dir * 0.34);
+      defender.vx = dir * 6.4;
+      defender.speed *= 0.81;
+      defender.stun = 0.16;
+      a.contact = b.contact = tick + 24;
+      impact(defender);
+      feedback(defender, "hit", "Bumped!", 25);
+      skillBonus(attacker, "Power pass", 90);
+      return;
+    }
     if (Math.abs(gap) > 1.48 && Math.abs(dx) < 1.02) {
       const front = gap > 0 ? a : b,
         tail = front === a ? b : a;
@@ -276,9 +423,14 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     for (const c of cars) {
       c.place = 1;
       for (const other of cars) if (before(other, c)) c.place++;
+      c.stars = stars(track.id, c);
       const pace = c.finishAt ? Math.max(0, Math.round(3800 - ((c.finishAt - LIGHTS) * 49) / goal)) : 0;
       const bonus = c.finishAt ? (GRID - c.place) * 470 + pace : 0;
-      c.points = Math.floor(4000 * Math.min(1, Math.max(0, (c.distance + 4) / (goal + 4)))) + c.prize + bonus;
+      c.points =
+        Math.floor(4000 * Math.min(1, Math.max(0, (c.distance + 4) / (goal + 4)))) +
+        c.prize +
+        bonus +
+        c.stars * 125;
     }
   }
 
@@ -309,12 +461,17 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       "P" + (c.slot + 1) + " " + ordinal(c.place) + " · " + clock(c) + " · " + c.points + " pts";
     const teamBonus = relays ? " (+" + relays * RELAY_POINTS + " pts)" : "";
     const detail = two
-      ? resultLine(a) + "   /   " + resultLine(b) + (team ? " · " + count(relays, "shared boost") + teamBonus : "")
+      ? resultLine(a) +
+        "   /   " +
+        resultLine(b) +
+        (team ? " · " + count(relays, "shared boost") + teamBonus : "")
       : clock(a) +
         " · " +
         count(a.buttons, "button") +
         " · " +
         count(a.drifts, "drift") +
+        (a.rolls ? " · " + count(a.rolls, "roll") : "") +
+        (a.bestCombo >= 2 ? " · " + a.bestCombo + "× combo" : "") +
         (a.lapTimes.length ? " · Best lap " + raceClock(Math.min(...a.lapTimes)) : "");
     sound(won ? "win" : "lose");
     finish({
@@ -391,7 +548,6 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     const raceTick = tick - LIGHTS;
     const progress =
       (Math.min(LIGHTS, tick) + (Math.max(0, c.distance + 4) * 60) / 20) / (LIGHTS + ((goal + 4) * 60) / 20);
-    const note = c.noteUntil > tick ? c.note : c.draft ? "Drafting" : "";
     const hint =
       c.finishAt && !ended
         ? "Finished · " + Math.ceil((firstHome + 900 - tick) / 60) + "s for the other driver"
@@ -407,7 +563,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
                 (team
                   ? "  ·  " + count(relays, "shared boost")
                   : "  ·  " + Math.round(Math.abs(a.distance - b.distance)) + " m apart")
-              : note || (c.charge >= 30 ? "Boost ready" : "Collect gold buttons");
+              : tipFor(track, c);
     return {
       score: team ? score() : c.points,
       primary: ordinal(c.place) + " / " + GRID,
@@ -422,6 +578,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       tick,
       ended,
       stageId: track.id,
+      knocks: [...knocks],
       relays,
       firstHome,
       cars: cars.map((c) => ({
@@ -440,6 +597,16 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         drifts: c.drifts,
         jumps: c.jumps,
         faults: c.faults,
+        rings: c.rings,
+        rolls: c.rolls,
+        rollAt: c.rollAt,
+        rollSide: c.rollSide,
+        perfects: c.perfects,
+        passes: c.passes,
+        stars: c.stars,
+        hoopRolls: c.hoopRolls,
+        combo: c.combo,
+        bestCombo: c.bestCombo,
         finishAt: c.finishAt,
         points: c.points,
         lapTimes: [...c.lapTimes],
@@ -453,6 +620,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     status,
     inspect,
     botPolicy,
+    knocks,
     cars,
     track,
     focus,

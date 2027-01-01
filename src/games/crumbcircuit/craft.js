@@ -28,9 +28,15 @@ export function workshop(parent, high, name) {
       tint(g, color);
       if (position) place(g, position, rotation, scale);
       g.applyMatrix4(frame);
-      const group = opaque.get(finish) ?? [];
+      // Split scenery into table-sized sectors. A close-up of one bend
+      // shouldn't draw the entire house into both the view and shadow maps.
+      const bins = opaque.get(finish) ?? new Map();
+      const bounds = frame.elements;
+      const cell = Math.round(bounds[12] / 32) * 64 + Math.round(bounds[14] / 32);
+      const group = bins.get(cell) ?? [];
       group.push(g);
-      opaque.set(finish, group);
+      bins.set(cell, group);
+      opaque.set(finish, bins);
     }
     function shadow(x, y, z, w, d, a = 0.58) {
       const g = new T.PlaneGeometry(w, d)
@@ -78,22 +84,34 @@ export function workshop(parent, high, name) {
   function finish() {
     const properties = {
       paint: { roughness: 0.55 },
+      fabric: { roughness: 0.88, side: T.DoubleSide },
+      leaf: { roughness: 0.58, side: T.DoubleSide },
+      berry: { roughness: 0.34 },
+      peel: { roughness: 0.44 },
+      sugar: { roughness: 0.82 },
+      chrome: { roughness: 0.19, metalness: 0.9 },
       satin: { roughness: 0.33, metalness: 0.08 },
       metal: { roughness: 0.24, metalness: 0.7 },
       felt: { roughness: 0.9 },
       syrup: { roughness: 0.18, metalness: 0.11 },
       shade: { roughness: 0.83 },
     };
-    for (const [key, parts] of opaque) {
+    for (const [key, bins] of opaque) {
       const material =
-        key === "light"
-          ? new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+        key === "light" || key === "bulb"
+          ? new T.MeshBasicMaterial({
+              vertexColors: true,
+              color: new T.Color().multiplyScalar(key === "bulb" ? 3.6 : 1),
+              toneMapped: false,
+            })
           : new T.MeshStandardMaterial({ vertexColors: true, ...properties[key] });
-      const mesh = new T.Mesh(fuse(parts), material);
-      mesh.name = name + " / " + key;
-      mesh.castShadow = high && !["light", "shade"].includes(key);
-      mesh.receiveShadow = true;
-      parent.add(mesh);
+      for (const parts of bins.values()) {
+        const mesh = new T.Mesh(fuse(parts), material);
+        mesh.name = name + " / " + key;
+        mesh.castShadow = !["light", "bulb", "shade"].includes(key) && (high || key !== "leaf");
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+      }
     }
     if (shadows.length) {
       const shade = new T.Mesh(

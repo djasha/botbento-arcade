@@ -111,7 +111,10 @@ const own = {
     n("2026-12-24", "Hear where they are", "Recorded weapon sounds, footsteps for each surface and sound that follows walls."),
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
-  crumbcircuit: [n("2027-01-01", "The house cup", "Drive four die-cast cars around the kitchen, lounge and loft. Race a friend in split-screen or online, or draft together to share a boost.")],
+  crumbcircuit: [
+    n("2027-01-01", "Rocket riders", "Pick a rabbit, fox, panda or frog and race through three new sets. Roll through gold hoops, time your drift release and launch rolling obstacles out of your way. Collect three stars per course and race your best solo splits."),
+    n("2027-01-01", "The house cup", "Drive four die-cast cars around the kitchen, lounge and loft. Race a friend in split-screen or online, or draft together to share a boost."),
+  ],
   bentokitchen: [
     wave11, waveB,
     n("2026-12-25", "Back at the harbor", "Spot the torii and sailboat among the islets. Browse ten illustrated recipes and discover four special events on Story days."),

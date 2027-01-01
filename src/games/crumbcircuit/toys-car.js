@@ -267,6 +267,7 @@ export function createToy(accent = "#ff533f", variant = "zip") {
     for (const t of [0.1, 0.2, 0.29]) fire.push(tint(place(new THREE.OctahedronGeometry(1), [x, y, t], [0, 0, 0], [r * 0.3 * (1 - t * 2), r * 0.3 * (1 - t * 2), 0.045]), white));
   }
   const flame = mount("toy-flame", fuse(fire), mats.flame);
+  flame.userData.ports = flames;
   flame.position.z = flames[0][2]; flame.visible = false; flame.renderOrder = 2;
 
   const [tread, rim] = wheelParts(spec.rim, paint, hues[key === "zip" ? 0 : key === "pop" ? 0 : 1]);

@@ -3,7 +3,8 @@
 export const WIDTH = 5.55;
 export const LAPS = 3;
 export const PAW = 20;
-export const KICKER = { height: 0.56, run: 2.96, halfWidth: 1.8 };
+export const KNOCK_UP = 63;
+export const KICKER = { height: 0.76, run: 4.12, halfWidth: 1.8 };
 export const COURSES = {
   toast: {
     path: [
@@ -278,9 +279,12 @@ export function course(stage = "toast") {
       if (kind === "ramp") add("sky", d * length + 8.65, x, 1.85);
     }
   }
-  add("button", 10, -2.1, 1.3);
-  add("button", 13.1, -2.1, 1.3);
-  add("button", 16.2, -2.1, 1.3);
+  // The left lane opens with a jump. Cutting right instead sets up the first pad.
+  for (const d of [6.9, 10, 13.1]) add("button", d, -2.48, 1.3);
+  add("ramp", 16.65, -2.48, KICKER.halfWidth);
+  add("sky", 25.3, -2.48, 1.85);
+  const crossings = { toast: [140, 191], sofa: [155, 292], moon: [135, 244, 372] };
+  for (const d of crossings[id]) add("roller", d, 0, 1.54);
   items.sort((a, b) => a.d - b.d);
   const ramps = items.filter((o) => o.kind === "ramp");
   function rampHeight(d, x) {
@@ -294,6 +298,18 @@ export function course(stage = "toast") {
   const track = { id, length, sample, bend, items, rampHeight, goal: length * LAPS };
   courses.set(id, track);
   return track;
+}
+
+// The art, bot steering and contact test all sample the same race clock.
+export function rollerAt(item, tick) {
+  const phase = (((tick + item.d * 17) % 216) * Math.PI) / 108;
+  return Math.round(3920 * Math.sin(phase)) / 1000;
+}
+
+export function rollerHeight(age) {
+  if (age < 0 || age >= KNOCK_UP) return 0;
+  const u = age / KNOCK_UP;
+  return 26 * u * (1 - u);
 }
 
 // A telegraph, a brisk reach and a slower recovery. Both clients use race ticks.

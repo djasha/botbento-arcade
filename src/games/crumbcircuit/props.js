@@ -1,4 +1,5 @@
 import * as T from "three";
+import { foliage, berry } from "./botany.js";
 import { INK, MILK, YELLOW, PINK, TEAL, LEAF, PI, turn } from "./craft.js";
 import { randomSequence } from "./surfaces.js";
 
@@ -31,34 +32,7 @@ export function plant(k, c = TEAL) {
   );
   k.cyl("#654436", 0, 2.85, 0, 1.81, 0.16);
   k.ring(MILK, 0, 2.41, 0, 1.92, 0.048);
-  for (let i = 0; i < 12; i++) {
-    const a = (turn * i) / 12 + Math.sin(i) * 0.45;
-    const g = k.group(0, 2.94, 0, a);
-    const y = 2.16 + 1.11 * Math.sin(1.7 * i);
-    g.oval(
-      ["#3f9855", "#68bc65", "#a0c84b", "#248162"][i % 4],
-      1.19,
-      y,
-      0,
-      0.7,
-      2.64,
-      0.18,
-      [0.4, -0.17, -0.41 - 0.33 * Math.cos(i * 1.8)],
-      "felt",
-      11,
-    );
-    g.line(
-      "#b9dc68",
-      [
-        [0, 0, 0],
-        [0.71, y * 0.75, 0.04],
-        [1.26, y * 1.28, 0.07],
-      ],
-      0.043,
-      "paint",
-      5,
-    );
-  }
+  foliage(k.group(0, 2.94), c === TEAL ? 1 : 7);
 }
 
 function coffee(k, c = TEAL) {
@@ -137,53 +111,6 @@ function coffee(k, c = TEAL) {
   }
 }
 
-function strawberry(k, high) {
-  const shape = [
-    [0.05, 0.05],
-    [0.45, 0.19],
-    [0.94, 0.76],
-    [1.21, 1.46],
-    [1.34, 2.06],
-    [1.21, 2.54],
-    [0.78, 2.78],
-    [0, 2.64],
-  ];
-  k.shadow(0, 0.01, 0, 4.9, 3.8, 0.87);
-  const g = k.group(0, 0.045, 0, [0.1, 0, -0.19]);
-  g.pot(
-    (p, i) => (p.getY(i) > 1.78 ? "#fb4540" : p.getY(i) > 0.78 ? "#df2432" : "#ab1628"),
-    0,
-    0,
-    0,
-    shape,
-    "satin",
-  );
-  for (let j = 1; j < 6; j++) {
-    const [r, y] = shape[j];
-    const n = Math.ceil(r * (high ? 12 : 8));
-    for (let i = 0; i < n; i++) {
-      const a = ((i + (j % 2) * 0.5) * turn) / n;
-      g.oval("#ffbd67", Math.sin(a) * r, y, Math.cos(a) * r, 0.042, 0.083, 0.045, [0, a, 0.13], "satin", 6);
-    }
-  }
-  for (let i = 0; i < 8; i++) {
-    const leaf = g.group(0, 2.74, 0, (i * turn) / 8);
-    leaf.oval(
-      i % 2 ? "#4ba443" : "#89bf49",
-      0.54,
-      0.034,
-      0,
-      0.686,
-      0.108,
-      0.26,
-      [0.03, 0.22, -0.1],
-      "felt",
-      8,
-    );
-  }
-  g.cyl(LEAF, 0, 2.98, 0, 0.096, 0.52, 0.153);
-}
-
 function blueberries(k) {
   for (let i = 0; i < 5; i++) {
     const x = Math.cos(2.4 * i) * i * 0.63,
@@ -254,7 +181,7 @@ function pancakes(k) {
 function citrus(k) {
   k.shadow(0, 0, 0, 6.6, 4.7);
   const a = k.group(0, 2.16, 0, [1.28, 0, 0.37]);
-  a.cyl("#ed6e22", 0, 0, 0, 2.18, 0.79, 2.14);
+  a.cyl("#ed6e22", 0, 0, 0, 2.18, 0.79, 2.14, "peel", 44);
   a.cyl("#fff0bc", 0, 0.402, 0, 2.07, 0.028);
   for (let j = 0; j < 10; j++) {
     const shape = new T.CylinderGeometry(
@@ -267,7 +194,25 @@ function citrus(k) {
       (j * turn) / 10 + 0.025,
       turn / 10 - 0.054,
     );
-    a.add(shape, j % 2 ? "#ff9b27" : "#ffb535", [0, 0.439, 0], undefined, 1, "satin");
+    a.add(shape, j % 2 ? "#ff971a" : "#ffac21", [0, 0.439, 0], undefined, 1, "peel");
+    // Tapered juice sacs catch the light independently of the rind.
+    for (let i = 0; i < 15; i++) {
+      const t = (i * 0.618 + j * 0.29) % 1,
+        u = (i * 17.39 + j * 0.68) % 1;
+      const p = a.group(0, 0, 0, ((j + 0.096 + 0.81 * t) * turn) / 10);
+      p.oval(
+        (i + j) % 3 ? "#ffae22" : "#ffcb42",
+        0,
+        0.461,
+        0.38 + 1.35 * u,
+        0.038 + 0.06 * u,
+        0.021,
+        0.12 + 0.098 * u,
+        (t - 0.5) * 0.49,
+        "peel",
+        6,
+      );
+    }
   }
   a.cyl(MILK, 0, 0.476, 0, 0.17, 0.04);
 }
@@ -437,31 +382,56 @@ function rocket(k, c) {
 function planet(k, c) {
   k.shadow(0, 0.02, 0, 8, 7);
   k.cyl(INK, 0, 0.35, 0, 2.14, 0.73, 2.27, "satin");
-  k.oval(c, 0, 3.49, 0, 2.84, 2.84, 2.84, 0, "satin", 24);
+  k.cyl(YELLOW, 0, 0.68, 0, 2.18, 0.12, 2.18, "metal");
+  const shell = new T.Color(c),
+    light = new T.Color("#ffe2b7"),
+    shade = new T.Color("#441b54");
+  const bands = (p, i) => {
+    const y = p.getY(i) + 0.08 * Math.sin(p.getX(i) * 3 + 2 * p.getZ(i));
+    const wave = Math.sin(y * 18) + 0.6 * Math.cos(y * 33);
+    return shell.clone().lerp(wave > 0 ? light : shade, Math.min(0.78, Math.abs(wave) * 0.47));
+  };
+  k.oval(bands, 0, 3.49, 0, 2.84, 2.84, 2.84, [0.12, 0.15, -0.39], "satin", 42);
   for (let i = 0; i < 3; i++)
-    k.ring([PINK, YELLOW, CREAM][i], 0, 3.49, 0, 3.79 + 0.29 * i, 0.14, [PI * 0.59, 0, 0.59], "light", 32);
+    k.ring([PINK, YELLOW, CREAM][i], 0, 3.49, 0, 3.79 + 0.29 * i, 0.14, [PI * 0.59, 0, 0.59], "light", 48);
 }
-function moon(k) {
+function moon(k, c, high) {
   k.shadow(0, 0.01, 0, 12, 10);
   k.cyl("#734758", 0, 0.45, 0, 3.16, 0.88, 3.47);
-  k.oval("#ffdd8e", 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", 30);
-  for (const [x, y, r] of [
-    [-2.27, 2.5, 0.78],
-    [2, 5.56, 1.26],
-    [-1.26, 7.4, 0.39],
-    [0.24, 8, 0.28],
-    [2.7, 3, 0.43],
-    [-2, 5, 0.33],
-  ]) {
-    const z = Math.sqrt(4.74 ** 2 - x * x - (y - 5) ** 2);
-    k.oval("#ffbb65", x, y, z - 0.18, r, r, 0.313, 0, "light", 12);
-  }
+  k.cyl("#e99447", 0, 0.83, 0, 3.21, 0.2, 3.26, "metal");
+  k.cyl("#ffcd65", 0, 0.98, 0, 3.08, 0.12, 3.08, "light");
+  // Bake the craters into the curved shade so they wrap around the lamp
+  // on the back straight as well as on the approach.
+  const dark = new T.Color("#dc732f"),
+    milk = new T.Color("#fffbd7"),
+    gold = new T.Color("#ffca61");
+  const craters = Array.from({ length: 27 }, (_, i) => {
+    const y = (i + 0.5) / 13.5 - 1,
+      r = Math.sqrt(1 - y * y),
+      a = i * 2.39996;
+    return [r * Math.cos(a), y, r * Math.sin(a), (0.081 + ((i * 11) % 7) * 0.033) ** 2];
+  });
+  const lamp = (p, i) => {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i);
+    const v = 0.51 + 0.4 * y + 0.18 * x - 0.1 * z;
+    const face = gold
+      .clone()
+      .lerp(milk, Math.min(1, Math.max(0, v + 0.035 * Math.sin((x + y * 2 + z) * 14))));
+    for (const [a, b, d, r2] of craters) {
+      const q = ((x - a) ** 2 + (y - b) ** 2 + (z - d) ** 2) / r2;
+      if (q < 1.46) return q < 0.95 ? face.lerp(dark, 0.25 + 0.25 * q) : face.lerp(milk, 0.82);
+    }
+    return face;
+  };
+  k.oval(lamp, 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", high ? 74 : 48);
 }
 
 const draw = {
   plant,
   coffee,
-  berries: (k, c, hi) => strawberry(k, hi),
+  berries: (k, c, hi) => berry(k, hi),
   blueberries,
   pancakes,
   citrus,

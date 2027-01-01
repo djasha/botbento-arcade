@@ -7,8 +7,9 @@ const list = (id, ...rows) => rows.map(([mark, alt, crop], i) => ({
 const close = [280, 250, 1360, 765];
 export const shots = {
   crumbcircuit: list("crumbcircuit",
-    ["toast-dash", "Toy cars on the breakfast table with a curious cat"], ["sofa-sprint", "Racing along the living room rug"],
-    ["moon-lap", "A bedroom circuit under the glow of a moon lamp"], ["toast-split", "Two players on Toast Terrace in split-screen"]),
+    ["toast-dash", "Zip and the pack race toward the kitten on Toast Terrace"], ["sofa-sprint", "Pop takes on the blanket fort in the lounge"],
+    ["moon-lap", "Bolt races past the moon lamps in the loft"], ["toast-split", "Zip rolls above Bolt on the first jump in split-screen"],
+    ["toast-arch", "A dash under the iced doughnut on the breakfast table"]),
   coastline: list("coastline",
     [0.95, "The lighthouse above the last stretch of road"], [0.53, "Out of the viaduct and past the harbour houses"],
     [0.14, "Sunrise over the sailing bay"], [0.27, "Tight against the cliff with the turbine lit"]),

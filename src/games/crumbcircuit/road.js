@@ -1,4 +1,6 @@
 import * as T from "three";
+import { gates, HOOP_HEIGHT } from "./gates.js";
+import { surfaceLight } from "./lightbox.js";
 import { WIDTH, PAW, KICKER, delta, pawAt } from "./circuit.js";
 import { workshop, inLane, INK, MILK, YELLOW, PI, turn } from "./craft.js";
 import { themes, raceMaterial, hazeTexture } from "./surfaces.js";
@@ -54,6 +56,7 @@ function trackBed(scene, track, high) {
   );
   top.name = "The race ribbon";
   top.receiveShadow = true;
+  surfaceLight(top.material, track.id, "road");
   scene.add(top);
   const cuts = [];
   for (const s of [-1, 1]) {
@@ -125,7 +128,7 @@ function hurdles(kit, track, high) {
     theme = themes[id];
   for (const item of track.items) {
     const { d, x, kind } = item;
-    if (kind === "sky" || kind === "button" || kind === "paw") continue;
+    if (kind === "sky" || kind === "button" || kind === "paw" || kind === "roller") continue;
     const k = inLane(kit, track, d, x, 0.035);
     if (kind === "pad" || kind === "ramp") {
       const ramp = kind === "ramp";
@@ -133,13 +136,13 @@ function hurdles(kit, track, high) {
         ? k.group(0, KICKER.height / 2, KICKER.run / 2, [Math.atan(KICKER.height / KICKER.run), 0, 0])
         : k;
       const len = ramp ? Math.hypot(KICKER.height, KICKER.run) : 3.72;
-      p.box(INK, 0, 0, 0, 2.88, 0.085, len, 0.038);
+      p.box(ramp ? "#314656" : INK, 0, 0, 0, 3.32, 0.085, len, 0.038, 0, "satin");
       for (const s of [-1, 1]) {
-        p.box(theme.rail, 1.39 * s, 0.03, 0, 0.19, 0.15, len, 0.04);
-        p.box(theme.accent, 1.26 * s, 0.074, 0, 0.065, 0.028, len * 0.92, 0, 0, "light");
-        if (ramp) k.box(theme.trim, 1.315 * s, 0.19, 0.6, 0.23, 0.46, 1.35, 0.03);
+        p.box(ramp ? "#e78c1c" : theme.rail, 1.63 * s, 0.03, 0, 0.19, 0.15, len, 0.04);
+        p.box(ramp ? "#fff2be" : theme.accent, 1.47 * s, 0.074, 0, 0.065, 0.028, len * 0.92, 0, 0, "light");
+        if (ramp) k.box(theme.trim, 1.555 * s, 0.266, 0.61, 0.26, 0.55, 1.36, 0.03);
       }
-      for (const a of [-1, 0, 1]) arrow(p, 0, 0.069, a * 0.9, 1.98, ramp ? "#ffcd42" : "#6cfff7");
+      for (const a of [-1, 0, 1]) arrow(p, 0, 0.069, a * 1.12, 2.39, ramp ? "#ffe777" : "#6cfff7");
     } else {
       const color = id === "toast" ? "#a82b57" : id === "moon" ? "#de447b" : "#26778f";
       const glaze = id === "sofa" ? "#3ee8df" : "#ff8b99";
@@ -203,12 +206,12 @@ function startLine(kit, track, scene) {
   const lenses = ["#55ffb3", "#ffda54", "#ff343d"].map(
     (color) => new T.MeshBasicMaterial({ color, toneMapped: false }),
   );
-  const bead = new T.SphereGeometry(0.21, 18, 12);
+  const bead = new T.SphereGeometry(0.152, 18, 12);
   for (let i = 0; i < 20; i++)
     for (let j = 0; j < 3; j++)
       kit0.box((i + j) % 2 ? INK : MILK, (i - 9.5) * 0.53, 0.014, (j - 1) * 0.52, 0.533, 0.013, 0.526);
   for (const s of [-1, 1]) {
-    const k = kit0.group(s * 5.83);
+    const k = kit0.group(s * 5.91, 0, 0, 0, 0.715);
     k.box(INK, 0, 0.255, 0, 1.13, 0.53, 1.24, 0.15);
     k.cyl(t.trim, 0, 1.79, 0, 0.245, 3.55, 0.27, "satin");
     k.cyl(t.stripe, 0, 2.5, 0, 0.273, 0.34, 0.273);
@@ -217,11 +220,11 @@ function startLine(kit, track, scene) {
     k.box(INK, -s * 0.43, 2.35, 0.06, 0.75, 2.02, 0.37, 0.14);
     for (let i = 0; i < 3; i++) {
       const bulb = new T.Mesh(bead, lenses[i]),
-        q = track.sample(0, s * 5.4);
+        q = track.sample(0, s * 5.6);
       bulb.name = "Start light";
       bulb.scale.z = 0.45;
       bulb.rotation.y = q.yaw;
-      bulb.position.set(q.x - 0.27 * q.dx, 1.79 + i * 0.56, q.z - 0.27 * q.dz);
+      bulb.position.set(q.x - 0.193 * q.dx, (1.79 + i * 0.56) * 0.715, q.z - 0.193 * q.dz);
       scene.add(bulb);
     }
     for (let x = 0; x < 5; x++)
@@ -264,7 +267,7 @@ function buttons(scene, track) {
     .filter((o) => o.kind === "button" || o.kind === "sky")
     .map((o) => ({
       ...o,
-      p: track.sample(o.d, o.x, o.kind === "sky" ? 1.94 : 0.79),
+      p: track.sample(o.d, o.x, o.kind === "sky" ? HOOP_HEIGHT : 0.79),
     }));
   const coins = new T.InstancedMesh(
     buttonGeometry(),
@@ -322,6 +325,7 @@ export function buildRoad(scene, track, high) {
   const k = workshop(scene, high, "Course furniture");
   const lights = startLine(k, track, scene);
   hurdles(k, track, high);
+  const targets = gates(scene, track, k, high);
   k.finish();
   const animate = buttons(scene, track);
   const p = track.sample(PAW, 3.42, 0.041);
@@ -338,9 +342,10 @@ export function buildRoad(scene, track, high) {
   warning.rotation.x = -PI / 2;
   warning.position.set(p.x, p.y, p.z);
   scene.add(warning);
-  return (time, tick, distance) => {
+  return (time, tick, distance, knocks) => {
     lights(tick);
     animate(time, distance);
+    targets(time, tick, distance, knocks);
     const trigger = pawAt(tick);
     warning.visible = tick >= 0 && (trigger.warning || trigger.hit);
     warning.scale.setScalar(1.52 + Math.sin(time * 18) * 0.28);

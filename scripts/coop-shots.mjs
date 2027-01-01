@@ -7,9 +7,9 @@ const bistro = {
 };
 export const scenes = {
   crumbcircuit: [
-    ["toast", { cover: 0, "toast-dash": 192 }, { coopMode: "solo" }],
-    ["sofa", { "sofa-sprint": 287 }, { coopMode: "solo", character: "pop" }],
-    ["moon", { "moon-lap": 328 }, { coopMode: "solo", character: "bolt" }],
+    ["toast", { cover: 0, "toast-dash": 185, "toast-arch": 325 }, { coopMode: "solo" }],
+    ["sofa", { "sofa-sprint": 481 }, { coopMode: "solo", character: "pop" }],
+    ["moon", { "moon-lap": 654 }, { coopMode: "solo", character: "bolt" }],
     ["toast", { "toast-split": 218 }, { character: "zip", partner: "bolt" }],
   ],
   bentokitchen: [

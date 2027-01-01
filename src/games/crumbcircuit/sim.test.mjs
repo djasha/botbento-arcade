@@ -126,7 +126,10 @@ test("drafting once shows the shared boost and accounts for its bonus on the res
   advance(sim, 30, { x: 1 }, gas);
   advance(sim, 97, {}, gas);
   assert.match(sim.status().hint, /1 shared boost$/);
-  advance(sim, 6000, gas, gas);
+  // Separate the two drivers before they settle on the same outside line.
+  // Three laps of identical inputs can legitimately earn a second relay.
+  advance(sim, 90, brake, gas);
+  advance(sim, 5910, gas, gas);
   assert.equal(sim.inspect().relays, 1);
   assert.match(result.detail, /1 shared boost \(\+75 pts\)$/);
   assert.equal(result.score, result.scores[0] + result.scores[1] + 75);

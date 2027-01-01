@@ -4,11 +4,12 @@ export const meta = {
   accent: "#fc563b",
   models: ["GPT-6.3 Astra", "Claude Opus 5.6"],
   tools: ["BotBento", "Codex", "T3 Code", "Three.js"],
-  tagline: "Tiny wheels. One very curious cat.",
+  tagline: "Big jumps. Tiny drivers. One curious cat.",
   description:
-    "Race a pocket-sized car past jam jars, over books and under the stars of a bedroom ceiling. Drift around the breakfast table, dodge a sleepy paw and beat a friend to the tape.",
+    "Drive a rocket-powered toy car through a kitchen, a blanket fort and a bedroom planetarium. Thread the gold hoops, launch rolling hazards into the air and beat a friend to the tape.",
   assetName: "Zip No. 7",
-  assetDescription: "A palm-sized die-cast coupe with candy paint, polished rims and a pair of rocket pipes.",
+  assetDescription:
+    "A rabbit in a candy-red, open-cockpit racer with a wing, twin thrusters and a fluttering scarf.",
   primaryLabel: "Place",
   secondaryLabel: "Lap",
   action: "Boost",
@@ -21,22 +22,24 @@ export const meta = {
     },
     {
       keys: "Space · A",
-      label: "Use a charged boost. Pick up gold buttons or follow close behind another car to refill.",
+      label:
+        "Spend 30 charge to boost. Draft for a longer burst, bump past rivals or launch a rolling obstacle. Buttons and drafting refill charge.",
     },
     {
       keys: "Shift · B",
-      label: "Hold through a bend to drift. Release when the sparks light up for a burst of speed.",
+      label:
+        "Hold in a bend. Release as the sparks turn gold for a perfect drift. Tap again on the way up a jump to roll.",
     },
     { keys: "2P keyboard", label: "P1 uses WASD and F/G. P2 uses arrows and N/M." },
     {
       keys: "Touch",
-      label: "Steer with the stick. Auto-gas after the lights. Tap Boost, hold Drift or pull back to brake.",
+      label:
+        "Steer with the stick. Hold the up arrow from 1 for a quick start. Gas is automatic after green. Pull back to brake.",
     },
   ],
-  objective:
-    "Race three laps. Collect buttons and dodge the kitten’s paw. In Co-Op, follow your partner to boost both cars.",
+  objective: "Race three laps. Tap Drift midair to roll. In Co-Op, follow your partner to boost both cars.",
   scoring:
-    "Race distance, gold buttons, drifts and finishing position earn points. Finish early for a time bonus. In Co-Op, finish with a combined place of five or less. Both scores count. In Versus, cross the line before your friend.",
+    "Race distance, buttons, position and time all count. Link perfect drifts, power passes and hoop rolls for up to a 5× streak. Each course star adds 125 points. Co-Op combines both scores and adds 75 per shared boost. Finish with places adding up to five or less to win together. In Versus, beat your friend to the line.",
   coop: {
     kind: "versus",
     supportsVersus: true,

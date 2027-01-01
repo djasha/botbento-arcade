@@ -3,20 +3,35 @@
 const DT = 1 / 60;
 const EPS = 1e-9;
 const LIMIT = 4.65;
-const BRAKE = 6, CRUISE = 16, GAS = 21, TURBO = 29;
+const BRAKE = 6,
+  CRUISE = 16,
+  GAS = 21,
+  TURBO = 29;
 const SIDE_SPEED = 9.2;
 const GRAVITY = 18;
-const BOOST_COST = 30, BOOST_TIME = 1.15, DRAFT_RATE = 12;
-const DRIFT_READY = 0.75, DRIFT_TIME = 0.6;
+const BOOST_COST = 30,
+  BOOST_TIME = 1.15,
+  DRAFT_RATE = 12;
+export const DRIFT_READY = 0.75;
+const DRIFT_TIME = 0.6;
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 // Don't let a rounding remainder add a frame to an externally set timer.
-const tickDown = seconds => seconds > DT + EPS ? seconds - DT : 0;
+const tickDown = (seconds) => (seconds > DT + EPS ? seconds - DT : 0);
 
 export function createDriver(x = 0) {
   return {
-    x: clamp(x, -LIMIT, LIMIT), vx: 0, speed: BRAKE, steer: 0,
-    charge: 45, drift: 0, boost: 0, stun: 0, air: 0, vy: 0, rail: 0,
+    x: clamp(x, -LIMIT, LIMIT),
+    vx: 0,
+    speed: BRAKE,
+    steer: 0,
+    charge: 45,
+    drift: 0,
+    boost: 0,
+    stun: 0,
+    air: 0,
+    vy: 0,
+    rail: 0,
   };
 }
 
@@ -45,7 +60,8 @@ function steer(car, stick, bend, easy, grounded) {
   // Positive bend turns the track right under the car. Only the residual
   // outward slip affects lane position. Full steering always beats it.
   const pace = car.speed / GAS;
-  const pull = bend * pace * pace * (sliding ? 2 : 1.25) * (easy ? 0.5 : 1);
+  // A fast line needs a deliberate turn-in, especially through a boosted bend.
+  const pull = bend * pace * pace * (sliding ? 4.2 : 3.38) * (easy ? 0.47 : 1);
   const desired = car.steer * SIDE_SPEED - (grounded ? pull : 0);
   car.vx += (desired - car.vx) * grip;
   car.vx = clamp(car.vx, -SIDE_SPEED, SIDE_SPEED);
@@ -87,8 +103,7 @@ export function drive(car, input = {}, road = {}) {
   const grounded = car.air <= 0 && car.vy <= 0;
   const stunned = car.stun > 0;
   const drifted = slide(car, input.alt, bend, road.easy, grounded);
-  const boosted = !!input.pressed && !stunned && !drifted &&
-    car.boost <= 0 && car.charge >= BOOST_COST;
+  const boosted = !!input.pressed && !stunned && !drifted && car.boost <= 0 && car.charge >= BOOST_COST;
   if (drifted) car.boost = Math.max(car.boost, DRIFT_TIME);
   if (boosted) {
     car.charge -= BOOST_COST;
@@ -103,15 +118,25 @@ export function drive(car, input = {}, road = {}) {
   car.charge = clamp(car.charge, 0, 100);
 
   // Braking still works on a pad. Coast down more slowly than we accelerate.
-  const engine = car.boost > 0 ? TURBO : CRUISE + Math.max(0, y) * (GAS - CRUISE);
+  const rubbing = car.rail && Math.abs(car.x) > LIMIT - 0.06;
+  const engine = rubbing
+    ? road.easy
+      ? 18
+      : 16.25
+    : car.boost > 0
+      ? TURBO
+      : CRUISE + Math.max(0, y) * (GAS - CRUISE);
   const target = stunned ? BRAKE : engine + Math.min(0, y) * (engine - BRAKE);
   const accel = car.boost > 0 ? 42 : 16;
-  const decel = stunned ? 44 : y < 0 ? 28 : 11;
+  const decel = stunned ? 44 : rubbing ? 33 : y < 0 ? 28 : 11;
   car.speed += clamp(target - car.speed, -decel * DT, accel * DT);
 
   const bumped = steer(car, stunned ? 0 : x, bend, road.easy, grounded);
   const landed = !grounded && jump(car);
   car.stun = tickDown(car.stun);
   car.boost = tickDown(car.boost);
-  return { metres: car.speed * DT, boosted, drifted, bumped, landed };
+  // A kilometre along the inner edge sweeps more of a corner than a kilometre
+  // on the outside. Only progress changes, so speed still measures wheel travel.
+  const line = 1 + clamp(car.x * bend * 0.037, -0.15, 0.15);
+  return { metres: car.speed * DT * line, boosted, drifted, bumped, landed };
 }

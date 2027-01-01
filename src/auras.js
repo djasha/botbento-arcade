@@ -1,7 +1,7 @@
 // Each cover at 48 x 27 pixels, blurred, deepened and saturated by scripts/auras.mjs.
 // Stretched behind the page, it lights the background with the colours of the game.
 const art = {
-  crumbcircuit: "UklGRrIAAABXRUJQVlA4IKYAAACwBgCdASowABsAPoU4lEglI6IhOrmYAKAQiWIAnTKEiTJZwYSXaJIH2adV1bEt/0aIckXhosNa2nLsBH7ngAAdlJ9RNDktIvUlxT/K6UHgGIKNfdlbAAui16rcegpnKkBC1Tk/QEpW8WrOLNUZvGplz7b84KM8JhdBfiwASbjmEov0bNfTSaKgRNl+yR0Tvq+fgfEoc6PjscMA8rCJ1YBxJds8AAAA",
+  crumbcircuit: "UklGRqgAAABXRUJQVlA4IJwAAABwBwCdASowABsAPo04lUglI6IhOrZoAKARiUATplhImCHPJAREe3/fboqoYBw+EVVBjIiJVKSX8T6skl7Q10JZhSeIkAD+9E75d6Q6z0FevBPV1sYDan/SjqI/1P3RLm8YzSKiiwf3wFbPnZDjdgGpffNHAxkKAev858+Gevng0F6JTxqTYAFxHRHB15AEJ4EzesmNcRI4wHRsAAA=",
   coastline: "UklGRpYAAABXRUJQVlA4IIoAAAAQBgCdASowABsAPpU+m0glo6KhMBVdULASiWMAsR+OhSgWATI+JpzzEfbGChJ0OHtxRgVy/RYjSAAA/fSM7sufNj4g6EFWZs7tSR4xnWIjVhmfTkVgCvrXoNO6/yfoN42aEqvA0Tjf/yxGv+VnseqcryMh++U42W87xm8G4OR5AxG6kyl2Pe0AAAA=",
   skyloom: "UklGRpAAAABXRUJQVlA4IIQAAADwBQCdASowABsAPp1GnkmlpCMhKqoAsBOJYgCdOUFX3l2ASnmY7BgXIM0kQ72pehv3D2IaVvQkoAAzFPy1fhBc/bWgwD+ce8ihLsZZDSAXcJCn0+FLn/JQRVIQoCPgOoC+30Bo3b+Po1seIzS4ONSRGvuF89pwF+7+PT9SxdX7w3tpAAA=",
   afterglow: "UklGRqIAAABXRUJQVlA4IJYAAABQBgCdASowABsAPp1GmkmlpCihKrgMARATiWQAnTLHBykDhAARHErsPPHBlp5T29OrhweQvgYYNq4ZsAD+2eWvIkD3yomv+LeBkAFgRSvjLKOxiBWCBGR/0NUaJNw1RGjp5P9JvTvlFSoStB2mUQRTHbGc1+VRXQBmCDSnRtXt+0J6yWZRTR8SHyhgxt8obnkoNvmgAAA=",

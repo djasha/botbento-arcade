@@ -1,8 +1,11 @@
 import * as T from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { softwareRenderer } from "../../display.js";
+import { lightbox, dressSet } from "./lightbox.js";
 import { useFilmic } from "../../pbr-craft.js";
 import { workshop, PI, turn, INK, MILK, YELLOW, PINK, TEAL } from "./craft.js";
 import { createCat, poseCat } from "./toys.js";
+import { landmarks } from "./landmarks.js";
+import { breakfast } from "./breakfast.js";
 import { themes, randomSequence, floorMaterial, windowArt, hazeTexture } from "./surfaces.js";
 import { plant, prop } from "./props.js";
 import { PAW, pawAt } from "./circuit.js";
@@ -180,6 +183,7 @@ function arrange(track, art, high) {
   const p = track.sample(PAW, 10.66),
     cat = { x: p.x + p.dx * 6.82, z: p.z + p.dz * 6.82, yaw: p.yaw - 1.21, r: 6.7 };
   taken.push(cat);
+  landmarks(track, art, high, taken);
   const clear = (x, z, r) =>
     !taken.some((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < (q.r + r + 0.32) ** 2) &&
     !samples.some((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < (5.95 + r) ** 2);
@@ -193,12 +197,30 @@ function arrange(track, art, high) {
     return true;
   }
   // Compose the start by hand. Keep the line of sight from the grid to the paw open.
-  put(0, 14.4, -12.33, 1.27, TEAL, -0.5);
-  put(1, 6.32, -8.46, 1.18, YELLOW, -0.21);
-  put(2, 32, -14.5, 1.48, PINK, 0.46);
-  put(4, 10.1, id === "moon" ? 13.16 : 11.31, 1.05, "#71bd8a", 0.09);
-  put(3, 23.33, -12.34, 1.19, "#ffc24c");
-  put(5, 1.3, 9.89, 0.81, TEAL, -0.34);
+  if (id === "toast") {
+    breakfast(art, high);
+    for (const [x, z, r] of [
+      [-12, -12, 14],
+      [-12, -31, 10],
+      [12, -8, 9],
+      [-6, -53, 12],
+      [9, -61, 14],
+      [42, -23, 8],
+      [59, -15, 9],
+      [38, 17, 11],
+      [32, 4, 6],
+      [51, -26, 6],
+      [10, 19, 6],
+    ])
+      taken.push({ x, z, r });
+  } else {
+    put(0, 14.4, -12.33, 1.27, TEAL, -0.5);
+    put(1, 6.32, -8.46, 1.18, YELLOW, -0.21);
+    put(2, 32, -14.5, 1.48, PINK, 0.46);
+    put(4, 10.1, id === "moon" ? 13.16 : 11.31, 1.05, "#71bd8a", 0.09);
+    put(3, 23.33, -12.34, 1.19, "#ffc24c");
+    put(5, 1.3, 9.89, 0.81, TEAL, -0.34);
+  }
   put(6, 37, 12.4, 0.95, "#5576c9", -0.24);
   put(2, track.length * 0.48, -13.1, 1.23, PINK, 0.35);
   for (let i = 0; i < (high ? 83 : 59); i++) {
@@ -236,46 +258,46 @@ function arrange(track, art, high) {
 function sunlight(scene, renderer, high, id) {
   const night = id === "moon",
     t = themes[id];
-  const haze = night ? 0.014 : 0.012;
+  const haze = night ? 0.0092 : 0.00645;
   scene.background = new T.Color(t.air);
   scene.fog = new T.FogExp2(t.fog, haze);
-  const restore = renderer ? useFilmic(renderer, night ? 0.99 : 0.86) : null;
+  const restore = renderer ? useFilmic(renderer, night ? 0.96 : 0.88) : null;
+  const shadows = high || (renderer?.isWebGLRenderer && !softwareRenderer(renderer));
+  const previous = renderer?.shadowMap?.enabled;
+  if (renderer?.shadowMap) renderer.shadowMap.enabled = !!shadows;
   let env = null;
   if (renderer?.isWebGLRenderer && renderer.getRenderTarget) {
-    const studio = new RoomEnvironment(),
-      capture = new T.PMREMGenerator(renderer);
-    env = capture.fromScene(studio, 0.04);
+    env = lightbox(renderer, id);
     scene.environment = env.texture;
-    scene.environmentIntensity = night ? 0.22 : 0.235;
-    studio.dispose();
-    capture.dispose();
+    scene.environmentIntensity = night ? 0.72 : 0.73;
   }
   scene.add(
-    new T.HemisphereLight(night ? "#aebdff" : "#d4e5ff", night ? "#8e6ab9" : "#fac1a4", night ? 0.88 : 0.91),
+    new T.HemisphereLight(night ? "#a4baff" : "#c3e3ff", night ? "#9b6cb9" : "#edab7d", night ? 0.58 : 0.52),
   );
-  const sun = new T.DirectionalLight(night ? "#c5caff" : t.light, night ? 2.72 : 4.08);
+  const sun = new T.DirectionalLight(night ? "#b9c9ff" : t.light, night ? 3.04 : 5.32);
   sun.target.position.set(38, 0, 0);
   sun.position.set(11, 49, -37);
-  if (high) {
+  if (shadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const size = high ? 2048 : 1024;
+    sun.shadow.mapSize.set(size, size);
     Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 115 });
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias = 0.021;
+    sun.shadow.normalBias = high ? 0.022 : 0.04;
     sun.shadow.bias = -0.00032;
-    sun.shadow.radius = 3.35;
+    sun.shadow.radius = high ? 2.3 : 1.6;
   }
   scene.add(sun, sun.target);
-  const rim = new T.DirectionalLight(night ? "#fd75c9" : "#fff0c1", night ? 1.56 : 0.34);
+  const rim = new T.DirectionalLight(night ? "#fe70b4" : "#ffd3a1", night ? 1.28 : 0.48);
   rim.position.set(8, 3, 7);
   scene.add(rim);
   return {
     follow(p) {
-      if (!high) return;
+      if (!shadows) return;
       // Snap the light to texels to keep the tabletop shadow stable while driving.
       const x = Math.round(p.x * 45) / 45,
         z = Math.round(p.z * 45) / 45;
-      sun.position.set(x - 37, 40, z - 31);
+      sun.position.set(x + (night ? -27 : 21), night ? 35 : id === "sofa" ? 22 : 29, z - 39);
       sun.target.position.set(x, 0, z);
     },
     dispose() {
@@ -283,6 +305,7 @@ function sunlight(scene, renderer, high, id) {
         scene.environment = null;
         env.dispose();
       }
+      if (renderer?.shadowMap) renderer.shadowMap.enabled = previous;
       restore?.();
     },
   };
@@ -298,12 +321,13 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   cat.name = "Pepper";
   cat.position.set(where.x, -0.063, where.z);
   cat.rotation.y = where.yaw;
-  cat.scale.setScalar(1.16);
+  cat.scale.setScalar(1.245);
   scene.add(cat);
-  const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.16);
+  const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.245);
   feet.shadow(0, 0.01, 0, 15, 12, 0.87);
   for (const s of [-1, 1]) feet.shadow(s * 3, 0.02, 2, 6, 5, 0.74);
   art.finish();
+  dressSet(scene, id);
   const head = cat.getObjectByName("cat-head");
   const rng = randomSequence(577),
     coords = [];
