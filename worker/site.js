@@ -72,8 +72,10 @@ const unavailable = (status, message, head) => new Response(head ? null : messag
 
 const policy = url => "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; connect-src 'self'"+(url.origin===siteOrigin?"":" ws://"+url.host+" wss://"+url.host)+" blob: https://app.botbento.com https://botbento-arcade.diaasha7.workers.dev wss://botbento-arcade.diaasha7.workers.dev wss://arcade.botbento.com; img-src 'self' data: blob: https://app.botbento.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://botbento.com https://app.botbento.com";
 
-// The asset library shows previews from the hosts that hold the models.
-const libraryPolicy = url => policy(url).replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
+// The asset library shows previews and fetches direct Objaverse GLBs from the hosts that hold the models.
+const libraryPolicy = url => policy(url)
+  .replace("connect-src 'self'", "connect-src 'self' https://huggingface.co https://*.hf.co")
+  .replace("img-src 'self'", "img-src 'self' https://media.sketchfab.com https://cdn.polyhaven.com");
 
 // Unity decompresses in blob workers and compiles WebAssembly in this document only.
 // Pin the existing Wave 4 bootstrap until the tracked player is repacked.
