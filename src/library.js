@@ -135,6 +135,13 @@ export function previewURL(a, templates, base = arcadeHome) {
   return at.glb?.startsWith(arcadeHome) ? new URL("./" + at.glb.slice(arcadeHome.length), base).href : at.glb;
 }
 
+/** What the 3D preview can open: a direct GLB, or for Poly Haven the list of its glTF files. */
+export const previewSource = (a, templates, base) =>
+  a.source === "polyhaven" ? links(a, templates).files : previewURL(a, templates, base);
+
+/** The inspector's lighting choices. library-preview.js holds what each one does. */
+export const lightingModes = ["studio", "daylight", "cyber"];
+
 /** What "Copy for Agent" puts on the clipboard: enough to choose, fetch and credit one model. */
 export function agentSnippet(a, templates) {
   const at = links(a, templates);
@@ -234,12 +241,27 @@ function start() {
   const pageLabel = a => ({ arcade: "Arcade page ↗", polyhaven: "Open on Poly Haven ↗" })[a.source] ?? "Open on Sketchfab ↗";
   const glbLink = href => el("a", { class: "lib-btn", href, download: "", rel: "noopener noreferrer", textContent: "Direct GLB ↓" });
   const filesLink = href => el("a", { class: "lib-btn", href, ...outside, textContent: "glTF files ↓", title: "Poly Haven serves glTF with separate textures; this lists every file" });
+  // The card's thumbnail is small for the inspector's stage.
+  const posterURL = (a, thumb) => a.source === "polyhaven" ? thumb.replace("width=512&height=288", "width=1280&height=720") : thumb;
 
   // The asset inspector: one dialog for every card. The 3D part is loaded on demand.
   const dialog = $("inspector"), stage = $("insp-stage"), view = $("insp-view"), message = $("insp-msg"), tools = $("insp-tools");
-  const spin = $("insp-spin"), wire = $("insp-wire");
-  // One object per opening. A late answer from an earlier one is ignored.
+  const spin = $("insp-spin"), wire = $("insp-wire"), gridButton = $("insp-grid"), scale = $("insp-scale");
+  const lightButtons = [...dialog.querySelectorAll("[data-light]")];
+  const prev = $("insp-prev"), next = $("insp-next");
+  // One object per asset shown. A late answer from an earlier one is ignored.
   let session = null;
+  // Lighting and the grid stay as chosen from one model to the next.
+  const look3d = { lighting: lightingModes[0], grid: false };
+
+  function showLook() {
+    stage.dataset.backdrop = look3d.lighting;
+    for (const button of lightButtons) button.setAttribute("aria-pressed", button.dataset.light === look3d.lighting);
+    gridButton.setAttribute("aria-pressed", look3d.grid);
+    const viewer = session?.viewer;
+    scale.hidden = !(look3d.grid && viewer);
+    if (viewer) scale.textContent = "1 square = " + viewer.square;
+  }
 
   function showMessage(heading, text, ...actions) {
     message.replaceChildren(el("strong", { textContent: heading }), text ? el("p", { textContent: text }) : "",
@@ -252,7 +274,8 @@ function start() {
   }
   const reasons = {
     network: "This browser could not fetch the file: the network, the host’s CORS rules or this site’s security policy stopped it.",
-    http: "The file host did not serve the model.",
+    http: "The file host did not serve the model. It may be busy; try again later.",
+    manifest: "Poly Haven’s file list has no 1k or 2k glTF that this viewer can use.",
     size: "The file is too large to preview inside the page.",
     parse: "The file arrived, but this viewer cannot read it.",
     webgl: "This browser could not start WebGL.",
@@ -262,8 +285,10 @@ function start() {
   async function preview3d() {
     const mine = session;
     if (!mine || mine.busy || mine.viewer) return;
-    const { a, at, url } = mine;
+    const { a, url } = mine;
     mine.busy = true;
+    // Stepping to another asset loads its model too.
+    mine.want3d = true;
     stage.dataset.state = "loading";
     // The button that asked is about to go; keep the keyboard inside the dialog.
     if (message.contains(document.activeElement)) $("insp-close").focus();
@@ -277,24 +302,32 @@ function start() {
       if (session !== mine) return;
       const viewer = await createPreview({
         mount: view, url, signal: mine.abort.signal, label: "3D preview of " + a.title,
+        polyhaven: a.source === "polyhaven", ...look3d,
         // Arcade models face −Z, as its games do; glTF files from elsewhere face +Z.
         front: a.source === "arcade" ? -1 : 1,
         autoRotate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-        onProgress: bytes => { if (session === mine) showMessage("Loading 3D preview…", (bytes / 1048576).toFixed(1) + " MB received"); },
+        onProgress: (bytes, of) => {
+          if (session === mine) showMessage("Loading 3D preview…", (bytes / 1048576).toFixed(1) + (of ? " of " + (of / 1048576).toFixed(1) : "") + " MB received");
+        },
         onLost: () => { if (session === mine) failed(mine, { code: "webgl" }); },
       });
       if (session !== mine) return viewer.dispose();
       mine.viewer = viewer;
+      // A choice made while the model was loading still counts.
+      viewer.setLighting(look3d.lighting);
+      viewer.setGrid(look3d.grid);
+      showLook();
       stage.dataset.state = "ready";
       showMessage("");
       tools.hidden = false;
       spin.setAttribute("aria-pressed", viewer.autoRotate);
       wire.setAttribute("aria-pressed", "false");
-      const { triangles, meshes, clips, size } = viewer.stats;
+      const { triangles, meshes, clips, size, resolution } = viewer.stats;
       facts($("insp-stats"), [
         ["Triangles", number(triangles)], ["Meshes", number(meshes)],
         ["Animation clips", clips.length ? number(clips.length) + " · playing “" + clips[0] + "”" : "0"],
         ["Bounds W × H × D", size.map(n => n.toLocaleString("en-US", { maximumFractionDigits: 2 })).join(" × ") + " units"],
+        resolution && ["Textures", resolution + " glTF from Poly Haven"],
       ]);
       $("insp-live").hidden = false;
     } catch (error) {
@@ -309,10 +342,12 @@ function start() {
     mine.viewer?.dispose();
     mine.viewer = null;
     tools.hidden = true;
+    scale.hidden = true;
+    $("insp-live").hidden = true;
     stage.dataset.state = "failed";
     console.warn("3D preview unavailable:", error?.message ?? error);
     showMessage("Live 3D preview unavailable", reasons[error?.code] ?? reasons.parse,
-      glbLink(a.source === "arcade" ? url : at.objaverseUrl),
+      at.files ? filesLink(at.files) : glbLink(a.source === "arcade" ? url : at.objaverseUrl),
       el("a", { class: "lib-btn", href: at.url, ...outside, textContent: pageLabel(a) }));
   }
 
@@ -326,11 +361,16 @@ function start() {
     return old;
   }
 
-  function inspect(a, trigger, want3d) {
+  /** Show one asset of `list`, the filtered results as they stood when the dialog opened. */
+  function inspect(a, trigger, want3d, list = hits) {
     release();
     const at = links(a, catalog.templates);
-    const url = previewURL(a, catalog.templates, document.baseURI);
-    session = { a, at, url, trigger, abort: new AbortController(), busy: false, viewer: null };
+    const url = previewSource(a, catalog.templates, document.baseURI);
+    const index = list.indexOf(a);
+    session = { a, at, url, trigger, want3d, list, index, abort: new AbortController(), busy: false, viewer: null };
+    prev.disabled = index <= 0;
+    next.disabled = index < 0 || index >= list.length - 1;
+    $("insp-place").textContent = number(index + 1) + " / " + number(list.length);
     $("insp-title").textContent = a.title;
     $("insp-by").textContent = "by " + a.author;
     tools.hidden = true;
@@ -340,17 +380,17 @@ function start() {
     if (at.thumb) {
       const img = el("img", { alt: "Preview image of " + a.title, referrerPolicy: "no-referrer" });
       img.addEventListener("error", () => img.replaceWith(placeholder()), { once: true });
-      img.src = at.thumb;
+      img.src = posterURL(a, at.thumb);
       poster.append(img);
     } else poster.append(placeholder());
     stage.dataset.state = url ? "idle" : "none";
+    showLook();
     if (url) {
-      showMessage(want3d ? "Loading 3D preview…" : "3D preview ready to load", "",
+      showMessage(want3d ? "Loading 3D preview…" : "3D preview ready to load",
+        !want3d && a.source === "polyhaven" ? "Fetches the 1k glTF and textures from Poly Haven." : "",
         ...want3d ? [] : [el("button", { type: "button", class: "lib-btn primary", textContent: "Load 3D preview", onclick: preview3d })]);
     } else {
-      showMessage("No direct GLB for in-page 3D", a.source === "polyhaven"
-        ? "Poly Haven serves glTF with separate textures. Use the file list below."
-        : "Sketchfab downloads need an account. View it on its page.");
+      showMessage("No direct GLB for in-page 3D", "Sketchfab downloads need an account. View it on its page.");
     }
     facts($("insp-meta"), [
       ["License", licenseBadge(a)],
@@ -381,10 +421,23 @@ function start() {
 
     document.documentElement.classList.add("lib-locked");
     dialog.append($("toast"));
-    dialog.showModal();
+    // Stepping keeps the dialog, and the keyboard where it was.
+    if (!dialog.open) {
+      dialog.showModal();
+      $("insp-close").focus();
+    }
     $("insp-scroll").scrollTop = 0;
-    $("insp-close").focus();
-    if (want3d) preview3d();
+    if (want3d && url) preview3d();
+  }
+
+  function step(by) {
+    const now = session, to = now?.list[now.index + by];
+    if (!to || now.index < 0) return;
+    const held = document.activeElement;
+    inspect(to, now.trigger, now.want3d, now.list);
+    // A button that just reached the end, or left with the last asset, passes the keyboard on.
+    if (held === prev || held === next) (held.disabled ? [next, prev, $("insp-close")].find(b => !b.disabled) : held).focus();
+    else if (!dialog.contains(document.activeElement) || document.activeElement === dialog) $("insp-close").focus();
   }
 
   // Runs for the close button, the backdrop and Escape alike.
@@ -397,6 +450,25 @@ function start() {
     if (old?.trigger.isConnected) old.trigger.focus();
   });
   $("insp-close").addEventListener("click", () => dialog.close());
+  prev.addEventListener("click", () => step(-1));
+  next.addEventListener("click", () => step(1));
+  dialog.addEventListener("keydown", event => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    // One step a press: a held key would start and drop a download for every repeat.
+    if (!by || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    step(by);
+  });
+  for (const button of lightButtons) button.addEventListener("click", () => {
+    look3d.lighting = button.dataset.light;
+    session?.viewer?.setLighting(look3d.lighting);
+    showLook();
+  });
+  gridButton.addEventListener("click", () => {
+    look3d.grid = !look3d.grid;
+    session?.viewer?.setGrid(look3d.grid);
+    showLook();
+  });
   dialog.addEventListener("click", event => {
     const tag = event.target.closest("[data-tag]");
     if (tag) {
@@ -457,7 +529,7 @@ function start() {
           ...a.related.map(file => el("a", { class: "lib-btn", href: file.file, download: "", textContent: file.file.split("/").pop() + " ↓" }))) : null,
         el("div", { class: "lib-actions" },
           el("div", { class: "lib-look" },
-            glb ? look("3D Preview", "solid", true) : null,
+            previewSource(a, catalog.templates) ? look("3D Preview", "solid", true) : null,
             look("Details", "", false)),
           el("a", { class: "lib-btn", ...page, textContent: at.studio ? "Arcade page ↗" : "Open Source ↗" }),
           at.studio ? el("a", { class: "lib-btn", ...page, href: at.studio, textContent: "Add to Studio ↗" }) : null,
