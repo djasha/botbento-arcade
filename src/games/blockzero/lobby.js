@@ -34,6 +34,53 @@ const groups = {
   "Audio & voice": [["openMic","Open mic when connected"],["voiceChannel","Channel",["team","all"]],["master","Master volume",0,1,.01],["sfx","Effects volume",0,1,.01],["hrtf","Spatial audio · HRTF"]],
   "Account & Privacy": [],
 };
+// Wave 38C — one tap sets what costs frames. FOV, sharpness and screen size stay the player's own.
+export const quickProfiles = {
+  smooth:{label:"Smooth (Max FPS)",name:"Smooth",note:"Max FPS",set:{graphics:"medium",scale:.85,aa:"auto",shadows:true,bloom:true}},
+  balanced:{label:"Balanced (Auto)",name:"Balanced",note:"Auto",set:{graphics:"auto",scale:1,aa:"auto",shadows:true,bloom:true}},
+  high:{label:"High Visuals",name:"High",note:"Visuals",set:{graphics:"high",scale:1,aa:"smaa",shadows:true,bloom:true}},
+  ultra:{label:"Ultra Showcase",name:"Ultra",note:"Showcase",set:{graphics:"ultra",scale:1,aa:"smaa",shadows:true,bloom:true}},
+};
+// Profiles saved before the anti-aliasing list hold a switch.
+const aaMode = aa => typeof aa==="boolean" ? (aa?"auto":"off") : aa ?? "auto";
+/** The profile these settings are exactly, or "custom". */
+export function matchProfile(s) {
+  const now={graphics:s.graphics??"auto",scale:s.scale??1,aa:aaMode(s.aa),shadows:s.shadows!==false,bloom:s.bloom!==false};
+  return Object.keys(quickProfiles).find(id=>Object.entries(quickProfiles[id].set)
+    .every(([key,value])=>key==="scale"?Math.abs(now.scale-value)<.001:now[key]===value)) ?? "custom";
+}
+const profileLabel = id => quickProfiles[id]?.label ?? "Custom";
+/** What these settings draw. Anti-aliasing and bloom follow resolveAA and bloomLevels in post.js. */
+export function visualSummary(s) {
+  const graphics=s.graphics??"auto", chosen=aaMode(s.aa);
+  return { fov:Math.round(s.fov??90), scale:Math.round((s.scale??1)*100), auto:chosen==="auto",
+    aa:chosen!=="auto"?chosen:["high","ultra"].includes(graphics)?"smaa":graphics==="low"?"off":"msaa",
+    shadows:s.shadows!==false, bloom:s.bloom!==false && graphics!=="low" };
+}
+function summaryBody(s) {
+  const v=visualSummary(s), half=v.fov*Math.PI/360, at=n=>+n.toFixed(1);
+  const x=24*Math.sin(half), y=at(28-24*Math.cos(half));
+  const fx=(key,text,on)=>`<li data-fx="${key}" class="${on?"on":"off"}">${text}</li>`;
+  return `<div class="readout" data-readout="fov"><svg viewBox="0 0 48 30" aria-hidden="true"><path d="M24 28L${at(24-x)} ${y}A24 24 0 0 1 ${at(24+x)} ${y}Z"/></svg>FOV <b>${v.fov}°</b></div>
+    <div class="readout" data-readout="scale">Effective scale <b>${v.scale}%</b></div>
+    <ul aria-label="Active effects">${fx("aa","AA "+({smaa:"SMAA",msaa:"MSAA 4×",off:"Off"})[v.aa]+(v.auto && v.aa!=="off"?" · Auto":""),v.aa!=="off")+
+      fx("shadows","Shadows "+(v.shadows?"On":"Off"),v.shadows)+fx("bloom","Bloom "+(v.bloom?"On":"Off"),v.bloom)}</ul>
+    ${(s.graphics??"auto")==="auto"?"<small>Auto quality fits the detail to your device and may skip bloom on phones.</small>":""}`;
+}
+/** The match reticle and read-outs over a bright and a dark backdrop. */
+export function hudPreview(s) {
+  const crosshair=["mint","gold","off"].includes(s.crosshair)?s.crosshair:"white";
+  const numbers=s.numbers!==false, overlay=!!s.overlay, still=s.motion===false;
+  const half=(cls,name)=>`<div class="${cls}">${crosshair==="off"?"":'<i class="reticle"><b></b><b></b><b></b><b></b></i>'}${numbers?"<em>28</em>":""}<span>${name}</span></div>`;
+  const flag=(key,name,on)=>`<li data-flag="${key}" class="${on?"on":"off"}">${name} <b>${on?"On":"Off"}</b></li>`;
+  const spoken="HUD preview in daylight and neon night: "+(crosshair==="off"?"crosshair off":crosshair+" crosshair")+
+    ", damage numbers "+(numbers?"on":"off")+", FPS and ping "+(overlay?"on":"off");
+  return `<div class="hud-preview" data-crosshair="${crosshair}">
+    <div class="hud-scene" role="img" aria-label="${spoken}">${half("day","Daylight")}${half("night","Neon night")}
+      ${overlay?'<p class="net-sample">120 FPS · 28 MS</p>':""}${crosshair==="off"?'<p class="reticle-off">Crosshair off</p>':""}</div>
+    <ul>${flag("numbers","Damage numbers",numbers)+flag("overlay","FPS / ping",overlay)+flag("motion","Reduced motion",still)}</ul>
+  </div>`;
+}
 const controlGroup="Controls & shortcuts";
 const padRow=(id,title)=>[id,title,...(padChoices[id]?[padChoices[id]]:padRanges[id].slice(1))];
 const controlRows={
@@ -692,6 +739,22 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       <div class="display"><div class="model">${operator?framing():""}</div><div ${specs}>${stats}</div></div></section>`;
   }
   const keyOf=action=>keyName(settings().keys[action]??defaults[action]);
+  function quickStrip(s) {
+    const match=matchProfile(s);
+    return `<div class="quick-profile" data-profile="${match}"><p>Quick Profile <b aria-live="polite">${profileLabel(match)}</b></p>
+      <div role="group" aria-label="Quick Profile">${Object.entries(quickProfiles).map(([id,p])=>
+        btn("preset:"+id,`<strong>${p.name}</strong> <small>${p.note}</small>`,"",`aria-label="${p.label}" aria-pressed="${match===id}"`)).join("")}</div></div>`;
+  }
+  /** A dragged slider keeps its place: only the read-outs beside it change. */
+  function paintSummary() {
+    const strip=el.querySelector(".visual-summary");
+    if (!strip) return;
+    const s=settings(), match=matchProfile(s), quick=el.querySelector(".quick-profile");
+    strip.innerHTML=summaryBody(s);
+    quick.dataset.profile=match;
+    quick.querySelector("p b").textContent=profileLabel(match);
+    for (const b of quick.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.dataset.do==="preset:"+match));
+  }
   /** Keys that belong to a place or a moment, not to an action of their own. */
   function shortcutList() {
     const jump=keyOf("jump"), crouch=keyOf("crouch"), ping=keyOf("ping"), quick=keyOf("quick");
@@ -735,9 +798,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
         <div class="control-body"><div class="control-rows">${rows}</div>${layout}</div>
         ${shortcuts?`<small>Choose a binding, then press a key. Conflicts swap keys. Esc cancels.</small><div class="key-groups">${shortcuts}</div>`:""}${resets}</section>`;
     }
+    // The preview stays beside the switches that change it; the long match form follows.
+    const body=group==="Gameplay & HUD"?hudPreview(s)+rows+setupRules(s,matchRules())+resets:
+      group==="Graphics"?quickStrip(s)+btn("fullscreen","Fullscreen · Alt+Enter","setting")+
+        cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v)+
+        resets+`<div class="visual-summary">${summaryBody(s)}</div>`+rows:resets+rows;
     return `<section class="panel preferences"><h2>Settings</h2>${tabs("group",Object.keys(groups),group)}
-      ${group==="Gameplay & HUD"?setupRules(s,matchRules()):group==="Graphics"?btn("fullscreen","Fullscreen · Alt+Enter","setting")+cycle("screenSize","Screen Size",Object.entries(screens).map(([id,name])=>choice(id,name)),s.screenSize,v=>s.screenSize=v):""}
-      ${resets}${rows}</section>`;
+      ${body}</section>`;
   }
   function career() {
     const {rank,into,need}=rankOf(profile.xp),s=careerSummary(profile),next=nextUnlocks(profile);
@@ -981,6 +1048,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       case "previous": cycles.get(id)(-1); break;
       case "cycle": cycles.get(id)(dir); if(!["mode","map","difficulty","team","squadSize"].includes(id)) changed(id==="look" || screen==="loadout" || screen==="respawn"); break;
       case "toggle": settings()[id]=!(settings()[id]??(id==="numbers")); changed(); break;
+      case "preset": Object.assign(settings(),quickProfiles[id].set); changed(); break;
       case "bind": binding=id; break;
       case "rules": rulesOpen=true; break;
       case "rulesDone":
@@ -1022,7 +1090,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   el.oninput=e=>{
     const n=e.target,key=n.dataset.range;
     if(key) {
-      settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed();
+      settings()[key]=n.valueAsNumber; n.nextElementSibling.textContent=pretty(key,n.valueAsNumber); changed(); paintSummary();
     } else {
       if(n.dataset.rule||n.dataset.slotName!==undefined) return;
       if(n.dataset.field==="name") { profile.name=n.value.trim()||"Player"; changed(); return; }
