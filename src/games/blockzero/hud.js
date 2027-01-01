@@ -517,6 +517,102 @@ export function createHud(root,{label,touch,on={}}) {
           .bz.hud.coarse .chute .depth{height:3px}
           .bz.hud.coarse.battle:has(:is(.chute,.staging):not([hidden])) .readouts :is(.feed,.net){visibility:hidden}
         }
+        /* Keep the camera and the recap in the same grid, even on a sideways
+           phone. Only the grid's outer bounds matter to the ping observer. */
+        .bz.hud.watching {
+          --director:clamp(444px,48cqmin,528px);
+          --foot:max(4cqh,env(safe-area-inset-bottom,0px) + 8px);
+          & :is(.telemetry,.board,.supply-use,.chute){display:none}
+          & .fallen:has(.watch-bar:not([hidden])){display:grid;align-items:stretch;width:min(94%,var(--director));bottom:var(--foot);gap:8px}
+          & .fallen>*{max-width:100%}
+          &:has(.redeploy:not([hidden])) .fallen{bottom:calc(var(--foot) + max(60px,3.8em))}
+          & .redeploy{bottom:var(--foot)}
+          & .watch-bar{padding:12px 18px 14px;gap:6px;clip-path:var(--cut);border-left:5px solid var(--side);
+            box-shadow:inset 0 0 0 1px #bce7ff47;background:linear-gradient(100deg,color-mix(in srgb,var(--side) 13%,transparent),transparent 62%),
+            linear-gradient(135deg,#0c202df5,#040b13e8);font:700 14px/1.15 Arial,sans-serif;font-variant-numeric:tabular-nums}
+          & .watch-bar header{align-items:center;gap:12px}
+          & .watch-bar header b{display:flex;align-items:center;gap:8px;color:var(--side);font-size:12px}
+          & .watch-bar header b:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
+          & .watch-bar header em{font-size:13px;padding-left:12px;border-left:1px solid #fff4;color:#e3eef5}
+          & .watch-bar button{display:flex;justify-content:center;align-items:center;gap:7px;pointer-events:auto;touch-action:manipulation;
+            color:#fff;cursor:pointer;font:inherit;background:#effaff0e;border:1px solid #c5e7fc45}
+          & .watch-bar .watch-mode{margin-left:auto;min-height:32px;padding:0 13px;color:var(--side);background:#020d1599;
+            border-color:color-mix(in srgb,var(--side) 60%,transparent);border-radius:24px;font-size:12px;letter-spacing:.055em;white-space:nowrap}
+          & .watch-bar button:is(:hover,:focus-visible){border-color:var(--side);background:color-mix(in srgb,var(--side) 20%,#071621)}
+          & .watch-bar button:focus-visible{outline:2px solid white;outline-offset:2px}
+          & .watch-bar button:active{color:#071621;background:var(--side)}
+          & .watch-who{align-items:center;justify-content:flex-start;gap:10px;font-size:13px;white-space:nowrap}
+          & .watch-who strong{flex:1;color:white;font:32px/1 var(--num);letter-spacing:.035em}
+          & .watch-who b{font-size:.88em;letter-spacing:.1em;color:var(--side)}
+          & .watch-who span{max-width:36%;border-left:1px solid #fff4;padding-left:10px}
+          & .watch-hp i{height:8px;border-radius:2px;background:#d6f2ff29}
+          & .watch-hp u{will-change:transform}
+          & .watch-hp b{color:inherit;width:3.2em;text-align:right;font-size:19px}
+          & .watch-kit{flex-wrap:nowrap;align-items:center;gap:9px;min-height:26px;font:19px/1 var(--num)}
+          & .watch-kit :is(b,em,i){flex:none;white-space:nowrap}
+          & .watch-kit b{color:#ffe2a7;background:#ffb84a1f;border-radius:3px;padding:3px 7px}
+          & .watch-kit span{margin:0;color:var(--side)}
+          & .watch-kit em{margin-left:auto;font:inherit;color:#e3eef5}
+          & .watch-kit i{display:flex;align-items:center;gap:4px;color:#ffd181;background:#ffa3331c;box-shadow:inset 0 0 0 1px #ffb84a88,0 0 12px #ffa33326;
+            border-radius:3px;padding:4px 7px;font:inherit;font-size:.87em;letter-spacing:.065em}
+          & .watch-kit i svg{width:.9em;height:1em}
+          & .watch-kit u{text-decoration:none}
+          & :is(.watch-who,.watch-kit) :is(strong,span){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          & .watch-hint{gap:8px;margin-top:3px;padding-top:9px;font-size:14px}
+          & .watch-hint button{flex:1;min-height:36px;padding:0 4px;white-space:nowrap}
+          & .watch-hint button kbd[data-glyph]{font-size:11px;min-width:1.7em;width:auto;padding-inline:4px}
+          &.coarse .watch-bar button{min-height:42px}
+          &.coarse .watch-cam span{display:none}
+          @container (width >= 760px){
+            & .talk.open,& .talk:not(.open),&.coarse.battle .talk:not(.open){left:var(--edge);width:min(32em,50% - var(--director)/2 - var(--edge) - 12px)}
+            & .talk .calls{grid-template-columns:repeat(3,minmax(0,1fr))}
+          }
+          @container (width < 760px) or (height < 520px){
+            & .fallen:has(.watch-bar:not([hidden])){gap:5px}
+            & .watch-bar{gap:3px;padding:6px 10px 8px;border-left-width:4px}
+            & .watch-bar header{gap:7px}
+            & .watch-bar header b{font-size:10px;letter-spacing:.1em;gap:5px}
+            & .watch-bar header em{font-size:11px;padding-left:7px}
+            & .watch-bar .watch-mode{min-height:36px;font-size:10px;padding:0 9px;gap:4px}
+            & .watch-who{font-size:11px;gap:7px}
+            & .watch-who strong{font-size:22px}
+            & .watch-who span{padding-left:7px}
+            & .watch-hp b{font-size:16px}
+            & .watch-hp i{height:6px}
+            & .watch-kit{font-size:16px;gap:5px;letter-spacing:.025em;min-height:21px}
+            & .watch-kit :is(b,i){padding:3px 5px}
+            & .watch-hint{padding:5px 0 0;margin-top:1px;font-size:13px;gap:5px}
+            & .watch-cam span{display:none}
+          }
+          @container (height < 520px) or ((orientation:portrait) and (height < 744px)){
+            & .live[hidden]~.medals{top:var(--edge)}
+            & .watch-bar{position:relative}
+            & .watch-who{padding-right:120px}
+            & .watch-mode{position:absolute;top:6px;right:10px}
+            & .watch-hp{margin-top:6px}
+            & .death:not(.slim){padding:5px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px}
+            & .death small{grid-column:1/-1;min-height:20px}
+            & .death h2{margin:0;font-size:18px}
+            & .death>em{margin:0;font-size:10px;white-space:nowrap}
+            & .death :is(h2,em){grid-row:2}
+            & .death>em,& .death small{padding-right:70px}
+            & .death .skip{top:4px;right:7px}
+            & .death div{grid-column:1/-1;flex-wrap:nowrap;font-size:13px;padding-top:4px;gap:6px}
+            & .death div u{flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            & .death p{grid-column:1/-1;margin:0;padding:4px 0}
+          }
+          @container (orientation:portrait) and (width < 760px){
+            & .talk:not(.open){max-height:84px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+            & .talk.open [role=log]{display:none}
+            & .talk.open{width:calc(100% - 2*var(--edge))}
+          }
+          @container (orientation:portrait) and (height < 744px){
+            &.coarse .live[hidden]~.talk.open,&.coarse .live[hidden]~.talk:not(.open){top:calc(var(--edge) + 98px);width:calc(100% - 2*var(--edge))}
+            & .talk:not(.open){max-height:50px}
+            & .talk.open .calls button{min-height:34px}
+          }
+        }
+        .bz-touch:has(~.bz.hud.watching) button,.bz.hud.watching~.bz-touch button{display:none}
       </style>
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
       <button type="button" class="supply supply-use" hidden>${key("supply")}<div>OPEN SUPPLY DROP<small></small></div></button>
@@ -548,8 +644,17 @@ export function createHud(root,{label,touch,on={}}) {
     <div class="staging" role="status" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 28 9V23L16 30 4 23V9Z"/><path d="M16 8V13M16 19V24M8 16H13M19 16H24"/><circle cx="16" cy="16" r="1.6" fill="currentColor"/></svg><b><i class="aside">PRE-GAME </i>WARMUP</b><span><i class="aside"> · </i><i></i></span><em><i class="aside"> · </i><i></i></em><u><i></i></u></div>
     <div class="radio" hidden><b>RADIO</b><span></span></div>
     <div class="talk"><div role="log"></div><p></p><form hidden><b></b><input aria-label="Message" maxlength="120" autocomplete="off" enterkeyhint="send"></form>${quickCalls}</div><div class="fallen"><div class="death" hidden><small><b>KILLCAM</b><span>Eliminated by</span></small><h2></h2><em></em><div hidden><i></i><strong></strong><b></b><span></span><u></u></div><p><span></span> · ${key("quick")} Change loadout</p><button type="button" class="skip"><kbd></kbd><span>SKIP</span></button></div>
-    <div class="watch-bar" hidden><header><b>SPECTATING</b><strong></strong><em></em></header><div class="watch-who"><span></span><span></span></div><div class="watch-hp"><i><u></u></i><b></b></div><div class="watch-kit"><strong></strong><b></b><span></span></div>
-    <nav class="watch-hint"><button type="button" data-watch="-1" aria-label="Previous player"><kbd></kbd></button><span>Switch</span><button type="button" data-watch="1" aria-label="Next player"><kbd></kbd></button><span><kbd></kbd> View</span></nav></div></div>
+    <div class="watch-bar" role="group" aria-label="Spectator director" hidden>
+      <header><b>SPECTATING</b><em></em><button type="button" class="watch-mode" title="Switch camera" aria-keyshortcuts="V"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-4v12l-7-4z"/></svg><span></span></button></header>
+      <div class="watch-who"><strong aria-live="polite"></strong><b></b><span></span></div>
+      <div class="watch-hp"><i><u></u></i><b></b></div>
+      <div class="watch-kit"><strong></strong><b></b><span></span><em></em><i hidden><svg aria-hidden="true" viewBox="0 0 16 20" fill="currentColor"><path d="M7 0c1 6-5 7-3 11L1 9c-3 8 4 11 7 11 8 0 10-9 5-14 0 3-1 4-2 4 2-5-1-8-4-10Z"/></svg><u></u></i></div>
+      <nav class="watch-hint" aria-label="Spectator controls">
+        <button type="button" data-watch="-1" aria-label="Previous player" aria-keyshortcuts="ArrowLeft [" title="Previous player · RMB / ["><kbd></kbd>‹ Prev</button>
+        <button type="button" class="watch-cam" aria-label="Switch camera" aria-keyshortcuts="V"><kbd></kbd><span>Switch </span>Cam</button>
+        <button type="button" data-watch="1" aria-label="Next player" aria-keyshortcuts="ArrowRight ]" title="Next player · LMB / ]"><kbd></kbd>Next ›</button>
+      </nav>
+    </div></div>
     <div class="corner"><button type="button" data-tool="chat" aria-label="Chat">${icon("chat")}</button><button type="button" data-tool="pause" aria-label="Pause">${icon("pause")}</button></div><div class="results"><section><header>${logo("")}<div><h2></h2><p></p><small class="earned"></small></div></header><div class="tally" hidden><div><small>K / D</small><b></b><i></i></div><div><small>Headshots</small><b></b></div><div><small>Best streak</small><b></b></div><div><small>Medals</small><b></b></div><ul></ul></div><div class="row head"><span>Operator</span><span>K</span><span>D</span><span>A</span><span>Score</span><span>Ping</span></div><footer><button type="button" data-end="leave">${key("back")}<span></span></button><div class="pad-legend" aria-hidden="true"><span>${key("dpad")} Move</span><span>${key("select")} Select</span><span>${key("back")} Back</span></div>${nextCard}${nextBar()}<button type="button" data-end="again" class="go">${key("select")}<span>Play Next Match</span></button></footer></section></div>`;
   const get=s=>el.querySelector(s), calm=()=>view?.still||matchMedia("(prefers-reduced-motion: reduce)").matches;
   function pool(parent,cls,count,html="") {
@@ -661,7 +766,7 @@ export function createHud(root,{label,touch,on={}}) {
   // crosshair before it meets any of it. Measured when a ping goes up and when something opened, closed, moved or
   // changed its size. The observers below tell, so a steady fight never asks the page for its layout.
   // A radio line lasts a few seconds: a marker under it becomes a chip, but it takes no space from the chips.
-  const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.staging,.coach,.supply-toast,.bz-buy";
+  const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.staging,.coach,.supply-toast,.bz-buy,.fallen,.redeploy";
   const solids=new Float32Array(64*4), clearance=new Float32Array(BEARINGS);
   let solid=0, panelled=0, nearest=NEAREST[0], stale=true, settling=0, watched=false;
   // A line of text may breathe by GIVE pixels within the margin kept around every panel. Badges spring open, so
@@ -992,7 +1097,7 @@ export function createHud(root,{label,touch,on={}}) {
     for (const n of arcs) n._from=null;
     for (const m of STATES) mark(hit,m,false);
     hit._held=0;
-    text(banner.querySelector("span"),""); mark(el,"driving",false);
+    text(banner.querySelector("span"),""); mark(el,"driving",false); mark(el,"watching",false);
     forgetLine(); forgetNext(); type(false);
     pinLayer.replaceChildren(); pins.length=gas=radarTime=0; unwatch(); watch.forget(); visible(gasEdge,false); visible(storm,false);
   }
@@ -1001,9 +1106,14 @@ export function createHud(root,{label,touch,on={}}) {
   function clearBanners() { wipe(); collected.clear(); holdBanners(false); banners.clear(); }
   const death=get(".death"),board=get(".results"),table=get(".results section"),heading=get(".results h2"),summary=get(".results p"),keys=el.querySelectorAll("kbd[data-key]");
   const [,who,operator,details,respawn,skipButton]=death.children,[art,gunName,badgeZone,range,finishLabel]=details.children;
-  const watchBar=get(".watch-bar"), [watchHead,watchWho,watchHp,watchKit,watchHint]=watchBar.children, [,watchName,watchMode]=watchHead.children;
-  const [watchOperator,watchRecord]=watchWho.children, [watchTrack,watchHealth]=watchHp.children, [watchGun,watchAmmo,watchRide]=watchKit.children;
-  const [watchPrev,,watchNext,watchView]=watchHint.children;
+  const watchBar=get(".watch-bar"), [watchHead,watchWho,watchHp,watchKit,watchHint]=watchBar.children, [,watchIndex,watchMode]=watchHead.children;
+  const [watchName,watchTeam,watchOperator]=watchWho.children, [watchTrack,watchHealth]=watchHp.children;
+  const [watchGun,watchAmmo,watchRide,watchRecord,watchStreak]=watchKit.children, [watchPrev,watchView,watchNext]=watchHint.children;
+  let director=null;
+  function setDirector(next) {
+    director=next;
+    if (!next) { visible(watchBar,false); mark(el,"watching",false); }
+  }
   const tally=get(".tally"), [kdCell,headCell,bestCell,medalCell,medalList]=tally.children;
   let skipped=false, deadFor=0, armed=false;
   const menuOpen=()=>!!el.querySelector(".match-tools section:not([hidden])");
@@ -1013,11 +1123,18 @@ export function createHud(root,{label,touch,on={}}) {
     if (view?.battle) visible(death,false);
   }
   skipButton.onclick=skip;
-  // Spectating is bound to the bracket keys; the bar's arrows press them.
-  const step=dir=>window.dispatchEvent(new KeyboardEvent("keydown",{code:dir<0?"BracketLeft":"BracketRight"}));
-  watchHint.onclick=e=>{ const b=e.target.closest("[data-watch]"); if(b) step(+b.dataset.watch); };
+  // Standalone HUDs can still send the shortcuts. Live controls use the camera
+  // directly, even if the chat input had focus at the time of the click.
+  const step=dir=>director?director.select(dir):window.dispatchEvent(new KeyboardEvent("keydown",{code:dir<0?"BracketLeft":dir?"BracketRight":"KeyV"}));
+  watchPrev.onclick=()=>step(-1); watchNext.onclick=()=>step(1);
+  watchMode.onclick=watchView.onclick=()=>step(0);
   function spectatorKeys(e) {
     if (el.hidden || winner!=null || !form.hidden || menuOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target?.matches?.("input,textarea,select")) return;
+    // Let a focused control handle keyboard activation before gameplay maps
+    // Enter to chat or Space to skip.
+    if ((e.code==="Space" || e.code==="Enter" || e.code==="NumpadEnter") && e.target?.closest?.(".watch-bar button:focus-visible")) {
+      e.stopImmediatePropagation(); return;
+    }
     if (e.code==="Space" && death._on && !skipped) { e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) skip(); }
     else if (watchBar._on && (e.code==="ArrowLeft" || e.code==="ArrowRight")) { e.preventDefault(); if(!e.repeat) step(e.code==="ArrowLeft"?-1:1); }
   }
@@ -1025,17 +1142,48 @@ export function createHud(root,{label,touch,on={}}) {
     const pad=kind==="gamepad", touching=kind==="touch", say=text=>({kind:"key",text});
     const skipKey=skipButton.firstElementChild;
     visible(skipKey,!touching); paintBadge(skipKey,pad?label("select"):say("Space"));
-    paintBadge(watchPrev.firstElementChild,pad?label("ads"):say(touching?"‹ Prev":"←"));
-    paintBadge(watchNext.firstElementChild,pad?label("fire"):say(touching?"Next ›":"→"));
-    visible(watchView,!touching); paintBadge(watchView.firstElementChild,pad?label("swap"):say("V"));
+    for (const b of watchHint.children) visible(b.firstElementChild,!touching);
+    paintBadge(watchPrev.firstElementChild,pad?label("bumper"):say("RMB"));
+    paintBadge(watchNext.firstElementChild,pad?label("grenade"):say("LMB"));
+    paintBadge(watchView.firstElementChild,pad?label("swap"):say("V"));
+  }
+  const modes={"1P":"1ST PERSON","3P":"3RD PERSON",Free:"FREE CAM"};
+  const sides=[teal,coral,"#89c6ff","#ffc666","#c5adff","#b7e575"];
+  function readout(key,node,value) {
+    if (watchBar[key]!==value) { watchBar[key]=value; node.textContent=value; }
   }
   function watching(w,showing) {
     visible(watchBar,w && !showing);
+    mark(el,"watching",watchBar._on);
     if (!watchBar._on) return;
-    text(watchName,w.name); text(watchMode,w.mode); text(watchOperator,w.operator); text(watchRecord,w.record);
-    bar(watchTrack.firstElementChild,w.hp/w.maxHp); text(watchHealth,w.hp+" HP");
-    tint(watchHp,w.hp<=w.maxHp*.3?coral:w.hp<=w.maxHp*.6?amber:teal);
-    text(watchGun,w.weapon); visible(watchAmmo,w.ammo); text(watchAmmo,w.ammo); visible(watchRide,w.ride); text(watchRide,w.ride);
+    const p=director?.target, team=p?.team??0;
+    readout("_name",watchName,w.name); text(watchOperator,w.operator);
+    readout("_mode",watchMode.lastElementChild,modes[w.mode]??w.mode);
+    if (p && (watchBar._index!==director.index || watchBar._count!==director.count)) {
+      watchBar._index=director.index; watchBar._count=director.count;
+      readout("_idx",watchIndex,director.index+" / "+director.count);
+    }
+    visible(watchIndex,p); visible(watchTeam,p);
+    text(watchTeam,!director?.teams?"SOLO":view.battle?"SQUAD "+team:team?"BRAVO":"ALPHA");
+    variable(watchBar,"--side",director?.teams?sides[team%sides.length]:teal);
+    if (watchBar._hp!==w.hp || watchBar._max!==w.maxHp) {
+      watchBar._hp=w.hp; watchBar._max=w.maxHp;
+      const ratio=w.hp/w.maxHp;
+      bar(watchTrack.firstElementChild,ratio); text(watchHealth,w.hp+" HP");
+      tint(watchHp,ratio<=.3?"#ff385c":ratio<=.6?amber:"#3de69e");
+    }
+    // The directory protocol sends a magazine, but no reserve. The older
+    // remote simulation only estimates bullets and must leave the badge off.
+    const driving=p?.ride && p.seat===0;
+    const ammo=driving || p?.knife?"":p?.remote && director.remoteAmmo?p.guns[p.gun].mag:w.ammo;
+    visible(watchGun,!driving); readout("_gun",watchGun,p?.knife?"Thermal Katana":w.weapon);
+    visible(watchAmmo,ammo!=="" && ammo!=null); text(watchAmmo,ammo);
+    visible(watchRide,w.ride); text(watchRide,driving?titleOf(p.ride):w.ride);
+    readout("_kd",watchRecord,w.record);
+    visible(watchStreak,p?.streak>=2);
+    if (watchStreak._on && watchStreak._value!==p.streak) {
+      watchStreak._value=p.streak; text(watchStreak.lastElementChild,p.streak+" STREAK");
+    }
   }
   const coach=get(".coach"), talk=get(".talk"), [log,voices,form,calls]=talk.children, field=form.lastElementChild, footer=get("footer");
   el.insertAdjacentHTML("beforeend",`<style>${selectorStyle}</style>`);
@@ -1622,7 +1770,7 @@ export function createHud(root,{label,touch,on={}}) {
     }
   }
   show(false);
-  return {el,update,event,device,resultsKey,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
+  return {el,update,event,device,resultsKey,show,said,type,round,clearBanners,setDirector,clear(){log.replaceChildren();},dispose(){
     banners.clear(); layer.remove(); observer.disconnect(); unwatch(); window.removeEventListener("keydown",keydown); window.removeEventListener("keydown",spectatorKeys,true); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
   }};
 }
