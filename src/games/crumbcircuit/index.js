@@ -311,6 +311,9 @@ export function createGame({
     lens?.open(view, race.cars[slot], mode === "ready", race.tick);
     if (!warmed && renderer?.compile) {
       renderer.compile(scene, view);
+      // Three links hidden effects now but waits for their first draw to
+      // query uniforms and attributes. Resolve those while the grid loads.
+      for (const program of renderer.info?.programs ?? []) program.getUniforms?.();
       warmed = true;
     }
   }
