@@ -8,7 +8,7 @@
 //   sound.setEnvironment("depot", false);                         // on map load; indoors follows the game's events
 //   sound.updateListener(camera.position, forward, up);           // or listener(x, y, z, yaw, pitch)
 //   sound.playFootstep({ pos, surface: "metal", stance: "sprint", occluded: true });
-import { ENVIRONMENTS, bed, impulse } from "./sfx-space.js";
+import { ENVIRONMENTS, bed, impulse, reflections } from "./sfx-space.js";
 import { EXPLOSIVE } from "./weapons.js";
 export { ENVIRONMENTS, bed, impulse };
 
@@ -60,13 +60,17 @@ const BUILT = {
   gl40_index: [[0, .02, .3, -7600], [.004, .06, .22, 640, 300], [.05, .025, .26, -5200], [.054, .09, .2, 265, 130]],
   gl40_open: DRUM.open, gl40_round: DRUM.round, gl40_close: DRUM.close,
   hit_taken: [[0, .11, .52, 134, 52], [0, .05, .34, -1900], [.003, .025, .2, -6400]],
-  armor_crack: [[0, .016, .5, -11000], [.003, .06, .28, -4200], [.004, .1, .12, 1860, 1240]],
+  armor_crack: [[0, .016, .5, -11000], [.003, .06, .28, -4200], [.004, .1, .12, 1860, 1240], [0, .075, .24, 196, 78], [.034, .05, .18, -9500]],
   // The thump of a kill: sub, a low-mid punch you feel, then two faint pips off the radio.
   kill_snap: [[0, .17, .46, 94, 33], [0, .11, .28, 196, 74], [0, .011, .2, -9000], [.085, .018, .05, -3600], [.095, .045, .06, 1860], [.15, .06, .05, 2350]],
   // A helmet struck: steady partials with no noise under them after the tick, so it rings like one note.
-  helmet_ping: [[0, .007, .18, -11000], [.001, .24, .27, 3520], [.001, .17, .14, 5587], [.002, .09, .08, 7902]],
+  helmet_ping: [[0, .007, .18, -11000], [0, .0035, .22, -11800], [0, .034, .16, 250, 105], [.001, .24, .27, 3520], [.001, .17, .14, 5587], [.002, .09, .08, 7902]],
   // Armour giving way: a ceramic crack, glass partials and two late splinters over a short knock.
-  armor_shatter: [[0, .018, .34, -11000], [.003, .08, .24, -7600], [.002, .15, .11, 4186], [.008, .2, .08, 6272], [.028, .13, .07, 8372], [.052, .04, .13, -10500], [.09, .035, .09, -11000], [0, .07, .18, 236, 108]],
+  armor_shatter: [[0, .018, .34, -11000], [.003, .08, .24, -7600], [.002, .15, .11, 4186], [.008, .2, .08, 6272], [.028, .13, .07, 8372], [.052, .04, .13, -10500], [.09, .035, .09, -11000], [0, .07, .18, 236, 108], [0, .005, .2, -11800], [0, .028, .14, 1450, 620]],
+  // The air splitting ahead of a heavy round, the slap of a blast close by, and what reaches you of one far off.
+  shot_crack: [[0, .008, .55, -11500], [.001, .03, .3, -7000], [.012, .055, .14, -2400]],
+  blast_crack: [[0, .012, .6, -11000], [.002, .055, .36, -5200], [.004, .1, .18, 880, 360]],
+  blast_rumble: [[0, .9, .55, -340], [.09, 1.25, .42, -210], [0, .75, .3, 58, 27], [.31, 1, .22, -540]],
   // The thermal blade: steel singing out of its collar over a hiss of heat, and its ring off stone or metal.
   blade_draw: [[0, .09, .16, -10500], [.02, .42, .1, 2350, 3150], [.03, .36, .07, 4700, 5200], [.01, .3, .09, -3800]],
   blade_clash: [[0, .025, .34, -11000], [0, .34, .15, 3120], [.004, .22, .09, 4890], [0, .09, .2, 870, 640], [.015, .2, .09, -5200]],
@@ -92,6 +96,10 @@ const ACTION = { gl40: ["gl40_index", .2, 1], longbow: ["bolt_cycle", .46, 1], p
 const ZONE = { head: "hit_head", upper: "hit_upper", lower: "hit_lower", blast: "hit_explosive" }, FEEL = { hit_lower: .8, hit_upper: 1, hit_head: 1.1, hit_explosive: 1.05 };
 // Semitones a kill climbs for a double, a triple, and four or more inside CHAIN seconds of each other.
 const CLIMB = [0, 2, 4, 7], CHAIN = 4.5;
+// Rifles heavy enough to thump the chest and crack the air: how much of each.
+const HEAVY = { longbow: 1, precision: 1, kestrel77: 1, bolt762: .9, osprey: .85, scout: .8, heron: .8, magnum: .75, talon: .75, sunbird: .45 };
+// Moving parts and blades never repeat a pitch: each take leans 3 to 5% the other way from the last.
+const MICRO = new Set(["knife_slash", "blade_clash", "blade_draw", "mag_in", "mag_out", "bolt_rack", "bolt_cycle", "shotgun_pump", "shotgun_shell"]);
 // A suppressor on a big gun still moves a lot of gas.
 const LIGHT = new Set(["m9", "service", "koi9", "wasp", "vectors", "nightjar", "smg9", "m32"]);
 const GROUND = { asphalt: "asphalt", concrete: "asphalt", plaster: "asphalt", glass: "asphalt", metal: "metal", wood: "wood", dirt: "dirt", sand: "dirt", grass: "dirt", gravel: "dirt", fabric: "dirt" };
@@ -168,6 +176,8 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   let hrtfCount = 0;
   const hrtfPool = [];
   let space = null, air = null;   // reverb input; the running ambient bed
+  let guns = null, slaps, swing = 1;   // the gunfire bus, which ducks under a hit that matters; early reflections; which side a blade swings
+  const leans = new Map();
 
   function connect() {
     if (ctx || disposed) return ctx;
@@ -180,6 +190,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         const c = ctx.createDynamicsCompressor(); c.threshold.value = -10; c.knee.value = 8; c.ratio.value = 10; c.attack.value = .002; c.release.value = .14;
         out.connect(c); c.connect(destination ?? ctx.destination);
       } else out.connect(destination ?? ctx.destination);
+      guns = ctx.createGain(); guns.gain.value = 1; guns.connect(out);
       aim(); environment();
     } catch { ctx = null; }
     return ctx;
@@ -283,13 +294,19 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       if (!makeRoom(rank)) return false;
       const cut = CUTS[name], whole = cut && buffers.get(cut[0]);
       const src = ctx.createBufferSource(), amp = ctx.createGain(), nodes = [src, amp]; src.buffer = whole || pick(name, p.take);
-      src.playbackRate.value = clamp(pitch * (1 + (random() * 2 - 1) * spread), .25, 4); src.connect(amp);
+      let lean;
+      if (MICRO.has(name)) { const side = -(leans.get(name) ?? -1); leans.set(name, side); lean = side * (.03 + random() * .02); }
+      else lean = (random() * 2 - 1) * spread;
+      src.playbackRate.value = clamp(pitch * (1 + lean), .25, 4); src.connect(amp);
       let tail = amp, hz = Math.min(bright, cutoff(d, wall));
       // The outer ear shades what is behind you. HRTF alone leaves front and back easy to confuse.
       if (spatial && real > 1) hz *= 1 - .4 * clamp(-((x - ear.x) * look.x + (py - ear.y) * look.y + (z - ear.z) * look.z) / real, 0, 1);
       if (d > 4 || hz < 15000) { const low = ctx.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = Math.min(hz, (ctx.sampleRate || 48000) * .48); low.Q.value = .4; tail.connect(low); tail = low; nodes.push(low); }
       const wet = dry.has(name) || !space ? 0 : (p.wet ?? 1) * WET[kindOf(name)] * Math.sqrt(attenuation(d, range)) * (own || d < REF ? .8 : 1);
       if (wet > .01) { const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(space); nodes.push(send); }   // before the panner: a room answers from everywhere
+      // Fired in cover, a gun slaps back off the walls around you before the room itself answers.
+      const gun = kindOf(name) === "gunfire", cover = gun && !name.endsWith("_tail") && (own || d < 18) ? place.indoors : 0;
+      if (cover > .15 && (slaps ??= reflections(ctx, out))) { const send = ctx.createGain(); send.gain.value = .42 * cover * (own ? 1 : .6 * inverse(real)); tail.connect(send); send.connect(slaps.input); nodes.push(send); }
       let hrtf;
       if (spatial) {
         const important = step || name.endsWith("_fire") || name.startsWith("bullet_") || name === "frag_explode" || keep >= 2;
@@ -303,7 +320,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
         amp.gain.value = gain;
         if (pan && ctx.createStereoPanner) { const side = ctx.createStereoPanner(); side.pan.value = pan; tail.connect(side); tail = side; nodes.push(side); }
       }
-      tail.connect(out);
+      tail.connect(gun ? guns : out);
       voice = { src, nodes, rank, hrtf };
       live.add(voice);
       if (hrtf) hrtfCount++;
@@ -314,6 +331,34 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     } catch { if (voice) release(voice); return false; }
   }
 
+  /** Bass concussion under a close blast or a heavy rifle: a falling sine. Silent on a device without oscillators. */
+  function punch(strength, { from = 90, to = 34, length = .25, delay = 0 } = {}) {
+    if (disposed || !(strength > .02) || level.master * level.sfx <= 0 || !connect() || !ctx.createOscillator || !makeRoom(strength)) return false;
+    let voice;
+    try {
+      const src = ctx.createOscillator(), amp = ctx.createGain(), when = ctx.currentTime + Math.max(0, delay);
+      voice = { src, nodes: [src, amp], rank: strength }; live.add(voice); src.onended = () => release(voice);
+      src.type = "sine"; src.frequency.value = from; amp.gain.value = 0;
+      src.frequency.setValueAtTime(from, when); src.frequency.exponentialRampToValueAtTime(to, when + length);
+      amp.gain.setValueAtTime(0, when); amp.gain.linearRampToValueAtTime(Math.min(.8, strength), when + .006); amp.gain.exponentialRampToValueAtTime(.001, when + length);
+      src.connect(amp); amp.connect(out); src.start(when); src.stop(when + length + .02);
+      return true;
+    } catch { if (voice) release(voice); return false; }
+  }
+  /** Gunfire steps back for a tenth of a second, so a headshot, a kill or breaking armour reads through it. */
+  function duck() {
+    const gain = guns?.gain;
+    if (!gain?.setTargetAtTime) return;
+    gain.setTargetAtTime(.6, ctx.currentTime, .004); gain.setTargetAtTime(1, ctx.currentTime + .09, .06);
+  }
+  /** What a blast adds with distance: close, a crack and a concussion you feel; far, a late rolling rumble. */
+  function blast(p, size) {
+    const d = p.distance ?? far(p), dulled = 1 - .5 * clamp(Number(p.occlusion) || 0, 0, 1);
+    if (d < 40) punch(.62 * size * (1 - d / 40) * dulled, { from: 84, to: 27, length: .34 + .18 * size });
+    if (d < 24) play("blast_crack", { ...p, own: false, volume: .8 * (1 - d / 32), range: 40, spread: .06, keep: 2.5 });
+    if (d > 40) play("blast_rumble", { ...p, own: false, distance: d * .45, volume: .42 * size * clamp((d - 40) / 45, 0, 1), delay: Math.min(.5, d / 343), range: 220, spread: .06, keep: 2, wet: 1.4 });
+  }
+
   /** A gunshot: a dry crack close up that gives way to a low rolling boom with range, then the action working. */
   function fire(weapon, p = {}) {
     const own = !!(p.self ?? p.own), id = Object.hasOwn(GUN_SFX, weapon) ? weapon : "bx14";
@@ -321,6 +366,12 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     const range = muffled ? 45 : 200, d = own ? 0 : p.distance ?? far(p), away = tail ? clamp((d - 18) / 45, 0, 1) : 0;
     const ok = play(name, { ...p, volume: (p.volume ?? 1) * (1 - .55 * away), pitch: tune, spread: .025, range, keep: 1.5 });
     if (away) play(tail, { ...p, distance: d * .45, volume: .3 * away, delay: Math.min(.4, d / 343), range, spread: .06, wet: 1.4 });
+    const heft = muffled || !ok || d >= 45 ? 0 : HEAVY[id] ?? 0;
+    if (heft) {
+      punch(.34 * heft * (1 - d / 45) * (p.volume ?? 1) * (1 - .5 * clamp(Number(p.occlusion) || 0, 0, 1)), { from: 112, to: 40, length: .1 + .1 * heft });
+      // Someone else's round cracks past before its report means much; your own is already a crack.
+      if (!own && d > 10) play("shot_crack", { ...p, volume: .6 * heft * clamp((d - 10) / 10, 0, 1), range: 60, spread: .07, keep: 2 });
+    }
     const act = ACTION[id];
     if (act && (own || d < 22)) play(act[0], { ...p, delay: act[1], pitch: act[2], volume: own ? .9 : .8, range: 26, spread: .02, keep: 2 });
     if (own && !p.brass && id !== "gl40") play("shell_casing", { self: true, delay: (act?.[1] ?? .12) + .26 + random() * .1, volume: .55, pitch: /shotgun/.test(name) ? .62 : 1, pan: .3, spread: .1 });
@@ -359,13 +410,14 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   function playHitConfirm(zone = "upper", { volume = 1 } = {}) {
     const name = Object.hasOwn(ZONE, zone ?? "") ? ZONE[zone] : ZONE.upper;
     // The dink rides on top of the head hit, recorded or not.
-    if (name === ZONE.head) play("helmet_ping", { self: true, volume: volume * .8, spread: .008, keep: 5 });
+    if (name === ZONE.head) { duck(); play("helmet_ping", { self: true, volume, spread: .008, keep: 5 }); }
     return play(name, { self: true, volume: volume * FEEL[name], spread: .015, keep: 5 });
   }
   /** Your shot killed. streak: 1, 2, 3, 4 or more; each step rings higher. Left out, quick kills are counted here. */
   function playKillConfirm({ headshot = false, streak, delay = .04 } = {}) {
     const now = ctx?.currentTime ?? 0; chain = streak ?? (now - lastKill < CHAIN ? chain + 1 : 1); lastKill = now;
     const step = CLIMB[clamp(Math.floor(chain) || 1, 1, CLIMB.length) - 1];
+    duck();
     play("kill_snap", { self: true, spread: 0, delay, volume: headshot ? .85 : .5, keep: 5 });   // kill_confirm brings a punch of its own
     return play(headshot ? "kill_headshot" : "kill_confirm", { self: true, pitch: 2 ** (step / 12), spread: 0, delay, keep: 6 });   // just behind the hit, so both read
   }
@@ -376,6 +428,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   }
   /** Your round on a hull, or with broke: true the hull giving way, which rings lower and louder. */
   function playArmor({ broke = false } = {}) {
+    duck(); if (broke) punch(.3, { from: 130, to: 52, length: .16 });
     return play("armor_shatter", { self: true, volume: broke ? 1 : .6, pitch: broke ? .8 : 1, spread: .05, keep: broke ? 6 : 4 });
   }
   /** You were hit: a dull thud from the shooter's side, with the crack of armour on top when it was heavy. */
@@ -384,7 +437,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
     // Heard close by, but on the right side: the gun itself already tells the distance.
     const at = d > .4 ? { x: ear.x + dx / d * 2.4, y: ear.y - .25, z: ear.z + dz / d * 2.4, occlusion: 0, spread: .06 } : { self: true };
     play("body_impact", { ...at, volume: .55 + .25 * hard, keep: 3 });
-    if (damage >= 34) play("armor_crack", { ...at, volume: .45 + .45 * hard, delay: .005, keep: 4 });
+    if (damage >= 34) { duck(); play("armor_crack", { ...at, volume: .55 + .45 * hard, delay: .005, keep: 4 }); }
     return play("hit_taken", { ...at, volume: .55 + .45 * hard, keep: 5 });
   }
   const stanceOf = loud => loud < .35 ? "crouch" : loud < .7 ? "walk" : loud < .9 ? "run" : "sprint";
@@ -415,17 +468,26 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
       case "kill": return own && !e.self ? playKillConfirm({ headshot: !!(e.head || e.zone === "head"), streak: e.multi }) : false;
       case "reload":
         if (e.weapon === "gl40") return play(e.phase === "start" ? "gl40_open" : e.phase === "shell" ? "gl40_round" : "gl40_close", { ...p, range: 34, keep: 3 });
-        return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3 });
+        // Your own hands work a little to the right of centre, clear of the reports.
+        return play(e.phase === "shell" ? "shotgun_shell" : e.phase === "start" ? (at.shell ? "bolt_rack" : "mag_out") : e.phase === "stop" ? (at.shell ? "shotgun_pump" : "bolt_rack") : "mag_in", { ...p, range: 30, keep: 3, pan: own ? .16 : 0 });
       case "dry": return play("dry_fire", { ...p, range: 20 });
       case "swap": play("gear_rustle", { ...p, range: 18 }); if (e.weapon === "knife") return play("blade_draw", { ...p, range: 24 }); return play("bolt_rack", { ...p, volume: .5, pitch: 1.15, range: 22 });
       case "slide": return playSlide({ ...p, surface });
       case "jump": return playJump(p);
       case "land": return playLand({ ...p, surface, velocity: e.force ?? 7 });
       case "mantle": play("jump_cloth", { ...p, range: 28 }); return play("land_thud", { ...p, volume: .5, delay: .12, range: 30 });
-      case "slash": case "melee": if (e.nx !== undefined) play("blade_clash", { ...p, range: 36 }); return play("knife_slash", { ...p, range: 30 });
+      case "slash": case "melee": {
+        // Your swings cross the stereo field, one way and then the other.
+        const pan = own ? (swing = -swing) * .14 : 0;
+        if (e.nx !== undefined) play("blade_clash", { ...p, range: 36, pan });
+        return play("knife_slash", { ...p, range: 30, pan });
+      }
       case "explode":
         if (e.kind === "vehicle" && e.owner === me) playArmor({ broke: true });
-        return e.kind === "flash" ? play("flash_pop", { ...p, own: false, range: 160 }) : e.kind === "smoke" ? play("smoke_hiss", { ...p, own: false, range: 60 }) : play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
+        if (e.kind === "flash") return play("flash_pop", { ...p, own: false, range: 160 });
+        if (e.kind === "smoke") return play("smoke_hiss", { ...p, own: false, range: 60 });
+        blast(p, e.kind === "vehicle" ? 1.25 : e.kind === "gl40" ? .8 : 1);
+        return play("frag_explode", { ...p, own: false, range: 220, keep: 3, wet: 1.6, pitch: e.kind === "gl40" ? 1.16 : 1 });
       case "unlock": case "medal": case "rankup": return own ? playAward(e.type) : false;
       case "flashed": return play("flash_ring", { own: true, spread: 0, volume: e.strength ?? 1 });
       default: return false;
@@ -501,7 +563,7 @@ export function createSfxBank({ base = SFX_BASE, manifest, context, destination,
   function dispose() {
     if (disposed) return; disposed = true;
     for (const [target, type, fn] of watch) target.removeEventListener?.(type, fn);
-    for (const v of [...live]) release(v); hrtfPool.length = 0; try { air?.src.stop(); air?.rain?.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
+    for (const v of [...live]) release(v); hrtfPool.length = 0; for (const n of [guns, ...slaps?.nodes ?? []]) try { n?.disconnect(); } catch { /* gone */ } guns = slaps = null; try { air?.src.stop(); air?.rain?.stop(); } catch { /* stopped */ } air = null; rooms.clear(); buffers.clear(); stand.clear();
     try { out?.disconnect(); if (owned) ctx?.close?.()?.catch?.(() => {}); } catch { /* closed */ }
   }
   return { preload, track, play, fire, step, playFootstep, playSlide, playJump, playLand, playImpact, playFlyby, playIncoming, playHitConfirm, playKillConfirm, playArmor, playAward, has, event, listener, updateListener, setEnvironment, setPaused, setAmbience, configure, resume, stats, dispose, get ready() { return buffers.size > 0; } };

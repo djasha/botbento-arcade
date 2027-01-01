@@ -41,6 +41,26 @@ export const ENVIRONMENTS = {
     outdoors: { wet: 2.4, time: 2.18, diffuse: .22, pre: 26, from: 5900, to: 680, taps: [[64, .74, 5800], [142, .52, 4300], [278, .38, 2800], [496, .24, 1500], [820, .12, 840]], modes: [[124, .05, .6]] },
     indoors: { wet: 3.9, time: 1.56, diffuse: .74, pre: 7, from: 8600, to: 1350, taps: [[14, .86, 8400], [31, .7, 6900], [59, .52, 5300], [108, .31, 3600]] } },
 };
+// The first slaps off walls close by, heard when you fire in cover: [s, level, brightness Hz, side].
+export const EARLY = [[.0117, .46, 2900, -.55], [.0233, .34, 1800, .55], [.0391, .2, 1050, -.2]];
+
+/**
+ * A short tapped delay into `out`, built once and fed by sends. It has no feedback, so a burst cannot build up in it.
+ * Returns null on a device without delay lines.
+ */
+export function reflections(ctx, out, taps = EARLY) {
+  if (!ctx.createDelay) return null;
+  const input = ctx.createGain(), nodes = [input];
+  for (const [at, level, hz, side] of taps) {
+    const delay = ctx.createDelay(.1), low = ctx.createBiquadFilter(), gain = ctx.createGain();
+    delay.delayTime.value = at; low.type = "lowpass"; low.frequency.value = hz; low.Q.value = .3; gain.gain.value = level;
+    input.connect(delay); delay.connect(low); low.connect(gain); nodes.push(delay, low, gain);
+    if (ctx.createStereoPanner) { const pan = ctx.createStereoPanner(); pan.pan.value = side; gain.connect(pan); pan.connect(out); nodes.push(pan); }
+    else gain.connect(out);
+  }
+  return { input, nodes };
+}
+
 const smooth = hz => rate => 1 - Math.exp(-TAU * hz / rate);
 
 /** A stereo impulse response at the context's own rate, as a ConvolverNode needs. */

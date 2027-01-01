@@ -165,11 +165,13 @@ const cargo={
   supplyClaimed:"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",
 };
 const awards=["unlock","medal","rankup"];
+// The stand-in blade and action cues lean 3 to 5% one way, then the other, so no two in a row match.
+const micro=new Set(["slash","melee","bolt","pump","cycle","magIn","magOut","reload"]);
 const empty = {};
 export function createSound({ settings = {}, music = true } = {}) {
   let bank, wet = false, mapId, ctx, master, effects, room, loop, bed, sprite, index, loading, disposed = false, lobby = false;
   let x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
-  const voices = [], buffers = new Map(), occlusion = soundOcclusion();
+  const voices = [], buffers = new Map(), occlusion = soundOcclusion(), leans = new Map();
   const ear = {}, forward = {}, up = {};
   let paused = false;
   const level = () => (settings.master ?? .8) * (settings.sfx ?? 1);
@@ -303,6 +305,7 @@ export function createSound({ settings = {}, music = true } = {}) {
       if (!buffers.has(kind)) buffers.set(kind, bake(ctx, cues[kind]));
       src.buffer = buffers.get(kind);
     }
+    if (micro.has(kind)) { const side = -(leans.get(kind) ?? -1); leans.set(kind, side); speed *= 1 + side * (.03 + Math.random() * .02); }
     src.playbackRate.value = speed;
     v.priority = spatial ? volume / (1+d*.1) : volume;
     // The auxiliary cue pool shares the same priority budget as the bank.

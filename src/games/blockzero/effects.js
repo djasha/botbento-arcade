@@ -63,44 +63,58 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
   const group = new THREE.Group(); group.name = "effects"; scene.add(group); const own = [];
   const keep = o => { own.push(o); return o; }, dynamic = (n, size) => { const a = new PoolAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
-  // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 2 ember,
-  // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud, 8 hot steel: a spark
-  // streak that bounces once off the floor height carried in its alpha. Clouds keep the last
-  // slots to themselves, so a firefight cannot cut a smoke screen short.
-  const M = high ? 1400 : 420, C = high ? 260 : 104, plume=24, N = M + C + 3*plume, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
+  // Particles: GPU-animated billboards, written once at birth. kind 0 spark streak, 1 soft puff, 1.25 flare
+  // smoke (a puff rewritten every frame, so its seed rides in the drag slot as -seed), 2 glow or ember,
+  // 3 ring facing the camera, 4 fireball, 5 ring along the ground, 6 star, 7 lasting cloud, 8 hot steel and
+  // 9 ricochet: spark streaks that cool as they fall and bounce once off the floor height carried in their
+  // alpha. Clouds keep the last slots to themselves, so a firefight cannot cut a smoke screen short.
+  // A still glow, ring or star near the ground takes its height above it as -drag and fades out before
+  // the floor would slice the card.
+  const M = high ? 1400 : 420, C = high ? 260 : 104, plume=24, billows=18, N = M + C + 3*plume, quad = new THREE.PlaneGeometry(1, 1), pg = keep(new THREE.InstancedBufferGeometry()); pg.index = quad.index; pg.setAttribute("position", quad.attributes.position); pg.setAttribute("uv", quad.attributes.uv);
   const from = dynamic(N, 4), vel = dynamic(N, 4), look = dynamic(N, 4), hue = dynamic(N, 4); for (const [k, a] of [["aFrom", from], ["aVel", vel], ["aLook", look], ["aHue", hue]]) pg.setAttribute(k, a); pg.instanceCount = N; from.array.fill(-99);
   const clock = { value: 0, dotsEnd: 0, shotsEnd: 0, trailsEnd: 0, marksEnd: 0 }, light = { value: 1 };
   const pm = keep(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { time: clock, light },
-    vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
-      void main(){float age=time-aFrom.w,life=aLook.x;vKind=aLook.z;if(age<0.||age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
+    vertexShader: /* glsl */`attribute vec4 aFrom,aVel,aLook,aHue;uniform float time;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind,vAbove;
+      void main(){vAbove=10.;float age=time-aFrom.w,life=aLook.x;vKind=aLook.z;if(age<0.||age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
         float k=age/life,drag=aVel.w,t=drag>0.?(1.-exp(-drag*age))/drag:age;float g=aLook.w;vec3 p=aFrom.xyz+aVel.xyz*t;p.y-=.5*g*age*age;
-        float up=1.;if(vKind>7.5&&p.y<aHue.a){p.y=aHue.a+(aHue.a-p.y)*.4;up=-.4;}
+        float up=1.;bool hotSteel=vKind>7.5&&vKind<9.5;if(hotSteel&&p.y<aHue.a){p.y=aHue.a+(aHue.a-p.y)*.4;up=-.4;}
         vec4 v=viewMatrix*vec4(p,1.);float s=aLook.y;vec2 q=position.xy;vUv=uv;
-        if(vKind<.5||vKind>7.5){vec3 way=aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.);way.y*=up;vec3 w=(viewMatrix*vec4(way,0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
+        float seed=vKind>1.1&&vKind<1.4?-aVel.w:aFrom.x;
+        if(vKind<.5||hotSteel){vec3 way=aVel.xyz*exp(-drag*age)-vec3(0.,g*age,0.);way.y*=up;vec3 w=(viewMatrix*vec4(way,0.)).xyz;float l=length(w.xy)+.001;vec2 d=w.xy/l;float len=clamp(l*.022,s*1.5,.5);v.xy+=d*q.y*len+vec2(-d.y,d.x)*q.x*s;}
         else if(vKind>4.5&&vKind<5.5){vUv=uv;p.xz+=position.xy*s*mix(.08,1.,1.-pow(1.-k,3.));v=viewMatrix*vec4(p,1.);}
-        else{float out3=1.-pow(1.-k,3.),grow=vKind<1.5?mix(.55,2.3,out3):vKind<2.5?1.-k*.6:vKind<3.5?mix(.1,1.,out3):vKind<4.5?mix(.35,1.5,out3):vKind<6.5?mix(.7,1.,out3):mix(.30,1.,1.-pow(1.-min(1.,k*4.5),2.6))+.16*k;float a=vKind>5.5&&vKind<6.5?fract(aFrom.x*7.3)*.5:aFrom.x*17.+age*(vKind>6.5?.07:.6);mat2 r=mat2(cos(a),-sin(a),sin(a),cos(a));v.xy+=r*q*s*grow;}
-        vHue=aHue;vLife=vec3(k,fract(aFrom.x*31.7),-v.z);gl_Position=projectionMatrix*v;}`,
-    fragmentShader: /* glsl */`uniform float light;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind;
+        else{float out3=1.-pow(1.-k,3.),grow=vKind<1.5?mix(.55,2.3,out3):vKind<2.5?1.-k*.6:vKind<3.5?mix(.1,1.,out3):vKind<4.5?mix(.35,1.5,out3):vKind<6.5?mix(.7,1.,out3):mix(.30,1.,1.-pow(1.-min(1.,k*4.5),2.6))+.16*k;float a=vKind>5.5&&vKind<6.5?fract(aFrom.x*7.3)*.5:seed*17.+age*(vKind>6.5?.07:.6);mat2 r=mat2(cos(a),-sin(a),sin(a),cos(a));vec2 o=r*q*s*grow;v.xy+=o;
+          if(aVel.w<0.&&!(vKind>1.1&&vKind<1.4))vAbove=dot(o,vec2(viewMatrix[1].x,viewMatrix[1].y))-aVel.w;
+          // Fire, glows and puffs slide along the view ray towards the eye: the same picture, but the ground and walls no longer slice the card.
+          if(vKind<4.5&&!(vKind>2.5&&vKind<3.5))v.xyz*=1.-min(s*grow*.4,1.1)/max(-v.z,2.4);}
+        vHue=aHue;vLife=vec3(k,fract(seed*31.7),-v.z);gl_Position=projectionMatrix*v;}`,
+    fragmentShader: /* glsl */`uniform float light;varying vec2 vUv;varying vec4 vHue;varying vec3 vLife;varying float vKind,vAbove;
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+1.,vec2(12.9,78.2))))*43758.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
       void main(){vec2 p=vUv*2.-1.;float r=length(p),k=vLife.x;
         if(vKind<.5){float a=(1.-smoothstep(.2,1.,abs(p.x)))*(1.-smoothstep(.3,1.,abs(p.y)));gl_FragColor=vec4(vHue.rgb*a*(1.-k*k),0.);}
-        // Struck metal leaves white and cools through orange as it falls.
-        else if(vKind>7.5){float a=(1.-smoothstep(.15,1.,abs(p.x)))*(1.-smoothstep(.45,1.,abs(p.y)));vec3 c=mix(vHue.rgb,vHue.rgb*vec3(.55,.22,.06),smoothstep(.1,.75,k));gl_FragColor=vec4(c*a*(1.-k*k*k),0.);}
-        else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.)*.6+n(p*4.+vLife.y*90.)*.4,a=(1.-smoothstep(.15,1.,r+d*.55))*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.72+.4*(vUv.y+d-.5))*a,a);}
-        else if(vKind<2.5){float a=1.-smoothstep(0.,1.,r);gl_FragColor=vec4(vHue.rgb*a*a*(1.-k),vHue.a*a*(1.-k));}
-        else if(vKind<3.5){float a=(1.-smoothstep(0.,.10,abs(r-.86)))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
-        // Fire cools from white through gold to dark smoke at its ragged edge.
+        // Struck metal leaves white and cools through orange as it falls. A ricochet also leads with a white-hot tip.
+        else if(vKind>7.5&&vKind<9.5){float a=(1.-smoothstep(.15,1.,abs(p.x)))*(1.-smoothstep(.45,1.,abs(p.y)));vec3 c=mix(vHue.rgb,vHue.rgb*vec3(.55,.22,.06),smoothstep(.1,.75,k));
+          if(vKind>8.5)c+=vec3(max(c.r,max(c.g,c.b)))*smoothstep(-.1,.7,p.y)*(1.-smoothstep(.1,.6,k))*.7;
+          gl_FragColor=vec4(c*a*(1.-k*k*k),0.);}
+        else if(vKind<1.5){float d=n(p*1.7+vLife.y*40.+k*.35)*.6+n(p*4.+vLife.y*90.-k*.6)*.4,a=(1.-smoothstep(.15,1.,r+d*.55))*vHue.a*(1.-k)*smoothstep(0.,.06,k)*smoothstep(.25,.9,vLife.z);float shade=vKind>1.1?.34+1.5*d*d+.28*vUv.y:.72+.4*(vUv.y+d-.5);gl_FragColor=vec4(vHue.rgb*light*shade*a,a);}
+        // A hot core: the heart of a glow burns towards white, its corona keeps the colour.
+        else if(vKind<2.5){float a=1.-smoothstep(0.,1.,r);vec3 c=mix(vHue.rgb,vec3(max(vHue.r,max(vHue.g,vHue.b))),a*a*a*a*a*.65);gl_FragColor=vec4(c*a*a*(1.-k),vHue.a*a*(1.-k));}
+        else if(vKind<3.5){float a=(1.-smoothstep(0.,.07,abs(r-.88)))*(1.-k);gl_FragColor=vec4(vHue.rgb*a,a*.1);}
+        // Fire cools from a blinding white heart through amber and deep red to rolling soot at its ragged edge.
         else if(vKind<4.5){float d=n(p*2.1+vLife.y*50.+k*.8)*.6+n(p*5.3+vLife.y*70.-k*1.6)*.4,body=1.-smoothstep(.35,1.,r+d*.62),heat=clamp(1.25-k*1.55-r*.45+(d-.5)*.9,0.,1.);
-          vec3 c=mix(vec3(.055,.045,.04)*light,vec3(2.6,.62,.09),smoothstep(.10,.42,heat));c=mix(c,vec3(8.5,4.2,1.1),smoothstep(.40,.78,heat));c=mix(c,vec3(16.,13.,8.5),smoothstep(.80,1.,heat));
+          vec3 c=mix(vec3(.055,.045,.04)*light,vec3(.55,.075,.018),smoothstep(.04,.16,heat));c=mix(c,vec3(3.,.72,.085),smoothstep(.16,.42,heat));c=mix(c,vec3(9.,4.,.8),smoothstep(.42,.74,heat));c=mix(c,vec3(18.,15.,10.5),smoothstep(.78,1.,heat));
+          c+=vec3(11.,9.5,7.)*max(0.,1.-r*1.8)*max(0.,1.-k*4.5);
           float a=body*(1.-smoothstep(.55,1.,k));gl_FragColor=vec4(c*vHue.rgb*a,a*vHue.a);}
         else if(vKind<5.5){float w=.05+.16*k,a=(1.-smoothstep(0.,w,abs(r-.84)))*(1.-k)*(1.-k*.4);gl_FragColor=vec4(vHue.rgb*a,a*vHue.a);}
         else if(vKind<6.5){float x=abs(p.x),y=abs(p.y),e=(1.-k),ray=pow(max(0.,1.-x*y*46.),4.)*max(0.,1.-max(x,y)),dg=pow(max(0.,1.-abs(x*x-y*y)*30.),4.)*max(0.,1.-r*1.7),a=(ray+dg*.7+pow(max(0.,1.-r),4.)*2.)*e*e;gl_FragColor=vec4(vHue.rgb*a,0.);}
         // Thick from the first second to the last two, then it thins out softly.
-        else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=(1.-smoothstep(.28,1.,r+d*.42))*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}}` }));
+        else{float d=n(p*1.5+vLife.y*40.+k*.5)*.6+n(p*3.9+vLife.y*90.-k*.7)*.4,a=(1.-smoothstep(.28,1.,r+d*.42))*vHue.a*smoothstep(0.,.03,k)*(1.-smoothstep(.70,1.,k))*smoothstep(.15,.7,vLife.z);gl_FragColor=vec4(vHue.rgb*light*(.66+.52*(vUv.y+d-.5))*a,a);}
+        gl_FragColor*=smoothstep(0.,.9,vAbove);}` }));
   const dots = new THREE.Mesh(pg, pm); dots.frustumCulled = false; dots.renderOrder = 6; group.add(dots);
   // Each pool is drawn only until its last member has faded.
   const grains = [from, vel, look, hue], sparks = ring(grains, M), clouds = ring(grains, C, M);
-  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = (kind === 7 ? clouds : sparks).next(); clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life); from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); }
+  function spawn(kind, x, y, z, vx, vy, vz, life, size, r, g, b, a = 1, fall = 0, drag = 0) { const i = (kind === 7 ? clouds : sparks).next(); clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life); from.setXYZW(i, x, y, z, clock.value); vel.setXYZW(i, vx, vy, vz, drag); look.setXYZW(i, life, size, kind, fall); hue.setXYZW(i, r, g, b, a); return i; }
+  /** Holds a particle back: the shader skips it until its birth time. */
+  function hold(i, delay) { from.array[i * 4 + 3] += delay; clock.dotsEnd = Math.max(clock.dotsEnd, from.array[i * 4 + 3] + look.array[i * 4]); }
 
   // Tracers: camera-facing ribbons travelling along the shot.
   const T = high ? 128 : 64, tg = keep(new THREE.InstancedBufferGeometry()); tg.index = quad.index; tg.setAttribute("position", quad.attributes.position); const tA = dynamic(T, 4), tB = dynamic(T, 4), tC = dynamic(T, 4); tg.setAttribute("aA", tA); tg.setAttribute("aB", tB); tg.setAttribute("aC", tC); tg.instanceCount = T; tA.array.fill(-99); const shots = ring([tA, tB, tC], T);
@@ -213,8 +227,12 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
           float blot=1.-smoothstep(.29,.7,r+s*.28+fleck*.08);
           c=vec4(.32,.023,.016,max(blot,.69*step(.88,fleck)*(1.-smoothstep(.6,1.,r))));}
         else if(i.x>1.5){float a=1.-smoothstep(.1,1.,r+s*.35);c=vec4(vec3(.03),a*.9);}
-        else{float metal=step(.5,i.x),hole=1.-smoothstep(.17,.27,r+s*.05),lip=1.-smoothstep(.26,.40+s*.12,r),chip=1.-smoothstep(.34,.72+s*.26,r);
-          float edge=mix(.44+.20*u.y,.74+.30*u.y,metal);c=vec4(mix(vec3(mix(.30,edge,lip)),vec3(.02),hole),max(hole,chip*mix(.62,.5,metal)+lip*.3));}
+        else{float metal=step(.5,i.x),stone=step(.1,i.x)*(1.-metal),hole=1.-smoothstep(.17,.27,r+s*.05),lip=1.-smoothstep(.26,.40+s*.12,r),chip=1.-smoothstep(.34,.72+s*.26,r);
+          float edge=mix(.44+(.20+.18*stone)*u.y,.74+.30*u.y,metal);c=vec4(mix(vec3(mix(.30-.1*stone,edge,lip)),vec3(.02),hole),max(hole,chip*mix(.62+.24*stone,.5,metal)+lip*.3));
+          // Stone breaks out in a ragged crater with hairline cracks; punched metal cools from orange.
+          float ray=t*.875+s*.5+(h(floor(r*7.))-.5)*.26,crack=stone*step(.5,h(floor(ray)+5.))*(1.-smoothstep(.006,max(.008,.04*(1.1-r)),abs(fract(ray)-.5)*r))*smoothstep(.2,.3,r)*(1.-smoothstep(.5,1.,r+h(floor(ray))*.35));
+          c=mix(c,vec4(vec3(.07),.92),crack);
+          c.rgb=mix(c.rgb,vec3(1.,.6,.22),metal*lip*(1.-hole)*(1.-smoothstep(0.,.9,time-i.z)));}
         c.a*=fade;if(c.a<.01)discard;gl_FragColor=vec4(mix(vec3(.5),c.rgb,min(1.,c.a)),1.);}` }));
   const holes = new THREE.Mesh(dg, dm); holes.frustumCulled = false; holes.renderOrder = 2; group.add(holes);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), n3 = V(), p3 = V(), s3 = V(), Z = new THREE.Vector3(0, 0, 1);
@@ -279,6 +297,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
         if(t>0.){
           float f=max(0.,1.-v.z);
           c=(vec3(.04,.65,1.)*(.18+3.*pow(f,4.))+vec3(7.,3.,.4)*pow(f,18.))*(1.-t);
+          c+=vec3(11.,14.,16.)*(.12+f*f)*max(0.,1.-t*3.5)*max(0.,1.-t*3.5);
         }else{
           float d=abs(fract(r*.41-t*1.5)-.5);
           c=v.z>0.?vec3(10.,2.4,.62):vec3(3.,.32,.06)*(.05+exp(-r*2.)+1.-smoothstep(.004,.035,d)+step(5.5,r));
@@ -325,11 +344,27 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
 
   const tint = [0,0,0];
   function impact(r, big = 1) {
-    const { x, y, z, nx, ny, nz, mat } = r, lit = sunDir && collision.raycast(x + nx * .1, y + ny * .1, z + nz * .1, sunDir.x, sunDir.y, sunDir.z, 30) ? .38 : 1, base = HUE[mat] ?? HUE[0], c = tint, metal = mat === MAT.metal, hard = metal || mat === MAT.concrete;
+    const { x, y, z, nx, ny, nz, mat } = r, lit = sunDir && collision.raycast(x + nx * .1, y + ny * .1, z + nz * .1, sunDir.x, sunDir.y, sunDir.z, 30) ? .38 : 1, base = HUE[mat] ?? HUE[0], c = tint, metal = mat === MAT.metal, stone = mat === MAT.concrete || mat === MAT.plaster;
     for (let i = 0; i < 3; i++) c[i] = base[i] * lit;
-    decal(metal ? 1 : 0, x, y, z, nx, ny, nz, metal ? .055 : .085 * big, (c[0] + c[1] + c[2]) / 3 * .8);
-    for (let i = 0; i < (metal ? 9 : hard ? 4 : 1); i++) spawn(0, x, y, z, nx * rand(1, 5) + rand(-2.4, 2.4), ny * rand(1, 5) + rand(-.6, 3), nz * rand(1, 5) + rand(-2.4, 2.4), rand(.12, .38), .010, 7, 3.6, 1.1, 0, 9, 1.4);
-    for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, c[0], c[1], c[2], .5, 0, 3);
+    decal(metal ? 1 : stone ? .25 : 0, x, y, z, nx, ny, nz, metal ? .055 : (stone ? .15 : .085) * big, (c[0] + c[1] + c[2]) / 3 * .8);
+    if (metal) {
+      // A ricochet: white-gold streaks that arc, fall and cool to orange off a blinding contact point.
+      for (let i = 0, n = high ? 14 : 7; i < n; i++) { const v = rand(1.8, 6.5), long = i < 3; spawn(9, x + nx * .02, y + ny * .02, z + nz * .02, nx * v + rand(-2.8, 2.8), ny * v + rand(-.4, 3.2), nz * v + rand(-2.8, 2.8), long ? rand(.42, .68) : rand(.16, .42), long ? .014 : .008, 17, 12, 4.8, -1e4, 12, 1.3); }
+      spawn(2, x + nx * .05, y + ny * .05, z + nz * .05, 0, 0, 0, .07, .24 * big, 18, 13, 6, 0); spawn(6, x + nx * .05, y + ny * .05, z + nz * .05, 0, 0, 0, .08, .42 * big, 9, 6, 2.6, 0);
+    } else for (let i = 0; i < (stone ? 3 : 1); i++) spawn(9, x, y, z, nx * rand(1, 5) + rand(-2.4, 2.4), ny * rand(1, 5) + rand(-.6, 3), nz * rand(1, 5) + rand(-2.4, 2.4), rand(.10, .26), .007, 8, 4.4, 1.4, -1e4, 11, 1.4);
+    for (let i = 0; i < 2; i++) spawn(1, x + nx * .04, y + ny * .04, z + nz * .04, nx * rand(.4, 1.6) + rand(-.3, .3), ny * rand(.4, 1.6) + rand(0, .6), nz * rand(.4, 1.6) + rand(-.3, .3), rand(.35, .8), rand(.13, .26) * big, c[0], c[1], c[2], metal ? .3 : .5, 0, 3);
+    if (stone) {
+      // A hard, dense jet straight off the face, a ragged skirt that runs along it, then grit that drops.
+      for (let i = 1; i <= (high ? 3 : 2); i++) spawn(1, x + nx * .05, y + ny * .05, z + nz * .05, nx * i * 1.5, ny * i * 1.5 + .15, nz * i * 1.5, rand(.22, .4), (.26 - i * .045) * big, c[0] * 1.3, c[1] * 1.3, c[2] * 1.3, .8, 0, 7);
+      // Two directions that lie in the face.
+      const level = Math.abs(ny) < .9, len = level ? Math.sqrt(nx * nx + nz * nz) : 1, ux = level ? nz / len : 1, uz = level ? -nx / len : 0, vx = ny * uz, vy = nz * ux - nx * uz, vz = -ny * ux;
+      for (let i = 0, n = high ? 7 : 3, turn = rand(0, 6.28); i < n; i++) {
+        const a = turn + i * 6.283 / n + rand(-.35, .35), v = rand(.8, 2.6), p = Math.cos(a) * v, q = Math.sin(a) * v;
+        spawn(1, x + nx * .06, y + ny * .06, z + nz * .06, ux * p + vx * q + nx * .5, vy * q + ny * .5, uz * p + vz * q + nz * .5, rand(.34, .7), rand(.1, .17) * big, c[0] * 1.2, c[1] * 1.2, c[2] * 1.2, .58, .8, 8);
+        if (high || i < 2) spawn(0, x + nx * .03, y + ny * .03, z + nz * .03, (ux * p + vx * q) * 1.5 + nx * 2, vy * q * 1.5 + ny * 2 + 1, (uz * p + vz * q) * 1.5 + nz * 2, rand(.12, .26), .006, c[0] * 1.6, c[1] * 1.5, c[2] * 1.3, 0, 12, 2);
+      }
+      for (let i = 0; i < (high ? 6 : 2); i++) spawn(2, x + nx * .03, y + ny * .03, z + nz * .03, nx * rand(1, 4) + rand(-1.4, 1.4), ny * rand(1, 4) + rand(0, 2.4), nz * rand(1, 4) + rand(-1.4, 1.4), rand(.4, .8), rand(.022, .042), c[0] * .3, c[1] * .3, c[2] * .3, 1, 12, .4);
+    }
     if (!metal) for (let i = 0; i < 3; i++) spawn(2, x, y, z, nx * rand(1, 3) + rand(-1, 1), ny * rand(1, 3) + rand(0, 2), nz * rand(1, 3) + rand(-1, 1), rand(.3, .6), rand(.012, .03), c[0] * .5, c[1] * .5, c[2] * .5, 1, 9);
     // Only a blade reports a wall strike as a slash.
     if (r.type === "slash") thermal(x, y, z, nx, ny, nz);
@@ -350,14 +385,34 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       lB.setXYZW(beam,x,y+14,z,1);
       lC.setXYZW(beam,.014*pulse,1.74*pulse,.99*pulse,.115);
       beam++;
-      for (let j=0;j<plume;j++,slot++) {
-        const spark=j===0, k=spark?0:(t*.28+j/(plume-1))%1;
+      // Smoke first, so the burning tip and its spatter draw over it. These write the pool's arrays
+      // directly: a call this large leaves setXYZW out of line, and every fraction it passed would box.
+      const F=from.array, W=vel.array, O=look.array, H=hue.array;
+      for (let j=0;j<billows;j++,slot++) {
+        const k=(t*.28+j/billows)%1, rise=Math.sqrt(k), o=slot*4;
         const a=4.8*k+j*2.4+t, drift=k*(.75+.46*Math.sin(k*8+t));
-        from.setXYZW(slot,x+Math.cos(a)*drift,y+1.24+12.8*k,z+Math.sin(a)*drift,t-(spark?0:.1+.88*k));
-        vel.setXYZW(slot,0,0,0,0);
-        look.setXYZW(slot,1,spark?2.3*pulse:1.16+k*1.65,spark?6:1,0);
-        if (spark) hue.setXYZW(slot,.2,4,2.8,0);
-        else hue.setXYZW(slot,.035,1.15,.53+k*.8,.85);
+        F[o]=x+Math.cos(a)*drift; F[o+1]=y+1.3+12.8*k; F[o+2]=z+Math.sin(a)*drift; F[o+3]=t-(.1+.88*k);
+        W[o]=0; W[o+1]=0; W[o+2]=0; W[o+3]=-(.05+j*.618%1);
+        O[o]=1; O[o+1]=(j&1?.86:1.14)+k*2.1; O[o+2]=1.25; O[o+3]=0;
+        // Lit from below by the flare: incandescent teal at the root, cooling to dim smoke aloft.
+        H[o]=.16-.11*rise; H[o+1]=3.1-2.35*rise; H[o+2]=2.1-1.25*rise; H[o+3]=.92;
+      }
+      // The tip: a soft star, then the white-hot core over it.
+      const flicker=1+.16*Math.sin(t*31+i)+.1*Math.sin(t*47);
+      for (let j=0;j<2;j++,slot++) {
+        const o=slot*4, core=j===1;
+        F[o]=x; F[o+1]=y+(core?1.28:1.26); F[o+2]=z; F[o+3]=t;
+        W[o]=0; W[o+1]=0; W[o+2]=0; W[o+3]=0;
+        O[o]=1; O[o+1]=core?.6*flicker:2.5*pulse; O[o+2]=core?2:6; O[o+3]=0;
+        H[o]=core?6*flicker:.5; H[o+1]=core?24*flicker:5.5; H[o+2]=core?19*flicker:3.8; H[o+3]=0;
+      }
+      // Molten magnesium spits off the tip. Each slot draws a new direction every cycle.
+      for (let j=billows+2;j<plume;j++,slot++) {
+        const turn=t*1.5+j*.29, age=(turn%1)*.66, a=j*1.7+Math.floor(turn)*2.4, o=slot*4;
+        F[o]=x; F[o+1]=y+1.3; F[o+2]=z; F[o+3]=t-age;
+        W[o]=Math.cos(a)*2.9; W[o+1]=3+j%2; W[o+2]=Math.sin(a)*2.9; W[o+3]=.4;
+        O[o]=.66; O[o+1]=.048; O[o+2]=9; O[o+3]=11;
+        H[o]=9; H[o+1]=18; H[o+2]=13; H[o+3]=y+.04;
       }
     }
     pg.instanceCount=slot; lg.instanceCount=beam;
@@ -395,6 +450,22 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
     look.setXYZW(i, .05, .34 * power, 2, 0);
     hue.setXYZW(i, cool ? 2 : 9, cool ? 8 : 5, cool ? 12 : 1.8, 0);
   }
+  // The first round out of a flash leaves a wisp along its own line: x, y, z, then 1 own, 0 other, -1 spent.
+  const breath = new Float64Array([0, 0, 0, -1]);
+  function wispAt(bx, by, bz) {
+    const ax = breath[0], ay = breath[1], az = breath[2], own = breath[3] === 1;
+    breath[3] = -1;
+    const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (!(l > .5)) return;
+    for (let j = 0; j < 2; j++) {
+      const i = sparks.next(), at = i * 4, k = (i & 63) * 4, life = .24 + .18 * spray[k] + .14 * j, speed = (j ? 1.5 : 4.2) / l;
+      clock.dotsEnd = Math.max(clock.dotsEnd, clock.value + life);
+      from.array[at] = ax + dx / l * .06; from.array[at+1] = ay + dy / l * .06; from.array[at+2] = az + dz / l * .06; from.array[at+3] = clock.value;
+      vel.array[at] = dx * speed; vel.array[at+1] = dy * speed + .12 * j; vel.array[at+2] = dz * speed; vel.array[at+3] = 5;
+      look.array[at] = life; look.array[at+1] = j ? .075 : .05; look.array[at+2] = 1; look.array[at+3] = -.35;
+      hue.setXYZW(i, .72, .70, .68, own ? .15 : .28);
+    }
+  }
   function arcAt(x, y, z) {
     for (let j = 0; j < 5; j++) {
       const i = sparks.next(), k = (i & 63) * 4;
@@ -424,6 +495,7 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       tC.setXYZW(i,p[0],p[1],p[2],p[3]);
       const dx=bx-ax, dy=by-ay, dz=bz-az;
       clock.shotsEnd=Math.max(clock.shotsEnd,clock.value+p[0]+Math.sqrt(dx*dx+dy*dy+dz*dz)/speed);
+      if (breath[3]>=0 && ax===breath[0] && ay===breath[1] && az===breath[2] && kind!=="quiet") wispAt(bx,by,bz);
     },
     impact,
     engine(x,y,z) {
@@ -500,24 +572,35 @@ export function createEffects({ scene, rig, collision, sunDir = null, high }) {
       if (cool) arcAt(x, y, z);
       if (!own) glintAt(x, y, z, power, cool);
       sprayAt(x, y, z, own);
+      breath[0] = x; breath[1] = y; breath[2] = z; breath[3] = own ? 1 : 0;
     },
     shell(x, y, z, vx, vy, vz, big, own) { toss(brass, B, x, y, z, vx, vy, vz, rand(0, 6), rand(0, 6), rand(-20, 20), rand(-20, 20), (big ? 1.7 : 1) * (own ? .62 : 1)); },
     head(e) { const l = Math.hypot(e.x - e.fx, e.z - e.fz) || 1; toss(heads, 6, e.x, e.y, e.z, (e.x - e.fx) / l * 3.6 + rand(-1, 1), rand(3.2, 5), (e.z - e.fz) / l * 3.6 + rand(-1, 1), 0, 0, rand(-9, 9), rand(-9, 9), 1); for (let i = 0; i < 22; i++) spawn(0, e.x, e.y - .1, e.z, rand(-3, 3), rand(1, 5), rand(-3, 3), rand(.2, .7), .013, 8, 5, 1.6, 0, 9, 1); glare(e.x, e.y, e.z, 4); },
     explode(x, y, z, size = 1, orbital = false) {
       glare(x, y + .6, z, 78 * size, 1, .62, .28); const f = collision.ground(x, y + .2, z, .05, .3, false), low = y - f < 1; if (low) decal(2, x, f, z, 0, 1, 0, 3.4 * size);
-      // White core and glint, then a shock front along the ground and through the air.
-      spawn(2, x, y + .4, z, 0, 0, 0, .11, 6.4 * size, 26, 20, 12, 0); spawn(6, x, y + .4, z, 0, 0, 0, .16, 7.5 * size, 12, 7.5, 3, 0);
-      spawn(3, x, y + .35, z, 0, 0, 0, .34, 10.5 * size, 2.1, 1.5, .85); if (low) spawn(5, x, f + .07, z, 0, 0, 0, .52, 7.2 * size, 1.9, 1.15, .50, .12);
+      // Soot first, so the fire burns in front of it.
+      for (let i = 0; i < (high ? 24 : 9); i++) spawn(1, x + rand(-.6, .6) * size, y + rand(.2, 1) * size, z + rand(-.6, .6) * size, rand(-2.6, 2.6) * size, rand(1.4, 4.8) * size, rand(-2.6, 2.6) * size, rand(1.6, 3.8), rand(1, 1.9) * size, .105, .092, .084, .80, -.75, 1.7);
       // The fireball swells, curls upward and burns out into soot.
       for (let i = 0; i < (high ? 18 : 8); i++) { const a = i * 2.39996, r = rand(.1, .75); spawn(4, x + Math.cos(a) * r * .5 * size, y + rand(.15, .8) * size, z + Math.sin(a) * r * .5 * size, Math.cos(a) * r * 5.4 * size, rand(1.1, 5) * size, Math.sin(a) * r * 5.4 * size, rand(.38, .82), rand(1.5, 2.5) * size, 1, 1, 1, .88, -1.4, 3.6); }
-      for (let i = 0; i < (high ? 24 : 9); i++) spawn(1, x + rand(-.6, .6) * size, y + rand(.2, 1) * size, z + rand(-.6, .6) * size, rand(-2.6, 2.6) * size, rand(1.4, 4.8) * size, rand(-2.6, 2.6) * size, rand(1.6, 3.8), rand(1, 1.9) * size, .105, .092, .084, .80, -.75, 1.7);
+      // Then the dark column rolls up out of the top of the fire as it cools.
+      for (let i = 0, n = high ? 14 : 5; i < n; i++) { const u = i / n; hold(spawn(1, x + rand(-.7, .7) * size, y + (1.5 + u * 1.5) * size, z + rand(-.7, .7) * size, rand(-.8, .8) * size, (2.6 + u * 4) * size, rand(-.8, .8) * size, rand(1.8, 3.4), rand(1.35, 2.1) * size, .045, .039, .036, .94, -.55, 1.15), .02 + u * .17); }
+      // The hot core goes over the fire: a blinding white flash inside an amber corona, then a glint.
+      // Each knows its height over the ground, if there is ground close under the blast.
+      const above = low ? f - y : -1e3;
+      spawn(2, x, y + .55, z, 0, 0, 0, .17, 4.6 * size, 64, 56, 42, 0, 0, Math.min(0, above - .55)); spawn(2, x, y + .7, z, 0, 0, 0, .32, 7.2 * size, 11, 5, 1.1, 0, 0, Math.min(0, above - .7)); spawn(6, x, y + .5, z, 0, 0, 0, .18, 7.5 * size, 14, 9, 3.6, 0, 0, Math.min(0, above - .5));
+      // A shock front along the ground and through the air.
+      spawn(3, x, y + .35, z, 0, 0, 0, .3, 10.5 * size, 1.5, 1.05, .6, 1, 0, Math.min(0, above - .35)); if (low) spawn(5, x, f + .07, z, 0, 0, 0, .52, 7.2 * size, 2.2, 1.3, .52, .12);
       if (low) for (let i = 0; i < (high ? 14 : 5); i++) { const a = i * 2.39996; spawn(1, x, f + .15, z, Math.cos(a) * rand(4, 8) * size, rand(.2, .9), Math.sin(a) * rand(4, 8) * size, rand(.7, 1.5), rand(.7, 1.3) * size, .46, .37, .28, .46, 0, 3); }
-      for (let i = 0; i < (high ? 62 : 20); i++) { const a = rand(0, 6.28), u = rand(.1, 1), v = rand(8, 24) * size; spawn(0, x, y + .2, z, Math.cos(a) * v * (1.1 - u), u * v * .7, Math.sin(a) * v * (1.1 - u), rand(.35, 1.25), rand(.014, .024), 11, 5.2, 1.3, 0, 12, 1.2); }
+      const floor = low ? f + .02 : -1e4;
+      for (let i = 0; i < (high ? 62 : 20); i++) { const a = rand(0, 6.28), u = rand(.1, 1), v = rand(8, 24) * size; spawn(9, x, y + .2, z, Math.cos(a) * v * (1.1 - u), u * v * .7, Math.sin(a) * v * (1.1 - u), rand(.35, 1.25), rand(.014, .024), 15, 8, 2.2, floor, 12, 1.2); }
       for (let i = 0; i < (high ? 18 : 6); i++) { const a = rand(0, 6.28), v = rand(3, 9) * size; spawn(2, x, y + .2, z, Math.cos(a) * v, rand(3, 9) * size, Math.sin(a) * v, rand(.7, 1.4), rand(.04, .10), .06, .05, .045, 1, 15, .5); }
+      // Embers ride the heat up and drift back down, still glowing.
+      for (let i = 0; i < (high ? 26 : 9); i++) { const a = rand(0, 6.28), v = rand(1.2, 6) * size; spawn(2, x, y + .5, z, Math.cos(a) * v, rand(2.5, 8) * size, Math.sin(a) * v, rand(.9, 2.1), rand(.06, .13), 13, rand(3.4, 5.6), .6, 0, 5.5, 1.3); }
       if (orbital) {
         const shell=shells[nextShell++%shells.length];
         shell.x=x; shell.y=y; shell.z=z; shell.age=0;
         spawn(5,x,y+.1,z,0,0,0,.76,20,1,5,8);
+        spawn(2,x,y+1.6,z,0,0,0,.18,11,34,52,66,0);
         for (let i=0;i<(high?76:32);i++) {
           const a=i*2.4,v=rand(2,14);
           spawn(0,x,y+.3,z,v*Math.cos(a),rand(12,38),v*Math.sin(a),rand(.5,1.2),.036,4,10,16,0,20,1.5);
