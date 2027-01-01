@@ -1,0 +1,349 @@
+import * as T from "three";
+import { WIDTH, PAW, KICKER, delta, pawAt } from "./circuit.js";
+import { workshop, inLane, INK, MILK, YELLOW, PI, turn } from "./craft.js";
+import { themes, raceMaterial, hazeTexture } from "./surfaces.js";
+import { fuse, place, tint } from "./toys-shape.js";
+
+// Follow the actual track frame, including the uphill and downhill stretches.
+function strip(track, section, segments) {
+  const pos = [],
+    uv = [],
+    index = [],
+    n = section.length;
+  for (let i = 0; i <= segments; i++) {
+    const d = (i * track.length) / segments;
+    for (let j = 0; j < n; j++) {
+      const [x, h] = section[j],
+        p = track.sample(d, x, h);
+      pos.push(p.x, p.y, p.z);
+      uv.push(j / (n - 1), i / segments);
+      if (i < segments && j < n - 1) {
+        const a = i * n + j;
+        index.push(a, a + 1, a + n, a + 1, a + n + 1, a + n);
+      }
+    }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  // Share the lighting normal across the UV seam at the finish line.
+  const normals = geo.attributes.normal;
+  for (let j = 0; j < n; j++) {
+    const a = new T.Vector3().fromBufferAttribute(normals, j);
+    a.add(new T.Vector3().fromBufferAttribute(normals, segments * n + j)).normalize();
+    for (const k of [j, segments * n + j]) normals.setXYZ(k, a.x, a.y, a.z);
+  }
+  return geo;
+}
+
+function trackBed(scene, track, high) {
+  const theme = themes[track.id],
+    n = Math.round(track.length * (high ? 1.9 : 1.35));
+  const top = new T.Mesh(
+    strip(
+      track,
+      [
+        [-WIDTH, 0],
+        [WIDTH, 0],
+      ],
+      n,
+    ),
+    raceMaterial(track.id, Math.round(track.length / 12), high),
+  );
+  top.name = "The race ribbon";
+  top.receiveShadow = true;
+  scene.add(top);
+  const cuts = [];
+  for (const s of [-1, 1]) {
+    const slice = (section, color) => {
+      const pts = section.map(([x, y]) => [s * x, y]);
+      const geometry = strip(track, s === 1 ? pts : pts.reverse(), n);
+      cuts.push(tint(geometry, color));
+    };
+    slice(
+      [
+        [5.34, -0.03],
+        [5.34, 0.27],
+        [5.39, 0.33],
+        [5.57, 0.33],
+        [5.62, 0.27],
+        [5.62, -0.13],
+      ],
+      theme.rail,
+    );
+    slice(
+      [
+        [5.335, 0.15],
+        [5.335, 0.215],
+      ],
+      theme.stripe,
+    );
+    slice(
+      [
+        [5.32, -0.06],
+        [5.63, -0.06],
+        [5.63, -0.41],
+        [5.51, -0.5],
+        [5.32, -0.5],
+      ],
+      theme.trim,
+    );
+    slice(
+      [
+        [5.39, -0.49],
+        [5.39, -7],
+      ],
+      theme.seam,
+    );
+  }
+  const edge = new T.Mesh(fuse(cuts), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.43 }));
+  edge.name = "Moulded barrier";
+  edge.receiveShadow = true;
+  scene.add(edge);
+}
+
+function arrow(k, x, y, z, w, substance, flip = false) {
+  for (const sign of [-1, 1])
+    k.box(
+      substance,
+      x + sign * w * 0.23,
+      y,
+      z,
+      w * 0.55,
+      0.034,
+      w * 0.14,
+      0,
+      (flip ? -1 : 1) * sign * -0.44,
+      "light",
+    );
+}
+
+function hurdles(kit, track, high) {
+  const id = track.id,
+    theme = themes[id];
+  for (const item of track.items) {
+    const { d, x, kind } = item;
+    if (kind === "sky" || kind === "button" || kind === "paw") continue;
+    const k = inLane(kit, track, d, x, 0.035);
+    if (kind === "pad" || kind === "ramp") {
+      const ramp = kind === "ramp";
+      const p = ramp
+        ? k.group(0, KICKER.height / 2, KICKER.run / 2, [Math.atan(KICKER.height / KICKER.run), 0, 0])
+        : k;
+      const len = ramp ? Math.hypot(KICKER.height, KICKER.run) : 3.72;
+      p.box(INK, 0, 0, 0, 2.88, 0.085, len, 0.038);
+      for (const s of [-1, 1]) {
+        p.box(theme.rail, 1.39 * s, 0.03, 0, 0.19, 0.15, len, 0.04);
+        p.box(theme.accent, 1.26 * s, 0.074, 0, 0.065, 0.028, len * 0.92, 0, 0, "light");
+        if (ramp) k.box(theme.trim, 1.315 * s, 0.19, 0.6, 0.23, 0.46, 1.35, 0.03);
+      }
+      for (const a of [-1, 0, 1]) arrow(p, 0, 0.069, a * 0.9, 1.98, ramp ? "#ffcd42" : "#6cfff7");
+    } else {
+      const color = id === "toast" ? "#a82b57" : id === "moon" ? "#de447b" : "#26778f";
+      const glaze = id === "sofa" ? "#3ee8df" : "#ff8b99";
+      k.oval(color, 0, 0.016, 0, 1.22, 0.048, 1.16, 0.5, "syrup");
+      for (let j = 0; j < 7; j++) {
+        const a = (turn * j) / 7;
+        k.oval(
+          color,
+          Math.cos(a),
+          0.024,
+          Math.sin(a),
+          0.31 + 0.13 * Math.cos(a * 4),
+          0.065,
+          0.45,
+          0,
+          "syrup",
+          10,
+        );
+      }
+      for (let j = 0; j < 4; j++) {
+        const a = j * 1.72,
+          r = id === "sofa" ? 0.36 : 0.105;
+        k.oval(glaze, Math.cos(a) * 1.32, r, Math.sin(a) * 1.3, r, r, r, 0, "satin", 12);
+      }
+      k.oval(glaze, -0.4, 0.073, 0.38, 0.35, 0.017, 0.09, -0.34, "satin");
+      k.oval(MILK, 0.23, 0.073, -0.67, 0.11, 0.016, 0.047, 0.16, "satin");
+    }
+  }
+  // Toy warning paddles along the outside of tight bends.
+  for (let d = 12; d < track.length - 8; d += 6.8) {
+    const b = track.bend(d);
+    const side = b < 0 ? 1 : -1;
+    const k = inLane(kit, track, d, side * 5.73, 0, -side * 0.61);
+    if (Math.abs(b) > 0.63) {
+      k.box(INK, 0, 0.63, 0, 0.135, 1.12, 0.14);
+      k.box(theme.trim, 0, 1.17, 0, 1.52, 0.83, 0.116, 0.052);
+      for (const i of [-1, 1])
+        for (const s of [-1, 1])
+          k.box(
+            MILK,
+            i * 0.313,
+            s * 0.144 + 1.17,
+            0.071,
+            0.457,
+            0.129,
+            0.03,
+            0,
+            [0, 0, s * side * 0.73],
+            "light",
+          );
+    } else if (high) {
+      k.box(theme.stripe, 0, 0.205, 0, 0.27, 0.39, 0.33, 0.06);
+      k.box(theme.accent, 0, 0.437, 0, 0.23, 0.095, 0.33, 0.04, 0, "light");
+    }
+  }
+}
+
+function startLine(kit, track, scene) {
+  const kit0 = inLane(kit, track, 0);
+  const t = themes[track.id];
+  const lenses = ["#55ffb3", "#ffda54", "#ff343d"].map(
+    (color) => new T.MeshBasicMaterial({ color, toneMapped: false }),
+  );
+  const bead = new T.SphereGeometry(0.21, 18, 12);
+  for (let i = 0; i < 20; i++)
+    for (let j = 0; j < 3; j++)
+      kit0.box((i + j) % 2 ? INK : MILK, (i - 9.5) * 0.53, 0.014, (j - 1) * 0.52, 0.533, 0.013, 0.526);
+  for (const s of [-1, 1]) {
+    const k = kit0.group(s * 5.83);
+    k.box(INK, 0, 0.255, 0, 1.13, 0.53, 1.24, 0.15);
+    k.cyl(t.trim, 0, 1.79, 0, 0.245, 3.55, 0.27, "satin");
+    k.cyl(t.stripe, 0, 2.5, 0, 0.273, 0.34, 0.273);
+    k.oval(YELLOW, 0, 3.67, 0, 0.34, 0.34, 0.34, 0, "satin");
+    // Semaphore board built from a little folded strip of card.
+    k.box(INK, -s * 0.43, 2.35, 0.06, 0.75, 2.02, 0.37, 0.14);
+    for (let i = 0; i < 3; i++) {
+      const bulb = new T.Mesh(bead, lenses[i]),
+        q = track.sample(0, s * 5.4);
+      bulb.name = "Start light";
+      bulb.scale.z = 0.45;
+      bulb.rotation.y = q.yaw;
+      bulb.position.set(q.x - 0.27 * q.dx, 1.79 + i * 0.56, q.z - 0.27 * q.dz);
+      scene.add(bulb);
+    }
+    for (let x = 0; x < 5; x++)
+      for (let y = 0; y < 3; y++)
+        k.box(
+          (x + y) % 2 ? MILK : INK,
+          s * (0.42 + 0.45 * x),
+          2.42 + 0.4 * y,
+          0.11 * Math.sin(x * 1.37),
+          0.46,
+          0.41,
+          0.035,
+          0,
+          0.24 * s * Math.sin(x * 1.37),
+        );
+  }
+  const tones = lenses.map((lens) => lens.color.clone());
+  return (tick) => {
+    const active = tick >= 0 ? 0 : tick >= -48 ? 1 : 2;
+    lenses.forEach((lens, i) => lens.color.copy(tones[i]).multiplyScalar(i === active ? 1 : 0.103));
+  };
+}
+
+function buttonGeometry() {
+  const items = [];
+  const add = (g, c, x = 0, y = 0, z = 0) => items.push(tint(place(g, [x, y, z]), c));
+  add(new T.CylinderGeometry(0.401, 0.401, 0.128, 22).rotateX(PI / 2), "#f29a19");
+  add(new T.TorusGeometry(0.355, 0.059, 6, 22), "#ffda4b", 0, 0, 0.054);
+  add(new T.TorusGeometry(0.36, 0.044, 5, 20), "#fff0a5", 0, 0, -0.056);
+  for (const x of [-0.082, 0.082])
+    for (const y of [-0.082, 0.082]) {
+      add(new T.CircleGeometry(0.058, 9), "#874017", x, y, 0.068);
+      add(new T.CircleGeometry(0.058, 9).rotateY(PI), "#874017", x, y, -0.068);
+    }
+  return fuse(items);
+}
+
+function buttons(scene, track) {
+  const points = track.items
+    .filter((o) => o.kind === "button" || o.kind === "sky")
+    .map((o) => ({
+      ...o,
+      p: track.sample(o.d, o.x, o.kind === "sky" ? 1.94 : 0.79),
+    }));
+  const coins = new T.InstancedMesh(
+    buttonGeometry(),
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.27,
+      metalness: 0.27,
+      emissive: "#f07808",
+      emissiveIntensity: 0.31,
+    }),
+    points.length,
+  );
+  const glow = new T.InstancedMesh(
+    new T.PlaneGeometry(1.62, 1.62),
+    new T.MeshBasicMaterial({
+      color: "#ffb12c",
+      transparent: true,
+      map: hazeTexture(),
+      blending: T.AdditiveBlending,
+      opacity: 0.39,
+      depthWrite: false,
+    }),
+    points.length,
+  );
+  coins.name = "Gold buttons";
+  glow.name = "Button halos";
+  for (const mesh of [coins, glow]) {
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    scene.add(mesh);
+  }
+  const o = new T.Object3D();
+  return (time, distance) => {
+    let shown = 0;
+    for (const [i, { p, d }] of points.entries()) {
+      // Cull behind this driver only. A second viewport can still see and
+      // collect the same button. Restore it automatically on the next lap.
+      const ahead = delta(d - distance, track.length);
+      if (ahead < 0.42 && ahead > -13) continue;
+      o.position.set(p.x, p.y + 0.104 * Math.sin(time * 3.1 + i * 0.7), p.z);
+      o.rotation.set(0, p.yaw + 0.77 * Math.sin(time * 3.4 + i * 0.28), 0.19 * Math.sin(time * 1.4));
+      o.updateMatrix();
+      coins.setMatrixAt(shown, o.matrix);
+      o.rotation.set(0, p.yaw, 0);
+      o.updateMatrix();
+      glow.setMatrixAt(shown++, o.matrix);
+    }
+    coins.count = glow.count = shown;
+    coins.instanceMatrix.needsUpdate = glow.instanceMatrix.needsUpdate = true;
+  };
+}
+
+export function buildRoad(scene, track, high) {
+  trackBed(scene, track, high);
+  const k = workshop(scene, high, "Course furniture");
+  const lights = startLine(k, track, scene);
+  hurdles(k, track, high);
+  k.finish();
+  const animate = buttons(scene, track);
+  const p = track.sample(PAW, 3.42, 0.041);
+  const warning = new T.Mesh(
+    new T.RingGeometry(0.62, 0.85, 30),
+    new T.MeshBasicMaterial({
+      color: "#ff5d45",
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  warning.rotation.x = -PI / 2;
+  warning.position.set(p.x, p.y, p.z);
+  scene.add(warning);
+  return (time, tick, distance) => {
+    lights(tick);
+    animate(time, distance);
+    const trigger = pawAt(tick);
+    warning.visible = tick >= 0 && (trigger.warning || trigger.hit);
+    warning.scale.setScalar(1.52 + Math.sin(time * 18) * 0.28);
+    warning.material.opacity = trigger.hit ? 0.9 : 0.55;
+  };
+}

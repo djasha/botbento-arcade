@@ -16,6 +16,7 @@ import { meta as apex } from "./games/apexgt/meta.js";
 import { meta as block } from "./games/blockzero/meta.js";
 
 import { meta as bentokitchen } from "./games/bentokitchen/meta.js";
+import { meta as crumbs } from "./games/crumbcircuit/meta.js";
 import { meta as turbokart } from "./games/turbokart/meta.js";
 import { meta as pawsfury } from "./games/pawsfury/meta.js";
 import { meta as mosslight } from "./games/mosslight/meta.js";
@@ -42,6 +43,7 @@ export const collection = [
   [mosslight, "mosslight", "Puzzle adventure", "Lantern gold", "Link two lanterns to wake a stone giant."],
   [starlight, "starlight", "Fashion & rhythm", "Runway pink", "Tailor two looks and strike a pose on the beat."],
   [wash, "nitrowash", "Desert racing", "Weathered turquoise", "Race six war-cars through a flooded red canyon."],
+  [crumbs, "crumbcircuit", "Toy car racing", "Candy red", "Dodge a kitten on three household tracks."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
   cover:"./covers/"+id+".webp", model:"./artifacts/"+id+".glb",

@@ -110,6 +110,7 @@ const own = {
     n("2026-12-24", "Hear where they are", "Recorded weapon sounds, footsteps for each surface and sound that follows walls."),
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
+  crumbcircuit: [n("2027-01-01", "The house cup", "Drive four die-cast cars around the kitchen, lounge and loft. Race a friend in split-screen or online, or draft together to share a boost.")],
   bentokitchen: [
     wave11, waveB,
     n("2026-12-25", "Back at the harbor", "Spot the torii and sailboat among the islets. Browse ten illustrated recipes and discover four special events on Story days."),
@@ -142,6 +143,7 @@ export const latest = () => Object.entries(own)
 
 // How long one Standard run takes, from full runs by the pace bot.
 export const runLength = {
+  crumbcircuit: ["3 laps", "House race"],
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
   mosslight: ["3 chapters", "Choose a starting point"], starlight: ["3–4 min", "Three rounds"],
   bentokitchen: ["90 sec", "Per Story day"], turbokart: ["3 laps", "Team Cup"], pawsfury: ["4 waves", "Plus a boss"],

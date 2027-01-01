@@ -6,6 +6,12 @@ const bistro = {
   plots: [0, 1, 2, 3, 1].map(crop => ({ crop, stage: 4 })),
 };
 export const scenes = {
+  crumbcircuit: [
+    ["toast", { cover: 0, "toast-dash": 192 }, { coopMode: "solo" }],
+    ["sofa", { "sofa-sprint": 287 }, { coopMode: "solo", character: "pop" }],
+    ["moon", { "moon-lap": 328 }, { coopMode: "solo", character: "bolt" }],
+    ["toast", { "toast-split": 218 }, { character: "zip", partner: "bolt" }],
+  ],
   bentokitchen: [
     ["story", { bistro: 795 }, { campaign: bistro }],
     ["harbor-stall", { cover: 0, "harbor-stall-play": 632 }],
@@ -38,6 +44,13 @@ export const scenes = {
 // prepare() deliberately tolerates missing files for offline players. Release
 // photography must check the decoded assets before constructing the scene.
 export async function checkArt(id, mod) {
+  // Crumb Circuit builds its cars, set and textures procedurally.
+  if (id === "crumbcircuit") {
+    const toy = mod.createAsset();
+    if (!toy.getObjectByProperty("isMesh", true)) throw Error("Missing die-cast car");
+    toy.traverse(o=>{ if(o.isMesh){ o.geometry.dispose(); o.material.dispose(); } });
+    return;
+  }
   const art = await mod.prepare();
   const ready = {
     bentokitchen: async () => (await import("../src/games/bentokitchen/assets.js")).art()?.chef,

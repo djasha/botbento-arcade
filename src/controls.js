@@ -23,7 +23,7 @@ const p2Keys = new Map([
 // 60 Hz. These games ease their steering over several ticks, so a half-tilted
 // stick is sent as a full turn on half of them. The log keeps exactly those
 // ticks, and a run made with a controller verifies like any other.
-const eased = new Set(["coastline","breakwater","ironroad","nitrowash","frostline","starvault","ionwake","apexgt","skyloom","wreckforge","turbokart"]);
+const eased = new Set(["coastline","breakwater","ironroad","nitrowash","frostline","starvault","ionwake","apexgt","skyloom","wreckforge","turbokart","crumbcircuit"]);
 const freeMove = new Set(["bentokitchen","mosslight","starlight","pawsfury"]);
 /** Milliseconds after a run before its buttons work the menu. */
 export const SETTLE = 500;

@@ -478,3 +478,78 @@ html[data-input-mode=gamepad] .launch :focus{outline-offset:-3px;box-shadow:inse
   .stage:has(.coop-rail) .slr .tip:last-child{bottom:74px}
   .stage:has(.coop-rail) .slr :is(.track,.judges){width:clamp(300px,100% - var(--left) - var(--right) - 460px,440px)}
 }
+
+/* Crumb Circuit's launch card sits over a sunlit table. Leave the start
+   straight clear between the setup on the left and the race buttons. */
+.stage[data-game=crumbcircuit][data-mode=ready] #overlay{
+  background:linear-gradient(0deg,#101126ed,transparent 42%),
+    radial-gradient(ellipse 66% 94% at 0% 86%,#14162afc 6%,#14162ac2 44%,transparent 80%),
+    radial-gradient(ellipse 46% 61% at 100% 93%,#101324cf 0%,transparent 90%)
+}
+.stage[data-game=crumbcircuit] .launch h1{
+  color:#fff9de;font-weight:850;letter-spacing:-.06em;line-height:1.04;
+  text-shadow:0 .044em 0 #e85134,0 .085em 0 #862f33,0 .14em .19em #18143290;
+  transform:skew(-8deg);transform-origin:bottom left;margin:3px 0 .23em;
+}
+.stage[data-game=crumbcircuit] .launch .eyeline{
+  color:#ffdf83;font-weight:800;text-transform:uppercase;letter-spacing:.13em;font-size:12px;gap:8px
+}
+.stage[data-game=crumbcircuit] .launch .eyeline i{
+  display:block;width:40px;height:12px;border-radius:1px;transform:skew(-12deg);
+  background:repeating-conic-gradient(#fff9dc 0 25%,#28273e 0 50%) 0 0/12px 12px!important
+}
+.stage[data-game=crumbcircuit] .launch p{max-width:45ch;color:#fffdf6;font-weight:540}
+.stage[data-game=crumbcircuit] .launch .duel-chip{
+  border-radius:14px;background:#1a2137cf;border-color:#fff6e643;color:#f5f6fa
+}
+.stage[data-game=crumbcircuit] .launch .duel-chip[aria-pressed=true]{
+  background:#fff8df;border-color:#fff8df;color:#151c33;box-shadow:inset 0 -3px 0 #ffc466
+}
+.stage[data-game=crumbcircuit] .launch .duel-chip:hover{border-color:#fff8df}
+.stage[data-game=crumbcircuit] .launch #start{
+  background:#ffdf69;color:#17233b;border-radius:18px;font-weight:800;
+  box-shadow:inset 0 -4px 0 #ff9446,0 5px 16px #21122b33
+}
+.stage[data-game=crumbcircuit] .race-links :is(#local-2p,#friends){
+  padding-inline:15px;border-radius:15px;border:1px solid #fffbd85c;background:#19243bed
+}
+.stage[data-game=crumbcircuit] .race-links #friends{color:#7bffed}
+.stage[data-game=crumbcircuit] .race-links:has(#friends):not(:has(#fresh)){
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:100%;max-width:330px;
+}
+.stage[data-game=crumbcircuit] .race-links:has(#friends):not(:has(#fresh)) button{grid-column:span 2}
+.stage[data-game=crumbcircuit] .race-links:has(#friends):not(:has(#fresh)) #local-2p{grid-area:1/1/2/4}
+.stage[data-game=crumbcircuit] .race-links:has(#friends):not(:has(#fresh)) #friends{grid-area:1/4/2/7}
+.stage[data-game=crumbcircuit] .race-links :is(#local-2p,#friends):hover{background:#324362}
+.stage[data-game=crumbcircuit] #pad .main-pedal{background:#ffd863}
+.stage[data-game=crumbcircuit] #score{color:#ffdc6b}
+.stage[data-game=crumbcircuit] #progress i{background:#5ffae1}
+@media(min-width:711px) and (min-height:521px){
+  .stage[data-game=crumbcircuit] .launch .duel-chip{min-width:72px}
+  .stage[data-game=crumbcircuit] .launch .race-links{max-width:325px;gap:6px}
+}
+@media(max-width:710px) and (orientation:portrait){
+  .stage[data-game=crumbcircuit][data-mode=ready] #overlay{
+    background:linear-gradient(0deg,#12172b 0%,#12172be0 47%,#12172ba8 59%,transparent 80%)
+  }
+  .stage[data-game=crumbcircuit] .launch h1{font-size:clamp(34px,10.6vw,57px)}
+  .stage[data-game=crumbcircuit] .launch .race-links{gap:4px}
+  .stage[data-game=crumbcircuit] .race-links :is(#local-2p,#friends){padding-inline:10px}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .stage[data-game=crumbcircuit] .launch .eyeline,.stage[data-game=crumbcircuit] .launch p{display:none}
+  .stage[data-game=crumbcircuit] .launch .duel-pick{gap:2px;margin-top:3px}
+  .stage[data-game=crumbcircuit] .launch .duel-chip{padding-inline:6px;font-size:12px}
+  .stage[data-game=crumbcircuit] .launch .duel-pick-row{gap:3px}
+  .stage[data-game=crumbcircuit] .launch h1{font-size:30px}
+}
+@media(max-width:360px){
+  /* The report action is also available on Pause. Keep all touch targets full size. */
+  .stage[data-game=crumbcircuit][data-mode=ready] #report-issue{display:none}
+}
+@media(max-height:635px) and (orientation:portrait){
+  .stage[data-game=crumbcircuit] .launch :is(.eyeline,p){display:none}
+  .stage[data-game=crumbcircuit][data-mode=ready] #overlay{
+    background:linear-gradient(0deg,#12172b 0%,#12172bd4 66%,#12172b30 100%)
+  }
+}

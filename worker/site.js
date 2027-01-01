@@ -1,6 +1,8 @@
 // Serve the same reviewed, portable Pages build under the Arcade hostname.
 // Only the public release file set is readable. Never relay browser headers,
 // account state, invitation links or query strings to the static host.
+import { isPairGame } from "../src/catalog.js";
+
 const upstream = "https://djasha.github.io/botbento-arcade/";
 export const siteOrigin = "https://arcade.botbento.com";
 const host = siteOrigin + "/";
@@ -53,7 +55,7 @@ const mime = (name, games) => {
   for (const id of games) {
     if (name === id + ".html" || name === "offline/" + id + ".html") return files.get("index.html");
     if (name === "artifacts/" + id + ".glb") return "model/gltf-binary";
-    if (coopModels[id] && name === "artifacts/" + id + ".zip") return "application/zip";
+    if (name === "artifacts/" + id + ".zip" && isPairGame(id)) return "application/zip";
     if (name === "covers/" + id + ".webp" || name === "covers/" + id + "-model.webp" || name === "covers/" + id + "-art.webp" ||
         name === "covers/card/" + id + ".webp" || name === "covers/compact/" + id + ".webp") return "image/webp";
   }

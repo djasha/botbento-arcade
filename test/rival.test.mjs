@@ -32,7 +32,7 @@ function challenger(id) {
   function submit(input) {
     if (!result) sim.update(1 / 60, record(log, input));
   }
-  if (["bentokitchen", "turbokart", "pawsfury", "mosslight", "starlight"].includes(id)) {
+  if (["bentokitchen", "crumbcircuit", "turbokart", "pawsfury", "mosslight", "starlight"].includes(id)) {
     const quick = driver(log, sim, { weights: { reaction: 4 }, traits: { riskTolerance: .8 } });
     while (!result && log.ticks < MAX_TICKS) submit(quick(log.ticks));
   } else if (id === "coastline") {

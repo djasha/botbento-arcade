@@ -1,9 +1,10 @@
 # BotBento Arcade
 
-Thirteen original browser games. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
+Original browser games built with BotBento. [Play the collection](https://arcade.botbento.com/) or [open BotBento projects](https://app.botbento.com/projects).
 
 | Game | Goal | Model | Editable project |
 | --- | --- | --- | --- |
+| [Crumb Circuit](https://arcade.botbento.com/crumbcircuit.html) | Race tiny cars through three rooms, solo or with a friend | Zip No. 7 | [Tracks, cars, kitten and handling](src/games/crumbcircuit/) |
 | [Wreckforge](https://arcade.botbento.com/wreckforge.html) | Bring down 28 landmarks across a dusk quarry | Wreckforge Siege Rig | [Structures, rig and quarry](src/games/wreckforge/) |
 | [Sunspire Courtyard](https://arcade.botbento.com/sunspire.html) | Recover the seal and negotiate a water delivery | Sunspire Astrolabe Lantern | [Story, cast and courtyard](src/games/sunspire/) |
 | [Block Zero](https://arcade.botbento.com/blockzero.html) | Fight for the block against bots or friends in a fast 3D shooter | Block Zero Operator | [Match, maps, weapons and operators](src/games/blockzero/) |

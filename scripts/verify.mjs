@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
+import { isPairGame } from "../src/catalog.js";
 import { coopModels, artGames, serveSite, siteOrigin } from "../worker/site.js";
 import { buildFiles, chunkSize, limit } from "./pack-fursan-webgl.mjs";
 import { esc } from "../src/releases.js";
@@ -276,7 +277,8 @@ async function verify() {
     const geometry = await inspectGlb(bytes, id);
     assert(bytes.equals((await exportAsset(id)).bytes), "GLB differs from the playable model: " + id);
     assets[id] = { bytes, geometry };
-    if (coopModels[id]) {
+    assert.equal(Boolean(game.bundle), isPairGame(id), "Wrong bundle availability: " + id);
+    if (game.bundle) {
       const zip = output(localPath(game.bundle.url, mount));
       assert.equal(digest(zip).sha256, game.bundle.sha256, "Stale portable ZIP: " + id);
       const entries = unzipSync(zip);

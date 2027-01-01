@@ -70,7 +70,7 @@ function buildHead() {
     for (let i = 0; i < 11; i++) for (const back of [0, 1, 2]) {
       const y = -0.02 - i * 0.066 - back * 0.022, z = 0.3 - back * 0.2 + 0.1 * strand(i * 3 + back), x = s * Math.sqrt(1 - y * y - z * z), p = headPoint(x, y, z);
       const fan = bell(i - 5.5, 5), shade = mix(coat(x, y, z), DUSK, back * 0.18);
-      parts.push(lock([p[0] * 0.95, p[1] * 0.97, p[2] * 0.97], [s * (1.05 - i * 0.035), -0.5 - i * 0.07, 0.05 - back * 0.14], [s * 0.5, 0.2, 1], (0.55 + 0.5 * fan) * (1 + 0.4 * strand(i + back * 7)), 0.16, shade, mix(shade, MIST, 0.35)));
+      parts.push(lock([p[0] * 0.95, p[1] * 0.97, p[2] * 0.97], [s * (1.05 - i * 0.035), -0.5 - i * 0.07, 0.05 - back * 0.14], [s * 0.5, 0.2, 1], (0.34 + 0.44 * fan) * (1 + 0.26 * strand(i + back * 7)), 0.127, shade, mix(shade, MIST, 0.35)));
     }
   }
   for (const [x, len, lean] of [[-0.34, 0.5, -0.7], [-0.16, 0.72, -0.25], [0.04, 0.9, 0.15], [0.2, 0.66, 0.5], [0.38, 0.46, 0.9]]) parts.push(lock([x, 2.93, 0.62], [lean, 1, 0.5], [0, 0.2, 1], len, 0.14, mix(FUR, DUSK, 0.6), FUR));
@@ -242,7 +242,7 @@ export function createCat() {
   mesh("cat-whiskers", buildWhiskers(), wire, head, false);
   const eyeball = buildEyeball(), upper = buildLid(true), lower = buildLid(false);
   const pupil = tint(grid([0.001, 0.18, 0.36, 0.54], ring(36), (a, t) => {
-    const x = Math.sin(a) * Math.cos(t) * 0.8, y = Math.sin(a) * Math.sin(t) * 1.08;
+    const x = Math.sin(a) * Math.cos(t) * 1.11, y = Math.sin(a) * Math.sin(t) * 1.32;
     return [x, y, Math.sqrt(1.022 ** 2 - x * x - y * y)];
   }, { out: () => [0, 0, 1], wrap: true }), "#07080d");
   for (const s of [-1, 1]) {

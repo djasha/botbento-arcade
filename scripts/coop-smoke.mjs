@@ -144,8 +144,16 @@ try {
     const guest = await open(game.id, "#race=" + path.split("/").at(-1));
     await guest.click("#start");
     await host.waitForSelector("#start-race:visible");
-    const duel = game.id === "pawsfury";
-    if (duel) {
+    const cars = game.id === "crumbcircuit";
+    const duel = game.id === "pawsfury" || cars;
+    if (cars) {
+      await host.click(".lobby-pick [data-choice=moon]");
+      await host.click(".lobby-pick [data-choice=versus]");
+      await guest.click(".lobby-pick [data-choice=jet]");
+      await host.waitForSelector(".race-seats span:nth-child(2):has-text('Jet')");
+      await guest.waitForSelector(".lobby-pick [data-choice=moon][aria-pressed=true]:disabled");
+      await guest.waitForSelector(".lobby-pick [data-choice=versus][aria-pressed=true]:disabled");
+    } else if (duel) {
       await host.click(".lobby-pick [data-choice=neon-dojo]");
       await host.click(".lobby-pick [data-choice=versus]");
       await guest.click(".lobby-pick [data-choice=kitsune]");
@@ -155,9 +163,10 @@ try {
     await host.click("#start-race");
     const { sockets } = rooms.get(path);
     assert.equal(sockets.length, 2);
-    await Promise.all([host, guest].map(async p => {
+    await Promise.all([host, guest].map(async (p, index) => {
       await p.waitForSelector(".stage[data-mode=play]");
-      await p.waitForSelector(duel ? "#rivals:has-text('Live 1v1')" : "#rivals:has-text('Co-Op with P')");
+      const seat = "P" + (index + 1) + " · " + (duel ? "1v1" : "Co-Op");
+      await p.waitForSelector('#rivals:has-text("' + seat + '")');
       await p.keyboard.down("f");
     }));
     // Require continuing input from both seats after the countdown.
@@ -166,8 +175,8 @@ try {
     for (const socket of sockets) {
       assert.ok(socket.state.pvp && socket.state.pvpTick >= 60, game.id + " stalled");
       if (duel) {
-        assert.equal(socket.state.stage, "neon-dojo");
-        assert.deepEqual(socket.state.picks, ["bao","kitsune"]);
+        assert.equal(socket.state.stage, cars ? "moon" : "neon-dojo");
+        assert.deepEqual(socket.state.picks, cars ? ["zip","jet"] : ["bao","kitsune"]);
       }
     }
     if (duel) await guest.waitForFunction(() => parseFloat(document.querySelector("#progress i").style.transform.slice(7)) > .001);

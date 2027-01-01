@@ -5,6 +5,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const views = {
+  crumbcircuit: [.91,.52,-1.23],
   coastline: [1.04, .46, -.77],
   apexgt: [.96, .40, -1.02],
   blockzero: [.72, .22, 1.05],

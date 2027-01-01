@@ -43,10 +43,11 @@ test("offline files export standalone HTML without bulk ZIP archives", async()=>
 
 test("an offline race carries its own world and no other", async()=>{
   // soloBundle asserts the bundled world list. The asset folder is only named by the world itself.
-  for(const id of ["wreckforge","frostline"]){
+  for(const id of ["wreckforge","frostline","mosslight","crumbcircuit"]){
     const {js,css}=await soloBundle(id,{});
     assert(css.length>1000);
     assert(js.length<2500000);
+    assert.equal(js.includes("Paw tap!"),id==="crumbcircuit",id+" should only include its own race physics");
     for(const other of ["ironveil","ironroad","wreckforge","apexgt","blockzero"])
       assert.equal(js.includes("./"+other+"/"),other===id,id+" and "+other);
   }

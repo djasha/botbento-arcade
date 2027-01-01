@@ -99,6 +99,8 @@ test("the site publishes typed downloads and versioned game bundles",async()=>{
   for(const path of ["/covers/card/unknown.webp","/covers/card/coastline.jpg","/assets/manrope-latin.woff2"])
     assert.equal((await get(path)).status,404,path);
   assert.equal((await get("/sources/arcade.zip")).status,404);
+  assert.equal((await get("/artifacts/crumbcircuit.zip")).headers.get("Content-Type"),"application/zip");
+  assert.equal((await get("/artifacts/coastline.zip")).status,404);
 });
 
 test("every texture, sky, prop, rig and motion clip a game ships is served with its type", async () => {

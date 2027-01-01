@@ -28,7 +28,7 @@ const only = id => ({
 export async function soloBundle(id, models) {
   const built = await build({
     configFile: false, envDir: false, publicDir: false, logLevel: "error", plugins: [only(id)],
-    define: { __SOLO_OPTICS__: JSON.stringify(models) },
+    define: { __SOLO_OPTICS__: JSON.stringify(models), __SOLO_GAME__: JSON.stringify(id) },
     build: {
       target: "es2022", write: false, minify: true, cssCodeSplit: false,
       lib: { entry: "src/solo.js", name: "ArcadeSolo", formats: ["iife"] },
@@ -85,9 +85,9 @@ export async function standalones(files, { inspect } = {}) {
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script data-race="${game.id}" data-finish="${finish}">${js}</script></body></html>`;
     if (inspect) inspect("offline/" + game.id + ".html", page);
-    // Block Zero is by far the largest page. Compress its inline script after plaintext inspection
-    // so the 2,500,000-byte guard measures the actual shipped offline HTML.
-    if (game.id === "blockzero") page = compactPage(page);
+    // Compress the large arena and the pocket racer after plaintext
+    // inspection. The budget below still checks each actual shipped file.
+    if (game.id === "blockzero" || game.id === "crumbcircuit") page = compactPage(page);
     products[game.id] = Buffer.from(page);
   }
   const lantern = documentFor(opening, await readFile(".studio-dist/lantern.js","utf8"));

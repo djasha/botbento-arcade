@@ -21,6 +21,7 @@ import { createRace as createApexRace } from "../src/games/apexgt/sim.js";
 import { createSimulation as createProvingRun } from "../src/games/blockzero/proving.js";
 
 import { createSimulation as kitchen } from "../src/games/bentokitchen/sim.js";
+import { createRace as crumbs } from "../src/games/crumbcircuit/sim.js";
 import { createRace as kart } from "../src/games/turbokart/sim.js";
 import { createSimulation as brawl } from "../src/games/pawsfury/sim.js";
 import { createSimulation as mosslight } from "../src/games/mosslight/sim.js";
@@ -35,6 +36,7 @@ function trial(id, difficulty) {
   const options = { difficulty, coopMode: "solo" };
   const game = {
     bentokitchen: () => kitchen({ ...config, options }),
+    crumbcircuit: () => crumbs({ ...config, options }),
     turbokart: () => kart({ ...config, options }),
     pawsfury: () => brawl({ ...config, options }),
     mosslight: () => mosslight({ ...config, options }),

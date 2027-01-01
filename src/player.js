@@ -43,7 +43,7 @@ export async function run(edition, entry = {mode:"menu"}){
   document.title=g.title+" · BotBento Arcade";
   document.body.className="game";
   app.innerHTML=`
-    <div class="stage" data-mode="loading">
+    <div class="stage" data-game="${g.id}" data-mode="loading">
       ${portable ? `<img class="poster" src="${g.cover}" alt="">` : poster(g)}
       <canvas id="world" aria-label="${g.title}, a 3D ${g.genre.toLowerCase()} game"></canvas>
       <div class="hudtop">

@@ -1,0 +1,27 @@
+# Crumb Circuit
+
+[Play online](https://arcade.botbento.com/crumbcircuit.html) · [Download for offline play](https://arcade.botbento.com/offline/crumbcircuit.html)
+
+Race three laps against five other pocket cars. Take the inside line, scoop up gold buttons and watch for the warning ring under Pepper's paw. Hold the throttle when the last light comes on for a quick start. Hold Drift through a bend until the sparks light up, then release for a short burst.
+
+- **Toast Terrace** winds around a stack of pancakes. Take the ramp to skip a spill.
+- **Sofa Speedway** runs along the upholstery of the living room.
+- **Moonbeam Loft** threads past books and glowing stars in a bedroom.
+
+## Bring a friend
+
+Choose **Split-screen** for two people on one device. On a shared keyboard, P1 drives with WASD, boosts with F and drifts with G. P2 drives with the arrow keys, boosts with N and drifts with M. Two standard gamepads also work. Use the left stick to steer, RT to accelerate, LT to brake and the bottom and right face buttons to boost and drift.
+
+Choose **Race online** and share the room code. The other player can enter it on the [game page](https://arcade.botbento.com/games/crumbcircuit). Each driver chooses a car. The host chooses the stage and mode, starts the race and can switch tracks for a rematch. A computer driver takes over if a player disconnects.
+
+In **Versus**, cross the finish line before your friend. In **Co-Op**, tuck in behind your teammate to give both cars a boost and earn a team bonus. Touch players accelerate automatically after the lights. On a solo keyboard use WASD or the arrows, Space to boost and Shift to drift.
+
+## Edit and test
+
+The simulation advances at 60 ticks per second. Course samples, pickup positions, paw timing, driver input, contact and scoring are independent of frame rate. The same simulation runs locally, in Arcade's two-player rooms and during replay verification.
+
+- Edit the course layouts in `circuit.js`, vehicle handling in `handling.js` and race rules in `sim.js`.
+- The cars, kitten, rooms and textures are generated in code. The `toys` modules build the moving models. `room.js`, `props.js`, `surfaces.js` and `road.js` build the world. `motor.js` synthesizes the engine and tire sounds.
+- `index.js` draws a chase view for each player, with readouts and a route map from `instruments.js`.
+
+From the repository root run `npm ci`, then `npm run dev` and open `/?game=crumbcircuit`. Run `node --test src/games/crumbcircuit/*.test.mjs` for the focused handling, geometry, racing and synchronization tests. `npm run build` generates the standalone HTML and checks its size, the source archives and model files.

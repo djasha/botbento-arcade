@@ -16,6 +16,7 @@ import { createRace as createApexRace } from "./games/apexgt/sim.js";
 import { createSimulation as createProvingRun } from "./games/blockzero/proving.js";
 
 import { createSimulation as kitchen } from "./games/bentokitchen/sim.js";
+import { createRace as crumbs } from "./games/crumbcircuit/sim.js";
 import { createRace as kart } from "./games/turbokart/sim.js";
 import { createSimulation as brawl } from "./games/pawsfury/sim.js";
 import { createSimulation as mosslight } from "./games/mosslight/sim.js";
@@ -25,8 +26,13 @@ import { createSimulation as createNitroWash } from "./games/nitrowash/sim.js";
 export function createSimulation({ game, seed, difficulty, picks }, finish) {
   const config = { seed, difficulty, finish, sound() {} };
   const options = { ...picks, difficulty, coopMode: "solo" };
-  switch (game) {
+  // The downloaded HTML only ever verifies its own replays. Resolve the
+  // switch at build time so other games' physics stay out of that file.
+  const only = typeof __SOLO_GAME__ === "string" ? __SOLO_GAME__ : game;
+  if (game !== only) return;
+  switch (only) {
     case "bentokitchen": return kitchen({ ...config, options });
+    case "crumbcircuit": return crumbs({ ...config, options });
     case "turbokart": return kart({ ...config, options });
     case "pawsfury": return brawl({ ...config, options });
     case "mosslight": return mosslight({ ...config, options });
