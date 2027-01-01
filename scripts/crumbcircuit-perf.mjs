@@ -17,6 +17,7 @@ try {
 
 const origin = "https://arcade.botbento.com";
 const throughFinish = process.argv.includes("--finish");
+const resume = process.argv.includes("--resume");
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || "chrome",
   args: ["--enable-gpu"],
@@ -52,10 +53,11 @@ try {
     const start = page.locator('.stage[data-mode="ready"] .launch #start');
     await start.waitFor();
     if (track !== "toast") await page.locator(`[data-field=stage] [data-choice="${track}"]`).click();
+    if (resume && track === "sofa") await page.locator('[data-field=character] [data-choice="pop"]').click();
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
     );
-    const links = await page.evaluate(() => window.links);
+    let links = await page.evaluate(() => window.links);
     await start.click();
     await page.locator('.stage[data-mode="play"]').waitFor();
     await page.keyboard.down("w");
@@ -103,6 +105,30 @@ try {
     assert.equal(result.error, 0);
     assert.equal(result.lost, false);
     assert.equal(result.links, links, "a program linked after the start");
+    if (resume) {
+      await page.keyboard.up("w");
+      await page.locator("#pause").click();
+      await page.locator('.stage[data-mode="paused"]').waitFor();
+      await page.reload();
+      await start.waitFor();
+      assert.match(await start.textContent(), /continue/i);
+      const selection = page.locator('[data-field=stage] [aria-pressed=true]');
+      assert.equal(await selection.getAttribute("data-choice"), track, "show the saved track before Continue");
+      if (track === "sofa")
+        assert.equal(await page.locator("[data-field=character] [aria-pressed=true]").getAttribute("data-choice"), "pop");
+      links = await page.evaluate(() => window.links);
+      await start.click();
+      await page.locator('.stage[data-mode="play"]').waitFor();
+      await page.keyboard.down("w");
+      await page.waitForFunction(
+        (progress) => Number(document.querySelector("#progress i").style.transform.slice(7, -1)) > progress,
+        result.progress,
+      );
+      const count = await page.evaluate(() => window.links);
+      console.log(track, "resume", { links, newLinks: count - links });
+      assert.equal(count, links, "Continue rebuilt the loaded course");
+      assert.deepEqual(errors, []);
+    }
     if (throughFinish) {
       const results = page.locator('.stage[data-mode="ended"] .result');
       await results.waitFor({ timeout: 220_000 });

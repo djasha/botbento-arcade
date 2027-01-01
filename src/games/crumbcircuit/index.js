@@ -329,6 +329,7 @@ export function createGame({
       },
     });
     draw.setSplit(split, race.focus);
+    if (lens) draw.minFrameTime = lens.minFrameTime;
     setDraw(draw);
   }
 

@@ -32,6 +32,8 @@ export async function run(edition, entry = {mode:"menu"}){
   const coop=coopConfig(g), phoneApp=isPhoneApp(), touch=touchDevice();
   const picks=coop && {character:coop.characters[0]?.id,partner:coop.characters[1]?.id,stage:coop.stages[0]?.id,subMode:coop.subMode};
   const portable=entry.mode==="portable";
+  // Single-game downloads can discard the course reuse path entirely.
+  const reuseCircuit=(typeof __SOLO_GAME__==="string"?__SOLO_GAME__:g.id)==="crumbcircuit";
   // The standalone build defines __SOLO_OPTICS__. Drop the lazy import there
   // as well as hiding the controls, since every reachable chunk gets inlined.
   const canReport=typeof __SOLO_OPTICS__==="undefined"&&!portable;
@@ -440,7 +442,9 @@ export async function run(edition, entry = {mode:"menu"}){
     else if(resume && coop?.twoOnly){
       const restored=coopOptions(coop,resume.log.picks);
       Object.assign(picks,{stage:restored.stageId,character:restored.character,partner:restored.partner,subMode:restored.subMode});
-      buildGame(restored);
+      // Playback resets the simulation. Keep the warm scene only if every
+      // normalized pick still matches and the player is coming from solo.
+      if(!reuseCircuit||customBuilt||Object.keys(restored).some(key=>restored[key]!==soloOptions?.[key]))buildGame(restored);
     }else if(customBuilt)buildGame();
     input.setSplit2p(config?.localMode==="local2p");
     move=liveMoves(g.id,input);
@@ -788,6 +792,10 @@ export async function run(edition, entry = {mode:"menu"}){
     if(disposed)return;
     live=factory.createLive?.({root,canvas,stage,account,storage,game:()=>game,rebuild:buildGame,reducedMotion:reduced,playing:on=>{clock?.active(on);chat?.playing?.(on)},fullscreen,
       audible,ranked(){game.reset();showIntro();schedule()}})??null;
+    if(reuseCircuit&&saved&&!party&&!location.hash&&!target){
+      const {stage,character,partner,subMode}=coopOptions(coop,saved.log.picks);
+      Object.assign(picks,{stage,character,partner,subMode});
+    }
     buildGame({lobby});
     $("#arena").onclick=openArena;
     if(party){

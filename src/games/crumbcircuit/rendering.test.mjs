@@ -1,11 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
+import { readFileSync } from "node:fs";
 import { workshop } from "./craft.js";
+import { miniatureLens } from "./lens.js";
 import { course } from "./circuit.js";
 import { buildRoad } from "./road.js";
 import { surfaceLight } from "./lightbox.js";
 import { wake } from "./wake.js";
+
+test("a fast multisampled race ignores a short dip but reacts to sustained overload", async () => {
+  // Load the stage's real scale controller without Vite's world loader.
+  const source = readFileSync(new URL("../../scene.js", import.meta.url), "utf8")
+    .replace(/^import .* from .*;$/gm, "")
+    .replace(/import\.meta\.glob\([^)]*\)/, "{}");
+  const { resolutionScale } = await import("data:text/javascript," + encodeURIComponent(source));
+  const renderer = { isWebGLRenderer: true, extensions: { has: () => true } };
+  const lens = miniatureLens(renderer, true);
+  const sample = resolutionScale(false);
+  const drive = (seconds) => sample(seconds, lens.minFrameTime);
+  // One double interval in every six, then a steady run at full refresh.
+  for (let i = 0; i < 180; i++) assert.equal(drive(i % 6 === 0 ? 1 / 60 : 1 / 120), undefined);
+  for (let i = 0; i < 600; i++) assert.equal(drive(1 / 120), undefined);
+  assert.ok(Array.from({ length: 60 }, () => drive(1 / 30)).some((scale) => scale < 1));
+  assert.ok(Array.from({ length: 3600 }, () => drive(1 / 120)).includes(1));
+  lens.dispose();
+  const low = miniatureLens(renderer, false);
+  assert.equal(low.minFrameTime, 0);
+  low.dispose();
+});
 
 test("the two cameras and the shadow map can each cull the same long shelf independently", () => {
   const scene = new T.Scene();

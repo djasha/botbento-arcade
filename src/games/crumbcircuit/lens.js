@@ -124,6 +124,10 @@ export function miniatureLens(renderer, high, night, reduced) {
   scene.add(filter);
   let parent;
   return {
+    // A small miss on a 120 Hz screen costs less than reallocating both
+    // multisampled buffers mid-corner. This is a resize threshold. The
+    // renderer still draws every frame and scales down under sustained load.
+    minFrameTime: high ? 1 / 90 : 0,
     open(view, c, ready, tick) {
       parent = renderer.getRenderTarget();
       renderer.getViewport(viewport);
