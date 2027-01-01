@@ -73,6 +73,45 @@ export const progress = (a, stats) => Math.min(1, (stats?.[a.stat] ?? 0) / a.goa
 export const earned = stats => ACHIEVEMENTS.filter(a => progress(a, stats) >= 1).map(a => a.id);
 export const unlocked = (camo, stats) => { const c = CAMOS.find(c => c.id === camo); if (!c) return false; const a = c.need && ACHIEVEMENTS.find(a => a.id === c.need); return !a || progress(a, stats) >= 1; };
 
+// Read older, partial saves without adding derived values to the profile.
+const counter = n => Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+const counters = profile => Object.fromEntries(STATS.map(k => [k, counter(profile?.stats?.[k])]));
+const rate = (value, total) => total ? Math.round(Math.min(1, value / total) * 1000) / 10 : 0;
+export function careerSummary(profile) {
+  const s = counters(profile);
+  return { ...s, kd: s.kills / Math.max(1, s.deaths), winRate: rate(s.wins, s.matches), headshotRate: rate(s.heads, s.kills) };
+}
+
+const classes = { ar: "Assault Rifles", smg: "SMGs", sg: "Shotguns", mk: "Marksman", side: "Sidearms", melee: "Melee / Katana" };
+const tiers = ["Recruit", "Bronze", "Silver", "Gold", "Obsidian"];
+/** Silver is the class finish. Bronze is halfway there, then each tier doubles the target. */
+export function weaponMastery(stats) {
+  return Object.entries(classes).map(([stat, name]) => {
+    const kills = counter(stats?.[stat]), goal = ACHIEVEMENTS.find(a => a.stat === stat).goal;
+    const targets = [0, Math.ceil(goal / 2), goal, goal * 2, goal * 4];
+    const tier = targets.findLastIndex(n => kills >= n);
+    const target = targets[tier + 1] ?? targets[tier];
+    return { stat, name, kills, tier: tiers[tier], nextTier: tiers[tier + 1] ?? null, target, progress: Math.min(1, kills / target) };
+  });
+}
+
+/** Synced awards can predate this device's class counters. Never offer those finishes again. */
+export function nextUnlocks(profile, limit = 3) {
+  const stats = counters(profile), owned = new Set(profile?.achievements);
+  const locked = [];
+  for (const a of ACHIEVEMENTS) {
+    const fraction = progress(a, stats);
+    if (owned.has(a.id) || fraction >= 1) continue;
+    const camo = CAMOS.find(c => c.need === a.id);
+    if (!camo) continue;
+    const current = stats[a.stat];
+    locked.push({ ...a, camoId: camo.id, camoName: camo.name, current, remaining: a.goal - current,
+      progress: fraction, percent: rate(current, a.goal), xp: ACHIEVEMENT_XP });
+  }
+  // Stable sort leaves equal distances in achievement order.
+  return locked.sort((a, b) => b.progress - a.progress || a.remaining - b.remaining).slice(0, Math.max(0, limit));
+}
+
 /** Counts one player's match from simulation events. Feed every event once. */
 export function createTally(id,career,notify) {
   const seen=new Set(career?.achievements);
