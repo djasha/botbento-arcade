@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2027-01-01",
+  "updatedAt": "2027-01-02",
   "arcadeRepository": "https://github.com/djasha/botbento-arcade",
   "external": [
     {
@@ -466,9 +466,24 @@
     },
     "blockzero": {
       "id": "blockzero",
-      "updatedAt": "2027-01-01",
-      "latestSha": "47e24d2",
+      "updatedAt": "2027-01-02",
+      "latestSha": "d018ce4",
       "commits": [
+        {
+          "sha": "d018ce4",
+          "date": "2027-01-02",
+          "summary": "Wave 37C: stop re-sending and re-composing what has not changed"
+        },
+        {
+          "sha": "688a007",
+          "date": "2027-01-01",
+          "summary": "Wave 37B: no layout reads in a steady fight, calmer radar, half the far shadow maps, faster lag recovery"
+        },
+        {
+          "sha": "7c0b71a",
+          "date": "2027-01-01",
+          "summary": "Block Zero: submit island shadows and early opaque draws sooner on High and Ultra"
+        },
         {
           "sha": "47e24d2",
           "date": "2027-01-01",
@@ -483,21 +498,6 @@
           "sha": "0569401",
           "date": "2027-01-01",
           "summary": "Wave 35B: spring viewmodel feel, clearer tactical pings and storm-edge warning"
-        },
-        {
-          "sha": "978e52e",
-          "date": "2027-01-01",
-          "summary": "Block Zero Wave 35A: reuse warmed projectile shadows and reduce SMAA storage"
-        },
-        {
-          "sha": "cd0df25",
-          "date": "2027-01-01",
-          "summary": "Polish Block Zero tactical radar, battle squad status and kill feed"
-        },
-        {
-          "sha": "4c2dfaa",
-          "date": "2027-01-01",
-          "summary": "Block Zero wave 34A: sink distant vistas into sunlit air and give Spire District a dusk skyline"
         }
       ]
     },
@@ -701,8 +701,13 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-01",
-      "latestSha": "0f194fd",
+      "latestSha": "17f4ce6",
       "commits": [
+        {
+          "sha": "17f4ce6",
+          "date": "2027-01-01",
+          "summary": "Open Crumb Circuit audio off the Start click and share one device"
+        },
         {
           "sha": "0f194fd",
           "date": "2027-01-01",
@@ -727,11 +732,6 @@
           "sha": "85b6233",
           "date": "2027-01-01",
           "summary": "Show the team bonus beside shared boosts and fix singular race counts"
-        },
-        {
-          "sha": "e3acfb6",
-          "date": "2027-01-01",
-          "summary": "Race pocket cars together in Crumb Circuit"
         }
       ]
     },
