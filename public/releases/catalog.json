@@ -467,8 +467,28 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2027-01-01",
-      "latestSha": "0a0178b",
+      "latestSha": "0569401",
       "commits": [
+        {
+          "sha": "0569401",
+          "date": "2027-01-01",
+          "summary": "Wave 35B: spring viewmodel feel, clearer tactical pings and storm-edge warning"
+        },
+        {
+          "sha": "978e52e",
+          "date": "2027-01-01",
+          "summary": "Block Zero Wave 35A: reuse warmed projectile shadows and reduce SMAA storage"
+        },
+        {
+          "sha": "cd0df25",
+          "date": "2027-01-01",
+          "summary": "Polish Block Zero tactical radar, battle squad status and kill feed"
+        },
+        {
+          "sha": "4c2dfaa",
+          "date": "2027-01-01",
+          "summary": "Block Zero wave 34A: sink distant vistas into sunlit air and give Spire District a dusk skyline"
+        },
         {
           "sha": "0a0178b",
           "date": "2027-01-01",
@@ -478,26 +498,6 @@
           "sha": "9c0057a",
           "date": "2027-01-01",
           "summary": "Wave 33C: add Block Zero career analytics, class mastery and next unlocks"
-        },
-        {
-          "sha": "7de1a57",
-          "date": "2027-01-01",
-          "summary": "Wave 33A: deepen the skyline haze, backlight the Sunny's sails and sharpen city rain"
-        },
-        {
-          "sha": "a8010c1",
-          "date": "2026-12-26",
-          "summary": "Add one-tap callouts to Block Zero's chat and finish the controller flow"
-        },
-        {
-          "sha": "e05fd2f",
-          "date": "2026-12-26",
-          "summary": "Forge Block Zero's first-person guns, sights and thermal katana"
-        },
-        {
-          "sha": "7f33737",
-          "date": "2026-12-26",
-          "summary": "Optimize Block Zero simulation, fleet and operator CPU tails for Wave 32C"
         }
       ]
     },
@@ -701,8 +701,18 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-01",
-      "latestSha": "85b6233",
+      "latestSha": "f6a2667",
       "commits": [
+        {
+          "sha": "f6a2667",
+          "date": "2027-01-01",
+          "summary": "Rework Crumb Circuit with detailed tabletop worlds, skill racing and personal splits"
+        },
+        {
+          "sha": "e82be2a",
+          "date": "2027-01-01",
+          "summary": "Rebuild Crumb Circuit toys as die-cast racers with animal drivers"
+        },
         {
           "sha": "85b6233",
           "date": "2027-01-01",
