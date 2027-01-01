@@ -92,6 +92,45 @@ test("poseToy is absolute: forward roll, right steer, boost flame", () => {
   assert.equal(poseToy(toy, { boost: 1 }).getObjectByName("toy-flame").visible, true);
 });
 
+test("every car carries its own animal, in plain sight of the chase camera", () => {
+  const kinds = new Set(), eye = new THREE.Vector3(0, 2.6, 5.46), ray = new THREE.Raycaster();
+  for (const variant of VARIANTS) {
+    const toy = poseToy(createToy("#ff533f", variant)), head = toy.getObjectByName("toy-driver"), box = (toy.updateMatrixWorld(true), bounds(head));
+    kinds.add(toy.userData.driver);
+    let seen = 0, tries = 0;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+      const aim = new THREE.Vector3(THREE.MathUtils.lerp(box.min.x, box.max.x, i / 8), THREE.MathUtils.lerp(box.min.y, box.max.y, j / 8), head.position.z);
+      ray.set(eye, aim.sub(eye).normalize());
+      if (!ray.intersectObject(head).length) continue;
+      tries++;
+      if (ray.intersectObject(toy, true).find((hit) => hit.object.visible && hit.object.name !== "toy-glass").object === head) seen++;
+    }
+    assert.ok(seen / tries > 0.55, `${variant}: ${seen} of ${tries} rays reach the driver`);
+  }
+  assert.equal(kinds.size, VARIANTS.length);
+});
+
+test("drivers, airbrakes, scarves and thrusters answer the controls", () => {
+  for (const variant of VARIANTS) {
+    const toy = createToy("#23c1cb", variant), at = (name, pose) => poseToy(toy, pose).getObjectByName(name);
+    assert.ok(at("toy-driver", { steer: 0.4 }).rotation.y < -0.2, "looks toward the turn");
+    assert.ok(at("toy-driver", { boost: 1 }).rotation.x > at("toy-driver", { brake: 1 }).rotation.x);
+    const idle = at("toy-glow", {}).material.color.r;
+    assert.ok(at("toy-glow", { boost: 1 }).material.color.r > idle + 1);
+    assert.ok(Math.abs(at("toy-scarf", { time: 0.1 }).rotation.x - at("toy-scarf", { time: 0.45 }).rotation.x) > 1e-3);
+    if (variant === "bolt") continue; // a cage and spare instead of a wing
+    const rest = at("toy-wing", {}).rotation.x;
+    assert.ok(at("toy-wing", { brake: 1 }).rotation.x > rest + 0.3);
+  }
+});
+
+test("livery stays readable in every paint the game can choose", () => {
+  for (const variant of VARIANTS) for (const accent of ["#fc563b", "#23c1cb", "#f8bc37", "#3da977", "#ae72f1", "#ed5c99", "#f38c33", "#436bea", "#75b639", "#ffffff", "#101010"]) {
+    const toy = createToy(accent, variant), { draws, triangles } = cost(toy);
+    assert.ok(draws <= 20 && triangles < 42000); healthy(toy);
+  }
+});
+
 test("the kitten peers over the tabletop within budget", () => {
   const cat = createCat(), box = bounds(cat), { draws, triangles } = cost(cat);
   assert.ok(box.min.y >= 0, `min ${box.min.y}`);
