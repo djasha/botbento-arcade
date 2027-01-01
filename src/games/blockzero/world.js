@@ -26,6 +26,32 @@ const mie = /* glsl */`
     return mix(slate,air,.57+.38*mu)+vec3(1.,.54,.16)*length(air)*(.74*forward+.22*smoothstep(.23,.87,mu));
   }
 `;
+// Scenery beyond the walls. The air thins with height, so its depth is the
+// integral between the eye and the surface: feet drown before crowns do. Blue
+// leaves the beam first, and comes back as the colour of the air in between.
+const recession = /* glsl */`
+  float airMass(float metres,float eye,float y,float thinning){
+    float rise=(y-eye)*thinning;
+    float column=abs(rise)<.01 ? 1.-.5*rise : (1.-exp(-rise))/rise;
+    return max(0.,metres)*exp(-thinning*max(0.,eye))*column;
+  }
+  vec3 recede(vec3 lit,vec3 air,float depth){
+    vec3 through=exp(-depth*vec3(.84,1.,1.19));
+    return lit*through+air*(1.-through);
+  }
+`;
+// Spire District's dusk, shared by the dome and the towers standing in it.
+// Peak-normalised Henyey-Greenstein lobes: amber around the sun, indigo behind.
+const dusk = /* glsl */`
+  float lobe(float mu,float g){
+    float k=(1.-g)*(1.-g)/(1.+g*g-2.*g*clamp(mu,-1.,1.));
+    return k*sqrt(k);
+  }
+  vec3 duskAir(vec3 air,float mu){
+    vec3 shade=mix(vec3(.155,.175,.30),air*vec3(.66,.43,.27),smoothstep(-.75,.68,mu));
+    return shade+vec3(1.,.47,.09)*(.36*lobe(mu,.58)+.20*lobe(mu,.84));
+  }
+`;
 const scattering = night => /* glsl */`
   float backlitSSS(vec3 V,vec3 L,vec3 N){
     float scatter=pow(clamp(dot(V,-L+N*.38),0.,1.),3.);
@@ -795,7 +821,7 @@ export function patchMaterial(m, rig, { key = "", baked = false, paint = false, 
   // Texture resolution can change on a rematch. Only presence affects GLSL.
   m.customProgramCacheKey = () => program + (m.normalMap ? "-normal" : "") +
     (m.userData.uniforms?.uTerraces ? "-tiers" : "") + (m.userData.after === desertTracks ? "-tracks" :
-      m.userData.after === fountainSurface ? "-fountain" : m.userData.after ? "-after" : "");
+      m.userData.after === fountainSurface ? "-fountain" : m.userData.after ? m.userData.after.key ?? "-after" : "");
   return m;
 }
 
@@ -1268,7 +1294,7 @@ function skyDome(map, sunDir, manifest, clouds) {
   const u = { clouds: {value: clouds}, map: { value: map }, sun: { value: sunDir }, haze: { value: new THREE.Color(...manifest.haze.color) }, on: { value: map ? 1 : 0 }, top: { value: new THREE.Color(...(manifest.sky?.top ?? [.14, .30, .62])) }, disc: { value: 1 } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: u,
     vertexShader: "varying vec3 d;void main(){d=normalize((modelMatrix*vec4(position,0.)).xyz);vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(d*10.,1.);gl_Position=p.xyww;}",
-    fragmentShader: /* glsl */`${mie}uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
+    fragmentShader: /* glsl */`${mie}${map && manifest.id==="spiredistrict" ? recession+dusk : ""}uniform sampler2D map,clouds;uniform vec3 sun,haze,top;uniform float on,disc;varying vec3 d;
       void main(){vec3 n=normalize(d);float h=n.y;vec3 c;
         ${map && (manifest.landscape || manifest.sky?.hemisphere) ? `
           vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,0.,1.))*.63661977);
@@ -1276,6 +1302,9 @@ function skyDome(map, sunDir, manifest, clouds) {
           float alignment=max(0.,dot(n,sun));
           c+=vec3(1.,.61,.32)*(pow(alignment,68.)*.31+pow(alignment,1920.)*1.8)*disc;
           c=mix(mieHaze(haze,dot(n,sun)),c,smoothstep(-.035,.135,h));
+          ${VISTAS[manifest.id] ? `
+          // Ground air under the ridges, not a bright void between their feet.
+          c=mix(c,mieHaze(vec3(${VISTAS[manifest.id].mist}),dot(n,sun))*vec3(.56,.52,.5),1.-smoothstep(-.06,.005,h));` : ""}
           gl_FragColor=vec4(c,1.);return;` : ""}
         ${manifest.night ? `
           vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
@@ -1293,8 +1322,16 @@ function skyDome(map, sunDir, manifest, clouds) {
           gl_FragColor=vec4(c,1.);return;` : ""}
         ${map && manifest.id==="spiredistrict" ? `
           vec2 sphere=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(h,-1.,1.))/3.14159265+.5);
+          float mu=dot(n,sun),lift=max(h,0.);
           c=textureLod(map,sphere,0.).rgb;
-          c=mix(haze,c,smoothstep(-.07,.14,h));
+          c*=mix(vec3(.66,.74,1.),vec3(1.06,.75,.43),smoothstep(.12,.94,mu));
+          // The optical path shortens smoothly with altitude: no edge to band.
+          c=recede(c,duskAir(haze,mu),1.7*exp(-6.*lift));
+          c+=vec3(1.,.54,.17)*.44*lobe(mu,.8)*disc+vec3(1.,.79,.50)*.62*lobe(mu,.965)*disc;
+          c+=vec3(8.,5.,2.)*smoothstep(.99977,.999825,mu)*disc;
+          // Streets go on in haze between the paving and the tower feet.
+          c=mix(c,c*.3+vec3(.125,.112,.108),.9*smoothstep(0.,.11,-h));
+          gl_FragColor=vec4(c,1.);return;
         ` : `
         if(on>.5){float v=(asin(clamp(n.y,-1.,1.))/3.14159265+.5-.44)/.56;
           float skyV=${manifest.detail ? ".44+.56*v" : manifest.skyline ? ".37+.63*v" : "v"};
@@ -1310,6 +1347,7 @@ function skyDome(map, sunDir, manifest, clouds) {
         c=mix(c,mieHaze(haze,dot(n,sun)),(1.-smoothstep(-.03,.17,h))*.79);
         if(h<0.)c=mix(c,vec3(.50,.36,.23),smoothstep(0.,.12,-h));
         gl_FragColor=vec4(c,1.);}` });
+  m.customProgramCacheKey = () => "bz:sky:" + manifest.id + (map ? "" : "-plain");
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), m); mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.name = "sky"; return mesh;
 }
 
@@ -1481,34 +1519,78 @@ const airFragment = /* glsl */`
     }
   }`;
 
+// Air for the three arenas with scenery beyond the walls. `mist` lies in the
+// valley, `far` is the sky low on the horizon and `sky` what falls into shade.
+// Masts are the tops of the tallest structures in outskirts.glb.
+export const VISTAS = {
+  depot: { mist: ".66,.49,.38", far: ".40,.43,.58", sky: ".41,.47,.60", thin: .008, near: .0042, deep: .0034, masts: [
+    [-52.1,24.26,5.9],[-21.5,24.26,31.7],[13.9,24.26,-5.9],[44.5,24.26,-31.7],[-6,22.7,-54],
+    [-23.7,17.16,-43.2],[23.7,17.16,43.2],[-52.2,16.76,-37.6],[52.2,16.76,37.6]] },
+  testsite: { mist: ".62,.43,.34", far: ".31,.40,.66", sky: ".36,.47,.72", thin: .007, near: .0042, deep: .0034, masts: [
+    [49,21.7,18],[-28,16.7,-39]] },
+  skydeck: { mist: ".47,.39,.50", far: ".37,.36,.50", sky: ".29,.33,.56", thin: .016, near: .0042, deep: .0030, masts: [
+    [83.6,73.86,62.5],[79.6,71.55,-45],[-85.5,65.6,112.5],[-13.1,55.14,-96.2],[-87.7,53.3,-106.1],
+    [-115.9,50.89,-22.3],[-103.9,46.54,46.2],[57.3,39.96,-141],[43.6,36.38,120.5]] },
+};
+const glf = x => Number.isInteger(x) ? x + "." : String(x);
+
 // Terrain, towers and power lines are shared by the three arenas. Keep these
 // nodes out of the collision map, contact pass and dynamic shadow map.
-function addVista(source, group, manifest, sunDir, facades, breeze) {
+export function addVista(source, group, manifest, sunDir, facades, breeze) {
   const id = manifest.id, city = id === "skydeck", yard = id === "depot";
+  const { mist, far, sky, thin, near, deep, masts } = VISTAS[id];
   const ridge = new THREE.Group(), buildings = source.getObjectByName(id).clone();
   const releaseCity = city ? addSkyline(group,facades,sunDir,breeze) : null;
   buildings.renderOrder = 7;
   buildings.material = new THREE.ShaderMaterial({
-    uniforms: { sunDir: { value: sunDir } },
+    name: "Vista structures",
+    uniforms: { sunDir: { value: sunDir }, clock: breeze },
     vertexShader: `attribute vec4 color; varying vec3 tint, p, n;
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(mat3(modelMatrix)*normal);tint=color.rgb;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `${aerial}${mie} varying vec3 tint,p,n;uniform vec3 sunDir;
+    fragmentShader: `${mie}${recession} varying vec3 tint,p,n;uniform vec3 sunDir;uniform float clock;
+      const vec3 mast[${masts.length}]=vec3[${masts.length}](${masts.map(m=>"vec3("+m.map(glf)+")").join()});
+      float hash(vec2 q){ return fract(sin(dot(q,vec2(64.1,35.4)))*817.33); }
+      // Obstruction lights burn into the caps of the masts. The filament stays
+      // a few pixels wide at any range, so it does not flicker.
+      vec3 obstruction(float metres){
+        vec3 light=vec3(0.);
+        if(p.y<${glf(Math.min(...masts.map(m=>m[1]))-3)}) return light;
+        for(int i=0;i<${masts.length};i++){
+          float reach=distance(p,mast[i])/max(.48,metres*.0062);
+          float halo=exp(-1.9*reach*reach),hotCore=exp(-6.5*reach*reach);
+          float pulse=smoothstep(.76,.99,sin(clock*3.3+float(i)*2.17));
+          light+=vec3(1.,.045,.018)*halo*(1.5+4.4*pulse)+vec3(1.,.72,.5)*hotCore*(2.1+4.6*pulse);
+        }
+        return light;
+      }
       void main(){
-        vec3 v=normalize(p-cameraPosition);
+        vec3 ray=p-cameraPosition,v=normalize(ray);
+        float metres=length(ray),mu=dot(v,sunDir);
         float direct=max(dot(n,sunDir),0.),glass=step(.068,tint.b-tint.r)*(1.-step(.2,tint.r));
         vec3 reflection=reflect(v,n);
         float fresnel=pow(1.-abs(dot(v,n)),3.);
         float streak=fract(sin(floor((p.x+p.z)*4.17))*285.81);
-        vec3 wall=tint*tint*(vec3(.52,.56,.73)+direct*vec3(1.41,1.12,.74))*(.83+.17*streak);
+        // Shade is filled by the sky from above and by lit ground from below.
+        vec3 fill=mix(vec3(.50,.37,.27),vec3(${sky})*1.24,.5+.5*n.y);
+        vec3 wall=tint*tint*(fill+direct*vec3(1.48,1.12,.70))*(.83+.17*streak);
         wall*=.71+.29*smoothstep(1.,8.,p.y);
-        vec3 windowColor=mix(vec3(.024,.052,.089),vec3(.36,.48,.62),smoothstep(-.2,.66,reflection.y));
+        // Cladding sheets weather apart, and rain drags soot down from the eaves.
+        vec2 sheet=abs(n.y)>.6 ? p.xz*vec2(.31,.47) : vec2((p.x+p.z)*.37,p.y*.43);
+        float coarse=max(fwidth(sheet.x),fwidth(sheet.y));
+        float panel=1.-smoothstep(.25,.9,coarse);
+        vec2 joint=abs(fract(sheet)-.5);
+        float seam=smoothstep(.485-coarse,.497,max(joint.x,joint.y));
+        float soot=.5+.5*sin((p.x+p.z)*1.9+2.3*sin((p.x-p.z)*.31));
+        wall*=1.+panel*(.20*(hash(floor(sheet))-.5)-.17*seam);
+        wall*=1.-.13*soot*soot*(1.-abs(n.y));
+        vec3 windowColor=mix(vec3(.024,.052,.089),vec3(${sky})*1.03,smoothstep(-.2,.66,reflection.y));
         windowColor+=vec3(.95,.63,.42)*(fresnel*.4+pow(max(dot(reflection,sunDir),0.),42.)*.8);
         // Recessed spandrels, lit offices and fine mullions on the skyline.
         vec2 bay=vec2((p.x+p.z)*.54,p.y*.31);
         vec2 panes=fract(bay);
-        float interior=fract(sin(dot(floor(bay),vec2(64.1,35.4)))*817.33);
+        float interior=hash(floor(bay));
         vec2 footprint=min(vec2(.21),fwidth(bay)*.45);
         vec2 trim=smoothstep(vec2(.075,.15)-footprint,vec2(.076,.151)+footprint,panes);
         float frame=trim.x*trim.y;
@@ -1517,10 +1599,15 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
         windowColor*=.29+frame*(.22+.42*interior);
         windowColor+=frame*step(.926,interior)*vec3(.73,.41,.15);
         vec3 c=mix(wall,windowColor,glass);
-        float haze=aerialFog(length(p-cameraPosition))+.15*smoothstep(50.,242.,length(p-cameraPosition));
-        gl_FragColor=vec4(mix(c,mieHaze(vec3(.69,.49,.31),dot(v,sunDir)),haze),1.);
+        // Low sun wraps the edges that stand against it.
+        float rim=pow(1.-abs(dot(v,n)),4.)*smoothstep(-.1,.86,mu)*(.35+.65*direct);
+        c+=(tint*.5+.06)*vec3(1.35,.78,.36)*rim;
+        float depth=airMass(metres-24.,cameraPosition.y,p.y,${thin})*${near};
+        c=recede(c,mieHaze(mix(vec3(${mist}),vec3(${far}),smoothstep(60.,190.,metres)),mu),depth);
+        gl_FragColor=vec4(c+obstruction(metres)*exp(-.4*depth),1.);
       }`,
   });
+  buildings.material.customProgramCacheKey = () => "bz:vista:" + id;
   group.add(buildings);
   group.add(ridge);
   ridge.scale.y = city ? .88 : yard ? 1.2 : 1.03;
@@ -1532,14 +1619,16 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
   }
   // Triplanar projections keep scree and undercuts at the same texel density.
   const rock = new THREE.ShaderMaterial({
+    name: "Vista ridges",
     uniforms: { stone:{value:map}, relief:{value:normalMap}, arm:{value:roughnessMap},
       sunDir:{value:sunDir}, tint:{value:new THREE.Color(...(city?[.39,.41,.57]:yard?[.8,.59,.38]:[1.04,.66,.48]))},
-      mist:{value:new THREE.Color(...(city?[.52,.41,.55]:yard?[.78,.54,.37]:[.71,.43,.31]))} },
+      mist:{value:new THREE.Color(...mist.split(",").map(Number))}, far:{value:new THREE.Color(...far.split(",").map(Number))},
+      sky:{value:new THREE.Color(...sky.split(",").map(Number))}, air:{value:new THREE.Vector2(thin,deep)} },
     vertexShader: `varying vec3 p,n;
       void main(){p=(modelMatrix*vec4(position,1.)).xyz;
         n=normalize(normal*inverse(mat3(modelMatrix)));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `${aerial}${mie} varying vec3 p,n;uniform vec3 sunDir,tint,mist;
+    fragmentShader: `${mie}${recession} varying vec3 p,n;uniform vec3 sunDir,tint,mist,far,sky;uniform vec2 air;
       uniform sampler2D stone,relief,arm;
       vec3 projectRock(sampler2D tex,vec3 q,vec3 w){
         return texture2D(tex,q.zy).rgb*w.x+texture2D(tex,q.xz).rgb*w.y+texture2D(tex,q.xy).rgb*w.z;
@@ -1560,14 +1649,23 @@ function addVista(source, group, manifest, sunDir, facades, breeze) {
         float wash=mix(.82,1.06,smoothstep(-.68,.3,shelf));
         float stoneValue=dot(base,vec3(.31,.56,.13));
         vec3 albedo=(mix(base,vec3(stoneValue),.43)*1.46+.043)*tint*wash;
-        vec3 lit=albedo*(vec3(.36,.42,.61)+vec3(1.4,1.12,.76)*face)*(.24+mask.r*.76);
-        lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-normalize(ray)))),10.)*(1.-mask.g);
-        float fog=min(.83,aerialFog(dist)+.14*smoothstep(92.,300.,dist)+.13*(1.-smoothstep(1.,20.,p.y)));
-        vec3 air=mix(mist,vec3(.31,.39,.65),smoothstep(80.,274.,dist));
-        lit*=mix(vec3(1.),vec3(.68,.81,.99),smoothstep(112.,290.,dist));
-        gl_FragColor=vec4(mix(lit,mieHaze(air,dot(normalize(ray),sunDir)),fog),1.);
+        vec3 v=ray/dist;
+        float mu=dot(v,sunDir);
+        // Strata and gullies shade each other; open faces take the sky.
+        vec3 fill=mix(vec3(.46,.35,.28),sky*1.05,.5+.5*N.y)*(.86+.28*smoothstep(.1,.9,mask.r));
+        vec3 lit=albedo*(fill+vec3(1.46,1.12,.72)*face)*(.24+mask.r*.76);
+        lit+=vec3(.15,.13,.11)*pow(max(0.,dot(N,normalize(sunDir-v))),10.)*(1.-mask.g);
+        // Crests between the eye and a low sun catch it along their edge.
+        float rim=pow(1.-clamp(-dot(v,N),0.,1.),4.)*smoothstep(0.,.9,mu);
+        lit+=(albedo*.7+.03)*vec3(.75,.44,.22)*rim;
+        // Dust settles in the valley. Beyond it each ridge sinks a step deeper
+        // into the same horizon that the sky dome draws behind them.
+        float depth=airMass(dist-40.,cameraPosition.y,p.y,air.x)*air.y+.11*(1.-smoothstep(0.,22.,p.y));
+        vec3 haze=mix(mist,far,smoothstep(90.,290.,dist));
+        gl_FragColor=vec4(recede(lit,mieHaze(haze,mu),min(depth,1.9)),1.);
       }`,
   });
+  rock.customProgramCacheKey = () => "bz:ridge";
   for (const key of ["ridge0","ridge1","ridge2"]) {
     const mesh=source.getObjectByName(key);
     if (!mesh) continue; // Older cached outskirts have two ridges.
@@ -1646,6 +1744,88 @@ function desertTracks(shader) {
     diffuseColor.rgb*=1.-.38*mark;
     roughnessFactor*=1.-.21*mark;`);
 }
+
+// Spire District's skyline: modelled towers behind the tenements, 55 to 110 m
+// from the avenue. The facade photographs hold a plate of 12 by 12 metres, with
+// these windows on it, and their roughness tells the panes from the masonry.
+const plates = { tower1:[16,12], tower2:[12,12], tower3:[16,8], tower4:[8,12], tower5:[12,12] };
+// The courtyard ends before this air begins.
+const duskDepth = /* glsl */`
+  float metres=length(ray),mu=dot(ray/metres,uSunDir);
+  float depth=airMass(metres-46.,cameraPosition.y,place.y,.013)*.0078;
+  vec3 air=duskAir(vec3(.96,.66,.481),mu);
+`;
+const duskTowers = Object.fromEntries(Object.entries(plates).map(([name,[across,up]]) => {
+  const surface = shader => {
+    shader.fragmentShader = recession+dusk+shader.fragmentShader.replace("#include <opaque_fragment>", `{
+      ${duskDepth}
+      vec3 v=ray/metres,wall=normalize(normal*mat3(viewMatrix));
+      vec3 flank=normalize(cross(vec3(0.,1.,.001),wall));
+      vec2 room=vMapUv*vec2(${across}.,${up}.);
+      vec2 cell=floor(room)+floor(dot(place,wall)*.37+.19)*vec2(3.,7.),within=fract(room),grain=fwidth(room);
+      float near=1.-smoothstep(.3,.85,max(grain.x,grain.y));
+      vec2 inset=smoothstep(vec2(${name==="tower4" ? ".2,.16" : ".06,.14"}),vec2(${name==="tower4" ? ".3,.3" : ".18,.28"}),within)
+        *(1.-smoothstep(vec2(${name==="tower4" ? ".7,.72" : ".84,.74"}),vec2(${name==="tower4" ? ".8,.86" : ".95,.88"}),within));
+      float pane=(1.-smoothstep(.27,.44,roughnessFactor))*(1.-smoothstep(.5,.8,abs(wall.y)))*mix(.42,inset.x*inset.y,near);
+      vec3 seed=fract(sin(vec3(dot(cell,vec2(12.99,78.23)),dot(cell,vec2(39.35,11.14)),dot(cell,vec2(73.16,52.24))))*43758.55);
+      // Every pane hangs a hair out of true, so each throws back its own sky.
+      vec3 tilt=normalize(wall+near*.05*((seed.x-.5)*flank+vec3(0.,seed.y-.5,0.)));
+      vec3 mirror=reflect(v,tilt);
+      float fresnel=.05+.95*pow(1.-clamp(-dot(v,tilt),0.,1.),4.);
+      vec3 sky=recede(vec3(.18,.21,.37),duskAir(vec3(.96,.66,.481),dot(mirror,uSunDir)),1.7*exp(-6.*max(0.,mirror.y)));
+      sky*=.3+.7*smoothstep(-.3,.06,mirror.y);
+      // Facades that face the sun keep their windows instead of burning out.
+      float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+      outgoingLight*=(.9+.2*max(0.,wall.y))/(1.+.95*max(0.,peak-.62));
+      outgoingLight+=diffuseColor.rgb*mix(vec3(.34,.25,.18),vec3(.27,.30,.44),.5+.5*wall.y);
+      // Tenants: tungsten, neutral and cold offices on part-occupied floors.
+      float shift=fract(sin(cell.y*91.7+13.1)*4391.7);
+      float rented=.05+.22*shift;
+      vec3 office=mix(mix(vec3(1.5,.62,.19),vec3(1.16,.84,.5),smoothstep(.2,.6,seed.y)),vec3(.42,.72,1.08),smoothstep(.78,.84,seed.y));
+      float lit=mix(rented*.6,step(seed.x,rented)*(.38+.8*seed.z)*(1.15-.5*within.y),near);
+      outgoingLight+=pane*(mix(vec3(1.05,.72,.45),office,near)*lit*(1.-fresnel)*.86+sky*fresnel*.8);
+      outgoingLight=recede(outgoingLight,air,depth);
+      }
+      #include <opaque_fragment>`);
+  };
+  surface.key = "-dusk";
+  return [name,surface];
+}));
+// Testsite's open sand runs out to the vista. Low sun across it must not clip
+// to a white gap between the rocks, and it ends in the air of the ridges.
+function vistaApron(shader) {
+  const { mist, thin, near } = VISTAS.testsite;
+  shader.fragmentShader = recession+shader.fragmentShader.replace("#include <opaque_fragment>", `{
+    vec3 sight=-vViewPosition*mat3(viewMatrix);
+    float metres=length(sight),peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+    outgoingLight*=vec3(.92,.77,.61)/(1.+1.3*max(0.,peak-.3));
+    outgoingLight=recede(outgoingLight,mieHaze(vec3(${mist}),dot(sight/metres,uSunDir))*.62,
+      airMass(metres-24.,cameraPosition.y,cameraPosition.y+sight.y,${thin})*${near});
+    }
+    #include <opaque_fragment>`);
+}
+vistaApron.key = "-vista";
+// The gilt crowns stand in the same air. Their masts scorch below the lamps.
+function duskCrown(shader) {
+  shader.uniforms.uWind ??= { value: 0 };
+  shader.fragmentShader = "uniform float uWind;\n"+recession+dusk+shader.fragmentShader.replace("#include <opaque_fragment>", `{
+    ${duskDepth}
+    if(place.y>70.){
+      vec3 beacon=vec3(0.);
+      const vec3 mast[4]=vec3[4](vec3(66.45,97.48,24.19),vec3(13.,95.9,93.),vec3(-79.52,82.23,14.02),vec3(-1.,76.96,-91.));
+      for(int i=0;i<4;i++){
+        float reach=distance(place,mast[i])/max(1.1,metres*.016);
+        float hotCore=exp(-5.*reach*reach);
+        float pulse=smoothstep(.76,.99,sin(uWind*3.3+float(i)*2.17));
+        beacon+=vec3(1.,.045,.018)*exp(-1.6*reach*reach)*(1.3+4.*pulse)+vec3(1.,.7,.48)*hotCore*(2.+4.*pulse);
+      }
+      outgoingLight+=beacon;
+    }
+    outgoingLight=recede(outgoingLight,air,depth);
+    }
+    #include <opaque_fragment>`);
+}
+duskCrown.key = "-dusk";
 
 // Light travels down each jet and spreads into the pool below it.
 function fountainSurface(shader) {
@@ -1832,6 +2012,11 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
         else {
           if (high && manifest.id === "canyonoutpost" && name === "sand") m.userData.after = desertTracks;
           if (polar && !["far","rock","foliage","sign"].includes(name)) m.userData.after = shader => frostSurface(shader, name);
+          if (manifest.id === "testsite" && name === "far") m.userData.after = vistaApron;
+          if (manifest.id === "spiredistrict") {
+            if (duskTowers[name]) m.userData.after = duskTowers[name];
+            if (name === "brass") m.userData.after = duskCrown;
+          }
           if (manifest.id === "citadelruins" && name === "water") m.userData.after = fountainSurface;
           if (name === "print") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1 });
           if (name === "glass") { Object.assign(m, { transparent: true, opacity: .16, depthWrite: false, roughness: .04, metalness: .1, envMapIntensity: 1.6 }); m.color.setHex(0x9fd0d6); }
