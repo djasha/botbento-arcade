@@ -1841,6 +1841,13 @@ function fountainSurface(shader) {
 
 // Vertex shaders move these well away from where their geometry says they are.
 const ROVING = new Set(["foliage","towerTransit","paint","fabric","glow","ocean","sea","far"]);
+// On the two islands the base lamp batch is always in the opaque list,
+// after both shadow passes and ahead of the fleet and crowd. Send that
+// first chunk to the GPU while Three prepares the rest. Never wait for it.
+function submitOpaque(renderer) {
+  renderer.getContext().flush();
+}
+
 /** Nothing in a map moves as an object. Final matrices and measured bounds keep the renderer from working them out again. */
 function freeze(root) {
   root.updateMatrixWorld(true);
@@ -2113,6 +2120,15 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
   palestine(group,manifest.id,breeze,owned,art?.props);
   if (art && manifest.id === "testsite") testSiteDecor(group, owned, high, breeze);
   freeze(group);
+  const island = manifest.id === "verdantnexus" || manifest.id === "neorebirth";
+  const lamps = high && island ? art?.scene.getObjectByName("glow") : null;
+  function queueWorld(next) {
+    if (!lamps?.isMesh) return;
+    if (next === "high" || next === "ultra") {
+      if (lamps.onAfterRender === THREE.Object3D.prototype.onAfterRender) lamps.onAfterRender = submitOpaque;
+    } else if (lamps.onAfterRender === submitOpaque) delete lamps.onAfterRender;
+  }
+  queueWorld(tier);
   // Bake the fixed sun once. Only geometry and shadow settings invalidate it.
   sun.shadow.autoUpdate = false;
   let moving, viewer, peopled = true, originalLayers;
@@ -2199,10 +2215,11 @@ export function createWorldView({ scene, renderer, manifest, art, dummy, rig, hi
       }
     },
     details,
-    setTier(next) { ship?.configure(next); },
+    setTier(next) { queueWorld(next); ship?.configure(next); },
     dispose() {
       if (disposed) return;
       disposed=true;
+      queueWorld(null); // The decoded scene is cached across matches.
       ship?.dispose();
       if (viewer) viewer.layers.mask = originalLayers;
       moving?.shadow.dispose();
