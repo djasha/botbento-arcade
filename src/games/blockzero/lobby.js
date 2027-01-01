@@ -8,7 +8,7 @@ import { owns, resetSettings } from "./profile.js";
 import { privacyFields } from "./privacy.js";
 import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
-import { ACHIEVEMENT_XP, CAMOS, ACHIEVEMENTS, progress } from "./awards.js";
+import { ACHIEVEMENT_XP, CAMOS, ACHIEVEMENTS, progress, careerSummary, weaponMastery, nextUnlocks } from "./awards.js";
 import { isBattle, squads, defaultSquad, screens, setupRules, readRules, choices, matchTerms } from "./rules.js";
 import { bindings as defaults, padRanges, padChoices, padLabel, badge, menuPad, navigate } from "./input.js";
 import { glass, mount } from "./ui-style.js";
@@ -104,6 +104,26 @@ const smithTabs = ["primary","secondary","operator","melee"];
 const btn = (key, html, cls="", attrs="") => `<button type="button" data-do="${esc(key)}" class="${cls}" ${attrs}>${html}</button>`;
 const groupLabel = {Graphics:"Graphics","Gameplay & HUD":"Gameplay","Controls & shortcuts":"Controls","Audio & voice":"Audio","Account & Privacy":"Account"};
 const tabs = (key, labels, current) => `<div class="tabs">${labels.map(s=>btn(key+":"+s,esc(key==="group"?groupLabel[s]:cap(s)),"",'aria-pressed="'+(current===s)+'"')).join("")}</div>`;
+const swatch = (id, height=128) => `<canvas aria-hidden="true" class="swatch" width="512" height="${height}" data-skin="${id}"></canvas>`;
+const track = (label, fraction) => `<div class="track" role="progressbar" aria-label="${label}" aria-valuenow="${Math.round(fraction*1000)/10}"><i class="gain" style="width:${100*fraction}%"></i></div>`;
+const xpBadge = xp => `<em class="xp-badge">+${xp} XP</em>`;
+const figures = stats => Object.entries(stats).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
+
+function spotlight(a) {
+  const unit=a.stat==="hold"?" s":"";
+  return `<div class="chase">${swatch(a.camoId,512)}<div>
+    <div class="career-line"><strong>${a.camoName}</strong>${xpBadge(a.xp)}</div>
+    <small>${a.note}</small>${track(a.name,a.progress)}
+    <div class="career-line"><span>${a.current} / ${a.goal}${unit} · ${a.percent}%</span><b>${a.remaining}${unit} left</b></div>
+  </div></div>`;
+}
+function masteryCard(m) {
+  return `<div data-class="${m.stat}" data-tier="${m.tier}">
+    <div class="career-line"><strong>${m.name}</strong><b>${m.tier}</b></div>
+    <div class="career-line">${gunIcon(byClass(m.stat)[0]??"melee")}<span>${m.kills} kills</span><small>${m.nextTier?m.nextTier+" at "+m.target:"Max tier"}</small></div>
+    ${track(m.name,m.progress)}
+  </div>`;
+}
 const pretty = (key,v) => ["scale","sharpness","master","sfx","touchScale","deadzone","deadzoneRight","padTurnBoost","padSensY","padAds"].includes(key) ? Math.round(v*100)+"%" : String(v);
 const controls = "button:not(:disabled),input:not(:disabled),select,summary";
 
@@ -565,11 +585,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   function reward(c,career=false) {
     const a=ACHIEVEMENTS.find(a=>a.id===c.need),owned=owns(c.id,profile);
     const pct=owned?1:a?progress(a,profile.stats):1;
-    const swatch='<canvas aria-hidden="true" class="swatch" width="512" height="128" data-skin="'+c.id+'"></canvas>';
-    const detail=a?`<small>${a.note}</small><div class="track"><i class="gain" style="width:${100*pct}%"></i></div>
-      <small>${owned?"Unlocked":Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":"")}</small>`:"<small>"+(c.note??"Standard collection")+"</small>";
-    if(career) return `<div class="${owned?"complete":""}">${swatch}<em>+${ACHIEVEMENT_XP} XP</em><strong>${a.name}</strong><small>Finish · ${c.name}</small>${detail}</div>`;
-    return btn("finish:"+c.id,swatch+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
+    const status=owned?"Unlocked":a?Math.min(a.goal,profile.stats[a.stat]||0)+" / "+a.goal+(a.stat==="hold"?" s":""):"";
+    const detail=a?`<small>${a.note}</small>${track(a.name,pct)}
+      <small>${career&&owned?icon("check")+" ":""}${status}</small>`:"<small>"+(c.note??"Standard collection")+"</small>";
+    if(career) return `<div class="${owned?"complete":""}">${swatch(c.id)}
+      <div class="career-line"><strong>${a.name}</strong>${xpBadge(ACHIEVEMENT_XP)}</div>
+      <span>${c.name}</span>${detail}</div>`;
+    return btn("finish:"+c.id,swatch(c.id)+"<strong>"+c.name+"</strong>"+(a?"<span>"+a.name+"</span>":"")+detail,"finish",
       `aria-disabled="${!owned}" aria-pressed="${(profile.loadout.camos[profile.loadout[slot]]||"factory")===c.id}"`);
   }
   // Four names share one row down to the narrowest phone, so they scale with the menu.
@@ -682,15 +704,34 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       ${resets}${rows}</section>`;
   }
   function career() {
-    const {rank,into,need}=rankOf(profile.xp),s=profile.stats;
+    const {rank,into,need}=rankOf(profile.xp),s=careerSummary(profile),next=nextUnlocks(profile);
+    const kd=s.kd.toFixed(2),win=s.winRate+"%";
     const rewards=CAMOS.filter(c=>c.need);
     const count=rewards.reduce((n,c)=>n+Number(owns(c.id,profile)),0);
     const visible=rewards.filter(c=>filter==="all" || owns(c.id,profile)===(filter==="unlocked"));
-    return `<section class="panel career"><div class="crest">${emblem(rank)}<div><small>Rank ${rank} · ${profile.xp} XP</small><h2>${esc(profile.name)}</h2></div></div>
-      <div class="track"><i class="gain" style="width:${rank===LEVELS?100:100*into/need}%"></i></div><small>${rank===LEVELS?"Maximum rank":into+" / "+need+" XP to rank "+(rank+1)}</small>
-      <div class="numbers">${Object.entries({"K/D":(s.kills/Math.max(s.deaths,1)).toFixed(2),Kills:s.kills,Deaths:s.deaths,Wins:s.wins,Matches:s.matches,Best:s.best}).map(([k,v])=>`<div>${k}<strong>${esc(v)}</strong></div>`).join("")}</div>
-      <div class="stitch"></div><h3>Achievements <span>${count} / ${rewards.length} UNLOCKED</span></h3>
-      ${tabs("awards",["all","unlocked","in progress"],filter)}<div class="finishes">${visible.map(c=>reward(c,true)).join("") || "<small>"+(count?"All finishes unlocked":"Finish a match to earn Carbon")+"</small>"}</div></section>`;
+    return `<section class="panel career" aria-label="Career">
+      <header class="crest">${emblem(rank)}
+        <div><small>Rank ${rank} · ${profile.xp} XP</small><h2>${esc(profile.name)}</h2>
+          ${track("Rank "+rank,rank===LEVELS?1:into/need)}
+          <small>${rank===LEVELS?"Maximum rank":(need-into)+" XP to rank "+(rank+1)}</small></div>
+        <div class="career-badges"><b>${count} / ${rewards.length} Finishes</b><span>${win} Win Rate</span><span>${kd} K/D</span></div>
+      </header>
+      <div class="career-stats">
+        <div><h3>${icon("optic")}Combat Record</h3>
+          <dl class="numbers">${figures({"K/D":kd,"Win Rate":win,"Headshot %":s.headshotRate+"%",Kills:s.kills,Wins:s.wins,"Best Streak":s.best})}</dl></div>
+        <div><h3>${icon("overclock")}Tactical Highlights</h3>
+          <dl class="highlights">${figures({Matches:s.matches,Deaths:s.deaths,Assists:s.assists,Headshots:s.heads,Longshots:s.far,
+            Melee:s.melee,Airborne:s.air,Frags:s.frags,Orbital:s.orbital,"Objective Hold":s.hold+" s"})}</dl></div>
+      </div>
+      <div class="progression">
+        <div><h3>${icon("career")}Next Unlocks</h3><div class="spotlight">${next.map(spotlight).join("") ||
+          `<p>${icon("check")}All ${rewards.length} mastery finishes unlocked</p>`}</div></div>
+        <div><h3>${icon("loadout")}Weapon Class Mastery</h3><div class="mastery">${weaponMastery(s).map(masteryCard).join("")}</div></div>
+      </div>
+      <div class="career-line catalog"><h3>${icon("career")}Achievements &amp; Finishes</h3>
+        ${tabs("awards",["all","unlocked","in progress"],filter)}</div>
+      <div class="finishes">${visible.map(c=>reward(c,true)).join("") || "<small>"+(count?"All finishes unlocked":"Finish a match to earn Carbon")+"</small>"}</div>
+    </section>`;
   }
   function pause() {
     const operator=cycle("look","Default character",looks.map(l=>typeof l==="string"?choice(l):l),profile.look,v=>profile.look=v);
@@ -735,6 +776,19 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       tile.outerHTML=image;
     }
   }
+  let careerAtlas;
+  function paintSwatches() {
+    const atlas=assets()?.skins?.image || (careerAtlas?.naturalWidth ? careerAtlas : null);
+    for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),atlas);
+    // The cover can be interactive before the 3D operator pack is ready. Use
+    // the same cached image and replace the procedural patterns in place.
+    if (screen==="career" && !atlas && !careerAtlas && !portable && canStream() && typeof Image!=="undefined") {
+      careerAtlas=new Image();
+      careerAtlas.crossOrigin="anonymous";
+      careerAtlas.onload=()=>{ if (screen==="career") paintSwatches(); };
+      careerAtlas.src=fileUrl("weapons/skins.webp");
+    }
+  }
   function render(keep=false) {
     // A friend's change may redraw the menu while the player types.
     const typing=keep&&document.activeElement?.matches?.(".room input")?document.activeElement:null;
@@ -756,7 +810,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if (!selector && screen!=="loading") el.insertAdjacentHTML?.("beforeend",legend());
     paintPad();
     for (const canvas of el.querySelectorAll("canvas[data-blueprint]")) blueprints.observe(canvas);
-    for (const canvas of el.querySelectorAll("canvas[data-skin]")) drawFinish(canvas,CAMOS.find(c=>c.id===canvas.dataset.skin),assets()?.skins?.image);
+    paintSwatches();
     const hole=el.querySelector(".model,.champion");
     if(hole) observer.observe(hole);
     if(scroll) el.querySelector("main").scrollTop=scroll;
