@@ -275,8 +275,10 @@ export function createGame({
   let time = 0,
     mode = "ready",
     first = true;
+  // Include the hidden podium in the grid's shader warm-up. Crossing the
+  // finish line should only reposition the cars and frame their photograph.
+  const podium = setDraw && renderer ? makePodium(scene, track, race.two, high) : null;
   let draw,
-    podium,
     warmed = false;
   function beforePass(slot, view) {
     if (mode === "ended" && podium && view && race.ended) {
@@ -361,11 +363,10 @@ export function createGame({
     mode = phase;
     if (phase === "ended" && race.ended && draw) {
       draw.setSplit(false);
-      if (changed || !podium) {
+      if (changed) {
         motor.frame(false);
         particles.reset();
         rubber.reset();
-        podium ??= makePodium(scene, track, race.two, high);
       }
       return;
     }

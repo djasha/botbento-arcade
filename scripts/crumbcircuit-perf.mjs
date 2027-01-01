@@ -1,6 +1,6 @@
 // Optional post-build headless Chrome run. The same three solo starts at
 // desktop density, with no external traffic or account. Timing is diagnostic:
-// the deterministic gate is that no new program links once racing starts.
+// no new program should link once racing starts. --finish checks through the podium.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -16,6 +16,7 @@ try {
 }
 
 const origin = "https://arcade.botbento.com";
+const throughFinish = process.argv.includes("--finish");
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || "chrome",
   args: ["--enable-gpu"],
@@ -102,6 +103,19 @@ try {
     assert.equal(result.error, 0);
     assert.equal(result.lost, false);
     assert.equal(result.links, links, "a program linked after the start");
+    if (throughFinish) {
+      const results = page.locator('.stage[data-mode="ended"] .result');
+      await results.waitFor({ timeout: 220_000 });
+      await page.keyboard.up("w");
+      assert.match(await results.locator("p").innerText(), /Best lap/);
+      const finish = await page.evaluate(() => {
+        const gl = document.querySelector("#world").getContext("webgl2");
+        return { links: window.links, lost: gl.isContextLost(), error: gl.getError() };
+      });
+      console.log(track, "finish", { ...finish, newLinks: finish.links - links });
+      assert.deepEqual(errors, []);
+      assert.deepEqual(finish, { links, lost: false, error: 0 }, "check the last lap and podium");
+    }
     await page.close();
   }
 } finally {

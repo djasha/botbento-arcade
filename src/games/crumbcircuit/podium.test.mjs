@@ -15,6 +15,7 @@ test("the finish photo keeps each driver clear of the result card when the scree
   }));
   for (const two of [true, false]) {
     const stand = makePodium(scene, course(two ? "sofa" : "toast"), two, true);
+    assert.equal(stand.visible, false, "the stand must not block the home straight");
     const count = stand.children.length;
     assert.ok(count > 0 && count <= 10);
     for (const [clientWidth, clientHeight] of [
@@ -28,6 +29,7 @@ test("the finish photo keeps each driver clear of the result card when the scree
       view.aspect = clientWidth / clientHeight;
       posePodium(stand, fleet, view, two, { clientWidth, clientHeight });
       view.updateMatrixWorld();
+      assert.equal(stand.visible, true);
       assert.equal(stand.children.length, count);
       const left = [];
       for (const [i, { car, shadow }] of fleet.entries()) {

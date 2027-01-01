@@ -2,11 +2,12 @@ import * as T from "three";
 import { INK, MILK, PI, turn, workshop } from "./craft.js";
 import { poseToy } from "./toys.js";
 
-// A photograph of the actual toys. Built once, on the first finish, on the
-// flat home straight. This group is released by the same scene as the cars.
+// Prepare the finish photo on the home straight with the rest of the track.
+// The stand stays hidden until posePodium brings the actual cars onto it.
 export function makePodium(scene, track, two, high) {
   const stand = new T.Group();
   stand.name = "Collector's plinth";
+  stand.visible = false;
   const p = track.sample(-4);
   stand.position.set(p.x, p.y + 0.035, p.z);
   stand.rotation.y = p.yaw;
