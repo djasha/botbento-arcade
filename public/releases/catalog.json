@@ -701,8 +701,13 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-02",
-      "latestSha": "3db8079",
+      "latestSha": "10d4864",
       "commits": [
+        {
+          "sha": "10d4864",
+          "date": "2027-01-02",
+          "summary": "Resume Crumb Circuit on the prepared track and stabilize high-refresh races"
+        },
         {
           "sha": "3db8079",
           "date": "2027-01-02",
@@ -727,11 +732,6 @@
           "sha": "330ed8e",
           "date": "2027-01-01",
           "summary": "Give Crumb Circuit a 3D finish photo, clearer rematches and tips for the next run"
-        },
-        {
-          "sha": "f6a2667",
-          "date": "2027-01-01",
-          "summary": "Rework Crumb Circuit with detailed tabletop worlds, skill racing and personal splits"
         }
       ]
     },
