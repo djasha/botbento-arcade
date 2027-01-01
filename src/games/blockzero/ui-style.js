@@ -166,6 +166,14 @@ const css = `
   & kbd{display:inline-grid;place-items:center;font:bold .86em/1 Arial,sans-serif;width:3.2em;height:1.65em;border:1px solid #ffffff70;border-radius:2px;color:#fff;white-space:nowrap}
 }
 .stage[data-live=lobby]:has(.selector-shade) .hudtop{display:none}
+/* Share the host's top row on short landscape phones so the gun still has
+   space above its stats when the controller legend is visible. */
+@media (560px <= width < 740px) and (height < 380px) {
+  .stage[data-live=lobby] .bz.lobby:has(.firearm){padding-top:var(--top)}
+  .stage[data-live=lobby] .bz.lobby:has(.firearm) nav{margin-inline:calc(var(--left) + 50px - var(--pad)) calc(var(--right) + 258px - var(--pad))}
+  .stage[data-live=lobby] .bz.lobby:has(.firearm) nav button{font-size:12px;padding-inline:2px}
+  .stage[data-live=lobby] .bz.lobby:has(.firearm) nav .rank-badge{display:none}
+}
 .bz.lobby {
   container-name:lobby;z-index:10;display:flex;flex-direction:column;touch-action:pan-x pan-y;--pad:clamp(14px,3.6vmin,48px);
   padding:max(var(--pad),env(safe-area-inset-top)) max(var(--pad),env(safe-area-inset-right)) max(var(--pad),env(safe-area-inset-bottom)) max(var(--pad),env(safe-area-inset-left));
@@ -425,6 +433,109 @@ const css = `
     & .roster span{font-size:18px}
     & .roster small{font-size:11px}
     & .roster button{gap:6px}
+  }
+  /* Gunsmith only. The in-match bar and the blade keep their own layout. */
+  &.kit-notice>[role=status]:not(:empty){pointer-events:none;cursor:default;border-left:3px solid var(--mint)}
+  & .smith.firearm .slots{position:relative}
+  & .gun-list{display:grid;gap:inherit}
+  & .smith .build-tools{display:flex;gap:6px}
+  & .build-tools button{flex:1 0 auto;border:1px solid #b8dce038;color:#def6f5;font:600 13px/1.1 Arial,sans-serif;min-height:36px;padding:.5em;gap:.5em}
+  & .build-tools button:enabled:is(:hover,:focus-visible){color:var(--mint);border-color:var(--mint);background:#4fe9da16}
+  & .build-tools button:disabled{color:#97a6ae;background:#ffffff04;border-color:#ffffff12}
+  & .build-tools .ask{color:#ffafbc;border-color:#ff607a}
+  & .smith :is(.gun,.part)[aria-pressed=false]:is(:hover,:focus-visible){border-color:var(--gold);background:#ffb84a16;box-shadow:inset 0 -2px var(--gold)}
+  & .firearm .display{min-width:0;container:gun / inline-size}
+  & .ballistics{--good:#5af5a2;--bad:#ff637e;flex:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.25em 2em;color:var(--pale);font-size:14px}
+  & .ballistics h2{display:flex;align-items:center;color:white}
+  & .ballistics .comparing{margin-left:auto;font:normal .72em/1 var(--num);letter-spacing:.06em;color:var(--mint);text-shadow:none}
+  & .ballistics[data-compare] .comparing{color:var(--gold)}
+  & .ballistics .comparing svg{width:1.35em;color:inherit}
+  & .ballistics .damage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:inherit;padding:1em 0}
+  & .ballistics :is(b,strong){display:flex;align-items:center;gap:.55em;float:none;margin-top:.12em;color:white;font-size:1.25em;line-height:1.3;white-space:nowrap}
+  & .ballistics .damage>div:first-child strong{color:var(--gold)}
+  & .ballistics .damage small{margin-top:.15em}
+  & .ballistics .delta{display:inline-block;padding:.14em .4em;border-radius:2px;line-height:1;font-size:.8em;font-style:normal}
+  & .ballistics .delta.gain{color:var(--good);background:#19df7824}
+  & .ballistics .delta.loss{color:#ff8396;background:#ff325c29}
+  & .ballistics .track{height:6px;background:#b9e3f420}
+  & .ballistics .track .gain{background:var(--good)}
+  & .ballistics .track .loss{background:var(--bad)}
+  & .ballistics .track i+i{min-width:3px;box-shadow:inset 1px 0 #081119}
+  @container gun (width < 860px) {
+    & .ballistics{font-size:12px;gap:.85em 1.25em;padding:16px}
+    & .ballistics h2{font-size:2em}
+  }
+  @container gun (width < 620px) {
+    & .ballistics{font-size:11px;gap:6px 9px;padding:8px 10px}
+    & .ballistics h2{font-size:1.75em;white-space:nowrap}
+    & .ballistics .damage{padding:3px 0}
+    & .ballistics :is(b,strong){margin-top:0;font-size:1.14em;gap:.35em}
+    & .ballistics b{flex-direction:column;align-items:start;gap:1px;height:32px}
+    & .ballistics .delta{font-size:11px;padding:.12em .25em}
+    & .ballistics .track{height:4px;margin-top:3px}
+    & .ballistics .damage small{font-size:10px}
+  }
+  @container gun (width < 340px) {
+    & .ballistics{gap:5px 7px;padding:7px;font-size:10px}
+    & .ballistics h2>svg{display:none}
+    & .ballistics .delta{font-size:10px}
+    & .ballistics b{height:31px}
+  }
+  @container lobby (width < 1350px) {
+    & .smith.firearm .slot svg{display:none}
+    & .smith.firearm .slot{grid-template-columns:minmax(0,1fr)}
+  }
+  @container lobby (width < 960px) {
+    & .smith.firearm .slot[aria-pressed=true]{position:static;backdrop-filter:none;transform:none}
+    & .smith.firearm .slot[aria-pressed=true] small{display:block;position:absolute;left:0;bottom:0;font-size:11px;color:#e4f2f4;pointer-events:none}
+    & .smith.firearm .slot-state{align-self:start;padding-top:2px}
+    & .smith.firearm .slot-tools{grid-template-columns:1fr repeat(3,42px)}
+  }
+  @container lobby (width < 710px) {
+    & .smith.firearm{gap:7px}
+    & .smith.firearm .display{height:48%;min-height:202px}
+    & .smith.firearm .kit{padding:9px;gap:7px;min-height:0}
+    & .build-tools button{font-size:12px;padding-inline:.3em}
+    & .smith .attachment{padding:7px}
+    & .gun-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+    & .kit .gun-list .gun{display:grid;grid-template-columns:auto 1fr;gap:3px 7px;font-size:12px;padding:6px}
+    & .gun-list .gun span{display:contents}
+    & .gun-list .gun svg{height:1.4em;width:3em}
+    & .gun-list .gun small{grid-column:1/-1;margin:0}
+  }
+  @container lobby (width < 360px) {
+    & .smith.firearm .slot[aria-pressed=true] small{font-size:10px}
+    & .smith .parts .part{font-size:11px;padding-inline:.25em}
+  }
+  @container lobby (height < 480px) or ((width < 360px) and (height < 560px)) {
+    & .smith.firearm .display{min-height:236px}
+    & .ballistics{padding:6px;gap:4px 8px;font-size:10px}
+    & .ballistics h2{font-size:1.6em}
+    & .ballistics .damage small{display:none}
+    & .ballistics .track{height:3px;margin-top:2px}
+    & .ballistics b{height:28px;gap:0}
+  }
+  @container lobby (height < 480px) {
+    & .smith.firearm{display:grid;grid-template-columns:46% minmax(0,1fr);gap:5px 10px}
+    & .smith.firearm .slots{order:0;gap:4px;grid-column:1}
+    & .smith.firearm .display{height:auto;min-height:0;grid-area:1/2/-1/3}
+    & .smith.firearm .kit{height:100%}
+    & .build-tools button{flex:1 1 auto;font-size:11px;gap:4px}
+  }
+  @container lobby (width < 710px) and (height < 480px) {
+    & .smith.firearm .slot-row{grid-template-columns:1fr 1fr 1fr 1.3fr 1fr}
+    & .smith.firearm .slot b{font-size:12px;letter-spacing:0}
+    & .smith.firearm .slot-tools{grid-template-columns:1fr repeat(3,32px)}
+    & .smith.firearm .slot-tools button{width:32px}
+    & .smith.firearm .slot[aria-pressed=true] small{font-size:10px}
+    & .kit .gun-list{grid-template-columns:1fr}
+    & .kit .tabs button{padding-inline:1px}
+    & .kit .build-tools svg{display:none}
+  }
+  @container lobby (width < 710px) and (height < 300px) {
+    &:has(.firearm) main{padding-top:4px}
+    & .ballistics{line-height:1.1;padding-block:4px;row-gap:3px}
+    & .ballistics b{height:26px;line-height:1.1}
   }
   & .behind-rules{display:contents}
   & .rule-shade{position:absolute;inset:0;display:flex;background:#03090dbd;backdrop-filter:blur(7px);padding:12px;z-index:3}

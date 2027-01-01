@@ -4,7 +4,7 @@ import { MODES } from "./sim.js";
 import { WEAPONS, CLASSES, byClass, SLOTS, ATTACHMENTS, MELEE, SPRINT, allows, tune, rankOf, LEVELS } from "./weapons.js";
 import { connectionStatus, connectionText, slotAction, slotBar } from "./loadouts.js";
 import { emblem, icon, postcard, gunIcon } from "./icons.js";
-import { owns, resetSettings } from "./profile.js";
+import { cloneSlot, cloneTarget, factoryFitted, owns, resetAttachments, resetSettings } from "./profile.js";
 import { privacyFields } from "./privacy.js";
 import { assets, canStream, fileUrl } from "./assets.js";
 import { drawFinish } from "./finishes.js";
@@ -68,6 +68,7 @@ const keyName = code => ({Mouse0:"LMB",Mouse1:"MMB",Mouse2:"RMB",ShiftLeft:"Shif
 const reserved = /^F([2-6]|11)$/;
 // Notices that only confirm something leave by themselves. Errors, links and calls to act stay until the player moves on.
 const passing = /^(Invite link copied|Spectator link copied|Cloud synced|Swapped with|All settings restored|Controls restored)/;
+const kitNotice = /^(Cloned to Slot|Attachments reset)/;
 const SIDES = [{id:0,name:"Balance teams"},{id:1,name:"Alpha"},{id:2,name:"Bravo"}];
 // Domination runs on the directory simulation, including in private rooms.
 const onlineModes = {...MODES, domination:{id:"domination",name:"Domination",teams:true,goal:200,seconds:420}};
@@ -94,9 +95,45 @@ const TIPS = [
   "The olive, watermelon and tatreez finishes are earned with achievements. See Career.", "Crouch behind cover: your hitbox drops with your view.",
 ];
 const metrics = [
-  ["Magazine",w=>w.mag,50],["Range",w=>w.falloff[0],90,"m"],["Shell speed",w=>w.launcher?.speed,45," m/s"],["Aim time",w=>w.ads*1000,420,"ms",true],
-  ["Recoil",w=>w.recoil.pitch,4,"°",true],["Reload",w=>w.reload,4,"s",true],["Hip spread",w=>w.hip,6,"°",true],
+  ["Magazine",w=>w.mag,50],["Range",w=>w.launcher?undefined:w.falloff[0],90," m"],["Shell speed",w=>w.launcher?.speed,45," m/s"],
+  ["Aim time",w=>w.ads*1000,420," ms",true],["Recoil",w=>w.recoil.pitch,4,"°",true],
+  ["Reload",w=>w.reload,4," s",true],["RPM",w=>w.rpm,1100],["Sprint",w=>w.move*SPRINT,9," m/s"],["Hip spread",w=>w.hip,6,"°",true],
 ];
+const zones=[["Head","head"],["Chest","damage"],["Limbs","lower"]];
+// Compare the displayed numbers, including the sign on lower-is-better stats.
+// A launcher's shell speed and a rifle's falloff have no common baseline.
+export function compareStats(equipped, candidate=equipped) {
+  function row(name, before, after, max, unit="", lower=false) {
+    const value=+after.toFixed(2), base=+(before??after).toFixed(2);
+    const delta=+(value-base).toFixed(2), scale=Math.max(max,base,value);
+    return {name,value,unit,delta,tone:!delta?"":(delta<0)===lower?"gain":"loss",
+      start:100*Math.min(base,value)/scale,width:100*Math.abs(delta)/scale};
+  }
+  const stats=[];
+  for (const [name,get,max,unit,lower] of metrics) {
+    const value=get(candidate);
+    if (value!=null) stats.push(row(name,get(equipped),value,max,unit,lower));
+  }
+  // Compare complete shots even when a shotgun fires several pellets.
+  const base=equipped.launcher?candidate:equipped;
+  const max=Math.max(base.head*base.pellets,candidate.head*candidate.pellets);
+  const damage=candidate.launcher?[]:zones.map(([name,key])=>row(name,base[key]*base.pellets,candidate[key]*candidate.pellets,max));
+  return {stats,damage};
+}
+function gunStats(equipped,candidate=equipped,label="") {
+  const {stats,damage}=compareStats(equipped,candidate), shell=candidate.launcher;
+  const badge=r=>r.delta?`<em class="delta ${r.tone}">${r.delta>0?"+":""}${r.delta}${r.unit}</em>`:"";
+  const bar=r=>`<div class="track"><i style="width:${r.start}%"></i>${r.delta?`<i class="${r.tone}" style="width:${r.width}%"></i>`:""}</div>`;
+  const heading=`<h2>${gunIcon(equipped.id)}${esc(equipped.name)}<span class="comparing">${label?icon("arrow")+esc(label):"Equipped"}</span></h2>`;
+  const hit=shell?[["Direct hit",shell.direct,"1 shot to kill"],["Blast",shell.damage+"–"+shell.edge,"centre to edge"],["Radius",shell.radius+" m","walls stop it"]]
+    .map(([name,value,note])=>`<div>${name}<strong>${value}</strong><small>${note}</small>${bar({start:100})}</div>`).join(""):damage.map(r=>{
+      const shots=Math.ceil(100/r.value), pellets=candidate.pellets;
+      const value=pellets>1 && !r.delta?r.value/pellets+"×"+pellets:r.value;
+      return `<div data-stat="${r.name}">${r.name}<strong>${value}${badge(r)}</strong><small>${shots} shot${shots===1?"":"s"} to kill</small>${bar(r)}</div>`;
+    }).join("");
+  return heading+`<div class="damage">${hit}</div>`+stats.map(r=>
+    `<div data-stat="${r.name}">${r.name}<b>${r.value}${r.unit}${badge(r)}</b>${bar(r)}</div>`).join("");
+}
 // The blade everybody carries: the same row format, read from what the simulation swings.
 const DRAW = .22;
 const bladeMetrics = [["Swing speed",MELEE.time,1,"s"],["Lunge reach",MELEE.range,3," m"],["Draw time",DRAW*1000,420,"ms"]];
@@ -283,7 +320,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       changed();
     }
   });
-  let inspected=null, naming=false, asking=0;
+  let inspected=null, naming=false, asking=0, replacing;
   const explanation="Sync controls, loadouts, default operator, career & quick-join friends";
   let signIn;
   function clearSignIn() {
@@ -614,6 +651,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       `<div style="grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:inherit">`+[...bladeMetrics,["Movement speed",pace,SPRINT," m/s"]].map(([name,value,max,unit])=>
         `<div>${name}<b>${+value.toFixed(2)}${unit}</b><div class="track"><i style="width:${Math.min(100,value/max*100)}%"></i></div></div>`).join("")+"</div>";
   }
+  function buildTools(id) {
+    const {index,replace}=cloneTarget(profile), confirm=replace && replacing===index;
+    const clone=btn("slotClone",icon("copy")+(confirm?"Replace Slot "+(index+1)+"?":"Clone Slot"),confirm?"ask":"",
+      `title="${replace?"Confirm replacement of":"Clone to"} Slot ${index+1}"`);
+    const reset=btn("resetAttachments",icon("reset")+"Reset Attachments","",factoryFitted(profile.loadout,id)?"disabled":"");
+    return `<div class="build-tools">${clone}${reset}</div>`;
+  }
   function loadout() {
     const load = profile.loadout, operator = slot==="operator", melee = slot==="melee", id=melee?slot:load[slot], build=load.builds[id];
 
@@ -629,31 +673,23 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       tools=bladeCard();
       stats=bladeStats(tune(load.primary,load.builds[load.primary]).move*SPRINT);
     } else {
-      title=WEAPONS[id].name;
       const group=category||WEAPONS[id].class;
       tools=tabs("pane",["guns","parts","finishes"],pane);
       if(pane==="guns") {
         if(slot==="primary") tools+='<div class="tabs">'+Object.keys(CLASSES).filter(k=>k!=="side").map(k=>
           btn("class:"+k,CLASSES[k].short,"",`title="${CLASSES[k].name}" aria-pressed="${group===k}"`)).join("")+'</div>';
-        tools+=byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("");
+        tools+='<div class="gun-list">'+byClass(group).map(k=>btn("gun:"+k,gunIcon(k)+`<span>${WEAPONS[k].name}<small>${WEAPONS[k].note}</small></span>`,"gun",'aria-pressed="'+(k===id)+'"')).join("")+'</div>';
       } else if(pane==="finishes") tools+='<div class="finishes">'+CAMOS.map(c=>reward(c)).join("")+'</div>';
       else tools+=SLOTS.map(key=>attachmentCard(id,key,build)).join("");
-      const base=tune(id), current=tune(id,build);
-      const pellets=current.pellets;
-      const shell=current.launcher;
-      stats=shell?`<div class="damage"><span>${current.rpm} RPM<br>40 mm high explosive</span>${[["Direct hit",shell.direct,"1 shot to kill"],["Blast",shell.damage+"–"+shell.edge,"centre to edge"],["Radius",shell.radius+" m","walls stop it"]].map(([name,value,note])=>
-        `<span class="zone-stat"><i style="width:100%"></i>${name} <strong>${value}</strong><br>${note}</span>`).join("")}</div>`:`<div class="damage"><span>${current.rpm} RPM<br>Close range</span>${[["Head",current.head],["Upper body",current.damage],["Lower body",current.lower]].map(([name,value])=>{
-        const shots=Math.ceil(100/(value*pellets));
-        return `<span class="zone-stat"><i style="width:${value/current.head*100}%"></i>${name} <strong>${value}${pellets>1?"×"+pellets:""}</strong><br>${shots} shot${shots===1?"":"s"} to kill</span>`;
-      }).join("")}</div>`;
-      stats+=metrics.filter(([name])=>name!==(shell?"Range":"Shell speed")).map(([name,get,max,unit="",lower])=>{
-        const a=get(base),b=get(current); max=Math.max(max,a,b); const start=Math.min(a,b)/max*100;
-        return `<div>${name}<b>${+b.toFixed(2)}${unit}</b><div class="track"><i style="width:${start}%"></i><i class="${(a>b)===!!lower?"gain":"loss"}" style="width:${100*Math.abs(a-b)/max}%"></i></div></div>`;
-      }).join("");
+      stats=gunStats(tune(id,build));
     }
-    return `<section class="smith">${operator?"":slotBar(profile,{account:state,naming,asking:asking>Date.now()})}<div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${slotTabs()}${tools}
+    const firearm=!operator && !melee;
+    const utilities=firearm && profile.presets?.length?buildTools(id):"";
+    const specs=firearm?'class="panel specs ballistics" aria-live="polite"':'class="panel specs"';
+    if (!firearm) stats=`<h2>${operator?"":gunIcon(id)}${esc(title)}</h2>`+stats;
+    return `<section class="smith${firearm?" firearm":""}">${operator?"":slotBar(profile,{account:state,naming,asking:asking>Date.now()})}<div class="panel kit"><h2>${operator?"Operators":"Gunsmith"}</h2>${utilities}${slotTabs()}${tools}
       ${screen==="respawn"?btn("resume","Deploy","cta"):""}</div>
-      <div class="display"><div class="model">${operator?framing():""}</div><div class="panel specs"><h2>${operator?"":gunIcon(id)}${esc(title)}</h2>${stats}</div></div></section>`;
+      <div class="display"><div class="model">${operator?framing():""}</div><div ${specs}>${stats}</div></div></section>`;
   }
   const keyOf=action=>keyName(settings().keys[action]??defaults[action]);
   /** Keys that belong to a place or a moment, not to an action of their own. */
@@ -834,7 +870,9 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
   }
   function fade() {
     clearTimeout(toastTimer);
-    if (state.status===CONNECT_CONFIRM || passing.test(state.status||"")) toastTimer=setTimeout(()=>status(""),4500);
+    const brief=kitNotice.test(state.status);
+    el.classList.toggle("kit-notice",brief);
+    if (brief || state.status===CONNECT_CONFIRM || passing.test(state.status||"")) toastTimer=setTimeout(()=>status(""),brief?2200:4500);
   }
   function status(text) {
     state.status=text; fade();
@@ -867,6 +905,9 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     status(""); binding=null;
     if(signIn && op!=="connect") { clearSignIn(); el.querySelector(".link-notice")?.remove(); }
     if (action!=="reset:all") confirmUntil=0;
+    if (op!=="slotReset") asking=0;
+    const confirmed=replacing;
+    replacing=undefined;
     const wasNaming=naming;
     if (naming) keepName();
     switch(op) {
@@ -894,6 +935,12 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       case "default": profile.look=inspected; changed(true); break;
       case "frame": return on.frame?.({full:2.04,gear:1.105,face:.54}[id]);
       case "wear": if(slotAction(profile,op,id)) {category=null; changed(true);} break;
+      case "slotClone":
+        if (!cloneSlot(profile,confirmed)) { replacing=cloneTarget(profile).index; break; }
+        changed(); status("Cloned to Slot "+(profile.slot+1)); break;
+      case "resetAttachments":
+        if (resetAttachments(profile.loadout,profile.loadout[slot])) { changed(true); status("Attachments reset"); }
+        break;
       case "slotSave": slotAction(profile,op); changed(); break;
       case "slotRename":
         naming=!wasNaming; render(true); el.querySelector("[data-slot-name]")?.select(); return;
@@ -1009,8 +1056,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if(horizontal&&n.dataset.do?.startsWith("part:")) {
       const chips=[...n.parentElement.children], i=chips.indexOf(n);
       const next=chips[(i+(left?-1:1)+chips.length)%chips.length];
-      next.focus({preventScroll:true});
-      return next.click();
+      return next.focus();
     }
     if(horizontal&&n.closest?.(".feature")) return act("cycle:"+n.dataset.do.split(":")[1],left?-1:1);
     if(horizontal&&n.dataset.do?.startsWith("cycle:")) return act(n.dataset.do,left?-1:1);
@@ -1036,6 +1082,31 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     if (tile?.matches(".arena-tile") && el.contains(tile)) previewArena(tile);
   }
   el.addEventListener("focusin",syncArenaPreview);
+  // Only replace the readout. The focused control, scroller and turntable
+  // keep their identity and the profile is untouched until activation.
+  function compareOption(e) {
+    const button=e.target, action=button.dataset?.do;
+    if (!action || !(action.startsWith("gun:") || action.startsWith("part:"))) return;
+    const panel=el.querySelector(".ballistics");
+    if (!panel) return;
+    const leaving=e.type==="mouseleave" || e.type==="pointerleave" || e.type==="focusout";
+    if (leaving && panel.dataset.compare!==action) return;
+    const {loadout}=profile, id=loadout[slot];
+    if (!id) return;
+    const build=loadout.builds[id], equipped=tune(id,build);
+    if (leaving || button.getAttribute("aria-pressed")==="true") {
+      if (panel.dataset.compare) {
+        delete panel.dataset.compare;
+        panel.innerHTML=gunStats(equipped);
+      }
+    } else if (panel.dataset.compare!==action) {
+      const [op,key,option]=action.split(":");
+      const next=op==="gun"?tune(key,loadout.builds[key]):tune(id,{...build,[key]:option});
+      panel.dataset.compare=action;
+      panel.innerHTML=gunStats(equipped,next,op==="gun"?next.name:button.getAttribute("aria-label"));
+    }
+  }
+  for (const event of ["pointerenter","pointerleave","mouseleave","focusin","focusout"]) el.addEventListener(event,compareOption,true);
   el.onpointerover=e=>{
     const tile=selector==="map" && e.target.closest(".arena-tile");
     if (tile && e.pointerType==="mouse" && tile!==document.activeElement) {
@@ -1130,7 +1201,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     clearSignIn();
     if(!screen) { window.addEventListener("keydown",keyboard,true); poll.reset(); raf=requestAnimationFrame(pad); }
     clearTimeout(toastTimer); state.status="";
-    screen=name; selector=null; editing=rulesOpen=naming=false; asking=0;
+    screen=name; selector=null; editing=rulesOpen=naming=false; asking=0; replacing=undefined;
     if(name==="settings" && group===controlGroup) control=device;
     if(name==="loadout"||name==="respawn") { slot="primary"; category=null; pane="guns"; }
     paused=name==="pause"||name==="respawn"; binding=null;
