@@ -35,14 +35,16 @@ function makeMotor(ctx, output, pan, index, road) {
   rubber.connect(air);
   // Reuse the road noise through a separate moving band. The jet opens
   // with a short pressure burst, then thins out while the car is airborne.
-  const jet = ctx.createBiquadFilter(), thrust = ctx.createGain();
+  const jet = ctx.createBiquadFilter(),
+    thrust = ctx.createGain();
   jet.type = "bandpass";
   jet.Q.value = 0.94;
   thrust.gain.value = 0;
   tyres.connect(jet);
   jet.connect(thrust);
   thrust.connect(ear);
-  let boosting = false, fired = -1;
+  let boosting = false,
+    fired = -1;
   motor.start();
   gear.start();
   tyres.start(0, index * 0.37);
@@ -77,6 +79,7 @@ export function motorSound(options, split) {
     bus,
     mix,
     engines,
+    lastTick,
     disabled = !Audio || typeof options.audible !== "function" || options.mode === "botvbot";
   function open() {
     ctx = new Audio();
@@ -91,6 +94,7 @@ export function motorSound(options, split) {
   }
   function silence() {
     if (!ctx || !bus) return;
+    lastTick = undefined;
     const now = ctx.currentTime;
     bus.gain.cancelScheduledValues(now);
     bus.gain.setTargetAtTime(0, now, 0.018);
@@ -104,12 +108,16 @@ export function motorSound(options, split) {
   return {
     frame(playing, cars, slot, tick) {
       if (disabled) return;
-      if (!playing || tick < 0 || !options.audible() || options.getAudioSettings?.().sfx === 0) {
+      if (!playing || !options.audible() || options.getAudioSettings?.().sfx === 0) {
         silence();
         return;
       }
       try {
+        // Build the silent motor during the countdown, before lights out.
         if (!ctx) open();
+        if (tick < 0 || lastTick === tick) return;
+        // A 120 Hz display can draw two frames from one physics tick.
+        lastTick = tick;
         if (ctx.state === "suspended") ctx.resume().catch(() => {});
         const now = ctx.currentTime;
         // Don't leave a motor stuck running after a pause, visibility change

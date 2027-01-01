@@ -48,9 +48,20 @@ export function lightbox(renderer, id) {
 export function surfaceLight(mat, id, finish = "paint") {
   if (!mat.isMeshStandardMaterial || mat.userData.houseFinish) return;
   mat.userData.houseFinish = finish;
-  const velvet = finish === "felt" || finish === "peel" || finish === "sugar" || finish === "berry";
+  const skin = finish === "peel" || finish === "sugar" || finish === "berry";
+  const velvet = finish === "felt" || skin;
+  const polished = finish === "road" || finish === "floor";
   const night = id === "moon";
-  mat.customProgramCacheKey = () => "crumb-2-" + finish + "-" + id;
+  // Share the program wherever the generated GLSL is identical. Colour,
+  // roughness and metalness are still separate material uniforms.
+  const variant = skin
+    ? "skin"
+    : polished
+      ? "polished"
+      : velvet || finish === "syrup" || finish === "leaf"
+        ? finish
+        : "plain";
+  mat.customProgramCacheKey = () => "crumb-2-" + variant + "-" + id;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "varying vec3 setPoint;\n" +
@@ -86,7 +97,7 @@ export function surfaceLight(mat, id, finish = "paint") {
           `
       #include <normal_fragment_maps>
       ${
-        finish === "peel" || finish === "sugar" || finish === "berry"
+        skin
           ? `
         float skin = fleck(floor(p*26.));
         normal=normalize(normal+vec3(skin-.5,tooth,.0)*.155*closeUp);
@@ -125,7 +136,7 @@ export function surfaceLight(mat, id, finish = "paint") {
           : ""
       }
       ${
-        finish === "road" || finish === "floor"
+        polished
           ? `
         float lightPanes=smoothstep(.03,.34,bar);
         // Keep the low-angle clear coat translucent at grazing angles.

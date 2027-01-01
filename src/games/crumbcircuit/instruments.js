@@ -6,7 +6,8 @@ import { paintSurface } from "./surfaces.js";
 // A viewport-local instrument cluster. A horizontal or vertical split gets
 // a full readout per driver. The shell still owns all controls and navigation.
 export function instruments(renderer, race, options) {
-  if (!renderer?.isWebGLRenderer || typeof document === "undefined") return { panel() {}, dispose() {} };
+  if (!renderer?.isWebGLRenderer || typeof document === "undefined")
+    return { panel() {}, draw() {}, dispose() {} };
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 2;
@@ -37,6 +38,9 @@ export function instruments(renderer, race, options) {
       ctx.clearRect(0, 0, w, h);
       fn(ctx);
       map.needsUpdate = true;
+      // Upload before the world pass so a Canvas copy never interrupts
+      // the full-resolution colour resolve between the lens and the dials.
+      renderer.initTexture(map);
     }
     const panel = { place, refresh, mesh, map };
     screens.push(panel);
@@ -50,12 +54,13 @@ export function instruments(renderer, race, options) {
   const tags = race.two ? [screen(132, 92), screen(132, 92)] : [];
   const tip = new T.Vector3();
   const vp = new T.Vector4();
-  const path = [];
+  const path = new Path2D();
   const track = race.track;
   for (let i = 0; i < 175; i++) {
     const p = track.sample((track.length * i) / 175);
-    path.push([65 + 2.18 * p.x, 135 + 2.18 * p.z]);
+    path.lineTo(65 + 2.18 * p.x, 135 + 2.18 * p.z);
   }
+  path.closePath();
   const fill = "#fffbed",
     petrol = "#111b30e8",
     cyan = "#62ffe3",
@@ -94,16 +99,13 @@ export function instruments(renderer, race, options) {
     gauge.place(Math.max(3, Math.min(x, w - size - 3)), Math.max(4, y), size, size / 3, vp);
     if (!two && w >= 820 && h >= 500) {
       radar.refresh(String(Math.floor(race.tick / 4)), (ctx) => {
-        ctx.beginPath();
-        for (const [x, y] of path) ctx.lineTo(x, y);
-        ctx.closePath();
         ctx.lineJoin = "round";
         ctx.lineWidth = 21;
         ctx.strokeStyle = "#121a34d4";
-        ctx.stroke();
+        ctx.stroke(path);
         ctx.lineWidth = 7;
         ctx.strokeStyle = "#fff6e2d4";
-        ctx.stroke();
+        ctx.stroke(path);
         for (const p of [...race.cars].sort((a, b) => Number(a === c) - Number(b === c))) {
           const q = track.sample(p.distance),
             active = p === c;
@@ -200,6 +202,9 @@ export function instruments(renderer, race, options) {
         plate.place(left, h - margin - d * 0.157 - 6, d, d * 0.157, vp);
       }
     }
+  }
+  function draw() {
+    if (race.ended || !race.tick) return;
     const auto = renderer.autoClear;
     try {
       renderer.autoClear = false;
@@ -210,6 +215,10 @@ export function instruments(renderer, race, options) {
   }
   return {
     panel,
+    draw,
+    prepare() {
+      renderer.compile?.(scene, camera);
+    },
     dispose() {
       for (const s of screens) {
         s.map.dispose();

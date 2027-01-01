@@ -8,8 +8,10 @@ varying vec2 vUv;
 uniform sampler2D frame, depthMap;
 uniform vec2 pixel, clipPair, action;
 uniform float time, speed, night, kick;
+// Both inputs are single-level targets. Reading level zero directly avoids
+// computing coordinate derivatives at every tap of the lens.
 float metres(vec2 uv) {
-  float z = texture2D(depthMap,uv).r;
+  float z = textureLod(depthMap,uv,0.).r;
   return clipPair.x / max(0.00001, 1.0 - z * clipPair.y);
 }
 float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
@@ -17,7 +19,7 @@ void main() {
   vec2 uv = vUv, off = uv - vec2(.5,.53);
   float r = dot(off, off);
   float z = metres(uv);
-  vec3 original = texture2D(frame,uv).rgb;
+  vec3 original = textureLod(frame,uv,0.).rgb;
   vec3 colour = original, glow = vec3(0.);
   float weight = 1.;
   // Keep the entire route to the next jump in focus, soften the back wall
@@ -28,6 +30,8 @@ void main() {
   float edge = smoothstep(.032,.38,r);
   vec2 aspect = vec2(pixel.x / pixel.y,1.);
   vec2 drive = off * speed * edge * .041;
+  float depthWindow=max(.7,.19*z);
+  float horizon=clamp(.17/z,.002,.029);
   float blocked=0.;
   // Fixed disk samples avoid the swimming speckle of a rotating kernel.
   vec2 a=vec2(1.,0.);
@@ -37,16 +41,16 @@ void main() {
     vec2 dir=blur*sampleOffset + drive*(f-.5);
     vec2 tap=uv+dir;
     float dz=metres(tap)-z;
-    float w=1.0-smoothstep(.8,2.1,abs(dz)/max(.7,.19*z));
-    colour += min(texture2D(frame,tap).rgb,vec3(12.))*w;
+    float w=1.0-smoothstep(.8,2.1,abs(dz)/depthWindow);
+    colour += min(textureLod(frame,tap,0.).rgb,vec3(12.))*w;
     weight += w;
-    vec3 shine = texture2D(frame,uv+sampleOffset*.016).rgb;
+    vec3 shine = textureLod(frame,uv+sampleOffset*.016,0.).rgb;
     float br = max(max(shine.r,shine.g),shine.b);
     glow+=shine*smoothstep(.91,2.4,br)*min(1.,4./max(br,.01));
     #ifdef DETAIL
     // A small depth horizon under tyres, props and track mouldings. Long
     // depth discontinuities are silhouettes and must never acquire a halo.
-    vec2 s=sampleOffset*clamp(.17/z,.002,.029);
+    vec2 s=sampleOffset*horizon;
     float h = z-metres(uv+s);
     float b = z-metres(uv-s);
     blocked+=smoothstep(.01,.17,min(h,b)+.29*max(h,b))*(1.-smoothstep(.23,.82,max(abs(h),abs(b))));

@@ -1,0 +1,109 @@
+// Optional post-build headless Chrome run. The same three solo starts at
+// desktop density, with no external traffic or account. Timing is diagnostic:
+// the deterministic gate is that no new program links once racing starts.
+import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+let chromium;
+try {
+  ({ chromium } = await import("playwright"));
+} catch {
+  const cli = realpathSync(execFileSync("which", ["playwright"], { encoding: "utf8" }).trim());
+  ({ chromium } = createRequire(cli)("playwright"));
+}
+
+const origin = "https://arcade.botbento.com";
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || "chrome",
+  args: ["--enable-gpu"],
+});
+const errors = [];
+try {
+  for (const track of ["toast", "sofa", "moon"]) {
+    const page = await browser.newPage({
+      viewport: { width: 1512, height: 900 },
+      deviceScaleFactor: 2,
+      serviceWorkers: "block",
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => {
+      if (/shader error|context lost|WebGL: INVALID/i.test(m.text())) errors.push(m.text().slice(0, 180));
+    });
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin || url.pathname.startsWith("/v1/")) return route.fulfill({ json: {} });
+      return route.fulfill({ path: resolve("dist", "." + url.pathname) });
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem("arcade.sound", "off");
+      const proto = WebGL2RenderingContext.prototype,
+        link = proto.linkProgram;
+      window.links = 0;
+      proto.linkProgram = function (program) {
+        window.links++;
+        return link.call(this, program);
+      };
+    });
+    await page.goto(origin + "/crumbcircuit.html");
+    const start = page.locator('.stage[data-mode="ready"] .launch #start');
+    await start.waitFor();
+    if (track !== "toast") await page.locator(`[data-field=stage] [data-choice="${track}"]`).click();
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    const links = await page.evaluate(() => window.links);
+    await start.click();
+    await page.locator('.stage[data-mode="play"]').waitFor();
+    await page.keyboard.down("w");
+    const sample = page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const canvas = document.querySelector("#world"),
+            gl = canvas.getContext("webgl2");
+          const intervals = [];
+          let start, previous;
+          function frame(now) {
+            start ??= now;
+            if (previous && now - start > 2400) intervals.push(now - previous);
+            previous = now;
+            const progress = Number(document.querySelector("#progress i").style.transform.slice(7, -1));
+            if ((now - start < 9000 || progress < 0.1) && now - start < 30000)
+              return requestAnimationFrame(frame);
+            intervals.sort((a, b) => a - b);
+            const ms = (p) => Math.round(intervals[Math.floor(p * (intervals.length - 1))] * 10) / 10;
+            resolve({
+              links: window.links,
+              progress,
+              frames: intervals.length,
+              width: canvas.width,
+              height: canvas.height,
+              p50: ms(0.5),
+              p95: ms(0.95),
+              p99: ms(0.99),
+              error: gl.getError(),
+              lost: gl.isContextLost(),
+            });
+          }
+          requestAnimationFrame(frame);
+        }),
+    );
+    await page.waitForTimeout(3000);
+    await page.keyboard.press("Space");
+    await page.keyboard.down("Shift");
+    await page.waitForTimeout(640);
+    await page.keyboard.up("Shift");
+    const result = await sample;
+    console.log(track, { ...result, newLinks: result.links - links });
+    assert.deepEqual(errors, []);
+    assert.ok(links > 0 && result.frames > 0 && result.progress >= 0.1);
+    assert.equal(result.error, 0);
+    assert.equal(result.lost, false);
+    assert.equal(result.links, links, "a program linked after the start");
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

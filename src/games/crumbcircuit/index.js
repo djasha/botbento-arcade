@@ -162,7 +162,11 @@ function trail(scene, enabled) {
       count++;
     }
     geometry.setDrawRange(0, count);
-    xyz.needsUpdate = rgb.needsUpdate = true;
+    if (count) {
+      xyz.addUpdateRange(0, count * 3);
+      rgb.addUpdateRange(0, count * 3);
+      xyz.needsUpdate = rgb.needsUpdate = true;
+    }
   }
   reset();
   return { reset, step };
@@ -271,7 +275,9 @@ export function createGame({
   let time = 0,
     mode = "ready",
     first = true;
-  let draw, podium;
+  let draw,
+    podium,
+    warmed = false;
   function beforePass(slot, view) {
     if (mode === "ended" && podium && view && race.ended) {
       room.follow(track.sample(-4));
@@ -282,7 +288,7 @@ export function createGame({
     }
     const own = state[slot];
     room.follow(track.sample(own.d + 7));
-    road(time, race.tick - LIGHTS, own.d, race.knocks);
+    road(time, race.tick - LIGHTS, own.d, race.knocks, view);
     for (let i = 0; i < GRID; i++) {
       const gap = delta(own.d - state[i].d, track.length);
       // Clear a line from the chase lens to the bonnet even if another
@@ -294,7 +300,17 @@ export function createGame({
       const { car, shadow } = fleetModels[i];
       car.visible = shadow.visible = !hidden;
     }
+    if (!view) return;
+    // Prepare the screens on the canvas, then the whole grid (including
+    // hidden boost jets, crossings and the paw warning) on the actual HDR
+    // target. First use should never compile programs at racing speed.
+    if (!warmed) hud.prepare?.();
+    if (mode === "play") hud.panel(slot, view, fleetModels[1 - slot].car);
     lens?.open(view, race.cars[slot], mode === "ready", race.tick);
+    if (!warmed && renderer?.compile) {
+      renderer.compile(scene, view);
+      warmed = true;
+    }
   }
   if (setDraw && renderer) {
     draw = createSplitScreen({
@@ -305,9 +321,9 @@ export function createGame({
       dividerColor: "#172539",
       dividerPx: 3,
       onBeforePass: beforePass,
-      postPass: (slot, view) => {
+      postPass: () => {
         lens?.close();
-        if (mode === "play") hud.panel(slot, view, fleetModels[1 - slot].car);
+        if (mode === "play") hud.draw();
       },
     });
     draw.setSplit(split, race.focus);

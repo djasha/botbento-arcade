@@ -35,13 +35,16 @@ function prints(scene, drivers) {
     last = Array.from({ length: drivers * 2 }, () => ({ point: new T.Vector3(), marked: false, at: 0 }));
   const age = new Float32Array(count);
   const heat = new Float32Array(count);
-  let frame = 0;
+  let frame = 0,
+    changed = false;
   function reset() {
     last.forEach((o) => {
       o.marked = false;
     });
     frame = 0;
+    changed = false;
     age.fill(-1000);
+    rgba.array.fill(0);
     geo.setDrawRange(0, 0);
   }
   reset();
@@ -69,6 +72,7 @@ function prints(scene, drivers) {
         xyz.setXYZ(v + 1, a.x - dx, a.y, a.z - dz);
         xyz.setXYZ(v + 2, b.x + dx, b.y, b.z + dz);
         xyz.setXYZ(v + 3, b.x - dx, b.y, b.z - dz);
+        changed = true;
         age[j] = tick;
         heat[j] = c.stun ? 0.66 : 0.23 + 0.23 * c.drift;
       }
@@ -87,7 +91,9 @@ function prints(scene, drivers) {
       for (let i = j * 4; i < j * 4 + 4; i++) rgba.setXYZW(i, 0.031, 0.013, 0.024, heat[j] * left * left);
     }
     geo.setDrawRange(0, active ? count * 6 : 0);
-    if (active) xyz.needsUpdate = rgba.needsUpdate = true;
+    if (active) rgba.needsUpdate = true;
+    if (changed) xyz.needsUpdate = true;
+    changed = false;
     frame++;
   }
   return { record, draw, reset };

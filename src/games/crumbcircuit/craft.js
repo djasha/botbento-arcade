@@ -108,6 +108,16 @@ export function workshop(parent, high, name) {
       for (const parts of bins.values()) {
         const mesh = new T.Mesh(fuse(parts), material);
         mesh.name = name + " / " + key;
+        if (parent.isScene) {
+          // Baked in world space. Keep the shadow and chase views independent.
+          // A tight box rejects long shelves and hedges whose sphere overlaps
+          // the camera even when every vertex is outside.
+          mesh.geometry.computeBoundingBox();
+          mesh.intersectsFrustum = (frustum) =>
+            frustum.intersectsSphere(mesh.geometry.boundingSphere) &&
+            frustum.intersectsBox(mesh.geometry.boundingBox);
+          mesh.matrixAutoUpdate = false;
+        }
         mesh.castShadow = !["light", "bulb", "shade"].includes(key) && (high || key !== "leaf");
         mesh.receiveShadow = true;
         parent.add(mesh);

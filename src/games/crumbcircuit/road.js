@@ -299,14 +299,26 @@ function buttons(scene, track) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(mesh);
   }
-  const o = new T.Object3D();
-  return (time, distance) => {
+  const o = new T.Object3D(),
+    frustum = new T.Frustum(),
+    clip = new T.Matrix4();
+  // Enclose the larger spinning halo including its entire bob. Never cull
+  // a button just because the centre has crossed a viewport edge.
+  const bounds = new T.Sphere(new T.Vector3(), Math.SQRT1_2 * 1.62 + 0.105);
+  return (time, distance, view) => {
+    if (view) {
+      // Refresh once before both the pickup test and the HUD tag projection.
+      view.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+    }
     let shown = 0;
     for (const [i, { p, d }] of points.entries()) {
       // Cull behind this driver only. A second viewport can still see and
       // collect the same button. Restore it automatically on the next lap.
       const ahead = delta(d - distance, track.length);
       if (ahead < 0.42 && ahead > -13) continue;
+      bounds.center.set(p.x, p.y, p.z);
+      if (view && !frustum.intersectsSphere(bounds)) continue;
       o.position.set(p.x, p.y + 0.104 * Math.sin(time * 3.1 + i * 0.7), p.z);
       o.rotation.set(0, p.yaw + 0.77 * Math.sin(time * 3.4 + i * 0.28), 0.19 * Math.sin(time * 1.4));
       o.updateMatrix();
@@ -342,9 +354,9 @@ export function buildRoad(scene, track, high) {
   warning.rotation.x = -PI / 2;
   warning.position.set(p.x, p.y, p.z);
   scene.add(warning);
-  return (time, tick, distance, knocks) => {
+  return (time, tick, distance, knocks, view) => {
     lights(tick);
-    animate(time, distance);
+    animate(time, distance, view);
     targets(time, tick, distance, knocks);
     const trigger = pawAt(tick);
     warning.visible = tick >= 0 && (trigger.warning || trigger.hit);
