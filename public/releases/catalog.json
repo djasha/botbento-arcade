@@ -467,8 +467,23 @@
     "blockzero": {
       "id": "blockzero",
       "updatedAt": "2027-01-02",
-      "latestSha": "d018ce4",
+      "latestSha": "8a7dbd0",
       "commits": [
+        {
+          "sha": "8a7dbd0",
+          "date": "2027-01-02",
+          "summary": "Wave 38A: two MSAA samples on Auto and Medium, no unread depth resolve, no repeated resizes"
+        },
+        {
+          "sha": "ee18c73",
+          "date": "2027-01-02",
+          "summary": "Wave 38C: live crosshair and HUD preview, one-tap graphics profiles"
+        },
+        {
+          "sha": "466c5cf",
+          "date": "2027-01-02",
+          "summary": "Wave 38B: unify the live spectator director and killcam controls"
+        },
         {
           "sha": "d018ce4",
           "date": "2027-01-02",
@@ -483,21 +498,6 @@
           "sha": "7c0b71a",
           "date": "2027-01-01",
           "summary": "Block Zero: submit island shadows and early opaque draws sooner on High and Ultra"
-        },
-        {
-          "sha": "47e24d2",
-          "date": "2027-01-01",
-          "summary": "Wave 36B: sky-drop altimeter, warmup countdown and descent audio"
-        },
-        {
-          "sha": "09b8e64",
-          "date": "2027-01-01",
-          "summary": "Wave 36C: preview Gunsmith stat deltas and manage loadout presets"
-        },
-        {
-          "sha": "0569401",
-          "date": "2027-01-01",
-          "summary": "Wave 35B: spring viewmodel feel, clearer tactical pings and storm-edge warning"
         }
       ]
     },
@@ -701,8 +701,13 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-01",
-      "latestSha": "17f4ce6",
+      "latestSha": "80c60f8",
       "commits": [
+        {
+          "sha": "80c60f8",
+          "date": "2027-01-01",
+          "summary": "Keep gold button glows consistent through drifts on Sofa Speedway"
+        },
         {
           "sha": "17f4ce6",
           "date": "2027-01-01",
@@ -727,11 +732,6 @@
           "sha": "e82be2a",
           "date": "2027-01-01",
           "summary": "Rebuild Crumb Circuit toys as die-cast racers with animal drivers"
-        },
-        {
-          "sha": "85b6233",
-          "date": "2027-01-01",
-          "summary": "Show the team bonus beside shared boosts and fix singular race counts"
         }
       ]
     },
