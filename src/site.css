@@ -48,6 +48,7 @@
 /* Opening box */
 .site .box{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:1fr 1fr;gap:var(--gap);padding-top:6px}
 .site .hero{position:relative;isolation:isolate;display:flex;align-items:end;padding:clamp(20px,2.5vw,38px);overflow:hidden;border-radius:var(--round);background:var(--panel)}
+.site .hero [data-together]:disabled{opacity:.55;cursor:progress}
 .site .box .hero{grid-area:1/1/3/4;min-height:clamp(440px,37vw,580px)}
 .site :is(.art,.vista){position:absolute;inset:0;width:100%;height:100%}
 .site picture{display:contents}

@@ -52,5 +52,6 @@ test("the printed gallery and game pages expose only supported capabilities and 
     }
     assert.equal(hero.includes(`href="./${g.id}.html#local2p"`), !!g.coop);
     assert.equal(hero.includes("Play Online / Join Code"), !!g.coop?.onlineLockstep);
+    if (hero.includes("data-together")) assert.match(hero, /data-together disabled>/);
   }
 });

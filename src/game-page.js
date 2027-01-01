@@ -86,6 +86,8 @@ export async function openGame(id) {
     else share("./games/" + id, g.title, g.tagline);
   }, { signal: shell.signal });
 
+  // This button is pre-rendered. Only offer it once its click handler is bound.
+  app.querySelector("[data-together]")?.removeAttribute("disabled");
   shell.refresh = () => { mine(); board(); };
   shell.start();
   board();

@@ -298,7 +298,7 @@ export function gamePage(g, { awards = [] } = {}) {
         ${capabilities(g)}
         <div class="actions"><a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
           ${g.coop ? `<a class="button glass" href="${playPage(g.id)}#local2p">${action("users", "Play 2P Local")}</a>` : ""}
-          ${multi ? `<button type="button" class="button glass" data-together>${g.coop?.onlineLockstep ? "Play Online / Join Code" : action("users", "Play together")}</button>` : ""}
+          ${multi ? `<button type="button" class="button glass" data-together disabled>${g.coop?.onlineLockstep ? "Play Online / Join Code" : action("users", "Play together")}</button>` : ""}
           ${pin("game:" + g.id, g.title, false, "round glass")}
           <button type="button" class="round glass" data-share aria-label="Share ${nameOf(g)}" title="Share">${icon("share", 18)}</button>
           ${reportButton(g, "round glass")}</div></div>
