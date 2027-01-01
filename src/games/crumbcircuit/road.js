@@ -311,6 +311,10 @@ function buttons(scene, track) {
       view.updateMatrixWorld();
       frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
     }
+    // Three caches the first bounding sphere to sort transparent layers.
+    // Seed it with the original full set so the starting camera never
+    // changes how the halos blend with smoke later in the race.
+    const cull = view && glow.boundingSphere !== null;
     let shown = 0;
     for (const [i, { p, d }] of points.entries()) {
       // Cull behind this driver only. A second viewport can still see and
@@ -318,7 +322,7 @@ function buttons(scene, track) {
       const ahead = delta(d - distance, track.length);
       if (ahead < 0.42 && ahead > -13) continue;
       bounds.center.set(p.x, p.y, p.z);
-      if (view && !frustum.intersectsSphere(bounds)) continue;
+      if (cull && !frustum.intersectsSphere(bounds)) continue;
       o.position.set(p.x, p.y + 0.104 * Math.sin(time * 3.1 + i * 0.7), p.z);
       o.rotation.set(0, p.yaw + 0.77 * Math.sin(time * 3.4 + i * 0.28), 0.19 * Math.sin(time * 1.4));
       o.updateMatrix();

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { workshop } from "./craft.js";
+import { course } from "./circuit.js";
+import { buildRoad } from "./road.js";
 import { surfaceLight } from "./lightbox.js";
 import { wake } from "./wake.js";
 
@@ -22,6 +24,31 @@ test("the two cameras and the shadow map can each cull the same long shelf indep
   assert.ok(shelf.intersectsFrustum(eye));
   assert.ok(shelf.intersectsFrustum(edge));
   assert.equal(shelf.intersectsFrustum(below), false);
+});
+
+test("button halos use the whole course for transparent sorting before per-camera culling", () => {
+  const scene = new T.Scene();
+  const animate = buildRoad(scene, course("sofa"), false);
+  const halos = scene.getObjectByName("Button halos");
+  const coins = scene.getObjectByName("Gold buttons");
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 30);
+  camera.position.set(0, 100, 0);
+  camera.lookAt(0, 200, 0);
+
+  animate(0, 0, 0, new Map());
+  const all = halos.count;
+  assert.ok(all > 0);
+  animate(0, 0, 0, new Map(), camera);
+  assert.equal(halos.count, all);
+  // Like Three's first sort pass, retain this centre for the life of the mesh.
+  halos.computeBoundingSphere();
+  const centre = halos.boundingSphere.center.clone();
+  animate(1, 60, 0, new Map(), camera);
+  assert.equal(halos.count, 0);
+  assert.equal(coins.count, 0);
+  assert.deepEqual(halos.boundingSphere.center, centre);
+  animate(1, 60, 0, new Map());
+  assert.equal(halos.count, all);
 });
 
 test("shared lighting programs generate identical source for every finish in the group", () => {
