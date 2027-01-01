@@ -119,6 +119,9 @@ export function ambientOcclusion(scene,camera,target) {
   ao.setQualityMode("Low");
   Object.assign(ao.configuration,{halfRes:true,aoRadius:.58,distanceFalloff:.47,intensity:1.55,gammaCorrection:false,
     transparencyAware:false,depthMips:false,denoiseIterations:1});
+  // N8AO only stops looking for glass once its flag changes. A scene without any
+  // at this point would be walked on every frame, and drawn twice more later.
+  ao.autoDetectTransparency=false;
   ao.setDepthTexture(depthTexture);
   // N8AO 2.1.2 composites into a private HDR buffer and then performs a
   // 1:1 texture copy. Our input and destination are already distinct. Write
@@ -131,7 +134,10 @@ export function ambientOcclusion(scene,camera,target) {
     source,
     materials:[ao.depthDownsampleQuad.material,ao.effectShaderQuad.material,
       ao.standardDenoiseMaterial,ao.standardCompositerMaterial],
-    resize(w,h) { source.setSize(w,h); ao.setSize(w,h); },
+    resize(w,h) {
+      if(source.width===w && source.height===h) return;
+      source.setSize(w,h); ao.setSize(w,h);
+    },
     render(renderer) { ao.render(renderer,source,target); },
     dispose() {
       // Pass.dispose only finds direct properties, not nested quad materials.

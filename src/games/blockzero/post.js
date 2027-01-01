@@ -11,6 +11,14 @@ export function resolveAA(settings, high) {
   return high || (settings.graphics ?? "auto") === "auto" ? "msaa" : "off";
 }
 
+// How many samples the HDR scene target asks for. Auto and Medium take two, half
+// the colour and depth storage of four, and lean on the sharpening in the grade.
+// Whoever picks MSAA by name gets four. A driver may round the request up.
+export function msaaSamples(settings, high, maxSamples) {
+  if (resolveAA(settings, high) !== "msaa") return 0;
+  return Math.min(settings.aa === "msaa" ? 4 : 2, maxSamples);
+}
+
 // How many half-size steps the glow walks down. High and Ultra keep four. Medium
 // and Auto stop at three, and the last step back up is widened and lifted so the
 // halo keeps the reach and strength of the longer chain.
@@ -46,8 +54,9 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
   }
   if (typeof window === "undefined" || !renderer?.getContext) return null;
   const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  const samples = () => resolveAA(settings, high) === "msaa" ? Math.min(4, renderer.capabilities.maxSamples) : 0;
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: samples(), minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const samples = () => msaaSamples(settings, high, renderer.capabilities?.maxSamples ?? 0);
+  // Nothing reads the resolved depth, so the depth samples stay behind when the colour is resolved.
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: samples(), resolveDepthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   // The bloom chain only holds the steps in use. The soft backdrop of a menu borrows the first two.
   // `into` and `back` keep the sample spacing of each step down and up.
   const chain = [], into = [], back = [];
@@ -269,13 +278,16 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
   function resize(width, height) {
     releasePreview();
     css = width ?? renderer.domElement?.clientWidth ?? 0; tall = height ?? renderer.domElement?.clientHeight ?? 0;
-    renderer.getDrawingBufferSize(size); target.setSize(Math.max(2, size.x), Math.max(2, size.y));
-    let w = target.width, h = target.height;
+    renderer.getDrawingBufferSize(size);
+    u.uAspect.value = size.x / Math.max(1, size.y);
+    let w = Math.max(2, size.x), h = Math.max(2, size.y);
+    // Every other target follows this one. The same pixels again leave them all alone.
+    if (target.width === w && target.height === h) return;
+    target.setSize(w, h);
     for (let i = 0; i < chain.length; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); chain[i].setSize(w, h); }
     space();
     ao?.resize(target.width,target.height);
     smaa?.setSize(target.width,target.height); resolved?.setSize(target.width,target.height);
-    u.uAspect.value = size.x / Math.max(1, size.y);
   }
   const before = { auto: renderer.autoClear, tone: renderer.toneMapping, info: renderer.info.autoReset };
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
@@ -335,7 +347,9 @@ export function createPost({ renderer, camera, scenes, high, settings, lighting,
       for (let i = glow - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.px.value = back[i]; pass(up, chain[i - 1]); }
     }
     if (smaa) smaa.render(renderer,resolved,target);
-    u.t.value = (resolved ?? target).texture; u.b.value = glow ? chain[0].texture : null; u.uBloom.value = glow ? .19 : 0;
+    u.t.value = (resolved ?? target).texture; u.b.value = glow ? chain[0].texture : null;
+    // Two writes of a constant. One write of either boxes the number on every frame.
+    if (glow) u.uBloom.value = .19; else u.uBloom.value = 0;
     aim(glow);
     pass(grade, null);
     if (gl?.fenceSync && draw.overlay?.soft) previewFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
