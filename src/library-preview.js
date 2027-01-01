@@ -10,6 +10,57 @@ const fail = (code, message) => Object.assign(Error(message), { code });
 // A browser's own exceptions carry a numeric code; ours are words.
 const known = error => typeof error.code === "string";
 
+// Each preset sets the same five lights, so a switch never rebuilds a shader.
+// `lights` are [colour, strength, x, y, z]; `sky` is [above, below, strength].
+export const lightingPresets = {
+  // Warm key, cool fill, and a cool and a warm rim from behind.
+  studio: {
+    environment: .65, exposure: 1, sky: [0xffffff, 0x000000, 0], grid: 0x9fb4d0,
+    lights: [[0xffdfb8, 2.2, 3, 4, 2.5], [0xc4d6ff, .7, -4, 1.5, 2], [0x6fb0ff, 3, -2.5, 2.5, -4], [0xffa45c, 1.6, 4, 1.5, -3]],
+  },
+  // A high neutral sun under a bright sky, so dark metal and carbon keep their detail.
+  daylight: {
+    environment: 1.25, exposure: 1.08, sky: [0xdcebff, 0x9a9184, 1.9], grid: 0x1d2a38, mirrored: true,
+    lights: [[0xfff5e6, 3.4, 2.5, 5, 3], [0xe4eeff, 1.5, -4, 2, 2.5], [0xffffff, 1.4, -2, 3, -4], [0xfff0dc, .9, 4, 1, -2]],
+  },
+  // Cyan and amber edges over near dark. The rig follows the camera, so they stay edges.
+  cyber: {
+    environment: .22, exposure: 1.05, sky: [0x1b4a66, 0x2a1405, .5], grid: 0x2be4ff, follow: true,
+    lights: [[0x8fa6c8, .45, 1, 3, 3], [0x00d9ff, 2, -4, .6, .8], [0x00e5ff, 6.5, -3.5, 1.8, -2.2], [0xff8c00, 12, 4, 1, -.8]],
+  },
+};
+
+/** The side of one floor square in metres, for a model whose longest side is `size` metres. */
+export function gridStep(size) {
+  let step = size < .1 ? .01 : size < 1 ? .1 : 1;
+  while (size / step > 30 && Number.isFinite(size)) step *= 10;
+  return step;
+}
+
+// Poly Haven's CDN, the only host a file list may point at.
+const cdn = "https://dl.polyhaven.org/";
+const hosted = file => typeof file?.url === "string" && file.url.startsWith(cdn);
+const weight = file => file.size > 0 ? file.size : 0;
+
+/**
+ * The glTF to preview from a Poly Haven file list (api.polyhaven.com/files/<slug>):
+ * 1k, else 2k, with the address of every buffer and texture it names. The buffer
+ * often lives in another resolution's folder, so these cannot be guessed from the
+ * glTF's own address. Null if the list offers neither in full.
+ */
+export function polyhavenModel(manifest) {
+  for (const resolution of ["1k", "2k"]) {
+    const model = manifest?.gltf?.[resolution]?.gltf, include = model?.include ?? {};
+    if (!hosted(model) || !/\.gltf$/i.test(model.url) || typeof include !== "object") continue;
+    const files = Object.entries(include);
+    if (!files.every(([, file]) => hosted(file))) continue;
+    return { resolution, url: model.url,
+      files: Object.fromEntries(files.map(([path, file]) => [path, file.url])),
+      bytes: files.reduce((sum, [, file]) => sum + weight(file), weight(model)) };
+  }
+  return null;
+}
+
 // The Arcade's meshopt worker: its WebAssembly runs there, which the page's own
 // security policy would not allow. Started only for a model that needs it.
 function meshDecoder() {
@@ -43,7 +94,7 @@ function meshDecoder() {
   };
 }
 
-/** Fetch the file ourselves, so closing the dialog stops a large download. */
+/** Fetch a file ourselves, so closing the dialog stops a large download. */
 async function download(url, signal, onProgress) {
   let response;
   try {
@@ -74,7 +125,69 @@ async function download(url, signal, onProgress) {
   } catch (error) {
     throw known(error) ? error : fail("network", error.message);
   }
-  return new Blob(parts).arrayBuffer();
+  return new Blob(parts);
+}
+
+// A glTF may write its file names percent-encoded or with a leading "./".
+function plain(uri) {
+  let name = uri;
+  try { name = decodeURIComponent(uri); } catch { /* A stray % is just part of the name. */ }
+  return name.replace(/^(\.\/)+/, "");
+}
+
+/**
+ * Fetch a Poly Haven model whole: the file list, then the glTF and all it names.
+ * The loader is handed blob: addresses, so it asks the network for nothing itself
+ * and textures pass the page's policy in every browser.
+ */
+async function polyhavenSource(url, signal, onProgress) {
+  const list = await download(url, signal);
+  let model = null;
+  try { model = polyhavenModel(JSON.parse(await list.text())); } catch { /* Not JSON. */ }
+  if (!model) throw fail("manifest", "The file list has no 1k or 2k glTF");
+  if (model.bytes > largest) throw fail("size", "Model is over " + largest + " bytes");
+
+  // One failure, or a closed dialog, stops every other download.
+  const stop = new AbortController(), abort = () => stop.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const queue = [["", model.url], ...Object.entries(model.files)], blobs = new Map();
+  let total = 0;
+  async function work() {
+    for (let next; (next = queue.shift());) {
+      let seen = 0;
+      blobs.set(next[0], await download(next[1], stop.signal, bytes => {
+        total += bytes - seen;
+        seen = bytes;
+        if (total > largest) throw fail("size", "Model is over " + largest + " bytes");
+        onProgress?.(total, model.bytes);
+      }));
+    }
+  }
+  try {
+    signal?.throwIfAborted();
+    await Promise.all([work(), work(), work(), work()]);
+  } catch (error) {
+    stop.abort();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+
+  const text = await blobs.get("").text();
+  let uris;
+  try {
+    const { buffers = [], images = [] } = JSON.parse(text);
+    uris = [...buffers, ...images].map(item => item.uri).filter(uri => uri && !uri.startsWith("data:"));
+  } catch (error) {
+    throw fail("parse", error.message);
+  }
+  const missing = uris.find(uri => !blobs.has(plain(uri)));
+  if (missing !== undefined) throw fail("parse", "The file list lacks " + missing);
+  const local = new Map(uris.map(uri => [uri, URL.createObjectURL(blobs.get(plain(uri)))]));
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(uri => local.get(uri) ?? uri);
+  return { data: text, path: "", manager, resolution: model.resolution,
+    release: () => { for (const address of local.values()) URL.revokeObjectURL(address); } };
 }
 
 // Where the camera first stands: three quarters round and a little above.
@@ -162,23 +275,56 @@ function shadowDisc() {
   return disc;
 }
 
+// A square grid on the floor that fades towards its rim. `gap` is one square in the scene.
+function floorGrid(gap, tenths) {
+  const reach = 2.4, pieces = 24, positions = [], colors = [];
+  const count = Math.floor(reach / gap);
+  for (let i = -count; i <= count; i++) {
+    // The middle lines, and every tenth small square, are drawn stronger.
+    const strength = i === 0 ? .85 : tenths && i % 10 ? .22 : .5;
+    const at = i * gap, half = Math.sqrt(reach * reach - at * at);
+    for (let piece = 0; piece < pieces; piece++) {
+      for (const along of [piece, piece + 1].map(n => half * (2 * n / pieces - 1))) {
+        const alpha = strength * Math.max(0, 1 - (at * at + along * along) / (reach * reach));
+        positions.push(at, 0, along);
+        colors.push(1, 1, 1, alpha);
+      }
+    }
+  }
+  // The same lines a quarter turn round.
+  for (let i = 0, n = positions.length; i < n; i += 3) positions.push(positions[i + 2], 0, positions[i]);
+  colors.push(...colors);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+  const grid = new THREE.LineSegments(geometry,
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }));
+  grid.renderOrder = 1;
+  return grid;
+}
+
 /**
- * Load one GLB into `mount` and turn it. Resolves once the first frame is drawn.
+ * Load one model into `mount` and turn it: a GLB at `url`, or with `polyhaven`
+ * the glTF listed there. Resolves once the first frame is drawn.
  * Every failure rejects with a `code`, and nothing is left allocated.
  */
-export async function createPreview({ mount, url, signal, label, front = 1, autoRotate = true, onProgress, onLost }) {
-  const data = await download(url, signal, onProgress);
-  signal?.throwIfAborted();
+export async function createPreview({ mount, url, polyhaven = false, signal, label, front = 1, autoRotate = true,
+  lighting = "studio", grid = false, onProgress, onLost }) {
+  const source = polyhaven ? await polyhavenSource(url, signal, onProgress)
+    : { data: await (await download(url, signal, onProgress)).arrayBuffer(), path: new URL(".", url).href };
   const decoder = meshDecoder();
   let gltf, measured;
   try {
-    gltf = await new GLTFLoader().setMeshoptDecoder(decoder).parseAsync(data, new URL(".", url).href);
+    signal?.throwIfAborted();
+    gltf = await new GLTFLoader(source.manager).setMeshoptDecoder(decoder).parseAsync(source.data, source.path);
     signal?.throwIfAborted();
     measured = inspect(gltf);
   } catch (error) {
     decoder.stop();
     if (gltf) release(gltf.scene);
-    throw known(error) ? error : fail("parse", error.message);
+    throw known(error) || signal?.aborted ? error : fail("parse", error.message);
+  } finally {
+    source.release?.();
   }
 
   let renderer;
@@ -201,13 +347,10 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
   room.dispose();
   pmrem.dispose();
   scene.environment = environment.texture;
-  scene.environmentIntensity = .65;
-  // Warm key, cool fill, and a cool and a warm rim from behind.
-  for (const [colour, strength, ...from] of [[0xffdfb8, 2.2, 3, 4, 2.5], [0xc4d6ff, .7, -4, 1.5, 2], [0x6fb0ff, 3, -2.5, 2.5, -4], [0xffa45c, 1.6, 4, 1.5, -3]]) {
-    const light = new THREE.DirectionalLight(colour, strength);
-    light.position.set(...from);
-    scene.add(light);
-  }
+  const rig = new THREE.Group(), sky = new THREE.HemisphereLight();
+  const lights = lightingPresets.studio.lights.map(() => new THREE.DirectionalLight());
+  rig.add(...lights);
+  scene.add(rig, sky);
 
   // Centre the model and scale it into a sphere of radius one.
   const { box, stats } = measured;
@@ -221,6 +364,11 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
   shadow.position.y = (box.min.y - centre.y) / radius - .004;
   shadow.scale.setScalar(Math.max(.5, ...points.map(([around]) => around)) * 1.3);
   scene.add(pivot, shadow);
+  // glTF units are metres.
+  const square = gridStep(Math.max(...stats.size));
+  const floor = floorGrid(square / radius, square < 1);
+  floor.position.y = shadow.position.y + .002;
+  scene.add(floor);
 
   const mixer = gltf.animations.length ? new THREE.AnimationMixer(gltf.scene) : null;
   mixer?.clipAction(gltf.animations[0]).play();
@@ -247,6 +395,33 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
     touched = false;
     dirty = true;
   }
+  let preset;
+  function setLighting(name) {
+    preset = lightingPresets[name] ?? lightingPresets.studio;
+    preset.lights.forEach(([colour, strength, x, y, z], i) => {
+      lights[i].color.set(colour);
+      lights[i].intensity = strength;
+      // A mirrored sun stays in front of models that face the other way.
+      lights[i].position.set(x, y, preset.mirrored ? z * front : z);
+    });
+    sky.color.set(preset.sky[0]);
+    sky.groundColor.set(preset.sky[1]);
+    sky.intensity = preset.sky[2];
+    scene.environmentIntensity = preset.environment;
+    renderer.toneMappingExposure = preset.exposure;
+    floor.material.color.set(preset.grid);
+    dirty = true;
+  }
+  function render() {
+    rig.rotation.y = preset.follow ? controls.getAzimuthalAngle() : 0;
+    renderer.render(scene, camera);
+  }
+  function setGrid(on) {
+    floor.visible = on;
+    dirty = true;
+  }
+  setLighting(lighting);
+  setGrid(grid);
   function resize() {
     const width = mount.clientWidth, height = mount.clientHeight;
     if (!width || !height) return;
@@ -265,7 +440,7 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
     controls.update(delta);
     // A still view costs nothing.
     if (mixer || dirty) {
-      renderer.render(scene, camera);
+      render();
       dirty = false;
     }
   }
@@ -284,6 +459,7 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
     decoder.stop();
     release(gltf.scene);
     release(shadow);
+    release(floor);
     environment.dispose();
     renderer.dispose();
     // Give the context back now; browsers allow only a few at once.
@@ -297,7 +473,7 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
   canvas.addEventListener("webglcontextlost", lost);
   try {
     resize();
-    renderer.render(scene, camera);
+    render();
   } catch (error) {
     dispose();
     throw fail("webgl", error.message);
@@ -306,8 +482,11 @@ export async function createPreview({ mount, url, signal, label, front = 1, auto
   frame = requestAnimationFrame(draw);
 
   return {
-    stats,
+    stats: source.resolution ? { ...stats, resolution: source.resolution } : stats,
     autoRotate,
+    square: square < 1 ? Math.round(square * 100) + " cm" : square + " m",
+    setLighting,
+    setGrid,
     setAutoRotate(on) { controls.autoRotate = on; },
     setWireframe(on) {
       gltf.scene.traverse(object => {
