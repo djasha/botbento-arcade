@@ -701,8 +701,13 @@
     "crumbcircuit": {
       "id": "crumbcircuit",
       "updatedAt": "2027-01-01",
-      "latestSha": "e3acfb6",
+      "latestSha": "85b6233",
       "commits": [
+        {
+          "sha": "85b6233",
+          "date": "2027-01-01",
+          "summary": "Show the team bonus beside shared boosts and fix singular race counts"
+        },
         {
           "sha": "e3acfb6",
           "date": "2027-01-01",
