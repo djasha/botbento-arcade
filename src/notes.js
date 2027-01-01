@@ -115,6 +115,7 @@ const own = {
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
   crumbcircuit: [
+    n("2027-01-01", "Straight to the countdown", "On supported browsers, the race now prepares sound in the background while the track loads. The engines and race effects share one audio output."),
     n("2027-01-01", "Smoother starts", "The race now prepares boost flames, countdown and crossing effects before the lights go out. Fewer offscreen objects need drawing, with the same detail, shadows and reflections."),
     n("2027-01-01", "The finish photo", "See your cars together on the podium. Check each driver’s stars, get a tip for your next attempt and see how close you came to your best solo time."),
     n("2027-01-01", "Rocket riders", "Pick a rabbit, fox, panda or frog and race through three new sets. Roll through gold hoops, time your drift release and launch rolling obstacles out of your way. Collect three stars per course and race your best solo splits."),

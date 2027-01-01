@@ -127,7 +127,7 @@ export async function run(edition, entry = {mode:"menu"}){
       get settings(){return getSettings()},
       get isTouch(){return input.device()==="touch"},
       isPhoneApp:phoneApp, device:input.device,
-      getAudioSettings,onSettingsChange,audible,
+      getAudioSettings,onSettingsChange,audible,getAudioContext:audio.context,
     },
       reducedMotion:reduced,finish,sound:kind=>{if(!restoring){audio.sound(kind);feel(kind)}}});
   }
@@ -153,7 +153,7 @@ export async function run(edition, entry = {mode:"menu"}){
   let showFps=getSettings().showFps;
   const chat=portable?null:chatShare(window, signal);
   if(chat)$(".hudtop a").style.visibility="hidden";
-  const audio=createEffects();
+  const audio=createEffects({asyncOutput:g.id==="crumbcircuit"});
   function audible(){
     const mix=getAudioSettings();
     return mix.music>0||mix.sfx>0;
@@ -781,6 +781,7 @@ export async function run(edition, entry = {mode:"menu"}){
     const quality=getSettings().quality;
     const lobby=Boolean(g.id==="blockzero"&&entry.mode==="menu"&&!target&&!invite&&!new URLSearchParams(location.search).has("arena"));
     const loading=loadGame(g.id,lobby);
+    if(!document.hidden)audio.prepare();
     // Block Zero resolves MSAA in its HDR target before the fullscreen grade.
     stage=createStage(canvas,quality,g.id==="blockzero"?false:undefined);
     factory=await loading;

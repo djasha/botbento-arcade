@@ -51,7 +51,7 @@ function makeMotor(ctx, output, pan, index, road) {
   function set(param, value) {
     param.setTargetAtTime(value, ctx.currentTime, 0.052);
   }
-  return (car) => {
+  function update(car) {
     const v = car.speed,
       cruising = v > 16,
       wind = Math.min(1, v / 29);
@@ -70,6 +70,15 @@ function makeMotor(ctx, output, pan, index, road) {
     const lift = Math.min(1, car.air * 0.49);
     set(jet.frequency, 390 + 1050 * burst + lift * (car.rollAt ? 1630 : 730));
     set(thrust.gain, car.finishAt ? 0 : 0.17 * burst + 0.055 * lift + (active ? 0.071 : 0));
+  }
+  return {
+    update,
+    stop() {
+      motor.stop();
+      gear.stop();
+      tyres.stop();
+      ear.disconnect();
+    },
   };
 }
 
@@ -82,7 +91,10 @@ export function motorSound(options, split) {
     lastTick,
     disabled = !Audio || typeof options.audible !== "function" || options.mode === "botvbot";
   function open() {
-    ctx = new Audio();
+    // Share Arcade's device, not its volume bus. It can still be opening
+    // during the countdown, so retry on the next audible frame.
+    ctx = options.getAudioContext ? options.getAudioContext() : new Audio();
+    if (!ctx) return;
     bus = ctx.createGain();
     bus.gain.value = 0;
     bus.connect(ctx.destination);
@@ -101,8 +113,10 @@ export function motorSound(options, split) {
   }
   function dispose() {
     silence();
+    for (const engine of engines ?? []) engine.stop();
     mix?.dispose();
-    ctx?.close().catch(() => {});
+    bus?.disconnect();
+    if (!options.getAudioContext) ctx?.close().catch(() => {});
     ctx = bus = mix = engines = null;
   }
   return {
@@ -115,7 +129,7 @@ export function motorSound(options, split) {
       try {
         // Build the silent motor during the countdown, before lights out.
         if (!ctx) open();
-        if (tick < 0 || lastTick === tick) return;
+        if (!ctx || tick < 0 || lastTick === tick) return;
         // A 120 Hz display can draw two frames from one physics tick.
         lastTick = tick;
         if (ctx.state === "suspended") ctx.resume().catch(() => {});
@@ -126,8 +140,8 @@ export function motorSound(options, split) {
         level.cancelScheduledValues(now);
         level.setTargetAtTime(split ? 0.68 : 0.92, now, 0.035);
         level.setTargetAtTime(0, now + 0.146, 0.028);
-        engines[0](cars[slot]);
-        if (split) engines[1](cars[1]);
+        engines[0].update(cars[slot]);
+        if (split) engines[1].update(cars[1]);
       } catch {
         disabled = true;
         dispose();

@@ -133,3 +133,77 @@ test("the fallback effects bus applies live SFX gain independently of music and 
   assert.equal(bus.gain.value, .35);
   audio.dispose();
 });
+
+test("race cues and motors share one asynchronously connected default device", async t => {
+  const saved = getSettings();
+  t.after(() => updateSettings(saved));
+  const devices = [];
+  class AudioContext {
+    constructor(options) {
+      this.sinkId = options?.sinkId ?? "";
+      this.connected = 0;
+      this.state = "running";
+      devices.push(this);
+    }
+    async suspend() { this.state = "suspended"; }
+    async resume() { this.state = "running"; }
+    setSinkId(id) {
+      assert.equal(id, "");
+      return new Promise((resolve, reject) => {
+        this.ready = () => { this.sinkId = id; resolve(); };
+        this.fail = reject;
+      });
+    }
+    createGain() {
+      this.bus = { gain: {}, connect: () => { this.connected++; } };
+      return this.bus;
+    }
+    async close() { this.state = "closed"; }
+  }
+  replace(t, "window", Object.assign(new EventTarget(), { AudioContext }));
+  updateSettings({muted: true});
+  const audio = createEffects({asyncOutput: true});
+  audio.unlock();
+  assert.equal(devices.length, 0);
+  updateSettings({muted: false});
+  audio.unlock();
+  audio.unlock();
+  assert.equal(devices.length, 1);
+  assert.equal(audio.context(), undefined);
+  assert.equal(devices[0].connected, 0);
+  updateSettings({sfx: 42});
+  devices[0].ready();
+  await Promise.resolve();
+  assert.equal(audio.context(), devices[0]);
+  assert.equal(devices[0].bus.gain.value, .42);
+  audio.dispose();
+  assert.equal(devices[0].state, "closed");
+
+  const closed = createEffects({asyncOutput: true});
+  closed.unlock();
+  closed.dispose();
+  devices[1].ready();
+  await Promise.resolve();
+  assert.equal(devices[1].state, "closed");
+  assert.equal(devices[1].connected, 0);
+
+  const fallback = createEffects({asyncOutput: true});
+  fallback.unlock();
+  devices[2].fail(Error("no async output"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(devices[2].state, "closed");
+  assert.equal(fallback.context(), devices[3]);
+  assert.equal(devices[3].sinkId, "");
+  fallback.dispose();
+
+  const ready = createEffects({asyncOutput: true});
+  ready.prepare();
+  assert.equal(devices[4].state, "suspended");
+  devices[4].ready();
+  await Promise.resolve();
+  assert.equal(ready.context().state, "suspended");
+  ready.unlock();
+  assert.equal(ready.context().state, "running");
+  assert.equal(devices.length, 5);
+  ready.dispose();
+});

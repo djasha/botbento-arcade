@@ -165,19 +165,59 @@ export function bindSettings(panel, done) {
 // The shared fallback cues retain the controls.js timings. Route them through
 // one gain node so changes also reach effects that are already playing.
 const scores={jump:[370,510],land:[183],boost:[162,324,648],hit:[125,76],coin:[880,1320],win:[440,554,659,880],lose:[262,220,165],chime:[523,784]};
-export function createEffects() {
-  let ctx, bus;
-  function unlock() {
-    if (!getAudioSettings().sfx) return;
+export function createEffects({ asyncOutput = false } = {}) {
+  let ctx, bus, pending, disposed = false, activated = false;
+  function connect(device) {
+    ctx = device;
+    bus = ctx.createGain();
+    bus.gain.value = getAudioSettings().sfx;
+    bus.connect(ctx.destination);
+    if (activated && ctx.state === "suspended") ctx.resume().catch(() => {});
+  }
+  // The first default device lookup can synchronously block the entire
+  // countdown. On supporting browsers let a silent graph connect to the
+  // default output asynchronously. Never choose or enumerate devices.
+  function prepare() {
+    if (!asyncOutput || disposed || pending || ctx || !getAudioSettings().sfx) return;
+    let device;
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!ctx && Audio) {
-        ctx = new Audio();
-        bus = ctx.createGain();
-        bus.gain.value = getAudioSettings().sfx;
-        bus.connect(ctx.destination);
+      if (typeof Audio?.prototype?.setSinkId !== "function") return;
+      device = new Audio({ sampleRate: 48000, sinkId: { type: "none" } });
+      // During scene loading the graph stays suspended. Only a play/unmute
+      // gesture resumes it, including when that gesture beats device setup.
+      if (!activated && device.state === "running") device.suspend().catch(() => {});
+      if (device.sinkId?.type !== "none") return connect(device);
+      pending = device;
+      device.setSinkId("").then(() => {
+        if (disposed) return;
+        pending = undefined;
+        connect(device);
+      }).catch(() => {
+        if (disposed) return;
+        pending = undefined;
+        device.close().catch(() => {});
+        asyncOutput = false;
+        if (activated) unlock();
+      });
+    } catch {
+      pending = undefined;
+      device?.close().catch(() => {});
+      asyncOutput = false;
+    }
+  }
+  function unlock() {
+    if (disposed || !getAudioSettings().sfx) return;
+    activated = true;
+    try {
+      prepare();
+      const device = ctx || pending;
+      if (device) {
+        if (device.state === "suspended") device.resume().catch(() => {});
+      } else {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (Audio) connect(new Audio());
       }
-      if (ctx?.state === "suspended") ctx.resume().catch(() => {});
     } catch {}
   }
   function sound(kind) {
@@ -207,5 +247,12 @@ export function createEffects() {
       sound("chime");
     }
   });
-  return { unlock, sound, dispose() { unsubscribe(); ctx?.close().catch(() => {}); } };
+  return {
+    prepare, unlock, sound, context: () => ctx,
+    dispose() {
+      disposed = true;
+      unsubscribe();
+      (pending || ctx)?.close().catch(() => {});
+    },
+  };
 }
