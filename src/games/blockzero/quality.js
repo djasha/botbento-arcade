@@ -15,13 +15,23 @@ function dynamicCaster(node, map) {
   return false;
 }
 
+// The far cascade starts some 20 m out. It follows the camera in these steps, or on every other
+// moving frame, whichever comes first. A shadow map keeps the matrix it was drawn with, so a
+// held one stays where the world is.
+const STEP=.35*.35, TURN=1+2*Math.cos(.05);
+function strayed(from,to) {
+  const a=from.elements, b=to.elements, x=a[12]-b[12], y=a[13]-b[13], z=a[14]-b[14];
+  return x*x+y*y+z*z>=STEP ||
+    a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[4]*b[4]+a[5]*b[5]+a[6]*b[6]+a[8]*b[8]+a[9]*b[9]+a[10]*b[10]<=TURN;
+}
+
 export function detailLighting(scene, camera, map, ultra) {
   const proxy=map.group.getObjectByName("shadow");
   const bvh=proxy && new MeshBVH(proxy.geometry,{indirect:true});
   const ray=new THREE.Ray(), mark={};
   const light=map.sun, originals=new Map();
-  const view=new THREE.Matrix4(), projection=new THREE.Matrix4(), direction=new THREE.Vector3();
-  let csm, layers, hadCasters=true;
+  const view=new THREE.Matrix4(), distant=new THREE.Matrix4(), projection=new THREE.Matrix4(), direction=new THREE.Vector3();
+  let csm, layers, hadCasters=true, moving=false, held=false;
   // CSM installs chunks globally. Limit those changes to the lifetime of this
   // stage and keep the custom skin and baked-light callbacks on all materials.
   const {lights_fragment_begin,lights_pars_begin}=THREE.ShaderChunk;
@@ -51,7 +61,8 @@ export function detailLighting(scene, camera, map, ultra) {
     update() {
       if(!csm) return;
       const lens=!projection.equals(camera.projectionMatrix);
-      const moved=lens || !view.equals(camera.matrixWorld) || !direction.equals(csm.lightDirection);
+      const swung=!direction.equals(csm.lightDirection);
+      const moved=lens || swung || !view.equals(camera.matrixWorld);
       if(moved) {
         if(lens) { projection.copy(camera.projectionMatrix); csm.updateFrustums(); }
         view.copy(camera.matrixWorld);
@@ -61,10 +72,16 @@ export function detailLighting(scene, camera, map, ultra) {
       // A moving camera already requires a redraw. Only search for moving
       // casters in a stationary view, then clear their last imprint once.
       const active=moved || dynamicCaster(scene,map.group);
-      if(active || hadCasters || light.shadow.needsUpdate || layers!==camera.layers.mask) {
-        for(let i=0;i<csm.lights.length;i++) csm.lights[i].shadow.needsUpdate=true;
+      const reset=light.shadow.needsUpdate || layers!==camera.layers.mask;
+      if(active || hadCasters || reset) {
+        // Near shadows never wait. A view that holds still, has just set off or sees a new lens gets both.
+        const all=reset || lens || swung || !moved || !moving || held || strayed(distant,camera.matrixWorld);
+        for(let i=0;i<csm.lights.length;i++) if(all || !i) csm.lights[i].shadow.needsUpdate=true;
+        if(all) distant.copy(camera.matrixWorld);
+        held=!all;
         light.shadow.needsUpdate=false;
       }
+      moving=moved;
       layers=camera.layers.mask;
       hadCasters=active;
     },

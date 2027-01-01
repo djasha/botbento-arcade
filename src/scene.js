@@ -20,11 +20,14 @@ export const loadGame = async (id, lobby = false) => {
  * Going down is quick. Going up is a trial: when the sharper picture does not hold,
  * the scale returns to where it was and the next trial waits twice as long. A machine
  * that sits between two steps therefore settles instead of resizing back and forth.
+ * Frames that miss the target by half or more are not waited out: a second, 0.4 s window
+ * takes a step for each one it fills, and ends the long window early.
  */
 export function resolutionScale(low) {
-  const floor = low ? .65 : .7, REST = 4, LONGEST = 32, TRIAL = 4;
+  const floor = low ? .65 : .7, REST = 4, LONGEST = 32, TRIAL = 4, RUSH = .4, HEAVY = 1.45;
   let elapsed = 0, count = 0, fast = 0, scale = 1, goal = 0;
-  let highRefresh = false, slowWindows = 0;
+  let highRefresh = false, slowFor = 0;
+  let rush = 0, rushed = 0, late = 0;
   let stable = 0, wait = REST, trial = 0;
   const step = by => { scale = Math.min(1, Math.max(floor, Math.round((scale + by) * 100) / 100)); };
   let clamped = 0;
@@ -36,27 +39,43 @@ export function resolutionScale(low) {
     elapsed += dt;
     if (dt < .0096) fast++;
     count++;
-    if (elapsed < 1.25) return;
+    const heavy = Math.max(minFrameTime, goal || (highRefresh ? 1 / 120 : 1 / 60)) * HEAVY;
+    let severe = false;
+    rush += dt; rushed++;
+    if (dt > heavy) late++;
+    if (rush >= RUSH) {
+      // Most of its frames must be late: a hitch or two among good ones is not a slow machine.
+      severe = rush / rushed > heavy && late * 2 > rushed;
+      rush = rushed = late = 0;
+    }
+    if (elapsed < 1.25 && !severe) return;
     // A busy 120 Hz panel can deliver mostly double intervals even at launch.
     // Recognize a recurring fast cadence without reacting to isolated jitter.
     if (fast >= 8 && fast > count / 8) highRefresh = true;
-    if (fast) slowWindows = 0;
-    else if (++slowWindows >= 6) highRefresh = false;
-    const avg = elapsed / count, budget = goal || (highRefresh ? 1 / 120 : 1 / 60);
+    if (fast) slowFor = 0;
+    else if ((slowFor += elapsed) >= 7.5) highRefresh = false;
+    const avg = severe ? Infinity : elapsed / count, budget = goal || (highRefresh ? 1 / 120 : 1 / 60);
     elapsed = count = fast = 0;
     const before = scale;
     // With a measured refresh rate a small sustained miss can be handled earlier
     // and in half steps. Keep the wider margin for inferred targets.
     if (avg > Math.max(minFrameTime, budget * (goal || highRefresh ? 1.08 : 1.18))) {
-      if (trial) { wait = Math.min(LONGEST, wait * 2); step(-.05); }
-      else step((goal || highRefresh) && avg < budget * 1.26 ? -.05 : -.1);
+      if (trial) { wait = Math.min(LONGEST, Math.max(REST * 2, wait * 2)); step(-.05); }
+      else {
+        // A stall may have been loading. Until a climb has failed, the way back up is twice as quick.
+        if (severe && wait <= REST) wait = REST / 2;
+        step((goal || highRefresh) && avg < budget * 1.26 ? -.05 : -.1);
+      }
       stable = trial = 0;
     } else if (avg < Math.max(minFrameTime * .9, budget * 1.04)) {
       // A trial that lasts earns some of the patience back.
-      if (trial && !--trial) wait = Math.max(REST, wait / 2);
+      if (trial && !--trial) wait = Math.max(Math.min(wait, REST), wait / 2);
       if (scale < 1 && ++stable >= wait) { step(.05); stable = 0; trial = TRIAL; }
     } else stable = Math.max(0, stable - 1); // Neither late nor early: not a reason to resize.
-    if (scale !== before) return scale;
+    if (scale === before) return;
+    // The next verdict is about frames drawn at the new size.
+    rush = rushed = late = 0;
+    return scale;
   };
   /** Seconds per frame to hold, for a game that knows the display's rate. */
   sample.aim = seconds => {
@@ -99,10 +118,12 @@ export function createStage(canvas, quality = "auto", antialias) {
   }
   const sample = resolutionScale(!high);
   let scale = 1, share = 1, preset;
-  /** Lets a game's settings trade sharpness for speed: 0.5 to 1. */
+  /** Lets a game's settings trade sharpness for speed: 0.5 to 1. True when that resized the stage. */
   function limit(value, graphics) {
     const next = Math.min(1, Math.max(.5, Number(value) || 1));
-    if (next !== share || preset!==graphics) { preset=graphics; share = next; resize(); }
+    if (next === share && preset === graphics) return false;
+    preset=graphics; share = next; resize();
+    return true;
   }
   const pace = seconds => sample.aim(seconds);
   function adapt(dt) {

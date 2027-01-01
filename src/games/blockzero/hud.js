@@ -279,6 +279,57 @@ export function radar(canvas) {
   };
 }
 
+/** Would a fresh radar look any different from the one last drawn? Counts, owners and colours must match exactly;
+ * a place may be off by 15 cm and a bearing by .015 rad, half a pixel on the screen. What pulses always does. */
+export function radarWatch() {
+  let now=new Float64Array(256), seen=new Float64Array(256), slack=new Float64Array(256), size=0, last=-1, walls, path;
+  function put(value,room=0) {
+    if (size===now.length) {
+      const grow=a=>{ const b=new Float64Array(a.length*2); b.set(a); return b; };
+      now=grow(now); seen=grow(seen); slack=grow(slack);
+    }
+    now[size]=value; slack[size++]=room;
+  }
+  const spot=(x,z)=>{ put(x,.15); put(z,.15); }, bearing=yaw=>put(yaw||0,-.015);
+  function moved() {
+    if (size!==last) return true;
+    for (let i=0;i<size;i++) {
+      let off=Math.abs(now[i]-seen[i]), room=slack[i];
+      if (room<0) { off%=turn; off=Math.min(off,turn-off); room=-room; }
+      if (off>room) return true;
+    }
+    return false;
+  }
+  return {
+    forget() { last=-1; },
+    changed(r,team,uav,drops) {
+      size=0;
+      let beat=uav || !!r.call || r.pings?.length>0;
+      spot(r.x,r.z); bearing(r.yaw); put(r.halfFov??0,.015); put(r.scale||6); put(team??-1); put(r.side??-1); put(r.battle?1:0); put(beat?1:0);
+      for (let i=0;i<r.allies.length;i++) { const a=r.allies[i]; spot(a.x,a.z); bearing(a.yaw); }
+      put(-1);
+      for (let i=0;i<r.enemies.length;i++) spot(r.enemies[i].x,r.enemies[i].z);
+      put(-2);
+      for (let i=0;i<(r.vehicles?.length??0);i++) {
+        const v=r.vehicles[i], shown=v.hp>0 && v!==r.ride;
+        put(shown?i:-1);
+        if (shown) { spot(v.x,v.z); bearing(v.yaw); put(v.team??-1); put(v.air?1:0); }
+      }
+      let crates=0;
+      for (let i=0;i<(drops?.length??0);i++) if (drops[i].state!=="claimed") crates++;
+      put(crates); if (crates) beat=true;
+      const z=r.zone;
+      if (z) { spot(z.x??z.p[0],z.z??z.p[2]); put(z.r??4,.15); put(z.owner??-1); put(z.contested?1:0); }
+      if (!beat && walls===r.walls && path===r.wallPath && !moved()) return false;
+      walls=r.walls; path=r.wallPath; last=size;
+      const old=seen; seen=now; now=old;
+      return true;
+    },
+  };
+}
+// Seconds between two radar pictures: steady, and while the recon beam turns.
+const RADAR=1/20, BEAM=1/30;
+
 const select=(key,label,items)=>'<label>'+label+'<select data-next="'+key+'">'+Object.entries(items)
     .map(([value,name])=>'<option value="'+value+'">'+name+'</option>').join("")+'</select></label>';
 const modeName=id=>MODES[id]?.name??(id==="br"?"Battle Royale":"Domination");
@@ -539,7 +590,7 @@ export function createHud(root,{label,touch,on={}}) {
     help.innerHTML=Object.entries(hints).map(([action,title])=>`<u>${key(action)} ${title}</u>`).join(" ");
     for (const n of help.querySelectorAll("kbd")) paintBadge(n,label(n.dataset.key));
   }
-  const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),net=get(".net");
+  const live=get(".live"),scope=get(".scope"),wound=get(".wound"),sweep=get(".sweep"),draw=radar(get("canvas")),watch=radarWatch(),net=get(".net");
   const roster=get(".squad"), members=pool(roster,"mate",3,"<div><b></b><span></span></div><i><u></u></i><em></em>");
   function squadStatus(list) {
     visible(roster,list?.length);
@@ -607,15 +658,39 @@ export function createHud(root,{label,touch,on={}}) {
   }
   function forgetLine() { wasLost=false; lineBanner._life=0; visible(lineBanner,false); }
   // Everything solid on the screen, as [left, top, right, bottom], and how far a chip may go from the
-  // crosshair before it meets any of it. Measured four times a second while a ping is up, never per frame.
+  // crosshair before it meets any of it. Measured when a ping goes up and when something opened, closed, moved or
+  // changed its size. The observers below tell, so a steady fight never asks the page for its layout.
   // A radio line lasts a few seconds: a marker under it becomes a chip, but it takes no space from the chips.
   const SOLID=".sweep,.mate,.match,.ring-strip,.net,.frag,.vitals,.arsenal,.talk,.corner button,.medal,.multi,.storm,.line-banner,.telemetry,.chute,.staging,.coach,.supply-toast,.bz-buy";
   const solids=new Float32Array(64*4), clearance=new Float32Array(BEARINGS);
-  let solid=0, panelled=0, survey=0, nearest=NEAREST[0];
+  let solid=0, panelled=0, nearest=NEAREST[0], stale=true, settling=0, watched=false;
+  // A line of text may breathe by GIVE pixels within the margin kept around every panel. Badges spring open, so
+  // whatever moved is measured once more when they have landed.
+  const GIVE=2, LANDED=.35, MOVES={attributes:true,attributeOldValue:true,attributeFilter:["class","hidden","data-ride","data-ranked","data-device","data-live","data-row"]};
+  const shifts=globalThis.MutationObserver && new MutationObserver(shifted);
+  function shifted(list) {
+    for (let i=0;i<list.length && !stale;i++) {
+      const m=list[i];
+      // Writing a flag that already stood is no change.
+      if (m.type==="childList") unwatch();
+      else if (m.oldValue!==m.target.getAttribute(m.attributeName)) stale=true;
+    }
+  }
+  const solidLists=()=>[el.querySelectorAll(SOLID),root.querySelectorAll(".bz-touch button,.hudtop button,.hudtop a"),[ticker]];
+  function unwatch() { stale=true; settling=0; if (watched) { watched=false; shifts?.disconnect(); sizes.disconnect(); } }
+  function watchSolids() {
+    watched=true;
+    const held=new Set([root,el]);
+    for (const list of solidLists()) for (const n of list) {
+      sizes.observe(n);
+      for (let up=n;up && !held.has(up);up=up.parentElement) held.add(up);
+    }
+    for (const n of held) shifts?.observe(n,n===root?{...MOVES,childList:true}:MOVES);
+  }
   function measure() {
     const home=el.getBoundingClientRect();
-    solid=panelled=0;
-    for (const list of [el.querySelectorAll(SOLID),root.querySelectorAll(".bz-touch button,.hudtop button,.hudtop a"),[ticker]]) for (const n of list) {
+    stale=false; solid=panelled=0;
+    for (const list of solidLists()) for (const n of list) {
       const b=n.getBoundingClientRect(), i=solid*4;
       if (!b.width || !b.height || i>=solids.length) continue;
       solids[i]=b.left-home.left; solids[i+1]=b.top-home.top; solids[i+2]=b.right-home.left; solids[i+3]=b.bottom-home.top;
@@ -660,10 +735,16 @@ export function createHud(root,{label,touch,on={}}) {
     }
     return false;
   }
-  function waypoints(pings,dt) {
+  function waypoints(pings) {
     const count=pings?.length??0;
-    if (!count) { survey=0; if (!pins.length) return; }
-    else if ((survey-=dt)<=0 && cx) { survey=.25; measure(); }
+    if (!count) { unwatch(); if (!pins.length) return; }
+    else if (cx) {
+      if (!watched) watchSolids();
+      // What this very frame opened or closed counts at once.
+      const list=shifts?.takeRecords(); if (list?.length) shifted(list);
+      if (!watched) watchSolids();
+      if (stale) { measure(); settling=LANDED; }
+    }
     mark(pinLayer,"still",view.still);
     for (let i=0;i<Math.max(count,pins.length);i++) {
       const n=pins[i]??=pool(pinLayer,"ping",1,pingArt)[0], p=pings?.[i];
@@ -913,7 +994,7 @@ export function createHud(root,{label,touch,on={}}) {
     hit._held=0;
     text(banner.querySelector("span"),""); mark(el,"driving",false);
     forgetLine(); forgetNext(); type(false);
-    pinLayer.replaceChildren(); pins.length=survey=gas=0; visible(gasEdge,false); visible(storm,false);
+    pinLayer.replaceChildren(); pins.length=gas=radarTime=0; unwatch(); watch.forget(); visible(gasEdge,false); visible(storm,false);
   }
   // Pausing hides the HUD, so the match's medal count only goes with the match.
   function round() { wipe(); collected.clear(); banners.clear(); announced.clear(); text(earned,""); }
@@ -1089,7 +1170,7 @@ export function createHud(root,{label,touch,on={}}) {
   // Cache the actual panel boundaries on resize, never measure per actor.
   const observer=new ResizeObserver(()=>{
     const box=el.getBoundingClientRect();
-    cx=box.width/2; cy=box.height/2; survey=0;
+    cx=box.width/2; cy=box.height/2; stale=true;
     if (drawnMap && blueprint.clientWidth && blueprint.clientWidth!==drawnWidth) drawNext(drawnMap);
     panels=equipment.map(n=>n.getBoundingClientRect()).filter(r=>r.width).map(r=>({
       left:r.left-box.left-42, right:r.right-box.left+42, top:r.top-box.top, bottom:r.bottom-box.top+36
@@ -1097,9 +1178,22 @@ export function createHud(root,{label,touch,on={}}) {
   });
   observer.observe(el);
   for(const panel of equipment) observer.observe(panel);
+  // Made after the one above, so it runs after it: the middle of the screen is known by then.
+  const sizes=new ResizeObserver(list=>{
+    if (!watched || !list) return;
+    let grew=false;
+    for (const {target:n,borderBoxSize:[b]} of list) {
+      const wide=b.inlineSize, high=b.blockSize;
+      if (Math.abs(wide-(n._wide??0))>GIVE || Math.abs(high-(n._high??0))>GIVE) { n._wide=wide; n._high=high; grew=true; }
+    }
+    if (!grew) return;
+    stale=true;
+    // The page has just been laid out: measuring is free here, and the chips move before anything is painted.
+    if (live._on && !el.hidden && view?.pings?.length) waypoints(view.pings);
+  });
   let view,kind,tab=false,winner=null,radarTime=0,boardTime=0,spread=-1,seconds=-1,clock=0,shown=100,trail=100,wait=0;
   function device(next) {
-    kind=next; vehicleHelp=null; el.dataset.device=kind;
+    kind=next; vehicleHelp=null; el.dataset.device=kind; unwatch();
     el.classList.toggle("coarse",kind==="touch");
     for(const n of keys) {
       const l=label(n.dataset.key);
@@ -1311,6 +1405,8 @@ export function createHud(root,{label,touch,on={}}) {
   const transient=[amounts,feed,xp]; let pain=0;
   function update(v,dt) {
     clock+=dt;
+    // Before anything is written the layout of the last frame still stands, so this reading is free as well.
+    if (settling>0 && (settling-=dt)<=0 && !stale && live._on) measure();
     if(v.alive&&wasDead) { fatalZone=null; shown=trail=v.hp; }
     wasDead=!v.alive;
     if(v.end?.winner!=null) winner=v.end.winner;
@@ -1453,13 +1549,17 @@ export function createHud(root,{label,touch,on={}}) {
     }
     visible(fieldHint,r?.fieldLeft && kind!=="touch");
     if (fieldHint._on) text(fieldHint.lastElementChild,Math.ceil(r.fieldLeft)+"S");
-    waypoints(v.pings,dt);
     descend(v,r,dt);
     visible(coach,v.coach && !v.ride && !v.near && !chute._on); if(v.coach) { text(coach.firstElementChild,v.coach.key); visible(coach.firstElementChild,v.coach.key); text(coach.lastElementChild,v.coach.text); }
     squadStatus(r && v.squad);
     visible(sweep,v.radar);
-    if(v.radar&&(radarTime-=dt)<=0) { draw(v.radar,v.team,v.uav>0,clock,r?.drops); radarTime=1/30; }
+    // A picture that would look the same is not drawn again. The first one that differs does not wait.
+    if(v.radar&&(radarTime-=dt)<=1e-4) {
+      if(watch.changed(v.radar,v.team,v.uav>0,r?.drops)) { draw(v.radar,v.team,v.uav>0,clock,r?.drops); radarTime=Math.max(radarTime,-dt)+(v.uav>0?BEAM:RADAR); }
+      else radarTime=0;
+    }
     text(sweep.lastElementChild,v.uav>0?"UAV "+Math.ceil(v.uav):""); mark(sweep,"scan",v.uav>0);
+    waypoints(v.pings);
     // Damage drops the bar at once and leaves a white trail; healing sweeps it back.
     const healing=v.hp>shown+.05;
     if(v.hp<shown) { if(trail<shown) trail=shown; shown=v.hp; wait=.32; } else shown+=(v.hp-shown)*Math.min(1,dt*9);
@@ -1523,6 +1623,6 @@ export function createHud(root,{label,touch,on={}}) {
   }
   show(false);
   return {el,update,event,device,resultsKey,show,said,type,round,clearBanners,clear(){log.replaceChildren();},dispose(){
-    banners.clear(); layer.remove(); observer.disconnect(); window.removeEventListener("keydown",keydown); window.removeEventListener("keydown",spectatorKeys,true); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
+    banners.clear(); layer.remove(); observer.disconnect(); unwatch(); window.removeEventListener("keydown",keydown); window.removeEventListener("keydown",spectatorKeys,true); window.removeEventListener("keyup",keyup); window.removeEventListener("blur",keyup); el.remove();
   }};
 }

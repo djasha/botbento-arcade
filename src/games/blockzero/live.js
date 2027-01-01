@@ -261,9 +261,12 @@ export function createLive(host) {
   function applySettings() {
     const s = settings();
     net?.voice?.setOpenMic(s.openMic); net?.voice?.setChannel(s.voiceChannel==="all"?1:0);
-    sound?.configure(s); input?.configure(s); theatre?.configure(s); stage.limit?.(s.scale,s.graphics);
-    if (preset !== s.graphics || root.dataset.screenSize!==s.screenSize) {
-      root.dataset.screenSize=s.screenSize; preset = s.graphics; stage.resize(); }
+    sound?.configure(s); input?.configure(s); theatre?.configure(s);
+    const framed=root.dataset.screenSize!==s.screenSize, changed=framed || preset!==s.graphics;
+    if (framed) root.dataset.screenSize=s.screenSize;
+    preset=s.graphics;
+    // limit() may have resized the new layout already. Once is enough: every pass is allocated again.
+    if (!stage.limit?.(s.scale,s.graphics) && changed) stage.resize();
   }
   /** The scenery behind the menus is a real bot match seen from fixed cameras. */
   function backdrop() {
@@ -334,16 +337,18 @@ export function createLive(host) {
     if (state === "loading") await painted();
   }
   function pace(dt) {
-    if (state !== "match" || dt < .003 || dt >= .1) return;
+    // At the fastest rate there is to hold, nothing is left to find out.
+    if (state !== "match" || dt < .003 || dt >= .1 || refresh <= 1 / 120) return;
     recent[samples++] = dt;
     elapsed += dt;
     if (elapsed < 2.5 && samples < recent.length) return;
     // The stage already eases render scale twice per window. Feed it the
     // fastest sustained rate, never a lone outlier or a loading frame.
+    // A typed array without a comparator sorts in place.
     recent.fill(Infinity, samples);
     recent.sort();
-    refresh = Math.max(1 / 120, Math.min(refresh, recent[Math.floor(samples * .1)]));
-    stage.pace?.(refresh);
+    const fastest = Math.max(1 / 120, recent[Math.floor(samples * .1)]);
+    if (fastest < refresh) { refresh = fastest; stage.pace?.(refresh); }
     elapsed = samples = 0;
   }
   function begin(next, id, quiet = false) {
@@ -566,6 +571,8 @@ export function createLive(host) {
   }
   const aimHint = { key: "Click", text: "to aim" };
   const dragHint = { key: "Right button", text: "Drag to aim" };
+  // One live frame after another fills the same object.
+  const shot = { alpha: 1, look: null, mode: "play", place: null, watched: null };
   function frame(dt) {
     if (state === "off") return; theatre = host.theatre(); pace(dt); dt = Math.min(dt, .1);
     if (state === "lobby" || state === "loading") {
@@ -614,7 +621,9 @@ export function createLive(host) {
     theatre.map.population(alive); fade = Math.max(0, fade - dt * 2.4); if (theatre.post) theatre.post.uniforms.uFlash.value = Math.min(1, fade * fade * .55); preview?.update(dt);
     const spectating=playing && !end ? tools?.update(dt) : null;
     if (spectating?.watched) theatre.focus?.(spectating.watched);
-    theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, { alpha: end ? 1 : clamp(acc / TICK, 0, 1), look: !spectating?.watched && p?.alive ? look : null, mode: "play", ...spectating });
+    shot.watched = spectating?.watched ?? null; shot.place = spectating?.place ?? null;
+    shot.alpha = end ? 1 : clamp(acc / TICK, 0, 1); shot.look = !shot.watched && p?.alive ? look : null;
+    theatre.render(end ? dt * Math.max(.12, 1 - settled * .8) : dt, shot);
     const ear = theatre.ear; sound?.listener(ear.x, ear.y, ear.z, ear.yaw, ear.pitch, theatre.world.id, stage.camera, breathe(dt));
     if (state === "match") { extra.radio=tools?.radio; extra.camera = stage.camera; extra.device = input.device; extra.end = end; extra.ping = net?.ping ?? null; extra.online = Boolean(net); extra.lost = net?.status === "reconnecting"; extra.telemetry = net?.telemetry ?? null; extra.reconnect = reconnectInfo; extra.voice = voiceLine(); extra.coach = null;
       if (!end && !tools?.busy && input.device === "kbm" && input.showAimHint) extra.coach = input.dragAim ? dragHint : aimHint;
