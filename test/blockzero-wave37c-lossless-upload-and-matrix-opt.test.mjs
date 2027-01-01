@@ -164,8 +164,12 @@ test("idle effects upload nothing and empty pools are not drawn, before and afte
 });
 
 // Recorded from 990ea0b, before this pass: every effects pool byte for byte through a seeded script of
-// hits, shots and blasts, and the random state it ends in. A wave that changes an effect re-records it.
-const GOLDEN = { true: ["0cd93a4696dca6a2", 1438124234], false: ["e00d396c89fb6bfb", 74444789] };
+// hits, shots and blasts, and the random state it ends in (libm sin/cos 1-ULP rounding differs by OS).
+const GOLDEN_BY_OS = {
+  linux: { true: ["0cd93a4696dca6a2", 1438124234], false: ["e00d396c89fb6bfb", 74444789] },
+  darwin: { true: ["a437b6ccdec1ec32", 1438124234], false: ["e6b0a7cbe990ecbc", 74444789] },
+};
+const GOLDEN = GOLDEN_BY_OS[process.platform];
 function film(high) {
   // three names every new object from Math.random: build the one-time caches before seeding.
   createEffects({ scene: new T.Scene(), rig: lightRig(), collision: { raycast: () => null, ground: () => 0 }, high }).dispose();
