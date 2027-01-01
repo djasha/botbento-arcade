@@ -70,6 +70,36 @@ for (const stageId of courses) {
   });
 }
 
+// Actual steering and button edges, from lights to tape. Each fixture varies
+// only the driving line and the cadence of decisions, never the race state.
+for (const [stageId, interval, phase, riskTolerance] of [
+  ["toast", 10, 5, 0.99],
+  ["sofa", 3, 1, 0.86],
+  ["moon", 8, 0, 0.86],
+]) {
+  test(stageId + " can be won with all three stars on Expert in a verified solo replay", () => {
+    const options = { stageId, difficulty: "expert", coopMode: "solo" };
+    const log = createReplay("crumbcircuit", options.difficulty, options);
+    const race = createRace({ seed: log.seed, options });
+    const pilot = { traits: { riskTolerance } };
+    let previous = {},
+      held;
+    for (let i = 0; i < MAX_PVP_TICK && !race.ended; i++) {
+      if (!i || (i + phase) % interval === 0) held = race.botPolicy(0, pilot);
+      const move = {
+        ...held,
+        pressed: !!held.action && !previous.action,
+        altPressed: !!held.alt && !previous.alt,
+      };
+      race.update(dt, record(log, move));
+      previous = move;
+    }
+    assert.equal(race.cars[0].place, 1);
+    assert.equal(race.cars[0].stars, 3);
+    assert.deepEqual(checkReplay(log)?.status, race.status());
+  });
+}
+
 test("late throttle earns the start, holding it from red does not", () => {
   const sim = createRace({ options: { coopMode: "local2p" } });
   advance(sim, LIGHTS - 48, gas, {});

@@ -114,6 +114,7 @@ const own = {
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
   crumbcircuit: [
+    n("2027-01-01", "The finish photo", "See your cars together on the podium. Check each driver’s stars, get a tip for your next attempt and see how close you came to your best solo time."),
     n("2027-01-01", "Rocket riders", "Pick a rabbit, fox, panda or frog and race through three new sets. Roll through gold hoops, time your drift release and launch rolling obstacles out of your way. Collect three stars per course and race your best solo splits."),
     n("2027-01-01", "The house cup", "Drive four die-cast cars around the kitchen, lounge and loft. Race a friend in split-screen or online, or draft together to share a boost."),
   ],

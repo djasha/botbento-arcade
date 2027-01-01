@@ -4,9 +4,11 @@
 
 Race three laps against five other pocket cars. Take the inside line, scoop up gold buttons and watch for the warning ring under Pepper's paw. Hold the throttle when the last light comes on for a quick start. Hold Drift through a bend until the sparks light up, then release for a short burst.
 
-- **Toast Terrace** winds around a stack of pancakes. Take the ramp to skip a spill.
-- **Sofa Speedway** runs along the upholstery of the living room.
-- **Moonbeam Loft** threads past books and glowing stars in a bedroom.
+- **Toast Terrace** awards stars for a hoop roll, two perfect drifts and a podium finish. Tap Drift while rising off a ramp to roll through the hoop. Release a charged drift just as the sparks turn gold.
+- **Sofa Speedway** rewards a power pass, a three-hit combo and a podium finish. Boost from just behind a slower rival and make contact on the ground. A rolling ball can also be knocked out of the way.
+- **Moonbeam Loft** asks for three hoop rolls, a four-hit combo and first place. Chain hoops, passes and perfect drifts without a collision to build a combo up to ×5.
+
+The finish shows the actual cars, the goals each driver earned and a tip for the next attempt. Solo stars accumulate across runs on this device for each course and difficulty. Lap splits compare against your fastest whole race on that course and difficulty. Negative times mean you are ahead. The points leaderboard tracks a separate record.
 
 ## Bring a friend
 
@@ -14,7 +16,7 @@ Choose **Split-screen** for two people on one device. On a shared keyboard, P1 d
 
 Choose **Race online** and share the room code. The other player can enter it on the [game page](https://arcade.botbento.com/games/crumbcircuit). Each driver chooses a car. The host chooses the stage and mode, starts the race and can switch tracks for a rematch. A computer driver takes over if a player disconnects.
 
-In **Versus**, cross the finish line before your friend. In **Co-Op**, tuck in behind your teammate to give both cars a boost and earn a team bonus. Touch players accelerate automatically after the lights. On a solo keyboard use WASD or the arrows, Space to boost and Shift to drift.
+In **Versus**, cross the finish line before your friend. In **Co-Op**, tuck in behind your teammate to give both cars a boost and earn 75 team points per shared boost. Touch players accelerate automatically after the lights. On a solo keyboard use WASD or the arrows, Space to boost and Shift to drift.
 
 ## Edit and test
 
@@ -22,6 +24,6 @@ The simulation advances at 60 ticks per second. Course samples, pickup positions
 
 - Edit the course layouts in `circuit.js`, vehicle handling in `handling.js` and race rules in `sim.js`.
 - The cars, kitten, rooms and textures are generated in code. The `toys` modules build the moving models. `room.js`, `props.js`, `surfaces.js` and `road.js` build the world. `motor.js` synthesizes the engine and tire sounds.
-- `index.js` draws a chase view for each player, with readouts and a route map from `instruments.js`.
+- `index.js` draws a chase view for each player, with readouts and a route map from `instruments.js`. The two views share a finish photo built by `podium.js`. `paddock.js` presents the result, `challenges.js` defines the goals and `records.js` saves solo progress.
 
 From the repository root run `npm ci`, then `npm run dev` and open `/?game=crumbcircuit`. Run `node --test src/games/crumbcircuit/*.test.mjs` for the focused handling, geometry, racing and synchronization tests. `npm run build` generates the standalone HTML and checks its size, the source archives and model files.

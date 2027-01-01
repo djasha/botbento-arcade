@@ -12,6 +12,7 @@ import { createToy, poseToy } from "./toys.js";
 import { instruments } from "./instruments.js";
 import { paddock } from "./paddock.js";
 import { miniatureLens } from "./lens.js";
+import { makePodium, posePodium } from "./podium.js";
 import { softwareRenderer } from "../../display.js";
 import { hazeTexture } from "./surfaces.js";
 
@@ -270,7 +271,15 @@ export function createGame({
   let time = 0,
     mode = "ready",
     first = true;
+  let draw, podium;
   function beforePass(slot, view) {
+    if (mode === "ended" && podium && view && race.ended) {
+      room.follow(track.sample(-4));
+      road(time, race.tick - LIGHTS, -4, race.knocks);
+      posePodium(podium, fleetModels, view, race.two, renderer.domElement);
+      lens?.open(view, { stun: 0, glowUntil: 0 }, true, race.tick);
+      return;
+    }
     const own = state[slot];
     room.follow(track.sample(own.d + 7));
     road(time, race.tick - LIGHTS, own.d, race.knocks);
@@ -288,7 +297,7 @@ export function createGame({
     lens?.open(view, race.cars[slot], mode === "ready", race.tick);
   }
   if (setDraw && renderer) {
-    const draw = createSplitScreen({
+    draw = createSplitScreen({
       renderer,
       scene,
       camera1: views[0],
@@ -317,6 +326,8 @@ export function createGame({
   }
   function reset() {
     race.reset();
+    if (podium) podium.visible = false;
+    draw?.setSplit(split, race.focus);
     remember();
     time = 0;
     first = true;
@@ -332,6 +343,20 @@ export function createGame({
       t = race.tick - LIGHTS;
     const changed = phase !== mode;
     mode = phase;
+    if (phase === "ended" && race.ended && draw) {
+      draw.setSplit(false);
+      if (changed || !podium) {
+        motor.frame(false);
+        particles.reset();
+        rubber.reset();
+        podium ??= makePodium(scene, track, race.two, high);
+      }
+      return;
+    }
+    if (podium?.visible) {
+      podium.visible = false;
+      draw.setSplit(split, race.focus);
+    }
     if (phase === "play") shell?.frame();
     if (ready || phase === "play") time += dt;
     const interp = ready || phase !== "play" ? 1 : alpha;
