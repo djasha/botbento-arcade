@@ -1,6 +1,6 @@
 import { DRIFT_READY } from "./handling.js";
 import { SNAP_TICKS } from "./sim.js";
-import { letter } from "./lettering.js";
+import { letter, measure } from "./lettering.js";
 
 // The cockpit, painted as toys: a tin speedometer, enamel bolts for boost, a
 // strip of embossed tape for advice and die-cut stickers for the big moments.
@@ -231,7 +231,7 @@ export function lights(panel, t, c, auto) {
 // paper label can then remain available for team position and network status.
 const cheer = [["#fffdf0", "#ffd75e"], ink],
   warn = [["#fff3ea", "#ff8a66"], "#5c1414"],
-  cue = [["#ffffff", "#9ff5df"], "#0a3b4a"];
+  cue = [["#ffffff", "#9ff5df"], "#0b5563"];
 export function raceCall(c, tick) {
   if (c.finishAt) return ["FINISHED", cheer];
   if (c.air > 0 && !c.rollAt && tick - c.hopAt <= 24) return ["TAP DRIFT / ROLL", cheer];
@@ -243,15 +243,63 @@ export function raceCall(c, tick) {
   if (c.draft && c.charge >= 30 && c.boost <= 0) return ["DRAFT / BOOST NOW", cue];
 }
 
-// A die-cut sticker. 400 by 80 units.
-export function callout(panel, [message, [fill, edge]], combo) {
-  panel.refresh(message + edge + combo, (ctx) => {
-    const run = combo > 1;
-    ctx.translate(200, 40);
+// A die-cut sticker. Every message in a view has the same letter size, so a
+// long one takes a second line or moves below the gauge instead of shrinking.
+export const CALL = { w: 680, h: 128, cap: 24 };
+const PEN = 3.9,
+  GAP = 5.6,
+  LINE = 1.72,
+  // Coloured edge, dark backing and paper rim, from the letter outwards.
+  SKIN = [2.1, 3.4, 1.2];
+const WIDE = PEN + 2 * SKIN.reduce((a, b) => a + b);
+const long = (text) => measure(text, GAP, WIDE);
+const BADGE = 2.5;
+
+// `beside` is the free width next to the gauge and `below` the one under it.
+export function callShape(message, combo, cap, beside, below) {
+  const badge = combo > 1 ? BADGE : 0,
+    words = message.split(" ");
+  const one = { lines: [message], wide: long(message) + badge };
+  const two = words
+    .slice(1)
+    .map((_, i) => [words.slice(0, i + 1).join(" "), words.slice(i + 1).join(" ")])
+    .map((lines) => ({ lines, wide: Math.max(long(lines[0]), long(lines[1]) + badge) }))
+    .sort((a, b) => a.wide - b.wide)[0];
+  const shapes = two ? [one, two] : [one];
+  for (const [room, under] of [
+    [beside, false],
+    [below, true],
+  ])
+    for (const shape of shapes) {
+      // A tenth smaller is hard to notice. Any less would be hard to read.
+      const fits = Math.min(cap, room / shape.wide);
+      if (fits >= cap * (shape === shapes.at(-1) ? 0.9 : 1)) return { ...shape, cap: fits, under };
+    }
+  const last = shapes.at(-1);
+  return { ...last, cap: below / last.wide, under: true };
+}
+
+export function callout(panel, [, [fill, edge]], { lines, wide }, combo) {
+  panel.refresh(lines.join("/") + edge + combo, (ctx) => {
+    const { w, h, cap } = CALL,
+      run = combo > 1;
+    ctx.translate(w / 2, h / 2);
     ctx.rotate(-0.022);
-    letter(ctx, message, run ? -36 : 0, 0, 31, { fill, edge: [edge, 3.1], rim: [paper, 2.2], limit: run ? 290 : 366, weight: 3.9, gap: 6.2 });
+    const left = (-wide * cap) / 2;
+    const rows = lines.map((text, i) => {
+      const size = long(text) + (run && i === lines.length - 1 ? BADGE : 0);
+      return { text, x: left + ((wide - size) / 2 + long(text) / 2) * cap, y: (i - (lines.length - 1) / 2) * LINE * cap, end: left + ((wide + size) / 2) * cap };
+    });
+    // All the paper first, then all the backing, so two lines are one sticker.
+    const pass = (colour, weight, more) => {
+      for (const { text, x, y } of rows) letter(ctx, text, x, y, cap, { fill: colour, weight, gap: GAP, ...more });
+    };
+    pass(paper, WIDE);
+    pass("#17122b", WIDE - 2 * SKIN[2]);
+    pass(fill, PEN, { edge: [edge, SKIN[0]] });
     if (run) {
-      ctx.translate(160, 0);
+      const { end, y } = rows.at(-1);
+      ctx.translate(end - cap * 1.16, y);
       ctx.rotate(0.14);
       const star = (r, colour) => {
         ctx.fillStyle = colour;
@@ -259,9 +307,10 @@ export function callout(panel, [message, [fill, edge]], combo) {
         for (let i = 0; i < 24; i++) ctx.lineTo(Math.cos((i * Math.PI) / 12) * (i % 2 ? r : r * 0.82), Math.sin((i * Math.PI) / 12) * (i % 2 ? r : r * 0.82));
         ctx.fill();
       };
-      star(37, paper);
-      star(33, tomato);
-      letter(ctx, "\u00d7" + combo, 0, 0, 24, { fill: paper, edge: ["#5c1414", 1.6], lean: 0 });
+      star(cap * 1.24, "#17122b");
+      star(cap * 1.15, paper);
+      star(cap * 1.02, tomato);
+      letter(ctx, "\u00d7" + combo, 0, 0, cap * 0.78, { fill: paper, edge: ["#5c1414", 1.6], lean: 0 });
     }
   });
 }
