@@ -37,10 +37,29 @@ export function lightbox(renderer, id) {
   }
   const pmrem = new T.PMREMGenerator(renderer);
   const target = pmrem.fromScene(box, 0.008, 0.1, 60, { size: 128 });
+  target.soft = softLight(box);
   plane.dispose();
   for (const pane of box.children) pane.material.dispose();
   pmrem.dispose();
   return target;
+}
+
+// The same room as one average colour and three slopes: enough to light fur
+// from every side without a texture read per layer.
+function softLight(box) {
+  const soft = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], rays = 320;
+  const probe = new T.Raycaster(), from = new T.Vector3(), to = new T.Vector3();
+  box.updateMatrixWorld(true);
+  for (let i = 0; i < rays; i++) {
+    const y = 1 - (2 * i + 1) / rays, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    probe.set(from, to.set(r * Math.cos(a), y, r * Math.sin(a)));
+    const seen = (probe.intersectObjects(box.children, false)[0]?.object.material.color ?? box.background).toArray();
+    seen.forEach((c, k) => {
+      soft[0][k] += c / rays;
+      for (let axis = 0; axis < 3; axis++) soft[axis + 1][k] += (2 * c * to.getComponent(axis)) / rays;
+    });
+  }
+  return soft;
 }
 
 // Broad patterns from the window and leaves outside. Project onto world

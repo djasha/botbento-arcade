@@ -308,7 +308,8 @@ export function createGame({
     // target. First use should never compile programs at racing speed.
     if (!warmed) hud.prepare?.();
     if (mode === "play") hud.panel(slot, view, fleetModels[1 - slot].car);
-    lens?.open(view, race.cars[slot], mode === "ready", race.tick);
+    const tall = lens?.open(view, race.cars[slot], mode === "ready", race.tick);
+    room.see?.(view, tall ?? renderer.domElement.height);
     if (!warmed && renderer?.compile) {
       renderer.compile(scene, view);
       // Three links hidden effects now but waits for their first draw to

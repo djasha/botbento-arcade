@@ -4,6 +4,7 @@ import { lightbox, dressSet } from "./lightbox.js";
 import { useFilmic } from "../../pbr-craft.js";
 import { workshop, PI, turn, INK, MILK, YELLOW, PINK, TEAL } from "./craft.js";
 import { createCat, poseCat } from "./toys.js";
+import { groom } from "./fur.js";
 import { landmarks } from "./landmarks.js";
 import { breakfast } from "./breakfast.js";
 import { themes, randomSequence, floorMaterial, windowArt, hazeTexture } from "./surfaces.js";
@@ -292,6 +293,7 @@ function sunlight(scene, renderer, high, id) {
   rim.position.set(8, 3, 7);
   scene.add(rim);
   return {
+    soft: env?.texture && env.soft.map((c) => c.map((v) => v * scene.environmentIntensity)),
     follow(p) {
       if (!shadows) return;
       // Snap the light to texels to keep the tabletop shadow stable while driving.
@@ -323,12 +325,13 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   cat.rotation.y = where.yaw;
   cat.scale.setScalar(1.245);
   scene.add(cat);
+  const coat = light.soft && groom(cat, { layers: high ? 12 : 6, soft: high, ambient: light.soft });
   const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.245);
   feet.shadow(0, 0.01, 0, 15, 12, 0.87);
   for (const s of [-1, 1]) feet.shadow(s * 3, 0.02, 2, 6, 5, 0.74);
   art.finish();
   dressSet(scene, id);
-  const head = cat.getObjectByName("cat-head");
+  const [head, ...perk] = ["cat-head", "cat-ear-left", "cat-ear-right", "cat-lid-upper-left", "cat-lid-upper-right", "cat-pupil-left", "cat-pupil-right"].map((name) => cat.getObjectByName(name));
   const rng = randomSequence(577),
     coords = [];
   for (let i = 0; i < (high ? 610 : 220); i++)
@@ -351,6 +354,7 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   scene.add(dust);
   return {
     follow: light.follow,
+    see: coat?.see,
     animate(time, tick, point) {
       const t = reducedMotion ? 0 : time;
       const gaze = 0.54 + 0.28 * Math.sin(t * 0.86);
@@ -362,8 +366,20 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
       head.rotation.y += T.MathUtils.clamp(tilt, -0.35, 0.67) * 0.94;
       head.rotation.z += 0.073 + 0.057 * Math.cos(t * 1.41);
       head.rotation.x += 0.096;
+      // Drowsy while the pack is away. She perks up as the cars come by.
+      const keen = 1 - T.MathUtils.smoothstep(Math.hypot(point.x - where.x, point.z - where.z), 9, 30);
+      head.position.y += 0.14 * keen;
+      perk.forEach((part, i) => {
+        const side = i % 2 ? 1 : -1;
+        if (i < 2) part.rotation.set(part.rotation.x + 0.1 * keen, part.rotation.y - side * 0.16 * keen, part.rotation.z + side * 0.07 * keen);
+        else if (i < 4) part.rotation.x += part.rotation.x < -0.8 ? 0.13 - 0.2 * keen : 0;
+        else part.scale.multiplyScalar(0.94 + 0.16 * keen);
+      });
       dust.position.set(Math.cos(t * 0.32) * 1.2, Math.sin(t * 0.46), Math.sin(t * 0.18) * 2);
     },
-    dispose: light.dispose,
+    dispose() {
+      coat?.dispose();
+      light.dispose();
+    },
   };
 }

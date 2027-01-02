@@ -146,6 +146,7 @@ export function miniatureLens(renderer, high, night, reduced) {
         reduced ? 0 : Math.max(0, (c.glowUntil - tick) / 18) || 0,
       );
       renderer.setRenderTarget(target);
+      return target.height;
     },
     close() {
       renderer.setRenderTarget(parent);
