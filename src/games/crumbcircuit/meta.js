@@ -52,6 +52,7 @@ export const meta = {
       { id: "toast", name: "Toast Terrace" },
       { id: "sofa", name: "Sofa Speedway" },
       { id: "moon", name: "Moonbeam Loft" },
+      { id: "bath", name: "Bubble Bay" },
     ],
     characters: [
       { id: "zip", name: "Zip", accent: "#fc563b" },

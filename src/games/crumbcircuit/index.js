@@ -435,7 +435,14 @@ export function createGame({
       });
     }
     const focus = state[race.focus];
-    room.animate(time, t, track.sample(focus.d + 7));
+    room.animate(
+      time,
+      t,
+      track.sample(focus.d + 7),
+      split ? [state[0].d, state[1].d] : [focus.d],
+      fleetModels,
+      race.cars,
+    );
     if (!setDraw || !renderer) beforePass(race.focus);
     motor.frame(phase === "play" && !race.ended, race.cars, race.focus, t);
     if (!ready && t >= 0) {

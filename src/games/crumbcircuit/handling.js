@@ -37,7 +37,8 @@ export function createDriver(x = 0) {
 
 // Light the sparks at 0.75. The last quarter gives a short release window
 // as the road straightens. A slide needs a corner, not a steering wiggle.
-function slide(car, held, bend, easy, grounded) {
+// Soap is the exception. It lights the sparks anywhere, twice as fast.
+function slide(car, held, bend, easy, grounded, slick) {
   if (!grounded || car.stun > 0 || car.speed < 11) {
     car.drift = 0;
     return false;
@@ -48,13 +49,13 @@ function slide(car, held, bend, easy, grounded) {
     return ready;
   }
   const corner = Math.abs(bend) >= (easy ? 0.18 : 0.25);
-  car.drift = clamp(car.drift + (corner ? 1.6 : -2) * DT, 0, 1);
+  car.drift = clamp(car.drift + (slick ? 3.1 : corner ? 1.6 : -2) * DT, 0, 1);
   return false;
 }
 
-function steer(car, stick, bend, easy, grounded) {
+function steer(car, stick, bend, easy, grounded, slick) {
   const sliding = car.drift > 0;
-  const grip = !grounded ? 0.065 : sliding ? 0.13 : 0.24;
+  const grip = !grounded ? 0.065 : slick ? 0.075 : sliding ? 0.13 : 0.24;
   car.steer += (stick - car.steer) * 0.29;
 
   // Positive bend turns the track right under the car. Only the residual
@@ -102,7 +103,7 @@ export function drive(car, input = {}, road = {}) {
   const bend = clamp(road.bend ?? 0, -1, 1);
   const grounded = car.air <= 0 && car.vy <= 0;
   const stunned = car.stun > 0;
-  const drifted = slide(car, input.alt, bend, road.easy, grounded);
+  const drifted = slide(car, input.alt, bend, road.easy, grounded, road.slick);
   const boosted = !!input.pressed && !stunned && !drifted && car.boost <= 0 && car.charge >= BOOST_COST;
   if (drifted) car.boost = Math.max(car.boost, DRIFT_TIME);
   if (boosted) {
@@ -131,7 +132,7 @@ export function drive(car, input = {}, road = {}) {
   const decel = stunned ? 44 : rubbing ? 33 : y < 0 ? 28 : 11;
   car.speed += clamp(target - car.speed, -decel * DT, accel * DT);
 
-  const bumped = steer(car, stunned ? 0 : x, bend, road.easy, grounded);
+  const bumped = steer(car, stunned ? 0 : x, bend, road.easy, grounded, road.slick);
   const landed = !grounded && jump(car);
   car.stun = tickDown(car.stun);
   car.boost = tickDown(car.boost);

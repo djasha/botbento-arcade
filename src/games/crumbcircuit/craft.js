@@ -95,6 +95,7 @@ export function workshop(parent, high, name) {
       felt: { roughness: 0.9 },
       syrup: { roughness: 0.18, metalness: 0.11 },
       shade: { roughness: 0.83 },
+      foam: { roughness: 0.46 },
     };
     for (const [key, bins] of opaque) {
       const material =

@@ -144,8 +144,8 @@ function hurdles(kit, track, high) {
       }
       for (const a of [-1, 0, 1]) arrow(p, 0, 0.069, a * 1.12, 2.39, ramp ? "#ffe777" : "#6cfff7");
     } else {
-      const color = id === "toast" ? "#a82b57" : id === "moon" ? "#de447b" : "#26778f";
-      const glaze = id === "sofa" ? "#3ee8df" : "#ff8b99";
+      const color = { toast: "#a82b57", moon: "#de447b", bath: "#7a4fd8" }[id] ?? "#26778f";
+      const glaze = { sofa: "#3ee8df", bath: "#f3c8ff" }[id] ?? "#ff8b99";
       k.oval(color, 0, 0.016, 0, 1.22, 0.048, 1.16, 0.5, "syrup");
       for (let j = 0; j < 7; j++) {
         const a = (turn * j) / 7;
@@ -267,7 +267,7 @@ function buttons(scene, track) {
     .filter((o) => o.kind === "button" || o.kind === "sky")
     .map((o) => ({
       ...o,
-      p: track.sample(o.d, o.x, o.kind === "sky" ? HOOP_HEIGHT : 0.79),
+      p: track.sample(o.d, o.x, o.kind === "sky" ? HOOP_HEIGHT + (o.lift ?? 0) : 0.79),
     }));
   const coins = new T.InstancedMesh(
     buttonGeometry(),

@@ -5,8 +5,9 @@ import * as T from "three";
 export function lightbox(renderer, id) {
   const box = new T.Scene();
   const night = id === "moon",
-    dusk = id === "sofa";
-  box.background = new T.Color(night ? "#222649" : dusk ? "#52372c" : "#37404b");
+    dusk = id === "sofa",
+    bath = id === "bath";
+  box.background = new T.Color(night ? "#222649" : dusk ? "#52372c" : bath ? "#6f9299" : "#37404b");
   const plane = new T.PlaneGeometry(1, 1);
   function card(x, y, z, w, h, colour, power, rotation = 0) {
     const m = new T.MeshBasicMaterial({
@@ -20,7 +21,7 @@ export function lightbox(renderer, id) {
     box.add(pane);
     return pane;
   }
-  card(0, -6, 0, 45, 44, night ? "#564093" : "#e7b072", night ? 0.33 : 0.38).rotation.x = -Math.PI / 2;
+  card(0, -6, 0, 45, 44, night ? "#564093" : bath ? "#7fdcdf" : "#e7b072", night ? 0.33 : 0.38).rotation.x = -Math.PI / 2;
   card(0, 9, 0, 27, 24, night ? "#6374ce" : "#bdd8f5", night ? 0.35 : 0.52).rotation.x = Math.PI / 2;
   const sun = night ? "#9ed0ff" : dusk ? "#ffbb6c" : "#fff7dd";
   for (let i = 0; i < 5; i++)

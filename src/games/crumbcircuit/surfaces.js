@@ -72,6 +72,21 @@ export const themes = {
     light: "#ffcb85",
     floor: "#644e91",
   },
+  bath: {
+    wood: ["#f58fab", "#f79db5", "#f188a5", "#f9a6bb"],
+    trim: "#0f9db0",
+    stripe: "#fffdf2",
+    rail: "#ffd873",
+    accent: "#4df5ea",
+    seam: "#e87d9a",
+    air: "#c4ecee",
+    fog: "#a9dfe4",
+    sky: "#8fdcf5",
+    wall: "#dff3f0",
+    frame: "#fffdf6",
+    light: "#fff4da",
+    floor: "#8fdcdc",
+  },
 };
 
 function dots(ctx, x, y, r, n = 5) {
@@ -108,6 +123,42 @@ function grainLines(ctx, w, h, rng) {
   }
 }
 
+// A rubber bath mat: rows of suction pips, pale scallops and printed bubbles.
+// The pips drive the normal map as well, so headlights catch every one.
+function bathMat(ctx, w, h) {
+  const n = 30,
+    s = w / n;
+  for (let row = 0; row < 8; row++) {
+    ctx.fillStyle = row % 2 ? "#ffd2dc2e" : "#d9567c17";
+    ctx.fillRect(0, (row * h) / 8, w, h / 8);
+  }
+  for (let j = 0; j < n; j++)
+    for (let i = 3; i < n - 3; i++) {
+      const x = (i + (j % 2 ? 0.5 : 0) + 0.25) * s,
+        y = (j + 0.5) * s;
+      ctx.fillStyle = "#c9476d52";
+      ctx.beginPath();
+      ctx.arc(x + s * 0.05, y + s * 0.07, s * 0.27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffbccb";
+      ctx.beginPath();
+      ctx.arc(x, y, s * 0.235, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff2f4";
+      ctx.beginPath();
+      ctx.arc(x - s * 0.06, y - s * 0.07, s * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  for (const side of [0, 1]) {
+    ctx.fillStyle = "#fff6f2";
+    for (let j = 0; j < 12; j++) {
+      ctx.beginPath();
+      ctx.arc(side ? w * 0.888 : w * 0.112, ((j + 0.5) * h) / 12, h / 23, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 function trackArt(id, w, h, ctx) {
   const t = themes[id],
     rng = randomSequence(17);
@@ -141,6 +192,8 @@ function trackArt(id, w, h, ctx) {
     for (let i = 0; i < w; i += 6) ctx.fillRect(i, 0, 1, h);
     ctx.fillStyle = "#fff1d932";
     for (let i = 0; i < h; i += 6) ctx.fillRect(0, i, w, 1);
+  } else if (id === "bath") {
+    bathMat(ctx, w, h);
   } else {
     ctx.fillStyle = "#d2cdff52";
     for (let i = 0; i < 154; i++) dots(ctx, rng() * w, rng() * h, rng() * 3.8 + 1);
@@ -237,7 +290,7 @@ export function raceMaterial(id, laps, high) {
     normalScale: new T.Vector2(0.45, 0.45),
     color: map ? 0xffffff : themes[id].wood[1],
     metalness: id === "moon" ? 0.23 : 0.045,
-    roughness: id === "sofa" ? 0.73 : id === "moon" ? 0.32 : 0.4,
+    roughness: id === "sofa" ? 0.73 : id === "moon" ? 0.32 : id === "bath" ? 0.5 : 0.4,
   });
 }
 

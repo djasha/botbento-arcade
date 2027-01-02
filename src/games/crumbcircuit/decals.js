@@ -83,6 +83,7 @@ const course = {
   toast:
     '<g fill="#ee9743"><ellipse cx="19" cy="29" rx="18" ry="5" fill="#31bcc6"/><rect x="5" y="21" width="28" height="9" rx="4"/><rect x="5" y="15" width="28" height="9" rx="4"/><rect x="5" y="9" width="28" height="9" rx="4"/><ellipse cx="19" cy="11" rx="13" ry="5" fill="#ffde7a"/><path fill="#ff673e" d="M10 10Q11 2 16 4Q22 6 16 12Z"/><circle cx="23" cy="8" r="4" fill="#596bba"/></g>',
   sofa: '<rect x="5" y="7" width="28" height="23" rx="6" fill="#ef7050"/><rect x="9" y="10" width="11" height="12" rx="4" fill="#ffca52"/><path fill="#1ab2a6" d="M8 31Q2 31 2 25V18Q2 13 9 16L11 21H27L29 16Q36 13 36 18V25Q36 31 30 31Z"/>',
+  bath: '<ellipse cx="19" cy="29" rx="17" ry="5" fill="#31bcc6"/><path fill="#ffc92b" d="M5 21Q9 24 13 20Q11 7 21 6Q31 7 29 17Q34 20 33 25Q31 31 20 31Q8 31 5 21Z"/><path fill="#ff7d2e" d="M28 12Q35 11 36 15Q33 18 28 17Z"/><circle cx="24" cy="12" r="1.6" fill="#171c34"/><circle cx="8" cy="9" r="4.5" fill="#d9f6ff"/><circle cx="14" cy="4" r="2.4" fill="#ffd9e6"/>',
   moon: '<g transform="rotate(-19 19 20)"><circle cx="19" cy="20" r="13" fill="#9264ff"/><ellipse cx="19" cy="20" rx="18" ry="5" fill="none" stroke="#ffcd55" stroke-width="3"/><path fill="#fff78a" d="M30 0L32 5L37 7L32 9L30 15L28 9L23 7L28 5Z"/></g>',
 };
 export function sticker(id) {

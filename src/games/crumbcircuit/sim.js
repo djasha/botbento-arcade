@@ -1,4 +1,4 @@
-import { course, delta, KICKER, LAPS, pawAt, rollerAt, rollerHeight } from "./circuit.js";
+import { course, delta, KICK, KICKER, LAPS, pawAt, rollerAt, rollerHeight } from "./circuit.js";
 import { stars, tipFor } from "./challenges.js";
 import { createDriver, drive, DRIFT_READY } from "./handling.js";
 
@@ -75,6 +75,9 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         passes: 0,
         stars: 0,
         hoopRolls: 0,
+        foamDrifts: 0,
+        launches: 0,
+        foamAt: -60,
         snapUntil: 0,
         glowUntil: 0,
         punchUntil: 0,
@@ -141,6 +144,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       ? (persona?.traits?.riskTolerance ?? 0.86)
       : (hard ? 0.82 : easy ? 0.16 : 0.39) + (((slot * 7 + seed) % 5) - 2) * 0.081;
     const lead = 10 + c.speed * 0.36;
+    const foam = track.slick(c.distance + 2, c.x);
     const bend = track.bend(c.distance + 5);
     let target = Math.sin((slot + 1) * 1.79 + c.distance * 0.046) * 1.6 + bend * 1.35;
     for (let n = 0; n < 6; n++) {
@@ -161,6 +165,11 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         target = item.x;
         break;
       }
+    }
+    // Confident drivers line up the next carpet of foam instead of cruising past.
+    for (const patch of track.suds) {
+      const ahead = delta(patch.d - c.distance, length);
+      if (skill > 0.41 && ahead > -3 && ahead < 15) target = patch.x;
     }
     // Leave room to pass. Use the same state on both clients before either car advances.
     for (const other of cars) {
@@ -203,8 +212,8 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         (c.air <= 0 &&
           (takeCorner || c.drift > 0.06) &&
           c.drift < DRIFT_READY &&
-          Math.abs(bend) > 0.34 &&
-          (steering * bend > 0 || c.drift > 0.06)),
+          (foam || Math.abs(bend) > 0.34) &&
+          (foam || steering * bend > 0 || c.drift > 0.06)),
       altPressed: trick,
     };
   }
@@ -226,7 +235,8 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       if (c.air > 0.36 || c.stun > 0 || (kind === "paw" && !pawAt(tick - LIGHTS).hit)) return;
       if (roller && c.boost > 0) {
         knocks.set(item.d, tick - LIGHTS);
-        skillBonus(c, "Breakthrough", 80);
+        c.launches++;
+        skillBonus(c, track.id === "bath" ? "Duck launch" : "Breakthrough", 80);
         return;
       }
       c.stun = kind === "paw" ? 0.54 : 0.38;
@@ -245,7 +255,9 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
               ? "Sticky jam!"
               : track.id === "sofa"
                 ? "Loose marbles!"
-                : "Wet paint!",
+                : track.id === "bath"
+                  ? "Bath bomb!"
+                  : "Wet paint!",
       );
     } else if (kind === "pad" && c.air < 0.22) {
       c.boost = Math.max(c.boost, 0.88);
@@ -253,7 +265,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       feedback(c, "boost", "Turbo strip");
     } else if (kind === "ramp" && c.air < 0.2) {
       c.air = KICKER.height;
-      c.vy = 6.5;
+      c.vy = item.kick ?? KICK;
       c.jumps++;
       c.hopAt = tick;
       c.ring = false;
@@ -294,7 +306,9 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
     c.brake = input.y < 0;
     if (input.altPressed) c.lastTap = tick;
     const wasLit = c.drift >= DRIFT_READY;
-    const event = drive(c, input, { bend, draft: c.draft, easy });
+    const slick = c.air <= 0 && track.slick(c.distance, c.x);
+    if (slick) c.foamAt = tick;
+    const event = drive(c, input, { bend, draft: c.draft, easy, slick });
     c.distance += event.metres;
     if (event.boosted) {
       // A paid burst can punch through a slower pack. A slipstream extends it.
@@ -311,7 +325,9 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         c.perfects++;
         c.boost = Math.max(c.boost, 1.03);
         grant(c, 7);
-        skillBonus(c, "Perfect drift", 120);
+        const foamy = tick - c.foamAt <= SNAP_TICKS;
+        if (foamy) c.foamDrifts++;
+        skillBonus(c, foamy ? "Foam drift" : "Perfect drift", 120);
       } else {
         c.prize += 70;
         feedback(c, "boost", "Drift boost");
@@ -605,6 +621,8 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         passes: c.passes,
         stars: c.stars,
         hoopRolls: c.hoopRolls,
+        foamDrifts: c.foamDrifts,
+        launches: c.launches,
         combo: c.combo,
         bestCombo: c.bestCombo,
         finishAt: c.finishAt,

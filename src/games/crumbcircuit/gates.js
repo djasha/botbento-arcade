@@ -99,6 +99,22 @@ function makeRoller(id, high) {
     for (let i = 0; i < 6; i++)
       k.add(new T.SphereGeometry(0.97, 10, 20, (i * turn) / 6, turn / 6), colors[i], null, null, 1, "satin");
     for (const s of [-1, 1]) k.oval("#ffedc4", 0, 0.933 * s, 0, 0.254, 0.049, 0.254, 0, "satin");
+  } else if (id === "bath") {
+    // A squeaky duck ball. The face tumbles past twice on every crossing.
+    k.oval("#ffc61e", 0, 0, 0, 0.94, 0.94, 0.94, 0, "satin", n);
+    for (const f of [0, PI]) {
+      const g = k.group(0, 0, 0, [0, f, 0]);
+      g.oval("#ff7a2c", 0, -0.02, 0.96, 0.33, 0.085, 0.24, 0, "satin", 14);
+      g.oval("#e85c18", 0, -0.12, 0.93, 0.25, 0.06, 0.19, 0, "satin", 12);
+      for (const s of [-1, 1]) {
+        g.oval("#fffdf6", 0.3 * s, 0.3, 0.83, 0.165, 0.215, 0.08, [-0.3, 0.32 * s, 0], "satin", 12);
+        g.oval(INK, 0.3 * s, 0.29, 0.875, 0.11, 0.155, 0.07, [-0.3, 0.32 * s, 0], "satin", 12);
+        g.oval("#ffffff", 0.27 * s, 0.35, 0.94, 0.04, 0.05, 0.025, 0, "light", 7);
+        g.oval("#ff9db4", 0.52 * s, 0.02, 0.78, 0.12, 0.08, 0.05, [0, 0.6 * s, 0], "satin", 9);
+      }
+    }
+    for (const s of [-1, 1]) k.oval("#ffb300", 0.9 * s, -0.05, 0, 0.14, 0.3, 0.46, 0, "satin", 12);
+    for (const a of [-0.3, 0, 0.3]) k.oval("#ffb300", a * 0.5, 0.98, 0, 0.08, 0.2, 0.08, [0, 0, -a], "satin", 8);
   } else {
     k.oval("#382882", 0, 0, 0, 0.92, 0.92, 0.92, 0, "satin", n);
     for (let i = 0; i < 3; i++)
@@ -118,7 +134,7 @@ export function gates(scene, track, kit, high) {
   let model, ball, shade;
   for (const item of track.items) {
     if (item.kind === "sky") {
-      const p = track.sample(item.d, item.x, HOOP_HEIGHT);
+      const p = track.sample(item.d, item.x, HOOP_HEIGHT + (item.lift ?? 0));
       const rim = model ? model.clone() : (model = makeHoop(high));
       rim.rotation.set(Math.atan(p.slope), p.yaw, 0, "YXZ");
       rim.position.set(p.x, p.y, p.z);

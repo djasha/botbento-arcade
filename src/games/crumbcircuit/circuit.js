@@ -5,6 +5,10 @@ export const LAPS = 3;
 export const PAW = 20;
 export const KNOCK_UP = 63;
 export const KICKER = { height: 0.76, run: 4.12, halfWidth: 1.8 };
+// The standard kick, and the one that clears the running tap in Bubble Bay.
+export const KICK = 6.5,
+  LEAP = 9.3;
+export const SUDS = { halfWidth: 2.35, run: 9.5 };
 export const COURSES = {
   toast: {
     path: [
@@ -159,6 +163,70 @@ export const COURSES = {
       [0.93, -1.9],
     ],
   },
+  // A lap of a full bathtub: chicanes past the duck pond, a straight run
+  // through three carpets of foam, then a leap past the running tap.
+  bath: {
+    path: [
+      [0, 0],
+      [0, -22],
+      [7, -38],
+      [23, -45],
+      [38, -37],
+      [51, -25],
+      [67, -31],
+      [79, -46],
+      [95, -42],
+      [99, -25],
+      [87, -10],
+      [66, -5],
+      [44, -4],
+      [26, 2],
+      [21, 15],
+      [33, 26],
+      [54, 25],
+      [76, 23],
+      [92, 32],
+      [91, 48],
+      [73, 55],
+      [50, 53],
+      [30, 49],
+      [10, 47],
+      [-4, 37],
+      [-3, 19],
+    ],
+    hills: [
+      [0.118, 0.04, 2.2],
+      [0.585, 0.078, 5.4],
+      [0.84, 0.05, 2.6],
+    ],
+    jumps: [
+      [0.118, 2.3],
+      [0.584, 0, LEAP],
+      [0.842, -2.4],
+    ],
+    pads: [
+      [0.19, -2.3],
+      [0.315, 2.5],
+      [0.535, 0],
+      [0.735, -2.5],
+      [0.92, 2.4],
+    ],
+    mess: [
+      [0.088, -2.4],
+      [0.17, 2.4],
+      [0.265, -0.2],
+      [0.515, 2.4],
+      [0.69, 2.4],
+      [0.745, 2.2],
+      [0.885, -2.2],
+    ],
+    suds: [
+      [0.357, -1.7],
+      [0.399, 1.7],
+      [0.441, -1.2],
+      [0.81, 0.9],
+    ],
+  },
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -263,9 +331,10 @@ export function course(stage = "toast") {
   const spec = COURSES[id];
   const { length, sample, bend } = ribbon(spec);
   const items = [];
-  const add = (kind, d, x, r) => items.push({ kind, d, x, r });
+  const add = (kind, d, x, r, more) => items.push({ kind, d, x, r, ...more });
   for (const [d, x] of spec.pads) add("pad", d * length, x, 1.73);
-  for (const [d, x] of spec.jumps) add("ramp", d * length, x, KICKER.halfWidth);
+  for (const [d, x, kick] of spec.jumps)
+    add("ramp", d * length, x, KICKER.halfWidth, kick && { kick });
   for (const [d, x] of spec.mess) add("spill", d * length, x, 1.46);
   add("paw", PAW, 3.4, 1.94);
   // Three buttons trace a line into each boost or jump. The fourth, on a ramp,
@@ -274,19 +343,29 @@ export function course(stage = "toast") {
     ["pad", spec.pads],
     ["ramp", spec.jumps],
   ]) {
-    for (const [d, x] of list) {
+    for (const [d, x, kick] of list) {
       for (let i = 3; i > 0; i--) add("button", d * length - i * 3.18, x * (1 - 0.12 * (i - 1)), 1.28);
-      if (kind === "ramp") add("sky", d * length + 8.65, x, 1.85);
+      if (kind === "ramp") add("sky", d * length + 8.65, x, 1.85, kick && { lift: 1.25 });
+      // A long leap threads a second hoop on the way back down.
+      if (kick) add("sky", d * length + 16.6, x, 1.85, { lift: 1.1 });
     }
   }
   // The left lane opens with a jump. Cutting right instead sets up the first pad.
   for (const d of [6.9, 10, 13.1]) add("button", d, -2.48, 1.3);
   add("ramp", 16.65, -2.48, KICKER.halfWidth);
   add("sky", 25.3, -2.48, 1.85);
-  const crossings = { toast: [140, 191], sofa: [155, 292], moon: [135, 244, 372] };
+  const crossings = { toast: [140, 191], sofa: [155, 292], moon: [135, 244, 372], bath: [106, 234, 375] };
   for (const d of crossings[id]) add("roller", d, 0, 1.54);
   items.sort((a, b) => a.d - b.d);
   const ramps = items.filter((o) => o.kind === "ramp");
+  const suds = (spec.suds ?? []).map(([d, x]) => ({ d: d * length, x }));
+  // True while the tyres are in the foam. Dry courses never look anything up.
+  function slick(d, x) {
+    for (const patch of suds)
+      if (Math.abs(delta(d - patch.d, length)) < SUDS.run / 2 && Math.abs(x - patch.x) < SUDS.halfWidth)
+        return true;
+    return false;
+  }
   function rampHeight(d, x) {
     for (const ramp of ramps) {
       const ahead = delta(ramp.d - d, length);
@@ -295,7 +374,7 @@ export function course(stage = "toast") {
     }
     return 0;
   }
-  const track = { id, length, sample, bend, items, rampHeight, goal: length * LAPS };
+  const track = { id, length, sample, bend, items, suds, slick, rampHeight, goal: length * LAPS };
   courses.set(id, track);
   return track;
 }

@@ -9,6 +9,7 @@ import { breakfast } from "./breakfast.js";
 import { themes, randomSequence, floorMaterial, windowArt, hazeTexture } from "./surfaces.js";
 import { plant, prop } from "./props.js";
 import { PAW, pawAt } from "./circuit.js";
+import { bathroom } from "./bath.js";
 
 function backdrop(scene, art, id, high) {
   const t = themes[id],
@@ -257,11 +258,12 @@ function arrange(track, art, high) {
 
 function sunlight(scene, renderer, high, id) {
   const night = id === "moon",
+    bath = id === "bath",
     t = themes[id];
-  const haze = night ? 0.0092 : 0.00645;
+  const haze = night ? 0.0092 : bath ? 0.0041 : 0.00645;
   scene.background = new T.Color(t.air);
   scene.fog = new T.FogExp2(t.fog, haze);
-  const restore = renderer ? useFilmic(renderer, night ? 0.96 : 0.88) : null;
+  const restore = renderer ? useFilmic(renderer, night ? 0.96 : bath ? 0.8 : 0.88) : null;
   const shadows = high || (renderer?.isWebGLRenderer && !softwareRenderer(renderer));
   const previous = renderer?.shadowMap?.enabled;
   if (renderer?.shadowMap) renderer.shadowMap.enabled = !!shadows;
@@ -269,12 +271,16 @@ function sunlight(scene, renderer, high, id) {
   if (renderer?.isWebGLRenderer && renderer.getRenderTarget) {
     env = lightbox(renderer, id);
     scene.environment = env.texture;
-    scene.environmentIntensity = night ? 0.72 : 0.73;
+    scene.environmentIntensity = night ? 0.72 : bath ? 0.62 : 0.73;
   }
   scene.add(
-    new T.HemisphereLight(night ? "#a4baff" : "#c3e3ff", night ? "#9b6cb9" : "#edab7d", night ? 0.58 : 0.52),
+    new T.HemisphereLight(
+      night ? "#a4baff" : "#c3e3ff",
+      night ? "#9b6cb9" : bath ? "#e6d5cb" : "#edab7d",
+      night ? 0.58 : bath ? 0.74 : 0.52,
+    ),
   );
-  const sun = new T.DirectionalLight(night ? "#b9c9ff" : t.light, night ? 3.04 : 5.32);
+  const sun = new T.DirectionalLight(night ? "#b9c9ff" : t.light, night ? 3.04 : bath ? 4.5 : 5.32);
   sun.target.position.set(38, 0, 0);
   sun.position.set(11, 49, -37);
   if (shadows) {
@@ -315,8 +321,10 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   const id = track.id;
   const light = sunlight(scene, renderer, high, id);
   const art = workshop(scene, high, "The house");
-  backdrop(scene, art, id, high);
-  const where = arrange(track, art, high);
+  // The tub is a room of its own. Everywhere else shares the boarded floor.
+  const bath = id === "bath" ? bathroom(scene, track, high, reducedMotion) : null;
+  if (!bath) backdrop(scene, art, id, high);
+  const where = bath ? bath.cat : arrange(track, art, high);
   const cat = createCat();
   cat.name = "Pepper";
   cat.position.set(where.x, -0.063, where.z);
@@ -329,6 +337,7 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   art.finish();
   dressSet(scene, id);
   const head = cat.getObjectByName("cat-head");
+  bath?.dress(head);
   const rng = randomSequence(577),
     coords = [];
   for (let i = 0; i < (high ? 610 : 220); i++)
@@ -351,8 +360,9 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   scene.add(dust);
   return {
     follow: light.follow,
-    animate(time, tick, point) {
+    animate(time, tick, point, drivers, models, cars) {
       const t = reducedMotion ? 0 : time;
+      bath?.animate(time, drivers, models, cars);
       const gaze = 0.54 + 0.28 * Math.sin(t * 0.86);
       const reach = tick < 0 ? 0 : pawAt(tick).swipe;
       poseCat(cat, { time: t, gaze, swipe: reach });
