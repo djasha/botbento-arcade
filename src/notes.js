@@ -61,6 +61,7 @@ const own = {
     n("2026-12-22", "Apex GT opens", "A full GT field on a wet harbour circuit at twilight."),
   ],
   blockzero: [
+    n("2027-01-02", "Smooth 3D studio softbox lighting, Operator pedestal plinth, elevated /library storefront & Party room", "Replaced hard studio reflection bands with smooth Gaussian softboxes so Al-Quds Gold, Damascus and Thermal Katana gleams roll cleanly across every curve, added a dark-slate circular Operator & Squad showcase plinth with grounded boot contact shadows and mint rim, and added smooth reduced-motion-aware studio camera easing. Upgraded the public /library 3D storefront (2,175+ models, frosted header, stats strip, URL-synced Source filter, 16:10 3D READY cards and elevated 3D Inspector modal) and the Multiplayer Party lobby (full-bleed showcase card, 4-row squad roster with YOU/HOST/READY pills and clickable open-seat invite)."),
     n("2027-01-02", "Mastercraft weapon finishes, AAA lobby & selector overhaul, metallic combat medals & Arcade portal polish", "Redrew 20 signature weapon finishes (including Al-Quds Gold, Folded & Obsidian Damascus, Tatreez, Keffiyeh, Neon Glitch, Arctic Frost and Gaza Tide) with matching height, roughness and metallic relief, fixed upside-down gun finishes so the Palestine Flag sits upright, and cut Gunsmith swatch click time from 91 ms to 10–18 ms at zero added draw calls. Overhauled the Block Zero Home dock, operator plate, Tactical Intel arena blueprint selector and color-coded mode cards while fixing blank map plans on cover fallback. Upgraded in-match multi-kill banners, faceted metallic combat medallions and the Victory/Defeat MVP scoreboard with zero steady-state reflows and fixed 320px mobile overlaps. Elevated the BotBento Arcade home gallery and game detail pages with five hero quick-jump covers, folded long update histories and mobile layout fixes."),
     n("2027-01-01", "Half Auto HDR GPU bandwidth, Broadcast Spectator Director & live Settings Crosshair / Quick Profiles", "Halved multisampled HDR and depth framebuffer memory on Auto and Medium presets (94.9 → 47.5 MiB at 1080p via 2× MSAA while preserving explicit 4× MSAA and High/Ultra SMAA), eliminated unread per-pass depth resolves and redundant target resizes, and removed per-frame post allocations. Upgraded live spectating into an esports-style Broadcast Director card with team accent, color-coded HP bar, weapon/ammo/vehicle readout, K/D and streak badge, clickable Prev/Cam/Next controls and non-overlapping Killcam stacking at zero steady-state DOM churn. Added a split Daylight / Neon Night live Crosshair and HUD preview inside Settings → Gameplay and one-click Smooth, Balanced, High and Ultra Quick Profiles with live FOV/scale/AA telemetry inside Settings → Graphics."),
     n("2027-01-01", "Lossless anti-lag optimization: zero mid-fight layout reflows, calmer radar, half far-shadow work & faster recovery", "Cut frame lag and micro-stutters across desktop, laptop and mobile with zero loss in visual quality: submitted island shadows and opaque draws sooner on High/Ultra (cutting late frames on Verdant Nexus and Neo Rebirth from 318 to 273 with zero changed pixels), eliminated mid-combat getBoundingClientRect layout reflows (336 → 0 reads per 120 frames with active pings), calmed 2D radar uploads to 20 Hz with idle skip (staying 30 Hz under UAV), halved far-cascade shadow map redraws while keeping close shadows crisp every frame, sped up automatic lag recovery from 3.75 s to 1.30 s with 2× faster sharpness recovery, cut parked-frame matrix work by 59–65% and ground queries to zero, and slashed combat impact memory allocations by 49–63%."),
@@ -143,6 +144,9 @@ const own = {
   nitrowash: [
     n("2026-12-25", "Nitro Wash opens", "Six war-cars, a flooded red canyon and a storm behind you. Draft, drift and splash to fill the bottle, then light all four jets."),
   ],
+  kazedrift: [
+    n("2027-01-02", "Kaze Drift opens", "Skate three wet coast roads from the clouds to the harbour. Powerslide the bends, ollie the cones, dress your skater and race a friend in split-screen or online."),
+  ],
 };
 
 export const notes = Object.fromEntries(Object.entries(own).map(([id, list]) =>
@@ -157,6 +161,7 @@ export const latest = () => Object.entries(own)
 
 // How long one Standard run takes, from full runs by the pace bot.
 export const runLength = {
+  kazedrift: ["70 sec", "One downhill run"],
   crumbcircuit: ["3 laps", "House race"],
   coastline: "1 min", skyloom: "50 sec", afterglow: "1 min", breakwater: "50 sec", ionwake: "45 sec", frostline: "50 sec", starvault: "50 sec",
   mosslight: ["3 chapters", "Choose a starting point"], starlight: ["3–4 min", "Three rounds"],
