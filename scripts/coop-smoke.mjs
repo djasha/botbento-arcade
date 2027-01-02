@@ -66,7 +66,8 @@ await context.routeWebSocket("**/*", async route => {
     });
     rooms.set(path, { sockets, match });
   }
-  const { sockets, match } = rooms.get(path);
+  const { sockets, match, holdJoin } = rooms.get(path);
+  if (holdJoin) await holdJoin;
   const accept = match.ctx.acceptWebSocket;
   match.ctx.acceptWebSocket = socket => {
     socket.route = route;
@@ -142,14 +143,27 @@ try {
     await host.waitForSelector("#invite:enabled");
     const path = [...rooms.keys()].find(path => path.startsWith("/v1/race/" + game.id + "/"));
     const guest = await open(game.id, "#race=" + path.split("/").at(-1));
-    await guest.click("#start");
-    await host.waitForSelector("#start-race:visible");
     const cars = game.id === "crumbcircuit";
+    // A guest can choose a driver before the server assigns a seat. Hold
+    // the handshake so a fast local connection cannot hide a dropped pick.
+    const gate = cars ? Promise.withResolvers() : null;
+    if (gate) rooms.get(path).holdJoin = gate.promise;
+    try {
+      await guest.click("#start");
+      if (gate) {
+        const jet = guest.locator(".lobby-pick [data-choice=jet]");
+        await guest.click(".lobby-pick [data-choice=pop]");
+        await jet.click();
+        assert.equal(await guest.locator(".race-seats .filled").count(), 0);
+        assert.equal(await jet.getAttribute("aria-pressed"), "true", "Keep the last pick while connecting");
+        assert.ok(await guest.locator(".lobby-pick [data-choice=moon]").isDisabled());
+      }
+    } finally { gate?.resolve(); }
+    await host.waitForSelector("#start-race:visible");
     const duel = game.id === "pawsfury" || cars;
     if (cars) {
       await host.click(".lobby-pick [data-choice=moon]");
       await host.click(".lobby-pick [data-choice=versus]");
-      await guest.click(".lobby-pick [data-choice=jet]");
       await host.waitForSelector(".race-seats span:nth-child(2):has-text('Jet')");
       await guest.waitForSelector(".lobby-pick [data-choice=moon][aria-pressed=true]:disabled");
       await guest.waitForSelector(".lobby-pick [data-choice=versus][aria-pressed=true]:disabled");

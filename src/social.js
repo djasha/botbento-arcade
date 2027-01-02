@@ -274,9 +274,18 @@ export function lobby(edition, online, invite, onStart, unlock, chat, initialPic
     }
   };
   const paintPicks = bindPicker(sheet, (field, value) => {
+    // An invite can show the picker before the socket assigns our seat.
+    // Send the latest selection with the usual welcome pick, once.
+    if (typeof __SOLO_OPTICS__ === "undefined" && !connected && !inactive && field === "character") {
+      initialPick = { ...initialPick, character: value, characterChosen: true };
+      paintPicks({ character: value }, false);
+      return;
+    }
     if (started || countdown || inactive || !connected || (field !== "character" && number !== host)) return;
     emit({ type: "pick", [field === "character" && !coop.twoOnly ? "fighter" : field]: value });
   });
+  // Room settings stay locked until the first roster identifies the host.
+  if (typeof __SOLO_OPTICS__ === "undefined") paintPicks({}, false);
   function roster() {
     seats.replaceChildren();
     for (let i=1;i<=capacity;i++) {
