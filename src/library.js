@@ -216,10 +216,13 @@ function start() {
     if (!done || !button) return;
     const shot = labels.get(button) ?? { text: button.textContent };
     clearTimeout(shot.timer);
+    // The shorter word keeps the button's width, so its neighbours stay put.
+    button.style.minWidth ||= button.offsetWidth + "px";
     button.textContent = "Copied!";
     button.classList.add("copied");
     shot.timer = setTimeout(() => {
       button.textContent = shot.text;
+      button.style.minWidth = "";
       button.classList.remove("copied");
     }, 1600);
     labels.set(button, shot);
@@ -243,6 +246,17 @@ function start() {
   const filesLink = href => el("a", { class: "lib-btn", href, ...outside, textContent: "glTF files ↓", title: "Poly Haven serves glTF with separate textures; this lists every file" });
   // The card's thumbnail is small for the inspector's stage.
   const posterURL = (a, thumb) => a.source === "polyhaven" ? thumb.replace("width=512&height=288", "width=1280&height=720") : thumb;
+
+  // The catalog in three numbers. The boxes are there from the start, so nothing moves when it arrives.
+  const stats = el("dl", { class: "lib-stats" });
+  const showStats = values => stats.replaceChildren(...["Total models", "Direct 3D GLB", "Categories"].map((name, i) =>
+    el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: values ? number(values[i]) : "–" }))));
+  showStats();
+  document.querySelector(".lib-api").before(stats);
+  // The address could always choose a source. Now the page can too.
+  const selects = ["src", "license", "game", "sort"];
+  $("license").parentNode.before(el("label", { class: "lib-select" }, el("span", { class: "lib-label", textContent: "Source" }),
+    el("select", { id: "src" }, ...[["", "All"], ...Object.entries(sourceNames)].map(([value, text]) => el("option", { value, textContent: text })))));
 
   // The asset inspector: one dialog for every card. The 3D part is loaded on demand.
   const dialog = $("inspector"), stage = $("insp-stage"), view = $("insp-view"), message = $("insp-msg"), tools = $("insp-tools");
@@ -405,6 +419,8 @@ function start() {
     ]);
     $("insp-notes").textContent = a.notes ?? "";
     $("insp-notes").hidden = !a.notes;
+    // Amber is for a caution about rights or materials. Other notes only describe the model.
+    $("insp-notes").classList.toggle("warn", Boolean(a.flags?.some(flag => /^(spec-gloss|fan-art|car-brand|license-changed)$/.test(flag))));
     $("insp-tags").replaceChildren(...a.tags.map(tag => el("button", { type: "button", textContent: "#" + tag, "data-tag": tag })));
     const copyAgent = el("button", { type: "button", class: "lib-btn primary", textContent: "Copy for Agent" });
     copyAgent.addEventListener("click", () => copyForAgent(a, copyAgent));
@@ -492,14 +508,18 @@ function start() {
     const at = links(a, catalog.templates);
     const glb = at.glb || at.objaverseUrl;
     const page = { href: at.url, ...outside };
-    const shot = el("a", { class: "lib-shot", ...page, "aria-label": "Open " + a.title, tabIndex: -1 });
+    // These two arrive cut out, in any shape, so they stand whole in the studio. Other pictures fill it.
+    const whole = a.source === "arcade" || a.source === "polyhaven";
+    const shot = el("a", { class: "lib-shot" + (whole ? " whole" : ""), ...page, "aria-label": "Open " + a.title, tabIndex: -1 });
     if (at.thumb) {
       const img = el("img", { alt: "", loading: "lazy", decoding: "async", referrerPolicy: "no-referrer", width: 640, height: 360 });
       img.addEventListener("error", () => img.replaceWith(placeholder()), { once: true });
       img.src = at.thumb;
       shot.append(img);
     } else shot.append(placeholder());
-    shot.append(licenseBadge(a));
+    const live = previewSource(a, catalog.templates);
+    shot.append(el("span", { class: "lib-corner" }, live && el("span", { class: "lib-ready", textContent: "3D READY" }),
+      el("span", { class: "lib-source", textContent: sourceNames[a.source].replace("BotBento ", "") }), licenseBadge(a)));
 
     const badge = (text, kindName = "", tip = "") => el("span", { class: "lib-badge " + kindName, textContent: text, title: tip });
     const copyButton = el("button", { type: "button", class: "lib-btn primary", textContent: "Copy for Agent" });
@@ -529,9 +549,9 @@ function start() {
           ...a.related.map(file => el("a", { class: "lib-btn", href: file.file, download: "", textContent: file.file.split("/").pop() + " ↓" }))) : null,
         el("div", { class: "lib-actions" },
           el("div", { class: "lib-look" },
-            previewSource(a, catalog.templates) ? look("3D Preview", "solid", true) : null,
+            live ? look("3D Preview", "solid", true) : null,
             look("Details", "", false)),
-          el("a", { class: "lib-btn", ...page, textContent: at.studio ? "Arcade page ↗" : "Open Source ↗" }),
+          el("a", { class: "lib-btn", ...page, textContent: at.studio ? "Arcade page ↗" : "Source ↗" }),
           at.studio ? el("a", { class: "lib-btn", ...page, href: at.studio, textContent: "Add to Studio ↗" }) : null,
           glb ? glbLink(glb) : null,
           at.files ? filesLink(at.files) : null,
@@ -553,7 +573,7 @@ function start() {
     }
     $("clear").hidden = !activeFilters(state).length;
     if (input.value !== state.q) input.value = state.q;
-    for (const key of ["license", "game", "sort"]) $(key).value = state[key];
+    for (const key of selects) $(key).value = state[key];
     for (const button of toggles) button.setAttribute("aria-pressed", state[button.dataset.toggle]);
   }
 
@@ -575,7 +595,7 @@ function start() {
       button.setAttribute("aria-pressed", key === state.cat);
       button.lastChild.textContent = number(key ? result.counts[key] : result.all);
     }
-    $("count").textContent = `${number(hits.length)} of ${number(catalog.assets.length)} models`;
+    $("count").replaceChildren(el("b", { textContent: number(hits.length) }), ` of ${number(catalog.assets.length)} models`);
     $("active").replaceChildren(...activeFilters(state).map(({ label, key }) => chip(label, key)));
     empty.hidden = hits.length > 0;
     if (!hits.length) empty.replaceChildren(el("p", { textContent: "Nothing matches these filters. Try fewer words or clear a filter." }),
@@ -602,7 +622,7 @@ function start() {
   }
   $("clear").addEventListener("click", clearFilters);
   input.addEventListener("input", () => change({ q: input.value }));
-  for (const key of ["license", "game", "sort"]) $(key).addEventListener("change", () => change({ [key]: $(key).value }));
+  for (const key of selects) $(key).addEventListener("change", () => change({ [key]: $(key).value }));
   for (const button of toggles) button.addEventListener("click", () => change({ [button.dataset.toggle]: !state[button.dataset.toggle] }));
   more.addEventListener("click", add);
   grid.addEventListener("click", event => {
@@ -638,6 +658,7 @@ function start() {
       const data = await response.json();
       prepare(data.assets);
       catalog = data;
+      showStats([data.assets.length, search(data.assets, { ...emptyState, glb: true }).all, new Set(data.assets.map(a => a.category)).size]);
       draw();
     } catch (error) {
       console.error(error);

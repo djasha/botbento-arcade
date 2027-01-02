@@ -13,7 +13,7 @@ import { aura } from "./auras.js";
 import { coopConfig } from "./coop.js";
 
 // The strongest key art gets the wide tiles.
-const order = ["blockzero", "crumbcircuit", "bentokitchen", "mosslight", "turbokart", "starlight", "pawsfury", "ironroad", "nitrowash", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
+const order = ["blockzero", "kazedrift", "crumbcircuit", "bentokitchen", "mosslight", "turbokart", "starlight", "pawsfury", "ironroad", "nitrowash", "coastline", "ironveil", "ionwake", "wreckforge", "starvault", "afterglow", "apexgt", "breakwater", "skyloom", "sunspire", "frostline", "lantern"];
 export const library = [...titles].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 export const gameOf = id => titles.find(g => g.id === id);
 export const pageLink = id => "./games/" + id;
@@ -68,7 +68,7 @@ const footer = `<footer>${brand}<div class="links">
 // ---- Home ----
 
 /** The words over the featured picture. */
-export const spotlight = (g, best = 0) => `<p class="genre">${esc(g.genre)}${best ? " · Your best " + points(best) : ""}</p>
+export const spotlight = (g, best = 0) => `<p class="genre">${tag(esc(g.genre))}${coopConfig(g) ? tag(pair(g), " mode") : ""}${online(g)}${best ? `<span>Your best ${points(best)}</span>` : ""}</p>
   <h1>${nameOf(g)}</h1><p>${esc(g.intro)}</p>
   <div class="actions">
     <a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
@@ -76,10 +76,23 @@ export const spotlight = (g, best = 0) => `<p class="genre">${esc(g.genre)}${bes
     ${hasMultiplayer(g) ? `<button type="button" class="button glass" id="hero-multi" aria-label="Play ${nameOf(g)} together">${action("users", "Play together")}</button>` : ""}
   </div>`;
 
+// Labels for the kind of game and the ways to play it. The space keeps them
+// apart when they are read aloud.
+const tag = (text, kind = "") => `<span class="tag${kind}">${text}</span> `;
+const online = g => hasMultiplayer(g) ? tag("Online") : "";
+const pair = g => coopConfig(g).kind === "versus" ? "2P Versus" : "2P Co-Op";
+
+const REEL = 5;
+/** The covers beside the arrows: the five featured games around this one. */
+export function reel(g) {
+  const from = Math.min(Math.floor(library.indexOf(g) / REEL) * REEL, library.length - REEL);
+  return library.slice(from, from + REEL).map(x => `<button type="button" data-feature="${x.id}"${x === g ? ' aria-current="true"' : ""} aria-label="Show ${nameOf(x)}" title="${nameOf(x)}"><img loading="lazy" alt="" width="72" height="48" src="./covers/compact/${x.id}.webp"></button>`).join("");
+}
+
 function capabilities(g) {
   const coop = coopConfig(g);
   if (!coop) return "";
-  return `<span class="capabilities"><span>${coop.kind === "versus" ? "2P Versus" : "2P Co-Op"}</span>${coop.camera === "shared" ? "" : "<span>Split-Screen</span>"}<span>2 Joysticks</span></span>`;
+  return `<span class="capabilities"><span>${pair(g)}</span>${coop.camera === "shared" ? "" : "<span>Split-Screen</span>"}<span>2 Joysticks</span></span>`;
 }
 
 // Releases use HTTPS in the public feed. Resolve our own build relative to
@@ -183,9 +196,9 @@ export const showcase = item => {
         <button type="button" class="button soft" data-bot>Invite a bot</button>
         ${item.repository ? `<a class="button text" ${blank} href="${esc(item.repository)}">${action("code", repoLabel(item.repository) || "Source")}</a>` : ""}`}
         ${item.project ? `<a class="button text" ${blank} href="${esc(item.project)}">BotBento project</a>` : ""}
-        <button type="button" class="tool" data-share aria-label="Share ${esc(item.title)}" title="Share">${icon("share", 18)}</button>
+        <span class="extras"><button type="button" class="tool" data-share aria-label="Share ${esc(item.title)}" title="Share">${icon("share", 18)}</button>
         ${reportButton(item, "tool")}
-        ${pin("showcase:" + item.id, item.title, false)}
+        ${pin("showcase:" + item.id, item.title, false)}</span>
       </div>
     </div>
   </article>`;
@@ -223,7 +236,7 @@ export function homePage(projects = []) {
       <div class="hero">
         <div class="art">${vista(g)}</div>
         <div class="hero-text" aria-live="polite">${spotlight(g)}</div>
-        <div class="hero-nav"><button id="previous" type="button" class="round" title="Previous game" aria-label="Previous game">${icon("back")}</button><button id="next" type="button" class="round" title="Next game" aria-label="Next game">${icon("next")}</button></div>
+        <div class="hero-nav"><div class="reel" id="hero-reel" role="group" aria-label="Featured games">${reel(g)}</div><button id="previous" type="button" class="round" title="Previous game" aria-label="Previous game">${icon("back")}</button><button id="next" type="button" class="round" title="Next game" aria-label="Next game">${icon("next")}</button></div>
       </div>
       <div id="account-tile" class="account">${connectTile()}</div>
       <div class="party">
@@ -282,10 +295,14 @@ const related = g => {
   return [...rest.filter(x => kind?.matches(x)), ...rest.filter(x => !kind?.matches(x))].slice(0, 4);
 };
 
+const timeline = list => `<ol class="log">${list.map(e => `<li><time datetime="${e.date}">${day(e.date)}</time><div><h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div></li>`).join("")}</ol>`;
+
 /** awards: Block Zero's own achievements, printed by the build. */
 export function gamePage(g, { awards = [] } = {}) {
   const pictures = shots[g.id], log = notes[g.id], at = library.indexOf(g);
   const before = library[(at || library.length) - 1], after = library[(at + 1) % library.length];
+  // A long history folds after the newest five. A short one stays open.
+  const recent = log.length > 7 ? 5 : log.length;
   const multi = hasMultiplayer(g), twoOnly = coopConfig(g)?.twoOnly, [length, how = "On Standard"] = [runLength[g.id]].flat();
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
   const stat = (id, name, value, note = "") => `<div data-stat="${id}"><dt>${name}</dt><dd>${value}</dd><dd class="note">${note}</dd></div>`;
@@ -294,8 +311,8 @@ export function gamePage(g, { awards = [] } = {}) {
       <span><a href="${pageLink(before.id)}" rel="prev" aria-label="Previous game, ${nameOf(before)}" title="${nameOf(before)}">${icon("back", 17)}</a><a href="${pageLink(after.id)}" rel="next" aria-label="Next game, ${nameOf(after)}" title="${nameOf(after)}">${icon("next", 17)}</a></span></div>
     <section class="hero stage" aria-label="${nameOf(g)}">
       <div class="art">${vista(g, pageSizes)}</div>
-      <div class="hero-text"><p class="genre">${esc(g.genre)}</p><h1>${nameOf(g)}</h1><p>${esc(g.tagline)}</p>
-        ${capabilities(g)}
+      <div class="hero-text"><p class="genre">${tag(esc(g.genre))}${capabilities(g)}
+          ${online(g)}</p><h1>${nameOf(g)}</h1><p>${esc(g.tagline)}</p>
         <div class="actions"><a class="button bright" href="${playPage(g.id)}">${action("play", "Play now")}</a>
           ${g.coop ? `<a class="button glass" href="${playPage(g.id)}#local2p">${action("users", "Play 2P Local")}</a>` : ""}
           ${multi ? `<button type="button" class="button glass" data-together disabled>${g.coop?.onlineLockstep ? "Play Online / Join Code" : action("users", "Play together")}</button>` : ""}
@@ -318,7 +335,7 @@ export function gamePage(g, { awards = [] } = {}) {
         <div class="duo"><div><h3>Your goal</h3><p>${esc(g.objective)}</p></div><div><h3>Scoring</h3><p>${esc(g.scoring)}</p></div></div>
         <p class="fine">Spotted a bug or idea? <button type="button" class="link" data-report="${esc(g.id)}">Send a quick report</button></p></section>
       <section id="controls"><h2>Controls</h2><dl class="keys">${g.controls.map(c => `<div><dt><kbd>${esc(c.keys)}</kbd></dt><dd>${esc(c.label)}</dd></div>`).join("")}</dl>${multi ? '<p class="fine">On a phone or tablet, touch controls appear when you play.</p>' : ""}</section>
-      <section id="updates"><h2>Updates</h2><ol class="log">${log.map(e => `<li><time datetime="${e.date}">${day(e.date)}</time><div><h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div></li>`).join("")}</ol>
+      <section id="updates"><h2>Updates</h2>${timeline(log.slice(0, recent))}${log.length > recent ? `<details class="earlier"><summary>${log.length - recent} earlier updates</summary>${timeline(log.slice(recent))}</details>` : ""}
         <a class="link" ${blank} href="https://github.com/djasha/botbento-arcade/commits/main/${esc(g.source.split("/main/")[1])}">Every change on GitHub</a></section>
     </div><aside>
       <section class="panel" id="board"><div class="panel-head"><h2>Leaderboard</h2>${g.id === "lantern" ? "" : segments("Difficulty", [["relaxed", "Relaxed"], ["standard", "Standard"], ["expert", "Expert"]], "standard")}</div><div class="panel-body" aria-live="polite">${waiting()}</div></section>

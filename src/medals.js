@@ -20,6 +20,7 @@ export const targets = {
   blockzero: [2500, 6500, 11500],
   bentokitchen: [1500, 5200, 10500],
   crumbcircuit: [7600, 10000, 12750],
+  kazedrift: [9000, 20000, 32000],
   turbokart: [3500, 8000, 11000],
   pawsfury: [5000, 14500, 20500],
   mosslight: [1500, 4500, 8700],
